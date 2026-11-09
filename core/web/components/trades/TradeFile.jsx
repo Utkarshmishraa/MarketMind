@@ -12,6 +12,7 @@ import Help, {Word} from './Help';
 import SetStopForm from './SetStopForm';
 import {DASH, amount, changePct, heldText, keepText, price, qtyText, rMult, tone, whenText, wordTone} from './trades-words';
 import styles from './Trades.module.css';
+import TrackWithPlan from './TrackWithPlan';   // owner 9 Nov 2026: restored
 
 /** The contract's underlying on the Charts page (a link: nothing is read here until you open it). */
 function ChartLink({row}) {
@@ -49,6 +50,7 @@ export function OpenFile({row, now, onSetPlan}) {
     ]} />
     {row.help ? <p className="ui-state">{row.help}</p> : null}
     {onSetPlan ? <SetStopForm key={row.id} row={row} onSave={onSetPlan} /> : null}
+    {onSetPlan ? <TrackWithPlan positionId={row.id} /> : null}
   </div>;
 }
 

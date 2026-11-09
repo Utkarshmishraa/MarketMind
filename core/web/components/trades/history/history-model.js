@@ -1,0 +1,98 @@
+// Owner 9 Nov 2026 ("refactor, not change"): Trades > Performance's history parts, moved back from
+// components/personal/model.js and lib/keep-gains.js (deleted in the 8-9 Nov Trades rebuild): the period buttons, the
+// figures of the chosen period, the equity by day, the trading calendar's months and the gave-back rows. Every figure is
+// the trades service's (GET /api/trades/analytics, core/trades/analytics_review.py); this file only shapes and words
+// it. Pure: no DOM, fetch or clock of its own.
+import {istDate} from '@/lib/ist-format';
+import {sentenceMoney} from '@/lib/ui-core/money.js';
+import {specialSession} from '@/lib/market-calendar';
+
+export const PERIODS = Object.freeze([['today', 'Today'], ['week', 'Week'], ['month', 'Month'], ['all', 'All']]);
+export const DEFAULT_PERIOD = 'month';
+export const ANALYTICS_PATH = period => `/api/trades/analytics?period=${encodeURIComponent(period)}`;
+const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+const obj = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : null);
+
+/** Equity by day: day net, cumulative and drawdown in rupees (old model.js equityByDay). */
+export function equityByDay(points = [], cells = []) {
+  const lastOfDay = {};
+  for (const p of Array.isArray(points) ? points : []) if (p?.date) lastOfDay[p.date] = p;
+  const net = Object.fromEntries((Array.isArray(cells) ? cells : []).map(c => [c.date, c]));
+  return Object.keys(lastOfDay).sort().map(d => ({date: d, net: net[d]?.net_pnl ?? null, n: net[d]?.n_trades ?? null,
+    cumulative: lastOfDay[d].equity, drawdown: lastOfDay[d].drawdown}));
+}
+
+/** The analytics answer as the Performance card's figures (the same shape the Trades view's 30-day part serves). */
+export function periodPerf(data) {
+  const ov = obj(data?.overview);
+  if (!ov) return null;
+  return {figures: {net_pnl: ov.net_pnl, win_rate: ov.win_rate, expectancy: ov.expectancy, expectancy_r: ov.expectancy_r,
+    profit_factor: ov.profit_factor, charges: ov.charges}, max_drawdown: ov.max_drawdown, streaks: ov.streaks,
+  equity: Array.isArray(data.equity) ? data.equity : [], days: equityByDay(data.equity, data.calendar),
+  r_unknown: num(data.coverage?.r_unknown) || 0};
+}
+
+/** "12 closed · 5 sessions · 2026-11-01 to 2026-11-09 · 1 without net" (old Performance coverage line). */
+export function coverageLine(data) {
+  const c = obj(data?.coverage) || {};
+  return [`${num(c.trades) ?? 0} closed`, `${num(c.sessions) ?? 0} sessions`, `${data?.period?.from || '—'} to ${data?.period?.to || '—'}`,
+    num(c.pnl_unknown) ? `${c.pnl_unknown} without net` : null, num(c.r_unknown) ? `${c.r_unknown} without a stop (trade R unknown)` : null]
+    .filter(Boolean).join(' · ');
+}
+
+// T-1664: the served schedule reader's day answer -> kind
+const DAY_KIND = {OPEN: 'trading', HOLIDAY: 'holiday', WEEKEND: 'weekend'};
+export function calendarDayKind(schedule, iso) {
+  if (specialSession(schedule, iso)) return 'special';
+  return DAY_KIND[schedule?.session_days?.days?.[iso]] || 'unverified';
+}
+
+/** One month as weeks (Mon-Sun) from the served schedule; booked cells by date; today's open figure on its date only. */
+export function tradingMonth(month, schedule, cells = [], openToday = null) {
+  const [y, m] = String(month).split('-').map(Number);
+  if (!y || !m) return [];
+  const byDate = Object.fromEntries((cells || []).map(c => [c.date, c]));
+  const days = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const lead = (new Date(Date.UTC(y, m - 1, 1)).getUTCDay() + 6) % 7;
+  const out = [];
+  let week = Array.from({length: lead}, () => null);
+  for (let d = 1; d <= days; d += 1) {
+    const date = `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+    const kind = calendarDayKind(schedule, date);
+    const c = byDate[date];
+    const trading = kind !== 'weekend' && kind !== 'holiday';
+    week.push({date, day: d, kind, net: c?.net_pnl ?? null, gross: c?.gross ?? null, charges: c?.charges ?? null, sells: c?.n_sells ?? 0,
+      partSales: c?.n_part_sales ?? 0, unpriced: c?.n_unpriced ?? 0, chargesUnknown: c?.n_charges_unknown ?? 0, older: c?.n_older ?? 0,
+      open: trading && openToday?.date === date ? openToday : null, recorded: Boolean(c), conflict: Boolean(c) && !trading});
+    if (week.length === 7) { out.push(week); week = []; }
+  }
+  if (week.length) out.push([...week, ...Array.from({length: 7 - week.length}, () => null)]);
+  return out;
+}
+
+export function monthsBetween(from, to) {
+  const out = [];
+  if (!from || !to) return out;
+  let [y, m] = from.slice(0, 7).split('-').map(Number);
+  const [ty, tm] = to.slice(0, 7).split('-').map(Number);
+  while (y < ty || (y === ty && m <= tm)) { out.push(`${y}-${String(m).padStart(2, '0')}`); m += 1; if (m > 12) { m = 1; y += 1; } if (out.length > 24) break; }
+  return out;
+}
+
+/** The last sessions' best point, close and amount given back, newest first (old lib/keep-gains.js gaveBackRows). */
+export function gaveBackRows(record) {
+  const g = obj(record);
+  const rows = (Array.isArray(g?.rows) ? g.rows : []).filter(obj).map(r => ({key: r.session, date: istDate(`${r.session}T12:00:00+05:30`),
+    best: r.recorded ? sentenceMoney(num(r.best)) : 'not recorded',
+    close: num(r.close) === null ? 'not kept' : sentenceMoney(num(r.close), {sign: true}),
+    gaveBack: r.recorded && num(r.given_back) !== null ? sentenceMoney(num(r.given_back)) : '—'}));
+  return {rows, basis: g?.basis || '',
+    empty: g ? 'No finished session recorded yet. The best point is recorded from the first live session after this change.'
+      : 'The trades service did not send the per-session record.'};
+}
+
+/** A rule adherence row's note (old Performance table): "2 not measurable" or "needs n ≥ 20 (have 3)". */
+export function adherenceNote(a) {
+  if (a.unavailable) return `${a.unavailable} not measurable`;
+  return a.n < (a.min_n || 20) ? `needs n ≥ ${a.min_n || 20} (have ${a.n})` : '';
+}
