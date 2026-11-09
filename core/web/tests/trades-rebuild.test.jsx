@@ -182,7 +182,9 @@ describe('one read, then only the changes', () => {
 });
 
 describe('small, separate, no Desk logic', () => {
-  const files = fs.readdirSync(path.join(ROOT, 'components/trades')).map(f => `components/trades/${f}`)
+  // owner 9 Nov 2026: the restored history cards sit in components/trades/history (every file of the folder tree counts)
+  const files = fs.readdirSync(path.join(ROOT, 'components/trades'), {recursive: true}).filter(f => /\.(jsx?|tsx?|css)$/.test(f))
+    .map(f => `components/trades/${String(f).replace(/\\/g, '/')}`)
     .concat(['lib/trades-view.js', 'lib/trade-totals.js', 'hooks/useTradesView.ts', 'app/personal-trades/page.jsx']);
   it('no Trades file imports the Desk\'s shared logic, and none is over 400 lines', () => {
     for (const f of files) {

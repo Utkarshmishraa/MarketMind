@@ -245,6 +245,8 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
     app.include_router(manual_trades_router(_repo))  # T-166: evidence only, never a trading decision
     app.include_router(personal_router(_personal))  # personal trades: never a decision, never in risk_day
     app.include_router(trades_view_router(_view))  # owner 8 Nov 2026: the Trades page's one read, from memory
+    from trades.analytics_router import analytics_router
+    app.include_router(analytics_router(_personal))  # owner 9 Nov (restored): Performance by period, calendar, R buckets, rule adherence, what to fix; read-only
     app.include_router(pullback_router(_personal))  # owner 7 Nov: the Pullback read panel, stored reads only
     from trades.at_open import holdings_router
     app.include_router(holdings_router(_personal))  # T-2959: the holdings at the GIFT NIFTY implied open (RESEARCH)

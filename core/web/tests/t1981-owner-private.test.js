@@ -59,6 +59,7 @@ const STRIPPED = {
   '/api/ideas/alerts/history?date=2026-10-26': '/api/private-read/alerts/history',
   '/api/ideas/desk/view': '/api/private-read/desk/view',   // T-3266: the Desk's one read (session outcomes went with the old Desk)
   '/api/ideas/day-review': '/api/private-read/day-review',
+  '/api/ideas/desk/idea/E1': '/api/private-read/desk/idea/E1',   // owner 9 Nov: the selected idea's case cards
 };
 const rewriteOf = (response) => {
   const to = response.headers.get('x-middleware-rewrite');

@@ -1,7 +1,7 @@
 // Personal trades (user, 5 Oct 2026): the user's own Kite positions and closed trades, tracked by the Trade Tracker.
 // Read-only towards the broker: the browser only talks to MIA services through the same-origin proxy, never to Kite,
 // and nothing here places, modifies or cancels an order. Unknown values render as "—", never 0.
-import { serverBaseUrl, trackerBaseUrl } from './backend-transport';
+import { orchestratorBaseUrl, serverBaseUrl, trackerBaseUrl } from './backend-transport';
 import { formatNumber } from './ui-core/intl-cache.js';
 
 export const DASH = '—';
@@ -172,6 +172,13 @@ export function eventName(type) {
   if (!type) return DASH;
   const words = String(type).toLowerCase().replace(/_+/g, ' ').trim();
   return words ? words.charAt(0).toUpperCase() + words.slice(1) : DASH;
+}
+
+// T-1048, restored 9 Nov 2026: "Track with this plan": record that an open trade follows one matching idea's plan. No order.
+export async function adoptIdeaPlan({positionId, ideaId, reason = ''}, fetcher) {
+  return call(fetcher, `${orchestratorBaseUrl()}/api/ideas/links/adopt?mode=live`,
+    { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ idea_id: ideaId, position_id: positionId, ...(reason ? { override_reason: reason } : {}) }) }, 'ideas service');
 }
 
 // The user's plan for an OPEN position (stop, targets, exit time): it drives your own trade's alerts and its R; no order.

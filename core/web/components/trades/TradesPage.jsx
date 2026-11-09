@@ -19,6 +19,8 @@ import {ClosedFile, OpenFile} from './TradeFile';
 import KiteCheck from './KiteCheck';
 import Results from './Results';
 import Performance from './Performance';
+import {historyCards, useTradesHistory} from './history/history-cards';
+import {useServedSchedule} from '@/hooks/query-core';
 import TradebookImport from './TradebookImport';
 import PullbackRead from './PullbackRead';
 import EveningNotes from './EveningNotes';
@@ -34,7 +36,7 @@ export function selectable(view) {
 
 /** The cards beside the list once the view has landed (pure; tests render it with a fixed view). Before that the page
  *  draws no card: the list's one loading line holds the screen, so nothing in view moves when the view lands (T-2604). */
-export function tradesCards({view, selected, now, onSetPlan}) {
+export function tradesCards({view, selected, now, onSetPlan, history = null, schedule = null}) {
   const parts = view?.parts || {};
   const file = selected
     ? {id: 'trade', title: selected.kind === 'open' ? 'Open position' : 'Trade file', w: 2,
@@ -45,15 +47,18 @@ export function tradesCards({view, selected, now, onSetPlan}) {
     body: <PullbackRead positionId={selected.row.id} />}] : [];
   return [file, ...pullback,
     {id: 'results', title: 'Last 30 days', body: <Results part={parts.results} />},
-    // T-3284: the Performance figures and the equity and drawdown chart (the old Trades page's Performance section)
-    ...(parts.results?.state === 'ok' && parts.results.performance
-      ? [{id: 'performance', title: 'Performance · last 30 days', w: 2, body: <Performance perf={parts.results.performance} />}] : []),
+    // owner 9 Nov 2026 (restored): Performance with its period buttons, the calendar, trade R buckets, rule adherence,
+    // what to fix, gave back, your day vs the ideas, the alerts on your trades and the manual journal; while the period is
+    // read the Performance figures are the view's last 30 days (T-3284)
+    ...(history ? historyCards({history, fallback: parts.results?.state === 'ok' ? parts.results.performance || null : null, now, schedule})
+      : parts.results?.state === 'ok' && parts.results.performance   // T-3284: without the period read, the last 30 days
+        ? [{id: 'performance', title: 'Performance · last 30 days', w: 2, body: <Performance perf={parts.results.performance} />}] : []),
     {id: 'kite', title: 'Check against Kite', body: <KiteCheck part={parts.kite} />},
     {id: 'notes', title: 'Evening notes', body: <EveningNotes />},
     {id: 'import', title: 'Import tradebook', body: <TradebookImport />}];   // T-3285: back from the old journal view
 }
 
-export function TradesView({view, loading, error, now, selectedId, onSelect, onSync, syncing, syncMsg, onSetPlan}) {
+export function TradesView({view, loading, error, now, selectedId, onSelect, onSync, syncing, syncMsg, onSetPlan, history = null, schedule = null}) {
   const all = selectable(view);
   const selected = all.find(s => s.row.id === selectedId) || all[0] || null;
   const kpis = totalsKpis(view?.parts?.totals || null, {loading, builtAt: view?.builtAt || null});
@@ -63,7 +68,7 @@ export function TradesView({view, loading, error, now, selectedId, onSelect, onS
     <PageLayout label={label} kpis={kpis}
       list={<TradesList view={view} error={error} now={now} selectedId={selected?.row.id || null} onSelect={onSelect}
         onSync={onSync} syncing={syncing} syncMsg={syncMsg} />}
-      cards={view ? tradesCards({view, selected, now, onSetPlan}) : error ? [{id: 'trade', title: 'Your trades', w: 2,
+      cards={view ? tradesCards({view, selected, now, onSetPlan, history, schedule}) : error ? [{id: 'trade', title: 'Your trades', w: 2,
         body: <p className="ui-state" data-tone="act" data-testid="view-unreadable">Your trades could not be read: {error}</p>}] : undefined} />
   </main>;
 }
@@ -72,6 +77,8 @@ function OwnerTrades() {
   const params = useSearchParams();
   const now = useNow() ?? Date.now();
   const {view, loading, error, sync, syncing, setPlan} = useTradesView();
+  const history = useTradesHistory();
+  const schedule = useServedSchedule();
   const [selectedId, setSelectedId] = useState(null);
   const [syncMsg, setSyncMsg] = useState('');
   useEffect(() => { const id = params?.get('trade'); if (id) setSelectedId(id); }, [params]);   // ?trade=<id> opens that trade
@@ -83,7 +90,7 @@ function OwnerTrades() {
     try { await sync(); setSyncMsg('Kite read asked for'); } catch (e) { setSyncMsg(`Sync could not run: ${e?.message || 'no answer'}`); }
   }
   return <TradesView view={view} loading={loading} error={error} now={now} selectedId={selectedId} onSelect={setSelectedId}
-    onSync={onSync} syncing={syncing} syncMsg={syncMsg} onSetPlan={setPlan} />;
+    onSync={onSync} syncing={syncing} syncMsg={syncMsg} onSetPlan={setPlan} history={history} schedule={schedule} />;
 }
 
 export default function TradesPage() {
