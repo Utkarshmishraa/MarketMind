@@ -7,13 +7,14 @@
   with the quote), never a sound;
 * a price that could not be read: one option_lane_log row (RETRY); the next close tries again.
 
-Duplicates collapse twice: a trigger decided once (alerted or refused) is never decided again (``decided``), and the
-inbox and the alert service key on the event id. Every text is a label and its numbers.
+Duplicates collapse three times: a trigger decided once (alerted or refused) is never decided again (``decided``), the
+inbox and the alert service key on the event id, and (T-3286) a My strategy signal on a stock and side already alerted
+by a My strategy this session joins that alert (``alerted_side``). Every text is a label and its numbers.
 """
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 
 from ideas.clock import IST
@@ -26,6 +27,10 @@ from ideas.ideas.simulate import contract_payload
 
 ALERTED, REFUSED, RETRY, MISSED = "ALERTED", "REFUSED", "RETRY", "MISSED"
 NO_CONTRACT, NO_LEVELS = "NO_CONTRACT", "NO_LEVELS"
+# T-3286 (owner 9 Nov 2026: My strategies fired on 150 stocks, up to 6 times a stock): a My strategy signal on a stock and
+# side that already has its My strategy alert this session joins it: one lane log row naming that idea (stored REFUSED with
+# failed_check same_side, so the log's state list is unchanged), no new idea or alert; the runner reports it as SAME_SIDE
+SAME_SIDE, SAME_SIDE_CHECK = "SAME_SIDE", "same_side"
 FINAL_STATES = (ALERTED, REFUSED, MISSED, NO_CONTRACT, NO_LEVELS)
 PAYLOAD_KEY = "option_lane"
 SOURCE_WORDS = {"watchlist": "Watchlist", "index": "Index", MY_STRATEGY: "My strategy"}
@@ -82,6 +87,14 @@ def decided(conn, mode: str, session: str, trigger_id: str) -> bool:
                         " LIMIT 1", (mode, session, trigger_id, *FINAL_STATES)).fetchone() is not None
 
 
+def alerted_side(conn, mode: str, session: str, root: str, side: str) -> str | None:
+    """The idea id of the session's first My strategy alert on this stock and side, or None."""
+    row = conn.execute("SELECT idea_id FROM option_lane_log WHERE mode=? AND session=? AND source=? AND symbol=?"
+                       " AND side=? AND state=? ORDER BY fired_at LIMIT 1",
+                       (mode, session, MY_STRATEGY, root, side, ALERTED)).fetchone()
+    return None if row is None else row[0]
+
+
 def decided_ids(store, session: str) -> set[str]:
     """Every trigger id of ``session`` with a final decision (one read per close)."""
     marks = ",".join("?" * len(FINAL_STATES))
@@ -136,6 +149,14 @@ def record(store, d: Decision) -> dict:
         if d.state == RETRY:
             _log(conn, store.mode, d)
             return {"state": RETRY, "idea_id": None, "event_id": None, "inbox": None}
+        if d.state == ALERTED and t.source == MY_STRATEGY:
+            first = alerted_side(conn, store.mode, session.isoformat(), t.root, t.side)
+            if first is not None:
+                words = f"Joins today's {t.root} {t.side} My strategy alert"
+                joined = replace(d, state=REFUSED, words=words,
+                                 verdict=Verdict(False, SAME_SIDE_CHECK, True, words, dict(d.verdict.facts) if d.verdict else {}))
+                _log(conn, store.mode, joined, idea_id=first)
+                return {"state": SAME_SIDE, "idea_id": first, "event_id": None, "inbox": None}
         contract = contract_payload(d.contract) if d.contract is not None else None
         facts = _lane_facts(d, row_label)
         if d.state != ALERTED:

@@ -1,6 +1,7 @@
 """Personal trading analytics (T-353, D-010): metrics over the user's OWN stored closed trades. Owner 9 Nov 2026: the
 Trades view's results part (trades/view_results.py) is the one reader; the old Performance read and its calendar,
-breakdowns and behaviour checks were deleted with GET /api/trades/analytics.
+breakdowns and behaviour checks were deleted with GET /api/trades/analytics. T-3284: the equity curve, max drawdown
+and streaks are back (the results part's Performance figures and the equity and drawdown chart).
 
 Pure functions over normalised closed-trade rows (the Tracker's `_closed_view` shape: gross_pnl, net_pnl, costs,
 r_multiple, entry_at, exit_at, lots, underlying, option_type, product, expiry, hold_minutes ...). Definitions follow
@@ -23,7 +24,7 @@ from shared.session import IST
 
 # Minimum samples (design §3) and the bootstrap's fixed resamples and seed.
 RULES: dict[str, Any] = {
-    "min_n": {"headline": 20, "side": 5},
+    "min_n": {"headline": 20, "side": 5, "equity": 2},
     "bootstrap": {"resamples": 2000, "seed": 20261006},
 }
 
@@ -162,6 +163,46 @@ def overview(trades: list[dict]) -> dict:
                             "r_unknown": r_unknown} if len(rs) >= m["headline"]
                            else low(len(rs), m["headline"], r_unknown=r_unknown))
     return out
+
+
+def equity_curve(trades: list[dict]) -> tuple[list[dict], dict]:
+    """Realised equity in exit-time order (start 0), drawdown below the running peak, and the max drawdown with its
+    peak / trough / recovery times. T-3284 (owner 9 Nov 2026): restored from the old Performance read for the Trades
+    view's results part (the equity and drawdown chart)."""
+    priced = [t for t in trades if t["pnl"] is not None]
+    if len(priced) < RULES["min_n"]["equity"]:
+        return [], low(len(priced), RULES["min_n"]["equity"])
+    points, equity, peak, peak_at = [], 0.0, 0.0, None
+    worst, worst_info = 0.0, None
+    for t in priced:
+        equity += t["pnl"]
+        if equity > peak:
+            peak, peak_at = equity, t["exit_at"]
+        dd = equity - peak
+        points.append({"at": t["exit_at"].isoformat(), "date": t["exit_at"].date().isoformat(),
+                       "equity": round(equity, 2), "drawdown": round(dd, 2), "id": t["id"]})
+        if dd < worst:
+            worst, worst_info = dd, {"peak_at": peak_at.isoformat() if peak_at else None, "peak": round(peak, 2),
+                                     "trough_at": t["exit_at"].isoformat()}
+    recovered = None
+    if worst_info:
+        trough = worst_info["trough_at"]
+        recovered = next((p["at"] for p in points if p["at"] > trough and p["equity"] >= worst_info["peak"]), None)
+    mdd = {"value": round(worst, 2), "n": len(priced), **(worst_info or {"peak_at": None, "trough_at": None}),
+           "recovered_at": recovered, "recovered": recovered is not None if worst_info else None}
+    return points, mdd
+
+
+def streaks(trades: list[dict]) -> dict:
+    seq = [("W" if t["pnl"] > 0 else "L") for t in trades if t["pnl"] is not None and t["pnl"] != 0]
+    best = {"W": 0, "L": 0}
+    run, last = 0, None
+    for s in seq:
+        run = run + 1 if s == last else 1
+        last = s
+        best[s] = max(best[s], run)
+    return {"longest_win": best["W"], "longest_loss": best["L"],
+            "current": {"kind": last, "length": run} if last else None, "n": len(seq)}
 
 
 def holding(trades: list[dict]) -> dict:

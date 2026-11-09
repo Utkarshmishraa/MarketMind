@@ -30,6 +30,20 @@ LIST_TTL_S = 120.0
 BARS_S = 4.0
 
 
+def previous_levels(store, day: date, roots) -> dict[str, tuple[float, float]]:
+    """{root: (high, low)} of the session before ``day`` from the stored day candles: the index rows' levels (the lane's
+    triggers and, T-3287, the Desk's Watch band read the same)."""
+    prev = shared.session.previous_session(day)
+    keys = {root: INDEX_DAILY_KEYS[root] for root in roots if root in INDEX_DAILY_KEYS}
+    stored = store.daily_bars_since(sorted(set(keys.values())), prev)
+    out = {}
+    for root, key in keys.items():
+        bar = next((b for b in stored.get(key) or [] if b.session == prev), None)
+        if bar is not None:
+            out[root] = (float(bar.high), float(bar.low))
+    return out
+
+
 class LiveLane:
     def __init__(self, service) -> None:
         self.service = service
@@ -95,14 +109,7 @@ class LiveLane:
         """{root: (high, low)} of the session before ``day`` from the stored day candles (once a day)."""
         if self._prev is not None and self._prev[0] == (day, roots):
             return self._prev[1]
-        prev = shared.session.previous_session(day)
-        keys = {root: INDEX_DAILY_KEYS[root] for root in roots if root in INDEX_DAILY_KEYS}
-        stored = self.service.store.daily_bars_since(sorted(set(keys.values())), prev)
-        out = {}
-        for root, key in keys.items():
-            bar = next((b for b in stored.get(key) or [] if b.session == prev), None)
-            if bar is not None:
-                out[root] = (float(bar.high), float(bar.low))
+        out = previous_levels(self.service.store, day, roots)
         self._prev = ((day, roots), out)
         return out
 

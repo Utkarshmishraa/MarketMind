@@ -47,6 +47,18 @@
 .scroll { max-width: 100%; overflow-x: auto; }
 .kiteRow { display: grid; gap: 2px; padding: 4px 0; border-top: 1px solid var(--line); justify-items: start; }
 
+/* T-3284 Performance figures and the equity and drawdown chart (moved back from personal/TradeParts.module.css) */
+.kpis { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px 12px; margin: 8px 0; }
+.kpi { display: grid; gap: 1px; min-width: 0; }
+.kpi span { font-size: 12px; color: var(--muted); }
+.kpi small { font-size: 11px; color: var(--faint); overflow-wrap: break-word; }
+.chart { margin: 0; }
+.chartSvg { width: 100%; height: 180px; display: block; }
+.zero { stroke: var(--line); stroke-dasharray: 3 3; }
+.eqLine { fill: none; stroke: var(--accent); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.eqDot { fill: var(--accent); }
+.ddBand { fill: var(--down); fill-opacity: 0.16; stroke: none; }
+
 /* evening notes (moved with the card) */
 .panel { min-width: 0; }
 .panel h2 { margin: 0 0 8px; font-size: 13px; color: var(--faint); }

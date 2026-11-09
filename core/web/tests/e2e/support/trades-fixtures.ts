@@ -99,7 +99,15 @@ export const VIEW = {rev: 'sim-1', built_at: iso(2000), full: true, source: 'PER
   results: {state: 'ok', row: {trades: 4, win_pct: 50, net: -4409, net_partial: -4409, net_unknown: 0, best: 2930.5, worst: -9870, avg_hold_min: 38},
     by_type: [{kind: 'OWN_CALL', family: null, trades: 4, won: 2, lost: 2, net: -4409}], not_checked: 0,
     losing: [{kind: 'OWN_CALL', family: null, trades: 4, won: 2, lost: 2, net: -4409}], losing_days: 60,
-    losing_help: 'Only a type whose net is below zero is listed.', help: 'Your closed trades of the last 30 days (simulated).'}}};
+    losing_help: 'Only a type whose net is below zero is listed.', help: 'Your closed trades of the last 30 days (simulated).',
+    // T-3284: the Performance figures and the equity and drawdown chart (simulated)
+    performance: {figures: {net_pnl: {value: -4409, n: 4, n_missing_costs: 0, partial_value: -4409}, win_rate: {value: 0.5, n: 4},
+      expectancy: {value: null, n: 4, reason: 'LOW_SAMPLE', min_n: 20}, expectancy_r: {value: null, n: 0, reason: 'LOW_SAMPLE', min_n: 20},
+      profit_factor: {value: null, n: 4, reason: 'LOW_SAMPLE', min_n: 20}, charges: {value: 160, n: 4, drag_pct_of_gross: 1.2}},
+    max_drawdown: {value: -9870, n: 4}, streaks: {longest_loss: 1, longest_win: 1, n: 4}, r_unknown: 4,
+    equity: [{at: iso(86_400_000 * 3), date: '2026-11-03', equity: 2930.5, drawdown: 0, id: 's1'},
+      {at: iso(86_400_000 * 2), date: '2026-11-04', equity: -6939.5, drawdown: -9870, id: 's2'}],
+    days: [{date: '2026-11-03', net: 2930.5, cumulative: 2930.5, drawdown: 0, trades: 1}]}}}};
 export const EMPTY_VIEW = {...VIEW, rev: 'sim-empty', parts: {...VIEW.parts, open: {state: 'ok', rows: []}, closed: {state: 'ok', rows: []},
   totals: {state: 'ok', today: {...VIEW.parts.totals.today, net: 0, trades: 0, won: 0, lost: 0, open: 0},
     week: {...VIEW.parts.totals.week, net: 0, trades: 0, won: 0, lost: 0}},

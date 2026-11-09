@@ -75,14 +75,17 @@ def test_rows_ranked_act_watch_info_with_index_options_first():
     body = desk_view.build(monitor_result(), {"version": "m1"})
     keys = [r["key"] for r in body["rows"]]
     act = [r["key"] for r in body["rows"] if r["band"] == "act"]
-    # Ready index option, Ready stock option, Ready stock, the position through its stop, then the new critical alert
-    assert act == ["idea:O1", "idea:O2", "idea:S1", "position:P1", "alert:A1"]
+    # Ready index option, Ready stock option, Ready stock, then the one line of a held position through its stop
+    assert act == ["idea:O1", "idea:O2", "idea:S1", "position:P1"]
     watch = [r["key"] for r in body["rows"] if r["band"] == "watch"]
     assert watch == ["idea:W1", "idea:E1", "waiting:L1"]   # stock option, stock, then the approved idea
     info = [r["key"] for r in body["rows"] if r["band"] == "info"]
-    assert set(info) == {"idea:H1", "position:P2", "alert:A3"}
-    assert keys.index("idea:O1") < keys.index("idea:W1") < keys.index("idea:H1")
+    assert set(info) == {"alert:A3"}
+    assert keys.index("idea:O1") < keys.index("idea:W1")
     assert "alert:A2" not in keys   # an idea's own alert is its idea row, never a second row
+    # T-3287 (owner 9 Nov 2026): what you entered is on Trades: a held idea, an open position not at its stop and an
+    # alert on your own position leave the Desk
+    assert not {"idea:H1", "position:P2", "alert:A1"} & set(keys)
 
 
 def test_row_words_label_numbers_one_status_word():
@@ -96,9 +99,7 @@ def test_row_words_label_numbers_one_status_word():
     assert o1["why"] == "Proven family · all checks pass"
     assert [n["name"] for n in rows["idea:E1"]["numbers"]] == ["Entry", "Stop", "T1", "Now"]   # a stock: no OI / spread
     assert rows["idea:W1"]["status"] == "Watch" and rows["idea:W1"]["why"] == "held backtest: waiting for the backtest"
-    assert rows["idea:H1"]["status"] == "Held"
     assert rows["position:P1"]["status"] == "At stop" and rows["position:P1"]["source"] == "PERSONAL"
-    assert rows["alert:A1"]["label"] == "Trailing stop hit · NIFTY26N0924650CE" and rows["alert:A1"]["status"] == "New"
     assert rows["alert:A3"]["status"] == "Seen"
     assert all(len(r["status"].split()) <= 2 for r in rows.values())
 
@@ -239,8 +240,9 @@ def test_now_is_the_live_price_else_the_last_close_with_its_time_never_no_last_p
               "price": {"ltp": 1190.4, "price_at": "2026-11-06T10:00:00+00:00", "state": "market closed"}}
     unread = {"key": "P6", "position_id": "P6", "name": "TCS (SIMULATED)", "side": "BUY", "avg_price": 3400.0, "ltp": None,
               "stop": 3350.0, "quote_state": "STALE", "price": {"label": "Kite did not answer"}}
-    body = desk_view.build(monitor_result(active=[closed, unread], as_of="2026-11-09T04:00:00+00:00"))
-    rows = {r["key"]: {n["name"]: n["value"] for n in r["numbers"]} for r in body["rows"]}
+    # T-3287: a position not at its stop is on Trades, so its row is checked on the one row builder
+    built = [desk_view.position_row(p, "2026-11-09T04:00:00+00:00") for p in (closed, unread)]
+    rows = {r["key"]: {n["name"]: n["value"] for n in r["numbers"]} for r in built}
     assert rows["position:P5"]["Now"] == "1,190.40 · close 6 Nov 15:30"
     # Fri 6 Nov -> Mon 9 Nov: the Muhurat special session (Sun 8 Nov) and Monday, on the one session calendar
     assert rows["position:P5"]["Open"] == "2 sessions"
@@ -275,7 +277,7 @@ def test_round2_one_kpi_line_and_one_index_line_from_data_the_view_already_holds
     kpis = {k["key"]: (k["label"], k["value"], k.get("source")) for k in body["kpis"]}
     assert kpis["ready"] == ("Ready", "3", None)            # the NIFTY and TATAMOTORS options and RELIANCE are Ready
     assert kpis["alerts"] == ("Alerts today", "51", None)
-    assert kpis["not_alerted"] == ("Not alerted", "3", None)   # INFY and TCS watch, SBIN held
+    assert kpis["not_alerted"] == ("Not alerted", "2", None)   # INFY and TCS watch (SBIN, held, is on Trades: T-3287)
     assert kpis["positions"] == ("Open positions", "2", "PERSONAL")
     assert kpis["risk"] == ("Open risk", "₹3,675", "PERSONAL")
     assert kpis["nifty"] == ("NIFTY day", "down -0.18%", None)
