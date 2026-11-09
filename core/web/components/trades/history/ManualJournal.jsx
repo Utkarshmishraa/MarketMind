@@ -118,7 +118,8 @@ export default function ManualJournal({session: sessionProp, schedule = null}) {
   return <section className={styles.panel} data-testid="manual-journal" aria-label="Manual trade journal">
     <p className={styles.head}><span>{session}</span>{summary ? <span>Manual {summary.count}{summary.open ? ` (${summary.open} open)` : ''} · <b>{exactMoney(summary.gross_pnl_rupees, {sign: true})}</b> gross</span> : null}</p>
     <details className={styles.manual}>
-      <summary>Add a trade not in this Kite account <span className="ui-chip" data-tone="info">MANUAL · evidence only</span></summary>
+      <summary>Add a trade outside Kite</summary>
+      <p className={styles.dim}><span className="ui-chip" data-tone="info">MANUAL · evidence only</span> A trade you placed yourself outside this Kite account.</p>
       <form onSubmit={record} className={styles.form} aria-label="Record a manual trade">
         <label className={styles.span3}>Contract<input required maxLength={80} value={form.contract} onChange={set('contract')} placeholder="e.g. NIFTY 25000 CE 7 Oct" /></label>
         <label className={styles.span3}>From an idea<select value={form.ideaId} onChange={pickIdea} disabled={!ideaOptions.length}>

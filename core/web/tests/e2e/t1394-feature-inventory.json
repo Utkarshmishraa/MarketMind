@@ -366,8 +366,7 @@
     {
      "id": "DESK-18",
      "sel": "data-testid=desk-help-open",
-     "absent": true,
-     "retired": "Owner 8 Nov 2026 Desk rebuild (T-3266): the Desk is one prepared read drawn as ranked rows (act now / watch / info, label + numbers + one status word, the reason behind ?); the old Desk's KPI strip, help sheet, Review drawer, TEST switch, lanes and case cards are deleted with it"
+     "restored": "owner 9 Nov 2026 (refactor, not change): the Desk's ? help sheet, keys and tour are back"
     },
     {
      "id": "DESK-20",
@@ -674,8 +673,7 @@
     {
      "id": "TRD-36",
      "sel": "form[aria-label=\"Record a manual trade\"]",
-     "absent": true,
-     "retired": "owner 8 Nov 2026 (Trades rebuild, one page on the trades service view): trades come from Kite automatically; the manual journal left with the journal view"
+     "restored": "owner 9 Nov 2026 (refactor, not change): the manual trade journal is back on Trades"
     }
    ]
   },
