@@ -7010,11 +7010,11 @@ settings:
       enabled: true
       components: [adx, breakout, ema, market]
       required: []
-      min_agree: 4
+      min_agree: 3
       timeframe_minutes: 15
       warm_days: 10
       adx_period: 14
-      adx_min: 40
+      adx_min: 20
       supertrend_period: 10
       supertrend_multiplier: 3
       ema_average: EMA

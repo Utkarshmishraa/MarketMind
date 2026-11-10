@@ -163,6 +163,10 @@ def test_with_no_tape_and_no_bar_the_trigger_is_no_tape_and_nothing_is_sent(no_b
     assert not any(r["state"] == "ALERTED" for r in mine(no_bars))
 
 if __name__ == "__main__":   # one run_day process with the setup judgement pinned (see the module docstring)
+    # T-3291: the fixture day is too short for the qualification step (28 closed 15-minute candles); these tests are
+    # about pricing, reaching the Desk and the report, so that one step is switched off here (its own tests: test_option_lane_qualify*)
+    from ideas.ideas.option_lane import qualify
+    qualify.settings = lambda params: None
     from ideas.ideas import my_strategies
     from backtest.sandbox import run_day
     my_strategies.scan = pinned_scan
