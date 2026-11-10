@@ -223,7 +223,7 @@ option_lane:
   # trigger is scored on its underlying's closed candles (ideas/ideas/option_lane/qualify.py); it alerts only when at
   # least min_agree of `components` agree with its side and every `required` one does. The qualified ones of a session
   # are a short list of at most max_alerts_per_session, best score first. UNCALIBRATED: tuned in-sample on two replayed
-  # sessions only (23 and 26 Oct 2026, backtest.sandbox.lane_check); registry row rules.option_lane_qualification.
+  # sessions only (23 and 26 Oct 2026, backtest.sandbox.lane_check); registry row rules.option_lane.
   # Two-day check (in-sample, a small sample; local replay, same inputs before and after): 23 Oct 130 -> 8 alerts,
   # 26 Oct 204 -> 8; win rate (T1 before stop) 35 % -> 47 %, average R +0.20 -> +0.21 over both days. Left out because
   # they did not help on these days: supertrend (no gain over the four kept), fisher (its agreeing alerts did worse),
