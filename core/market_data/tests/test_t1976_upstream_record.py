@@ -82,7 +82,7 @@ def test_each_history_read_records_caller_key_outcome_queue_wait_and_data_age(re
     async def run():
         state["gate"] = asyncio.Event()
         reads = [asyncio.ensure_future(_as(name, client.historical(256265, "5minute", FROM, CLOSED_TO, oi=False)))
-                 for name in ("orchestrator-candles", "server-chart")]
+                 for name in ("server-chart", "orchestrator-candles")]   # T-3289: a bulk read joins a page read's call
         for _ in range(3):
             await asyncio.sleep(0)
         state["gate"].set()
@@ -92,7 +92,7 @@ def test_each_history_read_records_caller_key_outcome_queue_wait_and_data_age(re
     asyncio.run(run())
     by_caller = {r["caller"]: r for r in rows}
     assert set(by_caller) == {"orchestrator-candles", "server-chart", "signal-engine"} and len(rows) == 3
-    miss, joined, hit = by_caller["orchestrator-candles"], by_caller["server-chart"], by_caller["signal-engine"]
+    miss, joined, hit = by_caller["server-chart"], by_caller["orchestrator-candles"], by_caller["signal-engine"]
     assert {r["family"] for r in rows} == {"historical"} and {r["key"] for r in rows} == {"historical:256265:5minute"}
     assert (miss["outcome"], joined["outcome"], hit["outcome"]) == ("miss", "coalesced", "hit")
     assert miss["queue_wait_ms"] == pytest.approx(SLOT_S * 1000)      # the slot this read's Kite call waited for
