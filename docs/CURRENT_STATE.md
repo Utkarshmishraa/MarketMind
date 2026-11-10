@@ -26,7 +26,7 @@
 - 9 Nov 06:53 IST · `2fef7b0d` · not deployed: the deploy stopped · every service at 2fef7b0d; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (115):
+**Open P0/P1 tickets** (116):
 
 - T-3092 P0 (in review): Every new idea notifies the owner (owner 6 Nov), never blocked by count: flow control on loudness only (top-r…
 - T-3093 P0 (in review): Same-side limit stops blocking (owner 6 Nov): delete the block and re-offer loop; state same-side exposure on…
@@ -53,7 +53,7 @@
 - T-1642 P1 (in review): Muhurat MIS square-off times from a cited Zerodha source (broker_rules.yaml)
 - T-1652 P1 (in review): Special sessions: watchdog in_freeze/ai_warm_decision, Insight expiry holiday shift and session-page MIS disp…
 - T-2067 P1 (in review): Live signals: a mid-session restart replays the day's spool ON the event loop (26 Oct: 1.16 M ticks 8 s at 10…
-- … and 90 more (Development page)
+- … and 91 more (Development page)
 
 **Waits on the owner** (3; the Development page's Needs you rule):
 
