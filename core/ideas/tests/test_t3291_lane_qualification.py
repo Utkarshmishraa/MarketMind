@@ -125,6 +125,7 @@ def test_no_count_limit_unless_configured_and_the_di_gap_tightens_adx():
     assert qualify.components(_trigger("CE", bars, at), bars, _cfg(min_di_gap=0))["adx"]["agree"] is True
     tight = qualify.components(_trigger("CE", bars, at), bars, _cfg(min_di_gap=99))["adx"]
     assert tight["agree"] is False and tight["why"] == "the other side leads (DI)"
+    assert tight["plus_di"] > tight["minus_di"]   # the DI pair is recorded (the matrix re-scores the gap offline)
 
 
 def test_with_no_limit_every_qualified_trigger_of_a_close_alerts(store, scored):

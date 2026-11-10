@@ -1,0 +1,246 @@
+"""The options-lane qualification matrix (owner 10 Nov 2026: "test the full indicator matrix on ALL recorded days, with
+every setting tried before, and produce one computed result across all the permutations"). SIMULATED.
+
+One replay per day, never one per rule: lane_check runs each day with the qualification step scoring every trigger but
+refusing none (``min_agree=0``, every component counted, ``adx_min=0``, ``min_di_gap=0``), so each ALERTED row of the
+run's ``lane.jsonl`` carries qualify.components' reading at the trigger close (closed 15-minute candles, no look-ahead:
+ADX with +DI / -DI, Supertrend, breakout, EMA, Fisher, edge, NIFTY since the open). Each row is joined to its
+lane_outcome result (T1 before the stop on the contract's 1-minute bars, else the stop, else a time exit; 1 lot, after
+costs), and every rule of the grid is scored offline from that one table.
+
+    python -m backtest.sandbox.lane_matrix --runs DIR --days 2026-10-23,... --tuning 2026-10-23,2026-10-26 \
+        --md OUT.md --csv OUT.csv
+"""
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+import sys
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Callable
+
+FOUR = ("adx", "breakout", "ema", "market")          # the live rule's components (config/ideas.yaml)
+LABEL = ("SIMULATED: replay of recorded days, outcomes on recorded or after-session 1-minute bars, 1 lot after costs, "
+         "same-day judge")
+CSV_FIELDS = ("session", "bar_close_at", "fired_at", "symbol", "side", "family", "source", "contract", "lot_size",
+              "entry", "stop", "t1", "result", "exit", "r", "net_per_lot", "adx", "plus_di", "minus_di", "di_gap",
+              "adx_side", "supertrend", "breakout", "ema", "fisher", "edge", "market", "nifty_move")
+
+
+def table(run_dir: Path) -> list[dict]:
+    """Every ALERTED trigger of one run folder: its components (from the lane log) joined to its outcome."""
+    from backtest.sandbox.lane_outcome import run_outcomes
+    from backtest.sandbox.lane_pass import read_lane
+    run_dir = Path(run_dir)
+    session = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))["session"]
+    parts = {r["idea_id"]: ((r.get("quote") or {}).get("qualification") or {}).get("parts") or {}
+             for r in read_lane(run_dir) if r.get("state") == "ALERTED" and r.get("idea_id")}
+    fired = {r["idea_id"]: r.get("fired_at") for r in read_lane(run_dir) if r.get("idea_id")}
+    return [flat(session, o, parts.get(o.get("idea_id")) or {}, fired.get(o.get("idea_id"))) for o in run_outcomes(run_dir)]
+
+
+def flat(session: str, outcome: dict, parts: dict, fired_at: str | None) -> dict:
+    """One CSV row: the outcome and each component's agree / value."""
+    adx = parts.get("adx") or {}
+    d = 1 if outcome["side"] == "CE" else -1
+    plus, minus = adx.get("plus_di"), adx.get("minus_di")
+    gap = round(d * (plus - minus), 2) if plus is not None and minus is not None else None
+    row = {k: outcome.get(k) for k in ("symbol", "side", "family", "source", "contract", "lot_size", "entry", "stop",
+                                       "t1", "result", "exit", "r", "net_per_lot", "bar_close_at")}
+    row.update(session=session, fired_at=fired_at, adx=adx.get("value"), plus_di=plus, minus_di=minus, di_gap=gap,
+               adx_side=None if gap is None else gap > 0,
+               nifty_move=(parts.get("market") or {}).get("value"))
+    for c in ("supertrend", "breakout", "ema", "fisher", "edge", "market"):
+        row[c] = (parts.get(c) or {}).get("agree")
+    return row
+
+
+def agrees(row: dict, comp: str, adx_min: float, di_gap: float) -> bool:
+    """One component agrees (ADX: at least ``adx_min`` and the side's DI ahead by more than ``di_gap``); no data = no."""
+    if comp == "adx":
+        return row.get("adx") is not None and row.get("di_gap") is not None and float(row["adx"]) >= adx_min \
+            and float(row["di_gap"]) > di_gap
+    return row.get(comp) is True
+
+
+@dataclass(frozen=True)
+class Rule:
+    name: str
+    components: tuple = FOUR
+    min_agree: int = 3
+    adx_min: float = 20
+    di_gap: float = 0
+    required: tuple = ()
+    adapt: Callable[[dict], tuple[float, int]] | None = field(default=None, compare=False)   # row -> (adx_min, min_agree)
+    group: str = "grid"
+
+    def passes(self, row: dict) -> bool:
+        if not self.components:
+            return True
+        adx_min, need = self.adapt(row) if self.adapt else (self.adx_min, self.min_agree)
+        ok = {c for c in self.components if agrees(row, c, adx_min, self.di_gap)}
+        return len(ok) >= need and set(self.required) <= ok
+
+
+def _move(row: dict) -> float:
+    return abs(float(row["nifty_move"])) if row.get("nifty_move") is not None else 0.0
+
+
+def grid() -> list[Rule]:
+    """Every setting tried on 23 and 26 Oct, plus the adaptive rules (NIFTY's move since the open at the trigger)."""
+    rules = [Rule("no qualification (every trigger)", components=(), min_agree=0, group="base")]
+    for need in (3, 4):
+        for adx in (20, 25, 30, 35, 40):
+            for gap in (0, 10, 15, 20):
+                for must in ((), ("adx",)):
+                    words = f"{need} of 4, ADX {adx}" + (f", DI gap {gap}" if gap else "") + (", ADX must" if must else "")
+                    rules.append(Rule(words, FOUR, need, adx, gap, must))
+    five = FOUR + ("fisher",)
+    st5 = FOUR + ("supertrend",)
+    for adx in (20, 25, 30, 35, 40):
+        rules += [Rule(f"4 of 5 with Fisher, ADX {adx}", five, 4, adx, group="fisher"),
+                  Rule(f"all 5 with Fisher, ADX {adx}", five, 5, adx, group="fisher"),
+                  Rule(f"3 of 5, Fisher + ADX must, ADX {adx}", five, 3, adx, 0, ("fisher", "adx"), group="fisher"),
+                  Rule(f"4 of 5 with Supertrend, ADX {adx}", st5, 4, adx, group="supertrend"),
+                  Rule(f"3 of 4 + Supertrend must, ADX {adx}", st5, 4, adx, 0, ("supertrend",), group="supertrend")]
+    rules += [
+        Rule("adaptive: ADX 25 when NIFTY moved < 0.3 % since open, else 20 (3 of 4)", group="adaptive",
+             adapt=lambda r: (25 if _move(r) < 0.3 else 20, 3)),
+        Rule("adaptive: 4 of 4 when NIFTY moved < 0.25 % since open, else 3 of 4 (ADX 20)", group="adaptive",
+             adapt=lambda r: (20, 4 if _move(r) < 0.25 else 3)),
+        Rule("adaptive: ADX 30 when NIFTY moved >= 0.5 % since open, else 20 (3 of 4)", group="adaptive",
+             adapt=lambda r: (30 if _move(r) >= 0.5 else 20, 3)),
+    ]
+    return rules
+
+
+def stats(rows: list[dict], days: list[str]) -> dict:
+    """Alerts a day, ₹ after costs (total, a day, an alert), win rate (T1), average R, profit factor, maximum drawdown
+    (₹, alerts in time order), longest losing streak and positive days, over ``days`` (a day with no alert counts 0)."""
+    rows = sorted((r for r in rows if r["session"] in days), key=lambda r: (r["session"], r.get("fired_at") or ""))
+    per_day = {d: [r for r in rows if r["session"] == d] for d in days}
+    judged = [r for r in rows if r["result"] != "NO_BARS" and r.get("r") is not None]
+    nets = [float(r["net_per_lot"]) for r in judged if r.get("net_per_lot") is not None]
+    day_net = {d: sum(float(r["net_per_lot"]) for r in v if r["result"] != "NO_BARS" and r.get("net_per_lot") is not None)
+               for d, v in per_day.items()}
+    peak = cum = dd = 0.0
+    streak = worst = 0
+    for n in nets:
+        cum += n
+        peak = max(peak, cum)
+        dd = max(dd, peak - cum)
+        streak = streak + 1 if n < 0 else 0
+        worst = max(worst, streak)
+    gain, loss = sum(n for n in nets if n > 0), -sum(n for n in nets if n < 0)
+    counts = [len(v) for v in per_day.values()]
+    return {"alerts": len(rows), "judged": len(judged), "a_day": round(len(rows) / len(days), 2) if days else 0,
+            "a_min": min(counts) if counts else 0, "a_max": max(counts) if counts else 0,
+            "total": round(sum(nets), 2), "per_day": round(sum(nets) / len(days), 2) if days else 0,
+            "per_alert": round(sum(nets) / len(nets), 2) if nets else None,
+            "win": round(sum(1 for r in judged if r["result"] == "T1") / len(judged), 3) if judged else None,
+            "avg_r": round(sum(float(r["r"]) for r in judged) / len(judged), 3) if judged else None,
+            "pf": round(gain / loss, 2) if loss else (None if not gain else float("inf")),
+            "max_dd": round(dd, 2), "streak": worst, "pos_days": sum(1 for v in day_net.values() if v > 0),
+            "days": len(days)}
+
+
+def _rs(v) -> str:
+    return "-" if v is None else f"{v:,.0f}"
+
+
+def _line(name: str, s: dict) -> str:
+    pf = "-" if s["pf"] is None else ("inf" if s["pf"] == float("inf") else f"{s['pf']:.2f}")
+    win = "-" if s["win"] is None else f"{s['win'] * 100:.0f} %"
+    r = "-" if s["avg_r"] is None else f"{s['avg_r']:+.2f}"
+    return (f"| {name} | {s['a_day']:.1f} ({s['a_min']}-{s['a_max']}) | {_rs(s['total'])} | {_rs(s['per_day'])} | "
+            f"{_rs(s['per_alert'])} | {win} | {r} | {pf} | {_rs(s['max_dd'])} | {s['streak']} | "
+            f"{s['pos_days']}/{s['days']} |")
+
+
+HEAD = ("| Rule | Alerts a day (range) | ₹ total | ₹ a day | ₹ an alert | Win (T1) | Avg R | Profit factor | "
+        "Max drawdown ₹ | Longest losing run | Positive days |\n|---|---|---|---|---|---|---|---|---|---|---|")
+
+
+def scored(rows: list[dict], rules: list[Rule], tuning: list[str], other: list[str]) -> list[dict]:
+    out = []
+    for rule in rules:
+        kept = [r for r in rows if rule.passes(r)]
+        out.append({"rule": rule, "oos": stats(kept, other), "is": stats(kept, tuning), "all": stats(kept, tuning + other)})
+    return out
+
+
+def method_notes(rows: list[dict]) -> list[str]:
+    """Why win rate, average R and ₹ disagree, measured on the table itself."""
+    judged = [r for r in rows if r["result"] != "NO_BARS" and r.get("r") is not None and r.get("net_per_lot") is not None]
+    if not judged:
+        return ["No judged alert."]
+    one_r = [abs(float(r["entry"]) - float(r["stop"])) * float(r["lot_size"]) for r in judged if r.get("lot_size")]
+    timed = [r for r in judged if r["result"] == "TIME"]
+    timed_up = [r for r in timed if float(r["net_per_lot"]) > 0]
+    small_win = [r for r in judged if float(r["r"]) > 0 and float(r["net_per_lot"]) < 0]
+    lots = sorted({int(float(r["lot_size"])) for r in judged if r.get("lot_size")})
+    return [
+        f"- 1 R in ₹ for 1 lot runs from ₹{min(one_r):,.0f} to ₹{max(one_r):,.0f} across these alerts (lot sizes "
+        f"{', '.join(map(str, lots))}; the premium risk differs too), so average R weighs a ₹{min(one_r):,.0f} loss the "
+        f"same as a ₹{max(one_r):,.0f} one. The ₹ total is what a 1-lot trader would have got; average R is not.",
+        f"- Win rate counts only T1 hits. {len(timed)} of {len(judged)} judged alerts ended on the time exit; "
+        f"{len(timed_up)} of those were positive after costs but count as not won, so a rule can lose win rate and still "
+        f"make more ₹.",
+        f"- {len(small_win)} alerts had a positive R but lost after costs (brokerage, STT, exchange charges on a small "
+        f"move), so R and ₹ can have opposite signs on small moves.",
+        "- ₹ an alert (total / judged alerts) is the number that compares rules with different alert counts.",
+    ]
+
+
+def report(rows: list[dict], results: list[dict], tuning: list[str], other: list[str], notes: list[str]) -> str:
+    top = sorted(results, key=lambda x: (-(x["oos"]["total"] or 0)))
+    eligible = [x for x in top if x["oos"]["a_day"] >= 1.0]
+    live = next(x for x in results if x["rule"].name == "3 of 4, ADX 20")
+    out = [f"# Options lane qualification matrix ({', '.join([tuning[0], other[-1]])})", "", f"Label: {LABEL}.", "",
+           f"Tuning days (in-sample): {', '.join(tuning)}. Out-of-sample days: {', '.join(other)} ({len(other)}).",
+           f"Triggers judged: {len(rows)} ALERTED with qualification scoring only (no rule applied), "
+           f"{sum(1 for r in rows if r['result'] == 'NO_BARS')} with no contract bars after the alert (not in win rate, "
+           "R or ₹). Every rule below is a filter on that one table.", "", *notes, "",
+           "## Top 10 out-of-sample (at least 1 alert a day)", "", HEAD,
+           *[_line(x["rule"].name, x["oos"]) for x in eligible[:10]], "",
+           "Same rules on the tuning days:", "", HEAD, *[_line(x["rule"].name, x["is"]) for x in eligible[:10]], "",
+           "## The live rule (3 of 4, ADX 20)", "", HEAD, _line("out-of-sample", live["oos"]),
+           _line("tuning days", live["is"]), _line("all days", live["all"]), "",
+           "## Method: why win rate, average R and ₹ disagree", "", *method_notes(rows), "",
+           "## Every rule, out-of-sample (sorted by ₹ total)", "", HEAD,
+           *[_line(x["rule"].name, x["oos"]) for x in top], "",
+           "## Every rule, tuning days 23 and 26 Oct (same order)", "", HEAD,
+           *[_line(x["rule"].name, x["is"]) for x in top], "",
+           "## Every rule, all days (same order)", "", HEAD, *[_line(x["rule"].name, x["all"]) for x in top], ""]
+    return "\n".join(out)
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description="Score every qualification rule offline on replayed lane runs "
+                                                 "(SIMULATED; no Kite, no orders).")
+    parser.add_argument("--runs", required=True, help="the lane_check folders' parent: one sub-folder per day")
+    parser.add_argument("--days", required=True)
+    parser.add_argument("--tuning", required=True, help="the in-sample days, comma-separated")
+    parser.add_argument("--md", required=True)
+    parser.add_argument("--csv", required=True)
+    parser.add_argument("--note", action="append", default=[], help="a line added under the label (repeatable)")
+    args = parser.parse_args(argv)
+    days = [d.strip() for d in args.days.split(",") if d.strip()]
+    tuning = [d for d in days if d in {t.strip() for t in args.tuning.split(",")}]
+    other = [d for d in days if d not in tuning]
+    rows = [r for d in days for r in table(Path(args.runs) / d)]
+    with open(args.csv, "w", newline="", encoding="utf-8") as fh:
+        w = csv.DictWriter(fh, fieldnames=CSV_FIELDS, extrasaction="ignore")
+        w.writeheader()
+        w.writerows(rows)
+    results = scored(rows, grid(), tuning, other)
+    Path(args.md).write_text(report(rows, results, tuning, other, args.note), encoding="utf-8")
+    for x in sorted(results, key=lambda x: -(x["oos"]["total"] or 0))[:10]:
+        print(_line(x["rule"].name, x["oos"]))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
