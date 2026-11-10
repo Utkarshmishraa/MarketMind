@@ -82,7 +82,7 @@ describe('Pullback read panel', () => {
   it('earlier reads each show their IST time', () => {
     const b = body({state: 'READY', read: 'HOLDING', confidence: 'low', why: []});
     b.reads.push({read_id: 'r0', timeframe: '5m', at: '2026-11-09T05:40:00+00:00', state: 'NOT_AVAILABLE'});
-    expect(renderToStaticMarkup(<PullbackView body={b} />)).toContain('11:10 5m: AI read not available');
+    expect(renderToStaticMarkup(<PullbackView body={b} />)).toMatch(/>11:10<\/span>.*>5m: AI read not available</);
   });
 
   it('no read yet says when one starts', () => {

@@ -1,5 +1,5 @@
-"""The Trades view's short lines (owner 9 Nov 2026, Trades rebuild round 2: more information in fewer words): the GIFT
-NIFTY read of the next open, each open position's keep-the-gains line and its latest alert. Each is a few figures and
+"""The Trades view's short lines (owner 9 Nov 2026, Trades rebuild round 2: more information in fewer words): each
+open position's GIFT NIFTY read, its keep-the-gains line and its latest alert (owner 10 Nov: the book's GIFT line is the header's). Each is a few figures and
 one word, with its sentence for the ? only; every figure is the tracker's (the at-open estimate of market-data, the
 verdict of personal_rules, the recorded events). Pure functions over the positions body; never advice to place an
 order, never a block (D-006)."""
@@ -9,27 +9,12 @@ from typing import Any
 
 from trades.personal_rules import _num
 
-GIFT_WORDS = {"UP": "up", "DOWN": "down", "FLAT": "flat"}
 # the events that are an alert on your own trade (trades.personal_trades ALERT_CLASS and the pullback reads)
 ALERT_TYPES = frozenset({"STOP_NEAR", "STOP_HIT", "TRAILING_STOP_HIT", "PLAN_EXIT_NEAR", "PLAN_EXIT_REACHED", "WATCH_LOST",
                          "MIA_STOP_REACHED", "STOP_PRICE_DOUBT", "PULLBACK_READ", "PULLBACK_HOLDING", "PULLBACK_FAILING",
                          "PULLBACK_UNCLEAR", "TARGETS_EXTENDED", "PLAN_RESTARTED", "POSITION_ADDED"})
 LEAD = "Your position (personal trade)"
 
-
-def gift(positions: dict) -> dict:
-    """The book's GIFT NIFTY line: the GIFT price, the implied open's gap and its time, and the read of the next open
-    (up / down / flat), or "not available" with the reason. Research estimate, advisory only."""
-    block = positions.get("at_open") or {}
-    book = block.get("gift_read") or {}
-    price, gap = _num(block.get("gift_ltp")), _num(block.get("implied_gap_pct"))
-    if block.get("status") != "OK" or gap is None:
-        return {"state": "ok", "price": price, "gap_pct": None, "at": block.get("gift_at") or block.get("read_at"),
-                "word": "not available",
-                "help": block.get("reason") or book.get("reason") or "No GIFT NIFTY estimate of the next open yet."}
-    return {"state": "ok", "price": price, "gap_pct": round(gap, 2), "at": block.get("gift_at") or block.get("read_at"),
-            "word": GIFT_WORDS.get(book.get("side"), "read") if book.get("state") == "READ" else "estimate",
-            "help": block.get("line") or "NIFTY's next open as GIFT NIFTY implies it. A research estimate, advisory only."}
 
 
 def gift_leg(item: dict) -> dict | None:

@@ -131,7 +131,7 @@ describe('T-2445 health summary', () => {
 describe('T-2445 System tabs', () => {
   // T-3274: five tabs, one job each; the old view ids land on their new tab
   it('five tabs: Health, Jobs, Storage, Kite and accounts, Settings (then AI); old ids redirect', () => {
-    expect(pageTabs('/system', '', true).map(t => t.label).slice(0, 6)).toEqual(['Health', 'Jobs', 'Storage', 'Kite and accounts', 'Settings', 'AI']);
+    expect(pageTabs('/system', '', true).map(t => t.label).slice(0, 6)).toEqual(['Health', 'Kite and accounts', 'Jobs', 'Storage', 'Settings', 'AI']);
     expect(pageNameFor('/system', 'view=jobs')).toBe('System · Jobs');
     expect(viewOf('jobs')).toBe('jobs');
     expect(viewOf('settings')).toBe('settings');

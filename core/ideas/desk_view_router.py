@@ -102,13 +102,13 @@ class DeskView:
             except Exception as exc:  # noqa: BLE001 - served as "could not be read", retried on the next read
                 detail = getattr(exc, "detail", None) or str(exc) or type(exc).__name__
                 _log.warning("desk_view_monitor_failed reason=%s", detail)
-                return await self._store(None, None, str(detail), keep=False, indices=self.indices(),
+                return await self._store(None, None, str(detail), keep=False,
                                          watch=await self._watch())
-            indices, watch = self.indices(), await self._watch()
-            inputs = (meta.get("version"), _stamp_of(indices), _watch_stamp(watch))
+            watch = await self._watch()
+            inputs = (meta.get("version"), _watch_stamp(watch))
             if self.entry is not None and self.entry["inputs"] == inputs and meta.get("version"):
                 return self.entry
-            entry = await self._store(result, meta, None, keep=True, indices=indices, inputs=inputs, watch=watch)
+            entry = await self._store(result, meta, None, keep=True, inputs=inputs, watch=watch)
             self._arm_refresh(result)
             return entry
 
@@ -122,9 +122,9 @@ class DeskView:
             _log.warning("desk_view_watch_failed error=%s", type(exc).__name__)
             return {"error": f"the watch list could not be read ({type(exc).__name__})"}
 
-    async def _store(self, result, meta, error, keep: bool, indices=None, inputs=None, watch=None) -> dict:
+    async def _store(self, result, meta, error, keep: bool, inputs=None, watch=None) -> dict:
         started = time.perf_counter()
-        body = await asyncio.to_thread(desk_view.build, result, meta, error, indices, watch)
+        body = await asyncio.to_thread(desk_view.build, result, meta, error, watch)
         build_ms = round((time.perf_counter() - started) * 1000, 1)
         built_at = datetime.now(timezone.utc).isoformat()
         raw = json.dumps({**body, "built_at": built_at, "build_ms": build_ms}, separators=(",", ":")).encode()

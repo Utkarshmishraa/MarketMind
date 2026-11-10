@@ -14,8 +14,8 @@ test('the Desk: ranked rows, the reason behind ?, a row opens its case', async (
   page.on('request', r => { const u = new URL(r.url()); if (u.pathname.startsWith('/api/ideas/')) reads.push(u.pathname); });
   await openNew(page, fx);
   await readyNew(page);
-  await expect(page.getByTestId('desk-kpis')).toHaveText('Ready 1 · Alerts today 4 · NIFTY day up +0.40%');
-  await expect(page.getByTestId('desk-index')).toContainText('NIFTY 50 25,100.00 · +100.00 (+0.40%) · up');
+  await expect(page.getByTestId('desk-kpis')).toHaveText('Ready 1 · Alerts today 4');
+  await expect(page.getByTestId('desk-index')).toHaveCount(0);   // owner 10 Nov: the header ticker has the indices
   const rows = page.locator('[data-testid="desk-row"]');
   await expect(rows.first()).toHaveAttribute('data-key', 'idea:E1');
   // owner 10 Nov 2026: a held position at its stop is one line to Trades, never a Desk row; the first idea opens by itself

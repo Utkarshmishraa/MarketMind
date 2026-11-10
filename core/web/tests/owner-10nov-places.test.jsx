@@ -59,16 +59,15 @@ describe('Trades: each thing at its old place', () => {
   const view = {parts: {results: {state: 'ok', performance: {net: 1000}}, kite: {state: 'ok'}}};
   const open = {kind: 'open', row: {id: 'p1', name: 'NIFTY NOV 25000 PE'}};
   const history = {period: 'month', setPeriod() {}, data: null, error: '', at: null, retry() {}};
-  it('Today: the selected trade only with its own facts and the check against Kite; no Performance under it', () => {
+  it('Today: the selected trade only with its own facts (the check against Kite is the list\'s folded footer)', () => {
     const ids = tradesCards({view, selected: open, now: NOW, history, tab: 'today'}).map(c => c.id);
-    expect(ids).toEqual(['trade', 'pullback', 'kite']);
+    expect(ids).toEqual(['trade', 'pullback']);
   });
-  it('History: Performance and its parts, then the journal, evening notes and tradebook import', () => {
-    const ids = tradesCards({view, selected: open, now: NOW, history, tab: 'history'}).map(c => c.id);
-    expect(ids.slice(0, 2)).toEqual(['results', 'performance']);
-    expect(ids).toEqual(expect.arrayContaining(['calendar', 'r-buckets', 'adherence', 'journal', 'notes', 'import']));
-    expect(ids.indexOf('journal')).toBeGreaterThan(ids.indexOf('alerts'));
-    expect(ids).not.toContain('trade');
+  it('History: one view at a time, Performance (the default) or the journal, as the old page', () => {
+    const perf = tradesCards({view, selected: open, now: NOW, history, tab: 'history'}).map(c => c.id);
+    expect(perf).toEqual(['results', 'performance', 'gave-back', 'fix', 'adherence', 'r-buckets', 'calendar', 'day-review']);
+    const journal = tradesCards({view, selected: open, now: NOW, history, tab: 'history', historyView: 'journal'}).map(c => c.id);
+    expect(journal).toEqual(['notes', 'journal', 'import']);
   });
   it('the header has the History tab again', () => {
     expect(PAGE_TABS.trades.map(t => t.label)).toEqual(['Today', 'History', 'Holdings']);

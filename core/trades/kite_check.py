@@ -138,4 +138,10 @@ def check(kite_read: dict | None, positions: dict | None) -> dict:
             "reason": ("Kite and your record agree at the same live prices, before charges." if ok else
                        "Kite and your record differ by more than rounding: fills or quantities differ."),
             "kite_total": round(kite_total, 2), "mm_total": round(mm_total, 2), "difference": round(diff, 2),
-            "read_at": read_at, "rows": rows}
+            "read_at": read_at, "rows": rows, "sources": SOURCES}
+
+
+# owner 10 Nov 2026: where each side comes from, said behind the check's ? (the two sides are never one source)
+SOURCES = ("Kite: Kite's own positions book (its P&L, quantity and average), read from Kite through the broker service's "
+           "read-only positions call, its open quantity re-priced to the live price. Your record: the trade legs "
+           "MarketMind built from your Kite fills (booked lots plus open lots at the live price).")

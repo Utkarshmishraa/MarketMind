@@ -26,7 +26,7 @@ WATCH = {"levels": {"NIFTY": (25131.85, 24985.3), "BANKNIFTY": (59244.05, 58791.
 
 
 def test_on_a_holiday_the_watch_band_is_the_next_sessions_list_with_its_setups():
-    body = desk_view.build(monitor_result(), {"version": "m1"}, None, None, WATCH)
+    body = desk_view.build(monitor_result(), {"version": "m1"}, None, WATCH)
     rows = {r["key"]: r for r in body["rows"] if r["band"] == "watch"}
     pnb, jubl = rows["pick:PNB"], rows["pick:JUBLFOOD"]
     assert pnb["status"] == jubl["status"] == "Waits for Wed 11 Nov open"

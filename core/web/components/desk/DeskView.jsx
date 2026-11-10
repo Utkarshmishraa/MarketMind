@@ -22,7 +22,7 @@ import IdeaCase from './case/IdeaCase';
 import {DeskHelp, DeskTour, TourChip, caseCardTitles, useDeskKeys, useDeskTour} from './case/DeskKeys';
 import {eventIdOf} from './case/case-model';
 import DeskRows from './DeskRows';
-import {DESK_VIEW_KEY, DESK_VIEW_PATH, DESK_VIEW_POLL_MS, TRADES_HREF, ageText, defaultRow, deskSections, focusRow, indexLine, kpiLine, partLines, stopLine,
+import {DESK_VIEW_KEY, DESK_VIEW_PATH, DESK_VIEW_POLL_MS, TRADES_HREF, ageText, defaultRow, deskSections, focusRow, kpiLine, partLines, stopLine,
   toneOf} from './desk-view-model';
 import styles from './DeskView.module.css';
 
@@ -121,12 +121,12 @@ export function DeskScreen({body, error = '', updatedAt = null, onRetry = null, 
   const list = !body ? (error ? <div data-testid="desk-read-error"><ReadError what="the Desk" lastGood={lastGoodText(updatedAt)} onRetry={onRetry} /></div>
     : <p role="status" data-testid="desk-loading">Reading the Desk…</p>)
     : <DeskRows sections={sections} now={now} selected={row?.key ?? null} onSelect={setSelected} head={head} />;
-  // round 2 (owner 8 Nov: more information, less text): one KPI line and one index line, numbers only, as served
-  const kpis = kpiLine(body), index = indexLine(body);
+  // round 2 (owner 8 Nov: more information, less text): one KPI line, numbers only, as served. Owner 10 Nov: no index
+  // line (the header ticker has NIFTY and BANK NIFTY) and no positions or risk (Trades has them)
+  const kpis = kpiLine(body);
   return <div ref={rootRef} className={styles.root} data-testid="desk-view" data-version={body?.version || ''}>
-    {kpis.length || index.length ? <div className={styles.top} data-testid="desk-top">
-      {kpis.length ? <p className={styles.kpis} data-testid="desk-kpis">{kpis.map((k, i) => <span key={k.key} data-kpi={k.key}>{i ? ' · ' : ''}{k.text}</span>)}</p> : null}
-      {index.length ? <p className={styles.index} data-testid="desk-index">{index.map((x, i) => <span key={x.key} data-direction={x.direction || undefined}>{i ? ' | ' : ''}{x.text}</span>)}</p> : null}
+    {kpis.length ? <div className={styles.top} data-testid="desk-top">
+      <p className={styles.kpis} data-testid="desk-kpis">{kpis.map((k, i) => <span key={k.key} data-kpi={k.key}>{i ? ' · ' : ''}{k.text}</span>)}</p>
     </div> : null}
     <PageLayout label="Desk" list={list}>
       <DeskCase row={row} now={now} />

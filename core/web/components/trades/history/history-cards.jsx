@@ -2,7 +2,7 @@
 // Owner 9 Nov 2026 ("refactor, not change"; restore every lost feature): Trades > Performance as it was before the 9 Nov
 // rebuild: the period buttons (today / week / month / all) over the Performance figures, and the history cards on the
 // same period (calendar, trade R buckets, rule adherence, What to fix), the gave-back record, your day vs the ideas,
-// the alerts on your trades and the manual trade journal. ONE read for the period (GET /api/trades/analytics); while it
+// and, as its own view (owner 10 Nov 2026), the journal; the alerts on your trades are on Today's list. ONE read for the period (GET /api/trades/analytics); while it
 // is read, or when it fails, the Performance card shows the Trades view's last-30-days figures, labelled so.
 import {useState} from 'react';
 import {useQuery} from '@tanstack/react-query';
@@ -13,7 +13,7 @@ import {lastGoodText} from '@/lib/read-failure';
 import Performance from '../Performance';
 import {Adherence, FixList, GaveBack, RBuckets} from './HistoryCards';
 import TradingCalendar from './TradingCalendar';
-import {DayVsIdeas, TradeAlerts} from './DayAndAlerts';
+import {DayVsIdeas} from './DayAndAlerts';
 import ManualJournal from './ManualJournal';
 import {ANALYTICS_PATH, DEFAULT_PERIOD, PERIODS, coverageLine, periodPerf} from './history-model';
 import styles from './History.module.css';
@@ -48,19 +48,35 @@ const needs = (history, draw) => (history.data ? draw(history.data) : history.er
   ? <ReadError what="your results for this period" lastGood={lastGoodText(history.at)} onRetry={history.retry} />
   : <p className={styles.dim} role="status">Reading this period…</p>);
 
-/** The Performance card and the history cards (GridCard[]) for the Trades page. */
-export function historyCards({history, fallback = null, now = null, schedule = null}) {
+// owner 10 Nov 2026 (the old Performance view's folds): the tables open on request, as before the rebuild
+const folded = (summary, id, body) => <details data-testid={`fold-${id}`}><summary className={styles.dim}>{summary}</summary>{body}</details>;
+
+/** History > Performance (GridCard[]) in the old view's order: the figures, gave back, what to fix, rule adherence,
+ *  trade R buckets, the calendar, then your day vs the ideas; each table folded as it was. */
+export function historyCards({history, fallback = null, schedule = null}) {
   const label = (PERIODS.find(([k]) => k === history.period) || [])[1] || '';
   return [
     {id: 'performance', title: 'Performance', w: 2, body: <PerformanceBody history={history} fallback={fallback} />},
-    {id: 'calendar', title: `Calendar · ${label}`, w: 2, body: needs(history, d => <TradingCalendar period={d.period} schedule={schedule} calendar={d.booked_calendar} />)},
-    {id: 'r-buckets', title: `Trade R buckets · ${label}`, body: needs(history, d => <RBuckets buckets={d.r_buckets} />)},
-    {id: 'adherence', title: `Rule adherence · ${label}`, body: needs(history, d => <Adherence rows={d.adherence} />)},
-    {id: 'fix', title: `What to fix · ${label}`, body: needs(history, d => <FixList fixes={d.fixes} findings={d.behaviour} />)},
     {id: 'gave-back', title: 'Gave back by session', body: needs(history, d => <GaveBack record={d.gave_back} />)},
+    {id: 'fix', title: `What to fix · ${label}`, body: needs(history, d => <>
+      <p className={styles.dim}>{(d.fixes || []).length ? `${d.fixes.length} priorities from your closed trades` : 'No behaviour findings yet.'}</p>
+      {folded('Review checks and evidence', 'fix', <FixList fixes={d.fixes} findings={d.behaviour} />)}</>)},
+    {id: 'adherence', title: `Rule adherence · ${label}`, body: needs(history, d => folded('Review all checks', 'adherence', <Adherence rows={d.adherence} />))},
+    {id: 'r-buckets', title: `Trade R buckets · ${label}`, body: needs(history, d => folded('Review bucket counts', 'r-buckets', <RBuckets buckets={d.r_buckets} />))},
+    {id: 'calendar', title: `Calendar · ${label}`, w: 2, body: needs(history, d => folded('Review trading calendar', 'calendar',
+      <TradingCalendar period={d.period} schedule={schedule} calendar={d.booked_calendar} />))},
     {id: 'day-review', title: 'Your day vs the ideas', body: <DayVsIdeas />},
-    {id: 'alerts', title: 'Alerts on your trades', body: <TradeAlerts now={now} />},
-    {id: 'journal', title: 'Manual trade journal', w: 2, body: <ManualJournal schedule={schedule} />},
   ];
 }
+
+/** History > Journal and evening notes (the old JournalView): the evening notes, the manual trade journal, then the
+ *  tradebook import folded. */
+export function journalCards({schedule = null, notes, importer}) {
+  return [
+    {id: 'notes', title: 'Evening notes', w: 2, body: notes},
+    {id: 'journal', title: 'Manual trade journal', w: 2, body: <ManualJournal schedule={schedule} />},
+    {id: 'import', title: 'Import tradebook', body: folded('Open the import', 'import', importer)},
+  ];
+}
+
 

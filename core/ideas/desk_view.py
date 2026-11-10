@@ -338,18 +338,15 @@ def rank(rows: list[dict]) -> list[dict]:
     return sorted(newest, key=lambda r: (BANDS.index(r["band"]), GROUPS.index(r["group"])))
 
 
-def build(result: dict | None, meta: dict | None = None, error: str | None = None, indices: Any = None,
-          watch: dict | None = None) -> dict:
-    """The Desk view body from one monitor build ``result`` (or the reason it could not be read), the last index
-    answer the service already holds (``indices``; ideas/desk_view_kpis.py makes the KPI and index lines) and the
-    Watch band's inputs (``watch``, T-3287)."""
+def build(result: dict | None, meta: dict | None = None, error: str | None = None, watch: dict | None = None) -> dict:
+    """The Desk view body from one monitor build ``result`` (or the reason it could not be read) and the Watch band's
+    inputs (``watch``, T-3287). Owner 10 Nov 2026: no index line (the header ticker has NIFTY and BANK NIFTY)."""
     from ideas import desk_view_kpis
-    index, p_index = desk_view_kpis.index_rows(indices)
     watching, p_watch = _part(_watch, watch)
     if result is None:
         reason = plain(error or "the ideas service did not answer", WHY_MAX)
         parts = {name: {"state": "error", "reason": reason} for name in ("ideas", "positions", "alerts")}
-        return _body(rank(watching), {**parts, "index": p_index, "watch": p_watch}, None, meta, [], index)
+        return _body(rank(watching), {**parts, "watch": p_watch}, None, meta, [])
     ideas, p_ideas = _part(_ideas, result)
     positions, p_pos = _part(_positions, result)
     listed = {r["idea_id"] for r in ideas if r.get("idea_id")}
@@ -359,18 +356,17 @@ def build(result: dict | None, meta: dict | None = None, error: str | None = Non
            "alert_load": str((result.get("alert_stats") or {}).get("level") or "") or None,
            "as_of": result.get("as_of")}
     rows = rank([*ideas, *positions, *alerts, *watching])
-    return _body(rows, {"ideas": p_ideas, "positions": p_pos, "alerts": p_alerts, "index": p_index, "watch": p_watch},
-                 day, meta, desk_view_kpis.kpis(result, rows, index), index)
+    return _body(rows, {"ideas": p_ideas, "positions": p_pos, "alerts": p_alerts, "watch": p_watch},
+                 day, meta, desk_view_kpis.kpis(result, rows))
 
 
-def _body(rows: list[dict], parts: dict, day: dict | None, meta: dict | None, kpis: list[dict],
-          index: list[dict]) -> dict:
+def _body(rows: list[dict], parts: dict, day: dict | None, meta: dict | None, kpis: list[dict]) -> dict:
     for row in rows:
         row.pop("idea_id", None)
-    # no row counts here: the page counts the rows it is served (a stripped read must not count the owner's
-    # positions); the KPI line's figures of the owner (positions, risk) carry source PERSONAL, stripped for anyone else
-    core = {"rows": rows, "parts": parts, "day": day, "kpis": kpis, "index": index}
+    # no row counts here: the page counts the rows it is served (a stripped read must not count the owner's positions)
+    core = {"rows": rows, "parts": parts, "day": day, "kpis": kpis}
     version = hashlib.sha1(json.dumps(core, sort_keys=True, default=str).encode()).hexdigest()[:16]
     return {"view": "desk", **core, "version": version,
             "source": {"monitor_version": (meta or {}).get("version"), "monitor_built_at": (meta or {}).get("built_at")},
             "disclaimer": "Decision support only. Nothing here places an order."}
+
