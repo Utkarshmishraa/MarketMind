@@ -8,25 +8,25 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `0ecabe2d` | 10 Nov 08:33 IST | deploy/gate of 0ecabe2d, check passed |
-| broker | `0ecabe2d` | 10 Nov 08:33 IST | deploy/gate of 0ecabe2d, check passed |
+| ai | `47a16a26` | 10 Nov 09:51 IST | deploy/gate of 47a16a26, check passed |
+| broker | `47a16a26` | 10 Nov 09:51 IST | deploy/gate of 47a16a26, check passed |
 | collector | `89e64232` | 8 Nov 10:55 IST | deploy collector 89e64232, check passed |
-| ideas | `0ecabe2d` | 10 Nov 08:33 IST | deploy/gate of 0ecabe2d, check passed |
-| jobs | `0ecabe2d` | 10 Nov 08:33 IST | deploy/gate of 0ecabe2d, check passed |
-| market-data | `0ecabe2d` | 10 Nov 08:33 IST | deploy/gate of 0ecabe2d, check passed |
-| trades | `0ecabe2d` | 10 Nov 08:33 IST | deploy/gate of 0ecabe2d, check passed |
-| web | `0ecabe2d` | 10 Nov 08:33 IST | deploy/gate of 0ecabe2d, check passed |
+| ideas | `47a16a26` | 10 Nov 09:51 IST | deploy/gate of 47a16a26, check passed |
+| jobs | `47a16a26` | 10 Nov 09:51 IST | deploy/gate of 47a16a26, check passed |
+| market-data | `47a16a26` | 10 Nov 09:51 IST | deploy/gate of 47a16a26, check passed |
+| trades | `47a16a26` | 10 Nov 09:51 IST | deploy/gate of 47a16a26, check passed |
+| web | `47a16a26` | 10 Nov 09:51 IST | deploy/gate of 47a16a26, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 10 Nov 09:51 IST · `47a16a26` · deployed, check passed · every service at 47a16a26; no ticket names this commit
+- 10 Nov 09:07 IST · `7df97ad0` · deployed, check passed · every service at 7df97ad0; no ticket names this commit
 - 10 Nov 08:33 IST · `0ecabe2d` · deployed, check passed · T-3285, T-3286, T-3287, T-3289
 - 9 Nov 21:19 IST · `6cfa6d86` · deployed, check passed · T-3284
 - 9 Nov 06:57 IST · `2fef7b0d` · deployed, check passed · T-3267, T-3268, T-3271, T-3272, T-3273, T-3274
-- 9 Nov 06:54 IST · `05a80c9f` · rolled back to 05a80c9f after 2fef7b0d · web,broker at 05a80c9f; no ticket names this commit
-- 9 Nov 06:54 IST · `bfd8476b` · rolled back to bfd8476b after 2fef7b0d · ideas,trades,market-data,jobs,ai at bfd8476b; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (116):
+**Open P0/P1 tickets** (117):
 
 - T-3092 P0 (in review): Every new idea notifies the owner (owner 6 Nov), never blocked by count: flow control on loudness only (top-r…
 - T-3093 P0 (in review): Same-side limit stops blocking (owner 6 Nov): delete the block and re-offer loop; state same-side exposure on…
@@ -53,7 +53,7 @@
 - T-1642 P1 (in review): Muhurat MIS square-off times from a cited Zerodha source (broker_rules.yaml)
 - T-1652 P1 (in review): Special sessions: watchdog in_freeze/ai_warm_decision, Insight expiry holiday shift and session-page MIS disp…
 - T-2067 P1 (in review): Live signals: a mid-session restart replays the day's spool ON the event loop (26 Oct: 1.16 M ticks 8 s at 10…
-- … and 91 more (Development page)
+- … and 92 more (Development page)
 
 **Waits on the owner** (3; the Development page's Needs you rule):
 
