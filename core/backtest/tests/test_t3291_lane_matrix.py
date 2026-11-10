@@ -56,18 +56,17 @@ def test_the_grid_holds_every_setting_tried_and_the_live_rule():
     assert any("Fisher" in n for n in names) and any("Supertrend" in n for n in names)
 
 
-def test_the_switching_rule_takes_each_regimes_best_and_nothing_where_every_rule_loses(monkeypatch):
-    monkeypatch.setattr(lm, "MIN_REGIME_ALERTS", 1)
+def test_the_switching_rule_takes_each_regimes_best_and_nothing_where_every_rule_loses():
     strong, weak = lm.Rule("strong", min_agree=4, adx_min=30), lm.Rule("weak", min_agree=4, adx_min=20)
     rows = [{**_row(adx=35.0, breakout=True, ema=True, net=900.0), "regime": "uptrend"},
             {**_row(adx=25.0, breakout=True, ema=True, net=-500.0, t="11:00"), "regime": "uptrend"},
             {**_row(adx=25.0, breakout=True, ema=True, net=300.0, t="12:00"), "regime": "sideways"},
             {**_row(adx=35.0, breakout=True, ema=True, net=-800.0, t="13:00"), "regime": "downtrend"}]
     days = ["2026-10-27"]
-    assert lm.best([strong, weak], rows, days, "uptrend") is strong
-    assert lm.best([strong, weak], rows, days, "sideways") is weak
-    assert lm.best([strong, weak], rows, days, "downtrend") is None             # both lose: take nothing
-    sw, single = lm.switch([strong, weak], rows, days, "test")
+    assert lm.best([strong, weak], rows, days, "uptrend", 1) is strong
+    assert lm.best([strong, weak], rows, days, "sideways", 1) is weak
+    assert lm.best([strong, weak], rows, days, "downtrend", 1) is None             # both lose: take nothing
+    sw, single = lm.switch([strong, weak], rows, days, "test", 1)
     assert single is strong and [sw.passes(r) for r in rows] == [True, False, True, False]
     assert "downtrend: take nothing" in sw.name
 

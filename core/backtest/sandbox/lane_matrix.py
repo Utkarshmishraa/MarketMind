@@ -134,25 +134,22 @@ class Switch:
         return rule is not None and rule.passes(row)
 
 
-MIN_REGIME_ALERTS = 10   # a rule is chosen for a regime only on at least this many judged alerts there
-
-
-def best(rules: list, rows: list[dict], days: list[str], regime: str | None = None):
+def best(rules: list, rows: list[dict], days: list[str], regime: str | None = None, min_alerts: int = 10):
     """The rule with the most ₹ after costs on ``days`` (``regime``: its triggers only) among those with at least
-    MIN_REGIME_ALERTS judged alerts; None when the best loses (take nothing) or none qualifies."""
+    ``min_alerts`` judged alerts; None when the best loses (take nothing) or none qualifies."""
     pool = [r for r in rows if regime is None or r.get("regime") == regime]
     top, top_net = None, 0.0
     for rule in rules:
         s = stats([r for r in pool if rule.passes(r)], days)
-        if s["judged"] >= MIN_REGIME_ALERTS and s["total"] > top_net:
+        if s["judged"] >= min_alerts and s["total"] > top_net:
             top, top_net = rule, s["total"]
     return top
 
 
-def switch(rules: list, rows: list[dict], days: list[str], words: str) -> tuple[Switch, object]:
+def switch(rules: list, rows: list[dict], days: list[str], words: str, min_alerts: int = 10) -> tuple[Switch, object]:
     """The single best rule on ``days`` and the switching rule of each regime's best (chosen on ``days`` only)."""
-    single = best(rules, rows, days)
-    picks = {g: best(rules, rows, days, g) for g in REGIMES}
+    single = best(rules, rows, days, None, min_alerts)
+    picks = {g: best(rules, rows, days, g, min_alerts) for g in REGIMES}
     name = f"regime-switching ({words}): " + "; ".join(f"{g}: {p.name if p else 'take nothing'}" for g, p in picks.items())
     return Switch(name, picks, single), single
 
@@ -326,7 +323,7 @@ def regime_section(rows: list[dict], rules: list, tuning: list[str], other: list
                      key=lambda x: -x[1]["total"])
         pick = best(rules, rows, other, g)
         out += [f"### {g}: {len(pool)} triggers ({sum(1 for r in pool if r['session'] in other)} out-of-sample)", "",
-                f"Best out-of-sample (most ₹, at least {MIN_REGIME_ALERTS} judged alerts): "
+                f"Best out-of-sample (most ₹, at least 10 judged alerts): "
                 f"{pick.name if pick else 'take nothing (every rule loses or has too few alerts)'}. "
                 f"Best on the tuning days: {(best(rules, rows, tuning, g) or Rule('take nothing')).name}.", "", RHEAD,
                 *[f"| {rule.name} | " + " | ".join(_short(o) + [_short(i)[k] for k in (0, 1, 3, 4, 5)]) + " |"
