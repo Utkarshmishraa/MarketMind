@@ -10,6 +10,12 @@ costs), and every rule of the grid is scored offline from that one table.
 
     python -m backtest.sandbox.lane_matrix --runs DIR --days 2026-10-23,... --tuning 2026-10-23,2026-10-26 \
         --md OUT.md --csv OUT.csv
+
+The scoring-only replay must switch the live regime router off (``--override option_lane.qualification.by_regime=null``)
+so every trigger is scored. The router itself (config/ideas.yaml ``option_lane.qualification.by_regime``, read through
+qualify.settings: the live rule, not a copy) is a named rule here, compared with the live single rule on the same rows:
+same-candle stop and T1 (stop first, and the target-first reading), a chronological portfolio (a cap refuses an alert at
+its own time), zero-alert days per rule and regime (``router_section``).
 """
 from __future__ import annotations
 
@@ -27,7 +33,7 @@ LABEL = ("SIMULATED: replay of recorded days, outcomes on recorded or after-sess
 CSV_FIELDS = ("session", "bar_close_at", "fired_at", "symbol", "side", "family", "source", "contract", "lot_size",
               "entry", "stop", "t1", "result", "exit", "r", "net_per_lot", "adx", "plus_di", "minus_di", "di_gap",
               "adx_side", "supertrend", "breakout", "ema", "fisher", "edge", "market", "nifty_move", "regime",
-              "day_regime")
+              "day_regime", "exit_at", "ambiguous", "net_target_first")
 # NIFTY's regime in the owner's words (owner 10 Nov 2026: uptrend, downtrend or sideways), from the gate vocabulary
 WORDS = {"TREND_UP": "uptrend", "TREND_DOWN": "downtrend", "RANGE": "sideways", "unknown": "unknown"}
 REGIMES = ("uptrend", "downtrend", "sideways")
@@ -81,7 +87,8 @@ def flat(session: str, outcome: dict, parts: dict, fired_at: str | None) -> dict
     plus, minus = adx.get("plus_di"), adx.get("minus_di")
     gap = round(d * (plus - minus), 2) if plus is not None and minus is not None else None
     row = {k: outcome.get(k) for k in ("symbol", "side", "family", "source", "contract", "lot_size", "entry", "stop",
-                                       "t1", "result", "exit", "r", "net_per_lot", "bar_close_at")}
+                                       "t1", "result", "exit", "r", "net_per_lot", "bar_close_at", "exit_at",
+                                       "ambiguous", "net_target_first")}
     row.update(session=session, fired_at=fired_at, adx=adx.get("value"), plus_di=plus, minus_di=minus, di_gap=gap,
                adx_side=None if gap is None else gap > 0,
                nifty_move=(parts.get("market") or {}).get("value"))
@@ -132,6 +139,27 @@ class Switch:
     def passes(self, row: dict) -> bool:
         rule = self.by_regime.get(row.get("regime"), self.fallback)
         return rule is not None and rule.passes(row)
+
+
+LIVE = "3 of 4, ADX 20"   # the single rule live before the router
+
+
+def router(params: dict | None = None) -> Switch:
+    """The live regime router as a matrix rule, built from config/ideas.yaml through qualify.settings (one source):
+    each regime's rule, ``off`` = nothing, an unknown regime = nothing (fail closed)."""
+    from ideas.ideas.option_lane import qualify
+    if params is None:
+        from ideas.ideas.params import load_params
+        params = load_params()
+    cfg = qualify.settings(params)
+    table = (cfg or {}).get("by_regime")
+    if table is None:
+        raise SystemExit("option_lane.qualification.by_regime is not configured: no router to score")
+    picks = {g: None if r is None else Rule(r["name"], tuple(r["components"]), int(r["min_agree"]), float(r["adx_min"]),
+                                            float(r["min_di_gap"]), tuple(r["required"]), group="router")
+             for g, r in table.items()}
+    name = "regime router (live): " + "; ".join(p.name if p else f"{g}: off" for g, p in picks.items())
+    return Switch(name, picks, None, group="router")
 
 
 def best(rules: list, rows: list[dict], days: list[str], regime: str | None = None, min_alerts: int = 10):
@@ -272,7 +300,7 @@ def report(rows: list[dict], results: list[dict], tuning: list[str], other: list
            regime_lines: list[str] = ()) -> str:
     top = sorted(results, key=lambda x: (-(x["oos"]["total"] or 0)))
     eligible = [x for x in top if x["oos"]["a_day"] >= 1.0]
-    live = next(x for x in results if x["rule"].name == "3 of 4, ADX 20")
+    live = next(x for x in results if x["rule"].name == LIVE)
     out = [f"# Options lane qualification matrix ({', '.join([tuning[0], other[-1]])})", "", f"Label: {LABEL}.", "",
            f"Tuning days (in-sample): {', '.join(tuning)}. Out-of-sample days: {', '.join(other)} ({len(other)}).",
            f"Triggers judged: {len(rows)} ALERTED with qualification scoring only (no rule applied), "
@@ -344,6 +372,124 @@ def regime_section(rows: list[dict], rules: list, tuning: list[str], other: list
     return out
 
 
+def _judged(rows: list[dict]) -> list[dict]:
+    return [r for r in rows if r["result"] != "NO_BARS" and r.get("net_per_lot") not in (None, "")]
+
+
+def same_candle(rows: list[dict], days: list[str]) -> dict:
+    """Alerts whose stop and T1 were reached inside one 1-minute bar: how many, their share of the judged alerts, and
+    the ₹ total read stop first (the rule in force) and target first (the optimistic reading)."""
+    judged = [r for r in _judged(rows) if r["session"] in days]
+    both = [r for r in judged if r.get("ambiguous") in (True, "True")]
+    stop_first = sum(float(r["net_per_lot"]) for r in judged)
+    target_first = stop_first + sum(float(r["net_target_first"]) - float(r["net_per_lot"]) for r in both
+                                    if r.get("net_target_first") not in (None, ""))
+    return {"judged": len(judged), "both": len(both), "share": round(len(both) / len(judged), 4) if judged else None,
+            "stop_first": round(stop_first, 2), "target_first": round(target_first, 2)}
+
+
+def _t(stamp: str):
+    from datetime import datetime
+    return datetime.fromisoformat(str(stamp))
+
+
+def portfolio(rows: list[dict], days: list[str], cap: int | None) -> dict:
+    """The alerts taken in time order with at most ``cap`` positions open (None: no cap). A position opens at its alert
+    (fired_at) and is open until its exit bar has closed (exit_at + 1 minute); an alert arriving while ``cap`` are open is
+    refused at its own time, never afterwards. 1 lot each, after costs. Capital in use = sum of entry premium x lot of
+    the open positions (peak, and the average over every session minute 09:15-15:30). Alerts with no bars after them
+    (NO_BARS) are left out (no exit to hold to)."""
+    from datetime import timedelta
+    taken, refused, peak_open, peak_cap, minutes_cap, minutes = [], 0, 0, 0.0, 0.0, 0
+    per_day_peak = {}
+    for d in days:
+        mine = sorted((r for r in _judged(rows) if r["session"] == d and r.get("exit_at")),
+                      key=lambda r: (r.get("fired_at") or r["bar_close_at"], r["symbol"]))
+        held: list[dict] = []
+        day_taken = []
+        for r in mine:
+            now = _t(r.get("fired_at") or r["bar_close_at"])
+            held = [h for h in held if _t(h["exit_at"]) + timedelta(minutes=1) > now]
+            if cap is not None and len(held) >= cap:
+                refused += 1
+                continue
+            held.append(r)
+            day_taken.append(r)
+            peak_open = max(peak_open, len(held))
+            per_day_peak[d] = max(per_day_peak.get(d, 0), len(held))
+            peak_cap = max(peak_cap, sum(_capital(h) for h in held))
+        taken += day_taken
+        if day_taken:   # capital in use at each minute of the session
+            start = _t(f"{d}T09:15:00+05:30")
+            for k in range(375):
+                at = start + timedelta(minutes=k)
+                minutes_cap += sum(_capital(h) for h in day_taken
+                                   if _t(h.get("fired_at") or h["bar_close_at"]) <= at
+                                   < _t(h["exit_at"]) + timedelta(minutes=1))
+        minutes += 375
+    s = stats(taken, days)
+    return {"taken": len(taken), "refused": refused, "total": s["total"], "max_dd": s["max_dd"], "pf": s["pf"],
+            "per_alert": s["per_alert"], "peak_open": peak_open, "peak_capital": round(peak_cap, 0),
+            "avg_capital": round(minutes_cap / minutes, 0) if minutes else 0, "day_peaks": per_day_peak}
+
+
+def _capital(r: dict) -> float:
+    return float(r["entry"]) * float(r.get("lot_size") or 0)
+
+
+def zero_days(rows: list[dict], rule, days: list[str], regime: str | None = None) -> list[str]:
+    """The days on which ``rule`` takes no alert (``regime``: none of that regime's triggers)."""
+    kept = {r["session"] for r in rows if rule.passes(r) and (regime is None or r.get("regime") == regime)}
+    return [d for d in days if d not in kept]
+
+
+def router_section(rows: list[dict], live, route, tuning: list[str], other: list[str]) -> list[str]:
+    """The live router against the live single rule on the same rows, costs and judge, plus the three method checks."""
+    every = tuning + other
+    out = ["## Regime router vs the live rule (same rows, same judge, same costs)", "",
+           f"Data: {len(rows)} triggers on {len(every)} recorded days ({len(tuning)} tuning, {len(other)} out-of-sample), "
+           f"{sum(1 for r in rows if r['result'] == 'NO_BARS')} with no contract bars after the alert; regime at the "
+           f"trigger: " + ", ".join(f"{g} {sum(1 for r in rows if r.get('regime') == g)}" for g in (*REGIMES, "unknown"))
+           + ". The router's picks were read from these same days (the uptrend and sideways rules were the best per "
+           "regime on them): its out-of-sample figure is not an independent test.", "", HEAD]
+    for name, rule in ((f"router: {route.name}", route), (f"live: {live.name}", live)):
+        kept = [r for r in rows if rule.passes(r)]
+        out += [_line(f"{name}, out-of-sample", stats(kept, other)), _line(f"{name}, tuning days", stats(kept, tuning)),
+                _line(f"{name}, all days", stats(kept, every))]
+    out += ["", "### Same-candle stop and T1 (a 1-minute bar touching both; the judge takes the stop first)", "",
+            "| Rule | Days | Judged | Both in one bar | % of judged | ₹ stop first (in force) | ₹ target first |",
+            "|---|---|---|---|---|---|---|"]
+    for name, rule in (("router", route), ("live", live)):
+        kept = [r for r in rows if rule.passes(r)]
+        for label, days in (("out-of-sample", other), ("tuning", tuning), ("all", every)):
+            c = same_candle(kept, days)
+            share = "-" if c["share"] is None else f"{c['share'] * 100:.1f} %"
+            out.append(f"| {name} | {label} | {c['judged']} | {c['both']} | {share} | {_rs(c['stop_first'])} | "
+                       f"{_rs(c['target_first'])} |")
+    out += ["", "### Portfolio, applied in time order (a cap refuses an alert at its own time)", "",
+            "| Rule | Days | Cap | Taken | Refused by the cap | ₹ after costs | ₹ an alert | Profit factor | "
+            "Max drawdown ₹ | Peak open | Peak capital ₹ | Average capital ₹ |", "|---|---|---|---|---|---|---|---|---|---|---|---|"]
+    for name, rule in (("router", route), ("live", live)):
+        kept = [r for r in rows if rule.passes(r)]
+        for label, days in (("out-of-sample", other), ("all", every)):
+            for cap in (None, 3, 5):
+                p = portfolio(kept, days, cap)
+                pf = "-" if p["pf"] is None else ("inf" if p["pf"] == float("inf") else f"{p['pf']:.2f}")
+                out.append(f"| {name} | {label} | {cap or 'none'} | {p['taken']} | {p['refused']} | {_rs(p['total'])} | "
+                           f"{_rs(p['per_alert'])} | {pf} | {_rs(p['max_dd'])} | {p['peak_open']} | "
+                           f"{_rs(p['peak_capital'])} | {_rs(p['avg_capital'])} |")
+    out += ["", "Peak open positions a day with no cap (router / live): " + "; ".join(
+        f"{d} {portfolio([r for r in rows if route.passes(r)], [d], None)['peak_open']} / "
+        f"{portfolio([r for r in rows if live.passes(r)], [d], None)['peak_open']}" for d in every) + ".", "",
+        "### Days with no alert", "", "| Rule | Any regime | uptrend | downtrend | sideways |", "|---|---|---|---|---|"]
+    for name, rule in (("router", route), ("live", live), *((f"{g} rule alone: {p.name}", p) for g, p in
+                                                           route.by_regime.items() if p is not None)):
+        cells = [", ".join(zero_days(rows, rule, every, g)) or "none" for g in (None, *REGIMES)]
+        out.append(f"| {name} | " + " | ".join(cells) + " |")
+    out.append("")
+    return out
+
+
 def evening_part(args, days: list[str], at) -> list[dict]:
     """The evening ranking of the session before each day, every candidate side scored (lane_evening), written as
     ``<csv>-evening.csv``. The regime is NIFTY's at that evening's last 5-minute bar (``at``)."""
@@ -406,12 +552,13 @@ def main(argv=None) -> int:
         w = csv.DictWriter(fh, fieldnames=CSV_FIELDS, extrasaction="ignore")
         w.writeheader()
         w.writerows(rows)
-    rules = grid()
+    route = router()
+    rules = grid() + [route]
     results = scored(rows, rules, tuning, other)
-    extra = regime_section(rows, rules, tuning, other)
+    live = next(r for r in rules if r.name == LIVE)
+    extra = router_section(rows, live, route, tuning, other) + regime_section(rows, rules[:-1], tuning, other)
     if args.evening_store:
         from backtest.sandbox import lane_evening
-        live = next(r for r in rules if r.name == "3 of 4, ADX 20")
         extra += lane_evening.section(evening, rows, tuning, other, stored_lists(args.watchlist_ledger, days), live)
     Path(args.md).write_text(report(rows, results, tuning, other, args.note, extra), encoding="utf-8")
     for x in sorted(results, key=lambda x: -(x["oos"]["total"] or 0))[:10]:

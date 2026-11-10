@@ -7022,6 +7022,10 @@ settings:
       ema_slow: 20
       fisher_period: 10
       opening_range_minutes: 15
+      by_regime:
+        uptrend: {components: [adx, breakout, ema, market], min_agree: 3, adx_min: 20, min_di_gap: 10}
+        sideways: {components: [adx, breakout, ema, market, fisher], min_agree: 4, adx_min: 20, min_di_gap: 0}
+        downtrend: false
   label: Options alert lane checks and qualification
   meaning: 'The options alert lane (owner 8 Nov 2026). It watches the evening list''s picks, NIFTY and BANKNIFTY (both sides at the previous session''s high and low) and the live My strategies. A list or index row fires on its first pick_candle_minutes close beyond its level, anchored on the session''s real open. Four checks and nothing else before an alert: (a) a live bid and ask at most quote_max_age_s old (a failed read is tried again on the next close while the candle is at most max_retry_closes 1-minute closes old, then it ends Not alerted), (b) half the bid-ask spread at most max_half_spread_pct % of the middle, (c) open interest at least min_oi_lots lots, (d) at least min_minutes_left minutes to the F&O close. A failed check is shown on the Desk as Not alerted, with the quote. The alert is due target_delay_s after the candle close; above hard_delay_s a warning is logged. Qualification (T-3291, owner 10 Nov 2026: Before its quote is read, each options-lane trigger is scored on its underlying''s closed 15-minute candles at the trigger close (no look-ahead): ADX at least adx_min with the DI on its side, a breakout beyond the previous day''s high or low or the opening range, the fast average over the slow on its side, NIFTY moving its way since the open (and, when listed, Supertrend, Fisher, a Proven or Small edge grade). It alerts only when at least min_agree of the listed components agree and every required one does; otherwise it is logged Not alerted with each reason (no Desk row). A close records its best score first. Optional count limits max_alerts_per_close and max_alerts_per_session are absent (owner 10 Nov 2026: the list is short because only the strongest pass, not by a count); min_di_gap (optional) asks the DI lead to exceed it. Alerts on the owner''s own positions are not part of this lane and never limited.)'
   unit: block
@@ -7032,6 +7036,26 @@ settings:
   decided_by: USER
   how_to_change: 'Ask your developer or assistant to make the change.'
   note: 'House values chosen by the owner on 8 Nov 2026; no primary source and no replay calibration yet. Qualification: Tuned in-sample on two replayed sessions only (23 and 26 Oct 2026, backtest.sandbox.lane_check + lane_outcome, the same inputs before and after): a small sample, not a calibration; the values stay UNCALIBRATED until a wider replay proves them.'
+- id: rules.option_lane_regime
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/ideas.yaml
+    path: option_lane.qualification.by_regime
+  default:
+    uptrend: {components: [adx, breakout, ema, market], min_agree: 3, adx_min: 20, min_di_gap: 10}
+    sideways: {components: [adx, breakout, ema, market, fisher], min_agree: 4, adx_min: 20, min_di_gap: 0}
+    downtrend: false
+  label: Options alert lane rule by NIFTY regime
+  meaning: 'T-3291 regime router (owner 10 Nov 2026: the system knows when to trade, which rule to use, and when to stay out). At each trigger close NIFTY''s regime is classified by the backtest''s live classifier (classify_regime on NIFTY''s closed 5-minute bars, backtest.core.regime_report.regime_at). Uptrend: 3 of ADX, breakout, average, NIFTY agree, ADX at least 20 with the DI lead above 10. Sideways: 4 of those plus Fisher, ADX at least 20. Downtrend (off): no lane alert, logged Not alerted with check regime. An unknown regime (no closed bars) fails closed the same way. Each regime block changes only components, required, min_agree, adx_min and min_di_gap of the qualification block. Removing by_regime runs the single rule above. Alerts on the owner''s own positions are not part of this lane.'
+  unit: block
+  range: 'uptrend, sideways and downtrend each: off, or components / required (from adx supertrend breakout ema fisher edge market), min_agree, adx_min 0-100, min_di_gap 0-100'
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  decided_by: USER
+  how_to_change: 'Ask your developer or assistant to make the change.'
+  note: 'Evidence (SIMULATED, not a calibration): local-data/reviews/2026-11-10-qualification-matrix-BASELINE.md and .csv, 13 recorded days (tuning 23 and 26 Oct 2026, 11 out-of-sample days 27 Oct to 9 Nov), backtest.sandbox.lane_matrix. Every rule lost while NIFTY was in an intraday downtrend; in uptrends 3 of 4, ADX 20, DI gap 10 was best out-of-sample (Rs 2,75,593, profit factor 1.54); in sideways markets 4 of 5 with Fisher, ADX 20. The regime picks were read on the same days that score them: UNCALIBRATED until later out-of-sample days confirm them.'
 - id: rules.approval_quote
   group: rules
   source:

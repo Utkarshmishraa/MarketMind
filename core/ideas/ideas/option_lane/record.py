@@ -32,7 +32,7 @@ NO_CONTRACT, NO_LEVELS = "NO_CONTRACT", "NO_LEVELS"
 # failed_check same_side, so the log's state list is unchanged), no new idea or alert; the runner reports it as SAME_SIDE
 SAME_SIDE, SAME_SIDE_CHECK = "SAME_SIDE", "same_side"
 FINAL_STATES = (ALERTED, REFUSED, MISSED, NO_CONTRACT, NO_LEVELS)
-LOG_ONLY_CHECKS = ("qualification", "daily_list_full")   # = qualify.QUALIFICATION, qualify.LIST_FULL (T-3291)
+LOG_ONLY_CHECKS = ("qualification", "daily_list_full", "regime")   # = qualify.QUALIFICATION, LIST_FULL, REGIME (T-3291)
 PAYLOAD_KEY = "option_lane"
 SOURCE_WORDS = {"watchlist": "Watchlist", "index": "Index", MY_STRATEGY: "My strategy"}
 

@@ -81,3 +81,43 @@ def test_lane_check_passes_run_day_overrides_through():
                            override=["option_lane.qualification.min_agree=0"])
     cmd = lane_check.replay_command("2026-10-27", args, Path("/x"))
     assert cmd[-2:] == ["--override", "option_lane.qualification.min_agree=0"]
+
+
+# ---------------------------------------------------------------------------------------------------- T-3291 router
+def _at(session, hhmm, **over):
+    row = _row(session=session, t=hhmm, breakout=True, ema=True, **over)
+    h, m = map(int, hhmm.split(":"))
+    row["exit_at"] = f"{session}T{h + (m + 30) // 60:02d}:{(m + 30) % 60:02d}:00+05:30"   # held 30 minutes
+    return row
+
+
+def test_the_router_is_the_configured_rule_per_regime_and_unknown_takes_nothing():
+    route = lm.router()
+    row = _row(breakout=True, ema=True)                        # ADX 25, DI gap 10; adx, breakout, ema, market agree
+    assert route.by_regime["downtrend"] is None and route.fallback is None
+    up = {**row, "regime": "uptrend", "ema": False}
+    assert not route.passes(up)                                # ADX needs a DI gap above 10 there: 2 of 4
+    assert route.passes({**up, "di_gap": 11.0})
+    assert route.passes({**row, "regime": "sideways"})         # 4 of 5 (no Fisher): DI gap 0 there
+    assert not route.passes({**row, "regime": "sideways", "ema": False})
+    assert not route.passes({**row, "regime": "downtrend", "di_gap": 30.0})
+    assert not route.passes({**row, "regime": "unknown", "di_gap": 30.0})
+
+
+def test_same_candle_counts_and_the_target_first_reading():
+    rows = [_row(net=-400.0, result="STOP"), _row(t="11:00", net=-500.0, result="STOP"), _row(t="12:00", net=300.0)]
+    rows[0].update(ambiguous=True, net_target_first=900.0)
+    c = lm.same_candle(rows, ["2026-10-27"])
+    assert (c["judged"], c["both"], c["stop_first"], c["target_first"]) == (3, 1, -600.0, 700.0)
+
+
+def test_the_portfolio_cap_refuses_at_the_alerts_own_time_never_afterwards():
+    day = "2026-10-27"
+    rows = [_at(day, "10:00", net=100.0), _at(day, "10:05", net=-50.0), _at(day, "10:10", net=70.0),
+            _at(day, "10:31", net=40.0)]                       # the 10:00 one has closed by 10:31
+    free = lm.portfolio(rows, [day], None)
+    assert (free["taken"], free["refused"], free["peak_open"], free["total"]) == (4, 0, 3, 160.0)
+    two = lm.portfolio(rows, [day], 2)
+    assert (two["taken"], two["refused"], two["total"]) == (3, 1, 90.0)   # 10:10 refused; 10:31 finds room
+    assert two["peak_capital"] == 2 * 100.0 * 50 and two["avg_capital"] > 0
+    assert lm.zero_days(rows, lm.Rule("x", min_agree=3), [day, "2026-10-28"]) == ["2026-10-28"]

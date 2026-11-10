@@ -245,6 +245,13 @@ option_lane:
     ema_slow: 20
     fisher_period: 10
     opening_range_minutes: 15       # breakout: beyond the previous day's high / low or this opening range
+    # T-3291 regime router (owner 10 Nov 2026): NIFTY's regime at the trigger close (the backtest's live classifier on
+    # closed 5-minute bars) picks the rule; off = no lane alert there; an unknown regime fails closed. UNCALIBRATED:
+    # local-data/reviews/2026-11-10-qualification-matrix-BASELINE.md (13 recorded days, 11 out-of-sample, SIMULATED)
+    by_regime:
+      uptrend: {components: [adx, breakout, ema, market], min_agree: 3, adx_min: 20, min_di_gap: 10}
+      sideways: {components: [adx, breakout, ema, market, fisher], min_agree: 4, adx_min: 20, min_di_gap: 0}
+      downtrend: off
 
 # A bar that touches both the stop and the next target cannot be ordered from OHLC alone.
 # stop_first (user decision T-053, 5 Oct 2026): count it as the stop — conservative.
