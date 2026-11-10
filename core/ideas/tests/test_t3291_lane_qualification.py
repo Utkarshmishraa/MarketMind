@@ -39,14 +39,15 @@ CHAINS = {root: [Contract(f"{root}26NOV{k}CE", 100 * tok + i, root, EXPIRY, floa
 
 
 def _cfg(**over) -> dict:
-    block = {**load_params()["option_lane"]["qualification"], **over}
+    """The single rule (the regime router is test_t3291_regime_router.py's subject)."""
+    block = {**load_params()["option_lane"]["qualification"], "by_regime": None, **over}
     return qualify.settings({"option_lane": {"qualification": block}})
 
 
 def _params(**over) -> dict:
     p = load_params()
     return {**p, "option_lane": {**p["option_lane"],
-                                 "qualification": {**p["option_lane"]["qualification"], **over}}}
+                                 "qualification": {**p["option_lane"]["qualification"], "by_regime": None, **over}}}
 
 
 # ---------------------------------------------------------------------------------------------------- the components
@@ -125,10 +126,11 @@ def test_no_count_limit_unless_configured_and_the_di_gap_tightens_adx():
     assert qualify.components(_trigger("CE", bars, at), bars, _cfg(min_di_gap=0))["adx"]["agree"] is True
     tight = qualify.components(_trigger("CE", bars, at), bars, _cfg(min_di_gap=99))["adx"]
     assert tight["agree"] is False and tight["why"] == "the other side leads (DI)"
+    assert tight["plus_di"] > tight["minus_di"]   # the DI pair is recorded (the matrix re-scores the gap offline)
 
 
 def test_with_no_limit_every_qualified_trigger_of_a_close_alerts(store, scored):
-    lane = Lane(store, {"RELIANCE": 5, "TCS": 5, "INFY": 5}, {"RELIANCE": 3.0, "TCS": 4.0, "INFY": 3.5}, load_params())
+    lane = Lane(store, {"RELIANCE": 5, "TCS": 5, "INFY": 5}, {"RELIANCE": 3.0, "TCS": 4.0, "INFY": 3.5}, _params())
     scored.append(lane)
     assert {r.state for r in lane.run(10)} == {"ALERTED"} and len(_inbox(store)) == 3
 
@@ -200,7 +202,7 @@ def scored(monkeypatch):
     """qualify.judge answering from each Lane's ``scores`` (root -> score; below 3 does not qualify)."""
     lanes: list = []
 
-    def judge(trigger, bars, cfg, market=None):
+    def judge(trigger, bars, cfg, market=None, routed=None):
         score = lanes[-1].scores[trigger.root]
         ok = score >= 3
         return qualify.Qualification(ok, score, "Qualified: test" if ok else "Not alerted: 1 of 4 agree (min 3): test",
@@ -220,7 +222,7 @@ def _inbox(store) -> list[dict]:
 
 
 def test_a_trigger_that_does_not_qualify_is_logged_with_its_reasons_never_quoted_never_on_the_desk(store, scored):
-    lane = Lane(store, {"RELIANCE": 5}, {"RELIANCE": 1.0}, load_params())
+    lane = Lane(store, {"RELIANCE": 5}, {"RELIANCE": 1.0}, _params())
     scored.append(lane)
     (result,) = lane.run(10)
     assert result.state == "REFUSED" and result.check["failed_check"] == "qualification"

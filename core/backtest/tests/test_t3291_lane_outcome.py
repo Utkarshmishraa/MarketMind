@@ -34,6 +34,18 @@ def test_r_and_the_after_cost_result_per_lot():
     assert lo.score({"entry": 100.0, "stop": 90.0}, {"result": lo.NO_BARS, "exit": None}, 50, {})["r"] is None
 
 
+def test_a_bar_touching_both_is_flagged_and_priced_target_first_too():
+    both = lo.walk(100, 90, 120, _bars((125, 85, 100)), START, None)
+    assert both["ambiguous"] is True and both["result"] == lo.STOP          # the rule in force: stop first
+    assert lo.walk(100, 90, 120, _bars((119, 85, 100)), START, None)["ambiguous"] is False
+    scored = lo.score({"entry": 100.0, "stop": 90.0, "contract": "X26OCT100CE"}, {**both, "target": 120.0}, 50,
+                      load_costs())
+    assert scored["net_per_lot"] < 0 < scored["net_target_first"]
+    plain = lo.score({"entry": 100.0, "stop": 90.0, "contract": "X26OCT100CE"},
+                     {"result": lo.T1, "exit": 120.0, "ambiguous": False, "target": 120.0}, 50, load_costs())
+    assert plain["net_target_first"] == plain["net_per_lot"]
+
+
 def test_before_and_after_are_joined_on_the_trigger_id_and_good_drops_are_counted():
     def row(tid, result, r, net):
         return {"trigger_id": tid, "result": result, "r": r, "net_per_lot": net}

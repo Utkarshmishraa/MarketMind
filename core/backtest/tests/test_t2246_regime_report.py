@@ -130,7 +130,8 @@ def write_root(tmp_path, trades, cf, five_minute):
 
 
 def test_intraday_source_reads_the_backtest_cache_nifty_5minute(tmp_path, capsys):
-    sessions = ["2026-10-05", "2026-10-06", "2026-10-07", "2026-10-08", "2026-10-09"]
+    # T-3291 parity: the classifier reads exactly 260 closed bars, so 8 Oct 09:45 needs a fourth session before it
+    sessions = ["2026-10-01", "2026-10-05", "2026-10-06", "2026-10-07", "2026-10-08", "2026-10-09"]
     trades = [trade("2026-10-09", 500.0, minute=m) for m in (30, 40)] + [trade("2026-10-08", 400.0)]
     write_root(tmp_path, trades, [], nifty_5minute(sessions))
     assert rr.main(["--root", str(tmp_path), "--out", str(tmp_path / "out"), "--format", "json"]) == 0

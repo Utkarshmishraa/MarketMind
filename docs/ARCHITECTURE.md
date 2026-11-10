@@ -289,6 +289,11 @@ Import exceptions added 30 Oct: `core/backtest/tools/strategy_research_study.py`
 read-only to replay them (research report only, T-2350); listed in `docs/architecture/owners.yaml` like the other
 research tools.
 
+Import exceptions added 10 Nov (T-3291): `core/backtest/sandbox/lane_matrix.py` and `lane_evening.py` read the stored
+evening lists and rebuild the evening ranking with the ideas service's own readers and ranker (research reports on
+copies, never the live store); the options lane's regime router reads the backtest's one intraday regime classifier
+(`backtest.core.regime_report.regime_at`) instead of a copy.
+
 `core/ideas/ideas/market_regime.py` reads NIFTY's closed day and week trend through the one research rule in backtest
 (the morning market regime word; it replaced the deleted live alert filter's facts module, 8 Nov). In
 `docs/architecture/owners.yaml`.

@@ -22,9 +22,22 @@ Rule (config/ideas.yaml ``option_lane.qualification``): at least ``min_agree`` o
 component in ``required`` agrees. The score is the number agreeing (ADX the tie-break) and ranks one close's qualified
 triggers for the session's short list (runner: ``max_alerts_per_session``). Every value is UNCALIBRATED until a replay
 proves it (settings registry). Pure: bars in, a verdict out; nothing here reads a file or a clock.
+
+Regime router (T-3291, owner 10 Nov 2026: "the system knows when to trade, which rule to use, and when to stay out"):
+with ``by_regime`` the rule is chosen by NIFTY's regime at the trigger close, from the backtest's own live classifier
+(backtest.core.regime_report.regime_at: ideas.ideas.regime.classify_regime on NIFTY's CLOSED 5-minute bars, the
+classifier the qualification matrix split its 13 recorded days by). Each regime block overrides the rule keys of the
+base (``RULE_KEYS``); ``off`` = no lane alert in that regime (REFUSED, check ``regime``); an unknown regime (no closed
+bars, no snapshot, a label with no trend meaning) fails closed the same way. Without ``by_regime`` the single rule runs
+as before. Parity (owner 10 Nov 2026: "the same 260 closed 5-minute NIFTY bars as replay"): the classifier reads exactly
+the last ``regime_bars`` CLOSED NIFTY 5-minute bars at the trigger close through the replay's own preparation
+(backtest.core.regime_report.prepare + classifier_window); fewer is unknown, refused "fewer than N closed NIFTY 5-minute
+bars". The runner asks for the bars by count (runner.nifty_regime_bars). Evidence: local-data/reviews/2026-11-10-qualification-matrix-BASELINE.md (SIMULATED, UNCALIBRATED).
 """
 from __future__ import annotations
 
+import hashlib
+import json
 import math
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -33,12 +46,19 @@ from typing import Sequence
 COMPONENTS = ("adx", "supertrend", "breakout", "ema", "fisher", "edge", "market")
 QUALIFICATION = "qualification"     # the lane log's failed_check of a trigger that did not qualify
 LIST_FULL = "daily_list_full"       # the lane log's failed_check of a qualified trigger past the session's short list
+REGIME = "regime"                   # the lane log's failed_check of a trigger refused by NIFTY's regime (router)
+REGIMES = ("uptrend", "downtrend", "sideways")
+# the classifier's gate label in the owner's words (owner 10 Nov 2026: uptrend, downtrend or sideways)
+REGIME_WORDS = {"TREND_UP": "uptrend", "TREND_DOWN": "downtrend", "RANGE": "sideways", "unknown": "unknown"}
+RULE_KEYS = ("components", "required", "min_agree", "adx_min", "min_di_gap")   # what a regime block may change
+OFF_WORDS = {"downtrend": "NIFTY in a downtrend: no tested rule makes money here"}
 EDGE_GRADES = frozenset({"Proven", "Small edge"})   # my_strategies.GRADES of research_rules PROVEN / SMALL EDGE
 WORDS = {"adx": "ADX", "supertrend": "Supertrend", "breakout": "breakout", "ema": "average", "fisher": "Fisher",
          "edge": "graded edge", "market": "NIFTY"}
 _NUMBERS = {"timeframe_minutes": (1, 60), "min_agree": (0, len(COMPONENTS)), "adx_period": (2, 50), "adx_min": (0, 100),
             "supertrend_period": (2, 50), "supertrend_multiplier": (0.5, 10), "ema_fast": (2, 100), "ema_slow": (3, 200),
-            "fisher_period": (2, 50), "opening_range_minutes": (1, 120), "warm_days": (1, 60)}
+            "fisher_period": (2, 50), "opening_range_minutes": (1, 120), "warm_days": (1, 60),
+            "regime_bars": (50, 2000)}
 
 
 class QualifyConfigError(ValueError):
@@ -80,7 +100,87 @@ def settings(params: dict) -> dict | None:
     if isinstance(gap, bool) or not isinstance(gap, (int, float)) or not 0 <= gap <= 100:
         raise QualifyConfigError("option_lane qualification min_di_gap: absent, or a number from 0 to 100")
     out["min_di_gap"] = gap
+    out["by_regime"] = _by_regime(block) if block.get("by_regime") is not None else None
+    out["version"] = version(block)
     return out
+
+
+def version(block: dict) -> str:
+    """The rule's version: a short hash of the whole qualification block as configured (any change, a new version)."""
+    text = json.dumps(block, sort_keys=True, default=str)
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:12]
+
+
+def _by_regime(block: dict) -> dict:
+    """{regime: the full settings of its rule | None (off)}: each block is the base with its RULE_KEYS overridden and
+    checked by the same validation; every regime must be named."""
+    table = block["by_regime"]
+    if not isinstance(table, dict) or set(table) != set(REGIMES):
+        raise QualifyConfigError(f"option_lane qualification by_regime: exactly {', '.join(REGIMES)}")
+    out = {}
+    for name in REGIMES:
+        entry = table[name]
+        if entry is False or entry == "off":
+            out[name] = None
+            continue
+        if not isinstance(entry, dict) or not entry or set(entry) - set(RULE_KEYS):
+            raise QualifyConfigError(f"option_lane qualification by_regime {name}: off, or some of {', '.join(RULE_KEYS)}")
+        merged = {k: v for k, v in block.items() if k != "by_regime"}
+        merged.update(entry)
+        rule = settings({"option_lane": {"qualification": merged}})
+        rule["name"] = f"{name}: " + rule_words(rule)
+        out[name] = rule
+    return out
+
+
+def rule_words(cfg: dict) -> str:
+    """'3 of [adx, breakout, ema, market], ADX 20, DI gap 10' (the rule's name in the log)."""
+    words = f"{int(cfg['min_agree'])} of [{', '.join(cfg['components'])}], ADX {cfg['adx_min']:g}"
+    words += f", DI gap {cfg['min_di_gap']:g}" if cfg.get("min_di_gap") else ""
+    return words + (f", {', '.join(cfg['required'])} required" if cfg.get("required") else "")
+
+
+def regime_of(five_minute: Sequence, at: datetime, bars: int) -> tuple[str, dict]:
+    """NIFTY's regime at ``at`` in the owner's words (uptrend / downtrend / sideways / unknown) and the classifier's
+    inputs, from exactly the last ``bars`` (``regime_bars``) NIFTY 5-minute bars CLOSED by ``at``
+    (backtest.core.regime_report.regime_at: the replay's own preparation and classifier); fewer is unknown."""
+    from backtest.core.regime_report import regime_at
+    if not five_minute:
+        return "unknown", {"why": "no NIFTY 5-minute bars"}
+    label, inputs = regime_at(list(five_minute), at, bars)
+    return REGIME_WORDS.get(label, "unknown"), {**inputs, "label": label}
+
+
+def closed_bars(five_minute: Sequence, at: datetime) -> int:
+    """How many of ``five_minute`` (one bar per open) are CLOSED by ``at``: the runner's count while it walks back."""
+    from backtest.core.regime_report import prepare
+    return sum(1 for c in prepare(list(five_minute)) if c.close_time <= at)
+
+
+def route(cfg: dict, regime: str | None, inputs: dict | None) -> tuple[dict | None, dict]:
+    """The rule for ``regime`` (None: no lane alert) and the routing facts every log row carries."""
+    facts = {"regime": regime, "classifier_inputs": inputs, "version": cfg.get("version")}
+    table = cfg.get("by_regime")
+    if table is None:
+        return cfg, {**facts, "rule": "single: " + rule_words(cfg)}
+    rule = table.get(regime)
+    if rule is None:
+        return None, {**facts, "rule": f"{regime}: off" if regime in table else "unknown regime: fail closed"}
+    return rule, {**facts, "rule": rule["name"]}
+
+
+def refused_by_regime(regime: str, facts: dict) -> "Qualification":
+    """The verdict of a trigger the router stops: an ``off`` regime (downtrend) or an unknown one (fail closed)."""
+    if regime in OFF_WORDS:
+        why = OFF_WORDS[regime]
+    elif regime in REGIMES:
+        why = f"NIFTY {regime}: this regime has no lane rule"
+    elif (facts.get("classifier_inputs") or {}).get("closed_bars") is not None:
+        why = facts["classifier_inputs"]["why"]   # "fewer than 260 closed NIFTY 5-minute bars" (counted)
+    else:
+        why = "NIFTY's regime is unknown (no closed 5-minute bars to classify): no lane alert"
+    return Qualification(False, 0.0, f"Not alerted: {why}", {**facts, "agree": 0, "passed": False, "refusal": why},
+                         REGIME)
 
 
 @dataclass(frozen=True)
@@ -89,6 +189,7 @@ class Qualification:
     score: float                 # components agreeing (+ ADX / 1000 as the tie-break)
     words: str                   # "Qualified: 3 of 4 agree (ADX 27, Supertrend, breakout)" / "Not alerted: ..."
     facts: dict = field(default_factory=dict)   # {component: {agree, value, why}}, agree count, rule
+    failed: str = QUALIFICATION                 # the lane log's failed_check when not passed (REGIME: the router)
 
 
 def _hlc(rows) -> tuple[list[float], list[float], list[float]]:
@@ -123,8 +224,9 @@ def components(trigger, bars: Sequence, cfg: dict, market: Sequence | None = Non
     else:
         side_ok = d * (plus - minus) > cfg.get("min_di_gap", 0)
         ok = strength >= cfg["adx_min"] and side_ok
-        out["adx"] = _part(ok, round(strength, 1), "" if ok else f"below {cfg['adx_min']:g}" if strength < cfg["adx_min"]
-                           else "the other side leads (DI)")
+        out["adx"] = {**_part(ok, round(strength, 1), "" if ok else f"below {cfg['adx_min']:g}"
+                              if strength < cfg["adx_min"] else "the other side leads (DI)"),
+                      "plus_di": round(plus, 2), "minus_di": round(minus, 2)}   # the DI pair (matrix re-scoring)
     way = _last(ind.supertrend(highs, lows, closes, int(cfg["supertrend_period"]), float(cfg["supertrend_multiplier"]))[1])
     out["supertrend"] = _part(None, None, "too few closed candles") if way is None else \
         _part(way == d, "up" if way == 1 else "down", "" if way == d else "against the side")
@@ -181,8 +283,9 @@ def _market(market: Sequence | None, at: datetime, d: int) -> dict:
     return _part(d * move > 0, move, "" if d * move > 0 else "moving the other way")
 
 
-def judge(trigger, bars: Sequence, cfg: dict, market: Sequence | None = None) -> Qualification:
-    """The rule on ``trigger``'s components: at least ``min_agree`` of ``components`` agree and every ``required`` one."""
+def judge(trigger, bars: Sequence, cfg: dict, market: Sequence | None = None, routed: dict | None = None) -> Qualification:
+    """The rule on ``trigger``'s components: at least ``min_agree`` of ``components`` agree and every ``required`` one.
+    ``routed``: the router's facts (regime, classifier inputs, rule name, version), kept in the verdict's facts."""
     parts = components(trigger, bars, cfg, market)
     counted = cfg["components"]
     agree = [c for c in counted if parts[c]["agree"] is True]
@@ -193,9 +296,11 @@ def judge(trigger, bars: Sequence, cfg: dict, market: Sequence | None = None) ->
     named = ", ".join(f"ADX {parts['adx']['value']:g}" if c == "adx" else WORDS[c] for c in agree) or "none"
     facts = {"rule": f"{int(cfg['min_agree'])} of {len(counted)}" + (f", {', '.join(cfg['required'])} required"
                                                                       if cfg["required"] else ""),
-             "agree": len(agree), "counted": list(counted), "score": round(score, 3), "parts": parts}
+             "agree": len(agree), "counted": list(counted), "score": round(score, 3), "parts": parts,
+             **(routed or {}), "passed": passed}
+    where = f" (NIFTY {routed['regime']})" if routed and cfg.get("name") else ""
     if passed:
-        return Qualification(True, score, f"Qualified: {len(agree)} of {len(counted)} agree ({named})", facts)
+        return Qualification(True, score, f"Qualified{where}: {len(agree)} of {len(counted)} agree ({named})", facts)
     why = "; ".join(f"{WORDS[c]} {parts[c]['why'] or 'no'}" for c in counted if parts[c]["agree"] is not True)
-    return Qualification(False, score, f"Not alerted: {len(agree)} of {len(counted)} agree (min {int(cfg['min_agree'])}): {why}",
-                         facts)
+    words = f"Not alerted{where}: {len(agree)} of {len(counted)} agree (min {int(cfg['min_agree'])}): {why}"
+    return Qualification(False, score, words, {**facts, "refusal": why})
