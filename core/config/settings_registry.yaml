@@ -9087,5 +9087,7 @@ code_constants:
      reason: "owner 10 Nov 2026 (T-3289): a kept analytics report older than this is served at once and refreshed behind the read (the Trades view's stale rule): plumbing with no trading value"}
   - {file: core/ideas/data_collection.py, class: DISPLAY, names: ["RECENT_GAP_SESSIONS"],
      reason: "owner 10 Nov 2026 (T-3289): how many newest sessions of the gap window a tick or quote-tape gap must touch to need a look; older gaps cannot be recovered (no Kite history) and are information: a display rule with no trading value"}
+  - {file: core/ideas/personal_day_review.py, class: OPERATIONS, names: ["KEEP_SECONDS", "STALE_SECONDS"],
+     reason: "owner 10 Nov 2026 (T-3289): how long the day review's kept answer is served from memory, then served at once while it is rebuilt behind the read: plumbing with no trading value"}
   - {file: core/ideas/ideas/journal.py, class: OPERATIONS, names: ["CARD_IDLE_SECONDS"],
      reason: "owner 10 Nov 2026 (T-3289): the card-verdict loop's safety-net pass when no new-card hint arrives: plumbing with no trading value"}
