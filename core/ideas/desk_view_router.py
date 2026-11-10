@@ -197,12 +197,28 @@ def _watch_stamp(watch) -> str | None:
 async def watch_inputs(live_read, store, now: datetime) -> dict:
     """T-3287: the Watch band's inputs: the index levels of the session in hand (else the next one) as the options lane
     reads them, and the watchlist-live answer (``live_read``: the premarket router's shared read, one answer for every tab)."""
-    import shared.session
     from ideas.ideas.option_lane.live import previous_levels
-    from ideas.ideas.series import IST
-    day = shared.session.session_of(now) or shared.session.next_session(now.astimezone(IST).date())
+    day, off = watch_day(now)
     levels = await asyncio.to_thread(previous_levels, store, day, desk_view.WATCH_ROOTS)
-    return {"levels": levels, "live": await live_read() if live_read is not None else None}
+    return {"levels": levels, "session": day.isoformat(), "off_session": off,
+            "live": await live_read() if live_read is not None else None}
+
+
+def watch_day(now: datetime):
+    """(the session the Watch band is for, off-session?) on the session calendar (shared.session): the session in hand
+    while prices can move; off-session (a holiday, weekend, evening or early morning) the NEXT session, whose levels are
+    the last session's high and low (owner 10 Nov 2026: the old rule took the last session itself off-session, so a
+    holiday showed the levels of the session before it)."""
+    import shared.session
+    from ideas.ideas.series import IST
+    current = shared.session.session_of(now)
+    if current is not None and shared.session.quiet_since(now) is None:
+        return current, False
+    today = now.astimezone(IST).date()
+    day = today if shared.session.session_open_at(today) is not None else shared.session.next_session(today)
+    if day == current:   # today's session is over: the next one
+        day = shared.session.next_session(day)
+    return day, True
 
 
 def build_router(monitor_snapshot, bus=None, indices=None, watch=None, detail=None) -> APIRouter:

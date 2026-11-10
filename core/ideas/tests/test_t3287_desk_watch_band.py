@@ -25,7 +25,7 @@ def test_the_watch_band_has_the_index_levels_then_todays_picks_before_they_fire(
     keys = [r["key"] for r in watch]
     assert keys[:2] == ["level:NIFTY", "level:BANKNIFTY"] or keys.index("level:NIFTY") < keys.index("pick:TATAPOWER")
     rows = {r["key"]: r for r in body["rows"]}
-    assert rows["level:NIFTY"]["numbers"] == [{"name": "Above", "value": "25,120.50"}, {"name": "Below", "value": "24,890.00"}]
+    assert rows["level:NIFTY"]["numbers"] == [{"name": "CE above", "value": "25,120.50"}, {"name": "PE below", "value": "24,890.00"}]
     tata = rows["pick:TATAPOWER"]
     assert tata["band"] == "watch" and tata["status"] == "Watch"
     assert {n["name"]: n["value"] for n in tata["numbers"]} == {"Level": "368.00", "Now": "365.20", "Move": "+0.8% since Fri close"}

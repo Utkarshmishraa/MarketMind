@@ -221,12 +221,35 @@ def alert_row(alert: dict) -> dict:
     return row
 
 
-def index_level_row(root: str, high: float, low: float) -> dict:
-    """T-3287: an index's previous-session high and low, the levels its options alert on when a candle closes past them."""
-    return {"key": f"level:{root}", "band": WATCH, "group": "index_level", "label": root, "status": "Watch",
-            "numbers": _numbers(("Above", price(high)), ("Below", price(low))),
+def index_level_row(root: str, high: float, low: float, waits: str | None = None) -> dict:
+    """T-3287: an index's previous-session high and low, the levels its options alert on when a candle closes past them:
+    a CE setup above the high, a PE setup below the low. ``waits``: off-session, the status of the next session."""
+    return {"key": f"level:{root}", "band": WATCH, "group": "index_level", "label": root, "status": waits or "Watch",
+            "numbers": _numbers(("CE above", price(high)), ("PE below", price(low))),
             "why": "An option alert fires when a candle closes above the high or below the low of the last session.",
             "at": None, "kind": "level"}
+
+
+def waits_word(target: Any) -> str | None:
+    """'Waits for Wed 11 Nov open' for the next session's ISO date; None when it is not a date."""
+    try:
+        day = datetime.fromisoformat(str(target)).date()
+    except (TypeError, ValueError):
+        return None
+    return f"Waits for {day:%a} {day.day} {day:%b} open"
+
+
+def next_pick_row(symbol: str, live: dict, waits: str) -> dict:
+    """Owner 10 Nov 2026: one pick of the next session's backtested list off-session (a holiday, weekend or evening):
+    its CE (bullish, above its level) or PE (bearish, below its level) setup, the trigger level, the grade from its
+    backtest record, and that it waits for the next open. RESEARCH: a pick is not an alert or an order."""
+    triggers = [t for t in live.get("triggers") or [] if isinstance(t, dict) and price(t.get("level"))]
+    called = "PE" if str(live.get("call") or "").startswith("PE") else "CE"
+    sides = [str(t.get("side") or called) for t in triggers]
+    numbers = _numbers(*((f"{s} {'above' if s == 'CE' else 'below'}", price(t.get("level"))) for s, t in zip(sides, triggers)),
+                       ("Grade", plain(live.get("grade")) or None))
+    return {"key": f"pick:{symbol}", "band": WATCH, "group": "pick", "label": plain(symbol), "status": waits,
+            "numbers": numbers, "why": plain(live.get("call"), WHY_MAX) or None, "at": None, "kind": "pick"}
 
 
 def pick_row(symbol: str, live: dict) -> dict:
@@ -254,10 +277,17 @@ def _watch(watch: dict | None) -> list[dict]:
     if watch.get("error"):
         raise LookupError(str(watch["error"]))
     levels = watch.get("levels") or {}
-    rows = [index_level_row(root, *levels[root]) for root in WATCH_ROOTS if root in levels]
     live = watch.get("live") if isinstance(watch.get("live"), dict) else {}
-    if live.get("session_today") is True:   # only the list made for the session in hand
-        rows += [pick_row(str(sym), p) for sym, p in (live.get("picks") or {}).items() if isinstance(p, dict)]
+    picks = [(str(sym), p) for sym, p in (live.get("picks") or {}).items() if isinstance(p, dict)]
+    # owner 10 Nov 2026: off-session (holiday, weekend, evening) the Watch band is the NEXT session's list, never empty
+    waits = waits_word(live.get("target_session")) if live.get("state") == "WAITING" else None
+    if waits is None and watch.get("off_session"):
+        waits = waits_word(watch.get("session"))
+    rows = [index_level_row(root, *levels[root], waits=waits) for root in WATCH_ROOTS if root in levels]
+    if live.get("session_today") is True:   # the list made for the session in hand
+        rows += [pick_row(sym, p) for sym, p in picks]
+    elif live.get("state") == "WAITING" and waits:   # the list made for the next session, before it opens
+        rows += [next_pick_row(sym, p, waits) for sym, p in picks]
     return rows
 
 
