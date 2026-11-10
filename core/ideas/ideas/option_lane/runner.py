@@ -19,7 +19,8 @@ lane's own alerts count
 (option_lane_log): the alerts on the owner's own positions (trades service) never pass through here.
 
 T-3291 regime router (owner 10 Nov 2026): with ``option_lane.qualification.by_regime`` NIFTY's regime is classified
-once a close (qualify.regime_of on NIFTY's closed 5-minute bars) and picks each trigger's rule; a regime set ``off``
+once a close (qualify.regime_of on exactly the last ``regime_bars`` closed NIFTY 5-minute bars, asked for by count:
+``nifty_regime_bars``) and picks each trigger's rule; a regime set ``off``
 (downtrend) or an unknown regime is REFUSED with check ``regime``. Every qualification row of the lane log carries the
 regime, the classifier's inputs, the rule's name and version, the result and the refusal reason.
 """
@@ -34,7 +35,6 @@ from datetime import date, datetime, timedelta
 import shared.session
 from ideas.clock import IST
 from ideas.ideas import my_strategies
-from ideas.ideas.bar_reads import five_minute_start
 from ideas.ideas.option_lane import check, contract as pick_contract, fire, qualify, record, watch
 from ideas.ideas.option_lane.types import LaneDeps, LaneResult
 from ideas.ideas.simulate import contract_payload
@@ -177,6 +177,25 @@ async def run_bar_close(at: datetime, deps: LaneDeps) -> list[LaneResult]:
     return results
 
 
+REGIME_MAX_SESSIONS = 30    # the walk-back bound of the regime's bars (a read bound, not a trading value)
+SESSION_FIVE_MINUTE_BARS = 75   # a full CM session's 5-minute bars: only the first guess of how far back to ask
+
+
+async def nifty_regime_bars(deps: LaneDeps, nifty: int, day: date, at: datetime, bars: int) -> list:
+    """NIFTY's 5-minute bars asked for BY COUNT (owner 10 Nov 2026: "the same 260 closed 5-minute NIFTY bars as replay
+    ... request bars by count, exclude the forming candle"): from the open of the session ``k`` trading sessions before
+    ``day`` (shared.session: weekends, holidays and special sessions counted as the exchange does), ``k`` starting at
+    the sessions ``bars`` needs plus one and doubled until ``bars`` of them are CLOSED by ``at`` (the earliest trigger
+    close), at most REGIME_MAX_SESSIONS. The classifier then reads exactly the last ``bars`` closed ones
+    (qualify.regime_of); fewer after the bound = unknown, refused. A stable ``k`` keeps one cached series a day."""
+    k = -(-bars // SESSION_FIVE_MINUTE_BARS) + 1
+    while True:
+        got = await deps.bars(nifty, "5m", shared.session.fetch_start(shared.session.oldest_kept_session(day, k)))
+        if k >= REGIME_MAX_SESSIONS or qualify.closed_bars(got or [], at) >= bars:
+            return got or []
+        k = min(REGIME_MAX_SESSIONS, 2 * k)
+
+
 async def _qualify(deps: LaneDeps, triggers: list, day: date, qcfg: dict) -> dict:
     """{trigger id: qualify.Qualification} on each underlying's closed 15-minute history (``warm_days``) and today's
     1-minute bars, read once per underlying. Bars that cannot be read fail closed (not qualified, said why)."""
@@ -189,7 +208,9 @@ async def _qualify(deps: LaneDeps, triggers: list, day: date, qcfg: dict) -> dic
     warm_from = shared.session.fetch_start(day - timedelta(days=int(qcfg["warm_days"])))
     today = shared.session.fetch_start(day)
     routing = qcfg.get("by_regime") is not None and bool(triggers)
-    five = [deps.bars(nifty, "5m", five_minute_start(day))] if routing and nifty is not None else []
+    closes = {t.bar_close_at for t in triggers}   # a retried trigger keeps its first candle: its own close's regime
+    five = [nifty_regime_bars(deps, nifty, day, min(closes), int(qcfg["regime_bars"]))] \
+        if routing and nifty is not None else []
     got = await asyncio.gather(*(deps.bars(tok, "15m", warm_from) for tok in tokens),
                                *(deps.bars(tok, "1m", today) for tok in tokens), *five, return_exceptions=True)
     series = {}
@@ -200,7 +221,6 @@ async def _qualify(deps: LaneDeps, triggers: list, day: date, qcfg: dict) -> dic
             continue
         series[tok] = my_strategies.series_of(warm or [], minutes or [], day)
     market = series.get(nifty) if nifty is not None else None
-    closes = {t.bar_close_at for t in triggers}   # a retried trigger keeps its first candle: its own close's regime
     regimes: dict = {}
     if routing:   # classified once per candle close, on NIFTY's 5-minute bars closed by that close
         five_bars = got[-1] if five else None
@@ -208,7 +228,11 @@ async def _qualify(deps: LaneDeps, triggers: list, day: date, qcfg: dict) -> dic
             _log.warning("option_lane_regime_bars_unreadable token=%s", nifty)
             regimes = {c: ("unknown", {"why": "NIFTY 5-minute bars could not be read"}) for c in closes}
         else:
-            regimes = {c: qualify.regime_of(five_bars, c) for c in closes}
+            regimes = {c: qualify.regime_of(five_bars, c, int(qcfg["regime_bars"])) for c in closes}
+            for c, (label, facts) in regimes.items():
+                if facts.get("closed_bars") is not None:
+                    _log.warning("option_lane_regime_too_few_bars close=%s closed_bars=%s needed=%s",
+                                 c.isoformat(), facts["closed_bars"], facts.get("needed"))
     out = {}
     for t in triggers:
         r, i = regimes.get(t.bar_close_at, (None, None))
