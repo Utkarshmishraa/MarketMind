@@ -13,14 +13,15 @@ from fastapi.responses import Response
 from shared.observability.step_timing import SERVER_TIMING, StepTimer
 
 from ideas import stage_timing
-from ideas.http_perf import INBOX_CHANGE_TYPES, READ_REVALIDATE_SECONDS, json_off_loop, read_versions
+from ideas.http_perf import (INBOX_HISTORY_CHANGE_TYPES, READ_REVALIDATE_SECONDS, inbox_change_types, json_off_loop,
+                             read_versions)
 from ideas.ideas.read_views import (EVENTS_VIEW, HELD_WINDOW, HISTORY_VIEW, actionable_row, compact_hold,
                                            desk_lists_message, list_row, project)
 from ideas.ideas.router import shared
 from ideas.ideas.router.card_annotation import FACTS_CACHE_SECONDS
 from ideas.ideas.store import IdeaStore
 from ideas.inbox import SEGMENTS
-from ideas.read_flights import KeptAnswers
+from ideas.read_flights import ChangePrebuild, KeptAnswers
 
 
 DETAIL_CACHE_SECONDS = FACTS_CACHE_SECONDS   # T-602: the case-file read reuses the card-facts window (technical)
@@ -40,9 +41,25 @@ def register(router: APIRouter, ctx: SimpleNamespace) -> None:
         if segment is not None and segment.upper() not in SEGMENTS:
             raise HTTPException(422, "segment must be STOCK or FNO")
         args = (mode, status, category, segment, limit, view, include_quarantined)
-        versions = read_versions(request, getattr(live, "change_bus", None), INBOX_CHANGE_TYPES)
+        bus = getattr(live, "change_bus", None)
+        versions = read_versions(request, bus, inbox_change_types(view))
         if versions is None:
             return await inbox_read(*args)
+        app_state["state"] = request.app.state
+        prebuild.remember(args, bus)
+        _how, (body, timing, _failed) = await kept_read(args, versions)
+        return _inbox_response(body, timing)
+
+    app_state: dict = {}
+
+    def _versions(args):
+        """read_versions without a request (the prebuild): the app state the reads saw."""
+        state = app_state.get("state")
+        return read_versions(SimpleNamespace(app=SimpleNamespace(state=state)), getattr(live, "change_bus", None),
+                             inbox_change_types(args[5])) if state is not None else None
+
+    async def kept_read(args, versions):
+        mode = args[0]
         # T-2195 / T-2239 (perf sweep 30 Oct: list p95 0.6-1.4 s, history 0.5-3.9 s in the session; rows + annotate
         # ~270 ms alone): every read rebuilt the list (only the start-up warm's body was kept, T-2198, and only while
         # the WHOLE store version was unchanged, which every commit moves). Now one body per read shape is kept
@@ -63,8 +80,12 @@ def register(router: APIRouter, ctx: SimpleNamespace) -> None:
             finally:
                 card_risk.FAILED_INPUTS.reset(token)
             return response.body, response.headers.get(SERVER_TIMING), failed
-        _how, (body, timing, _failed) = await inbox_kept.read(args, hard, versions[1], build)
-        return _inbox_response(body, timing)
+        return await inbox_kept.read(args, hard, versions[1], build)
+
+    async def _refresh(args) -> None:
+        versions = _versions(args)
+        if versions is not None:
+            await kept_read(args, versions)
 
     def _inbox_response(body: bytes, timing: str | None) -> Response:
         response = Response(content=body, media_type="application/json")
@@ -72,6 +93,8 @@ def register(router: APIRouter, ctx: SimpleNamespace) -> None:
             response.headers[SERVER_TIMING] = timing
         return response
 
+    prebuild = ChangePrebuild(INBOX_HISTORY_CHANGE_TYPES, _refresh, on_error=lambda exc: logging.getLogger(__name__).warning(
+        "inbox_list_prebuild_failed error=%s", type(exc).__name__))
     inbox_kept = KeptAnswers(lambda: shared.kept_clock(), READ_REVALIDATE_SECONDS, READ_REVALIDATE_SECONDS,
                              keepable=lambda answer: not answer[2],   # T-2422: never keep a list built on a failed read
                              on_error=lambda exc: logging.getLogger(__name__).warning(

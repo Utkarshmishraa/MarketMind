@@ -303,6 +303,13 @@ def _parsed_etag(name: str, parsed) -> str:
 # idea_state_changed). Inbox list: its rows, the ideas their annotation reads, position alerts.
 IDEAS_CHANGE_TYPES = ("new_idea", "idea_state_changed", "inbox_changed")
 INBOX_CHANGE_TYPES = ("inbox_changed", "new_idea", "idea_state_changed", "position_changed")
+# owner 10 Nov 2026: the history and events views carry no position fact (HISTORY_VIEW / EVENTS_VIEW keep the decided
+# rows' identity, status and light gate only), so a position change, every few seconds in session, never rebuilds them
+INBOX_HISTORY_CHANGE_TYPES = ("inbox_changed", "new_idea", "idea_state_changed")
+
+
+def inbox_change_types(view: str | None) -> tuple[str, ...]:
+    return INBOX_HISTORY_CHANGE_TYPES if view in ("history", "events") else INBOX_CHANGE_TYPES
 
 
 def read_versions(request, bus, types) -> tuple | None:

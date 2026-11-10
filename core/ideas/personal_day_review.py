@@ -371,13 +371,27 @@ def review(day: str, now: datetime, tracker_body: Any, tracker_reason: str | Non
             "unavailable": unavailable}
 
 
+# Owner 10 Nov 2026 (Slow pages: Day review p95 654 ms, p50 29 ms): every read fetched your trades from the Trade Tracker
+# over HTTP and read the paper ledger again, so a read after a quiet spell paid both. The day's review is now kept: the
+# same day's answer is served from memory for KEEP_SECONDS, then served at once while ONE background build replaces it,
+# up to STALE_SECONDS; only a first read of a day (or an older answer) builds while the read waits. The evening review
+# changes only when a trade or an idea of the day closes, so a minute-old answer is the review.
+KEEP_SECONDS = 30.0
+STALE_SECONDS = 900.0
+
+
 def build_router(tracker_url: str | None = None, idea_store=None, trading_db=None,
                  fetch_today: Callable[[str | None], Awaitable[tuple[dict | None, str | None]]] | None = None,
                  fetch_past: Callable[[str | None, str], Awaitable[tuple[dict | None, str | None]]] | None = None,
                  mia_reader: Callable[[str], tuple[list[dict] | None, str | None, str | None]] | None = None,
-                 clock: Callable[[], datetime] | None = None) -> APIRouter:
+                 clock: Callable[[], datetime] | None = None, kept_clock: Callable[[], float] | None = None) -> APIRouter:
+    import time
+    from ideas.read_flights import KeptAnswers
     router = APIRouter()
     now_fn = clock or (lambda: datetime.now(timezone.utc))
+    kept = KeptAnswers(kept_clock or time.monotonic, KEEP_SECONDS, STALE_SECONDS,
+                       keepable=lambda body: not body.get("unavailable"),   # a part that could not be read is never kept
+                       on_error=lambda exc: log.warning("day_review_rebuild_failed error=%s", type(exc).__name__))
     ledger = None
     if trading_db is not None:
         from ideas.paper_ledger import PaperLedger, ledger_path
@@ -385,9 +399,13 @@ def build_router(tracker_url: str | None = None, idea_store=None, trading_db=Non
 
     @router.get("/api/ideas/personal/day-review")
     async def personal_day_review(date: str | None = Query(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")):
-        now = now_fn()
-        today = now.astimezone(IST).date().isoformat()
+        today = now_fn().astimezone(IST).date().isoformat()
         day = date or today
+        _how, body = await kept.read(day, today, None, lambda: build(day, today))
+        return body
+
+    async def build(day: str, today: str) -> dict:
+        now = now_fn()
         past = day != today
         if past:
             from ideas.personal_summary_router import fetch_past_day
