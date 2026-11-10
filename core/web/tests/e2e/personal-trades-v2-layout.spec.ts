@@ -16,10 +16,13 @@ for (const [w, h] of [[1280, 720], [390, 844]] as const) {
     await expect(row).toBeVisible({timeout: 30_000});
     for (const word of ['Entry', 'Now', 'Stop', 'Target', 'Held']) await expect(row).toContainText(word);
     await expect(row.getByTestId('open-pnl')).toHaveText(/\+₹405\.00/);
-    const file = page.locator('[data-card="trade"]'), kite = page.locator('[data-card="kite"]');
+    // owner 10 Nov 2026: the check against Kite is the list's folded footer again (the old page's place)
+    const file = page.locator('[data-card="trade"]'), kite = page.getByTestId('list-kite-check');
+    await kite.locator('summary').click();
     await expect(file.getByTestId('open-file')).toBeVisible();
     await expect(kite.getByTestId('kite-check')).toHaveAttribute('data-state', 'match');
     await expectNoOverlap(file, kite, 'the trade file does not overlap the check against Kite');
+    await expectInside(kite, viewport(page), 'the opened check stays inside the screen', 'x');
     await expectInside(row, viewport(page), 'the open row stays inside the screen', 'x');
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'no sideways page scroll').toBe(true);
   });

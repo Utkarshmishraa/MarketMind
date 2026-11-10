@@ -101,7 +101,7 @@ export default function TradesList({view, error = '', now, selectedId, onSelect,
         <h3 className={styles.subHead}>Alerts on your trades</h3>
         <TradeAlerts now={now} />
       </section>
-      <a className={styles.pill} href="/personal-trades?tab=history" data-testid="history-link">Results and journal: History ›</a>
+      <p className={styles.syncLine}><a className={styles.pill} href="/personal-trades?tab=history" data-testid="history-link">Results and journal: History ›</a></p>
       <details className={styles.listBlock} data-testid="list-kite-check">
         <summary>Check against Kite{parts.kite?.word ? ` · ${parts.kite.word}` : ''}</summary>
         <KiteCheck part={parts.kite} />
