@@ -54,10 +54,40 @@ class LiveLane:
         self._seen: dict = {}              # My strategies: (family, symbol) -> last candle close judged today
         self._warm: set = set()            # My strategies: (day, token) whose closed sessions' bars are held
         self._warmed_day: date | None = None
+        self.followed: dict = {}           # T-3291 capture: (day, tradingsymbol) -> contract payload, taped all session
+        self.tape_task: asyncio.Future | None = None
+
+    def follow(self, contracts: list[dict]) -> None:
+        """T-3291 (owner 10 Nov 2026: "never miss storing those details"): remember every contract the lane picked or
+        watches today; ``keep_taped`` reads them again at every close for the rest of the session."""
+        day = self.service.clock().astimezone(IST).date()
+        if self.followed and next(iter(self.followed))[0] != day:
+            self.followed.clear()
+        for payload in contracts:
+            name = str((payload or {}).get("tradingsymbol") or "").upper()
+            if name:
+                self.followed.setdefault((day, name), payload)
+
+    def keep_taped(self) -> asyncio.Future | None:
+        """One background quote read of every followed contract (liquidity.prefetch_contract_quotes background: the
+        stream's books first, one batch for the rest, never waited on; every answer is taped, quote_tape). At most
+        liquidity.MAX_BATCH contracts, newest first; a read still running is left to finish."""
+        if not self.followed or (self.tape_task is not None and not self.tape_task.done()):
+            return None
+        wanted = list(self.followed.values())[-liquidity.MAX_BATCH:]
+
+        async def read() -> None:
+            try:
+                await liquidity.prefetch_contract_quotes(wanted, background=True)
+            except Exception as exc:   # noqa: BLE001 - a lost tape read; the next close reads again
+                _log.warning("option_lane_tape_read_failed error=%s", type(exc).__name__)
+        self.tape_task = asyncio.ensure_future(read())
+        return self.tape_task
 
     def start(self, at: datetime) -> asyncio.Future | None:
         """Run the lane for the close before ``at``; a run still going is left to finish (the next close carries on).
         A failure is logged and shown in the service state; it never stops the worker."""
+        self.keep_taped()
         if self.task is not None and not self.task.done():
             return None
 
@@ -82,7 +112,7 @@ class LiveLane:
                         quote_reader=liquidity.prefetch_contract_quotes, watchlist=self.watchlist,
                         prev_levels=self.prev_levels, signals=lambda at: self.signals(at, tokens, contracts),
                         clock=svc.clock, monotonic=clk.monotonic, recorder=record.StoreRecorder(svc.store),
-                        schedule=getattr(svc.sessions, "schedule", None), pending=self.pending)
+                        schedule=getattr(svc.sessions, "schedule", None), pending=self.pending, follow=self.follow)
 
     async def bars(self, token: int, interval: str, since: datetime) -> list:
         svc = self.service

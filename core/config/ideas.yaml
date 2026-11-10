@@ -219,6 +219,32 @@ option_lane:
                                     # many 1-minute closes old; then it ends "Not alerted: price could not be read for 2 min"
   target_delay_s: 10                # the alert is due this long after the candle close
   hard_delay_s: 20                  # above this the decision is logged as a warning
+  # T-3291 (owner 10 Nov 2026: "too many alerts reaching the desk ... only qualified alerts"): before its quote is read a
+  # trigger is scored on its underlying's closed candles (ideas/ideas/option_lane/qualify.py); it alerts only when at
+  # least min_agree of `components` agree with its side and every `required` one does. The list is short because only
+  # the strongest pass (owner 10 Nov 2026): no count limit (max_alerts_per_session / max_alerts_per_close exist, absent).
+  # UNCALIBRATED: tuned in-sample on two replayed sessions only (23 and 26 Oct 2026); registry row rules.option_lane.
+  # Evidence (backtest.sandbox.lane_check + lane_outcome, same inputs before and after; T1 before the stop on the
+  # contract's 1-minute bars, after costs per 1 lot): all 4 agree with ADX >= 40 gave 23 Oct 130 -> 8 alerts, avg R
+  # +0.56 -> +0.48, +Rs 17,120; 26 Oct 204 -> 8, avg R -0.03 -> -0.25, +Rs 1,440. The only rule of the grid with 5-15
+  # alerts a day and a positive after-cost result on both days; none in that range was positive in R on 26 Oct.
+  # Left out: supertrend (no gain over the four), fisher (mixed: no clear gain), edge (no triggered setup graded one).
+  qualification:
+    enabled: true
+    components: [adx, breakout, ema, market]   # counted (of adx supertrend breakout ema fisher edge market)
+    required: []                    # each must agree
+    min_agree: 4
+    timeframe_minutes: 15           # the qualification candles (closed 15-minute history, warm_days behind)
+    warm_days: 10
+    adx_period: 14
+    adx_min: 40                     # ADX at least this, and +DI over -DI on the trigger's side
+    supertrend_period: 10
+    supertrend_multiplier: 3
+    ema_average: EMA                # the My strategies' line: EMA or DEMA, fast over slow on the side
+    ema_fast: 9
+    ema_slow: 20
+    fisher_period: 10
+    opening_range_minutes: 15       # breakout: beyond the previous day's high / low or this opening range
 
 # A bar that touches both the stop and the next target cannot be ordered from OHLC alone.
 # stop_first (user decision T-053, 5 Oct 2026): count it as the stop — conservative.

@@ -1,0 +1,168 @@
+"""The outcome of every options-lane alert of a Test-a-day replay (T-3291, owner 10 Nov 2026: "check whether the output
+reaching the desk is reduced and whether better results reach the desk"). SIMULATED.
+
+Each ALERTED decision of a run's ``lane.jsonl`` is walked on its contract's 1-minute bars (backtest.sandbox.ports.
+RecordedBars: the recorded bars, else those fetched after the session) from the first minute after the alert:
+
+* ``T1``: the first target reached before the stop (the alert's own T1);
+* ``STOP``: the stop reached first; a bar touching both counts as the stop (ideas.yaml ``ambiguous_bar_rule`` stop_first);
+* ``TIME``: neither by the plan exit (lifecycle.plan_exit_time, else the session's last bar): out at that bar's close;
+* ``NO_BARS``: no bar of the contract after the alert (not counted in the win rate or R).
+
+Entry = the alert's entry (the ask it was priced from). Per 1 lot after costs: (exit - entry) x lot size minus the round
+trip's charges (option_charges.round_trip, config/costs.yaml); R = (exit - entry) / (entry - stop). A My strategy that
+holds overnight is judged on the same day only (said in the label). No look-ahead into the decision: the walk starts
+after the alert and reads only what happened next, as an outcome must.
+
+    python -m backtest.sandbox.lane_outcome --before DIR --after DIR --days 2026-10-23,2026-10-26
+
+compares two lane_check folders (the same inputs, before and after a change): alerts reaching the Desk, win rate,
+average R, after-cost result and the alerts the change dropped (good ones: T1, or a positive result after costs).
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from datetime import date, datetime, timedelta
+from pathlib import Path
+
+from ideas.clock import IST
+
+OUTCOME_FILE = "lane_outcomes.json"
+T1, STOP, TIME, NO_BARS = "T1", "STOP", "TIME", "NO_BARS"
+LABEL = "SIMULATED: replay outcomes on recorded or after-session 1-minute bars; same-day judge; in-sample"
+
+
+def walk(entry: float, stop: float, target: float | None, bars: list, start: datetime, exit_at: datetime | None) -> dict:
+    """The outcome of one alert on ``bars`` (ideas.candles.Candle, oldest first) opened at or after ``start`` and
+    before ``exit_at`` (None: every bar). Stop first on a bar touching both."""
+    held = [b for b in bars if b.open_time >= start and (exit_at is None or b.open_time < exit_at)]
+    if not held:
+        return {"result": NO_BARS, "exit": None, "exit_at": None}
+    for b in held:
+        if b.low <= stop:
+            return {"result": STOP, "exit": float(stop), "exit_at": b.open_time.astimezone(IST).isoformat()}
+        if target is not None and b.high >= target:
+            return {"result": T1, "exit": float(target), "exit_at": b.open_time.astimezone(IST).isoformat()}
+    last = held[-1]
+    return {"result": TIME, "exit": float(last.close), "exit_at": last.open_time.astimezone(IST).isoformat()}
+
+
+def score(row: dict, outcome: dict, lot: float | None, costs: dict) -> dict:
+    """R and the after-cost result per 1 lot of one walked alert (None where it cannot be said)."""
+    from option_charges import round_trip
+    entry, stop, exit_price = row.get("entry"), row.get("stop"), outcome.get("exit")
+    out = {**outcome, "r": None, "net_per_lot": None, "lot_size": lot}
+    if exit_price is None or entry is None or stop is None or entry <= stop:
+        return out
+    out["r"] = round((exit_price - entry) / (entry - stop), 3)
+    if lot:
+        charges = round_trip(entry, exit_price, lot, costs, "NFO", row.get("contract"))
+        if charges is not None:
+            out["net_per_lot"] = round((exit_price - entry) * lot - charges, 2)
+    return out
+
+
+def run_outcomes(run_dir: Path, write: bool = False) -> list[dict]:
+    """Every ALERTED decision of one run folder with its outcome; ``write``: also to its ``lane_outcomes.json``."""
+    from backtest.sandbox.lane_pass import read_lane
+    from backtest.sandbox.ports import RecordedBars, ReplayCatalogue
+    from ideas.ideas.lifecycle import plan_exit_time
+    from ideas.ideas.params import load_params
+    from option_charges import load_costs
+    import shared.session
+    run_dir = Path(run_dir)
+    manifest = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
+    session = date.fromisoformat(manifest["session"])
+    data_dir = Path(manifest["inputs"]["data_dir"])
+    bars = RecordedBars(data_dir, session)
+    lots = {r["tradingsymbol"]: r.get("lot_size") for r in ReplayCatalogue(data_dir, session).nfo()}
+    params, costs = load_params(), load_costs()
+    exit_t = plan_exit_time(params, session)
+    exit_at = shared.session.load().at(session, exit_t) if exit_t is not None else None
+    out = []
+    for row in read_lane(run_dir):
+        if row.get("state") != "ALERTED" or not row.get("contract"):
+            continue
+        fired = datetime.fromisoformat(row["fired_at"])
+        start = fired.replace(second=0, microsecond=0) + timedelta(minutes=1)
+        target = (row.get("targets") or [None])[0]
+        walked = walk(float(row["entry"]), float(row["stop"]), float(target) if target is not None else None,
+                      [c for c in bars.minute(row["contract"]) if c.open_time.astimezone(IST).date() == session],
+                      start, exit_at)
+        lot = lots.get(row["contract"])
+        out.append({"trigger_id": row.get("trigger_id"), "idea_id": row.get("idea_id"), "event_id": row.get("event_id"),
+                    "symbol": row["symbol"], "side": row["side"], "family": row["family"], "source": row["source"],
+                    "bar_close_at": row["bar_close_at"], "contract": row["contract"], "entry": row["entry"],
+                    "stop": row["stop"], "t1": target, "tape": row.get("tape"),
+                    **score(row, walked, float(lot) if lot else None, costs)})
+    if write:
+        (run_dir / OUTCOME_FILE).write_text(json.dumps({"label": LABEL, "session": session.isoformat(), "alerts": out},
+                                                       indent=1, default=str), encoding="utf-8")
+    return out
+
+
+def summary(rows: list[dict]) -> dict:
+    """Alerts, judged (bars after the alert), wins (T1), win rate, average R and the after-cost total per 1 lot."""
+    judged = [r for r in rows if r["result"] != NO_BARS and r["r"] is not None]
+    wins = sum(1 for r in judged if r["result"] == T1)
+    nets = [r["net_per_lot"] for r in judged if r["net_per_lot"] is not None]
+    return {"alerts": len(rows), "judged": len(judged), "t1": wins,
+            "stop": sum(1 for r in judged if r["result"] == STOP), "time": sum(1 for r in judged if r["result"] == TIME),
+            "win_rate": round(wins / len(judged), 3) if judged else None,
+            "avg_r": round(sum(r["r"] for r in judged) / len(judged), 3) if judged else None,
+            "net_per_lot": round(sum(nets), 2) if nets else None, "net_judged": len(nets)}
+
+
+def good(row: dict) -> bool:
+    """A good alert: it reached T1, or it ended above its costs."""
+    return row["result"] == T1 or (row.get("net_per_lot") is not None and row["net_per_lot"] > 0)
+
+
+def compare(before: list[dict], after: list[dict]) -> dict:
+    """Before and after on one day, joined on the trigger id: what reached, what the change dropped (and how many of
+    those were good)."""
+    kept = {r["trigger_id"] for r in after}
+    dropped = [r for r in before if r["trigger_id"] not in kept]
+    return {"before": summary(before), "after": summary(after), "dropped": len(dropped),
+            "dropped_good": sum(1 for r in dropped if good(r)),
+            "dropped_judged": sum(1 for r in dropped if r["result"] != NO_BARS),
+            "new_in_after": sum(1 for r in after if r["trigger_id"] not in {b["trigger_id"] for b in before})}
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description="Outcomes of the options lane's alerts in two replay folders "
+                                                 "(SIMULATED; no Kite, no orders).")
+    parser.add_argument("--before", required=True)
+    parser.add_argument("--after", required=True)
+    parser.add_argument("--days", required=True)
+    args = parser.parse_args(argv)
+    report = {"label": LABEL, "days": {}}
+    for day in [d.strip() for d in args.days.split(",") if d.strip()]:
+        b = with_ids(Path(args.before) / day)
+        a = with_ids(Path(args.after) / day, write=True)
+        report["days"][day] = compare(b, a)
+        c = report["days"][day]
+        print(f"{day} alerts {c['before']['alerts']} -> {c['after']['alerts']} | win rate {c['before']['win_rate']} -> "
+              f"{c['after']['win_rate']} | avg R {c['before']['avg_r']} -> {c['after']['avg_r']} | after costs per lot "
+              f"{c['before']['net_per_lot']} -> {c['after']['net_per_lot']} | dropped {c['dropped']} "
+              f"(good {c['dropped_good']}, judged {c['dropped_judged']})")
+    print(json.dumps(report, indent=1, default=str))
+    return 0
+
+
+def with_ids(run_dir: Path, write: bool = False) -> list[dict]:
+    """``run_outcomes`` with each alert's trigger id from the run's lane log (the join key between two runs)."""
+    from backtest.sandbox.run_day import _repository, SANDBOX_DB
+    rows = run_outcomes(run_dir, write)
+    with _repository(Path(run_dir) / SANDBOX_DB).connect() as conn:
+        ids = {r["idea_id"]: r["trigger_id"] for r in conn.execute(
+            "SELECT idea_id, trigger_id FROM option_lane_log WHERE state='ALERTED' AND idea_id IS NOT NULL")}
+    for r in rows:
+        r["trigger_id"] = r.get("trigger_id") or ids.get(r.get("idea_id"))
+    return rows
+
+
+if __name__ == "__main__":
+    sys.exit(main())

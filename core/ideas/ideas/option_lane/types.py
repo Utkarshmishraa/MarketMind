@@ -34,6 +34,9 @@ class Recorder(Protocol):
     def record(self, decision: Any) -> dict:
         """Write one decision (record.Decision); returns {state, idea_id, event_id, inbox}."""
 
+    def alerted(self, session: date) -> int:
+        """How many lane alerts ``session`` already holds (the short list's count, T-3291)."""
+
 
 @dataclass
 class LaneDeps:
@@ -52,6 +55,9 @@ class LaneDeps:
     schedule: object = None                         # shared.session.Schedule (None: the loaded one)
     pending: dict = field(default_factory=dict)     # trigger_id -> Trigger whose price read failed (kept across closes)
     mine: object = None                             # my_strategies.Settings (None: read config/my_strategies.yaml)
+    # T-3291 capture: called each close with every contract the lane picked (contract payloads); the live lane keeps
+    # their quotes taped for the rest of the session. None: nothing followed (a replay, a test)
+    follow: Callable[[list[dict]], None] | None = None
 
 
 @dataclass(frozen=True)

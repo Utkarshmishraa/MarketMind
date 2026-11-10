@@ -32,6 +32,7 @@ NO_CONTRACT, NO_LEVELS = "NO_CONTRACT", "NO_LEVELS"
 # failed_check same_side, so the log's state list is unchanged), no new idea or alert; the runner reports it as SAME_SIDE
 SAME_SIDE, SAME_SIDE_CHECK = "SAME_SIDE", "same_side"
 FINAL_STATES = (ALERTED, REFUSED, MISSED, NO_CONTRACT, NO_LEVELS)
+LOG_ONLY_CHECKS = ("qualification", "daily_list_full")   # = qualify.QUALIFICATION, qualify.LIST_FULL (T-3291)
 PAYLOAD_KEY = "option_lane"
 SOURCE_WORDS = {"watchlist": "Watchlist", "index": "Index", MY_STRATEGY: "My strategy"}
 
@@ -157,6 +158,11 @@ def record(store, d: Decision) -> dict:
                                  verdict=Verdict(False, SAME_SIDE_CHECK, True, words, dict(d.verdict.facts) if d.verdict else {}))
                 _log(conn, store.mode, joined, idea_id=first)
                 return {"state": SAME_SIDE, "idea_id": first, "event_id": None, "inbox": None}
+        if d.state != ALERTED and d.verdict is not None and d.verdict.failed in LOG_ONLY_CHECKS:
+            # T-3291: a trigger that did not qualify, or past the session's short list, is the lane log's alone: the
+            # Desk keeps the short list (no "Not alerted" row for each of them), the log keeps every reason
+            _log(conn, store.mode, d)
+            return {"state": d.state, "idea_id": None, "event_id": None, "inbox": None}
         contract = contract_payload(d.contract) if d.contract is not None else None
         facts = _lane_facts(d, row_label)
         if d.state != ALERTED:
@@ -198,6 +204,13 @@ def record(store, d: Decision) -> dict:
         return {"state": ALERTED, "idea_id": idea.idea_id, "event_id": first.event_id, "inbox": item}
 
 
+def alerted_count(store, session: str) -> int:
+    """The session's lane alerts (ALERTED rows of option_lane_log): the short list's count (T-3291)."""
+    with store.connect() as conn:
+        return int(conn.execute("SELECT COUNT(DISTINCT trigger_id) FROM option_lane_log WHERE mode=? AND session=? AND"
+                                " state=?", (store.mode, session, ALERTED)).fetchone()[0])
+
+
 class StoreRecorder:
     """types.Recorder on an ideas store (IdeaStore: the live store, or a replay's sandbox copy)."""
 
@@ -212,3 +225,6 @@ class StoreRecorder:
 
     def record(self, decision: Decision) -> dict:
         return record(self.store, decision)
+
+    def alerted(self, session) -> int:
+        return alerted_count(self.store, session.isoformat())
