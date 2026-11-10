@@ -9085,3 +9085,9 @@ code_constants:
      reason: "owner 8 Nov 2026 (Trades rebuild): how often the Trades view is rebuilt (at most once a second) and when a served view asks for a rebuild: plumbing with no trading value"}
   - {file: core/trades/view_parts.py, class: DISPLAY, names: ["CLOSED_DAYS"],
      reason: "how many calendar days of closed trades the Trades list shows (30, as the page did): no trading value"}
+  - {file: core/trades/analytics_router.py, class: OPERATIONS, names: ["REFRESH_SECONDS"],
+     reason: "owner 10 Nov 2026 (T-3289): a kept analytics report older than this is served at once and refreshed behind the read (the Trades view's stale rule): plumbing with no trading value"}
+  - {file: core/ideas/data_collection.py, class: DISPLAY, names: ["RECENT_GAP_SESSIONS"],
+     reason: "owner 10 Nov 2026 (T-3289): how many newest sessions of the gap window a tick or quote-tape gap must touch to need a look; older gaps cannot be recovered (no Kite history) and are information: a display rule with no trading value"}
+  - {file: core/ideas/ideas/journal.py, class: OPERATIONS, names: ["CARD_IDLE_SECONDS"],
+     reason: "owner 10 Nov 2026 (T-3289): the card-verdict loop's safety-net pass when no new-card hint arrives: plumbing with no trading value"}
