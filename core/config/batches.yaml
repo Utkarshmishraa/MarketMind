@@ -260,6 +260,23 @@ jobs:
     kite_heavy: true
     require_output: true
 
+  - name: watch_band
+    # T-3291 (owner 10 Nov 2026: "make sure the data stays with us going forward"): 1-minute bars of every option
+    # contract the options alert lane COULD have picked that session (the list's picks, the index roots, the roots the
+    # lane decided and the My strategies' named watchlists; the lane chooser's expiry; strikes inside the day's
+    # low-high plus 3 each side; CE and PE), fetched from Kite history (read-only, the shared limiter) while the
+    # contracts are unexpired, into universe/options_minute labelled FETCHED_AFTER_SESSION. After signal_contracts
+    # (most picks are stored by then) and before kite_archive; a contract still missing is one System warning.
+    module: backtest.tools.fetch_watch_band
+    args: ["--session", "{session}"]
+    schedule: {after_close_minutes: 30}      # the chain start (16:00 IST); runs in chain order, after signal_contracts
+    trading_days_only: true
+    catch_up: each
+    timeout_seconds: 3600
+    max_retries: 1
+    kite_heavy: true
+    require_output: true
+
   - name: live_reconcile
     # DF-5 (T-780): the engine's live 1-minute bars versus Kite's historical candles for the session, after
     # minute_history archived them. Report only (replay_lab/data/reconcile/<session>.json); nothing is replaced.

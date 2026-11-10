@@ -219,6 +219,33 @@ option_lane:
                                     # many 1-minute closes old; then it ends "Not alerted: price could not be read for 2 min"
   target_delay_s: 10                # the alert is due this long after the candle close
   hard_delay_s: 20                  # above this the decision is logged as a warning
+  # T-3291 (owner 10 Nov 2026: "too many alerts reaching the desk ... only qualified alerts"): before its quote is read a
+  # trigger is scored on its underlying's closed candles (ideas/ideas/option_lane/qualify.py); it alerts only when at
+  # least min_agree of `components` agree with its side and every `required` one does. The qualified ones of a session
+  # are a short list of at most max_alerts_per_session, best score first. UNCALIBRATED: tuned in-sample on two replayed
+  # sessions only (23 and 26 Oct 2026, backtest.sandbox.lane_check); registry row rules.option_lane_qualification.
+  # Two-day check (in-sample, a small sample; local replay, same inputs before and after): 23 Oct 130 -> 8 alerts,
+  # 26 Oct 204 -> 8; win rate (T1 before stop) 35 % -> 47 %, average R +0.20 -> +0.21 over both days. Left out because
+  # they did not help on these days: supertrend (no gain over the four kept), fisher (its agreeing alerts did worse),
+  # edge (no triggered setup was graded an edge). The short list is first come; one close's best score goes first.
+  qualification:
+    enabled: true
+    components: [adx, breakout, ema, market]   # counted (of adx supertrend breakout ema fisher edge market)
+    required: []                    # each must agree
+    min_agree: 3
+    timeframe_minutes: 15           # the qualification candles (closed 15-minute history, warm_days behind)
+    warm_days: 10
+    adx_period: 14
+    adx_min: 20                     # ADX at least this, and +DI over -DI on the trigger's side
+    supertrend_period: 10
+    supertrend_multiplier: 3
+    ema_average: EMA                # the My strategies' line: EMA or DEMA, fast over slow on the side
+    ema_fast: 9
+    ema_slow: 20
+    fisher_period: 10
+    opening_range_minutes: 15       # breakout: beyond the previous day's high / low or this opening range
+    max_alerts_per_session: 8       # the short list; the rest are logged Not alerted: today's list is full
+    max_alerts_per_close: 1         # one alert per close (look-alike setups on one candle are one bet), best score
 
 # A bar that touches both the stop and the next target cannot be ordered from OHLC alone.
 # stop_first (user decision T-053, 5 Oct 2026): count it as the stop — conservative.

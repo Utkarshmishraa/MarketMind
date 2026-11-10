@@ -1,0 +1,191 @@
+"""Stage 3b: the qualification step (T-3291, owner 10 Nov 2026: "too many alerts reaching the desk ... make sure the list is
+short and only qualified alerts reach the desk").
+
+Before a trigger is priced, it is scored on its underlying's bars at the trigger candle's close: closed candles only, no
+bar opened at or after that close is read (``alert_filter._Known`` cuts the series there). Each component agrees with the
+trigger's side (CE up, PE down), disagrees, or has no data (counted as not agreeing):
+
+* ``adx``: Wilder ADX(``adx_period``) on the qualification candles at least ``adx_min``, with +DI over -DI for a CE (under
+  for a PE): a trend, and on the trigger's side;
+* ``supertrend``: Supertrend(``supertrend_period``, ``supertrend_multiplier``) direction on the trigger's side;
+* ``breakout``: the trigger candle's close beyond the previous session's high (CE) / low (PE) or beyond the opening range
+  (the first ``opening_range_minutes`` of the session); a list or index row's level IS the previous day's level, so its
+  trigger agrees by construction (the lane's watch level, reused);
+* ``ema``: the fast average (``ema_average`` EMA or DEMA, the My strategies' own line, backtest.alert_filter.average_line)
+  over the slow one on the trigger's side, on the qualification candles;
+* ``fisher``: Ehlers' Fisher transform(``fisher_period``) rising (CE) / falling (PE) on the last closed candle;
+* ``edge``: the trigger's own grade is Proven or Small edge (the research library's one grader, backtest.research_rules);
+* ``market``: NIFTY's move since the session's first bar, up to the trigger candle's close, on the trigger's side (the
+  alert filter's "NIFTY since the open with the idea" reading, backtest.alert_filter extras.nifty).
+
+Rule (config/ideas.yaml ``option_lane.qualification``): at least ``min_agree`` of the ``components`` counted agree, and every
+component in ``required`` agrees. The score is the number agreeing (ADX the tie-break) and ranks one close's qualified
+triggers for the session's short list (runner: ``max_alerts_per_session``). Every value is UNCALIBRATED until a replay
+proves it (settings registry). Pure: bars in, a verdict out; nothing here reads a file or a clock.
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+from typing import Sequence
+
+COMPONENTS = ("adx", "supertrend", "breakout", "ema", "fisher", "edge", "market")
+QUALIFICATION = "qualification"     # the lane log's failed_check of a trigger that did not qualify
+LIST_FULL = "daily_list_full"       # the lane log's failed_check of a qualified trigger past the session's short list
+EDGE_GRADES = frozenset({"Proven", "Small edge"})   # my_strategies.GRADES of research_rules PROVEN / SMALL EDGE
+WORDS = {"adx": "ADX", "supertrend": "Supertrend", "breakout": "breakout", "ema": "average", "fisher": "Fisher",
+         "edge": "graded edge", "market": "NIFTY"}
+_NUMBERS = {"timeframe_minutes": (1, 60), "min_agree": (0, len(COMPONENTS)), "adx_period": (2, 50), "adx_min": (0, 100),
+            "supertrend_period": (2, 50), "supertrend_multiplier": (0.5, 10), "ema_fast": (2, 100), "ema_slow": (3, 200),
+            "fisher_period": (2, 50), "opening_range_minutes": (1, 120), "warm_days": (1, 60),
+            "max_alerts_per_session": (1, 1000), "max_alerts_per_close": (1, 1000)}
+
+
+class QualifyConfigError(ValueError):
+    """option_lane.qualification is invalid: the lane fails closed (no alert) and says why."""
+
+
+def settings(params: dict) -> dict | None:
+    """The qualification settings, or None when ``option_lane.qualification`` is absent or ``enabled: false``."""
+    block = ((params or {}).get("option_lane") or {}).get("qualification")
+    if block is None or (isinstance(block, dict) and block.get("enabled") is False):
+        return None
+    if not isinstance(block, dict) or block.get("enabled") is not True:
+        raise QualifyConfigError("option_lane qualification: enabled true or false")
+    out: dict = {"enabled": True}
+    for key, (low, high) in _NUMBERS.items():
+        value = block.get(key)
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) \
+                or not low <= value <= high:
+            raise QualifyConfigError(f"option_lane qualification {key}: a number from {low} to {high}")
+        out[key] = value
+    for key in ("components", "required"):
+        names = block.get(key)
+        if not isinstance(names, list) or any(n not in COMPONENTS for n in names):
+            raise QualifyConfigError(f"option_lane qualification {key}: a list of {', '.join(COMPONENTS)}")
+        out[key] = tuple(dict.fromkeys(names))
+    if not set(out["required"]) <= set(out["components"]) or out["min_agree"] > len(out["components"]):
+        raise QualifyConfigError("option_lane qualification: required within components, min_agree at most their count")
+    if block.get("ema_average") not in ("EMA", "DEMA") or out["ema_fast"] >= out["ema_slow"]:
+        raise QualifyConfigError("option_lane qualification ema_average EMA or DEMA, ema_fast below ema_slow")
+    out["ema_average"] = block["ema_average"]
+    return out
+
+
+@dataclass(frozen=True)
+class Qualification:
+    passed: bool
+    score: float                 # components agreeing (+ ADX / 1000 as the tie-break)
+    words: str                   # "Qualified: 3 of 4 agree (ADX 27, Supertrend, breakout)" / "Not alerted: ..."
+    facts: dict = field(default_factory=dict)   # {component: {agree, value, why}}, agree count, rule
+
+
+def _hlc(rows) -> tuple[list[float], list[float], list[float]]:
+    return [b.high for b in rows], [b.low for b in rows], [b.close for b in rows]
+
+
+def _last(values: Sequence) -> float | None:
+    return values[-1] if values and values[-1] is not None else None
+
+
+def _part(agree: bool | None, value=None, why: str = "") -> dict:
+    return {"agree": agree, "value": value, "why": why}
+
+
+def components(trigger, bars: Sequence, cfg: dict, market: Sequence | None = None) -> dict[str, dict]:
+    """Every component's reading of ``trigger`` on ``bars`` (the underlying's closed 15-minute history then today's
+    1-minute bars, my_strategies.series_of), cut at the trigger candle's close."""
+    from backtest import alert_filter as af
+    from backtest import oscillators as osc
+    from shared.contracts import indicators as ind
+    d = 1 if trigger.side == "CE" else -1
+    at = trigger.bar_close_at
+    view = af._Known(trigger.root, list(bars), at, {})
+    candles = view.candles(int(cfg["timeframe_minutes"]))
+    out: dict[str, dict] = {}
+    highs, lows, closes = _hlc(candles)
+    n = int(cfg["adx_period"])
+    strength = _last(ind.adx(highs, lows, closes, n))
+    plus, minus = (_last(x) for x in osc.dmi(highs, lows, closes, n))
+    if strength is None or plus is None or minus is None:
+        out["adx"] = _part(None, None, f"fewer than {2 * n} closed candles")
+    else:
+        side_ok = d * (plus - minus) > 0
+        ok = strength >= cfg["adx_min"] and side_ok
+        out["adx"] = _part(ok, round(strength, 1), "" if ok else f"below {cfg['adx_min']:g}" if strength < cfg["adx_min"]
+                           else "the other side leads (DI)")
+    way = _last(ind.supertrend(highs, lows, closes, int(cfg["supertrend_period"]), float(cfg["supertrend_multiplier"]))[1])
+    out["supertrend"] = _part(None, None, "too few closed candles") if way is None else \
+        _part(way == d, "up" if way == 1 else "down", "" if way == d else "against the side")
+    out["breakout"] = _breakout(trigger, view.bars, at, d, cfg)
+    fast = _last(af.average_line(cfg["ema_average"], closes, int(cfg["ema_fast"])))
+    slow = _last(af.average_line(cfg["ema_average"], closes, int(cfg["ema_slow"])))
+    out["ema"] = _part(None, None, "too few closed candles") if fast is None or slow is None else \
+        _part(d * (fast - slow) > 0, round(fast - slow, 2), "" if d * (fast - slow) > 0 else "the fast average is on the other side")
+    line = osc.fisher(highs, lows, int(cfg["fisher_period"]))
+    if len(line) < 2 or line[-1] is None or line[-2] is None:
+        out["fisher"] = _part(None, None, "too few closed candles")
+    else:
+        rising = d * (line[-1] - line[-2]) > 0
+        out["fisher"] = _part(rising, round(line[-1], 2), "" if rising else "turning against the side")
+    out["edge"] = _part(trigger.grade in EDGE_GRADES, trigger.grade, "" if trigger.grade in EDGE_GRADES else "not graded an edge")
+    out["market"] = _market(market, at, d)
+    return out
+
+
+def _breakout(trigger, bars: Sequence, at: datetime, d: int, cfg: dict) -> dict:
+    if trigger.level is not None:   # a list / index row: its level is the previous day's high or low (watch.py)
+        return _part(True, trigger.level, "beyond the watch level")
+    from ideas.clock import IST
+    rows = [b for b in bars if b.ts < at]
+    if not rows:
+        return _part(None, None, "no bars")
+    day = at.astimezone(IST).date()
+    before = [b for b in rows if b.session < day]
+    levels = []
+    if before:
+        prev = before[-1].session
+        last_day = [b for b in before if b.session == prev]
+        levels.append(("previous day", max(b.high for b in last_day) if d > 0 else min(b.low for b in last_day)))
+    session = [b for b in rows if b.session == day]
+    if session:
+        cut = session[0].ts + timedelta(minutes=int(cfg["opening_range_minutes"]))
+        if at >= cut:
+            opening = [b for b in session if b.ts < cut]
+            levels.append(("opening range", max(b.high for b in opening) if d > 0 else min(b.low for b in opening)))
+    if not levels:
+        return _part(None, None, "no previous day or opening range yet")
+    beyond = [name for name, level in levels if d * (trigger.spot - level) > 0]
+    return _part(bool(beyond), beyond[0] if beyond else None, "" if beyond else "inside the previous day and opening range")
+
+
+def _market(market: Sequence | None, at: datetime, d: int) -> dict:
+    """NIFTY since the session's first bar (its open) to the last bar closed by ``at``, signed with the side."""
+    from ideas.clock import IST
+    day = at.astimezone(IST).date()
+    rows = [b for b in market or () if b.ts < at and b.session == day]
+    if not rows:
+        return _part(None, None, "no NIFTY bars")
+    move = round((rows[-1].close - rows[0].open) / rows[0].open * 100, 2)
+    return _part(d * move > 0, move, "" if d * move > 0 else "moving the other way")
+
+
+def judge(trigger, bars: Sequence, cfg: dict, market: Sequence | None = None) -> Qualification:
+    """The rule on ``trigger``'s components: at least ``min_agree`` of ``components`` agree and every ``required`` one."""
+    parts = components(trigger, bars, cfg, market)
+    counted = cfg["components"]
+    agree = [c for c in counted if parts[c]["agree"] is True]
+    missing = [c for c in cfg["required"] if parts[c]["agree"] is not True]
+    adx = parts["adx"]["value"] or 0.0
+    score = len(agree) + min(float(adx), 99.0) / 1000.0
+    passed = len(agree) >= cfg["min_agree"] and not missing
+    named = ", ".join(f"ADX {parts['adx']['value']:g}" if c == "adx" else WORDS[c] for c in agree) or "none"
+    facts = {"rule": f"{int(cfg['min_agree'])} of {len(counted)}" + (f", {', '.join(cfg['required'])} required"
+                                                                      if cfg["required"] else ""),
+             "agree": len(agree), "counted": list(counted), "score": round(score, 3), "parts": parts}
+    if passed:
+        return Qualification(True, score, f"Qualified: {len(agree)} of {len(counted)} agree ({named})", facts)
+    why = "; ".join(f"{WORDS[c]} {parts[c]['why'] or 'no'}" for c in counted if parts[c]["agree"] is not True)
+    return Qualification(False, score, f"Not alerted: {len(agree)} of {len(counted)} agree (min {int(cfg['min_agree'])}): {why}",
+                         facts)
