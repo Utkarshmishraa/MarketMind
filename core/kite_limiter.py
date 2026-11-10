@@ -51,30 +51,9 @@ LIMITS, LIMITS_SOURCE = _load_limits()
 # within one family, a waiting caller of a higher lane takes the next slot before any waiting caller of a lower lane.
 # The budget is unchanged (the same slot spacing per family, Kite's documented limits above); only the ORDER of the
 # waiters changes. Lane per caller tag (X-MarketMind-Caller) from kite_limits.yaml `lanes`; any other tag is normal.
-LANES = ("urgent", "normal", "bulk")         # first = served first
-DEFAULT_LANE = "normal"
-
-
-def _load_lanes(path: Path = LIMITS_FILE) -> dict[str, str]:
-    """caller tag -> lane from kite_limits.yaml `lanes` (T-1976). A tag in two lanes, or an unknown lane, is an error."""
-    import yaml
-    data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-    out: dict[str, str] = {}
-    for lane, callers in (data.get("lanes") or {}).items():
-        if lane not in LANES or lane == DEFAULT_LANE:
-            raise ValueError(f"{path}: lanes may list only {[n for n in LANES if n != DEFAULT_LANE]}, not {lane!r}")
-        for caller in callers or ():
-            if str(caller) in out:
-                raise ValueError(f"{path}: caller {caller!r} is in two lanes")
-            out[str(caller)] = lane
-    return out
-
-
-CALLER_LANES = _load_lanes()
-
-
-def lane_for(caller: str | None) -> str:
-    return CALLER_LANES.get(str(caller or ""), DEFAULT_LANE)
+# T-3289: the lane rule lives in shared.contracts.kite_history (one reader of kite_limits.yaml), so the read-time
+# measures (shared.observability) can leave the bulk lane out without loading this Kite module.
+from shared.contracts.kite_history import CALLER_LANES, DEFAULT_LANE, LANES, lane_for  # noqa: E402,F401
 
 
 class LaneGate:

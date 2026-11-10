@@ -61,6 +61,35 @@ def load_history_complete_grace_seconds(path: Path = LIMITS_FILE) -> float:
 HISTORY_COMPLETE_GRACE_SECONDS: float = load_history_complete_grace_seconds()
 
 
+# T-1976: Kite priority lanes per caller tag (kite_limits.yaml `lanes`): within one endpoint family a waiting caller of a
+# higher lane takes market-data's next Kite slot first (kite_limiter.LaneGate); the budget is unchanged. Here since
+# T-3289 so the read-time measures can tell a bulk read (no user's wait) from a page read without a Kite import.
+LANES = ("urgent", "normal", "bulk")         # first = served first
+DEFAULT_LANE = "normal"
+
+
+def load_caller_lanes(path: Path = LIMITS_FILE) -> dict[str, str]:
+    """caller tag -> lane from kite_limits.yaml `lanes` (T-1976; kite_limiter queues by it). A tag in two lanes, or an unknown lane, is an error."""
+    import yaml
+    data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    out: dict[str, str] = {}
+    for lane, callers in (data.get("lanes") or {}).items():
+        if lane not in LANES or lane == DEFAULT_LANE:
+            raise ValueError(f"{path}: lanes may list only {[n for n in LANES if n != DEFAULT_LANE]}, not {lane!r}")
+        for caller in callers or ():
+            if str(caller) in out:
+                raise ValueError(f"{path}: caller {caller!r} is in two lanes")
+            out[str(caller)] = lane
+    return out
+
+
+CALLER_LANES = load_caller_lanes()
+
+
+def lane_for(caller: str | None) -> str:
+    """The Kite lane of a caller tag (X-MarketMind-Caller); any tag not listed is normal."""
+    return CALLER_LANES.get(str(caller or ""), DEFAULT_LANE)
+
 # T-2636: the one "did Kite re-adjust this candle" rule (corporate action: Kite rewrites past OHLC, Zerodha support
 # "Why does the OHLC of historical data on the Kite charts sometimes not match the records updated in NSE or BSE?",
 # https://support.zerodha.com/category/trading-and-markets/kite-web-and-mobile/charts/articles/kite-charts-not-matching-as-per-the-records-in-nse-or-bse,
