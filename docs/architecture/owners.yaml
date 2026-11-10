@@ -322,6 +322,7 @@ domains:
           - {path: core/market_events/sources.py, reason: *WAIT, ticket: T-1162}
           - {path: core/shared/observability/client.py, reason: *WORKER, ticket: T-1162}
           - {path: core/ideas/ideas/early_exit.py, reason: *WORKER, ticket: T-1162}
+          - {path: core/ideas/ideas/journal.py, reason: "the card-verdict loop (CardRecorder): woken at once by the ideas service's own new-card change hint in this process, with a 30 s idle pass, under the supervisor heartbeat; a batches.yaml job is a subprocess per run and cannot hear the in-process hint (owner 10 Nov 2026: cards p95 128 s late)", ticket: T-3289}
           - {path: core/ideas/nifty_context_source.py, reason: "the NIFTY market context on market time (30 s in session, 60 s pre-open, nothing off-market) in the ideas process: one refresh in flight on the in-memory 5-minute bar buffer under the supervisor heartbeat; a batches.yaml job is a subprocess per run and cannot hold that state (replaces the retired decision_scheduler)", ticket: T-2144}
           - {path: core/ideas/ideas/picks.py, reason: *WORKER, ticket: T-1162}
           - {path: core/ideas/ideas/service.py, reason: *WORKER, ticket: T-1162}
@@ -464,6 +465,7 @@ import_boundaries:   # (importing file, imported service package) pairs allowed 
     - {path: core/ideas/batch_health.py, imports: jobs, reason: *BS, ticket: T-3004}
     - {path: core/ideas/batch_health.py, imports: market_events, reason: *ME, ticket: T-2994}
     - {path: core/ideas/ideas/backtest_gate.py, imports: backtest, reason: *RL, ticket: T-3004}
+    - {path: core/ideas/ideas/router/links.py, imports: backtest, reason: *RL, ticket: T-3004}   # owner 9 Nov 2026: back with "Track with this plan"
     - {path: core/ideas/ideas/ban_gate.py, imports: jobs, reason: *BS, ticket: T-3004}
     - {path: core/ideas/ideas/event_check.py, imports: market_events, reason: *ME, ticket: T-2994}
     - {path: core/ideas/ideas/my_strategies.py, imports: backtest, reason: "the owner's named setups run live on the research evaluator itself (backtest.alert_filter), so each runs as it was tested: one cross rule, one Supertrend floor (owner decision 6 Nov 2026)", ticket: T-3144}

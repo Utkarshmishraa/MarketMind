@@ -1,6 +1,7 @@
 'use client';
 // T-3273: one family's detail in the drawer: its grade and why, the equity curve (backtest trades after costs summed by
-// month, the server's), live paper against the backtest, its rules (the register: stage, rule version, go-live, rule
+// month, the server's), live paper against the backtest, the long run by market trend, the loss filters and the real
+// option prices (owner 9 Nov 2026: restored), its rules (the register: stage, rule version, go-live, rule
 // changes) and the newest example wins and stops with a chart link each. Every figure is the server's (./view-model).
 import {useQueryClient} from '@tanstack/react-query';
 import {Sparkline} from '@/components/ui';
@@ -9,6 +10,7 @@ import {curveOf, gapRows, registerRowOf} from './view-model';
 import {exampleRows} from './model';
 import {boundText, horizonText} from './evidence-model';
 import {FamilyRules} from './FamilyRules';
+import FamilyTrend from './family-trend';   // owner 9 Nov 2026: restored
 import {VIEW_KEY} from './use-backtest-view';
 import own from './BacktestScreens.module.css';
 
@@ -59,6 +61,8 @@ export default function FamilyDetail({row, view}) {
     <h3 className={own.sub}>Live against backtest</h3>
     <table className={`${own.table} ${own.wide}`} data-testid="family-gap"><thead><tr><th scope="col">Figure</th><th scope="col">Backtest</th><th scope="col">Live paper</th></tr></thead>
       <tbody>{gapRows(row).map(g => <tr key={g.key}><th scope="row">{g.label}</th><td>{g.backtest}</td><td>{g.live}</td></tr>)}</tbody></table>
+
+    <FamilyTrend raw={row.raw} recent={view?.families?.recent} />
 
     <h3 className={own.sub}>Rules</h3>
     {reg ? <FamilyRules row={reg} side={row.side} owner={owner} onChanged={() => client.invalidateQueries({queryKey: VIEW_KEY('families')})} />

@@ -68,13 +68,28 @@ export function briefMarketLines(plan, today = null) {
   return lines;
 }
 
+const HELD_NAMES = 6;   // names shown before "+N more"
+
+/** Ideas held to the next open as ONE line (owner 10 Nov: the card printed a sentence per idea, a page long):
+ * "Held overnight 40 ideas on 12 contracts: 31 with the GIFT NIFTY open, 3 against · TATAPOWER 360 CE, NAUKRI 1200 CE … +6 more". Pure. */
+export function heldLine(rows) {
+  const list = Array.isArray(rows) ? rows.filter(r => r && r.line) : [];
+  if (!list.length) return '';
+  const names = [...new Set(list.map(r => String(r.line).split(',')[0].trim()).filter(Boolean))];
+  const n = side => list.filter(r => r.gap_side === side).length;
+  const sides = [n('with') && `${n('with')} with the GIFT NIFTY open`, n('against') && `${n('against')} against`,
+    n('flat') && `${n('flat')} no gap`].filter(Boolean).join(', ');
+  const shown = names.slice(0, HELD_NAMES).join(', ') + (names.length > HELD_NAMES ? ` +${names.length - HELD_NAMES} more` : '');
+  const what = list.length === names.length ? `${list.length}` : `${list.length} ideas on ${names.length} contracts`;
+  return `Held overnight ${what}${sides ? `: ${sides}` : ''} · ${shown}`;
+}
+
 /** The phase card for the market phase (lib/session-phase.js ids): {title, lines, links, asOf} or null. */
 export function phaseCardView(phase, plan, gift = null) {
   const view = phaseCardBase(phase, plan);
   const line = giftLine(gift);
-  // T-3167: each idea held to the next open, with GIFT NIFTY's implied open against its side
-  const held = (plan?.held_overnight?.rows || []).map(row => row.line).filter(Boolean);
-  const top = [...(line ? [line] : []), ...held];
+  const held = heldLine(plan?.held_overnight?.rows);
+  const top = [...(line ? [line] : []), ...(held ? [held] : [])];
   return view && top.length ? {...view, lines: [...top, ...view.lines]} : view;
 }
 

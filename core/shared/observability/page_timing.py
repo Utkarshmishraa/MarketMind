@@ -229,8 +229,10 @@ def api_samples(raw) -> list[tuple]:
 
 def api_rows_since(conn, since: datetime) -> list[tuple]:
     """The services' timed GET/HEAD answers since ``since`` (UTC) as api_samples: no stream, no answer tagged as an
-    expected unavailable state, no probe, no start-up warm read (T-2985: a service's own cache build, no user's wait)."""
-    from shared.observability.client import STARTUP_WARM_CALLER
+    expected unavailable state, no probe, no start-up warm read (T-2985: a service's own cache build, no user's wait)
+    and no bulk-lane read (T-3289: a background candle refresh or replay queued behind Kite's limit; unjudged_callers)."""
+    from shared.observability.client import unjudged_callers
+    skip = unjudged_callers()
     raw = _select(conn, "SELECT timestamp, service, json_extract(payload,'$.data.route'), json_extract(payload,'$.data.path'),"
                         " json_extract(payload,'$.data.duration_ms'), json_extract(payload,'$.data.sampled'),"
                         " json_extract(payload,'$.data.caller') FROM operational_events{idx}"
@@ -238,9 +240,9 @@ def api_rows_since(conn, since: datetime) -> list[tuple]:
                         " AND json_extract(payload,'$.data.method') IN ('GET','HEAD')"
                         " AND COALESCE(json_extract(payload,'$.data.streaming'),0) IN (0,'false')"
                         " AND json_extract(payload,'$.data.unavailable') IS NULL"
-                        " AND COALESCE(json_extract(payload,'$.data.caller'),'') != ?"
+                        f" AND COALESCE(json_extract(payload,'$.data.caller'),'') NOT IN ({','.join('?' * len(skip))})"
                         " ORDER BY timestamp DESC LIMIT ?",
-                  (since.astimezone(timezone.utc).strftime(_STAMP), STARTUP_WARM_CALLER, MAX_API_ROWS))
+                  (since.astimezone(timezone.utc).strftime(_STAMP), *skip, MAX_API_ROWS))
     return api_samples(tuple(r) for r in raw)
 
 

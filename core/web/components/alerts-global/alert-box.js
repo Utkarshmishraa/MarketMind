@@ -24,6 +24,35 @@ const TIER = {critical: 'crit', warn: 'act', good: 'ok', info: 'info'};
 const str = (v) => (v === null || v === undefined ? '' : String(v));
 const DECIDE = 'Decide on the Desk; you buy in Kite if you choose.';
 
+/** Owner 10 Nov 2026 ("make sure the window is not flooded with alerts"): repeats fold. Alerts of one tier on one
+ *  contract are ONE row (the first, newest, on top) with `count` and every `members` item, so Seen, Snooze and Clear act
+ *  on all of them. Rows with no contract (data, service, the ideas notice) stay their own. Order kept. Pure. */
+export function collapseRepeats(items) {
+  const out = [], byKey = new Map();
+  for (const item of items || []) {
+    const contract = str(item.contract).trim();
+    const key = contract && item.source !== 'data' && item.source !== 'group' && !item.service ? `${item.tier}|${contract}` : null;
+    const head = key ? byKey.get(key) : null;
+    if (head) { head.members.push(item); head.count = head.members.length; continue; }
+    const row = {...item, members: [item], count: 1};
+    if (key) byKey.set(key, row);
+    out.push(row);
+  }
+  return out;
+}
+
+/** The rows drawn at once: every critical row, and the rest up to `max` rows in all; the others wait behind one
+ *  "Show k more" (or all, once expanded). Pure. */
+export function visibleRows(items, max, expanded = false) {
+  const list = items || [];
+  if (expanded) return {shown: list, hidden: 0};
+  const n = Math.max(list.filter((i) => i.tier === 'crit').length, Number(max) || 0);
+  return {shown: list.slice(0, n), hidden: Math.max(0, list.length - n)};
+}
+
+/** Every alert a (possibly folded) row stands for. */
+export const membersOf = (rows) => (rows || []).flatMap((r) => (Array.isArray(r.members) && r.members.length ? r.members : [r]));
+
 /** The contract of a queue item (the compact view keeps contract.tradingsymbol, payload.contract, tradingsymbol). */
 const ideaContract = (i) => str(i?.contract?.tradingsymbol || i?.payload?.contract?.tradingsymbol || i?.tradingsymbol || i?.symbol || i?.payload?.symbol);
 
@@ -114,9 +143,9 @@ export function alertBox({monitor, error = '', feedAt = null, isAcked = () => fa
   const newest = (a, b) => (b.at || 0) - (a.at || 0);
   const crit = live.filter((i) => i.tier === 'crit').sort(newest);
   const rest = live.filter((i) => i.tier !== 'crit').sort(newest);
-  const items = [...crit, ...rest];
+  const items = collapseRepeats([...crit, ...rest]);
   return {
-    items, seen: seen.sort(newest), info: info.sort(newest),
+    items, seen: collapseRepeats(seen.sort(newest)), info: collapseRepeats(info.sort(newest)),
     snoozed: snoozed.sort((a, b) => a.snoozedUntil - b.snoozedUntil),   // T-2037: back in the list when the snooze ends
     ...railCounts(items.filter((i) => i.event !== 'IDEA_GROUP')),   // a notice repeats its ideas: not counted twice
       // T-2592 (lib/alert-view.js): every open item needs you (INFO folded, Seen done); critical apart

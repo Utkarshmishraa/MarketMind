@@ -33,7 +33,7 @@ import {EventsBody, GlossaryBody, HeatBody, HeatControls, IndexToday, MoversBody
 import ResearchDrawer from './ResearchDrawer';
 import PhaseCard, {phaseCardView} from './PhaseCard';
 import {WatchlistItems, WatchlistResults} from '@/components/dashboard/TomorrowWatchlist';
-import {watchlistView} from '@/lib/tomorrow-watchlist.js';
+import {nextSetups, watchlistView} from '@/lib/tomorrow-watchlist.js';
 import {indexTiles} from './drawerTiles';
 import {useAiHidden} from '@/lib/ai-visibility';
 
@@ -219,8 +219,17 @@ export function dashboardCards({view, ui, set, universe, sparks = {}, cols = nul
   const deskLine = !view.desk && !view.readFailures?.monitor?.error
     ? <span role="status" aria-busy="true">Reading waiting ideas…</span>
     : view.desk?.count ? <a href="/orchestrator">{view.desk.count} ready · verified ›</a> : view.desk?.watching ? <a className={styles.dim} href="/orchestrator">None verified · {view.desk.watching} on watch ›</a> : <span className={styles.dim}>No idea waiting</span>;
+  // owner 10 Nov 2026: off-session the card also shows the next session's list, as the Desk's Watch band does
+  const next = view.desk?.count ? null : nextSetups(view.plan?.tomorrow_watchlist);
   cards.push({id: 'desk', title: 'Ideas on the Desk', urgency: 'act', calm: !view.desk?.count, ...(view.desk?.asOf ? {asOf: view.desk.asOf, staleAfterS: 60} : {}),
-    body: <p className={styles.line} data-testid="desk-waiting">{deskLine}</p>});
+    body: <>
+      <p className={styles.line} data-testid="desk-waiting">{deskLine}</p>
+      {next ? <div data-testid="desk-next-list">
+        <p className={styles.line}><a href="/orchestrator">{next.heading} ›</a></p>
+        {next.first.map(p => <p key={p.symbol} className={styles.line} data-testid="desk-next-pick"><b>{p.symbol}</b> {p.text}</p>)}
+        {next.more ? <p className={styles.dim}>+{next.more} more on the Desk</p> : null}
+      </div> : null}
+    </>});
   cards.push(
     indexCard('n50', view.nifty, 'NIFTY 50 today', 'NIFTY'),
     indexCard('bank', view.bank, 'Bank NIFTY today', 'BANKNIFTY'),

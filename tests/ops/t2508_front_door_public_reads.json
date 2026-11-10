@@ -73,6 +73,7 @@
   "/api/ideas/contract-facts",
   "/api/ideas/demo",
   "/api/ideas/demo/option-chart",
+  "/api/ideas/desk/ai/explain",
   "/api/ideas/desk/day-policy",
   "/api/ideas/events",
   "/api/ideas/events/stats",

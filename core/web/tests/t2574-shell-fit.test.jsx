@@ -30,7 +30,7 @@ describe('T-2574 the page tabs fit the header; the rest are in a More menu', () 
   it('System keeps the open tab and every tab that still fits, in order; the rest fold into More', () => {
     const health = foldTabs(pageTabs('/system', '', true));
     // T-3103: header.tabChars 56 holds Backtest's six tabs, and with them Dev board here
-    expect(labels(health.shown)).toEqual(['Health', 'Jobs', 'Storage', 'Kite and accounts', 'Settings', 'AI', 'Dev board']);
+    expect(labels(health.shown)).toEqual(['Health', 'Kite and accounts', 'Jobs', 'Storage', 'Settings', 'AI', 'Dev board']);
     expect(labels(health.more)).toEqual([]);
     for (const view of SYSTEM_VIEWS) {
       const {shown, more} = foldTabs(pageTabs('/system', view, true));

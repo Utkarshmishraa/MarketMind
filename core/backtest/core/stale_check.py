@@ -218,8 +218,14 @@ def main(argv: list[str] | None = None) -> int:
     if in_live_window():
         print("inside 08:15-15:45 IST on a trading day: not rebuilding now; the nightly backtest_run rebuilds it")
         return 3
-    from backtest.core import data_root, load_config
+    from backtest.core import data_root, load_config, run_wait
     root = data_root(load_config())
+    # owner 10 Nov 2026 (9 Nov: two deploys each started a rebuild; the second, and the chain's own, failed on the lock):
+    # a run already holding the run lock (another rebuild, or the chain's backtest_run) writes the same cache, so this
+    # one does not start a second; it is not a failure
+    if root is not None and not run_wait.lock_free(root):
+        print("another backtest run holds the run lock: not starting a second one (it writes the same cache)")
+        return 0
     writer = ProgressWriter(sys.stdout, root, s["version"], s.get("built_for")) if root is not None else None
     stop_at = seconds_until_live_window()
     if stop_at is not None:   # owner 20 Oct (jobs load): a rebuild started before the open never runs into the session
@@ -236,7 +242,7 @@ def main(argv: list[str] | None = None) -> int:
                 writer.finish("STOPPED")
             os.killpg(os.getpgrp(), signal.SIGTERM)   # this rebuild and its worker processes only
         threading.Timer(stop_at, _stop).start()
-    from backtest.core import cli, run_wait
+    from backtest.core import cli
     print("rebuilding the backtest gate cache for the new version (backtest.core.cli run --gate)")
     # live 29 Oct: when another run holds the run lock (the deploy's rebuild while this after-close job runs, or the
     # reverse), wait for it within the chain's budget and exit 0 when it left the cache CURRENT (run_wait.run)

@@ -308,6 +308,9 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
         rows = await asyncio.to_thread(master.as_of, exchange.upper(), d, symbol)
         return {"exchange": exchange.upper(), "as_of": d.isoformat(), "count": len(rows), "instruments": rows[:5000]}
 
+    from market_data.encoded import KeptEncoding
+    instrument_bodies = KeptEncoding()
+
     @app.get("/api/market/instruments/{exchange}")
     async def market_instruments(exchange: str):
         """Shared daily Kite instrument dump for downstream market-data consumers (T-287)."""
@@ -316,8 +319,11 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
         # study (backtest.tools.gift_gap_study fetch) resolves the contract through this route and got 409
         if exchange not in {"NSE", "NFO", "BSE", "BFO", "NSEIX"}:
             raise KiteError("Unsupported instrument exchange", "UNSUPPORTED")
-        return {"exchange": exchange, "instruments": await data.kite.instruments(exchange),
-                "provider": "KITE", "mode": "MONITOR_ONLY"}
+        # owner 10 Nov 2026: the encoded dump is kept until the held list changes (market_data/encoded.py)
+        rows = await data.kite.instruments(exchange)
+        raw = await instrument_bodies.body(exchange, rows, lambda r: {"exchange": exchange, "instruments": r,
+                                                                       "provider": "KITE", "mode": "MONITOR_ONLY"})
+        return Response(raw, media_type="application/json")
 
     @app.get("/api/market/quotes")
     async def market_quotes(symbols: list[str] = Query(min_length=1, max_length=50)):

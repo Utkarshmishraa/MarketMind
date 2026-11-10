@@ -49,9 +49,11 @@ describe('Evening notes card (Trades > History > Journal and evening notes)', ()
     expect(html).not.toMatch(/0 today/);
   });
   it('is a card of Trades; the Dashboard link opens it (owner 8 Nov 2026: the one Trades page)', () => {
-    expect(EVENING_NOTES_HREF).toBe('/personal-trades#evening-notes');
+    expect(EVENING_NOTES_HREF).toBe('/personal-trades?tab=history#evening-notes');
     const page = read('../components/trades/TradesPage.jsx');
-    expect(page).toMatch(/\{id: 'notes', title: 'Evening notes', body: <EveningNotes \/>\}/);
+    // owner 10 Nov 2026: the notes are the first card of History's Journal and evening notes view, which the link opens
+    expect(page).toMatch(/journalCards\(\{schedule, notes: <EveningNotes \/>/);
+    expect(page).toMatch(/hash === `#\$\{EVENING_NOTES_ANCHOR\}`\) setHistoryView\('journal'\)/);
     expect(page).toMatch(/getElementById\(EVENING_NOTES_ANCHOR\)/);
   });
 });

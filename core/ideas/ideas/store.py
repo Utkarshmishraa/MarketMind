@@ -1815,6 +1815,39 @@ class IdeaStore:
             log_monitoring(idea_id, contract.get("tradingsymbol"), None, "WAITING_ENTRY", "approved")
             return self._link(conn.execute("SELECT * FROM idea_position_links WHERE link_id=?", (link_id,)).fetchone())
 
+    def insert_adopted_link(self, conn, item: dict, idea: dict, *, at: str, session: str,
+                            position_id: str, reason: str) -> None:
+        """Insert an after-entry link inside the approval transaction; never create an order."""
+        payload = item.get("payload") or {}
+        idea_id = payload.get("idea_id")
+        contract = _link_contract(item, idea)
+        if not idea_id or not contract.get("tradingsymbol") or not position_id:
+            raise ValueError("Adoption needs an idea contract and open position")
+        existing = conn.execute("SELECT link_id FROM idea_position_links WHERE position_id=? OR"
+                                " (idea_id=? AND state IN ('WAITING_ENTRY','ENTERED')) LIMIT 1",
+                                (position_id, idea_id)).fetchone()
+        if existing is not None:
+            raise ValueError("That position or idea is already linked")
+        link_id = sha256(item["event_id"].encode()).hexdigest()[:16]
+        history = [{"at": at, "from": None, "to": "ENTERED", "basis": "MANUAL", "by": "person",
+                    "position_id": position_id, "note": reason[:300]}]
+        token = contract.get("instrument_token")
+        try:
+            conn.execute("INSERT INTO idea_position_links (link_id, idea_id, inbox_event_id, category, segment,"
+                         " tradingsymbol, exchange, instrument_token, underlying, session, state, state_reason,"
+                         " link_basis, position_id, approved_at, lapse_at, entered_at, closed_at, updated_at,"
+                         " history_json) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                         (link_id, idea_id, item["event_id"], item["category"], contract["segment"],
+                          contract["tradingsymbol"], contract["exchange"],
+                          int(token) if token is not None else None,
+                          contract["underlying"], session, "ENTERED", reason[:300],
+                          "MANUAL", position_id, at, None, at, None, at, _json(history)))
+        except sqlite3.IntegrityError as exc:
+            raise ValueError("That position or idea was linked by another request") from exc
+        self._note(conn, "idea_state_changed", [idea_id], link_state="ENTERED")
+        self._report_entry(conn, link_id)
+        log_monitoring(idea_id, contract["tradingsymbol"], None, "ENTERED", "adopted after entry")
+
     def alerted_entry_cards(self, start_utc: str, end_utc: str, tradingsymbols: set[str]) -> list[dict]:
         """T-1338: the inbox entry cards MIA put up between ``start_utc`` and ``end_utc`` (received_at, UTC ISO) on these
         exact option contracts, oldest first. Rejected cards and replay rows quarantined into live are left out (the

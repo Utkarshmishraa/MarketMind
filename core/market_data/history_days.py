@@ -18,6 +18,8 @@ shared anything (22 Oct live: 5,723 misses, 0 hits). Now:
   ``from`` or at a bar open the cache already reached.
 - Identical (or contained) misses in flight share ONE Kite call: a request whose missing range lies inside a range
   already being fetched waits for that call (single flight, ``coalesced``); a caller that goes away does not cancel it.
+  T-3289: only a call queued in the reader's Kite lane or a higher one is joined (``lane_rank``): a page read never
+  waits on a queued bulk fetch.
 - Recent bars of today are re-checked: bars that ended less than ``TODAY_TTL_SECONDS`` before they were fetched are
   served for ``TODAY_TTL_SECONDS`` and then fetched again (the T-1173 late-correction bound, kept), older ones stay.
 - Errors are never stored. An empty answer is stored only for an instrument already known to have bars (a holiday or
@@ -95,6 +97,15 @@ ROW_OVERHEAD_BYTES = 160        # key columns and SQLite row/index overhead, cou
 BAR_MINUTES = {"minute": 1, "3minute": 3, "5minute": 5, "10minute": 10, "15minute": 15, "30minute": 30,
                "60minute": 60}
 INTERVALS = set(BAR_MINUTES) | {"day"}
+
+
+def lane_rank(caller: str | None) -> int:
+    """T-3289: the Kite lane of a reader's caller tag as a rank (0 = urgent, served first; kite_limiter.LANES). A reader
+    joins an in-flight fetch only when that fetch queues in its lane or a higher one: the fetch's slot wait is its
+    starter's lane, so a page read that joined a queued bulk fetch waited behind every bulk read (10 Nov 07:30: 1,552
+    history reads in 15 min). Not joining costs one more Kite call in the one shared budget, for the few page reads."""
+    import kite_limiter
+    return kite_limiter.LANES.index(kite_limiter.lane_for(caller))
 
 
 def bar_open(value) -> datetime:
@@ -411,10 +422,10 @@ class HistoryDays:
         self._batch_candles = 0
         self._known: set[tuple] = set()                             # (token, interval, oi) seen with bars
         self._loaded: set[tuple] = set()                            # (token, interval, oi, day) looked up on disk
-        self._inflight: dict[tuple, list[tuple[datetime, datetime, asyncio.Future]]] = {}
+        self._inflight: dict[tuple, list[tuple[datetime, datetime, asyncio.Future, int]]] = {}   # + lane rank
         self._exact: OrderedDict[tuple, tuple[float | None, list]] = OrderedDict()
         self._exact_candles = 0
-        self._exact_inflight: dict[tuple, asyncio.Future] = {}
+        self._exact_inflight: dict[tuple, tuple[asyncio.Future, int]] = {}         # key -> (task, lane rank)
         self.counters = {"requests": 0, "hits": 0, "misses": 0, "coalesced": 0, "upstream_calls": 0,
                          "upstream_errors": 0, "day_piece_hits": 0, "day_pieces_fetched": 0, "stored": 0,
                          "empty_not_stored": 0, "exact_window": 0, "exact_hits": 0, "disk_loads": 0,
@@ -617,8 +628,9 @@ class HistoryDays:
         # this miss that reaches the bar holding its ``to`` already returns every bar this reader selects (Kite answers
         # every bar with open <= to): the reader joins it.
         reach = last_bar_open(interval, span[1])
-        joined = next((f for lo, hi, f in self._inflight.get(base, ())
-                       if lo <= span[0] and (span[1] <= hi or last_bar_open(interval, hi) == reach)
+        rank = lane_rank(caller)
+        joined = next((f for lo, hi, f, lane in self._inflight.get(base, ())
+                       if lo <= span[0] and (span[1] <= hi or last_bar_open(interval, hi) == reach) and lane <= rank
                        and not f.done() and f.get_loop() is asyncio.get_running_loop()), None)
         if joined is not None:
             self._outcome(caller, "coalesced", record)
@@ -628,7 +640,7 @@ class HistoryDays:
             self._count(caller, "upstream_calls")
             self._count(caller, "day_piece_hits", hit_days)
             task = asyncio.ensure_future(self._fetch_span(base, interval, span, fetch, batch))
-            entry = (span[0], span[1], task)
+            entry = (span[0], span[1], task, rank)
             self._inflight.setdefault(base, []).append(entry)
 
             def _done(t, base=base, entry=entry):
@@ -885,8 +897,10 @@ class HistoryDays:
                 self._outcome(caller, "hits", record)
                 return list(candles)
             self._exact_drop(key)
-        task = self._exact_inflight.get(key)
-        if task is not None and not task.done() and task.get_loop() is asyncio.get_running_loop():
+        rank = lane_rank(caller)
+        task, lane = self._exact_inflight.get(key, (None, rank))
+        if (task is not None and lane <= rank and not task.done()
+                and task.get_loop() is asyncio.get_running_loop()):
             self._outcome(caller, "coalesced", record)
         else:
             self._outcome(caller, "misses", record)
@@ -909,10 +923,10 @@ class HistoryDays:
                         self.counters["exact_evicted"] += 1
                 return candles
             task = asyncio.ensure_future(run())
-            self._exact_inflight[key] = task
+            self._exact_inflight[key] = (task, rank)
 
             def _done(t, key=key):
-                if self._exact_inflight.get(key) is t:
+                if (self._exact_inflight.get(key) or (None,))[0] is t:
                     self._exact_inflight.pop(key, None)
                 if not t.cancelled():
                     t.exception()

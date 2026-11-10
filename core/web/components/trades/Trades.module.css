@@ -15,15 +15,19 @@
 
 /* the list: a row is its pick button (name, money, facts) and its end (the status word and the ?) */
 .syncLine { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 12px; color: var(--muted); padding: 2px 0 6px; }
-.row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px; align-items: start; margin-bottom: 4px; }
-.pick { display: grid; gap: 2px; width: 100%; text-align: left; background: var(--panel); border: 1px solid var(--line); border-radius: 6px;
-  padding: 4px 8px; cursor: pointer; min-height: var(--row-line); min-width: 0; }
-.pick:hover { background: var(--panel2); }
+/* owner 10 Nov 2026: the row is the card; its status word and ? sit inside it, top right (the old list) */
+.row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 4px; align-items: start; margin-bottom: 4px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 6px; min-width: 0; }
+.row:hover, .row:has([data-active]) { background: var(--panel2); }
+.row:has([data-active]) { box-shadow: inset 0 0 0 2px var(--lineStrong); }
+.pick { display: grid; gap: 2px; width: 100%; text-align: left; background: transparent; border: 0; border-radius: 6px;
+  padding: 4px 8px; cursor: pointer; min-height: var(--row-line); min-width: 0; color: inherit; font: inherit; }
+.pick[data-active] { box-shadow: none; background: transparent; }
 .line { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; min-width: 0; }
 .name { font-weight: 700; font-size: 13px; overflow-wrap: break-word; min-width: 0; }
 .facts { display: flex; flex-wrap: wrap; gap: 2px 10px; font-size: 12px; color: var(--muted); }
 .facts small, .line small { color: var(--faint); font-size: 11px; }
-.end { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; padding-top: 4px; }
+.end { display: flex; align-items: center; justify-content: flex-end; gap: 4px; padding: 4px 6px 0 0; }
 
 /* the ? and its one line */
 .help { display: inline-flex; align-items: baseline; gap: 4px; flex-wrap: wrap; }
@@ -47,6 +51,18 @@
 .scroll { max-width: 100%; overflow-x: auto; }
 .kiteRow { display: grid; gap: 2px; padding: 4px 0; border-top: 1px solid var(--line); justify-items: start; }
 
+/* T-3284 Performance figures and the equity and drawdown chart (moved back from personal/TradeParts.module.css) */
+.kpis { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px 12px; margin: 8px 0; }
+.kpi { display: grid; gap: 1px; min-width: 0; }
+.kpi span { font-size: 12px; color: var(--muted); }
+.kpi small { font-size: 11px; color: var(--faint); overflow-wrap: break-word; }
+.chart { margin: 0; }
+.chartSvg { width: 100%; height: 180px; display: block; }
+.zero { stroke: var(--line); stroke-dasharray: 3 3; }
+.eqLine { fill: none; stroke: var(--accent); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.eqDot { fill: var(--accent); }
+.ddBand { fill: var(--down); fill-opacity: 0.16; stroke: none; }
+
 /* evening notes (moved with the card) */
 .panel { min-width: 0; }
 .panel h2 { margin: 0 0 8px; font-size: 13px; color: var(--faint); }
@@ -59,3 +75,5 @@
 @media (max-width: 599px), (max-width: 1023px) and (max-height: 500px) and (orientation: landscape) {
   .listLoading { min-height: 100svh; }
 }
+.listBlock { margin: 8px 0 4px; font-size: 12px; }
+.listBlock > summary { cursor: pointer; color: var(--muted); }

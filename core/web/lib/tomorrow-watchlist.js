@@ -106,6 +106,19 @@ export function onListLine(idea, alert = null) {
   return fact && typeof fact === 'object' ? str(fact.label) : '';
 }
 
+/** Owner 10 Nov 2026: the next session's list in a few setups (the Dashboard's "Ideas on the Desk" card, the same
+ *  list as the Desk's Watch band): {heading, count, first: [{symbol, text: 'CE above 4,073.00'}], more}; null unless
+ *  the service shows the list (before its session opens). */
+export function nextSetups(block, n = 4) {
+  if (!block || block.desk_visible !== true) return null;
+  const picks = list(block.picks).filter(p => p && p.symbol);
+  const call = p => (str(p.plain && p.plain.direction).startsWith('PE') ? 'PE' : 'CE');
+  const setups = p => list(p.live && p.live.triggers).filter(t => isNum(t.level))
+    .map(t => `${t.side || call(p)} ${(t.side || call(p)) === 'PE' ? 'below' : 'above'} ${fixed(t.level)}`).join(' · ');
+  const first = picks.slice(0, n).map(p => ({symbol: str(p.symbol), text: setups(p) || str(p.plain && p.plain.direction)}));
+  return {heading: str(block.heading), count: picks.length, first, more: Math.max(0, picks.length - first.length)};
+}
+
 /** The Morning brief's one line (premarket plan `morning_brief.watchlist`), or '' when there is none. */
 export function briefLine(brief) {
   const w = brief && brief.watchlist;

@@ -628,14 +628,14 @@ describe('T-2507 the phase card (design 8.2 / 8.6)', () => {
     const v = phaseCardView(at('18:00:00'), { ...plan, evening_recap: { ...plan.evening_recap, visible: true } });
     expect(v.title).toBe('Evening recap');
     expect(v.links.map(l => [l.text, l.href])).toEqual([['Ideas today ›', '/orchestrator?review=today'],
-      ['Add evening notes ›', '/personal-trades#evening-notes']]);
+      ['Add evening notes ›', '/personal-trades?tab=history#evening-notes']]);
     const t = text(withPlan('18:00:00', { evening_recap: { ...plan.evening_recap, visible: true } }).html);
     expect(t).not.toMatch(/\bHits\b|\bStops\b|Total R|Biggest mover|\+1\.25 R/);
   });
   it('weekend: the last session, this week\'s result and the evening notes as links', () => {
     const v = phaseCardView(phaseAt(config, ist('2026-10-17', '10:00:00')), plan);
     expect(v).toMatchObject({ title: 'Last session', lines: ['Last session: Fri 16 Oct'] });
-    expect(v.links.map(l => l.href)).toEqual(['/orchestrator?review=today', '/personal-trades', '/personal-trades#evening-notes']);
+    expect(v.links.map(l => l.href)).toEqual(['/orchestrator?review=today', '/personal-trades', '/personal-trades?tab=history#evening-notes']);
   });
 });
 
@@ -665,13 +665,21 @@ describe('T-2555 the Dashboard fixed cards while its reads are pending', () => {
 });
 
 describe('T-3167: ideas held to the next open on the phase card', () => {
-  it('lists each held idea under the GIFT NIFTY line, and nothing when none is held', () => {
+  it('sums the held ideas in one line under the GIFT NIFTY line, and nothing when none is held', () => {
     const phase = {id: 'PREOPEN', date: '2026-11-10'};
-    const plan = {held_overnight: {rows: [{line: 'NIFTY 24500 CE, held to the open: GIFT NIFTY points to an open about +0.6%, with this idea'}]}};
+    const plan = {held_overnight: {rows: [{line: 'NIFTY 24500 CE, held to the open: GIFT NIFTY points to an open about +0.6%, with this idea', gap_side: 'with'}]}};
     const gift = {status: 'OK', line: 'GIFT NIFTY implies open ~+0.6%'};
     const lines = phaseCardView(phase, plan, gift).lines;
     expect(lines[0]).toBe(gift.line);
-    expect(lines[1]).toContain('held to the open');
-    expect(phaseCardView(phase, {held_overnight: {rows: []}}, gift).lines.some(l => String(l).includes('held to the open'))).toBe(false);
+    expect(lines[1]).toBe('Held overnight 1: 1 with the GIFT NIFTY open · NIFTY 24500 CE');
+    expect(phaseCardView(phase, {held_overnight: {rows: []}}, gift).lines.some(l => String(l).startsWith('Held overnight'))).toBe(false);
+  });
+
+  it('owner 10 Nov: forty held ideas are one line, not a page (old code printed a sentence per idea)', () => {
+    const row = (name, side) => ({line: `${name}, held to 2026-11-12: GIFT NIFTY points to an open about +0.5%, with this idea`, gap_side: side});
+    const rows = [...Array.from({length: 30}, (_, i) => row(`S${i % 10} 100 CE`, 'with')), ...Array.from({length: 10}, () => row('PE1 200 PE', 'against'))];
+    const view = phaseCardView({id: 'HOLIDAY', last: '2026-11-09'}, {held_overnight: {rows}}, null);
+    const held = view.lines.filter(l => String(l).includes('Held overnight') || String(l).includes('held to'));
+    expect(held).toEqual(['Held overnight 40 ideas on 11 contracts: 30 with the GIFT NIFTY open, 10 against · S0 100 CE, S1 100 CE, S2 100 CE, S3 100 CE, S4 100 CE, S5 100 CE +5 more']);
   });
 });

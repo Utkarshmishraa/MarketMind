@@ -8,25 +8,25 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `bfd8476b` | 8 Nov 15:55 IST | deploy/gate of bfd8476b, check passed |
-| broker | `05a80c9f` | 8 Nov 19:00 IST | deploy/gate of 05a80c9f, check passed |
+| ai | `0ecabe2d` | 10 Nov 08:33 IST | deploy/gate of 0ecabe2d, check passed |
+| broker | `0ecabe2d` | 10 Nov 08:33 IST | deploy/gate of 0ecabe2d, check passed |
 | collector | `89e64232` | 8 Nov 10:55 IST | deploy collector 89e64232, check passed |
-| ideas | `bfd8476b` | 8 Nov 15:55 IST | deploy/gate of bfd8476b, check passed |
-| jobs | `bfd8476b` | 8 Nov 15:55 IST | deploy/gate of bfd8476b, check passed |
-| market-data | `bfd8476b` | 8 Nov 15:55 IST | deploy/gate of bfd8476b, check passed |
-| trades | `bfd8476b` | 8 Nov 15:55 IST | deploy/gate of bfd8476b, check passed |
-| web | `05a80c9f` | 8 Nov 19:01 IST | deploy/gate of 05a80c9f, check passed |
+| ideas | `0ecabe2d` | 10 Nov 08:33 IST | deploy/gate of 0ecabe2d, check passed |
+| jobs | `0ecabe2d` | 10 Nov 08:33 IST | deploy/gate of 0ecabe2d, check passed |
+| market-data | `0ecabe2d` | 10 Nov 08:33 IST | deploy/gate of 0ecabe2d, check passed |
+| trades | `0ecabe2d` | 10 Nov 08:33 IST | deploy/gate of 0ecabe2d, check passed |
+| web | `0ecabe2d` | 10 Nov 08:33 IST | deploy/gate of 0ecabe2d, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
-- 8 Nov 19:01 IST · `05a80c9f` · deployed (web), check passed · web at 05a80c9f; no ticket names this commit
-- 8 Nov 19:00 IST · `05a80c9f` · deployed (broker), check passed · T-3264
-- 8 Nov 15:55 IST · `bfd8476b` · deployed, check passed · T-3252, T-3256, T-3260, T-3266
-- 8 Nov 14:39 IST · `066c67bb` · hotfix: ideas, check passed · ideas at 066c67bb; no ticket names this commit
-- 8 Nov 12:49 IST · `332aaca3` · deployed, check passed · T-3249, T-3251, T-3259
+- 10 Nov 08:33 IST · `0ecabe2d` · deployed, check passed · T-3285, T-3286, T-3287, T-3289
+- 9 Nov 21:19 IST · `6cfa6d86` · deployed, check passed · T-3284
+- 9 Nov 06:57 IST · `2fef7b0d` · deployed, check passed · T-3267, T-3268, T-3271, T-3272, T-3273, T-3274
+- 9 Nov 06:54 IST · `05a80c9f` · rolled back to 05a80c9f after 2fef7b0d · web,broker at 05a80c9f; no ticket names this commit
+- 9 Nov 06:54 IST · `bfd8476b` · rolled back to bfd8476b after 2fef7b0d · ideas,trades,market-data,jobs,ai at bfd8476b; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (111):
+**Open P0/P1 tickets** (116):
 
 - T-3092 P0 (in review): Every new idea notifies the owner (owner 6 Nov), never blocked by count: flow control on loudness only (top-r…
 - T-3093 P0 (in review): Same-side limit stops blocking (owner 6 Nov): delete the block and re-offer loop; state same-side exposure on…
@@ -46,14 +46,14 @@
 - T-3200 P0 (in review): Alert filter search: no duplicate contracts, one contract per stock and side, liquid options only, owner's fi…
 - T-3260 P0 (in review): Alert filter holds stock-option alerts as 'quote could not be read' because it only looks in the in-memory qu…
 - T-3266 P0 (in review): Options alerts reach the Desk on every replayed session, on time: replay, fix, repeat (owner 8 Nov)
+- T-3284 P0 (in review): Trades: restore the equity and drawdown chart and Performance figures the rebuild deleted (EquityChart.jsx, P…
+- T-3285 P0 (in review): Rebuild audit: every feature of the old Desk, Trades, Backtest, System, Charts pages (git e2cc54be4^ and earl…
+- T-3286 P0 (in review): Alerts 9 Nov: 974 alerts: NEW_IDEA sent twice + READY_TO_TAKE for the same idea; exits of ideas not taken not…
 - T-1613 P1 (in review): Special-session reader: Muhurat Sun 8 Nov 2026 (cited in session_schedule.yaml) must open the app's session,…
 - T-1642 P1 (in review): Muhurat MIS square-off times from a cited Zerodha source (broker_rules.yaml)
 - T-1652 P1 (in review): Special sessions: watchdog in_freeze/ai_warm_decision, Insight expiry holiday shift and session-page MIS disp…
 - T-2067 P1 (in review): Live signals: a mid-session restart replays the day's spool ON the event loop (26 Oct: 1.16 M ticks 8 s at 10…
-- T-2139 P1 (in review): After T-2050: the Tracker's STOP_HIT / TRAILING_STOP_HIT price alert still fires on MIA's trailed stop, not t…
-- T-2302 P1 (blocked): KT-1 Handover (owner 29 Oct, end-of-project task): the owner runs MarketMind independently - one guided walkt…
-- T-2404 P1 (in review): Target-reached alert arrived 20 min late: POWERGRID 265CE 'T1 reached' shown at 11:02 marked 'LATE: the event…
-- … and 86 more (Development page)
+- … and 91 more (Development page)
 
 **Waits on the owner** (3; the Development page's Needs you rule):
 

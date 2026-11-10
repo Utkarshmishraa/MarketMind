@@ -32,7 +32,9 @@ export const PAGES = Object.freeze([
 // `localOnly` = only on this PC (the Development board). A page with fewer than two tabs shows none.
 export const PAGE_TABS = Object.freeze({
   // T-1402 (spec 6.3 / 6.4): Trades Today · History · Holdings.
-  trades: [{href: '/personal-trades', label: 'Today'}, {href: '/portfolio', label: 'Holdings'}],
+  // owner 10 Nov 2026 (the old page's places): History holds Performance and the journal again
+  trades: [{href: '/personal-trades', label: 'Today'}, {href: '/personal-trades?tab=history', label: 'History', title: 'Performance, journal and import'},
+    {href: '/portfolio', label: 'Holdings'}],
   // T-3273 (owner 8 Nov 2026, Backtest rebuild): Idea types · My strategies · Rules (research rules) · Test a day · Test a setup, and Paper
   // (its own page); 55 characters, inside LAYOUT.header.tabChars
   backtest: [{href: '/backtesting', label: 'Idea types', title: 'Each idea type graded after costs · a row opens its rules and record'},
@@ -45,9 +47,9 @@ export const PAGE_TABS = Object.freeze({
   // the System tabs, one job each (components/system/system-tabs.jsx)
   system: [
     {href: '/system', label: 'Health', title: 'What needs you now, every service, data age, Kite login and slow pages'},
+    {href: '/system?view=kite', label: 'Kite and accounts', title: 'Kite login, API use, broker accounts'},
     {href: '/system?view=jobs', label: 'Jobs', title: 'Tonight’s chain, last runs, failures and their reason, the F&O ban list'},
     {href: '/system?view=storage', label: 'Storage', title: 'What each store holds, backups, copies and disk left'},
-    {href: '/system?view=kite', label: 'Kite and accounts', title: 'Kite login, API use, broker accounts'},
     {href: '/system?view=settings', label: 'Settings', title: 'Every setting and the owner’s live switches'},
     {href: '/system?tab=ai', label: 'AI', title: 'Is the local AI ready and how fast it answers'},
     {href: '/development', label: 'Dev board', localOnly: true, title: 'Development board (this PC only)'},

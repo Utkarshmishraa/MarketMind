@@ -111,9 +111,9 @@ describe('the Trades page draws the service view', () => {
 });
 
 describe('more information in fewer words (owner 9 Nov 2026)', () => {
-  it('the GIFT NIFTY line, each open position keep-gains, alert and GIFT read lines, all from the one view', () => {
+  it('each open position keep-gains, alert and GIFT read lines, all from the one view', () => {
     const t = text(page());
-    expect(t).toContain('GIFT NIFTY 25,040.00 open +0.2% 07:45 up');
+    expect(t).not.toContain('GIFT NIFTY 25,040.00');   // owner 10 Nov 2026: the book's GIFT line is the header's
     expect(t).toContain('Keep gains: trail stop to 105.00 (locks +₹750.00)');
     expect(t).toContain('Alert Stop near 10:42');
     expect(t).toContain('GIFT NIFTY read with');
@@ -121,7 +121,7 @@ describe('more information in fewer words (owner 9 Nov 2026)', () => {
     expect(page()).toContain('title="Hold; move the stop to 105.00 to keep gains"');
   });
   it('the last 30 days in one row of numbers, the type tables folded', () => {
-    const html = page();
+    const html = page(VIEW, {tab: 'history'});   // owner 10 Nov 2026: the last 30 days are on History
     const row = text(html.slice(html.indexOf('data-testid="results-row"'), html.indexOf('data-testid="results-types"')));
     for (const part of ['Trades 5', 'Win 75%', 'Net +₹11,749.00', 'Best +₹9,999.00', 'Worst −₹500.00', 'Average hold 30 min']) expect(row).toContain(part);
     const types = text(html.slice(html.indexOf('data-testid="results-types"')));
@@ -182,7 +182,9 @@ describe('one read, then only the changes', () => {
 });
 
 describe('small, separate, no Desk logic', () => {
-  const files = fs.readdirSync(path.join(ROOT, 'components/trades')).map(f => `components/trades/${f}`)
+  // owner 9 Nov 2026: the restored history cards sit in components/trades/history (every file of the folder tree counts)
+  const files = fs.readdirSync(path.join(ROOT, 'components/trades'), {recursive: true}).filter(f => /\.(jsx?|tsx?|css)$/.test(f))
+    .map(f => `components/trades/${String(f).replace(/\\/g, '/')}`)
     .concat(['lib/trades-view.js', 'lib/trade-totals.js', 'hooks/useTradesView.ts', 'app/personal-trades/page.jsx']);
   it('no Trades file imports the Desk\'s shared logic, and none is over 400 lines', () => {
     for (const f of files) {

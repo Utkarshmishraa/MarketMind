@@ -245,4 +245,5 @@ def build_router(repo, idea_store, picks_service, ban_list, manager, config, mar
             live_kept.update(at=clk.monotonic(), body=body)
             return body
 
+    router.watchlist_live = watchlist_live   # T-3287: the Desk view's Watch band reads the same one answer
     return router

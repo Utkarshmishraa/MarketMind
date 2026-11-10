@@ -16,15 +16,16 @@ Decision support only: nothing here writes, approves or orders anything.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import time
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response
 
-from ideas import desk_view
+from ideas import desk_view, idea_detail
 from ideas.http_perf import etag_matches
 
 _log = logging.getLogger(__name__)   # routed to the central Operations collector by shared.observability
@@ -34,14 +35,18 @@ KEY = ("live", None)             # the Desk reads every segment of the live moni
 DESK_LEASE_SECONDS = 150.0       # a Desk read within this is "open" (above the stream's 120 s safety re-read)
 COALESCE_SECONDS = 0.3           # a burst of change hints becomes one build
 QUIET = frozenset({"desk_view_changed"})   # never enter the view
+IDEAS_KEPT = 64                  # owner 9 Nov: selected ideas' cases kept (each until its idea or the monitor changes)
 
 
 class DeskView:
     """The kept Desk view and the one build of it at a time."""
 
-    def __init__(self, latest, bus=None, indices=None) -> None:
+    def __init__(self, latest, bus=None, indices=None, watch=None, detail=None) -> None:
         self.latest = latest                 # async (key) -> (monitor result, meta)
+        self.detail = detail                 # owner 9 Nov: async (event_id) -> the idea's full record (case-file read)
+        self.ideas: dict[str, tuple[tuple, bytes]] = {}   # event_id -> (inputs, body) of the selected ideas' cases
         self.indices = indices or (lambda: None)   # the last index answer the service already read (no read here)
+        self.watch = watch                   # T-3287: async () -> the Watch band's inputs (desk_view._watch)
         self.bus = bus if bus is not None and hasattr(bus, "add_listener") else None
         self.entry: dict | None = None       # {body, etag, version, inputs, built_at, build_ms}
         self.viewed = -1e18
@@ -97,18 +102,29 @@ class DeskView:
             except Exception as exc:  # noqa: BLE001 - served as "could not be read", retried on the next read
                 detail = getattr(exc, "detail", None) or str(exc) or type(exc).__name__
                 _log.warning("desk_view_monitor_failed reason=%s", detail)
-                return await self._store(None, None, str(detail), keep=False, indices=self.indices())
-            indices = self.indices()
-            inputs = (meta.get("version"), _stamp_of(indices))
+                return await self._store(None, None, str(detail), keep=False,
+                                         watch=await self._watch())
+            watch = await self._watch()
+            inputs = (meta.get("version"), _watch_stamp(watch))
             if self.entry is not None and self.entry["inputs"] == inputs and meta.get("version"):
                 return self.entry
-            entry = await self._store(result, meta, None, keep=True, indices=indices, inputs=inputs)
+            entry = await self._store(result, meta, None, keep=True, inputs=inputs, watch=watch)
             self._arm_refresh(result)
             return entry
 
-    async def _store(self, result, meta, error, keep: bool, indices=None, inputs=None) -> dict:
+    async def _watch(self) -> dict | None:
+        """T-3287: the Watch band's inputs; a failed read is that part's reason, never a failed Desk."""
+        if self.watch is None:
+            return None
+        try:
+            return await self.watch()
+        except Exception as exc:  # noqa: BLE001 - the Watch band says it could not be read
+            _log.warning("desk_view_watch_failed error=%s", type(exc).__name__)
+            return {"error": f"the watch list could not be read ({type(exc).__name__})"}
+
+    async def _store(self, result, meta, error, keep: bool, inputs=None, watch=None) -> dict:
         started = time.perf_counter()
-        body = await asyncio.to_thread(desk_view.build, result, meta, error, indices)
+        body = await asyncio.to_thread(desk_view.build, result, meta, error, watch)
         build_ms = round((time.perf_counter() - started) * 1000, 1)
         built_at = datetime.now(timezone.utc).isoformat()
         raw = json.dumps({**body, "built_at": built_at, "build_ms": build_ms}, separators=(",", ":")).encode()
@@ -127,6 +143,37 @@ class DeskView:
         self.stats["pushed"] += 1
         self.bus.change("desk_view_changed", ["desk"], version=entry["version"], built_at=entry["built_at"])
 
+    async def idea(self, event_id: str) -> bytes:
+        """Owner 9 Nov 2026: one selected idea's case cards (ideas/idea_detail.py), built on demand and kept until the
+        monitor build, the idea's record or the index levels change."""
+        result, meta = await self.latest(KEY)
+        row, lane = idea_detail.find(result, event_id)
+        if row is None:
+            raise HTTPException(404, "This idea is no longer on the Desk")
+        full = row
+        if self.detail is not None:
+            try:
+                full = await self.detail(event_id) or row
+            except Exception as exc:  # noqa: BLE001 - the list row's facts are served; the card says less, never fails
+                _log.warning("desk_idea_detail_failed event=%s error=%s", event_id, type(exc).__name__)
+        watch = await self._watch() or {}
+        levels = watch.get("levels") if isinstance(watch.get("levels"), dict) else {}
+        indices = self.indices()
+        inputs = (meta.get("version"), _stamp_of(indices), json.dumps(levels, sort_keys=True, default=str),
+                  hashlib.sha1(json.dumps(full, sort_keys=True, default=str).encode()).hexdigest())
+        kept = self.ideas.get(event_id)
+        if kept is not None and kept[0] == inputs and meta.get("version"):
+            return kept[1]
+        idea_id = (full.get("payload") or {}).get("idea_id")
+        body = await asyncio.to_thread(idea_detail.build, full, lane, alerts=idea_detail.idea_alerts(result, idea_id),
+                                       levels=levels, index_now=idea_detail.index_prices(indices))
+        raw = json.dumps(body, separators=(",", ":"), default=str).encode()
+        self.ideas.pop(event_id, None)
+        self.ideas[event_id] = (inputs, raw)
+        while len(self.ideas) > IDEAS_KEPT:
+            self.ideas.pop(next(iter(self.ideas)))
+        return raw
+
     async def serve(self) -> dict:
         self.viewed = monotonic()
         self.stats["served"] += 1
@@ -138,9 +185,45 @@ def _stamp_of(indices) -> str | None:
     return ((indices or {}).get("orchestrator") or {}).get("received_at") if isinstance(indices, dict) else None
 
 
-def build_router(monitor_snapshot, bus=None, indices=None) -> APIRouter:
+def _watch_stamp(watch) -> str | None:
+    """The Watch band's inputs as one short stamp (a new list answer or new levels make a new view)."""
+    if not isinstance(watch, dict):
+        return None
+    live = watch.get("live") if isinstance(watch.get("live"), dict) else {}
+    kept = {**watch, "live": {k: v for k, v in live.items() if k != "as_of"}}   # the answer's own clock is not a change
+    return hashlib.sha1(json.dumps(kept, sort_keys=True, default=str).encode()).hexdigest()[:12]
+
+
+async def watch_inputs(live_read, store, now: datetime) -> dict:
+    """T-3287: the Watch band's inputs: the index levels of the session in hand (else the next one) as the options lane
+    reads them, and the watchlist-live answer (``live_read``: the premarket router's shared read, one answer for every tab)."""
+    from ideas.ideas.option_lane.live import previous_levels
+    day, off = watch_day(now)
+    levels = await asyncio.to_thread(previous_levels, store, day, desk_view.WATCH_ROOTS)
+    return {"levels": levels, "session": day.isoformat(), "off_session": off,
+            "live": await live_read() if live_read is not None else None}
+
+
+def watch_day(now: datetime):
+    """(the session the Watch band is for, off-session?) on the session calendar (shared.session): the session in hand
+    while prices can move; off-session (a holiday, weekend, evening or early morning) the NEXT session, whose levels are
+    the last session's high and low (owner 10 Nov 2026: the old rule took the last session itself off-session, so a
+    holiday showed the levels of the session before it)."""
+    import shared.session
+    from ideas.ideas.series import IST
+    current = shared.session.session_of(now)
+    if current is not None and shared.session.quiet_since(now) is None:
+        return current, False
+    today = now.astimezone(IST).date()
+    day = today if shared.session.session_open_at(today) is not None else shared.session.next_session(today)
+    if day == current:   # today's session is over: the next one
+        day = shared.session.next_session(day)
+    return day, True
+
+
+def build_router(monitor_snapshot, bus=None, indices=None, watch=None, detail=None) -> APIRouter:
     router = APIRouter()
-    view = DeskView(monitor_snapshot.latest, bus, indices)
+    view = DeskView(monitor_snapshot.latest, bus, indices, watch, detail)
     router.desk_view = view
 
     @router.get("/api/ideas/desk/view")
@@ -154,4 +237,21 @@ def build_router(monitor_snapshot, bus=None, indices=None) -> APIRouter:
             return Response(status_code=304, headers=headers)
         return Response(content=entry["body"], media_type="application/json", headers=headers)
 
+    @router.get("/api/ideas/desk/idea/{event_id}")
+    async def desk_idea_read(event_id: str):
+        """Owner 9 Nov 2026: the selected idea's case cards (decision, levels, exit liquidity, plan, past results, its
+        alerts) and the facts the page reads itself for it (size, option strike, chart); read-only."""
+        if not event_id or len(event_id) > 120:
+            raise HTTPException(422, "event_id is required")
+        raw = await view.idea(event_id)
+        return Response(content=raw, media_type="application/json", headers={"Cache-Control": "no-cache"})
+
     return router
+
+
+async def detail_reader(router: APIRouter, event_id: str) -> dict | None:
+    """The idea's full record from the ideas router's own case-file read (GET /api/ideas/inbox/{event_id}), in-process."""
+    route = next(r for r in router.routes if getattr(r, "path", None) == "/api/ideas/inbox/{event_id}")
+    response = await route.endpoint(event_id=event_id, mode="live", fresh=False)
+    body = json.loads(response.body)
+    return body.get("item") if isinstance(body, dict) else None

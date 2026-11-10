@@ -14,11 +14,12 @@ export const SYSTEM_STALE_AFTER_S = 120;
 const OVERALL = {OK: ['Running', 'ok'], DEGRADED: ['Slow', 'act'], FAULT: ['Fault', 'crit']};
 
 /** the ONE colour of a service health answer (OK / WARN / FAULT); the KPI tiles and the cards both use it. */
-export const HEALTH_TONE = Object.freeze({OK: 'ok', WARN: 'act', FAULT: 'crit'});
+// owner 10 Nov 2026: RESTING = a service the rest cycle stopped on purpose (the board's card.resting): information, no restart
+export const HEALTH_TONE = Object.freeze({OK: 'ok', WARN: 'act', FAULT: 'crit', RESTING: 'ok'});
 export const healthTone = health => HEALTH_TONE[String(health || '').toUpperCase()] || 'act';
 /** the ONE plain word of a service health answer; every health chip on System prints it (the Nightly
  *  jobs card and the service cards agree, no raw WARN / FAULT code on screen). */
-export const HEALTH_WORDS = Object.freeze({OK: 'OK', WARN: 'Warning', FAULT: 'Error', UNAVAILABLE: 'Unavailable'});
+export const HEALTH_WORDS = Object.freeze({OK: 'OK', WARN: 'Warning', FAULT: 'Error', UNAVAILABLE: 'Unavailable', RESTING: 'Resting'});
 export const healthWord = health => HEALTH_WORDS[String(health || '').toUpperCase()] || 'Unknown';
 
 /**
@@ -85,7 +86,7 @@ export function serviceCards(board) {
     // the foot keeps the window ("last hour"); the baseline note is a sentence for the drawer
     const [window, ...notes] = String(v.footer || '').split(' · ');
     return {
-      id: `svc-${v.id}`, title: v.title, health: v.health, word, degrading: v.degrading, reasons: v.reasons, message: v.message,
+      id: `svc-${v.id}`, title: v.title, health: c?.resting === true ? 'RESTING' : v.health, word: c?.resting === true ? 'Resting' : word, degrading: v.degrading, reasons: v.reasons, message: v.message,
       // a card with no latency names its service in words
       line: [p95 ? `Slow replies ${p95}` : null, v.freshness?.detail || null].filter(Boolean).join(' · ') || plainText(v.service || ''),
       p95: p95 || null, age: v.freshness?.age || null, late: String(v.freshness?.state || '').toUpperCase() === 'STALE',

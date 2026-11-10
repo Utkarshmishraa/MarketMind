@@ -135,6 +135,25 @@ def test_a_difference_and_a_failed_kite_read_are_said_as_such():
     assert unread["word"] == "could not be read" and unread["reason"]
 
 
+def test_owner_10nov_the_kite_side_is_kites_own_book_never_the_record():
+    """Owner 10 Nov 2026: 'Kite' must be Kite's own positions figures, compared with our record. Fixed Kite figures that
+    differ from the record show the difference; changing only Kite's book moves only the Kite side; each side's source
+    is said behind the ?. Fails if both sides came from one source."""
+    t, view = make()
+    view.build()
+    before = view.parts["kite"]
+    t.kite_read["body"]["net"][0]["pnl"] = (t.kite_read["body"]["net"][0]["pnl"] or 0.0) - 725.5
+    t.kite_read["body"]["net"][0]["average_price"] = 99.0
+    view.build()
+    k = view.parts["kite"]
+    assert k["mm_total"] == before["mm_total"], "the record side never reads Kite's book"
+    assert k["kite_total"] == before["kite_total"] - 725.5 and k["difference"] == 725.5 and k["state"] == "differences"
+    sym = str(t.kite_read["body"]["net"][0]["tradingsymbol"]).upper()
+    row = next(r for r in k["rows"] if r["symbol"] == sym)
+    assert row["word"] == "differs" and row["kite_avg"] == 99.0 and row["difference"] == 725.5
+    assert "Kite's own positions book" in k["sources"] and "built from your Kite fills" in k["sources"]
+
+
 def test_a_failing_part_is_labelled_and_the_others_still_show():
     t, view = make()
     t.fail_closed = True
@@ -166,7 +185,7 @@ def test_the_route_serves_memory_and_since_sends_only_changed_parts():
     t, view = make()
     client = app_of(view)
     first = client.get("/api/trades/personal/view")
-    assert first.status_code == 200 and first.json()["full"] and set(first.json()["parts"]) == {"open", "totals", "closed", "kite", "sync", "gift", "results"}
+    assert first.status_code == 200 and first.json()["full"] and set(first.json()["parts"]) == {"open", "totals", "closed", "kite", "sync", "results"}
     rev = first.json()["rev"]
     for _ in range(5):
         assert client.get("/api/trades/personal/view").status_code == 200
@@ -252,12 +271,8 @@ def test_gift_keep_and_alert_lines():
                    {"type": "STOP_NEAR", "at": AT("2026-11-06", "10:42"), "message": "Near the stop 92.00."},
                    {"type": "PULLBACK_HOLDING", "at": AT("2026-11-06", "10:50"), "summary": "Pullback holding the line"}]
     view.build()
-    assert view.parts["gift"] == {"state": "ok", "price": 25040.0, "gap_pct": 0.2, "at": AT("2026-11-06", "07:45"),
-                                  "word": "up", "help": "GIFT NIFTY implies NIFTY opens about +0.2%"}
+    assert "gift" not in view.parts, "owner 10 Nov 2026: the book's GIFT NIFTY line is the header's, not the page's"
     [row] = view.parts["open"]["rows"]
     assert row["keep"] == {"word": "trail", "stop": 105.0, "locks": 750.0, "help": "Hold; move the stop to 105.00 to keep gains"}
     assert row["alert"] == {"type": "PULLBACK_HOLDING", "at": AT("2026-11-06", "10:50"), "help": "Pullback holding the line"}
     assert row["gift"]["word"] == "with"
-    t.body["at_open"] = None
-    view.build()
-    assert view.parts["gift"]["word"] == "not available" and view.parts["gift"]["help"]

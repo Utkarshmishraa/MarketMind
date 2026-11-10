@@ -17,7 +17,7 @@ def _job():
 def test_the_after_close_job_rebuilds_with_one_worker_at_the_first_pass_after_the_close():
     settings, job = _job()
     assert job.module == "backtest.core.stale_check"
-    assert tuple(job.args) == ("--rebuild", "--workers", "1")
+    assert tuple(job.args) == ("--rebuild",)   # owner 10 Nov 2026: workers by the one rule, not one
     assert job.kite_heavy is True and job.trading_days_only is True and job.night_hold is False
     day = date(2026, 10, 26)
     assert job.due_at(day, settings.close_on(day)) == datetime(2026, 10, 26, 16, 0, tzinfo=IST)

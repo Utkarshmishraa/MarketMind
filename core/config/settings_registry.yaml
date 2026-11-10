@@ -5011,8 +5011,6 @@ settings:
     module: backtest.core.stale_check
     args:
     - --rebuild
-    - --workers
-    - '1'
     schedule:
       after_close_minutes: 30
     trading_days_only: true
@@ -8829,7 +8827,11 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/desk_view.py, class: OPERATIONS, names: ["INFO_ALERTS_MAX", "WHY_MAX"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
-  - {file: core/ideas/desk_view_router.py, class: OPERATIONS, names: ["COALESCE_SECONDS", "DESK_LEASE_SECONDS"],
+  - {file: core/ideas/desk_view_router.py, class: OPERATIONS, names: ["COALESCE_SECONDS", "DESK_LEASE_SECONDS", "IDEAS_KEPT"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: core/ideas/idea_detail.py, class: OPERATIONS, names: ["EVENTS_MAX"],
+     reason: "owner 9 Nov 2026: how many of an idea's own alerts and status changes its case lists (a display bound; no trading value)"}
+  - {file: core/ideas/desk_ai_explain.py, class: OPERATIONS, names: ["CACHE_MAX", "EXPLAIN_INLINE_WAIT_S", "FAILED_HOLD_S", "GENERATION_QUEUE_MAX", "PENDING_RETRY_S", "PREGEN_AI_FRESH_S", "PREGEN_IDS_MAX"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/ideas/intraday_regime.py, class: OPERATIONS, names: ["DEFAULTS"],
      reason: "the fallback of ideas.yaml intraday_regime.max_age_minutes when the file cannot be read (the same 15 minutes; a label's age limit, no trading value)"}
@@ -9073,9 +9075,19 @@ code_constants:
      reason: "how much is shown on screen (rows, characters): no trading value"}
   - {file: core/trades/personal_config.py, class: OPERATIONS, names: ["OFFHOURS_BACKOFF_MAX", "POLL_FLOOR_SECONDS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: core/trades/analytics_review.py, class: MATH, names: ["ADHERENCE_MIN_N"],
+     reason: "owner 9 Nov 2026 (restored): the fewest closed trades a rule's kept share needs before it is read without a note (the old Performance table's 20); statistics of your own results, no trading value"}
   - {file: core/trades/analytics.py, class: MATH, names: ["RULES"],
      reason: "owner 9 Nov 2026 (Trades rebuild): the statistics of your own results: the fewest trades a figure needs before it is shown (20 overall, 5 a side) and the bootstrap resamples and fixed seed of its interval; no trading value"}
   - {file: core/trades/trades_view.py, class: OPERATIONS, names: ["MIN_GAP_SECONDS", "STALE_SECONDS"],
      reason: "owner 8 Nov 2026 (Trades rebuild): how often the Trades view is rebuilt (at most once a second) and when a served view asks for a rebuild: plumbing with no trading value"}
   - {file: core/trades/view_parts.py, class: DISPLAY, names: ["CLOSED_DAYS"],
      reason: "how many calendar days of closed trades the Trades list shows (30, as the page did): no trading value"}
+  - {file: core/trades/analytics_router.py, class: OPERATIONS, names: ["REFRESH_SECONDS"],
+     reason: "owner 10 Nov 2026 (T-3289): a kept analytics report older than this is served at once and refreshed behind the read (the Trades view's stale rule): plumbing with no trading value"}
+  - {file: core/ideas/data_collection.py, class: DISPLAY, names: ["RECENT_GAP_SESSIONS"],
+     reason: "owner 10 Nov 2026 (T-3289): how many newest sessions of the gap window a tick or quote-tape gap must touch to need a look; older gaps cannot be recovered (no Kite history) and are information: a display rule with no trading value"}
+  - {file: core/ideas/personal_day_review.py, class: OPERATIONS, names: ["KEEP_SECONDS", "STALE_SECONDS"],
+     reason: "owner 10 Nov 2026 (T-3289): how long the day review's kept answer is served from memory, then served at once while it is rebuilt behind the read: plumbing with no trading value"}
+  - {file: core/ideas/ideas/journal.py, class: OPERATIONS, names: ["CARD_IDLE_SECONDS"],
+     reason: "owner 10 Nov 2026 (T-3289): the card-verdict loop's safety-net pass when no new-card hint arrives: plumbing with no trading value"}

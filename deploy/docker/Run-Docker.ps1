@@ -732,8 +732,10 @@ try {
         Write-Host (Format-MmBacktestLine -Covered $btCovered -HasJobs ([bool]$scheduler) -CheckLine "$check" -CheckExit $checkExit) -ForegroundColor Cyan
         if ($scheduler -and $btCovered) {
             if ($checkExit -eq 3) {
-                # owner 20 Oct (jobs ~200% CPU after each deploy): lowest priority and one worker, so the live services always win
-                & docker exec -d $scheduler sh -c 'cd /opt/mia && MIA_BACKTEST_WORKERS=1 nice -n 19 python -m backtest.core.stale_check --rebuild >> /opt/mia/replay_lab/data/reports/backtest_rebuild.log 2>&1'
+                # owner 20 Oct (jobs ~200% CPU after each deploy): lowest priority, so the live services always win. Owner 10 Nov:
+                # workers by the one rule (incremental.worker_count; the jobs CPU limit follows market time), and stale_check
+                # starts nothing while another run holds the run lock (a second deploy's rebuild)
+                & docker exec -d $scheduler sh -c 'cd /opt/mia && nice -n 19 python -m backtest.core.stale_check --rebuild >> /opt/mia/replay_lab/data/reports/backtest_rebuild.log 2>&1'
                 Write-Host 'Backtest rebuild started if the market is closed (log: replay-data/reports/backtest_rebuild.log).' -ForegroundColor Cyan
             }
         }

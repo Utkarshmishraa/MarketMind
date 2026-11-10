@@ -115,7 +115,8 @@ def test_a_repeat_read_is_served_from_memory_and_a_stale_part_is_refreshed():
     assert len(history.calls) == first and set(again["served"].values()) == {"memory"}
     clock.t += cv.FRESH_SECONDS["chart"] + 0.1
     later = view(history, fetcher(calls), clock, store, mine=True)
-    assert len(history.calls) == first + 2 and later["served"]["chart"] == "extended"
+    # owner 10 Nov 2026: inside its bar a stale part is served at once and rebuilt behind the read (the same two reads)
+    assert len(history.calls) == first + 2 and later["served"]["chart"] == "stale"
     assert later["served"]["alerts"] == "memory"   # the ideas part keeps its own, longer freshness
 
 
@@ -250,7 +251,7 @@ def test_the_view_on_fixed_data_answers_first_under_1_s_and_from_memory_under_30
     memory = sorted(read()[1] for _ in range(8))
     clock.t += cv.FRESH_SECONDS["oi"] + 1   # every part stale: the refresh reads the tail only
     refreshed, refresh_ms = read()
-    assert refreshed["served"]["chart"] == "extended"
+    assert refreshed["served"]["chart"] == "stale"   # owner 10 Nov 2026: served at once, rebuilt behind the read
     with capsys.disabled():
         print(f"\n[T-3272 timing, fixed data] first view {first_ms:.0f} ms, from memory p95 {memory[-1]:.1f} ms, refresh {refresh_ms:.0f} ms")
     assert first_ms < FIRST_VIEW_MS, f"first view {first_ms:.0f} ms"

@@ -6,8 +6,11 @@
 import {SideNav, sideActive} from '@/components/ui/SideNav';
 import SideSection from '@/components/ui/SideSection';
 import {useFold} from '@/components/ui/use-viewer-prefs';
+import {newestTime} from '@/lib/ui-core/viewer-prefs.js';
 import {rowsOf} from '@/lib/trades-view';
 import Help, {Word} from './Help';
+import KiteCheck from './KiteCheck';
+import {TradeAlerts} from './history/DayAndAlerts';
 import {eventName} from '@/lib/personal-trades';
 import {DASH, amount, changePct, heldText, keepText, price, qtyText, tone, whenText, wordTone} from './trades-words';
 import styles from './Trades.module.css';
@@ -20,7 +23,7 @@ function PartState({part, what}) {
 
 export function OpenRow({row, now, selected, onSelect}) {
   const n = row.now || {};
-  return <div className={styles.row} data-testid="open-row" data-word={row.word}>
+  return <div className={styles.row} data-row-card="" data-testid="open-row" data-word={row.word}>
     <button type="button" className={`ui-side-item ${styles.pick}`} {...sideActive(selected)} onClick={() => onSelect(row.id)}>
       <span className={styles.line}>
         <b className={styles.name}>{row.name}</b>
@@ -44,7 +47,7 @@ export function OpenRow({row, now, selected, onSelect}) {
 }
 
 export function ClosedRow({row, now, selected, onSelect}) {
-  return <div className={styles.row} data-testid="closed-row" data-word={row.word}>
+  return <div className={styles.row} data-row-card="" data-testid="closed-row" data-word={row.word}>
     <button type="button" className={`ui-side-item ${styles.pick}`} {...sideActive(selected)} onClick={() => onSelect(row.id)}>
       <span className={styles.line}>
         <b className={styles.name}>{row.name}</b>
@@ -61,41 +64,49 @@ export function ClosedRow({row, now, selected, onSelect}) {
   </div>;
 }
 
-function Fold({id, title, count, children}) {
+// the old Trades sections: folded, a section still says its count and its newest trade's time
+function Fold({id, title, count, newest = null, children}) {
   const [open, toggle] = useFold('trades', id, true);
-  return <SideSection title={title} open={open} onToggle={toggle} count={count} rowsId={`${id}-rows`} testid={id}>{children}</SideSection>;
+  return <SideSection title={title} open={open} onToggle={toggle} count={count} newest={newest} rowsId={`${id}-rows`} testid={id}>{children}</SideSection>;
 }
 
-export default function TradesList({view, error = '', now, selectedId, onSelect, onSync, syncing, syncMsg}) {
+/** Owner 10 Nov 2026 (the old list): Today = open positions, closed trades, the alerts on your trades, the link to
+ *  History and, last and folded, the check against Kite; History = the closed trades only. The Kite login state and
+ *  GIFT NIFTY are the header's (one place each): the list says only a Kite read that is not ok. */
+export default function TradesList({view, error = '', now, selectedId, onSelect, onSync, syncing, syncMsg, tab = 'today'}) {
   const parts = view?.parts || {};
   const open = rowsOf(parts.open), closed = rowsOf(parts.closed);
   const sync = parts.sync;
+  const today = tab !== 'history';
   return <SideNav label="Trades list" testid="trades-list">
     <div className={styles.syncLine} data-testid="sync-line">
       <button type="button" className={styles.pill} onClick={onSync} disabled={syncing}>{syncing ? 'Syncing…' : 'Sync now'}</button>
-      <span>Kite read <b className={styles.num}>{sync?.at ? whenText(sync.at, now) : DASH}</b></span>
-      {sync ? <Word word={sync.word} tone={wordTone(sync.word)} /> : null}
-      <Help text={sync?.help || sync?.reason} />
+      {sync && sync.word !== 'ok' ? <><Word word={sync.word} tone={wordTone(sync.word)} /><Help text={sync.help || sync.reason} /></> : null}
     </div>
-    {parts.gift?.state === 'ok' ? <div className={styles.syncLine} data-testid="gift-line">
-      <span>GIFT NIFTY <b className={styles.num}>{price(parts.gift.price)}</b></span>
-      <span>open <b className={styles.num}>{changePct(parts.gift.gap_pct)}</b></span>
-      {parts.gift.at ? <span>{whenText(parts.gift.at, now)}</span> : null}
-      <Word word={parts.gift.word} tone={wordTone(parts.gift.word)} /><Help text={parts.gift.help} />
-    </div> : null}
     {syncMsg ? <p className="ui-state" role="status">{syncMsg}</p> : null}
     {/* T-2604: until the one view lands the loading line holds the phone's screen, so the arriving list moves nothing in view */}
     {!view ? (error ? null : <p className={`ui-state ${styles.listLoading}`} aria-busy="true" data-testid="part-loading">Reading your trades…</p>) : <>
-    <Fold id="trades-open" title="Open" count={open.length}>
+    {today ? <Fold id="trades-open" title="Open" count={open.length} newest={newestTime(open.map(r => r.opened_at))}>
       <PartState part={parts.open} what="your open positions" />
       {open.map(r => <OpenRow key={r.id} row={r} now={now} selected={selectedId === r.id} onSelect={onSelect} />)}
       {parts.open?.state === 'ok' && !open.length ? <p className="ui-state" data-testid="no-open">No open position</p> : null}
-    </Fold>
-    <Fold id="trades-closed" title="Closed · last 30 days" count={closed.length}>
+    </Fold> : null}
+    <Fold id="trades-closed" title="Closed · last 30 days" count={closed.length} newest={newestTime(closed.map(r => r.exit_at))}>
       <PartState part={parts.closed} what="your closed trades" />
       {closed.map(r => <ClosedRow key={r.id} row={r} now={now} selected={selectedId === r.id} onSelect={onSelect} />)}
       {parts.closed?.state === 'ok' && !closed.length ? <p className="ui-state" data-testid="no-closed">No trade closed in 30 days</p> : null}
     </Fold>
+    {today ? <>
+      <section className={styles.listBlock} aria-label="Alerts on your trades" data-testid="list-alerts">
+        <h3 className={styles.subHead}>Alerts on your trades</h3>
+        <TradeAlerts now={now} />
+      </section>
+      <p className={styles.syncLine}><a className={styles.pill} href="/personal-trades?tab=history" data-testid="history-link">Results and journal: History ›</a></p>
+      <details className={styles.listBlock} data-testid="list-kite-check">
+        <summary>Check against Kite{parts.kite?.word ? ` · ${parts.kite.word}` : ''}</summary>
+        <KiteCheck part={parts.kite} />
+      </details>
+    </> : null}
     </>}
   </SideNav>;
 }
