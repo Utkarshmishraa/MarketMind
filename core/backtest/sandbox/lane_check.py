@@ -396,6 +396,8 @@ def replay_command(day: str, args, out: Path) -> list[str]:
         cmd += ["--watchlist-ledger", args.watchlist_ledger]
     if args.allow_during_freeze:
         cmd.append("--allow-during-freeze")
+    for pair in getattr(args, "override", None) or []:   # run_day's candidate overrides (config/ideas.yaml keys)
+        cmd += ["--override", pair]
     return cmd
 
 
@@ -414,8 +416,10 @@ def main(argv=None) -> int:
     parser.add_argument("--judge-only", action="store_true", help="judge existing runs in --out without replaying")
     parser.add_argument("--allow-during-freeze", action="store_true",
                         help="off-market only: run although the session calendar holds the whole day (a special session)")
+    parser.add_argument("--override", action="append", metavar="KEY=VALUE",
+                        help="passed to each run_day (repeatable), e.g. option_lane.qualification.min_agree=0")
     args = parser.parse_args(argv)
-    days = [d.strip() for d in args.days.split(",") if d.strip()]
+    days =[d.strip() for d in args.days.split(",") if d.strip()]
     if len(days) > 2:
         raise SystemExit("two days at a time (each replay shares the machine with the live stack)")
     out = Path(args.out).resolve()

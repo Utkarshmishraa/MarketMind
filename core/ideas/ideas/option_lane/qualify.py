@@ -123,8 +123,9 @@ def components(trigger, bars: Sequence, cfg: dict, market: Sequence | None = Non
     else:
         side_ok = d * (plus - minus) > cfg.get("min_di_gap", 0)
         ok = strength >= cfg["adx_min"] and side_ok
-        out["adx"] = _part(ok, round(strength, 1), "" if ok else f"below {cfg['adx_min']:g}" if strength < cfg["adx_min"]
-                           else "the other side leads (DI)")
+        out["adx"] = {**_part(ok, round(strength, 1), "" if ok else f"below {cfg['adx_min']:g}"
+                              if strength < cfg["adx_min"] else "the other side leads (DI)"),
+                      "plus_di": round(plus, 2), "minus_di": round(minus, 2)}   # the DI pair (matrix re-scoring)
     way = _last(ind.supertrend(highs, lows, closes, int(cfg["supertrend_period"]), float(cfg["supertrend_multiplier"]))[1])
     out["supertrend"] = _part(None, None, "too few closed candles") if way is None else \
         _part(way == d, "up" if way == 1 else "down", "" if way == d else "against the side")
