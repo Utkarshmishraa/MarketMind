@@ -14,6 +14,7 @@ import {orchestratorBaseUrl} from '@/lib/backend-transport';
 import {ALERT_FOCUS_EVENT, DESK_PATH, alertsHref, tradeLinkOf} from './alert-count';
 import fx from './fx';
 import {soundsToPlay} from './model';
+import {LAYOUT} from '@/lib/ui-layout.js';
 
 export const PREF_KEY = 'mm-chrome-notify';
 export const NOTIFIED_KEY = 'mm-chrome-notified';
@@ -33,6 +34,7 @@ const SYMBOL_SHAPE = /^[A-Z0-9][A-Z0-9 &._-]{0,39}$/;
 /** {title, body} of one effect: kind, symbol, plain status; a group's words are the alert box's own (fx.groupWords). Pure. */
 export function notificationText(e) {
   if (e.flow === 'group') return {title: fx.groupWords(e.members || []), body: 'Each has its own row in the alert list.'};
+  if (e.flow === 'summary') return {title: `+${e.members.length} more alert${e.members.length === 1 ? '' : 's'}`, body: 'Each is in the alert list.'};
   const symbol = String(e.symbol || '').trim();
   const words = WORDS[e.event] || 'Alert';
   const body = e.verified ? 'Every check passed.' : e.everyEvent ? 'Not verified yet. Check it on the Desk.'
@@ -40,25 +42,48 @@ export function notificationText(e) {
   return {title: SYMBOL_SHAPE.test(symbol) ? `${words} - ${symbol}` : words, body};
 }
 
+/** Every alert id a notice stands for (a group or summary notice: its members; a folded repeat: all its repeats). */
+export const memberIds = (e) => (Array.isArray(e.members) && e.members.length ? e.members.map((m) => m.id) : [e.id]);
+
 /** What this evaluation does in Chrome. What rings is the sound step's own answer (model soundsToPlay over alerts-fx plan and
  *  applyFlow): one per ringing alert or idea, one per group notice, never a second rule. {show: effects, quiet: [{id, reason}]}:
- *  `quiet` = new alerts not shown, with the reason for the record. Pure. */
-export function chromePlan(effects, now, freshMs) {
-  const show = [], quiet = [];
+ *  `quiet` = new alerts not shown, with the reason for the record. Owner 10 Nov 2026 ("make sure the window is not flooded
+ *  with alerts"): an alert already notified today (`done`) never pops again; an information alert never pops; repeats of one
+ *  alert kind on one contract are ONE notice; at most LAYOUT.alerts.notifyMax notices per read (every critical one always),
+ *  the rest share one "+N more alerts" notice. Pure. */
+export function chromePlan(effects, now, freshMs, {done = new Set(), max = LAYOUT.alerts.notifyMax} = {}) {
+  const due = [], quiet = [];
   for (const e of soundsToPlay(effects)) {
+    if (done.has(e.id) && memberIds(e).every((id) => done.has(id))) continue;
     const at = e.firedAt ?? e.at;
-    if (Number.isFinite(at) && now - at > freshMs) quiet.push({id: e.id, reason: 'too old when a tab read it'});
-    else show.push(e);
+    if (e.severity === 'info') quiet.push({id: e.id, reason: 'information never pops up'});
+    else if (Number.isFinite(at) && now - at > freshMs) quiet.push({id: e.id, reason: 'too old when a tab read it'});
+    else due.push(e);
   }
   for (const e of effects || []) {
-    if (e.isNew && e.why?.some(w => /^flood/.test(w))) quiet.push({id: e.id, reason: 'many alerts at once: critical only'});
+    if (e.isNew && !done.has(e.id) && e.why?.some(w => /^flood/.test(w))) quiet.push({id: e.id, reason: 'many alerts at once: critical only'});
   }
-  return {show, quiet};
+  const folded = [], byKey = new Map();
+  for (const e of due) {
+    const contract = String(e.tradingsymbol || e.symbol || '').trim();
+    const key = e.flow === 'group' || !contract ? null : `${e.event}|${contract}`;
+    const head = key ? byKey.get(key) : null;
+    if (head) { head.members.push({id: e.id}); continue; }
+    const row = key ? {...e, members: [{id: e.id}]} : e;
+    if (key) byKey.set(key, row);
+    folded.push(row);
+  }
+  const crit = folded.filter((e) => e.severity === 'critical'), rest = folded.filter((e) => e.severity !== 'critical');
+  if (crit.length + rest.length <= max) return {show: [...crit, ...rest], quiet};
+  const room = Math.max(0, max - 1 - crit.length);
+  const members = rest.slice(room).flatMap((e) => memberIds(e).map((id) => ({id})));
+  const summary = {id: `more:${members[0].id}`, event: 'MORE_ALERTS', severity: 'warn', flow: 'summary', symbol: '', members};
+  return {show: [...crit, ...rest.slice(0, room), summary], quiet};
 }
 
 /** Where a click goes: the alerted trade, the service list, or the Desk card. Pure. */
 export function clickTarget(e, focus = e.id) {
-  if (e.flow === 'group') return DESK_PATH;
+  if (e.flow === 'group' || e.flow === 'summary') return DESK_PATH;
   if (OPS_EVENTS.has(e.event)) return '/system';
   return tradeLinkOf(e) || alertsHref(focus);
 }
@@ -146,12 +171,11 @@ export function offerToChrome(effects, {plays, readOnly, monitor = null, now = D
   const state = chromeState();
   if (state === 'unsupported') return;
   const day = fx.istDayOf(now), done = readNotified(day);
-  const {show, quiet} = chromePlan(effects, now, fx.CONFIG.fresh_seconds * 1000);
-  const fresh = show.filter((e) => !done.has(e.id));
+  const {show: fresh, quiet} = chromePlan(effects, now, fx.CONFIG.fresh_seconds * 1000, {done});
   for (const q of quiet) if (!done.has(q.id)) { done.add(q.id); record(q.id, 'NOTIFY_NOT_SHOWN', q.reason); }
   for (const e of fresh) {
-    done.add(e.id);
-    const members = e.flow === 'group' ? (e.members || []).map((m) => m.id) : [e.id];
+    const members = memberIds(e);
+    done.add(e.id); members.forEach((id) => done.add(id));
     if (state !== 'on') { members.forEach((id) => record(id, 'NOTIFY_NOT_SHOWN', state === 'blocked' ? 'blocked by Chrome' : 'Chrome notifications off')); continue; }
     try {
       const {title, body} = notificationText(e), focus = deskFocus(e, monitor);
@@ -159,7 +183,7 @@ export function offerToChrome(effects, {plays, readOnly, monitor = null, now = D
       live.set(e.id, n);
       n.onclose = () => live.delete(e.id);
       n.onclick = () => { members.forEach((id) => record(id, 'NOTIFY_CLICKED')); flushDelivery(); n.close(); openAlert(e, focus); };
-      members.forEach((id) => record(id, 'NOTIFY_SHOWN', e.flow === 'group' ? 'grouped' : ''));
+      members.forEach((id) => record(id, 'NOTIFY_SHOWN', members.length > 1 || e.flow === 'group' || e.flow === 'summary' ? 'grouped' : ''));
     } catch (err) {
       console.warn('Chrome refused a notification', err);
       members.forEach((id) => record(id, 'NOTIFY_NOT_SHOWN', 'Chrome refused it'));

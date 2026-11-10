@@ -44,7 +44,7 @@ describe('Trades history (owner 9 Nov: restored)', () => {
   it('the page has Performance with its period and every restored card', () => {
     expect(historyCards({history: history(), schedule: SCHEDULE, now: NOW}).map(c => c.id)).toEqual(
       ['performance', 'calendar', 'r-buckets', 'adherence', 'fix', 'gave-back', 'day-review', 'alerts', 'journal']);
-    const html = renderWithQuery(<TradesView view={VIEW} loading={false} error="" now={NOW} selectedId={null} onSelect={() => {}}
+    const html = renderWithQuery(<TradesView tab="history" view={VIEW} loading={false} error="" now={NOW} selectedId={null} onSelect={() => {}}
       onSync={() => {}} syncing={false} syncMsg="" onSetPlan={async () => ({})} history={history()} schedule={SCHEDULE} />);
     for (const id of ['period-buttons', 'performance', 'calendar', 'bucket-table', 'adherence', 'what-to-fix', 'gave-back-record',
       'manual-journal', 'pt-alerts']) expect(html).toContain(`data-testid="${id}"`);

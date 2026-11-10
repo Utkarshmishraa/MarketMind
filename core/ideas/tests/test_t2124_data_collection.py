@@ -76,7 +76,8 @@ def test_off_market_gaps_stale_layers_and_last_good_ticks_in_words(tmp_path):
     rows = _rows(view)
     assert view["phase"] == "closed" and view["phase_text"].startswith("Market closed")
     assert "2026-10-20" not in WINDOW and len(WINDOW) == 20 and WINDOW[-1] == "2026-10-28"   # Dussehra is no session
-    assert rows["ticks"]["gaps"] == [GAP] and rows["ticks"]["word"] == "1 gap" and rows["ticks"]["tone"] == "check"
+    # owner 10 Nov 2026: a tick gap older than the latest sessions cannot be filled (no Kite tick history): info, the count only
+    assert rows["ticks"]["gaps"] == [GAP] and rows["ticks"]["word"] == "1 old gap" and rows["ticks"]["tone"] == "ok"
     assert rows["ticks"]["sessions"] == 19 and rows["ticks"]["count_basis"] == "held"
     assert rows["bars_1m"]["word"] == "Healthy" and rows["bars_1m"]["first_session"] == WINDOW[0]
     # the tape started 5 sessions ago: the sessions before its first are not gaps

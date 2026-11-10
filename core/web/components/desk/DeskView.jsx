@@ -22,7 +22,8 @@ import IdeaCase from './case/IdeaCase';
 import {DeskHelp, DeskTour, TourChip, caseCardTitles, useDeskKeys, useDeskTour} from './case/DeskKeys';
 import {eventIdOf} from './case/case-model';
 import DeskRows from './DeskRows';
-import {DESK_VIEW_KEY, DESK_VIEW_PATH, DESK_VIEW_POLL_MS, ageText, deskSections, focusRow, indexLine, kpiLine, partLines, toneOf} from './desk-view-model';
+import {DESK_VIEW_KEY, DESK_VIEW_PATH, DESK_VIEW_POLL_MS, TRADES_HREF, ageText, defaultRow, deskSections, focusRow, indexLine, kpiLine, partLines, stopLine,
+  toneOf} from './desk-view-model';
 import styles from './DeskView.module.css';
 
 /** The Desk view read (one cache entry; the data hub shares it between tabs and re-reads it on its change event). */
@@ -45,6 +46,7 @@ function useFocus(body, onSelect) {
   useEffect(() => {
     if (!focus || !body) return;
     const hit = focusRow(body, focus);
+    if (hit && hit.group === 'position') { window.location.assign(hit.href || TRADES_HREF); return; }   // your trade's one home
     if (hit) {
       onSelect(hit.key);
       document.querySelector(`[data-testid="desk-row"][data-key="${CSS.escape(hit.key)}"]`)?.scrollIntoView({block: 'nearest'});
@@ -57,7 +59,7 @@ export function DeskCase({row, now}) {
   if (!row) return <p className={styles.dim} data-testid="desk-case-empty">Select a row</p>;
   const age = ageText(row.at, now);
   return <section className={styles.case} data-testid="desk-case" data-key={row.key} aria-label={row.label}>
-    <h2 className={styles.caseHead}>{row.label} <span className={styles.status} data-tone={toneOf(row.status)}>{row.status}</span></h2>
+    <h2 className={styles.caseHead}>{row.label} <span className="ui-chip" data-tone={toneOf(row.status) === 'warn' ? 'act' : toneOf(row.status)}>{row.status}</span></h2>
     {row.numbers?.length ? <dl className={styles.facts}>
       {row.numbers.map(n => <div key={n.name}><dt>{n.name}</dt><dd className="num">{n.value}</dd></div>)}
     </dl> : null}
@@ -97,8 +99,8 @@ export function DeskScreen({body, error = '', updatedAt = null, onRetry = null, 
   const sections = useMemo(() => deskSections(body), [body]);
   useFocus(body, setSelected);
   const rows = sections.flatMap(s => s.rows);
-  const row = rows.find(r => r.key === selected) || null;
-  const tools = useDeskTools(sections, rows, selected, setSelected);
+  const row = rows.find(r => r.key === selected) || defaultRow(sections);   // the old Desk: the first idea opens by itself
+  const tools = useDeskTools(sections, rows, row?.key ?? null, setSelected);
   const eventId = eventIdOf(row);
   const rootRef = useRef(null);
   useEffect(() => {
@@ -108,16 +110,17 @@ export function DeskScreen({body, error = '', updatedAt = null, onRetry = null, 
     const head = rootRef.current?.querySelector('[data-testid="desk-case"]');
     if (selected && surface && head) surface.scrollTop += caseRevealDelta(surface.getBoundingClientRect(), head.getBoundingClientRect());
   }, [selected]);
-  const lines = partLines(body);
+  const lines = partLines(body), stop = stopLine(body);
   const head = <div className={styles.head}>
     {error && body ? <p className={styles.warn} role="status" data-testid="desk-read-stale">{`Could not read the Desk just now; these rows are the last view read. ${lastGoodText(updatedAt)}`}</p> : null}
     {lines.map(l => <p key={l.key} className={styles.warn} role="alert" data-testid="desk-part-error">{l.text}</p>)}
     {body?.day?.text ? <p className={styles.dim} data-testid="desk-day">{body.day.text}</p> : null}
+    {stop ? <a className={styles.stopLine} href={stop.href} data-testid="desk-stop-line">{stop.text} · {stop.link} ›</a> : null}
     {tools}
   </div>;
   const list = !body ? (error ? <div data-testid="desk-read-error"><ReadError what="the Desk" lastGood={lastGoodText(updatedAt)} onRetry={onRetry} /></div>
     : <p role="status" data-testid="desk-loading">Reading the Desk…</p>)
-    : <DeskRows sections={sections} now={now} selected={selected} onSelect={setSelected} head={head} />;
+    : <DeskRows sections={sections} now={now} selected={row?.key ?? null} onSelect={setSelected} head={head} />;
   // round 2 (owner 8 Nov: more information, less text): one KPI line and one index line, numbers only, as served
   const kpis = kpiLine(body), index = indexLine(body);
   return <div ref={rootRef} className={styles.root} data-testid="desk-view" data-version={body?.version || ''}>

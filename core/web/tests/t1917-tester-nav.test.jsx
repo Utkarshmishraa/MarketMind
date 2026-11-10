@@ -47,13 +47,13 @@ describe('T-1917 the header by role', () => {
     expect(nav.map(n => n[0])).toEqual(TESTER);
     expect(nav.some(n => n[1])).toBe(false);
     expect(nav.find(n => n[0] === 'AI')[2]).toBe('/system?tab=ai');
-    expect(tabsOf(html).map(t => t[0])).toEqual([]);   // owner 8 Nov 2026: one Trades page, no History tab; Holdings is owner only
+    expect(tabsOf(html).map(t => t[0])).toEqual(['Today', 'History']);   // owner 10 Nov 2026: History is back; Holdings is owner only
   });
   it('the owner keeps every page and the Holdings tab', () => {
     const html = render(<Shell>content</Shell>, {role: 'live', access: 'owner', readOnly: false});
     expect(navOf(html).map(n => n[0])).toEqual(OWNER);
     expect(navOf(html).some(n => n[1])).toBe(false);
-    expect(tabsOf(html)).toEqual([['Today', false], ['Holdings', false]]);
+    expect(tabsOf(html)).toEqual([['Today', false], ['History', false], ['Holdings', false]]);
   });
 });
 
@@ -68,7 +68,7 @@ describe('T-1953 before the role arrives', () => {
     // the page menu and page tabs (the status chips' Ready chip links System › Health for every viewer: not a page link)
     const h = header(html), menus = h.slice(h.indexOf('aria-label="Pages"'), h.indexOf('data-testid="status-chips"'));
     expect(menus).not.toMatch(/<a [^>]*href="\/(news|system|portfolio)"/);
-    expect(tabsOf(html)).toEqual([['Today', false], ['Holdings', true]]);
+    expect(tabsOf(html)).toEqual([['Today', false], ['History', false], ['Holdings', true]]);
   });
   it('a held entry keeps its box: the same element class and content, hidden by visibility (never display: none)', () => {
     const css = readFileSync(path.join(here, '../lib/ui-core/ui.css'), 'utf8');

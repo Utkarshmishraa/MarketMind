@@ -190,6 +190,10 @@ def _verdict(*, kind: str, phase: str, window: list[str], newest: str | None, ga
 PARTIAL_SHARE = 0.8
 # the datasets with one folder per symbol (a quote tape's file count says nothing about coverage)
 PER_SYMBOL = ("ticks", "bars_1m")
+# owner 10 Nov 2026 ("Ticks: 10 gaps" from 19 Oct to 2 Nov read as act now): the live tapes Kite keeps no history of (a gap
+# there is never recovered), and how many newest sessions of the window a gap must touch to need you. Older gaps are info.
+NO_KITE_HISTORY = ("ticks", "quote_tape")
+RECENT_GAP_SESSIONS = 2
 
 
 def partial_sessions(held: dict[str, int], window: list[str], skip=()) -> list[str]:
@@ -232,6 +236,9 @@ def live_row(key: str, entry: dict, window: list[str], phase: str, collecting: b
                                 newest=newest_complete, gaps=gaps, collecting=collecting, error=entry.get("error"))
     if key == "quote_tape" and word == "Not collecting":   # the tape grows only when quotes are read: a check, not act
         word, tone = "Nothing taped yet today", "check"
+    if key in NO_KITE_HISTORY and tone == "check" and gaps and not set(gaps) & set(window[-RECENT_GAP_SESSIONS:]):
+        # owner 10 Nov 2026: old gaps of a tape Kite keeps no history of cannot be filled: information, the count only
+        word, tone, text = _plural(len(gaps), "old gap"), "ok", "older sessions; not recoverable"
     partial = partial_sessions(held, window, entry.get("uncompacted") or ()) if key in PER_SYMBOL else []
     if partial and tone == "ok":
         word, tone = f"{_plural(len(partial), 'partial session')}", "check"

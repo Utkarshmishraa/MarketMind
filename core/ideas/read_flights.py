@@ -158,3 +158,53 @@ class KeptAnswers:
             return how, answer
         self.stats["built"] += 1
         return "built", await self.build(query, hard, soft, build)
+
+
+class ChangePrebuild:
+    """Owner 10 Nov 2026 (Slow pages: Ideas and alerts Inbox p95 727 ms, web reads 836 ms): a kept answer whose change
+    type moved was rebuilt while the NEXT read waited (KeptAnswers' hard version), so in session nearly every page read
+    after an idea arrived paid a whole build. Now the change hint itself starts the rebuild of every query read lately,
+    in the background, so the next read finds it kept. A burst of hints (34 ideas in one minute) coalesces: one rebuild
+    per query is in flight and at most one more follows it. ``refresh(query)`` builds and keeps that query's answer."""
+
+    def __init__(self, types, refresh, max_queries: int = 16, on_error=None) -> None:
+        self.types, self.refresh, self.max_queries, self.on_error = frozenset(types), refresh, max_queries, on_error
+        self.queries: dict[Any, None] = {}
+        self.loop: asyncio.AbstractEventLoop | None = None
+        self.task: asyncio.Task | None = None
+        self.dirty = False
+        self.rebuilds = 0
+
+    def remember(self, query, bus=None) -> None:
+        """A read of ``query`` (the newest last); the first read attaches the hint listener on its loop."""
+        self.queries.pop(query, None)
+        self.queries[query] = None
+        while len(self.queries) > self.max_queries:
+            self.queries.pop(next(iter(self.queries)))
+        if self.loop is None and bus is not None and callable(getattr(bus, "add_listener", None)):
+            self.loop = asyncio.get_running_loop()
+            bus.add_listener(self.on_change)
+
+    def on_change(self, body) -> None:
+        """The bus's in-process hook (the writer's thread)."""
+        if self.loop is not None and isinstance(body, dict) and body.get("type") in self.types:
+            self.loop.call_soon_threadsafe(self._kick)
+
+    def _kick(self) -> None:
+        if self.task is not None and not self.task.done():
+            self.dirty = True
+            return
+        self.task = asyncio.ensure_future(self._run())
+
+    async def _run(self) -> None:
+        while True:
+            self.dirty = False
+            for query in list(self.queries):
+                try:
+                    await self.refresh(query)
+                    self.rebuilds += 1
+                except Exception as exc:  # noqa: BLE001 - the next read builds it; reported
+                    if self.on_error is not None:
+                        self.on_error(exc)
+            if not self.dirty:
+                return

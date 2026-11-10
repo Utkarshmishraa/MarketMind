@@ -102,7 +102,9 @@ async def recover(data: Path, session: str, *, client_factory=None, clock=None, 
     ledger = load_ledger(ledger_path)
     try:
         if not stopped and missing:   # the nightly read: complete files cost nothing, a missing one is read and merged
-            await (nightly or archive.main)(day, day, 500, client_factory=client_factory)
+            # owner 10 Nov 2026: the lost names are read whatever their archive file says (force), so a name the
+            # archive skipped as covered, or one outside today's F&O list, is still read from Kite
+            await (nightly or archive.main)(day, day, 500, client_factory=client_factory, force=frozenset(missing))
             missing, _held = unrecovered(data, capture)
         if not stopped and due:
             jobs = [BackfillJob(NON_FNO, symbol, (session,)) for symbol in due]

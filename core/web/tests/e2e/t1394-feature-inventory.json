@@ -576,8 +576,7 @@
     {
      "id": "TRD-11",
      "sel": "[data-testid=\"shell-header\"] [data-testid=\"page-tabs\"] >> role=link[name=\"History\"]",
-     "absent": true,
-     "retired": "owner 8 Nov 2026 (Trades rebuild, one page on the trades service view): no History tab: the closed trades of the last 30 days are in the one list, each opening its trade file"
+     "restored": "owner 10 Nov 2026 (the old page's places): the History tab holds Performance and the journal again"
     },
     {
      "id": "TRD-12",
@@ -637,10 +636,6 @@
      "id": "TRD-22",
      "sel": "data-testid=range",
      "absent": true
-    },
-    {
-     "id": "TRD-39",
-     "sel": "data-testid=evening-notes"
     }
    ]
   },
@@ -674,6 +669,11 @@
      "id": "TRD-36",
      "sel": "form[aria-label=\"Record a manual trade\"]",
      "restored": "owner 9 Nov 2026 (refactor, not change): the manual trade journal is back on Trades"
+    },
+    {
+     "id": "TRD-39",
+     "sel": "data-testid=evening-notes",
+     "restored": "owner 10 Nov 2026 (the old page's places): the evening notes are on History with the journal"
     }
    ]
   },

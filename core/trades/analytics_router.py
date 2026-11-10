@@ -6,13 +6,20 @@ Read-only: reads the Tracker's own closed legs through ``closed_trades`` (the sa
 shows), each leg's recorded idea match (T-2512) and liquidity band (T-993 part 3). T-3089: the calendar's booked P&L
 also reads the server's stored fills (read-only GET /kite/trade-journal, never a Kite call) and the day's open figure
 from the positions read. Nothing written; never advice, never a block (D-006).
+
+Owner 10 Nov 2026 (Slow pages: Trades analytics 744 ms, budget 500 ms): served as a PREPARED part, as the Trades view.
+``PreparedAnalytics`` keeps each period's last report in memory, keyed by the store's closed-trades marker and the IST day;
+the tracker's change hook rebuilds the kept periods when a trade closes (price ticks never do), a report older than
+REFRESH_SECONDS is served at once and refreshed behind it (today's open figure and the stored fills), and only the very
+first read of a period in a process builds on the request path.
 """
 from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from datetime import datetime, timedelta, timezone
-from typing import Any
+from typing import Any, Callable
 
 from fastapi import APIRouter, HTTPException, Query
 
@@ -56,7 +63,80 @@ def open_figure(tracker: PersonalTracker, now: datetime) -> dict | None:
         return None
 
 
-def analytics_router(tracker: PersonalTracker) -> APIRouter:
+REFRESH_SECONDS = 60.0   # a kept report older than this is refreshed behind the read (the Trades view's stale rule)
+
+
+async def build(tracker: PersonalTracker, period: str, basis: str, now: datetime) -> dict:
+    """One report, as the route always built it (the stored fills, today's open figure, then the figures)."""
+    stored = await booked_days.booked_fills(tracker, now)
+    open_day = await asyncio.to_thread(open_figure, tracker, now)
+    return await asyncio.to_thread(compute, tracker, period, basis, now, stored, open_day)
+
+
+class PreparedAnalytics:
+    """The analytics reports kept in memory per (period, basis), rebuilt when the closed trades change."""
+
+    def __init__(self, tracker: PersonalTracker, clock: Callable[[], datetime] | None = None,
+                 monotonic: Callable[[], float] = time.monotonic, builder=build):
+        self.tracker, self.builder = tracker, builder
+        self.clock = clock or (lambda: datetime.now(timezone.utc))
+        self.monotonic = monotonic
+        self.kept: dict[tuple[str, str], dict] = {}
+        self.building: dict[tuple[str, str], asyncio.Task] = {}
+        self.builds = 0
+        self._loop: asyncio.AbstractEventLoop | None = None
+
+    def key(self) -> tuple:
+        return (self.tracker._closed_marker(), self.clock().astimezone(IST).date())
+
+    async def _build(self, period: str, basis: str) -> dict:
+        key, now = self.key(), self.clock()
+        body = await self.builder(self.tracker, period, basis, now)
+        self.builds += 1
+        self.kept[(period, basis)] = {"key": key, "body": body, "at": self.monotonic()}
+        return body
+
+    def _refresh(self, period: str, basis: str) -> asyncio.Task:
+        task = self.building.get((period, basis))
+        if task is None or task.done():   # single flight per period
+            task = asyncio.ensure_future(self._build(period, basis))
+            task.add_done_callback(_log_failure)
+            self.building[(period, basis)] = task
+        return task
+
+    async def get(self, period: str, basis: str) -> dict:
+        entry = self.kept.get((period, basis))
+        if entry is None or entry["key"] != self.key():
+            return await self._refresh(period, basis)       # first read of the period, or the trades changed under it
+        if self.monotonic() - entry["at"] > REFRESH_SECONDS:
+            self._refresh(period, basis)                     # served at once; today's open figure follows behind it
+        return entry["body"]
+
+    def attach(self, loop: asyncio.AbstractEventLoop) -> None:
+        self._loop = loop
+        self.tracker.on_change.append(self.on_change)
+
+    def on_change(self, _reason: str) -> None:
+        """The tracker changed (a pass, a tick, a plan write): the kept periods are rebuilt only when the closed trades
+        or the day moved, never for a price tick."""
+        loop = self._loop
+        if loop is None:
+            return
+        loop.call_soon_threadsafe(self._rebuild_changed)
+
+    def _rebuild_changed(self) -> None:
+        key = self.key()
+        for (period, basis), entry in list(self.kept.items()):
+            if entry["key"] != key:
+                self._refresh(period, basis)
+
+
+def _log_failure(task: asyncio.Future) -> None:
+    if not task.cancelled() and task.exception() is not None:
+        _log.warning("trades_analytics_build_failed error=%s", type(task.exception()).__name__)
+
+
+def analytics_router(prepared: PreparedAnalytics) -> APIRouter:
     router = APIRouter()
 
     @router.get("/api/trades/analytics")
@@ -64,10 +144,7 @@ def analytics_router(tracker: PersonalTracker) -> APIRouter:
                                  basis: str = Query(default="net", pattern="^(net|gross)$")) -> dict[str, Any]:
         """Metrics with n, intervals and minimum samples; behaviour checks with their rule and flagged trades."""
         try:
-            now = datetime.now(timezone.utc)
-            stored = await booked_days.booked_fills(tracker, now)
-            open_day = await asyncio.to_thread(open_figure, tracker, now)
-            return await asyncio.to_thread(compute, tracker, period, basis, now, stored, open_day)
+            return await prepared.get(period, basis)
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
 

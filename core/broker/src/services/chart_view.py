@@ -31,6 +31,26 @@ from shared.observability.step_timing import StepTimer
 # whole minute (a bar closes), so 5 s keeps a closed bar at most 5 s late and lets a page, its other tab and the probe
 # share one build. A part's own clock, never a market-hours rule: a refresh off-market reads the same stored rows.
 FRESH_SECONDS = {"chart": 5.0, "journal": 5.0, "alerts": 15.0, "oi": 30.0}
+# owner 10 Nov 2026 (Slow pages: Charts view p95 505-539 ms, p50 78 ms): a part older than its fresh window was rebuilt
+# while the read waited (a market-data history read, the ideas list), so every read after a quiet spell paid a whole
+# build. Now, up to SERVE_STALE_SECONDS, the held part is served at once and ONE background build replaces it (the next
+# read, a page's poll a few seconds later, gets it); only an older or missing part is built while the read waits.
+# A candle part is served stale only inside the bar it was built in (BAR_SECONDS of its interval, on the IST grid), so a
+# bar that closed since is never served late: that read builds while it waits, as before.
+SERVE_STALE_SECONDS = 120.0
+BAR_SECONDS = {"minute": 60, "3minute": 180, "5minute": 300, "10minute": 600, "15minute": 900, "30minute": 1800,
+               "60minute": 3600, "day": 86400}
+def same_bar(key: tuple, built_wall: float, now_wall: float) -> bool:
+    """A chart part (key ("chart", symbol, exchange, interval, range)) built in the bar ``now`` is in (the IST day's bar
+    grid, IST from shared.session); any other part has no bar and may be served stale."""
+    if not key or key[0] != "chart":
+        return True
+    from datetime import datetime
+    import shared.session
+    size = BAR_SECONDS.get(str(key[3]) if len(key) > 3 else "", 60)
+    then, now = (datetime.fromtimestamp(t, shared.session.IST) for t in (built_wall, now_wall))
+    slot = lambda d: (d.date(), (d.hour * 3600 + d.minute * 60 + d.second) // size)   # noqa: E731
+    return slot(then) == slot(now)
 WARMUP_BARS, WARMUP_DAYS = 60, 7   # T-1106: fewer bars than this on a 1D chart -> the 7 days before are added
 MAX_ENTRIES = 48         # prepared parts kept (each chart key ~ 1 view); least recently used dropped first
 FETCH_TIMEOUT_S = 3.0
@@ -46,16 +66,32 @@ class _Store:
     def __init__(self) -> None:
         self.parts: OrderedDict[tuple, tuple[float, Any]] = OrderedDict()
         self.building: dict[tuple, asyncio.Future] = {}
+        self.behind: dict[tuple, asyncio.Task] = {}   # at most one background rebuild per key
+        self.walls: dict[tuple, float] = {}            # wall time of each part's build (the bar rule)
+        self.wall: Callable[[], float] = time.time
 
     def clear(self) -> None:
         self.parts.clear()
         self.building.clear()
+        self.behind.clear()
+        self.walls.clear()
 
     async def get(self, key: tuple, fresh_s: float, build: Callable[[], Awaitable[Any]], clock: Callable[[], float]) -> tuple[Any, str]:
         held = self.parts.get(key)
         if held and clock() - held[0] < fresh_s:
             self.parts.move_to_end(key)
             return held[1], "memory"
+        if held and clock() - held[0] < SERVE_STALE_SECONDS and same_bar(key, self.walls.get(key, 0.0), self.wall()):
+            self.parts.move_to_end(key)
+            if key not in self.behind and key not in self.building:
+                task = asyncio.ensure_future(self._build(key, build, clock, held))
+                self.behind[key] = task
+                task.add_done_callback(lambda t, k=key: (self.behind.pop(k, None), t.cancelled() or t.exception()))
+            return held[1], "stale"
+        return await self._build(key, build, clock, held)
+
+    async def _build(self, key: tuple, build: Callable[[], Awaitable[Any]], clock: Callable[[], float],
+                      held) -> tuple[Any, str]:
         running = self.building.get(key)
         if running is not None:
             return await asyncio.shield(running), "shared"
@@ -70,6 +106,7 @@ class _Store:
         else:
             future.set_result(value)
             self.parts[key] = (clock(), value)
+            self.walls[key] = self.wall()
             self.parts.move_to_end(key)
             while len(self.parts) > MAX_ENTRIES:
                 self.parts.popitem(last=False)
