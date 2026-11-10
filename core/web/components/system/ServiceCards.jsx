@@ -99,7 +99,7 @@ export function serviceSectionCards({board, restarts, collection, reliability, n
   const memory = memoryLines(reliability.body);
   const services = board.body ? serviceCards(board.body).map(svc => ({
     id: svc.id, title: svc.title, urgency: urgencyOf(healthTone(svc.health)),
-    chip: <>{(() => { const panel = restartPanel(svc, restarts.body, {now, stateError: restarts.failed && !restarts.body});
+    chip: <>{(() => { const panel = svc.health === 'RESTING' ? null : restartPanel(svc, restarts.body, {now, stateError: restarts.failed && !restarts.body});
       return panel ? <RestartOpener title={svc.title} panel={panel} /> : null; })()}<Chip tone={healthTone(svc.health)}>{healthWord(svc.health)}</Chip></>,
     ...(String(svc.freshness?.state || '').toUpperCase() === 'STALE' ? {state: 'stale'} : {}),
     asOf: board.body.computed_at || null, staleAfterS: 120, body: <ServiceBody svc={svc} memory={memory[svc.id.replace(/^svc-/, '')]} />,
