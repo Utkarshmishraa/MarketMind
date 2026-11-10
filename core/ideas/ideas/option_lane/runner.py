@@ -17,6 +17,11 @@ config = none; owner 10 Nov 2026: the list is short because only the strongest p
 ``max_alerts_per_close`` and ``max_alerts_per_session``; past them the rest are REFUSED ``daily_list_full``. Only this
 lane's own alerts count
 (option_lane_log): the alerts on the owner's own positions (trades service) never pass through here.
+
+T-3291 regime router (owner 10 Nov 2026): with ``option_lane.qualification.by_regime`` NIFTY's regime is classified
+once a close (qualify.regime_of on NIFTY's closed 5-minute bars) and picks each trigger's rule; a regime set ``off``
+(downtrend) or an unknown regime is REFUSED with check ``regime``. Every qualification row of the lane log carries the
+regime, the classifier's inputs, the rule's name and version, the result and the refusal reason.
 """
 from __future__ import annotations
 
@@ -29,6 +34,7 @@ from datetime import date, datetime, timedelta
 import shared.session
 from ideas.clock import IST
 from ideas.ideas import my_strategies
+from ideas.ideas.bar_reads import five_minute_start
 from ideas.ideas.option_lane import check, contract as pick_contract, fire, qualify, record, watch
 from ideas.ideas.option_lane.types import LaneDeps, LaneResult
 from ideas.ideas.simulate import contract_payload
@@ -119,7 +125,7 @@ async def run_bar_close(at: datetime, deps: LaneDeps) -> list[LaneResult]:
         now = deps.clock()
         q = graded.get(trigger.trigger_id)
         if q is not None and not q.passed:
-            refused = check.Verdict(False, qualify.QUALIFICATION, True, q.words, {qualify.QUALIFICATION: q.facts})
+            refused = check.Verdict(False, q.failed, True, q.words, {qualify.QUALIFICATION: q.facts})
             decision = record.Decision(trigger, record.REFUSED, q.words, now, 0.0, contract=contract, verdict=refused,
                                        strategy=strategy)
         elif trigger.trigger_id in missed:   # first seen too long after its candle: shown, never a late alert
@@ -178,12 +184,14 @@ async def _qualify(deps: LaneDeps, triggers: list, day: date, qcfg: dict) -> dic
     for t in triggers:
         token = (t.signal or {}).get("token") or deps.index_tokens.get(t.root) or deps.tokens.get(t.root)
         token_of[t.trigger_id] = int(token) if token is not None else None
-    nifty = deps.index_tokens.get("NIFTY")   # the market component's index
+    nifty = deps.index_tokens.get("NIFTY")   # the market component's index and the router's classifier input
     tokens = sorted({tok for tok in [*token_of.values(), nifty] if tok is not None})
     warm_from = shared.session.fetch_start(day - timedelta(days=int(qcfg["warm_days"])))
     today = shared.session.fetch_start(day)
+    routing = qcfg.get("by_regime") is not None and bool(triggers)
+    five = [deps.bars(nifty, "5m", five_minute_start(day))] if routing and nifty is not None else []
     got = await asyncio.gather(*(deps.bars(tok, "15m", warm_from) for tok in tokens),
-                               *(deps.bars(tok, "1m", today) for tok in tokens), return_exceptions=True)
+                               *(deps.bars(tok, "1m", today) for tok in tokens), *five, return_exceptions=True)
     series = {}
     for i, tok in enumerate(tokens):
         warm, minutes = got[i], got[len(tokens) + i]
@@ -192,14 +200,29 @@ async def _qualify(deps: LaneDeps, triggers: list, day: date, qcfg: dict) -> dic
             continue
         series[tok] = my_strategies.series_of(warm or [], minutes or [], day)
     market = series.get(nifty) if nifty is not None else None
+    closes = {t.bar_close_at for t in triggers}   # a retried trigger keeps its first candle: its own close's regime
+    regimes: dict = {}
+    if routing:   # classified once per candle close, on NIFTY's 5-minute bars closed by that close
+        five_bars = got[-1] if five else None
+        if five_bars is None or isinstance(five_bars, BaseException):
+            _log.warning("option_lane_regime_bars_unreadable token=%s", nifty)
+            regimes = {c: ("unknown", {"why": "NIFTY 5-minute bars could not be read"}) for c in closes}
+        else:
+            regimes = {c: qualify.regime_of(five_bars, c) for c in closes}
     out = {}
     for t in triggers:
+        r, i = regimes.get(t.bar_close_at, (None, None))
+        rule, routed = qualify.route(qcfg, r, i)
+        if rule is None:
+            out[t.trigger_id] = qualify.refused_by_regime(r, routed)
+            continue
         bars = series.get(token_of[t.trigger_id])
         if not bars:
             out[t.trigger_id] = qualify.Qualification(False, 0.0, "Not alerted: the underlying's bars could not be read",
-                                                      {"agree": 0})
+                                                      {**routed, "agree": 0, "passed": False,
+                                                       "refusal": "the underlying's bars could not be read"})
             continue
-        out[t.trigger_id] = qualify.judge(t, bars, qcfg, market)
+        out[t.trigger_id] = qualify.judge(t, bars, rule, market, routed)
     return out
 
 

@@ -122,35 +122,72 @@ def intraday_regime(rows: Iterable[dict], five_minute: list) -> IntradayRegime:
     return IntradayRegime(pair for series in labels.values() for pair in series)
 
 
+def _candles(five_minute: list) -> list:
+    """NIFTY 5-minute bars (``ts`` = bar open, aware) as closed ideas.candles.Candle, oldest first."""
+    from ideas.candles import Candle
+    return [Candle(b.ts.astimezone(timezone.utc), (b.ts + timedelta(minutes=5)).astimezone(timezone.utc),
+                   b.open, b.high, b.low, b.close, int(b.volume or 0), True, "5m")
+            for b in sorted(five_minute, key=lambda b: b.ts)]
+
+
+def _classify(candles: list, index: int, warmup: int) -> tuple[str, dict] | None:
+    """The live classifier at ``candles[index]``'s close on the ``warmup`` candles ending there (that session's candles
+    for VWAP): (MarketRegime value, the inputs it read), None when no snapshot can be made. Reads nothing after it."""
+    from ideas.indicators import compute_snapshot
+    from ideas.ideas.regime import classify_regime
+    from ideas.ideas.series import IST
+    candle = candles[index]
+    day = candle.open_time.astimezone(IST).date()
+    prefix = candles[max(0, index + 1 - warmup):index + 1]
+    session = [c for c in prefix if c.open_time.astimezone(IST).date() == day]
+    tech = compute_snapshot(prefix, "NIFTY", session_candles=session)
+    if tech is None:
+        return None
+    regime = classify_regime(tech.close, tech.ema_20, tech.ema_50, tech.ema_200, tech.supertrend_direction,
+                             tech.supertrend_crossover, tech.rsi, tech.vwap, tech.atr, tech.atr_pct,
+                             timestamp=candle.close_time)
+    inputs = {"bar_close": candle.close_time.astimezone(IST).isoformat(), "candles": len(prefix), "close": tech.close,
+              "ema_20": tech.ema_20, "ema_50": tech.ema_50, "ema_200": tech.ema_200,
+              "supertrend_direction": tech.supertrend_direction, "supertrend_crossover": tech.supertrend_crossover,
+              "rsi": tech.rsi, "vwap": tech.vwap, "atr_pct": tech.atr_pct, "breadth": "INSUFFICIENT"}
+    return regime.regime.value, {k: (round(v, 2) if isinstance(v, float) else v) for k, v in inputs.items()}
+
+
 def intraday_regimes(sessions: list[date], five_minute: list, warmup: int = 260) -> dict[str, list[tuple[datetime, str]]]:
     """T-1354 replay: the live regime classifier (ideas.ideas.regime.classify_regime on ideas.indicators
     compute_snapshot of NIFTY 5-minute candles, as the live pass) at every completed 5-minute bar of ``sessions``, on
     ``five_minute`` (NIFTY 5-minute bars, T-2272: the backtest's own cache). {session: [(bar close time, MarketRegime
     value)]}. Breadth is not recorded in the cache, so it is INSUFFICIENT here (the live snapshot also used breadth):
     a REPLAY approximation."""
-    from ideas.candles import Candle
-    from ideas.indicators import compute_snapshot
-    from ideas.ideas.regime import classify_regime
     from ideas.ideas.series import IST
-    candles = [Candle(b.ts.astimezone(timezone.utc), (b.ts + timedelta(minutes=5)).astimezone(timezone.utc),
-                      b.open, b.high, b.low, b.close, int(b.volume), True, "5m")
-               for b in sorted(five_minute, key=lambda b: b.ts)]
+    candles = _candles(five_minute)
     wanted = {d.isoformat() for d in sessions}
     out: dict[str, list[tuple[datetime, str]]] = {d: [] for d in sorted(wanted)}
     for index, candle in enumerate(candles):
         day = candle.open_time.astimezone(IST).date().isoformat()
         if day not in wanted:
             continue
-        prefix = candles[max(0, index + 1 - warmup):index + 1]
-        session = [c for c in prefix if c.open_time.astimezone(IST).date().isoformat() == day]
-        tech = compute_snapshot(prefix, "NIFTY", session_candles=session)
-        if tech is None:
-            continue
-        regime = classify_regime(tech.close, tech.ema_20, tech.ema_50, tech.ema_200, tech.supertrend_direction,
-                                 tech.supertrend_crossover, tech.rsi, tech.vwap, tech.atr, tech.atr_pct,
-                                 timestamp=candle.close_time)
-        out[day].append((candle.close_time, regime.regime.value))
+        got = _classify(candles, index, warmup)
+        if got is not None:
+            out[day].append((candle.close_time, got[0]))
     return out
+
+
+def regime_at(five_minute: list, at: datetime, warmup: int = 260) -> tuple[str, dict]:
+    """T-3291 (owner 10 Nov 2026, the options lane's regime router): the gate label (TREND_UP / RANGE / TREND_DOWN /
+    unknown) at the last 5-minute bar CLOSED by ``at``, exactly as :func:`intraday_regimes` + :class:`IntradayRegime`
+    label that moment (one classifier, one computation): no bar closing after ``at`` is read. "unknown" with no closed
+    bar within LOOKBACK_DAYS or no snapshot. Returns (label, the classifier's inputs: the NIFTY values it read)."""
+    candles = [c for c in _candles(five_minute) if c.close_time <= at]
+    if not candles:
+        return "unknown", {"why": "no closed NIFTY 5-minute bar"}
+    if at - candles[-1].close_time > timedelta(days=LOOKBACK_DAYS):
+        return "unknown", {"why": f"the last closed NIFTY 5-minute bar is over {LOOKBACK_DAYS} days old"}
+    got = _classify(candles, len(candles) - 1, warmup)
+    if got is None:
+        return "unknown", {"why": "too few NIFTY 5-minute bars for the classifier"}
+    native, inputs = got
+    return live_canonical(native), {**inputs, "classifier": native}
 
 
 def scored(rows: Iterable[dict]) -> list[dict]:

@@ -5,7 +5,8 @@ Each ALERTED decision of a run's ``lane.jsonl`` is walked on its contract's 1-mi
 RecordedBars: the recorded bars, else those fetched after the session) from the first minute after the alert:
 
 * ``T1``: the first target reached before the stop (the alert's own T1);
-* ``STOP``: the stop reached first; a bar touching both counts as the stop (ideas.yaml ``ambiguous_bar_rule`` stop_first);
+* ``STOP``: the stop reached first; a bar touching both counts as the stop (ideas.yaml ``ambiguous_bar_rule`` stop_first),
+  flagged ``ambiguous`` with ``net_target_first``, the result had T1 come first (a report's sensitivity line);
 * ``TIME``: neither by the plan exit (lifecycle.plan_exit_time, else the session's last bar): out at that bar's close;
 * ``NO_BARS``: no bar of the contract after the alert (not counted in the win rate or R).
 
@@ -42,11 +43,17 @@ def walk(entry: float, stop: float, target: float | None, bars: list, start: dat
         return {"result": NO_BARS, "exit": None, "exit_at": None}
     for b in held:
         if b.low <= stop:
-            return {"result": STOP, "exit": float(stop), "exit_at": b.open_time.astimezone(IST).isoformat()}
+            # the same bar also reached T1: the order inside the minute is unknown; stop first (the conservative
+            # ambiguous_bar_rule), flagged so a report can price the target-first reading too
+            both = target is not None and b.high >= target
+            return {"result": STOP, "exit": float(stop), "exit_at": b.open_time.astimezone(IST).isoformat(),
+                    "ambiguous": both}
         if target is not None and b.high >= target:
-            return {"result": T1, "exit": float(target), "exit_at": b.open_time.astimezone(IST).isoformat()}
+            return {"result": T1, "exit": float(target), "exit_at": b.open_time.astimezone(IST).isoformat(),
+                    "ambiguous": False}
     last = held[-1]
-    return {"result": TIME, "exit": float(last.close), "exit_at": last.open_time.astimezone(IST).isoformat()}
+    return {"result": TIME, "exit": float(last.close), "exit_at": last.open_time.astimezone(IST).isoformat(),
+            "ambiguous": False}
 
 
 def score(row: dict, outcome: dict, lot: float | None, costs: dict) -> dict:
@@ -61,6 +68,11 @@ def score(row: dict, outcome: dict, lot: float | None, costs: dict) -> dict:
         charges = round_trip(entry, exit_price, lot, costs, "NFO", row.get("contract"))
         if charges is not None:
             out["net_per_lot"] = round((exit_price - entry) * lot - charges, 2)
+        out["net_target_first"] = out["net_per_lot"]   # the same unless a bar touched both (then: out at T1)
+        target = outcome.get("target")
+        if outcome.get("ambiguous") and target is not None:
+            charges = round_trip(entry, float(target), lot, costs, "NFO", row.get("contract"))
+            out["net_target_first"] = None if charges is None else round((float(target) - entry) * lot - charges, 2)
     return out
 
 
@@ -91,6 +103,7 @@ def run_outcomes(run_dir: Path, write: bool = False) -> list[dict]:
         walked = walk(float(row["entry"]), float(row["stop"]), float(target) if target is not None else None,
                       [c for c in bars.minute(row["contract"]) if c.open_time.astimezone(IST).date() == session],
                       start, exit_at)
+        walked["target"] = target
         lot = lots.get(row["contract"])
         out.append({"trigger_id": row.get("trigger_id"), "idea_id": row.get("idea_id"), "event_id": row.get("event_id"),
                     "symbol": row["symbol"], "side": row["side"], "family": row["family"], "source": row["source"],
