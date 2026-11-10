@@ -146,6 +146,16 @@ docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m jobs.cli run --
 # Tests: core/backtest/tests/test_t3187_minute_backfill.py, core/backtest/tests/test_t3187_session_backfill.py. Bid and ask quotes and expired contracts cannot be recovered from Kite history (the report says why, with the source).
 ```
 
+## Options lane regime parity and config hash (T-3291)
+
+```powershell
+# After a deploy: the live qualification config hash (the `version` every lane log row records); compare it with the
+# hash the replay report states. Prints `option_lane.qualification version=<12 hex> regime_bars=260 by_regime=on`:
+docker exec marketmind-prod-ideas sh -c "cd /opt/mia && python -m ideas.ideas.option_lane.config_hash"
+# The router, qualification and live/replay regime parity tests (same 260 closed NIFTY 5-minute bars both ways):
+wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider ideas/tests/test_t3291_regime_parity.py ideas/tests/test_t3291_regime_router.py ideas/tests/test_t3291_lane_qualification.py backtest/tests/test_t3291_lane_matrix.py backtest/tests/test_t2246_regime_report.py'
+```
+
 ## The confidence label (T-3200)
 
 ```powershell

@@ -29,7 +29,10 @@ with ``by_regime`` the rule is chosen by NIFTY's regime at the trigger close, fr
 classifier the qualification matrix split its 13 recorded days by). Each regime block overrides the rule keys of the
 base (``RULE_KEYS``); ``off`` = no lane alert in that regime (REFUSED, check ``regime``); an unknown regime (no closed
 bars, no snapshot, a label with no trend meaning) fails closed the same way. Without ``by_regime`` the single rule runs
-as before. Evidence: local-data/reviews/2026-11-10-qualification-matrix-BASELINE.md (SIMULATED, UNCALIBRATED).
+as before. Parity (owner 10 Nov 2026: "the same 260 closed 5-minute NIFTY bars as replay"): the classifier reads exactly
+the last ``regime_bars`` CLOSED NIFTY 5-minute bars at the trigger close through the replay's own preparation
+(backtest.core.regime_report.prepare + classifier_window); fewer is unknown, refused "fewer than N closed NIFTY 5-minute
+bars". The runner asks for the bars by count (runner.nifty_regime_bars). Evidence: local-data/reviews/2026-11-10-qualification-matrix-BASELINE.md (SIMULATED, UNCALIBRATED).
 """
 from __future__ import annotations
 
@@ -54,7 +57,8 @@ WORDS = {"adx": "ADX", "supertrend": "Supertrend", "breakout": "breakout", "ema"
          "edge": "graded edge", "market": "NIFTY"}
 _NUMBERS = {"timeframe_minutes": (1, 60), "min_agree": (0, len(COMPONENTS)), "adx_period": (2, 50), "adx_min": (0, 100),
             "supertrend_period": (2, 50), "supertrend_multiplier": (0.5, 10), "ema_fast": (2, 100), "ema_slow": (3, 200),
-            "fisher_period": (2, 50), "opening_range_minutes": (1, 120), "warm_days": (1, 60)}
+            "fisher_period": (2, 50), "opening_range_minutes": (1, 120), "warm_days": (1, 60),
+            "regime_bars": (50, 2000)}
 
 
 class QualifyConfigError(ValueError):
@@ -136,14 +140,21 @@ def rule_words(cfg: dict) -> str:
     return words + (f", {', '.join(cfg['required'])} required" if cfg.get("required") else "")
 
 
-def regime_of(five_minute: Sequence, at: datetime) -> tuple[str, dict]:
+def regime_of(five_minute: Sequence, at: datetime, bars: int) -> tuple[str, dict]:
     """NIFTY's regime at ``at`` in the owner's words (uptrend / downtrend / sideways / unknown) and the classifier's
-    inputs, from NIFTY's 5-minute bars CLOSED by ``at`` (backtest.core.regime_report.regime_at: the one classifier)."""
+    inputs, from exactly the last ``bars`` (``regime_bars``) NIFTY 5-minute bars CLOSED by ``at``
+    (backtest.core.regime_report.regime_at: the replay's own preparation and classifier); fewer is unknown."""
     from backtest.core.regime_report import regime_at
     if not five_minute:
         return "unknown", {"why": "no NIFTY 5-minute bars"}
-    label, inputs = regime_at(list(five_minute), at)
+    label, inputs = regime_at(list(five_minute), at, bars)
     return REGIME_WORDS.get(label, "unknown"), {**inputs, "label": label}
+
+
+def closed_bars(five_minute: Sequence, at: datetime) -> int:
+    """How many of ``five_minute`` (one bar per open) are CLOSED by ``at``: the runner's count while it walks back."""
+    from backtest.core.regime_report import prepare
+    return sum(1 for c in prepare(list(five_minute)) if c.close_time <= at)
 
 
 def route(cfg: dict, regime: str | None, inputs: dict | None) -> tuple[dict | None, dict]:
@@ -164,6 +175,8 @@ def refused_by_regime(regime: str, facts: dict) -> "Qualification":
         why = OFF_WORDS[regime]
     elif regime in REGIMES:
         why = f"NIFTY {regime}: this regime has no lane rule"
+    elif (facts.get("classifier_inputs") or {}).get("closed_bars") is not None:
+        why = facts["classifier_inputs"]["why"]   # "fewer than 260 closed NIFTY 5-minute bars" (counted)
     else:
         why = "NIFTY's regime is unknown (no closed 5-minute bars to classify): no lane alert"
     return Qualification(False, 0.0, f"Not alerted: {why}", {**facts, "agree": 0, "passed": False, "refusal": why},

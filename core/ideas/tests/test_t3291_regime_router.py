@@ -96,15 +96,15 @@ def test_without_by_regime_the_single_rule_runs_and_a_bad_block_fails_closed():
 def test_the_regime_reads_only_5_minute_bars_closed_at_the_trigger():
     at = OPENED + timedelta(minutes=62)            # inside the 10:15 bar: the last closed one closes 10:15
     up = _five(4.0)
-    label, inputs = qualify.regime_of(up, at)
+    label, inputs = qualify.regime_of(up, at, 260)
     assert label == "uptrend" and inputs["label"] == "TREND_UP" and inputs["candles"] == 260
     assert inputs["bar_close"] == (OPENED + timedelta(minutes=60)).isoformat()
     assert {"close", "ema_20", "ema_50", "ema_200", "supertrend_direction", "rsi", "classifier"} <= set(inputs)
     crashed = [b if b.ts + timedelta(minutes=5) <= at else Bar(b.ts, b.open, b.open, 1.0, 2.0, 0) for b in up]
-    assert crashed != up and qualify.regime_of(crashed, at) == (label, inputs)   # later bars changed: same decision
-    assert qualify.regime_of(_five(-4.0), at)[0] == "downtrend"
-    assert qualify.regime_of([], at) == ("unknown", {"why": "no NIFTY 5-minute bars"})
-    assert qualify.regime_of(up, OPENED - timedelta(days=30))[0] == "unknown"   # nothing closed by then
+    assert crashed != up and qualify.regime_of(crashed, at, 260) == (label, inputs)   # later bars changed: same decision
+    assert qualify.regime_of(_five(-4.0), at, 260)[0] == "downtrend"
+    assert qualify.regime_of([], at, 260) == ("unknown", {"why": "no NIFTY 5-minute bars"})
+    assert qualify.regime_of(up, OPENED - timedelta(days=30), 260)[0] == "unknown"   # nothing closed by then
 
 
 # ---------------------------------------------------------------------------------------------------- the runner
@@ -180,7 +180,7 @@ def test_an_uptrend_judges_with_the_uptrend_rule_and_logs_why(store, judged):
 
 
 def test_a_sideways_market_judges_with_the_fisher_rule(store, judged, monkeypatch):
-    monkeypatch.setattr(qualify, "regime_of", lambda five, at: ("sideways", {"label": "RANGE"}))
+    monkeypatch.setattr(qualify, "regime_of", lambda five, at, bars: ("sideways", {"label": "RANGE"}))
     (result,), _ = _run(store, _five(0.0), judged)
     assert result.state == "ALERTED" and "fisher" in judged[-1]["components"] and judged[-1]["min_agree"] == 4
 

@@ -38,8 +38,9 @@ CSV_FIELDS = ("session", "bar_close_at", "fired_at", "symbol", "side", "family",
 WORDS = {"TREND_UP": "uptrend", "TREND_DOWN": "downtrend", "RANGE": "sideways", "unknown": "unknown"}
 REGIMES = ("uptrend", "downtrend", "sideways")
 REGIME_BASIS = ("trigger regime: the live classifier ideas.ideas.regime.classify_regime on NIFTY 50 5-minute candles "
-                "(resampled from the backtest cache's 1-minute bars, backtest.core.data.resample) at the last 5-minute "
-                "bar closed by the trigger candle's close, through backtest.core.regime_report.intraday_regimes (the "
+                "(resampled from the backtest cache's 1-minute bars, backtest.core.data.resample) on exactly the last "
+                "regime_bars (config/ideas.yaml, 260) 5-minute bars closed by the trigger candle's close (fewer = "
+                "unknown), through backtest.core.regime_report.intraday_regimes, the live lane's own preparation (the "
                 "backtest's by-market-trend split; breadth not recorded: a REPLAY approximation), mapped TREND_UP = "
                 "uptrend, TREND_DOWN = downtrend, RANGE = sideways, anything else unknown. Day regime: the gate's "
                 "regime_daily nifty_trend (NIFTY daily trend as of the previous close, backtest.selection.regime)")
@@ -53,12 +54,15 @@ def label_regimes(rows: list[dict], data_dir: Path):
     from backtest.core.data import Cache, resample
     from backtest.core.gate_store import GateStore
     from backtest.core.regime_report import IntradayRegime, intraday_regimes
+    from ideas.ideas.option_lane import qualify
+    from ideas.ideas.params import load_params
+    bars = int(qualify.settings(load_params())["regime_bars"])   # the live lane's own count (one source)
     config = load_config()
     cache = Cache(Path(data_dir), config)
     five = resample(cache.bars("minute", (config.get("stats") or {}).get("regime_benchmark", "NIFTY 50")), 5)
     days = sorted({date.fromisoformat(r["session"]) for r in rows})
     wanted = sorted({d - timedelta(days=k) for d in days for k in range(5)})
-    labels = intraday_regimes(wanted, five_minute=five)
+    labels = intraday_regimes(wanted, five_minute=five, warmup=bars)
     at = IntradayRegime(pair for series in labels.values() for pair in series)
     store = GateStore(Path(data_dir) / "backtest" / "gate.sqlite3", read_only=True)
     daily = {d.isoformat(): (store.regime(d.isoformat()) or {}).get("nifty_trend") or "unknown" for d in days}
