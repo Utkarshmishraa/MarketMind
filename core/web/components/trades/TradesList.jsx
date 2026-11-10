@@ -6,6 +6,7 @@
 import {SideNav, sideActive} from '@/components/ui/SideNav';
 import SideSection from '@/components/ui/SideSection';
 import {useFold} from '@/components/ui/use-viewer-prefs';
+import {newestTime} from '@/lib/ui-core/viewer-prefs.js';
 import {rowsOf} from '@/lib/trades-view';
 import Help, {Word} from './Help';
 import {eventName} from '@/lib/personal-trades';
@@ -61,9 +62,10 @@ export function ClosedRow({row, now, selected, onSelect}) {
   </div>;
 }
 
-function Fold({id, title, count, children}) {
+// the old Trades sections: folded, a section still says its count and its newest trade's time
+function Fold({id, title, count, newest = null, children}) {
   const [open, toggle] = useFold('trades', id, true);
-  return <SideSection title={title} open={open} onToggle={toggle} count={count} rowsId={`${id}-rows`} testid={id}>{children}</SideSection>;
+  return <SideSection title={title} open={open} onToggle={toggle} count={count} newest={newest} rowsId={`${id}-rows`} testid={id}>{children}</SideSection>;
 }
 
 export default function TradesList({view, error = '', now, selectedId, onSelect, onSync, syncing, syncMsg}) {
@@ -86,12 +88,12 @@ export default function TradesList({view, error = '', now, selectedId, onSelect,
     {syncMsg ? <p className="ui-state" role="status">{syncMsg}</p> : null}
     {/* T-2604: until the one view lands the loading line holds the phone's screen, so the arriving list moves nothing in view */}
     {!view ? (error ? null : <p className={`ui-state ${styles.listLoading}`} aria-busy="true" data-testid="part-loading">Reading your trades…</p>) : <>
-    <Fold id="trades-open" title="Open" count={open.length}>
+    <Fold id="trades-open" title="Open" count={open.length} newest={newestTime(open.map(r => r.opened_at))}>
       <PartState part={parts.open} what="your open positions" />
       {open.map(r => <OpenRow key={r.id} row={r} now={now} selected={selectedId === r.id} onSelect={onSelect} />)}
       {parts.open?.state === 'ok' && !open.length ? <p className="ui-state" data-testid="no-open">No open position</p> : null}
     </Fold>
-    <Fold id="trades-closed" title="Closed · last 30 days" count={closed.length}>
+    <Fold id="trades-closed" title="Closed · last 30 days" count={closed.length} newest={newestTime(closed.map(r => r.exit_at))}>
       <PartState part={parts.closed} what="your closed trades" />
       {closed.map(r => <ClosedRow key={r.id} row={r} now={now} selected={selectedId === r.id} onSelect={onSelect} />)}
       {parts.closed?.state === 'ok' && !closed.length ? <p className="ui-state" data-testid="no-closed">No trade closed in 30 days</p> : null}

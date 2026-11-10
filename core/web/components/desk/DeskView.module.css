@@ -11,16 +11,17 @@
 .rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .item { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .line { display: flex; align-items: flex-start; gap: 4px; min-width: 0; }
-.row { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "label status" "nums nums";
-  gap: 2px 6px; min-width: 0; padding: 6px 8px; text-align: left; background: var(--panel); color: var(--text);
-  border: 1px solid var(--line); border-radius: var(--radius); font: inherit; font-size: var(--f12); cursor: pointer; }
+.row { flex: 1; display: grid; grid-template-columns: 10px minmax(0, 1fr); grid-template-areas: "g label" "g nums" "g chips";
+  gap: 1px 6px; min-width: 0; min-height: var(--row-card); padding: 6px 8px; text-align: left; background: var(--panel); color: var(--text);
+  border: 1px solid var(--line); border-radius: var(--radius); font: inherit; font-size: var(--f12); cursor: pointer; }   /* the old Desk row card */
 .row:focus-visible, .help:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.glyph { grid-area: g; width: 8px; height: 8px; border-radius: 50%; margin-top: 4px; background: var(--info); }
+.glyph[data-tone="act"], .glyph[data-tone="warn"] { background: var(--act); }
+.glyph[data-tone="crit"] { background: var(--crit); }
 .label { grid-area: label; font-size: var(--f14); font-weight: 600; min-width: 0; overflow-wrap: break-word; }
 .numbers { grid-area: nums; color: var(--muted); font-variant-numeric: tabular-nums; overflow-wrap: break-word; }
-.status { grid-area: status; align-self: start; font-weight: 700; white-space: nowrap; color: var(--info); }
-.status[data-tone="act"] { color: var(--act); }
-.status[data-tone="crit"] { color: var(--crit); }
-.status[data-tone="warn"] { color: var(--act); }
+.chips { grid-area: chips; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.stopLine { font-size: var(--f12); font-weight: 600; color: var(--crit); }
 .help { flex: none; align-self: flex-start; min-width: 28px; padding: 2px 6px; background: transparent; color: var(--muted); border: 1px solid var(--line);
   border-radius: var(--radius); font: inherit; font-weight: 700; line-height: 1.4; cursor: pointer; }
 .why { margin: 0; padding: 4px 8px; font-size: var(--f12); color: var(--text); background: var(--panel); border-radius: var(--radius); }

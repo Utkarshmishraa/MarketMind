@@ -121,7 +121,7 @@ describe('more information in fewer words (owner 9 Nov 2026)', () => {
     expect(page()).toContain('title="Hold; move the stop to 105.00 to keep gains"');
   });
   it('the last 30 days in one row of numbers, the type tables folded', () => {
-    const html = page();
+    const html = page(VIEW, {tab: 'history'});   // owner 10 Nov 2026: the last 30 days are on History
     const row = text(html.slice(html.indexOf('data-testid="results-row"'), html.indexOf('data-testid="results-types"')));
     for (const part of ['Trades 5', 'Win 75%', 'Net +₹11,749.00', 'Best +₹9,999.00', 'Worst −₹500.00', 'Average hold 30 min']) expect(row).toContain(part);
     const types = text(html.slice(html.indexOf('data-testid="results-types"')));

@@ -17,8 +17,10 @@
   ]);
   const SESSION_PHASES = new Set(['opening', 'live', 'last']);
   // 'start' = offer now (outside the session, not seen); 'chip' = wait as a button; 'none' = seen this version
+  // Owner 10 Nov 2026 (the tour popped up by itself after the rebuild changed its version): a viewer who has seen ANY
+  // version of the tour is never shown it by itself again; it stays one press away on the ? sheet.
   function decide({seenVersion, phaseId}) {
-    if (seenVersion === VERSION) return 'none';
+    if (seenVersion) return 'none';
     if (!phaseId || phaseId === 'unknown' || SESSION_PHASES.has(phaseId)) return 'chip';
     return 'start';
   }

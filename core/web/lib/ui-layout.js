@@ -16,6 +16,11 @@ export const LAYOUT = deepFreeze({
   "kpiMax": 6,
   "glanceWords": 6,
   "cardMinW": 250,
+  "alerts": {
+    "_about": "Owner 10 Nov 2026 ('make sure the window is not flooded with alerts'; 9 Nov peak: 67 alerts in one minute, 33 new ideas and 34 ready). boxVisible: the most rows the Alert box shows at once (every critical row always; the rest behind 'Show N more'); notifyMax: the most Chrome notifications one read pops, the others share one summary notice. Repeats of one contract fold into one row with a count. Rules: components/alerts-global/alert-box.js visibleRows, chrome-notify.js chromePlan.",
+    "boxVisible": 5,
+    "notifyMax": 3
+  },
   "touchTarget": 44,
   "header": {
     "_about": "owner 22 Oct 19:05: the IST clock stays in the header and nothing from the footer is lost",

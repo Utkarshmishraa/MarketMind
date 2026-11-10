@@ -628,14 +628,14 @@ describe('T-2507 the phase card (design 8.2 / 8.6)', () => {
     const v = phaseCardView(at('18:00:00'), { ...plan, evening_recap: { ...plan.evening_recap, visible: true } });
     expect(v.title).toBe('Evening recap');
     expect(v.links.map(l => [l.text, l.href])).toEqual([['Ideas today ›', '/orchestrator?review=today'],
-      ['Add evening notes ›', '/personal-trades#evening-notes']]);
+      ['Add evening notes ›', '/personal-trades?tab=history#evening-notes']]);
     const t = text(withPlan('18:00:00', { evening_recap: { ...plan.evening_recap, visible: true } }).html);
     expect(t).not.toMatch(/\bHits\b|\bStops\b|Total R|Biggest mover|\+1\.25 R/);
   });
   it('weekend: the last session, this week\'s result and the evening notes as links', () => {
     const v = phaseCardView(phaseAt(config, ist('2026-10-17', '10:00:00')), plan);
     expect(v).toMatchObject({ title: 'Last session', lines: ['Last session: Fri 16 Oct'] });
-    expect(v.links.map(l => l.href)).toEqual(['/orchestrator?review=today', '/personal-trades', '/personal-trades#evening-notes']);
+    expect(v.links.map(l => l.href)).toEqual(['/orchestrator?review=today', '/personal-trades', '/personal-trades?tab=history#evening-notes']);
   });
 });
 

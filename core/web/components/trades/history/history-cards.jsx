@@ -19,9 +19,9 @@ import {ANALYTICS_PATH, DEFAULT_PERIOD, PERIODS, coverageLine, periodPerf} from 
 import styles from './History.module.css';
 
 /** The chosen period and its analytics read (kept a minute per period). */
-export function useTradesHistory() {
+export function useTradesHistory(active = true) {   // read only while History shows (owner 10 Nov 2026)
   const [period, setPeriod] = useState(DEFAULT_PERIOD);
-  const q = useQuery({queryKey: ['trades', 'analytics', period], retry: false, refetchOnWindowFocus: false, staleTime: 60_000,
+  const q = useQuery({queryKey: ['trades', 'analytics', period], enabled: active, retry: false, refetchOnWindowFocus: false, staleTime: 60_000,
     queryFn: () => getJson(`${trackerBaseUrl()}${ANALYTICS_PATH(period)}`, {maxAgeMs: 30_000})});
   return {period, setPeriod, data: q.data ?? null, error: q.error ? q.error.message || 'no answer' : '', at: q.dataUpdatedAt || null,
     retry: () => q.refetch()};

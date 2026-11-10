@@ -43,7 +43,7 @@ describe('the Desk view model', () => {
   it('keeps the served ranking in three bands: act now, watch, info', () => {
     const s = deskSections(BODY);
     expect(s.map(b => [b.id, b.title, b.rows.map(r => r.key)])).toEqual([
-      ['act', 'Act now', ['idea:O1', 'idea:O2', 'position:P1']], ['watch', 'Watch', ['idea:W1']], ['info', 'Info', ['idea:H1']]]);
+      ['act', 'Act now', ['idea:O1', 'idea:O2']], ['watch', 'Watch', ['idea:W1']], ['info', 'Info', ['idea:H1']]]);
     expect(deskSections(null).every(b => b.rows.length === 0)).toBe(true);
   });
   it('says which part could not be read, with its reason, never an empty list', () => {
@@ -69,13 +69,12 @@ describe('the Desk page', () => {
     const html = page({body: BODY});
     const t = text(html);
     expect(t.indexOf('Buy NIFTY NOV 25300 CE')).toBeLessThan(t.indexOf('Buy TATAMOTORS'));
-    expect(t.indexOf('Buy TATAMOTORS')).toBeLessThan(t.indexOf('NIFTY NOV 25000 PE'));
-    expect(t.indexOf('NIFTY NOV 25000 PE')).toBeLessThan(t.indexOf('Buy INFY'));
+    expect(t.indexOf('Buy TATAMOTORS')).toBeLessThan(t.indexOf('Buy INFY'));
     expect([...html.matchAll(/data-testid="desk-row-status"[^>]*>([^<]*)</g)].map(m => m[1]))
-      .toEqual(['Ready', 'Ready', 'At stop', 'Watch']);   // info is folded at first
+      .toEqual(['Ready', 'Ready', 'Watch']);   // info is folded at first; a held position is not a row
     expect(t).toContain('Entry 120.50 · Stop 101.25 · T1 140.00 · OI 1,520 lots · Spread 0.8% · 5 min');
     expect(html).toContain('aria-label="Why: Buy NIFTY NOV 25300 CE (SIMULATED)"');
-    expect(t).not.toContain('Proven family');   // behind the ? until asked
+    expect(html).not.toContain('data-testid="desk-row-why"');   // the row's reason is behind its ? until asked (the open case shows it)
     expect(t).toContain('Your positions could not be read: Tracker did not answer');
     expect(t).toContain('2 setups today, 1 ready.');
   });
@@ -140,7 +139,7 @@ describe('the one left-menu section shared by the Desk, Trades and Charts', () =
     const open = render(<SideSection title="Act now" open onToggle={() => {}} count={2} testid="s" rowsId="s-rows"><p>row</p></SideSection>);
     expect(open).toContain('role="group"');
     expect(open).toContain('aria-label="Act now"');
-    expect(open).toContain('<div id="s-rows"><p>row</p></div>');
+    expect(open).toContain('<div id="s-rows" class="ui-side-rows"><p>row</p></div>');
     expect(open).not.toContain('data-folded');
     const folded = render(<SideSection title="Info" open={false} onToggle={() => {}} count={3} testid="s"><p>row</p></SideSection>);
     expect(folded).toContain('data-folded="true"');

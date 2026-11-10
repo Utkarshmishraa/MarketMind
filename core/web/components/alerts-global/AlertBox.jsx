@@ -13,7 +13,8 @@ import Link from 'next/link';
 import {istClock as hm, timestampAge} from '@/lib/ist-format';   // R11-26: the one IST clock (24-hour HH:MM)
 import {lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {sameData} from '@/lib/ui-core/same-data.js';
-import {alertBox, checkedView} from './alert-box';
+import {alertBox, checkedView, membersOf, visibleRows} from './alert-box';
+import {LAYOUT} from '@/lib/ui-layout.js';
 import {ACKED_KEY, activeSnoozes, alertsPollMs, canAcknowledge, canDismiss, canSnooze, clearAllPlan, readDaySet,
   readReceipts, snoozeChoices} from './model';
 import {useShellSession} from '@/lib/shell-session';
@@ -71,7 +72,7 @@ function ItemView({item, now, readOnly, onSeen, onSnooze, onDismiss, choices = [
   const dismissable = onDismiss && canDismiss(item, readOnly);
   return (
     <li className={styles.item} data-tier={item.tier} data-alert={item.id} data-event={item.event}>
-      <div className={styles.itemHead}><b>{item.word}</b><span title={item.at ? timestampAge(item.at, now).title || undefined : undefined}>{item.at ? `${hm(item.at)} · ${ago(item.at, now)}` : ''}</span></div>
+      <div className={styles.itemHead}><b>{item.word}{item.count > 1 ? <small data-testid="alert-repeat-count">{` ×${item.count}`}</small> : null}</b><span title={item.at ? timestampAge(item.at, now).title || undefined : undefined}>{item.at ? `${hm(item.at)} · ${ago(item.at, now)}` : ''}</span></div>
       {item.contract ? <div className={styles.contract}>{item.quick ? <ContractLink contract={item.quick} data-testid="alert-quick-view">{item.contract}</ContractLink> : item.contract}</div> : null}
       <div className={styles.line}>{item.line}</div>
       {item.levels ? <div className={styles.line} data-testid="alert-levels">{item.levels}</div> : null}
@@ -150,7 +151,12 @@ export default function AlertBox({readOnly, onAck, onSnooze = null, onDismiss = 
       isDismissed: (id) => dismissed.has(id)});
     // version: re-read the local acknowledgements after a Seen click
   }, [feed, now, version]);
-  const seen = useCallback((item) => { onAck?.(item); setVersion((v) => v + 1); }, [onAck]);
+  // owner 10 Nov 2026: a folded row stands for all its repeats; Seen, Snooze and Dismiss act on every one of them
+  const seen = useCallback((item) => { membersOf([item]).forEach((m) => onAck?.(m)); setVersion((v) => v + 1); }, [onAck]);
+  const snoozeAll = useMemo(() => (onSnooze ? (item, minutes) => Promise.all(membersOf([item]).map((m) => onSnooze(m, minutes))) : null), [onSnooze]);
+  const dismissAll = useMemo(() => (onDismiss ? (items) => onDismiss(membersOf(items)) : null), [onDismiss]);
+  const [more, setMore] = useState(false);
+  const live = visibleRows(box?.items || [], LAYOUT.alerts.boxVisible, more);
   const choices = now === null ? [] : snoozeChoices(feed.acks, now);
   const session = useShellSession();
   const checked = checkedView(feed.at, now, alertsPollMs(false, session));   // off-market polls are minutes apart: no false amber
@@ -184,12 +190,14 @@ export default function AlertBox({readOnly, onAck, onSnooze = null, onDismiss = 
       </div>
       {/* a blocked sound is shown by the sound button itself ("Enable sound", amber): no extra line that would move the list */}
       <ol className={styles.list} data-testid="alert-list">
-        {(box?.items || []).map((item) => <AlertRow key={item.id} item={item} now={now} readOnly={readOnly} onSeen={seen}
-          onSnooze={onSnooze} onDismiss={onDismiss} choices={choices} />)}
+        {live.shown.map((item) => <AlertRow key={item.id} item={item} now={now} readOnly={readOnly} onSeen={seen}
+          onSnooze={snoozeAll} onDismiss={dismissAll} choices={choices} />)}
         {box && !box.items.length ? <li className={styles.empty}>{box.state === 'unreadable' ? 'Alerts not readable yet.' : `${NO_ACTIVE_ALERTS}.`}</li> : null}
       </ol>
-      {box?.items.length ? <div className={styles.actions} data-testid="alert-list-actions"><span />
-        <ClearAll items={box.items} readOnly={readOnly} onDismiss={onDismiss} section="live" /></div> : null}
+      {box?.items.length ? <div className={styles.actions} data-testid="alert-list-actions">
+        {live.hidden || more ? <button type="button" className={`${styles.btn} ui-plain`} aria-expanded={more} data-testid="alert-show-more"
+          onClick={() => setMore((m) => !m)}>{more ? 'Show fewer' : `Show ${live.hidden} more`}</button> : <span />}
+        <ClearAll items={box.items} readOnly={readOnly} onDismiss={dismissAll} section="live" /></div> : null}
       {/* T-1298 / T-1895: the last sound's line sits UNDER the list: above it, the first gesture (which unlocks audio and
           plays the waiting sound) inserted it between mousedown and mouseup, so the list moved and the Seen / contract click
           was lost */}
@@ -200,18 +208,18 @@ export default function AlertBox({readOnly, onAck, onSnooze = null, onDismiss = 
       <div className={styles.folds}>
         <button type="button" className="ui-plain" aria-expanded={fold.seen} onClick={() => setFold((f) => ({...f, seen: !f.seen}))} data-fold="seen">
           {fold.seen ? '▾' : '▸'} Seen today ({box?.seen.length ?? 0})</button>
-        {fold.seen ? <><ol className={styles.list}>{box.seen.map((item) => <AlertRow key={item.id} item={item} now={now} readOnly={readOnly} onDismiss={onDismiss} />)}</ol>
-          <ClearAll items={box.seen} readOnly={readOnly} onDismiss={onDismiss} section="seen" /></> : null}
+        {fold.seen ? <><ol className={styles.list}>{box.seen.map((item) => <AlertRow key={item.id} item={item} now={now} readOnly={readOnly} onDismiss={dismissAll} />)}</ol>
+          <ClearAll items={box.seen} readOnly={readOnly} onDismiss={dismissAll} section="seen" /></> : null}
         <button type="button" className="ui-plain" aria-expanded={fold.info} onClick={() => setFold((f) => ({...f, info: !f.info}))} data-fold="info">
           {fold.info ? '▾' : '▸'} Information ({box?.info.length ?? 0})</button>
         {fold.info ? <><ol className={styles.list}>{box.info.map((item) => <AlertRow key={item.id} item={item} now={now} readOnly={readOnly}
-          onSnooze={onSnooze} onDismiss={onDismiss} choices={choices} />)}</ol>
-          <ClearAll items={box.info} readOnly={readOnly} onDismiss={onDismiss} section="info" /></> : null}
+          onSnooze={snoozeAll} onDismiss={dismissAll} choices={choices} />)}</ol>
+          <ClearAll items={box.info} readOnly={readOnly} onDismiss={dismissAll} section="info" /></> : null}
         {/* T-2037: snoozed alerts wait here and come back to the list when the snooze ends */}
         {box?.snoozed.length ? <button type="button" className="ui-plain" aria-expanded={fold.snoozed} onClick={() => setFold((f) => ({...f, snoozed: !f.snoozed}))} data-fold="snoozed">
           {fold.snoozed ? '▾' : '▸'} Snoozed ({box.snoozed.length})</button> : null}
-        {fold.snoozed && box?.snoozed.length ? <><ol className={styles.list}>{box.snoozed.map((item) => <AlertRow key={item.id} item={item} now={now} readOnly={readOnly} onDismiss={onDismiss} />)}</ol>
-          <ClearAll items={box.snoozed} readOnly={readOnly} onDismiss={onDismiss} section="snoozed" /></> : null}
+        {fold.snoozed && box?.snoozed.length ? <><ol className={styles.list}>{box.snoozed.map((item) => <AlertRow key={item.id} item={item} now={now} readOnly={readOnly} onDismiss={dismissAll} />)}</ol>
+          <ClearAll items={box.snoozed} readOnly={readOnly} onDismiss={dismissAll} section="snoozed" /></> : null}
         <details data-testid="sound-history">
           <summary>Sounds today ({todaysSounds.length})</summary>
           {todaysSounds.length ? <ol className={styles.list}>{todaysSounds.map(sound => <li key={sound.id} className={styles.item} data-sound-entry={sound.sound}>
