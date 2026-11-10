@@ -34,6 +34,8 @@ def test_a_rule_counts_agreements_and_its_musts():
     flat_day = {**row, "nifty_move": 0.1}
     assert adaptive.adapt(flat_day) == (25, 3) and adaptive.passes(flat_day)   # ADX 25 still clears 25
     assert not adaptive.passes({**flat_day, "adx": 22.0})
+    skip = next(r for r in lm.grid() if r.name == "regime: 3 of 4, ADX 20, no alert in a NIFTY downtrend")
+    assert skip.passes({**row, "regime": "uptrend"}) and not skip.passes({**row, "regime": "downtrend"})
 
 
 def test_stats_drawdown_streak_profit_factor_and_empty_days():
@@ -52,6 +54,22 @@ def test_the_grid_holds_every_setting_tried_and_the_live_rule():
     assert "3 of 4, ADX 20" in names and "4 of 4, ADX 40, DI gap 20, ADX must" in names
     assert len([n for n in names if n.startswith(("3 of 4", "4 of 4"))]) >= 80
     assert any("Fisher" in n for n in names) and any("Supertrend" in n for n in names)
+
+
+def test_the_switching_rule_takes_each_regimes_best_and_nothing_where_every_rule_loses(monkeypatch):
+    monkeypatch.setattr(lm, "MIN_REGIME_ALERTS", 1)
+    strong, weak = lm.Rule("strong", min_agree=4, adx_min=30), lm.Rule("weak", min_agree=4, adx_min=20)
+    rows = [{**_row(adx=35.0, breakout=True, ema=True, net=900.0), "regime": "uptrend"},
+            {**_row(adx=25.0, breakout=True, ema=True, net=-500.0, t="11:00"), "regime": "uptrend"},
+            {**_row(adx=25.0, breakout=True, ema=True, net=300.0, t="12:00"), "regime": "sideways"},
+            {**_row(adx=35.0, breakout=True, ema=True, net=-800.0, t="13:00"), "regime": "downtrend"}]
+    days = ["2026-10-27"]
+    assert lm.best([strong, weak], rows, days, "uptrend") is strong
+    assert lm.best([strong, weak], rows, days, "sideways") is weak
+    assert lm.best([strong, weak], rows, days, "downtrend") is None             # both lose: take nothing
+    sw, single = lm.switch([strong, weak], rows, days, "test")
+    assert single is strong and [sw.passes(r) for r in rows] == [True, False, True, False]
+    assert "downtrend: take nothing" in sw.name
 
 
 def test_lane_check_passes_run_day_overrides_through():

@@ -26,7 +26,40 @@ LABEL = ("SIMULATED: replay of recorded days, outcomes on recorded or after-sess
          "same-day judge")
 CSV_FIELDS = ("session", "bar_close_at", "fired_at", "symbol", "side", "family", "source", "contract", "lot_size",
               "entry", "stop", "t1", "result", "exit", "r", "net_per_lot", "adx", "plus_di", "minus_di", "di_gap",
-              "adx_side", "supertrend", "breakout", "ema", "fisher", "edge", "market", "nifty_move")
+              "adx_side", "supertrend", "breakout", "ema", "fisher", "edge", "market", "nifty_move", "regime",
+              "day_regime")
+# NIFTY's regime in the owner's words (owner 10 Nov 2026: uptrend, downtrend or sideways), from the gate vocabulary
+WORDS = {"TREND_UP": "uptrend", "TREND_DOWN": "downtrend", "RANGE": "sideways", "unknown": "unknown"}
+REGIMES = ("uptrend", "downtrend", "sideways")
+REGIME_BASIS = ("trigger regime: the live classifier ideas.ideas.regime.classify_regime on NIFTY 50 5-minute candles "
+                "(resampled from the backtest cache's 1-minute bars, backtest.core.data.resample) at the last 5-minute "
+                "bar closed by the trigger candle's close, through backtest.core.regime_report.intraday_regimes (the "
+                "backtest's by-market-trend split; breadth not recorded: a REPLAY approximation), mapped TREND_UP = "
+                "uptrend, TREND_DOWN = downtrend, RANGE = sideways, anything else unknown. Day regime: the gate's "
+                "regime_daily nifty_trend (NIFTY daily trend as of the previous close, backtest.selection.regime)")
+
+
+def label_regimes(rows: list[dict], data_dir: Path):
+    """Put ``regime`` (at the trigger close, no look-ahead) and ``day_regime`` (as of the previous close) on each row;
+    returns the classifier ({"entry_at": iso} -> gate label) for other moments of those days."""
+    from datetime import date, timedelta
+    from backtest.core import load_config
+    from backtest.core.data import Cache, resample
+    from backtest.core.gate_store import GateStore
+    from backtest.core.regime_report import IntradayRegime, intraday_regimes
+    config = load_config()
+    cache = Cache(Path(data_dir), config)
+    five = resample(cache.bars("minute", (config.get("stats") or {}).get("regime_benchmark", "NIFTY 50")), 5)
+    days = sorted({date.fromisoformat(r["session"]) for r in rows})
+    wanted = sorted({d - timedelta(days=k) for d in days for k in range(5)})
+    labels = intraday_regimes(wanted, five_minute=five)
+    at = IntradayRegime(pair for series in labels.values() for pair in series)
+    store = GateStore(Path(data_dir) / "backtest" / "gate.sqlite3", read_only=True)
+    daily = {d.isoformat(): (store.regime(d.isoformat()) or {}).get("nifty_trend") or "unknown" for d in days}
+    for r in rows:
+        r["regime"] = WORDS.get(at({"entry_at": r["bar_close_at"]}), "unknown")
+        r["day_regime"] = WORDS.get(daily.get(r["session"], "unknown"), "unknown")
+    return at
 
 
 def table(run_dir: Path) -> list[dict]:
@@ -75,13 +108,53 @@ class Rule:
     required: tuple = ()
     adapt: Callable[[dict], tuple[float, int]] | None = field(default=None, compare=False)   # row -> (adx_min, min_agree)
     group: str = "grid"
+    skip_regimes: tuple = ()   # no alert while NIFTY's regime at the trigger is one of these
 
     def passes(self, row: dict) -> bool:
+        if row.get("regime") in self.skip_regimes:
+            return False
         if not self.components:
             return True
         adx_min, need = self.adapt(row) if self.adapt else (self.adx_min, self.min_agree)
         ok = {c for c in self.components if agrees(row, c, adx_min, self.di_gap)}
         return len(ok) >= need and set(self.required) <= ok
+
+
+@dataclass(frozen=True)
+class Switch:
+    """The regime-switching rule: the rule chosen for each regime at the trigger (None = take nothing there);
+    ``fallback`` for a trigger whose regime is unknown."""
+    name: str
+    by_regime: dict
+    fallback: object
+    group: str = "switch"
+
+    def passes(self, row: dict) -> bool:
+        rule = self.by_regime.get(row.get("regime"), self.fallback)
+        return rule is not None and rule.passes(row)
+
+
+MIN_REGIME_ALERTS = 10   # a rule is chosen for a regime only on at least this many judged alerts there
+
+
+def best(rules: list, rows: list[dict], days: list[str], regime: str | None = None):
+    """The rule with the most ₹ after costs on ``days`` (``regime``: its triggers only) among those with at least
+    MIN_REGIME_ALERTS judged alerts; None when the best loses (take nothing) or none qualifies."""
+    pool = [r for r in rows if regime is None or r.get("regime") == regime]
+    top, top_net = None, 0.0
+    for rule in rules:
+        s = stats([r for r in pool if rule.passes(r)], days)
+        if s["judged"] >= MIN_REGIME_ALERTS and s["total"] > top_net:
+            top, top_net = rule, s["total"]
+    return top
+
+
+def switch(rules: list, rows: list[dict], days: list[str], words: str) -> tuple[Switch, object]:
+    """The single best rule on ``days`` and the switching rule of each regime's best (chosen on ``days`` only)."""
+    single = best(rules, rows, days)
+    picks = {g: best(rules, rows, days, g) for g in REGIMES}
+    name = f"regime-switching ({words}): " + "; ".join(f"{g}: {p.name if p else 'take nothing'}" for g, p in picks.items())
+    return Switch(name, picks, single), single
 
 
 def _move(row: dict) -> float:
@@ -112,6 +185,10 @@ def grid() -> list[Rule]:
              adapt=lambda r: (20, 4 if _move(r) < 0.25 else 3)),
         Rule("adaptive: ADX 30 when NIFTY moved >= 0.5 % since open, else 20 (3 of 4)", group="adaptive",
              adapt=lambda r: (30 if _move(r) >= 0.5 else 20, 3)),
+        # owner 10 Nov regime question: every rule lost in a NIFTY downtrend on the tuning days AND out-of-sample
+        Rule("regime: 3 of 4, ADX 20, no alert in a NIFTY downtrend", group="regime", skip_regimes=("downtrend",)),
+        Rule("regime: 3 of 4, ADX 20, DI gap 10, no alert in a NIFTY downtrend", di_gap=10, group="regime",
+             skip_regimes=("downtrend",)),
     ]
     return rules
 
@@ -182,8 +259,8 @@ def method_notes(rows: list[dict]) -> list[str]:
     small_win = [r for r in judged if float(r["r"]) > 0 and float(r["net_per_lot"]) < 0]
     lots = sorted({int(float(r["lot_size"])) for r in judged if r.get("lot_size")})
     return [
-        f"- 1 R in ₹ for 1 lot runs from ₹{min(one_r):,.0f} to ₹{max(one_r):,.0f} across these alerts (lot sizes "
-        f"{', '.join(map(str, lots))}; the premium risk differs too), so average R weighs a ₹{min(one_r):,.0f} loss the "
+        f"- 1 R in ₹ for 1 lot runs from ₹{min(one_r):,.0f} to ₹{max(one_r):,.0f} across these alerts ({len(lots)} "
+        f"different lot sizes, {lots[0]} to {lots[-1]}; the premium risk differs too), so average R weighs a ₹{min(one_r):,.0f} loss the "
         f"same as a ₹{max(one_r):,.0f} one. The ₹ total is what a 1-lot trader would have got; average R is not.",
         f"- Win rate counts only T1 hits. {len(timed)} of {len(judged)} judged alerts ended on the time exit; "
         f"{len(timed_up)} of those were positive after costs but count as not won, so a rule can lose win rate and still "
@@ -194,7 +271,8 @@ def method_notes(rows: list[dict]) -> list[str]:
     ]
 
 
-def report(rows: list[dict], results: list[dict], tuning: list[str], other: list[str], notes: list[str]) -> str:
+def report(rows: list[dict], results: list[dict], tuning: list[str], other: list[str], notes: list[str],
+           regime_lines: list[str] = ()) -> str:
     top = sorted(results, key=lambda x: (-(x["oos"]["total"] or 0)))
     eligible = [x for x in top if x["oos"]["a_day"] >= 1.0]
     live = next(x for x in results if x["rule"].name == "3 of 4, ADX 20")
@@ -214,7 +292,97 @@ def report(rows: list[dict], results: list[dict], tuning: list[str], other: list
            "## Every rule, tuning days 23 and 26 Oct (same order)", "", HEAD,
            *[_line(x["rule"].name, x["is"]) for x in top], "",
            "## Every rule, all days (same order)", "", HEAD, *[_line(x["rule"].name, x["all"]) for x in top], ""]
-    return "\n".join(out)
+    return "\n".join(out[:out.index("## Method: why win rate, average R and ₹ disagree")] + list(regime_lines)
+                     + out[out.index("## Method: why win rate, average R and ₹ disagree"):])
+
+
+RHEAD = ("| Rule | OOS alerts | OOS ₹ | OOS ₹ an alert | OOS win | OOS avg R | OOS PF | IS alerts | IS ₹ | IS win | "
+         "IS avg R | IS PF |\n|---|---|---|---|---|---|---|---|---|---|---|---|")
+
+
+def _short(s: dict) -> list[str]:
+    pf = "-" if s["pf"] is None else ("inf" if s["pf"] == float("inf") else f"{s['pf']:.2f}")
+    win = "-" if s["win"] is None else f"{s['win'] * 100:.0f} %"
+    r = "-" if s["avg_r"] is None else f"{s['avg_r']:+.2f}"
+    return [str(s["alerts"]), _rs(s["total"]), _rs(s["per_alert"]), win, r, pf]
+
+
+def regime_section(rows: list[dict], rules: list, tuning: list[str], other: list[str]) -> list[str]:
+    """Every rule per NIFTY regime at the trigger, the best per regime, and the switching rule against the single best
+    (chosen on the tuning days: an honest out-of-sample; and chosen on the out-of-sample days themselves: an upper
+    bound, not a result)."""
+    days = sorted({r["session"] for r in rows})
+    out = ["## NIFTY regime", "", f"Basis: {REGIME_BASIS}.", "",
+           "| Day | Day regime (previous close) | Triggers uptrend / downtrend / sideways / unknown |", "|---|---|---|"]
+    for d in tuning + other:
+        mine = [r for r in rows if r["session"] == d]
+        counts = " / ".join(str(sum(1 for r in mine if r["regime"] == g)) for g in (*REGIMES, "unknown"))
+        out.append(f"| {d}{' (tuning)' if d in tuning else ''} | {mine[0]['day_regime'] if mine else '-'} | {counts} |")
+    out.append("")
+    for g in REGIMES:
+        pool = [r for r in rows if r["regime"] == g]
+        res = sorted(((rule, stats([r for r in pool if rule.passes(r)], other), stats([r for r in pool if rule.passes(r)],
+                                                                                     tuning)) for rule in rules),
+                     key=lambda x: -x[1]["total"])
+        pick = best(rules, rows, other, g)
+        out += [f"### {g}: {len(pool)} triggers ({sum(1 for r in pool if r['session'] in other)} out-of-sample)", "",
+                f"Best out-of-sample (most ₹, at least {MIN_REGIME_ALERTS} judged alerts): "
+                f"{pick.name if pick else 'take nothing (every rule loses or has too few alerts)'}. "
+                f"Best on the tuning days: {(best(rules, rows, tuning, g) or Rule('take nothing')).name}.", "", RHEAD,
+                *[f"| {rule.name} | " + " | ".join(_short(o) + [_short(i)[k] for k in (0, 1, 3, 4, 5)]) + " |"
+                  for rule, o, i in res], ""]
+    honest, single_is = switch(rules, rows, tuning, "chosen on the tuning days")
+    upper, single_oos = switch(rules, rows, other, "chosen on the out-of-sample days: upper bound")
+    out += ["### Regime-switching rule vs the single best rule", "",
+            "Chosen on the tuning days (23 and 26 Oct) and judged on the other days: the honest out-of-sample test. "
+            "Chosen on the out-of-sample days and judged on them: the most switching could have added (look-ahead, "
+            "an upper bound, not a result).", "", HEAD]
+    for name, rule in ((honest.name, honest), (f"single best on the tuning days: {getattr(single_is, 'name', 'none')}",
+                                                single_is),
+                       (upper.name, upper), (f"single best out-of-sample: {getattr(single_oos, 'name', 'none')}",
+                                             single_oos)):
+        kept = [r for r in rows if rule is not None and rule.passes(r)]
+        out.append(_line(name, stats(kept, other)))
+    out.append("")
+    return out
+
+
+def evening_part(args, days: list[str], at) -> list[dict]:
+    """The evening ranking of the session before each day, every candidate side scored (lane_evening), written as
+    ``<csv>-evening.csv``. The regime is NIFTY's at that evening's last 5-minute bar (``at``)."""
+    from datetime import date
+    import shared.session
+    from backtest.sandbox import lane_evening
+    from ideas import tomorrow_watchlist as tw
+    from ideas.ideas.params import load_params
+    from ideas.ideas.store import IdeaStore
+    store, params, cfg = IdeaStore(args.evening_store, "LIVE"), load_params(), tw.load_settings()
+    out = []
+    for d in days:
+        target = date.fromisoformat(d)
+        built = shared.session.previous_session(target)
+        regime = WORDS.get(at({"entry_at": f"{built.isoformat()}T15:30:00+05:30"}), "unknown")
+        out += lane_evening.evening_rows(store, Path(args.data_dir), target, built, params, cfg, regime)
+    path = Path(args.csv).with_name(Path(args.csv).stem + "-evening.csv")
+    with open(path, "w", newline="", encoding="utf-8") as fh:
+        w = csv.DictWriter(fh, fieldnames=list(out[0]) if out else ["target"])
+        w.writeheader()
+        w.writerows(out)
+    return out
+
+
+def stored_lists(ledger: str | None, days: list[str]) -> dict:
+    """{target session: [pick symbols]} of the evening lists stored in the paper ledger (read only)."""
+    if not ledger:
+        return {}
+    from ideas import tomorrow_watchlist_read as twr
+    from ideas.paper_ledger import PaperLedger
+    out = {}
+    for d in days:
+        body = (twr.read(PaperLedger(ledger), d) or {}).get("body") or {}
+        if body.get("target_session") == d:
+            out[d] = [p["symbol"] for p in body.get("picks") or []]
+    return out
 
 
 def main(argv=None) -> int:
@@ -225,18 +393,30 @@ def main(argv=None) -> int:
     parser.add_argument("--tuning", required=True, help="the in-sample days, comma-separated")
     parser.add_argument("--md", required=True)
     parser.add_argument("--csv", required=True)
+    parser.add_argument("--data-dir", required=True, help="the replay data root (NIFTY 1-minute bars, the gate cache)")
+    parser.add_argument("--evening-store", help="a COPY of the decisions store (its daily closes): adds the evening-list "
+                                                "analysis (backtest.sandbox.lane_evening)")
+    parser.add_argument("--watchlist-ledger", help="the paper ledger holding the stored evening lists")
     parser.add_argument("--note", action="append", default=[], help="a line added under the label (repeatable)")
     args = parser.parse_args(argv)
     days = [d.strip() for d in args.days.split(",") if d.strip()]
     tuning = [d for d in days if d in {t.strip() for t in args.tuning.split(",")}]
     other = [d for d in days if d not in tuning]
     rows = [r for d in days for r in table(Path(args.runs) / d)]
+    at = label_regimes(rows, Path(args.data_dir))
+    evening = evening_part(args, days, at) if args.evening_store else []
     with open(args.csv, "w", newline="", encoding="utf-8") as fh:
         w = csv.DictWriter(fh, fieldnames=CSV_FIELDS, extrasaction="ignore")
         w.writeheader()
         w.writerows(rows)
-    results = scored(rows, grid(), tuning, other)
-    Path(args.md).write_text(report(rows, results, tuning, other, args.note), encoding="utf-8")
+    rules = grid()
+    results = scored(rows, rules, tuning, other)
+    extra = regime_section(rows, rules, tuning, other)
+    if args.evening_store:
+        from backtest.sandbox import lane_evening
+        live = next(r for r in rules if r.name == "3 of 4, ADX 20")
+        extra += lane_evening.section(evening, rows, tuning, other, stored_lists(args.watchlist_ledger, days), live)
+    Path(args.md).write_text(report(rows, results, tuning, other, args.note, extra), encoding="utf-8")
     for x in sorted(results, key=lambda x: -(x["oos"]["total"] or 0))[:10]:
         print(_line(x["rule"].name, x["oos"]))
     return 0
