@@ -19,6 +19,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import csv
+import logging
 import sys
 from datetime import date
 from pathlib import Path
@@ -27,6 +28,8 @@ import httpx
 
 from backtest.kite_session import KiteSessionInvalid, exit_session_invalid
 from backtest.tools import fetch_session_options
+
+_log = logging.getLogger(__name__)   # routed to the central Operations collector by shared.observability
 
 OUT = fetch_session_options.OUT
 LIVE_DB = fetch_session_options.LIVE_DB
@@ -48,7 +51,19 @@ def named_contracts(db: Path, session: date) -> dict[str, dict]:
         name = contract.get("tradingsymbol")
         if name and (not found.get(name)) and str(name).endswith(("CE", "PE")):
             found[name] = contract
+    for name in lane_contracts(store, session):
+        found.setdefault(name, {})
     return found
+
+
+def lane_contracts(store, session: date) -> list[str]:
+    """T-3291: every contract the options alert lane picked this session, whatever it decided (alerted, refused by a
+    check or the qualification, retried, missed): option_lane_log, SELECT only. An alert is also an idea; the others
+    are named nowhere else, so a replay of the day found no bars for them."""
+    with store.connect() as conn:
+        rows = conn.execute("SELECT DISTINCT tradingsymbol FROM option_lane_log WHERE mode=? AND session=? AND"
+                            " tradingsymbol IS NOT NULL", (store.mode, session.isoformat())).fetchall()
+    return sorted(str(r[0]) for r in rows if str(r[0]).endswith(("CE", "PE")))
 
 
 def instrument_rows(session: date, names: set[str], state: Path = INSIGHT_STATE) -> dict[str, dict]:
@@ -121,14 +136,36 @@ async def main(session: date, db: Path = LIVE_DB, *, settings=None, client_facto
                                                           tally, settings=settings, limiter=limiter, capture=CAPTURE)
         summary.update(written=tally["written"], empty=tally["empty"], failed=tally["failed"])
         summary["already"] += tally["already"]
+    summary["missing"] = missing(session, named, out, expiries, today or clk.today())
     return summary
+
+
+def missing(session: date, named: dict[str, dict], out: Path, expiries: dict[str, date | None], today: date) -> list[str]:
+    """T-3291 coverage check: the named contracts whose bars for ``session`` are still not stored and that Kite can
+    still serve (not expired before ``today``; an expired one is counted apart, never asked)."""
+    left = []
+    for name in sorted(named):
+        expiry = _expiry((named[name] or {}).get("expiry")) or expiries.get(name)
+        if expiry is not None and expiry < today:
+            continue
+        if not fetch_session_options.covers(Path(out) / f"{name}.json", session):
+            left.append(name)
+    return left
+
+
+def warn_missing(session: date, names: list[str], what: str) -> None:
+    """ONE System warning (shared.observability: a WARNING line reaches Operations) naming the contracts still missing."""
+    if names:
+        _log.warning("option_capture_missing session=%s source=%s count=%d contracts=%s", session.isoformat(), what,
+                     len(names), ",".join(names[:40]) + (" ..." if len(names) > 40 else ""))
 
 
 def verdict(summary: dict) -> tuple[int, str]:
     present = summary["written"] + summary["already"]
     line = (f"{present} of {summary['contracts']} signal and idea contracts stored ({summary['written']} fetched after "
             f"the session, {summary['already']} already there, {summary['empty']} empty, {summary['failed']} failed, "
-            f"{summary['no_token']} not in the day's instrument list, {summary.get('expired', 0)} expired before today: Kite has no history)")
+            f"{summary['no_token']} not in the day's instrument list, {summary.get('expired', 0)} expired before today: Kite has no history"
+            f"; {len(summary.get('missing') or [])} still missing)")
     if not summary["contracts"]:
         return 0, "no option contract named by a signal or idea this session"
     asked = summary["written"] + summary["empty"] + summary["failed"]
@@ -147,6 +184,7 @@ def run(argv: list[str] | None = None) -> int:
     except KiteSessionInvalid as exc:
         exit_session_invalid(exc)
     code, message = verdict(result)
+    warn_missing(date.fromisoformat(args.session), result.get("missing") or [], "signal_contracts")
     from jobs.result import report
     report(result["written"], result["written"] + result["already"], result["contracts"], detail=message)
     print(message, file=sys.stderr if code else sys.stdout, flush=True)

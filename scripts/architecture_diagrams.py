@@ -83,6 +83,7 @@ JOB_WORDS = {
     "session_options": "1-minute bars of the ideas' option contracts",
     "traded_contracts": "1-minute bars of contracts you traded",
     "signal_contracts": "1-minute bars of option contracts signals named, fetched after the close",
+    "watch_band": "1-minute bars of the option contracts the alert lane could have picked, fetched after the close",
     "replay_universe": "day + 15-minute bars of the replay universe",
     "insight_archive": "archive of the day's market-data snapshots",
     "scoreboard": "the session's idea scoreboard",

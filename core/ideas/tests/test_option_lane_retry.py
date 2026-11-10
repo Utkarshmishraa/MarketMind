@@ -19,6 +19,13 @@ from ideas.ideas.params import load_params
 from ideas.ideas.series import Bar
 from ideas.ideas.store import IdeaStore
 
+
+def _four_checks(params: dict) -> dict:
+    """These tests judge the four trading checks alone: the T-3291 qualification step is switched off here (its own
+    tests: test_t3291_lane_qualification.py)."""
+    return {**params, "option_lane": {**params["option_lane"], "qualification": {"enabled": False}}}
+
+
 DAY = date(2026, 11, 6)
 OPENED = shared.session.session_open_at(DAY)
 CHAIN = [Contract(f"RELIANCE26NOV{k}CE", 1000 + k, "RELIANCE", date(2026, 11, 24), float(k), "CE", 500, 0.05, "NFO")
@@ -60,7 +67,7 @@ def _deps(store, at, ages, *, rows=True, signals=(), lag_s=3.0) -> LaneDeps:
 
     async def mine(_at):
         return list(signals)
-    return LaneDeps(params=load_params(), tokens={"RELIANCE": 7}, contracts={"RELIANCE": CHAIN}, index_tokens={},
+    return LaneDeps(params=_four_checks(load_params()), tokens={"RELIANCE": 7}, contracts={"RELIANCE": CHAIN}, index_tokens={},
                     bars=bars, quote_reader=quotes, watchlist=lambda day: BODY if rows else None,
                     prev_levels=lambda day, roots: {}, signals=mine, clock=lambda: now,
                     monotonic=lambda: next(ticks) * 0.01, recorder=record.StoreRecorder(store), pending=PENDING,

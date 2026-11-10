@@ -22,6 +22,13 @@ from ideas.ideas.params import load_params
 from ideas.ideas.series import Bar
 from ideas.ideas.store import IdeaStore
 
+
+def _four_checks(params: dict) -> dict:
+    """These tests judge the four trading checks alone: the T-3291 qualification step is switched off here (its own
+    tests: test_t3291_lane_qualification.py)."""
+    return {**params, "option_lane": {**params["option_lane"], "qualification": {"enabled": False}}}
+
+
 MUHURAT = date(2026, 11, 8)
 OPENED = shared.session.session_open_at(MUHURAT)
 NIFTY = [Contract(f"NIFTY26N17{k}CE", 2000 + k, "NIFTY", date(2026, 11, 17), float(k), "CE", 75, 0.05, "NFO")
@@ -52,7 +59,7 @@ def test_the_muhurat_session_alerts_on_its_own_candles(store):
     async def signals(_at):
         return []
     at = OPENED + timedelta(minutes=5, seconds=2)
-    deps = LaneDeps(params=load_params(), tokens={}, contracts={"NIFTY": NIFTY}, index_tokens={"NIFTY": 256265},
+    deps = LaneDeps(params=_four_checks(load_params()), tokens={}, contracts={"NIFTY": NIFTY}, index_tokens={"NIFTY": 256265},
                     bars=bars, quote_reader=quotes, watchlist=lambda day: None,
                     prev_levels=lambda day, roots: {"NIFTY": (25100.0, 24900.0)}, signals=signals,
                     clock=lambda: at + timedelta(seconds=3), monotonic=lambda: next(ticks) * 0.01,

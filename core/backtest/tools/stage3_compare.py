@@ -141,6 +141,8 @@ def run_arm(args, arm: str, source: str) -> Path:
             cmd += [flag, value]
     if args.allow_during_freeze:
         cmd.append("--allow-during-freeze")
+    for pair in getattr(args, "override", None) or []:   # run_day's candidate mode, the same value in both arms
+        cmd += ["--override", pair]
     subprocess.run(cmd, check=True, cwd=str(REPO / "core"))
     return out
 
@@ -187,6 +189,8 @@ def main(argv=None) -> int:
     parser.add_argument("--end", default="15:45")
     parser.add_argument("--bars-only", action="store_true", help="compare the bars only (no idea runs)")
     parser.add_argument("--allow-during-freeze", action="store_true", help="tests and fixture runs only")
+    parser.add_argument("--override", action="append", metavar="KEY=VALUE",
+                        help="run_day candidate mode for both arms (repeatable), e.g. option_lane.qualification.enabled=false")
     args = parser.parse_args(argv)
     report = compare(args)
     out = Path(args.out)

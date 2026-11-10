@@ -23,6 +23,13 @@ from ideas.ideas.params import load_params
 from ideas.ideas.series import Bar
 from ideas.ideas.store import IdeaStore
 
+
+def _four_checks(params: dict) -> dict:
+    """These tests judge the four trading checks alone: the T-3291 qualification step is switched off here (its own
+    tests: test_t3291_lane_qualification.py)."""
+    return {**params, "option_lane": {**params["option_lane"], "qualification": {"enabled": False}}}
+
+
 DAY = date(2026, 11, 6)
 OPENED = shared.session.session_open_at(DAY)
 EXPIRY = date(2026, 11, 24)
@@ -68,7 +75,7 @@ class Lane:
 
         async def signals(_at):
             return []
-        return LaneDeps(params=load_params(), tokens={"RELIANCE": 7}, contracts={"RELIANCE": CHAIN}, index_tokens={},
+        return LaneDeps(params=_four_checks(load_params()), tokens={"RELIANCE": 7}, contracts={"RELIANCE": CHAIN}, index_tokens={},
                         bars=bars, quote_reader=quotes, watchlist=lambda day: BODY, prev_levels=lambda day, roots: {},
                         signals=signals, clock=lambda: at + timedelta(seconds=lag_s),
                         monotonic=lambda: next(self.ticks) * 0.01, recorder=record.StoreRecorder(self.store),

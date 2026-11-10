@@ -119,7 +119,10 @@ def test_compare_runs_the_day_both_ways_and_reports_identical(tmp_path, monkeypa
     monkeypatch.setenv("PYTHONDONTWRITEBYTECODE", "1")
     out = tmp_path / "cmp"
     args = Namespace(date=SESSION.isoformat(), out=str(out), source=None, orchestrator_db=str(day.db),
-                     data_dir=str(day.data), start="09:15", end="09:40", bars_only=False, allow_during_freeze=True)
+                     data_dir=str(day.data), start="09:15", end="09:40", bars_only=False, allow_during_freeze=True,
+                     # T-3291: the fixture day is too short for the lane's qualification step; this test is about the
+                     # two bar sources, so that one step is off in both arms (its own tests: test_t3291_lane_qualification)
+                     override=["option_lane.qualification.enabled=false"])
     report = S.compare(args)
     assert report["contracts_with_tape"] == 1 and report["bars"]["totals"] == {"equal": 20}
     assert report["verdict"] == "IDENTICAL" and report["events"]["ideas"]["a"] == report["events"]["ideas"]["b"]

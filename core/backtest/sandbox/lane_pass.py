@@ -150,7 +150,7 @@ class LanePass:
             raise RuntimeError("this build has no options alert lane (IdeasService.option_lane)")
         deps = await _maybe(live.deps())
         self.quotes.max_age_s = float(deps.params["option_lane"]["quote_max_age_s"])
-        return replace(deps, quote_reader=self.quotes, clock=clk.now, monotonic=time.monotonic)
+        return replace(deps, quote_reader=self.quotes, clock=clk.now, monotonic=time.monotonic, follow=None)
 
     async def warm(self) -> None:
         """Before the first close, untimed: what the live worker already holds when a session starts (the catalogue,
