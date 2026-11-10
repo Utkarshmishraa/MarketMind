@@ -386,13 +386,13 @@ STARTUP_WARM_CALLER = 'startup-warm'
 def unjudged_callers() -> tuple[str, ...]:
     """T-3289: the caller tags whose reads are no user's wait, so the read-time budgets and the slow list
     (page_timing.api_rows_since) leave them out: the start-up warm (T-2985) and every bulk-lane caller of
-    core/config/kite_limits.yaml ``lanes`` (candle refreshes, replay-lab, backtest, jobs: kite_limiter.lane_for, the one
+    core/config/kite_limits.yaml ``lanes`` (candle refreshes, replay-lab, backtest, jobs: kite_history.lane_for, the one
     lane rule). Live 10 Nov: market-data's history read p95 796 ms over its 500 ms budget, 13,000 of its 13,545 reads
     from bulk callers queued behind Kite's history limit while its median was 65 ms. A page's read (server-chart,
     desk-watch-chart, browser, ...) is still judged. The reliability restart measure keeps the bulk reads in its own
     batch split (T-3025) and leaves out the start-up warm only."""
-    import kite_limiter
-    return (STARTUP_WARM_CALLER, *sorted(tag for tag, lane in kite_limiter.CALLER_LANES.items() if lane == "bulk"))
+    from shared.contracts.kite_history import CALLER_LANES
+    return (STARTUP_WARM_CALLER, *sorted(tag for tag, lane in CALLER_LANES.items() if lane == "bulk"))
 
 
 def _route_and_caller(scope, headers) -> dict:
