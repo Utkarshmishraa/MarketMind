@@ -20,12 +20,12 @@ WATCH = {"levels": {"NIFTY": (25120.5, 24890.0), "BANKNIFTY": (58990.0, 58500.25
 
 
 def test_the_watch_band_has_the_index_levels_then_todays_picks_before_they_fire():
-    body = desk_view.build(monitor_result(), {"version": "m1"}, None, None, WATCH)
+    body = desk_view.build(monitor_result(), {"version": "m1"}, None, WATCH)
     watch = [r for r in body["rows"] if r["band"] == "watch"]
     keys = [r["key"] for r in watch]
     assert keys[:2] == ["level:NIFTY", "level:BANKNIFTY"] or keys.index("level:NIFTY") < keys.index("pick:TATAPOWER")
     rows = {r["key"]: r for r in body["rows"]}
-    assert rows["level:NIFTY"]["numbers"] == [{"name": "Above", "value": "25,120.50"}, {"name": "Below", "value": "24,890.00"}]
+    assert rows["level:NIFTY"]["numbers"] == [{"name": "CE above", "value": "25,120.50"}, {"name": "PE below", "value": "24,890.00"}]
     tata = rows["pick:TATAPOWER"]
     assert tata["band"] == "watch" and tata["status"] == "Watch"
     assert {n["name"]: n["value"] for n in tata["numbers"]} == {"Level": "368.00", "Now": "365.20", "Move": "+0.8% since Fri close"}
@@ -34,15 +34,15 @@ def test_the_watch_band_has_the_index_levels_then_todays_picks_before_they_fire(
 
 
 def test_a_list_for_another_session_shows_only_the_levels_and_an_unread_list_says_why():
-    other = desk_view.build(monitor_result(), None, None, None, {**WATCH, "live": {**LIVE, "session_today": False}})
+    other = desk_view.build(monitor_result(), None, None, {**WATCH, "live": {**LIVE, "session_today": False}})
     assert not [r for r in other["rows"] if r["key"].startswith("pick:")]
     assert [r["key"] for r in other["rows"] if r["key"].startswith("level:")] == ["level:NIFTY", "level:BANKNIFTY"]
-    failed = desk_view.build(monitor_result(), None, None, None, {"error": "the watch list could not be read (OSError)"})
+    failed = desk_view.build(monitor_result(), None, None, {"error": "the watch list could not be read (OSError)"})
     assert failed["parts"]["watch"] == {"state": "error", "reason": "the watch list could not be read (OSError)"}
 
 
 def test_open_positions_leave_the_desk_except_the_one_at_its_stop():
-    body = desk_view.build(monitor_result(), None, None, None, WATCH)
+    body = desk_view.build(monitor_result(), None, None, WATCH)
     positions = [r for r in body["rows"] if r["kind"] == "position"]
     assert [(r["key"], r["band"], r["status"]) for r in positions] == [("position:P1", "act", "At stop")]
     assert not [r for r in body["rows"] if r.get("source") == "PERSONAL" and r["kind"] == "alert"]

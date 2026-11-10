@@ -2,18 +2,19 @@
    shared ui-core classes (.ui-side, .ui-side-head, .ui-side-item). */
 .root { min-width: 0; }
 .top { display: flex; flex-direction: column; gap: 2px; margin: 0 0 var(--gap); }
-.kpis, .index { margin: 0; font-size: var(--f12); font-variant-numeric: tabular-nums; overflow-wrap: break-word; }
+.kpis { margin: 0; font-size: var(--f12); font-variant-numeric: tabular-nums; overflow-wrap: break-word; }
 .kpis { font-weight: 600; color: var(--text); }
-.index { color: var(--muted); }
-.index [data-direction="up"] { color: var(--ok); }
-.index [data-direction="down"] { color: var(--crit); }
 .head { display: flex; flex-direction: column; gap: 4px; }
 .rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .item { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.line { display: flex; align-items: flex-start; gap: 4px; min-width: 0; }
-.row { flex: 1; display: grid; grid-template-columns: 10px minmax(0, 1fr); grid-template-areas: "g label" "g nums" "g chips";
-  gap: 1px 6px; min-width: 0; min-height: var(--row-card); padding: 6px 8px; text-align: left; background: var(--panel); color: var(--text);
-  border: 1px solid var(--line); border-radius: var(--radius); font: inherit; font-size: var(--f12); cursor: pointer; }   /* the old Desk row card */
+/* the old Desk row card (owner 10 Nov 2026): the card holds the row and its ?; the status chip and the ? sit top right */
+.line { display: flex; align-items: flex-start; gap: 4px; min-width: 0; padding-right: 6px; background: var(--panel);
+  border: 1px solid var(--line); border-radius: var(--radius); }
+.line:has([data-active]) { background: var(--panel2); box-shadow: inset 0 0 0 2px var(--lineStrong); }
+.row { flex: 1; display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; grid-template-areas: "g label chips" "g nums nums";
+  gap: 1px 6px; min-width: 0; min-height: var(--row-card); padding: 6px 8px; text-align: left; background: transparent; color: var(--text);
+  border: 0; border-radius: var(--radius); font: inherit; font-size: var(--f12); cursor: pointer; }
+.row[data-active] { background: transparent; box-shadow: none; }
 .row:focus-visible, .help:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 .glyph { grid-area: g; width: 8px; height: 8px; border-radius: 50%; margin-top: 4px; background: var(--info); }
 .glyph[data-tone="act"], .glyph[data-tone="warn"] { background: var(--act); }
@@ -22,7 +23,7 @@
 .numbers { grid-area: nums; color: var(--muted); font-variant-numeric: tabular-nums; overflow-wrap: break-word; }
 .chips { grid-area: chips; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .stopLine { font-size: var(--f12); font-weight: 600; color: var(--crit); }
-.help { flex: none; align-self: flex-start; min-width: 28px; padding: 2px 6px; background: transparent; color: var(--muted); border: 1px solid var(--line);
+.help { flex: none; align-self: flex-start; margin-top: 5px; min-width: 28px; padding: 2px 6px; background: transparent; color: var(--muted); border: 1px solid var(--line);
   border-radius: var(--radius); font: inherit; font-weight: 700; line-height: 1.4; cursor: pointer; }
 .why { margin: 0; padding: 4px 8px; font-size: var(--f12); color: var(--text); background: var(--panel); border-radius: var(--radius); }
 .dim { margin: 0; font-size: var(--f12); color: var(--muted); }

@@ -259,51 +259,12 @@ def test_now_is_the_live_price_else_the_last_close_with_its_time_never_no_last_p
     assert all("Not available" not in s and "No last price" not in s for s in strings(off) if isinstance(s, str))
 
 
-INDICES = {"source": "KITE_CLOSED", "orchestrator": {"received_at": "2026-11-08T16:00:00+00:00"},
-           "indices": [{"symbol": "NIFTY", "name": "NIFTY 50", "last": 24986.4, "change": -43.95, "percent_change": -0.18,
-                        "timestamp": "2026-11-08T15:53:57+05:30"},
-                       {"symbol": "BANKNIFTY", "name": "BANK NIFTY", "last": 58850.65, "change": 0.0, "percent_change": 0.0,
-                        "timestamp": "2026-11-08T15:53:57+05:30"}]}
-
-
-def test_round2_one_kpi_line_and_one_index_line_from_data_the_view_already_holds():
-    """Owner 8 Nov (round 2: more informative): Ready · Alerts today · Not alerted · Open positions · Open risk · NIFTY
-    day, numbers only; NIFTY and BANK NIFTY with price, change, direction and the close time off-market. The owner's
-    figures are marked PERSONAL (stripped for anyone else). Old code: no KPI or index line in the view."""
-    result = monitor_result(alert_stats={"level": "green", "total": 51})
-    result["active"][0]["sizing"] = {"risk_at_stop": 3075.0}
-    result["active"][1]["risk_now"] = {"gross_at_stop": -600.0}
-    body = desk_view.build(result, {"version": "m1"}, None, INDICES)
-    kpis = {k["key"]: (k["label"], k["value"], k.get("source")) for k in body["kpis"]}
-    assert kpis["ready"] == ("Ready", "3", None)            # the NIFTY and TATAMOTORS options and RELIANCE are Ready
-    assert kpis["alerts"] == ("Alerts today", "51", None)
-    assert kpis["not_alerted"] == ("Not alerted", "2", None)   # INFY and TCS watch (SBIN, held, is on Trades: T-3287)
-    assert kpis["positions"] == ("Open positions", "2", "PERSONAL")
-    assert kpis["risk"] == ("Open risk", "₹3,675", "PERSONAL")
-    assert kpis["nifty"] == ("NIFTY day", "down -0.18%", None)
-    assert [(i["label"], i["value"]) for i in body["index"]] == [
-        ("NIFTY 50", "24,986.40 · -43.95 (-0.18%) · down · close 8 Nov 15:53"),
-        ("BANK NIFTY", "58,850.65 · +0.00 (+0.00%) · flat · close 8 Nov 15:53")]
-    assert body["parts"]["index"] == {"state": "ok"}
-    none = desk_view.build(result, {"version": "m1"}, None, None)
-    assert none["parts"]["index"]["state"] == "error" and none["index"] == []
-    assert {k["key"]: k["value"] for k in none["kpis"]}["nifty"] == "could not be read"
+def test_owner_10nov_the_kpi_line_keeps_only_the_desks_own_figures():
+    """Owner 10 Nov 2026 ("show each fact once"): the Desk's KPI line is Ready · Alerts today · Not alerted; open
+    positions and open risk are on Trades and NIFTY / BANK NIFTY are the header ticker's, so the view serves no
+    positions, risk, NIFTY day or index line. Old code: six KPIs and an index line under the header ticker."""
+    body = desk_view.build(monitor_result(alert_stats={"level": "green", "total": 51}), {"version": "m1"})
+    kpis = {k["key"]: (k["label"], k["value"]) for k in body["kpis"]}
+    assert kpis == {"ready": ("Ready", "3"), "alerts": ("Alerts today", "51"), "not_alerted": ("Not alerted", "2")}
+    assert "index" not in body and "index" not in body["parts"]
     assert not [s for s in strings(body) if CODE.search(s)]
-
-
-def test_round2_a_new_index_answer_makes_a_new_view_without_a_new_monitor_build():
-    answers = {"i": dict(INDICES)}
-
-    async def latest(_key):
-        return monitor_result(), {"version": "m1"}
-
-    async def run():
-        view = desk_view_router.DeskView(latest, None, indices=lambda: answers["i"])
-        first = await view.serve()
-        same = await view.serve()
-        answers["i"] = {**INDICES, "orchestrator": {"received_at": "2026-11-09T04:00:00+00:00"},
-                        "indices": [{**INDICES["indices"][0], "last": 25100.0, "change": 70.0, "percent_change": 0.28}]}
-        moved = await view.serve()
-        return first, same, moved, view.stats["builds"]
-    first, same, moved, builds = asyncio.run(run())
-    assert same is first and builds == 2 and moved["version"] != first["version"]

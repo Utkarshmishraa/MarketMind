@@ -23,10 +23,6 @@ export function kpiLine(body) {
   return (Array.isArray(body?.kpis) ? body.kpis : []).filter(k => k && k.label).map(k => ({key: k.key, text: `${k.label} ${k.value}`}));
 }
 
-/** The index line as served: one entry per index ("NIFTY 50 24,986.40 · -43.95 (-0.18%) · down · close 8 Nov 15:53"). */
-export function indexLine(body) {
-  return (Array.isArray(body?.index) ? body.index : []).filter(i => i && i.label).map(i => ({key: i.key, text: `${i.label} ${i.value}`, direction: i.direction || null}));
-}
 // the tone of a status word (presentation only; the word itself comes from the server)
 const TONES = Object.freeze({'Ready': 'act', 'At stop': 'crit', 'New': 'act', 'Stale': 'warn', 'Thin': 'warn', 'Blocked': 'warn'});
 
@@ -88,8 +84,7 @@ export function focusRow(body, focus) {
 
 /** Every string the page draws from one body (the screen-words test: no ticket numbers or internal codes). */
 export function screenStrings(body, now) {
-  const out = [...partLines(body).map(p => p.text), ...BANDS.map(b => b.title), ...kpiLine(body).map(k => k.text),
-    ...indexLine(body).map(i => i.text)];
+  const out = [...partLines(body).map(p => p.text), ...BANDS.map(b => b.title), ...kpiLine(body).map(k => k.text)];
   for (const r of Array.isArray(body?.rows) ? body.rows : []) out.push(r.label, r.status, r.why || '', numbersLine(r, now));
   const stop = stopLine(body);
   if (stop) out.push(stop.text, stop.link);

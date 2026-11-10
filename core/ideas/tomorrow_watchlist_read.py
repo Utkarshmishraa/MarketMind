@@ -128,6 +128,9 @@ _STAGE_WORDS = {"RESEARCH": "Not tested yet.", "BACKTESTED": "Tested on past dat
                 "PAPER TESTING": "Still being tried on paper.", "WATCH": "Its record is not good enough yet.",
                 "PROVEN": "Passed the paper test. The past-data test is not certified yet.",
                 "READY FOR USER REVIEW": "Passed its tests. Ready for your review."}
+# owner 10 Nov 2026: the stage as one short grade word beside a pick on the Desk's next-session Watch band
+_GRADE_WORDS = {"RESEARCH": "Not tested", "BACKTESTED": "Past-data tested", "PAPER TESTING": "On paper",
+                "WATCH": "Weak record", "PROVEN": "Paper proven", "READY FOR USER REVIEW": "Passed tests"}
 
 
 def plain_reason(reason: str) -> str:
@@ -296,7 +299,7 @@ def _triggers(pick: Mapping, phase: str, high, low, crossings: Mapping, adjusted
             state = f"crossed at {at}" if at else "crossed, the time was not recorded"
         else:
             state = "not reached yet"
-        out.append({"level": level, "state": state})
+        out.append({"level": level, "state": state, "side": "CE" if way == "up" else "PE"})
     return out
 
 
@@ -338,7 +341,10 @@ def live_pick(pick: Mapping, body: Mapping, phase: str, bars: list, quote: Mappi
         out["pct"] = round((float(out["price"]) - float(reference)) / float(reference) * 100.0, 2)
     if out["pct"] is not None or not result.ways(pick):
         out["word"] = result.call_word(pick, out["pct"])
-    return {**out, "triggers": _triggers(pick, phase, high, low, crossings, adjusted)}
+    types = [t for t in pick.get("types") or [] if t.get("level") is not None]
+    stage = (types[0].get("evidence") or {}).get("stage") if types else None
+    return {**out, "grade": _GRADE_WORDS.get(stage, "Grade not known") if types else "",
+            "triggers": _triggers(pick, phase, high, low, crossings, adjusted)}
 
 
 def first_crossing(minute_bars: list, level: float, way: str) -> str | None:

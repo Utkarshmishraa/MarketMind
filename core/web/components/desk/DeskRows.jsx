@@ -14,7 +14,7 @@ export function DeskRow({row, now, selected, onSelect}) {
   const whyId = `desk-why-${row.key}`;
   const tone = toneOf(row.status);
   return <li className={styles.item} data-testid="desk-row" data-key={row.key} data-band={row.band} data-group={row.group}>
-    <div className={styles.line}>
+    <div className={styles.line} data-row-card="">
       {/* owner 10 Nov 2026 (restore the old list look): the old Desk row card, a tier dot, the name, its numbers, then its chip */}
       <button type="button" className={`ui-side-item ${styles.row}`} {...sideActive(selected)} onClick={() => onSelect(row.key)}>
         <span className={styles.glyph} data-tone={tone} aria-hidden="true" />

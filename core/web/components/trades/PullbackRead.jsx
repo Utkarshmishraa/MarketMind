@@ -8,6 +8,7 @@ import {trackerBaseUrl} from '@/lib/backend-transport';
 import {getJson} from '@/lib/get-json';
 import {istClock} from '@/lib/ist-format';
 import {percentOf, signedNumber} from '@/lib/ui-core/money';
+import cs from '@/components/desk/case/Case.module.css';
 
 const POLL_WAITING_MS = 5000;
 const POLL_QUIET_MS = 30000;
@@ -62,25 +63,37 @@ export function PullbackView({body}) {
   if (!reads.length) {
     return <p data-testid="pullback-none">No read yet. One starts when this name comes near its 5 or 15 minute 20 EMA in a trend your way, in session.</p>;
   }
-  const [read, ...earlier] = reads;
+  const [read] = reads;
   const facts = read.facts || {};
-  return <div data-testid="pullback-read" data-state={read.state}>
-    <p data-testid="pullback-answer"><strong>{answerWords(read, body.limit_seconds)}</strong>
-      {read.state === 'READY' && read.provider ? <> · AI: {read.provider}{read.model ? ` (${read.model})` : ''}{typeof read.seconds === 'number' ? `, ${Math.round(read.seconds)} s` : ''}</> : null}
+  // owner 10 Nov 2026: the verdict on top, a short timeline (time | event per line), the label and value columns
+  // aligned, the longer reasoning folded; the Desk case cards' styles (desk/case/Case.module.css)
+  return <div className={cs.facts} data-testid="pullback-read" data-state={read.state}>
+    <p className={cs.head} data-testid="pullback-answer"><span className="ui-chip" data-tone="info">AI</span>
+      <strong>{answerWords(read, body.limit_seconds)}</strong>
+      {read.state === 'READY' && read.provider ? <span className={cs.state}>AI: {read.provider}{read.model ? ` (${read.model})` : ''}{typeof read.seconds === 'number' ? `, ${Math.round(read.seconds)} s` : ''}</span> : null}
     </p>
-    {(read.why || []).map(line => <p key={line.text} data-testid="pullback-why">{line.text}</p>)}
-    {read.model_read ? <p data-testid="pullback-model">{modelWords(read.model_read)} {read.model_record_line}</p> : null}
-    <p data-testid="pullback-wrong">Proves it wrong: {facts.proves_it_wrong?.words}</p>
-    {read.add ? <p data-testid="pullback-add">{read.add.words} Cap {read.add.cap_lots} lot{read.add.cap_lots === 1 ? '' : 's'}, {read.add.cap_label}.</p> : null}
-    <p data-testid="pullback-record">{read.record_line}</p>
-    <p data-testid="pullback-tested">{body.tested_record}</p>
-    <dl data-testid="pullback-facts">
-      {factRows(facts).map(([name, words]) => <div key={name}><dt>{name}</dt><dd>{words}</dd></div>)}
+    <dl className={cs.keys}>
+      <div data-testid="pullback-wrong"><dt>Proves it wrong</dt><dd>{facts.proves_it_wrong?.words}</dd></div>
+      {read.add ? <div data-testid="pullback-add"><dt>Add</dt><dd>{read.add.words} Cap {read.add.cap_lots} lot{read.add.cap_lots === 1 ? '' : 's'}, {read.add.cap_label}.</dd></div> : null}
+      <div data-testid="pullback-record"><dt>Record</dt><dd>{read.record_line}</dd></div>
     </dl>
-    {earlier.length ? <details data-testid="pullback-earlier"><summary>Earlier reads ({earlier.length})</summary>
-      {earlier.map(r => <p key={r.read_id}>{istClock(r.at)} {r.timeframe}: {answerWords(r, body.limit_seconds)}</p>)}
-    </details> : null}
-    <p>{body.note}</p>
+    <h4>Timeline</h4>
+    <ul className={cs.events} data-testid="pullback-timeline">
+      {reads.map(r => <li key={r.read_id || r.at}><span className={cs.tm}>{istClock(r.at)}</span>
+        <span className={cs.dot} data-tone={r.state === 'READY' ? 'ok' : r.state === 'PENDING' ? 'act' : undefined} aria-hidden="true" />
+        <span>{r.timeframe ? `${r.timeframe}: ` : ''}{answerWords(r, body.limit_seconds)}</span></li>)}
+    </ul>
+    <details data-testid="pullback-reasoning"><summary className={cs.label}>Why, and how it was tested</summary>
+      {(read.why || []).map(line => <p key={line.text} className={cs.why} data-testid="pullback-why">{line.text}</p>)}
+      {read.model_read ? <p className={cs.why} data-testid="pullback-model">{modelWords(read.model_read)} {read.model_record_line}</p> : null}
+      <p className={cs.why} data-testid="pullback-tested">{body.tested_record}</p>
+    </details>
+    <details data-testid="pullback-facts-fold"><summary className={cs.label}>The facts it read</summary>
+      <dl className={cs.keys} data-testid="pullback-facts">
+        {factRows(facts).map(([name, words]) => <div key={name}><dt>{name}</dt><dd>{words}</dd></div>)}
+      </dl>
+    </details>
+    <p className={cs.label}>{body.note}</p>
   </div>;
 }
 

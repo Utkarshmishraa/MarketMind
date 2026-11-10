@@ -82,7 +82,7 @@ def test_a_pick_with_no_side_or_both_sides_says_no_call():
 
 
 def test_level_not_reached_then_crossed_at_the_recorded_minute():
-    assert _one(_inputs(_pick()), [_quote(99.0, 100.5, 98.2)])["triggers"] == [{"level": 98.0, "state": "not reached yet"}]
+    assert _one(_inputs(_pick()), [_quote(99.0, 100.5, 98.2)])["triggers"] == [{"level": 98.0, "state": "not reached yet", "side": "PE"}]
     assert _one(_inputs(_pick()), [_quote(97.9, 100.5, 97.8)], crossings={("PIIND", 98.0): "10:12"})["triggers"][0]["state"] == "crossed at 10:12"
     assert _one(_inputs(_pick()), [_quote(97.9, 100.5, 97.8)])["triggers"][0]["state"] == "crossed, the time was not recorded"
 
@@ -116,7 +116,7 @@ def test_before_the_open_no_quote_is_asked_and_the_card_says_it_waits():
     live = _one(_inputs(_pick()), None, now)
     assert live["state"] == twr.WAITING and live["pct"] is None and live["word"] == ""
     assert live["note"] == "Waits for Thu 5 Nov to open" and live["price"] == 100.0 and live["at"] == "Wed 4 Nov close"
-    assert live["triggers"] == [{"level": 98.0, "state": "not reached yet"}]
+    assert live["triggers"] == [{"level": 98.0, "state": "not reached yet", "side": "PE"}]
 
 
 def test_off_market_it_shows_the_session_close_from_the_stored_candle_with_no_quote_read():

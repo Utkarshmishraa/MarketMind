@@ -600,13 +600,13 @@
     },
     {
      "id": "TRD-18",
-     "sel": "data-testid=kite-check"
+     "sel": "data-testid=list-kite-check",
+     "restored": "owner 10 Nov 2026 (the old page's places): the check against Kite is the Today list's folded footer again"
     },
     {
      "id": "TRD-21",
      "sel": "data-testid=history-link",
-     "absent": true,
-     "retired": "owner 8 Nov 2026 (Trades rebuild, one page on the trades service view): no History tab to link to; the closed trades are in the same list"
+     "restored": "owner 10 Nov 2026 (the old page's places): Today's list links to History again"
     },
     {
      "id": "TRD-26",
@@ -674,6 +674,11 @@
      "id": "TRD-39",
      "sel": "data-testid=evening-notes",
      "restored": "owner 10 Nov 2026 (the old page's places): the evening notes are on History with the journal"
+    }
+   ],
+   "steps": [
+    {
+     "click": "role=button[name=\"Journal and evening notes\"]"
     }
    ]
   },

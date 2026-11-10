@@ -12,7 +12,7 @@ export default function KiteCheck({part}) {
   return <div data-testid="kite-check" data-state={part.state}>
     <p className={styles.fileHead}><span>Kite</span> <b className={styles.num}>{amount(part.kite_total)}</b>
       <span>· Your record</span> <b className={styles.num}>{amount(part.mm_total)}</b>
-      <Word word={part.word} tone={wordTone(part.word)} /><Help text={part.reason} /></p>
+      <Word word={part.word} tone={wordTone(part.word)} /><Help text={[part.reason, part.sources].filter(Boolean).join(' ')} /></p>
     {/* one row per contract, its figures wrapping under its name (never a wide table that scrolls or cuts) */}
     {rows.length ? <ul className={styles.list} aria-label="Kite and your record by contract">{rows.map(r => (
       <li key={r.symbol || r.name} data-testid="kite-row" data-word={r.word} className={styles.kiteRow}>

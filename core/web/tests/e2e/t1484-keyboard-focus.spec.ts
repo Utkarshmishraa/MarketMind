@@ -85,7 +85,7 @@ test('T-1484 Trades: rings drawn and not clipped on the KPI strip, list and card
     const line = (el.closest('[data-testid="sync-line"]') as HTMLElement).getBoundingClientRect(), r = el.getBoundingClientRect();
     return {name: (el.textContent || '').trim(), fits: r.top >= line.top - 0.5 && r.bottom <= line.bottom + 0.5};
   }));
-  expect(out.length).toBeGreaterThan(1);
+  expect(out.length).toBeGreaterThan(0);   // owner 10 Nov 2026: the Kite read's ? shows only when the read is not ok
   expect(out.filter(b => !b.fits), 'sync-line buttons outside their line').toEqual([]);
 });
 
