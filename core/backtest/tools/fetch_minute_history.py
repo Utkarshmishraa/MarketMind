@@ -140,9 +140,31 @@ async def read_stock_minutes(client, settings, symbol: str, token: int, kind: st
                     "basis": "Kite re-adjusts past candles on a corporate-action ex-date; span refetched"}
 
 
+def covers(meta: dict, first: date, last: date, kind: str) -> bool:
+    """A stored file covers [first, last] when its span does, every stored session in it is complete (DF-3) and, owner
+    10 Nov 2026 (a stock absent on Mon 9 Nov stayed "not recovered yet": a session with NO stored minute is not in the
+    series report, so the file passed as complete and was skipped every pass), every trading session of the span holds
+    minutes. Pure apart from the session calendar."""
+    if not (str(meta.get("from") or "9") <= first.isoformat() and str(meta.get("to") or "") >= last.isoformat()):
+        return False
+    if incomplete_sessions(meta, first, last, kind):
+        return False
+    import shared.session
+    sched = shared.session.load()
+    held = {str(row[0])[:10] for row in meta.get("candles") or [] if isinstance(row, (list, tuple)) and row}
+    day = first
+    while day <= last:
+        if shared.session.may_be_session(day, schedule=sched) and day.isoformat() not in held:
+            return False
+        day += timedelta(days=1)
+    return True
+
+
 async def main(first: date, last: date, daily_days: int, *, settings=None, client_factory=None,
-               out: Path | None = None) -> dict:
-    """Raises KiteSessionInvalid on the first HTTP 401/403. Returns {"written", "skipped", "failed", "symbols"}."""
+               out: Path | None = None, force: set[str] | frozenset[str] = frozenset()) -> dict:
+    """Raises KiteSessionInvalid on the first HTTP 401/403. Returns {"written", "skipped", "failed", "symbols"}.
+    ``force``: names read whatever their file says (the capture recovery's lost names), a stock outside today's F&O
+    list included."""
     settings = settings
     out = Path(out) if out else OUT
     start = datetime.combine(first, datetime.min.time(), IST)
@@ -159,17 +181,16 @@ async def main(first: date, last: date, daily_days: int, *, settings=None, clien
             print("history follows the token after a rename:", ", ".join(folded), flush=True)
         jobs = [(s, stocks[s], "STOCK") for s in sorted(option_underlyings()) if s in stocks]
         jobs += [(s, indices[s], "INDEX") for s in SECTOR_INDICES if s in indices]
+        jobs += [(s, stocks[s], "STOCK") for s in sorted(force) if s in stocks and all(j[0] != s for j in jobs)]
         missing = [s for s in SECTOR_INDICES if s not in indices]
         if missing:
             print("indices not in the Kite catalogue:", ", ".join(missing))
         done = failed = skipped = 0
         for symbol, token, kind in jobs:
             path = out / "minute" / f"{symbol.replace(' ', '_')}.json"
-            if path.exists():
+            if path.exists() and symbol not in force:
                 meta = json.loads(path.read_text(encoding="utf-8"))
-                # DF-3: "covers the range" also needs every stored session in it complete (missing-period detection).
-                if (meta.get("from") <= first.isoformat() and meta.get("to") >= last.isoformat()
-                        and not incomplete_sessions(meta, first, last, kind)):
+                if covers(meta, first, last, kind):   # DF-3 + every trading session held (missing-period detection)
                     skipped += 1
                     continue
             old = json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
