@@ -14,7 +14,10 @@ most the chain's wait budget, batches.yaml settings.chain_wait_max_minutes), the
   and its own data coverage record holds the session in every layer): exit 0, "already current,
   built by <that run>", nothing replayed;
 - otherwise (older data, another version, no coverage record: never counted as done) it runs ``cli run`` itself;
-- the budget runs out with the lock still held: exit 1 (cli's lock-busy exit, TRANSIENT), the scheduler retries.
+- the budget runs out with the lock still held: exit 1 (cli's lock-busy exit, TRANSIENT), the scheduler retries;
+- owner 10 Nov 2026 (9 Nov: backtest_run FAILED while a deploy's rebuild still ran after 60 min): while the holder is a
+  stale-cache rebuild that is still advancing (its progress file RUNNING and updated, stale_check.rebuild_progress), the
+  wait JOINS it past the budget, up to JOIN_MAX_SECONDS in all, and then decides as above.
 
 Its own module, outside the backtest fingerprint (gate_store.CLOSURE_ROOTS: it only decides whether to run; no cell
 or certification depends on it). No Kite call, no order.
@@ -30,6 +33,24 @@ from typing import Callable
 
 EXIT_LOCK_BUSY = 1        # cli run's lock-busy exit: TRANSIENT (jobs.retry_policy), retried after back-off
 POLL_SECONDS = 30.0       # one check of the lock file every 30 s (a rebuild takes minutes to hours)
+# the longest a chain step waits in all while a rebuild advances: backtest_run's timeout (batches.yaml, 7200 s) less the
+# time to replay after it if its results are still not current (measured 26 Oct: a full gate run ~25 min). UNCALIBRATED.
+JOIN_MAX_SECONDS = 90 * 60.0
+
+
+def rebuild_advancing(root: Path) -> bool:
+    """A stale-cache rebuild holds the lock and is still writing its progress (not stalled or killed)."""
+    try:
+        from backtest.core.stale_check import rebuild_progress
+        progress = rebuild_progress(root)
+    except Exception:  # noqa: BLE001 - unknown progress: do not join (the budget rule stands)
+        return False
+    return bool(progress and progress.get("state") == "RUNNING")
+
+
+def lock_free(root: Path) -> bool:
+    """No run holds the run lock now (probed: taken and released at once)."""
+    return wait_until_free(root, 0.0) is not None
 
 
 def budget_seconds() -> float:
@@ -57,14 +78,18 @@ def holder_line(root: Path) -> str:
 
 
 def wait_until_free(root: Path, budget: float, *, now: Callable[[], float] = clock.monotonic,
-                    wait: Callable[[float], None] = clock.sleep, poll: float = POLL_SECONDS) -> float | None:
+                    wait: Callable[[float], None] = clock.sleep, poll: float = POLL_SECONDS,
+                    join: Callable[[], bool] | None = None, join_max: float = 0.0) -> float | None:
     """Seconds waited until no other run holds the lock (0.0: free at once), or None when it is still held after
-    ``budget`` seconds. The lock is probed (taken and released at once); ``now`` / ``wait`` are injected in tests."""
+    ``budget`` seconds, or, while ``join()`` says the holder still advances, after ``join_max`` seconds in all. The lock
+    is probed (taken and released at once); ``now`` / ``wait`` / ``join`` are injected in tests."""
     from backtest.core.cli import single_run_lock
     start = now()
     handle = single_run_lock(root)
-    while handle is None:                 # bounded by ``budget``: a wait inside one chain step, not a scheduler
-        left = budget - (now() - start)
+    while handle is None:                 # bounded by ``budget`` (or ``join_max``): a wait inside one chain step
+        spent = now() - start
+        joined = join is not None and spent >= budget and join()
+        left = (max(budget, join_max) if joined else budget) - spent
         if left <= 0:
             return None
         wait(min(poll, left))
@@ -130,10 +155,12 @@ def run(cli_args: list[str], session: date | None, budget: float, *, root: Path 
     if root is None:
         return main(cli_args)                       # cli reports "no replay data root found" (exit 2)
     holder = holder_line(root)
-    waited = wait_until_free(root, budget, now=now, wait=wait)
+    waited = wait_until_free(root, budget, now=now, wait=wait, join=lambda: rebuild_advancing(root),
+                             join_max=JOIN_MAX_SECONDS)
     if waited is None:
-        print(f"backtest run not started: {holder} still holds {Path(root) / '.backtest-run.lock'} after "
-              f"{budget / 60:.0f} min (the chain's wait budget); it writes the same cache, the scheduler tries again",
+        print(f"backtest run not started: {holder_line(root)} still holds {Path(root) / '.backtest-run.lock'} after "
+              f"{budget / 60:.0f} min (the chain's wait budget; a rebuild that kept advancing was joined up to "
+              f"{JOIN_MAX_SECONDS / 60:.0f} min); it writes the same cache, the scheduler tries again",
               file=sys.stderr, flush=True)
         return EXIT_LOCK_BUSY
     if waited > 0:
