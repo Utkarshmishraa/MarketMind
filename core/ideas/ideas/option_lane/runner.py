@@ -12,9 +12,10 @@ delay above the hard limit is a warning line.
 
 T-3291 (owner 10 Nov 2026: "only qualified alerts reach the desk", a short list): a trigger is scored by
 ``qualify.judge`` before its quote is read; one that does not qualify is REFUSED with check ``qualification`` and its
-per-component reasons. The qualified ones of a close are recorded best score first, at most ``max_alerts_per_close``
-of them (one cluster of look-alike setups on one candle does not fill the list), and once the session holds
-``max_alerts_per_session`` lane alerts the rest are REFUSED ``daily_list_full``. Only this lane's own alerts count
+per-component reasons. The qualified ones of a close are recorded best score first. Optional count limits (absent from
+config = none; owner 10 Nov 2026: the list is short because only the strongest pass, not by a count):
+``max_alerts_per_close`` and ``max_alerts_per_session``; past them the rest are REFUSED ``daily_list_full``. Only this
+lane's own alerts count
 (option_lane_log): the alerts on the owner's own positions (trades service) never pass through here.
 """
 from __future__ import annotations
@@ -146,21 +147,24 @@ async def run_bar_close(at: datetime, deps: LaneDeps) -> list[LaneResult]:
         decisions.append((decision, q.score if q is not None else 0.0))
     # the short list: this close's alerts best score first, none past the session's limit
     decisions.sort(key=lambda pair: (pair[0].state != record.ALERTED, -pair[1]))
-    room = None if qcfg is None else int(qcfg["max_alerts_per_session"]) - deps.recorder.alerted(day)
-    close_room = None if qcfg is None else int(qcfg["max_alerts_per_close"])
+    per_day = (qcfg or {}).get("max_alerts_per_session")
+    per_close = (qcfg or {}).get("max_alerts_per_close")
+    room = None if per_day is None else per_day - deps.recorder.alerted(day)
+    close_room = per_close
     results = []
     for decision, _score in decisions:
-        if decision.state == record.ALERTED and room is not None and (room <= 0 or close_room <= 0):
-            words = (f"Not alerted: today's list is full ({int(qcfg['max_alerts_per_session'])} alerts)" if room <= 0
-                     else f"Not alerted: {int(qcfg['max_alerts_per_close'])} better-scored alert(s) on this close")
+        full = (room is not None and room <= 0) or (close_room is not None and close_room <= 0)
+        if decision.state == record.ALERTED and full:
+            words = (f"Not alerted: today's list is full ({per_day} alerts)" if room is not None and room <= 0
+                     else f"Not alerted: {per_close} better-scored alert(s) on this close")
             full = check.Verdict(False, qualify.LIST_FULL, True, words, dict(decision.verdict.facts))
             decision = replace(decision, state=record.REFUSED, words=words, verdict=full, entry=None, stop=None,
                                targets=())
         decision = replace(decision, fired_at=deps.clock(), work_s=deps.monotonic() - began, window_end=win.end)
         written = deps.recorder.record(decision)
-        if written.get("state") == record.ALERTED and room is not None:
-            room -= 1
-            close_room -= 1
+        if written.get("state") == record.ALERTED:
+            room = None if room is None else room - 1
+            close_room = None if close_room is None else close_room - 1
         result = _result(decision, written)
         _log_result(result, cfg["hard_delay_s"])
         results.append(result)

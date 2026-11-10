@@ -38,8 +38,7 @@ WORDS = {"adx": "ADX", "supertrend": "Supertrend", "breakout": "breakout", "ema"
          "edge": "graded edge", "market": "NIFTY"}
 _NUMBERS = {"timeframe_minutes": (1, 60), "min_agree": (0, len(COMPONENTS)), "adx_period": (2, 50), "adx_min": (0, 100),
             "supertrend_period": (2, 50), "supertrend_multiplier": (0.5, 10), "ema_fast": (2, 100), "ema_slow": (3, 200),
-            "fisher_period": (2, 50), "opening_range_minutes": (1, 120), "warm_days": (1, 60),
-            "max_alerts_per_session": (1, 1000), "max_alerts_per_close": (1, 1000)}
+            "fisher_period": (2, 50), "opening_range_minutes": (1, 120), "warm_days": (1, 60)}
 
 
 class QualifyConfigError(ValueError):
@@ -60,6 +59,13 @@ def settings(params: dict) -> dict | None:
                 or not low <= value <= high:
             raise QualifyConfigError(f"option_lane qualification {key}: a number from {low} to {high}")
         out[key] = value
+    # optional count limits (owner 10 Nov 2026: the list is short because only the strongest pass, not by a count;
+    # absent = no limit): at most this many lane alerts a session / a close, best score first
+    for key in ("max_alerts_per_session", "max_alerts_per_close"):
+        value, low, high = block.get(key), 1, 1000
+        if value is not None and (isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high):
+            raise QualifyConfigError(f"option_lane qualification {key}: absent, or a whole number from {low} to {high}")
+        out[key] = value
     for key in ("components", "required"):
         names = block.get(key)
         if not isinstance(names, list) or any(n not in COMPONENTS for n in names):
@@ -70,6 +76,10 @@ def settings(params: dict) -> dict | None:
     if block.get("ema_average") not in ("EMA", "DEMA") or out["ema_fast"] >= out["ema_slow"]:
         raise QualifyConfigError("option_lane qualification ema_average EMA or DEMA, ema_fast below ema_slow")
     out["ema_average"] = block["ema_average"]
+    gap = block.get("min_di_gap", 0)   # optional: +DI must lead -DI (CE; the mirror for PE) by more than this
+    if isinstance(gap, bool) or not isinstance(gap, (int, float)) or not 0 <= gap <= 100:
+        raise QualifyConfigError("option_lane qualification min_di_gap: absent, or a number from 0 to 100")
+    out["min_di_gap"] = gap
     return out
 
 
@@ -111,7 +121,7 @@ def components(trigger, bars: Sequence, cfg: dict, market: Sequence | None = Non
     if strength is None or plus is None or minus is None:
         out["adx"] = _part(None, None, f"fewer than {2 * n} closed candles")
     else:
-        side_ok = d * (plus - minus) > 0
+        side_ok = d * (plus - minus) > cfg.get("min_di_gap", 0)
         ok = strength >= cfg["adx_min"] and side_ok
         out["adx"] = _part(ok, round(strength, 1), "" if ok else f"below {cfg['adx_min']:g}" if strength < cfg["adx_min"]
                            else "the other side leads (DI)")

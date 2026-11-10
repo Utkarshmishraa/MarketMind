@@ -89,7 +89,7 @@ def test_a_rising_series_qualifies_a_call_and_refuses_a_put_with_each_reason():
     parts = call.facts["parts"]
     assert parts["adx"]["agree"] and parts["adx"]["value"] >= cfg["adx_min"]
     assert parts["breakout"]["value"] == "previous day" and parts["market"]["value"] > 0
-    assert not put.passed and put.words.startswith("Not alerted: 0 of 4 agree (min 3)")
+    assert not put.passed and put.words.startswith(f"Not alerted: 0 of 4 agree (min {cfg['min_agree']})")
     assert "ADX the other side leads (DI)" in put.words and "NIFTY moving the other way" in put.words
 
 
@@ -114,6 +114,23 @@ def test_the_settings_fail_closed_and_can_be_switched_off():
                 {"max_alerts_per_session": 0}, {"enabled": "yes"}):
         with pytest.raises(qualify.QualifyConfigError):
             qualify.settings(_params(**bad))
+
+
+def test_no_count_limit_unless_configured_and_the_di_gap_tightens_adx():
+    cfg = _cfg()
+    assert cfg["max_alerts_per_session"] is None and cfg["max_alerts_per_close"] is None   # owner 10 Nov: no count cap
+    with pytest.raises(qualify.QualifyConfigError):
+        qualify.settings(_params(min_di_gap=-1))
+    bars, at = _trend(2.0), OPENED + timedelta(minutes=60)
+    assert qualify.components(_trigger("CE", bars, at), bars, _cfg(min_di_gap=0))["adx"]["agree"] is True
+    tight = qualify.components(_trigger("CE", bars, at), bars, _cfg(min_di_gap=99))["adx"]
+    assert tight["agree"] is False and tight["why"] == "the other side leads (DI)"
+
+
+def test_with_no_limit_every_qualified_trigger_of_a_close_alerts(store, scored):
+    lane = Lane(store, {"RELIANCE": 5, "TCS": 5, "INFY": 5}, {"RELIANCE": 3.0, "TCS": 4.0, "INFY": 3.5}, load_params())
+    scored.append(lane)
+    assert {r.state for r in lane.run(10)} == {"ALERTED"} and len(_inbox(store)) == 3
 
 
 def test_dmi_and_fisher_follow_the_move():
