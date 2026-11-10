@@ -207,6 +207,14 @@ def create_app(
             from ideas.ideas import early_exit as early_exit_module   # M-002: early-exit warnings are evaluated here, not by a browser GET
             sv.spawn("early_exit_worker", lambda: early_exit_module.worker(idea_store, getattr(config, "trade_tracker_url", None),
                      sleep=lambda s: sv.nap("early_exit_worker", s)), required=False, max_silence=600)
+            # owner 10 Nov 2026: each new card's quote and gate verdict, recorded when the card arrives (journal.CardRecorder)
+            from ideas.ideas.journal import CardRecorder
+
+            async def card_verdicts():
+                recorder = CardRecorder(idea_store, beat=lambda: sv.beat("card_verdicts"))
+                recorder.attach(getattr(idea_store, "change_bus", None), asyncio.get_running_loop())
+                await recorder.run()
+            sv.spawn("card_verdicts", card_verdicts, required=False, max_silence=600)
             # T-953: observed-signal bar outcomes are stored here after the time exit (for the strategy register).
             sv.spawn("observed_outcomes", lambda: app.state.observed_signals.worker(
                 sleep=lambda s: sv.nap("observed_outcomes", s),

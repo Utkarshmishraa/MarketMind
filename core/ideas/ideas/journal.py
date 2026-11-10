@@ -285,6 +285,59 @@ async def record_new_card_verdicts(store, now: datetime | None = None, limit: in
         return 0
 
 
+# Owner 10 Nov 2026 (System > Daily reliability: idea cards recorded p50 21 s, p95 128 s after their trigger candle closed;
+# the options lane's target is 10 s). Root cause: the card record rode on the early-exit worker's pass (every 30 s, AFTER
+# a full positions monitor build with its quote reads, single-flight, so a slow build skipped passes), so a new card
+# waited for the next pass and then for the positions work ahead of it. It is now its own small loop, woken at once by
+# the ideas service's own change hint for a new card (events: new_idea / inbox_changed), with an idle pass as a safety net.
+CARD_WAKE_TYPES = frozenset({"new_idea", "inbox_changed"})
+CARD_IDLE_SECONDS = 30.0   # the safety-net pass when no hint arrives (a missed hint costs at most this)
+
+
+class CardRecorder:
+    """The card-verdict loop: one ``record_new_card_verdicts`` pass per wake (a change hint) or per idle period."""
+
+    def __init__(self, store, *, record=None, clock=None, idle_seconds: float = CARD_IDLE_SECONDS, beat=None):
+        self.store = store
+        self.record = record or record_new_card_verdicts
+        self.clock = clock or clk.now
+        self.idle = idle_seconds
+        self.beat = beat or (lambda: None)
+        self.passes = 0
+        self._wake = None
+        self._loop = None
+
+    def attach(self, bus, loop) -> None:
+        import asyncio
+        self._loop, self._wake = loop, asyncio.Event()
+        if bus is not None:
+            bus.add_listener(self.on_change)
+
+    def on_change(self, body: dict) -> None:
+        """The bus's in-process hook (the writer's thread): a new card wakes the loop."""
+        if self._loop is not None and isinstance(body, dict) and body.get("type") in CARD_WAKE_TYPES:
+            self._loop.call_soon_threadsafe(self._wake.set)
+
+    async def once(self) -> int:
+        self.passes += 1
+        if getattr(self.store, "mode", "LIVE") != "LIVE":
+            return 0
+        return await self.record(self.store, self.clock())
+
+    async def run(self) -> None:
+        import asyncio
+        if self._wake is None:
+            self.attach(None, asyncio.get_running_loop())
+        while True:
+            self.beat()
+            try:
+                await asyncio.wait_for(self._wake.wait(), self.idle)
+            except asyncio.TimeoutError:
+                pass
+            self._wake.clear()
+            await self.once()
+
+
 def _verdict_view(row: dict | None) -> dict | None:
     """T-1579: the stored verdict row as the review reads it."""
     if not row:

@@ -662,10 +662,9 @@ async def run_once(store, tracker_url: str | None, now: datetime | None = None, 
         body = await builder(store, tracker_url, catalogue, no_annotation, None, now, persist_early_exit=True,
                              quotes=liquidity.prefetch_contract_quotes)
         rows = body.get("active") or []
-        # T-1579: each new pending / held entry card's quote and gate verdict, recorded once (journal; never raises)
-        from ideas.ideas import journal
-        verdicts = await journal.record_new_card_verdicts(store, now) if build is None else 0
-        return {"card_verdicts": verdicts, "positions": sum(1 for r in rows if not r.get("closing")),
+        # owner 10 Nov 2026: the new cards' verdicts are recorded by their own loop (journal.CardRecorder), woken by the
+        # new card itself, no longer behind this positions pass
+        return {"positions": sum(1 for r in rows if not r.get("closing")),
                 "warnings_active": sum(len((r.get("early_exit") or {}).get("active") or []) for r in rows)}
     finally:
         _running = False
