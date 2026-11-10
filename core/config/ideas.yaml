@@ -224,10 +224,12 @@ option_lane:
   # least min_agree of `components` agree with its side and every `required` one does. The qualified ones of a session
   # are a short list of at most max_alerts_per_session, best score first. UNCALIBRATED: tuned in-sample on two replayed
   # sessions only (23 and 26 Oct 2026, backtest.sandbox.lane_check); registry row rules.option_lane.
-  # Two-day check (in-sample, a small sample; local replay, same inputs before and after): 23 Oct 130 -> 8 alerts,
-  # 26 Oct 204 -> 8; win rate (T1 before stop) 35 % -> 47 %, average R +0.20 -> +0.21 over both days. Left out because
-  # they did not help on these days: supertrend (no gain over the four kept), fisher (its agreeing alerts did worse),
-  # edge (no triggered setup was graded an edge). The short list is first come; one close's best score goes first.
+  # Two-day replay (in-sample, a small sample; same inputs before and after; T1 before the stop on the contract's bars):
+  # 23 Oct 130 -> 10 alerts, avg R +0.56 -> +0.14; 26 Oct 204 -> 10, avg R -0.03 -> +0.08 (win rate 35 % -> 39 %).
+  # The filter alone (no list limit) kept 99 / 123 at +0.58 / +0.12 R; the list limit picks the first qualified of the
+  # day, so what it keeps depends on the morning (8 a day, 2 a close lost on 26 Oct). Left out because they did not
+  # help on these days: supertrend (no gain over the four kept), fisher (its agreeing alerts did worse), edge (no
+  # triggered setup was graded an edge).
   qualification:
     enabled: true
     components: [adx, breakout, ema, market]   # counted (of adx supertrend breakout ema fisher edge market)
@@ -244,7 +246,7 @@ option_lane:
     ema_slow: 20
     fisher_period: 10
     opening_range_minutes: 15       # breakout: beyond the previous day's high / low or this opening range
-    max_alerts_per_session: 8       # the short list; the rest are logged Not alerted: today's list is full
+    max_alerts_per_session: 10      # the short list; the rest are logged Not alerted: today's list is full
     max_alerts_per_close: 1         # one alert per close (look-alike setups on one candle are one bet), best score
 
 # A bar that touches both the stop and the next target cannot be ordered from OHLC alone.
