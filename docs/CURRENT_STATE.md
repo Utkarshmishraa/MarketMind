@@ -8,22 +8,22 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `2fef7b0d` | 9 Nov 06:57 IST | deploy/gate of 2fef7b0d, check passed |
-| broker | `2fef7b0d` | 9 Nov 06:57 IST | deploy/gate of 2fef7b0d, check passed |
+| ai | `6cfa6d86` | 9 Nov 21:19 IST | deploy/gate of 6cfa6d86, check passed |
+| broker | `6cfa6d86` | 9 Nov 21:19 IST | deploy/gate of 6cfa6d86, check passed |
 | collector | `89e64232` | 8 Nov 10:55 IST | deploy collector 89e64232, check passed |
-| ideas | `2fef7b0d` | 9 Nov 06:57 IST | deploy/gate of 2fef7b0d, check passed |
-| jobs | `2fef7b0d` | 9 Nov 06:57 IST | deploy/gate of 2fef7b0d, check passed |
-| market-data | `2fef7b0d` | 9 Nov 06:57 IST | deploy/gate of 2fef7b0d, check passed |
-| trades | `2fef7b0d` | 9 Nov 06:57 IST | deploy/gate of 2fef7b0d, check passed |
-| web | `2fef7b0d` | 9 Nov 06:57 IST | deploy/gate of 2fef7b0d, check passed |
+| ideas | `6cfa6d86` | 9 Nov 21:19 IST | deploy/gate of 6cfa6d86, check passed |
+| jobs | `6cfa6d86` | 9 Nov 21:19 IST | deploy/gate of 6cfa6d86, check passed |
+| market-data | `6cfa6d86` | 9 Nov 21:19 IST | deploy/gate of 6cfa6d86, check passed |
+| trades | `6cfa6d86` | 9 Nov 21:19 IST | deploy/gate of 6cfa6d86, check passed |
+| web | `6cfa6d86` | 9 Nov 21:19 IST | deploy/gate of 6cfa6d86, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 9 Nov 21:19 IST · `6cfa6d86` · deployed, check passed · T-3284, T-3285, T-3286, T-3287
 - 9 Nov 06:57 IST · `2fef7b0d` · deployed, check passed · T-3267, T-3268, T-3271, T-3272, T-3273, T-3274
 - 9 Nov 06:54 IST · `05a80c9f` · rolled back to 05a80c9f after 2fef7b0d · web,broker at 05a80c9f; no ticket names this commit
 - 9 Nov 06:54 IST · `bfd8476b` · rolled back to bfd8476b after 2fef7b0d · ideas,trades,market-data,jobs,ai at bfd8476b; no ticket names this commit
 - 9 Nov 06:53 IST · `2fef7b0d` · not deployed: the deploy stopped · every service at 2fef7b0d; no ticket names this commit
-- 8 Nov 19:01 IST · `05a80c9f` · deployed (web), check passed · web at 05a80c9f; no ticket names this commit
 <!-- status:live:end -->
 
 **Open P0/P1 tickets** (115):
