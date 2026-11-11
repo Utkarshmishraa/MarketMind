@@ -77,8 +77,8 @@ export function TradesView({view, loading, error, now, selectedId, onSelect, onS
   const parts = view?.parts || {};
   // owner 11 Nov 2026: the old Today strip's Won / lost, Given back, Rules broken and Room today beside the totals
   const kpis = [...totalsKpis(parts.totals || null, {loading, builtAt: view?.builtAt || null}),
-    ...(tab === 'today' && view ? extraKpis({totals: parts.totals?.state === 'ok' ? parts.totals : null, notes: parts.notes,
-      open: rowsOf(parts.open), closed: rowsOf(parts.closed), riskDay}) : [])];
+    ...(tab === 'today' ? extraKpis({totals: parts.totals?.state === 'ok' ? parts.totals : null, notes: parts.notes,
+      open: rowsOf(parts.open), closed: rowsOf(parts.closed), riskDay, loading: !view && !error}) : [])];
   const label = tab === 'history' ? 'Trades · History' : view?.parts?.totals?.today?.is_today === false ? `Trades · ${view.parts.totals.today.label}` : 'Trades · Today';
   return <main className={styles.scope} data-testid="trades-page" data-tab={tab} data-view={tab === 'history' ? historyView : 'trade'}>
     <h1 className="ui-sr">{label}</h1>

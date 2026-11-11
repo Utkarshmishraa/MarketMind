@@ -75,6 +75,8 @@ describe('Trades: the old page\'s information is back (owner 11 Nov 2026)', () =
     expect(k[2].value).toBe('2');   // the open position with a broken rule and the trade closed today with one
     expect(k[3].value).toMatch(/left$/);
     expect(text(page())).toContain('Won / lost');
+    // T-2604: the four tiles are there while the view is read, so the strip never grows as it lands
+    expect(extraKpis({loading: true}).map(x => [x.id, x.loading])).toEqual([['wonlost', true], ['givenback', true], ['broken', true], ['room', true]]);
   });
   it('the day\'s advisory lines and the after-exit card show while it lasts', () => {
     const t = text(page());

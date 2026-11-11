@@ -41,28 +41,32 @@ export function riskLine(row) {
   return {text: r.text, tone: r.state === 'at_risk' ? 'crit' : r.state === 'keeps' ? 'up' : 'act', help: r.help || null};
 }
 
-/** The KPI tiles the old Today strip had beside the totals: Won / lost, Given back, Rules broken, Room today. */
-export function extraKpis({totals = null, notes = null, open = [], closed = [], riskDay = null} = {}) {
+const EXTRA_HELP = Object.freeze({
+  wonlost: 'Trades closed today that made money and that lost money, after charges, from your Kite fills.',
+  givenback: 'How much of today\'s best P&L (realised plus open) is gone now. Advisory: it never blocks a trade.',
+  broken: 'Open positions and trades closed today with one of your own rules broken (entry window, chase, size, stop). Advisory only.',
+  room: 'Today\'s loss against your own daily loss limit (System › Every setting). Amber near the limit, red past it; it only warns and never blocks a trade.',
+});
+
+/** The KPI tiles the old Today strip had beside the totals: Won / lost, Given back, Rules broken, Room today. The four
+ *  tiles are always drawn (loading until the view lands), so the strip never grows under the page as reads land (T-2604). */
+export function extraKpis({totals = null, notes = null, open = [], closed = [], riskDay = null, loading = false} = {}) {
+  const tile = (id, label, extra) => ({id, label, help: EXTRA_HELP[id], ...(loading ? {value: null, loading: true} : extra)});
   const today = totals?.today || {};
   const session = totals?.week?.to || null;   // the session of the figures (the service's calendar)
-  const tiles = [];
-  if (isNum(today.won) || isNum(today.lost)) {
-    tiles.push({id: 'wonlost', label: 'Won / lost', value: `${today.won ?? 0} / ${today.lost ?? 0}`,
-      help: 'Trades closed today that made money and that lost money, after charges, from your Kite fills.'});
-  }
-  if (notes && notes.state === 'ok') {
-    tiles.push({id: 'givenback', label: 'Given back', value: isNum(notes.given_back) ? kpiMoney(notes.given_back) : null,
-      change: isNum(notes.best) ? `of today's best ${sentenceMoney(notes.best)}` : '',
-      reason: isNum(notes.given_back) ? undefined : 'No best point recorded today yet.',
-      help: 'How much of today\'s best P&L (realised plus open) is gone now. Advisory: it never blocks a trade.'});
-  }
+  const known = isNum(today.won) || isNum(today.lost);
+  const notesOk = notes && notes.state === 'ok';
   const broken = open.filter(r => isBroken('open', r)).length + closed.filter(r => isBroken('closed', r) && r.day === session).length;
-  tiles.push({id: 'broken', label: 'Rules broken', value: String(broken),
-    help: 'Open positions and trades closed today with one of your own rules broken (entry window, chase, size, stop). Advisory only.'});
   const room = roomToday(riskDay);
-  tiles.push({id: 'room', label: 'Room today', value: room.value, change: room.change, reason: room.reason || undefined,
-    state: room.tone, help: 'Today\'s loss against your own daily loss limit (System › Every setting). Amber near the limit, red past it; it only warns and never blocks a trade.'});
-  return tiles;
+  return [
+    tile('wonlost', 'Won / lost', {value: known ? `${today.won ?? 0} / ${today.lost ?? 0}` : null,
+      reason: known ? undefined : 'Not known yet.'}),
+    tile('givenback', 'Given back', {value: notesOk && isNum(notes.given_back) ? kpiMoney(notes.given_back) : null,
+      change: notesOk && isNum(notes.best) ? `of today's best ${sentenceMoney(notes.best)}` : '',
+      reason: notesOk && isNum(notes.given_back) ? undefined : notesOk ? 'No best point recorded today yet.' : notes?.reason || 'Not read yet.'}),
+    tile('broken', 'Rules broken', {value: String(broken)}),
+    tile('room', 'Room today', {value: room.value, change: room.change, reason: room.reason || undefined, state: room.tone}),
+  ];
 }
 
 /** The after-exit card's words while it shows (your re-entry record on the same underlying), else null. */
