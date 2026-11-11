@@ -27,6 +27,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
+from backtest.research.metrics import DEFINITION
+from backtest.research.registry import POST_TUNING
+
 FOUR = ("adx", "breakout", "ema", "market")          # the live rule's components (config/ideas.yaml)
 LABEL = ("SIMULATED: replay of recorded days, outcomes on recorded or after-session 1-minute bars, 1 lot after costs, "
          "same-day judge")
@@ -84,7 +87,10 @@ def table(run_dir: Path) -> list[dict]:
     session = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))["session"]
     parts = {r["idea_id"]: ((r.get("quote") or {}).get("qualification") or {}).get("parts") or {}
              for r in read_lane(run_dir) if r.get("state") == "ALERTED" and r.get("idea_id")}
-    fired = {r["idea_id"]: r.get("fired_at") for r in read_lane(run_dir) if r.get("idea_id")}
+    # the ALERTED row's own time: a later lane row of the same idea (a later pass) is not the alert (MVP 11 Nov 2026:
+    # 637 of 2458 rows of the 10 Nov CSV carried a later pass's time, so its portfolio table opened them late)
+    fired = {r["idea_id"]: r.get("fired_at") for r in read_lane(run_dir)
+             if r.get("idea_id") and r.get("state") == "ALERTED"}
     return [flat(session, o, parts.get(o.get("idea_id")) or {}, fired.get(o.get("idea_id"))) for o in run_outcomes(run_dir)]
 
 
@@ -228,19 +234,18 @@ def grid() -> list[Rule]:
 
 def stats(rows: list[dict], days: list[str]) -> dict:
     """Alerts a day, ₹ after costs (total, a day, an alert), win rate (T1), average R, profit factor, maximum drawdown
-    (₹, alerts in time order), longest losing streak and positive days, over ``days`` (a day with no alert counts 0)."""
+    (the one definition, research.metrics.max_drawdown: realised P&L booked at the exit minute), longest losing streak
+    and positive days, over ``days`` (a day with no alert counts 0)."""
+    from backtest.research.metrics import max_drawdown
     rows = sorted((r for r in rows if r["session"] in days), key=lambda r: (r["session"], r.get("fired_at") or ""))
     per_day = {d: [r for r in rows if r["session"] == d] for d in days}
     judged = [r for r in rows if r["result"] != "NO_BARS" and r.get("r") is not None]
     nets = [float(r["net_per_lot"]) for r in judged if r.get("net_per_lot") is not None]
     day_net = {d: sum(float(r["net_per_lot"]) for r in v if r["result"] != "NO_BARS" and r.get("net_per_lot") is not None)
                for d, v in per_day.items()}
-    peak = cum = dd = 0.0
+    dd = max_drawdown([r for r in judged if r.get("net_per_lot") is not None], net_key="net_per_lot")
     streak = worst = 0
     for n in nets:
-        cum += n
-        peak = max(peak, cum)
-        dd = max(dd, peak - cum)
         streak = streak + 1 if n < 0 else 0
         worst = max(worst, streak)
     gain, loss = sum(n for n in nets if n > 0), -sum(n for n in nets if n < 0)
@@ -314,6 +319,7 @@ def report(rows: list[dict], results: list[dict], tuning: list[str], other: list
            f"Triggers judged: {len(rows)} ALERTED with qualification scoring only (no rule applied), "
            f"{sum(1 for r in rows if r['result'] == 'NO_BARS')} with no contract bars after the alert (not in win rate, "
            "R or ₹). Every rule below is a filter on that one table.", "", *notes, "",
+           f"Maximum drawdown: {DEFINITION}.", "",
            "## Top 10 out-of-sample (at least 1 alert a day)", "", HEAD,
            *[_line(x["rule"].name, x["oos"]) for x in eligible[:10]], "",
            "Same rules on the tuning days:", "", HEAD, *[_line(x["rule"].name, x["is"]) for x in eligible[:10]], "",
@@ -396,53 +402,27 @@ def same_candle(rows: list[dict], days: list[str]) -> dict:
             "stop_first": round(stop_first, 2), "target_first": round(target_first, 2)}
 
 
-def _t(stamp: str):
-    from datetime import datetime
-    return datetime.fromisoformat(str(stamp))
+CAPS = (None, 3, 5, 8)   # open-position caps of the portfolio table (owner MVP 11 Nov 2026)
+_RESULT = {"T1": "TARGET", "STOP": "STOP", "TIME": "TIME_POSITIVE", "NO_BARS": "DATA_UNAVAILABLE"}
 
 
 def portfolio(rows: list[dict], days: list[str], cap: int | None) -> dict:
-    """The alerts taken in time order with at most ``cap`` positions open (None: no cap). A position opens at its alert
-    (fired_at) and is open until its exit bar has closed (exit_at + 1 minute); an alert arriving while ``cap`` are open is
-    refused at its own time, never afterwards. 1 lot each, after costs. Capital in use = sum of entry premium x lot of
-    the open positions (peak, and the average over every session minute 09:15-15:30). Alerts with no bars after them
+    """The matrix's 1-lot judged alerts through the one portfolio simulator (backtest.research.portfolio, first
+    qualified, at most ``cap`` positions open; None: no cap): a position opens at its alert minute and stays open until
+    its exit bar has closed; an alert arriving while ``cap`` are open is refused at its own time. The net is the row's
+    own 1-lot net after costs; the drawdown is the one definition (research.metrics). Alerts with no bars after them
     (NO_BARS) are left out (no exit to hold to)."""
-    from datetime import timedelta
-    taken, refused, peak_open, peak_cap, minutes_cap, minutes = [], 0, 0, 0.0, 0.0, 0
-    per_day_peak = {}
-    for d in days:
-        mine = sorted((r for r in _judged(rows) if r["session"] == d and r.get("exit_at")),
-                      key=lambda r: (r.get("fired_at") or r["bar_close_at"], r["symbol"]))
-        held: list[dict] = []
-        day_taken = []
-        for r in mine:
-            now = _t(r.get("fired_at") or r["bar_close_at"])
-            held = [h for h in held if _t(h["exit_at"]) + timedelta(minutes=1) > now]
-            if cap is not None and len(held) >= cap:
-                refused += 1
-                continue
-            held.append(r)
-            day_taken.append(r)
-            peak_open = max(peak_open, len(held))
-            per_day_peak[d] = max(per_day_peak.get(d, 0), len(held))
-            peak_cap = max(peak_cap, sum(_capital(h) for h in held))
-        taken += day_taken
-        if day_taken:   # capital in use at each minute of the session
-            start = _t(f"{d}T09:15:00+05:30")
-            for k in range(375):
-                at = start + timedelta(minutes=k)
-                minutes_cap += sum(_capital(h) for h in day_taken
-                                   if _t(h.get("fired_at") or h["bar_close_at"]) <= at
-                                   < _t(h["exit_at"]) + timedelta(minutes=1))
-        minutes += 375
-    s = stats(taken, days)
-    return {"taken": len(taken), "refused": refused, "total": s["total"], "max_dd": s["max_dd"], "pf": s["pf"],
-            "per_alert": s["per_alert"], "peak_open": peak_open, "peak_capital": round(peak_cap, 0),
-            "avg_capital": round(minutes_cap / minutes, 0) if minutes else 0, "day_peaks": per_day_peak}
-
-
-def _capital(r: dict) -> float:
-    return float(r["entry"]) * float(r.get("lot_size") or 0)
+    from backtest.research import portfolio as sim
+    from backtest.research.costs import dated
+    trades = [{**r, "fired_at": r.get("fired_at") or r["bar_close_at"], "result": _RESULT.get(r["result"], r["result"]),
+               "net": float(r["net_per_lot"]), "entry_fill": float(r["entry"]), "exit_fill": float(r["exit"]),
+               "stop_fill_plan": float(r["stop"]), "lot": float(r.get("lot_size") or 0),
+               "loss_per_lot": (float(r["entry"]) - float(r["stop"])) * float(r.get("lot_size") or 0)}
+              for r in _judged(rows) if r["session"] in days and r.get("exit_at")]
+    out = sim.simulate(trades, days, sim.Config(cap=cap), lambda d: dated(d)[0])
+    return {"taken": out["taken"], "refused": out["refused"], "total": out["total"], "max_dd": out["max_dd"],
+            "pf": out["pf"], "per_alert": out["per_trade"], "peak_open": out["peak_open"],
+            "peak_capital": out["peak_capital"], "avg_capital": out["avg_capital"]}
 
 
 def zero_days(rows: list[dict], rule, days: list[str], regime: str | None = None) -> list[str]:
@@ -459,7 +439,7 @@ def router_section(rows: list[dict], live, route, tuning: list[str], other: list
            f"{sum(1 for r in rows if r['result'] == 'NO_BARS')} with no contract bars after the alert; regime at the "
            f"trigger: " + ", ".join(f"{g} {sum(1 for r in rows if r.get('regime') == g)}" for g in (*REGIMES, "unknown"))
            + ". The router's picks were read from these same days (the uptrend and sideways rules were the best per "
-           "regime on them): its out-of-sample figure is not an independent test.", "", HEAD]
+           f"regime on them): every router figure here is a {POST_TUNING}.", "", HEAD]
     for name, rule in ((f"router: {route.name}", route), (f"live: {live.name}", live)):
         kept = [r for r in rows if rule.passes(r)]
         out += [_line(f"{name}, out-of-sample", stats(kept, other)), _line(f"{name}, tuning days", stats(kept, tuning)),
@@ -480,7 +460,7 @@ def router_section(rows: list[dict], live, route, tuning: list[str], other: list
     for name, rule in (("router", route), ("live", live)):
         kept = [r for r in rows if rule.passes(r)]
         for label, days in (("out-of-sample", other), ("all", every)):
-            for cap in (None, 3, 5):
+            for cap in CAPS:
                 p = portfolio(kept, days, cap)
                 pf = "-" if p["pf"] is None else ("inf" if p["pf"] == float("inf") else f"{p['pf']:.2f}")
                 out.append(f"| {name} | {label} | {cap or 'none'} | {p['taken']} | {p['refused']} | {_rs(p['total'])} | "
@@ -549,6 +529,10 @@ def main(argv=None) -> int:
                                                 "analysis (backtest.sandbox.lane_evening)")
     parser.add_argument("--watchlist-ledger", help="the paper ledger holding the stored evening lists")
     parser.add_argument("--note", action="append", default=[], help="a line added under the label (repeatable)")
+    parser.add_argument("--hypothesis", default="re-score every qualification rule on the recorded days",
+                        help="what this run tests (the experiment registry's entry)")
+    parser.add_argument("--decision", default="measure only", help="what was decided from this run")
+    parser.add_argument("--reason", default="matrix re-run", help="why")
     args = parser.parse_args(argv)
     days = [d.strip() for d in args.days.split(",") if d.strip()]
     tuning = [d for d in days if d in {t.strip() for t in args.tuning.split(",")}]
@@ -571,7 +555,27 @@ def main(argv=None) -> int:
     Path(args.md).write_text(report(rows, results, tuning, other, args.note, extra), encoding="utf-8")
     for x in sorted(results, key=lambda x: -(x["oos"]["total"] or 0))[:10]:
         print(_line(x["rule"].name, x["oos"]))
+    print("registered", register_run(args, days, tuning, results, route, live))
     return 0
+
+
+def register_run(args, days: list[str], tuning: list[str], results: list[dict], route, live) -> Path:
+    """Every matrix run is a new experiment in the registry (research.registry; never overwrites an earlier one).
+    The router's figures are judged on the days its picks were read from: labelled post-initial-tuning."""
+    from backtest.research import registry
+    by_name = {x["rule"].name: x for x in results}
+    figures = {name: {k: by_name[rule.name][k] for k in ("is", "oos", "all")}
+               for name, rule in (("router", route), ("live single rule", live))}
+    return registry.register_experiment({
+        "name": f"lane-matrix-{Path(args.md).stem}", "hypothesis": args.hypothesis,
+        "baseline": f"live single rule: {live.name}", "candidate": f"every grid rule and {route.name}",
+        "changes": args.note or ["re-run"],
+        "dataset": {"days": days, "tuning_days": tuning, "runs": str(args.runs), "data_dir": str(args.data_dir),
+                    "csv": registry.file_ref(Path(args.csv))},
+        "assumptions": [LABEL, "1 lot after costs", "stop first when one bar touches both"],
+        "results": {"report": str(args.md), "rules": len(results), "figures": figures},
+        "decision": args.decision, "reason": args.reason, "status": "OK",
+        "tuned_on": sorted(set(tuning) | set(registry.THIRTEEN)), "judged_on": days})
 
 
 if __name__ == "__main__":
