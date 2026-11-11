@@ -114,7 +114,7 @@ domains:
       - {fact: kite, allowed: [core/collector/collector.py]}
       - fact: sqlite_store
         exceptions:
-          - {path: core/ideas/strategy_register.py, store: engine.sqlite3, reason: "strategy register reads the engine's signal store (in progress 22 Oct)", ticket: T-2994}
+          - {path: core/ideas/strategy_register.py, store: engine.sqlite3, reason: "strategy register counts the signal engine's research ledger read-only (PRAGMA query_only, never creates the file; an unreadable ledger is UNAVAILABLE); stays until the collector serves those counts over HTTP, a collector change that only its own off-market deploy may make (T-2123)", ticket: T-3023}
 
   - id: kite_market_rest
     domain: "Kite market REST (quote, instruments, history)"
