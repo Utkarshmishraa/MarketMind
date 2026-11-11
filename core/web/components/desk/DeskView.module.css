@@ -39,6 +39,11 @@
 .facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: var(--gap); margin: 0; }
 .facts dt { font-size: var(--f12); color: var(--muted); }
 .facts dd { margin: 0; font-size: var(--f14); font-weight: 600; }
+/* owner 12 Nov 2026: the selected idea's "Take this?" summary */
+.take { display: flex; flex-direction: column; gap: 6px; }
+.takeHead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; margin: 0; font-size: var(--f14); font-weight: 600; }
+.take dd[data-tone="act"] { color: var(--act); }
+.take dd[data-tone="crit"] { color: var(--crit); }
 .tools { display: flex; gap: 6px; justify-content: flex-end; }
 /* owner 9 Nov 2026 (restored keys and tour): the card a key brings into view, and the part the tour explains */
 .root [data-flash="true"] { outline: 2px solid var(--focus); outline-offset: 2px; }

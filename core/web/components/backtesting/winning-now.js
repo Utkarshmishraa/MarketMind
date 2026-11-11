@@ -1,0 +1,66 @@
+// Owner 12 Nov 2026 ("make sure the user wins money"): Backtest › Idea types' "Winning now" card: which rules make money
+// now, which do not survive the stress model, and what is still experimental. Every figure is served, from two existing
+// reads: the families tab (core/ideas/backtest_view_parts.py: each idea type's grade and its last 60 sessions) and System ›
+// Strategies (core/ideas/system_view/strategies.py: the research registry's latest experiments with their base and
+// stress results, and the options-lane scenarios by maturity). Nothing is graded here. Research and modelled figures,
+// labelled; never an alert, an approval or an order. Pure: no fetch, no clock.
+import {percentOf, sentenceMoney} from '@/lib/ui-core/money.js';
+
+const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+const EDGE = new Set(['PROVEN', 'SMALL EDGE']);
+
+/** The options lane's results under the stress model (each result name once, newest experiment first). */
+export function stressRows(strategies) {
+  const pf = strategies?.performance;
+  if (!pf || pf.status !== 'ok') return [];
+  const seen = new Set(), out = [];
+  for (const e of pf.experiments || []) {
+    for (const r of e.results || []) {
+      const name = String(r?.name || '');
+      if (!/\bstress\b/i.test(name) || seen.has(name) || num(r.net) === null) continue;
+      seen.add(name);
+      const wins = r.net > 0;
+      const label = name.replace(/\bstress\b/i, '').replace(/\s+/g, ' ').trim() || name;
+      out.push({key: `stress-${name}`, testId: 'winning-stress', label: `Options lane · ${label}`, value: wins ? 'Wins under stress' : 'Loses under stress',
+        level: wins ? 'info' : 'act', wins,
+        sentence: `${e.name}: ${sentenceMoney(r.net, {sign: true})} over ${r.trades} trades with wider spreads and late fills`
+          + `${num(r.win) !== null ? `, ${percentOf(r.win)} won` : ''}${num(r.pf) !== null ? `, profit factor ${r.pf}` : ''}. ${pf.label || ''}`.trim()});
+    }
+  }
+  return out;
+}
+
+/** Idea types with an edge (Proven / Small edge), split by their last 60 sessions after costs. rows: familyRows(). */
+export function edgeRows(rows) {
+  return (rows || []).filter(r => EDGE.has(r.grade)).map(r => {
+    const recent = num(r.raw?.recent?.last_60?.expectancy_rs);
+    const now = recent !== null && recent > 0;
+    return {key: `edge-${r.key}`, testId: 'winning-family', label: r.name, value: now ? 'Winning now' : 'Edge, not lately',
+      level: now ? 'info' : 'watch', wins: now,
+      sentence: `${r.badge.word}: ${r.result} a trade after costs over ${r.trades} trades; last 60 sessions `
+        + `${recent === null ? 'not known' : `${sentenceMoney(recent, {sign: true})} a trade`}.`};
+  }).sort((a, b) => Number(b.wins) - Number(a.wins));
+}
+
+/** The options-lane scenarios not approved yet (experimental, shadow-validated), each with its switch. */
+export function experimentalRows(strategies) {
+  const mt = strategies?.maturity;
+  if (!mt || mt.status !== 'ok') return [];
+  return (mt.groups || []).filter(g => /experimental|shadow/i.test(String(g.maturity || '')))
+    .flatMap(g => (g.scenarios || []).map(s => ({key: `exp-${s.id}`, testId: 'winning-experimental', label: `Scenario ${s.id}`,
+      value: `${String(g.maturity).charAt(0).toUpperCase()}${String(g.maturity).slice(1).toLowerCase()}${s.enabled ? ' · on' : ' · off'}`,
+      level: 'watch', sentence: `Scenario ${s.id} is ${String(g.maturity).toLowerCase()}: its alerts carry that word. Not approved for live money yet.`})));
+}
+
+/** The card's rows and its one-word chip. `strategiesFailed`: the System › Strategies read did not answer (its reason). */
+export function winningNow({rows = [], strategies = null, strategiesFailed = ''} = {}) {
+  const stress = stressRows(strategies), edges = edgeRows(rows), experimental = experimentalRows(strategies);
+  const lines = [...stress, ...edges, ...experimental];
+  if (strategiesFailed && !strategies) {
+    lines.push({key: 'lane-unread', testId: 'winning-unread', label: 'Options lane', value: 'Could not be read', level: 'watch',
+      sentence: `The research registry and scenarios could not be read: ${strategiesFailed}`});
+  }
+  const winning = [...stress, ...edges].filter(r => r.wins).length;
+  return {lines, winning, chip: winning ? `${winning} winning` : 'None winning now',
+    urgency: stress.some(r => !r.wins) ? 'act' : 'watch'};
+}

@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from . import ENGINE_VERSION, capabilities, scanner as scanner_mod
+from shared.contracts.archive_copy import outbox as archive_outbox
 from shared.contracts.kite_history import HISTORY_COMPLETE_GRACE_SECONDS
 import shared.data_dirs   # T-2519: the one list of the data folders
 
@@ -325,7 +326,9 @@ class Engine:
                              max_pending=ccfg.max_pending, silent_after_s=ccfg.silent_after_s, port_factory=factory,
                              clock=kwargs.get("clock") or time.time, in_session=in_session,
                              reconnect=(self.cfg.ws.reconnect_interval_s, self.cfg.ws.reconnect_max_s,
-                                        self.cfg.ws.reconnect_jitter), threaded=True)
+                                        self.cfg.ws.reconnect_jitter), threaded=True,
+                             budget={"keep_raw_sessions": ccfg.keep_raw_sessions, "warn_days": ccfg.budget_warn_days,
+                                     "act_days": ccfg.budget_act_days, "outbox": archive_outbox()})
             return raw                                   # planned off the loop in start() (plan_raw_capture_now)
         except Exception as exc:
             emit("raw_capture_disabled", error=type(exc).__name__)

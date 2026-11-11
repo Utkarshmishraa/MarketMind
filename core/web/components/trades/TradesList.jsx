@@ -14,7 +14,7 @@ import {TradeAlerts} from './history/DayAndAlerts';
 import {eventName} from '@/lib/personal-trades';
 import {DASH, amount, changePct, heldText, keepText, price, qtyText, tone, whenText, wordTone} from './trades-words';
 import {DayNotes, RedChips} from './ListExtras';
-import {byRisk, chipCounts, filterRows, riskLine} from './trades-extras';
+import {byRisk, chipCounts, filterRows, nextAction, planLine, riskLine} from './trades-extras';
 import styles from './Trades.module.css';
 
 function PartState({part, what}) {
@@ -25,12 +25,14 @@ function PartState({part, what}) {
 
 export function OpenRow({row, now, selected, onSelect}) {
   const n = row.now || {};
+  const next = nextAction(row);   // owner 12 Nov 2026: the one next action, first under the name
   return <div className={styles.row} data-row-card="" data-testid="open-row" data-word={row.word}>
     <button type="button" className={`ui-side-item ${styles.pick}`} {...sideActive(selected)} onClick={() => onSelect(row.id)}>
       <span className={styles.line}>
         <b className={styles.name}>{row.name}</b>
         <b className={styles.num} data-tone={tone(row.pnl)} data-testid="open-pnl">{amount(row.pnl)} <small>{changePct(row.pnl_pct)}</small></b>
       </span>
+      <span className={styles.facts} data-testid="next-action" data-action={next.key}>Next: <b data-tone={next.tone}>{next.word}</b> <small>{next.text}</small></span>
       <span className={styles.facts}>
         <span>Entry <b className={styles.num}>{price(row.entry)}</b></span>
         <span data-testid="open-now" data-word={n.word}>Now <b className={styles.num}>{price(n.price)}</b> <small>{n.word}{n.word === 'last close' && n.at ? ` ${whenText(n.at, now)}` : ''}</small></span>
@@ -89,7 +91,7 @@ function Fold({id, title, count, newest = null, children}) {
  *  History and, last and folded, the check against Kite; History = the closed trades only. The Kite login state and
  *  GIFT NIFTY are the header's (one place each): the list says only a Kite read that is not ok. */
 export default function TradesList({view, error = '', now, selectedId, onSelect, onSync, syncing, syncMsg, tab = 'today',
-  filter = 'all', onFilter = null, sortByRisk = false, seen = null}) {
+  filter = 'all', onFilter = null, sortByRisk = false, seen = null, riskDay = null}) {
   const session = view?.parts?.totals?.week?.to || null;   // the figures' session: REVIEW READY is that day's closes
   const ready = r => Boolean(seen) && today_(tab) && r.day === session && r.word !== 'sold from holdings' && !seen.has(r.id);
   const parts = view?.parts || {};
@@ -107,6 +109,7 @@ export default function TradesList({view, error = '', now, selectedId, onSelect,
     {syncMsg ? <p className="ui-state" role="status">{syncMsg}</p> : null}
     {/* T-2604: until the one view lands the loading line holds the phone's screen, so the arriving list moves nothing in view */}
     {!view ? (error ? null : <p className={`ui-state ${styles.listLoading}`} aria-busy="true" data-testid="part-loading">Reading your trades…</p>) : <>
+    {today && parts.open?.state === 'ok' ? (pl => <p className="ui-state" data-tone={pl.tone} role="status" data-testid="plan-line">{pl.text}</p>)(planLine({open: allOpen, riskDay})) : null}
     {today ? <DayNotes notes={parts.notes} now={now} /> : null}
     {today ? <Fold id="trades-open" title={sortByRisk ? 'Open · most at risk first' : 'Open'} count={open.length} newest={newestTime(open.map(r => r.opened_at))}>
       <PartState part={parts.open} what="your open positions" />

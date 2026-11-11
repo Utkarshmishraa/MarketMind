@@ -5,6 +5,7 @@
 // after-exit card's words. Pure: no DOM, fetch or clock of its own. Advisory only: nothing here blocks or orders.
 import {kpiMoney, sentenceMoney} from '@/lib/ui-core/money.js';
 import {roomToday} from '@/lib/room-today';
+import {price as fmt} from './trades-words';
 
 const isNum = v => typeof v === 'number' && Number.isFinite(v);
 
@@ -67,6 +68,45 @@ export function extraKpis({totals = null, notes = null, open = [], closed = [], 
     tile('broken', 'Rules broken', {value: String(broken)}),
     tile('room', 'Room today', {value: room.value, change: room.change, reason: room.reason || undefined, state: room.tone}),
   ];
+}
+
+// ── Owner 12 Nov 2026 ("make sure the user wins money"): the ONE next action of each open position, picked from the
+// service's own words (the row's word, keep, chips and the trade file's time facts; core/trades/view_parts.py). Nothing
+// is judged here that the service has not judged: the order only says which served fact matters first. Advisory only. ──
+
+/** -> {key, word, text, tone, now}: `now` = it needs you now (stop hit, no stop, time exit due, all targets, expires today). */
+export function nextAction(row) {
+  const r = row || {};
+  const time = r.file?.time || {};
+  const keep = r.keep || null;
+  const chip = key => (r.chips || []).find(c => c && c.key === key) || null;
+  if (r.word === 'stop hit') return {key: 'exit-stop', word: 'Exit now', text: 'the stop is hit', tone: 'crit', now: true};
+  if (r.word === 'no stop') return {key: 'set-stop', word: 'Set a stop', text: 'no stop in force', tone: 'crit', now: true};
+  if (time.plan_exit_applies && isNum(time.minutes_to_plan_exit) && time.minutes_to_plan_exit <= 0) {
+    return {key: 'time-exit', word: 'Time exit due', text: r.plan_exit ? `your plan exit ${r.plan_exit} has passed` : 'your plan exit time has passed', tone: 'act', now: true};
+  }
+  if (r.word === 'targets hit') return {key: 'exit-targets', word: 'Exit', text: 'every target is hit: book the rest', tone: 'ok', now: true};
+  if (chip('expiry')?.text === 'Expires today') return {key: 'expiry', word: 'Exit today', text: 'it expires today', tone: 'act', now: true};
+  if (r.word === 'target hit' || keep?.word === 'book part') return {key: 'book', word: 'Book part at T1', text: 'the target is reached', tone: 'ok', now: true};
+  if (keep?.word === 'trail') return {key: 'trail', word: 'Trail stop', text: `to ${fmt(keep.stop)}`, tone: 'ok', now: true};
+  if (r.word === 'stale') return {key: 'check', word: 'Check the price', text: 'the price is stale', tone: 'act', now: false};
+  const plan = [isNum(r.stop) ? `stop ${fmt(r.stop)}` : '', isNum(r.target) ? `target ${fmt(r.target)}` : '', r.plan_exit ? `exit by ${r.plan_exit}` : '']
+    .filter(Boolean).join(' · ');
+  return {key: 'hold', word: 'Hold', text: plan || 'within your plan', tone: 'info', now: false};
+}
+
+const PLAN_WORDS = Object.freeze({
+  OK: ['Within your daily limit', 'ok'], NEAR: ['Near your daily limit: no new risk', 'act'],
+  OVER: ['Over your daily limit: stop for today', 'crit'], NO_LIMIT: ['No daily limit set', 'info'],
+});
+/** Today against your plan, one line: the served room state in words and how many open positions need you now.
+ *  Advisory (D-006): it never blocks a trade. -> {text, tone} or null before the view lands. */
+export function planLine({open = [], riskDay = null} = {}) {
+  const room = roomToday(riskDay);
+  const [limit, tone] = PLAN_WORDS[room.state] || ['Daily limit not known', 'act'];
+  const due = open.filter(r => nextAction(r).now).length;
+  const act = open.length ? (due ? `${due} of ${open.length} open need${due === 1 ? 's' : ''} action now` : `${open.length} open: hold`) : 'No open position';
+  return {text: `${limit} · ${act}`, tone: tone === 'ok' && due ? 'act' : tone};
 }
 
 /** The after-exit card's words while it shows (your re-entry record on the same underlying), else null. */

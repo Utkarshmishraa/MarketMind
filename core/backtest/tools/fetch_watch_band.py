@@ -26,6 +26,14 @@ contract Kite could still serve that is not stored: one System warning (fetch_si
     python -m backtest.tools.fetch_watch_band --from 2026-10-23 --to 2026-11-09 --plan  # count only, no request
     python -m backtest.tools.fetch_watch_band --from 2026-10-23 --to 2026-11-09         # the one-off backfill
 
+T-3303 (owner 11-12 Nov 2026: live ticks cover about 15 % of the F&O list; Kite keeps no history of an expired contract):
+``--scope fno`` widens the symbols to EVERY F&O underlying of the day's NFO list and the expiries to the nearest
+``--expiries`` listed ones (default 2), same strike band; indices first, then the stocks by the session's traded value
+(close x volume of their recorded 1-minute bars), cut at ``--max-requests`` (the rest counted ``over_cap`` and named in
+one System warning). The job ``near_atm_band`` runs it after ``watch_band`` in the after-close chain.
+
+    python -m backtest.tools.fetch_watch_band --session 2026-11-12 --scope fno --plan           # count only
+
 No order API, no Kite login (the first 401/403 stops with exit 77).
 """
 from __future__ import annotations
@@ -50,6 +58,7 @@ INSIGHT_STATE = fetch_session_options.INSIGHT_STATE
 CAPTURE = fetch_session_options.AFTER_SESSION
 DATA_ROOT = OUT.parent.parent                 # the backtest data root (universe/options_minute lives under it)
 WIDTH = 3                                     # owner 10 Nov 2026: about 3 strikes each side of the day's range
+FNO_EXPIRIES = 2                              # T-3303: --scope fno takes the nearest two listed expiries per underlying
 REQUESTS_PER_SECOND = 3.0                     # the plan's estimate only (the shared limiter paces the real run)
 MAX_FAILED_SHARE = fetch_session_options.MAX_FAILED_SHARE
 
@@ -119,12 +128,36 @@ def watched_roots(session: date, db: Path, params: dict, my_strategies: bool = T
 
 def day_range(data_root: Path, session: date, root: str) -> tuple[float, float] | None:
     """(low, high) of the underlying's recorded 1-minute bars of ``session``; None when none are stored."""
+    stats = day_stats(data_root, session, root)
+    return None if stats is None else stats[:2]
+
+
+def day_stats(data_root: Path, session: date, root: str) -> tuple[float, float, float] | None:
+    """(low, high, traded value = sum of close x volume) of the underlying's recorded 1-minute bars of ``session``."""
     from backtest.sandbox.ports import RecordedBars
     from ideas.clock import IST
     from shared.contracts.kite_names import INDEX_SPOT_NAMES
     bars = [c for c in RecordedBars(data_root, session, lookback_days=0).minute(INDEX_SPOT_NAMES.get(root, root))
             if c.open_time.astimezone(IST).date() == session]
-    return (min(c.low for c in bars), max(c.high for c in bars)) if bars else None
+    if not bars:
+        return None
+    return min(c.low for c in bars), max(c.high for c in bars), sum(float(c.close) * float(c.volume or 0) for c in bars)
+
+
+def fno_roots(session: date, listed: dict[str, list[Listed]], data_root: Path) -> list[tuple[str, tuple]]:
+    """T-3303: every underlying of the day's list with its (low, high, value), indices first, then by traded value
+    (the most liquid first); an underlying without recorded bars is left out (its band is unknown)."""
+    from shared.contracts.kite_names import INDEX_SPOT_NAMES
+    rows = []
+    for root in sorted(listed):
+        stats = day_stats(data_root, session, root)
+        if stats is not None:
+            rows.append((root, stats))
+    return sorted(rows, key=lambda r: (r[0] not in INDEX_SPOT_NAMES, -r[1][2], r[0]))
+
+
+def nearest_expiries(chain: list[Listed], session: date, n: int) -> set[date]:
+    return set(sorted({c.expiry for c in chain if c.expiry >= session})[:max(0, int(n))])
 
 
 def band(chain: list[Listed], low: float, high: float, width: int) -> list[Listed]:
@@ -162,27 +195,37 @@ def expiries(root: str, chain: list[Listed], session: date, params: dict, why: s
 
 
 def plan(sessions: list[date], db: Path, out: Path, today: date, *, state: Path = INSIGHT_STATE,
-         data_root: Path = DATA_ROOT, width: int = WIDTH, my_strategies: bool = True, params: dict | None = None) -> dict:
-    """{"todo": {name: {"contract": ..., "sessions": [..]}}, "counts": ..., "notes": [..]}: what to fetch, nothing asked."""
-    from ideas.ideas.params import load_params
-    params = params or load_params()
+         data_root: Path = DATA_ROOT, width: int = WIDTH, my_strategies: bool = True, params: dict | None = None,
+         scope: str = "lane", n_expiries: int = FNO_EXPIRIES, max_requests: int | None = None) -> dict:
+    """{"todo": {name: {"contract": ..., "sessions": [..]}}, "counts": ..., "notes": [..]}: what to fetch, nothing asked.
+    ``scope`` "lane": the roots and expiries the lane watched; "fno" (T-3303): every F&O root, nearest ``n_expiries``,
+    in priority order, at most ``max_requests`` contracts (the rest counted ``over_cap``)."""
+    params = params or ({} if scope == "fno" else _params())
     todo: dict[str, dict] = {}
-    counts = {"sessions": len(sessions), "roots": 0, "contracts": 0, "already": 0, "expired": 0}
+    counts = {"sessions": len(sessions), "roots": 0, "contracts": 0, "already": 0, "expired": 0, "over_cap": 0}
     notes: list[str] = []
+    over: list[str] = []
     for session in sessions:
         listed = listing(session, state)
         if not listed:
             notes.append(f"{session}: no NFO instrument list")
             continue
-        roots = watched_roots(session, db, params, my_strategies)
+        if scope == "fno":
+            ranked = fno_roots(session, listed, data_root)
+            notes += [f"{session} {r}: no underlying bars stored" for r in sorted(set(listed) - {x for x, _s in ranked})]
+            roots = [(root, {"fno"}, stats[:2]) for root, stats in ranked]
+        else:
+            roots = [(root, why, None) for root, why in sorted(watched_roots(session, db, params, my_strategies).items())]
         counts["roots"] += len(roots)
-        for root, why in sorted(roots.items()):
+        for root, why, span in roots:
             chain = listed.get(root) or []
-            span = day_range(data_root, session, root) if chain else None
+            span = span or (day_range(data_root, session, root) if chain else None)
             if not chain or span is None:
                 notes.append(f"{session} {root}: {'no listed option' if not chain else 'no underlying bars stored'}")
                 continue
-            for expiry in sorted(expiries(root, chain, session, params, why)):
+            chosen = (nearest_expiries(chain, session, n_expiries) if scope == "fno"
+                      else expiries(root, chain, session, params, why))
+            for expiry in sorted(chosen):
                 for c in band([x for x in chain if x.expiry == expiry], span[0], span[1], width):
                     counts["contracts"] += 1
                     if c.expiry < today:
@@ -190,6 +233,10 @@ def plan(sessions: list[date], db: Path, out: Path, today: date, *, state: Path 
                         continue
                     if fetch_session_options.covers(Path(out) / f"{c.tradingsymbol}.json", session):
                         counts["already"] += 1
+                        continue
+                    if max_requests is not None and c.tradingsymbol not in todo and len(todo) >= max_requests:
+                        counts["over_cap"] += 1
+                        over.append(c.tradingsymbol)
                         continue
                     item = todo.setdefault(c.tradingsymbol, {"contract": {"tradingsymbol": c.tradingsymbol,
                                                                           "instrument_token": c.instrument_token,
@@ -199,7 +246,12 @@ def plan(sessions: list[date], db: Path, out: Path, today: date, *, state: Path 
     counts["to_fetch"] = sum(len(v["sessions"]) for v in todo.values())
     counts["requests"] = len(todo)   # one request span per contract (all its sessions of the run)
     counts["minutes_at_3_per_s"] = round(len(todo) / REQUESTS_PER_SECOND / 60, 1)
-    return {"todo": todo, "counts": counts, "notes": notes}
+    return {"todo": todo, "counts": counts, "notes": notes, "over_cap": over}
+
+
+def _params() -> dict:
+    from ideas.ideas.params import load_params
+    return load_params()
 
 
 async def fetch_all(todo: dict[str, dict], out: Path, *, settings=None, client_factory=None, limiter=None) -> dict:
@@ -270,6 +322,10 @@ def run(argv: list[str] | None = None) -> int:
     parser.add_argument("--width", type=int, default=WIDTH)
     parser.add_argument("--no-my-strategies", action="store_true")
     parser.add_argument("--ideas-db", default=str(LIVE_DB))
+    parser.add_argument("--scope", choices=("lane", "fno"), default="lane",
+                        help="lane: what the options lane watched; fno (T-3303): every F&O underlying, near expiries")
+    parser.add_argument("--expiries", type=int, default=FNO_EXPIRIES, help="--scope fno: nearest listed expiries")
+    parser.add_argument("--max-requests", type=int, default=None, help="at most this many contracts (priority order)")
     args = parser.parse_args(argv)
     if args.session:
         sessions = [date.fromisoformat(args.session)]
@@ -279,11 +335,14 @@ def run(argv: list[str] | None = None) -> int:
         parser.error("--session, or --from and --to")
     from ideas import clock as clk
     planned = plan(sessions, Path(args.ideas_db), OUT, clk.today(), width=args.width,
-                   my_strategies=not args.no_my_strategies)
+                   my_strategies=not args.no_my_strategies, scope=args.scope, n_expiries=args.expiries,
+                   max_requests=args.max_requests)
+    what = "near_atm_band" if args.scope == "fno" else "watch_band"
     counts = planned["counts"]
     line = (f"{counts['sessions']} session(s), {counts['roots']} watched symbol rows, {counts['contracts']} band contracts: "
             f"{counts['already']} already stored, {counts['expired']} expired (Kite has no history), "
-            f"{counts['to_fetch']} contract-sessions to fetch in {counts['requests']} request spans "
+            f"{counts['to_fetch']} contract-sessions to fetch in {counts['requests']} request spans, "
+            f"{counts['over_cap']} over the request cap "
             f"(about {counts['minutes_at_3_per_s']} min at {REQUESTS_PER_SECOND:g} requests/s)")
     if args.plan:
         print(line)
@@ -296,7 +355,8 @@ def run(argv: list[str] | None = None) -> int:
         exit_session_invalid(exc)
     left = still_missing(planned["todo"], OUT)
     for session in sessions:
-        fsc.warn_missing(session, [n for n in left if session.isoformat() in planned["todo"][n]["sessions"]], "watch_band")
+        fsc.warn_missing(session, [n for n in left if session.isoformat() in planned["todo"][n]["sessions"]]
+                         + (planned["over_cap"] if session == sessions[-1] else []), what)
     message = (f"{line}; {tally['written']} written, {tally['empty']} empty, {tally['failed']} failed, "
                f"{len(left)} still missing")
     asked = tally["written"] + tally["empty"] + tally["failed"]
