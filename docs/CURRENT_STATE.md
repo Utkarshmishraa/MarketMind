@@ -8,22 +8,22 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `de944311` | 12 Nov 02:38 IST | deploy/gate of de944311 (record says deploying) |
-| broker | `de944311` | 12 Nov 02:38 IST | deploy/gate of de944311 (record says deploying) |
-| collector | `08dec074` | 12 Nov 01:14 IST | deploy collector 08dec074, check passed |
-| ideas | `de944311` | 12 Nov 02:38 IST | deploy/gate of de944311 (record says deploying) |
-| jobs | `de944311` | 12 Nov 02:38 IST | deploy/gate of de944311 (record says deploying) |
-| market-data | `de944311` | 12 Nov 02:38 IST | deploy/gate of de944311 (record says deploying) |
-| trades | `de944311` | 12 Nov 02:38 IST | deploy/gate of de944311 (record says deploying) |
-| web | `de944311` | 12 Nov 02:38 IST | deploy/gate of de944311 (record says deploying) |
+| ai | `de944311` | 12 Nov 02:42 IST | deploy/gate of de944311, check passed |
+| broker | `de944311` | 12 Nov 02:42 IST | deploy/gate of de944311, check passed |
+| collector | `de944311` | 12 Nov 02:43 IST | deploy collector de944311, check passed |
+| ideas | `de944311` | 12 Nov 02:42 IST | deploy/gate of de944311, check passed |
+| jobs | `de944311` | 12 Nov 02:42 IST | deploy/gate of de944311, check passed |
+| market-data | `de944311` | 12 Nov 02:42 IST | deploy/gate of de944311, check passed |
+| trades | `de944311` | 12 Nov 02:42 IST | deploy/gate of de944311, check passed |
+| web | `de944311` | 12 Nov 02:42 IST | deploy/gate of de944311, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 12 Nov 02:43 IST · `de944311` · collector deployed, check passed · collector at de944311; no ticket names this commit
+- 12 Nov 02:42 IST · `de944311` · deployed, check passed · T-2763, T-2802, T-3113, T-3145, T-3163, T-3175, T-3204, T-3209, T-3210, T-3222, T-3223, T-3224, T-3275, T-3310, T-3311
 - 12 Nov 01:14 IST · `08dec074` · collector deployed, check passed · collector at 08dec074; no ticket names this commit
 - 12 Nov 01:10 IST · `08dec074` · deployed, check passed · T-3184
 - 10 Nov 14:53 IST · `b35de495` · deployed, check passed · every service at b35de495; no ticket names this commit
-- 10 Nov 13:15 IST · `e28716ba` · deployed, check passed · every service at e28716ba; no ticket names this commit
-- 10 Nov 09:51 IST · `47a16a26` · deployed, check passed · every service at 47a16a26; no ticket names this commit
 <!-- status:live:end -->
 
 **Open P0/P1 tickets** (128):
