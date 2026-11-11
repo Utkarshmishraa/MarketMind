@@ -10,10 +10,11 @@ event is written per window. Observe-only: it never changes the health status, c
 from __future__ import annotations
 
 import asyncio
-import math
 import time
 from collections import deque
 from typing import Callable
+
+from shared.observability.percentile import nearest_rank
 
 SAMPLE_S = 0.5           # how often the loop is probed
 WINDOW_S = 300.0         # the p95 window (5 min)
@@ -21,11 +22,8 @@ LIMIT_MS = 250.0         # UNCALIBRATED: p95 lag above this is reported as over 
 
 
 def p95(values: list[float]) -> float | None:
-    """Nearest-rank 95th percentile; None for no samples."""
-    if not values:
-        return None
-    ordered = sorted(values)
-    return ordered[max(0, math.ceil(0.95 * len(ordered)) - 1)]
+    """Nearest-rank 95th percentile (the one shared rule); None for no samples."""
+    return nearest_rank(values, 0.95)
 
 
 class LoopLag:

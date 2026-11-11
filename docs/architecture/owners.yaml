@@ -339,6 +339,7 @@ domains:
           - {path: core/broker/src/controllers/ticker_controller.py, reason: "SSE stream loop per connected client", ticket: T-1162}
           - {path: core/broker/src/services/ticker_intelligence_service.py, reason: "reviewed T-1252, stays: the ticker scanner refreshes the server's in-memory scan state (every TICKER_SCAN_INTERVAL_SECONDS in session, once after the close) that its SSE stream and routes serve; a batches.yaml subprocess cannot feed that stream", ticket: T-1252}
           - {path: core/collector/service.py, reason: *WORKER, ticket: T-1162}
+          - {path: core/collector/loop_lag.py, reason: "the collector's event-loop lag probe: it sleeps and measures how late it woke, inside the collector process (a batches.yaml job is a subprocess and cannot see that loop)", ticket: T-2992}
           - {path: core/trades/api.py, reason: *WORKER, ticket: T-1162}
           - {path: core/trades/live_ticks.py, reason: *WORKER, ticket: T-1162}
           - {path: core/trades/order_history.py, reason: *WORKER, ticket: T-1162}
