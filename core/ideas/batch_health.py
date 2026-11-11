@@ -386,8 +386,10 @@ def snapshot(ban_store, operations=None, *, now: datetime | None = None, idea_co
     incidents, worker_events = [], []
     if operations is not None:
         from ideas.operations import BATCH_ALERT_EVENTS
-        incidents = operations.events(BATCH_ALERT_EVENTS, limit=20)
-        worker_events = operations.events(WORKER_INCIDENT_EVENTS, limit=100, flush=False)   # T-1002 (flushed just above)
+        # T-3135: read only (live 6 Nov: batch-health 8.6 s waiting on the telemetry writer's flush); the writer thread
+        # flushes every telemetry_writer.flush_seconds, so a new incident shows on the next read after it
+        incidents = operations.events(BATCH_ALERT_EVENTS, limit=20, flush=False)
+        worker_events = operations.events(WORKER_INCIDENT_EVENTS, limit=100, flush=False)   # T-1002
     lap("incidents")
     previous_sessions = calendar.recent_days(session_today - timedelta(days=1), 1, trading_only=True)
     history = minute_history_coverage(previous_sessions[-1]) if previous_sessions else {

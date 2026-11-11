@@ -284,6 +284,9 @@ def test_endpoint_reads_deployed_files_and_ban_store(tmp_path, monkeypatch):
     store.initialize()
     ops = Operations(Repository(tmp_path / "ops.db"), {})
     ops.accept(_record("i1", "BATCH_SCHEDULER", "batch_job_failed", {"fields": {"job": "market_events"}}))
+    # T-3135: the snapshot only reads; the queued row shows once the writer thread flushes (telemetry_writer.flush_seconds)
+    assert batch_health.snapshot(store, ops, now=NOW)["collector_incidents"] == []
+    ops.writer.flush()
 
     snap = batch_health.snapshot(store, ops, now=NOW)
     assert {a["kind"] for a in snap["alerts"]} == {"BATCH_JOB_FAILED", "SOURCE_UNAVAILABLE", "FO_BAN_LIST_NOT_LOADED"}
