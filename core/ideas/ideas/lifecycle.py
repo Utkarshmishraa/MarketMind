@@ -26,6 +26,13 @@ INTRADAY_EXIT_LINE = ("🕒 The plan exits by the plan exit time (flat by the cl
 PLAN_EXIT_REASON = "PLAN_EXIT"
 HOLD_TO_NEXT_OPEN = "hold_to_next_open"   # T-3164, exit_state: this idea's plan is the next session's open, not the close
 HOLD_UNTIL = "hold_until_session"         # T-3165, exit_state: the ISO session whose plan exit ends this idea's plan
+# T-2802 (owner decision 12 Nov 2026): a multi-day stock idea whose card comes on the session's last bar has no bar left
+# that day to fill at; it fills at the next session's open, labelled an overnight gap entry. An intraday idea (the cash
+# short, and every option card: flat by the plan exit) keeps the same-day rule: no bar left, no fill.
+OVERNIGHT_GAP_ENTRY = "overnight_gap_entry"   # exit_state: {price, at, label} of that open, once the walk reaches it
+OVERNIGHT_GAP_BASIS = "OVERNIGHT_GAP_OPEN"    # the fill basis of such an entry (backtest and paper)
+OVERNIGHT_GAP_LABEL = "overnight gap entry"
+MULTI_DAY_HORIZONS = ("FLASH", "SHORT_TERM")
 # Used only when a caller's params lack the key: the conservative rule the user chose (T-053, 5 Oct 2026).
 STOP_FIRST = "stop_first"
 # user 8 Oct 2026 (market expert panel Q3, DECISION-LEDGER ~22:00): a hit flash stop closes the flash idea with its loss;
@@ -157,6 +164,7 @@ def step_equity(idea: Idea, bar: Bar, minutes: int, prev_ctx: DailyContext, para
                 can_convert: bool = True) -> list[IdeaEvent]:
     if idea.status != "ACTIVE":
         return []
+    note_overnight_gap_entry(idea, bar)   # T-2802
     buy = idea.side == "BUY"
     target = idea.targets[0]
     stop_hit = bar.low <= idea.stop if buy else bar.high >= idea.stop
@@ -253,6 +261,39 @@ def _followup(flash: Idea, entry: float, entry_at: datetime, session: date, prev
                                  ema50=round(prev_ctx.ema50, 2), flash_exit=closed.type,
                                  flash_exit_price=closed.price)
     return idea
+
+
+def fills_next_open(kind: str | None, horizon: str | None) -> bool:
+    """T-2802: an entry of this kind and horizon with no bar left in its session fills at the next session's open."""
+    return kind == "EQUITY" and horizon in MULTI_DAY_HORIZONS
+
+
+def on_last_bar(entry_at: datetime) -> bool:
+    """T-2802: the card came when its session's continuous trading had ended (the last bar's close), so no bar of that
+    session is left to fill at. False when the schedule does not know the day (nothing is decided on a guess)."""
+    import shared.session
+    day = _ist_day(entry_at)
+    end = shared.session.load().close_time(day, "CM_CAS", any_day=True)
+    if end is None:
+        return False
+    from shared.session import IST
+    return entry_at >= datetime.combine(day, end, IST)
+
+
+def note_overnight_gap_entry(idea: "Idea", bar: Bar) -> None:
+    """T-2802: on the first bar of a later session, a multi-day stock idea that came on its session's last bar records
+    that bar's open as its fill (exit_state OVERNIGHT_GAP_ENTRY), once; the paper ledger fills from it."""
+    if (OVERNIGHT_GAP_ENTRY in idea.exit_state or not fills_next_open(idea.kind, idea.horizon)
+            or _ist_day(bar.ts) <= _ist_day(idea.entry_at)):
+        return
+    memo = getattr(idea, "_last_bar_memo", None)   # one schedule read per idea and entry, not one per bar
+    if memo is None or memo[0] != idea.entry_at:
+        memo = (idea.entry_at, on_last_bar(idea.entry_at))
+        idea._last_bar_memo = memo
+    if not memo[1]:
+        return
+    idea.exit_state[OVERNIGHT_GAP_ENTRY] = {"price": float(bar.open), "at": bar.ts.isoformat(),
+                                            "label": OVERNIGHT_GAP_LABEL}
 
 
 def time_limit_sessions(horizon: str, params: dict) -> int:
