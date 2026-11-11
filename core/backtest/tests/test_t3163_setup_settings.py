@@ -1,0 +1,59 @@
+"""T-3163 (from T-3146, 7 Nov 2026): setup settings the owner could not express yet, in the one alert filter that Test a
+setup, the setup search and the live My strategy alerts all read: days to expiry counted in trading sessions, a strength
+threshold over NIFTY, and NIFTY and BANKNIFTY together as one group. Defaults keep every tested setup as it was.
+SIMULATED bars on the verified 2026 calendar; no Kite, no orders. Each test fails on the old code (unknown settings were
+refused by validate_config, and no such choice existed)."""
+from __future__ import annotations
+
+from datetime import date
+
+import shared.session
+from backtest import alert_filter as af
+from backtest import setup_view
+from backtest.tests.test_t3125_named_setups import AT, bars, verdict
+
+
+def test_days_to_expiry_can_be_counted_in_trading_sessions():
+    expiry = "2026-11-13"
+    calendar = verdict({"days_to_expiry": {"enabled": True, "min": 0, "max": 30}}, expiry=expiry, key="days_to_expiry")
+    assert calendar["value"] == 7
+    sessions = shared.session.trading_sessions_to_expiry(AT.date(), date(2026, 11, 13))
+    got = verdict({"days_to_expiry": {"enabled": True, "min": 0, "max": 30, "unit": "sessions"}}, expiry=expiry,
+                  key="days_to_expiry")
+    assert got["value"] == sessions and sessions < 7 and got["state"] == af.PASS
+    tight = verdict({"days_to_expiry": {"enabled": True, "min": 0, "max": sessions - 1, "unit": "sessions"}}, expiry=expiry,
+                    key="days_to_expiry")
+    assert tight["state"] == af.FAIL and tight["why"] == f"{sessions} sessions, needs 0 to {sessions - 1}"
+
+
+def test_stronger_than_nifty_can_need_a_margin():
+    nifty = bars(100.0, 0.001)   # SIMULATED: the stock moved further than NIFTY since the open
+    base = verdict({"strength": {"enabled": True}}, nifty=nifty, key="strength")
+    assert base["state"] == af.PASS and base["value"] > 0                     # default: any amount more, as tested before
+    below, above = round(base["value"] / 2, 2), round(base["value"] + 1, 2)
+    assert verdict({"strength": {"enabled": True, "min_pct": below}}, nifty=nifty, key="strength")["state"] == af.PASS
+    got = verdict({"strength": {"enabled": True, "min_pct": above}}, nifty=nifty, key="strength")
+    assert got["state"] == af.FAIL and got["why"] == f"not {above:g} points stronger than NIFTY the idea's way"
+
+
+def test_nifty_and_banknifty_together_is_one_choice():
+    for symbol, state in (("NIFTY", af.PASS), ("BANKNIFTY", af.PASS), ("FINNIFTY", af.FAIL)):
+        got = verdict({"who": {"enabled": True, "kind": "NIFTY_BANKNIFTY"}}, symbol=symbol, is_index=True, key="who")
+        assert got["state"] == state, symbol
+    assert verdict({"who": {"enabled": True, "kind": "NIFTY_BANKNIFTY"}}, key="who")["state"] == af.FAIL   # a stock
+
+
+def test_the_new_settings_are_checked_and_on_the_form():
+    cfg = af.validate_config({})
+    assert cfg["extras"]["days_to_expiry"]["unit"] == "calendar" and cfg["extras"]["strength"]["min_pct"] == 0.0
+    try:
+        af.validate_config({"extras": {"days_to_expiry": {"unit": "weeks"}, "strength": {"min_pct": -1}}})
+        raise AssertionError("refused")
+    except af.ConfigError as bad:
+        text = " ".join(bad.problems)
+    assert "extras.days_to_expiry.unit" in text and "extras.strength.min_pct" in text
+    fields = {f["path"]: f for g in setup_view.form_fields() for f in g["fields"]}
+    assert fields["extras.days_to_expiry.unit"]["kind"] == "choice"
+    assert {c["value"] for c in fields["extras.days_to_expiry.unit"]["choices"]} == {"calendar", "sessions"}
+    assert fields["extras.strength.min_pct"]["kind"] == "number" and fields["extras.strength.min_pct"]["needs"] == "extras.strength.enabled"
+    assert "NIFTY_BANKNIFTY" in {c["value"] for c in fields["extras.who.kind"]["choices"]}

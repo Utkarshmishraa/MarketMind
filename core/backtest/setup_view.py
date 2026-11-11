@@ -59,10 +59,12 @@ WORDS: dict[str, tuple[str, str]] = {
     "extras.days_to_expiry.enabled": ("Only near an expiry", "Calendar days from the idea's day to its contract's expiry. A cash idea has no expiry, so it reads as no data."),
     "extras.days_to_expiry.min": ("Days to expiry from", "0 is expiry day."),
     "extras.days_to_expiry.max": ("Days to expiry to", "The last day counted."),
+    "extras.days_to_expiry.unit": ("Counted in", "Calendar days, or trading sessions (the idea's day not counted, expiry day 0)."),
     "extras.gap.enabled": ("Need a gap at the open", "Today's first price against yesterday's close."),
     "extras.gap.side": ("Which gap", "With the idea means up for a buyer of a call; against is the opposite."),
     "extras.gap.min_pct": ("Gap at least (%)", "Smaller than this counts as no gap."),
     "extras.strength.enabled": ("Need it stronger than NIFTY", "Moved further than NIFTY since the open, the idea's way."),
+    "extras.strength.min_pct": ("By at least", "Percent points more than NIFTY's move since the open; 0 is any amount more."),
     "extras.direction.enabled": ("Only one direction", "Breakouts are bought calls and stocks; breakdowns are bought puts."),
     "extras.direction.side": ("Direction", "The direction kept."),
     "extras.day_week_trend.enabled": ("Need the day and week trend", "Calls only when the closed day and closed week trends are both up, puts only when both are down."),
@@ -105,7 +107,9 @@ CHOICES = {"timeframe_minutes": [{"value": m, "label": f"{m} minutes"} for m in 
            "extras.gap.side": [{"value": "with", "label": "with the idea"}, {"value": "against", "label": "against the idea"}, {"value": "none", "label": "no gap"}],
            "extras.direction.side": [{"value": "breakout", "label": "breakout"}, {"value": "breakdown", "label": "breakdown"}],
            "extras.who.kind": [{"value": "stock", "label": "stocks"}, {"value": "index", "label": "any index"}, {"value": "NIFTY", "label": "NIFTY"},
-                               {"value": "BANKNIFTY", "label": "BANKNIFTY"}, {"value": "other_index", "label": "other indexes"}]}
+                               {"value": "BANKNIFTY", "label": "BANKNIFTY"}, {"value": "NIFTY_BANKNIFTY", "label": "NIFTY and BANKNIFTY"},
+                               {"value": "other_index", "label": "other indexes"}],
+           "extras.days_to_expiry.unit": [{"value": "calendar", "label": "calendar days"}, {"value": "sessions", "label": "trading sessions"}]}
 GROUPS = (("When and which candle", ("evaluate_at", "timeframe_minutes")),
           ("Moving average crossover", ("ema.average", "ema.fast", "ema.slow", "ema.cross_within_bars", "ema.only_that_candle")),
           ("Moving average crossover", ("ema.average", "ema.fast", "ema.slow", "ema.mode", "ema.cross_within_bars", "ema.min_age_bars")),

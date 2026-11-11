@@ -114,11 +114,14 @@ DEFAULT_CONFIG: dict = {
         # the card's own check (T-2952): the idea is on the side NIFTY has moved today
         "nifty_day": {"enabled": False, "since_open_pct": 0.2, "m60_against_max_pct": 0.1, "side": "with"},
         # T-3125: how near the contract's expiry; the search's stock candidates lean on it, with no clear reason behind it
-        "days_to_expiry": {"enabled": False, "min": 0, "max": 3},
+        # T-3163 unit: calendar days, or NSE trading sessions (shared.session.trading_sessions_to_expiry: the idea's day not
+        # counted, the expiry day counted; expiry day = 0), the count every screen shows
+        "days_to_expiry": {"enabled": False, "min": 0, "max": 3, "unit": "calendar"},
         # T-3125: the gap at the open, signed with the idea; opposite ways for breakout and breakdown in the search
         "gap": {"enabled": False, "side": "with", "min_pct": 0.5},
         # T-3125: moved further than NIFTY since the open, the idea's way
-        "strength": {"enabled": False},
+        # T-3163 min_pct: by how much more than NIFTY, in percent points (0: any amount more, the rule as tested before)
+        "strength": {"enabled": False, "min_pct": 0.0},
         # T-3125: only breakouts or only breakdowns: a candidate was tested on one direction
         "direction": {"enabled": False, "side": "breakout"},
         # T-3125: only stocks, or only these indexes: a candidate was tested on one group
@@ -138,6 +141,7 @@ RANGES: dict[str, tuple[type, float, float]] = {
     "supertrend.flip_within_bars": (int, 1, 20), "supertrend.min_timeframe_minutes": (int, 15, 60),
     "extras.adx.period": (int, 2, 100), "extras.adx.min": (float, 0, 100), "extras.adx.rising_over_bars": (int, 1, 20),
     "extras.days_to_expiry.min": (int, 0, 400), "extras.days_to_expiry.max": (int, 0, 400), "extras.gap.min_pct": (float, 0, 20),
+    "extras.strength.min_pct": (float, 0, 20),
     "extras.rsi.period": (int, 2, 100), "extras.rsi.min": (float, 0, 100), "extras.rsi.max": (float, 0, 100),
     "extras.time_window.from_minutes_after_open": (int, 0, 400),
     "extras.time_window.to_minutes_after_open": (int, 0, 400),
@@ -150,8 +154,9 @@ SWITCHES = ("ema.only_that_candle", "volume.enabled", "supertrend.require_green"
             *(f"extras.{name}.enabled" for name in DEFAULT_CONFIG["extras"]))
 NIFTY_SIDES, GAP_SIDES = ("with", "against"), ("with", "against", "none")
 DIRECTIONS = {"breakout": 1, "breakdown": -1}
-WHO = ("stock", "index", "NIFTY", "BANKNIFTY", "other_index")
-CHOICE_LISTS = {"ema.mode": EMA_MODES, "extras.day_week_trend.average": AVERAGES, "hold.horizon": HOLD_HORIZONS, "extras.nifty_day.side": NIFTY_SIDES, "extras.gap.side": GAP_SIDES, "extras.direction.side": tuple(DIRECTIONS), "extras.who.kind": WHO}
+WHO = ("stock", "index", "NIFTY", "BANKNIFTY", "NIFTY_BANKNIFTY", "other_index")   # T-3163: NIFTY and BANKNIFTY together
+EXPIRY_UNITS = ("calendar", "sessions")
+CHOICE_LISTS = {"extras.days_to_expiry.unit": EXPIRY_UNITS, "ema.mode": EMA_MODES, "extras.day_week_trend.average": AVERAGES, "hold.horizon": HOLD_HORIZONS, "extras.nifty_day.side": NIFTY_SIDES, "extras.gap.side": GAP_SIDES, "extras.direction.side": tuple(DIRECTIONS), "extras.who.kind": WHO}
 
 
 class ConfigError(ValueError):
@@ -562,9 +567,12 @@ def _nifty_condition(idea: IdeaFacts, nifty_bars: Sequence[Bar] | None, memo: di
 def _expiry_condition(idea: IdeaFacts, cfg: dict) -> dict:
     if not idea.expiry:
         return _condition("days_to_expiry", NO_DATA, None, "no contract expiry recorded")
-    days = (date.fromisoformat(str(idea.expiry)[:10]) - idea.at.astimezone(shared.session.IST).date()).days
+    day, expiry = idea.at.astimezone(shared.session.IST).date(), date.fromisoformat(str(idea.expiry)[:10])
+    sessions = cfg.get("unit") == "sessions"
+    days = shared.session.trading_sessions_to_expiry(day, expiry) if sessions else (expiry - day).days
     ok = cfg["min"] <= days <= cfg["max"]
-    return _condition("days_to_expiry", PASS if ok else FAIL, days, "" if ok else f"{days} days, needs {cfg['min']} to {cfg['max']}")
+    word = "sessions" if sessions else "days"
+    return _condition("days_to_expiry", PASS if ok else FAIL, days, "" if ok else f"{days} {word}, needs {cfg['min']} to {cfg['max']}")
 
 
 def _gap_condition(view: _Known, idea: IdeaFacts, cfg: dict) -> dict:
@@ -584,7 +592,8 @@ def _gap_condition(view: _Known, idea: IdeaFacts, cfg: dict) -> dict:
     return _condition("gap", NO_DATA, None, "no earlier close, or no bar yet today")
 
 
-def _strength_condition(view: _Known, idea: IdeaFacts, tf: int, nifty_bars: Sequence[Bar] | None, memo: dict) -> dict:
+def _strength_condition(view: _Known, idea: IdeaFacts, tf: int, nifty_bars: Sequence[Bar] | None, memo: dict,
+                        least: float = 0.0) -> dict:
     """Moved further than NIFTY since the open, the idea's way (the last closed candle against NIFTY's at the same moment)."""
     day = idea.at.astimezone(shared.session.IST).date()
     rows = [b for b in view.candles(tf) if b.session == day]
@@ -592,7 +601,9 @@ def _strength_condition(view: _Known, idea: IdeaFacts, tf: int, nifty_bars: Sequ
     if not rows or not today:
         return _condition("strength", NO_DATA, None, "no closed candle yet today, or no NIFTY bars")
     gap = idea.direction * ((rows[-1].close / rows[0].open - 1) - (today[-1].close / today[0].open - 1)) * 100
-    return _condition("strength", PASS if gap > 0 else FAIL, round(gap, 2), "" if gap > 0 else "not stronger than NIFTY the idea's way")
+    ok = gap > least
+    return _condition("strength", PASS if ok else FAIL, round(gap, 2), "" if ok else
+                      "not stronger than NIFTY the idea's way" if not least else f"not {least:g} points stronger than NIFTY the idea's way")
 
 
 def _who_matches(kind: str, idea: IdeaFacts) -> bool:
@@ -602,6 +613,8 @@ def _who_matches(kind: str, idea: IdeaFacts) -> bool:
         return idea.is_index
     if kind == "other_index":
         return idea.is_index and idea.symbol not in ("NIFTY", "BANKNIFTY")
+    if kind == "NIFTY_BANKNIFTY":
+        return idea.symbol in ("NIFTY", "BANKNIFTY")
     return idea.symbol == kind
 
 
@@ -697,7 +710,7 @@ def _extra_conditions(view: _Known, idea: IdeaFacts, tf: int, extras: dict, nift
     if extras["gap"]["enabled"]:
         out.append(_gap_condition(view, idea, extras["gap"]))
     if extras["strength"]["enabled"]:
-        out.append(_strength_condition(view, idea, tf, nifty_bars, memo))
+        out.append(_strength_condition(view, idea, tf, nifty_bars, memo, extras["strength"]["min_pct"]))
     if extras["direction"]["enabled"]:
         ok = idea.direction == DIRECTIONS[extras["direction"]["side"]]
         out.append(_condition("direction", PASS if ok else FAIL, idea.direction, "" if ok else f"not a {extras['direction']['side']}"))
