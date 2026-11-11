@@ -673,7 +673,6 @@ services:
       BATCH_SCHEDULER_STATE: *batch-state-file
       MARKET_EVENTS_DIR: *market-events-dir
       MIA_SCORECARD_DIR: *scorecard-dir   # owner 12 Nov 2026: the nightly session scorecard (backtest.research.scorecard)
-      MM_RESEARCH_REGISTRY: /opt/mia/research-registry   # owner 12 Nov 2026: its nightly experiment row (bind below)
       MIA_ARCHIVE_DIR: *archive-dir
       MIA_BUDGET_REPORT_DIR: /var/lib/mia/jobs/budget_reports
       SCHEDULER_ORCHESTRATOR_URL: http://ideas:8001
@@ -766,13 +765,6 @@ services:
         target: *jobs-state-dir
         volume:
           nocopy: true
-      # owner 12 Nov 2026: the host's research registry (owners.yaml research-registry: jobs), written by the nightly
-      # session scorecard's experiment row (write-once JSON entries; ideas mounts it read-only)
-      - type: bind
-        source: ${MARKETMIND_RESEARCH_REGISTRY_DIR:?Run Run-Docker.ps1 first}
-        target: /opt/mia/research-registry
-        bind:
-          create_host_path: false
       # T-1066: the nightly Kite archive copies the trader's positions and orders: READ-ONLY (it can never change them)
       - type: volume
         source: tracker-state

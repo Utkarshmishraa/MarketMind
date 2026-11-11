@@ -269,8 +269,14 @@ def main(argv=None) -> int:
     print(f"{args.session} alerts {t['alerts']} | T1 {t[T1]} stopped {t[STOPPED]} time+ {t[TIME_POS]} time- "
           f"{t[TIME_NEG]} open {t[OPEN]} unknown {t[UNKNOWN]} | base {t['base']['net']} stress {t['stress']['net']} "
           f"| {path}")
-    if args.register and os.getenv("MM_RESEARCH_REGISTRY"):
-        print("registered", register(card, path))
+    if args.register:
+        # the registry is the host's folder (local-data/research/registry); a service without it (the jobs container
+        # mounts no registry: tests/ops/architecture/test_store_mounts keeps that bind read-only) says so, never fails
+        if os.getenv("MM_RESEARCH_REGISTRY"):
+            print("registered", register(card, path))
+        else:
+            print("registry row not written: MM_RESEARCH_REGISTRY is not set on this machine (the scorecard file is the "
+                  "night's record)")
     return 0
 
 

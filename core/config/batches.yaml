@@ -676,7 +676,8 @@ jobs:
     # are still active"): the options lane's session scorecard (backtest.research.scorecard): alerts fired; T1 hit,
     # stopped, time exit + / -, still open (the paper ledger's rows); the result after costs under the base and stress
     # execution models on the contracts' 1-minute bars; split by scenario, regime and family. One JSON per session in
-    # jobs-state (MIA_SCORECARD_DIR; Backtest > Paper reads it) and one research registry row. After paper_ledger and
+    # jobs-state (MIA_SCORECARD_DIR; Backtest > Paper reads it); the registry row only where MM_RESEARCH_REGISTRY is set
+    # (the jobs container has no registry mount: owner decision, local-data/reviews/2026-11-12-tuning.md). After paper_ledger and
     # backtest_fetch (the session's rows and bars are stored by then). Reads only; seconds; no Kite, never an order.
     module: backtest.research.scorecard
     args: ["--session", "{session}", "--register"]
