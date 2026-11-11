@@ -8,7 +8,7 @@ import {usePaperScorecard} from '@/hooks/usePaperLedger';
 import {scorecardView, SCORECARD_TITLE} from './scorecard';
 import own from '@/components/backtesting/BacktestScreens.module.css';
 
-const HELP = 'The options lane\'s alerts of the last session: what each did, and the result at the paper, base and stress prices';
+const HELP = 'The options lane\'s last-session alerts: what each did, at paper, base and stress prices';
 const HEAD = ['', 'Alerts', 'T1', 'Stopped', 'Time +', 'Time −', 'Open', 'Paper ₹', 'Base ₹', 'Stress ₹'];
 
 function Table({rows, label, testid}) {

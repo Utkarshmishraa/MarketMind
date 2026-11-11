@@ -58,13 +58,13 @@ export function priceLadder(row = {}) {
   else missing.stopEnd.push({key: 'stop', kind: 'stop', label: 'Stop', note: 'No stop is set'});
 
   priced.sort((a, b) => b.price - a.price);
-  const money = r => ({...r, missing: false, reachedAt: r.reachedAt || null,
+  const asRung = r => ({...r, missing: false, reachedAt: r.reachedAt || null,
     rupees: r.kind === 'entry' ? null : fromEntry(r.price, qty),
     perLot: r.kind === 'entry' ? null : fromEntry(r.price, lot),
     netPerLot: isNum(r.step?.net_per_lot) ? r.step.net_per_lot : null,
     underlyingAt: isNum(r.step?.underlying_approx) ? r.step.underlying_approx : null});
   const blank = r => ({...r, missing: true, price: null, reachedAt: null, rupees: null, perLot: null, netPerLot: null, underlyingAt: null});
-  const rungs = priced.map(money).map(({step, ...r}) => r);
+  const rungs = priced.map(asRung).map(({step, ...r}) => r);
   const beyond = missing.beyond.map(blank), stopEnd = missing.stopEnd.map(blank);
   const ordered = sign > 0 ? [...beyond, ...rungs, ...stopEnd] : [...stopEnd, ...rungs, ...beyond.reverse()];
   const hasUnder = ordered.some(r => r.underlyingAt != null);
@@ -80,6 +80,6 @@ export const R_GAUGE = Object.freeze({min: -1, max: 3});
 export function rGauge(r) {
   if (!isNum(r)) return null;
   const span = R_GAUGE.max - R_GAUGE.min;
-  const pct = v => Math.round(((Math.min(R_GAUGE.max, Math.max(R_GAUGE.min, v)) - R_GAUGE.min) / span) * 1000) / 10;
-  return {value: r, fill: pct(r), zero: pct(0), tone: r > 0 ? 'up' : r < 0 ? 'down' : undefined};
+  const gaugeAt = v => Math.round(((Math.min(R_GAUGE.max, Math.max(R_GAUGE.min, v)) - R_GAUGE.min) / span) * 1000) / 10;
+  return {value: r, fill: gaugeAt(r), zero: gaugeAt(0), tone: r > 0 ? 'up' : r < 0 ? 'down' : undefined};
 }

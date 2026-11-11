@@ -12,15 +12,14 @@ export const SCORECARD_NOTE = 'Simulated and paper: no order placed';
 const SPLIT_WORDS = {scenario: 'By scenario', regime: 'By NIFTY trend', family: 'By idea type'};
 const REGIME_WORDS = {uptrend: 'Uptrend', downtrend: 'Downtrend', sideways: 'Sideways', unknown: 'Trend unknown'};
 const isNum = v => typeof v === 'number' && Number.isFinite(v);
-const money = v => (isNum(v) ? sentenceMoney(v, {sign: true}) : '—');
 const toneOf = v => (!isNum(v) || v === 0 ? 'none' : v > 0 ? 'gain' : 'loss');
 
 /** One table row from one block of the card (totals or a split group). */
 export function scoreRow(name, b = {}) {
   return {name, alerts: b.alerts ?? 0, t1: b.t1 ?? 0, stopped: b.stopped ?? 0, timeUp: b.time_positive ?? 0,
     timeDown: b.time_negative ?? 0, open: b.open ?? 0, unknown: b.unknown ?? 0,
-    paper: money(b.paper_net), paperTone: toneOf(b.paper_net),
-    base: money(b.base?.net), baseTone: toneOf(b.base?.net), stress: money(b.stress?.net), stressTone: toneOf(b.stress?.net)};
+    paper: sentenceMoney(b.paper_net, {sign: true}), paperTone: toneOf(b.paper_net),
+    base: sentenceMoney(b.base?.net, {sign: true}), baseTone: toneOf(b.base?.net), stress: sentenceMoney(b.stress?.net, {sign: true}), stressTone: toneOf(b.stress?.net)};
 }
 
 function groupName(key, g) {
@@ -39,6 +38,7 @@ export function scorecardView(body) {
   return {state: 'rows', title: `${SCORECARD_TITLE}, ${istDate(body.session) || body.session}`, note: SCORECARD_NOTE,
     total, splits, headline: `${total.alerts} alerts · ${total.t1} reached T1 · ${total.stopped} stopped · ` +
       `${total.timeUp + total.timeDown} time exit · ${total.open} still open`,
-    basis: 'One lot each, after costs. Paper: the paper ledger. Base and stress: bought at the ask, sold at the bid with ' +
-      'the measured spread and slippage (stress: wider spread, late entry); plan exit.'};
+    basis: 'One lot each, after costs, to the plan exit. Paper: the paper ledger. ' +
+      'Base and stress: bought at the ask, sold at the bid with the measured spread and slippage. ' +
+      'Stress: a wider spread and a late entry.'};
 }

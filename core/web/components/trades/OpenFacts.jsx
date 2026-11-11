@@ -7,6 +7,7 @@
 // long sentence is behind its ?. Presentation only: nothing here places or changes an order.
 import carry from '@/lib/carry-words';
 import {eventName} from '@/lib/personal-trades';
+import {istClock} from '@/lib/ist-format';
 import {sentenceMoney, signedNumber} from '@/lib/ui-core/money.js';
 import Help from './Help';
 import {priceLadder, rGauge} from './price-ladder';
@@ -14,7 +15,8 @@ import {DASH, price, whenText} from './trades-words';
 import styles from './Trades.module.css';
 
 const isNum = v => typeof v === 'number' && Number.isFinite(v);
-const hhmm = iso => String(iso || '').slice(11, 16);
+// the time facts send the MIS square-off as "HH:MM" (shared/contracts/option_facts.py) and the plan exit as an IST ISO time
+const clockOf = v => (/^\d{2}:\d{2}$/.test(String(v || '')) ? String(v) : istClock(v));
 // whole rupees, signed, in the narrow ladder (the paise are in the tiles)
 const whole = v => (isNum(v) ? sentenceMoney(v, {sign: true}) : '');
 const moneyTone = v => (!isNum(v) || Math.round(v) === 0 ? undefined : v > 0 ? 'up' : 'down');
@@ -87,11 +89,11 @@ export function planChips(row) {
   const words = carry.carryWords(t);
   const out = [];
   if (t.expires_today) out.push({key: 'expiry', text: 'Expires today', tone: 'act', help: t.expiry_note ? String(t.expiry_note).replace(/^EXPIRES TODAY:\s*/, '') : null});
-  if (t.mis_applies && t.mis_square_off_at) out.push({key: 'mis', text: `MIS ${hhmm(t.mis_square_off_at)}`, tone: 'act',
-    help: [`MIS square-off ${hhmm(t.mis_square_off_at)}`, t.auto_square_off_charge, t.mis_note].filter(Boolean).join(' · ')});
+  if (t.mis_applies && t.mis_square_off_at) out.push({key: 'mis', text: `MIS ${clockOf(t.mis_square_off_at)}`, tone: 'act',
+    help: [`MIS square-off ${clockOf(t.mis_square_off_at)}`, t.auto_square_off_charge, t.mis_note].filter(Boolean).join(' · ')});
   if (isNum(t.minutes_to_plan_exit)) {
     const m = Math.max(0, Math.round(t.minutes_to_plan_exit));
-    out.push({key: 'plan-exit', text: `Plan exit in ${m} min`, tone: m <= 15 ? 'act' : 'info', help: t.plan_exit_at ? `Your plan exit at ${hhmm(t.plan_exit_at)}` : null});
+    out.push({key: 'plan-exit', text: `Plan exit in ${m} min`, tone: m <= 15 ? 'act' : 'info', help: t.plan_exit_at ? `Your plan exit at ${clockOf(t.plan_exit_at)}` : null});
   }
   out.push(gtt ? {key: 'gtt', text: `GTT ${String(gtt.status || 'set').toLowerCase()}`, tone: 'ok',
     help: `Broker GTT: ${gtt.status || 'set'}${Array.isArray(gtt.triggers) && gtt.triggers.length ? ` · triggers ${gtt.triggers.map(price).join(', ')}` : ''}`}
