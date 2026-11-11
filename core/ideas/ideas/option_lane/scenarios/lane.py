@@ -72,8 +72,9 @@ async def views(deps, roots: list[str], day: date, at: datetime, win, qcfg: dict
     tokens = {r: deps.index_tokens.get(r) or deps.tokens.get(r) for r in roots}
     nifty = deps.index_tokens.get("NIFTY")
     wanted = sorted({t for t in [*tokens.values(), nifty] if t is not None})
-    warm_from = shared.session.fetch_start(day - timedelta(days=int(qcfg["warm_days"]) if qcfg is not None else 0))
-    today = shared.session.fetch_start(day)
+    warm_from = shared.session.fetch_start(day - timedelta(days=int(qcfg["warm_days"]) if qcfg is not None else 0),
+                                           schedule=deps.schedule)
+    today = shared.session.fetch_start(day, schedule=deps.schedule)
     got = await asyncio.gather(*(deps.bars(t, "15m", warm_from) for t in wanted),
                                *(deps.bars(t, "1m", today) for t in wanted), return_exceptions=True)
     series, minutes = {}, {}
@@ -82,7 +83,7 @@ async def views(deps, roots: list[str], day: date, at: datetime, win, qcfg: dict
         if isinstance(warm, BaseException) or isinstance(mins, BaseException):
             _log.warning("option_lane_scenario_bars_unreadable token=%s", tok)
             continue
-        series[tok] = my_strategies.series_of(warm or [], mins or [], day)
+        series[tok] = my_strategies.series_of(warm or [], mins or [], day, deps.schedule)
         minutes[tok] = [b for b in (mins or []) if b.session == day]
     out = {}
     for root, tok in tokens.items():
@@ -101,7 +102,7 @@ async def views(deps, roots: list[str], day: date, at: datetime, win, qcfg: dict
 async def run(at: datetime, deps, day: date, win, cfg: dict, xcfg: dict, book, began: float) -> list:
     """The scenario decisions of this close (runner.LaneResult each), written through ``deps.recorder``."""
     from ideas.ideas.option_lane import runner
-    done = deps.recorder.decided(day)
+    done = await asyncio.to_thread(deps.recorder.decided, day)   # store reads and writes off the event loop
     qcfg = qualify.settings(deps.params)
     now = deps.clock()
     minute = at.replace(second=0, microsecond=0)
@@ -182,7 +183,9 @@ async def run(at: datetime, deps, day: date, win, cfg: dict, xcfg: dict, book, b
             refuse(o, key, PRIORITY, f"Not alerted: {s.scenario_id}: a higher-priority scenario took {o.root} {o.side}"
                                      " on this close", o.candle_close, policy)
             continue
-        used = spent.setdefault(trigger.family, deps.recorder.alerted_family(day, trigger.family))
+        if trigger.family not in spent:
+            spent[trigger.family] = await asyncio.to_thread(deps.recorder.alerted_family, day, trigger.family)
+        used = spent[trigger.family]
         budget = s.settings["risk"]["max_alerts_per_session"]
         if used >= budget:
             refuse(o, key, BUDGET, f"Not alerted: {s.scenario_id}: its {budget} alert(s) for today are used",
@@ -190,8 +193,9 @@ async def run(at: datetime, deps, day: date, win, cfg: dict, xcfg: dict, book, b
             continue
         taken.add((o.root, o.side))
         spent[trigger.family] = used + 1   # reserved before pricing: one close never overspends the budget
-        contract, choice = pick_contract.choose_detailed(trigger, deps.contracts.get(o.root) or [], day, deps.params,
-                                                         None, s.settings["contract"])
+        contract, choice = await asyncio.to_thread(   # sessions to expiry read the calendar file: off the loop
+            pick_contract.choose_detailed, trigger, deps.contracts.get(o.root) or [], day, deps.params, None,
+            s.settings["contract"])
         priced.append((o, policy, trigger, contract, choice))
     wanted = {c.tradingsymbol: contract_payload(c) for _, _, _, c, _ in priced if c is not None}
     answers = await deps.quote_reader(list(wanted.values())) if wanted else {}
@@ -205,14 +209,14 @@ async def run(at: datetime, deps, day: date, win, cfg: dict, xcfg: dict, book, b
         verdict = check.retry_over(check.judge(answers.get(contract.tradingsymbol.upper()), contract_payload(contract),
                                                now, win.close, {**cfg, **s.settings["liquidity"]}),
                                    trigger.bar_close_at, now, cfg)
-        decision = runner._decision(trigger, contract, verdict, now, deps.params, None, None, xcfg,
-                                    s.settings["exits"]["targets_r"])
+        decision = await asyncio.to_thread(runner._decision, trigger, contract, verdict, now, deps.params, None, None,
+                                           xcfg, s.settings["exits"]["targets_r"])   # priced off the event loop
         pending.append((decision, o, env, choice, policy))
     results = []
     for decision, o, env_, choice, policy in pending:
         decision = replace(decision, fired_at=deps.clock(), work_s=deps.monotonic() - began, window_end=win.end)
         decision = replace(decision, audit=audit_of(decision, book, o, env_, choice, xcfg, win, policy))
-        written = deps.recorder.record(decision)
+        written = await asyncio.to_thread(deps.recorder.record, decision)
         result = runner._result(decision, written)
         runner._log_result(result, cfg["hard_delay_s"])
         results.append(result)

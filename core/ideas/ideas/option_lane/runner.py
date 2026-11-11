@@ -109,18 +109,21 @@ async def run_bar_close(at: datetime, deps: LaneDeps) -> list[LaneResult]:
 async def _baseline_pass(at: datetime, deps: LaneDeps, day: date, win, cfg: dict, xcfg: dict, book,
                          began: float) -> list[LaneResult]:
     """The live lane as before (T-3266, T-3291): watch rows and My strategies, the regime router, the four checks."""
-    rows = watch.build(deps.watchlist(day), day.isoformat(), deps.tokens, deps.index_tokens,
-                       deps.prev_levels(day, cfg["index_roots"]), cfg["index_roots"])
+    # off the event loop (live 11 Nov 16:36Z: a lane store read froze the ideas loop 2 s): the evening-list file, the
+    # stored day candles and every recorder read / write below run on a worker thread, awaited at once (same order)
+    listed_rows = await asyncio.to_thread(deps.watchlist, day)
+    prev = await asyncio.to_thread(deps.prev_levels, day, cfg["index_roots"])
+    rows = watch.build(listed_rows, day.isoformat(), deps.tokens, deps.index_tokens, prev, cfg["index_roots"])
     bars_of = await _bars_of(deps, sorted({r.token for r in rows}), win.opened) if rows else {}
     settings = _strategies(deps)
-    windows, grades = _mine_windows(settings, deps.params, day)
+    windows, grades = await asyncio.to_thread(_mine_windows, settings, deps.params, day)   # schedule reads
     triggers = fire.row_triggers(rows, bars_of, at, win, int(cfg["pick_candle_minutes"]), day)
     listed = fire.listed_roots(deps.contracts, day)   # a My strategy signal on an underlying with no contract: nothing
     signals = [s for s in (await deps.signals(at) if settings.live() else []) if str(s.get("symbol")) in listed]
     triggers += fire.strategy_triggers(signals, grades, windows)
     if deps.follow is not None:   # T-3291 capture: the contract each watched row would pick at its level, taped all session
-        deps.follow(watched_contracts(rows, deps.contracts, day, deps.params, at))
-    done = deps.recorder.decided(day)
+        deps.follow(await asyncio.to_thread(watched_contracts, rows, deps.contracts, day, deps.params, at))
+    done = await asyncio.to_thread(deps.recorder.decided, day)
     fresh: dict = {}
     for t in [*deps.pending.values(), *triggers]:   # a retried trigger keeps its own candle: the first one seen wins
         if t.trigger_id not in done:
@@ -128,17 +131,14 @@ async def _baseline_pass(at: datetime, deps: LaneDeps, day: date, win, cfg: dict
     if not fresh:
         return []   # nothing for the baseline this close (the scenarios still run: run_bar_close)
     # a trigger already being retried keeps its FIRST candle, also across a restart (the stored RETRY rows)
-    firsts = deps.recorder.retrying(day)
+    firsts = await asyncio.to_thread(deps.recorder.retrying, day)
     for tid, first in firsts.items():
         if tid in fresh and fresh[tid].bar_close_at != first:
             fresh[tid] = replace(fresh[tid], bar_close_at=first)
     retried = set(deps.pending) | set(firsts)
-    chosen, choices = {}, {}
-    for trigger in fresh.values():
-        strategy = settings.by_family(trigger.family) if trigger.source == fire.MY_STRATEGY else None
-        picked, choices[trigger.trigger_id] = pick_contract.choose_detailed(
-            trigger, deps.contracts.get(trigger.root) or [], day, deps.params, strategy)
-        chosen[trigger.trigger_id] = (picked, strategy)
+    # the contract choice counts sessions to expiry on the calendar file (options.sessions_to_expiry): off the loop
+    chosen, choices = await asyncio.to_thread(_choose_all, list(fresh.values()), settings, deps.contracts, day,
+                                              deps.params)
     seen_at = deps.clock()
     limit = cfg["max_retry_closes"]
     late = {tid for tid, t in fresh.items() if _closes_old(t, seen_at) > limit}
@@ -179,7 +179,9 @@ async def _baseline_pass(at: datetime, deps: LaneDeps, day: date, win, cfg: dict
                                        trigger.bar_close_at, now, cfg)
             if q is not None:
                 verdict = replace(verdict, facts={**verdict.facts, qualify.QUALIFICATION: q.facts})
-            decision = _decision(trigger, contract, verdict, now, deps.params, strategy, detail, xcfg)
+            # the premium levels count time to expiry on the schedule file: priced on a worker thread
+            decision = await asyncio.to_thread(_decision, trigger, contract, verdict, now, deps.params, strategy, detail,
+                                               xcfg)
         if decision.state == record.RETRY:
             deps.pending[trigger.trigger_id] = trigger
         else:
@@ -189,7 +191,7 @@ async def _baseline_pass(at: datetime, deps: LaneDeps, day: date, win, cfg: dict
     decisions.sort(key=lambda pair: (pair[0].state != record.ALERTED, -pair[1]))
     per_day = (qcfg or {}).get("max_alerts_per_session")
     per_close = (qcfg or {}).get("max_alerts_per_close")
-    room = None if per_day is None else per_day - deps.recorder.alerted(day)
+    room = None if per_day is None else per_day - await asyncio.to_thread(deps.recorder.alerted, day)
     close_room = per_close
     results = []
     for decision, _score in decisions:
@@ -203,7 +205,7 @@ async def _baseline_pass(at: datetime, deps: LaneDeps, day: date, win, cfg: dict
         decision = replace(decision, fired_at=deps.clock(), work_s=deps.monotonic() - began, window_end=win.end)
         decision = replace(decision, audit=audit.baseline(decision, book, qcfg, choices.get(decision.trigger.trigger_id),
                                                           xcfg, win))
-        written = deps.recorder.record(decision)
+        written = await asyncio.to_thread(deps.recorder.record, decision)
         if written.get("state") == record.ALERTED:
             room = None if room is None else room - 1
             close_room = None if close_room is None else close_room - 1
@@ -211,6 +213,17 @@ async def _baseline_pass(at: datetime, deps: LaneDeps, day: date, win, cfg: dict
         _log_result(result, cfg["hard_delay_s"])
         results.append(result)
     return results
+
+
+def _choose_all(triggers: list, settings, contracts: dict, day: date, params: dict) -> tuple[dict, dict]:
+    """({trigger id: (contract | None, My strategy | None)}, {trigger id: the record of the choice})."""
+    chosen, choices = {}, {}
+    for trigger in triggers:
+        strategy = settings.by_family(trigger.family) if trigger.source == fire.MY_STRATEGY else None
+        picked, choices[trigger.trigger_id] = pick_contract.choose_detailed(
+            trigger, contracts.get(trigger.root) or [], day, params, strategy)
+        chosen[trigger.trigger_id] = (picked, strategy)
+    return chosen, choices
 
 
 REGIME_MAX_SESSIONS = 30    # the walk-back bound of the regime's bars (a read bound, not a trading value)
@@ -225,8 +238,10 @@ async def nifty_regime_bars(deps: LaneDeps, nifty: int, day: date, at: datetime,
     close), at most REGIME_MAX_SESSIONS. The classifier then reads exactly the last ``bars`` closed ones
     (qualify.regime_of); fewer after the bound = unknown, refused. A stable ``k`` keeps one cached series a day."""
     k = -(-bars // SESSION_FIVE_MINUTE_BARS) + 1
+    schedule = getattr(deps, "schedule", None)   # the caller's loaded schedule (None: shared.session loads it)
     while True:
-        got = await deps.bars(nifty, "5m", shared.session.fetch_start(shared.session.oldest_kept_session(day, k)))
+        got = await deps.bars(nifty, "5m", shared.session.fetch_start(
+            shared.session.oldest_kept_session(day, k, schedule=schedule), schedule=schedule))
         if k >= REGIME_MAX_SESSIONS or qualify.closed_bars(got or [], at) >= bars:
             return got or []
         k = min(REGIME_MAX_SESSIONS, 2 * k)
@@ -241,8 +256,8 @@ async def _qualify(deps: LaneDeps, triggers: list, day: date, qcfg: dict, book=N
         token_of[t.trigger_id] = int(token) if token is not None else None
     nifty = deps.index_tokens.get("NIFTY")   # the market component's index and the router's classifier input
     tokens = sorted({tok for tok in [*token_of.values(), nifty] if tok is not None})
-    warm_from = shared.session.fetch_start(day - timedelta(days=int(qcfg["warm_days"])))
-    today = shared.session.fetch_start(day)
+    warm_from = shared.session.fetch_start(day - timedelta(days=int(qcfg["warm_days"])), schedule=deps.schedule)
+    today = shared.session.fetch_start(day, schedule=deps.schedule)
     routing = qcfg.get("by_regime") is not None and bool(triggers)
     closes = {t.bar_close_at for t in triggers}   # a retried trigger keeps its first candle: its own close's regime
     five = [nifty_regime_bars(deps, nifty, day, min(closes), int(qcfg["regime_bars"]))] \
@@ -255,7 +270,7 @@ async def _qualify(deps: LaneDeps, triggers: list, day: date, qcfg: dict, book=N
         if isinstance(warm, BaseException) or isinstance(minutes, BaseException):
             _log.warning("option_lane_qualify_bars_unreadable token=%s", tok)
             continue
-        series[tok] = my_strategies.series_of(warm or [], minutes or [], day)
+        series[tok] = my_strategies.series_of(warm or [], minutes or [], day, deps.schedule)
     market = series.get(nifty) if nifty is not None else None
     regimes: dict = {}
     if routing:   # classified once per candle close, on NIFTY's 5-minute bars closed by that close
