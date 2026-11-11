@@ -9415,7 +9415,7 @@ code_constants:
      reason: "T-3262: the index strip's kept-answer windows (each read re-labels the rows from their own Kite timestamps): plumbing with no trading value"}
   - {file: core/ideas/memory_policy.py, class: OPERATIONS, names: ["LIVE_CONTEXTS", "WORKER_THREADS", "LIQUIDITY_CACHE_MAX", "SEEN_KEYS_MAX"],
      reason: "T-2943: entries of the live daily-contexts memo and worker threads of the ideas process: memory bounds measured in that module, plumbing with no trading value"}
-  - {file: core/ideas/gc_policy.py, class: OPERATIONS, names: ["CPYTHON_GEN0", "GEN0_DEFAULT", "GEN0_RANGE", "MAX_FREEZES", "SLOW_FULL_MS"],
+  - {file: core/ideas/gc_policy.py, class: OPERATIONS, names: ["CPYTHON_GEN0", "GEN0_DEFAULT", "GEN0_MAX", "GEN0_MIN", "MAX_FREEZES", "SLOW_FULL_MS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/http_perf.py, class: MATH, names: ["_BAR_MINUTES"],
      reason: "a mathematical constant or a unit conversion (minutes per bar interval)"}

@@ -102,17 +102,18 @@ def wait_until_free(root: Path, budget: float, *, now: Callable[[], float] = clo
     ``join_max`` seconds in all. The lock is probed (taken and released at once); ``also_busy()`` names another holder
     counted as busy (T-3239: a rebuild holding the rebuild lock); ``now`` / ``wait`` / ``join`` are injected in tests."""
     start = now()
-    if _free(root, also_busy):
+    free = _free(root, also_busy)
+    if free:
         return 0.0            # T-3239: 8 Nov logged "waited 0 min ... running now" for a lock that was free at once
-    while True:               # bounded by ``budget`` (or ``join_max``): a wait inside one chain step
+    while not free:           # bounded by ``budget`` (or ``join_max``): a wait inside one chain step
         spent = now() - start
         joined = join is not None and spent >= budget and join()
         left = (max(budget, join_max) if joined else budget) - spent
         if left <= 0:
             return None
         wait(min(poll, left))
-        if _free(root, also_busy):
-            return max(now() - start, 0.0)
+        free = _free(root, also_busy)
+    return max(now() - start, 0.0)
 
 
 def current_for(root: Path, config: dict, session: date | None) -> tuple[bool, str, dict]:

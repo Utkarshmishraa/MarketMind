@@ -42,19 +42,20 @@ MAX_FREEZES = 24      # freezes between two thaws (technical bound on what a fro
 # rows, 1 % in cycles; 3 runs each): 700 -> 5,000 cut wall time 4.7-5.5 s -> 1.7-1.9 s, read p95 14-18 ms -> 1.5-2.3 ms,
 # full collections 238 -> 22, longest full the same (15-24 ms: it is bound by the heap, not the threshold); 10,000 gained
 # nothing more and doubled the longest middle collection (1-3 -> 4-6 ms). Not the real-app T-2677 replay. Outside
-# GEN0_RANGE, or unreadable, the setting falls back to CPython's own 700 (exactly the behaviour before).
-GEN0_DEFAULT = "5000"
-GEN0_RANGE = (700, 50_000)
+# GEN0_MIN..GEN0_MAX, or unreadable, the setting falls back to CPython's own 700 (exactly the behaviour before).
+GEN0_DEFAULT = 5000
+GEN0_MIN = 700
+GEN0_MAX = 50_000
 CPYTHON_GEN0 = 700
 
 
 def gen0_threshold() -> int:
     """The young-generation threshold this process uses (IDEAS_GC_GEN0_THRESHOLD; CPython's 700 when out of range)."""
     try:
-        value = int(os.getenv("IDEAS_GC_GEN0_THRESHOLD", GEN0_DEFAULT).strip())
+        value = int(os.getenv("IDEAS_GC_GEN0_THRESHOLD", str(GEN0_DEFAULT)).strip())
     except ValueError:
         return CPYTHON_GEN0
-    return value if GEN0_RANGE[0] <= value <= GEN0_RANGE[1] else CPYTHON_GEN0
+    return value if GEN0_MIN <= value <= GEN0_MAX else CPYTHON_GEN0
 
 
 def apply_threshold(set_threshold: Callable[..., None] = gc.set_threshold,
