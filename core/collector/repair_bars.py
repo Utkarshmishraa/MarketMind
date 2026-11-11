@@ -12,17 +12,28 @@ stored bars by the collector's own rule (bars.reconcile, the config's tolerances
 its stored volume (the index future's) where Kite's index candle has none. --apply copies the day's file to
 ``<file>.bak-t3001`` first and rewrites it atomically (ParquetStore.replace_bars). Refused for today or a later day
 (the collector may still be writing it) and when no symbol's token is known (nothing is guessed).
+
+T-3190 (after a stream drop, off-market, no Kite call): ``--source archive`` reads Kite's candles already on disk in the
+minute archive (``<backtest data>/minute_history/minute/<SYMBOL>.json``, written by the nightly archive read and the
+after-close capture recovery, source KITE_HISTORICAL) instead of asking market-data; ``--from-capture`` takes the symbols
+and each one's window from the day's capture check (``<backtest data>/reconcile/capture-<day>.json``, the ``lost``
+minutes of its indices and stocks). A symbol the archive does not hold is reported as failed, never guessed. The raw
+capture, the archive and the capture file are only read; each bars file is backed up before any rewrite.
+
+    python -m collector.repair_bars --day 2026-11-02 --from-capture --source archive             (dry run)
+    python -m collector.repair_bars --day 2026-11-02 --from-capture --source archive --apply
 """
 from __future__ import annotations
 
 import argparse
 import asyncio
+import json
 import os
 import shutil
 import sys
 from datetime import date, datetime, time as dtime, timedelta
 from pathlib import Path
-from typing import Awaitable, Callable, Dict, List, Optional, Sequence
+from typing import Awaitable, Callable, Dict, List, Optional, Sequence, Tuple
 
 from .bars import IST, reconcile, to_ist
 from .types import Bar
@@ -85,23 +96,81 @@ def _minute(day: date, hhmm: str) -> datetime:
     return datetime.combine(day, dtime.fromisoformat(hhmm), tzinfo=IST)
 
 
+def archive_path(data: Path, symbol: str) -> Path:
+    """The minute archive's file of ``symbol`` (fetch_minute_history's naming: spaces and slashes become ``_``)."""
+    return Path(data) / "minute_history" / "minute" / f"{symbol.replace(' ', '_').replace('/', '_')}.json"
+
+
+def archive_fetch(data: Path, day: date) -> Fetch:
+    """T-3190: a Fetch over Kite's 1-minute candles of ``day`` already in the minute archive (no Kite call, no network).
+    A symbol whose file is missing or unreadable raises, so ``repair`` reports it as failed and leaves its bars alone."""
+    from .warmup import _candles_to_bars
+
+    async def fetch(token, symbol, start, end):
+        stored = json.loads(archive_path(data, symbol).read_text(encoding="utf-8"))
+        bars = _candles_to_bars(symbol, stored.get("candles") or [], "HIST")
+        return [b for b in bars if to_ist(b.ts_open).date() == day]
+    return fetch
+
+
+def capture_windows(capture: dict) -> Dict[str, Tuple[str, str]]:
+    """T-3190: {symbol: (first lost minute, last lost minute)} of the capture check's indices and stocks (HH:MM IST). Inside
+    that window only the minutes that differ from Kite or are missing are ever written (``window_fixes``)."""
+    out: Dict[str, Tuple[str, str]] = {}
+    for cls in ("indices", "stocks"):
+        for symbol, minutes in ((capture.get(cls) or {}).get("lost") or {}).items():
+            minutes = sorted(str(m)[:5] for m in minutes or [])
+            if minutes:
+                out[symbol] = (minutes[0], minutes[-1])
+    return out
+
+
+def merge_results(parts: List[dict]) -> dict:
+    """One result of several window runs (``repair`` outputs) of one day."""
+    out: dict = {"symbols": {}, "changed": 0, "failed": []}
+    for part in parts:
+        out["symbols"].update(part["symbols"])
+        out["changed"] += part["changed"]
+        out["failed"] += part["failed"]
+    return out
+
+
+def _windows(args, day: date, data: Path) -> Optional[Dict[str, Tuple[str, str]]]:
+    """None for the one --from/--to window; with --from-capture the capture check's {symbol: window} of ``day``."""
+    if not args.from_capture:
+        if not args.start or not args.end:
+            raise SystemExit("refused: give --from and --to, or --from-capture")
+        if _minute(day, args.end) < _minute(day, args.start):
+            raise SystemExit("refused: --to is before --from")
+        return None
+    if args.start or args.end or args.symbols:
+        raise SystemExit("refused: --from-capture takes its symbols and windows from the capture check only")
+    path = Path(data) / "reconcile" / f"capture-{day.isoformat()}.json"
+    try:
+        return capture_windows(json.loads(path.read_text(encoding="utf-8")))
+    except (OSError, ValueError) as exc:
+        raise SystemExit(f"refused: the capture check of {day} is not readable ({path}: {type(exc).__name__})")
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m collector.repair_bars", description=__doc__.split("\n\n")[0])
     ap.add_argument("--day", required=True, help="YYYY-MM-DD, a past session")
-    ap.add_argument("--from", dest="start", required=True, help="first minute HH:MM IST")
-    ap.add_argument("--to", dest="end", required=True, help="last minute HH:MM IST (included)")
+    ap.add_argument("--from", dest="start", help="first minute HH:MM IST")
+    ap.add_argument("--to", dest="end", help="last minute HH:MM IST (included)")
     ap.add_argument("--symbols", help="comma-separated stored symbols (default: every symbol stored that day)")
+    ap.add_argument("--from-capture", action="store_true",
+                    help="T-3190: the symbols and windows the day's capture check found lost (instead of --from/--to)")
+    ap.add_argument("--source", choices=("kite", "archive"), default="kite",
+                    help="kite: market-data's history route (default); archive: the minute archive on disk, no Kite call")
     ap.add_argument("--apply", action="store_true", help="write the fixes (a backup of each file first)")
     args = ap.parse_args(argv)
     day = date.fromisoformat(args.day)
     if day >= datetime.now(IST).date():
         raise SystemExit("refused: only a past day (the collector may still be writing today's bars)")
-    start, end = _minute(day, args.start), _minute(day, args.end)
-    if end < start:
-        raise SystemExit("refused: --to is before --from")
 
     import httpx
 
+    import shared.data_dirs
     from .config import load_config
     from .instruments import IdentityBook
     from .service import INSIGHT_CACHE_ENV, INSIGHT_DATA_BASE_DEFAULT, INSIGHT_DATA_BASE_ENV
@@ -113,20 +182,40 @@ def main(argv: Optional[List[str]] = None) -> int:
     cache = os.environ.get(INSIGHT_CACHE_ENV)
     book = IdentityBook.for_day(Path(cache) if cache else None, day, ("NSE",))
     by_safe = {safe_symbol(i.tradingsymbol): (i.tradingsymbol, i.token) for i in book.by_token.values()}
-    wanted = [safe_symbol(s.strip()) for s in args.symbols.split(",")] if args.symbols else stored_symbols(store, day)
-    symbols = {n: by_safe[n] for n in wanted if n in by_safe}
-    unknown = sorted(set(wanted) - set(symbols))
-    if not symbols:
+    data = Path(shared.data_dirs.BACKTEST_DATA_DIR)
+    windows = _windows(args, day, data)
+    if windows is None:
+        wanted = [safe_symbol(s.strip()) for s in args.symbols.split(",")] if args.symbols else stored_symbols(store, day)
+        groups = {(args.start, args.end): {n: by_safe[n] for n in wanted if n in by_safe}}
+    else:
+        if not windows:
+            print(f"nothing to repair: the capture check of {day} lists no lost minute")
+            return 0
+        wanted, groups = [], {}
+        for name, window in windows.items():
+            safe = safe_symbol(name)
+            wanted.append(safe)
+            if safe in by_safe or args.source == "archive":   # the archive is read by name: no token needed
+                groups.setdefault(window, {})[safe] = by_safe.get(safe, (name, None))
+    unknown = sorted(set(wanted) - {n for names in groups.values() for n in names})
+    if not any(groups.values()):
         raise SystemExit(f"refused: no token known for {', '.join(wanted) or 'any symbol'} (instrument list {book.source})")
     base = os.environ.get(INSIGHT_DATA_BASE_ENV, INSIGHT_DATA_BASE_DEFAULT)
     limiter = RateLimiter(cfg.warmup.rest_calls_per_second)
 
+    async def windows_with(fetch) -> dict:
+        return merge_results([await repair(store, day, _minute(day, a), _minute(day, b), symbols, fetch,
+                                           tolerance_pct=cfg.reconcile.tolerance_pct,
+                                           volume_tolerance_pct=cfg.reconcile.volume_tolerance_pct, apply=args.apply)
+                              for (a, b), symbols in sorted(groups.items())])
+
     async def run() -> dict:
+        if args.source == "archive":
+            return await windows_with(archive_fetch(data, day))
         async with httpx.AsyncClient(timeout=15.0) as client:
             async def fetch(token, symbol, a, b):
                 return await fetch_today_minutes(client, base, "", token, symbol, a, b + timedelta(minutes=1), limiter)
-            return await repair(store, day, start, end, symbols, fetch, tolerance_pct=cfg.reconcile.tolerance_pct,
-                                volume_tolerance_pct=cfg.reconcile.volume_tolerance_pct, apply=args.apply)
+            return await windows_with(fetch)
     result = asyncio.run(run())
     for name, row in result["symbols"].items():
         if row["replace"] or row["add"]:
