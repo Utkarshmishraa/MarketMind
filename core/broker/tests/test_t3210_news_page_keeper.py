@@ -42,8 +42,7 @@ def _patch(monkeypatch, now_ist):
     monkeypatch.setattr(ai_gateway, "request", request)
     monkeypatch.setattr(ms, "ist_now", lambda now=None: now_ist)
     monkeypatch.setattr(news_reader._PAGES, "_clock", clock)
-    monkeypatch.setattr(news_reader, "_clock", clock)
-    monkeypatch.setattr(news_reader, "_READ_AT", {})
+    monkeypatch.setattr(news_reader.KEEPER, "read_at", {})
     news_reader._PAGES.clear()
     return calls, clock
 
@@ -57,7 +56,7 @@ def _keeper_for(clock: Clock, seconds: float) -> int:
     made = 0
     for _ in range(int(seconds // news_reader.KEEPER_TICK_SECONDS)):
         clock.t += news_reader.KEEPER_TICK_SECONDS
-        made += news_reader.keep_pages()
+        made += news_reader.KEEPER.keep()
     return made
 
 

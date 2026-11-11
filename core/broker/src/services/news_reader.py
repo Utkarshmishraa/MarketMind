@@ -15,14 +15,13 @@ Every answer carries `freshness` {status, source, reason, asOf, contract}. The c
 from __future__ import annotations
 
 import os
-import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeout
 from typing import Any
 
 import ai_state   # T-1812: the one 'AI is off' answer (core/ai_state.py)
-from src.core.swr import SWRCache, SafeReason
+from src.core.swr import Keeper, SWRCache, SafeReason
 from src.services import ai_gateway, market_feed, market_state_service
 
 SCHEMA = "aiad.news.v1"
@@ -200,56 +199,17 @@ PAGE_KEEP_SECONDS = 300.0
 PAGE_KEEP_READ_WITHIN_SECONDS = 14400.0   # four hours: covers the two-hourly probe and an owner's occasional News view
 KEEPER_TICK_SECONDS = 60.0
 DEFAULT_WINDOW_HOURS = 72
-_READ_AT: dict[tuple, float] = {}   # page key -> monotonic time a reader last asked for it
-_clock = time.monotonic             # the keeper's clock (tests pin it, with the SWRCache's)
-_KEEPER: dict = {}                  # {"thread": Thread, "stop": Event} while the keeper runs
-
-
-def keep_pages() -> int:
-    """One keeper pass: re-read the kept pages that are due (see PAGE_KEEP_SECONDS) inside the watched hours of a
-    trading day (market_state_service.watched: the one schedule rule, as the stale window above). Returns the reads made."""
-    if not market_state_service.watched(market_state_service.ist_now()):
-        return 0
-    now = _clock()
-    for key in [k for k, at in _READ_AT.items() if now - at > PAGE_KEEP_READ_WITHIN_SECONDS]:
-        _READ_AT.pop(key, None)
-    made = 0
-    for key in _PAGES.aged_keys(PAGE_KEEP_SECONDS):
-        if key not in _READ_AT or int(dict(key).get("window_hours") or DEFAULT_WINDOW_HOURS) > DEFAULT_WINDOW_HOURS:
-            continue
-        made += _PAGES.refresh(key)
-    return made
-
-
-def start_keeper() -> None:
-    """Start the keeper thread once per process (the broker's lifespan; never in unit tests)."""
-    if _KEEPER.get("thread") is not None and _KEEPER["thread"].is_alive():
-        return
-    stop = threading.Event()
-
-    def run() -> None:
-        while not stop.wait(KEEPER_TICK_SECONDS):
-            try:
-                keep_pages()
-            except Exception as exc:  # noqa: BLE001 - a failed pass leaves the kept pages as they are; the next one tries
-                import logging
-                logging.getLogger(__name__).warning("news_keeper_pass_failed error=%s", type(exc).__name__)
-    thread = threading.Thread(target=run, name="news-page-keeper", daemon=True)
-    _KEEPER.update(thread=thread, stop=stop)
-    thread.start()
-
-
-def stop_keeper() -> None:
-    stop = _KEEPER.pop("stop", None)
-    _KEEPER.pop("thread", None)
-    if stop is not None:
-        stop.set()
+# the keeper (src.core.swr.Keeper, shared with the Session checks): inside the watched hours of a trading day
+# (market_state_service.watched: the one schedule rule, as the stale window above); a long window is not kept warm
+KEEPER = Keeper("news-pages", _PAGES, PAGE_KEEP_SECONDS, PAGE_KEEP_READ_WITHIN_SECONDS, KEEPER_TICK_SECONDS,
+                active=lambda: market_state_service.watched(market_state_service.ist_now()),
+                wanted=lambda key: int(dict(key).get("window_hours") or DEFAULT_WINDOW_HOURS) <= DEFAULT_WINDOW_HOURS)
 
 
 def _page(params: dict) -> tuple[dict | None, str]:
     """AIAD's page for ``params`` (a copy the caller may extend), or (None, why it could not be used)."""
     key = tuple(sorted(params.items()))
-    _READ_AT[key] = _clock()
+    KEEPER.note(key)
     try:
         page = _PAGES.get(key).value
     except _NoPage as exc:

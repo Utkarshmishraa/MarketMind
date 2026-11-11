@@ -21,7 +21,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
 from shared.data_dirs import BACKTEST_DATA_DIR   # T-2519: the one list of the data folders
-from src.core.swr import SWRCache
+from src.core.swr import Keeper, SWRCache
 
 router = APIRouter()
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -156,6 +156,26 @@ def _stale_seconds() -> float:
 _inputs = SWRCache("session-today", _read_inputs, fresh_seconds=CACHE_SECONDS, stale_seconds=_stale_seconds)
 
 
+# T-3257 (in-app timing 8 Nov 13:59 IST, the Muhurat session: /session/today 554 ms against 500 ms for 17 min): inside the
+# watched hours the inputs are served stale for STALE_SECONDS only, and on a quiet session (Muhurat, a Sunday) the header's
+# reads came back after longer than that, so each waited for the ideas health, the AI status and the Kite profile check
+# again. A keeper now re-measures them, inside the watched hours only and only while a page read them in the last
+# KEEP_READ_WITHIN_SECONDS, once they are KEEP_SECONDS old, ahead of the reads. Kite: get_status's profile check keeps its
+# own cache (kite_auth_service, at most one check per its TTL), so the keeper never adds a Kite call beyond that rate.
+KEEP_SECONDS = 90.0                 # under STALE_SECONDS: a kept answer is never past the in-session stale window
+KEEP_READ_WITHIN_SECONDS = 1800.0   # nobody read the Session checks for 30 min: the keeper leaves them alone
+KEEPER_TICK_SECONDS = 15.0
+
+
+def _watched_now() -> bool:
+    from src.services import market_state_service as ms
+
+    return ms.watched(ms.ist_now())
+
+
+KEEPER = Keeper("session-today", _inputs, KEEP_SECONDS, KEEP_READ_WITHIN_SECONDS, KEEPER_TICK_SECONDS, active=_watched_now)
+
+
 def warm_inputs() -> bool:
     """T-2738 (live 2 Nov 21:33: /session/today 684 ms against 500 ms): after a start nothing was held, so the first read
     waited for the Kite profile check, the ideas health and the AIAD status together. The service start measures them
@@ -166,6 +186,7 @@ def warm_inputs() -> bool:
 def _session_inputs():
     """The inputs entry (``value`` and ``measured_at``). Confirmations, notes and the recorder file are cheap and
     stay read on every call."""
+    KEEPER.note()
     return _inputs.get()
 
 
