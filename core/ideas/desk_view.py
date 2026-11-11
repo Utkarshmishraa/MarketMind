@@ -141,9 +141,12 @@ def idea_label(item: dict) -> str:
     return plain(f"{word} {name}".strip())
 
 
-def idea_row(item: dict, lane: str, as_of: Any = None) -> dict:
+def idea_row(item: dict, lane: str, as_of: Any = None, priority: dict | None = None) -> dict:
     """One queue row of the monitor build (an inbox item: an idea alert) as a Desk row, with the old list card's chips
-    and short lines (ideas/desk_view_facts.py, owner 11 Nov 2026)."""
+    and short lines (ideas/desk_view_facts.py, owner 11 Nov 2026). Owner 12 Nov 2026: a row whose setup is on the night's
+    paper priority list (``priority``: ideas/ideas/priority_list.py {family: entry}) carries the entry's label as its first
+    chip, the evidence as the chip's title and its first line, and ranks first in its band (rank). Its band and status are
+    unchanged: priority never makes an idea Ready."""
     from ideas import desk_view_facts
     pay = _pay(item)
     lv = desk_action.levels_of(item)
@@ -168,6 +171,12 @@ def idea_row(item: dict, lane: str, as_of: Any = None) -> dict:
            **desk_view_facts.extras(item, group, ready, as_of, plain)}
     if detail.get("my_strategy") or item.get("my_strategy"):
         row["my_strategy"] = True   # the owner's own setup: lib/owner-private.mjs strips it for anyone else
+    from ideas.ideas.priority_list import entry_for
+    if (listed := entry_for(item, priority)):
+        evidence = plain(listed["evidence"], 400)
+        row["priority"] = {"label": plain(listed["label"]), "evidence": evidence}
+        row["chips"] = [{"text": row["priority"]["label"], "tone": "ok", "title": evidence}, *row.get("chips", [])]
+        row["lines"] = [plain(listed["evidence"], 120), *row.get("lines", [])][:desk_view_facts.LINES_MAX]
     return row
 
 
@@ -363,12 +372,12 @@ def _part(build, *args) -> tuple[list[dict], dict]:
     return rows, {"state": "ok"}
 
 
-def _ideas(result: dict) -> list[dict]:
+def _ideas(result: dict, priority: dict | None = None) -> list[dict]:
     queue = result.get("queue")
     if not isinstance(queue, dict):
         raise ValueError("the monitor build has no idea queue")
     # T-3287 (owner 9 Nov 2026): the Desk shows the ideas still to take; an idea you hold ("held") is on Trades
-    rows = [idea_row(i, lane, result.get("as_of")) for lane in desk_action.LANES if lane != "held" for i in queue.get(lane) or []
+    rows = [idea_row(i, lane, result.get("as_of"), priority) for lane in desk_action.LANES if lane != "held" for i in queue.get(lane) or []
             if isinstance(i, dict)]
     choices = link_choices(result.get("active"))
     rows += [waiting_row(w, choices) for w in result.get("waiting") or [] if isinstance(w, dict)]
@@ -396,14 +405,17 @@ def _alerts(result: dict, listed: set) -> list[dict]:
 
 
 def rank(rows: list[dict]) -> list[dict]:
-    """Act now, then watch, then info; inside a band by group (index options first), newest first."""
+    """Act now, then watch, then info; inside a band a setup on the paper priority list first (owner 12 Nov 2026), then
+    by group (index options first), newest first."""
     newest = sorted(rows, key=lambda r: r.get("at") or "", reverse=True)
-    return sorted(newest, key=lambda r: (BANDS.index(r["band"]), GROUPS.index(r["group"])))
+    return sorted(newest, key=lambda r: (BANDS.index(r["band"]), "priority" not in r, GROUPS.index(r["group"])))
 
 
-def build(result: dict | None, meta: dict | None = None, error: str | None = None, watch: dict | None = None) -> dict:
+def build(result: dict | None, meta: dict | None = None, error: str | None = None, watch: dict | None = None,
+          priority: dict | None = None) -> dict:
     """The Desk view body from one monitor build ``result`` (or the reason it could not be read) and the Watch band's
-    inputs (``watch``, T-3287). Owner 10 Nov 2026: no index line (the header ticker has NIFTY and BANK NIFTY)."""
+    inputs (``watch``, T-3287). Owner 10 Nov 2026: no index line (the header ticker has NIFTY and BANK NIFTY).
+    ``priority``: the night's paper priority list ({family: entry}, ideas/ideas/priority_list.py; owner 12 Nov 2026)."""
     from ideas import desk_view_facts, desk_view_kpis
     watching, p_watch = _part(_watch, watch)
     scanner = scanner_line(watch.get("scanner")) if isinstance(watch, dict) else None
@@ -411,7 +423,7 @@ def build(result: dict | None, meta: dict | None = None, error: str | None = Non
         reason = plain(error or "the ideas service did not answer", WHY_MAX)
         parts = {name: {"state": "error", "reason": reason} for name in ("ideas", "positions", "alerts")}
         return _body(rank(watching), {**parts, "watch": p_watch}, None, meta, [], scanner)
-    ideas, p_ideas = _part(_ideas, result)
+    ideas, p_ideas = _part(_ideas, result, priority)
     positions, p_pos = _part(_positions, result)
     listed = {r["idea_id"] for r in ideas if r.get("idea_id")}
     alerts, p_alerts = _part(_alerts, result, listed)

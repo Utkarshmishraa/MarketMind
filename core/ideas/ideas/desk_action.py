@@ -802,12 +802,17 @@ def _alert_card(row: dict) -> dict:
             **({"risk_1_lot": {"text": risk["text"]}} if isinstance(risk, dict) and isinstance(risk.get("text"), str) else {})}
 
 
-def stamp_idea_flow(alerts: list[dict], lanes: dict[str, list[dict]], exposure: dict[str, dict], flow: dict | None) -> None:
+def stamp_idea_flow(alerts: list[dict], lanes: dict[str, list[dict]], exposure: dict[str, dict], flow: dict | None,
+                    priority: dict[str, dict] | None = None) -> None:
     """T-3092 / T-3093: every card and idea alert states its direction exposure (information, never a gate); every idea
     alert carries its direction and rank for the flow control (alerts-fx applyFlow). ``flow``: alert_budget's idea_flow, None
-    when alerts.yaml is invalid (no rank: the browser then rings every idea)."""
+    when alerts.yaml is invalid (no rank: the browser then rings every idea). Owner 12 Nov 2026: an alert whose idea's setup
+    is on the night's paper priority list (``priority``, ideas/ideas/priority_list.py) carries ``priority`` {label, evidence}
+    and the list's rank weight: it is shown first and always rings (alerts-fx applyFlow). Only an alert that was raised is
+    stamped: priority never raises one, passes a quality check or approves anything."""
     from ideas.alerts import signal_groups
     from ideas.ideas import idea_rank
+    from ideas.ideas.priority_list import entry_for
     signal_groups.stamp_feed(alerts)
     rows = {}
     for lane in LANES:
@@ -830,9 +835,13 @@ def stamp_idea_flow(alerts: list[dict], lanes: dict[str, list[dict]], exposure: 
         row = rows.get(idea_id)
         if row is not None:
             alert["card"] = _alert_card(row)
+        listed = entry_for(row, priority)
+        if listed:
+            alert["priority"] = {"label": listed["label"], "evidence": listed["evidence"]}
         fired = (alert.get("alert_detail") or {}).get("fired") or {}   # as stamped when it fired, when no card is listed
         stamp = (idea_rank.fired_stamp(row, row.get("event_at") or alert.get("event_at"), "action", flow,
-                                       verified=row.get("desk_action") == TAKE) if flow is not None and row is not None else fired)
+                                       verified=row.get("desk_action") == TAKE, priority=bool(listed))
+                 if flow is not None and row is not None else fired)
         if stamp.get("rank") is not None:
             alert["rank"] = stamp["rank"]
         cost = (row or {}).get("idea_cost") or fired.get("cost")

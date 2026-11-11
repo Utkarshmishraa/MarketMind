@@ -700,6 +700,10 @@ jobs:
     # jobs-state (MIA_SCORECARD_DIR; Backtest > Paper reads it); the registry row only where MM_RESEARCH_REGISTRY is set
     # (the jobs container has no registry mount: owner decision, local-data/reviews/2026-11-12-tuning.md). After paper_ledger and
     # backtest_fetch (the session's rows and bars are stored by then). Reads only; seconds; no Kite, never an order.
+    # Owner 12 Nov 2026, second step of the same run: the paper priority list (backtest.research.priority; rule alerts.yaml
+    # priority_list): every family and My strategy re-scored on its paper record under the stress model, priority.json
+    # rewritten (promotion and demotion with no code change); each session's stress replay is kept (scorecards/stress), so
+    # a night replays only new sessions (the first night: 16 sessions, about 1 050 trades, a few minutes measured 12 Nov).
     module: backtest.research.scorecard
     args: ["--session", "{session}", "--register"]
     schedule: {after_close_minutes: 30}      # the chain start (16:00 IST); runs in chain order, after regime_live_check

@@ -119,7 +119,10 @@ def test_the_order_is_one_pure_function_of_config_weights_and_not_quality():
     assert idea_rank.rank_of(ready, weights) > idea_rank.rank_of(cheap, weights) > idea_rank.rank_of(plain, weights)
     assert idea_rank.rank_of({"shown_last": True}, weights) < idea_rank.rank_of(plain, weights)
     assert idea_rank.rank_of({"low_cost": True}, {"low_cost": 2.5}) == 2.5
-    assert set(idea_rank.INPUTS) == {"verified", "low_cost", "shown_last"}       # evidence review: nothing else orders them
+    # evidence review: nothing else orders them, except (owner 12 Nov 2026, T-3310) a setup on the nightly paper priority list,
+    # the one input with a measured record behind it (backtest/research/priority.py), labelled with that evidence
+    assert set(idea_rank.INPUTS) == {"priority", "verified", "low_cost", "shown_last"}
+    assert idea_rank.rank_of({"priority": True}, weights) > idea_rank.rank_of(ready, weights)
 
 
 def test_tier_and_rank_are_stamped_when_the_alert_fires_and_late_entries_are_labelled():

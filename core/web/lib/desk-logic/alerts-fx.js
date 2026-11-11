@@ -208,6 +208,15 @@
     if (setups.length < 2) return '';
     return `${setups.length} setups on this stock and side: ${setups.map(s => (s.weight ? `${s.name} (${s.weight})` : s.name)).join('; ')}`;
   }
+  // Owner 12 Nov 2026: the paper priority list's stamp on an idea alert (the server's, ideas/ideas/priority_list.py):
+  // {label: 'Priority: small edge on paper', evidence}. Only the label and its evidence words; nothing here judges it. Pure.
+  function priorityOf(p) {
+    return p && typeof p === 'object' && str(p.label) ? {label: str(p.label), evidence: str(p.evidence)} : null;
+  }
+  function priorityWords(p) {
+    const got = priorityOf(p);
+    return got ? [got.label, got.evidence].filter(Boolean).join(': ') : '';
+  }
   function classify(input, cfg = CONFIG) {
     const out = [], now = input.now, alerts = input.alerts || [], active = input.active || [], day = input.day || istDayOf(now);
     const byPos = new Map(active.map(r => [str(r.position_id || r.key), r]));
@@ -246,11 +255,11 @@
         positionId, category: str(a.category), tradingsymbol: str(a.tradingsymbol || (row && row.tradingsymbol)), ageS, level,   // category: lib/trade-focus.js
         type, at: Number.isFinite(at) ? at : null, ideaId: str(a.idea_id || (row && row.link && row.link.idea_id)),   // T-888: event identity for the one-line merge
         dedupe: `${positionId || a.tradingsymbol || a.symbol}|${ev}`,
-        detail: everyEvent ? [setupsWords(a.signal_group), str(a.verification && a.verification.text) || (lapsed ? NO_LONGER_READY : ''), ideaCostText(a.idea_cost)].filter(Boolean).join('. ') : trail ? `${trailLabel} · ${trail}` : ev === 'ENTRY_AGAINST_EVIDENCE' ? str(a.title) : ev === 'TARGET_HIT' && level ? `T${level} reached: time for the exit you planned (take profit or trail)` : '',
+        detail: everyEvent ? [priorityWords(a.priority), setupsWords(a.signal_group), str(a.verification && a.verification.text) || (lapsed ? NO_LONGER_READY : ''), ideaCostText(a.idea_cost)].filter(Boolean).join('. ') : trail ? `${trailLabel} · ${trail}` : ev === 'ENTRY_AGAINST_EVIDENCE' ? str(a.title) : ev === 'TARGET_HIT' && level ? `T${level} reached: time for the exit you planned (take profit or trail)` : '',
         label: lapsed ? NO_LONGER_READY : trailLabel || TYPE_LABELS[type] || '',
         late, lateText: late ? `LATE: reached you ${minutesText(lateS)} after the event` : '',
         // T-3092: an idea's rank and direction for applyFlow, its exposure line
-        ...(everyEvent ? {group: a.signal_group || null, rank: fin(a.rank) ? Number(a.rank) : null, direction: str(a.direction), exposure: str(a.direction_exposure), orderNote: str(a.order_note), verified, lapsed,
+        ...(everyEvent ? {group: a.signal_group || null, rank: fin(a.rank) ? Number(a.rank) : null, direction: str(a.direction), exposure: str(a.direction_exposure), orderNote: str(a.order_note), verified, lapsed, priority: priorityOf(a.priority),
           firedAt: Number.isFinite(Date.parse(a.fired_at)) ? Date.parse(a.fired_at) : (Number.isFinite(at) ? at : null)} : {})});
     }
     // T-911: the Desk checks are evaluated by the one alert service on the server (monitor alerts_derived: one id per
@@ -318,7 +327,7 @@
         parts: {subject: e.symbol ? `${e.symbol}:` : '', message: e.detail || e.label || def.label, late: e.late ? ` · ${e.lateText}` : ''},
         type: e.type || '', at: Number.isFinite(e.at) ? e.at : null, ideaId: e.ideaId || '', detail: e.detail || '',   // T-1115: the app banner reads a trailed stop's detail
         visual: 'none', sound: null, repeat: null, period_ms: timing.period_ms, count: timing.count, dedupe: e.dedupe, why: [], isNew, everyEvent: Boolean(def.everyEvent),
-        ...(def.everyEvent ? {group: e.group || null, rank: e.rank ?? null, direction: e.direction || '', exposure: e.exposure || '', orderNote: e.orderNote || '', verified: Boolean(e.verified), lapsed: Boolean(e.lapsed), firedAt: e.firedAt ?? null} : {})};
+        ...(def.everyEvent ? {group: e.group || null, rank: e.rank ?? null, direction: e.direction || '', exposure: e.exposure || '', orderNote: e.orderNote || '', verified: Boolean(e.verified), lapsed: Boolean(e.lapsed), priority: e.priority || null, firedAt: e.firedAt ?? null} : {})};
       out.push(eff);
       if (ctx.acked(e.id)) { eff.why.push('acknowledged'); continue; }
       // server alerts: critical and target hit stay until acknowledged; everything else fades from the highlight after transient_hold_seconds
@@ -538,7 +547,8 @@
     if (!(w > 0) || !(max >= 0)) return effects;
     const buckets = new Map();
     for (const e of effects) {
-      if (!e.everyEvent || e.verified || e.lapsed || !Number.isFinite(e.firedAt) || (e.group && e.group.joined)) continue;
+      // owner 12 Nov 2026: a setup on the paper priority list always rings on its own, like a Ready, verified idea
+      if (!e.everyEvent || e.verified || e.priority || e.lapsed || !Number.isFinite(e.firedAt) || (e.group && e.group.joined)) continue;
       const key = Math.floor(e.firedAt / (w * 1000));
       if (!buckets.has(key)) buckets.set(key, []);
       buckets.get(key).push(e);
