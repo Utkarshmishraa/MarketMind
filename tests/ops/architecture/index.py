@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import ast
 import concurrent.futures
+import concurrent.futures.process
 import fnmatch
 import functools
 import multiprocessing
@@ -370,6 +371,32 @@ def _scan_python_file(job: tuple[str, str, str | None]) -> PyFile:
     return scan_python(rel, Path(path).read_text(encoding="utf-8", errors="replace"), service)
 
 
+def scan_python_files(jobs: list[tuple[str, str, str | None]], workers: int, *, pool_factory=None,
+                      note=None) -> list[PyFile]:
+    """Parse ``jobs`` in a spawned process pool (``workers`` > 1 and more than 50 files), else in this process.
+
+    T-2993 (6 Nov 2026 service audit F17): one `mm guards` run failed 43 tests with BrokenProcessPool although memory
+    was fine (8.2 GB free) and the rerun passed: a pool worker died once. Parsing is deterministic and read-only, so a
+    broken pool parses the whole list again in this process (the same result, every file still checked) and says so on
+    stderr instead of failing every guard that reads the index."""
+    if workers > 1 and len(jobs) > 50:
+        # T-2292: "spawn", never fork. The guards lane's pool workers were forked from a pytest process holding the
+        # whole suite (~50 MB of pages shared copy-on-write) and three of them died of SIGSEGV on this PC (26 Oct,
+        # 29 Oct 16:40 and 20:24; WSL cores in %TEMP%\wsl-crashes): each on a plain store to a valid copy-on-write
+        # page, with the fault address reported with bit 42 set, so the test failed with BrokenProcessPool. A spawned
+        # worker is a fresh interpreter (fork + exec): it writes no page shared with the test process.
+        factory = pool_factory or (lambda: concurrent.futures.ProcessPoolExecutor(workers, mp_context=SPAWN))
+        try:
+            with factory() as pool:
+                return list(pool.map(_scan_python_file, jobs, chunksize=16))
+        except concurrent.futures.process.BrokenProcessPool as exc:
+            import sys
+            (note or (lambda text: print(text, file=sys.stderr, flush=True)))(
+                f"T-2993: architecture index: a parser worker died ({exc}); parsing the {len(jobs)} files in this "
+                "process instead")
+    return [_scan_python_file(job) for job in jobs]
+
+
 def build(root: Path = ROOT, workers: int | None = None) -> Index:
     """Parse every file once. The Python files are parsed in a process pool (parsing is most of the cost: ~7 s on one
     core over the WSL /mnt/d mount, ~2 s on a pool); `workers=1` parses in-process."""
@@ -382,18 +409,7 @@ def build(root: Path = ROOT, workers: int | None = None) -> Index:
                 continue
             seen.add(rel)
             jobs.append((rel, str(path), service_of(owners, rel)))
-    workers = workers or min(8, os.cpu_count() or 1)
-    if workers > 1 and len(jobs) > 50:
-        # T-2292: "spawn", never fork. The guards lane's pool workers were forked from a pytest process holding the
-        # whole suite (~50 MB of pages shared copy-on-write) and three of them died of SIGSEGV on this PC (26 Oct,
-        # 29 Oct 16:40 and 20:24; WSL cores in %TEMP%\wsl-crashes): each on a plain store to a valid copy-on-write
-        # page, with the fault address reported with bit 42 set, so the test failed with BrokenProcessPool. A spawned
-        # worker is a fresh interpreter (fork + exec): it writes no page shared with the test process.
-        with concurrent.futures.ProcessPoolExecutor(workers, mp_context=SPAWN) as pool:
-            scanned = list(pool.map(_scan_python_file, jobs, chunksize=16))
-    else:
-        scanned = [_scan_python_file(job) for job in jobs]
-    py = {item.rel: item for item in scanned}
+    py = {item.rel: item for item in scan_python_files(jobs, workers or min(8, os.cpu_count() or 1))}
     js: dict[str, JsFile] = {}
     for base in JS_ROOTS:
         for rel, path in _walk(root, base, JS_SUFFIXES):
