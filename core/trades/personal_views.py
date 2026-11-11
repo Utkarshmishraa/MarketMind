@@ -11,11 +11,13 @@ import json
 import shared.session
 from dataclasses import field
 from datetime import date, datetime, time, timedelta, timezone
+from shared.contracts.kite_session import ACCOUNTS
 from shared.contracts.money import rupees
 from shared.contracts.session_date import IST
 from trades import fills_basis, keep_gains, position_state, trade_advice
 from trades.live_ticks import price_time_words, session_close_words
 from trades.personal_config import (
+    account_of_key,
     _closed_words,
     _monotonic,
     close_kind_of,
@@ -68,6 +70,12 @@ from urllib.parse import quote
 SHARED_SERVE_STALE_S = 10.0
 
 
+def _account_tag(key: str | None) -> dict:
+    """T-3313: the Kite account a leg belongs to, as a screen shows it (registry id and label; never a key or token)."""
+    account = account_of_key(key or "")
+    return {"id": account, "label": next((a.label for a in ACCOUNTS if a.id == account), account)}
+
+
 class ViewsMixin:
     # ── read models ──
     def positions(self, now: datetime | None = None, status: str = "open") -> dict:
@@ -102,12 +110,17 @@ class ViewsMixin:
                 continue
             if pos.get("carried_into") == today:
                 pos = {**pos, "carried": True}   # an earlier session's leg carried into today (T-405)
-            items.append(self._view(pos, now=now, entries_today=entries_today))
+            view = self._view(pos, now=now, entries_today=entries_today)
+            if len(ACCOUNTS) > 1:   # T-3313: whose account the leg is, shown only when more than one is registered
+                view["account"] = _account_tag(pos.get("position_key"))
+            items.append(view)
         # T-2113: the day's open figures at the same price the rows show (position_price), not the stored sync price
         priced = [self._at_price(p, now) for p in open_now]
         open_now = [p for p, _ in priced]
         self._open_figures(day, open_now, today)
         live_net = self._day_net(records, priced, today, now)
+        if len(ACCOUNTS) > 1:   # T-3313: each account's own day net; the headline is their clearly labelled total
+            live_net = self._by_account(live_net, records, priced, today, now)
         day["day_net"] = self._served_day_net(live_net, today, now)
         day["kite_book"] = self._kite_book(live_net, priced, today, now)
         day["view"] = self._view_day(priced, today, now)
@@ -183,6 +196,19 @@ class ViewsMixin:
             # a leg without stored fills has no fills-basis P&L but its contract estimate is at this price too
             pos = {**pos, "ltp": price["ltp"], **({"unrealised": un, "pnl": un} if un is not None else {})}
         return pos, price
+
+    def _by_account(self, total: dict, records: list[dict], priced: list[tuple[dict, dict]], today: str,
+                    now: datetime) -> dict:
+        """T-3313: the day net of each registered Kite account over its own legs (the legs split by position key, so
+        the accounts add up to the total and no leg is counted twice), and the total labelled as all accounts."""
+        rows = []
+        for account in ACCOUNTS:
+            mine = lambda r: account_of_key(r.get("position_key") or "") == account.id   # noqa: E731
+            net = self._day_net([r for r in records if mine(r)], [(p, x) for p, x in priced if mine(p)], today, now)
+            rows.append({"account": account.id, "label": account.label, "value": net.get("value"),
+                         "state": net.get("state"), "stale": net.get("stale"), "words": net.get("label")})
+        names = " + ".join(a.label for a in ACCOUNTS)
+        return {**total, "accounts": rows, "scope": "ALL_ACCOUNTS", "scope_label": f"All accounts ({names})"}
 
     def _day_net(self, records: list[dict], priced: list[tuple[dict, dict]], today: str, now: datetime) -> dict:
         """T-2113: THE day net (fills_basis.day_net, DAY_NET_V2) with its source and as-of time; every screen reads

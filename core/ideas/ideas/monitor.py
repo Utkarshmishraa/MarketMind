@@ -1833,6 +1833,8 @@ def _monitor_read(store, cfg: dict, now: datetime, rows, body: dict | None, pers
             events = position.get("events") or []
             active.append({
                 "key": position["id"], "position_id": position["id"],
+                # T-3313: the Kite account the Tracker named (only when more than one is registered)
+                **({"account": position["account"]} if isinstance(position.get("account"), dict) else {}),
                 "source": "MIA_IDEA" if link else "PERSONAL",
                 "source_label": ("Idea · adopted after entry" if link and any(
                     event.get("to") == "ENTERED" and "adopted after entry" in str(event.get("note") or "").lower()

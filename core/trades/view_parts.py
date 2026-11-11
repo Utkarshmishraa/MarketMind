@@ -78,7 +78,9 @@ def open_row(item: dict) -> dict:
             # owner 11 Nov 2026: the old card's money at the stop, chips, booked lots and the trade file's cards
             "risk": view_file.risk(item), "chips": view_file.chips(item), "booked": view_file.booked(item),
             "estimate": view_file.estimate(item), "broken_count": len(verdict.get("rules_broken") or []),
-            "file": view_file.file_facts(item)}
+            "file": view_file.file_facts(item),
+            # T-3313: whose Kite account (only when more than one is registered: the tracker sets it then)
+            **({"account": item["account"]} if item.get("account") else {})}
 
 
 def closed_row(item: dict) -> dict:
@@ -129,6 +131,10 @@ def totals(positions: dict, closed: list[dict]) -> dict:
              "charges": _num(net.get("charges")), "trades": _num(day.get("trades")), "won": _num(day.get("wins")),
              "lost": _num(day.get("losses")), "open": open_now, "word": _day_word(net),
              "help": net.get("reason") or net.get("label")}
+    if net.get("accounts"):   # T-3313: each account's own day net; the headline is their total, labelled so
+        today.update(scope=net.get("scope_label") or "All accounts",
+                     accounts=[{"label": a.get("label"), "net": _num(a.get("value")), "word": _day_word(a)}
+                               for a in net["accounts"] if isinstance(a, dict)])
     if not session:
         return {"today": today, "week": {"state": "unreadable", "word": "could not be read",
                                          "help": "The session of these figures is not known yet."}}

@@ -31,7 +31,7 @@ try:  # T-374: shared per-key Kite budget; absent in a standalone checkout = no 
     import kite_limiter as _kite_limiter
     _kite_wait = _kite_limiter.acquire_sync
 except ImportError:  # pragma: no cover
-    def _kite_wait(family):
+    def _kite_wait(family, account=None):
         return None
 
 from src.services import kite_auth_service, trade_journal
@@ -94,10 +94,13 @@ def _int_or_none(value) -> int | None:
     return int(number) if number is not None and number == int(number) else None
 
 
-def _headers() -> dict:
-    key = (kite_auth_service._read_env("ZERODHA_API_KEY") or kite_auth_service._read_env("KITE_API_KEY")).strip()
-    token = (kite_auth_service._read_env("ZERODHA_ACCESS_TOKEN")
-             or kite_auth_service._read_env("KITE_ACCESS_TOKEN")).strip()
+def _headers(account: str | None = None) -> dict:
+    if account and account != kite_auth_service.PRIMARY_ACCOUNT:   # T-3313: that account's own session file only
+        key, token = kite_auth_service.credentials(kite_auth_service.known_account(account))
+    else:
+        key = (kite_auth_service._read_env("ZERODHA_API_KEY") or kite_auth_service._read_env("KITE_API_KEY")).strip()
+        token = (kite_auth_service._read_env("ZERODHA_ACCESS_TOKEN")
+                 or kite_auth_service._read_env("KITE_ACCESS_TOKEN")).strip()
     if not key or not token:
         raise KiteUnconfigured("Kite API key/access token not configured")
     return {"Authorization": f"token {key}:{token}", "X-Kite-Version": "3"}
@@ -155,7 +158,7 @@ def kite_client() -> httpx.Client:
         return _kite_client
 
 
-def _get(client: httpx.Client, path: str, headers: dict) -> httpx.Response:
+def _get(client: httpx.Client, path: str, headers: dict, account: str | None = None) -> httpx.Response:
     """Read-only GET. 403 -> KiteSessionInvalid; any other failure -> KiteUnavailable (class name only). Identical
     concurrent reads (same URL, same session) share one Kite call (T-1520)."""
     import hashlib
@@ -175,7 +178,7 @@ def _get(client: httpx.Client, path: str, headers: dict) -> httpx.Response:
             raise _shared_error(flight.error)
         return flight.response
     try:
-        flight.response = _get_once(client, path, headers)
+        flight.response = _get_once(client, path, headers, account)
         return flight.response
     except Exception as exc:
         flight.error = exc
@@ -186,10 +189,13 @@ def _get(client: httpx.Client, path: str, headers: dict) -> httpx.Response:
         flight.done.set()
 
 
-def _get_once(client: httpx.Client, path: str, headers: dict) -> httpx.Response:
+def _get_once(client: httpx.Client, path: str, headers: dict, account: str | None = None) -> httpx.Response:
     family = _family(path)
     try:
-        _kite_wait(family)   # T-374: the shared per-key budget (core/kite_limiter.py); a caller waits, never refused
+        if account and account != kite_auth_service.PRIMARY_ACCOUNT:
+            _kite_wait(family, account=account)   # T-3313: that account's own API key budget
+        else:
+            _kite_wait(family)   # T-374: the shared per-key budget (core/kite_limiter.py); a caller waits, never refused
         with _flight_lock:
             READS["kite_calls"] += 1
             READS["by_family"][family] = READS["by_family"].get(family, 0) + 1
@@ -208,11 +214,11 @@ def _get_once(client: httpx.Client, path: str, headers: dict) -> httpx.Response:
     return response
 
 
-def _get_json(client: httpx.Client, path: str, headers: dict) -> Any:
+def _get_json(client: httpx.Client, path: str, headers: dict, account: str | None = None) -> Any:
     """Kite's ``data`` as Kite returned it: an empty list stays a list (T-2057: ``data or {}`` turned a day with no
     trades / orders yet into ``{}``, so the T-1830 shadow saw ``{}`` vs the gateway's ``[]``); only a missing
     ``data`` is ``{}``."""
-    response = _get(client, path, headers)
+    response = _get(client, path, headers, account)
     try:
         body = response.json()
     except ValueError as exc:
@@ -541,15 +547,24 @@ def normalise_position(row: dict, instrument: dict | None) -> dict:
 
 
 _fills_signature: tuple | None = None
+_fills_signatures: dict[str, tuple] = {}   # T-3313: each further account's own last book (the primary keeps the global)
 
 
-def _note_fills_change(net: list) -> None:
+def _note_fills_change(net: list, account: str | None = None) -> None:
     """A changed quantity, day buy or day sell quantity on any contract means a new fill: the trade journal's fills
-    cache is shortened for a while (trade_journal.mark_changed) so the Tracker's next read carries that fill."""
+    cache is shortened for a while (trade_journal.mark_changed) so the Tracker's next read carries that fill. T-3313:
+    each account's book is compared with its own last read (two accounts' books are never a "change")."""
     global _fills_signature
     signature = tuple(sorted((str(r.get("exchange")), str(r.get("tradingsymbol")), str(r.get("product")),
                               _known(r.get("quantity")), _known(r.get("buy_quantity")), _known(r.get("sell_quantity")))
                              for r in net if isinstance(r, dict)))
+    if account and account != kite_auth_service.PRIMARY_ACCOUNT:
+        before = _fills_signatures.get(account)
+        if signature != before:
+            if before is not None:
+                trade_journal.mark_changed()
+            _fills_signatures[account] = signature
+        return
     if signature != _fills_signature:
         if _fills_signature is not None:
             trade_journal.mark_changed()
@@ -676,19 +691,31 @@ def order_history(order_id: str, client: httpx.Client | None = None) -> dict:
 # of the book after the reset); otherwise it is the last known book, never "now".
 _kept: dict = {}
 _kept_lock = threading.Lock()
+_kept_by_account: dict[str, dict] = {}   # T-3313: another account's kept answer (the primary keeps ``_kept``)
 
 
-def positions(client: httpx.Client | None = None, *, now: datetime | None = None) -> dict:
+def _kept_of(account: str | None) -> dict:
+    if not account or account == kite_auth_service.PRIMARY_ACCOUNT:
+        return _kept
+    return _kept_by_account.setdefault(account, {})
+
+
+def positions(client: httpx.Client | None = None, *, now: datetime | None = None, account: str | None = None) -> dict:
     """Normalised net and day positions. Raises KiteUnconfigured / KiteSessionInvalid / KiteUnavailable.
     Off-market (both markets closed, shared.session.quiet_since) the last answer read since that close and on the same
     login is returned with ``kept`` true and its own ``as_of``, without a Kite call; in session every call reads Kite
-    (freshness rules). ``book_session`` / ``book_current``: see T-3177 above."""
+    (freshness rules). ``book_session`` / ``book_current``: see T-3177 above. T-3313: ``account`` reads that registered
+    account's own book on its own key and budget; every row carries its ``account_id`` (the primary's rows do not)."""
     from src.services import market_state_service
+    primary = not account or account == kite_auth_service.PRIMARY_ACCOUNT
+    if not primary:
+        account = kite_auth_service.known_account(account)
+    store = _kept_of(account)
     wall = now or datetime.now(timezone.utc)
     quiet = market_state_service.quiet_since(wall)
     with _kept_lock:
-        kept = dict(_kept)
-    login = _login_mark()
+        kept = dict(store)
+    login = _login_mark(account)
     if quiet is not None and kept and kept["read_at"] >= quiet and kept["login"] == login:
         session = market_state_service.session_of(kept["read_at"])
         return {**kept["body"], "kept": True, "book_session": session.isoformat() if session else None,
@@ -696,27 +723,56 @@ def positions(client: httpx.Client | None = None, *, now: datetime | None = None
                     kept["new_login"] and wall.astimezone(IST).date() == kept["read_at"].astimezone(IST).date()),
                 "kept_reason": f"markets closed since {quiet.isoformat()}: the answer read at "
                                f"{kept['body']['as_of']} is served without a new Kite read (T-2434)"}
-    body = _read_positions(client)
+    body = _read_positions(client) if primary else _read_positions(client, account)
     with _kept_lock:
-        new_login = bool(_kept) and _kept["login"] != login
-        _kept.clear()
-        _kept.update(body=body, read_at=wall, login=login, new_login=new_login)
+        new_login = bool(store) and store["login"] != login
+        store.clear()
+        store.update(body=body, read_at=wall, login=login, new_login=new_login)
     session = market_state_service.session_of(wall)
     return {**body, "kept": False, "book_session": session.isoformat() if session else None, "book_current": True}
 
 
-def _login_mark() -> str | None:
+def _login_mark(account: str | None = None) -> str | None:
     """A one-way mark of the login a kept answer was read on; only compared in memory, never logged or returned."""
     try:
-        return hashlib.sha256(_headers()["Authorization"].encode()).hexdigest()
+        return hashlib.sha256(_headers(account)["Authorization"].encode()).hexdigest()
     except KiteUnconfigured:
         return None
 
 
-def _read_positions(client: httpx.Client | None) -> dict:
-    headers = _headers()
+# T-3313 (owner 12 Nov 2026: the app must work with ANY one Kite key): a one-way mark of the Zerodha user a positions
+# read belongs to (the first 12 hex of sha256(user_id), the same hash broker_fills stores under), read once per login
+# from GET /user/profile and kept per login in memory. The Trade Tracker compares it with each stored leg's own mark, so
+# a leg of one login is never closed, updated or counted by another login's read (a primary key swapped to another
+# Zerodha account is config only). A failed profile read gives None (the read is then treated as before) and is
+# retried after USER_MARK_RETRY_SECONDS; it never fails the positions read.
+USER_MARK_RETRY_SECONDS = 60.0
+_user_marks: dict[str, tuple[str | None, float]] = {}
+
+
+def _user_mark(client: httpx.Client, headers: dict, account: str | None = None) -> str | None:
+    login = hashlib.sha256(str(headers.get("Authorization", "")).encode()).hexdigest()
+    with _kept_lock:
+        hit = _user_marks.get(login)
+    if hit is not None and (hit[0] is not None or time.monotonic() - hit[1] < USER_MARK_RETRY_SECONDS):
+        return hit[0]
+    try:
+        whole = (_account_from_profile(client, headers) if not account or account == kite_auth_service.PRIMARY_ACCOUNT
+                 else _account_from_profile(client, headers, account))
+        mark = whole[:12]
+    except (KiteUnconfigured, KiteSessionInvalid, KiteUnavailable):
+        mark = None
+    with _kept_lock:
+        if login not in _user_marks and len(_user_marks) >= 16:
+            _user_marks.clear()   # old logins' marks never grow without bound
+        _user_marks[login] = (mark, time.monotonic())
+    return mark
+
+
+def _read_positions(client: httpx.Client | None, account: str | None = None) -> dict:
+    headers = _headers(account)
     client = client or kite_client()   # T-2391: the one shared Kite client (no CA load / TLS per read)
-    data = _get_json(client, "/portfolio/positions", headers)
+    data = _get_json(client, "/portfolio/positions", headers, account)
     net, day = data.get("net") or [], data.get("day") or []
     if not isinstance(net, list) or not isinstance(day, list):
         raise KiteUnavailable("Kite positions body has an unexpected shape")
@@ -725,7 +781,10 @@ def _read_positions(client: httpx.Client | None) -> dict:
                   for r in net if str(r.get("exchange")) in other]
     net = [r for r in net if str(r.get("exchange")) in SESSION_EXCHANGES]
     day = [r for r in day if str(r.get("exchange")) in SESSION_EXCHANGES]
-    _note_fills_change(net)
+    if account and account != kite_auth_service.PRIMARY_ACCOUNT:
+        _note_fills_change(net, account)
+    else:
+        _note_fills_change(net)
     # T-2984: the held lists are looked up in place. Before, every positions read (the Tracker polls every 3 s) copied
     # the whole NFO / BFO token dict (~90,000 entries) into a new one: megabytes of churn per read in session.
     catalogues = [instruments_for(client, exchange, headers)
@@ -735,7 +794,11 @@ def _read_positions(client: httpx.Client | None) -> dict:
         return next((held[token] for held in catalogues if token in held), None)
     to_row = lambda r: normalise_position(r, facts(_int_or_none(r.get("instrument_token"))))  # noqa: E731
     net_rows, day_rows = [to_row(r) for r in net], [to_row(r) for r in day]
+    if account and account != kite_auth_service.PRIMARY_ACCOUNT:
+        for row in net_rows + day_rows:   # T-3313: whose book the row is (trades.position_key prefixes it)
+            row["account_id"] = account
     return {"status": "AVAILABLE", "source": "KITE", "personal": True,
+            "user_mark": _user_mark(client, headers, account),   # T-3313: whose Zerodha login (one-way)
             "as_of": datetime.now(timezone.utc).isoformat(),
             "open": [r for r in net_rows if r["quantity"]], "net": net_rows, "day": day_rows,
             "other_exchanges": other_rows,
@@ -748,9 +811,9 @@ def _read_positions(client: httpx.Client | None) -> dict:
 
 # ── history: broker_fills store (shared with trade_journal) ───────────────────────────────────────────────────
 
-def _account_from_profile(client: httpx.Client, headers: dict) -> str:
+def _account_from_profile(client: httpx.Client, headers: dict, account: str | None = None) -> str:
     import hashlib
-    profile = _get_json(client, "/user/profile", headers)
+    profile = _get_json(client, "/user/profile", headers, account)
     user_id = profile.get("user_id")
     if not user_id:
         raise KiteUnavailable("Kite profile has no account identity")

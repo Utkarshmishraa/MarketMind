@@ -8776,7 +8776,7 @@ settings:
   default:
   - {id: primary, label: Account A}
   label: Kite accounts read by this machine
-  meaning: 'The Zerodha accounts this machine reads, an id and a label each (never a key, secret or token). primary is the account the machine has always used; a second row adds another account, whose session file is the environment variable SERVER_KITE_ENV_FILE_<ID>. Each account spends its own Kite request budget (kite_limiter account=), keeps its own personal legs (trades personal_positions.account_id, position keys prefixed with a non-primary id) and brings its own WebSocket quota to the capture plan (collector.instruments.split_across_keys) (T-3311).'
+  meaning: 'The Zerodha accounts this machine reads, an id and a label each (never a key, secret or token). primary is the account the machine has always used; a second row adds another account, whose session file is the environment variable SERVER_KITE_ENV_FILE_<ID>. Each account spends its own Kite request budget (kite_limiter account=) and keeps its own personal legs (trades personal_positions.account_id, position keys prefixed with a non-primary id). T-3313 (owner 12 Nov 2026): a further account is for TRACKING only (its positions, fills and day P&L, labelled on Trades); market data, the collector stream and the Kite MCP run on the primary account alone, whichever Zerodha login that is (T-3311, T-3313).'
   unit: accounts
   range: primary first; ids unique, lower-case letters, digits and _ (up to 16)
   risk_class: OPERATIONS

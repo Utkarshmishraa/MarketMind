@@ -289,6 +289,19 @@ $env:MARKETMIND_BUILD_SHA = $sha.Substring(0, 8)
 $dataRoot = Join-Path $repoRoot ($StackEnv.data_dir.Replace('/', '\'))   # T-1137: the dev stack never uses production's data
 New-Item -ItemType Directory -Path $dataRoot -Force | Out-Null
 $dataRoot = (Resolve-Path -LiteralPath $dataRoot).Path
+# T-3313: a further Kite account (core/config/kite_limits.yaml accounts; tracking only) gets its session-file variable in
+# the broker from a generated compose override (scripts/kite_accounts_compose.py: a path only, in the folder the broker
+# already mounts). With only the primary account registered nothing is written and no file is added: the stack is
+# exactly the plain compose file. The collector's project never gets it (it streams on the primary account alone).
+function Get-MmKiteAccountsOverride {
+    $py = Join-Path $repoRoot '.venv-win\Scripts\python.exe'
+    if (-not (Test-Path -LiteralPath $py)) { $py = 'python' }
+    $out = Join-Path $dataRoot 'compose-kite-accounts.yaml'
+    & $py -X utf8 (Join-Path $repoRoot 'scripts\kite_accounts_compose.py') --out $out | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw 'T-3313: the Kite accounts compose override could not be made' }
+    if (Test-Path -LiteralPath $out) { return $out }
+    return $null
+}
 # T-917 (owner 17 Oct: Settings showed "Machine role not set" on the live PC): a container's hostname is its id, so the
 # client cannot match deploy/live-machines.txt itself, and a deploy without -MachineRole passed an empty role. The role
 # is resolved HERE, on the host, and handed to Compose: -MachineRole (saved under local-data like the Kite redirect URL,
@@ -396,6 +409,8 @@ if (-not $env:MIA_OWNER_TAILSCALE_LOGINS -and (Test-Path -LiteralPath $ownerLogi
 Push-Location $PSScriptRoot
 try {
     $dockerArgs = @('compose', '--project-name', $Project, '--file', 'compose.yaml')
+    $kiteAccounts = Get-MmKiteAccountsOverride
+    if ($kiteAccounts) { $dockerArgs += @('--file', $kiteAccounts) }
     if ($Stack -eq 'dev' -and $Mirror) {
         if (-not (& docker network ls --filter "name=^$($ProdEnv.name)_backend`$" --format '{{.Name}}')) { throw "T-1137: -Mirror needs the production stack running (network $($ProdEnv.name)_backend)" }
         $dockerArgs += @('--file', 'compose.dev-mirror.yaml')

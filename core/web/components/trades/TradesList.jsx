@@ -29,7 +29,8 @@ export function OpenRow({row, now, selected, onSelect}) {
   return <div className={styles.row} data-row-card="" data-testid="open-row" data-word={row.word}>
     <button type="button" className={`ui-side-item ${styles.pick}`} {...sideActive(selected)} onClick={() => onSelect(row.id)}>
       <span className={styles.line}>
-        <b className={styles.name}>{row.name}</b>
+        <b className={styles.name}>{row.name}{row.account?.label
+          ? <small className="ui-chip" data-testid="open-account"> {row.account.label}</small> : null}</b>
         <b className={styles.num} data-tone={tone(row.pnl)} data-testid="open-pnl">{amount(row.pnl)} <small>{changePct(row.pnl_pct)}</small></b>
       </span>
       <span className={styles.facts} data-testid="next-action" data-action={next.key}>Next: <b data-tone={next.tone}>{next.word}</b> <small>{next.text}</small></span>

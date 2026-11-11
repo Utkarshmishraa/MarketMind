@@ -10,13 +10,13 @@
 // is shown masked; the secret is never shown.
 import {useEffect, useState} from 'react';
 import {PageLayout, Chip} from '@/components/ui';
-import {completeKiteWithSavedSecret} from '@/lib/api-client';
+import {completeKiteWithSavedSecret, getKiteAccounts} from '@/lib/api-client';
 import {phaseOf} from '@/lib/session-phase';
 import {kiteItem} from '@/lib/readiness';
 import {useSystemView} from '@/hooks/useSystemView';
 import {useBrokerAccounts, useKiteStatus} from '@/hooks/useSystem';
 import {consumeRequestToken} from '../../app/kite-callback/consume';
-import {KiteConnection, KiteHelp} from '@/components/settings/KiteSection';
+import {FurtherKiteAccount, KiteConnection, KiteHelp} from '@/components/settings/KiteSection';
 import GlanceRows from '@/components/ui/GlanceRows';
 import {kiteTabView} from '@/components/settings/model';
 import AccountsCard from './accounts/AccountsCard';
@@ -37,13 +37,21 @@ const usageRows = (summary, rows) => [
 function useTokenNotice(onChanged) {
   const [notice, setNotice] = useState('');
   useEffect(() => {
-    const {token} = consumeRequestToken(window);
+    const {token, account} = consumeRequestToken(window);   // T-3313: a further account's login names it
     if (!token) return;
-    completeKiteWithSavedSecret(token)
+    completeKiteWithSavedSecret(token, account)
       .then(() => { setNotice('Kite connected. The request token was used once and discarded.'); onChanged(); })
       .catch(e => setNotice(`${e?.message || 'Kite did not accept the login'}. Open Kite login again (step 2).`));
   }, []);   // eslint-disable-line react-hooks/exhaustive-deps -- once, on arrival
   return notice;
+}
+
+/** T-3313: every registered Kite account's login (id, label, connected); null until read or when unreadable. */
+function useKiteAccounts(enabled) {
+  const [rows, setRows] = useState(null);
+  const read = () => { if (enabled) getKiteAccounts().then(setRows); };   // never read on a development PC
+  useEffect(read, []);
+  return [rows, read];
 }
 
 export default function KiteView({config}) {
@@ -52,7 +60,8 @@ export default function KiteView({config}) {
   const view = useSystemView('kite');
   const board = view.part('board');
   const accounts = useBrokerAccounts();
-  const refetch = () => { kite.refetch(); view.rebuild(['board']).catch(() => view.refetch()); };
+  const [kiteAccounts, readKiteAccounts] = useKiteAccounts(!dev);
+  const refetch = () => { kite.refetch(); readKiteAccounts(); view.rebuild(['board']).catch(() => view.refetch()); };
   const notice = useTokenNotice(refetch);
   const now = Date.now();
   const header = board.body?.header;
@@ -69,6 +78,11 @@ export default function KiteView({config}) {
       chip: state ? <Chip tone={TONE[state.tone] || 'info'}>{state.tag}</Chip> : null, detail: <KiteHelp redirect={config?.kiteRedirect} />,
       body: state ? <KiteConnection state={state} status={kite.isError ? null : kite.data} redirect={config?.kiteRedirect} onChanged={refetch} />
         : <p className="ui-state" role="status">Reading the Kite status…</p>},
+    // T-3313: each further registered Kite account (tracking only) has its own login card; none with one account
+    ...(kiteAccounts?.multiple ? kiteAccounts.accounts.filter(r => !r.primary).map(r => ({
+      id: `kite-account-${r.account}`, title: `Kite ${r.label} (tracking)`, urgency: r.connected ? 'info' : 'watch',
+      chip: <Chip tone={r.connected ? 'ok' : 'act'}>{r.connected ? 'LOGGED IN' : 'NOT LOGGED IN'}</Chip>,
+      body: <FurtherKiteAccount row={r} onChanged={refetch} dev={dev} />})) : []),
     {id: 'kite-use', title: 'Kite API use', urgency: summary.tone === 'critical' ? 'act' : summary.tone === 'action' && usage ? 'watch' : 'info',
       ...(board.body?.computed_at ? {asOf: board.body.computed_at, staleAfterS: 120} : {}),
       body: <div data-testid="kite-usage" data-status={usage?.status || (boardFailed ? 'UNAVAILABLE' : 'LOADING')}>

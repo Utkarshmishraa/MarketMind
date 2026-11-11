@@ -221,8 +221,10 @@ def position_row(row: dict, as_of: Any = None) -> dict:
     else:
         status, band, why = "Open", INFO, None
     pnl = _num(row.get("pnl"))
+    name = row.get("display_name") or row.get("name") or row.get("tradingsymbol") or "Position"
+    account = row.get("account") if isinstance(row.get("account"), dict) else None   # T-3313: only with 2+ accounts
     return {"key": f"position:{row.get('key') or row.get('position_id')}", "band": band, "group": "position",
-            "label": plain(row.get("display_name") or row.get("name") or row.get("tradingsymbol") or "Position"),
+            "label": plain(f"{name} · {account['label']}" if account and account.get("label") else name),
             "status": status,
             "numbers": _numbers(("Avg", price(row.get("avg_price"))), ("Now", now_text(
                 ltp, closed=row.get("quote_state") == "MARKET_CLOSED", at=(row.get("price") or {}).get("price_at"),
