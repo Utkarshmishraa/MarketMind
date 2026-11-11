@@ -10,6 +10,12 @@
 Duplicates collapse three times: a trigger decided once (alerted or refused) is never decided again (``decided``), the
 inbox and the alert service key on the event id, and (T-3286) a My strategy signal on a stock and side already alerted
 by a My strategy this session joins that alert (``alerted_side``). Every text is a label and its numbers.
+
+MM-MVP-019 (owner 11 Nov 2026): every alert and every refusal carries its audit (``Decision.audit``, built by the
+runner: regime, scenario, strategy id, config hash, inputs, contract choice, quote and liquidity facts, execution
+prices, entry / stop / targets / time exit, maturity, warnings, reason). It is stored in the lane log's quote_json
+under ``audit`` (the time exit also in levels_json) and rides on the Desk payload. Every alert and Desk row says it is
+decision support only; an alert of a scenario that is not approved is titled with its maturity (EXPERIMENTAL).
 """
 from __future__ import annotations
 
@@ -32,9 +38,14 @@ NO_CONTRACT, NO_LEVELS = "NO_CONTRACT", "NO_LEVELS"
 # failed_check same_side, so the log's state list is unchanged), no new idea or alert; the runner reports it as SAME_SIDE
 SAME_SIDE, SAME_SIDE_CHECK = "SAME_SIDE", "same_side"
 FINAL_STATES = (ALERTED, REFUSED, MISSED, NO_CONTRACT, NO_LEVELS)
-LOG_ONLY_CHECKS = ("qualification", "daily_list_full", "regime")   # = qualify.QUALIFICATION, LIST_FULL, REGIME (T-3291)
+LOG_ONLY_CHECKS = ("qualification", "daily_list_full", "regime",   # = qualify.QUALIFICATION, LIST_FULL, REGIME (T-3291)
+                   # MM-MVP-015: a scenario not qualified, its runtime data unusable, its budget or close taken by a
+                   # higher priority, or a baseline scenario switched off (runner.SCENARIO_CHECKS)
+                   "scenario", "scenario_data", "scenario_budget", "scenario_priority", "scenario_off")
+DECISION_SUPPORT = "Decision support only: MarketMind places no order."
+SCENARIO = "scenario"   # the source of a scenario trigger (option_lane.scenarios)
 PAYLOAD_KEY = "option_lane"
-SOURCE_WORDS = {"watchlist": "Watchlist", "index": "Index", MY_STRATEGY: "My strategy"}
+SOURCE_WORDS = {"watchlist": "Watchlist", "index": "Index", MY_STRATEGY: "My strategy", "scenario": "Scenario"}
 
 
 @dataclass(frozen=True)
@@ -52,6 +63,12 @@ class Decision:
     strategy: object = None          # my_strategies.Strategy of a My strategy trigger
     strategy_detail: dict | None = None
     window_end: datetime | None = None   # the last moment the alert is takeable (the time check's limit)
+    audit: dict | None = None            # MM-MVP-019: the decision's audit (runner._audit)
+
+    @property
+    def maturity_words(self) -> str:
+        """'EXPERIMENTAL' / 'SHADOW-VALIDATED' for a scenario not approved; '' otherwise."""
+        return str(((self.audit or {}).get("scenario") or {}).get("label") or "")
 
     @property
     def delay_s(self) -> float:
@@ -66,7 +83,7 @@ def label(decision: Decision) -> str:
     """'NIFTY 25100 CE · entry 182 · stop 150 · T1 230 · OI 4.2k lots · spread 0.6% · 5 s'."""
     t, c, facts = decision.trigger, decision.contract, (decision.verdict.facts if decision.verdict else {})
     name = f"{c.underlying} {c.strike:g} {c.option_type}" if c is not None else f"{t.root} {t.side}"
-    parts = [name]
+    parts = [decision.maturity_words, name] if decision.maturity_words else [name]
     if decision.entry is not None:
         parts += [f"entry {_price(decision.entry)}", f"stop {_price(decision.stop)}"]
         if decision.targets:
@@ -77,6 +94,9 @@ def label(decision: Decision) -> str:
         parts.append(f"OI {lots(facts['oi_lots'])} lots")
     if facts.get("half_spread_pct") is not None:
         parts.append(f"spread {facts['half_spread_pct']:g}%")
+    cost = ((decision.audit or {}).get("execution") or {}).get("est_cost_words")
+    if cost and decision.entry is not None:
+        parts.append(cost)
     parts.append(f"{decision.delay_s:.0f} s")
     return " · ".join(parts)
 
@@ -119,6 +139,10 @@ def retrying(store, session: str) -> dict[str, datetime]:
 def _log(conn, mode: str, d: Decision, idea_id: str | None = None, event_id: str | None = None) -> None:
     t = d.trigger
     facts = dict(d.verdict.facts) if d.verdict else {}
+    levels = {"entry": d.entry, "stop": d.stop, "targets": list(d.targets)}
+    if d.audit is not None:
+        facts["audit"] = d.audit
+        levels["time_exit"] = (d.audit.get("levels") or {}).get("time_exit")
     conn.execute("INSERT INTO option_lane_log (mode, session, trigger_id, state, failed_check, words, source, family,"
                  " symbol, side, level, bar_close_at, fired_at, delay_s, work_s, tradingsymbol, quote_json, levels_json,"
                  " idea_id, event_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
@@ -126,7 +150,7 @@ def _log(conn, mode: str, d: Decision, idea_id: str | None = None, event_id: str
                   d.verdict.failed if d.verdict else None, d.words, t.source, t.family, t.root, t.side, t.level,
                   t.bar_close_at.isoformat(), d.fired_at.isoformat(), d.delay_s, round(d.work_s, 3),
                   getattr(d.contract, "tradingsymbol", None), json.dumps(facts, sort_keys=True, default=str),
-                  json.dumps({"entry": d.entry, "stop": d.stop, "targets": list(d.targets)}), idea_id, event_id))
+                  json.dumps(levels, default=str), idea_id, event_id))
 
 
 def _lane_facts(d: Decision, row_label: str) -> dict:
@@ -136,7 +160,8 @@ def _lane_facts(d: Decision, row_label: str) -> dict:
             "delay_s": d.delay_s, "check": "passed" if d.state == ALERTED else "failed", "state": d.state,
             "failed_check": d.verdict.failed if d.verdict else None, "words": d.words, "label": row_label,
             "quote": dict(d.verdict.facts) if d.verdict else {},
-            "window_end": d.window_end.isoformat() if d.window_end else None}
+            "window_end": d.window_end.isoformat() if d.window_end else None,
+            "maturity": d.maturity_words or None, "decision_support": DECISION_SUPPORT, "audit": d.audit}
 
 
 def record(store, d: Decision) -> dict:
@@ -169,7 +194,7 @@ def record(store, d: Decision) -> dict:
             event_id = stable_id("option_lane", t.trigger_id, "not_alerted")
             item = store.inbox.accept_in(
                 conn, event_id=event_id, source="IDEAS", category="OPTION_IDEA", title=f"{row_label} · {d.words}",
-                message="\n".join([row_label, d.words]),
+                message="\n".join([row_label, d.words, DECISION_SUPPORT]),
                 payload={"event_type": NOT_OFFERED_EVENT, "mode": "ALERT", "kind": "OPTION", "symbol": t.root,
                          "side": "BUY", "contract": contract, "price": d.entry, PAYLOAD_KEY: facts,
                          "detail": {"reason": "option_lane", "why": d.words, "bar_time": t.bar_close_at.isoformat()}},
@@ -198,7 +223,8 @@ def record(store, d: Decision) -> dict:
                    "mode": "ALERT", "kind": "OPTION", "symbol": t.root, "side": "BUY", "contract": contract,
                    PAYLOAD_KEY: facts, IDEA_LINES_KEY: lines}
         item = store.inbox.accept_in(conn, event_id=first.event_id, source="IDEAS", category="OPTION_IDEA",
-                                     title=f"{row_label} · {d.words}", message="\n".join([row_label, *lines, d.words]),
+                                     title=f"{row_label} · {d.words}",
+                                     message="\n".join([row_label, *lines, d.words, DECISION_SUPPORT]),
                                      payload=payload, symbol=t.root, event_at=t.bar_close_at.isoformat())
         _log(conn, store.mode, d, idea_id=idea.idea_id, event_id=first.event_id)
         return {"state": ALERTED, "idea_id": idea.idea_id, "event_id": first.event_id, "inbox": item}
@@ -209,6 +235,13 @@ def alerted_count(store, session: str) -> int:
     with store.connect() as conn:
         return int(conn.execute("SELECT COUNT(DISTINCT trigger_id) FROM option_lane_log WHERE mode=? AND session=? AND"
                                 " state=?", (store.mode, session, ALERTED)).fetchone()[0])
+
+
+def alerted_family_count(store, session: str, family: str) -> int:
+    """The session's lane alerts of one family (a scenario's risk budget, MM-MVP-014)."""
+    with store.connect() as conn:
+        return int(conn.execute("SELECT COUNT(DISTINCT trigger_id) FROM option_lane_log WHERE mode=? AND session=? AND"
+                                " state=? AND family=?", (store.mode, session, ALERTED, family)).fetchone()[0])
 
 
 class StoreRecorder:
@@ -228,3 +261,6 @@ class StoreRecorder:
 
     def alerted(self, session) -> int:
         return alerted_count(self.store, session.isoformat())
+
+    def alerted_family(self, session, family: str) -> int:
+        return alerted_family_count(self.store, session.isoformat(), family)

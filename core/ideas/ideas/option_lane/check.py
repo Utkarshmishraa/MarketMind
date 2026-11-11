@@ -10,6 +10,19 @@ A failed (d) is final. A failed (a) is retried on the next close, never sticky, 
 ``max_retry_closes`` one-minute closes old (``retry_over``). (b) and (c) are final for that trigger.
 Pure: no I/O, no clock of its own. Every word the trader sees is a label and its numbers (no codes).
 
+MM-MVP-017 (owner 11 Nov 2026): every evaluated contract stores its liquidity facts: quote age, bid and ask, the spread
+in rupees and %, open interest, volume and the best-level depth where the quote supplies them. The spread formulas:
+
+    mid = (ask + bid) / 2
+    spread_rs = ask - bid                 spread_pct = spread_rs / mid x 100
+    half_spread_rs = (ask - bid) / 2      half_spread_pct = half_spread_rs / mid x 100   (test (b))
+
+half_spread is what one side of the trade pays against the middle: buying at the ask costs half_spread_rs over the
+middle, selling at the bid the same again. A scenario (option_lane.scenarios) adds limits beyond the four tests
+(``EXTRA_LIMITS``: spread in rupees, traded volume, best-level depth; 0 = not judged): for a scenario OI alone is not
+enough. Volume and depth are judged only where the quote supplies them (recorded "not supplied" otherwise). The lane's
+baseline judges the four tests only, exactly as before.
+
 Test-a-day replay only: a quote carrying ``REPLAY_BARS`` (set by the replay's quote read, backtest.sandbox.lane_pass, for
 a contract the day's quote tape did not hold; no live quote read ever sets it) is priced from a 1-minute bar fetched
 after the session. It has no bid, ask or open interest, so (a) judges its bar price and age, (d) as always, and (b) and
@@ -21,8 +34,13 @@ import math
 from dataclasses import dataclass, field
 from datetime import datetime
 
+from shared.contracts.money import rupee_price
+
 PRICE, SPREAD, OI, TIME = "price", "spread", "oi", "time"
 TESTS = (PRICE, SPREAD, OI, TIME)
+VOLUME, DEPTH = "volume", "depth"     # MM-MVP-017: a scenario's extra liquidity tests (failed_check)
+EXTRA_LIMITS = ("max_spread_rs", "min_volume", "min_depth_qty")   # a scenario's own; absent or 0 = not judged
+NOT_SUPPLIED = "not supplied"
 LIVE_SOURCES = frozenset({"KITE_LIVE", "NSE_LIVE", "FYERS_LIVE", "KITE_WS_LIVE"})   # = liquidity._LIVE (the live feeds)
 REPLAY_BARS = "replay_bars"   # the replay's bar-priced quote (see the module docstring); never on a live quote
 NOT_RECORDED = "not recorded"
@@ -88,10 +106,13 @@ class Verdict:
 
 def judge(answer, contract: dict, now: datetime, close_at: datetime | None, cfg: dict) -> Verdict:
     """The four tests on one contract's live quote. ``answer`` = (quote, why) as the quote read gives it; ``close_at`` =
-    the session's F&O close (None: the day cannot say, the time test fails closed)."""
+    the session's F&O close (None: the day cannot say, the time test fails closed). ``cfg`` may carry a scenario's
+    ``EXTRA_LIMITS`` (judged after the four, only when above 0)."""
     quote, why = answer if isinstance(answer, tuple) and len(answer) == 2 else (None, "no quote came back")
     facts: dict = {"bid": None, "ask": None, "mid": None, "half_spread_pct": None, "oi_lots": None,
-                   "quote_age_s": None, "minutes_left": None, "source": None, "quote_at": None}
+                   "quote_age_s": None, "minutes_left": None, "source": None, "quote_at": None,
+                   "spread_rs": None, "spread_pct": None, "half_spread_rs": None, "volume": None, "bid_qty": None,
+                   "ask_qty": None, "lot_size": _num(contract.get("lot_size"))}
     # whole minutes left, floored: the number compared is the number shown ("14 min left (min 15)", never "15 ... (min 15)")
     left = None if close_at is None else max(0, math.floor((close_at - now).total_seconds() / 60))
     facts["minutes_left"] = left
@@ -123,7 +144,10 @@ def judge(answer, contract: dict, now: datetime, close_at: datetime | None, cfg:
         return Verdict(False, PRICE, False, "Price could not be read: no bid and ask", facts)
     mid = (bid + ask) / 2
     half = round((ask - bid) / 2 / mid * 100, 2)
-    facts.update(mid=round(mid, 2), half_spread_pct=half)
+    facts.update(mid=round(mid, 2), half_spread_pct=half, spread_rs=round(ask - bid, 2),
+                 spread_pct=round((ask - bid) / mid * 100, 2), half_spread_rs=round((ask - bid) / 2, 3),
+                 volume=_num(leg.get("totalTradedVolume")), bid_qty=_num(leg.get("bidQty")),
+                 ask_qty=_num(leg.get("askQty")))
     oi = oi_units / lot if lot and oi_units is not None else None
     facts["oi_lots"] = None if oi is None else round(oi, 1)
     if half > cfg["max_half_spread_pct"]:
@@ -133,7 +157,42 @@ def judge(answer, contract: dict, now: datetime, close_at: datetime | None, cfg:
     if oi < cfg["min_oi_lots"]:
         return Verdict(False, OI, True, f"Not alerted: OI {lots(facts['oi_lots'])} lots (min {lots(cfg['min_oi_lots'])})",
                        facts)
+    extra = _extra_limits(facts, cfg)
+    if extra is not None:
+        return extra
     return Verdict(True, None, True, "Alert sent", facts)
+
+
+def _extra_limits(facts: dict, cfg: dict) -> Verdict | None:
+    """A scenario's liquidity limits beyond the four tests (EXTRA_LIMITS); None when every one set passes. Volume and
+    depth are judged where the quote supplies them; a limit on a value the quote does not supply is recorded so."""
+    judged: dict = {}
+    limit = cfg.get("max_spread_rs") or 0
+    if limit > 0:
+        judged["spread_rs"] = limit
+        if facts["spread_rs"] > limit:
+            return Verdict(False, SPREAD, True, f"Not alerted: spread {rupee_price(facts['spread_rs'])} "
+                                                f"(max {rupee_price(limit)})", facts)
+    limit = cfg.get("min_volume") or 0
+    if limit > 0:
+        if facts["volume"] is None:
+            judged["volume"] = NOT_SUPPLIED
+        elif facts["volume"] < limit:
+            return Verdict(False, VOLUME, True, f"Not alerted: volume {facts['volume']:g} (min {limit:g})", facts)
+        else:
+            judged["volume"] = limit
+    limit = cfg.get("min_depth_qty") or 0
+    if limit > 0:
+        if facts["ask_qty"] is None or facts["bid_qty"] is None:
+            judged["depth"] = NOT_SUPPLIED
+        elif min(facts["ask_qty"], facts["bid_qty"]) < limit:
+            return Verdict(False, DEPTH, True, f"Not alerted: best-level depth "
+                                               f"{min(facts['ask_qty'], facts['bid_qty']):g} (min {limit:g})", facts)
+        else:
+            judged["depth"] = limit
+    if judged:
+        facts["extra_limits"] = judged
+    return None
 
 
 def _on_bars(quote: dict, now: datetime, cfg: dict, facts: dict) -> Verdict:
