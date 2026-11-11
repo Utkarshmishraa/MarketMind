@@ -25,10 +25,13 @@ def test_a_reused_rollback_skips_every_build_and_a_build_tags_the_commit():
     assert "Restore-MmShaImages -Services $imageServices -Sha8 $sha8" in reuse and "$ReuseImages" in reuse
     assert "build" not in reuse.replace("no build", "").replace("rebuilding", "")   # the reuse branch never builds
     build = rest.split("Initialize-MmDataVolumes", 1)[0]
-    assert "& docker @dockerArgs @buildProfile build @buildServices" in build              # builds only when not reused
+    # builds only when not reused; owner 12 Nov 2026 (release speed): one first pass (ideas, jobs and web), then the
+    # rest of $buildServices, so every service still builds exactly once
+    assert "$rest = @($buildServices | Where-Object { $_ -notin $firstPass })" in build
+    assert "& docker @dockerArgs @buildProfile build @rest" in build
     assert "Save-MmShaTags -Services $buildServices -Sha8 $sha8" in build             # and then tags :<sha8>
     # T-2633: production builds only the images whose inputs changed since the commit each service runs
-    assert build.index("Restore-MmUnchangedImages") < build.index("build @buildServices")
+    assert build.index("Restore-MmUnchangedImages") < build.index("& docker @dockerArgs build @firstPass")
     assert "$buildServices = @($imageServices | Where-Object { $_ -notin $same.Reused })" in build
     assert "Get-MmUpArgs" in up and "@('up', '--detach', '--no-build')" in HELPER       # start never builds (T-2508)
 

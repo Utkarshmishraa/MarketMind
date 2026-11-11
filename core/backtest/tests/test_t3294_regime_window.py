@@ -57,7 +57,8 @@ def test_the_lane_and_the_matrix_resolve_one_regime_window(monkeypatch):
 
     async def bars(token, interval, since):
         return []
-    deps = SimpleNamespace(index_tokens={"NIFTY": 1}, tokens={"INFY": 2}, bars=bars)
+    # the LaneDeps fields _qualify reads (schedule None: shared.session loads the calendar, as LaneDeps defaults)
+    deps = SimpleNamespace(index_tokens={"NIFTY": 1}, tokens={"INFY": 2}, bars=bars, schedule=None)
     trigger = SimpleNamespace(signal={}, root="INFY", trigger_id="t1",
                               bar_close_at=datetime(2026, 11, 6, 11, 0, tzinfo=IST))
     asyncio.run(runner._qualify(deps, [trigger], date(2026, 11, 6), qualify.settings(_params(300))))
