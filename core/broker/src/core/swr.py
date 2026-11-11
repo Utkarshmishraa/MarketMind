@@ -123,6 +123,24 @@ class SWRCache(Generic[V]):
                 spawn(run)
         return start
 
+    def aged_keys(self, older_than: float) -> list[Hashable]:
+        """T-3210: the held keys whose value is at least ``older_than`` seconds old and not being loaded, oldest first."""
+        now = self._clock()
+        with self._lock:
+            aged = [(entry.at, key) for key, entry in self._entries.items()
+                    if now - entry.at >= older_than and key not in self._refreshing]
+        return [key for _at, key in sorted(aged, key=lambda pair: pair[0])]
+
+    def refresh(self, key: Hashable = None) -> bool:
+        """T-3210: ONE load of ``key`` in the calling thread that replaces its value (a keeper ahead of the reads), or
+        False when a load of it is already in flight. A failed load keeps the held value (``_refresh``)."""
+        with self._lock:
+            if key in self._refreshing:
+                return False
+            self._refreshing.add(key)
+        self._refresh(key)
+        return True
+
     def get(self, key: Hashable = None) -> Entry[V]:
         """The entry to serve for ``key`` (see the module doc)."""
         with self._lock:
