@@ -1278,7 +1278,9 @@ def _stamp_idea_alerts(store, alerts: list[dict], lanes: dict[str, list[dict]], 
         _log.warning("live_ideas_unreadable", exc_info=True)   # the exposure line is left out, never a wrong count
         live = []
     try:
-        desk_action.stamp_idea_flow(alerts, lanes, direction_arbiter.exposure_of(live, active), flow)
+        from ideas.ideas import priority_list   # owner 12 Nov 2026: the night's paper priority list
+        desk_action.stamp_idea_flow(alerts, lanes, direction_arbiter.exposure_of(live, active), flow,
+                                    priority_list.current(now.astimezone(IST).date().isoformat()))
     except Exception:  # noqa: BLE001 - T-3114: no rank, no exposure line; every alert stays in the feed
         _log.warning("idea_alert_flow_failed", exc_info=True)
 

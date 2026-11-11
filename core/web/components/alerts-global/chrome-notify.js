@@ -37,8 +37,9 @@ export function notificationText(e) {
   if (e.flow === 'summary') return {title: `+${e.members.length} more alert${e.members.length === 1 ? '' : 's'}`, body: 'Each is in the alert list.'};
   const symbol = String(e.symbol || '').trim();
   const words = WORDS[e.event] || 'Alert';
-  const body = e.verified ? 'Every check passed.' : e.everyEvent ? 'Not verified yet. Check it on the Desk.'
+  const status = e.verified ? 'Every check passed.' : e.everyEvent ? 'Not verified yet. Check it on the Desk.'
     : e.severity === 'critical' ? 'Needs you now.' : 'Look at it soon.';
+  const body = e.priority?.label ? `${e.priority.label}. ${status}` : status;   // owner 12 Nov 2026: the paper priority list
   return {title: SYMBOL_SHAPE.test(symbol) ? `${words} - ${symbol}` : words, body};
 }
 
@@ -73,7 +74,9 @@ export function chromePlan(effects, now, freshMs, {done = new Set(), max = LAYOU
     if (key) byKey.set(key, row);
     folded.push(row);
   }
-  const crit = folded.filter((e) => e.severity === 'critical'), rest = folded.filter((e) => e.severity !== 'critical');
+  // owner 12 Nov 2026: a setup on the paper priority list always gets its own notice, like a critical alert
+  const must = (e) => e.severity === 'critical' || Boolean(e.priority);
+  const crit = folded.filter(must), rest = folded.filter((e) => !must(e));
   if (crit.length + rest.length <= max) return {show: [...crit, ...rest], quiet};
   const room = Math.max(0, max - 1 - crit.length);
   const members = rest.slice(room).flatMap((e) => memberIds(e).map((id) => ({id})));

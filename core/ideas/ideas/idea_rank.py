@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-INPUTS = ("verified", "low_cost", "shown_last")
+INPUTS = ("priority", "verified", "low_cost", "shown_last")   # priority: owner 12 Nov 2026, the paper priority list
 LATE_WORDS = "Shown last: entry late in the session"
 MISSED_WORDS = "Shown last: missed entry"
 CORRECTED_WORDS = "Shown last: corrected levels"
@@ -63,16 +63,18 @@ def low_cost(row: dict, limit: float) -> bool:
     return measured is not None and measured <= limit
 
 
-def fired_stamp(row: dict, at, tier: str, flow: dict | None, verified: bool = False) -> dict:
+def fired_stamp(row: dict, at, tier: str, flow: dict | None, verified: bool = False, priority: bool = False) -> dict:
     """T-3092: {tier, rank, inputs, note} stamped on an alert when it fires, so later sessions can measure them (no history
-    of this existed, which is why 'verified' could not be measured). ``flow`` None (alerts.yaml invalid): the tier alone."""
+    of this existed, which is why 'verified' could not be measured). ``flow`` None (alerts.yaml invalid): the tier alone.
+    ``priority`` (owner 12 Nov 2026): the idea's setup is on the night's paper priority list (ideas/ideas/priority_list.py):
+    the one measured exception to "not a quality score", and it is labelled with its evidence wherever it shows."""
     if flow is None:
         return {"tier": tier}
     cheap = low_cost(row, flow["low_cost_half_spread_pct"])
     note = shown_last_note(row, at, flow["shown_last_from"])
     if cheap and note == LATE_WORDS:   # the 14:30 evidence is stock options; a late index call is the owner's own method (T-3147)
         note = ""
-    inputs = {"verified": verified, "low_cost": cheap, "shown_last": bool(note)}
+    inputs = {"priority": priority, "verified": verified, "low_cost": cheap, "shown_last": bool(note)}
     return {"tier": tier, "rank": rank_of(inputs, flow["rank_weights"]), "inputs": inputs, "note": note}
 
 

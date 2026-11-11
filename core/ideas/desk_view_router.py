@@ -125,7 +125,11 @@ class DeskView:
 
     async def _store(self, result, meta, error, keep: bool, inputs=None, watch=None) -> dict:
         started = time.perf_counter()
-        body = await asyncio.to_thread(desk_view.build, result, meta, error, watch)
+        # owner 12 Nov 2026: the night's paper priority list (a setup that works on paper: its rows first, labelled)
+        from ideas import clock
+        from ideas.ideas import priority_list
+        priority = await asyncio.to_thread(priority_list.current, clock.today().isoformat())
+        body = await asyncio.to_thread(desk_view.build, result, meta, error, watch, priority)
         build_ms = round((time.perf_counter() - started) * 1000, 1)
         built_at = datetime.now(timezone.utc).isoformat()
         raw = json.dumps({**body, "built_at": built_at, "build_ms": build_ms}, separators=(",", ":")).encode()

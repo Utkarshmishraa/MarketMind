@@ -6946,6 +6946,7 @@ settings:
     shown_last_from: '14:30'
     low_cost_half_spread_pct: 0.5
     rank_weights:
+      priority: 16
       verified: 8
       low_cost: 4
       shown_last: -8
@@ -6959,6 +6960,34 @@ settings:
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'The order is shown first, not quality: evidence review 6 Nov 2026 (local-data/reviews/2026-11-06-alert-review/evidence.txt) found nothing that picks winners ahead of time (0 of 68 session tests pass correction); its load figures set the 5-minute window. Tier and rank are stamped on every alert when it fires, so later sessions can measure them.'
+- id: alerts.priority_list
+  group: alerts
+  source:
+    kind: yaml
+    file: core/config/alerts.yaml
+    path: priority_list
+  default:
+    lookback_sessions: 40
+    min_trades: 30
+    min_sessions: 5
+    min_stress_coverage: 0.8
+    max_worst_day_share: 0.5
+    valid_sessions: 2
+    proven:
+      min_trades: 100
+      min_sessions: 20
+      min_t: 3.0
+  label: Paper priority list (setups that work on paper)
+  meaning: 'Owner 12 Nov 2026. The one rule that puts an idea family or My strategy setup on the priority list, re-scored every night by the lane_scorecard job (backtest/research/priority.py) over its paper trades priced on a recorded quote, each replayed under the stress execution model. Listed (small edge) when ALL hold: at least min_trades trades judged under stress over min_sessions sessions, the stress replay covers min_stress_coverage of its trades, paper net and stress net above zero, both halves of its sessions above zero under stress, and its worst stress day loses at most max_worst_day_share of its stress net; proven also needs the proven block. A listed setup''s alerts rank first on the Desk, carry "Priority: ... on paper" with the evidence, and always ring (idea_flow rank_weights.priority). The list counts for valid_sessions sessions after the night it was built.'
+  unit: block
+  range: 'counts >= 1; min_stress_coverage 0-1; max_worst_day_share 0-1; proven.min_t > 0'
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'Orders, labels and rings alerts only (ideas/ideas/priority_list.py, desk_view.rank, alerts-fx applyFlow); it never raises an alert, passes a quality or approval check, sizes or places anything.'
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change; the next night re-scores every setup.'
+  note: 'Numbers chosen before the first result was read (12 Nov 2026), no primary source: UNCALIBRATED. First night (record 15 Oct to 11 Nov 2026, 1 050 quoted paper trades): no setup qualified (local-data/reviews/2026-11-12-paper-winners.md).'
 - id: rules.strategy_families
   group: rules
   source:

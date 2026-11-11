@@ -18,6 +18,8 @@ trader filling at the quote would have got, side by side, never blended.
     python -m backtest.research.scorecard --session 2026-11-11 [--db D] [--ledger L | --paper-json F] [--data-dir R]
         [--out DIR] [--register]
 
+Then, in the same run, the paper priority list (backtest.research.priority) is rebuilt in the same folder.
+
 Writes ``<out>/<session>.json`` (default ``$MIA_SCORECARD_DIR``, the jobs-owned volume's ``scorecards`` folder, which
 Backtest > Paper reads through GET /api/ideas/paper-scorecard) and, with ``--register``, one experiment row in the
 research registry (backtest.research.registry). Read-only on the stores; no Kite, no order, nothing approved.
@@ -298,6 +300,17 @@ def main(argv=None) -> int:
     print(f"{args.session} alerts {t['alerts']} | T1 {t[T1]} stopped {t[STOPPED]} time+ {t[TIME_POS]} time- "
           f"{t[TIME_NEG]} open {t[OPEN]} unknown {t[UNKNOWN]} | base {t['base']['net']} stress {t['stress']['net']} "
           f"| {path}")
+    # owner 12 Nov 2026: the second step of the same job, the paper priority list (backtest.research.priority): every setup
+    # re-scored on its whole paper record under stress, the list rewritten. Needs the ledger; a bad rule writes no list.
+    if ledger and not args.paper_json:
+        from backtest.research import priority
+        try:
+            body = priority.run(args.session, Path(ledger), Path(data_dir), Path(out_dir))
+            print(f"priority list: {len(body['listed'])} listed of {len(body['setups'])} setups: "
+                  + (", ".join(e["family"] for e in body["listed"]) or "none"))
+        except ValueError as exc:
+            print(f"CONFIG: priority list not written: {exc}", file=sys.stderr)
+            return 2
     if args.register:
         # the registry is the host's folder (local-data/research/registry); a service without it (the jobs container
         # mounts no registry: tests/ops/architecture/test_store_mounts keeps that bind read-only) says so, never fails
