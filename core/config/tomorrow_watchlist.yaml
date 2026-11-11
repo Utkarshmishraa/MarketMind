@@ -26,3 +26,18 @@ tomorrow_watchlist:
     high52: 1.0
     results: 1.0                # results or a board meeting on the next session (market_events downloads)
     expiry: 0.5                 # a contract expiry on the next session (Kite-listed expiries)
+  # Owner 11 Nov 2026 ("get a new list by 3:15, so he can buy a few in the market's end hours"): a PROVISIONAL list for the
+  # next session, built in session by the same ranking on the day's bars up to the last closed `bar_minutes` candle (the
+  # collector's stored 1-minute bars, no Kite call) plus the stored day candles before it. When it runs is the jobs loop's
+  # `loop.provisional_watchlist` (config/batches.yaml: 5 minutes before the F&O stocks' continuous close, a session anchor). The after-close list
+  # replaces it and says what changed. RESEARCH, display only; UNCALIBRATED (evidence:
+  # local-data/reviews/2026-11-12-provisional-list.md).
+  provisional:
+    bar_minutes: 5              # the day is read up to the last CLOSED candle of this length
+    min_read_share: 0.5         # fewer names read than this share of the universe: no list (the loop tries again)
+    # The owner's hold rule, shown on each pick (owner 7 Nov 2026; T-3165): a monthly option 2-3 sessions, a weekly index option
+    # (the roots below) at most this many sessions. Words on the card only: no plan, gate or order reads it.
+    hold_rule:
+      monthly_sessions: [2, 3]
+      weekly_max_sessions: 2
+      weekly_roots: [NIFTY]
