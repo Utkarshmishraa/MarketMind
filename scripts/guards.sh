@@ -38,8 +38,8 @@ if [ "${1:-}" = --tar ]; then
   [ -f "$archive" ] || { echo "usage: guards.sh --tar <archive.tar> [label]   (no file '$archive')"; exit 2; }
   # owner, 11 Nov 2026: an agent's `mm guards` takes one heavy-run slot and the shared heavy-work lock (no run beside a
   # backtest in the jobs container or on a VM short of memory); inside a gate the gate's slot covers it
-  source "$HEAVY_RUN" && heavy_run_acquire 1 "guards ${label:-$archive}" \
-    || { echo "GUARDS REFUSED $label: the shared heavy-work lock (a backtest runs or the VM is short of memory); run again later"; exit 75; }
+  source "$HEAVY_RUN" && heavy_run_acquire 1 "guards ${label:-$archive}"
+  [ "$?" = 75 ] && { echo "GUARDS REFUSED $label: the shared heavy-work lock (a backtest runs or the VM is short of memory); run again later"; exit 75; }
   copy_base="${GUARDS_SHM:-/var/tmp}"; tmp_base="${GUARDS_TMP:-${GUARDS_SHM:-/dev/shm}}"
   for base in "$copy_base" "$tmp_base"; do
     space="$(source "$HEAVY_RUN" && heavy_tmp_space "$base" guards)" \

@@ -18,8 +18,9 @@ if [ "$WHAT" = client ] || [ "$WHAT" = all ]; then
 fi
 # T-1665: a precheck is one heavy run (all = the full gate: both slots); it waits, never fails, for a free slot
 source "$REPO/scripts/heavy-run.sh"
-if [ "$WHAT" = all ]; then heavy_run_acquire 2 "precheck all"; else heavy_run_acquire 1 "precheck $WHAT"; fi \
-  || { echo "PRECHECK REFUSED ($WHAT): the shared heavy-work lock (a backtest runs or the VM is short of memory)"; exit 75; }
+if [ "$WHAT" = all ]; then heavy_run_acquire 2 "precheck all"; else heavy_run_acquire 1 "precheck $WHAT"; fi
+# owner, 11 Nov 2026: 75 = the shared heavy-work lock refused it (a backtest runs or the VM is short of memory)
+[ "$?" = 75 ] && { echo "PRECHECK REFUSED ($WHAT): the shared heavy-work lock (a backtest runs or the VM is short of memory)"; exit 75; }
 [ -d /opt/node/bin ] && export PATH="/opt/node/bin:$PATH"
 # T-657: logs live in a per-run folder that survives the run (fixed /tmp names left by a root run made every later
 # build "fail" with permission denied). The gate's work dir (its own folder, T-1561) is kept until its logs are copied
