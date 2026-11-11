@@ -387,7 +387,7 @@ def snapshot(ban_store, operations=None, *, now: datetime | None = None, idea_co
     if operations is not None:
         from ideas.operations import BATCH_ALERT_EVENTS
         incidents = operations.events(BATCH_ALERT_EVENTS, limit=20)
-        worker_events = operations.events(WORKER_INCIDENT_EVENTS, limit=100)   # T-1002
+        worker_events = operations.events(WORKER_INCIDENT_EVENTS, limit=100, flush=False)   # T-1002 (flushed just above)
     lap("incidents")
     previous_sessions = calendar.recent_days(session_today - timedelta(days=1), 1, trading_only=True)
     history = minute_history_coverage(previous_sessions[-1]) if previous_sessions else {
@@ -434,7 +434,12 @@ def _mtime(path) -> int | None:
 
 def state_fingerprint(operations=None, ban_store=None, *, now: datetime | None = None) -> tuple:
     """What changes when a job ends (the System Jobs view builds the snapshot again only then): the scheduler state
-    file, the after-close chain summary, the newest batch or worker incident, today's ban list, and the IST day."""
+    file, the after-close chain summary, the newest batch or worker incident, today's ban list, and the IST day.
+
+    T-3135 (live 9-11 Nov: event_loop_blocked 2.1-2.4 s, culprit operations.py flush < state_fingerprint < the System
+    views' worker): this runs on the event loop, so it reads the incident log without flushing the queued telemetry
+    (that write waited on the writer thread and the SQLite write lock and froze every read of the service, monitor,
+    batch-health and status alike). A new incident row is seen after the writer's next flush (flush_seconds)."""
     from jobs import chain
     from jobs.jobs import load_settings
     settings = load_settings()
@@ -442,7 +447,7 @@ def state_fingerprint(operations=None, ban_store=None, *, now: datetime | None =
     newest = None
     if operations is not None:
         from ideas.operations import BATCH_ALERT_EVENTS
-        rows = operations.events((*BATCH_ALERT_EVENTS, *WORKER_INCIDENT_EVENTS), limit=1)
+        rows = operations.events((*BATCH_ALERT_EVENTS, *WORKER_INCIDENT_EVENTS), limit=1, flush=False)
         newest = rows[0].get("timestamp") if rows else None
     ban = bool(ban_store.loaded(day)) if ban_store is not None else None
     return (day.isoformat(), _mtime(settings.state_file), _mtime(chain.chain_dir(settings) / "latest.json"), newest, ban)
