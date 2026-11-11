@@ -11,10 +11,13 @@ vi.mock('@/hooks/usePaperLedger', () => ({
 vi.mock('@/components/ui', () => ({
   Chip: ({children, tone}) => <b data-chip={tone}>{children}</b>,
   useDrawer: () => ({open: vi.fn(), close: vi.fn(), openId: null}),
+  FactTiles: ({tiles, testId}) => <div data-testid={testId}>{tiles.map(t => <i key={t.key} data-tile={t.key}>{`${t.label}: ${t.value}`}</i>)}</div>,
+  DetailPanel: ({tiles = [], why, rows = [], testId}) => <div data-testid={testId || 'detail'}>{tiles.map(t => <i key={t.key} data-tile={t.key}>{`${t.label}: ${t.value}`}</i>)}
+    {why ? <p data-why="">{why}</p> : null}{rows.filter(r => r.value).map(r => <s key={String(r.label)}>{`${r.label}: ${r.value}`}</s>)}</div>,
 }));
 
-import {averageText, exitReason, paperTodayView, PAPER_NOTE} from '../components/paper-ledger/paper-today';
-import {usePaperTodayCard} from '../components/paper-ledger/PaperToday';
+import {averageText, exitReason, familyGroups, paperTodayView, resultTiles, PAPER_NOTE} from '../components/paper-ledger/paper-today';
+import {RowDetail, usePaperTodayCard} from '../components/paper-ledger/PaperToday';
 
 const inTrade = (over = {}) => ({idea_id: 'a1', basis: 'PAPER', state: 'in_trade', status: 'ACTIVE', symbol: 'SUPREMEIND', label: 'SUPREMEIND NOV 3050 PE',
   family: 'INTRADAY_BREAKDOWN', kind: 'OPTION', side: 'BUY', lot_size: 175, opened_session: '2026-11-06', carried: false, entry: 69, entry_at: '2026-11-06T10:40:00+05:30',
@@ -121,7 +124,7 @@ describe('the card', () => {
   it('labels the card and every row PAPER, with no internal code on screen', () => {
     const out = html([inTrade(), closed()]);
     const rows = out.match(/data-testid="paper-today-row"/g).length;
-    expect(rows).toBe(4);   // the card's two rows and the drawer's two
+    expect(rows).toBe(2);   // one table row per trade (the card's popup is the basis, not the rows again)
     expect(out.match(/data-paper="yes"/g).length).toBe(rows);
     expect(out.split(PAPER_NOTE).length - 1).toBeGreaterThan(rows);
     expect(PAPER_NOTE).toBe('Paper: no order placed');
@@ -131,7 +134,7 @@ describe('the card', () => {
 
   it('in a trade comes before closed; waiting ideas are one count, not rows', () => {
     const out = html([inTrade(), closed()]);
-    expect(out.indexOf('paper-today-open')).toBeLessThan(out.indexOf('paper-today-closed'));
+    expect(out.indexOf('data-state="in_trade"')).toBeLessThan(out.indexOf('data-state="closed"'));
     expect(out).toContain('Waiting 29');
   });
 
@@ -147,5 +150,46 @@ describe('the card', () => {
     globalThis.__today = {error: new Error('503')};
     function Probe() { const c = usePaperTodayCard(); return <i>{c.state}:{c.reason}</i>; }
     expect(renderToStaticMarkup(<Probe />)).toContain('na:Paper trades unavailable: 503');
+  });
+
+  // Owner 12 Nov 2026: "these cards show a bunch of lists with the profit section at the bottom"
+  it('puts the result first: tiles for day net, won / lost, win %, best and worst, then the trades table', () => {
+    const out = html([inTrade(), closed(), closed({idea_id: 'c2', label: 'TCS NOV 4100 CE', family: 'STAGED_BREAKOUT',
+      exit: {price: 60, at: '2026-11-06T11:00:00+05:30', type: 'TARGET_1_HIT'},
+      result: {net_rupees: 2400, net_r: 0.8, costs_rupees: 200, cost_basis: 'AFTER_COSTS'}})]);
+    const card = out.slice(0, out.indexOf('data-testid="detail"'));
+    const at = s => card.indexOf(s);
+    expect(at('data-testid="paper-today-tiles"')).toBeGreaterThan(-1);
+    expect(at('data-testid="paper-today-tiles"')).toBeLessThan(at('data-testid="paper-today-trades"'));
+    for (const key of ['net', 'won', 'share', 'best', 'worst']) expect(card).toContain(`data-tile="${key}"`);
+    expect(card).toContain('Won / lost: 1 / 1');
+    expect(card).toContain('Win %: 50 %');
+    expect(card).toContain('Best: +₹2,400');
+    expect(card).toContain('Worst: −₹7,799');
+  });
+
+  it('groups the trades by idea type, foldable, each row: name, side, entry, exit, R, rupees and the exit reason chip', () => {
+    const out = html([inTrade(), closed()]);
+    expect(out.match(/<details[^>]*data-testid="paper-today-group"/g)).toHaveLength(2);
+    expect(out).toContain('<th scope="col">Name</th><th scope="col">Side</th><th scope="col">Entry</th><th scope="col">Exit</th><th scope="col">R</th><th scope="col">₹</th><th scope="col">Why out</th>');
+    const closedRow = out.slice(out.indexOf('data-state="closed"'));
+    expect(closedRow).toMatch(/MOTILALOFS NOV 1100 CE[\s\S]*Buy[\s\S]*₹36\.75[\s\S]*₹27\.30[\s\S]*−1\.06 R[\s\S]*−₹7,799[\s\S]*data-testid="paper-today-reason">Stop hit/);
+    const groups = familyGroups(paperTodayView(body([inTrade(), closed()])).closed);
+    expect(groups.map(g => [g.title, g.count, g.netText])).toEqual([['Staged breakout', '1 trade', '−₹7,799']]);
+  });
+
+  it('a trade\'s popup is KPI tiles, a why line, then a compact table', () => {
+    const [row] = paperTodayView(body([closed()])).closed;
+    const out = renderToStaticMarkup(<RowDetail row={row} />);
+    expect(out.indexOf('data-tile="rupees"')).toBeLessThan(out.indexOf('data-why'));
+    expect(out.indexOf('data-why')).toBeLessThan(out.indexOf('Exit reason: Stop hit'));
+    expect(out).toContain('Result: −₹7,799');
+  });
+
+  it('nothing closed is not a zero: the tiles say so', () => {
+    const tiles = resultTiles(body([inTrade()], {closed: {count: 0, priced: 0}}), []);
+    expect(tiles.find(t => t.key === 'net').value).toBe('Nothing closed');
+    expect(tiles.find(t => t.key === 'share').value).toBe('—');
+    expect(tiles.find(t => t.key === 'open').value).toBe('+₹756 · +0.09 R');
   });
 });

@@ -110,7 +110,7 @@ describe('the Node proxy attaches the token server-side', () => {
     // live 22 Oct: nextUrl.pathname is still /api/broker/... here; reading it gave 404 'Not found' on every write
     const forward = vi.fn().mockResolvedValue(new Response(null, { status: 202 }));
     const reply = await writeProxyController.forward(request('/api/broker/ai/model/warm', { method: 'POST' }),
-      { params: { backend: 'broker', path: ['ai', 'model', 'warm'] } }, { forward });
+      { params: Promise.resolve({ backend: 'broker', path: ['ai', 'model', 'warm'] }) }, { forward });   // T-903: Next 15 params is a Promise
     expect(reply.status).toBe(202);
     expect(forward.mock.calls[0].slice(0, 2)).toEqual(['broker', 'ai/model/warm']);
   });

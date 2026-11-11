@@ -58,17 +58,6 @@
 .tfrow { grid-template-columns: 4.5em minmax(8em, 1.6fr) 5.5em 5.5em 6.5em; cursor: default; }
 .tfrow:hover { background: none; }
 .chips { display: flex; flex-wrap: wrap; gap: 2px 10px; min-width: 0; }
-/* T-3068 Paper trades today: a row is a small stack, its few facts wrap in columns; never a position's look */
-.trow { display: block; width: 100%; box-sizing: border-box; margin: 0; padding: 6px 0; border: 0; border-radius: 0; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
-.trow:hover { background: var(--panel2); }
-.trow:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
-.trow > * { display: block; }
-.trow[data-stale='yes'] .tfacts { color: var(--muted); }
-.thead { display: flex !important; justify-content: space-between; gap: 2px 8px; flex-wrap: wrap; }
-.tfacts { display: grid; grid-template-columns: repeat(auto-fit, minmax(9em, 1fr)); gap: 2px 8px; margin: 2px 0; font-size: var(--f12); }
-.tfacts > div { min-width: 0; }
-.tfacts dt { color: var(--faint); }
-.tfacts dd { margin: 0; font-variant-numeric: tabular-nums; }
 .srow { grid-template-columns: minmax(8em, 1fr) 6em; cursor: default; }
 .srow > :last-child { grid-column: 1 / -1; justify-self: start; }
 .srow:hover { background: none; }

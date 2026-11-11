@@ -115,7 +115,8 @@ class LiveLane:
                         quote_reader=liquidity.prefetch_contract_quotes, watchlist=self.watchlist,
                         prev_levels=self.prev_levels, signals=lambda at: self.signals(at, tokens, contracts),
                         clock=svc.clock, monotonic=clk.monotonic, recorder=record.StoreRecorder(svc.store),
-                        schedule=self._schedule(), pending=self.pending, follow=self.follow)
+                        schedule=self._schedule(), pending=self.pending, follow=self.follow,
+                        scanner=getattr(getattr(svc, "next_up", None), "lane_rows", None))
 
     def _schedule(self):
         """The service's loaded session schedule (None: shared.session loads it): no file stat on the event loop."""

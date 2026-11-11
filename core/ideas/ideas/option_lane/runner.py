@@ -114,6 +114,8 @@ async def _baseline_pass(at: datetime, deps: LaneDeps, day: date, win, cfg: dict
     listed_rows = await asyncio.to_thread(deps.watchlist, day)
     prev = await asyncio.to_thread(deps.prev_levels, day, cfg["index_roots"])
     rows = watch.build(listed_rows, day.isoformat(), deps.tokens, deps.index_tokens, prev, cfg["index_roots"])
+    if cfg["scanner_feed"] and deps.scanner is not None:   # owner 12 Nov 2026, experimental: off = the baseline as before
+        rows = watch.with_scanner(rows, deps.scanner(day))
     bars_of = await _bars_of(deps, sorted({r.token for r in rows}), win.opened) if rows else {}
     settings = _strategies(deps)
     windows, grades = await asyncio.to_thread(_mine_windows, settings, deps.params, day)   # schedule reads

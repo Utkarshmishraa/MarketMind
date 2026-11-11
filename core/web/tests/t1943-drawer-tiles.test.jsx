@@ -43,9 +43,8 @@ describe('T-1943 Dashboard drawers as KPI tiles', () => {
     expect(sets.index.find(t => t.key === 'pdh').value).toBe('22,800.00');
     expect(sets.index.find(t => t.key === 'pdl').value).toBe('22,400.00');
   });
-  it('the shared drawer is sized to its content, at most the visible page area', () => {
+  it('the shared popup is sized to its content, at most most of the window', () => {
     const css = readFileSync(new URL('../lib/ui-core/ui.css', import.meta.url), 'utf8');
-    expect(css).toMatch(/\.ui-drawer\[data-open\]\[role\] \{ bottom: auto; height: auto;/);
-    expect(css).toMatch(/max-height: calc\(100% - var\(--shell-content-top, 0px\) - var\(--shell-content-bottom, 0px\)\)/);
+    expect(css).toMatch(/\.ui-drawer\[data-open\]\[role\] \{ height: auto; max-height: calc\(100dvh - 48px\); \}/);
   });
 });

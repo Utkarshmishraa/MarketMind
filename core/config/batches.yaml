@@ -284,6 +284,24 @@ jobs:
     kite_heavy: true
     require_output: true
 
+  - name: near_atm_band
+    # T-3303 (owner 11-12 Nov 2026): live ticks hold about 15 % of the F&O list and Kite keeps no history of an expired
+    # contract, so every evening the 1-minute bars of the near-the-money options of EVERY F&O underlying (the two
+    # nearest expiries; strikes inside the day's low-high plus 3 listed strikes each side; CE and PE) are fetched from
+    # Kite history while they are unexpired (read-only, the shared limiter: Kite's historical limit is 3 requests/s,
+    # core/config/kite_limits.yaml target 2.5). Indices first, then stocks by traded value; at most 6000 contracts (40
+    # minutes at 2.5/s); the rest are named in one System warning. Contracts watch_band stored are skipped. After
+    # watch_band, before kite_archive. No order API.
+    module: backtest.tools.fetch_watch_band
+    args: ["--session", "{session}", "--scope", "fno", "--expiries", "2", "--max-requests", "6000"]
+    schedule: {after_close_minutes: 30}      # the chain start (16:00 IST); runs in chain order, after watch_band
+    trading_days_only: true
+    catch_up: each
+    timeout_seconds: 3600
+    max_retries: 1
+    kite_heavy: true
+    require_output: true
+
   - name: live_reconcile
     # DF-5 (T-780): the engine's live 1-minute bars versus Kite's historical candles for the session, after
     # minute_history archived them. Report only (replay_lab/data/reconcile/<session>.json); nothing is replaced.
@@ -579,6 +597,23 @@ jobs:
     max_retries: 0                            # a transient failure is retried by later passes (T-930 back-off)
     kite_heavy: false
     config_error_exit_codes: [2]              # observability database or budget file missing: not retried
+
+  - name: raw_retention
+    # T-3302 (owner 12 Nov 2026: "keep only what is required, or discard after, the data that is not needed"): raw capture
+    # days older than signal_engine.yaml capture.keep_raw_sessions trading sessions are reduced (kept-forever raw ticks,
+    # 1-minute bars and per-minute bid/ask/OI summary of everything; collector/raw_retention.py); an original raw file
+    # goes only after the reduced copy verified and the archive holds both on D: and on the external drive (a later
+    # run, after kite_archive added the reduced copy and Mirror-Archive.ps1 verified it). Before kite_archive. Local data
+    # only, no Kite call, never an order. Writes market_minds/raw/retention.json (System > Storage).
+    module: backtest.tools.raw_retention
+    args: ["--session", "{session}"]
+    schedule: {after_close_minutes: 30}      # the chain start (16:00 IST); runs in chain order, before kite_archive
+    trading_days_only: true
+    catch_up: latest                          # each run handles every due day
+    timeout_seconds: 3600                     # one reduced day: about 12 M rows staged (estimate, not measured)
+    max_retries: 1
+    kite_heavy: false
+    require_output: true
 
   - name: kite_archive
     # T-1066 (owner 19 Oct): the session's Kite market data and account data as one Parquet file per dataset with a

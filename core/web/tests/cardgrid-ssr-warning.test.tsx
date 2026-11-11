@@ -12,4 +12,13 @@ describe('CardGrid server rendering', () => {
     renderToString(<DrawerProvider><CardGrid label="Test cards" cards={[{id: 'one', title: 'One', body: 'Ready'}]} /></DrawerProvider>);
     expect(error.mock.calls.flat().join(' ')).not.toContain('useLayoutEffect does nothing on the server');
   });
+
+  // T-903: React 19 treats inert as a boolean; the old inert="" spread rendered NO attribute, so the closed drawer's
+  // controls stayed focusable and clickable
+  it('renders the closed drawer inert and without the empty-string warning', () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const html = renderToString(<DrawerProvider><CardGrid label="Test cards" cards={[{id: 'one', title: 'One', body: 'Ready'}]} /></DrawerProvider>);
+    expect(html).toMatch(/<aside[^>]*data-open="false"[^>]*inert=""/);
+    expect(error.mock.calls.flat().join(' ')).not.toContain('boolean attribute `inert`');
+  });
 });

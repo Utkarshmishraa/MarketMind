@@ -3,6 +3,7 @@
 // file only groups the served rows into the three sections, says when a part could not be read, and works out ages.
 // It never imports the shared desk brain (lib/desk-logic). Pure: no DOM, fetch, storage or clock of its own.
 import {coarseDuration} from '@/lib/ui-core/age.js';
+import {settingLine} from './take-summary';
 
 export const DESK_VIEW_PATH = '/api/ideas/desk/view';
 /** An approved idea's bookkeeping link: "I took this" (enter) or Skip (the write proxy carries the POST). */
@@ -67,6 +68,18 @@ export function partLines(body) {
 export function ageText(at, now) {
   const t = Date.parse(at || '');
   return Number.isFinite(t) && Number.isFinite(now) ? coarseDuration((now - t) / 1000) : null;
+}
+
+/** Owner 12 Nov 2026: the scanner's ONE compact line as served ("Next up: X CE 2.1% from level · Y PE at level"),
+ *  with the scanner's own count of scanned names and the age of the close it scanned; null before the first scan. The
+ *  scanner never alerts: a display line only. */
+export function scannerLine(body, now) {
+  const s = body?.scanner;
+  if (!s || typeof s.text !== 'string' || !s.text) return null;
+  const age = ageText(s.at, now);
+  const count = Number.isFinite(Number(s.scanned)) ? `${Number(s.scanned)} scanned` : null;
+  const tail = [count, age ? `${age} ago` : null].filter(Boolean).join(', ');
+  return tail ? `${s.text} · ${tail}` : s.text;
 }
 
 /** The row's numbers as one line ("Entry 120.50 · Stop 101.25 · T1 140.00"), its age last. */
@@ -162,8 +175,10 @@ export function screenStrings(body, now) {
   if (body?.label) out.push(body.label);
   if (body?.day?.alert_text) out.push(body.day.alert_text);
   if (body?.day?.my_sides) out.push(body.day.my_sides);
+  const next = scannerLine(body, now);
+  if (next) out.push(next);
   for (const r of Array.isArray(body?.rows) ? body.rows : []) {
-    out.push(r.label, r.status, r.why || '', numbersLine(r, now), ...rowChips(r).map(c => c.text), ...rowLines(r));
+    out.push(r.label, r.status, r.why || '', numbersLine(r, now), ...rowChips(r).map(c => c.text), ...rowLines(r), settingLine(r));
   }
   const stop = stopLine(body);
   if (stop) out.push(stop.text, stop.link);

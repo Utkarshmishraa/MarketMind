@@ -98,6 +98,7 @@
   "/api/ideas/market/indices",
   "/api/ideas/market/quotes",
   "/api/ideas/market/regime",
+  "/api/ideas/next-up",
   "/api/ideas/operations/board",
   "/api/ideas/operations/data-collection",
   "/api/ideas/operations/events",

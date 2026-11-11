@@ -49,20 +49,32 @@ function resultText(res) {
   return {text: gross ? `${gross} before costs` : 'Not available', tone: toneOf(res.gross_rupees ?? res.gross_r), costs: why};
 }
 
+/** Rupees and R of a row's result in short table cells (after costs, else marked before costs). */
+function cells(res) {
+  if (!res) return {rupees: '—', r: '—', net: null};
+  const after = isNum(res.net_rupees);
+  const rupees = after ? res.net_rupees : res.gross_rupees;
+  const r = after ? res.net_r : res.gross_r;
+  return {rupees: isNum(rupees) ? `${plusMoney(rupees)}${after ? '' : ' before costs'}` : '—', r: isNum(r) ? rFormat.rText(r) : '—',
+    net: after ? res.net_rupees : null};
+}
+
 function rowView(row, inSession) {
   const base = {key: row.idea_id, id: row.idea_id, state: row.state, paper: PAPER_NOTE, name: row.label || row.symbol || 'Contract not recorded',
+    family: String(row.family || ''), entryPrice: price(row.entry),
     type: familyName(row.family), side: SIDE[row.side] || 'Side not recorded', carried: row.carried ? `Opened ${istDate(row.opened_session)}` : null,
     lot: isNum(row.lot_size) ? `1 lot of ${row.lot_size}` : null,
     entry: `${price(row.entry)} at ${whenOf(row.entry_at, row.carried)}`};
   if (row.state === 'closed') {
     const res = resultText(row.result);
-    return {...base, stop: price(row.initial_stop ?? row.stop),
+    return {...base, ...cells(row.result), exitPrice: row.exit ? price(row.exit.price) : '—', stop: price(row.initial_stop ?? row.stop),
       exit: row.exit ? `${price(row.exit.price)} at ${clockOf(row.exit.at)}` : 'Not available',
       reason: row.exit ? exitReason(row.exit.type) : 'Closed', result: res.text, tone: res.tone, costs: res.costs, status: 'Closed'};
   }
   const open = resultText(row.open);
   const next = isNum(row.next_target) ? price(row.next_target) : row.targets?.length ? 'All reached' : 'No target';
-  return {...base, stop: price(row.stop), next, now: nowText(row.price, inSession), stale: Boolean(row.price?.stale), noPrice: !row.price,
+  return {...base, ...(row.price ? cells(row.open) : cells(null)), net: null, exitPrice: row.price ? `now ${price(row.price.value)}` : '—',
+    stop: price(row.stop), next, now: nowText(row.price, inSession), stale: Boolean(row.price?.stale), noPrice: !row.price,
     priceBasis: row.price ? PRICE_WORD[row.price.basis] || 'last price' : null,
     result: row.price ? open.text : 'Not available', tone: row.price ? open.tone : 'none', costs: row.price ? open.costs : null,
     status: `In a trade${row.targets_hit ? ` · ${row.targets_hit} target${row.targets_hit === 1 ? '' : 's'} hit` : ''}${row.stop_trailed ? ' · stop moved' : ''}`};
@@ -93,6 +105,41 @@ function summaryFacts(closed, open, minN) {
   return out;
 }
 
+/** Owner 12 Nov 2026 ("the profit section at the bottom ... a better design?"): the result first, as KPI tiles: the
+ *  day net after costs (the server's sum), won / lost and the share won among the closed trades priced after costs, the
+ *  best and the worst closed trade. Counting only; every rupee is the server's. */
+export function resultTiles(body, closedRows) {
+  const sum = body?.closed;
+  const priced = closedRows.filter(r => isNum(r.net));
+  const won = priced.filter(r => r.net > 0).length, lost = priced.filter(r => r.net < 0).length;
+  const best = priced.reduce((a, r) => (!a || r.net > a.net ? r : a), null);
+  const worst = priced.reduce((a, r) => (!a || r.net < a.net ? r : a), null);
+  const foot = 'Paper · after costs';
+  const tiles = [
+    {key: 'net', label: 'Day net', value: sum?.count && sum.priced ? plusMoney(sum.net_rupees) : sum?.count ? 'Costs unavailable' : 'Nothing closed',
+      unit: sum?.count && sum.priced && isNum(sum.net_r) ? rFormat.rText(sum.net_r) : undefined, foot, tone: toneOf(sum?.net_rupees)},
+    {key: 'won', label: 'Won / lost', value: priced.length ? `${won} / ${lost}` : '—', foot: `${priced.length} closed, priced`},
+    {key: 'share', label: 'Win %', value: won + lost ? `${Math.round(won / (won + lost) * 100)} %` : '—', foot: 'of closed trades'},
+    {key: 'best', label: 'Best', value: best && best.net > 0 ? best.rupees : '—', foot: best && best.net > 0 ? best.name : 'no winner', tone: best && best.net > 0 ? 'gain' : 'none'},
+    {key: 'worst', label: 'Worst', value: worst && worst.net < 0 ? worst.rupees : '—', foot: worst && worst.net < 0 ? worst.name : 'no loser', tone: worst && worst.net < 0 ? 'loss' : 'none'},
+  ];
+  if (body?.open?.count) tiles.push({key: 'open', label: 'Open now', value: body.open.priced ? sumText(body.open) : 'Not available', foot: 'not booked', tone: toneOf(body.open.net_rupees)});
+  return tiles;
+}
+
+/** The trades grouped by idea type (family), each group's rows in a trade first, then closed; groups by their day net. */
+export function familyGroups(rows) {
+  const by = new Map();
+  for (const r of rows) {
+    if (!by.has(r.family)) by.set(r.family, {key: r.family || 'none', title: r.type, rows: [], net: 0});
+    const g = by.get(r.family);
+    g.rows.push(r);
+    if (isNum(r.net)) g.net += r.net;
+  }
+  return [...by.values()].map(g => ({...g, netText: g.rows.some(r => isNum(r.net)) ? plusMoney(g.net) : '—', tone: toneOf(g.net),
+    count: `${g.rows.length} trade${g.rows.length === 1 ? '' : 's'}`})).sort((a, b) => b.net - a.net || a.title.localeCompare(b.title));
+}
+
 /**
  * The card's view. state: 'empty' (no paper trade to show) or 'rows'. Off-market or before the first idea of a new day
  * the rows are the last session's, and `heading` says which day they are.
@@ -115,5 +162,6 @@ export function paperTodayView(body, {minN = null} = {}) {
     waiting: waiting || notTraded ? `Waiting ${waiting} · Not traded ${notTraded}` : null,
     empty: date ? `No paper trades on ${date}` : 'No paper ideas stored yet',
     basis: `1 lot each, card entry to recorded exit · costs as in the evening scores.${left > 0 ? ` ${left} closed without costs left out.` : ''} Not your trades.`,
+    tiles: resultTiles(body, closed), groups: familyGroups([...inTrade, ...closed]),
     inTrade, closed, asOf: body?.as_of || null};
 }

@@ -6,6 +6,10 @@
 .scope [data-tone='up'] { color: var(--up); }
 .scope [data-tone='down'] { color: var(--down); }
 .scope p[data-tone='act'] { color: var(--act); }
+/* owner 12 Nov 2026: the next action word and the plan line */
+.scope [data-testid='next-action'] b[data-tone='crit'], .scope p[data-tone='crit'] { color: var(--crit); }
+.scope [data-testid='next-action'] b[data-tone='act'] { color: var(--act); }
+.scope [data-testid='next-action'] b[data-tone='ok'], .scope p[data-tone='ok'] { color: var(--ok, var(--up)); }
 .num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 .dim { color: var(--faint); font-size: 13px; margin: 0; }
 .grow { flex: 1 1 auto; }

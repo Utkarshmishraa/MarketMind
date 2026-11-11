@@ -91,10 +91,7 @@ describe('T-1697 the shell loads only what every page needs', () => {
 
   it("the production build keeps each page's CSS modules to that page (no cross-page CSS chunking)", async () => {
     const {default: nextConfig} = await import('../next.config.js');
-    class CssChunkingPlugin {}
-    class OtherPlugin {}
-    const build = nextConfig.webpack({plugins: [new CssChunkingPlugin(), new OtherPlugin()], module: {}}, {dev: false});
-    expect(build.plugins.map(p => p.constructor.name)).toEqual(['OtherPlugin']);
+    expect(nextConfig.experimental.cssChunking).toBe(false);   // T-903: Next 15's own switch
   });
 
   // T-2507 / T-2509 W: the Ready and Data chips read the lean view: the board's two server-built header facts

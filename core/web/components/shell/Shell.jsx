@@ -33,7 +33,6 @@ import {BUILD_NOTICE, buildChanged, buildPlan, loadedBuild} from '@/lib/build-wa
 import {clearChunkFlagWhenHealthy, noteBuilds} from '@/lib/page-crash';
 import {soundToggle} from '@/components/alerts-global/sound-toggle';
 import {quoteStaleLimit} from '@/lib/ui-core/age.js';
-import {breakpointFor} from '@/lib/ui-core/breakpoint.js';
 import {ContractQuickViewDrawer, ContractQuickViewProvider} from '../chart/quick-view-context';
 import AskLauncher from '../ask/AskLauncher';   // T-2524: the Ask panel and its model load on first use
 import {DrawerProvider} from '../ui/Drawer';
@@ -75,15 +74,6 @@ export function pageViewportBounds(rect, viewport) {
   return {top, right: viewport.width - right, bottom: viewport.height - bottom, width: right - left};
 }
 
-/** Fixed drawers use the visible page width, preserving the generated layout proportions. T-2078: the phone test is the
- * one window size class (breakpointFor with the height), so a phone held sideways (800 x 384) gets the full-width drawer
- * the CSS phone block gives it (old: portrait width only, the sideways drawer was a desktop fraction of a 384 px screen). */
-export function pageDrawerWidths(pageWidth, viewport) {
-  const phone = breakpointFor(viewport.width, LAYOUT, viewport.height) === 'phone';
-  return {drawerWidth: pageWidth * (phone ? 1 : LAYOUT.drawerPct / 100),
-    drawerWideWidth: pageWidth * (phone ? 1 : LAYOUT.drawerWidePct / 100)};
-}
-
 export default function Shell({children, pathname: pathnameProp, local: localProp}) {
   const router = useRouter();
   const routePath = usePathname();
@@ -92,11 +82,11 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
   useEffect(() => {
     const host = frame.current, surface = content.current;
     if (!host || !surface) return undefined;
-    // T-2086: a scrolling page can be taller than the viewport. Every drawer still
-    // occupies the measured visible page area, leaving the header and rail usable.
+    // T-2086: a scrolling page can be taller than the viewport; the measured visible page area is published for what
+    // is sized under the header and rail (the detail popup is centred on the window, owner 12 Nov 2026).
     const measure = () => {
       const box = pageViewportBounds(surface.getBoundingClientRect(), {width: window.innerWidth, height: window.innerHeight});
-      for (const [key, value] of Object.entries({...box, ...pageDrawerWidths(box.width, {width: window.innerWidth, height: window.innerHeight})})) host.style.setProperty(`--shell-content-${key.replace(/[A-Z]/g, letter => `-${letter.toLowerCase()}`)}`, `${value}px`);
+      for (const [key, value] of Object.entries(box)) host.style.setProperty(`--shell-content-${key.replace(/[A-Z]/g, letter => `-${letter.toLowerCase()}`)}`, `${value}px`);
       // owner 29 Oct: html/body never scroll; the header + Market strip are fixed above the ONE
       // page scroller (#shell-content). Their measured height, for the main container and anything sized under them.
       host.style.setProperty('--shell-chrome-h', `${box.top}px`);

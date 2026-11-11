@@ -12,7 +12,7 @@ export function writeTarget(params) {
 
 export const writeProxyController = {
   async forward(request, context, service = writeProxyService) {
-    const { backend, path } = writeTarget(context?.params);
+    const { backend, path } = writeTarget(await context?.params);   // Next 15: a route's params is a Promise
     const body = await request.arrayBuffer();   // the browser's own body: a failure here is not the backend's
     try {
       return await service.forward(backend, path, request.nextUrl.search, request.method, request.headers, body);

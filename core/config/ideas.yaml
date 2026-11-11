@@ -219,6 +219,10 @@ option_lane:
                                     # many 1-minute closes old; then it ends "Not alerted: price could not be read for 2 min"
   target_delay_s: 10                # the alert is due this long after the candle close
   hard_delay_s: 20                  # above this the decision is logged as a warning
+  # owner 12 Nov 2026, EXPERIMENTAL: true = a stock on the scanner's Next up shortlist (ideas/ideas/next_up.py) whose
+  # 5-minute candle closes beyond its level reaches the lane as a watch-list row does (labelled Scanner (experimental));
+  # false = the baseline exactly as before. Off until the owner switches it on.
+  scanner_feed: false
   # T-3291 (owner 10 Nov 2026: "too many alerts reaching the desk ... only qualified alerts"): before its quote is read a
   # trigger is scored on its underlying's closed candles (ideas/ideas/option_lane/qualify.py); it alerts only when at
   # least min_agree of `components` agree with its side and every `required` one does. The list is short because only

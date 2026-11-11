@@ -46,7 +46,8 @@ LOG_ONLY_CHECKS = ("qualification", "daily_list_full", "regime",   # = qualify.Q
 DECISION_SUPPORT = "Decision support only: MarketMind places no order."
 SCENARIO = "scenario"   # the source of a scenario trigger (option_lane.scenarios)
 PAYLOAD_KEY = "option_lane"
-SOURCE_WORDS = {"watchlist": "Watchlist", "index": "Index", MY_STRATEGY: "My strategy", "scenario": "Scenario"}
+SOURCE_WORDS = {"watchlist": "Watchlist", "index": "Index", MY_STRATEGY: "My strategy", "scenario": "Scenario",
+                "scanner": "Scanner (experimental)"}
 
 
 @dataclass(frozen=True)

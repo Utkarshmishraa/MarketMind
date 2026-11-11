@@ -120,8 +120,10 @@ describe('Paper: one row per family, numbers first', () => {
     expect(html).toContain('role="group" aria-label="Score source"');
     expect(html).toContain('data-testid="day-review-link"');
     expect(html).toContain('LIVE-DATA PAPER OUTCOME');   // T-2642 Part 8: the one vocabulary
-    expect((html.match(/data-testid="paper-family-row"/g) || []).length).toBe(4);   // two on the face, the same two in the card's drawer (T-2532)
-    expect(html).toContain('Mean R after costs of the scores with enough trades; a row opens every score of that idea type.');
+    // owner 12 Nov 2026: the two rows on the face only; the card has no popup that repeated them (each row opens its own)
+    expect((html.match(/data-testid="paper-family-row"/g) || []).length).toBe(2);
+    const scoresCard = html.split('data-card="scores"')[1].split('data-card="sessions"')[0];
+    expect(scoresCard).not.toContain('Open the details');
     expect(html).not.toMatch(/Certified|Passed all tests|Results as of|Trades tested|Scores built|by idea family/);
   });
 });

@@ -17,8 +17,9 @@ normalised schema ``RAW_SCHEMA`` (one column per Kite field, the five depth leve
 the token resolved against THAT day's instrument list, the feed mode and the fields the packet carried; any key this
 code does not know goes whole into ``extra``, so the row is lossless: ``to_packet`` rebuilds the packet). The spool file
 is removed only after its Parquet file re-reads with exactly as many rows as the spool had valid lines (a format move,
-not a deletion of data). Raw days are kept forever: no clean-up, prune or keep rule touches ``raw/``
-(tests: test_mvp_raw_capture.py).
+not a deletion of data). The only rule that removes anything from ``raw/`` is the T-3302 retention policy
+(collector.raw_retention, run by the jobs chain): no other clean-up, prune or keep rule touches it
+(tests: test_mvp_raw_capture.py, test_t3302_raw_retention.py).
 
 Health. ``CaptureHealth`` counts per token and per minute what arrived: expected vs subscribed vs received instruments,
 last update per instrument, the update rate, session minutes with no packet at all, reconnects, storage lag, write
@@ -500,7 +501,9 @@ def compact_day(root: Path, day: date, identity=None, spool: Optional[RawSpool] 
                             else {"source": {}, "missing": ["no instrument list"]})
     manifest["compacted_at"] = datetime.now(UTC).isoformat()
     manifest["failed"] = failed
-    manifest["retention"] = "forever: no clean-up, prune or keep rule removes a raw day (owner, 11 Nov 2026)"
+    manifest["retention"] = ("T-3302 (owner 12 Nov 2026): whole for capture.keep_raw_sessions trading sessions, then "
+                             "reduced by collector.raw_retention; an original goes only after its reduced copy verified "
+                             "and the archive holds both on D: and on the external drive")
     if manifest["files"] or failed:
         out_dir.mkdir(parents=True, exist_ok=True)
         tmp = out_dir / (MANIFEST + ".tmp")

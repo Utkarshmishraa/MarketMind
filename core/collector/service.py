@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from . import ENGINE_VERSION, capabilities, scanner as scanner_mod
+from shared.contracts.archive_copy import outbox as archive_outbox
 from shared.contracts.kite_history import HISTORY_COMPLETE_GRACE_SECONDS
 import shared.data_dirs   # T-2519: the one list of the data folders
 
@@ -325,41 +326,58 @@ class Engine:
                              max_pending=ccfg.max_pending, silent_after_s=ccfg.silent_after_s, port_factory=factory,
                              clock=kwargs.get("clock") or time.time, in_session=in_session,
                              reconnect=(self.cfg.ws.reconnect_interval_s, self.cfg.ws.reconnect_max_s,
-                                        self.cfg.ws.reconnect_jitter), threaded=True)
+                                        self.cfg.ws.reconnect_jitter), threaded=True,
+                             budget={"keep_raw_sessions": ccfg.keep_raw_sessions, "warn_days": ccfg.budget_warn_days,
+                                     "act_days": ccfg.budget_act_days, "outbox": archive_outbox()})
             return raw                                   # planned off the loop in start() (plan_raw_capture_now)
         except Exception as exc:
             emit("raw_capture_disabled", error=type(exc).__name__)
             return None
 
     def _plan_raw_capture(self, raw, day: date) -> None:
-        """The day's intended F&O universe and the extra connections' lists (instruments.plan), from market-data's cached
-        instrument list (no Kite call). No list: nothing extra is subscribed and the coverage record says so."""
-        from .instruments import IdentityBook, intended_universe, plan
+        """The day's intended F&O universe and the extra connections' lists (instruments.plan: index options near the
+        money, then the most traded stocks' options near the money, then futures), from market-data's cached instrument
+        list of the day and the previous session's close (no Kite call). Planned once per day (start / start_session),
+        so the set never moves in the session. No list: nothing extra is subscribed and the coverage record says so."""
+        from .instruments import IdentityBook, PlanRules, cut, intended_universe, tier_tokens, tiers
         book = IdentityBook.for_day(self.insight_cache, day, ("NFO",))
         universe = intended_universe(book.by_token.values(), day)
         held = set(self.universe.subscribe_tokens()) if getattr(self, "universe", None) is not None else set()
-        lists = plan(universe, held, raw.extra_connections, raw.per_connection, self._spot_map(universe))
+        c = self.cfg.capture
+        rules = PlanRules(index_expiries=c.index_expiries, index_strikes=c.index_strikes,
+                          stock_underlyings=c.stock_underlyings, stock_expiries=c.stock_expiries,
+                          stock_strikes=c.stock_strikes)
+        spot, traded_value = self._previous_session(universe, day)
+        ranked = tiers(universe, held, rules, spot, traded_value)
+        lists = cut(ranked, raw.extra_connections, raw.per_connection)
         note = (f"no NFO instrument list for {day.isoformat()}: nothing extra subscribed" if not universe
-                else f"NFO list {book.source.get('NFO')}")
-        raw.set_plan(day, universe, lists, note)
+                else f"NFO list {book.source.get('NFO')}; near the money from the previous close")
+        raw.set_plan(day, universe, lists, note, tier_map=tier_tokens(ranked))
 
-    def _spot_map(self, universe) -> dict:
-        """underlying -> last daily close from the stored daily bars (universe/day/<SYMBOL>.json; an index by its NSE
-        name), for the plan's at-the-money order. A missing file leaves that underlying on its median strike."""
+    def _previous_session(self, universe, day: date) -> tuple:
+        """(underlying -> close, underlying -> traded value close x volume) of the last daily bar BEFORE ``day`` from
+        the stored daily bars (universe/day/<SYMBOL>.json; an index by its NSE name). A bar of ``day`` itself is never
+        read, so a mid-session restart plans the same set. A missing file leaves that underlying on its median strike
+        and (a stock) after the ranked ones."""
         from shared.contracts.kite_names import index_spot_name
         folder = shared.data_dirs.under(self.mia_root, shared.data_dirs.BACKTEST_DATA_DIR) / "universe" / "day"
-        out: dict = {}
+        spot: dict = {}
+        value: dict = {}
+        iso = day.isoformat()
         for name in sorted({i.underlying for i in universe}):
             for candidate in (name, index_spot_name(name) or name):
                 path = folder / f"{candidate.replace(' ', '_')}.json"
                 try:
-                    candles = json.loads(path.read_text(encoding="utf-8")).get("candles") or []
+                    candles = [c for c in json.loads(path.read_text(encoding="utf-8")).get("candles") or []
+                               if str(c[0])[:10] < iso]
                     if candles and float(candles[-1][4]) > 0:
-                        out[name] = float(candles[-1][4])
+                        spot[name] = float(candles[-1][4])
+                        if len(candles[-1]) > 5 and float(candles[-1][5] or 0) > 0:
+                            value[name] = float(candles[-1][4]) * float(candles[-1][5])
                         break
                 except (OSError, ValueError, TypeError, IndexError, AttributeError):
                     continue
-        return out
+        return spot, value
 
     async def compact_raw(self, today: date, include_today: bool) -> dict:
         """Every raw spool day before ``today`` (and today once the stream has stopped) into its raw Parquet day, each

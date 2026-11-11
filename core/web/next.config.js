@@ -11,7 +11,7 @@ const nextConfig = {
   // T-1810: no build stamp is inlined (the web image stays identical across commits that do not change it); the
   // version is the container's MARKETMIND_BUILD_SHA, read at run time by /api/shell/machine (lib/version-source.cjs)
   // T-231 review: never a remote image. T-2498: the optimizer endpoint (/_next/image) is off altogether: no page uses
-  // next/image, and Next 14's optimizer carries the unauthenticated RCE / DoS advisories of npm audit 31 Oct
+  // next/image, and Next's optimizer carried (Next 14) the unauthenticated RCE / DoS advisories of npm audit 31 Oct
   // (unoptimized: Next answers /_next/image with 404).
   images: { remotePatterns: [], unoptimized: true },
   productionBrowserSourceMaps: false,
@@ -20,6 +20,11 @@ const nextConfig = {
   experimental: {
     // Next's default proxy timeout is 30 s; some the server reads (news refresh, scans) take longer.
     proxyTimeout: Number(process.env.MIA_PROXY_TIMEOUT_MS || 120000),
+    // T-1697: Next's CSS chunking (production client build) merges the CSS modules of DIFFERENT pages into one file until
+    // it is 30 KB, so every page downloaded the Development board's, System's, Options' and Backtest's styles (16.5 KB
+    // gzip, live 24 Oct). Off, each page loads its own CSS modules only, the same split `next dev` always uses. T-903:
+    // Next 15 has this switch (Next 14 had none, so the webpack hook removed the plugin by its class name).
+    cssChunking: false,
   },
   // T-290 / FT-36: no other site may frame MIA (the MIA embed of the dashboard is same-origin).
   // T-2498: no plugins, no <base> or form posts to another origin, no MIME sniffing, the tailnet address never leaves in
@@ -45,11 +50,6 @@ const nextConfig = {
     // import is undefined at run time (T-586 moved getJson out of hooks/query-core; four Desk files kept importing
     // it from there, so the TEST switch, alert cap, chart, Market context and Review reads threw silently).
     config.module = {...config.module, strictExportPresence: true};
-    // T-1697: Next 14's CSS chunking (next/dist/build/webpack/plugins/css-chunking-plugin.js, production client build
-    // only, no switch to turn it off) merges the CSS modules of DIFFERENT pages into one file until it is 30 KB, so every
-    // page downloaded the Development board's, System's, Options' and Backtest's styles (16.5 KB gzip, live 24 Oct).
-    // Without it each page loads its own CSS modules only, the same split `next dev` always uses.
-    if (!dev) config.plugins = config.plugins.filter(plugin => plugin?.constructor?.name !== 'CssChunkingPlugin');
     if (dev) {
       config.watchOptions = {
         ...config.watchOptions,

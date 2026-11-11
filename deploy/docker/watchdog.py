@@ -1798,7 +1798,10 @@ def jobs_cpu_step(inspect: list[dict] | None, state: dict, new_state: dict, conf
 # HEAVY_WORK_FILE) and wait or refuse while a backtest runs. Below ops.conf VM_FREE_INCIDENT_MB (UNCALIBRATED) the run
 # writes an incident row. Read-only towards Docker: it never stops or changes a container.
 HEAVY_WORK_FILE = "heavy-work.json"
-BACKTEST_MODULES = ("backtest.core.cli", "backtest.core.run_wait", "backtest.core.stale_check")
+# T-3302 / T-3303: the raw retention job (reduces a whole raw day) and the after-close option band fetches (watch_band,
+# near_atm_band: up to 40 minutes of Kite history) hold the same lock, so no test run starts beside them
+BACKTEST_MODULES = ("backtest.core.cli", "backtest.core.run_wait", "backtest.core.stale_check",
+                    "backtest.tools.raw_retention", "backtest.tools.fetch_watch_band")
 
 
 def backtest_processes(top_text: str) -> list[str]:

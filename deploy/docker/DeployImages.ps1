@@ -135,6 +135,69 @@ function Format-MmInputsLine {
     return "T-2633: image inputs unchanged, image reused (no build): $(if ($re) { $re -join ', ' } else { 'none' }); building: $(if ($Build) { $Build -join ', ' } else { 'nothing' })."
 }
 
+function Get-MmFeedInputs {
+    # Owner, 12 Nov 2026 (release speed until 2 Dec): the content fingerprint of the collector's image, read from what it is
+    # built from: every file of its build context (scripts/feed_context.py's folder: the collector's import closure,
+    # core/config and the requirements; relative path + SHA-256 of the bytes) and the compose file that holds its recipe
+    # (compose.feed.yaml's dockerfile_inline). The same fingerprint = the same image. '' = cannot tell (build).
+    param([Parameter(Mandatory)] [string]$ContextDir, [Parameter(Mandatory)] [string]$ComposeFile)
+    if (-not (Test-Path -LiteralPath $ContextDir -PathType Container) -or -not (Test-Path -LiteralPath $ComposeFile)) { return '' }
+    $root = (Resolve-Path -LiteralPath $ContextDir).Path.TrimEnd('\')
+    $rows = New-Object System.Collections.Generic.List[string]
+    $rows.Add("recipe $((Get-FileHash -LiteralPath $ComposeFile -Algorithm SHA256).Hash)")
+    foreach ($f in @(Get-ChildItem -LiteralPath $root -Recurse -File -Force | Sort-Object { $_.FullName.Substring($root.Length).Replace('\', '/') } -CaseSensitive)) {
+        $rows.Add("$($f.FullName.Substring($root.Length + 1).Replace('\', '/')) $((Get-FileHash -LiteralPath $f.FullName -Algorithm SHA256).Hash)")
+    }
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try { $digest = $sha.ComputeHash([System.Text.Encoding]::UTF8.GetBytes(($rows -join "`n"))) } finally { $sha.Dispose() }
+    return (-join ($digest | ForEach-Object { $_.ToString('x2') }))
+}
+
+function Save-MmFeedInputs {
+    # the fingerprint of the collector image marketmind/collector:<Sha8> (built or reused), local-data\deploy-smoke\
+    # feed-inputs\<sha8>.txt; the newest 30 stay
+    param([Parameter(Mandatory)] [string]$LocalData, [Parameter(Mandatory)] [string]$Sha8, [string]$Inputs = '')
+    if (-not $Inputs) { return }
+    $dir = Join-Path $LocalData 'deploy-smoke\feed-inputs'
+    New-Item -ItemType Directory -Force -Path $dir | Out-Null
+    Set-Content -LiteralPath (Join-Path $dir "$Sha8.txt") -Value $Inputs -Encoding ascii
+    Get-ChildItem -LiteralPath $dir -File | Sort-Object LastWriteTime -Descending | Select-Object -Skip 30 |
+        ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue }
+}
+
+function Restore-MmUnchangedFeedImage {
+    # Owner, 12 Nov 2026 (release speed until 2 Dec, the caller asks Test-MmReleaseFast): the collector image is not
+    # rebuilt when a commit it runs (-Candidates: the desired-collector record, last-good-collector.txt) has the same
+    # fingerprint (Get-MmFeedInputs, saved per commit by Save-MmFeedInputs) and its marketmind/collector:<sha8> image
+    # exists: that image is tagged :<Sha8> and :<Tag>, so compose keeps the running collector (same image, same config).
+    # Returns the source sha8, or '' (build as before). An unknown fingerprint never matches.
+    param([Parameter(Mandatory)] [string]$LocalData, [Parameter(Mandatory)] [string]$Sha8, [string]$Inputs = '',
+        [string[]]$Candidates = @(), [string]$Tag = 'prod')
+    if (-not $Inputs) { return '' }
+    foreach ($c in @($Candidates | Where-Object { "$_".Trim() } | ForEach-Object { Get-MmSha8 $_ } | Select-Object -Unique)) {
+        if ($c -eq $Sha8) { continue }
+        $f = Join-Path $LocalData "deploy-smoke\feed-inputs\$c.txt"
+        if (-not (Test-Path -LiteralPath $f)) { continue }
+        if ("$(Get-Content -LiteralPath $f -TotalCount 1)".Trim() -ne $Inputs) { continue }
+        if (Restore-MmShaImages -Services @('collector') -Sha8 $Sha8 -Tag $Tag -SourceSha8 $c) { return $c }
+    }
+    return ''
+}
+
+function Test-MmKeptRunning {
+    # Owner, 12 Nov 2026 (release speed until 2 Dec): $true when the container runs and was started before -Since (the
+    # deploy kept it: same image and config, T-1707), so a watch of a change it never received is not needed. Any doubt
+    # (no container, not running, an unreadable start time) = $false: watched as before.
+    param([Parameter(Mandatory)] [string]$Name, [Parameter(Mandatory)] [datetime]$Since)
+    $out = "$(& docker inspect -f '{{.State.Running}} {{.State.StartedAt}}' $Name 2>$null)".Trim()
+    if ($LASTEXITCODE -ne 0 -or $out -notmatch '^true (\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(\.\d+)?(Z|[+-]\d\d:\d\d)$') { return $false }
+    # docker writes nanoseconds (9 digits); .NET reads at most 7
+    $text = "$($Matches[1])$(if ($Matches[2]) { $Matches[2].Substring(0, [Math]::Min(8, $Matches[2].Length)) })$($Matches[3])"
+    $started = [datetime]::MinValue
+    if (-not [datetime]::TryParse($text,[Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::AdjustToUniversal -bor [Globalization.DateTimeStyles]::AssumeUniversal, [ref]$started)) { return $false }
+    return $started -lt $Since.ToUniversalTime()
+}
+
 function Get-MmContainerBuildSha {
     # T-1707 / T-1810: the commit stamp a container was created with (its MARKETMIND_BUILD_SHA environment; the web app
     # shows it as the build stamp), or '' when it has none. Images carry no stamp: a container kept by the restart plan
