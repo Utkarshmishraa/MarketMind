@@ -49,6 +49,8 @@ from typing import Iterable, Optional, Sequence
 import yaml
 
 import shared.session
+from shared.contracts.money import rupees   # T-2979: the one server money formatter (was 'Rs' text here)
+from shared.contracts.option_facts import bs_price   # T-2979 / T-2788: the one Black-Scholes copy
 from shared.contracts.strikes import atm_strike   # T-967 / T-1250: the one ATM rule (was a mirror copy here)
 
 from .bars import to_ist
@@ -99,19 +101,7 @@ def cost_in_r(entry: float, r_price: float, gross_r: float, side: str, block: di
 
 
 # --- option leg (MODELLED) -------------------------------------------------------------------------------------------------
-def _ncdf(x: float) -> float:
-    return 0.5 * (1.0 + math.erf(x / math.sqrt(2.0)))
-
-
-def bs_price(spot: float, strike: float, years: float, vol: float, rate: float, side: str) -> float:
-    """Black-Scholes premium (mirror of the idea engine's bs_price; parity is unit-tested)."""
-    if years <= 0 or vol <= 0:
-        return max(spot - strike, 0.0) if side == "CE" else max(strike - spot, 0.0)
-    root = vol * math.sqrt(years)
-    d1 = (math.log(spot / strike) + (rate + vol * vol / 2) * years) / root
-    d2 = d1 - root
-    disc = strike * math.exp(-rate * years)
-    return spot * _ncdf(d1) - disc * _ncdf(d2) if side == "CE" else disc * _ncdf(-d2) - spot * _ncdf(-d1)
+# T-2979: Black-Scholes is the one shared copy (shared.contracts.option_facts.bs_price, T-2788); the mirror here is gone.
 
 
 def _expiry_weekday(day: date, model: dict) -> int:
@@ -451,13 +441,13 @@ def build_report(*, cells: dict, dev: list[str], hold: list[str], folds: list[li
       f"the last 1m close before {TIME_EXIT:%H:%M} IST. CE signal = long, PE signal = short (intraday cash proxy for the "
       "option the family would buy). Signals with no later bar or R <= 0 are excluded.")
     w(f"- **Costs (underlying), `costs.yaml` `equity_intraday`, as_of `{costs_cfg.get('as_of')}`, file hash `{costs_sha}`:** brokerage "
-      f"{eq['brokerage']['pct_per_order']}% per order capped at Rs {eq['brokerage']['cap_rupees_per_order']} x "
+      f"{eq['brokerage']['pct_per_order']}% per order capped at {rupees(eq['brokerage']['cap_rupees_per_order'])} x "
       f"{eq['brokerage']['orders_per_round_trip']} orders, STT {eq['stt_sell_pct']}% on sell value, NSE exchange charge "
-      f"{eq['nse_txn_pct']}%, SEBI Rs {eq['sebi_rupees_per_crore']}/crore, stamp duty {eq['stamp_buy_pct']}% on buy value, "
+      f"{eq['nse_txn_pct']}%, SEBI {rupees(eq['sebi_rupees_per_crore'])}/crore, stamp duty {eq['stamp_buy_pct']}% on buy value, "
       f"GST {eq['gst_pct']}% on brokerage + exchange + SEBI, slippage/spread {eq['slippage_pct_per_side']}% of value per side. "
       "costs.yaml records that the equity block was recalled, not re-fetched, and its slippage is an UNCALIBRATED estimate; "
       "verify both before relying on these numbers.")
-    w(f"- **Sizing for costs:** floor(Rs {notional:,.0f} / entry) units (`backtest.yaml` `equity.notional_rupees`); cost in R = "
+    w(f"- **Sizing for costs:** floor({rupees(notional)} / entry) units (`backtest.yaml` `equity.notional_rupees`); cost in R = "
       "total cost / (units x R). Index rows (NIFTY ...) use the same block as a proxy because an index is not tradable in cash; "
       "a futures vehicle would cost less. Results for single stocks only are in section 4.")
     w("- **Walk-forward:** nothing is fitted (all parameters are the committed ones), so the folds test stability through time. "

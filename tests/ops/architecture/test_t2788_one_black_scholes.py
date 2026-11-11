@@ -5,7 +5,7 @@ market-data's option chain (market_data.options.bs_price / implied_volatility / 
 facts (core/shared/contracts/option_facts.py) already owned, so a fix in one never reached the others. Every caller
 now imports the shared copy; no module of core defines another.
 
-PENDING lists the copies a separate deploy lane still holds (the collector deploys only off-market on its own ticket).
+PENDING lists the copies a separate deploy lane still holds (empty since T-2979 repointed the collector's copy).
 It only shrinks: an entry whose copy is gone fails, so it is deleted with the copy."""
 from __future__ import annotations
 
@@ -16,10 +16,7 @@ from .index import ROOT
 OWNER = "core/shared/contracts/option_facts.py"
 NAMES = {"bs_price", "bs_delta", "bs_gamma", "implied_vol", "implied_volatility", "_norm_cdf", "_ncdf", "_cdf",
          "norm_cdf"}
-PENDING = {
-    ("core/collector/validation.py", "bs_price"): "collector lane: repoint to option_facts on the collector ticket",
-    ("core/collector/validation.py", "_ncdf"): "collector lane: the normal CDF of that bs_price copy",
-}
+PENDING: dict = {}   # T-2979: the collector's bs_price / _ncdf copy now imports option_facts
 
 
 def _definitions() -> set[tuple[str, str]]:
