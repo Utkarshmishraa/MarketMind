@@ -1146,6 +1146,33 @@ settings:
   decided_by: ARCHITECT
   how_to_change: 'Edit option_bars_pick_lease_max in core/config/ideas.yaml outside market hours, then deploy decisions (ideas); keep picks + ideas + positions well under the engine''s leases.max_contracts. Ask your developer or assistant.'
   note: 'Arithmetic (lead 31 Oct 2026): once leases.max_contracts = 400 are held the engine refuses a new bar lease of the lowest held tier (collector.lease_bars CAP); since T-2526 a higher tier evicts the oldest lease of the lowest tier (D positions > C ideas > P picks), so picks never refuse a position''s D lease, and this max keeps picks from taking the room ideas need. 400 - 120 picks = 280 left for open positions (D) and idea / Desk-card contracts (C): 30 Oct live held 42 such leases, the 23 Oct replay read 161 distinct option contracts in 94 minutes, so even 161 leaves 119 free (30 %). 120 picks cover the steady-state demand: about 32 option-series reads a minute on 30 Oct (09:55), at most 2 picks per hot symbol. UNCALIBRATED: a lead''s load bound, no session measured with pick leases. T-1023 (6 Nov 2026): design or operations value: capacity arithmetic inside the engine lease cap; not a market fact to fit; no exchange, SEBI or broker source applies, so NOT_APPLICABLE (was UNCALIBRATED). Value unchanged.'
+- id: engine.capture
+  group: engine
+  source:
+    kind: yaml
+    file: core/config/signal_engine.yaml
+    path: capture
+  default:
+    raw: true
+    extra_connections: 1
+    per_connection: 1000
+    min_free_mb: 20000
+    max_pending: 50000
+    silent_after_s: 600
+  label: Raw market capture
+  meaning: 'MVP-004..008 (owner 11 Nov 2026): every Kite WebSocket packet of every connection is stored raw before any validation (raw_spool, then raw/date=D Parquet, kept forever), and up to two extra connections carry the planned NSE F&O contracts (every future, then options nearest expiry and nearest the money) for raw capture only. min_free_mb stops raw writes on a nearly full disk (shown as a data failure); max_pending bounds the packets waiting for the raw writer thread (about 75 MB at most in the 1 GB collector; an overflow is counted and shown); silent_after_s is when a subscribed contract with no update counts as quiet.'
+  unit: block
+  range: 'extra_connections 0-2 (the engine''s own connection is the third of Kite''s three per API key); per_connection 0-3000'
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'Staged for the first session (12 Nov 2026): one extra connection of 1000 contracts; the full universe is extra_connections 2 and per_connection 2900 (the 9 Nov NFO list holds 41 220 contracts, so even 3 x 3000 cannot hold it all and the coverage record names the rest). Load controls, UNCALIBRATED, not market values.'
+  evidence:
+  - url: https://kite.trade/docs/connect/v3/websocket/
+    title: 'Kite Connect v3 WebSocket streaming: "You can subscribe for up to 3000 instruments on a single WebSocket connection"; "Single API key can have upto 3 websocket connections"; full mode "including market depth (184 bytes)"'
+    retrieved: '2026-11-11'
 - id: engine.leases
   group: engine
   source:
@@ -9058,6 +9085,20 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/collector/health.py, class: OPERATIONS, names: ["CAPTURE_DOWN_GRACE_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: core/collector/instruments.py, name: KITE_CONNECTIONS_PER_KEY, class: MARKET_FACT, value: 3, status: VALIDATED,
+     meaning: "Kite WebSocket connections per API key (MVP-004 capture plan)",
+     evidence: [{"url": "https://kite.trade/docs/connect/v3/websocket/", "title": "Kite Connect v3 WebSocket streaming: Single API key can have upto 3 websocket connections", "retrieved": "2026-11-11"}]}
+  - {file: core/collector/instruments.py, class: DISPLAY, names: ["GAP_ROWS"],
+     reason: "how many uncovered (underlying, expiry) groups the coverage record lists; it changes no subscription"}
+  - {file: core/collector/raw_capture.py, name: DEPTH_LEVELS, class: MARKET_FACT, value: 5, status: VALIDATED,
+     meaning: "Kite full-mode market depth: five bid and five offer entries per packet (MVP-005 raw schema)",
+     evidence: [{"url": "https://kite.trade/docs/connect/v3/websocket/", "title": "Kite Connect v3 WebSocket streaming: five [64 - 124] bid entries and five [124 - 184] offer entries", "retrieved": "2026-11-11"}]}
+  - {file: core/collector/raw_capture.py, class: OPERATIONS, names: ["COMPACT_BATCH", "DISK_CHECK_EVERY_S", "RATE_WINDOW_S", "RECENT_FAILURE_S", "SEQ_BLOCK"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: core/collector/capture_pool.py, class: OPERATIONS, names: ["CONNECT_TIMEOUT_S", "DRAIN_PER_STEP"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: core/collector/raw_candles.py, class: OPERATIONS, names: ["CLOCK_AHEAD_S"],
+     reason: "a clock-skew tolerance of the recorded-quote check (plumbing); the live age limit is stream_quote.LIVE_MAX_AGE_S"}
   - {file: core/collector/leases.py, class: OPERATIONS, names: ["BACKFILL_SETTLE_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/collector/universe_rank.py, class: OPERATIONS, names: ["STREAM_DAY_FILE_MAX_AGE_DAYS"],

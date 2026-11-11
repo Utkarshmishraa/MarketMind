@@ -720,7 +720,7 @@ class Collector:
                  retry_window: Optional[Callable[[float], bool]] = None,
                  tape_open: Callable[[float], bool] = tape_open,
                  stream_due: Optional[Callable[[float], bool]] = None,
-                 rand: Callable[[], float] = random.random):
+                 rand: Callable[[], float] = random.random, raw=None):
         if int(cfg.ws.connections) > 1:
             raise ValueError("signal engine uses exactly one WebSocket connection (ws.connections <= 1)")
         self.cfg, self.port, self.spool, self.universe = cfg, port, spool, universe
@@ -743,6 +743,8 @@ class Collector:
         # T-1606: only ticks received inside the day's tick-tape window (session calendar + schedule era) are spooled
         self._tape_open = tape_open
         self.off_tape_ticks = 0
+        # MVP-004 (owner 11 Nov 2026): every received packet, raw, before validation (capture_pool.RawCapture or None)
+        self.raw = raw
         self._base_backoff = float(cfg.ws.reconnect_interval_s)
         self._stale_after = float(cfg.ws.stale_after_s)
         self._symbol_live_after = float(cfg.ws.symbol_live_after_s)
@@ -861,6 +863,8 @@ class Collector:
                     batches.append(batch)
             if not batches:
                 return
+            if self.raw is not None:
+                self.raw.record(batches)                    # MVP-004: raw first, before any validation
             ticks, _watched = self._accept(batches, note_watch=False)
             tape = [t for t in ticks if self._tape_open(t.ts_recv.timestamp())]
             self.off_tape_ticks += len(ticks) - len(tape)
@@ -1421,6 +1425,8 @@ class Collector:
                     except queue.Empty:
                         break
                 self._depth = 0
+            if self.raw is not None and batches:
+                self.raw.record(batches)                    # MVP-004: every packet raw, before any validation
             ticks, watched = self._accept(batches)
             # T-1606: a tick outside the day's tape window (weekend, holiday, night) is not market evidence: never
             # spooled. It still reaches the sink as before (display price, live-tick reads); bars keep their session rule.
@@ -1477,6 +1483,10 @@ class Collector:
                 self._drain_once(sink)
                 self._supervise()
                 self._apply_watch()
+                if self.raw is not None:                     # MVP-004: the extra capture connections and their writes
+                    held = getattr(self.port, "subscribed", None)
+                    self.raw.step(self._clock(), self._state, set(held()) if callable(held) else set(),
+                                  self.reconnects)
                 if self._state == "connected":
                     self._down_since = None
                 elif self._down_since is None:
@@ -1485,6 +1495,8 @@ class Collector:
         finally:
             self._stop_port()
             self.spool.sync()
+            if self.raw is not None:
+                self.raw.close()
 
     def stop(self) -> None:
         self._stopping = True
@@ -1589,7 +1601,9 @@ class Collector:
                 "subscriptions": tier_report(len(self.universe.tokens), self._watch_tier, KITE_INSTRUMENTS_PER_CONNECTION,
                                              self.tier_refused, self.tier_evicted, connections=1 if self._port_started else 0,
                                              stream_stocks=len(self.universe.stream_stocks)),
-                "capacity": self._capacity()}
+                "capacity": self._capacity(),
+                # MVP-008: the raw capture plane's health and the subscribed-vs-intended coverage (None: not built)
+                "raw_capture": self.raw.stats(now) if self.raw is not None else None}
 
     def _capacity(self) -> dict:
         """T-3050: the instruments on the one socket against Kite's limit (``tiers.instrument_capacity``)."""
