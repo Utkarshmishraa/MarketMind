@@ -8,7 +8,7 @@ earlier bars. What a reconstruction cannot have: the next session's results and 
 list of the day (the names on any monthly NSE list since Oct 2025: survivors), and option prices (below).
 
 Fixed before any outcome was computed (PREREG, its digest is the config version in the research record):
-* Sessions: the DEVELOPMENT sessions of backtest.splits.embargoed_split over every stored NIFTY 50 session, after the first
+* Sessions: the DEVELOPMENT sessions of index_study_common.research_split (T-3317: the pinned research holdout start) over every stored NIFTY 50 session, after the first
   WARMUP_SESSIONS, with every outcome bar inside development. The holdout is not read.
 * Trade, on the underlying, for the pick's first named level only (the screen's trigger): entry when the next session
   reaches the level, at the level, or at the open when it opened past it; exit at that session's close (H1, the primary) or
@@ -292,8 +292,8 @@ def universe_keys(root: Path) -> list[str]:
 
 
 def development(sessions: list[str]) -> list[str]:
-    from backtest.splits import embargoed_split
-    return sorted(str(s) for s in embargoed_split(sessions)["development"])
+    from backtest.tools.index_study_common import research_split
+    return research_split(sessions)["development"]
 
 
 def run(data: Path, out: Path, workers: int) -> dict:

@@ -231,8 +231,7 @@ def run(out: Path, holdout: bool = False, trades: Path = DEFAULT_TRADES) -> dict
     from backtest.core import data_root, engine, load_config
     from backtest.core.certify import bh_adjusted
     from backtest.core.data import Cache
-    from backtest.splits import embargoed_split
-    from backtest.tools.index_study_common import INSTRUMENTS, SELECTION_END, development_windows
+    from backtest.tools.index_study_common import INSTRUMENTS, SELECTION_END, development_windows, research_split
     from strategy_lab.stats import deflated_sharpe_from_returns, pbo_cscv
     pre, tm = load_prereg(), sm.load_prereg()
     p, q = tm["params"], pre["params"]
@@ -258,7 +257,7 @@ def run(out: Path, holdout: bool = False, trades: Path = DEFAULT_TRADES) -> dict
         bars5 = cache.bars("5minute", symbol)
         all_s = sorted({b.ts.date().isoformat() for b in bars5})
         windows = development_windows(all_s)
-        hold = set(embargoed_split(all_s)["holdout"]) if holdout else set()
+        hold = set(research_split(all_s)["holdout"]) if holdout else set()
         report["windows"] = report["windows"] or {k: ([min(v), max(v), len(v)] if isinstance(v, set) and v else v)
                                                   for k, v in windows.items()}
         if holdout:

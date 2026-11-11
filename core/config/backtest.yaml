@@ -391,3 +391,18 @@ modelled_premium_benchmark:
   trades: 1191                           # REAL_OPTION trades relabelled on recorded and on modelled premiums
   model_gain_rs_per_trade: 180           # model minus recorded, net rupees a trade after the same costs
   ci95_rs_per_trade: [94, 261]           # session-bootstrap 95 % interval of that difference
+
+# T-3317 (12 Nov 2026): the ONE development/holdout boundary of the research tools over the stored NIFTY history
+# (backtest/tools/index_study_common.py research_split: study_windows, development_windows, research_rules, every
+# pre-registered index/stock study, setup tuning and search). It used to be the latest 25 % of whatever history the copy
+# held, so it moved when history grew: on the 9 Nov copy (NIFTY from 2016-01-01) the holdout began 2024-02-19, and
+# T-3146 / T-3191-era runs read 2024-02-19 .. 2024-04-25 as development. Now a fixed date: sessions from holdout_from are
+# holdout, the validation.yaml embargo (labelling.horizon_sessions) sessions before it are read by nobody (2024-04-26,
+# 2024-04-29), everything earlier is development (to 2024-04-25). 2024-04-30 is the date the pre-registrations that name
+# this split already state (T-3131 index EMA 45-minute, T-3212 close-entry pullback) and the split every 6-8 Nov study
+# report recorded, so their holdout claims stay valid. The 4-5 Nov reports recorded 2024-04-29 (one session earlier);
+# 2024-04-29 is embargo here, so no session spent as holdout then becomes development. A design value, not a market
+# fact. The backtest gate's own split (validation.yaml split.holdout_fraction over trade sessions) is NOT this value,
+# and this block is outside the backtest version (backtest/core/gate_store.py hashes only engine and gate_cache here).
+research_split:
+  holdout_from: "2024-04-30"
