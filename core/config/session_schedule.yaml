@@ -160,6 +160,10 @@ eras:
         close_method: "VWAP_LAST_30_MIN"
       FO:
         # preopen = the order-entry window, ending at the latest random close (09:10); FUTURES only, options excluded
+        # T-3263 (re-read 12 Nov 2026): NSE/FAOP/74970 Annexure A "FAQ on Pre-open Session in Equity Derivatives (F&O)
+        # Segment" (https://nsearchives.nseindia.com/content/circulars/FAOP74970.zip), Q3: current-month futures only (next
+        # month in the last 5 days); Q5: not for "Spread & Option contracts on Indices and stocks". Options open at FO.open
+        # (continuous start), read by shared.session.options_quiet_since.
         preopen: ["09:00", "09:10"]
         preopen_phases:
           order_entry: ["09:00", "09:05"]
@@ -262,6 +266,8 @@ eras:
         close_method: "VWAP_LAST_30_MIN"
       FO:
         # preopen = the futures order-entry window (NSE/FAOP/74970; not changed by the SEBI circular)
+        # T-3263 (12 Nov 2026): SEBI HO/47/11/11(3)2025-MRD-POD2/I/23843/2026 (15 Oct 2026) para 4 changes CAS, F&O close and
+        # settlement only; nothing on the morning pre-open. Options still have no pre-open (FAQ Q5 above, era NSE-CAS-2026-09).
         preopen: ["09:00", "09:10"]
         preopen_phases:
           order_entry: ["09:00", "09:05"]

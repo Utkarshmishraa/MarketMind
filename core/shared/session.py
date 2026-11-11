@@ -1053,6 +1053,24 @@ def quiet_since(now: datetime, schedule: Schedule | None = None) -> datetime | N
     return None
 
 
+def options_quiet_since(now: datetime, schedule: Schedule | None = None) -> datetime | None:
+    """T-3263: THE quiet rule of an OPTION price: ``quiet_since``, carried on through the pre-open until the day's F&O
+    continuous open (FO.open, 09:15 on a regular day; a special session's own FO open on its day). Options take no part
+    in the F&O pre-open call auction (NSE/FAOP/74970 Annexure FAQ Q5: "Spread & Option contracts on Indices and
+    stocks" are excluded; Q3: current-month futures only), so no option quote can move between the last F&O close and
+    the F&O open. Futures and the index follow ``quiet_since`` (they move from the 09:00 pre-open). None from the F&O
+    open to the F&O close, and fail closed (None) on a day ``quiet_since`` cannot verify."""
+    sched = schedule or load()
+    quiet = quiet_since(now, sched)
+    if quiet is not None:
+        return quiet
+    ist = now.astimezone(IST) if now.tzinfo else now.replace(tzinfo=IST)
+    fo_open = sched.open_time(ist.date(), "FO")
+    if fo_open is None or ist.time().replace(tzinfo=None) >= fo_open:
+        return None
+    return quiet_since(datetime.combine(ist.date(), time.min, IST), sched)
+
+
 def no_bar_since(now: datetime, schedule: Schedule | None = None) -> datetime | None:
     """T-3033: THE "no candle can open" rule: the F&O close (IST) after which no history bar has opened up to ``now``.
     ``quiet_since``, carried on through the pre-open until the day's first continuous open over every segment (a special

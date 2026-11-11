@@ -27,6 +27,7 @@ SAT = datetime(2026, 10, 24, 12, 0, tzinfo=IST)            # weekend
 MON_EARLY = datetime(2026, 10, 26, 8, 0, tzinfo=IST)       # trading day, before the pre-open
 MON_PREOPEN = datetime(2026, 10, 26, 9, 5, tzinfo=IST)
 MON_OPEN = datetime(2026, 10, 26, 11, 0, tzinfo=IST)
+MON_FO_OPEN = datetime(2026, 10, 26, 9, 16, tzinfo=IST)   # one minute after the F&O open (T-3263)
 MON_AFTER = datetime(2026, 10, 26, 16, 0, tzinfo=IST)
 
 
@@ -102,10 +103,11 @@ def test_off_market_an_old_build_after_the_close_is_served_at_once(clock, tmp_pa
     assert kite.quote_calls == calls_after_build            # T-1748: built after the bars were final: no rebuild
 
 
-@pytest.mark.parametrize("built_at, read_at", [(FRI_LIVE, SAT), (SAT, MON_PREOPEN), (SAT, MON_OPEN)])
+@pytest.mark.parametrize("built_at, read_at", [(FRI_LIVE, SAT), (SAT, MON_FO_OPEN), (SAT, MON_OPEN)])
 def test_a_build_from_a_moving_market_or_a_read_in_one_still_waits(clock, tmp_path, built_at, read_at):  # noqa: F811
     """A build made in session (its values moved after it) or a read from the pre-open on keeps the in-session window
-    (T-2932: LIVE_MAX_AGE_SECONDS, the live limit)."""
+    (T-2932: LIVE_MAX_AGE_SECONDS, the live limit). T-3263: for an option chain the quiet spell lasts to the F&O open
+    (options have no pre-open), so the read that waits is the one from 09:15 on (test_t3263_options_no_preopen)."""
     kite = QuietKite()
     data, router = _router(kite, tmp_path)
 
