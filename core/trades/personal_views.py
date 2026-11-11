@@ -62,6 +62,11 @@ from trades.personal_rules import (
 from trades.wire import json_bytes
 from urllib.parse import quote
 
+# T-3261: how old a shared positions body may be and still answer a service read at once while one build replaces it
+# (shared_positions). Technical, no trading value: about two build-window turns of PERSONAL_POSITIONS_SHARED_SECONDS (3 s);
+# the decisions service already keeps the same body 30 s for its advisory reads (risk_budget_router POSITIONS_SERVE_STALE_S).
+SHARED_SERVE_STALE_S = 10.0
+
 
 class ViewsMixin:
     # ── read models ──
@@ -148,11 +153,19 @@ class ViewsMixin:
         body is exactly the per-request one of its build time (its as_of says when); browser reads never come here."""
         window = self.cfg.positions_shared_seconds
         kept = self._shared_positions.get(status)
-        if kept is not None and self._monotonic() - kept[0] < window:
+        age = self._monotonic() - kept[0] if kept is not None else None
+        if age is not None and age < window:
             return kept[1]
         running = self._shared_builds.get(status)
         if running is None or running.done() or running.get_loop() is not asyncio.get_running_loop():
             running = self._shared_builds[status] = asyncio.ensure_future(self._build_shared(status))
+            running.add_done_callback(lambda t: t.cancelled() or t.exception())   # a build nobody awaits never warns
+        # T-3261 (in-app timing 8-12 Nov: 301-500 ms against 300 ms): the services poll this read every few seconds, so
+        # about every other read came after the window and waited for a whole build (~300-500 ms of pure Python). A body
+        # up to SHARED_SERVE_STALE_S old is now answered at once while that ONE build replaces it (its as_of says when it
+        # was built); an older or missing body, or one a plan change dropped (set_plan clears it), still waits.
+        if age is not None and age < SHARED_SERVE_STALE_S:
+            return kept[1]
         return await asyncio.shield(running)
 
     async def _build_shared(self, status: str) -> bytes:
