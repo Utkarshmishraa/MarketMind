@@ -53,6 +53,10 @@ tiers:
     # T-2126 SERVICE_DOWN (the watchdog's service incidents, ideas/alerts/ops_facts.py) was tiered INFO here, so the
     # Dashboard's critical count and the tab-title counter missed a down service. Same Desk effect rule as critical.
     events: [SERVICE_DOWN]
+  data:                             # T-3190: ACTION whatever you hold: the machine lost data (not a position, not a service down)
+    # CAPTURE_LOSS: live minutes the collector lost (ideas/alerts/ops_facts.report_capture_in; it was a SERVICE_DOWN): which
+    # symbols, how many minutes, whether tonight's archive read can repair it. Never a restart (a capture problem is an alert).
+    events: [CAPTURE_LOSS]
   # info: PERSONAL_OPENED, PERSONAL_CLOSED, engine/scanner/batch notices, idea lifecycle notes (IDEA_EXPIRED, ...)
   # Every critical and action type above has a Desk effect in web/lib/desk-logic/alerts-fx.js alert_types (sound /
   # banner); core/tests/test_t905_alert_types.js fails when one is missing (T-905: TIME_EXIT / EXPIRY_EXIT had none).
@@ -180,6 +184,8 @@ service:
     STOP_APPROACHING: 1800
     TARGET_APPROACHING: 1800
     LIQUIDITY_WORSENED: 1800        # T-1335: refreshed on every worker pass while it holds; history 30 min after the last
+    CAPTURE_LOSS: 259200            # T-3190: 72 h like a critical (raised after the close, so session_end would end it at once);
+                                    # the recovery filling it or a newer session's check ends it sooner
   cooldown_seconds:                 # after an alert ended (expired / condition cleared), the same kind on the same subject
     default: 300                    # is suppressed this long (recorded, never shown); CRITICAL and escalation ignore it
     by_kind:

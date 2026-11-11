@@ -21,13 +21,14 @@ export const NOTIFIED_KEY = 'mm-chrome-notified';
 export const DELIVERY_PATH = '/api/ideas/alerts/delivery';
 export const NEEDS_TAB = 'This needs Chrome running with a MarketMind tab open, visible or in the background. With every tab closed nothing arrives.';
 const MAX_PENDING = 200;
-const OPS_EVENTS = new Set(['SERVICE_DOWN', 'WATCH_LOST', 'MONITORING_FAILED', 'QUOTE_STALE']);
+const OPS_EVENTS = new Set(['SERVICE_DOWN', 'CAPTURE_LOSS', 'WATCH_LOST', 'MONITORING_FAILED', 'QUOTE_STALE']);
 const WORDS = {STOP_HIT: 'Stop hit', STOP_APPROACHING: 'Stop approaching', EARLY_EXIT_WARNING: 'Early exit warning',
   TARGET_HIT: 'Target reached', TARGET_APPROACHING: 'Target approaching', TRAIL_PROFIT: 'Stop moved', QUOTE_STALE: 'Price not updating',
   PLAN_EXIT_REACHED: 'Plan exit reached', PLAN_EXIT_NEAR: 'Plan exit near', PLAN_EXIT_OVERDUE: 'Still holding after plan end',
   TIME_EXIT: 'Time exit', EXPIRY_EXIT: 'Expiry exit', WATCH_LOST: 'Not being watched', MONITORING_FAILED: 'Not being watched',
   APPROACHING: 'Approaching its level', NEW_IDEA: 'New idea', ENTRY_REACHED: 'Entry reached', READY_VERIFIED: 'Ready, verified',
-  ENTRY_AGAINST_EVIDENCE: 'Bought against the evidence', SERVICE_DOWN: 'A service is down'};
+  ENTRY_AGAINST_EVIDENCE: 'Bought against the evidence', SERVICE_DOWN: 'A service is down',
+  CAPTURE_LOSS: 'Live data lost'};
 // a name or contract, never a sentence: an alert with no name falls back to its title, which may carry a price
 const SYMBOL_SHAPE = /^[A-Z0-9][A-Z0-9 &._-]{0,39}$/;
 

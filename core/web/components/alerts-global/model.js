@@ -112,8 +112,8 @@ export function evaluate({monitor, now, fired = new Set(), acked = () => false, 
   const planned = fx.plan(fx.classify({now, alerts: monitor.alerts || [], active: monitor.active || [], day: fx.istDayOf(now), derived: monitor.alerts_derived,
     receivedAt: received ? (id) => received.get(id) : undefined}), ctx);
   const effects = fx.applyFlow(planned, monitor.alerts_policy?.idea_flow);   // T-3092: how loudly ideas arrive; every row stays
-  // T-2126: the watchdog's service alerts (all CRITICAL), planned by the same alerts-fx rules (./service-alerts); they
-  // join after the trade CRITICALs, so plan's most-severe-first order holds
+  // T-2126: the watchdog's service alerts (all CRITICAL) and T-3190's lost-data alerts (warn), planned by the same
+  // alerts-fx rules (./service-alerts); they join after the trade CRITICALs, ahead of the rest
   const service = planServiceEffects(monitor, now, ctx);
   if (!service.length) return {effects, ctx};
   const crit = effects.filter((e) => e.severity === 'critical');

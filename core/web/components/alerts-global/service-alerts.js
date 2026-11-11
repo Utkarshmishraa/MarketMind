@@ -6,33 +6,52 @@
 // plan (acknowledgement, quiet window, flood, mute, freshness, new-firing rules) and its SERVICE_DOWN effect
 // (T-2132: CRITICAL, the siren, a banner, kept until Seen; was a second definition here). Nothing here restarts anything: the button opens System's
 // restart help (T-1519), which only ASKS the host watchdog.
+// T-3190: a session's lost live data is its own kind, CAPTURE_LOSS (it was a SERVICE_DOWN), with a `capture` block
+// (which symbols, how many minutes, whether tonight's archive read repairs it) and never a `service` block, so the alert
+// box never offers a Restart for it (owner rule: a capture problem is an alert, never an automatic restart). Its urgency is
+// its own alerts-fx effect (warn: watch on lib/urgency.js), unit-tested in tests/t3190-capture-loss-alert.test.jsx.
 import fx from './fx';
 import {marketPhase} from '@/lib/poll-cadence';
 
 export const SERVICE_EVENT = 'SERVICE_DOWN';   // T-2132: its effect lives in alerts-fx.js events (one rule, alerts.yaml tiers.system)
+export const CAPTURE_EVENT = 'CAPTURE_LOSS';   // T-3190: its effect lives in alerts-fx.js events (alerts.yaml tiers.data)
 
 const str = (v) => (v === null || v === undefined ? '' : String(v));
 
-/** The service alerts of a view=alerts payload as alerts-fx candidate events (with their `service` block). */
+/** The service and capture-loss alerts of a view=alerts payload as alerts-fx candidate events (each with its block). */
 export function serviceEvents(monitor, now) {
   const out = [];
   for (const a of Array.isArray(monitor?.alerts) ? monitor.alerts : []) {
-    if (!a || str(a.event_type).toUpperCase() !== SERVICE_EVENT || !(a.alert_key || a.event_id) || !a.service) continue;
+    const type = str(a?.event_type).toUpperCase();
+    if (!a || !(a.alert_key || a.event_id)) continue;
+    const block = type === SERVICE_EVENT ? a.service : type === CAPTURE_EVENT ? a.capture : null;
+    if (!block) continue;
     const at = Date.parse(a.event_at);
-    out.push({id: str(a.alert_key || a.event_id), event: SERVICE_EVENT, source: 'alert', type: SERVICE_EVENT,
+    out.push({id: str(a.alert_key || a.event_id), event: type, source: 'alert', type,
       symbol: '', positionId: '', tradingsymbol: '', at: Number.isFinite(at) ? at : null,
       ageS: Number.isFinite(at) ? Math.max(0, (now - at) / 1000) : Infinity,
-      dedupe: `service|${str(a.service.service)}`, detail: str(a.title), label: str(a.title), service: a.service});
+      dedupe: type === SERVICE_EVENT ? `service|${str(block.service)}` : `capture|${str(block.session)}`,
+      detail: str(a.title), label: str(a.title), ...(type === SERVICE_EVENT ? {service: block} : {capture: block})});
   }
   return out;
 }
 
-/** alerts-fx plan of the service events in the caller's context; each effect keeps its `service` block. */
+/** alerts-fx plan of the service and capture-loss events in the caller's context; each effect keeps its block. */
 export function planServiceEffects(monitor, now, ctx) {
   const events = serviceEvents(monitor, now);
   if (!events.length) return [];
-  const block = new Map(events.map((e) => [e.id, e.service]));
-  return fx.plan(events, ctx).map((e) => ({...e, service: block.get(e.id)}));
+  const block = new Map(events.map((e) => [e.id, e.service ? {service: e.service} : {capture: e.capture}]));
+  return fx.plan(events, ctx).map((e) => ({...e, ...block.get(e.id)}));
+}
+
+/** T-3190: the capture-loss alert's second line in plain words: how many symbols, how many minutes, and whether tonight's
+ *  archive read can repair it (the server's own sentence). Pure. */
+export function captureLossText(capture) {
+  if (!capture) return '';
+  const n = Number(capture.symbol_count) || 0, m = Number(capture.minutes) || 0;
+  const what = [n ? `${n} symbol${n === 1 ? '' : 's'}` : '', m ? `${m} minute${m === 1 ? '' : 's'} lost` : ''].filter(Boolean).join(', ');
+  const repair = str(capture.repair) || (capture.repair_tonight ? 'Can be repaired tonight from the archive.' : 'Cannot be repaired from the archive tonight.');
+  return [what ? `${what[0].toUpperCase()}${what.slice(1)}.` : '', repair].filter(Boolean).join(' ');
 }
 
 /**

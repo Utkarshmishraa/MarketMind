@@ -47,6 +47,10 @@ SPEC_7_6 = {
     # incident (service unhealthy / down / restarted / restart failed / budget used, collector stream down in session)
     "service_failure": {"kinds": ("SERVICE_DOWN",),
                         "producer": "host watchdog service-alerts.json -> alerts/ops_facts.report_from_watchdog (monitor worker)"},
+    # T-3190: not a MASTER-SPEC 7.6 row; one ACTION alert per session whose live capture lost data (was a SERVICE_DOWN):
+    # which symbols, how many minutes, whether tonight's archive read repairs it; never a restart
+    "capture_loss": {"kinds": ("CAPTURE_LOSS",),
+                     "producer": "reconcile/capture-<session>.json -> alerts/ops_facts.report_capture_in (monitor worker)"},
     # T-3110 (owner 6 Nov 2026): not a MASTER-SPEC 7.6 row; an event a data-safety rule keeps from being an entry says why
     "not_offered": {"kinds": ("NOT_OFFERED",), "producer": "IdeaStore._not_offered -> inbox -> facts.from_inbox (INFO, no sound)"},
     "plan_exit_overdue": {"kinds": ("PLAN_EXIT_OVERDUE",),

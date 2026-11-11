@@ -15,6 +15,7 @@ from __future__ import annotations
 from datetime import datetime
 
 from ideas.alerts import service
+from shared.contracts.alert_types import CAPTURE_LOSS
 
 FEED_FIELDS = ("alert_id", "alert_key", "fire_no", "fired_at", "data_as_of", "data_age_s", "data_source", "expires_at",
                "acked", "reports", "severity")
@@ -44,9 +45,11 @@ def annotate(conn, alerts: list[dict], now: datetime) -> list[dict]:
 # T-1270: alert kinds the service raises with no inbox row behind them, listed in the feed so the Desk shows them
 # (MONITORING_FAILED: the monitor pass, subject monitor:desk; T-1335 LIQUIDITY_WORSENED: the
 # liquidity watch, on the position; T-1041 ENTRY_DETECTED: a link entered; T-2126 SERVICE_DOWN: the
-# watchdog's service incidents, alerts/ops_facts.py, with their compact ``service`` block). Read-only; firing is unchanged.
+# watchdog's service incidents, alerts/ops_facts.py, with their compact ``service`` block; T-3190 CAPTURE_LOSS: a session's
+# lost live data, producer capture_check, with its compact ``capture`` block and never a ``service`` one, so no Restart).
+# Read-only; firing is unchanged.
 # T-3092: an idea's notification has its row here too: its inbox card (pending or held) is a queue row, not a feed row.
-SERVICE_ONLY_PRODUCERS = (service.MONITOR, "LIQUIDITY_WATCH", service.LINKS, "watchdog")
+SERVICE_ONLY_PRODUCERS = (service.MONITOR, "LIQUIDITY_WATCH", service.LINKS, "watchdog", "capture_check")
 SERVICE_ONLY_KINDS = (service.READY_TO_TAKE, *service.ENTRY_KINDS)
 SERVICE_ONLY_READ = 500   # T-3092: every open alert of a busy day, not capped to hide ideas (the service's own bound)
 
@@ -67,6 +70,9 @@ def service_only(conn, now: datetime, skip: set[str] | None = None) -> list[dict
         if view.get("producer") == "watchdog":   # T-2126: what failed, restarted or not, the Restart button offer
             from ideas.alerts import ops_facts
             rows[-1]["service"] = ops_facts.feed_view(view.get("detail") or {})
+        elif view["kind"] == CAPTURE_LOSS:   # T-3190: which symbols, how many minutes, repairable tonight
+            from ideas.alerts import ops_facts
+            rows[-1]["capture"] = ops_facts.capture_view(view.get("detail") or {})
     return rows
 
 

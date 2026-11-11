@@ -101,3 +101,16 @@ test('T-2132 the system tier (SERVICE_DOWN) is a CRITICAL effect with siren and 
     event_at: new Date(NOW - 5000).toISOString()};
   assert.deepEqual(fx.classify({now: NOW, alerts: [a], active: []}), []);
 });
+
+test('T-3190 the data tier (CAPTURE_LOSS) has its own effect: watch (warn), one soft sound, no banner, never the siren', () => {
+  const DATA = events(/^ {2}data:/m);
+  assert.deepEqual(DATA, ['CAPTURE_LOSS']);   // old yaml: no data tier (a capture loss was a SERVICE_DOWN)
+  for (const t of DATA) {
+    const e = fx.CONFIG.events[fx.CONFIG.alert_types[t]];
+    assert.ok(e, `${t} -> an alerts-fx effect`);
+    assert.deepEqual([e.severity, e.banner, e.sound], ['warn', false, 'consider'], t);
+  }
+  const a = {event_id: 'E-CAP', event_type: 'CAPTURE_LOSS', category: 'DATA', title: 'SIMULATED data lost',
+    event_at: new Date(NOW - 5000).toISOString()};
+  assert.deepEqual(fx.classify({now: NOW, alerts: [a], active: []}), []);
+});
