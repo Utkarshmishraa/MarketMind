@@ -37,6 +37,9 @@ class Recorder(Protocol):
     def alerted(self, session: date) -> int:
         """How many lane alerts ``session`` already holds (the short list's count, T-3291)."""
 
+    def alerted_family(self, session: date, family: str) -> int:
+        """How many lane alerts of one family ``session`` holds (a scenario's risk budget, MM-MVP-014)."""
+
 
 @dataclass
 class LaneDeps:
