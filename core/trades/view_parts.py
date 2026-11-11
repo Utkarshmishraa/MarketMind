@@ -9,7 +9,7 @@ from datetime import date, timedelta
 from typing import Any
 
 from shared.contracts.session_date import IST
-from trades import view_lines
+from trades import view_file, view_lines
 from trades.personal_rules import _num, _parse
 
 # the verdict's reason -> the open row's one status word (personal_rules.verdict_for)
@@ -74,7 +74,11 @@ def open_row(item: dict) -> dict:
             "opened_at": item.get("opened_at"), "carried": bool(item.get("carried")), "word": word,
             # owner 9 Nov 2026: one line each, its sentence behind the ?
             "keep": view_lines.keep(item), "alert": view_lines.latest_alert(item), "gift": view_lines.gift_leg(item),
-            "help": verdict.get("headline") or (risk.get("text") if stop is None else None)}
+            "help": verdict.get("headline") or (risk.get("text") if stop is None else None),
+            # owner 11 Nov 2026: the old card's money at the stop, chips, booked lots and the trade file's cards
+            "risk": view_file.risk(item), "chips": view_file.chips(item), "booked": view_file.booked(item),
+            "estimate": view_file.estimate(item), "rules_broken": len(verdict.get("rules_broken") or []),
+            "file": view_file.file_facts(item)}
 
 
 def closed_row(item: dict) -> dict:
@@ -91,7 +95,11 @@ def closed_row(item: dict) -> dict:
             "r": _num(item.get("r_net")) if _num(item.get("r_net")) is not None else _num(item.get("r_multiple")),
             "entry_at": item.get("entry_at"), "exit_at": item.get("exit_at"), "day": _ist_day(item.get("exit_at")),
             "word": word,
-            "help": None if net is not None else (item.get("net_since_entry_reason") or "Its fills were not read.")}
+            "help": None if net is not None else (item.get("net_since_entry_reason") or "Its fills were not read."),
+            # owner 11 Nov 2026: the old list's Rule broken and No stop chips count these
+            "broken": [c.get("label") or c.get("id") for c in ((item.get("review") or {}).get("checks") or [])
+                       if isinstance(c, dict) and c.get("status") == "BROKEN"],
+            "no_stop": item.get("outcome") == "NO_STOP_RECORDED" or (item.get("stop") is None and "outcome" in item)}
 
 
 def week_start(session: str) -> date:
