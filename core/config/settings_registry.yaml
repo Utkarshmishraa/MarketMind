@@ -8892,6 +8892,10 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/desk_view.py, class: OPERATIONS, names: ["INFO_ALERTS_MAX", "WHY_MAX"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: core/ideas/desk_view_days.py, class: OPERATIONS, names: ["DAYS_KEPT", "REVIEW_TODAY_SECONDS"],
+     reason: "T-3293: how many replayed runs and reviewed sessions the Desk keeps in memory, and how often the session in hand is read again: plumbing with no trading value"}
+  - {file: core/ideas/desk_view_facts.py, class: DISPLAY, names: ["IDEA_LINES_MAX", "LINES_MAX"],
+     reason: "owner 11 Nov 2026: how many short lines a Desk row card shows (the rest are in its case cards): no trading value"}
   - {file: core/ideas/desk_view_router.py, class: OPERATIONS, names: ["COALESCE_SECONDS", "DESK_LEASE_SECONDS", "IDEAS_KEPT"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/idea_detail.py, class: OPERATIONS, names: ["EVENTS_MAX"],
@@ -9146,6 +9150,8 @@ code_constants:
      reason: "owner 9 Nov 2026 (Trades rebuild): the statistics of your own results: the fewest trades a figure needs before it is shown (20 overall, 5 a side) and the bootstrap resamples and fixed seed of its interval; no trading value"}
   - {file: core/trades/trades_view.py, class: OPERATIONS, names: ["MIN_GAP_SECONDS", "STALE_SECONDS"],
      reason: "owner 8 Nov 2026 (Trades rebuild): how often the Trades view is rebuilt (at most once a second) and when a served view asks for a rebuild: plumbing with no trading value"}
+  - {file: core/trades/view_file.py, class: DISPLAY, names: ["EVENTS_KEPT", "NEAR_EXPIRY_SESSIONS"],
+     reason: "owner 11 Nov 2026: how many events an open trade file lists and from how many sessions before expiry its card shows an expiry chip (the old card's rule): display only, no trading value"}
   - {file: core/trades/view_parts.py, class: DISPLAY, names: ["CLOSED_DAYS"],
      reason: "how many calendar days of closed trades the Trades list shows (30, as the page did): no trading value"}
   - {file: core/trades/analytics_router.py, class: OPERATIONS, names: ["REFRESH_SECONDS"],
