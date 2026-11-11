@@ -3,8 +3,8 @@ flashes; independent dimensions, no double counting.
 
 The indicators the ideas service already computes (one maths: shared/contracts/indicators.py, the Black-Scholes helpers
 of ideas/ideas/options.py, the quote judge of ideas/ideas/liquidity.py, India VIX of ideas/ideas/vix_context.py) are
-organised into independent GROUPS by config/confirmation.yaml (price structure, trend, momentum, volatility,
-participation, derivatives, execution quality). Each indicator belongs to exactly one group (the config is refused
+organised into independent GROUPS by config/confirmation.yaml (direction, volatility, derivatives, execution quality;
+T-2763, owner 12 Nov 2026: price structure, trend, momentum and participation are one direction check, one vote). Each indicator belongs to exactly one group (the config is refused
 otherwise) and votes +1 (for the card), -1 (against it), 0 (neutral) or has no data / stale data. A group casts ONE
 vote however many of its indicators agree:
 
@@ -20,7 +20,7 @@ conditions support the trade at all.
 
 The block is stamped on every NEW entry event at signal time (IdeasService._commit -> stamp, event.detail[KEY]), so
 outcome_records / performance read it with the idea. It changes no lane by itself: only a group in
-``watch_on_contradiction`` (the trend) that CONTRADICTS writes ``watch`` ("Contradicted by trend now: ..."), which
+``watch_on_contradiction`` (the direction) that CONTRADICTS writes ``watch`` ("Contradicted by direction now: ..."), which
 desk_action.readiness_reason shows as the card's watch reason; unreadable rules write ``watch`` too (fails closed).
 Pure: the caller passes the bars, the quote, the clock instant and the settings. Every threshold is UNCALIBRATED."""
 from __future__ import annotations
@@ -657,7 +657,7 @@ def build(inp: Inputs, cfg: dict, trigger: str = "") -> dict:
 
 
 def summary(block: dict, n: int) -> str:
-    """'3 of 7 groups confirm (Trend, Momentum, Execution quality); contradicts: Price structure; no data: Derivatives'."""
+    """'2 of 4 groups confirm (Direction, Execution quality); contradicts: Volatility; no data or stale: Derivatives'."""
     parts = [f"{len(block['confirms'])} of {n} groups confirm"
              + (f" ({', '.join(block['confirms'])})" if block["confirms"] else "")]
     if block["contradicts"]:
@@ -671,11 +671,11 @@ def summary(block: dict, n: int) -> str:
 def unreadable(why: str) -> dict:
     """The block when the rules could not be read: the card is held (fails closed)."""
     return {"version": VERSION, "unreadable": why, "groups": {},
-            "watch": f"Not ready: the trend check could not be done ({why})"}
+            "watch": f"Not ready: the direction check could not be done ({why})"}
 
 
 def watch_reason(detail: dict | None) -> str | None:
-    """The stored block's watch reason (trend contradicts, or rules unreadable at signal time), else None."""
+    """The stored block's watch reason (direction contradicts, or rules unreadable at signal time), else None."""
     block = (detail or {}).get(KEY) if isinstance(detail, dict) else None
     return str(block["watch"]) if isinstance(block, dict) and block.get("watch") else None
 

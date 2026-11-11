@@ -1,7 +1,7 @@
 'use client';
 // T-394.3 global critical alerts (a safety feature). One hook per MIA tab:
-//   - reads the tab's ONE /monitor answer (T-2592, hooks/query-core readMonitor: the compact view=alerts, view=desk while
-//     the Desk is drawn; the same request the page's own poll makes: one leader tab of
+//   - reads the tab's ONE /monitor answer (T-2592, hooks/query-core readMonitor: the compact view=alerts; the same
+//     request the page's own poll makes: one leader tab of
 //     the browser fetches it, ETag 304s; every 15 s, at the safety interval while the event stream is open). A hidden tab never polls
 //     while push works: the stream's monitor_changed event wakes the tab that owns sound (review must-fix 3); only while the
 //     stream is down does that hidden owner tab keep polling;
@@ -39,8 +39,7 @@ const coalesceMs = () => (Number.isFinite(Number(fx.CONFIG.sound.coalesce_ms)) ?
 // shared with the other tabs inside a poll period (an acknowledgement event drops the kept acks at once)
 const readOrNull = (url, periodMs) => getJson(url, {maxAgeMs: Math.floor(periodMs * 0.8)}).catch(() => null);
 const pushWorks = () => Boolean(getDataHub()?.streamOpen());
-/** T-2592: the tab's one /monitor answer (hooks/query-core readMonitor: view=alerts, or view=desk while the Desk or the
- *  Charts list is drawn; both carry every field the rail reads). A 304 is the kept body itself, so `unchanged` is its
+/** T-2592: the tab's one /monitor answer (hooks/query-core readMonitor: view=alerts). A 304 is the kept body itself, so `unchanged` is its
  *  identity. */
 export async function readAlerts(last, hidden = false) {
   const data = await readMonitor(hidden);

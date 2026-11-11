@@ -831,6 +831,20 @@ jobs:
     max_retries: 0          # one run per strategy per night; the next night tries again
     kite_heavy: true        # CPU work beside the live stack: also deferred inside the live window
 
+  - name: lab_strategies_replay
+    # T-3113: the research strategies S01-S03 (config/research_strategies.yaml; strategy_lab.replay) on the DEVELOPMENT
+    # sessions of the newest user_strategies.night_job.history_sessions (the holdout and embargo never read), from the
+    # stored 1-minute history; each result names its current spec version, each try a trial-ledger row (scope RESEARCH).
+    # UNDERLYING ONLY, gross R, research: never an idea, an alert or an order. Local data only, no Kite call.
+    module: strategy_lab.replay
+    args: ["--night", "{session}"]
+    schedule: {after_close_minutes: 30, hold: night}   # in the after-close chain; refused inside the market-hours blackout
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 2400   # 40 min hard kill
+    max_retries: 0          # the next night runs it again
+    kite_heavy: true        # CPU work beside the live stack: also deferred inside the live window
+
   - name: research_rules
     # T-3231 (owner 8 Nov 2026: every rule discussed must scan the stocks daily in the backtest, and more rules keep being added): each row of
     # backtest/studies/research_rules.yaml (a pre-registered rule naming its study's own detector) over its universe on the DEVELOPMENT sessions

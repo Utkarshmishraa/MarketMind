@@ -122,10 +122,10 @@ def test_confirmation_reads_no_vwap_and_no_relative_volume_for_an_index_from_eit
     at = OPEN + timedelta(minutes=60)
     bars = confirmation.merge_bars([], to_bars(source()), at, cfg["bar_minutes"], cfg["history_bars"])
     block = confirmation.build(confirmation.Inputs(direction=1, at=at, bars=bars, prev=None, kind="OPTION"), cfg)
-    readings = block["groups"]["participation"]["indicators"]
+    readings = block["groups"]["direction"]["indicators"]
     assert readings["vwap_side"]["state"] == confirmation.NO_DATA   # old code: an "ok" reading on the future's volume
     assert readings["relative_volume"]["state"] == confirmation.NO_DATA
-    assert block["groups"]["participation"]["verdict"] == confirmation.NO_DATA
+    assert any(m.startswith("Direction: VWAP") for m in block["missing"])   # named, never judged on a volume it lacks
 
 
 def test_a_test_a_day_replay_of_a_recorded_index_day_reads_no_volume(monkeypatch):

@@ -1,8 +1,8 @@
 """The paper trial ideas no live pass will advance again, made terminal with an honest reason (T-1113, T-1886, T-2694).
 
 A trial idea (paper_trials.PAPER_FAMILIES: the forward paper trials and the 44 EMA paper ideas) is followed in the session
-that opened it only. Every other idea ends through its own rules: equity and options-lane ideas walk their own stored
-levels (IdeaStore.own_levels_open), so nothing here touches them.
+that opened it only. Every other idea ends through its own rules: every other open stock or option idea of an earlier
+session walks its own stored levels (IdeaStore.own_levels_open, T-3221 / T-3223), so nothing here touches them.
 """
 from __future__ import annotations
 

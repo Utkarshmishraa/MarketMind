@@ -11,8 +11,7 @@ from datetime import date, timedelta
 
 import shared.session
 
-from ideas.tests.test_t1491_own_stored_levels import (HAL_DAY, TODAY, _Pass, _bar, _daily, _equity, _option,
-                                                      _stored)
+from ideas.tests.test_t1491_own_stored_levels import HAL_DAY, TODAY, _Pass, _bar, _daily, _equity, _stored
 from ideas.tests.test_t2014_side_cap_and_direction import _config, _screen
 
 
@@ -74,13 +73,11 @@ def test_an_old_stock_idea_reaches_its_stored_stop_before_the_time_limit(tmp_pat
     assert row["events"][-1]["price"] == 95.0 and row["events"][-1]["at"].startswith(sessions[3].isoformat())
 
 
-def test_todays_stock_ideas_and_unmarked_option_ideas_stay_with_their_own_pass(tmp_path, monkeypatch):
+def test_todays_stock_ideas_stay_with_their_own_pass(tmp_path, monkeypatch):
     run = _Pass(tmp_path, monkeypatch, {})
     _config(monkeypatch)
     today = _equity(session=TODAY)                      # the live re-derivation still owns today's ideas
-    option = _option()                                  # carried option ideas keep their own lane (T-1887)
-    for idea in (today, option):
-        _store_on_its_day(run.service.store, idea)
+    _store_on_its_day(run.service.store, today)         # (carried option ideas: test_t3223_stale_option_ideas.py)
     store = run.service.store
 
     assert store.own_levels_open(before=TODAY) == []

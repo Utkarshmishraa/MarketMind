@@ -1,7 +1,7 @@
 'use client';
 // T-1607: the ONE writer of the browser tab's title. Three layers, the first set wins: the hidden-tab "(!)" flash of a
 // CRITICAL alert (useGlobalAlerts, the tab that owns sound), a page's own title (the React Desk: "(N) Desk · MarketMind"
-// with its CRITICAL count, desk-model.js composeTitle), then the page name (the shell, model.js tabTitle). Before, the shell
+// with its count of ideas to act on, components/desk/DeskView.jsx), then the page name (the shell, model.js tabTitle). Before, the shell
 // saved and restored document.title around the flash, so a page that wrote its title meanwhile was overwritten. No storage.
 const st = {base: 'MarketMind', page: null, flash: null};
 

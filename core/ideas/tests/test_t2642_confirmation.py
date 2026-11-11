@@ -1,8 +1,9 @@
 """T-2642 (owner mandate Part 4.1-4.2: no alert just because one indicator flashes; independent dimensions, no double
 counting). Every new entry card carries a confirmation block: its entry trigger, ONE verdict per independent indicator
 group (config/confirmation.yaml), the contradictions and the missing / stale data, stored with the idea at signal time
-so outcome_records / performance read it. It does not change Ready to take by itself; only a trend that contradicts the
-card (or confirmation rules that cannot be read: fails closed) makes it Watch only, "Contradicted by trend now".
+so outcome_records / performance read it. It does not change Ready to take by itself; only a direction that contradicts the
+card (or confirmation rules that cannot be read: fails closed) makes it Watch only, "Contradicted by direction now"
+(T-2763, owner 12 Nov 2026: price structure, trend, momentum and participation are ONE direction group, one vote).
 
 Every bar, quote, VIX figure and idea here is SIMULATED on a fixed clock (5 Oct 2026, 10:05 IST); no Kite, no network,
 no orders. Each test fails on the code before the change (there was no grouping, no block and no trend watch reason)."""
@@ -69,26 +70,27 @@ def cfg() -> dict:
 
 
 # ── grouping ───────────────────────────────────────────────────────────────────────────────────────────────────────
-def test_the_indicators_are_organised_into_the_seven_independent_groups(cfg):
-    assert list(cfg["groups"]) == ["price_structure", "trend", "momentum", "volatility", "participation",
-                                   "derivatives", "execution"]
-    assert cfg["groups"]["price_structure"]["indicators"] == ["orb", "prev_day_levels", "swing_structure", "retest"]
-    assert cfg["groups"]["trend"]["indicators"] == ["ema_alignment", "ema_slope", "supertrend", "adx"]
-    assert cfg["groups"]["momentum"]["indicators"] == ["rsi", "roc"]
+def test_the_indicators_are_organised_into_four_independent_groups_one_of_them_the_direction(cfg):
+    # T-2763 (owner 12 Nov 2026; old code: seven groups, four of them reading the one direction of the move)
+    assert list(cfg["groups"]) == ["direction", "volatility", "derivatives", "execution"]
+    assert cfg["groups"]["direction"]["indicators"] == ["orb", "prev_day_levels", "swing_structure", "retest",
+                                                        "ema_alignment", "ema_slope", "supertrend", "adx", "rsi", "roc",
+                                                        "vwap_side", "relative_volume", "breadth"]
+    assert cfg["groups"]["direction"]["qualifiers"] == ["adx"]
     every = [k for g in cfg["groups"].values() for k in g["indicators"]]
     assert sorted(every) == sorted(cf.INDICATORS) and len(every) == len(set(every))   # each in exactly one group
-    assert cfg["watch_on_contradiction"] == ["trend"]
+    assert cfg["watch_on_contradiction"] == ["direction"]
 
 
 def test_a_config_that_puts_one_indicator_in_two_groups_is_refused():
     import yaml
     raw = yaml.safe_load(cf.CONFIG_PATH.read_text(encoding="utf-8"))
     twice = copy.deepcopy(raw)
-    twice["groups"]["momentum"]["indicators"].append("ema_slope")   # trend already counts it
-    with pytest.raises(ValueError, match="ema_slope is in both trend and momentum"):
+    twice["groups"]["volatility"]["indicators"].append("ema_slope")   # the direction already counts it
+    with pytest.raises(ValueError, match="ema_slope is in both direction and volatility"):
         cf.parse_settings(twice)
     unknown = copy.deepcopy(raw)
-    unknown["groups"]["trend"]["indicators"].append("macd_flash")
+    unknown["groups"]["direction"]["indicators"].append("macd_flash")
     with pytest.raises(ValueError, match="unknown indicator"):
         cf.parse_settings(unknown)
     assert cf.parse_settings({**raw, "enabled": False}) is None
@@ -113,35 +115,46 @@ def test_a_group_counts_once_however_many_of_its_indicators_agree():
 
 def test_the_block_counts_groups_not_indicators(cfg):
     block = cf.build(inputs(1), cfg, "Entry trigger: activated at 24 on the 10:05 bar (staged breakout)")
-    trend = block["groups"]["trend"]
-    assert trend["verdict"] == cf.CONFIRMS
-    agreeing = [k for k, r in trend["indicators"].items() if r["vote"] == 1 and k != "adx"]
-    assert len(agreeing) >= 2                       # several trend readings agree ...
-    assert block["confirms"].count("Trend") == 1    # ... and the trend is still one confirming group
-    assert block["summary"].startswith(f"{len(block['confirms'])} of 7 groups confirm")
+    direction = block["groups"]["direction"]
+    assert direction["verdict"] == cf.CONFIRMS
+    agreeing = [k for k, r in direction["indicators"].items() if r["vote"] == 1 and k != "adx"]
+    assert len(agreeing) >= 2                           # several direction readings agree ...
+    assert block["confirms"].count("Direction") == 1    # ... and the direction is still one confirming group
+    assert block["summary"].startswith(f"{len(block['confirms'])} of 4 groups confirm")
     assert block["entry_trigger"].startswith("Entry trigger: activated at 24")
     assert "watch" not in block                     # a bullish card on a rising trend is not held
 
 
-# ── the trend contradiction watch reason ───────────────────────────────────────────────────────────────────────────
-def test_a_trend_that_contradicts_the_card_makes_it_watch_only(cfg):
+# ── the direction contradiction watch reason ───────────────────────────────────────────────────────────────────────────
+def test_a_direction_that_contradicts_the_card_makes_it_watch_only(cfg):
     put = {**OPTION, "option_type": "PE", "tradingsymbol": "SIM26OCT1000PE"}
-    block = cf.build(inputs(-1, contract=put), cfg)   # a bearish card while the trend rises
-    assert block["groups"]["trend"]["verdict"] == cf.CONTRADICTS
-    assert "Trend" in block["contradicts"]
-    assert block["watch"].startswith("Contradicted by trend now: ")
+    block = cf.build(inputs(-1, contract=put), cfg)   # a bearish card while the market rises
+    assert block["groups"]["direction"]["verdict"] == cf.CONTRADICTS
+    assert "Direction" in block["contradicts"]
+    assert block["watch"].startswith("Contradicted by direction now: ")
     card = take_card(payload__detail={**take_card()["payload"]["detail"], cf.KEY: block})
     assert desk_action.verdict(take_card(), "items", advisory=True)["desk_action"] == desk_action.TAKE   # baseline
     out = desk_action.verdict(card, "items", advisory=True)
     assert out["desk_action"] == desk_action.WATCH
     assert out["watch_reason"] == block["watch"]
-    assert out["not_actionable"] == "Contradicted by trend now"
+    assert out["not_actionable"] == "Contradicted by direction now"
+
+
+def test_a_trend_alone_against_the_card_no_longer_holds_it_when_the_direction_agrees(cfg):
+    """T-2763: old code held the card when the trend group contradicted, although price structure, momentum and
+    participation (the same direction, counted apart) were for it. Now the direction readings cast one vote."""
+    group = cfg["groups"]["direction"]
+    raw = {k: _r(1) for k in ("orb", "prev_day_levels", "swing_structure", "retest", "rsi", "roc", "vwap_side")}
+    raw.update({k: _r(-1) for k in ("ema_alignment", "ema_slope", "supertrend")}, adx=_r(1))
+    assert set(raw) <= set(group["indicators"])
+    assert cf.group_verdict(raw, group["qualifiers"])[0] == cf.CONFIRMS
+    assert "trend" not in cfg["groups"] and cfg["watch_on_contradiction"] == ["direction"]
 
 
 def test_another_group_contradicting_is_information_only(cfg):
     block = cf.build(inputs(1), cfg)
-    block["groups"]["momentum"]["verdict"] = cf.CONTRADICTS   # momentum against: shown, never a hold by itself
-    block["contradicts"] = ["Momentum"]
+    block["groups"]["volatility"]["verdict"] = cf.CONTRADICTS   # volatility against: shown, never a hold by itself
+    block["contradicts"] = ["Volatility"]
     card = take_card(payload__detail={**take_card()["payload"]["detail"], cf.KEY: block})
     assert desk_action.verdict(card, "items", advisory=True)["desk_action"] == desk_action.TAKE
 
@@ -150,26 +163,25 @@ def test_unreadable_rules_hold_every_new_entry(store, monkeypatch):  # noqa: F81
     idea = make_idea("sim-unread", "SIM26OCT1000CE", 9901, "10:05")
     assert cf.stamp([idea], set(), None, lambda i, e: None, "config/confirmation.yaml could not be read (OSError)") == 1
     block = idea.events[0].detail[cf.KEY]
-    assert block["watch"].startswith("Not ready: the trend check could not be done")
+    assert block["watch"].startswith("Not ready: the direction check could not be done")
     card = take_card(payload__detail={**take_card()["payload"]["detail"], cf.KEY: block})
     assert desk_action.verdict(card, "items", advisory=True)["desk_action"] == desk_action.WATCH
     # a failing check of one card holds that card, the pass goes on
     other = make_idea("sim-fail", "SIM26OCT1000CE", 9902, "10:05")
     cf.stamp([other], set(), cf.settings(), lambda i, e: 1 / 0)
-    assert other.events[0].detail[cf.KEY]["watch"] == "Not ready: the trend check could not be done (it failed: " \
+    assert other.events[0].detail[cf.KEY]["watch"] == "Not ready: the direction check could not be done (it failed: " \
                                                      "ZeroDivisionError)"
 
 
 # ── missing and stale data are named ───────────────────────────────────────────────────────────────────────────────
 def test_an_index_without_volume_names_vwap_and_relative_volume_as_no_data(cfg):
     block = cf.build(inputs(1, volume=0.0), cfg)
-    part = block["groups"]["participation"]
+    part = block["groups"]["direction"]
     assert part["indicators"]["vwap_side"]["state"] == cf.NO_DATA
     assert "no traded volume" in part["indicators"]["vwap_side"]["text"]
     assert part["indicators"]["breadth"]["text"] == "market breadth is not recorded at signal time"
-    assert part["verdict"] == cf.NO_DATA
-    assert any(m.startswith("Participation: VWAP (no traded volume") for m in block["missing"])
-    assert "no data or stale: " in block["summary"] and "Participation" in block["summary"]
+    assert part["verdict"] == cf.CONFIRMS   # the price readings still judge the direction
+    assert any(m.startswith("Direction: VWAP (no traded volume") for m in block["missing"])
 
 
 def test_no_live_quote_and_a_stale_quote_are_labelled(cfg):
@@ -188,10 +200,9 @@ def test_no_live_quote_and_a_stale_quote_are_labelled(cfg):
 def test_old_bars_make_the_bar_groups_stale_never_judged(cfg):
     late = AT + timedelta(minutes=30)   # the last bar closed 10:05, the signal is 10:35
     block = cf.build(inputs(1, at=late), cfg)
-    for name in ("price_structure", "trend", "momentum", "participation"):
-        assert block["groups"][name]["verdict"] == cf.STALE, name
+    assert block["groups"]["direction"]["verdict"] == cf.STALE
     assert any("the last bar closed 10:05, 30 min before the signal" in s for s in block["stale"])
-    assert "watch" not in block   # stale is information: only a contradicting trend holds
+    assert "watch" not in block   # stale is information: only a contradicting direction holds
 
 
 def test_a_stock_card_has_no_derivatives_data(cfg):
@@ -217,9 +228,9 @@ def test_the_block_is_stored_with_the_entry_and_read_by_the_outcome_records(stor
     stored = store.ideas(limit=5, idea_ids=["sim-conf"], events="full")[0]
     entry = next(e for e in stored["events"] if e["type"] == "IDEA")
     block = entry["detail"][cf.KEY]
-    assert block["version"] == cf.VERSION and block["groups"]["trend"]["verdict"] == cf.CONFIRMS
+    assert block["version"] == cf.VERSION and block["groups"]["direction"]["verdict"] == cf.CONFIRMS
     checks = outcome_records.confirmations(entry)
-    assert checks["group:trend"]["passed"] is True
+    assert checks["group:direction"]["passed"] is True
     assert all(not k.startswith("group:") or block["groups"][k[6:]]["verdict"] in (cf.CONFIRMS, cf.CONTRADICTS, cf.MIXED)
                for k in checks)   # no data / stale groups are not measured as a pass or a fail
     # a known event (already stored) is never stamped again
@@ -254,7 +265,7 @@ def test_the_live_pass_stamps_from_the_bars_it_already_holds(monkeypatch):
     IdeasService._stamp_confirmation(fake, [idea], set(), AT, {"options": {"risk_free_rate": 0.0552}, "staged": {}})
     block = idea.events[0].detail[cf.KEY]
     assert "unreadable" not in block and "watch" not in block
-    assert block["groups"]["trend"]["verdict"] == cf.CONFIRMS
+    assert block["groups"]["direction"]["verdict"] == cf.CONFIRMS
     assert block["groups"]["execution"]["verdict"] == cf.CONFIRMS, block["groups"]["execution"]   # fresh quote judged
     assert block["groups"]["volatility"]["indicators"]["vix_regime"]["text"] == "India VIX not read (OSError)"
     assert (4242, "5m") in asked and (4242, "1m") in asked

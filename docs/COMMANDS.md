@@ -185,6 +185,16 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=
 # Switch one scenario on or off (MVP 029, staged): set `enabled: true|false` on its entry under option_lane.scenarios.entries of core/config/ideas.yaml (no code change), commit, gate, `scripts/mm.ps1 deploy <sha>` after 15:45 (an app deploy; the hotfix lane refuses core/config; the collector, its own project, is never touched). System › Strategies shows each switch, maturity, version and settings hash. Test: ideas/tests/test_mvp_029_staged_enablement.py
 ```
 
+## Stale open ideas: dry run (T-3223)
+
+```powershell
+# The open option ideas of earlier sessions the slow pass walks on their own stored levels, and the end each will get
+# (plan exit, held plan, or a contract past expiry no bar read can reach). Reads the database only; --all adds stock ideas:
+docker exec marketmind-prod-ideas sh -c "cd /opt/mia && python -m ideas.ideas.stale_open_ideas"
+# Tests:
+wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider ideas/tests/test_t3223_stale_option_ideas.py ideas/tests/test_t3221_stale_stock_ideas.py'
+```
+
 ## The confidence label (T-3200)
 
 ```powershell

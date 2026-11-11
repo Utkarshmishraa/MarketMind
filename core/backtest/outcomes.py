@@ -67,10 +67,14 @@ STOP, MARKET = "STOP", "MARKET"   # T-2496 entry orders (rules["entry_order"])
 # It fills at the open of the next bar of the same IST day, never better than the trigger (a market buy after a
 # trigger that pulled back is not credited the lower price).
 STOP_NEXT_OPEN = "STOP_NEXT_OPEN"
+# T-2802: the fill basis of a multi-day card on its session's last bar (the paper side: ideas.ideas.lifecycle
+# OVERNIGHT_GAP_BASIS, the same word; backtest/tests/test_t2802_overnight_gap_entry.py keeps the two equal)
+OVERNIGHT_GAP_OPEN = "OVERNIGHT_GAP_OPEN"
 ENTRY_ORDERS = (STOP, MARKET, STOP_NEXT_OPEN)
 
 
-def entry_fill(trigger: float, bars: list, entry_at: datetime, interval: timedelta, order: str):
+def entry_fill(trigger: float, bars: list, entry_at: datetime, interval: timedelta, order: str,
+               next_open: bool = False):
     """T-2496: (fill price, the bar the fill happened in, fill_basis) of a long-premium entry, or None when no bar
     can fill it. ``bars`` sorted by time.
 
@@ -82,7 +86,10 @@ def entry_fill(trigger: float, bars: list, entry_at: datetime, interval: timedel
     or after it on the same IST day (NEXT_BAR_OPEN); none = no fill.
     STOP_NEXT_OPEN (T-2735): the buy-stop activated by ``entry_at``; the trader acts on the card after that bar closed,
     so the fill is the next same-day bar's open (NEXT_BAR_OPEN), or the trigger when that open is below it
-    (TRIGGER_FLOOR, conservative); no such bar = no fill."""
+    (TRIGGER_FLOOR, conservative); no such bar = no fill.
+    ``next_open`` (T-2802, owner 12 Nov 2026: a multi-day idea, lifecycle.fills_next_open): a MARKET order with no bar
+    left in its session fills at the open of the next session's first bar (OVERNIGHT_GAP_OPEN, an overnight gap entry);
+    a gap in the data (that bar is not of the next session) is still no fill."""
     if order == STOP:
         act = next((b for b in bars if b.ts < entry_at <= b.ts + interval), None)
         if act is not None and act.open >= trigger:
@@ -90,6 +97,11 @@ def entry_fill(trigger: float, bars: list, entry_at: datetime, interval: timedel
         return trigger, act, "TRIGGER"
     from shared.contracts.session_date import ist_today
     nxt = next((b for b in bars if b.ts >= entry_at), None)
+    if nxt is not None and next_open and order == MARKET and ist_today(nxt.ts) != ist_today(entry_at):
+        import shared.session
+        if ist_today(nxt.ts) == shared.session.next_session(ist_today(entry_at)):
+            return nxt.open, nxt, OVERNIGHT_GAP_OPEN
+        return None
     if nxt is None or ist_today(nxt.ts) != ist_today(entry_at):
         return None
     if order == STOP_NEXT_OPEN and nxt.open < trigger:
@@ -126,7 +138,7 @@ def label_option_trade(entry: float, stop: float, targets: list[float], lot_size
     planned, order = entry, (rules or {}).get("entry_order")
     fill_bar, fill_basis = None, None
     if order in ENTRY_ORDERS:
-        filled = entry_fill(entry, ordered, entry_at, interval, order)
+        filled = entry_fill(entry, ordered, entry_at, interval, order, bool((rules or {}).get("next_open")))
         if filled is None:
             return {**_empty(entry, stop, "no bar to fill the entry order after the signal on its day"),
                     "planned_entry": planned, "fill_basis": None}
@@ -188,8 +200,9 @@ def label_option_trade(entry: float, stop: float, targets: list[float], lot_size
     gross = (exit_price - entry) * qty
     import option_charges
     from shared.contracts.session_date import ist_today
-    # T-1157: price the trade with the fee schedule valid on its IST trade date (or a labelled current-fee scenario)
-    dated, schedule = option_charges.schedule_for(costs, ist_today(entry_at))
+    # T-1157: price the trade with the fee schedule valid on its IST trade date (or a labelled current-fee scenario);
+    # T-3145: the sale's STT at the rate of the sale's own date
+    dated, schedule = option_charges.schedule_for_trade(costs, ist_today(entry_at), ist_today(at or window[-1].ts))
     cost = costs_for(entry, exit_price, lot_size, lots, dated, (rules or {}).get("spread"),
                      (rules or {}).get("exchange"), (rules or {}).get("symbol"), at_entry=entry_at, at_exit=at)
     cost["fee_schedule"] = schedule
@@ -219,7 +232,7 @@ def label_walked_exit(entry: float, stop: float, t1: float | None, exit_price: f
     from shared.contracts.session_date import ist_today
     risk = entry - stop
     qty = int(lot_size) * int(lots)
-    dated, schedule = option_charges.schedule_for(costs, ist_today(entry_at))
+    dated, schedule = option_charges.schedule_for_trade(costs, ist_today(entry_at), ist_today(exit_at))   # T-3145
     cost = costs_for(entry, exit_price, lot_size, lots, dated, (rules or {}).get("spread"),
                      (rules or {}).get("exchange"), (rules or {}).get("symbol"), at_entry=entry_at, at_exit=exit_at)
     cost["fee_schedule"] = schedule

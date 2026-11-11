@@ -1,6 +1,6 @@
 'use client';
 // T-1269: the shell publishes its ETag-backed /monitor answer and acknowledgement state. T-2592: that answer is the tab's
-// one /monitor read (view=alerts, or view=desk on a Desk tab; hooks/query-core DATASETS.monitor is the same request).
+// one /monitor read (view=alerts; hooks/query-core DATASETS.monitor is the same request).
 // Shape: {data, error, at} plus {acks} = {acks: [{key, acked}]} for the alert keys the shell looked up.
 import {useSyncExternalStore} from 'react';
 

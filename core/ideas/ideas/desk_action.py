@@ -490,7 +490,7 @@ def readiness_reason(item: dict) -> tuple[str, str] | None:
     market = detail.get(market_now.KEY)
     if isinstance(market, dict) and market.get("held"):
         return str(market.get("label") or "Against the market now"), "against_market"
-    from ideas.ideas.confirmation import watch_reason   # T-2642: the trend group contradicts (or was not checked)
+    from ideas.ideas.confirmation import watch_reason   # T-2642 / T-2763: the direction group contradicts (or was not checked)
     if (trend := watch_reason(detail)) is not None:
         return trend, "against_trend"
     if now.get("against_day"):   # T-2952: an option card not with the NIFTY day (H4) is never Ready - verified
@@ -549,7 +549,7 @@ def _ran_word(item: dict) -> str:
 NOT_ACTIONABLE = {"target_hit": "Target already hit", "against_market": "Against the market now", "missed": "Missed",
                   "near_exit": "Close to the plan exit", "chased": "Premium already ran",
                   "watch_card": "Watch card - no entry yet", "unreadable": "Not takeable",
-                  "unproven": "Watch only - type not proven", "against_trend": "Contradicted by trend now",
+                  "unproven": "Watch only - type not proven", "against_trend": "Contradicted by direction now",
                   "against_day": "Not with the NIFTY day", "no_backtest_support": "No backtest support"}
 
 
@@ -882,7 +882,7 @@ NOT_READY_WORDS = {
     "against_market": "against the market now", "missed": "missed (arrived late)", "chased": "premium already ran",
     "target_hit": "target already hit",
     "unreadable": "readiness rules unreadable", "unproven": "idea type not proven on paper",
-    "against_trend": "contradicted by trend now", "against_day": "not with the NIFTY day",
+    "against_trend": "contradicted by direction now", "against_day": "not with the NIFTY day",
     "no_backtest_support": "no backtest support (NIFTY BANK since its weekly options ended)",
 }
 

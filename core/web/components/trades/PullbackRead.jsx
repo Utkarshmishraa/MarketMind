@@ -30,7 +30,7 @@ export function factRows(f = {}) {
     ['Volume on the dip', held(f.volume_on_dip, v => `${num(v.ratio_to_prior)} times the candles before (${v.source})`)],
     ['Depth past the line', held(f.depth_under_line, v => `${num(v.atr)} ATR`)],
     ['NIFTY', held(f.nifty, v => `${yesNo(v.trend_same_way, 'trend your way', 'trend not your way')}, ${yesNo(v.above_its_line, 'above', 'below')} its line`)],
-    ['Sector', held(f.sector, () => '')],
+    ['Sector', held(f.sector, v => v.name)],
     ['Day and week', `Day: ${held(f.daily_trend, v => yesNo(v.same_way, 'your way', 'not your way'))}. Week: ${held(f.weekly_trend, v => yesNo(v.same_way, 'your way', 'not your way'))}`],
     ['Futures open interest', held(f.futures_oi, () => '')],
     ['Premium since entry', held(f.premium_change, v => `${change(v.since_entry)}: price ${change(v.price)}, decay ${change(v.decay)}, IV ${change(v.iv)} (${v.basis})`)],

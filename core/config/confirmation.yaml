@@ -4,7 +4,7 @@
 # casts ONE vote (confirms / contradicts / mixed / no data / stale) however many of its indicators agree. The block is
 # stored on every new entry event at signal time (detail.confirmation) and shown on the Desk card.
 # It changes no lane by itself: only a group listed in watch_on_contradiction that CONTRADICTS adds a watch reason
-# ("Contradicted by trend now"); every other verdict is information for the performance matrix (ideas/performance.py)
+# ("Contradicted by direction now"); every other verdict is information for the performance matrix (ideas/performance.py)
 # to measure each group's incremental value. Every threshold below is an UNCALIBRATED house value (no exchange or
 # broker source defines them); the overlap of the indicators on stored bars is measured by
 # `python -m ideas.confirmation_overlap` (local-data/reviews/2026-11-05-indicator-overlap.txt).
@@ -13,23 +13,17 @@ enabled: true
 bar_minutes: 5               # the indicators are judged on completed 5-minute bars of the underlying
 max_bar_age_minutes: 10      # the last completed bar older than this before the signal: the bar groups are STALE
 history_bars: 400            # at most this many completed bars are read (about 5 sessions)
+# T-2763 (owner decision, 12 Nov 2026; the 4 Nov overlap study): price structure, trend, momentum and participation
+# read one dimension, the direction of the move, so they are ONE group with ONE vote. The other groups are independent.
 groups:
-  price_structure:
-    label: Price structure
-    indicators: [orb, prev_day_levels, swing_structure, retest]
-  trend:
-    label: Trend
-    indicators: [ema_alignment, ema_slope, supertrend, adx]
+  direction:
+    label: Direction
+    indicators: [orb, prev_day_levels, swing_structure, retest, ema_alignment, ema_slope, supertrend, adx, rsi, roc,
+                 vwap_side, relative_volume, breadth]
     qualifiers: [adx]        # ADX says how strong a trend is, not its side: a weak ADX turns "confirms" into "mixed"
-  momentum:
-    label: Momentum
-    indicators: [rsi, roc]
   volatility:
     label: Volatility
     indicators: [atr_percentile, bb_width_percentile, vix_regime]
-  participation:
-    label: Participation
-    indicators: [vwap_side, relative_volume, breadth]
   derivatives:
     label: Derivatives
     indicators: [open_interest, implied_volatility, delta, expiry_distance]
@@ -37,7 +31,7 @@ groups:
     label: Execution quality
     indicators: [spread, liquidity, quote_freshness]
 # a group here that CONTRADICTS the card keeps it Watch only (alert-quality, fails closed: unreadable rules hold too)
-watch_on_contradiction: [trend]
+watch_on_contradiction: [direction]
 thresholds:
   orb_minutes: 15            # the opening range: the session's first 15 minutes
   swing_lookback_bars: 36    # swing highs / lows of the last 36 bars (3 hours)

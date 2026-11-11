@@ -36,7 +36,7 @@ import shared.session
 from shared.contracts.strikes import atm_strike
 from shared.contracts.kite_names import format_strike
 from ideas.ideas.equity import DailyContext, daily_contexts
-from ideas.ideas.lifecycle import time_limit_sessions
+from ideas.ideas.lifecycle import fills_next_open, time_limit_sessions
 from shared.contracts.option_facts import bs_price
 from ideas.ideas.options import Contract, choose_contract, premium_levels, same_day_exit_due
 from ideas.ideas.params import load_params
@@ -1198,19 +1198,20 @@ def mirror_bars(bars: list[Bar], pivot: float) -> list[Bar]:
 
 
 def label_equity(side: str, entry: float, stop: float, target: float, quantity: int, bars: list[Bar],
-                 entry_at: datetime, costs: dict, labelling: dict, minutes: int) -> dict:
+                 entry_at: datetime, costs: dict, labelling: dict, minutes: int, next_open: bool = False) -> dict:
     """``label_option_trade`` (same T1/stop/ambiguous-bar rules) for a cash trade, with equity costs. A SELL is
     labelled on mirrored prices; costs use the real prices and the intraday or delivery block by holding period.
 
     T-2645: ``entry`` is the card's price (the trigger bar's close, known when that bar has closed at ``entry_at``);
     the trade fills as a market order at the next bar's open on the same IST day (MARKET, as the option layers since
     T-2496 / T-2735), never at the close the card was computed from. ``entry`` in the result is that fill,
-    ``planned_entry`` the card's price."""
+    ``planned_entry`` the card's price. T-2802 ``next_open`` (a multi-day idea, lifecycle.fills_next_open): a card on
+    the session's last bar fills at the next session's open, fill_basis OVERNIGHT_GAP_OPEN (an intraday idea: no fill)."""
     short = side == "SELL"
     f = (lambda p: 2 * entry - p) if short else (lambda p: p)
     view = mirror_bars(bars, entry) if short else bars
     rules = {"ambiguous_bar_rule": labelling.get("ambiguous_bar_rule", "stop_first"), "bar_interval_minutes": minutes,
-             "entry_order": MARKET}
+             "entry_order": MARKET, "next_open": next_open}
     label = label_option_trade(entry, f(stop), [f(target)], quantity, view, entry_at, {}, rules, lots=1)
     if label["outcome"] == "NO_DATA":
         return {**label, "entry": entry, "planned_entry": entry, "cost_basis": None, "slippage_rupees": None}
@@ -1423,7 +1424,8 @@ def equity_trades(ctx: "Context", symbol: str, regime: Callable[[date], str | No
                 pass
         quantity = max(1, int(notional // idea.entry)) if idea.entry > 0 else 1
         label = label_equity(idea.side, idea.entry, idea.stop, idea.targets[0], quantity, horizon_bars,
-                             idea.entry_at, ctx.costs, ctx.labelling, minutes)
+                             idea.entry_at, ctx.costs, ctx.labelling, minutes,
+                             next_open=fills_next_open("EQUITY", idea.horizon))   # T-2802: the equity layer
         fill = label["entry"]   # T-2645: the next bar's open after the card (planned_entry: the card's price)
         trades.append({"quantity": quantity, "lot_size_basis": "NOTIONAL", "slippage_rupees": label["slippage_rupees"],
                        "risk_rupees": round(abs(fill - idea.stop) * quantity, 2),

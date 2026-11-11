@@ -486,9 +486,12 @@ def build_row(idea: dict, outcome_row: dict | None, store_mode: str, costs_cfg: 
     # T-3132 (finding 5): the same fills and the same one net as the paper ledger, on the session's cost base
     record = _record(journal, entry_ev)
     from ideas.paper_ledger import QUOTED_ENTRY, QUOTED_EXIT, entry_fill, lane_ask_entry
+    from ideas.ideas.lifecycle import OVERNIGHT_GAP_ENTRY   # T-2802: the next open a multi-day last-bar card fills at
+    gap_entry = (idea.get("exit_state") or {}).get(OVERNIGHT_GAP_ENTRY) if isinstance(idea.get("exit_state"), dict) else None
     filled, fill_basis, fill_at = entry_fill({"side": side, "journal": record, "entry": entry,
                                               "entry_at": entry_ev["at"] if entry_ev else None,
-                                              "tradingsymbol": contract.get("tradingsymbol"),
+                                              "tradingsymbol": contract.get("tradingsymbol"), "kind": idea.get("kind"),
+                                              "horizon": idea.get("horizon"), OVERNIGHT_GAP_ENTRY: gap_entry,
                                               "lane_ask": lane_ask_entry({"events": events})}, tape)
     in_quoted = fill_basis in QUOTED_ENTRY
     slippage = (stop_slippage(close_ev, stop, entry, risk, side, lot_size, contract.get("tradingsymbol"), tape,
@@ -524,6 +527,7 @@ def build_row(idea: dict, outcome_row: dict | None, store_mode: str, costs_cfg: 
         "idea_id": idea.get("idea_id"), "symbol": idea.get("symbol"), "tradingsymbol": contract.get("tradingsymbol"),
         "strike": contract.get("strike"), "option_type": contract.get("option_type") or contract.get("instrument_type"),   # T-1062 links
         "kind": idea.get("kind"), "side": side, "family": idea.get("family"), "horizon": idea.get("horizon"),
+        OVERNIGHT_GAP_ENTRY: gap_entry,
         "provenance": provenance(idea, store_mode, stored), "status": idea.get("status"),
         "triggered_at": idea.get("entry_at"), "entry_at": entry_ev["at"] if entry_ev else None,
         "entry": entry, "stop": stop, "targets": targets, "lot_size": _num(lot_size),

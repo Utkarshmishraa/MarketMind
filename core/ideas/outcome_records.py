@@ -220,7 +220,7 @@ def watch_reason(event: dict | None, card: dict | None) -> str | None:
     market = detail.get("market_now")
     if isinstance(market, dict) and market.get("held"):
         return market.get("label") or "market direction against the idea or unknown"
-    conf = detail.get("confirmation")   # T-2642: the trend group contradicted the entry (or was not checked)
+    conf = detail.get("confirmation")   # T-2642 / T-2763: the direction group contradicted the entry (or was not checked)
     if isinstance(conf, dict) and conf.get("watch"):
         return str(conf["watch"])
     intraday = evidence.get("intraday_regime")
