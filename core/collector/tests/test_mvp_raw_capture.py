@@ -535,3 +535,32 @@ def test_the_engine_plans_the_day_from_the_cached_nfo_list(tmp_path):
     empty = RawCapture(tmp_path / "data2", extra_connections=1, per_connection=10)
     engine._plan_raw_capture(empty, date(2026, 11, 5))     # no list on or before that day
     assert empty.conns == [] and "no NFO instrument list" in empty.plan_note
+
+
+def test_the_pool_through_the_real_kite_port_subscribes_full_mode_and_counts_only_held_tokens(tmp_path):
+    from collector.collector import KiteTickerAdapter
+    try:
+        from .test_collector import FakeKT
+    except ImportError:                                                 # pragma: no cover
+        from test_collector import FakeKT
+    FakeKT.instances.clear()
+    clock = Clock(ist(2026, 11, 10, 9, 20).timestamp())
+    raw = RawCapture(tmp_path, extra_connections=1, per_connection=3, clock=clock, rand=lambda: 0.0,
+                     port_factory=lambda: KiteTickerAdapter(credentials=lambda: ("k", "t"), mode="full",
+                                                            ticker_factory=FakeKT))
+    uni = ins.intended_universe(_universe(), DAY)
+    raw.set_plan(DAY, uni, ins.plan(uni, set(), 1, 3))
+    raw.step(clock(), "connected", set())
+    kt = FakeKT.instances[-1]
+    assert kt.args[2] == {"reconnect": False}
+    planned = raw.conns[0].tokens
+    assert raw.coverage(clock())["subscribed"] == 0                 # asked, not yet held: never claimed
+    kt.on_connect(kt, {})
+    assert ("subscribe", planned) in kt.calls and ("mode", "full", planned) in kt.calls
+    raw.step(clock(), "connected", set())
+    assert raw.coverage(clock())["subscribed"] == 3
+    kt.on_ticks(kt, [full_packet(planned[0])])
+    raw.step(clock(), "connected", set())
+    assert raw.coverage(clock())["received"] == 1 and raw.spool.appended == 1
+    raw.step(clock(), "idle", set())
+    assert "close" in kt.calls and raw.coverage(clock())["subscribed"] == 0
