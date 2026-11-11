@@ -140,8 +140,10 @@ def idea_label(item: dict) -> str:
     return plain(f"{word} {name}".strip())
 
 
-def idea_row(item: dict, lane: str) -> dict:
-    """One queue row of the monitor build (an inbox item: an idea alert) as a Desk row."""
+def idea_row(item: dict, lane: str, as_of: Any = None) -> dict:
+    """One queue row of the monitor build (an inbox item: an idea alert) as a Desk row, with the old list card's chips
+    and short lines (ideas/desk_view_facts.py, owner 11 Nov 2026)."""
+    from ideas import desk_view_facts
     pay = _pay(item)
     lv = desk_action.levels_of(item)
     group = _LANE_GROUP.get(desk_action.asset_lane(item), "other")
@@ -153,7 +155,7 @@ def idea_row(item: dict, lane: str) -> dict:
     option = desk_action.kind_of(item) == "OPTION"
     oi, spread = _num(liq.get("oi_lots")), _num(liq.get("spread_pct"))
     numbers = _numbers(("Entry", price(lv["entry"])), ("Stop", price(lv["stop"])), ("T1", price(lv["t1"])),
-                       ("Now", idea_now(item)),
+                       ("Now", idea_now(item)), ("R:R", desk_view_facts.rr(lv)),
                        ("OI", f"{oi:,.0f} lots" if option and oi is not None else None),
                        ("Spread", f"{spread:.1f}%" if option and spread is not None else None))
     why = _first(item.get("why_take"), 2) if ready else _first(item.get("watch_reason")
@@ -161,7 +163,8 @@ def idea_row(item: dict, lane: str) -> dict:
     detail = pay.get("detail") if isinstance(pay.get("detail"), dict) else {}
     row = {"key": f"idea:{item.get('event_id')}", "band": band, "group": group, "label": idea_label(item),
            "status": status, "numbers": numbers, "why": why or None, "at": _time(item),
-           "idea_id": pay.get("idea_id"), "kind": "idea"}
+           "idea_id": pay.get("idea_id"), "kind": "idea",
+           **desk_view_facts.extras(item, group, ready, as_of, plain)}
     if detail.get("my_strategy") or item.get("my_strategy"):
         row["my_strategy"] = True   # the owner's own setup: lib/owner-private.mjs strips it for anyone else
     return row
@@ -306,7 +309,7 @@ def _ideas(result: dict) -> list[dict]:
     if not isinstance(queue, dict):
         raise ValueError("the monitor build has no idea queue")
     # T-3287 (owner 9 Nov 2026): the Desk shows the ideas still to take; an idea you hold ("held") is on Trades
-    rows = [idea_row(i, lane) for lane in desk_action.LANES if lane != "held" for i in queue.get(lane) or []
+    rows = [idea_row(i, lane, result.get("as_of")) for lane in desk_action.LANES if lane != "held" for i in queue.get(lane) or []
             if isinstance(i, dict)]
     rows += [waiting_row(w) for w in result.get("waiting") or [] if isinstance(w, dict)]
     return rows
@@ -341,7 +344,7 @@ def rank(rows: list[dict]) -> list[dict]:
 def build(result: dict | None, meta: dict | None = None, error: str | None = None, watch: dict | None = None) -> dict:
     """The Desk view body from one monitor build ``result`` (or the reason it could not be read) and the Watch band's
     inputs (``watch``, T-3287). Owner 10 Nov 2026: no index line (the header ticker has NIFTY and BANK NIFTY)."""
-    from ideas import desk_view_kpis
+    from ideas import desk_view_facts, desk_view_kpis
     watching, p_watch = _part(_watch, watch)
     if result is None:
         reason = plain(error or "the ideas service did not answer", WHY_MAX)
@@ -354,6 +357,7 @@ def build(result: dict | None, meta: dict | None = None, error: str | None = Non
     why_none = (result.get("queue") or {}).get("why_none") if isinstance(result.get("queue"), dict) else None
     day = {"text": plain((why_none or {}).get("text")) or None,
            "alert_load": str((result.get("alert_stats") or {}).get("level") or "") or None,
+           "alert_text": desk_view_facts.alert_load(result),
            "as_of": result.get("as_of")}
     rows = rank([*ideas, *positions, *alerts, *watching])
     return _body(rows, {"ideas": p_ideas, "positions": p_pos, "alerts": p_alerts, "watch": p_watch},

@@ -22,10 +22,10 @@ import logging
 import time
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import Response
 
-from ideas import desk_view, idea_detail
+from ideas import desk_view, desk_view_days, idea_detail
 from ideas.http_perf import etag_matches
 
 _log = logging.getLogger(__name__)   # routed to the central Operations collector by shared.observability
@@ -225,10 +225,32 @@ def build_router(monitor_snapshot, bus=None, indices=None, watch=None, detail=No
     router = APIRouter()
     view = DeskView(monitor_snapshot.latest, bus, indices, watch, detail)
     router.desk_view = view
+    days = desk_view_days.DayViews()
+    router.desk_days = days
 
     @router.get("/api/ideas/desk/view")
-    async def desk_view_read(request: Request):
-        """The Desk's whole first view, ranked act now / watch / info (ideas/desk_view.py), from memory."""
+    async def desk_view_read(request: Request, testRun: str | None = Query(default=None, max_length=80),  # noqa: N803
+                             review: str | None = Query(default=None, max_length=10)):
+        """The Desk's whole first view, ranked act now / watch / info (ideas/desk_view.py), from memory. T-3293:
+        ``testRun`` = a Test a day run's replayed day (SIMULATED), ``review`` = one session's ideas and alerts
+        (ideas/desk_view_days.py; the live view's path below is unchanged)."""
+        if testRun is not None:
+            if not desk_view_days.RUN_ID.match(testRun):
+                raise HTTPException(422, "testRun is not a run id")
+            if days.replay is None:
+                days.replay = desk_view_days.replay_reader(request.app)
+            return Response(content=await days.run(testRun), media_type="application/json",
+                            headers={"Cache-Control": "no-cache"})
+        if review is not None:
+            now = datetime.now(timezone.utc)
+            try:
+                session = desk_view_days.review_session(review, now)
+            except desk_view_days.ReviewValueError as exc:
+                raise HTTPException(422, str(exc)) from None
+            if days.story is None:
+                days.story = desk_view_days.story_reader(request.app)
+            raw = await days.review(session, desk_view_days.review_session("today", now))
+            return Response(content=raw, media_type="application/json", headers={"Cache-Control": "no-cache"})
         started = time.perf_counter()
         entry = await view.serve()
         headers = {"ETag": entry["etag"], "Cache-Control": "no-cache", "X-Desk-View-Built-At": entry["built_at"],
