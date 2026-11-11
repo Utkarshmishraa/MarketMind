@@ -39,7 +39,7 @@ import itertools
 import json
 import sys
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 LABEL = ("SIMULATED: execution-aware replay of the recorded days (ask in, bid out, measured spread, slippage ticks "
@@ -410,7 +410,7 @@ def write_candidates(scored: list[dict], path: Path) -> Path:
 def register(args, out: dict, md_path: Path) -> list[Path]:
     from backtest.research import registry
     res, scored = out["results"], out["scored"]
-    stamp = datetime.now().strftime("%Y%m%dT%H%M%S")
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")   # a file stamp in UTC (no host-local clock)
     folder = registry.root() / "experiments"
     folder.mkdir(parents=True, exist_ok=True)
     cand = write_candidates(scored, folder / f"{stamp}-tuning-candidates.jsonl")
