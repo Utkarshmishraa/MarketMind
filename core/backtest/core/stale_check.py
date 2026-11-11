@@ -441,7 +441,7 @@ def main(argv: list[str] | None = None) -> int:
 
 def _rebuild(root, s: dict, run_args: list[str], *, stop=_stop_own_group, watch_start: bool = True) -> int:
     """The rebuild itself, under the rebuild lock."""
-    from backtest.core import run_wait
+    from backtest.core import incremental, run_wait
     old = recover_interrupted(root)
     if old is not None:
         print(f"an earlier rebuild ended without finishing (started {old.get('started_at')}, last progress "
@@ -464,6 +464,7 @@ def _rebuild(root, s: dict, run_args: list[str], *, stop=_stop_own_group, watch_
         except OSError:
             pass   # already a group leader (the jobs runner starts each job in its own session)
     stop_at = seconds_until_live_window()
+    live_stop = None
     if stop_at is not None:   # owner 20 Oct (jobs load): a rebuild started before the open never runs into the session
         import threading
 
@@ -471,7 +472,11 @@ def _rebuild(root, s: dict, run_args: list[str], *, stop=_stop_own_group, watch_
             print("the live window opens: rebuild stopped; the nightly backtest_run finishes it", flush=True)
             writer.finish("STOPPED", "the live window opens")
             stop()   # this rebuild and its worker processes only
-        threading.Timer(stop_at, _stop).start()
+        # T-3255: a daemon timer, cancelled when the rebuild ends. Before, the plain Timer kept a rebuild that finished
+        # at night alive until 08:15, then rewrote its FINISHED progress to STOPPED and signalled its own group.
+        live_stop = threading.Timer(stop_at, _stop)
+        live_stop.name, live_stop.daemon = "rebuild-live-window-stop", True
+        live_stop.start()
     watch = RebuildWatch(writer, stop, vm_free_min_mb=vm_free_floor_mb())
     if watch_start:
         watch.start()
@@ -484,7 +489,14 @@ def _rebuild(root, s: dict, run_args: list[str], *, stop=_stop_own_group, watch_
     code = 1
     try:
         code = run_wait.run(run_args, None, budget, root=root, main=cli.main, rebuild_owned=True)
+    except incremental.RunStopped as stopped:   # T-3255: a SIGTERM / SIGHUP (a stop, the jobs timeout, docker stop)
+        why = f"stopped by signal {stopped.signum}"
+        writer.finish("STOPPED", why)   # a watch or live-window stop already said why: that reason stays
+        _log_event("backtest_rebuild_stopped", level="WARNING", reason=why)
+        raise
     finally:
+        if live_stop is not None:
+            live_stop.cancel()
         sys.stdout = original
         watch.stopped = watch.stopped or "finished"   # ends the watch thread
         writer.finish("FINISHED" if code == 0 else "FAILED")
