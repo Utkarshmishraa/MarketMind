@@ -43,7 +43,6 @@ Definitions
 from __future__ import annotations
 
 import math
-import os
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -57,13 +56,11 @@ from shared.contracts.money import rupee_crore   # T-2976: the one money formatt
 from shared.contracts.option_facts import bs_delta, bs_price, norm_cdf   # T-2788: the one Black-Scholes copy
 from market_data.options import (DEFAULT_WALL_WEAK_MARGIN_PCT, IST, MAX_PAIN_CAVEAT, MAX_PAIN_DEFINITION, RISK_FREE_RATE,
                                   buildup, wall_summary, years_to_expiry)
+# T-898 (audit M4, 17 Oct 2026): the ONE PCR band of Market Insight (service votes and the page's PCR words), with this
+# config's path and the inclusive vote, lives in shared.contracts.pcr_band since T-3004 (the ideas Desk reads the same
+# band without importing this package). UNCALIBRATED; tests/test_t898_insight_truth.py pins it to lib/labels.js PCR_BAND.
+from shared.contracts.pcr_band import CONFIG_PATH, PCR_BAND, vote_band
 
-CONFIG_PATH = Path(os.getenv("INSIGHT_SIGNALS_CONFIG") or Path(__file__).resolve().parent.parent / "config" / "insight_signals.yaml")
-
-# T-898 (audit M4, 17 Oct 2026): the ONE PCR band of Market Insight (service votes and the page's PCR words). No primary
-# source publishes PCR cut-offs (NSE / Zerodha Varsity give the ratio, not levels), so the band is UNCALIBRATED; the client
-# copy is lib/labels.js PCR_BAND and tests/test_t898_insight_truth.py pins the two (and config/insight_signals.yaml) together.
-PCR_BAND = {"bullish_above": 1.2, "bearish_below": 0.8, "calibrated": False}
 # T-898: every unsourced cut-off the page prints, named once so the payloads can carry them with the UNCALIBRATED flag.
 UNCALIBRATED = "UNCALIBRATED"
 
@@ -371,12 +368,6 @@ def balance(a, b):
     if a is None or b is None or (abs(a) + abs(b)) == 0:
         return None
     return (a - b) / (abs(a) + abs(b))
-
-
-def vote_band(x, up, down):
-    if x is None:
-        return None
-    return 1 if x >= up else -1 if x <= down else 0
 
 
 def _comp(cid, group, label, value, vote, detail, status="OK", reason=None, directional=True):

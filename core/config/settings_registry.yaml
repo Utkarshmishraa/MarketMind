@@ -5775,6 +5775,23 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
+- id: ops.ideas_gc_gen0_threshold
+  group: ops
+  source:
+    kind: env
+    name: IDEAS_GC_GEN0_THRESHOLD
+    service: orchestrator
+  default: '5000'
+  label: Young garbage-collection threshold of the ideas service
+  meaning: 'T-3061: how many new container objects the ideas service allocates before a young garbage collection (CPython''s own is 700). Live 6 Nov the ideas loop ran 186 young collections a second and 12 full ones a minute, and 48 of 49 loop stalls over 500 ms held a collection over 100 ms. A larger threshold walks and promotes less of what a read allocates and frees anyway, so full collections, which follow a count of younger ones, drop with it. Set once at service start (ideas/gc_policy.py), shown in /api/ideas/status event_loop.gc.gen0_threshold. Outside 700-50000 or unreadable: 700, the behaviour before.'
+  unit: objects
+  range: 700-50000
+  risk_class: OPERATIONS
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  decided_by: ARCHITECT
+  how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
+  note: 'UNCALIBRATED: measured 12 Nov 2026 on a synthetic bench only (150k long-lived tracked objects with the T-2677 freeze policy, Desk-style reads of 3,000 short-lived rows with 1 % in cycles, 1,500 reads, 3 runs per value, WSL Python 3.11): 700 -> 5,000 cut the wall time 4.7-5.5 s -> 1.7-1.9 s, read p95 14-18 ms -> 1.5-2.3 ms, full collections 238 -> 22, the longest full collection unchanged (15-24 ms, bound by the heap); 10,000 gained nothing more and doubled the longest middle collection (1-3 -> 4-6 ms). Not yet the real-app replay of T-2677 or a live session: check event_loop.gc (collections, slow, over_500ms) in the first session after the release; 700 restores the old behaviour. Technical value, no trading value; no exchange or broker source applies.'
 - id: ops.ideas_fast_pass_degraded_after
   group: ops
   source:
@@ -9398,7 +9415,7 @@ code_constants:
      reason: "T-3262: the index strip's kept-answer windows (each read re-labels the rows from their own Kite timestamps): plumbing with no trading value"}
   - {file: core/ideas/memory_policy.py, class: OPERATIONS, names: ["LIVE_CONTEXTS", "WORKER_THREADS", "LIQUIDITY_CACHE_MAX", "SEEN_KEYS_MAX"],
      reason: "T-2943: entries of the live daily-contexts memo and worker threads of the ideas process: memory bounds measured in that module, plumbing with no trading value"}
-  - {file: core/ideas/gc_policy.py, class: OPERATIONS, names: ["MAX_FREEZES", "SLOW_FULL_MS"],
+  - {file: core/ideas/gc_policy.py, class: OPERATIONS, names: ["CPYTHON_GEN0", "GEN0_DEFAULT", "GEN0_MAX", "GEN0_MIN", "MAX_FREEZES", "SLOW_FULL_MS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/http_perf.py, class: MATH, names: ["_BAR_MINUTES"],
      reason: "a mathematical constant or a unit conversion (minutes per bar interval)"}

@@ -35,6 +35,35 @@ from typing import Callable
 
 SLOW_FULL_MS = 100    # the slow-collection bound loop_watchdog.GcPauses already counts (technical, no trading value)
 MAX_FREEZES = 24      # freezes between two thaws (technical bound on what a frozen cycle can keep until reclaimed)
+# T-3061 (from T-2930 / T-3007, live 6 Nov: 186 young collections a second at CPython's default 700, 12 full a minute; 48 of
+# 49 loop stalls over 500 ms held a collection over 100 ms). 4ae842812 set 10,000 unmeasured and was reverted. Now one
+# setting (settings registry ops.ideas_gc_gen0_threshold, env IDEAS_GC_GEN0_THRESHOLD), UNCALIBRATED: measured 12 Nov on
+# a synthetic bench only (150k long-lived tracked objects with this freeze policy, Desk-style reads of 3,000 short-lived
+# rows, 1 % in cycles; 3 runs each): 700 -> 5,000 cut wall time 4.7-5.5 s -> 1.7-1.9 s, read p95 14-18 ms -> 1.5-2.3 ms,
+# full collections 238 -> 22, longest full the same (15-24 ms: it is bound by the heap, not the threshold); 10,000 gained
+# nothing more and doubled the longest middle collection (1-3 -> 4-6 ms). Not the real-app T-2677 replay. Outside
+# GEN0_MIN..GEN0_MAX, or unreadable, the setting falls back to CPython's own 700 (exactly the behaviour before).
+GEN0_DEFAULT = 5000
+GEN0_MIN = 700
+GEN0_MAX = 50_000
+CPYTHON_GEN0 = 700
+
+
+def gen0_threshold() -> int:
+    """The young-generation threshold this process uses (IDEAS_GC_GEN0_THRESHOLD; CPython's 700 when out of range)."""
+    try:
+        value = int(os.getenv("IDEAS_GC_GEN0_THRESHOLD", str(GEN0_DEFAULT)).strip())
+    except ValueError:
+        return CPYTHON_GEN0
+    return value if GEN0_MIN <= value <= GEN0_MAX else CPYTHON_GEN0
+
+
+def apply_threshold(set_threshold: Callable[..., None] = gc.set_threshold,
+                    get_threshold: Callable[[], tuple] = gc.get_threshold) -> int:
+    """Set the young threshold once at service start; the older generations keep their thresholds."""
+    value = gen0_threshold()
+    set_threshold(value, *get_threshold()[1:])
+    return value
 
 
 def enabled() -> bool:
@@ -80,11 +109,13 @@ class FreezeAfterSlowFull:
 
 
 POLICY: FreezeAfterSlowFull | None = None
+GEN0: int | None = None   # the young threshold install() set (shown in the status snapshot)
 
 
 def install(pauses, policy: FreezeAfterSlowFull | None = None) -> FreezeAfterSlowFull | None:
     """Attach the policy to the process's collection timer once (service start); None when switched off."""
-    global POLICY
+    global POLICY, GEN0
+    GEN0 = apply_threshold()   # T-3061: independent of the freeze switch
     if not enabled():
         return None
     policy = policy or POLICY or FreezeAfterSlowFull()
