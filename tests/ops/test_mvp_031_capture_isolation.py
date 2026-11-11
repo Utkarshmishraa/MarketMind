@@ -39,7 +39,9 @@ def test_raw_capture_code_plans_the_collector_alone_and_the_hotfix_lane_refuses_
         assert (ROOT / path).is_file(), path
         assert hp.services_of(path) == {"collector"}, path
         assert hp.refusals("collector", [path]), f"{path}: the hotfix lane must refuse the collector"
-        for app in ("ideas", "web", "jobs", "market-data", "broker", "trades"):
+        apps = sorted(s["name"] for s in json.loads((ROOT / "deploy" / "docker" / "services.json").read_text(encoding="utf-8"))["services"]
+                      if s["name"] not in ("collector", "ai"))   # T-1495: the service names come from services.json only
+        for app in apps:
             assert hp.refusals(app, [path]), f"{path} must never ride an app hotfix of {app}"
 
 
