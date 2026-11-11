@@ -51,6 +51,41 @@ def same_bar(key: tuple, built_wall: float, now_wall: float) -> bool:
     then, now = (datetime.fromtimestamp(t, shared.session.IST) for t in (built_wall, now_wall))
     slot = lambda d: (d.date(), (d.hour * 3600 + d.minute * 60 + d.second) // size)   # noqa: E731
     return slot(then) == slot(now)
+def seconds_to_bar_close(key: tuple, now_wall: float) -> float | None:
+    """Seconds from ``now_wall`` to the close of the bar it is in (same_bar's IST grid); None for a part with no bar or a
+    day chart (its bar closes at midnight: nothing to prebuild)."""
+    if not key or key[0] != "chart":
+        return None
+    interval = str(key[3]) if len(key) > 3 else ""
+    size = BAR_SECONDS.get(interval)
+    if size is None or interval == "day":
+        return None
+    from datetime import datetime
+    import shared.session
+    now = datetime.fromtimestamp(now_wall, shared.session.IST)
+    into = now.hour * 3600 + now.minute * 60 + now.second + now.microsecond / 1e6
+    return size - (into % size)
+
+
+# T-3298 (in-app timing 11 Nov 10:44: /zerodha/chart/view 532 ms; 24 h p95 537 ms, browser 1.3 s, p50 86 ms): a part
+# built in an earlier bar is never served (a closed bar is never late), so the first read after EVERY bar close waited for
+# a whole build (a history read through market-data, the day's tail from Kite). Now, while prices can move
+# (shared.session.quiet_since is None), a chart part read in the last PREBUILD_READ_WITHIN_S is built again
+# BAR_SETTLE_S after its bar closes, ahead of the reads, so the page's read just after the close finds the new bar's part.
+# Technical windows, no trading value.
+BAR_SETTLE_S = 2.0
+PREBUILD_READ_WITHIN_S = 300.0
+
+
+def _prices_move() -> bool:
+    from datetime import datetime
+    import shared.session
+    try:
+        return shared.session.quiet_since(datetime.now(shared.session.IST)) is None
+    except Exception:  # noqa: BLE001 - the calendar cannot say: treat as a session (fail closed: keep parts current)
+        return True
+
+
 WARMUP_BARS, WARMUP_DAYS = 60, 7   # T-1106: fewer bars than this on a 1D chart -> the 7 days before are added
 MAX_ENTRIES = 48         # prepared parts kept (each chart key ~ 1 view); least recently used dropped first
 FETCH_TIMEOUT_S = 3.0
@@ -69,14 +104,43 @@ class _Store:
         self.behind: dict[tuple, asyncio.Task] = {}   # at most one background rebuild per key
         self.walls: dict[tuple, float] = {}            # wall time of each part's build (the bar rule)
         self.wall: Callable[[], float] = time.time
+        self.read_at: dict[tuple, float] = {}          # T-3298: when each chart part was last read (the prebuild lease)
+        self.timers: dict[tuple, asyncio.TimerHandle] = {}   # T-3298: one bar-close prebuild per chart part
+        self.prices_move: Callable[[], bool] = _prices_move
 
     def clear(self) -> None:
+        for timer in self.timers.values():
+            timer.cancel()
+        self.timers.clear()
+        self.read_at.clear()
         self.parts.clear()
         self.building.clear()
         self.behind.clear()
         self.walls.clear()
 
+    def _arm_prebuild(self, key: tuple, build: Callable[[], Awaitable[Any]], clock: Callable[[], float]) -> None:
+        """T-3298: build ``key`` again BAR_SETTLE_S after its bar closes, while it is read and prices can move."""
+        wait = seconds_to_bar_close(key, self.wall())
+        if wait is None or not self.prices_move():
+            return
+        old = self.timers.pop(key, None)
+        if old is not None:
+            old.cancel()
+
+        def fire() -> None:
+            self.timers.pop(key, None)
+            if key not in self.parts or clock() - self.read_at.get(key, -1e18) >= PREBUILD_READ_WITHIN_S:
+                return   # dropped, or nobody reads it any more: the chain of prebuilds ends here
+            if key in self.building or key in self.behind:
+                return
+            task = asyncio.ensure_future(self._build(key, build, clock, self.parts.get(key)))
+            self.behind[key] = task   # the one background build of this part (a stale read joins none of its own)
+            task.add_done_callback(lambda t, k=key: (self.behind.pop(k, None), t.cancelled() or t.exception()))
+        self.timers[key] = asyncio.get_running_loop().call_later(wait + BAR_SETTLE_S, fire)
+
     async def get(self, key: tuple, fresh_s: float, build: Callable[[], Awaitable[Any]], clock: Callable[[], float]) -> tuple[Any, str]:
+        if key and key[0] == "chart":
+            self.read_at[key] = clock()
         held = self.parts.get(key)
         if held and clock() - held[0] < fresh_s:
             self.parts.move_to_end(key)
@@ -109,7 +173,12 @@ class _Store:
             self.walls[key] = self.wall()
             self.parts.move_to_end(key)
             while len(self.parts) > MAX_ENTRIES:
-                self.parts.popitem(last=False)
+                dropped, _ = self.parts.popitem(last=False)
+                self.read_at.pop(dropped, None)
+                timer = self.timers.pop(dropped, None)
+                if timer is not None:
+                    timer.cancel()
+            self._arm_prebuild(key, build, clock)
             return value, "extended" if held else "built"
         finally:
             self.building.pop(key, None)
