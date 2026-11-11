@@ -30,7 +30,6 @@ core/ideas/tests/test_t1263_approval_manifest.py
 core/ideas/tests/test_t1343_alert_review.py
 core/ideas/tests/test_t1381_shared_tls_clients.py
 core/ideas/tests/test_t1522_one_reward_risk.py
-core/ideas/tests/test_t1964_web_inbox_reads.py
 core/ideas/tests/test_t360_session_schedule.py
 core/ideas/tests/test_t492_session_time_literals.py
 core/ideas/tests/test_t905_index_names.py

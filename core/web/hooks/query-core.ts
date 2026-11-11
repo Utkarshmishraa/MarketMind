@@ -96,9 +96,6 @@ export const DATASETS = {
   // T-1510: the session's ideas list (News "mine" reads it; the start-up warm builds it). T-2877 (owner 5 Nov: every idea
   // is listed): every idea of the session, not only the notified ones (an idea kept silent is Being tested on paper)
   deskIdeas: {base: 'orchestrator', path: '/api/ideas/list?mode=live&limit=400&session=latest&carry=true', intervalMs: 60_000},
-  // T-3275: no page reads this since the old Desk went (T-3266); it stays only while the server's view=history and the
-  // perf probe's row for it (core/config/ui/perf-budget.json, test_t1964_web_inbox_reads) do: they go together
-  deskInbox: {base: 'orchestrator', path: '/api/ideas/inbox?mode=live&limit=200&view=history', intervalMs: 60_000},
   // T-1919: Charts reuses the server's read-only ticker universe; no stock catalogue endpoint of its own. T-1941: the
   // server route is /tickers/universe (no /api prefix, like /session/today); /api/... 404s through /api/broker.
   tickerUniverse: {base: 'server', path: '/tickers/universe', intervalMs: 300_000},

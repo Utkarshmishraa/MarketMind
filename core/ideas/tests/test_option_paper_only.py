@@ -83,7 +83,7 @@ def test_option_idea_stored_tracked_and_never_takeable(tmp_path, cells, monkeypa
 
 
 def test_every_desk_list_read_labels_option_ideas_paper_only(tmp_path, cells, monkeypatch):   # noqa: F811
-    """Live 26 Oct 14:15: the Desk's history and ideas reads carried no paper_only, so 67 option ideas sat in Take with
+    """Live 26 Oct 14:15: the Desk's inbox and ideas reads carried no paper_only, so 67 option ideas sat in Take with
     care (only the approval read stamped it). Every list read the Desk uses now labels every option idea row."""
     from ideas.ideas import monitor
     monkeypatch.setattr(monitor, "clock", lambda: datetime(2026, 10, 1, 10, 55, tzinfo=IST))
@@ -91,10 +91,9 @@ def test_every_desk_list_read_labels_option_ideas_paper_only(tmp_path, cells, mo
     store = negative_store(tmp_path / "live.sqlite3")
     store.save_ideas(scenario())
     with TestClient(create_app(make_settings(tmp_path / "live.sqlite3", insight=False))) as client:
-        for params in ({"mode": "live", "limit": 200, "view": "history"}, {"mode": "live", "limit": 200}):
-            rows = [i for i in client.get("/api/ideas/inbox", params=params).json()["items"]
-                    if i.get("category") == "OPTION_IDEA"]
-            assert rows and all((i.get("paper_only") or {}).get("label") == "PAPER ONLY" for i in rows), params
+        rows = [i for i in client.get("/api/ideas/inbox", params={"mode": "live", "limit": 200}).json()["items"]
+                if i.get("category") == "OPTION_IDEA"]
+        assert rows and all((i.get("paper_only") or {}).get("label") == "PAPER ONLY" for i in rows)
         ideas = [i for i in client.get("/api/ideas/list", params={"mode": "live", "limit": 400}).json()["items"]
                  if i.get("kind") == "OPTION"]
         assert ideas and all((i.get("paper_only") or {}).get("label") == "PAPER ONLY" for i in ideas)
