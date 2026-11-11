@@ -67,6 +67,9 @@ STOP, MARKET = "STOP", "MARKET"   # T-2496 entry orders (rules["entry_order"])
 # It fills at the open of the next bar of the same IST day, never better than the trigger (a market buy after a
 # trigger that pulled back is not credited the lower price).
 STOP_NEXT_OPEN = "STOP_NEXT_OPEN"
+# T-2802: the fill basis of a multi-day card on its session's last bar (the paper side: ideas.ideas.lifecycle
+# OVERNIGHT_GAP_BASIS, the same word; backtest/tests/test_t2802_overnight_gap_entry.py keeps the two equal)
+OVERNIGHT_GAP_OPEN = "OVERNIGHT_GAP_OPEN"
 ENTRY_ORDERS = (STOP, MARKET, STOP_NEXT_OPEN)
 
 
@@ -96,9 +99,8 @@ def entry_fill(trigger: float, bars: list, entry_at: datetime, interval: timedel
     nxt = next((b for b in bars if b.ts >= entry_at), None)
     if nxt is not None and next_open and order == MARKET and ist_today(nxt.ts) != ist_today(entry_at):
         import shared.session
-        from ideas.ideas.lifecycle import OVERNIGHT_GAP_BASIS
         if ist_today(nxt.ts) == shared.session.next_session(ist_today(entry_at)):
-            return nxt.open, nxt, OVERNIGHT_GAP_BASIS
+            return nxt.open, nxt, OVERNIGHT_GAP_OPEN
         return None
     if nxt is None or ist_today(nxt.ts) != ist_today(entry_at):
         return None

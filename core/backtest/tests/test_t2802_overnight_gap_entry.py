@@ -38,6 +38,11 @@ def test_a_multi_day_card_on_the_last_bar_fills_at_the_next_sessions_open():
     assert over["entry"] == 99 and over["fill_basis"] == OVERNIGHT_GAP_BASIS
 
 
+def test_the_backtest_and_the_paper_ledger_name_the_fill_the_same():
+    from backtest.outcomes import OVERNIGHT_GAP_OPEN
+    assert OVERNIGHT_GAP_OPEN == OVERNIGHT_GAP_BASIS == "OVERNIGHT_GAP_OPEN"
+
+
 def test_which_ideas_fill_at_the_next_open():
     assert lifecycle.fills_next_open("EQUITY", "FLASH") and lifecycle.fills_next_open("EQUITY", "SHORT_TERM")
     assert not lifecycle.fills_next_open("EQUITY", "INTRADAY")   # the cash short: flat the same session

@@ -15,7 +15,7 @@ T-3113: the same replay runs every night in the after-close chain (config/batche
 
 over the DEVELOPMENT sessions only of the newest research_strategies.yaml ``user_strategies.night_job.history_sessions``
 sessions (backtest.splits.embargoed_split: the holdout and the embargo never reach it), from the stored 1-minute history
-(the user strategies' folder, strategy_lab.user_replay.history_dir), refused inside the market-hours blackout. It writes
+(shared.data_dirs.minute_history_dir), refused inside the market-hours blackout (jobs.blackout). It writes
 ``<backtest data>/strategy_lab/lab_replay-latest.json`` and ``lab_replay-<night>.json`` (each strategy's result with
 its CURRENT spec version, so a cell is never read against an older rule) and one trial-ledger row per strategy (scope
 RESEARCH, family ``LAB:<id>``): every try is counted. Local data only, no Kite call, never an idea, an alert or an order.
@@ -173,22 +173,25 @@ def run_night(night: date, *, paths: list[Path] | None = None, out_dir: Path | N
               now: datetime | None = None, split=None, keep: int | None = None) -> dict:
     """T-3113: one night's replay of every research strategy on the development sessions (module docstring)."""
     from datetime import timezone
+    import yaml
     from backtest import trial_ledger
     from backtest.splits import embargoed_split
-    from shared.data_dirs import BACKTEST_DATA_DIR
-    from strategy_lab import user_replay
-    held = user_replay.hold_reason(now or datetime.now(timezone.utc))
-    if held:
-        return {"night": night.isoformat(), "status": "DEFERRED", "reason": f"never run in market hours: {held}"}
-    if keep is None:
-        keep = int(user_replay.load_bounds().night_job.get("history_sessions", 250))
+    from jobs import blackout
+    from shared.data_dirs import BACKTEST_DATA_DIR, minute_history_dir
+    from strategy_lab.spec import CONFIG_PATH
+    if blackout.active_now(now or datetime.now(timezone.utc)):
+        return {"night": night.isoformat(), "status": "DEFERRED",
+                "reason": "never run in market hours: inside the market-hours blackout (config/backtest.yaml fetch.blackout_ist)"}
+    if keep is None:   # the same window as the user strategies' night run (research_strategies.yaml)
+        raw = yaml.safe_load(CONFIG_PATH.read_text(encoding="utf-8")) or {}
+        keep = int(((raw.get("user_strategies") or {}).get("night_job") or {}).get("history_sessions", 250))
     result = (split or embargoed_split)(night_sessions(night, keep))
     dev = sorted(result["development"])
     split_info = {"rule": result.get("rule"), "development": [dev[0], dev[-1]] if dev else None,
                   "development_sessions": len(dev), "holdout_sessions_excluded": len(result.get("holdout") or []),
                   "embargo_sessions_excluded": len(result.get("embargo") or [])}
     specs, _ = load_specs()
-    paths = sorted(user_replay.history_dir().glob("*.json")) if paths is None else paths
+    paths = sorted((minute_history_dir() / "minute").glob("*.json")) if paths is None else paths
     trades, rejections = [], defaultdict(int)
     if dev:
         first, last, kept = date.fromisoformat(dev[0]), date.fromisoformat(dev[-1]), set(dev)
