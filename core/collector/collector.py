@@ -1603,7 +1603,17 @@ class Collector:
                                              stream_stocks=len(self.universe.stream_stocks)),
                 "capacity": self._capacity(),
                 # MVP-008: the raw capture plane's health and the subscribed-vs-intended coverage (None: not built)
-                "raw_capture": self.raw.stats(now) if self.raw is not None else None}
+                "raw_capture": self._raw_stats(now)}
+
+    def _raw_stats(self, now: float) -> Optional[dict]:
+        """MVP-008: the raw capture block; a bug in it never fails /health (it says so instead)."""
+        if self.raw is None:
+            return None
+        try:
+            return self.raw.stats(now)
+        except Exception as exc:
+            self._emit_limited("raw_capture_stats_failed", 60, error=type(exc).__name__)
+            return {"level": "check", "word": "Unknown", "text": f"raw capture health could not be read ({type(exc).__name__})"}
 
     def _capacity(self) -> dict:
         """T-3050: the instruments on the one socket against Kite's limit (``tiers.instrument_capacity``)."""

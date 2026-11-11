@@ -97,6 +97,7 @@ class RawCapture:
         self.main_state = "idle"
         self.main_subscribed: Set[int] = set()
         self.main_reconnects = 0
+        self._main_seen = False               # the engine's connection has opened since it was last idle / refused
         self.since: Optional[float] = None    # first packet of the day: missing minutes count from here
 
     # -- the plan ----------------------------------------------------------------------------------------------------
@@ -222,7 +223,13 @@ class RawCapture:
         write up to DRAIN_PER_STEP queued packets. Never raises. Returns packets written."""
         self.main_state, self.main_subscribed, self.main_reconnects = main_state, set(main_subscribed), main_reconnects
         try:
-            active = self.enabled and main_state in ACTIVE_MAIN_STATES
+            if main_state == "connected":
+                self._main_seen = True
+            elif main_state not in ACTIVE_MAIN_STATES:
+                self._main_seen = False                  # idle (quiet market) or an invalid session: start over
+            # the extra connections open only after the engine's own has proven the Kite session, and stay up while it
+            # reconnects; never before (no handshakes against an expired token)
+            active = self.enabled and self._main_seen and main_state in ACTIVE_MAIN_STATES
             for conn in self.conns:
                 with self._lock:
                     states, conn.pending_state = conn.pending_state, []

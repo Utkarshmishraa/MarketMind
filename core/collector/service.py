@@ -299,6 +299,11 @@ class Engine:
             self.research = None
             self.research_error = type(exc).__name__
             emit("research_disabled", reason=self.research_error)
+        if self.raw_capture is not None:
+            try:   # MVP-004: the day's plan (reads the cached NFO list and daily bars) off the event loop
+                await asyncio.to_thread(self._plan_raw_capture, self.raw_capture, self._today())
+            except Exception as exc:
+                emit("raw_capture_plan_failed", error=type(exc).__name__)
         emit("engine_started", symbols=len(self.runtimes), backend=self.indicator_backend, mode=self.cfg.gateway.mode,
              capture=self.collector is not None, research=self.research is not None)
 
@@ -321,8 +326,7 @@ class Engine:
                              clock=kwargs.get("clock") or time.time, in_session=in_session,
                              reconnect=(self.cfg.ws.reconnect_interval_s, self.cfg.ws.reconnect_max_s,
                                         self.cfg.ws.reconnect_jitter), threaded=True)
-            self._plan_raw_capture(raw, self._today())
-            return raw
+            return raw                                   # planned off the loop in start() (plan_raw_capture_now)
         except Exception as exc:
             emit("raw_capture_disabled", error=type(exc).__name__)
             return None

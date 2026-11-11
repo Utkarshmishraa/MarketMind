@@ -237,13 +237,26 @@ def test_the_pool_runs_only_while_the_engine_connection_is_active(tmp_path):
     raw, made = _pool(tmp_path, clock, ports)
     raw.step(clock(), "session_invalid", set())
     assert made == []                                       # an invalid Kite session: no extra handshakes
+    raw.step(clock(), "connecting", set())
+    assert made == []                                       # not before the engine's own connection proved the session
     raw.step(clock(), "connected", {11})
     assert len(made) == 2 and [len(p.tokens) for p in made] == [10, 10]
     raw.step(clock(), "connected", {11})
     assert [c.state for c in raw.conns] == ["connected", "connected"]
     assert len(raw.subscribed()) == 1        # FakeTicker has no ``subscribed``: nothing is claimed beyond the engine's
+    raw.step(clock(), "disconnected", set())                # the engine reconnecting: the extra connections stay
+    assert all(p.stopped == 0 for p in made)
     raw.step(clock(), "idle", set())
     assert all(p.stopped == 1 for p in made) and [c.state for c in raw.conns] == ["idle", "idle"]
+    raw.step(clock(), "connecting", set())                  # the next morning: wait for the engine's connection again
+    assert len(made) == 2
+
+
+def test_a_broken_raw_health_block_never_fails_the_collector_stats(tmp_path):
+    raw = RawCapture(tmp_path / "data")
+    raw.stats = lambda now=None: 1 / 0
+    c, _fake, _spool = make(tmp_path, raw=raw)
+    assert c.stats()["raw_capture"]["word"] == "Unknown"
 
 
 def test_a_dropped_extra_connection_reconnects_with_backoff_and_a_stale_callback_is_ignored(tmp_path):
