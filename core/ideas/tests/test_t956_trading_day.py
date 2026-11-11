@@ -60,8 +60,9 @@ def test_every_trading_day_answer_agrees(cal, day, state, answer, monkeypatch):
     assert engine.trading_day(day) is answer
     assert engine.is_market_open_today(day) is (answer is True)
     assert session_facts(datetime(day.year, day.month, day.day, 10, 0, tzinfo=IST), lambda: engine)["trading_day"] is answer
-    monkeypatch.setattr(ban_gate, "_exchange_calendar", lambda: ExchangeCalendar(cal))
+    monkeypatch.setattr(ban_gate, "_schedule", lambda: ms.load(cal.parent / "session_schedule.yaml", calendar_path=cal))
     assert ban_gate.trading_day(day)[0] is answer
+    assert ExchangeCalendar(cal).is_trading_day(day) is answer   # jobs's own reader (T-3004: ban_gate no longer uses it)
     assert service.is_trading_day(day, json.loads(cal.read_text(encoding="utf-8"))) is (answer is True)
     ok, code = market_open(datetime(day.year, day.month, day.day, 10, 0, tzinfo=IST),
                            PersonalConfig(calendar_path=cal))
