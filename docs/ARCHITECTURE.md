@@ -66,6 +66,10 @@ flowchart LR
   and today's activity. Each `deploy-log.tsv` row carries `commits <sha8,...>` (column 9: the commits since the previous
   passed release, from git on the host), so what shipped = the tickets whose notes name one of them; no git in a
   container. The folder holds deploy records, smoke results and test logs only, no secret.
+- **Research registry** (MVP 028, 12 Nov): ideas mounts the host's `local-data/research/registry` read-only at
+  `/opt/mia/research-registry` (`MARKETMIND_RESEARCH_REGISTRY_DIR`, set and created by Run-Docker; store
+  `research-registry`, owner jobs) and reads it through `MM_RESEARCH_REGISTRY`: System › Strategies shows its strategies
+  and experiments, labelled post-initial-tuning. Write-once JSON entries the research tools write; no secret.
 - **One single-flight rule** (T-1967 / T-2396, 30 Oct): `core/single_flight.py` (shared, owners.yaml) is the one helper for
   "join a fetch already in flight that covers my misses, else start exactly one": market-data's contract-quote fetches
   (`market_data/chain.py`) and the ideas liquidity prefetch (`ideas/ideas/liquidity.py`) both use it; the

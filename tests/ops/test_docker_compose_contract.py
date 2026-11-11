@@ -135,6 +135,12 @@ def test_services_use_private_network_health_checks_and_bounded_logs():
                 assert mount["bind"]["create_host_path"] is False
                 assert service["environment"]["MIA_DEPLOY_LOG_FILE"] == "/opt/mia/deploy-log/deploy-log.tsv"
                 continue
+            if mount["source"] == "${MARKETMIND_RESEARCH_REGISTRY_DIR:?Run Run-Docker.ps1 first}":
+                # MVP 028: the host's research registry, read-only, for System > Strategies' research results
+                assert mount["target"] == "/opt/mia/research-registry" and mount["read_only"] is True
+                assert mount["bind"]["create_host_path"] is False
+                assert service["environment"]["MM_RESEARCH_REGISTRY"] == "/opt/mia/research-registry"
+                continue
             assert mount["source"].startswith("${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/")
             assert not mount["source"].startswith(("/etc/mia", ".env", "../"))
             assert mount["bind"]["create_host_path"] is True

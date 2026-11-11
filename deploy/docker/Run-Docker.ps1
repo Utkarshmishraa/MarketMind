@@ -370,6 +370,12 @@ $deployLogDir = Join-Path $LocalData 'deploy-smoke'   # the folder Add-MmDeployR
 New-Item -ItemType Directory -Force -Path $deployLogDir | Out-Null
 $deployLogDir = (Resolve-Path -LiteralPath $deployLogDir).Path
 $env:MARKETMIND_DEPLOY_LOG_DIR = $deployLogDir.Replace('\', '/')
+# MVP 028: ideas reads the research registry (System > Strategies) from the host's local-data/research/registry,
+# read-only; created here when a fresh machine has none yet (the research tools write it; MM_RESEARCH_REGISTRY there)
+$researchRegistryDir = Join-Path $LocalData 'research\registry'
+New-Item -ItemType Directory -Force -Path $researchRegistryDir | Out-Null
+$researchRegistryDir = (Resolve-Path -LiteralPath $researchRegistryDir).Path
+$env:MARKETMIND_RESEARCH_REGISTRY_DIR = $researchRegistryDir.Replace('\', '/')
 $redirectFile = Join-Path $dataRoot 'kite-redirect-url'
 if ($KiteRedirectUrl) {
     # Same rule as run-docker.sh: https://<host>/kite-callback, or http only on this machine.

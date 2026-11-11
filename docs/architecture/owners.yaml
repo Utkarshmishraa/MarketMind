@@ -589,6 +589,7 @@ store_mounts:
     insight-session: broker        # the Kite session file (kite_auth_service STAYS with the server, owner 23 Oct)
     board-docs: broker             # T-2358: the checkout's docs folder, read-only: the live board for the Development page
     deploy-log: broker             # T-2589: the host's local-data/deploy-smoke, read-only: releases on the Development page
+    research-registry: jobs        # MVP 028: the host's local-data/research/registry (research writes it), read-only in ideas
     server-candles/config: broker
     server-candles/tickers: broker
     orchestrator-state/morning-check: ops   # written by the host morning check
