@@ -3768,6 +3768,23 @@ settings:
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'UNCALIBRATED (11 Nov 2026): first value from the 23:30 incident (about 1 GB free when the Docker engine failed); the watchdog heavy-work.json series calibrates it.'
+- id: ops.vm_free_hold_mb_with_backtest
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: VM_FREE_HOLD_WITH_BACKTEST_MB
+  default: 3072
+  label: VM free memory below which test runs wait beside a backtest
+  meaning: While a backtest runs in the jobs container, a new test run waits only if the WSL VM has fewer than this many MB free (owner 12 Nov 2026).
+  unit: MB
+  range: 0-6000
+  risk_class: OPERATIONS
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'UNCALIBRATED (12 Nov 2026): first value; the jobs container is capped at 4608m with 2 backtest workers.'
 - id: ops.vm_free_incident_mb
   group: ops
   source:
@@ -3978,8 +3995,12 @@ settings:
       preopen_read_ist: CM_CAS.open-10m
       grace_minutes: 10
       startup_retry_minutes: 5
+    provisional_watchlist:
+      build_ist: CM_CAS.close-5m
+      ready_by_ist: CM_CAS.close
+      retry_minutes: 1
   label: Jobs container schedule
-  meaning: When the jobs container starts each action on session days (IST; a trading day, a special session such as Muhurat, or a weekday the calendar cannot verify yet). Times tied to the market are schedule anchors worked out for each day (regular days, the after-close chain at 16:00 (T-2063, one pass, no night passes); hold from 08:45; retry hold from 08:15; recorder 08:50-15:40). Batch passes run at the batch slots (the runner decides what is due) and once a few minutes after the container starts, but not from the day-hold start until the first slot; no back-off retry pass from the retry-hold start until the first slot. A job waiting for a Kite login runs again as soon as the login changes. The F&O ban list is downloaded at its slots. (T-2284) NSE Clearing's combined OI (MWPL) file of the previous session is fetched at the morning combined-OI slots (schedule anchors before the day hold, 08:10 and 08:35 on a regular day), skipped once stored. The live-session recorder runs only on verified trading days, inside its window up to the F&O close, and is restarted after a crash at most max_starts times a day. (T-1206) AIAD's knowledge intake is asked every session_every_minutes inside its session window on a session day and every other_every_minutes otherwise; with AI off it is skipped. (T-2764, owner 5 Nov 2026) GIFT NIFTY is read a few times on verified trading days only, at basis_read_ist (about 15:25, the basis just before the close), night_read_ist (21:30), morning_read_ist (about 08:30; if Kite is not logged in it is skipped and tried again at morning_retry_ist, about 08:45 and 09:00) and preopen_read_ist (about 09:05), each within grace_minutes of its time; when the stack starts on a trading day before the open and no read exists for the coming open, one read is taken at once (after the Kite login, tried every startup_retry_minutes); market-data makes one read-only Kite quote call each time.
+  meaning: When the jobs container starts each action on session days (IST; a trading day, a special session such as Muhurat, or a weekday the calendar cannot verify yet). Times tied to the market are schedule anchors worked out for each day (regular days, the after-close chain at 16:00 (T-2063, one pass, no night passes); hold from 08:45; retry hold from 08:15; recorder 08:50-15:40). Batch passes run at the batch slots (the runner decides what is due) and once a few minutes after the container starts, but not from the day-hold start until the first slot; no back-off retry pass from the retry-hold start until the first slot. A job waiting for a Kite login runs again as soon as the login changes. The F&O ban list is downloaded at its slots. (T-2284) NSE Clearing's combined OI (MWPL) file of the previous session is fetched at the morning combined-OI slots (schedule anchors before the day hold, 08:10 and 08:35 on a regular day), skipped once stored. The live-session recorder runs only on verified trading days, inside its window up to the F&O close, and is restarted after a crash at most max_starts times a day. (T-1206) AIAD's knowledge intake is asked every session_every_minutes inside its session window on a session day and every other_every_minutes otherwise; with AI off it is skipped. (T-2764, owner 5 Nov 2026) GIFT NIFTY is read a few times on verified trading days only, at basis_read_ist (about 15:25, the basis just before the close), night_read_ist (21:30), morning_read_ist (about 08:30; if Kite is not logged in it is skipped and tried again at morning_retry_ist, about 08:45 and 09:00) and preopen_read_ist (about 09:05), each within grace_minutes of its time; when the stack starts on a trading day before the open and no read exists for the coming open, one read is taken at once (after the Kite login, tried every startup_retry_minutes); market-data makes one read-only Kite quote call each time. (Owner 11 Nov 2026) The provisional next-session watchlist is built at build_ist (15:10 on a regular day, 5 minutes before the F&O stocks' continuous close CM_CAS 15:15; options trade to 15:40) on verified trading days, tried again every retry_minutes until ready_by_ist (15:15) if it failed; no Kite call (the collector's stored 1-minute bars).
   unit: IST times
   range: HH:MM or a schedule anchor such as CM_CAS.open-30m (invalid values stop the container from starting)
   risk_class: OPERATIONS
@@ -5685,17 +5706,24 @@ settings:
       high52: 1.0
       results: 1.0
       expiry: 0.5
+    provisional:
+      bar_minutes: 5
+      min_read_share: 0.5
+      hold_rule:
+        monthly_sessions: [2, 3]
+        weekly_max_sessions: 2
+        weekly_roots: [NIFTY]
   label: Tomorrow's watchlist (size and daily cut-offs)
   meaning: 'T-2771 (owner 5 Nov 2026): after the close the F&O stocks and indices are ranked on their closing facts with the scanner shortlist scoring plus these daily facts (close near the day high / low within near_atr ATR, the narrowest range of narrow_range_sessions sessions, the equity setup detectors, within high52_within_pct of the 52-week high, next-session results / expiries; points per fact in scores) and the top_n are the next session list shown in the Morning brief, on the Desk before the open and on the Dashboard. RESEARCH, advisory only: it never creates, approves, sizes or orders anything.'
   unit: block
-  range: 'top_n 1-50; near_atr 0-2; narrow_range_sessions 2-20; high52_within_pct 0-20; stretched_flag_from_ema20_pct 1-50; scores >= 0'
+  range: 'top_n 1-50; near_atr 0-2; narrow_range_sessions 2-20; high52_within_pct 0-20; stretched_flag_from_ema20_pct 1-50; scores >= 0; provisional.bar_minutes 1-15; provisional.min_read_share 0-1; provisional.hold_rule sessions 1-10'
   risk_class: DISPLAY
   status: UNCALIBRATED
   enforcement: ADVISORY
   enforcement_evidence: 'ideas/tomorrow_watchlist.py: display only; no gate, sizing or order path reads it.'
   decided_by: ARCHITECT
   how_to_change: 'Edit core/config/tomorrow_watchlist.yaml outside the freeze window; ask Claude, the change is logged. The next after-close list uses it.'
-  note: 'No source or measurement fixes these yet; each list records which picks became ideas next session and how they ended (the measurement), so UNCALIBRATED. T-3183 stretched_flag_from_ema20_pct: a card flag only, the pick stays on the list; the removal test is in backtest/research_trials.jsonl.'
+  note: 'No source or measurement fixes these yet; each list records which picks became ideas next session and how they ended (the measurement), so UNCALIBRATED. T-3183 stretched_flag_from_ema20_pct: a card flag only, the pick stays on the list; the removal test is in backtest/research_trials.jsonl. Owner 11 Nov 2026 provisional: the in-session list for the next session (ideas/tomorrow_watchlist_provisional.py) on the day''s bars to the last closed bar_minutes candle; hold_rule is the owner''s 7 Nov rule shown as words on each pick (no plan reads it).'
 - id: ops.replay_defaults
   group: ops
   source:
@@ -8876,6 +8904,10 @@ code_constants:
      meaning: "T-2455 (owner 30 Oct 2026): the server technical-scan score weights, entry-gate limits and alert confidence floors (market_data_service, ticker_intelligence_service). Frozen at the last calibrated state (the code defaults; the live parameter store held no saved profile) when the old signal calibration stack was retired; no primary source, never backtest certified, so UNCALIBRATED and advisory scan context only"}
   - {file: core/ideas/tomorrow_watchlist.py, class: PROTOCOL, names: ["MORNING_WAIT"],
      reason: "T-3190: the exit code that tells the jobs loop the settled scan is not saved yet; no trading value"}
+  - {file: core/ideas/tomorrow_watchlist_provisional.py, class: PROTOCOL, names: ["UNREAD", "CONFIG_ERROR"],
+     reason: "Owner 11 Nov 2026: the provisional list's exit codes (the stored bars not read: the loop tries again; a configuration error); no trading value"}
+  - {file: core/ideas/tomorrow_watchlist_provisional.py, class: OPERATIONS, names: ["READ_TIMEOUT_S"],
+     reason: "Owner 11 Nov 2026: the bound of one local read (collector bars, market-data instrument list) of the provisional list; plumbing, no trading value"}
   - {file: core/ideas/tomorrow_watchlist.py, name: NIFTY_DAY_MIN_PCT, class: TRADING_VALUE, value: 0.5, status: UNCALIBRATED,
      meaning: "T-3215: Tomorrow's watchlist (RESEARCH, display only) lists a pick against NIFTY's day move after the picks with it once NIFTY moved this % or more; pre-registered before the study (backtest/tools/tomorrow_watchlist_side_study.py: +0.029 % a slot, t 2.21, did not pass the t 3 bar); no exchange source"}
   - {file: core/ideas/backtest_freshness.py, name: PARTIAL_CURRENT_MAX_SHORT_SERIES, class: TRADING_VALUE, value: 10, status: UNCALIBRATED,
