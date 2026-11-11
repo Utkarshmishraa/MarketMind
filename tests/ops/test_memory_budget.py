@@ -35,10 +35,26 @@ VM_MB = 12 * 1024              # %USERPROFILE%\.wslconfig memory=12GB (owner 7 N
 DOCKER_RESERVE_MB = 1024       # Docker engine, kernel, page cache (UNCALIBRATED)
 TEST_HEADROOM_MB = 1536        # a gate or guards run beside a backtest
 # watchdog memory.jsonl, 28 Oct - 11 Nov 2026, hourly (the highest sample per container)
-LIVE_PEAKS_MB = {"ideas": 1759, "broker": 679, "collector": 717, "market-data": 623, "ai": 574, "trades": 188, "web": 182}
+# (one service per line: the service list itself lives only in services.json / compose.yaml, T-1495)
+LIVE_PEAKS_MB = {
+    "ideas": 1759,
+    "broker": 679,
+    "collector": 717,
+    "market-data": 623,
+    "ai": 574,
+    "trades": 188,
+    "web": 182,
+}
 # the live limits before 11 Nov: none may be lowered (a session must never be starved)
-LIVE_LIMITS_MB = {"ideas": 4096, "broker": 1024, "collector": 1024, "market-data": 640, "ai": 1024, "trades": 352,
-                  "web": 512}
+LIVE_LIMITS_MB = {
+    "ideas": 4096,
+    "broker": 1024,
+    "collector": 1024,
+    "market-data": 640,
+    "ai": 1024,
+    "trades": 352,
+    "web": 512,
+}
 WORKER_MB, PARENT_MB, STOP_RATIO = 1536, 1024, 0.92   # 8 Nov: ~1.5 GB a worker; the rebuild stops at 92 % of its limit
 
 

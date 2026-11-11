@@ -103,7 +103,7 @@ def _run(tmp_path, snippet: str, jobs: int = 1) -> subprocess.CompletedProcess:
     script = tmp_path / "run.sh"
     script.write_text(
         "set -uo pipefail\n"
-        f"W={tmp_path}/w; S={tmp_path}/s; mkdir -p $W/res $W/tmp $S\n"
+        f"W={tmp_path}/w; WT=$W/tmp; S={tmp_path}/s; mkdir -p $W/res $WT $S\n"   # owner 11 Nov 2026: tests' temp is $WT
         f"MIA_PY={sys.executable}; AIAD_PY={sys.executable}; LOW=(); JOBS={jobs}; GATE_CACHE={tmp_path}/cache\n"
         "declare -A LABEL=(); n_jobs=0\n" + _queue_code() + "\n" + snippet, encoding="utf-8")
     return subprocess.run([BASH, str(script)], capture_output=True, text=True, timeout=300)
