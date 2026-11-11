@@ -20,13 +20,13 @@
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
 - 12 Nov 01:14 IST · `08dec074` · collector deployed, check passed · collector at 08dec074; no ticket names this commit
-- 12 Nov 01:10 IST · `08dec074` · deployed, check passed · every service at 08dec074; no ticket names this commit
+- 12 Nov 01:10 IST · `08dec074` · deployed, check passed · T-3184
 - 10 Nov 14:53 IST · `b35de495` · deployed, check passed · every service at b35de495; no ticket names this commit
 - 10 Nov 13:15 IST · `e28716ba` · deployed, check passed · every service at e28716ba; no ticket names this commit
 - 10 Nov 09:51 IST · `47a16a26` · deployed, check passed · every service at 47a16a26; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (127):
+**Open P0/P1 tickets** (128):
 
 - T-3092 P0 (in review): Every new idea notifies the owner (owner 6 Nov), never blocked by count: flow control on loudness only (top-r…
 - T-3093 P0 (in review): Same-side limit stops blocking (owner 6 Nov): delete the block and re-offer loop; state same-side exposure on…
@@ -53,7 +53,7 @@
 - T-1613 P1 (in review): Special-session reader: Muhurat Sun 8 Nov 2026 (cited in session_schedule.yaml) must open the app's session,…
 - T-1642 P1 (in review): Muhurat MIS square-off times from a cited Zerodha source (broker_rules.yaml)
 - T-1652 P1 (in review): Special sessions: watchdog in_freeze/ai_warm_decision, Insight expiry holiday shift and session-page MIS disp…
-- … and 102 more (Development page)
+- … and 103 more (Development page)
 
 **Waits on the owner** (4; the Development page's Needs you rule):
 
@@ -62,7 +62,7 @@
 - T-3259 (in review): Special sessions: the Desk says 'no setups today yet' for index options when the staged lane deliberately doe…
 - T-3302 (todo): Owner decision: raw Kite data retention vs disk (staged 0.7 GB/day; full universe 1.3-2.6 GB/day; D: full in…
 
-**In-session checks pending** (52; open tickets whose notes say Monday or in session):
+**In-session checks pending** (58; open tickets whose notes say Monday or in session):
 
 - T-1350 (in review): Pending idea whose premium closes at/below its stop before entry stays alive and can re-arm (DRREDDY, PNBHOUS…
 - T-1491 (in review): Stable staged event ids keyed by idea + stage + bar time, not list position
@@ -89,7 +89,7 @@
 - T-3052 (in review): [perf] api ideas /api/ideas/inbox over budget
 - T-3054 (in review): [perf] api ideas /api/ideas/monitor over budget
 - T-3055 (in review): [perf] api ideas /api/ideas/list over budget
-- … and 27 more (Development page)
+- … and 33 more (Development page)
 <!-- status:end -->
 
 Last checked 29 Oct 2026 against develop `667dc2f3`. Commands and runtime procedures are in
