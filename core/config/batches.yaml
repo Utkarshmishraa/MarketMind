@@ -650,6 +650,20 @@ jobs:
     config_error_exit_codes: [2]   # "no replay data root found": not retried
     require_output: true
 
+  - name: regime_live_check
+    # T-3294 (owner review 10 Nov 2026): for every options-lane trigger the regime router judged that session, NIFTY's
+    # regime computed again through the replay path (the stored NIFTY 1-minute bars resampled, the one preparation and
+    # classifier, the lane's own regime_bars) and compared with the label and inputs logged live in option_lane_log; a
+    # mismatch is one System warning naming the trigger and the job FAILS. After backtest_fetch (the day's NIFTY bars
+    # are stored by then). Reads only; seconds; no Kite.
+    module: backtest.sandbox.regime_live_check
+    args: ["--session", "{session}"]
+    schedule: {after_close_minutes: 30}      # the chain start (16:00 IST); runs in chain order, after data_coverage
+    trading_days_only: true
+    catch_up: each
+    timeout_seconds: 600
+    max_retries: 0
+
   - name: backtest_run
     # T-190: replay the idea families on the cached history and write the statistics the approval card shows
     # (REAL_OPTION and MODELLED layers, development / holdout separately). No Kite calls.

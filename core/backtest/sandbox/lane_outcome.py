@@ -56,6 +56,23 @@ def walk(entry: float, stop: float, target: float | None, bars: list, start: dat
             "ambiguous": False}
 
 
+def session_exits(session: date) -> tuple[datetime | None, datetime]:
+    """(the plan exit of ``session``: the live flat time, None when the plan carries; the F&O session close, exclusive)
+    from the owner's lifecycle rule and shared.session (the one place a research tool reads them)."""
+    from ideas.ideas.lifecycle import plan_exit_time
+    from ideas.ideas.params import load_params
+    import shared.session
+    sched = shared.session.load()
+    exit_t = plan_exit_time(load_params(), session)
+    plan = sched.at(session, exit_t) if exit_t is not None else None
+    return plan, sched.at(session, sched.last_bar_open(session, "FO")) + timedelta(minutes=1)
+
+
+def session_bars(bars, contract: str, session: date) -> list:
+    """The contract's 1-minute candles of ``session`` only (IST date), from a RecordedBars."""
+    return [c for c in bars.minute(contract) if c.open_time.astimezone(IST).date() == session]
+
+
 def score(row: dict, outcome: dict, lot: float | None, costs: dict) -> dict:
     """R and the after-cost result per 1 lot of one walked alert (None where it cannot be said)."""
     from option_charges import round_trip
@@ -76,23 +93,26 @@ def score(row: dict, outcome: dict, lot: float | None, costs: dict) -> dict:
     return out
 
 
-def run_outcomes(run_dir: Path, write: bool = False) -> list[dict]:
-    """Every ALERTED decision of one run folder with its outcome; ``write``: also to its ``lane_outcomes.json``."""
+def run_outcomes(run_dir: Path, write: bool = False, models: tuple = ("base", "stress")) -> list[dict]:
+    """Every ALERTED decision of one run folder with its outcome; ``write``: also to its ``lane_outcomes.json``.
+
+    Each alert also carries ``execution``: {model: the execution-aware outcome} (backtest.research.execution: fills at
+    the bid / ask from the measured spread, slippage, stop gaps, T1 only on a trade-through; MM-MVP-024) for each of
+    ``models``, beside the matrix's own touch-and-exit figure above. Charges use the session's dated fee schedule."""
+    from backtest.research import costs as research_costs
+    from backtest.research import execution
     from backtest.sandbox.lane_pass import read_lane
     from backtest.sandbox.ports import RecordedBars, ReplayCatalogue
-    from ideas.ideas.lifecycle import plan_exit_time
-    from ideas.ideas.params import load_params
-    from option_charges import load_costs
-    import shared.session
+    from option_charges import friction_for, slippage_floor
     run_dir = Path(run_dir)
     manifest = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
     session = date.fromisoformat(manifest["session"])
     data_dir = Path(manifest["inputs"]["data_dir"])
     bars = RecordedBars(data_dir, session)
     lots = {r["tradingsymbol"]: r.get("lot_size") for r in ReplayCatalogue(data_dir, session).nfo()}
-    params, costs = load_params(), load_costs()
-    exit_t = plan_exit_time(params, session)
-    exit_at = shared.session.load().at(session, exit_t) if exit_t is not None else None
+    costs, _ = research_costs.dated(session)
+    tick = slippage_floor(costs) or 0.05
+    exit_at, close_at = session_exits(session)
     out = []
     for row in read_lane(run_dir):
         if row.get("state") != "ALERTED" or not row.get("contract"):
@@ -100,16 +120,23 @@ def run_outcomes(run_dir: Path, write: bool = False) -> list[dict]:
         fired = datetime.fromisoformat(row["fired_at"])
         start = fired.replace(second=0, microsecond=0) + timedelta(minutes=1)
         target = (row.get("targets") or [None])[0]
+        minute = session_bars(bars, row["contract"], session)
         walked = walk(float(row["entry"]), float(row["stop"]), float(target) if target is not None else None,
-                      [c for c in bars.minute(row["contract"]) if c.open_time.astimezone(IST).date() == session],
-                      start, exit_at)
+                      minute, start, exit_at)
         walked["target"] = target
         lot = lots.get(row["contract"])
+        cell = friction_for(row["contract"], float(row["entry"]), row["fired_at"])
+        executed = {m: execution.simulate(ask=float(row["entry"]), stop=float(row["stop"]),
+                                          target=float(target) if target is not None else None, bars=minute,
+                                          start=start, exit_at=execution.exit_time("plan", start, exit_at, close_at),
+                                          lot=float(lot) if lot else None, model=execution.MODELS[m], cell=cell,
+                                          tick=tick, costs=costs, symbol=row["contract"])
+                    for m in models}
         out.append({"trigger_id": row.get("trigger_id"), "idea_id": row.get("idea_id"), "event_id": row.get("event_id"),
                     "symbol": row["symbol"], "side": row["side"], "family": row["family"], "source": row["source"],
                     "bar_close_at": row["bar_close_at"], "contract": row["contract"], "entry": row["entry"],
                     "stop": row["stop"], "t1": target, "tape": row.get("tape"),
-                    **score(row, walked, float(lot) if lot else None, costs)})
+                    **score(row, walked, float(lot) if lot else None, costs), "execution": executed})
     if write:
         (run_dir / OUTCOME_FILE).write_text(json.dumps({"label": LABEL, "session": session.isoformat(), "alerts": out},
                                                        indent=1, default=str), encoding="utf-8")
@@ -117,12 +144,27 @@ def run_outcomes(run_dir: Path, write: bool = False) -> list[dict]:
 
 
 def summary(rows: list[dict]) -> dict:
-    """Alerts, judged (bars after the alert), wins (T1), win rate, average R and the after-cost total per 1 lot."""
+    """Alerts, judged (bars after the alert), wins (T1), win rate, average R and the after-cost total per 1 lot, with
+    the outcomes apart (MM-MVP-024): T1, stop, time exits positive / negative / near-flat after costs, unjudged (no bar
+    after the alert) and no lot size (contract missing from the catalogue: no ₹ figure)."""
+    from backtest.research.execution import NEAR_FLAT_R
     judged = [r for r in rows if r["result"] != NO_BARS and r["r"] is not None]
     wins = sum(1 for r in judged if r["result"] == T1)
     nets = [r["net_per_lot"] for r in judged if r["net_per_lot"] is not None]
+    timed = [r for r in judged if r["result"] == TIME]
+
+    def flat(r):   # within NEAR_FLAT_R of zero after costs, in R of 1 lot (entry - stop) x lot size
+        if r.get("entry") is None or r.get("stop") is None:
+            return False
+        risk = (float(r["entry"]) - float(r["stop"])) * float(r.get("lot_size") or 0)
+        return r["net_per_lot"] is not None and risk > 0 and abs(r["net_per_lot"] / risk) < NEAR_FLAT_R
     return {"alerts": len(rows), "judged": len(judged), "t1": wins,
-            "stop": sum(1 for r in judged if r["result"] == STOP), "time": sum(1 for r in judged if r["result"] == TIME),
+            "stop": sum(1 for r in judged if r["result"] == STOP), "time": len(timed),
+            "time_positive": sum(1 for r in timed if not flat(r) and (r["net_per_lot"] or 0) > 0),
+            "time_negative": sum(1 for r in timed if not flat(r) and (r["net_per_lot"] or 0) <= 0),
+            "time_flat": sum(1 for r in timed if flat(r)),
+            "unjudged": sum(1 for r in rows if r["result"] == NO_BARS or r["r"] is None),
+            "no_lot": sum(1 for r in rows if r["result"] != NO_BARS and r.get("lot_size") is None),
             "win_rate": round(wins / len(judged), 3) if judged else None,
             "avg_r": round(sum(r["r"] for r in judged) / len(judged), 3) if judged else None,
             "net_per_lot": round(sum(nets), 2) if nets else None, "net_judged": len(nets)}

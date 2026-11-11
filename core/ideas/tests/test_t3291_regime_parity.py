@@ -143,3 +143,67 @@ def test_regime_bars_is_configured_and_checked(capsys):
     block = dict(load_params()["option_lane"]["qualification"], regime_bars=10)
     with pytest.raises(qualify.QualifyConfigError, match="regime_bars"):
         qualify.settings({"option_lane": {"qualification": block}})
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# T-3294 (owner review 10 Nov 2026): independent expected values for each fixed snapshot. The closed-bar count is
+# worked out by hand from the exchange calendar (75 five-minute bars a session, 12 in the Muhurat hour) and again from
+# the 1-minute bars here (not through resample or prepare); EMA 20 / 50 / 200 come from a plain reference EMA in this
+# test (SMA seed, then e += (x - e) * 2 / (n + 1)) on those independently built closes, not the code under test.
+
+def _closed_five_minute_closes(minute: list[Bar], at: datetime) -> list[float]:
+    """The 5-minute closes closed by ``at``, built here: each 1-minute bar falls in bucket (minutes since its session's
+    first bar) // 5; a bucket is closed when its open + 5 minutes <= ``at``; its close is its last 1-minute close."""
+    buckets: dict[datetime, float] = {}
+    opened: dict[date, datetime] = {}
+    for b in minute:   # oldest first
+        first = opened.setdefault(b.ts.astimezone(IST).date(), b.ts)
+        start = first + timedelta(minutes=5 * (int((b.ts - first).total_seconds() // 60) // 5))
+        if start + timedelta(minutes=5) <= at:
+            buckets[start] = b.close
+    return [buckets[k] for k in sorted(buckets)]
+
+
+def _ref_ema(values: list[float], n: int) -> float:
+    e = sum(values[:n]) / n
+    for x in values[n:]:
+        e += (x - e) * 2.0 / (n + 1)
+    return e
+
+
+# name -> (closed 5-minute bars by the decision time, the gate label). The counts by hand:
+#   a normal week: 13 full sessions 19 Oct - 5 Nov (20 Oct closed) x 75 + 21 on Fri 6 Nov to 11:00 = 996
+#   the Muhurat week: 10 full sessions 26 Oct - 6 Nov x 75 + 12 (Muhurat Sun 8 Nov) + 75 (9 Nov) + 5 (11 Nov to 09:40) = 842
+#   Good Friday: 12 full sessions 16 Mar - 2 Apr (26 Mar and 31 Mar closed) x 75 + 6 on Mon 6 Apr to 09:45 = 906
+EXPECTED = {"a normal week": (996, "TREND_DOWN"), "the Muhurat and 10 Nov holiday week": (842, "TREND_UP"),
+            "the Good Friday week (31 Mar and 3 Apr 2026 closed)": (906, "RANGE")}
+
+
+@pytest.mark.parametrize("name", list(CASES))
+def test_each_snapshot_has_its_independent_bar_count_emas_and_label(name):
+    first, at = CASES[name]
+    minute = _minutes(first, at.astimezone(IST).date(), seed=len(name))
+    closes = _closed_five_minute_closes(minute, at)
+    count, label = EXPECTED[name]
+    assert len(closes) == count
+    assert qualify.closed_bars(resample([b for b in minute if b.ts < at], 5), at) == count   # the live count agrees
+    window = closes[-N:]
+    live_label, live_inputs, _ = _live(minute, at)
+    replay_label, replay_inputs = _replay(minute, at)
+    for n in (20, 50, 200):
+        want = _ref_ema(window, n)
+        assert live_inputs[f"ema_{n}"] == pytest.approx(want, abs=0.006)
+        assert replay_inputs[f"ema_{n}"] == pytest.approx(want, abs=0.006)
+    assert live_inputs["close"] == pytest.approx(window[-1], abs=0.006)
+    assert live_inputs["candles"] == replay_inputs["candles"] == N
+    assert live_label == replay_label == label
+
+
+def test_the_short_history_snapshot_has_its_independent_count_and_is_unknown():
+    at = _at(date(2026, 11, 11), 9, 40)
+    minute = _minutes(date(2026, 11, 6), date(2026, 11, 11), seed=7)
+    # 75 (Fri 6 Nov) + 12 (Muhurat Sun 8 Nov) + 75 (Mon 9 Nov) + 5 (Wed 11 Nov to 09:40; 10 Nov closed) = 167 < 260
+    assert len(_closed_five_minute_closes(minute, at)) == 167
+    live_label, live_inputs, _ = _live(minute, at)
+    replay_label, _ = _replay(minute, at)
+    assert live_inputs["closed_bars"] == 167 and live_label == replay_label == "unknown"
