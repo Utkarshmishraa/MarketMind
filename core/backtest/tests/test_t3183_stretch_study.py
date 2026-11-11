@@ -69,7 +69,7 @@ def test_fees_follow_the_entry_date():
 def test_the_development_window_never_reaches_the_holdout():
     sessions = [f"{2016 + i // 250}-{1 + (i % 250) // 21:02d}-{1 + (i % 250) % 21:02d}" for i in range(2500)]
     dev = st.development(sessions)
-    assert dev[-1] < sessions[int(len(sessions) * 0.75)]
+    assert dev and dev[-1] < "2024-04-26"   # T-3317: before the embargo of the pinned 2024-04-30 holdout start
 
 
 def test_every_try_is_in_the_research_record():

@@ -6,7 +6,8 @@ bootstrap, run_layer.)"""
 from __future__ import annotations
 
 from collections import defaultdict
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
+from pathlib import Path
 from statistics import median
 from types import SimpleNamespace
 
@@ -30,13 +31,53 @@ def plan_window(entry_from: str) -> tuple[str, str, str]:
     return entry_from, until.strftime("%H:%M"), exit_at.strftime("%H:%M")
 
 
+RESEARCH_CONFIG = Path(__file__).resolve().parents[2] / "config" / "backtest.yaml"
+RESEARCH_SPLIT_RULE = "fixed_research_holdout_v1"   # T-3317
+
+
+def research_holdout_from() -> str:
+    """T-3317: the one research holdout start (backtest.yaml ``research_split.holdout_from``, settings registry
+    backtest.research_holdout_from). A fixed date, so the boundary never moves when the stored history grows. A missing
+    or malformed value raises: no study runs on a guessed split."""
+    from config_cache import parse_yaml
+    data = parse_yaml(RESEARCH_CONFIG.read_bytes(), str(RESEARCH_CONFIG)) or {}
+    value = (data.get("research_split") or {}).get("holdout_from")
+    return date.fromisoformat(str(value)).isoformat()
+
+
+def research_embargo_from(holdout_from: str | None = None) -> str:
+    """The first embargo session: the validation.yaml embargo width (``splits.embargo_sessions``) of trading sessions
+    before the holdout start, counted on the market calendar (shared.session), never on the data a copy holds."""
+    import shared.session
+    from backtest.splits import embargo_sessions
+    day = date.fromisoformat(holdout_from or research_holdout_from())
+    for _ in range(embargo_sessions()):
+        day = shared.session.previous_session(day)
+    return day.isoformat()
+
+
+def research_split(sessions) -> dict:
+    """T-3317: the one development / embargo / holdout split of every research tool over stored history. Sessions
+    before the embargo are development, the embargo sessions are read by nobody, sessions from the pinned holdout start
+    are holdout; the validation.yaml calibration sessions (already looked at) are in neither set."""
+    from backtest.splits import calibration_sessions
+    hold_from = research_holdout_from()
+    gap_from = research_embargo_from(hold_from)
+    seen = set(calibration_sessions())
+    ordered = sorted({str(s)[:10] for s in sessions} - seen)
+    return {"rule": RESEARCH_SPLIT_RULE, "holdout_from": hold_from, "embargo_from": gap_from,
+            "development": [s for s in ordered if s < gap_from],
+            "embargo": [s for s in ordered if gap_from <= s < hold_from],
+            "holdout": [s for s in ordered if s >= hold_from]}
+
+
 def development_windows(sessions: list[str]) -> dict:
-    """S2 development (holdout + embargo dropped), cut into the selection and out-of-sample windows."""
-    from backtest.splits import embargoed_split
-    split = embargoed_split(sessions)
-    dev = sorted(split["development"])
+    """Research development (research_split: holdout + embargo dropped), cut into the selection and out-of-sample
+    windows."""
+    split = research_split(sessions)
+    dev = split["development"]
     return {"development": set(dev), "range": [dev[0], dev[-1]] if dev else None,
-            "holdout_from": (sorted(split["holdout"]) or [None])[0], "embargo": len(split.get("embargo") or []),
+            "holdout_from": split["holdout_from"], "embargo": len(split["embargo"]),
             "selection": {s for s in dev if s <= SELECTION_END}, "oos": {s for s in dev if s >= OOS_FROM}}
 
 

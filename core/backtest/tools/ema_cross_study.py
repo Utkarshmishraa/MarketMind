@@ -17,7 +17,7 @@ daily trend as of the previous close agrees, backtest.core.engine.regime_labelle
 PE). Every variant is a trial (``VARIANTS`` for backtest.trial_ledger register).
 
 Windows (pre-registered in backtest/studies/ema_cross_preregistration.json): the S2 holdout and its embargo
-(backtest.splits.embargoed_split, the latest 25 % of sessions) are dropped BEFORE any indicator is computed and are
+(index_study_common.research_split, from the pinned research holdout start, T-3317) are dropped BEFORE any indicator is computed and are
 never read. Inside development: SELECTION window 2016-10-18..2021-12-31 (walk-forward by calendar year), and an
 OUT-OF-SAMPLE window 2022-01-01..end of development, never examined before for these families.
 

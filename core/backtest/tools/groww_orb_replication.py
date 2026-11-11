@@ -358,7 +358,7 @@ def run(out: Path, record: bool = False) -> dict:
     from option_charges import load_costs
     from backtest.core import data_root, load_config
     from backtest.core.data import Cache
-    from backtest.splits import embargoed_split
+    from backtest.tools.index_study_common import research_split
     config, sched = load_config(), shared.session.load()
     cache = Cache(data_root(config), config)
     one, five = cache.bars("minute", SYMBOL), cache.bars("5minute", SYMBOL)
@@ -369,7 +369,7 @@ def run(out: Path, record: bool = False) -> dict:
     cost_of = futures_cost(config, load_costs())
     spread = lambda t: cost_of(t) + 2 * SPREAD_SCENARIO_POINTS
     all5 = sorted({b.session.isoformat() for b in five})
-    holdout = sorted(embargoed_split(all5)["holdout"])
+    holdout = research_split(all5)["holdout"]
     report = {"label": LABEL, "source": SOURCE, "span": SPAN, "tolerance": TOLERANCE,
               "coverage": {"minute_sessions_held": [min(m1).isoformat(), max(m1).isoformat(), len(m1)] if m1 else None,
                            "minute_sessions_in_span": len(in_span), "minute_left_out": m1_out,
