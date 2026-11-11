@@ -173,3 +173,52 @@ def test_the_proposal_bar_needs_base_and_stress_positive_and_few_alerts():
     assert tu.passes(good)
     assert not tu.passes({**good, "stress": -1.0}) and not tu.passes({**good, "base": 0.0})
     assert not tu.passes({**good, "a_day": 30.0})
+
+
+def test_each_session_is_priced_with_the_exit_plan_in_force_that_day(monkeypatch):
+    """Owner 12 Nov 2026 (option_lane.exit_plan close, today's config): an 11 Nov session is re-priced to its 15:15 plan
+    exit (its rows recorded "the F&O close" while the idea closed at the plan exit, or nothing); a later session follows
+    what each alert recorded. Fails on the code before: every session took today's config (hold to the close)."""
+    from datetime import datetime
+    import option_charges
+    from backtest.research import costs as research_costs, execution
+    from backtest.sandbox import lane_outcome, ports
+    from ideas.ideas.option_lane.audit import HOLD_TO_CLOSE_RULE
+    assert lane_outcome.lane_exit_variant() == "close"
+    seen = {}
+
+    class Nothing:
+        def __init__(self, *_a):
+            pass
+
+        def nfo(self):
+            return []
+    monkeypatch.setattr(ports, "RecordedBars", Nothing)
+    monkeypatch.setattr(ports, "ReplayCatalogue", Nothing)
+    monkeypatch.setattr(research_costs, "dated", lambda day, costs=None: ({}, {}))
+    monkeypatch.setattr(option_charges, "friction_for", lambda *a: None)
+    monkeypatch.setattr(lane_outcome, "session_bars", lambda *a: [])
+
+    def exits(day):
+        return (datetime(day.year, day.month, day.day, 15, 15).astimezone(),
+                datetime(day.year, day.month, day.day, 15, 40).astimezone())
+    monkeypatch.setattr(lane_outcome, "session_exits", exits)
+
+    def simulate(**kw):
+        seen[kw["symbol"]] = kw["exit_at"].strftime("%H:%M")
+        return {"result": "TIME"}
+    monkeypatch.setattr(execution, "simulate", simulate)
+
+    def alert(name, day, time_exit):
+        return {"trigger_id": name, "symbol": "ABB", "contract": name, "entry": 12.5, "stop": 10.0, "t1": 15.0,
+                "lot": 125, "fired_at": f"{day}T10:15:08+05:30", "time_exit": time_exit}
+    sc.simulate([alert("OLD_TEXT", "2026-11-11", {"rule": "the F&O close", "at": "2026-11-11T15:40:00+05:30"}),
+                 alert("NOTHING", "2026-11-11", None)], "2026-11-11", Path("."), models=("base",))
+    sc.simulate([alert("HELD", "2026-11-13", {"rule": HOLD_TO_CLOSE_RULE}),
+                 alert("PLAN", "2026-11-13", {"rule": "the plan exit"}),
+                 alert("LATER_NOTHING", "2026-11-13", None)], "2026-11-13", Path("."), models=("base",))
+    assert seen == {"OLD_TEXT": "15:15", "NOTHING": "15:15", "HELD": "15:40", "PLAN": "15:15",
+                    "LATER_NOTHING": "15:40"}
+    rows = [(*lane_row("t1", "i1")[:10], json.dumps({"entry": 12.5, "stop": 10.0, "targets": [15.0],
+                                                     "time_exit": {"rule": HOLD_TO_CLOSE_RULE}}))]
+    assert sc.lane_alerts(FakeStore(rows), "2026-11-11")[0]["time_exit"] == {"rule": HOLD_TO_CLOSE_RULE}

@@ -8,8 +8,9 @@ T1 hit, stopped, time exit, still open) and the contracts' 1-minute bars (backte
 * alerts fired;
 * per alert: T1 hit, stopped, time exit + / - (after costs), still open, or no paper row (``unknown``);
 * the result after costs under the base and stress execution models (backtest.research.execution: ask in, bid out,
-  measured spread, slippage, stop gaps, T1 only on a trade-through), the lane's exit plan (owner 12 Nov 2026:
-  option_lane.exit_plan, ``close`` = held to the F&O close; lane_outcome.lane_exit_variant), 1 lot each;
+  measured spread, slippage, stop gaps, T1 only on a trade-through), each alert to the exit plan in force that day
+  (what its lane log row recorded: hold to the F&O close since owner 12 Nov 2026, else the plan exit;
+  lane_outcome.recorded_exit_variant), 1 lot each;
 * the same split by scenario, regime and family.
 
 The paper outcome is the paper ledger's (or, before tonight's ledger run, the app's own read GET /api/ideas/paper-today,
@@ -77,6 +78,8 @@ def lane_alerts(store, session: str) -> list[dict]:
                     "contract": r[6], "bar_close_at": r[7], "fired_at": r[8], "entry": _num(levels.get("entry")),
                     "stop": _num(levels.get("stop")), "t1": _num(targets[0]) if targets else None,
                     "lot": _num(facts.get("lot_size")),
+                    # the time exit the lane recorded with the alert: the exit plan in force that day (simulate)
+                    "time_exit": levels.get("time_exit") or (audit.get("levels") or {}).get("time_exit"),
                     "regime": (audit.get("regime") or {}).get("state") or quali.get("regime") or "unknown",
                     "scenario": "My strategy" if r[5] == "my_strategy" else
                     ((audit.get("scenario") or {}).get("label") or (audit.get("scenario") or {}).get("id") or "baseline")})
@@ -177,10 +180,12 @@ def tick_of(contract: str | None, symbol: str | None, catalogue_tick: float | No
 
 
 def simulate(alerts: list[dict], session: str, data_dir: Path, models=("base", "stress")) -> dict:
-    """{trigger_id: {model: execution outcome}} on the contracts' recorded 1-minute bars, the lane's exit plan."""
+    """{trigger_id: {model: execution outcome}} on the contracts' recorded 1-minute bars, each alert held to the exit
+    plan in force that day (lane_outcome.recorded_exit_variant: what its lane log row recorded, never today's config
+    for a session before the change)."""
     from backtest.research import costs as research_costs
     from backtest.research import execution
-    from backtest.sandbox.lane_outcome import lane_exit_variant, session_bars, session_exits
+    from backtest.sandbox.lane_outcome import recorded_exit_variant, session_bars, session_exits
     from backtest.sandbox.ports import RecordedBars, ReplayCatalogue
     from option_charges import friction_for
     day = date.fromisoformat(session)
@@ -188,7 +193,6 @@ def simulate(alerts: list[dict], session: str, data_dir: Path, models=("base", "
     master = {r["tradingsymbol"]: r for r in ReplayCatalogue(Path(data_dir), day).nfo()}
     costs, _ = research_costs.dated(session)
     plan, close = session_exits(day)
-    variant = lane_exit_variant()
     out = {}
     for a in alerts:
         if not a.get("contract") or a.get("entry") is None or a.get("stop") is None:
@@ -201,6 +205,7 @@ def simulate(alerts: list[dict], session: str, data_dir: Path, models=("base", "
         tick, _ = tick_of(a["contract"], a["symbol"], _num(row.get("tick_size")))
         minute = session_bars(bars, a["contract"], day)
         cell = friction_for(a["contract"], float(a["entry"]), a["fired_at"])
+        variant = recorded_exit_variant(a.get("time_exit"), day)
         out[a["trigger_id"]] = {m: execution.simulate(
             ask=float(a["entry"]), stop=float(a["stop"]), target=a.get("t1"), bars=minute, start=start,
             exit_at=execution.exit_time(variant, start, plan, close), lot=lot, model=execution.MODELS[m], cell=cell,
