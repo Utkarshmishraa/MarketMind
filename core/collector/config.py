@@ -95,6 +95,12 @@ SCHEMA: dict[str, Any] = {
         "raw": _leaf("bool"),                     # store every packet of every connection raw (raw_spool -> raw/)
         "extra_connections": _leaf("int", lambda x: 0 <= x <= 2),   # Kite: 3 WebSocket connections per API key
         "per_connection": _leaf("int", lambda x: 0 <= x <= 3000),   # Kite: 3000 instruments per connection
+        # owner 12 Nov 2026: the extra connections' order, near the money first (collector.instruments.tiers)
+        "index_expiries": _leaf("int", lambda x: 0 <= x <= 10),     # index options: nearest expiries taken
+        "index_strikes": _leaf("int", lambda x: 0 <= x <= 100),     # index options: listed strikes each side of the money
+        "stock_underlyings": _leaf("int", lambda x: 0 <= x <= 500),  # stocks by the previous session's traded value
+        "stock_expiries": _leaf("int", lambda x: 0 <= x <= 10),     # stock options: nearest expiries taken
+        "stock_strikes": _leaf("int", lambda x: 0 <= x <= 100),     # stock options: listed strikes each side of the money
         "min_free_mb": _leaf("int", _nonneg),     # raw writes stop (a data failure on System) below this free disk
         "max_pending": _leaf("int", _pos),        # extra connections' packets waiting for the loop; more = dropped, counted
         "silent_after_s": _leaf("float", _pos),   # a subscribed contract with no update this long counts as quiet
