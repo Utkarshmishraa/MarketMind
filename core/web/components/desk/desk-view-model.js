@@ -69,6 +69,18 @@ export function ageText(at, now) {
   return Number.isFinite(t) && Number.isFinite(now) ? coarseDuration((now - t) / 1000) : null;
 }
 
+/** Owner 12 Nov 2026: the scanner's ONE compact line as served ("Next up: X CE 2.1% from level · Y PE at level"),
+ *  with the scanner's own count of scanned names and the age of the close it scanned; null before the first scan. The
+ *  scanner never alerts: a display line only. */
+export function scannerLine(body, now) {
+  const s = body?.scanner;
+  if (!s || typeof s.text !== 'string' || !s.text) return null;
+  const age = ageText(s.at, now);
+  const count = Number.isFinite(Number(s.scanned)) ? `${Number(s.scanned)} scanned` : null;
+  const tail = [count, age ? `${age} ago` : null].filter(Boolean).join(', ');
+  return tail ? `${s.text} · ${tail}` : s.text;
+}
+
 /** The row's numbers as one line ("Entry 120.50 · Stop 101.25 · T1 140.00"), its age last. */
 export function numbersLine(row, now) {
   const parts = (Array.isArray(row?.numbers) ? row.numbers : []).map(n => `${n.name} ${n.value}`);
@@ -162,6 +174,8 @@ export function screenStrings(body, now) {
   if (body?.label) out.push(body.label);
   if (body?.day?.alert_text) out.push(body.day.alert_text);
   if (body?.day?.my_sides) out.push(body.day.my_sides);
+  const next = scannerLine(body, now);
+  if (next) out.push(next);
   for (const r of Array.isArray(body?.rows) ? body.rows : []) {
     out.push(r.label, r.status, r.why || '', numbersLine(r, now), ...rowChips(r).map(c => c.text), ...rowLines(r));
   }

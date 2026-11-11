@@ -18,6 +18,7 @@ from ideas.tomorrow_watchlist_read import KEY_TO_ROOT
 
 SIDE_OF_WAY = {"up": "CE", "down": "PE"}
 WATCHLIST, INDEX = "watchlist", "index"
+SCANNER = "scanner"   # owner 12 Nov 2026: a Next up shortlist row (ideas/ideas/next_up.py), only with option_lane.scanner_feed
 # the family of a level row: the evening list's own names (ideas/tomorrow_watchlist.LEVEL_FAMILY), so the list's
 # record of what fired matches the lane's ideas
 INDEX_FAMILY = {"CE": "STAGED_BREAKOUT", "PE": "STAGED_BREAKDOWN"}
@@ -31,7 +32,7 @@ class Row:
     family: str
     level: float         # the previous day's high (CE) or low (PE): the candle close must be beyond it
     grade: str           # a label only
-    source: str          # WATCHLIST | INDEX
+    source: str          # WATCHLIST | INDEX | SCANNER
 
 
 def _grade(pick_type: dict) -> str:
@@ -76,6 +77,13 @@ def index_rows(index_tokens: dict[str, int], prev: dict[str, tuple[float, float]
             if (root, side) not in have:
                 out.append(Row(root, int(token), side, INDEX_FAMILY[side], float(level), "Not graded", INDEX))
     return out
+
+
+def with_scanner(rows: list[Row], shortlist: list[Row]) -> list[Row]:
+    """``rows`` plus the scanner's shortlist rows (option_lane.scanner_feed, experimental) on a root and side the list
+    or the index rows do not already watch: such a row fires and is judged exactly as a list row."""
+    have = {(r.root, r.side) for r in rows}
+    return rows + [r for r in shortlist if (r.root, r.side) not in have]
 
 
 def build(body: dict | None, session: str, tokens: dict[str, int], index_tokens: dict[str, int],
