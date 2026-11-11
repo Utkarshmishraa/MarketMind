@@ -89,7 +89,6 @@ reasons:   # shared reason texts (YAML anchors), so one wording is used everywhe
   JS: &JS "jobs import collector in-process to replay or reconcile the engine's bars and rules offline"
   LS: &LS "collector imports the decision / research reference for the user-rule parity check"
   LR: &LR "collector imports strategy_lab in-process for the research view"
-  TS: &TS "trades console_compare imports the server's wealth_db in-process"
   OP: &OP "host-side ops script imports a service package in-process"
 
 domains:
@@ -544,7 +543,6 @@ import_boundaries:   # (importing file, imported service package) pairs allowed 
     - {path: core/collector/research.py, imports: strategy_lab, reason: *LR, ticket: T-2994}
     - {path: core/strategy_lab/replay.py, imports: collector, reason: *JS, ticket: T-2994}
     - {path: core/strategy_lab/user_replay.py, imports: collector, reason: *JS, ticket: T-2994}
-    - {path: core/trades/console_compare.py, imports: src, reason: *TS, ticket: T-3005}
     - {path: scripts/settings_overview.py, imports: ideas, reason: *OP, ticket: T-2994}
     - {path: scripts/t1023_calibration_study.py, imports: ideas, reason: *OP, ticket: T-2994}
 

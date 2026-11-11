@@ -24,7 +24,8 @@ def tracker_db(tmp_path, monkeypatch):
     path = tmp_path / "tracker-fixture.sqlite3"
     with sqlite3.connect(path) as conn:
         conn.execute("CREATE TABLE personal_positions (id TEXT PRIMARY KEY, status TEXT, payload TEXT NOT NULL)")
-    monkeypatch.setenv("DB_PATH", str(path))
+    monkeypatch.setenv("TRACKER_DB_PATH", str(path))
+    monkeypatch.delenv("DB_PATH", raising=False)
     return path
 
 
@@ -85,6 +86,19 @@ def test_exact_match_reports_fill_count_modelled_charges_and_realised_net(tmp_pa
     assert "MATCH" in render_table(rows, DAY) and "charges¹" in render_table(rows, DAY)
     with sqlite3.connect(tracker_db) as conn:
         assert conn.execute("SELECT COUNT(*) FROM personal_positions").fetchone()[0] == 1
+
+
+def test_reads_the_trades_tracker_store_never_the_broker_database(tmp_path, tracker_db, monkeypatch):
+    # T-3005: personal_positions lives in tracker.sqlite3 (trades); the broker's wealth database (DB_PATH) is not read
+    decoy = tmp_path / "news.db"
+    with sqlite3.connect(decoy) as conn:
+        conn.execute("CREATE TABLE unrelated (x)")
+    monkeypatch.setenv("DB_PATH", str(decoy))
+    fills = [fill("t-buy", "o-buy", "BUY", 75, 100, 0), fill("t-sell", "o-sell", "SELL", 75, 110, 1)]
+    store_positions(tracker_db, [position_for(fills)])
+    path = tmp_path / "console.csv"
+    write_csv(path, fills)
+    assert compare_tradebook(path, DAY)[0]["status"] == "MATCH"
 
 
 def test_missing_fill_is_reported_by_contract_and_day(tmp_path, tracker_db):
