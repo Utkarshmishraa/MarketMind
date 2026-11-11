@@ -8,14 +8,14 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `08dec074` | 12 Nov 01:10 IST | deploy/gate of 08dec074, check passed |
-| broker | `08dec074` | 12 Nov 01:10 IST | deploy/gate of 08dec074, check passed |
+| ai | `de944311` | 12 Nov 02:38 IST | deploy/gate of de944311 (record says deploying) |
+| broker | `de944311` | 12 Nov 02:38 IST | deploy/gate of de944311 (record says deploying) |
 | collector | `08dec074` | 12 Nov 01:14 IST | deploy collector 08dec074, check passed |
-| ideas | `08dec074` | 12 Nov 01:10 IST | deploy/gate of 08dec074, check passed |
-| jobs | `08dec074` | 12 Nov 01:10 IST | deploy/gate of 08dec074, check passed |
-| market-data | `08dec074` | 12 Nov 01:10 IST | deploy/gate of 08dec074, check passed |
-| trades | `08dec074` | 12 Nov 01:10 IST | deploy/gate of 08dec074, check passed |
-| web | `08dec074` | 12 Nov 01:10 IST | deploy/gate of 08dec074, check passed |
+| ideas | `de944311` | 12 Nov 02:38 IST | deploy/gate of de944311 (record says deploying) |
+| jobs | `de944311` | 12 Nov 02:38 IST | deploy/gate of de944311 (record says deploying) |
+| market-data | `de944311` | 12 Nov 02:38 IST | deploy/gate of de944311 (record says deploying) |
+| trades | `de944311` | 12 Nov 02:38 IST | deploy/gate of de944311 (record says deploying) |
+| web | `de944311` | 12 Nov 02:38 IST | deploy/gate of de944311 (record says deploying) |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
