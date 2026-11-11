@@ -746,6 +746,44 @@ def maintenance_active(flag: Path, now: float) -> bool:
         return False
 
 
+# 11 Nov 2026 review: Run-Docker.ps1 writes the maintenance flag and removes it when it ends; a Run-Docker killed on
+# the way (a PC restart, a closed console) left it, and for MAINTENANCE_MAX_S the watchdog healed nothing, started
+# nothing and saved no state. Every writer of the flag holds Run-Docker's machine-wide mutex (RunDockerLock.ps1) for its
+# whole run, and a deploy, rollback or hotfix also holds the deploy lock: a fresh flag with neither held belongs to no
+# running process and is ignored (one incident row names it).
+RUN_DOCKER_MUTEX = r"Global\MarketMind-RunDocker"
+
+
+def run_docker_running(name: str = RUN_DOCKER_MUTEX) -> bool | None:   # pragma: no cover - a Windows kernel object
+    """Is a Run-Docker.ps1 running now (its named mutex exists)? None when this cannot be told (not Windows)."""
+    if os.name != "nt":
+        return None
+    import ctypes
+    from ctypes import wintypes
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.OpenMutexW.restype = wintypes.HANDLE
+    k32.OpenMutexW.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.LPCWSTR)
+    handle = k32.OpenMutexW(0x00100000, False, name)   # SYNCHRONIZE
+    if handle:
+        k32.CloseHandle(handle)
+        return True
+    return ctypes.get_last_error() == 5                 # access denied: it exists (another user's process)
+
+
+def maintenance_state(flag: Path, now: float, *, lock_held: bool, run_docker=run_docker_running) -> tuple[bool, str]:
+    """(the flag pauses this run, why it is ignored or ''). A fresh flag counts only while a Run-Docker or a deploy
+    lock holder runs; when that cannot be told (not Windows) the age rule alone decides, as before."""
+    if not maintenance_active(flag, now):
+        return False, ""
+    if lock_held:
+        return True, ""
+    running = run_docker()
+    if running is False:
+        return False, (f"the maintenance flag ({_flag_text(flag) or 'no text'}) is left over: no Run-Docker and no "
+                       "deploy holds a lock; the watchdog no longer waits for it (local-data\\docker\\watchdog\\maintenance)")
+    return True, ""
+
+
 # ── T-1519: restarts the owner asks for on System › Health ─────────────────────────────────────────────────────────
 # Owner 23 Oct: "if any service is failing user should get details on how to restart it or just a button for it". The
 # button never reaches Docker: ideas only validates the request and writes ONE file, <data root>/restart-requests/
@@ -1590,7 +1628,7 @@ def stale_lock_actions(lock: dict) -> list[dict]:
         return []
     return [{"service": "deploy-lock", "action": "report",
              "reason": f"the deploy lock looks stale ({lock.get('reason')}): {lock.get('holder')}; the watchdog no longer "
-                       "waits for it. Check that process; its lock goes when it ends (local-data\deploy-smoke\deploy.lock)"}]
+                       "waits for it. Check that process; its lock goes when it ends (local-data\\deploy-smoke\\deploy.lock)"}]
 
 
 # ── T-2685 (owner 2 Nov 2026): live checks run by themselves in the session ─────────────────────────────────────────
@@ -1755,7 +1793,6 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
         state = json.loads(state_file.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         state = {}
-    paused = maintenance_active(state_dir / "maintenance", now)
     # T-2442: a deploy / rollback / hotfix holds the one deploy lock for its whole run (also after its compose up, while
     # its post-deploy check runs): no morning start and no rest decides against it. Review 30 Oct: a lock whose process
     # is gone or that is older than DEPLOY_LOCK_MAX_MINUTES (deploy/ops.conf) is stale: not waited for, one incident row
@@ -1765,6 +1802,8 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
     except Exception as exc:   # noqa: BLE001 - never breaks a watchdog run
         lock = {"held": False, "stale": False, "holder": "", "reason": f"unreadable ({type(exc).__name__})"}
     deploying = lock["holder"] if lock["held"] and not lock["stale"] else ""
+    paused, left_over = maintenance_state(state_dir / "maintenance", now, lock_held=bool(deploying),
+                                          run_docker=run_docker_running if data_root == DATA_ROOT else lambda: None)
     raw = inspect_project()
     rows = containers(raw)
     ai_host = ai_host_mode(data_root)
@@ -1807,6 +1846,8 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
         except Exception as exc:   # noqa: BLE001
             memory_series = {"error": f"{type(exc).__name__}: {exc}"[:200]}
     actions += stale_lock_actions(lock)
+    if left_over:
+        actions.append({"service": "maintenance-flag", "action": "report", "reason": left_over})
     # T-2099 / T-2123 (owner 29 Oct 2026): the automatic morning start of both projects and the local AI, from the day's
     # MORNING_START (deploy/ops.conf, a schedule anchor) on a session day until the night rest; also the first run
     # after a PC restart. Never a decision of its own on the clock: the one hold rule answers the window.
@@ -1818,7 +1859,7 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
                                      maintenance=bool(paused), dry_run=dry_run or data_root != DATA_ROOT,
                                      launch=REST.launch_hidden, state_dir=state_dir,
                                      collector_rested=(state.get("rest") or {}).get("collector_rested_session"),
-                                     deploying=deploying)
+                                     engine_down=bool(stalled), deploying=deploying)
         actions += start_note.get("actions") or []
     except Exception as exc:   # noqa: BLE001 - never breaks a watchdog run
         start_note = {"action": "none", "error": f"{type(exc).__name__}: {exc}"[:200]}
@@ -1884,7 +1925,9 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
     try:   # T-1661: never breaks a watchdog run; tests (another data_root) only decide, nothing starts or is written
         perf_note = _perf().perf_step(conf, state_dir, data_root.parent / "perf-probe", ROOT, now,
                                       dry_run=dry_run or data_root != DATA_ROOT,
-                                      paused=bool(paused or stalled or resting),
+                                      paused=("a deploy is running (maintenance flag)" if paused
+                                              else "Docker is not answering" if stalled
+                                              else "the stack is resting for the night" if resting else ""),
                                       port=PUBLISHED["web"])
     except Exception as exc:   # noqa: BLE001
         perf_note = {"error": f"{type(exc).__name__}: {exc}"[:200]}

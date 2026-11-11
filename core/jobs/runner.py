@@ -50,9 +50,9 @@ from pathlib import Path
 from typing import Callable, Iterator
 
 import shared.session
+from jobs import eligibility
 from jobs import result as job_result
 from jobs import retry_policy
-from jobs.chain import SUMMARY_JOB
 from jobs.jobs import (IST, MIA_ROOT, ExchangeCalendar, Job, Settings, night_hold_reason,
                                   night_hold_starts, not_before_at)
 from backtest.kite_session import EXIT_KITE_SESSION, MESSAGE as KITE_SESSION_MESSAGE
@@ -238,6 +238,13 @@ def advisory_jobs(conf_path: Path | None = None) -> set[str]:
     return set((raw or "").replace(",", " ").split())
 
 
+def _seconds(started: str | None, finished: str | None) -> float | None:
+    try:
+        return round((datetime.fromisoformat(finished) - datetime.fromisoformat(started)).total_seconds(), 1)
+    except (TypeError, ValueError):
+        return None
+
+
 def _log_event(event: str, **fields) -> None:
     """Route a scheduler event through shared.observability (configured by the CLI) at its severity."""
     level = logging.WARNING if fields.get("severity") == "WARNING" else EVENT_LEVELS.get(event, logging.INFO)
@@ -254,78 +261,20 @@ class Runner:
         self.settings = settings
         self.calendar = ExchangeCalendar(settings.calendar_file)
         self.schedule = self.calendar.schedule   # the same schedule + calendar the trading-day answer uses
+        self.planner = eligibility.Planner(settings, self.calendar)
         self.state = StateStore(settings.state_file)
         self.executor, self.module_check, self.sleep, self.clock = executor, module_check, sleep, clock
         self.emit = emit or _log_event
         self.dependency_probe = dependency_probe
 
     # ------------------------------------------------------------------ planning
+    # Owner incident brief 10 Nov 2026 (P0): the plan is jobs.eligibility.Planner, the same read-only rule the
+    # scheduler loop wakes by, so the loop never starts a pass for a record this runner would not run.
     def plan(self, now: datetime, state: dict, only: set[str] | None = None) -> list[tuple[Job, date]]:
-        work: list[tuple[Job, date]] = []
-        for job in self.settings.jobs:
-            if only and job.name not in only:
-                continue
-            due = self.due_sessions(job, now)
-            done = state["jobs"].get(job.name, {})
-            if job.name == SUMMARY_JOB:   # T-2098: a job of the session ran after the summary: write it again
-                done = {key: (None if self.summary_outdated(state, key) else record) for key, record in done.items()}
-            latest = due[-1] if due else None
-            runnable = lambda d: self.runnable(done.get(d.isoformat()), now, latest)  # noqa: E731
-            if job.catch_up == "latest":
-                work += [(job, latest)] if latest and runnable(latest) else []
-            else:
-                work += [(job, d) for d in due if runnable(d)]
-        # Oldest session first, then config order, so dependent jobs of one session run in sequence.
-        order = {job.name: i for i, job in enumerate(self.settings.jobs)}
-        return sorted(work, key=lambda item: (item[1], order[item[0].name]))
-
-    @staticmethod
-    def summary_outdated(state: dict, session_key: str) -> bool:
-        """T-2098: the chain summary of ``session_key`` was written before another job of that session finished (a
-        back-off pass ran a failed job again, or a deferred one ran): it is out of date, so the next plan runs it again
-        and the night rest reads the new result."""
-        record = (state["jobs"].get(SUMMARY_JOB) or {}).get(session_key) or {}
-        if record.get("status") != SUCCESS:
-            return False
-        try:
-            written = datetime.fromisoformat(record["finished_at"])
-            later = [datetime.fromisoformat(sessions[session_key]["finished_at"])
-                     for name, sessions in state["jobs"].items()
-                     if name != SUMMARY_JOB and (sessions.get(session_key) or {}).get("finished_at")]
-        except (KeyError, TypeError, ValueError):
-            return True   # unreadable times: write the summary again rather than trust an old one
-        return any(at > written for at in later)
+        return self.planner.plan(now, state, only)
 
     def due_sessions(self, job: Job, now: datetime) -> list[date]:
-        today = now.astimezone(IST).date()
-        days = self.calendar.recent_days(today, self.settings.recovery_sessions, job.trading_days_only)
-        return [d for d in days if job.due_at(d, self.settings.close_on(d)) <= now]   # T-360: per-session close
-
-    @staticmethod
-    def runnable(record: dict | None, now: datetime, latest_due: date | None) -> bool:
-        """T-930: may this pass run the job for this session? SUCCESS never; a stopped failed round only once a newer
-        session is due; a failed round waiting for its back-off not before next_attempt_at; everything else yes."""
-        record = record or {}
-        status = record.get("status")
-        if status == SUCCESS:
-            return False
-        if status not in (FAILED, TIMEOUT):
-            return True
-        until = record.get("retry_until") if record.get("failure_class") == retry_policy.LOGIN_NEEDED else None
-        try:
-            window_over = bool(until) and now >= datetime.fromisoformat(until)
-        except ValueError:
-            window_over = False
-        if record.get("stopped") or window_over:
-            started = record.get("round_session")
-            return bool(started and latest_due and latest_due.isoformat() > started)
-        retry_at = record.get("next_attempt_at")
-        if retry_at:
-            try:
-                return now >= datetime.fromisoformat(retry_at)
-            except ValueError:
-                return True
-        return True   # a failure recorded before T-930: one more pass, which starts a capped round
+        return self.planner.due_sessions(job, now)
 
     # ------------------------------------------------------------------ execution
     def in_live_window(self, now: datetime) -> bool:
@@ -612,22 +561,32 @@ class Runner:
                 del sessions[key]
 
     def run(self, *, only: set[str] | None = None, dry_run: bool = False,
-            force_session: date | None = None, allow_market_hours: bool = False) -> tuple[int, list[Outcome], list[tuple[str, str]]]:
-        """Returns (exit code, outcomes, planned (job, session) pairs)."""
+            force_session: date | None = None, allow_market_hours: bool = False,
+            cause: str | None = None) -> tuple[int, list[Outcome], list[tuple[str, str]]]:
+        """Returns (exit code, outcomes, planned (job, session) pairs). ``cause``: why the scheduler started this pass
+        (jobs.loop: slot / startup / retry job@session / login), logged with the plan (owner brief 10 Nov, P1)."""
         now = self.clock()
         try:
             with self.state.lock():
                 state = self.state.load()
+                skipped: list[dict] = []
                 if force_session is not None:
                     planned = [(job, force_session) for job in self.settings.jobs if not only or job.name in only]
                 else:
-                    planned = self.plan(now, state, only)
+                    explained = self.planner.explain(now, state, only)
+                    planned, skipped = explained["selected"], explained["skipped"]
                 today = now.astimezone(IST).date()
                 if not self.calendar.verified(today):
                     self.emit("batch_calendar_unverified", day=today.isoformat())
                 pairs = [(job.name, day.isoformat()) for job, day in planned]
                 if dry_run:
                     return EXIT_OK, [], pairs
+                # P1 observability: why this pass runs, what it selected and what it left out (and why)
+                self.emit("batch_plan", cause=cause or "manual", selected=[f"{j}@{d}" for j, d in pairs],
+                          skipped=[f"{s['job']}@{s['session']}: {s['why']}" for s in skipped][:50],
+                          forced=force_session is not None)
+                if not planned:
+                    self.emit("batch_no_work", cause=cause or "manual", skipped=len(skipped))
                 outcomes = []
                 advisory = advisory_jobs()
                 attempted: set[tuple[str, date]] = set()
@@ -659,7 +618,12 @@ class Runner:
                     self.emit("batch_job_result", job=job.name, session=outcome.session, status=outcome.status,
                               attempts=outcome.attempts, exit_code=outcome.exit_code, reason=outcome.reason,
                               failure_class=outcome.failure_class, next_attempt_at=outcome.next_attempt_at,
-                              stopped=outcome.stopped, retry_status=outcome.retry_status)
+                              stopped=outcome.stopped, retry_status=outcome.retry_status,
+                              duration_s=_seconds(outcome.started_at, outcome.finished_at))
+                    if outcome.status == TIMEOUT or (outcome.reason or "").startswith(("stopped at", "heavy job stopped")):
+                        # P1: a resource / time limit ended the job (its timeout, the live-window open, the night hold)
+                        self.emit("batch_limit_hit", job=job.name, session=outcome.session, status=outcome.status,
+                                  limit=f"timeout {job.timeout_seconds}s" if outcome.status == TIMEOUT else outcome.reason)
                     if outcome.status in (FAILED, TIMEOUT):
                         # T-216: a failed nightly job is an incident in the Operations collector, not just a
                         # journal line; the Batch page reads the same state (ideas/batch_health.py).
@@ -679,11 +643,13 @@ class Runner:
                                  if (j.name, d) not in attempted]
                         pairs += [(j.name, d.isoformat()) for j, d in queue]
         except LockBusy as exc:
-            self.emit("batch_runner_busy", reason=str(exc))
+            self.emit("batch_runner_busy", reason=str(exc), cause=cause or "manual")
             return EXIT_BUSY, [], []
         # An ADVISORY job's failure is a WARNING and does not mark the whole chain FAILED (exit 0).
         failed = [o for o in outcomes if o.status in (FAILED, TIMEOUT) and o.job not in advisory
                   and not (o.failure_class == retry_policy.DEPENDENCY_DOWN and not o.stopped)]
+        self.emit("batch_pass_finished", cause=cause or "manual", jobs=len(outcomes), failed=len(failed),
+                  duration_s=round((self.clock() - now).total_seconds(), 1))
         return (EXIT_FAILED if failed else EXIT_OK), outcomes, pairs
 
     def status(self) -> dict:

@@ -22,6 +22,16 @@ def test_retried_until_it_finishes_then_not_again_for_that_session():
     assert ACTION not in due_actions(MORNING + timedelta(minutes=2 * loop.CLOSE_REREAD_RETRY_MINUTES), state)
 
 
+def test_the_morning_re_read_never_starts_a_batch_pass_of_its_own():
+    """Owner brief 10 Nov 2026: a loop that has run all night starts no batch pass for the re-read (a no-work pass); its
+    retries are its own, and a stale retry record of the batch state does not ride along with it."""
+    state = LoopState(started_at=MORNING - timedelta(hours=8), batch_on_start_done=True)
+    for minute in range(0, 3 * loop.CLOSE_REREAD_RETRY_MINUTES):
+        acts = due_actions(MORNING + timedelta(minutes=minute), state)
+        assert "batch" not in acts
+    assert state.batch_cause is None
+
+
 def test_never_the_same_evening_and_never_in_the_session():
     assert ACTION not in due_actions(datetime(2026, 11, 6, 16, 30, tzinfo=IST), LoopState())
     assert ACTION not in due_actions(datetime(2026, 11, 8, 18, 30, tzinfo=IST), LoopState())

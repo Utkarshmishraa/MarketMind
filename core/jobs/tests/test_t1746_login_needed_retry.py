@@ -12,8 +12,9 @@ import json
 from datetime import date, datetime
 
 from jobs import retry_policy
+from jobs.eligibility import Planner, runnable
 from jobs.loop import earliest_retry
-from jobs.runner import FAILED, SUCCESS, Runner
+from jobs.runner import FAILED, SUCCESS
 from jobs.tests.test_batch_scheduler import Exec, at, job, runner, settings_for
 from backtest.kite_session import EXIT_KITE_SESSION
 
@@ -41,7 +42,7 @@ def test_a_dead_login_is_login_needed_with_no_timer_and_a_window(tmp_path):
     # the window of Friday's night job runs to the next market-day hold: Mon 19 Oct 08:45 IST
     assert datetime.fromisoformat(o.retry_until) == at(MON, "08:45")
     assert "after you log in" in o.retry_status and o.passes == 0          # no back-off pass used
-    assert earliest_retry(tmp_path / "state.json") is None                 # the loop starts no extra pass for it
+    assert earliest_retry(tmp_path / "state.json", Planner(s), at(SAT, "01:35")) is None   # no extra pass for it
 
 
 def test_it_runs_again_at_each_later_pass_through_the_weekend_until_it_succeeds(tmp_path):
@@ -59,9 +60,9 @@ def test_after_its_window_the_round_waits_for_the_next_session(tmp_path):
     s = night_settings(tmp_path)
     runner(s, Exec([DEAD]), at(SAT, "01:30")).run()
     rec = record(tmp_path)
-    assert Runner.runnable(rec, at(SUN, "22:00"), FRI) is True
-    assert Runner.runnable(rec, at(MON, "08:45"), FRI) is False            # the hold began: window over
-    assert Runner.runnable(rec, at(MON, "08:45"), MON) is True             # a newer session starts a new round
+    assert runnable(rec, at(SUN, "22:00"), FRI) is True
+    assert runnable(rec, at(MON, "08:45"), FRI) is False            # the hold began: window over
+    assert runnable(rec, at(MON, "08:45"), MON) is True             # a newer session starts a new round
 
 
 def test_a_dead_login_is_still_an_incident_and_never_retried_inside_the_pass(tmp_path):

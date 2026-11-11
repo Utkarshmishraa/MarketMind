@@ -134,14 +134,22 @@ def test_a_login_while_a_job_waits_for_it_starts_one_pass():
 
 
 def test_login_waiting_reads_open_login_needed_rounds(tmp_path):
+    """Owner brief 10 Nov 2026: only a record the runner would run counts (jobs.eligibility): the latest due session of
+    a catch_up latest job, inside its login window."""
     import json
+    from jobs.eligibility import Planner
+    planner = Planner(settings_for(tmp_path, [night_job()]))
     path = tmp_path / "state.json"
     later = (ist(TUE, 20, 0) + timedelta(hours=10)).isoformat()
-    path.write_text(json.dumps({"jobs": {"fetch": {"2026-10-26": {"status": "FAILED", "failure_class": "LOGIN_NEEDED",
-                                                                 "retry_until": later}}}}))
-    assert loop.login_waiting(path, ist(TUE, 20, 0)) is True
-    assert loop.login_waiting(path, ist(TUE, 20, 0) + timedelta(hours=11)) is False
-    assert loop.login_waiting(tmp_path / "missing.json", ist(TUE, 20, 0)) is False
+    waiting = {"status": "FAILED", "failure_class": "LOGIN_NEEDED", "retry_until": later}
+    path.write_text(json.dumps({"jobs": {"fetch": {"2026-10-27": waiting}}}))
+    assert loop.login_waiting(path, ist(TUE, 20, 0), planner) is True
+    assert loop.login_waiting(path, ist(TUE, 20, 0) + timedelta(hours=11), planner) is False
+    assert loop.login_waiting(tmp_path / "missing.json", ist(TUE, 20, 0), planner) is False
+    assert loop.login_waiting(path, ist(TUE, 20, 0), None) is False          # no readable config: the slots still run
+    # an older session of a latest job is never run again (the 27 Oct session is the one due): it waits for nothing
+    path.write_text(json.dumps({"jobs": {"fetch": {"2026-10-26": waiting}}}))
+    assert loop.login_waiting(path, ist(TUE, 20, 0), planner) is False
 
 
 # ── #20: the recorder itself ──────────────────────────────────────────────────────────────────────────────────────

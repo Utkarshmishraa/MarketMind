@@ -15,7 +15,9 @@ invalid schedule refuses startup). On any host (the Windows laptop and the Linux
   (the machine was off after the close) catches up after the delay;
 - T-930 retries: a job that failed transiently records when it may run again (``next_attempt_at``, 15 min then
   60 min after the failure); the loop starts one batch pass when that time has passed, so the "will try again at"
-  time on the Operations page is real. Not on a session day between retry_hold_start_ist and the first slot;
+  time on the Operations page is real. Not on a session day between retry_hold_start_ist and the first slot. Owner
+  brief 10 Nov 2026: only for a record the runner would run (jobs.eligibility, the runner's own planner), once per
+  (job, session, retry time), remembered across restarts in ``loop-memory.json`` beside the batch state;
 - G8 (audit item 4): a job waiting for a Kite login (LOGIN_NEEDED, inside its window) runs again at once when the
   login file changes (its modification time only; the file is never read), not only at the next fixed slot;
 - ban list: ``market_events.cli download --source nse_fo_ban --scheduled-retry`` at the ban-list slots (session days);
@@ -149,8 +151,12 @@ class LoopState:
     combined_oi_slots_done: set[tuple[date, time]] = field(default_factory=set)   # T-2284
     recorder_starts: dict[date, int] = field(default_factory=dict)
     recorder_running: bool = False
-    retries_done: set[str] = field(default_factory=set)     # T-930: next_attempt_at values a pass was started for
-    login_stamp: int | None = None                          # G8: the login file's mtime when last seen
+    # T-930: the retries a pass was started for, RetryWake.key (job|session|next_attempt_at) -> when (ISO). Owner brief
+    # 10 Nov (P0): kept in LOOP_MEMORY across restarts, so a restart never starts a second pass for the same retry, and a
+    # record whose retry time changed is a new key (it runs again).
+    retries_done: dict[str, str] = field(default_factory=dict)
+    login_stamp: int | None = None                          # G8: the login file's mtime when last seen (kept too)
+    batch_cause: str | None = None                          # P1: why due_actions started the last batch pass
     aiad_intake_at: datetime | None = None                  # T-1206: the last intake request started
     aiad_off: bool = False                                  # T-1206: the last intake found AI off (logged once)
     # T-2764: GIFT NIFTY reads: slots started, the day a morning read succeeded, the start-up read (None = not decided
@@ -188,31 +194,92 @@ def login_stamp(path: str = LOGIN_FILE) -> int | None:
         return None
 
 
-def login_waiting(state_file: Path, now: datetime) -> bool:
-    """G8 item 4: True while some (job, session) failed on a dead Kite login and its window is still open
-    (``retry_until`` in the future), read-only. Unreadable state = False (the slots still run)."""
+def read_batch_state(state_file: Path) -> dict | None:
+    """The runner's state file, read-only; None when missing or unreadable (the slots still run)."""
     try:
         data = json.loads(Path(state_file).read_text(encoding="utf-8"))
-        return any(rec.get("failure_class") == "LOGIN_NEEDED" and rec.get("status") in ("FAILED", "TIMEOUT")
-                   and rec.get("retry_until") and datetime.fromisoformat(rec["retry_until"]) > now
-                   for sessions in (data.get("jobs") or {}).values() for rec in (sessions or {}).values()
-                   if isinstance(rec, dict))
-    except (OSError, ValueError, TypeError, AttributeError):
+    except (OSError, ValueError, TypeError):
+        return None
+    return data if isinstance(data, dict) and isinstance(data.get("jobs"), dict) else None
+
+
+def login_waiting(state_file: Path, now: datetime, planner) -> bool:
+    """G8 item 4: True while a (job, session) record the runner would run failed on a dead Kite login and its window
+    is still open (``retry_until`` in the future), read-only (jobs.eligibility, the runner's own rule). Unreadable
+    state = False (the slots still run)."""
+    data = read_batch_state(state_file)
+    if data is None or planner is None:
+        return False
+    try:
+        return bool(planner.login_waiting(now, data))
+    except (ValueError, TypeError, AttributeError, KeyError):
         return False
 
 
-def earliest_retry(state_file: Path) -> datetime | None:
-    """T-930: the earliest ``next_attempt_at`` of a failed (job, session) round that is not stopped, read-only.
-    Unreadable state = None (the timer slots still run)."""
-    try:
-        data = json.loads(Path(state_file).read_text(encoding="utf-8"))
-        times = [datetime.fromisoformat(rec["next_attempt_at"])
-                 for sessions in (data.get("jobs") or {}).values() for rec in (sessions or {}).values()
-                 if isinstance(rec, dict) and rec.get("status") in ("FAILED", "TIMEOUT") and not rec.get("stopped")
-                 and rec.get("next_attempt_at")]
-    except (OSError, ValueError, TypeError, AttributeError, KeyError):
+def earliest_retry(state_file: Path, planner, now: datetime):
+    """T-930 / owner brief 10 Nov (P0): the earliest back-off retry (jobs.eligibility.RetryWake) of a record the runner
+    would run at that time: the latest due session of a ``catch_up: latest`` job (an older failed session of such a job
+    never wakes the loop), any due session of an ``each`` job, never a stopped round or an ended login window.
+    Read-only. Unreadable state or no planner = None (the timer slots still run)."""
+    data = read_batch_state(state_file)
+    if data is None or planner is None:
         return None
-    return min(times) if times else None
+    try:
+        return planner.retry_wake(now, data)
+    except (ValueError, TypeError, AttributeError, KeyError):
+        return None
+
+
+# Owner brief 10 Nov (P0): the loop's retry dedup and login baseline survive a container restart. One small JSON file
+# beside the batch state (atomic: temp file + rename); a missing or malformed file is an empty memory (one WARNING
+# event), never a crash. Only these two facts are kept; slots, recorder starts and the rest start fresh by design.
+LOOP_MEMORY = "loop-memory.json"
+MEMORY_KEEP_DAYS = 14        # a handled retry older than this is forgotten (its record moved on long ago)
+
+
+def memory_path(state_file: Path) -> Path:
+    return Path(state_file).with_name(LOOP_MEMORY)
+
+
+def load_memory(path: Path, state: LoopState) -> str | None:
+    """Fill ``state`` from the memory file. Returns None when loaded (or no file yet), else why it was ignored."""
+    try:
+        raw = Path(path).read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return None
+    except OSError as exc:
+        return f"unreadable: {type(exc).__name__}"
+    try:
+        data = json.loads(raw)
+        retries = data.get("retries_done") if isinstance(data, dict) else None
+        if not isinstance(retries, dict):
+            raise ValueError("retries_done is not a mapping")
+        stamp = data.get("login_stamp")
+        if stamp is not None and (isinstance(stamp, bool) or not isinstance(stamp, int)):
+            raise ValueError("login_stamp is not an integer")
+    except (ValueError, AttributeError) as exc:
+        return f"malformed: {exc}"[:200]
+    state.retries_done = {str(k): str(v) for k, v in retries.items() if isinstance(k, str)}
+    state.login_stamp = stamp
+    return None
+
+
+def save_memory(path: Path, state: LoopState, now: datetime) -> None:
+    """Write the memory atomically, dropping handled retries older than MEMORY_KEEP_DAYS."""
+    cutoff = now - timedelta(days=MEMORY_KEEP_DAYS)
+
+    def fresh(at: str) -> bool:
+        try:
+            return datetime.fromisoformat(at) >= cutoff
+        except ValueError:
+            return False
+    state.retries_done = {k: v for k, v in state.retries_done.items() if fresh(v)}
+    body = {"version": 1, "retries_done": state.retries_done, "login_stamp": state.login_stamp}
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    tmp.write_text(json.dumps(body, sort_keys=True), encoding="utf-8")
+    os.replace(tmp, path)
 
 
 GIFT_STARTUP = "startup"
@@ -286,11 +353,13 @@ def day_held(now: datetime) -> bool:
             and times.day_hold_start <= local.time() < times.batch_slots[0])
 
 
-def due_actions(now: datetime, state: LoopState, retry_at: datetime | None = None,
+def due_actions(now: datetime, state: LoopState, retry=None,
                 login: tuple[int | None, bool] = (None, False), test_day_waiting: bool = False,
                 setup_test_waiting: bool = False) -> list[str]:
-    """Names of the actions to start at ``now`` (IST-aware), and record them in ``state``. ``retry_at`` is the
-    earliest back-off retry recorded by the runner (T-930). ``login`` = (login file stamp, a job waits for a login):
+    """Names of the actions to start at ``now`` (IST-aware), and record them in ``state``. ``retry`` is the earliest
+    back-off retry the runner would run (jobs.eligibility.RetryWake, from ``earliest_retry``): one pass when its time
+    has come, once per RetryWake.key (kept across restarts). Why a batch pass starts is left in ``state.batch_cause``.
+    ``login`` = (login file stamp, a job waits for a login):
     a changed stamp while a job waits starts one pass (G8 item 4); the first stamp seen is only the baseline.
     ``test_day_waiting``: a Test-a-day request waits (T-1392); its worker starts outside the change freeze only.
     ``setup_test_waiting``: a Test-a-setup request waits (T-3103): the same, and one heavy run at a time."""
@@ -309,17 +378,22 @@ def due_actions(now: datetime, state: LoopState, retry_at: datetime | None = Non
                 and (now - state.started_at).total_seconds() >= BATCH_START_DELAY_MINUTES * 60)
     first = times.batch_slots[0] if times.batch_slots else None
     held = open_day and (first is None or times.retry_hold_start <= clock < first)
-    retry = (retry_at is not None and retry_at <= now and not held
-             and retry_at.isoformat() not in state.retries_done)
-    if retry:
-        state.retries_done.add(retry_at.isoformat())
+    retry_due = (retry is not None and retry.at <= now and not held and retry.key not in state.retries_done)
+    if retry_due:
+        state.retries_done[retry.key] = now.isoformat()
     stamp, waiting = login
     relogin = False
     if stamp is not None and stamp != state.login_stamp:
         relogin = state.login_stamp is not None and waiting and not day_held(now)
         state.login_stamp = stamp
-    if batch_slots or on_start or retry or relogin:
+    if batch_slots or on_start or retry_due or relogin:
         actions.append("batch")
+        causes = [f"slot {slot:%H:%M}" for slot in batch_slots] + (["startup"] if on_start else [])
+        if retry_due:
+            causes.append(f"retry {retry.job}@{retry.session} (due {retry.at.isoformat()})")
+        if relogin:
+            causes.append("login")
+        state.batch_cause = "; ".join(causes)
         state.batch_on_start_done = True
         state.batch_slots_done.update((today, slot) for slot in batch_slots)
     if open_day:
@@ -435,6 +509,10 @@ def main() -> int:  # pragma: no cover - process supervision; due_actions carrie
         state_file = load_settings().state_file
     except Exception:  # noqa: BLE001 - bad config: the batch run itself reports it; slots still run
         state_file = None
+    if state_file is not None:   # owner brief 10 Nov (P0): the retry dedup and login baseline of the last run
+        problem = load_memory(memory_path(state_file), state)
+        if problem:
+            _emit("scheduler_memory_ignored", level="WARNING", path=str(memory_path(state_file)), reason=problem)
     # T-1640: before any batch, the one-time copy of the files the batches used to write into other services' volumes
     # (never deletes a source, never overwrites a target). A failed copy refuses the start: an empty batch state would
     # re-run every missed session. The keeper holds the paper ledger's WAL files for its read-only readers.
@@ -489,21 +567,47 @@ def tick(state: LoopState, running: dict, commands: dict, state_file, _emit) -> 
             if name == "recorder":
                 state.recorder_running = False   # restarted next tick while inside its window
     now = datetime.now(IST)
-    retry_at = earliest_retry(state_file) if state_file else None
-    login = (login_stamp(), login_waiting(state_file, now) if state_file else False)
+    planner = make_planner() if state_file else None
+    retry = earliest_retry(state_file, planner, now) if state_file else None
+    login = (login_stamp(), login_waiting(state_file, now, planner) if state_file else False)
     heavy = "test_day" in running or "setup_test" in running   # T-3103: one heavy run at a time
-    for name in due_actions(now, state, retry_at, login, not heavy and test_day_waiting(), not heavy and setup_test_waiting()):
+    remembered = (dict(state.retries_done), state.login_stamp)
+    for name in due_actions(now, state, retry, login, not heavy and test_day_waiting(), not heavy and setup_test_waiting()):
         if name in running:                  # a long batch is still going: the next tick catches up
-            _emit("scheduler_action_skipped", action=name, reason="still_running")
+            _emit("scheduler_action_skipped", action=name, reason="still_running",
+                  **({"cause": state.batch_cause} if name == "batch" else {}))
             continue
         command = (recorder_command(now.date()) if name == "recorder"
                    else gift_command(state.gift_running[0]) if name == "gift_nifty" and state.gift_running
+                   else batch_command(commands[name], state.batch_cause) if name == "batch"
                    else commands[name])
         if command is None:
             continue
-        _emit("scheduler_action_started", action=name)
+        _emit("scheduler_action_started", action=name, **({"cause": state.batch_cause} if name == "batch" else {}))
         running[name] = subprocess.Popen(command)
+    if state_file and (dict(state.retries_done), state.login_stamp) != remembered:
+        try:
+            save_memory(memory_path(state_file), state, now)
+        except OSError as exc:   # the dedup still holds in memory; a restart may repeat one pass (the old behaviour)
+            _emit("scheduler_memory_unsaved", level="WARNING", path=str(memory_path(state_file)),
+                  reason=type(exc).__name__)
     HEARTBEAT.write_text(datetime.now(IST).isoformat(timespec="seconds"))
+
+
+def batch_command(command: list[str], cause: str | None) -> list[str]:
+    """The batch pass with the reason it was started (jobs.cli run --cause), logged with its plan."""
+    return [*command, "--cause", cause] if cause else list(command)
+
+
+def make_planner():
+    """The runner's read-only planner (jobs.eligibility) over the current config; None when the config cannot be read
+    (the batch run itself reports it; the slots still run)."""
+    try:
+        from jobs.eligibility import Planner
+        from jobs.jobs import load_settings
+        return Planner(load_settings())
+    except Exception:  # noqa: BLE001 - never breaks a tick
+        return None
 
 
 if __name__ == "__main__":  # pragma: no cover

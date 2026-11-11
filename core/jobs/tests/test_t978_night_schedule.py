@@ -130,6 +130,24 @@ def test_a_start_inside_the_hold_waits_for_the_after_close_chain():
     assert fired == ["16:00"]                                                # T-2063: one pass, no night passes
 
 
+def test_a_due_retry_inside_the_hold_waits_for_the_chain_and_a_restart_does_not_repeat_it(tmp_path):
+    """Owner brief 10 Nov 2026: the market-day hold still holds a back-off retry (in session the 16:00 chain runs the
+    job); the retry is then handled once, also across a jobs-container restart (loop-memory.json)."""
+    from jobs.eligibility import RetryWake
+    wake = RetryWake(at(FRI, "09:00"), "fetch", "2026-10-15")
+    state = LoopState()
+    fired = [f"{m // 60:02d}:{m % 60:02d}" for m in range(8 * 60 + 41, 18 * 60)
+             if "batch" in due_actions(at(FRI, f"{m // 60:02d}:{m % 60:02d}"), state, wake)]
+    assert fired == ["16:00"]
+    assert state.batch_cause.startswith("slot 16:00; startup; retry fetch@2026-10-15")   # the held start-up pass too
+    path = loop.memory_path(tmp_path / "state.json")
+    loop.save_memory(path, state, at(FRI, "16:00"))
+    again = LoopState()
+    loop.load_memory(path, again)
+    assert [m for m in range(17 * 60, 17 * 60 + 4)
+            if "batch" in due_actions(at(FRI, f"{m // 60:02d}:{m % 60:02d}"), again, wake)] == []
+
+
 # ── freshness warning ─────────────────────────────────────────────────────────────────────────────────────────
 
 def run_row(covered: date) -> dict:

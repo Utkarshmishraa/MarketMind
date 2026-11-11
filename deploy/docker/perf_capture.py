@@ -229,7 +229,7 @@ def recovery_step(root: Path, state: dict, now: float, tasks=run_tasks) -> list[
 
 # ---------------------------------------------------------------------------------------------------- one run
 
-def perf_step(conf: dict, state_dir: Path, probe_dir: Path, root: Path, now: float, *, dry_run: bool, paused: bool,
+def perf_step(conf: dict, state_dir: Path, probe_dir: Path, root: Path, now: float, *, dry_run: bool, paused: bool | str,
               port: int, launch=launch_probe, slow_reader=read_slow, tasks=run_tasks) -> dict:
     """One watchdog run's perf capture. Never raises for a missing file; returns a short summary for the report."""
     if not enabled(conf):
@@ -240,7 +240,9 @@ def perf_step(conf: dict, state_dir: Path, probe_dir: Path, root: Path, now: flo
     every = 60 * _num(conf, "PERF_PROBE_EVERY_MINUTES", 30)
     started = _ts(state.get("last_started_at"))
     if dry_run or paused:
-        note["probe"] = "skipped: dry run" if dry_run else "skipped: a deploy is running (maintenance flag)"
+        # 11 Nov 2026: Docker was down for 5 h and every run said "a deploy is running": the caller names why
+        note["probe"] = "skipped: dry run" if dry_run else (
+            f"skipped: {paused}" if isinstance(paused, str) else "skipped: a deploy is running (maintenance flag)")
     elif started is not None and now - started < every:
         note["probe"] = f"next in {int((every - (now - started)) // 60)} min"
     else:

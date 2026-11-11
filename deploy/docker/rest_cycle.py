@@ -585,11 +585,12 @@ def start_decision(now: datetime, *, window: dict | None, rested: str | None, st
 def start_step(state: dict, new_state: dict, now: float, *, window: dict | None, rested: str | None,
                rows: list[dict], maintenance: bool, dry_run: bool, launch, state_dir: Path = STATE_DIR,
                collector_rested: str | None = None, deploying: str = "", ai_on: bool | None = None,
-               ollama_up=None, ai_app=None) -> dict:
+               ollama_up=None, ai_app=None, engine_down: bool = False) -> dict:
     """The watchdog's part of the morning start (every run, also while resting). Idempotent: one start per attempt
     slot, recorded in the watchdog state before the launch; one rest-log line per start and per failed attempt.
     Returns the decision plus ``actions``: a failed attempt reports each missing tier-1 service as a container incident
-    (the T-2126 service-down alert)."""
+    (the T-2126 service-down alert). ``engine_down``: the watchdog could not reach the Docker engine this run (11 Nov
+    2026): the start and failure rows say so (``mm start`` then starts Docker Desktop first, ensure_engine)."""
     # T-2409 (30 Oct 14:44: a web hotfix was undone 30 s later): a container still starting after a deploy's compose up is
     # coming up, not missing. Counting only 'healthy' made the watchdog read the deploy's own new container as a stack
     # that is down (the deploy had already cleared its maintenance flag) and start the whole stack from the older build.
@@ -618,13 +619,14 @@ def start_step(state: dict, new_state: dict, now: float, *, window: dict | None,
                                for s in missing]
         if not dry_run:
             log_row(state_dir, {"at": when.isoformat(), "event": "start_failed", "attempt": len(attempts),
-                                "missing": missing})
+                                "missing": missing, **({"docker": "not answering"} if engine_down else {})})
     if decision["action"] == "start" and not dry_run:
         mine["attempts"] = attempts + [now]
         mine.pop("up_logged", None)   # T-3085: this attempt has still to bring the stack up
         new_state["start"] = mine
         log_row(state_dir, {"at": when.isoformat(), "event": "start", "attempt": len(attempts) + 1,
-                            "reason": decision["reason"], "note": decision.get("note", "")})
+                            "reason": decision["reason"], "note": decision.get("note", ""),
+                            **({"docker": "not answering: mm start starts Docker Desktop first"} if engine_down else {})})
         launch(START_ARGV)
         decision["result"] = "start launched"
         return decision
@@ -1178,14 +1180,109 @@ def ollama_app() -> Path | None:
     return default if default.is_file() else None
 
 
+# ── 11 Nov 2026 incident: the Docker engine itself was not running ───────────────────────────────────────────────────
+# 16:01:47 IST the PC was restarted from the Start menu; Docker Desktop came back with the stack at 16:03; at 16:12:23 it
+# was quit from its own window (its log: "[APP] Quitting whole Docker Desktop"). Every automatic morning start after it
+# (16:12-21:14, seven attempts) ran `mm start`, which assumed a running engine: start-desired failed at once on the
+# missing engine, the output went nowhere, and the watchdog only waited for the next attempt. The stack came back at
+# 21:44 when the owner opened Docker Desktop by hand (its containers restart by their unless-stopped policy).
+# Now `mm start` (the watchdog's start and the owner's) first makes sure the engine answers: when `docker version`
+# fails it opens Docker Desktop and waits for the engine (ENGINE_WAIT_MINUTES), and says so; every start writes what it
+# said to <state>/mm-start.log.
+ENGINE_WAIT_MINUTES = 6          # Docker Desktop's engine answered 4-5 s after its start on 11 Nov; minutes of margin
+START_LOG = "mm-start.log"
+START_LOG_MAX_BYTES = 512 * 1024   # the log keeps its newest half when it grows past this
+
+
+def docker_desktop_app() -> Path | None:
+    """Docker Desktop's executable: the per-user install (this PC: %LOCALAPPDATA%\\Programs\\DockerDesktop), else the
+    machine-wide default; None when neither exists."""
+    for base, rel in ((os.environ.get("LOCALAPPDATA", ""), ("Programs", "DockerDesktop", "Docker Desktop.exe")),
+                      (os.environ.get("ProgramFiles", r"C:\Program Files"), ("Docker", "Docker", "Docker Desktop.exe"))):
+        if base:
+            path = Path(base, *rel)
+            if path.is_file():
+                return path
+    return None
+
+
+def engine_answering(host) -> bool:
+    """Does the Docker engine answer? `docker version` exits non-zero when the CLI cannot reach the engine."""
+    code, _ = host.run(["docker", "version", "--format", "{{.Server.Version}}"], timeout=30)
+    return code == 0
+
+
+def ensure_engine(host, *, state_dir: Path, wait_minutes: float = ENGINE_WAIT_MINUTES, poll_seconds: float = 15,
+                  app=docker_desktop_app) -> tuple[bool, str]:
+    """(engine answers, plain line). A silent engine gets Docker Desktop started once, then is polled until it answers
+    or ``wait_minutes`` pass. One rest-log row when Docker Desktop had to be started."""
+    if engine_answering(host):
+        return True, "the Docker engine answers"
+    exe = app()
+    if exe is None:
+        line = "the Docker engine does not answer and Docker Desktop was not found: start Docker Desktop by hand"
+        log_row(state_dir, {"at": host.now().isoformat(), "event": "engine_start", "result": "not found"})
+        return False, line
+    host.say(f"the Docker engine does not answer: starting Docker Desktop ({exe}) and waiting up to {wait_minutes:g} min")
+    try:
+        host.start([str(exe)])
+    except OSError as exc:
+        log_row(state_dir, {"at": host.now().isoformat(), "event": "engine_start", "result": f"could not start: {type(exc).__name__}"})
+        return False, f"Docker Desktop did not start ({type(exc).__name__})"
+    started = host.now()
+    deadline = started + timedelta(minutes=wait_minutes)
+    while True:
+        host.sleep(poll_seconds)
+        if engine_answering(host):
+            secs = (host.now() - started).total_seconds()
+            log_row(state_dir, {"at": host.now().isoformat(), "event": "engine_start", "result": "answering",
+                                "seconds": round(secs)})
+            return True, f"Docker Desktop started; the engine answers after {secs:.0f} s"
+        if host.now() >= deadline:
+            log_row(state_dir, {"at": host.now().isoformat(), "event": "engine_start", "result": "no answer",
+                                "waited_minutes": wait_minutes})
+            return False, (f"Docker Desktop was started but its engine did not answer within {wait_minutes:g} min "
+                           "(Docker Desktop's window / logs; the watchdog tries again)")
+
+
+class _LoggedHost:
+    """The host, with every line `mm start` says also appended to <state>/mm-start.log (the watchdog starts it hidden:
+    before 11 Nov its output went nowhere)."""
+
+    def __init__(self, host, path: Path):
+        self._host, self._path = host, path
+
+    def __getattr__(self, name):
+        return getattr(self._host, name)
+
+    def say(self, line: str) -> None:
+        self._host.say(line)
+        try:
+            self._path.parent.mkdir(parents=True, exist_ok=True)
+            if self._path.is_file() and self._path.stat().st_size > START_LOG_MAX_BYTES:
+                keep = self._path.read_bytes()[-(START_LOG_MAX_BYTES // 2):]
+                self._path.write_bytes(keep[keep.find(b"\n") + 1:])
+            with self._path.open("a", encoding="utf-8") as fh:
+                fh.write(f"{self._host.now().isoformat(timespec='seconds')} {line}\n")
+        except OSError:
+            pass   # the log is advice; it never stops a start
+
+
 def do_start(host, *, state_dir: Path = STATE_DIR, wait_login: bool = True, login_wait_minutes: float = 180,
              healthy_wait_minutes: float = 15, facts_wait_minutes: float = 10, session: str | None = None,
-             poll_seconds: float = 15, smoke_dir: Path = SMOKE_DIR) -> int:
+             poll_seconds: float = 15, smoke_dir: Path = SMOKE_DIR, desktop_app=docker_desktop_app,
+             engine_wait_minutes: float = ENGINE_WAIT_MINUTES) -> int:
     """The morning: everything up, ready, then the Kite login (the owner's only step) and what follows it."""
+    host = _LoggedHost(host, state_dir / START_LOG)
     held = deploy_lock(smoke_dir)
     if held:   # T-2442: the deploy decides what runs; start again once it has finished
         host.say(f"a deploy is running ({held}): the start waits for it; run scripts\\mm.ps1 start again afterwards")
         return 3
+    ok, line = ensure_engine(host, state_dir=state_dir, wait_minutes=engine_wait_minutes, poll_seconds=poll_seconds,
+                             app=desktop_app)
+    if not ok:
+        host.say(f"stack start FAILED: {line}")
+        return 1
     clear_marker(state_dir, RESTING_FILE)
     if session:   # the newest closed session: no automatic rest for its (catch-up) chain, the owner started the machine
         write_marker(state_dir, AWAKE_FILE, {"session": session, "since": host.now().isoformat(), "by": "mm start"})

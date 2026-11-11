@@ -34,6 +34,8 @@ def main(argv: list[str] | None = None) -> int:
                      help="run the selected jobs for this session even if they already succeeded")
     run.add_argument("--allow-market-hours", action="store_true",
                      help="with --force-session: let a Kite-heavy / CPU-heavy job run inside the live window (logged)")
+    run.add_argument("--cause", default=None,
+                     help="why the scheduler loop started this pass (slot / startup / retry / login), logged with the plan")
     sub.add_parser("status", help="last successful session per job")
     sub.add_parser("list", help="configured jobs")
     args = parser.parse_args(argv)
@@ -67,7 +69,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         code, outcomes, planned = Runner(settings).run(only=names or None, dry_run=args.dry_run,
                                                        force_session=args.force_session,
-                                                       allow_market_hours=args.allow_market_hours)
+                                                       allow_market_hours=args.allow_market_hours,
+                                                       cause=args.cause)
     finally:
         if telemetry is not None:
             telemetry.close()
