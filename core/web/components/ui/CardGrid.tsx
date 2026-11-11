@@ -17,7 +17,6 @@ import {applyOrder, foldSummary, moveBy, moveTo} from '@/lib/ui-core/viewer-pref
 import {useDrawer} from './Drawer';
 import {useAgeNow} from './use-now';
 import {UnavailableState} from './StateLine';
-import {drawerText} from './FactRows';   // T-1512: a card's text in the drawer as sentences, not a '·' dump
 import {useFoldMap, useSavedOrder} from './use-viewer-prefs';
 import {URGENCY_WORDS} from '@/lib/ui-core/urgency-words.js';   // T-2875: the one urgency word set
 import {usePageHelpLines} from './use-page-help';
@@ -162,7 +161,7 @@ function createCardStore(cards: GridCard[]): CardStore {
 }
 /** The card's help line (owner 4 Nov), at the top of its drawer (and in the page's card guide, owner 10 Nov). */
 export const HelpLine = ({text}: {text?: string}) => (text ? <p className="ui-card-help" data-card-help="">{text}</p> : null);
-const cardBody = (c: GridCard) => c.detail ? <><HelpLine text={c.help} /><ProvenanceLine label={c.provenance} />{c.detail}</> : <><HelpLine text={c.help} /><ProvenanceLine label={c.provenance} />{drawerText(c.body)}{drawerText(c.full) || null}{c.footer ? <p className="ui-state">{c.footer}</p> : null}</>;
+const cardBody = (c: GridCard) => <><HelpLine text={c.help} /><ProvenanceLine label={c.provenance} />{c.detail}</>;
 function LiveCardBody({store, id, fallback}: {store: CardStore; id: string; fallback: GridCard}) {
   const cards = useSyncExternalStore(store.subscribe, store.get, store.get);
   return cardBody(cards.find((x) => x.id === id) || fallback);
@@ -172,9 +171,10 @@ const asMs = (v: string | number | null | undefined) => (typeof v === 'number' ?
 
 interface Drag { id: string; over: string | null }
 
-/** Owner 30 Oct 2026: a card title opens the drawer only when the card has more than it shows (its detail view or its
- *  "more" part); without either the drawer only repeated the card, so the title is a plain heading (no chevron). */
-export const titleOpensDrawer = (c: Pick<GridCard, 'detail' | 'full'>) => Boolean(c.detail || c.full);
+/** Owner 30 Oct / 12 Nov 2026: a card title opens the popup only when the card has a detail view (source, time, how
+ *  the figure is worked out, history or breakdown); a "more" part opens in place, so a popup of it only repeated the
+ *  card, and the title is then a plain heading (no chevron). */
+export const titleOpensDrawer = (c: Pick<GridCard, 'detail'>) => Boolean(c.detail);
 
 function CardView({c, cols, now, open, onFold, grown, onMore, store, grip, drop}: {c: GridCard; cols: number | null; now: number | null; open: boolean; onFold: () => void;
   grown: boolean; onMore: () => void; store: CardStore; grip: ReactNode; drop: boolean}) {
@@ -195,8 +195,7 @@ function CardView({c, cols, now, open, onFold, grown, onMore, store, grip, drop}
         {grip}
         <button type="button" className="ui-fold-btn" data-card-fold="" aria-expanded={open} aria-controls={bodyId}
           aria-label={`${open ? 'Fold' : 'Open'} ${c.title}${sum ? `, ${sum}` : ''}`} onClick={onFold} />
-        {/* owner 30 Oct: a title opens a drawer only when the card has more than it shows (detail or full); otherwise the
-            drawer only repeated the card, so the title is a plain heading */}
+        {/* owner 30 Oct / 12 Nov: a title opens the popup only when the card has a detail view; otherwise it is a plain heading */}
         {titleOpensDrawer(c)
           ? <button type="button" className="ui-card-title" onClick={openDrawer} title={age?.exact ? `Open the details · ${age.exact}` : 'Open the details'}>{c.title}</button>
           : <h3 className="ui-card-title" data-plain="" title={age?.exact || undefined}>{c.title}</h3>}

@@ -7,6 +7,7 @@ import {useEffect, useState} from 'react';
 import {DrawerEntry} from '@/components/ui/Drawer';
 import {askResearch} from '@/lib/api-client';
 import AiLabel from '@/components/ui/AiLabel';
+import FactTiles from '@/components/ui/FactTiles';
 import {safeHttpUrl} from '@/lib/safe-url';
 import styles from './Dashboard.module.css';
 import {isNum} from './model';
@@ -36,11 +37,13 @@ export function DrawerBody({symbol, item, indexName, now, research, error, aiHid
   const sources = research?.results || [];
   return (
     <>
-      <dl className={styles.kv}>
-        <div><dt>Price</dt><dd>{has ? exactMoney(item.currentPrice) : 'Not available · no quote'}<small title={timestampAge(item?.quoteTimestamp, now).title}>{item?.quoteTimestamp ? ` · as of ${istClock(item.quoteTimestamp, true)} · ${ageText(age)}` : ' · no quote timestamp'}{item && item.quoteStatus !== 'VALID' ? ` · ${quoteStatusText(item.quoteStatus)}` : ''}</small></dd></div>
-        <div><dt>Since previous close</dt><dd>{item ? moveText(item.dayChangePct) : '—'}</dd></div>
-        <div><dt>Index · sector</dt><dd>{indexName || '—'} · {item?.sector || 'sector unavailable'}</dd></div>
-      </dl>
+      {/* owner 12 Nov 2026: the popup's figures as KPI tiles (label, value, source and age) */}
+      <FactTiles testId="research-tiles" label={`${symbol}: figures`} tiles={[
+        {key: 'price', label: 'Price', value: has ? exactMoney(item.currentPrice) : null,
+          foot: <span title={timestampAge(item?.quoteTimestamp, now).title}>{item?.quoteTimestamp ? `Kite · ${istClock(item.quoteTimestamp, true)} · ${ageText(age)}` : 'no quote time'}{item && item.quoteStatus !== 'VALID' ? ` · ${quoteStatusText(item.quoteStatus)}` : ''}</span>},
+        {key: 'move', label: 'Since previous close', value: item ? moveText(item.dayChangePct) : null, foot: 'Kite quote'},
+        {key: 'sector', label: 'Sector', value: item?.sector || 'Not known', foot: `${indexName || 'index'} member list (NSE)`},
+      ]} />
       <h3 className={styles.h3}>Research summary (cited sources)</h3>
       {!research && !error && <p role="status" className={styles.from}>Looking up indexed sources…</p>}
       {error && <p role="alert" className={styles.unavailable}>{error}</p>}

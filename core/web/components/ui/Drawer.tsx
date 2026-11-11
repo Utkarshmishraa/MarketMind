@@ -1,32 +1,26 @@
 'use client';
-// T-1398 (T-1394 section 3.5): the ONE detail drawer of the app. It slides over the page from the right (left of the
-// Alert box), var(--drawer-w) wide (var(--drawer-w-wide) for a chart or a wide table), with no dim over the page: the
-// page stays readable beside it. Focus moves into it, Tab stays inside, and focus goes back to the opener on close.
+// T-1398 / T-1666: the ONE detail popup of the app. Owner 12 Nov 2026 ("the side menu ... make it centre-aligned, close it
+// on a click outside, and it must follow the KPI layout"): it is a centred modal over a dimmed page (aria-modal), closed
+// by a click on the dim, by Esc or by its Close button. Focus moves into it, Tab stays inside, and focus goes back to the
+// opener on close. A click outside never closes it while it holds text the user typed (a reason; Esc still does).
 //
-// T-1666 (owner 24 Oct 09:42, "model inside model - unable to read the data behind the model"): ONE drawer in the whole
-// app at a time. The outermost <DrawerProvider> (the shell; a page rendered alone has its own) keeps the app's one
-// drawer stack; every drawer of every page (KPIs, card titles, More, the Contract quick view, the Options charts,
-// Dashboard research, Development tasks, the Desk) goes on it. A drawer opened from INSIDE the open drawer replaces it
-// and keeps it on a short back stack: "‹ Back · Esc" returns to it with its state (it stays mounted) and its scroll.
-// Esc on the first drawer closes it. A drawer opened from the page (or the rail) clears the stack.
-// T-1942 (owner 26 Oct): a click outside the open drawer closes it (every drawer, the whole stack), unless that click
-// itself opened, replaced or toggled a drawer, or the drawer holds text the user typed (a reason): then it stays open.
-// A selection list that drives an open drawer marks itself `data-drawer-keep="<drawer ids>"`: a click there keeps those
-// drawers open so they follow the selection (the Desk chart, T-1607), every other drawer still closes.
-// T-1943 (owner 26 Oct; live 29 Oct: every drawer 489x732 even for 3 lines): the drawer is as tall as its content, at
-// most the visible page area, and then its body scrolls (lib/ui-core/ui.css `.ui-drawer[data-open][role]`); facts in a
-// drawer are KPI tiles (components/ui/FactTiles on lib/ui-core/fact-format.js factTile), never raw rows.
-// Each DrawerProvider is also a place the drawer is drawn (the page's positioned box, so the page's own styles apply);
-// only the place of the drawer on top draws one, so the DOM never holds two `.ui-drawer`.
+// ONE popup in the whole app at a time (T-1666). The outermost <DrawerProvider> (the shell; a page rendered alone has its
+// own) keeps the app's one stack; every popup of every page goes on it. A popup opened from INSIDE the open one replaces
+// it and keeps it on a short back stack: "‹ Back · Esc" returns to it with its state (it stays mounted) and its scroll.
+// Esc on the first one closes it. A popup opened from the page clears the stack.
+// T-1943: the popup is as tall as its content, at most most of the window, then its body scrolls; its facts are KPI
+// tiles (components/ui/DetailPanel: tiles, a "why it matters" line, a compact table), never raw rows.
+// Each DrawerProvider is also a place the popup is drawn; only the place of the popup on top draws one, so the DOM never
+// holds two `.ui-drawer`.
 //
-// Two ways to show a drawer, both through this file only:
+// Two ways to show a popup, both through this file only:
 //   useDrawer().open({id, title, state, body}) — imperative (a KPI, a card title);
 //   <DrawerEntry open id title state onClose>{body}</DrawerEntry> — declarative, for an owner that keeps the open state
-//   itself (the Options chart drawers, the quick view); its body is rendered live from the owner's tree (a portal).
+//   itself (the Options chart, the quick view); its body is rendered live from the owner's tree (a portal).
 // Presentation only: the caller passes the title, the state chip and the body.
 import {createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode} from 'react';
 import {createPortal} from 'react-dom';
-import {closedBySameClick, holdsTypedText} from './Popover';
+import {holdsTypedText} from './Popover';
 
 export interface DrawerContent {
   title: ReactNode;
@@ -34,7 +28,7 @@ export interface DrawerContent {
   body: ReactNode;
   /** a stable id of what is open (a KPI or card id), for tests and to toggle */
   id?: string;
-  /** 'wide': a chart or a wide table (var(--drawer-w-wide)); the page still shows beside it */
+  /** 'wide': a chart or a wide table (var(--drawer-w-wide) of the window) */
   size?: 'wide';
 }
 
@@ -64,14 +58,12 @@ interface StackApi {
   closeAll: () => void;
   topId: () => string | null;
   fromInside: () => boolean;
-  closedByOutside: (id: string) => boolean;
   setAside: (place: string, el: HTMLElement | null) => void;
 }
 const StackApiContext = createContext<StackApi | null>(null);
-/** The click landed in a selection list that keeps drawer `id` open (its `data-drawer-keep` lists the id). */
-function keeps(target: Node, id: string): boolean {
-  const zone = (target instanceof Element ? target : target.parentElement)?.closest('[data-drawer-keep]');
-  return Boolean(zone && (zone.getAttribute('data-drawer-keep') || '').split(/\s+/).includes(id));
+/** Owner 12 Nov 2026: a click outside the open popup (on the dim) closes it, unless it holds text the user typed. */
+export function closesOnOutside(box: {contains: (node: Node) => boolean} | null, target: Node | null, typed: boolean): boolean {
+  return Boolean(box && target && !box.contains(target) && !typed);
 }
 const StackContext = createContext<Entry[]>([]);
 const PlaceContext = createContext<string>('');
@@ -92,7 +84,6 @@ function DrawerStack({children}: {children: ReactNode}) {
   const asides = useRef(new Map<string, HTMLElement>());
   const last = useRef<{target: EventTarget | null; at: number; event: Event | null}>({target: null, at: 0, event: null});
   const focus = useRef<{el: Element | null; reveal: Entry | null; push: boolean} | null>(null);
-  const outside = useRef<{id: string; target: EventTarget | null; event: Event} | null>(null);
 
   const openAside = useCallback(() => { const top = ref.current[ref.current.length - 1]; return top ? asides.current.get(top.place) || null : null; }, []);
   const commit = useCallback((next: Entry[], dropped: Entry[]) => {
@@ -160,9 +151,6 @@ function DrawerStack({children}: {children: ReactNode}) {
     },
     topId: () => ref.current[ref.current.length - 1]?.id || null,
     fromInside: inside,
-    closedByOutside(id) {   // this very click closed drawer `id` from outside (its opener: a toggle)
-      return closedBySameClick(outside.current, last.current, id);
-    },
     setAside(place, el) { if (el) asides.current.set(place, el); else asides.current.delete(place); },
   }), [commit, inside]);
 
@@ -190,19 +178,15 @@ function DrawerStack({children}: {children: ReactNode}) {
   }, [stack]);
 
   const open = stack.length > 0;
-  // a click outside the open drawer closes it, before the page's own handler runs (capture): a click on another
-  // opener then opens that one on a fresh stack, and a click on the opener of the drawer it closed is that drawer's
-  // toggle (DrawerScope.open asks closedByOutside and does not open it again)
+  // a click outside the open popup (the dim over the page) closes it, before any other handler runs (capture); the dim
+  // takes the click, so nothing under it is pressed
   useEffect(() => {
     if (!open) return undefined;
     const onClick = (event: MouseEvent) => {
-      const target = event.target as Node | null;
       const top = ref.current[ref.current.length - 1];
-      const box = top ? asides.current.get(top.place) : null;
-      if (!target || !top || !box || box.contains(target) || holdsTypedText(box) || keeps(target, top.id)) return;
-      outside.current = {id: top.id, target, event};
+      const box = top ? asides.current.get(top.place) || null : null;
+      if (!closesOnOutside(box, event.target as Node | null, holdsTypedText(box))) return;
       api.closeAll();
-      focus.current = null;   // focus stays where the click went (the shared useDismiss rule), not back on the opener
     };
     document.addEventListener('click', onClick, true);
     return () => document.removeEventListener('click', onClick, true);
@@ -248,11 +232,14 @@ function DrawerPlace({place, idle}: {place: string; idle: boolean}) {
   });
   if (!mine && (top || !idle)) return null;
   return (
-    <aside ref={aside} className="ui-drawer" data-open={mine ? 'true' : 'false'} data-drawer={mine ? top.id : ''} data-size={mine && top.size ? top.size : undefined}
-      data-depth={mine ? stack.length : 0} role="dialog" aria-modal="false" aria-hidden={mine ? undefined : true} aria-label="Details"
-      {...(mine ? {} : {inert: ''} as Record<string, string>)}>
-      <div ref={panels} className="ui-drawer-panels" />
-    </aside>
+    <>
+      {mine ? <div className="ui-drawer-backdrop" data-drawer-backdrop="" aria-hidden="true" /> : null}
+      <aside ref={aside} className="ui-drawer" data-open={mine ? 'true' : 'false'} data-drawer={mine ? top.id : ''} data-size={mine && top.size ? top.size : undefined}
+        data-depth={mine ? stack.length : 0} role="dialog" aria-modal={mine ? 'true' : 'false'} aria-hidden={mine ? undefined : true} aria-label="Details"
+        {...(mine ? {} : {inert: ''} as Record<string, string>)}>
+        <div ref={panels} className="ui-drawer-panels" />
+      </aside>
+    </>
   );
 }
 
@@ -308,11 +295,14 @@ export function DrawerEntry({open, id, title, state, size, onClose, openKey, chi
   if (!open) return null;
   if (api) return el ? createPortal(<Panel title={title} state={state} depth={stack.length} onBack={api.back} onClose={api.closeAll}>{children}</Panel>, el) : null;
   return (
-    <aside className="ui-drawer" data-open="true" data-drawer={id} data-size={size || undefined} data-depth={1} role="dialog" aria-modal="false" aria-label="Details">
-      <div className="ui-drawer-panels"><div className="ui-drawer-panel" data-drawer-panel={id}>
-        <Panel title={title} state={state} depth={1} onBack={onClose} onClose={onClose}>{children}</Panel>
-      </div></div>
-    </aside>
+    <>
+      <div className="ui-drawer-backdrop" data-drawer-backdrop="" aria-hidden="true" onClick={onClose} />
+      <aside className="ui-drawer" data-open="true" data-drawer={id} data-size={size || undefined} data-depth={1} role="dialog" aria-modal="true" aria-label="Details">
+        <div className="ui-drawer-panels"><div className="ui-drawer-panel" data-drawer-panel={id}>
+          <Panel title={title} state={state} depth={1} onBack={onClose} onClose={onClose}>{children}</Panel>
+        </div></div>
+      </aside>
+    </>
   );
 }
 
@@ -325,8 +315,7 @@ function DrawerScope({idle, children}: {idle: boolean; children: ReactNode}) {
   const [items, setItems] = useState<Array<DrawerContent & {key: number}>>([]);
   const seq = useRef(0);
   const open = useCallback((next: DrawerContent) => {
-    // the same drawer again from the page closes it (a toggle); from inside the drawer it is redrawn in place
-    if (next.id && api.closedByOutside(next.id)) return;
+    // the same popup again from the page (by keyboard) closes it (a toggle); from inside the popup it is redrawn in place
     if (next.id && api.topId() === next.id && !api.fromInside()) { api.closeAll(); return; }
     seq.current += 1;
     const key = seq.current;

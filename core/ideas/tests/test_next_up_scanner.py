@@ -205,6 +205,27 @@ def test_the_scan_computes_off_the_event_loop_and_ranks_the_fixed_session():
     assert scanner.lane_rows(DAY + timedelta(days=1)) == []
 
 
+def test_the_read_serves_each_name_with_its_close_previous_close_change_and_sector():
+    """Owner 12 Nov 2026: GET /api/ideas/next-up for the Charts rows; NONE before the first scan (off-market)."""
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    collector = _Collector()
+    scanner = next_up.NextUpScanner(_Service(), read=collector)
+    client = TestClient(_app := FastAPI())
+    _app.include_router(next_up.build_router(scanner.view))
+    assert client.get("/api/ideas/next-up").json() == {"state": "NONE", "label": "RESEARCH", "shortlist": [],
+                                                        "note": "Scans the 5-minute closes of a trading session"}
+    _scan(scanner, collector, 30)
+    body = client.get("/api/ideas/next-up").json()
+    assert body["state"] == "READY" and body["label"] == "RESEARCH"
+    first = body["shortlist"][0]
+    reading = scanner.readings[first["symbol"]]
+    assert first["close"] == reading.close and first["close_at"] == reading.at.isoformat()
+    assert first["previous_close"] == scanner.day.prev[first["symbol"]][2]
+    assert first["change_pct"] == round(reading.change_pct, 2)
+    assert first["sector"] == (scanner.day.sector.get(first["symbol"]) or None)
+
+
 def test_the_scanner_does_not_run_outside_the_session():
     scanner = next_up.NextUpScanner(_Service(), read=_Collector())
     assert scanner.due(OPENED + timedelta(minutes=3)) is None          # the first candle has not closed

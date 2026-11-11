@@ -1,62 +1,58 @@
 'use client';
-// T-3068: Backtest > Paper's top card, the session's paper trades as they run: a summary, then in a trade (urgency order,
-// the server's) and closed rows; waiting ideas are one count. A row opens its detail in the one drawer. Every row and the
-// card say "Paper: no order placed" and use the paper chip, never a position's look. Words: ./paper-today; figures: the
-// server (GET /api/ideas/paper-today, polled like the page's other paper reads).
-import {Chip, useDrawer} from '@/components/ui';
+// T-3068: Backtest > Paper's top card, the session's paper trades as they run. Owner 12 Nov 2026 ("a bunch of lists with
+// the profit section at the bottom. Can we have a better design?"): the result first as KPI tiles (day net after costs,
+// won / lost, win %, best, worst), then one compact table per idea type, foldable: name, side, entry, exit, R, ₹ and
+// the exit reason as a chip. A row's name opens its detail in the one popup (KPI tiles, why, a compact table). Every row
+// and the card say "Paper: no order placed". Words: ./paper-today; figures: the server (GET /api/ideas/paper-today).
+import {Chip, DetailPanel, FactTiles, useDrawer} from '@/components/ui';
 import {usePaperLedger, usePaperToday} from '@/hooks/usePaperLedger';
 import {simulationLabel} from './model';
 import {paperTodayView, TODAY_TITLE} from './paper-today';
-import own from '@/components/backtesting/BacktestScreens.module.css';
+import own from './PaperToday.module.css';
 
-const ROWS_IN_CARD = 8;
 const HELP = 'Paper trades followed now, result after costs · no order placed · not your trades';
+const REASON_TONE = {'Target hit': 'ok', 'Stop hit': 'crit', 'Trailing stop hit': 'act'};
 
-function Facts({rows}) {
-  return <dl className={own.tfacts}>{rows.filter(([, v]) => v).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>;
-}
-
-function RowDetail({row}) {
+/** One trade in the popup: its result as tiles, what it is, then the rest in a table. */
+export function RowDetail({row}) {
   const trade = row.state === 'in_trade';
-  return <div data-testid="paper-today-detail">
-    <p className={own.line}><Chip tone="dec">{row.paper}</Chip></p>
-    <Facts rows={[['Status', row.status], ['Type', row.type], ['Side', row.side], ['Size', row.lot], ['Opened', row.carried], ['Entry', row.entry],
-      ['Stop', row.stop], ['Next target', trade ? row.next : null], ['Price now', trade ? row.now : null], ['Priced at', trade ? row.priceBasis : null],
-      ['Exit', trade ? null : row.exit], ['Reason', trade ? null : row.reason], [trade ? 'Open, not booked' : 'Result', row.result], ['Costs', row.costs]]} />
-  </div>;
+  return <DetailPanel testId="paper-today-detail" label={row.name}
+    tiles={[
+      {key: 'rupees', label: trade ? 'Open, not booked' : 'Result', value: row.rupees, foot: row.costs || 'after costs', tone: row.tone},
+      {key: 'r', label: 'R', value: row.r, foot: 'risk units'},
+      {key: 'entry', label: 'Entry', value: row.entryPrice, foot: row.entry},
+      {key: 'exit', label: trade ? 'Now' : 'Exit', value: row.exitPrice, foot: trade ? row.priceBasis || 'no price' : row.exit},
+    ]}
+    why={<><Chip tone="dec">{row.paper}</Chip> {row.status}</>}
+    rows={[{label: 'Type', value: row.type}, {label: 'Side', value: row.side}, {label: 'Size', value: row.lot}, {label: 'Opened', value: row.carried},
+      {label: 'Stop', value: row.stop}, {label: 'Next target', value: trade ? row.next : null}, {label: 'Price now', value: trade ? row.now : null},
+      {label: 'Exit reason', value: trade ? null : row.reason}]} />;
 }
 
 function TradeRow({row}) {
   const drawer = useDrawer();
-  const trade = row.state === 'in_trade';
-  return <li>
-    <button type="button" className={own.trow} data-testid="paper-today-row" data-state={row.state} data-paper="yes" data-stale={row.stale ? 'yes' : undefined}
-      title={`${row.name}: ${row.paper}. Open its detail`}
-      onClick={() => drawer.open({id: `paper-today:${row.id}`, title: row.name, state: <Chip tone="dec">Paper</Chip>, body: <RowDetail row={row} />})}>
-      <span className={own.thead}>
-        <span className={own.name}>{row.name}</span>
-        <span className={own.fig} data-tone={row.tone}>{row.result}</span>
-      </span>
-      <span className={own.dim}>{row.type} · {row.side}</span>
-      <span className={own.dim}>{row.status}</span>
-      <Facts rows={trade ? [['Entry', row.entry], ['Stop', row.stop], ['Next', row.next], ['Now', row.now]]
-        : [['Entry', row.entry], ['Exit', row.exit], ['Reason', row.reason]]} />
-      <span className={own.dim}>{row.paper}</span>
-    </button>
-  </li>;
+  const reason = row.state === 'in_trade' ? 'In a trade' : row.reason;
+  return <tr data-testid="paper-today-row" data-state={row.state} data-paper="yes" data-stale={row.stale ? 'yes' : undefined}>
+    <th scope="row"><button type="button" className={own.name} title={`${row.name}: ${row.paper}. Open its detail`}
+      onClick={() => drawer.open({id: `paper-today:${row.id}`, title: row.name, state: <Chip tone="dec">Paper</Chip>, body: <RowDetail row={row} />})}>{row.name}</button></th>
+    <td>{row.side}</td>
+    <td>{row.entryPrice}</td>
+    <td>{row.exitPrice}</td>
+    <td data-tone={row.tone}>{row.r}</td>
+    <td data-tone={row.tone}>{row.rupees}</td>
+    <td><span className="ui-chip" data-tone={REASON_TONE[reason] || 'info'} data-testid="paper-today-reason">{reason}</span></td>
+  </tr>;
 }
 
-const List = ({rows, label, testid}) => (rows.length ? <section aria-label={label} data-testid={testid}>
-  <h3 className={own.sub}>{label}</h3>
-  <ul className={own.rows}>{rows.map(r => <TradeRow key={r.key} row={r} />)}</ul>
-</section> : null);
-
-function Summary({view}) {
-  return <div data-testid="paper-today-summary">
-    <p className={own.line}><Chip tone="dec">{view.paper}</Chip> {view.counts}</p>
-    {view.heading ? <p className={own.line} data-testid="paper-today-session">{view.heading}</p> : null}
-    <dl className={own.tfacts}>{view.facts.map(([k, v, tone]) => <div key={k}><dt>{k}</dt><dd className={own.fig} data-tone={tone}>{v}</dd></div>)}</dl>
-  </div>;
+/** One idea type's trades, foldable; its head says the count and its day net. */
+function Group({group}) {
+  return <details className={own.group} open data-testid="paper-today-group" data-family={group.key}>
+    <summary><b>{group.title}</b> <span className={own.dim}>{group.count}</span> <span data-tone={group.tone}>{group.netText}</span></summary>
+    <table className={own.table}>
+      <thead><tr><th scope="col">Name</th><th scope="col">Side</th><th scope="col">Entry</th><th scope="col">Exit</th><th scope="col">R</th><th scope="col">₹</th><th scope="col">Why out</th></tr></thead>
+      <tbody>{group.rows.map(r => <TradeRow key={r.key} row={r} />)}</tbody>
+    </table>
+  </details>;
 }
 
 /** The card for the page's PageLayout. */
@@ -67,29 +63,17 @@ export function usePaperTodayCard() {
   if (read.error && !read.data) return {id: 'paper-today', title: TODAY_TITLE, state: 'na', reason: `Paper trades unavailable: ${read.error?.message || 'Request failed'}`};
   if (!read.data) return {id: 'paper-today', title: TODAY_TITLE, w: 2, provenance: label, urgency: 'watch', calm: true, help: HELP, body: <p className="ui-state" role="status">Loading paper trades…</p>};
   const view = paperTodayView(read.data, {minN: ledger.data?.min_n ?? null});
-  const tradeRows = view.inTrade.slice(0, ROWS_IN_CARD);
-  const closedRows = view.closed.slice(0, Math.max(0, ROWS_IN_CARD - tradeRows.length));
-  const moreTrade = view.inTrade.slice(tradeRows.length), moreClosed = view.closed.slice(closedRows.length);
-  const waiting = view.waiting ? <p className={own.line} data-testid="paper-today-waiting">{view.waiting}</p> : null;
   return {id: 'paper-today', title: view.title, w: 2, provenance: label, urgency: 'watch', calm: !view.inTrade.length, help: HELP,
     count: view.inTrade.length + view.closed.length || null, asOf: view.asOf, staleAfterS: view.live ? 120 : undefined, closed: !view.live,
     body: <div data-testid="paper-today-card">
-      <Summary view={view} />
+      <p className={own.line} data-testid="paper-today-summary"><Chip tone="dec">{view.paper}</Chip> {view.counts}{view.heading ? <> · <span data-testid="paper-today-session">{view.heading}</span></> : null}</p>
+      <FactTiles tiles={view.tiles} label="The day's result" testId="paper-today-tiles" />
       {view.state === 'empty' ? <p className={own.line} data-testid="paper-today-empty">{view.empty}</p> : null}
-      <List rows={tradeRows} label="In a trade" testid="paper-today-open" />
-      <List rows={closedRows} label="Closed" testid="paper-today-closed" />
-      {waiting}
+      <div data-testid="paper-today-trades">{view.groups.map(g => <Group key={g.key} group={g} />)}</div>
+      {view.waiting ? <p className={own.line} data-testid="paper-today-waiting">{view.waiting}</p> : null}
     </div>,
-    full: moreTrade.length || moreClosed.length ? <>
-      <List rows={moreTrade} label="More in a trade" testid="paper-today-open-more" />
-      <List rows={moreClosed} label="More closed" testid="paper-today-closed-more" />
-    </> : undefined,
     footer: 'One lot each, after costs',
-    detail: <div>
-      <Summary view={view} />
-      <List rows={view.inTrade} label="In a trade" />
-      <List rows={view.closed} label="Closed" />
-      {waiting}
-      <p className={own.line}>{view.basis}</p>
-    </div>};
+    // the popup adds how the figures are made and what is left out, beside the card's tiles
+    detail: <DetailPanel tiles={view.tiles} why={view.basis} label="Paper trades"
+      rows={view.facts.map(([k, v]) => ({key: k, label: k, value: v})).concat(view.waiting ? [{key: 'waiting', label: 'Not traded', value: view.waiting}] : [])} />};
 }
