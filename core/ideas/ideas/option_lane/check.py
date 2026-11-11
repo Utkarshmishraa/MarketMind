@@ -48,6 +48,10 @@ PRICE, SPREAD, OI, TIME = "price", "spread", "oi", "time"
 TESTS = (PRICE, SPREAD, OI, TIME)
 VOLUME, DEPTH = "volume", "depth"     # MM-MVP-017: a scenario's extra liquidity tests (failed_check)
 QUALITY = "quality"                   # owner 12 Nov 2026: the optional quality filters (option_lane.quality)
+OPEN_CAP = "open_cap"                 # owner 12 Nov 2026: a qualified alert refused while max_open_alerts are open
+OPEN_CAP_RANGE = (1, 50)              # the allowed range of option_lane.max_open_alerts (a config check)
+EXIT_PLAN, EXIT_CLOSE = "plan", "close"   # option_lane.exit_plan: the default plan exit, or hold to the F&O close
+EXIT_PLANS = (EXIT_PLAN, EXIT_CLOSE)
 QUALITY_LIMITS = {"min_premium": (0, 10000), "max_tick_pct": (0.01, 100), "max_half_spread_pct": (0.05, 10),
                   "min_oi_lots": (0, 1000000)}
 EXTRA_LIMITS = ("max_spread_rs", "min_volume", "min_depth_qty")   # a scenario's own; absent or 0 = not judged
@@ -86,7 +90,31 @@ def settings(params: dict) -> dict:
         raise LaneConfigError("option_lane scanner_feed: true or false")
     out["scanner_feed"] = feed
     out["quality"] = quality_settings(block.get("quality"))
+    out["max_open_alerts"], out["exit_plan"] = hold_settings(block)
     return out
+
+
+def hold_settings(block: dict) -> tuple[int | None, str]:
+    """Owner 12 Nov 2026 ("router + premium >= Rs 20, tick <= 0.25 % of premium, hold to close, at most 3 open"):
+    (``option_lane.max_open_alerts``: None when absent = no cap, else a whole number in OPEN_CAP_RANGE;
+    ``option_lane.exit_plan``: EXIT_CLOSE = hold to the session's F&O close, EXIT_PLAN = the default plan exit, absent =
+    EXIT_PLAN, the behaviour before). Anything else fails closed (LaneConfigError). UNCALIBRATED: registry rows
+    rules.option_lane_max_open_alerts and rules.option_lane_exit_plan."""
+    cap = block.get("max_open_alerts")
+    low, high = OPEN_CAP_RANGE
+    if cap is not None and (isinstance(cap, bool) or not isinstance(cap, int) or not low <= cap <= high):
+        raise LaneConfigError(f"option_lane max_open_alerts: a whole number from {low} to {high}, or absent")
+    plan = block.get("exit_plan", EXIT_PLAN)
+    if plan not in EXIT_PLANS:
+        raise LaneConfigError(f"option_lane exit_plan: one of {', '.join(EXIT_PLANS)}")
+    return cap, plan
+
+
+def exit_plan(params: dict) -> str:
+    """The lane's exit plan from ideas.yaml (EXIT_PLAN or EXIT_CLOSE): the one reading the lane, the replay judge
+    (backtest.sandbox.lane_outcome) and the scorecard share."""
+    block = (params or {}).get("option_lane")
+    return hold_settings(block if isinstance(block, dict) else {})[1]
 
 
 def quality_settings(block) -> dict | None:

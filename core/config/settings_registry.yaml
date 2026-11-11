@@ -7349,6 +7349,8 @@ settings:
         downtrend: false
     execution: {slippage_ticks: 0}
     quality: {enabled: true, min_premium: 20, max_tick_pct: 0.25, max_half_spread_pct: null, min_oi_lots: null}
+    max_open_alerts: 3
+    exit_plan: close
     scenarios:
       strategy_id: OPTION_LANE
       baseline: {strategy_id: OL-BASELINE-REGIME-ROUTER, config_hash: 225165d800cb,
@@ -7480,6 +7482,40 @@ settings:
   decided_by: USER
   how_to_change: 'Ask your developer or assistant to make the change; the owner switches it on.'
   note: 'Off. The tuning loop (backtest.research.tuning, local-data/reviews/2026-11-12-tuning.md) scores each limit on every recorded day under the base and stress execution models with walk-forward folds and a holdout; the owner decides.'
+- id: rules.option_lane_max_open_alerts
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/ideas.yaml
+    path: option_lane.max_open_alerts
+  default: 3
+  label: Options alert lane open alerts at most
+  meaning: 'Owner 12 Nov 2026 ("router + premium >= Rs 20, tick <= 0.25 % of premium, hold to close, at most 3 open"). A qualified lane alert is refused (check open_cap, written to the lane log only, never a Desk row) while this many of today''s lane alerts are still open. An alert counts as open from its alert until its exit plan''s time (option_lane.exit_plan; the F&O close from shared.session when held to the close), its stop or its first target, walked on the contract''s closed 1-minute bars (stop first on a bar touching both); bars that cannot be read count it open (fails closed). Counted from the lane''s own log (option_lane_log), read off the event loop: alerts on the owner''s own positions never count and are never refused. Absent = no cap.'
+  unit: alerts
+  range: 'a whole number 1-50, or absent (no cap)'
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  decided_by: USER
+  how_to_change: 'Ask your developer or assistant to make the change; the owner decides.'
+  note: 'Evidence (SIMULATED, UNCALIBRATED): local-data/reviews/2026-11-12-tuning.md, 14 recorded days, backtest.research.tuning + research.portfolio (cap 3, first qualified): the live router + premium >= Rs 20 + tick <= 0.25 % + hold to close + at most 3 open: development 10 days base +Rs 31,524 / stress +Rs 11,127, holdout 4 days base +Rs 32,462 / stress +Rs 15,495, about 5.7 alerts a day; the only candidate positive under stress in both periods. Four holdout sessions: the interval is wide.'
+- id: rules.option_lane_exit_plan
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/ideas.yaml
+    path: option_lane.exit_plan
+  default: close
+  label: Options alert lane exit plan
+  meaning: 'Owner 12 Nov 2026 ("hold to close"). close = a lane alert is held to the session''s F&O close (shared.session) instead of the default plan exit; its stop and targets still apply. Used the same way by the alert''s levels and time-exit text, the idea''s own exit (lifecycle: exit_state hold_to_close, so the paper ledger''s exit), the replay judge (backtest.sandbox.lane_outcome) and the session scorecard. plan = the default plan exit (plan_exit). A My strategy alert that holds overnight keeps its own hold plan.'
+  unit: choice
+  range: 'close or plan'
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  decided_by: USER
+  how_to_change: 'Ask your developer or assistant to make the change; the owner decides.'
+  note: 'Evidence (SIMULATED, UNCALIBRATED): local-data/reviews/2026-11-12-tuning.md: with the quality filters, hold to the close beat the plan exit under both models (development stress +Rs 68,922 -> +Rs 1,04,997; holdout -Rs 71,498 -> -Rs 58,641); with at most 3 open it is part of the one rule positive under stress in both periods.'
 - id: rules.option_lane_scenarios
   group: rules
   source:
@@ -9416,6 +9452,8 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/ideas/option_lane/check.py, class: PROTOCOL, names: ["QUALITY_LIMITS"],
      reason: "owner 12 Nov 2026: the allowed range of each optional quality filter (a config check that fails closed); the values themselves are config/ideas.yaml option_lane.quality, registry row rules.option_lane_quality"}
+  - {file: core/ideas/ideas/option_lane/check.py, class: PROTOCOL, names: ["OPEN_CAP_RANGE"],
+     reason: "owner 12 Nov 2026: the allowed range of option_lane.max_open_alerts (a config check that fails closed); the value itself is config/ideas.yaml, registry row rules.option_lane_max_open_alerts"}
   - {file: core/ideas/ideas/option_lane/check.py, class: PROTOCOL, names: ["_NUMBERS"],
      reason: "T-3266: the allowed range of each option_lane setting (a config check that fails closed); the values themselves are config/ideas.yaml option_lane, registry row rules.option_lane"}
   - {file: core/ideas/ideas/option_lane/scenarios/registry.py, class: PROTOCOL, names: ["SPECS", "R2_WINDOWS"],

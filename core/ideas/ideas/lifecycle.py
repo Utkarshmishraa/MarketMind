@@ -33,6 +33,9 @@ OVERNIGHT_GAP_ENTRY = "overnight_gap_entry"   # exit_state: {price, at, label} o
 OVERNIGHT_GAP_BASIS = "OVERNIGHT_GAP_OPEN"    # the fill basis of such an entry (backtest and paper)
 OVERNIGHT_GAP_LABEL = "overnight gap entry"
 MULTI_DAY_HORIZONS = ("FLASH", "SHORT_TERM")
+# owner 12 Nov 2026 (config/ideas.yaml option_lane.exit_plan: close): exit_state, this idea is held to its entry
+# session's F&O close (shared.session) instead of the plan exit; the stop and targets still apply
+HOLD_TO_CLOSE = "hold_to_close"
 # Used only when a caller's params lack the key: the conservative rule the user chose (T-053, 5 Oct 2026).
 STOP_FIRST = "stop_first"
 # user 8 Oct 2026 (market expert panel Q3, DECISION-LEDGER ~22:00): a hit flash stop closes the flash idea with its loss;
@@ -368,7 +371,7 @@ def holds_overnight(exit_state: dict | None) -> bool:
 def plan_exit_today(exit_state: dict | None, session: date) -> bool:
     """False while a plan held overnight has no exit on ``session``: nothing on a card may count down to one."""
     state = exit_state or {}
-    if state.get(HOLD_TO_NEXT_OPEN):
+    if state.get(HOLD_TO_NEXT_OPEN) or state.get(HOLD_TO_CLOSE):   # held to the F&O close: no plan-exit countdown
         return False
     return not state.get(HOLD_UNTIL) or str(state[HOLD_UNTIL]) <= session.isoformat()
 
@@ -385,9 +388,16 @@ def plan_exit_time(params: dict, day: date) -> time | None:
     return shared.session.resolve_time(plan["spec"], day)
 
 
+def session_close_time(day: date) -> time | None:
+    """Owner 12 Nov 2026 (hold to close): the F&O close of ``day`` from shared.session (the one session owner), None
+    when the day has no verified F&O session (the caller then falls back as for a missing plan exit: fail closed)."""
+    import shared.session
+    return shared.session.load().close_time(day, "FO")
+
+
 def _flat_applies(idea: Idea, params: dict) -> bool:
     plan = params.get("plan_exit") or {}
-    if idea.exit_state.get(HOLD_UNTIL):   # T-3165: its own plan, whatever the default plan says
+    if idea.exit_state.get(HOLD_UNTIL) or idea.exit_state.get(HOLD_TO_CLOSE):   # its own plan, whatever the default says
         return idea.status == "ACTIVE" and not idea.exit_state.get("carry")
     return (bool(plan.get("flat_by_close")) and idea.status == "ACTIVE" and not idea.exit_state.get("carry")
             and not idea.exit_state.get(HOLD_TO_NEXT_OPEN))
@@ -404,7 +414,7 @@ def _plan_cut(idea: Idea, params: dict) -> tuple[date, datetime | None]:
     if memo is not None and memo[0] == key:
         return memo[1]
     day = date.fromisoformat(held) if held else _ist_day(idea.entry_at)
-    cut_t = plan_exit_time(params, day)
+    cut_t = session_close_time(day) if idea.exit_state.get(HOLD_TO_CLOSE) and not held else plan_exit_time(params, day)
     value = (day, datetime.combine(day, cut_t, IST) if cut_t is not None else None)
     idea._plan_cut_memo = (key, value)
     return value

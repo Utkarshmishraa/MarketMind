@@ -40,11 +40,14 @@ FOOTER = ("Market Inteli Assist · UNPROVEN rules: no validated edge; the card s
           "Education, not advice · no orders placed")
 
 
-def exit_plan_line(targets: list, stop: float, held_until: str | None = None, tick: float = 0.05) -> str:
-    """Owner 7 Nov 2026: "user should exit at levels if its reached". The plain exit on every option alert and its card, with both levels. A row held for sessions says when its plan ends; a stop of one tick says what it is (T-3199)."""
+def exit_plan_line(targets: list, stop: float, held_until: str | None = None, tick: float = 0.05,
+                   at_close: bool = False) -> str:
+    """Owner 7 Nov 2026: "user should exit at levels if its reached". The plain exit on every option alert and its card, with both levels. A row held for sessions says when its plan ends; a stop of one tick says what it is (T-3199).
+    ``at_close`` (owner 12 Nov 2026, option_lane.exit_plan close): the plan ends at the session close."""
     words = f"stop {rupee_price(stop)}" + (" (a far backstop: the whole premium is at risk)" if stop <= tick else "")
-    target = f"target {rupee_price(targets[0])}" if targets else "the plan's end"
-    until = f", or the plan's end on {held_until}" if held_until and targets else ""
+    target = f"target {rupee_price(targets[0])}" if targets else ("the session close" if at_close else "the plan's end")
+    until = f", or the plan's end on {held_until}" if held_until and targets else \
+        (", or the session close" if at_close and targets else "")
     return f"{EXIT_PLAN_PREFIX}exit at {target} or {words}{until}; holding longer is your own call."
 
 
