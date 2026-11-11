@@ -223,6 +223,30 @@ def test_build_joins_sources_and_states_every_missing_one():
     assert stages == sorted(stages, key=list(sr.STAGE_ORDER).index)   # T-3075: PAPER after SHADOW
 
 
+def test_t2874_every_family_says_how_long_its_backtest_trades_are_held():
+    """T-2874 (live check 6 Nov: 'Stock breakout (cash)' showed no horizon): a side's own horizon from the summary row,
+    a stock family's holding period before any backtest row, and no guessed option horizon for an unrun family."""
+    side_h = {"state": "OK", "label": "SAME_DAY_PLAN_EXIT", "sessions": 1, "idea_horizon": "OPTION"}
+    backtest = {"state": "OK", "families": [{"family": "STAGED_BREAKOUT", "side": "CE", "trades": 250, "horizon": side_h}]}
+    flash = {"state": "OK", "label": "3_SESSIONS", "sessions": 3, "idea_horizon": "FLASH"}
+
+    def horizon(family, side):
+        return flash if family in ("BREAKOUT", "PULLBACK") else {"state": "OK", "label": "2_SESSIONS", "sessions": 2,
+                                                                 "idea_horizon": "OPTION"}
+    rows = {r["family"]: r for r in sr.build(backtest=lambda: backtest, horizon=horizon)["families"]}
+    assert rows["STAGED_BREAKOUT"]["backtest"]["horizon"] == side_h
+    assert rows["STAGED_BREAKOUT"]["backtest"]["sides"][0]["horizon"] == side_h
+    assert rows["BREAKOUT"]["backtest"]["state"] == "NONE" and rows["BREAKOUT"]["backtest"]["horizon"] == flash
+    assert rows["INTRADAY_BREAKOUT"]["backtest"]["horizon"] is None   # an option family with no row: never guessed
+
+
+def test_t2874_compute_reads_the_real_horizon_config(tmp_path):
+    summary = {"state": "OK", "families": []}
+    rows = {r["family"]: r for r in sr.compute(tmp_path / "trading.sqlite3", None, summary)["families"]}
+    hold = rows["BREAKOUT"]["backtest"]["horizon"]
+    assert hold["state"] == "OK" and hold["idea_horizon"] == "FLASH" and hold["sessions"] >= 1
+
+
 def test_build_without_any_source_is_unavailable_not_zero():
     out = sr.build()
     assert set(out["sources"].values()) == {sr.UNAVAILABLE}
