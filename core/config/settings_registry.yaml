@@ -7210,7 +7210,7 @@ settings:
         sideways: {components: [adx, breakout, ema, market, fisher], min_agree: 4, adx_min: 20, min_di_gap: 0}
         downtrend: false
     execution: {slippage_ticks: 0}
-    quality: {enabled: false, min_premium: null, max_tick_pct: null, max_half_spread_pct: null, min_oi_lots: null}
+    quality: {enabled: false, min_premium: 20, max_tick_pct: 0.25, max_half_spread_pct: null, min_oi_lots: null}
     scenarios:
       strategy_id: OPTION_LANE
       baseline: {strategy_id: OL-BASELINE-REGIME-ROUTER, config_hash: 225165d800cb,
@@ -7331,7 +7331,7 @@ settings:
     kind: yaml
     file: core/config/ideas.yaml
     path: option_lane.quality
-  default: {enabled: false, min_premium: null, max_tick_pct: null, max_half_spread_pct: null, min_oi_lots: null}
+  default: {enabled: false, min_premium: 20, max_tick_pct: 0.25, max_half_spread_pct: null, min_oi_lots: null}
   label: Options alert lane quality filters
   meaning: 'Owner 12 Nov 2026 ("keep tuning and fixing the alert lane so the user is not overwhelmed"). Optional limits judged after the four checks: a minimum premium in rupees, one tick of the contract as at most max_tick_pct % of the premium (on a cheap stock option one tick is a large share of the premium, where the stress execution model lost), a half-spread no wider than max_half_spread_pct % and open interest of at least min_oi_lots lots. null = not judged; a value the quote does not supply is recorded as not recorded. A refusal is QUALITY, final, and written to the lane log only (never a Desk row). enabled false = nothing judged.'
   unit: block

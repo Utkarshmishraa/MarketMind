@@ -53,6 +53,7 @@ OIS = (None, 500)                          # minimum open interest, lots, above 
 DAY_CAPS = (None, 10)                   # the first N alerts of the day
 MY_STRATEGIES = (True, False)              # the My strategy signals in the lane (owner 7 Nov: live) or left out
 MIN_A_DAY, MAX_A_DAY = 1.0, 10.0
+LEADERS = 15                               # the development days' best by stress that the holdout judges
 MAX_ADX = 30                               # the grid's ADX 35 / 40 rules kept too few alerts on 10 Nov (matrix report)
 
 
@@ -278,7 +279,13 @@ def run(args) -> tuple[str, dict]:
         if same not in seen:   # a filter that removed nothing repeats its parent: the simplest (first in the grid) is kept
             seen.add(same)
             ranked.append(s)
-    leaders = ranked[:15]
+    leaders = ranked[:LEADERS]
+    for i, s in enumerate(ranked):
+        s["rank"] = i + 1
+    # a proposal is a LEADER on the development days that also passes the holdout; a candidate found by looking at the
+    # holdout itself (any rank) is listed for information only: picked from thousands, its holdout is not independent
+    proposals = [s for s in leaders if s["passes"]]
+    snooped = [s for s in ranked[LEADERS:] if s["passes"]][:10]
     live = next(s for s in scored if s["candidate"].rule is rules[0] and s["candidate"].quality == Quality()
                 and s["candidate"].exit == "plan" and s["candidate"].day_cap is None)
 
@@ -296,7 +303,7 @@ def run(args) -> tuple[str, dict]:
             "cap5_base": _port(portfolio, book.trades(c, "base", hold), hold, 5, costs_of)}
     every = next(s for s in scored if s["candidate"].rule.name.startswith("no qualification")
                  and s["candidate"].quality == Quality() and s["candidate"].exit == "plan" and s["candidate"].day_cap is None)
-    picks = [s for s in ranked if s["passes"]][:1] or leaders[:1]
+    picks = proposals[:1] or leaders[:1]
     daily = {name: [{"day": d, **figures(cache[s["key"]], [i])} for i, d in enumerate(days)]
              for name, s in (("before: every trigger", every), ("router (live)", live),
                              *((f"proposal: {p['words']}", p) for p in picks))}
@@ -304,10 +311,11 @@ def run(args) -> tuple[str, dict]:
     wf = {m: round(sum(t[m] for t in wf_test), 2) for m in MODELS}
     wf["alerts"] = sum(t["alerts"] for t in wf_test)
     wf["days"] = len(wf_test)
-    md = report(args, days, dev, hold, prepared, scored, ranked, live, extra, folds, wf, daily)
+    md = report(args, days, dev, hold, prepared, scored, ranked, live, extra, folds, wf, daily, proposals, snooped)
     results = {"days": days, "dev": dev, "holdout": hold, "walk_forward": wf, "folds": folds,
                "live": _plain(live), "leaders": [_plain(s) for s in leaders],
-               "proposals": [_plain(s) for s in ranked if s["passes"]][:10], "extra": extra,
+               "proposals": [_plain(s) for s in proposals], "holdout_found": [_plain(s) for s in snooped],
+               "extra": extra,
                "candidates": len(cands), "alerts": len(prepared), "daily": daily}
     return md, {"results": results, "scored": scored}
 
@@ -318,7 +326,8 @@ def _port(portfolio, trades, days, cap, costs_of) -> dict:
 
 
 def _plain(s: dict) -> dict:
-    return {"key": s["key"], "words": s["words"], "dev": s["dev"], "holdout": s["holdout"], "passes": s["passes"]}
+    return {"key": s["key"], "words": s["words"], "dev": s["dev"], "holdout": s["holdout"], "passes": s["passes"],
+            "rank": s.get("rank")}
 
 
 def _rs(v) -> str:
@@ -338,7 +347,8 @@ def line(name: str, f: dict) -> str:
             f"{_pct(f['base_win'])} / {_pct(f['stress_win'])} | {f['stress_pos_days']}/{f['days']} |")
 
 
-def report(args, days, dev, hold, prepared, scored, ranked, live, extra, folds, wf, daily) -> str:
+def report(args, days, dev, hold, prepared, scored, ranked, live, extra, folds, wf, daily, proposals=(),
+           snooped=()) -> str:
     ticks = {}
     for r in prepared:
         ticks[r["tick_basis"]] = ticks.get(r["tick_basis"], 0) + 1
@@ -360,14 +370,19 @@ def report(args, days, dev, hold, prepared, scored, ranked, live, extra, folds, 
     out += ["", "## The live router (plan exit, no quality filter)", "", HEAD,
             line("development days", live["dev"]), line("holdout", live["holdout"]), "",
             "## Leaders on the development days (ranked by stress), then their holdout", "", HEAD]
-    for s in ranked[:15]:
+    for s in ranked[:LEADERS]:
         out.append(line(s["words"] + " — dev", s["dev"]))
         out.append(line("↳ holdout", s["holdout"]))
-    props = [s for s in ranked if s["passes"]][:10]
-    out += ["", f"## Proposals (positive under base and stress on the holdout, about {MAX_A_DAY:g} alerts a day or "
-                 "fewer): UNCALIBRATED until the owner approves", ""]
-    out += ([HEAD] + [line(s["words"], s["holdout"]) for s in props]) if props else \
-        ["None: no candidate ranked on the development days stayed positive under both models on the holdout."]
+    out += ["", f"## Proposals (a top-{LEADERS} leader on the development days that is also positive under base and "
+                 f"stress on the holdout, about {MAX_A_DAY:g} alerts a day or fewer): UNCALIBRATED until the owner "
+                 "approves", ""]
+    out += ([HEAD] + [line(s["words"], s["holdout"]) for s in proposals]) if proposals else \
+        [f"None: no top-{LEADERS} candidate of the development days stayed positive under both models on the holdout."]
+    out += ["", "For information only (NOT evidence): candidates outside the leaders that are positive on the holdout. "
+                "They were found by looking at the holdout among thousands of candidates, so their holdout result is "
+                "selected, not independent; each needs fresh days before it means anything.", ""]
+    out += ([HEAD.replace("| Candidate |", "| Candidate (rank on the development days) |")]
+            + [line(f"{s['words']} (#{s['rank']})", s["holdout"]) for s in snooped]) if snooped else ["None."]
     out += ["", "## Confidence and portfolios on the holdout", "",
             "| Candidate | Stress: total (95 % interval), resamples > 0 | Base: same | Cap 3 base / stress | Cap 5 base / "
             "stress |", "|---|---|---|---|---|"]

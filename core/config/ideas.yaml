@@ -267,10 +267,10 @@ option_lane:
   # UNCALIBRATED: values and replay evidence in local-data/reviews/2026-11-12-tuning.md (backtest.research.tuning).
   quality:
     enabled: false
-    min_premium: null
-    max_tick_pct: null
-    max_half_spread_pct: null
-    min_oi_lots: null
+    min_premium: 20                 # recommended (tuning 12 Nov): dev stress -4k -> +69k, alerts a day 68 -> 41
+    max_tick_pct: 0.25              # recommended: one tick at most 0.25 % of the premium (0.05 on Rs 20)
+    max_half_spread_pct: null       # not recommended: no measurable effect on the recorded days (quotes mostly bar-priced)
+    min_oi_lots: null               # not recommended: the same (OI recorded for few replayed alerts)
   # MM-MVP-001/003/012-019 (owner 11 Nov 2026): the scenario registry, the ONE source of every scenario's settings
   # (ideas/ideas/option_lane/scenarios/). Regime = the environment (NIFTY's state), scenario = the opportunity.
   # baseline: the live regime router above is the frozen BASELINE (qualification hash 225165d800cb): B1 is its uptrend
