@@ -169,7 +169,26 @@ def run(cli_args: list[str], session: date | None, budget: float, *, root: Path 
         rebuild_owned: bool = False) -> int:
     """Run ``cli run`` once no other backtest run is in progress (single flight, T-3239). ``rebuild_owned``: the caller is
     the stale-cache rebuild holding the rebuild lock itself, so only the run lock counts; every other caller also waits
-    for (joins) a rebuild that holds the rebuild lock, and never starts a replay beside it."""
+    for (joins) a rebuild that holds the rebuild lock, and never starts a replay beside it.
+
+    T-3255: one SIGTERM / SIGHUP anywhere in it (the lock wait, the single-worker replay of the after-close job, the
+    cache writes; the worker pool has its own handler inside) stops it with one line and exit 128 + the signal. Before,
+    only the pool's window handled it, elsewhere the default action killed the process with no word in the log."""
+    from backtest.core.incremental import RunStopped, stop_on_term
+    try:
+        with stop_on_term():
+            return _single_flight(cli_args, session, budget, root=root, config=config, now=now, wait=wait, main=main,
+                                  rebuild_owned=rebuild_owned)
+    except RunStopped as stopped:
+        print(f"backtest run stopped by signal {stopped.signum}: no worker is left running and no new one starts; "
+              "the run lock goes with this process and the finished units stay in the run checkpoint",
+              file=sys.stderr, flush=True)
+        raise
+
+
+def _single_flight(cli_args: list[str], session: date | None, budget: float, *, root: Path | None,
+                   config: dict | None, now: Callable[[], float], wait: Callable[[float], None],
+                   main: Callable[[list[str]], int] | None, rebuild_owned: bool) -> int:
     from backtest.core import cli, data_root, load_config
     config = config if config is not None else load_config()
     root = root if root is not None else data_root(config)
