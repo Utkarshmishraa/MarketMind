@@ -243,7 +243,7 @@ class AlertAcks:
                 # no ORDER BY in SQL (sorted by id below): with it the planner walks the whole table in id order
                 rows = [dict(r) for r in c.execute("SELECT * FROM alert_acks WHERE acked_at >= ? AND (action='ACK' OR"
                                                    " acked_at >= ?)", (start, since))]
-                open_ids = [a["alert_id"] for a in alert_service.read(c, open_only=True, now=now, limit=5000)]
+                open_ids = alert_service.open_ids(c, now)   # T-2931: ids only, no row decoded
                 seen = {r["id"] for r in rows}
                 rows += [r for r in alert_service.ack_rows_for(c, open_ids) if r["id"] not in seen
                          and (r["action"] == "ACK" or r["acked_at"] >= since)] if open_ids else []
