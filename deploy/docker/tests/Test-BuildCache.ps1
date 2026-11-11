@@ -41,8 +41,14 @@ Check 'under the cap after pass 1: one prune only' ((Prunes).Count -eq 1 -and $r
 # 3. still above the cap after every pass (cache held by images): all passes run and the line warns
 Reset @('9GB')
 $r = Invoke-MmBuildCacheTrim -KeepGB 4
-Check 'stuck above the cap: age passes only, never all unused (T-2315)' ((Prunes).Count -eq 4 -and -not ((Prunes) -contains 'builder prune -f'))
+Check 'stuck above the cap: age passes, then lower LRU targets down to half the cap, never all unused (T-2315, T-2987)' ((Prunes).Count -eq 6 -and (Prunes)[4] -like '*--max-used-space 3gb' -and (Prunes)[5] -like '*--max-used-space 2gb' -and -not ((Prunes) -contains 'builder prune -f'))
 Check 'stuck above the cap: WARN with the measured size' ($r.Over -and $r.Line -like 'WARN: still above the cap*9.0 GB -> 9.0 GB measured*')
+
+# 3b. T-2987: right after a deploy (10 Nov 13:15: 10.95 GB), the fresh build survives the age passes; one lower LRU
+#     target brings the measured total under the cap and the passes stop there
+Reset @('10.98GB', '10.98GB', '10.98GB', '10.98GB', '10.98GB', '9.6GB')
+$r = Invoke-MmBuildCacheTrim -KeepGB 10
+Check 'after a deploy: under the cap with one lower LRU target' ((Prunes).Count -eq 5 -and (Prunes)[4] -like '*--max-used-space 9gb' -and -not $r.Over -and $r.Line -like '*11.0 GB -> 9.6 GB measured*')
 
 # 4. a prune that fails is reported, and the passes stop
 Reset @('7GB'); $global:PruneFails = $true
