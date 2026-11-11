@@ -56,9 +56,10 @@ class FakeAiad:
 
 
 def install(monkeypatch) -> FakeAiad:
-    from src.services import ai_gateway
+    from src.services import ai_gateway, knowledge_client
 
     fake = FakeAiad()
     monkeypatch.setenv("AIAD_CLIENT_TOKEN", "test-token")
     monkeypatch.setattr(ai_gateway, "request", fake)
+    monkeypatch.setattr(knowledge_client, "_JOBS", None)   # T-3288: the kept jobs answer starts empty with each fake
     return fake
