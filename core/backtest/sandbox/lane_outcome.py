@@ -77,6 +77,24 @@ def lane_exit_variant(params: dict | None = None) -> str:
     return exit_plan(load_params() if params is None else params)
 
 
+# the first session option_lane.exit_plan close could apply to (owner decision 12 Nov 2026); an alert of an earlier
+# session that recorded no time exit was managed by the default plan exit
+EXIT_CLOSE_SINCE = date(2026, 11, 12)
+
+
+def recorded_exit_variant(time_exit: dict | None, session: date, params: dict | None = None) -> str:
+    """The exit plan in force for one alert, from what its lane log row recorded (levels_json ``time_exit``, written with
+    every baseline alert since 11 Nov 2026): "close" when it recorded hold to the session close (audit.HOLD_TO_CLOSE_RULE),
+    "plan" for any other recorded rule (the plan exit; before 12 Nov the row said "the F&O close" while the idea was in
+    fact closed at the plan exit; a My strategy's own hold plan is judged on its entry day at the plan exit). Nothing
+    recorded: "plan" for a session before EXIT_CLOSE_SINCE, else today's config (lane_exit_variant)."""
+    from ideas.ideas.option_lane.audit import HOLD_TO_CLOSE_RULE
+    rule = (time_exit or {}).get("rule") if isinstance(time_exit, dict) else None
+    if rule:
+        return "close" if rule == HOLD_TO_CLOSE_RULE else "plan"
+    return "plan" if session < EXIT_CLOSE_SINCE else lane_exit_variant(params)
+
+
 def session_bars(bars, contract: str, session: date) -> list:
     """The contract's 1-minute candles of ``session`` only (IST date), from a RecordedBars."""
     return [c for c in bars.minute(contract) if c.open_time.astimezone(IST).date() == session]

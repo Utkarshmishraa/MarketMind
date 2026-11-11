@@ -10,6 +10,9 @@ from __future__ import annotations
 
 from ideas.ideas.option_lane import execution, qualify, record
 
+# owner 12 Nov 2026 (option_lane.exit_plan close): the recorded time-exit rule of an alert held to the F&O close; the
+# scorecard reads it back to price each session with the exit plan in force that day (lane_outcome.recorded_exit_variant)
+HOLD_TO_CLOSE_RULE = "hold to the session close (the F&O close)"
 LIQUIDITY_FACTS = ("quote_age_s", "bid", "ask", "mid", "spread_rs", "spread_pct", "half_spread_rs", "half_spread_pct",
                    "oi_lots", "volume", "bid_qty", "ask_qty", "lot_size", "source", "quote_at", "extra_limits",
                    "judged_on", "minutes_left")
@@ -49,7 +52,7 @@ def baseline(d: record.Decision, book, qcfg: dict | None, choice: dict | None, x
     if held:
         time_exit = {"rule": "the My strategy's own hold plan", "at": None}
     elif d.hold_to_close or exit_at is None or exit_at >= win.close:   # owner 12 Nov 2026: option_lane.exit_plan close
-        time_exit = {"rule": "hold to the session close (the F&O close)", "at": win.close.isoformat()}
+        time_exit = {"rule": HOLD_TO_CLOSE_RULE, "at": win.close.isoformat()}
     else:
         time_exit = {"rule": "the plan exit", "at": exit_at.isoformat()}
     return build(d, strategy_id=book.baseline["strategy_id"] if book is not None else None,
