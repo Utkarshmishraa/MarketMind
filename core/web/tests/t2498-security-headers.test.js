@@ -1,5 +1,5 @@
 // T-2498 (security audit 31 Oct): every answer of the web app carries the browser protections, and Next's image
-// optimizer endpoint is off (no page uses next/image; Next 14's optimizer has unauthenticated RCE / DoS advisories).
+// optimizer endpoint is off (no page uses next/image; Next 14's optimizer had unauthenticated RCE / DoS advisories).
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
