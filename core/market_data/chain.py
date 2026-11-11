@@ -299,15 +299,19 @@ class InsightData:
         self._built_wall[key] = datetime.now(IST)
         self._refresh_errors.pop(key, None)
 
-    def _serve_window(self, key: str, in_session: float) -> float:
+    def _serve_window(self, key: str, in_session: float, *, options: bool = False) -> float:
         """How old an expired build may be and still answer a reader at once (one background rebuild replaces it).
         T-1690 / T-1701 (live Sat 24 Oct: OI analytics NIFTY 2.6 s and the index list ~1 s on every Options or Dashboard
         open): off-market nothing rebuilds the cache every minute (the recorder runs in session only), so each read past
         the in-session window waited for a full Kite rebuild of values that cannot change until the next pre-open. A
         build made after the close that began the current quiet spell is served whatever its age; its labels and ages
         are still judged on every read from its own Kite timestamps, and the background rebuild is the same one read
-        as before (no extra Kite call). In session, pre-open, or on an unverified day: ``in_session`` seconds."""
-        return serve_window(self._built_wall.get(key), in_session, shared.session.quiet_since(datetime.now(IST)))
+        as before (no extra Kite call). In session, pre-open, or on an unverified day: ``in_session`` seconds.
+        T-3263 (live 11 Nov ~09:00: option-context 2.4 s): an option chain (``options``) reads the options' quiet rule
+        (shared.session.options_quiet_since): options have no pre-open, so yesterday's chain is held, labelled
+        KITE_CLOSED, until the F&O open instead of each read waiting for a Kite build from the 09:00 pre-open."""
+        rule = shared.session.options_quiet_since if options else shared.session.quiet_since
+        return serve_window(self._built_wall.get(key), in_session, rule(datetime.now(IST)))
 
     def config(self, symbol: str) -> dict:
         cfg = self.symbols.get(symbol.upper())
@@ -673,7 +677,7 @@ class InsightData:
         # runs; the label is still judged on every read from the chain's own Kite stamps.
         window = LIVE_MAX_AGE_SECONDS
         chain = await self._cached(key, lambda: self._build_chain(symbol.upper(), expiry),
-                                   serve_stale=self._serve_window(key, window),
+                                   serve_stale=self._serve_window(key, window, options=True),
                                    refresh_on_read=not on_schedule or missed)
         hit = self._cache.get(key)
         age = round(time.monotonic() - hit[0], 1) if hit and hit[1] is chain else None

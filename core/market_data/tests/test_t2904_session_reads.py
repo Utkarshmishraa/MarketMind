@@ -82,7 +82,7 @@ def test_the_front_expiry_asked_by_date_is_served_from_the_recorded_front_chain(
 def test_a_named_expiry_chain_is_answered_from_its_last_build_while_one_refresh_runs(kite, monkeypatch):
     """The Desk watch read (3.5 s): a later series read about once a minute always found its build past the 30 s window
     and waited for an inline Kite build. Old code: the 60 s old read waits (two Kite calls before it answers)."""
-    monkeypatch.setattr(shared.session, "quiet_since", lambda now: None)       # in session
+    monkeypatch.setattr(shared.session, "quiet_since", lambda now, schedule=None: None)   # in session
     monkeypatch.setattr(shared.session, "settled_since", lambda now: None)
     client, calls = kite
     data = _data(client)
