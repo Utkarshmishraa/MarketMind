@@ -399,7 +399,10 @@ else E2E_W=$(( (GATE_JOBS + 1) / 3 )); [ "$E2E_W" -lt 2 ] && E2E_W=2; [ "$E2E_W"
 [ "$PW_WORKERS" -gt 6 ] && PW_WORKERS=6
 # T-1665: never more Playwright workers than free memory carries (one per PW_GB_PER_WORKER GB, deploy/ops.conf)
 PW_WORKERS="$(source "$REPO/scripts/heavy-run.sh" && heavy_pw_workers "$PW_WORKERS")"; export PW_WORKERS
-[ "$WEB_ON" = 1 ] && job cliente2e "$E2E_W" "$web_deps" "client e2e" client_e2e
+# owner, 11 Nov 2026 (deploy/ops.conf PLAYWRIGHT_OFF_UNTIL, one reader scripts/heavy-run.sh): the client e2e (Playwright)
+# is not queued until that date (the nightly full suite and precheck client included); the production build still runs
+if PW_OFF="$(source "$WORK/scripts/heavy-run.sh" && heavy_playwright_off)"; then echo "$PW_OFF"
+else [ "$WEB_ON" = 1 ] && job cliente2e "$E2E_W" "$web_deps" "client e2e" client_e2e; fi
 pysuite server "server" "$WORK/core/broker" tests 1 "$MIA_PY" -q -p no:cacheprovider
 i=0
 # core/tests contains JavaScript; its node/browser jobs below own that coverage.

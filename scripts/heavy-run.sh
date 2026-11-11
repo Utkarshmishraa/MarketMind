@@ -17,6 +17,10 @@
 #   heavy_freeze_jobs                   processes of a gate inside the change freeze: CPUs / 4, at least 2 (T-2384)
 #   heavy_gate_memory                   "<MemoryHigh MB> <MemoryMax MB>" of the gate's systemd scope, sized from the WSL
 #                                       memory limit (MemTotal): GATE_MEMORY_HIGH / _MAX, at most 3.5 / 4.5 GB below 10 GB
+#   heavy_playwright_off                owner, 11 Nov 2026: 0 and ONE line on stdout while today (IST) is on or before
+#                                       deploy/ops.conf PLAYWRIGHT_OFF_UNTIL: every Playwright run is off (the gate's
+#                                       browser set and its next build, the full suite's client e2e, the targeted runner,
+#                                       the on-demand smoke); 1 otherwise (empty or malformed date: Playwright runs)
 #   heavy_tmp_space <dir> <who>         T-2628: 0 when the temp dir has HEAVY_TMP_MIN_FREE_MB free, else one plain line
 #                                       (dir, free MB, the floor) and 1; heavy_tmp_report <dir>: its entries, size, age
 # CLI (the host watchdog runs it through scripts/wsl-run.sh, which drops the page cache after the run):
@@ -39,6 +43,22 @@ heavy__conf() {   # key default -> the ops.conf value (quotes stripped) or the d
   echo "${v:-$2}"
 }
 heavy_run_enabled() { [ "${MM_DEV_MEMORY_GUARD:-$(heavy__conf DEV_MEMORY_GUARD 1)}" = 1 ]; }
+heavy_playwright_off() {   # -> 0 + the one line while PLAYWRIGHT_OFF_UNTIL (an IST date, inclusive) has not passed
+  # Owner, 11 Nov 2026 ("identify the areas which are slowing our development ... Playwright tests ... switch them off
+  # for 3 weeks"). The date is the whole switch: the day after it every caller runs Playwright again with no code change.
+  # MM_NOW fixes the clock only under tests (MM_TEST_CLOCK=1), as scripts/market_hours_guard.py.
+  # The IST day is UTC + 5:30 (India keeps no daylight saving), so no time-zone database is needed.
+  local until why today now
+  until="$(heavy__conf PLAYWRIGHT_OFF_UNTIL "")"
+  [[ "$until" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || return 1
+  if [ "${MM_TEST_CLOCK:-}" = 1 ] && [ -n "${MM_NOW:-}" ]; then now="$(date -d "$MM_NOW" +%s)" || return 1
+  else now="$(date +%s)"; fi
+  today="$(date -u -d "@$(( now + 19800 ))" +%F)" || return 1
+  [[ "$today" > "$until" ]] && return 1
+  why="$(heavy__conf PLAYWRIGHT_OFF_WHY "the owner's decision")"
+  echo "[OFF] Playwright browser set: off until $until inclusive by the owner's decision ($why); the specs stay and run again from the next day (deploy/ops.conf PLAYWRIGHT_OFF_UNTIL)"
+  return 0
+}
 
 heavy__hold_active() {   # 0 while a hold file exists and was refreshed within HOLD_MAX_MIN
   local f="$HEAVY_DIR/hold" max

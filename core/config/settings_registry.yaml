@@ -3683,6 +3683,40 @@ settings:
   decided_by: USER
   how_to_change: Changes with the date above; empty it at the same time.
   note: Text only, it allows nothing by itself.
+- id: ops.playwright_off_until
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: PLAYWRIGHT_OFF_UNTIL
+  default: '2026-12-02'
+  label: Playwright test runs are off until this day
+  meaning: Through this IST date (inclusive) no gate, nightly suite, precheck or script runs the Playwright browser tests; the gate prints one line saying so. The day after, they run again by themselves. Empty = they run.
+  unit: date
+  range: empty or 2026-12-02
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  decided_by: USER
+  how_to_change: A new date is a new owner decision; empty it at the next change after the date.
+  note: 'Owner, 11 Nov 2026: Playwright tests slow development, switch them off for 3 weeks. Development tooling, not a market fact, so NOT_APPLICABLE. Read only by scripts/heavy-run.sh heavy_playwright_off. The safety, integrity and collector tests are unaffected.'
+- id: ops.playwright_off_why
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: PLAYWRIGHT_OFF_WHY
+  default: 'owner, 11 Nov 2026: Playwright tests slow development, off for 3 weeks'
+  label: The owner's words for the Playwright pause
+  meaning: Printed in the gate's line while Playwright runs are off.
+  unit: text
+  range: free text
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  decided_by: USER
+  how_to_change: Changes with the date above; empty it at the same time.
+  note: Text only, it switches nothing by itself.
 - id: ops.dev_board_summary_rows
   group: ops
   source:

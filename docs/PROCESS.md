@@ -106,6 +106,10 @@ A hotfix (T-1253, rules in `scripts/hotfix_plan.py`, tests in `tests/ops/test_t1
 
 ## 5b. Test tiers (owner 24 Oct 2026: "avoid heavy gates while developing ... time is of essence")
 
+Dated note (owner, 11 Nov 2026: Playwright tests slow development, "switch them off for 3 weeks"): through 2 Dec 2026
+every Playwright run below is paused by one switch, `deploy/ops.conf` `PLAYWRIGHT_OFF_UNTIL`; the tiers come back
+unchanged on 3 Dec with no code change (details: `docs/COMMANDS.md`).
+
 | Tier | What runs | Never |
 |---|---|---|
 | While developing | only the targeted tests of the changed area: the test files you touched or that reach the change (one pytest file, one Vitest file), commands in `docs/COMMANDS.md` | the full suite, `precheck.sh all`, a whole client e2e run |

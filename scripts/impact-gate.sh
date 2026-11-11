@@ -11,7 +11,8 @@
 #      capture code changed). A changed file no test reaches runs its whole area suite.
 #   4. T-2307 (owner 29 Oct 2026): on a change to what the browser draws (the plan's PLAYWRIGHT line), the Playwright
 #      browser set (BROWSER_SET of core/web/playwright.config.ts, every backend mocked) on a next build of its own copy
-#      of the client (scripts/client-e2e.sh); one job beside the others.
+#      of the client (scripts/client-e2e.sh); one job beside the others. Owner, 11 Nov 2026: off through deploy/ops.conf
+#      PLAYWRIGHT_OFF_UNTIL (one line says so); from the next day it runs again by itself.
 # Not here (the nightly full suite runs it off-market as a report, `scripts/mm.ps1 nightly`): everything else of the
 # full gate; the deploy builds every image before it replaces anything.
 #
@@ -121,6 +122,17 @@ if ! "$MIA_PY" "$S/scripts/hotfix_plan.py" impact --root "$S" --changed "$W/chan
 fi
 cp "$W/plan.txt" "${IMPACT_PLAN_OUT:-/dev/null}" 2>/dev/null || true
 get() { awk -F'\t' -v k="$1" '$1 == k {print $2}' "$W/plan.txt"; }
+# owner, 11 Nov 2026 (deploy/ops.conf PLAYWRIGHT_OFF_UNTIL, one reader: scripts/heavy-run.sh heavy_playwright_off): until
+# that date the browser set and its next build never run; the gate prints the one line saying so, and when the plan
+# selected the set its verdict names it as not run
+if PW_OFF="$(source "$S/scripts/heavy-run.sh" && heavy_playwright_off)"; then
+  echo "$PW_OFF"
+  if [ -n "$(get PLAYWRIGHT)" ]; then
+    { printf 'SKIPPED\tthe Playwright browser set and its next build (off until %s by the owner decision of 11 Nov 2026)\n' \
+        "$(source "$S/scripts/heavy-run.sh" && heavy__conf PLAYWRIGHT_OFF_UNTIL "")"
+      awk -F'\t' -v OFS='\t' '$1 == "PLAYWRIGHT" { $2 = "" } { print }' "$W/plan.txt"; } >"$W/plan.pw" && mv "$W/plan.pw" "$W/plan.txt"
+  fi
+fi
 echo "Areas: $(get AREAS); always-run: $(get ALWAYS)"
 while IFS= read -r why; do [ -n "$why" ] && echo "  whole suite: $why"; done < <(get FULL)
 

@@ -41,8 +41,9 @@ and your ticket: `python scripts/tasks.py list --owner Codex`, then `python scri
 ## Hard rules (from `CLAUDE.md`)
 - Never place, modify or cancel a broker order; never read, print, log or commit secrets; never log in to Kite.
 - No changes 08:15–15:45 IST on trading days.
-- Every fix has a test that fails on the old behaviour. UI fixes: a Playwright test on mocked data with a fixed clock
-  asserting behaviour (never pixels; no screenshots). No sleeps, silent catches or weakened assertions.
+- Every fix has a test that fails on the old behaviour. UI fixes: a Vitest component test on mocked data with a fixed
+  clock asserting behaviour (never pixels; no screenshots); Playwright runs are off through 2 Dec 2026 (owner, 11 Nov,
+  `deploy/ops.conf` PLAYWRIGHT_OFF_UNTIL), so do not run them. No sleeps, silent catches or weakened assertions.
 - A bug fix names its root cause in the ticket.
 - Plain words on screen; no internal codes or ticket ids in the UI.
 
@@ -85,7 +86,7 @@ Owner, 2 Nov night: Codex works this list until Claude is back (Wed 4 Nov night)
   the lead writes into the ticket. Find your task's ticket id with `python -X utf8 scripts/tasks.py list --owner Codex`
   (new tickets start with `R11-NN` in the title); read it with `show`.
 - **Time:** Tue 3 and Wed 4 Nov are trading days. Editing in your worktree is fine any time (nothing of yours reaches
-  the live app), but run more than one test file, the guards or any Playwright only outside 09:15-15:30 IST. Never
+  the live app), but run more than one test file or the guards only outside 09:15-15:30 IST. Never
   deploy, never push, never merge, never touch `main`; no Kite, no secrets, no live-app writes.
 - **API addresses changed on 2 Nov (T-2681):** the service name appears once: `/api/ideas/status`,
   `/api/ideas/operations/slow`, `/api/trades/personal/positions`, `/api/broker/...`. The old doubled form
