@@ -3717,6 +3717,40 @@ settings:
   decided_by: USER
   how_to_change: Changes with the date above; empty it at the same time.
   note: Text only, it switches nothing by itself.
+- id: ops.release_fast_until
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: RELEASE_FAST_UNTIL
+  default: '2026-12-02'
+  label: Releases reuse work done on the same content until this day
+  meaning: Through this IST date (inclusive) a release does not repeat work already done on the same content - a guard pass of the same tree, a collector image whose build context is unchanged, the ideas watch when the deploy kept ideas running. The day after, every step runs in full again by itself. Empty = no reuse.
+  unit: date
+  range: empty or 2026-12-02
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  decided_by: USER
+  how_to_change: A new date is a new owner decision; empty it at the next change after the date.
+  note: 'Owner, 12 Nov 2026: optimise the gate, app deploy and collector deploy times until 2 Dec. Development tooling, not a market fact, so NOT_APPLICABLE. Read only by scripts/heavy-run.sh heavy_release_fast and deploy/docker/ReleaseSteps.ps1 Test-MmReleaseFast. The safety, integrity and collector tests and every post-deploy check are unaffected.'
+- id: ops.release_fast_why
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: RELEASE_FAST_WHY
+  default: 'owner, 12 Nov 2026: optimise the release times until 2 Dec'
+  label: The owner's words for the faster releases
+  meaning: Printed in the line that says a release reused earlier work.
+  unit: text
+  range: free text
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  decided_by: USER
+  how_to_change: Changes with the date above; empty it at the same time.
+  note: Text only, it switches nothing by itself.
 - id: ops.heavy_work_file
   group: ops
   source:

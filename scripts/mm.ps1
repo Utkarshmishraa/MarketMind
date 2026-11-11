@@ -497,7 +497,9 @@ switch ($Command) {
         & git -C $gitDir -c core.eol=lf archive --format=tar -o $tar $sha
         if ($LASTEXITCODE -ne 0) { Say "guards: git archive of $sha8 failed"; exit 2 }
         $wslTar = '/mnt/' + $tar.Substring(0, 1).ToLower() + ($tar.Substring(2) -replace '\\', '/')
-        $rc = InWsl 'scripts/guards.sh' @('--tar', $wslTar, $sha8)
+        # owner, 12 Nov 2026 (RELEASE_FAST_UNTIL): the tree id too, so this pass is stamped for the gate of the same tree
+        $tree = "$(& git -C $gitDir rev-parse "$sha^{tree}")".Trim()
+        $rc = InWsl 'scripts/guards.sh' @('--tar', $wslTar, $sha8, $tree)
         Remove-Item -LiteralPath $tar -Force -ErrorAction SilentlyContinue
         exit $rc
     }
