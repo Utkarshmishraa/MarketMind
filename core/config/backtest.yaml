@@ -351,9 +351,17 @@ gate_cache:
 # the jobs limit stays 6 GB; 10 workers is the most ever observed (6 Nov rebuild, T-3130: 3,335 MB of 6,144 MB in the
 # hourly memory series, about 334 MB a worker, no out-of-memory row). Hourly samples can miss the peak, and a 5 Nov run at
 # 4 CPUs also reached 3,464 MB, so 14 workers (about 350 MB each) is unproven: raise it only after a measured run.
+# Owner incident brief 10 Nov 2026: 10 workers are NOT safe. On 10 Nov (a holiday, 16 CPUs) a full rebuild with 10 workers
+# filled the 6 GB limit (watchdog memory.jsonl 6,144 of 6,144 MB at 08:44 and 10:24-11:28 UTC), thrashed through about 4 GB
+# of swap and stalled at 1 of 224 symbols: a worker grows over its symbols (it is replaced only after
+# max_tasks_per_worker), so the early 334 MB a worker of 6 Nov is not its peak. 4 workers keep the measured 10 Nov peak
+# per worker (about 600 MB) plus the parent's merge inside the limit with room; the jobs container has no swap
+# (compose memswap_limit) and the stale-cache rebuild stops itself under memory pressure (backtest.core.stale_check).
+# UNCALIBRATED: each rebuild's heartbeat (rebuild_progress.json) records memory and symbols per minute; raise this only
+# from those measurements.
 parallel:
   workers: 0
-  max_workers: 10
+  max_workers: 4
   max_tasks_per_worker: 200             # a worker process is replaced after this many symbols (bounds memory growth)
   incremental: true                     # compute only sessions after each symbol's stored resume point; `run --full` ignores it
 

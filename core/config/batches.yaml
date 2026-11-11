@@ -694,9 +694,10 @@ jobs:
     # T-2063: listed AFTER backtest_run --gate, which rebuilds the cache in the same chain, so it normally finds it
     # CURRENT and only checks (measured 26 Oct: 0 min).
     module: backtest.core.stale_check
-    # owner 10 Nov 2026: workers by the one rule (incremental.worker_count: off-market up to max_workers inside the
-    # jobs memory limit, half the CPUs in session), so a rebuild ends inside the chain instead of holding the lock for
-    # hours on one worker; only one run at a time (the run lock), so the memory stays inside the 6 GB limit
+    # owner 10 Nov 2026: workers by the one rule (incremental.worker_count: off-market up to max_workers, half the CPUs
+    # in session), so a rebuild ends inside the chain instead of holding the lock for hours on one worker; only one run
+    # at a time (the run lock). Owner brief 10 Nov: max_workers 4 (backtest.yaml parallel: 10 filled the 6 GB limit on
+    # 10 Nov); one rebuild at a time (stale_check's rebuild lock), a heartbeat, and a clean stop under memory pressure
     args: ["--rebuild"]
     schedule: {after_close_minutes: 30}      # T-2063: the chain start (16:00 IST); runs in chain order
     trading_days_only: true
