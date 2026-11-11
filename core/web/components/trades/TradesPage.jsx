@@ -111,6 +111,14 @@ function OwnerTrades() {
   useEffect(() => {
     if (view && window.location.hash === `#${EVENING_NOTES_ANCHOR}`) document.getElementById(EVENING_NOTES_ANCHOR)?.scrollIntoView?.();
   }, [Boolean(view), tab, historyView]);   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {   // the old page's F key: the selected trade's chart link (nothing is read here until it opens)
+    const onKey = e => {
+      if ((e.key !== 'f' && e.key !== 'F') || e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName || '')) return;
+      document.querySelector('[data-chart-link="true"]')?.click();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
   // on History a picked trade opens with its own facts on Today, where the trade file lives
   const select = id => (tab === 'history' ? router.push(`/personal-trades?trade=${encodeURIComponent(id)}`) : setSelectedId(id));
   async function onSync() {

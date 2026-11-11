@@ -21,7 +21,7 @@ const FILE = {targets: [{n: 1, price: 105, hit_at: '2026-11-06T10:05:00+05:30'},
   time: {expires_today: false, dte_trading: 2, mis_applies: true, mis_square_off_at: '2026-11-06T15:20:00+05:30'},
   gtt: {status: 'ACTIVE', triggers: [92, 135]}, state_line: 'Holding above the stop; T1 reached',
   events: [{type: 'OPENED', at: '2026-11-06T09:40:00+05:30', price: 100, summary: null}]};
-const OPEN = {id: 'o1', name: 'Nifty Nov 24500 call (simulated)', symbol: 'NIFTY26N1124500CE', side: 'BUY', qty: 150, lots: 2, entry: 100,
+const OPEN = {id: 'o1', name: 'Nifty Nov 24500 call (simulated)', symbol: 'NIFTY26N1124500CE', side: 'BUY', product: 'NRML', qty: 150, lots: 2, entry: 100,
   now: {price: 110, at: '2026-11-06T10:59:00+05:30', word: 'live'}, pnl: 1500, pnl_pct: 10, stop: 92, target: 120,
   opened_at: '2026-11-06T09:40:00+05:30', word: 'hold', broken_count: 1, file: FILE,
   risk: {state: 'at_risk', value: 4200, text: '₹4,200 to stop', r_now: 0.8}, booked: 'booked +₹1,200 today',
@@ -43,7 +43,7 @@ const page = (extra = {}) => renderWithQuery(<TradesView view={VIEW} loading={fa
 describe('Trades: the old page\'s information is back (owner 11 Nov 2026)', () => {
   it('each open position says the money at its stop, its chips and its booked lots', () => {
     const t = text(page());
-    for (const part of ['₹4,200 to stop', 'booked +₹1,200 today', 'Expires in 2 sessions', 'Carried', 'No stop']) expect(t).toContain(part);
+    for (const part of ['₹4,200 to stop', 'booked +₹1,200 today', 'Expires in 2 sessions', 'Carried', 'No stop', '150 qty NRML']) expect(t).toContain(part);
   });
   it('the trade file has the targets reached, stop moves, steps, plan and GTT, events and how the money is counted', () => {
     const html = page();

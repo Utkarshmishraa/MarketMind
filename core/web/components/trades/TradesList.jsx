@@ -36,7 +36,7 @@ export function OpenRow({row, now, selected, onSelect}) {
         <span data-testid="open-now" data-word={n.word}>Now <b className={styles.num}>{price(n.price)}</b> <small>{n.word}{n.word === 'last close' && n.at ? ` ${whenText(n.at, now)}` : ''}</small></span>
         <span>Stop <b className={styles.num}>{price(row.stop)}</b></span>
         <span>Target <b className={styles.num}>{price(row.target)}</b>{row.plan_exit ? <small> exit {row.plan_exit}</small> : null}</span>
-        <span>{qtyText(row)}</span>
+        <span>{qtyText(row)}{row.product ? <small> {row.product}</small> : null}</span>
         <span>Held <b className={styles.num}>{heldText(row.opened_at, now)}</b></span>
       </span>
       {/* owner 9 Nov 2026: one line each; the sentences are in the trade file behind their ? */}
@@ -63,7 +63,7 @@ export function ClosedRow({row, now, selected, onSelect}) {
       <span className={styles.facts}>
         <span>In <b className={styles.num}>{price(row.entry)}</b></span>
         <span>Out <b className={styles.num}>{price(row.exit)}</b></span>
-        <span>{row.qty == null ? DASH : `${Math.abs(row.qty)} qty`}</span>
+        <span>{row.qty == null ? DASH : `${Math.abs(row.qty)} qty`}{row.product ? <small> {row.product}</small> : null}</span>
         <span>{whenText(row.exit_at, now)}</span>
       </span>
       {row.broken?.length || row.no_stop ? <span className={styles.facts} data-testid="closed-marks">
