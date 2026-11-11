@@ -6,8 +6,10 @@ Callers that checked only 401/403 treated an expired session as an ordinary outa
 from __future__ import annotations
 
 import os
+import re
 import time
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from pathlib import Path
 from shared.data_dirs import BROKER_ENV_FILE
 from typing import Any
@@ -40,17 +42,70 @@ def token_valid_until(now: Any) -> Any:
     return reset if local < reset else reset + timedelta(days=1)
 
 
-def session_file() -> Path:
-    """The server's Kite session file (``SERVER_KITE_ENV_FILE``; default ``core/server/.env.local``)."""
+PRIMARY_ACCOUNT = "primary"   # T-3311: the account the machine has always used; every older row belongs to it
+ACCOUNTS_FILE = Path(__file__).resolve().parents[2] / "config" / "kite_limits.yaml"
+_ACCOUNT_ID = re.compile(r"^[a-z][a-z0-9_]{0,15}$")
+
+
+@dataclass(frozen=True)
+class KiteAccount:
+    """One Zerodha account this machine reads (T-3311): its MarketMind id and a label. Never a key, secret or token."""
+    id: str
+    label: str
+
+
+def load_accounts(path: Path = ACCOUNTS_FILE) -> tuple[KiteAccount, ...]:
+    """kite_limits.yaml ``accounts``: ids unique and lower-case (they name budget files and env variables), ``primary``
+    first. A missing block is the one-account machine; a malformed one is an error, never a guess."""
+    import yaml
+    rows = (yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {}).get("accounts")
+    if rows is None:
+        return (KiteAccount(PRIMARY_ACCOUNT, "Account A"),)
+    accounts = tuple(KiteAccount(str(r.get("id") or ""), str(r.get("label") or "")) for r in rows or ())
+    ids = [a.id for a in accounts]
+    if (not accounts or ids[0] != PRIMARY_ACCOUNT or len(set(ids)) != len(ids)
+            or any(not _ACCOUNT_ID.match(a.id) or not a.label.strip() for a in accounts)
+            or any(set(r) - {"id", "label"} for r in rows)):
+        raise ValueError(f"{path}: accounts needs '{PRIMARY_ACCOUNT}' first, unique lower-case ids and a label each, "
+                         "and nothing else (never a key, secret or token)")
+    return accounts
+
+
+ACCOUNTS: tuple[KiteAccount, ...] = load_accounts()
+
+
+def account_ids() -> tuple[str, ...]:
+    return tuple(a.id for a in ACCOUNTS)
+
+
+def session_env_var(account: str | None = None) -> str:
+    """The NAME of the environment variable that holds an account's session file path: ``SERVER_KITE_ENV_FILE`` for
+    the primary account, ``SERVER_KITE_ENV_FILE_<ID>`` for any other (T-3311)."""
+    account = account or PRIMARY_ACCOUNT
+    if not _ACCOUNT_ID.match(account):
+        raise ValueError(f"not a Kite account id: {account!r}")
+    return "SERVER_KITE_ENV_FILE" if account == PRIMARY_ACCOUNT else f"SERVER_KITE_ENV_FILE_{account.upper()}"
+
+
+def session_file(account: str | None = None) -> Path | None:
+    """The server's Kite session file (``SERVER_KITE_ENV_FILE``; default ``core/server/.env.local``). T-3311: another
+    account's file is ``SERVER_KITE_ENV_FILE_<ID>``; None while that variable is unset (the account is not set up)."""
+    if account and account != PRIMARY_ACCOUNT:
+        value = os.getenv(session_env_var(account), "").strip()
+        return Path(value) if value else None
     default = BROKER_ENV_FILE   # T-2508: the file keeps its place (core/server/.env.local)
     return Path(os.getenv("SERVER_KITE_ENV_FILE", str(default)))
 
 
-def read_session_credentials(env_file: Path | None = None) -> tuple[str | None, str | None]:
+def read_session_credentials(env_file: Path | None = None, account: str | None = None) -> tuple[str | None, str | None]:
     """(api_key, access_token) from one snapshot of the server's session file, else the environment. Read-only; the
-    values are returned to the caller only and never logged (the one reader for market-data and the collector)."""
-    path = Path(env_file) if env_file else session_file()
+    values are returned to the caller only and never logged (the one reader for market-data and the collector).
+    T-3311: ``account`` reads that account's own file only; a second account never falls back to the environment
+    (which holds the primary account's values), so one key is never used as another's."""
+    path = Path(env_file) if env_file else session_file(account)
     values: dict[str, str] = {}
+    if path is None or (account not in (None, PRIMARY_ACCOUNT) and not path.is_file()):
+        return None, None
     if path.is_file():
         for line in path.read_text(encoding="utf-8").splitlines():
             key, sep, value = line.partition("=")

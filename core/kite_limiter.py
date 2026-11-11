@@ -1,7 +1,8 @@
 """One shared request budget per Kite endpoint family (T-374, M-005).
 
 Kite Connect limits are per API key, and one key is shared by every process here (Orchestrator, the server, Insight data,
-the signal engine, batch jobs). The documented limits and the targets live in ONE place, core/config/kite_limits.yaml,
+the signal engine, batch jobs). T-3311: with a second Kite account (kite_limits.yaml ``accounts``) each account's key
+has its own budget (``account=``); the primary account keeps the files it always had. The documented limits and the targets live in ONE place, core/config/kite_limits.yaml,
 with their primary-source citation (T-1520). This module spaces calls to a TARGET below each limit; a caller waits
 for its slot (queues), it is never refused. The next-free slot of each family lives in a small file guarded by
 an exclusive lock (POSIX flock), so separate processes share it; without the lock facility it degrades to one budget per
@@ -150,8 +151,20 @@ def state_dir() -> Path:
     return _fallback_dir()
 
 
-def _state_file(family: str) -> Path:
-    return state_dir() / f"{family}.next"
+def _budget_name(family: str, account: str | None = None) -> str:
+    """T-3311: Kite limits are per API key (https://kite.trade/docs/connect/v3/exceptions/, retrieved 2026-11-12), so
+    each Kite account (kite_limits.yaml ``accounts``) spends its own budget. The primary account keeps the file names
+    it always had (``<family>``), so one-account machines and every running process are unchanged; another account's
+    files are ``<account>.<family>``."""
+    from shared.contracts.kite_session import PRIMARY_ACCOUNT, session_env_var
+    if not account or account == PRIMARY_ACCOUNT:
+        return family
+    session_env_var(account)                     # validates the id (it names a file)
+    return f"{account}.{family}"
+
+
+def _state_file(family: str, account: str | None = None) -> Path:
+    return state_dir() / f"{_budget_name(family, account)}.next"
 
 
 def _reserve_in(path: Path, step: float, now) -> float:
@@ -176,10 +189,12 @@ def _reserve_in(path: Path, step: float, now) -> float:
     return max(0.0, slot - current)
 
 
-def reserve(family: str, now=time.time) -> float:
-    """Claim the next slot of `family`; returns the seconds the caller must wait before using it (0 = go now)."""
+def reserve(family: str, now=time.time, account: str | None = None) -> float:
+    """Claim the next slot of `family` (of ``account``'s API key, T-3311); returns the seconds the caller must wait
+    before using it (0 = go now)."""
     step = interval(family)
-    path = _state_file(family)
+    path = _state_file(family, account)
+    local_key = _budget_name(family, account)
     try:
         try:
             return _reserve_in(path, step, now)
@@ -193,16 +208,16 @@ def reserve(family: str, now=time.time) -> float:
     except (ImportError, OSError):
         with _local:
             current = now()
-            slot = max(current, _local_next.get(family, 0.0))
-            _local_next[family] = slot + step
+            slot = max(current, _local_next.get(local_key, 0.0))
+            _local_next[local_key] = slot + step
             return max(0.0, slot - current)
 
 
-async def acquire(family: str) -> None:
+async def acquire(family: str, account: str | None = None) -> None:
     # Grant in the worker while holding the shared lock. Scheduling a future
     # reservation then sleeping outside the lock can compress grants after a
     # delayed wakeup, despite correctly spaced reservation timestamps.
-    await asyncio.to_thread(acquire_sync, family)
+    await asyncio.to_thread(acquire_sync, family, None, None, account)
 
 
 # T-1143 (owner 20 Oct: "keep check if we are not hitting limit on kite api"): every grant is counted here, the one place
@@ -211,8 +226,8 @@ async def acquire(family: str) -> None:
 USAGE_MINUTES = 60
 
 
-def _usage_file(family: str, base: Path | None = None) -> Path:
-    return (base or state_dir()) / f"{family}.usage"
+def _usage_file(family: str, base: Path | None = None, account: str | None = None) -> Path:
+    return (base or state_dir()) / f"{_budget_name(family, account)}.usage"
 
 
 def _record(path: Path, granted: float, waited: float) -> None:
@@ -268,12 +283,14 @@ def _grant_in(path: Path, step: float, now=None, sleep=None) -> float:
     return granted   # T-994: the instant this grant was decided under the lock (what the spacing is measured from)
 
 
-def acquire_sync(family: str, now=None, sleep=None) -> float:
+def acquire_sync(family: str, now=None, sleep=None, account: str | None = None) -> float:
     """Wait for this family's next slot; returns the grant time (T-994: a caller that reads the clock itself after this
     returns can be paused in between under load, so spacing is measured from the returned grant). ``now`` / ``sleep``
-    are the clock (as for ``reserve``): tests pass a fixed one (T-1541), live uses the wall clock."""
+    are the clock (as for ``reserve``): tests pass a fixed one (T-1541), live uses the wall clock. ``account``
+    (T-3311): whose API key the call spends; None = the primary account."""
     now, sleep = now or time.time, sleep or time.sleep
-    step, path = interval(family), _state_file(family)
+    step, path = interval(family), _state_file(family, account)
+    local_key = _budget_name(family, account)
     try:
         try:
             return _grant_in(path, step, now, sleep)
@@ -285,21 +302,21 @@ def acquire_sync(family: str, now=None, sleep=None) -> float:
     except (ImportError, OSError):
         with _local:
             asked = now()
-            next_at = _local_next.get(family, 0.0)
+            next_at = _local_next.get(local_key, 0.0)
             while True:
                 delay = next_at - now()
                 if delay <= 0:
                     break
                 sleep(delay)
             granted = now()
-            _local_next[family] = granted + step
+            _local_next[local_key] = granted + step
             minute, waited = int(granted // 60) * 60, max(0.0, granted - asked)
-            ring = [r for r in _local_usage.get(family, []) if r[0] > minute - USAGE_MINUTES * 60]
+            ring = [r for r in _local_usage.get(local_key, []) if r[0] > minute - USAGE_MINUTES * 60]
             if ring and ring[-1][0] == minute:
                 ring[-1] = [minute, ring[-1][1] + 1, ring[-1][2] + waited, max(ring[-1][3], waited)]
             else:
                 ring.append([minute, 1, waited, waited])
-            _local_usage[family] = ring
+            _local_usage[local_key] = ring
             return granted
 
 
@@ -311,7 +328,7 @@ def _minute_view(row, family: str) -> dict:
             "waited_s": round(row[2], 1), "longest_wait_s": round(row[3], 2)}
 
 
-def usage(now: float | None = None, base: Path | None = None) -> dict:
+def usage(now: float | None = None, base: Path | None = None, account: str | None = None) -> dict:
     """T-1143: Kite request use per family from the shared counts: the last complete minute and the busiest minute of the
     last hour, each against the documented limit; `status` is OK below 80 % of the limit, NEAR_LIMIT from 80 % (the
     target this module spaces calls to) and AT_LIMIT from 95 % (a 429 is then one burst away). Waiting for a slot is
@@ -321,9 +338,9 @@ def usage(now: float | None = None, base: Path | None = None) -> dict:
     families = {}
     for family, (limit, target) in LIMITS.items():
         try:
-            rows = json.loads(_usage_file(family, base).read_text(encoding="utf-8") or "[]")
+            rows = json.loads(_usage_file(family, base, account).read_text(encoding="utf-8") or "[]")
         except (OSError, ValueError):
-            rows = list(_local_usage.get(family, []))
+            rows = list(_local_usage.get(_budget_name(family, account), []))
         rows = [r for r in rows if isinstance(r, list) and len(r) == 4 and current - USAGE_MINUTES * 60 <= r[0] < current]
         last = next((r for r in rows if r[0] == current - 60), [current - 60, 0, 0.0, 0.0])
         peak = max(rows, key=lambda r: r[1], default=last)

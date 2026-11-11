@@ -59,3 +59,19 @@ history_max_days:
 # bar: Kite documents no publication delay ("Historical candle data", https://kite.trade/docs/connect/v3/historical/,
 # retrieved 2026-10-29). Kept at the earlier 10 s (history_days.COMPLETE_GRACE_SECONDS, barcache.ANSWERED_GRACE).
 history_complete_grace_seconds: 10.0
+# Kite accounts (T-3311, owner 12 Nov 2026: "adding one more Kite account"). One row per Zerodha account this machine
+# reads: an id and a label ONLY, never a key, secret or token. The id is the account's name inside MarketMind (the
+# trades database's account_id, the limiter's per-key budget files, the collector's per-key WebSocket quota); the label
+# is what a screen shows. `primary` is the account the machine has always used: its session file is
+# SERVER_KITE_ENV_FILE and every row written before T-3311 belongs to it. Any other account's session file is named by
+# the environment variable SERVER_KITE_ENV_FILE_<ID in capitals> (a path on the machine; never read here).
+# Kite limits are per API key ("Single API key can have upto 3 websocket connections",
+# https://kite.trade/docs/connect/v3/websocket/; rate limits https://kite.trade/docs/connect/v3/exceptions/, both
+# retrieved 2026-11-12) and an app logs in only the client ID configured for it (Zerodha "Kite Connect API FAQs",
+# https://support.zerodha.com/category/trading-and-markets/general-kite/kite-api/articles/kite-connect-api-faqs,
+# retrieved 2026-11-12), so a second account means a second app, API key and daily login. It is added by a second row
+# here plus its session file; with one row the machine runs exactly as before.
+# Plan: local-data/reviews/2026-11-12-second-kite-account.md.
+accounts:
+  - id: primary
+    label: Account A
