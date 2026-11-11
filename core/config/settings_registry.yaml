@@ -3768,6 +3768,23 @@ settings:
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'UNCALIBRATED (11 Nov 2026): first value from the 23:30 incident (about 1 GB free when the Docker engine failed); the watchdog heavy-work.json series calibrates it.'
+- id: ops.vm_free_hold_mb_with_backtest
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: VM_FREE_HOLD_WITH_BACKTEST_MB
+  default: 3072
+  label: VM free memory below which test runs wait beside a backtest
+  meaning: While a backtest runs in the jobs container, a new test run waits only if the WSL VM has fewer than this many MB free (owner 12 Nov 2026).
+  unit: MB
+  range: 0-6000
+  risk_class: OPERATIONS
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'UNCALIBRATED (12 Nov 2026): first value; the jobs container is capped at 4608m with 2 backtest workers.'
 - id: ops.vm_free_incident_mb
   group: ops
   source:
