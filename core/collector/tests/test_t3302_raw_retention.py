@@ -13,6 +13,7 @@ import json
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
+import pyarrow.parquet as pq
 import pytest
 
 from collector import instruments as ins
@@ -28,7 +29,6 @@ except ImportError:                                                     # pragma
     from fake_ticker import ist
     from test_collector import make
 
-pq = pytest.importorskip("pyarrow.parquet")
 UTC = timezone.utc
 DAY = date(2026, 10, 26)                  # a Monday session, more than 10 sessions before TODAY
 TODAY = date(2026, 11, 26)
