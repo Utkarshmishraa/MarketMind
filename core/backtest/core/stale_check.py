@@ -483,7 +483,7 @@ def _rebuild(root, s: dict, run_args: list[str], *, stop=_stop_own_group, watch_
     original, sys.stdout = sys.stdout, writer
     code = 1
     try:
-        code = run_wait.run(run_args, None, budget, root=root, main=cli.main)
+        code = run_wait.run(run_args, None, budget, root=root, main=cli.main, rebuild_owned=True)
     finally:
         sys.stdout = original
         watch.stopped = watch.stopped or "finished"   # ends the watch thread
