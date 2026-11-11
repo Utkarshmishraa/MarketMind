@@ -121,6 +121,13 @@ loop:
   gift_nifty: {basis_read_ist: "INDEX.close+10m", night_read_ist: "21:30", morning_read_ist: "CM_CAS.open-45m",
                morning_retry_ist: ["CM_CAS.open-30m", "CM_CAS.open-15m"], preopen_read_ist: "CM_CAS.open-10m",
                grace_minutes: 10, startup_retry_minutes: 5}
+  # Owner 11 Nov 2026 ("get a new list by 3:15, so he can buy a few in the market's end hours"): the PROVISIONAL list for
+  # the next session (python -m ideas.tomorrow_watchlist provisional; the same ranking on the day's bars to the last closed
+  # 5-minute candle, read from the collector's stored 1-minute bars: no Kite call, no backtest, seconds of work). Verified
+  # trading days only, started at build_ist (15:10 on a regular day: 5 minutes before the continuous close of the F&O
+  # stocks, CM_CAS 15:15 in the closing-auction era; options trade to the F&O close 15:40), tried again every retry_minutes
+  # until ready_by_ist (15:15) when it failed. Schedule anchors only. The after-close list replaces it.
+  provisional_watchlist: {build_ist: "CM_CAS.close-5m", ready_by_ist: "CM_CAS.close", retry_minutes: 1}
 
 # Job fields:
 #   name               unique id (state key)
