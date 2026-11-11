@@ -7,7 +7,8 @@ with its version:
   monitor's own rebuild) while a Desk read this view in the last DESK_LEASE_SECONDS, one build after COALESCE_SECONDS;
   with an open position, again every monitoring poll period (prices move without a hint);
 * served from memory: a GET whose monitor build is the one the view was made from returns the kept bytes (an
-  If-None-Match of its ETag gets 304); only a newer monitor build makes a new view;
+  If-None-Match of its ETag gets 304); only a newer monitor build makes a new view; a GET never waits for a monitor
+  build while one is kept and no write was made since (T-3314: the build runs behind it and is pushed);
 * a new version is announced as ``desk_view_changed`` on GET /api/ideas/events, so the Desk re-reads it at once.
 
 A monitor build that fails is served as every part "could not be read" with the reason (and retried on the next read).
@@ -26,7 +27,7 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import Response
 
 from ideas import desk_view, desk_view_days, idea_detail
-from ideas.http_perf import etag_matches
+from ideas.http_perf import etag_matches, route_at
 from shared.observability.step_timing import SERVER_TIMING, StepTimer
 
 _log = logging.getLogger(__name__)   # routed to the central Operations collector by shared.observability
@@ -94,12 +95,15 @@ class DeskView:
         self._timer = self.loop.call_later(period, self._fire)
 
     # ---------------------------------------------------------------- build / serve (event loop)
-    async def ensure(self) -> dict:
-        """The current view: the kept one when it was made from the monitor build a read is served now, else a new one."""
+    async def ensure(self, wait: bool = True) -> dict:
+        """The current view: the kept one when it was made from the monitor build a read is served now, else a new one.
+        ``wait=False`` (a GET, T-3314): the monitor's kept build is used while one background build replaces it (its
+        ``monitor_changed`` hint builds the next view here and ``desk_view_changed`` tells the page); a write since it
+        still waits."""
         self.loop = asyncio.get_running_loop()
         async with self.lock:
             try:
-                result, meta = await self.latest(KEY)
+                result, meta = await self.latest(KEY, wait=wait)
             except Exception as exc:  # noqa: BLE001 - served as "could not be read", retried on the next read
                 detail = getattr(exc, "detail", None) or str(exc) or type(exc).__name__
                 _log.warning("desk_view_monitor_failed reason=%s", detail)
@@ -185,7 +189,7 @@ class DeskView:
     async def serve(self) -> dict:
         self.viewed = monotonic()
         self.stats["served"] += 1
-        return await self.ensure()
+        return await self.ensure(wait=False)
 
 
 def _stamp_of(indices) -> str | None:
@@ -285,7 +289,7 @@ def build_router(monitor_snapshot, bus=None, indices=None, watch=None, detail=No
 
 async def detail_reader(router: APIRouter, event_id: str) -> dict | None:
     """The idea's full record from the ideas router's own case-file read (GET /api/ideas/inbox/{event_id}), in-process."""
-    route = next(r for r in router.routes if getattr(r, "path", None) == "/api/ideas/inbox/{event_id}")
+    route = route_at(router, "/api/ideas/inbox/{event_id}")
     response = await route.endpoint(event_id=event_id, mode="live", fresh=False)
     body = json.loads(response.body)
     return body.get("item") if isinstance(body, dict) else None

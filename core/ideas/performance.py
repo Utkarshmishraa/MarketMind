@@ -28,7 +28,6 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 from datetime import date, timedelta
 from statistics import median
 
@@ -257,20 +256,6 @@ def backtest_families(source=None) -> dict:
             "basis": "MODELLED backtest: net rupees per modelled trade after modelled costs (development sessions)"}
 
 
-def _ledger_key(ledger: PaperLedger) -> tuple:
-    parts = []
-    for suffix in ("", "-wal"):
-        try:
-            stat = os.stat(str(ledger.database_path) + suffix)
-            parts.append((stat.st_mtime_ns, stat.st_size))
-        except OSError:
-            parts.append(None)
-    return (str(ledger.database_path), *parts)
-
-
-_CACHE: dict = {}
-
-
 def _by_timeframe(ledger: PaperLedger) -> dict:
     """T-2770: the strategy matrix by timeframe (ideas/tuning_progress.timeframe_rows: the research loop's nightly
     slices, else the committed study), MODELLED / RESEARCH beside the paper matrix, never mixed into a paper row."""
@@ -285,15 +270,12 @@ def _by_timeframe(ledger: PaperLedger) -> dict:
 
 
 def performance_view(ledger: PaperLedger, backtest_source=None, cfg: dict | None = None) -> dict:
-    """GET /api/ideas/performance. Read only; recomputed only when the ledger file changed."""
+    """GET /api/ideas/performance. Read only; built on every call (the router keeps the answer: paper_ledger_router)."""
     envelope = {"schema": SCHEMA, "label": LABEL, "basis": "PAPER", "simulated": True, "decision_support_only": True,
                 "orders": "none: nothing here places, modifies or cancels an order", "note": NOTE,
                 "states": STATES, "failure_vocabulary": FAILURES}
     if not ledger.exists():
         return {**envelope, "status": "UNAVAILABLE", "reason": "the paper ledger has not been built yet"}
-    key = _ledger_key(ledger)
-    if _CACHE.get("key") == key and backtest_source is None and cfg is None:
-        return _CACHE["view"]
     records = read_records(ledger)
     if not records:
         return {**envelope, "status": "UNAVAILABLE",
@@ -312,8 +294,6 @@ def performance_view(ledger: PaperLedger, backtest_source=None, cfg: dict | None
                                                   "reason": "no REPLAY run stored"}),
                        "MODELLED_BACKTEST": backtest_families(backtest_source)},
             "by_timeframe": _by_timeframe(ledger)}
-    if backtest_source is None and cfg is None:
-        _CACHE.update(key=key, view=view)
     return view
 
 

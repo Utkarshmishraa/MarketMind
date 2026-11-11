@@ -237,6 +237,10 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider backtest/tests/test_t1549_rebuild_resume.py ideas/tests/test_t1568_loop_stalls.py'
 # T-3292 slow reads (counted builds / fetches, no timing): the news page keeper; the chart levels' day read never asks for the forming day; T-3209 live-prices' recorded closes on the one shared client. T-3175: the inbox view=history is deleted (ideas/tests/test_t1723_session_ideas_and_history_view.py)
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core/broker && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider tests/test_t3210_news_page_keeper.py tests/test_t2273_levels_day_read.py tests/test_t1928_chart_tail_topup.py tests/test_t3209_live_prices_one_client.py'
+# T-3314 Desk view and performance slow reads (counted builds, no timing): the Desk GET is served the kept monitor build
+# while one build runs behind it (a write still waits); routes of included routers are found (http_perf.route_at: the
+# Desk's ?review= / ?testRun= reads hung on FastAPI 0.137); the performance matrix is rescored behind the read
+wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider ideas/tests/test_t3314_desk_and_performance_reads.py ideas/tests/test_t3266_desk_view.py ideas/tests/test_t3293_desk_other_day.py ideas/tests/test_t1380_monitor_snapshot.py ideas/tests/test_t3222_paper_ledger_served_while_rescored.py'
 # T-3210 / T-3224 the AI news read keeps each headline's tag check (counted tag checks, no timing)
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/ai && PYTHONPATH=src TMPDIR=/dev/shm /opt/marketmind/aiad/.venv/bin/python -m pytest -q -p no:cacheprovider tests/test_t3210_news_tag_check_kept.py'
 # T-1515: /news with AIAD off (deadline + retry window); the smoke's page timing (node tests, no live stack)
