@@ -7308,6 +7308,8 @@ settings:
         downtrend: false
     execution: {slippage_ticks: 0}
     quality: {enabled: true, min_premium: 20, max_tick_pct: 0.25, max_half_spread_pct: null, min_oi_lots: null}
+    max_open_alerts: 3
+    exit_plan: close
     scenarios:
       strategy_id: OPTION_LANE
       baseline: {strategy_id: OL-BASELINE-REGIME-ROUTER, config_hash: 225165d800cb,
