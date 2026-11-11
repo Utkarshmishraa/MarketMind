@@ -28,8 +28,9 @@ IDEA_LINES_MAX = 2
 
 
 def _clock(value: Any) -> str | None:
+    from ideas.clock import ist_hhmm
     try:
-        return datetime.fromisoformat(str(value).replace("Z", "+00:00")).astimezone(IST).strftime("%H:%M")
+        return ist_hhmm(datetime.fromisoformat(str(value).replace("Z", "+00:00")))
     except (TypeError, ValueError):
         return None
 

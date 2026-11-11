@@ -21,7 +21,6 @@ from datetime import datetime
 from typing import Any
 
 from ideas.desk_view import ACT, INFO, WATCH, plain, price
-from ideas.ideas.series import IST
 from shared.contracts.numeric import finite_number as _num
 
 SIMULATED = "SIMULATED"
@@ -34,8 +33,9 @@ LANE_STATUS = {"REACHED": ("Alerted", ACT), "JUDGED_ON_BARS": ("Judged on bars",
 
 
 def _hm(value: Any) -> str | None:
+    from ideas.clock import ist_hhmm
     try:
-        return datetime.fromisoformat(str(value).replace("Z", "+00:00")).astimezone(IST).strftime("%H:%M")
+        return ist_hhmm(datetime.fromisoformat(str(value).replace("Z", "+00:00")))
     except (TypeError, ValueError):
         return None
 
