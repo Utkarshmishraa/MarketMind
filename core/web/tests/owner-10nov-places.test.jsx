@@ -65,7 +65,7 @@ describe('Trades: each thing at its old place', () => {
   });
   it('History: one view at a time, Performance (the default) or the journal, as the old page', () => {
     const perf = tradesCards({view, selected: open, now: NOW, history, tab: 'history'}).map(c => c.id);
-    expect(perf).toEqual(['results', 'performance', 'gave-back', 'fix', 'adherence', 'r-buckets', 'calendar', 'day-review']);
+    expect(perf).toEqual(['results', 'performance', 'gave-back', 'fix', 'adherence', 'r-buckets', 'calendar', 'day-review', 'range']);   // owner 11 Nov: Trades in a range (the old From / To)
     const journal = tradesCards({view, selected: open, now: NOW, history, tab: 'history', historyView: 'journal'}).map(c => c.id);
     expect(journal).toEqual(['notes', 'journal', 'import']);
   });
