@@ -204,6 +204,7 @@ services:
       timeout: 5s
       retries: 5
       start_period: 45s
+      start_interval: 3s   # owner 12 Nov 2026 (release speed): probe every 3 s while starting, so a dependant starts as soon as this one is healthy (was the 15-30 s interval); the steady interval is unchanged
     # T-1417 (owner 22 Oct: limits on every container) ~2x the measured peak. Sources: local-data/docker/orchestrator-state/
     # orchestrator-observability.sqlite3 (operational_reports, 10 459 one-minute /api/runtime samples 14-22 Oct 2026: RSS
     # of the service process, CPU % of one core) and docker stats (40 samples, 22 Oct 20:40-20:50 IST, after the close).
@@ -339,6 +340,7 @@ services:
       timeout: 5s
       retries: 5
       start_period: 60s
+      start_interval: 3s   # owner 12 Nov 2026 (release speed): probe every 3 s while starting, so a dependant starts as soon as this one is healthy (was the 15-30 s interval); the steady interval is unchanged
     # T-1417 (owner 22 Oct: limits on every container) ~2x the measured peak. Sources: local-data/docker/orchestrator-state/
     # orchestrator-observability.sqlite3 (operational_reports, 10 459 one-minute /api/runtime samples 14-22 Oct 2026: RSS
     # of the service process, CPU % of one core) and docker stats (40 samples, 22 Oct 20:40-20:50 IST, after the close).
@@ -509,6 +511,7 @@ services:
       timeout: 5s
       retries: 5
       start_period: 60s
+      start_interval: 3s   # owner 12 Nov 2026 (release speed): probe every 3 s while starting, so a dependant starts as soon as this one is healthy (was the 15-30 s interval); the steady interval is unchanged
     logging: *bounded-logging
 
   trades:
@@ -569,6 +572,7 @@ services:
       timeout: 5s
       retries: 5
       start_period: 60s
+      start_interval: 3s   # owner 12 Nov 2026 (release speed): probe every 3 s while starting, so a dependant starts as soon as this one is healthy (was the 15-30 s interval); the steady interval is unchanged
     logging: *bounded-logging
 
   market-data:
@@ -649,6 +653,7 @@ services:
       timeout: 5s
       retries: 5
       start_period: 60s
+      start_interval: 3s   # owner 12 Nov 2026 (release speed): probe every 3 s while starting, so a dependant starts as soon as this one is healthy (was the 15-30 s interval); the steady interval is unchanged
     logging: *bounded-logging
 
   # T-762 (C-04): the after-close batches, F&O ban list and live-session recorder (the WSL systemd timers) for
@@ -805,6 +810,7 @@ services:
       timeout: 5s
       retries: 3
       start_period: 60s
+      start_interval: 3s   # owner 12 Nov 2026 (release speed): probe every 3 s while starting, so a dependant starts as soon as this one is healthy (was the 15-30 s interval); the steady interval is unchanged
     logging: *bounded-logging
 
   # T-795 (owner 15 Oct): AIAD, the local AI service, for the Desk assistant and decision explanations. Private: no
@@ -885,6 +891,7 @@ services:
       timeout: 5s
       retries: 3
       start_period: 30s
+      start_interval: 3s   # owner 12 Nov 2026 (release speed): probe every 3 s while starting, so a dependant starts as soon as this one is healthy (was the 15-30 s interval); the steady interval is unchanged
     # T-1417 (owner 22 Oct: limits on every container) ~2x the measured peak. Sources: local-data/docker/orchestrator-state/
     # orchestrator-observability.sqlite3 (operational_reports, 10 459 one-minute /api/runtime samples 14-22 Oct 2026: RSS
     # of the service process, CPU % of one core) and docker stats (40 samples, 22 Oct 20:40-20:50 IST, after the close).

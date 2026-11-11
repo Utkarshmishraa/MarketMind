@@ -27,6 +27,12 @@
 #                                       deploy/ops.conf PLAYWRIGHT_OFF_UNTIL: every Playwright run is off (the gate's
 #                                       browser set and its next build, the full suite's client e2e, the targeted runner,
 #                                       the on-demand smoke); 1 otherwise (empty or malformed date: Playwright runs)
+#   heavy_release_fast                  owner, 12 Nov 2026 ("can these times also be optimised until 2 Dec?"): 0 and ONE
+#                                       line while today (IST) is on or before deploy/ops.conf RELEASE_FAST_UNTIL: a
+#                                       release reuses work already done on the same content (a guard pass of the same
+#                                       tree, also from `mm guards`); 1 otherwise (empty or malformed date: no reuse)
+#   heavy_guards_key <tree> <record>    the guard stamp key of the gates: the tree alone while RELEASE_FAST_UNTIL holds,
+#                                       else the tree and the branch record's digest (T-2312)
 #   heavy_tmp_space <dir> <who>         T-2628: 0 when the temp dir has HEAVY_TMP_MIN_FREE_MB free, else one plain line
 #                                       (dir, free MB, the floor) and 1; heavy_tmp_report <dir>: its entries, size, age
 # CLI (the host watchdog runs it through scripts/wsl-run.sh, which drops the page cache after the run):
@@ -49,21 +55,41 @@ heavy__conf() {   # key default -> the ops.conf value (quotes stripped) or the d
   echo "${v:-$2}"
 }
 heavy_run_enabled() { [ "${MM_DEV_MEMORY_GUARD:-$(heavy__conf DEV_MEMORY_GUARD 1)}" = 1 ]; }
-heavy_playwright_off() {   # -> 0 + the one line while PLAYWRIGHT_OFF_UNTIL (an IST date, inclusive) has not passed
-  # Owner, 11 Nov 2026 ("identify the areas which are slowing our development ... Playwright tests ... switch them off
-  # for 3 weeks"). The date is the whole switch: the day after it every caller runs Playwright again with no code change.
-  # MM_NOW fixes the clock only under tests (MM_TEST_CLOCK=1), as scripts/market_hours_guard.py.
-  # The IST day is UTC + 5:30 (India keeps no daylight saving), so no time-zone database is needed.
-  local until why today now
-  until="$(heavy__conf PLAYWRIGHT_OFF_UNTIL "")"
+heavy__until() {   # KEY -> 0 while today (IST) is on or before that deploy/ops.conf date (inclusive); 1 otherwise
+  # The date is the whole switch: the day after it every caller is back to normal with no code change. MM_NOW fixes the
+  # clock only under tests (MM_TEST_CLOCK=1), as scripts/market_hours_guard.py. The IST day is UTC + 5:30 (India keeps
+  # no daylight saving), so no time-zone database is needed. Empty or malformed date = off.
+  local until today now
+  until="$(heavy__conf "$1" "")"
   [[ "$until" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || return 1
   if [ "${MM_TEST_CLOCK:-}" = 1 ] && [ -n "${MM_NOW:-}" ]; then now="$(date -d "$MM_NOW" +%s)" || return 1
   else now="$(date +%s)"; fi
   today="$(date -u -d "@$(( now + 19800 ))" +%F)" || return 1
   [[ "$today" > "$until" ]] && return 1
-  why="$(heavy__conf PLAYWRIGHT_OFF_WHY "the owner's decision")"
-  echo "[OFF] Playwright browser set: off until $until inclusive by the owner's decision ($why); the specs stay and run again from the next day (deploy/ops.conf PLAYWRIGHT_OFF_UNTIL)"
   return 0
+}
+heavy_playwright_off() {   # -> 0 + the one line while PLAYWRIGHT_OFF_UNTIL (an IST date, inclusive) has not passed
+  # Owner, 11 Nov 2026 ("identify the areas which are slowing our development ... Playwright tests ... switch them off
+  # for 3 weeks").
+  heavy__until PLAYWRIGHT_OFF_UNTIL || return 1
+  echo "[OFF] Playwright browser set: off until $(heavy__conf PLAYWRIGHT_OFF_UNTIL "") inclusive by the owner's decision ($(heavy__conf PLAYWRIGHT_OFF_WHY "the owner's decision")); the specs stay and run again from the next day (deploy/ops.conf PLAYWRIGHT_OFF_UNTIL)"
+  return 0
+}
+heavy_release_fast() {   # -> 0 + the one line while RELEASE_FAST_UNTIL (an IST date, inclusive) has not passed
+  # Owner, 12 Nov 2026 ("one gate, deploy the app, then deploy the collector ... can these times also be optimised until
+  # 2 Dec?"). Only reuse of a result of the SAME content (never a skipped check of new content); the safety, integrity
+  # and collector tests always run.
+  heavy__until RELEASE_FAST_UNTIL || return 1
+  echo "[FAST] release reuse on until $(heavy__conf RELEASE_FAST_UNTIL "") inclusive ($(heavy__conf RELEASE_FAST_WHY "the owner's decision")): a guard pass of the same tree is not run again (deploy/ops.conf RELEASE_FAST_UNTIL)"
+  return 0
+}
+
+heavy_guards_key() {   # <tree id> <branch record file> -> the guard stamp key (scripts/guards.sh GUARDS_TREE_KEY)
+  # T-2312: the tree and a digest of the branch record. The record names the commit, so a merge commit or the main merge
+  # of a gated tree never matched. While RELEASE_FAST_UNTIL holds (owner, 12 Nov 2026) the key is the tree alone:
+  # guards.sh checks the record itself on every run before it reads a stamp.
+  if heavy__until RELEASE_FAST_UNTIL; then echo "$1"; return 0; fi
+  echo "$1-$( { [ -s "${2:-}" ] && sha256sum "$2" || echo none; } | cut -c1-16)"
 }
 
 heavy__hold_active() {   # 0 while a hold file exists and was refreshed within HOLD_MAX_MIN

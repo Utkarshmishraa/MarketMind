@@ -117,7 +117,8 @@ GUARDS_SPLIT=$(( JOBS / 2 > 2 ? JOBS / 2 : 2 ))
 "$MIA_PY" "$S/scripts/arch_docs_check.py" record --repo "$REPO" --commit "$SHA" --out "$W/arch-docs.json" >/dev/null 2>&1 \
   || echo "[INFO] no architecture docs record (guards.sh has no branch record to check)"
 TREE="$("${G[@]}" rev-parse "$SHA^{tree}")"
-GKEY="$TREE-$( { [ -s "$W/arch-docs.json" ] && sha256sum "$W/arch-docs.json" || echo none; } | cut -c1-16)"
+GKEY="$(source "$S/scripts/heavy-run.sh" && heavy_guards_key "$TREE" "$W/arch-docs.json")"
+FAST="$(source "$S/scripts/heavy-run.sh" && heavy_release_fast)" && echo "$FAST"
 queue guards "guards — tests/guards.txt" "$S" env MIA_PY="$MIA_PY" GUARDS_JOBS="$GUARDS_SPLIT" \
   GUARDS_JOBS_FILE="$W/guards-jobs" GUARDS_TREE_KEY="$GKEY" MM_ARCH_DIFF="$([ -s "$W/arch-docs.json" ] && echo "$W/arch-docs.json")" \
   bash "$S/scripts/guards.sh" "$S" "$sha8"

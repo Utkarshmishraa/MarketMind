@@ -19,6 +19,11 @@
 # T-2312: GUARDS_TREE_KEY=<git tree id>-<branch record digest> (the gates set it): the tree's guards run once. A pass
 # leaves a stamp $GATE_CACHE/guards-passed/<key>; the same key again answers from that stamp ("passed before on this
 # tree") without a run. Only a pass writes one, so a failed or never-run tree is always checked.
+# Owner, 12 Nov 2026 (deploy/ops.conf RELEASE_FAST_UNTIL, through 2 Dec): the gates key a stamp by the tree alone (the
+# manifest's tests read only the tree), and the branch record (MM_ARCH_DIFF), the one input outside the tree, is checked
+# on every run BEFORE the stamp is read, so a merge commit or the develop -> main merge of a gated tree reuses the pass
+# but never an architecture-docs verdict. `--tar <archive> <label> <tree id>` (mm guards) stamps that tree too, so an
+# agent's hand-back pass counts for the gate of the same tree.
 set -uo pipefail
 # owner 29 Oct 2026 (heat: 98 % memory, 85 C): every gate process runs at nice 10 or lower priority (children inherit)
 if [ "$(nice 2>/dev/null || echo 10)" -lt 10 ] && [ -z "${MM_GATE_NICED:-}" ]; then
@@ -34,7 +39,9 @@ fi
 # when it is stopped (EXIT / INT / TERM / HUP).
 HEAVY_RUN="$(dirname "${BASH_SOURCE[0]}")/heavy-run.sh"
 if [ "${1:-}" = --tar ]; then
-  archive="${2:-}"; label="${3:-}"
+  archive="${2:-}"; label="${3:-}"; tree_key="${4:-}"
+  # owner, 12 Nov 2026: `mm guards` hands the commit's tree id; while RELEASE_FAST_UNTIL holds its pass is stamped
+  if [ -n "$tree_key" ] && fast="$(source "$HEAVY_RUN" && heavy_release_fast)"; then echo "$fast"; export GUARDS_TREE_KEY="$tree_key"; fi
   [ -f "$archive" ] || { echo "usage: guards.sh --tar <archive.tar> [label]   (no file '$archive')"; exit 2; }
   # owner, 11 Nov 2026: an agent's `mm guards` takes one heavy-run slot and the shared heavy-work lock (no run beside a
   # backtest in the jobs container or on a VM short of memory); inside a gate the gate's slot covers it
@@ -71,6 +78,16 @@ trap 'rm -rf "$W"' EXIT
 kill_tree() { local p; for p in $(ps -o pid= --ppid "$1" 2>/dev/null); do kill_tree "$p"; kill -TERM "$p" 2>/dev/null; done; }
 trap 'kill_tree $$; exit 130' INT; trap 'kill_tree $$; exit 143' TERM HUP   # the shards stop before W goes
 started=$(date +%s)
+# T-3267: the branch record (MM_ARCH_DIFF: the dev gate and the change-impact gate write it from the real repository;
+# this tree is an archive copy with no history) is checked here, once, by scripts/arch_docs_check.py; the pytest test
+# that read it was skipped on every run without one. No record handed in = nothing to check (release gate, mm guards).
+# Owner, 12 Nov 2026: before the stamp below, so a reused pass of the tree never answers for this record.
+if [ -n "${MM_ARCH_DIFF:-}" ]; then
+  if ! "$MIA_PY" "$DIR/scripts/arch_docs_check.py" check --record "$MM_ARCH_DIFF" >"$W/arch-docs.log" 2>&1; then
+    cat "$W/arch-docs.log"; echo "GUARDS FAILED $LABEL: architecture docs (scripts/arch_docs_check.py)"; exit 1
+  fi
+fi
+
 KEY="${GUARDS_TREE_KEY:-}"
 case "$KEY" in *[!0-9a-z-]*) KEY="" ;; esac   # a key is a tree id and a digest, nothing a path could escape with
 STAMPS="$CACHE/guards-passed"
@@ -78,15 +95,6 @@ if [ -n "$KEY" ] && [ -f "$STAMPS/$KEY" ]; then
   echo "[PASS] guards — passed before on this tree (${KEY:0:12}: $(head -1 "$STAMPS/$KEY"))"
   echo "GUARDS PASSED $LABEL (0 s, same tree)"
   exit 0
-fi
-
-# T-3267: the branch record (MM_ARCH_DIFF: the dev gate and the change-impact gate write it from the real repository;
-# this tree is an archive copy with no history) is checked here, once, by scripts/arch_docs_check.py; the pytest test
-# that read it was skipped on every run without one. No record handed in = nothing to check (release gate, mm guards).
-if [ -n "${MM_ARCH_DIFF:-}" ]; then
-  if ! "$MIA_PY" "$DIR/scripts/arch_docs_check.py" check --record "$MM_ARCH_DIFF" >"$W/arch-docs.log" 2>&1; then
-    cat "$W/arch-docs.log"; echo "GUARDS FAILED $LABEL: architecture docs (scripts/arch_docs_check.py)"; exit 1
-  fi
 fi
 
 # the one manifest reader (tests/ops/architecture/source_scan.py manifest_entries): files, directories, glob patterns
