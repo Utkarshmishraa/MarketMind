@@ -115,6 +115,7 @@ services:
       timeout: 5s
       retries: 5
       start_period: 60s
+      start_interval: 3s   # owner 12 Nov 2026 (release speed): probe every 3 s while starting, so a dependant starts as soon as this one is healthy (was the 15-30 s interval); the steady interval is unchanged
     # T-1417 (owner 22 Oct: limits on every container), moved here unchanged with the service (T-2123). Peak RSS: no
     # operational_reports sample (SIGNAL_ENGINE runtime is not polled); docker stats peak 136 MiB after the close, 272 MiB
     # the highest earlier docker stats reading -> 1g (~3.7x: it captures the live ticks and must never be OOM-killed in

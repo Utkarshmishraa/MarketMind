@@ -133,3 +133,19 @@ def test_mm_guards_stamps_the_tree_while_on_and_never_after(tmp_path):
     assert gate.returncode == 0 and "passed before on this tree" in gate.stdout
     mm = (ROOT / "scripts" / "mm.ps1").read_text(encoding="utf-8-sig")
     assert "@('--tar', $wslTar, $sha8, $tree)" in mm and 'rev-parse "$sha^{tree}"' in mm
+
+
+def test_every_healthcheck_probes_fast_while_starting_and_keeps_its_steady_interval():
+    # owner, 12 Nov 2026 (release speed): compose starts a dependant only once its dependencies are healthy (web after
+    # broker, ideas, trades, market-data; ideas after broker, market-data), and the post-deploy check waits for healthy;
+    # with only `interval` the first probe came 15-30 s after the start. start_interval probes every few seconds inside
+    # start_period only (Docker Engine 25+); the steady interval, retries and the liveness test are unchanged.
+    import yaml
+    for name in ("compose.yaml", "compose.feed.yaml"):
+        doc = yaml.safe_load((ROOT / "deploy" / "docker" / name).read_text(encoding="utf-8"))
+        checks = {svc: spec["healthcheck"] for svc, spec in doc["services"].items() if "healthcheck" in spec}
+        assert checks, name
+        for svc, hc in checks.items():
+            assert hc.get("start_interval") == "3s", f"{name} {svc}: no start_interval"
+            assert hc["interval"] in ("15s", "30s"), f"{name} {svc}: the steady interval changed"
+            assert "start_period" in hc, f"{name} {svc}"
