@@ -8950,6 +8950,10 @@ code_constants:
      reason: "T-3274: how often the System views check their parts' fingerprints and how long one part may build; plumbing with no trading value"}
   - {file: core/ideas/system_view/parts.py, class: OPERATIONS, names: ["SERVER_TIMEOUT_S"],
      reason: "T-3274: the time limit of the System views' reads of the broker (its job list, the session checks); plumbing with no trading value"}
+  - {file: core/ideas/system_view/parts.py, class: OPERATIONS, names: ["LOCAL"],
+     reason: "MVP 028: how old the in-process System parts (System > Strategies) may get before they are built again; plumbing with no trading value"}
+  - {file: core/ideas/system_view/strategies.py, class: DISPLAY, names: ["TOP_REASONS", "GAP_ROWS", "EXPERIMENTS_SHOWN"],
+     reason: "MVP 028: how many refusal reasons, coverage gaps and research experiments System > Strategies lists; display only, no trading value"}
   - {file: core/ideas/data_collection.py, class: OPERATIONS, names: ["_TTL_SECONDS", "_ENGINE_TIMEOUT_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/reliability_day.py, class: OPERATIONS, names: ["TTL_SECONDS", "SNAPSHOT_TIMEOUT_S", "MAX_HTTP_ROWS", "MAX_CACHED_DAYS"],

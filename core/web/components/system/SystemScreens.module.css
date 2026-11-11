@@ -54,3 +54,8 @@
 .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)); gap: 6px; }
 .tile { min-width: 0; padding: 4px 6px; border: 1px solid var(--line, var(--border)); border-radius: 6px; }
 .tile[data-level='watch'] { border-color: var(--act); }
+/* System › Strategies: a scenario's facts in the drawer */
+.pairs { margin: 0; display: grid; gap: 4px; font-size: var(--f14); }
+.pairs > div { display: grid; grid-template-columns: 9em minmax(0, 1fr); gap: 8px; }
+.pairs dt { color: var(--muted); }
+.pairs dd { margin: 0; overflow-wrap: break-word; }

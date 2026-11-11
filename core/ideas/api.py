@@ -476,7 +476,7 @@ def create_app(
     # the System page's prepared views: each part built when its data changes (worker in lifespan), served from memory
     from ideas.system_view.parts import system_parts
     from ideas.system_view.router import build_router as build_system_view_router
-    app.state.system_views = system_parts(app, operations=operations, ban_store=ban_list_store)
+    app.state.system_views = system_parts(app, operations=operations, ban_store=ban_list_store, idea_store=idea_store)
     app.include_router(build_system_view_router(app.state.system_views))
     from ideas.storage_view import build_router as build_storage_router   # T-1516 System > Storage, read-only
     app.include_router(build_storage_router())

@@ -9,6 +9,7 @@ import {AT as DASH_AT, BRIEF_AT, MONITOR, PREMARKET_PLAN, mockBackends as mockDa
 import {AT as CHART_AT, mockBackends as mockChart} from './chart-fixtures';
 import {mockTrades} from './trades-fixtures';
 import STORAGE from '../../fixtures/t1516-storage-view.json';
+import STRATEGIES from '../../fixtures/mvp028-strategy-status.json';
 import {mockInsightContext} from './config-context';
 import * as F from '../../market-insight-fixtures.js';
 import {routeBacktestView} from './backtest-view-fixture';
@@ -79,6 +80,7 @@ export function systemView(view: string) {
     health: {board, collection: DATA_COLLECTION, reliability: null, restarts: null, jobs: BATCH, storage: STORAGE},
     jobs: {jobs: BATCH, server_jobs: OPS_BATCHES}, storage: {storage: STORAGE}, kite: {board},
     settings: {settings: SETTINGS, test_mode: null, engine: null, alert_cap: null, day_loss: null, switches: null, jobs: BATCH, session_today: null},
+    strategies: {strategies: STRATEGIES},
   };
   const built = iso(5_000);
   return {schema: 'mm.system_view.v1', view, served_at: iso(1000), parts: Object.fromEntries(Object.entries(parts[view] || {})
@@ -116,7 +118,7 @@ export const PAGES: {name: string; path: string; when: Date | string | number; m
     await page.route(u => u.pathname.endsWith('/api/ideas/paper-today'), r => r.fulfill(json({status: 'OK', basis: 'PAPER', session: '2026-10-30', is_today: false, in_session: false, counts: {}, open: {count: 0}, closed: {count: 0}, rows: []})));   // T-3068
     await page.route('**/api/ideas/test-day/runs*', r => r.fulfill(json({days: ['2026-10-21'], runs: [], label: 'TEST / HISTORICAL REPLAY (SIMULATED)'})));
   }})),
-  ...['/system', '/system?view=jobs', '/system?view=storage', '/system?view=kite', '/system?view=settings', '/system?tab=ai']
+  ...['/system', '/system?view=jobs', '/system?view=storage', '/system?view=kite', '/system?view=settings', '/system?view=strategies', '/system?tab=ai']
     .map(path => ({name: `System ${path}`, path, when: SHELL_NOW, mock: mockSystem})),
   // T-3266: the Desk is its one view read: an empty SIMULATED view (no rows), as a quiet start of day
   {name: 'Desk', path: '/orchestrator', when: SHELL_NOW, mock: async page => {

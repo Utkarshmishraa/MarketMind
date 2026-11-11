@@ -83,7 +83,7 @@ const FIXES = Object.freeze({
   rec: {todo: 'Start the session recorder by hand (the operations guide says how).', action: null},
 });
 const TAB_NAMES = Object.freeze({'/system?view=kite': 'Kite and accounts', '/system?view=jobs': 'Jobs', '/system?view=storage': 'Storage',
-  '/system?view=settings': 'Settings', '/system': 'Health', '/system?tab=ai': 'AI'});
+  '/system?view=settings': 'Settings', '/system?view=strategies': 'Strategies', '/system': 'Health', '/system?tab=ai': 'AI'});
 
 /** One served readiness item (lib/readiness.js readinessItems) as a Health item: its level, glance (the row's short
  *  state) and words (the drawer's sentence) as served; a server without a glance gives the level word, never the

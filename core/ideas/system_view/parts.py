@@ -6,7 +6,8 @@ second copy of any rule. The fingerprints are what tells a part its data changed
             of today (a job's end writes one of them), and the IST day
   storage   the host's storage survey file (sizes every 6 h; copies and free space every minute)
   others    their own max age (the board's services and Kite login, the slow list, data collection, reliability)
-The broker's job list (news, fill capture) is read from the broker inside the stack.
+The broker's job list (news, fill capture) is read from the broker inside the stack. A LOCAL part has no route of its
+own: ``strategies`` (System > Strategies) is built in process from its sources (system_view.strategies).
 """
 from __future__ import annotations
 
@@ -28,6 +29,11 @@ VIEWS: dict[str, tuple[str, ...]] = {
     "storage": ("storage",),
     "kite": ("board",),
     "settings": ("settings", "test_mode", "engine", "alert_cap", "day_loss", "switches", "jobs", "session_today"),
+    "strategies": ("strategies",),
+}
+# parts built in process from their own reads (no route): part -> max age in seconds
+LOCAL: dict[str, float] = {
+    "strategies": 30.0,   # the options lane's strategies (system_view.strategies): collector, lane log, registries
 }
 
 # part -> (in-process path, max age in seconds); "server:" paths are the broker's
@@ -95,11 +101,14 @@ def storage_fingerprint(state_dir: str | None = None) -> Callable[[], Any]:
     return lambda: mtime(path)
 
 
-def system_parts(app: Any, *, operations: Any = None, ban_store: Any = None) -> Prepared:
+def system_parts(app: Any, *, operations: Any = None, ban_store: Any = None, idea_store: Any = None) -> Prepared:
     """The prepared System views of this service (wired in api.py)."""
+    from ideas.system_view import strategies
     marks = {"jobs": jobs_fingerprint(operations, ban_store), "storage": storage_fingerprint()}
     parts = []
     for name, (path, max_age) in ROUTES.items():
         build = server_json(path.removeprefix("server:")) if path.startswith("server:") else loopback_json(app, path)
         parts.append(Part(name, build, max_age, marks.get(name)))
+    local = {"strategies": strategies.reader(idea_store)}
+    parts += [Part(name, local[name], max_age) for name, max_age in LOCAL.items()]
     return Prepared(parts, VIEWS, rebuildable=REBUILDABLE)
