@@ -8,22 +8,22 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `de944311` | 12 Nov 02:42 IST | deploy/gate of de944311, check passed |
-| broker | `de944311` | 12 Nov 02:42 IST | deploy/gate of de944311, check passed |
-| collector | `de944311` | 12 Nov 02:43 IST | deploy collector de944311, check passed |
-| ideas | `de944311` | 12 Nov 02:42 IST | deploy/gate of de944311, check passed |
-| jobs | `de944311` | 12 Nov 02:42 IST | deploy/gate of de944311, check passed |
-| market-data | `de944311` | 12 Nov 02:42 IST | deploy/gate of de944311, check passed |
-| trades | `de944311` | 12 Nov 02:42 IST | deploy/gate of de944311, check passed |
-| web | `de944311` | 12 Nov 02:42 IST | deploy/gate of de944311, check passed |
+| ai | `a7ac8545` | 12 Nov 04:06 IST | deploy/gate of a7ac8545, check passed |
+| broker | `a7ac8545` | 12 Nov 04:06 IST | deploy/gate of a7ac8545, check passed |
+| collector | `a7ac8545` | 12 Nov 04:06 IST | deploy collector a7ac8545, check passed |
+| ideas | `a7ac8545` | 12 Nov 04:06 IST | deploy/gate of a7ac8545, check passed |
+| jobs | `a7ac8545` | 12 Nov 04:06 IST | deploy/gate of a7ac8545, check passed |
+| market-data | `a7ac8545` | 12 Nov 04:06 IST | deploy/gate of a7ac8545, check passed |
+| trades | `a7ac8545` | 12 Nov 04:06 IST | deploy/gate of a7ac8545, check passed |
+| web | `a7ac8545` | 12 Nov 04:06 IST | deploy/gate of a7ac8545, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 12 Nov 04:06 IST · `a7ac8545` · collector deployed, check passed · collector at a7ac8545; no ticket names this commit
+- 12 Nov 04:06 IST · `a7ac8545` · deployed, check passed · T-2995, T-3061, T-3173, T-3203, T-3237, T-3239, T-3255, T-3257, T-3263, T-3313, T-3314, T-3316
 - 12 Nov 02:43 IST · `de944311` · collector deployed, check passed · collector at de944311; no ticket names this commit
 - 12 Nov 02:42 IST · `de944311` · deployed, check passed · T-2763, T-2802, T-3113, T-3145, T-3163, T-3175, T-3204, T-3205, T-3209, T-3210, T-3222, T-3223, T-3224, T-3258, T-3261, T-3262, T-3275, T-3276, T-3277, T-3278, T-3310, T-3311
 - 12 Nov 01:14 IST · `08dec074` · collector deployed, check passed · collector at 08dec074; no ticket names this commit
-- 12 Nov 01:10 IST · `08dec074` · deployed, check passed · T-3184
-- 10 Nov 14:53 IST · `b35de495` · deployed, check passed · every service at b35de495; no ticket names this commit
 <!-- status:live:end -->
 
 **Open P0/P1 tickets** (128):
@@ -62,7 +62,7 @@
 - T-3259 (in review): Special sessions: the Desk says 'no setups today yet' for index options when the staged lane deliberately doe…
 - T-3302 (todo): Owner decision: raw Kite data retention vs disk (staged 0.7 GB/day; full universe 1.3-2.6 GB/day; D: full in…
 
-**In-session checks pending** (58; open tickets whose notes say Monday or in session):
+**In-session checks pending** (59; open tickets whose notes say Monday or in session):
 
 - T-1350 (in review): Pending idea whose premium closes at/below its stop before entry stays alive and can re-arm (DRREDDY, PNBHOUS…
 - T-1491 (in review): Stable staged event ids keyed by idea + stage + bar time, not list position
@@ -89,7 +89,7 @@
 - T-3052 (in review): [perf] api ideas /api/ideas/inbox over budget
 - T-3054 (in review): [perf] api ideas /api/ideas/monitor over budget
 - T-3055 (in review): [perf] api ideas /api/ideas/list over budget
-- … and 33 more (Development page)
+- … and 34 more (Development page)
 <!-- status:end -->
 
 Last checked 29 Oct 2026 against develop `667dc2f3`. Commands and runtime procedures are in
