@@ -284,6 +284,16 @@ class RawSpool:
     def day_dir(self, day: date) -> Path:
         return self.root / SPOOL_DIR / day.isoformat()
 
+    def earlier_write(self, day: date) -> Optional[float]:
+        """When an earlier writer (a process before a restart) last wrote ``day``'s spool: the newest modification
+        time of the day's files other than the one this spool has open (fsynced every ``fsync_every_s``, so within
+        about a second of its last packet; no file is read). None when nothing else wrote the day."""
+        try:
+            times = [p.stat().st_mtime for p in self.day_dir(day).glob("raw-*.ndjson.gz") if p != self._path]
+        except OSError:
+            return None
+        return max(times) if times else None
+
     def _open(self, recv_epoch: float) -> None:
         local = datetime.fromtimestamp(recv_epoch, IST)
         if self._fh is not None and self._day == local.date() and self._path is not None \

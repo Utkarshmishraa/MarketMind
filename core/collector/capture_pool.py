@@ -99,6 +99,7 @@ class RawCapture:
         self.main_reconnects = 0
         self._main_seen = False               # the engine's connection has opened since it was last idle / refused
         self.since: Optional[float] = None    # first packet of the day: missing minutes count from here
+        self.restart_gap: Optional[dict] = None   # MVP 031: this process started mid-day after an earlier writer
 
     # -- the plan ----------------------------------------------------------------------------------------------------
     def set_plan(self, day: date, universe: Sequence[Instrument], lists: Sequence[Sequence[Instrument]],
@@ -148,9 +149,25 @@ class RawCapture:
                     self.health.note(epoch, conn, raws, bodies)
                     if self.since is None or datetime.fromtimestamp(self.since, IST).date() != \
                             datetime.fromtimestamp(epoch, IST).date():
-                        self.since = epoch
+                        self._first_of_day(epoch)
         except Exception as exc:                         # bookkeeping must never stop capture
             _emit("raw_capture_record_error", error=type(exc).__name__)
+
+    def _first_of_day(self, epoch: float) -> None:
+        """The day's first packet of this process (under ``_hlock``). After a restart the day's spool already holds
+        the earlier process's packets: the missing minutes then count from its last write, so the minutes the collector
+        was down are recorded as minutes with no update (MVP 031), and the restart itself is named in the health block.
+        A first start of the day counts from this packet, as before."""
+        day = datetime.fromtimestamp(epoch, IST).date()
+        before = self.spool.earlier_write(day)
+        if before is not None and before < epoch:
+            self.since = before
+            self.health.minutes.add(datetime.fromtimestamp(before, IST).strftime("%H:%M"))   # it wrote in that minute
+            self.restart_gap = {"day": day.isoformat(), "last_write_epoch": before, "resumed_epoch": epoch}
+            _emit("raw_capture_restart_gap", day=day.isoformat(), down_s=round(epoch - before, 1))
+        else:
+            self.since = epoch
+            self.restart_gap = None
 
     def start_writer(self) -> None:
         """The writer thread (threaded mode): drains the queue into the spool until ``close``."""
@@ -316,6 +333,14 @@ class RawCapture:
             view.update(level="check", word="Off", text="raw capture is switched off (capture.raw)")
         view["coverage"] = cov
         view["plan"] = {"day": self.plan_day, "note": self.plan_note}
+        gap = self.restart_gap
+        if gap is not None and gap["day"] == view.get("day"):
+            last = datetime.fromtimestamp(gap["last_write_epoch"], IST)
+            back = datetime.fromtimestamp(gap["resumed_epoch"], IST)
+            view["restart_gap"] = {**gap, "from": last.strftime("%H:%M:%S"), "to": back.strftime("%H:%M:%S"),
+                                   "down_s": round(gap["resumed_epoch"] - gap["last_write_epoch"], 1)}
+            view["checks"] = [*view.get("checks", []), f"restarted: nothing captured from {last:%H:%M:%S} to "
+                              f"{back:%H:%M:%S} (those minutes count as minutes with no update)"]
         return view
 
     def write_coverage(self, now: float) -> Optional[Path]:
