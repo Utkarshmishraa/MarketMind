@@ -162,3 +162,58 @@ class SWRCache(Generic[V]):
             if hit is not None and self._clock() - hit.at < self.fresh:
                 return hit
             return self._store(key, self._load(key))
+
+
+class Keeper:
+    """The server's one keeper of SWR answers ahead of their readers (T-3210 news pages, T-3257 the Session checks).
+
+    Inside the hours ``active()`` names, a reader who comes back after longer than the cache's stale window waits for
+    the slow source. A keeper pass re-reads, while ``active()`` holds, each key read in the last ``read_within`` seconds
+    once its value is ``keep_seconds`` old (``wanted(key)`` may leave a key out), through the cache's own one-load-per-key
+    refresh, so no reader waits for it. A key nobody read for ``read_within`` is dropped and left alone; outside
+    ``active()`` nothing is re-read. Clock: the cache's (tests pin one clock for both)."""
+
+    def __init__(self, name: str, cache: SWRCache, keep_seconds: float, read_within: float, tick_seconds: float,
+                 active: Callable[[], bool], wanted: Callable[[Hashable], bool] = lambda key: True) -> None:
+        self.name, self.cache, self.keep_seconds, self.read_within = name, cache, keep_seconds, read_within
+        self.tick_seconds, self.active, self.wanted = tick_seconds, active, wanted
+        self.read_at: dict[Hashable, float] = {}   # key -> the cache clock's time a reader last asked for it
+        self._thread: threading.Thread | None = None
+        self._stop: threading.Event | None = None
+
+    def note(self, key: Hashable = None) -> None:
+        """A reader asked for ``key`` (call it on every read)."""
+        self.read_at[key] = self.cache._clock()
+
+    def keep(self) -> int:
+        """One pass; the loads it made."""
+        if not self.active():
+            return 0
+        now = self.cache._clock()
+        for key in [k for k, at in list(self.read_at.items()) if now - at > self.read_within]:
+            self.read_at.pop(key, None)
+        made = 0
+        for key in self.cache.aged_keys(self.keep_seconds):
+            if key in self.read_at and self.wanted(key):
+                made += self.cache.refresh(key)
+        return made
+
+    def start(self) -> None:
+        """Start the keeper thread once per process (the broker's lifespan; never in unit tests)."""
+        if self._thread is not None and self._thread.is_alive():
+            return
+        stop = threading.Event()
+
+        def run() -> None:
+            while not stop.wait(self.tick_seconds):
+                try:
+                    self.keep()
+                except Exception as exc:  # noqa: BLE001 - a failed pass leaves the kept values as they are; the next tries
+                    _log.warning("swr_keeper_pass_failed keeper=%s error=%s", self.name, type(exc).__name__)
+        self._stop, self._thread = stop, threading.Thread(target=run, name=f"swr-keeper-{self.name}", daemon=True)
+        self._thread.start()
+
+    def stop(self) -> None:
+        if self._stop is not None:
+            self._stop.set()
+        self._stop = self._thread = None
