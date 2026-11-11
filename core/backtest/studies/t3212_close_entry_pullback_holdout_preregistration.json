@@ -1,0 +1,45 @@
+{
+  "id": "T-3212 one pre-registered holdout read: F&O stock calls on volume 3x + closed day and week trend up + pullback to the daily EMA 20, facts read at 15:15 and entered before the close",
+  "written": "2026-11-12 03:55 IST, BEFORE any 15:15-entry figure (development or holdout) of this rule existed and before any holdout outcome of it was read. The rule and its development figures at the next open come from T-3191 (local-data/reviews/2026-11-07-momentum-continuation.txt, 'WHAT I WOULD PRE-REGISTER FOR THE HOLDOUT')",
+  "owner_approval": "PENDING. The board row says 'owner to approve spending the read'. No read happens until the owner's approval is quoted here with its date",
+  "label": "RESEARCH ONLY, paper, not advice. MODELLED option premium (Black-Scholes at the engine's IV), an UPPER BOUND (backtest.model_bound). Nothing changes a live rule, card or setting; no Kite call",
+  "hypothesis": "On F&O stocks, a call bought just before the close on a day where volume is 3x its 20-day average, the closed day and week trends are both up, and the day candle pulled back to the daily EMA 20 and closed back above it, held to the close of the 3rd session after the signal, earns more than the same stocks on the same days and pays after costs and the model's known overstatement. Reason for the close entry: T-3191 found the stocks' gain sits overnight (close to next open +0.09 %, next open to close -0.11 % a session), and the next-open entry gave that up",
+  "rule": {
+    "tool": "core/backtest/tools/momentum_continuation_study.py (conditions as its CONDITIONS on the call side, never retuned)",
+    "conditions": ["volume 3x (volume >= 3.0 x its 20-session average)", "day and week trend on side (both_trend == 1, closed_trends EMA 9/20 on the day and on the week)", "pullback to the daily EMA 20 (pull_day == 1, touch band TOUCH_DAY = 0.2 % above / 1.0 % under)"],
+    "side": "calls (CE) only",
+    "facts_read_at": "15:15 IST on a normal session: the day candle so far is built from the 5-minute bars that closed by 15:15 (open of the 09:15 bar, high/low of those bars, the 15:10 bar's close as the day's close, their summed volume against the 20 earlier full-session volumes scaled by the share of a normal session's volume traded by 15:15 at that stock, measured on the 20 earlier sessions). Earlier days' facts as in development. On a special session the 15:15 read is 1 hour before that session's close (shared.session)",
+    "entry": "the open of the first 5-minute bar after 15:15 (the 15:15 bar), on that day's IV; ATM monthly call with the live roll (stock_ema45_hold_study: clear of its expiry week)",
+    "exit": "the close of the 3rd session after the signal day (plan '3 sessions, monthly'), on that day's IV",
+    "one_at_a_time": "per stock, a new signal while a position is open is skipped (one_at_a_time)"
+  },
+  "costs": "the measured friction table per side as development (16 sessions of Oct-Nov 2026, not a spread of any earlier year) and the dated statutory charges, one lot of today's lot size; then the model benchmark Rs 180 a trade taken off (T-2997)",
+  "development_first": {
+    "what": "the same rule, same facts at 15:15, on development sessions only (2016-10-18 .. 2024-04-25, the T-3191 sessions), before any holdout bar is opened",
+    "gate": "the holdout read happens only if development passes the same three lines as the holdout below. If development fails, T-3212 closes with 'no read': the holdout stays unspent for this rule",
+    "no_choice": "nothing is chosen on development: no condition, band, plan, hold or entry minute is changed after its figure is seen"
+  },
+  "holdout": {
+    "first_session": "2024-04-30",
+    "last_session": "2026-10-14",
+    "why_these": "2024-04-30 is the first session T-3191 did not read (development stopped 2024-04-25, embargo 2024-04-26 and 2024-04-29). From 2026-10-15 the live sessions were read by other work (T-3121) and M&M's 2-5 Nov 2026 day bars by T-3191's illustration, so they stay out",
+    "note_on_the_current_split": "On the 9 Nov copy study_windows gives development to 2024-02-14 and holdout from 2024-02-19, because the stored NIFTY history now begins 2016-01-01. The sessions 2024-02-19 .. 2024-04-25 were read as development by T-3191, so they are not in this holdout either way",
+    "not_untouched": "earlier studies spent other lines on these calendar years (core/backtest/holdout_spent.jsonl); none of their pre-registrations names this rule"
+  },
+  "pass_rule": {
+    "all_three": [
+      "rupees a lot after costs, less the Rs 180 model benchmark, mean above 0",
+      "beats every F&O stock on the same days (each day's every-stock mean on the same plan and entry) with a day-clustered t of 2 or more",
+      "one-position-at-a-time mean (rupees a lot, after costs, less Rs 180) above 0"
+    ],
+    "fail": "anything else. A failed look ends the rule: no retune, no other entry, plan, band or stock list on this holdout"
+  },
+  "report": ["trades", "sessions", "rupees a lot (mean, median)", "% of premium (mean, median)", "every stock same days and the difference with its day-clustered t", "one-at-a-time mean", "year by year", "the same figures at the next-open entry beside it, labelled, never a verdict", "the development figures beside it"],
+  "what_a_result_cannot_say": [
+    "Premiums are modelled: an upper bound even after the Rs 180 benchmark",
+    "Survivorship: today's F&O list only",
+    "The rule was the nearest of 1,130,382 development tries; a pass on unread sessions tests it, it does not undo the search",
+    "No live rule follows from this read alone; any step after it is the owner's decision"
+  ],
+  "one_read": "One read, spent the moment the holdout run starts (before an outcome is loaded), recorded in core/backtest/holdout_spent.jsonl under this file's digest. Never repeated, whatever the result"
+}

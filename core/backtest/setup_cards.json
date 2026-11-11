@@ -366,12 +366,12 @@
    }
   },
   "banknifty-breakdown-dema-15": {
-   "label": "Exploratory, did not beat the luck test",
+   "label": "Exploratory, small edge from the days it picks (T-3237)",
    "runs_on": "A rerun here tests the recorded ideas since 31 Aug on real premiums: a different sample from the report's figure, and far fewer ideas pass.",
    "result": {
     "net_r": 0.516,
     "ci": null,
-    "words": "Tuned on measured costs (T-3146), all years; scored on later years +0.459 R against a luck line of +0.788 R. Underlying move, no real premium, no holdout"
+    "words": "Tuned on measured costs (T-3146), all years; scored on later years +0.459 R. Other candles of the same days reach +0.788 R (95 %), so the trigger adds nothing; random sessions reach +0.16 R (95 %, 553 tries counted again, p 0.005), so the day choice does. Underlying move, no real premium, no holdout"
    },
    "sample": {
     "trades": 184,

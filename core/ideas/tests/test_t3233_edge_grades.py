@@ -14,7 +14,7 @@ from ideas.ideas import my_strategies as my
 from ideas.paper_ledger import PaperLedger
 from ideas.tests.test_t3144_my_strategies import REAL, ledger_row, settings, strategy_raw
 
-EDGE = {"late-day-index-calls", "strong-running-trend"}
+EDGE = {"late-day-index-calls", "strong-running-trend", "banknifty-breakdown-dema-15"}   # T-3237: its day choice beat moved sessions
 
 
 def graded(tmp_path, grade=rr.NO_EDGE, line="+0.1 R on 10 trades, t 0.5"):
