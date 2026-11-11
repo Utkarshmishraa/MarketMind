@@ -29,9 +29,11 @@ describe('T-2574 the page tabs fit the header; the rest are in a More menu', () 
 
   it('System keeps the open tab and every tab that still fits, in order; the rest fold into More', () => {
     const health = foldTabs(pageTabs('/system', '', true));
-    // T-3103: header.tabChars 56 holds Backtest's six tabs; MVP 028 (11 Nov): with Strategies, Dev board folds into More
-    expect(labels(health.shown)).toEqual(['Health', 'Kite and accounts', 'Jobs', 'Storage', 'Settings', 'Strategies', 'AI']);
-    expect(labels(health.more)).toEqual(['Dev board']);
+    // T-3103: header.tabChars 56 holds Backtest's six tabs; MVP 028 (11 Nov): with Strategies the row folds, and the
+    // More button's own characters come out of the budget (a 54-character row plus More wrapped the header at 1920)
+    expect(labels(health.shown)).toEqual(['Health', 'Kite and accounts', 'Jobs', 'Storage', 'Settings', 'AI']);
+    expect(labels(health.more)).toEqual(['Strategies', 'Dev board']);
+    expect(labels(foldTabs(pageTabs('/system', 'view=strategies', true)).shown)).toContain('Strategies');
     for (const view of SYSTEM_VIEWS) {
       const {shown, more} = foldTabs(pageTabs('/system', view, true));
       expect(shown.some((t) => t.active), `${view}: the open tab is drawn`).toBe(true);
@@ -55,7 +57,7 @@ describe('T-2574 the page tabs fit the header; the rest are in a More menu', () 
     const html = renderToStaticMarkup(<Strip pages={[{href: '/system', label: 'System', active: true}]} tabs={[...pageTabs('/system', '', true), extra]}
       now={NOW} pollMs={1000} />);
     expect(html).toContain('data-testid="page-tabs-more"');
-    expect(html).toContain('aria-label="More tabs: Dev board, An extra tab with a long name"');
+    expect(html).toContain('aria-label="More tabs: Strategies, Dev board, An extra tab with a long name"');
     expect(html).not.toMatch(/class="ui-tab"[^>]*>An extra tab with a long name</);
     const backtest = renderToStaticMarkup(<Strip pages={[]} tabs={pageTabs('/backtesting', '', true)} now={NOW} pollMs={1000} />);
     expect(backtest).not.toContain('page-tabs-more');

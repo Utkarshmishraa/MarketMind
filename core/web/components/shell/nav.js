@@ -119,13 +119,17 @@ export function pageTabs(pathname, search = '', local = true, aiHidden = false) 
  * its More menu. Within `budget` characters of labels (layout.json header.tabChars) it keeps the open tab, then every
  * other tab, in order, that still fits; the rest go to More. Both lists keep the page's order. -> {shown, more}
  */
+const MORE_CHARS = 'More ▾'.length;   // the More button's label (components/ui/PageBar.tsx)
+
 export function foldTabs(tabs, budget = LAYOUT.header.tabChars) {
   const list = tabs || [];
   const len = (t) => String(t.label || '').length;
   if (list.reduce((n, t) => n + len(t), 0) <= budget) return {shown: list, more: []};
   const open = list.find((t) => t.active) || null;
   const keep = new Set(open ? [open] : []);
-  let room = budget - (open ? len(open) : 0);
+  // MVP 028 (11 Nov: System's seventh tab wrapped the header to two rows): a folded row also draws the More button
+  // ("More ▾", components/ui/PageBar.tsx), so its characters come out of the budget too
+  let room = budget - MORE_CHARS - (open ? len(open) : 0);
   for (const t of list) if (t !== open && len(t) <= room) { keep.add(t); room -= len(t); }
   return {shown: list.filter((t) => keep.has(t)), more: list.filter((t) => !keep.has(t))};
 }
