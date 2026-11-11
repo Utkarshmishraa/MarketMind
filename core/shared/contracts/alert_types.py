@@ -1,6 +1,6 @@
 """T-905 / SSOT-04: the one retired alert-type list (config/alerts.yaml ``retired.events``), read by the Tracker and
-the alert load control. The Desk's JS copy (web/lib/desk-logic/desk-model.js RETIRED_ALERT_TYPES) is checked
-against the yaml by core/tests/test_t905_alert_types.js. Pure file read; no service imports.
+the alert load control. The browser has no copy: core/tests/test_t905_alert_types.js checks that no retired type has a
+sound, banner or flash in web/lib/desk-logic/alerts-fx.js. Pure file read; no service imports.
 """
 from __future__ import annotations
 

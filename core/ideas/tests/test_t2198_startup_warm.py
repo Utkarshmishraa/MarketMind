@@ -21,13 +21,11 @@ from shared.startup_warm import StartupWarm   # T-3020: the one shared warm runn
 from ideas.api import create_app
 from ideas.ideas.router import shared as router_shared
 from ideas.ideas.store import IdeaStore
-from ideas.inbox import Inbox
 from ideas.tests import test_t927_ideas_desk_list as t927
 from ideas.tests.test_runtime import make_settings
 from ideas.tests.test_t566_inbox_diet import seed
 
 WEB = Path(__file__).resolve().parents[2] / "web"   # T-3266: the shared read table is hooks/query-core.ts DATASETS
-HISTORY = dict(startup_warm.WARM_READS)["history"]
 IDEAS = dict(startup_warm.WARM_READS)["ideas"]
 
 
@@ -85,9 +83,10 @@ def test_t2198_the_warm_reads_are_the_desks_own_reads():
     # the page readers of the warmed reads the shared table does not hold: the Dashboard's plan, the shell's acks
     code = "\n".join((web / rel).read_text(encoding="utf-8") for rel in (
         "components/dashboard/useDashboardData.js", "components/alerts-global/model.js"))
+    # T-3275: the exact path, query included (a warm of a view no page asks for builds an answer nobody reads; old code:
+    # /monitor?view=desk, whose last reader went with the old Desk)
     for name, path in startup_warm.DESK_READS[1:]:   # each is still read by a page (the shared table or a page's own code)
-        bare = path.split("?")[0]
-        assert path.removeprefix("/api/ideas") in desk or bare in code or bare.removeprefix("/api/ideas") in code, \
+        assert path.removeprefix("/api/ideas") in desk or path in code or path.removeprefix("/api/ideas") in code, \
             f"{name}: {path} is not a page read"
 
 
@@ -128,9 +127,8 @@ def no_day_review_fill(monkeypatch):
 
 
 @pytest.mark.usefixtures("no_day_review_fill")
-def test_t2198_after_the_start_up_warm_the_first_desk_inbox_and_ideas_reads_build_nothing(warm_on, tmp_path,
-                                                                                          monkeypatch):
-    """Old code: the first Inbox / Ideas read after a start read the store and built the list on the request path."""
+def test_t2198_after_the_start_up_warm_the_first_ideas_read_builds_nothing(warm_on, tmp_path, monkeypatch):
+    """Old code: the first Ideas read after a start read the store and built the list on the request path."""
     db = tmp_path / "orchestrator.sqlite3"
     t927.seed(db)
     store = IdeaStore(db, "LIVE")
@@ -140,20 +138,17 @@ def test_t2198_after_the_start_up_warm_the_first_desk_inbox_and_ideas_reads_buil
         _wait_warm(c)
         ready = c.get("/health/ready").json()
         assert ready["checks"]["warm"] is True and ready["startup_warm"]["state"] == "warm"
-        assert ready["startup_warm"]["reads"]["history"]["status"] == 200
         assert ready["startup_warm"]["reads"]["ideas"]["status"] == 200
+        assert "monitor" not in ready["startup_warm"]["reads"]
         calls = []
-        for cls, name in ((Inbox, "items"), (IdeaStore, "ideas")):
-            real = getattr(cls, name)
-            monkeypatch.setattr(cls, name, lambda self, *a, _r=real, _n=name, **k: (calls.append(_n), _r(self, *a, **k))[1])
-        history, ideas = c.get(HISTORY), c.get(IDEAS)
-        assert history.status_code == 200 and ideas.status_code == 200
-        assert len(history.json()["items"]) == 6 and ideas.json()["items"]
-        assert calls == []                                # both answered from the warm build
-        assert "rows;dur=" in history.headers.get("server-timing", "")   # the build's own steps, as it ran
+        real = IdeaStore.ideas
+        monkeypatch.setattr(IdeaStore, "ideas", lambda self, *a, **k: (calls.append("ideas"), real(self, *a, **k))[1])
+        ideas = c.get(IDEAS)
+        assert ideas.status_code == 200 and ideas.json()["items"]
+        assert calls == []                                # answered from the warm build
         # past the window the warm body is not used: the read builds as before
         monkeypatch.setattr(router_shared, "kept_clock", lambda: float("inf"))
-        assert c.get(HISTORY).status_code == 200 and calls == ["items"]
+        assert c.get(IDEAS).status_code == 200 and calls == ["ideas"]
 
 
 def test_t2584_the_operations_board_is_warmed_as_the_shell_route_asks():
@@ -186,7 +181,7 @@ def test_t2198_a_hung_warm_read_holds_readiness_only_until_the_bound(warm_on, tm
 
     def hung_getter(app, client=None):
         async def get(name, path):
-            if name == "monitor":
+            if name == "ideas":
                 await asyncio.to_thread(held.wait, 60)    # a source that does not answer
             return 200
         return get
@@ -206,7 +201,7 @@ def test_t2198_a_hung_warm_read_holds_readiness_only_until_the_bound(warm_on, tm
             later = c.get("/health/ready")
             assert later.status_code == 200, later.json()
             assert later.json()["startup_warm"]["state"] == "bound_passed"
-            assert later.json()["startup_warm"]["reads"]["monitor"] is None
+            assert later.json()["startup_warm"]["reads"]["ideas"] is None
             assert c.get("/health/live").status_code == 200   # T-3020: never held past the bound
             held.set()                                    # before the stop: the held worker thread ends at once
     finally:

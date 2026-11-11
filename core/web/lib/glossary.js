@@ -1,7 +1,7 @@
 // T-2551 (owner 31 Oct): THE glossary of the trader's pages (Dashboard, Options): one entry per term, each
 // in one or two plain sentences, tagged with the pages that show it. It replaces the copies that lived in
 // components/dashboard/teaching.js, components/personal/teaching.js, components/market-insight/teach.js and (T-2551
-// follow-up) lib/desk-logic/desk-model.js GLOSSARY / LOCAL_GLOSSARY and the ideas service's served term list
+// follow-up) the old Desk model's GLOSSARY / LOCAL_GLOSSARY (deleted with it, T-3266) and the ideas service's served term list
 // (ideas/ideas/plain_glossary.py; it now serves only the four card questions). An entry stays only while its term is on
 // a card or drawer: `seen` names the words a page draws, and tests/t2551-glossary.test.js fails when none of them is
 // found outside this file. System's chip words (components/settings/teaching.js) name the settings registry's
