@@ -10,7 +10,7 @@ vi.mock('next/navigation', () => ({usePathname: () => '/personal-trades', useRou
   useSearchParams: () => new URLSearchParams('')}));
 const {ClosedFileView} = await import('../components/trades/TradeFile.jsx');
 const {ClosedRow} = await import('../components/trades/TradesList.jsx');
-const {default: OpenFacts} = await import('../components/trades/OpenFacts.jsx');
+const {PlanChips} = await import('../components/trades/OpenFacts.jsx');
 const {RANGE_PATH, defaultRange, rangeView} = await import('../components/trades/history/RangeTrades.jsx');
 const {historyCards} = await import('../components/trades/history/history-cards.jsx');
 
@@ -41,9 +41,10 @@ describe('Trades round 2 (owner 11 Nov 2026)', () => {
     expect(html).toContain('data-quick-view="open"');
     expect(html).toContain('aria-label="Open');
   });
-  it('a position partly sold says so in its plan card', () => {
-    const t = text(renderWithQuery(<OpenFacts row={{id: 'o1', file: {partial: 'held 1 of 3 lots · realised +₹2,140 net · open +₹600 gross'}}} now={NOW} />));
-    expect(t).toContain('Partly sold: held 1 of 3 lots · realised +₹2,140 net · open +₹600 gross');
+  it('a position partly sold says so in its plan chips, the figures behind its ?', () => {
+    const html = renderWithQuery(<PlanChips row={{id: 'o1', file: {partial: 'held 1 of 3 lots · realised +₹2,140 net · open +₹600 gross'}}} />);
+    expect(text(html)).toContain('Partly sold');
+    expect(html).toContain('title="Partly sold: held 1 of 3 lots · realised +₹2,140 net · open +₹600 gross"');
   });
   it('REVIEW READY marks a trade closed today until you open it', () => {
     expect(renderWithQuery(<ClosedRow row={ROW} now={NOW} onSelect={() => {}} ready />)).toContain('data-testid="review-ready"');

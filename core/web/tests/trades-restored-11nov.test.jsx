@@ -47,11 +47,13 @@ describe('Trades: the old page\'s information is back (owner 11 Nov 2026)', () =
   });
   it('the trade file has the targets reached, stop moves, steps, plan and GTT, events and how the money is counted', () => {
     const html = page();
-    for (const id of ['file-targets', 'file-risk', 'profit-steps', 'file-plan', 'file-events', 'file-basis']) expect(html).toContain(`data-testid="${id}"`);
+    // owner 12 Nov 2026: the targets, steps and stop moves are the Targets & stop ladder; plan and GTT are chips
+    for (const id of ['file-targets', 'price-ladder', 'file-risk', 'file-plan', 'file-events', 'file-basis']) expect(html).toContain(`data-testid="${id}"`);
     const t = text(html);
-    for (const part of ['T1 105.00 · reached 10:05', 'T2 120.00 · still to come', 'Stop moved 90.00 → 92.00 at 10:10 (you)',
-      'Trade R now +0.80', 'nets +₹310.00 per lot', 'MIS square-off 15:20', 'Broker GTT: ACTIVE', 'Holding above the stop; T1 reached',
+    for (const part of ['Target 1 ✓ 10:05 105.00', 'Target 2 120.00', 'Stop 90.00 → 92.00 · 10:10 · you',
+      '+0.80 R now', '+₹310', 'MIS 15:20', 'GTT active', 'Holding above the stop; T1 reached',
       'P&L: your own Kite fills']) expect(t).toContain(part);
+    expect(html).toContain('title="Broker GTT: ACTIVE · triggers 92.00, 135.00"');
   });
   it('the red chips count and filter: Rule broken and No stop; ?sort=risk puts no stop first, then the most at risk', () => {
     const counts = chipCounts([OPEN, NOSTOP], CLOSED);
