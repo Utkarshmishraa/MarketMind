@@ -300,7 +300,7 @@ def test_owner_7_nov_a_stock_with_no_close_quote_gets_its_recorded_close_with_no
         days = {"HDFCBANK": [["2026-10-22T00:00:00+05:30", 98, 101, 97, 100.0, 5], ["2026-10-23T00:00:00+05:30", 100, 104, 99, 102.0, 7]],
                 "NOTHELD": [["2026-10-20T00:00:00+05:30", 98, 101, 97, 100.0, 5], ["2026-10-22T00:00:00+05:30", 100, 104, 99, 102.0, 7]]}
         return httpx.Response(200, json={"provider": "RECORDED", "bars": {"day": days[params["symbol"]]}}, request=httpx.Request("GET", url))
-    monkeypatch.setattr(lp.httpx, "get", recorded)
+    monkeypatch.setattr(lp.http_clients, "shared", lambda name, timeout: SimpleNamespace(get=recorded))
     for _ in range(5):
         out = lp.get_live_prices(["HDFCBANK", "NOTHELD"])
     assert sorted(asked) == ["HDFCBANK", "NOTHELD"]        # once per quiet spell, however often the page asks
