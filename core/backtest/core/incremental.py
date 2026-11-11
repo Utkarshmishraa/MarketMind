@@ -65,12 +65,41 @@ def effective_cpus(cgroup_root: Path = Path("/sys/fs/cgroup"), available: int | 
     return max(1, n)
 
 
+# T-3255 (8 Nov 2026, the owner's in-session rebuild: 8 and 12 workers read 9.3-9.4 GB of the 10 GB jobs cap; "workers
+# peak ~1.5 GB each on 10-year data"): the pool is also sized from the container's memory limit. Defaults when
+# backtest.yaml parallel.worker_memory_mb / parallel.memory_headroom_mb are not set (UNCALIBRATED, from that log).
+WORKER_MEMORY_MB = 1536
+MEMORY_HEADROOM_MB = 1024   # the parent's merge and the rejected-candidate stream
+
+
+def container_memory_limit_mb() -> float | None:
+    """This container's memory limit in MB (cgroup v2, else v1), or None when unlimited or unreadable."""
+    from backtest.core.stale_check import cgroup_memory_mb
+    mem = cgroup_memory_mb()
+    return None if mem is None else mem[1]
+
+
+def memory_worker_cap(config: dict, limit_mb: float | None) -> int | None:
+    """Workers that fit ``limit_mb``: (limit - parallel.memory_headroom_mb) / parallel.worker_memory_mb, at least 1;
+    None when there is no limit."""
+    if not limit_mb or limit_mb <= 0:
+        return None
+    par = config.get("parallel") or {}
+    per = float(par.get("worker_memory_mb") or WORKER_MEMORY_MB)
+    headroom = float(par.get("memory_headroom_mb") or MEMORY_HEADROOM_MB)
+    return max(1, int((limit_mb - headroom) // per))
+
+
+_READ = object()
+
+
 def worker_count(config: dict, now: datetime | None = None, cpus: int | None = None,
-                 requested: int | None = None) -> int:
+                 requested: int | None = None, memory_limit_mb: Any = _READ) -> int:
     """Processes for one run: ``requested`` (CLI), else env MIA_BACKTEST_WORKERS, else backtest.yaml
-    ``parallel.workers``, else min(parallel.max_workers, CPUs - 1). Never more than the CPUs, at least 1, and
-    inside market hours (the fetch blackout window, weekdays 08:45-15:45 IST) at most half the CPUs, so a catch-up
-    run never starves the live services."""
+    ``parallel.workers``, else min(parallel.max_workers, CPUs - 1). Never more than the CPUs, never more than the
+    container's memory limit holds (T-3255, memory_worker_cap; a request is capped too), at least 1, and inside market
+    hours (the fetch blackout window, weekdays 08:45-15:45 IST) at most half the CPUs, so a catch-up run never starves
+    the live services. ``memory_limit_mb``: the limit in MB, None = no limit; default reads this container's cgroup."""
     from backtest.core.data import in_blackout
     par = config.get("parallel") or {}
     cpus = cpus or effective_cpus()
@@ -78,6 +107,9 @@ def worker_count(config: dict, now: datetime | None = None, cpus: int | None = N
     env = os.environ.get(WORKERS_ENV, "").strip()
     n = requested or (int(env) if env.isdigit() and int(env) > 0 else 0) or int(par.get("workers") or 0) or default
     n = max(1, min(int(n), cpus))
+    cap = memory_worker_cap(config, container_memory_limit_mb() if memory_limit_mb is _READ else memory_limit_mb)
+    if cap is not None:
+        n = min(n, cap)
     if in_blackout(now or datetime.now(timezone.utc), config):
         n = max(1, min(n, cpus // 2))
     return n
@@ -586,7 +618,98 @@ def _compute(config: dict, root: Path, indexed: list[tuple[int, tuple]], workers
             mp.set_forkserver_preload(["backtest.core.engine", "backtest.core.incremental"])
         except (ValueError, RuntimeError):
             pass
-    with mp.Pool(workers, initializer=init_worker, initargs=(config, str(root), store, full),
-                 maxtasksperchild=int(par.get("max_tasks_per_worker", 200))) as pool:
-        for (i, _), result in zip(indexed, pool.imap(run_unit, tasks, chunksize=1)):
-            on_result(i, result)
+    with stop_on_term():
+        with mp.Pool(workers, initializer=_init_pool_worker, initargs=(os.getpid(), config, str(root), store, full),
+                     maxtasksperchild=int(par.get("max_tasks_per_worker", 200))) as pool:
+            for (i, _), result in zip(indexed, pool.imap(run_unit, tasks, chunksize=1)):
+                on_result(i, result)
+            pool.close()   # a finished run lets its workers leave on their own: the with's terminate() would signal them
+            pool.join()
+
+
+# ── stopping a run (T-3255) ───────────────────────────────────────────────────────────────────────────────────
+
+# 8 Nov 2026 13:00-13:17: a SIGTERM did not end `backtest.core.cli run --gate --workers N`. multiprocessing's Pool
+# replaces a worker that dies and the unit that worker held never returns, so the parent waited for ever beside fresh
+# workers; a parent that died left its busy workers running as orphans until their unit ended (the 12/8/6-worker
+# attempts stacked to 9.3-9.4 GB of the 10 GB cap). Now one SIGTERM / SIGHUP anywhere in the run ends all of it: the
+# parent stops the pool (terminate) and exits 128 + the signal; a worker told to stop tells the parent first; a worker
+# whose parent is gone (kill -9) gets SIGTERM from the kernel (Linux parent-death signal) and stops too.
+
+STOP_SIGNALS = ("SIGTERM", "SIGHUP")
+
+
+class RunStopped(SystemExit):
+    """Raised in the parent by SIGTERM / SIGHUP: unwinds through the pool's ``with`` (terminate), exit 128 + signal."""
+
+    def __init__(self, signum: int) -> None:
+        super().__init__(128 + int(signum))
+        self.signum = int(signum)
+
+
+class stop_on_term:
+    """While a pool runs, SIGTERM / SIGHUP raise RunStopped in the main thread (once; a second signal during the
+    teardown is ignored). Outside the main thread, or where the signals do not exist, it changes nothing."""
+
+    def __enter__(self):
+        import signal
+        import threading
+        self.saved: dict = {}
+        if threading.current_thread() is not threading.main_thread():
+            return self
+        state = {"stopping": False}
+
+        def handler(signum, _frame):
+            if state["stopping"]:
+                return
+            state["stopping"] = True
+            print(f"backtest run: signal {signum} received: stopping the worker pool", flush=True)
+            raise RunStopped(signum)
+        for name in STOP_SIGNALS:
+            sig = getattr(signal, name, None)
+            if sig is not None:
+                self.saved[sig] = signal.signal(sig, handler)
+        return self
+
+    def __exit__(self, *exc) -> bool:
+        import signal
+        for sig, previous in self.saved.items():
+            signal.signal(sig, previous)
+        return False
+
+
+ORPHAN_CHECK_SECONDS = 2.0
+
+
+def _exit_when_orphaned(started_by: int, every_s: float = ORPHAN_CHECK_SECONDS) -> None:
+    """A daemon thread: when the process that started this worker is gone (this worker was re-parented), end at once
+    instead of finishing a unit nobody will read. Not the kernel's parent-death signal: that fires when the starting
+    *thread* ends, and the Pool starts replacement workers from a helper thread."""
+    import threading
+
+    def watch() -> None:
+        while True:
+            clock.sleep(every_s)
+            if os.getppid() != started_by:
+                os._exit(143)
+    threading.Thread(target=watch, name="orphan-watch", daemon=True).start()
+
+
+def _init_pool_worker(parent: int, config: dict, root: str, store: dict | None, full: bool) -> None:
+    """A pool worker: a SIGTERM / SIGHUP to it stops the whole run (it tells the run's parent ``parent`` while that is
+    alive in this process group, then exits), and it ends by itself when the process that started it is gone."""
+    import signal
+
+    def handler(signum, _frame):
+        try:
+            if parent != os.getpid() and os.getpgid(parent) == os.getpgrp():
+                os.kill(parent, signal.SIGTERM)
+        except OSError:
+            pass   # the parent is gone already
+        os._exit(128 + int(signum))
+    for name in STOP_SIGNALS:
+        sig = getattr(signal, name, None)
+        if sig is not None:
+            signal.signal(sig, handler)
+    _exit_when_orphaned(os.getppid())
+    init_worker(config, root, store, full)
