@@ -183,21 +183,92 @@ def _universe(day=DAY):
     return [ins.from_master_row(dict(zip(HEADER, map(str, r)))) for r in rows]
 
 
-def test_the_plan_takes_futures_then_the_nearest_expiry_nearest_the_money_and_never_exceeds_kite():
-    uni = ins.intended_universe(_universe(), DAY)
-    assert len(uni) == 3 + 2 * 2 * 11 * 2 and all(i.expiry >= "2026-11-10" for i in uni)
-    lists = ins.plan(uni, held={9000}, connections=5, per_connection=5000, spot={"NIFTY": 24010, "BANKNIFTY": 51990})
-    assert len(lists) == 1                       # 2 extra connections at most; all fit on one of 3000
-    lists = ins.plan(uni, held={9000}, connections=2, per_connection=10, spot={"NIFTY": 24010, "BANKNIFTY": 51990})
+RULES = ins.PlanRules(index_expiries=2, index_strikes=2, stock_underlyings=3, stock_expiries=1, stock_strikes=1)
+
+
+def _near_money_universe():
+    """NIFTY (close 24010) and BANKNIFTY (close 51990): 3 expiries x 21 strikes; stocks A..E: 2 expiries x 9 strikes
+    around 1000; one future each. Traded values rank C > A > E > B; D has none."""
+    rows, tok = [], 1000
+    for name, spot, step in (("NIFTY", 24000, 50), ("BANKNIFTY", 52000, 100)):
+        rows.append(fut(9100 + len(rows), f"{name}26NOVFUT", name, "2026-11-24"))
+        for expiry in ("2026-11-17", "2026-11-24", "2026-12-29"):
+            for k in range(-10, 11):
+                for cp in ("CE", "PE"):
+                    tok += 1
+                    rows.append(opt(tok, f"{name}{expiry}{spot + step * k}{cp}", name, expiry, spot + step * k, cp))
+    for name in "ABCDE":
+        rows.append(fut(9200 + ord(name), f"{name}26NOVFUT", name, "2026-11-24"))
+        for expiry in ("2026-11-24", "2026-12-29"):
+            for k in range(-4, 5):
+                for cp in ("CE", "PE"):
+                    tok += 1
+                    rows.append(opt(tok, f"{name}{expiry}{1000 + 20 * k}{cp}", name, expiry, 1000 + 20 * k, cp))
+    return ins.intended_universe([ins.from_master_row(dict(zip(HEADER, map(str, r)))) for r in rows], DAY)
+
+
+SPOT = {"NIFTY": 24010, "BANKNIFTY": 51990, "A": 1001, "B": 1041, "C": 979, "D": 1000, "E": 1000}
+VALUE = {"C": 9e9, "A": 5e9, "E": 2e9, "B": 1e9}
+
+
+def test_the_plan_takes_index_options_near_the_money_then_the_most_traded_stocks_then_futures():
+    """Owner 12 Nov 2026: near the money first. Old behaviour: every future first, then options by expiry."""
+    uni = _near_money_universe()
+    ranked = ins.tiers(uni, held={9100}, rules=RULES, spot=SPOT, traded_value=VALUE)
+    idx, stk, futs, rest = (ranked[t] for t in ins.TIERS)
+    # tier 1: 2 roots x 2 nearest expiries x 5 strikes (ATM +-2 listed) x CE/PE; the 3rd expiry is not in it
+    assert len(idx) == 2 * 2 * 5 * 2 and {i.expiry for i in idx} == {"2026-11-17", "2026-11-24"}
+    assert {i.strike for i in idx if i.underlying == "NIFTY"} == {23900.0, 23950.0, 24000.0, 24050.0, 24100.0}
+    assert {i.strike for i in idx if i.underlying == "BANKNIFTY"} == {51800.0, 51900.0, 52000.0, 52100.0, 52200.0}
+    # ring by ring: the at-the-money strike of every root and both expiries before any strike one away
+    assert [(i.underlying, i.expiry, i.strike) for i in idx[:8:2]] == [
+        ("NIFTY", "2026-11-17", 24000.0), ("BANKNIFTY", "2026-11-17", 52000.0),
+        ("NIFTY", "2026-11-24", 24000.0), ("BANKNIFTY", "2026-11-24", 52000.0)]
+    assert {i.option_type for i in idx[:2]} == {"CE", "PE"}
+    # tier 2: the 3 most traded stocks (C, A, E; never B or D), nearest expiry, ATM +-1, ATM of each first in rank order
+    assert len(stk) == 3 * 1 * 3 * 2 and {i.expiry for i in stk} == {"2026-11-24"}
+    assert [i.underlying for i in stk[:6:2]] == ["C", "A", "E"]
+    assert [i.strike for i in stk[:6:2]] == [980.0, 1000.0, 1000.0]
+    assert {i.strike for i in stk if i.underlying == "B"} == set()
+    # tier 3: futures (the engine's own future excluded); the rest of the options only after them
+    assert {i.kind for i in futs} == {"FUT"} and len(futs) == 6 and 9100 not in {i.token for i in futs}
+    assert {i.kind for i in rest} == {"OPT"}
+    assert len(idx) + len(stk) + len(futs) + len(rest) == len(uni) - 1
+    lists = ins.plan(uni, {9100}, 2, 1000, RULES, SPOT, VALUE)
     flat = [i for x in lists for i in x]
-    assert [len(x) for x in lists] == [10, 10]
-    assert [i.kind for i in flat[:2]] == ["FUT", "FUT"] and 9000 not in {i.token for i in flat}
-    opts = [i for i in flat if i.kind == "OPT"]
-    assert {i.expiry for i in opts} == {"2026-11-17"}
-    # nearest the money first, per underlying, CE and PE together: 24000 (10 away), 24100, 23900, 24200
-    assert {i.strike for i in opts if i.underlying == "NIFTY"} == {24000.0, 24100.0, 23900.0, 24200.0}
-    assert [i.strike for i in opts if i.underlying == "NIFTY"][:2] == [24000.0, 24000.0]
-    assert ins.plan(uni, set(), connections=2, per_connection=99999)[0].__len__() <= 3000
+    assert flat[:40] == idx and flat[40:58] == stk and flat[58:64] == futs
+
+
+def test_the_plan_stays_inside_the_configured_connections_and_kite_3000():
+    uni = _near_money_universe()
+    lists = ins.plan(uni, set(), 1, 50, RULES, SPOT, VALUE)          # staged: one extra connection
+    assert [len(x) for x in lists] == [50]
+    assert [i.kind for i in lists[0][:40]] == ["OPT"] * 40 and lists[0][40].underlying == "C"
+    lists = ins.plan(uni, set(), 2, 30, RULES, SPOT, VALUE)
+    assert [len(x) for x in lists] == [30, 30]
+    lists = ins.plan(uni, set(), 5, 99999, RULES, SPOT, VALUE)       # never more than 2 extra, 3000 each
+    assert len(lists) == 1 and len(lists[0]) == len(uni) <= 3000
+    assert ins.plan(uni, set(), 0, 1000, RULES, SPOT, VALUE) == []
+
+
+def test_the_coverage_record_counts_each_tier_and_names_what_is_not_planned():
+    uni = _near_money_universe()
+    ranked = ins.tiers(uni, set(), RULES, SPOT, VALUE)
+    lists = ins.cut(ranked, 1, 50)
+    planned = {i.token for x in lists for i in x}
+    held = {i.token for i in lists[0][:3]}
+    cov = ins.coverage(uni, held, set(), DAY, len(planned), tier_map=ins.tier_tokens(ranked), planned_tokens=planned)
+    t = cov["tiers"]
+    assert (t["index_near_atm"]["candidates"], t["index_near_atm"]["planned"], t["index_near_atm"]["not_planned"]) \
+        == (40, 40, 0)
+    assert t["index_near_atm"]["subscribed"] == 3
+    assert (t["stock_near_atm"]["planned"], t["stock_near_atm"]["not_planned"]) == (10, 8)
+    # ring order: C, A, E at the money (6), then C one strike away (4); A and E one strike away are left out, named
+    assert t["stock_near_atm"]["not_planned_underlyings"] == ["A", "E"]
+    assert t["futures"] == {"candidates": 7, "planned": 0, "subscribed": 0, "not_planned": 7,
+                            "not_planned_underlyings": ["A", "B", "BANKNIFTY", "C", "D", "E", "NIFTY"],
+                            "not_planned_underlying_count": 7}
+    assert cov["not_subscribed"] == len(uni) - 3
 
 
 def test_coverage_counts_only_what_a_connected_port_holds_and_names_the_gap():
@@ -228,7 +299,7 @@ def _pool(tmp_path, clock, ports, **kw):
     raw = RawCapture(tmp_path, extra_connections=kw.pop("extra", 2), per_connection=kw.pop("per", 10), clock=clock,
                      port_factory=factory, rand=lambda: 0.0, reconnect=(5.0, 60.0, 0.0), **kw)
     uni = ins.intended_universe(_universe(), DAY)
-    raw.set_plan(DAY, uni, ins.plan(uni, set(), raw.extra_connections, raw.per_connection))
+    raw.set_plan(DAY, uni, ins.plan(uni, set(), raw.extra_connections, raw.per_connection, RULES))
     return raw, made
 
 
@@ -525,16 +596,56 @@ def test_the_engine_plans_the_day_from_the_cached_nfo_list(tmp_path):
     write_master(cache, DAY, [fut(9000, "NIFTY26NOVFUT", "NIFTY", "2026-11-24"),
                               opt(5001, "NIFTY26NOV24000CE", "NIFTY", "2026-11-17", 24000, "CE"),
                               opt(5002, "NIFTY26NOV24000PE", "NIFTY", "2026-11-17", 24000, "PE")])
+    from collector.config import load_config
     engine = Engine.__new__(Engine)
-    engine.insight_cache, engine.mia_root = cache, tmp_path
+    engine.insight_cache, engine.mia_root, engine.cfg = cache, tmp_path, load_config()
     engine.universe = Universe({"NIFTY 50": 256265}, {"NIFTY 50": 9000}, {"NIFTY 50": "INDEX"})
     raw = RawCapture(tmp_path / "data", extra_connections=1, per_connection=1)
     engine._plan_raw_capture(raw, DAY)
     assert len(raw.universe) == 3 and [c.tokens for c in raw.conns] == [[5001]]   # the FUT is on the engine's socket
-    assert raw.stats(ist(2026, 11, 10, 18, 0).timestamp())["coverage"]["planned"] == 1
+    cov = raw.stats(ist(2026, 11, 10, 18, 0).timestamp())["coverage"]
+    assert cov["planned"] == 1 and cov["tiers"]["index_near_atm"]["not_planned"] == 1
     empty = RawCapture(tmp_path / "data2", extra_connections=1, per_connection=10)
     engine._plan_raw_capture(empty, date(2026, 11, 5))     # no list on or before that day
     assert empty.conns == [] and "no NFO instrument list" in empty.plan_note
+
+
+def test_the_morning_plan_uses_the_previous_close_and_the_day_list_and_never_moves_in_the_session(tmp_path):
+    """The money and the stock ranking come from the last daily bar BEFORE the day: a bar of the day itself (a mid-session
+    restart after the day file was updated) changes nothing; a new day's list and close replan the next morning."""
+    from collector.service import Engine
+    from collector.config import load_config
+    import shared.data_dirs
+    cache = tmp_path / "insight"
+    rows = [opt(5000 + n, f"NIFTY{n}CE", "NIFTY", "2026-11-17", 23800 + 100 * n, "CE") for n in range(5)]
+    rows += [opt(6000 + 10 * s + n, f"{stock}{n}CE", stock, "2026-11-24", 100 + 10 * n, "CE")
+             for s, stock in enumerate(("AAA", "BBB")) for n in range(3)]
+    write_master(cache, DAY, rows)
+    write_master(cache, NEXT, rows)
+    day_dir = shared.data_dirs.under(tmp_path, shared.data_dirs.BACKTEST_DATA_DIR) / "universe" / "day"
+    day_dir.mkdir(parents=True)
+
+    def day_file(name, bars):
+        (day_dir / f"{name}.json").write_text(json.dumps({"symbol": name, "candles": bars}), encoding="utf-8")
+    day_file("NIFTY_50", [["2026-11-09T00:00:00+05:30", 0, 0, 0, 24010, 0],
+                          ["2026-11-10T00:00:00+05:30", 0, 0, 0, 23790, 0]])          # today's bar: never read
+    day_file("AAA", [["2026-11-09T00:00:00+05:30", 0, 0, 0, 110, 1000], ["2026-11-10T00:00:00+05:30", 0, 0, 0, 110, 9e9]])
+    day_file("BBB", [["2026-11-09T00:00:00+05:30", 0, 0, 0, 120, 5000]])
+    engine = Engine.__new__(Engine)
+    engine.insight_cache, engine.mia_root, engine.universe = cache, tmp_path, None
+    engine.cfg = load_config()
+    raw = RawCapture(tmp_path / "data", extra_connections=1, per_connection=2)
+    engine._plan_raw_capture(raw, DAY)
+    by_token = {i.token: i for i in raw.universe}
+    assert [(by_token[t].underlying, by_token[t].strike) for t in raw.conns[0].tokens] == [("NIFTY", 24000.0),
+                                                                                          ("NIFTY", 23900.0)]
+    first = list(raw.conns[0].tokens)
+    engine._plan_raw_capture(raw, DAY)                                   # a restart in the session: the same set
+    assert raw.conns[0].tokens == first
+    spot, value = engine._previous_session(raw.universe, DAY)
+    assert spot["NIFTY"] == 24010 and value == {"AAA": 110 * 1000, "BBB": 120 * 5000}   # BBB ranks first
+    spot, value = engine._previous_session(raw.universe, NEXT)          # the next morning reads that day's close
+    assert spot["NIFTY"] == 23790 and value["AAA"] == 110 * 9e9
 
 
 def test_the_pool_through_the_real_kite_port_subscribes_full_mode_and_counts_only_held_tokens(tmp_path):
@@ -549,7 +660,7 @@ def test_the_pool_through_the_real_kite_port_subscribes_full_mode_and_counts_onl
                      port_factory=lambda: KiteTickerAdapter(credentials=lambda: ("k", "t"), mode="full",
                                                             ticker_factory=FakeKT))
     uni = ins.intended_universe(_universe(), DAY)
-    raw.set_plan(DAY, uni, ins.plan(uni, set(), 1, 3))
+    raw.set_plan(DAY, uni, ins.plan(uni, set(), 1, 3, RULES))
     raw.step(clock(), "connected", set())
     kt = FakeKT.instances[-1]
     assert kt.args[2] == {"reconnect": False}

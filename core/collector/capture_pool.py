@@ -95,6 +95,8 @@ class RawCapture:
         self.conns: List[_Conn] = []
         self.universe: List[Instrument] = []
         self.planned = 0
+        self.tier_map: Optional[Dict[str, List[int]]] = None
+        self.planned_tokens: Set[int] = set()
         self.plan_day: Optional[str] = None
         self.plan_note = "no plan yet"
         self.main_state = "idle"
@@ -113,17 +115,21 @@ class RawCapture:
 
     # -- the plan ----------------------------------------------------------------------------------------------------
     def set_plan(self, day: date, universe: Sequence[Instrument], lists: Sequence[Sequence[Instrument]],
-                 note: str = "") -> None:
-        """Install the day's intended universe and per-connection lists. A running pool restarts on the new lists."""
+                 note: str = "", tier_map: Optional[Dict[str, List[int]]] = None) -> None:
+        """Install the day's intended universe and per-connection lists (and ``tier_map``, tier -> candidate tokens in
+        plan order, for the coverage record). A running pool restarts on the new lists."""
         self.stop_pool()
         self.universe = list(universe)
         lists = [list(x) for x in lists][: self.extra_connections]
         self.conns = [_Conn(n + 1, [i.token for i in rows]) for n, rows in enumerate(lists) if rows]
         self.planned = sum(len(c.tokens) for c in self.conns)
+        self.tier_map = None if tier_map is None else {k: list(v) for k, v in tier_map.items()}
+        self.planned_tokens = {t for c in self.conns for t in c.tokens}
         self.plan_day = day.isoformat()
         self.plan_note = note or f"{self.planned:,} contracts on {len(self.conns)} extra connection(s)"
+        tiers = {k: sum(t in self.planned_tokens for t in v) for k, v in (self.tier_map or {}).items()}
         _emit("raw_capture_planned", day=self.plan_day, intended=len(self.universe), planned=self.planned,
-              connections=len(self.conns))
+              connections=len(self.conns), tiers=tiers)
 
     # -- writing: every connection's packets -> (bounded queue) -> the raw spool ----------------------------------------
     def record(self, batches: Sequence, conn: int = 0) -> None:
@@ -336,7 +342,8 @@ class RawCapture:
         day = datetime.fromtimestamp(now, IST).date()
         with self._hlock:
             received = set(self.health.last_recv) if self.health.day == day.isoformat() else set()
-        return coverage(self.universe, self.subscribed(), received, day, self.planned,
+        return coverage(self.universe, self.subscribed(), received, day, self.planned, tier_map=self.tier_map,
+                        planned_tokens=self.planned_tokens,
                         limits={"per_connection": self.per_connection, "extra_connections": self.extra_connections,
                                 "kite_per_connection": 3000, "kite_connections_per_key": 3,
                                 "source": "https://kite.trade/docs/connect/v3/websocket/ (retrieved 2026-11-11)"})
