@@ -194,14 +194,16 @@ def _watch_stamp(watch) -> str | None:
     return hashlib.sha1(json.dumps(kept, sort_keys=True, default=str).encode()).hexdigest()[:12]
 
 
-async def watch_inputs(live_read, store, now: datetime) -> dict:
+async def watch_inputs(live_read, store, now: datetime, scanner=None) -> dict:
     """T-3287: the Watch band's inputs: the index levels of the session in hand (else the next one) as the options lane
-    reads them, and the watchlist-live answer (``live_read``: the premarket router's shared read, one answer for every tab)."""
+    reads them, and the watchlist-live answer (``live_read``: the premarket router's shared read, one answer for every tab).
+    Owner 12 Nov 2026: ``scanner`` = the Next up scanner's view (IdeasService.next_up.view, in memory), the Desk's line."""
     from ideas.ideas.option_lane.live import previous_levels
     day, off = watch_day(now)
     levels = await asyncio.to_thread(previous_levels, store, day, desk_view.WATCH_ROOTS)
     return {"levels": levels, "session": day.isoformat(), "off_session": off,
-            "live": await live_read() if live_read is not None else None}
+            "live": await live_read() if live_read is not None else None,
+            "scanner": scanner() if scanner is not None else None}
 
 
 def watch_day(now: datetime):

@@ -97,6 +97,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'DeployImages.ps1')
 . (Join-Path $PSScriptRoot 'DeployEvidence.ps1')   # T-1487/T-1488: the in-session lane rule and the deploy record
 . (Join-Path $PSScriptRoot 'DesiredStack.ps1')     # T-2442: Get-MmMissingImages, the one image pre-flight
+. (Join-Path $PSScriptRoot 'ReleaseSteps.ps1')     # owner 12 Nov 2026: Test-MmReleaseFast (RELEASE_FAST_UNTIL)
 $LocalData = Join-Path $PSScriptRoot '..\..\local-data'
 $DeployLane = 'run-docker'; $DeployEvidence = ''
 if ($DryRun) {
@@ -574,13 +575,20 @@ try {
                     # T-1201: several role images share one recipe (ideas/broker/trades/market-data; jobs). Build
                     # one of each recipe first so the full build reuses the layers instead of running the same pip install
                     # twice in parallel (22 Oct 02:40: the duplicate jobs build failed to reach PyPI while collector built).
+                    # Owner, 12 Nov 2026 (release speed): web (its own recipe, the longest build: next build ~75 s) builds
+                    # in that first pass beside them instead of after it, and the second pass builds only what is left
                     $firstOfRecipe = @(@('ideas', 'jobs') | Where-Object { $_ -in $buildServices })
+                    $firstPass = @()
                     if ($Service.Count -eq 0 -and $firstOfRecipe.Count -gt 0) {
-                        & docker @dockerArgs build @firstOfRecipe
+                        $firstPass = @($firstOfRecipe + @(@('web') | Where-Object { $_ -in $buildServices }))
+                        & docker @dockerArgs build @firstPass
                         if ($LASTEXITCODE -ne 0) { throw 'docker compose build failed' }
                     }
-                    & docker @dockerArgs @buildProfile build @buildServices
-                    if ($LASTEXITCODE -ne 0) { throw 'docker compose build failed' }
+                    $rest = @($buildServices | Where-Object { $_ -notin $firstPass })
+                    if ($rest.Count -gt 0 -or -not $firstPass) {
+                        & docker @dockerArgs @buildProfile build @rest
+                        if ($LASTEXITCODE -ne 0) { throw 'docker compose build failed' }
+                    }
                     if ($Stack -eq 'prod') { Save-MmShaTags -Services $buildServices -Sha8 $sha8 -Tag $env:MARKETMIND_IMAGE_TAG }
                 }
             }
@@ -682,11 +690,24 @@ try {
             } else {
                 $reusedFeed = $false
                 if ($Stack -eq 'prod' -and $ReuseImages) { $reusedFeed = Restore-MmShaImages -Services $FeedServices -Sha8 $sha8 -Tag $env:MARKETMIND_IMAGE_TAG }
+                # owner, 12 Nov 2026 (deploy\ops.conf RELEASE_FAST_UNTIL, through 2 Dec): the collector's fingerprint (its
+                # build context and recipe); while the switch holds, a running commit with the same fingerprint lends its
+                # image (no build), so compose keeps the running collector
+                $feedInputs = if ($Stack -eq 'prod') { Get-MmFeedInputs -ContextDir (Join-Path $contextRoot 'feed') -ComposeFile (Join-Path $PSScriptRoot 'compose.feed.yaml') } else { '' }
+                if (-not $reusedFeed -and $Stack -eq 'prod' -and $ReuseImages -and $feedInputs) {
+                    $fast = Test-MmReleaseFast
+                    if ($fast.On) {
+                        $runsC = @((Get-MmDesiredMap -LocalData $LocalData -Services $FeedServices -Record collector)[$FeedServices[0]])
+                        $from = Restore-MmUnchangedFeedImage -LocalData $LocalData -Sha8 $sha8 -Inputs $feedInputs -Candidates $runsC -Tag $env:MARKETMIND_IMAGE_TAG
+                        if ($from) { $reusedFeed = $true; Write-Host "$($fast.Line)`nT-2123: the collector's build context is unchanged since $from; its image reused (no build)." -ForegroundColor Cyan }
+                    }
+                }
                 if (-not $reusedFeed) {
                     & docker @dockerArgs build @FeedServices
                     if ($LASTEXITCODE -ne 0) { throw 'docker compose build of the collector failed' }
                     if ($Stack -eq 'prod') { Save-MmShaTags -Services $FeedServices -Sha8 $sha8 -Tag $env:MARKETMIND_IMAGE_TAG }
                 }
+                if ($Stack -eq 'prod') { Save-MmFeedInputs -LocalData $LocalData -Sha8 $sha8 -Inputs $feedInputs }
                 $dockerArgs += @('up', '--detach', '--no-build')
             }
             # cutover (once): the old collector container (old name, either project) goes only here, off-market: a

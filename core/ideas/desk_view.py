@@ -45,6 +45,7 @@ _LANE_WORD = {"items": ("Watch", WATCH), "blocked": ("Blocked", WATCH), "hard_to
 ALERT_TIERS = ("critical", "action")   # an unseen alert of these tiers is act now
 INFO_ALERTS_MAX = 10                   # seen / info alerts shown (newest first); the rest stay in the alert history
 WHY_MAX = 140                          # one short line behind the ?
+NEXT_UP_SHOWN = 3                      # names on the one Next up line (owner 12 Nov 2026)
 
 _TICKET = re.compile(r"\s*\(?\b[TR]-\d+\b\)?")
 _CODE = re.compile(r"\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b")
@@ -315,6 +316,23 @@ def _watch(watch: dict | None) -> list[dict]:
     return rows
 
 
+def scanner_line(view: Any) -> dict | None:
+    """Owner 12 Nov 2026: the scanner's shortlist as ONE compact line, "Next up: X CE 2.1% from level · Y PE at level",
+    with the scanner's own count of scanned names and the close it scanned (the page adds the age). None before the
+    first scan. The scanner never alerts: this is a display line only (ideas/ideas/next_up.py)."""
+    if not isinstance(view, dict) or not view.get("at"):
+        return None
+    names = []
+    for pick in (view.get("shortlist") or [])[:NEXT_UP_SHOWN]:
+        distance = _num(pick.get("distance_pct")) if isinstance(pick, dict) else None
+        if distance is None or not pick.get("symbol") or pick.get("side") not in ("CE", "PE"):
+            continue
+        where = "at level" if distance <= 0 else f"{distance:.1f}% from level"
+        names.append(f"{pick['symbol']} {pick['side']} {where}")
+    text = "Next up: " + (" · ".join(names) if names else "nothing near its level yet")
+    return {"text": text, "scanned": int(_num(view.get("scanned")) or 0), "at": view["at"]}
+
+
 def provisional_pick_row(symbol: str, live: dict, nxt: dict) -> dict:
     """Owner 11 Nov 2026: one pick of the provisional next-session list (built in session to about 15:10), for a buy before
     the close held overnight: CE / PE and its level, the grade, the day's move, the owner's hold rule, and the overnight
@@ -388,10 +406,11 @@ def build(result: dict | None, meta: dict | None = None, error: str | None = Non
     inputs (``watch``, T-3287). Owner 10 Nov 2026: no index line (the header ticker has NIFTY and BANK NIFTY)."""
     from ideas import desk_view_facts, desk_view_kpis
     watching, p_watch = _part(_watch, watch)
+    scanner = scanner_line(watch.get("scanner")) if isinstance(watch, dict) else None
     if result is None:
         reason = plain(error or "the ideas service did not answer", WHY_MAX)
         parts = {name: {"state": "error", "reason": reason} for name in ("ideas", "positions", "alerts")}
-        return _body(rank(watching), {**parts, "watch": p_watch}, None, meta, [])
+        return _body(rank(watching), {**parts, "watch": p_watch}, None, meta, [], scanner)
     ideas, p_ideas = _part(_ideas, result)
     positions, p_pos = _part(_positions, result)
     listed = {r["idea_id"] for r in ideas if r.get("idea_id")}
@@ -403,14 +422,15 @@ def build(result: dict | None, meta: dict | None = None, error: str | None = Non
            "as_of": result.get("as_of")}
     rows = rank([*ideas, *positions, *alerts, *watching])
     return _body(rows, {"ideas": p_ideas, "positions": p_pos, "alerts": p_alerts, "watch": p_watch},
-                 day, meta, desk_view_kpis.kpis(result, rows))
+                 day, meta, desk_view_kpis.kpis(result, rows), scanner)
 
 
-def _body(rows: list[dict], parts: dict, day: dict | None, meta: dict | None, kpis: list[dict]) -> dict:
+def _body(rows: list[dict], parts: dict, day: dict | None, meta: dict | None, kpis: list[dict],
+          scanner: dict | None = None) -> dict:
     for row in rows:
         row.pop("idea_id", None)
     # no row counts here: the page counts the rows it is served (a stripped read must not count the owner's positions)
-    core = {"rows": rows, "parts": parts, "day": day, "kpis": kpis}
+    core = {"rows": rows, "parts": parts, "day": day, "kpis": kpis, "scanner": scanner}
     version = hashlib.sha1(json.dumps(core, sort_keys=True, default=str).encode()).hexdigest()[:16]
     return {"view": "desk", **core, "version": version,
             "source": {"monitor_version": (meta or {}).get("version"), "monitor_built_at": (meta or {}).get("built_at")},

@@ -69,6 +69,11 @@ def settings(params: dict) -> dict:
     if not isinstance(roots, list) or not all(isinstance(r, str) and r.strip() for r in roots):
         raise LaneConfigError("option_lane index_roots: a list of option roots")
     out["index_roots"] = tuple(dict.fromkeys(r.strip().upper() for r in roots))
+    # owner 12 Nov 2026 (experimental): the scanner's Next up shortlist rows join the watched rows; absent = off
+    feed = block.get("scanner_feed", False)
+    if not isinstance(feed, bool):
+        raise LaneConfigError("option_lane scanner_feed: true or false")
+    out["scanner_feed"] = feed
     return out
 
 

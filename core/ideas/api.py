@@ -395,7 +395,8 @@ def create_app(
     app.include_router(build_desk_view_router(ideas_router.monitor_snapshot, getattr(idea_store, "change_bus", None),
                                               indices=lambda: getattr(market, "last_indices", None),
                                               watch=lambda: watch_inputs(watch_live.get("read"), idea_store,
-                                                                         datetime.now(timezone.utc)),
+                                                                         datetime.now(timezone.utc),
+                                                                         ideas_service.next_up.view),
                                               detail=lambda event_id: desk_detail_reader(ideas_router, event_id)))
     from ideas.signal_router import build_router as build_signal_router  # R-084 signal engine gateway
     app.include_router(signal_gateway := build_signal_router(config, ideas_service, idea_store))

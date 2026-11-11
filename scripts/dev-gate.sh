@@ -49,7 +49,7 @@ arch_rec="$(mktemp /tmp/arch-docs.XXXXXX)"
 "$MIA_PY" "$WORK/src/scripts/arch_docs_check.py" record --repo "$REPO" --commit "$sha" --out "$arch_rec" \
   || { echo "[FAIL] architecture docs record"; failed+=("architecture docs record"); }
 # T-2312: the tree's guards run once (the release gate of the same tree and branch record already ran them)
-guards_key="$("${G[@]}" rev-parse "$sha^{tree}")-$( { [ -s "$arch_rec" ] && sha256sum "$arch_rec" || echo none; } | cut -c1-16)"
+guards_key="$(source "$WORK/src/scripts/heavy-run.sh" && heavy_guards_key "$("${G[@]}" rev-parse "$sha^{tree}")" "$arch_rec")"
 if GUARDS_TREE_KEY="$guards_key" MM_ARCH_DIFF="$arch_rec" MIA_PY="$MIA_PY" bash "$WORK/src/scripts/guards.sh" "$WORK/src" "${sha:0:8}" >"$guards_log" 2>&1; then
   echo "[PASS] architecture lane — $(grep -E '^\[PASS\] guards' "$guards_log" | sed 's/^\[PASS\] guards — //')"
 else echo "[FAIL] architecture lane"; tail -60 "$guards_log"; failed+=("architecture lane"); fi
