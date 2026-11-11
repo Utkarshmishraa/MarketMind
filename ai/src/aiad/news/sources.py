@@ -17,21 +17,26 @@ def google_rss_url(query: str, hl: str, gl: str, ceid: str) -> str:
     return f"https://news.google.com/rss/search?q={encoded}&hl={hl}&gl={gl}&ceid={ceid}"
 
 
-# Direct RSS feeds from major Indian financial news publishers (India-first coverage)
+# Direct RSS feeds from major Indian financial news publishers (India-first coverage).
+# T-3108 (checked 12 Nov 2026 ~01:45 IST from the dev machine, a plain RSS reader, no bypass of any refusal):
+# - Economic Times: the old .../rss.cms section URLs answer an HTML page (no feed). The URLs below are the ones ET lists
+#   on https://economictimes.indiatimes.com/rss.cms (Markets, Stocks, Economy; 50 items each, valid XML). That page:
+#   "ET grants you permission to only access and make personal use of its RSS feeds"; MarketMind is the owner's
+#   personal decision support (no public distribution, owner 30 Oct), each story links back to ET.
+# - Moneycontrol (www.moneycontrol.com) and Zee Business (zeebiz.com): HTTP 403 to the feed AND to robots.txt for a
+#   plain reader: a refusal, so they are not read (no other user agent, no proxy).
+# - Financial Express: https://www.financialexpress.com/feed/ answers 410 Gone and the section .../feed/ URLs an HTML
+#   page that is not XML: FE no longer publishes RSS, so it is not read.
 INDIAN_DIRECT_RSS: list[dict] = [
-    {"id": "et-markets",     "name": "Economic Times Markets",     "url": "https://economictimes.indiatimes.com/markets/rss.cms",                       "region": "IN"},
-    {"id": "et-stocks",      "name": "Economic Times Stocks",      "url": "https://economictimes.indiatimes.com/markets/stocks/rss.cms",                 "region": "IN"},
-    {"id": "et-biz",         "name": "Economic Times Business",    "url": "https://economictimes.indiatimes.com/news/economy/rss.cms",                   "region": "IN"},
-    {"id": "mc-markets",     "name": "Moneycontrol Markets",       "url": "https://www.moneycontrol.com/rss/marketsnews.xml",                           "region": "IN"},
-    {"id": "mc-biz",         "name": "Moneycontrol Business",      "url": "https://www.moneycontrol.com/rss/business.xml",                              "region": "IN"},
+    {"id": "et-markets",     "name": "Economic Times Markets",     "url": "https://economictimes.indiatimes.com/markets/rssfeeds/1977021501.cms",      "region": "IN"},
+    {"id": "et-stocks",      "name": "Economic Times Stocks",      "url": "https://economictimes.indiatimes.com/markets/stocks/rssfeeds/2146842.cms",  "region": "IN"},
+    {"id": "et-biz",         "name": "Economic Times Business",    "url": "https://economictimes.indiatimes.com/news/economy/rssfeeds/1373380680.cms", "region": "IN"},
     {"id": "bs-markets",     "name": "Business Standard Markets",  "url": "https://www.business-standard.com/rss/markets-106.rss",                      "region": "IN"},
     {"id": "bs-companies",   "name": "Business Standard Companies","url": "https://www.business-standard.com/rss/companies-101.rss",                    "region": "IN"},
     {"id": "mint-markets",   "name": "Mint Markets",               "url": "https://www.livemint.com/rss/markets",                                       "region": "IN"},
     {"id": "mint-companies", "name": "Mint Companies",             "url": "https://www.livemint.com/rss/companies",                                     "region": "IN"},
-    {"id": "fe-markets",     "name": "Financial Express Markets",  "url": "https://www.financialexpress.com/market/feed/",                              "region": "IN"},
     {"id": "bl-markets",     "name": "Business Line Markets",      "url": "https://www.thehindubusinessline.com/markets/feeder/default.rss",             "region": "IN"},
     {"id": "bl-stocks",      "name": "Business Line Stocks",       "url": "https://www.thehindubusinessline.com/markets/stock-markets/feeder/default.rss","region": "IN"},
-    {"id": "zeebiz-market",  "name": "Zee Business Markets",       "url": "https://zeebiz.com/markets/rss",                                            "region": "IN"},
     {"id": "ndtv-profit",    "name": "NDTV Profit",                "url": "https://feeds.feedburner.com/ndtvprofit-latest",                             "region": "IN"},
 ]
 
