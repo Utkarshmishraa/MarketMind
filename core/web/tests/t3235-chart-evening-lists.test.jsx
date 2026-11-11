@@ -134,7 +134,8 @@ describe('T-3235 Charts rail: the next session\'s lists and the research rules f
     const order = [...html.matchAll(/<section[^>]*data-rail="([\w-]+)"/g)].map(m => m[1]);
     expect(order.indexOf(PROVISIONAL_ID)).toBe(order.indexOf('manual-watch') + 1);
     expect(order.indexOf(TONIGHT_ID)).toBe(order.indexOf(PROVISIONAL_ID) + 1);
-    expect(order.indexOf(RESEARCH_FIRED_ID)).toBe(order.indexOf(TONIGHT_ID) + 1);
+    expect(order.indexOf(SHORTLIST_ID)).toBe(order.indexOf(TONIGHT_ID) + 1);
+    expect(order.indexOf(RESEARCH_FIRED_ID)).toBe(order.indexOf(SHORTLIST_ID) + 1);
     const part = id => html.split(`data-rail="${id}"`)[1].split('</section>')[0];
     expect(part(TONIGHT_ID)).toContain('data-open="true"');
     expect(part(TONIGHT_ID)).toContain('INFY · PE');

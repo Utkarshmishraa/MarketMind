@@ -225,7 +225,7 @@
 .ui-detail { display: flex; flex-direction: column; gap: var(--gap); min-width: 0; }
 .ui-detail-why { margin: 0; font-size: var(--f14); line-height: 18px; color: var(--text); }
 .ui-detail-table { width: 100%; border-collapse: collapse; font-size: var(--f12); line-height: 16px; font-variant-numeric: tabular-nums; }
-.ui-detail-table th, .ui-detail-table td { padding: 3px 6px; border-top: 1px solid var(--line); text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+.ui-detail-table th, .ui-detail-table td { padding: 3px 6px; border-top: 1px solid var(--line); text-align: left; vertical-align: top; overflow-wrap: break-word; }
 .ui-detail-table th { color: var(--muted); font-weight: 400; width: 38%; }
 .ui-detail-table thead th { width: auto; border-top: 0; }
 
