@@ -142,14 +142,19 @@ heavy__say() {   # print a waiting line at most once a minute
 }
 
 heavy_work_why() {   # -> 0 + one reason while a test run must not start (see the header), else 1
-  local f at now max why floor free
+  local f at now max why floor free bt_floor
   f="${MM_HEAVY_WORK_FILE:-$(heavy__conf HEAVY_WORK_FILE "")}"
   if [ -n "$f" ] && [ -f "$f" ] && grep -q '"backtest": *true' "$f" 2>/dev/null; then
     at="$(sed -n 's/.*"at_epoch": *\([0-9][0-9]*\).*/\1/p' "$f" | head -1)"; now="$(date +%s)"
     max=$(( 60 * $(heavy__conf HOLD_MAX_MIN 15) ))
     if [ -n "$at" ] && [ $(( now - at )) -le "$max" ]; then
-      why="$(sed -n 's/.*"why": *"\([^"]*\)".*/\1/p' "$f" | head -1)"
-      echo "a backtest is running in the jobs container (${why:-backtest}); test runs wait until it ends"; return 0
+      # owner 12 Nov: a backtest alone no longer holds test runs; it holds them only while the VM is also short of
+      # memory (below VM_FREE_HOLD_WITH_BACKTEST_MB): the jobs container is capped (4608m, 2 workers) so both fit
+      bt_floor="$(heavy__conf VM_FREE_HOLD_WITH_BACKTEST_MB 0)"; free="$(heavy__avail_mb)"
+      if [ "${bt_floor:-0}" -gt 0 ] 2>/dev/null && [ -n "$free" ] && [ "$free" -lt "$bt_floor" ]; then
+        why="$(sed -n 's/.*"why": *"\([^"]*\)".*/\1/p' "$f" | head -1)"
+        echo "a backtest is running (${why:-backtest}) and the WSL VM has ${free} MB free, below VM_FREE_HOLD_WITH_BACKTEST_MB ${bt_floor} MB; test runs wait"; return 0
+      fi
     fi
   fi
   floor="$(heavy__conf VM_FREE_HOLD_MB 0)"; free="$(heavy__avail_mb)"
