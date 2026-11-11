@@ -398,6 +398,7 @@ def create_app(
                                                                          datetime.now(timezone.utc),
                                                                          ideas_service.next_up.view),
                                               detail=lambda event_id: desk_detail_reader(ideas_router, event_id)))
+    from ideas.ideas.next_up import build_router as build_next_up_router; app.include_router(build_next_up_router(ideas_service.next_up.view))   # owner 12 Nov 2026: the Charts Next up rows
     from ideas.signal_router import build_router as build_signal_router  # R-084 signal engine gateway
     app.include_router(signal_gateway := build_signal_router(config, ideas_service, idea_store))
     from ideas.desk_day import build_router as build_desk_day_router; app.include_router(build_desk_day_router(idea_store))   # 8 Oct user decisions: new-idea sound policy, ranked shortlist, NSE calendar

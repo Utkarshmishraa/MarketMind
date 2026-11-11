@@ -22,9 +22,9 @@ describe('the provisional next-session list on the Dashboard', () => {
     const next = nextSetups(PROVISIONAL);
     expect(next.heading).toBe('Provisional · for tomorrow · built 15:10: 2 picks');
     expect(next.provisional).toBe(true);
-    expect(next.first).toEqual([
-      {symbol: 'MOVER', text: 'CE above 104.00 · On paper · Up 4.0 % today so far · Your hold rule: monthly option 2-3 days.'},
-      {symbol: 'NIFTY', text: 'PE below 23,950.00 · Not tested · Down 0.8 % today so far · Your hold rule: NIFTY weekly at most 2 days, monthly option 2-3 days.'}]);
+    expect(next.first.map(p => [p.symbol, p.levels, p.extra])).toEqual([
+      ['MOVER', 'CE above 104.00', 'On paper · Up 4.0 % today so far · Your hold rule: monthly option 2-3 days.'],
+      ['NIFTY', 'PE below 23,950.00', 'Not tested · Down 0.8 % today so far · Your hold rule: NIFTY weekly at most 2 days, monthly option 2-3 days.']]);
     expect(next.overnight).toMatch(/gap either way/);
   });
 
@@ -34,7 +34,7 @@ describe('the provisional next-session list on the Dashboard', () => {
     const next = nextSetups(final);
     expect(next.provisional).toBe(false);
     expect(next.changes).toBe('Since the 15:10 list: added NEW. dropped MOVER.');
-    expect(next.first[0].text).toBe('CE above 104.00');   // the extra words belong to the in-session list
+    expect([next.first[0].levels, next.first[0].extra]).toEqual(['CE above 104.00', '']);   // the extra words belong to the in-session list
     const view = watchlistView(final);
     expect(view.changes).toBe('Since the 15:10 list: added NEW. dropped MOVER.');
   });

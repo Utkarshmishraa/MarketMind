@@ -414,8 +414,17 @@ class NextUpScanner:
                 "scanned": len(self.readings), "universe": len(self.day.names) if self.day else 0,
                 "regime": self.regime, "error": self.error,
                 "shortlist": [{"symbol": p.symbol, "side": p.side, "level": p.level, "level_kind": p.level_kind,
-                               "distance_pct": p.distance_pct, "score": p.score, "why": list(p.reasons)}
+                               "distance_pct": p.distance_pct, "score": p.score, "why": list(p.reasons), **self._facts(p.symbol)}
                               for p in self.picks]}
+
+    def _facts(self, symbol: str) -> dict:
+        """Owner 12 Nov 2026 (the Charts rows): the name's close at its newest candle, the previous session's close, the
+        change between them, that candle's close time and its sector (industry), from what the scan already holds."""
+        r = self.readings.get(symbol)
+        prev = (self.day.prev.get(symbol) if self.day else None) or (None, None, None)
+        return {"close": r.close if r else None, "close_at": r.at.isoformat() if r else None,
+                "previous_close": prev[2], "change_pct": None if r is None or r.change_pct is None else round(r.change_pct, 2),
+                "sector": (self.day.sector.get(symbol) if self.day else None) or None}
 
     def lane_rows(self, session: date) -> list[watch.Row]:
         """The shortlist as lane rows (option_lane.scanner_feed): each name's level on its side, judged by the lane
@@ -424,3 +433,18 @@ class NextUpScanner:
             return []
         return [watch.Row(p.symbol, self.day.names[p.symbol], p.side, watch.INDEX_FAMILY[p.side], p.level,
                           "Not graded", watch.SCANNER) for p in self.picks if p.symbol in self.day.names]
+
+
+def build_router(view):
+    """GET /api/ideas/next-up (owner 12 Nov 2026: the Charts "Next up" rows): the scanner's shortlist from memory, or
+    state NONE before the process's first scan (off-market). RESEARCH, display only: the scanner never alerts."""
+    from fastapi import APIRouter
+    router = APIRouter()
+
+    @router.get("/api/ideas/next-up")
+    def next_up_read() -> dict:
+        body = view()
+        if body is None:
+            return {"state": "NONE", "label": "RESEARCH", "shortlist": [], "note": "Scans the 5-minute closes of a trading session"}
+        return {"state": "READY", "label": "RESEARCH", **body}
+    return router

@@ -10,10 +10,11 @@ import {titleOpensDrawer} from '../components/ui/CardGrid';
 const css = readFileSync(fileURLToPath(new URL('../lib/ui-core/ui.css', import.meta.url)), 'utf8');
 
 describe('card title and its drawer', () => {
-  it('opens a drawer only for a card with a detail view or a "more" part', () => {
+  // owner 12 Nov 2026: a "more" part opens in place, so a popup of it only repeated the card
+  it('opens a popup only for a card with a detail view, never for a "more" part alone', () => {
     expect(titleOpensDrawer({})).toBe(false);
     expect(titleOpensDrawer({detail: 'Basis and history'})).toBe(true);
-    expect(titleOpensDrawer({full: 'Extra rows'})).toBe(true);
+    expect(titleOpensDrawer({full: 'Extra rows'} as never)).toBe(false);
   });
   it('marks a drawer-opening title with a chevron and keeps a plain heading without one', () => {
     expect(css).toMatch(/\.ui-card-title:not\(\[data-plain\]\)::after\s*\{[^}]*content:\s*" ›"/);

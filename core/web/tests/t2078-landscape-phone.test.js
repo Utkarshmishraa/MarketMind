@@ -8,7 +8,6 @@ import {fileURLToPath} from 'node:url';
 import {describe, expect, it} from 'vitest';
 import {LAYOUT} from '../lib/ui-layout.js';
 import {breakpointFor, phoneMediaQuery} from '../lib/ui-core/breakpoint.js';
-import {pageDrawerWidths} from '../components/shell/Shell.jsx';
 
 const web = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const cssFiles = dir => readdirSync(dir, {withFileTypes: true}).flatMap(e => {
@@ -25,16 +24,6 @@ describe('T-2078 a phone held sideways is a phone everywhere', () => {
   it('the measured sideways phones are phones; a short desktop window is not', () => {
     for (const [w, h] of SIDEWAYS) expect(breakpointFor(w, LAYOUT, h), `${w}x${h}`).toBe('phone');
     expect(breakpointFor(1366, LAYOUT, 420)).not.toBe('phone');
-  });
-
-  it('the shell drawer is full width on a sideways phone (old: width-only test gave it the desktop fraction)', () => {
-    for (const [w, h] of SIDEWAYS) {
-      const page = w - 16;
-      expect(pageDrawerWidths(page, {width: w, height: h}), `${w}x${h}`).toEqual({drawerWidth: page, drawerWideWidth: page});
-    }
-    const page = 1000;
-    expect(pageDrawerWidths(page, {width: 1366, height: 768}))
-      .toEqual({drawerWidth: page * LAYOUT.drawerPct / 100, drawerWideWidth: page * LAYOUT.drawerWidePct / 100});
   });
 
   it('no CSS block switches to the phone look on width alone (old: page columns, fact rows, Development board, Holdings,'

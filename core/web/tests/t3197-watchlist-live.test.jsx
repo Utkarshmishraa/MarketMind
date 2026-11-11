@@ -17,7 +17,7 @@ describe('the live move on a research card', () => {
   it('says the move, the word, the price with its time and the level', () => {
     const [item] = watchlistView(BLOCK, answer(LIVE)).items;
     expect(item.live.line).toBe('−1.2 % since Fri close · with the call');
-    expect(item.live.price).toBe('Price 1,747.50, at 10:20');
+    expect([item.row.price, item.row.at]).toEqual(['₹1,747.50', 'at 10:20']);   // owner 12 Nov: one price line, the pick row's
     expect(item.live.triggers).toEqual(['Level 1,749.50: crossed at 10:12']);
     const html = render(<WatchlistItems items={[item]} />);
     expect(html).toContain('−1.2 % since Fri close · with the call');
@@ -35,7 +35,6 @@ describe('the live move on a research card', () => {
   it('says so instead of a number when there is no quote', () => {
     const v = liveView({state: 'LIVE', call: 'PE, bearish', pct: null, price: null, note: 'Only a delayed quote (at 10:02), so no figure here.', word: '', triggers: []});
     expect(v.line).toBe('Only a delayed quote (at 10:02), so no figure here.');
-    expect(v.price).toBe('');
   });
   it('a pick with no side says no call, with or without a figure', () => {
     expect(liveView({...LIVE, word: 'no call'}).line).toBe('−1.2 % since Fri close · no call');
@@ -45,7 +44,6 @@ describe('the live move on a research card', () => {
   it('before the open it waits, with the last price and its session', () => {
     const v = liveView({state: 'WAITING', pct: null, note: 'Waits for Sun 8 Nov to open', word: '', price: 1459.3, at: 'Fri 6 Nov close', triggers: [{level: 1404.1, state: 'not reached yet'}]});
     expect(v.line).toBe('Waits for Sun 8 Nov to open');
-    expect(v.price).toBe('Price 1,459.30, Fri 6 Nov close');
     expect(v.triggers).toEqual(['Level 1,404.10: not reached yet']);
   });
   it('a closed list\'s result says its move against the call, with the session named', () => {

@@ -42,6 +42,8 @@ export type {SparklineProps} from './Sparkline';
 export {default as KeyValueRows} from './KeyValueRows';
 export {default as FactRows} from './FactRows';
 export {default as FactTiles} from './FactTiles';
+export {default as DetailPanel} from './DetailPanel';
+export type {DetailRow, DetailTable} from './DetailPanel';
 export type {FactTile} from './FactTiles';
 export type {FactRow} from './FactRows';
 export {default as PageHeader, Details, PageAbout} from './PageHeader';
