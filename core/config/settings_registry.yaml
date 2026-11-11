@@ -8685,6 +8685,24 @@ settings:
   enforcement_evidence: 'core/kite_limiter.py lane_for / LaneGate (a malformed block is an import error); market_data/kite.py KiteClient._send queues each Kite call in its family gate by lane; market_data/tests/test_t1976_limiter_lanes.py.'
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: data.kite_accounts
+  group: data
+  source:
+    kind: yaml
+    file: core/config/kite_limits.yaml
+    path: accounts
+  default:
+  - {id: primary, label: Account A}
+  label: Kite accounts read by this machine
+  meaning: 'The Zerodha accounts this machine reads, an id and a label each (never a key, secret or token). primary is the account the machine has always used; a second row adds another account, whose session file is the environment variable SERVER_KITE_ENV_FILE_<ID>. Each account spends its own Kite request budget (kite_limiter account=), keeps its own personal legs (trades personal_positions.account_id, position keys prefixed with a non-primary id) and brings its own WebSocket quota to the capture plan (collector.instruments.split_across_keys) (T-3311).'
+  unit: accounts
+  range: primary first; ids unique, lower-case letters, digits and _ (up to 16)
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  enforcement_evidence: 'shared/contracts/kite_session.py load_accounts (a malformed block, or any field other than id and label, is an import error); core/trades/tests/test_t3311_second_kite_account.py.'
+  decided_by: USER
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change. A second account also needs its own Kite Connect app, its session file and a daily login (local-data/reviews/2026-11-12-second-kite-account.md).'
 - id: data.kite_history_max_days
   group: data
   source:

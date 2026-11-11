@@ -29,6 +29,7 @@ from trades.personal_config import (
     _local,
     _monotonic,
     _provenance,
+    account_of_key,
     CATEGORY,
     log,
     market_open,
@@ -120,11 +121,12 @@ class PersonalTracker(SyncMixin, LegsMixin, LevelsMixin, ViewsMixin, ClosedMixin
 
     def _save(self, conn, pos: dict, now: datetime) -> None:
         conn.execute("INSERT OR REPLACE INTO personal_positions (id, position_key, status, opened_at, first_seen,"
-                     " closed_at, updated_at, payload) VALUES (?,?,?,?,?,?,?,?)",
+                     " closed_at, updated_at, payload, account_id) VALUES (?,?,?,?,?,?,?,?,?)",
                      (pos["id"], pos["position_key"], pos["status"], pos.get("opened_at"), pos["first_seen"],
                       pos.get("closed_at"), _iso(now),
                       json.dumps(trade_advice.payload_of(pos, self.cfg.advice_table_only), sort_keys=True,
-                                 allow_nan=False)))
+                                 allow_nan=False),
+                      account_of_key(pos["position_key"])))   # T-3311: whose account the leg is
         trade_advice.record(conn, pos, _iso(now))   # T-1185: the advice, versioned apart from the fill facts
         carry_day = pos.get("carry_day") or {}
         session = carry_day.get("day")

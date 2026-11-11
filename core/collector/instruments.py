@@ -232,12 +232,36 @@ def plan(universe: Sequence[Instrument], held: Set[int], connections: int, per_c
 
 def cut(ranked: Mapping[str, Sequence[Instrument]], connections: int, per_connection: int) -> List[List[Instrument]]:
     """The tiers in TIERS order cut into at most Kite's 2 extra connections of at most 3000 each."""
-    connections = max(0, min(int(connections), KITE_CONNECTIONS_PER_KEY - 1))
+    return split_across_keys(ranked, [max(0, min(int(connections), KITE_CONNECTIONS_PER_KEY - 1))], per_connection)[0]
+
+
+def split_across_keys(ranked: Mapping[str, Sequence[Instrument]], key_connections: Sequence[int],
+                      per_connection: int) -> List[List[List[Instrument]]]:
+    """T-3311: the tiers in TIERS order spread over several API keys' WebSocket quotas, one entry per key (in the
+    order given: the primary account's key first), each a list of connection lists. ``key_connections[k]`` is the
+    connections key k may use for this plan, clamped to Kite's 3 per key; every connection is clamped to 3000
+    instruments ("Single API key can have upto 3 websocket connections", "up to 3000 instruments on a single WebSocket
+    connection": https://kite.trade/docs/connect/v3/websocket/, retrieved 2026-11-12). The best-ranked contracts fill
+    the first key, the rest continue on the next, and no contract is planned twice (an instrument a second key also
+    streamed would be stored twice)."""
     per_connection = max(0, min(int(per_connection), 3000))
-    todo = [i for t in TIERS for i in ranked.get(t, ())]
-    chosen = todo[:connections * per_connection]
-    return [chosen[n * per_connection:(n + 1) * per_connection] for n in range(connections)
-            if chosen[n * per_connection:(n + 1) * per_connection]]
+    todo, seen = [], set()
+    for i in (i for t in TIERS for i in ranked.get(t, ())):
+        if i.token not in seen:
+            seen.add(i.token)
+            todo.append(i)
+    out: List[List[List[Instrument]]] = []
+    at = 0
+    for connections in key_connections:
+        lists: List[List[Instrument]] = []
+        for _ in range(max(0, min(int(connections), KITE_CONNECTIONS_PER_KEY))):
+            chunk = todo[at:at + per_connection]
+            if not chunk:
+                break
+            lists.append(chunk)
+            at += len(chunk)
+        out.append(lists)
+    return out
 
 
 def tier_tokens(ranked: Mapping[str, Sequence[Instrument]]) -> Dict[str, List[int]]:

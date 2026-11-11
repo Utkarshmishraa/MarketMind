@@ -13,6 +13,7 @@ from datetime import date, datetime, time, timedelta
 from hashlib import sha256
 from pathlib import Path
 from shared.contracts.kite_names import index_spot_name
+from shared.contracts.kite_session import PRIMARY_ACCOUNT
 from shared.contracts.session_date import IST
 from trades import account_reads, fills_basis, plan_restart, signal_levels, stop_read, target_extension
 from trades.personal_rules import _num, _parse
@@ -402,7 +403,18 @@ def add_price(fill_list: list[dict] | None, side: str | None, added: float) -> f
 
 
 def position_key(row: dict) -> str:
-    return f"{row.get('exchange')}|{row.get('tradingsymbol')}|{row.get('product')}"
+    """One position per (account, contract, product). T-3311: the primary account keeps the key it always had
+    (exchange|symbol|product), so stored rows and ids are unchanged; another account's row (``account_id`` set by its
+    read) is prefixed with its id, so two accounts holding the same contract are two positions, never one mixed one."""
+    key = f"{row.get('exchange')}|{row.get('tradingsymbol')}|{row.get('product')}"
+    account = row.get("account_id")
+    return key if not account or account == PRIMARY_ACCOUNT else f"{account}|{key}"
+
+
+def account_of_key(key: str) -> str:
+    """The account a position key belongs to (T-3311): a three-part key is the primary account's."""
+    parts = str(key).split("|")
+    return parts[0] if len(parts) == 4 else PRIMARY_ACCOUNT
 
 
 def stable_id(key: str, opened_day: str) -> str:
