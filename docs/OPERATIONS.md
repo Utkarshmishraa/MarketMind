@@ -827,6 +827,38 @@ settings-registry entries; delete `tests/ops/test_t1665_memory_guard.py`, `core/
 this section and the COMMANDS.md block. Until then `DEV_MEMORY_GUARD=0` turns all three off (a held state is lifted on
 the next watchdog run).
 
+## Memory budget of the WSL VM (owner, 11 Nov 2026)
+
+Owner: "make the heavy processes lighter going forward so they do not break our system at run time". At 23:30 on 11 Nov
+the Docker engine answered 500s and had to be restarted: the jobs container sat at its 6 GB limit running a backtest
+with about 10 workers, the VM had about 1 GB free and 3 of 4 GB swap in use, and agents ran full Vitest and Playwright
+copies in `/dev/shm` (RAM) at the same time. One VM holds everything: `%USERPROFILE%\.wslconfig` memory=12GB (about
+11.7 GB visible), swap 4 GB; Docker and every Ubuntu test run share it.
+
+| Container | Limit (compose) | Measured peak, MB (watchdog `memory.jsonl`, 28 Oct - 11 Nov, hourly) |
+|---|---|---|
+| ideas | 4g | 1759 (2708 before T-1417) |
+| broker | 1g | 679 |
+| collector | 1g | 717 |
+| market-data | 640m | 623 |
+| ai | 1g | 574 |
+| trades | 352m | 188 |
+| web | 512m | 182 |
+| **live services** | 8.5 GB of limits | **4722** |
+| jobs (backtests) | **4608m (was 6g)**, no swap, 2 workers (was 3; ~1.5 GB a worker) | at its limit during a backtest |
+| Docker engine, kernel, page cache | - | ~1024 reserved (UNCALIBRATED) |
+| test runs (gate, guards, Vitest) | - | 1536 headroom while a backtest runs; ~6 GB when none does |
+| **total** | | 4722 + 4608 + 1024 + 1536 = **11890 of 12288 MB** |
+
+The live services keep their limits (none is lowered: a session must never be starved); the budget counts their
+measured peaks. Only jobs is lowered, and it cannot overlap the tests: the shared heavy-work lock (`scripts/heavy-run.sh`
+`heavy_work_why`, `deploy/ops.conf` HEAVY_WORK_*) makes every test runner wait, then refuse with one line, while a backtest
+runs or the VM has less than VM_FREE_HOLD_MB free; the reverse, the backtest rebuild stops itself (resumable) when the VM
+has less than `core/config/backtest.yaml` `parallel.vm_free_min_mb` free. The host watchdog writes
+`local-data\docker\watchdog\heavy-work.json` every run and an incident row below VM_FREE_INCIDENT_MB (UNCALIBRATED).
+Test copies live in `/var/tmp` (disk), only the tests' temp files in `/dev/shm`. The numbers are checked by
+`tests/ops/test_memory_budget.py`; change a limit there and here together.
+
 ## Reporting baseline for hit rates (T-293)
 
 Reporting only; no rule, threshold or gate changes. `core/backtest/baseline.py` is the one place that computes and

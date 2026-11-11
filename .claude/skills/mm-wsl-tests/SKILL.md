@@ -13,7 +13,7 @@ that section first; this skill is the order of work and the traps, not a second 
    per release (`scripts/run-gate.sh`), never while building.
 2. Run from PowerShell as `wsl.exe -d Ubuntu-22.04 -u root -- ...`. Anything with a pipe, `$`, quotes or more than one
    command goes into a script file in the session scratchpad, run through `scripts/wsl-run.sh` (CRLF fix).
-3. Always `TMPDIR=/dev/shm` (or `/var/tmp` for long runs) and the venv `/opt/marketmind/mia/.venv/bin/python`.
+3. Always `TMPDIR=/dev/shm` (only the tests' small temp files) and the venv `/opt/marketmind/mia/.venv/bin/python`.
 4. Copy any result you need to a Windows path inside the same script: `/dev/shm` is lost when WSL idles.
 5. Report pass/fail counts with the exact command.
 
@@ -23,7 +23,7 @@ that section first; this skill is the order of work and the traps, not a second 
   instead of running `python -X utf8 scripts/tasks.py ...`.
 - Never run test suites or builds straight from `/mnt/d` or `/mnt/c` when several run at once: WSL reads the Windows
   drive through `wslservice`, and on 23 Oct parallel runs held the disk at 97 % (~425 MB/s) while CPUs sat half idle.
-  Copy the tree to `/dev/shm` or `/var/tmp` (tar without node_modules/.next; node_modules come from `nm_for` in
+  Copy the tree to `/var/tmp` (disk; owner 11 Nov 2026: never a copy in `/dev/shm`, it is the VM's RAM) (tar without node_modules/.next; node_modules come from `nm_for` in
   `scripts/nm-cache.sh`, never a hand link to `/opt`), run there, delete the copy after.
 - A Windows-created worktree (`.claude/worktrees/...`, Codex worktrees): WSL git cannot read its `.git` pointer.
   Pytest on plain files still works by path; anything that needs git (precheck, cleanup-check) uses the bridge in

@@ -6,7 +6,13 @@
 #
 # Library (source it):
 #   heavy_run_acquire <slots> <label>   wait (printing why) for <slots> of the HEAVY_RUN_SLOTS machine-wide slots and
-#                                       for no memory hold; the slots are held until the calling script exits. Never fails.
+#                                       for no memory hold; the slots are held until the calling script exits. Never fails,
+#                                       except for the shared heavy-work lock below: it returns 75 with one REFUSED line
+#                                       after HEAVY_WORK_WAIT_MINUTES (MM_HEAVY_NO_WAIT=1: at once), and the caller stops
+#   heavy_work_why                      owner, 11 Nov 2026 ("make the heavy processes lighter ... so they do not break our
+#                                       system at run time"): the shared heavy-work lock. 0 and one reason while the jobs
+#                                       container runs a backtest (the host watchdog's HEAVY_WORK_FILE, fresh within
+#                                       HOLD_MAX_MIN) or the WSL VM has less than VM_FREE_HOLD_MB free; else 1
 #   heavy_run_held                      0 while the guard is on and a memory hold is active (never waits): a periodic
 #                                       run that must not queue (the perf probe) skips instead
 #   heavy_pw_workers [default]          Playwright workers sized from free memory: one per PW_GB_PER_WORKER GB of
@@ -109,11 +115,41 @@ heavy__say() {   # print a waiting line at most once a minute
   if [ $((now - ${HEAVY__SAID:-0})) -ge 60 ]; then echo "[heavy-run] $HEAVY__LABEL waits: $1" >&2; HEAVY__SAID=$now; fi
 }
 
+heavy_work_why() {   # -> 0 + one reason while a test run must not start (see the header), else 1
+  local f at now max why floor free
+  f="${MM_HEAVY_WORK_FILE:-$(heavy__conf HEAVY_WORK_FILE "")}"
+  if [ -n "$f" ] && [ -f "$f" ] && grep -q '"backtest": *true' "$f" 2>/dev/null; then
+    at="$(sed -n 's/.*"at_epoch": *\([0-9][0-9]*\).*/\1/p' "$f" | head -1)"; now="$(date +%s)"
+    max=$(( 60 * $(heavy__conf HOLD_MAX_MIN 15) ))
+    if [ -n "$at" ] && [ $(( now - at )) -le "$max" ]; then
+      why="$(sed -n 's/.*"why": *"\([^"]*\)".*/\1/p' "$f" | head -1)"
+      echo "a backtest is running in the jobs container (${why:-backtest}); test runs wait until it ends"; return 0
+    fi
+  fi
+  floor="$(heavy__conf VM_FREE_HOLD_MB 0)"; free="$(heavy__avail_mb)"
+  if [ "${floor:-0}" -gt 0 ] 2>/dev/null && [ -n "$free" ] && [ "$free" -lt "$floor" ]; then
+    echo "the WSL VM has ${free} MB free, below VM_FREE_HOLD_MB ${floor} MB (deploy/ops.conf)"; return 0
+  fi
+  return 1
+}
+
 heavy_run_acquire() {
-  local want="${1:-1}" max i
+  local want="${1:-1}" max i why limit t0
   HEAVY__LABEL="${2:-heavy run}"; HEAVY__SAID=0
   heavy_run_enabled || return 0
   [ -n "${MM_HEAVY_SLOT_HELD:-}" ] && return 0
+  # owner, 11 Nov 2026: the shared heavy-work lock: no test run beside a backtest or on a VM short of memory; it waits up
+  # to HEAVY_WORK_WAIT_MINUTES (MM_HEAVY_NO_WAIT=1: not at all), then refuses with one line (75), so nothing waits all night
+  limit=$(( 60 * $(heavy__conf HEAVY_WORK_WAIT_MINUTES 30) )); [ "${MM_HEAVY_NO_WAIT:-0}" = 1 ] && limit=0
+  t0="$(date +%s)"
+  while why="$(heavy_work_why)"; do
+    if [ $(( $(date +%s) - t0 )) -ge "$limit" ]; then
+      echo "[heavy-run] REFUSED $HEAVY__LABEL: $why (waited $(( ($(date +%s) - t0) / 60 )) min, HEAVY_WORK_WAIT_MINUTES)" >&2
+      return 75
+    fi
+    heavy__say "$why"
+    sleep "$HEAVY_POLL_S"
+  done
   max="$(heavy__conf HEAVY_RUN_SLOTS 2)"
   [ "$want" -gt "$max" ] && want="$max"
   mkdir -p "$HEAVY_DIR" 2>/dev/null || { echo "[heavy-run] no lock folder $HEAVY_DIR: running without the limit" >&2; return 0; }

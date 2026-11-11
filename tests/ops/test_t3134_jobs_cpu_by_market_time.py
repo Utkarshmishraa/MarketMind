@@ -203,7 +203,7 @@ def test_the_watchdog_holds_no_copy_of_the_numbers():
 def test_compose_starts_at_the_session_value_with_memory_capped_and_no_worker_override():
     jobs = yaml.safe_load((ROOT / "deploy" / "docker" / "compose.yaml").read_text(encoding="utf-8"))["services"]["jobs"]
     assert float(jobs["cpus"]) == SESSION
-    assert jobs["mem_limit"] == "6g"
+    assert jobs["mem_limit"] == "4608m"   # owner 11 Nov 2026: the VM memory budget (tests/ops/test_memory_budget.py)
     assert "MIA_BACKTEST_WORKERS" not in jobs["environment"]
 
 
@@ -219,7 +219,8 @@ def test_the_workers_rule_fits_the_measured_memory_off_market_and_in_session(mon
     off = inc.worker_count(config, WEEKEND.astimezone(timezone.utc), cpus=int(OFF))
     in_session = inc.worker_count(config, SESSION_DAY.astimezone(timezone.utc), cpus=int(SESSION))
     assert in_session == min(off, int(SESSION) // 2) and off >= 2   # half the CPUs in session, never above off-market
-    assert off * 1536 + 1024 <= 6 * 1024        # ~1.5 GB a worker (8 Nov) plus the parent inside the 6 GB limit
+    # ~1.5 GB a worker (8 Nov) plus the parent below the rebuild's 92 % stop of the 4.5 GB limit (owner 11 Nov 2026)
+    assert off * 1536 + 1024 <= 0.92 * 4608
 
 
 def test_raising_max_workers_does_not_move_the_gate_version(tmp_path, monkeypatch):

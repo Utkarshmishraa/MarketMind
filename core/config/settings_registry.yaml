@@ -3717,6 +3717,74 @@ settings:
   decided_by: USER
   how_to_change: Changes with the date above; empty it at the same time.
   note: Text only, it switches nothing by itself.
+- id: ops.heavy_work_file
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: HEAVY_WORK_FILE
+  default: /mnt/d/MarketMind/local-data/docker/watchdog/heavy-work.json
+  label: Where test runs read whether a backtest is running
+  meaning: The host watchdog writes this file every run (is a backtest running in the jobs container, how much memory the WSL VM has free); test runners in WSL read it and wait while a backtest runs. A file older than HOLD_MAX_MIN is ignored.
+  unit: path
+  range: a WSL path
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'Owner, 11 Nov 2026: make the heavy processes lighter so they do not break the system at run time. Read only by scripts/heavy-run.sh heavy_work_why; written by deploy/docker/watchdog.py heavy_work_step.'
+- id: ops.heavy_work_wait_minutes
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: HEAVY_WORK_WAIT_MINUTES
+  default: 30
+  label: How long a test run waits for a backtest or memory
+  meaning: A gate, nightly suite, precheck, guards or targeted test run waits this many minutes for a running backtest to end or for VM memory to recover, then refuses with one line instead of waiting all night.
+  unit: minutes
+  range: 0-120
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: Development tooling; it never stops a live service.
+- id: ops.vm_free_hold_mb
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: VM_FREE_HOLD_MB
+  default: 2048
+  label: VM free memory below which test runs wait
+  meaning: Below this many MB free in the WSL VM (MemAvailable, shared by Docker and every test run) no new test run starts.
+  unit: MB
+  range: 0-6000
+  risk_class: OPERATIONS
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'UNCALIBRATED (11 Nov 2026): first value from the 23:30 incident (about 1 GB free when the Docker engine failed); the watchdog heavy-work.json series calibrates it.'
+- id: ops.vm_free_incident_mb
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: VM_FREE_INCIDENT_MB
+  default: 1024
+  label: VM free memory that raises an incident
+  meaning: Below this many MB free in the WSL VM the host watchdog writes an incident row (System > Health), with the free and total memory and whether a backtest was running.
+  unit: MB
+  range: 256-4096
+  risk_class: OPERATIONS
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'UNCALIBRATED (11 Nov 2026): the Docker engine failed with about 1 GB free; no measured series yet.'
 - id: ops.dev_board_summary_rows
   group: ops
   source:

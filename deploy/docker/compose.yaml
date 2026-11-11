@@ -773,13 +773,18 @@ services:
     # live services are idle, so 6 GB; still bounded so a runaway job cannot starve them.
     # T-1417: unchanged (never below the current value). Peak RSS: no operational_reports sample; docker stats peak 739 MiB
     # / 108% CPU after the close, 22 Oct (the 17 Oct backtest rebuild reached 3 GB).
-    mem_limit: 6g
+    # Owner, 11 Nov 2026 ("make the heavy processes lighter ... so they do not break our system at run time"; 23:30 the
+    # Docker engine failed with 500s: jobs at 6 GB with ~10 backtest workers, ~1 GB free in the 12 GB WSL VM): 4.5 GB, so
+    # the live services' measured peaks (4.7 GB, memory.jsonl 28 Oct-11 Nov), Docker's own ~1 GB and 1.5 GB of test
+    # headroom fit the VM beside it (docs/OPERATIONS.md "Memory budget", tests/ops/test_memory_budget.py). Backtest
+    # workers 2 (core/config/backtest.yaml parallel.max_workers; ~1.5 GB a worker on 10-year data, 8 Nov).
+    mem_limit: 4608m
     # Owner incident brief 10 Nov 2026: no swap for the jobs container. Docker's default (memswap unset) is as much swap
     # again as memory: on 10 Nov (a holiday) a rebuild ran 10 workers, filled the 6 GB, then thrashed through ~4 GB of
     # swap (watchdog memory.jsonl 6144/6144 MB 08:44-11:28 UTC; ~1.2 TB of disk I/O beside the live stack) and stalled at
     # 1 of 224 symbols. The rebuild now sizes its workers to this limit and stops cleanly under memory pressure
     # (backtest.core.incremental); without swap a runaway is ended by the limit, never paged for hours.
-    memswap_limit: 6g
+    memswap_limit: 4608m
     # T-3134 (owner 6 Nov): the CPU limit follows market time: deploy/ops.conf JOBS_CPUS_SESSION here, because a container
     # recreated in session must be safe; the host watchdog then sets JOBS_CPUS_OFF_MARKET with `docker update --cpus`
     # (no restart; compose does not see it as a change, so a later deploy recreates only for its own reasons).

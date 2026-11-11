@@ -30,6 +30,10 @@ workers in the 6 GB jobs container, filled it, thrashed through ~4 GB of swap (~
   beats in a row, or no symbol finished for ``stall_minutes``, stops the rebuild cleanly (its process group), the
   progress says STOPPED and why, one ``backtest_rebuild_stopped`` event; the gate cache is written only by a finished
   run (cli: cells and COMPLETE in one transaction), so a stopped run never leaves a cache marked valid.
+- owner, 11 Nov 2026 ("make the heavy processes lighter ... so they do not break our system at run time"; 23:30 the Docker
+  engine failed with about 1 GB free in the WSL VM): the rebuild also yields to the machine. The VM's free memory
+  (MemAvailable of /proc/meminfo: a container on WSL sees the VM's, which Docker and every test run share) below
+  backtest.yaml ``parallel.vm_free_min_mb`` (UNCALIBRATED) on two beats in a row stops it cleanly; the next run resumes.
 """
 from __future__ import annotations
 
@@ -280,17 +284,40 @@ def cgroup_memory_mb(cgroup_root: Path = Path("/sys/fs/cgroup")) -> tuple[float,
     return None
 
 
+def vm_available_mb(meminfo: Path = Path("/proc/meminfo")) -> float | None:
+    """MB free (MemAvailable) of the machine this process runs on; inside a Docker container on WSL that is the whole VM.
+    None when it cannot be read."""
+    try:
+        for line in Path(meminfo).read_text(encoding="utf-8").splitlines():
+            if line.startswith("MemAvailable:"):
+                return int(line.split()[1]) / 1024
+    except (OSError, ValueError, IndexError):
+        return None
+    return None
+
+
+def vm_free_floor_mb(config: dict | None = None) -> float | None:
+    """backtest.yaml parallel.vm_free_min_mb; None (no VM check) when missing or not a positive number."""
+    try:
+        value = float(((config if config is not None else read_config()).get("parallel") or {}).get("vm_free_min_mb"))
+    except (TypeError, ValueError, OSError):
+        return None
+    return value if value > 0 else None
+
+
 class RebuildWatch:
     """The rebuild's heartbeat and its memory / stall guard (see the module doc). ``beat()`` is one check (tests call it
     with a fixed clock); ``start()`` runs it every ``every_s`` on a daemon thread. Thresholds are OPERATIONS values,
     UNCALIBRATED: the first rebuild after this change measures memory and symbols per minute in its heartbeat."""
 
     def __init__(self, writer, stop, *, memory=cgroup_memory_mb, clock=lambda: datetime.now(timezone.utc),
-                 every_s: float = 30.0, stop_ratio: float = 0.92, stall_minutes: float = 30.0, log=None):
+                 every_s: float = 30.0, stop_ratio: float = 0.92, stall_minutes: float = 30.0, log=None,
+                 vm_free=vm_available_mb, vm_free_min_mb: float | None = None):
         self.writer, self.stop, self.memory, self.clock = writer, stop, memory, clock
         self.every_s, self.stop_ratio, self.stall_minutes = every_s, stop_ratio, stall_minutes
+        self.vm_free, self.vm_free_min_mb = vm_free, vm_free_min_mb
         self.log = log or _log_event
-        self.high, self.stopped, self._thread = 0, None, None
+        self.high, self.low, self.stopped, self._thread = 0, 0, None, None
 
     def beat(self) -> str | None:
         """One check. Returns the stop reason when it stopped the rebuild, else None."""
@@ -302,15 +329,22 @@ class RebuildWatch:
         fields = {"symbols_per_minute": round(self.writer.units / minutes, 2), "symbols_this_run": self.writer.units}
         if mem is not None:
             fields.update(memory_mb=round(mem[0]), memory_limit_mb=round(mem[1]))
+        free = self.vm_free() if self.vm_free_min_mb else None
+        if free is not None:
+            fields["vm_free_mb"] = round(free)
         self.writer.heartbeat(fields)
         self.log("backtest_rebuild_heartbeat", **fields)
         if not self.writer.claimed:   # still waiting for the run lock (joining another run): nothing of ours to stop
             return None
         self.high = self.high + 1 if mem is not None and mem[0] >= self.stop_ratio * mem[1] else 0
+        self.low = self.low + 1 if free is not None and free < self.vm_free_min_mb else 0
         why = None
         if self.high >= 2:
             why = (f"memory pressure: {mem[0]:.0f} of {mem[1]:.0f} MB in use (stop at {self.stop_ratio:.0%}) on two "
                    "checks in a row")
+        elif self.low >= 2:
+            why = (f"the WSL VM is short of memory: {free:.0f} MB free (stop below {self.vm_free_min_mb:g} MB) on two "
+                   "checks in a row; the live services and the tests share it")
         elif (now - self.writer.advanced_at).total_seconds() >= self.stall_minutes * 60:
             why = f"stalled: no symbol finished for {self.stall_minutes:g} min"
         if why:
@@ -438,7 +472,7 @@ def _rebuild(root, s: dict, run_args: list[str], *, stop=_stop_own_group, watch_
             writer.finish("STOPPED", "the live window opens")
             stop()   # this rebuild and its worker processes only
         threading.Timer(stop_at, _stop).start()
-    watch = RebuildWatch(writer, stop)
+    watch = RebuildWatch(writer, stop, vm_free_min_mb=vm_free_floor_mb())
     if watch_start:
         watch.start()
     from backtest.core import cli

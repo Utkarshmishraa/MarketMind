@@ -25,8 +25,10 @@ if [ "$(nice 2>/dev/null || echo 10)" -lt 10 ] && [ -z "${MM_GATE_NICED:-}" ]; t
   export MM_GATE_NICED=1; exec nice -n $(( 10 - $(nice) )) bash "$0" "$@"
 fi
 
-# --tar <archive.tar> [label]: `mm guards` hands an LF git archive made on Windows; it is unpacked into /dev/shm (RAM),
-# checked, and removed again
+# --tar <archive.tar> [label]: `mm guards` hands an LF git archive made on Windows; it is unpacked, checked, and removed
+# again. Owner, 11 Nov 2026 (the Docker engine failed with ~1 GB free in the WSL VM; /dev/shm is RAM): the copy (~110 MB)
+# goes to disk, GUARDS_SHM (default /var/tmp); only the tests' small temp files stay in RAM, GUARDS_TMP (default
+# /dev/shm; GUARDS_SHM when only that is set). Measured 11 Nov, 922 tests: copy on disk +17 % cold, temp on disk +20 %.
 # T-2628: a temp dir below scripts/heavy-run.sh's HEAVY_TMP_MIN_FREE_MB stops the run at once with one plain line (a
 # full /dev/shm made a guard test time out with no reason, T-2614); each run removes only the folders it made, also
 # when it is stopped (EXIT / INT / TERM / HUP).
@@ -34,14 +36,21 @@ HEAVY_RUN="$(dirname "${BASH_SOURCE[0]}")/heavy-run.sh"
 if [ "${1:-}" = --tar ]; then
   archive="${2:-}"; label="${3:-}"
   [ -f "$archive" ] || { echo "usage: guards.sh --tar <archive.tar> [label]   (no file '$archive')"; exit 2; }
-  space="$(source "$HEAVY_RUN" && heavy_tmp_space "${GUARDS_SHM:-/dev/shm}" guards)" \
-    || { echo "${space:-guards: no $HEAVY_RUN}"; echo "GUARDS FAILED $label: temp space"; exit 1; }
-  shm="$(mktemp -d "${GUARDS_SHM:-/dev/shm}/mm-guards.XXXXXX")" || { echo "GUARDS FAILED $label: no work dir"; exit 1; }
-  trap 'rm -rf "$shm" "$shm.tmp"' EXIT
+  # owner, 11 Nov 2026: an agent's `mm guards` takes one heavy-run slot and the shared heavy-work lock (no run beside a
+  # backtest in the jobs container or on a VM short of memory); inside a gate the gate's slot covers it
+  source "$HEAVY_RUN" && heavy_run_acquire 1 "guards ${label:-$archive}" \
+    || { echo "GUARDS REFUSED $label: the shared heavy-work lock (a backtest runs or the VM is short of memory); run again later"; exit 75; }
+  copy_base="${GUARDS_SHM:-/var/tmp}"; tmp_base="${GUARDS_TMP:-${GUARDS_SHM:-/dev/shm}}"
+  for base in "$copy_base" "$tmp_base"; do
+    space="$(source "$HEAVY_RUN" && heavy_tmp_space "$base" guards)" \
+      || { echo "${space:-guards: no $HEAVY_RUN}"; echo "GUARDS FAILED $label: temp space"; exit 1; }
+  done
+  shm="$(mktemp -d "$copy_base/mm-guards.XXXXXX")" || { echo "GUARDS FAILED $label: no work dir"; exit 1; }
+  gtmp="$(mktemp -d "$tmp_base/mm-guards-tmp.XXXXXX")" || { rm -rf "$shm"; echo "GUARDS FAILED $label: no temp dir"; exit 1; }
+  trap 'rm -rf "$shm" "$gtmp"' EXIT
   trap 'exit 130' INT; trap 'exit 143' TERM HUP
   if ! tar -x -C "$shm" -f "$archive"; then echo "GUARDS FAILED $label: cannot unpack $archive"; exit 1; fi
-  mkdir -p "$shm.tmp"
-  TMPDIR="$shm.tmp" bash "${BASH_SOURCE[0]}" "$shm" "${label:-$archive}"
+  TMPDIR="$gtmp" bash "${BASH_SOURCE[0]}" "$shm" "${label:-$archive}"
   exit $?
 fi
 

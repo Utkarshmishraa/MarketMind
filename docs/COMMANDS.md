@@ -101,6 +101,15 @@ Rules that keep tripping agents:
   `hotfix-check.sh` stop at once when their temp dir has less than `HEAVY_TMP_MIN_FREE_MB` (1024 MB, `scripts/heavy-run.sh`)
   free, naming the dir and its free MB, and each removes only the folders it made (T-2628). What fills it, read-only:
   `bash scripts/heavy-run.sh tmp-report /dev/shm` (WSL).
+- **Test copies go to `/var/tmp` (disk), never `/dev/shm` (owner, 11 Nov 2026; that night the Docker engine failed with
+  ~1 GB free in the 12 GB WSL VM while agents' copies sat in RAM).** Keep only `TMPDIR` (the tests' small temp files) in
+  `/dev/shm`. Measured 11 Nov (922 core tests, cold cache): copy and temp in RAM 37 s; copy on disk 43 s (+17 %); temp on
+  disk 45 s (+20 %); both on disk 52 s (+38 %). `mm guards` and the change-impact gate already unpack to `/var/tmp`.
+- **The shared heavy-work lock (owner, 11 Nov 2026).** The gate, the nightly suite, precheck, `mm guards`,
+  `collaboration-targeted.sh` and the Playwright runners take a heavy-run slot and wait while a backtest runs in the jobs
+  container (the host watchdog's `local-data\docker\watchdog\heavy-work.json`) or the VM has less than
+  `deploy/ops.conf` VM_FREE_HOLD_MB free; after HEAVY_WORK_WAIT_MINUTES (30) they stop with one `REFUSED` line, exit 75:
+  run again later. `MM_HEAVY_NO_WAIT=1` refuses at once. The memory budget per container: `docs/OPERATIONS.md` "Memory budget".
 - **Nothing heavy 08:15-15:45 IST on trading days** (gate, builds, load tests share the WSL VM with the live stack).
 - **One gate at a time, and no load tests during it:** timing tests fail under extra load.
 
@@ -346,10 +355,10 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash /mnt/d/MarketMind/scripts/wsl-run.sh /mn
   Substitute the current task worktree path and exact SHA. It runs `scripts/precheck.sh client` in a disposable Linux
   checkout of that commit. Do not export `GIT_DIR` / `GIT_WORK_TREE` into tests or rewrite the native pointer.
 - **One client unit-test file (Vitest), without the 20-minute precheck:** in a script file, copy `core/web` to
-  `/dev/shm/vt/core/web` without its Windows `node_modules` (`tar -C /mnt/d/MarketMind/core/web --exclude=./node_modules
-  --exclude=./.next -cf - . | tar -C /dev/shm/vt/core/web -xf -`) and `core/config` beside it (`/dev/shm/vt/core/config`;
+  `/var/tmp/vt/core/web` without its Windows `node_modules` (`tar -C /mnt/d/MarketMind/core/web --exclude=./node_modules
+  --exclude=./.next -cf - . | tar -C /var/tmp/vt/core/web -xf -`) and `core/config` beside it (`/var/tmp/vt/core/config`;
   the client imports `../../config/ui/*.json`: without it every chart file fails "Failed to load url"), then
-  `PATH=/opt/node/bin:$PATH bash /mnt/d/MarketMind/scripts/collaboration-targeted.sh /dev/shm/vt/core/web tests/<file>.test.js` (it links node_modules that
+  `PATH=/opt/node/bin:$PATH bash /mnt/d/MarketMind/scripts/collaboration-targeted.sh /var/tmp/vt/core/web tests/<file>.test.js` (it links node_modules that
   match the lock, known problem 21) and delete the copy.
 - **T-1434 Backtest sample wording (verified 23 Oct; WSL, isolated Linux source copy, `core/web`):**
   `./node_modules/.bin/vitest run tests/t1403-page-screens.test.js --maxWorkers=2 --minWorkers=1`.
