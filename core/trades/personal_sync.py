@@ -240,12 +240,18 @@ class SyncMixin:
                 if account_reads.FILLS in reads or self._last_fills is None or journal_day != self._last_fills_day:
                     fills = await self._fetch_fills(client, journal_day, now)
                     self.reads.note_read(account_reads.FILLS, fills is not None)
-                    if fills is not None:   # T-3313: each further account's own fills (stamped; [] when unread)
+                    # no primary fills: every account builds on Kite's figures alike, none is dropped
+                    with_fills = {PRIMARY_ACCOUNT} if fills is not None else set(body.get("accounts_read") or [])
+                    if fills is not None:   # T-3313: each further account's own fills (stamped)
                         for account in body.get("accounts_read", [])[1:]:
-                            fills = fills + (await self._fetch_fills(client, journal_day, now, account=account) or [])
+                            more = await self._fetch_fills(client, journal_day, now, account=account)
+                            if more is not None:   # an unread journal is unknown, never "no fills"
+                                fills, _ = fills + more, with_fills.add(account)
                     self._last_fills, self._last_fills_day = fills, journal_day
+                    self._last_fills_accounts = with_fills
                 else:
                     fills = copy.deepcopy(self._last_fills)   # the stored copy never changes with a pass
+                _drop_accounts_without_fills(body, getattr(self, "_last_fills_accounts", {PRIMARY_ACCOUNT}))
         async with self._lock:
             if seq < getattr(self, "_applied_seq", 0):
                 return dict(self.state)
@@ -564,3 +570,14 @@ class SyncMixin:
             return day
         sched = tracker_schedule(self.cfg)
         return shared.session.next_session(date.fromisoformat(day), schedule=sched).isoformat() if sched else day
+
+def _drop_accounts_without_fills(body: dict, with_fills: set) -> None:
+    """T-3313 review: a further account whose positions were read but whose fills were not is treated as NOT read this
+    pass (its stored legs are parked by _apply, never rebuilt without their fills or closed); the primary stays."""
+    read = body.get("accounts_read") or []
+    missing = {a for a in read[1:] if a not in with_fills}
+    if not missing:
+        return
+    body["accounts_read"] = [a for a in read if a not in missing]
+    for name in ("open", "net", "day"):
+        body[name] = [r for r in body.get(name) or [] if not (isinstance(r, dict) and r.get("account_id") in missing)]

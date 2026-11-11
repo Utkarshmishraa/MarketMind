@@ -174,3 +174,19 @@ def test_t3313_parked_rule_is_pure():
     assert LegsMixin._parked(stored, {"accounts_read": ["primary", "second"],
                                       "user_marks": {"primary": "zzz", "second": "bbb"}}) == {"NFO|X|NRML"}
     assert LegsMixin._parked(stored, {"accounts_read": ["primary", "second"], "user_marks": {}}) == set()
+
+
+def test_t3313_review_a_second_account_whose_fills_fail_is_not_read_this_pass():
+    """Review 12 Nov: B's positions read but its trade journal failed is unknown, never "no fills": B is left out of
+    the pass (its legs wait), while the primary's fills and legs are built as usual."""
+    body = {"accounts_read": ["primary", "second"],
+            "net": [{"tradingsymbol": "SBIN26NOVFUT"}, {"tradingsymbol": "TCS26NOVFUT", "account_id": "second"}],
+            "open": [{"tradingsymbol": "TCS26NOVFUT", "account_id": "second"}], "day": []}
+    from trades.personal_sync import _drop_accounts_without_fills
+    _drop_accounts_without_fills(body, {"primary"})
+    assert body["accounts_read"] == ["primary"]
+    assert [r["tradingsymbol"] for r in body["net"]] == ["SBIN26NOVFUT"] and body["open"] == []
+    kept = {"accounts_read": ["primary", "second"], "net": [{"tradingsymbol": "X", "account_id": "second"}],
+            "open": [], "day": []}
+    _drop_accounts_without_fills(kept, {"primary", "second"})
+    assert kept["accounts_read"] == ["primary", "second"] and len(kept["net"]) == 1
