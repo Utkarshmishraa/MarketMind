@@ -90,6 +90,10 @@ REWIND = [
     ("idea_position_links", "session", "day"),
     ("idea_daily_bars", "session", "day"),
     ("idea_scans", "created_at", "ts"),
+    # owner 12 Nov 2026: the options lane's decisions of the day. Kept, a replay of a session whose live decisions the
+    # copy already holds found every trigger "decided" and alerted none (9 and 11 Nov: 329 of 383 expected triggers
+    # MISSED); a decision is the day's, so the whole session goes
+    ("option_lane_log", "session", "day"),
     ("notification_inbox", "received_at", "ts"),
     ("alerts", "first_fired_at", "ts"),
     ("alert_events", "at", "ts"),

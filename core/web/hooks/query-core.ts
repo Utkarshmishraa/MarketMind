@@ -32,6 +32,7 @@ export const QUERY_KEYS = {
   chromeDelivery: ['orchestrator', '/api/ideas/alerts/delivery'] as const,   // T-3102: System › Health's Chrome notifications
   paperLedger: (kind: 'LIVE' | 'REPLAY') => ['orchestrator', '/api/ideas/paper-ledger', kind] as const,
   paperToday: ['orchestrator', '/api/ideas/paper-today'] as const,   // T-3068: Backtest > Paper's live card
+  paperScorecard: ['orchestrator', '/api/ideas/paper-scorecard'] as const,   // owner 12 Nov 2026: the lane's session scorecard
   aiModel: ['ai-model'] as const,   // T-1221: GET /ai/model on the server (hooks/useAiModel.ts)
   news: (params: Record<string, string | number | boolean>) => ['news', params] as const,
   // Trades (owner 8 Nov 2026: its one view is hooks/useTradesView.ts) and Market insight (hooks/useMarketInsight.ts); the

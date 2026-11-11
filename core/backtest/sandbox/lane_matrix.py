@@ -36,7 +36,9 @@ LABEL = ("SIMULATED: replay of recorded days, outcomes on recorded or after-sess
 CSV_FIELDS = ("session", "bar_close_at", "fired_at", "symbol", "side", "family", "source", "contract", "lot_size",
               "entry", "stop", "t1", "result", "exit", "r", "net_per_lot", "adx", "plus_di", "minus_di", "di_gap",
               "adx_side", "supertrend", "breakout", "ema", "fisher", "edge", "market", "nifty_move", "regime",
-              "day_regime", "exit_at", "ambiguous", "net_target_first")
+              "day_regime", "exit_at", "ambiguous", "net_target_first", "half_spread_pct", "oi_lots", "volume", "judged_on")
+# the quote's liquidity facts at the alert (check.judge facts; owner 12 Nov 2026 tuning: the quality filters' inputs)
+QUOTE_FACTS = ("half_spread_pct", "oi_lots", "volume", "judged_on")
 # NIFTY's regime in the owner's words (owner 10 Nov 2026: uptrend, downtrend or sideways), from the gate vocabulary
 WORDS = {"TREND_UP": "uptrend", "TREND_DOWN": "downtrend", "RANGE": "sideways", "unknown": "unknown"}
 REGIMES = ("uptrend", "downtrend", "sideways")
@@ -85,17 +87,19 @@ def table(run_dir: Path) -> list[dict]:
     from backtest.sandbox.lane_pass import read_lane
     run_dir = Path(run_dir)
     session = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))["session"]
-    parts = {r["idea_id"]: ((r.get("quote") or {}).get("qualification") or {}).get("parts") or {}
-             for r in read_lane(run_dir) if r.get("state") == "ALERTED" and r.get("idea_id")}
+    alerted = [r for r in read_lane(run_dir) if r.get("state") == "ALERTED" and r.get("idea_id")]
+    parts = {r["idea_id"]: ((r.get("quote") or {}).get("qualification") or {}).get("parts") or {} for r in alerted}
+    quotes = {r["idea_id"]: r.get("quote") or {} for r in alerted}
     # the ALERTED row's own time: a later lane row of the same idea (a later pass) is not the alert (MVP 11 Nov 2026:
     # 637 of 2458 rows of the 10 Nov CSV carried a later pass's time, so its portfolio table opened them late)
     fired = {r["idea_id"]: r.get("fired_at") for r in read_lane(run_dir)
              if r.get("idea_id") and r.get("state") == "ALERTED"}
-    return [flat(session, o, parts.get(o.get("idea_id")) or {}, fired.get(o.get("idea_id"))) for o in run_outcomes(run_dir)]
+    return [flat(session, o, parts.get(o.get("idea_id")) or {}, fired.get(o.get("idea_id")), quotes.get(o.get("idea_id")))
+            for o in run_outcomes(run_dir)]
 
 
-def flat(session: str, outcome: dict, parts: dict, fired_at: str | None) -> dict:
-    """One CSV row: the outcome and each component's agree / value."""
+def flat(session: str, outcome: dict, parts: dict, fired_at: str | None, quote: dict | None = None) -> dict:
+    """One CSV row: the outcome, each component's agree / value and the quote's liquidity facts at the alert."""
     adx = parts.get("adx") or {}
     d = 1 if outcome["side"] == "CE" else -1
     plus, minus = adx.get("plus_di"), adx.get("minus_di")
@@ -108,6 +112,8 @@ def flat(session: str, outcome: dict, parts: dict, fired_at: str | None) -> dict
                nifty_move=(parts.get("market") or {}).get("value"))
     for c in ("supertrend", "breakout", "ema", "fisher", "edge", "market"):
         row[c] = (parts.get(c) or {}).get("agree")
+    for k in QUOTE_FACTS:
+        row[k] = (quote or {}).get(k)
     return row
 
 

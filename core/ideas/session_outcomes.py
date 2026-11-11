@@ -485,10 +485,11 @@ def build_row(idea: dict, outcome_row: dict | None, store_mode: str, costs_cfg: 
     charge_symbol = contract.get("tradingsymbol") or idea.get("symbol")   # T-955: venue of the charges
     # T-3132 (finding 5): the same fills and the same one net as the paper ledger, on the session's cost base
     record = _record(journal, entry_ev)
-    from ideas.paper_ledger import QUOTED_ENTRY, QUOTED_EXIT, entry_fill
+    from ideas.paper_ledger import QUOTED_ENTRY, QUOTED_EXIT, entry_fill, lane_ask_entry
     filled, fill_basis, fill_at = entry_fill({"side": side, "journal": record, "entry": entry,
                                               "entry_at": entry_ev["at"] if entry_ev else None,
-                                              "tradingsymbol": contract.get("tradingsymbol")}, tape)
+                                              "tradingsymbol": contract.get("tradingsymbol"),
+                                              "lane_ask": lane_ask_entry({"events": events})}, tape)
     in_quoted = fill_basis in QUOTED_ENTRY
     slippage = (stop_slippage(close_ev, stop, entry, risk, side, lot_size, contract.get("tradingsymbol"), tape,
                               stored.get("mae_r")) if settled else None)

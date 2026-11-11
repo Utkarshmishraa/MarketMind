@@ -108,6 +108,7 @@ JOB_WORDS = {
     "session_backfill": "the session's minute bars never recorded, from Kite history (own read budget)",
     "data_coverage": "which sessions each Kite-history layer holds (System > Data collection)",
     "regime_live_check": "the options lane's live NIFTY regime compared with the replay's, per trigger",
+    "lane_scorecard": "the options lane's session scorecard: alerts, T1 / stopped / time / open, base and stress results",
     "backtest_run": "backtest of the idea families + gate cache",
     "backtest_certify": "holdout certification of family cells",
     "backtest_stale_rebuild": "after-close gate cache rebuild when the code changed it",

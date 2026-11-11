@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 1070" role="img" aria-label="Batches: the jobs container&#x27;s day, the evening chain after the close and the night chain, in run order." font-family="system-ui, sans-serif" class="mm-diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 1088" role="img" aria-label="Batches: the jobs container&#x27;s day, the evening chain after the close and the night chain, in run order." font-family="system-ui, sans-serif" class="mm-diagram">
 <title>Batches: the jobs container&#x27;s day, the evening chain after the close and the night chain, in run order.</title>
 <defs><marker id="arch-batches-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs>
 <text class="mm-t mm-strong" x="10" y="18" text-anchor="start" font-size="13" font-weight="600" fill="currentColor">One weekday (IST), 7 Sep 2026 to 6 Dec 2026</text>
@@ -191,66 +191,70 @@
 <text class="mm-t mm-small mm-muted" x="252" y="832" text-anchor="start" font-size="12" fill="currentColor">the options lane&#x27;s live NIFTY regime compared with the replay&#x27;s, per trigger</text>
 <text class="mm-t mm-small mm-muted" x="14" y="850" text-anchor="start" font-size="12" fill="currentColor">36</text>
 <text class="mm-t mm-small" x="34" y="850" text-anchor="start" font-size="12" fill="currentColor">16:00</text>
-<text class="mm-t mm-small mm-strong" x="76" y="850" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">backtest_run</text>
-<text class="mm-t mm-small mm-muted" x="252" y="850" text-anchor="start" font-size="12" fill="currentColor">backtest of the idea families + gate cache</text>
-<text class="mm-t mm-small mm-muted" x="548" y="850" text-anchor="end" font-size="12" fill="currentColor">heavy</text>
-<text class="mm-t mm-small mm-crit-text" x="588" y="850" text-anchor="end" font-size="12" fill="currentColor">Kite</text>
+<text class="mm-t mm-small mm-strong" x="76" y="850" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">lane_scorecard</text>
+<text class="mm-t mm-small mm-muted" x="252" y="850" text-anchor="start" font-size="12" fill="currentColor">the options lane&#x27;s session scorecard: alerts, T1 / stopped / time / open, base and stress results</text>
 <text class="mm-t mm-small mm-muted" x="14" y="868" text-anchor="start" font-size="12" fill="currentColor">37</text>
 <text class="mm-t mm-small" x="34" y="868" text-anchor="start" font-size="12" fill="currentColor">16:00</text>
-<text class="mm-t mm-small mm-strong" x="76" y="868" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">backtest_certify</text>
-<text class="mm-t mm-small mm-muted" x="252" y="868" text-anchor="start" font-size="12" fill="currentColor">holdout certification of family cells</text>
+<text class="mm-t mm-small mm-strong" x="76" y="868" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">backtest_run</text>
+<text class="mm-t mm-small mm-muted" x="252" y="868" text-anchor="start" font-size="12" fill="currentColor">backtest of the idea families + gate cache</text>
 <text class="mm-t mm-small mm-muted" x="548" y="868" text-anchor="end" font-size="12" fill="currentColor">heavy</text>
 <text class="mm-t mm-small mm-crit-text" x="588" y="868" text-anchor="end" font-size="12" fill="currentColor">Kite</text>
 <text class="mm-t mm-small mm-muted" x="14" y="886" text-anchor="start" font-size="12" fill="currentColor">38</text>
 <text class="mm-t mm-small" x="34" y="886" text-anchor="start" font-size="12" fill="currentColor">16:00</text>
-<text class="mm-t mm-small mm-strong" x="76" y="886" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">backtest_stale_rebuild</text>
-<text class="mm-t mm-small mm-muted" x="252" y="886" text-anchor="start" font-size="12" fill="currentColor">after-close gate cache rebuild when the code changed it</text>
+<text class="mm-t mm-small mm-strong" x="76" y="886" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">backtest_certify</text>
+<text class="mm-t mm-small mm-muted" x="252" y="886" text-anchor="start" font-size="12" fill="currentColor">holdout certification of family cells</text>
+<text class="mm-t mm-small mm-muted" x="548" y="886" text-anchor="end" font-size="12" fill="currentColor">heavy</text>
 <text class="mm-t mm-small mm-crit-text" x="588" y="886" text-anchor="end" font-size="12" fill="currentColor">Kite</text>
 <text class="mm-t mm-small mm-muted" x="14" y="904" text-anchor="start" font-size="12" fill="currentColor">39</text>
 <text class="mm-t mm-small" x="34" y="904" text-anchor="start" font-size="12" fill="currentColor">16:00</text>
-<text class="mm-t mm-small mm-strong" x="76" y="904" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">forward_paper_trial</text>
-<text class="mm-t mm-small mm-muted" x="252" y="904" text-anchor="start" font-size="12" fill="currentColor">records the session&#x27;s forward paper trials (simulated) at night</text>
-<text class="mm-t mm-small mm-muted" x="548" y="904" text-anchor="end" font-size="12" fill="currentColor">heavy</text>
+<text class="mm-t mm-small mm-strong" x="76" y="904" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">backtest_stale_rebuild</text>
+<text class="mm-t mm-small mm-muted" x="252" y="904" text-anchor="start" font-size="12" fill="currentColor">after-close gate cache rebuild when the code changed it</text>
 <text class="mm-t mm-small mm-crit-text" x="588" y="904" text-anchor="end" font-size="12" fill="currentColor">Kite</text>
 <text class="mm-t mm-small mm-muted" x="14" y="922" text-anchor="start" font-size="12" fill="currentColor">40</text>
 <text class="mm-t mm-small" x="34" y="922" text-anchor="start" font-size="12" fill="currentColor">16:00</text>
-<text class="mm-t mm-small mm-strong" x="76" y="922" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">test_day_run</text>
-<text class="mm-t mm-small mm-muted" x="252" y="922" text-anchor="start" font-size="12" fill="currentColor">runs the session as a whole recorded test day (Test a day)</text>
+<text class="mm-t mm-small mm-strong" x="76" y="922" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">forward_paper_trial</text>
+<text class="mm-t mm-small mm-muted" x="252" y="922" text-anchor="start" font-size="12" fill="currentColor">records the session&#x27;s forward paper trials (simulated) at night</text>
 <text class="mm-t mm-small mm-muted" x="548" y="922" text-anchor="end" font-size="12" fill="currentColor">heavy</text>
 <text class="mm-t mm-small mm-crit-text" x="588" y="922" text-anchor="end" font-size="12" fill="currentColor">Kite</text>
 <text class="mm-t mm-small mm-muted" x="14" y="940" text-anchor="start" font-size="12" fill="currentColor">41</text>
 <text class="mm-t mm-small" x="34" y="940" text-anchor="start" font-size="12" fill="currentColor">16:00</text>
-<text class="mm-t mm-small mm-strong" x="76" y="940" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">run_retention</text>
-<text class="mm-t mm-small mm-muted" x="252" y="940" text-anchor="start" font-size="12" fill="currentColor">older Test a day / setup runs leave D: behind a verified E: copy</text>
+<text class="mm-t mm-small mm-strong" x="76" y="940" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">test_day_run</text>
+<text class="mm-t mm-small mm-muted" x="252" y="940" text-anchor="start" font-size="12" fill="currentColor">runs the session as a whole recorded test day (Test a day)</text>
+<text class="mm-t mm-small mm-muted" x="548" y="940" text-anchor="end" font-size="12" fill="currentColor">heavy</text>
+<text class="mm-t mm-small mm-crit-text" x="588" y="940" text-anchor="end" font-size="12" fill="currentColor">Kite</text>
 <text class="mm-t mm-small mm-muted" x="14" y="958" text-anchor="start" font-size="12" fill="currentColor">42</text>
 <text class="mm-t mm-small" x="34" y="958" text-anchor="start" font-size="12" fill="currentColor">16:00</text>
-<text class="mm-t mm-small mm-strong" x="76" y="958" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">user_strategies_replay</text>
-<text class="mm-t mm-small mm-muted" x="252" y="958" text-anchor="start" font-size="12" fill="currentColor">your own strategies, research only</text>
-<text class="mm-t mm-small mm-muted" x="548" y="958" text-anchor="end" font-size="12" fill="currentColor">heavy</text>
-<text class="mm-t mm-small mm-crit-text" x="588" y="958" text-anchor="end" font-size="12" fill="currentColor">Kite</text>
+<text class="mm-t mm-small mm-strong" x="76" y="958" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">run_retention</text>
+<text class="mm-t mm-small mm-muted" x="252" y="958" text-anchor="start" font-size="12" fill="currentColor">older Test a day / setup runs leave D: behind a verified E: copy</text>
 <text class="mm-t mm-small mm-muted" x="14" y="976" text-anchor="start" font-size="12" fill="currentColor">43</text>
 <text class="mm-t mm-small" x="34" y="976" text-anchor="start" font-size="12" fill="currentColor">16:00</text>
-<text class="mm-t mm-small mm-strong" x="76" y="976" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">research_rules</text>
-<text class="mm-t mm-small mm-muted" x="252" y="976" text-anchor="start" font-size="12" fill="currentColor">the research rule library: each pre-registered rule on development and forward sessions, its tier and where it fired today</text>
+<text class="mm-t mm-small mm-strong" x="76" y="976" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">user_strategies_replay</text>
+<text class="mm-t mm-small mm-muted" x="252" y="976" text-anchor="start" font-size="12" fill="currentColor">your own strategies, research only</text>
 <text class="mm-t mm-small mm-muted" x="548" y="976" text-anchor="end" font-size="12" fill="currentColor">heavy</text>
 <text class="mm-t mm-small mm-crit-text" x="588" y="976" text-anchor="end" font-size="12" fill="currentColor">Kite</text>
 <text class="mm-t mm-small mm-muted" x="14" y="994" text-anchor="start" font-size="12" fill="currentColor">44</text>
 <text class="mm-t mm-small" x="34" y="994" text-anchor="start" font-size="12" fill="currentColor">16:00</text>
-<text class="mm-t mm-small mm-strong" x="76" y="994" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">alert_confidence</text>
-<text class="mm-t mm-small mm-muted" x="252" y="994" text-anchor="start" font-size="12" fill="currentColor">the confidence label&#x27;s figures from the forward record</text>
+<text class="mm-t mm-small mm-strong" x="76" y="994" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">research_rules</text>
+<text class="mm-t mm-small mm-muted" x="252" y="994" text-anchor="start" font-size="12" fill="currentColor">the research rule library: each pre-registered rule on development and forward sessions, its tier and where it fired today</text>
+<text class="mm-t mm-small mm-muted" x="548" y="994" text-anchor="end" font-size="12" fill="currentColor">heavy</text>
+<text class="mm-t mm-small mm-crit-text" x="588" y="994" text-anchor="end" font-size="12" fill="currentColor">Kite</text>
 <text class="mm-t mm-small mm-muted" x="14" y="1012" text-anchor="start" font-size="12" fill="currentColor">45</text>
 <text class="mm-t mm-small" x="34" y="1012" text-anchor="start" font-size="12" fill="currentColor">16:00</text>
-<text class="mm-t mm-small mm-strong" x="76" y="1012" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">pullback_outcomes</text>
-<text class="mm-t mm-small mm-muted" x="252" y="1012" text-anchor="start" font-size="12" fill="currentColor">what happened after each AI pullback read</text>
-<text class="mm-t mm-small mm-crit-text" x="588" y="1012" text-anchor="end" font-size="12" fill="currentColor">Kite</text>
+<text class="mm-t mm-small mm-strong" x="76" y="1012" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">alert_confidence</text>
+<text class="mm-t mm-small mm-muted" x="252" y="1012" text-anchor="start" font-size="12" fill="currentColor">the confidence label&#x27;s figures from the forward record</text>
 <text class="mm-t mm-small mm-muted" x="14" y="1030" text-anchor="start" font-size="12" fill="currentColor">46</text>
 <text class="mm-t mm-small" x="34" y="1030" text-anchor="start" font-size="12" fill="currentColor">16:00</text>
-<text class="mm-t mm-small mm-strong" x="76" y="1030" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">research_loop</text>
-<text class="mm-t mm-small mm-muted" x="252" y="1030" text-anchor="start" font-size="12" fill="currentColor">bounded search, live-vs-backtest drift, morning research report, candidates for approval</text>
-<text class="mm-t mm-small mm-muted" x="548" y="1030" text-anchor="end" font-size="12" fill="currentColor">heavy</text>
+<text class="mm-t mm-small mm-strong" x="76" y="1030" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">pullback_outcomes</text>
+<text class="mm-t mm-small mm-muted" x="252" y="1030" text-anchor="start" font-size="12" fill="currentColor">what happened after each AI pullback read</text>
 <text class="mm-t mm-small mm-crit-text" x="588" y="1030" text-anchor="end" font-size="12" fill="currentColor">Kite</text>
 <text class="mm-t mm-small mm-muted" x="14" y="1048" text-anchor="start" font-size="12" fill="currentColor">47</text>
 <text class="mm-t mm-small" x="34" y="1048" text-anchor="start" font-size="12" fill="currentColor">16:00</text>
-<text class="mm-t mm-small mm-strong" x="76" y="1048" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">chain_summary</text>
-<text class="mm-t mm-small mm-muted" x="252" y="1048" text-anchor="start" font-size="12" fill="currentColor">checks every job, writes the summary, then the host rests</text>
+<text class="mm-t mm-small mm-strong" x="76" y="1048" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">research_loop</text>
+<text class="mm-t mm-small mm-muted" x="252" y="1048" text-anchor="start" font-size="12" fill="currentColor">bounded search, live-vs-backtest drift, morning research report, candidates for approval</text>
+<text class="mm-t mm-small mm-muted" x="548" y="1048" text-anchor="end" font-size="12" fill="currentColor">heavy</text>
+<text class="mm-t mm-small mm-crit-text" x="588" y="1048" text-anchor="end" font-size="12" fill="currentColor">Kite</text>
+<text class="mm-t mm-small mm-muted" x="14" y="1066" text-anchor="start" font-size="12" fill="currentColor">48</text>
+<text class="mm-t mm-small" x="34" y="1066" text-anchor="start" font-size="12" fill="currentColor">16:00</text>
+<text class="mm-t mm-small mm-strong" x="76" y="1066" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">chain_summary</text>
+<text class="mm-t mm-small mm-muted" x="252" y="1066" text-anchor="start" font-size="12" fill="currentColor">checks every job, writes the summary, then the host rests</text>
 </svg>

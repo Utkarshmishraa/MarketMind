@@ -16,7 +16,7 @@ from datetime import datetime
 from typing import Any
 
 from ideas.ideas import liquidity
-from ideas.paper_ledger import QUOTED_ENTRY, QUOTED_EXIT, net_of
+from ideas.paper_ledger import LANE_ASK, QUOTED_ENTRY, QUOTED_EXIT, lane_ask_entry, net_of
 
 IN_TRADE, CLOSED, WAITING, NOT_TRADED = "in_trade", "closed", "waiting", "not_traded"
 WAITING_STATUSES = frozenset({"PENDING", "APPROACHING", "WATCH", "WATCH_ONLY"})
@@ -91,7 +91,8 @@ def price_result(item: dict, price: float, costs_cfg: dict | None, base: dict | 
     entry_info = (fills or {}).get("entry_fill") or {}
     exit_info = (fills or {}).get("exit_fill") or {}
     entry = _num(entry_info.get("price")) if _num(entry_info.get("price")) is not None else card
-    fill_basis = entry_info.get("basis") if _num(entry_info.get("price")) is not None else "CARD"
+    fill_basis = entry_info.get("basis") if _num(entry_info.get("price")) is not None else (
+        LANE_ASK if lane_ask_entry(item) else "CARD")
     if _num(exit_info.get("price")) is not None:
         price, exit_quoted = _num(exit_info["price"]), exit_info.get("basis") in QUOTED_EXIT
     stop = _num(item.get("initial_stop"))

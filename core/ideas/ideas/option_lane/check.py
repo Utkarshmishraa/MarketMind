@@ -23,6 +23,14 @@ middle, selling at the bid the same again. A scenario (option_lane.scenarios) ad
 enough. Volume and depth are judged only where the quote supplies them (recorded "not supplied" otherwise). The lane's
 baseline judges the four tests only, exactly as before.
 
+Quality filters (owner 12 Nov 2026: "keep tuning and fixing the alert lane so the user is not overwhelmed";
+config/ideas.yaml ``option_lane.quality``, ``enabled: false`` by default): after the four tests, an alert can also need
+a minimum premium, a tick no larger than a share of the premium (one tick on a cheap stock option is a large part of
+its premium), a narrower half-spread and more open interest than the four tests ask. Each limit is optional (absent or
+null = not judged); a refusal is QUALITY, final, and written to the lane log only (no Desk row: record.LOG_ONLY_CHECKS),
+so it never adds to what the trader reads. Evidence: local-data/reviews/2026-11-12-tuning.md (backtest.research.tuning).
+UNCALIBRATED.
+
 Test-a-day replay only: a quote carrying ``REPLAY_BARS`` (set by the replay's quote read, backtest.sandbox.lane_pass, for
 a contract the day's quote tape did not hold; no live quote read ever sets it) is priced from a 1-minute bar fetched
 after the session. It has no bid, ask or open interest, so (a) judges its bar price and age, (d) as always, and (b) and
@@ -39,6 +47,9 @@ from shared.contracts.money import rupee_price
 PRICE, SPREAD, OI, TIME = "price", "spread", "oi", "time"
 TESTS = (PRICE, SPREAD, OI, TIME)
 VOLUME, DEPTH = "volume", "depth"     # MM-MVP-017: a scenario's extra liquidity tests (failed_check)
+QUALITY = "quality"                   # owner 12 Nov 2026: the optional quality filters (option_lane.quality)
+QUALITY_LIMITS = {"min_premium": (0, 10000), "max_tick_pct": (0.01, 100), "max_half_spread_pct": (0.05, 10),
+                  "min_oi_lots": (0, 1000000)}
 EXTRA_LIMITS = ("max_spread_rs", "min_volume", "min_depth_qty")   # a scenario's own; absent or 0 = not judged
 NOT_SUPPLIED = "not supplied"
 LIVE_SOURCES = frozenset({"KITE_LIVE", "NSE_LIVE", "FYERS_LIVE", "KITE_WS_LIVE"})   # = liquidity._LIVE (the live feeds)
@@ -74,6 +85,27 @@ def settings(params: dict) -> dict:
     if not isinstance(feed, bool):
         raise LaneConfigError("option_lane scanner_feed: true or false")
     out["scanner_feed"] = feed
+    out["quality"] = quality_settings(block.get("quality"))
+    return out
+
+
+def quality_settings(block) -> dict | None:
+    """``option_lane.quality``: None when absent or ``enabled: false`` (nothing judged); else each set limit, in range."""
+    if block is None:
+        return None
+    if not isinstance(block, dict) or not isinstance(block.get("enabled"), bool):
+        raise LaneConfigError("option_lane quality: a block with enabled true or false")
+    if not block["enabled"]:
+        return None
+    out = {}
+    for key, (low, high) in QUALITY_LIMITS.items():
+        value = block.get(key)
+        if value is None:
+            continue
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) \
+                or not low <= value <= high:
+            raise LaneConfigError(f"option_lane quality {key}: a number from {low} to {high}, or null")
+        out[key] = float(value)
     return out
 
 
@@ -165,7 +197,50 @@ def judge(answer, contract: dict, now: datetime, close_at: datetime | None, cfg:
     extra = _extra_limits(facts, cfg)
     if extra is not None:
         return extra
+    poor = quality(facts, ask, _num(contract.get("tick_size")), cfg.get("quality"))
+    if poor is not None:
+        return poor
     return Verdict(True, None, True, "Alert sent", facts)
+
+
+def quality(facts: dict, premium: float | None, tick: float | None, limits: dict | None) -> Verdict | None:
+    """The optional quality filters (module docstring); None when off or every set limit passes. ``premium``: the ask
+    the alert is priced from; ``tick``: the contract's own (instrument master), else options.OPTION_TICK_FALLBACK. A
+    fact the quote did not supply (a replay priced from a bar: no spread, no open interest) is not judged, recorded so."""
+    if not limits:
+        return None
+    judged: dict = {}
+    if premium is None or premium <= 0:
+        return Verdict(False, QUALITY, True, "Not alerted: no premium to judge", facts)
+    if limits.get("min_premium") is not None:
+        judged["min_premium"] = limits["min_premium"]
+        if premium < limits["min_premium"]:
+            return Verdict(False, QUALITY, True, f"Not alerted: premium {rupee_price(premium)} (min "
+                                                  f"{rupee_price(limits['min_premium'])})", {**facts, "quality": judged})
+    if limits.get("max_tick_pct") is not None:
+        from ideas.ideas.options import OPTION_TICK_FALLBACK
+        step = tick if tick and tick > 0 else OPTION_TICK_FALLBACK
+        share = round(step / premium * 100, 3)
+        judged["tick_pct"] = share
+        if share > limits["max_tick_pct"]:
+            return Verdict(False, QUALITY, True, f"Not alerted: one tick is {share:g}% of the premium (max "
+                                                  f"{limits['max_tick_pct']:g}%)", {**facts, "quality": judged})
+    for key, fact, word, unit in (("max_half_spread_pct", "half_spread_pct", "spread", "%"),
+                                  ("min_oi_lots", "oi_lots", "OI", " lots")):
+        limit = limits.get(key)
+        if limit is None:
+            continue
+        value = facts.get(fact)
+        if value is None:
+            judged[fact] = NOT_RECORDED
+            continue
+        judged[fact] = limit
+        if (value > limit) if key.startswith("max") else (value < limit):
+            bound = "max" if key.startswith("max") else "min"
+            return Verdict(False, QUALITY, True, f"Not alerted: {word} {value:g}{unit} (quality {bound} {limit:g}{unit})",
+                           {**facts, "quality": judged})
+    facts["quality"] = judged
+    return None
 
 
 def _extra_limits(facts: dict, cfg: dict) -> Verdict | None:
@@ -214,6 +289,9 @@ def _on_bars(quote: dict, now: datetime, cfg: dict, facts: dict) -> Verdict:
         return Verdict(False, PRICE, False, f"Price could not be read: bar {facts['quote_age_s']:.0f} s old "
                                             f"(max {cfg['quote_max_age_s']:g} s)", facts)
     facts.update(ask=price, mid=price)
+    poor = quality(facts, price, None, cfg.get("quality"))
+    if poor is not None:
+        return poor
     return Verdict(True, None, True, "Alert sent (replay, priced from a 1-minute bar; spread and open interest not "
                                      "recorded)", facts)
 

@@ -5225,6 +5225,20 @@ settings:
     catch_up: each
     timeout_seconds: 600
     max_retries: 0
+  - name: lane_scorecard
+    module: backtest.research.scorecard
+    args:
+    - --session
+    - '{session}'
+    - --register
+    schedule:
+      after_close_minutes: 30
+    trading_days_only: true
+    catch_up: each
+    timeout_seconds: 900
+    max_retries: 0
+    config_error_exit_codes:
+    - 2
   - name: backtest_run
     module: backtest.core.run_wait
     args:
@@ -7272,6 +7286,7 @@ settings:
         sideways: {components: [adx, breakout, ema, market, fisher], min_agree: 4, adx_min: 20, min_di_gap: 0}
         downtrend: false
     execution: {slippage_ticks: 0}
+    quality: {enabled: false, min_premium: 20, max_tick_pct: 0.25, max_half_spread_pct: null, min_oi_lots: null}
     scenarios:
       strategy_id: OPTION_LANE
       baseline: {strategy_id: OL-BASELINE-REGIME-ROUTER, config_hash: 225165d800cb,
@@ -7386,6 +7401,23 @@ settings:
   decided_by: ARCHITECT
   how_to_change: 'Ask your developer or assistant to make the change.'
   note: 'No slippage has been measured on lane alerts yet, so 0 ticks: the cost shown is the spread alone. Set it from measured fills (the trade journal''s fill vs the alert''s ask) before relying on the cost line.'
+- id: rules.option_lane_quality
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/ideas.yaml
+    path: option_lane.quality
+  default: {enabled: false, min_premium: 20, max_tick_pct: 0.25, max_half_spread_pct: null, min_oi_lots: null}
+  label: Options alert lane quality filters
+  meaning: 'Owner 12 Nov 2026 ("keep tuning and fixing the alert lane so the user is not overwhelmed"). Optional limits judged after the four checks: a minimum premium in rupees, one tick of the contract as at most max_tick_pct % of the premium (on a cheap stock option one tick is a large share of the premium, where the stress execution model lost), a half-spread no wider than max_half_spread_pct % and open interest of at least min_oi_lots lots. null = not judged; a value the quote does not supply is recorded as not recorded. A refusal is QUALITY, final, and written to the lane log only (never a Desk row). enabled false = nothing judged.'
+  unit: block
+  range: 'enabled true/false; min_premium 0-10000 Rs; max_tick_pct 0.01-100 %; max_half_spread_pct 0.05-10 %; min_oi_lots 0-1000000; each null = not judged'
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  decided_by: USER
+  how_to_change: 'Ask your developer or assistant to make the change; the owner switches it on.'
+  note: 'Off. The tuning loop (backtest.research.tuning, local-data/reviews/2026-11-12-tuning.md) scores each limit on every recorded day under the base and stress execution models with walk-forward folds and a holdout; the owner decides.'
 - id: rules.option_lane_scenarios
   group: rules
   source:
@@ -9302,6 +9334,8 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/ideas/router/shared.py, class: OPERATIONS, names: ["MONITOR_REUSE_SECONDS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: core/ideas/ideas/option_lane/check.py, class: PROTOCOL, names: ["QUALITY_LIMITS"],
+     reason: "owner 12 Nov 2026: the allowed range of each optional quality filter (a config check that fails closed); the values themselves are config/ideas.yaml option_lane.quality, registry row rules.option_lane_quality"}
   - {file: core/ideas/ideas/option_lane/check.py, class: PROTOCOL, names: ["_NUMBERS"],
      reason: "T-3266: the allowed range of each option_lane setting (a config check that fails closed); the values themselves are config/ideas.yaml option_lane, registry row rules.option_lane"}
   - {file: core/ideas/ideas/option_lane/scenarios/registry.py, class: PROTOCOL, names: ["SPECS", "R2_WINDOWS"],
