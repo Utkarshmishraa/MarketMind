@@ -89,6 +89,7 @@ def test_after_the_freeze_a_full_collection_no_longer_walks_the_long_lived_rows(
 def test_the_switch_turns_the_policy_off_and_status_says_so(monkeypatch):
     monkeypatch.setenv("IDEAS_GC_FREEZE", "false")
     monkeypatch.setattr(gc_policy, "POLICY", None)
+    monkeypatch.setattr(gc_policy, "apply_threshold", lambda: 700)   # T-3061: never the test process's real collector
     pauses = loop_watchdog.GcPauses()
     assert gc_policy.install(pauses) is None and pauses.listeners == []
     assert loop_watchdog.stats()["gc"]["freeze"] == {"on": False}

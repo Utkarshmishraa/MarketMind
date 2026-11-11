@@ -157,7 +157,8 @@ def install_gc_pauses(pauses: GcPauses | None = None) -> GcPauses:
 def stats() -> dict:
     """The lag counters of this process (T-1568) and the garbage-collection pauses (live 2 Nov)."""
     from ideas import gc_policy   # T-2677: the full-collection freeze (counted, capped)
-    return {**COUNTER.snapshot(), "gc": {**GC.snapshot(), "freeze": gc_policy.snapshot()}}
+    return {**COUNTER.snapshot(), "gc": {**GC.snapshot(), "freeze": gc_policy.snapshot(),
+                                         "gen0_threshold": gc_policy.GEN0}}   # T-3061: the young threshold in use
 
 
 async def lag_monitor(threshold: float = THRESHOLD_SECONDS, interval: float = INTERVAL_SECONDS,
