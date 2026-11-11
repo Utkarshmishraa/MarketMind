@@ -236,7 +236,7 @@ function DrawerPlace({place, idle}: {place: string; idle: boolean}) {
       {mine ? <div className="ui-drawer-backdrop" data-drawer-backdrop="" aria-hidden="true" /> : null}
       <aside ref={aside} className="ui-drawer" data-open={mine ? 'true' : 'false'} data-drawer={mine ? top.id : ''} data-size={mine && top.size ? top.size : undefined}
         data-depth={mine ? stack.length : 0} role="dialog" aria-modal={mine ? 'true' : 'false'} aria-hidden={mine ? undefined : true} aria-label="Details"
-        {...(mine ? {} : {inert: ''} as Record<string, string>)}>
+        inert={!mine}>{/* T-903: React 19 reads inert as a boolean (an empty string now means false) */}
         <div ref={panels} className="ui-drawer-panels" />
       </aside>
     </>
