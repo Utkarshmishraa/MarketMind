@@ -223,4 +223,4 @@ def test_the_jobs_container_has_no_swap_and_the_workers_fit_its_memory(monkeypat
     jobs = compose["services"]["jobs"]
     assert jobs["memswap_limit"] == jobs["mem_limit"] == "6g"
     parallel = yaml.safe_load((CORE / "config" / "backtest.yaml").read_text(encoding="utf-8"))["parallel"]
-    assert incremental.worker_count({"parallel": parallel}, now=T0, cpus=16) <= 4
+    assert incremental.worker_count({"parallel": parallel}, now=T0, cpus=16) <= 3   # 8 Nov: ~1.5 GB a worker

@@ -586,7 +586,11 @@ def tick(state: LoopState, running: dict, commands: dict, state_file, _emit) -> 
         _emit("scheduler_action_started", action=name, **({"cause": state.batch_cause} if name == "batch" else {}))
         running[name] = subprocess.Popen(command)
     if state_file and (dict(state.retries_done), state.login_stamp) != remembered:
-        save_memory(memory_path(state_file), state, now)
+        try:
+            save_memory(memory_path(state_file), state, now)
+        except OSError as exc:   # the dedup still holds in memory; a restart may repeat one pass (the old behaviour)
+            _emit("scheduler_memory_unsaved", level="WARNING", path=str(memory_path(state_file)),
+                  reason=type(exc).__name__)
     HEARTBEAT.write_text(datetime.now(IST).isoformat(timespec="seconds"))
 
 
