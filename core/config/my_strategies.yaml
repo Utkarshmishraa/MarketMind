@@ -75,11 +75,11 @@ strategies:
     watchlist: []                # empty: fires nothing, stays on the list; add a root (FINNIFTY, MIDCPNIFTY) to watch it
   - id: banknifty-breakdown-dema-15
     weight: "Picks the day, not the trigger"
-    grade: NO EDGE
-    grade_line: "the nearest to an edge: +0.516 R a trade after costs on 184 replay trades, t 3.1, both halves and all 20 neighbours above zero, +0.178 R after modelled time decay; but shuffled candles on the same days earn as much (+0.53 against its +0.46 on later years), so the 553 tries are not accounted and the trigger shows nothing beyond the days it picks"
+    grade: SMALL EDGE
+    grade_line: "on the index move after costs: +0.516 R a trade on 184 replay trades, t 3.1, both halves and all 20 neighbours above zero; the day choice beats random sessions with its 553 tries counted again (T-3237: later years +0.47 R against moved sessions' typical -0.06 and 95 % +0.16, p 0.005; shifted sessions p 0.02). The edge is the day it picks (NIFTY already 0.3 % down, both Supertrends down, before 13:00), not the DEMA trigger: other candles of the same days earn as much. Option: +0.178 R after modelled time decay, an upper bound, never recorded"
     name: "BANKNIFTY breakdown, DEMA 10/21, 15 min"
     status: live
-    evidence: "exploratory tuned, did not beat the luck test: 0.516 R all years on 184 replay trades, after modelled time decay +0.178 R, scored on later years 0.459 R, luck 95 % 0.788; no real premium, no holdout"
+    evidence: "exploratory tuned: 0.516 R all years on 184 replay trades, after modelled time decay +0.178 R, scored on later years 0.459 R; beats random sessions (T-3237, p 0.005) but not other candles of its own days (luck 95 % 0.788); no real premium, no holdout"
     backtest: {net_r: 0.516, trades: 184, win_pct: null, after_decay_r: 0.178, source: "setup-tuning tuned-4 (T-3146), all years, underlying move, measured costs"}
     settings: {"timeframe_minutes": 15, "ema": {"average": "DEMA", "fast": 10, "slow": 21, "cross_within_bars": 2, "only_that_candle": false}, "volume": {"enabled": false}, "supertrend": {"settings": [[7, 3], [10, 3]], "require_green": true, "require_flip": false}, "extras": {"direction": {"enabled": true, "side": "breakdown"}, "who": {"enabled": true, "kind": "BANKNIFTY"}, "nifty_day": {"enabled": true, "side": "with", "since_open_pct": 0.3, "m60_against_max_pct": 20.0}, "time_window": {"enabled": true, "from_minutes_after_open": 0, "to_minutes_after_open": 225}}}
     exit_plan: {stop_atr: 0.75, target_atr: 3.0}
