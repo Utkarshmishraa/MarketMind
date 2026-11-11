@@ -76,7 +76,7 @@ export function rowTime(value: string | null | undefined, now = Date.now()): str
 
 /** T-3069 (owner decision 6 Nov 2026 on T-2776: the capture lag stays and is labelled): how late a story can be. The
  * figures are the 5 Nov news-impact study's median capture delay behind the filing (local-data/reviews/2026-11-05-news-impact.txt). */
-export const ACCEPTED_LAG = 'Stories usually reach this screen 45-70 min after they are published (median, measured 5 Nov 2026). This delay is accepted for now.';
+export const ACCEPTED_LAG = 'Stories usually arrive 45-70 min after they are published (median, 5 Nov 2026), accepted for now.';
 
 /** "Captured 14:20 IST, 35 min after it was published." (T-3099, T-3069: how late a story reached this screen). */
 export function capturedText(ingestedAt: unknown, publishedAt: unknown): string {

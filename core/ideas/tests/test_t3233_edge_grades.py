@@ -30,7 +30,7 @@ def forward(values, family="MY_TEST"):
 # ── the file ─────────────────────────────────────────────────────────────────────────────────────────────────────
 def test_every_live_row_states_a_library_tier_with_its_record_and_none_is_switched_off():
     loaded = my.load(REAL)
-    assert loaded.problems == () and loaded.enabled and len(loaded.live()) == 23
+    assert loaded.problems == () and loaded.enabled and len(loaded.live()) == 22   # owner 12 Nov: dema-10-20-60-breakout off live (research)
     for s in loaded.live():
         assert s.grade in rr.TIERS and s.grade_line, s.id
     assert {s.id for s in loaded.live() if s.grade == rr.SMALL_EDGE} == EDGE

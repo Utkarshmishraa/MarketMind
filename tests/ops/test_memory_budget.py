@@ -226,8 +226,8 @@ def test_a_short_vm_is_an_incident_row_and_its_own_condition():
     assert WD.incident_key(ok) != WD.incident_key(low)
     assert WD.vm_memory_state(None, None, {})["level"] == "unknown"   # not measured is never an incident
     run_src = (ROOT / "deploy" / "docker" / "watchdog.py").read_text(encoding="utf-8")
-    condition = run_src[run_src.index('write_incident(state_dir / "incidents.jsonl"') - 400:
-                        run_src.index('write_incident(state_dir / "incidents.jsonl"')]
+    call = 'write_incident(state_dir / "incidents.jsonl", report)'   # the run's row (T-3304 writes the rest row before it)
+    condition = run_src[run_src.index(call) - 400:run_src.index(call)]
     assert "vm_low(report)" in condition
 
 
