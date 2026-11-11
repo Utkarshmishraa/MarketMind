@@ -96,7 +96,7 @@ export function DeskCase({row, now, actions = null}) {
       {row.numbers.map(n => <div key={n.name}><dt>{n.name}</dt><dd className="num">{n.value}</dd></div>)}
     </dl> : null}
     {age ? <p className={styles.dim}>{`${age} ago`}</p> : null}
-    {row.why ? <p className={styles.why}>{row.why}</p> : null}
+    {row.why ? <p className={styles.why} data-testid="desk-case-why">{row.why}</p> : null}
     {row.href ? <a className="ui-btn" href={row.href}>Open on Trades ›</a> : null}
     {actions}
   </section>;
@@ -122,7 +122,8 @@ function useDeskTools(sections, rows, selected, setSelected) {
     openChart: () => clickIn('[data-testid="case-chart"]'), copy: () => clickIn('[data-testid="idea-case-head"] [data-copy-state]')});
   return <span className={styles.tools}>
     <TourChip tour={tour} />
-    <button type="button" className="ui-btn" data-testid="desk-help-open" aria-label="Desk help: keys, tour and glossary" onClick={openHelp}>?</button>
+    {/* owner 10 Nov 2026 (too many ?): a "?" only explains a figure; this opens the Desk's keys, tour and glossary */}
+    <button type="button" className="ui-btn" data-testid="desk-help-open" title="Desk help: keys, tour and glossary" onClick={openHelp}>Keys and tour</button>
     <DeskTour tour={tour} />
   </span>;
 }

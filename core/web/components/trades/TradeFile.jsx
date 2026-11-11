@@ -62,10 +62,10 @@ export function OpenFile({row, now, onSetPlan}) {
       ['Quantity', qtyText(row), null],
       ['Held', heldText(row.opened_at, now), row.carried ? 'Carried from an earlier session.' : null],
       ['Keep gains', row.keep ? keepText(row.keep) : DASH, row.keep?.help || 'Nothing to keep yet: the stop is below your entry and no target is reached.'],
-      ['Last alert', row.alert ? `${eventName(row.alert.type)} · ${whenText(row.alert.at, now)}` : DASH, row.alert?.help || 'No alert on this position yet.'],
-      ['GIFT NIFTY read', row.gift?.word || DASH, row.gift?.help || 'No GIFT NIFTY read of the next open for this position.'],
+      ['Last alert', row.alert ? `${eventName(row.alert.type)} · ${whenText(row.alert.at, now)}` : DASH, row.alert?.help || null],
+      ['GIFT NIFTY read', row.gift?.word || DASH, row.gift?.help || null],
     ]} />
-    {row.help ? <p className="ui-state">{row.help}</p> : null}
+    {row.help ? <p className="ui-state" data-testid="file-note">{row.help}</p> : null}
     <OpenFacts row={row} now={now} />
     {onSetPlan ? <SetStopForm key={row.id} row={row} onSave={onSetPlan} /> : null}
     {onSetPlan ? <TrackWithPlan positionId={row.id} /> : null}
@@ -97,6 +97,7 @@ export function ClosedFileView({row, item, error, now}) {
       ['Quantity', item.quantity == null ? DASH : `${Math.abs(item.quantity)} qty`, null],
       ['Held', heldText(item.entry_at, Date.parse(item.exit_at || '')), null],
     ]} />
+    {row.help ? <p className="ui-state" data-testid="file-note">{row.help}</p> : null}
     <h4 className={styles.subHead}>Rules</h4>
     {checks.length ? <p className="ui-state" data-testid="rule-tally">{ruleTally(checks)}</p> : null}
     {item.exit_slip?.text ? <p className="ui-state" data-tone="crit" data-testid="exit-slip">Stop slip: {item.exit_slip.text}</p> : null}

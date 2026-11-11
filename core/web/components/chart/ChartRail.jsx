@@ -6,12 +6,17 @@ import EmptyState from '@/components/ui/EmptyState';
 import {SideNav, sideActive} from '@/components/ui/SideNav';
 import SideSection from '@/components/ui/SideSection';
 import {plain} from '@/lib/plain-words';
-import {Help} from './ChartCards';
+import {usePageHelpLines} from '@/lib/page-help';
 import {MANUAL_WATCH_ID, MY_TRADES_ID} from './rail-model';
 import styles from './LiveChart.module.css';
 
+/** Owner 10 Nov 2026 (too many ?): the manual watch's line is in About this page, not behind a ? of its own. */
+export const MANUAL_WATCH_HELP = {title: 'Manual watch', help: 'Saved on this browser only; watching is never approval.'};
+const RAIL_HELP = [MANUAL_WATCH_HELP];
+
 export function ChartRail({sections, selectedKey, onSelect, currentWatchItem, manualWatchMessage, onAddCurrentToWatch, onRemoveFromWatch}) {
   const [held, setHeld] = useState(null);
+  usePageHelpLines('chart:rail', RAIL_HELP);
   const shown = held || sections;
   // a held menu still takes your own watch-list change at once
   useEffect(() => { setHeld(h => {
@@ -46,7 +51,6 @@ export function ChartRail({sections, selectedKey, onSelect, currentWatchItem, ma
       {sec.id === MANUAL_WATCH_ID ? <div className={styles.watchTools} data-testid="manual-watch-tools">
         {/* drawn from the first paint (disabled until a chart is chosen) so its arrival never moves the menu */}
         <button type="button" className={styles.btn} onClick={onAddCurrentToWatch} disabled={!currentWatchItem}>Add this chart</button>
-        <Help label="manual watch" text="Saved on this browser only; watching is never approval." />
         {manualWatchMessage ? <span className={styles.dim} role="status">{manualWatchMessage}</span> : null}
       </div> : null}
     </SideSection>

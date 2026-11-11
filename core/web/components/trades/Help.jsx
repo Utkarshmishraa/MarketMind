@@ -1,5 +1,5 @@
 'use client';
-// Owner 8 Nov 2026 (Trades rebuild): explanation only behind a ?, in one short line. The ? is the app's one popover
+// Owner 8 Nov 2026 (Trades rebuild), owner 10 Nov 2026: a figure's source or rule behind a ?, in one short line. The ? is the app's one popover
 // (components/ui/Popover: Esc and a click outside close it, focus returns to the ?).
 import Popover from '@/components/ui/Popover';
 import styles from './Trades.module.css';

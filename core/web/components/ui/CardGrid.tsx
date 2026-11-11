@@ -9,7 +9,7 @@
 // T-2115: on a wide screen (2+ columns) the viewer reorders cards by dragging the grip in a card's head, or with the
 // arrow keys on the grip; the order is saved per viewer and grid, and "Reset card order" puts the page's order back.
 // "more" shows a card's extra detail in place; the title opens the drawer. Presentation only.
-import {useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode} from 'react';
+import {useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode} from 'react';
 import {LAYOUT} from '@/lib/ui-layout.js';
 import {fillRows, fitCols, flowPlaces, gridCols, keepFlow, placeCards} from '@/lib/ui-core/breakpoint.js';
 import {ageChip} from '@/lib/ui-core/age.js';
@@ -20,6 +20,7 @@ import {UnavailableState} from './StateLine';
 import {drawerText} from './FactRows';   // T-1512: a card's text in the drawer as sentences, not a '·' dump
 import {useFoldMap, useSavedOrder} from './use-viewer-prefs';
 import {URGENCY_WORDS} from '@/lib/ui-core/urgency-words.js';   // T-2875: the one urgency word set
+import {usePageHelpLines} from '@/lib/page-help.js';
 
 const useIsoLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
 
@@ -53,7 +54,8 @@ export interface GridCard {
   /** T-2642 Part 8: where the card's numbers come from, one label of lib/ui-core/provenance.js (provenanceLabel) */
   provenance?: string | null;
   /** owner 4 Nov 2026 ("what are these cards, how do they work"): one plain line, what the card is and how it works.
-   *  The head's "?" shows it on the card (and hover); the drawer opens with it. Never on the face by default (T-2532). */
+   *  Owner 10 Nov 2026 (too many "?"): no "?" on the card; the line is in the page's "About this page" card guide
+   *  (lib/page-help.js) and at the top of the card's drawer. Never on the face (T-2532). */
   help?: string;
 }
 
@@ -158,7 +160,7 @@ function createCardStore(cards: GridCard[]): CardStore {
   return {get: () => cur, subscribe: (fn) => { subs.add(fn); return () => { subs.delete(fn); }; },
     set: (next) => { if (next !== cur) { cur = next; subs.forEach((fn) => fn()); } }};
 }
-/** The card's help line (owner 4 Nov), on the card when its "?" is pressed and at the top of its drawer. */
+/** The card's help line (owner 4 Nov), at the top of its drawer (and in the page's card guide, owner 10 Nov). */
 export const HelpLine = ({text}: {text?: string}) => (text ? <p className="ui-card-help" data-card-help="">{text}</p> : null);
 const cardBody = (c: GridCard) => c.detail ? <><HelpLine text={c.help} /><ProvenanceLine label={c.provenance} />{c.detail}</> : <><HelpLine text={c.help} /><ProvenanceLine label={c.provenance} />{drawerText(c.body)}{drawerText(c.full) || null}{c.footer ? <p className="ui-state">{c.footer}</p> : null}</>;
 function LiveCardBody({store, id, fallback}: {store: CardStore; id: string; fallback: GridCard}) {
@@ -177,7 +179,6 @@ export const titleOpensDrawer = (c: Pick<GridCard, 'detail' | 'full'>) => Boolea
 function CardView({c, cols, now, open, onFold, grown, onMore, store, grip, drop}: {c: GridCard; cols: number | null; now: number | null; open: boolean; onFold: () => void;
   grown: boolean; onMore: () => void; store: CardStore; grip: ReactNode; drop: boolean}) {
   const drawer = useDrawer();
-  const [helpOpen, setHelpOpen] = useState(false);
   const w = Math.min(Math.max(1, c.w || 1), cols ?? Infinity);   // before the width is known: its own width (CSS flow)
   // T-1445: a fresh card shows no age (its exact time is the title tooltip); stale / closed / no data show one coarse chip
   const age = c.asOf !== undefined && now !== null ? (ageChip as (o: object) => {chip: string; exact: string; state: string; tone: string})({asOf: c.asOf, now, staleAfterS: c.staleAfterS, closed: c.closed}) : null;
@@ -199,8 +200,6 @@ function CardView({c, cols, now, open, onFold, grown, onMore, store, grip, drop}
         {titleOpensDrawer(c)
           ? <button type="button" className="ui-card-title" onClick={openDrawer} title={age?.exact ? `Open the details · ${age.exact}` : 'Open the details'}>{c.title}</button>
           : <h3 className="ui-card-title" data-plain="" title={age?.exact || undefined}>{c.title}</h3>}
-        {c.help ? <button type="button" className="ui-q ui-card-q" data-card-help-btn="" aria-expanded={helpOpen}
-          aria-label={`What is ${c.title}?`} title={c.help} onClick={() => setHelpOpen((v) => !v)}>?</button> : null}
         {/* drawn only when it has something, so a chip that arrives later is inserted, never shifts a box (CLS 0) */}
         {c.chip || age?.chip || (c.full && open) || sum || urgencyWord ? <span className="ui-card-right">
           {/* T-2875: act now / watch said in the one urgency's words and colour on every page (info says nothing) */}
@@ -213,7 +212,6 @@ function CardView({c, cols, now, open, onFold, grown, onMore, store, grip, drop}
       </header>
       {open ? <>
         <div className="ui-card-body" id={bodyId} data-card-body="" role="region" aria-label={typeof c.title === 'string' ? c.title : 'Card'}>
-          {helpOpen ? <HelpLine text={c.help} /> : null}
           {state === 'na' ? <UnavailableState reason={c.reason || 'no answer from its source'} lastGood={c.lastGood} /> : <><ProvenanceLine label={c.provenance} />{c.body}{grown && c.full ? c.full : null}</>}
         </div>
         {c.footer ? <footer className="ui-card-foot">{c.footer}</footer> : null}
@@ -234,6 +232,9 @@ export default function CardGrid({cards, hasList = false, label = 'Cards', fill 
   const gridRef = useRef<HTMLDivElement>(null);
   const cols = useFittedCols(gridRef, screenCols);
   const ids = cards.map((c) => c.id);
+  // owner 10 Nov 2026: each card's help line goes to the page's one help (About this page), not a "?" on the card
+  const helpKey = `grid:${label}:${useId()}`;
+  usePageHelpLines(helpKey, cards.map((c) => ({title: typeof c.title === 'string' ? c.title : '', help: c.help || ''})));
   const [folds, setFold] = useFoldMap(`grid:${label}`, ids, () => true);
   const [saved, saveOrder, resetOrder] = useSavedOrder(`grid:${label}`);
   const [drag, setDrag] = useState<Drag | null>(null);

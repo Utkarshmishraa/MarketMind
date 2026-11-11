@@ -46,7 +46,7 @@ export const BROWSER_SET: Record<string, string> = {
   't2555-loading-no-shift.spec.ts': 'layout shift: titled loading cards hold their boxes while the first reads are pending',
   't2604-trades-phone-cls.spec.ts': 'layout shift: Trades on a phone does not jump while its reads land late',
   't2605-touch-areas.spec.ts': 'touch sizes: the Ready chip and checkboxes take a 44 px tap (elementFromPoint, a real tap)',
-  't3266-desk-view.spec.ts': 'focus and pointer: the Desk rows ranked act now first, the ? reason toggles by click and keys, a row opens its case',
+  't3266-desk-view.spec.ts': 'focus and pointer: the Desk rows ranked act now first, a row opens its case with its reason (no ? per row)',
   't2971-control-size.spec.ts': 'control-size audit: every control on every page within the one size config at 4 widths',
   't3133-page-crash.spec.ts': 'real routing: a page chunk the browser cannot fetch reaches the error page, reloads once and then shows the card under the header',
   't895-insight-redesign.spec.ts': 'layout shift: Market Insight does not move during polls or when a read answers late',

@@ -28,7 +28,7 @@ for (const [w, h] of [[1280, 720], [390, 844]] as const) {
   });
 }
 
-test('Trades: a closed row opens its trade file; the ? shows its one line', async ({page}) => {
+test('Trades: a closed row opens its trade file; a figure's ? there shows its one line', async ({page}) => {
   await page.clock.setFixedTime(NOW);
   await mockTrades(page);
   await page.setViewportSize({width: 1280, height: 720});
@@ -39,7 +39,12 @@ test('Trades: a closed row opens its trade file; the ? shows its one line', asyn
   const file = page.locator('[data-card="trade"]');
   await expect(file.getByTestId('closed-file')).toBeVisible();
   await expect(file.getByTestId('trade-checks')).toContainText('kept');
-  const help = page.getByTestId('open-row').first().getByRole('button', {name: 'What this means'});
-  await help.click();
-  await expect(page.getByTestId('open-row').first().getByTestId('help-line')).toHaveText(VIEW.parts.open.rows[0].help as string);
+  // owner 10 Nov 2026 (too many ?): no ? on a list row; each figure of the file keeps its own (the Net: after charges)
+  await expect(page.getByTestId('open-row').first().getByRole('button', {name: 'What this means'})).toHaveCount(0);
+  const net = file.getByTestId('trade-facts').locator('div').filter({hasText: 'Net'}).first();
+  await net.getByRole('button', {name: 'What this means'}).click();
+  await expect(net.getByTestId('help-line')).toHaveText('After charges.');
+  // the open row's line, once behind its ?, is in its trade file
+  await page.getByTestId('open-row').first().getByRole('button').first().click();
+  await expect(file.getByTestId('file-note')).toHaveText(VIEW.parts.open.rows[0].help as string);
 });

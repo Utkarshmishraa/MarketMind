@@ -49,7 +49,7 @@ function RowRecords({params, row}) {
 }
 
 // owner 4 Nov 2026 ("what matrix is there?"): the matrix columns in words (each part a few words: T-2532), and each
-// card's one-line help ("?" in its head)
+// card's one-line help (owner 10 Nov 2026: in About this page's card guide and the card's drawer, no "?" on the card)
 export const MATRIX_LEGEND = Object.freeze([
   ['Closed', 'triggered ideas that ended'],
   ['After costs', 'average per idea (R = risk)'],
