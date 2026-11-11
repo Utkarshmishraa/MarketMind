@@ -5,16 +5,14 @@ flag under option_lane.scenarios.entries of config/ideas.yaml): no code change, 
   hash, no other scenario and not the frozen baseline;
 * disabling (or enabling) any new scenario leaves the baseline lane's decisions exactly as they were (the runner's
   baseline pass, the same SIMULATED close of test_t3299_scenario_lane);
-* the collector is unaffected: no collector module reads the options lane's settings (ideas.params), and its image (the import
-  closure of ``collector``, scripts/feed_context.py) holds no ideas code, so a scenario switch cannot reach it.
+* the collector is unaffected: no collector module reads the options lane's settings and its image holds no ideas
+  code (tests/ops/test_mvp_031_capture_isolation.py, a repository walk, so a guard).
 Fails if a scenario's switch moved into code, if a switch changed a hash or the baseline, or if the collector started
 reading the lane's settings. Fixed clock, SIMULATED bars and quotes.
 """
 from __future__ import annotations
 
 import copy
-import importlib.util
-from pathlib import Path
 
 import pytest
 
@@ -23,7 +21,6 @@ from ideas.ideas.params import load_params
 from ideas.ideas.store import IdeaStore
 from ideas.tests.test_t3299_scenario_lane import _baseline, _five, judged  # noqa: F401 - the shared fixture
 
-ROOT = Path(__file__).resolve().parents[3]
 NEW = ("B2", "B3", "S1", "S2A", "S2B", "S3", "R1", "R2", "R3", "T1")
 
 
@@ -66,22 +63,3 @@ def test_switching_one_scenario_on_or_off_leaves_the_baseline_decisions_unchange
     assert live and live[0][4] == "ALERTED"                                     # the frozen uptrend alert
     assert _baseline(fresh("on"), _switched(**{sid: True}), _five(4.0)) == live
     assert _baseline(fresh("off"), _switched(**{sid: False}), _five(4.0)) == live
-
-
-def _feed_context():
-    spec = importlib.util.spec_from_file_location("feed_context_mvp029", ROOT / "scripts" / "feed_context.py")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-def test_the_collector_never_reads_the_lanes_settings_and_its_image_holds_no_ideas_code():
-    collector = ROOT / "core" / "collector"
-    for path in collector.rglob("*.py"):
-        if "tests" in path.parts:
-            continue
-        text = path.read_text(encoding="utf-8", errors="replace")
-        for word in ("option_lane", "scenarios", "ideas.params", "load_params"):   # the lane's settings and their reader
-            assert word not in text, f"{path.relative_to(ROOT)} names {word}: a scenario switch would reach the collector"
-    closure = _feed_context().closure(ROOT / "core")
-    assert closure and not [p for p in closure if p.startswith("ideas/")]

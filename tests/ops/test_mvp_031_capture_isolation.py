@@ -6,7 +6,8 @@ never lists the collector (deploy/docker/tests/Test-DeployImages.ps1, T-2123); t
   image (scripts/feed_context.py's import closure) and in no app service's ownership;
 * its settings (signal_engine.yaml ``capture.raw``) are read by the collector only;
 * nothing in the app project runs it: no app compose service starts the collector or names the raw capture;
-* the strategies view (MVP 028) reads the collector over HTTP (GET /health), never its code.
+* the strategies view (MVP 028) reads the collector over HTTP (GET /health), never its code;
+* MVP 029: a scenario switch cannot reach the collector: no collector module reads the options lane's settings.
 SIMULATED: files and plans only, no Docker.
 """
 from __future__ import annotations
@@ -80,3 +81,13 @@ def test_the_strategies_view_reads_the_collector_over_http_never_its_code():
     text = (ROOT / "core" / "ideas" / "system_view" / "strategies.py").read_text(encoding="utf-8")
     assert "from collector" not in text and "import collector" not in text
     assert "data_collection._engine_health()" in text     # the one GET /health reader (data_collection)
+
+
+def test_a_scenario_switch_cannot_reach_the_collector():
+    """MVP 029: the scenario switches live in config/ideas.yaml option_lane.scenarios; the collector reads none of it."""
+    for path in (ROOT / "core" / "collector").rglob("*.py"):
+        if "tests" in path.parts:
+            continue
+        text = path.read_text(encoding="utf-8", errors="replace")
+        for word in ("option_lane", "scenarios", "ideas.params", "load_params"):   # the lane's settings and their reader
+            assert word not in text, f"{path.relative_to(ROOT)} names {word}: a scenario switch would reach the collector"
