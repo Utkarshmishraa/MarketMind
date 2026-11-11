@@ -53,7 +53,21 @@ TOO_FEW = "too few to judge"
 LOSS_FILTER = "LOSS_FILTER"
 FILTER_NAMES = ("market_agrees", "cost_share", "late_cutoff")   # the loss filters stored ideas were judged by
 LOOKBACK_DAYS = 4   # calendar days before a session whose last bars give the regime of an entry before 09:20
-REGIME_BARS = 260   # closed 5-minute bars the classifier reads (the options lane: ideas.yaml qualification.regime_bars)
+# T-3294: the STANDALONE report's own count of closed 5-minute bars per classification (the T-1354 warm-up). The options
+# lane and its matrix never use it: they read lane_regime_bars() (config/ideas.yaml option_lane.qualification.regime_bars,
+# the one trading value), so a change there cannot leave the replay on another window.
+STANDALONE_REGIME_BARS = 260
+
+
+def lane_regime_bars(params: dict | None = None) -> int:
+    """T-3294: THE regime window of the options lane, its replay and its matrix: ``regime_bars`` of
+    option_lane.qualification (ideas.ideas.option_lane.qualify.settings on config/ideas.yaml, or on ``params``)."""
+    from ideas.ideas.option_lane import qualify
+    from ideas.ideas.params import load_params
+    cfg = qualify.settings(params if params is not None else load_params())
+    if cfg is None:
+        raise ValueError("option_lane.qualification is off: the lane has no regime window")
+    return int(cfg["regime_bars"])
 
 
 def read_jsonl(path: Path) -> Iterable[dict]:
@@ -176,7 +190,7 @@ def _classify(window: list) -> tuple[str, dict] | None:
 
 
 def intraday_regimes(sessions: list[date], five_minute: list,
-                     warmup: int = REGIME_BARS) -> dict[str, list[tuple[datetime, str | None]]]:
+                     warmup: int = STANDALONE_REGIME_BARS) -> dict[str, list[tuple[datetime, str | None]]]:
     """T-1354 replay: the live regime classifier (ideas.ideas.regime.classify_regime on ideas.indicators
     compute_snapshot of NIFTY 5-minute candles, as the live pass) at every completed 5-minute bar of ``sessions``, on
     ``five_minute`` (NIFTY 5-minute bars, T-2272: the backtest's own cache), each on exactly the ``warmup`` closed bars
@@ -198,12 +212,13 @@ def intraday_regimes(sessions: list[date], five_minute: list,
     return out
 
 
-def regime_at(five_minute: list, at: datetime, warmup: int = REGIME_BARS) -> tuple[str, dict]:
+def regime_at(five_minute: list, at: datetime, warmup: int) -> tuple[str, dict]:
     """T-3291 (owner 10 Nov 2026, the options lane's regime router): the gate label (TREND_UP / RANGE / TREND_DOWN /
     unknown) at the last 5-minute bar CLOSED by ``at``, on the same :func:`prepare` + :func:`classifier_window` as
     :func:`intraday_regimes` (one preparation, one classifier): exactly ``warmup`` closed bars, no bar closing after
     ``at`` read. "unknown" with fewer closed bars (``closed_bars`` counted), a last bar over LOOKBACK_DAYS old or no
-    snapshot. Returns (label, the classifier's inputs: the NIFTY values it read)."""
+    snapshot. Returns (label, the classifier's inputs: the NIFTY values it read). ``warmup`` has no default (T-3294): the
+    lane passes lane_regime_bars()."""
     window, why = classifier_window(prepare(five_minute), at, warmup)
     if window is None:
         return "unknown", why

@@ -4989,6 +4989,17 @@ settings:
     config_error_exit_codes:
     - 2
     require_output: true
+  - name: regime_live_check
+    module: backtest.sandbox.regime_live_check
+    args:
+    - --session
+    - '{session}'
+    schedule:
+      after_close_minutes: 30
+    trading_days_only: true
+    catch_up: each
+    timeout_seconds: 600
+    max_retries: 0
   - name: backtest_run
     module: backtest.core.run_wait
     args:
@@ -9145,7 +9156,9 @@ code_constants:
      reason: "owner 10 Nov 2026 (T-3289): how long the day review's kept answer is served from memory, then served at once while it is rebuilt behind the read: plumbing with no trading value"}
   - {file: core/ideas/ideas/journal.py, class: OPERATIONS, names: ["CARD_IDLE_SECONDS"],
      reason: "owner 10 Nov 2026 (T-3289): the card-verdict loop's safety-net pass when no new-card hint arrives: plumbing with no trading value"}
-  - {file: core/backtest/core/regime_report.py, class: DISPLAY, names: ["REGIME_BARS"],
-     reason: "owner 10 Nov 2026 (T-3291 parity): the read-only regime report's default count of closed NIFTY 5-minute bars per classification (260, the T-1354 warm-up); the options lane and its matrix pass config/ideas.yaml option_lane.qualification.regime_bars instead, the one trading value"}
+  - {file: core/backtest/core/regime_report.py, class: DISPLAY, names: ["STANDALONE_REGIME_BARS"],
+     reason: "owner 10 Nov 2026 (T-3291 parity, T-3294 named apart): the read-only STANDALONE regime report's default count of closed NIFTY 5-minute bars per classification (260, the T-1354 warm-up); the options lane and its matrix read lane_regime_bars() (config/ideas.yaml option_lane.qualification.regime_bars) instead, the one trading value"}
+  - {file: core/backtest/sandbox/regime_live_check.py, class: OPERATIONS, names: ["TOLERANCE"],
+     reason: "owner 10 Nov 2026 (T-3294): the after-close check compares classifier inputs that live logs rounded to 2 decimals; one rounding step of difference is the same value, a comparison bound with no trading value"}
   - {file: core/ideas/ideas/option_lane/runner.py, class: OPERATIONS, names: ["REGIME_MAX_SESSIONS", "SESSION_FIVE_MINUTE_BARS"],
      reason: "owner 10 Nov 2026 (T-3291 parity): how far back the lane may ask for NIFTY 5-minute bars to reach regime_bars closed ones (30 sessions) and the first guess of a session's bar count (75) for the walk back; read bounds with no trading value (the count itself is regime_bars)"}

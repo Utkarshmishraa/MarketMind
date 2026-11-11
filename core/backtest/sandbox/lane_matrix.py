@@ -46,6 +46,12 @@ REGIME_BASIS = ("trigger regime: the live classifier ideas.ideas.regime.classify
                 "regime_daily nifty_trend (NIFTY daily trend as of the previous close, backtest.selection.regime)")
 
 
+def regime_bars() -> int:
+    """T-3294: the matrix's regime window: the lane's own (regime_report.lane_regime_bars, config/ideas.yaml)."""
+    from backtest.core.regime_report import lane_regime_bars
+    return lane_regime_bars()
+
+
 def label_regimes(rows: list[dict], data_dir: Path):
     """Put ``regime`` (at the trigger close, no look-ahead) and ``day_regime`` (as of the previous close) on each row;
     returns the classifier ({"entry_at": iso} -> gate label) for other moments of those days."""
@@ -54,9 +60,7 @@ def label_regimes(rows: list[dict], data_dir: Path):
     from backtest.core.data import Cache, resample
     from backtest.core.gate_store import GateStore
     from backtest.core.regime_report import IntradayRegime, intraday_regimes
-    from ideas.ideas.option_lane import qualify
-    from ideas.ideas.params import load_params
-    bars = int(qualify.settings(load_params())["regime_bars"])   # the live lane's own count (one source)
+    bars = regime_bars()   # the live lane's own count (one source)
     config = load_config()
     cache = Cache(Path(data_dir), config)
     five = resample(cache.bars("minute", (config.get("stats") or {}).get("regime_benchmark", "NIFTY 50")), 5)
