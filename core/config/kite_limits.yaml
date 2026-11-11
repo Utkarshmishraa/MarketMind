@@ -61,7 +61,7 @@ history_max_days:
 history_complete_grace_seconds: 10.0
 # Kite accounts (T-3311, owner 12 Nov 2026: "adding one more Kite account"). One row per Zerodha account this machine
 # reads: an id and a label ONLY, never a key, secret or token. The id is the account's name inside MarketMind (the
-# trades database's account_id, the limiter's per-key budget files, the collector's per-key WebSocket quota); the label
+# trades database's account_id, the limiter's per-key budget files); the label
 # is what a screen shows. `primary` is the account the machine has always used: its session file is
 # SERVER_KITE_ENV_FILE and every row written before T-3311 belongs to it. Any other account's session file is named by
 # the environment variable SERVER_KITE_ENV_FILE_<ID in capitals> (a path on the machine; never read here).

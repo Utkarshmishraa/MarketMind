@@ -24,7 +24,8 @@ export default function KiteCallbackPage() {
     let cancelled = false;
     let interval = null;
     // Read and strip in the same tick, before any request leaves this page.
-    const { token, status } = consumeRequestToken(window);
+    // T-3313: `account` names a second Kite account (its own app and session); '' = the primary account, as before
+    const { token, status, account } = consumeRequestToken(window);
 
     const run = async () => {
       if (!token) {
@@ -35,7 +36,7 @@ export default function KiteCallbackPage() {
       let ok = false;
       let msg = '';
       try {
-        const current = await getKiteStatus();
+        const current = await getKiteStatus(account);
         if (current?.connected && !current?.tokenExpired) {
           ok = true;
           msg = 'Kite is already connected.';
@@ -44,7 +45,7 @@ export default function KiteCallbackPage() {
       if (!ok) {
         if (!cancelled) setPhase('connecting');
         try {
-          await completeKiteWithSavedSecret(token);
+          await completeKiteWithSavedSecret(token, account);
           ok = true;
           // No user ID or name here: Settings shows the masked account.
           msg = 'Kite connected. The request token was used once and discarded.';

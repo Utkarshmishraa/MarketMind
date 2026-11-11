@@ -16,8 +16,10 @@ export function createBrokerService({
       const data = await response.json().catch(() => ({}));
       return { status: response.status, ok: response.ok, data };
     },
-    getKiteLogin: async () => {
-      const response = await request(`${backendUrl()}/kite/login`, {
+    getKiteLogin: async (account = '') => {
+      // T-3313: a second account's login names it; the primary account's call is unchanged
+      const query = account ? `?${new URLSearchParams({ account })}` : '';
+      const response = await request(`${backendUrl()}/kite/login${query}`, {
         cache: 'no-store', redirect: 'manual', signal: timeout(10000),
       });
       return { status: response.status, location: response.headers.get('location') || '' };

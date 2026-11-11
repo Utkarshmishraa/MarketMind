@@ -17,7 +17,7 @@ try:  # T-374: shared per-key Kite budget ("other" family: 10 req/s documented);
     import kite_limiter as _kite_limiter
     _kite_wait = _kite_limiter.acquire_sync
 except ImportError:  # pragma: no cover
-    def _kite_wait(family):
+    def _kite_wait(family, account=None):
         return None
 
 _lock = threading.Lock()
@@ -28,6 +28,29 @@ _changed_until = 0.0   # monotonic: while now < this, the snapshot cache is shor
 _wake = threading.Event()   # T-1770: a position change wakes the capture loop at once (the read no longer captures)
 # T-1770: the last capture of this process: whose fills the read serves, when they were captured, how the last try went
 _last = {'account': None, 'captured_at': None, 'status': None, 'error_class': None}
+# T-3313: each further Kite account (kite_limits.yaml accounts) has its own last capture and snapshot cache; the
+# primary account keeps ``_last`` / ``_snapshots``, so a one-account machine is unchanged.
+_last_by_account = {}
+_snapshots_by_account = {}
+
+
+def _primary(account):
+    return not account or account == kite_auth_service.PRIMARY_ACCOUNT
+
+
+def _last_of(account):
+    if _primary(account):
+        return _last
+    return _last_by_account.setdefault(account, {'account': None, 'captured_at': None, 'status': None, 'error_class': None})
+
+
+def _snapshots_of(account):
+    return _snapshots if _primary(account) else _snapshots_by_account.setdefault(account, {})
+
+
+def _wait(family, account):
+    """The account's own Kite budget (T-3313); the primary account's call is the one it always made."""
+    return _kite_wait(family) if _primary(account) else _kite_wait(family, account=account)
 # G1 (time-awareness audit, 24 Oct 2026): background capture timing (OPERATIONS values; the times themselves come
 # from shared.session, see plan()).
 SESSION_CAPTURE_SECONDS = 60.0     # while fills can appear
@@ -162,7 +185,7 @@ def _gateway_read(name):
         raise
 
 
-def order_book(client, headers, cache_key=None, need=(), gateway=False):
+def order_book(client, headers, cache_key=None, need=(), gateway=False, account=None):
     """{order_id: order row fields used by order_evidence} from Kite GET /orders (read-only), through the shared
     limiter ('other' family) and cached for TRADE_JOURNAL_ORDERS_CACHE_SECONDS (5) per session key. A cached book
     missing any order_id in `need` is re-read (a fill whose order arrived after the cache). ``gateway``: read through
@@ -174,7 +197,7 @@ def order_book(client, headers, cache_key=None, need=(), gateway=False):
     if gateway:
         rows = _gateway_read('orders')
     else:
-        _kite_wait('other')
+        _wait('other', account)
         response = client.get('https://api.kite.trade/orders', headers=headers); response.raise_for_status()
         body = response.json()
         if body.get('status') != 'success': raise ValueError('Broker rejected read')
@@ -213,19 +236,28 @@ def closed_pairs(fills):
     return pairs
 
 
-def capture(client=None, session_date=None):
-    key=(kite_auth_service._read_env('ZERODHA_API_KEY') or kite_auth_service._read_env('KITE_API_KEY')).strip()
-    token=(kite_auth_service._read_env('ZERODHA_ACCESS_TOKEN') or kite_auth_service._read_env('KITE_ACCESS_TOKEN')).strip()
+def capture(client=None, session_date=None, account=None):
+    """T-3313: ``account`` captures that registered account's fills with its own session and budget (its fills are
+    stored under its own hashed user id, as every account's always were)."""
+    if not _primary(account):
+        account_id = kite_auth_service.known_account(account)
+        key, token = kite_auth_service.credentials(account_id)
+    else:
+        account_id = None
+        key=(kite_auth_service._read_env('ZERODHA_API_KEY') or kite_auth_service._read_env('KITE_API_KEY')).strip()
+        token=(kite_auth_service._read_env('ZERODHA_ACCESS_TOKEN') or kite_auth_service._read_env('KITE_ACCESS_TOKEN')).strip()
+    last, snapshots = _last_of(account_id), _snapshots_of(account_id)
     if not key or not token:
-        if client is None: _last.update(status='UNCONFIGURED',error_class=None)
+        if client is None: last.update(status='UNCONFIGURED',error_class=None)
         return {'status':'UNCONFIGURED','items':[],'pairs':[]}
     wall=_now()
     cache_key=hashlib.sha256(f'{key}:{token}:{session_date or wall.astimezone(ZoneInfo("Asia/Kolkata")).date().isoformat()}'.encode()).hexdigest()
-    cached=_snapshots.get(cache_key) if client is None else None
+    cached=snapshots.get(cache_key) if client is None else None
     if cached and (time.monotonic()-cached[0]<cache_seconds() or _final_snapshot(cached[2], wall)):
         return dict(cached[1])
     owned = client is None
-    memory_key = kite_auth_service.current_fingerprint() + '|fills'
+    memory_key = (kite_auth_service.current_fingerprint() if account_id is None
+                  else kite_auth_service.current_fingerprint(account_id)) + '|fills'
     if owned:
         wait = _FAILURES.retry_in(memory_key)
         if wait > 0:   # G1: a failed read is not repeated at once (logged out: not until the next login)
@@ -234,12 +266,13 @@ def capture(client=None, session_date=None):
     client=client or _client()
     headers={'Authorization':f'token {key}:{token}','X-Kite-Version':'3'}
     from shared.contracts import gateway_reads
-    gateway = owned and gateway_reads.on()   # T-1555: profile, trades and orders through market-data (default off)
+    # T-1555: profile, trades and orders through market-data (default off); market-data reads the primary account only
+    gateway = owned and gateway_reads.on() and account_id is None
     try:
         if gateway:
             user_id=(_gateway_read('profile') or {}).get('user_id')
         else:
-            _kite_wait('other')
+            _wait('other', account_id)
             profile=client.get('https://api.kite.trade/user/profile',headers=headers); profile.raise_for_status()
             user_id=profile.json().get('data',{}).get('user_id')
         if not user_id: raise ValueError('Missing account identity')
@@ -247,7 +280,7 @@ def capture(client=None, session_date=None):
         if gateway:
             trades=_gateway_read('trades')
         else:
-            _kite_wait('other')
+            _wait('other', account_id)
             response=client.get('https://api.kite.trade/trades',headers=headers); response.raise_for_status()
             if response.json().get('status') != 'success': raise ValueError('Broker rejected read')
             trades=response.json()['data']
@@ -257,7 +290,7 @@ def capture(client=None, session_date=None):
         if selected>today: raise ValueError('Future session unavailable')
         fills=[project_fill(raw) for raw in trades]
         if fills:   # T-406: join each fill to its order; an unreadable order book leaves the source UNKNOWN
-            try: book=order_book(client,headers,cache_key if owned else None,{f['order_id'] for f in fills},gateway)
+            try: book=order_book(client,headers,cache_key if owned else None,{f['order_id'] for f in fills},gateway,account_id)
             except Exception: book=None
             fills=join_orders(fills,book,user_id,account)
         with _lock:
@@ -286,15 +319,15 @@ def capture(client=None, session_date=None):
             finally:conn.close()
         if owned:
             _FAILURES.succeeded(memory_key)
-            _snapshots.clear()
-            _snapshots[cache_key]=(time.monotonic(),dict(result),now)
-            _last.update(account=account,captured_at=now.isoformat(),status='AVAILABLE',error_class=None)
+            snapshots.clear()
+            snapshots[cache_key]=(time.monotonic(),dict(result),now)
+            last.update(account=account,captured_at=now.isoformat(),status='AVAILABLE',error_class=None)
         return result
     except Exception as error:
         if owned:
             rejected = isinstance(error, httpx.HTTPStatusError) and error.response.status_code == 403
             (_FAILURES.rejected if rejected else _FAILURES.failed)(memory_key, type(error).__name__)
-            _last.update(status='UNAVAILABLE',error_class=type(error).__name__)
+            last.update(status='UNAVAILABLE',error_class=type(error).__name__)
         return {'status':'UNAVAILABLE','error_class':type(error).__name__,'items':[],'pairs':[]}
     finally:
         if owned: client.close()
@@ -325,10 +358,12 @@ def _journal(account, selected, today, captured_at):
         '_account':account}
 
 
-def stored(session_date=None):
+def stored(session_date=None, account=None):
     """T-1770 (review MM-04): GET /kite/trade-journal - the fills the capture stored, never a Kite call or a
     write. Until this process has captured once it is NOT_CAPTURED_YET ("no data yet", never "no fills"); after a
-    failed capture the last stored fills stay, with their captured_at and the failure (last_capture)."""
+    failed capture the last stored fills stay, with their captured_at and the failure (last_capture). T-3313:
+    ``account`` serves that registered account's own last capture."""
+    _last = _last_of(None if _primary(account) else kite_auth_service.known_account(account))
     account=_last.get('account')
     if not account:
         return {'status':'NOT_CAPTURED_YET' if _last.get('status') is None else _last['status'],
@@ -431,6 +466,9 @@ def run_once(final_done):
     changed = time.monotonic() < _changed_until   # T-1770: a fill just happened (mark_changed)
     if run or changed:
         result = capture()
+        for account in kite_auth_service.other_accounts():   # T-3313: each further account's own book (no-op with one)
+            if all(kite_auth_service.credentials(account)):
+                capture(account=account)
         if run and wait == 0.0:
             if result.get('status') in ('AVAILABLE', 'NO_CAPTURED_HISTORY'):
                 final_done = market_state_service.settled_since(now)

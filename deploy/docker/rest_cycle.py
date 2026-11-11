@@ -77,6 +77,7 @@ SPOOL_DIR, COMPACTED_MARKER = "spool", ".compacted"   # collector.spool day_dir 
 ORCH = f"{WEB}/api/ideas"
 REBUILD_STATUS_URL = f"{WEB}/api/ideas/batch-health"   # T-3085: its backtest_version carries the rebuild's own progress
 KITE_LOGIN_PAGE = f"{WEB}/system#kite"
+KITE_ACCOUNTS_URL = f"{WEB}/api/broker/kite/accounts"   # T-3313: every registered Kite account's login state
 OLLAMA_URL = "http://127.0.0.1:11434"
 OLLAMA_PROCESSES = ("ollama app.exe", "ollama.exe")   # the tray app and its server (Ollama for Windows)
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -1432,6 +1433,19 @@ class _LoggedHost:
             pass   # the log is advice; it never stops a start
 
 
+def further_account_lines(host) -> list[str]:
+    """T-3313 (owner 12 Nov 2026): one line per further Kite account (kite_limits.yaml accounts; tracking its trades
+    only). Its login is a check, never a blocker: the stack, market data and the collector run on the primary account.
+    One account registered (or the list unreadable): no line."""
+    code, body = host.http(KITE_ACCOUNTS_URL, 10)
+    rows = [r for r in (body or {}).get("accounts") or [] if isinstance(r, dict) and not r.get("primary")] \
+        if code == 200 and isinstance(body, dict) else []
+    return [f"Kite {r.get('label') or r.get('account')}: logged in (its trades and positions are tracked)"
+            if r.get("connected") else
+            f"Kite {r.get('label') or r.get('account')}: NOT logged in yet (a check, not a blocker): log it in on "
+            f"{KITE_LOGIN_PAGE} to track its trades; nothing else waits for it" for r in rows]
+
+
 def do_start(host, *, state_dir: Path = STATE_DIR, wait_login: bool = True, login_wait_minutes: float = 180,
              healthy_wait_minutes: float = 15, facts_wait_minutes: float = 10, session: str | None = None,
              poll_seconds: float = 15, smoke_dir: Path = SMOKE_DIR, desktop_app=docker_desktop_app,
@@ -1542,6 +1556,8 @@ def do_start(host, *, state_dir: Path = STATE_DIR, wait_login: bool = True, logi
             return 1
         host.sleep(poll_seconds)
     host.say("Kite connected: waiting for the instrument list and warm-up (contract facts)")
+    for line in further_account_lines(host):   # T-3313: each further account's own login line
+        host.say(line)
     deadline = host.now() + timedelta(minutes=facts_wait_minutes)
     ms = POLICY.session_module()
     local = host.now().astimezone(ms.IST)

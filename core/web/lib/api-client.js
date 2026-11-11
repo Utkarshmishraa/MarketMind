@@ -382,8 +382,11 @@ export async function syncHoldingsFromMcp(accountId) {
 // Kite OAuth connect
 // ---------------------------------------------------------------------------
 
-export async function getKiteStatus() {
-  const res = await tracedFetch('/api/broker/kite/status', { cache: 'no-store' });
+// T-3313: `account` names a registered second Kite account; without it every call is the primary account's, as before.
+const kiteAccountQuery = (account) => (account ? `?${new URLSearchParams({ account })}` : '');
+
+export async function getKiteStatus(account = '') {
+  const res = await tracedFetch(`/api/broker/kite/status${kiteAccountQuery(account)}`, { cache: 'no-store' });
   if (!res.ok) return { connected: false, hasApiKey: false, hasAccessToken: false, apiKeyHint: '' };
   return res.json();
 }
@@ -394,6 +397,15 @@ export async function getKiteConnection() {
     const res = await tracedFetch('/api/broker/kite/status', { cache: 'no-store' });
     const body = await res.json().catch(() => null);
     return res.ok && body && typeof body.connected === 'boolean' ? { connected: body.connected } : null;
+  } catch { return null; }
+}
+
+// T-3313: every registered Kite account's login state (id, label, connected); never a key or token.
+export async function getKiteAccounts() {
+  try {
+    const res = await tracedFetch('/api/broker/kite/accounts', { cache: 'no-store' });
+    const body = await res.json().catch(() => null);
+    return res.ok && body && Array.isArray(body.accounts) ? body : null;
   } catch { return null; }
 }
 
@@ -408,32 +420,32 @@ export async function getKiteDiagnostics() {
 // which redirects to Kite with a login URL built on the server.
 export const KITE_LOGIN_PATH = '/api/kite/login';
 
-export async function saveKiteAppCredentials({ api_key, api_secret }) {
+export async function saveKiteAppCredentials({ api_key, api_secret, account = '' }) {
   // This endpoint intentionally has a same-origin Next handler (outside the /api/broker proxy, T-2508 R2) which filters
   // the broker's response.
   const res = await _resolveFetch()('/api/kite/credentials', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ api_key, api_secret }),
+    body: JSON.stringify(account ? { api_key, api_secret, account } : { api_key, api_secret }),
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data?.detail || 'Saving Kite credentials failed');
   return data;
 }
 
-export async function completeKiteWithSavedSecret(request_token) {
+export async function completeKiteWithSavedSecret(request_token, account = '') {
   const res = await tracedFetch('/api/broker/kite/complete', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ request_token }),
+    body: JSON.stringify(account ? { request_token, account } : { request_token }),
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data?.detail || 'Token exchange with saved credentials failed');
   return data;
 }
 
-export async function disconnectKite() {
-  const res = await tracedFetch('/api/broker/kite/disconnect', { method: 'POST' });
+export async function disconnectKite(account = '') {
+  const res = await tracedFetch(`/api/broker/kite/disconnect${kiteAccountQuery(account)}`, { method: 'POST' });
   if (!res.ok) throw new Error('Disconnect failed');
   return res.json();
 }
