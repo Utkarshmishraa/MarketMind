@@ -155,7 +155,7 @@ def idea_row(item: dict, lane: str, as_of: Any = None) -> dict:
     option = desk_action.kind_of(item) == "OPTION"
     oi, spread = _num(liq.get("oi_lots")), _num(liq.get("spread_pct"))
     numbers = _numbers(("Entry", price(lv["entry"])), ("Stop", price(lv["stop"])), ("T1", price(lv["t1"])),
-                       ("Now", idea_now(item)), ("R:R", desk_view_facts.rr(lv)),
+                       ("Now", idea_now(item)), ("R:R", desk_view_facts.rr(lv, item)),
                        ("OI", f"{oi:,.0f} lots" if option and oi is not None else None),
                        ("Spread", f"{spread:.1f}%" if option and spread is not None else None))
     why = _first(item.get("why_take"), 2) if ready else _first(item.get("watch_reason")
