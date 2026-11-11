@@ -146,13 +146,28 @@ def parse_ticks(payload: dict) -> dict[int, LiveTick]:
     return out
 
 
+# T-3305 (live 6-12 Nov 2026: personal_tick_stream_down ~1,790 times an hour all night while the collector rested): off
+# market a stream that cannot be read is the collector resting, not a fault. The retry backs off along these waits
+# (seconds; the last repeats) and the state says "resting"; in session the retry stays retry_s. A load control, not a
+# market number.
+RESTING_BACKOFF_S = (30.0, 60.0, 120.0, 300.0)
+RESTING_REASON = "collector resting (market closed)"
+
+
 class TickFeed:
-    """One SSE reader of the engine's watched ticks for a set of instrument tokens; reconnects when the set changes."""
+    """One SSE reader of the engine's watched ticks for a set of instrument tokens; reconnects when the set changes.
+
+    ``resting(now)``: True while no price can move (the Tracker passes shared.session's quiet spell on its calendar,
+    personal_config.quiet_since): a failed read then backs off along RESTING_BACKOFF_S with the state "resting"
+    instead of "down", and the wait ends early once the quiet spell ends. None (or False) = the in-session retry."""
 
     def __init__(self, base: str, transport: httpx.AsyncBaseTransport | None = None, heartbeat_s: float = 2.0,
-                 retry_s: float = 2.0):
+                 retry_s: float = 2.0, resting: Callable[[datetime], bool] | None = None,
+                 clock: Callable[[], datetime] | None = None, resting_backoff_s: tuple[float, ...] = RESTING_BACKOFF_S):
         self.base, self.transport = base.rstrip("/"), transport
         self.heartbeat_s, self.retry_s = heartbeat_s, retry_s
+        self.resting, self.clock = resting, clock or (lambda: datetime.now(UTC))
+        self.resting_backoff_s, self._resting_failures = tuple(resting_backoff_s), 0
         self.tokens: frozenset[int] = frozenset()
         self.latest: dict[int, LiveTick] = {}
         self.state: dict[str, Any] = {"stream": "idle", "ws": None, "connected": False, "since": None,
@@ -185,6 +200,8 @@ class TickFeed:
     def apply(self, payload: dict) -> dict[int, LiveTick]:
         """One SSE payload -> updated ticks (only the leased tokens)."""
         self._mark("open", payload.get("ws") or {})
+        self._resting_failures = 0
+        self.state.pop("reason", None)
         self.state["refused"] = list(payload.get("refused") or [])
         held = payload.get("subscribed")
         try:
@@ -238,10 +255,45 @@ class TickFeed:
                     except (asyncio.CancelledError, Exception):   # noqa: BLE001 - a cancelled read is expected
                         pass
             if reader in done:
-                exc = reader.exception()
-                self._mark("down", error=type(exc).__name__ if exc else "ended")
-                log.warning("personal_tick_stream_down error=%s", type(exc).__name__ if exc else "ended")
-                await asyncio.sleep(self.retry_s)
+                delay = self.after_failure(reader.exception())
+                if self.state.get("stream") == "resting":
+                    await self._resting_wait(delay)
+                else:
+                    await asyncio.sleep(delay)
+
+    def after_failure(self, exc: BaseException | None) -> float:
+        """T-3305: one failed or ended read -> the state, one log line (the exception's type and message) and the wait
+        before the next try. Off market (``resting(clock())``): "resting", INFO, the RESTING_BACKOFF_S step; in session
+        (or without a session rule): "down", WARNING, retry_s as before."""
+        name = type(exc).__name__ if exc else "ended"
+        detail = str(exc)[:300] if exc else ""
+        now = self.clock()
+        if self.resting is not None and self.resting(now):
+            steps = self.resting_backoff_s or (self.retry_s,)
+            delay = steps[min(self._resting_failures, len(steps) - 1)]
+            self._resting_failures += 1
+            self._mark("resting", error=name)
+            self.state["reason"] = RESTING_REASON
+            log.info("personal_tick_stream_resting error=%s detail=%s retry_s=%s", name, detail, delay)
+            return delay
+        self._resting_failures = 0
+        self._mark("down", error=name)
+        self.state.pop("reason", None)
+        log.warning("personal_tick_stream_down error=%s detail=%s", name, detail)
+        return self.retry_s
+
+    async def _resting_wait(self, delay: float) -> None:
+        """The off-market back-off, re-checked every retry_s: it ends at once when the quiet spell ends (the pre-open),
+        when the token set changes or when the feed stops."""
+        end = time.monotonic() + delay
+        while not self._stopping and (left := end - time.monotonic()) > 0:
+            try:
+                await asyncio.wait_for(self._changed.wait(), timeout=min(self.retry_s, left))
+                return
+            except asyncio.TimeoutError:
+                pass
+            if not (self.resting is not None and self.resting(self.clock())):
+                return
 
     def stop(self) -> None:
         self._stopping = True
@@ -419,7 +471,10 @@ class LivePriceMixin:
         """Run the feed and a coalescing evaluator; keep the leased tokens = open positions' contracts."""
         beat = getattr(self, "tick_beat", None) or (lambda: None)
         if self.feed is None:
-            self.feed = TickFeed(self.cfg.signal_engine_base)
+            from trades.personal_config import quiet_since
+            # T-3305: off market (shared.session's quiet spell on the Tracker's calendar) the collector rests
+            self.feed = TickFeed(self.cfg.signal_engine_base,
+                                 resting=lambda now: quiet_since(now, self.cfg) is not None)
         feed, dirty, wake = self.feed, {}, asyncio.Event()
 
         async def collect(fresh: dict[int, LiveTick]) -> None:
@@ -483,7 +538,7 @@ class LivePriceMixin:
             return {"source": "KITE_WS", "stream": stream, "state": "LIVE", "label": "live · Kite stream",
                     "as_of": newest.isoformat(), "age_seconds": round(max(0.0, (now - newest).total_seconds()), 1),
                     "delayed": False}
-        why = ("live stream not running" if feed is None else "live stream down" if not feed.connected()
+        why = ("live stream not running" if feed is None else _down_words(feed) if not feed.connected()
                else "no live tick yet")
         return {"source": "KITE_REST", "stream": stream, "delayed": True,
                 "label": f"delayed · Kite positions snapshot ({why})" if base.get("state") == "LIVE" else base.get("label")}
@@ -507,7 +562,7 @@ class LivePriceMixin:
             ltp, source = pos.get("ltp"), pos.get("price_source") or REST_SOURCE
             if source in TICK_SOURCES:   # the last tick the tracker kept; the stream has none fresher
                 tok, feed = _int(pos.get("instrument_token")), self.feed
-                why = ("live stream not running" if feed is None else "live stream down" if not feed.connected()
+                why = ("live stream not running" if feed is None else _down_words(feed) if not feed.connected()
                        else "contract not held on the stream" if tok is None or not self._held(tok)
                        else "tick not from today's session" if at is None or not self._in_session_today(at, now)
                        else None)
@@ -568,6 +623,11 @@ class LivePriceMixin:
                           else round(pos["realised"] + un, 2)})
         return {"as_of": now.isoformat(), "items": items, "alert_seq": seq, "quote": self.quote_state(now),
                 "label": "Live prices of your open positions — decision support only, no orders placed"}
+
+
+def _down_words(feed: TickFeed) -> str:
+    """Why a feed is not connected, in the reader's words (T-3305: off market the collector rests, it is not down)."""
+    return RESTING_REASON if feed.state.get("stream") == "resting" else "live stream down"
 
 
 def _int(value) -> int | None:

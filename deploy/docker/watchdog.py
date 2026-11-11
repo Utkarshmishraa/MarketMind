@@ -27,6 +27,8 @@ container gets the Docker socket. Each run:
 8. T-2063: the night rest. Once the after-close chain's summary says done (deploy/docker/rest_cycle.py rest_step), it
    starts ``scripts/mm.ps1 rest`` once for that session; while the stack rests (the resting marker) it reports one
    "resting" row instead of a stack that is not answering, and heals nothing until ``scripts/mm.ps1 start``.
+   T-3304: jobs that wait (DEFERRED) or failed with no retry left hold it at most REST_HOLD_MAX_MINUTES, then it goes
+   ahead with one incident row naming them; the nightly full suite starts without the rest (rest_cycle.nightly_step).
 9. T-2603: the memory series. Every hour and once after each container start, `docker stats` memory used + limit per
    running container of both projects into <state>/memory.jsonl (14 days), for System > Services' memory line.
 10. T-2685: the live checks. Every LIVE_CHECKS_EVERY_MINUTES inside LIVE_CHECKS_START-END of a verified session day it
@@ -1629,6 +1631,12 @@ def memory_series_step(rows: list[dict], ids: dict, state: dict, new_state: dict
     return note
 
 
+def rest_incident_actions(rest_note: dict) -> list[dict]:
+    """T-3304: the incident of a night rest (or a collector rest) that went ahead after its bounded wait on stuck jobs
+    (rest_cycle.rest_step / collector_rest_step put it in their note only on the run that starts the rest)."""
+    return [n["incident"] for n in (rest_note, rest_note.get("collector") or {}) if isinstance(n, dict) and n.get("incident")]
+
+
 def stale_lock_actions(lock: dict) -> list[dict]:
     """T-2442 review: a stale deploy lock is one incident row (the same reason every run, so incidents.jsonl keeps one
     row with a count), never a silent wait."""
@@ -2064,8 +2072,19 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
                     schedule=_load_schedule(), docker=_docker, launch=REST.launch_hidden, state_dir=state_dir)
         except Exception as exc:   # noqa: BLE001
             rest_note = {"action": "none", "error": f"{type(exc).__name__}: {exc}"[:200]}
+    # T-3304: a rest that went ahead after its bounded wait on stuck jobs is one incident row naming them
+    rest_incidents = rest_incident_actions(rest_note)
+    if data_root != DATA_ROOT:   # tests: another data root, nothing starts
+        nightly_note = {"action": "none", "reason": "not the production data root"}
+    else:
+        try:   # T-3304: the nightly full suite no longer depends on the rest; never breaks a watchdog run
+            nightly_note = REST.nightly_step(state, new_state, conf, now, dry_run=dry_run, schedule=_load_schedule(),
+                                             launch=REST.launch_hidden, state_dir=state_dir)
+        except Exception as exc:   # noqa: BLE001
+            nightly_note = {"action": "none", "error": f"{type(exc).__name__}: {exc}"[:200]}
     report = {"at": stamp, "dry_run": dry_run, "perf": perf_note, "live_checks": live_checks_note, "jobs_cpu": jobs_cpu_note, "maintenance": paused, "containers": len(rows), "ai": ai_state(rows),
-              "resting": bool(resting), "rest": rest_note, "start": start_note, "deploying": deploying,
+              "resting": bool(resting), "rest": rest_note, "nightly": nightly_note, "start": start_note,
+              "deploying": deploying,
               "ai_mode": ai_host["mode"], "ai_mode_error": ai_host["error"],
               "ai_warm": model_load, "actions": actions,
               "disk": disk, "storage": storage, "kernel": kernel, "storage_survey": storage_note,
@@ -2083,6 +2102,8 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
         _write_atomic(state_dir / RESTARTS_FILE, owner["body"])   # T-1519: allow-list, rules and results for System
         _write_atomic(state_dir / SERVICE_ALERTS_FILE,                # T-2126: read by ideas' alert producer
                       service_alerts_body(open_incidents, at_iso, in_session=freeze_held))
+        if rest_incidents:   # T-3304: its own row (not one of the run's container actions, so System stays as it is)
+            write_incident(state_dir / "incidents.jsonl", {"at": stamp, "actions": rest_incidents, "rest": rest_note})
         if str(model_load.get("result", "")).startswith("load failed") or done or disk["level"] != "ok" or storage.get("state") == "warn" or kernel["level"] == "warn" or vm_low(report) or any(a["action"] in INCIDENT_ACTIONS + (OWNER_RESTART_ACTION,) for a in actions):
             write_incident(state_dir / "incidents.jsonl", report)   # T-1497: a repeat raises the last row's count
     return report
