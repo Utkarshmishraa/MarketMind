@@ -1,0 +1,195 @@
+"""Execution-aware outcome of one long-option alert (MM-MVP-024). SIMULATED.
+
+The 10 Nov matrix judged an alert at the alert's ask and exited exactly at the stop, at T1 the moment a 1-minute bar
+touched it, or at the plan-exit bar's close. A trader cannot sell at those prices: a long option is sold at the BID,
+a stop order fills at whatever the bid is when it triggers (below the stop when the price gaps through it), and a
+resting sell limit at T1 is not filled just because one trade printed at T1. Here:
+
+* **Prices.** A 1-minute bar's prices are traded prices, read as the mid. The bid is mid x (1 - h), h = the measured
+  half-spread of the contract's class, time of day and premium band (config/friction_table.json through
+  ``option_charges.friction_for``: Kite quotes, labelled there). The ask is the alert's own entry (it was priced from
+  the ask).
+* **Entry** = the alert's ask + the model's slippage ticks. The stress model also pays a late fill: the worse of that
+  and the next minute's open x (1 + h).
+* **Stop** (a stop-market sell): triggers when a bar trades at or below the stop; fills at min(stop, that bar's open)
+  x (1 - h) minus the slippage ticks. A bar that OPENS below the stop is a gap (``gap``), and its cost beyond the planned
+  stop fill is ``gap_cost``.
+* **Target** (a resting sell limit at T1): fills at T1 only when the bid traded THROUGH it: bar high x (1 - h) at or
+  above T1 + ``through_ticks`` ticks. A touch is not a fill.
+* **Both in one bar:** the stop first (config/ideas.yaml ambiguous_bar_rule stop_first), flagged ``ambiguous``.
+* **Time exit** (a market sell): the last held bar's close x (1 - h) minus the slippage ticks. Variants: the plan exit
+  (the live flat time), 15 / 30 / 45 / 60 minutes after entry (never past the plan exit) and the session close.
+* **Charges**: ``option_charges.round_trip`` (the one formula) on the date's fee schedule (research.costs.dated).
+  Slippage is in the fills, so it is never charged twice.
+* **Missing data** is an outcome of its own, never a guess: no lot size (contract missing), no measured spread for the
+  class, no bar after the alert, or charges UNAVAILABLE give ``DATA_UNAVAILABLE`` with the reason. Minutes missing
+  inside the hold are counted (``missing_minutes``); a time exit whose last bar is more than ``STALE_MINUTES`` before
+  the exit time is flagged ``stale_exit``.
+
+Outcome classes, reported apart: TARGET, STOP, TIME_POSITIVE, TIME_NEGATIVE, TIME_FLAT (|net R| below
+``NEAR_FLAT_R``) and DATA_UNAVAILABLE. R is the net result over the planned loss of 1 lot at the stop including costs.
+
+Model values (``MODELS``): the half-spread statistic is measured (friction table: median, mean, p90 of the cell); the
+slippage ticks and the through-ticks are UNCALIBRATED conventions (no fill records of
+these alerts exist to measure them), said on every report.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+
+TARGET, STOP, TIME_POS, TIME_NEG, TIME_FLAT, UNAVAILABLE = (
+    "TARGET", "STOP", "TIME_POSITIVE", "TIME_NEGATIVE", "TIME_FLAT", "DATA_UNAVAILABLE")
+CLASSES = (TARGET, STOP, TIME_POS, TIME_NEG, TIME_FLAT, UNAVAILABLE)
+NEAR_FLAT_R = 0.1        # convention: a time exit within 0.1 R of zero after costs is near-flat (UNCALIBRATED)
+STALE_MINUTES = 5        # a time exit read from a bar more than 5 minutes old is flagged (UNCALIBRATED)
+EXIT_VARIANTS = ("plan", "15m", "30m", "45m", "60m", "close")
+LABEL = ("SIMULATED: execution-aware replay outcome; bars are traded prices read as the mid; bid/ask from the measured "
+         "friction table; slippage ticks UNCALIBRATED")
+
+
+@dataclass(frozen=True)
+class Model:
+    name: str
+    spread_stat: str          # the friction cell's statistic: "median", "pct" (the mean) or "p90"
+    spread_mult: float        # x the measured half-spread (stress: wider than measured)
+    slip_ticks: int           # extra slippage per marketable side, in ticks of the contract
+    late_entry: bool          # the entry is the worse of the alert's ask and the next minute's open x (1 + h)
+    through_ticks: int        # the bid must trade this many ticks through T1 for the limit to fill
+    words: str
+
+
+MODELS = {
+    "optimistic": Model("optimistic", "median", 1.0, 0, False, 1,
+                        "median measured half-spread, no slippage beyond it, entry at the alert's ask, T1 fills on a "
+                        "1-tick trade-through"),
+    "base": Model("base", "pct", 1.0, 1, False, 1,
+                  "mean measured half-spread, 1 tick slippage per marketable side, T1 fills on a 1-tick trade-through"),
+    "stress": Model("stress", "p90", 1.0, 2, True, 2,
+                    "p90 measured half-spread, 2 ticks slippage per marketable side, late entry (worse of the ask and "
+                    "the next minute's open at the ask), T1 fills on a 2-tick trade-through"),
+}
+
+
+def exit_time(variant: str, start: datetime, plan_exit: datetime | None, close: datetime) -> datetime:
+    """The exclusive end of the hold (bars opening before it are held). ``start`` = the first minute after the alert."""
+    last = plan_exit or close
+    if variant == "plan":
+        return last
+    if variant == "close":
+        return close
+    minutes = int(variant.rstrip("m"))
+    return min(start + timedelta(minutes=minutes), last)
+
+
+def half_spread(cell: dict | None, model: Model) -> float | None:
+    """The model's half-spread as a fraction of the mid, from a friction cell (option_charges.friction_for)."""
+    if not cell or cell.get(model.spread_stat) is None:
+        return None
+    return float(cell[model.spread_stat]) / 100.0 * model.spread_mult
+
+
+def _down(price: float, h: float, ticks: float) -> float:
+    return max(price * (1.0 - h) - ticks, 0.0)
+
+
+def simulate(*, ask: float, stop: float, target: float | None, bars: list, start: datetime, exit_at: datetime,
+             lot: float | None, model: Model, cell: dict | None, tick: float, costs: dict | None,
+             symbol: str | None = None) -> dict:
+    """The execution-aware outcome of one alert (module docstring). ``bars``: the contract's 1-minute candles
+    (open_time aware, open/high/low/close), any order."""
+    from option_charges import round_trip
+    base = {"model": model.name, "result": UNAVAILABLE, "reason": None, "entry_fill": None, "exit_fill": None,
+            "exit_at": None, "net": None, "r": None, "loss_per_lot": None, "reward_r": None, "charges": None,
+            "gap": False, "gap_cost": None, "ambiguous": False, "missing_minutes": None, "stale_exit": False,
+            "half_spread": None, "lot": lot, "stop_fill_plan": None}
+    if not lot:
+        return {**base, "reason": "contract missing: no lot size"}
+    h = half_spread(cell, model)
+    if h is None:
+        return {**base, "reason": "no measured spread for this contract's class"}
+    held = sorted((b for b in bars if start <= b.open_time < exit_at), key=lambda b: b.open_time)
+    if not held:
+        return {**base, "reason": "no bar of the contract after the alert", "half_spread": h}
+    slip = model.slip_ticks * tick
+    entry = ask + slip
+    if model.late_entry:
+        entry = max(entry, held[0].open * (1.0 + h) + slip)
+    stop_plan = _down(stop, h, slip)
+    plan_charges = round_trip(entry, stop_plan, lot, costs, None, symbol)
+    if plan_charges is None:
+        return {**base, "reason": "charges UNAVAILABLE for this date or contract", "half_spread": h}
+    loss = (entry - stop_plan) * lot + plan_charges
+    out = {**base, "entry_fill": round(entry, 4), "half_spread": round(h, 6), "loss_per_lot": round(loss, 2),
+           "stop_fill_plan": round(stop_plan, 4)}
+    if target is not None:
+        t_charges = round_trip(entry, float(target), lot, costs, None, symbol)
+        if t_charges is not None and loss > 0:
+            out["reward_r"] = round(((float(target) - entry) * lot - t_charges) / loss, 4)
+    result, fill, at, seen = None, None, None, 0
+    for b in held:
+        seen += 1
+        if b.low <= stop:
+            gap = b.open < stop
+            fill, result, at = _down(min(stop, b.open), h, slip), STOP, b.open_time
+            out["gap"] = gap
+            out["ambiguous"] = target is not None and b.high * (1.0 - h) >= float(target) + model.through_ticks * tick
+            break
+        if target is not None and b.high * (1.0 - h) >= float(target) + model.through_ticks * tick:
+            fill, result, at = float(target), TARGET, b.open_time
+            break
+    if result is None:
+        last = held[-1]
+        fill, at = _down(last.close, h, slip), last.open_time
+        out["stale_exit"] = (exit_at - timedelta(minutes=1) - last.open_time) > timedelta(minutes=STALE_MINUTES)
+    expected = int((at - start).total_seconds() // 60) + 1
+    out["missing_minutes"] = max(expected - seen, 0)
+    charges = round_trip(entry, fill, lot, costs, None, symbol)
+    if charges is None:
+        return {**out, "reason": "charges UNAVAILABLE for this date or contract"}
+    net = (fill - entry) * lot - charges
+    r = net / loss if loss > 0 else None
+    if result is None:
+        result = TIME_FLAT if r is not None and abs(r) < NEAR_FLAT_R else TIME_POS if net > 0 else TIME_NEG
+    if result == STOP and out["gap"]:
+        out["gap_cost"] = round((stop_plan - fill) * lot, 2)
+    return {**out, "result": result, "exit_fill": round(fill, 4), "exit_at": at.isoformat(), "net": round(net, 2),
+            "r": None if r is None else round(r, 4), "charges": charges}
+
+
+def net_for(trade: dict, lots: int, costs: dict | None, symbol: str | None = None) -> float | None:
+    """The net of ``lots`` lots of one simulated trade (charges recomputed on the larger quantity: brokerage is per
+    order, so it does not scale with lots)."""
+    from option_charges import round_trip
+    if trade.get("exit_fill") is None or not trade.get("lot") or lots <= 0:
+        return None
+    qty = float(trade["lot"]) * lots
+    charges = round_trip(trade["entry_fill"], trade["exit_fill"], qty, costs, None, symbol)
+    return None if charges is None else round((trade["exit_fill"] - trade["entry_fill"]) * qty - charges, 2)
+
+
+def loss_for(trade: dict, lots: int, costs: dict | None, symbol: str | None = None) -> float | None:
+    """The planned loss of ``lots`` lots at the stop, costs and the model's stop slippage included."""
+    from option_charges import round_trip
+    if trade.get("entry_fill") is None or trade.get("loss_per_lot") is None or lots <= 0:
+        return None
+    qty = float(trade["lot"]) * lots
+    charges = round_trip(trade["entry_fill"], trade["stop_fill_plan"], qty, costs, None, symbol)
+    return None if charges is None else round((trade["entry_fill"] - trade["stop_fill_plan"]) * qty + charges, 2)
+
+
+def classify_counts(trades: list[dict]) -> dict:
+    """Outcome classes counted apart, plus the data problems behind the unavailable ones."""
+    out = {c: sum(1 for t in trades if t["result"] == c) for c in CLASSES}
+    out["alerts"] = len(trades)
+    out["judged"] = len(trades) - out[UNAVAILABLE]
+    reasons: dict[str, int] = {}
+    for t in trades:
+        if t["result"] == UNAVAILABLE:
+            reasons[t["reason"]] = reasons.get(t["reason"], 0) + 1
+    out["unavailable_reasons"] = reasons
+    out["missing_minutes"] = sum(t.get("missing_minutes") or 0 for t in trades)
+    out["stale_exits"] = sum(1 for t in trades if t.get("stale_exit"))
+    out["gaps"] = sum(1 for t in trades if t.get("gap"))
+    out["ambiguous"] = sum(1 for t in trades if t.get("ambiguous"))
+    return out
