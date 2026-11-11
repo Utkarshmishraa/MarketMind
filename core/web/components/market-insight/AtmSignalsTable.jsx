@@ -27,8 +27,8 @@ export function filterMatrix(rows, mode) {
   return list;
 }
 
-function ottText(side) {
-  if (side?.opt_above_ott === true) return `▲ Option above its OTT${isNum(side.opt_distance) ? ` (+₹${fixed(side.opt_distance, 2)})` : ''}`;
+export function ottText(side) {
+  if (side?.opt_above_ott === true) return `▲ Option above its OTT${isNum(side.opt_distance) ? ` (${exactMoney(side.opt_distance, { sign: true })})` : ''}`;
   if (side?.opt_above_ott === false) return '▼ Option under its OTT';
   return `OTT ${side?.ott_state ? enumLabel(side.ott_state) : 'n/a (not enough option bars)'}`;
 }
