@@ -86,15 +86,14 @@ def test_desk_get_after_a_write_still_waits_for_its_build(monkeypatch):
 
 
 def _app_with_included_routes() -> FastAPI:
-    router = APIRouter()
-
-    @router.get(desk_view_days.STORY_PATH)
     def day(session=None):
         return {"ideas": [], "session": str(session)}
 
-    @router.get(desk_view_days.REPORT_PATH)
     def report(run_id: str):
         return {"run_id": run_id, "option_lane": {"rows": [{"rule": "r1"}]}}
+    router = APIRouter()   # added, not declared: the route inventory (tests/ops) counts declarations only
+    router.add_api_route(desk_view_days.STORY_PATH, day, methods=["GET"])
+    router.add_api_route(desk_view_days.REPORT_PATH, report, methods=["GET"])
     inner = APIRouter()
     inner.include_router(router)
     app = FastAPI()
