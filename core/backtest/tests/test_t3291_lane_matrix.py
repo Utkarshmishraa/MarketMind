@@ -10,7 +10,7 @@ def _row(session="2026-10-27", side="CE", adx=25.0, plus=30.0, minus=20.0, resul
          **agree):
     outcome = {"symbol": "X", "side": side, "family": "f", "source": "list", "contract": "X26NOV100CE", "lot_size": 50,
                "entry": 100.0, "stop": 90.0, "t1": 110.0, "result": result, "exit": 110.0, "r": r, "net_per_lot": net,
-               "bar_close_at": f"{session}T{t}:00+05:30"}
+               "bar_close_at": f"{session}T{t}:00+05:30", "exit_at": f"{session}T{t}:20+05:30"}
     parts = {"adx": {"value": adx, "plus_di": plus, "minus_di": minus}, "market": {"agree": True, "value": 0.4}}
     parts.update({c: {"agree": v} for c, v in agree.items()})
     return lm.flat(session, outcome, parts, f"{session}T{t}:30+05:30")
@@ -47,6 +47,34 @@ def test_stats_drawdown_streak_profit_factor_and_empty_days():
     assert s["total"] == 280.0 and s["max_dd"] == 720.0 and s["streak"] == 3
     assert s["pf"] == round(1000 / 720, 2) and s["win"] == 0.25 and s["pos_days"] == 1
     assert lm.method_notes(rows)[1].startswith("- Win rate counts only T1 hits. 1 of 4")
+
+
+def test_mvp_drawdown_is_one_definition_independent_of_the_order_of_simultaneous_alerts():
+    """10 Nov: the matrix showed ₹50,073 and the portfolio ₹52,788 for the same trades (alerts of one second summed in
+    file order vs symbol order). The one definition books at the exit minute: any tie order gives one figure, and the
+    stats table and the portfolio table agree."""
+    day = "2026-10-27"
+    a = {**_at(day, "10:00", net=-300.0), "symbol": "A", "exit_at": f"{day}T10:30:00+05:30"}
+    b = {**_at(day, "10:00", net=500.0), "symbol": "B", "exit_at": f"{day}T10:30:00+05:30"}
+    c = {**_at(day, "10:00", net=-400.0), "symbol": "C", "exit_at": f"{day}T11:00:00+05:30"}
+    one = lm.stats([a, b, c], [day])["max_dd"]
+    assert one == lm.stats([b, a, c], [day])["max_dd"] == lm.stats([c, b, a], [day])["max_dd"] == 400.0
+    assert lm.portfolio([c, a, b], [day], None)["max_dd"] == one
+
+
+def test_mvp_table_takes_the_alerted_rows_time_not_a_later_pass(tmp_path, monkeypatch):
+    """10 Nov: fired_at came from the LAST lane row of an idea (a later pass), 637 of 2458 rows."""
+    import backtest.sandbox.lane_outcome as lo
+    import backtest.sandbox.lane_pass as lp
+    (tmp_path / "manifest.json").write_text('{"session": "2026-10-27"}', encoding="utf-8")
+    lane = [{"idea_id": "i1", "state": "ALERTED", "fired_at": "2026-10-27T10:00:05+05:30", "quote": {}},
+            {"idea_id": "i1", "state": "ALREADY_ALERTED", "fired_at": "2026-10-27T14:30:05+05:30"}]
+    monkeypatch.setattr(lp, "read_lane", lambda run_dir: lane)
+    outcome = {"idea_id": "i1", "symbol": "X", "side": "CE", "family": "f", "source": "list", "contract": "X26NOV100CE",
+               "lot_size": 50, "entry": 100.0, "stop": 90.0, "t1": 110.0, "result": "T1", "exit": 110.0, "r": 1.0,
+               "net_per_lot": 400.0, "bar_close_at": "2026-10-27T10:00:00+05:30"}
+    monkeypatch.setattr(lo, "run_outcomes", lambda run_dir: [outcome])
+    assert lm.table(tmp_path)[0]["fired_at"] == "2026-10-27T10:00:05+05:30"
 
 
 def test_the_grid_holds_every_setting_tried_and_the_live_rule():
