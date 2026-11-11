@@ -124,7 +124,7 @@ def _server(monkeypatch, cal):
 REMAINING = {
     "jobs/loop.py", "market_data/chain.py", "shared/observability/archive.py",
     "ideas/ideas/event_check.py", "ideas/ideas/monitor.py", "ideas/ideas/picks.py",
-    "ideas/ideas/scan.py", "ideas/ideas/service.py", "ideas/nifty_context.py",
+    "ideas/ideas/scan.py", "ideas/ideas/service.py",
     "ideas/premarket_plan.py", "backtest/core/engine.py", "backtest/tools/vix_history.py",
     "collector/validation.py"}
 WEEKDAY_RULE = re.compile(r"weekday\(\)\s*(<|>|<=|>=|==|in)\s|isoweekday\(")

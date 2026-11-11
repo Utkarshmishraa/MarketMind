@@ -91,31 +91,8 @@ def test_a_settled_answer_is_served_from_the_cache_without_a_new_insight_read():
     assert again["market_closed"] is True and again["stale"] is False and "refreshing" not in quick
 
 
-# ── #14 NIFTY context card labels and the Desk insight checks ────────────────────────────────────────────────────
+# ── #14 the Desk insight checks ────────────────────────────────────────────────────
 
-def _staged_nifty(day: date) -> dict:
-    return {"idea_id": "x", "status": "ACTIVE", "family": "STAGED_BREAKOUT", "symbol": "NIFTY",
-            "contract": {"option_type": "CE", "underlying": "NIFTY"}, "opened_session": day.isoformat()}
-
-
-def test_weekend_nifty_context_keeps_its_label_with_the_closed_market_basis():
-    from ideas import nifty_context
-    context = {"as_of": at(FRI, 15, 14).isoformat(), "integrity": {"status": "PASS"},
-               "summary": {"bias": "BULLISH"}}
-    out = nifty_context.assemble(context, [_staged_nifty(FRI)], None, at(SAT, 12), stale_after_seconds=60)
-    assert out["stale"] is False and out["market_closed"] is True
-    label = out["staged_nifty_ideas"][0]["context"]
-    assert label["agreement"] == nifty_context.AGREES and "market closed" in label["why"]   # old: UNAVAILABLE, stale
-    live = nifty_context.assemble(context, [_staged_nifty(FRI)], None, at(FRI, 15, 20), stale_after_seconds=60)
-    assert live["stale"] is True and live["staged_nifty_ideas"][0]["context"]["agreement"] == nifty_context.UNAVAILABLE
-
-
-def test_the_pre_break_notice_starts_at_the_schedule_index_freeze():
-    from ideas import nifty_context
-    assert nifty_context.pre_break_notice(at(FRI, 15, 14), 1) is None
-    notice = nifty_context.pre_break_notice(at(FRI, 15, 16), 1)
-    assert notice["kind"] == "PRE_WEEKEND" and notice["text"].startswith("15:15:")
-    assert not hasattr(nifty_context, "PRE_BREAK_NOTICE_AT")                      # the literal is gone
 
 
 def test_exits_only_keeps_stored_open_ideas_only():

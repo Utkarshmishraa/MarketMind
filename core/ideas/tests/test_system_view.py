@@ -136,7 +136,7 @@ def test_the_jobs_fingerprint_changes_when_a_job_writes_its_state(tmp_path, monk
     state = tmp_path / "state.json"
     state.write_text("{}")
     monkeypatch.setattr("jobs.jobs.load_settings", lambda: SimpleNamespace(state_file=state))
-    ops = SimpleNamespace(events=lambda names, limit: [{"timestamp": "2026-11-09T10:00:00Z"}])
+    ops = SimpleNamespace(events=lambda names, limit, flush=True: [{"timestamp": "2026-11-09T10:00:00Z"}])
     ban = SimpleNamespace(loaded=lambda day: True)
     mark = parts_mod.jobs_fingerprint(ops, ban)
     first = mark()
