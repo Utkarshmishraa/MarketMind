@@ -198,8 +198,9 @@ def label_option_trade(entry: float, stop: float, targets: list[float], lot_size
     gross = (exit_price - entry) * qty
     import option_charges
     from shared.contracts.session_date import ist_today
-    # T-1157: price the trade with the fee schedule valid on its IST trade date (or a labelled current-fee scenario)
-    dated, schedule = option_charges.schedule_for(costs, ist_today(entry_at))
+    # T-1157: price the trade with the fee schedule valid on its IST trade date (or a labelled current-fee scenario);
+    # T-3145: the sale's STT at the rate of the sale's own date
+    dated, schedule = option_charges.schedule_for_trade(costs, ist_today(entry_at), ist_today(at or window[-1].ts))
     cost = costs_for(entry, exit_price, lot_size, lots, dated, (rules or {}).get("spread"),
                      (rules or {}).get("exchange"), (rules or {}).get("symbol"), at_entry=entry_at, at_exit=at)
     cost["fee_schedule"] = schedule
@@ -229,7 +230,7 @@ def label_walked_exit(entry: float, stop: float, t1: float | None, exit_price: f
     from shared.contracts.session_date import ist_today
     risk = entry - stop
     qty = int(lot_size) * int(lots)
-    dated, schedule = option_charges.schedule_for(costs, ist_today(entry_at))
+    dated, schedule = option_charges.schedule_for_trade(costs, ist_today(entry_at), ist_today(exit_at))   # T-3145
     cost = costs_for(entry, exit_price, lot_size, lots, dated, (rules or {}).get("spread"),
                      (rules or {}).get("exchange"), (rules or {}).get("symbol"), at_entry=entry_at, at_exit=exit_at)
     cost["fee_schedule"] = schedule

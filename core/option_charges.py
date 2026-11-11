@@ -192,6 +192,30 @@ def schedule_for(costs: dict | None, trade_date) -> tuple[dict | None, dict]:
     return costs, {"id": current.get("id"), "basis": SCENARIO_CURRENT}
 
 
+SALE_TAX_KEYS = (("stt",), ("futures", "stt_sell_pct"))   # the sell-side tax: charged on the sale, at the sale's date
+
+
+def schedule_for_trade(costs: dict | None, entry_date, exit_date) -> tuple[dict | None, dict]:
+    """T-3145 (no assumed values): a round trip's fees. Every rate is the entry date's schedule (``schedule_for``),
+    except the securities transaction tax, which is levied on the SALE at the rate of the day it is executed
+    (NSE/FATAX/73524: the new rates apply to "transactions executed on the Exchange on or after April 1, 2026"), so a
+    trade open across a rate change pays the sale-date STT. ``exit_date`` None: the entry schedule alone. The returned
+    info adds ``sale_id`` (the sale date's schedule) when it differs from the entry's."""
+    dated, info = schedule_for(costs, entry_date)
+    if exit_date is None or not isinstance(dated, dict):
+        return dated, info
+    sale, sale_info = schedule_for(costs, exit_date)
+    if not isinstance(sale, dict) or sale_info.get("id") == info.get("id"):
+        return dated, info
+    out = dict(dated)
+    for path in SALE_TAX_KEYS:
+        if len(path) == 1 and isinstance(sale.get(path[0]), dict):
+            out[path[0]] = dict(sale[path[0]])
+        elif len(path) == 2 and isinstance(sale.get(path[0]), dict) and path[1] in sale[path[0]]:
+            out[path[0]] = {**(out.get(path[0]) or {}), path[1]: sale[path[0]][path[1]]}
+    return out, {**info, "sale_id": sale_info.get("id"), "sale_basis": sale_info.get("basis")}
+
+
 def decimals(costs: dict | None) -> int:
     raw = ((costs or {}).get("rounding") or {}).get("decimals") if isinstance((costs or {}).get("rounding"), dict) else None
     return int(raw) if _real(raw) else 2
