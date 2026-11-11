@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import math
 from datetime import date as Date
 from pathlib import Path
 from typing import Literal
@@ -28,25 +29,34 @@ def build_router(trading_db: "str | Path", ledger: PaperLedger | None = None) ->
     router = APIRouter()
     store = ledger or PaperLedger(ledger_path(trading_db))
 
-    def kept_scores(kind: str):
-        """T-2740 (in-app timing 3-5 Nov: 510-874 ms against 500 ms; 310 ms alone off-market): every read loaded every
-        ledger row and scored every cell again, although the ledger file is written only by the nightly paper_ledger
-        job (and the replay / held tracks beside it). The scored body is kept per kind and IST day (the `recent` window
-        counts back from today) until the ledger file, its write-ahead log or the HELD track's promotion rule file
-        changes (config_cache.memo_by_stat; validation.yaml's reporting block is read once per process already)."""
-        from config_cache import memo_by_stat
-        from ideas import clock as clk
+    # T-2740 (in-app timing 3-5 Nov: 510-874 ms against 500 ms): every read scored every cell again; the scored body is
+    # kept per kind and IST day (the `recent` window counts back from today). T-3222 (in-app timing 7 Nov 15:52: 2.5 s,
+    # 11 Nov: browser p95 2.9 s while p50 5 ms): the body was dropped as soon as the ledger file or its write-ahead log
+    # moved, and the ledger database is written all day (the option lane's log rows, the review and research tracks beside
+    # the nightly paper_ledger job), so the next read waited for a full scoring (~2.5 s on the grown ledger). Now a moved
+    # file (soft version) serves the kept body at once while ONE background scoring replaces it; a new IST day (hard)
+    # still waits. An UNAVAILABLE body is never kept (a ledger that appears later is read at once).
+    from ideas import clock as clk
+    from ideas.read_flights import KeptAnswers, file_stamp
+
+    kept = KeptAnswers(clk.monotonic, math.inf, math.inf, 6,
+                       on_error=lambda exc: _log.warning("paper_ledger_scores_refresh_failed error=%s",
+                                                         type(exc).__name__),
+                       keepable=lambda body: isinstance(body, dict) and body.get("status") == "OK")
+    async def kept_scores(kind: str):
         view = {"REPLAY": paper_scores.replay_scores_view, "HELD": held_track.scores_view}.get(kind,
                                                                                             paper_scores.scores_view)
         path = store.database_path
-        return memo_by_stat(("paper_ledger_scores", str(path), kind, clk.today().isoformat()),
-                            [path, path.with_name(path.name + "-wal"), held_track.RULE_FILE], lambda: view(store))
+        soft = await asyncio.to_thread(file_stamp, path, path.with_name(path.name + "-wal"), held_track.RULE_FILE)
+        _how, body = await kept.read(kind, clk.today().isoformat(), soft, lambda: asyncio.to_thread(view, store))
+        return body
+    router.kept_scores, router.read_scores = kept, kept_scores   # the counting tests read through these
 
     @router.get("/api/ideas/paper-ledger")
     @off_loop_json   # T-2677: the body is encoded off the event loop
     async def paper_ledger_scores(kind: Kind = "LIVE"):
         try:
-            return await asyncio.to_thread(kept_scores, kind)
+            return await kept_scores(kind)
         except Exception as exc:
             _log.warning("paper_ledger_scores_failed error=%s", type(exc).__name__)
             raise HTTPException(503, "Paper ledger unavailable; check Operations.") from exc
