@@ -158,28 +158,6 @@ def list_row(item: dict, actionable: bool = True, keep_message: bool = True) -> 
     return item
 
 
-# T-1723 (live Sat 24 Oct: /inbox?limit=200 379 KB, the Desk history lane and the Charts Finished lane read a small part
-# of it): GET /inbox?view=history keeps only the fields those readers use (desk-rows endedRows / decidedEntriesToday,
-# desk-model levelsOfItem / lifecycleSteps / caseSteps step 5, desk-view ticketOf premiumFacts, desk-format queueKind /
-# itemTimeIso, rulesFromItems, desk-ai subjectOf, context-panel; every reader listed in the T-1723 board row), plus the
-# honest-data labels (source, test, provenance). True keeps the value as it is, a dict projects an object, a one-item
-# list projects each element of a list. Everything else stays on the list (no view) and on GET /inbox/{event_id}.
-_LEVELS = ("stop", "targets", "level", "spot", "reasons", "horizon", "reason", "old_stop", "previous_stop", "flash_stop",
-           "new_stop", "flash_leg_return_pct", "trend_level", "new_target", "ema50")
-HISTORY_VIEW: dict = {
-    **{k: True for k in ("event_id", "status", "category", "decided_at", "event_at", "received_at", "decision_note",
-                         "segment", "title", "symbol", "message", "reward_risk", "rr_used", "lot_size", "contract",
-                         "tradingsymbol", "side", "underlying", "idea_id", "decision_id", "family", "source", "test",
-                         "provenance")},
-    "paper_only": {k: True for k in ("label", "reason")},   # T-2018
-    "liquidity": {k: True for k in ("ask", "ltp", "bid", "as_of", "lot_size")},
-    "quote_display": {k: True for k in ("state", "ltp", "ask", "bid", "as_of", "reason")},
-    "risk_gate": {"checks": [{k: True for k in ("name", "limit", "status")}]},
-    "payload": {**{k: True for k in ("idea_id", "event_type", "contract", "price", "message", "side", "kind", "position",
-                                     "symbol", "family", "horizon", "decision_id")},
-                "detail": {k: True for k in _LEVELS},
-                "backtest_gate": {"family": True}},
-}
 # T-1964 (live 28 Oct: 461 of the 857 daily GET /inbox reads came from a Python service, p95 1.17 s): the jobs loop's
 # session recorder (backtest/tools/live_session_recorder.py, one read a minute) logs each new row's identity and
 # delivery lag only, yet read the default list, which annotates every pending card (gate, quotes, backtest, card facts).
@@ -189,7 +167,8 @@ EVENTS_VIEW: dict = {k: True for k in ("event_id", "status", "category", "symbol
 
 
 def project(value: Any, spec: Any) -> Any:
-    """``value`` cut to ``spec`` (HISTORY_VIEW's form); a value whose type does not match its spec is kept as it is."""
+    """``value`` cut to ``spec`` (EVENTS_VIEW's form: True keeps a value as it is, a dict projects an object, a one-item
+    list projects each element of a list); a value whose type does not match its spec is kept as it is."""
     if spec is True:
         return value
     if isinstance(spec, list):

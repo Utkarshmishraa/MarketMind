@@ -33,7 +33,6 @@ API_MS = BUDGET["apiP95Ms"]["ideas"]
 ROUTE_MS = {r["route"]: r.get("budgetMs", API_MS) for r in BUDGET["apiReads"] if r["service"] == "ideas"}
 API = "/api/ideas"
 INBOX = f"{API}/inbox?mode=live&limit=200"
-HISTORY_READ = f"{API}/inbox?mode=live&limit=200&view=history"   # the Desk / Charts history read (desk-model, query-core)
 MONITOR_DESK = f"{API}/monitor?mode=live&view=desk"
 MONITOR_ALERTS = f"{API}/monitor?mode=live&view=alerts"
 SLOW_INDICATORS_S = 0.64     # review B / deep-scan-decisions.md: card_facts mean per row in session
@@ -102,9 +101,9 @@ def _timed(c, url: str) -> tuple[float, dict]:
 def test_card_facts_inputs_are_kept_across_list_reads_so_no_read_waits_for_them(live_like):
     """Old code: every read waited SLOW_INDICATORS_S for the indicators (inbox ~0.8 s, monitor ~0.8 s per read)."""
     c, store, clock, calls = live_like
-    for url in (INBOX, HISTORY_READ, MONITOR_DESK, MONITOR_ALERTS):   # the first read: no kept value yet, it waits
+    for url in (INBOX, MONITOR_DESK, MONITOR_ALERTS):   # the first read: no kept value yet, it waits
         c.get(url)
-    timings: dict[str, list[float]] = {INBOX: [], HISTORY_READ: [], MONITOR_DESK: [], MONITOR_ALERTS: []}
+    timings: dict[str, list[float]] = {INBOX: [], MONITOR_DESK: [], MONITOR_ALERTS: []}
     annotate = []
     n = 0
     for _ in range(ROUNDS):
@@ -119,8 +118,7 @@ def test_card_facts_inputs_are_kept_across_list_reads_so_no_read_waits_for_them(
     report = "\n".join(f"  {u}: p95 {_p95(s):.0f} ms, max {max(s):.0f} ms" for u, s in timings.items())
     report += f"\n  inbox annotate step p95 {_p95(annotate):.0f} ms; indicator reads {len(calls)}"
     print(f"T-1964 list reads, reads {READ_GAP_S:.0f} s apart, indicators {SLOW_INDICATORS_S} s:\n{report}")
-    assert _p95(timings[INBOX]) <= ROUTE_MS[f"{API}/inbox"], report
-    assert _p95(timings[HISTORY_READ]) <= ROUTE_MS[f"{API}/inbox"], report
+    assert _p95(timings[INBOX]) <= ROUTE_MS.get(f"{API}/inbox", API_MS), report
     assert _p95(timings[MONITOR_DESK]) <= ROUTE_MS[f"{API}/monitor"], report
     assert _p95(timings[MONITOR_ALERTS]) <= ROUTE_MS[f"{API}/monitor"], report
     assert _p95(annotate) < SLOW_INDICATORS_S * 1000, report
@@ -189,7 +187,7 @@ def test_the_recorders_identity_view_annotates_nothing_and_answers_inside_the_bu
     assert all(set(i) <= set(read_views.EVENTS_VIEW) for i in body["items"])
     assert gate_runs == [] and calls == [], "the identity view ran the card annotation"
     assert body["counts"]["PENDING_APPROVAL"] == PENDING + ROUNDS   # the counts are the list's (each change is a row)
-    assert _p95(samples) <= ROUTE_MS[f"{API}/inbox"]
+    assert _p95(samples) <= ROUTE_MS.get(f"{API}/inbox", API_MS)
 
 
 def test_the_session_recorder_reads_the_identity_view_with_its_caller_tag(tmp_path):

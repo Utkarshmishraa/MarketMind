@@ -47,7 +47,6 @@
     {"service": "market-data", "route": "/api/market/indices", "path": "/api/market-data/market/indices"},
     {"service": "market-data", "route": "/api/oi/analytics/{symbol}", "path": "/api/market-data/oi/analytics/NIFTY"},
     {"service": "ideas", "route": "/api/ideas/risk-day", "path": "/api/ideas/risk-day"},
-    {"service": "ideas", "route": "/api/ideas/inbox", "path": "/api/ideas/inbox?mode=live&limit=200&view=history", "maxBytesPerRow": 2600, "_about": "T-1964: the read the Desk and Charts make (desk-model / query-core history); no screen reads the default list. maxBytesPerRow: the history body budget per row (live 29 Oct ~2.2 KB)"},
     {"service": "ideas", "route": "/api/ideas/monitor", "path": "/api/ideas/monitor", "budgetMs": 1000},
     {"service": "ideas", "route": "/api/ideas/market-context", "path": "/api/ideas/market-context", "budgetMs": 1500},
     {"service": "ideas", "route": "/api/ideas/session/mode", "path": "/api/ideas/session/mode"},

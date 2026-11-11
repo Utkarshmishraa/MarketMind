@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import math
 import time
 from datetime import datetime, timezone
 from types import SimpleNamespace
@@ -14,9 +13,9 @@ from fastapi.responses import Response
 from shared.observability.step_timing import SERVER_TIMING, StepTimer
 
 from ideas import stage_timing
-from ideas.http_perf import (INBOX_HISTORY_CHANGE_TYPES, READ_REVALIDATE_SECONDS, inbox_change_types, json_off_loop,
+from ideas.http_perf import (INBOX_EVENTS_CHANGE_TYPES, READ_REVALIDATE_SECONDS, inbox_change_types, json_off_loop,
                              read_versions)
-from ideas.ideas.read_views import (EVENTS_VIEW, HELD_WINDOW, HISTORY_VIEW, actionable_row, compact_hold,
+from ideas.ideas.read_views import (EVENTS_VIEW, HELD_WINDOW, actionable_row, compact_hold,
                                            desk_lists_message, list_row, project)
 from ideas.ideas.router import shared
 from ideas.ideas.router.card_annotation import FACTS_CACHE_SECONDS
@@ -36,7 +35,7 @@ def register(router: APIRouter, ctx: SimpleNamespace) -> None:
     @router.get("/api/ideas/inbox")
     async def inbox(request: Request, mode: str = "live", status: str | None = None, category: str | None = None,
                     segment: str | None = None, limit: int = Query(default=100, ge=1, le=500),
-                    view: str | None = Query(default=None, pattern="^(queue|all|full|history|events)$"),
+                    view: str | None = Query(default=None, pattern="^(queue|all|full|events)$"),
                     include_quarantined: bool = False):   # T-365: REPLAYED_INTO_LIVE rows hidden by default
         store_for(mode)
         if segment is not None and segment.upper() not in SEGMENTS:
@@ -81,7 +80,7 @@ def register(router: APIRouter, ctx: SimpleNamespace) -> None:
             finally:
                 card_risk.FAILED_INPUTS.reset(token)
             return response.body, response.headers.get(SERVER_TIMING), failed
-        return await (history_kept if args[5] == "history" else inbox_kept).read(args, hard, versions[1], build)
+        return await inbox_kept.read(args, hard, versions[1], build)
 
     async def _refresh(args) -> None:
         versions = _versions(args)
@@ -94,25 +93,12 @@ def register(router: APIRouter, ctx: SimpleNamespace) -> None:
             response.headers[SERVER_TIMING] = timing
         return response
 
-    prebuild = ChangePrebuild(INBOX_HISTORY_CHANGE_TYPES, _refresh, on_error=lambda exc: logging.getLogger(__name__).warning(
+    prebuild = ChangePrebuild(INBOX_EVENTS_CHANGE_TYPES, _refresh, on_error=lambda exc: logging.getLogger(__name__).warning(
         "inbox_list_prebuild_failed error=%s", type(exc).__name__))
     inbox_kept = KeptAnswers(lambda: shared.kept_clock(), READ_REVALIDATE_SECONDS, READ_REVALIDATE_SECONDS,
                              keepable=lambda answer: not answer[2],   # T-2422: never keep a list built on a failed read
                              on_error=lambda exc: logging.getLogger(__name__).warning(
                                  "inbox_list_rebuild_failed error=%s", type(exc).__name__))
-    # T-3175 / T-3292 (perf probe 7-11 Nov: view=history 0.6-1.8 s, 1.2 s after a restart; timed 11 Nov off-market: the
-    # read after a quiet minute 1,169 ms, annotate 1,057 ms, the next ones 10-25 ms): the kept body was served for at most
-    # READ_REVALIDATE_SECONDS past its build, so a reader that came back after a quiet minute (the half-hourly probe, the
-    # Charts Finished lane opened now and then; the Desk no longer polls it, T-3266) waited for a cold build: the light
-    # cache, the annotation config and the held-window rules all expired by then. The history view's inputs are all in its
-    # version: hard = the change-bus sequence of the types it reads (a new idea, an inbox or idea state change, rebuilt
-    # behind the read by the prebuild below) and the lapses falling due; soft = the store file (an unannounced write).
-    # What else ages (a display quote, a held card's window) is rebuilt behind the first read after keep_seconds, so the
-    # body is served at once whatever its age and is at most one read behind; the quote keeps its own as_of.
-    history_kept = KeptAnswers(lambda: shared.kept_clock(), READ_REVALIDATE_SECONDS, math.inf,
-                               keepable=lambda answer: not answer[2],
-                               on_error=lambda exc: logging.getLogger(__name__).warning(
-                                   "inbox_history_rebuild_failed error=%s", type(exc).__name__))
 
     async def inbox_read(mode: str, status: str | None, category: str | None, segment: str | None, limit: int,
                          view: str | None, include_quarantined: bool, due: dict | None = None) -> Response:
@@ -169,17 +155,8 @@ def register(router: APIRouter, ctx: SimpleNamespace) -> None:
         # reads card quotes like a Desk build (liquidity.build_read: stream + cache, one background batch, no wait);
         # the approval path and the detail read (use_cache=False) still wait for a fresh quote (fail closed)
         from ideas.ideas import liquidity as _liq
-        # T-1964 (live 29 Oct 11:10: view=history 3.3 s with annotate 3,234 ms, browser p95 3.5 s): the history view's
-        # readers (desk-rows decidedEntriesToday: the Desk's Done lane, the Charts Finished lane) drop PENDING_APPROVAL
-        # rows and list an in-window held card from /monitor's held lane, and HISTORY_VIEW keeps no backtest, approval,
-        # sizing or card fact. So every row gets the light shape here (rule limits on risk_gate.checks, display quote):
-        # the ~70 in-window held cards no longer get the full annotation (backtest, quote batch, card facts) per read.
-        # The full card stays on GET /inbox/{event_id}, /monitor and the default list.
-        light = view == "history"
         with _liq.build_read():
-            # T-3292: the history view keeps no readiness fact or news label (HISTORY_VIEW), so it reads neither
-            await annotate_gate(store, items, mode, full=(lambda _item: True) if full
-                                else (lambda _item: False) if light else None, card_facts=not light)
+            await annotate_gate(store, items, mode, full=(lambda _item: True) if full else None)
         steps.lap("annotate")
         if not full:
             for item in items:
@@ -189,11 +166,9 @@ def register(router: APIRouter, ctx: SimpleNamespace) -> None:
                     compact_hold(item)
         from ideas.ideas import paper_only
         paper_only.stamp_all(items)   # T-2018: every option idea row says PAPER ONLY (the approval read alone missed rows)
-        if view == "history":   # T-1723: the Desk / Charts history lanes' fields only
-            items = [project(item, HISTORY_VIEW) for item in items]
         steps.lap("shape")
         return await _inbox_answer(store, mode, items, due, include_quarantined,
-                                   "full" if full else "history" if view == "history" else "list", steps)
+                                   "full" if full else "list", steps)
 
     async def _inbox_answer(store: IdeaStore, mode: str, items: list[dict], due: dict, include_quarantined: bool,
                             view_name: str, steps: StepTimer) -> Response:
