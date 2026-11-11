@@ -3647,7 +3647,7 @@ settings:
     kind: conf
     file: deploy/ops.conf
     key: COLLECTOR_SESSION_DEPLOY_ON
-  default: '2026-11-08'
+  default: ''
   label: The one day the collector may change in session
   meaning: On exactly this date a collector deploy is allowed inside the change freeze, so a stream problem can be fixed that day. Every other date stays refused with no override.
   unit: date
@@ -3664,7 +3664,7 @@ settings:
     kind: conf
     file: deploy/ops.conf
     key: JOBS_CPUS_OFF_MARKET_ON
-  default: '2026-11-08'
+  default: ''
   label: The one session day jobs keeps its off-market CPUs
   meaning: On exactly this IST date the host watchdog keeps the jobs service at JOBS_CPUS_OFF_MARKET through the session instead of lowering it to JOBS_CPUS_SESSION. Any other date, and any unverified day, uses the session value.
   unit: date
@@ -3681,7 +3681,7 @@ settings:
     kind: conf
     file: deploy/ops.conf
     key: COLLECTOR_SESSION_DEPLOY_WHY
-  default: 'owner, 7 Nov 2026: exception this sunday'
+  default: ''
   label: The owner's words for that one day
   meaning: Printed and kept in the deploy-log row when the dated collector exception is used.
   unit: text

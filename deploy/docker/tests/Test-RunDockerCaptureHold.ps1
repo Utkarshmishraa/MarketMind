@@ -31,8 +31,10 @@ $cases = @(
     @{n = 'collector (feed-up) at 15:45'; p = @{Action = 'feed-up'; Now = '2026-10-21T15:45:00+05:30'}; refused = $false},
     @{n = 'collector (feed-up) on Saturday'; p = @{Action = 'feed-up'; Now = '2026-10-24T10:00:00+05:30'}; refused = $false},
     @{n = 'collector named in an app up, off-market'; p = @{Action = 'up'; Service = @('collector'); Now = '2026-10-24T10:00:00+05:30'}; refused = $true},
-    # the one dated exception (owner, 7 Nov 2026, deploy\ops.conf COLLECTOR_SESSION_DEPLOY_ON): Muhurat Sun 8 Nov only
-    @{n = 'collector (feed-up) on the exception date, inside its freeze'; p = @{Action = 'feed-up'; Now = '2026-11-08T14:30:00+05:30'}; refused = $false},
+    # the one dated exception (owner, 7 Nov 2026, deploy\ops.conf COLLECTOR_SESSION_DEPLOY_ON): Muhurat Sun 8 Nov only,
+    # emptied after the day (T-3159), so that date is refused like any other; the allowed path is tested in Python
+    # (tests/ops/test_t2123_collector_isolation.py, with the value injected)
+    @{n = 'collector (feed-up) on the former exception date, now emptied'; p = @{Action = 'feed-up'; Now = '2026-11-08T14:30:00+05:30'}; refused = $true},
     @{n = 'collector (feed-up) the session day after the exception date'; p = @{Action = 'feed-up'; Now = '2026-11-09T10:00:00+05:30'}; refused = $true},
     @{n = 'collector rest (feed-down) on the exception date stays refused'; p = @{Action = 'feed-down'; Now = '2026-11-08T14:30:00+05:30'}; refused = $true},
     @{n = 'collector in an app up on the exception date stays refused'; p = @{Action = 'up'; Service = @('collector'); Now = '2026-11-08T14:30:00+05:30'}; refused = $true},
