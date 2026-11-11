@@ -1122,6 +1122,10 @@ class Collector:
         is refused. T-1314: a pinned (universe) token is never leased: it is always subscribed."""
         tier = normalise(tier)
         now, refused = self._clock(), []
+        tokens = list(tokens)
+        keep = getattr(self.raw, "keep", None)
+        if keep is not None:
+            keep.note(tokens, tier, now)   # T-3302: a held contract's raw ticks are kept forever (memory only)
         for t in tokens:
             t = int(t)
             if t in self._pinned:

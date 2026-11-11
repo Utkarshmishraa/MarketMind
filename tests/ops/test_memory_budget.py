@@ -190,6 +190,10 @@ class _Done:
 def test_the_watchdog_names_the_backtest_and_writes_the_file_test_runs_read(tmp_path):
     assert WD.backtest_processes(TOP) == ["41 backtest.core.cli"]
     assert WD.backtest_processes("PID COMMAND\n1 python -m jobs.cli loop\n") == []
+    # T-3302 / T-3303: the raw retention job and the option band fetches hold the heavy-work lock too
+    assert WD.backtest_processes("PID COMMAND\n7 python -m backtest.tools.raw_retention --session 2026-11-26\n"
+                                 "8 python -m backtest.tools.fetch_watch_band --session 2026-11-26 --scope fno\n") == \
+        ["7 backtest.tools.raw_retention", "8 backtest.tools.fetch_watch_band"]
     inspect = [{"Name": "/marketmind-prod-jobs", "State": {"Status": "running"},
                 "Config": {"Labels": {"com.docker.compose.service": "jobs", "com.docker.compose.project": "marketmind-prod"}}}]
     calls = []

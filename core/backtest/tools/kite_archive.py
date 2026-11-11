@@ -118,6 +118,9 @@ def collect(day: str) -> dict:
         # copied file by file as written (already Parquet zstd), and the day's subscribed-vs-intended coverage record
         "raw_ticks": sorted((DATA / "market_minds" / "raw" / f"date={day}").glob("raw-*.parquet")) or None,
         "capture_coverage": [p for p in [DATA / "market_minds" / "capture" / f"coverage-{day}.json"] if p.is_file()] or None,
+        # T-3302: the day's keep ledger (what the collector held for positions, ideas, Desk cards and lane picks)
+        "capture_keep": [p for p in [DATA / "market_minds" / "capture" / f"keep-{day}.json"] if p.is_file()] or None,
+        **reduced_datasets(DATA / "market_minds", day),
     }
     snapshots = INSIGHT / "snapshots.db"
     out["oi_chain"] = _sql(snapshots, "SELECT * FROM chain_snapshots WHERE substr(captured_at, 1, 10) = ?", (day,))
@@ -383,6 +386,113 @@ def write_base(outbox: Path = OUTBOX) -> dict:
     return manifest
 
 
+# --- T-3302: the reduced raw day and the D: copy of the original raw files ----------------------------------------------
+def reduced_datasets(market_minds: Path, day: str) -> dict:
+    """{archive dataset: [file]} of the live raw day's verified reduced copy (collector.raw_retention), or {}."""
+    from collector.raw_retention import ARCHIVE_DATASETS, FILES, REDUCED_DIR, read_reduced
+    if not read_reduced(market_minds, date.fromisoformat(day)):
+        return {}
+    folder = market_minds / "raw" / f"date={day}" / REDUCED_DIR
+    return {ARCHIVE_DATASETS[name]: [folder / FILES[name]] for name in FILES if (folder / FILES[name]).is_file()}
+
+
+def _write_manifest(folder: Path, manifest: dict) -> None:
+    """A changed manifest: written atomically, and the receipt goes (it named the old manifest); Mirror-Archive.ps1
+    copies the day again (robocopy /E adds files, never deletes one on the external drive) and writes a new receipt."""
+    from shared.contracts.archive_copy import RECEIPT
+    tmp = folder / "manifest.json.tmp"
+    tmp.write_text(json.dumps(manifest, indent=1), encoding="utf-8")
+    (folder / RECEIPT).unlink(missing_ok=True)
+    os.replace(tmp, folder / "manifest.json")
+
+
+def add_reduced(day: str, outbox: Path = OUTBOX, market_minds: Path | None = None) -> list[str]:
+    """Add the live raw day's reduced copy to an archived day (its other datasets untouched): each reduced file is
+    copied, re-hashed against the reduced record and listed in the manifest. Returns the datasets added."""
+    from collector.raw_retention import REDUCED_DIR, read_reduced
+    market_minds = market_minds or DATA / "market_minds"
+    folder = outbox / f"date={day}"
+    record = read_reduced(market_minds, date.fromisoformat(day))
+    if not record or not (folder / "manifest.json").is_file():
+        return []
+    manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
+    held = {f.get("dataset"): f for f in manifest.get("files") or [] if isinstance(f, dict)}
+    added = []
+    for name, entry in sorted((record.get("files") or {}).items()):
+        dataset = entry["dataset"]
+        if (held.get(dataset) or {}).get("sha256") == entry["sha256"]:
+            continue
+        src = market_minds / "raw" / f"date={day}" / REDUCED_DIR / entry["file"]
+        target = folder / dataset / entry["file"]
+        target.parent.mkdir(parents=True, exist_ok=True)
+        tmp = target.with_suffix(".tmp")
+        shutil.copyfile(src, tmp)
+        if _sha256(tmp) != entry["sha256"]:
+            tmp.unlink()
+            raise ValueError(f"{day}: the reduced {name} file does not match its checksum")
+        os.replace(tmp, target)
+        manifest["files"] = [f for f in manifest.get("files") or [] if f.get("dataset") != dataset]
+        manifest["files"].append({"dataset": dataset, "file": f"{dataset}/{entry['file']}", "rows": entry["rows"],
+                                  "bytes": target.stat().st_size, "sha256": entry["sha256"]})
+        added.append(dataset)
+    if added:
+        _write_manifest(folder, manifest)
+    return added
+
+
+def retire_raw(day: str, outbox: Path = OUTBOX, market_minds: Path | None = None) -> int:
+    """T-3302: the D: copy of a reduced day's ORIGINAL raw files goes once (a) the live originals are gone, (b) the day's
+    manifest lists the reduced datasets and (c) its external-drive receipt verifies that manifest, so the external drive
+    holds the originals checked against their SHA-256. Their entries move to ``external_only`` (kept with rows and
+    SHA-256, read by the live retention check); the files stay on the external drive. Returns the files removed."""
+    from collector.raw_retention import ARCHIVE_DATASETS
+    from shared.contracts.archive_copy import RECEIPT, mirrored_blocker
+    market_minds = market_minds or DATA / "market_minds"
+    folder = outbox / f"date={day}"
+    if list((market_minds / "raw" / f"date={day}").glob("raw-*.parquet")):
+        return 0
+    try:
+        manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return 0
+    files = [f for f in manifest.get("files") or [] if isinstance(f, dict)]
+    raw = [f for f in files if f.get("dataset") == "raw_ticks"]
+    sets = {f.get("dataset") for f in files}
+    if not raw or not set(ARCHIVE_DATASETS.values()) <= sets or mirrored_blocker(folder, manifest):
+        return 0
+    receipt = json.loads((folder / RECEIPT).read_text(encoding="utf-8-sig"))
+    at = datetime.now(timezone.utc).isoformat()
+    manifest["files"] = [f for f in files if f.get("dataset") != "raw_ticks"]
+    manifest["external_only"] = [*(manifest.get("external_only") or []),
+                                 *({**f, "retired_at": at, "verified_by_receipt": receipt.get("manifest_sha256")}
+                                   for f in raw)]
+    _write_manifest(folder, manifest)
+    for f in raw:
+        (folder / f["file"]).unlink(missing_ok=True)
+    return len(raw)
+
+
+def reduced_pass(outbox: Path = OUTBOX, market_minds: Path | None = None) -> dict:
+    """Every live raw day with a reduced copy: add it to its archive day, then retire the D: originals when allowed."""
+    from collector.raw_retention import REDUCED_DIR, raw_days
+    market_minds = market_minds or DATA / "market_minds"
+    out: dict = {"added": {}, "retired": {}, "errors": []}
+    for day in raw_days(market_minds):
+        iso = day.isoformat()
+        if not (market_minds / "raw" / f"date={iso}" / REDUCED_DIR).is_dir():
+            continue
+        try:
+            added = add_reduced(iso, outbox, market_minds)
+            if added:
+                out["added"][iso] = added
+            gone = retire_raw(iso, outbox, market_minds)
+            if gone:
+                out["retired"][iso] = gone
+        except Exception as exc:
+            out["errors"].append(f"{iso}: {type(exc).__name__}: {str(exc)[:160]}")
+    return out
+
+
 def trading_days(since: date, until: date) -> list[str]:
     from ideas.ideas.ban_gate import trading_day
     out, d = [], since
@@ -426,22 +536,29 @@ def main(argv: list[str] | None = None) -> int:
         missing = manifest["expiring_contracts"]["missing"]
         if missing:   # T-1743: Kite keeps no history of an expired contract: these sessions are lost for good
             lost.append(f"{day}: {', '.join(missing[:10])}{' ...' if len(missing) > 10 else ''}")
+    # T-3302: the reduced raw days go into their archive days; the D: originals retire behind the receipt
+    passed = reduced_pass(args.outbox)
+    if passed["added"] or passed["retired"]:
+        print(f"reduced raw days: added {passed['added']}, D: originals retired {passed['retired']}")
     # T-1066 (live 19 Oct 05:46: the scheduler logged "exited 0 but reported no result"): the batch runner's
     # require_output needs the job's own result record; one archived day with core data counts as produced
     from jobs.result import report
     produced = len(days) - len(failed)
-    if failed or lost or unavailable:
+    reduced_errors = passed["errors"]
+    if failed or lost or unavailable or reduced_errors:
         detail = "; ".join(
             ([f"FAILED: no core market data recorded for {', '.join(failed)} (bars_1m and ticks both empty)"]
              if failed else [])
             + ([f"FAILED: expiring contracts of open ideas could not be checked (idea database unreadable; the day "
                 f"was archived) - {'; '.join(unavailable)}"] if unavailable else [])
             + ([f"FAILED: expiring contracts of open ideas not archived (no Kite bars, quotes or ticks; Kite keeps no "
-                f"expired history) - {'; '.join(lost)}"] if lost else []))
+                f"expired history) - {'; '.join(lost)}"] if lost else [])
+            + ([f"FAILED: reduced raw days not added to the archive - {'; '.join(reduced_errors)}"]
+               if reduced_errors else []))
         report(produced, produced, len(days), detail=detail)
         print(detail, file=sys.stderr)
         # a retry can help an empty core or a locked idea database; a lost expired contract it cannot bring back
-        return 1 if failed or unavailable else EXIT_UNRECOVERABLE
+        return 1 if failed or unavailable or reduced_errors else EXIT_UNRECOVERABLE
     report(produced, produced, len(days), detail=f"archived {produced} session(s) to {args.outbox}")
     return 0
 

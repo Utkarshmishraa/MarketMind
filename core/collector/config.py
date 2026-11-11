@@ -98,6 +98,11 @@ SCHEMA: dict[str, Any] = {
         "min_free_mb": _leaf("int", _nonneg),     # raw writes stop (a data failure on System) below this free disk
         "max_pending": _leaf("int", _pos),        # extra connections' packets waiting for the loop; more = dropped, counted
         "silent_after_s": _leaf("float", _pos),   # a subscribed contract with no update this long counts as quiet
+        # T-3302: raw ticks outside the keep-forever set stay whole this many trading sessions, then are reduced (0 = forever)
+        "keep_raw_sessions": _leaf("int", _nonneg),
+        "near_money_pct": _leaf("float", lambda x: 0 <= x <= 50),   # an index option within this % of the day's range is kept
+        "budget_warn_days": _leaf("int", _pos),   # System check when a disk holds fewer days of raw capture than this
+        "budget_act_days": _leaf("int", _pos),    # System act-now below this
     },
     "service": {
         "host": _leaf("str", choices=("127.0.0.1", "localhost", "::1")),

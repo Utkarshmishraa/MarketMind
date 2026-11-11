@@ -1159,6 +1159,10 @@ settings:
     min_free_mb: 20000
     max_pending: 50000
     silent_after_s: 600
+    keep_raw_sessions: 10
+    near_money_pct: 2.0
+    budget_warn_days: 30
+    budget_act_days: 7
   label: Raw market capture
   meaning: 'MVP-004..008 (owner 11 Nov 2026): every Kite WebSocket packet of every connection is stored raw before any validation (raw_spool, then raw/date=D Parquet, kept forever), and up to two extra connections carry the planned NSE F&O contracts (every future, then options nearest expiry and nearest the money) for raw capture only. min_free_mb stops raw writes on a nearly full disk (shown as a data failure); max_pending bounds the packets waiting for the raw writer thread (about 75 MB at most in the 1 GB collector; an overflow is counted and shown); silent_after_s is when a subscribed contract with no update counts as quiet.'
   unit: block
@@ -1168,7 +1172,7 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: 'Staged for the first session (12 Nov 2026): one extra connection of 1000 contracts; the full universe is extra_connections 2 and per_connection 2900 (the 9 Nov NFO list holds 41 220 contracts, so even 3 x 3000 cannot hold it all and the coverage record names the rest). Load controls, UNCALIBRATED, not market values.'
+  note: 'Staged for the first session (12 Nov 2026): one extra connection of 1000 contracts; the full universe is extra_connections 2 and per_connection 2900 (the 9 Nov NFO list holds 41 220 contracts, so even 3 x 3000 cannot hold it all and the coverage record names the rest). Load controls, UNCALIBRATED, not market values. T-3302 (owner 12 Nov 2026: "keep only what is required, or discard after, the data that is not needed"): keep_raw_sessions trading sessions of whole raw days (owner example 10; 0 = keep all), then the raw ticks outside the keep-forever set (picked / watched / alerted contracts, positions, indices, index futures, index options within near_money_pct of the day''s range) are reduced to 1-minute bars and a per-minute bid/ask/OI summary; an original is deleted only after the reduced copy verified and the archive holds both on D: and on the external drive (collector/raw_retention.py, job raw_retention). budget_warn_days / budget_act_days: the System disk-budget lines. Retention and disk plumbing, UNCALIBRATED.'
   evidence:
   - url: https://kite.trade/docs/connect/v3/websocket/
     title: 'Kite Connect v3 WebSocket streaming: "You can subscribe for up to 3000 instruments on a single WebSocket connection"; "Single API key can have upto 3 websocket connections"; full mode "including market depth (184 bytes)"'
@@ -4753,6 +4757,25 @@ settings:
     max_retries: 1
     kite_heavy: true
     require_output: true
+  - name: near_atm_band
+    module: backtest.tools.fetch_watch_band
+    args:
+    - --session
+    - '{session}'
+    - --scope
+    - fno
+    - --expiries
+    - '2'
+    - --max-requests
+    - '6000'
+    schedule:
+      after_close_minutes: 30
+    trading_days_only: true
+    catch_up: each
+    timeout_seconds: 3600
+    max_retries: 1
+    kite_heavy: true
+    require_output: true
   - name: live_reconcile
     module: data_quality.reconcile_day
     args:
@@ -5050,6 +5073,19 @@ settings:
     kite_heavy: false
     config_error_exit_codes:
     - 2
+  - name: raw_retention
+    module: backtest.tools.raw_retention
+    args:
+    - --session
+    - '{session}'
+    schedule:
+      after_close_minutes: 30
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 3600
+    max_retries: 1
+    kite_heavy: false
+    require_output: true
   - name: kite_archive
     module: backtest.tools.kite_archive
     args:
@@ -9314,7 +9350,9 @@ code_constants:
      evidence: [{"url": "https://kite.trade/docs/connect/v3/websocket/", "title": "Kite Connect v3 WebSocket streaming: five [64 - 124] bid entries and five [124 - 184] offer entries", "retrieved": "2026-11-11"}]}
   - {file: core/collector/raw_capture.py, class: OPERATIONS, names: ["COMPACT_BATCH", "DISK_CHECK_EVERY_S", "RATE_WINDOW_S", "RECENT_FAILURE_S", "SEQ_BLOCK"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
-  - {file: core/collector/capture_pool.py, class: OPERATIONS, names: ["CONNECT_TIMEOUT_S", "DRAIN_PER_STEP"],
+  - {file: core/collector/raw_retention.py, class: OPERATIONS, names: ["BATCH_ROWS", "BUDGET_DAYS", "GROUP_ROWS"],
+     reason: "T-3302 retention plumbing: Parquet read batch and in-memory group sizes while a raw day is reduced, and how many newest days the disk budget averages; no trading value"}
+  - {file: core/collector/capture_pool.py, class: OPERATIONS, names: ["CONNECT_TIMEOUT_S", "DRAIN_PER_STEP", "HOUSEKEEP_EVERY_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/collector/raw_candles.py, class: OPERATIONS, names: ["CLOCK_AHEAD_S"],
      reason: "a clock-skew tolerance of the recorded-quote check (plumbing); the live age limit is stream_quote.LIVE_MAX_AGE_S"}

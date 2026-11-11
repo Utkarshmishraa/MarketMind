@@ -29,12 +29,14 @@ from typing import Callable, Dict, List, Optional, Sequence, Set
 from .bars import IST
 from .instruments import Instrument, coverage
 from .raw_capture import CaptureHealth, RawSpool
+from .raw_retention import KeepLedger, disk_budget
 from .telemetry import emitter
 
 log = logging.getLogger("collector.capture_pool")
 _emit = emitter(log)
 DRAIN_PER_STEP = 50_000                 # pool packets written per loop step (the rest wait: storage lag)
 CONNECT_TIMEOUT_S = 45.0                # a port neither open nor failed by then is restarted (as the engine's)
+HOUSEKEEP_EVERY_S = 60.0                # T-3302: the keep ledger is written and the disk budget re-read this often
 ACTIVE_MAIN_STATES = ("connected", "connecting", "disconnected", "stale", "noreconnect", "error")
 
 
@@ -67,7 +69,8 @@ class RawCapture:
                  min_free_mb: float = 0.0, max_pending: int = 200_000, silent_after_s: float = 600.0,
                  port_factory: Optional[Callable[[], object]] = None, clock: Callable[[], float] = time.time,
                  in_session: Callable[[float], bool] = lambda _e: False, reconnect=(5.0, 60.0, 0.2),
-                 rand: Callable[[], float] = random.random, free_mb=None, threaded: bool = False):
+                 rand: Callable[[], float] = random.random, free_mb=None, threaded: bool = False,
+                 budget: Optional[dict] = None):
         self.root = Path(root)
         self.enabled = bool(raw)
         self.extra_connections = max(0, min(2, int(extra_connections)))
@@ -100,6 +103,13 @@ class RawCapture:
         self._main_seen = False               # the engine's connection has opened since it was last idle / refused
         self.since: Optional[float] = None    # first packet of the day: missing minutes count from here
         self.restart_gap: Optional[dict] = None   # MVP 031: this process started mid-day after an earlier writer
+        # T-3302: the tokens held for positions, ideas / Desk cards and lane picks (kept raw forever), and the disk budget
+        self.keep = KeepLedger(self.root, clock)
+        self.budget_cfg = dict(budget or {})
+        self._free_mb = free_mb
+        self._budget: Optional[dict] = None
+        self._budget_at = -1e18
+        self._keep_flushed_at = -1e18
 
     # -- the plan ----------------------------------------------------------------------------------------------------
     def set_plan(self, day: date, universe: Sequence[Instrument], lists: Sequence[Sequence[Instrument]],
@@ -187,6 +197,25 @@ class RawCapture:
                 done = self._stopping and not self._pending
             if not done:
                 self._drain()
+            self.housekeep(self._clock())
+
+    def housekeep(self, now: float, force: bool = False) -> None:
+        """T-3302, off the event loop (the writer thread; ``write_coverage`` and ``close`` too): write the keep ledger and
+        re-read the disk budget every HOUSEKEEP_EVERY_S. A failure is logged, never raised into capture."""
+        if force or now - self._keep_flushed_at >= HOUSEKEEP_EVERY_S:
+            self._keep_flushed_at = now
+            self.keep.flush()
+        if self.budget_cfg and (force or now - self._budget_at >= HOUSEKEEP_EVERY_S):
+            self._budget_at = now
+            try:
+                kwargs = {"free_mb": self._free_mb} if self._free_mb is not None else {}
+                self._budget = disk_budget(self.root, outbox=self.budget_cfg.get("outbox"),
+                                           keep_sessions=int(self.budget_cfg.get("keep_raw_sessions") or 0),
+                                           warn_days=int(self.budget_cfg.get("warn_days") or 30),
+                                           act_days=int(self.budget_cfg.get("act_days") or 7),
+                                           floor_mb=self.spool.min_free_mb, **kwargs)
+            except Exception as exc:
+                self._budget = {"level": "check", "lines": [f"the disk budget could not be read ({type(exc).__name__})"]}
 
     # -- the extra connections (ticker threads -> the same bounded queue) ----------------------------------------------
     def _on_ticks(self, conn: _Conn):
@@ -333,6 +362,18 @@ class RawCapture:
             view.update(level="check", word="Off", text="raw capture is switched off (capture.raw)")
         view["coverage"] = cov
         view["plan"] = {"day": self.plan_day, "note": self.plan_note}
+        if self.budget_cfg and (self._budget is None or not self.threaded):
+            self.housekeep(now)
+        budget = self._budget
+        if budget is not None:
+            # T-3302: the disk budget is a System line; it never hides a data failure (act stays act)
+            view["disk_budget"] = budget
+            if budget.get("lines"):
+                view["checks"] = [*view.get("checks", []), *budget["lines"]]
+                if budget.get("level") == "act" and view.get("level") != "act":
+                    view.update(level="act", word="Disk nearly full", text="; ".join(budget["lines"]))
+                elif view.get("level") == "ok":
+                    view["level"] = "check"
         gap = self.restart_gap
         if gap is not None and gap["day"] == view.get("day"):
             last = datetime.fromtimestamp(gap["last_write_epoch"], IST)
@@ -346,6 +387,7 @@ class RawCapture:
     def write_coverage(self, now: float) -> Optional[Path]:
         """The day's coverage record, ``capture/coverage-<day>.json`` (atomic), for the review and the archive."""
         cov = self.coverage(now)
+        self.housekeep(now, force=True)
         path = self.root / "capture" / f"coverage-{cov['day']}.json"
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -371,3 +413,4 @@ class RawCapture:
             while self.pending()[0]:
                 self._drain()
             self.spool.close()
+        self.keep.flush()
