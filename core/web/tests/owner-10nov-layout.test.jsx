@@ -118,7 +118,7 @@ describe('the Dashboard\'s Ideas on the Desk card', () => {
       {symbol: 'PNB', plain: {direction: 'CE, bullish'}, live: {triggers: [{level: 132.48, side: 'CE'}]}},
       {symbol: 'JUBLFOOD', plain: {direction: 'PE, bearish'}, live: {triggers: [{level: 427.2}]}},
       {symbol: 'INFY', plain: {direction: 'CE, bullish'}, live: {triggers: [{level: 1500}]}}]};
-    expect(nextSetups(block, 2)).toEqual({heading: block.heading, count: 3, more: 1,
+    expect(nextSetups(block, 2)).toEqual({heading: block.heading, count: 3, more: 1, provisional: false, overnight: '', changes: '',
       first: [{symbol: 'PNB', text: 'CE above 132.48'}, {symbol: 'JUBLFOOD', text: 'PE below 427.20'}]});
     expect(nextSetups({...block, desk_visible: false})).toBeNull();
   });

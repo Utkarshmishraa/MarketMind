@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 import logging
 import re
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Mapping
 
 import shared.session
@@ -67,6 +67,69 @@ def annotate_on_list(item: dict) -> dict:
     item["on_list"] = next((dict(f) for f in ((e.get("detail") or {}).get(ON_LIST_KEY) for e in item.get("events") or [])
                             if isinstance(f, Mapping)), None)
     return item
+
+
+# Owner 11 Nov 2026: the provisional list for the next session, built in session (ideas/tomorrow_watchlist_provisional.py,
+# jobs writes) and shown until the after-close list for the same session exists, which then says what changed.
+PROVISIONAL_TABLE = """
+CREATE TABLE IF NOT EXISTS tomorrow_watchlist_provisional (
+  target_session TEXT PRIMARY KEY, built_from TEXT NOT NULL, built_at TEXT NOT NULL, data_to TEXT NOT NULL,
+  body_json TEXT NOT NULL);
+"""
+PROVISIONAL_LABEL = "Provisional"
+
+
+def read_provisional(ledger, target: str | None = None) -> dict | None:
+    """The provisional list for ``target`` (default: the newest) as {"body"}; None when none. Read only."""
+    if not ledger.exists():
+        return None
+    with ledger.read() as conn:
+        if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='tomorrow_watchlist_provisional'"
+                            ).fetchone():
+            return None
+        if target:
+            row = conn.execute("SELECT body_json FROM tomorrow_watchlist_provisional WHERE target_session=?",
+                               (target,)).fetchone()
+        else:
+            row = conn.execute("SELECT body_json FROM tomorrow_watchlist_provisional ORDER BY target_session DESC LIMIT 1"
+                               ).fetchone()
+    return {"body": json.loads(row[0])} if row else None
+
+
+def provisional_title(body: Mapping, now: datetime) -> str:
+    """'Provisional · for tomorrow · built 15:10': the session it is for and the time of the last closed candle it read."""
+    target = date.fromisoformat(body["target_session"])
+    when = "for tomorrow" if target == now.astimezone(IST).date() + timedelta(days=1) else f"for {result.day_words(body['target_session'])}"
+    built = datetime.fromisoformat(str(body.get("data_to") or body.get("built_at"))).astimezone(IST)
+    return f"{PROVISIONAL_LABEL} · {when} · built {built:%H:%M}"
+
+
+def changes(provisional: Mapping | None, final: Mapping | None) -> dict | None:
+    """What the after-close list changed against the provisional one for the same session: added and dropped names, in
+    list order, with one sentence; None when there is no provisional list for that session."""
+    if not provisional or not final or provisional.get("target_session") != final.get("target_session"):
+        return None
+    before = [str(p.get("symbol")) for p in provisional.get("picks") or []]
+    after = [str(p.get("symbol")) for p in final.get("picks") or []]
+    added, dropped = [s for s in after if s not in before], [s for s in before if s not in after]
+    at = datetime.fromisoformat(str(provisional.get("data_to") or provisional.get("built_at"))).astimezone(IST)
+    if not added and not dropped:
+        text = f"Same names as the {at:%H:%M} list."
+    else:
+        text = " ".join(t for t in (f"Since the {at:%H:%M} list:",
+                                    f"added {', '.join(added)}." if added else "",
+                                    f"dropped {', '.join(dropped)}." if dropped else "") if t)
+    kept = len([s for s in after if s in before])
+    return {"added": added, "dropped": dropped, "kept": kept, "provisional_at": at.strftime("%H:%M"), "text": text}
+
+
+def day_move(pick: Mapping, provisional: bool) -> str:
+    """'Up 2.1 % today, to 15:10' (provisional) / 'Up 2.1 % on the day': the day's move the list ranked."""
+    pct = pick.get("change_pct")
+    if not isinstance(pct, (int, float)):
+        return ""
+    word = "Flat" if pct == 0 else "Up" if pct > 0 else "Down"
+    return f"{word} {abs(pct):.1f} % {'today so far' if provisional else 'on the day'}"
 
 
 def _row(r) -> dict:
@@ -222,8 +285,9 @@ def plain_record(evidence: Mapping | None) -> str:
     return " ".join(out)
 
 
-def plain_pick(pick: Mapping) -> dict:
-    """What the screen shows for one pick."""
+def plain_pick(pick: Mapping, provisional: bool = False) -> dict:
+    """What the screen shows for one pick. Owner 11 Nov 2026: also the day's move and, on a provisional (in-session)
+    list, the owner's hold rule stored with the pick."""
     types = [t for t in pick.get("types") or [] if t.get("level") is not None]
     reasons = [plain_reason(r) for r in pick.get("reasons") or []]
     shown, rest = reasons[:REASONS_SHOWN], len(reasons) - REASONS_SHOWN
@@ -231,7 +295,8 @@ def plain_pick(pick: Mapping) -> dict:
     return {"direction": result.call_words(pick), "stretched": plain_stretched(pick), "stretch": plain_stretch(pick), "why": ". ".join(shown) + ("." if shown else "") + (f" And {rest} more." if rest > 0 else ""),
             "why_all": ". ".join(reasons) + ("." if reasons else ""),
             "trigger": note + plain_trigger(types[0]) if types else "", "also": [plain_trigger(t) for t in types[1:]],
-            "record": plain_record(types[0].get("evidence")) if types else ""}
+            "record": plain_record(types[0].get("evidence")) if types else "",
+            "day_move": day_move(pick, provisional), "hold": str(pick.get("hold") or "")}
 
 
 # ── the move since the list (owner 7 Nov 2026: "how much rose or fall ... going in or again our prediction") ──────────
@@ -359,11 +424,13 @@ def live_inputs(trading_db, daily_bars) -> dict:
     """The live read's stored inputs: the newest list and its day candles (no Kite call). {error} when unreadable."""
     from ideas.paper_ledger import PaperLedger, ledger_path
     try:
-        row = read(PaperLedger(ledger_path(trading_db)))
+        ledger = PaperLedger(ledger_path(trading_db))
+        row, provisional = read(ledger), read_provisional(ledger)   # owner 11 Nov 2026: the in-session list too
         if not row:
-            return {"row": None, "bars": {}}
+            return {"row": None, "bars": {}, "provisional": provisional}
         keys = sorted({str(p["daily_key"]) for p in row["body"].get("picks") or [] if p.get("daily_key")})
-        return {"row": row, "bars": daily_bars(keys, date.fromisoformat(_made_from(row["body"]))) if keys else {}}
+        return {"row": row, "bars": daily_bars(keys, date.fromisoformat(_made_from(row["body"]))) if keys else {},
+                "provisional": provisional}
     except Exception as exc:  # noqa: BLE001 - display input: said in the answer
         _log.warning("tomorrow_watchlist_live_unreadable error=%s", type(exc).__name__)
         return {"error": type(exc).__name__}
@@ -406,15 +473,32 @@ def live_view(inputs: Mapping, quotes: list | None, crossings: Mapping, now: dat
     if inputs.get("error"):
         return {**base, "state": "UNAVAILABLE", "note": f"The list could not be read ({inputs['error']})."}
     row = inputs.get("row")
+    extra = provisional_parts(row, inputs.get("provisional"), now)
     if not row:
-        return {**base, "state": "NONE", "target_session": None}
+        return {**base, "state": "NONE", "target_session": None, **extra}
     body, bars = row["body"], inputs.get("bars") or {}
     target = body["target_session"]
     phase = live_phase(target, now)
     by_name = {str(q.get("instrument")): q for q in quotes or [] if isinstance(q, Mapping)}
     return {**base, "state": phase, "target_session": target, "session_today": _session_in_hand(target, now), "picks": {
         p.get("symbol"): live_pick(p, body, phase, bars.get(p.get("daily_key")) or [], by_name.get(quote_name(p) or ""), crossings)
-        for p in body.get("picks") or []}}
+        for p in body.get("picks") or []}, **extra}
+
+
+def provisional_parts(row: dict | None, provisional: dict | None, now: datetime) -> dict:
+    """Owner 11 Nov 2026, the Desk's Watch band: ``next`` = the provisional list for the next session while no after-close
+    list exists for it (each pick: CE / PE and its level, the grade, the day's move, the hold rule; the overnight note);
+    ``changes`` = what the after-close list changed against it."""
+    shown, is_provisional, changed = shown_list(row, provisional)
+    if not is_provisional:
+        return {"changes": changed} if changed else {}
+    body = shown["body"]
+    picks = {}
+    for p in body.get("picks") or []:
+        live = live_pick(p, body, WAITING, [], None, {})
+        picks[p.get("symbol")] = {**live, "day_move": day_move(p, True), "hold": str(p.get("hold") or "")}
+    return {"next": {"state": "PROVISIONAL", "title": provisional_title(body, now), "target_session": body["target_session"],
+                     "data_to": body.get("data_to"), "overnight": str(body.get("overnight") or ""), "picks": picks}}
 
 
 # ── read view (the premarket plan: Morning brief, Desk card, Dashboard) ──────────────────────────────────────────────
@@ -427,13 +511,25 @@ def _results(rows, bars, bars_error, now: datetime) -> dict:
         return {"state": "UNAVAILABLE", "note": "Results could not be worked out from the stored list."}
 
 
+def shown_list(row: dict | None, provisional: dict | None) -> tuple[dict | None, bool, dict | None]:
+    """Owner 11 Nov 2026: (the list to show, is it the provisional one, what the after-close list changed). The
+    provisional list shows while no after-close list exists for its session; once one does, that one shows with the
+    changes."""
+    pbody = (provisional or {}).get("body")
+    if pbody and (not row or pbody["target_session"] > row["body"]["target_session"]):
+        return {"body": pbody, "fired": None}, True, None
+    return row, False, changes(pbody, row["body"]) if row and pbody else None
+
+
 def view(row: dict | None, previous: dict | None, gift: Mapping | None, now: datetime, *, recent: list | None = None,
-         bars: Mapping | None = None, bars_error: str | None = None) -> dict:
+         bars: Mapping | None = None, bars_error: str | None = None, provisional: dict | None = None) -> dict:
     """The read shape. ``desk_visible`` only before the list's session opens (shared.session: 09:15 on a regular
     day); in and after that session it is the day's list, said so. ``gift``: market-data's estimate (attached only
     when it is for the list's session). ``recent`` / ``bars``: the stored lists and their recorded day candles, for how
-    the last closed list did (``results``)."""
+    the last closed list did (``results``). ``provisional``: the newest in-session list (owner 11 Nov 2026,
+    ``shown_list``)."""
     now = now.astimezone(IST)
+    row, is_provisional, changed = shown_list(row, provisional)
     prev = None
     if previous and previous.get("fired"):
         f = previous["fired"]
@@ -455,23 +551,27 @@ def view(row: dict | None, previous: dict | None, gift: Mapping | None, now: dat
     # the plan's first answer for the move: before the open and after the close it is the answer; in the session the
     # page's live read replaces it
     phase = live_phase(body["target_session"], now)
-    picks = [{**p, "plain": plain_pick(p), "live": {"state": LIVE, "note": "Reading the live price", "triggers": []} if phase == LIVE
+    picks = [{**p, "plain": plain_pick(p, is_provisional),
+              "live": {"state": LIVE, "note": "Reading the live price", "triggers": []} if phase == LIVE
               else live_pick(p, body, phase, (bars or {}).get(p.get("daily_key")) or [], None, {})}
              for p in body.get("picks") or []]
     n = len(picks)
     upcoming = opens is not None and now < opens
-    title = "Tomorrow's watchlist" if upcoming \
+    title = provisional_title(body, now) if is_provisional else "Tomorrow's watchlist" if upcoming \
         else "Today's watchlist (picked at the last close)" if target == now.date() else "Last watchlist"
     tail = " for today" if upcoming and target == now.date() else ""
     # owner, 7 Nov 2026 ("i only see previous data here"): the card says which session the list is for and which close made it
     built = body.get("built_from")
     count_words = f"{n} pick{'' if n == 1 else 's'}"
     source = f", from {result.day_words(built)}'s close" if built else ""
-    heading = f"For {result.day_words(body['target_session'])}{source}: {count_words}"
+    heading = f"{title}: {count_words}" if is_provisional else f"For {result.day_words(body['target_session'])}{source}: {count_words}"
     out = {**base, "state": "UPCOMING" if upcoming else "PAST", "desk_visible": upcoming, "title": title,
            "text": f"{title}: {count_words}{tail}", "heading": heading, "count": n, "picks": picks,
            "target_session": body["target_session"], "built_from": body.get("built_from"), "built_at": body.get("built_at"),
-           "notes": body.get("notes") or [], "fired": row.get("fired"), "gap": None}
+           "notes": body.get("notes") or [], "fired": row.get("fired"), "gap": None,
+           # owner 11 Nov 2026: the in-session list, its overnight note, and what the after-close list changed
+           "provisional": is_provisional, "data_to": body.get("data_to") if is_provisional else None,
+           "overnight": str(body.get("overnight") or "") if is_provisional else "", "changes": changed}
     if gift and gift.get("status") == "OK" and gift.get("target_session") == body["target_session"] \
             and isinstance(gift.get("implied_gap_pct"), (int, float)):
         gap = float(gift["implied_gap_pct"])
@@ -496,7 +596,7 @@ def read_rows(trading_db, daily_bars=None) -> dict:
         ledger = PaperLedger(ledger_path(trading_db))
         row = read(ledger)
         previous = row if row and row.get("fired") else read(ledger, before=row["body"]["target_session"]) if row else None
-        out = {"row": row, "previous": previous}
+        out = {"row": row, "previous": previous, "provisional": read_provisional(ledger)}
     except Exception as exc:  # noqa: BLE001 - display input: unreadable is said, never an empty list
         _log.warning("tomorrow_watchlist_unreadable error=%s", type(exc).__name__)
         return {"error": type(exc).__name__}
@@ -541,5 +641,5 @@ def view_of(rows: Mapping | None, gift: Mapping | None, now: datetime) -> dict:
                 "previous": None, "results": None, "title": "Tomorrow's watchlist",
                 "text": f"Tomorrow's watchlist: could not be read ({why})"}
     out = view(rows.get("row"), rows.get("previous"), gift, now, recent=rows.get("recent"), bars=rows.get("bars"),
-               bars_error=rows.get("bars_error"))
+               bars_error=rows.get("bars_error"), provisional=rows.get("provisional"))
     return {**out, "stream_list": stream_view(rows.get("stream_list"), out.get("target_session"), out["desk_visible"])}

@@ -43,6 +43,9 @@ invalid schedule refuses startup). On any host (the Windows laptop and the Linux
   until it finishes for the session (it waits for the owner's Kite login; ideas does the same for its store by itself);
 - T-3190 the watchlist on the settled closes: ``ideas.tomorrow_watchlist morning`` inside the same window, retried until ideas'
   settled scan is saved and the list for the coming session is rebuilt from it.
+- owner 11 Nov 2026 the provisional watchlist: ``ideas.tomorrow_watchlist provisional`` inside ``loop.provisional_watchlist``
+  (build 5 minutes before the F&O stocks' continuous close CM_CAS, ready by that close) on verified trading days, retried until
+  built or the window ends.
 
 Day rules (G8 #20, shared.session only, no weekday arithmetic): "session day" = ``may_be_session`` (a trading day, a
 served special session such as Muhurat, or an UNKNOWN weekday: the holds stay on when the calendar cannot answer); a
@@ -92,6 +95,8 @@ GIFT_NIFTY = ("gift_nifty", [sys.executable, "-m", "jobs.gift_nifty"])
 CLOSE_REREAD = ("day_close_reread", [sys.executable, "-m", "backtest.tools.day_close_reread"])
 # T-3190: the coming session's watchlist rebuilt from the corrected closes, once ideas' settled scan is saved
 WATCHLIST_SETTLED = ("watchlist_settled", [sys.executable, "-m", "ideas.tomorrow_watchlist", "morning"])
+# Owner 11 Nov 2026: the provisional next-session list in session (loop.provisional_watchlist: the close minus N minutes)
+WATCHLIST_PROVISIONAL = ("watchlist_provisional", [sys.executable, "-m", "ideas.tomorrow_watchlist", "provisional"])
 CLOSE_REREAD_RETRY_MINUTES = 5   # no login yet (or market-data starting): asked again; a technical wait, no trading value
 
 
@@ -173,6 +178,9 @@ class LoopState:
     watchlist_settled_done: date | None = None
     watchlist_settled_session: date | None = None
     watchlist_settled_at: datetime | None = None
+    # owner 11 Nov 2026: the day the provisional list was built (exit 0) and its last try
+    provisional_done: date | None = None
+    provisional_at: datetime | None = None
 
 
 def session_day(day: date) -> bool:
@@ -420,6 +428,8 @@ def due_actions(now: datetime, state: LoopState, retry=None,
         actions.append("day_close_reread")       # T-3186
     if watchlist_settled_due(now, state):
         actions.append("watchlist_settled")      # T-3190
+    if provisional_due(now, state):
+        actions.append("watchlist_provisional")  # owner 11 Nov 2026
     if recording_day(today) and times.recorder is not None:
         starts = state.recorder_starts.get(today, 0)
         start, stop = times.recorder
@@ -466,6 +476,31 @@ def watchlist_settled_finished(state: LoopState, code: int) -> None:
         state.watchlist_settled_done = state.watchlist_settled_session
 
 
+def provisional_due(now: datetime, state: LoopState) -> bool:
+    """Owner 11 Nov 2026: the provisional next-session list starts inside ``loop.provisional_watchlist`` [build, ready_by)
+    on a VERIFIED trading day (a holiday, weekend or UNKNOWN day: none), once it has not been built that day, every
+    retry_minutes (the job exits 1 when the stored bars could not be read)."""
+    local = now.astimezone(IST)
+    today = local.date()
+    window = SCHEDULE.provisional_on(today)
+    if window is None or not recording_day(today) or state.provisional_done == today:
+        return False
+    if not window[0] <= local.time() < window[1]:
+        return False
+    if state.provisional_at is not None and state.provisional_at.date() == today and \
+            (local - state.provisional_at).total_seconds() < SCHEDULE.provisional_retry_minutes * 60:
+        return False
+    state.provisional_at = local
+    return True
+
+
+def provisional_finished(state: LoopState, code: int) -> None:
+    """Owner 11 Nov 2026: exit 0 (built, kept, or outside the session) ends it for the day; anything else is tried again
+    while the window lasts."""
+    if code == 0 and state.provisional_at is not None:
+        state.provisional_done = state.provisional_at.date()
+
+
 def test_day_waiting() -> bool:
     """T-1392: a Test-a-day request waits for the worker (read-only look at the spool; unreadable = no)."""
     from backtest.sandbox import day_runs
@@ -502,7 +537,8 @@ def main() -> int:  # pragma: no cover - process supervision; due_actions carrie
     telemetry = configure("BATCH_SCHEDULER")
     _emit = telemetry.emit
     state = LoopState()
-    commands = dict((BATCH, BAN, AIAD_INTAKE, COMBINED_OI, TEST_DAY, SETUP_TEST, GIFT_NIFTY, CLOSE_REREAD, WATCHLIST_SETTLED))
+    commands = dict((BATCH, BAN, AIAD_INTAKE, COMBINED_OI, TEST_DAY, SETUP_TEST, GIFT_NIFTY, CLOSE_REREAD, WATCHLIST_SETTLED,
+                     WATCHLIST_PROVISIONAL))
     running: dict[str, subprocess.Popen] = {}
     try:
         from jobs.jobs import load_settings
@@ -563,6 +599,8 @@ def tick(state: LoopState, running: dict, commands: dict, state_file, _emit) -> 
                 close_reread_finished(state, code)
             if name == "watchlist_settled":
                 watchlist_settled_finished(state, code)
+            if name == "watchlist_provisional":
+                provisional_finished(state, code)
             _emit("scheduler_action_finished", action=name, exit=code)
             if name == "recorder":
                 state.recorder_running = False   # restarted next tick while inside its window

@@ -13,6 +13,8 @@ export function WatchlistItems({items}) {
   return <ul className={styles.scanlist}>
     {items.map(i => <li key={i.symbol} data-testid="watchlist-item"><b>{i.symbol}</b>
       {i.direction ? <> <b data-testid="watchlist-direction">{i.direction}</b></> : null}
+      {i.dayMove ? <div data-testid="watchlist-day-move">{i.dayMove}</div> : null}
+      {i.hold ? <div data-testid="watchlist-hold">{i.hold}</div> : null}
       {i.live?.line ? <div data-testid="watchlist-live" data-state={i.live.state}><b>{i.live.line}</b></div> : null}
       {i.live?.price ? <div className={styles.wlMuted} data-testid="watchlist-live-price">{i.live.price}</div> : null}
       {i.live?.triggers.map(t => <div key={t} data-testid="watchlist-live-level">{t}</div>)}

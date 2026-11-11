@@ -220,7 +220,9 @@ export function dashboardCards({view, ui, set, universe, sparks = {}, cols = nul
     ? <span role="status" aria-busy="true">Reading waiting ideas…</span>
     : view.desk?.count ? <a href="/orchestrator">{view.desk.count} ready · verified ›</a> : view.desk?.watching ? <a className={styles.dim} href="/orchestrator">None verified · {view.desk.watching} on watch ›</a> : <span className={styles.dim}>No idea waiting</span>;
   // owner 10 Nov 2026: off-session the card also shows the next session's list, as the Desk's Watch band does
-  const next = view.desk?.count ? null : nextSetups(view.plan?.tomorrow_watchlist);
+  // owner 11 Nov 2026: the provisional list (built in session about 15:10) shows beside waiting ideas too
+  const listed = nextSetups(view.plan?.tomorrow_watchlist);
+  const next = view.desk?.count && !listed?.provisional ? null : listed;
   cards.push({id: 'desk', title: 'Ideas on the Desk', urgency: 'act', calm: !view.desk?.count, ...(view.desk?.asOf ? {asOf: view.desk.asOf, staleAfterS: 60} : {}),
     body: <>
       <p className={styles.line} data-testid="desk-waiting">{deskLine}</p>
@@ -228,6 +230,8 @@ export function dashboardCards({view, ui, set, universe, sparks = {}, cols = nul
         <p className={styles.line}><a href="/orchestrator">{next.heading} ›</a></p>
         {next.first.map(p => <p key={p.symbol} className={styles.line} data-testid="desk-next-pick"><b>{p.symbol}</b> {p.text}</p>)}
         {next.more ? <p className={styles.dim}>+{next.more} more on the Desk</p> : null}
+        {next.overnight ? <p className={styles.line} data-testid="desk-next-overnight">{next.overnight}</p> : null}
+        {next.changes ? <p className={styles.line} data-testid="desk-next-changes">{next.changes}</p> : null}
       </div> : null}
     </>});
   cards.push(
@@ -255,6 +259,8 @@ export function dashboardCards({view, ui, set, universe, sparks = {}, cols = nul
   if (wl) cards.push({id: 'watchlist', title: wl.heading, urgency: 'watch', body: <div data-testid="dashboard-watchlist">
     <p className={styles.line}>{wl.label}</p>
     {wl.gap ? <p className={styles.line}>{wl.gap}</p> : null}
+    {wl.overnight ? <p className={styles.line} data-testid="watchlist-overnight">{wl.overnight}</p> : null}
+    {wl.changes ? <p className={styles.line} data-testid="watchlist-changes">{wl.changes}</p> : null}
     <WatchlistItems items={wl.items} />
     {!wl.results && wl.resultNote ? <p className={styles.line} data-testid="watchlist-result-note">{wl.resultNote}</p> : null}
     {wl.previous && !wl.results ? <p className={styles.line}>{wl.previous}</p> : null}</div>});

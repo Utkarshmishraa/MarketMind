@@ -35,6 +35,9 @@ day bars are not stored yet (retried by the scheduler's back-off).
 T-3190 (owner 7 Nov: everything automatic): the evening's closes are provisional (T-3186), so after ideas' morning re-read the
 loop runs ``python -m ideas.tomorrow_watchlist morning`` (jobs/loop.py): once the settled scan is saved the list for the coming
 session is rebuilt from the corrected closes, once. Exit 3 = that scan is not saved yet (the loop asks again); 0 otherwise.
+
+Owner 11 Nov 2026: ``python -m ideas.tomorrow_watchlist provisional`` (the jobs loop, about 15:10 IST) builds a PROVISIONAL
+list for the next session in session, with this ranking on the day's bars so far (ideas/tomorrow_watchlist_provisional.py).
 """
 from __future__ import annotations
 
@@ -653,7 +656,7 @@ def _inputs(trading_db, now: datetime) -> dict:
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="T-2771 Tomorrow's watchlist (RESEARCH, advisory; never an order).")
-    parser.add_argument("action", choices=("night", "build", "show", "morning"))
+    parser.add_argument("action", choices=("night", "build", "show", "morning", "provisional"))
     parser.add_argument("--session", default=None, help="IST session date YYYY-MM-DD whose closes are ranked "
                                                         "(night: the session that just closed; build: default newest stored)")
     parser.add_argument("--force", action="store_true", help="build: rebuild a list that exists")
@@ -680,6 +683,18 @@ def main(argv=None) -> int:
             return 2
         print(f"tomorrow's watchlist, morning rebuild: {state}", flush=True)
         return MORNING_WAIT if state == "WAITING" else 0
+    if args.action == "provisional":   # owner 11 Nov 2026: the in-session list (ideas/tomorrow_watchlist_provisional.py)
+        from ideas import tomorrow_watchlist_provisional as provisional
+        try:
+            inputs = _inputs(db, now)
+            day = clk.now().astimezone(IST).date()
+            inputs["events"] = next_events(shared.session.next_session(day), now)
+        except (OSError, KeyError, TypeError, ValueError, yaml.YAMLError) as exc:
+            print(f"CONFIG: config/tomorrow_watchlist.yaml or ideas.yaml unreadable ({type(exc).__name__}: {exc})",
+                  file=sys.stderr, flush=True)
+            return 2
+        inputs.pop("now")
+        return provisional.main(store, ledger, now, inputs)
     session = date.fromisoformat(args.session) if args.session else store.last_daily_session("NIFTY_50")
     if session is None:
         print("CONFIG: no stored NIFTY 50 close (the ideas service's daily scan has not run here)", file=sys.stderr)
