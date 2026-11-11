@@ -1568,6 +1568,8 @@ def do_start(host, *, state_dir: Path = STATE_DIR, wait_login: bool = True, logi
         chain = bh.get("chain") or {}
         if chain.get("line"):
             host.say(f"last chain: {chain['line']}")
+        if chain.get("ready_line"):   # T-3203: what changed overnight and what waits for the owner's approval
+            host.say(chain["ready_line"])
     host.say("GO" if c == 0 else "NO-GO: see the rows above (System > Health shows the same)")
     return 0 if c == 0 else 1
 

@@ -5259,6 +5259,23 @@ settings:
     max_retries: 0
     config_error_exit_codes:
     - 2
+  - name: lane_challenger
+    module: backtest.research.challenger
+    args:
+    - --session
+    - '{session}'
+    - --register
+    schedule:
+      after_close_minutes: 30
+      hold: night
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 3600
+    max_retries: 0
+    kite_heavy: true
+    config_error_exit_codes:
+    - 2
+    require_output: false
   - name: backtest_run
     module: backtest.core.run_wait
     args:
