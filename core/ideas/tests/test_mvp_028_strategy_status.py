@@ -189,14 +189,26 @@ def test_open_lane_alerts_against_no_cap(store):
     assert cap["open_rows"] == [{"text": "NIFTY · scenario b2", "session": TODAY}]
 
 
-def test_research_results_carry_the_post_tuning_label_and_a_missing_registry_says_why(store, tmp_path):
+def test_research_results_carry_the_post_tuning_label_and_a_missing_registry_says_why(store, tmp_path, monkeypatch):
     perf = _build(store)["performance"]
     assert perf["label"] == "post-initial-tuning comparison — not independent validation"
-    assert perf["strategies"][0]["validation"] == st.POST_TUNING_WORDS
+    assert perf["strategies"][0]["validation"] == "tuned on 2 days, judged on 2"
+    assert perf["experiments"][0]["validation"] == st.POST_TUNING_WORDS
     assert perf["experiments"][0]["results"] == [{"name": "router base plan", "trades": 746, "net": 324993.47,
                                                   "win": 0.55, "pf": 1.42, "max_drawdown": 130405.29}]
     with pytest.raises(FileNotFoundError):
         st.read_registry(tmp_path / "nowhere")
+    monkeypatch.delenv("MM_RESEARCH_REGISTRY", raising=False)
+    with pytest.raises(FileNotFoundError, match="not set on this service"):
+        st.read_registry()
+    # the registry's own write-once files (one JSON an entry), read as files, oldest first
+    for kind, name, at in (("strategies", "b.json", "2026-11-10T23:59:00+05:30"), ("experiments", "a.json", "2026-11-11"),
+                           ("experiments", "c.json", "2026-11-10")):
+        (tmp_path / "reg" / kind).mkdir(parents=True, exist_ok=True)
+        (tmp_path / "reg" / kind / name).write_text(json.dumps({"id": name, "name": name, "recorded_at": at}), "utf-8")
+    monkeypatch.setenv("MM_RESEARCH_REGISTRY", str(tmp_path / "reg"))
+    read = st.read_registry()
+    assert [e["name"] for e in read["experiments"]] == ["c.json", "a.json"] and len(read["strategies"]) == 1
     gone = _build(store, entries=st.Failed("FileNotFoundError: no research registry at /x on this service"))["performance"]
     assert gone["status"] == "unavailable" and gone["reason"].startswith("The research registry could not be read:")
     assert gone["label"] == st.POST_TUNING_WORDS

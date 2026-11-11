@@ -14,8 +14,10 @@ One body answers "is the lane fine, and why is it quiet?":
 * maturity      experimental / shadow-validated / approved, with which are switched on;
 * capacity      the lane's alerts still open against the cap (no open-position cap is configured: a cap is a research
                 input; personal limits are advisory, D-006) and each scenario's session alert budget;
-* performance   the research registry's strategies and experiments (core/backtest/research/registry.py), each with its
-                validation label; every result there was judged on the days it was tuned on, so the block says
+* performance   the research registry's strategies and experiments (the write-once JSON files that
+                core/backtest/research/registry.py writes, read as files: no research code imported), each experiment
+                with the label it was recorded with; every result there was judged on the days it was tuned on, so the
+                block says
                 "post-initial-tuning comparison — not independent validation".
 
 The verdict tells "no opportunity" (data flowing, nothing qualified) apart from "data failure" (capture failing, the
@@ -27,6 +29,8 @@ fetches from Kite or places, modifies or cancels an order.
 """
 from __future__ import annotations
 
+import json
+import os
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
@@ -339,10 +343,11 @@ def _summaries(results: Any) -> list[dict]:
 
 
 def performance_block(entries: dict | Failed) -> dict:
-    """The research registry's strategies (newest version each) and latest experiments, with their validation."""
+    """The research registry's strategies (newest version each) and latest experiments. The block's label is the
+    owner's words for every result recorded so far: each was judged on the days it was tuned on, so it is a comparison
+    after the initial tuning, never independent validation; each experiment also shows the label it was recorded with."""
     if isinstance(entries, Failed):
         return {**_unread("The research registry", entries.reason), "label": POST_TUNING_WORDS}
-    from backtest.research import registry
     latest: dict[str, dict] = {}
     for e in entries["strategies"]:
         latest[e["id"]] = e
@@ -352,27 +357,35 @@ def performance_block(entries: dict | Failed) -> dict:
         strategies.append({"id": e["id"], "maturity": str(e.get("maturity") or "").replace("_", " ").lower(),
                            "regime": e.get("regime"), "scenario": e.get("scenario"), "config_hash": e.get("config_hash"),
                            "version": e.get("version"), "note": e.get("note"),
-                           "validation": registry.validation(periods.get("tuned_on") or [],
-                                                             periods.get("judged_on") or [])})
+                           "validation": (f"tuned on {len(periods.get('tuned_on') or [])} days, judged on "
+                                          f"{len(periods.get('judged_on') or [])}")})
     experiments = []
     for e in sorted(entries["experiments"], key=lambda x: str(x.get("recorded_at")))[-EXPERIMENTS_SHOWN:][::-1]:
         experiments.append({"name": e.get("name"), "recorded_at": e.get("recorded_at"), "status": e.get("status"),
                             "decision": e.get("decision"), "validation": e.get("validation"),
                             "results": _summaries(e.get("results"))})
-    every = [x["validation"] for x in strategies + experiments]
-    independent = bool(every) and all(v == registry.INDEPENDENT for v in every)
-    return {"status": "ok", "label": registry.INDEPENDENT if independent else POST_TUNING_WORDS,
-            "strategies": strategies, "experiments": experiments,
-            "text": "no research entry yet" if not every else f"{len(strategies)} strategies, "
-                                                               f"{len(entries['experiments'])} experiments recorded"}
+    count = len(strategies) + len(entries["experiments"])
+    return {"status": "ok", "label": POST_TUNING_WORDS, "strategies": strategies, "experiments": experiments,
+            "text": "no research entry yet" if not count else f"{len(strategies)} strategies, "
+                                                             f"{len(entries['experiments'])} experiments recorded"}
 
 
 def read_registry(base: Path | None = None) -> dict:
-    from backtest.research import registry
-    root = base or registry.root()
+    """The registry's entries as stored: one write-once JSON file each under strategies/ and experiments/
+    (backtest/research/registry.py writes them; the files are the shared format, read here as files, no research code
+    imported). Its folder is ``MM_RESEARCH_REGISTRY``; unset or missing on this service = could not be read."""
+    named = os.getenv("MM_RESEARCH_REGISTRY", "").strip()
+    root = base or (Path(named) if named else None)
+    if root is None:
+        raise FileNotFoundError("the research registry folder is not set on this service (MM_RESEARCH_REGISTRY)")
     if not root.is_dir():
         raise FileNotFoundError(f"no research registry at {root} on this service")
-    return {"strategies": registry.read("strategies", root), "experiments": registry.read("experiments", root)}
+    out = {}
+    for kind in ("strategies", "experiments"):
+        folder = root / kind
+        rows = [json.loads(p.read_text(encoding="utf-8")) for p in sorted(folder.glob("*.json"))] if folder.is_dir() else []
+        out[kind] = sorted(rows, key=lambda e: str(e.get("recorded_at")))
+    return out
 
 
 # ------------------------------------------------------------------------------------------------------------ verdict

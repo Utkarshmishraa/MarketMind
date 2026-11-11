@@ -44,7 +44,7 @@
                   "text": "1 strategies, 1 experiments recorded",
                   "strategies": [{"id": "lane-regime-router", "maturity": "approved live", "regime": "uptrend / downtrend / sideways",
                                   "scenario": "options lane qualification", "config_hash": "225165d800cb", "version": 1, "note": null,
-                                  "validation": "post-initial-tuning comparison — not independent validation"}],
+                                  "validation": "tuned on 13 days, judged on 13"}],
                   "experiments": [{"name": "execution-portfolio-2026-11-11", "recorded_at": "2026-11-11T16:42:27+00:00", "status": "OK",
                                    "decision": "measure only: no rule or setting changed",
                                    "validation": "post-initial-tuning comparison — not independent validation",
