@@ -156,32 +156,36 @@ class Planner:
     def plan(self, now: datetime, state: dict, only: set[str] | None = None) -> list[tuple[Job, date]]:
         return self.explain(now, state, only)["selected"]
 
+    def _failed_candidates(self, now: datetime, state: dict):
+        """(job, session, record) of the candidate records that failed and are not stopped. Only jobs holding such a
+        record are planned (the loop asks every 30 s: planning every job's sessions took 2.4 s from a Windows-drive
+        checkout, measured 11 Nov)."""
+        jobs = state.get("jobs") if isinstance(state, dict) else None
+        jobs = jobs if isinstance(jobs, dict) else {}
+        for job in self.settings.jobs:
+            records = jobs.get(job.name)
+            if not isinstance(records, dict) or not any(
+                    isinstance(r, dict) and r.get("status") in RETRYABLE and not r.get("stopped") for r in records.values()):
+                continue
+            pairs, _latest = self.candidates(job, now, state)
+            for session, record in pairs:
+                if isinstance(record, dict) and record.get("status") in RETRYABLE and not record.get("stopped"):
+                    yield job, session, record
+
     def retry_wake(self, now: datetime, state: dict) -> RetryWake | None:
         """The earliest back-off retry of a record the plan selects once its time has come (see the module doc)."""
         best: RetryWake | None = None
-        for job in self.settings.jobs:
-            pairs, _latest = self.candidates(job, now, state)
-            for session, record in pairs:
-                if not isinstance(record, dict) or record.get("status") not in RETRYABLE or record.get("stopped"):
-                    continue
-                if login_window_over(record, now):
-                    continue
-                at = _when(record.get("next_attempt_at"))
-                if at is None:
-                    continue
-                if best is None or at < best.at:
-                    best = RetryWake(at, job.name, session.isoformat())
+        for job, session, record in self._failed_candidates(now, state):
+            at = None if login_window_over(record, now) else _when(record.get("next_attempt_at"))
+            if at is not None and (best is None or at < best.at):
+                best = RetryWake(at, job.name, session.isoformat())
         return best
 
     def login_waiting(self, now: datetime, state: dict) -> list[tuple[str, str]]:
         """Candidate records that failed on a dead Kite login and whose window is still open."""
         out = []
-        for job in self.settings.jobs:
-            pairs, _latest = self.candidates(job, now, state)
-            for session, record in pairs:
-                if (isinstance(record, dict) and record.get("failure_class") == retry_policy.LOGIN_NEEDED
-                        and record.get("status") in RETRYABLE and not record.get("stopped")):
-                    until = _when(record.get("retry_until"))
-                    if until is not None and until > now:
-                        out.append((job.name, session.isoformat()))
+        for job, session, record in self._failed_candidates(now, state):
+            until = _when(record.get("retry_until"))
+            if record.get("failure_class") == retry_policy.LOGIN_NEEDED and until is not None and until > now:
+                out.append((job.name, session.isoformat()))
         return out
