@@ -19,7 +19,19 @@ import {readinessCards, useKiteNotice} from './ReadinessCards';
 import {OverallDetail, serviceSectionCards} from './ServiceCards';
 import {slowCard} from './SlowPages';
 import {overallKpi} from './system-screens';
+import {safeVerdict} from './safe-verdict';
 import styles from './SystemScreens.module.css';
+
+/** Owner 12 Nov 2026: the one "Safe to trade?" answer at the top, with its reasons (./safe-verdict.js). */
+export function SafeToTrade({verdict}) {
+  return <section className={styles.safe} aria-label="Safe to trade?" data-testid="safe-to-trade" data-tone={verdict.tone}>
+    <p className={styles.safeHead}><span>Safe to trade?</span> <span className="ui-chip" data-tone={verdict.tone} data-testid="safe-word">{verdict.word}</span></p>
+    {verdict.reasons.length ? <ul className={styles.safeReasons} data-testid="safe-reasons">
+      {verdict.reasons.map(r => <li key={r.id} data-reason={r.id}>{r.text}{r.todo ? <small> · {r.todo}</small> : null}</li>)}
+      {verdict.more ? <li>{`+${verdict.more} more below`}</li> : null}
+    </ul> : <p className={styles.line}>{verdict.note}</p>}
+  </section>;
+}
 
 export default function HealthView() {
   const view = useSystemView('health');
@@ -50,7 +62,7 @@ export default function HealthView() {
   const ordered = orderedSections('system', layoutPhase(session), cards, card => card.urgency);
   const top = !placed ? <p className="ui-state" role="status" data-testid="health-loading">Checking every part of MarketMind…</p>
     : view.isError ? <p className="ui-state" role="alert" data-testid="health-failed">{board.reason}</p>
-      : notice ? <p className="ui-state" role="status" data-testid="health-kite-notice">{notice}</p> : null;
+      : <>{notice ? <p className="ui-state" role="status" data-testid="health-kite-notice">{notice}</p> : null}<SafeToTrade verdict={safeVerdict(summary)} /></>;
   return (
     <main className={styles.screen} data-page="system-health" data-system-page>
       <h1 className="ui-sr">System · Health</h1>

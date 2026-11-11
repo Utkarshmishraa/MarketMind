@@ -23,6 +23,7 @@ import {DeskHelp, DeskTour, TourChip, caseCardTitles, useDeskKeys, useDeskTour} 
 import {eventIdOf} from './case/case-model';
 import DeskRows from './DeskRows';
 import ReplaySlider from './ReplaySlider';
+import TakeThis from './TakeThis';
 import WaitingActions from './WaitingActions';
 import {isTrustedAppHostname} from '@/lib/backend-transport';
 import {HEAD_LINKS, TRADES_HREF, ageText, dayBanner, defaultRow, deskMode, deskRead, deskSections, focusRow, kpiLine, myStrategyCount,
@@ -87,16 +88,19 @@ function useFocus(body, onSelect, live = true) {
   }, [focus, body, onSelect]);
 }
 
-export function DeskCase({row, now, actions = null}) {
+/** `take`: owner 12 Nov 2026, a live idea's "Take this?" summary (./TakeThis.jsx); it carries the row's levels and
+ *  why, so the plain numbers and why line are drawn only for any other row. */
+export function DeskCase({row, now, actions = null, take = null}) {
   if (!row) return <p className={styles.dim} data-testid="desk-case-empty">Select a row</p>;
   const age = ageText(row.at, now);
   return <section className={styles.case} data-testid="desk-case" data-key={row.key} aria-label={row.label}>
     <h2 className={styles.caseHead}>{row.label} <span className="ui-chip" data-tone={toneOf(row.status) === 'warn' ? 'act' : toneOf(row.status)}>{row.status}</span></h2>
-    {row.numbers?.length ? <dl className={styles.facts}>
+    {take}
+    {!take && row.numbers?.length ? <dl className={styles.facts}>
       {row.numbers.map(n => <div key={n.name}><dt>{n.name}</dt><dd className="num">{n.value}</dd></div>)}
     </dl> : null}
     {age ? <p className={styles.dim}>{`${age} ago`}</p> : null}
-    {row.why ? <p className={styles.why} data-testid="desk-case-why">{row.why}</p> : null}
+    {!take && row.why ? <p className={styles.why} data-testid="desk-case-why">{row.why}</p> : null}
     {row.href ? <a className="ui-btn" href={row.href}>Open on Trades ›</a> : null}
     {actions}
   </section>;
@@ -188,7 +192,8 @@ export function DeskScreen({body, error = '', updatedAt = null, onRetry = null, 
       <p className={styles.kpis} data-testid="desk-kpis">{kpis.map((k, i) => <span key={k.key} data-kpi={k.key}>{i ? ' · ' : ''}{k.text}</span>)}</p>
     </div> : null}
     <PageLayout label="Desk" list={list}>
-      <DeskCase row={row} now={now} actions={live ? <WaitingActions row={row} readOnly={readOnly} onDone={onRetry} /> : null} />
+      <DeskCase row={row} now={now} actions={live ? <WaitingActions row={row} readOnly={readOnly} onDone={onRetry} /> : null}
+        take={eventId && live ? <TakeThis key={eventId} row={row} eventId={eventId} viewVersion={body?.version || ''} /> : null} />
       {eventId && live ? <IdeaCase key={eventId} eventId={eventId} viewVersion={body?.version || ''} now={now} /> : null}
     </PageLayout>
   </div>;

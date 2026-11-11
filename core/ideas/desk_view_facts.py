@@ -109,8 +109,31 @@ def in_play(item: dict) -> dict | None:
     return {"text": "Stock in play", "tone": "info", "title": str(fact["text"])}
 
 
+def setting(item: dict, plain) -> dict | None:
+    """Owner 12 Nov 2026 (the Desk's "Take this?" summary): NIFTY's regime and the scenario an options-lane alert was
+    judged in, from the lane's own audit on the alert (option_lane.audit.build: ``regime.state``, ``scenario.name`` and
+    its maturity label, EXPERIMENTAL / SHADOW-VALIDATED, '' when approved). None for any other idea."""
+    from ideas.ideas.option_lane.record import PAYLOAD_KEY
+    pay = item.get("payload") if isinstance(item.get("payload"), dict) else {}
+    detail = pay.get("detail") if isinstance(pay.get("detail"), dict) else {}
+    lane = next((x for x in (detail.get(PAYLOAD_KEY), pay.get(PAYLOAD_KEY)) if isinstance(x, dict)), None)
+    audit = (lane or {}).get("audit") if isinstance((lane or {}).get("audit"), dict) else {}
+    regime = (audit.get("regime") or {}).get("state") if isinstance(audit.get("regime"), dict) else None
+    scenario = audit.get("scenario") if isinstance(audit.get("scenario"), dict) else {}
+    out = {}
+    if regime:
+        out["regime"] = plain(f"NIFTY {str(regime).replace('_', ' ')}")
+    if scenario.get("name"):
+        out["scenario"] = plain(scenario["name"], 60)
+    maturity = scenario.get("label") if "label" in scenario else (lane or {}).get("maturity")
+    if out and maturity:
+        out["maturity"] = plain(str(maturity).replace("-", " ").capitalize())
+    return out or None
+
+
 def extras(item: dict, group: str, ready: bool, as_of: Any, plain) -> dict:
-    """{chips: [{text, tone}], lines: [str]} of one idea row (``plain``: desk_view.plain)."""
+    """{chips: [{text, tone}], lines: [str]} of one idea row (``plain``: desk_view.plain); ``setting`` (regime and
+    scenario, see setting()) on an options-lane alert."""
     chips = [{"text": ASSET_WORDS[group], "tone": "mute"}] if group in ASSET_WORDS else []
     if (exp := expiry_chip(item, group, as_of)):
         chips.append({"text": exp, "tone": "act" if exp == "Expires today" else "mute"})
@@ -141,7 +164,10 @@ def extras(item: dict, group: str, ready: bool, as_of: Any, plain) -> dict:
         lines.append(plain(item["levels_age"].split(" (")[0]))
     own = item.get("idea_lines") if isinstance(item.get("idea_lines"), list) else []
     lines += [plain(str(x), 120) for x in own[:IDEA_LINES_MAX]]
-    return {"chips": chips, "lines": [x for x in lines if x][:LINES_MAX]}
+    out = {"chips": chips, "lines": [x for x in lines if x][:LINES_MAX]}
+    if (where := setting(item, plain)):
+        out["setting"] = where
+    return out
 
 
 def my_sides(result: dict) -> str | None:
