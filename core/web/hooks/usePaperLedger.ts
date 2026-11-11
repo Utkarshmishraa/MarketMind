@@ -1,7 +1,7 @@
 'use client';
 
 import {useQuery} from '@tanstack/react-query';
-import {fetchLedger, fetchPaperToday} from '@/components/paper-ledger/model';
+import {fetchLedger, fetchPaperScorecard, fetchPaperToday} from '@/components/paper-ledger/model';
 import {QUERY_KEYS, POLL_DEFAULTS} from '@/hooks/query-core';
 
 export type PaperLedgerKind = 'LIVE' | 'REPLAY';
@@ -25,5 +25,14 @@ export const usePaperToday = () => useQuery({
   queryFn: () => fetchPaperToday(fetch),
   staleTime: 30_000,
   refetchInterval: 30_000,
+  ...POLL_DEFAULTS,
+});
+
+/** Owner 12 Nov 2026: the options lane's session scorecard (a nightly file: polled slowly). */
+export const usePaperScorecard = () => useQuery({
+  queryKey: QUERY_KEYS.paperScorecard,
+  queryFn: () => fetchPaperScorecard(fetch),
+  staleTime: 300_000,
+  refetchInterval: 300_000,
   ...POLL_DEFAULTS,
 });

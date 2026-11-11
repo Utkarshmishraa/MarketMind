@@ -131,6 +131,7 @@ Configured jobs (the close is `market_close_ist` in batches.yaml settings; gener
 | `session_backfill` | `backtest.tools.session_backfill` | close + 30 min | trading days | each | 40 min | market-data |
 | `data_coverage` | `backtest.core.coverage` | close + 30 min | trading days | latest | 15 min | - |
 | `regime_live_check` | `backtest.sandbox.regime_live_check` | close + 30 min | trading days | each | 10 min | - |
+| `lane_scorecard` | `backtest.research.scorecard` | close + 30 min | trading days | each | 15 min | - |
 | `backtest_run` | `backtest.core.run_wait` | close + 30 min | trading days | latest | 120 min | - |
 | `backtest_certify` | `backtest.core.certify` | close + 30 min | trading days | latest | 60 min | - |
 | `backtest_stale_rebuild` | `backtest.core.stale_check` | close + 30 min | trading days | latest | 90 min | - |

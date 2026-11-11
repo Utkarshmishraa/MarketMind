@@ -12,7 +12,8 @@ import {renderToStaticMarkup} from 'react-dom/server';
 const used = {paper: 0};
 vi.mock('@/components/backtesting/ResearchLoop', () => ({useResearchLoopCard: () => null}));   // T-2733 (own test)
 vi.mock('@/hooks/usePaperLedger', () => ({usePaperLedger: kind => { used.paper += 1; return globalThis.__paper?.[kind] || {data: undefined, isError: false, isPending: true}; },
-  usePaperToday: () => ({data: undefined, isError: false, isPending: true})}));   // T-3068 (own test)
+  usePaperToday: () => ({data: undefined, isError: false, isPending: true}),   // T-3068 (own test)
+  usePaperScorecard: () => ({data: undefined, isError: false, isPending: true})}));   // owner 12 Nov 2026 (own test)
 vi.mock('@/hooks/usePerformance', () => ({usePerformance: () => ({data: undefined, isError: false, isPending: true}),   // T-2642 (own test)
   useResearchSummary: () => ({data: undefined, isError: false, isPending: true})}));
 vi.mock('@/hooks/useDayReview', () => ({useDayReview: () => ({data: globalThis.__day, isLoading: false, isError: false}),
@@ -113,7 +114,7 @@ describe('Paper: one row per family, numbers first', () => {
     const html = renderToStaticMarkup(<BacktestPaper />);
     expect([...html.matchAll(/data-kpi="([^"]+)"/g)].map(m => m[1])).toEqual(['paper', 'net', 'hit', 'replay']);
     // T-2642: + the Performance section (matrix, what each check adds, research summary)
-    expect([...html.matchAll(/data-card="([^"]+)"/g)].map(m => m[1])).toEqual(['paper-today', 'scores', 'sessions', 'performance', 'performance-checks',
+    expect([...html.matchAll(/data-card="([^"]+)"/g)].map(m => m[1])).toEqual(['paper-today', 'lane-scorecard', 'scores', 'sessions', 'performance', 'performance-checks',
       'research-summary']);
     expect(html).not.toMatch(/outside call|Outside call|OUTSIDE CALL/);
     expect(html).toContain('role="group" aria-label="Score source"');

@@ -664,6 +664,22 @@ jobs:
     timeout_seconds: 600
     max_retries: 0
 
+  - name: lane_scorecard
+    # owner 12 Nov 2026 ("verify how many alerts were fired today, how many were successful, how many lost and how many
+    # are still active"): the options lane's session scorecard (backtest.research.scorecard): alerts fired; T1 hit,
+    # stopped, time exit + / -, still open (the paper ledger's rows); the result after costs under the base and stress
+    # execution models on the contracts' 1-minute bars; split by scenario, regime and family. One JSON per session in
+    # jobs-state (MIA_SCORECARD_DIR; Backtest > Paper reads it) and one research registry row. After paper_ledger and
+    # backtest_fetch (the session's rows and bars are stored by then). Reads only; seconds; no Kite, never an order.
+    module: backtest.research.scorecard
+    args: ["--session", "{session}", "--register"]
+    schedule: {after_close_minutes: 30}      # the chain start (16:00 IST); runs in chain order, after regime_live_check
+    trading_days_only: true
+    catch_up: each
+    timeout_seconds: 900
+    max_retries: 0
+    config_error_exit_codes: [2]   # idea database, data root or scorecard folder not found: not retried
+
   - name: backtest_run
     # T-190: replay the idea families on the cached history and write the statistics the approval card shows
     # (REAL_OPTION and MODELLED layers, development / holdout separately). No Kite calls.

@@ -15,6 +15,8 @@ x-paper-ledger-db: &paper-ledger-db /var/lib/mia/jobs/orchestrator-paper-ledger.
 x-batch-state-file: &batch-state-file /var/lib/mia/jobs/batch_scheduler/state.json
 x-market-events-dir: &market-events-dir /var/lib/mia/jobs/market_events
 x-archive-dir: &archive-dir /var/lib/mia/jobs/archive
+# owner 12 Nov 2026: the options lane's session scorecards (backtest.research.scorecard writes, Backtest > Paper reads)
+x-scorecard-dir: &scorecard-dir /var/lib/mia/jobs/scorecards
 
 # T-1201 (owner 21 Oct: names say the work): every service and its image carry the role name (marketmind/<role>:<tag>);
 # the four API services share this build, so their images are the same layers under four names.
@@ -378,6 +380,7 @@ services:
       MIA_PAPER_LEDGER_DB: *paper-ledger-db
       BATCH_SCHEDULER_STATE: *batch-state-file
       MARKET_EVENTS_DIR: *market-events-dir
+      MIA_SCORECARD_DIR: *scorecard-dir   # owner 12 Nov 2026: GET /api/ideas/paper-scorecard reads the nightly files
       SIGNAL_ENGINE_URL: http://collector:8005
       SERVER_KITE_ENV_FILE: /var/lib/mia/insight-session/session.env
       AIAD_URL: http://ai:8766
@@ -669,6 +672,8 @@ services:
       MIA_PAPER_LEDGER_DB: *paper-ledger-db
       BATCH_SCHEDULER_STATE: *batch-state-file
       MARKET_EVENTS_DIR: *market-events-dir
+      MIA_SCORECARD_DIR: *scorecard-dir   # owner 12 Nov 2026: the nightly session scorecard (backtest.research.scorecard)
+      MM_RESEARCH_REGISTRY: /opt/mia/research-registry   # owner 12 Nov 2026: its nightly experiment row (bind below)
       MIA_ARCHIVE_DIR: *archive-dir
       MIA_BUDGET_REPORT_DIR: /var/lib/mia/jobs/budget_reports
       SCHEDULER_ORCHESTRATOR_URL: http://ideas:8001
@@ -761,6 +766,13 @@ services:
         target: *jobs-state-dir
         volume:
           nocopy: true
+      # owner 12 Nov 2026: the host's research registry (owners.yaml research-registry: jobs), written by the nightly
+      # session scorecard's experiment row (write-once JSON entries; ideas mounts it read-only)
+      - type: bind
+        source: ${MARKETMIND_RESEARCH_REGISTRY_DIR:?Run Run-Docker.ps1 first}
+        target: /opt/mia/research-registry
+        bind:
+          create_host_path: false
       # T-1066: the nightly Kite archive copies the trader's positions and orders: READ-ONLY (it can never change them)
       - type: volume
         source: tracker-state

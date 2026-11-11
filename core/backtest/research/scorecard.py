@@ -73,7 +73,7 @@ def lane_alerts(store, session: str) -> list[dict]:
                     "lot": _num(facts.get("lot_size")),
                     "regime": (audit.get("regime") or {}).get("state") or quali.get("regime") or "unknown",
                     "scenario": "My strategy" if r[5] == "my_strategy" else
-                    ((audit.get("scenario") or {}).get("id") or (audit.get("scenario") or {}).get("label") or "baseline")})
+                    ((audit.get("scenario") or {}).get("label") or (audit.get("scenario") or {}).get("id") or "baseline")})
     return out
 
 

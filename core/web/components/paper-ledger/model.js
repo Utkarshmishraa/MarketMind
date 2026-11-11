@@ -43,6 +43,10 @@ export function fetchPaperToday(fetcher = fetch) {
   return readJson(fetcher, '/api/ideas/paper-today');   // T-3068
 }
 
+export function fetchPaperScorecard(fetcher = fetch) {
+  return readJson(fetcher, '/api/ideas/paper-scorecard');   // owner 12 Nov 2026: the lane's session scorecard
+}
+
 export function fetchLedgerSession(fetcher = fetch, session, kind = 'LIVE') {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(session || ''))) throw new Error('Choose a valid session date');
   return readJson(fetcher, `/api/ideas/paper-ledger/sessions/${session}?kind=${kindValue(kind)}`);

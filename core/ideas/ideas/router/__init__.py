@@ -3,7 +3,7 @@
 T-2146 (owner 29 Oct modular cleanup): build_router keeps the router's shared state (write generations, detail and
 annotation memos, the catalogue, lapses, the mode check) and registers the route groups in their original order
 (FastAPI matches in order): idea_lists, idea_review, inbox_reads, inbox_decisions, config_personal, monitor_view,
-links, process_notes, paper_today_view. card_annotation is built first (no routes). Each group reads the shared names from ctx."""
+links, process_notes, paper_today_view, scorecard_view. card_annotation is built first (no routes). Each group reads the shared names from ctx."""
 from __future__ import annotations
 
 import logging
@@ -14,7 +14,8 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Request
 
 from ideas.ideas.router import (card_annotation, config_personal, idea_lists, idea_review, inbox_decisions,
-                                       inbox_reads, links, monitor_view, paper_today_view, process_notes)
+                                       inbox_reads, links, monitor_view, paper_today_view, process_notes,
+                                       scorecard_view)
 from ideas.ideas.service import IdeasService
 from ideas.ideas.store import IdeaStore
 
@@ -167,7 +168,7 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                           LAPSE_FIELDS=LAPSE_FIELDS, due_lapses=due_lapses, store_for=store_for)
     card_annotation.build(ctx)
     for group in (idea_lists, idea_review, inbox_reads, inbox_decisions, config_personal, monitor_view, links,
-                  process_notes, paper_today_view):
+                  process_notes, paper_today_view, scorecard_view):
         group.register(router, ctx)
     router.monitor_snapshot = ctx.monitor_snapshot   # T-3266: the Desk view's one source (api.py)
     return router

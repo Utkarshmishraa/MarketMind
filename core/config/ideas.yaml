@@ -260,6 +260,17 @@ option_lane:
   # execution.py). UNCALIBRATED: no slippage has been measured yet, so 0 ticks (the cost shown is the spread alone).
   execution:
     slippage_ticks: 0
+  # Owner 12 Nov 2026 ("keep tuning and fixing the alert lane so the user is not overwhelmed"): optional quality filters
+  # judged after the four checks (ideas/ideas/option_lane/check.py quality): a minimum premium, one tick as at most this
+  # % of the premium (the contract's own tick), a tighter half-spread and more open interest than the four checks; null =
+  # not judged. A refusal is written to the lane log only, never a Desk row. OFF until the owner switches it on.
+  # UNCALIBRATED: values and replay evidence in local-data/reviews/2026-11-12-tuning.md (backtest.research.tuning).
+  quality:
+    enabled: false
+    min_premium: null
+    max_tick_pct: null
+    max_half_spread_pct: null
+    min_oi_lots: null
   # MM-MVP-001/003/012-019 (owner 11 Nov 2026): the scenario registry, the ONE source of every scenario's settings
   # (ideas/ideas/option_lane/scenarios/). Regime = the environment (NIFTY's state), scenario = the opportunity.
   # baseline: the live regime router above is the frozen BASELINE (qualification hash 225165d800cb): B1 is its uptrend
