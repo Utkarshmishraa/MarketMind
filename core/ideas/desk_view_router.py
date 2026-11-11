@@ -27,6 +27,7 @@ from fastapi.responses import Response
 
 from ideas import desk_view, desk_view_days, idea_detail
 from ideas.http_perf import etag_matches
+from shared.observability.step_timing import SERVER_TIMING, StepTimer
 
 _log = logging.getLogger(__name__)   # routed to the central Operations collector by shared.observability
 
@@ -143,10 +144,13 @@ class DeskView:
         self.stats["pushed"] += 1
         self.bus.change("desk_view_changed", ["desk"], version=entry["version"], built_at=entry["built_at"])
 
-    async def idea(self, event_id: str) -> bytes:
+    async def idea(self, event_id: str, steps: StepTimer | None = None) -> bytes:
         """Owner 9 Nov 2026: one selected idea's case cards (ideas/idea_detail.py), built on demand and kept until the
-        monitor build, the idea's record or the index levels change."""
+        monitor build, the idea's record or the index levels change. T-2938: ``steps`` names where a slow read waited
+        (monitor build, case-file record, watch inputs, cards) as Server-Timing, so the next slow click names its step."""
+        steps = steps if steps is not None else StepTimer()
         result, meta = await self.latest(KEY)
+        steps.lap("monitor")
         row, lane = idea_detail.find(result, event_id)
         if row is None:
             raise HTTPException(404, "This idea is no longer on the Desk")
@@ -156,13 +160,16 @@ class DeskView:
                 full = await self.detail(event_id) or row
             except Exception as exc:  # noqa: BLE001 - the list row's facts are served; the card says less, never fails
                 _log.warning("desk_idea_detail_failed event=%s error=%s", event_id, type(exc).__name__)
+        steps.lap("detail")
         watch = await self._watch() or {}
+        steps.lap("watch")
         levels = watch.get("levels") if isinstance(watch.get("levels"), dict) else {}
         indices = self.indices()
         inputs = (meta.get("version"), _stamp_of(indices), json.dumps(levels, sort_keys=True, default=str),
                   hashlib.sha1(json.dumps(full, sort_keys=True, default=str).encode()).hexdigest())
         kept = self.ideas.get(event_id)
         if kept is not None and kept[0] == inputs and meta.get("version"):
+            steps.lap("kept")
             return kept[1]
         idea_id = (full.get("payload") or {}).get("idea_id")
         body = await asyncio.to_thread(idea_detail.build, full, lane, alerts=idea_detail.idea_alerts(result, idea_id),
@@ -172,6 +179,7 @@ class DeskView:
         self.ideas[event_id] = (inputs, raw)
         while len(self.ideas) > IDEAS_KEPT:
             self.ideas.pop(next(iter(self.ideas)))
+        steps.lap("cards")
         return raw
 
     async def serve(self) -> dict:
@@ -267,8 +275,10 @@ def build_router(monitor_snapshot, bus=None, indices=None, watch=None, detail=No
         alerts) and the facts the page reads itself for it (size, option strike, chart); read-only."""
         if not event_id or len(event_id) > 120:
             raise HTTPException(422, "event_id is required")
-        raw = await view.idea(event_id)
-        return Response(content=raw, media_type="application/json", headers={"Cache-Control": "no-cache"})
+        steps = StepTimer()
+        raw = await view.idea(event_id, steps)
+        return Response(content=raw, media_type="application/json",
+                        headers={"Cache-Control": "no-cache", SERVER_TIMING: steps.header()})
 
     return router
 
