@@ -44,6 +44,11 @@ function Invoke-MmBuildCacheTrim {
     # T-2315 (owner 29 Oct: cap 10 GB, no 'all unused' pass): the last pass used to wipe every unused record, the pip/npm
     # download layers included, so the next dependency change downloaded everything again; age passes only now
     $passes = @(@('--max-used-space', "${KeepGB}gb"), @('--filter', 'until=72h'), @('--filter', 'until=24h'), @('--filter', 'until=6h'))
+    # T-2987 (6 Nov audit F13; cleanup.jsonl 10 Nov 13:15 and 14:53: 10.95 / 10.98 GB after a deploy's trim): a deploy's
+    # own build is under 6 h old, so the age passes keep it, and --max-used-space counts only the private records, so
+    # the private part fits the cap while the measured total does not. Then lower the private target 1 GB at a time
+    # (least recently used first, never 'all unused'), down to half the cap, until the measured total fits.
+    for ($gb = $KeepGB - 1; $gb -ge [math]::Ceiling($KeepGB / 2); $gb--) { $passes += , @('--max-used-space', "${gb}gb") }
     $now = $before
     foreach ($pass in $passes) {
         if ($steps.Count -gt 0 -and $null -ne $now -and $now -le $cap) { break }

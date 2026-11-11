@@ -41,6 +41,7 @@ from statistics import mean
 from typing import Mapping
 
 from backtest.alert_filter import closed_day_week_trend   # the owner's index rule (T-3165), the one reading of it
+from backtest.tools import study_resources
 from backtest.tools import tomorrow_watchlist_stretch_study as base
 
 TICKET = "T-3215"
@@ -206,7 +207,7 @@ def run(data: Path, out: Path, workers: int) -> dict:
                                for d in wanted}
     keys = base.universe_keys(data)
     jobs = [(k, str(data / k), wanted, change, next_of, last_allowed) for k in keys]
-    with Pool(workers) as pool:
+    with Pool(study_resources.announce(workers, data)) as pool:   # T-3137: CPUs and free memory
         for rows in pool.imap_unordered(name_rows, jobs, chunksize=4):
             for r in rows:
                 by_day[r["session"]]["cands"][r["prefer"]].append(r)

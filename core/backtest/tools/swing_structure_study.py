@@ -30,6 +30,7 @@ from pathlib import Path
 import numpy as np
 
 from backtest.tools import double_top_bottom_study as dt
+from backtest.tools import study_resources
 
 TICKET = "T-3232"
 STUDY = "backtest.tools.swing_structure_study"
@@ -340,6 +341,7 @@ def run_cells(data: Path, work: Path, workers: int, symbols: list[str] | None = 
     w = _CTX["windows"]
     (work / "windows.json").write_text(json.dumps({"range": w["range"], "holdout_from": w["holdout_from"], "development": sorted(w["development"])}), encoding="utf-8")
     ctx = mp.get_context("fork" if sys.platform != "win32" else "spawn")
+    workers = study_resources.announce(workers, data, work)   # T-3137: CPUs and free memory
     with ctx.Pool(workers, initializer=_init, initargs=(str(data),), maxtasksperchild=10) as pool:
         for line in pool.imap_unordered(_job, jobs):
             print(line, flush=True)
