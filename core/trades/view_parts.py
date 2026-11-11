@@ -77,7 +77,7 @@ def open_row(item: dict) -> dict:
             "help": verdict.get("headline") or (risk.get("text") if stop is None else None),
             # owner 11 Nov 2026: the old card's money at the stop, chips, booked lots and the trade file's cards
             "risk": view_file.risk(item), "chips": view_file.chips(item), "booked": view_file.booked(item),
-            "estimate": view_file.estimate(item), "rules_broken": len(verdict.get("rules_broken") or []),
+            "estimate": view_file.estimate(item), "broken_count": len(verdict.get("rules_broken") or []),
             "file": view_file.file_facts(item)}
 
 

@@ -11,7 +11,7 @@ const isNum = v => typeof v === 'number' && Number.isFinite(v);
 /** The two red chips of the list: closed trades with a broken rule, positions and trades with no stop. */
 export const RED_CHIPS = Object.freeze([['broken', 'Rule broken'], ['nostop', 'No stop']]);
 
-export const isBroken = (kind, row) => (kind === 'closed' ? (row.broken || []).length > 0 : (row.rules_broken || 0) > 0);
+export const isBroken = (kind, row) => (kind === 'closed' ? (row.broken || []).length > 0 : (row.broken_count || 0) > 0);
 export const isNoStop = (kind, row) => (kind === 'closed' ? Boolean(row.no_stop) : row.stop == null);
 
 /** {broken, nostop}: how many rows each chip would keep. */

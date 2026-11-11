@@ -23,10 +23,10 @@ const FILE = {targets: [{n: 1, price: 105, hit_at: '2026-11-06T10:05:00+05:30'},
   events: [{type: 'OPENED', at: '2026-11-06T09:40:00+05:30', price: 100, summary: null}]};
 const OPEN = {id: 'o1', name: 'Nifty Nov 24500 call (simulated)', symbol: 'NIFTY26N1124500CE', side: 'BUY', qty: 150, lots: 2, entry: 100,
   now: {price: 110, at: '2026-11-06T10:59:00+05:30', word: 'live'}, pnl: 1500, pnl_pct: 10, stop: 92, target: 120,
-  opened_at: '2026-11-06T09:40:00+05:30', word: 'hold', rules_broken: 1, file: FILE,
+  opened_at: '2026-11-06T09:40:00+05:30', word: 'hold', broken_count: 1, file: FILE,
   risk: {state: 'at_risk', value: 4200, text: '₹4,200 to stop', r_now: 0.8}, booked: 'booked +₹1,200 today',
   chips: [{key: 'expiry', text: 'Expires in 2 sessions', tone: 'info'}, {key: 'carried', text: 'Carried', tone: 'info'}]};
-const NOSTOP = {...OPEN, id: 'o2', name: 'Infy (simulated)', stop: null, rules_broken: 0, file: {}, chips: [], booked: null,
+const NOSTOP = {...OPEN, id: 'o2', name: 'Infy (simulated)', stop: null, broken_count: 0, file: {}, chips: [], booked: null,
   risk: {state: 'no_stop', value: null, text: 'No stop', r_now: null}};
 const CLOSED = [{id: 'c1', name: 'Bank nifty put (simulated)', entry: 300, exit: 280, net: -600, pct: -6.7, exit_at: '2026-11-06T10:30:00+05:30',
   day: '2026-11-06', word: 'lost', broken: ['Chased the entry'], no_stop: true},

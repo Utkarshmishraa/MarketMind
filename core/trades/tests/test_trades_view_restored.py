@@ -30,7 +30,7 @@ def test_open_row_carries_the_old_cards_facts():
     assert [c["text"] for c in row["chips"]] == ["Expires in 2 sessions", "Square-off 15:20", "Carried"]
     assert row["booked"] == "booked +₹1,200 today, -₹300 earlier"
     assert row["estimate"].startswith("Estimate from your average entry") and "+₹1,405" in row["estimate"]
-    assert row["rules_broken"] == 1
+    assert row["broken_count"] == 1
     f = row["file"]
     assert f["targets"] == [{"n": 1, "price": 105.0, "hit_at": "2026-11-06T10:05:00+05:30"},
                             {"n": 2, "price": 120.0, "hit_at": None}, {"n": 3, "price": 135.0, "hit_at": None}]
