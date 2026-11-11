@@ -11,7 +11,8 @@
 #      capture code changed). A changed file no test reaches runs its whole area suite.
 #   4. T-2307 (owner 29 Oct 2026): on a change to what the browser draws (the plan's PLAYWRIGHT line), the Playwright
 #      browser set (BROWSER_SET of core/web/playwright.config.ts, every backend mocked) on a next build of its own copy
-#      of the client (scripts/client-e2e.sh); one job beside the others.
+#      of the client (scripts/client-e2e.sh); one job beside the others. Owner, 11 Nov 2026: off through deploy/ops.conf
+#      PLAYWRIGHT_OFF_UNTIL (one line says so); from the next day it runs again by itself.
 # Not here (the nightly full suite runs it off-market as a report, `scripts/mm.ps1 nightly`): everything else of the
 # full gate; the deploy builds every image before it replaces anything.
 #
@@ -54,15 +55,22 @@ else
 fi
 # T-2628: a temp dir below scripts/heavy-run.sh's HEAVY_TMP_MIN_FREE_MB stops the gate at once with one plain line (a
 # full /dev/shm made a guard test time out with no reason, T-2614); every temp file of the run (syntax check, plan,
-# jobs) goes under its own work dir, which goes on exit, also when the gate is stopped
-space="$(source "$REPO/scripts/heavy-run.sh" && heavy_tmp_space "${TMPDIR:-/dev/shm}" impact-gate.sh)" \
-  || { echo "$space"; echo "RELEASE GATE FAILED for $sha8: no temp space — do not deploy."; exit 2; }
-W="$(mktemp -d "${TMPDIR:-/dev/shm}/impact-gate.XXXXXX")" || { echo "impact-gate.sh: no work dir"; exit 2; }
+# jobs) goes under its own work dirs, which go on exit, also when the gate is stopped.
+# Owner, 11 Nov 2026 (the Docker engine failed with ~1 GB free in the WSL VM; /dev/shm is RAM): the commit's copy, the
+# plan and the job logs go to disk (IMPACT_WORK_BASE, default /var/tmp); only the tests' small temp files stay in RAM
+# (TMPDIR, /dev/shm from run-gate.sh). Measured 11 Nov, 922 tests: copy on disk +17 % cold, temp on disk +20 %.
+WB="${IMPACT_WORK_BASE:-/var/tmp}"; mkdir -p "$WB" 2>/dev/null
+for base in "${TMPDIR:-/dev/shm}" "$WB"; do
+  space="$(source "$REPO/scripts/heavy-run.sh" && heavy_tmp_space "$base" impact-gate.sh)" \
+    || { echo "$space"; echo "RELEASE GATE FAILED for $sha8: no temp space — do not deploy."; exit 2; }
+done
+W="$(mktemp -d "$WB/impact-gate.XXXXXX")" || { echo "impact-gate.sh: no work dir"; exit 2; }
+WT="$(mktemp -d "${TMPDIR:-/dev/shm}/impact-gate-tmp.XXXXXX")" || { rm -rf "$W"; echo "impact-gate.sh: no temp dir"; exit 2; }
 kill_tree() { local p; for p in $(ps -o pid= --ppid "$1" 2>/dev/null); do kill_tree "$p"; kill -TERM "$p" 2>/dev/null; done; }
-trap 'kill_tree $$; rm -rf "$W"' EXIT
+trap 'kill_tree $$; rm -rf "$W" "$WT"' EXIT
 trap 'exit 130' INT; trap 'exit 143' TERM HUP
-S="$W/src"; mkdir -p "$S" "$W/res" "$W/tmp"
-export TMPDIR="$W/tmp"
+S="$W/src"; mkdir -p "$S" "$W/res"
+export TMPDIR="$WT"
 "${G[@]}" archive "$SHA" | tar -x -C "$S" || { echo "impact-gate.sh: git archive failed"; exit 2; }
 if [ -n "$CHANGED_IN" ]; then cp "$CHANGED_IN" "$W/changed.txt" && : >"$W/diff.txt"
 else
@@ -91,7 +99,7 @@ queue() {   # id label dir command...
   local id="$1" label="$2" dir="$3"; shift 3
   LABEL[$id]="$label"; n_jobs=$((n_jobs + 1))
   while [ "$(jobs -rp | wc -l)" -ge "$JOBS" ]; do wait -n 2>/dev/null || true; done
-  ( t0=$(date +%s); cd "$dir" && TMPDIR="$W/tmp" PYTHONDONTWRITEBYTECODE=1 "${LOW[@]}" "$@"; rc=$?
+  ( t0=$(date +%s); cd "$dir" && TMPDIR="$WT" PYTHONDONTWRITEBYTECODE=1 "${LOW[@]}" "$@"; rc=$?
     echo $(( $(date +%s) - t0 )) >"$W/res/$id.secs"; exit "$rc" ) >"$W/res/$id.log" 2>&1 </dev/null \
     && echo 0 >"$W/res/$id.rc" || echo $? >"$W/res/$id.rc" &
 }
@@ -121,6 +129,17 @@ if ! "$MIA_PY" "$S/scripts/hotfix_plan.py" impact --root "$S" --changed "$W/chan
 fi
 cp "$W/plan.txt" "${IMPACT_PLAN_OUT:-/dev/null}" 2>/dev/null || true
 get() { awk -F'\t' -v k="$1" '$1 == k {print $2}' "$W/plan.txt"; }
+# owner, 11 Nov 2026 (deploy/ops.conf PLAYWRIGHT_OFF_UNTIL, one reader: scripts/heavy-run.sh heavy_playwright_off): until
+# that date the browser set and its next build never run; the gate prints the one line saying so, and when the plan
+# selected the set its verdict names it as not run
+if PW_OFF="$(source "$S/scripts/heavy-run.sh" && heavy_playwright_off)"; then
+  echo "$PW_OFF"
+  if [ -n "$(get PLAYWRIGHT)" ]; then
+    { printf 'SKIPPED\tthe Playwright browser set and its next build (off until %s by the owner decision of 11 Nov 2026)\n' \
+        "$(source "$S/scripts/heavy-run.sh" && heavy__conf PLAYWRIGHT_OFF_UNTIL "")"
+      awk -F'\t' -v OFS='\t' '$1 == "PLAYWRIGHT" { $2 = "" } { print }' "$W/plan.txt"; } >"$W/plan.pw" && mv "$W/plan.pw" "$W/plan.txt"
+  fi
+fi
 echo "Areas: $(get AREAS); always-run: $(get ALWAYS)"
 while IFS= read -r why; do [ -n "$why" ] && echo "  whole suite: $why"; done < <(get FULL)
 
@@ -192,7 +211,7 @@ plan_suite() {   # k run_dir list-file kind(par|tim) ask-shards
   slug="${run_dir//\//_}"; durf="$GATE_CACHE/durations-impact-$slug.json"
   pycmd "$run_dir"
   local max="$JOBS"; [ "$kind" = tim ] && max=1
-  TMPDIR="$W/tmp" "${LOW[@]}" "$MIA_PY" "$S/scripts/gate_shards.py" plan --files "$list" --shards "$ask" --out-prefix "$W/$kind$k.part" \
+  TMPDIR="$WT" "${LOW[@]}" "$MIA_PY" "$S/scripts/gate_shards.py" plan --files "$list" --shards "$ask" --out-prefix "$W/$kind$k.part" \
     --max-shards "$max" --target-seconds "$SHARD_TARGET" --split-over "$([ "$kind" = tim ] && echo 0 || echo "$SPLIT_OVER")" \
     --collect-cwd "$S/$run_dir" --loads "$W/$kind$k.loads" \
     --weights "$S/scripts/gate-shard-weights.json" --weights "$GATE_CACHE/durations-orch.json" --weights "$durf" \

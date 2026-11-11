@@ -20,6 +20,8 @@ LOGDIR="${CLIENT_E2E_LOGDIR:-$(mktemp -d /tmp/client-e2e.XXXXXX)}"   # not test-
 mkdir -p "$LOGDIR"
 
 skip() { echo "[SKIP] client e2e — $1"; exit 3; }
+# owner, 11 Nov 2026 (deploy/ops.conf PLAYWRIGHT_OFF_UNTIL): no Playwright run until that date; a SKIP, never a PASS
+if pw_off="$(source "$(dirname "$0")/heavy-run.sh" && heavy_playwright_off)"; then echo "$pw_off"; skip "Playwright is off until $(source "$(dirname "$0")/heavy-run.sh" && heavy__conf PLAYWRIGHT_OFF_UNTIL "") (owner decision)"; fi
 [ -x "$C/node_modules/.bin/next" ] || skip "no next in $C/node_modules"
 [ -x "$C/node_modules/.bin/playwright" ] && [ -d "$C/node_modules/@playwright/test" ] || skip "no @playwright/test in $C/node_modules"
 [ -f "$C/.next/BUILD_ID" ] || skip "no production build in $C/.next (the build step failed or did not run)"

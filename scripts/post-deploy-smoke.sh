@@ -5,6 +5,9 @@
 set -u
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 SHA="${1:-}"
+# owner, 11 Nov 2026 (deploy/ops.conf PLAYWRIGHT_OFF_UNTIL): the on-demand Playwright smoke does not run until that date
+# (exit 3: not run, never a pass; no attempt folder). The deploy's HTTP post-deploy check is unaffected.
+if pw_off="$(source "$REPO/scripts/heavy-run.sh" && heavy_playwright_off)"; then echo "$pw_off"; exit 3; fi
 export PATH=/opt/node/bin:/usr/local/bin:/usr/bin:/bin TMPDIR=/dev/shm
 # T-2290: Playwright from the install that matches core/web/package-lock.json (scripts/nm-cache.sh nm_for: the cached
 # `npm ci` the gate uses; the first run after a lock change installs it once), never a shared folder

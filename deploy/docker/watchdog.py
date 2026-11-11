@@ -406,8 +406,16 @@ def incident_key(report: dict) -> str:
     acts = sorted((a.get("service", ""), a.get("action", ""), a.get("reason", "")) for a in report.get("actions") or []
                   if a.get("action") in INCIDENT_ACTIONS + ("restart", "owner-restart"))
     load_failed = str((report.get("ai_warm") or {}).get("result", "")).startswith("load failed")
-    return json.dumps([acts, (report.get("disk") or {}).get("level"), (report.get("storage") or {}).get("state"),
-                       (report.get("kernel") or {}).get("level"), load_failed])
+    key = [acts, (report.get("disk") or {}).get("level"), (report.get("storage") or {}).get("state"),
+           (report.get("kernel") or {}).get("level"), load_failed]
+    if vm_low(report):   # owner 11 Nov 2026: a VM short of memory is its own condition (older rows keep their key)
+        key.append("vm low")
+    return json.dumps(key)
+
+
+def vm_low(report: dict) -> bool:
+    """Owner 11 Nov 2026: the WSL VM had less than VM_FREE_INCIDENT_MB free in this run (an incident row)."""
+    return ((report.get("heavy_work") or {}).get("vm") or {}).get("level") == "low"
 
 
 def write_incident(path: Path, report: dict) -> None:
@@ -1781,6 +1789,90 @@ def jobs_cpu_step(inspect: list[dict] | None, state: dict, new_state: dict, conf
                         "the container keeps running as it is"}])
 
 
+# ── owner, 11 Nov 2026: the shared heavy-work lock and the VM memory incident ─────────────────────────────────────────
+# ("make the heavy processes lighter going forward so they do not break our system at run time"; 23:30 that night the
+# Docker engine answered 500s: jobs at its limit with a ~10-worker backtest, ~1 GB free in the 12 GB WSL VM, swap 3 of
+# 4 GB, agents' test copies in /dev/shm.) Every run writes <state>/heavy-work.json: is a backtest running in the jobs
+# container (`docker top`, names only) and how much memory the VM has free (MemAvailable of Docker's distro, the VM every
+# container and test run shares). Test runners in WSL read it (scripts/heavy-run.sh heavy_work_why, ops.conf
+# HEAVY_WORK_FILE) and wait or refuse while a backtest runs. Below ops.conf VM_FREE_INCIDENT_MB (UNCALIBRATED) the run
+# writes an incident row. Read-only towards Docker: it never stops or changes a container.
+HEAVY_WORK_FILE = "heavy-work.json"
+BACKTEST_MODULES = ("backtest.core.cli", "backtest.core.run_wait", "backtest.core.stale_check")
+
+
+def backtest_processes(top_text: str) -> list[str]:
+    """`docker top <jobs> -eo pid,args` -> the backtest modules running in it ('pid module'), in order. Pure."""
+    found = []
+    for line in str(top_text or "").splitlines()[1:]:
+        parts = line.split()
+        if len(parts) < 2:
+            continue
+        for i, word in enumerate(parts[1:-1], start=1):
+            if word == "-m" and parts[i + 1] in BACKTEST_MODULES:
+                found.append(f"{parts[0]} {parts[i + 1]}")
+    return found
+
+
+def meminfo_mb(text: str | None) -> tuple[float | None, float | None]:
+    """/proc/meminfo text -> (MemAvailable MB, MemTotal MB); None for a value it does not hold. Pure."""
+    values = {}
+    for line in str(text or "").splitlines():
+        name, _, rest = line.partition(":")
+        if name in ("MemAvailable", "MemTotal"):
+            try:
+                values[name] = int(rest.split()[0]) / 1024
+            except (ValueError, IndexError):
+                pass
+    return values.get("MemAvailable"), values.get("MemTotal")
+
+
+def vm_memory_state(free_mb: float | None, total_mb: float | None, conf: dict) -> dict:
+    """{level: ok | low | unknown, free_mb, total_mb, incident_mb}. Pure; ops.conf VM_FREE_INCIDENT_MB (UNCALIBRATED)."""
+    try:
+        floor = float(str(conf.get("VM_FREE_INCIDENT_MB", 1024)).strip())
+    except ValueError:
+        floor = 1024.0
+    if free_mb is None:
+        return {"level": "unknown", "incident_mb": floor}
+    return {"level": "low" if free_mb < floor else "ok", "free_mb": round(free_mb), "incident_mb": floor,
+            "total_mb": round(total_mb) if total_mb is not None else None}
+
+
+def read_vm_meminfo(timeout: float = 15) -> str | None:   # pragma: no cover - a wsl.exe call on Windows
+    """/proc/meminfo of the WSL VM, read in Docker's distro (it runs whenever Docker does; never started here)."""
+    if DOCKER_DISTRO not in running_distros():
+        return None
+    out = hidden_run(["wsl.exe", "-d", DOCKER_DISTRO, "-u", "root", "--", "cat", "/proc/meminfo"],
+                     capture_output=True, text=True, timeout=timeout)
+    return out.stdout if out.returncode == 0 else None
+
+
+def heavy_work_step(inspect: list[dict] | None, conf: dict, now: float, *, dry_run: bool, state_dir: Path,
+                    docker=None, meminfo_fn=None) -> dict:
+    """One run: the body of <state>/heavy-work.json (written unless dry_run) plus the VM memory level. ``docker`` /
+    ``meminfo_fn`` None (tests, off Windows) = nothing is called: no backtest seen, memory unknown."""
+    procs: list[str] = []
+    row = jobs_container(inspect)
+    if docker is not None and row is not None and (row.get("State") or {}).get("Status") == "running":
+        try:
+            out = docker("top", JOBS_CPU_CONTAINER, "-eo", "pid,args", timeout=20)
+            if out.returncode == 0:
+                procs = backtest_processes(out.stdout)
+        except (OSError, subprocess.SubprocessError):
+            procs = []
+    try:
+        text = meminfo_fn() if meminfo_fn is not None else None
+    except (OSError, subprocess.SubprocessError):
+        text = None
+    vm = vm_memory_state(*meminfo_mb(text), conf)
+    body = {"at": datetime.fromtimestamp(now, timezone.utc).isoformat(), "at_epoch": int(now),
+            "backtest": bool(procs), "why": ", ".join(procs)[:200], "vm": vm}
+    if not dry_run:
+        _write_atomic(Path(state_dir) / HEAVY_WORK_FILE, body)
+    return body
+
+
 def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, stream_reader=None) -> dict:
     conf = POLICY.load_conf()   # T-1532: the one ops.conf parser (scripts/mm_policy.py)
     now = time.time()
@@ -1946,6 +2038,13 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
         actions += jobs_cpu_actions
     except Exception as exc:   # noqa: BLE001
         jobs_cpu_note = {"action": "none", "error": f"{type(exc).__name__}: {exc}"[:200]}
+    try:   # owner 11 Nov 2026: never breaks a watchdog run; tests (another data root) call neither Docker nor WSL
+        real = os.name == "nt" and data_root == DATA_ROOT
+        heavy_work = heavy_work_step(raw, conf, now, dry_run=dry_run, state_dir=state_dir,
+                                     docker=_docker if real and not stalled else None,
+                                     meminfo_fn=read_vm_meminfo if real else None)
+    except Exception as exc:   # noqa: BLE001
+        heavy_work = {"error": f"{type(exc).__name__}: {exc}"[:200], "vm": {"level": "unknown"}}
     if resting or stalled or data_root != DATA_ROOT:   # tests: another data root, never Docker or a real rest
         rest_note = {"action": "none", "reason": "resting" if resting else "docker not answering" if stalled
                      else "not the production data root"}
@@ -1967,7 +2066,7 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
               "ai_mode": ai_host["mode"], "ai_mode_error": ai_host["error"],
               "ai_warm": model_load, "actions": actions,
               "disk": disk, "storage": storage, "kernel": kernel, "storage_survey": storage_note,
-              "memory": memory, "memory_series": memory_series,
+              "memory": memory, "memory_series": memory_series, "heavy_work": heavy_work,
               "memory_series_limits": {k: v for k, v in memory_series_conf(conf).items() if k != "keep_days"}}
     if not dry_run:
         state_dir.mkdir(parents=True, exist_ok=True)
@@ -1981,7 +2080,7 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
         _write_atomic(state_dir / RESTARTS_FILE, owner["body"])   # T-1519: allow-list, rules and results for System
         _write_atomic(state_dir / SERVICE_ALERTS_FILE,                # T-2126: read by ideas' alert producer
                       service_alerts_body(open_incidents, at_iso, in_session=freeze_held))
-        if str(model_load.get("result", "")).startswith("load failed") or done or disk["level"] != "ok" or storage.get("state") == "warn" or kernel["level"] == "warn" or any(a["action"] in INCIDENT_ACTIONS + (OWNER_RESTART_ACTION,) for a in actions):
+        if str(model_load.get("result", "")).startswith("load failed") or done or disk["level"] != "ok" or storage.get("state") == "warn" or kernel["level"] == "warn" or vm_low(report) or any(a["action"] in INCIDENT_ACTIONS + (OWNER_RESTART_ACTION,) for a in actions):
             write_incident(state_dir / "incidents.jsonl", report)   # T-1497: a repeat raises the last row's count
     return report
 

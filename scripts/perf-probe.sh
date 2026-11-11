@@ -12,6 +12,8 @@ export PATH=/opt/node/bin:/usr/local/bin:/usr/bin:/bin TMPDIR=/dev/shm
 # PERF_PROBE_EVERY_MINUTES) instead of queueing behind it. exec keeps this pid, so the slot is held until node exits.
 . "$REPO/scripts/heavy-run.sh"
 if heavy_run_held; then echo "[perf-probe] skipped: memory hold is on ($(head -c 200 "$HEAVY_DIR/hold" 2>/dev/null))"; exit 0; fi
+# owner, 11 Nov 2026: the shared heavy-work lock skips this probe too (never queues behind a backtest)
+if why="$(heavy_work_why)"; then echo "[perf-probe] skipped: $why"; exit 0; fi
 heavy_run_acquire 1 "perf probe"
 # T-2290: Playwright from the install that matches core/web/package-lock.json (scripts/nm-cache.sh nm_for, the gate's
 # cached `npm ci`; inside the slot, so a first install after a lock change is the one heavy run), never a shared folder

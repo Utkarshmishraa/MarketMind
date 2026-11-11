@@ -360,9 +360,15 @@ gate_cache:
 # jobs container has no swap (compose memswap_limit) and the stale-cache rebuild stops itself under memory pressure
 # (backtest.core.stale_check). UNCALIBRATED for throughput: each rebuild's heartbeat (rebuild_progress.json) records
 # memory and symbols per minute; raise this only from those measurements.
+# Owner, 11 Nov 2026 ("make the heavy processes lighter ... so they do not break our system at run time"; 23:30 the
+# Docker engine failed with ~1 GB free in the 12 GB WSL VM): the jobs limit is 4.5 GB (deploy/docker/compose.yaml), so 2
+# workers (~3 GB) plus the parent's merge; 3 would reach the rebuild's 92 % memory stop. vm_free_min_mb (UNCALIBRATED,
+# first value from that incident): the rebuild stops itself cleanly (and resumes on its next run) when the WSL VM, which
+# Docker and every test run share, has less than this many MB free on two heartbeats in a row.
 parallel:
   workers: 0
-  max_workers: 3
+  max_workers: 2
+  vm_free_min_mb: 768
   max_tasks_per_worker: 200             # a worker process is replaced after this many symbols (bounds memory growth)
   incremental: true                     # compute only sessions after each symbol's stored resume point; `run --full` ignores it
 

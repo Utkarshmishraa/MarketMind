@@ -18,7 +18,8 @@ from gate_harness import BASH, LINUX, ROOT
 
 HEAVY = ROOT / "scripts" / "heavy-run.sh"
 GUARDS = ROOT / "scripts" / "guards.sh"
-RUNNERS = {"scripts/impact-gate.sh": ('S="$W/src"; mkdir -p', 'export TMPDIR="$W/tmp"\n'),
+# owner, 11 Nov 2026: the impact gate's copy is on disk (IMPACT_WORK_BASE), its tests' temp dir under TMPDIR ($WT)
+RUNNERS = {"scripts/impact-gate.sh": ('S="$W/src"; mkdir -p', 'export TMPDIR="$WT"\n'),
            "scripts/hotfix-check.sh": ('WORK="$(mktemp -d', 'export TMPDIR="$WORK/tmp"\n')}
 
 
@@ -84,8 +85,9 @@ def _tree(tmp_path, test_body: str = "def test_g():\n    pass\n"):
 
 
 def _env(tmp_path, **extra) -> dict:
+    # owner, 11 Nov 2026: `guards.sh --tar` now takes a heavy-run slot; these runs stay off the machine-wide slots
     return {**os.environ, "MIA_PY": sys.executable, "GATE_CACHE": str(tmp_path / "cache"), "GUARDS_JOBS": "1",
-            **extra}
+            "MM_DEV_MEMORY_GUARD": "0", **extra}
 
 
 def test_guards_stop_before_unpacking_into_a_full_ram_disk(tmp_path):

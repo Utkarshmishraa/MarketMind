@@ -15,7 +15,7 @@
     nightly [sha]             T-2123: the full suite on develop as a report (never a blocker): each failed suite becomes or
                               updates a board ticket (scripts/nightly_report.py). The night rest starts it. Off-market only.
     guards [worktree|sha]     the guard manifest tests/guards.txt (every repo-wide check, ~1 min) on a commit's LF archive in
-                              /dev/shm (T-1704); prints GUARDS PASSED <sha8>, the line agents hand back with. Any time.
+                              /var/tmp (T-1704; tests temp in /dev/shm); prints GUARDS PASSED <sha8>, the line agents hand back with. Any time.
     precheck <area>           scripts/precheck.sh client|python|ops|all (WSL)
     test-js                   Desk/dashboard node tests: node --test core/tests/*.js (WSL)
     deploy <sha> [service]    Docker deploy of a gated SHA, then the post-deploy check (T-2123, scripts/post_deploy_check.py:
@@ -483,7 +483,7 @@ switch ($Command) {
     'guards' {
         # T-1704: the guard manifest (tests/guards.txt, every repo-wide check, ~1 min) on one commit: a worktree folder
         # (its committed HEAD) or a sha/branch of this repo; default this checkout's HEAD. Windows git makes the LF
-        # archive (Known problems 19, 20: never git from WSL inside a worktree); WSL unpacks it into /dev/shm and runs
+        # archive (Known problems 19, 20: never git from WSL inside a worktree); WSL unpacks it into /var/tmp (owner 11 Nov 2026: copies on disk) and runs
         # scripts/guards.sh. Prints "GUARDS PASSED <sha8>" for the hand-back. Any time (no gate, no Docker).
         $target = $Rest | Select-Object -First 1
         $gitDir = $repo; $rev = 'HEAD'

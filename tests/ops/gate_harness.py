@@ -33,6 +33,19 @@ FAIL_ORDER_AT = "# The order of the failed-suite list"
 REORDER_END = 'ORDER=("${_order[@]}")\n'
 
 
+def playwright_back_on(conf: Path = ROOT / "deploy" / "ops.conf") -> str:
+    """MM_NOW (IST, noon) of the first day after deploy/ops.conf PLAYWRIGHT_OFF_UNTIL (owner, 11 Nov 2026), when every
+    Playwright run is on again; any day when the switch is empty."""
+    import re
+    from datetime import date, timedelta
+    m = re.search(r"^PLAYWRIGHT_OFF_UNTIL=(\d{4}-\d{2}-\d{2})\s*$", conf.read_text(encoding="utf-8"), re.M)
+    day = date.fromisoformat(m.group(1)) + timedelta(days=1) if m else date(2026, 1, 1)
+    return f"{day.isoformat()}T12:00:00+05:30"
+
+
+PLAYWRIGHT_BACK_ON = playwright_back_on()
+
+
 def gate_text() -> str:
     return GATE_PATH.read_text(encoding="utf-8").replace("\r\n", "\n")
 
@@ -124,7 +137,10 @@ def job_table(tmp_path: Path, *, shards: int = 1, timing=(), guards=(), meminfo_
         'printf \'%s\\0\' "${ORDER[@]}" >"$DUMP.order"; printf \'%s\\0\' "${FAIL_ORDER[@]}" >"$DUMP.fail"',
         'printf \'PW_WORKERS\\0%s\\0E2E_W\\0%s\\0\' "$PW_WORKERS" "$E2E_W" >"$DUMP.env"',
         "echo TABLE-DONE"])
-    env = {**os.environ, "LC_ALL": "C.UTF-8", "GATE_NO_CACHE": "1", **(env_extra or {})}
+    # owner, 11 Nov 2026 (deploy/ops.conf PLAYWRIGHT_OFF_UNTIL): the table is registered on a fixed day after the
+    # Playwright pause unless a test passes its own MM_NOW (tests/ops/test_playwright_off_until.py checks the pause)
+    env = {**os.environ, "LC_ALL": "C.UTF-8", "GATE_NO_CACHE": "1", "MM_TEST_CLOCK": "1",
+           "MM_NOW": PLAYWRIGHT_BACK_ON, **(env_extra or {})}
     if meminfo_kb is not None:
         (tmp / "meminfo").write_text(f"MemTotal: 14000000 kB\nMemAvailable: {meminfo_kb} kB\n", encoding="utf-8")
         env["MM_MEMINFO"] = str(tmp / "meminfo")

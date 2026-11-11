@@ -27,8 +27,10 @@ PEAKS = {
     "ai": (143, 8.6, 1024),              # docker stats; 1g was in compose.ai-always.yaml (T-1258)
 }
 # Not 2x, with the reason (the owner decides a bigger VM or a lower jobs cap): 2x of ideas' 2 708 MiB (5.4 GB) does
-# not fit the 8 GB VM next to jobs.
-VM_CAPPED = {"ideas": 4096}
+# not fit the 8 GB VM next to jobs. Owner, 11 Nov 2026 ("make the heavy processes lighter ... so they do not break our
+# system at run time"): jobs is sized by the VM memory budget (tests/ops/test_memory_budget.py), not from its peak (a
+# backtest grows to whatever limit it has), and it is the one limit allowed below its old value.
+VM_CAPPED = {"ideas": 4096, "jobs": 4608}
 
 
 def services() -> dict:
@@ -54,7 +56,7 @@ def test_each_limit_is_about_twice_the_peak_and_never_below_its_old_value():
     svc = services()
     for name, (peak, cpu, before) in PEAKS.items():
         limit = mib(svc[name]["mem_limit"])
-        if before:
+        if before and name != "jobs":   # jobs: the owner's 11 Nov VM budget (VM_CAPPED above)
             assert limit >= before, (name, limit, before)
         if name in VM_CAPPED:
             assert limit == VM_CAPPED[name] and limit > peak, name

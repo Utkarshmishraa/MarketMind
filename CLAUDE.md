@@ -99,7 +99,8 @@ permission allowlist; it does not change Codex application permissions.
    architecture lane); every deploy is gated by the change-impact gate (`scripts/mm.ps1 gate`: the guards, the tests
    the change reaches, and always the safety tests: no order path, read-only Kite, no secrets; data-integrity tests on
    a schema change, collector continuity tests on capture code; on a web change also the browser set: the 40
-   Playwright specs of `core/web/playwright.config.ts` BROWSER_SET, T-2307). The full suite (Playwright included) runs nightly
+   Playwright specs of `core/web/playwright.config.ts` BROWSER_SET, T-2307; every Playwright run is off through 2 Dec 2026,
+   owner 11 Nov, `deploy/ops.conf` PLAYWRIGHT_OFF_UNTIL: no agent runs it until then). The full suite runs nightly
    off-market as a report, never a blocker; its failures become tickets. After a deploy: the HTTP post-deploy check
    (container health + key reads), no browser test. Never run heavy test suites in market hours.
 4. **Clean up before you report done** (owner, 18 Oct 2026): delete scratch files, remove your worktree and merged

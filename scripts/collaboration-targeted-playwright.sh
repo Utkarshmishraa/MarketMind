@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Build and run only the named mocked client Playwright specs from an immutable task archive.
 set -euo pipefail
+# owner, 11 Nov 2026 (deploy/ops.conf PLAYWRIGHT_OFF_UNTIL): no Playwright run until that date (exit 3: not run, never a pass)
+if pw_off="$(source "$(dirname "$0")/heavy-run.sh" && heavy_playwright_off)"; then echo "$pw_off"; exit 3; fi
 
 C="${1:?usage: collaboration-targeted-playwright.sh <client-dir> <tests/e2e/*.spec.ts...>}"; shift
 [ "$#" -gt 0 ] || { echo "no targeted Playwright specs supplied" >&2; exit 2; }

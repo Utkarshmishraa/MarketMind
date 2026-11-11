@@ -37,7 +37,7 @@ def _run(tmp_path, snippet: str, jobs: int = 6) -> subprocess.CompletedProcess:
     script = tmp_path / "run.sh"
     script.write_text(
         "set -uo pipefail\n"
-        f"W={tmp_path}/w; S={s}; mkdir -p $W/res $W/tmp\n"
+        f"W={tmp_path}/w; WT=$W/tmp; S={s}; mkdir -p $W/res $WT\n"   # owner 11 Nov 2026: tests' temp is $WT
         f"MIA_PY={sys.executable}; AIAD_PY={sys.executable}; LOW=(); JOBS={jobs}; GATE_CACHE={tmp_path}/cache\n"
         "GUARDS_SPLIT=$(( JOBS / 2 > 2 ? JOBS / 2 : 2 ))\n"
         "get() { awk -F'\\t' -v k=\"$1\" '$1 == k {print $2}' \"$W/plan.txt\"; }\n"
