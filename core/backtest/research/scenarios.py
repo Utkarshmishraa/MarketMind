@@ -13,8 +13,6 @@ import re
 from backtest.research import execution, metrics
 
 INDEX_ROOTS = ("NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "SENSEX", "BANKEX", "NIFTYNXT50")
-TIME_BANDS = ((555, 600, "09:15-10:00"), (600, 690, "10:00-11:30"), (690, 810, "11:30-13:30"),
-              (810, 900, "13:30-15:00"), (900, 931, "15:00-15:30"))
 _MONTHS = "JAN FEB MAR APR MAY JUN JUL AUG SEP OCT NOV DEC".split()
 _WEEK_MONTH = {**{str(i): i for i in range(1, 10)}, "O": 10, "N": 11, "D": 12}
 
@@ -41,12 +39,11 @@ def expiry_kind(t: dict) -> str:
 
 
 def time_of_day(t: dict) -> str:
-    stamp = str(t.get("fired_at") or t.get("bar_close_at") or "")
-    try:
-        minute = int(stamp[11:13]) * 60 + int(stamp[14:16])
-    except ValueError:
-        return "unknown"
-    return next((name for lo, hi, name in TIME_BANDS if lo <= minute < hi), "unknown")
+    """The alert's time-of-day band: the friction table's own bands (option_charges.time_band), one definition."""
+    from option_charges import load_friction, time_band
+    table = load_friction()
+    stamp = t.get("fired_at") or t.get("bar_close_at")
+    return (time_band(stamp, table) if table and stamp else None) or "unknown"
 
 
 KEYS = {"regime": lambda t: t.get("regime") or "unknown", "instrument": instrument,

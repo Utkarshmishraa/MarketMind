@@ -16,7 +16,7 @@ the size: lots = floor(risk budget / planned loss of 1 lot at the stop including
 refused. No risk budget = 1 lot each (the matrix's view). The risk budget is a scenario input of a simulation, never a
 personal limit or a gate (D-006: personal limits are advisory).
 
-Tracked: capital deployed (entry fill x quantity: peak and the average over every session minute 09:15-15:29), premium
+Tracked: capital deployed (entry fill x quantity: peak and the average over every F&O session minute), premium
 at risk (the planned stop losses of the open positions), planned against realised loss of the stopped trades (gaps and
 slippage), refusals with reasons, concurrency (minutes with k positions open) and exposure by sector, index group and
 underlying. The result after costs and the one drawdown (research.metrics) come from the taken trades.
@@ -30,7 +30,18 @@ from datetime import datetime, timedelta
 from backtest.research import execution, metrics
 
 POLICIES = ("first", "score", "net_per_risk", "liquidity", "correlation")
-SESSION_MINUTES = 375   # 09:15-15:29 IST, the minutes the capital average runs over
+
+
+def session_minutes(day: str) -> list[datetime]:
+    """Every 1-minute bar open of the F&O session of ``day`` (shared.session: the one session owner)."""
+    import shared.session
+    from datetime import date
+    sched, d = shared.session.load(), date.fromisoformat(day)
+    first, last = sched.open_time(d, "FO"), sched.last_bar_open(d, "FO")
+    if first is None or last is None:
+        return []
+    start, end = sched.at(d, first), sched.at(d, last)
+    return [start + timedelta(minutes=k) for k in range(int((end - start).total_seconds() // 60) + 1)]
 
 
 @dataclass(frozen=True)
@@ -88,7 +99,7 @@ def simulate(trades: list[dict], days: list[str], cfg: Config, costs_of) -> dict
     score) through ``cfg`` on ``days``. ``costs_of(session)`` -> the dated costs dict."""
     taken, refused, unjudged = [], Counter(), 0
     peak_open, peak_cap, peak_risk = 0, 0.0, 0.0
-    cap_minutes, concurrency = 0.0, Counter()
+    cap_minutes, concurrency, minutes = 0.0, Counter(), 0
     exposure_peak = {"sector": Counter(), "index_group": Counter(), "underlying": Counter()}
     planned_stop = realised_stop = 0.0
     stopped = 0
@@ -149,14 +160,13 @@ def simulate(trades: list[dict], days: list[str], cfg: Config, costs_of) -> dict
                     planned_stop += risk
                     realised_stop += -net
         taken += day_taken
-        start = datetime.fromisoformat(f"{day}T09:15:00+05:30")
-        for k in range(SESSION_MINUTES):
-            at = start + timedelta(minutes=k)
+        grid = session_minutes(day)
+        minutes += len(grid)
+        for at in grid:
             open_now = [h for h in day_taken if _decision(h) <= at < _release(h)]
             concurrency[len(open_now)] += 1
             cap_minutes += sum(h["capital"] for h in open_now)
     s = metrics.summary(taken, days)
-    minutes = SESSION_MINUTES * len(days)
     return {"config": cfg.words(), "cap": cfg.cap, "policy": cfg.policy, "taken": len(taken),
             "refused": sum(refused.values()), "refused_by": dict(refused), "unjudged": unjudged, **s,
             "lots": sum(t["lots"] for t in taken), "peak_open": peak_open, "peak_capital": round(peak_cap, 0),

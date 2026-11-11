@@ -344,8 +344,8 @@ def report(args, days, tuning, other, picked, sims, port, grouped, sized, parity
     for v in execution.EXIT_VARIANTS:
         for m in ("base", "stress"):
             out.append(scenarios.row(f"{v} | {m}", sims["router"][(m, v)], days))
-    out += ["", "plan = the live flat time (15:15); 15m-60m = that long after entry, never past the plan exit; close = "
-            "the session's last bar (15:29).", ""]
+    out += ["", "plan = the live flat time (ideas.yaml plan_exit through shared.session); 15m-60m = that long after "
+            "entry, never past the plan exit; close = the F&O session's last bar (shared.session).", ""]
     out += ["## Portfolio (router, chronological, plan exit)", "",
             "A position is open from its alert minute until its exit bar has closed; same-minute alerts compete by the "
             "allocation policy; a refused alert is refused at its own time. 1 lot each unless sized.", "",
