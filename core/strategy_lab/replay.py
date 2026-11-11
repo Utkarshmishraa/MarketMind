@@ -8,11 +8,23 @@ symbol, direction and day is traded on the NEXT 5m bar's open (realistic order t
 (1R), the invalidation (checked first when both fall in one bar), or the close of the bar ending at ``last_exit``.
 Results are gross R on the underlying: no option premium, spread, theta or cost is modelled, so nothing here is option
 P&L or evidence that buying the option is profitable. The 95% interval is a session-clustered bootstrap.
+
+T-3113: the same replay runs every night in the after-close chain (config/batches.yaml ``lab_strategies_replay``):
+
+    python -m strategy_lab.replay --night 2026-11-12      (the jobs container)
+
+over the DEVELOPMENT sessions only of the newest research_strategies.yaml ``user_strategies.night_job.history_sessions``
+sessions (backtest.splits.embargoed_split: the holdout and the embargo never reach it), from the stored 1-minute history
+(the user strategies' folder, strategy_lab.user_replay.history_dir), refused inside the market-hours blackout. It writes
+``<backtest data>/strategy_lab/lab_replay-latest.json`` and ``lab_replay-<night>.json`` (each strategy's result with
+its CURRENT spec version, so a cell is never read against an older rule) and one trial-ledger row per strategy (scope
+RESEARCH, family ``LAB:<id>``): every try is counted. Local data only, no Kite call, never an idea, an alert or an order.
 """
 from __future__ import annotations
 
 import argparse
 import json
+import os
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
@@ -145,14 +157,91 @@ def summarise(trades: Iterable[Trade]) -> dict:
     return out
 
 
+def night_sessions(night: date, keep: int) -> list[str]:
+    """The newest ``keep`` trading sessions up to and including ``night`` (shared.session), oldest first."""
+    import shared.session
+    out, day = [], night
+    if shared.session.load().is_trading_day(night) is not True:
+        day = shared.session.previous_session(night)
+    while len(out) < keep:
+        out.append(day.isoformat())
+        day = shared.session.previous_session(day)
+    return sorted(out)
+
+
+def run_night(night: date, *, paths: list[Path] | None = None, out_dir: Path | None = None, ledger: Path | None = None,
+              now: datetime | None = None, split=None, keep: int | None = None) -> dict:
+    """T-3113: one night's replay of every research strategy on the development sessions (module docstring)."""
+    from datetime import timezone
+    from backtest import trial_ledger
+    from backtest.splits import embargoed_split
+    from shared.data_dirs import BACKTEST_DATA_DIR
+    from strategy_lab import user_replay
+    held = user_replay.hold_reason(now or datetime.now(timezone.utc))
+    if held:
+        return {"night": night.isoformat(), "status": "DEFERRED", "reason": f"never run in market hours: {held}"}
+    if keep is None:
+        keep = int(user_replay.load_bounds().night_job.get("history_sessions", 250))
+    result = (split or embargoed_split)(night_sessions(night, keep))
+    dev = sorted(result["development"])
+    split_info = {"rule": result.get("rule"), "development": [dev[0], dev[-1]] if dev else None,
+                  "development_sessions": len(dev), "holdout_sessions_excluded": len(result.get("holdout") or []),
+                  "embargo_sessions_excluded": len(result.get("embargo") or [])}
+    specs, _ = load_specs()
+    paths = sorted(user_replay.history_dir().glob("*.json")) if paths is None else paths
+    trades, rejections = [], defaultdict(int)
+    if dev:
+        first, last, kept = date.fromisoformat(dev[0]), date.fromisoformat(dev[-1]), set(dev)
+        for path in paths:
+            t, rej = replay_symbol(path, specs, first, last)
+            trades += [x for x in t if x.session in kept]
+            for k, v in rej.items():
+                rejections[k] += v
+    results = summarise(trades)
+    report = {"label": LABEL, "night": night.isoformat(), "status": "OK" if dev else "NO_DATA",
+              "split": split_info, "symbols": len(paths), "specs": {sid: s.version for sid, s in specs.items()},
+              "results": {sid: {**results.get(sid, {"n": 0}), "version": s.version} for sid, s in specs.items()},
+              "rejections": {f"{k[0]}|{k[1]}": v for k, v in sorted(rejections.items())}}
+    out_dir = out_dir or BACKTEST_DATA_DIR / "strategy_lab"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    text = json.dumps(report, indent=1)
+    for name in (f"lab_replay-{night.isoformat()}.json", "lab_replay-latest.json"):
+        (out_dir / name).write_text(text, encoding="utf-8")
+    ledger = ledger or trial_ledger.ledger_path()
+    stamp = (now or datetime.now(timezone.utc)).isoformat(timespec="seconds")
+    for sid, row in report["results"].items():
+        trial_ledger.append_numbered(ledger, {"evaluated_at": stamp, "scope": "RESEARCH", "family": f"LAB:{sid}",
+                                              "config_version": row["version"], "side": "BOTH", "layer": "UNDERLYING",
+                                              "market_regime": "ALL", "status": report["status"],
+                                              "development": {k: row.get(k) for k in ("n", "sessions", "mean_r")}})
+    return report
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--history-dir", required=True)
-    ap.add_argument("--from", dest="first", required=True, type=date.fromisoformat)
-    ap.add_argument("--to", dest="last", required=True, type=date.fromisoformat)
+    ap.add_argument("--night", type=date.fromisoformat, help="T-3113: the nightly development-only run")
+    ap.add_argument("--history-dir")
+    ap.add_argument("--from", dest="first", type=date.fromisoformat)
+    ap.add_argument("--to", dest="last", type=date.fromisoformat)
     ap.add_argument("--symbols", nargs="*")
     ap.add_argument("--out")
     args = ap.parse_args(argv)
+    if args.night:
+        try:
+            os.nice(10)                     # low CPU priority beside the live services
+        except (AttributeError, OSError):
+            pass
+        report = run_night(args.night)
+        from jobs.result import report as batch_report
+        done = report["status"] != "DEFERRED"
+        batch_report(produced=len(report.get("results") or {}) if done else 0,
+                     present=len(report.get("results") or {}) if done else 0, expected=None,
+                     detail=json.dumps({k: report.get(k) for k in ("status", "split", "reason")})[:400],
+                     deferred=not done)
+        print(json.dumps(report, indent=1))
+        return 0
+    if not (args.history_dir and args.first and args.last):
+        ap.error("--history-dir, --from and --to are required without --night")
     specs, _ = load_specs()
     paths = sorted(Path(args.history_dir).glob("*.json"))
     if args.symbols:

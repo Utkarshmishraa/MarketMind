@@ -5328,6 +5328,19 @@ settings:
     timeout_seconds: 2400
     max_retries: 0
     kite_heavy: true
+  - name: lab_strategies_replay
+    module: strategy_lab.replay
+    args:
+    - --night
+    - '{session}'
+    schedule:
+      after_close_minutes: 30
+      hold: night
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 2400
+    max_retries: 0
+    kite_heavy: true
   - name: research_rules
     module: backtest.research_rules
     args:
