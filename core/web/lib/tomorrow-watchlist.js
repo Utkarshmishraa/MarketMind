@@ -43,6 +43,9 @@ export function pickView(p, liveAnswer = null) {
     more: list(plain.also).map(str).filter(Boolean),
     record: str(plain.record),
     gapNote: str(p && p.gap_note),
+    // owner 11 Nov 2026: the day's move the list ranked, and on the provisional list the owner's hold rule
+    dayMove: str(plain.day_move),
+    hold: str(plain.hold),
   };
 }
 
@@ -95,6 +98,10 @@ export function watchlistView(block, live = null) {
     streamText: str(block.stream_list && block.stream_list.text),
     streamNames: list(block.stream_list && block.stream_list.names)
       .map(n => ({symbol: str(n && n.symbol), why: str(n && n.why)})).filter(n => n.symbol),
+    // owner 11 Nov 2026: the in-session list for the next session, its overnight note, and what the after-close list changed
+    provisional: block.provisional === true,
+    overnight: str(block.overnight),
+    changes: str(block.changes && block.changes.text),
   };
 }
 
@@ -108,15 +115,23 @@ export function onListLine(idea, alert = null) {
 
 /** Owner 10 Nov 2026: the next session's list in a few setups (the Dashboard's "Ideas on the Desk" card, the same
  *  list as the Desk's Watch band): {heading, count, first: [{symbol, text: 'CE above 4,073.00'}], more}; null unless
- *  the service shows the list (before its session opens). */
+ *  the service shows the list (before its session opens). Owner 11 Nov 2026: on the provisional (in-session) list each
+ *  setup also carries the grade, the day's move and the hold rule, with the overnight note once; after the close, what
+ *  the final list changed. Every word is the service's. */
 export function nextSetups(block, n = 4) {
   if (!block || block.desk_visible !== true) return null;
   const picks = list(block.picks).filter(p => p && p.symbol);
   const call = p => (str(p.plain && p.plain.direction).startsWith('PE') ? 'PE' : 'CE');
   const setups = p => list(p.live && p.live.triggers).filter(t => isNum(t.level))
     .map(t => `${t.side || call(p)} ${(t.side || call(p)) === 'PE' ? 'below' : 'above'} ${fixed(t.level)}`).join(' · ');
-  const first = picks.slice(0, n).map(p => ({symbol: str(p.symbol), text: setups(p) || str(p.plain && p.plain.direction)}));
-  return {heading: str(block.heading), count: picks.length, first, more: Math.max(0, picks.length - first.length)};
+  const provisional = block.provisional === true;
+  const extra = p => (provisional
+    ? [str(p.live && p.live.grade), str(p.plain && p.plain.day_move), str(p.plain && p.plain.hold)].filter(Boolean)
+    : []);
+  const first = picks.slice(0, n).map(p => ({symbol: str(p.symbol),
+    text: [setups(p) || str(p.plain && p.plain.direction), ...extra(p)].join(' · ')}));
+  return {heading: str(block.heading), count: picks.length, first, more: Math.max(0, picks.length - first.length),
+    provisional, overnight: str(block.overnight), changes: str(block.changes && block.changes.text)};
 }
 
 /** The Morning brief's one line (premarket plan `morning_brief.watchlist`), or '' when there is none. */

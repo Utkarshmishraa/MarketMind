@@ -307,7 +307,32 @@ def _watch(watch: dict | None) -> list[dict]:
         rows += [pick_row(sym, p) for sym, p in picks]
     elif live.get("state") == "WAITING" and waits:   # the list made for the next session, before it opens
         rows += [next_pick_row(sym, p, waits) for sym, p in picks]
+    nxt = live.get("next") if isinstance(live.get("next"), dict) else None
+    if nxt:   # owner 11 Nov 2026: the provisional list for the next session, from about 15:10 in session
+        rows += [provisional_pick_row(str(sym), p, nxt) for sym, p in (nxt.get("picks") or {}).items() if isinstance(p, dict)]
+    if isinstance(live.get("changes"), dict):
+        rows.append(changes_row(live["changes"]))
     return rows
+
+
+def provisional_pick_row(symbol: str, live: dict, nxt: dict) -> dict:
+    """Owner 11 Nov 2026: one pick of the provisional next-session list (built in session to about 15:10), for a buy before
+    the close held overnight: CE / PE and its level, the grade, the day's move, the owner's hold rule, and the overnight
+    gap risk. RESEARCH: not an alert or an order. Its own key, so a name on today's list keeps its row too."""
+    row = next_pick_row(symbol, live, plain(nxt.get("title")) or "Provisional")
+    row["numbers"] = row["numbers"] + _numbers(("Day", plain(live.get("day_move")) or None))
+    row["why"] = plain(" · ".join(w for w in (plain(live.get("call")), plain(live.get("hold")), plain(nxt.get("overnight"))) if w),
+                       WHY_MAX * 3) or None
+    return {**row, "key": f"next:{symbol}"}
+
+
+def changes_row(change: dict) -> dict:
+    """Owner 11 Nov 2026: what the after-close list changed against the provisional one: added and dropped names."""
+    return {"key": "next:changes", "band": WATCH, "group": "pick", "label": "List changes",
+            "status": f"Since {plain(change.get('provisional_at'))}" if change.get("provisional_at") else "Changes",
+            "numbers": _numbers(("Added", ", ".join(map(str, change.get("added") or [])) or "none"),
+                                ("Dropped", ", ".join(map(str, change.get("dropped") or [])) or "none")),
+            "why": plain(change.get("text"), WHY_MAX * 3) or None, "at": None, "kind": "pick"}
 
 
 def _part(build, *args) -> tuple[list[dict], dict]:

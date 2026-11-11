@@ -105,7 +105,7 @@ def test_the_thresholds_are_in_config_and_marked_uncalibrated():
 def _lock_env(tmp_path, *, busy: bool | None = None, age_s: int = 0, free_mb: int = 8000, wait_min: int = 30,
               **extra) -> dict:
     conf = tmp_path / "ops.conf"
-    conf.write_text(f"DEV_MEMORY_GUARD=1\nHEAVY_RUN_SLOTS=2\nHOLD_MAX_MIN=15\nVM_FREE_HOLD_MB=2048\n"
+    conf.write_text(f"DEV_MEMORY_GUARD=1\nHEAVY_RUN_SLOTS=2\nHOLD_MAX_MIN=15\nVM_FREE_HOLD_MB=2048\nVM_FREE_HOLD_WITH_BACKTEST_MB=3072\n"
                     f"HEAVY_WORK_WAIT_MINUTES={wait_min}\nHEAVY_WORK_FILE={tmp_path / 'heavy-work.json'}\n",
                     encoding="utf-8")
     if busy is not None:
@@ -126,8 +126,10 @@ def _why(env) -> subprocess.CompletedProcess:
 
 
 def test_a_running_backtest_or_a_short_vm_holds_test_runs_and_a_stale_file_does_not(tmp_path):
-    busy = _why(_lock_env(tmp_path, busy=True))
-    assert busy.returncode == 0 and "a backtest is running in the jobs container (41 backtest.core.cli)" in busy.stdout
+    # owner 12 Nov: a backtest holds test runs only while the VM is also below VM_FREE_HOLD_WITH_BACKTEST_MB
+    busy = _why(_lock_env(tmp_path, busy=True, free_mb=2500))
+    assert busy.returncode == 0 and "a backtest is running (41 backtest.core.cli)" in busy.stdout
+    assert _why(_lock_env(tmp_path, busy=True, free_mb=8000)).returncode == 1, "enough memory: tests run beside it"
     assert _why(_lock_env(tmp_path, busy=False)).returncode == 1
     assert _why(_lock_env(tmp_path, busy=True, age_s=16 * 60)).returncode == 1, "a stopped watchdog never holds forever"
     low = _why(_lock_env(tmp_path, busy=False, free_mb=1500))
@@ -137,10 +139,10 @@ def test_a_running_backtest_or_a_short_vm_holds_test_runs_and_a_stale_file_does_
 
 def test_acquire_refuses_with_one_line_and_75_and_runs_when_idle(tmp_path):
     script = f'source "{HEAVY}"; heavy_run_acquire 1 "unit test"; echo "rc=$?"'
-    r = subprocess.run([BASH, "-c", script], env=_lock_env(tmp_path, busy=True, MM_HEAVY_NO_WAIT="1"),
+    r = subprocess.run([BASH, "-c", script], env=_lock_env(tmp_path, busy=True, free_mb=2500, MM_HEAVY_NO_WAIT="1"),
                        capture_output=True, text=True, timeout=30)
     assert "rc=75" in r.stdout and "[heavy-run] REFUSED unit test: a backtest is running" in r.stderr
-    r = subprocess.run([BASH, "-c", script], env=_lock_env(tmp_path, busy=True, wait_min=0), capture_output=True,
+    r = subprocess.run([BASH, "-c", script], env=_lock_env(tmp_path, busy=True, free_mb=2500, wait_min=0), capture_output=True,
                        text=True, timeout=30)
     assert "rc=75" in r.stdout, "HEAVY_WORK_WAIT_MINUTES bounds the wait"
     r = subprocess.run([BASH, "-c", script], env=_lock_env(tmp_path, busy=False), capture_output=True, text=True,
@@ -149,7 +151,7 @@ def test_acquire_refuses_with_one_line_and_75_and_runs_when_idle(tmp_path):
 
 
 def test_the_targeted_vitest_runner_refuses_before_it_touches_node_modules(tmp_path):
-    env = _lock_env(tmp_path, busy=True, MM_HEAVY_NO_WAIT="1")
+    env = _lock_env(tmp_path, busy=True, free_mb=2500, MM_HEAVY_NO_WAIT="1")
     r = subprocess.run([BASH, str(ROOT / "scripts" / "collaboration-targeted.sh"), str(tmp_path / "app"), "x.test.js"],
                        env=env, capture_output=True, text=True, timeout=60)
     assert r.returncode == 75 and "REFUSED" in r.stderr, r.stdout + r.stderr
@@ -209,7 +211,7 @@ def test_the_watchdog_names_the_backtest_and_writes_the_file_test_runs_read(tmp_
     written = (tmp_path / WD.HEAVY_WORK_FILE).read_text(encoding="utf-8")
     assert '"at_epoch": 1000000' in written and json.loads(written)["vm"]["incident_mb"] == 1024.0
     # the file in the exact form scripts/heavy-run.sh greps
-    env = _lock_env(tmp_path)
+    env = _lock_env(tmp_path, free_mb=2500)
     env["MM_HEAVY_WORK_FILE"] = str(tmp_path / WD.HEAVY_WORK_FILE)
     fresh = json.loads(written)
     fresh.update(at_epoch=int(time.time()), backtest=True)
