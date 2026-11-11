@@ -20,7 +20,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from ideas import desk_view, desk_view_day, desk_view_days, desk_view_router
+from ideas import desk_view, desk_view_day, desk_view_days, desk_view_facts, desk_view_router
 from ideas.tests.test_t3266_desk_view import idea, monitor_result, strings
 
 CODE = re.compile(r"\bT-\d|\b[A-Z][A-Z0-9]*_[A-Z0-9_]+\b")
@@ -197,3 +197,33 @@ def test_live_idea_rows_carry_the_old_cards_facts():
     assert body["day"]["alert_text"] == "Alert load: 12 alerts in the last 15 min (amber)"
     assert not [s for s in strings(body["rows"]) if CODE.search(s)]
     json.dumps(body)
+
+
+# ── round 2 (owner 11 Nov 2026): Stock in play, the index-closed chip, the My strategy sides line, "I took this" ──
+
+def test_index_option_after_the_index_close_says_so():
+    # since 3 Aug 2026 the index's continuous session closes 15:15 while F&O trades to 15:30 (config/session_schedule.yaml)
+    assert desk_view_facts.index_frozen("index_option", "2026-11-09T09:50:00+00:00") is True    # 15:20 IST, a Monday
+    assert desk_view_facts.index_frozen("index_option", "2026-11-09T09:30:00+00:00") is False   # 15:00 IST
+    assert desk_view_facts.index_frozen("stock_option", "2026-11-09T09:50:00+00:00") is False
+    assert desk_view_facts.index_frozen("index_option", "2026-11-07T09:50:00+00:00") is False   # a Saturday: no session
+
+
+def test_stock_in_play_chip_carries_its_sentence_and_sides_line():
+    item = idea("N1", "INFY", "10:30", news_in_play={"stories": 3, "text": "Stock in play: 3 news stories on INFY in the last 24 h"})
+    body = desk_view.build(monitor_result(queue={"items": [item], "blocked": [], "hard_to_exit": [], "held": [], "notices": [],
+                                                "watch": []}, alert_stats={"my_signals": {"long": 2, "short": 1}}), {"version": "m3"})
+    chips = {c["text"]: c for c in {r["key"]: r for r in body["rows"]}["idea:N1"]["chips"]}
+    assert chips["Stock in play"]["title"].startswith("Stock in play: 3 news stories on INFY")
+    assert body["day"]["my_sides"] == "My strategy signals today: 2 long (calls), 1 short (puts)"
+    assert desk_view_facts.my_sides({"alert_stats": {}}) is None
+
+
+def test_waiting_row_carries_its_link_and_your_unlinked_positions_privately():
+    result = monitor_result()
+    result["active"].append({"key": "P3", "position_id": "P3", "name": "INFY (SIMULATED)", "side": "BUY", "quantity": 50,
+                             "avg_price": 1500.0, "link": {"link_id": "L9"}})
+    row = {r["key"]: r for r in desk_view.build(result, {"version": "m4"})["rows"]}["waiting:L1"]
+    assert row["link_id"] == "L1" and row["source"] == "PERSONAL"   # stripped for anyone but the owner
+    assert [c["id"] for c in row["choices"]] == ["P1", "P2"]           # P3 is already linked
+    assert row["choices"][0]["label"].startswith("NIFTY NOV 25000 PE")

@@ -23,7 +23,7 @@ export function DeskRow({row, now, selected, onSelect}) {
         <span className={styles.chips}><span className="ui-chip" data-tone={tone === 'warn' ? 'act' : tone} data-testid="desk-row-status">{row.status}</span></span>
         {/* owner 11 Nov 2026: the old card's chips (asset, expiry, My strategy, not takeable) and short lines are back */}
         {rowChips(row).length ? <span className={styles.rowChips} data-testid="desk-row-chips">{rowChips(row).map(c =>
-          <span key={c.text} className="ui-chip" data-tone={c.tone || 'mute'}>{c.text}</span>)}</span> : null}
+          <span key={c.text} className="ui-chip" data-tone={c.tone || 'mute'} title={c.title || undefined}>{c.text}</span>)}</span> : null}
         {rowLines(row).length ? <span className={styles.lines} data-testid="desk-row-lines">{rowLines(row).map(l =>
           <span key={l} className={styles.lineText}>{l}</span>)}</span> : null}
       </button>
