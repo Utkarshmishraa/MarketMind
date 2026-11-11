@@ -132,6 +132,7 @@ def load_config(alerts_path: Path | None = None, risk: dict | None = None) -> di
         idea_action = {str(e).upper() for e in tiers["idea_action"]["events"]}
         idea_categories = {str(c) for c in tiers["idea_action"]["categories"]}
         system = {str(e).upper() for e in tiers["system"]["events"]}   # T-2132: CRITICAL whatever the user holds
+        data = {str(e).upper() for e in tiers["data"]["events"]}   # T-3190: ACTION whatever the user holds (data lost)
         new_idea = {str(e).upper() for e in tiers["new_idea"]["events"]}   # T-3092: ACTION whatever the user holds
         grouping, sound, quiet = raw["grouping"], raw["sound"], raw["opening_quiet"]
         queue, load = raw["queue"], raw["load"]
@@ -139,6 +140,7 @@ def load_config(alerts_path: Path | None = None, risk: dict | None = None) -> di
             "critical_events": critical, "action_events": action,
             "held_categories": {str(c) for c in held["categories"]},
             "idea_action_events": idea_action, "idea_categories": idea_categories, "system_events": system,
+            "data_events": data,
             "new_idea_events": new_idea,
             "group_window_seconds": _positive(grouping["window_seconds"], "grouping.window_seconds"),
             "sound_min_gap_seconds": _positive(sound["min_gap_seconds"], "sound.min_gap_seconds", allow_zero=True),
@@ -162,14 +164,16 @@ def load_config(alerts_path: Path | None = None, risk: dict | None = None) -> di
         raise AlertConfigError(f"event types in both critical and action: {sorted(critical & action)}")
     if system & (critical | action | idea_action):
         raise AlertConfigError(f"system event types also in another tier: {sorted(system & (critical | action | idea_action))}")
+    if data & (critical | action | idea_action | system):
+        raise AlertConfigError(f"data event types also in another tier: {sorted(data & (critical | action | idea_action | system))}")
     # T-905 / SSOT-04: the one retired list (retired.events) may not also be a live tier (LIMIT_STOP_ADVISED was both)
     block = raw.get("retired")
     listed = block.get("events") if isinstance(block, dict) else None
     if not isinstance(listed, list):
         raise AlertConfigError("retired.events must be a list (the one retired alert-type list, T-905)")
     cfg["retired_events"] = {str(e).upper() for e in listed}
-    if cfg["retired_events"] & (critical | action | idea_action | system):
-        raise AlertConfigError(f"retired event types in a live tier: {sorted(cfg['retired_events'] & (critical | action | idea_action | system))}")
+    if cfg["retired_events"] & (critical | action | idea_action | system | data):
+        raise AlertConfigError(f"retired event types in a live tier: {sorted(cfg['retired_events'] & (critical | action | idea_action | system | data))}")
     if not critical:
         raise AlertConfigError("tiers.critical.events must not be empty (stop hit / exit must stay CRITICAL)")
     if not idea_action or not idea_categories:
@@ -312,9 +316,11 @@ def tier_of(alert: dict, cfg: dict) -> str:
     """CRITICAL / ACTION for an alert about a position the user holds; ACTION (visible, no sound) for an activated
     idea's stop / invalidation the user does not hold (T-502); ACTION (sound and banner) for every idea notification,
     verified or not (T-3092); CRITICAL for a system event (T-2132: a service down is about the machine, not a position);
-    everything else, and every unknown event type, is INFO."""
+    ACTION for a data event (T-3190: live data lost); everything else, and every unknown event type, is INFO."""
     if str(alert.get("event_type") or "").upper() in cfg["system_events"]:
         return CRITICAL
+    if str(alert.get("event_type") or "").upper() in cfg["data_events"]:
+        return ACTION
     if is_new_idea_alert(alert, cfg):
         return ACTION
     if not is_held(alert, cfg):

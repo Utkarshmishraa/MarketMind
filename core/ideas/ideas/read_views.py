@@ -471,6 +471,7 @@ def desk_view(result: dict) -> dict:
 ALERTS_VIEW_ALERT_KEYS = ("event_id", "alert_key", "event_type", "tier", "category", "event_at", "position_id",
                           "idea_id", "name", "tradingsymbol", "symbol", "title",
                           "service",   # T-2126: a watchdog service alert's compact block (alerts/ops_facts.VIEW_KEYS)
+                          "capture",   # T-3190: a lost-data alert's compact block (alerts/ops_facts.CAPTURE_VIEW_KEYS)
                           "verification", "direction_exposure", "direction", "rank", "order_note",   # T-3092: status, flow order
                           "my_strategy",   # T-3144: the setup's name on the alert
                           "idea_cost",   # T-3153: [rupees, share %, sessions]; words in lib/position-levels.js

@@ -104,6 +104,10 @@
       // T-2126 / T-2132 (alerts.yaml tiers.system): a service is down. CRITICAL whatever you hold: siren, banner, kept until
       // Seen. classify() never picks it (not about a held position); components/alerts-global/service-alerts.js plans it.
       SERVICE_DOWN:       {severity: 'critical', sound: 'siren',    banner: true,  hold: true,  stopRelated: true, label: 'A service is down'},
+      // T-3190 (alerts.yaml tiers.data): live data the collector lost. Its own urgency, watch (lib/urgency.js: warn -> the
+      // alert box's act tier -> watch): one soft sound, no banner, kept until Seen; never a siren, never a restart. classify()
+      // never picks it (not about a held position); components/alerts-global/service-alerts.js plans it.
+      CAPTURE_LOSS:       {severity: 'warn',     sound: 'consider', banner: false, hold: true,  label: 'Live data lost'},
       // T-3201: a held leg crossed into hard to exit (no bid, or a spread far past the limit): one sound, no banner. Every other exit read is a word on its state line.
       HARD_TO_EXIT:       {severity: 'warn',     sound: 'siren',    banner: false, hold: false, label: 'Hard to exit'},
     },
@@ -120,7 +124,7 @@
       WATCH_LOST: 'WATCH_LOST', MONITORING_FAILED: 'MONITORING_FAILED', TRAIL_MOVED: 'TRAIL_PROFIT', STOP_TRAILED: 'TRAIL_PROFIT', POSITION_ADDED: 'POSITION_ADDED', USER_STOP_MOVED: 'USER_STOP_MOVED',
       MIA_STOP_REACHED: 'MIA_STOP_REACHED',
       STOP_PRICE_DOUBT: 'STOP_PRICE_DOUBT', LIQUIDITY_WORSENED: 'HARD_TO_EXIT',
-      ENTRY_DETECTED: 'ENTRY_DETECTED', ENTRY_AGAINST_EVIDENCE: 'ENTRY_AGAINST_EVIDENCE', SERVICE_DOWN: 'SERVICE_DOWN',
+      ENTRY_DETECTED: 'ENTRY_DETECTED', ENTRY_AGAINST_EVIDENCE: 'ENTRY_AGAINST_EVIDENCE', SERVICE_DOWN: 'SERVICE_DOWN', CAPTURE_LOSS: 'CAPTURE_LOSS',
       PULLBACK_READ: 'PULLBACK_READ', PULLBACK_HOLDING: 'PULLBACK_READ', PULLBACK_FAILING: 'PULLBACK_READ', PULLBACK_UNCLEAR: 'PULLBACK_READ',
       IDEA: 'NEW_IDEA', NEW_IDEA: 'NEW_IDEA', ACTIVATED: 'ENTRY_REACHED', READY_TO_TAKE: 'READY_VERIFIED',
     },

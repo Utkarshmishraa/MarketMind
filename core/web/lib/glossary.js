@@ -26,6 +26,8 @@ export const GLOSSARY = Object.freeze([
     text: 'Blue is up and orange is down, and the sign is always printed. A colour says how far a price moved, never whether to buy or sell.'},
   {id: 'frozen', term: 'Frozen (closing auction)', pages: ['dashboard', 'options'], seen: ['frozen'],
     text: 'In the closing auction the stocks’ continuous prices stop, so the index stops with them and the official close comes after. Options keep trading, so values built on the index price read not available then.'},
+  {id: 'capture-loss', term: 'Live data lost', pages: ['dashboard'], seen: ['Live data lost'],
+    text: 'Minutes of live prices the app did not store although Kite has them, with the symbols, the minutes and whether tonight’s archive read can fill them. It is an alert to look at, never a restart.'},
   // Options
   {id: 'kite', term: 'Kite-derived', pages: ['options'], seen: ['Kite-derived'],
     text: 'Every number on this page comes from Kite data, reshaped by the market data service. It is never counted as a second, independent source.'},
