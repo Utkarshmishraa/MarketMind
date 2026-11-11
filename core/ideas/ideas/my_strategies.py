@@ -266,20 +266,21 @@ def load(path: Path | str | None = None) -> Settings:
 
 
 # ── time ─────────────────────────────────────────────────────────────────────────────────────────────────────────
-def latest_close(minutes: int, at: datetime) -> datetime | None:
+def latest_close(minutes: int, at: datetime, schedule=None) -> datetime | None:
     """The close of the last candle of ``minutes`` closed by ``at``, counted from the session's real open; None before the first.
     T-3248: the grid is the one owner's (engine_bars.bucket_open, FETCH_START): the open of the candle holding ``at`` is
     the close of the one before it, and there is none before the first candle has closed."""
     local = at.astimezone(IST)
-    close = engine_bars.bucket_open(local, minutes, engine_bars.FETCH_START)
-    return close if close > shared.session.fetch_start(local.date()) else None
+    close = engine_bars.bucket_open(local, minutes, engine_bars.FETCH_START, schedule)
+    return close if close > shared.session.fetch_start(local.date(), schedule=schedule) else None
 
 
-def due(settings: Settings, at: datetime) -> bool:
-    """A live strategy's candle closed within the last ``run_minutes_after_close``: all other minutes this costs nothing."""
+def due(settings: Settings, at: datetime, schedule=None) -> bool:
+    """A live strategy's candle closed within the last ``run_minutes_after_close``: all other minutes this costs nothing.
+    ``schedule``: an already loaded shared.session schedule (None: loaded here; the live lane passes its own)."""
     window = timedelta(minutes=settings.run_minutes_after_close)
     for strategy in settings.live():
-        close = latest_close(strategy.minutes, at)
+        close = latest_close(strategy.minutes, at, schedule)
         if close is not None and at - close <= window:
             return True
     return False
@@ -303,15 +304,17 @@ def entry_window(settings: Settings, params: dict, day: date, strategy: Strategy
 
 
 # ── bars ─────────────────────────────────────────────────────────────────────────────────────────────────────────
-def series_of(closed_15m: Iterable[Bar], today_1m: Iterable[Bar], day: date) -> list[Bar]:
+def series_of(closed_15m: Iterable[Bar], today_1m: Iterable[Bar], day: date, schedule=None) -> list[Bar]:
     """Closed sessions' 15-minute bars, then today's 1-minute bars, in time order. A closed session's bar that opens before that
-    session's real open (the 09:15 grid against a Muhurat 14:20 open) is moved onto it, so its candles anchor as the session did."""
+    session's real open (the 09:15 grid against a Muhurat 14:20 open) is moved onto it, so its candles anchor as the session did.
+    ``schedule``: an already loaded shared.session schedule (None: loaded per session; the live lane passes its own, so
+    no schedule file is stat'ed on the event loop for every row and session)."""
     out: list[Bar] = []
     opens: dict[date, datetime] = {}
     for bar in sorted((b for b in closed_15m if b.session < day), key=lambda b: b.ts):
         day_of = bar.session
         if day_of not in opens:
-            opens[day_of] = shared.session.fetch_start(day_of)
+            opens[day_of] = shared.session.fetch_start(day_of, schedule=schedule)
         opened = opens[day_of]
         out.append(bar if bar.ts >= opened else Bar(opened, bar.open, bar.high, bar.low, bar.close, bar.volume))
     out += sorted((b for b in today_1m if b.session == day), key=lambda b: b.ts)

@@ -378,10 +378,10 @@ class IdeasService(BarReads, DailyRefresh, IdeaCommit, StopWatchPass, LeasePass,
         mark = stage_timing.clock()
         deadline = began + self.tuning.slow_budget_s
         await runtime_switches.refresh()   # T-2430: the owner's live switches, read every pass (no restart)
-        params = self.params()
+        params = await asyncio.to_thread(self.params)   # two config files read: off the event loop
         self.option_bars = bar_source.option_bars_source(params)   # T-1552
         tokens, _contracts = await self.catalogue()
-        start = shared.session.fetch_start(today - timedelta(days=21))
+        start = await asyncio.to_thread(shared.session.fetch_start, today - timedelta(days=21))   # schedule stat: off the loop
         active_ideas = await asyncio.to_thread(self.store.ideas, "ACTIVE", 5000, None, False, 0, "none")
         stage_timing.lap("setup_s", mark)
         # an ACTIVE equity idea needs every bar (its stop / target)
@@ -572,7 +572,7 @@ class IdeasService(BarReads, DailyRefresh, IdeaCommit, StopWatchPass, LeasePass,
         history_before = self.history_calls["fast"]
         began = clk.monotonic()
         await runtime_switches.refresh()   # T-2430: the owner's live switches, read every pass (no restart)
-        params = self.params()
+        params = await asyncio.to_thread(self.params)   # two config files read: off the event loop
         self.option_bars = bar_source.option_bars_source(params)   # T-1552
         tokens, contracts = await self.catalogue()
         await self._renew_stream_leases(today, params)            # T-1552 / T-1553: before the pass reads them
@@ -587,7 +587,8 @@ class IdeasService(BarReads, DailyRefresh, IdeaCommit, StopWatchPass, LeasePass,
                       if t.root == "NIFTY" or contracts.get(t.root)]
         await self._warm_prev([t.symbol for t in index_list], today)   # T-564: the daily-bar reads off the loop
         try:   # T-2960 / T-2965 / T-2782: a failure is the trials' alone
-            created = await self._paper_trials(clock(), index_list, contracts, shared.session.fetch_start(today),
+            session_start = await asyncio.to_thread(shared.session.fetch_start, today)   # schedule stat: off the loop
+            created = await self._paper_trials(clock(), index_list, contracts, session_start,
                                                began + self.tuning.fast_budget_s, params, EXITS_ONLY.get())
         except Exception as exc:   # noqa: BLE001 - P3: the trials do nothing this pass, the pass carries on
             self._card_failed("PAPER_TRIALS", "paper_trial", exc, today)
