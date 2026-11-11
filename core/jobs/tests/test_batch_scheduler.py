@@ -74,8 +74,10 @@ def test_failed_job_is_recovered_next_run_with_retries(tmp_path):
     code, outcomes, _ = runner(s, ex, at(date(2026, 10, 5)), events=events).run()
     assert code == EXIT_FAILED and outcomes[0].status == FAILED and outcomes[0].attempts == 2
     # T-216: the result record is followed by a batch_job_failed incident for the Operations collector.
-    assert [e for e, _ in events[-2:]] == ["batch_job_result", "batch_job_failed"]
-    assert events[-2][1]["status"] == FAILED and events[-1][1]["severity"] == "INCIDENT"
+    # Owner brief 10 Nov (P1): the pass then ends with its own summary (cause, jobs, failed, duration).
+    assert [e for e, _ in events[-3:]] == ["batch_job_result", "batch_job_failed", "batch_pass_finished"]
+    assert events[-3][1]["status"] == FAILED and events[-2][1]["severity"] == "INCIDENT"
+    assert events[-1][1]["failed"] == 1 and events[-1][1]["cause"] == "manual"
     # Next morning (on-boot recovery): Tuesday 6 Oct not due yet, Monday is retried and succeeds.
     code, outcomes, _ = runner(s, ex, at(date(2026, 10, 6), "08:00")).run()
     assert code == EXIT_OK and [(o.session, o.status, o.attempts) for o in outcomes] == [("2026-10-05", SUCCESS, 3)]
