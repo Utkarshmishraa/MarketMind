@@ -510,7 +510,12 @@ def test_session_expiry_rule_matches_the_shared_copy():
     spec = importlib.util.spec_from_file_location(
         "shared_kite_session", Path(__file__).resolve().parents[2] / "shared" / "contracts" / "kite_session.py")
     shared = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(shared)
+    sys.modules[spec.name] = shared   # a dataclass in the module (T-3311 accounts) resolves its own module by name
+    try:
+        spec.loader.exec_module(shared)
+    except BaseException:
+        sys.modules.pop(spec.name, None)
+        raise
 
     class Body(FakeResponse):
         pass
