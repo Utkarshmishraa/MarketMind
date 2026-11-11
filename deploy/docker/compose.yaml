@@ -783,7 +783,7 @@ services:
     # T-3134 (owner 6 Nov): the CPU limit follows market time: deploy/ops.conf JOBS_CPUS_SESSION here, because a container
     # recreated in session must be safe; the host watchdog then sets JOBS_CPUS_OFF_MARKET with `docker update --cpus`
     # (no restart; compose does not see it as a change, so a later deploy recreates only for its own reasons).
-    cpus: 14
+    cpus: 8
     healthcheck:
       test: [CMD, python, -c, "import os, sys, time; sys.exit(0 if time.time() - os.path.getmtime('/tmp/scheduler-heartbeat') < 180 else 1)"]
       interval: 30s
