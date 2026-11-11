@@ -44,6 +44,8 @@ from pathlib import Path
 from statistics import mean, median
 from typing import Callable, Mapping
 
+from backtest.tools import study_resources
+
 TICKET = "T-3183"
 FAMILY = "TOMORROW_WATCHLIST_STRETCH"
 LAYER = "UNDERLYING_REPLAY"
@@ -309,7 +311,7 @@ def run(data: Path, out: Path, workers: int) -> dict:
     keys = universe_keys(data)
     jobs = [(k, str(data / k), wanted, change, next_of, last_allowed) for k in keys]
     by_session: dict[str, list[dict]] = defaultdict(list)
-    with Pool(workers) as pool:
+    with Pool(study_resources.announce(workers, data)) as pool:   # T-3137: CPUs and free memory
         for rows in pool.imap_unordered(name_rows, jobs, chunksize=4):
             for r in rows:
                 by_session[r["session"]].append(r)

@@ -63,6 +63,8 @@ from typing import Any, NamedTuple
 
 import numpy as np
 
+from backtest.tools import study_resources
+
 import shared.session
 from shared.contracts import ema_pullback as rule
 from shared.contracts import option_facts
@@ -222,7 +224,7 @@ def guarded(job: tuple) -> tuple[Any, str | None]:
 
 def run_items(log: StepLog, fn: Any, items: list, cpus: int) -> None:
     """Every item on the pool, counted on the log. A stopped step leaves the pool through ``with``, which ends the workers."""
-    with Pool(cpus) as pool:
+    with Pool(study_resources.announce(cpus)) as pool:   # T-3137: CPUs and free memory
         for result, failure in pool.imap_unordered(guarded, [(fn, item) for item in items]):
             log.done()
             if failure:
