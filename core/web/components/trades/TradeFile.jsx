@@ -13,6 +13,7 @@ import SetStopForm from './SetStopForm';
 import {DASH, amount, changePct, heldText, keepText, price, qtyText, rMult, tone, whenText, wordTone} from './trades-words';
 import styles from './Trades.module.css';
 import TrackWithPlan from './TrackWithPlan';   // owner 9 Nov 2026: restored
+import OpenFacts from './OpenFacts';   // owner 11 Nov 2026: the old file's targets, stop, plan, events and basis
 
 /** The contract's underlying on the Charts page (a link: nothing is read here until you open it). */
 function ChartLink({row}) {
@@ -23,6 +24,13 @@ function ChartLink({row}) {
 
 const CHECK_WORDS = {KEPT: 'kept', BROKEN: 'broken', 'N/A': 'not judged', UNAVAILABLE: 'not checked'};
 const CHECK_TONES = {kept: 'ok', broken: 'crit'};
+
+/** "3 kept · 1 broken · 1 not judged" (the old Result card's rule tally). */
+export function ruleTally(checks) {
+  const n = {};
+  for (const c of checks || []) { const w = CHECK_WORDS[c.status] || 'not checked'; n[w] = (n[w] || 0) + 1; }
+  return ['kept', 'broken', 'not judged', 'not checked'].filter(w => n[w]).map(w => `${n[w]} ${w}`).join(' · ');
+}
 
 function Facts({rows}) {
   return <dl className={styles.factRows} data-testid="trade-facts">
@@ -49,6 +57,7 @@ export function OpenFile({row, now, onSetPlan}) {
       ['GIFT NIFTY read', row.gift?.word || DASH, row.gift?.help || 'No GIFT NIFTY read of the next open for this position.'],
     ]} />
     {row.help ? <p className="ui-state">{row.help}</p> : null}
+    <OpenFacts row={row} now={now} />
     {onSetPlan ? <SetStopForm key={row.id} row={row} onSave={onSetPlan} /> : null}
     {onSetPlan ? <TrackWithPlan positionId={row.id} /> : null}
   </div>;
@@ -80,7 +89,10 @@ export function ClosedFileView({row, item, error, now}) {
       ['Held', heldText(item.entry_at, Date.parse(item.exit_at || '')), null],
     ]} />
     <h4 className={styles.subHead}>Rules</h4>
-    {checks.length ? <ul className={styles.list} data-testid="trade-checks">{checks.map(c => {
+    {checks.length ? <p className="ui-state" data-testid="rule-tally">{ruleTally(checks)}</p> : null}
+    {item.exit_slip?.text ? <p className="ui-state" data-tone="crit" data-testid="exit-slip">Stop slip: {item.exit_slip.text}</p> : null}
+    {item.review?.learn ? <p className="ui-state" data-testid="to-learn"><b>To learn:</b> {item.review.learn} (from your own rules and fills, not advice)</p> : null}
+    {checks.length ?<ul className={styles.list} data-testid="trade-checks">{checks.map(c => {
       const w = CHECK_WORDS[c.status] || 'not checked';
       return <li key={c.id}><span>{c.label}</span> <Word word={w} tone={CHECK_TONES[w]} /><Help text={c.detail} /></li>;
     })}</ul> : <p className="ui-state">No rule check recorded for this trade.</p>}
