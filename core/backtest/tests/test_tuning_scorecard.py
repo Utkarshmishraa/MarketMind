@@ -77,6 +77,20 @@ def test_the_card_counts_each_outcome_and_splits_by_scenario_regime_and_family()
     assert set(card["splits"]["family"]) == {"LANE", "MY_X"}
 
 
+def test_the_ledger_is_read_live_rows_of_the_session_only(tmp_path):
+    from shared.observability.sqlite_pool import pooled_connection
+    path = tmp_path / "ledger.sqlite3"
+    assert sc.paper_from_ledger(path, "2026-11-11") == {}                      # no file yet: nothing, never a failure
+    with pooled_connection(path) as conn:
+        conn.execute("CREATE TABLE paper_ledger (idea_id TEXT, session TEXT, provenance TEXT, status TEXT, outcome TEXT,"
+                      " exit_type TEXT, net_rupees_1_lot REAL, gross_rupees_1_lot REAL)")
+        conn.executemany("INSERT INTO paper_ledger VALUES (?,?,?,?,?,?,?,?)", [
+            ("a", "2026-11-11", "LIVE", "CLOSED", "STOP_FIRST", "STOP_HIT", -500.0, -450.0),
+            ("b", "2026-11-11", "REPLAY", "CLOSED", "T1_BEFORE_STOP", "TARGET_HIT", 900.0, 950.0),
+            ("c", "2026-11-10", "LIVE", "OPEN", None, None, None, None)])
+    assert sc.paper_from_ledger(path, "2026-11-11") == {"a": (sc.STOPPED, -500.0)}
+
+
 def test_the_card_is_written_one_file_per_session(tmp_path):
     card = sc.build([], {}, {}, "2026-11-11")
     path = sc.write(card, tmp_path)

@@ -7210,6 +7210,7 @@ settings:
         sideways: {components: [adx, breakout, ema, market, fisher], min_agree: 4, adx_min: 20, min_di_gap: 0}
         downtrend: false
     execution: {slippage_ticks: 0}
+    quality: {enabled: false, min_premium: null, max_tick_pct: null, max_half_spread_pct: null, min_oi_lots: null}
     scenarios:
       strategy_id: OPTION_LANE
       baseline: {strategy_id: OL-BASELINE-REGIME-ROUTER, config_hash: 225165d800cb,

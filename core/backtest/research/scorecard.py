@@ -29,8 +29,11 @@ import json
 import os
 import sys
 from collections import defaultdict
+from contextlib import contextmanager
 from datetime import date, datetime, timedelta
 from pathlib import Path
+
+from shared.contracts.event_kinds import STOP_HIT_KINDS
 
 LABEL = ("SIMULATED / PAPER: the lane's alerts of one session; paper outcomes from the paper ledger; base and stress "
          "from the execution-aware replay (ask in, bid out, measured spread, slippage); 1 lot each, plan exit")
@@ -85,7 +88,7 @@ def outcome_of_ledger(row: dict | None) -> str:
         return OPEN
     if row.get("outcome") == "T1_BEFORE_STOP" or str(row.get("exit_type") or "").startswith("TARGET"):
         return T1
-    if row.get("outcome") == "STOP_FIRST" or row.get("exit_type") in ("STOP_HIT", "TRAILING_STOP_HIT"):
+    if row.get("outcome") == "STOP_FIRST" or row.get("exit_type") in STOP_HIT_KINDS:
         return STOPPED
     net = _num(row.get("net_rupees_1_lot"))
     if net is None:
@@ -102,7 +105,7 @@ def outcome_of_paper_today(row: dict | None) -> str:
     kind = str((row.get("exit") or {}).get("type") or "")
     if kind.startswith("TARGET") or int(row.get("targets_hit") or 0) > 0:
         return T1
-    if kind in ("STOP_HIT", "TRAILING_STOP_HIT"):
+    if kind in STOP_HIT_KINDS:
         return STOPPED
     res = row.get("result") or {}
     net = _num(res.get("net_rupees"))
@@ -112,11 +115,35 @@ def outcome_of_paper_today(row: dict | None) -> str:
 
 
 def paper_from_ledger(ledger_path: Path, session: str) -> dict:
-    """{idea_id: (outcome, net after costs)} from the paper ledger file (read-only)."""
-    from ideas.alert_review import ledger_rows
-    from ideas.paper_ledger import PaperLedger
-    rows = ledger_rows(PaperLedger(ledger_path), session) or []   # the ledger's own LIVE-rows reader
+    """{idea_id: (outcome, net after costs)} of the session's LIVE rows in the paper ledger file (read-only; {} when the
+    file or its table is not there yet)."""
+    if not Path(ledger_path).is_file():
+        return {}
+    with ReadOnly(ledger_path).connect() as conn:
+        if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='paper_ledger'").fetchone():
+            return {}
+        rows = [dict(r) for r in conn.execute("SELECT * FROM paper_ledger WHERE session=? AND provenance='LIVE'",
+                                              (session,))]
     return {r["idea_id"]: (outcome_of_ledger(r), _num(r.get("net_rupees_1_lot"))) for r in rows}
+
+
+class ReadOnly:
+    """A store opened for SELECTs only, through the shared pool (WAL + busy_timeout: the SQLite rule); ``mode`` is the
+    ideas store's LIVE mode the lane log rows carry."""
+    mode = "LIVE"
+
+    def __init__(self, path):
+        self.path = Path(path)
+
+    @contextmanager
+    def connect(self):
+        from shared.observability.sqlite_pool import pooled_connection
+        with pooled_connection(self.path, busy_ms=5000, foreign_keys=False) as conn:
+            conn.execute("PRAGMA query_only = ON")
+            try:
+                yield conn
+            finally:
+                conn.execute("PRAGMA query_only = OFF")   # the pooled connection is reused by this thread
 
 
 def paper_from_today(body: dict) -> dict:
@@ -239,30 +266,32 @@ def register(card: dict, path: Path, base: Path | None = None) -> Path:
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="The options lane's session scorecard (SIMULATED / PAPER; no orders).")
     parser.add_argument("--session", required=True)
-    parser.add_argument("--db", help="the ideas store (default ORCHESTRATOR_DB_PATH, ideas.config.trading_db_path)")
-    parser.add_argument("--ledger", help="the paper ledger (default ideas.paper_ledger.ledger_path of --db)")
+    parser.add_argument("--db", help="the ideas store (default ORCHESTRATOR_DB_PATH)")
+    parser.add_argument("--ledger", help="the paper ledger (default MIA_PAPER_LEDGER_DB)")
     parser.add_argument("--paper-json", help="a GET /api/ideas/paper-today body instead of the ledger")
     parser.add_argument("--data-dir", help="the replay data root (default MIA_BACKTEST_DATA_DIR)")
     parser.add_argument("--out", help=f"the scorecard folder (default ${SCORECARD_ENV})")
     parser.add_argument("--register", action="store_true", help="add the night's row to the research registry")
     args = parser.parse_args(argv)
-    from ideas.config import trading_db_path
-    from ideas.ideas.store import IdeaStore
-    from ideas.paper_ledger import ledger_path
-    db = Path(args.db) if args.db else trading_db_path()
+    # the stores' places from the service environment (compose: ORCHESTRATOR_DB_PATH, MIA_PAPER_LEDGER_DB), read-only
+    db = Path(args.db or os.getenv("ORCHESTRATOR_DB_PATH", ""))
     if not db.is_file():
         print(f"CONFIG: idea database not found: {db}", file=sys.stderr)
+        return 2
+    ledger = args.ledger or os.getenv("MIA_PAPER_LEDGER_DB")
+    if not args.paper_json and not ledger:
+        print("CONFIG: --ledger / MIA_PAPER_LEDGER_DB (or --paper-json) is required", file=sys.stderr)
         return 2
     data_dir = args.data_dir or os.getenv("MIA_BACKTEST_DATA_DIR")
     out_dir = args.out or os.getenv(SCORECARD_ENV)
     if not data_dir or not out_dir:
         print("CONFIG: --data-dir / MIA_BACKTEST_DATA_DIR and --out / MIA_SCORECARD_DIR are required", file=sys.stderr)
         return 2
-    alerts = lane_alerts(IdeaStore(db, "LIVE"), args.session)
+    alerts = lane_alerts(ReadOnly(db), args.session)
     if args.paper_json:
         paper = paper_from_today(json.loads(Path(args.paper_json).read_text(encoding="utf-8")))
     else:
-        paper = paper_from_ledger(Path(args.ledger) if args.ledger else ledger_path(db), args.session)
+        paper = paper_from_ledger(Path(ledger), args.session)
     card = build(alerts, paper, simulate(alerts, args.session, Path(data_dir)), args.session)
     path = write(card, Path(out_dir))
     t = card["totals"]
