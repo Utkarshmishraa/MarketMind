@@ -57,7 +57,7 @@ export function winningCard({rows, strategies, strategiesFailed = '', loading = 
     chip: <span className="ui-chip" data-tone={w.winning ? 'ok' : 'act'} data-testid="winning-chip">{w.chip}</span>,
     body: w.lines.length ? <GlanceRows scope="winning-now" label="Winning now" testId="winning-now" rows={w.lines} />
       : <p className="ui-state" data-testid="winning-none">No idea type with an edge yet, and no options lane result recorded</p>,
-    footer: 'After costs · stress = wider spreads and late fills · advisory'};
+    footer: 'After costs · stress model · advisory'};
 }
 
 /** Backtest › Families. */
