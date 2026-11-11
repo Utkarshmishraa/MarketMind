@@ -120,27 +120,41 @@ def score(row: dict, outcome: dict, lot: float | None, costs: dict) -> dict:
     return out
 
 
-def run_outcomes(run_dir: Path, write: bool = False, models: tuple = ("base", "stress")) -> list[dict]:
+def run_exit_plan(run_dir: Path) -> str:
+    """The exit plan a run was replayed with: its own config copy (run_day ``--override`` writes ``ideas.override.yaml``
+    into the run folder), else the checkout's config/ideas.yaml (owner 12 Nov 2026: a run replayed with the plan exit is
+    judged with the plan exit, never with the checkout's)."""
+    from backtest.sandbox.run_day import OVERRIDE_FILE
+    from ideas.ideas.params import load_params
+    own = Path(run_dir) / OVERRIDE_FILE
+    return lane_exit_variant(load_params(own) if own.is_file() else None)
+
+
+def run_outcomes(run_dir: Path, write: bool = False, models: tuple = ("base", "stress"),
+                 exit_plan: str | None = None) -> list[dict]:
     """Every ALERTED decision of one run folder with its outcome; ``write``: also to its ``lane_outcomes.json``.
+    ``exit_plan`` ("plan" or "close"): judge with it; None = the run's own (``run_exit_plan``).
 
     Each alert also carries ``execution``: {model: the execution-aware outcome} (backtest.research.execution: fills at
     the bid / ask from the measured spread, slippage, stop gaps, T1 only on a trade-through; MM-MVP-024) for each of
-    ``models``, beside the matrix's own touch-and-exit figure above. Charges use the session's dated fee schedule."""
+    ``models``, beside the matrix's own touch-and-exit figure above. Charges use the session's dated fee schedule; each contract's slippage tick is its own
+    (research.scorecard.tick_of: the instrument master's, else NSE/FAOP/70382 from the strike, else 0.05)."""
     from backtest.research import costs as research_costs
     from backtest.research import execution
     from backtest.sandbox.lane_pass import read_lane
+    from backtest.research.scorecard import tick_of
     from backtest.sandbox.ports import RecordedBars, ReplayCatalogue
-    from option_charges import friction_for, slippage_floor
+    from option_charges import friction_for
     run_dir = Path(run_dir)
     manifest = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
     session = date.fromisoformat(manifest["session"])
     data_dir = Path(manifest["inputs"]["data_dir"])
     bars = RecordedBars(data_dir, session)
-    lots = {r["tradingsymbol"]: r.get("lot_size") for r in ReplayCatalogue(data_dir, session).nfo()}
+    master = {r["tradingsymbol"]: r for r in ReplayCatalogue(data_dir, session).nfo()}
+    lots = {name: r.get("lot_size") for name, r in master.items()}
     costs, _ = research_costs.dated(session)
-    tick = slippage_floor(costs) or 0.05
     plan_at, close_at = session_exits(session)
-    variant = lane_exit_variant()
+    variant = exit_plan or run_exit_plan(run_dir)
     exit_at = close_at if variant == "close" else plan_at   # the touch walk's end (None: every bar of the session)
     out = []
     for row in read_lane(run_dir):
@@ -155,6 +169,7 @@ def run_outcomes(run_dir: Path, write: bool = False, models: tuple = ("base", "s
         walked["target"] = target
         lot = lots.get(row["contract"])
         cell = friction_for(row["contract"], float(row["entry"]), row["fired_at"])
+        tick, _ = tick_of(row["contract"], row["symbol"], _tick((master.get(row["contract"]) or {}).get("tick_size")))
         executed = {m: execution.simulate(ask=float(row["entry"]), stop=float(row["stop"]),
                                           target=float(target) if target is not None else None, bars=minute,
                                           start=start, exit_at=execution.exit_time(variant, start, plan_at, close_at),
@@ -170,6 +185,14 @@ def run_outcomes(run_dir: Path, write: bool = False, models: tuple = ("base", "s
         (run_dir / OUTCOME_FILE).write_text(json.dumps({"label": LABEL, "session": session.isoformat(), "alerts": out},
                                                        indent=1, default=str), encoding="utf-8")
     return out
+
+
+def _tick(value) -> float | None:
+    """A catalogue tick_size ("" when the recorded master has none) as a number, else None."""
+    try:
+        return float(value) if value not in (None, "") else None
+    except (TypeError, ValueError):
+        return None
 
 
 def summary(rows: list[dict]) -> dict:
