@@ -71,14 +71,21 @@ def dated(day: date | str, costs: dict | None = None) -> tuple[dict, dict]:
     return schedule_for(costs, day)
 
 
+CRORE = 1e7
+
+
 def _values(costs: dict) -> dict:
-    return {"brokerage": (costs.get("brokerage") or {}).get("per_executed_order_rupees"),
-            "stt": (costs.get("stt") or {}).get("sell_side_pct_of_premium"),
-            "exchange": (costs.get("exchange") or {}).get("nse_txn_pct_of_premium"),
-            "ipft": (costs.get("exchange") or {}).get("ipft_rupees_per_crore"),
-            "sebi": (costs.get("sebi") or {}).get("turnover_fee_rupees_per_crore"),
-            "stamp_duty": (costs.get("stamp_duty") or {}).get("buy_side_pct"),
-            "gst": (costs.get("gst") or {}).get("pct")}
+    """Each part's rate, read back from the one formula (option_charges.charges on one crore of premium per side), so
+    no rate is read here (guard: ideas/tests/test_t955_option_charges.py)."""
+    from option_charges import charges
+    buy, sell, one = charges(CRORE, 0.0, costs, 0), charges(0.0, CRORE, costs, 0), charges(0.0, 0.0, costs, 1)
+    if None in (buy, sell, one):
+        return {p: None for p in PARTS}
+    base = buy["brokerage"] + buy["exchange"] + buy["sebi"] + buy["ipft"]
+    return {"brokerage": one["brokerage"], "stt": round(sell["stt"] / CRORE * 100, 6),
+            "exchange": round(buy["exchange"] / CRORE * 100, 6), "ipft": buy["ipft"], "sebi": buy["sebi"],
+            "stamp_duty": round(buy["stamp_duty"] / CRORE * 100, 6),
+            "gst": round(buy["gst"] / base * 100, 4) if base else None}
 
 
 UNITS = {"brokerage": "Rs per executed order", "stt": "% of sell premium", "exchange": "% of premium, each side (NSE)",
