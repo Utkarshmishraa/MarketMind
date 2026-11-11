@@ -53,7 +53,7 @@ export function OpenRow({row, now, selected, onSelect}) {
   </div>;
 }
 
-export function ClosedRow({row, now, selected, onSelect}) {
+export function ClosedRow({row, now, selected, onSelect, ready = false}) {
   return <div className={styles.row} data-row-card="" data-testid="closed-row" data-word={row.word}>
     <button type="button" className={`ui-side-item ${styles.pick}`} {...sideActive(selected)} onClick={() => onSelect(row.id)}>
       <span className={styles.line}>
@@ -66,6 +66,8 @@ export function ClosedRow({row, now, selected, onSelect}) {
         <span>{row.qty == null ? DASH : `${Math.abs(row.qty)} qty`}{row.product ? <small> {row.product}</small> : null}</span>
         <span>{whenText(row.exit_at, now)}</span>
       </span>
+      {ready ? <span className={styles.facts}><span className="ui-chip" data-tone="ok" data-testid="review-ready"
+        title="Closed today and not opened yet: its file has the rule checks, fills and what to learn">Review ready</span></span> : null}
       {row.broken?.length || row.no_stop ? <span className={styles.facts} data-testid="closed-marks">
         {row.broken?.length ? <span className="ui-chip" data-tone="crit" title={row.broken.join(', ')}>Rule broken</span> : null}
         {row.no_stop ? <span className="ui-chip" data-tone="act">No stop</span> : null}</span> : null}
@@ -73,6 +75,8 @@ export function ClosedRow({row, now, selected, onSelect}) {
     <span className={styles.end}><Word word={row.word} tone={wordTone(row.word)} /><Help text={row.help} /></span>
   </div>;
 }
+
+const today_ = tab => tab !== 'history';
 
 // the old Trades sections: folded, a section still says its count and its newest trade's time
 function Fold({id, title, count, newest = null, children}) {
@@ -84,7 +88,9 @@ function Fold({id, title, count, newest = null, children}) {
  *  History and, last and folded, the check against Kite; History = the closed trades only. The Kite login state and
  *  GIFT NIFTY are the header's (one place each): the list says only a Kite read that is not ok. */
 export default function TradesList({view, error = '', now, selectedId, onSelect, onSync, syncing, syncMsg, tab = 'today',
-  filter = 'all', onFilter = null, sortByRisk = false}) {
+  filter = 'all', onFilter = null, sortByRisk = false, seen = null}) {
+  const session = view?.parts?.totals?.week?.to || null;   // the figures' session: REVIEW READY is that day's closes
+  const ready = r => Boolean(seen) && today_(tab) && r.day === session && r.word !== 'sold from holdings' && !seen.has(r.id);
   const parts = view?.parts || {};
   const allOpen = rowsOf(parts.open), allClosed = rowsOf(parts.closed);
   const counts = chipCounts(allOpen, allClosed);
@@ -108,7 +114,7 @@ export default function TradesList({view, error = '', now, selectedId, onSelect,
     </Fold> : null}
     <Fold id="trades-closed" title="Closed · last 30 days" count={closed.length} newest={newestTime(closed.map(r => r.exit_at))}>
       <PartState part={parts.closed} what="your closed trades" />
-      {closed.map(r => <ClosedRow key={r.id} row={r} now={now} selected={selectedId === r.id} onSelect={onSelect} />)}
+      {closed.map(r => <ClosedRow key={r.id} row={r} now={now} selected={selectedId === r.id} onSelect={onSelect} ready={ready(r)} />)}
       {parts.closed?.state === 'ok' && !closed.length ? <p className="ui-state" data-testid="no-closed">No trade closed in 30 days</p> : null}
     </Fold>
     {today ? <>

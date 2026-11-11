@@ -74,6 +74,24 @@ def estimate(item: dict) -> str | None:
     return f"Estimate from your average entry (fills not stored for this trade), before charges{tail}"
 
 
+def partial_exit(item: dict) -> str | None:
+    """'held 1 of 3 lots · realised +₹2,140 net · open +₹600 gross' for a position partly sold (the old file's line):
+    the lots still held against the most held, what the sold lots made after their exit charges, and the open part."""
+    qty, most, lot = _num(item.get("quantity")), _num(item.get("max_quantity")), _num(item.get("lot_size"))
+    realised = _num(item.get("realised"))
+    if str(item.get("status") or "OPEN").upper() != "OPEN" or ((most is None or qty is None or most <= abs(qty)) and not realised):
+        return None
+    qty = abs(qty) if qty is not None else None
+    charges = _num((item.get("risk_inputs") or {}).get("partial_exit_charges")) if isinstance(item.get("risk_inputs"), dict) else None
+    held = (f"held {qty / lot:,.0f} of {most / lot:,.0f} lots" if lot and qty is not None and most is not None
+            else f"held qty {qty:,.0f} of {most:,.0f}" if qty is not None and most is not None else "held not known")
+    sign = lambda v: f"{'+' if v >= 0 else '-'}{_money(v)}"   # noqa: E731
+    sold = (f"realised {sign(realised - charges)} net" if realised is not None and charges is not None
+            else f"realised {sign(realised)} gross (exit charges not known)" if realised is not None else "realised not known")
+    open_ = _num(item.get("unrealised")) if _num(item.get("unrealised")) is not None else _num(item.get("pnl"))
+    return " · ".join([held, sold, f"open {sign(open_)} gross" if open_ is not None else "open not known"])
+
+
 def targets(item: dict) -> list[dict]:
     """Each target with the time it was reached (the recorded level hits), so a level reached and left is never shown
     as still to come."""
@@ -107,7 +125,7 @@ def file_facts(item: dict) -> dict:
                                                "plan_exit_at", "minutes_to_plan_exit", "mis_applies", "mis_square_off_at",
                                                "mis_note", "auto_square_off_charge")),
         "gtt": _pick(item.get("broker_gtt"), ("status", "triggers", "stop", "target", "label")),
-        "state_line": item.get("state_line"),
+        "state_line": item.get("state_line"), "partial": partial_exit(item),
         "reconciliation": _pick(item.get("product_reconciliation"), ("from_product", "to_product")),
         "events": [{"type": e.get("type"), "at": e.get("at"), "price": _num(e.get("price")),
                     "summary": e.get("summary") or None} for e in events[-EVENTS_KEPT:]],

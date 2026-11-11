@@ -14,6 +14,15 @@ import {DASH, amount, changePct, heldText, keepText, price, qtyText, rMult, tone
 import styles from './Trades.module.css';
 import TrackWithPlan from './TrackWithPlan';   // owner 9 Nov 2026: restored
 import OpenFacts from './OpenFacts';   // owner 11 Nov 2026: the old file's targets, stop, plan, events and basis
+import ExecutionBlock from './ExecutionBlock';   // owner 11 Nov 2026 round 2: a closed trade's execution facts
+import {ContractLink} from '@/components/chart/quick-view-context';
+
+/** The trade's name: a click opens its quick view (chart, price, your levels), as the old page's name did. */
+function Name({row}) {
+  const contract = row.symbol ? {tradingsymbol: row.symbol, exchange: row.exchange || null, positionId: row.id, label: row.name,
+    underlying: row.underlying || null} : null;
+  return <b data-testid="trade-name">{contract ? <ContractLink contract={contract}>{row.name}</ContractLink> : row.name}</b>;
+}
 
 /** The contract's underlying on the Charts page (a link: nothing is read here until you open it). */
 function ChartLink({row}) {
@@ -41,7 +50,7 @@ function Facts({rows}) {
 export function OpenFile({row, now, onSetPlan}) {
   const n = row.now || {};
   return <div data-testid="open-file">
-    <p className={styles.fileHead}><b>{row.name}</b> <Word word={row.word} tone={wordTone(row.word)} />
+    <p className={styles.fileHead}><Name row={row} /> <Word word={row.word} tone={wordTone(row.word)} />
       {row.symbol ? <CopyKiteSymbol symbol={row.symbol} /> : null}<ChartLink row={row} /></p>
     <Facts rows={[
       ['P&L', `${amount(row.pnl)} (${changePct(row.pnl_pct)})`, row.pnl_help, tone(row.pnl)],
@@ -75,7 +84,7 @@ export function ClosedFileView({row, item, error, now}) {
   const fills = Array.isArray(item.fills) ? item.fills : [];
   const events = Array.isArray(item.events) ? item.events : [];
   return <div data-testid="closed-file">
-    <p className={styles.fileHead}><b>{row.name}</b> <Word word={row.word} tone={wordTone(row.word)} />
+    <p className={styles.fileHead}><Name row={row} /> <Word word={row.word} tone={wordTone(row.word)} />
       {row.symbol ? <CopyKiteSymbol symbol={row.symbol} /> : null}<ChartLink row={row} /></p>
     <Facts rows={[
       ['Net', `${amount(item.net_since_entry)} (${changePct(row.pct)})`, item.net_since_entry_reason || 'After charges.', tone(item.net_since_entry)],
@@ -101,6 +110,8 @@ export function ClosedFileView({row, item, error, now}) {
       <tbody>{fills.map((f, i) => <tr key={f.trade_id || i}><td>{whenText(f.time, now)}</td><td>{String(f.side || '').toLowerCase()}</td>
         <td className={styles.num}>{f.qty ?? DASH}</td><td className={styles.num}>{price(f.price)}</td></tr>)}</tbody></table></div>
       : <p className="ui-state">Fills: {item.fills_reason || 'not kept for this trade'}.</p>}
+    <h4 className={styles.subHead}>Execution</h4>
+    <ExecutionBlock item={item} />
     {events.length ? <><h4 className={styles.subHead}>What happened</h4>
       <ul className={styles.list} data-testid="trade-events">{events.map((e, i) => {
         const type = typeof e === 'string' ? e : e?.type;

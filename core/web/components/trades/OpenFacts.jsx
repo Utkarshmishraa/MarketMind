@@ -61,6 +61,7 @@ export function PlanBlock({row}) {
     isNum(t.minutes_to_plan_exit) ? `Plan exit in ${Math.max(0, Math.round(t.minutes_to_plan_exit))} min` : '',
     gtt ? `Broker GTT: ${gtt.status || 'set'}${Array.isArray(gtt.triggers) && gtt.triggers.length ? ` · triggers ${gtt.triggers.map(price).join(', ')}` : ''}` : 'No broker GTT',
     rec ? `Product reconciled: ${rec.from_product} → ${rec.to_product}` : '',
+    row.file?.partial ? `Partly sold: ${row.file.partial}` : '',
   ].filter(Boolean);
   return <Block title="Your plan and GTT" testid="file-plan">
     {words ? <ul className={styles.list} data-testid="carry-facts"><li>{words.expiry}</li><li title={words.costTitle || undefined}>{words.cost}</li>

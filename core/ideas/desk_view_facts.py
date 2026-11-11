@@ -83,6 +83,32 @@ def alert_vs_now(item: dict, lv: dict) -> str | None:
     return f"Alert {entry:,.2f}, now {now_in:,.2f} ({pct:+.1f}%)"
 
 
+def index_frozen(group: str, as_of: Any) -> bool:
+    """An index option after the index's own close while F&O still trades (a session whose INDEX segment closes before
+    FO, shared.session): the underlying no longer moves, so the old card said INDEX FROZEN."""
+    if group != "index_option":
+        return False
+    try:
+        at = datetime.fromisoformat(str(as_of).replace("Z", "+00:00")).astimezone(IST)
+    except (TypeError, ValueError):
+        return False
+    import shared.session
+    if shared.session.session_of(at) != at.date():
+        return False
+    index_close = shared.session.resolve_time("INDEX.close", at.date())
+    fo_close = shared.session.resolve_time("FO.close", at.date())
+    return bool(index_close and fo_close and index_close < fo_close and index_close <= at.time() < fo_close)
+
+
+def in_play(item: dict) -> dict | None:
+    """T-2778: the advisory 'Stock in play' chip (news on the stock in the last hours; RESEARCH, never a gate), its
+    sentence as the chip's title."""
+    fact = item.get("news_in_play") if isinstance(item.get("news_in_play"), dict) else None
+    if not fact or not fact.get("text"):
+        return None
+    return {"text": "Stock in play", "tone": "info", "title": str(fact["text"])}
+
+
 def extras(item: dict, group: str, ready: bool, as_of: Any, plain) -> dict:
     """{chips: [{text, tone}], lines: [str]} of one idea row (``plain``: desk_view.plain)."""
     chips = [{"text": ASSET_WORDS[group], "tone": "mute"}] if group in ASSET_WORDS else []
@@ -94,6 +120,11 @@ def extras(item: dict, group: str, ready: bool, as_of: Any, plain) -> dict:
         chips.append({"text": "My strategy", "tone": "info"})
     if isinstance(item.get("not_actionable"), str) and item["not_actionable"]:
         chips.append({"text": plain(item["not_actionable"]), "tone": "mute"})
+    if (news := in_play(item)):
+        chips.append({**news, "title": plain(news["title"], 240)})
+    if index_frozen(group, as_of):
+        chips.append({"text": "Index closed", "tone": "act",
+                      "title": "The index has closed for the day while its options still trade: the underlying no longer moves."})
     lines: list[str] = []
     risk = item.get("risk_1_lot") if isinstance(item.get("risk_1_lot"), dict) else {}
     if ready:
@@ -111,6 +142,16 @@ def extras(item: dict, group: str, ready: bool, as_of: Any, plain) -> dict:
     own = item.get("idea_lines") if isinstance(item.get("idea_lines"), list) else []
     lines += [plain(str(x), 120) for x in own[:IDEA_LINES_MAX]]
     return {"chips": chips, "lines": [x for x in lines if x][:LINES_MAX]}
+
+
+def my_sides(result: dict) -> str | None:
+    """T-3144: 'My strategy signals today: 2 long (calls), 1 short (puts)' (the monitor's alert statistics)."""
+    stats = result.get("alert_stats") if isinstance(result.get("alert_stats"), dict) else {}
+    sides = stats.get("my_signals") if isinstance(stats.get("my_signals"), dict) else {}
+    long_, short = _num(sides.get("long")) or 0, _num(sides.get("short")) or 0
+    if not (long_ or short):
+        return None
+    return f"My strategy signals today: {long_:.0f} long (calls), {short:.0f} short (puts)"
 
 
 def alert_load(result: dict) -> str | None:

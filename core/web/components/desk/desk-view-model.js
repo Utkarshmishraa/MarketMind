@@ -5,6 +5,8 @@
 import {coarseDuration} from '@/lib/ui-core/age.js';
 
 export const DESK_VIEW_PATH = '/api/ideas/desk/view';
+/** An approved idea's bookkeeping link: "I took this" (enter) or Skip (the write proxy carries the POST). */
+export const LINK_PATH = (linkId, action) => `/api/ideas/links/${encodeURIComponent(linkId)}/${action}?mode=live`;
 export const DESK_VIEW_KEY = Object.freeze(['desk-view']);
 /** the safety poll while the event stream is down (the stream's desk_view_changed re-reads it at once when it is up) */
 export const DESK_VIEW_POLL_MS = 15_000;
@@ -113,6 +115,20 @@ export function dayBanner(body, mode) {
     simulated: mode.kind === 'replay'};
 }
 
+/** T-3293 (the old TEST time slider): the minutes of a replayed day that change what the Desk showed (each row's time),
+ *  oldest first. */
+export function replaySteps(body) {
+  const ts = (Array.isArray(body?.rows) ? body.rows : []).map(r => Date.parse(r?.at || '')).filter(Number.isFinite);
+  return [...new Set(ts.map(t => Math.floor(t / 60_000) * 60_000))].sort((a, b) => a - b);
+}
+
+/** The replayed day as the Desk stood at `at` (ms): the rows that had happened by then; a row with no time (a level,
+ *  the watch list) stands all day. `at` null = the whole day. */
+export function rowsAt(body, at) {
+  if (!body || !Number.isFinite(at)) return body;
+  return {...body, rows: (body.rows || []).filter(r => !r?.at || !(Date.parse(r.at) >= at + 60_000))};
+}
+
 /** The row's chips as served (asset, expiry, My strategy, not-actionable), the status word apart. */
 export const rowChips = row => (Array.isArray(row?.chips) ? row.chips.filter(c => c && c.text) : []);
 /** The row's short lines as served (risk and Ready since, backtest advice, paper, alert vs now, levels age, own lines). */
@@ -145,6 +161,7 @@ export function screenStrings(body, now) {
   const out = [...partLines(body).map(p => p.text), ...BANDS.map(b => b.title), ...kpiLine(body).map(k => k.text)];
   if (body?.label) out.push(body.label);
   if (body?.day?.alert_text) out.push(body.day.alert_text);
+  if (body?.day?.my_sides) out.push(body.day.my_sides);
   for (const r of Array.isArray(body?.rows) ? body.rows : []) {
     out.push(r.label, r.status, r.why || '', numbersLine(r, now), ...rowChips(r).map(c => c.text), ...rowLines(r));
   }

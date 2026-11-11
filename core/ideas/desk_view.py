@@ -170,14 +170,30 @@ def idea_row(item: dict, lane: str, as_of: Any = None) -> dict:
     return row
 
 
-def waiting_row(link: dict) -> dict:
-    """An approved idea waiting for your entry (the monitor's ``waiting``)."""
+def waiting_row(link: dict, choices: list[dict] | None = None) -> dict:
+    """An approved idea waiting for your entry (the monitor's ``waiting``). Owner 11 Nov 2026 (restored): its link id
+    and your open positions not linked yet (``choices``), for the case's "I took this" / Skip (bookkeeping only)."""
     name = link.get("name") or link.get("display_name") or link.get("tradingsymbol") or "Approved idea"
     return {"key": f"waiting:{link.get('key') or link.get('link_id') or link.get('idea_id')}", "band": WATCH,
             "group": "other", "label": plain(name), "status": "Approved",
             "numbers": _numbers(("Entry", price(link.get("entry") or link.get("trigger")))),
             "why": "Approved; waiting for your buy before it lapses." if link.get("lapse_at") else None,
-            "at": link.get("approved_at"), "idea_id": link.get("idea_id"), "kind": "waiting"}
+            "at": link.get("approved_at"), "idea_id": link.get("idea_id"), "kind": "waiting",
+            "link_id": link.get("link_id") or link.get("key"), "choices": choices or [],
+            "source": "PERSONAL"}   # your approval and positions: lib/owner-private.mjs strips it for anyone else
+
+
+def link_choices(active: Any) -> list[dict]:
+    """Your open positions with no idea linked yet (the old "I took this" chooser), as {id, label}."""
+    out = []
+    for a in active or []:
+        if not isinstance(a, dict) or a.get("closing") or a.get("link") or not a.get("position_id"):
+            continue
+        name = a.get("display_name") or a.get("name") or a.get("tradingsymbol") or "Position"
+        qty = _num(a.get("quantity"))
+        out.append({"id": str(a["position_id"]), "label": plain(
+            f"{name} · {a.get('side') or ''} {f'{abs(qty):,.0f}' if qty is not None else ''} @ {price(a.get('avg_price')) or '?'}")})
+    return out
 
 
 def position_row(row: dict, as_of: Any = None) -> dict:
@@ -311,7 +327,8 @@ def _ideas(result: dict) -> list[dict]:
     # T-3287 (owner 9 Nov 2026): the Desk shows the ideas still to take; an idea you hold ("held") is on Trades
     rows = [idea_row(i, lane, result.get("as_of")) for lane in desk_action.LANES if lane != "held" for i in queue.get(lane) or []
             if isinstance(i, dict)]
-    rows += [waiting_row(w) for w in result.get("waiting") or [] if isinstance(w, dict)]
+    choices = link_choices(result.get("active"))
+    rows += [waiting_row(w, choices) for w in result.get("waiting") or [] if isinstance(w, dict)]
     return rows
 
 
@@ -357,7 +374,7 @@ def build(result: dict | None, meta: dict | None = None, error: str | None = Non
     why_none = (result.get("queue") or {}).get("why_none") if isinstance(result.get("queue"), dict) else None
     day = {"text": plain((why_none or {}).get("text")) or None,
            "alert_load": str((result.get("alert_stats") or {}).get("level") or "") or None,
-           "alert_text": desk_view_facts.alert_load(result),
+           "alert_text": desk_view_facts.alert_load(result), "my_sides": desk_view_facts.my_sides(result),
            "as_of": result.get("as_of")}
     rows = rank([*ideas, *positions, *alerts, *watching])
     return _body(rows, {"ideas": p_ideas, "positions": p_pos, "alerts": p_alerts, "watch": p_watch},

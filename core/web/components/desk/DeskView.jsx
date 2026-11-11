@@ -22,8 +22,11 @@ import IdeaCase from './case/IdeaCase';
 import {DeskHelp, DeskTour, TourChip, caseCardTitles, useDeskKeys, useDeskTour} from './case/DeskKeys';
 import {eventIdOf} from './case/case-model';
 import DeskRows from './DeskRows';
+import ReplaySlider from './ReplaySlider';
+import WaitingActions from './WaitingActions';
+import {isTrustedAppHostname} from '@/lib/backend-transport';
 import {HEAD_LINKS, TRADES_HREF, ageText, dayBanner, defaultRow, deskMode, deskRead, deskSections, focusRow, kpiLine, myStrategyCount,
-  needsYouCount, onlyMine, partLines, stopLine, toneOf} from './desk-view-model';
+  needsYouCount, onlyMine, partLines, replaySteps, rowsAt, stopLine, toneOf} from './desk-view-model';
 import {baseTitle, setPageTitle} from '@/components/alerts-global/tab-title';
 import styles from './DeskView.module.css';
 
@@ -84,7 +87,7 @@ function useFocus(body, onSelect, live = true) {
   }, [focus, body, onSelect]);
 }
 
-export function DeskCase({row, now}) {
+export function DeskCase({row, now, actions = null}) {
   if (!row) return <p className={styles.dim} data-testid="desk-case-empty">Select a row</p>;
   const age = ageText(row.at, now);
   return <section className={styles.case} data-testid="desk-case" data-key={row.key} aria-label={row.label}>
@@ -95,6 +98,7 @@ export function DeskCase({row, now}) {
     {age ? <p className={styles.dim}>{`${age} ago`}</p> : null}
     {row.why ? <p className={styles.why}>{row.why}</p> : null}
     {row.href ? <a className="ui-btn" href={row.href}>Open on Trades ›</a> : null}
+    {actions}
   </section>;
 }
 
@@ -134,7 +138,11 @@ export function DeskScreen({body, error = '', updatedAt = null, onRetry = null, 
   const live = !mode || mode.kind === 'live';
   const [selected, setSelected] = useState(null);
   const [mine, setMine] = useState(false);   // T-3144 (restored): the My strategy filter, nothing hidden until asked
-  const all = useMemo(() => deskSections(body), [body]);
+  const [replayAt, setReplayAt] = useState(null);   // T-3293: the replay slider's minute (null = the whole day)
+  const [readOnly, setReadOnly] = useState(true);   // a write button only on the owner's own machine (as the case's)
+  useEffect(() => { setReadOnly(!isTrustedAppHostname(window.location.hostname)); }, []);
+  const steps = useMemo(() => (mode?.kind === 'replay' ? replaySteps(body) : []), [body, mode?.kind]);
+  const all = useMemo(() => deskSections(rowsAt(body, replayAt)), [body, replayAt]);
   const mineCount = myStrategyCount(all);
   const sections = mine && mineCount ? onlyMine(all) : all;
   const since = useLastLook(live);
@@ -158,10 +166,12 @@ export function DeskScreen({body, error = '', updatedAt = null, onRetry = null, 
     {lines.map(l => <p key={l.key} className={styles.warn} role="alert" data-testid="desk-part-error">{l.text}</p>)}
     {body?.day?.text ? <p className={styles.dim} data-testid="desk-day">{body.day.text}</p> : null}
     {body?.day?.alert_text ? <p className={styles.dim} data-testid="desk-alert-load">{body.day.alert_text}</p> : null}
+    {body?.day?.my_sides ? <p className={styles.dim} data-testid="my-strategy-sides">{body.day.my_sides}</p> : null}
     {live ? <span className={styles.links} data-testid="desk-links">{HEAD_LINKS.map(l => <a key={l.key} className="ui-btn" href={l.href} data-link={l.key}>{l.text}</a>)}</span> : null}
     {mineCount || mine ? <button type="button" className="ui-btn" aria-pressed={mine} data-testid="my-strategy-filter" onClick={() => setMine(on => !on)}>
       {mine ? 'Show all ideas' : `My strategy only (${mineCount})`}</button> : null}
     {stop ? <a className={styles.stopLine} href={stop.href} data-testid="desk-stop-line">{stop.text} · {stop.link} ›</a> : null}
+    {mode?.kind === 'replay' ? <ReplaySlider steps={steps} at={replayAt} onAt={setReplayAt} /> : null}
     {live ? tools : null}
   </div>;
   const list = !body ? (error ? <div data-testid="desk-read-error"><ReadError what="the Desk" lastGood={lastGoodText(updatedAt)} onRetry={onRetry} /></div>
@@ -176,7 +186,7 @@ export function DeskScreen({body, error = '', updatedAt = null, onRetry = null, 
       <p className={styles.kpis} data-testid="desk-kpis">{kpis.map((k, i) => <span key={k.key} data-kpi={k.key}>{i ? ' · ' : ''}{k.text}</span>)}</p>
     </div> : null}
     <PageLayout label="Desk" list={list}>
-      <DeskCase row={row} now={now} />
+      <DeskCase row={row} now={now} actions={live ? <WaitingActions row={row} readOnly={readOnly} onDone={onRetry} /> : null} />
       {eventId && live ? <IdeaCase key={eventId} eventId={eventId} viewVersion={body?.version || ''} now={now} /> : null}
     </PageLayout>
   </div>;

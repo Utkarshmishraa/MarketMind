@@ -71,7 +71,8 @@ export function HistoryViews({value, onChange}) {
 }
 
 export function TradesView({view, loading, error, now, selectedId, onSelect, onSync, syncing, syncMsg, onSetPlan, history = null, schedule = null,
-  tab = 'today', historyView = 'performance', onHistoryView = null, filter = 'all', onFilter = null, sortByRisk = false, riskDay = null}) {
+  tab = 'today', historyView = 'performance', onHistoryView = null, filter = 'all', onFilter = null, sortByRisk = false, riskDay = null,
+  seen = null}) {
   const all = selectable(view);
   const selected = all.find(s => s.row.id === selectedId) || all[0] || null;
   const parts = view?.parts || {};
@@ -84,7 +85,7 @@ export function TradesView({view, loading, error, now, selectedId, onSelect, onS
     <h1 className="ui-sr">{label}</h1>
     <PageLayout label={label} kpis={kpis} top={tab === 'history' ? <HistoryViews value={historyView} onChange={onHistoryView} /> : null}
       list={<TradesList view={view} error={error} now={now} selectedId={selected?.row.id || null} onSelect={onSelect}
-        onSync={onSync} syncing={syncing} syncMsg={syncMsg} tab={tab} filter={filter} onFilter={onFilter} sortByRisk={sortByRisk} />}
+        onSync={onSync} syncing={syncing} syncMsg={syncMsg} tab={tab} filter={filter} onFilter={onFilter} sortByRisk={sortByRisk} seen={seen} />}
       cards={view ? tradesCards({view, selected, now, onSetPlan, history, schedule, tab, historyView}) : error ? [{id: 'trade', title: 'Your trades', w: 2,
         body: <p className="ui-state" data-tone="act" data-testid="view-unreadable">Your trades could not be read: {error}</p>}] : undefined} />
   </main>;
@@ -119,15 +120,35 @@ function OwnerTrades() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
+  const [seen, markSeen] = useReviewSeen(view?.parts?.totals?.week?.to || null);   // REVIEW READY (this browser only)
   // on History a picked trade opens with its own facts on Today, where the trade file lives
-  const select = id => (tab === 'history' ? router.push(`/personal-trades?trade=${encodeURIComponent(id)}`) : setSelectedId(id));
+  const select = id => { markSeen(id); return tab === 'history' ? router.push(`/personal-trades?trade=${encodeURIComponent(id)}`) : setSelectedId(id); };
   async function onSync() {
     setSyncMsg('');
     try { await sync(); setSyncMsg('Kite read asked for'); } catch (e) { setSyncMsg(`Sync could not run: ${e?.message || 'no answer'}`); }
   }
   return <TradesView view={view} loading={loading} error={error} now={now} selectedId={selectedId} onSelect={select} tab={tab}
     onSync={onSync} syncing={syncing} syncMsg={syncMsg} onSetPlan={setPlan} history={tab === 'history' ? history : null} schedule={schedule}
-    historyView={historyView} onHistoryView={setHistoryView} filter={filter} onFilter={setFilter} sortByRisk={sortByRisk} riskDay={riskDay} />;
+    historyView={historyView} onHistoryView={setHistoryView} filter={filter} onFilter={setFilter} sortByRisk={sortByRisk} riskDay={riskDay} seen={seen} />;
+}
+
+/** Owner 2 Nov 2026 (restored 11 Nov): the trades of the session you opened, kept per session in this browser only (a
+ *  per-viewer convenience), so REVIEW READY marks only the closes you have not looked at yet and survives a reload. */
+export const REVIEW_SEEN_KEY = 'mia.trades.reviewSeen';
+function useReviewSeen(session) {
+  const [seen, setSeen] = useState(null);
+  useEffect(() => {
+    if (!session) return;
+    try { const v = JSON.parse(window.localStorage.getItem(REVIEW_SEEN_KEY) || 'null'); setSeen(new Set(v?.session === session ? v.ids : [])); }
+    catch { setSeen(new Set()); }
+  }, [session]);
+  const mark = id => setSeen(s => {
+    if (!s || s.has(id)) return s;
+    const next = new Set(s).add(id);
+    try { window.localStorage.setItem(REVIEW_SEEN_KEY, JSON.stringify({session, ids: [...next]})); } catch { /* convenience only */ }
+    return next;
+  });
+  return [seen, mark];
 }
 
 export default function TradesPage() {

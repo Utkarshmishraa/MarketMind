@@ -48,6 +48,17 @@ def test_risk_words_for_every_state():
     assert view_file.chips({"time_facts": {"dte_trading": 9}}) == []
 
 
+def test_partial_exit_line_of_a_position_partly_sold():
+    """Round 2 (owner 11 Nov 2026): the old file's partial-exit line: lots held of the most held, the sold lots' result
+    after their exit charges, the open part; nothing for a position never sold from."""
+    item = {"status": "OPEN", "quantity": 75, "max_quantity": 225, "lot_size": 75, "realised": 2200.0, "unrealised": 600.0,
+            "risk_inputs": {"partial_exit_charges": 60.0}}
+    assert view_file.partial_exit(item) == "held 1 of 3 lots · realised +₹2,140 net · open +₹600 gross"
+    assert view_file.partial_exit({**item, "risk_inputs": {}}) == "held 1 of 3 lots · realised +₹2,200 gross (exit charges not known) · open +₹600 gross"
+    assert view_file.partial_exit({"status": "OPEN", "quantity": 75, "max_quantity": 75, "lot_size": 75, "realised": 0}) is None
+    assert view_parts.open_row({**ITEM, **item})["file"]["partial"].startswith("held 1 of 3 lots")
+
+
 def test_closed_row_marks_broken_rules_and_no_stop():
     row = view_parts.closed_row({"id": "c9", "entry_price": 10.0, "exit_price": 9.0, "net_since_entry": -100.0,
                                  "outcome": "NO_STOP_RECORDED", "stop": None,
