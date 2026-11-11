@@ -265,7 +265,8 @@ strategies:
     grade: NO EDGE
     grade_line: "+0.18 R on 44 recorded option ideas from one rising month, too few to read; no edge on 7.5 years of bars"
     name: "DEMA 10/20 cross, 60 min breakout"
-    status: live
+    # owner 12 Nov 2026: off live alerts while it is fixed (11 Nov: 44 of the lane's 66 alerts, -Rs 59,260 under stress)
+    status: research
     evidence: "exploratory, did not beat the luck test: +0.18 R on 44 recorded option ideas, one rising month; no edge on 7.5 years of bars"
     backtest: {net_r: 0.183, trades: 44, win_pct: null, source: "ema-cross-timeframes, recorded ideas with this cross"}
     settings: {"timeframe_minutes": 60, "ema": {"average": "DEMA", "fast": 10, "slow": 20}, "volume": {"enabled": false}, "supertrend": {"require_green": false}, "extras": {"direction": {"enabled": true, "side": "breakout"}}}

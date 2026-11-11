@@ -270,7 +270,7 @@ option_lane:
   # not judged. A refusal is written to the lane log only, never a Desk row. OFF until the owner switches it on.
   # UNCALIBRATED: values and replay evidence in local-data/reviews/2026-11-12-tuning.md (backtest.research.tuning).
   quality:
-    enabled: false
+    enabled: true                   # owner 12 Nov 2026: on (minimum premium and tick share; see tuning 12 Nov)
     min_premium: 20                 # recommended (tuning 12 Nov): dev stress -4k -> +69k, alerts a day 68 -> 41
     max_tick_pct: 0.25              # recommended: one tick at most 0.25 % of the premium (0.05 on Rs 20)
     max_half_spread_pct: null       # not recommended: no measurable effect on the recorded days (quotes mostly bar-priced)
