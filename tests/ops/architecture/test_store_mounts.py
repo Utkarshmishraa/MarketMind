@@ -23,6 +23,8 @@ BOARD_BIND = "${MARKETMIND_BOARD_DIR:?Run Run-Docker.ps1 first}"
 # T-2589: the second, the host's deploy evidence folder (local-data/deploy-smoke), read-only, for the Development
 # page's releases (store "deploy-log")
 DEPLOY_LOG_BIND = "${MARKETMIND_DEPLOY_LOG_DIR:?Run Run-Docker.ps1 first}"
+# MVP 028: the third, the host's research registry (local-data/research/registry), read-only, for System > Strategies
+RESEARCH_REGISTRY_BIND = "${MARKETMIND_RESEARCH_REGISTRY_DIR:?Run Run-Docker.ps1 first}"
 
 
 def store_key(mount: dict) -> str:
@@ -36,6 +38,9 @@ def store_key(mount: dict) -> str:
     if source == DEPLOY_LOG_BIND:
         assert mount.get("read_only") is True, "the deploy log bind is read-only"
         return "deploy-log"
+    if source == RESEARCH_REGISTRY_BIND:
+        assert mount.get("read_only") is True, "the research registry bind is read-only"
+        return "research-registry"
     found = BIND_ROOT.match(source)
     assert found, f"bind source outside the data root: {source}"
     return found["key"].rstrip("/")

@@ -2,7 +2,8 @@
 flag under option_lane.scenarios.entries of config/ideas.yaml): no code change, nothing the collector reads.
 
 * the flag alone decides whether a scenario runs (Book.rules / Book.unavailable), and flipping it changes no config
-  hash, no other scenario and not the frozen baseline;
+  hash (its own included, for rules, B1 / R and T1 alike: the hash is the content only; the flag and the maturity are
+  recorded apart), no other scenario and not the frozen baseline;
 * disabling (or enabling) any new scenario leaves the baseline lane's decisions exactly as they were (the runner's
   baseline pass, the same SIMULATED close of test_t3299_scenario_lane);
 * the collector is unaffected: no collector module reads the options lane's settings and its image holds no ideas
@@ -40,17 +41,30 @@ def test_the_live_config_has_every_new_scenario_off_and_each_switch_is_a_config_
         if on.scenarios[sid].engine == registry.RULE:
             assert [s.scenario_id for s in on.rules()] == [sid]          # the flag alone makes it run
         assert on.unavailable() == []
-        # the switch moves no OTHER scenario's hash, and a rule's own hash is its settings without the switch (the policy
-        # T1, like B1 / R, hashes its whole entry, the flag included); the baseline stays the frozen one
-        others = lambda b: {k: s.config_hash for k, s in b.scenarios.items() if k != sid}   # noqa: E731
-        assert others(on) == others(book)
-        if on.scenarios[sid].engine == registry.RULE:
-            assert on.scenarios[sid].config_hash == book.scenarios[sid].config_hash
+        # the switch moves no config hash, its own included: the hash is the rule's content only
+        assert {k: s.config_hash for k, s in on.scenarios.items()} == {k: s.config_hash for k, s in book.scenarios.items()}
         assert on.baseline == book.baseline and on.baseline["matches"]
     every = registry.load(_switched(**{sid: True for sid in NEW}))
     assert {s.scenario_id for s in every.rules()} == {sid for sid in NEW if sid != "T1"}
     again = registry.load(_switched(**{sid: False for sid in NEW}))
     assert again.rules() == [] and again.scenarios == book.scenarios
+
+
+@pytest.mark.parametrize("sid", ("B1", "R", *NEW))
+def test_the_switch_and_the_maturity_are_recorded_apart_and_never_change_the_hash(sid):
+    book = registry.load(load_params())
+    entry = load_params()["option_lane"]["scenarios"]["entries"][sid]
+    for flag, maturity in ((True, "approved"), (False, "shadow-validated"), (not entry["enabled"], "experimental")):
+        p = copy.deepcopy(load_params())
+        p["option_lane"]["scenarios"]["entries"][sid].update(enabled=flag, maturity=maturity)
+        s = registry.load(p).scenarios[sid]
+        assert (s.enabled, s.maturity) == (flag, maturity)                       # recorded apart (facts, audit)
+        assert s.config_hash == book.scenarios[sid].config_hash, (sid, flag, maturity)
+        assert s.facts()["config_hash"] == s.config_hash and s.facts()["enabled"] is flag
+    # the content still moves it: a changed value of the rule is a new hash
+    p = copy.deepcopy(load_params())
+    p["option_lane"]["scenarios"]["entries"][sid]["version"] = 2
+    assert registry.load(p).scenarios[sid].config_hash != book.scenarios[sid].config_hash
 
 
 @pytest.mark.parametrize("sid", NEW)

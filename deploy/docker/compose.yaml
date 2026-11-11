@@ -408,8 +408,18 @@ services:
       MIA_SETUP_TEST_RUNS_DIR: &setup-test-runs /var/lib/mia/jobs/setup-test
       MIA_FREEZE_START: ${MIA_FREEZE_START:-}
       MIA_FREEZE_END: ${MIA_FREEZE_END:-}
+      MM_RESEARCH_REGISTRY: /opt/mia/research-registry   # MVP 028: System > Strategies reads the research registry (bind below)
     networks: [backend, kite-egress]
     volumes:
+      # MVP 028 (owner 11 Nov 2026): the host's research registry (local-data/research/registry: write-once JSON entries
+      # the research tools write), read-only, for System > Strategies' research results. Entries hold research results
+      # and dataset references only (no secret; checked 12 Nov 2026).
+      - type: bind
+        source: ${MARKETMIND_RESEARCH_REGISTRY_DIR:?Run Run-Docker.ps1 first}
+        target: /opt/mia/research-registry
+        read_only: true
+        bind:
+          create_host_path: false
       # T-1190: the machine's service token (generated once by Run-Docker.ps1), read-only
       - type: bind
         source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/secrets

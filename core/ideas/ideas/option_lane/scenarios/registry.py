@@ -14,7 +14,8 @@ scenario of rules.py, judged on closed bars) or ``policy`` (T1, the transition p
 settings are ``common`` deep-merged with the entry, plus what the lane already decides once: the four checks' limits
 (option_lane quote_max_age_s, max_half_spread_pct, min_oi_lots), the expiry floor (options.min_sessions_to_expiry)
 and the targets (options.targets_r) unless the entry sets its own. Its config hash is a short sha256 of exactly those
-settings, so a changed value anywhere it reads is a new hash.
+settings, so a changed value anywhere it reads is a new hash. Every entry's hash (rule, baseline or policy) is its
+content only: the switch (``enabled``) and the ``maturity`` are recorded apart and never change it (MVP 029).
 
 Failure isolation (MM-MVP-015): an invalid ENTRY makes only that scenario unavailable (``problem`` says why; recorded,
 never alerting); an invalid block shape raises ScenarioConfigError and the runner then runs the baseline alone.
@@ -39,6 +40,7 @@ TRANSITIONS = ("bullish_transition", "bearish_transition")
 BASE_REGIMES = ("uptrend", "downtrend", "sideways")
 VETO = "veto"
 CONFIRMATIONS = ("vwap_side", "ema_side", "di_side", "candle_body", "market_side")
+RECORDED_APART = ("enabled", "maturity")   # the owner's switch and the stage: never part of a config hash
 MERGED = ("contract", "liquidity", "exits", "risk", "qualification")   # deep-merged from common
 LANE_LIQUIDITY = ("quote_max_age_s", "max_half_spread_pct", "min_oi_lots")   # inherited from option_lane
 ENTRY_KEYS = frozenset({"name", "engine", "regime", "enabled", "maturity", "version", "instruments", "regimes", "sides",
@@ -123,6 +125,11 @@ def _hash(value) -> str:
     return hashlib.sha256(json.dumps(value, sort_keys=True, default=str).encode("utf-8")).hexdigest()[:12]
 
 
+def _content(entry: dict) -> dict:
+    """An entry without what is recorded apart from its hash (the switch and the maturity): the hash is the content."""
+    return {k: v for k, v in entry.items() if k not in RECORDED_APART}
+
+
 def _merge(base: dict, over: dict) -> dict:
     out = copy.deepcopy(base)
     for key, value in over.items():
@@ -201,7 +208,7 @@ def _broken(sid: str, entry, why: str) -> Scenario:
     return Scenario(sid, str(entry.get("name") or sid), str(entry.get("engine") or RULE), enabled,
                     entry.get("maturity") if entry.get("maturity") in MATURITIES else "experimental",
                     int(entry["version"]) if _num(entry.get("version"), 1, 10000, True) else 0, dict(entry),
-                    _hash(entry), f"{sid}: {why}")
+                    _hash(_content(entry)), f"{sid}: {why}")
 
 
 def _entry(sid: str, entry, common: dict, inherited: dict) -> Scenario:
@@ -226,7 +233,7 @@ def _valid(sid: str, entry, common: dict, inherited: dict) -> Scenario:
     name, enabled, maturity, version = _head(sid, entry)
     if engine == BASELINE:
         _need(entry.get("regime") in BASE_REGIMES, f"regime: one of {', '.join(BASE_REGIMES)}")
-        return Scenario(sid, name, BASELINE, enabled, maturity, version, dict(entry), _hash({"id": sid, **entry}))
+        return Scenario(sid, name, BASELINE, enabled, maturity, version, dict(entry), _hash({"id": sid, **_content(entry)}))
     if engine == POLICY:
         allow = entry.get("allow")
         _need(isinstance(allow, dict) and set(allow) <= set(TRANSITIONS)
@@ -234,7 +241,7 @@ def _valid(sid: str, entry, common: dict, inherited: dict) -> Scenario:
               f"allow: {{{', '.join(TRANSITIONS)}: [scenario ids]}}")
         _need(entry.get("uncertain") == "block", "uncertain: block (an uncertain market runs no scenario)")
         settings = {"allow": {k: tuple(v) for k, v in allow.items()}, "uncertain": "block"}
-        return Scenario(sid, name, POLICY, enabled, maturity, version, settings, _hash({"id": sid, **entry}))
+        return Scenario(sid, name, POLICY, enabled, maturity, version, settings, _hash({"id": sid, **_content(entry)}))
     _need(engine == RULE, f"engine: {BASELINE}, {RULE} or {POLICY}")
     from ideas.ideas.option_lane.scenarios import rules
     _need(sid in rules.RULES, f"no rule is written for {sid} (one of {', '.join(sorted(rules.RULES))})")
