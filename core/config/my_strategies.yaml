@@ -76,7 +76,7 @@ strategies:
   - id: banknifty-breakdown-dema-15
     weight: "Picks the day, not the trigger"
     grade: SMALL EDGE
-    grade_line: "on the index move after costs: +0.516 R a trade on 184 replay trades, t 3.1, both halves and all 20 neighbours above zero; the day choice beats random sessions with its 553 tries counted again (T-3237: later years +0.47 R against moved sessions' typical -0.06 and 95 % +0.16, p 0.005; shifted sessions p 0.02). The edge is the day it picks (NIFTY already 0.3 % down, both Supertrends down, before 13:00), not the DEMA trigger: other candles of the same days earn as much. Option: +0.178 R after modelled time decay, an upper bound, never recorded"
+    grade_line: "on the index move after costs: +0.516 R a trade on 184 replay trades, t 3.1, both halves and all 20 neighbours above zero; the day choice beats random sessions with its 553 tries counted again (T-3237: later years +0.47 R against moved sessions' typical -0.06 and 95 % +0.16, p 0.005; shifted sessions p 0.02). The edge is the day it picks (NIFTY already 0.3 % down, both Supertrends down, in the first 225 minutes), not the DEMA trigger: other candles of the same days earn as much. Option: +0.178 R after modelled time decay, an upper bound, never recorded"
     name: "BANKNIFTY breakdown, DEMA 10/21, 15 min"
     status: live
     evidence: "exploratory tuned: 0.516 R all years on 184 replay trades, after modelled time decay +0.178 R, scored on later years 0.459 R; beats random sessions (T-3237, p 0.005) but not other candles of its own days (luck 95 % 0.788); no real premium, no holdout"
