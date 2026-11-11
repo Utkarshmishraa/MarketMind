@@ -196,10 +196,26 @@ def entry_fill(row: dict, tape, alert_quote: bool = True) -> tuple[float | None,
     if found:
         _, price, basis, when = min(found, key=lambda f: f[0])
         return floored_at_trigger(price, entry, side), basis, when
+    if alert_quote and entry is not None and row.get("lane_ask"):   # the card's entry is the live ask (lane_ask_entry)
+        return entry, LANE_ASK, None
     return entry, (("FALLBACK" if alert_quote else "CANDLE") if entry is not None else None), None
 
 
-QUOTED_ENTRY = ("ALERT_QUOTE", "TAPE")
+LANE_ASK = "LANE_ASK"   # owner 12 Nov 2026: a lane alert's card entry IS the live ask it was priced from (MM-MVP-018)
+QUOTED_ENTRY = ("ALERT_QUOTE", "TAPE", LANE_ASK)
+
+
+def lane_ask_entry(idea: dict) -> bool:
+    """True when the idea is an options-lane alert whose card entry was priced from the live ask (its first event's lane
+    facts: audit.execution entry_basis "ask" with a fill estimate). That entry already paid the spread once, so a paper
+    result must not charge the unquoted side's spread on it again (the execution model: ask in once, bid out). A replay
+    priced from a bar has no ask and keeps the card's unquoted basis."""
+    for event in idea.get("events") or []:
+        lane = (event.get("detail") or {}).get("option_lane")
+        if isinstance(lane, dict):
+            ex = (lane.get("audit") or {}).get("execution") or {}
+            return ex.get("entry_basis") == "ask" and _num(ex.get("entry_fill_estimate")) is not None
+    return False
 QUOTED_EXIT = ("TAPE", "TAPE_BID_TOUCH", "TAPE_BID_AFTER")
 
 

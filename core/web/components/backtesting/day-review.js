@@ -49,7 +49,7 @@ export function groupCards(body) {
 }
 
 const STATE_TONE = {approved: 'ok', skipped: 'info', pending: 'act', expired: 'act', held: 'crit', take_with_care: 'act', watch_only: 'info'};
-const BASIS = {ALERT_QUOTE: 'live ask when shown', TAPE: 'recorded quote', FALLBACK: "card's entry + slippage", CANDLE: 'candle price', CARD: "card's entry"};
+const BASIS = {ALERT_QUOTE: 'live ask when shown', TAPE: 'recorded quote', FALLBACK: "card's entry + slippage", CANDLE: 'candle price', CARD: "card's entry", LANE_ASK: "live ask of the lane alert"};
 const BAR_SOURCE = {
   KITE: 'Kite exchange history',
   KITE_RESAMPLED_1M: 'Kite 1-minute archive, resampled',

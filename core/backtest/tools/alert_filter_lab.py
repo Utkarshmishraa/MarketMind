@@ -65,6 +65,7 @@ FUT_VOLUME = "NEAR_MONTH_FUTURE_AS_RECORDED"
 RESEARCH_FROM = "2026-08-31"         # first day of the 1-minute archive: indicator warm-up; nothing older is read
 MIN_INDEX_VOLUME_MINUTES = 300       # of 360: 21 and 22 Oct NIFTY hold 275 and 95, so a partial day is not "volume"
 QUOTED_EXIT = ("TAPE", "TAPE_BID_TOUCH", "TAPE_BID_AFTER")
+QUOTED_ENTRY = ("ALERT_QUOTE", "TAPE", "LANE_ASK")   # = ideas.paper_ledger.QUOTED_ENTRY (LANE_ASK: owner 12 Nov 2026)
 ENTRY_EVENTS, CARD_EVENTS = ("ACTIVATED", "NEW_IDEA"), ("IDEA", "NEW_IDEA", "WATCHLIST")
 TARGET_EVENTS = ("TARGET_1_HIT", "TARGET_2_HIT", "TARGET_3_HIT")
 WINNERS_DAY = "2026-11-06"           # the day the owner named the winners below, and the day the setup was chosen after
@@ -270,7 +271,7 @@ def walk_option(row: dict, bars: list[Bar], targets: list[float], params: dict, 
         last = idea.events[-1]
         exit_type, price, hits = last.type, last.price, idea.targets_hit
     fill = row["fill"] or card
-    quoted = row["fill_basis"] in ("ALERT_QUOTE", "TAPE")
+    quoted = row["fill_basis"] in QUOTED_ENTRY
     at_exit = idea.events[-1].at if idea.events else entry_at
     charges = costs_for(fill, price, int(lot), 1, costs_cfg, {"entry": 0.0 if quoted else None, "exit": None},
                         symbol=row["tradingsymbol"], at_entry=entry_at, at_exit=at_exit)["total"]
@@ -289,7 +290,7 @@ def recost(led: dict, costs_cfg: dict) -> dict | None:
     if not (led.get("entry_fill") and led.get("exit_fill") and led.get("lot_size") and risk):
         return None
     money = trade_net(led["entry_fill"], led["exit_fill"], int(led["lot_size"]), costs_cfg, risk=risk,
-                      entry_quoted=led.get("entry_fill_basis") in ("ALERT_QUOTE", "TAPE"),
+                      entry_quoted=led.get("entry_fill_basis") in QUOTED_ENTRY,
                       exit_quoted=led.get("exit_fill_basis") in QUOTED_EXIT, symbol=led.get("tradingsymbol"),
                       at_entry=led.get("entry_at"), at_exit=led.get("exit_at"))
     return None if money["net_rupees"] is None else {"net_r": money["net_r"], "net_rs": money["net_rupees"]}
@@ -333,7 +334,7 @@ def _stressed(row: dict, p: dict, slip_r: float) -> dict:
         return {**p, "st_r": None, "st_rs": None}
     entry = row["fill"] or row["card"] or 0
     exit_price = p.get("exit") or 0
-    in_quoted = row["fill_basis"] in ("ALERT_QUOTE", "TAPE")
+    in_quoted = row["fill_basis"] in QUOTED_ENTRY
     out_quoted = p.get("exit_basis") in QUOTED_EXIT
     extra = _side_extra(row["tradingsymbol"], entry, row["entry_at"], in_quoted) \
         + _side_extra(row["tradingsymbol"], exit_price, p.get("exit_at"), out_quoted)

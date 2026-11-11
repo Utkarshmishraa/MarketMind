@@ -1,0 +1,278 @@
+"""The session scorecard of the options lane (owner 12 Nov 2026: "verify how many alerts were fired today, how many were
+successful, how many lost and how many are still active"). SIMULATED / PAPER, decision support only.
+
+For one session, from the lane log (the ideas store's ``option_lane_log``: every alert the lane fired, its contract,
+entry, stop, T1, NIFTY's regime and the scenario that chose it), the paper ledger (what each alert's paper trade did:
+T1 hit, stopped, time exit, still open) and the contracts' 1-minute bars (backtest.sandbox.ports.RecordedBars):
+
+* alerts fired;
+* per alert: T1 hit, stopped, time exit + / - (after costs), still open, or no paper row (``unknown``);
+* the result after costs under the base and stress execution models (backtest.research.execution: ask in, bid out,
+  measured spread, slippage, stop gaps, T1 only on a trade-through), plan exit, 1 lot each;
+* the same split by scenario, regime and family.
+
+The paper outcome is the paper ledger's (or, before tonight's ledger run, the app's own read GET /api/ideas/paper-today,
+``--paper-json``); the base and stress figures are re-simulated here, so the card shows what the paper said and what a
+trader filling at the quote would have got, side by side, never blended.
+
+    python -m backtest.research.scorecard --session 2026-11-11 [--db D] [--ledger L | --paper-json F] [--data-dir R]
+        [--out DIR] [--register]
+
+Writes ``<out>/<session>.json`` (default ``$MIA_SCORECARD_DIR``, the jobs-owned volume's ``scorecards`` folder, which
+Backtest > Paper reads through GET /api/ideas/paper-scorecard) and, with ``--register``, one experiment row in the
+research registry (backtest.research.registry). Read-only on the stores; no Kite, no order, nothing approved.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+from collections import defaultdict
+from datetime import date, datetime, timedelta
+from pathlib import Path
+
+LABEL = ("SIMULATED / PAPER: the lane's alerts of one session; paper outcomes from the paper ledger; base and stress "
+         "from the execution-aware replay (ask in, bid out, measured spread, slippage); 1 lot each, plan exit")
+SCHEMA = "lane_scorecard/1"
+T1, STOPPED, TIME_POS, TIME_NEG, OPEN, UNKNOWN = "t1", "stopped", "time_positive", "time_negative", "open", "unknown"
+OUTCOMES = (T1, STOPPED, TIME_POS, TIME_NEG, OPEN, UNKNOWN)
+SPLITS = ("scenario", "regime", "family")
+SCORECARD_ENV = "MIA_SCORECARD_DIR"
+
+
+def _num(v) -> float | None:
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return None
+    return f if f == f else None
+
+
+def lane_alerts(store, session: str) -> list[dict]:
+    """The session's lane alerts (the first ALERTED row of each trigger), with contract, levels, regime and scenario.
+    Read-only on ``store`` (an IdeaStore or anything with ``connect()`` and ``mode``)."""
+    with store.connect() as conn:
+        rows = conn.execute(
+            "SELECT trigger_id, idea_id, symbol, side, family, source, tradingsymbol, bar_close_at, fired_at, quote_json,"
+            " levels_json FROM option_lane_log WHERE mode=? AND session=? AND state='ALERTED' ORDER BY fired_at, id",
+            (store.mode, session)).fetchall()
+    out, seen = [], set()
+    for r in rows:
+        if r[0] in seen:
+            continue
+        seen.add(r[0])
+        facts = json.loads(r[9] or "{}")
+        levels = json.loads(r[10] or "{}")
+        audit = facts.get("audit") or {}
+        quali = facts.get("qualification") or {}
+        targets = levels.get("targets") or []
+        out.append({"trigger_id": r[0], "idea_id": r[1], "symbol": r[2], "side": r[3], "family": r[4], "source": r[5],
+                    "contract": r[6], "bar_close_at": r[7], "fired_at": r[8], "entry": _num(levels.get("entry")),
+                    "stop": _num(levels.get("stop")), "t1": _num(targets[0]) if targets else None,
+                    "lot": _num(facts.get("lot_size")),
+                    "regime": (audit.get("regime") or {}).get("state") or quali.get("regime") or "unknown",
+                    "scenario": "My strategy" if r[5] == "my_strategy" else
+                    ((audit.get("scenario") or {}).get("id") or (audit.get("scenario") or {}).get("label") or "baseline")})
+    return out
+
+
+def outcome_of_ledger(row: dict | None) -> str:
+    """A paper ledger row -> one of OUTCOMES (T1 first: a trade that reached T1 and was later trailed out counts T1)."""
+    if not row:
+        return UNKNOWN
+    if row.get("status") == "OPEN":
+        return OPEN
+    if row.get("outcome") == "T1_BEFORE_STOP" or str(row.get("exit_type") or "").startswith("TARGET"):
+        return T1
+    if row.get("outcome") == "STOP_FIRST" or row.get("exit_type") in ("STOP_HIT", "TRAILING_STOP_HIT"):
+        return STOPPED
+    net = _num(row.get("net_rupees_1_lot"))
+    if net is None:
+        net = _num(row.get("gross_rupees_1_lot"))
+    return TIME_POS if (net or 0) > 0 else TIME_NEG
+
+
+def outcome_of_paper_today(row: dict | None) -> str:
+    """A GET /api/ideas/paper-today row -> one of OUTCOMES (the same rule as the ledger's)."""
+    if not row:
+        return UNKNOWN
+    if row.get("state") != "closed":
+        return OPEN
+    kind = str((row.get("exit") or {}).get("type") or "")
+    if kind.startswith("TARGET") or int(row.get("targets_hit") or 0) > 0:
+        return T1
+    if kind in ("STOP_HIT", "TRAILING_STOP_HIT"):
+        return STOPPED
+    res = row.get("result") or {}
+    net = _num(res.get("net_rupees"))
+    if net is None:
+        net = _num(res.get("gross_rupees"))
+    return TIME_POS if (net or 0) > 0 else TIME_NEG
+
+
+def paper_from_ledger(ledger_path: Path, session: str) -> dict:
+    """{idea_id: (outcome, net after costs)} from the paper ledger file (read-only)."""
+    from ideas.alert_review import ledger_rows
+    from ideas.paper_ledger import PaperLedger
+    rows = ledger_rows(PaperLedger(ledger_path), session) or []   # the ledger's own LIVE-rows reader
+    return {r["idea_id"]: (outcome_of_ledger(r), _num(r.get("net_rupees_1_lot"))) for r in rows}
+
+
+def paper_from_today(body: dict) -> dict:
+    """{idea_id: (outcome, net after costs)} from a GET /api/ideas/paper-today body (the app's own read)."""
+    out = {}
+    for r in body.get("rows") or []:
+        res = r.get("result") if r.get("state") == "closed" else r.get("open")
+        out[r.get("idea_id")] = (outcome_of_paper_today(r), _num((res or {}).get("net_rupees")))
+    return out
+
+
+def tick_of(contract: str | None, symbol: str | None, catalogue_tick: float | None = None) -> tuple[float, str]:
+    """The contract's tick and where it came from: the instrument master's when recorded, else NSE/FAOP/70382 (23 Sep
+    2025, https://nsearchives.nseindia.com/content/circulars/FAOP70382.pdf, retrieved 2026-10-24: stock options on
+    underlyings below Rs 250 tick 0.01 from 3 Nov 2025) read from the strike (the first out-of-the-money strike sits
+    next to the underlying), labelled ESTIMATED; index options and everything else 0.05."""
+    if catalogue_tick and catalogue_tick > 0:
+        return float(catalogue_tick), "instrument master"
+    from backtest.research.scenarios import INDEX_ROOTS
+    import re
+    sym = str(symbol or "").upper()
+    if sym in INDEX_ROOTS or not contract:
+        return 0.05, "index option / default"
+    m = re.match(re.escape(sym) + r"\d{2}[A-Z0-9]{3}(\d+(?:\.\d+)?)(CE|PE)$", str(contract).upper())
+    if m and float(m.group(1)) < 250:
+        return 0.01, "ESTIMATED from the strike (NSE/FAOP/70382: underlying below Rs 250)"
+    return 0.05, "stock option at or above Rs 250 (NSE/FAOP/70382)"
+
+
+def simulate(alerts: list[dict], session: str, data_dir: Path, models=("base", "stress")) -> dict:
+    """{trigger_id: {model: execution outcome}} on the contracts' recorded 1-minute bars, plan exit."""
+    from backtest.research import costs as research_costs
+    from backtest.research import execution
+    from backtest.sandbox.lane_outcome import session_bars, session_exits
+    from backtest.sandbox.ports import RecordedBars, ReplayCatalogue
+    from option_charges import friction_for
+    day = date.fromisoformat(session)
+    bars = RecordedBars(Path(data_dir), day)
+    master = {r["tradingsymbol"]: r for r in ReplayCatalogue(Path(data_dir), day).nfo()}
+    costs, _ = research_costs.dated(session)
+    plan, close = session_exits(day)
+    out = {}
+    for a in alerts:
+        if not a.get("contract") or a.get("entry") is None or a.get("stop") is None:
+            out[a["trigger_id"]] = {m: {"result": execution.UNAVAILABLE, "reason": "no contract or levels"}
+                                    for m in models}
+            continue
+        start = datetime.fromisoformat(a["fired_at"]).replace(second=0, microsecond=0) + timedelta(minutes=1)
+        row = master.get(a["contract"]) or {}
+        lot = a.get("lot") or _num(row.get("lot_size"))
+        tick, _ = tick_of(a["contract"], a["symbol"], _num(row.get("tick_size")))
+        minute = session_bars(bars, a["contract"], day)
+        cell = friction_for(a["contract"], float(a["entry"]), a["fired_at"])
+        out[a["trigger_id"]] = {m: execution.simulate(
+            ask=float(a["entry"]), stop=float(a["stop"]), target=a.get("t1"), bars=minute, start=start,
+            exit_at=execution.exit_time("plan", start, plan, close), lot=lot, model=execution.MODELS[m], cell=cell,
+            tick=tick, costs=costs, symbol=a["contract"]) for m in models}
+    return out
+
+
+def _block(rows: list[dict]) -> dict:
+    counts = {k: sum(1 for r in rows if r["outcome"] == k) for k in OUTCOMES}
+    out = {"alerts": len(rows), **counts}
+    paper = [r["paper_net"] for r in rows if r.get("paper_net") is not None and r["outcome"] != OPEN]
+    out["paper_net"] = round(sum(paper), 2) if paper else None
+    for m in ("base", "stress"):
+        nets = [r[m]["net"] for r in rows if (r.get(m) or {}).get("net") is not None]
+        out[m] = {"net": round(sum(nets), 2) if nets else None, "judged": len(nets),
+                  "win": round(sum(1 for n in nets if n > 0) / len(nets), 3) if nets else None}
+    return out
+
+
+def build(alerts: list[dict], paper: dict, sims: dict, session: str) -> dict:
+    """The scorecard body: totals and each split (rows: one per alert, with its paper outcome and model results)."""
+    rows = []
+    for a in alerts:
+        outcome, net = paper.get(a.get("idea_id"), (UNKNOWN, None))
+        sim = sims.get(a["trigger_id"]) or {}
+        rows.append({**{k: a.get(k) for k in ("trigger_id", "idea_id", "symbol", "side", "family", "source", "contract",
+                                             "fired_at", "entry", "stop", "t1", "regime", "scenario")},
+                     "outcome": outcome, "paper_net": net,
+                     **{m: {k: (sim.get(m) or {}).get(k) for k in ("result", "net", "r", "reason")} for m in sim}})
+    splits = {}
+    for key in SPLITS:
+        groups: dict[str, list] = defaultdict(list)
+        for r in rows:
+            groups[str(r.get(key) or "unknown")].append(r)
+        splits[key] = {g: _block(v) for g, v in sorted(groups.items(), key=lambda kv: -len(kv[1]))}
+    return {"schema": SCHEMA, "label": LABEL, "session": session, "decision_support": "MarketMind places no order.",
+            "totals": _block(rows), "splits": splits, "rows": rows}
+
+
+def write(card: dict, out_dir: Path) -> Path:
+    """``<out_dir>/<session>.json``: one file per session, rewritten by a rerun of the same session (atomic replace)."""
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    path = out_dir / f"{card['session']}.json"
+    tmp = path.with_suffix(".json.part")
+    tmp.write_text(json.dumps(card, indent=1, sort_keys=True, default=str), encoding="utf-8")
+    os.replace(tmp, path)
+    return path
+
+
+def register(card: dict, path: Path, base: Path | None = None) -> Path:
+    """The night's experiment-registry row (owner 12 Nov 2026: a nightly row per session)."""
+    from backtest.research import registry
+    t = card["totals"]
+    return registry.register_experiment({
+        "name": f"session-scorecard-{card['session']}", "hypothesis": "measure: the live lane's alerts of one session",
+        "baseline": "the live config of that session", "candidate": "none (measurement)", "changes": [],
+        "dataset": {"days": [card["session"]], "scorecard": str(path)},
+        "assumptions": [LABEL], "results": {"totals": t, "splits": {k: {g: {"alerts": b["alerts"], "base": b["base"]["net"],
+                                                                           "stress": b["stress"]["net"]}
+                                                                       for g, b in v.items()}
+                                                                   for k, v in card["splits"].items()}},
+        "decision": "measure only", "reason": "nightly session scorecard (owner 12 Nov 2026)", "status": "OK",
+        "tuned_on": [], "judged_on": [card["session"]]}, base)
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description="The options lane's session scorecard (SIMULATED / PAPER; no orders).")
+    parser.add_argument("--session", required=True)
+    parser.add_argument("--db", help="the ideas store (default ORCHESTRATOR_DB_PATH, ideas.config.trading_db_path)")
+    parser.add_argument("--ledger", help="the paper ledger (default ideas.paper_ledger.ledger_path of --db)")
+    parser.add_argument("--paper-json", help="a GET /api/ideas/paper-today body instead of the ledger")
+    parser.add_argument("--data-dir", help="the replay data root (default MIA_BACKTEST_DATA_DIR)")
+    parser.add_argument("--out", help=f"the scorecard folder (default ${SCORECARD_ENV})")
+    parser.add_argument("--register", action="store_true", help="add the night's row to the research registry")
+    args = parser.parse_args(argv)
+    from ideas.config import trading_db_path
+    from ideas.ideas.store import IdeaStore
+    from ideas.paper_ledger import ledger_path
+    db = Path(args.db) if args.db else trading_db_path()
+    if not db.is_file():
+        print(f"CONFIG: idea database not found: {db}", file=sys.stderr)
+        return 2
+    data_dir = args.data_dir or os.getenv("MIA_BACKTEST_DATA_DIR")
+    out_dir = args.out or os.getenv(SCORECARD_ENV)
+    if not data_dir or not out_dir:
+        print("CONFIG: --data-dir / MIA_BACKTEST_DATA_DIR and --out / MIA_SCORECARD_DIR are required", file=sys.stderr)
+        return 2
+    alerts = lane_alerts(IdeaStore(db, "LIVE"), args.session)
+    if args.paper_json:
+        paper = paper_from_today(json.loads(Path(args.paper_json).read_text(encoding="utf-8")))
+    else:
+        paper = paper_from_ledger(Path(args.ledger) if args.ledger else ledger_path(db), args.session)
+    card = build(alerts, paper, simulate(alerts, args.session, Path(data_dir)), args.session)
+    path = write(card, Path(out_dir))
+    t = card["totals"]
+    print(f"{args.session} alerts {t['alerts']} | T1 {t[T1]} stopped {t[STOPPED]} time+ {t[TIME_POS]} time- "
+          f"{t[TIME_NEG]} open {t[OPEN]} unknown {t[UNKNOWN]} | base {t['base']['net']} stress {t['stress']['net']} "
+          f"| {path}")
+    if args.register and os.getenv("MM_RESEARCH_REGISTRY"):
+        print("registered", register(card, path))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
