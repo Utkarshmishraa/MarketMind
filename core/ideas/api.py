@@ -850,7 +850,7 @@ def create_app(
         and the reason (e.g. "Kite session expired"); dashboards show '--' (same pattern as the scanner proxy's
         engine: UNREACHABLE)."""
         try:
-            return await market.fetch_kite_indices()
+            return await market.served_kite_indices()   # T-3262: a kept answer, re-labelled on every read
         except ProviderError as exc:
             return {
                 "status": "UNAVAILABLE",
