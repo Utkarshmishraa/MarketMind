@@ -56,6 +56,23 @@ def walk(entry: float, stop: float, target: float | None, bars: list, start: dat
             "ambiguous": False}
 
 
+def session_exits(session: date) -> tuple[datetime | None, datetime]:
+    """(the plan exit of ``session``: the live flat time, None when the plan carries; the F&O session close, exclusive)
+    from the owner's lifecycle rule and shared.session (the one place a research tool reads them)."""
+    from ideas.ideas.lifecycle import plan_exit_time
+    from ideas.ideas.params import load_params
+    import shared.session
+    sched = shared.session.load()
+    exit_t = plan_exit_time(load_params(), session)
+    plan = sched.at(session, exit_t) if exit_t is not None else None
+    return plan, sched.at(session, sched.last_bar_open(session, "FO")) + timedelta(minutes=1)
+
+
+def session_bars(bars, contract: str, session: date) -> list:
+    """The contract's 1-minute candles of ``session`` only (IST date), from a RecordedBars."""
+    return [c for c in bars.minute(contract) if c.open_time.astimezone(IST).date() == session]
+
+
 def score(row: dict, outcome: dict, lot: float | None, costs: dict) -> dict:
     """R and the after-cost result per 1 lot of one walked alert (None where it cannot be said)."""
     from option_charges import round_trip
@@ -86,23 +103,16 @@ def run_outcomes(run_dir: Path, write: bool = False, models: tuple = ("base", "s
     from backtest.research import execution
     from backtest.sandbox.lane_pass import read_lane
     from backtest.sandbox.ports import RecordedBars, ReplayCatalogue
-    from ideas.ideas.lifecycle import plan_exit_time
-    from ideas.ideas.params import load_params
     from option_charges import friction_for, slippage_floor
-    import shared.session
     run_dir = Path(run_dir)
     manifest = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
     session = date.fromisoformat(manifest["session"])
     data_dir = Path(manifest["inputs"]["data_dir"])
     bars = RecordedBars(data_dir, session)
     lots = {r["tradingsymbol"]: r.get("lot_size") for r in ReplayCatalogue(data_dir, session).nfo()}
-    params = load_params()
     costs, _ = research_costs.dated(session)
     tick = slippage_floor(costs) or 0.05
-    sched = shared.session.load()
-    exit_t = plan_exit_time(params, session)
-    exit_at = sched.at(session, exit_t) if exit_t is not None else None
-    close_at = sched.at(session, sched.last_bar_open(session, "FO")) + timedelta(minutes=1)
+    exit_at, close_at = session_exits(session)
     out = []
     for row in read_lane(run_dir):
         if row.get("state") != "ALERTED" or not row.get("contract"):
@@ -110,7 +120,7 @@ def run_outcomes(run_dir: Path, write: bool = False, models: tuple = ("base", "s
         fired = datetime.fromisoformat(row["fired_at"])
         start = fired.replace(second=0, microsecond=0) + timedelta(minutes=1)
         target = (row.get("targets") or [None])[0]
-        minute = [c for c in bars.minute(row["contract"]) if c.open_time.astimezone(IST).date() == session]
+        minute = session_bars(bars, row["contract"], session)
         walked = walk(float(row["entry"]), float(row["stop"]), float(target) if target is not None else None,
                       minute, start, exit_at)
         walked["target"] = target

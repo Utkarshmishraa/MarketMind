@@ -173,6 +173,10 @@ def test_the_cap_refuses_at_the_alerts_own_time_and_room_returns_after_an_exit()
     assert (free["taken"], free["peak_open"], free["total"]) == (4, 3, 160.0)
     assert (two["taken"], two["refused_by"], two["total"]) == (3, {"open-position cap": 1}, 90.0)
     assert two["peak_capital"] == 2 * 100.0 * 50 and two["concurrency"][2] > 0
+    grid = portfolio.session_minutes(DAY)                     # the F&O session from shared.session, every minute
+    assert sum(two["concurrency"].values()) == len(grid) and grid[1] - grid[0] == timedelta(minutes=1)
+    words = portfolio.concurrency_share(two)
+    assert words.startswith("0: ") and "1-3: " in words and words.endswith("over 20: 0 %")
 
 
 def test_group_caps_refuse_a_second_position_in_the_same_underlying_or_a_third_in_a_sector():

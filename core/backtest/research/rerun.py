@@ -81,26 +81,20 @@ class Walker:
     """Bars and session times per day, read once."""
 
     def __init__(self, data_dir: Path):
-        import shared.session
-        from ideas.ideas.lifecycle import plan_exit_time
-        from ideas.ideas.params import load_params
         self.data_dir, self._bars, self._times = Path(data_dir), {}, {}
-        self.sched, self.params, self.plan_exit_time = shared.session.load(), load_params(), plan_exit_time
 
     def bars(self, day: str, contract: str) -> list:
+        from backtest.sandbox.lane_outcome import session_bars
         from backtest.sandbox.ports import RecordedBars
-        from ideas.clock import IST
         if day not in self._bars:
             self._bars[day] = RecordedBars(self.data_dir, date.fromisoformat(day))
-        return [c for c in self._bars[day].minute(contract) if c.open_time.astimezone(IST).date().isoformat() == day]
+        return session_bars(self._bars[day], contract, date.fromisoformat(day))
 
     def times(self, day: str) -> tuple[datetime | None, datetime]:
+        """(plan exit, session close) through lane_outcome.session_exits, the matrix judge's own reading."""
+        from backtest.sandbox.lane_outcome import session_exits
         if day not in self._times:
-            d = date.fromisoformat(day)
-            t = self.plan_exit_time(self.params, d)
-            plan = self.sched.at(d, t) if t is not None else None
-            close = self.sched.at(d, self.sched.last_bar_open(d, "FO")) + timedelta(minutes=1)
-            self._times[day] = (plan, close)
+            self._times[day] = session_exits(date.fromisoformat(day))
         return self._times[day]
 
 

@@ -176,14 +176,16 @@ def simulate(trades: list[dict], days: list[str], cfg: Config, costs_of) -> dict
             "exposure_peak": {g: dict(c.most_common(5)) for g, c in exposure_peak.items()}, "trades": taken}
 
 
-BANDS = ((0, 0), (1, 3), (4, 5), (6, 8), (9, 20), (21, None))
+TOPS = (0, 3, 5, 8, 20)   # the upper ends of the concurrency bands: 0, 1-3, 4-5, 6-8, 9-20, then over 20
 
 
 def concurrency_share(result: dict) -> str:
     """The share of session minutes with 0, 1-3, 4-5, 6-8, 9-20 and over 20 positions open, in words."""
     total = sum(result["concurrency"].values()) or 1
-    out = []
-    for lo, hi in BANDS:
-        n = sum(v for k, v in result["concurrency"].items() if k >= lo and (hi is None or k <= hi))
-        out.append(f"{lo if lo == hi else (f'{lo}-{hi}' if hi else f'over {lo - 1}')}: {n / total * 100:.0f} %")
+    out, low = [], 0
+    for top in (*TOPS, None):
+        n = sum(v for k, v in result["concurrency"].items() if k >= low and (top is None or k <= top))
+        words = f"over {low - 1}" if top is None else (str(low) if low == top else f"{low}-{top}")
+        out.append(f"{words}: {n / total * 100:.0f} %")
+        low = (top or 0) + 1
     return ", ".join(out)
