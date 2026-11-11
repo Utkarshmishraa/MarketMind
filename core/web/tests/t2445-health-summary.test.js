@@ -130,13 +130,15 @@ describe('T-2445 health summary', () => {
 
 describe('T-2445 System tabs', () => {
   // T-3274: five tabs, one job each; the old view ids land on their new tab
-  it('five tabs: Health, Jobs, Storage, Kite and accounts, Settings (then AI); old ids redirect', () => {
-    expect(pageTabs('/system', '', true).map(t => t.label).slice(0, 6)).toEqual(['Health', 'Kite and accounts', 'Jobs', 'Storage', 'Settings', 'AI']);
+  // MVP 028 (owner 11 Nov 2026): + Strategies, the options lane's scenarios and data health
+  it('six tabs: Health, Jobs, Storage, Kite and accounts, Settings, Strategies (then AI); old ids redirect', () => {
+    expect(pageTabs('/system', '', true).map(t => t.label).slice(0, 7)).toEqual(['Health', 'Kite and accounts', 'Jobs', 'Storage', 'Settings', 'Strategies', 'AI']);
     expect(pageNameFor('/system', 'view=jobs')).toBe('System · Jobs');
     expect(viewOf('jobs')).toBe('jobs');
     expect(viewOf('settings')).toBe('settings');
     expect(viewOf('nope')).toBe('health');
-    expect(SYSTEM_VIEWS.map(([id]) => id)).toEqual(['health', 'jobs', 'storage', 'kite', 'settings']);
+    expect(viewOf('strategies')).toBe('strategies');
+    expect(SYSTEM_VIEWS.map(([id]) => id)).toEqual(['health', 'jobs', 'storage', 'kite', 'settings', 'strategies']);
     expect(OLD_VIEWS).toEqual({overview: 'health', services: 'health', accounts: 'kite', checks: 'health'});
     expect(redirectFor({view: 'checks'})).toBe('/system');
     expect(redirectFor({view: 'services', kite_error: 'x'})).toBe('/system?kite_error=x');

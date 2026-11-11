@@ -154,6 +154,7 @@ docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m jobs.cli run --
 docker exec marketmind-prod-ideas sh -c "cd /opt/mia && python -m ideas.ideas.option_lane.config_hash"
 # The router, qualification and live/replay regime parity tests (same 260 closed NIFTY 5-minute bars both ways):
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider ideas/tests/test_t3291_regime_parity.py ideas/tests/test_t3291_regime_router.py ideas/tests/test_t3291_lane_qualification.py backtest/tests/test_t3291_lane_matrix.py backtest/tests/test_t2246_regime_report.py'
+# Switch one scenario on or off (MVP 029, staged): set `enabled: true|false` on its entry under option_lane.scenarios.entries of core/config/ideas.yaml (no code change), commit, gate, `scripts/mm.ps1 deploy <sha>` after 15:45 (an app deploy; the hotfix lane refuses core/config; the collector, its own project, is never touched). System › Strategies shows each switch, maturity, version and settings hash. Test: ideas/tests/test_mvp_029_staged_enablement.py
 ```
 
 ## The confidence label (T-3200)

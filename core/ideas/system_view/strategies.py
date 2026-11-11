@@ -1,0 +1,480 @@
+"""System > Strategies (owner MVP 028, 11 Nov 2026): the options lane's strategies on one prepared part, read-only.
+
+One body answers "is the lane fine, and why is it quiet?":
+
+* collector     health and coverage: the collector's GET /health ``raw_capture`` block (subscribed against intended F&O
+                contracts, the largest gaps by underlying and expiry, its own verdict) and the WebSocket state;
+* freshness     the newest update's age, the market data state, the session minutes with no update at all, the symbols
+                with an open gap;
+* regime        NIFTY's regime as the lane read it at its newest decision (the lane log's audit: the state, the label,
+                the previous one and the reason) and when it last changed today;
+* scenarios     every entry of the scenario registry (option_lane.scenarios of config/ideas.yaml, the live config with
+                the owner's switches, exactly as the lane reads it): enabled, maturity, version, config hash; with the
+                session's alerts and refusals by scenario and the top refusal reasons (the lane log);
+* maturity      experimental / shadow-validated / approved, with which are switched on;
+* capacity      the lane's alerts still open against the cap (no open-position cap is configured: a cap is a research
+                input; personal limits are advisory, D-006) and each scenario's session alert budget;
+* performance   the research registry's strategies and experiments (core/backtest/research/registry.py), each with its
+                validation label; every result there was judged on the days it was tuned on, so the block says
+                "post-initial-tuning comparison — not independent validation".
+
+The verdict tells "no opportunity" (data flowing, nothing qualified) apart from "data failure" (capture failing, the
+regime unknown, prices that could not be read): it never says a quiet market when a source could not be read. Each
+block is built alone; one that fails says "could not be read" with the reason and the others still show.
+
+Time: shared.session (data_collection.phase_of, the one session owner) and ideas.clock. Read-only: nothing here writes,
+fetches from Kite or places, modifies or cancels an order.
+"""
+from __future__ import annotations
+
+from collections import Counter, defaultdict
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Callable
+
+SCHEMA = "mm.strategy_status.v1"
+POST_TUNING_WORDS = "post-initial-tuning comparison — not independent validation"
+TOP_REASONS = 3
+GAP_ROWS = 5
+EXPERIMENTS_SHOWN = 5
+
+# the lane log's failed_check (record.LOG_ONLY_CHECKS, check.TESTS, qualify) and final states, in plain words
+CHECK_WORDS = {
+    "qualification": "setup did not qualify", "regime": "NIFTY's regime vetoed it",
+    "daily_list_full": "today's short list was full", "scenario": "scenario conditions not met",
+    "scenario_data": "data could not be used", "scenario_budget": "the scenario's alerts for today were used",
+    "scenario_priority": "a higher-priority scenario took it", "scenario_off": "scenario switched off",
+    "same_side": "joined an earlier alert", "price": "price could not be read", "spread": "spread too wide",
+    "oi": "open interest too low", "time": "too close to the close", "volume": "volume too low",
+    "depth": "too little depth at the best price",
+}
+STATE_WORDS = {"NO_CONTRACT": "no contract for the rule", "NO_LEVELS": "levels could not be set",
+               "MISSED": "decided too late"}
+# refusals that say the DATA failed, not the market (a price not read, a regime that could not be classified)
+DATA_CHECKS = frozenset({"scenario_data", "price"})
+DATA_STATES = frozenset({"MISSED"})
+FINAL = ("ALERTED", "REFUSED", "MISSED", "NO_CONTRACT", "NO_LEVELS")
+
+MARKET_WORDS = {"MARKET_DATA_LIVE": "Live", "PARTIAL_DATA": "Partly live", "DATA_STALE": "Stale",
+                "RECONNECTING": "Reconnecting", "SESSION_CLOSED": "Market closed", "SESSION_INVALID": "Kite login needed",
+                "UNAVAILABLE": "No data", "RECOVERING_GAP": "Refilling a gap"}
+ENGINE_WORDS = {"baseline": "Live rule", "rule": "Rule", "policy": "Transition policy"}
+MATURITY_WORDS = {"experimental": "Experimental", "shadow-validated": "Shadow-validated", "approved": "Approved"}
+STATE_NAMES = {"uptrend": "Uptrend", "downtrend": "Downtrend", "sideways": "Sideways",
+               "bullish_transition": "Bullish transition", "bearish_transition": "Bearish transition",
+               "uncertain": "Uncertain", "unknown": "Unknown"}
+OTHER = "other"   # lane decisions with no scenario (a vetoed or unknown regime)
+
+
+class Failed:
+    """A source that could not be read, with the reason (each block says so; never an empty answer)."""
+
+    def __init__(self, reason: str) -> None:
+        self.reason = reason
+
+
+def _attempt(read: Callable[[], Any]) -> Any:
+    try:
+        return read()
+    except Exception as exc:  # noqa: BLE001 - one source failing is that block's "could not be read", never the page
+        return Failed(f"{type(exc).__name__}: {exc}"[:200])
+
+
+def _unread(what: str, why: str) -> dict:
+    return {"status": "unavailable", "reason": f"{what} could not be read: {why}"}
+
+
+# ------------------------------------------------------------------------------------------------ collector + freshness
+def collector_block(engine: dict | None, engine_error: str | None, phase: str, resting: str | None) -> dict:
+    """The collector's health and coverage (raw capture's own verdict, the coverage record's gaps)."""
+    if engine is None:
+        if resting:
+            return {"status": "ok", "word": "Resting", "tone": "info", "text": resting, "coverage": None, "gaps": []}
+        return _unread("The collector", f"it did not answer ({engine_error or 'no reply'})")
+    ws = engine.get("ws") or {}
+    raw = engine.get("raw_capture")
+    out = {"status": "ok", "ws": ws.get("state"), "reconnects_today": ws.get("reconnects_today"),
+           "market_data": MARKET_WORDS.get(str(engine.get("market_data_state")), engine.get("market_data_state"))}
+    if not isinstance(raw, dict) or not raw.get("word"):
+        return {**out, "word": "Not reporting", "tone": "watch", "coverage": None, "gaps": [],
+                "text": "the collector reports no raw capture (switched off, or an older collector)"}
+    cov = raw.get("coverage") or {}
+    tone = {"act": "act", "check": "watch"}.get(str(raw.get("level")), "info")
+    gaps = [{"text": f"{g.get('underlying')} {g.get('expiry')} {g.get('kind')}: {int(g.get('not_subscribed') or 0):,} "
+                     "not subscribed", "count": int(g.get("not_subscribed") or 0)}
+            for g in (cov.get("gaps") or [])[:GAP_ROWS]]
+    coverage = None
+    if cov.get("intended"):
+        coverage = {"intended": int(cov["intended"]), "subscribed": int(cov.get("subscribed") or 0),
+                    "received": int(cov.get("received") or 0), "not_subscribed": int(cov.get("not_subscribed") or 0),
+                    "pct": cov.get("subscribed_pct"), "gap_groups": int(cov.get("gap_groups") or 0)}
+    return {**out, "word": str(raw["word"]), "tone": tone, "text": str(raw.get("text") or ""),
+            "checks": list(raw.get("checks") or []), "coverage": coverage, "gaps": gaps}
+
+
+def freshness_block(engine: dict | None, engine_error: str | None, phase: str, resting: str | None) -> dict:
+    """How fresh the data is and which session minutes had no update at all."""
+    if engine is None:
+        if resting:
+            return {"status": "ok", "word": "Market closed", "tone": "info", "text": resting, "missing": None}
+        return _unread("Data freshness", f"the collector did not answer ({engine_error or 'no reply'})")
+    raw = engine.get("raw_capture") if isinstance(engine.get("raw_capture"), dict) else {}
+    updates = raw.get("updates") or {}
+    age = updates.get("last_update_age_s", engine.get("last_tick_age_s"))
+    missing = raw.get("missing_minutes") or {}
+    syms = engine.get("symbols") or {}
+    state = str(engine.get("market_data_state") or "")
+    word = MARKET_WORDS.get(state, state or "Unknown")
+    gap_open = int(syms.get("gap_open") or 0)
+    count = int(missing.get("count") or 0)
+    if phase != "session":
+        tone, text = "info", "market closed: the last good data"
+    elif state != "MARKET_DATA_LIVE" or engine.get("status") == "DISABLED":
+        tone, text = "act", f"market data is {word.lower()} in session"
+    elif count or gap_open:
+        tone, text = "watch", "data is live; some minutes or symbols have a gap"
+    else:
+        tone, text = "info", "data is live"
+    return {"status": "ok", "word": word, "tone": tone, "text": text,
+            "last_update_age_s": age, "missing": {"count": count, "sample": list(missing.get("sample") or [])[:10]},
+            "gap_open": gap_open, "gap_sample": list(syms.get("gap_sample") or [])[:10]}
+
+
+# ---------------------------------------------------------------------------------------------------------- lane log
+def lane_rows(store, session: str) -> list[dict]:
+    """The session's lane log, one dict a row, with the audit's scenario and regime (json_extract: no row parsed)."""
+    with store.connect() as conn:
+        cur = conn.execute(
+            "SELECT trigger_id, state, failed_check, source, family, words, bar_close_at, fired_at,"
+            " json_extract(quote_json, '$.audit.scenario.id'), json_extract(quote_json, '$.audit.regime.state'),"
+            " json_extract(quote_json, '$.audit.regime.current'), json_extract(quote_json, '$.audit.regime.previous'),"
+            " json_extract(quote_json, '$.audit.regime.change_reason') FROM option_lane_log WHERE mode=? AND session=?"
+            " ORDER BY fired_at, rowid", (store.mode, session))
+        keys = ("trigger_id", "state", "failed_check", "source", "family", "words", "bar_close_at", "fired_at",
+                "scenario", "regime_state", "regime_current", "regime_previous", "regime_reason")
+        return [dict(zip(keys, row)) for row in cur.fetchall()]
+
+
+def lane_session(store, today: str) -> str | None:
+    """Today when the lane decided anything today, else the newest session with a decision (labelled as such)."""
+    with store.connect() as conn:
+        row = conn.execute("SELECT MAX(session) FROM option_lane_log WHERE mode=? AND session<=?",
+                           (store.mode, today)).fetchone()
+    return row[0] if row and row[0] else None
+
+
+def scenario_of(row: dict) -> str:
+    family = str(row.get("family") or "")
+    if row.get("source") == "scenario" and family.startswith("SCENARIO_"):
+        return family.removeprefix("SCENARIO_")
+    return str(row.get("scenario") or OTHER)
+
+
+def reason_of(row: dict) -> str:
+    if row["state"] in STATE_WORDS:
+        return STATE_WORDS[row["state"]]
+    check = row.get("failed_check")
+    if check == "regime" and _regime_unknown(row):
+        return "NIFTY's regime could not be read"
+    return CHECK_WORDS.get(str(check), str(check or "not alerted"))
+
+
+def _regime_unknown(row: dict) -> bool:
+    label = row.get("regime_current") or row.get("regime_state")
+    return label in (None, "unknown") or "unknown" in str(row.get("words") or "").lower()
+
+
+def is_data_refusal(row: dict) -> bool:
+    """A refusal caused by data (a price not read, data unusable, the regime not classified), not by the market."""
+    return (row.get("failed_check") in DATA_CHECKS or row["state"] in DATA_STATES
+            or (row.get("failed_check") == "regime" and _regime_unknown(row)))
+
+
+def decisions(rows: list[dict]) -> list[dict]:
+    """One row a trigger: its final decision, else its newest retry (still being tried)."""
+    by: dict[str, dict] = {}
+    for row in rows:
+        held = by.get(row["trigger_id"])
+        if held is None or row["state"] in FINAL or held["state"] not in FINAL:
+            by[row["trigger_id"]] = row
+    return list(by.values())
+
+
+def tally(rows: list[dict]) -> dict[str, dict]:
+    """{scenario: {alerts, refusals, data_refusals, retrying, reasons Counter}} of the session's decisions."""
+    out: dict[str, dict] = defaultdict(lambda: {"alerts": 0, "refusals": 0, "data_refusals": 0, "retrying": 0,
+                                                "reasons": Counter()})
+    for row in decisions(rows):
+        t = out[scenario_of(row)]
+        if row["state"] == "ALERTED":
+            t["alerts"] += 1
+        elif row["state"] not in FINAL:
+            t["retrying"] += 1
+        else:
+            t["refusals"] += 1
+            t["data_refusals"] += is_data_refusal(row)
+            t["reasons"][reason_of(row)] += 1
+    return out
+
+
+def _reasons(counter: Counter, n: int = TOP_REASONS) -> list[dict]:
+    return [{"text": text, "count": count} for text, count in counter.most_common(n)]
+
+
+def regime_block(rows: list[dict] | Failed, session: str | None, today: str) -> dict:
+    """NIFTY's regime at the lane's newest decision and its last change today (the lane log's audit)."""
+    if isinstance(rows, Failed):
+        return _unread("NIFTY's regime", rows.reason)
+    read = [r for r in rows if r.get("regime_state") or r.get("regime_current")]
+    if not read:
+        return {"status": "ok", "word": "Not read yet", "tone": "info", "state": None, "last_change": None,
+                "text": "the lane reads NIFTY's regime at each trigger; no trigger yet" + ("" if session == today
+                                                                                          else " today")}
+    read.sort(key=lambda r: (str(r["bar_close_at"]), str(r["fired_at"])))
+    last = read[-1]
+    label = lambda r: r.get("regime_current") or r.get("regime_state")   # noqa: E731 - the classifier's label
+    change = None
+    for before, after in zip(read, read[1:]):
+        if label(before) != label(after):
+            change = {"at": after["bar_close_at"], "from": STATE_NAMES.get(label(before), label(before)),
+                      "to": STATE_NAMES.get(label(after), label(after))}
+    state = last.get("regime_state") or label(last)
+    unknown = label(last) in (None, "unknown")
+    return {"status": "ok", "word": STATE_NAMES.get(state, state), "tone": "act" if unknown else "info",
+            "state": state, "current": label(last), "previous": last.get("regime_previous"),
+            "reason": last.get("regime_reason"), "read_at": last["bar_close_at"], "last_change": change,
+            "text": ("NIFTY's regime could not be read: no lane alert" if unknown
+                     else f"NIFTY {STATE_NAMES.get(state, state).lower()} at the lane's last decision")}
+
+
+# ---------------------------------------------------------------------------------------------------------- scenarios
+def scenarios_block(book: Any, counts: dict[str, dict] | Failed) -> dict:
+    """Every registry entry with its switch, maturity, version and config hash, and the session's decisions by scenario."""
+    if isinstance(book, Failed):
+        return _unread("The scenario settings", book.reason)
+    if book is None:
+        return {"status": "ok", "rows": [], "baseline": None, "other": None,
+                "text": "no scenario block in the settings: the baseline lane runs alone"}
+    rows = []
+    for s in sorted(book.scenarios.values(), key=lambda x: (x.engine != "baseline", x.settings.get("priority", 0)
+                                                             if x.engine == "rule" else 0, x.scenario_id)):
+        risk = s.settings.get("risk") if isinstance(s.settings.get("risk"), dict) else {}
+        row = {"id": s.scenario_id, "name": s.name, "engine": ENGINE_WORDS.get(s.engine, s.engine),
+               "enabled": bool(s.enabled), "maturity": MATURITY_WORDS.get(s.maturity, s.maturity),
+               "version": s.version, "config_hash": s.config_hash, "problem": s.problem,
+               "regimes": list(s.settings.get("regimes") or ([s.settings["regime"]] if s.settings.get("regime") else [])),
+               "budget": risk.get("max_alerts_per_session")}
+        if isinstance(counts, Failed):
+            row.update(decisions_read=False)
+        else:
+            t = counts.get(s.scenario_id) or {"alerts": 0, "refusals": 0, "data_refusals": 0, "retrying": 0,
+                                               "reasons": Counter()}
+            row.update(decisions_read=True, alerts=t["alerts"], refusals=t["refusals"],
+                       data_refusals=t["data_refusals"], retrying=t["retrying"], top_reasons=_reasons(t["reasons"]))
+        rows.append(row)
+    base = book.baseline
+    other = None
+    if not isinstance(counts, Failed) and OTHER in counts:
+        t = counts[OTHER]
+        other = {"name": "No scenario (regime vetoed or unknown)", "alerts": t["alerts"], "refusals": t["refusals"],
+                 "data_refusals": t["data_refusals"], "top_reasons": _reasons(t["reasons"])}
+    return {"status": "ok", "rows": rows, "other": other,
+            "decisions": None if not isinstance(counts, Failed) else counts.reason,
+            "baseline": {"hash": base["config_hash"], "live_hash": base["live_hash"], "matches": bool(base["matches"]),
+                         "text": ("the live router's settings are the frozen baseline" if base["matches"] else
+                                  f"the live router's settings ({base['live_hash']}) differ from the frozen baseline "
+                                  f"({base['config_hash']})")}}
+
+
+def maturity_block(book: Any) -> dict:
+    if isinstance(book, Failed):
+        return _unread("The scenario settings", book.reason)
+    groups = {"approved": [], "shadow-validated": [], "experimental": []}
+    for s in (book.scenarios.values() if book is not None else []):
+        groups.setdefault(s.maturity, []).append({"id": s.scenario_id, "enabled": bool(s.enabled)})
+    return {"status": "ok", "groups": [{"maturity": MATURITY_WORDS.get(k, k), "scenarios": v,
+                                        "on": sum(1 for x in v if x["enabled"])} for k, v in groups.items()],
+            "text": "a switched-on scenario that is not approved alerts titled with its maturity"}
+
+
+# ---------------------------------------------------------------------------------------------------------- capacity
+def open_lane_ideas(store) -> list[dict]:
+    """The lane's alerts whose idea is still open (any session: an idea held overnight counts)."""
+    with store.connect() as conn:
+        rows = conn.execute(
+            "SELECT i.symbol, i.family, i.opened_session FROM ideas i WHERE i.mode=? AND i.status='ACTIVE' AND"
+            " i.idea_id IN (SELECT idea_id FROM option_lane_log WHERE mode=? AND state='ALERTED' AND idea_id IS NOT"
+            " NULL) ORDER BY i.opened_session, i.symbol", (store.mode, store.mode)).fetchall()
+    return [{"symbol": r[0], "family": r[1], "session": r[2]} for r in rows]
+
+
+def capacity_block(open_rows: list[dict] | Failed, book: Any, counts: dict | Failed) -> dict:
+    if isinstance(open_rows, Failed):
+        return _unread("Open lane alerts", open_rows.reason)
+    budgets = []
+    if book is not None and not isinstance(book, Failed) and not isinstance(counts, Failed):
+        for s in book.rules():
+            limit = s.settings["risk"]["max_alerts_per_session"]
+            used = (counts.get(s.scenario_id) or {}).get("alerts", 0)
+            budgets.append({"id": s.scenario_id, "used": used, "limit": limit, "full": used >= limit})
+    return {"status": "ok", "open": len(open_rows), "cap": None,
+            "open_rows": [{"text": f"{r['symbol']} · {str(r['family'] or '').replace('_', ' ').lower()}",
+                           "session": r["session"]} for r in open_rows[:10]],
+            "cap_text": "no open-position cap is set for the lane: a cap is a research input, personal limits are advisory",
+            "budgets": budgets}
+
+
+# ------------------------------------------------------------------------------------------------------- performance
+def _summaries(results: Any) -> list[dict]:
+    """The result blocks of an experiment that carry trades and a net total (any depth one)."""
+    out = []
+    if not isinstance(results, dict):
+        return out
+    for name, block in results.items():
+        if isinstance(block, dict) and "trades" in block and "total" in block:
+            out.append({"name": str(name).replace("_", " "), "trades": block.get("trades"),
+                        "net": block.get("total"), "win": block.get("win"), "pf": block.get("pf"),
+                        "max_drawdown": block.get("max_dd")})
+    return out
+
+
+def performance_block(entries: dict | Failed) -> dict:
+    """The research registry's strategies (newest version each) and latest experiments, with their validation."""
+    if isinstance(entries, Failed):
+        return {**_unread("The research registry", entries.reason), "label": POST_TUNING_WORDS}
+    from backtest.research import registry
+    latest: dict[str, dict] = {}
+    for e in entries["strategies"]:
+        latest[e["id"]] = e
+    strategies = []
+    for e in latest.values():
+        periods = e.get("periods") or {}
+        strategies.append({"id": e["id"], "maturity": str(e.get("maturity") or "").replace("_", " ").lower(),
+                           "regime": e.get("regime"), "scenario": e.get("scenario"), "config_hash": e.get("config_hash"),
+                           "version": e.get("version"), "note": e.get("note"),
+                           "validation": registry.validation(periods.get("tuned_on") or [],
+                                                             periods.get("judged_on") or [])})
+    experiments = []
+    for e in sorted(entries["experiments"], key=lambda x: str(x.get("recorded_at")))[-EXPERIMENTS_SHOWN:][::-1]:
+        experiments.append({"name": e.get("name"), "recorded_at": e.get("recorded_at"), "status": e.get("status"),
+                            "decision": e.get("decision"), "validation": e.get("validation"),
+                            "results": _summaries(e.get("results"))})
+    every = [x["validation"] for x in strategies + experiments]
+    independent = bool(every) and all(v == registry.INDEPENDENT for v in every)
+    return {"status": "ok", "label": registry.INDEPENDENT if independent else POST_TUNING_WORDS,
+            "strategies": strategies, "experiments": experiments,
+            "text": "no research entry yet" if not every else f"{len(strategies)} strategies, "
+                                                               f"{len(entries['experiments'])} experiments recorded"}
+
+
+def read_registry(base: Path | None = None) -> dict:
+    from backtest.research import registry
+    root = base or registry.root()
+    if not root.is_dir():
+        raise FileNotFoundError(f"no research registry at {root} on this service")
+    return {"strategies": registry.read("strategies", root), "experiments": registry.read("experiments", root)}
+
+
+# ------------------------------------------------------------------------------------------------------------ verdict
+def verdict(phase: str, collector: dict, freshness: dict, regime: dict, counts: dict | Failed,
+            session: str | None, today: str) -> dict:
+    """No opportunity, data failure, alerting or market closed: one word and one line."""
+    if phase == "unverified":
+        return {"word": "Calendar not verified", "tone": "watch", "kind": "unverified",
+                "text": "the session calendar is not verified for today: verdicts held back"}
+    data_down = []
+    if collector.get("status") != "ok":
+        data_down.append(collector["reason"])
+    elif collector.get("tone") == "act":
+        data_down.append(f"collector: {collector.get('text') or collector.get('word')}")
+    if phase == "session" and freshness.get("status") == "ok" and freshness.get("tone") == "act":
+        data_down.append(freshness["text"])
+    if isinstance(counts, Failed):
+        return {"word": "Could not tell", "tone": "act", "kind": "unknown",
+                "text": f"the lane's decisions could not be read: {counts.reason}"}
+    totals = {k: sum(t[k] for t in counts.values()) for k in ("alerts", "refusals", "data_refusals")}
+    when = "today" if session == today else (f"on {session}, the last session with a decision" if session else "today")
+    if phase == "session" and regime.get("status") == "ok" and regime.get("tone") == "act":
+        data_down.append(regime["text"])
+    if phase == "session" and data_down:
+        return {"word": "Data failure", "tone": "act", "kind": "data", "text": "; ".join(data_down), **totals}
+    if totals["alerts"]:
+        return {"word": "Alerting", "tone": "info", "kind": "alerting", **totals,
+                "text": f"{totals['alerts']} alert(s) {when}; {totals['refusals']} not alerted"}
+    if totals["data_refusals"] and totals["data_refusals"] * 2 >= totals["refusals"]:
+        return {"word": "Data failure", "tone": "act" if phase == "session" else "watch", "kind": "data", **totals,
+                "text": f"{totals['data_refusals']} of {totals['refusals']} decisions {when} refused because data "
+                        "could not be read"}
+    if phase != "session":
+        return {"word": "Market closed", "tone": "info", "kind": "closed", **totals,
+                "text": f"no alert {when}; {totals['refusals']} setup(s) judged and not alerted" if session
+                else "no lane decision recorded yet"}
+    return {"word": "No opportunity", "tone": "info", "kind": "quiet", **totals,
+            "text": ("data is flowing; " + (f"{totals['refusals']} setup(s) judged, none qualified" if totals["refusals"]
+                                             else "no trigger yet today"))}
+
+
+# ------------------------------------------------------------------------------------------------------------ the body
+def build(now: datetime, *, phase: str, engine: dict | None, engine_error: str | None, resting: str | None,
+          session: str | None, rows: list[dict] | Failed, open_rows: list[dict] | Failed, book: Any,
+          registry_entries: dict | Failed) -> dict:
+    """The part's body (pure: every source passed in, a Failed for one that could not be read)."""
+    import shared.session
+    today = now.astimezone(shared.session.IST).date().isoformat()
+    counts = rows if isinstance(rows, Failed) else tally(rows)
+    collector = _attempt(lambda: collector_block(engine, engine_error, phase, resting))
+    freshness = _attempt(lambda: freshness_block(engine, engine_error, phase, resting))
+    blocks = {"collector": collector, "freshness": freshness,
+              "regime": _attempt(lambda: regime_block(rows, session, today)),
+              "scenarios": _attempt(lambda: scenarios_block(book, counts)),
+              "maturity": _attempt(lambda: maturity_block(book)),
+              "capacity": _attempt(lambda: capacity_block(open_rows, book, counts)),
+              "performance": _attempt(lambda: performance_block(registry_entries))}
+    for name, block in list(blocks.items()):
+        if isinstance(block, Failed):
+            blocks[name] = _unread(name.capitalize(), block.reason)
+    head = _attempt(lambda: verdict(phase, blocks["collector"], blocks["freshness"], blocks["regime"], counts,
+                                    session, today))
+    if isinstance(head, Failed):
+        head = {"word": "Could not tell", "tone": "act", "kind": "unknown", "text": head.reason}
+    reasons: Counter = Counter()
+    if not isinstance(counts, Failed):
+        for t in counts.values():
+            reasons.update(t["reasons"])
+    return {"schema": SCHEMA, "computed_at": now.astimezone(timezone.utc).isoformat(), "phase": phase,
+            "session": session, "session_is_today": session == today, "verdict": head,
+            "top_reasons": _reasons(reasons, 5), **blocks, "read_only": True}
+
+
+def _book():
+    from ideas import runtime_switches
+    from ideas.ideas.option_lane.scenarios import registry
+    from ideas.ideas.params import load_params
+    return registry.load(runtime_switches.apply(load_params()))   # exactly what the live lane reads (service.params)
+
+
+def collect(store, now: datetime, *, registry_base: Path | None = None) -> dict:
+    """Read every source (a worker thread) and build the body."""
+    import shared.session
+    from ideas import data_collection, ops_board
+    schedule = shared.session.load()
+    phase, _ = data_collection.phase_of(now, schedule)
+    engine, engine_error = data_collection._engine_health()
+    resting = ops_board.collector_resting(now, schedule=schedule) if engine is None else None
+    today = now.astimezone(shared.session.IST).date().isoformat()
+    session = _attempt(lambda: lane_session(store, today))
+    rows = session if isinstance(session, Failed) else ([] if session is None else _attempt(lambda: lane_rows(store, session)))
+    return build(now, phase=phase, engine=engine, engine_error=engine_error, resting=resting,
+                 session=None if isinstance(session, Failed) else session, rows=rows,
+                 open_rows=_attempt(lambda: open_lane_ideas(store)), book=_attempt(_book),
+                 registry_entries=_attempt(lambda: read_registry(registry_base)))
+
+
+def reader(store) -> Callable[[], Any]:
+    """The prepared part's build: one off-loop read of every source."""
+    import asyncio
+    from ideas import clock
+
+    async def read() -> dict:
+        return await asyncio.to_thread(collect, store, clock.now())
+    return read
