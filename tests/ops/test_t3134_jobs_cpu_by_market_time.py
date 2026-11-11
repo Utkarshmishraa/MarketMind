@@ -207,7 +207,10 @@ def test_compose_starts_at_the_session_value_with_memory_capped_and_no_worker_ov
     assert "MIA_BACKTEST_WORKERS" not in jobs["environment"]
 
 
-def test_the_workers_rule_gives_at_least_ten_off_market_half_in_session_and_fits_the_memory(monkeypatch):
+def test_the_workers_rule_fits_the_measured_memory_off_market_and_in_session(monkeypatch):
+    """Owner incident brief 10 Nov 2026: the 6 Nov reading (about 350 MB a worker, an early hourly sample) was not the
+    peak. Measured 8 Nov (reports/backtest_rebuild.log, under a 10 GB cap): workers peak about 1.5 GB each on 10-year
+    data; 10 Nov: 10 workers filled the 6 GB limit and thrashed. The rule must fit that peak, off-market and in session."""
     # core stays on the path for the whole test (pytest restores it): the module imports its own helpers when called
     monkeypatch.syspath_prepend(str(ROOT / "core"))
     from backtest.core import incremental as inc
@@ -215,8 +218,8 @@ def test_the_workers_rule_gives_at_least_ten_off_market_half_in_session_and_fits
     config = yaml.safe_load((ROOT / "core" / "config" / "backtest.yaml").read_text(encoding="utf-8"))
     off = inc.worker_count(config, WEEKEND.astimezone(timezone.utc), cpus=int(OFF))
     in_session = inc.worker_count(config, SESSION_DAY.astimezone(timezone.utc), cpus=int(SESSION))
-    assert off >= 10 and in_session == int(SESSION) // 2
-    assert off * 350 <= 6 * 1024                 # about 350 MB a worker (6 Nov rebuild) inside the 6 GB limit
+    assert in_session == min(off, int(SESSION) // 2) and off >= 2   # half the CPUs in session, never above off-market
+    assert off * 1536 + 1024 <= 6 * 1024        # ~1.5 GB a worker (8 Nov) plus the parent inside the 6 GB limit
 
 
 def test_raising_max_workers_does_not_move_the_gate_version(tmp_path, monkeypatch):
