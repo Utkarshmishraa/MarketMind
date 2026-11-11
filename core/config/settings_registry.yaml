@@ -1156,6 +1156,11 @@ settings:
     raw: true
     extra_connections: 1
     per_connection: 1000
+    index_expiries: 2
+    index_strikes: 15
+    stock_underlyings: 200
+    stock_expiries: 1
+    stock_strikes: 5
     min_free_mb: 20000
     max_pending: 50000
     silent_after_s: 600
@@ -1164,7 +1169,7 @@ settings:
     budget_warn_days: 30
     budget_act_days: 7
   label: Raw market capture
-  meaning: 'MVP-004..008 (owner 11 Nov 2026): every Kite WebSocket packet of every connection is stored raw before any validation (raw_spool, then raw/date=D Parquet, kept forever), and up to two extra connections carry the planned NSE F&O contracts (every future, then options nearest expiry and nearest the money) for raw capture only. min_free_mb stops raw writes on a nearly full disk (shown as a data failure); max_pending bounds the packets waiting for the raw writer thread (about 75 MB at most in the 1 GB collector; an overflow is counted and shown); silent_after_s is when a subscribed contract with no update counts as quiet.'
+  meaning: 'MVP-004..008 (owner 11 Nov 2026): every Kite WebSocket packet of every connection is stored raw before any validation (raw_spool, then raw/date=D Parquet, kept forever), and up to two extra connections carry the planned NSE F&O contracts for raw capture only, near the money first (owner 12 Nov 2026): index options of the index_expiries nearest expiries within index_strikes listed strikes of the previous close, then the stock_underlyings most traded stocks (previous session close x volume) within stock_strikes of the money on their stock_expiries nearest expiries, then every future, then any remaining options; planned once each morning from the day''s instrument list, never moved in the session; the coverage record counts each tier and names what is not planned. min_free_mb stops raw writes on a nearly full disk (shown as a data failure); max_pending bounds the packets waiting for the raw writer thread (about 75 MB at most in the 1 GB collector; an overflow is counted and shown); silent_after_s is when a subscribed contract with no update counts as quiet.'
   unit: block
   range: 'extra_connections 0-2 (the engine''s own connection is the third of Kite''s three per API key); per_connection 0-3000'
   risk_class: OPERATIONS
