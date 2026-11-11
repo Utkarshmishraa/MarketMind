@@ -38,7 +38,8 @@ class CountingKite:
 
 def _data(monkeypatch):
     monkeypatch.setattr(chain_mod, "datetime", type("D", (datetime,), {"now": staticmethod(lambda tz=None: NOW)}))
-    monkeypatch.setattr(chain_mod.shared.session, "quiet_since", lambda now: None)   # in session
+    for rule in ("quiet_since", "options_quiet_since"):   # in session (T-3263: option reads use the options rule)
+        monkeypatch.setattr(chain_mod.shared.session, rule, lambda now, schedule=None: None)
     kite = CountingKite()
     data = InsightData(kite, ttl=3.0)
     data.engine_ticks = None                       # REST path only
