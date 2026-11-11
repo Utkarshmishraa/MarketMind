@@ -524,18 +524,28 @@ class InsightData:
         now every chain read (chain_key), scanned the whole ~90 000-row NFO list on the event loop for one root; the list
         is now grouped by root once per loaded list (the _option_index rule: rebuilt only when the cached list
         changes). Same rows, same order, same expiries."""
-        rows = await self.kite.instruments("NFO")
-        if getattr(self, "_roots_src", None) is not rows:
-            grouped: dict[str, list[dict]] = {}
-            for r in rows:
-                if r.get("instrument_type") in ("CE", "PE") and r.get("segment") == "NFO-OPT":
-                    grouped.setdefault(r.get("name"), []).append(r)
-            self._roots = {name: (sorted({date.fromisoformat(r["expiry"]) for r in group if r.get("expiry")}), group)
-                           for name, group in grouped.items()}
-            self._roots_src = rows
+        await self._nfo_options()
         expiries, group = self._roots.get(root, ([], []))
         today = datetime.now(IST).date()
         return [e for e in expiries if e >= today], group
+
+    async def _nfo_options(self) -> None:
+        """THE one scan of the NFO instrument list (T-2995: _root_contracts and _option_index each scanned the ~90 000
+        rows with the same CE/PE NFO-OPT filter): the option rows grouped by root (``_roots``) and by tradingsymbol
+        (``_opt_index``), rebuilt together only when the cached list changes."""
+        rows = await self.kite.instruments("NFO")
+        if getattr(self, "_roots_src", None) is rows:
+            return
+        grouped: dict[str, list[dict]] = {}
+        by_symbol: dict[str, dict] = {}
+        for r in rows:
+            if r.get("instrument_type") in ("CE", "PE") and r.get("segment") == "NFO-OPT":
+                grouped.setdefault(r.get("name"), []).append(r)
+                if r.get("tradingsymbol"):
+                    by_symbol[r["tradingsymbol"]] = r
+        self._roots = {name: (sorted({date.fromisoformat(r["expiry"]) for r in group if r.get("expiry")}), group)
+                       for name, group in grouped.items()}
+        self._opt_index, self._roots_src = by_symbol, rows
 
     async def chain_key(self, symbol: str, expiry: str | None) -> tuple[str, str | None]:
         """(cache key, expiry to build with) of one chain read. 5 Nov 2026 12:30 (live, incident "Market data: Option
@@ -716,6 +726,11 @@ class InsightData:
         by_key = {(float(r["strike"]), r["instrument_type"]): r for r in contracts if float(r["strike"]) in window}
         names = [f"NFO:{r['tradingsymbol']}" for r in by_key.values()]
         quotes = await self.kite.quote(names)
+        # T-2995 (first hour 6 Nov: option-quotes 1,657 ms): the strikes this build just quoted are held as option-quote
+        # bodies too, so a liquidity read of one of them is answered from this Kite call instead of waiting on a /quote
+        # call of its own on the 1/s budget. Same Kite answer, same freshness rules (_held_quote), no extra Kite call.
+        self._hold_option_bodies(quotes, {r["tradingsymbol"]: r for r in by_key.values()
+                                          if quotes.get(f"NFO:{r['tradingsymbol']}")})
         stamps = [kite_time(q.get("timestamp") or q.get("last_trade_time")) for q in quotes.values()]
         stamps = [s for s in stamps if s]
         as_of = max(stamps) if stamps else None
@@ -790,11 +805,7 @@ class InsightData:
 
     async def _option_index(self) -> dict[str, dict]:
         """tradingsymbol -> NFO-OPT CE/PE instrument row, rebuilt only when the cached instrument list changes."""
-        rows = await self.kite.instruments("NFO")
-        if getattr(self, "_opt_index_src", None) is not rows:
-            self._opt_index = {r["tradingsymbol"]: r for r in rows if r.get("segment") == "NFO-OPT"
-                               and r.get("instrument_type") in ("CE", "PE") and r.get("tradingsymbol")}
-            self._opt_index_src = rows
+        await self._nfo_options()
         return self._opt_index
 
     async def option_quotes(self, tradingsymbols: list[str], wait: float | None = None) -> dict:
@@ -1148,17 +1159,25 @@ class InsightData:
             self._optquote_failed = (time.monotonic(), KiteError(f"Kite option quote failed ({type(exc).__name__})"))
             raise self._optquote_failed[1] from exc
         self._optquote_failed = None
-        now, wall = time.monotonic(), datetime.now(IST)
-        for s in symbols:
-            q = dict(raw.get(f"NFO:{s}") or {})
-            body = {**self._option_quote_body(s, insts[s], q, depth=True), "feed": FEED_REST} if q else {}
-            self._cache[f"optquote:{s}"] = (now, body)
-            self._optquote_wall[s] = wall
-            tape = getattr(self, "tape", None)
+        tape = getattr(self, "tape", None)
+        for body in self._hold_option_bodies(raw, insts).values():
             if body and tape is not None:
                 tape.record(body)
+
+    def _hold_option_bodies(self, raw: dict, insts: dict[str, dict]) -> dict[str, dict]:
+        """THE store of Kite REST option-quote bodies (the option-quote fetch and, T-2995, every chain build): each
+        contract of ``insts`` cached from ``raw`` (Kite's /quote answer keyed "NFO:<symbol>"), a contract Kite has no
+        quote for as {} (missing). Returns {symbol: body}."""
+        now, wall, held = time.monotonic(), datetime.now(IST), {}
+        for s, inst in insts.items():
+            q = dict(raw.get(f"NFO:{s}") or {})
+            body = {**self._option_quote_body(s, inst, q, depth=True), "feed": FEED_REST} if q else {}
+            self._cache[f"optquote:{s}"] = (now, body)
+            self._optquote_wall[s] = wall
+            held[s] = body
         if len(self._optquote_wall) > OPTION_QUOTE_HELD_MAX:
             self._drop_unservable_quotes()
+        return held
 
     def _drop_unservable_quotes(self) -> None:
         """5 Nov 2026 (live: market-data 445 of 640 MB, +258 MB in the hour; decisions' liquidity check quotes a changing
