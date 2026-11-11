@@ -11,7 +11,8 @@ import { AGREEMENT_LABEL, AGREEMENT_NOTE } from './lib/labels';
 // the classed OI-change premium (conviction_score is an alias of it), "writing flow" is the SHORT_BUILDUP class
 // premium, consistent with writing, and nothing here is a statement about institutions. Walls come from OI analytics.
 
-const crore = v => (isNum(v) ? `${v >= 0 ? '+' : '-'}₹${Math.abs(v).toFixed(2)} Cr` : DASH);
+// R11-15 (T-2710): the one money format; a gain keeps its '+', a loss the true minus
+export const crore = v => (isNum(v) ? `${exactMoney(v, { sign: true })} Cr` : DASH);
 
 export function SmartMoneyBlock({ symbol, sm, oiData, error, loading, session, now }) {
   const d = sm || {};

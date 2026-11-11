@@ -3,6 +3,7 @@
 // interval, verdict and trend arrives from the server; this file turns them into words and formatted numbers and never
 // computes a statistic. Ticket ids in server text go to tooltips (owner R-105), never into visible text.
 import {plainWords, refsTitle} from '@/components/settings/model';
+import {horizonText} from '@/components/backtesting/evidence-model';
 import {exactMoney, fixed, percentOf, signedNumber} from '@/lib/ui-core/money.js';
 
 
@@ -112,7 +113,8 @@ export function backtestView(bt = {}, family = '') {
       orNull(s.t1_rate, percentOf) ? `T1 ${orNull(s.t1_rate, percentOf)}` : null].filter(Boolean).join(' · '),
     goLive: goLiveView(family, s.side, s.owner_go_live, s.certification),
   }));
-  return {state: bt.state, short: bt.state === 'RECENT_ONLY' ? 'Recent sessions only' : sides.length ? sides.map(s => `${s.side} ${s.result}`).join(' · ') : 'No backtest yet',
+  // T-2874: how long its backtest trades are held (the server's horizon, config), also before any backtest result
+  return {hold: horizonText(bt.horizon), state: bt.state, short: bt.state === 'RECENT_ONLY' ? 'Recent sessions only' : sides.length ? sides.map(s => `${s.side} ${s.result}`).join(' · ') : 'No backtest yet',
     line: sides.length ? (bt.state === 'OLDER_VERSION' ? 'built for an older rules version' : '') : plain(bt.reason || 'no backtest yet').text, sides};
 }
 

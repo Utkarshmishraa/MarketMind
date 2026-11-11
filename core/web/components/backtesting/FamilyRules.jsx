@@ -26,6 +26,7 @@ export function strategyRows(row) {
       sentence: join([trend.line, trend.basis])},
     ...(status && !backtest.sides.length ? [] : [{key: 'backtest', testId: 'backtest-line', label: 'Backtest', value: backtest.short,
       sentence: join([...backtest.sides.map(s => `${s.side}: ${s.line} · ${s.result}`), backtest.line])}]),
+    ...(backtest.hold ? [{key: 'hold', testId: 'hold-line', label: 'Hold', value: backtest.hold.short, sentence: backtest.hold.text}] : []),
     {key: 'shadow', testId: 'shadow-line', label: 'Watched', value: shadow.short, sentence: join([shadow.line, shadow.ledgerLine])},
     {key: 'evidence', testId: 'evidence-line', label: 'Evidence', value: evidence.short,
       sentence: join([evidence.classLine, evidence.registryLine, evidence.edgeLine, evidence.edgeTitle])},

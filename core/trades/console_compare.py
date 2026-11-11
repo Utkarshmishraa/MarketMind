@@ -7,14 +7,17 @@ trade_id, order_id and order_execution_time; isin, segment, series and auction a
 not carry product or charge columns, so product is matched from Tracker fill evidence and charges are labelled as the
 Tracker's existing estimate model, not broker-reported charges.
 
-This command is read-only: it selects personal_positions through the shared wealth_db.connect_db() and never writes to
-the Tracker database. It neither calls a broker nor changes an order.
+This command is read-only: it selects personal_positions from the Tracker store (tracker.sqlite3, owned by trades; path
+TRACKER_DB_PATH as the trades service reads it) through trades' own TradeRepository.connect() and never writes to it.
+T-3005: it used to open the broker's wealth database (news.db) in-process, a cross-service read of a store that has no
+personal_positions table. It neither calls a broker nor changes an order.
 """
 from __future__ import annotations
 
 import argparse
 import csv
 import json
+import os
 import sqlite3
 import sys
 from collections import defaultdict
@@ -23,7 +26,9 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
 
+from shared.data_dirs import TRADES_DATA_DIR
 from trades import fills_basis
+from trades.storage import TradeRepository
 
 from shared.session import IST
 UTC = timezone.utc
@@ -31,16 +36,9 @@ REQUIRED_COLUMNS = ("symbol", "trade_date", "exchange", "trade_type", "quantity"
                     "order_execution_time")
 
 
-def _shared_db():
-    ai_root = Path(__file__).resolve().parents[1] / "broker"
-    if str(ai_root) not in sys.path:
-        sys.path.insert(0, str(ai_root))
-    from src.services.wealth_db import connect_db, db_path
-
-    path = Path(db_path())
-    if not path.is_file():
-        raise FileNotFoundError(f"Tracker database does not exist: {path}")
-    return connect_db()
+def tracker_db_path() -> Path:
+    """The Tracker store the trades service reads (trades/api.py: TRACKER_DB_PATH, default the trades data folder)."""
+    return Path(os.getenv("TRACKER_DB_PATH") or str(TRADES_DATA_DIR / "tracker.sqlite3")).expanduser()
 
 
 def _day(value: str) -> date:
@@ -142,10 +140,13 @@ def _position_day(pos: dict[str, Any]) -> str | None:
 
 
 def _read_tracker(selected_day: str) -> dict[tuple[str, str], list[dict[str, Any]]]:
-    conn = _shared_db()
+    path = tracker_db_path()
+    if not path.is_file():
+        raise FileNotFoundError(f"Tracker database does not exist: {path}")
     grouped: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
     try:
-        rows = conn.execute("SELECT payload FROM personal_positions").fetchall()
+        with TradeRepository(path).connect() as conn:
+            rows = conn.execute("SELECT payload FROM personal_positions").fetchall()
         for (payload,) in rows:
             pos = json.loads(payload)
             if pos.get("status") not in {"OPEN", "CLOSED"} or pos.get("source", "PERSONAL") != "PERSONAL":
@@ -158,8 +159,6 @@ def _read_tracker(selected_day: str) -> dict[tuple[str, str], list[dict[str, Any
                 grouped[(exchange, symbol)].append(pos)
     except sqlite3.OperationalError as exc:
         raise ValueError("Tracker database has no readable personal_positions table") from exc
-    finally:
-        conn.close()
     return grouped
 
 

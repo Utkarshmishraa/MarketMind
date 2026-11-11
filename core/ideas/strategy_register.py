@@ -433,9 +433,11 @@ def _safe(fn: Callable, what: str):
 def build(config_dir: Path | None = None, *, scores: Callable[[], dict] | None = None,
           backtest: Callable[[], dict] | None = None, registry: Callable[[], dict] | None = None,
           evidence: Callable[[], dict] | None = None, observed: Callable[[], dict] | None = None,
-          research: Callable[[], dict] | None = None, stages: Callable[[], list[dict]] | None = None) -> dict:
+          research: Callable[[], dict] | None = None, stages: Callable[[], list[dict]] | None = None,
+          horizon: Callable[[str, str | None], dict] | None = None) -> dict:
     """The register. Every source is injectable (tests use fixtures); each failure is stated per source. T-3075:
-    ``stages`` = the idea types' lifecycle stages (type_lifecycle.stages), read for the paper families."""
+    ``stages`` = the idea types' lifecycle stages (type_lifecycle.stages), read for the paper families. T-2874:
+    ``horizon`` = (family, side) -> how long its backtest trades are held (backtest_summary.horizon_reader)."""
     from ideas import rule_version
     from ideas.ideas import paper_trials
     config_dir = Path(config_dir or CONFIG_DIR)
@@ -454,7 +456,20 @@ def build(config_dir: Path | None = None, *, scores: Callable[[], dict] | None =
     bt_rows = (bt or {}).get("families") or []
     recent_rows = (bt or {}).get("recent_only_families") or []   # T-3100: the Backtest page's recent-only rows
     side_keys = ("side", "trades", "expectancy_rs", "t1_rate", "certification", "certified_at", "approval", "approval_ref",
-                 "owner_go_live", "from_session", "to_session", "upper_bound")
+                 "owner_go_live", "from_session", "to_session", "upper_bound", "horizon")
+
+    def hold_of(fam: str, sides: list[dict]) -> dict | None:
+        """T-2874: how long the family's backtest trades are held. A side row's own horizon first (the summary's);
+        without a row, only a stock family's own holding period (config, exact before any backtest); an option
+        family's labelling horizon is not guessed for a family the backtest has not run."""
+        got = next((s["horizon"] for s in sides if isinstance(s.get("horizon"), dict)), None)
+        if got is not None or horizon is None:
+            return got
+        try:
+            h = horizon(fam, None)
+        except Exception:  # noqa: BLE001 - display only
+            return None
+        return h if isinstance(h, dict) and h.get("state") == "OK" and h.get("idea_horizon") not in (None, "OPTION") else None
 
     def measured(edge: dict | None) -> dict:
         return ({"verdict": edge["edge"]["verdict"], "reason": edge["edge"].get("verdict_reason"),
@@ -473,10 +488,10 @@ def build(config_dir: Path | None = None, *, scores: Callable[[], dict] | None =
                    "enough": r.get("enough"), "window": r.get("window"), "minimum": r.get("minimum")}
                   for r in recent_rows if r.get("family") == fam]
         if not sides and recent:
-            return {"state": "RECENT_ONLY", "sides": recent, "older_note": bt.get("older_note")}
+            return {"state": "RECENT_ONLY", "sides": recent, "older_note": bt.get("older_note"), "horizon": hold_of(fam, recent)}
         return {"state": bt["state"] if sides else "NONE", "sides": sides,
                 **({"reason": "no backtest cell for this family"} if not sides else {}),
-                "older_note": bt.get("older_note")}
+                "older_note": bt.get("older_note"), "horizon": hold_of(fam, sides)}
 
     rows = []
     for fam, spec in (cfg["rule_sets"].get("families") or {}).items():
@@ -570,6 +585,7 @@ def compute(trading_db: "str | Path", idea_store=None, summary: dict | None = No
     page's tabs say the same) and the idea types' stages from the one ladder (T-3075), as the prepared Backtest view
     (ideas/backtest_view.py) builds it after a change of its inputs."""
     from ideas import family_evidence, paper_scores
+    from ideas.backtest_summary import horizon_reader
     from ideas.ideas import card_readiness, type_lifecycle
     from ideas.paper_ledger import PaperLedger, ledger_path
     from ideas.settings_overview import load_registry
@@ -581,4 +597,5 @@ def compute(trading_db: "str | Path", idea_store=None, summary: dict | None = No
     return build(config_dir, scores=lambda: paper_scores.scores_view(ledger), backtest=lambda: summary,
                  registry=load_registry, evidence=family_evidence.build,
                  observed=lambda: observed_counts(idea_store.connect if idea_store is not None else None),
-                 research=lambda: research_counts(research_ledger_path(config_dir)), stages=type_stages)
+                 research=lambda: research_counts(research_ledger_path(config_dir)), stages=type_stages,
+                 horizon=horizon_reader())
