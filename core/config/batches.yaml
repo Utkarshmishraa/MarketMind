@@ -713,6 +713,26 @@ jobs:
     max_retries: 0
     config_error_exit_codes: [2]   # idea database, data root or scorecard folder not found: not retried
 
+  - name: lane_challenger
+    # T-3203 (owner 7 Nov 2026: run challengers against the current best on sessions kept out of choosing): the options
+    # lane tuning loop (backtest.research.tuning) on the newest lane matrix table (<scorecard folder>/matrix), the live
+    # option_lane rule against the grid, chosen on development days and judged on the 3 newest held-out days
+    # (backtest.research.challenger). The night's file challengers/<session>.json; the registry rows (experiment +
+    # CANDIDATE strategy when it beats the live rule) where MM_RESEARCH_REGISTRY is set, as lane_scorecard. NEVER writes a
+    # setting or changes live behaviour: a challenger waits for the owner's approval and a release. Waits for a running
+    # backtest for at most 15 minutes and holds the run lock while it runs; with no memory room or the
+    # lock still held it yields for the night (recorded, never DEFERRED). Local data only, no Kite call, never an order.
+    module: backtest.research.challenger
+    args: ["--session", "{session}", "--register"]
+    schedule: {after_close_minutes: 30, hold: night}   # in the after-close chain, after lane_scorecard; never in the hold
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 3600   # a 15-minute lock wait at most + the run (the 12 Nov tuning run: minutes); UNCALIBRATED
+    max_retries: 0          # the next night runs it again
+    kite_heavy: true        # CPU beside the live stack: under the live-window guard
+    config_error_exit_codes: [2]   # data root or scorecard folder not configured
+    require_output: false          # no matrix table, or a yield, is a recorded normal night
+
   - name: backtest_run
     # T-190: replay the idea families on the cached history and write the statistics the approval card shows
     # (REAL_OPTION and MODELLED layers, development / holdout separately). No Kite calls.

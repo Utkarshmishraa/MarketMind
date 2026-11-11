@@ -10,6 +10,11 @@ which jobs succeeded, failed, waited or never ran, when the chain ended, and, fr
 ``HISTORY_SESSIONS`` sessions, at about what time the machine can close on a typical and on the worst night. The
 decisions service shows it on System > Jobs (GET /api/ideas/batch-health ``chain``); the host watchdog reads
 ``done`` to stop the stack for the night (deploy/docker/rest_cycle.py). Never runs a job, never touches Kite or orders.
+
+T-3203 (owner 7 Nov 2026): the summary also carries ONE morning ready line (``ready_line``): what changed overnight
+(priority list promotions and drops, confidence moves, the lane scorecard's headline) and what waits for the owner's
+approval (research-loop candidates, a lane challenger), from backtest.research.overnight. The night's snapshot is kept
+in the summary (``overnight``), so the next night compares with it; the morning start prints the line.
 """
 from __future__ import annotations
 
@@ -86,13 +91,15 @@ def _retrying(record: dict) -> bool:
             and bool(record.get("next_attempt_at") or record.get("retry_until")))
 
 
-def summarize(settings: Settings, state: dict, session: date, now: datetime) -> dict:
+def summarize(settings: Settings, state: dict, session: date, now: datetime, overnight: dict | None = None,
+              previous: dict | None = None) -> dict:
     """The chain's summary for ``session`` (pure: state and clock are given).
 
     T-2098: ``done`` means nothing of the chain is still to come: every job ran, none waits (DEFERRED / SKIPPED) and no
     failed job has a retry pending. ``close_line`` is the one "Machine can close at ~HH:MM IST" sentence: the chain's
     real end once done, else the estimate from measured run times; ``line`` (System > Jobs, the morning start) ends
-    with it."""
+    with it. T-3203: with the night's ``overnight`` snapshot (and the ``previous`` night's), ``ready_line`` says what
+    changed and what waits for the owner's approval."""
     rows, counts = [], {"ok": 0, "failed": 0, "waiting": 0, "not_run": 0}
     retrying: list[str] = []
     for job in chain_jobs(settings):
@@ -136,6 +143,10 @@ def summarize(settings: Settings, state: dict, session: date, now: datetime) -> 
             + (f", {len(retrying)} to be tried again ({', '.join(retrying)})" if retrying else "")
             + (f", {len(waiting)} waiting ({', '.join(waiting)})" if waiting else "")
             + (f", {counts['not_run']} not run yet" if counts["not_run"] else "") + ". " + close_line)
+    ready_line = None
+    if overnight:
+        from backtest.research import overnight as overnight_words   # the jobs domain's own research package
+        ready_line = overnight_words.line(overnight, previous)
     return {"session": session.isoformat(), "checked_at": now.astimezone(timezone.utc).isoformat(), "done": done,
             "verdict": "OK" if done and not failed else ("FAILED" if failed else "INCOMPLETE"),
             "started_at": chain_start(settings, session).isoformat(),
@@ -144,7 +155,25 @@ def summarize(settings: Settings, state: dict, session: date, now: datetime) -> 
             "critical": critical, "critical_not_ok": critical_not_ok,
             "machine_can_close_at": {"typical": typical.isoformat(), "worst": worst.isoformat(),
                                      "sessions_measured": sessions_measured},
-            "close_line": close_line, "line": line}
+            "close_line": close_line, "line": line,
+            "overnight": overnight, "ready_line": ready_line}
+
+
+def previous_overnight(settings: Settings, session: date) -> dict | None:
+    """The newest earlier night's snapshot (its own chain summary file), or None on the first night."""
+    folder = chain_dir(settings)
+    if not folder.is_dir():
+        return None
+    for path in sorted(folder.glob("????-??-??.json"), reverse=True):
+        if path.stem >= session.isoformat():
+            continue
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if isinstance(data, dict) and isinstance(data.get("overnight"), dict):
+            return data["overnight"]
+    return None
 
 
 def write(settings: Settings, summary: dict) -> Path:
@@ -174,14 +203,22 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     from jobs.runner import StateStore
     settings = load_settings()
+    try:
+        from backtest.research import overnight as overnight_words
+        night = overnight_words.snapshot(args.session.isoformat())
+    except Exception as exc:  # noqa: BLE001 - the ready line is advice: an unreadable output never stops the summary
+        print(f"overnight snapshot unavailable: {type(exc).__name__}: {exc}", file=sys.stderr)
+        night = None
     summary = summarize(settings, StateStore(settings.state_file).load(quarantine=False), args.session,
-                        datetime.now(timezone.utc))
+                        datetime.now(timezone.utc), night, previous_overnight(settings, args.session))
     if args.print:
         print(json.dumps(summary, indent=1))
         return 0
     path = write(settings, summary)
     job_result.report(1, 1, 1, detail=summary["line"])
     print(f"{summary['line']} ({path})")
+    if summary["ready_line"]:
+        print(summary["ready_line"])
     return 0
 
 

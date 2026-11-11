@@ -186,7 +186,8 @@ class Host:
         if url.endswith("/batch-health"):
             return 200, {"backtest_results": {"message": "Backtest results are current (through Fri 16 Oct 2026)."},
                          "backtest_version": {"version_state": "CURRENT"},
-                         "chain": {"line": "After-close chain for Fri 16 Oct: 28 of 28 jobs succeeded."}}
+                         "chain": {"line": "After-close chain for Fri 16 Oct: 28 of 28 jobs succeeded.",
+                                   "ready_line": "Overnight: priority list unchanged (2 listed). Nothing waits for your approval."}}
         return None, None
 
     def start(self, argv):
@@ -258,6 +259,7 @@ def test_the_morning_start_brings_everything_up_and_waits_for_the_kite_login(mor
     assert text.index("every service is healthy") < text.index("NEXT: log in to Kite") < text.index("Kite connected")
     assert "http://127.0.0.1:4000/system#kite" in text and "contract facts: FRESH" in text
     assert "backtest results: Backtest results are current" in text and "last chain: After-close chain" in text
+    assert "Overnight: priority list unchanged (2 listed). Nothing waits for your approval." in host.lines   # T-3203
     # T-2123: each health poll reads both projects (the app and the collector's own), so the fake turns healthy a poll sooner
     assert host.clock == at(MON, 8, 0) + timedelta(seconds=15 * 3)                  # 1 health wait + 2 login waits
 
