@@ -8,22 +8,22 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `b35de495` | 10 Nov 14:53 IST | deploy/gate of b35de495, check passed |
-| broker | `b35de495` | 10 Nov 14:53 IST | deploy/gate of b35de495, check passed |
-| collector | `89e64232` | 8 Nov 10:55 IST | deploy collector 89e64232, check passed |
-| ideas | `b35de495` | 10 Nov 14:53 IST | deploy/gate of b35de495, check passed |
-| jobs | `b35de495` | 10 Nov 14:53 IST | deploy/gate of b35de495, check passed |
-| market-data | `b35de495` | 10 Nov 14:53 IST | deploy/gate of b35de495, check passed |
-| trades | `b35de495` | 10 Nov 14:53 IST | deploy/gate of b35de495, check passed |
-| web | `b35de495` | 10 Nov 14:53 IST | deploy/gate of b35de495, check passed |
+| ai | `08dec074` | 12 Nov 01:10 IST | deploy/gate of 08dec074, check passed |
+| broker | `08dec074` | 12 Nov 01:10 IST | deploy/gate of 08dec074, check passed |
+| collector | `08dec074` | 12 Nov 01:11 IST | deploy collector 08dec074 (record says deploying) |
+| ideas | `08dec074` | 12 Nov 01:10 IST | deploy/gate of 08dec074, check passed |
+| jobs | `08dec074` | 12 Nov 01:10 IST | deploy/gate of 08dec074, check passed |
+| market-data | `08dec074` | 12 Nov 01:10 IST | deploy/gate of 08dec074, check passed |
+| trades | `08dec074` | 12 Nov 01:10 IST | deploy/gate of 08dec074, check passed |
+| web | `08dec074` | 12 Nov 01:10 IST | deploy/gate of 08dec074, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 12 Nov 01:10 IST · `08dec074` · deployed, check passed · every service at 08dec074; no ticket names this commit
 - 10 Nov 14:53 IST · `b35de495` · deployed, check passed · every service at b35de495; no ticket names this commit
 - 10 Nov 13:15 IST · `e28716ba` · deployed, check passed · every service at e28716ba; no ticket names this commit
 - 10 Nov 09:51 IST · `47a16a26` · deployed, check passed · every service at 47a16a26; no ticket names this commit
 - 10 Nov 09:07 IST · `7df97ad0` · deployed, check passed · every service at 7df97ad0; no ticket names this commit
-- 10 Nov 08:33 IST · `0ecabe2d` · deployed, check passed · T-3285, T-3286, T-3287, T-3289
 <!-- status:live:end -->
 
 **Open P0/P1 tickets** (122):

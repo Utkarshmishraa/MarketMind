@@ -232,7 +232,9 @@ function DeployCollector([string]$sha) {
     Say "deploy collector $sha (project $($ProdEnv.name)-feed)"
     # owner, 12 Nov 2026 (release speed): the whole Run-Docker output in one log, as the app deploy keeps (T-2314), so the
     # collector's build and start times can be measured; the console keeps the short view
-    $rdLog = Join-Path $localData ("deploy-smokeun-docker-collector-{0}-{1}.log" -f $sha8, (Get-Date -Format 'yyyyMMddTHHmmss'))
+    $rdDir = Join-Path $localData 'deploy-smoke'
+    if (-not (Test-Path -LiteralPath $rdDir)) { New-Item -ItemType Directory -Force -Path $rdDir | Out-Null }
+    $rdLog = Join-Path $rdDir ("run-docker-collector-{0}-{1}.log" -f $sha8, (Get-Date -Format 'yyyyMMddTHHmmss'))
     & powershell.exe @a 2>&1 | ForEach-Object { "$_" } | Tee-Object -FilePath $rdLog | Where-Object { $_ -match 'Started|Healthy|Error|error:|refus|Could not|FAIL|T-2123|Exception|FAST' } | ForEach-Object { Write-Host "  $_" }
     $rd = $LASTEXITCODE
     if ($rd -ne 0) {
