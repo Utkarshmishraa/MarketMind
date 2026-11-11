@@ -21,7 +21,8 @@ import {ClosedFile, OpenFile} from './TradeFile';
 import Results from './Results';
 import Performance from './Performance';
 import {historyCards, journalCards, useTradesHistory} from './history/history-cards';
-import {useServedSchedule} from '@/hooks/query-core';
+import {useDataset, useServedSchedule} from '@/hooks/query-core';
+import {extraKpis} from './trades-extras';
 import TradebookImport from './TradebookImport';
 import PullbackRead from './PullbackRead';
 import EveningNotes from './EveningNotes';
@@ -70,16 +71,20 @@ export function HistoryViews({value, onChange}) {
 }
 
 export function TradesView({view, loading, error, now, selectedId, onSelect, onSync, syncing, syncMsg, onSetPlan, history = null, schedule = null,
-  tab = 'today', historyView = 'performance', onHistoryView = null}) {
+  tab = 'today', historyView = 'performance', onHistoryView = null, filter = 'all', onFilter = null, sortByRisk = false, riskDay = null}) {
   const all = selectable(view);
   const selected = all.find(s => s.row.id === selectedId) || all[0] || null;
-  const kpis = totalsKpis(view?.parts?.totals || null, {loading, builtAt: view?.builtAt || null});
+  const parts = view?.parts || {};
+  // owner 11 Nov 2026: the old Today strip's Won / lost, Given back, Rules broken and Room today beside the totals
+  const kpis = [...totalsKpis(parts.totals || null, {loading, builtAt: view?.builtAt || null}),
+    ...(tab === 'today' ? extraKpis({totals: parts.totals?.state === 'ok' ? parts.totals : null, notes: parts.notes,
+      open: rowsOf(parts.open), closed: rowsOf(parts.closed), riskDay, loading: !view && !error}) : [])];
   const label = tab === 'history' ? 'Trades · History' : view?.parts?.totals?.today?.is_today === false ? `Trades · ${view.parts.totals.today.label}` : 'Trades · Today';
   return <main className={styles.scope} data-testid="trades-page" data-tab={tab} data-view={tab === 'history' ? historyView : 'trade'}>
     <h1 className="ui-sr">{label}</h1>
     <PageLayout label={label} kpis={kpis} top={tab === 'history' ? <HistoryViews value={historyView} onChange={onHistoryView} /> : null}
       list={<TradesList view={view} error={error} now={now} selectedId={selected?.row.id || null} onSelect={onSelect}
-        onSync={onSync} syncing={syncing} syncMsg={syncMsg} tab={tab} />}
+        onSync={onSync} syncing={syncing} syncMsg={syncMsg} tab={tab} filter={filter} onFilter={onFilter} sortByRisk={sortByRisk} />}
       cards={view ? tradesCards({view, selected, now, onSetPlan, history, schedule, tab, historyView}) : error ? [{id: 'trade', title: 'Your trades', w: 2,
         body: <p className="ui-state" data-tone="act" data-testid="view-unreadable">Your trades could not be read: {error}</p>}] : undefined} />
   </main>;
@@ -96,6 +101,9 @@ function OwnerTrades() {
   const [selectedId, setSelectedId] = useState(null);
   const [syncMsg, setSyncMsg] = useState('');
   const [historyView, setHistoryView] = useState('performance');
+  const [filter, setFilter] = useState('all');   // the old list's red chips (Rule broken / No stop)
+  const sortByRisk = params?.get('sort') === 'risk';   // the header's open-risk link and the Desk's stop line
+  const riskDay = useDataset('riskDay')?.data ?? null;   // the header's shared read (no read of its own): Room today
   useEffect(() => { const id = params?.get('trade'); if (id) setSelectedId(id); }, [params]);   // ?trade=<id> opens that trade
   useEffect(() => {   // the Dashboard's evening recap link (EVENING_NOTES_HREF): History's journal view, at the evening notes
     if (tab === 'history' && window.location.hash === `#${EVENING_NOTES_ANCHOR}`) setHistoryView('journal');
@@ -103,6 +111,14 @@ function OwnerTrades() {
   useEffect(() => {
     if (view && window.location.hash === `#${EVENING_NOTES_ANCHOR}`) document.getElementById(EVENING_NOTES_ANCHOR)?.scrollIntoView?.();
   }, [Boolean(view), tab, historyView]);   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {   // the old page's F key: the selected trade's chart link (nothing is read here until it opens)
+    const onKey = e => {
+      if ((e.key !== 'f' && e.key !== 'F') || e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName || '')) return;
+      document.querySelector('[data-chart-link="true"]')?.click();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
   // on History a picked trade opens with its own facts on Today, where the trade file lives
   const select = id => (tab === 'history' ? router.push(`/personal-trades?trade=${encodeURIComponent(id)}`) : setSelectedId(id));
   async function onSync() {
@@ -111,7 +127,7 @@ function OwnerTrades() {
   }
   return <TradesView view={view} loading={loading} error={error} now={now} selectedId={selectedId} onSelect={select} tab={tab}
     onSync={onSync} syncing={syncing} syncMsg={syncMsg} onSetPlan={setPlan} history={tab === 'history' ? history : null} schedule={schedule}
-    historyView={historyView} onHistoryView={setHistoryView} />;
+    historyView={historyView} onHistoryView={setHistoryView} filter={filter} onFilter={setFilter} sortByRisk={sortByRisk} riskDay={riskDay} />;
 }
 
 export default function TradesPage() {

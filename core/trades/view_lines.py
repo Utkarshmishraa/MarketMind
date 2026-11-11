@@ -47,6 +47,28 @@ def keep(item: dict) -> dict | None:
     return None
 
 
+def day_notes(positions: dict) -> dict:
+    """Owner 11 Nov 2026 (the old Trades lines, restored): the day's advisory lines (give-back from today's best,
+    re-entry soon after a losing exit), the entries-today count against your advisory limit, what today's best has
+    given back, and the after-exit facts (your re-entry record on the same underlying after your last exit). The
+    tracker's day block (personal_views _keep_gains / entries_advisory); advisory only, never a block (D-006)."""
+    day = positions.get("day") if isinstance(positions.get("day"), dict) else {}
+    kept = day.get("kept_today") if isinstance(day.get("kept_today"), dict) else {}
+    entries = day.get("entries_advisory") if isinstance(day.get("entries_advisory"), dict) else {}
+    after = day.get("after_exit") if isinstance(day.get("after_exit"), dict) else None
+    record = (after or {}).get("record") if isinstance((after or {}).get("record"), dict) else None
+    return {"state": "ok",
+            "advisories": [a["text"] for a in day.get("keep_advisories") or [] if isinstance(a, dict) and a.get("text")],
+            "entries": entries.get("text") or entries.get("label"),
+            "given_back": _num(kept.get("given_back")) if kept.get("state") == "OK" else None,
+            "best": _num(kept.get("best")) if kept.get("state") == "OK" else None, "best_at": kept.get("best_at"),
+            "after_exit": None if not after else {
+                "name": after.get("name"), "underlying": after.get("underlying"), "exit_at": after.get("exit_at"),
+                "show_until": after.get("show_until"),
+                "reentries": (record or {}).get("reentries"), "won": (record or {}).get("won"), "net": _num((record or {}).get("net")),
+                "window_minutes": (record or {}).get("window_minutes"), "lookback_days": (record or {}).get("lookback_days")}}
+
+
 def latest_alert(item: dict) -> dict | None:
     """The newest alert recorded on this position (stop near or hit, plan exit, pullback read, ...), its time and words."""
     events = [e for e in item.get("events") or [] if isinstance(e, dict) and e.get("type") in ALERT_TYPES

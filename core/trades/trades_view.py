@@ -21,13 +21,13 @@ from typing import Any, Callable
 
 from fastapi import APIRouter, Query, Request, Response
 
-from trades import kite_check, view_parts, view_results
+from trades import kite_check, view_lines, view_parts, view_results
 from trades.personal_rules import advisory_limits
 from trades.wire import conditional_wire
 
 log = logging.getLogger(__name__)
 
-PARTS = ("open", "totals", "closed", "kite", "sync", "results")
+PARTS = ("open", "totals", "closed", "kite", "sync", "results", "notes")
 MIN_GAP_SECONDS = 1.0     # owner 8 Nov 2026: a rebuild at most once a second (price ticks)
 STALE_SECONDS = 60.0      # a served view older than this asks for a rebuild (still served at once)
 
@@ -74,6 +74,13 @@ class TradesView:
             except Exception as exc:  # noqa: BLE001 - this part says it could not be read; the others still show
                 log.warning("trades_view_part_failed part=open", exc_info=True)
                 new["open"] = new["sync"] = _unreadable("Your open positions", exc)
+            try:   # owner 11 Nov 2026: the day's advisory lines and after-exit record (the old Trades lines)
+                if positions is None:
+                    raise RuntimeError("positions not read")
+                new["notes"] = view_lines.day_notes(positions)
+            except Exception as exc:  # noqa: BLE001
+                log.warning("trades_view_part_failed part=notes", exc_info=True)
+                new["notes"] = _unreadable("Today's advisory lines", exc)
             try:
                 new["closed"] = {"state": "ok", "rows": self._closed(now)}
             except Exception as exc:  # noqa: BLE001

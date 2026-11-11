@@ -94,10 +94,11 @@ def test_row_words_label_numbers_one_status_word():
     assert o1["label"] == "Buy NIFTY NOV 25300 CE (SIMULATED)" and o1["status"] == "Ready"
     assert o1["numbers"] == [{"name": "Entry", "value": "120.50"}, {"name": "Stop", "value": "101.25"},
                              {"name": "T1", "value": "140.00"}, {"name": "Now", "value": "120.00"},
+                             {"name": "R:R", "value": "1.01"},   # owner 11 Nov: the old card's R:R is back
                              {"name": "OI", "value": "1,520 lots"},
                              {"name": "Spread", "value": "0.8%"}]
     assert o1["why"] == "Proven family · all checks pass"
-    assert [n["name"] for n in rows["idea:E1"]["numbers"]] == ["Entry", "Stop", "T1", "Now"]   # a stock: no OI / spread
+    assert [n["name"] for n in rows["idea:E1"]["numbers"]] == ["Entry", "Stop", "T1", "Now", "R:R"]   # a stock: no OI / spread
     assert rows["idea:W1"]["status"] == "Watch" and rows["idea:W1"]["why"] == "held backtest: waiting for the backtest"
     assert rows["position:P1"]["status"] == "At stop" and rows["position:P1"]["source"] == "PERSONAL"
     assert rows["alert:A3"]["status"] == "Seen"
