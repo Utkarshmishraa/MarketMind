@@ -33,7 +33,7 @@ OVERNIGHT_GAP_ENTRY = "overnight_gap_entry"   # exit_state: {price, at, label} o
 OVERNIGHT_GAP_BASIS = "OVERNIGHT_GAP_OPEN"    # the fill basis of such an entry (backtest and paper)
 OVERNIGHT_GAP_LABEL = "overnight gap entry"
 MULTI_DAY_HORIZONS = ("FLASH", "SHORT_TERM")
-# owner 12 Nov 2026 (config/ideas.yaml option_lane.exit_plan: close): exit_state, this idea is held to its entry
+# owner 12 Nov 2026 (the options lane exit plan "close" in config/ideas.yaml, read by the lane, not here): exit_state, this idea is held to its entry
 # session's F&O close (shared.session) instead of the plan exit; the stop and targets still apply
 HOLD_TO_CLOSE = "hold_to_close"
 # Used only when a caller's params lack the key: the conservative rule the user chose (T-053, 5 Oct 2026).
