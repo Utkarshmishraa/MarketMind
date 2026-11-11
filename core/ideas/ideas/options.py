@@ -139,6 +139,8 @@ def choose_contract_detailed(contracts: list[Contract], spot: float, side: str, 
     record: dict = {"rule": rule, "spot": spot, "side": side, "min_sessions_to_expiry": minimum, "chosen": None,
                     "rejected": [], "why": None}
     eligible = session_eligible(contracts, side, session, minimum)
+    gone = sorted({c.expiry for c in contracts if c.option_type == side and c.expiry < session})
+    record["rejected"] += [{"expiry": e.isoformat(), "why": "expired"} for e in gone[-ALTERNATIVES_SHOWN:]]
     near = sorted({c.expiry for c in contracts if c.option_type == side and c.expiry >= session} - {c.expiry for c in eligible})
     record["rejected"] += [{"expiry": e.isoformat(), "why": f"fewer than {minimum} NSE sessions to expiry"} for e in near]
     expiries = sorted({c.expiry for c in eligible})
