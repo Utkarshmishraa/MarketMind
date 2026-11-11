@@ -9429,6 +9429,8 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/collector/health.py, class: OPERATIONS, names: ["CAPTURE_DOWN_GRACE_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: core/collector/loop_lag.py, class: OPERATIONS, names: ["LIMIT_MS", "SAMPLE_S", "WINDOW_S"],
+     reason: "T-2992 event-loop lag gauge: probe interval, p95 window and an UNCALIBRATED report limit; observe-only, no trading value"}
   - {file: core/collector/instruments.py, name: KITE_CONNECTIONS_PER_KEY, class: MARKET_FACT, value: 3, status: VALIDATED,
      meaning: "Kite WebSocket connections per API key (MVP-004 capture plan)",
      evidence: [{"url": "https://kite.trade/docs/connect/v3/websocket/", "title": "Kite Connect v3 WebSocket streaming: Single API key can have upto 3 websocket connections", "retrieved": "2026-11-11"}]}
