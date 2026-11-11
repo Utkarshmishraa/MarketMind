@@ -679,20 +679,20 @@ class stop_on_term:
         return False
 
 
-ORPHAN_CHECK_SECONDS = 2.0
-
-
-def _exit_when_orphaned(started_by: int, every_s: float = ORPHAN_CHECK_SECONDS) -> None:
-    """A daemon thread: when the process that started this worker is gone (this worker was re-parented), end at once
-    instead of finishing a unit nobody will read. Not the kernel's parent-death signal: that fires when the starting
-    *thread* ends, and the Pool starts replacement workers from a helper thread."""
+def _exit_when_orphaned() -> None:
+    """A daemon thread that waits on the parent's sentinel (multiprocessing.parent_process: ready when the process that
+    started this worker ends) and then ends this worker at once instead of finishing a unit nobody will read. Not the
+    kernel's parent-death signal: that fires when the starting *thread* ends, and the Pool starts replacement workers
+    from a helper thread."""
+    import multiprocessing
     import threading
+    parent = multiprocessing.parent_process()
+    if parent is None:
+        return
 
     def watch() -> None:
-        while True:
-            clock.sleep(every_s)
-            if os.getppid() != started_by:
-                os._exit(143)
+        parent.join()
+        os._exit(143)
     threading.Thread(target=watch, name="orphan-watch", daemon=True).start()
 
 
@@ -712,5 +712,5 @@ def _init_pool_worker(parent: int, config: dict, root: str, store: dict | None, 
         sig = getattr(signal, name, None)
         if sig is not None:
             signal.signal(sig, handler)
-    _exit_when_orphaned(os.getppid())
+    _exit_when_orphaned()
     init_worker(config, root, store, full)

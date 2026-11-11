@@ -100,6 +100,14 @@ def test_a_sigterm_to_one_worker_stops_the_run_instead_of_a_respawned_pool_waiti
     assert wait_gone(pids, 10) == []
 
 
+def test_workers_of_a_killed_parent_stop_instead_of_running_on_as_orphans(tmp_path):
+    proc = start(tmp_path, seconds=60, units=6)
+    pids = workers(tmp_path, 2)
+    os.kill(proc.pid, signal.SIGKILL)   # kill -9: no handler runs in the parent
+    proc.wait(timeout=15)
+    assert wait_gone(pids, 10) == []
+
+
 def test_a_finished_run_ends_cleanly_with_every_unit_in_order(tmp_path):
     proc = start(tmp_path, seconds=0.05, units=8)
     code = finish(proc, 60)
