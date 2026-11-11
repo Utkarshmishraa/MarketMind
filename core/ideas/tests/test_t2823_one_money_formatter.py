@@ -13,9 +13,8 @@ IDEAS = Path(__file__).resolve().parents[1]
 CORE = IDEAS.parent
 SCOPE = (IDEAS, CORE / "trades", CORE / "market_data", CORE / "backtest/core/cli.py",
          CORE / "backtest/tools/forward_paper_trial.py", CORE / "collector")
-# The collector deploys only off-market on its own lane: its texts move on the collector ticket. Only shrinks.
-PENDING = {"collector/validation.py:454", "collector/validation.py:456", "collector/validation.py:460",
-           "collector/variants.py:425", "collector/variants.py:426", "collector/variants.py:427"}
+# Only shrinks.
+PENDING: set = set()   # T-2979: the collector lines use shared.contracts.money too
 PATTERN = re.compile(r"""f?["'][^"'\n]*\bRs [0{]""")
 
 

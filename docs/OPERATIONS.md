@@ -83,7 +83,7 @@ describe the retired WSL layout and are kept as history until each section is re
 - **The collector rests first (T-2344).** The collector does not wait for the whole chain (backtests until ~18:30-19:00):
   on today's verified trading day after the close, once its own end of day is done (the day's tick tape compacted:
   the spool `.compacted` marker) and every `collector: true` job of `core/config/batches.yaml` succeeded
-  (signal_outcomes, live_reconcile, kite_archive: the jobs that read its signals, live bars and tick tape), the
+  (live_reconcile, kite_archive: the jobs that read its live bars and tick tape), the
   watchdog runs `scripts\mm.ps1 rest-collector <session>` once: only the collector's project stops
   (`Run-Docker.ps1 -Action feed-down`, the same command the full rest runs first); the app stack keeps running and
   rests after the chain. Never in the change freeze (no override), never during a deploy, never after `mm start`;
@@ -761,15 +761,11 @@ GET /api/ideas/risk-budget shows `one_r`, `daily_budget_rupees`, `equity`, `equi
 
 ## T-300 signal engine shadow outcomes (observe-only evidence)
 
-After the close, `python -m collector.outcomes [--date YYYY-MM-DD]` (run from `core/` with the MIA venv; default is the
-last session that has OBSERVED engine signals) walks the stored 1-minute bars of the underlying after each observed signal
-and records, in the engine's own `state/engine.sqlite3` table `signal_outcomes`: first of stop / 1R / 1.5R / 14:30 time exit
-(stop wins a same-bar tie), MAE and MFE in R, minutes to the event, direction-aware (CE long, PE short). Idempotent: a
-COMPLETE row is never rewritten, NO_DATA / OPEN rows are re-evaluated on the next run, nothing is deleted. It reads Parquet
-bars and writes only that table; it never calls Kite or any order API. Exit 0 also when there is nothing to do, 2 when
-pyarrow is missing.
-
-The after-close chain runs it (`signal_outcomes`, core/config/batches.yaml); nothing to run by hand.
+The ideas service's outcome worker (`ideas.observed_signals`, table `observed_signal_outcomes`) walks the 1-minute bars of
+the underlying after each OBSERVED engine signal: first of stop / 1R / 1.5R / time exit (stop wins a same-bar tie), MAE and
+MFE in R, direction-aware (CE long, PE short); final rows never change. T-2989 (12 Nov 2026) deleted the collector's second
+copy (`collector.outcomes`, table `signal_outcomes`, after-close job `signal_outcomes`), which nothing read; an old
+`engine.sqlite3` keeps its table untouched.
 
 ## Disk space and AIAD restarts (T-285, T-291)
 
@@ -1062,7 +1058,7 @@ container. Check: `docker inspect marketmind-prod-web --format '{{range .Config.
 
 ## Targets: the shadow study vs the paper ideas (T-448)
 
-- `collector.outcomes` scores the signal engine's OBSERVED signals on the underlying at fixed `TARGETS_R = (1.0, 1.5)`
+- `ideas.observed_signals` (T-2989: the one outcome engine) scores the signal engine's OBSERVED signals on the underlying at fixed `TARGETS_R = (1.0, 1.5)`
   (the first two of `ideas.yaml options.targets_r: [1.0, 1.5, 2.33]`), with no premium and no costs (shadow evidence).
 - Paper ideas and picks show their own T1-T3 from `ideas.yaml` / `picks.yaml`; the two are not the same measurement.
 - Expected alert load: the alert budget in `alerts.yaml` (tiers, dedupe 300 s) was measured at most 5 interrupting alerts an

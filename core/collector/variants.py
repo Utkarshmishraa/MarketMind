@@ -39,6 +39,8 @@ import option_charges
 
 import yaml
 
+from shared.contracts.money import rupees   # T-2979: the one server money formatter (was 'Rs' text here)
+
 from . import bars as bars_mod
 from . import scanner as scanner_mod
 from .bars import to_ist
@@ -422,9 +424,9 @@ def build_report(*, vcfg: dict, variants: Sequence[tuple], cells: dict, adj: dic
     w("- **Selection:** " + "; ".join(f"`{k}` = {v}" for k, v in vcfg["selection"].items()) + f"; each is evaluated under `{'`, `'.join(vcfg['selection_exits'])}`. "
       "India VIX / volatility regime: " + ("not tested - no VIX series in the cached history (no proxy invented)." if vcfg.get("vix_regime") == "unavailable" else "see config."))
     w(f"- **Costs (underlying), `costs.yaml` `equity_intraday` as_of `{costs_cfg.get('as_of')}`, hash `{costs_sha}`:** brokerage "
-      f"{eq['brokerage']['pct_per_order']}% per order capped at Rs {eq['brokerage']['cap_rupees_per_order']}, STT {eq['stt_sell_pct']}% sell, "
-      f"exchange {eq['nse_txn_pct']}%, SEBI Rs {eq['sebi_rupees_per_crore']}/crore, stamp {eq['stamp_buy_pct']}% buy, GST {eq['gst_pct']}%, slippage "
-      f"{eq['slippage_pct_per_side']}% per side (UNCALIBRATED; the equity tariff was recalled, not re-fetched). Units = floor(Rs {notional:,.0f} / entry); "
+      f"{eq['brokerage']['pct_per_order']}% per order capped at {rupees(eq['brokerage']['cap_rupees_per_order'])}, STT {eq['stt_sell_pct']}% sell, "
+      f"exchange {eq['nse_txn_pct']}%, SEBI {rupees(eq['sebi_rupees_per_crore'])}/crore, stamp {eq['stamp_buy_pct']}% buy, GST {eq['gst_pct']}%, slippage "
+      f"{eq['slippage_pct_per_side']}% per side (UNCALIBRATED; the equity tariff was recalled, not re-fetched). Units = floor({rupees(notional)} / entry); "
       "cost in R = cost / (units x R). A partial exit is costed as two round trips.")
     w(f"- **Split:** development {len(dev)} sessions ({dev[0] if dev else 'n/a'} to {dev[-1] if dev else 'n/a'}); held out {len(hold)} sessions "
       f"({hold[0] if hold else 'n/a'} to {hold[-1] if hold else 'n/a'}); calibration sessions {', '.join(calibration) or 'none'} can never be held out; held-out = the last N sessions strictly after every calibration and development session (T-346), so the ranges never overlap. "

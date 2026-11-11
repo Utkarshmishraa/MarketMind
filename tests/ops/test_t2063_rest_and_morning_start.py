@@ -310,7 +310,7 @@ def test_a_missing_ollama_never_stops_the_morning_start(morning, monkeypatch):
 
 # ── T-2344: the collector rests right after its own after-close work, not after the whole chain ───────────────────
 
-COLLECTOR_JOBS = ("signal_outcomes", "live_reconcile", "kite_archive")
+COLLECTOR_JOBS = ("live_reconcile", "kite_archive")   # T-2989: signal_outcomes retired
 
 
 def _jobs_state(session: str, **status) -> dict:
@@ -333,7 +333,7 @@ def test_the_collector_jobs_are_the_ones_batches_yaml_flags_and_the_scheduler_pa
     sys.modules.pop("jobs.jobs", None)
     from jobs.jobs import parse_config
     assert tuple(j.name for j in parse_config(raw).jobs if j.collector) == COLLECTOR_JOBS
-    for job in raw["jobs"]:   # each reads the collector's data of the session: signals + bars, live bars, the tick tape
+    for job in raw["jobs"]:   # each reads the collector's data of the session: live bars, the tick tape
         if job["name"] in COLLECTOR_JOBS:
             assert "{session}" in " ".join(job["args"]), job["name"]
 
@@ -351,7 +351,7 @@ def test_the_end_of_day_mark_is_the_collectors_own_compaction_marker_on_the_shar
 
 
 @pytest.mark.parametrize("jobs_state,compacted,why", [
-    ({}, True, "signal_outcomes (not run)"),                                         # the chain has not reached them
+    ({}, True, "live_reconcile (not run)"),                                          # the chain has not reached them
     (_jobs_state("2026-10-16", kite_archive="RUNNING"), True, "kite_archive (running)"),
     (_jobs_state("2026-10-16", live_reconcile="FAILED"), True, "live_reconcile (failed)"),
     (_jobs_state("2026-10-15"), True, "not yet succeeded"),                           # yesterday's results only

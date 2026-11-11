@@ -340,7 +340,14 @@ class InsightData:
 
     async def _build_indices(self) -> dict:
         names = {cfg["zerodha_symbol"]: (sym, cfg.get("display_name", sym)) for sym, cfg in self.symbols.items()}
-        quotes = await self.kite.quote(list(names) + [VIX] + self.constituents)
+        # T-3067 (6 Nov: NSE:NIFTY 50 + 54 names went through a Kite REST quote every 11-15 s): stream first, the /quotes
+        # way (T-1148); only the names the stream does not answer go to the one Kite REST read, fresh as before
+        wanted = list(names) + [VIX] + self.constituents
+        streaming = self.engine_ticks is not None and time.monotonic() >= self._engine_down_until
+        quotes = await self._stream_quotes(wanted) if streaming else {}   # no engine: not even the NSE dump is read
+        rest = [n for n in wanted if n not in quotes]
+        if rest:
+            quotes.update(await self.kite.quote(rest))
         rows = []
         now = datetime.now(IST)
         for inst, (sym, display) in names.items():
@@ -964,15 +971,9 @@ class InsightData:
             self._nse_index, self._nse_index_src = index, rows
         return {n: self._nse_index[n] for n in names if n in self._nse_index}
 
-    async def quotes(self, names: list[str], wait: float | None = None) -> dict:
-        """T-1148 (owner 24 Oct: "lets get data from stream as that's more reliable and fast"): the /quotes batch for NSE
-        stocks and indices. Every instrument the engine stream answers (stream_quote LIVE, or QUIET: connected, held, no
-        update since, labelled "last trade HH:MM") is answered from its packet with NO Kite call; the read also leases
-        it on the stream (tier V), so the next read of an instrument outside the universe is answered by the stream too.
-        Only the rest go to Kite REST, as ONE background refresh (_rest_quotes): a reader is answered at once from the
-        last REST body (its own timestamp; readers judge its age) and waits (at most ``wait`` / OPTION_QUOTE_WAIT
-        seconds) only for an instrument it has nothing for yet. Returns {"quotes", "feeds", "pending"}."""
-        wanted = list(dict.fromkeys(names))
+    async def _stream_quotes(self, wanted: list[str]) -> dict[str, dict]:
+        """T-1148 / T-3067: {name: Kite-/quote-shaped body} of every name the engine stream answers (stream_quote LIVE or
+        QUIET), one engine read that also leases them on the stream (tier V); {} when the stream answers none."""
         tokens = await self._nse_tokens(wanted)
         view = await self._stream_view(sorted(set(tokens.values())), "V") if tokens else None
         now = datetime.now(IST)
@@ -983,6 +984,18 @@ class InsightData:
             if kind is not None:
                 quotes[name] = equity_quote(view["ticks"][str(tok)], kind, now)
                 self.quote_counts["stream_live" if kind == stream_quote.LIVE else "stream_quiet"] += 1
+        return quotes
+
+    async def quotes(self, names: list[str], wait: float | None = None) -> dict:
+        """T-1148 (owner 24 Oct: "lets get data from stream as that's more reliable and fast"): the /quotes batch for NSE
+        stocks and indices. Every instrument the engine stream answers (stream_quote LIVE, or QUIET: connected, held, no
+        update since, labelled "last trade HH:MM") is answered from its packet with NO Kite call; the read also leases
+        it on the stream (tier V), so the next read of an instrument outside the universe is answered by the stream too.
+        Only the rest go to Kite REST, as ONE background refresh (_rest_quotes): a reader is answered at once from the
+        last REST body (its own timestamp; readers judge its age) and waits (at most ``wait`` / OPTION_QUOTE_WAIT
+        seconds) only for an instrument it has nothing for yet. Returns {"quotes", "feeds", "pending"}."""
+        wanted = list(dict.fromkeys(names))
+        quotes = await self._stream_quotes(wanted)
         rest = [n for n in wanted if n not in quotes]
         pending: list[str] = []
         missing: list[str] = []

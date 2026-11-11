@@ -35,10 +35,9 @@ def test_cost_in_r_is_positive_and_scales_inversely_with_r():
     assert short > 0 and v.cost_in_r(1e9, 5.0, 1.0, "CE", BLOCK, 100000.0)[2] == 1      # at least one unit
 
 
-def test_bs_matches_orchestrator_and_has_sane_limits():
-    from ideas.ideas import options as opt
-    for side in ("CE", "PE"):
-        assert v.bs_price(100, 102, 0.05, 0.3, 0.065, side) == pytest.approx(opt.bs_price(100, 102, 0.05, 0.3, 0.065, side))
+def test_bs_is_the_shared_option_facts_copy_and_has_sane_limits():
+    from shared.contracts import option_facts
+    assert v.bs_price is option_facts.bs_price          # T-2979: no mirror copy in the collector
     assert v.bs_price(110, 100, 0, 0.3, 0.06, "CE") == 10 and v.bs_price(110, 100, 0, 0.3, 0.06, "PE") == 0
 
 

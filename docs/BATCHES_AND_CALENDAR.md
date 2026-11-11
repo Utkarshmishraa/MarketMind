@@ -101,7 +101,6 @@ Configured jobs (the close is `market_close_ist` in batches.yaml settings; gener
 | `replay_catalogue` | `backtest.tools.catalogue` | close + 30 min | trading days | latest | 10 min | market-data |
 | `market_events` | `market_events.cli` | close + 30 min | trading days | latest | 10 min | decisions |
 | `insight_archive` | `market_data.archive` | close + 30 min | trading days | latest | 30 min | - |
-| `signal_outcomes` | `collector.outcomes` | close + 30 min | trading days | each | 15 min | - |
 | `minute_history` | `backtest.tools.fetch_minute_history` | close + 30 min | trading days | each | 90 min | market-data |
 | `session_options` | `backtest.tools.fetch_session_options` | close + 30 min | trading days | each | 60 min | - |
 | `traded_contracts` | `backtest.tools.fetch_traded_contracts` | close + 30 min | trading days | each | 30 min | - |

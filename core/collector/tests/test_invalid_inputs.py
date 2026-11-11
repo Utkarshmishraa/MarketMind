@@ -1,30 +1,25 @@
-"""T-375 (audit N-004): malformed numbers for collector rules and outcomes.
+"""T-375 (audit N-004): malformed numbers for collector rules.
 
-Rule: a malformed or unknown input may make the decision unknown or raise a clear error. It may never make a trigger fire
-(rules) or produce a scored R result (outcomes). Expected outcomes follow the fail-closed rule written in rules.py
-("any unavailable input yields Condition.ok None: counts as NOT satisfied") and in outcomes.py ("a signal with a
-zero/wrong-side risk is recorded INVALID_RISK, never scored"), not the code's branches. Simulated bars only.
+Rule: a malformed or unknown input may make the decision unknown or raise a clear error. It may never make a trigger fire.
+Expected outcomes follow the fail-closed rule written in rules.py ("any unavailable input yields Condition.ok None: counts
+as NOT satisfied"), not the code's branches. Simulated bars only. T-2989: the outcome cases moved with the one outcome
+engine to core/ideas/tests/test_t2989_one_outcome_engine.py.
 """
 from __future__ import annotations
 
-import math
 from dataclasses import replace
-from datetime import datetime, timedelta
+from datetime import datetime
 
 import pytest
 
-from collector import outcomes
-from collector.bars import IST
 from collector.rules import evaluate
-from collector.types import Bar, SymbolState
+from collector.types import SymbolState
 
 from .b_fixtures import at, build_ctx, make_cfg, setup_specs
 
 NAN, INF = float("nan"), float("inf")
 R = make_cfg().rules
 TS = at(10, 20)
-DAY_ENTRY = datetime(2026, 10, 6, 10, 0, tzinfo=IST)
-DAY_EXIT = datetime(2026, 10, 6, 14, 30, tzinfo=IST)
 
 UNKNOWN = [None, NAN, "10", [], {}]                 # an unknown / non-numeric reading must never satisfy a condition
 UNKNOWN_IDS = ["None", "nan", "str", "list", "dict"]
@@ -117,79 +112,3 @@ def test_rules_unknown_side_never_triggers_as_a_ce(side):
     except Exception:    # noqa: BLE001
         return
     assert result.trigger_ok is False
-
-
-# ═════════════════════════════════════════════════ outcomes ══════════════════════════════════════════════════════════
-
-def mk(offset, o, h, l, c, v=10):
-    return Bar("NIFTY 50", "1m", DAY_ENTRY + timedelta(minutes=offset), o, h, l, c, v, "TICKS", 3)
-
-
-def walk_bars(n=270, price=100.0):
-    return [mk(i, price, price + 0.1, price - 0.1, price) for i in range(n)]
-
-
-def scored(result) -> bool:
-    """True when the result carries an R-multiple a reader could act on."""
-    return result["status"] in ("COMPLETE", "OPEN") and any(result.get(k) is not None for k in ("r_at_1r", "r_at_1_5r", "mae_r", "mfe_r"))
-
-
-def finite_or_none(result) -> bool:
-    return all(v is None or isinstance(v, (str, bool)) or (isinstance(v, (int, float)) and math.isfinite(v)) for v in result.values())
-
-
-def test_outcomes_control_clean_walk_scores():
-    r = outcomes.evaluate("CE", 100.0, 99.0, DAY_ENTRY, walk_bars(), DAY_EXIT)
-    assert r["status"] == "COMPLETE" and finite_or_none(r)
-
-
-def _loss_side_finite(side, field, value) -> bool:
-    """A finite stop/entry of -1 or 0 on the loss side can be a coherent (if silly) risk of ~100 points: only INF
-    must be refused there, so that case is not a malformed input."""
-    return (isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) and value in (-1, 0)
-            and ((side == "CE" and field == "stop") or (side == "PE" and field == "entry")))
-
-
-@pytest.mark.parametrize(("side", "field", "value"), cases(
-    named(["CE", "PE"]), named(["entry", "stop"]), named(ALL_BAD, ALL_IDS), drop=_loss_side_finite))
-def test_outcomes_bad_entry_or_stop_is_invalid_risk_or_raises(side, field, value):
-    entry, stop = (100.0, 99.0) if side == "CE" else (100.0, 101.0)
-    if field == "entry":
-        entry = value
-    else:
-        stop = value
-    try:
-        r = outcomes.evaluate(side, entry, stop, DAY_ENTRY, walk_bars(), DAY_EXIT)
-    except Exception:    # noqa: BLE001
-        return
-    assert r["status"] == "INVALID_RISK" and not scored(r), (side, field, value, r["status"])
-
-
-@pytest.mark.parametrize("side", [None, "ce", "BUY", "", 1])
-def test_outcomes_unknown_side_is_invalid_risk_never_scored(side):
-    try:
-        r = outcomes.evaluate(side, 100.0, 99.0, DAY_ENTRY, walk_bars(), DAY_EXIT)
-    except Exception:    # noqa: BLE001
-        return
-    assert r["status"] == "INVALID_RISK" and not scored(r)
-
-
-@pytest.mark.parametrize("value", ALL_BAD, ids=ALL_IDS)
-@pytest.mark.parametrize("field", ["o", "h", "l", "c"])
-def test_outcomes_bad_bar_value_never_yields_a_non_finite_result(field, value):
-    bars = walk_bars()
-    bars[5] = replace(bars[5], **{field: value})
-    try:
-        r = outcomes.evaluate("CE", 100.0, 99.0, DAY_ENTRY, bars, DAY_EXIT)
-    except Exception:    # noqa: BLE001
-        return
-    assert finite_or_none(r), (field, value, {k: v for k, v in r.items() if isinstance(v, float) and not math.isfinite(v)})
-
-
-@pytest.mark.parametrize("value", [None, NAN, "14:30", 0])
-def test_outcomes_bad_exit_time_raises_or_scores_nothing(value):
-    try:
-        r = outcomes.evaluate("CE", 100.0, 99.0, DAY_ENTRY, walk_bars(), value)
-    except Exception:    # noqa: BLE001
-        return
-    assert not scored(r)

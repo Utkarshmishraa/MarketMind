@@ -195,20 +195,6 @@ jobs:
     kite_heavy: true                          # T-374 (M-007): Kite-built snapshots; deferred inside the live window
     critical: true                            # T-2098: the night rest waits for its SUCCESS
 
-  - name: signal_outcomes
-    # T-441 (audit L-MED, T-300): shadow outcomes of the signal engine's OBSERVED signals (stop / 1R / 1.5R / time
-    # exit on the underlying's stored 1-minute bars) into engine.sqlite3 `signal_outcomes`. Never scheduled before,
-    # so the 7 and 8 Oct session reports said the table did not exist. Local data only, no Kite call.
-    module: collector.outcomes
-    args: ["--date", "{session}"]
-    schedule: {after_close_minutes: 30}      # T-2063: the chain start (16:00 IST); runs in chain order
-    trading_days_only: true
-    catch_up: each
-    timeout_seconds: 900
-    max_retries: 1
-    kite_heavy: false
-    collector: true                           # T-2344: reads the collector's observed signals and 1-minute bars
-
   - name: minute_history
     # Kite 1-minute archive for the F&O universe + sector indices (resumable, merges with stored files).
     module: backtest.tools.fetch_minute_history

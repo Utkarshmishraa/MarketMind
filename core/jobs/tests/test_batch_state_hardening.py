@@ -47,17 +47,6 @@ def test_runner_survives_a_corrupt_state_file(tmp_path):
     assert list(tmp_path.glob("state.json.corrupt-*"))
 
 
-def test_signal_outcomes_is_scheduled_after_the_close_and_planned():
-    shipped = load_settings()
-    outcomes = next(j for j in shipped.jobs if j.name == "signal_outcomes")
-    assert outcomes.module == "collector.outcomes" and not outcomes.kite_heavy
-    assert outcomes.argv(date(2026, 10, 9)) == ["--date", "2026-10-09"]
-    names = [j.name for j in shipped.jobs]
-    assert names.index("signal_outcomes") < names.index("minute_history")
-    code, _, planned = runner(shipped, Exec(), at(date(2026, 10, 9), "17:00")).run(dry_run=True)
-    assert ("signal_outcomes", "2026-10-09") in planned
-
-
 def test_read_only_status_does_not_move_a_corrupt_state(tmp_path):
     s = settings_for(tmp_path, [job(catch_up="each")])
     (tmp_path / "state.json").write_text("{broken", encoding="utf-8")

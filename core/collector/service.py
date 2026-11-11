@@ -30,6 +30,7 @@ import shared.data_dirs   # T-2519: the one list of the data folders
 
 from .config import MIA_ROOT, Config, ConfigError, load_config
 from .guard import apply_cpu_guard, gpu_evidence
+from .loop_lag import LoopLag
 from .health import build_health, capture_state, count_signals, disabled_config_health, disk_free_mb, readiness
 from .types import Bar, MarketContext, Signal, SymbolState
 from .telemetry import emitter
@@ -202,6 +203,9 @@ class Engine:
         self.warmup = {"state": "idle", "done": 0, "total": 0, "rest_calls": 0, "failed": 0}
         self.skews: deque = deque(maxlen=SKEW_SAMPLES)
         self.tasks: list[asyncio.Task] = []
+        # T-2992: event-loop lag, sampled in session; observe-only (health block + one event per window over the limit)
+        self.loop_lag = LoopLag(active=lambda: session_open(self.now(), self.calendar),
+                                on_high=lambda summary: emit("collector_loop_lag_high", **summary))
         self.delivery_tasks: set = set()
         self.session_day: date | None = None
         self.eod_done: date | None = None
@@ -409,6 +413,7 @@ class Engine:
         never the bar path); the session, tick and lease loops only when the engine is not disabled."""
         if self.collector is not None:
             self.tasks.append(asyncio.create_task(self._collector_task(), name="collector"))
+            self.tasks.append(asyncio.create_task(self.loop_lag.run(), name="loop_lag"))   # T-2992
         if self.disabled:
             return
         self.tasks += [asyncio.create_task(self._session_loop(), name="session"),
@@ -1437,6 +1442,7 @@ class Engine:
         # review 26 Oct #2: consumer bugs are counted here; they never reach the WebSocket
         out["consumer_errors"] = {"ticks": self.collector.consumer_errors if self.collector else 0,
                                   "tick_loop": self.tick_loop_errors}
+        out["loop_lag"] = self.loop_lag.summary()                                                # T-2992
         out["capture"] = capture_state(self.cfg, in_session, stats)
         out["readiness"] = readiness(stats, out["capture"])   # Kite auth / ticks flowing, apart from /health/live
         return out
