@@ -1,6 +1,6 @@
 """T-2144 (owner 29 Oct 2026: retire the old NIFTY decision engine): the one producer of the NIFTY market context.
 
-The context card (GET /api/ideas/nifty-context), the desk watch NIFTY bias, the paper replay labels, the live
+The desk watch NIFTY bias, the paper replay labels, the live
 regime snapshot the ideas engine stamps on its evidence (idea_store.regime_source) and GET /api/ideas/market/regime
 read what this module records. It replaces the retired decision engine's cycle (provider refresh, direction, forecast,
 index risk engine, breadth fan-out) with the reads the system already owns:

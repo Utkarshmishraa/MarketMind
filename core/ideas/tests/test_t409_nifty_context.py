@@ -1,8 +1,7 @@
 """T-409 (user decisions 8 Oct 2026): U1 NIFTY market-context card, U2 single live source (Kite) with integrity checks,
-B3 ATR-level pricing defect, U3 pre-weekend/holiday notice, U5 no NIFTY alert path. SIMULATED values only."""
+B3 ATR-level pricing defect, U5 no NIFTY alert path (T-3266 deleted the U3 notice with the nifty-context read). SIMULATED values only."""
 from __future__ import annotations
 
-from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 from types import SimpleNamespace
 
@@ -17,7 +16,6 @@ from shared.contracts.option_facts import implied_vol
 from ideas.ideas.params import load_params
 from ideas.ideas.option_levels import atr_levels
 from ideas.ideas.options import round_premium
-from ideas.tests.test_runtime import make_settings
 
 IST = timezone(timedelta(hours=5, minutes=30))
 UTC = timezone.utc
@@ -146,41 +144,3 @@ def test_context_labels_agree_disagree_and_fail_closed():
     assert nc.label(_ctx("BULLISH", status="FAIL"), _idea("CE"), stale=False)["agreement"] == "UNAVAILABLE"
     assert nc.label(_ctx("NEUTRAL"), _idea("CE"), stale=False)["agreement"] == "UNAVAILABLE"
     assert nc.label(_ctx("BULLISH"), _idea("CE"), stale=True)["agreement"] == "UNAVAILABLE"
-
-
-def test_open_staged_nifty_selects_today_and_carried_active_only():
-    today = date(2026, 10, 9)
-    ideas = [_idea("CE", "ACTIVE", "2026-10-09"), _idea("PE", "CLOSED", "2026-10-09"),
-             _idea("PE", "ACTIVE", "2026-10-08"), _idea("CE", "PENDING", "2026-10-07"),
-             {**_idea("CE"), "symbol": "RELIANCE", "contract": {"option_type": "CE", "underlying": "RELIANCE"}},
-             _idea("CE", family="FLASH")]
-    picked = nc.open_staged_nifty(ideas, today)
-    assert [(i["contract"]["option_type"], i["status"], i["opened_session"]) for i in picked] == [
-        ("CE", "ACTIVE", "2026-10-09"), ("PE", "ACTIVE", "2026-10-08")]
-
-
-def test_pre_weekend_and_pre_holiday_notice_from_1515_only():
-    fri_1520 = datetime(2026, 10, 9, 15, 20, tzinfo=IST)
-    notice = nc.pre_break_notice(fri_1520, 1)
-    assert notice["kind"] == "PRE_WEEKEND" and "plan says exit before the weekend" in notice["text"]
-    assert "Nothing is closed automatically" in notice["text"] and "reported separately" in notice["text"]
-    assert nc.pre_break_notice(datetime(2026, 10, 9, 15, 0, tzinfo=IST), 1) is None       # before 15:15
-    assert nc.pre_break_notice(fri_1520, 0) is None                                         # no open idea
-    assert nc.pre_break_notice(datetime(2026, 10, 8, 15, 20, tzinfo=IST), 1) is None       # Thursday: Friday trades
-    # 2026-10-20 is an NSE holiday (config/market_calendar.json): Monday 19 Oct is the last trading day before it
-    holiday = nc.pre_break_notice(datetime(2026, 10, 19, 15, 16, tzinfo=IST), 2)
-    assert holiday["kind"] == "PRE_HOLIDAY" and "before the holiday" in holiday["text"]
-
-
-def test_assemble_labels_ideas_and_marks_insight_kite_derived():
-    now = datetime(2026, 10, 9, 15, 20, tzinfo=IST).astimezone(UTC)
-    insight = {"available": True, "source": "KITE_LIVE", "walls": {"support": {"strike": 25000},
-               "resistance": {"strike": 25200}}, "pcr": {"value": 1.1}, "max_pain": {"strike": 25100}}
-    out = nc.assemble(_ctx("BULLISH", as_of=now - timedelta(seconds=20)), [_idea("CE", session="2026-10-09")],
-                      insight, now, stale_after_seconds=60)
-    assert out["staged_nifty_ideas"][0]["context"]["agreement"] == "AGREES"
-    assert out["insight"]["source_label"].startswith("Insight (computed from Kite")
-    assert out["insight"]["oi_support"] == {"strike": 25000} and out["insight"]["max_pain"] == {"strike": 25100}
-    assert out["pre_break_notice"]["kind"] == "PRE_WEEKEND"
-    assert "never approves" in out["label_note"]
-

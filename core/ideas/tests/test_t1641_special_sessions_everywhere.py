@@ -106,14 +106,6 @@ def test_premarket_friday_flags_a_monday_holiday():
     assert block["holiday_adjacent"] == ["Monday is an exchange holiday"]
 
 
-def test_pre_break_notice_fixed_clock():
-    from ideas import nifty_context
-
-    assert nifty_context.pre_break_notice(at(FRI, 15, 20), 1)["kind"] == "PRE_WEEKEND"
-    assert nifty_context.pre_break_notice(at(MUHURAT, 15, 20), 1) is None             # Mon 9 Nov is a session
-    assert nifty_context.pre_break_notice(at(MON, 15, 20), 1)["kind"] == "PRE_HOLIDAY"
-
-
 @pytest.mark.parametrize("now,state", [
     (at(SAT, 10, 0), "WEEKEND CLOSED"), (at(MUHURAT, 14, 30), "OPEN"), (at(MUHURAT, 16, 0), "POST-CLOSE"),
     (at(MON, 10, 0), "OPEN"), (at(HOLIDAY_TUE, 10, 0), "HOLIDAY CLOSED")])
