@@ -51,7 +51,7 @@ def test_open_positions_leave_the_desk_except_the_one_at_its_stop():
 def test_the_desk_is_still_one_read_and_its_watch_inputs_change_the_view():
     seen = []
 
-    async def latest(_key):
+    async def latest(_key, wait=True):
         return monitor_result(), {"version": "m1"}
 
     async def watch():
@@ -71,7 +71,7 @@ def test_the_desk_is_still_one_read_and_its_watch_inputs_change_the_view():
 
 
 def test_a_failing_watch_read_never_fails_the_desk():
-    async def latest(_key):
+    async def latest(_key, wait=True):
         return monitor_result(), {"version": "m1"}
 
     async def watch():

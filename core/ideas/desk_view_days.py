@@ -18,6 +18,7 @@ import time
 from datetime import date, datetime
 
 from ideas import desk_view_day
+from ideas.http_perf import route_at
 
 monotonic = time.monotonic       # tests replace it
 DAYS_KEPT = 16                   # replay runs and reviewed sessions kept
@@ -100,17 +101,13 @@ def _body_of(answer) -> dict:
     return json.loads(getattr(answer, "body", b"") or b"{}")
 
 
-def _route(app, path: str):
-    return next(r for r in app.routes if getattr(r, "path", None) == path)
-
-
 def replay_reader(app):
     """(run_id) -> (report, the lane's decisions) through the Test a day API's own report route (GET REPORT_PATH,
     in-process: its owner reads the run folder, and its TEST gate refuses while the market session is live). The
     decisions are the report's per-trigger table: each carries the facts the lane judged it on (NIFTY's regime, the
     rule)."""
     def read(run_id: str) -> tuple[dict, list[dict]]:
-        report = _body_of(_route(app, REPORT_PATH).endpoint(run_id=run_id))
+        report = _body_of(route_at(app, REPORT_PATH).endpoint(run_id=run_id))
         return report, [r for r in (report.get("option_lane") or {}).get("rows") or [] if isinstance(r, dict)]
     return read
 
@@ -132,5 +129,5 @@ def story_reader(app):
     """(session) -> the session's end-of-day read through the ideas service's own route (GET STORY_PATH), in-process:
     no copy of its store access here."""
     def read(session: str) -> dict:
-        return _body_of(_route(app, STORY_PATH).endpoint(session=date.fromisoformat(session)))
+        return _body_of(route_at(app, STORY_PATH).endpoint(session=date.fromisoformat(session)))
     return read

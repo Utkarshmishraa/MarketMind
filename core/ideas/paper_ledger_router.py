@@ -43,14 +43,27 @@ def build_router(trading_db: "str | Path", ledger: PaperLedger | None = None) ->
                        on_error=lambda exc: _log.warning("paper_ledger_scores_refresh_failed error=%s",
                                                          type(exc).__name__),
                        keepable=lambda body: isinstance(body, dict) and body.get("status") == "OK")
+    async def kept_read(query, build):
+        """The kept body of ``query`` (``build`` runs in a worker thread): served at once on a moved ledger file while
+        ONE background build replaces it; a new IST day waits."""
+        path = store.database_path
+        soft = await asyncio.to_thread(file_stamp, path, path.with_name(path.name + "-wal"), held_track.RULE_FILE)
+        _how, body = await kept.read(query, clk.today().isoformat(), soft, lambda: asyncio.to_thread(build))
+        return body
+
     async def kept_scores(kind: str):
         view = {"REPLAY": paper_scores.replay_scores_view, "HELD": held_track.scores_view}.get(kind,
                                                                                             paper_scores.scores_view)
-        path = store.database_path
-        soft = await asyncio.to_thread(file_stamp, path, path.with_name(path.name + "-wal"), held_track.RULE_FILE)
-        _how, body = await kept.read(kind, clk.today().isoformat(), soft, lambda: asyncio.to_thread(view, store))
-        return body
+        return await kept_read(kind, lambda: view(store))
+
+    # T-3314 (slow list 11 Nov: GET /api/ideas/performance p95 2.6 s, p50 935 ms): the matrix kept its body only while
+    # the ledger file AND its write-ahead log were unchanged (a second keep in performance.py), and the ledger is written
+    # all day (T-3222 above), so nearly every read scored every outcome record again. It now reads through the same kept
+    # answers as the scores (its own query); that second keep is deleted.
+    async def kept_matrix():
+        return await kept_read("performance", lambda: performance.performance_view(store))
     router.kept_scores, router.read_scores = kept, kept_scores   # the counting tests read through these
+    router.read_matrix = kept_matrix
 
     @router.get("/api/ideas/paper-ledger")
     @off_loop_json   # T-2677: the body is encoded off the event loop
@@ -80,7 +93,7 @@ def build_router(trading_db: "str | Path", ledger: PaperLedger | None = None) ->
     @off_loop_json   # T-2677: the body is encoded off the event loop
     async def performance_matrix():
         try:
-            return await asyncio.to_thread(performance.performance_view, store)
+            return await kept_matrix()
         except Exception as exc:
             _log.warning("performance_matrix_failed error=%s", type(exc).__name__)
             raise HTTPException(503, "Performance matrix unavailable; check Operations.") from exc

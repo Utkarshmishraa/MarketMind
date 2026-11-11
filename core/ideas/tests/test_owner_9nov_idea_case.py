@@ -91,7 +91,7 @@ def test_the_four_plain_answers_come_back_from_either_form():
 def test_the_route_builds_on_demand_keeps_it_and_says_when_an_idea_left():
     calls = {"detail": 0}
 
-    async def latest(_key):
+    async def latest(_key, wait=True):
         return monitor_result(), {"version": "m1"}
 
     async def detail(event_id):
@@ -122,7 +122,7 @@ def test_t2938_the_case_read_names_its_steps():
     build, case-file record, watch inputs, cards or kept) so the next slow click names its step. Pinned step clock."""
     from shared.observability.step_timing import StepTimer
 
-    async def latest(_key):
+    async def latest(_key, wait=True):
         return monitor_result(), {"version": "m1"}
 
     async def detail(event_id):

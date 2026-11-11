@@ -103,7 +103,7 @@ def _app(replay=None, story=None, monitor_calls=None):
     calls = monitor_calls if monitor_calls is not None else []
 
     class Snap:
-        async def latest(self, key):
+        async def latest(self, key, wait=True):
             calls.append(key)
             return monitor_result(), {"version": "m1"}
     router = desk_view_router.build_router(Snap())

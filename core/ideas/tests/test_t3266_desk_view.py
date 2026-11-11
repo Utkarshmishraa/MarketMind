@@ -139,7 +139,7 @@ class FakeBus:
 def test_built_once_per_monitor_build_served_from_memory_and_pushed_on_change():
     state = {"result": monitor_result(), "calls": 0}
 
-    async def latest(_key):
+    async def latest(_key, wait=True):
         state["calls"] += 1
         return state["result"], {"version": state["result"]["version"], "built_at": "x"}
 
@@ -169,7 +169,7 @@ def test_built_once_per_monitor_build_served_from_memory_and_pushed_on_change():
 
 
 def test_no_desk_open_no_push_build(monkeypatch):
-    async def latest(_key):
+    async def latest(_key, wait=True):
         return monitor_result(), {"version": "m1"}
 
     async def run():
@@ -186,7 +186,7 @@ def test_no_desk_open_no_push_build(monkeypatch):
 def test_a_failed_monitor_read_is_served_labelled_and_retried():
     calls = []
 
-    async def latest(_key):
+    async def latest(_key, wait=True):
         calls.append(1)
         if len(calls) == 1:
             raise RuntimeError("monitor build failed")
