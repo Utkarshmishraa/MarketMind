@@ -13,7 +13,7 @@ import {ChartsView} from '../components/chart/ChartsView.jsx';
 import {deriveChart} from '../components/chart/derive.js';
 import {resolveView} from '../components/chart/model.js';
 import {railSelection} from '../components/chart/rail-model.js';
-import {PROVISIONAL_ID, RESEARCH_FIRED_ID, TONIGHT_ID, listLevelLines, listSection, researchFiredSection, scannerShortlistSection, withEveningLists} from '../components/chart/evening-lists.js';
+import {PROVISIONAL_ID, RESEARCH_FIRED_ID, SHORTLIST_ID, TONIGHT_ID, listLevelLines, listSection, nextUpSection, researchFiredSection, withEveningLists} from '../components/chart/evening-lists.js';
 import {CHART_INDICATORS_DEFAULT} from '../components/chart/catalogue.js';
 import {LEVEL_GROUPS_DEFAULT} from '../lib/chart-history.js';
 import {configContext} from './support/config-context.js';
@@ -45,8 +45,8 @@ const sectorOf = sym => SECTORS.get(sym) || '';
 describe('T-3235 Charts rail: the next session\'s lists and the research rules fired today', () => {
   it('the provisional list, the evening list and the fired rules follow Manual watch, in that order', () => {
     const all = withEveningLists(rail(), {plan: PLAN, loop: LOOP, sectorOf});
-    expect(all.map(s => s.id)).toEqual(['my-trades', 'manual-watch', PROVISIONAL_ID, TONIGHT_ID, RESEARCH_FIRED_ID, 'desk-decide']);
-    const [provisional, tonight, fired] = all.slice(2, 5);
+    expect(all.map(s => s.id)).toEqual(['my-trades', 'manual-watch', PROVISIONAL_ID, TONIGHT_ID, SHORTLIST_ID, RESEARCH_FIRED_ID, 'desk-decide']);
+    const [provisional, tonight, , fired] = all.slice(2, 6);
     expect(provisional).toMatchObject({title: 'Provisional list (15:10)', items: [], empty: 'Built about 15:10 on a trading day'});
     expect(tonight.title).toBe('Evening list');
     expect(tonight.items.map(r => r.label)).toEqual(['M&M · CE', 'INFY · PE', 'NIFTY · both ways']);
@@ -74,7 +74,7 @@ describe('T-3235 Charts rail: the next session\'s lists and the research rules f
   });
 
   it('a row click asks for that name\'s chart with its trigger levels drawn as lines', () => {
-    const [tonight, fired] = withEveningLists(rail(), {plan: PLAN, loop: LOOP}).slice(3, 5);
+    const [tonight, , fired] = withEveningLists(rail(), {plan: PLAN, loop: LOOP}).slice(3, 6);
     const pick = railSelection(tonight.items[0]);
     expect(pick).toEqual({kind: 'stock', symbol: 'M&M', label: 'M&M', key: 'tonight:M&M', levels: [{level: 3287.2, side: 'CE'}]});
     expect(listLevelLines(pick)).toMatchObject([{price: 3287.2, title: 'CE LEVEL 3,287.20', group: 'idea', lineStyle: 2}]);
@@ -84,11 +84,21 @@ describe('T-3235 Charts rail: the next session\'s lists and the research rules f
     expect(listLevelLines({kind: 'stock', symbol: 'TCS'})).toEqual([]);
   });
 
-  it('the scanner shortlist hook makes the same rows when its read exists, and nothing without one', () => {
-    expect(scannerShortlistSection(null)).toBeNull();
-    const short = scannerShortlistSection({heading: 'RESEARCH · scanner', picks: [PLAN.tomorrow_watchlist.picks[1]]}, {sectorOf});
-    expect(short.items.map(r => [r.key, r.label])).toEqual([['shortlist:INFY', 'INFY · PE']]);
-    expect(withEveningLists(rail(), {plan: PLAN, loop: LOOP, shortlist: {picks: []}}).map(s => s.id)).toContain('scanner-shortlist');
+  it('Next up: the scanner\'s shortlist with the same fields, its level a line; off-market it says when it scans', () => {
+    const read = {state: 'READY', label: 'RESEARCH', at: '2026-11-12T10:15:00+05:30', scanned: 212, shortlist: [
+      {symbol: 'INFY', side: 'CE', level: 1530, level_kind: 'list', distance_pct: 1.32, close: 1510, close_at: '2026-11-12T10:15:00+05:30',
+        previous_close: 1500, change_pct: 0.67, sector: 'Information Technology'},
+      {symbol: 'XYZ', side: 'PE', level: 95, level_kind: 'previous day', distance_pct: 0, close: 94.5, previous_close: 100, sector: 'Metals & Mining'}]};
+    const sec = nextUpSection(read);
+    expect(sec).toMatchObject({id: SHORTLIST_ID, title: 'Next up', note: 'RESEARCH · scanned 10:15 · 212 names'});
+    expect(sec.items.map(r => [r.label, r.sub])).toEqual([
+      ['INFY · CE', 'Information Technology · CE above 1,530.00 · ₹1,510.00 10:15 close · +₹10.00 (+0.67 %) · ₹20.00 (1.3 %) to the CE level'],
+      ['XYZ · PE', 'Metals & Mining · PE below 95.00 · ₹94.50 · −₹5.50 (−5.50 %) · PE level passed'],
+    ]);
+    expect(listLevelLines(railSelection(sec.items[0]))).toMatchObject([{price: 1530, title: 'CE LEVEL 1,530.00'}]);
+    expect(nextUpSection({state: 'NONE', shortlist: [], note: 'Scans the 5-minute closes of a trading session'}))
+      .toMatchObject({items: [], empty: 'Scans the 5-minute closes of a trading session'});
+    expect(nextUpSection(undefined, {error: true}).empty).toBe('Next up could not be read');
   });
 
   it('empty and not-built states say so in plain words', () => {

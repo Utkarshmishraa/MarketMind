@@ -9,18 +9,18 @@
 // CE / PE above or below the level, price, change against the previous close, distance to the level: lib/tomorrow-
 // watchlist pickRow, one builder): "Provisional list (15:10)" while the in-session list is the one shown, "Evening list"
 // once the after-close list is built. A row opens that name's chart with its trigger levels drawn as lines
-// (listLevelLines). The scanner shortlist has no read yet: scannerShortlistSection is its named hook.
+// (listLevelLines). "Next up": the scanner's shortlist (GET /api/ideas/next-up) with the same fields.
 import {fixed} from '@/lib/ui-core/money.js';
 import {chartColor} from '@/lib/chart-palette';
 import {pickRow as pickFacts} from '@/lib/tomorrow-watchlist.js';
-import {istDateWeekday} from '@/lib/ist-format';
+import {istClock, istDateWeekday} from '@/lib/ist-format';
 import {tierWords} from '../backtesting/research-rules.js';
 import deskRows from '../../lib/desk-logic/desk-rows.js';
 import {isIndexSymbol} from './quick-contract';
 
 export const TONIGHT_ID = 'tonight-list';
 export const PROVISIONAL_ID = 'provisional-list';
-export const SHORTLIST_ID = 'scanner-shortlist';
+export const SHORTLIST_ID = 'next-up';
 export const RESEARCH_FIRED_ID = 'research-fired';
 
 const str = v => (typeof v === 'string' ? v.trim() : v == null ? '' : String(v).trim());
@@ -95,12 +95,29 @@ export function listSection(plan, {provisional = false, error = false, live = nu
   return {...base, note, items, empty: 'No picks on this list'};
 }
 
-/** The scanner shortlist's hook: no read serves a shortlist yet (ideas/desk_day.py retired the old one). Given its
- *  answer ({picks: [...]} in the watchlist pick shape) it makes the same rows; null keeps the rail without it. */
-export function scannerShortlistSection(read, {sectorOf = null} = {}) {
-  if (!read) return null;
-  const items = list(read.picks).map(p => listRow(p, {prefix: 'shortlist', sectorOf})).filter(Boolean);
-  return {...sectionBase(SHORTLIST_ID, 'Scanner shortlist'), note: str(read.heading) || 'RESEARCH', items, empty: 'Nothing on the shortlist'};
+/** One Next up entry (ideas/ideas/next_up.py view) in the watchlist pick shape: its side and level, and its close at
+ *  the newest 5-minute candle against the previous session's close, so its row has the Dashboard's fields. */
+export function nextUpPick(x) {
+  const side = str(x && x.side);
+  const closed = isNum(x && x.close);
+  return {symbol: str(x && x.symbol), close: closed ? x.close : null, previous_close: isNum(x && x.previous_close) ? x.previous_close : null,
+    sector: str(x && x.sector), plain: {direction: side},
+    live: {state: closed ? 'LIVE' : 'WAITING', price: closed ? x.close : null, reference: isNum(x && x.previous_close) ? x.previous_close : null,
+      at: x && x.close_at ? `${istClock(x.close_at)} close` : '', triggers: isNum(x && x.level) ? [{level: x.level, side}] : []}};
+}
+
+/** "Next up" (owner 12 Nov 2026): the scanner's shortlist (GET /api/ideas/next-up), the names most likely to reach
+ *  their level next, each with the same fields as the lists. Off-market it says when it scans. */
+export function nextUpSection(read, {error = false, sectorOf = null} = {}) {
+  const base = sectionBase(SHORTLIST_ID, 'Next up');
+  if (!read) return {...base, empty: error ? 'Next up could not be read' : 'Reading Next up…'};
+  if (read.state !== 'READY') return {...base, empty: str(read.note) || 'Scans the 5-minute closes of a trading session'};
+  const picks = list(read.shortlist).map(nextUpPick).filter(p => p.symbol);
+  const sectors = new Map(picks.map(p => [p.symbol, p.sector]));
+  const of = sym => (sectorOf && sectorOf(sym)) || sectors.get(sym) || '';
+  const at = read.at ? istClock(read.at) : '';
+  return {...base, note: ['RESEARCH', at ? `scanned ${at}` : '', isNum(read.scanned) ? `${read.scanned} names` : ''].filter(Boolean).join(' · '),
+    items: picks.map(p => listRow(p, {prefix: 'next-up', live: p.live, sectorOf: of})).filter(Boolean), empty: 'Nothing near its level yet'};
 }
 
 /** One fired research signal -> its rail row: name · side, then its level, the rule's title and its tier word. */
@@ -127,12 +144,12 @@ export function researchFiredSection(loop, {error = false} = {}) {
 }
 
 /** The rail with the lists placed right after Manual watch (or at the end when it is absent): the provisional list, the
- *  evening list, the scanner shortlist when it has a read, then the research rules fired today. */
-export function withEveningLists(sections, {plan, planError = false, loop, loopError = false, live = null, sectorOf = null, shortlist = null} = {}) {
+ *  evening list, Next up (the scanner's shortlist), then the research rules fired today. */
+export function withEveningLists(sections, {plan, planError = false, loop, loopError = false, live = null, sectorOf = null, nextUp = null, nextUpError = false} = {}) {
   const all = [...list(sections)];
   const at = all.findIndex(s => s.id === 'manual-watch');
   const lists = [listSection(plan, {provisional: true, error: planError, live, sectorOf}), listSection(plan, {error: planError, live, sectorOf}),
-    scannerShortlistSection(shortlist, {sectorOf}), researchFiredSection(loop, {error: loopError})].filter(Boolean);
+    nextUpSection(nextUp, {error: nextUpError, sectorOf}), researchFiredSection(loop, {error: loopError})];
   all.splice(at >= 0 ? at + 1 : all.length, 0, ...lists);
   return all;
 }

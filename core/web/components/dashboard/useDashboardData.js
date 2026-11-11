@@ -52,6 +52,13 @@ export function useWatchlistLive(block, ms) {
     market: true, enabled: block?.state === 'PAST'}).data;
 }
 
+/** Owner 12 Nov 2026: the Next up scanner's shortlist (GET /api/ideas/next-up, from the ideas service's memory; it
+ *  changes once per 5-minute close), for the Charts rail. */
+export const NEXT_UP_PATH = '/api/ideas/next-up';
+export function useNextUp(ms = 60_000) {
+  return useLiveQuery({key: ['orchestrator', NEXT_UP_PATH], url: `${ORCHESTRATOR_URL}${NEXT_UP_PATH}`, intervalMs: ms, market: true});
+}
+
 /** Owner 12 Nov 2026: each pick's sector, from the heatmap's own member list (GET /kite/dashboard/members, NSE's
  *  NIFTY 500 file kept by the broker: no quotes, no Kite call), read once a day. Map symbol -> sector; empty until read. */
 export const SECTOR_MAP_INDEX = 'NIFTY 500';

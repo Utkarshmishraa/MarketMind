@@ -25,7 +25,7 @@ describe('T-2196: My trades leads every list', () => {
   });
 
   it('Charts: the menu starts with My trades, then Manual watch and the evening lists (the indices are in the pick bar)', () => {
-    expect(railSections({positions: []}).map(s => s.id)).toEqual(['my-trades', 'manual-watch', 'provisional-list', 'tonight-list', 'research-fired', 'closed-today']);
+    expect(railSections({positions: []}).map(s => s.id)).toEqual(['my-trades', 'manual-watch', 'provisional-list', 'tonight-list', 'next-up', 'research-fired', 'closed-today']);
   });
 
   it('the rule is one table and a stable split', () => {

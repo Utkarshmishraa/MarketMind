@@ -24,7 +24,7 @@ import {liveBar, liveCandleNote, liveIntervalSeconds, liveOhlcText} from './live
 import {addManualWatchItem, readManualWatch, removeManualWatchItem, writeManualWatch} from './manual-watch';
 import {indexPicks, railSections, railSelection, selectionKey} from './rail-model';
 import {listLevelLines} from './evening-lists';
-import {useSectorMap, useWatchlistLive} from '@/components/dashboard/useDashboardData';
+import {useNextUp, useSectorMap, useWatchlistLive} from '@/components/dashboard/useDashboardData';
 import {partProblem, useChartView} from './use-chart-view';
 import {useLiveTick} from './use-live-tick';
 import {VWAP_LINE_STYLE, useChartCanvas} from './use-chart-canvas';
@@ -97,6 +97,7 @@ export default function ChartsPage({config: given = null}) {
   // owner 12 Nov 2026: the list rows' sector and live price (the Dashboard's reads: one shared poll each)
   const sectorMap = useSectorMap();
   const listLive = useWatchlistLive(planRead.data?.tomorrow_watchlist, 60_000);
+  const nextUp = useNextUp();
   const loopRead = useQuery(researchLoopQuery());
   const tickers = useDataset('tickerUniverse');
   const session = useShellSession();
@@ -145,8 +146,8 @@ export default function ChartsPage({config: given = null}) {
   const sections = useMemo(() => railSections({positions, positionsLoading: !positionsRead.data && !positionsRead.error,
     positionsError: positionsRead.error ? positionsRead.error.message || 'unavailable' : '', today, watch: manualWatch,
     plan: planRead.data, planError: Boolean(planRead.error), loop: loopRead.data, loopError: Boolean(loopRead.error),
-    live: listLive, sectorOf: sym => sectorMap.get(sym) || ''}),
-  [positions, positionsRead.data, positionsRead.error, today, manualWatch, planRead.data, planRead.error, loopRead.data, loopRead.error, listLive, sectorMap]);
+    live: listLive, sectorOf: sym => sectorMap.get(sym) || '', nextUp: nextUp.data, nextUpError: Boolean(nextUp.error)}),
+  [positions, positionsRead.data, positionsRead.error, today, manualWatch, planRead.data, planRead.error, loopRead.data, loopRead.error, listLive, sectorMap, nextUp.data, nextUp.error]);
   const peerTrade = pair ? (view.trade || positions.find(p => p.status === 'OPEN' && String(p.tradingsymbol || '').toUpperCase() === pair.contract.symbol) || null) : null;
   const journalOk = journal?.status === 'AVAILABLE';
   const peerLevels = useMemo(() => (pair ? {underlying: [...paneLevels({role: 'underlying', symbol: pair.underlying.symbol, trade: peerTrade, fills: d.fills, journalOk,
