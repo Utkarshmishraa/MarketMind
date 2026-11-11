@@ -7146,6 +7146,7 @@ settings:
     max_retry_closes: 2
     target_delay_s: 10
     hard_delay_s: 20
+    scanner_feed: false
     qualification:
       enabled: true
       components: [adx, breakout, ema, market]
@@ -7236,9 +7237,9 @@ settings:
         T1: {name: Transition policy, engine: policy, enabled: false, maturity: experimental, version: 1,
              allow: {bullish_transition: [B3, R3], bearish_transition: [S3, R3]}, uncertain: block}
   label: Options alert lane checks and qualification
-  meaning: 'The options alert lane (owner 8 Nov 2026). It watches the evening list''s picks, NIFTY and BANKNIFTY (both sides at the previous session''s high and low) and the live My strategies. A list or index row fires on its first pick_candle_minutes close beyond its level, anchored on the session''s real open. Four checks and nothing else before an alert: (a) a live bid and ask at most quote_max_age_s old (a failed read is tried again on the next close while the candle is at most max_retry_closes 1-minute closes old, then it ends Not alerted), (b) half the bid-ask spread at most max_half_spread_pct % of the middle, (c) open interest at least min_oi_lots lots, (d) at least min_minutes_left minutes to the F&O close. A failed check is shown on the Desk as Not alerted, with the quote. The alert is due target_delay_s after the candle close; above hard_delay_s a warning is logged. Qualification (T-3291, owner 10 Nov 2026: Before its quote is read, each options-lane trigger is scored on its underlying''s closed 15-minute candles at the trigger close (no look-ahead): ADX at least adx_min with the DI on its side, a breakout beyond the previous day''s high or low or the opening range, the fast average over the slow on its side, NIFTY moving its way since the open (and, when listed, Supertrend, Fisher, a Proven or Small edge grade). It alerts only when at least min_agree of the listed components agree and every required one does; otherwise it is logged Not alerted with each reason (no Desk row). A close records its best score first. Optional count limits max_alerts_per_close and max_alerts_per_session are absent (owner 10 Nov 2026: the list is short because only the strongest pass, not by a count); min_di_gap (optional) asks the DI lead to exceed it. Alerts on the owner''s own positions are not part of this lane and never limited.)'
+  meaning: 'The options alert lane (owner 8 Nov 2026). It watches the evening list''s picks, NIFTY and BANKNIFTY (both sides at the previous session''s high and low) and the live My strategies. A list or index row fires on its first pick_candle_minutes close beyond its level, anchored on the session''s real open. Four checks and nothing else before an alert: (a) a live bid and ask at most quote_max_age_s old (a failed read is tried again on the next close while the candle is at most max_retry_closes 1-minute closes old, then it ends Not alerted), (b) half the bid-ask spread at most max_half_spread_pct % of the middle, (c) open interest at least min_oi_lots lots, (d) at least min_minutes_left minutes to the F&O close. A failed check is shown on the Desk as Not alerted, with the quote. The alert is due target_delay_s after the candle close; above hard_delay_s a warning is logged. Qualification (T-3291, owner 10 Nov 2026: Before its quote is read, each options-lane trigger is scored on its underlying''s closed 15-minute candles at the trigger close (no look-ahead): ADX at least adx_min with the DI on its side, a breakout beyond the previous day''s high or low or the opening range, the fast average over the slow on its side, NIFTY moving its way since the open (and, when listed, Supertrend, Fisher, a Proven or Small edge grade). It alerts only when at least min_agree of the listed components agree and every required one does; otherwise it is logged Not alerted with each reason (no Desk row). A close records its best score first. Optional count limits max_alerts_per_close and max_alerts_per_session are absent (owner 10 Nov 2026: the list is short because only the strongest pass, not by a count); min_di_gap (optional) asks the DI lead to exceed it. Alerts on the owner''s own positions are not part of this lane and never limited.) scanner_feed (owner 12 Nov 2026, experimental, false by default): true lets a stock on the scanner''s Next up shortlist reach the lane as a watch-list row when its candle closes beyond its level; false keeps the baseline exactly as before.'
   unit: block
-  range: 'pick_candle_minutes 1-60; max_retry_closes 1-10; quote_max_age_s 1-120; max_half_spread_pct 0.05-10; min_oi_lots 0-100000; min_minutes_left 0-120; delays 1-120 s; qualification: components and required from adx supertrend breakout ema fisher edge market; min_agree 0 to the number listed; adx_min 0-100; periods 2-50; max_alerts_per_session 1-1000; max_alerts_per_close 1-1000; regime_bars 50-2000 closed 5-minute bars'
+  range: 'pick_candle_minutes 1-60; max_retry_closes 1-10; quote_max_age_s 1-120; max_half_spread_pct 0.05-10; min_oi_lots 0-100000; min_minutes_left 0-120; delays 1-120 s; qualification: components and required from adx supertrend breakout ema fisher edge market; min_agree 0 to the number listed; adx_min 0-100; periods 2-50; max_alerts_per_session 1-1000; max_alerts_per_close 1-1000; regime_bars 50-2000 closed 5-minute bars; scanner_feed true or false'
   risk_class: TRADING_RULE
   status: UNCALIBRATED
   enforcement: ENFORCED
@@ -8903,6 +8904,38 @@ code_constants:
      meaning: "T-2686: shortlist score of a stock within the quote screen's hot_atr of yesterday's high / low (ordering only)"}
   - {file: core/ideas/ideas/scanner_shortlist.py, name: VWAP_SCORE, class: TRADING_VALUE, value: 0.5, status: UNCALIBRATED,
      meaning: "T-2686: shortlist score of a price on the day's-move side of VWAP, a supporting reason (ordering only)"}
+  - {file: core/ideas/ideas/next_up.py, name: CANDLE_MINUTES, class: TRADING_VALUE, value: 5, status: UNCALIBRATED,
+     meaning: "owner 12 Nov 2026: the Next up scanner's candle length in minutes, the lane's pick candle (ordering a display list only)"}
+  - {file: core/ideas/ideas/next_up.py, name: WEIGHTS, class: TRADING_VALUE, value: {"level": 0.30, "momentum": 0.15, "volume": 0.15, "trend": 0.15, "regime": 0.10, "sector": 0.15}, status: UNCALIBRATED,
+     meaning: "owner 12 Nov 2026: the Next up score's weight of each component (each 0..1): nearness to the level, momentum, volume surge, ADX/DI on the side, NIFTY regime fit, strength against the sector; orders the shortlist only, never decides an alert"}
+  - {file: core/ideas/ideas/next_up.py, name: MAX_LEVEL_PCT, class: TRADING_VALUE, value: 3.0, status: UNCALIBRATED,
+     meaning: "owner 12 Nov 2026: a level further than this % from the last 5-minute close is not near; that side is not on the Next up shortlist"}
+  - {file: core/ideas/ideas/next_up.py, name: MOMENTUM_CANDLES, class: TRADING_VALUE, value: 3, status: UNCALIBRATED,
+     meaning: "owner 12 Nov 2026: Next up momentum = the close against the close this many 5-minute candles back"}
+  - {file: core/ideas/ideas/next_up.py, name: MOMENTUM_FULL_PCT, class: TRADING_VALUE, value: 1.0, status: UNCALIBRATED,
+     meaning: "owner 12 Nov 2026: a momentum move of this % on the side scores the full momentum component (ordering only)"}
+  - {file: core/ideas/ideas/next_up.py, name: VOLUME_BASE_MIN, class: TRADING_VALUE, value: 3, status: UNCALIBRATED,
+     meaning: "owner 12 Nov 2026: the Next up volume surge needs at least this many earlier 5-minute candles today as its base"}
+  - {file: core/ideas/ideas/next_up.py, name: VOLUME_FULL_X, class: TRADING_VALUE, value: 3.0, status: UNCALIBRATED,
+     meaning: "owner 12 Nov 2026: the last candle's volume at this multiple of today's average candle scores the full volume component"}
+  - {file: core/ideas/ideas/next_up.py, name: ADX_PERIOD, class: TRADING_VALUE, value: 14, status: UNCALIBRATED,
+     meaning: "owner 12 Nov 2026: the Next up ADX / DI period on 5-minute candles (the lane qualification's adx_period)"}
+  - {file: core/ideas/ideas/next_up.py, name: ADX_FULL, class: TRADING_VALUE, value: 40.0, status: UNCALIBRATED,
+     meaning: "owner 12 Nov 2026: ADX at this, with the DI on the side, scores the full trend component (ordering only)"}
+  - {file: core/ideas/ideas/next_up.py, name: RS_FULL_PCT, class: TRADING_VALUE, value: 2.0, status: UNCALIBRATED,
+     meaning: "owner 12 Nov 2026: this % stronger (CE) or weaker (PE) than the stock's sector scores the full sector component"}
+  - {file: core/ideas/ideas/next_up.py, name: MIN_SECTOR_PEERS, class: TRADING_VALUE, value: 3, status: UNCALIBRATED,
+     meaning: "owner 12 Nov 2026: with fewer scanned names in its industry a stock is measured against NIFTY instead of its sector"}
+  - {file: core/ideas/ideas/next_up.py, name: REGIME_FIT, class: TRADING_VALUE, value: {"uptrend": {"CE": 1.0, "PE": 0.25}, "sideways": {"CE": 0.5, "PE": 0.5}}, status: UNCALIBRATED,
+     meaning: "owner 12 Nov 2026: the regime component by NIFTY's regime (the lane classifier) and side; a downtrend or unknown regime scores 0, as the lane alerts nothing there"}
+  - {file: core/ideas/ideas/next_up.py, name: TOP_N, class: TRADING_VALUE, value: 20, status: UNCALIBRATED,
+     meaning: "owner 12 Nov 2026: names kept on the Next up shortlist (and offered to the lane when option_lane.scanner_feed is on)"}
+  - {file: core/ideas/ideas/next_up.py, name: SIDE_SIGN, class: MATH,
+     reason: "the sign of a side (CE up +1, PE down -1)"}
+  - {file: core/ideas/ideas/next_up.py, class: OPERATIONS, names: ["READ_BUDGET_S", "READ_CONCURRENCY", "SEED_CANDLES"],
+     reason: "owner 12 Nov 2026: the Next up scanner's read bounds (collector reads in flight, a close's read budget, the earlier candles already held that warm ADX)"}
+  - {file: core/ideas/desk_view.py, name: NEXT_UP_SHOWN, class: DISPLAY,
+     reason: "owner 12 Nov 2026: names on the Desk's one Next up line (the rest of the shortlist is in the scanner's view)"}
   - {file: core/ideas/data_integrity.py, name: OPTION_TICK, class: MARKET_FACT, value: 0.05, status: UNVALIDATED,
      meaning: "NSE index option tick size; a sane two-sided book is at least one tick wide (comment cites Kite quote depth; citation not recorded here)"}
   - {file: core/ideas/family_evidence.py, name: DEFAULT_MIN_N, class: TRADING_VALUE, value: 30, status: UNCALIBRATED,

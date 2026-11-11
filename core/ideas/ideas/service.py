@@ -35,6 +35,7 @@ from ideas.ideas.index_targets import index_spots, index_targets
 from ideas.ideas.lease_pass import LeasePass
 from ideas.ideas.lifecycle import Idea
 from ideas.ideas import own_levels
+from ideas.ideas.next_up import NextUpScanner
 from ideas.ideas.option_lane.live import LiveLane
 from ideas.ideas.options import Contract
 from ideas.ideas.paper_trial_pass import PaperTrialPass
@@ -101,6 +102,7 @@ class IdeasService(BarReads, DailyRefresh, IdeaCommit, StopWatchPass, LeasePass,
         self.history_calls: dict[str, int] = defaultdict(int)   # T-1429: history (Kite) reads per pass lane
         self.engine_bars = bar_source.default_engine()   # T-1176: underlying bars per ORCHESTRATOR_UNDERLYING_BARS
         self.option_lane = LiveLane(self)   # T-3266: the options alert lane, one task per 1-minute close
+        self.next_up = NextUpScanner(self)   # owner 12 Nov 2026: the Desk's Next up shortlist, one task per 5-minute close
         # T-1552 stage 3: where option contracts' intraday bars come from (ideas.option_bars_source, read per pass;
         # default kite_history = the behaviour before stage 3) and the leases that record their stream
         self.option_bars = bar_source.KITE_HISTORY
@@ -784,6 +786,7 @@ class IdeasService(BarReads, DailyRefresh, IdeaCommit, StopWatchPass, LeasePass,
                         beat()
                     started = self.clock()
                     self.start_option_lane(started)   # T-3266: the options alert lane, its own task per close
+                    self.next_up.start(started)   # the Next up shortlist, its own task per 5-minute close
                     await self._run_fast()
                     if self.state.get("state") != "FAILED":
                         self.state["error"] = None

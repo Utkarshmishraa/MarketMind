@@ -204,6 +204,16 @@ def _part(agree: bool | None, value=None, why: str = "") -> dict:
     return {"agree": agree, "value": value, "why": why}
 
 
+def trend_strength(highs: Sequence[float], lows: Sequence[float], closes: Sequence[float],
+                   period: int) -> tuple[float | None, float | None, float | None]:
+    """(ADX, +DI, -DI) on the last candle: Wilder ADX (shared.contracts.indicators) and the research DMI
+    (backtest.oscillators), the one reading of the ``adx`` component (the Next up scanner reads it too)."""
+    from backtest import oscillators as osc
+    from shared.contracts import indicators as ind
+    plus, minus = osc.dmi(highs, lows, closes, period)
+    return _last(ind.adx(highs, lows, closes, period)), _last(plus), _last(minus)
+
+
 def components(trigger, bars: Sequence, cfg: dict, market: Sequence | None = None) -> dict[str, dict]:
     """Every component's reading of ``trigger`` on ``bars`` (the underlying's closed 15-minute history then today's
     1-minute bars, my_strategies.series_of), cut at the trigger candle's close."""
@@ -217,8 +227,7 @@ def components(trigger, bars: Sequence, cfg: dict, market: Sequence | None = Non
     out: dict[str, dict] = {}
     highs, lows, closes = _hlc(candles)
     n = int(cfg["adx_period"])
-    strength = _last(ind.adx(highs, lows, closes, n))
-    plus, minus = (_last(x) for x in osc.dmi(highs, lows, closes, n))
+    strength, plus, minus = trend_strength(highs, lows, closes, n)
     if strength is None or plus is None or minus is None:
         out["adx"] = _part(None, None, f"fewer than {2 * n} closed candles")
     else:

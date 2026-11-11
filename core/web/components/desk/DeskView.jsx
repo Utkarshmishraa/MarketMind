@@ -26,7 +26,7 @@ import ReplaySlider from './ReplaySlider';
 import WaitingActions from './WaitingActions';
 import {isTrustedAppHostname} from '@/lib/backend-transport';
 import {HEAD_LINKS, TRADES_HREF, ageText, dayBanner, defaultRow, deskMode, deskRead, deskSections, focusRow, kpiLine, myStrategyCount,
-  needsYouCount, onlyMine, partLines, replaySteps, rowsAt, stopLine, toneOf} from './desk-view-model';
+  needsYouCount, onlyMine, partLines, replaySteps, rowsAt, scannerLine, stopLine, toneOf} from './desk-view-model';
 import {baseTitle, setPageTitle} from '@/components/alerts-global/tab-title';
 import styles from './DeskView.module.css';
 
@@ -161,13 +161,14 @@ export function DeskScreen({body, error = '', updatedAt = null, onRetry = null, 
     const head = rootRef.current?.querySelector('[data-testid="desk-case"]');
     if (selected && surface && head) surface.scrollTop += caseRevealDelta(surface.getBoundingClientRect(), head.getBoundingClientRect());
   }, [selected]);
-  const lines = partLines(body), stop = stopLine(body);
+  const lines = partLines(body), stop = stopLine(body), next = scannerLine(body, now);
   const head = <div className={styles.head}>
     {error && body ? <p className={styles.warn} role="status" data-testid="desk-read-stale">{`Could not read the Desk just now; these rows are the last view read. ${lastGoodText(updatedAt)}`}</p> : null}
     {lines.map(l => <p key={l.key} className={styles.warn} role="alert" data-testid="desk-part-error">{l.text}</p>)}
     {body?.day?.text ? <p className={styles.dim} data-testid="desk-day">{body.day.text}</p> : null}
     {body?.day?.alert_text ? <p className={styles.dim} data-testid="desk-alert-load">{body.day.alert_text}</p> : null}
     {body?.day?.my_sides ? <p className={styles.dim} data-testid="my-strategy-sides">{body.day.my_sides}</p> : null}
+    {next ? <p className={styles.dim} data-testid="desk-scanner">{next}</p> : null}
     {live ? <span className={styles.links} data-testid="desk-links">{HEAD_LINKS.map(l => <a key={l.key} className="ui-btn" href={l.href} data-link={l.key}>{l.text}</a>)}</span> : null}
     {mineCount || mine ? <button type="button" className="ui-btn" aria-pressed={mine} data-testid="my-strategy-filter" onClick={() => setMine(on => !on)}>
       {mine ? 'Show all ideas' : `My strategy only (${mineCount})`}</button> : null}
