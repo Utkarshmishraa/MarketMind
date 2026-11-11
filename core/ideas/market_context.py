@@ -3,7 +3,7 @@
 INFORMATION ONLY. It never approves, blocks, alerts or orders anything and nothing it returns feeds a decision.
 All numbers come from the Kite-built Insight data service (loopback :8004) with their source and timestamp; wall
 distances and hint rules come from config/market_context.yaml (UNCALIBRATED). T-906 (SSOT-05): the PCR band is the ONE
-Market Insight band (config/insight_signals.yaml votes, home market_data.signals PCR_BAND; UNCALIBRATED, inclusive).
+Market Insight band (config/insight_signals.yaml votes, home shared.contracts.pcr_band; UNCALIBRATED, inclusive).
 Optional blocks (confluence, ATR) are simply omitted when their source does not answer a usable payload: nothing is
 estimated or invented.
 
@@ -27,6 +27,7 @@ import yaml
 from fastapi import APIRouter, Query
 
 from shared.contracts import market_data_client
+from shared.contracts import pcr_band as pcr_band_rule   # T-3004: the one PCR band, no market_data import
 
 CONFIG_PATH = Path(__file__).resolve().parent.parent / "config" / "market_context.yaml"
 CONFIG_ENV = "MARKET_CONTEXT_CONFIG"
@@ -88,21 +89,18 @@ def _parse_time(value: Any) -> datetime | None:
 
 def pcr_cut_offs() -> tuple[float, float]:
     """T-906 (SSOT-05, lead decision 17 Oct 2026): the one PCR band of MarketMind is Market Insight's (votes
-    pcr_bullish_above / pcr_bearish_below in config/insight_signals.yaml, fallback market_data.signals PCR_BAND), read
-    through the Insight loader so the Desk and Market Insight can never label the same PCR differently. UNCALIBRATED:
-    no primary source publishes PCR cut-offs."""
-    from market_data import signals as insight_signals
-    votes = insight_signals.load_config()["votes"]
-    return votes["pcr_bullish_above"], votes["pcr_bearish_below"]
+    pcr_bullish_above / pcr_bearish_below in config/insight_signals.yaml, fallback PCR_BAND), read through the one
+    shared reader (T-3004: shared.contracts.pcr_band, no market-data package in this process) so the Desk and Market
+    Insight can never label the same PCR differently. UNCALIBRATED: no primary source publishes PCR cut-offs."""
+    return pcr_band_rule.cut_offs()
 
 
 def pcr_band(pcr: Any, cfg: dict | None = None) -> dict | None:
     """Inclusive like Market Insight's vote_band: >= bullish_above is put-heavy, <= bearish_below is call-heavy."""
     if not _real(pcr):
         return None
-    from market_data.signals import vote_band
     hi, lo = pcr_cut_offs()
-    vote = vote_band(pcr, hi, lo)
+    vote = pcr_band_rule.vote_band(pcr, hi, lo)
     band, bias = {1: ("PUT_HEAVY", "BULLISH"), -1: ("CALL_HEAVY", "BEARISH")}.get(vote, ("BALANCED", "NEUTRAL"))
     return {"value": round(float(pcr), 3), "band": band, "bias": bias, "bullish_above": hi, "bearish_below": lo,
             "inclusive": True, "status": "UNCALIBRATED", "source": "config/insight_signals.yaml votes (one band with Market Insight)"}

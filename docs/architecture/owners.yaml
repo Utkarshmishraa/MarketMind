@@ -82,7 +82,6 @@ reasons:   # shared reason texts (YAML anchors), so one wording is used everywhe
   RL: &RL "ideas imports research code (backtest) in-process: backtest / paper gates and summaries read its ledgers and helpers"
   BS: &BS "ideas imports jobs in-process to read batch state / the session engine it shares"
   ME: &ME "ideas imports market_events in-process to read the ban list / event store"
-  ID: &ID "ideas imports market_data in-process instead of calling the market-data HTTP API"
   SL: &SL "ideas imports strategy_lab in-process for the user-strategy sandbox router (in progress 22 Oct)"
   JO: &JO "research / batch code imports the decision code (orchestrator) in-process to replay the same rules offline"
   JI: &JI "research tools import the Insight Kite client / stores in-process to download or read history"
@@ -473,7 +472,6 @@ import_boundaries:   # (importing file, imported service package) pairs allowed 
     - {path: core/ideas/ideas/picks.py, imports: backtest, reason: *RL, ticket: T-3004}
     - {path: core/ideas/ideas/router/card_annotation.py, imports: backtest, reason: *RL, ticket: T-3004}
     - {path: core/ideas/ideas/stock_profile.py, imports: backtest, reason: *RL, ticket: T-3004}
-    - {path: core/ideas/market_context.py, imports: market_data, reason: *ID, ticket: T-3004}
     - {path: core/ideas/family_ladder.py, imports: backtest, reason: "the family ladder reads certifications and appends demotions in the gate cache by its one owner (backtest.core.gate_store), as backtest_gate.py does", ticket: T-1589}
     - {path: core/ideas/paper_ledger.py, imports: jobs, reason: *BS, ticket: T-3004}
     - {path: core/ideas/paper_scores.py, imports: backtest, reason: *RL, ticket: T-3004}
