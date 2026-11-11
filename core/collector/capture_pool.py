@@ -160,13 +160,15 @@ class RawCapture:
         self._writer.start()
 
     def _writer_loop(self) -> None:
-        while True:
+        """Event-driven (a condition variable woken by every enqueue), not a timed schedule: it writes what arrives."""
+        done = False
+        while not done:
             with self._lock:
                 while not self._pending and not self._stopping:
                     self._wake.wait(1.0)
-                if self._stopping and not self._pending:
-                    return
-            self._drain()
+                done = self._stopping and not self._pending
+            if not done:
+                self._drain()
 
     # -- the extra connections (ticker threads -> the same bounded queue) ----------------------------------------------
     def _on_ticks(self, conn: _Conn):
