@@ -6,7 +6,7 @@ import {useState} from 'react';
 import {SideNav, sideActive} from '@/components/ui/SideNav';
 import SideSection from '@/components/ui/SideSection';
 import {useFold} from '@/components/ui/use-viewer-prefs';
-import {numbersLine, toneOf} from './desk-view-model';
+import {newSince, numbersLine, rowChips, rowLines, toneOf} from './desk-view-model';
 import styles from './DeskView.module.css';
 
 export function DeskRow({row, now, selected, onSelect}) {
@@ -21,6 +21,11 @@ export function DeskRow({row, now, selected, onSelect}) {
         <span className={styles.label}>{row.label}</span>
         <span className={styles.numbers} data-testid="desk-row-numbers">{numbersLine(row, now)}</span>
         <span className={styles.chips}><span className="ui-chip" data-tone={tone === 'warn' ? 'act' : tone} data-testid="desk-row-status">{row.status}</span></span>
+        {/* owner 11 Nov 2026: the old card's chips (asset, expiry, My strategy, not takeable) and short lines are back */}
+        {rowChips(row).length ? <span className={styles.rowChips} data-testid="desk-row-chips">{rowChips(row).map(c =>
+          <span key={c.text} className="ui-chip" data-tone={c.tone || 'mute'}>{c.text}</span>)}</span> : null}
+        {rowLines(row).length ? <span className={styles.lines} data-testid="desk-row-lines">{rowLines(row).map(l =>
+          <span key={l} className={styles.lineText}>{l}</span>)}</span> : null}
       </button>
       {row.why ? <button type="button" className={styles.help} aria-expanded={why} aria-controls={whyId}
         aria-label={`Why: ${row.label}`} onClick={() => setWhy(w => !w)}>?</button> : null}
@@ -29,19 +34,21 @@ export function DeskRow({row, now, selected, onSelect}) {
   </li>;
 }
 
-function Band({band, now, selected, onSelect}) {
+function Band({band, now, selected, onSelect, since}) {
   const [open, toggle] = useFold('desk-view', band.id, band.open);
-  return <SideSection title={band.title} open={open} onToggle={toggle} count={band.rows.length} testid={`desk-band-${band.id}`}
-    rowsId={`desk-band-${band.id}-rows`} data-band={band.id}>
+  const fresh = newSince(band.rows, since);   // the old Desk's "new since your last look" per section
+  return <SideSection title={band.title} open={open} onToggle={toggle} count={band.rows.length}
+    extra={fresh ? <span className="ui-side-count" data-testid="band-new-since">{fresh}</span> : null}
+    testid={`desk-band-${band.id}`} rowsId={`desk-band-${band.id}-rows`} data-band={band.id}>
     {band.rows.length ? <ul className={styles.rows}>
       {band.rows.map(r => <DeskRow key={r.key} row={r} now={now} selected={selected === r.key} onSelect={onSelect} />)}
     </ul> : <p className={styles.dim}>{band.id === 'act' ? 'Nothing to act on now.' : 'None.'}</p>}
   </SideSection>;
 }
 
-export default function DeskRows({sections, now, selected, onSelect, head = null}) {
+export default function DeskRows({sections, now, selected, onSelect, head = null, since = null}) {
   return <SideNav label="Desk list" testid="desk-list">
     {head}
-    {sections.map(b => <Band key={b.id} band={b} now={now} selected={selected} onSelect={onSelect} />)}
+    {sections.map(b => <Band key={b.id} band={b} now={now} selected={selected} onSelect={onSelect} since={since} />)}
   </SideNav>;
 }

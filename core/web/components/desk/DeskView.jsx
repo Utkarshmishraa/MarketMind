@@ -22,27 +22,56 @@ import IdeaCase from './case/IdeaCase';
 import {DeskHelp, DeskTour, TourChip, caseCardTitles, useDeskKeys, useDeskTour} from './case/DeskKeys';
 import {eventIdOf} from './case/case-model';
 import DeskRows from './DeskRows';
-import {DESK_VIEW_KEY, DESK_VIEW_PATH, DESK_VIEW_POLL_MS, TRADES_HREF, ageText, defaultRow, deskSections, focusRow, kpiLine, partLines, stopLine,
-  toneOf} from './desk-view-model';
+import {HEAD_LINKS, TRADES_HREF, ageText, dayBanner, defaultRow, deskMode, deskRead, deskSections, focusRow, kpiLine, myStrategyCount,
+  needsYouCount, onlyMine, partLines, stopLine, toneOf} from './desk-view-model';
+import {baseTitle, setPageTitle} from '@/components/alerts-global/tab-title';
 import styles from './DeskView.module.css';
 
-/** The Desk view read (one cache entry; the data hub shares it between tabs and re-reads it on its change event). */
-export function useDeskViewRead() {
-  const url = `${orchestratorBaseUrl()}${DESK_VIEW_PATH}`;
-  const read = useLiveQuery({key: DESK_VIEW_KEY, url, intervalMs: DESK_VIEW_POLL_MS});
+/** The Desk view read (one cache entry; the data hub shares it between tabs and re-reads it on its change event).
+ *  T-3293: `mode` another day (a Test a day run, a session's review) reads that day's prepared view instead; null = the
+ *  page address is not read yet (nothing is read). */
+export function useDeskViewRead(mode = {kind: 'live'}) {
+  const r = deskRead(mode || {kind: 'live'});
+  const url = `${orchestratorBaseUrl()}${r.path}`;
+  const read = useLiveQuery({key: r.key, url, intervalMs: r.pollMs, enabled: Boolean(mode)});
   // Retry asks the service now (a kept failed answer is not re-served), then the query takes that answer
   const retry = async () => { await getJson(url).catch(() => null); return read.refetch(); };
   return {...read, retry};
 }
 
-function useFocus(body, onSelect) {
+/** T-2507 (restored 11 Nov 2026): when this viewer last looked at the Desk (this browser only): read once on arrival,
+ *  written when the page is hidden or left; the sections say how many rows are new since then. */
+export const LAST_LOOK_KEY = 'mia.desk.lastLook';
+function useLastLook(live) {
+  const [since, setSince] = useState(null);
+  useEffect(() => {
+    if (!live) return undefined;
+    try { const v = Number(window.localStorage.getItem(LAST_LOOK_KEY)); setSince(v > 0 ? v : null); } catch { /* convenience only */ }
+    const save = () => { try { window.localStorage.setItem(LAST_LOOK_KEY, String(Date.now())); } catch { /* convenience only */ } };
+    const onHide = () => { if (document.visibilityState === 'hidden') save(); };
+    document.addEventListener('visibilitychange', onHide);
+    window.addEventListener('pagehide', save);
+    return () => { save(); document.removeEventListener('visibilitychange', onHide); window.removeEventListener('pagehide', save); };
+  }, [live]);
+  return since;
+}
+
+/** T-1607 (restored): the tab title counts what needs you on the Desk (a new alert, a position at its stop). */
+function useTabCount(body, live) {
+  const n = live ? needsYouCount(body) : 0;
+  useEffect(() => { setPageTitle(n ? `(${n}) ${baseTitle()}` : null); }, [n]);
+  useEffect(() => () => setPageTitle(null), []);
+}
+
+function useFocus(body, onSelect, live = true) {
   const [focus, setFocus] = useState(null);
   useEffect(() => {
+    if (!live) return undefined;
     setFocus(focusFromSearch(window.location.search));
     const on = ev => setFocus(String(ev?.detail?.id || 'latest'));
     window.addEventListener(ALERT_FOCUS_EVENT, on);
     return () => window.removeEventListener(ALERT_FOCUS_EVENT, on);
-  }, []);
+  }, [live]);
   useEffect(() => {
     if (!focus || !body) return;
     const hit = focusRow(body, focus);
@@ -94,10 +123,23 @@ function useDeskTools(sections, rows, selected, setSelected) {
   </span>;
 }
 
-export function DeskScreen({body, error = '', updatedAt = null, onRetry = null, now = null}) {
+/** T-3293: the banner of another day's Desk, with the way back to the live one. */
+export function DayBanner({banner}) {
+  if (!banner) return null;
+  return <p className={styles.banner} role="status" data-testid="desk-day-banner" data-simulated={banner.simulated ? 'true' : undefined}>
+    <span>{banner.text}</span><a className="ui-btn" href={banner.href} data-testid="desk-live-link">{banner.link} ›</a></p>;
+}
+
+export function DeskScreen({body, error = '', updatedAt = null, onRetry = null, now = null, mode = {kind: 'live'}}) {
+  const live = !mode || mode.kind === 'live';
   const [selected, setSelected] = useState(null);
-  const sections = useMemo(() => deskSections(body), [body]);
-  useFocus(body, setSelected);
+  const [mine, setMine] = useState(false);   // T-3144 (restored): the My strategy filter, nothing hidden until asked
+  const all = useMemo(() => deskSections(body), [body]);
+  const mineCount = myStrategyCount(all);
+  const sections = mine && mineCount ? onlyMine(all) : all;
+  const since = useLastLook(live);
+  useTabCount(body, live);
+  useFocus(body, setSelected, live);
   const rows = sections.flatMap(s => s.rows);
   const row = rows.find(r => r.key === selected) || defaultRow(sections);   // the old Desk: the first idea opens by itself
   const tools = useDeskTools(sections, rows, row?.key ?? null, setSelected);
@@ -115,28 +157,35 @@ export function DeskScreen({body, error = '', updatedAt = null, onRetry = null, 
     {error && body ? <p className={styles.warn} role="status" data-testid="desk-read-stale">{`Could not read the Desk just now; these rows are the last view read. ${lastGoodText(updatedAt)}`}</p> : null}
     {lines.map(l => <p key={l.key} className={styles.warn} role="alert" data-testid="desk-part-error">{l.text}</p>)}
     {body?.day?.text ? <p className={styles.dim} data-testid="desk-day">{body.day.text}</p> : null}
+    {body?.day?.alert_text ? <p className={styles.dim} data-testid="desk-alert-load">{body.day.alert_text}</p> : null}
+    {live ? <span className={styles.links} data-testid="desk-links">{HEAD_LINKS.map(l => <a key={l.key} className="ui-btn" href={l.href} data-link={l.key}>{l.text}</a>)}</span> : null}
+    {mineCount || mine ? <button type="button" className="ui-btn" aria-pressed={mine} data-testid="my-strategy-filter" onClick={() => setMine(on => !on)}>
+      {mine ? 'Show all ideas' : `My strategy only (${mineCount})`}</button> : null}
     {stop ? <a className={styles.stopLine} href={stop.href} data-testid="desk-stop-line">{stop.text} · {stop.link} ›</a> : null}
-    {tools}
+    {live ? tools : null}
   </div>;
   const list = !body ? (error ? <div data-testid="desk-read-error"><ReadError what="the Desk" lastGood={lastGoodText(updatedAt)} onRetry={onRetry} /></div>
     : <p role="status" data-testid="desk-loading">Reading the Desk…</p>)
-    : <DeskRows sections={sections} now={now} selected={row?.key ?? null} onSelect={setSelected} head={head} />;
+    : <DeskRows sections={sections} now={now} selected={row?.key ?? null} onSelect={setSelected} head={head} since={since} />;
   // round 2 (owner 8 Nov: more information, less text): one KPI line, numbers only, as served. Owner 10 Nov: no index
   // line (the header ticker has NIFTY and BANK NIFTY) and no positions or risk (Trades has them)
   const kpis = kpiLine(body);
-  return <div ref={rootRef} className={styles.root} data-testid="desk-view" data-version={body?.version || ''}>
+  return <div ref={rootRef} className={styles.root} data-testid="desk-view" data-version={body?.version || ''} data-mode={mode?.kind || 'live'}>
+    <DayBanner banner={dayBanner(body, mode)} />
     {kpis.length ? <div className={styles.top} data-testid="desk-top">
       <p className={styles.kpis} data-testid="desk-kpis">{kpis.map((k, i) => <span key={k.key} data-kpi={k.key}>{i ? ' · ' : ''}{k.text}</span>)}</p>
     </div> : null}
     <PageLayout label="Desk" list={list}>
       <DeskCase row={row} now={now} />
-      {eventId ? <IdeaCase key={eventId} eventId={eventId} viewVersion={body?.version || ''} now={now} /> : null}
+      {eventId && live ? <IdeaCase key={eventId} eventId={eventId} viewVersion={body?.version || ''} now={now} /> : null}
     </PageLayout>
   </div>;
 }
 
 export default function DeskView() {
-  const read = useDeskViewRead();
+  const [mode, setMode] = useState(null);   // the page address is read after mount (no server/client mismatch)
+  useEffect(() => { setMode(deskMode(window.location.search)); }, []);
+  const read = useDeskViewRead(mode);
   const now = useNow();
-  return <DeskScreen body={read.data} error={read.error} updatedAt={read.updatedAt} onRetry={read.retry} now={now} />;
+  return <DeskScreen body={read.data} error={read.error} updatedAt={read.updatedAt} onRetry={read.retry} now={now} mode={mode || {kind: 'live'}} />;
 }

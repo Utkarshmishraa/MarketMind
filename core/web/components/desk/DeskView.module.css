@@ -22,6 +22,13 @@
 .label { grid-area: label; font-size: var(--f14); font-weight: 600; min-width: 0; overflow-wrap: break-word; }
 .numbers { grid-area: nums; color: var(--muted); font-variant-numeric: tabular-nums; overflow-wrap: break-word; }
 .chips { grid-area: chips; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+/* owner 11 Nov 2026: the old card's chips and short lines, under the numbers */
+.rowChips { grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: 4px; }
+.lines { grid-column: 2 / -1; display: flex; flex-direction: column; gap: 1px; color: var(--muted); }
+.lineText { overflow-wrap: break-word; }
+.banner { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; margin: 0 0 var(--gap); padding: 6px 10px;
+  border: 1px solid var(--act); border-radius: var(--radius); background: var(--panel); font-size: var(--f14); font-weight: 600; }
+.links { display: flex; flex-wrap: wrap; gap: 6px; }
 .stopLine { font-size: var(--f12); font-weight: 600; color: var(--crit); }
 .help { flex: none; align-self: flex-start; margin-top: 5px; min-width: 28px; padding: 2px 6px; background: transparent; color: var(--muted); border: 1px solid var(--line);
   border-radius: var(--radius); font: inherit; font-weight: 700; line-height: 1.4; cursor: pointer; }

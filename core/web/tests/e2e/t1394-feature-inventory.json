@@ -587,8 +587,7 @@
     {
      "id": "TRD-13",
      "sel": "[data-filter=\"broken\"]",
-     "absent": true,
-     "retired": "owner 8 Nov 2026 (Trades rebuild, one page on the trades service view): the rule checks are in each closed trade's file (kept / broken per rule)"
+     "restored": "owner 11 Nov 2026 (the old page's information back): the red chips Rule broken / No stop count and filter the list again"
     },
     {
      "id": "TRD-14",

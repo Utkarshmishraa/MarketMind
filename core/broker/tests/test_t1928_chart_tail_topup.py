@@ -91,9 +91,18 @@ def test_a_queued_tail_never_holds_the_chart_read_and_finishes_for_the_next_one(
     asyncio.run(scenario())
 
 
+def _seed_day_to_wednesday(base):
+    """SIMULATED day file to Wed 21 Oct: Thursday, the session before Friday's chart, is still to be read (T-2273: the
+    levels' day read asks for held days only, never today's forming one)."""
+    _seed_day(base)
+    path = svc.cache_path("NIFTY", "day", base)
+    rows = json.loads(path.read_text(encoding="utf-8"))
+    path.write_text(json.dumps(rows[:-2]), encoding="utf-8")
+
+
 def test_the_level_day_candles_are_read_while_the_chart_candles_are_read(tmp_path):
     last = _seed(tmp_path)
-    _seed_day(tmp_path)
+    _seed_day_to_wednesday(tmp_path)
 
     class DayFirst(SlowTail):
         async def get(self, url, headers=None, params=None):
@@ -149,26 +158,37 @@ def _seed_levels_days(base):
     path.write_text(json.dumps(rows), encoding="utf-8")
 
 
-def test_a_queued_day_candle_read_never_holds_the_chart_and_levels_use_complete_days_only(tmp_path):
+def test_the_levels_never_ask_for_the_forming_day_and_use_complete_days_only(tmp_path):
     last = _seed(tmp_path)
     _seed_levels_days(tmp_path)
 
     async def scenario():
         slow = SlowDay(last)
-        # old code: the levels' day read waits for Kite, which never answers here (wait_for raises TimeoutError)
         body = await asyncio.wait_for(_read(tmp_path, slow, FIRST), timeout=2)
-        assert slow.day_calls == 1 and not slow.release.is_set()   # answered while the day top-up is still queued
+        # T-2273: the day file holds every day before Friday, so the levels ask market-data nothing (old code: one read
+        # of Friday's forming day candle, never held there: a Kite call, and this read waited for it)
+        assert slow.day_calls == 0
         levels = body["levels"]
         assert (levels["prev_session"], levels["pdh"], levels["pdl"], levels["pdc"]) == (
             "2026-10-22", 25100.0, 24800.0, 25050.0)
         assert levels["high_20d"] == 25100.0, "today's forming day must never count as a complete day"
-        again = await asyncio.wait_for(_read(tmp_path, slow, FIRST), timeout=2)
+
+    asyncio.run(scenario())
+
+
+def test_a_queued_day_candle_read_never_holds_the_chart(tmp_path):
+    last = _seed(tmp_path)
+    _seed_day_to_wednesday(tmp_path)
+
+    async def scenario():
+        slow = SlowDay(last)
+        # the levels' day read of Thursday waits for Kite, which never answers here (old code before T-1928: TimeoutError)
+        body = await asyncio.wait_for(_read(tmp_path, slow, FIRST), timeout=2)
+        assert slow.day_calls == 1 and not slow.release.is_set() and body["count"] > 0
+        await asyncio.wait_for(_read(tmp_path, slow, FIRST), timeout=2)
         assert slow.day_calls == 1, "one day top-up per symbol at a time"
-        assert again["levels"]["pdh"] == 25100.0
         slow.release.set()
-        await asyncio.sleep(0.05)                               # the background top-up lands in the day file
-        stored = svc.load_cache("NIFTY", "day", tmp_path)
-        assert stored[-1]["date"][:10] == "2026-10-23" and stored[-1]["high"] == 25300.0
+        await asyncio.sleep(0.05)
 
     asyncio.run(scenario())
 

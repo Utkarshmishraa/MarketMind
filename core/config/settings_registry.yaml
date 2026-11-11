@@ -1146,6 +1146,33 @@ settings:
   decided_by: ARCHITECT
   how_to_change: 'Edit option_bars_pick_lease_max in core/config/ideas.yaml outside market hours, then deploy decisions (ideas); keep picks + ideas + positions well under the engine''s leases.max_contracts. Ask your developer or assistant.'
   note: 'Arithmetic (lead 31 Oct 2026): once leases.max_contracts = 400 are held the engine refuses a new bar lease of the lowest held tier (collector.lease_bars CAP); since T-2526 a higher tier evicts the oldest lease of the lowest tier (D positions > C ideas > P picks), so picks never refuse a position''s D lease, and this max keeps picks from taking the room ideas need. 400 - 120 picks = 280 left for open positions (D) and idea / Desk-card contracts (C): 30 Oct live held 42 such leases, the 23 Oct replay read 161 distinct option contracts in 94 minutes, so even 161 leaves 119 free (30 %). 120 picks cover the steady-state demand: about 32 option-series reads a minute on 30 Oct (09:55), at most 2 picks per hot symbol. UNCALIBRATED: a lead''s load bound, no session measured with pick leases. T-1023 (6 Nov 2026): design or operations value: capacity arithmetic inside the engine lease cap; not a market fact to fit; no exchange, SEBI or broker source applies, so NOT_APPLICABLE (was UNCALIBRATED). Value unchanged.'
+- id: engine.capture
+  group: engine
+  source:
+    kind: yaml
+    file: core/config/signal_engine.yaml
+    path: capture
+  default:
+    raw: true
+    extra_connections: 1
+    per_connection: 1000
+    min_free_mb: 20000
+    max_pending: 50000
+    silent_after_s: 600
+  label: Raw market capture
+  meaning: 'MVP-004..008 (owner 11 Nov 2026): every Kite WebSocket packet of every connection is stored raw before any validation (raw_spool, then raw/date=D Parquet, kept forever), and up to two extra connections carry the planned NSE F&O contracts (every future, then options nearest expiry and nearest the money) for raw capture only. min_free_mb stops raw writes on a nearly full disk (shown as a data failure); max_pending bounds the packets waiting for the raw writer thread (about 75 MB at most in the 1 GB collector; an overflow is counted and shown); silent_after_s is when a subscribed contract with no update counts as quiet.'
+  unit: block
+  range: 'extra_connections 0-2 (the engine''s own connection is the third of Kite''s three per API key); per_connection 0-3000'
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'Staged for the first session (12 Nov 2026): one extra connection of 1000 contracts; the full universe is extra_connections 2 and per_connection 2900 (the 9 Nov NFO list holds 41 220 contracts, so even 3 x 3000 cannot hold it all and the coverage record names the rest). Load controls, UNCALIBRATED, not market values.'
+  evidence:
+  - url: https://kite.trade/docs/connect/v3/websocket/
+    title: 'Kite Connect v3 WebSocket streaming: "You can subscribe for up to 3000 instruments on a single WebSocket connection"; "Single API key can have upto 3 websocket connections"; full mode "including market depth (184 bytes)"'
+    retrieved: '2026-11-11'
 - id: engine.leases
   group: engine
   source:
@@ -7038,6 +7065,74 @@ settings:
         uptrend: {components: [adx, breakout, ema, market], min_agree: 3, adx_min: 20, min_di_gap: 10}
         sideways: {components: [adx, breakout, ema, market, fisher], min_agree: 4, adx_min: 20, min_di_gap: 0}
         downtrend: false
+    execution: {slippage_ticks: 0}
+    scenarios:
+      strategy_id: OPTION_LANE
+      baseline: {strategy_id: OL-BASELINE-REGIME-ROUTER, config_hash: 225165d800cb,
+                 mapping: {uptrend: B1, sideways: R, downtrend: veto}}
+      regime_states: {lookback_bars: 6, max_changes: 2}
+      common:
+        instruments: [NIFTY, BANKNIFTY]
+        timeframe_minutes: 5
+        trend_minutes: 15
+        adx_period: 14
+        ema_fast: 9
+        ema_slow: 20
+        opening_range_minutes: 15
+        missing_vwap: skip
+        confirmations: [vwap_side, ema_side, candle_body]
+        min_confirmations: 1
+        min_body_pct: 50
+        contract: {expiry: nearest, strike: first_otm, steps: 1}
+        liquidity: {max_spread_rs: 2, min_volume: 1000, min_depth_qty: 0}
+        exits: {trail_after_r: 1, trail_lock_r: 0.5, time_exit_minutes: 60}
+        risk: {max_alerts_per_session: 2, lots: 1}
+        priority: 50
+        research_sample: null
+      entries:
+        B1: {name: Bullish trend continuation (the live uptrend rule), engine: baseline, regime: uptrend, enabled: true,
+             maturity: approved, version: 1}
+        R: {name: Range (the live sideways rule), engine: baseline, regime: sideways, enabled: true, maturity: approved,
+            version: 1}
+        B2: {name: Bullish pullback completion, enabled: false, maturity: experimental, version: 1, regimes: [uptrend],
+             sides: [CE], priority: 20, trigger: "a green candle closing above the previous high after a pullback",
+             qualification: {adx_min: 20, di_gap: 5, swing_candles: 12, min_pullback_pct: 0.3, max_pullback_pct: 1.5}}
+        B3: {name: Bullish breakout or reversal, enabled: false, maturity: experimental, version: 1,
+             regimes: [uptrend, sideways], sides: [CE], priority: 30, variants: [breakout, reversal],
+             trigger: "a close above a tight base, or a reversal off the session low",
+             qualification: {base_candles: 6, max_base_range_pct: 0.4, min_break_pct: 0.05, reversal_window: 6,
+                             min_drop_pct: 0.5}}
+        S1: {name: Bearish trend day, enabled: false, maturity: experimental, version: 1, regimes: [downtrend],
+             sides: [PE], priority: 10, trigger: "a close under the last lows on a day that opened near its high",
+             qualification: {adx_min: 25, di_gap: 10, lookback: 6, open_near_high_pct: 0.2, lower_high_candles: 3}}
+        S2A: {name: Pullback short inside a bullish market, enabled: false, maturity: experimental, version: 1,
+              regimes: [uptrend], sides: [PE], priority: 60,
+              trigger: "a red candle under the previous low after falling closes",
+              exits: {targets_r: [1.0], time_exit_minutes: 30},
+              qualification: {swing_candles: 12, min_drop_pct: 0.3, max_drop_pct: 1.0, min_red_candles: 2}}
+        S2B: {name: Pullback completion, enabled: false, maturity: experimental, version: 1, regimes: [uptrend],
+              sides: [CE], priority: 25, trigger: "the first close back above VWAP after a pullback under it",
+              qualification: {swing_candles: 12, min_drop_pct: 0.3, max_drop_pct: 1.5}}
+        S3: {name: Bearish breakdown after consolidation, enabled: false, maturity: experimental, version: 1,
+             regimes: [downtrend, sideways], sides: [PE], priority: 15, variants: [direct, retest, failed_upside],
+             trigger: "a close under a tight base (direct, after a retest, or after a failed upside break)",
+             qualification: {base_candles: 6, max_base_range_pct: 0.4, min_break_pct: 0.05, retest_window: 4,
+                             retest_tol_pct: 0.1}}
+        R1: {name: Range mean reversion, enabled: false, maturity: experimental, version: 1, regimes: [sideways],
+             sides: [CE, PE], priority: 40, trigger: "a rejection candle at the range edge", exits: {time_exit_minutes: 45},
+             qualification: {ce: {range_candles: 12, min_width_pct: 0.3, max_width_pct: 1.2, adx_max: 20, edge_pct: 20},
+                             pe: {range_candles: 12, min_width_pct: 0.3, max_width_pct: 1.2, adx_max: 18, edge_pct: 15}}}
+        R2: {name: Consolidation breakout, enabled: false, maturity: experimental, version: 1, regimes: [sideways],
+             sides: [CE, PE], priority: 35, trigger: "a close beyond the 15, 30 or 60 minutes of consolidation",
+             qualification: {ce: {windows: [15, 30, 60], max_width_pct: 0.35, min_break_pct: 0.05, volume_mult: 1.5},
+                             pe: {windows: [15, 30, 60], max_width_pct: 0.3, min_break_pct: 0.07, volume_mult: 1.5}}}
+        R3: {name: Failed breakout or breakdown, enabled: false, maturity: experimental, version: 1,
+             regimes: [sideways, uptrend, downtrend], sides: [CE, PE], priority: 45,
+             trigger: "a pierce of the previous day or opening range level that closed back, then a confirming close",
+             qualification: {ce: {window: 4, levels: [previous_day, opening_range]},
+                             pe: {window: 4, levels: [previous_day, opening_range]}}}
+        T1: {name: Transition policy, engine: policy, enabled: false, maturity: experimental, version: 1,
+             allow: {bullish_transition: [B3, R3], bearish_transition: [S3, R3]}, uncertain: block}
   label: Options alert lane checks and qualification
   meaning: 'The options alert lane (owner 8 Nov 2026). It watches the evening list''s picks, NIFTY and BANKNIFTY (both sides at the previous session''s high and low) and the live My strategies. A list or index row fires on its first pick_candle_minutes close beyond its level, anchored on the session''s real open. Four checks and nothing else before an alert: (a) a live bid and ask at most quote_max_age_s old (a failed read is tried again on the next close while the candle is at most max_retry_closes 1-minute closes old, then it ends Not alerted), (b) half the bid-ask spread at most max_half_spread_pct % of the middle, (c) open interest at least min_oi_lots lots, (d) at least min_minutes_left minutes to the F&O close. A failed check is shown on the Desk as Not alerted, with the quote. The alert is due target_delay_s after the candle close; above hard_delay_s a warning is logged. Qualification (T-3291, owner 10 Nov 2026: Before its quote is read, each options-lane trigger is scored on its underlying''s closed 15-minute candles at the trigger close (no look-ahead): ADX at least adx_min with the DI on its side, a breakout beyond the previous day''s high or low or the opening range, the fast average over the slow on its side, NIFTY moving its way since the open (and, when listed, Supertrend, Fisher, a Proven or Small edge grade). It alerts only when at least min_agree of the listed components agree and every required one does; otherwise it is logged Not alerted with each reason (no Desk row). A close records its best score first. Optional count limits max_alerts_per_close and max_alerts_per_session are absent (owner 10 Nov 2026: the list is short because only the strongest pass, not by a count); min_di_gap (optional) asks the DI lead to exceed it. Alerts on the owner''s own positions are not part of this lane and never limited.)'
   unit: block
@@ -7068,6 +7163,39 @@ settings:
   decided_by: USER
   how_to_change: 'Ask your developer or assistant to make the change.'
   note: 'Evidence (SIMULATED, not a calibration): local-data/reviews/2026-11-10-qualification-matrix-BASELINE.md and .csv, 13 recorded days (tuning 23 and 26 Oct 2026, 11 out-of-sample days 27 Oct to 9 Nov), backtest.sandbox.lane_matrix. Every rule lost while NIFTY was in an intraday downtrend; in uptrends 3 of 4, ADX 20, DI gap 10 was best out-of-sample (Rs 2,75,593, profit factor 1.54); in sideways markets 4 of 5 with Fisher, ADX 20. The regime picks were read on the same days that score them: UNCALIBRATED until later out-of-sample days confirm them.'
+- id: rules.option_lane_execution
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/ideas.yaml
+    path: option_lane.execution
+  default: {slippage_ticks: 0}
+  label: Options alert lane execution pricing
+  meaning: 'MM-MVP-018 (owner 11 Nov 2026). Every lane alert is priced as it could be executed, never at the last traded price or the middle of the spread: the entry is the live ask plus slippage_ticks of the contract''s tick, an exit the live bid minus the same slippage, and the estimated round-trip cost per lot ((ask - bid + 2 x slippage) x lot size: the spread crossed twice plus slippage, before charges) is shown on the alert and stored with the quote time in its audit. At 0 the entry is the ask, exactly as before.'
+  unit: ticks
+  range: 'a whole number 0-20'
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  decided_by: ARCHITECT
+  how_to_change: 'Ask your developer or assistant to make the change.'
+  note: 'No slippage has been measured on lane alerts yet, so 0 ticks: the cost shown is the spread alone. Set it from measured fills (the trade journal''s fill vs the alert''s ask) before relying on the cost line.'
+- id: rules.option_lane_scenarios
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/ideas.yaml
+    path: option_lane.scenarios
+  label: Options alert lane scenario registry
+  meaning: 'MM-MVP-001/003/012-019 (owner 11 Nov 2026). The one source of every options-lane scenario: each entry has its id, name, version, enabled flag and maturity (experimental, shadow-validated, approved) and gets a config hash of its effective settings (common merged with the entry, plus the lane''s four-check limits, the expiry floor and the targets unless the entry sets its own). Regime (NIFTY''s environment: uptrend, downtrend, sideways, bullish or bearish transition, uncertain; regime_states looks back lookback_bars 5-minute closes, more than max_changes changes = uncertain) is kept apart from the scenario (the opportunity). baseline: the live regime router is frozen (strategy_id, the qualification hash 225165d800cb): B1 = its uptrend rule, R = its sideways rule, a downtrend vetoed; switching B1 or R off refuses that regime''s lane alerts. New scenarios B2, B3, S1, S2A, S2B, S3 (direct, retest, failed upside), R1, R2 (15/30/60-minute windows), R3 are judged on closed candles only (session VWAP, EMA, ADX/DI, breakout and range logic, each condition recorded) on their instruments, regimes and sides, with their own trigger, qualification thresholds, confirmations, contract rule (expiry nearest/next, strike first_otm/atm/otm/itm, delta as a research option), liquidity limits beyond the four checks (spread in rupees, volume, depth), exits (targets in R, trail plan, time exit), risk budget (alerts a session) and priority (one alert per underlying and side a close). T1 is the transition policy: in a transition only the scenarios it allows run; uncertain runs nothing. Every new scenario starts experimental and switched off; an enabled experimental one alerts titled EXPERIMENTAL. Every alert and refusal stores its audit (regime, scenario, strategy id, config hash, inputs, contract, quote, liquidity, levels, time exit, maturity, warnings, reason, decision support only).'
+  unit: block
+  range: 'per entry: enabled true/false; maturity experimental / shadow-validated / approved; version 1+; timeframe 1-60 min; thresholds as checked in ideas/ideas/option_lane/scenarios/registry.py (an invalid entry makes only that scenario unavailable, refused with the reason)'
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  decided_by: USER
+  how_to_change: 'Ask your developer or assistant to make the change; the owner switches each scenario on.'
+  note: 'First values chosen by the lead on 11 Nov 2026 with no replay evidence (research_sample null): every new scenario is experimental and switched off. The baseline entries B1 and R are the live router (approved by the owner 10 Nov 2026).'
 - id: rules.approval_quote
   group: rules
   source:
@@ -8635,10 +8763,12 @@ code_constants:
   # fails the guard), status and meaning; VALIDATED needs primary-source evidence. OPERATIONS / PROTOCOL / MATH /
   # DISPLAY: a reason. Effective values are still read from the code; nothing reads a value from here.
   # GUARD: ideas/tests/test_settings_registry.py (settings_overview.code_constant_problems).
-  scope: ["core/ideas", "core/trades", "core/market_data", "core/collector", "core/strategy_lab", "core/backtest/core", "core/backtest/sandbox", "core/backtest/kite_session.py", "core/shared/contracts/option_facts.py", "core/shared/contracts/nifty_day.py", "core/broker/src/services/signal_params.py"]   # T-2145: option facts moved here; T-2455: the server scan parameters; T-2594: the trades and market-data services
+  scope: ["core/ideas", "core/trades", "core/market_data", "core/collector", "core/strategy_lab", "core/backtest/core", "core/backtest/sandbox", "core/backtest/kite_session.py", "core/shared/contracts/option_facts.py", "core/shared/contracts/nifty_day.py", "core/broker/src/services/signal_params.py", "core/broker/src/services/news_reader.py"]   # T-3210: the news page keeper; T-2145: option facts moved here; T-2455: the server scan parameters; T-2594: the trades and market-data services
   constants:
   - {file: core/backtest/core/stored_universe.py, name: TURNOVER_SESSIONS, class: TRADING_VALUE, value: 20, status: UNCALIBRATED,
      meaning: "T-2756: the sessions of the backtest liquidity universe's traded-value mean, the same 20 the live rule averages (ideas.ideas.equity.daily_contexts, min_avg_turnover_cr); a house value, no exchange source"}
+  - {file: core/broker/src/services/news_reader.py, class: OPERATIONS, names: ["AIAD_RETRY_SECONDS", "DEFAULT_WINDOW_HOURS", "KEEPER_TICK_SECONDS", "LONG_WINDOW_TIMEOUT_SECONDS", "MAX_PAGE", "PAGE_FRESH_SECONDS", "PAGE_KEEP_READ_WITHIN_SECONDS", "PAGE_KEEP_SECONDS", "PAGE_STALE_SECONDS"],
+     reason: "T-3210: the AI news read's timeouts, page size, kept-page windows and its keeper's pacing: plumbing with no trading value"}
   - {file: core/broker/src/services/signal_params.py, name: SIGNAL_PARAMS, class: TRADING_VALUE, value: {"breakout_score_threshold": 1.2, "buy_score_threshold": 0.75, "buy_watch_score_threshold": 0.4, "watch_score_threshold": 0.1, "watch_negative_score_threshold": -0.35, "book_profit_watch_score_threshold": -0.75, "sell_score_threshold": -1.2, "actionable_confidence_floor": 0.8, "informational_confidence_floor": 0.72, "actionable_confidence_relax_max": 0.08, "actionable_confidence_tighten_max": 0.04, "breakout_volume_floor": 1.3, "breakout_volume_relax_max": 0.3, "breakout_volume_tighten_max": 0.3, "partial_confidence_margin": 0.04, "partial_volume_margin": 0.2, "rsi_oversold_strong_weight": 0.3, "rsi_oversold_weight": 0.15, "rsi_neutral_weight": 0.05, "rsi_overbought_weight": 0.2, "rsi_overbought_strong_weight": 0.3, "macd_positive_weight": 0.3, "sma200_trend_weight": 0.25, "sma50_trend_weight": 0.2, "sma20_trend_weight": 0.15, "bollinger_extreme_weight": 0.2, "support_proximity_weight": 0.2, "resistance_proximity_weight": 0.2, "breakout_confirmation_weight": 0.65, "breakout_confirmation_volume_ratio": 1.5, "breakout_confirmation_pct_change": 2.5, "entry_adverse_day_watch_pct": -2.0, "entry_adverse_day_block_pct": -5.0, "entry_risk_reward_watch_floor": 1.5, "entry_risk_reward_block_floor": 1.0, "entry_resistance_gap_watch_pct": 2.0, "entry_resistance_gap_block_pct": 1.0, "entry_day_chase_watch_pct": 6.0, "entry_day_chase_block_pct": 9.0, "entry_rsi_watch_threshold": 75.0, "entry_rsi_block_threshold": 80.0, "entry_exceptional_volume_ratio": 3.0, "entry_exceptional_breakout_quality_floor": 0.8, "confidence_penalty_rsi_watch_threshold": 75.0, "confidence_penalty_rsi_block_threshold": 85.0, "confidence_penalty_day_move_watch_pct": 8.0, "confidence_penalty_day_move_block_pct": 15.0, "confidence_penalty_support_distance_watch_pct": 8.0, "confidence_penalty_support_distance_block_pct": 12.0, "confidence_penalty_near_52w_high_pct": 1.5, "confidence_penalty_rsi_watch": 0.06, "confidence_penalty_rsi_block": 0.12, "confidence_penalty_day_move_watch": 0.06, "confidence_penalty_day_move_block": 0.12, "confidence_penalty_support_distance_watch": 0.05, "confidence_penalty_support_distance_block": 0.1, "confidence_penalty_near_52w_high": 0.05, "confidence_penalty_exceptional_relief_factor": 0.5, "breakout_close_buffer_pct": 0.15, "breakout_close_near_high_pct": 1.5, "breakout_quality_confidence_floor": 0.76, "breakout_market_breadth_floor": 0.48, "breakout_sector_strength_floor": 0.5, "indicator_single_cap": 0.35}, status: UNCALIBRATED,
      meaning: "T-2455 (owner 30 Oct 2026): the server technical-scan score weights, entry-gate limits and alert confidence floors (market_data_service, ticker_intelligence_service). Frozen at the last calibrated state (the code defaults; the live parameter store held no saved profile) when the old signal calibration stack was retired; no primary source, never backtest certified, so UNCALIBRATED and advisory scan context only"}
   - {file: core/ideas/tomorrow_watchlist.py, class: PROTOCOL, names: ["MORNING_WAIT"],
@@ -8892,6 +9022,10 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/desk_view.py, class: OPERATIONS, names: ["INFO_ALERTS_MAX", "WHY_MAX"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: core/ideas/desk_view_days.py, class: OPERATIONS, names: ["DAYS_KEPT", "REVIEW_TODAY_SECONDS"],
+     reason: "T-3293: how many replayed runs and reviewed sessions the Desk keeps in memory, and how often the session in hand is read again: plumbing with no trading value"}
+  - {file: core/ideas/desk_view_facts.py, class: DISPLAY, names: ["IDEA_LINES_MAX", "LINES_MAX"],
+     reason: "owner 11 Nov 2026: how many short lines a Desk row card shows (the rest are in its case cards): no trading value"}
   - {file: core/ideas/desk_view_router.py, class: OPERATIONS, names: ["COALESCE_SECONDS", "DESK_LEASE_SECONDS", "IDEAS_KEPT"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/idea_detail.py, class: OPERATIONS, names: ["EVENTS_MAX"],
@@ -8924,6 +9058,12 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/ideas/option_lane/check.py, class: PROTOCOL, names: ["_NUMBERS"],
      reason: "T-3266: the allowed range of each option_lane setting (a config check that fails closed); the values themselves are config/ideas.yaml option_lane, registry row rules.option_lane"}
+  - {file: core/ideas/ideas/option_lane/scenarios/registry.py, class: PROTOCOL, names: ["SPECS", "R2_WINDOWS"],
+     reason: "MM-MVP-014: the allowed range of each scenario qualification setting and the owner's allowed consolidation windows (15/30/60 min): a config check that makes an invalid entry unavailable; the values themselves are config/ideas.yaml option_lane.scenarios, registry row rules.option_lane_scenarios"}
+  - {file: core/ideas/ideas/option_lane/scenarios/regime_state.py, class: MATH, names: ["RANK"],
+     reason: "MM-MVP-012: the order downtrend < sideways < uptrend that names a regime change bullish or bearish: an ordering, not a tunable value"}
+  - {file: core/ideas/ideas/options.py, class: DISPLAY, names: ["ALTERNATIVES_SHOWN"],
+     reason: "MM-MVP-016: how many rejected strikes on each side of the chosen contract the audit records; a record size, nothing decides on it"}
   - {file: core/ideas/ideas/option_lane/fire.py, class: MATH, names: ["SIGN"],
      reason: "T-3266: CE = +1 (above the level), PE = -1 (below it): the direction of a comparison"}
   - {file: core/ideas/ideas/option_lane/live.py, class: OPERATIONS, names: ["BARS_S", "LIST_TTL_S"],
@@ -9058,6 +9198,20 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/collector/health.py, class: OPERATIONS, names: ["CAPTURE_DOWN_GRACE_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: core/collector/instruments.py, name: KITE_CONNECTIONS_PER_KEY, class: MARKET_FACT, value: 3, status: VALIDATED,
+     meaning: "Kite WebSocket connections per API key (MVP-004 capture plan)",
+     evidence: [{"url": "https://kite.trade/docs/connect/v3/websocket/", "title": "Kite Connect v3 WebSocket streaming: Single API key can have upto 3 websocket connections", "retrieved": "2026-11-11"}]}
+  - {file: core/collector/instruments.py, class: DISPLAY, names: ["GAP_ROWS"],
+     reason: "how many uncovered (underlying, expiry) groups the coverage record lists; it changes no subscription"}
+  - {file: core/collector/raw_capture.py, name: DEPTH_LEVELS, class: MARKET_FACT, value: 5, status: VALIDATED,
+     meaning: "Kite full-mode market depth: five bid and five offer entries per packet (MVP-005 raw schema)",
+     evidence: [{"url": "https://kite.trade/docs/connect/v3/websocket/", "title": "Kite Connect v3 WebSocket streaming: five [64 - 124] bid entries and five [124 - 184] offer entries", "retrieved": "2026-11-11"}]}
+  - {file: core/collector/raw_capture.py, class: OPERATIONS, names: ["COMPACT_BATCH", "DISK_CHECK_EVERY_S", "RATE_WINDOW_S", "RECENT_FAILURE_S", "SEQ_BLOCK"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: core/collector/capture_pool.py, class: OPERATIONS, names: ["CONNECT_TIMEOUT_S", "DRAIN_PER_STEP"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: core/collector/raw_candles.py, class: OPERATIONS, names: ["CLOCK_AHEAD_S"],
+     reason: "a clock-skew tolerance of the recorded-quote check (plumbing); the live age limit is stream_quote.LIVE_MAX_AGE_S"}
   - {file: core/collector/leases.py, class: OPERATIONS, names: ["BACKFILL_SETTLE_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/collector/universe_rank.py, class: OPERATIONS, names: ["STREAM_DAY_FILE_MAX_AGE_DAYS"],
@@ -9146,6 +9300,8 @@ code_constants:
      reason: "owner 9 Nov 2026 (Trades rebuild): the statistics of your own results: the fewest trades a figure needs before it is shown (20 overall, 5 a side) and the bootstrap resamples and fixed seed of its interval; no trading value"}
   - {file: core/trades/trades_view.py, class: OPERATIONS, names: ["MIN_GAP_SECONDS", "STALE_SECONDS"],
      reason: "owner 8 Nov 2026 (Trades rebuild): how often the Trades view is rebuilt (at most once a second) and when a served view asks for a rebuild: plumbing with no trading value"}
+  - {file: core/trades/view_file.py, class: DISPLAY, names: ["EVENTS_KEPT", "NEAR_EXPIRY_SESSIONS"],
+     reason: "owner 11 Nov 2026: how many events an open trade file lists and from how many sessions before expiry its card shows an expiry chip (the old card's rule): display only, no trading value"}
   - {file: core/trades/view_parts.py, class: DISPLAY, names: ["CLOSED_DAYS"],
      reason: "how many calendar days of closed trades the Trades list shows (30, as the page did): no trading value"}
   - {file: core/trades/analytics_router.py, class: OPERATIONS, names: ["REFRESH_SECONDS"],
