@@ -10,7 +10,7 @@
 |---|---|---|---|
 | ai | `08dec074` | 12 Nov 01:10 IST | deploy/gate of 08dec074, check passed |
 | broker | `08dec074` | 12 Nov 01:10 IST | deploy/gate of 08dec074, check passed |
-| collector | `08dec074` | 12 Nov 01:11 IST | deploy collector 08dec074 (record says deploying) |
+| collector | `08dec074` | 12 Nov 01:14 IST | deploy collector 08dec074, check passed |
 | ideas | `08dec074` | 12 Nov 01:10 IST | deploy/gate of 08dec074, check passed |
 | jobs | `08dec074` | 12 Nov 01:10 IST | deploy/gate of 08dec074, check passed |
 | market-data | `08dec074` | 12 Nov 01:10 IST | deploy/gate of 08dec074, check passed |
@@ -19,11 +19,11 @@
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 12 Nov 01:14 IST · `08dec074` · collector deployed, check passed · collector at 08dec074; no ticket names this commit
 - 12 Nov 01:10 IST · `08dec074` · deployed, check passed · every service at 08dec074; no ticket names this commit
 - 10 Nov 14:53 IST · `b35de495` · deployed, check passed · every service at b35de495; no ticket names this commit
 - 10 Nov 13:15 IST · `e28716ba` · deployed, check passed · every service at e28716ba; no ticket names this commit
 - 10 Nov 09:51 IST · `47a16a26` · deployed, check passed · every service at 47a16a26; no ticket names this commit
-- 10 Nov 09:07 IST · `7df97ad0` · deployed, check passed · every service at 7df97ad0; no ticket names this commit
 <!-- status:live:end -->
 
 **Open P0/P1 tickets** (122):
