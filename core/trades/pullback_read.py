@@ -73,6 +73,32 @@ def not_available(why: str) -> dict[str, Any]:
     return {"available": False, "why": why}
 
 
+# T-3204 (owner 7 Nov 2026: the sector should be held, not "not available"): a stock's sector is its industry in NSE's
+# NIFTY 500 constituent file, the list the broker keeps for the Dashboard heatmap (GET /kite/dashboard/members; a
+# primary-source file, refreshed by the broker, no Kite call). Read once a day.
+SECTOR_LIST = "NIFTY 500"
+SECTOR_SOURCE = "NSE NIFTY 500 constituent list (industry)"
+
+
+def broker_base() -> str:
+    return os.getenv("SERVER_API_BASE_URL", "http://127.0.0.1:8000").strip().rstrip("/")
+
+
+def sector_fact(underlying: str | None, members: dict[str, Any] | None) -> dict[str, Any]:
+    """The stock's sector from the member list body ({members: [{symbol, sector}], status}), or why it is not held."""
+    name = str(underlying or "").strip().upper()
+    if not name or is_index(name):
+        return not_available("an index has no sector")
+    if not isinstance(members, dict) or not members.get("members"):
+        return not_available(f"the {SECTOR_LIST} member list could not be read")
+    sector = next((m.get("sector") for m in members["members"] if isinstance(m, dict)
+                   and str(m.get("symbol") or "").upper() == name and m.get("sector")), None)
+    if not sector:
+        return not_available(f"{name} is not in the {SECTOR_LIST} list")
+    return {"available": True, "name": str(sector), "source": SECTOR_SOURCE,
+            **({"list_status": members["status"]} if members.get("status") else {})}
+
+
 # ---- the facts: pure, from what is held ----
 
 def volume_fact(candles: list[rule.Candle], cfg: dict[str, Any], source: str | None) -> dict[str, Any]:
@@ -235,7 +261,8 @@ def own_record_fact(conn, pos: dict[str, Any], now: datetime, days: int) -> dict
 
 def build_facts(pos: dict[str, Any], timeframe: str, hit: dict[str, Any], candles: list[rule.Candle], s: rule.Settings,
                 cfg: dict[str, Any], now: datetime, *, market: dict[str, Any], own_record: dict[str, Any],
-                book: dict[str, Any], other_line: dict[str, Any] | None = None, volume_source: str | None = None) -> dict[str, Any]:
+                book: dict[str, Any], other_line: dict[str, Any] | None = None, volume_source: str | None = None,
+                sector: dict[str, Any] | None = None) -> dict[str, Any]:
     """Every fact of a read, by rules. A fact we do not hold is named and marked, so the panel says so and the model cannot
     cite it. ``market``: nifty, daily_trend, weekly_trend (each a fact)."""
     direction, line, atr, candle = hit["direction"], hit["line"], hit["atr"], hit["candle"]
@@ -251,7 +278,7 @@ def build_facts(pos: dict[str, Any], timeframe: str, hit: dict[str, Any], candle
         "volume_on_dip": volume_fact(candles, cfg, volume_source),
         "depth_under_line": {"atr": _n(max(depth, 0.0))},
         "nifty": market.get("nifty") or not_available("NIFTY candles not held"),
-        "sector": not_available("no stock-to-sector list is held"),
+        "sector": sector or not_available("the sector list was not read for this read"),
         "daily_trend": market.get("daily_trend") or not_available("daily candles not held"),
         "weekly_trend": market.get("weekly_trend") or not_available("weekly candles not held"),
         "futures_oi": not_available("futures open interest per name is not held"),
@@ -365,6 +392,7 @@ class PullbackWatch:
         self._day_rows: dict[tuple[str, date], list[Any]] = {}
         self._tokens: dict[str, int] = {}   # underlying -> its instrument token, read with its bars
         self._day_facts: dict[tuple[str, int, date], dict[str, dict[str, Any]]] = {}
+        self._members: tuple[date, dict[str, Any] | None] | None = None   # T-3204: the day's sector list
         self.state: dict[str, Any] = {"last_pass_at": None, "reads_started": 0, "last_error": None}
 
     def tick(self, now: datetime) -> None:
@@ -473,6 +501,19 @@ class PullbackWatch:
             self._day_rows[(underlying, today)] = rows or []
         return self._day_facts[key]
 
+    async def _sector(self, client: httpx.AsyncClient, underlying: str, now: datetime) -> dict[str, Any]:
+        """T-3204: the stock's sector from the broker's NIFTY 500 member list, read once a day (a failed read is retried
+        on the next read, never guessed)."""
+        today = now.astimezone(IST).date()
+        if self._members is None or self._members[0] != today or self._members[1] is None:
+            try:
+                got = await client.get(f"{broker_base()}/kite/dashboard/members", params={"symbol": SECTOR_LIST})
+                body = got.json() if got.status_code == 200 else None
+            except (httpx.HTTPError, ValueError):
+                body = None
+            self._members = (today, body if isinstance(body, dict) else None)
+        return sector_fact(underlying, self._members[1])
+
     async def _start_read(self, client, pos, timeframe, hit, frames, source, open_legs, s, cfg, now, read_id) -> None:
         direction = hit["direction"]
         market = dict(await self._higher(client, str(pos.get("underlying")), direction, now))
@@ -485,8 +526,9 @@ class PullbackWatch:
                                                        "trend_same_way": other_state["trend"] == direction}
         with self.tracker.repo.connect() as conn:
             own = own_record_fact(conn, pos, now, int(cfg["own_record_days"]))
+        sector = await self._sector(client, str(pos.get("underlying")), now)
         facts = build_facts(pos, timeframe, hit, frames[timeframe], s, cfg, now, market=market, own_record=own, book=book,
-                            other_line=other_line, volume_source=source)
+                            other_line=other_line, volume_source=source, sector=sector)
         numbers = None
         if cfg.get("model_probability"):
             await self._higher(client, "NIFTY", direction, now)

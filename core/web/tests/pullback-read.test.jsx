@@ -8,7 +8,7 @@ const FACTS = {
   clock_and_line: {timeframe: '15m', line: 3233, underlying_now: 3240, distance_atr: 0.2, other_timeframe: {timeframe: '5m', line: 3250}},
   candle: {at_ist: '11:30', close: 3240, low: 3225, closed_back_over_line: true},
   volume_on_dip: {ratio_to_prior: 0.6, source: 'traded'}, depth_under_line: {atr: 0.2},
-  nifty: {trend_same_way: true, above_its_line: true}, sector: {available: false, why: 'no stock-to-sector list is held'},
+  nifty: {trend_same_way: true, above_its_line: true}, sector: {available: true, name: 'Capital Goods', source: 'NSE NIFTY 500 constituent list (industry)'},
   daily_trend: {same_way: true}, weekly_trend: {available: false, why: 'weekly candles not held'},
   futures_oi: {available: false, why: 'not held'},
   premium_change: {since_entry: -20, price: -17, decay: -2, iv: -1, basis: 'modelled at the entry IV'},
@@ -75,6 +75,7 @@ describe('Pullback read panel', () => {
   it('a fact not held says why, never a softer read', () => {
     const rows = Object.fromEntries(factRows(FACTS));
     expect(rows['Futures open interest']).toBe('not available: not held');
+    expect(rows['Sector']).toBe('Capital Goods');   // T-3204: held (old code: the sector was never shown)
     expect(rows['Day and week']).toBe('Day: your way. Week: not available: weekly candles not held');
     expect(rows['Premium since entry']).toContain('price −17.00, decay −2.00, IV −1.00');   // the one shared signed format (lib/ui-core/money.js)
   });
