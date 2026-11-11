@@ -190,6 +190,8 @@ async def lifespan(app: FastAPI):
         warm_parsed_caches()   # T-1675: disk only, in the background; never delays startup or health
         from src.controllers.session_controller import warm_inputs
         warm_inputs()   # T-2738: the Session checks' inputs, measured once in the background
+        from src.services import news_reader
+        news_reader.start_keeper()   # T-3210: the read news pages re-read ahead of the reads in the watched hours
     # T-3020: last, the pages' first reads once through this app (shared/startup_warm.py; STARTUP_WARM_ENABLED=false
     # in the unit tests, tests/conftest.py); /health/live and /health/ready answer 503 "warming" until it ended or
     # its bound passed
@@ -206,6 +208,7 @@ async def lifespan(app: FastAPI):
         if workers_enabled:
             stop_journal()
             gateway_shadow.stop()
+            news_reader.stop_keeper()
         from src.core import http_clients
         http_clients.close_all()   # T-2996: the shared upstream clients (dashboard quotes, ideas quotes)
 

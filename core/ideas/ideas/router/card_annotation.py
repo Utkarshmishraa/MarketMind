@@ -420,17 +420,21 @@ def build(ctx: SimpleNamespace) -> None:
             if fact:
                 item[card_readiness.NOW_KEY] = fact
 
-    async def annotate_gate(store: IdeaStore, items: list[dict], mode: str, full=None, use_cache: bool = True) -> None:
+    async def annotate_gate(store: IdeaStore, items: list[dict], mode: str, full=None, use_cache: bool = True,
+                            card_facts: bool = True) -> None:
         """The one card annotation (_annotate_rows) plus the display premiums. T-1316 (live 22 Oct: /monitor views and
         /inbox each ran the same per-card annotation at once on the 2-CPU decisions container): a live read
         (use_cache) of a fully annotated row reuses the annotation another read computed for the same row version
         within MONITOR_REUSE_SECONDS, or joins it while it runs (single flight per row), so concurrent reads annotate
-        each card once. The approval and detail reads (use_cache=False) and replay rows always compute fresh."""
+        each card once. The approval and detail reads (use_cache=False) and replay rows always compute fresh.
+        ``card_facts=False`` (T-3292: a read whose shape keeps neither, the inbox history view) leaves out the
+        read-time readiness facts and the news label (the paper records, the idea rows and the news counts they read)."""
         if mode == "live" and store is live:   # T-1731: before the row keys and the full / light split read it
             await asyncio.to_thread(mark_held_windows, items, catalogue_snapshot()[0])
-            await asyncio.to_thread(mark_readiness, store, items)
-            from ideas import news_in_play   # T-2778: the advisory "stock in play" label (RESEARCH, never a gate)
-            await news_in_play.mark(items)
+            if card_facts:
+                await asyncio.to_thread(mark_readiness, store, items)
+                from ideas import news_in_play   # T-2778: the advisory "stock in play" label (RESEARCH, never a gate)
+                await news_in_play.mark(items)
         is_full = full or actionable_row
         if use_cache and mode == "live" and store is live:
             await _shared_rows(store, items, mode, is_full)
