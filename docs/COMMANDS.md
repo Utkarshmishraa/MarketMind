@@ -561,6 +561,15 @@ docker exec marketmind-prod-trades python -m trades.holdings_sale_repair --recor
 docker exec marketmind-prod-trades python -m trades.holdings_sale_repair --apply --plan /var/lib/mia/tracker/repairs/<plan>.json
 ```
 
+T-2980 (the 4 Nov NIFTY 24500 CE stored carried, T-2810; the 4 Nov NIFTY 23450 CE trailing stop stored 594.30 for 593.35,
+T-2793): the same dry run / apply pattern; the dry run lists each record's change, the records the Tracker already
+corrected itself, and the events that keep 594.30 as history (never rewritten). Test: `core/trades/tests/test_t2980_one_off_repairs.py`
+
+```powershell
+docker exec marketmind-prod-trades python -m trades.repair_t2980 --db /var/lib/mia/tracker/tracker.sqlite3 --out /var/lib/mia/tracker/repairs
+docker exec marketmind-prod-trades python -m trades.repair_t2980 --db /var/lib/mia/tracker/tracker.sqlite3 --out /var/lib/mia/tracker/repairs --apply --plan /var/lib/mia/tracker/repairs/<t2980-plan-...json>
+```
+
 ## Release (owner merges)
 
 1. Commit by explicit path. `git push origin develop` from **PowerShell** (runs the syntax-only dev gate).
