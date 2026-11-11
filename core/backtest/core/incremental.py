@@ -86,7 +86,8 @@ def memory_worker_cap(config: dict, limit_mb: float | None) -> int | None:
         return None
     par = config.get("parallel") or {}
     per = float(par.get("worker_memory_mb") or WORKER_MEMORY_MB)
-    headroom = float(par.get("memory_headroom_mb") or MEMORY_HEADROOM_MB)
+    headroom = par.get("memory_headroom_mb")
+    headroom = float(MEMORY_HEADROOM_MB if headroom is None else headroom)
     return max(1, int((limit_mb - headroom) // per))
 
 
