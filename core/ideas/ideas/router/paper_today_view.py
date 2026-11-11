@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import threading
 from datetime import timedelta
 from types import SimpleNamespace
 
@@ -32,36 +33,67 @@ def _costs(session: str | None) -> tuple[dict | None, dict | None]:
 def _closed_fills(store, items: list[dict], session: str | None, costs_cfg: dict | None) -> dict:
     """T-3132 (finding 5): {idea_id: {entry_fill, exit_fill}} of the session's closed ideas, from the session outcomes read
     model, the same fills the evening's ledger stores. Closed fills do not change, so each is resolved once a session; an
-    unreadable tape or store leaves the row on card prices, labelled by price_result, never a blocked read."""
-    from datetime import date
+    unreadable tape or store leaves the row on card prices, labelled by price_result, never a blocked read.
 
-    from ideas import session_outcomes
+    T-3222 (paper-today p95 1.76 s in session): every read after an idea closed (a new closed id, then for two tape
+    windows while its exit fill was young) waited for a whole-session outcomes build (up to 2,000 ideas with their events,
+    the stop tape). Only the session's first resolution waits now; later ones run behind the read, one at a time, and the
+    read answers the fills resolved so far (a row not resolved yet is priced at the card and says so)."""
     ids = frozenset(i.get("idea_id") for i in items if paper_today.state_of(i) == paper_today.CLOSED)
     if not ids or not session:
         return {}
-    if _FILLS_HELD.get("session") != session:
-        _FILLS_HELD.clear()
-        _FILLS_HELD.update(session=session, fills={}, young={}, tried=frozenset())
-    held, young = _FILLS_HELD["fills"], _FILLS_HELD["young"]
-    if ids != _FILLS_HELD["tried"] or young:
-        try:
-            report = session_outcomes.build(store, date.fromisoformat(session), costs_cfg, limit=2000)
-        except Exception as exc:  # noqa: BLE001 - the card still shows, at the card's prices and saying so
-            _log.warning("paper_today_fills_unavailable error=%s", type(exc).__name__)
-            return {**held, **young}
+    with _FILLS_LOCK:
+        if _FILLS_HELD.get("session") != session:
+            _FILLS_HELD.clear()
+            _FILLS_HELD.update(session=session, fills={}, young={}, tried=None, running=False)
+        due = ids != _FILLS_HELD["tried"] or bool(_FILLS_HELD["young"])
+        first = _FILLS_HELD["tried"] is None
+        behind = due and not first and not _FILLS_HELD["running"]
+        if behind:
+            _FILLS_HELD["running"] = True
+    if due and first:
+        _resolve_fills(store, session, ids, costs_cfg)
+    elif behind:
+        _start_behind(store, session, ids, costs_cfg)
+    with _FILLS_LOCK:
+        return {**_FILLS_HELD.get("fills", {}), **_FILLS_HELD.get("young", {})}
+
+
+def _resolve_fills(store, session: str, ids: frozenset, costs_cfg: dict | None, behind: bool = False) -> None:
+    """One whole-session outcomes build: closed fills settled past two tape windows are kept for the session, younger
+    ones are asked again on a later read."""
+    from datetime import date
+
+    from ideas import session_outcomes
+    try:
+        report = session_outcomes.build(store, date.fromisoformat(session), costs_cfg, limit=2000)
+    except Exception as exc:  # noqa: BLE001 - the card still shows, at the card's prices and saying so
+        _log.warning("paper_today_fills_unavailable error=%s", type(exc).__name__)
+        report = None
+    with _FILLS_LOCK:
+        if behind and _FILLS_HELD.get("session") == session:
+            _FILLS_HELD["running"] = False
+        if report is None or _FILLS_HELD.get("session") != session:
+            return
+        held, young = _FILLS_HELD["fills"], _FILLS_HELD["young"]
         young.clear()
         settled_before = clk.now() - timedelta(seconds=2 * session_outcomes.STOP_TAPE_WINDOW_S)
         for row in report["items"]:
             if row.get("idea_id") in ids and (row.get("exit_fill") or {}).get("price") is not None:
                 fills = {"entry_fill": row.get("entry_fill"), "exit_fill": row.get("exit_fill")}
-                # the first quote after a just-closed exit may not be on the tape yet: asked again on the next read
+                # the first quote after a just-closed exit may not be on the tape yet: asked again on a later read
                 closed_at = session_outcomes._at(row.get("exit_at"))
                 (held if closed_at is not None and closed_at < settled_before else young)[row["idea_id"]] = fills
         _FILLS_HELD["tried"] = ids
-    return {**held, **young}
 
 
 _FILLS_HELD: dict = {}
+_FILLS_LOCK = threading.Lock()
+
+
+def _start_behind(store, session: str, ids: frozenset, costs_cfg: dict | None) -> None:
+    threading.Thread(target=_resolve_fills, args=(store, session, ids, costs_cfg, True), daemon=True,
+                     name="paper-today-fills").start()
 
 
 def register(router: APIRouter, ctx: SimpleNamespace) -> None:
