@@ -295,19 +295,76 @@ def rest_decision(summary: dict | None, *, session: date | None, rested: str | N
         return no(f"the chain of {key} has not finished (newest summary: {summary.get('session')})")
     if not summary.get("done"):
         waiting = (summary.get("waiting") or []) + (summary.get("retrying") or [])
-        return no(f"the chain of {key} is still running"
-                  + (f" (still to run: {', '.join(waiting)})" if waiting else ""))
+        out = no(f"the chain of {key} is still running"
+                 + (f" (still to run: {', '.join(waiting)})" if waiting else ""))
+        stuck = stuck_jobs(summary)
+        return {**out, "stuck": stuck} if stuck else out
     # T-2098: the stack rests only when every critical job (config/batches.yaml critical: true) succeeded
     if "critical_not_ok" not in summary:
         return no(f"the chain summary of {key} does not say whether the critical jobs succeeded: the stack stays up")
     bad = summary.get("critical_not_ok") or []
     if bad:
-        return no(f"the after-close chain of {key} ended, but " + "; ".join(
+        return {**no(f"the after-close chain of {key} ended, but " + "; ".join(
             f"{b.get('job')} did not succeed ({str(b.get('status') or 'not run').lower()}"
             + (f": {b['reason']}" if b.get("reason") else "") + ")" for b in bad)
-            + ": the stack stays up so it can run again")
+            + ": the stack stays up so it can run again"), "stuck": stuck_jobs(summary)}
     return {"action": "rest", "session": key,
             "reason": f"the after-close chain of {key} is done ({summary.get('verdict')}): stopping the stack for the night"}
+
+
+# T-3304 (6-12 Nov 2026: the rest was held every night by capture_recover DEFERRED, so the nightly suite never ran): a job
+# that waits (DEFERRED / SKIPPED) or failed with no retry left holds the rest only for REST_HOLD_MAX_MINUTES (deploy/ops.conf),
+# counted from the first watchdog run that saw the hold; then the rest goes ahead with one incident row naming the jobs.
+# A job still to run (not run yet) or with a retry pending holds as before.
+REST_HOLD_MAX_MINUTES = 120   # deploy/ops.conf REST_HOLD_MAX_MINUTES when unset or not a number
+
+
+def hold_max_minutes(conf: dict) -> int:
+    try:
+        value = int(str(conf.get("REST_HOLD_MAX_MINUTES") or "").strip())
+    except ValueError:
+        return REST_HOLD_MAX_MINUTES
+    return value if value > 0 else REST_HOLD_MAX_MINUTES
+
+
+def stuck_jobs(summary: dict) -> list[str]:
+    """Pure: the jobs of a chain summary that hold the rest with nothing left to come: waiting (DEFERRED / SKIPPED) or
+    critical and not succeeded with no retry pending. [] while any job is still to run or has a retry pending (the chain
+    is really still running) or the summary does not say (an older summary without counts)."""
+    counts = summary.get("counts")
+    if not isinstance(counts, dict) or counts.get("not_run") != 0 or summary.get("retrying"):
+        return []
+    names = list(summary.get("waiting") or [])
+    names += [b.get("job") for b in summary.get("critical_not_ok") or [] if b.get("job") not in names]
+    return [str(n) for n in names if n]
+
+
+def _record_retrying(record: dict) -> bool:
+    """A failed job the runner still tries again for this session: the same rule as core/jobs/chain.py _retrying (the
+    host reads the scheduler state with the standard library only; tests compare the two)."""
+    return (record.get("status") in ("FAILED", "TIMEOUT") and not record.get("stopped")
+            and bool(record.get("next_attempt_at") or record.get("retry_until")))
+
+
+def bounded_hold(rest: dict, key: str, *, session: str, stuck: list[str], when: datetime, max_minutes: int,
+                 dry_run: bool) -> dict | None:
+    """T-3304: the clock of a hold by stuck jobs, kept in the watchdog state under ``rest[key]``
+    ({session, since, jobs}). Returns None while the wait runs, or once it is over {"jobs", "minutes", "since"}. A hold
+    of another kind (or another session) clears the clock. Mutates ``rest`` unless ``dry_run``."""
+    held = rest.get(key) if isinstance(rest.get(key), dict) else None
+    if not stuck:
+        if held and not dry_run:
+            rest.pop(key, None)
+        return None
+    since = _parse_at((held or {}).get("since")) if (held or {}).get("session") == session else None
+    if since is None:
+        since = when
+        if not dry_run:
+            rest[key] = {"session": session, "since": when.isoformat(), "jobs": stuck}
+    waited = (when - since).total_seconds() / 60
+    if waited < max_minutes:
+        return None
+    return {"jobs": stuck, "minutes": int(waited), "since": since.isoformat()}
 
 
 def read_summary(docker, path: str | None = None) -> dict | None:
@@ -400,6 +457,16 @@ def rest_step(state: dict, new_state: dict, conf: dict, now: float, *, dry_run: 
     decision = rest_decision(read_summary(docker), session=session,
                              rested=rest.get("rested_session"), awake=awake, enabled=True, freeze_held=freeze_held,
                              maintenance=maintenance)
+    over = bounded_hold(rest, "stuck_hold", session=decision["session"], stuck=decision.get("stuck") or [], when=when,
+                        max_minutes=hold_max_minutes(conf), dry_run=dry_run)
+    if over:   # T-3304: the stuck jobs held the rest for REST_HOLD_MAX_MINUTES: it goes ahead, with one incident row
+        names = ", ".join(over["jobs"])
+        line = (f"the after-close chain of {decision['session']} held the night rest for {over['minutes']} min on "
+                f"{names} (waiting or failed with no retry left): the rest goes ahead (deploy/ops.conf REST_HOLD_MAX_MINUTES)")
+        decision = {"action": "rest", "session": decision["session"], "reason": line}
+    elif decision.get("stuck"):
+        decision["reason"] += (f"; nothing of it is left to run: the rest waits at most {hold_max_minutes(conf)} min "
+                               "(deploy/ops.conf REST_HOLD_MAX_MINUTES)")
     if decision["action"] == "rest" and rebuild is not None:
         wait = rebuild_wait(rebuild(), when=when, latest=rest_latest(when, conf, schedule))
         if wait["wait"]:
@@ -416,7 +483,13 @@ def rest_step(state: dict, new_state: dict, conf: dict, now: float, *, dry_run: 
             rest.pop("rebuild_wait", None)
     if retry:
         decision["retry"] = retry
+    if decision["action"] == "rest" and over:   # the one incident row (watchdog.py writes it) and one rest-log row
+        decision["incident"] = {"service": "after-close-chain", "action": "report", "reason": line}
+        if not dry_run:
+            log_row(state_dir, {"at": when.isoformat(), "event": "rest_hold_over", "session": decision["session"],
+                                "jobs": over["jobs"], "since": over["since"], "reason": line})
     if decision["action"] == "rest" and not dry_run:
+        rest.pop("stuck_hold", None)
         rest["rested_session"] = decision["session"]
         _note_launch(rest, kind="rest", session=decision["session"], when=when)
         new_state["rest"] = rest
@@ -464,13 +537,18 @@ def collector_rest_decision(jobs_state: dict | None, compacted: bool | None, *, 
         return no("the scheduler state could not be read: the collector stays up")
     if compacted is not True:
         return no(f"the collector's end of day of {key} is not done yet (tick tape not compacted)")
-    waiting = []
+    waiting, stuck = [], []
     for name in jobs:
-        status = (((jobs_state.get(name) or {}).get(key)) or {}).get("status")
+        record = ((jobs_state.get(name) or {}).get(key)) or {}
+        status = record.get("status")
         if status != "SUCCESS":
             waiting.append(f"{name} ({str(status or 'not run').lower()})")
+            # T-3304: waiting (DEFERRED / SKIPPED) or failed with no retry left: nothing more comes by itself
+            if status in ("DEFERRED", "SKIPPED") or (status in ("FAILED", "TIMEOUT") and not _record_retrying(record)):
+                stuck.append(name)
     if waiting:
-        return no(f"collector jobs of {key} not yet succeeded: {', '.join(waiting)}")
+        out = no(f"collector jobs of {key} not yet succeeded: {', '.join(waiting)}")
+        return {**out, "stuck": stuck} if len(stuck) == len(waiting) else out
     return {"action": "rest-collector", "session": key,
             "reason": f"the collector's work of {key} is done ({', '.join(jobs)} succeeded, tick tape compacted): "
                       "stopping the collector; the app stack rests after the whole chain"}
@@ -525,6 +603,23 @@ def collector_rest_step(state: dict, new_state: dict, conf: dict, now: float, *,
         new_state["rest"] = rest
         return {**pre, "retry": retry} if retry else pre
     decision = collector_rest_decision(read_state_jobs(docker), read_compacted(docker, session.isoformat()), **args)
+    # T-3304: the collector rests only after its own jobs succeeded, or after REST_HOLD_MAX_MINUTES on jobs that wait
+    # or failed with no retry left (tick tape compacted), with one incident row naming them
+    over = bounded_hold(rest, "collector_stuck_hold", session=session.isoformat(), stuck=decision.get("stuck") or [],
+                        when=when, max_minutes=hold_max_minutes(conf), dry_run=dry_run)
+    if over:
+        line = (f"collector jobs of {session.isoformat()} held the collector's rest for {over['minutes']} min on "
+                f"{', '.join(over['jobs'])} (waiting or failed with no retry left; tick tape compacted): the collector "
+                "rests (deploy/ops.conf REST_HOLD_MAX_MINUTES)")
+        decision = {"action": "rest-collector", "session": session.isoformat(), "reason": line,
+                    "incident": {"service": "collector-rest", "action": "report", "reason": line}}
+        if not dry_run:
+            log_row(state_dir, {"at": when.isoformat(), "event": "collector_rest_hold_over", "session": decision["session"],
+                                "jobs": over["jobs"], "since": over["since"], "reason": line})
+            rest.pop("collector_stuck_hold", None)
+    elif decision.get("stuck"):
+        decision["reason"] += (f"; nothing of them is left to run: the collector waits at most {hold_max_minutes(conf)} "
+                               "min (deploy/ops.conf REST_HOLD_MAX_MINUTES)")
     if retry:
         decision["retry"] = retry
     if decision["action"] == "rest-collector" and not dry_run:
@@ -761,6 +856,68 @@ def nightly_decision(now: datetime, conf: dict, schedule=POLICY.READ) -> dict:
                                             f"{clock} IST is {left:.0f} min away; the suite needs {run} min)"}
     return {"action": "start", "reason": f"the next morning start ({day.isoformat()} {clock} IST) is {left:.0f} min "
                                          f"away; the suite needs {run} min"}
+
+
+def nightly_row(state_dir: Path, session: str) -> dict | None:
+    """T-3304: the newest ``nightly`` rest-log row of ``session`` (the rest's or the watchdog's start or skip), None when
+    nothing decided the night's suite for it yet."""
+    try:
+        lines = (state_dir / REST_LOG).read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return None
+    for line in reversed(lines):
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(row, dict) and row.get("event") == "nightly" and row.get("session") == session:
+            return row
+    return None
+
+
+NIGHTLY_FALLBACK_MINUTES = 30   # deploy/ops.conf NIGHTLY_FALLBACK_MINUTES when unset or not a number
+
+
+def nightly_step(state: dict, new_state: dict, conf: dict, now: float, *, dry_run: bool, schedule, launch,
+                 state_dir: Path = STATE_DIR) -> dict:
+    """T-3304 (the rest was held 6-12 Nov, so the suite that only the rest started never ran): the nightly full suite no
+    longer depends on the rest. The watchdog (every run, resting or not) starts it once per closed session when nothing
+    started it yet (no ``nightly`` rest-log row for the session: the rest writes one when it decides) and the night's
+    last start time for it is near: from NIGHTLY_FALLBACK_MINUTES before ``rest_latest`` (NIGHTLY_RUN_MINUTES before the
+    next MORNING_START) on, while ``nightly_decision`` still says start. {"action": "start"|"none", "reason"}."""
+    mine = dict(state.get("nightly") or {})
+    new_state["nightly"] = mine
+    when = datetime.fromtimestamp(now, timezone.utc)
+    session = newest_closed_session(when, schedule)
+    if session is None:
+        return {"action": "none", "reason": "no closed trading session (or the session schedule is unreadable)"}
+    key = session.isoformat()
+    if mine.get("session") == key:
+        return {"action": "none", "reason": f"the nightly suite of {key} was started by the watchdog"}
+    earlier = nightly_row(state_dir, key)
+    if earlier is not None:
+        return {"action": "none", "reason": f"the nightly suite of {key} was decided by the {earlier.get('by')}"}
+    latest = rest_latest(when, conf, schedule)
+    if latest is None:
+        return {"action": "none", "reason": "deploy/ops.conf gives no latest time (MORNING_START, NIGHTLY_RUN_MINUTES)"}
+    try:
+        fallback = int(str(conf.get("NIGHTLY_FALLBACK_MINUTES") or "").strip())
+    except ValueError:
+        fallback = NIGHTLY_FALLBACK_MINUTES
+    fallback = fallback if fallback > 0 else NIGHTLY_FALLBACK_MINUTES
+    if when < latest - timedelta(minutes=fallback):
+        return {"action": "none", "reason": f"the rest starts the nightly suite of {key}; the watchdog starts it itself "
+                                            f"from {fallback} min before its latest start"}
+    decision = nightly_decision(when, conf, schedule)
+    if decision["action"] != "start":
+        return {"action": "none", "reason": decision["reason"]}
+    if dry_run:
+        return {"action": "start", "reason": decision["reason"], "result": "dry run"}
+    mine.update({"session": key, "at": when.isoformat()})
+    log_row(state_dir, {"at": when.isoformat(), "event": "nightly", "session": key, "by": "watchdog", "started": True,
+                        "reason": f"the night rest of {key} had not started the suite: {decision['reason']}"})
+    launch(NIGHTLY)
+    return {"action": "start", "reason": decision["reason"], "result": "nightly full suite started"}
 
 
 def launch_hidden(argv: list[str]) -> None:   # pragma: no cover - process start on Windows
@@ -1071,13 +1228,20 @@ def _rest(host, session: str, *, state_dir: Path, conf: dict | None, schedule, a
     # blocker): `mm nightly` runs it on develop in the background; its failures become board tickets. T-2387: only when
     # it can finish before the next morning start.
     nightly = nightly_decision(host.now(), conf, sched)
-    if nightly["action"] == "start":
+    earlier = nightly_row(state_dir, session)
+    if earlier is not None and earlier.get("started"):   # T-3304: the watchdog already started it for this session
+        row["nightly"] = f"full suite already started for {session} ({earlier.get('by')}, {earlier.get('at')})"
+        said = row["nightly"]
+    elif nightly["action"] == "start":
         host.start(NIGHTLY)
         row["nightly"] = f"full suite started (scripts\\mm.ps1 nightly): {nightly['reason']}"
         said = "nightly full suite started"
     else:
         row["nightly"] = nightly["reason"]
         said = nightly["reason"]
+    if earlier is None:   # T-3304: what decided the night's suite for this session (the watchdog's nightly_step reads it)
+        log_row(state_dir, {"at": host.now().isoformat(), "event": "nightly", "session": session, "by": "rest",
+                            "started": nightly["action"] == "start", "reason": nightly["reason"]})
     log_row(state_dir, row)
     host.say(f"stack stopped{' except ' + ', '.join(kept) if kept else ''}; local AI: {'; '.join(stopped)}; {said}. "
              "Morning: scripts\\mm.ps1 start")

@@ -89,6 +89,18 @@ describe the retired WSL layout and are kept as history until each section is re
   rests after the chain. Never in the change freeze (no override), never during a deploy, never after `mm start`;
   until then one `collector_rest_held` reason per change in the rest log, then one `collector_rest` row. The morning
   start brings both projects up, and the watchdog never morning-starts the stack again for a collector resting today.
+- **Stuck jobs hold a rest for a bounded time only (T-3304).** A job that waits (DEFERRED, SKIPPED) or failed with no
+  retry left, with nothing else of the chain still to run, holds the night rest (and a `collector: true` job the
+  collector's rest) at most `REST_HOLD_MAX_MINUTES` (`deploy/ops.conf`, 120) from the first watchdog run that saw it;
+  then the rest goes ahead with one `rest_hold_over` / `collector_rest_hold_over` row and one `incidents.jsonl` row
+  naming the jobs. A job still to run or with a retry pending holds as before.
+- **The nightly full suite does not depend on the rest (T-3304).** The rest starts it as before and writes one `nightly`
+  row; when no rest decided it for the newest closed session, the watchdog starts it itself from
+  `NIGHTLY_FALLBACK_MINUTES` (30) before its latest start (`NIGHTLY_RUN_MINUTES` before the next `MORNING_START`), once.
+- **The trades price stream off market (T-3305).** While the collector rests (shared.session's quiet spell) the trades
+  tick feed shows "collector resting" and retries after 30 s, 60 s, 120 s, then every 300 s (one INFO
+  `personal_tick_stream_resting` line each, with the error message); in session it retries every 2 s and logs
+  `personal_tick_stream_down` as before.
 - **Which version starts in the morning (T-2442).** One file says what should run:
   `local-data\deploy-smoke\desired.json`, per service the commit, who set it, when and why. Only `mm deploy`,
   `mm rollback` and `mm hotfix` write it (the collector has its own, `desired-collector.json`, written by
