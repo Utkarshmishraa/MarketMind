@@ -45,7 +45,7 @@ describe('a side-menu row is one card with its chip inside (owner 10 Nov: no ? p
       expect(card).toContain('ui-side-item');   // the pick button is inside the card, not the card itself
     }
   });
-  it('Trades: the line that sat behind a row's ? is in its trade file, open and closed', () => {
+  it("Trades: the line that sat behind a row's ? is in its trade file, open and closed", () => {
     expect(renderWithQuery(<OpenFile row={OPEN} now={NOW} />)).toContain(`data-testid="file-note">${OPEN.help}<`);
     expect(renderWithQuery(<ClosedFileView row={CLOSED} item={{net_since_entry: 1200}} now={NOW} />)).toContain(`data-testid="file-note">${CLOSED.help}<`);
   });

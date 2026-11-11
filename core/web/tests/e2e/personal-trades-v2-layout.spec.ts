@@ -28,7 +28,7 @@ for (const [w, h] of [[1280, 720], [390, 844]] as const) {
   });
 }
 
-test('Trades: a closed row opens its trade file; a figure's ? there shows its one line', async ({page}) => {
+test("Trades: a closed row opens its trade file; a figure's ? there shows its one line", async ({page}) => {
   await page.clock.setFixedTime(NOW);
   await mockTrades(page);
   await page.setViewportSize({width: 1280, height: 720});

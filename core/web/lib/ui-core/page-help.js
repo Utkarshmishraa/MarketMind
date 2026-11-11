@@ -1,8 +1,8 @@
 // Owner 10 Nov 2026 (too many "?" on every page): a "?" stays only where a figure needs its source or rule; every other
 // explanation (what a card is, how a control works) is one short line in the page's one help, "About this page" in the
-// header's ? menu (components/CardGuide.jsx PageAbout). A page part says its lines here while it is drawn; the About
-// dialog lists them under "Card guide". One store for the whole app, no copies per page.
-import {useEffect, useSyncExternalStore} from 'react';
+// header's ? menu (components/CardGuide.jsx PageAbout). A page part says its lines here while it is drawn
+// (components/ui/use-page-help.ts); the About dialog lists them under "Card guide". One store for the whole app, pure
+// (no React, no DOM).
 
 const parts = new Map();   // part key -> [{title, help}]
 const subs = new Set();
@@ -28,22 +28,8 @@ export function setPageHelp(key, lines) {
   publish();
 }
 
-/** The help lines of the page parts drawn now, in the order the parts were drawn. */
+/** The help lines of the page parts drawn now, in the order the parts were drawn, a repeated line once. */
 export function pageHelpLines() { return snapshot; }
 
-function subscribe(fn) { subs.add(fn); return () => { subs.delete(fn); }; }
-
-/** The page's help lines, live (the About dialog). Effects never run on the server, so its store is empty there and the
- *  same reader serves both snapshots. */
-export function usePageHelp() {
-  return useSyncExternalStore(subscribe, pageHelpLines, pageHelpLines);
-}
-
-/** A page part's help lines, said while the part is drawn and taken back when it goes. `key` is stable per part. */
-export function usePageHelpLines(key, lines) {
-  const sig = JSON.stringify((lines || []).map(l => [l?.title, l?.help]));
-  useEffect(() => {
-    setPageHelp(key, JSON.parse(sig).map(([title, help]) => ({title, help})));
-    return () => setPageHelp(key, []);
-  }, [key, sig]);
-}
+/** Called after every change of the lines; returns the unsubscribe. */
+export function subscribePageHelp(fn) { subs.add(fn); return () => { subs.delete(fn); }; }

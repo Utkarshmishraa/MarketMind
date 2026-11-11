@@ -6,7 +6,7 @@ import EmptyState from '@/components/ui/EmptyState';
 import {SideNav, sideActive} from '@/components/ui/SideNav';
 import SideSection from '@/components/ui/SideSection';
 import {plain} from '@/lib/plain-words';
-import {usePageHelpLines} from '@/lib/page-help';
+import {usePageHelpLines} from '@/components/ui/use-page-help';
 import {MANUAL_WATCH_ID, MY_TRADES_ID} from './rail-model';
 import styles from './LiveChart.module.css';
 

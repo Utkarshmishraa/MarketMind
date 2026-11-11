@@ -100,11 +100,11 @@ describe('Tuning so far (the research-loop read\'s tuning block)', () => {
 });
 
 describe('card help and the matrix legend', () => {
-  it('owner 10 Nov 2026: a card with help draws no "?"; its one line is in About this page's card guide', async () => {
+  it('owner 10 Nov 2026: a card with help draws no "?"; its one line is in About this page card guide', async () => {
     const {default: CardGrid} = await import('../components/ui/CardGrid.tsx');
     const {DrawerProvider} = await import('../components/ui/Drawer.tsx');
     const {PageAbout} = await import('../components/CardGuide.jsx');
-    const {setPageHelp, pageHelpLines} = await import('../lib/page-help.js');
+    const {setPageHelp, pageHelpLines} = await import('../lib/ui-core/page-help.js');
     const html = renderToStaticMarkup(<DrawerProvider><CardGrid cards={[{id: 'a', title: 'A', help: 'What A is and how it works.', body: <p>b</p>}]} /></DrawerProvider>);
     expect(html).not.toMatch(/>\?<\/button>/);
     expect(html).not.toContain('data-card-help=""');   // never on the card's face

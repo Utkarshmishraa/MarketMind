@@ -5,7 +5,7 @@
 // in the alerts rail's foot, which T-2116 closes on every load, so it was out of reach until the rail was opened.
 import { useEffect } from 'react';
 import {cardTooltip} from '../lib/card-guide';
-import {usePageHelp} from '../lib/page-help';
+import {usePageHelp} from './ui/use-page-help';
 
 const PAGE = {
   // T-3268 (owner 8 Nov): one short line each, the page's question and where its data comes from
@@ -41,7 +41,7 @@ const FALLBACK=['Check the source, time and units first.','The service behind th
 const pageText=(pathname)=>PAGE[pathname] || FALLBACK;
 
 /** The page's explanation: what it means for you, its cards, the card guide (owner 10 Nov 2026: each card's and
- *  control's one short line, which no longer sits behind a "?" of its own; lib/page-help.js) and where it comes from
+ *  control's one short line, which no longer sits behind a "?" of its own; lib/ui-core/page-help.js) and where it comes from
  *  (the shell's "About this page"). */
 export function PageAbout({pathname}){
   const [meaning,owner]=pageText(pathname);
