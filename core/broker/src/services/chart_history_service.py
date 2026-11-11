@@ -1145,9 +1145,17 @@ async def chart_history(symbol: str, interval: str, range_key: str | None = None
         finally:
             steps.steps[name] = round((time.perf_counter() - start) * 1000, 1)
 
+    # T-2273 / T-3184 (in-app timing 7-11 Nov: market-data historical p95 0.8 s with the server's chart reads its
+    # biggest caller; candles/history day_candles 251 ms on reads in session): the levels read COMPLETE prior days only
+    # (compute_levels drops the chart's own session), yet their day read asked up to now, so in session every
+    # LEVELS_DAY_TAIL_SECONDS per symbol it asked market-data for today's forming day candle, which is never held there:
+    # one Kite call through the shared limiter each time, and this read waited up to TAIL_WAIT_SECONDS for it. The day
+    # read now ends at the last second before today (IST): a held day, never today's forming one.
+    levels_to = min(now, datetime.combine(now.astimezone(IST).date(), datetime.min.time(), IST) - timedelta(seconds=1))
+
     async def day_candles():
         try:   # 52-week / 20-day levels need day candles: cached day file, or one Kite request (cached afterwards)
-            return (await get_candles(symbol, "day", now - timedelta(days=400), now, exchange=exchange,
+            return (await get_candles(symbol, "day", now - timedelta(days=400), levels_to, exchange=exchange,
                                       tail_fresh_seconds=LEVELS_DAY_TAIL_SECONDS, now=now,
                                       tail_wait_seconds=TAIL_WAIT_SECONDS, **deps))["candles"]
         except KiteHistoryError:
