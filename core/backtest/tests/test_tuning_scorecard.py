@@ -107,6 +107,8 @@ def test_quality_filters_judge_only_what_was_recorded():
     assert tu.quality_ok({**row, "tick": 0.01}, tu.Quality(max_tick_pct=0.5))
     assert tu.quality_ok(row, tu.Quality(max_half_spread_pct=0.5))         # spread not recorded: not judged
     assert not tu.quality_ok(row, tu.Quality(min_oi_lots=500))
+    mine = {**row, "entry": 50.0, "source": "my_strategy"}
+    assert tu.quality_ok(mine, tu.Quality()) and not tu.quality_ok(mine, tu.Quality(my_strategies=False))
 
 
 class Always:

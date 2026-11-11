@@ -51,6 +51,7 @@ TICK_PCTS = (None, 0.5, 0.25)         # maximum tick as % of the premium
 SPREADS = (None, 0.75)                     # maximum half-spread %, below the live 1.5 (None = the live check only)
 OIS = (None, 500)                          # minimum open interest, lots, above the live 100 (None = the live check only)
 DAY_CAPS = (None, 10)                   # the first N alerts of the day
+MY_STRATEGIES = (True, False)              # the My strategy signals in the lane (owner 7 Nov: live) or left out
 MIN_A_DAY, MAX_A_DAY = 1.0, 10.0
 MAX_ADX = 30                               # the grid's ADX 35 / 40 rules kept too few alerts on 10 Nov (matrix report)
 
@@ -62,6 +63,7 @@ class Quality:
     max_tick_pct: float | None = None
     max_half_spread_pct: float | None = None
     min_oi_lots: float | None = None
+    my_strategies: bool = True       # False: the lane's My strategy signals left out (a research option only)
 
     def words(self) -> str:
         parts = []
@@ -73,6 +75,8 @@ class Quality:
             parts.append(f"half-spread <= {self.max_half_spread_pct:g}%")
         if self.min_oi_lots is not None:
             parts.append(f"OI >= {self.min_oi_lots:g} lots")
+        if not self.my_strategies:
+            parts.append("no My strategy signals")
         return ", ".join(parts) or "no quality filter"
 
 
@@ -81,6 +85,8 @@ def quality_ok(row: dict, q: Quality) -> bool:
     no open interest) passes a filter on it: the filter judges only what was recorded (the same as the live check)."""
     premium = row.get("entry")
     if premium is None:
+        return False
+    if not q.my_strategies and row.get("source") == "my_strategy":
         return False
     if q.min_premium and premium < q.min_premium:
         return False
@@ -110,8 +116,9 @@ class Candidate:
 
 def grid(rules: list) -> list[Candidate]:
     out = []
-    for rule, p, t, s, o, e, cap in itertools.product(rules, PREMIUMS, TICK_PCTS, SPREADS, OIS, EXITS, DAY_CAPS):
-        c = Candidate(rule, Quality(p, t, s, o), e, cap)
+    for rule, p, t, s, o, my, e, cap in itertools.product(rules, PREMIUMS, TICK_PCTS, SPREADS, OIS, MY_STRATEGIES, EXITS,
+                                                         DAY_CAPS):
+        c = Candidate(rule, Quality(p, t, s, o, my), e, cap)
         out.append(Candidate(rule, c.quality, e, cap, hashlib.sha256(c.words().encode()).hexdigest()[:12]))
     return out
 
@@ -265,7 +272,12 @@ def run(args) -> tuple[str, dict]:
         d, h = figures(cache[c.key], di), figures(cache[c.key], hi)
         scored.append({"key": c.key, "candidate": c, "words": c.words(), "dev": d, "holdout": h,
                        "eligible": eligible(d), "passes": eligible(d) and passes(h)})
-    ranked = sorted((s for s in scored if s["eligible"]), key=lambda s: -s["dev"]["stress"])
+    ranked, seen = [], set()
+    for s in sorted((s for s in scored if s["eligible"]), key=lambda s: -s["dev"]["stress"]):
+        same = (s["dev"]["alerts"], s["dev"]["stress"], s["dev"]["base"], s["holdout"]["alerts"], s["holdout"]["stress"])
+        if same not in seen:   # a filter that removed nothing repeats its parent: the simplest (first in the grid) is kept
+            seen.add(same)
+            ranked.append(s)
     leaders = ranked[:15]
     live = next(s for s in scored if s["candidate"].rule is rules[0] and s["candidate"].quality == Quality()
                 and s["candidate"].exit == "plan" and s["candidate"].day_cap is None)
@@ -282,15 +294,21 @@ def run(args) -> tuple[str, dict]:
             "cap5_stress": _port(portfolio, book.trades(c, "stress", hold), hold, 5, costs_of),
             "cap3_base": _port(portfolio, book.trades(c, "base", hold), hold, 3, costs_of),
             "cap5_base": _port(portfolio, book.trades(c, "base", hold), hold, 5, costs_of)}
+    every = next(s for s in scored if s["candidate"].rule.name.startswith("no qualification")
+                 and s["candidate"].quality == Quality() and s["candidate"].exit == "plan" and s["candidate"].day_cap is None)
+    picks = [s for s in ranked if s["passes"]][:1] or leaders[:1]
+    daily = {name: [{"day": d, **figures(cache[s["key"]], [i])} for i, d in enumerate(days)]
+             for name, s in (("before: every trigger", every), ("router (live)", live),
+                             *((f"proposal: {p['words']}", p) for p in picks))}
     wf_test = [f["test"] for f in folds if f["test"]]
     wf = {m: round(sum(t[m] for t in wf_test), 2) for m in MODELS}
     wf["alerts"] = sum(t["alerts"] for t in wf_test)
     wf["days"] = len(wf_test)
-    md = report(args, days, dev, hold, prepared, scored, ranked, live, extra, folds, wf)
+    md = report(args, days, dev, hold, prepared, scored, ranked, live, extra, folds, wf, daily)
     results = {"days": days, "dev": dev, "holdout": hold, "walk_forward": wf, "folds": folds,
                "live": _plain(live), "leaders": [_plain(s) for s in leaders],
                "proposals": [_plain(s) for s in ranked if s["passes"]][:10], "extra": extra,
-               "candidates": len(cands), "alerts": len(prepared)}
+               "candidates": len(cands), "alerts": len(prepared), "daily": daily}
     return md, {"results": results, "scored": scored}
 
 
@@ -320,7 +338,7 @@ def line(name: str, f: dict) -> str:
             f"{_pct(f['base_win'])} / {_pct(f['stress_win'])} | {f['stress_pos_days']}/{f['days']} |")
 
 
-def report(args, days, dev, hold, prepared, scored, ranked, live, extra, folds, wf) -> str:
+def report(args, days, dev, hold, prepared, scored, ranked, live, extra, folds, wf, daily) -> str:
     ticks = {}
     for r in prepared:
         ticks[r["tick_basis"]] = ticks.get(r["tick_basis"], 0) + 1
@@ -360,6 +378,16 @@ def report(args, days, dev, hold, prepared, scored, ranked, live, extra, folds, 
                    f"{_pct(bs['p_positive'])} | {_rs(bb['total'])} ({_rs(bb['total_lo'])} to {_rs(bb['total_hi'])}), "
                    f"{_pct(bb['p_positive'])} | {_rs(e['cap3_base']['total'])} / {_rs(e['cap3_stress']['total'])} | "
                    f"{_rs(e['cap5_base']['total'])} / {_rs(e['cap5_stress']['total'])} |")
+    out += ["", "## Per day: before (every trigger), the live router, the proposal", "",
+            "| Day | " + " | ".join(f"{n}: alerts, win base / stress, ₹ base / stress" for n in daily) + " |",
+            "|---|" + "---|" * len(daily)]
+    for i, d in enumerate(days):
+        cells = []
+        for rows in daily.values():
+            f = rows[i]
+            cells.append(f"{f['alerts']}, {_pct(f['base_win'])} / {_pct(f['stress_win'])}, {_rs(f['base'])} / "
+                         f"{_rs(f['stress'])}")
+        out.append(f"| {d}{' (holdout)' if d in hold else ''} | " + " | ".join(cells) + " |")
     out += ["", "## Limits", "",
             f"- {len(hold)} holdout days and {len(dev)} development days: a day-level bootstrap on so few sessions is "
             "wide, and these weeks do not contain every regime.",
