@@ -843,7 +843,9 @@ class InsightData:
             else:
                 valid[symbol] = inst
         started = time.monotonic()
-        since = shared.session.quiet_since(datetime.now(IST))   # G3 #4: one schedule read per request
+        # G3 #4: one schedule read per request. T-3263: NFO option contracts only (_option_index), so the options' quiet
+        # rule: no pre-open for options (NSE/FAOP/74970 Annexure FAQ Q5), the held quote answers until the F&O open
+        since = shared.session.options_quiet_since(datetime.now(IST))
         live = await self._ws_option_quotes(valid)          # T-1314: live ticks first; REST only for the rest
         rest = {s: inst for s, inst in valid.items() if s not in live}
         asked = time.monotonic()
@@ -1041,6 +1043,7 @@ class InsightData:
         name Kite answered nothing for is returned in ``missing`` for OPTION_QUOTE_TTL s (before: never held, so every
         read re-asked Kite and waited for it); the reader waits only when it has nothing at all to answer with.
         Returns (bodies, missing names)."""
+        # T-3263: /quotes takes NSE stocks and indices only (api.market_quotes), which move from the 09:00 pre-open
         now, since = time.monotonic(), shared.session.quiet_since(datetime.now(IST))
         if not self._rest_loaded:
             self._rest_loaded = True
@@ -1138,7 +1141,7 @@ class InsightData:
         (another caller's miss, or an expired body being served stale) and that no other fetch in flight covers
         (``taken``, T-1967), most recently asked first, up to OPTION_QUOTE_FETCH_MAX. Contracts nobody asked for in
         that window are forgotten, so a card that left the queue costs nothing."""
-        now, since = time.monotonic(), shared.session.quiet_since(datetime.now(IST))
+        now, since = time.monotonic(), shared.session.options_quiet_since(datetime.now(IST))   # T-3263: options only
         self._optquote_wanted = {s: v for s, v in self._optquote_wanted.items() if now - v[0] < OPTION_QUOTE_SERVE_STALE}
         others = sorted((s for s in self._optquote_wanted
                          if s not in first and s not in taken and self._fresh_quote(s, since) is None),
@@ -1190,7 +1193,7 @@ class InsightData:
         asked, although a body past serve_window (_held_quote with REST_SERVE_STALE_MAX, the longest rule any read
         uses: T-2893's labelled stale copy) is never answered again. Those bodies are dropped; every answer is unchanged (a dropped body was already
         'not cached' to every reader), and a body held after the close (served whatever its age) stays."""
-        since = shared.session.quiet_since(datetime.now(IST))
+        since = shared.session.options_quiet_since(datetime.now(IST))   # T-3263: the option reads' own rule
         for symbol in [s for s in self._optquote_wall if self._held_quote(s, REST_SERVE_STALE_MAX, since) is None]:
             self._cache.pop(f"optquote:{symbol}", None)
             self._optquote_wall.pop(symbol, None)

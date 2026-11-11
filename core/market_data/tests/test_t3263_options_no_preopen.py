@@ -14,10 +14,12 @@ from datetime import datetime
 
 import pytest
 
-from market_data.chain import LIVE_MAX_AGE_SECONDS
+from market_data.chain import LIVE_MAX_AGE_SECONDS, InsightData
 from market_data.options import IST
 from market_data.tests.test_t1175_chain_freshness import _router, clock  # noqa: F401 - fixture
+from market_data.tests.test_option_quote import StockKite
 from market_data.tests.test_t1690_quiet_market_serve import QuietKite
+from market_data.tests.test_t1716_quotes_history_perf import SlowKite
 from shared.session import options_quiet_since, quiet_since
 
 MON_CLOSE = datetime(2026, 11, 9, 15, 40, tzinfo=IST)       # Mon 9 Nov: the F&O continuous close (Tue 10 Nov: holiday)
@@ -83,3 +85,69 @@ def test_a_read_at_0916_follows_the_live_freshness_rule(clock, tmp_path):  # noq
     assert 41 * 3600 > LIVE_MAX_AGE_SECONDS
     _first, served = _read_after_evening_build(clock, tmp_path, WED_OPEN)
     assert served is None
+
+
+# ── single option-quote reads (option_quotes, _optquote_batch, _drop_unservable_quotes) ──────────────────────────
+FRI_EVENING = datetime(2026, 10, 23, 15, 50, tzinfo=IST)     # after Friday's F&O close (15:40)
+MON_PREOPEN = datetime(2026, 10, 26, 9, 5, tzinfo=IST)       # Mon 26 Oct: equity / futures pre-open, options not open
+
+
+class _BlockingStockKite(StockKite):
+    """SIMULATED Kite: RELIANCE26OCT1400CE (and a stock future); ``block`` makes every later quote call wait forever."""
+    block = False
+
+    async def quote(self, names):
+        if self.block:
+            self.quotes.append(list(names))
+            await asyncio.Event().wait()
+        return await super().quote(names)
+
+
+def test_an_option_quote_read_at_0905_is_served_from_the_held_quote_without_kite(clock):  # noqa: F811
+    """Old code (quiet_since): from 09:00 Friday's quote counted as nothing held, so the read waited for Kite (here
+    forever) although no option can trade before the 09:15 F&O open."""
+    kite = _BlockingStockKite()
+    data = InsightData(kite, ttl=3.0)
+    data.engine_ticks = None                                 # REST only: no engine in a unit test
+
+    async def run():
+        clock.now = FRI_EVENING
+        first = await data.option_quotes(["RELIANCE26OCT1400CE"], wait=0.5)
+        kite.block = True
+        clock.now, clock.t = MON_PREOPEN, clock.t + 65 * 3600
+        try:
+            later = await asyncio.wait_for(data.option_quotes(["RELIANCE26OCT1400CE", "RELIANCE26OCTFUT"], wait=60.0),
+                                           timeout=0.5)
+        except asyncio.TimeoutError:
+            later = None
+        return first, later
+
+    first, later = asyncio.run(run())
+    assert later is not None, "the 09:05 option-quote read waited for Kite"
+    assert later["quotes"] == first["quotes"] and later["pending"] == [] and later["source"] == "KITE_CLOSED"
+    assert len(kite.quotes) == 1                             # no Kite call before the F&O open
+    assert data._optquote_batch([]) == []                    # no fetch picks the held quote up as "not fresh"
+    # a futures contract is never an option quote: it keeps its own (pre-open) rule on its own path
+    assert [row["tradingsymbol"] for row in later["invalid"]] == ["RELIANCE26OCTFUT"]
+
+
+def test_an_index_quote_at_0905_still_follows_the_preopen_rule(clock):  # noqa: F811
+    """/quotes (NSE stocks and indices, which move from the 09:00 pre-open) keeps quiet_since: a weekend body is not
+    held at 09:05 and the reader waits for Kite (bounded)."""
+    kite = SlowKite()
+    data = InsightData(kite, ttl=3.0)
+    data.engine_ticks = None
+
+    async def run():
+        clock.now = datetime(2026, 10, 24, 12, 0, tzinfo=IST)   # Saturday: a body after Friday's close
+        await data.quotes(["NSE:NIFTY 50"])
+        kite.block = True
+        clock.now, clock.t = MON_PREOPEN, clock.t + 45 * 3600
+        try:
+            return await asyncio.wait_for(data.quotes(["NSE:NIFTY 50"], wait=60.0), timeout=0.3)
+        except asyncio.TimeoutError:
+            return None
+
+    assert quiet_since(MON_PREOPEN) is None and options_quiet_since(MON_PREOPEN) is not None
+    assert asyncio.run(run()) is None                        # waited for Kite: the pre-open rule stands
+    assert len(kite.calls) == 2
