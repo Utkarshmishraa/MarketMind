@@ -357,7 +357,7 @@ def test_a_spool_day_becomes_an_identity_resolved_parquet_day_and_the_spool_goes
         r = {**r, **{k: int((v - datetime(1970, 1, 1, tzinfo=UTC)) / timedelta(microseconds=1))
                      for k, v in r.items() if isinstance(v, datetime)}}
         assert to_packet(r) == roundtrip(p)
-    assert json.loads((root / "raw" / f"date={DAY}" / "_manifest.json").read_text())["retention"].startswith("forever")
+    assert json.loads((root / "raw" / f"date={DAY}" / "_manifest.json").read_text())["retention"].startswith("T-3302")
     # a restarted writer continues the day's sequence after the compacted files
     spool = RawSpool(root, clock=lambda: ist(2026, 11, 10, 10, 0).timestamp())
     spool.append(ist(2026, 11, 10, 10, 0).timestamp(), 0, [full_packet()])
