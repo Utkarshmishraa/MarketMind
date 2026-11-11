@@ -1,8 +1,8 @@
 'use client';
 // T-3266: the Desk's left menu, the one shared side menu (components/ui/SideNav + SideSection, as Trades and Charts):
 // three sections (Act now, Watch, Info), each row a label, its numbers and ONE status word; the row's one short reason is
-// behind its ? button. Every word comes from the server's Desk view (core/ideas/desk_view.py). Presentation only.
-import {useState} from 'react';
+// in its case beside the list (owner 10 Nov 2026: no "?" per row). Every word comes from the server's Desk view
+// (core/ideas/desk_view.py). Presentation only.
 import {SideNav, sideActive} from '@/components/ui/SideNav';
 import SideSection from '@/components/ui/SideSection';
 import {useFold} from '@/components/ui/use-viewer-prefs';
@@ -10,8 +10,6 @@ import {newSince, numbersLine, rowChips, rowLines, toneOf} from './desk-view-mod
 import styles from './DeskView.module.css';
 
 export function DeskRow({row, now, selected, onSelect}) {
-  const [why, setWhy] = useState(false);
-  const whyId = `desk-why-${row.key}`;
   const tone = toneOf(row.status);
   return <li className={styles.item} data-testid="desk-row" data-key={row.key} data-band={row.band} data-group={row.group}>
     <div className={styles.line} data-row-card="">
@@ -27,10 +25,7 @@ export function DeskRow({row, now, selected, onSelect}) {
         {rowLines(row).length ? <span className={styles.lines} data-testid="desk-row-lines">{rowLines(row).map(l =>
           <span key={l} className={styles.lineText}>{l}</span>)}</span> : null}
       </button>
-      {row.why ? <button type="button" className={styles.help} aria-expanded={why} aria-controls={whyId}
-        aria-label={`Why: ${row.label}`} onClick={() => setWhy(w => !w)}>?</button> : null}
     </div>
-    {row.why && why ? <p id={whyId} className={styles.why} data-testid="desk-row-why">{row.why}</p> : null}
   </li>;
 }
 

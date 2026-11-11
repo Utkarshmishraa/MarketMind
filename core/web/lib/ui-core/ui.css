@@ -135,8 +135,6 @@
 /* T-2642 Part 8: where a card's numbers come from (lib/ui-core/provenance.js), one small line over its body */
 .ui-provenance { margin: 0 0 2px; font-size: var(--f12); color: var(--muted); letter-spacing: .02em; }
 /* owner 4 Nov 2026: a card's one-line help ("what this is / how it works"): the head's "?" shows it; the drawer opens with it */
-.ui-card-q { padding: 0; background: none; font: inherit; font-size: var(--f12); flex: none; }
-.ui-card-q[aria-expanded="true"] { color: var(--text); border-color: var(--focus); }
 .ui-card-help { margin: 0 0 4px; font-size: var(--f12); color: var(--muted); }
 .ui-card-foot { padding: 0 10px 6px; font-size: var(--f12); color: var(--faint); display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 8px; min-width: 0; overflow-wrap: break-word; flex: none; }   /* T-2141: wraps (a card is as tall as its content), never wider than the card */
 .ui-card[data-state="stale"] .ui-card-title { color: var(--muted); }

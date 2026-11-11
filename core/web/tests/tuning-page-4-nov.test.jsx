@@ -6,7 +6,8 @@
 // * "Tuning so far" from the research-loop read's tuning block (fixture = the 4 Nov committed studies as served):
 //   staged NOT PROVEN, EMA 9/20 vs 9/21 no variant supported, nothing applied to live cards; the empty state when the
 //   nightly loop has not run;
-// * every card has its one-line help ("?" in its head); the performance matrix has a legend for its columns.
+// * every card has its one-line help (owner 10 Nov 2026: in About this page's card guide, no "?" on the card); the
+//   performance matrix has a legend for its columns.
 // Fails on the old code: two cards (one w:2 list) and no fill, an unbounded flaws list, no tuning summary, no card help.
 import {describe, expect, it, vi} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
@@ -99,12 +100,21 @@ describe('Tuning so far (the research-loop read\'s tuning block)', () => {
 });
 
 describe('card help and the matrix legend', () => {
-  it('a card with help draws a "?" in its head (title = the help), the line shows only when asked', async () => {
+  it('owner 10 Nov 2026: a card with help draws no "?"; its one line is in About this page card guide', async () => {
     const {default: CardGrid} = await import('../components/ui/CardGrid.tsx');
     const {DrawerProvider} = await import('../components/ui/Drawer.tsx');
+    const {PageAbout} = await import('../components/CardGuide.jsx');
+    const {setPageHelp, pageHelpLines} = await import('../lib/ui-core/page-help.js');
     const html = renderToStaticMarkup(<DrawerProvider><CardGrid cards={[{id: 'a', title: 'A', help: 'What A is and how it works.', body: <p>b</p>}]} /></DrawerProvider>);
-    expect(html).toMatch(/data-card-help-btn=""[^>]*title="What A is and how it works\."/);
-    expect(html).not.toContain('data-card-help=""');
+    expect(html).not.toMatch(/>\?<\/button>/);
+    expect(html).not.toContain('data-card-help=""');   // never on the card's face
+    // what CardGrid says while drawn (its effect), as the About dialog lists it; one line per card, a repeat once
+    setPageHelp('grid:test', [{title: 'A', help: 'What A is and how it works.'}, {title: 'No help', help: ''}]);
+    setPageHelp('grid:other', [{title: 'A', help: 'What A is and how it works.'}]);
+    expect(pageHelpLines()).toEqual([{title: 'A', help: 'What A is and how it works.'}]);
+    expect(renderToStaticMarkup(<PageAbout pathname="/backtesting" />)).toContain('<li><b>A</b>: What A is and how it works.</li>');
+    setPageHelp('grid:test', []); setPageHelp('grid:other', []);
+    expect(renderToStaticMarkup(<PageAbout pathname="/backtesting" />)).not.toContain('page-card-guide');
   });
 
   it('the performance matrix names its columns in a few words each', async () => {

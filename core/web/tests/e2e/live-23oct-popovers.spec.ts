@@ -46,7 +46,8 @@ test('Trades ? (What this means, owner 8 Nov 2026 rebuild): Esc and a click outs
   await page.setViewportSize({width: 1366, height: 768});
   await page.goto('/personal-trades');
   await expect(page.locator('.ui-kpis[data-kpi-ready="true"]')).toBeVisible({timeout: 40_000});
-  const button = page.getByTestId('open-row').first().getByRole('button', {name: 'What this means'});
+  // owner 10 Nov 2026: a figure's ? in the trade file (list rows have none)
+  const button = page.locator('[data-card="trade"]').getByTestId('trade-facts').getByRole('button', {name: 'What this means'}).first();
   await expectClosesBothWays(page, button, () => page.locator('[data-popover-panel][role="note"]'), page.getByTestId('shell-brand'));
 });
 

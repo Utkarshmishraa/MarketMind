@@ -1,5 +1,5 @@
 // T-3266 (owner 8 Nov 2026, Desk rebuild): the Desk in a real browser on its one SIMULATED view answer. Act now is first
-// (index option alert; a position at its stop is one line to Trades), the reason of a row is behind its ? (click and keyboard), and a
+// (index option alert; a position at its stop is one line to Trades), the reason of a row is in its case (no ? per row), and a
 // picked row opens its numbers beside the list. The Desk makes no other ideas read of its own.
 import {test, expect} from './support/test';
 import {type DeskFixture, noFramedDeskPaths, openNew, readyNew, startDeskFixture} from './support/react-desk';
@@ -9,7 +9,7 @@ test.beforeAll(async () => { fx = await startDeskFixture(); });
 test.afterAll(async () => { await fx.close(); });
 test.afterEach(() => noFramedDeskPaths(fx));
 
-test('the Desk: ranked rows, the reason behind ?, a row opens its case', async ({page}) => {
+test('the Desk: ranked rows, a row opens its case with its reason', async ({page}) => {
   const reads: string[] = [];
   page.on('request', r => { const u = new URL(r.url()); if (u.pathname.startsWith('/api/ideas/')) reads.push(u.pathname); });
   await openNew(page, fx);
@@ -25,20 +25,16 @@ test('the Desk: ranked rows, the reason behind ?, a row opens its case', async (
   await expect(page.getByTestId('desk-case')).toHaveAttribute('data-key', 'idea:E1');
   await expect(rows.first().getByTestId('desk-row-status')).toHaveText('Ready');
   await expect(rows.first().getByTestId('desk-row-numbers')).toContainText('Entry 120.50 · Stop 101.25 · T1 140.00 · OI 1,520 lots · Spread 0.8%');
-  // the reason is behind ?: hidden, shown on click, hidden again by the keyboard
+  // owner 10 Nov 2026 (too many ?): no ? per row; the open case says the row's reason
   const first = rows.first();
-  await expect(first.getByTestId('desk-row-why')).toHaveCount(0);
-  const why = first.getByRole('button', {name: /^Why: /});
-  await why.click();
-  await expect(first.getByTestId('desk-row-why')).toHaveText('Proven family · all checks pass');
-  await why.focus();
-  await page.keyboard.press('Enter');
-  await expect(first.getByTestId('desk-row-why')).toHaveCount(0);
+  await expect(first.getByRole('button', {name: /^Why: /})).toHaveCount(0);
+  await expect(page.getByTestId('desk-case-why')).toHaveText('Proven family · all checks pass');
   // a picked row opens its case beside the list
   await rows.nth(1).locator('button.ui-side-item').click();
   const kase = page.getByTestId('desk-case');
   await expect(kase).toHaveAttribute('data-key', 'idea:E2');
   await expect(kase).toContainText('Watch');
+  await expect(kase.getByTestId('desk-case-why')).toHaveText('Waiting for the entry price.');
   // the info band starts folded and opens on its head
   await expect(page.getByTestId('desk-band-info')).toHaveAttribute('data-folded', 'true');
   await page.getByTestId('desk-band-info').getByRole('button', {expanded: false}).click();

@@ -8,7 +8,7 @@ import SideSection from '@/components/ui/SideSection';
 import {useFold} from '@/components/ui/use-viewer-prefs';
 import {newestTime} from '@/lib/ui-core/viewer-prefs.js';
 import {rowsOf} from '@/lib/trades-view';
-import Help, {Word} from './Help';
+import {Word} from './Help';
 import KiteCheck from './KiteCheck';
 import {TradeAlerts} from './history/DayAndAlerts';
 import {eventName} from '@/lib/personal-trades';
@@ -49,7 +49,8 @@ export function OpenRow({row, now, selected, onSelect}) {
       {row.alert ? <span className={styles.facts} data-testid="alert-line">Alert <b>{eventName(row.alert.type)}</b> {whenText(row.alert.at, now)}</span> : null}
       {row.gift ? <span className={styles.facts} data-testid="gift-leg">GIFT NIFTY read <b>{row.gift.word}</b></span> : null}
     </button>
-    <span className={styles.end}><Word word={row.word} tone={wordTone(row.word)} /><Help text={row.help || n.help || row.pnl_help} /></span>
+    {/* owner 10 Nov 2026 (too many ?): the row's lines are in its trade file, each figure's behind its own ? there */}
+    <span className={styles.end}><Word word={row.word} tone={wordTone(row.word)} /></span>
   </div>;
 }
 
@@ -72,7 +73,7 @@ export function ClosedRow({row, now, selected, onSelect, ready = false}) {
         {row.broken?.length ? <span className="ui-chip" data-tone="crit" title={row.broken.join(', ')}>Rule broken</span> : null}
         {row.no_stop ? <span className="ui-chip" data-tone="act">No stop</span> : null}</span> : null}
     </button>
-    <span className={styles.end}><Word word={row.word} tone={wordTone(row.word)} /><Help text={row.help} /></span>
+    <span className={styles.end}><Word word={row.word} tone={wordTone(row.word)} /></span>
   </div>;
 }
 
@@ -100,7 +101,7 @@ export default function TradesList({view, error = '', now, selectedId, onSelect,
   return <SideNav label="Trades list" testid="trades-list">
     <div className={styles.syncLine} data-testid="sync-line">
       <button type="button" className={styles.pill} onClick={onSync} disabled={syncing}>{syncing ? 'Syncing…' : 'Sync now'}</button>
-      {sync && sync.word !== 'ok' ? <><Word word={sync.word} tone={wordTone(sync.word)} /><Help text={sync.help || sync.reason} /></> : null}
+      {sync && sync.word !== 'ok' ? <><Word word={sync.word} tone={wordTone(sync.word)} />{sync.help || sync.reason ? <small className="ui-state" data-testid="sync-reason">{sync.help || sync.reason}</small> : null}</> : null}
       {view ? <RedChips counts={counts} filter={filter} onFilter={onFilter} /> : null}
     </div>
     {syncMsg ? <p className="ui-state" role="status">{syncMsg}</p> : null}

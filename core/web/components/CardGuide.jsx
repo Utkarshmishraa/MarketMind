@@ -5,6 +5,7 @@
 // in the alerts rail's foot, which T-2116 closes on every load, so it was out of reach until the rail was opened.
 import { useEffect } from 'react';
 import {cardTooltip} from '../lib/card-guide';
+import {usePageHelp} from './ui/use-page-help';
 
 const PAGE = {
   // T-3268 (owner 8 Nov): one short line each, the page's question and where its data comes from
@@ -39,11 +40,16 @@ const CARDS = {
 const FALLBACK=['Check the source, time and units first.','The service behind this page (its status is on System).'];
 const pageText=(pathname)=>PAGE[pathname] || FALLBACK;
 
-/** The page's explanation: what it means for you, its cards and where it comes from (the shell's "About this page"). */
+/** The page's explanation: what it means for you, its cards, the card guide (owner 10 Nov 2026: each card's and
+ *  control's one short line, which no longer sits behind a "?" of its own; lib/ui-core/page-help.js) and where it comes from
+ *  (the shell's "About this page"). */
 export function PageAbout({pathname}){
   const [meaning,owner]=pageText(pathname);
   const cards=CARDS[pathname];
-  return <><strong>What it means for you</strong><p>{meaning}</p>{cards?<><strong>Cards</strong><p>{cards.join(' · ')}</p></>:null}<strong>Where it comes from</strong><p>{owner}</p></>;
+  const guide=usePageHelp();
+  return <><strong>What it means for you</strong><p>{meaning}</p>{cards?<><strong>Cards</strong><p>{cards.join(' · ')}</p></>:null}
+    {guide.length?<><strong>Card guide</strong><ul data-testid="page-card-guide">{guide.map(({title,help})=><li key={`${title}|${help}`}><b>{title}</b>: {help}</li>)}</ul></>:null}
+    <strong>Where it comes from</strong><p>{owner}</p></>;
 }
 
 /** Owner 5 Nov 03:08 (a list card's tooltip ended in the generic "stop" glossary entry): a node inside an area whose

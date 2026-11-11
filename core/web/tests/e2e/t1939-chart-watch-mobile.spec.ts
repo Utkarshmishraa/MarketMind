@@ -18,6 +18,10 @@ for (const [width, height] of [[384, 723], [698, 616]] as const) test(`T-1939 th
   const buttonBox = await button.boundingBox();
   expect(toolsBox?.width, 'the manual watch rail keeps room for its content').toBeGreaterThanOrEqual(200);
   expect(buttonBox?.height, 'the button text does not wrap vertically').toBeLessThan(100);
-  await expect(tools.getByRole('button', {name: 'Help: manual watch'})).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  // owner 10 Nov 2026 (too many ?): the manual watch's line left its ? for About this page
+  await expect(tools.getByRole('button', {name: 'Help: manual watch'})).toHaveCount(0);
+  await page.getByRole('button', {name: 'Help menu'}).click();
+  await page.getByRole('menuitem', {name: 'About this page'}).click();
+  await expect(page.getByTestId('page-card-guide')).toContainText('Manual watch: Saved on this browser only; watching is never approval.');
 });
