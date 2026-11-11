@@ -1486,15 +1486,14 @@ settings:
     file: core/config/confirmation.yaml
     path: groups
   default:
-    price_structure: {label: Price structure, indicators: [orb, prev_day_levels, swing_structure, retest]}
-    trend: {label: Trend, indicators: [ema_alignment, ema_slope, supertrend, adx], qualifiers: [adx]}
-    momentum: {label: Momentum, indicators: [rsi, roc]}
+    direction: {label: Direction, indicators: [orb, prev_day_levels, swing_structure, retest, ema_alignment, ema_slope,
+                                               supertrend, adx, rsi, roc, vwap_side, relative_volume, breadth],
+                qualifiers: [adx]}
     volatility: {label: Volatility, indicators: [atr_percentile, bb_width_percentile, vix_regime]}
-    participation: {label: Participation, indicators: [vwap_side, relative_volume, breadth]}
     derivatives: {label: Derivatives, indicators: [open_interest, implied_volatility, delta, expiry_distance]}
     execution: {label: Execution quality, indicators: [spread, liquidity, quote_freshness]}
   label: Which indicator belongs to which independent group
-  meaning: 'The ONE grouping of the indicators the ideas service computes (price structure, trend, momentum, volatility, participation, derivatives, execution quality). An indicator is in exactly one group (a config that puts one in two groups is refused) and each group casts ONE vote however many of its indicators agree, so agreeing readings of one dimension are never counted twice. A qualifier (ADX) says how strong the trend is, not its side: weak turns a confirming trend into mixed. Overlap measured by python -m ideas.confirmation_overlap.'
+  meaning: 'The ONE grouping of the indicators the ideas service computes (direction, volatility, derivatives, execution quality; T-2763, owner 12 Nov 2026: price structure, trend, momentum and participation read one dimension and are ONE direction group). An indicator is in exactly one group (a config that puts one in two groups is refused) and each group casts ONE vote however many of its indicators agree, so agreeing readings of one dimension are never counted twice. A qualifier (ADX) says how strong the trend is, not its side: weak turns a confirming trend into mixed. Overlap measured by python -m ideas.confirmation_overlap.'
   unit: block
   range: 'group -> {label, indicators [known names], qualifiers [subset]}'
   risk_class: TRADING_RULE
@@ -1502,16 +1501,16 @@ settings:
   enforcement: ENFORCED
   decided_by: USER
   how_to_change: 'Ask your developer or assistant to make the change.'
-  note: 'Owner mandate 4 Nov 2026 (T-2642 Part 4.1-4.2). The grouping is a house design, re-checked against the measured overlap. T-1023 (6 Nov 2026): design or operations value: the indicator taxonomy (which group an indicator belongs to); not a market fact to fit; no exchange, SEBI or broker source applies, so NOT_APPLICABLE (was UNCALIBRATED). Value unchanged.'
+  note: 'Owner mandate 4 Nov 2026 (T-2642 Part 4.1-4.2). The grouping is a house design, re-checked against the measured overlap. T-1023 (6 Nov 2026): design or operations value: the indicator taxonomy (which group an indicator belongs to); not a market fact to fit; no exchange, SEBI or broker source applies, so NOT_APPLICABLE (was UNCALIBRATED). T-2763 (owner 12 Nov 2026): price structure, trend, momentum and participation merged into one direction group.'
 - id: rules.confirmation_watch
   group: rules
   source:
     kind: yaml
     file: core/config/confirmation.yaml
     path: watch_on_contradiction
-  default: [trend]
+  default: [direction]
   label: Groups whose contradiction keeps a card Watch only
-  meaning: 'A card whose group listed here CONTRADICTS it at signal time is Watch only with "Contradicted by trend now: ..." (desk_action.readiness_reason, alert-quality, fails closed: unreadable confirmation rules hold the card too). Every other group verdict is information only, for the performance matrix to measure its incremental value; it never changes Ready to take.'
+  meaning: 'A card whose group listed here CONTRADICTS it at signal time is Watch only with "Contradicted by direction now: ..." (desk_action.readiness_reason, alert-quality, fails closed: unreadable confirmation rules hold the card too). Every other group verdict is information only, for the performance matrix to measure its incremental value; it never changes Ready to take.'
   unit: list
   range: 'names of groups in groups'
   risk_class: TRADING_RULE

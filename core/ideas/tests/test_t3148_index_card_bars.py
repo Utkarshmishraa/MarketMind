@@ -64,9 +64,9 @@ def test_every_configured_index_card_reads_its_bars_and_levels(target):
     IdeasService._stamp_confirmation(fake, [idea], set(), AT, params)
     block = idea.events[0].detail[cf.KEY]
     assert "no completed bar of the underlying" not in str(block["missing"])
-    assert block["groups"]["trend"]["verdict"] == cf.CONFIRMS, block["groups"]["trend"]
-    assert block["groups"]["momentum"]["verdict"] != cf.NO_DATA
-    levels = block["groups"]["price_structure"]["indicators"]["prev_day_levels"]
+    assert block["groups"]["direction"]["verdict"] == cf.CONFIRMS, block["groups"]["direction"]
+    assert block["groups"]["direction"]["indicators"]["rsi"]["state"] != cf.NO_DATA
+    levels = block["groups"]["direction"]["indicators"]["prev_day_levels"]
     assert levels["state"] == cf.OK, levels
 
 
@@ -80,7 +80,7 @@ def test_a_stock_card_keeps_its_own_name():
     fake._catalogue_memo = (None, ({"SIM": 4242}, {}))
     idea = make_idea("SIM")
     IdeasService._stamp_confirmation(fake, [idea], set(), AT, PARAMS)
-    assert idea.events[0].detail[cf.KEY]["groups"]["price_structure"]["indicators"]["prev_day_levels"]["state"] == cf.OK
+    assert idea.events[0].detail[cf.KEY]["groups"]["direction"]["indicators"]["prev_day_levels"]["state"] == cf.OK
 
 
 def test_a_card_with_no_bars_still_says_so():
