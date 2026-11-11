@@ -2,12 +2,12 @@
 
 * ``candles(minutes)``: today's candles of that length on the session's real open (fire.closed_candles, the lane's own
   grid), each closed by the read time; a candle still forming is never read;
-* ``vwap()``: the session-anchored VWAP (shared.contracts.indicators.session_vwap) on today's 1-minute bars closed by
+* ``session_vwap_now()``: the session-anchored VWAP (shared.contracts.indicators.session_vwap) on today's 1-minute bars closed by
   the read; None when the bars carry no volume (an index: VWAP is unavailable, never faked);
 * ``trend(settings)``: ADX, +DI / -DI and the fast-minus-slow EMA gap on ``trend_minutes`` candles of the closed history
   (warm sessions + today), and NIFTY's move since the open: the live qualification's own readings (qualify.components,
   the same evaluator the baseline judges with);
-* ``ema(minutes, period)``: the EMA of today's candle closes; ``previous_day()`` and ``opening_range(minutes)``.
+* ``candle_ema(minutes, period)``: the EMA of today's candle closes; ``previous_day()`` and ``opening_range(minutes)``.
 
 Built by the runner from the reads it already makes; a test builds it from fixed bars (``trend_override`` stands in for
 the trend reading). Pure.
@@ -45,7 +45,7 @@ class View:
             self.memo[key] = fire.closed_candles(self.minutes, minutes, self.opened, self.at)
         return self.memo[key]
 
-    def vwap(self) -> float | None:
+    def session_vwap_now(self) -> float | None:
         if "vwap" not in self.memo:
             rows = self.minutes
             line = ind.session_vwap([b.high for b in rows], [b.low for b in rows], [b.close for b in rows],
@@ -53,7 +53,7 @@ class View:
             self.memo["vwap"] = line[-1] if line else None
         return self.memo["vwap"]
 
-    def ema(self, minutes: int, period: int) -> float | None:
+    def candle_ema(self, minutes: int, period: int) -> float | None:
         closes = [c.close for c in self.candles(minutes)]
         line = ind.ema(closes, period) if len(closes) >= period else []
         return line[-1] if line else None

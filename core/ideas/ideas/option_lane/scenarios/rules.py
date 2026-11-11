@@ -92,7 +92,7 @@ def _ema_gap(v, s: dict, want: int) -> dict:
 
 
 def _vwap_side(v, s: dict, close: float, want: int, name: str = "vwap") -> dict:
-    vw = v.vwap()
+    vw = v.session_vwap_now()
     if vw is None:
         return cond(name, "skip" if s["missing_vwap"] == "skip" else None, None, None,
                     "no volume: VWAP unavailable")
@@ -148,7 +148,7 @@ def b3(v, s: dict, side: str) -> RuleResult:
             window, last = c[-need:-1], c[-1]
             session_low = min(b.low for b in c)
             drop = (c[0].open - session_low) / c[0].open * 100
-            ema = v.ema(s["timeframe_minutes"], s["ema_fast"])
+            ema = v.candle_ema(s["timeframe_minutes"], s["ema_fast"])
             recent = max(b.high for b in window[-2:])
             trigger = [cond("close_above_recent_highs", last.close > recent, _r(last.close), _r(recent),
                             "above the last two candles' highs"),
@@ -217,8 +217,8 @@ def s2b(v, s: dict, side: str) -> RuleResult:
     last, prev, window = c[-1], c[-2], c[-need:-1]
     top = max(range(len(window)), key=lambda i: window[i].high)
     after = window[top + 1:]
-    vw = v.vwap()
-    line, line_name = (vw, "vwap") if vw is not None else (v.ema(s["timeframe_minutes"], s["ema_fast"]), "fast EMA")
+    vw = v.session_vwap_now()
+    line, line_name = (vw, "vwap") if vw is not None else (v.candle_ema(s["timeframe_minutes"], s["ema_fast"]), "fast EMA")
     if line is None:
         return RuleResult([cond("reclaim", None, None, None, "no VWAP and too few candles for the EMA")])
     trigger = [cond("reclaim", prev.close <= line < last.close, _r(last.close), _r(line),
