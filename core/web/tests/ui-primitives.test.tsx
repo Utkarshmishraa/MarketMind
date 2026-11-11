@@ -4,8 +4,9 @@ import {fileURLToPath} from 'node:url';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {
   Card, CHIP_STATES, DataTable, EmptyState, ErrorState, Loading, PageGrid, Section, Sparkline, StatTile, StatusChip,
-  KeyValueRows,
+  KeyValueRows, KpiStrip, DrawerProvider,
 } from '../components/ui';
+import {KPI_OPENS} from '../components/ui/KpiStrip';
 import type {ChipState, Column} from '../components/ui';
 import {sortRows, visibleWindow} from '../components/ui/DataTable';
 
@@ -156,6 +157,15 @@ describe('DataTable', () => {
     const few = html(<DataTable columns={columns} rows={many.slice(0, 200)} rowKey={(r) => r.id} label="Few" />);
     expect(few).not.toContain('data-virtual');
     expect(few.match(/<tr aria-rowindex/g)).toHaveLength(200);
+  });
+});
+
+describe('KPI tile (owner 10 Nov 2026: too many "?")', () => {
+  it('draws no "?" mark; its accessible label says the tile opens its source and rule, and names the source', () => {
+    const out = html(<DrawerProvider><KpiStrip kpis={[{id: 'gap', label: 'Opening gap', value: '+42', help: 'Open vs yesterday’s close.', source: 'exchange'}]} /></DrawerProvider>);
+    expect(out).not.toMatch(/>\?</);
+    expect(out).not.toContain('class="ui-q"');
+    expect(out).toMatch(new RegExp(`data-kpi="gap"[^>]*aria-label="[^"]*source: exchange · ${KPI_OPENS}"`));
   });
 });
 
