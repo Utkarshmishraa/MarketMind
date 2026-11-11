@@ -397,7 +397,7 @@ describe('no chart request before opening; research drawer on demand', () => {
   it('the drawer links to the Live chart page and states research is context only', () => {
     const t = text(renderToStaticMarkup(<DrawerBody symbol="BEL" item={universe.items[0]} indexName="NIFTY 50" now={ist(D, '15:15:09')} research={null} error="" onLocalPc={false} />));
     expect(t).toContain('Open in Live chart');
-    expect(t).toContain('as of 15:14:59 · 10 s');
+    expect(t).toContain('Kite · 15:14:59 · 10 s');   // owner 12 Nov 2026: the price tile's source and age line
     expect(t).toContain('does not approve a trade');
     expect(liveChartHref('M&M')).toBe('/chart?symbol=M%26M');
   });

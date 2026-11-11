@@ -81,7 +81,7 @@ describe('the chart route always renders the current chart v2', () => {
 describe('the menu: My trades first, then Manual watch and the evening lists; the indices in the pick bar', () => {
   it('lists the open leg on top with side, quantity and state; the legs closed today fold at the end; a trade row opens its contract at once', () => {
     const secs = railSections({ positions: [CLOSED_EQ, OPT], today: D });
-    expect(secs.map(s => s.id)).toEqual(['my-trades', 'manual-watch', 'tonight-list', 'research-fired', 'closed-today']);
+    expect(secs.map(s => s.id)).toEqual(['my-trades', 'manual-watch', 'provisional-list', 'tonight-list', 'research-fired', 'closed-today']);
     expect(secs[0].items.map(i => i.key)).toEqual(['trade:P1']);
     expect(secs.at(-1)).toMatchObject({ open: false, items: [{ key: 'trade:P0', sub: 'BUY · 10 qty · closed' }] });
     expect(railSections({ positions: [CLOSED_EQ], today: '2026-10-09' }).at(-1).items).toEqual([]);   // closed on another day

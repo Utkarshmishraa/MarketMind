@@ -209,13 +209,15 @@ export function heatVars() {
     '--heat-sym': `${tile.symPx}px`, '--heat-text-min': `${tile.textMin}px`, '--heat-max-h': `${tile.maxVh}vh`};
 }
 
-export function HeatBody({universe, groups, mode, onOpen, frozen, fresh}) {
+/** `focus` ({symbol, sector}, owner 12 Nov 2026: ?heatmap=SYMBOL): that tile and its sector stand out. */
+export function HeatBody({universe, groups, mode, onOpen, frozen, fresh, focus = null}) {
   const greyAll = Boolean(frozen) || fresh.stale;
   return <>
     {universe.error && <p className={styles.notice} role="status">{universe.error}</p>}
     {universe.items.length > 0 && <HeatKey />}
     {universe.status === 'SWITCHING' && <p className={styles.notice} role="status" data-testid="heat-switching">Loading {universe.switchingTo} companies… the map below is still {universe.name}.</p>}
     {frozen ? <p className={styles.dim} data-stale>{frozen}</p> : null}
+    {focus ? <p className={styles.dim} data-testid="heat-focus" role="status">{focus.sector ? `${focus.symbol} · ${sectorLabel(focus.sector)}` : `Finding ${focus.symbol} on the map…`}</p> : null}
     <div className={styles.heat} data-frozen={Boolean(frozen) || undefined} data-testid="heatmap" data-mode={mode}
       style={heatVars()}
       aria-busy={universe.status === 'SWITCHING' || undefined} aria-label={`${universe.name || 'Index'} companies, price move only`}>
@@ -224,7 +226,7 @@ export function HeatBody({universe, groups, mode, onOpen, frozen, fresh}) {
           ? <EmptyState state="unavailable" title="Company prices not available" reason="Kite quotes could not be read · log in again on System › Kite" />
           : <EmptyState state="unavailable" title="No company list for this index" reason="There is no verified company list for this index. No substitute list is shown." />)}
       {groups.length > 0 && <div className={styles.heatMap}>{groups.map(g => (
-        <div key={g.name || 'all'} className={styles.sector} data-sector={g.name || undefined}>
+        <div key={g.name || 'all'} className={styles.sector} data-sector={g.name || undefined} data-focus-sector={(focus?.sector && g.name === focus.sector) || undefined}>
           {g.name && <div className={styles.sectorHead} title={`${g.name}: ${g.items.length} ${g.items.length === 1 ? 'company' : 'companies'}${isNum(g.avg) ? `, equal-weighted ${moveText(g.avg)}` : ''}`}>
             <span>{sectorLabel(g.name)}</span>{isNum(g.avg) && <em data-dir={dir(g.avg)}>{moveText(g.avg)}</em>}</div>}
           {g.items.map(item => {
@@ -238,6 +240,7 @@ export function HeatBody({universe, groups, mode, onOpen, frozen, fresh}) {
             const ariaValue = !has ? none : lastClose ? `last close ${exactMoney(item.currentPrice)} · ${moveText(item.dayChangePct)}` : moveText(item.dayChangePct);
             return (
               <button key={item.symbol} type="button" className={styles.tile} data-stale={(has && stale) || undefined} data-missing={!has || undefined}
+                data-focus={focus?.symbol === item.symbol || undefined} aria-current={focus?.symbol === item.symbol || undefined}
                 data-pending={item.quoteStatus === 'PENDING' || undefined}
                 style={has ? {background: moveTint(item.dayChangePct, stale)} : undefined} onClick={() => onOpen(item.symbol)}
                 title={`${item.symbol} · ${item.sector}${has && lastClose ? ` · last close ${exactMoney(item.currentPrice)}` : ''}`}

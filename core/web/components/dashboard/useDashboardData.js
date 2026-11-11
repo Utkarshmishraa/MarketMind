@@ -52,6 +52,18 @@ export function useWatchlistLive(block, ms) {
     market: true, enabled: block?.state === 'PAST'}).data;
 }
 
+/** Owner 12 Nov 2026: each pick's sector, from the heatmap's own member list (GET /kite/dashboard/members, NSE's
+ *  NIFTY 500 file kept by the broker: no quotes, no Kite call), read once a day. Map symbol -> sector; empty until read. */
+export const SECTOR_MAP_INDEX = 'NIFTY 500';
+export const sectorMapOf = body => new Map((body?.members || []).filter(m => m && m.symbol && m.sector).map(m => [String(m.symbol), String(m.sector)]));
+const NO_SECTORS = new Map();
+export function useSectorMap() {
+  const query = useQuery({queryKey: QUERY_KEYS.dashboardMarket('members', `symbol=${SECTOR_MAP_INDEX}`),
+    queryFn: () => getDashboardMarket('members', `symbol=${encodeURIComponent(SECTOR_MAP_INDEX)}`).then(sectorMapOf),
+    retry: false, staleTime: 6 * 3600_000, refetchOnWindowFocus: false});
+  return query.data || NO_SECTORS;
+}
+
 export function useIndexCatalogue() {
   const query = useQuery({queryKey: QUERY_KEYS.dashboardMarket('indices'), queryFn: () => getDashboardMarket('indices'),
     retry: false, staleTime: 60_000, refetchOnWindowFocus: false});

@@ -23,6 +23,8 @@ import {createTimeSync} from './time-sync';
 import {liveBar, liveCandleNote, liveIntervalSeconds, liveOhlcText} from './live-candle';
 import {addManualWatchItem, readManualWatch, removeManualWatchItem, writeManualWatch} from './manual-watch';
 import {indexPicks, railSections, railSelection, selectionKey} from './rail-model';
+import {listLevelLines} from './evening-lists';
+import {useSectorMap, useWatchlistLive} from '@/components/dashboard/useDashboardData';
 import {partProblem, useChartView} from './use-chart-view';
 import {useLiveTick} from './use-live-tick';
 import {VWAP_LINE_STYLE, useChartCanvas} from './use-chart-canvas';
@@ -92,6 +94,9 @@ export default function ChartsPage({config: given = null}) {
   const positionsRead = useDataset('personalPositions');
   const positions = useMemo(() => positionsRead.data?.items || [], [positionsRead.data]);
   const planRead = useDataset('premarketPlan');
+  // owner 12 Nov 2026: the list rows' sector and live price (the Dashboard's reads: one shared poll each)
+  const sectorMap = useSectorMap();
+  const listLive = useWatchlistLive(planRead.data?.tomorrow_watchlist, 60_000);
   const loopRead = useQuery(researchLoopQuery());
   const tickers = useDataset('tickerUniverse');
   const session = useShellSession();
@@ -119,9 +124,9 @@ export default function ChartsPage({config: given = null}) {
   const base = useMemo(() => {
     const derived = deriveChart({payload: read.chart, timeframe, nowSec: minuteSec, receivedSec: read.receivedSec, config, view, journal, ideas,
       recordId: selection?.ideaId ?? null, groupsOn, visible, error});
-    const extra = [...(replayOn ? replayLines(replayOn) : []), ...(pair ? NO_LINES : oi.lines)];
+    const extra = [...(replayOn ? replayLines(replayOn) : []), ...(pair ? NO_LINES : [...oi.lines, ...listLevelLines(selection)])];
     return extra.length ? {...derived, lines: [...derived.lines, ...extra]} : derived;
-  }, [read.chart, timeframe, minuteSec, read.receivedSec, config, view, read.journal, ideas, selection?.ideaId, groupsOn, visible, error, replayOn, pair, oi.lines]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [read.chart, timeframe, minuteSec, read.receivedSec, config, view, read.journal, ideas, selection?.ideaId, groupsOn, visible, error, replayOn, pair, oi.lines, selection?.levels]); // eslint-disable-line react-hooks/exhaustive-deps
   const d = useMemo(() => chartNow(base, {nowSec, config, view, liveTick: live.tick, symbol: view.chartSymbol, exchange: view.exchange || '', error,
     retryAt: read.retryAt, loaded: Boolean(read.chart)}), [base, nowSec, config, view, live.tick, error, read.retryAt, read.chart]);
   useEffect(() => {   // the second a live price turns stale, and every second while a retry countdown shows
@@ -139,12 +144,13 @@ export default function ChartsPage({config: given = null}) {
   const today = istDate(nowSec || Math.floor(Date.now() / 1000));
   const sections = useMemo(() => railSections({positions, positionsLoading: !positionsRead.data && !positionsRead.error,
     positionsError: positionsRead.error ? positionsRead.error.message || 'unavailable' : '', today, watch: manualWatch,
-    plan: planRead.data, planError: Boolean(planRead.error), loop: loopRead.data, loopError: Boolean(loopRead.error)}),
-  [positions, positionsRead.data, positionsRead.error, today, manualWatch, planRead.data, planRead.error, loopRead.data, loopRead.error]);
+    plan: planRead.data, planError: Boolean(planRead.error), loop: loopRead.data, loopError: Boolean(loopRead.error),
+    live: listLive, sectorOf: sym => sectorMap.get(sym) || ''}),
+  [positions, positionsRead.data, positionsRead.error, today, manualWatch, planRead.data, planRead.error, loopRead.data, loopRead.error, listLive, sectorMap]);
   const peerTrade = pair ? (view.trade || positions.find(p => p.status === 'OPEN' && String(p.tradingsymbol || '').toUpperCase() === pair.contract.symbol) || null) : null;
   const journalOk = journal?.status === 'AVAILABLE';
   const peerLevels = useMemo(() => (pair ? {underlying: [...paneLevels({role: 'underlying', symbol: pair.underlying.symbol, trade: peerTrade, fills: d.fills, journalOk,
-    ideas, recordId: selection?.ideaId ?? null}).lines, ...oi.lines]} : {}), [pair, peerTrade, d.fills, journalOk, ideas, selection?.ideaId, oi.lines]);
+    ideas, recordId: selection?.ideaId ?? null}).lines, ...oi.lines, ...listLevelLines(selection)]} : {}), [pair, peerTrade, d.fills, journalOk, ideas, selection?.ideaId, oi.lines, selection]);
   const underlyingHistory = useMemo(() => (read.underlying ? {body: read.underlying, at: read.receivedSec ? read.receivedSec * 1000 : null, refetch: read.refetch,
     refreshError: read.refreshError} : null), [read.underlying, read.receivedSec, read.refetch, read.refreshError]);
 

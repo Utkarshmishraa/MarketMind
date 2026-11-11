@@ -17,3 +17,10 @@
 .wlMetrics > div { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: var(--gap); }
 .wlMetrics dt { color: var(--muted); }
 .wlMetrics dd { margin: 0; }
+/* owner 12 Nov 2026: one pick row (PickRow): name · sector · level, then price · change · distance */
+.pick { margin: 2px 0 4px; min-width: 0; overflow-wrap: anywhere; }
+.pickHead, .pickFacts { display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: baseline; }
+.pickHead a { color: inherit; }
+.pickFacts { font-variant-numeric: tabular-nums; }
+.pickFacts [data-tone="gain"] { color: var(--up); }
+.pickFacts [data-tone="loss"] { color: var(--down); }
