@@ -98,7 +98,14 @@ STATUSES = ("PUBLISHED_PRIOR", "UNPROVEN", "DISABLED")
 VERSIONED_HERE = ("IMPLEMENTATION_FILES", "VERSIONED_CONFIG", "STATUSES", "VERSIONED_HERE", "load_strategies",
                   "_verdict_inputs", "implementation_version", "gate_config_version", "_versioned_source",
                   "_meaning_of", "_ast_text", "_canonical_json", "_config_source",   # T-2641: hashing by meaning
-                  "_blocks_source")   # T-1669: the risk/backtest parse
+                  "_blocks_source",   # T-1669: the risk/backtest parse
+                  "GATE_UNREAD_IDEAS_BLOCKS")   # owner brief 10 Nov 2026: live-only ideas.yaml blocks
+# Owner incident brief 10 Nov 2026 (P1 fingerprint churn): the two rebuilds of 10 Nov (versions 58889a3c3917 and
+# cdcaed4102a1, deploys e28716ba9 and b35de495e) each named only config/ideas.yaml, and of it only the option_lane block
+# changed (the live options alert lane's qualification, T-3291). No file of the gate's code (IMPLEMENTATION_FILES) reads
+# that block, so it changes no cell and no verdict; hashing it threw the whole cache away twice in one day. Blocks listed
+# here leave the gate version; backtest/tests/test_brief_1110_fingerprint.py fails when a gate file starts to read one.
+GATE_UNREAD_IDEAS_BLOCKS = ("option_lane",)
 
 CELL_COLUMNS = ("scope", "symbol", "family", "side", "regime_key", "layer", "config_version", "n", "t1_rate",
                 "expectancy", "ci_low", "ci_high", "p_value", "stressed_expectancy", "max_dd", "max_dd_r",
@@ -326,7 +333,8 @@ def _config_source(name: str, path: Path) -> bytes:
     data = parse_yaml(path.read_bytes(), str(path))
     if name == "ideas.yaml" and isinstance(data, dict):
         from ideas.ideas.params import ROUTING_ONLY_BLOCKS, UNVERSIONED_BLOCKS
-        data = {k: v for k, v in data.items() if k not in UNVERSIONED_BLOCKS + ROUTING_ONLY_BLOCKS}
+        data = {k: v for k, v in data.items()
+                if k not in UNVERSIONED_BLOCKS + ROUTING_ONLY_BLOCKS + GATE_UNREAD_IDEAS_BLOCKS}
     return _canonical_json(data)
 
 
