@@ -176,7 +176,7 @@ def test_t2843_in_the_watched_hours_an_answer_older_than_the_stale_window_waits_
     assert len(calls) == 2 and started == []
 
 
-def test_t2843_a_failed_refresh_is_said_on_the_next_read_and_a_failure_is_never_served_as_held(monkeypatch):
+def test_t2843_a_failed_refresh_is_said_on_the_next_read(monkeypatch):
     monkeypatch.setattr(ms, "_stale_seconds", lambda: float("inf"))   # off-market: no age limit
     started, clock = [], [0.0]
     monkeypatch.setattr(ms, "_spawn", started.append)
@@ -187,11 +187,15 @@ def test_t2843_a_failed_refresh_is_said_on_the_next_read_and_a_failure_is_never_
     with pytest.raises(ms.MarginsError) as error:
         ms.margins(kite(), now=lambda: clock[0])
     assert error.value.code == "SESSION_INVALID"
-    clock[0] += 11                                                # a held failure is never served stale: Kite again
+    clock[0] += 11      # T-3277: the held failure is said at once while ONE background read asks Kite again
+    with pytest.raises(ms.MarginsError):
+        ms.margins(kite(), now=lambda: clock[0])
+    started[1]()
     assert ms.margins(kite(), now=lambda: clock[0])["opening_balance"] == 245431.6
 
 
-def test_cache_errors_are_held_at_most_ten_seconds():
+def test_cache_errors_are_held_ten_seconds_then_retried(monkeypatch):
+    monkeypatch.setattr(ms, "_spawn", lambda fn: fn())   # the background retry, run in place
     calls, clock = [], [0.0]
     failing, working = kite(status=403, calls=calls), kite(calls=calls)
     with pytest.raises(ms.MarginsError) as first:
@@ -202,6 +206,9 @@ def test_cache_errors_are_held_at_most_ten_seconds():
         ms.margins(working, now=lambda: clock[0])   # still inside the window: no second call
     assert len(calls) == 1
     clock[0] += 5.1
+    with pytest.raises(ms.MarginsError):   # T-3277: said at once; the one retry runs behind it
+        ms.margins(working, now=lambda: clock[0])
+    assert len(calls) == 2
     assert ms.margins(working, now=lambda: clock[0])["opening_balance"] == 245431.6
     assert len(calls) == 2
 

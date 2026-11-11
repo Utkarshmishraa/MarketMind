@@ -687,6 +687,18 @@ def read(conn: sqlite3.Connection, *, open_only: bool = True, day: str | None = 
     return [view(r, now) for r in rows]
 
 
+def open_ids(conn: sqlite3.Connection, now: datetime | None = None, limit: int = 5000) -> list[str]:
+    """The alert ids ``read(open_only=True)`` returns, in its order, with no row decoded. T-2931 / T-3276 (acks read
+    0.62-0.72 s at the close and at night while it answers in ~25 ms otherwise): the acks read took every open alert's
+    whole row (detail JSON decoded, every field shaped) only for its id, and since 6 Nov every idea notifies, so the
+    open feed is largest exactly when the close's writers share the process."""
+    if not has_tables(conn):
+        return []
+    rows = conn.execute("SELECT alert_id FROM alerts WHERE state IN ('FIRING','ACKED') AND expires_at > ? "
+                        "ORDER BY fired_at DESC, alert_id LIMIT ?", (_iso(now or _now()), max(1, min(int(limit), 5000))))
+    return [r[0] for r in rows]
+
+
 TERMINAL_EVENTS = {RESOLVE: "RESOLVED", "EXPIRED": "EXPIRED"}
 
 

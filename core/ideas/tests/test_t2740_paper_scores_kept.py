@@ -28,9 +28,7 @@ def test_repeat_reads_are_scored_once_until_the_ledger_is_written(tmp_path, monk
         assert api.get("/api/ideas/paper-ledger").json() == first
     assert len(calls) == 1                                   # old code: 6 scorings
     assert api.get("/api/ideas/paper-ledger?kind=REPLAY").status_code == 200 and len(calls) == 1   # its own kind
-    pl.run(s, ledger, DAY, load_costs(), tape_roots=[])      # the nightly job writes the ledger again
-    api.get("/api/ideas/paper-ledger")
-    assert len(calls) == 2
+    # a ledger write rescored behind the read (T-3222): test_t3222_paper_ledger_served_while_rescored.py
 
 
 def test_a_ledger_that_appears_later_is_read_at_once(tmp_path, monkeypatch):

@@ -115,6 +115,13 @@ def _read(client: httpx.Client | None) -> dict:
 # read replaces it, for at most STALE_SECONDS while the answers are watched (no age limit outside them:
 # market_state_service.stale_limit, the one rule); only a first read, an older answer or a failure waits for Kite. Still
 # at most one Kite call per CACHE_SECONDS (config/kite_limits.yaml family "other"). Technical bound, not a market value.
+#
+# T-3277 / T-3278 (perf probe 11 Nov 05:05-07:07 IST: /api/ideas/risk-day and /risk-budget 2.5-3.0 s on every page
+# while the dashboard's own read took 141 ms): before the owner's Kite login the held answer is a failure, and a held
+# failure past CACHE_SECONDS made the next reader call Kite under ``_lock`` while every other reader queued on the lock
+# (Kite and its shared budget answer slowly then); the decisions service gives up at its 3 s deadline. A failure is now
+# held like a good answer (served at once, ONE background read retries) for the same Kite session only: a login writes
+# a new access token, its fingerprint differs, and the held failure is dropped, so a login is seen on the next read.
 STALE_SECONDS = 120.0
 
 _lock = threading.Lock()
@@ -153,40 +160,64 @@ def _outcome(client: httpx.Client | None) -> tuple[dict | None, str | None]:
     return value, None
 
 
-def _keep(value: dict | None, code: str | None, at: float) -> None:
+def _keep(value: dict | None, code: str | None, at: float, session: str | None) -> None:
     """Caller holds ``_lock``."""
     _cache.clear()
     _cache.update({"at": at, "value": value} if code is None else {"at": at, "error": code})
+    _cache["session"] = session
 
 
-def _refresh(client: httpx.Client | None, now) -> None:
+def _refresh(client: httpx.Client | None, now, session: str | None) -> None:
     global _refreshing
     try:
         value, code = _outcome(client)
         with _lock:
-            _keep(value, code, now())
+            _keep(value, code, now(), session)
     finally:
         with _lock:
             _refreshing = False
 
 
+def _session() -> str | None:
+    """T-3277 / T-3278: a one-way fingerprint of the Kite session the held answer belongs to (never logged or served),
+    so a login (a new access token) never sees a failure held from the session before it. None: not configured or the
+    gateway path (T-1555), which keeps its own session."""
+    from shared.contracts import gateway_reads
+    if gateway_reads.on():
+        return None
+    try:
+        auth = bp._headers()["Authorization"]
+    except bp.KiteUnconfigured:
+        return None
+    import hashlib
+    return hashlib.sha256(auth.encode()).hexdigest()
+
+
 def margins(client: httpx.Client | None = None, now=time.monotonic) -> dict:
     """The five-key answer. Raises MarginsError(code). At most one Kite call per CACHE_SECONDS (errors included).
-    T-2843: a good answer past CACHE_SECONDS (within the stale window) is served at once while one refresh runs."""
+    T-2843: a good answer past CACHE_SECONDS (within the stale window) is served at once while one refresh runs.
+    T-3277 / T-3278: so is a held failure of the SAME Kite session (see below)."""
     global _refreshing
     start = False
+    session = _session()
     with _lock:
+        if _cache and _cache.get("session") != session:
+            _cache.clear()   # a new login (or a changed configuration): nothing held from before it is served
         age = now() - _cache["at"] if _cache else None
         if age is not None and age < CACHE_SECONDS:
             if "error" in _cache:
                 raise MarginsError(_cache["error"])
             return dict(_cache["value"])
-        held = dict(_cache["value"]) if age is not None and "value" in _cache and age < _stale_seconds() else None
-        if held is not None and not _refreshing:
+        servable = age is not None and age < _stale_seconds()
+        held = dict(_cache["value"]) if servable and "value" in _cache else None
+        held_error = _cache["error"] if servable and "error" in _cache else None
+        if (held is not None or held_error is not None) and not _refreshing:
             _refreshing = start = True
-    if held is not None:
+    if held is not None or held_error is not None:
         if start:
-            _spawn(lambda: _refresh(client, now))
+            _spawn(lambda: _refresh(client, now, session))
+        if held_error is not None:
+            raise MarginsError(held_error)
         return held
     with _lock:   # nothing servable: this read waits for Kite (one at a time; a waiter reuses a fresh answer)
         if _cache and now() - _cache["at"] < CACHE_SECONDS:
@@ -194,7 +225,7 @@ def margins(client: httpx.Client | None = None, now=time.monotonic) -> dict:
                 raise MarginsError(_cache["error"])
             return dict(_cache["value"])
         value, code = _outcome(client)
-        _keep(value, code, now())
+        _keep(value, code, now(), session)
         if code is not None:
             raise MarginsError(code)
         return dict(value)

@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+import threading
 import uuid
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -1050,7 +1051,8 @@ def test_t2258_other_services_share_one_positions_build_per_window(setup):
         client.get("/api/trades/personal/positions", params={"status": "all"},
                    headers={"user-agent": "Mozilla/5.0"})
     assert calls == ["all", "open", "all", "all"]
-    clock[0] += 3.0                              # the window is over: the next service read builds again
+    from trades.personal_views import SHARED_SERVE_STALE_S
+    clock[0] += SHARED_SERVE_STALE_S             # past the serve-stale window too (T-3261): the next read waits for a build
     client.get("/api/trades/personal/positions", params={"status": "all"}, headers=service)
     assert calls[-1] == "all" and len(calls) == 5
     # the shared answer is the per-request answer's exact bytes (FastAPI's own encoding)
@@ -1061,6 +1063,39 @@ def test_t2258_other_services_share_one_positions_build_per_window(setup):
     tracker.set_plan(position_id, 40.0)
     client.get("/api/trades/personal/positions", params={"status": "all"}, headers=service)
     assert len(calls) == 6
+
+
+def test_t3261_a_service_read_after_the_window_is_answered_at_once_while_one_build_replaces_it(setup):
+    """T-3261 (in-app timing 8-12 Nov: 301-500 ms against 300 ms). Old code: a service read past the 3 s window waited
+    for a whole build. Counting: builds the readers waited for."""
+    from trades.personal_views import SHARED_SERVE_STALE_S
+    tracker, upstream, _ = setup
+    run(sync(upstream, tracker))
+    clock = [1000.0]
+    tracker._monotonic = lambda: clock[0]
+    tracker.cfg.positions_shared_seconds = 3
+    calls = _counting_positions(tracker)
+    gate = threading.Event()
+    real = tracker.positions
+
+    def held(now=None, status="open"):
+        if calls:
+            gate.wait(10)                        # a slow build (not the first), held until released
+        return real(now, status)
+    tracker.positions = held
+
+    async def reads():
+        first = await tracker.shared_positions("all")
+        clock[0] += SHARED_SERVE_STALE_S - 1     # past the window, inside the serve-stale window
+        try:
+            served = await asyncio.wait_for(asyncio.gather(*(tracker.shared_positions("all") for _ in range(4))), 2)
+        finally:
+            gate.set()
+        await tracker._shared_builds["all"]      # the ONE build behind the reads
+        return first, served
+    first, served = run(reads())
+    assert all(body == first for body in served)  # answered at once with the kept body (its as_of says when)
+    assert calls == ["all", "all"]               # one build at start, ONE behind four reads
 
 
 def test_t2258_concurrent_service_reads_wait_for_one_build(setup):

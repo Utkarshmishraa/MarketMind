@@ -45,6 +45,11 @@ class ProviderError(RuntimeError):
 
 # T-212: the message of a 401/403 from market-data (a rejected Kite token); the quotes route turns it into the login text.
 AUTH_FAILED = "Provider authentication failed"
+# T-3262 / T-3258 (served_kite_indices): technical windows, no trading value. Keep = market-data's own index-list TTL
+# (3 s, market_data chain ttl); serve stale in session = the 10 s a dashboard strip poll already shows between reads.
+# Each read re-labels the rows from their own Kite timestamps, so the freshness verdict is never older than the read.
+INDICES_KEEP_S = 3.0
+INDICES_SERVE_STALE_S = 10.0
 
 
 def kite_token_state(witness: Mapping[str, Any] | None, *, has_credentials: bool, now: datetime) -> dict[str, Any]:
@@ -207,6 +212,11 @@ class MarketClient:
         A closed-market payload is returned, but labelled:
         `orchestrator.status` is VALID only for a *_LIVE source with a source timestamp inside the freshness
         limit; `observed_at` is the newest source timestamp or null, never the receipt time."""
+        payload = await self.fetch_kite_indices_payload()
+        return self.label_kite_indices(payload, datetime.now(timezone.utc))
+
+    async def fetch_kite_indices_payload(self) -> Mapping[str, Any]:
+        """market-data's index body as it answered (validated), unlabelled (label_kite_indices labels it)."""
         base = insight_data_base(self.settings)
         path = self.settings.insight_market_path
         if not path.startswith("/") or path.startswith("//"):
@@ -238,8 +248,47 @@ class MarketClient:
             )
         if not isinstance(payload, Mapping) or not isinstance(payload.get("indices"), list):
             raise ProviderError("Insight data service returned no index rows", DataStatus.INVALID)
+        return payload
 
-        now = datetime.now(timezone.utc)
+    async def served_kite_indices(self) -> dict[str, Any]:
+        """T-3262 / T-3258 (perf probe 10 Nov 20:31, 23:03 and 03:35 IST: /api/ideas/market/indices 4.8-5.2 s, the
+        Backtest, System and Chart pages with it, while it answered in 15-145 ms otherwise): every read of the strip
+        asked market-data again and waited for it, so a market-data answer that queued behind the night's Kite history
+        work held the reader up to this service's 5 s deadline. The strip route (GET /api/ideas/market/indices)
+        now takes the last answer market-data gave (kept INDICES_KEEP_S) and, inside the serve window, is answered at
+        once while ONE background read replaces it; each read labels the rows again from their own Kite timestamps
+        (label_kite_indices), so a kept answer is never shown as live past its freshness. The serve window follows the
+        one quiet-market rule (shared.session.quiet_since): an answer fetched after the close that began the current
+        quiet spell holds the values the exchange shows until the next pre-open (no age limit); otherwise
+        INDICES_SERVE_STALE_S. The engines (the NIFTY context) keep calling fetch_kite_indices directly."""
+        from ideas.read_flights import KeptAnswers
+
+        kept = getattr(self, "_kept_indices", None)
+        if kept is None:
+            self._indices_fetched_wall = None
+
+            def window() -> float:
+                import shared.session
+                built = self._indices_fetched_wall
+                try:
+                    since = shared.session.quiet_since(datetime.now(IST))
+                except Exception:  # noqa: BLE001 - the calendar cannot say: the in-session window (fail closed)
+                    since = None
+                return math.inf if built is not None and since is not None and built >= since else INDICES_SERVE_STALE_S
+            kept = self._kept_indices = KeptAnswers(time.monotonic, INDICES_KEEP_S, window, 1)
+
+        async def build() -> tuple[Mapping[str, Any], datetime]:
+            fetched = datetime.now(IST)
+            payload = await self.fetch_kite_indices_payload()
+            self._indices_fetched_wall = fetched
+            return payload, datetime.now(timezone.utc)
+        _how, (payload, received) = await kept.read("indices", None, None, build)
+        return self.label_kite_indices(payload, datetime.now(timezone.utc), received)
+
+    def label_kite_indices(self, payload: Mapping[str, Any], now: datetime,
+                           received: datetime | None = None) -> dict[str, Any]:
+        """The strip answer of one market-data index body, judged at ``now`` from the rows' own Kite timestamps;
+        ``received`` = when market-data gave it (default ``now``)."""
         stamps: list[datetime] = []
         for row in payload["indices"]:
             raw = row.get("timestamp") if isinstance(row, Mapping) else None
@@ -276,7 +325,7 @@ class MarketClient:
                 "note": note,
                 "observed_at": utc_iso(observed) if observed else None,
                 "age_seconds": round(age, 1) if age is not None else None,
-                "received_at": utc_iso(now),
+                "received_at": utc_iso(received or now),
                 "upstream": f"INSIGHT_DATA / {provider} / {upstream or 'UNLABELLED'}",
             },
         }
