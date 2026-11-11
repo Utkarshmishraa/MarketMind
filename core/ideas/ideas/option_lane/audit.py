@@ -31,8 +31,10 @@ def build(d: record.Decision, *, strategy_id, config_hash, scenario: dict | None
             "warnings": list(warnings)}
 
 
-def baseline(d: record.Decision, book, qcfg: dict | None, choice: dict | None, xcfg: dict, win) -> dict:
-    """The audit of a baseline lane decision: the live router's regime and rule, labelled B1 / R by the registry."""
+def baseline(d: record.Decision, book, qcfg: dict | None, choice: dict | None, xcfg: dict, win,
+             exit_at=None) -> dict:
+    """The audit of a baseline lane decision: the live router's regime and rule, labelled B1 / R by the registry.
+    ``exit_at``: the end of the lane's exit plan (runner.lane_exit_at; None = the F&O close)."""
     facts = d.verdict.facts if d.verdict else {}
     q = facts.get(qualify.QUALIFICATION) or {}
     regime = q.get("regime")
@@ -44,8 +46,12 @@ def baseline(d: record.Decision, book, qcfg: dict | None, choice: dict | None, x
     if facts.get("judged_on") == "bars":
         warnings.append("replay priced from a 1-minute bar: not a fill; spread and open interest not recorded")
     held = d.strategy is not None and d.strategy.holds_overnight
-    time_exit = {"rule": "the My strategy's own hold plan", "at": None} if held else \
-        {"rule": "the F&O close", "at": win.close.isoformat()}
+    if held:
+        time_exit = {"rule": "the My strategy's own hold plan", "at": None}
+    elif d.hold_to_close or exit_at is None or exit_at >= win.close:   # owner 12 Nov 2026: option_lane.exit_plan close
+        time_exit = {"rule": "hold to the session close (the F&O close)", "at": win.close.isoformat()}
+    else:
+        time_exit = {"rule": "the plan exit", "at": exit_at.isoformat()}
     return build(d, strategy_id=book.baseline["strategy_id"] if book is not None else None,
                  config_hash=(qcfg or {}).get("version"),
                  scenario={**entry.facts(), "label": entry.label} if entry is not None else None,

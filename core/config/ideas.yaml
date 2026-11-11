@@ -275,6 +275,16 @@ option_lane:
     max_tick_pct: 0.25              # recommended: one tick at most 0.25 % of the premium (0.05 on Rs 20)
     max_half_spread_pct: null       # not recommended: no measurable effect on the recorded days (quotes mostly bar-priced)
     min_oi_lots: null               # not recommended: the same (OI recorded for few replayed alerts)
+  # Owner 12 Nov 2026 ("router + premium >= Rs 20, tick <= 0.25 % of premium, hold to close, at most 3 open": the only
+  # rule positive under the stress model on both the development days and the holdout). max_open_alerts: a qualified
+  # lane alert is refused (check open_cap, lane log only, never a Desk row) while this many of today's lane alerts are
+  # still open: not yet past their exit plan's time, their stop or their first target, walked on the contract's closed
+  # 1-minute bars (ideas/ideas/option_lane/open_cap.py; alerts on the owner's own positions never count). exit_plan:
+  # close = a lane alert is held to the session's F&O close (shared.session) instead of the plan exit; stop and targets
+  # still apply; plan = the default plan exit. UNCALIBRATED: local-data/reviews/2026-11-12-tuning.md (14 recorded days,
+  # SIMULATED: dev base +Rs 31,524 / stress +Rs 11,127; holdout +Rs 32,462 / +Rs 15,495; about 5.7 alerts a day).
+  max_open_alerts: 3
+  exit_plan: close
   # MM-MVP-001/003/012-019 (owner 11 Nov 2026): the scenario registry, the ONE source of every scenario's settings
   # (ideas/ideas/option_lane/scenarios/). Regime = the environment (NIFTY's state), scenario = the opportunity.
   # baseline: the live regime router above is the frozen BASELINE (qualification hash 225165d800cb): B1 is its uptrend

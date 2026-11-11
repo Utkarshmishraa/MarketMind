@@ -29,6 +29,8 @@ strategy id and the qualification hash); each of its decisions carries an audit 
 R = the sideways rule); switching B1 or R off in the registry refuses that regime's triggers (check ``scenario_off``).
 The entry is the ask plus option_lane.execution slippage (execution.py). After the baseline, the switched-on scenarios
 run (scenarios/lane.py); an invalid scenario block or a failing scenario never stops the baseline's decisions.
+Owner 12 Nov 2026: ``option_lane.exit_plan`` close holds a baseline alert to the F&O close; while
+``max_open_alerts`` of today's lane alerts are open (open_cap.py) a qualified alert is REFUSED ``open_cap`` (log only).
 """
 from __future__ import annotations
 
@@ -41,7 +43,8 @@ from datetime import date, datetime, timedelta
 import shared.session
 from ideas.clock import IST
 from ideas.ideas import my_strategies
-from ideas.ideas.option_lane import audit, check, contract as pick_contract, execution, fire, qualify, record, watch
+from ideas.ideas.option_lane import audit, check, contract as pick_contract, execution, fire, open_cap, qualify, record, \
+    watch
 from ideas.ideas.option_lane.scenarios import lane as scenario_lane, registry
 from ideas.ideas.option_lane.types import LaneDeps, LaneResult
 from ideas.ideas.simulate import contract_payload
@@ -195,6 +198,11 @@ async def _baseline_pass(at: datetime, deps: LaneDeps, day: date, win, cfg: dict
     per_close = (qcfg or {}).get("max_alerts_per_close")
     room = None if per_day is None else per_day - await asyncio.to_thread(deps.recorder.alerted, day)
     close_room = per_close
+    # owner 12 Nov 2026: at most option_lane.max_open_alerts lane alerts open at once; each held to its exit plan
+    cap, hold = cfg["max_open_alerts"], cfg["exit_plan"] == check.EXIT_CLOSE
+    exit_at = open_cap.lane_exit_at(day, win, deps.params, hold)
+    open_now = await open_cap.open_alerts(deps, day, at, exit_at) \
+        if cap is not None and any(d.state == record.ALERTED for d, _ in decisions) else None
     results = []
     for decision, _score in decisions:
         full = (room is not None and room <= 0) or (close_room is not None and close_room <= 0)
@@ -204,13 +212,21 @@ async def _baseline_pass(at: datetime, deps: LaneDeps, day: date, win, cfg: dict
             full = check.Verdict(False, qualify.LIST_FULL, True, words, dict(decision.verdict.facts))
             decision = replace(decision, state=record.REFUSED, words=words, verdict=full, entry=None, stop=None,
                                targets=())
-        decision = replace(decision, fired_at=deps.clock(), work_s=deps.monotonic() - began, window_end=win.end)
+        elif decision.state == record.ALERTED and open_now is not None and open_now >= cap:
+            words = open_cap.words(open_now, cap)
+            capped = check.Verdict(False, check.OPEN_CAP, True, words,
+                                   {**decision.verdict.facts, check.OPEN_CAP: {"open": open_now, "max": cap}})
+            decision = replace(decision, state=record.REFUSED, words=words, verdict=capped, entry=None, stop=None,
+                               targets=())
+        decision = replace(decision, fired_at=deps.clock(), work_s=deps.monotonic() - began, window_end=win.end,
+                           hold_to_close=hold)
         decision = replace(decision, audit=audit.baseline(decision, book, qcfg, choices.get(decision.trigger.trigger_id),
-                                                          xcfg, win))
+                                                          xcfg, win, exit_at))
         written = await asyncio.to_thread(deps.recorder.record, decision)
         if written.get("state") == record.ALERTED:
             room = None if room is None else room - 1
             close_room = None if close_room is None else close_room - 1
+            open_now = None if open_now is None else open_now + 1
         result = _result(decision, written)
         _log_result(result, cfg["hard_delay_s"])
         results.append(result)

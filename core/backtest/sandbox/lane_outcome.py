@@ -7,7 +7,8 @@ RecordedBars: the recorded bars, else those fetched after the session) from the 
 * ``T1``: the first target reached before the stop (the alert's own T1);
 * ``STOP``: the stop reached first; a bar touching both counts as the stop (ideas.yaml ``ambiguous_bar_rule`` stop_first),
   flagged ``ambiguous`` with ``net_target_first``, the result had T1 come first (a report's sensitivity line);
-* ``TIME``: neither by the plan exit (lifecycle.plan_exit_time, else the session's last bar): out at that bar's close;
+* ``TIME``: neither by the lane's exit plan (owner 12 Nov 2026, option_lane.exit_plan: ``close`` = the F&O close from
+  shared.session; ``plan`` = lifecycle.plan_exit_time, else the session's last bar): out at that bar's close;
 * ``NO_BARS``: no bar of the contract after the alert (not counted in the win rate or R).
 
 Entry = the alert's entry (the ask it was priced from). Per 1 lot after costs: (exit - entry) x lot size minus the round
@@ -68,6 +69,14 @@ def session_exits(session: date) -> tuple[datetime | None, datetime]:
     return plan, sched.at(session, sched.last_bar_open(session, "FO")) + timedelta(minutes=1)
 
 
+def lane_exit_variant(params: dict | None = None) -> str:
+    """Owner 12 Nov 2026: the lane's exit plan (config/ideas.yaml option_lane.exit_plan, ideas' own reading
+    option_lane.check.exit_plan) as a research.execution exit variant: "close" (hold to the F&O close) or "plan"."""
+    from ideas.ideas.option_lane.check import exit_plan
+    from ideas.ideas.params import load_params
+    return exit_plan(load_params() if params is None else params)
+
+
 def session_bars(bars, contract: str, session: date) -> list:
     """The contract's 1-minute candles of ``session`` only (IST date), from a RecordedBars."""
     return [c for c in bars.minute(contract) if c.open_time.astimezone(IST).date() == session]
@@ -112,7 +121,9 @@ def run_outcomes(run_dir: Path, write: bool = False, models: tuple = ("base", "s
     lots = {r["tradingsymbol"]: r.get("lot_size") for r in ReplayCatalogue(data_dir, session).nfo()}
     costs, _ = research_costs.dated(session)
     tick = slippage_floor(costs) or 0.05
-    exit_at, close_at = session_exits(session)
+    plan_at, close_at = session_exits(session)
+    variant = lane_exit_variant()
+    exit_at = close_at if variant == "close" else plan_at   # the touch walk's end (None: every bar of the session)
     out = []
     for row in read_lane(run_dir):
         if row.get("state") != "ALERTED" or not row.get("contract"):
@@ -128,7 +139,7 @@ def run_outcomes(run_dir: Path, write: bool = False, models: tuple = ("base", "s
         cell = friction_for(row["contract"], float(row["entry"]), row["fired_at"])
         executed = {m: execution.simulate(ask=float(row["entry"]), stop=float(row["stop"]),
                                           target=float(target) if target is not None else None, bars=minute,
-                                          start=start, exit_at=execution.exit_time("plan", start, exit_at, close_at),
+                                          start=start, exit_at=execution.exit_time(variant, start, plan_at, close_at),
                                           lot=float(lot) if lot else None, model=execution.MODELS[m], cell=cell,
                                           tick=tick, costs=costs, symbol=row["contract"])
                     for m in models}

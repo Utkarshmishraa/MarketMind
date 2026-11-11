@@ -25,8 +25,8 @@ from datetime import datetime
 
 from ideas.clock import IST
 from ideas.inbox import ALERT_ONLY
-from ideas.ideas.lifecycle import HOLD_TO_NEXT_OPEN, HOLD_UNTIL, open_idea, stable_id
-from ideas.ideas.messages import IDEA_LINES_KEY, NOT_OFFERED_EVENT
+from ideas.ideas.lifecycle import HOLD_TO_CLOSE, HOLD_TO_NEXT_OPEN, HOLD_UNTIL, holds_overnight, open_idea, stable_id
+from ideas.ideas.messages import IDEA_LINES_KEY, NOT_OFFERED_EVENT, exit_plan_line
 from ideas.ideas.option_lane.check import Verdict, lots
 from ideas.ideas.option_lane.fire import MY_STRATEGY, Trigger
 from ideas.ideas.simulate import contract_payload
@@ -40,6 +40,7 @@ SAME_SIDE, SAME_SIDE_CHECK = "SAME_SIDE", "same_side"
 FINAL_STATES = (ALERTED, REFUSED, MISSED, NO_CONTRACT, NO_LEVELS)
 LOG_ONLY_CHECKS = ("qualification", "daily_list_full", "regime",   # = qualify.QUALIFICATION, LIST_FULL, REGIME (T-3291)
                    "quality",   # = check.QUALITY (owner 12 Nov 2026: the optional quality filters, never a Desk row)
+                   "open_cap",  # = check.OPEN_CAP (owner 12 Nov 2026: max_open_alerts lane alerts still open)
                    # MM-MVP-015: a scenario not qualified, its runtime data unusable, its budget or close taken by a
                    # higher priority, or a baseline scenario switched off (runner.SCENARIO_CHECKS)
                    "scenario", "scenario_data", "scenario_budget", "scenario_priority", "scenario_off")
@@ -66,6 +67,7 @@ class Decision:
     strategy_detail: dict | None = None
     window_end: datetime | None = None   # the last moment the alert is takeable (the time check's limit)
     audit: dict | None = None            # MM-MVP-019: the decision's audit (runner._audit)
+    hold_to_close: bool = False          # owner 12 Nov 2026 (option_lane.exit_plan close): the idea is held to the close
 
     @property
     def maturity_words(self) -> str:
@@ -220,6 +222,9 @@ def record(store, d: Decision) -> dict:
                 from ideas.ideas import my_strategies
                 first.detail[my_strategies.DETAIL_KEY] = d.strategy_detail
                 lines = [f"{SOURCE_WORDS[MY_STRATEGY]} · {d.strategy.name} · {t.grade}"]
+        if d.hold_to_close and not holds_overnight(idea.exit_state):   # owner 12 Nov 2026: option_lane.exit_plan close
+            idea.exit_state[HOLD_TO_CLOSE] = True
+            lines.append(exit_plan_line(list(d.targets), float(d.stop), at_close=True))
         store.record_lane_idea(conn, idea, d.fired_at)
         payload = {"idea_id": idea.idea_id, "event_type": first.type, "price": first.price, "detail": first.detail,
                    "mode": "ALERT", "kind": "OPTION", "symbol": t.root, "side": "BUY", "contract": contract,
@@ -237,6 +242,24 @@ def alerted_count(store, session: str) -> int:
     with store.connect() as conn:
         return int(conn.execute("SELECT COUNT(DISTINCT trigger_id) FROM option_lane_log WHERE mode=? AND session=? AND"
                                 " state=?", (store.mode, session, ALERTED)).fetchone()[0])
+
+
+def alerts_of(store, session: str) -> list[dict]:
+    """Owner 12 Nov 2026 (option_lane.max_open_alerts): the session's lane alerts from the lane's own log, oldest first:
+    {trigger_id, symbol (the option root), tradingsymbol, fired_at, entry, stop, t1}. Alerts on the owner's own
+    positions never pass through the lane, so they are never here."""
+    with store.connect() as conn:
+        rows = conn.execute("SELECT trigger_id, symbol, tradingsymbol, MIN(fired_at) AS fired_at, levels_json FROM"
+                            " option_lane_log WHERE mode=? AND session=? AND state=? GROUP BY trigger_id"
+                            " ORDER BY fired_at, trigger_id", (store.mode, session, ALERTED)).fetchall()
+    out = []
+    for r in rows:
+        levels = json.loads(r["levels_json"] or "{}")
+        targets = levels.get("targets") or []
+        out.append({"trigger_id": r["trigger_id"], "symbol": r["symbol"], "tradingsymbol": r["tradingsymbol"],
+                    "fired_at": datetime.fromisoformat(r["fired_at"]), "entry": levels.get("entry"),
+                    "stop": levels.get("stop"), "t1": targets[0] if targets else None})
+    return out
 
 
 def alerted_family_count(store, session: str, family: str) -> int:
@@ -266,3 +289,6 @@ class StoreRecorder:
 
     def alerted_family(self, session, family: str) -> int:
         return alerted_family_count(self.store, session.isoformat(), family)
+
+    def alerts(self, session) -> list[dict]:
+        return alerts_of(self.store, session.isoformat())

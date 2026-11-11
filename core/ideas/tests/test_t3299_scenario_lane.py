@@ -367,7 +367,8 @@ def test_the_live_config_is_the_frozen_baseline_and_each_baseline_row_carries_it
     assert audit["contract"]["chosen"]["tradingsymbol"] == "RELIANCE26NOV1520CE"
     assert {r.get("tradingsymbol") for r in audit["contract"]["rejected"]} >= {"RELIANCE26NOV1500CE", "RELIANCE26NOV1540CE"}
     assert audit["execution"]["entry_basis"] == "ask" and audit["execution"]["est_cost_per_lot"] == 150.0
-    assert audit["levels"]["time_exit"]["rule"] == "the F&O close" and audit["warnings"] == []
+    # owner 12 Nov 2026 (option_lane.exit_plan close): held to the session close
+    assert audit["levels"]["time_exit"]["rule"] == "hold to the session close (the F&O close)" and audit["warnings"] == []
     assert audit["decision_support"] == record.DECISION_SUPPORT and audit["reason"] == "Alert sent"
     (inbox,) = _inbox(store)
     assert inbox["title"].startswith("RELIANCE 1520 CE · entry 25.2 · stop ")       # approved: no maturity word
