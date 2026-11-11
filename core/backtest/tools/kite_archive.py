@@ -37,7 +37,7 @@ INSIGHT = Path(os.getenv("MIA_INSIGHT_STATE_DIR") or "/var/lib/mia/insight-data"
 TRACKER_DB = Path(os.getenv("MIA_TRACKER_DB_ARCHIVE") or "/var/lib/mia/tracker-ro/tracker.sqlite3")
 OUTBOX = Path(os.getenv("MIA_ARCHIVE_OUTBOX") or "/var/lib/mia/archive-outbox")
 SCHEMA = "kite_archive/1"
-CORE = ("bars_1m", "ticks")   # a trading day with neither is a failed day
+CORE = ("bars_1m", "ticks", "raw_ticks")   # a trading day with none of them is a failed day
 # Batch 2 review (24 Oct): an expiring idea contract that no dataset holds is lost for good (Kite keeps no expired
 # history), so a re-run cannot recover it. Its own exit code lets the batch runner record the INCIDENT without the
 # pointless retries a transient failure (exit 1) gets: batches.yaml kite_archive config_error_exit_codes: [3].
@@ -114,6 +114,10 @@ def collect(day: str) -> dict:
         "ticks": _partitions(DATA / "market_minds" / "ticks", day),
         "bars_1m_live": _partitions(DATA / "market_minds" / "bars_1m", day),
         "quotes_tape": _ndjson(sorted((DATA / "live_sessions" / day).glob("*_quotes.ndjson"))),
+        # MVP-007 (owner 11 Nov 2026): the raw capture day (every Kite WebSocket packet, collector/raw_capture.py),
+        # copied file by file as written (already Parquet zstd), and the day's subscribed-vs-intended coverage record
+        "raw_ticks": sorted((DATA / "market_minds" / "raw" / f"date={day}").glob("raw-*.parquet")) or None,
+        "capture_coverage": [p for p in [DATA / "market_minds" / "capture" / f"coverage-{day}.json"] if p.is_file()] or None,
     }
     snapshots = INSIGHT / "snapshots.db"
     out["oi_chain"] = _sql(snapshots, "SELECT * FROM chain_snapshots WHERE substr(captured_at, 1, 10) = ?", (day,))
@@ -220,6 +224,15 @@ def write_day(day: str, outbox: Path = OUTBOX, data: dict | None = None, expirin
         if value is None or (hasattr(value, "empty") and value.empty):
             files.append({"dataset": name, "rows": 0, "missing": True})
             continue
+        if isinstance(value, list):
+            # MVP-007: a dataset of files copied as they are, one manifest entry each (``<dataset>/<file>``)
+            (tmp / name).mkdir(parents=True, exist_ok=True)
+            for src in value:
+                path = tmp / name / src.name
+                shutil.copyfile(src, path)
+                files.append({"dataset": name, "file": f"{name}/{src.name}", "rows": _file_rows(path),
+                              "bytes": path.stat().st_size, "sha256": _sha256(path)})
+            continue
         if isinstance(value, Path):
             # T-1453 follow-up: a raw instrument list is stored gzip whatever it arrived as (judged by its content)
             from shared.contracts.instrument_dump import GZIP_MAGIC, open_dump
@@ -269,9 +282,25 @@ def _receipted_and_fuller(target: Path, new: dict) -> dict | None:
         old = json.loads((target / "manifest.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None   # an unreadable archived manifest is no verified copy: the new write replaces it
-    rows = {f["dataset"]: int(f.get("rows") or 0) for f in new.get("files") or []}
-    shorter = [f["dataset"] for f in old.get("files") or [] if int(f.get("rows") or 0) > rows.get(f["dataset"], 0)]
+    rows, before = _dataset_rows(new), _dataset_rows(old)
+    shorter = [name for name, n in before.items() if n > rows.get(name, 0)]
     return old if shorter else None
+
+
+def _dataset_rows(manifest: dict) -> dict:
+    """{dataset: rows} summed over its files (a raw day is several files of one dataset)."""
+    out: dict = {}
+    for f in manifest.get("files") or []:
+        out[f["dataset"]] = out.get(f["dataset"], 0) + int(f.get("rows") or 0)
+    return out
+
+
+def _file_rows(path: Path) -> int:
+    """Rows of a copied file: a Parquet file's footer count; a JSON record counts as 1."""
+    if path.suffix == ".parquet":
+        import pyarrow.parquet as pq
+        return int(pq.ParquetFile(path).metadata.num_rows)
+    return 1
 
 
 def sanitize(frame, intraday: bool = True):

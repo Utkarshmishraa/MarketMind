@@ -303,6 +303,23 @@ def ticks_block(engine: dict | None, engine_error: str | None, phase: str, today
             "instrument_capacity": engine.get("instrument_capacity")}   # T-3050: instruments against Kite's limit
 
 
+def raw_capture_line(engine: dict | None) -> dict | None:
+    """MVP-008 (owner 11 Nov 2026): the collector's raw capture verdict in its own words (collector/raw_capture.py
+    CaptureHealth: act = a data failure, check = minutes with no update, ok = capturing or market closed). It raises the
+    card's level, so a data failure never looks like a quiet market. None when the engine did not answer or is older."""
+    raw = (engine or {}).get("raw_capture")
+    if not isinstance(raw, dict) or not raw.get("word"):
+        return None
+    cov = raw.get("coverage") or {}
+    inst = raw.get("instruments") or {}
+    cover = (f" Coverage: {int(cov.get('subscribed') or 0):,} of {int(cov.get('intended') or 0):,} intended F&O contracts "
+             f"subscribed, {int(cov.get('received') or 0):,} updated today." if cov.get("intended") else "")
+    checks = "; ".join(raw.get("checks") or [])
+    return {"label": "Raw market capture", "word": str(raw["word"]), "tone": raw.get("level") or "check",
+            "text": f"{raw.get('text') or ''}.{cover}{(' Check: ' + checks + '.') if checks else ''}".strip(),
+            "subscribed": inst.get("subscribed"), "received": inst.get("received")}
+
+
 def build_view(now: datetime, *, schedule, live: dict[str, dict], record: dict | None, record_error: str | None,
                engine: dict | None, engine_error: str | None, night: date | None,
                collector_rest: str | None = None, capture: dict | None = None, backfill: dict | None = None) -> dict:
@@ -324,9 +341,11 @@ def build_view(now: datetime, *, schedule, live: dict[str, dict], record: dict |
     rows.update({k: history_row(k, layers.get(k), history_window, phase, schedule,
                                 record_error or "not in the data coverage record") for k in HISTORY})
     datasets = [rows[k] for k in ORDER]
-    level = next((lv for lv in LEVELS if any(TONE_LEVEL.get(r["tone"]) == lv for r in datasets)), "ok")
-    act = [r["label"] for r in datasets if r["tone"] == "act"]
-    check = [r["label"] for r in datasets if r["tone"] == "check"]
+    raw = raw_capture_line(engine)
+    toned = datasets + ([raw] if raw else [])
+    level = next((lv for lv in LEVELS if any(TONE_LEVEL.get(r["tone"]) == lv for r in toned)), "ok")
+    act = [r["label"] for r in toned if r["tone"] == "act"]
+    check = [r["label"] for r in toned if r["tone"] == "check"]
     headline = (f"Act now: {', '.join(act)}" if act else f"Check: {', '.join(check)}" if check
                 else "Every dataset holds the last 20 sessions" + (" and is collecting now" if phase == "session" else ""))
     phase_text = {"session": "Market open: live counts", "closed": "Market closed: the last good data",
@@ -336,7 +355,7 @@ def build_view(now: datetime, *, schedule, live: dict[str, dict], record: dict |
             "window": {"sessions": WINDOW_SESSIONS, "from": live_window[0] if live_window else None,
                        "to": live_window[-1] if live_window else None,
                        "history_to": history_window[-1] if history_window else None},
-            "datasets": datasets, "ticks": ticks, "backfill": backfill,
+            "datasets": datasets, "ticks": ticks, "backfill": backfill, "raw_capture": raw,
             "record": {"written_at": (record or {}).get("written_at"), "error": record_error},
             "read_only": True}
 

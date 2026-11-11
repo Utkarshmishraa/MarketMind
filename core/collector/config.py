@@ -91,6 +91,14 @@ SCHEMA: dict[str, Any] = {
         "backfill": _leaf("bool"),
         "backfill_sessions": _leaf("int", lambda x: 1 <= x <= 10),
     },
+    "capture": {                                  # MVP-004..008 (owner 11 Nov 2026): every Kite packet stored raw
+        "raw": _leaf("bool"),                     # store every packet of every connection raw (raw_spool -> raw/)
+        "extra_connections": _leaf("int", lambda x: 0 <= x <= 2),   # Kite: 3 WebSocket connections per API key
+        "per_connection": _leaf("int", lambda x: 0 <= x <= 3000),   # Kite: 3000 instruments per connection
+        "min_free_mb": _leaf("int", _nonneg),     # raw writes stop (a data failure on System) below this free disk
+        "max_pending": _leaf("int", _pos),        # extra connections' packets waiting for the loop; more = dropped, counted
+        "silent_after_s": _leaf("float", _pos),   # a subscribed contract with no update this long counts as quiet
+    },
     "service": {
         "host": _leaf("str", choices=("127.0.0.1", "localhost", "::1")),
         "port": _leaf("int", lambda x: 1024 <= x <= 65535),
