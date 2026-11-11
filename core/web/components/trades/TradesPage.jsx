@@ -85,7 +85,7 @@ export function TradesView({view, loading, error, now, selectedId, onSelect, onS
     <h1 className="ui-sr">{label}</h1>
     <PageLayout label={label} kpis={kpis} top={tab === 'history' ? <HistoryViews value={historyView} onChange={onHistoryView} /> : null}
       list={<TradesList view={view} error={error} now={now} selectedId={selected?.row.id || null} onSelect={onSelect}
-        onSync={onSync} syncing={syncing} syncMsg={syncMsg} tab={tab} filter={filter} onFilter={onFilter} sortByRisk={sortByRisk} seen={seen} />}
+        onSync={onSync} syncing={syncing} syncMsg={syncMsg} tab={tab} filter={filter} onFilter={onFilter} sortByRisk={sortByRisk} seen={seen} riskDay={riskDay} />}
       cards={view ? tradesCards({view, selected, now, onSetPlan, history, schedule, tab, historyView}) : error ? [{id: 'trade', title: 'Your trades', w: 2,
         body: <p className="ui-state" data-tone="act" data-testid="view-unreadable">Your trades could not be read: {error}</p>}] : undefined} />
   </main>;

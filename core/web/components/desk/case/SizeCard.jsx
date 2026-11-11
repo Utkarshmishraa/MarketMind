@@ -34,26 +34,28 @@ function Drawn({v}) {
   </div>;
 }
 
-/** Option selling, futures, shorts: the selected idea's margin read (one request per idea, kept a minute). */
-function MarginSizeCard({request, sizing, budget, room}) {
-  const q = useQuery({queryKey: ['orchestrator', SIZE_PATH, request], queryFn: () => readSizeMargin(request),
-    staleTime: 60_000, retry: false, refetchOnWindowFocus: false});
-  // T-2558: a failed margin read is the shared failed-read face with Retry for this read; the rows say "no answer"
-  const margin = {data: q.data ?? null, loading: q.isPending, error: q.error ? 'no answer' : ''};
-  return <>
-    {q.error ? <ReadError what="Kite's margin for this idea" lastGood={lastGoodText(q.dataUpdatedAt)} onRetry={() => q.refetch()} /> : null}
-    <Drawn v={SIZE.sizeView(sizing, {budget, room, margin})} />
-  </>;
-}
-
-/** `size`: the case read's {sizing, option, side, exchange, tradingsymbol, lotSize, entry, stop}. */
-export default function SizeCard({size}) {
+/** The selected idea's size view (sizeView) with its margin read when the idea needs one (option selling, futures,
+ *  shorts: one request per idea, kept a minute). Owner 12 Nov 2026: shared by this card and the Desk's "Take this?"
+ *  summary, so both say the same figures from the same reads (React Query keeps one of each). */
+export function useSizeView(size) {
   const budget = useQuery({queryKey: ['orchestrator', '/api/ideas/risk-budget'], staleTime: 60_000, retry: false,
     queryFn: () => getJson(`${orchestratorBaseUrl()}/api/ideas/risk-budget`, {maxAgeMs: 48_000})});
   const risk = useQuery(datasetQuery('riskDay'));
   const room = roomToday(risk.error ? null : risk.data ?? null);
   const sizing = size?.sizing || null;
   const request = sizing ? SIZE.marginRequest(size) : null;
-  if (request) return <MarginSizeCard request={request} sizing={sizing} budget={budget.data ?? null} room={room} />;
-  return <Drawn v={SIZE.sizeView(sizing, {budget: budget.data ?? null, room})} />;
+  const q = useQuery({queryKey: ['orchestrator', SIZE_PATH, request], queryFn: () => readSizeMargin(request),
+    enabled: Boolean(request), staleTime: 60_000, retry: false, refetchOnWindowFocus: false});
+  // T-2558: a failed margin read is the shared failed-read face with Retry for this read; the rows say "no answer"
+  const margin = request ? {data: q.data ?? null, loading: q.isPending, error: q.error ? 'no answer' : ''} : undefined;
+  return {v: SIZE.sizeView(sizing, {budget: budget.data ?? null, room, margin}), marginQuery: request ? q : null};
+}
+
+/** `size`: the case read's {sizing, option, side, exchange, tradingsymbol, lotSize, entry, stop}. */
+export default function SizeCard({size}) {
+  const {v, marginQuery: q} = useSizeView(size);
+  return <>
+    {q?.error ? <ReadError what="Kite's margin for this idea" lastGood={lastGoodText(q.dataUpdatedAt)} onRetry={() => q.refetch()} /> : null}
+    <Drawn v={v} />
+  </>;
 }

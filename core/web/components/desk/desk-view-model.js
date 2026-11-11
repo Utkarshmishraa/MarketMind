@@ -3,6 +3,7 @@
 // file only groups the served rows into the three sections, says when a part could not be read, and works out ages.
 // It never imports the shared desk brain (lib/desk-logic). Pure: no DOM, fetch, storage or clock of its own.
 import {coarseDuration} from '@/lib/ui-core/age.js';
+import {settingLine} from './take-summary';
 
 export const DESK_VIEW_PATH = '/api/ideas/desk/view';
 /** An approved idea's bookkeeping link: "I took this" (enter) or Skip (the write proxy carries the POST). */
@@ -163,7 +164,7 @@ export function screenStrings(body, now) {
   if (body?.day?.alert_text) out.push(body.day.alert_text);
   if (body?.day?.my_sides) out.push(body.day.my_sides);
   for (const r of Array.isArray(body?.rows) ? body.rows : []) {
-    out.push(r.label, r.status, r.why || '', numbersLine(r, now), ...rowChips(r).map(c => c.text), ...rowLines(r));
+    out.push(r.label, r.status, r.why || '', numbersLine(r, now), ...rowChips(r).map(c => c.text), ...rowLines(r), settingLine(r));
   }
   const stop = stopLine(body);
   if (stop) out.push(stop.text, stop.link);
