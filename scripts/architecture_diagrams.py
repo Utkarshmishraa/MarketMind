@@ -71,7 +71,6 @@ ROLES = {
 JOB_WORDS = {
     "replay_catalogue": "index members + the NFO option list",
     "market_events": "results, expiries, F&O ban list",
-    "signal_outcomes": "how the observed signals played out",
     "pullback_outcomes": "what happened after each AI pullback read",
     "minute_history": "the day's 1-minute candles (F&O universe)",
     "live_reconcile": "live bars compared with Kite's candles; the day's capture check",

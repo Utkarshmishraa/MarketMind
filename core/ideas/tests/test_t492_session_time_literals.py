@@ -131,7 +131,6 @@ ALLOWED: dict[str, tuple[int, str]] = {
     "core/backtest/tools/target_exit_study.py": (9, "G8: offline replay / study defaults (audit G8; backtest is research, review with G8)"),
     "core/backtest/tools/user_conditions_study.py": (2, "G8: offline replay / study defaults (audit G8; backtest is research, review with G8)"),
     "core/collector/bars.py": (1, "G4: fixed 09:15 anchor / 09:30 ORB / 14:30 window / (9, 16) rewarm / weekday expiry (audit #24, G4 items 2-3)"),
-    "core/collector/outcomes.py": (1, "G4: fixed 09:15 anchor / 09:30 ORB / 14:30 window / (9, 16) rewarm / weekday expiry (audit #24, G4 items 2-3)"),
     "core/collector/replay_report.py": (5, "G4: fixed 09:15 anchor / 09:30 ORB / 14:30 window / (9, 16) rewarm / weekday expiry (audit #24, G4 items 2-3)"),
     "core/collector/validation.py": (1, "G4: fixed 09:15 anchor / 09:30 ORB / 14:30 window / (9, 16) rewarm / weekday expiry (audit #24, G4 items 2-3)"),
     "core/collector/variants.py": (1, "G4: fixed 09:15 anchor / 09:30 ORB / 14:30 window / (9, 16) rewarm / weekday expiry (audit #24, G4 items 2-3)"),
