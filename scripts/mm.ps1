@@ -36,6 +36,11 @@
                               and recreates only the services whose image or config changed ([-RestartAll]: every one);
                               it prints "backtest fingerprint changes: yes/no". T-1493: a deploy covering ideas then
                               watches it (ops.conf DEPLOY_WATCH_*, 5 min): errors roll back, slowness never does.
+    release <sha>             owner 12 Nov 2026: gate + app deploy + collector deploy in ONE command, in that order, each the
+                              very command above (its own lock, evidence, checks and rollback); stops at the first failure
+                              and prints one timing table (also local-data\deploy-smoke\release-timings.tsv). Refused up
+                              front in the change freeze (both deploys would be). A passed gate of the same tree is not run
+                              again (the deploy accepts it, T-1707). Off-market only.
     deploy collector <sha>    T-2123: THE only way to change the collector (its own compose project <prod>-feed and
                               image): refused 08:15-15:45 IST on trading days (shared.session), no override; a gated SHA;
                               then its post-deploy check, a failure puts last-good-collector.txt back. No other deploy,
@@ -145,6 +150,7 @@ function Record([string]$sha, [string]$service, [string]$outcome, [string]$folde
 }
 . (Join-Path $repo 'deploy\docker\DeployImages.ps1')   # T-1416: commit-tagged images and the good-commit history
 . (Join-Path $repo 'deploy\docker\DesiredStack.ps1')   # T-2442: the desired-stack record, the deploy lock, the pre-flight
+. (Join-Path $repo 'deploy\docker\ReleaseSteps.ps1')   # owner 12 Nov 2026: mm release, Test-MmReleaseFast (RELEASE_FAST_UNTIL)
 # T-2442: the night rest's markers (deploy/docker/rest_cycle.py, the watchdog's state folder of the production data root)
 $prodStateDir = Join-Path (Join-Path $repo ($ProdEnv.data_dir -replace '/', '\')) 'watchdog'
 $script:DeployLock = $null
@@ -224,7 +230,10 @@ function DeployCollector([string]$sha) {
     $a = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $repo 'deploy\docker\Run-Docker.ps1'), '-Action', 'feed-up', '-Ref', $sha, '-ReuseImages')
     $env:MM_SMOKE_BY_CALLER = '1'
     Say "deploy collector $sha (project $($ProdEnv.name)-feed)"
-    & powershell.exe @a 2>&1 | Where-Object { "$_" -match 'Started|Healthy|Error|error:|refus|Could not|FAIL|T-2123|Exception' } | ForEach-Object { Write-Host "  $_" }
+    # owner, 12 Nov 2026 (release speed): the whole Run-Docker output in one log, as the app deploy keeps (T-2314), so the
+    # collector's build and start times can be measured; the console keeps the short view
+    $rdLog = Join-Path $localData ("deploy-smokeun-docker-collector-{0}-{1}.log" -f $sha8, (Get-Date -Format 'yyyyMMddTHHmmss'))
+    & powershell.exe @a 2>&1 | ForEach-Object { "$_" } | Tee-Object -FilePath $rdLog | Where-Object { $_ -match 'Started|Healthy|Error|error:|refus|Could not|FAIL|T-2123|Exception|FAST' } | ForEach-Object { Write-Host "  $_" }
     $rd = $LASTEXITCODE
     if ($rd -ne 0) {
         Set-MmDesiredStack -LocalData $localData -Record collector -Restore -From $beforeC -Why "collector deploy of $sha8 failed before start"
@@ -345,10 +354,18 @@ function WebStamp([string]$sha, [string]$service) {
     }
     return $sha
 }
-function WatchDecisions([string]$service) {
+function WatchDecisions([string]$service, [datetime]$DeployStart = [datetime]::MaxValue) {
     # T-1493: after a deploy that covers ideas, watch it (deploy\ops.conf DEPLOY_WATCH_*; defaults 300 s, every 20 s,
     # 3 error reads in a row, 2 failed fast passes in a row). Errors roll back; slowness never does. $null = not watched.
     if ($service -and $service -ne 'ideas') { return $null }
+    # owner, 12 Nov 2026 (RELEASE_FAST_UNTIL, through 2 Dec): when ideas and every Python service it reads (one image
+    # recipe: broker, trades, market-data, jobs) run since before this deploy (the restart plan kept them: same image and
+    # config), ideas received no change, so there is nothing to watch; any doubt = watched as before
+    $fast = Test-MmReleaseFast
+    $backend = @($KnownServices | Where-Object { $_ -notin @('web', 'ai') })
+    if ($fast.On -and -not @($backend | Where-Object { -not (Test-MmKeptRunning -Name "$($ProdEnv.name)-$_" -Since $DeployStart) }).Count) {
+        Say $fast.Line; Say "ideas watch not needed: $($backend -join ', ') kept running (same image and config), ideas received no change"; return $null
+    }
     . (Join-Path $repo 'deploy\docker\MarketHoursHold.ps1')   # Read-MmOpsConf
     $conf = Read-MmOpsConf -Path (Join-Path $repo 'deploy\ops.conf')
     $num = { param($k, $d) $v = "$($conf[$k])".Trim(); if ($v -match '^\d+$') { [int]$v } else { $d } }
@@ -387,6 +404,7 @@ function DeployWithSmoke([string]$sha, [string]$service, [switch]$Reuse, [string
             Record $sha $service "NOT DEPLOYED: the resting stack could not be started first (start-desired exit $st)"; return 1
         }
     }
+    $deployStart = Get-Date
     Deploy $sha $service -Reuse:$Reuse -HotfixEvidence $HotfixEvidence -RestartAll:$RestartAll
     $stamp = WebStamp $sha $service
     $mismatch = @(RunningShaMismatch $sha $service $aiWasRunning)
@@ -394,7 +412,7 @@ function DeployWithSmoke([string]$sha, [string]$service, [switch]$Reuse, [string
     if ($mismatch) { Say "NOT DEPLOYED: $($mismatch -join '; ')"; Record $sha $service "NOT DEPLOYED (Run-Docker exit $deployExit): $($mismatch -join '; ')" }
     else {
         $code = PostDeployCheck $sha $service $stamp $aiWasRunning
-        $watch = if ($code -eq 0) { WatchDecisions $service } else { $null }
+        $watch = if ($code -eq 0) { WatchDecisions $service $deployStart } else { $null }
         if ($watch -and $watch.Rollback) {
             # T-1493: the smoke passed but ideas errored after it: not a good commit, and the rollback below runs
             Say "ideas watch FAILED on ${sha}: $($watch.Reason)"
@@ -553,6 +571,42 @@ switch ($Command) {
         # T-1707: the gated images when they exist (this commit's, or a same-tree commit's such as develop's for the main
         # merge commit); a missing image builds as before
         exit (DeployWithSmoke $pos[0] $svc -Reuse -RestartAll:$restartAll)
+    }
+    'release' {
+        # Owner, 12 Nov 2026: "one gate (about 5 min), deploy the app (about 10 min), then deploy the collector (about 5
+        # min). Can these times also be optimised until 2 Dec?" The three steps run as the very commands above (each takes
+        # the deploy lock, checks its evidence and rolls back on its own), in order; the first failure stops the release
+        # and the table says which step failed and what was not run. Nothing is skipped: a gate log that already passed
+        # for this tree is the evidence the deploy itself accepts (T-1707), so that gate is not run twice.
+        $pos = @($Rest | Where-Object { $_ })
+        if ($pos.Count -ne 1) { Say 'usage: release <sha>   (gate, deploy, deploy collector; off-market)'; exit 2 }
+        $full = Resolve-MmFullSha -Repo $repo -Ref $pos[0]
+        if (-not $full) { Say "release: unknown commit '$($pos[0])'"; exit 2 }
+        $sha8 = $full.Substring(0, 8)
+        if (MarketHours) { Say "refused: a release waits until $($Freeze.End) IST on trading days (both deploys are refused in the change freeze)"; exit 2 }
+        . (Join-Path $repo 'deploy\docker\MarketHoursHold.ps1')
+        $collectorHold = Get-CollectorDeployHold
+        if ($collectorHold.Held) { Say "refused: the collector is changed only off-market; the release waits until $($collectorHold.End) IST"; exit 2 }
+        # the steps run this script (tests: MM_RELEASE_CHILD, a stub that records the calls and answers an exit code)
+        $child = if ($env:MM_RELEASE_CHILD) { $env:MM_RELEASE_CHILD } else { $PSCommandPath }
+        $run = { param([string[]]$a) & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $child @a | Out-Host; return $LASTEXITCODE }
+        $steps = @(
+            @{ Name = 'gate'; Run = {
+                $ev = Get-MmDeployEvidence -LocalData $localData -FullSha $full -Ref $sha8 -Repo $repo
+                if ($ev.Allowed -and $ev.Lane -eq 'gate') { Say "gate: already passed for this tree ($($ev.Evidence)); not run again"; return 0 }
+                return (& $run @('gate', $full)) } },
+            @{ Name = 'deploy app'; Run = { return (& $run @('deploy', $full)) } },
+            @{ Name = 'deploy collector'; Run = { return (& $run @('deploy', 'collector', $full)) } }
+        )
+        Say "release ${sha8}: gate, deploy app, deploy collector (stops at the first failure)"
+        $res = Invoke-MmReleaseSteps -Steps $steps
+        $before = @{ 'gate' = '3m 25s - 5m 14s (gates of 10 Nov)'; 'deploy app' = '3m 13s - 3m 58s to the deploy record, then the cleanup (10 Nov)'
+            'deploy collector' = 'not logged before 12 Nov (its log is run-docker-collector-*.log now)' }
+        Format-MmReleaseTable -Rows $res.Rows -Before $before | ForEach-Object { Say $_ }
+        Add-MmReleaseTimings -LocalData $localData -Sha $sha8 -Rows $res.Rows
+        if ($res.Exit -ne 0) { Say "release of $sha8 STOPPED: $(@($res.Rows | Where-Object { $_.Status -eq 'FAILED' } | ForEach-Object { $_.Name }) -join ', ') failed; nothing after it ran" }
+        else { Say "RELEASED $sha8 (app and collector); next: the live check, then develop to GitHub and the develop -> main pull request" }
+        exit $res.Exit
     }
     'rollback' {
         # T-1416 (owner 22 Oct: instant rollback): the last good SHA (or the one given), from its commit-tagged images
