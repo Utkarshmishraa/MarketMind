@@ -5208,6 +5208,23 @@ settings:
     config_error_exit_codes:
     - 2
     require_output: false
+  - name: holding_review
+    module: ideas.holding_review
+    args:
+    - night
+    - --session
+    - '{session}'
+    schedule:
+      after_close_minutes: 30
+    not_before: day_bars_final
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 600
+    max_retries: 0
+    kite_heavy: false
+    config_error_exit_codes:
+    - 2
+    require_output: false
   - name: evening_stream_list
     module: ideas.evening_stream_list
     args:
