@@ -1517,6 +1517,17 @@ def _desk_actions(store, lanes: dict[str, list[dict]], now: datetime, writes: bo
                     item.pop(NOW_KEY, None)
 
 
+def _lane_setups(store, session: str) -> list[dict]:
+    """T-3405: the session's options lane triggers for why_none (option_lane.record.session_setups); none when the lane
+    log cannot be read (the count then covers the queue rows only, as before)."""
+    try:
+        from ideas.ideas.option_lane import record as lane_record
+        return lane_record.session_setups(store, session)
+    except Exception:  # noqa: BLE001 - a count only: the queue rows are still counted
+        _log.warning("lane_setups_unreadable", exc_info=True)
+        return []
+
+
 def _stamp_desk(store, lanes: dict[str, list[dict]], now: datetime, writes: bool) -> dict:
     """T-2111: stamp every queue row with its desk_action (ideas/ideas/desk_action.py, the one rule). A TAKE row's
     ready_since is the first firing of its READY_TO_TAKE alert (read here on every build); the worker pass (``writes``,
@@ -1545,7 +1556,7 @@ def _stamp_desk(store, lanes: dict[str, list[dict]], now: datetime, writes: bool
             desk_action.stamp(lanes, ready(), seen=seen)
         except Exception:  # noqa: BLE001 - retried on the next pass (one alert per idea and session)
             _log.warning("ready_to_take_report_failed", exc_info=True)
-    why = desk_action.why_none(seen, now)
+    why = desk_action.why_none(seen, now, _lane_setups(store, session))
     if live_pass:   # T-3111: why_none lived only in this read; the verdict and failing check are kept when they change
         from ideas.ideas import quiet_log
         session = now.astimezone(IST).date()

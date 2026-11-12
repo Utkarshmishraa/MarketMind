@@ -262,6 +262,20 @@ def alerts_of(store, session: str) -> list[dict]:
     return out
 
 
+def session_setups(store, session: str) -> list[dict]:
+    """T-3405: the session's lane triggers the Desk counts as setups, one per trigger (its final decision):
+    {trigger_id, state, failed_check, symbol, event_id, bar_close_at}. An alert, or one not alerted for a trading
+    check; a trigger that did not qualify (LOG_ONLY_CHECKS) or joined a same-side alert is the lane log's alone."""
+    marks = ",".join("?" * len(FINAL_STATES))
+    with store.connect() as conn:
+        rows = conn.execute(f"SELECT trigger_id, state, failed_check, symbol, event_id, bar_close_at FROM option_lane_log"
+                            f" WHERE mode=? AND session=? AND state IN ({marks}) ORDER BY id",
+                            (store.mode, session, *FINAL_STATES)).fetchall()
+    last = {r["trigger_id"]: dict(r) for r in rows}
+    skip = (*LOG_ONLY_CHECKS, SAME_SIDE_CHECK)
+    return [r for r in last.values() if r["state"] == ALERTED or r["failed_check"] not in skip]
+
+
 def alerted_family_count(store, session: str, family: str) -> int:
     """The session's lane alerts of one family (a scenario's risk budget, MM-MVP-014)."""
     with store.connect() as conn:
