@@ -35,8 +35,10 @@ export function ownerLogins(env = process.env) {
 
 /** T-1768 / T-1917: who is asking, from the request headers only (never a browser value).
  *  owner  = this PC itself (a loopback Host that did not come through Tailscale Serve, which adds Tailscale-User-Login),
- *           or a ts.net Host whose signed-in login is in MIA_OWNER_TAILSCALE_LOGINS (list unset: any signed-in login,
- *           the 25 Oct behaviour: "i would be using the same link on this machine ... so i cant approve");
+ *           or a ts.net Host whose signed-in login is in MIA_OWNER_TAILSCALE_LOGINS. Committee review 13 Nov 2026 (security
+ *           P2, action 14): the list unset or empty fails CLOSED - no Tailscale login is the owner (this PC only); before,
+ *           every signed-in login was (T-1981 "an unknown role is not the owner"). The live deploy refuses a web release
+ *           without the list (deploy/docker/OwnerList.ps1);
  *  tester = a ts.net Host with a signed-in login that is not in the list: seven pages, view only;
  *  viewer = anything else the host guard let in: view only. */
 export function accessRole(headers, env = process.env) {
@@ -45,7 +47,7 @@ export function accessRole(headers, env = process.env) {
   if (isLoopbackHostname(host)) return login ? 'viewer' : 'owner';
   if (!isTailnetHostname(host) || !login) return 'viewer';
   const owners = ownerLogins(env);
-  return !owners || owners.has(login) ? 'owner' : 'tester';
+  return owners && owners.has(login) ? 'owner' : 'tester';
 }
 
 /** Only the owner writes (T-1768). */
