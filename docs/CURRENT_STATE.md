@@ -26,7 +26,7 @@
 - 12 Nov 20:02 IST · `e9e225c8` · deployed, check passed · T-3395, T-3396, T-3397
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (77):
+**Open P0/P1 tickets** (78):
 
 - T-3094 P0 (in progress): Deep review of the idea-to-notification system: every limit with source and evidence, past patches, root caus…
 - T-3114 P0 (in review): Notification review fixes before a session: a late idea silent after its window's notice, 'Ready' shown on an…
@@ -53,7 +53,7 @@
 - T-3028 P1 (in review): Data diet (owner 6 Nov): raw ticks / quote tapes / chain snapshots stay 5 trading days in the live stores, ol…
 - T-3101 P1 (in review): Backtest Test day tab shows nothing: not running daily? Rows 'Live idea type: Intraday breakdown PE / breakou…
 - T-3103 P1 (in review): Alert filter lab: test any setup against recorded alerts; first 9/20 EMA cross on 15 min, large volume, price…
-- … and 52 more (Development page)
+- … and 53 more (Development page)
 
 **Waits on the owner** (1; the Development page's Needs you rule):
 
