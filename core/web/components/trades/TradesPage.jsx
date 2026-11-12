@@ -20,6 +20,7 @@ import {useTradesView} from '@/hooks/useTradesView';
 import TradesList from './TradesList';
 import {ClosedFile, OpenFile} from './TradeFile';
 import Results from './Results';
+import {GttDays} from './GttPlan';
 import Performance from './Performance';
 import {historyCards, journalCards, useTradesHistory} from './history/history-cards';
 import {useDataset, useServedSchedule} from '@/hooks/query-core';
@@ -49,7 +50,9 @@ export function tradesCards({view, selected, now, canTrack = false, history = nu
     const results = parts.results?.state === 'ok' ? parts.results.performance || null : null;
     const perf = history ? historyCards({history, fallback: results, schedule})
       : results ? [{id: 'performance', title: 'Performance · last 30 days', w: 2, body: <Performance perf={results} />}] : [];   // T-3284
-    return [{id: 'results', title: 'Last 30 days', body: <Results part={parts.results} />}, ...perf];
+    // T-3420: the system's shadow GTT plan vs your own exits, per day of closed trades
+    const gtt = {id: 'gtt-vs', title: 'System GTT plan vs you', body: <GttDays part={parts.gtt} />};
+    return [{id: 'results', title: 'Last 30 days', body: <Results part={parts.results} />}, gtt, ...perf];
   }
   const file = selected
     ? {id: 'trade', title: selected.kind === 'open' ? 'Open position' : 'Trade file', w: 2,

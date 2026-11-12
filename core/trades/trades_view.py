@@ -21,7 +21,7 @@ from typing import Any, Callable
 
 from fastapi import APIRouter, Query, Request, Response
 
-from trades import kite_check, view_lines, view_parts, view_results
+from trades import gtt_plan, kite_check, view_lines, view_parts, view_results
 from trades.kite_calcs import BasketMargins
 from trades.personal_rules import advisory_limits
 from trades.wire import conditional_wire
@@ -91,6 +91,13 @@ class TradesView:
             except Exception as exc:  # noqa: BLE001
                 log.warning("trades_view_part_failed part=closed", exc_info=True)
                 new["closed"] = _unreadable("Your closed trades", exc)
+            try:   # T-3420: History's "System GTT plan vs you", per day of the closed legs that had a plan
+                if new["closed"].get("state") != "ok":
+                    raise RuntimeError("closed trades not read")
+                new["gtt"] = {"state": "ok", "days": gtt_plan.day_summary(new["closed"]["rows"])}
+            except Exception as exc:  # noqa: BLE001
+                log.warning("trades_view_part_failed part=gtt", exc_info=True)
+                new["gtt"] = _unreadable("The system GTT plan vs you", exc)
             try:
                 if new["closed"].get("state") != "ok":
                     raise RuntimeError("closed trades not read")
