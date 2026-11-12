@@ -105,18 +105,20 @@ def test_t2252_off_market_alerts_poll_is_served_from_the_kept_build(realistic, m
     assert later.headers["x-monitor-snapshot-age"] == "600"
 
 
-def test_t2252_in_session_the_aged_snapshot_is_still_rebuilt_before_the_read(realistic, monkeypatch):  # noqa: F811
+def test_t3280_in_session_an_aged_idle_snapshot_is_served_kept_while_one_build_replaces_it(realistic, monkeypatch):  # noqa: F811
+    """Until T-3280 the in-session read after the 30 s idle window waited for a full build (here: the second read showed
+    a new build, age 0). Now it is the kept build with its true age; a change hint still makes it wait
+    (test_t3280_monitor_aged_kept.py)."""
     c, store = realistic
     seed(store, lapsed=5, pending=20)
     monkeypatch.setattr(monitor, "clock", lambda: IN_SESSION)
     clock = FakeClock()
     monkeypatch.setattr(desk_snapshot, "monotonic", clock)
-    calls = _count_builds(monkeypatch)
     first = c.get(MONITOR, params={"view": "alerts"}).json()
     clock.offset = 600.0
     again = c.get(MONITOR, params={"view": "alerts"}).json()
-    assert len(calls) == 2 and again["snapshot"]["age_seconds"] == 0
-    assert again["snapshot"]["built_at"] != first["snapshot"]["built_at"]
+    assert again["snapshot"]["age_seconds"] == 600
+    assert again["snapshot"]["built_at"] == first["snapshot"]["built_at"]
 
 
 def _snapshot(bus, wall, state, gate):
@@ -189,6 +191,11 @@ def test_t2252_without_a_wall_clock_or_when_the_calendar_cannot_say_nothing_chan
             monkeypatch.setattr(shared.session, "quiet_since", lambda now, schedule=None: None)   # unverified day
         state = {"version": "v1", "builds": 0}
         snap, _writes = _snapshot(DecisionEvents(), wall, state, {})
+        plain = snap.build
+
+        async def with_position(k, plain=plain):   # an open position: the T-3280 aged rule (idle builds) stays out
+            return {**await plain(k), "active": [{"key": "p1", "quote_age_seconds": 1.0, "quote_state": "FRESH"}]}
+        snap.build = with_position
 
         async def scenario(snap=snap):
             await snap.serve(key, "alerts")

@@ -41,6 +41,13 @@ view's GET (``latest(key, wait=False)``) is served the kept build while one back
 ``monitor_changed`` makes a new Desk view, announced to the page. A write since the kept build (approve, link, scan) still
 makes it wait, as does a first read with nothing kept.
 
+T-3280 / T-3300 (perf capture 9-11 Nov: GET /monitor and ?view=alerts 0.6-2.0 s in session): a screen's read of a build
+that only AGED past the 30 s idle window (no open position, no write, no change hint since) waited for a full build. It is
+served the kept build while one background build replaces it; that build's ``monitor_changed`` makes the screen re-read
+(useGlobalAlerts re-reads on it). A new alert never waits longer: it always comes with a change hint (alert_raised, an
+inbox or idea change), and a read after a hint still waits for the build, as before; so does a read with an open position
+past its price window, a write since the build, or nothing kept.
+
 Honest data: a served body carries ``snapshot: {built_at, age_seconds, build_seconds, version}`` (also as headers), and
 every quote age is computed at SERVE time: each open position's quote_age_seconds grows by the whole seconds since the
 build, and a FRESH quote that passed monitoring.quote_stale_seconds is served STALE. Decision support only: nothing here
@@ -123,7 +130,7 @@ class MonitorSnapshot:
         self.changes = 0                     # relevant change hints seen (the bus seq also counts our own pushes)
         self.loop: asyncio.AbstractEventLoop | None = None
         self.stats = {"builds": 0, "served": 0, "joined": 0, "pushed": 0, "push_builds": 0, "refresh_builds": 0,
-                      "quiet_kept": 0, "hidden_kept": 0, "pushed_kept": 0}
+                      "quiet_kept": 0, "hidden_kept": 0, "pushed_kept": 0, "aged_kept": 0}
         self._lock = threading.Lock()
         self._push_handle = None
         self._timers: dict[Any, Any] = {}
@@ -276,6 +283,14 @@ class MonitorSnapshot:
             return None
         return entry
 
+    def aged_kept(self, key) -> dict | None:
+        """T-3280: the kept build of a screen's read when it only aged past the idle window: no open position (its prices
+        keep the price window), no write made or in progress and no change hint since it was built, else None."""
+        entry = self.write_kept(key)
+        if entry is None or self.bus is None or not entry["idle"] or entry["changes"] != self.changes:
+            return None
+        return entry
+
     async def _entry(self, key, hidden: bool, pushed: bool = False) -> tuple[dict, str]:
         """The build a read is served from and how (the rules of ``serve``); a non-hidden read renews the viewer lease.
         ``pushed``: the reader is told of the next build by a push (the Desk view), so it is served the kept build while
@@ -292,6 +307,8 @@ class MonitorSnapshot:
                 self.stats["hidden_kept"] += 1
             elif pushed and (entry := self.write_kept(key)) is not None:
                 self.stats["pushed_kept"] += 1
+            elif not hidden and (entry := self.aged_kept(key)) is not None:
+                self.stats["aged_kept"] += 1
             if entry is not None:
                 how = "kept"
                 self._flight(key)   # the one background build (joins a fresh one in flight)
