@@ -11,7 +11,7 @@
 | ai | `040faae6` | 12 Nov 07:47 IST | deploy/gate of 040faae6, check passed |
 | broker | `040faae6` | 12 Nov 07:47 IST | deploy/gate of 040faae6, check passed |
 | collector | `a7ac8545` | 12 Nov 04:06 IST | deploy collector a7ac8545, check passed |
-| ideas | `da82aedf` | 12 Nov 10:18 IST | hotfix of da82aedf, check passed |
+| ideas | `f21cbcc8` | 12 Nov 11:41 IST | hotfix of f21cbcc8, check passed |
 | jobs | `040faae6` | 12 Nov 07:47 IST | deploy/gate of 040faae6, check passed |
 | market-data | `040faae6` | 12 Nov 07:47 IST | deploy/gate of 040faae6, check passed |
 | trades | `0e9de103` | 12 Nov 10:32 IST | hotfix of 0e9de103, check passed |
@@ -19,11 +19,11 @@
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 12 Nov 11:41 IST · `f21cbcc8` · hotfix: ideas, check passed · T-2892
 - 12 Nov 10:34 IST · `3112688b` · hotfix: web, check passed · web at 3112688b; no ticket names this commit
 - 12 Nov 10:32 IST · `0e9de103` · hotfix: trades, check passed · T-3335
 - 12 Nov 10:22 IST · `dc1871ad` · hotfix: trades, check passed · T-3334
 - 12 Nov 10:18 IST · `da82aedf` · hotfix: ideas, check passed · T-3331
-- 12 Nov 09:40 IST · `f0913ee1` · hotfix: web, check passed · T-3069, T-3079, T-3179, T-3329
 <!-- status:live:end -->
 
 **Open P0/P1 tickets** (55):
@@ -61,7 +61,7 @@
 - T-3259 (todo): Special sessions: the Desk says 'no setups today yet' for index options when the staged lane deliberately doe…
 - T-3302 (todo): Owner decision: raw Kite data retention vs disk (staged 0.7 GB/day; full universe 1.3-2.6 GB/day; D: full in…
 
-**In-session checks pending** (23; open tickets whose notes say Monday or in session):
+**In-session checks pending** (22; open tickets whose notes say Monday or in session):
 
 - T-1350 (in review): Pending idea whose premium closes at/below its stop before entry stays alive and can re-arm (DRREDDY, PNBHOUS…
 - T-1830 (todo): Switch on MIA_KITE_GATEWAY_READS after a full-session shadow comparison; delete the direct reads and kite_gat…
@@ -72,7 +72,6 @@
 - T-2424 (todo): Recorder marks the minutes missed during an emergency market-data hotfix as a labelled gap
 - T-2642 (todo): Wed 4 Nov night: MarketMind complete system refinement mandate (owner 1 Nov) - findings to work
 - T-2891 (in review): Past-session Day Review read takes 4.9 s in session (GET /api/ideas/day-review?session=2026-11-04, budget 500…
-- T-2892 (in review): Option bars still fall back to Kite history in session (~520 option history reads 09:30-10:30, historical bus…
 - T-2930 (in review): Desk (/orchestrator) page settles 4.0 s p95 on 5 Nov (38 views; desk/watch read 1.4-2.2 s) - acceptance: 15:3…
 - T-3024 (in review): ideas still makes ~19.5k Kite history reads a day (orchestrator-candles) with both stream switches on: find w…
 - T-3062 (in review): Ideas memory grows ~250 MB/h in session (581 MB 07:17 -> 1.39 GB 10:30): name what holds it now the pass gaug…
