@@ -66,6 +66,12 @@ class HoldingDTO(BaseModel):
     # the day they settle (None = sale day not in the captured fills: "sold, not settled yet")
     soldQuantity: float | None = None
     soldSettlesOn: str | None = None
+    # T-3396: on a read of one Kite account (?account=<id>): the account's id, label and role (book / tracked), and
+    # whether Kite lists this holding in a running exchange auction (None = the auctions could not be read)
+    accountId: str | None = None
+    accountLabel: str | None = None
+    accountRole: str | None = None
+    inAuction: bool | None = None
 
 
 class MutualFundDTO(BaseModel):

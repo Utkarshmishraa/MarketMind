@@ -379,16 +379,18 @@ def stored(session_date=None, account=None):
 SALE_LOOKBACK_DAYS = 10   # calendar days of stored fills searched for a holding's last sale (a load bound)
 
 
-def last_delivery_sales(lookback_days=SALE_LOOKBACK_DAYS):
+def last_delivery_sales(lookback_days=SALE_LOOKBACK_DAYS, account=None):
     """T-2389: per symbol (upper case), the newest session in the stored fills with a delivery (CNC) SELL and the
     quantity that session sold net of its delivery buys (never below 0): {SYMBOL: {"day": date, "quantity": int}}.
-    One read of broker_fills (what the capture stored); never a Kite call."""
+    One read of broker_fills (what the capture stored); never a Kite call. T-3396: ``account`` (the stored hashed user
+    id) reads that account's fills only."""
     from datetime import date, timedelta
     floor = (market_state_service.ist_today(_now()) - timedelta(days=lookback_days)).isoformat()
     conn = connection()
     try:
         rows = conn.execute('SELECT session_date, payload FROM broker_fills WHERE session_date >= ? '
-                            'ORDER BY session_date DESC', (floor,)).fetchall()
+                            + ('AND account = ? ' if account else '') + 'ORDER BY session_date DESC',
+                            (floor, account) if account else (floor,)).fetchall()
     finally:
         conn.close()
     days, net = {}, {}

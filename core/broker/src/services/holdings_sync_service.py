@@ -49,11 +49,25 @@ def push_period(now: datetime | None = None) -> float:
     return PUSH_QUIET_SECONDS if market_state_service.settled_since(now or _now()) is not None else PUSH_SESSION_SECONDS
 
 
-def _try_kite_api_direct() -> tuple[list | None, str]:
+def _primary(kite_account: str | None) -> bool:
+    return not kite_account or kite_account == kite_auth_service.PRIMARY_ACCOUNT
+
+
+def _gateway_pin(kite_account: str | None) -> dict:
+    """T-3396: the market-data account read pinned to this Kite account's own key whenever more than one account is
+    registered (unpinned, market-data reads account data on the book's key); one account: no pin, as before."""
+    from shared.contracts import kite_session
+    if _primary(kite_account) and len(kite_session.ACCOUNTS) <= 1:
+        return {}
+    return {"account": kite_account or kite_auth_service.PRIMARY_ACCOUNT}
+
+
+def _try_kite_api_direct(kite_account: str | None = None) -> tuple[list | None, str]:
     """
     GET /portfolio/holdings with the stored session (env, then .env.local), read-only.
     Returns (holdings_list, "kite_api") on success, (None, "rejected") when Kite rejected the session (HTTP 403),
-    or (None, "none") on any other failure.
+    or (None, "none") on any other failure. T-3396: ``kite_account`` reads that registered account's holdings on its
+    own session and budget (the primary account reads exactly as before).
     """
     # T-1520: through the server's one Kite REST reader (broker_positions._get_json: the shared kite_limiter budget,
     # single flight, read counters). This call used to go straight to Kite with no rate budget at all.
@@ -61,18 +75,20 @@ def _try_kite_api_direct() -> tuple[list | None, str]:
     if gateway_reads.on():   # T-1554: the market-data gateway reads holdings (default off until proven live)
         from src.services import insight_data_client as gw
         try:
-            data = gw.account("holdings")
+            data = gw.account("holdings", **_gateway_pin(kite_account))
         except gw.GatewayReadError as exc:
             return None, ("rejected" if exc.status == "TOKEN_EXPIRED" else "none")
         return (data if isinstance(data, list) else []), "kite_api"
     from src.services import broker_positions as bp
+    other = None if _primary(kite_account) else kite_account
     try:
-        headers = bp._headers()
+        headers = bp._headers() if other is None else bp._headers(other)
     except bp.KiteUnconfigured:
         return None, "none"
     try:
         with httpx.Client(timeout=15) as client:
-            data = bp._get_json(client, "/portfolio/holdings", headers)
+            data = (bp._get_json(client, "/portfolio/holdings", headers) if other is None
+                    else bp._get_json(client, "/portfolio/holdings", headers, other))
         return (data if isinstance(data, list) else []), "kite_api"
     except bp.KiteSessionInvalid:
         return None, "rejected"
@@ -206,7 +222,83 @@ def _normalize_holdings(raw: list, broker: str) -> list[dict]:
     return out
 
 
-def sync_holdings(account_id: str | None = None, now: datetime | None = None) -> dict:
+def snapshot_path(kite_account: str | None = None) -> Path:
+    """T-3396: the holdings snapshot of one Kite account: the primary account's is holdings_snapshot.json (every older
+    reader keeps it); another account's sits beside it, its id before the suffix (holdings_snapshot.<id>.json)."""
+    if _primary(kite_account):
+        return _HOLDINGS_SNAPSHOT
+    kite_auth_service.known_account(kite_account)   # a registered id only (it names a file)
+    return _HOLDINGS_SNAPSHOT.with_name(f"{_HOLDINGS_SNAPSHOT.stem}.{kite_account}{_HOLDINGS_SNAPSHOT.suffix}")
+
+
+_SYNC_CACHES: dict[str, dict] = {}   # T-3396: each further Kite account's own sync cache (the primary keeps _SYNC_CACHE)
+
+
+def _cache_of(kite_account: str | None) -> dict:
+    return _SYNC_CACHE if _primary(kite_account) else _SYNC_CACHES.setdefault(kite_account, {"result": None, "at": 0.0})
+
+
+def _sync_other_account(kite_account: str, fingerprint: str, final, cache: dict) -> dict:
+    """T-3396: one further Kite account's holdings: its own session and budget only (no MCP fallback: the MCP session
+    is the primary account's), its own snapshot. Not logged in = said, with no Kite call."""
+    label = kite_auth_service.account_label(kite_account)
+    base = {"synced": 0, "symbols": [], "broker": "zerodha", "source": "none", "account": label,
+            "kiteAccount": kite_account, "syncedAt": ""}
+    if not fingerprint:
+        return {**base, "error": f"{label} is not logged in to Kite. Log in from Settings to read its holdings.",
+                "errorCode": "kite_not_logged_in"}
+    memory_key = f"{fingerprint}|holdings|kite-{kite_account}"
+    wait = _FAILURES.retry_in(memory_key)
+    remembered = _FAILURES.detail(memory_key)
+    if wait > 0 and isinstance(remembered, dict):
+        return {**remembered, "cached": True, "retryInSeconds": None if wait == float("inf") else round(wait)}
+    raw, source = _try_kite_api_direct(kite_account)
+    if raw is None:
+        failure = {**base, "error": f"Kite did not give {label}'s holdings: its login may have expired. Log in again "
+                                    "from Settings.", "errorCode": "kite_token_expired" if source == "rejected" else None}
+        (_FAILURES.rejected if source == "rejected" else _FAILURES.failed)(memory_key, failure)
+        return failure
+    normalized = _normalize_holdings(raw if isinstance(raw, list) else [], "zerodha")
+    path = snapshot_path(kite_account)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    synced_at = datetime.now(timezone.utc).isoformat()
+    path.write_text(json.dumps({"holdings": normalized, "syncedAt": synced_at, "broker": "zerodha", "account": label,
+                                "kiteAccount": kite_account}, indent=2, ensure_ascii=False), encoding="utf-8")
+    result = {**base, "synced": len(normalized), "symbols": [h["symbol"] for h in normalized], "source": source,
+              "syncedAt": synced_at, "error": None}
+    _FAILURES.succeeded(memory_key)
+    cache.update(result=result, at=time.time(), fingerprint=fingerprint, final_for=final)
+    return result
+
+
+# T-3396: Kite's held stocks in a running exchange auction (GET /portfolio/holdings/auctions, Kite Connect v3 portfolio
+# docs, https://kite.trade/docs/connect/v3/portfolio/, retrieved 2026-11-12), per account, read through market-data's
+# one reader (T-3393) on that account's own key. Read at most once per _SYNC_TTL_SECONDS in session and once per quiet
+# spell off-market (the same rule as the holdings), so the page's poll is not a Kite call each time.
+_AUCTIONS: dict[str, dict] = {}
+
+
+def auctions(kite_account: str | None = None, now: datetime | None = None) -> set[str] | None:
+    """The trading symbols (upper case) of this account's holdings in an exchange auction now; None = the auctions
+    could not be read (never "none in auction"). Read only; the bodies are never logged."""
+    account = kite_account or kite_auth_service.PRIMARY_ACCOUNT
+    final = market_state_service.settled_since(now or _now())
+    kept = _AUCTIONS.get(account)
+    if kept and ((time.time() - kept["at"]) < _SYNC_TTL_SECONDS or (final is not None and kept["final_for"] == final)):
+        return kept["symbols"]
+    from src.services import insight_data_client as gw
+    try:
+        data = gw.account("auctions", account=account)
+    except gw.GatewayReadError as exc:
+        _log.info("holdings_auctions_unread account=%s status=%s", account, exc.status)
+        return None
+    symbols = {str(row.get("tradingsymbol") or "").upper() for row in (data if isinstance(data, list) else [])
+               if isinstance(row, dict) and row.get("tradingsymbol")}
+    _AUCTIONS[account] = {"symbols": symbols, "at": time.time(), "final_for": final}
+    return symbols
+
+
+def sync_holdings(account_id: str | None = None, now: datetime | None = None, kite_account: str | None = None) -> dict:
     """
     Fetch live holdings from the active broker and overwrite holdings_snapshot.json.
 
@@ -218,16 +310,26 @@ def sync_holdings(account_id: str | None = None, now: datetime | None = None) ->
     (G1). A failure is remembered per credentials and returned (``cached`` True, ``retryInSeconds``) without a new
     Kite/MCP call until its back-off ends (a rejected session: until the credentials change).
     Returns dict with keys: synced, symbols, broker, account, syncedAt, error.
+    T-3396: ``kite_account`` (a registered Kite account id) syncs that account's holdings on its own session and
+    budget into its own snapshot, cache and failure memory (holdings_snapshot.<id>.json); the primary account (None)
+    syncs exactly as before. Two accounts' holdings are never written into one snapshot.
     """
     wall = now or _now()
-    fingerprint = kite_auth_service.current_fingerprint()
+    primary = _primary(kite_account)
+    if not primary:
+        kite_account = kite_auth_service.known_account(kite_account)
+    fingerprint = kite_auth_service.current_fingerprint() if primary else kite_auth_service.current_fingerprint(kite_account)
     final = market_state_service.settled_since(wall)
-    cached = _SYNC_CACHE["result"]
-    if cached and _SYNC_CACHE.get("fingerprint", fingerprint) == fingerprint:
-        if (time.time() - _SYNC_CACHE["at"]) < _SYNC_TTL_SECONDS:
+    cache = _cache_of(kite_account)
+    cached = cache.get("result")
+    if cached and cache.get("fingerprint", fingerprint) == fingerprint:
+        if (time.time() - cache.get("at", 0.0)) < _SYNC_TTL_SECONDS:
             return cached
-        if final is not None and _SYNC_CACHE.get("final_for") == final:
+        if final is not None and cache.get("final_for") == final:
             return cached     # off-market: the holdings read after this spell's close stands until the next pre-open
+
+    if not primary:
+        return _sync_other_account(kite_account, fingerprint, final, cache)
 
     # Resolve target account
     accounts = broker_config_service.list_accounts()
@@ -360,12 +462,13 @@ def sync_holdings(account_id: str | None = None, now: datetime | None = None) ->
     return result
 
 
-def holdings_sync_status() -> dict:
-    """Return metadata about the current holdings snapshot without syncing."""
-    if not _HOLDINGS_SNAPSHOT.exists():
+def holdings_sync_status(kite_account: str | None = None) -> dict:
+    """Return metadata about the current holdings snapshot without syncing (T-3396: of one Kite account)."""
+    path = snapshot_path(kite_account)
+    if not path.exists():
         return {"exists": False, "synced": 0, "symbols": [], "syncedAt": None, "broker": None, "account": None}
     try:
-        data = json.loads(_HOLDINGS_SNAPSHOT.read_text(encoding="utf-8"))
+        data = json.loads(path.read_text(encoding="utf-8"))
         holdings = data.get("holdings", data) if isinstance(data, dict) else data
         return {
             "exists": True,

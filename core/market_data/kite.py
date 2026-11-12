@@ -292,11 +292,15 @@ class KiteClient:
         except OSError as exc:
             self.last_error = self.last_error or f"Kite rejection not stored: {type(exc).__name__}"
 
-    def _keys(self, path: str, family: str, lane: str) -> list[tuple[str, str, str]]:
+    def _keys(self, path: str, family: str, lane: str, account: str | None = None) -> list[tuple[str, str, str]]:
         """T-3391: the logged-in keys this read may use, in its lane's order. Account reads (profile, margins, the margin
         calculation, the permission probe) go on ONE key and never move: the book's while it is logged in, else the
-        one logged-in key (owner 12 Nov 2026: with B not logged in everything runs on A exactly as before)."""
+        one logged-in key (owner 12 Nov 2026: with B not logged in everything runs on A exactly as before).
+        T-3396: ``account`` pins the read to that account's own key and budget (one account's holdings or auctions),
+        never another account's key; that account not logged in = no key (the caller's "not logged in" answer)."""
         keys = logged_in_keys(lane, reader=read_session_credentials)
+        if account is not None:
+            return [k for k in keys if k[0] == account]
         if family == "other" and not path.startswith("/instruments"):
             book = book_account().id
             keys = [k for k in keys if k[0] == book] or keys[:1]
@@ -336,7 +340,7 @@ class KiteClient:
             self.spills["budget"] += 1
         return best
 
-    async def _send(self, path: str, params=None, *, send=None) -> tuple[httpx.Response, str]:
+    async def _send(self, path: str, params=None, *, send=None, account: str | None = None) -> tuple[httpx.Response, str]:
         """One Kite GET through this process's queue for its endpoint class and the shared limiter; the response and
         the token fingerprint. Raises KiteError when not logged in, the token was just rejected, or no answer came.
         T-2518: ``send(client, url, headers)`` replaces the GET for the approved Kite calculations only
@@ -344,9 +348,10 @@ class KiteClient:
         import kite_limiter     # T-374: shared per-key budget by endpoint family (limits: core/config/kite_limits.yaml)
         family = kite_limiter.family_for_path(path)
         lane = LANE.get() or kite_limiter.lane_for(CALLER.get())
-        keys = self._keys(path, family, lane)   # T-3391: whichever key is logged in (one account: the primary alone)
+        keys = self._keys(path, family, lane, account)   # T-3391: whichever key is logged in (one account: the primary)
         if not keys:
-            raise KiteError("Kite is not logged in (log in from Settings)", "UNCONFIGURED")
+            raise KiteError("Kite is not logged in (log in from Settings)" if account is None
+                            else "This Kite account is not logged in (log in from Settings)", "UNCONFIGURED")
         while True:
             account, api_key, token, fingerprint = self._pick(family, keys)
             r = await self._send_on(account, api_key, token, fingerprint, path, params, family, lane, send)
@@ -397,8 +402,9 @@ class KiteClient:
                               _error_type(r) if r.status_code != 200 else None, queued=queued)
         return r
 
-    async def _get(self, path: str, params=None, *, raw: bool = False):
-        return self._answer(*await self._send(path, params), raw=raw)
+    async def _get(self, path: str, params=None, *, raw: bool = False, account: str | None = None):
+        return self._answer(*await (self._send(path, params) if account is None
+                                    else self._send(path, params, account=account)), raw=raw)
 
     def _answer(self, r: httpx.Response, fingerprint: str, *, raw: bool = False):
         """Kite's answer to one call: its ``data``, or KiteError with the status (the session, a refusal, an error)."""

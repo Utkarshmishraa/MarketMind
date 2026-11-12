@@ -44,7 +44,13 @@ export function holdingsAge(kiteAt, closed) {
   return {asOf: kiteAt || undefined, staleAfterS: 300, closed: closed === true};
 }
 
-export function holdingsKpis({kite, kiteAt, kiteReason, broker, needsLook = null, showRupees, closed, session = null}) {
+export function holdingsKpis({kite, kiteAt, kiteReason, broker, needsLook = null, showRupees, closed, session = null, scope = null}) {
+  // T-3396: two Kite accounts: the tiles are ONE account's (the book's when read), named; one account: no name, as before
+  const tiles = holdingsKpiTiles({kite, kiteAt, kiteReason, broker, needsLook, showRupees, closed, session});
+  return scope ? tiles.map(t => ({...t, label: `${t.label} · ${scope}`})) : tiles;
+}
+
+function holdingsKpiTiles({kite, kiteAt, kiteReason, broker, needsLook, showRupees, closed, session}) {
   const base = holdingsAge(kiteAt, closed);
   // T-2856: before today's open Kite's day change is no move of today (a bare ₹0): the shared before-the-open words instead
   // (live 12 Nov 09:08: with no Kite holdings read yet the tile said only 'Not available': the words no longer wait for it)
