@@ -14,19 +14,19 @@
 | ideas | `c70fd0dc` | 12 Nov 15:57 IST | deploy/gate of c70fd0dc, check passed |
 | jobs | `c70fd0dc` | 12 Nov 15:57 IST | deploy/gate of c70fd0dc, check passed |
 | market-data | `c70fd0dc` | 12 Nov 15:57 IST | deploy/gate of c70fd0dc, check passed |
-| trades | `c70fd0dc` | 12 Nov 15:57 IST | deploy/gate of c70fd0dc, check passed |
-| web | `c70fd0dc` | 12 Nov 15:57 IST | deploy/gate of c70fd0dc, check passed |
+| trades | `fc74db7b` | 12 Nov 16:48 IST | deploy/gate of fc74db7b, check passed |
+| web | `fc74db7b` | 12 Nov 16:47 IST | deploy/gate of fc74db7b, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 12 Nov 16:48 IST · `fc74db7b` · deployed (trades), check passed · trades at fc74db7b; no ticket names this commit
+- 12 Nov 16:47 IST · `fc74db7b` · deployed (web), check passed · T-3387
+- 12 Nov 16:45 IST · `c70fd0dc` · rolled back to c70fd0dc after fc74db7b · trades at c70fd0dc; no ticket names this commit
+- 12 Nov 16:41 IST · `fc74db7b` · not deployed: the deploy stopped · trades at fc74db7b; no ticket names this commit
 - 12 Nov 15:59 IST · `c70fd0dc` · collector deployed, check passed · collector at c70fd0dc; no ticket names this commit
-- 12 Nov 15:57 IST · `c70fd0dc` · deployed, check passed · T-2815, T-2856, T-2861, T-2891, T-3086, T-3088, T-3143, T-3174, T-3204, T-3244, T-3280, T-3300, T-3318, T-3327, T-3328, T-3330, T-3333, T-3336, T-3337, T-3339, T-3342, T-3347, T-3348, T-3356, T-3357, T-3384, T-996
-- 12 Nov 15:00 IST · `767f0ddf` · hotfix: trades, check passed · trades at 767f0ddf; no ticket names this commit
-- 12 Nov 11:41 IST · `f21cbcc8` · hotfix: ideas, check passed · ideas at f21cbcc8; no ticket names this commit
-- 12 Nov 10:34 IST · `3112688b` · hotfix: web, check passed · web at 3112688b; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (54):
+**Open P0/P1 tickets** (53):
 
 - T-3094 P0 (in progress): Deep review of the idea-to-notification system: every limit with source and evidence, past patches, root caus…
 - T-3114 P0 (in review): Notification review fixes before a session: a late idea silent after its window's notice, 'Ready' shown on an…
@@ -53,7 +53,7 @@
 - T-3204 P1 (in review): Hold sector membership and per-stock futures OI, for the pullback read and alerts
 - T-3205 P1 (in progress): Alerts adjust by market type: up, down, sideways
 - T-3212 P1 (in progress): One pre-registered holdout: 15:15 close entry, and volume 3x plus day and week up plus daily EMA 20 pullback
-- … and 29 more (Development page)
+- … and 28 more (Development page)
 
 **Waits on the owner** (0; the Development page's Needs you rule):
 
