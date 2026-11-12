@@ -140,7 +140,17 @@ def approve(store, idea: Idea, when: str) -> dict:
     created = store.save_ideas([idea], screen=Screen(True, verdicts))
     event_id = [c for c in created if c["payload"]["event_type"] == "IDEA"][0]["event_id"]
     item = store.inbox.decide(event_id, True, "SIMULATED approval")
-    return monitor.create_link_on_approval(store, item, at(when))
+    return stored_waiting_link(store, item, at(when))
+
+
+def stored_waiting_link(store, item: dict, now: datetime) -> dict:
+    """T-2784: a WAITING_ENTRY link as an approval stored it before the approve route and its link writer were
+    retired (lapsing at the session close). Live links of that age, and an unlinked manual link, still wait."""
+    session = now.astimezone(IST).date()
+    close = datetime.combine(session, monitor.close_on(CFG, session), IST)
+    idea_id = item["payload"]["idea_id"]
+    idea = store.ideas_by_id([idea_id]).get(idea_id)
+    return store.create_link(item, idea, monitor._iso(now), monitor._iso(close), session.isoformat())
 
 
 def test_auto_link_on_a_unique_exact_symbol_match(env):
