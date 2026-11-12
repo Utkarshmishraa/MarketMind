@@ -663,6 +663,11 @@ class ViewsMixin:
         # T-3398: an open leg whose contract's expiry day has ended (shared.session) reads expired: settled at its last
         # price, P&L final, no stop / target action (view_parts.open_row) and no stop alarm (personal_levels._check)
         view["expired"] = contract_expired(pos, now or datetime.now(timezone.utc), self.cfg) if is_open else None
+        if view["expired"] and isinstance(view.get("risk_inputs"), dict):
+            # T-3400 (live 12 Nov: header "7 open · risk not known" with the settled SENSEX leg among them): an expired
+            # leg has no stop and no risk left; the day block counts its loss at the settle price, never as open risk
+            view["risk_inputs"] = {**view["risk_inputs"], "expired": True,
+                                   "settle_price": _num(view["expired"].get("settle_price"))}
         view["profit_steps"] = (self._profit_steps(pos, costs_cfg, datetime.now(timezone.utc))
                                 if is_open and pos.get("kind") == "OPTION" else None)
         view.update(self._fills_view(pos))

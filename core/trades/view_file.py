@@ -140,9 +140,11 @@ def file_facts(item: dict) -> dict:
         "stop_moves": [m for m in plan.get("moves") or [] if isinstance(m, dict)],
         "profit_steps": {"steps": [s for s in steps.get("steps") or [] if isinstance(s, dict)],
                          "underlying_label": steps.get("underlying_label")} if steps.get("steps") else None,
-        "time": _pick(item.get("time_facts"), ("plan_exit_applies", "carry", "expires_today", "expiry_note", "dte_trading",
-                                               "plan_exit_at", "minutes_to_plan_exit", "mis_applies", "mis_square_off_at",
-                                               "mis_note", "auto_square_off_charge")),
+        # T-3400: an expired contract (T-3398) has no expiry-today, plan-exit or MIS clock left (live 12 Nov: the
+        # settled SENSEX leg still showed 'Expires today' and 'Plan exit in 0 min')
+        "time": None if isinstance(item.get("expired"), dict) else _pick(item.get("time_facts"), (
+            "plan_exit_applies", "carry", "expires_today", "expiry_note", "dte_trading", "plan_exit_at",
+            "minutes_to_plan_exit", "mis_applies", "mis_square_off_at", "mis_note", "auto_square_off_charge")),
         "gtt": _pick(item.get("broker_gtt"), ("status", "triggers", "stop", "target", "label")),
         "state_line": item.get("state_line"), "partial": partial_exit(item),
         "reconciliation": _pick(item.get("product_reconciliation"), ("from_product", "to_product")),
