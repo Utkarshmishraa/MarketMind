@@ -79,6 +79,15 @@ def price(value: Any) -> str | None:
     return f"{v:,.2f}" if v is not None and v > 0 else None
 
 
+def _parse(value: Any) -> datetime | None:
+    """An aware time of an ISO string (the build's as_of), else None."""
+    try:
+        at = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return None
+    return at if at.tzinfo else None
+
+
 def _stamp(value: Any) -> str | None:
     """'8 Nov 15:30' (IST) of an ISO time, else None."""
     try:
@@ -235,17 +244,26 @@ def position_row(row: dict, as_of: Any = None) -> dict:
             "source": "PERSONAL"}   # the owner's own: lib/owner-private.mjs strips it for anyone else
 
 
-def alert_row(alert: dict) -> dict:
-    """One alert of the one alert service that is not an idea already listed (a position's stop, an exit, a service)."""
+def alert_row(alert: dict, as_of: Any = None) -> dict:
+    """One alert of the one alert service that is not an idea already listed (a position's stop, an exit, a service).
+    T-3342: a lost-live-data alert carries its reason (what, which minutes, the source) and is act now only while its
+    session still trades with real minutes lost and no planned deploy ran (ops_facts.capture_impact at the build's
+    as_of); a past session's loss is info. It never offers a restart."""
     tier = str(alert.get("severity") or "info").lower()
     seen = bool(alert.get("acked")) or str(alert.get("alert_state") or "").upper() in ("ACKED", "RESOLVED", "EXPIRED")
     kind = plain(str(alert.get("kind") or alert.get("event_type") or "alert")).capitalize()
     name = alert.get("name") or alert.get("tradingsymbol") or alert.get("symbol") or ""
     personal = bool(alert.get("position_id")) or str(alert.get("category") or "").upper() == "PERSONAL_TRADE"
+    urgent, why = tier in ALERT_TIERS, None
+    capture = alert.get("capture") or alert.get("alert_detail")
+    if str(alert.get("kind") or alert.get("event_type") or "").upper() == "CAPTURE_LOSS" and isinstance(capture, dict):
+        from ideas.alerts import ops_facts
+        urgent = ops_facts.capture_impact(capture, _parse(as_of)) == ops_facts.IMPACT_ACT
+        why = plain(capture.get("why") or ops_facts.capture_why(capture), WHY_MAX * 3) or None
     row = {"key": f"alert:{alert.get('alert_id') or alert.get('event_id')}",
-           "band": ACT if tier in ALERT_TIERS and not seen else INFO, "group": "alert",
+           "band": ACT if urgent and not seen else INFO, "group": "alert",
            "label": plain(f"{kind} · {name}" if name else kind), "status": "Seen" if seen else "New",
-           "numbers": [], "why": None, "at": alert.get("fired_at") or alert.get("event_at"),
+           "numbers": [], "why": why, "at": alert.get("fired_at") or alert.get("event_at"),
            "href": "/personal-trades" if personal else None, "kind": "alert"}
     if personal:
         row["source"] = "PERSONAL"   # an alert on the owner's own trade: stripped for anyone else
@@ -398,7 +416,7 @@ def _positions(result: dict) -> list[dict]:
 
 def _alerts(result: dict, listed: set) -> list[dict]:
     # T-3287: an alert on your own position is on Trades (its stop is the positions part's Act now line)
-    rows = [alert_row(a) for a in result.get("alerts") or []
+    rows = [alert_row(a, result.get("as_of")) for a in result.get("alerts") or []
             if isinstance(a, dict) and not (a.get("idea_id") and a["idea_id"] in listed)]
     rows = [r for r in rows if r.get("source") != "PERSONAL"]
     acts = [r for r in rows if r["band"] == ACT]

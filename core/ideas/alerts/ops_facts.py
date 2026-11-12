@@ -139,8 +139,13 @@ LOSS_VERDICT = "LOSS"
 CAPTURE_SEVERITY = "action"
 CAPTURE_CATEGORY = "DATA"
 NAMES_SHOWN = 4
-# what the app shell's alert box reads (feed.service_only -> /monitor view=alerts `capture`)
-CAPTURE_VIEW_KEYS = ("session", "symbols", "symbol_count", "minutes", "whole_day", "repair_tonight", "repair")
+# what the app shell's alert box reads (feed.service_only -> /monitor view=alerts `capture`); T-3342: with its reason
+# (which minutes, the source, whether a planned deploy was running when it was raised) for the Desk row's line
+CAPTURE_VIEW_KEYS = ("session", "symbols", "symbol_count", "minutes", "whole_day", "repair_tonight", "repair", "spans",
+                     "source", "deploying", "why")
+SPANS_SHOWN = 3
+STATUS_FILE = "status.json"   # the host watchdog's status: ``maintenance`` is true while a planned deploy runs
+IMPACT_ACT, IMPACT_INFO = "act", "info"
 
 
 def read_capture(data_dir: Path | None) -> dict | None:
@@ -188,21 +193,105 @@ def _repair(recovery: dict) -> tuple[bool, str]:
     return True, "Can be repaired tonight: the after-close run reads Kite's minutes for them into the archive."
 
 
-def capture_loss_of(body: dict) -> dict:
-    """The capture block of a LOSS check: which symbols, how many minutes, whether tonight's archive read repairs it."""
-    lost, whole, minutes = {}, [], 0
+def _spans(minutes) -> str:
+    """'10:01-10:03, 10:05' of a set of "HH:MM" minutes, at most SPANS_SHOWN runs (then 'and N more')."""
+    def at(m: str) -> int:
+        h, _, mm = m.partition(":")
+        return int(h) * 60 + int(mm)
+    try:
+        order = sorted({str(m) for m in minutes}, key=at)
+    except ValueError:
+        return ""
+    runs: list[list[str]] = []
+    for m in order:
+        if runs and at(m) == at(runs[-1][-1]) + 1:
+            runs[-1].append(m)
+        else:
+            runs.append([m])
+    shown = [r[0] if len(r) == 1 else f"{r[0]}-{r[-1]}" for r in runs[:SPANS_SHOWN]]
+    more = len(runs) - len(shown)
+    return ", ".join(shown) + (f" and {more} more" if more else "")
+
+
+def _source(body: dict, whole: list[str], lost: dict) -> str:
+    """T-3342: where the loss came from, from the check's own evidence (never a guess)."""
+    outage = sorted({m for cls in ("indices", "stocks") for m in ((body.get(cls) or {}).get("outage_minutes") or [])})
+    if outage:
+        return f"a stream outage: most names lost the same minutes ({_spans(outage)})"
+    if lost:
+        return "gaps in those names' own ticks; the stream itself kept running"
+    if whole:
+        return "the collector stored no minute of it that day"
+    return "the day's capture check against Kite's minute archive"
+
+
+def capture_loss_of(body: dict, deploying: bool = False) -> dict:
+    """The capture block of a LOSS check: which symbols, how many minutes (and which), the source, whether tonight's
+    archive read repairs it, and (T-3342) whether a planned deploy was running when it was raised."""
+    lost, gone_at, whole, minutes = {}, set(), [], 0
     for cls in ("indices", "stocks"):
         rows = body.get(cls) or {}
         for symbol, gone in (rows.get("lost") or {}).items():
             lost[str(symbol)] = len(gone or [])
+            gone_at |= {str(m) for m in gone or []}
         for symbol in rows.get("absent") or []:
             whole.append(str(symbol))
             minutes += int(rows.get("minutes_each") or 0)
     minutes += sum(lost.values())
     symbols = [*sorted(whole), *sorted(lost, key=lambda s: (-lost[s], s))]
     tonight, repair = _repair(body.get("recovery") or {})
-    return {"session": body["session"], "symbols": symbols, "symbol_count": len(symbols), "minutes": minutes,
-            "whole_day": sorted(whole), "repair_tonight": tonight, "repair": repair}
+    view = {"session": body["session"], "symbols": symbols, "symbol_count": len(symbols), "minutes": minutes,
+            "whole_day": sorted(whole), "repair_tonight": tonight, "repair": repair,
+            "spans": ", ".join(x for x in ("the whole session" if whole else "", _spans(gone_at)) if x),
+            "source": _source(body, whole, lost), "deploying": bool(deploying)}
+    return {**view, "why": capture_why(view)}
+
+
+def capture_why(view: dict) -> str:
+    """T-3342: the alert's one reason line: what was lost, which minutes, the source, the repair. Plain words; it also
+    reads a block stored before T-3342 (no spans / source)."""
+    symbols = list(view.get("symbols") or [])
+    who = _names(symbols) if symbols else "Some symbols"
+    n = int(view.get("minutes") or 0)
+    parts = [f"{_day_text(str(view.get('session') or ''))}: {who} lost {n} minute{'' if n == 1 else 's'}"
+             + (f" ({view['spans']})" if view.get("spans") else "")]
+    if view.get("source"):
+        parts.append(f"Source: {view['source']}")
+    if view.get("deploying"):
+        parts.append("Raised while a planned deploy was running")
+    if view.get("repair"):
+        parts.append(str(view["repair"]).rstrip("."))
+    return ". ".join(parts) + ". Nothing was restarted."
+
+
+def capture_impact(view: dict, at: datetime | None, schedule=None) -> str:
+    """T-3342: how urgent a capture loss is at ``at``: act only while the lost session is still trading (shared.session)
+    with real minutes lost and no planned deploy recorded; a past session's loss (the after-close check, read off-market
+    or the next day) or one raised during a planned deploy is info: nothing can be done about it now, and the repair
+    runs by itself after the close. An unverified calendar day fails closed (act: never hidden on a guess)."""
+    if view.get("deploying") or int(view.get("minutes") or 0) <= 0:
+        return IMPACT_INFO
+    if at is None:
+        return IMPACT_ACT
+    import shared.session
+    sched = schedule or shared.session.load()
+    current = shared.session.session_of(at, sched)
+    if current is None:
+        return IMPACT_ACT
+    if str(view.get("session") or "") != current.isoformat():
+        return IMPACT_INFO
+    return IMPACT_ACT if sched.in_continuous(at, "CM_CAS") else IMPACT_INFO
+
+
+def read_deploying(state_dir: Path | None) -> bool:
+    """True while the host watchdog's status says a planned deploy runs (its maintenance flag); unreadable: False."""
+    if state_dir is None:
+        return False
+    try:
+        body = json.loads((state_dir / STATUS_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    return isinstance(body, dict) and body.get("maintenance") is True
 
 
 def capture_title(view: dict) -> str:
@@ -213,9 +302,10 @@ def capture_title(view: dict) -> str:
     return f"Live data lost on {_day_text(view['session'])}: {who}, {minutes} in all{whole}. Nothing was restarted."
 
 
-def report_capture_in(conn, body: dict | None, now: datetime, bus=None) -> dict:
+def report_capture_in(conn, body: dict | None, now: datetime, bus=None, deploying: bool = False) -> dict:
     """One CAPTURE_LOSS alert per session with a real loss; its words follow the recovery (one report per recovery state);
-    an older session's alert, or one stored under an older kind, resolves."""
+    an older session's alert, or one stored under an older kind, resolves. ``deploying`` (T-3342): the watchdog's
+    maintenance flag at this pass, kept on the alert so the Desk bands it as info. Nothing here restarts anything."""
     out = {"fired": 0, "resolved": 0}
     if not body or not body.get("session"):
         return out
@@ -226,7 +316,7 @@ def report_capture_in(conn, body: dict | None, now: datetime, bus=None) -> dict:
     rows = [r for r in service.read(conn, open_only=True, now=now, limit=5000) if r.get("producer") == CAPTURE_CHECK]
     mine = next((r for r in rows if loss and r["subject"] == subject and r["kind"] == CAPTURE_LOSS), None)
     if loss:
-        view = capture_loss_of(body)
+        view = capture_loss_of(body, deploying)
         # the open alert's own firing day keeps its id: a later pass (the recovery moves overnight) restages it, never a second
         at = (parse_time(mine.get("first_fired_at")) if mine else None) or now
         fact = Fact(kind=CAPTURE_LOSS, subject=subject, severity=CAPTURE_SEVERITY, producer=CAPTURE_CHECK,
@@ -274,7 +364,7 @@ def report_from_watchdog(store, now: datetime, state_dir: Path | None = None) ->
             out = report_ops_in(conn, body, now, getattr(store, "change_bus", None))
             raw = os.getenv("MIA_BACKTEST_DATA_DIR", "").strip()
             out["capture"] = report_capture_in(conn, read_capture(Path(raw) if raw else None), now,
-                                               getattr(store, "change_bus", None))
+                                               getattr(store, "change_bus", None), read_deploying(state_dir))
         if out.get("fired") or out.get("resolved"):
             _log.info("service_alerts fired=%s restaged=%s resolved=%s", out["fired"], out["restaged"], out["resolved"])
         return out
