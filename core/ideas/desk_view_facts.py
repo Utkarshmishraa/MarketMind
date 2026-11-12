@@ -15,6 +15,7 @@ build's ``as_of``). Decision support only: nothing here approves, sizes or order
 """
 from __future__ import annotations
 
+import re
 from datetime import date, datetime
 from typing import Any
 
@@ -112,7 +113,8 @@ def in_play(item: dict) -> dict | None:
 def setting(item: dict, plain) -> dict | None:
     """Owner 12 Nov 2026 (the Desk's "Take this?" summary): NIFTY's regime and the scenario an options-lane alert was
     judged in, from the lane's own audit on the alert (option_lane.audit.build: ``regime.state``, ``scenario.name`` and
-    its maturity label, EXPERIMENTAL / SHADOW-VALIDATED, '' when approved). None for any other idea."""
+    its maturity label, EXPERIMENTAL / SHADOW-VALIDATED, '' when approved) and what it used (trace()). None for any other
+    idea."""
     from ideas.ideas.option_lane.record import PAYLOAD_KEY
     pay = item.get("payload") if isinstance(item.get("payload"), dict) else {}
     detail = pay.get("detail") if isinstance(pay.get("detail"), dict) else {}
@@ -128,7 +130,26 @@ def setting(item: dict, plain) -> dict | None:
     maturity = scenario.get("label") if "label" in scenario else (lane or {}).get("maturity")
     if out and maturity:
         out["maturity"] = plain(str(maturity).replace("-", " ").capitalize())
+    out.update(trace(audit))
     return out or None
+
+
+def _strategy_words(code: Any) -> str:
+    """A lane strategy id in plain words: OPTION_LANE -> 'option lane', OL-BASELINE-REGIME-ROUTER -> 'options lane
+    baseline regime router'."""
+    words = [w for w in re.split(r"[-_\s]+", str(code or "").strip().lower()) if w]
+    return " ".join("options lane" if w == "ol" else w for w in words)
+
+
+def trace(audit: dict) -> dict:
+    """MM-MVP-028 (T-3299): what an options-lane alert used, from its own audit: the strategy (plain words), the config
+    hash (already short: 12 hex, as option_lane.config_hash prints it) and the IST time of the quote it was judged on.
+    Only the keys the audit carries."""
+    quote = audit.get("quote") if isinstance(audit.get("quote"), dict) else {}
+    out = {"strategy_id": _strategy_words(audit.get("strategy_id")),
+           "config_hash": str(audit.get("config_hash") or ""),
+           "quote_at": _clock(quote.get("quote_at")) if quote.get("quote_at") else None}
+    return {k: v for k, v in out.items() if v}
 
 
 def extras(item: dict, group: str, ready: bool, as_of: Any, plain) -> dict:

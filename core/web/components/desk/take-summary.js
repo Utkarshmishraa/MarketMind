@@ -25,9 +25,17 @@ export function settingLine(row) {
   return s ? [s.regime, s.scenario, s.maturity].filter(Boolean).join(' · ') : '';
 }
 
+/** MM-MVP-028: "Used option lane · settings 225165d800cb · quote 09:42" from the served setting's trace; '' when none. */
+export function traceLine(row) {
+  const s = row?.setting && typeof row.setting === 'object' ? row.setting : null;
+  if (!s) return '';
+  const parts = [s.strategy_id, s.config_hash ? `settings ${s.config_hash}` : '', s.quote_at ? `quote ${s.quote_at}` : ''].filter(Boolean);
+  return parts.length ? `Used ${parts.join(' · ')}` : '';
+}
+
 /**
  * row: the Desk row; idea: the case read's idea (null while it loads); size: sizeView's {rows} (null when the idea has
- * no sizing). -> {answer, facts: [{key, label, value, tone}], why, warn, setting, experimental}
+ * no sizing). -> {answer, facts: [{key, label, value, tone}], why, warn, setting, trace, experimental}
  */
 export function takeSummary({row, idea = null, size = null}) {
   const decision = card(idea, 'decision');
@@ -45,10 +53,10 @@ export function takeSummary({row, idea = null, size = null}) {
   const chase = (decision?.notes || []).find(n => n && n.tone === 'act')?.text || '';
   const setting = settingLine(row);
   return {answer: takeAnswer(row), facts, why: decision?.verdict?.text || row?.why || '', warn: chase, setting,
-    experimental: Boolean(row?.setting?.maturity)};
+    trace: traceLine(row), experimental: Boolean(row?.setting?.maturity)};
 }
 
 /** Every word the summary draws (the screen-words test). */
 export function takeStrings(summary) {
-  return [summary.answer.word, ...summary.facts.flatMap(f => [f.label, f.value]), summary.why, summary.warn, summary.setting].filter(Boolean);
+  return [summary.answer.word, ...summary.facts.flatMap(f => [f.label, f.value]), summary.why, summary.warn, summary.setting, summary.trace].filter(Boolean);
 }
