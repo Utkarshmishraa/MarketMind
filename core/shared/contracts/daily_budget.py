@@ -136,7 +136,8 @@ def day_facts(legs: list[dict] | None, costs: dict | None, legs_reason: str | No
     {status, side, kind, name, realised_gross, charges (closed), partial_exit_charges, entry_charges, avg_entry,
     open_quantity, current_stop}. None = the Tracker could not be read (``legs_reason``). Unknown -> None + reason."""
     out: dict[str, Any] = {"label": DAY_FACTS_LABEL, "enforcement": "INFORMATION", "blocking": False,
-                           "realised_net": None, "open_risk": None, "used": None, "legs": [], "unavailable": {},
+                           "realised_net": None, "open_risk": None, "open_risk_at_least": None, "open_risk_unknown": [],
+                           "used": None, "legs": [], "unavailable": {},
                            "method": "review M1: open legs from the average entry to the current stop, all charges; "
                                      "a leg's locked profit is not counted as risk (each open leg clipped at 0)",
                            "slippage_basis": "options: option_charges.slippage_per_unit (measured friction table); "
@@ -147,6 +148,7 @@ def day_facts(legs: list[dict] | None, costs: dict | None, legs_reason: str | No
     # T-3357: realised problems (closed legs, partial exits) hide realised_net; an open leg's unknown risk at its stop
     # hides only open_risk / used, so the day's realised net stays known (live 12 Nov: realised_net None beside 2,332.98)
     realised, open_loss, open_risk, problems, risk_problems, stop_problems = 0.0, 0.0, 0.0, [], [], []
+    unknown_legs: list[str] = []
     for leg in legs:
         if not isinstance(leg, dict):
             continue
@@ -181,6 +183,7 @@ def day_facts(legs: list[dict] | None, costs: dict | None, legs_reason: str | No
         out["legs"].append(at)
         if at["pnl_at_stop"] is None:
             risk_problems.append(at["reason"])
+            unknown_legs.append(leg.get("name") or "an open leg")
         else:
             open_risk += max(0.0, -at["pnl_at_stop"])
         day_at = leg_at_stop(leg, costs) if since else at
@@ -190,6 +193,10 @@ def day_facts(legs: list[dict] | None, costs: dict | None, legs_reason: str | No
             open_loss += max(0.0, -day_at["pnl_at_stop"])
     if risk_problems:
         out["unavailable"]["open_risk"] = "; ".join(risk_problems[:3])
+        # committee review 13 Nov 2026 (action 2): never a blank: the legs whose loss is known add up to a floor,
+        # and the legs that cannot be measured are named beside it (the total is at least this, never this)
+        out["open_risk_at_least"] = round(open_risk, 2)
+        out["open_risk_unknown"] = unknown_legs
     else:
         out["open_risk"] = round(open_risk, 2)
     if problems:

@@ -16,6 +16,12 @@ describe('openRiskTotal (header: "3 open · ₹x at stops")', () => {
     expect(openRiskTotal({...riskDay, legs: [{name: 'NIFTY 24500 CE', current_stop: null}]})).toMatchObject({text: '1 open · risk not known', state: 'unavailable', tone: 'act'});
     expect(openRiskTotal({open_risk: null, legs: [{}], unavailable: {used: 'charges unknown on X'}})).toMatchObject({text: '1 open · risk not known', title: 'charges unknown on X'});
   });
+  it('is never blank: at least the measured legs, the unmeasured one named (committee review 13 Nov)', () => {
+    const v = openRiskTotal({open_risk: null, open_risk_at_least: 34280, open_risk_unknown: ['SENSEX 82600 CE'],
+      legs: [{name: 'SENSEX 82600 CE', current_stop: null}, {name: 'NIFTY JAN FUT', current_stop: 24800}], unavailable: {open_risk: 'no stop set on SENSEX 82600 CE'}});
+    expect(v).toMatchObject({text: '2 open · at least ₹34,280 at stops', state: 'partial', risk: 34280});
+    expect(v.title).toMatch(/not counted SENSEX 82600 CE/);
+  });
   it('separates no trades, loading, unreadable and private', () => {
     expect(openRiskTotal({open_risk: 0, legs: []})).toMatchObject({text: 'No open trades', state: 'none', open: 0});
     expect(openRiskTotal(null, {loading: true}).text).toBe('Open risk …');

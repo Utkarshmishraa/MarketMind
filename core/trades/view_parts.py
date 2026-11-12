@@ -151,7 +151,8 @@ def totals(positions: dict, closed: list[dict], account: str | None = None) -> d
     net = day.get("day_net") or {}
     mine = [r for r in closed if item_account(r) == account]
     open_pnls = [_num(i.get("pnl")) for i in positions.get("items") or []
-                 if str(i.get("status")).upper() == "OPEN" and item_account(i) == account]
+                 if str(i.get("status")).upper() == "OPEN" and item_account(i) == account
+                 and not i.get("expired")]   # committee review 13 Nov 2026: an expired leg is settled, booked, not open
     open_now = None if None in open_pnls else round(sum(open_pnls), 2)
     base = {"label": view.get("words") or "Today", "is_today": view.get("is_today", True), "open": open_now}
     if account == book_account().id:

@@ -27,6 +27,16 @@ export function openRiskTotal(riskDay, {loading = false, error = ''} = {}) {
   const count = `${open ?? '?'} open`;
   // a leg without a stop has no loss at its stop: the total is not known, whatever the server summed (T-885 rule)
   const noStop = (legs || []).find(l => l && 'current_stop' in l && num(l.current_stop) === null);
+  // committee review 13 Nov 2026 (action 2): never a blank. The server's floor (the legs it could measure) is shown as
+  // "at least", and the legs it could not measure are named; it is never shown as the whole total.
+  const floor = num(riskDay.open_risk_at_least);
+  if ((noStop || num(riskDay.open_risk) === null) && floor !== null) {
+    const unknown = (Array.isArray(riskDay.open_risk_unknown) ? riskDay.open_risk_unknown : []).filter(Boolean);
+    const named = unknown.length ? unknown.join(', ') : (noStop?.name || 'a trade');
+    const why = riskDay.unavailable?.open_risk;
+    return {text: `${count} · at least ${kpiMoney(floor)} at stops`, open, risk: floor, unknown, tone: 'act', state: 'partial', href,
+      title: `At least: not counted ${named}${why ? ` (${why})` : ''}. If every other open stop fills, from your entry, charges and slippage included`};
+  }
   if (noStop) {
     return {text: `${count} · risk not known`, title: `${noStop.name || 'a trade'} has no stop, so the loss if every stop fills is not known`,
       tone: 'act', state: 'unavailable', open, href};

@@ -38,7 +38,12 @@ export function roomToday(riskDay, {session = null} = {}) {
   const realised = num(d.realised_net), atRisk = num(d.open_risk);
   const closedDay = session === 'WEEKEND' || session === 'HOLIDAY';
   const lostText = session === 'OPEN' && realised !== null && realised < 0 ? `${sentenceMoney(-realised)} lost today` : null;
-  const riskText = atRisk !== null && atRisk > 0 ? `${sentenceMoney(atRisk)} at risk if the stop is hit` : null;
+  // committee review 13 Nov 2026 (action 2): an open risk the server could not total is "at least" its measured legs,
+  // with the legs it could not measure named, never blank
+  const floor = num(d.open_risk_at_least);
+  const unknown = (Array.isArray(d.open_risk_unknown) ? d.open_risk_unknown : []).filter(Boolean);
+  const riskText = atRisk !== null ? (atRisk > 0 ? `${sentenceMoney(atRisk)} at risk if the stop is hit` : null)
+    : floor !== null ? `at least ${sentenceMoney(floor)} at risk if the stops are hit${unknown.length ? ` (not counted: ${unknown.join(', ')})` : ''}` : null;
   let value = null, change = '', reason = '', tone = TONE[r.state];
   if (closedDay) {
     value = session === 'HOLIDAY' ? 'No session today (holiday)' : 'No session today';

@@ -94,6 +94,51 @@ def test_an_expired_contract_raises_no_stop_target_or_plan_exit_alarm(tracker, m
     assert checked == ["b1"] and timed == ["b1"]               # an unexpired leg is checked as before
 
 
+# ── committee review 13 Nov 2026, action 2: an expired leg is booked closed at its settlement; never a blank risk ──
+
+FUT_LEG = {"status": "OPEN", "name": "NIFTY JAN FUT", "side": "BUY", "kind": "FUTURE", "exchange": "NFO",
+           "tradingsymbol": "NIFTY26JANFUT", "product": "NRML", "realised_gross": 0.0, "partial_exit_charges": 0.0,
+           "entry_charges": 50.0, "avg_entry": 25000.0, "open_quantity": 75, "current_stop": 24800.0}
+
+
+def test_an_expired_leg_is_booked_closed_at_its_settlement_and_the_day_risk_is_a_number(tracker):
+    """Old code: the expired CE went to the day risk as an OPEN leg with no stop, so open_risk was None and it counted
+    as one of the open legs (the header's '7 open · risk not known')."""
+    from shared.contracts import daily_budget
+    now = _ist(12, 19, 30).astimezone(timezone.utc)
+    costs = tracker._costs()
+    expired = contract_expired(_b_leg(), now, PersonalConfig())
+    leg = tracker._risk_inputs(_b_leg(realised=0.0, unrealised=-921.0), costs, day_basis=True, today="2026-11-12",
+                               expired=expired)
+    assert leg["status"] == "CLOSED" and leg["settle_price"] == 0.05
+    assert leg["realised_gross"] == -921.0                       # (0.05 - 15.40) x 60, final
+    facts = daily_budget.day_facts([leg, FUT_LEG], costs)
+    assert facts["open_risk"] is not None and len(facts["legs"]) == 1   # only the future is open
+    # the day after its expiry it booked nothing new (it was booked on its own expiry day)
+    later = tracker._risk_inputs(_b_leg(), costs, day_basis=True, today="2026-11-13", expired=expired)
+    assert (later["status"], later["realised_gross"], later["charges"]) == ("CLOSED", 0.0, 0.0)
+    # not expired: the open leg it was
+    assert tracker._risk_inputs(_b_leg(), costs, day_basis=True, today="2026-11-12")["status"] == "OPEN"
+
+
+def test_an_unmeasurable_open_leg_leaves_an_at_least_risk_with_the_leg_named(tracker):
+    from shared.contracts import daily_budget
+    no_stop = {**FUT_LEG, "name": "SENSEX 82600 CE", "kind": "OPTION", "current_stop": None}
+    facts = daily_budget.day_facts([no_stop, FUT_LEG], tracker._costs())
+    assert facts["open_risk"] is None and facts["unavailable"]["open_risk"]          # never a false whole total
+    measured = daily_budget.day_facts([FUT_LEG], tracker._costs())["open_risk"]
+    assert facts["open_risk_at_least"] == measured and measured > 0
+    assert facts["open_risk_unknown"] == ["SENSEX 82600 CE"]
+
+
+def test_the_open_pnl_total_leaves_an_expired_leg_out():
+    expired = contract_expired(_b_leg(), _ist(12, 19, 30), PersonalConfig())
+    body = {"day": {"view": {"session": "2026-11-12"}}, "items": [
+        {**_b_leg(position_key=A_KEY), "expired": expired, "pnl": -921.0},
+        {**_b_leg(position_key=A_KEY, id="a2", expiry="2026-11-19"), "expired": None, "pnl": 500.0}]}
+    assert view_parts.totals(body, [])["today"]["open"] == 500.0         # old code: -421.0
+
+
 # ── 2. the analytics of account B ──
 
 def _fill(tid, side, qty, price, day, hour, symbol="SENSEX26N1282600CE", exchange="BFO"):
