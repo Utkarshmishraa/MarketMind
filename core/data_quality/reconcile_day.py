@@ -104,6 +104,23 @@ def expected_stocks_of(session: date) -> set[str]:
         return set()
 
 
+def insight_cache_dir() -> Path | None:
+    """The cached Kite instrument masters (market-data's INSIGHT_DATA_CACHE, mounted read-only in jobs), or None."""
+    from collector.service import INSIGHT_CACHE_ENV
+    env = os.getenv(INSIGHT_CACHE_ENV)
+    return Path(env) if env else None
+
+
+def split_equities(universe: set[str], insight_cache: Path | None) -> tuple[set[str], list[str]]:
+    """T-3347: (the F&O underlyings expected as stocks, those with no NSE equity row). An index root Kite lists among the
+    F&O names (NIFTYFPI, spot index "NIFTY FPI 150") is never streamed as a stock and Kite holds no stock minutes for it,
+    so it was 'missing the whole day' every session. The one rule is the collector's (collector.without_nse_equity); an
+    unreadable master drops nothing."""
+    from collector.collector import without_nse_equity
+    dropped = without_nse_equity(universe, insight_cache)
+    return set(universe) - dropped, sorted(dropped)
+
+
 def split_kite(kite: dict, indices: set[str]) -> tuple[dict, list[str]]:
     """(the archive's symbols the engine was asked for, the sector indices it never was: the archive's own list,
     shared.contracts.minute_universe.SECTOR_INDICES, less universe.indices)."""
@@ -149,7 +166,8 @@ def _day_text(session: date) -> str:
 
 
 def capture_check(session: date, kite: dict, store_root: Path, data_dir: Path, *, schedule=None,
-                  indices: set[str] | None = None, expected_stocks: set[str] | None = None) -> dict:
+                  indices: set[str] | None = None, expected_stocks: set[str] | None = None,
+                  insight_cache: Path | None = None) -> dict:
     """The day's capture, per class, in plain words. ``kite``: the archive's bars of the symbols the engine was asked for."""
     from collector.store import ParquetStore, safe_symbol
     store = ParquetStore(store_root)
@@ -167,8 +185,12 @@ def capture_check(session: date, kite: dict, store_root: Path, data_dir: Path, *
     by_safe = {safe_symbol(s): v for s, v in kite.items()}
     index_rows = _judged(sorted(indices), by_safe, read, session_grid(session, "INDEX", schedule) or grid)
     universe = expected_stocks_of(session) if expected_stocks is None else expected_stocks
+    universe, not_equity = split_equities(universe, insight_cache_dir() if insight_cache is None else insight_cache)
     stocks = sorted({s for s in kite if safe_symbol(s) not in indices} | set(universe))
     stock_rows = _judged(stocks, kite, read, grid)
+    stock_rows["not_equity"] = [s for s in not_equity if s not in set(stocks)]
+    if stock_rows["not_equity"]:
+        stock_rows["not_equity_why"] = "F&O names with no NSE equity (an index root): never streamed as a stock, not judged"
     listed, why = evening_stream_list.names_for(data_dir, session)
     listed = [s for s in listed if s not in set(stocks)]
     outage = set(stock_rows["outage_minutes"])
@@ -209,7 +231,8 @@ def capture_check(session: date, kite: dict, store_root: Path, data_dir: Path, *
 
 
 def run(session: date, history_dir: Path, store_root: Path, out_dir: Path, *, data_dir: Path | None = None,
-        indices: set[str] | None = None, schedule=None, expected_stocks: set[str] | None = None) -> dict:
+        indices: set[str] | None = None, schedule=None, expected_stocks: set[str] | None = None,
+        insight_cache: Path | None = None) -> dict:
     from collector.reconcile_sample import compare_bar_sets, summary
     all_kite = kite_bars(history_dir, session)
     asked_names = asked_indices() if indices is None else indices
@@ -223,7 +246,7 @@ def run(session: date, history_dir: Path, store_root: Path, out_dir: Path, *, da
     (out_dir / f"{session.isoformat()}.json").write_text(json.dumps(report, default=str), encoding="utf-8")
     if not problem:
         capture = capture_check(session, kite, store_root, Path(data_dir or DATA), schedule=schedule, indices=asked_names,
-                                expected_stocks=expected_stocks)
+                                expected_stocks=expected_stocks, insight_cache=insight_cache)
         (out_dir / f"capture-{session.isoformat()}.json").write_text(json.dumps(capture), encoding="utf-8")
         print(capture["plain"], flush=True)
     return {"session": session.isoformat(), **(summary(report) if not problem else {"status": "UNAVAILABLE",
