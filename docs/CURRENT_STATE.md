@@ -59,7 +59,7 @@
 
 - T-3299 (in progress): MVP program (owner 11 Nov): incident fixes + lost Desk/Trades info + MVP backlog MM-MVP-001..031 (scenario fr…
 
-**In-session checks pending** (14; open tickets whose notes say Monday or in session):
+**In-session checks pending** (13; open tickets whose notes say Monday or in session):
 
 - T-1350 (in review): Pending idea whose premium closes at/below its stop before entry stays alive and can re-arm (DRREDDY, PNBHOUS…
 - T-1830 (todo): Switch on MIA_KITE_GATEWAY_READS after a full-session shadow comparison; delete the direct reads and kite_gat…
@@ -73,7 +73,6 @@
 - T-3132 (in review): Independent audit: are cost and spread values and code correct, per primary sources, and has any code softene…
 - T-3188 (in review): Data lost in session is always backfilled: from Kite history, or the whole day refetched once connected
 - T-3204 (in review): Hold sector membership and per-stock futures OI, for the pullback read and alerts
-- T-3299 (in progress): MVP program (owner 11 Nov): incident fixes + lost Desk/Trades info + MVP backlog MM-MVP-001..031 (scenario fr…
 - T-568 (todo): Reduce equity-scan latency with a measured fast lane
 <!-- status:end -->
 
