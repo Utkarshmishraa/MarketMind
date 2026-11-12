@@ -26,14 +26,14 @@ history. MIA's **Development** page reads this file.
 
 **IN REVIEW audit 13 Oct 2026:** 8 evidence-complete tickets moved to `docs/board-archive/2026-10.md`; 51 remain open for documented partial scope, required live/session checks, incomplete acceptance tests, or owner/reviewer decisions. Evidence and dispositions: `docs/reviews/2026-10/review-closure-2026-10-13.md`.
 <!-- status:start -->
-**Status at a glance** — generated 12 Nov 2026 10:23 IST (after `667c18064`) by `python scripts/tasks.py`; do not edit by hand.
+**Status at a glance** — generated 12 Nov 2026 10:35 IST (after `4dbc15322`) by `python scripts/tasks.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
-| Claude | 16 | 73 | 7 | 97 | 1995 |
+| Claude | 16 | 73 | 7 | 97 | 1996 |
 | Codex |  | 1 |  | 1 | 393 |
 | User |  |  |  | 1 | 10 |
-| **All (2604)** | **16** | **74** | **7** | **99** | **2398** |
+| **All (2605)** | **16** | **74** | **7** | **99** | **2399** |
 
 **In Progress:** T-1023 (Claude), T-2439 (Claude), T-2273 (Claude), T-2784 (Claude), T-3004 (Claude), T-3065 (Claude), T-3071 (Claude), T-3094 (Claude), T-3166 (Claude), T-3178 (Claude), T-3190 (Claude), T-3193 (Claude), T-3202 (Claude), T-3206 (Claude), T-3212 (Claude), T-3299 (Claude)
 
@@ -1936,6 +1936,7 @@ history. MIA's **Development** page reads this file.
 | T-3332 | P2 Ops board DEGRADED 12 Nov morning: 26 client 5xx (candles/history 13, trades/personal/view 4), likely during web hotfix restarts | Claude | TODO | Confirm the 5xx all fall in restart windows (07:31, 07:46, 07:52, 09:21, 09:32, 09:40); if not, find cause. Test: log read. |
 | T-3333 | P2 Stock idea cards: 'previous day high/low' says levels not loaded (_prev filled for index targets only) | Claude | TODO | Found with T-3331. Test: ideas confirmation tests. |
 | T-3334 | P1 NIFTY future: Target 2+ not shown until T1 hit; futures risk 'not known' (owner 12 Nov live) | Claude | DONE; cause: extension targets made only after T1 (target_extension.extend), futures risk gross never shown; fix dc1871ad0 trades hotfix 10:23; live Chrome 10:25: NIFTY JAN FUT ladder T1 25,955 / T2 26,469 / T3 26,983 / T4 27,497 with rupees | Test: core/trades/tests/test_owner_12nov_planned_targets.py. Follow-up: web ladder label for planned rungs. |
+| T-3335 | P2 Trades in a range figures: text walls and dashes below 20 trades (owner 12 Nov) | Claude | DONE; live hotfixes 0e9de1033 (trades provisional_value) + 3112688b0 (web) 10:34; live Chrome 10:36: History tiles read 'Win rate 52% \| 33 won · 31 lost', expectancy +₹6,682.34, PF 5.51, no 'needs n' sentences | Tests: test_t3284_trades_performance.py, owner-12nov-trades-range-figures.test.jsx |
 | T-2479 | P2 · [perf] read today over budget | Claude | DONE | Auto-created by the host watchdog's dev perf capture: data read today 4067.0 ms against its budget 500.0 ms (in-app timing, over budget for 16 min, 30 Oct 22:26 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Recovered: within budget for 24 h (last over budget 31 Oct 03:00 IST); not closed automatically, the lead closes after a live check. Live 1 Nov ~11:00 IST, off-market (10 curl reads 20 s apart + 24 h slow list with start-up reads excluded): live 8-33 ms (median 12); within budget. The old over-budget readings were the 30 Oct browser stall behind /api/shell/stream and start-up windows. Session-time regressions are caught by the slow list. |
 | T-2480 | P2 · [perf] read watchlist over budget | Claude | DONE; not on the live weighted slow list, 24 h window read 7 Nov 03:08 IST covering the 6 Nov session | Auto-created by the host watchdog's dev perf capture: data read watchlist 3358 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 30 Oct 22:28 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Still over budget 31 Oct 01:29 IST: 3312 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). Still over budget 31 Oct 17:36 IST: 700 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). 1 Nov: live 9-18 ms; rare 900 ms spikes, cause not proven (positions read from trades or the instrument list); check in session. Recovered: within budget for 24 h (last over budget 31 Oct 17:36 IST); not closed automatically, the lead closes after a live check. Over budget again 04 Nov 12:58 IST: 780 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). Recovered: within budget for 24 h (last over budget 04 Nov 12:58 IST); not closed automatically, the lead closes after a live check. 5 Nov: merged duplicates T-2743 (desk watch read); fixes today: rows_at_once, kept answers, market-data chain/quote fixes; check the in-session p95 on 6 Nov |
 | T-2481 | P2 · [perf] read status over budget | Claude | DONE | Auto-created by the host watchdog's dev perf capture: data read status 3483 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 30 Oct 22:28 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Recovered: within budget for 24 h (last over budget 30 Oct 23:59 IST); not closed automatically, the lead closes after a live check. Live 1 Nov ~11:00 IST, off-market (10 curl reads 20 s apart + 24 h slow list with start-up reads excluded): live 19-28 ms; within budget. The old over-budget readings were the 30 Oct browser stall behind /api/shell/stream and start-up windows. Session-time regressions are caught by the slow list. |
@@ -4678,6 +4679,7 @@ Generated from the task database by `python scripts/tasks.py`; do not edit by ha
 | T-3332 | 2026-11-12 |  |  |  |
 | T-3333 | 2026-11-12 |  |  |  |
 | T-3334 | 2026-11-12 |  |  | 2026-11-12 |
+| T-3335 | 2026-11-12 |  |  | 2026-11-12 |
 | T-2479 | 2026-10-30 |  |  | 2026-11-01 |
 | T-2480 | 2026-10-30 |  |  | 2026-11-07 |
 | T-2481 | 2026-10-30 |  |  | 2026-11-01 |
