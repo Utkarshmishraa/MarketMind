@@ -11,6 +11,7 @@
 //   - this web server's machine role and read-only flag        GET /api/shell/machine (on start and on visibility)
 //   - the Ready, Kite and Data chips: the board's header facts   dataset shellHealth  GET /api/shell/health (T-1697, T-2509;
 //     T-2514: the Kite chip reads the server's kite item there, no Kite status read of its own)
+//   - T-3410: every Kite account's login, once a minute, owner machine only  GET /api/broker/kite/accounts
 // Read-only: every call is a GET. Nothing secret is kept.
 import {useEffect, useState} from 'react';
 import {getJson} from './get-json';
@@ -24,8 +25,12 @@ import {useMarketIndices} from '@/hooks/useMarketIndices';
 import {shellHealthOf} from './shell-health';
 import {BUILD_WATCH_MS} from './build-watch';
 import {publishShellSession} from './shell-session';
+import {getKiteAccounts} from './api-client';
+import {kiteItem} from './readiness';
 
 export const SHELL_POLL_MS = 15000;
+/** How often the header re-reads the Kite account list (a login lasts the day; System › Kite reads it on its own). */
+export const KITE_ACCOUNTS_MS = 60_000;
 // T-1399 (T-1394 section 2.1): the shell owns the ONE /api/market/indices poll of the app (the Market & status panel
 // reads it on every page; pages read the same cache entry): 15 s in session or pre-open, off-market the one cadence
 // rule's slow period (lib/poll-cadence; was its own session list and 60 s). Unknown session polls at the fast rate.
@@ -72,6 +77,11 @@ export function useShellStatus() {
   const todayQ = useDataset('sessionToday');
   const session = known(sessionQ, sessionOf);
   const indicesQuery = useMarketIndices(shellIndicesPollMs(session), true, {poll: true});
+  // T-3410 (owner 12 Nov 2026): every Kite account's login for the header's ONE Kite chip ("Kite A ✓ B ✓"); read on the
+  // owner's machine only (a dev PC never reads Kite; a viewer never sees accounts). Never a key or token.
+  const kiteAccountsOn = machineQuery.data?.access === 'owner' && kiteItem(operationsQuery.data?.header)?.state !== 'dev';
+  const kiteAccountsQuery = useQuery({queryKey: QUERY_KEYS.kiteAccounts, queryFn: getKiteAccounts, enabled: kiteAccountsOn, retry: false,
+    staleTime: KITE_ACCOUNTS_MS / 2, refetchInterval: kiteAccountsOn ? KITE_ACCOUNTS_MS : false});
   const [busy, setBusy] = useState(false);
   const client = useQueryClient();
 
@@ -110,6 +120,7 @@ export function useShellStatus() {
     at: sessionAt || null, indices: indicesQuery.data ?? null, indicesAt: indicesQuery.dataUpdatedAt || null,
     indicesError: indicesQuery.error ? (indicesQuery.error.message || 'unreadable') : '', indicesErrorAt: indicesQuery.errorUpdatedAt || null,
     context: contextQuery.data, machine: machineQuery.data,
+    kiteAccounts: kiteAccountsOn && !kiteAccountsQuery.isError ? kiteAccountsQuery.data ?? null : null,
     operations: operationsQuery.data, operationsPending: operationsQuery.isPending, operationsError: operationsQuery.isError,
     // T-2132: what the failed health read answered (the front door's 503 names a service that is not answering)
     operationsErrorInfo: operationsQuery.isError && operationsQuery.error

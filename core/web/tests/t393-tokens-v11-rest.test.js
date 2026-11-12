@@ -10,7 +10,7 @@ const sharedUi = read('../lib/ui-core/ui.css');
 for (const [module, selector] of [
   ['chart/LiveChart.module.css', 'why'],
   ['settings/Settings.module.css', 'why'],
-  ['shell/Shell.module.css', 'why'],
+  ['shell/Shell.module.css', 'chipBtn'],   // T-3410: the header's Kite chip and Status button (the old "?" is gone)
 ]) {
   describe(`${module} ${selector} target`, () => {
     const css = read(`../components/${module}`);

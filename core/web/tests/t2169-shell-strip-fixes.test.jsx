@@ -18,46 +18,30 @@ const rule = (src, selector) => {
   const m = src.match(new RegExp(`(?:^|[}\\n])\\s*${esc}\\s*\\{([^}]*)\\}`));
   return m ? m[1] : null;
 };
-/** The text of one @media block that starts with `head`. */
-const mediaBlock = (src, head) => {
-  const at = src.indexOf(head);
-  if (at < 0) return '';
-  let depth = 0;
-  for (let i = src.indexOf('{', at); i < src.length; i += 1) {
-    if (src[i] === '{') depth += 1;
-    else if (src[i] === '}' && --depth === 0) return src.slice(at, i + 1);
-  }
-  return '';
-};
 
-describe('T-2169 the status strip "?" is a small themed mark, not a painted button', () => {
+// T-3410 (owner 12 Nov 2026): the status "?" became the Status button, a chip with words ("2 to check"), never a white disc
+describe('T-2169 the status details open from a chip with words, never a painted disc', () => {
   const html = renderToStaticMarkup(<StatusChips status={null} now={NOW} risk={null} />);
   const button = html.match(/<button[^>]*data-control="status-why"[^>]*>(.*?)<\/button>/);
 
-  it('the button carries no ui-q face; the ? mark is an inner ui-q span', () => {
+  it('the button carries no ui-q face and says its state in words', () => {
     expect(button).not.toBeNull();
-    expect(button[0]).not.toMatch(/class="[^"]*\bui-q\b[^"]*"[^>]*data-control="status-why"/);
-    expect(button[1]).toMatch(/^<span class="ui-q" aria-hidden="true">\?<\/span>$/);
+    expect(button[0]).not.toMatch(/\bui-q\b/);
+    expect(button[1]).toMatch(/^(\d+ to check|All OK|…)$/);
   });
 
-  it('the button itself is never painted: no browser face, border or padding', () => {
-    const why = rule(SHELL_CSS, '.why');
-    expect(why).not.toBeNull();
-    expect(why).toMatch(/background:\s*none/);
-    expect(why).toMatch(/border:\s*0/);
-    expect(why).toMatch(/padding:\s*0/);
+  it('the button has no browser face: the plain chip look', () => {
+    expect(button[0]).toMatch(/class="[^"]*\bui-plain\b/);
+    expect(rule(SHELL_CSS, '.chipBtn')).toMatch(/background:\s*none/);
   });
 });
 
-describe('T-2169 no visible scrollbar under the narrow-screen menu, page tabs or index row', () => {
-  const narrow = mediaBlock(SHELL_CSS, '@media (max-width: 1279px)');
-
-  it('the page menu and the page tabs still swipe but draw no scrollbar', () => {
-    const nav = rule(narrow, '.nav');
-    expect(nav).toMatch(/overflow-x:\s*auto/);
-    expect(nav).toMatch(/scrollbar-width:\s*none/);
-    expect(rule(narrow, '.bar :global(.ui-tabs)')).toMatch(/scrollbar-width:\s*none/);
-    expect(rule(narrow, '.nav::-webkit-scrollbar, .bar :global(.ui-tabs)::-webkit-scrollbar')).toMatch(/display:\s*none/);
+describe('T-2169 no visible scrollbar under the page menu, page tabs or index row', () => {
+  it('the one row of pages and tabs swipes but draws no scrollbar (T-3410: every width)', () => {
+    const navs = rule(SHELL_CSS, '.navs');
+    expect(navs).toMatch(/overflow-x:\s*auto/);
+    expect(navs).toMatch(/scrollbar-width:\s*none/);
+    expect(rule(SHELL_CSS, '.navs::-webkit-scrollbar')).toMatch(/display:\s*none/);
   });
 
   it('no shell rule draws a thin scrollbar', () => {

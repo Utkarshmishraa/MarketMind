@@ -81,11 +81,4 @@ describe('T-2580 the strip shows short plain index names; the full name is the t
     expect(rows).toMatch(/<tr data-index="BANK NIFTY"[^>]*title="BANK NIFTY · [^"]*"><th scope="row" aria-label="BANK NIFTY">Bank Nifty<\/th>/);
     expect(rows).toMatch(/<tr data-index="India VIX"[^>]*title="India VIX · [^"]*"><th scope="row" aria-label="India VIX">VIX<\/th>/);
   });
-
-  it('the strip\'s own "?" is drawn on a phone only (off a phone the header ? menu\'s Learn mode opens the same details)', () => {
-    const css = readFileSync(new URL('../components/shell/Shell.module.css', import.meta.url), 'utf8');
-    expect(css).toMatch(/\n\.why \{[^}]*display: none;/);
-    const phone = css.slice(css.indexOf('@media (max-width: 599px)'));
-    expect(phone).toMatch(/\n {2}\.why \{ display: inline-grid; \}/);
-  });
 });

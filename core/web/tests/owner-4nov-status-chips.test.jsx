@@ -24,7 +24,9 @@ const ago = s => new Date(NOW - s * 1000).toISOString();
 const STATUS = {session: undefined, at: NOW, busy: false, reload: () => {}, machine: {access: 'owner'},
   operations: shellHealth({schema: 'mm.operations_board.v1', computed_at: ago(5),
     header: {readiness: servedReadiness({kite: {state: 'dev', level: 'info', words: 'Dev PC'}}), data: servedData({market_open: false, capture: 'DOWN'})}})};
-const CHIPS = ['phase', 'kite', 'data', 'ready', 'risk'];
+// T-3410 (owner 12 Nov 2026: "remove more from the header"): the row keeps Session and the one Kite chip; Data, Ready and
+// Open risk are in the Status button's details (drawn only while they are open)
+const CHIPS = ['phase', 'kite'];
 const count = (html, re) => (html.match(re) || []).length;
 const WEB = fileURLToPath(new URL('..', import.meta.url));
 
@@ -40,13 +42,15 @@ describe('the status chips: once, in the header next to the clock', () => {
       expect(count(html, new RegExp(`data-chip="${chip}"`, 'g'))).toBe(1);
       expect(header).toContain(`data-chip="${chip}"`);
     }
+    expect(html).not.toMatch(/data-chip="(data|ready|risk)"/);   // in the closed Status details, not the row
+    expect(count(html, /data-control="status-why"/g)).toBe(1);
     expect(count(html, /data-testid="status-chips"/g)).toBe(1);
     expect(header.indexOf('data-testid="status-chips"')).toBeLessThan(header.indexOf('data-chip="clock"'));
     expect(strip).toContain('data-testid="index-ticker"');
-    expect(strip).not.toMatch(/data-chip=|data-testid="market-status"|data-control="status-why"/);
-    // plain, compact words; the alert count is the bell only (no second "No alerts" chip)
+    expect(strip).not.toMatch(/data-chip=|data-testid="market-status"|data-control="status-why"|data-testid="shell-signs"/);
+    // plain, compact words; the alert count is the bell only (no second "No alerts" chip); capture down is one to check
     expect(header).toMatch(/data-chip="kite"[^>]*>Dev PC</);
-    expect(header).toContain('Prices closed · capture down');
+    expect(header).toMatch(/data-control="status-why"[^>]*data-look="[^"]*\bdata\b[^"]*"/);
     expect(html).not.toMatch(/data-chip="alerts"|>No alerts</);
     expect(count(html, /data-testid="alerts-button"/g)).toBe(1);
     vi.doUnmock('@/lib/use-shell-status');
@@ -60,7 +64,7 @@ describe('the status chips: once, in the header next to the clock', () => {
     expect(css).not.toMatch(/\.mktFixed|\.slotKite|\.slotData|\.alertsChip/);
   });
 
-  it('no page or component other than StatusChips draws a status chip of its own', () => {
+  it('no page or component other than StatusChips (and its Status details, MarketWhy) draws a status chip of its own', () => {
     const files = [];
     const walk = (dir) => readdirSync(dir).forEach((n) => {
       const p = path.join(dir, n);
@@ -69,6 +73,6 @@ describe('the status chips: once, in the header next to the clock', () => {
     ['app', 'components'].forEach((d) => walk(path.join(WEB, d)));
     const own = files.filter((f) => /data-chip="(phase|kite|data|ready|risk|alerts)"/.test(readFileSync(f, 'utf8')))
       .map((f) => path.relative(WEB, f).replace(/\\/g, '/'));
-    expect(own).toEqual(['components/shell/StatusChips.jsx']);
+    expect(own.sort()).toEqual(['components/shell/MarketWhy.jsx', 'components/shell/StatusChips.jsx']);
   });
 });
