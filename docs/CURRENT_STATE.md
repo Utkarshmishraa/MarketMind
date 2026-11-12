@@ -8,22 +8,22 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `a7ac8545` | 12 Nov 05:39 IST | rolled back after b15ac7c0 failed |
-| broker | `a7ac8545` | 12 Nov 05:39 IST | rolled back after b15ac7c0 failed |
+| ai | `2d15d754` | 12 Nov 05:47 IST | deploy/gate of 2d15d754, check passed |
+| broker | `2d15d754` | 12 Nov 05:47 IST | deploy/gate of 2d15d754, check passed |
 | collector | `a7ac8545` | 12 Nov 04:06 IST | deploy collector a7ac8545, check passed |
-| ideas | `a7ac8545` | 12 Nov 05:39 IST | rolled back after b15ac7c0 failed |
-| jobs | `a7ac8545` | 12 Nov 05:39 IST | rolled back after b15ac7c0 failed |
-| market-data | `a7ac8545` | 12 Nov 05:39 IST | rolled back after b15ac7c0 failed |
-| trades | `a7ac8545` | 12 Nov 05:39 IST | rolled back after b15ac7c0 failed |
-| web | `a7ac8545` | 12 Nov 05:39 IST | rolled back after b15ac7c0 failed |
+| ideas | `2d15d754` | 12 Nov 05:47 IST | deploy/gate of 2d15d754, check passed |
+| jobs | `2d15d754` | 12 Nov 05:47 IST | deploy/gate of 2d15d754, check passed |
+| market-data | `2d15d754` | 12 Nov 05:47 IST | deploy/gate of 2d15d754, check passed |
+| trades | `2d15d754` | 12 Nov 05:47 IST | deploy/gate of 2d15d754, check passed |
+| web | `2d15d754` | 12 Nov 05:47 IST | deploy/gate of 2d15d754, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 12 Nov 05:47 IST · `2d15d754` · deployed, check passed · T-3315, T-3317, T-3319
 - 12 Nov 05:39 IST · `a7ac8545` · rolled back to a7ac8545 after b15ac7c0 · every service at a7ac8545; no ticket names this commit
 - 12 Nov 05:20 IST · `b15ac7c0` · not deployed: the deploy stopped · every service at b15ac7c0; no ticket names this commit
 - 12 Nov 04:06 IST · `a7ac8545` · collector deployed, check passed · collector at a7ac8545; no ticket names this commit
 - 12 Nov 04:06 IST · `a7ac8545` · deployed, check passed · T-2995, T-3061, T-3173, T-3203, T-3237, T-3239, T-3255, T-3257, T-3263, T-3313, T-3314, T-3316
-- 12 Nov 02:43 IST · `de944311` · collector deployed, check passed · collector at de944311; no ticket names this commit
 <!-- status:live:end -->
 
 **Open P0/P1 tickets** (129):
