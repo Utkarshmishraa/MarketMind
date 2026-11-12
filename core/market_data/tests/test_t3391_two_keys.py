@@ -187,9 +187,10 @@ def test_review_a_429_rests_the_key_and_fails_labelled_never_moves(keys, monkeyp
     assert resting.value.status == "RATE_LIMITED" and kite.seen == ["tokM"] and slept == []
     rest = ("quote", "second")
     client._cool_until[rest] = time.monotonic() - 1                         # the rest is over: the key is asked again
-    with pytest.raises(KiteError):
+    asked = time.monotonic()
+    with pytest.raises(KiteError) as second:
         read(client, "/quote")                                              # a second 429, no Retry-After: 1 s rest
-    assert 0 < client._cool_until[rest] - time.monotonic() <= kite_mod.RATE_LIMIT_COOL_S
+    assert second.value.retry_after == kite_mod.RATE_LIMIT_COOL_S and client._cool_until[rest] >= asked + 1.0
     client._cool_until[rest] = time.monotonic() + 0.5
     assert read(client, "/quote") == {"ok": True}                           # waits the short rest, on the same key
     assert len(slept) == 1 and 0 < slept[0] <= 0.5 and kite.seen == ["tokM", "tokM", "tokM"]
