@@ -34,6 +34,17 @@ def risk(item: dict) -> dict:
     if _num(r.get("stop")) is None:
         return {"state": "no_stop", "value": None, "text": "No stop", "r_now": r_now}
     value = _num(r.get("risk_at_stop"))
+    gross = _num(r.get("gross_at_stop"))
+    if value is None and gross is not None:
+        # owner 12 Nov 2026 (NIFTY JAN FUT "Risk not known ... modelled for options only"): the charges are not modelled
+        # for this leg, but side x (stop - average entry) x quantity is known: shown, named before charges (value stays
+        # None, so no figure reads as the after-charges risk)
+        help_ = "; ".join(x for x in ("side x (stop - average entry) x quantity, before charges", r.get("reason")) if x)
+        if gross >= 0:
+            return {"state": "keeps", "value": None, "text": f"Stop keeps {_money(gross)} before charges",
+                    "help": help_, "r_now": r_now}
+        return {"state": "at_risk", "value": None, "text": f"{_money(gross)} to stop before charges", "help": help_,
+                "r_now": r_now}
     if value is None:
         return {"state": "unknown", "value": None, "text": "Risk not known",
                 "help": r.get("reason") or r.get("text") or "The tracker did not send the risk at the stop.", "r_now": r_now}
@@ -104,6 +115,14 @@ def targets(item: dict) -> list[dict]:
             continue
         hit = hits.get(n) or hits.get(str(n)) if isinstance(hits, dict) else None
         out.append({"n": n, "price": price, "hit_at": (hit or {}).get("at") if isinstance(hit, dict) else None})
+    # owner 12 Nov 2026 ("Nifty fut targets are not available"): the targets the rule's extension will add after the
+    # last one is reached (trades.target_extension.planned), shown from the start and labelled planned
+    plan = levels.get("planned") if isinstance(levels.get("planned"), dict) else {}
+    start = plan.get("from_n") if isinstance(plan.get("from_n"), int) else len(out) + 1
+    for n, value in enumerate(plan.get("targets") or [], start=start):
+        price = _num(value)
+        if price is not None and not any(t["n"] == n for t in out):
+            out.append({"n": n, "price": price, "hit_at": None, "planned": True, "label": plan.get("label")})
     return out
 
 
