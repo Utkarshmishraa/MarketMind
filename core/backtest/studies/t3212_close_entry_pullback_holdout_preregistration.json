@@ -1,7 +1,7 @@
 {
   "id": "T-3212 one pre-registered holdout read: F&O stock calls on volume 3x + closed day and week trend up + pullback to the daily EMA 20, facts read at 15:15 and entered before the close",
   "written": "2026-11-12 03:55 IST, BEFORE any 15:15-entry figure (development or holdout) of this rule existed and before any holdout outcome of it was read. The rule and its development figures at the next open come from T-3191 (local-data/reviews/2026-11-07-momentum-continuation.txt, 'WHAT I WOULD PRE-REGISTER FOR THE HOLDOUT')",
-  "owner_approval": "PENDING. The board row says 'owner to approve spending the read'. No read happens until the owner's approval is quoted here with its date",
+  "owner_approval": "owner, 12 Nov 2026 06:58 IST: 'One time... If u want do it now', for this one read of this one line, after the development step passes",
   "label": "RESEARCH ONLY, paper, not advice. MODELLED option premium (Black-Scholes at the engine's IV), an UPPER BOUND (backtest.model_bound). Nothing changes a live rule, card or setting; no Kite call",
   "hypothesis": "On F&O stocks, a call bought just before the close on a day where volume is 3x its 20-day average, the closed day and week trends are both up, and the day candle pulled back to the daily EMA 20 and closed back above it, held to the close of the 3rd session after the signal, earns more than the same stocks on the same days and pays after costs and the model's known overstatement. Reason for the close entry: T-3191 found the stocks' gain sits overnight (close to next open +0.09 %, next open to close -0.11 % a session), and the next-open entry gave that up",
   "rule": {
