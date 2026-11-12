@@ -1,6 +1,7 @@
 """R-089 / T-314: GET /api/ideas/market-context condenses the Insight analytics, information only."""
 from __future__ import annotations
 
+import asyncio
 import copy
 from datetime import datetime, timezone
 
@@ -388,7 +389,8 @@ def test_slow_insight_falls_back_to_last_good_value_with_its_age():
     assert good["available"] is True
 
     mode["down"] = True
-    fallback = client(svc).get("/api/ideas/market-context?symbol=NIFTY").json()
+    # T-3246: the route now serves a held answer without waiting; the blocking refetch is the service's wait read
+    fallback = asyncio.run(svc.get("NIFTY"))
 
     assert fallback["available"] is True
     assert fallback["pcr"] == good["pcr"]
@@ -442,7 +444,7 @@ def test_t836_stale_says_why_and_names_the_failed_refresh():
     assert good["available"] is True and (good["stale_reason"] is None) == (good["stale"] is False)
     mode["down"] = True
     cfg["stale_after_seconds"] = -1   # the last good answer is now past the limit
-    old = client(svc).get("/api/ideas/market-context?symbol=NIFTY").json()
+    old = asyncio.run(svc.get("NIFTY"))   # T-3246: the service's wait read (the route serves a held answer at once)
     assert old["cached"] is True and old["stale"] is True
     assert "s old (limit -1 s)" in old["stale_reason"]
     assert "last refresh failed: " in old["stale_reason"] and old["refresh_failed"]
