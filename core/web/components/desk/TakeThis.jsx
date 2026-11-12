@@ -20,6 +20,7 @@ export function TakeView({summary}) {
     {s.warn ? <p className={styles.warn} role="status" data-testid="take-warn">{s.warn}</p> : null}
     {s.why ? <p className={styles.why} data-testid="take-why">{s.why}</p> : null}
     {s.setting ? <p className={styles.dim} data-testid="take-setting">{s.setting}</p> : null}
+    {s.trace ? <p className={styles.dim} data-testid="take-trace">{s.trace}</p> : null}
     <p className={styles.dim}>You pick the size and place the order in Kite; the app never does.</p>
   </section>;
 }
