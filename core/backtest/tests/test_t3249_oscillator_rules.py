@@ -324,7 +324,9 @@ def test_the_night_reports_every_market_type_cell_with_its_tier(tmp_path):
     assert {(c["side"], c["market_type"]) for c in cells} == {(s, k) for s in ("long", "short") for k in ("TREND_UP", "RANGE", "TREND_DOWN")}
     assert all(c["timeframe"] == "day" and c["rule"] == "XO_EMA_9_21_STOCKS" and c["tier"] in rr.TIERS for c in cells)
     assert sum(c["n"] or 0 for c in cells) > 0 and all("win_pct" in c and "mean_net_pct" in c and "t" in c for c in cells if c["n"])
-    assert body["tries_counted"] == 6 * 3 + 6                      # every cell x reading on development, every cell's primary forward
+    from backtest import trial_ledger
+    studies = trial_ledger.one_try_count(runtime=None)["parts"]["studies"]   # T-3363: every recorded search counts too
+    assert body["tries_counted"] == studies + 6 * 3 + 6            # every cell x reading on development, every cell's primary forward
     assert "Holm" in body["market_cells_basis"] and str(body["tries_counted"]) in body["market_cells_basis"]
     assert "NOT CERTIFIED" in body["market_cells_basis"]
     view = rr.view(tmp_path / "root")
