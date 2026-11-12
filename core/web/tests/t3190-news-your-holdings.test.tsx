@@ -9,6 +9,7 @@ import {holdingLines, holdingsAbout, indexNames, moveFacts, NO_STORY_LINE, posit
 import {newsKpis} from '../components/ai/news/news-screens';
 import {newsQuery} from '../hooks/useNews';
 import {DAYS_IN_CARD, recordedDaysCard} from '../components/backtesting/BacktestTestDayRuns.jsx';
+import {istDateWeekday} from '../lib/ist-format';
 import type {StoryView} from '../components/ai/news/model';
 
 const story = (key: string, title: string, symbols: string[] = [], at = '2026-11-06T10:00:00+05:30') =>
@@ -142,8 +143,10 @@ describe('Backtest, Test a day: the Recorded days list', () => {
   it('keeps the first days on the card and the others under "more", every day reachable', () => {
     const card = recordedDaysCard(many, 'TEST');
     const face = render(card.body as React.ReactElement), more = render(card.full as React.ReactElement);
-    for (const row of many.slice(0, DAYS_IN_CARD)) { expect(face).toContain(row.session); expect(more).not.toContain(row.session); }
-    for (const row of many.slice(DAYS_IN_CARD)) { expect(more).toContain(row.session); expect(face).not.toContain(row.session); }
+    // T-3404: a day reads as "Thu 1 Oct" (the one IST formatter), not 2026-10-01
+    const shown = (row: {session: string}) => istDateWeekday(row.session);
+    for (const row of many.slice(0, DAYS_IN_CARD)) { expect(face).toContain(shown(row)); expect(more).not.toContain(shown(row)); expect(face).not.toContain(row.session); }
+    for (const row of many.slice(DAYS_IN_CARD)) { expect(more).toContain(shown(row)); expect(face).not.toContain(shown(row)); }
     expect(card.count).toBe(many.length);
   });
 

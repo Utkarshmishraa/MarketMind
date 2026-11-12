@@ -5,14 +5,17 @@
 // words the result (backtest.setup_view), so the verdict here is never decided by the page. Research only: this tab
 // never changes an alert, and nothing here approves, sizes or places a trade.
 // T-3125: ?card=<id> opens with a named setup's settings (Backtest > My strategies); T-3129: an idea of a run opens its saved chart.
+// T-3404 (owner 12 Nov 2026: "consolidate similar details into one"): these cards are part of Backtest › Test (./TestTab),
+// beside Test a day; the named setups are one card (./NamedSetups).
 import {useEffect, useRef, useState} from 'react';
 import {useQuery, useQueryClient} from '@tanstack/react-query';
-import {Chip, PageLayout} from '@/components/ui';
+import {Chip} from '@/components/ui';
 import {getJson} from '@/lib/get-json';
+import {istDateTime} from '@/lib/ist-format';
 import {deskApi} from '@/lib/desk-shared';
 import {STATE_WORDS, clone, compareChoices, countText, figureText, getAt, heldWords, inUse, isOpen, lineFacts, loosePlaces, numberOf,
   problemFor, rText, rangeText, readAnswer, rupeeText, setAt, toneOf} from './setup-test';
-import {useNamedSetupCards} from './NamedSetups';
+import {useNamedSetupCard} from './NamedSetups';
 import IdeaChart from './IdeaChart';
 import own from './SetupTest.module.css';
 
@@ -77,7 +80,7 @@ export function resultCards(view, onChart = null) {
   const tries = view.tries || {};
   const without = view.robust || {};
   return [
-    {id: 'answer', title: 'Result', urgency: 'watch', chip: <Chip tone="dec">RESEARCH</Chip>, body: <section data-testid="setup-answer">
+    {id: 'answer', title: 'Result', urgency: 'watch', chip: <Chip tone="dec">Research</Chip>, body: <section data-testid="setup-answer">
       <p className={own.top} data-testid="setup-top-line">{view.top_line}</p>
       <p className={own.strong} data-testid="setup-verdict">{view.verdict?.word}</p>
       <p className={own.say}>{view.verdict?.why}</p>
@@ -135,14 +138,17 @@ export function compareCard(body) {
 }
 
 export function runRow(run, onOpen) {
-  const when = run.requested_at ? String(run.requested_at).slice(0, 16).replace('T', ' ') : '';
+  const when = run.requested_at ? istDateTime(run.requested_at) : '';
   return <li key={run.run_id}><span className={own.head}><span>{run.name || `${run.from} to ${run.to}`}</span><span data-state={run.state}>{STATE_WORDS[run.state] || run.state}</span></span>
     <span className={own.sub}>{when}{run.top_line ? `. ${run.top_line}` : ''}{run.verdict ? `. ${run.verdict}` : ''}{run.error ? `. ${run.error}` : ''} </span>
     {run.state === 'DONE' && onOpen ? <button type="button" className={own.pick} onClick={() => onOpen(run.run_id)}>Open</button> : null}</li>;
 }
 
-export default function SetupTest({card = null, top = null}) {
-  const namedCards = useNamedSetupCards();   // T-3125: the named setups, each with a way to rerun it here (moved from My strategies, T-3273)
+export const SETUP_HELP = 'Change any parameter of an alert setup and rerun it on recorded ideas. Research only: your live alerts stay as they are.';
+
+/** The Test a setup cards (your setup, run it, its result, past runs, compare, the named setups), for ./TestTab. */
+export function useSetupTestCards(card = null) {
+  const namedCard = useNamedSetupCard();   // T-3125: the named setups, each with a way to rerun it here (T-3404: one card)
   const client = useQueryClient();
   const form = useQuery({queryKey: ['setup-test-form'], retry: false, refetchOnWindowFocus: false, queryFn: () => getJson(`${deskApi()}/setup-test/form`)});
   const setups = useQuery({queryKey: ['setup-test-setups'], retry: false, refetchOnWindowFocus: false, queryFn: () => getJson(`${deskApi()}/setup-test/setups`)});
@@ -179,8 +185,7 @@ export default function SetupTest({card = null, top = null}) {
     queryFn: () => getJson(`${deskApi()}/setup-test/compare?a=${encodeURIComponent(pair.a)}&b=${encodeURIComponent(pair.b)}`, LONG_READ)});
 
   if (form.error) {
-    return <main className={own.screen} data-page="backtest-setup-test"><h1 className="ui-sr">Backtest · Test a setup</h1>
-      <PageLayout label="Backtest · Test a setup" top={top} cards={[{id: 'refused', title: 'Test a setup', urgency: 'info', body: <p className={own.say} role="status" data-testid="setup-refused">{form.error.message}</p>}]} /></main>;
+    return [{id: 'setup', title: 'Test a setup', urgency: 'info', help: SETUP_HELP, body: <p className={own.say} role="status" data-testid="setup-refused">{form.error.message}</p>}, namedCard];
   }
   const dateFrom = dates.from ?? body?.date_from ?? '';
   const dateTo = dates.to ?? body?.date_to ?? '';
@@ -213,7 +218,7 @@ export default function SetupTest({card = null, top = null}) {
   const loose = loosePlaces(problems, body?.groups);
 
   const cards = [
-    {id: 'setup', title: 'Your setup', urgency: 'info', chip: <Chip tone="dec">RESEARCH</Chip>, body: !config ? <p className={own.say} role="status">Loading…</p> : <section aria-label="Your setup" data-testid="setup-form">
+    {id: 'setup', title: 'Your setup', urgency: 'info', help: SETUP_HELP, chip: <Chip tone="dec">Research</Chip>, body: !config ? <p className={own.say} role="status">Loading…</p> : <section aria-label="Your setup" data-testid="setup-form">
       <p className={own.strong} data-testid="setup-no-change">{body.does_not_change_alerts}</p>
       <p className={own.say}>{body.starting_values}</p>
       <div className={own.row}>
@@ -226,7 +231,7 @@ export default function SetupTest({card = null, top = null}) {
       </div>
       <Groups groups={body.groups} config={config} problems={problems} onChange={change} />
     </section>},
-    {id: 'run', title: 'Run it', urgency: 'info', body: !config ? null : <section aria-label="Run this setup">
+    {id: 'setup-run', title: 'Run it', urgency: 'info', body: !config ? null : <section aria-label="Run this setup">
       <div className={own.row}>
         <label>From <input type="date" aria-label="From date" min={body.earliest} value={dateFrom} onChange={e => setDates({...dates, from: e.target.value})} /></label>
         <label>To <input type="date" aria-label="To date" min={body.earliest} value={dateTo} onChange={e => setDates({...dates, to: e.target.value})} /></label>
@@ -245,17 +250,14 @@ export default function SetupTest({card = null, top = null}) {
       body: <IdeaChart run={chartOf.run} idea={chartOf.idea} />}] : []),
     ...(result.data ? resultCards(result.data, idea => setChartOf({run: shown, idea})) : []),
     ...(result.error ? [{id: 'result-error', title: 'Result', urgency: 'info', body: <p className={own.say} role="status">{result.error.message}</p>}] : []),
-    {id: 'runs', title: 'Past runs', urgency: 'info', count: list.length, body: <>
-      {list.length ? <ul className={own.list} data-testid="setup-runs">{list.map(item => runRow(item, setOpened))}</ul> : <p className={own.say}>No run yet.</p>}
+    {id: 'setup-runs', title: 'Past runs', urgency: 'info', count: list.length, body: <>
+      {list.length ? <ul className={own.list} data-testid="setup-runs">{list.map(item => runRow(item, setOpened))}</ul> : <p className={own.say}>No run yet: a setup you run here is listed with its result, newest first.</p>}
       {runs.error ? <p className={own.bad} role="status">{runs.error.message}</p> : null}</>},
-    {id: 'compare', title: 'Compare two runs', urgency: 'info', body: finished.length < 2 ? <p className={own.say}>Needs two finished runs.</p> : <>
+    {id: 'setup-compare', title: 'Compare two runs', urgency: 'info', body: finished.length < 2 ? <p className={own.say}>Needs two finished runs: after your second run, pick any two here to see what changed.</p> : <>
       <div className={own.row}>{['a', 'b'].map((side, i) => <label key={side}>{i ? 'Second' : 'First'} <select aria-label={i ? 'Second run' : 'First run'} value={pair[side]} onChange={e => setPair({...pair, [side]: e.target.value})}>
-        <option value="">Pick a run</option>{finished.map(item => <option key={item.run_id} value={item.run_id}>{item.name || `${item.from} to ${item.to}`} · {String(item.requested_at).slice(0, 16).replace('T', ' ')}</option>)}</select></label>)}</div>
+        <option value="">Pick a run</option>{finished.map(item => <option key={item.run_id} value={item.run_id}>{item.name || `${item.from} to ${item.to}`} · {istDateTime(item.requested_at)}</option>)}</select></label>)}</div>
       {compared.error ? <p className={own.bad} role="status">{compared.error.message}</p> : null}
       {comparing && compared.data ? compareCard(compared.data) : null}</>},
   ];
-  return <main className={own.screen} data-page="backtest-setup-test">
-    <h1 className="ui-sr">Backtest · Test a setup</h1>
-    <PageLayout label="Backtest · Test a setup" top={top} cards={[...cards, ...namedCards]} />
-  </main>;
+  return [...cards, namedCard];
 }

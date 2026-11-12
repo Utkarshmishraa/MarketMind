@@ -23,7 +23,7 @@ export function RunHeader({view, error}) {
   </div>;
 }
 
-/** The header line alone (the Test a day and Test a setup tabs: their own reads, plus this small one). */
+/** The header line alone (the Test page: its cards make their own reads, plus this small one). */
 export function HeaderOnly() {
   const q = useBacktestView('run');
   return <RunHeader view={q.data} error={q.error?.message} />;

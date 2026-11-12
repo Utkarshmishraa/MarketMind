@@ -238,6 +238,12 @@ export const PHRASES = [
   [new RegExp(String.raw`\bcache ${HASH} vs live ${HASH};\s*`, 'g'), ''],
   [new RegExp(String.raw`\bcache ${HASH} vs live ${HASH}\b`, 'g'), STALE_RESULTS],
   [new RegExp(String.raw`\bprevious build ${HASH}\b`, 'g'), 'the last backtest before the change'],
+  // T-3404 (owner 12 Nov 2026, Backtest pages): a config-version mismatch's two hashes and a ticket id inside a served
+  // sentence ("beats random sessions (T-3237, p 0.005)") are not words for a trader; "N trigger(s)" is counted in words
+  [new RegExp(String.raw`\s*\(${HASH} vs ${HASH}\)`, 'g'), ''],
+  [/\s*\([TD]-\d{3,}(?:,\s*[TD]-\d{3,})*\)/g, ''],
+  [/\b[TD]-\d{3,}(?:\.[A-Z0-9]+)?,\s*/g, ''],
+  [/\b(\d[\d,]*)((?: [a-z-]+){0,3}?) ([a-z]+)\(s\)/g, (m, n, between, w) => `${n}${between} ${n === '1' ? w : `${w}s`}`],
 ];
 const HASH_PHRASE_SOURCE = String.raw`\bcache ${HASH} vs live ${HASH}\b|\bprevious build ${HASH}\b`;
 

@@ -184,9 +184,8 @@ describe('the last certification run (T-3273: a section of the Backtest Details 
 });
 
 describe('every Backtest tab loads on the one layout', () => {
-  it('T-3273: Families, My strategies, Research rules, Test a day, Test a setup and the Details drawer modules load', async () => {
-    for (const load of [() => import('../components/backtesting/FamiliesTab'), () => import('../components/backtesting/MyStrategiesTab'),
-      () => import('../components/backtesting/ResearchRulesTab'), () => import('../components/backtesting/BacktestTestDayRuns'),
-      () => import('../components/backtesting/SetupTest'), () => import('../components/backtesting/DetailsDrawer')]) expect(typeof (await load()).default).toBe('function');
+  it('T-3404: the Results and Test pages and the Details drawer modules load', async () => {
+    for (const load of [() => import('../components/backtesting/ResultsTab'), () => import('../components/backtesting/TestTab'),
+      () => import('../components/backtesting/DetailsDrawer')]) expect(typeof (await load()).default).toBe('function');
   });
 });

@@ -995,7 +995,7 @@
   },
   {
    "page": "Backtest test a day",
-   "path": "/backtesting?tab=test-day",
+   "path": "/backtesting?tab=test",
    "mock": "board",
    "items": [
     {

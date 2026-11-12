@@ -42,14 +42,19 @@ export function edgeRows(rows) {
   }).sort((a, b) => Number(b.wins) - Number(a.wins));
 }
 
-/** The options-lane scenarios not approved yet (experimental, shadow-validated), each with its switch. */
+/** The options-lane scenarios not approved yet (experimental, shadow-validated), one row per maturity (T-3404: ten
+ *  "Scenario X · Experimental · off" rows said one thing ten times); every scenario and its switch is in the row's sentence. */
 export function experimentalRows(strategies) {
   const mt = strategies?.maturity;
   if (!mt || mt.status !== 'ok') return [];
-  return (mt.groups || []).filter(g => /experimental|shadow/i.test(String(g.maturity || '')))
-    .flatMap(g => (g.scenarios || []).map(s => ({key: `exp-${s.id}`, testId: 'winning-experimental', label: `Scenario ${s.id}`,
-      value: `${String(g.maturity).charAt(0).toUpperCase()}${String(g.maturity).slice(1).toLowerCase()}${s.enabled ? ' · on' : ' · off'}`,
-      level: 'watch', sentence: `Scenario ${s.id} is ${String(g.maturity).toLowerCase()}: its alerts carry that word. Not approved for live money yet.`})));
+  return (mt.groups || []).filter(g => /experimental|shadow/i.test(String(g.maturity || '')) && (g.scenarios || []).length).map(g => {
+    const list = g.scenarios, word = String(g.maturity).toLowerCase(), Word = `${word.charAt(0).toUpperCase()}${word.slice(1)}`;
+    const on = list.filter(s => s.enabled).length;
+    const one = list.length === 1;
+    return {key: `exp-${word}`, testId: 'winning-experimental', label: one ? `Scenario ${list[0].id}` : `${list.length} ${word} scenarios`,
+      value: one ? `${Word} · ${on ? 'on' : 'off'}` : `${Word} · ${on === list.length ? 'all on' : on ? `${on} on` : 'all off'}`, level: 'watch',
+      sentence: `${list.map(s => `Scenario ${s.id} ${s.enabled ? 'on' : 'off'}`).join(', ')}: ${word}, so their alerts carry that word. Not approved for live money yet.`};
+  });
 }
 
 /** The card's rows and its one-word chip. `strategiesFailed`: the System › Strategies read did not answer (its reason). */

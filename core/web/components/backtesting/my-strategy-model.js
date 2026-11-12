@@ -1,7 +1,7 @@
 // T-3242 (owner 8 Nov 2026: "far too much text", "move the approved and live ones to the top and keep the priority"): the
 // Backtest > My strategies cards' order and short face, pure. Every figure arrives from GET /api/ideas/backtest/view/my-strategies
 // (the setups and the stored day); this only orders and words them. The long sentences stay reachable behind each card's Details.
-import {sentenceMoney, signedNumber} from '@/lib/ui-core/money.js';
+import {fixed, sentenceMoney, signedNumber} from '@/lib/ui-core/money.js';
 
 const GRADE_RANK = Object.freeze({PROVEN: 0, 'SMALL EDGE': 1, 'NO EDGE': 2});
 export const GRADE_BADGE = Object.freeze({PROVEN: {word: 'Proven', tone: 'ok'}, 'SMALL EDGE': {word: 'Small edge', tone: 'dec'}, 'NO EDGE': {word: 'No edge yet', tone: 'act'}});
@@ -41,11 +41,14 @@ export function strategyWarnings(s) {
   return out;
 }
 
-/** T-3205: the server's tilt by market type in a few words ("up holds up · sideways not clear · down loses"), or null. A label
+// T-3404: one word per market type on a table row ("up holds · sideways unclear · down loses"); the server's words in Details
+const TILT_SHORT = Object.freeze({'holds up': 'holds', 'not clear': 'unclear'});
+
+/** T-3205: the server's tilt by market type in a few words ("up holds · sideways unclear · down loses"), or null. A label
  *  (UNCALIBRATED), never a gate; the full line with its numbers is in Details. */
 export function marketTiltFace(s) {
   const cells = s?.market_tilt?.cells;
-  return Array.isArray(cells) && cells.length ? cells.map(c => `${c.market} ${c.tilt}`).join(' · ') : null;
+  return Array.isArray(cells) && cells.length ? cells.map(c => `${c.market} ${TILT_SHORT[c.tilt] || c.tilt}`).join(' · ') : null;
 }
 
 /** One card's face: the headline (name and timeframe), the alert state, the grade badge, the cautions and 3-4 numbers. */
@@ -56,7 +59,7 @@ export function strategyFace(s) {
   const liveTrades = num(f.trades) ? f.trades : 0;
   const facts = [
     ...(num(b.net_r) ? [{key: 'r', label: 'Backtest, a trade after costs', value: signedNumber(b.net_r, 3, ' R')}] : []),
-    ...(num(b.trades) ? [{key: 'n', label: 'Backtest trades', value: String(b.trades)}] : []),
+    ...(num(b.trades) ? [{key: 'n', label: 'Backtest trades', value: fixed(b.trades, 0)}] : []),
     {key: 'live', label: 'Live trades', value: `${liveTrades}${need ? ` of ${need} needed` : ''}${liveTrades && num(f.mean_net_r) ? `, ${signedNumber(f.mean_net_r, 3, ' R')}` : ''}`},
     {key: 'today', label: 'Ideas today', value: String(num(s.today) ? s.today : 0)},
     ...(marketTiltFace(s) ? [{key: 'market', label: 'By market type (uncalibrated)', value: marketTiltFace(s)}] : []),

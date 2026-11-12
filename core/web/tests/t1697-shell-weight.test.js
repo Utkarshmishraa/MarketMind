@@ -80,13 +80,13 @@ describe('T-1697 the shell loads only what every page needs', () => {
   it('Backtest\'s other tabs are split in a client module; its server page calls no next/dynamic', () => {
     const page = fs.readFileSync(path.join(WEB, 'app/backtesting/page.jsx'), 'utf8');
     expect(page).not.toMatch(/from 'next\/dynamic'/);
-    // T-3273: the rebuilt page's container loads every tab but Families as its own chunk
+    // T-3273 / T-3404: the page's container loads the Test page (Test a day, Test a setup) as its own chunk; Results is the first view
     const tabs = fs.readFileSync(path.join(WEB, 'components/backtesting/BacktestPage.jsx'), 'utf8');
     expect(tabs.startsWith("'use client';")).toBe(true);
-    for (const tab of ['MyStrategiesTab', 'ResearchRulesTab', 'BacktestTestDayRuns', 'SetupTest']) expect(tabs).toMatch(new RegExp(`import\\('[./]+${tab}'\\)`));
+    expect(tabs).toMatch(/import\('[./]+TestTab'\)/);
     const closure = staticClosure('app/backtesting/page.jsx');
-    for (const lazy of ['components/backtesting/BacktestTestDayRuns.jsx', 'components/backtesting/MyStrategiesTab.jsx', 'components/backtesting/DetailsDrawer.jsx',
-      'lib/desk-shared.js']) expect(closure, lazy).not.toContain(lazy);
+    for (const lazy of ['components/backtesting/TestTab.jsx', 'components/backtesting/BacktestTestDayRuns.jsx', 'components/backtesting/SetupTest.jsx',
+      'components/backtesting/DetailsDrawer.jsx', 'lib/desk-shared.js']) expect(closure, lazy).not.toContain(lazy);
   });
 
   it("the production build keeps each page's CSS modules to that page (no cross-page CSS chunking)", async () => {

@@ -17,7 +17,7 @@ const PAGE = {
   "/chart":["The chart with your levels: price, to stop, to Target 1, range, volume, options lines.", "Candles and quotes from market data, with read-only trade levels and saved ideas."],
   "/news":["Stories that touch you: your trades and holdings, today’s ideas, market-wide. Context, not causes.", "News feeds recorded by the broker service, matched to your stocks."],
   "/system":["What to fix before you trade: health, jobs, storage, Kite and accounts, settings.", "Read-only service, job and host records; a connected service can still lack data."],
-  "/backtesting":["How each idea type did after costs: grade, trades, win %, last run; rules and your setups.", "Recorded backtest results; a pass is not proof of future returns."],
+  "/backtesting":["What wins now, your setups, each idea type and research rule after costs; Test reruns a day or a setup.", "Recorded backtest results; a pass is not proof of future returns."],
   "/paper-ledger":["Paper trades now and past paper ideas, after costs. Separate from your trades; no orders.", "Stored paper records and their recorded prices, from the ideas service."],
   "/development":["Recorded MarketMind work: requirements, owners and review status.", "The project board on this machine, read-only."],
 };
@@ -32,7 +32,7 @@ const CARDS = {
   "/chart":['Trade levels','Chart high-low','Past ideas on this symbol','Open in Trades','Toolbar: Lines, Indicators, Options lines'],
   "/news":['Your trades and holdings','Today’s ideas','Market-wide','Other stocks'],
   "/system":['Needs fixing','Trading readiness','Services','Data collection','Slow pages','Automation','Daily reliability','Safety','AI','Jobs','Storage','Kite and accounts','Settings'],
-  "/backtesting":['Idea types','My strategies','Rules','Test a day','Test a setup','Details'],
+  "/backtesting":['Results: Winning now','My strategies','Idea types','The day against your trades','Research rules','Test: Run a recorded day','Recorded days','Options alert lane','Your setup','Run it','Past runs','Compare two runs','Named setups','Details'],
   "/paper-ledger":['Paper trades today','Recorded outcomes'],
   "/development":['Requirements','Ownership','Review status'],
 };

@@ -111,7 +111,7 @@ export const PAGES: {name: string; path: string; when: Date | string | number; m
     await page.route('**/api/ideas/operations/board', r => r.fulfill(json(BOARD_AI_ON)));
     await page.route(u => /\/api\/broker\/news$/.test(u.pathname), r => r.fulfill(json(NEWS)));
   }},
-  ...['/backtesting', '/backtesting?tab=research-rules', '/backtesting?tab=test-day', '/backtesting?tab=setup-test', '/backtesting?tab=my-strategies', '/paper-ledger'].map(path => ({name: `Backtest ${path}`, path, when: SHELL_NOW, mock: async (page: Page) => {
+  ...['/backtesting', '/backtesting?tab=test', '/paper-ledger'].map(path => ({name: `Backtest ${path}`, path, when: SHELL_NOW, mock: async (page: Page) => {
     await mockShell(page);
     await routeBacktestView(page, FAMILIES);
     await page.route(u => u.pathname.endsWith('/api/ideas/paper-ledger'), r => r.fulfill(json(PAPER(new URL(r.request().url()).searchParams.get('kind') || 'LIVE'))));
