@@ -24,7 +24,7 @@
     }
   ],
   "evidence_quality": "peer-reviewed (US) plus India blog evidence",
-  "rule": null,
+  "rule": "two lines: ``overnight`` long from a close to the next session's open; ``intraday`` long from an open to the same close (Lou, Polk and Skouras 2019; Cooper, Cliff and Gulen 2008). Neighbours: only after an up close, only after a down close.",
   "detector": "backtest.tools.published_session_rules",
   "trade_path": "(exit candle index, exit price or None while open, outcome) of one signal on ``bars``. Day rules: in and out at the stated prices; intraday rules: the stated candles of one session, published_rules.walk for stops and targets.",
   "rows": {

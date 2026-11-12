@@ -18,7 +18,7 @@
     }
   ],
   "evidence_quality": "anecdote / practitioner; no fixed published threshold (0.5 % chosen here, 0.3 and 1.0 the neighbours)",
-  "rule": null,
+  "rule": "a session opening ``gap`` % or more above (below) the previous close: short (long) at the open, out at the previous close if reached, else at the close (a day trade).",
   "detector": "backtest.tools.published_session_rules",
   "trade_path": "(exit candle index, exit price or None while open, outcome) of one signal on ``bars``. Day rules: in and out at the stated prices; intraday rules: the stated candles of one session, published_rules.walk for stops and targets.",
   "rows": {

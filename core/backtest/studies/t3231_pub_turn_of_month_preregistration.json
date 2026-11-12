@@ -18,7 +18,7 @@
     }
   ],
   "evidence_quality": "peer-reviewed (global and India)",
-  "rule": null,
+  "rule": "long at the close of the session ``entry_before`` sessions before the month's last one (2 = day -2), out at the close of the ``exit_after``-th session of the next month (McConnell and Xu 2008: the last day and the first three).",
   "detector": "backtest.tools.published_session_rules",
   "trade_path": "(exit candle index, exit price or None while open, outcome) of one signal on ``bars``. Day rules: in and out at the stated prices; intraday rules: the stated candles of one session, published_rules.walk for stops and targets.",
   "rows": {

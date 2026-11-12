@@ -18,7 +18,7 @@
     }
   ],
   "evidence_quality": "peer-reviewed (US ETF); India not tested there",
-  "rule": null,
+  "rule": "the first half hour's return (previous close to the close of the session's 6th 5-minute candle) sets the side of the last half hour: in at the close of the 7th candle from the end, out at the session's last close (Gao, Han, Li and Zhou 2018). Full sessions only (the schedule's minutes / 5 candles).",
   "detector": "backtest.tools.published_session_rules",
   "trade_path": "(exit candle index, exit price or None while open, outcome) of one signal on ``bars``. Day rules: in and out at the stated prices; intraday rules: the stated candles of one session, published_rules.walk for stops and targets.",
   "rows": {

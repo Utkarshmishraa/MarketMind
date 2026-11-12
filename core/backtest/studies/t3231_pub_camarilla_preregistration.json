@@ -18,7 +18,7 @@
     }
   ],
   "evidence_quality": "anecdote (Nick Scott 1989); the '70 % contained' claim is unsupported",
-  "rule": null,
+  "rule": "the previous session's H, L, C give H3 / L3 = C +/- 1.1 x (H - L) / 4 and H4 / L4 = C +/- 1.1 x (H - L) / 2; a session opening between L3 and H3: ``breakout`` the first candle closing above H4 (under L4): in at the next candle's open, stop H3 (L3); ``fade`` the first candle reaching H3 and closing back under it: short at the next open, stop H4, target L3 (long: the mirror at L3); out at the session's last close at the latest.",
   "detector": "backtest.tools.published_session_rules",
   "trade_path": "(exit candle index, exit price or None while open, outcome) of one signal on ``bars``. Day rules: in and out at the stated prices; intraday rules: the stated candles of one session, published_rules.walk for stops and targets.",
   "rows": {

@@ -12,7 +12,7 @@
     }
   ],
   "evidence_quality": "peer-reviewed (US); Indian evidence mixed in the calendar-anomaly literature",
-  "rule": null,
+  "rule": "long at the close of the session before the last session ahead of a weekday market holiday, out at that last session's close (Ariel 1990; Lakonishok and Smidt 1988).",
   "detector": "backtest.tools.published_session_rules",
   "trade_path": "(exit candle index, exit price or None while open, outcome) of one signal on ``bars``. Day rules: in and out at the stated prices; intraday rules: the stated candles of one session, published_rules.walk for stops and targets.",
   "rows": {

@@ -36,6 +36,7 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 from pathlib import Path
 
+import shared.session
 from backtest import research_rules as rr
 from backtest.tools import published_rules as pub
 
@@ -135,9 +136,9 @@ def pre_holiday(inp: rr.RuleInput, p: dict, reading: str) -> list[dict]:
         if not _known(sch, d):
             continue
         nxt = d + timedelta(days=1)
-        while nxt.weekday() >= 5:
+        while sch.day_state(nxt) == shared.session.WEEKEND:
             nxt += timedelta(days=1)
-        if sch.is_trading_day(nxt) is not False:      # the next weekday is a session (or unknown): not a pre-holiday
+        if sch.day_state(nxt) != shared.session.HOLIDAY:   # the next non-weekend day is a session (or unknown): not a pre-holiday
             continue
         before = _step_session(sch, d, -1)
         if before is None or before not in at:
