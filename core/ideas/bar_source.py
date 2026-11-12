@@ -659,7 +659,7 @@ async def read_candles(token: int, interval: str, start: datetime, end: datetime
 async def _read_candles(token: int, interval: str, start: datetime, end: datetime, *, history: History,
                         engine: EngineBars | None = None, client=None, option_contract: bool = False,
                         option_source: str = KITE_HISTORY, mode: str | None = None,
-                        caller: str = "other") -> list[Candle]:
+                        caller: str = "other", lease: Callable[[int], Awaitable[bool]] | None = None) -> list[Candle]:
     """Candles of ``token`` for [start, end]. An underlying follows the T-1176 switch ``mode`` (None = read
     ORCHESTRATOR_UNDERLYING_BARS): kite_history = ``history`` alone (the market_data endpoint; its typed failures
     propagate unchanged); measure = ``history``'s answer, with the engine's bars of the window read alongside and
@@ -669,8 +669,12 @@ async def _read_candles(token: int, interval: str, start: datetime, end: datetim
     T-1552: an ``option_contract`` reads the engine only with ``option_source`` = stream (its leased series, T-2430:
     history only for the minutes the engine cannot prove, every bar labelled); with kite_history (the default) it is
     the history endpoint alone, exactly the behaviour before stage 3; with measure (T-2028) it is the history answer,
-    with the leased series compared alongside (within one tick) on the minutes the engine proves complete."""
+    with the leased series compared alongside (within one tick) on the minutes the engine proves complete.
+    T-2892 ``lease``: the reader's lease (token -> True when leased just now), taken before an option contract's stream or
+    measure read, so a contract no pass target holds goes on the stream instead of reading Kite history every time."""
     if option_contract:
+        if lease is not None and engine is not None and option_source in (STREAM, MEASURE)                 and interval in RESAMPLE_MINUTES and await lease(token):
+            engine._unknown.pop(token, None)   # T-2892: leased just now: ask the engine, not the unknown-token back-off
         if engine is not None and option_source == STREAM and interval in RESAMPLE_MINUTES:
             return await _option_stream(engine, client, token, interval, start, end, history)
         if engine is None:
