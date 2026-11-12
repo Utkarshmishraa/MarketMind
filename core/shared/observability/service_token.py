@@ -33,14 +33,23 @@ _cache: dict[str, tuple[tuple[int, int], str | None]] = {}
 _warned: set[str] = set()
 
 
-def token_path(env: Mapping[str, str] | None = None) -> str:
-    return str((os.environ if env is None else env).get(ENV, "") or "").strip()
+# T-3415 (owner scope rule: the narrowest): the telemetry token. A service that may not write anything else (ai: it
+# holds no service token) gets this one only; with it a write is let through on the events intake alone, and the intake
+# keeps only that writer's own service rows (ideas.operations TELEMETRY_ONLY_SERVICES). Generated once by Run-Docker.ps1
+# beside the service token; never logged, printed or returned.
+TELEMETRY_ENV = "MARKETMIND_TELEMETRY_TOKEN_FILE"
+TELEMETRY_INTAKE = "/api/ideas/operations/events"
 
 
-def read_token(env: Mapping[str, str] | None = None) -> str | None:
-    """The machine's service token, or None when it is not configured (unset variable, missing or empty file).
-    Re-read when the file changes (size / mtime), so a token written after start is picked up without a restart."""
-    path = token_path(env)
+def token_path(env: Mapping[str, str] | None = None, variable: str = ENV) -> str:
+    return str((os.environ if env is None else env).get(variable, "") or "").strip()
+
+
+def read_token(env: Mapping[str, str] | None = None, variable: str = ENV) -> str | None:
+    """The machine's service token (or with ``variable`` TELEMETRY_ENV the telemetry token), or None when it is not
+    configured (unset variable, missing or empty file). Re-read when the file changes (size / mtime), so a token
+    written after start is picked up without a restart."""
+    path = token_path(env, variable)
     if not path:
         return None
     try:
@@ -65,6 +74,24 @@ def service_headers(env: Mapping[str, str] | None = None) -> dict[str, str]:
     """Headers a service-to-service writer attaches; empty when this machine has no token (the callee then refuses)."""
     token = read_token(env)
     return {HEADER: token} if token else {}
+
+
+def telemetry_headers(env: Mapping[str, str] | None = None) -> dict[str, str]:
+    """T-3415: the headers the telemetry client attaches: the service token when this process has one, else the
+    telemetry token (a telemetry-only writer such as ai); empty when it has neither (the intake then refuses)."""
+    token = read_token(env) or read_token(env, TELEMETRY_ENV)
+    return {HEADER: token} if token else {}
+
+
+def telemetry_token_ok(path: str, headers, env: Mapping[str, str] | None = None) -> bool:
+    """True when a write to the events intake carries the configured telemetry token (constant-time comparison)."""
+    if path != TELEMETRY_INTAKE:
+        return False
+    expected = read_token(env, TELEMETRY_ENV)
+    supplied = headers.get(HEADER) or headers.get(HEADER.lower()) or ""
+    if not expected or not supplied:
+        return False
+    return hmac.compare_digest(supplied.encode("utf-8"), expected.encode("utf-8"))
 
 
 # T-1768: the web server's write proxy sets this ONLY on a write that came from this PC (loopback Host, not Tailscale
@@ -107,6 +134,12 @@ def install_service_token_guard(app, service: str) -> None:
     @app.middleware("http")
     async def service_token_guard(request, call_next):
         if request.method.upper() in SAFE_METHODS:
+            return await call_next(request)
+        # T-3415: the telemetry token opens the events intake only, and marks the request so the intake keeps only
+        # the telemetry-only writer's own rows (it can never write as another service or reach any other route)
+        request.state.telemetry_only = False
+        if telemetry_token_ok(request.url.path, request.headers):
+            request.state.telemetry_only = True
             return await call_next(request)
         if read_token() is None:
             _warn_unconfigured(service)

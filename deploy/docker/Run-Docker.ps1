@@ -353,7 +353,7 @@ if ($Stack -eq 'dev') {
 # the named volumes of deploy/docker/data-volumes.json, prepared by Initialize-MmDataVolumes before 'up'.
 $requiredDataDirs = @(
     'server-state', 'server-candles\config', 'server-candles\tickers', 'insight-session', 'orchestrator-state\morning-check',
-    'aiad-client', 'archive-outbox', 'secrets', 'watchdog', 'restart-requests'
+    'aiad-client', 'archive-outbox', 'secrets', 'telemetry', 'watchdog', 'restart-requests'
 )
 . (Join-Path $PSScriptRoot 'DataVolumes.ps1')
 foreach ($name in $requiredDataDirs) {
@@ -361,18 +361,24 @@ foreach ($name in $requiredDataDirs) {
     New-Item -ItemType Directory -Path $dir -Force | Out-Null
 }
 # T-1190: the machine's service token (every write route of ideas, trades and broker needs it; compose mounts the
-# secrets folder read-only into web and the MIA services, not into ai). Created once, only when absent: 32 random bytes
-# as hex, no BOM, never displayed. An existing token file is never read or replaced (delete it to rotate, then restart).
-$serviceTokenFile = Join-Path $dataRoot 'secrets\service-token'
-if (-not (Test-Path -LiteralPath $serviceTokenFile) -or (Get-Item -LiteralPath $serviceTokenFile).Length -eq 0) {
+# secrets folder read-only into web and the MIA services, not into ai). T-3415: the telemetry token (its own folder,
+# mounted into ai and ideas only) opens ideas' events intake for the AI service's own log rows and nothing else.
+# Each is created once, only when absent: 32 random bytes as hex, no BOM, never displayed. An existing token file is
+# never read or replaced (delete it to rotate, then restart).
+function New-MmTokenFile {
+    param([Parameter(Mandatory)] [string]$Path, [Parameter(Mandatory)] [string]$Name)
+    if ((Test-Path -LiteralPath $Path) -and (Get-Item -LiteralPath $Path).Length -gt 0) { return }
     $tokenBytes = New-Object byte[] 32
     $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
     try { $rng.GetBytes($tokenBytes) } finally { $rng.Dispose() }
     $tokenText = -join ($tokenBytes | ForEach-Object { $_.ToString('x2') })
-    [System.IO.File]::WriteAllText($serviceTokenFile, $tokenText, (New-Object System.Text.UTF8Encoding($false)))
+    [System.IO.File]::WriteAllText($Path, $tokenText, (New-Object System.Text.UTF8Encoding($false)))
     $tokenText = $null; $tokenBytes = $null
-    Write-Host "T-1190: service token created at $serviceTokenFile (not shown)." -ForegroundColor Cyan
+    Write-Host "$Name created at $Path (not shown)." -ForegroundColor Cyan
 }
+$serviceTokenFile = Join-Path $dataRoot 'secrets\service-token'
+New-MmTokenFile -Path $serviceTokenFile -Name 'T-1190: service token'
+New-MmTokenFile -Path (Join-Path $dataRoot 'telemetry\telemetry-token') -Name 'T-3415: telemetry token'
 # Compose bind-mounts these folders directly from the Windows checkout (T-946: secrets, host-written and hand-edited
 # files only; the live data is in named volumes). Runtime data, candles and the Kite session never live in image layers.
 $env:MARKETMIND_DATA_ROOT = $dataRoot.Replace('\', '/')

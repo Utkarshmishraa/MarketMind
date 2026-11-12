@@ -409,9 +409,9 @@ domains:
   - id: service_auth
     domain: "Service token on every write route (ideas, trades, server)"
     owner: {service: shared, label: "shared (`shared/observability/service_token.py`); web server side `lib/server/service-token.server.js`", modules: [core/shared/observability/service_token.py, core/web/lib/server/service-token.server.js]}
-    store: "token file (`MARKETMIND_SERVICE_TOKEN_FILE`, data root `secrets/`)"
+    store: "token file (`MARKETMIND_SERVICE_TOKEN_FILE`, data root `secrets/`); T-3415: the telemetry token (`MARKETMIND_TELEMETRY_TOKEN_FILE`, data root `telemetry/`) opens only the events intake, for AI rows"
     writers: [deploy/docker/Run-Docker.ps1]
-    readers: "web, server, ideas, trades, market-data, collector, jobs (not ai)"
+    readers: "web, server, ideas, trades, market-data, collector, jobs (not ai); the telemetry token: ai and ideas"
     gap: "-"
     checks: []
 
@@ -584,6 +584,7 @@ store_mounts:
     aiad-state: ai
     client-cache: web
     secrets: ops                   # the service token, written by Run-Docker.ps1
+    telemetry: ops                 # T-3415: the telemetry token (ai's own log rows), written by Run-Docker.ps1
     aiad-client: ops               # the AIAD client token, written by the host runner
     insight-session: broker        # the Kite session file (kite_auth_service STAYS with the server, owner 23 Oct)
     board-docs: broker             # T-2358: the checkout's docs folder, read-only: the live board for the Development page

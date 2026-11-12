@@ -67,7 +67,8 @@ function Get-MmImageInputs {
     # T-2633: the content fingerprint of what ONE service's image is built from at a commit (git blob ids, never a guess).
     # It mirrors the build contexts of compose.yaml and how Run-Docker.ps1 makes them (context-paths.txt of that commit):
     #   web     core/web/ and core/config/ (its two COPY lines)
-    #   ai      the ai/ paths of context-paths.txt (its context is ai/)
+    #   ai      the ai/ paths of context-paths.txt (its context is ai/), plus what it copies from core (T-3415):
+    #           core/shared/__init__.py, core/shared/observability/ (no tests) and core/config/logging.yaml
     #   Python  every other service: core/ without core/web/, any tests or __pycache__ folder and core/docs/BOARD.md (the
     #           source stage deletes them), plus the docs/ files the context copies into core/docs (context-paths re: lines)
     # and for every image the files that define the recipe and the context: compose.yaml, context-paths.txt and
@@ -92,7 +93,11 @@ function Get-MmImageInputs {
         $in = $false
         if ($recipeFiles -contains $path) { $in = $true }
         elseif ($recipe -eq 'web') { $in = $path.StartsWith('core/web/') -or $path.StartsWith('core/config/') }
-        elseif ($recipe -eq 'ai') { foreach ($p in $aiPaths) { if ($path -eq $p -or $path.StartsWith("$p/")) { $in = $true; break } } }
+        elseif ($recipe -eq 'ai') {
+            foreach ($p in $aiPaths) { if ($path -eq $p -or $path.StartsWith("$p/")) { $in = $true; break } }
+            if ($path -in @('core/shared/__init__.py', 'core/config/logging.yaml') -or
+                ($path.StartsWith('core/shared/observability/') -and $path -notmatch '/(tests|__pycache__)/')) { $in = $true }
+        }
         elseif ($path.StartsWith('core/')) {
             $in = -not $path.StartsWith('core/web/') -and $path -ne 'core/docs/BOARD.md' -and $path -notmatch '/(tests|__pycache__)/'
         } elseif ($path.StartsWith('docs/')) { foreach ($re in $docRe) { if ($path -match $re) { $in = $true; break } } }

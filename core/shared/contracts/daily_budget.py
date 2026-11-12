@@ -173,6 +173,16 @@ def day_facts(legs: list[dict] | None, costs: dict | None, legs_reason: str | No
             problems.append(f"partial-exit charges unknown on {leg.get('name') or 'an open leg'}")
         else:
             realised += partial - (partial_charges or 0.0)
+        if leg.get("expired"):
+            # T-3400: a contract whose expiry day has ended (the Tracker's T-3398 `expired`) is settled at its last
+            # price: no stop and no open risk (it is not listed among the open legs); the worst-case day counts its
+            # loss at that settle price
+            settled = leg_at_stop({**leg, "current_stop": leg.get("settle_price")}, costs)
+            if settled["pnl_at_stop"] is None:
+                stop_problems.append(settled["reason"])
+            else:
+                open_loss += max(0.0, -settled["pnl_at_stop"])
+            continue
         # owner 5 Nov 2026: the open risk is the leg's own risk at its stop since entry (the Tracker's `since_entry`
         # inputs, the same figure as its risk_now), known even while today's realised part is not; the worst-case day
         # (`used`) keeps today's basis. A leg whose stop is past its entry (locked profit) counts 0, never negative.

@@ -49,7 +49,7 @@ from pathlib import Path
 # the same names as core/data_backup/snapshot.py (this file runs stand-alone from `git show`, so it holds its own copy;
 # tests/ops/test_t1449_backup_wiring.py keeps the two equal).
 SECRET_PATTERNS = (".env", ".env.*", "*.env", "session.env", "*.key", "*.pem", "client-token", "session_token",
-                   "service-token", ".kite-env-*", ".kite-session-*")
+                   "service-token", "telemetry-token", ".kite-env-*", ".kite-session-*")
 SIDE_FILES = ("-wal", "-shm", "-journal")
 SQLITE_HEADER = b"SQLite format 3\x00"
 BUSY_MS = 30_000

@@ -903,7 +903,26 @@ NOT_READY_WORDS = {
     "target_hit": "target already hit",
     "unreadable": "readiness rules unreadable",
     "against_trend": "contradicted by direction now", "against_day": "not with the NIFTY day",
+    "ended": "alerted and already ended", "no_contract": "no contract or levels",
 }
+# T-3405: a lane trigger with no row in the queue now, by its logged decision (an alert's row lapses when its idea ends)
+LANE_STATE_GROUP = {"ALERTED": "ended", "MISSED": "missed", "NO_CONTRACT": "no_contract", "NO_LEVELS": "no_contract"}
+
+
+def lane_setups(triggers: list | None, seen: list) -> list:
+    """T-3405 (live 12 Nov: 'No setups today yet' while 6 My strategy signals had fired): the options lane's triggers of
+    the session (record.session_setups: My strategy, index and watchlist alerts, and those not alerted for a trading
+    check) that have no row among ``seen``, as (row, why group) pairs for why_none. The queue holds only rows still
+    open, so an alert whose idea ended and a not-alerted row were never counted."""
+    shown = {item.get("event_id") for item, _group in seen if isinstance(item, dict)}
+    out = []
+    for t in triggers or []:
+        if t.get("event_id") and t["event_id"] in shown:
+            continue
+        group = LANE_STATE_GROUP.get(str(t.get("state"))) or LANE_GROUP.get(str(t.get("failed_check")), "liquidity")
+        out.append(({"category": "OPTION_IDEA", "symbol": t.get("symbol"), "event_at": t.get("bar_close_at"),
+                     "event_id": t.get("event_id")}, group))
+    return out
 
 
 def _row_day(item: dict):
@@ -916,14 +935,16 @@ def _row_day(item: dict):
     return None
 
 
-def why_none(seen: list, now: datetime) -> dict:
+def why_none(seen: list, now: datetime, lane: list | None = None) -> dict:
     """{setups, ready, counts [{reason, count}], text}: today's setups (the IST session date of ``now``, from
     ideas.clock) of every segment, counted by why group from ``seen`` (stamp). A row with no group (test data,
     an index plan) is no setup; one card per idea is already the queue's rule. ``text`` is the one plain line ("12
     setups today: 9 held by the backtest, 2 too late to enter, 1 failed liquidity"; "No setups today yet." when there
-    were none). The Desk shows it only while nothing is Ready to take."""
+    were none). The Desk shows it only while nothing is Ready to take. ``lane`` (T-3405): the session's options lane
+    triggers (record.session_setups); those with no queue row are counted too (lane_setups)."""
     today = now.astimezone(IST).date()
-    todays = [(item, group) for item, group in seen if group is not None and _row_day(item) == today]
+    todays = [(item, group) for item, group in [*seen, *lane_setups(lane, seen)]
+              if group is not None and _row_day(item) == today]
     out = _why_none_of(todays)
     # T-2951: the same count per asset lane (index options first), so the index ideas' reasons are never buried
     lanes = {}

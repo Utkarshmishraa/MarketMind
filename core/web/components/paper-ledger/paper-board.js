@@ -40,6 +40,17 @@ export function paperKpi(paper, errors = {}) {
  * `live` / `replay` are the read bodies (undefined while not read, null when the read failed); the net and hit KPIs
  * read the LIVE body's ``recent`` block (MarketMind's own paper ideas of the last weeks, server-scored).
  */
+// T-3406 (review 12 Nov: the tile label 'Hit Target 1 before the stop' was cut off on a narrow tile): a short label, the
+// full sentence in the tile's help
+export const HIT_LABEL = 'Target 1 first';
+
+/** T-3406 (review 12 Nov: the same ALL-CAPS source label on every card under the page's own banner): a card whose label
+ * is the page banner's shows none of its own; a card from another source (Performance's paper rows under Replay scores)
+ * keeps its label. */
+export function withoutPageLabel(cards, label) {
+  return (cards || []).map(c => (c && c.provenance === label ? {...c, provenance: undefined} : c));
+}
+
 export function paperKpis({live, replay, errors = {}}) {
   const help = 'Server-scored paper rows; replay stays separate from LIVE.';
   const mm = live?.status === 'OK' ? live.recent || null : null;
@@ -58,11 +69,11 @@ export function paperKpis({live, replay, errors = {}}) {
       change: `${weeks} wk · 1 lot`, changeValue: net ?? undefined, changeKind: 'money', state: 'info',
       help: `Paper (simulated) · last ${weeks} weeks · 1 lot each · after costs · ${mm.priced ?? 0} of ${mm.calls ?? 0} priced`,
       source: 'paper-ledger recent.net_rupees_1_lot_total'} : wait('net', 'Paper net', 'paper-ledger recent', liveWhy),
-    mm ? {id: 'hit', label: 'Hit Target 1 before the stop', value: hit === null ? null : (num(hit) === null ? null : percentOf(hit)),
+    mm ? {id: 'hit', label: HIT_LABEL, value: hit === null ? null : (num(hit) === null ? null : percentOf(hit)),
       reason: hit === null ? (score?.status === 'INSUFFICIENT_SAMPLE' ? `too few decided (${score.n} of ${score.min_n})` : 'no rate given') : undefined,
       change: be === null ? 'break-even n/a' : `break-even ${(num(be) === null ? null : percentOf(be))}`, state: 'info',
-      help: 'Target 1 before stop on paper ideas, vs the break-even hit rate after costs',
-      source: 'paper-ledger recent.score.hit_rate, break_even_after_costs'} : wait('hit', 'Hit Target 1 before the stop', 'paper-ledger recent.score', liveWhy),
+      help: 'How often paper ideas reached target 1 before the stop, against the break-even hit rate after costs',
+      source: 'paper-ledger recent.score.hit_rate, break_even_after_costs'} : wait('hit', HIT_LABEL, 'paper-ledger recent.score', liveWhy),
     replay ? {id: 'replay', label: 'Replay studies', value: replay.status === 'UNAVAILABLE' ? null : String(replayCells.length), reason: replay.status === 'UNAVAILABLE' ? replay.reason || 'no replay scores' : undefined,
       change: 'REPLAY / SIMULATED', state: 'info', help: 'Replay-scored cells, kept apart from live paper', source: 'paper-ledger?kind=REPLAY cells.length'}
       : wait('replay', 'Replay studies', 'paper-ledger?kind=REPLAY', errors.replay ? 'the replay scores did not answer' : null),

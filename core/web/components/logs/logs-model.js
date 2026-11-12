@@ -16,7 +16,8 @@ const SERVICE_WORDS = {web: 'Web app', broker: 'Broker', ideas: 'Ideas', trades:
 const PROGRAM_WORDS = {SERVER: 'broker service', ORCHESTRATOR: 'ideas service', TRACKER: 'trades service',
   INSIGHT_DATA: 'market data service', INSIGHT: 'market data service', BATCH_SCHEDULER: 'job scheduler',
   MARKET_EVENTS: 'market events job', INSIGHT_ARCHIVE: 'market data archive job', BACKTEST: 'backtest job',
-  SIGNAL_ENGINE: 'collector', CLIENT: 'your browser', WATCHDOG: 'host watchdog', DEPLOY: 'deploy script', PROBE: 'service check'};
+  SIGNAL_ENGINE: 'collector', CLIENT: 'your browser', WATCHDOG: 'host watchdog', DEPLOY: 'deploy script', PROBE: 'service check',
+  AI: 'AI service', WEB_SERVER: 'web server'};
 
 export const levelWord = (level) => LEVEL_WORDS[level] || 'Info';
 export const levelTone = (level) => LEVEL_TONE[level] || 'info';

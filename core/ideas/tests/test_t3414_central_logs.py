@@ -147,7 +147,7 @@ def test_incidents_deploys_and_restarts_join_the_stream_and_incidents_are_pinned
     pinned = model['pinned']['incidents']
     assert len(pinned) == 1 and 'stream down' in pinned[0]['message'] and pinned[0]['data']['times_seen'] == 4
     assert model['pinned']['errors'] == []      # incidents are pinned on their own, not twice
-    assert {n['service'] for n in model['not_collected']} >= {'ai'}
+    assert 'ai' not in {n['service'] for n in model['not_collected']}   # T-3415: ai's logs reach this store
 
 
 def test_the_route_answers_and_refuses_bad_input(ops, tmp_path, monkeypatch):

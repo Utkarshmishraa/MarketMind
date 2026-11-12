@@ -4,14 +4,17 @@
 
 import {percentOf, sentenceMoney} from '@/lib/ui-core/money.js';
 import {alertChartHref} from '@/lib/alert-chart-link';
-import {istDateTimeLong} from '@/lib/ist-format';   // Part 9: the one alert -> Charts link
+import {istDateTimeLong} from '@/lib/ist-format';
+import {plainLabel} from '@/lib/ui-core/plain-words.js';   // Part 9: the one alert -> Charts link
 
 // ── nightly results per idea type (T-1021, T-1056, T-1063) ─────────────────────────────────────────────────────────
 const FAMILY_NAMES = {
   STAGED_BREAKOUT: 'Staged breakout', STAGED_BREAKDOWN: 'Staged breakdown',
   INTRADAY_BREAKOUT: 'Intraday breakout', INTRADAY_BREAKDOWN: 'Intraday breakdown',
 };
-export const familyName = f => FAMILY_NAMES[f] || String(f || '').toLowerCase().replace(/_/g, ' ').replace(/^\w/, c => c.toUpperCase());
+// T-3406: any other family through the one plain-words map (INTRADAY_44EMA_PULLBACK -> '44 EMA pullback (intraday)', EMA kept
+// upper case), never its register id with the underscores dropped
+export const familyName = f => FAMILY_NAMES[f] || plainLabel(String(f || ''));
 // T-2507 audit M5: the shared formats (lib/ui-core/money.js); a missing figure reads "unknown" on this page
 export const moneyOrUnknown = v => (v == null ? 'unknown' : sentenceMoney(v, {sign: true}));
 export const shareOrUnknown = v => (v == null ? 'unknown' : percentOf(v));

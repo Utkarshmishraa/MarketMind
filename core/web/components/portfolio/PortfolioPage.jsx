@@ -185,12 +185,16 @@ export function accountHoldingsCards(groups, {showRupees = false, closed = false
   });
 }
 
-/** T-3396: Kite lists these holdings in a running exchange auction (GET /portfolio/holdings/auctions, per account). */
+/** T-3396: Kite's "Holdings auction list" (GET /portfolio/holdings/auctions, per account). T-3400: the Kite Connect v3
+ * portfolio docs (https://kite.trade/docs/connect/v3/portfolio/, retrieved 13 Nov 2026) say it lists the auctions
+ * currently being held, showing only stocks you hold in your demat account: an auction running in a stock you hold,
+ * not a claim that your holding is being auctioned. Said that way, as information. */
 export function AuctionWarning({rows = []}) {
   const held = rows.filter(r => r?.inAuction === true).map(r => r.symbol || r.tradingsymbol).filter(Boolean);
   if (!held.length) return null;
-  return <p className="ui-state" role="alert" data-tone="act" data-testid="holdings-auction">
-    Kite lists these holdings in an exchange auction now: {held.join(', ')}</p>;
+  return <p className="ui-state" role="status" data-tone="info" data-testid="holdings-auction"
+    title="Kite's holdings auction list: auctions being held now, shown only for stocks in your demat account">
+    Exchange auction running now in stocks you hold (Kite&apos;s auction list): {held.join(', ')}</p>;
 }
 
 /** The Kite holdings card: the broker state in words, the allocation and the holdings table (read-only, from Kite). */

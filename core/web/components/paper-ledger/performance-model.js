@@ -8,6 +8,7 @@ import rFormat from '../../lib/r-format.js';
 import deskReview from '../../lib/desk-logic/desk-review.js';
 import {percentOf, sentenceMoney} from '../../lib/ui-core/money.js';
 import {provenanceLabel} from '../../lib/ui-core/provenance.js';   // T-2642 Part 8: the one vocabulary
+import {plainLabel} from '../../lib/ui-core/plain-words.js';
 
 async function readJson(fetcher, path) {
   const response = await fetcher(`${orchestratorBaseUrl()}${path}`, {method: 'GET', cache: 'no-store'});
@@ -64,10 +65,32 @@ export function typeRows(view) {
     .sort((a, b) => Number(b.judged) - Number(a.judged) || b.closed - a.closed);
 }
 
+// T-3406 (review 12 Nov: 'group derivatives', 'loss filter cost share' on the card): each check the outcome records
+// stamp (ideas/outcome_records.py confirmations) in a trader's words; the code stays the row's key and filter
+const CHECK_NAMES = {
+  backtest_gate: 'Backtest check passed',
+  market_now: 'Market moving the same way',
+  intraday_regime: "Today's market type agrees",
+  'loss_filter:market_agrees': 'Market agrees (loss filter)',
+  'loss_filter:cost_share': 'Costs a small share (loss filter)',
+  'loss_filter:late_cutoff': 'Not too late in the day (loss filter)',
+  'group:direction': 'Direction indicators agree',
+  'group:volatility': 'Volatility agrees',
+  'group:derivatives': 'Options data agrees',
+  'group:execution': 'Good spread and liquidity',
+  // the groups before the 12 Nov merge into Direction (older records keep them)
+  'group:price_structure': 'Price structure agrees',
+  'group:trend': 'Trend indicators agree',
+  'group:momentum': 'Momentum agrees',
+  'group:participation': 'Volume and breadth agree',
+};
+/** One check code in words (an unlisted one through the shared plain-words map, never the raw code). */
+export const checkName = code => CHECK_NAMES[code] || plainLabel(String(code || '').replace(/^(group|loss_filter):/, ''));
+
 /** What each confirmation adds over the base trigger (all idea types together), from the server's comparison. */
 export function confirmationRows(view) {
   const rows = (view?.blocks?.PAPER_LIVE?.incremental || []).filter(r => r.family === 'ALL');
-  return rows.map(r => ({key: r.confirmation, title: words(r.confirmation.replace(':', ' ')),
+  return rows.map(r => ({key: r.confirmation, title: checkName(r.confirmation),
     params: {confirmation: r.confirmation, result: 'passed'},
     base: `${r.base.n} closed${finite(r.base.mean_net_r) ? `, ${rFormat.rText(r.base.mean_net_r)} each` : ''}`,
     passed: `passed ${r.passed.n}${finite(r.passed.mean_net_r) ? `, ${rFormat.rText(r.passed.mean_net_r)} each` : ''}`,

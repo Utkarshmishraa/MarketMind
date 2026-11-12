@@ -227,12 +227,14 @@ def open_stocks(items: list[dict]) -> list[str]:
 
 def build_body(items: list[dict], quotes: dict, session: str | None, costs_cfg: dict | None, base: dict | None, now: datetime,
                quiet: bool, today: str, fills: dict | None = None, stock_quotes: dict | None = None,
-               equity_notional: float | None = None, max_age_s: float = 0.0) -> dict:
+               equity_notional: float | None = None, max_age_s: float = 0.0, names: dict | None = None) -> dict:
     """The read's body. Rows: in a trade first, the worst open result first (the nearest to its stop), unpriced after;
     then closed, newest exit first. Waiting and not traded ideas are counts only. All sums are the server's. ``fills``:
     {idea_id: resolved fills} of closed rows (T-3132); missing = priced at the card and labelled so. T-3390:
     ``stock_quotes`` {SYMBOL: (NSE quote, reason)} of the open cash stock rows, ``equity_notional`` their size; a row in
-    a trade with no price says why (``price_reason``)."""
+    a trade with no price says why (``price_reason``). T-3406: ``names`` {family: the setup's own name} (My strategy
+    setups, config/my_strategies.yaml) is served as ``family_names`` for the families on the card, so the page shows
+    the setup's name, never its register id."""
     counts = {IN_TRADE: 0, CLOSED: 0, WAITING: 0, NOT_TRADED: 0}
     in_trade, closed = [], []
     for item in items:
@@ -268,4 +270,6 @@ def build_body(items: list[dict], quotes: dict, session: str | None, costs_cfg: 
             "open": {**_sum_block(in_trade, "open"),
                      "stale_prices": sum(1 for r in in_trade if r["price"] and r["price"]["stale"]),
                      "no_price": sum(1 for r in in_trade if not r["price"])},
-            "closed": _sum_block(closed, "result"), "rows": in_trade + closed}
+            "closed": _sum_block(closed, "result"), "rows": in_trade + closed,
+            "family_names": {f: (names or {})[f] for f in sorted({r.get("family") for r in in_trade + closed} - {None})
+                             if (names or {}).get(f)}}
