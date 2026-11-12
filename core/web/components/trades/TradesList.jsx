@@ -58,25 +58,56 @@ export function OpenRow({row, now, selected, onSelect}) {
 }
 
 /** T-3356: a protective hedge (a long future with its long put, a short with its long call) as one position: the legs'
- *  net P&L, the pair's stop and the worst cases, every figure the trades service's (part open.groups). */
-export function HedgeGroup({group}) {
+ *  net P&L, the pair's stop and the worst cases, every figure the trades service's (part open.groups).
+ *  Owner 12 Nov 2026: one combined card: the pair opens its future's trade file, its legs sit inside it (each opens its
+ *  own file), with the break-even, the level the protection covers and what the protection cost and is worth now. */
+export function HedgeGroup({group, legs = [], selectedId = null, onSelect = () => {}}) {
   const g = group || {};
+  const base = (g.base_ids || [])[0] || null;
+  const money = v => (v == null ? DASH : amount(v));
   return <div className={styles.row} data-row-card="" data-testid="hedge-group" data-group={g.id}>
     <span className={styles.pick}>
-      <span className={styles.line}>
-        <b className={styles.name}>{g.label}</b>
-        <b className={styles.num} data-tone={tone(g.pnl)} data-testid="hedge-pnl" title={g.pnl_basis || undefined}>{g.pnl == null ? DASH : amount(g.pnl)}</b>
-      </span>
-      <span className={styles.facts}>{g.what}</span>
-      <span className={styles.facts}>
-        <span>Pair stop <b className={styles.num}>{price(g.stop)}</b>{g.stop_of ? <small> {g.stop_of}</small> : null}</span>
-        <span title={g.at_stop_basis || undefined}>At the stop <b className={styles.num} data-tone={tone(g.at_stop)} data-testid="hedge-at-stop">{g.at_stop == null ? DASH : amount(g.at_stop)}</b></span>
-        <span title={g.floor_basis || undefined}>Most it can lose <b className={styles.num} data-tone={tone(g.floor)} data-testid="hedge-floor">{g.floor == null ? DASH : amount(g.floor)}</b></span>
-      </span>
-      {g.pnl_reason ? <small className="ui-state">{g.pnl_reason}</small> : null}
+      <button type="button" className={`ui-side-item ${styles.pick}`} {...sideActive(selectedId === base)}
+        onClick={() => base && onSelect(base)} data-testid="hedge-open">
+        <span className={styles.line}>
+          <b className={styles.name}>{g.label}</b>
+          <b className={styles.num} data-tone={tone(g.pnl)} data-testid="hedge-pnl" title={g.pnl_basis || undefined}>{money(g.pnl)}</b>
+        </span>
+        <span className={styles.facts}>{g.what}</span>
+        <span className={styles.facts} data-testid="hedge-levels">
+          <span>Now <b className={styles.num}>{price(g.base_now)}</b></span>
+          <span title="At expiry the pair is flat here: the protected leg's price moved by the premium paid">Break-even <b className={styles.num} data-testid="hedge-breakeven">{price(g.breakeven)}</b></span>
+          <span>Pair stop <b className={styles.num}>{price(g.stop)}</b></span>
+          <span>Covered {g.covered_side || 'below'} <b className={styles.num} data-testid="hedge-covered">{price(g.covered_at)}</b></span>
+        </span>
+        <span className={styles.facts}>
+          <span title={g.at_stop_basis || undefined}>At the stop <b className={styles.num} data-tone={tone(g.at_stop)} data-testid="hedge-at-stop">{money(g.at_stop)}</b></span>
+          <span title={g.floor_basis || undefined}>Most it can lose <b className={styles.num} data-tone={tone(g.floor)} data-testid="hedge-floor">{money(g.floor)}</b></span>
+          <span>Protection paid <b className={styles.num}>{money(g.premium_paid)}</b>, worth <b className={styles.num} data-testid="hedge-protection-now">{money(g.protection_now)}</b></span>
+        </span>
+        {g.pnl_reason ? <small className="ui-state">{g.pnl_reason}</small> : null}
+      </button>
+      {legs.map(r => <button key={r.id} type="button" className={`ui-side-item ${styles.facts}`} {...sideActive(selectedId === r.id)}
+        onClick={() => onSelect(r.id)} data-testid="hedge-leg" data-word={r.word}>
+        <span>{r.word === 'protection' ? 'Protection' : 'Position'} · {r.name}</span>{' '}
+        <b className={styles.num} data-tone={tone(r.pnl)}>{amount(r.pnl)}</b>{' '}
+        <small>now {price(r.now?.price)}</small>
+      </button>)}
     </span>
     <span className={styles.end}><Word word="hedged" tone="info" /></span>
   </div>;
+}
+
+/** Owner 12 Nov 2026: open rows split into hedged pairs (each with its legs) and the positions on their own. */
+export function openPositions(groups, rows) {
+  const byId = new Map((rows || []).map(r => [String(r.id), r]));
+  const inPair = new Set();
+  const pairs = (groups || []).map(g => {
+    const legs = (g.legs || []).map(id => byId.get(String(id))).filter(Boolean);
+    legs.forEach(r => inPair.add(String(r.id)));
+    return {group: g, legs};
+  }).filter(p => p.legs.length);   // a filter that hides every leg hides the pair
+  return {pairs, alone: (rows || []).filter(r => !inPair.has(String(r.id)))};
 }
 
 export function ClosedRow({row, now, selected, onSelect, ready = false}) {
@@ -123,6 +154,7 @@ export default function TradesList({view, error = '', now, selectedId, onSelect,
   const open = (sortByRisk ? byRisk : x => x)(filterRows('open', allOpen, filter)), closed = filterRows('closed', allClosed, filter);
   const sync = parts.sync;
   const today = tab !== 'history';
+  const positions = openPositions(parts.open?.state === 'ok' ? parts.open.groups : [], open);
   return <SideNav label="Trades list" testid="trades-list">
     <div className={styles.syncLine} data-testid="sync-line">
       <button type="button" className={styles.pill} onClick={onSync} disabled={syncing}>{syncing ? 'Syncing…' : 'Sync now'}</button>
@@ -134,10 +166,10 @@ export default function TradesList({view, error = '', now, selectedId, onSelect,
     {!view ? (error ? null : <p className={`ui-state ${styles.listLoading}`} aria-busy="true" data-testid="part-loading">Reading your trades…</p>) : <>
     {today && parts.open?.state === 'ok' ? (pl => <p className="ui-state" data-tone={pl.tone} role="status" data-testid="plan-line">{pl.text}</p>)(planLine({open: allOpen, riskDay})) : null}
     {today ? <DayNotes notes={parts.notes} now={now} /> : null}
-    {today ? <Fold id="trades-open" title={sortByRisk ? 'Open · most at risk first' : 'Open'} count={open.length} newest={newestTime(open.map(r => r.opened_at))}>
+    {today ? <Fold id="trades-open" title={sortByRisk ? 'Open · most at risk first' : 'Open'} count={positions.pairs.length + positions.alone.length} newest={newestTime(open.map(r => r.opened_at))}>
       <PartState part={parts.open} what="your open positions" />
-      {parts.open?.state === 'ok' ? (parts.open.groups || []).map(g => <HedgeGroup key={g.id} group={g} />) : null}
-      {open.map(r => <OpenRow key={r.id} row={r} now={now} selected={selectedId === r.id} onSelect={onSelect} />)}
+      {positions.pairs.map(p => <HedgeGroup key={p.group.id} group={p.group} legs={p.legs} selectedId={selectedId} onSelect={onSelect} />)}
+      {positions.alone.map(r => <OpenRow key={r.id} row={r} now={now} selected={selectedId === r.id} onSelect={onSelect} />)}
       {parts.open?.state === 'ok' && !open.length ? <p className="ui-state" data-testid="no-open">No open position</p> : null}
     </Fold> : null}
     <Fold id="trades-closed" title="Closed · last 30 days" count={closed.length} newest={newestTime(closed.map(r => r.exit_at))}>
