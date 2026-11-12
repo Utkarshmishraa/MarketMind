@@ -166,6 +166,7 @@ async def lag_monitor(threshold: float = THRESHOLD_SECONDS, interval: float = IN
                       beat: Callable[[], None] | None = None, counter: LagCounter | None = None,
                       pauses: "GcPauses | None" = None) -> None:
     """Forever: sleep ``interval`` and log ``event_loop_lag`` when the wake-up is more than ``threshold`` s late."""
+    from ideas import gc_policy
     counter = counter or COUNTER
     while True:
         started = clock()
@@ -181,6 +182,7 @@ async def lag_monitor(threshold: float = THRESHOLD_SECONDS, interval: float = IN
             gc_ms = (pauses or GC).paused_ms(started, now)
             if gc_ms:
                 counter.record_gc_lag()
+        gc_policy.check_rate()   # T-3065: one warning when the freezes of the last hour reach the alert rate
         if lag > threshold:
             _emit("event_loop_lag", logging.WARNING, {"event_loop_lag_ms": int(lag * 1000),
                                                       "threshold_ms": int(threshold * 1000),

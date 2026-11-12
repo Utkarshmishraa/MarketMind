@@ -24,14 +24,27 @@ night restart). At the bound the policy now THAWS (``gc.unfreeze``): the next fu
 reclaims any frozen cycle (which also removes the reason for the bound) and, being slow, freezes the survivors again. One
 long full collection per ``max_freezes`` freezes instead of every full collection for the rest of the day. Technical
 bounds, no trading value. Switch: IDEAS_GC_FREEZE (default on; 0/false/no turns it off). Decision support only.
+
+T-3065: the freeze RATE is the early sign of T-3007 (about 8 freezes an hour before the fast pass broke; a healthy day
+freezes rarely because the full collections after a freeze are cheap). ``check_rate`` (called by the loop watchdog's
+lag monitor) counts the freezes of the last hour and, at ``MAX_FREEZES // 3`` or more (8: the rate seen live 6 Nov),
+logs ONE ``gc_freeze_rate_high`` warning per incident through shared.observability's IncidentLog and one
+``gc_freeze_rate_high_recovered`` line when the rate falls back; ``/api/ideas/status`` event_loop.gc.freeze carries
+``freezes_last_hour`` and ``rate_alert``. Observer only: it never changes the policy.
 """
 from __future__ import annotations
 
 import gc
+import logging
 import os
 import threading
 import time
+from collections import deque
 from typing import Callable
+
+from shared.observability.incidents import IncidentLog
+
+_log = logging.getLogger(__name__)
 
 SLOW_FULL_MS = 100    # the slow-collection bound loop_watchdog.GcPauses already counts (technical, no trading value)
 MAX_FREEZES = 24      # freezes between two thaws (technical bound on what a frozen cycle can keep until reclaimed)
@@ -76,8 +89,14 @@ class FreezeAfterSlowFull:
 
     def __init__(self, slow_ms: int = SLOW_FULL_MS, max_freezes: int = MAX_FREEZES,
                  freeze: Callable[[], None] = gc.freeze, frozen: Callable[[], int] = gc.get_freeze_count,
-                 unfreeze: Callable[[], None] = gc.unfreeze) -> None:
+                 unfreeze: Callable[[], None] = gc.unfreeze, clock: Callable[[], float] = time.monotonic,
+                 rate_alert_per_hour: int | None = None, rate_window_s: float = 3600.0) -> None:
         self.slow_ms, self.max_freezes = slow_ms, max_freezes
+        self._clock, self.rate_window_s = clock, rate_window_s
+        self.rate_alert_per_hour = rate_alert_per_hour or max(1, max_freezes // 3)
+        self._recent: deque[float] = deque(maxlen=self.rate_alert_per_hour * 4)   # monotonic times of the newest freezes
+        self.rate_alert = False
+        self._incidents = IncidentLog(_log, "gc_freeze_rate_high", monotonic=clock)
         self._freeze, self._frozen, self._unfreeze = freeze, frozen, unfreeze
         self._lock = threading.Lock()
         self.freezes = 0   # since the last thaw
@@ -99,13 +118,36 @@ class FreezeAfterSlowFull:
             self._freeze()   # inside the collector's stop callback: survivors only, nothing young is left
             self.freezes += 1
             self.last_full_ms, self.last_freeze_at = ms, time.time()
+            self._recent.append(self._clock())
+
+    def _last_hour(self, now: float) -> int:
+        while self._recent and now - self._recent[0] > self.rate_window_s:
+            self._recent.popleft()
+        return len(self._recent)
+
+    def check_rate(self) -> bool:
+        """T-3065: True while the freezes of the last hour are at the alert rate; logs once when that starts and once
+        when it ends (never from inside the collector's callback: the lag monitor calls this)."""
+        now = self._clock()
+        with self._lock:
+            count = self._last_hour(now)
+            high, was = count >= self.rate_alert_per_hour, self.rate_alert
+            self.rate_alert = high
+        if high and not was:
+            self._incidents.failed("", f"{count}_freezes_in_{int(self.rate_window_s // 60)}_min", at=now,
+                                   alert_at=self.rate_alert_per_hour, thaws=self.thaws)
+        elif was and not high:
+            self._incidents.recovered("", at=now)
+        return high
 
     def snapshot(self) -> dict:
         with self._lock:
             return {"on": True, "freezes": self.freezes, "max_freezes": self.max_freezes, "thaws": self.thaws,
                     "last_thaw_at": self.last_thaw_at,
                     "frozen_objects": self._frozen(), "slow_full_ms": self.slow_ms,
-                    "last_full_ms": self.last_full_ms, "last_freeze_at": self.last_freeze_at}
+                    "last_full_ms": self.last_full_ms, "last_freeze_at": self.last_freeze_at,
+                    "freezes_last_hour": self._last_hour(self._clock()),
+                    "rate_alert_per_hour": self.rate_alert_per_hour, "rate_alert": self.rate_alert}
 
 
 POLICY: FreezeAfterSlowFull | None = None
@@ -123,6 +165,11 @@ def install(pauses, policy: FreezeAfterSlowFull | None = None) -> FreezeAfterSlo
         pauses.listeners.append(policy)
     POLICY = policy
     return policy
+
+
+def check_rate() -> bool:
+    """T-3065: the installed policy's freeze-rate alert (False when the freeze is switched off)."""
+    return POLICY.check_rate() if POLICY is not None else False
 
 
 def snapshot() -> dict:
