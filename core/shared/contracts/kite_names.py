@@ -28,10 +28,12 @@ _ROOT = r"(?P<root>[A-Z0-9&\-]+?)"
 # index's tradingsymbol. Kite's instruments dump (https://api.kite.trade/instruments, segment INDICES) names the spot
 # indices "NIFTY 50" (token 256265), "NIFTY BANK" (260105), "NIFTY FIN SERVICE", "NIFTY MID SELECT", "NIFTY NEXT 50"
 # (NSE) and "SENSEX", "BANKEX" (BSE); the same NSE map is config/backtest.yaml index_symbols (not re-read from the dump
-# for this change: verify against the cached instruments CSV when adding a name).
+# for this change: verify against the cached instruments CSV when adding a name). T-3348: NIFTYFPI (NFO FUT + CE/PE, lot
+# 1100) is the F&O root of the NSE index "NIFTY FPI 150" (segment INDICES, token 418825; cached Kite masters
+# instruments-NSE / -NFO 2-11 Nov 2026, read for T-3347); NSE lists no equity of that name.
 INDEX_SPOT_NAMES = {"NIFTY": "NIFTY 50", "BANKNIFTY": "NIFTY BANK", "FINNIFTY": "NIFTY FIN SERVICE",
                     "MIDCPNIFTY": "NIFTY MID SELECT", "NIFTYNXT50": "NIFTY NEXT 50", "SENSEX": "SENSEX",
-                    "BANKEX": "BANKEX"}
+                    "BANKEX": "BANKEX", "NIFTYFPI": "NIFTY FPI 150"}
 
 
 def index_spot_name(underlying: str | None) -> str | None:
