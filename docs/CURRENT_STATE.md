@@ -15,15 +15,15 @@
 | jobs | `040faae6` | 12 Nov 07:47 IST | deploy/gate of 040faae6, check passed |
 | market-data | `040faae6` | 12 Nov 07:47 IST | deploy/gate of 040faae6, check passed |
 | trades | `040faae6` | 12 Nov 07:47 IST | deploy/gate of 040faae6, check passed |
-| web | `df7470cd` | 12 Nov 07:51 IST | hotfix of df7470cd, check passed |
+| web | `93a286f1` | 12 Nov 09:20 IST | hotfix of 93a286f1, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
-- 12 Nov 07:51 IST · `df7470cd` · hotfix: web, check passed · T-3152
+- 12 Nov 09:20 IST · `93a286f1` · hotfix: web, check passed · web at 93a286f1; no ticket names this commit
+- 12 Nov 07:51 IST · `df7470cd` · hotfix: web, check passed · T-3152, T-3325
 - 12 Nov 07:47 IST · `040faae6` · deployed, check passed · T-3031, T-3246, T-3306
 - 12 Nov 07:32 IST · `967dc310` · deployed, check passed · T-3281, T-3322
 - 12 Nov 05:47 IST · `2d15d754` · deployed, check passed · T-3315, T-3317, T-3319, T-3321
-- 12 Nov 05:39 IST · `a7ac8545` · rolled back to a7ac8545 after b15ac7c0 · every service at a7ac8545; no ticket names this commit
 <!-- status:live:end -->
 
 **Open P0/P1 tickets** (77):
