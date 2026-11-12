@@ -173,6 +173,9 @@ class KiteClient:
         # T-1520: history held by (token, interval, day): completed days kept on disk, today's completed bars only,
         # one Kite call per missing range, identical misses in flight share it.
         self.candle_cache = HistoryDays(cache_dir / "history_days.sqlite3")
+        # T-2273: today's missing bars from the collector's stream before a Kite call (market_data.stream_tail); set by
+        # the service app when SIGNAL_ENGINE_URL names the collector, None otherwise (Kite only, as before)
+        self.stream_tail = None
         # Optional, deliberately metadata-only observers installed by the service app: one per Kite call
         # (request_observer) and, T-1976, one per historical / quote read (upstream_observer: caller, key, cache
         # outcome, queue wait, data age).
@@ -571,8 +574,9 @@ class KiteClient:
                 candles, readjusted = await self.candle_cache.recheck(token, interval, start, end, oi, fetch,
                                                                       caller=CALLER.get(), record=record)
             else:
+                stream = self.stream_tail.bars if self.stream_tail is not None and not oi else None
                 candles = await self.candle_cache.get(token, interval, start, end, oi, fetch, caller=CALLER.get(),
-                                                      record=record)
+                                                      record=record, stream=stream)
         except BaseException:
             record["outcome"] = "error"
             raise
