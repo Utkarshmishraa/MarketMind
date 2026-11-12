@@ -100,3 +100,24 @@ def _no_tracker_login_nudge(monkeypatch):
     no-op unless a test restores it (tests/test_t914_tracker_login_sync.py)."""
     from src.services import kite_auth_service
     monkeypatch.setattr(kite_auth_service, "_post_tracker_sync_request", lambda base: None)
+
+
+def _settle_session_inputs() -> None:
+    """Join every Session-checks input load still in flight, then drop what is held."""
+    from src.controllers import session_controller
+    for t in [t for t in threading.enumerate() if t.name.startswith("swr-session-today")]:
+        t.join(10)
+    alive = sorted(t.name for t in threading.enumerate() if t.name.startswith("swr-session-today"))
+    assert not alive, f"Session-checks input loads still running after 10 s: {alive}"
+    session_controller._inputs.clear()
+
+
+@pytest.fixture(autouse=True)
+def _isolate_session_inputs():
+    """T-3321 (nightly b15ac7c0, 12 Nov 2026: test_t3257's off-hours read measured nothing): a load of the Session checks'
+    inputs started by one test (the app start's warm_inputs, or a stale read's background refresh) finished inside the
+    next test, after its clear(), and stored its answer stamped with that test's pinned clock, so the next read was
+    served it as fresh. Each test now starts and ends with no such load in flight and nothing held."""
+    _settle_session_inputs()
+    yield
+    _settle_session_inputs()

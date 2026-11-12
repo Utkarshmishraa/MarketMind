@@ -497,7 +497,7 @@ switch ($Command) {
         $py = Join-Path $repo '.venv-win\Scripts\python.exe'
         if (-not (Test-Path -LiteralPath $py)) { $py = 'python' }
         & $py -X utf8 (Join-Path $repo 'scripts\nightly_report.py') --root $repo --sha $sha --gate-exit $rc `
-            --log (Join-Path $localData "gate-logs\$sha8\gate-$sha8.log") | Out-Host
+            --log (Join-Path $localData "gate-logs\nightly-$sha8\gate-$sha8.log") | Out-Host   # T-3322: the full suite's own folder
         exit 0   # a report, never a blocker: the tickets carry the failures
     }
     'guards' {
