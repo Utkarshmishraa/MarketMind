@@ -1,18 +1,17 @@
 'use client';
-// System › Jobs: one prepared read (GET /api/ideas/view/system/jobs: the nightly jobs, built when a job ends, and the
-// MarketMind server's own jobs).
-//   KPI strip   Tonight's jobs (done of all) · Failed · Warnings · Next run · Chain ended (jobs-model.js jobsKpis)
-//   cards       act now first: Needs a look (failed or warning jobs, each with its reason and what to do) ·
-//               After-close jobs (the chain, research rules and backtest runs, backtest results) · Through the day
-//               (Research scans open from its foot) · F&O ban list (the loader)
+// The jobs' cards of System › Health (T-3409: the Jobs tab joined Health): one prepared read (GET
+// /api/ideas/view/system/jobs: the nightly jobs, built when a job ends, and the MarketMind server's own jobs).
+//   cards       Needs a look (failed or warning jobs, each with its reason and what to do) · After-close jobs (the
+//               chain, research rules and backtest runs, backtest results, when it ended, the next run) · Through the
+//               day (Research
+//               scans open from its foot) · F&O ban list (the loader)
 // Writes only the ban-list load and a research scan the owner starts. Places no order.
 import dynamic from 'next/dynamic';
-import {PageLayout, Chip, useDrawer} from '@/components/ui';
+import {Chip, useDrawer} from '@/components/ui';
 import {useSystemView} from '@/hooks/useSystemView';
 import {useServedSchedule} from '@/hooks/query-core';
-import {byUrgency} from '@/lib/urgency';
 import BanListPanel from '@/components/BanListPanel';
-import {jobRows, jobsCardPlan, jobsKpis, nextChainRun} from './jobs-model';
+import {jobRows, jobsCardPlan, nextChainRun, nextRunRow} from './jobs-model';
 import {jobRowsBody} from './JobRows';
 import styles from './SystemScreens.module.css';
 
@@ -38,7 +37,8 @@ export function backtestRow(health) {
 
 const couldNot = (what, reason) => `${what} could not be read${reason ? `: ${reason}` : ''}`;
 
-export default function JobsView() {
+/** -> {cards, ready}: the jobs' cards for System › Health (its KPI strip keeps its six tiles; Tonight's jobs is its own). */
+export function useJobsCards() {
   const view = useSystemView('jobs');
   const schedule = useServedSchedule();
   const ready = !view.isPending;
@@ -46,10 +46,9 @@ export default function JobsView() {
   const failed = {health: health.failed && !health.body, overview: server.failed && !server.body};
   const next = nextChainRun(schedule, Date.now(), health.body?.chain || null);
   const rows = ready ? jobRows({health: health.body, overview: server.body, next}) : [];
-  const kpis = jobsKpis({health: health.body, rows, next, ready, failed});
   const asOf = health.body?.observed_at || server.body?.observed_at || null;
   const plans = ready ? jobsCardPlan(rows, {health: health.body, overviewFailed: failed.overview, healthFailed: failed.health}) : [];
-  const extra = backtestRow(health.body);
+  const extra = [backtestRow(health.body), nextRunRow(next)].filter(Boolean);
   const cards = plans.map(p => (p.id === 'ban'
     ? {id: 'ban', title: p.title, urgency: p.missing ? 'act' : 'info', chip: p.missing ? <Chip tone="crit">Not loaded</Chip> : null,
       body: <>
@@ -60,13 +59,6 @@ export default function JobsView() {
     : {id: `jobs-${p.id}`, title: p.title, urgency: p.urgency, count: p.rows.length, state: p.state,
       reason: p.state === 'na' ? couldNot(p.id === 'other' ? 'The server’s jobs' : 'The nightly jobs', p.id === 'other' ? server.reason : health.reason) : p.reason,
       footer: p.id === 'other' ? <OpenScans /> : null, ...(asOf ? {asOf, staleAfterS: 900} : {}),
-      body: jobRowsBody(p.id === 'chain' && extra ? {...p, extraRows: [extra]} : p)}));
-  const top = !ready ? <p className="ui-state" role="status">Reading the jobs…</p>
-    : view.isError ? <p className="ui-state" role="alert">{health.reason}</p> : null;
-  return (
-    <main className={styles.screen} data-page="system-jobs" data-system-view="jobs">
-      <h1 className="ui-sr">System · Jobs</h1>
-      <PageLayout label="System · Jobs" kpis={kpis} cards={byUrgency(cards, c => c.urgency)} top={top} />
-    </main>
-  );
+      body: jobRowsBody(p.id === 'chain' && extra.length ? {...p, extraRows: extra} : p)}));
+  return {cards, ready};
 }

@@ -132,7 +132,7 @@ SYSTEM_LINKS = [
     ("Service APIs", "ideas service API", "http://127.0.0.1:8001/docs", "http://127.0.0.1:8001/health", "Decisions, ideas, AI validations (API docs)"),
     ("Service APIs", "Trade Tracker API", "http://127.0.0.1:8002/docs", "http://127.0.0.1:8002/api/trades/status", "Trade lifecycle (API docs)"),
     # T-1277: the AIAD web app (:3100) is retired (T-1225); its screens live in this site under /ai.
-    ("AI", "AI", "http://127.0.0.1:3000/system?tab=ai", "http://127.0.0.1:3000/system?tab=ai", "System › AI: model state, local model, answer times (T-1403)"),
+    ("AI", "AI", "http://127.0.0.1:3000/ai", "http://127.0.0.1:3000/ai", "The AI page: model state, local model, answer times (T-1403; its own page since T-3409)"),
     ("AI", "News & knowledge", "http://127.0.0.1:3000/news?tab=knowledge", "http://127.0.0.1:3000/news?tab=knowledge", "News › Knowledge: market news and evidence search (T-1403)"),
     ("AI", "AI service API", "http://127.0.0.1:8766/docs", "http://127.0.0.1:8766/v1/health", "AI gateway (needs a token)"),
     ("Local AI", "Ollama", "http://127.0.0.1:11434/api/tags", "http://127.0.0.1:11434/api/version", "Installed local models"),

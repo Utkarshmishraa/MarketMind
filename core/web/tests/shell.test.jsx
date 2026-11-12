@@ -123,7 +123,7 @@ describe('the one app shell (T-1198; T-1399 one layout: header + right rail, no 
 describe('T-1399 navigation: 8 pages, page tabs, no page lost (review must-fix 4)', () => {
   // Every route the old bar and footer linked.
   const todayRoutes = ['/system', '/personal-trades', '/dashboard', '/market-insight', '/orchestrator', '/portfolio',
-    '/backtesting', '/chart', '/development', '/paper-ledger', '/news'];   // T-1403: /ai and /ai/news redirect to System › AI and News
+    '/backtesting', '/chart', '/development', '/paper-ledger', '/news', '/ai'];   // T-3409: /ai is the AI page; /ai/news redirects to News
 
   it('links every old route, as a page or a page tab', () => {
     // every link the shell offers: the pages and each page's tabs (this PC's tabs only when local)
@@ -134,11 +134,12 @@ describe('T-1399 navigation: 8 pages, page tabs, no page lost (review must-fix 4
     expect(hrefs.some(h => /^https?:/.test(h))).toBe(false);
   });
 
-  it('eight pages in header order; each route belongs to one page', () => {
-    expect(PAGES.map(p => p.label)).toEqual(['Dashboard', 'Desk', 'Trades', 'Options', 'Charts', 'News', 'Backtest', 'System']);
+  // T-3409 (owner 12 Nov 2026 21:05: "AI should be a separate page not inside system"): nine pages, AI before System
+  it('nine pages in header order; each route belongs to one page', () => {
+    expect(PAGES.map(p => p.label)).toEqual(['Dashboard', 'Desk', 'Trades', 'Options', 'Charts', 'News', 'Backtest', 'AI', 'System']);
     expect(pageFor('/portfolio').id).toBe('trades');
     expect(pageFor('/paper-ledger').id).toBe('backtest');
-    expect(pageFor('/ai').id).toBe('system');
+    expect(pageFor('/ai').id).toBe('ai');
     expect(pageFor('/ai/news').id).toBe('news');
     expect(pageFor('/development').id).toBe('system');
     expect(pageFor('/insight').id).toBe('options');
@@ -149,12 +150,12 @@ describe('T-1399 navigation: 8 pages, page tabs, no page lost (review must-fix 4
   });
 
   it('page tabs mark the active view, including query views; Dev board only on this PC', () => {
-    expect(pageTabs('/system', 'view=jobs', true).find(t => t.active).label).toBe('Jobs');
+    expect(pageTabs('/system', 'view=setup', true).find(t => t.active).label).toBe('Setup');
     expect(pageTabs('/system', 'view=kite', true).find(t => t.active).label).toBe('Kite and accounts');
-    // the System tabs (and the Dev board on this PC)
-    expect(pageTabs('/system', '', true).map(t => t.label)).toEqual(['Health', 'Kite and accounts', 'Jobs', 'Storage', 'Settings', 'Strategies', 'AI', 'Dev board']);
+    // the System pages (T-3409: three, and the Dev board on this PC)
+    expect(pageTabs('/system', '', true).map(t => t.label)).toEqual(['Health', 'Kite and accounts', 'Setup', 'Dev board']);
     expect(pageTabs('/system', '', true).find(t => t.active).label).toBe('Health');
-    expect(pageTabs('/system', 'tab=ai', true).find(t => t.active).label).toBe('AI');
+    expect(pageTabs('/ai', '', true)).toEqual([]);
     expect(pageTabs('/news', 'tab=knowledge', true).map(t => t.label)).toEqual(['India', 'World']);   // T-2448: no Knowledge tab
     expect(pageTabs('/system', '', false).map(t => t.label)).not.toContain('Dev board');
     expect(pageTabs('/system', '', true).map(t => t.label)).toContain('Dev board');
@@ -167,8 +168,8 @@ describe('T-1399 navigation: 8 pages, page tabs, no page lost (review must-fix 4
     expect(pageNameFor('/market-insight')).toBe('Options');
     expect(pageNameFor('/portfolio')).toBe('Trades · Holdings');
     expect(pageNameFor('/paper-ledger')).toBe('Backtest · Paper');
-    expect(pageNameFor('/system', 'tab=ai')).toBe('System · AI');
-    expect(pageNameFor('/system', 'view=storage')).toBe('System · Storage');
+    expect(pageNameFor('/ai')).toBe('AI');
+    expect(pageNameFor('/system', 'view=setup')).toBe('System · Setup');
     expect(pageNameFor('/')).toBe('Dashboard');
     for (const gone of ['/fno', '/signals', '/analysis']) expect(pageNameFor(gone)).toBe('');
     expect(documentTitleFor('/ai/news')).toBe('News');
@@ -176,7 +177,7 @@ describe('T-1399 navigation: 8 pages, page tabs, no page lost (review must-fix 4
 
   it('shortcuts; ignored while typing; the unreachable phone page menu is gone (T-1971)', () => {
     expect(SHORTCUTS).toEqual({h: '/dashboard', d: '/orchestrator', t: '/personal-trades', i: '/market-insight', c: '/chart', n: '/news',
-      b: '/backtesting', s: '/system', a: '/system?tab=ai'});
+      b: '/backtesting', a: '/ai', s: '/system'});
     expect(isTypingTarget({ tagName: 'INPUT' })).toBe(true);
     expect(isTypingTarget({ tagName: 'textarea' })).toBe(true);
     expect(isTypingTarget({ tagName: 'DIV', isContentEditable: true })).toBe(true);

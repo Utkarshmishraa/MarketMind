@@ -9,7 +9,7 @@ import {PageLayout} from '@/components/ui';
 import {useTestDayCards} from './BacktestTestDayRuns';
 import {useSetupTestCards} from './SetupTest';
 import {HeaderOnly} from './RunHeader';
-import {useCardAnchor} from './card-anchor';
+import {useCardAnchor} from '@/components/ui/card-anchor';
 import own from './BacktestScreens.module.css';
 
 export default function TestTab({card = null}) {

@@ -17,6 +17,7 @@ vi.mock('@/hooks/query-core', async (orig) => ({...(await orig()), useServedSche
 vi.mock('@/lib/shell-session', () => ({useShellSession: () => ({mode: 'CLOSED'})}));
 vi.mock('@/lib/api-client', () => ({KITE_LOGIN_PATH: '/api/kite/login'}));
 vi.mock('@/components/BanListPanel', () => ({default: () => <div data-testid="ban-list" />}));
+vi.mock('next/dynamic', () => ({default: () => function Later() { return null; }}));
 vi.mock('@/components/system/ChromeNotify', () => ({ChromeChip: () => null, ChromeNotifyBody: () => null}));
 vi.mock('@/components/system/ServiceRestart', () => ({RestartOpener: ({title}) => <button type="button">Restart {title}</button>}));
 vi.mock('@/components/ui', async (orig) => ({...(await orig()),
@@ -44,8 +45,10 @@ describe('T-3274 System › Health', () => {
     const html = await render();
     const ids = order(html);
     expect(ids[0]).toBe('health-fix');
-    expect(ids).toEqual(expect.arrayContaining(['health-trading', 'health-automation', 'health-safety', 'health-ai', 'data', 'reliability',
-      'svc-ideas', 'svc-market-data', 'chrome-notify']));
+    // T-3409: the Jobs tab's cards joined Health; the AI is its own page (no AI card here)
+    expect(ids).toEqual(expect.arrayContaining(['health-trading', 'health-automation', 'health-safety', 'data', 'reliability',
+      'svc-ideas', 'svc-market-data', 'chrome-notify', 'jobs-chain', 'jobs-other', 'ban']));
+    expect(ids).not.toContain('health-ai');
     expect(ids.indexOf('health-fix')).toBeLessThan(ids.indexOf('svc-ideas'));
     expect(html).toMatch(/data-kpis="ready=2 to fix kite=Act now services=\d+ of \d+ jobs=Not run backups=\d of \d overall=\w+"/);
   });

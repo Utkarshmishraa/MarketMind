@@ -870,12 +870,12 @@
   },
   {
    "page": "System AI",
-   "path": "/system?tab=ai",
+   "path": "/ai",
    "mock": "board",
    "items": [
     {
      "id": "AI-01",
-     "sel": "data-testid=page-tabs >> role=link[name=\"AI\"]"
+     "sel": "role=navigation[name=\"Pages\"] >> role=link[name=\"AI\"]"
     },
     {
      "id": "AI-03",
@@ -1085,7 +1085,7 @@
   },
   {
    "page": "System jobs: ban list",
-   "path": "/system?view=jobs",
+   "path": "/system",
    "mock": "board",
    "items": [
     {
@@ -1096,7 +1096,7 @@
   },
   {
    "page": "System research scans",
-   "path": "/system?view=jobs",
+   "path": "/system",
    "mock": "board",
    "steps": [
     {
@@ -1128,7 +1128,7 @@
   },
   {
    "page": "System settings search",
-   "path": "/system?view=settings",
+   "path": "/system?view=setup",
    "mock": "board",
    "items": [
     {
@@ -1139,7 +1139,7 @@
   },
   {
    "page": "System settings",
-   "path": "/system?view=settings",
+   "path": "/system?view=setup",
    "mock": "board",
    "items": [
     {
@@ -1169,7 +1169,7 @@
   },
   {
    "page": "System jobs",
-   "path": "/system?view=jobs",
+   "path": "/system",
    "mock": "board",
    "items": [
     {
@@ -1188,7 +1188,7 @@
   },
   {
    "page": "System storage",
-   "path": "/system?view=storage",
+   "path": "/system?view=setup",
    "mock": "board",
    "items": [
     {
@@ -1242,7 +1242,7 @@
    "items": [
     {
      "id": "SHELL-02f",
-     "sel": "data-testid=page-tabs >> role=link[name=\"AI\"]"
+     "sel": "role=navigation[name=\"Pages\"] >> role=link[name=\"AI\"]"
     }
    ]
   },
@@ -1258,12 +1258,12 @@
   },
   {
    "page": "Shell AI navigation moved to System",
-   "path": "/system?tab=ai",
+   "path": "/ai",
    "mock": "board",
    "items": [
     {
      "id": "SHELL-02f",
-     "sel": "data-testid=page-tabs >> role=link[name=\"AI\"]"
+     "sel": "role=navigation[name=\"Pages\"] >> role=link[name=\"AI\"]"
     }
    ]
   },

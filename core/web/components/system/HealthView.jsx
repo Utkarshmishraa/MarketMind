@@ -1,12 +1,16 @@
 'use client';
-// System › Health, "is the machine fine, and can I trade?": one prepared read (GET /api/ideas/view/system/health).
+// System › Health, "is the machine fine, and can I trade?": two prepared reads (GET /api/ideas/view/system/health and,
+// since the Jobs tab joined it (T-3409, owner 12 Nov 2026), /api/ideas/view/system/jobs: ./JobsCards.jsx).
 //   KPI strip   Ready to trade · Kite (good until) · Services (n of m up) · Tonight's jobs · Backups · Overall
 //   cards       act now first: Needs fixing, Trading readiness (Kite login and expiry, ban list, calendar, today's data),
 //               each service (state, slow replies, memory, data age, Restart…), data collection, slow pages, Automation,
-//               daily reliability, Safety (backups, incidents), AI, Chrome notifications
+//               the jobs (Needs a look, After-close jobs, Through the day, F&O ban list), daily reliability, Safety
+//               (backups, incidents), Chrome notifications. The AI is its own page (/ai).
 // A part that could not be read says so with its reason. Writes only what the owner presses (the Kite login link,
-// Retry NSE fetch, the ban-list load, a restart request through its drawer). Places, modifies or cancels no order.
+// Retry NSE fetch, the ban-list load, a research scan, a restart request through its drawer). Places, modifies or
+// cancels no order.
 import {useEffect} from 'react';
+import {useCardAnchor} from '@/components/ui/card-anchor';
 import {PageLayout} from '@/components/ui';
 import {useSystemView} from '@/hooks/useSystemView';
 import {useServedSchedule} from '@/hooks/query-core';
@@ -14,6 +18,7 @@ import {useShellSession} from '@/lib/shell-session';
 import {layoutPhase} from '@/lib/poll-cadence';
 import {orderedSections} from '@/lib/urgency';
 import {ChromeChip, ChromeNotifyBody} from './ChromeNotify';
+import {useJobsCards} from './JobsCards';
 import {healthAreas, healthKpis, healthSummary} from './health-summary';
 import {readinessCards, useKiteNotice} from './ReadinessCards';
 import {OverallDetail, serviceSectionCards} from './ServiceCards';
@@ -35,6 +40,7 @@ export function SafeToTrade({verdict}) {
 
 export default function HealthView() {
   const view = useSystemView('health');
+  const jobsPart = useJobsCards();
   const notice = useKiteNotice();
   const schedule = useServedSchedule();
   const session = useShellSession();
@@ -57,9 +63,11 @@ export default function HealthView() {
     ...readinessCards({summary, areas: healthAreas(summary), board: board.body, onBan}),
     ...(slow ? [{...slow, urgency: slow.urgent ? 'act' : 'info'}] : []),
     ...serviceSectionCards({board, restarts: view.part('restarts'), collection: view.part('collection'), reliability: view.part('reliability')}),
+    ...jobsPart.cards,
     {id: 'chrome-notify', title: 'Chrome notifications', urgency: 'info', chip: <ChromeChip />, body: <ChromeNotifyBody />},
   ] : [];
   const ordered = orderedSections('system', layoutPhase(session), cards, card => card.urgency);
+  useCardAnchor(ordered.length);   // an old Jobs address lands on #jobs-chain once that card is drawn
   const top = !placed ? <p className="ui-state" role="status" data-testid="health-loading">Checking every part of MarketMind…</p>
     : view.isError ? <p className="ui-state" role="alert" data-testid="health-failed">{board.reason}</p>
       : <>{notice ? <p className="ui-state" role="status" data-testid="health-kite-notice">{notice}</p> : null}<SafeToTrade verdict={safeVerdict(summary)} /></>;

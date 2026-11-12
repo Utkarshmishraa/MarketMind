@@ -118,7 +118,7 @@ export const PAGES: {name: string; path: string; when: Date | string | number; m
     await page.route(u => u.pathname.endsWith('/api/ideas/paper-today'), r => r.fulfill(json({status: 'OK', basis: 'PAPER', session: '2026-10-30', is_today: false, in_session: false, counts: {}, open: {count: 0}, closed: {count: 0}, rows: []})));   // T-3068
     await page.route('**/api/ideas/test-day/runs*', r => r.fulfill(json({days: ['2026-10-21'], runs: [], label: 'TEST / HISTORICAL REPLAY (SIMULATED)'})));
   }})),
-  ...['/system', '/system?view=jobs', '/system?view=storage', '/system?view=kite', '/system?view=settings', '/system?view=strategies', '/system?tab=ai']
+  ...['/system', '/system?view=kite', '/system?view=setup', '/ai']
     .map(path => ({name: `System ${path}`, path, when: SHELL_NOW, mock: mockSystem})),
   // T-3266: the Desk is its one view read: an empty SIMULATED view (no rows), as a quiet start of day
   {name: 'Desk', path: '/orchestrator', when: SHELL_NOW, mock: async page => {

@@ -1,4 +1,4 @@
-// T-1403 (T-1394 section 6.9; owner 23 Oct ~04:00 "do the AI screens next"): the KPI strips and cards of System › AI
+// T-1403 (T-1394 section 6.9; owner 23 Oct ~04:00 "do the AI screens next"): the KPI strips and cards of the AI page
 // and News › Knowledge, from the operations board's AI slice (GET /api/ideas/operations/board `ai`, built by
 // core/orchestrator/ops_board.py). Pure (unit-tested in tests/t1403-ai-screens.test.ts). Formatting and colour rules only:
 // every state (runtime ready, AI off, validation) comes from the server; nothing here approves, sizes or places a trade.
@@ -78,7 +78,7 @@ function mainFailure(ai: OpsBoardAi | undefined | null) {
   return top ? {code: top[0], words: plainCode(top[0])} : null;
 }
 
-/** System › AI KPIs (spec 6.9): AI, Answer time, Slowest answers, Errors 24 h, Answers with sources (T-2507 8.3), GPU memory free. */
+/** the AI page KPIs (spec 6.9): AI, Answer time, Slowest answers, Errors 24 h, Answers with sources (T-2507 8.3), GPU memory free. */
 export function systemAiKpis(ai: OpsBoardAi | undefined | null, model: ModelCheck | null = null): AiKpi[] {
   const on = aiIsOn(ai);
   const at = str(ai?.fetched_at);
@@ -212,7 +212,7 @@ export function sourcesCard(ai: OpsBoardAi | undefined | null): AiCardSpec {
     footer: latest.length ? 'Newest answers and what they read' : 'No answer used the library yet'};
 }
 
-/** System › AI cards: Start AI is drawn by the page (it has an action); these carry the facts. */
+/** the AI page cards: Start AI is drawn by the page (it has an action); these carry the facts. */
 export function systemAiCards(ai: OpsBoardAi | undefined | null, model: ModelCheck | null = null): AiCardSpec[] {
   if (!aiIsOn(ai) && ai && (modelKnown(model) || model?.state === 'unavailable')) {
     // T-1329: the activity report is missing: say that, never "AI is off" (the model status above is its own check)
@@ -295,7 +295,7 @@ export function gpuName(name: unknown): string {
   return String(name ?? '').replace(/^\s*(NVIDIA|AMD|Intel\(R\))\s+(GeForce\s+|Radeon\s+)?/i, '').trim();
 }
 
-/** T-2448: what the library holds by kind of source (was News › Knowledge, now System › AI only). */
+/** T-2448: what the library holds by kind of source (was News › Knowledge, now the AI page only). */
 export function readCard(ai: OpsBoardAi | undefined | null): AiCardSpec {
   const k = rec(ai?.knowledge);
   if (!Object.keys(k).length) return {id: 'read', title: 'What it has read', state: 'na', reason: 'the AI service sent no knowledge summary'};

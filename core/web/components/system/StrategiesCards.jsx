@@ -1,5 +1,6 @@
 'use client';
-// System › Strategies (owner MVP 028, 11 Nov 2026): the options lane's strategies from one prepared read (GET
+// The options lane's strategy cards of System › Setup (owner MVP 028, 11 Nov 2026; T-3409: the Strategies tab joined
+// Setup), from one prepared read (GET
 // /api/ideas/view/system/strategies, part `strategies`, built every 30 s by the ideas service).
 //   KPI strip   Lane now (no opportunity / data failure / alerting / market closed) · Alerts · Not alerted · Subscribed
 //               · NIFTY regime (strategies-model.js strategyKpis)
@@ -8,10 +9,8 @@
 //               drawer) · Experimental and approved · Capacity · Research results (labelled post-initial-tuning)
 // A block the service could not read says "could not be read" with its reason. Read-only: switching a scenario on or
 // off is a settings change (docs/COMMANDS.md); nothing here writes, places, modifies or cancels anything.
-import {PageLayout} from '@/components/ui';
 import GlanceRows from '@/components/ui/GlanceRows';
 import {useSystemView} from '@/hooks/useSystemView';
-import {byUrgency} from '@/lib/urgency';
 import {strategyCards, strategyKpis} from './strategies-model';
 import styles from './SystemScreens.module.css';
 
@@ -43,7 +42,8 @@ function cardOf(c) {
     </div>};
 }
 
-export default function StrategiesView() {
+/** -> {kpis, cards, top}: the strategies' tiles and cards for System › Setup. */
+export function useStrategiesCards() {
   const view = useSystemView('strategies');
   const part = view.part('strategies');
   const body = part.body || null;
@@ -51,8 +51,5 @@ export default function StrategiesView() {
   const cards = body ? strategyCards(body).map(cardOf) : [];
   const top = part.loading ? <p className="ui-state" role="status">Reading the strategies…</p>
     : part.failed ? <p className="ui-state" role="alert">The strategies could not be read: {part.reason}</p> : null;
-  return <main className={styles.screen} data-page="system-strategies" data-system-view="strategies">
-    <h1 className="ui-sr">System · Strategies</h1>
-    <PageLayout label="System · Strategies" kpis={kpis} cards={byUrgency(cards, c => c.urgency)} top={top} />
-  </main>;
+  return {kpis, cards, top};
 }

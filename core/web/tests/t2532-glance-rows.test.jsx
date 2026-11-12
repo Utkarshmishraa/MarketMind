@@ -180,12 +180,19 @@ const CONFIG = {machine: {role: 'live'}, kiteRedirect: {url: 'http://127.0.0.1:4
 
 /** The views, each as the System / Backtest route draws it (T-3273: the rebuilt Backtest tabs and its Details drawer). */
 const VIEWS = {
+  // T-3409: three System pages (Jobs joined Health; Strategies, Settings and Storage are Setup) and the AI page
   'System › Health': async () => { const V = (await import('../components/system/HealthView.jsx')).default; return <V />; },
-  'System › Jobs': async () => { const V = (await import('../components/system/JobsView.jsx')).default; return <V />; },
-  'System › Storage': async () => { const V = (await import('../components/system/StorageView.jsx')).default; return <V />; },
+  'System › Setup': async () => {
+    const V = (await import('../components/system/SetupView.jsx')).default;
+    const {QueryClient, QueryClientProvider} = await import('@tanstack/react-query');
+    return <QueryClientProvider client={new QueryClient()}><V /></QueryClientProvider>;
+  },
   'System › Kite and accounts': async () => { const V = (await import('../components/system/KiteView.jsx')).default; return <V config={CONFIG} />; },
-  'System › Settings': async () => { const V = (await import('../components/system/SettingsView.jsx')).default; return <V />; },
-  'System › AI': async () => { const {SystemAi} = await import('../components/ai/AiScreens.tsx'); return <SystemAi />; },
+  'AI': async () => {
+    const {AiPage} = await import('../components/ai/AiPage.tsx');
+    const {QueryClient, QueryClientProvider} = await import('@tanstack/react-query');
+    return <QueryClientProvider client={new QueryClient()}><AiPage /></QueryClientProvider>;
+  },
   // T-3404: Results holds Idea types, My strategies and Research rules; Test holds Test a day (its cards here) and Test a setup
   'Backtest › Results': async () => { const V = (await import('../components/backtesting/ResultsTab.jsx')).default; return <V />; },
   'Backtest › Paper': async () => { const V = (await import('../components/paper-ledger/PaperBoard.jsx')).default; return <V />; },
@@ -266,10 +273,9 @@ describe('T-2532 nothing is dropped: each moved sentence is one click away (the 
   const SENTENCES = {
     'System › Health': ['Kite login needed: the token has expired', 'Market closed: last update 23 h 49 min ago; nothing new until the next session',
       'No session today (weekend or exchange holiday): no recording expected', 'Backtest: Families answers in 7.1 s (budget 500 ms)',
-      'Ticks today: 0 accepted, 0 rejected'],
+      'Ticks today: 0 accepted, 0 rejected', 'Machine can close at ~18:10 IST once the backups finish.'],
     'System › Kite and accounts': ['Kite API use is under 80% of every limit', 'Portfolio analysis includes your mutual funds'],
-    'System › Jobs': ['Machine can close at ~18:10 IST once the backups finish.'],
-    'System › Storage': ['Sizes are measured by this machine’s watchdog every 6 hours'],
+    'System › Setup': ['Sizes are measured by this machine’s watchdog every 6 hours'],
     'Backtest › Results': ['no plain-buying control for this idea type: graded on its own result after costs; missing: after-cost result above zero',
       'Bull and bear flag, day candles — bull flag: no edge on development'],
     'Backtest › Test a day': ['2026-10-26 · failed · ran out of its memory allowance', 'Each trading day runs by itself after the close'],
@@ -290,7 +296,7 @@ describe('T-2532 nothing is dropped: each moved sentence is one click away (the 
 // T-3274 (owner 8 Nov 2026, System rebuild): the System tabs show labels, numbers and one status word; no ticket number,
 // ALL_CAPS code or file name on a face or in a tooltip (tests/support/system-view.js codesOnScreen)
 describe('T-3274 the System tabs carry no codes on screen', () => {
-  for (const name of Object.keys(VIEWS).filter(n => n.startsWith('System ›') && n !== 'System › AI')) {
+  for (const name of Object.keys(VIEWS).filter(n => n.startsWith('System ›'))) {
     it(`${name}: no ticket number, ALL_CAPS code or file name`, async () => {
       expect(codesOnScreen(await render(name))).toEqual([]);
     });

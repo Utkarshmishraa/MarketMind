@@ -25,7 +25,7 @@ export const healthWord = health => HEALTH_WORDS[String(health || '').toUpperCas
 /**
  * the parts the Overall tile names. The slowing cards
  * (header.degrading, as card labels) first; when the board is not OK but no card is slowing, the cards whose health is
- * not OK (the AI card is System › AI). The drawer lists them all.
+ * not OK (the AI is its own page, /ai). The drawer lists them all.
  */
 export function overallParts(board) {
   const cards = list(board?.cards);
@@ -61,7 +61,7 @@ export function overallChange(board) {
 
 /**
  * The System › Services and jobs KPI that is the services' own: Overall (the worst of the service cards). The other tiles
- * are the jobs' (jobs-model.js jobsKpis). `board` is the body (undefined while not read, null when the read failed).
+ * were the Jobs tab's (T-3409: their facts are the jobs' cards on Health). `board` is the body (undefined while not read, null when the read failed).
  * Nightly jobs (the jobs' tiles say it), Incidents today (Health's), Kite API use (Kite and accounts) and Data
  * (the Data collection card) are gone from here.
  */
@@ -76,7 +76,7 @@ export function overallKpi({board, failed = false}) {
     change: overall ? overallChange(board) : 'not reported', asOf: board.computed_at || null, staleAfterS: SYSTEM_STALE_AFTER_S, help, source};
 }
 
-/** One card per platform service (the AI card is System › AI): the answer first (Running / Check), then how slow its
+/** One card per platform service (the AI is its own page, /ai): the answer first (Running / Check), then how slow its
  *  replies are and the data age. */
 export function serviceCards(board) {
   return list(board?.cards).filter(c => c?.id !== 'ai').map(c => {

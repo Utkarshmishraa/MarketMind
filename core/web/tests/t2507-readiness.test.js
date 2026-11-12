@@ -62,7 +62,7 @@ describe('System › Health shows the served items as they are, each with its fi
     const all = byId(s.items);
     expect(all.kite.action).toEqual({kind: 'login', label: 'Log in on Kite'});
     expect(all.ban.action).toEqual({kind: 'ban', label: 'Fix the ban list'});
-    expect(all.cal.action).toEqual({kind: 'link', href: '/system?view=jobs', label: 'Open Jobs'});
+    expect(all.cal.action).toEqual({kind: 'link', href: '/system#jobs-chain', label: 'Open Jobs'});   // T-3409: the jobs are Health's cards
     expect(s.items.slice(0, 3).map(x => x.id)).toEqual(['kite', 'ban', 'cal']);   // act now first
   });
   it('T-2532: a served item without a glance (an older server) shows its level word, never the sentence', () => {

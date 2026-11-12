@@ -130,7 +130,7 @@ test('System › AI: the GPU name is readable (vendor words dropped, wraps inste
   await page.route('**/ai/model', r => r.fulfill(json({state: 'loaded', models: [{name: 'qwen2.5:7b-instruct'}]})));
   for (const w of [1366, 851]) {
     await page.setViewportSize({width: w, height: 768});
-    await page.goto('/system?tab=ai');
+    await page.goto('/ai');
     const card = page.locator('[data-card="model"]');
     await expect(card).toBeVisible({timeout: 40_000});
     expect(await card.locator('[data-glance]').count(), `GPU rows at ${w}`).toBeGreaterThan(0);   // T-2532: glance rows

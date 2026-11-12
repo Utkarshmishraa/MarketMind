@@ -401,3 +401,12 @@ def test_a_weekend_names_the_next_session_and_a_holiday_ahead_is_a_line():
     assert cal["words"] == "Calendar verified: weekend · next session Mon 2 Nov"
     lines = hf.calendar_detail(date(2026, 11, 2), shared.session.load(), CONTRACTS, None, FACTS)["lines"]
     assert "Tue 10 Nov is an exchange holiday · next session after it Wed 11 Nov" in lines
+
+
+def test_t3409_fix_links_name_the_new_system_pages():
+    """T-3409 (owner 12 Nov 2026): the Jobs tab joined System > Health, so the jobs, the calendar and the ban list link
+    its cards (#jobs-chain, #ban); Kite and the cash read stay on Kite and accounts. No retired tab address is served."""
+    assert hf.FIX_HREF["jobs"] == hf.FIX_HREF["cal"] == "/system#jobs-chain"
+    assert hf.FIX_HREF["ban"] == "/system#ban"
+    assert hf.FIX_HREF["kite"] == hf.FIX_HREF["cash"] == "/system?view=kite"
+    assert not any(re.search(r"view=(jobs|storage|settings|strategies)|tab=ai", h) for h in hf.FIX_HREF.values())

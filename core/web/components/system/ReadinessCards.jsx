@@ -1,6 +1,6 @@
 'use client';
 // System › Health: the readiness cards. "Needs fixing" (every item that blocks trading, each with its fix) and one card
-// per area (Trading readiness, Automation, Safety, AI). Each item is a glance row: dot, name, short state; the row opens
+// per area (Trading readiness, Automation, Safety). Each item is a glance row: dot, name, short state; the row opens
 // its full sentence, what to do and its fix in the drawer. The items are the server's (health-summary.js).
 // Writes only what the owner presses (the Kite login link, Retry NSE fetch, the ban-list load). Places no order.
 import {useEffect, useState} from 'react';
@@ -89,7 +89,7 @@ export function useKiteNotice() {
   return notice;
 }
 
-const AREA_URGENCY = {trading: 'watch', automation: 'watch', safety: 'info', ai: 'info'};
+const AREA_URGENCY = {trading: 'watch', automation: 'watch', safety: 'info'};
 
 /** The readiness cards: Needs fixing (only when something does), then one card per area in its fixed order. */
 export function readinessCards({summary, areas, board, onBan}) {

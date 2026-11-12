@@ -9,7 +9,7 @@
 //   * a block the service could not read says "could not be read" with its reason, the others still show;
 //   * no internal codes on screen; every glance row's own text stays short.
 import {describe, expect, it, vi} from 'vitest';
-import {renderToStaticMarkup} from 'react-dom/server';
+import {renderWithQuery} from './support/render-query';
 import {codesOnScreen, viewOf} from './support/system-view';
 import {LAYOUT} from '../lib/ui-layout.js';
 import BODY from './fixtures/mvp028-strategy-status.json';
@@ -24,8 +24,8 @@ vi.mock('@/components/ui', async (orig) => ({...(await orig()),
 }));
 
 const html = async () => {
-  const V = (await import('../components/system/StrategiesView.jsx')).default;
-  return renderToStaticMarkup(<V />);
+  const V = (await import('../components/system/SetupView.jsx')).default;   // T-3409: Strategies joined System › Setup
+  return renderWithQuery(<V />);
 };
 const cardIds = out => [...out.matchAll(/data-card="([^"]+)" data-urgency="([^"]+)"/g)].map(m => `${m[1]}:${m[2]}`);
 
@@ -34,7 +34,9 @@ describe('MVP 028 System › Strategies', () => {
     F.view = viewOf({strategies: BODY});
     const out = await html();
     expect(out).toContain('data-kpi="verdict">No opportunity|');
-    expect(out).toContain('data-kpi="coverage">90%|');
+    // T-3409: on Setup the subscription share is the Collector card's row (its strip keeps six tiles)
+    expect(out).not.toContain('data-kpi="coverage"');
+    expect(out).toMatch(/data-glance="subscribed"[\s\S]*?of/);
     expect(out).toContain('data-kpi="regime">Uptrend|');
     expect(out).toContain('Collector and coverage');
     expect(out).toMatch(/Gap[\s\S]*?300/);
@@ -66,7 +68,7 @@ describe('MVP 028 System › Strategies', () => {
     const out = await html();
     expect(out).toContain('The research registry could not be read: FileNotFoundError');
     expect(out).toContain('The collector could not be read: it did not answer (ConnectError)');
-    expect(out).toMatch(/data-kpi="coverage">\|The collector could not be read/);
+    expect(out).toMatch(/data-card="strategy-collector"[\s\S]*?The collector could not be read/);
     expect(out).toContain('Scenarios');
     expect(out).toContain('post-initial-tuning comparison — not independent validation');   // the label stays
   });
