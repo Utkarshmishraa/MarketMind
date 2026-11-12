@@ -212,7 +212,9 @@ def probe_targets(insight_data_url: str, port: int, tracker_url: str | None, env
     web = (env.get('WEB_INTERNAL_URL') or ('http://web:3000' if docker else 'http://127.0.0.1:3000')).rstrip('/')
     targets = {
         'SERVER': f'{server}/api/runtime',
-        'CLIENT': (f'{web}/dashboard', {'Host': '127.0.0.1:3000'}),
+        # T-3337: the web serves no /api/runtime (no pid), so its build stamp (GET /api/shell/machine 'build', the
+        # container's MARKETMIND_BUILD_SHA) is read beside the liveness page: a new build is a web restart
+        'CLIENT': (f'{web}/dashboard', {'Host': '127.0.0.1:3000'}, f'{web}/api/shell/machine'),
         'INSIGHT': f'{insight_data_url}/api/runtime',   # MIA's Kite-built Insight data service (:8004)
         'ORCHESTRATOR': f'http://127.0.0.1:{port}/api/runtime',
         'TRACKER': f"{tracker_url or 'http://127.0.0.1:8002'}/api/runtime",
@@ -484,8 +486,17 @@ class Operations:
         async with self.probe_lock:
             from ideas.loopback_url import service_client, within
             async with service_client(3) as client:   # T-1381: shared TLS context (no CA-bundle load on the loop) + a total deadline per probe
+                async def build_stamp(url, headers):
+                    """T-3337: the build a pid-less service runs (its 'build' field), None when unreadable (no restart rule
+                    then; the liveness status stays the main page's)."""
+                    try:
+                        response = await within(client.get(url, timeout=3, headers=headers), 3)
+                        build = response.json().get('build') if response.is_success else None
+                    except (httpx.HTTPError, asyncio.TimeoutError, ValueError, AttributeError):
+                        return None
+                    return build if isinstance(build, str) and build else None
                 async def one(name, target):
-                    url, headers = (target, None) if isinstance(target, str) else target
+                    url, headers, build_url = (target, None, None) if isinstance(target, str) else (*target, None)[:3]
                     started = time.perf_counter()
                     try:
                         response = await within(client.get(url, timeout=3, headers=headers), 3)
@@ -499,6 +510,8 @@ class Operations:
                                 cpu = round(100 * (runtime['cpu_seconds'] - previous[1]) / (measured_at - previous[2]), 2)
                             self.previous_cpu[name] = (runtime['pid'], runtime['cpu_seconds'], measured_at)
                             metrics = {'runtime': runtime, 'cpu_percent_one_core': cpu}
+                        if response.is_success and build_url:
+                            metrics = {'build': await build_stamp(build_url, headers)}
                         return {'service': name, 'status': 'UP' if response.is_success else 'DEGRADED', **metrics,
                             'http_status': response.status_code, 'probe_ms': round((time.perf_counter()-started)*1000, 2)}
                     except (httpx.HTTPError, asyncio.TimeoutError) as exc:
