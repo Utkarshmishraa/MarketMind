@@ -11,6 +11,15 @@ daily-loss limit (the same ``ui_prefs`` store, newest row wins, shared by every 
 * ``ai_hidden`` (on / off; T-1082, owner 1 Nov 2026): hide every AI element of the trader's pages for a client demo.
   Read only by the web app (``core/web/lib/ai-visibility.js``); decisions ignore it. Default off: AI shows as usual.
 
+* ``scenario.<ID>`` (on / off; T-3299 MM-MVP-003 + 029): one per entry of ``option_lane.scenarios.entries`` (B1, R, B2,
+  ..., T1), laid over that entry's ``enabled`` before ``option_lane.scenarios.registry.load`` reads it (every reader of
+  the lane goes through ``apply``). Owner decision 12 Nov 2026 18:45: "OFF only in session" -- a scenario can be
+  switched OFF at any time; switching it ON is refused inside the change freeze (``shared.session.change_freeze``: the
+  deploy/ops.conf FREEZE_START / FREEZE_END window on a trading day, never a time written here) and allowed after.
+  The switch is recorded apart from the scenario's content, so it never changes the scenario's config hash. Fail
+  closed: an unreadable store or a bad row gives the config value, so a scenario the config has OFF is never turned
+  on by a broken store.
+
 ``core/config/ideas.yaml`` holds the default; an owner-set value wins. ``apply`` lays the owner's values over the ideas
 params (``IdeasService.params``), so both readers see the effective value without a second reader; every pass calls
 ``refresh`` first (one SQLite read, off the event loop) and a save updates the snapshot at once, so a flip applies on
@@ -25,10 +34,12 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+from datetime import datetime
 from typing import Any
 
 from fastapi import APIRouter, Body, HTTPException, Request
 
+import shared.session
 from ideas import clock as clk
 from ideas.ideas.params import load_params
 
@@ -39,6 +50,7 @@ CHOICES: dict[str, tuple] = {
     "ai_hidden": (True, False),   # T-1082
 }
 ON_OFF = frozenset(name for name, choices in CHOICES.items() if choices == (True, False))
+SCENARIO_PREFIX = "scenario."   # T-3299: scenario.<ID>, one per option_lane.scenarios entry (on / off)
 FILE = "core/config/ideas.yaml"
 _log = logging.getLogger(__name__)
 _state: dict[str, Any] = {"repo": None, "rows": {}}
@@ -49,9 +61,30 @@ def bind(repo) -> None:
     _state["repo"], _state["rows"] = repo, {}
 
 
+class SwitchRefused(Exception):
+    """A valid value the switch may not take now (a scenario switched ON inside the change freeze); says why."""
+
+
+def _entries(params: dict | None) -> dict:
+    """option_lane.scenarios.entries of ``params`` (only the entries written as a block); {} when absent."""
+    lane = (params or {}).get("option_lane")
+    block = lane.get("scenarios") if isinstance(lane, dict) else None
+    entries = block.get("entries") if isinstance(block, dict) else None
+    return {sid: e for sid, e in entries.items() if isinstance(e, dict)} if isinstance(entries, dict) else {}
+
+
+def scenario_names(params: dict | None = None) -> list[str]:
+    """The scenario switches the config offers: scenario.<ID> for each option_lane.scenarios entry."""
+    return [SCENARIO_PREFIX + sid for sid in _entries(load_params() if params is None else params)]
+
+
+def _names() -> list[str]:
+    return [*CHOICES, *scenario_names()]
+
+
 def _parse(name: str, value: Any) -> Any:
     """The stored form of ``value`` for switch ``name``; ValueError for anything not one of its choices."""
-    if name in ON_OFF:
+    if name in ON_OFF or name.startswith(SCENARIO_PREFIX):
         text = str(value).strip().lower()
         if value is True or text in ("true", "on"):
             return True
@@ -67,8 +100,9 @@ def _parse(name: str, value: Any) -> Any:
 def _read_rows(repo) -> dict[str, dict]:
     """The newest owner row of each switch: {name: {value, set_at, set_by, previous}}; a bad row is logged, not used."""
     out: dict[str, dict] = {}
+    names = _names()
     with repo.connect() as c:
-        for name in CHOICES:
+        for name in names:
             row = c.execute("SELECT value, set_at, source FROM ui_prefs WHERE pref=? ORDER BY id DESC LIMIT 1",
                             (PREF_PREFIX + name,)).fetchone()
             if row is None:
@@ -91,13 +125,27 @@ async def refresh() -> None:
     try:
         _state["rows"] = await asyncio.to_thread(_read_rows, repo)
     except Exception as exc:   # noqa: BLE001 - the last values read stay in force; the yaml default if none was ever read
+        # T-3299 fail closed: the scenario switches drop to the config value (a scenario the config has OFF is never
+        # kept on by a store that cannot be read); the option-bar switches keep their last good value as before
+        _state["rows"] = {n: r for n, r in _state["rows"].items() if not n.startswith(SCENARIO_PREFIX)}
         _log.warning("runtime_switches_unreadable error=%s kept=%s", type(exc).__name__, sorted(_state["rows"]))
 
 
 def apply(params: dict) -> dict:
-    """``params`` (the caller's own copy) with the owner's values laid over the yaml defaults."""
+    """``params`` (the caller's own copy) with the owner's values laid over the yaml defaults. A scenario switch sets
+    ``enabled`` of its option_lane.scenarios entry (copied, never the caller's nested dicts) before registry.load reads
+    it; a switch whose entry the config no longer has is ignored."""
     for name, row in _state["rows"].items():
-        params[name] = row["value"]
+        if not name.startswith(SCENARIO_PREFIX):
+            params[name] = row["value"]
+            continue
+        sid, entries = name[len(SCENARIO_PREFIX):], _entries(params)
+        if sid not in entries or row["value"] not in (True, False):
+            continue
+        lane = params["option_lane"]
+        block = lane["scenarios"]
+        params["option_lane"] = {**lane, "scenarios": {**block, "entries": {
+            **block["entries"], sid: {**entries[sid], "enabled": row["value"]}}}}
     return params
 
 
@@ -105,21 +153,44 @@ def view(defaults: dict | None = None) -> dict:
     """Each switch: {value, source, default, set_at, set_by, previous, choices} (``source`` owner or the yaml file)."""
     defaults = load_params() if defaults is None else defaults
     out = {}
-    for name, choices in CHOICES.items():
+
+    def one(name: str, default: Any, choices) -> dict:
         row = _state["rows"].get(name)
-        default = defaults.get(name)
-        out[name] = {"value": row["value"] if row else default, "default": default,
-                     "source": "owner (System > Every setting)" if row else FILE,
-                     "set_at": row and row["set_at"], "set_by": row and row["set_by"],
-                     "previous": row and row["previous"], "choices": list(choices)}
+        return {"value": row["value"] if row else default, "default": default,
+                "source": "owner (System > Every setting)" if row else FILE,
+                "set_at": row and row["set_at"], "set_by": row and row["set_by"],
+                "previous": row and row["previous"], "choices": list(choices)}
+
+    for name, choices in CHOICES.items():
+        out[name] = one(name, defaults.get(name), choices)
+    for sid, entry in _entries(defaults).items():   # T-3299: one on / off switch per option-lane scenario
+        out[SCENARIO_PREFIX + sid] = {**one(SCENARIO_PREFIX + sid, entry.get("enabled") is True, (True, False)),
+                                      "kind": "scenario", "scenario_id": sid, "label": str(entry.get("name") or sid),
+                                      "maturity": entry.get("maturity")}
     return out
+
+
+def on_refusal(at: datetime) -> str | None:
+    """Why a scenario may not be switched ON at ``at``, else None. Owner decision 12 Nov 2026 18:45: "OFF only in
+    session" -- ON is refused inside the change freeze (shared.session.change_freeze: deploy/ops.conf FREEZE_START /
+    FREEZE_END on a trading day; an unverified day is held, fail closed) and allowed after."""
+    frozen = shared.session.change_freeze(at)
+    if not frozen["held"]:
+        return None
+    return (f"A scenario can be switched on only outside market hours: the change freeze runs {frozen['start']}-"
+            f"{frozen['end']} IST today ({frozen['clock']} IST now). Switching off works at any time; switch it on "
+            f"after {frozen['end']} IST.")
 
 
 def set_switch(repo, name: str, value: Any, by: str) -> dict:
     """Store the owner's value of ``name`` (with who, when and the value it replaced); the snapshot follows at once."""
-    if name not in CHOICES:
+    if name not in _names():
         raise KeyError(name)
     stored = _parse(name, value)
+    if name.startswith(SCENARIO_PREFIX) and stored is True:   # "OFF only in session" (owner 12 Nov 2026 18:45)
+        why = on_refusal(clk.now())
+        if why:
+            raise SwitchRefused(why)
     _state["rows"] = _read_rows(repo)
     previous = view()[name]["value"]
     with repo.connect() as c:
@@ -146,11 +217,13 @@ def build_router(repo) -> APIRouter:
         from shared.observability.service_token import VIEW_ONLY_REFUSAL, from_this_pc
         if not from_this_pc(request.headers):
             raise HTTPException(403, VIEW_ONLY_REFUSAL)
-        if name not in CHOICES:
+        if name not in await asyncio.to_thread(_names):
             raise HTTPException(404, f"no switch {name}")
         by = "owner via Tailscale" if request.headers.get("tailscale-user-login") else "owner on this PC"
         try:
             return await asyncio.to_thread(set_switch, repo, name, body.get("value"), by)
+        except SwitchRefused as exc:   # T-3299: a scenario switched ON inside the change freeze, said in plain words
+            raise HTTPException(409, str(exc)) from exc
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
 
