@@ -14,8 +14,8 @@ between entry and the current price is counted:
 
 Clipping each open leg at 0 means a profit locked by a trailed stop is not spent as budget (conservative, symmetric).
 Actual charges come from the fills (contract-note rounding per part, `fills_basis.charges`); the exit at the stop is
-not executed yet, so it is MODELLED from costs.yaml (option_charges, same rounding as the fills) plus the labelled
-slippage fallback. Any unknown input (charges, a stop, a quantity) makes the figure UNAVAILABLE, never 0.
+not executed yet, so it is MODELLED from costs.yaml (option_charges: options `one_order`, futures and cash equity
+`tariff_charges`, T-3357; same formula and rounding as the fills) plus the labelled slippage. Any unknown input (charges, a stop, a quantity) makes the figure UNAVAILABLE, never 0.
 """
 from __future__ import annotations
 
@@ -54,6 +54,34 @@ def fallback_slippage(price: float, quantity: float, costs: dict | None, spread:
     return None if per_unit is None else round(per_unit * quantity, 2)
 
 
+# T-3357 (live 12 Nov: Room today "unknown" while NIFTY and BANKNIFTY JAN FUT were open): futures and cash-equity exits
+# at the stop, priced with the one futures / equity tariff (option_charges.tariff_charges, the same formula as the fills)
+FUTURE_SLIPPAGE_BASIS = ("UNCALIBRATED: one tick per unit (the least a stop fill can slip); futures stop overrun is not "
+                         "measured yet")
+EQUITY_SLIPPAGE_BASIS = "UNCALIBRATED: costs.yaml equity slippage_pct_per_side, at least one tick per unit"
+
+
+def _tariff_exit(leg: dict, stop: float, qty: float, costs: dict | None, exit_side: str,
+                 symbol: str | None) -> tuple[float | None, float | None, str | None]:
+    """(exit charges, exit slippage, slippage basis) of ONE futures or cash-equity order closing ``qty`` at ``stop``.
+    Charges: option_charges.tariff_charges with the leg's product and exchange (None when a rate or the venue is
+    unknown). Slippage: futures one tick (``tick_size`` of the contract when known, else costs.yaml slippage floor);
+    equity the block's ``slippage_pct_per_side`` of the stop value, never under one tick. Both labelled UNCALIBRATED."""
+    value = stop * qty
+    ch = option_charges.tariff_charges(leg.get("kind"), leg.get("product"), value if exit_side == "BUY" else 0.0,
+                                       value if exit_side == "SELL" else 0.0, [value], costs, leg.get("exchange"),
+                                       symbol)
+    tick = option_charges.slippage_floor(costs, _num(leg.get("tick_size")))
+    if tick is None:
+        return (None if ch is None else ch["total"]), None, None
+    if leg.get("kind") == "FUTURE":
+        return (None if ch is None else ch["total"]), round(tick * qty, 2), FUTURE_SLIPPAGE_BASIS
+    block = option_charges.tariff_block("EQUITY", leg.get("product"))
+    pct = _num(((costs or {}).get(block) or {}).get("slippage_pct_per_side")) if block else None
+    slip = None if pct is None else round(max(stop * pct / 100.0, tick) * qty, 2)
+    return (None if ch is None else ch["total"]), slip, EQUITY_SLIPPAGE_BASIS
+
+
 def leg_at_stop(leg: dict, costs: dict | None) -> dict:
     """{pnl_at_stop, gross_at_stop, exit_charges, exit_slippage, entry_charges, reason} for one OPEN leg (see the module
     formula). T-2050 (live 29 Oct, RELIANCE NOV 1200 CE: "If the price falls to MIA rule stop 38.15, the loss is not
@@ -64,7 +92,8 @@ def leg_at_stop(leg: dict, costs: dict | None) -> dict:
     stop, avg, qty = _num(leg.get("current_stop")), _num(leg.get("avg_entry")), _num(leg.get("open_quantity"))
     side = 1 if leg.get("side") == "BUY" else -1 if leg.get("side") == "SELL" else None
     out = {"name": name, "pnl_at_stop": None, "gross_at_stop": None, "exit_charges": None, "exit_slippage": None,
-           "entry_charges": _num(leg.get("entry_charges")), "current_stop": stop, "reason": None}
+           "entry_charges": _num(leg.get("entry_charges")), "current_stop": stop, "exit_slippage_basis": None,
+           "reason": None}
     if stop is None:
         out["reason"] = f"no stop set on {name}"
         return out
@@ -72,18 +101,23 @@ def leg_at_stop(leg: dict, costs: dict | None) -> dict:
         out["reason"] = f"entry, quantity or side unknown on {name}"
         return out
     out["gross_at_stop"] = round(side * (stop - avg) * qty, 2)
-    if leg.get("kind") != "OPTION":
-        out["reason"] = f"exit charges at the stop are modelled for options only ({name})"
+    kind = leg.get("kind")
+    if kind not in ("OPTION", "FUTURE", "EQUITY"):
+        out["reason"] = f"exit charges at the stop are not modelled for {kind or 'this segment'} ({name})"
         return out
     if out["entry_charges"] is None:
         out["reason"] = f"entry charges unknown on {name} (fills or costs.yaml unavailable)"
         return out
     exit_side = "SELL" if side == 1 else "BUY"
-    out["exit_charges"] = side_charges(stop, qty, costs, exit_side, leg.get("exchange"),
-                                       leg.get("tradingsymbol") or leg.get("name"))
-    out["exit_slippage"] = fallback_slippage(stop, qty, costs, symbol=leg.get("tradingsymbol") or name)
+    symbol = leg.get("tradingsymbol") or leg.get("name")
+    if kind == "OPTION":
+        out["exit_charges"] = side_charges(stop, qty, costs, exit_side, leg.get("exchange"), symbol)
+        out["exit_slippage"] = fallback_slippage(stop, qty, costs, symbol=leg.get("tradingsymbol") or name)
+    else:
+        out["exit_charges"], out["exit_slippage"], out["exit_slippage_basis"] = _tariff_exit(
+            leg, stop, qty, costs, exit_side, symbol)
     if out["exit_charges"] is None or out["exit_slippage"] is None:
-        out["reason"] = f"exit charges or slippage at the stop unknown on {name} (costs.yaml)"
+        out["reason"] = f"exit charges or slippage at the stop unknown on {name} (costs.yaml rates or exchange)"
         return out
     out["pnl_at_stop"] = round(side * (stop - avg) * qty - out["entry_charges"] - out["exit_charges"]
                                - out["exit_slippage"], 2)
@@ -105,11 +139,14 @@ def day_facts(legs: list[dict] | None, costs: dict | None, legs_reason: str | No
                            "realised_net": None, "open_risk": None, "used": None, "legs": [], "unavailable": {},
                            "method": "review M1: open legs from the average entry to the current stop, all charges; "
                                      "a leg's locked profit is not counted as risk (each open leg clipped at 0)",
-                           "slippage_basis": "costs.yaml fallback percent per side (UNCALIBRATED), labelled"}
+                           "slippage_basis": "options: option_charges.slippage_per_unit (measured friction table); "
+                                             "futures and equity: UNCALIBRATED (each leg's exit_slippage_basis)"}
     if legs is None:
         out["unavailable"]["used"] = legs_reason or "your tracked trades could not be read"
         return out
-    realised, open_loss, open_risk, problems, risk_problems = 0.0, 0.0, 0.0, [], []
+    # T-3357: realised problems (closed legs, partial exits) hide realised_net; an open leg's unknown risk at its stop
+    # hides only open_risk / used, so the day's realised net stays known (live 12 Nov: realised_net None beside 2,332.98)
+    realised, open_loss, open_risk, problems, risk_problems, stop_problems = 0.0, 0.0, 0.0, [], [], []
     for leg in legs:
         if not isinstance(leg, dict):
             continue
@@ -148,7 +185,7 @@ def day_facts(legs: list[dict] | None, costs: dict | None, legs_reason: str | No
             open_risk += max(0.0, -at["pnl_at_stop"])
         day_at = leg_at_stop(leg, costs) if since else at
         if day_at["pnl_at_stop"] is None:
-            problems.append(day_at["reason"])
+            stop_problems.append(day_at["reason"])
         else:
             open_loss += max(0.0, -day_at["pnl_at_stop"])
     if risk_problems:
@@ -156,9 +193,13 @@ def day_facts(legs: list[dict] | None, costs: dict | None, legs_reason: str | No
     else:
         out["open_risk"] = round(open_risk, 2)
     if problems:
-        out["unavailable"]["used"] = "; ".join(problems[:3])
+        out["unavailable"]["realised_net"] = "; ".join(problems[:3])
+        out["unavailable"]["used"] = "; ".join((problems + stop_problems)[:3])
         return out
     out["realised_net"] = round(realised, 2)
+    if stop_problems:
+        out["unavailable"]["used"] = "; ".join(stop_problems[:3])
+        return out
     out["used"] = round(max(0.0, -(realised - open_loss)), 2)
     return out
 

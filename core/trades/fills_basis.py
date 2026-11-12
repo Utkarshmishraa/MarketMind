@@ -327,47 +327,6 @@ def carry_costs(carry_day: dict, closed: int) -> tuple[float, float]:
 CHARGE_PARTS = ("brokerage", "stt", "exchange", "sebi", "ipft", "stamp_duty", "gst", "dp")
 
 
-def _bse_txn(kind: str | None, tradingsymbol: str | None, cfg: dict) -> float | None:
-    """T-295: BSE (BFO) exchange transaction charge in percent from costs.yaml bse_fo (BSE notice 20240927-37), via the
-    one charges module (T-955: a missing bse_fo rate is None, never 0). Option legs never reach the tariff path."""
-    return option_charges.txn_pct(cfg, "BFO", tradingsymbol, "FUTURE" if kind == "FUTURE" else "OPTION")
-
-
-bse_txn_pct = _bse_txn   # public name kept for callers; the selection lives in option_charges.txn_pct (T-955)
-
-
-def _tariff(kind: str | None, product: str | None, cfg: dict, exchange: str | None = None,
-            tradingsymbol: str | None = None) -> tuple[str, dict] | None:
-    """The costs.yaml block for a leg, normalised to one shape. None: segment not modelled (net stays unknown).
-    A BFO leg (BSE F&O) takes the BSE transaction charge; every other part is the same statutory/broker rate."""
-    found = _nse_tariff(kind, product, cfg)
-    if found is None or str(exchange or "").upper() != "BFO" or kind != "FUTURE":
-        return found
-    txn = _bse_txn(kind, tradingsymbol, cfg)
-    if txn is None:
-        return None             # a BFO leg without a BSE rate stays unknown rather than borrowing the NSE charge
-    segment, t = found
-    return "BSE_FO_FUTURES", {**t, "txn": txn}
-
-
-def _nse_tariff(kind: str | None, product: str | None, cfg: dict) -> tuple[str, dict] | None:
-    if kind == "OPTION":   # T-955: option legs use option_charges (see charges), not a tariff copy
-        return None
-    block = {"FUTURE": "futures"}.get(kind or "") or (
-        ("equity_intraday" if str(product).upper() == "MIS" else "equity_delivery" if str(product).upper() == "CNC"
-         else None) if kind == "EQUITY" else None)
-    raw = cfg.get(block) if block else None
-    if not isinstance(raw, dict):
-        return None
-    brk = raw.get("brokerage") or {}
-    return block.upper(), {
-        "pct_per_order": float(brk.get("pct_per_order", 0.0)), "cap": float(brk.get("cap_rupees_per_order", 0.0)),
-        "stt_sell": float(raw.get("stt_sell_pct", 0.0)), "stt_buy": float(raw.get("stt_buy_pct", 0.0)),
-        "txn": float(raw.get("nse_txn_pct", 0.0)), "ipft_crore": float(raw.get("ipft_rupees_per_crore", 0.0)),
-        "sebi_crore": float(raw.get("sebi_rupees_per_crore", 0.0)), "stamp_buy": float(raw.get("stamp_buy_pct", 0.0)),
-        "dp_per_sell": float(raw.get("dp_rupees_per_sell", 0.0)), "gst": float(raw.get("gst_pct", 0.0))}
-
-
 def charges(kind: str | None, product: str | None, buy_value: float | None, sell_value: float | None,
             order_values: list[float] | None, cfg: dict | None, orders_basis: str = "FILLS_ORDER_IDS",
             exchange: str | None = None, tradingsymbol: str | None = None) -> dict:
@@ -390,22 +349,13 @@ def charges(kind: str | None, product: str | None, buy_value: float | None, sell
                 "buy_value": round(buy_value, 2), "sell_value": round(sell_value, 2),
                 "segment": "BSE_FO_OPTIONS" if opt["venue"] == "BSE" else "NSE_FO_OPTIONS",
                 "config_version": cfg.get("config_version"), "slippage": "not added (actual fill prices)"}
-    tariff = _tariff(kind, product, cfg, exchange, tradingsymbol)
-    if tariff is None:
-        return {"total": None, "reason": f"costs.yaml has no tariff for {kind or 'this instrument'} {product or ''}".strip()}
-    segment, t = tariff
-    turnover = buy_value + sell_value
-    brokerage = sum(min(v * t["pct_per_order"] / 100.0, t["cap"]) for v in order_values)
-    exchange = turnover * t["txn"] / 100.0
-    sebi = turnover * t["sebi_crore"] / 1e7
-    ipft = turnover * t["ipft_crore"] / 1e7
-    raw = {"brokerage": brokerage, "stt": sell_value * t["stt_sell"] / 100.0 + buy_value * t["stt_buy"] / 100.0,
-           "exchange": exchange, "sebi": sebi, "ipft": ipft, "stamp_duty": buy_value * t["stamp_buy"] / 100.0,
-           "gst": (brokerage + exchange + sebi + ipft) * t["gst"] / 100.0,
-           "dp": t["dp_per_sell"] if sell_value and t["dp_per_sell"] else 0.0}
-    parts = {k: round(v, 2) for k, v in raw.items()}
-    return {"total": round(sum(parts.values()), 2), **parts, "orders": len(order_values), "orders_basis": orders_basis,
-            "buy_value": round(buy_value, 2), "sell_value": round(sell_value, 2), "segment": segment,
+    # T-3357: futures and cash equity use the one tariff formula in option_charges (a missing rate is unknown, never 0)
+    t = option_charges.tariff_charges(kind, product, buy_value, sell_value, order_values, cfg, exchange, tradingsymbol)
+    if t is None:
+        return {"total": None, "reason": f"costs.yaml has no complete tariff for {kind or 'this instrument'} "
+                                         f"{product or ''} on {exchange or 'this exchange'}".strip()}
+    return {**t, "orders": len(order_values), "orders_basis": orders_basis,
+            "buy_value": round(buy_value, 2), "sell_value": round(sell_value, 2),
             "config_version": cfg.get("config_version"), "slippage": "not added (actual fill prices)"}
 
 
