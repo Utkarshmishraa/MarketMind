@@ -19,7 +19,7 @@
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
-- 12 Nov 05:47 IST · `2d15d754` · deployed, check passed · T-3315, T-3317, T-3319
+- 12 Nov 05:47 IST · `2d15d754` · deployed, check passed · T-3315, T-3317, T-3319, T-3321
 - 12 Nov 05:39 IST · `a7ac8545` · rolled back to a7ac8545 after b15ac7c0 · every service at a7ac8545; no ticket names this commit
 - 12 Nov 05:20 IST · `b15ac7c0` · not deployed: the deploy stopped · every service at b15ac7c0; no ticket names this commit
 - 12 Nov 04:06 IST · `a7ac8545` · collector deployed, check passed · collector at a7ac8545; no ticket names this commit
