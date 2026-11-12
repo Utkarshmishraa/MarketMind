@@ -189,6 +189,9 @@ class KiteClient:
         # (family, account) keys resting after a 429 until a monotonic time
         self.calls_by_account: dict[str, int] = {}
         self.spills = {"budget": 0, "rate_limited": 0}
+        # T-3408: per account key, the reads that moved AWAY from it (budget taken / HTTP 429) and every 429 it got
+        self.spills_by_account: dict[str, dict[str, int]] = {}
+        self.rate_limited_by_account: dict[str, int] = {}
         self.last_account: str | None = None
         self._cool_until: dict[tuple[str, str], float] = {}
         from market_data.history_days import HistoryDays
@@ -338,7 +341,22 @@ class KiteClient:
         best = min(live, key=lambda r: waits[r[0]])  # ties keep the lane's order
         if best is not live[0]:
             self.spills["budget"] += 1
+            self._count_spill(live[0][0], "budget")
         return best
+
+    def _count_spill(self, account: str, why: str) -> None:
+        row = self.spills_by_account.setdefault(account, {"budget": 0, "rate_limited": 0})
+        row[why] += 1
+        self._note("moved_away", account)
+
+    @staticmethod
+    def _note(kind: str, account: str) -> None:
+        """T-3408: the shared per-key count (kite_limiter.note_event), read by the System line of every key."""
+        import kite_limiter
+        try:
+            kite_limiter.note_event(kind, None if account == PRIMARY_ACCOUNT else account)
+        except Exception:   # noqa: BLE001 - counting must never fail a read
+            pass
 
     async def _send(self, path: str, params=None, *, send=None, account: str | None = None) -> tuple[httpx.Response, str]:
         """One Kite GET through this process's queue for its endpoint class and the shared limiter; the response and
@@ -356,6 +374,9 @@ class KiteClient:
             account, api_key, token, fingerprint = self._pick(family, keys)
             r = await self._send_on(account, api_key, token, fingerprint, path, params, family, lane, send)
             others = [k for k in keys if k[0] != account]
+            if r.status_code == 429:                     # T-3408: every 429 counted on its key, moved or not
+                self.rate_limited_by_account[account] = self.rate_limited_by_account.get(account, 0) + 1
+                self._note("http_429", account)
             if r.status_code == 403 and _error_type(r) == "TokenException" and others:
                 self._set_rejected(fingerprint, True)    # T-3391: this key's session ended; the other key reads it
                 keys = others
@@ -366,6 +387,7 @@ class KiteClient:
             # (sent after the 429 answer, so never on both keys at once)
             self._cool_until[(family, account)] = time.monotonic() + retry_after_seconds(r, RATE_LIMIT_COOL_S, 60.0)
             self.spills["rate_limited"] += 1
+            self._count_spill(account, "rate_limited")
             keys = others
 
     async def _send_on(self, account: str, api_key: str, token: str, fingerprint: str, path: str, params, family: str,

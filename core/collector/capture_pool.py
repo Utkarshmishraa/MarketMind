@@ -12,6 +12,11 @@ reconnecting (a valid Kite session, a due stream): an invalid session or a quiet
 hammer Kite. Each has its own jittered, capped reconnect back-off (collector.reconnect_delay). Packets wait in a bounded
 queue (``capture.max_pending``) for the event loop; an overflow is counted and shown as a data failure, never silent.
 Ports come from a factory (the Kite port is collector.KiteTickerAdapter, the one Kite WebSocket owner).
+T-3408 (owner 12 Nov 2026, two Kite keys): ``capture.other_key_connections`` (0-3) more connections run on the OTHER
+logged-in key (``other_port_factory``, collector.StreamKeys.other), with the next contracts of the same plan, so no
+contract is on two keys and neither key holds more than Kite's 3 connections. They open only while that other key is
+logged in (``other_ready``); otherwise they stay idle and the coverage record shows their contracts as not subscribed.
+When the engine's connection moves to another key, every extra connection restarts so each lands on its key again.
 """
 from __future__ import annotations
 
@@ -37,13 +42,16 @@ _emit = emitter(log)
 DRAIN_PER_STEP = 50_000                 # pool packets written per loop step (the rest wait: storage lag)
 CONNECT_TIMEOUT_S = 45.0                # a port neither open nor failed by then is restarted (as the engine's)
 HOUSEKEEP_EVERY_S = 60.0                # T-3302: the keep ledger is written and the disk budget re-read this often
+KEY_WORDS = {"engine": "the engine's key", "other": "the second key"}
+OTHER_KEY_IDLE = "the second Kite key is not logged in: its contracts are not captured"
 ACTIVE_MAIN_STATES = ("connected", "connecting", "disconnected", "stale", "noreconnect", "error")
 
 
 class _Conn:
-    def __init__(self, index: int, tokens: List[int]):
-        self.index = index                  # 1 or 2 (0 is the engine's own connection)
+    def __init__(self, index: int, tokens: List[int], key: str = "engine"):
+        self.index = index                  # 1, 2, ... (0 is the engine's own connection)
         self.tokens = tokens
+        self.key = key                      # T-3408: "engine" (the engine's key) or "other" (the other logged-in key)
         self.port = None
         self.state = "idle"
         self.started_at: Optional[float] = None
@@ -56,7 +64,8 @@ class _Conn:
         self.gen = 0                        # the port generation: a late callback of a stopped port is ignored
 
     def view(self) -> dict:
-        return {"connection": self.index, "state": self.state, "planned": len(self.tokens),
+        return {"connection": self.index, "key": KEY_WORDS[self.key], "account": getattr(self.port, "account", None),
+                "state": self.state, "planned": len(self.tokens),
                 "subscribed": len(self.subscribed()), "reconnects": self.reconnects, "detail": self.detail[:120]}
 
     def subscribed(self) -> Set[int]:
@@ -66,6 +75,8 @@ class _Conn:
 
 class RawCapture:
     def __init__(self, root: Path, *, raw: bool = True, extra_connections: int = 0, per_connection: int = 0,
+                 other_key_connections: int = 0, other_port_factory: Optional[Callable[[], object]] = None,
+                 other_ready: Callable[[], bool] = lambda: False,
                  min_free_mb: float = 0.0, max_pending: int = 200_000, silent_after_s: float = 600.0,
                  port_factory: Optional[Callable[[], object]] = None, clock: Callable[[], float] = time.time,
                  in_session: Callable[[float], bool] = lambda _e: False, reconnect=(5.0, 60.0, 0.2),
@@ -74,6 +85,10 @@ class RawCapture:
         self.root = Path(root)
         self.enabled = bool(raw)
         self.extra_connections = max(0, min(2, int(extra_connections)))
+        self.other_key_connections = max(0, min(3, int(other_key_connections)))   # T-3408: Kite's 3 on the other key
+        self._other_factory = other_port_factory
+        self._other_ready = other_ready
+        self.main_account: Optional[str] = None
         self.per_connection = max(0, min(3000, int(per_connection)))
         self.max_pending = int(max_pending)
         self._clock, self._rand = clock, rand
@@ -115,13 +130,20 @@ class RawCapture:
 
     # -- the plan ----------------------------------------------------------------------------------------------------
     def set_plan(self, day: date, universe: Sequence[Instrument], lists: Sequence[Sequence[Instrument]],
-                 note: str = "", tier_map: Optional[Dict[str, List[int]]] = None) -> None:
+                 note: str = "", tier_map: Optional[Dict[str, List[int]]] = None,
+                 other_lists: Sequence[Sequence[Instrument]] = ()) -> None:
         """Install the day's intended universe and per-connection lists (and ``tier_map``, tier -> candidate tokens in
-        plan order, for the coverage record). A running pool restarts on the new lists."""
+        plan order, for the coverage record). T-3408: ``other_lists`` are the second key's connections. A running pool
+        restarts on the new lists. A contract on two lists is refused (never on two keys)."""
         self.stop_pool()
         self.universe = list(universe)
-        lists = [list(x) for x in lists][: self.extra_connections]
-        self.conns = [_Conn(n + 1, [i.token for i in rows]) for n, rows in enumerate(lists) if rows]
+        lists = [list(x) for x in lists if x][: self.extra_connections]
+        other = [list(x) for x in other_lists if x][: self.other_key_connections]
+        tokens = [i.token for rows in lists + other for i in rows]
+        if len(tokens) != len(set(tokens)):
+            raise ValueError("a contract is planned on two capture connections")
+        self.conns = [_Conn(n + 1, [i.token for i in rows], key) for n, (key, rows) in
+                      enumerate([("engine", r) for r in lists] + [("other", r) for r in other])]
         self.planned = sum(len(c.tokens) for c in self.conns)
         self.tier_map = None if tier_map is None else {k: list(v) for k, v in tier_map.items()}
         self.planned_tokens = {t for c in self.conns for t in c.tokens}
@@ -237,13 +259,14 @@ class RawCapture:
         return on_state
 
     def _start(self, conn: _Conn, now: float) -> None:
-        if self._factory is None:
+        factory = self._factory if conn.key == "engine" else self._other_factory
+        if factory is None:
             conn.state, conn.detail = "idle", "no port factory"
             return
         with self._lock:
             conn.gen += 1
             conn.pending_state = []
-        conn.port = self._factory()
+        conn.port = factory()
         conn.state, conn.started_at = "connecting", now
         conn.port.start(conn.tokens, self._on_ticks(conn), self._on_state(conn, conn.gen))
 
@@ -270,11 +293,20 @@ class RawCapture:
         conn.detail = why
         _emit("raw_capture_reconnect_scheduled", connection=conn.index, attempt=conn.attempt, delay_s=round(delay, 1))
 
-    def step(self, now: float, main_state: str, main_subscribed: Set[int], main_reconnects: int = 0) -> int:
+    def step(self, now: float, main_state: str, main_subscribed: Set[int], main_reconnects: int = 0,
+             main_account: Optional[str] = None) -> int:
         """One loop step: apply port states, keep the pool running only while the engine's connection is active,
-        write up to DRAIN_PER_STEP queued packets. Never raises. Returns packets written."""
+        write up to DRAIN_PER_STEP queued packets. Never raises. Returns packets written. T-3408: ``main_account`` is
+        the key the engine's connection runs on; when it changes every extra connection restarts on its key."""
         self.main_state, self.main_subscribed, self.main_reconnects = main_state, set(main_subscribed), main_reconnects
         try:
+            if main_account is not None and main_account != self.main_account:
+                if self.main_account is not None:
+                    _emit("raw_capture_engine_key_moved", connections=len(self.conns))
+                    for conn in self.conns:
+                        self._stop(conn)
+                        conn.state, conn.next_start, conn.attempt = "idle", 0.0, 0
+                self.main_account = main_account
             if main_state == "connected":
                 self._main_seen = True
             elif main_state not in ACTIVE_MAIN_STATES:
@@ -295,10 +327,13 @@ class RawCapture:
                     elif state in ("disconnected", "noreconnect", "error", "session_invalid"):
                         conn.state = state
                         self._retry(conn, now, f"{state} {detail}"[:120])
-                if not active:
+                other_idle = conn.key == "other" and not self._other_ready()
+                if not active or other_idle:
                     if conn.port is not None:
                         self._stop(conn)
                     conn.state, conn.next_start = "idle", 0.0
+                    if active and other_idle:
+                        conn.detail = OTHER_KEY_IDLE
                     continue
                 if conn.port is None and now >= conn.next_start:
                     self._start(conn, now)
@@ -345,6 +380,7 @@ class RawCapture:
         return coverage(self.universe, self.subscribed(), received, day, self.planned, tier_map=self.tier_map,
                         planned_tokens=self.planned_tokens,
                         limits={"per_connection": self.per_connection, "extra_connections": self.extra_connections,
+                                "other_key_connections": self.other_key_connections,
                                 "kite_per_connection": 3000, "kite_connections_per_key": 3,
                                 "source": "https://kite.trade/docs/connect/v3/websocket/ (retrieved 2026-11-11)"})
 

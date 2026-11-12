@@ -73,6 +73,11 @@ capture:                      # MVP-004..008 (owner 11 Nov 2026): every Kite Web
   # extra_connections 2, per_connection 2900. UNCALIBRATED
   extra_connections: 1
   per_connection: 1000
+  # T-3408 (owner 12 Nov 2026 21:00, two Kite keys): connections on the SECOND logged-in key (the one the engine's
+  # connection is not on), each with the next contracts of the same order, never a contract already on the engine's
+  # key; idle (and shown as not captured) while that key is not logged in. Kite allows 3 per key (source above).
+  # STAGED for the first two-key session (13 Nov 2026): 1 connection of per_connection contracts. UNCALIBRATED
+  other_key_connections: 1
   # Order (owner 12 Nov 2026, near the money first; collector.instruments.tiers), the money = the previous session's
   # close, planned once each morning from the day's NFO list (never moved in the session): 1. index options (every NFO
   # index root) of the index_expiries nearest expiries, index_strikes listed strikes each side; 2. the stock_underlyings

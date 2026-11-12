@@ -4,7 +4,34 @@
 export const KITE_FAMILIES = [['quote', 'Quotes'], ['historical', 'Candle history'], ['other', 'Other calls']];
 const TONE = {OK: 'ok', NEAR_LIMIT: 'action', AT_LIMIT: 'critical'};
 
+const SHORT = {quote: 'Quotes', historical: 'History', other: 'Other'};
+
+/**
+ * T-3408 (two Kite keys): one row per account key, its own budget: requests in the last minute per class against Kite's
+ * limit per minute (quotes 60, history 180, other 600), the reads moved away to the other key and the 429 answers.
+ */
+export function kiteKeyRows(keys) {
+  return keys.map(k => {
+    const fams = k.families || {};
+    const use = Object.keys(SHORT).filter(f => fams[f]).map(f => `${SHORT[f]} ${fams[f].requests_last_minute ?? 0}/${fams[f].limit_per_minute}`);
+    const moved = Number(k.moved_away_last_hour) || 0;
+    const refused = Number(k.http_429_last_hour) || 0;
+    const out = k.logged_in === false;
+    const tone = out ? 'action' : refused > 0 ? 'action' : TONE[k.status] || 'action';
+    const busiest = Object.entries(fams).reduce((a, [f, r]) => (Number(r.busiest_percent_last_hour) > (a?.p ?? -1) ? {f, p: Number(r.busiest_percent_last_hour)} : a), null);
+    return {
+      id: `key-${k.account}`, name: k.label || k.account, tone, status: k.status,
+      text: out ? 'not logged in' : `${use.join(' · ')} a min${moved ? ` · ${moved} moved` : ''}${refused ? ` · ${refused} refused (429)` : ''}`,
+      title: `${k.label || k.account} (${k.role === 'book' ? 'main book' : 'tracked'}): last minute ${use.join(', ') || 'no calls'} requests against Kite's limit per minute`
+        + `${busiest ? `; busiest minute in the last hour ${busiest.p}% of the ${SHORT[busiest.f] || busiest.f} limit` : ''}`
+        + `; in the last hour ${moved} read${moved === 1 ? '' : 's'} moved to the other key (budget taken or 429), ${refused} answered 429 (too many requests).`
+        + (out ? ' Not logged in: its share of the request budget is missing and every read runs on the other key.' : ''),
+    };
+  });
+}
+
 export function kiteUsageRows(usage) {
+  if (Array.isArray(usage?.keys) && usage.keys.length > 1) return kiteKeyRows(usage.keys);   // T-3408: per key
   const fams = usage?.families || null;
   return KITE_FAMILIES.map(([id, name]) => {
     const f = fams?.[id];

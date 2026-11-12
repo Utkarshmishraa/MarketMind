@@ -95,6 +95,8 @@ SCHEMA: dict[str, Any] = {
         "raw": _leaf("bool"),                     # store every packet of every connection raw (raw_spool -> raw/)
         "extra_connections": _leaf("int", lambda x: 0 <= x <= 2),   # Kite: 3 WebSocket connections per API key
         "per_connection": _leaf("int", lambda x: 0 <= x <= 3000),   # Kite: 3000 instruments per connection
+        # T-3408: the second Kite key's capture connections (all 3 of its own; never the engine's key)
+        "other_key_connections": _leaf("int", lambda x: 0 <= x <= 3),
         # owner 12 Nov 2026: the extra connections' order, near the money first (collector.instruments.tiers)
         "index_expiries": _leaf("int", lambda x: 0 <= x <= 10),     # index options: nearest expiries taken
         "index_strikes": _leaf("int", lambda x: 0 <= x <= 100),     # index options: listed strikes each side of the money

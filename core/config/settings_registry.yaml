@@ -1156,6 +1156,7 @@ settings:
     raw: true
     extra_connections: 1
     per_connection: 1000
+    other_key_connections: 1
     index_expiries: 2
     index_strikes: 15
     stock_underlyings: 200
@@ -1171,13 +1172,13 @@ settings:
   label: Raw market capture
   meaning: 'MVP-004..008 (owner 11 Nov 2026): every Kite WebSocket packet of every connection is stored raw before any validation (raw_spool, then raw/date=D Parquet, kept forever), and up to two extra connections carry the planned NSE F&O contracts for raw capture only, near the money first (owner 12 Nov 2026): index options of the index_expiries nearest expiries within index_strikes listed strikes of the previous close, then the stock_underlyings most traded stocks (previous session close x volume) within stock_strikes of the money on their stock_expiries nearest expiries, then every future, then any remaining options; planned once each morning from the day''s instrument list, never moved in the session; the coverage record counts each tier and names what is not planned. min_free_mb stops raw writes on a nearly full disk (shown as a data failure); max_pending bounds the packets waiting for the raw writer thread (about 75 MB at most in the 1 GB collector; an overflow is counted and shown); silent_after_s is when a subscribed contract with no update counts as quiet.'
   unit: block
-  range: 'extra_connections 0-2 (the engine''s own connection is the third of Kite''s three per API key); per_connection 0-3000'
+  range: 'extra_connections 0-2 (the engine''s own connection is the third of Kite''s three per API key); other_key_connections 0-3 (the second logged-in key''s own three); per_connection 0-3000'
   risk_class: OPERATIONS
   status: NOT_APPLICABLE
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: 'Staged for the first session (12 Nov 2026): one extra connection of 1000 contracts; the full universe is extra_connections 2 and per_connection 2900 (the 9 Nov NFO list holds 41 220 contracts, so even 3 x 3000 cannot hold it all and the coverage record names the rest). Load controls, UNCALIBRATED, not market values. T-3302 (owner 12 Nov 2026: "keep only what is required, or discard after, the data that is not needed"): keep_raw_sessions trading sessions of whole raw days (owner example 10; 0 = keep all), then the raw ticks outside the keep-forever set (picked / watched / alerted contracts, positions, indices, index futures, index options within near_money_pct of the day''s range) are reduced to 1-minute bars and a per-minute bid/ask/OI summary; an original is deleted only after the reduced copy verified and the archive holds both on D: and on the external drive (collector/raw_retention.py, job raw_retention). budget_warn_days / budget_act_days: the System disk-budget lines. Retention and disk plumbing, UNCALIBRATED.'
+  note: 'T-3408 (owner 12 Nov 2026 21:00, two Kite keys): other_key_connections run on the logged-in key the engine''s connection is NOT on, with the next contracts of the same order (collector.instruments.split: no contract on two keys); idle and shown as not captured while that key is not logged in; staged at 1 for 13 Nov. Staged for the first session (12 Nov 2026): one extra connection of 1000 contracts; the full universe is extra_connections 2 and per_connection 2900 (the 9 Nov NFO list holds 41 220 contracts, so even 3 x 3000 cannot hold it all and the coverage record names the rest). Load controls, UNCALIBRATED, not market values. T-3302 (owner 12 Nov 2026: "keep only what is required, or discard after, the data that is not needed"): keep_raw_sessions trading sessions of whole raw days (owner example 10; 0 = keep all), then the raw ticks outside the keep-forever set (picked / watched / alerted contracts, positions, indices, index futures, index options within near_money_pct of the day''s range) are reduced to 1-minute bars and a per-minute bid/ask/OI summary; an original is deleted only after the reduced copy verified and the archive holds both on D: and on the external drive (collector/raw_retention.py, job raw_retention). budget_warn_days / budget_act_days: the System disk-budget lines. Retention and disk plumbing, UNCALIBRATED.'
   evidence:
   - url: https://kite.trade/docs/connect/v3/websocket/
     title: 'Kite Connect v3 WebSocket streaming: "You can subscribe for up to 3000 instruments on a single WebSocket connection"; "Single API key can have upto 3 websocket connections"; full mode "including market depth (184 bytes)"'
@@ -9704,7 +9705,7 @@ code_constants:
      reason: "a mathematical constant or a unit conversion (minutes per bar interval)"}
   - {file: core/collector/bars_read.py, class: OPERATIONS, names: ["BARS_READ_MAX", "HOLES_KEPT", "IDLE_FINAL_MARGIN_S", "IDLE_MAX_TICK_AGE_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
-  - {file: core/collector/collector.py, class: OPERATIONS, names: ["BACKOFF_FACTOR", "BAR_LEASE_MAX_DEFAULT", "BAR_LEASE_MAX_TTL_S", "BAR_LEASE_TTL_S", "CONNECT_TIMEOUT_S", "GAP_SAMPLE", "ORDER_UPDATES_KEPT", "RECOVER_BATCH", "STREAM_LEAD_S", "WATCH_LEASE_S"],
+  - {file: core/collector/collector.py, class: OPERATIONS, names: ["BACKOFF_FACTOR", "BAR_LEASE_MAX_DEFAULT", "BAR_LEASE_MAX_TTL_S", "BAR_LEASE_TTL_S", "CONNECT_TIMEOUT_S", "GAP_SAMPLE", "ORDER_UPDATES_KEPT", "RECOVER_BATCH", "STREAM_LEAD_S", "STREAM_REJECT_RECHECK_S", "WATCH_LEASE_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/collector/gateway.py, class: OPERATIONS, names: ["RETRY_BACKOFF_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}

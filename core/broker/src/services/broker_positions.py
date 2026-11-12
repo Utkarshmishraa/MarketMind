@@ -209,9 +209,19 @@ def _get_once(client: httpx.Client, path: str, headers: dict, account: str | Non
             READS["errors"] += 1
     if response.status_code == 403:
         raise KiteSessionInvalid(SESSION_INVALID)
+    if response.status_code == 429:
+        _note_429(account)
     if response.status_code != 200:
         raise KiteUnavailable(f"Kite returned HTTP {response.status_code}")
     return response
+
+
+def _note_429(account: str | None) -> None:
+    """T-3408: an account read Kite answered 429 is counted on that account's key (the System line per key)."""
+    try:
+        _kite_limiter.note_event("http_429", None if account in (None, kite_auth_service.PRIMARY_ACCOUNT) else account)
+    except Exception:  # noqa: BLE001 - counting never changes the read's answer (NameError: no shared limiter here)
+        pass
 
 
 def _get_json(client: httpx.Client, path: str, headers: dict, account: str | None = None) -> Any:

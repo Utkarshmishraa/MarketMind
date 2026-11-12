@@ -367,5 +367,103 @@ def usage(now: float | None = None, base: Path | None = None, account: str | Non
         }
     return {"source": "kite_limiter (every service's Kite REST call)", "limits_source":
             f"{LIMITS_SOURCE.get('url')} (read {LIMITS_SOURCE.get('retrieved')})", "families": families,
-            "status": "AT_LIMIT" if any(f["status"] == "AT_LIMIT" for f in families.values())
-            else "NEAR_LIMIT" if any(f["status"] == "NEAR_LIMIT" for f in families.values()) else "OK"}
+            "status": _worst(f["status"] for f in families.values())}
+
+
+# T-3408: per account key, the reads that MOVED AWAY from it to another logged-in key (its budget was taken, or it
+# answered 429) and every HTTP 429 ("Too many requests", https://kite.trade/docs/connect/v3/exceptions/) it answered, per
+# minute for USAGE_MINUTES, beside its budget files so every process (market-data, broker) adds to and reads the same
+# counts. Never raises: counting must not stop a Kite call.
+EVENTS = ("moved_away", "http_429")
+
+
+def _events_file(account: str | None = None, base: Path | None = None) -> Path:
+    return (base or state_dir()) / f"{_budget_name('events', account)}.json"
+
+
+def note_event(kind: str, account: str | None = None, now: float | None = None, base: Path | None = None) -> None:
+    if kind not in EVENTS:
+        raise ValueError(f"not a Kite key event: {kind!r}")
+    now = time.time() if now is None else now
+    minute = int(now // 60) * 60
+    path = _events_file(account, base)
+    try:
+        import fcntl
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path, "a+", encoding="utf-8") as handle:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+            try:
+                handle.seek(0)
+                try:
+                    body = json.loads(handle.read() or "{}")
+                except ValueError:
+                    body = {}
+                rows = [r for r in (body.get(kind) or []) if isinstance(r, list) and len(r) == 2
+                        and r[0] > minute - USAGE_MINUTES * 60]
+                if rows and rows[-1][0] == minute:
+                    rows[-1] = [minute, rows[-1][1] + 1]
+                else:
+                    rows.append([minute, 1])
+                body[kind] = rows
+                handle.seek(0)
+                handle.truncate()
+                handle.write(json.dumps(body))
+                handle.flush()
+            finally:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+    except (ImportError, OSError):
+        with _local:
+            rows = _local_usage.setdefault(f"{_budget_name('events', account)}.{kind}", [])
+            if rows and rows[-1][0] == minute:
+                rows[-1] = [minute, rows[-1][1] + 1]
+            else:
+                rows.append([minute, 1])
+
+
+def events_last_hour(account: str | None = None, now: float | None = None, base: Path | None = None) -> dict:
+    """Per event kind, the count in the last USAGE_MINUTES minutes (this minute included)."""
+    now = time.time() if now is None else now
+    since = int(now // 60) * 60 - USAGE_MINUTES * 60
+    try:
+        body = json.loads(_events_file(account, base).read_text(encoding="utf-8") or "{}")
+    except (OSError, ValueError):
+        body = {k: _local_usage.get(f"{_budget_name('events', account)}.{k}", []) for k in EVENTS}
+    return {k: sum(r[1] for r in (body.get(k) or []) if isinstance(r, list) and len(r) == 2 and r[0] > since)
+            for k in EVENTS}
+
+
+_STATUS_RANK = ("OK", "NEAR_LIMIT", "AT_LIMIT")
+
+
+def _worst(statuses) -> str:
+    return max(statuses, key=lambda s: _STATUS_RANK.index(s) if s in _STATUS_RANK else 0, default="OK")
+
+
+def usage_by_key(now: float | None = None, base: Path | None = None, extra: dict | None = None) -> dict:
+    """T-3408 (owner 12 Nov 2026, two Kite keys): ``usage`` for EVERY registered account's key (kite_limits.yaml
+    ``accounts``), each family as requests in the last complete minute against Kite's documented limit per minute
+    (quote 60, historical 180, other 600: https://kite.trade/docs/connect/v3/exceptions/), so each key's own budget is
+    seen. The top level is the primary account's ``usage`` (as before, for older readers) with ``status`` the worst of
+    every key and ``keys`` one row per account. ``extra`` (market-data's counters): account -> fields merged into its row
+    (reads moved away from the key, 429 answers). Ids and labels only."""
+    from shared.contracts.kite_session import ACCOUNTS, PRIMARY_ACCOUNT
+    rows = []
+    for account in ACCOUNTS:
+        one = usage(now, base, None if account.id == PRIMARY_ACCOUNT else account.id)
+        families = {}
+        for family, f in one["families"].items():
+            last, peak = f["last_minute"], f["busiest_minute_last_hour"]
+            families[family] = {"requests_last_minute": last["requests"],
+                                "limit_per_minute": round(f["limit_per_second"] * 60),
+                                "percent_of_limit": last["percent_of_limit"],
+                                "busiest_percent_last_hour": peak["percent_of_limit"],
+                                "requests_last_hour": f["requests_last_hour"],
+                                "longest_wait_s": last["longest_wait_s"], "status": f["status"]}
+        events = events_last_hour(None if account.id == PRIMARY_ACCOUNT else account.id, now, base)
+        rows.append({"account": account.id, "label": account.label, "role": account.role, "status": one["status"],
+                     "families": families, "moved_away_last_hour": events["moved_away"],
+                     "http_429_last_hour": events["http_429"], **((extra or {}).get(account.id) or {})})
+    top = usage(now, base)
+    top["keys"] = rows
+    top["status"] = _worst([top["status"], *(r["status"] for r in rows)])
+    return top
