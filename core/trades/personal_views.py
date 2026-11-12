@@ -652,7 +652,7 @@ class ViewsMixin:
         # T-620: THE per-leg P&L contract (fills_basis.pnl_contract); pnl_since_entry / pnl_today below are aliases
         contract = self._contract(pos, costs_cfg, bool(pos.get("carried")))
         view.update(contract)
-        view.update(self._pnl_bases(pos, contract))
+        view.update(self._pnl_bases(pos, contract, self._book_session(now or datetime.now(timezone.utc))))
         if not is_open:
             src = fills_basis.exit_source(pos.get("fill_list"), pos.get("product"))
             view.update(exit_source=src["source"], exit_source_reason=src["reason"],
@@ -684,18 +684,36 @@ class ViewsMixin:
         """T-620: the leg's P&L contract (gross / charges / net since entry and today), the one builder."""
         return fills_basis.pnl_contract(pos, costs_cfg, carried, cls._square_off_charge_cfg())
 
+    def _book_session(self, now: datetime) -> str:
+        """T-3178: the session the rows' "today" figures are valued in: the broker day of the last positions read
+        (``_read_day``, kept as ``book_day``; it moves to the next session once Kite's book has reset), else the
+        session ``now`` belongs to (shared.session). Never the calendar date."""
+        return self.state.get("book_day") or session_day(now, self.cfg)
+
     @classmethod
-    def _pnl_bases(cls, pos: dict, contract: dict | None = None) -> dict:
+    def _figures_session(cls, pos: dict) -> str:
+        """T-3178: the session the leg's stored realised / carry figures belong to: its last fills read's session
+        (``session_realised``), else its carry day, else the record's own session."""
+        return ((pos.get("session_realised") or {}).get("session") or (pos.get("carry_day") or {}).get("day")
+                or cls._session_day(pos))
+
+    @classmethod
+    def _pnl_bases(cls, pos: dict, contract: dict | None = None, session: str | None = None) -> dict:
         """T-539: the leg's two P&L figures, each with its basis. `pnl_since_entry` = realised + unrealised on the
         FIFO fills basis from the leg's entry (the existing pnl / realised / leg_pnl fields, unchanged); `pnl_today` =
         today's P&L with a carried quantity marked from the previous session close (Kite's day / M2M view). The
         carried quantity was bought in an earlier session, so its fill is not in today's fill list (Kite /trades is
         today only); `carry` names its quantity, carry price and the previous close instead.
-        T-620: `pnl_since_entry` is an alias of the contract's gross_since_entry (one figure, one builder)."""
+        T-620: `pnl_since_entry` is an alias of the contract's gross_since_entry (one figure, one builder).
+        T-3178: ``session`` = the session being valued (``_book_session``); a leg whose figures are of an earlier
+        session books nothing in it (fills_basis.earlier_session_today), so a row never carries the last session's
+        money into the next one after Kite's book reset."""
         if contract is None:
             contract = fills_basis.pnl_contract(pos, None, bool(pos.get("carried")))
         since = contract["gross_since_entry"]
-        today = cls._today(pos, None)
+        figures = cls._figures_session(pos)
+        today = (fills_basis.earlier_session_today(pos.get("status"), figures, session)
+                 if session and figures and figures < session else cls._today(pos, None))
         cd = pos.get("carry_day") or None
         return {"carried": bool(pos.get("carried")),
                 "pnl_since_entry": since, "pnl_since_entry_basis": fills_basis.PNL_SINCE_ENTRY_BASIS,
