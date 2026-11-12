@@ -26,14 +26,14 @@ history. MIA's **Development** page reads this file.
 
 **IN REVIEW audit 13 Oct 2026:** 8 evidence-complete tickets moved to `docs/board-archive/2026-10.md`; 51 remain open for documented partial scope, required live/session checks, incomplete acceptance tests, or owner/reviewer decisions. Evidence and dispositions: `docs/reviews/2026-10/review-closure-2026-10-13.md`.
 <!-- status:start -->
-**Status at a glance** — generated 12 Nov 2026 12:09 IST (after `68b535e01`) by `python scripts/tasks.py`; do not edit by hand.
+**Status at a glance** — generated 12 Nov 2026 12:12 IST (after `079240ac1`) by `python scripts/tasks.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
-| Claude | 17 | 94 | 7 | 82 | 1998 |
+| Claude | 17 | 94 | 7 | 81 | 1999 |
 | Codex |  | 1 |  | 1 | 393 |
 | User |  |  |  | 1 | 10 |
-| **All (2614)** | **17** | **95** | **7** | **84** | **2401** |
+| **All (2614)** | **17** | **95** | **7** | **83** | **2402** |
 
 **In Progress:** T-1023 (Claude), T-2439 (Claude), T-2273 (Claude), T-2784 (Claude), T-3004 (Claude), T-3065 (Claude), T-3071 (Claude), T-3094 (Claude), T-3166 (Claude), T-3178 (Claude), T-3190 (Claude), T-3193 (Claude), T-3202 (Claude), T-3205 (Claude), T-3206 (Claude), T-3212 (Claude), T-3299 (Claude)
 
@@ -1741,8 +1741,8 @@ history. MIA's **Development** page reads this file.
 | T-3135 | P2 S2 · Why the incident on the idea and alerts monitor (owner 6 Nov 15:43): step timers on monitor, batch-health 8.6 s, observed signals 8.1 s, status 3.7 s; tell the owner the cause | Claude | DONE; live check 12 Nov: 09:56 IST operations/board 14 ms, batch-health 64 ms, ideas status 40 ms, monitor 11 ms (were 8.6/8.1/3.7 s); slow incidents 0; dba8d4e30 live | Sweep 6 Nov: board read at 15:44, no reply, no root cause; live board DEGRADED, 3 incidents. With T-3065. Test: `slow board on 9 Nov`. |
 | T-3136 | P2 S2 · One read-only live sweep of about 40 IN REVIEW tickets waiting on the close, night or rebuild, and correct stale rows (T-1491, T-2917, T-2943, T-2996) | Claude | TODO | Owner: 172 live tickets, 12 days not closed. Sweep 6 Nov. Test: `evidence per row`. |
 | T-3137 | P3 S3 · Study tools read a local copy, not /mnt/d, and set workers from free memory | Claude | DONE; live check 12 Nov: 8401bc51f live and on main: study pools sized from CPUs and free memory | Sweep 6 Nov: owner asked why slow, where running, 95% memory. Test: `tool test`. |
-| T-3138 | P3 S3 · Data size: quote tape not cut though T-3028's title says so; record receipts after the next after-close run | Claude | TODO | Sweep 6 Nov; core/backtest/sandbox/ports.py, run_day.py read the archive. Test: `receipts`. |
-| T-3139 | P3 S3 · List what deletion lost for good (tune-2026-11-03, round10 scratch, 4 Nov backup); copy C:/MarketMind-cleanup to E: when attached | Claude | TODO | Sweep 6 Nov, owner's retrieve request. E: not attached at 23:00 on 6 Nov. Test: `list in the row`. |
+| T-3138 | P3 S3 · Data size: quote tape not cut though T-3028's title says so; record receipts after the next after-close run | Claude | TODO; cross-lane: kite_archive must store each tape as gzip with raw_sha256; one shared archive reader for 7 live-only readers; a quote-tape retention policy like raw_retention; ~45 MB/day at stake | Sweep 6 Nov; core/backtest/sandbox/ports.py, run_day.py read the archive. Test: `receipts`. |
+| T-3139 | P3 S3 · List what deletion lost for good (tune-2026-11-03, round10 scratch, 4 Nov backup); copy C:/MarketMind-cleanup to E: when attached | Claude | DONE; report local-data/reviews/2026-11-12-deletion-losses.txt: lost for good tune-2026-11-03 rows and the 4-6 Nov volume backups (8 pre-registrations cannot re-read exact inputs); round-10 Codex branch heads still git objects (lost at next gc unless kept); a 160 MB news.db backup on C: is the only copy (E: not attached) | Sweep 6 Nov, owner's retrieve request. E: not attached at 23:00 on 6 Nov. Test: `list in the row`. |
 | T-3141 | P1 S2 · Index VWAP and confirmation read the future's volume as real on engine bars, session average on Kite bars (market_now 143-146, confirmation 407-409, bar_source 209): an index has no traded volume; one rule, and live and backtest agree | Claude | IN REVIEW; f2a55032d; 6 Nov: 170 cards VWAP to session average, 3 MIXED to WITH, held 52 unchanged; Participation NO_DATA for indexes. Live in session | From T-3002 6 Nov; owner reminded: index has no volume. Test: `market_now, confirmation tests; both bar sources`. |
 | T-3142 | P1 S1 · Live candle bucket hard-codes a 09:15 anchor (core/web/components/chart/live-candle.js:19): wrong on Muhurat Sun 8 Nov and special sessions; read the session answer | Claude | TODO; fixed (anchor on served session schedule, already on develop), tests pass; waits for its live event; closes on its test at the 30-day window if not seen | From T-3097 6 Nov; rule: every process is time-aware. Test: `live candle test with a Muhurat open`. |
 | T-3143 | P3 S3 · Move dema from alert_filter.py into shared.contracts.indicators at the next rebuild (a change there re-versions the backtest) | Claude | TODO | From T-3121 6 Nov. Test: `indicator test`. |
@@ -4494,7 +4494,7 @@ Generated from the task database by `python scripts/tasks.py`; do not edit by ha
 | T-3136 | 2026-11-06 |  |  |  |
 | T-3137 | 2026-11-06 |  | 2026-11-12 | 2026-11-12 |
 | T-3138 | 2026-11-06 |  |  |  |
-| T-3139 | 2026-11-06 |  |  |  |
+| T-3139 | 2026-11-06 |  |  | 2026-11-12 |
 | T-3141 | 2026-11-06 |  | 2026-11-06 |  |
 | T-3142 | 2026-11-06 |  | 2026-11-06 |  |
 | T-3143 | 2026-11-06 |  |  |  |
