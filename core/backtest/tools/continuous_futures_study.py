@@ -323,14 +323,15 @@ def main(argv: list[str] | None = None) -> int:  # pragma: no cover - process en
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--root", required=True, type=Path, help="a COPIED data root (read only)")
     ap.add_argument("--out", required=True, type=Path)
-    ap.add_argument("--today", type=date.fromisoformat, default=date.today())
+    ap.add_argument("--today", type=date.fromisoformat, default=None, help="default: today in IST (shared.contracts.session_date)")
     ap.add_argument("--names", nargs="*")
     args = ap.parse_args(argv)
     from backtest.core import load_config
     from backtest.core.data import Cache
     from option_charges import load_costs
+    from shared.contracts.session_date import ist_today
     config = load_config()
-    body = study(Cache(args.root, config), config, load_costs(), args.today, args.names)
+    body = study(Cache(args.root, config), config, load_costs(), args.today or ist_today(), args.names)
     args.out.write_text(json.dumps(body, indent=1, default=str), encoding="utf-8")
     return 0
 
