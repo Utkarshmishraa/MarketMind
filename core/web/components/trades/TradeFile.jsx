@@ -15,7 +15,8 @@ import styles from './Trades.module.css';
 import TrackWithPlan from './TrackWithPlan';   // owner 9 Nov 2026: restored
 // owner 11-12 Nov 2026: the old file's Targets & stop ladder, the money at the stop, the plan chips, events and basis
 import {MoreDetails, PlanChips, StopTile, TargetsCard} from './OpenFacts';
-import ExecutionBlock from './ExecutionBlock';   // owner 11 Nov 2026 round 2: a closed trade's execution facts
+import ExecutionBlock from './ExecutionBlock';
+import {GttPlanBlock, VsLine} from './GttPlan';   // T-3420: the system's shadow GTT plan vs yours
 import {ContractLink} from '@/components/chart/quick-view-context';
 
 /** The trade's name: a click opens its quick view (chart, price, your levels), as the old page's name did. */
@@ -89,6 +90,7 @@ export function OpenFile({row, now, canTrack = false}) {
       <div><dt>GIFT NIFTY read</dt><dd>{row.gift?.word || DASH}<Help text={row.gift?.help || null} /></dd></div>
     </dl>
     {/* owner 12 Nov 2026: no My stop / Targets / Exit at form here; the stop and targets come from Kite (GTT) and the rules */}
+    <GttPlanBlock plan={row.gtt_plan} now={now} />
     {canTrack ? <TrackWithPlan positionId={row.id} /> : null}
     <MoreDetails row={row} now={now} />
   </div>;
@@ -133,6 +135,7 @@ export function ClosedFileView({row, item, error, now}) {
       <tbody>{fills.map((f, i) => <tr key={f.trade_id || i}><td>{whenText(f.time, now)}</td><td>{String(f.side || '').toLowerCase()}</td>
         <td className={styles.num}>{f.qty ?? DASH}</td><td className={styles.num}>{price(f.price)}</td></tr>)}</tbody></table></div>
       : <p className="ui-state">Fills: {item.fills_reason || 'not kept for this trade'}.</p>}
+    {row.gtt ? <><h4 className={styles.subHead}>System GTT plan vs you</h4><VsLine vs={row.gtt} /></> : null}
     <h4 className={styles.subHead}>Execution</h4>
     <ExecutionBlock item={item} />
     {events.length ? <><h4 className={styles.subHead}>What happened</h4>

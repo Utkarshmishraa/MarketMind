@@ -15,7 +15,7 @@ from shared.contracts import kite_session
 from shared.contracts.kite_session import BOOK, book_account
 from shared.contracts.money import rupees
 from shared.contracts.session_date import IST
-from trades import fills_basis, hedges, keep_gains, position_state, target_extension, trade_advice
+from trades import fills_basis, gtt_plan, hedges, keep_gains, position_state, target_extension, trade_advice
 from trades.live_ticks import price_time_words, session_close_words
 from trades.personal_config import (
     account_of_key,
@@ -670,6 +670,7 @@ class ViewsMixin:
         contract = self._contract(pos, costs_cfg, bool(pos.get("carried")))
         view.update(contract)
         view.update(self._pnl_bases(pos, contract, self._book_session(now or datetime.now(timezone.utc))))
+        view["gtt_plan"] = gtt_plan.leg_view(pos, contract, costs_cfg)   # T-3420: the system's shadow GTT plan vs yours
         if not is_open:
             src = fills_basis.exit_source(pos.get("fill_list"), pos.get("product"))
             view.update(exit_source=src["source"], exit_source_reason=src["reason"],

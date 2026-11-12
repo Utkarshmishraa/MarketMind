@@ -93,6 +93,8 @@ def open_row(item: dict) -> dict:
             "booked": view_file.booked(item),
             "estimate": view_file.estimate(item), "broken_count": len(verdict.get("rules_broken") or []),
             "file": view_file.file_facts(item),
+            # T-3420: the system's shadow GTT plan (lots, trail stop, events) and You vs system; never an order
+            "gtt_plan": None if expired or protection else item.get("gtt_plan"),
             # T-3313: whose Kite account (only when more than one is registered: the tracker sets it then)
             **({"account": item["account"]} if item.get("account") else {})}
 
@@ -116,6 +118,7 @@ def closed_row(item: dict) -> dict:
             "broken": [c.get("label") or c.get("id") for c in ((item.get("review") or {}).get("checks") or [])
                        if isinstance(c, dict) and c.get("status") == "BROKEN"],
             "no_stop": item.get("outcome") == "NO_STOP_RECORDED" or (item.get("stop") is None and "outcome" in item),
+            "gtt": (item.get("gtt_plan") or {}).get("vs"),   # T-3420: You vs the system's shadow GTT plan
             # T-3391: a tracked account's closed leg is labelled and kept out of the book's week
             **({"account": tag} if (tag := tracked_tag(item.get("position_key"))) else {})}
 

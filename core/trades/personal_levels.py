@@ -16,10 +16,10 @@ from shared.contracts.event_kinds import STOP_HIT_KINDS
 from shared.contracts.money import rupees
 from shared.contracts.session_date import IST
 from shared.observability.service_token import service_headers
-from trades import at_line, fills_basis, hedges, plan_restart, position_state, signal_levels, stop_read, target_extension
+from trades import at_line, fills_basis, gtt_plan, hedges, plan_restart, position_state, signal_levels, stop_read, target_extension
 from trades.live_ticks import _int
-from trades.personal_config import (_bar_closed_since, _local, _provenance, contract_expired, log, MIA_STOP_REACHED,
-                                    session_bounds)
+from trades.personal_config import (_bar_closed_since, _local, _provenance, account_of_key, contract_expired, log,
+                                    MIA_STOP_REACHED, PRIMARY_ACCOUNT, session_bounds)
 from trades.personal_rules import (
     _fmt_rupees,
     _iso,
@@ -188,11 +188,31 @@ class LevelsMixin:
             return
         restart = self._restart_plan(pos, now)
         await self._check_levels(client, pos, now)
+        self._gtt_shadow(pos, now)   # T-3420: the system's shadow GTT plan (places nothing)
         if restart is not None:
             text, _summary, extra = plan_restart.event(pos, restart, now)
             with self.repo.connect() as conn:
                 self._emit(conn, pos, plan_restart.PLAN_RESTARTED, f"R{len(pos.get('plan_restarts') or [])}",
                            pos.get("ltp"), now, text, extra)
+                self._save(conn, pos, now)
+
+    def _gtt_shadow(self, pos: dict, now: datetime) -> None:
+        """T-3420 (owner 12 Nov 2026 23:00): build and step the SHADOW GTT plan of a primary-account leg
+        (trades/gtt_plan.py) and record its new events. Shadow only: no Kite call of any kind is made here."""
+        if account_of_key(pos.get("position_key") or "") != PRIMARY_ACCOUNT:
+            return
+        cfg = gtt_plan.load_config()
+        if cfg is None:
+            return
+        before = len((pos.get("gtt_plan") or {}).get("events") or [])
+        plan, events = gtt_plan.advance(pos.get("gtt_plan"), pos, now, cfg,
+                                        gtt_plan.charges_for(pos, self._costs()), self._premium_today(pos, now))
+        if plan is None:
+            return
+        pos["gtt_plan"] = plan
+        if events:
+            with self.repo.connect() as conn:
+                gtt_plan.record(conn, pos["id"], events, before)
                 self._save(conn, pos, now)
 
     def _is_protection(self, pos: dict) -> bool:

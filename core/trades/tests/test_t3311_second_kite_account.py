@@ -55,7 +55,7 @@ def test_t3311_old_legs_default_to_the_primary_account(tmp_path):
         conn.execute("INSERT INTO personal_positions (id, position_key, status, first_seen, updated_at, payload) "
                      "VALUES ('a1', 'NFO|NIFTY25N1324000CE|NRML', 'OPEN', '2026-11-11', '2026-11-11', '{}')")
 
-    result = migrate(path, MIGRATIONS, foreign_keys=False)
+    result = migrate(path, [m for m in MIGRATIONS if m.version <= 11], foreign_keys=False)   # T-3420: 12 is later
 
     assert result.applied == [11]
     with sqlite3.connect(path) as conn:

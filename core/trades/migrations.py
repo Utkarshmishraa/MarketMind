@@ -103,4 +103,13 @@ MIGRATIONS = (
         "ALTER TABLE personal_positions ADD COLUMN account_id TEXT NOT NULL DEFAULT 'primary'",
         "CREATE INDEX IF NOT EXISTS idx_personal_account ON personal_positions(account_id, status)",
     )),
+    # T-3420 (owner 12 Nov 2026 23:00): the SHADOW GTT plan's events (trades/gtt_plan.py): what the system WOULD place,
+    # modify or see triggered on each primary-account leg, with time and price. Shadow only: nothing is placed. One row
+    # per event (event_id = position id + its index in the leg's plan). A new table, no data rewrite.
+    Migration(12, "shadow GTT plan events (T-3420)", sql=(
+        "CREATE TABLE IF NOT EXISTS gtt_shadow_events (event_id TEXT PRIMARY KEY, position_id TEXT NOT NULL, "
+        "seq INTEGER NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('WOULD_PLACE','WOULD_MODIFY','WOULD_TRIGGER')), "
+        "at TEXT NOT NULL, lot INTEGER, price REAL, trigger_price REAL, payload TEXT NOT NULL)",
+        "CREATE INDEX IF NOT EXISTS idx_gtt_shadow_position ON gtt_shadow_events(position_id, seq)",
+    )),
 )

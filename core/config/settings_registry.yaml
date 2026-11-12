@@ -3006,6 +3006,78 @@ settings:
   decided_by: ARCHITECT
   note: 'T-2512. No primary source and no measured delay from an idea shown to the fill yet (T-2030 saw fills seconds to minutes after the alert); one hour keeps a late take inside the idea''s session. Calibrate from the recorded matches.'
   how_to_change: 'In config/tracker.yaml; ask your developer or assistant: needs a Tracker restart. Legs already matched keep their match.'
+- id: trades.gtt_plan_enabled
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/tracker.yaml
+    path: tracker.gtt_plan.enabled
+  default: true
+  label: System GTT plan (shadow) on
+  meaning: 'Whether the Tracker builds the shadow GTT plan of each primary-account leg (what the system WOULD place, modify and see triggered) for Trades to show beside your own GTTs and exits. Shadow only: nothing is ever placed.'
+  unit: on/off
+  range: true/false
+  risk_class: DISPLAY
+  status: NOT_APPLICABLE
+  enforcement: ADVISORY
+  enforcement_evidence: 'core/trades/gtt_plan.py load_config (None when off), read by PersonalTracker._gtt_shadow every check of a primary-account leg.'
+  decided_by: USER
+  note: 'T-3420: owner 12 Nov 2026 23:00 chose shadow first. A display record only.'
+  how_to_change: 'In config/tracker.yaml; ask your developer or assistant: needs a Tracker restart.'
+- id: trades.gtt_plan_trail_step_r
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/tracker.yaml
+    path: tracker.gtt_plan.trail_step_r
+  default: 0.5
+  label: System GTT plan trail step
+  meaning: 'The shadow GTT plan moves its stop one step each time the best price runs this many R (R = entry to the rule stop at entry) past the entry; each step moves the stop by the same distance, never looser.'
+  unit: R
+  range: 0.1-3
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'core/trades/gtt_plan.py load_config / build / step, called by PersonalTracker._gtt_shadow every check of a primary-account leg; a shadow record only, nothing is placed.'
+  decided_by: ARCHITECT
+  note: 'T-3420 (owner 12 Nov 2026 23:00, shadow first). No primary source and no measured GTT fill yet; calibrate from the recorded shadow events against your own exits.'
+  how_to_change: 'In config/tracker.yaml; ask your developer or assistant: needs a Tracker restart. Plans already built keep their levels.'
+- id: trades.gtt_plan_limit_buffer_pct
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/tracker.yaml
+    path: tracker.gtt_plan.limit_buffer_pct
+  default: 0.5
+  label: System GTT plan limit distance
+  meaning: 'The shadow GTT order''s LIMIT price sits this far past its trigger toward a fill (a sell exit below, a buy exit above).'
+  unit: percent
+  range: 0-5
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'core/trades/gtt_plan.py load_config / build / step, called by PersonalTracker._gtt_shadow every check of a primary-account leg; a shadow record only, nothing is placed.'
+  decided_by: ARCHITECT
+  note: 'T-3420 (owner 12 Nov 2026 23:00, shadow first). No primary source and no measured GTT fill yet; calibrate from the recorded shadow events against your own exits.'
+  how_to_change: 'In config/tracker.yaml; ask your developer or assistant: needs a Tracker restart. Plans already built keep their levels.'
+- id: trades.gtt_plan_tick
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/tracker.yaml
+    path: tracker.gtt_plan.tick
+  default: 0.05
+  label: System GTT plan price step
+  meaning: 'Plan prices are rounded to this step when the leg has no tick size of its own.'
+  unit: rupees
+  range: 0.01-1
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'core/trades/gtt_plan.py load_config / build / step, called by PersonalTracker._gtt_shadow every check of a primary-account leg; a shadow record only, nothing is placed.'
+  decided_by: ARCHITECT
+  note: 'T-3420 (owner 12 Nov 2026 23:00, shadow first). No primary source and no measured GTT fill yet; calibrate from the recorded shadow events against your own exits.'
+  how_to_change: 'In config/tracker.yaml; ask your developer or assistant: needs a Tracker restart. Plans already built keep their levels.'
 - id: alerts.personal_quote_age
   group: alerts
   source:
