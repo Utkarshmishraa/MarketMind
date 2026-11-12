@@ -1,17 +1,23 @@
 """T-1554 / T-1555: the account reads and the Kite permission probe, served by the one Kite caller (market-data).
 
-GET /api/account/{name} (holdings, trades, orders, profile, margins: shared.contracts.gateway_reads.ACCOUNT_PATHS) and
+GET /api/account/{name} (holdings, trades, orders, profile, margins, auctions, alerts:
+shared.contracts.gateway_reads.ACCOUNT_PATHS), GET /api/account/alerts/{uuid}/history (T-3393: one Kite alert's trigger
+history, read only) and
 GET /api/diagnostics/kite go through this process's Kite client, so they share its endpoint-class queues, the shared
 limiter and the rejected-token memory. Read only when the callers' switch ``MIA_KITE_GATEWAY_READS`` is on (default
 off); the account bodies are passed through as Kite returned them and never logged. Nothing here orders anything."""
 from __future__ import annotations
 
+import re
 from datetime import date, datetime, timedelta, timezone
 
 from fastapi import FastAPI, HTTPException
 
 import shared.session
 from shared.contracts.gateway_reads import ACCOUNT_PATHS
+
+
+ALERT_UUID = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
 
 
 def probes(today: date) -> list[tuple[str, str, dict | None]]:
@@ -32,6 +38,15 @@ def install(app: FastAPI, data) -> None:
             raise HTTPException(status_code=404, detail="unknown account read")
         body = await data.kite._get(path)          # a KiteError is the app's 503 / 502 answer with its status
         return {"provider": "KITE", "read": name, "data": body,
+                "as_of": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+
+    @app.get("/api/account/alerts/{uuid}/history")
+    async def alert_history(uuid: str):
+        """T-3393: Kite GET /alerts/{uuid}/history (the trigger history of one of the owner's Kite alerts), read only."""
+        if not ALERT_UUID.fullmatch(uuid):
+            raise HTTPException(status_code=422, detail="not a Kite alert id")
+        body = await data.kite._get(f"/alerts/{uuid}/history")
+        return {"provider": "KITE", "read": "alert_history", "data": body,
                 "as_of": datetime.now(timezone.utc).isoformat(timespec="seconds")}
 
     @app.get("/api/diagnostics/kite")

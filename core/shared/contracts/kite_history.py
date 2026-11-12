@@ -194,3 +194,25 @@ def last_bar_open(interval: str, at: datetime) -> datetime:
     (shared.session.grid_open), day bars at midnight."""
     minutes = int(bar_step(interval).total_seconds() // 60)
     return bucket_open(naive_ist(at), minutes, CLOCK if interval == "day" else SESSION_GRID)
+
+
+# T-3393 (owner 12 Nov 2026): Kite's continuous futures day history, the one description shared by market-data (the read)
+# and the backtest (its store). Kite Connect v3 "Historical candle data" (https://kite.trade/docs/connect/v3/historical/,
+# retrieved 2026-11-12), parameter ``continuous``: "Accepts 0 or 1. Pass 1 to get continuous data"; the "Continuous data"
+# section: it works for NFO and MCX futures contracts, and with a live contract's instrument_token the API returns "day"
+# candle records of the same instrument's expired contracts. The page names the day interval only and states no other
+# interval, no roll day and no price adjustment: CONTINUOUS_INTERVALS is ``day`` alone, and the roll basis is recorded
+# as undocumented, never assumed.
+CONTINUOUS_SOURCE = "KITE_CONTINUOUS"
+CONTINUOUS_INTERVALS = ("day",)
+CONTINUOUS_ROLL_BASIS = ("UNDOCUMENTED: Kite stitches the day candles of the live future's expired contracts; the docs "
+                         "state no roll day and no back-adjustment (UNVALIDATED: prices as Kite returns them)")
+CONTINUOUS_CITATION = {"url": "https://kite.trade/docs/connect/v3/historical/",
+                       "title": "Historical candle data - Kite Connect 3 / API documentation (Continuous data)",
+                       "retrieved": "2026-11-12"}
+
+
+def continuous_label(live_token: int, live_tradingsymbol: str | None = None) -> dict:
+    """The provenance every continuous futures day series carries (market-data's answer, the backtest's store meta)."""
+    return {"series": CONTINUOUS_SOURCE, "interval": "day", "live_token": int(live_token),
+            "live_tradingsymbol": live_tradingsymbol, "roll_basis": CONTINUOUS_ROLL_BASIS, "source": CONTINUOUS_CITATION}

@@ -12,7 +12,14 @@ https://kite.trade/docs/connect/v3/margins/, retrieved 2026-10-31: it calculates
 CALCULATION_FILE only; no other source names a Kite margins calculation path, and that file's only write call is
 to that one path (test_the_one_kite_calculation_is_the_margin_calculation). T-2518 (31 Oct 2026): the calculation moved
 from the broker service to market-data (the one Kite caller); it is the only caller that replaces the GET of
-market-data's Kite client (``KiteClient._send(..., send=...)``)."""
+market-data's Kite client (``KiteClient._send(..., send=...)``).
+
+T-3393 (12 Nov 2026): Kite's read-only CALCULATIONS are allowed BY NAME and nothing else: ALLOWED_CALCULATIONS (adds
+the charges calculation ``POST /charges/orders`` and the basket margin ``POST /margins/basket``, same docs page,
+retrieved 2026-11-12). Each allowed path is a key of
+CALCULATIONS in CALCULATION_FILE (core/market_data/kite_calculations.py) with its source; that file's one write call is
+the POST of ``calculate`` (which refuses any path not in CALCULATIONS); it is the only caller of ``_send(send=...)``;
+a calculation path is named only there and in the reader modules of CALCULATION_READERS, which write nothing."""
 from __future__ import annotations
 
 import re
@@ -28,9 +35,13 @@ MUTATION_NAMES = re.compile(r"\b(?:place|modify|cancel|exit)_(?:order|gtt|mf_ord
 _WRITE = r"""(?:\.(?:post|put|patch|delete)\s*\(|method\s*[:=]\s*['"](?:POST|PUT|PATCH|DELETE)['"])"""
 _PATH = r"""['"`][^'"`]*/(?:orders|gtt|portfolio/positions|alerts)\b"""
 KITE_WRITE = re.compile(f"{_WRITE}.*{_PATH}|{_PATH}.*{_WRITE}", re.IGNORECASE)
-CALCULATION_FILE = "core/market_data/order_margin.py"
+CALCULATION_FILE = "core/market_data/kite_calculations.py"
+ALLOWED_CALCULATIONS = {"MARGIN_ORDERS": "/margins/orders", "MARGIN_BASKET": "/margins/basket",
+                        "CHARGES_ORDERS": "/charges/orders"}
+CALCULATION_READERS = {"core/market_data/order_margin.py", "core/market_data/kite_charges.py",
+                       "core/market_data/basket_margin.py"}
 KITE_CLIENT_SEND = re.compile(r"\._send\([^)]*\bsend\s*=")   # a call that replaces market-data's Kite GET
-CALCULATION_PATHS = re.compile(r"/margins/(?:orders|basket)\b")
+CALCULATION_PATHS = re.compile(r"/margins/(?:orders|basket)\b|/charges/orders\b")
 KITE_HOST = re.compile(r"api\.kite\.trade|KITE_(?:API_)?BASE|kite_base|ZERODHA_API_BASE", re.IGNORECASE)
 
 
@@ -80,17 +91,32 @@ def test_the_patterns_catch_an_order_call_and_pass_a_read():
     assert not KITE_WRITE.search("client.get('https://api.kite.trade/orders', headers=headers)")
 
 
-def test_the_one_kite_calculation_is_the_margin_calculation():
-    """T-2509: the approved calculation is named in one file, with its source, and that file writes nowhere else."""
-    elsewhere = [o for o in _offenders(CALCULATION_PATHS) if not o.startswith(CALCULATION_FILE + ":")]
-    assert not elsewhere, "a Kite margin calculation outside the one approved file:\n" + "\n".join(elsewhere)
+def test_the_kite_calculations_are_the_allowed_ones_by_name():
+    """T-2509 / T-3393: the approved calculations are named in one file, each with its source; that file's only write
+    call is the one calculation POST; a calculation path appears only there and in its reader modules."""
+    allowed = {CALCULATION_FILE} | CALCULATION_READERS
+    elsewhere = [o for o in _offenders(CALCULATION_PATHS) if o.split(":", 1)[0] not in allowed]
+    assert not elsewhere, "a Kite calculation outside the approved modules:\n" + "\n".join(elsewhere)
     text = (ROOT / CALCULATION_FILE).read_text(encoding="utf-8")
-    assert re.search(r'"method": "POST", "path": "/margins/orders"', text)
+    named = dict(re.findall(r'^([A-Z_]+) = "(/(?:margins|charges)/[a-z]+)"$', text, re.MULTILINE))
+    assert named == ALLOWED_CALCULATIONS, named
+    keys = re.findall(r"^    ([A-Z_]+): \{", text, re.MULTILINE)
+    assert sorted(keys) == sorted(ALLOWED_CALCULATIONS), keys
     assert "https://kite.trade/docs/connect/v3/margins/" in text and '"retrieved": "2026-10-31"' in text
+    assert "if path not in CALCULATIONS:" in text
     writes = [line.strip() for line in text.splitlines() if re.search(_WRITE, line)]
-    assert writes == ["return await client.post(url, json=[order], headers=headers)"], writes
-    assert re.search(r'path = KITE_CALCULATION\["path"\]', text)
-    assert not MUTATION_NAMES.search(text) and "/orders/" not in text.replace("/margins/orders", "")
+    assert writes == ["return await client.post(url + suffix, json=orders, headers=headers)"], writes
+    assert not MUTATION_NAMES.search(text)
+    for reader in CALCULATION_READERS:
+        body = (ROOT / reader).read_text(encoding="utf-8")
+        assert not [line for line in body.splitlines() if re.search(_WRITE, line)], reader
+        assert not MUTATION_NAMES.search(body) and "_send(" not in body, reader
     senders = _offenders(KITE_CLIENT_SEND)
     assert senders and all(o.startswith(CALCULATION_FILE + ":") for o in senders), (
-        "only the margin calculation may replace the Kite client's GET:\n" + "\n".join(senders))
+        "only the calculation sender may replace the Kite client's GET:\n" + "\n".join(senders))
+
+
+def test_the_guard_still_refuses_an_unnamed_write():
+    """T-3393: a Kite write to a path outside the allowed names (an order, a GTT, an alert) is still caught."""
+    assert KITE_WRITE.search("await client.post(f'{KITE_BASE}/alerts', json=body)")
+    assert CALCULATION_PATHS.search('"/charges/orders"') and not CALCULATION_PATHS.search('"/orders"')

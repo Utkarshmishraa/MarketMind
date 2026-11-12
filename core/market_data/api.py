@@ -346,13 +346,16 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
     async def market_historical(instrument_token: int, interval: str,
                                 from_: str = Query(alias="from", min_length=19, max_length=19),
                                 to: str = Query(min_length=19, max_length=19), oi: bool = False,
-                                recheck: bool = False, close_reread: bool = False):
+                                recheck: bool = False, close_reread: bool = False, continuous: bool = False):
         """Bounded historical candles through the shared, rate-limited Kite client (T-287); held days are served from
         the T-1520 day-piece cache, identical concurrent misses share one Kite call (counters on /health).
         T-2636 ``recheck=true``: the range is read fresh from Kite once per token, interval and trading session; the
         body's ``readjusted`` says Kite re-adjusted the history (the token's held days were dropped).
         T-3186 ``close_reread=true``: the settled read of the newest day candles, after the morning login and before the
-        pre-open; a corrected close keeps every held bar (``HistoryDays.reread_close``)."""
+        pre-open; a corrected close keeps every held bar (``HistoryDays.reread_close``).
+        T-3393 ``continuous=true``: Kite's continuous futures DAY candles for a live future's token (its expired
+        contracts stitched by Kite), never from or into the held days; the body is labelled KITE_CONTINUOUS with the
+        roll basis and the docs source (shared.contracts.kite_history.continuous_label)."""
         from datetime import datetime
         if interval not in {"minute", "3minute", "5minute", "10minute", "15minute", "30minute", "60minute", "day"}:
             raise KiteError("Unsupported historical interval", "INVALID")
@@ -362,7 +365,13 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
             raise KiteError("Historical range must use YYYY-MM-DD HH:MM:SS", "INVALID") from exc
         if start > end:
             raise KiteError("Historical range start must not follow end", "INVALID")
-        if recheck or close_reread:
+        if continuous:
+            from shared.contracts.kite_history import CONTINUOUS_INTERVALS, continuous_label
+            if interval not in CONTINUOUS_INTERVALS or recheck or close_reread:
+                raise KiteError("Continuous history is day candles only, without recheck or close re-read", "INVALID")
+            body = {"candles": await data.kite.historical_continuous(instrument_token, start, end),
+                    **continuous_label(instrument_token)}
+        elif recheck or close_reread:
             candles, readjusted = await data.kite.historical_read(instrument_token, interval, start, end, oi=oi,
                                                                   recheck=recheck, close_reread=close_reread)
             body = {"candles": candles, "readjusted": readjusted}
@@ -525,6 +534,10 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
     account_api.install(app, data)            # T-1554 / T-1555: account reads + Kite permission probe (gateway)
     from market_data import order_margin
     order_margin.install(app, data)           # T-2518: Kite's margin calculation (one lot; calculation only, never an order)
+    from market_data import kite_charges
+    kite_charges.install(app, data)           # T-3393: Kite's contract-note charges of today's fills vs the modelled ones
+    from market_data import basket_margin
+    basket_margin.install(app, data)          # T-3393: Kite's basket margin of a hedge / spread (a calculation)
     from market_data import signals_api
     signals_api.install(app, data, store)    # confluence, decision, smart-money, atm-signals, smart-oi, buildup-lab, price-vs-oi
 

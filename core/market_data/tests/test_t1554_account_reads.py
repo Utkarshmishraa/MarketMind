@@ -63,7 +63,8 @@ def test_every_named_account_read_maps_to_its_kite_path_and_an_unknown_name_is_4
     for name, path in gateway_reads.ACCOUNT_PATHS.items():
         assert http.get(f"/api/account/{name}").status_code == 200
     assert kite.paths == list(gateway_reads.ACCOUNT_PATHS.values())
-    assert http.get("/api/account/place_order").status_code == 404 and len(kite.paths) == 5
+    assert http.get("/api/account/place_order").status_code == 404
+    assert len(kite.paths) == len(gateway_reads.ACCOUNT_PATHS)
 
 
 def test_a_rejected_token_is_a_503_with_its_status(app_with):

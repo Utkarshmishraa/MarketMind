@@ -32,6 +32,7 @@ from shared.contracts.market_data_client import base_url, instruments as gateway
 import shared.session
 from shared.contracts import engine_bars
 from shared.contracts.kite_session import LoginBackoff
+from shared.contracts.kite_history import CONTINUOUS_SOURCE, READJUST_OVERLAP_DAYS, continuous_label, moved_closes
 from ideas.ideas.options import Contract
 from ideas.ideas.series import IST, Bar, bars_from_kite
 from backtest.core import data_root, file_name, load_config
@@ -500,6 +501,19 @@ class Cache:
     def daily(self, symbol: str) -> list[Bar]:
         return self.bars("day", symbol)
 
+    def continuous_futures(self, underlying: str) -> dict:
+        """T-3393: Kite's continuous futures DAY series of an F&O underlying (``fetch`` kind CONTINUOUS_KIND), kept
+        apart from every spot / per-contract series and never merged into them: {"bars", "provenance" (the store's
+        KITE_CONTINUOUS label: live token, roll basis, docs source, span), "refused" (the day check's drops)}. Empty
+        bars and provenance None when nothing is stored."""
+        directory = self.partition_dir(CONTINUOUS_KIND, underlying)
+        meta = self.own_meta(CONTINUOUS_KIND, underlying)
+        if meta.get("series") != CONTINUOUS_SOURCE:
+            return {"bars": [], "provenance": None, "refused": []}
+        rows = merge_candles(*(_read_candles(p) for p in sorted(directory.glob("*.json.gz"))))
+        kept, refused = valid_candles(rows, "day", False)
+        return {"bars": bars_from_kite(kept), "provenance": meta, "refused": refused}
+
     def option_minutes(self, tradingsymbol: str) -> list[Bar]:
         return self.bars("options_minute", tradingsymbol)
 
@@ -722,7 +736,10 @@ def coverage_end(now: datetime, kind: str, provisional: date | None = None) -> d
 # ── fetching ──────────────────────────────────────────────────────────────────────────────────────────────────
 
 async def _historical(client, base: str, headers: dict, pacer: Pacer, token: int, interval: str,
-                      start: datetime, end: datetime, chunk_days: int, config: dict) -> list[list]:
+                      start: datetime, end: datetime, chunk_days: int, config: dict,
+                      continuous: bool = False) -> list[list]:
+    """Kite candles of one token through market-data, in ``chunk_days`` requests. T-3393 ``continuous``: Kite's
+    continuous futures day series (market-data answers it labelled KITE_CONTINUOUS; anything else is refused)."""
     fetch = config.get("fetch") or {}
     rows, cursor = [], start
     while cursor < end:
@@ -732,7 +749,8 @@ async def _historical(client, base: str, headers: dict, pacer: Pacer, token: int
             await pacer.wait()
             response = await _get(client, f"{base_url()}/api/market/historical/{token}/{interval}",
                                   params={"from": cursor.astimezone(IST).strftime("%Y-%m-%d %H:%M:%S"),
-                                          "to": chunk_end.astimezone(IST).strftime("%Y-%m-%d %H:%M:%S")},
+                                          "to": chunk_end.astimezone(IST).strftime("%Y-%m-%d %H:%M:%S"),
+                                          **({"continuous": "true"} if continuous else {})},
                                   headers={"X-MarketMind-Caller": "backtest"})   # T-1313 caller tag
             if response.status_code != 200:
                 check_answer(response)   # T-1739: a dead login stops the run at once, never retried per symbol
@@ -746,6 +764,8 @@ async def _historical(client, base: str, headers: dict, pacer: Pacer, token: int
         payload = response.json()
         if payload.get("provider") != "KITE" or not isinstance(payload.get("candles"), list):
             raise ValueError("Insight data returned an invalid historical response")
+        if continuous and payload.get("series") != CONTINUOUS_SOURCE:
+            raise ValueError("market-data did not label the continuous futures series")
         rows.extend(payload["candles"])
         cursor = chunk_end + timedelta(seconds=1)
     return merge_candles(rows)
@@ -1260,7 +1280,6 @@ def store_conflicts(cache: Cache, kind: str, symbol: str, own_rows: list[list],
     its close differs (the shared re-adjust detector): one of them was read before a Kite re-adjustment. Which one is
     stale is decided by asking Kite for that session again, never assumed. ``checked``: store -> the newest candle
     Kite already confirmed the own store at (that store is stale up to there). Sorted; no request here."""
-    from shared.contracts.kite_history import moved_closes
     out: list[tuple[str, str]] = []
     for path in cache.existing_paths(kind, symbol):
         if path.is_file():
@@ -1282,7 +1301,6 @@ async def _fetch_partitioned(client, base: str, headers: dict, pacer: Pacer, cac
     store and swapped in when complete, with a ``readjusted`` header (the merge then prefers it, ``Cache.candles``).
     Returns 'written', 'skipped' or 'failed'; BlackoutReached / SessionExpired / SourceDown propagate."""
     import httpx
-    from shared.contracts.kite_history import READJUST_OVERLAP_DAYS, moved_closes
 
     cap = cap or end
     sessions = sessions or Sessions()
@@ -1418,6 +1436,17 @@ def plan(config: dict | None = None, root: Path | None = None, now: datetime | N
                          "note": f"at most {cap} live contracts per run (upper bound)"})
             total_requests += requests
             continue
+        if kind == CONTINUOUS_KIND:
+            spec = fetch_cfg.get(CONTINUOUS_KIND) or {}
+            if not spec.get("enabled", False):
+                continue
+            stored = sum(cache.own_meta(kind, name).get("series") == CONTINUOUS_SOURCE for name in underlyings)
+            requests = len(underlyings) + (len(underlyings) - stored) * (
+                math.ceil(int(spec.get("days", 3800)) / int(spec.get("chunk_days", 1900))) - 1)
+            rows.append({"kind": kind, "symbols": len(underlyings), "already_complete": None, "requests": requests,
+                         "bars": None, "bytes": None, "note": f"Kite continuous futures day series, {stored} stored"})
+            total_requests += requests
+            continue
         spec = (fetch_cfg.get("intervals") or {}).get(kind)
         if not spec:
             continue
@@ -1481,6 +1510,88 @@ def format_plan(result: dict) -> str:
     lines.append(f"  = {result['runs_needed']} run(s) of at most {result['max_runtime_minutes']:g} min "
                  f"(fetch.max_runtime_minutes), each resumable; only outside the blackout.")
     return "\n".join(lines)
+
+
+# T-3393 (owner 12 Nov 2026): the backtest lacked futures day history of expired contracts (Kite's instrument list has
+# live contracts only). Kite's continuous futures day series (shared.contracts.kite_history CONTINUOUS_*) is stored
+# under its own kind, <own>/futures_continuous/<UNDERLYING>/<YYYY>.json.gz + meta.json carrying the KITE_CONTINUOUS
+# label (live token, roll basis, docs source): never under ``day`` and never merged with a spot or per-contract series.
+CONTINUOUS_KIND = "futures_continuous"
+
+
+def live_futures(rows: list[dict], today: date) -> dict[str, dict]:
+    """underlying -> the NFO future that expires first on or after ``today`` (Kite instrument list rows): the token
+    Kite's continuous read is asked with (its docs: a live contract's instrument_token)."""
+    out: dict[str, dict] = {}
+    for r in rows:
+        if r.get("segment") != "NFO-FUT" or r.get("instrument_type") != "FUT" or not r.get("expiry"):
+            continue
+        try:
+            expiry = date.fromisoformat(str(r["expiry"])[:10])
+            token = int(r["instrument_token"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        name = str(r.get("name") or "").upper()
+        if name and expiry >= today and (name not in out or expiry < out[name]["expiry"]):
+            out[name] = {"token": token, "tradingsymbol": r.get("tradingsymbol"), "expiry": expiry}
+    return out
+
+
+async def _fetch_continuous(client, base: str, headers: dict, pacer: Pacer, cache: Cache, config: dict,
+                            underlyings: list[str], end: datetime, cap: datetime, since: date | None,
+                            summary: dict) -> tuple[int, int, int]:
+    """(written, skipped, failed): each F&O underlying's continuous futures day series, asked from the stored end
+    minus READJUST_OVERLAP_DAYS (a re-stitched close is recorded in the meta, the fresh read wins), else
+    ``futures_continuous.days`` back. A series whose coverage already reaches ``cap`` is skipped."""
+    import httpx
+    spec = (config.get("fetch") or {}).get(CONTINUOUS_KIND) or {}
+    try:
+        rows = await gateway_instruments(client, "NFO")
+    except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
+        raise unreachable(exc) from exc
+    except httpx.HTTPStatusError as exc:
+        check_answer(exc.response)
+        raise SourceDown(f"MarketDataUnavailableError: market-data answered HTTP {exc.response.status_code} "
+                         f"{_status_word(exc.response)}for the NFO instrument list") from exc
+    live = live_futures(rows, end.date())
+    written = skipped = failed = 0
+    for name in underlyings:
+        future = live.get(name.upper())
+        if future is None:
+            summary["not_listed"].setdefault(CONTINUOUS_KIND, []).append(name)
+            continue
+        meta = cache.own_meta(CONTINUOUS_KIND, name)
+        ours = meta.get("series") == CONTINUOUS_SOURCE and meta.get("to")
+        held_to = datetime.fromisoformat(meta["to"]) if ours else None
+        if held_to is not None and held_to >= cap:
+            skipped += 1
+            continue
+        start = want_start(end, spec, since)
+        if held_to is not None:
+            start = max(start, held_to - timedelta(days=READJUST_OVERLAP_DAYS))
+        try:
+            fresh = await _historical(client, base, headers, pacer, future["token"], "day", start, end,
+                                      int(spec.get("chunk_days", 1900)), config, continuous=True)
+        except (httpx.HTTPError, ValueError, KeyError) as exc:
+            failed += 1
+            log.warning("backtest_fetch_failed", extra={"log_event": "backtest_fetch_failed", "log_fields": {
+                "kind": CONTINUOUS_KIND, "symbol": name, "error": type(exc).__name__}})
+            continue
+        directory = cache.partition_dir(CONTINUOUS_KIND, name)
+        stored = merge_candles(*(_read_candles(p) for p in sorted(directory.glob("*.json.gz")))) if ours else []
+        moved = moved_closes(stored, fresh)
+        tokens = list(dict.fromkeys([*(meta.get("live_tokens_seen") or []), future["token"]]))
+        span_from = min([start.isoformat()] + ([meta["from"]] if ours and meta.get("from") else []),
+                        key=datetime.fromisoformat)
+        now_utc = datetime.now(timezone.utc).isoformat()
+        write_partitioned(directory, fresh, {
+            **continuous_label(future["token"], future["tradingsymbol"]), "underlying": name, "kind": CONTINUOUS_KIND,
+            "live_expiry": future["expiry"].isoformat(), "live_tokens_seen": tokens, "from": span_from,
+            "to": _later(meta.get("to") if ours else None, cap, max), "fetched_at": now_utc,
+            "restitched": ({"at": now_utc, "closes": len(moved), "sample": moved[:3]} if moved
+                           else meta.get("restitched"))})
+        written += 1
+    return written, skipped, failed
 
 
 async def fetch(config: dict | None = None, root: Path | None = None, symbols: list[str] | None = None,
@@ -1569,6 +1680,14 @@ async def fetch(config: dict | None = None, root: Path | None = None, symbols: l
                                       "fetched_at": datetime.now(timezone.utc).isoformat(), "candles": rows})
                         written += 1
                     summary["written"][kind], summary["skipped"][kind], summary["failed"][kind] = written, skipped, failed
+                    continue
+                if kind == CONTINUOUS_KIND:
+                    if not (fetch_cfg.get(CONTINUOUS_KIND) or {}).get("enabled", False):
+                        continue
+                    counts = await _fetch_continuous(client, base, headers, pacer, cache, config, ordered, end,
+                                                     coverage_end(end, "day", provisional), since, summary)
+                    summary["written"][kind], summary["skipped"][kind], summary["failed"][kind] = counts
+                    print(f"{kind}: {counts[0]} written, {counts[1]} already complete, {counts[2]} failed", flush=True)
                     continue
                 spec = (fetch_cfg.get("intervals") or {}).get(kind)
                 if not spec:

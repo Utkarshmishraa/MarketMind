@@ -1,6 +1,9 @@
 """Read-only Kite Connect client for the Insight data service (T-143).
 
-Only market-data GETs: /quote, /instruments/{exchange}, /instruments/historical. No order endpoints exist here.
+Market-data GETs (/quote, /instruments/{exchange}, /instruments/historical, incl. continuous=1 futures day history)
+and the account reads. The only POSTs are Kite CALCULATIONS (no order, nothing on the account changes), each sent from
+the one calculation sender (market_data/kite_calculations.py, which replaces this client's GET for them) and named
+in tests/ops/test_t2498_no_order_path.py (T-2509 / T-3393). No order, GTT or alert endpoint exists here.
 Credentials are read from the server's Kite session file on every call (the server replaces it atomically on login),
 never logged, never returned to callers.
 """
@@ -336,8 +339,8 @@ class KiteClient:
     async def _send(self, path: str, params=None, *, send=None) -> tuple[httpx.Response, str]:
         """One Kite GET through this process's queue for its endpoint class and the shared limiter; the response and
         the token fingerprint. Raises KiteError when not logged in, the token was just rejected, or no answer came.
-        T-2518: ``send(client, url, headers)`` replaces the GET for the one approved Kite calculation only
-        (market_data/order_margin.py, the margin calculation; guard tests/ops/test_t2498_no_order_path.py)."""
+        T-2518: ``send(client, url, headers)`` replaces the GET for the approved Kite calculations only
+        (market_data/kite_calculations.py, the approved calculations; guard tests/ops/test_t2498_no_order_path.py)."""
         import kite_limiter     # T-374: shared per-key budget by endpoint family (limits: core/config/kite_limits.yaml)
         family = kite_limiter.family_for_path(path)
         lane = LANE.get() or kite_limiter.lane_for(CALLER.get())
@@ -650,6 +653,20 @@ class KiteClient:
         """Kite candles through the T-1520 day-piece cache (``history_days``): held days are served without a Kite
         call, and the one Kite call of a miss asks only for the range not held (never wider than the caller's)."""
         return (await self.historical_read(token, interval, start, end, oi))[0]
+
+    async def historical_continuous(self, token: int | str, start: datetime, end: datetime) -> list[list]:
+        """T-3393: Kite's continuous futures DAY candles (``continuous=1``, ``oi=1``) for the live future ``token``:
+        its expired contracts' day bars stitched by Kite (shared.contracts.kite_history CONTINUOUS_*: day only, roll
+        basis undocumented). Never through the day-piece cache: the stitched series is not this token's own bars and
+        must not mix with them. Always the bulk lane (a backfill; the tracked key first, the shared limiter)."""
+        lane = LANE.set("bulk")
+        try:
+            data = await self._get(f"/instruments/historical/{int(token)}/day",
+                                   params={"from": start.strftime("%Y-%m-%d %H:%M:%S"),
+                                           "to": end.strftime("%Y-%m-%d %H:%M:%S"), "continuous": 1, "oi": 1})
+        finally:
+            LANE.reset(lane)
+        return (data or {}).get("candles") or []
 
     async def historical_read(self, token: int | str, interval: str, start: datetime, end: datetime, oi: bool = True,
                               *, recheck: bool = False, close_reread: bool = False) -> tuple[list[list], bool]:
