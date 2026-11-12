@@ -6,6 +6,7 @@ import {renderToStaticMarkup} from 'react-dom/server';
 import {EmptySessionContext, EmptyState} from '../components/ui/EmptyState';
 import {beforeOpenLine, emptyLine, sessionWords} from '../lib/ui-core/empty-words.js';
 import {holdingsKpis} from '../components/portfolio/holdings-template.jsx';
+import {extraKpis} from '../components/trades/trades-extras.js';
 import {MoversBody, SectorBars} from '../components/dashboard/parts.jsx';
 import MultiLine from '../components/market-insight/MultiLine.jsx';
 
@@ -119,5 +120,31 @@ describe('T-2856: one before-the-open state on Trades and Holdings', () => {
     expect(tile(LIVE, 'today').value).not.toBeNull();
     expect(tile(AFTER_CLOSE, 'today').value).not.toBeNull();
     expect(tile(null, 'today').value).not.toBeNull();
+  });
+});
+
+// T-2856 reopened (live 12 Nov 09:08: /portfolio Holdings Today only 'Not available' with no Kite holdings read yet; Trades
+// Given back 'Not available'). Old code: the before-the-open words waited for a Kite read, and Trades had none.
+describe('T-2856: the before-the-open words need no Kite read, and Trades says them too', () => {
+  const at0908 = {...PRE_OPEN, as_of: '2026-10-30T09:08:00+05:30', opens_in_seconds: 420};
+  it('Holdings Today and Needs a look say the plain reason with "Expected from 09:15" when Kite has not answered', () => {
+    for (const kiteReason of [undefined, 'Kite holdings could not be read']) {
+      const tiles = holdingsKpis({kite: null, kiteReason, needsLook: null, showRupees: true, closed: true, session: at0908});
+      const today = tiles.find(k => k.id === 'today');
+      expect(today.loading).toBe(false);
+      expect(today.reason).toBe('Waiting for today’s price moves · Expected from 09:15');
+      expect(tiles.find(k => k.id === 'needs').loading).toBe(false);
+    }
+  });
+  it('Trades Won / lost and Given back wait with the same words before the open, and show as they are in session', () => {
+    const notes = {state: 'ok', given_back: 0, best: 0};
+    const before = extraKpis({notes, sessionMode: at0908});
+    for (const id of ['wonlost', 'givenback']) {
+      const t = before.find(k => k.id === id);
+      expect(t.value).toBeNull();
+      expect(t.reason).toBe('Waiting for today’s trades · Expected from 09:15');
+    }
+    expect(extraKpis({notes, sessionMode: LIVE}).find(k => k.id === 'givenback').value).not.toBeNull();
+    expect(extraKpis({notes: null, sessionMode: null}).find(k => k.id === 'givenback').reason).toBe('Not read yet.');
   });
 });
