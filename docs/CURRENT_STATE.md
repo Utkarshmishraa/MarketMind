@@ -15,15 +15,15 @@
 | jobs | `d9191406` | 12 Nov 20:41 IST | deploy/gate of d9191406, check passed |
 | market-data | `d9191406` | 12 Nov 20:41 IST | deploy/gate of d9191406, check passed |
 | trades | `d9191406` | 12 Nov 20:41 IST | deploy/gate of d9191406, check passed |
-| web | `d9191406` | 12 Nov 20:41 IST | deploy/gate of d9191406, check passed |
+| web | `c430a502` | 12 Nov 20:45 IST | hotfix of c430a502, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
-- 12 Nov 20:41 IST · `d9191406` · deployed, check passed · T-3401, T-3402, T-3403, T-3404
+- 12 Nov 20:45 IST · `c430a502` · hotfix: web, check passed · T-3404
+- 12 Nov 20:41 IST · `d9191406` · deployed, check passed · T-3401
 - 12 Nov 20:02 IST · `e9e225c8` · deployed, check passed · T-3395, T-3396
 - 12 Nov 19:29 IST · `772681de` · hotfix: broker, check passed · T-3391
 - 12 Nov 19:06 IST · `67c27aee` · deployed, check passed · T-2273, T-2784, T-3065, T-3071, T-3084, T-3166, T-3178, T-3390, T-3393
-- 12 Nov 16:54 IST · `3d62a370` · hotfix: web, check passed · T-3387
 <!-- status:live:end -->
 
 **Open P0/P1 tickets** (64):
