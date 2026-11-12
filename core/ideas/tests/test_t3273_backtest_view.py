@@ -78,7 +78,7 @@ def test_t3364_the_modelled_haircut_is_taken_before_grading():
                 "upper_bound": {"state": "UPPER_BOUND", "benchmark": bench}, "modelled_trades": 120}
     got = parts.family_grade(modelled, True, peers=[modelled])
     assert got["mean_after_haircut"] == -30.0 and "mean>0" in got["missing"]
-    assert got["missing"][0].startswith("graded after the Rs 180/trade modelled-premium haircut")
+    assert got["missing"][0].startswith("graded after the ₹180/trade modelled-premium haircut")
     unread = {**modelled, "upper_bound": {"state": "UPPER_BOUND", "benchmark": None}}
     assert "modelled premiums with no readable haircut benchmark" in parts.family_grade(unread, True, peers=[unread])["missing"]
 

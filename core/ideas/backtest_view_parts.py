@@ -145,7 +145,8 @@ def family_grade(row: dict, recent_ok: bool, research: dict | None = None, peers
         missing.append("last 60 sessions above zero")
     missing.append(NO_HALVES)
     if own["haircut"]:
-        missing.insert(0, f"graded after the Rs {own['haircut']:,.0f}/trade modelled-premium haircut")
+        from shared.contracts.money import rupees
+        missing.insert(0, f"graded after the {rupees(own['haircut'])}/trade modelled-premium haircut")
     return {"grade": tier, "basis": NO_CONTROL, "missing": missing, "source": "own",
             "t": own["t"], "bh_q": q, "mean_after_haircut": own["mean"]}
 
