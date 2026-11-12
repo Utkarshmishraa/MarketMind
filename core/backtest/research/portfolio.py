@@ -11,8 +11,8 @@ Alerts are taken in time order: a position opens at its alert minute and stays o
 * ``correlation``  the alert sharing its sector / index group and side with the fewest open positions first.
 
 Then each alert must pass, in this order (the first failure is its refusal reason): data (an alert the execution model
-could not judge is ``unjudged``, not refused), the open-position ``cap``, ``max_per_underlying``, ``max_per_sector`` and
-the size: lots = floor(risk budget / planned loss of 1 lot at the stop including costs and stop slippage); 0 lots =
+could not judge is ``unjudged``, not refused; one whose recorded offers could not fill a lot is ``not_filled``), the
+open-position ``cap``, ``max_per_underlying``, ``max_per_sector`` and the size: lots = floor(risk budget / planned loss of 1 lot at the stop including costs and stop slippage); 0 lots =
 refused. No risk budget = 1 lot each (the matrix's view). The risk budget is a scenario input of a simulation, never a
 personal limit or a gate (D-006: personal limits are advisory).
 
@@ -97,7 +97,7 @@ def _order(policy: str, pool: list[tuple[int, dict]], held: list[dict]) -> tuple
 def simulate(trades: list[dict], days: list[str], cfg: Config, costs_of) -> dict:
     """Run ``trades`` (execution.simulate outcomes with session, fired_at, symbol, side, contract, sector, index_group,
     score) through ``cfg`` on ``days``. ``costs_of(session)`` -> the dated costs dict."""
-    taken, refused, unjudged = [], Counter(), 0
+    taken, refused, unjudged, not_filled = [], Counter(), 0, 0
     peak_open, peak_cap, peak_risk = 0, 0.0, 0.0
     cap_minutes, concurrency, minutes = 0.0, Counter(), 0
     exposure_peak = {"sector": Counter(), "index_group": Counter(), "underlying": Counter()}
@@ -110,6 +110,9 @@ def simulate(trades: list[dict], days: list[str], cfg: Config, costs_of) -> dict
         for i, t in mine:
             if t["result"] == execution.UNAVAILABLE:
                 unjudged += 1
+                continue
+            if t["result"] == execution.NO_FILL:
+                not_filled += 1
                 continue
             by_minute[_decision(t)].append((i, t))
         held: list[dict] = []
@@ -168,7 +171,7 @@ def simulate(trades: list[dict], days: list[str], cfg: Config, costs_of) -> dict
             cap_minutes += sum(h["capital"] for h in open_now)
     s = metrics.summary(taken, days)
     return {"config": cfg.words(), "cap": cfg.cap, "policy": cfg.policy, "taken": len(taken),
-            "refused": sum(refused.values()), "refused_by": dict(refused), "unjudged": unjudged, **s,
+            "refused": sum(refused.values()), "refused_by": dict(refused), "unjudged": unjudged, "not_filled": not_filled, **s,
             "lots": sum(t["lots"] for t in taken), "peak_open": peak_open, "peak_capital": round(peak_cap, 0),
             "avg_capital": round(cap_minutes / minutes, 0) if minutes else 0, "peak_risk": round(peak_risk, 0),
             "stopped": stopped, "planned_stop_loss": round(planned_stop, 2), "realised_stop_loss": round(realised_stop, 2),
