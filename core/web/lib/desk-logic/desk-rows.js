@@ -7,7 +7,8 @@
   // the exchange-prefixed forms. tests/test_t905_index_names.js fails when this copy and the Python map differ. The old
   // three-entry map missed 'NIFTY FIN SERVICE' (the engine's FINNIFTY name since T-896), 'NIFTY MID SELECT', 'NIFTY_BANK'.
   const INDEX_SPOT_NAMES = Object.freeze({NIFTY: 'NIFTY 50', BANKNIFTY: 'NIFTY BANK', FINNIFTY: 'NIFTY FIN SERVICE',
-    MIDCPNIFTY: 'NIFTY MID SELECT', NIFTYNXT50: 'NIFTY NEXT 50', SENSEX: 'SENSEX', BANKEX: 'BANKEX'});
+    MIDCPNIFTY: 'NIFTY MID SELECT', NIFTYNXT50: 'NIFTY NEXT 50', SENSEX: 'SENSEX', BANKEX: 'BANKEX',
+    NIFTYFPI: 'NIFTY FPI 150'});
   const INDEX_EXCHANGE = Object.freeze({SENSEX: 'BSE', BANKEX: 'BSE'});
   const UNDERLYING_ALIAS = Object.freeze(Object.fromEntries(Object.entries(INDEX_SPOT_NAMES).flatMap(([r, spot]) => {
     const ex = INDEX_EXCHANGE[r] || 'NSE';

@@ -356,8 +356,12 @@ def run_split_cells(work: Path) -> None:
 # of the underlying, on the same yardstick as FRICTION_ASSUMED (premium about 2 % of spot, delta 0.5: 2 sides x 2 % / 0.5 = 0.08 x the side's %). The premium
 # only picks the table's band: about 2 % of each class's spot level, Nov 2026. MODELLED. Time of day is read at the middle of each search window.
 SPOT_PCT_PER_PREMIUM_PCT = 0.08
-CLASS_PREMIUM = {"STOCK": 35.0, **dict(zip(INDEX_SPOT_NAMES, (500.0, 1150.0, 520.0, 260.0, 1350.0, 1650.0, 1250.0)))}     # in the order of INDEX_SPOT_NAMES
-WHO_CLASSES = {"STOCK": ("STOCK",), **{root: (root,) for root in ROOTS}, "OTHER INDEX": tuple(r for r in INDEX_SPOT_NAMES if r not in ROOTS and r not in INDEX_EXCHANGE)}    # the other indexes the replay holds: the NSE ones
+CLASS_PREMIUM = {"STOCK": 35.0, "NIFTY": 500.0, "BANKNIFTY": 1150.0, "FINNIFTY": 520.0, "MIDCPNIFTY": 260.0, "NIFTYNXT50": 1350.0,
+                 "SENSEX": 1650.0, "BANKEX": 1250.0}
+# the other indexes the replay holds: the NSE ones with a premium above (T-3348: an index root added to kite_names without
+# replay bars or a premium here, NIFTYFPI, is not a class of this search)
+WHO_CLASSES = {"STOCK": ("STOCK",), **{root: (root,) for root in ROOTS},
+               "OTHER INDEX": tuple(r for r in INDEX_SPOT_NAMES if r in CLASS_PREMIUM and r not in ROOTS and r not in INDEX_EXCHANGE)}
 TIME_MIDDLES = {"first 45 min": 30, "10:00-11:30": 90, "11:30-13:30": 195, "13:30-14:30": 285}     # minutes after the open
 
 

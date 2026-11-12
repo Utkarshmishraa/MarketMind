@@ -2598,6 +2598,7 @@ settings:
     - BANKNIFTY
     - FINNIFTY
     - MIDCPNIFTY
+    - NIFTYFPI
     - INDIA VIX
     core_fno_underlyings: true
     stream_stocks:
