@@ -854,7 +854,7 @@ copies in `/dev/shm` (RAM) at the same time. One VM holds everything: `%USERPROF
 | trades | 352m | 188 |
 | web | 512m | 182 |
 | **live services** | 8.5 GB of limits | **4722** |
-| jobs (backtests) | **4608m (was 6g)**, no swap, 2 workers (was 3; ~1.5 GB a worker) | at its limit during a backtest |
+| jobs (backtests) | **12g (owner 12 Nov 21:45; was 4608m)**, no swap, 6 workers (~1.5 GB a worker), 18 CPUs off-market; WSL 20 GB | at its limit during a backtest |
 | Docker engine, kernel, page cache | - | ~1024 reserved (UNCALIBRATED) |
 | test runs (gate, guards, Vitest) | - | 1536 headroom while a backtest runs; ~6 GB when none does |
 | **total** | | 4722 + 4608 + 1024 + 1536 = **11890 of 12288 MB** |

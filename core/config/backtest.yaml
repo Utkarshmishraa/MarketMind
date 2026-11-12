@@ -374,7 +374,7 @@ gate_cache:
 # Docker and every test run share, has less than this many MB free on two heartbeats in a row.
 parallel:
   workers: 0
-  max_workers: 2
+  max_workers: 6                        # owner 12 Nov 2026 21:45: jobs 12 GB -> 6 x ~1.5 GB + parent under the 92 % stop
   vm_free_min_mb: 768
   max_tasks_per_worker: 200             # a worker process is replaced after this many symbols (bounds memory growth)
   incremental: true                     # compute only sessions after each symbol's stored resume point; `run --full` ignores it
