@@ -6,7 +6,8 @@ Where the facts come from (read-only, nothing here writes):
     container with every data volume mounted READ-ONLY (sizes, first / last day held, retention values), adds the last
     after-close copy, hourly safety copy, nightly snapshot and external-drive copy, the backup drive's free space and one
     size sample per day, and writes local-data/docker/watchdog/storage.json; that folder is mounted read-only into this
-    service at MARKETMIND_STATE_DIR (the same mount as the watchdog status card);
+    service at MARKETMIND_STATE_DIR (the same mount as the watchdog status card); T-3086: the same file carries
+    ``disk_files``, Docker's disk file against its data (the daily clean-up's record) and the weekly compact's result;
   * core/config/storage_stores.json `thresholds`: when a backup is old and how many days of disk headroom are low;
   * the session schedule (core/shared/session.py, T-2597): the after-close copy is due once per SESSION, so it is
     "current" when it was taken after the close of the most recent session whose due time (``after_close_due``, a
@@ -43,7 +44,7 @@ LEVELS = ("act", "check", "ok")
 GIB = 2 ** 30
 DEFAULT_THRESHOLDS = {"headroom_act_days": 14, "headroom_check_days": 60, "after_close_due": "FO.close+150m",
                       "nightly_old_hours": 30, "safety_old_hours": 2, "safety_window_ist": ["10:00", "16:00"],
-                      "survey_old_hours": 26}
+                      "survey_old_hours": 26, "disk_file_old_hours": 36}
 BACKUP_KINDS = (
     ("after_close", "After-close copy", None,
      "every volume copied and verified to the backup drive after the close (16:10 IST)"),
@@ -295,6 +296,59 @@ def _disk_row(did: str, name: str, disk: dict | None, growth: float | None, basi
     return {**row, "level": "ok", "why": f"{_size(free)} free, about {days:.0f} days at the current growth"}
 
 
+def _gb(value: Any) -> float | None:
+    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+
+def _disk_file_rows(raw: dict | None, now: datetime, th: dict) -> list[dict]:
+    """T-3086: Docker's disk file on the drive (docker_data.vhdx) against the data it holds, and the weekly compact
+    that gives the gap back. The Docker data disk row above is the VM's view (~1 TB); this is the real file. Sizes in
+    GB as measured (decimal, DockerFootprint.ps1). No rows from a storage file written before T-3086 (no
+    ``disk_files``). ``check`` when it was never measured or the measurement is older than
+    ``disk_file_old_hours``, or when no compact succeeded within its weekly repeat plus a day; else ``ok``."""
+    if not isinstance(raw, dict):   # a storage file from before T-3086: nothing to show, not a problem
+        return []
+    rows = []
+    for f in raw.get("files") or []:
+        if not isinstance(f, dict):
+            continue
+        size, data, slack = _gb(f.get("file_gb")), _gb(f.get("data_gb")), _gb(f.get("slack_gb"))
+        at = _parse(f.get("measured_at"))
+        row = {"id": f"{f.get('id') or 'disk'}_file", "name": f.get("name") or "Disk file", "file_gb": size,
+               "data_gb": data, "slack_gb": slack, "measured_at": f.get("measured_at"),
+               "build_cache_gb": _gb(f.get("build_cache_gb")), "images_gb": _gb(f.get("images_gb")),
+               "volumes_gb": _gb(f.get("volumes_gb"))}
+        if size is None or at is None:
+            rows.append({**row, "level": "check", "why": "not measured yet: the daily clean-up records it"})
+            continue
+        text = f"{size:.1f} GB on the drive for {data:.1f} GB of data" if data is not None else f"{size:.1f} GB on the drive"
+        if slack is not None:
+            text += f"; {slack:.1f} GB comes back only with a compact"
+        age = _hours(now, at)
+        if age is not None and age > th["disk_file_old_hours"]:
+            rows.append({**row, "level": "check", "why": f"{text} (measured {age:.0f} h ago, {_ist_text(at)})"})
+            continue
+        rows.append({**row, "level": "ok", "why": f"{text} (measured {_ist_text(at)})"})
+    compact = raw.get("compact") if isinstance(raw.get("compact"), dict) else {}
+    every = compact.get("every_days")
+    when = " ".join(x for x in (f"every {every} days" if every else None,
+                                f"from {compact['day']} {compact.get('time_ist') or ''} IST".rstrip() if compact.get("day") else None) if x)
+    ok_at, tried_at = _parse(compact.get("last_ok_at")), _parse(compact.get("last_attempt_at"))
+    tried = f"; last try {_ist_text(tried_at)}: {compact['last_attempt']}" if tried_at and compact.get("last_attempt") else ""
+    row = {"id": "compact", "name": "Disk file compact", "last_ok_at": compact.get("last_ok_at"),
+           "last_attempt_at": compact.get("last_attempt_at"), "last_attempt": compact.get("last_attempt"),
+           "every_days": every, "schedule": when or None}
+    age = _hours(now, ok_at)
+    if ok_at is None:
+        rows.append({**row, "level": "check", "why": f"no compact has succeeded yet ({when or 'no schedule recorded'}){tried}"})
+    elif isinstance(every, (int, float)) and age is not None and age > (every + 1) * 24:
+        rows.append({**row, "level": "check",
+                     "why": f"the last compact was {age / 24:.0f} days ago ({_ist_text(ok_at)}); it runs {when}{tried}"})
+    else:
+        rows.append({**row, "level": "ok", "why": f"last compact {_ist_text(ok_at)}" + (f"; runs {when}" if when else "")})
+    return rows
+
+
 def _by_level(rows: list[dict]) -> list[dict]:
     return sorted(rows, key=lambda r: LEVELS.index(r.get("level", "check")))   # stable: catalogue order within a level
 
@@ -341,17 +395,19 @@ def build_view(body: dict | None, now: datetime, *, th: dict | None = None,
                   f"{copies} copies on this drive ({policy.get('after_close_keep_days', '?')} after-close days and "
                   f"{policy.get('snapshot_keep', '?')} nightly snapshot) each grow with the data; {grown}", th, warn_gb),
     ]
-    all_rows = backup_rows + disks + stores + problems
+    disk_files = _disk_file_rows(body.get("disk_files"), now, th) if body else []
+    all_rows = backup_rows + disks + disk_files + stores + problems
     level = next((lv for lv in LEVELS if any(r.get("level") == lv for r in all_rows)), "ok")
     act = [r for r in backup_rows + disks + stores if r.get("level") == "act"]
     headline = ("Act now: " + "; ".join(f"{r['name']}: {r['why']}" for r in act)) if act else \
-        ("Check: " + "; ".join([p["text"] for p in problems] + [f"{r['name']}: {r['why']}" for r in backup_rows + disks + stores
+        ("Check: " + "; ".join([p["text"] for p in problems] + [f"{r['name']}: {r['why']}" for r in backup_rows + disks + disk_files + stores
                                                                 if r.get("level") == "check"])) if level == "check" else \
         "All copies are current and the disks have room."
     total = sum(s["bytes"] for s in stores if isinstance(s.get("bytes"), int))
     return {"schema": SCHEMA, "computed_at": now.astimezone(timezone.utc).isoformat(), "level": level, "headline": headline,
             "measured_at": survey.get("measured_at"), "written_at": body.get("written_at"),
-            "backups": _by_level(backup_rows), "disks": _by_level(disks), "stores": _by_level(stores),
+            "backups": _by_level(backup_rows), "disks": _by_level(disks), "disk_files": disk_files,
+            "stores": _by_level(stores),
             "problems": problems, "volumes": survey.get("volumes") or {}, "total_bytes": total if stores else None,
             "read_only": True}
 

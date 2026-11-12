@@ -13,7 +13,7 @@ describe('T-3241 storage cards', () => {
   it('lists every copy, disk and store that is not OK, act now first, copies before stores', () => {
     const items = actNowItems(STORAGE, NOW);
     expect(items.map(i => `${i.kind}:${i.id}:${i.level}`)).toEqual([
-      'backup:nightly:act', 'backup:external:check', 'store:news:check', 'store:spool:check']);
+      'backup:nightly:act', 'backup:external:check', 'diskfile:compact:check', 'store:news:check', 'store:spool:check']);
     expect(items[0]).toMatchObject({name: 'Nightly snapshot', tone: 'crit'});
     expect(items.every(i => typeof i.why === 'string')).toBe(true);
     expect(actNowItems(null)).toEqual([]);
@@ -22,7 +22,7 @@ describe('T-3241 storage cards', () => {
   it('an act-now store ranks above a check copy', () => {
     const view = {...STORAGE, backups: STORAGE.backups.map(b => ({...b, level: b.id === 'external' ? 'check' : 'ok'})),
       stores: STORAGE.stores.map(s => (s.id === 'tapes' ? {...s, level: 'act'} : s))};
-    expect(actNowItems(view, NOW).map(i => i.id)).toEqual(['tapes', 'external', 'news', 'spool']);
+    expect(actNowItems(view, NOW).map(i => i.id)).toEqual(['tapes', 'external', 'compact', 'news', 'spool']);
   });
 
   it('groups the stores by kind, keeps the service order inside a card and every store once', () => {
@@ -46,7 +46,8 @@ describe('T-3241 storage cards', () => {
   });
 
   it('with everything OK the kinds keep the page order', () => {
-    const ok = {...STORAGE, backups: STORAGE.backups.map(b => ({...b, level: 'ok'})), stores: STORAGE.stores.map(s => ({...s, level: 'ok'}))};
+    const ok = {...STORAGE, backups: STORAGE.backups.map(b => ({...b, level: 'ok'})), stores: STORAGE.stores.map(s => ({...s, level: 'ok'})),
+      disk_files: STORAGE.disk_files.map(f => ({...f, level: 'ok'}))};
     const order = STORE_KINDS.map(k => k.id);
     const got = storeGroups(ok, NOW).map(g => g.id);
     expect(got).toEqual(order.filter(id => got.includes(id)));

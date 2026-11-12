@@ -397,6 +397,74 @@ def backups(copies: Path, nightly: Path) -> dict:
     }
 
 
+def _tail_text(path: Path, limit: int = 4096) -> str | None:
+    """The end of a small host log in text: UTF-16 when PowerShell's ``*>>`` wrote it (BOM or NUL bytes), else UTF-8."""
+    try:
+        with path.open("rb") as fh:
+            head = fh.read(2)
+            fh.seek(0, os.SEEK_END)
+            size = fh.tell()
+            fh.seek(max(0, size - limit))
+            raw = fh.read()
+    except OSError:
+        return None
+    if head in (b"\xff\xfe", b"\xfe\xff") or raw.count(b"\x00") > len(raw) // 4:
+        if (size - len(raw)) % 2:
+            raw = raw[1:]
+        return raw.decode("utf-16-le", errors="replace").lstrip("﻿")
+    return raw.decode("utf-8", errors="replace")
+
+
+def disk_files(cleanup_log: Path, compact_last: Path, compact_log: Path, compact_spec: dict | None) -> dict:
+    """T-3086: Docker's disk file (docker_data.vhdx) against the data it holds, and the weekly compact that gives the
+    gap back to the drive. Read on the HOST from what the existing jobs already write, nothing measured here:
+
+    * the newest local-data/cleanup/cleanup.jsonl record with ``docker.vhdx_gb`` (Daily-Cleanup.ps1 via
+      DockerFootprint.ps1: the file size, ``held_gb`` = images + containers + volumes + build cache, and the slack);
+    * local-data/compact-disks-last.txt (Compact-Disks.ps1 writes it only after a compact that succeeded);
+    * the last line of local-data/compact-disks.log (the scheduled task's output: a refusal says why) and its time;
+    * data-volumes.json ``compact`` (the weekly day, time and repeat).
+    A part that is not there stays None (never a guessed size)."""
+    record = next((r for r in reversed(_jsonl(cleanup_log, limit=60))
+                   if isinstance(r.get("docker"), dict) and r["docker"].get("vhdx_gb") is not None), None)
+    docker = (record or {}).get("docker") or {}
+    files = [{"id": "docker", "name": "Docker disk file", "state": "ok" if record else "none",
+              "measured_at": (record or {}).get("at"), "file_gb": docker.get("vhdx_gb"), "data_gb": docker.get("held_gb"),
+              "slack_gb": docker.get("vhdx_slack_gb"), "build_cache_gb": docker.get("build_cache_gb"),
+              "images_gb": docker.get("images_gb"), "volumes_gb": docker.get("volumes_gb")}]
+    last_ok = None
+    try:
+        text = compact_last.read_text(encoding="utf-8-sig").strip()
+        parsed = _parse_time(text)
+        last_ok = parsed.astimezone(timezone.utc).isoformat() if parsed else None
+    except OSError:
+        pass
+    attempt_at, attempt = None, None
+    tail = _tail_text(compact_log)
+    if tail is not None:
+        lines = [ln.strip() for ln in tail.splitlines() if ln.strip()]
+        attempt = _words(lines[-1]) if lines else None
+        try:
+            attempt_at = datetime.fromtimestamp(compact_log.stat().st_mtime, timezone.utc).isoformat()
+        except OSError:
+            attempt_at = None
+    spec = compact_spec or {}
+    return {"files": files,
+            "compact": {"last_ok_at": last_ok, "last_attempt_at": attempt_at, "last_attempt": attempt,
+                        "every_days": spec.get("every_days"), "day": spec.get("day"), "time_ist": spec.get("time_ist"),
+                        "retry_minutes": spec.get("retry_minutes")}}
+
+
+def _parse_time(text: str) -> datetime | None:
+    """An ISO time, also PowerShell's round-trip 'o' format (seven fraction digits, which older Pythons refuse)."""
+    text = re.sub(r"(\.\d{6})\d+", r"\1", text.replace("Z", "+00:00"))
+    try:
+        parsed = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+
+
 def merge_history(history: list[dict], survey_body: dict | None, keep: int = HISTORY_KEEP) -> list[dict]:
     """One size sample per IST day: the day's newest survey replaces that day's earlier sample."""
     rows = [h for h in history or [] if isinstance(h, dict) and h.get("day")]
@@ -409,9 +477,10 @@ def merge_history(history: list[dict], survey_body: dict | None, keep: int = HIS
 
 
 def host_body(previous: dict | None, survey_body: dict | None, survey_error: str | None, backup_rows: dict,
-              host_disk: dict | None, policy: dict, now: datetime) -> dict:
+              host_disk: dict | None, policy: dict, now: datetime, disk_file_rows: dict | None = None) -> dict:
     """storage.json: the newest survey (kept from ``previous`` when this run took none), its error if the last attempt
-    failed, the backups, the host (backup) disk, the copy policy and the daily size history."""
+    failed, the backups, the host (backup) disk, the copy policy, Docker's disk file and its compact (T-3086) and the
+    daily size history."""
     prev = previous or {}
     body_survey = survey_body or prev.get("survey")
     return {"schema": "mm.storage_host.v1", "written_at": now.astimezone(timezone.utc).isoformat(),
@@ -419,7 +488,7 @@ def host_body(previous: dict | None, survey_body: dict | None, survey_error: str
             # a run that took no survey keeps the last attempt's error; a good survey clears it
             "survey_error": None if survey_body else (survey_error if survey_error is not None else prev.get("survey_error")),
             "survey_attempt_at": now.astimezone(timezone.utc).isoformat() if (survey_body or survey_error) else prev.get("survey_attempt_at"),
-            "backups": backup_rows, "backup_disk": host_disk, "policy": policy,
+            "backups": backup_rows, "backup_disk": host_disk, "policy": policy, "disk_files": disk_file_rows,
             "history": merge_history(prev.get("history") or [], survey_body)}
 
 

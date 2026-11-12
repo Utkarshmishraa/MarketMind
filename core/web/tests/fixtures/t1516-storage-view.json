@@ -55,6 +55,32 @@
   }
  ],
  "computed_at": "2026-10-23T17:00:00+00:00",
+ "disk_files": [
+  {
+   "build_cache_gb": 14.77,
+   "data_gb": 56.98,
+   "file_gb": 74.16,
+   "id": "docker_file",
+   "images_gb": 12.05,
+   "level": "ok",
+   "measured_at": "2026-10-23T07:51:36+05:30",
+   "name": "Docker disk file",
+   "slack_gb": 17.18,
+   "volumes_gb": 30.16,
+   "why": "74.2 GB on the drive for 57.0 GB of data; 17.2 GB comes back only with a compact (measured 23 Oct 07:51)"
+  },
+  {
+   "every_days": 7,
+   "id": "compact",
+   "last_attempt": "Refused: 8 container(s) still run.",
+   "last_attempt_at": "2026-10-23T05:30:00+00:00",
+   "last_ok_at": null,
+   "level": "check",
+   "name": "Disk file compact",
+   "schedule": "every 7 days from Saturday 10:00 IST",
+   "why": "no compact has succeeded yet (every 7 days from Saturday 10:00 IST); last try 23 Oct 11:00: Refused: 8 container(s) still run."
+  }
+ ],
  "disks": [
   {
    "basis": "the growth of the stores below (the data volumes live on this disk); 3 of 6 stores have a measured growth so far",
