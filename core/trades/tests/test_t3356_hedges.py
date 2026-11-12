@@ -74,10 +74,14 @@ def test_the_pair_break_even_cover_and_premium_in_one_look():
     assert nifty["covered_at"] == 25000 and nifty["covered_side"] == "below"
     assert nifty["premium_paid"] == round(75 * 470.26, 2) and nifty["protection_now"] == round(75 * 383.55, 2)
     assert nifty["base_now"] == 26138.33 and nifty["base_qty"] == 75
+    # the pair's price together: future + put, entry and now; (now - entry) x 75 is the pair's P&L
+    assert nifty["pair_entry"] == round(25900.0 + 470.26, 2) and nifty["pair_now"] == round(26138.33 + 383.55, 2)
+    assert round((nifty["pair_now"] - nifty["pair_entry"]) * 75, 2) == nifty["pnl"]
     assert hedges._total([_book()[0], _book()[1]], nifty["breakeven"]) == 0.0   # the pair is flat there
     short = [_fut("sf", "NIFTY", 75, 26000.0, 25900.0, 26300.0, side="SELL"),
              _opt("ce", "NIFTY", 26500, "CE", 75, 200.0, 150.0, 120.0)]
     [g] = hedges.annotate(short)
+    assert g["pair_entry"] == 25800.0 and g["pair_now"] == 25750.0   # short future - call: entry 26000-200, now 25900-150
     assert g["breakeven"] == 25800.0 and g["covered_at"] == 26500 and g["covered_side"] == "above"
 
 

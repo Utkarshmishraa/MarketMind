@@ -123,7 +123,14 @@ def _combined(base: list[dict], cover: list[dict], d: int) -> dict:
     if q and None not in avgs and premium is not None:
         avg = sum(_qty(b) * a for b, a in zip(base, avgs)) / q
         breakeven = round(avg + d * premium / q, 2)
-    return {"breakeven": breakeven, "covered_at": (max(strikes) if d == 1 else min(strikes)) if None not in strikes else None,
+    # owner 12 Nov 2026 16:10 ("price ... must be calculated together"): the pair's own price per base unit, entry and
+    # now: the future's price plus the put's (minus the call's for a short), so (now - entry) x quantity is the net P&L
+    ltp_b = [_num(b.get("ltp")) for b in base]
+    worth = None if None in ltps else sum(_qty(c) * v for c, v in zip(cover, ltps))
+    pair_now = None
+    if q and None not in ltp_b and worth is not None:
+        pair_now = round(sum(_qty(b) * v for b, v in zip(base, ltp_b)) / q + d * worth / q, 2)
+    return {"pair_entry": breakeven, "pair_now": pair_now, "breakeven": breakeven, "covered_at": (max(strikes) if d == 1 else min(strikes)) if None not in strikes else None,
             "covered_side": "below" if d == 1 else "above", "premium_paid": premium,
             "protection_now": None if None in ltps else round(sum(_qty(c) * v for c, v in zip(cover, ltps)), 2),
             "base_now": _num(base[0].get("ltp")), "base_qty": q}
