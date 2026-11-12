@@ -38,7 +38,7 @@ const VIEW = {rev: 'e1-3', builtAt: '2026-11-06T11:00:00+05:30', parts: {open: {
   totals: {state: 'ok', today: {label: 'Fri 6 Nov', is_today: true, net: 3400, trades: 2, won: 1, lost: 1, open: 1500},
     week: {from: '2026-11-02', to: '2026-11-06', net: 1750, trades: 4}}, notes: NOTES, sync: {word: 'ok'}, kite: {state: 'match', word: 'match', rows: []}}};
 const page = (extra = {}) => renderWithQuery(<TradesView view={VIEW} loading={false} error="" now={NOW} selectedId="o1"
-  onSelect={() => {}} onSync={() => {}} syncing={false} syncMsg="" onSetPlan={async () => ({})} {...extra} />);
+  onSelect={() => {}} onSync={() => {}} syncing={false} syncMsg="" canTrack {...extra} />);
 
 describe('Trades: the old page\'s information is back (owner 11 Nov 2026)', () => {
   it('each open position says the money at its stop, its chips and its booked lots', () => {

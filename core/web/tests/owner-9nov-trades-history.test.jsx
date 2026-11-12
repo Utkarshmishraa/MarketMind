@@ -45,7 +45,7 @@ describe('Trades history (owner 9 Nov: restored)', () => {
     expect(historyCards({history: history(), schedule: SCHEDULE, now: NOW}).map(c => c.id)).toEqual(
       ['performance', 'gave-back', 'fix', 'adherence', 'r-buckets', 'calendar', 'day-review', 'charges', 'range']);   // owner 10 Nov: the old view's order; T-3397: + the charges check
     const html = renderWithQuery(<TradesView tab="history" view={VIEW} loading={false} error="" now={NOW} selectedId={null} onSelect={() => {}}
-      onSync={() => {}} syncing={false} syncMsg="" onSetPlan={async () => ({})} history={history()} schedule={SCHEDULE} />);
+      onSync={() => {}} syncing={false} syncMsg="" canTrack history={history()} schedule={SCHEDULE} />);
     for (const id of ['period-buttons', 'performance', 'calendar', 'bucket-table', 'adherence', 'what-to-fix', 'gave-back-record',
       ]) expect(html).toContain(`data-testid="${id}"`);
     expect(text(html)).toContain('3 closed · 2 sessions · 2026-11-01 to 2026-11-06');

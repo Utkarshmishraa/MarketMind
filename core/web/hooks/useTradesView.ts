@@ -8,7 +8,7 @@ import {useEffect} from 'react';
 import {useMutation, useQuery, useQueryClient} from '@tanstack/react-query';
 import {backendFetch} from '@/lib/api-client';
 import {getDataHub} from '@/lib/data-hub';
-import {setPersonalPlan, syncPersonal} from '@/lib/personal-trades';
+import {syncPersonal} from '@/lib/personal-trades';
 import {sessionPeriod} from '@/lib/poll-cadence';
 import {getTradesView, hasOpen, mergeView} from '@/lib/trades-view';
 
@@ -46,11 +46,7 @@ export function useTradesView() {
   }, [client]);
   const sync = useMutation({mutationFn: () => syncPersonal(backendFetch),
     onSuccess: () => client.invalidateQueries({queryKey: TRADES_VIEW_KEY})});
-  // your own plan for an open position (stop, targets, exit time); the service rebuilds the view after the write
-  const plan = useMutation({mutationFn: ({id, value}: {id: string; value: Record<string, unknown>}) => setPersonalPlan(id, value, backendFetch),
-    onSuccess: () => client.invalidateQueries({queryKey: TRADES_VIEW_KEY})});
   return {
-    setPlan: (id: string, value: Record<string, unknown>) => plan.mutateAsync({id, value}),
     view: query.data ?? null,
     loading: query.isLoading,
     error: query.error ? (query.error as Error).message || 'could not be read' : '',
