@@ -26,14 +26,14 @@ history. MIA's **Development** page reads this file.
 
 **IN REVIEW audit 13 Oct 2026:** 8 evidence-complete tickets moved to `docs/board-archive/2026-10.md`; 51 remain open for documented partial scope, required live/session checks, incomplete acceptance tests, or owner/reviewer decisions. Evidence and dispositions: `docs/reviews/2026-10/review-closure-2026-10-13.md`.
 <!-- status:start -->
-**Status at a glance** — generated 12 Nov 2026 11:52 IST (after `9b78fe861`) by `python scripts/tasks.py`; do not edit by hand.
+**Status at a glance** — generated 12 Nov 2026 11:54 IST (after `7039aadeb`) by `python scripts/tasks.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
-| Claude | 17 | 91 | 7 | 80 | 1998 |
+| Claude | 17 | 91 | 7 | 82 | 1998 |
 | Codex |  | 1 |  | 1 | 393 |
 | User |  |  |  | 1 | 10 |
-| **All (2609)** | **17** | **92** | **7** | **82** | **2401** |
+| **All (2611)** | **17** | **92** | **7** | **84** | **2401** |
 
 **In Progress:** T-1023 (Claude), T-2439 (Claude), T-2273 (Claude), T-2784 (Claude), T-3004 (Claude), T-3065 (Claude), T-3071 (Claude), T-3094 (Claude), T-3166 (Claude), T-3178 (Claude), T-3190 (Claude), T-3193 (Claude), T-3202 (Claude), T-3205 (Claude), T-3206 (Claude), T-3212 (Claude), T-3299 (Claude)
 
@@ -1941,6 +1941,8 @@ history. MIA's **Development** page reads this file.
 | T-3337 | P2 Ops board: web restarts are not start windows (ops_board start_windows sees only services reporting a pid), so browser reads during a web hotfix count as over budget / 5xx | Claude | IN REVIEW; merged dbe05ad04 (GUARDS PASSED); live check after the 15:45 release: next web restart shows a start window | From T-3184/T-3332 12 Nov. Test: ideas ops_board tests. |
 | T-3339 | P2 Trades pullback read: show futures OI now, 30-min change and the against-the-leg flag (PullbackRead.jsx shows empty when held) | Claude | IN REVIEW; merged 4fee244cd (GUARDS PASSED; vitest 19/19); ships with T-3204 after 15:45 | Follow-up of T-3204. Test: vitest pullback read. |
 | T-3340 | P3 System storage: WSL Ubuntu ext4.vhdx size vs data not covered (no data-size measure) | Claude | TODO | Follow-up of T-3086. Test: storage survey tests. |
+| T-3341 | P2 · [perf] api ideas /api/ideas/signal-plan over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: API read ideas /api/ideas/signal-plan 605.051 ms against its budget 500.0 ms (in-app timing, over budget for 16 min, 12 Nov 11:53 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. |
+| T-3342 | P2 Desk Act now: 'Capture loss' alert from 04:04 IST (night collector deploy) shows with no reason text and stays in Act now | Claude | TODO | CAPTURE_LOSS row has why=null; an off-market loss during a planned deploy should read as info with its reason. Test: ideas desk view + ops_facts. |
 | T-2479 | P2 · [perf] read today over budget | Claude | DONE | Auto-created by the host watchdog's dev perf capture: data read today 4067.0 ms against its budget 500.0 ms (in-app timing, over budget for 16 min, 30 Oct 22:26 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Recovered: within budget for 24 h (last over budget 31 Oct 03:00 IST); not closed automatically, the lead closes after a live check. Live 1 Nov ~11:00 IST, off-market (10 curl reads 20 s apart + 24 h slow list with start-up reads excluded): live 8-33 ms (median 12); within budget. The old over-budget readings were the 30 Oct browser stall behind /api/shell/stream and start-up windows. Session-time regressions are caught by the slow list. |
 | T-2480 | P2 · [perf] read watchlist over budget | Claude | DONE; not on the live weighted slow list, 24 h window read 7 Nov 03:08 IST covering the 6 Nov session | Auto-created by the host watchdog's dev perf capture: data read watchlist 3358 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 30 Oct 22:28 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Still over budget 31 Oct 01:29 IST: 3312 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). Still over budget 31 Oct 17:36 IST: 700 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). 1 Nov: live 9-18 ms; rare 900 ms spikes, cause not proven (positions read from trades or the instrument list); check in session. Recovered: within budget for 24 h (last over budget 31 Oct 17:36 IST); not closed automatically, the lead closes after a live check. Over budget again 04 Nov 12:58 IST: 780 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). Recovered: within budget for 24 h (last over budget 04 Nov 12:58 IST); not closed automatically, the lead closes after a live check. 5 Nov: merged duplicates T-2743 (desk watch read); fixes today: rows_at_once, kept answers, market-data chain/quote fixes; check the in-session p95 on 6 Nov |
 | T-2481 | P2 · [perf] read status over budget | Claude | DONE | Auto-created by the host watchdog's dev perf capture: data read status 3483 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 30 Oct 22:28 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Recovered: within budget for 24 h (last over budget 30 Oct 23:59 IST); not closed automatically, the lead closes after a live check. Live 1 Nov ~11:00 IST, off-market (10 curl reads 20 s apart + 24 h slow list with start-up reads excluded): live 19-28 ms; within budget. The old over-budget readings were the 30 Oct browser stall behind /api/shell/stream and start-up windows. Session-time regressions are caught by the slow list. |
@@ -4688,6 +4690,8 @@ Generated from the task database by `python scripts/tasks.py`; do not edit by ha
 | T-3337 | 2026-11-12 |  | 2026-11-12 |  |
 | T-3339 | 2026-11-12 |  | 2026-11-12 |  |
 | T-3340 | 2026-11-12 |  |  |  |
+| T-3341 | 2026-11-12 |  |  |  |
+| T-3342 | 2026-11-12 |  |  |  |
 | T-2479 | 2026-10-30 |  |  | 2026-11-01 |
 | T-2480 | 2026-10-30 |  |  | 2026-11-07 |
 | T-2481 | 2026-10-30 |  |  | 2026-11-01 |
