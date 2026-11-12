@@ -1479,6 +1479,23 @@ settings:
   decided_by: USER
   how_to_change: 'Ask your developer or assistant to make the change.'
   note: 'House value, no exchange or broker source. T-1023 (6 Nov 2026): design or operations value: indicator warm-up length; not a market fact to fit; no exchange, SEBI or broker source applies, so NOT_APPLICABLE (was UNCALIBRATED). Value unchanged.'
+- id: rules.confirmation_card_read_deadline
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/confirmation.yaml
+    path: card_read_deadline_seconds
+  default: 3
+  label: Longest wait for a new card's underlying bars before the alert
+  meaning: 'Architecture review F5 (12 Nov 2026): a new entry whose underlying bars the cache does not hold reads them before it is saved and alerted (T-3331). The save waits at most this many seconds for those reads in all; a read not done by then goes on in the background (the next pass has the bars) and the card says no data for those checks, so it is never Ready on missing bars (fails closed).'
+  unit: seconds
+  range: '> 0'
+  risk_class: OPERATIONS
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  decided_by: ARCHITECT
+  how_to_change: 'Ask your developer or assistant to make the change.'
+  note: 'House value (3 s), not yet measured against live Kite history read times; a lower value alerts sooner with more no-data cards, a higher one fills more cards and alerts later.'
 - id: rules.confirmation_groups
   group: rules
   source:
