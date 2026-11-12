@@ -113,8 +113,10 @@ def test_fetch_stores_the_continuous_series_apart_and_labelled(tmp_path):
     assert headers == {"X-MarketMind-Caller": "backtest"}                      # kite_limits.yaml lanes: bulk
     assert len(market.asked) == 2                                              # 3800 days in 1900-day windows
     cache = bt_data.Cache(tmp_path, config())
-    series = cache.continuous_futures("NIFTY")
+    series = cache.continuous_futures("NIFTY", adjusted=False)            # T-3423: raw only on request, labelled
     assert [b.close for b in series["bars"]] == [10830.0, 24100.0, 24150.0]
+    assert series["provenance"]["label"] == "KITE_CONTINUOUS raw: carry-cost reads only"
+    assert cache.continuous_futures("NIFTY")["bars"] == []               # no NIFTY 50 cash bars: adjusted read fails closed
     meta = series["provenance"]
     assert meta["series"] == "KITE_CONTINUOUS" and meta["live_token"] == LIVE
     assert meta["live_tradingsymbol"] == "NIFTY26NOVFUT" and meta["roll_basis"].startswith("UNDOCUMENTED")

@@ -501,18 +501,40 @@ class Cache:
     def daily(self, symbol: str) -> list[Bar]:
         return self.bars("day", symbol)
 
-    def continuous_futures(self, underlying: str) -> dict:
-        """T-3393: Kite's continuous futures DAY series of an F&O underlying (``fetch`` kind CONTINUOUS_KIND), kept
-        apart from every spot / per-contract series and never merged into them: {"bars", "provenance" (the store's
-        KITE_CONTINUOUS label: live token, roll basis, docs source, span), "refused" (the day check's drops)}. Empty
-        bars and provenance None when nothing is stored."""
+    def continuous_futures(self, underlying: str, adjusted: bool = True) -> dict:
+        """T-3393 / T-3423: Kite's continuous futures DAY series of an F&O underlying (``fetch`` kind CONTINUOUS_KIND), kept
+        apart from every spot / per-contract series and never merged into them: {"bars", "segments" (split at F&O exit /
+        re-entry holes: a rule runs per segment, no bar bridged), "gaps", "provenance" (the store's KITE_CONTINUOUS label
+        plus "label" and "method"), "refused" (the day check's drops)}.
+
+        ``adjusted`` (default): THE one adjusted series (backtest.core.continuous: rolls, splits / bonuses and hole links
+        ratio back-adjusted against the underlying's cash / index day bars). With no cash day series to measure against it
+        fails closed: no bars, the reason in provenance. ``adjusted=False``: the bars as Kite stitched them, labelled
+        "raw: carry-cost reads only" (the roll cost a futures holder pays); never a rule's price series.
+        Empty bars and provenance None when nothing is stored."""
+        from backtest.core import continuous
+        from shared.contracts.kite_names import index_spot_name
         directory = self.partition_dir(CONTINUOUS_KIND, underlying)
         meta = self.own_meta(CONTINUOUS_KIND, underlying)
         if meta.get("series") != CONTINUOUS_SOURCE:
             return {"bars": [], "provenance": None, "refused": []}
         rows = merge_candles(*(_read_candles(p) for p in sorted(directory.glob("*.json.gz"))))
         kept, refused = valid_candles(rows, "day", False)
-        return {"bars": bars_from_kite(kept), "provenance": meta, "refused": refused}
+        spot = index_spot_name(underlying)
+        fut, cash = bars_from_kite(kept), self.daily(spot)
+        if not adjusted:
+            found = continuous.gaps(fut, cash)
+            return {"bars": fut, "segments": continuous.segments(fut, found), "gaps": found, "refused": refused,
+                    "provenance": {**meta, "label": continuous.RAW_LABEL, "method": continuous.RAW_METHOD,
+                                   "gaps_measured": bool(cash)}}
+        label = {"label": continuous.ADJUSTED_LABEL, "method": continuous.ADJUSTED_METHOD}
+        if not cash:
+            return {"bars": [], "segments": [], "gaps": [], "refused": refused,
+                    "provenance": {**meta, **label, "adjustment": None,
+                                   "unavailable": f"no cash day series {spot} to measure the steps against"}}
+        out = continuous.adjust(underlying, fut, cash, (self.config.get("engine") or {}).get("modelled") or {})
+        return {"bars": out["bars"], "segments": out["segments"], "gaps": out["gaps"], "refused": refused,
+                "provenance": {**meta, **label, "adjustment": out["adjustment"]}}
 
     def option_minutes(self, tradingsymbol: str) -> list[Bar]:
         return self.bars("options_minute", tradingsymbol)
