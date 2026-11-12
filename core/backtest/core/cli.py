@@ -324,6 +324,8 @@ def main(argv: list[str] | None = None) -> int:
     q.add_argument("family")
     q.add_argument("side", choices=["CE", "PE"])
     args = parser.parse_args(argv)
+    from shared.observability.container_stream import mirror_to_container
+    mirror_to_container()   # T-3417: a run started by hand (docker exec) also shows in `docker logs`
     config = load_config()
 
     if args.command == "fetch" and args.plan:
