@@ -82,7 +82,7 @@
 - T-3148 (in review): NIFTY cards get no underlying bars in confirmation: 'no completed bar of the underlying' although bars exist:…
 - T-3173 (in review): First-hour slow reads: option quotes 1657 ms 09:15-10:15, first chart history read 1453 ms
 - T-3188 (in review): Data lost in session is always backfilled: from Kite history, or the whole day refetched once connected
-- T-3204 (todo): Hold sector membership and per-stock futures OI, for the pullback read and alerts
+- T-3204 (in review): Hold sector membership and per-stock futures OI, for the pullback read and alerts
 - T-3280 (todo): [perf] read monitor over budget
 - T-494 (in review): Persist journal, alert timing, overrides and carry outcomes
 - T-568 (todo): Reduce equity-scan latency with a measured fast lane
