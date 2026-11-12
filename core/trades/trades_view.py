@@ -22,6 +22,7 @@ from typing import Any, Callable
 from fastapi import APIRouter, Query, Request, Response
 
 from trades import kite_check, view_lines, view_parts, view_results
+from trades.kite_calcs import BasketMargins
 from trades.personal_rules import advisory_limits
 from trades.wire import conditional_wire
 
@@ -39,8 +40,10 @@ def _unreadable(part: str, exc: BaseException) -> dict:
 
 class TradesView:
     def __init__(self, tracker, clock: Callable[[], datetime] | None = None,
-                 monotonic: Callable[[], float] = time.monotonic):
+                 monotonic: Callable[[], float] = time.monotonic, margins: BasketMargins | None = None):
         self.tracker = tracker
+        # T-3397: each hedged pair's Kite basket margin, read in the background; its answer rebuilds the view
+        self.margins = margins or BasketMargins(on_new=lambda: self.on_change("basket_margin"))
         self.clock = clock or (lambda: datetime.now(timezone.utc))
         self.monotonic = monotonic
         self.epoch = uuid.uuid4().hex[:8]
@@ -70,7 +73,8 @@ class TradesView:
                 positions = self.tracker.positions(now, "all")
                 new["open"] = {"state": "ok", "rows": [view_parts.open_row(i) for i in positions.get("items") or []
                                                        if str(i.get("status")).upper() == "OPEN"],
-                               "groups": positions.get("hedges") or []}   # T-3356: protective hedges, one net each
+                               # T-3356: protective hedges, one net each; T-3397: + each pair's Kite margin
+                               "groups": self.margins.annotate(positions.get("hedges") or [], positions.get("items") or [])}
                 new["sync"] = view_parts.sync_line(positions)
             except Exception as exc:  # noqa: BLE001 - this part says it could not be read; the others still show
                 log.warning("trades_view_part_failed part=open", exc_info=True)

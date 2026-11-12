@@ -9796,6 +9796,8 @@ code_constants:
      reason: "T-3305: the off-market retry waits of the trades tick feed while the collector rests (shared.session quiet spell): retry/backoff pacing, no trading value"}
   - {file: core/trades/at_open.py, class: OPERATIONS, names: ["CACHE_SECONDS"],
      reason: "T-2764: how long the GIFT NIFTY estimate read from market-data is kept (it changes at most every 5 min): a cache, no trading value"}
+  - {file: core/trades/kite_calcs.py, class: OPERATIONS, names: ["CACHE_SECONDS", "MARGIN_SECONDS", "HISTORY_READS"],
+     reason: "T-3397: how long the charges check, your Kite alerts and a hedged pair's basket margin read from market-data are kept, and how many alerts' trigger histories one alerts read asks for: caches and a call bound, no trading value"}
   - {file: core/trades/target_extension.py, class: OPERATIONS, names: ["MAX_NEW"],
      reason: "owner 5 Nov 2026: a runaway bound on the extended targets added in one extension (a tiny R against a big move); not a trading value, the rule is exits.extend_targets"}
   - {file: core/trades/target_extension.py, name: TICK, class: MARKET_FACT, value: 0.05, status: UNVALIDATED,

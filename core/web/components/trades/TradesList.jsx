@@ -86,6 +86,11 @@ export function HedgeGroup({group, legs = [], selectedId = null, onSelect = () =
           <span title={g.floor_basis || undefined}>Most it can lose <b className={styles.num} data-tone={tone(g.floor)} data-testid="hedge-floor">{g.floor == null ? DASH : amount(g.floor)}</b></span>
           <span>Protection paid <b className={styles.num}>{g.premium_paid == null ? DASH : amount(g.premium_paid)}</b>, worth <b className={styles.num} data-testid="hedge-protection-now">{g.protection_now == null ? DASH : amount(g.protection_now)}</b></span>
         </span>
+        {/* T-3397: the pair's margin from Kite's basket margin calculation, and what the hedge saves */}
+        {g.margin ? <span className={styles.facts} data-testid="hedge-margin" data-state={g.margin.state} title={g.margin.basis || undefined}>
+          {g.margin.state === 'ok' ? <span>{g.margin.line}</span>
+            : <small className="ui-state">Margin {g.margin.word || 'not read'}: {g.margin.reason}</small>}
+        </span> : null}
         {g.pnl_reason ? <small className="ui-state">{g.pnl_reason}</small> : null}
       </button>
       {legs.map(r => <button key={r.id} type="button" className={`ui-side-item ${styles.facts}`} {...sideActive(selectedId === r.id)}
