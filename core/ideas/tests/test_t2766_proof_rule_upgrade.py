@@ -16,6 +16,11 @@ from ideas.paper_scores import clustered_lower_bound, type_records
 from ideas.tests.proof_fixtures import spread
 from ideas.tests.test_t2688_idea_type_proof import STAGED, SUPPORTED, _verdict, cfg, rec, row  # noqa: F401
 
+def _said(out: dict) -> str:
+    """D-013 (owner 12 Nov 2026): the proof verdict is a line on the card (idea_lines), never its watch reason."""
+    return next((line for line in out.get("idea_lines") or [] if line.startswith("Type not proven")), "")
+
+
 
 def _record(sessions: dict, r: float = 0.1) -> dict:
     values = [v for vals in sessions.values() for v in vals]
@@ -41,7 +46,7 @@ def test_too_few_trading_days_is_not_proven_and_says_so(cfg):  # noqa: F811
     assert not proof["proven"] and proof["sessions"] == 7
     assert proof["failing"] == "only 7 trading days so far (needs 10)"
     _, out = _verdict({STAGED: seven}, cfg)
-    assert out["desk_action"] == desk_action.WATCH and out["watch_reason"].endswith("only 7 trading days so far (needs 10)")
+    assert out["desk_action"] == desk_action.TAKE and _said(out).endswith("only 7 trading days so far (needs 10)")
 
 
 def test_one_day_holding_more_than_a_fifth_of_the_ideas_is_not_proven(cfg):  # noqa: F811
@@ -85,14 +90,14 @@ def test_a_record_without_its_days_fails_closed(cfg):  # noqa: F811
     assert not proof["proven"] and proof["failing"] == "its trading days could not be read"
 
 
-def test_research_lifecycle_is_never_ready(cfg):  # noqa: F811
+def test_research_lifecycle_is_ready_with_the_line(cfg):  # noqa: F811
     good = {STAGED: rec(60, 400.0)}
     assert card_readiness.type_proof(STAGED, good, SUPPORTED, cfg)["proven"]
     proof = card_readiness.type_proof(STAGED, good, [], cfg)   # no backtest evidence: lifecycle RESEARCH
     assert not proof["proven"] and "its lifecycle is still Research" in proof["failing"]
     assert L.stage(STAGED, [], good, cfg)["state"] == L.RESEARCH
     _, out = _verdict(good, cfg, families=[])
-    assert out["desk_action"] == desk_action.WATCH
+    assert out["desk_action"] == desk_action.TAKE and "its lifecycle is still Research" in _said(out)   # D-013
 
 
 def test_the_ledger_record_carries_its_days():

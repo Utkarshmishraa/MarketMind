@@ -1,7 +1,7 @@
 """T-2961 (research batch 6 Nov 2026, local-data/reviews/2026-11-06-research-batch.txt section 6): NIFTY BANK
 opening-range (INTRADAY_*) and STAGED index cards carry the visible verification line "No backtest support since
-BANKNIFTY weekly options ended (Nov 2024, NSE/FAOP/64506)". It keeps them out of Ready - verified (a WATCH row with the
-line as its reason) and never hides them. Other indices, stocks and other families carry nothing. Cards are SIMULATED
+BANKNIFTY weekly options ended (Nov 2024, NSE/FAOP/64506)". D-013 (owner 12 Nov 2026: no alert blocked for backtest
+reasons): the line is shown on the card, never a reason to keep it out of Ready. Other indices, stocks and other families carry nothing. Cards are SIMULATED
 (fixed clock); no Kite, no network, no orders. Fails on the old code: no such fact, line or reason."""
 from __future__ import annotations
 
@@ -35,9 +35,9 @@ def test_bank_opening_range_and_staged_cards_carry_the_line(rcfg, symbol, family
     facts = card_readiness.annotate(item, {"family": family, "kind": "OPTION", "symbol": symbol}, NOW, rcfg, near=None)
     assert facts["no_backtest_support"] == LINE
     item[card_readiness.NOW_KEY] = facts
-    out = desk_action.verdict(item, "items", advisory=True)
-    assert out["desk_action"] == "WATCH" and out["watch_reason"] == LINE      # never Ready - verified, never hidden
-    assert out["backtest_support"] == LINE and out["not_actionable"] == "No backtest support"
+    out = desk_action.verdict(item, "items")
+    assert out.get("watch_reason") != LINE and "not_actionable" not in out   # D-013: a line, never the block
+    assert out["backtest_support"] == LINE
 
 
 @pytest.mark.parametrize("symbol,family", [("NIFTY", "STAGED_BREAKOUT"), ("BANKNIFTY", "PULLBACK"),
@@ -49,6 +49,6 @@ def test_other_cards_carry_nothing(rcfg, symbol, family):
     assert card_readiness.backtest_support({"family": family, "symbol": symbol}, None) is None
 
 
-def test_the_why_none_count_names_it():
-    assert desk_action.NOT_READY_WORDS["no_backtest_support"] == (
-        "no backtest support (NIFTY BANK since its weekly options ended)")
+def test_it_is_no_longer_a_why_none_reason():
+    assert "no_backtest_support" not in desk_action.NOT_READY_WORDS
+    assert "no_backtest_support" not in desk_action.NOT_ACTIONABLE

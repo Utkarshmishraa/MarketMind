@@ -80,7 +80,7 @@ def test_committed_config_is_advisory_and_keeps_the_enforce_settings_ready():
     from ideas.tests.test_backtest_gate import RISK
     gate = RISK["backtest_gate"]
     assert gate["mode"] == "advisory" and gate["allow_override"] is True and "index_plan" not in gate
-    assert backtest_gate.enforce_mode() is False and backtest_gate.advisory_mode() is True
+    assert backtest_gate.enforce_mode() is False
     assert not hasattr(backtest_gate, "index_plan_policy")   # the NIFTY index plan is deleted with the old option lanes
     assert not hasattr(backtest_gate, "pipeline_release_gate")   # T-2122: the NIFTY ALERT release gate is deleted
 

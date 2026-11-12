@@ -525,14 +525,14 @@ def _readiness(proof: Callable[[tuple], dict] | None, family: str, side: str, ki
     """The type's readiness words from card_readiness.type_proof (T-2878: the one verdict; never judged here)."""
     verdict = proof((family, side, kind)) if proof else None
     if verdict is None:
-        return {"readiness": "WATCH ONLY", "readiness_reason": "proof rule unreadable"}
-    return {"readiness": "PROVEN (ready to take)" if verdict["proven"] else "WATCH ONLY",
+        return {"readiness": "NOT PROVEN", "readiness_reason": "proof rule unreadable"}
+    return {"readiness": "PROVEN" if verdict["proven"] else "NOT PROVEN",   # D-013: a label, never a block
             "readiness_reason": verdict["why"]}
 
 
 def _ready_line(status: list[dict]) -> str:
     return (f"{len(status)} idea types on paper; {sum(1 for s in status if s['readiness'].startswith('PROVEN'))} proven "
-            "(ready to take), the rest watch only.")
+            "on paper, the rest not proven yet (they still alert, labelled).")
 
 
 def with_current_proof(report: dict | None, proof: Callable[[tuple], dict] | None) -> dict | None:

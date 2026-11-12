@@ -2,7 +2,7 @@
 rule. Every Desk queue row gets ``desk_action``:
 
 * TAKE  only when every check passes: the card is a live PENDING entry (not a test, paper-only, notice, watch or update
-        row), the backtest verdict is ELIGIBLE or its expectancy after costs is above zero, the time checks of the risk
+        row), the time checks of the risk
         gate pass (market session, last entry time, contract expiry), the live quote is liquid, the risk gate says PASS,
         the entry is triggered (side-signed: a long at or above its entry, a short at or below it) and the price is not
         already through the stop. A TAKE row carries ``why_take`` (the passing checks, short), ``risk_1_lot`` (the loss
@@ -11,12 +11,15 @@ rule. Every Desk queue row gets ``desk_action``:
 * WATCH everything else, with ``watch_reason``: the ONE blocking reason in plain words, first failing check in the
         order above. Held-by-backtest ideas are WATCH rows with that reason, never hidden.
 
-T-2261 (owner 29 Oct 2026 ~16:30 IST, D-011: "flip the switch today", ALL FAMILIES): when risk.yaml
-backtest_gate.mode is ``advisory`` (backtest_gate.advisory_mode, the one switch) the backtest check above is skipped:
-its verdict never keeps a card out of Ready to take. Every row then carries ``backtest_advisory`` {text, tone}: the
+T-2261 (owner 29 Oct 2026, D-011) and D-013 (owner 12 Nov 2026: "going forward i dont want any alerts to be blocked
+now since we have data for backtesting"): no backtest, certification or proof result ever keeps a card out of Ready to
+take, whatever risk.yaml backtest_gate.mode says. Every row carries ``backtest_advisory`` {text, tone, grade, n}: the
 verdict in plain words ("Backtest (managed exit): loses ₹186 / lot after costs (604 past trades, T1 58% vs 64%
-needed) - advisory, not a block"; T-2421: the exit the figure judges is named), tone ``warn`` (amber) unless the expectancy after costs is above zero (``good``, green). A card stored
-HELD_BACKTEST before the switch stays Watch only: stored statuses are history and are never rewritten.
+needed) - advisory, not a block"; T-2421: the exit the figure judges is named), tone ``warn`` (amber) unless the
+expectancy after costs is above zero (``good``, green), and its chip ``grade`` (PROVEN / SMALL EDGE / NO EDGE /
+NOT TESTED) with the sample size ``n``. An idea type not yet proven on paper (card_readiness ``unproven``) and an index
+family with no backtest support (``no_backtest_support``) are lines on the card and its alert, never a block. A card
+stored HELD_BACKTEST before 29 Oct stays Watch only: stored statuses are history and are never rewritten.
 
 T-2121 (live 29 Oct: every verdict of the day rested on a previous build, yet 97 held cards read "Backtest loses:
 -Rs 634/lot after costs" and new cards "no figure yet (<family> is UNPROVEN ...)"): a verdict with no figure of the
@@ -234,10 +237,26 @@ def _rate(value) -> float | None:
     return None if v is None else v / 100 if v > 1 else v
 
 
+# D-013 (owner 12 Nov 2026): the one backtest chip of a card, beside its plain line; never a gate
+PROVEN, SMALL_EDGE, NO_EDGE, NOT_TESTED = "PROVEN", "SMALL EDGE", "NO EDGE", "NOT TESTED"
+
+
+def backtest_grade(verdict: dict, expectancy: float | None) -> str:
+    """D-013: PROVEN when the frozen verdict passed every certification test (ELIGIBLE), SMALL EDGE when the expectancy
+    after costs is above zero without that, NO EDGE at or below zero, NOT TESTED when there is no figure of the running
+    code. A label only."""
+    if expectancy is None:
+        return NOT_TESTED
+    if verdict.get("verdict") == "ELIGIBLE":
+        return PROVEN
+    return SMALL_EDGE if expectancy > 0 else NO_EDGE
+
+
 def backtest_advisory(item: dict) -> dict:
-    """T-2261: the card's backtest verdict as one advisory line {text, tone}: expectancy after costs per lot, the
-    number of past trades, T1 against the break-even T1 rate and the double-cost (stressed) figure, each only when the
-    card has it (never invented). tone ``good`` when the expectancy after costs is above zero, else ``warn``.
+    """T-2261: the card's backtest verdict as one advisory line {text, tone, grade, n}: expectancy after costs per lot,
+    the number of past trades, T1 against the break-even T1 rate and the double-cost (stressed) figure, each only when
+    the card has it (never invented). tone ``good`` when the expectancy after costs is above zero, else ``warn``.
+    D-013: ``grade`` is the chip (backtest_grade) and ``n`` its sample size (None when unknown); never a block.
     T-2421: the line names the exit the figure judges ("Backtest (managed exit): ...", backtest_gate.judged_exit_words).
     T-2121: with no figure of the running code the line is "Backtest not available: <plain reason>" when a data fault
     caused it (a previous build's figure follows, labelled), else "Backtest: no past evidence (<why>)"."""
@@ -249,6 +268,7 @@ def backtest_advisory(item: dict) -> dict:
         return value if value is not None else gate.get(key)
     exp, n, stressed = _num(fig("expectancy")), _num(fig("n")), _num(fig("stressed_expectancy"))
     t1, be = _rate(fig("t1_rate")), _rate(fig("break_even_t1_rate"))
+    chip = {"grade": backtest_grade(gate, exp), "n": int(n) if n is not None else None}
     facts = []
     if n is not None:
         facts.append(f"{n:,.0f} past trade{'' if n == 1 else 's'}")
@@ -261,14 +281,15 @@ def backtest_advisory(item: dict) -> dict:
     detail = f" ({', '.join(facts)})" if facts else ""
     if exp is None:   # T-2121: a data fault is "not available", never worded like a strategy result
         text = unavailable_text(gate, hold) or f"Backtest: no past evidence ({_no_evidence_why(gate)})"
-        return {"text": f"{text} — advisory, not a block", "tone": "warn"}
+        return {"text": f"{text} — advisory, not a block", "tone": "warn", **chip}
     head = f"Backtest ({judged_exit_words()})"
     if exp > 0:
-        return {"text": f"{head}: makes {rupees(exp, signed=True)} / lot after costs{detail} — advisory", "tone": "good"}
+        return {"text": f"{head}: makes {rupees(exp, signed=True)} / lot after costs{detail} — advisory", "tone": "good",
+                **chip}
     if exp < 0:
         return {"text": f"{head}: loses {rupees(abs(exp))} / lot after costs{detail} — advisory, not a block",
-                "tone": "warn"}
-    return {"text": f"{head}: breaks even after costs{detail} — advisory, not a block", "tone": "warn"}
+                "tone": "warn", **chip}
+    return {"text": f"{head}: breaks even after costs{detail} — advisory, not a block", "tone": "warn", **chip}
 
 
 def liquidity_check(item: dict) -> tuple[bool, str]:
@@ -473,7 +494,8 @@ def readiness_reason(item: dict) -> tuple[str, str] | None:
     in this order: rules unreadable (fails closed), target already hit (T-2690), against the market now or market
     direction unknown (T-2689: the entry's ``detail.market_now``, stamped at its bar close), contradicted by trend now
     (T-2642: the entry's ``detail.confirmation``, stamped at signal time), an option
-    card not with the NIFTY day (T-2952), no backtest support (T-2961), idea type not proven on paper (T-2688). None when none applies (or the card carries none of these facts).
+    card not with the NIFTY day (T-2952). None when none applies (or the card carries none of these facts). D-013: backtest
+    and proof facts are never a reason here.
     T-3110: an entry stamped late at save (``detail.missed_entry``) leads with how late it is, before the market check."""
     from ideas.ideas import card_readiness, market_now
     from ideas.ideas.messages import MISSED_DETAIL_KEY
@@ -495,10 +517,8 @@ def readiness_reason(item: dict) -> tuple[str, str] | None:
         return trend, "against_trend"
     if now.get("against_day"):   # T-2952: an option card not with the NIFTY day (H4) is never Ready - verified
         return str(now["against_day"]), "against_day"
-    if now.get("no_backtest_support"):   # T-2961: NIFTY BANK opening-range / staged index cards (the line says why)
-        return str(now["no_backtest_support"]), "no_backtest_support"
-    if now.get("unproven"):   # T-2688: the idea type is watch only until its paper record is positive
-        return str(now["unproven"]), "unproven"
+    # D-013 (owner 12 Nov 2026): "no backtest support" (T-2961) and "type not proven on paper" (T-2688) are lines on the
+    # card and its alert (idea_lines / backtest_support), never a reason to keep it out of Ready to take
     return None
 
 
@@ -521,6 +541,7 @@ def idea_lines(item: dict) -> list[str]:
     expiry = expiry_line(item)
     return [*(str(x) for x in (stamped if isinstance(stamped, list) else [])),
             *([expiry] if expiry else []),
+            *([str(now["unproven"])] if now.get("unproven") else []),   # D-013: the type's proof, a line only
             *([str(now["near_plan_exit"])] if now.get("near_plan_exit") else [])]
 
 
@@ -549,24 +570,19 @@ def _ran_word(item: dict) -> str:
 NOT_ACTIONABLE = {"target_hit": "Target already hit", "against_market": "Against the market now", "missed": "Missed",
                   "near_exit": "Close to the plan exit", "chased": "Premium already ran",
                   "watch_card": "Watch card - no entry yet", "unreadable": "Not takeable",
-                  "unproven": "Watch only - type not proven", "against_trend": "Contradicted by direction now",
-                  "against_day": "Not with the NIFTY day", "no_backtest_support": "No backtest support"}
+                  "against_trend": "Contradicted by direction now", "against_day": "Not with the NIFTY day"}
 
 
-def verdict(item: dict, lane: str, advisory: bool | None = None) -> dict:
+def verdict(item: dict, lane: str) -> dict:
     """{desk_action, watch_reason | why_take, risk_1_lot} for one queue row in ``lane`` (a monitor queue lane).
-    ``advisory`` (T-2261): the backtest gate's mode is advisory (None = read the one switch,
-    backtest_gate.advisory_mode); the backtest then never blocks TAKE and the row carries ``backtest_advisory``."""
-    if advisory is None:
-        from ideas.ideas import backtest_gate
-        advisory = backtest_gate.advisory_mode()
-    return _judge(item, lane, advisory)[0]
+    D-013: the backtest never blocks TAKE; the row carries ``backtest_advisory`` (its chip and plain line)."""
+    return _judge(item, lane)[0]
 
 
-def _judge(item: dict, lane: str, advisory: bool, costs: dict | None = None) -> tuple[dict, str | None]:
+def _judge(item: dict, lane: str, costs: dict | None = None) -> tuple[dict, str | None]:
     """(verdict, why group): the group (a NOT_READY_WORDS key, "take", or None for a row that is no setup) is the step
     of the one rule that decided the row; it is never sent with the row (T-2431: why_none counts it)."""
-    out, group = _verdict(item, lane, advisory)
+    out, group = _verdict(item, lane)
     if group in NOT_ACTIONABLE:   # T-2690: the Desk greys the card and names why in a few words
         out["not_actionable"] = (f"{_ran_word(item)} already ran" if group == "chased" else NOT_ACTIONABLE[group])
     if group == "watch_card":
@@ -585,12 +601,12 @@ def _judge(item: dict, lane: str, advisory: bool, costs: dict | None = None) -> 
     if now.get("no_backtest_support"):   # T-2961: the card's visible line, whatever else holds it
         out["backtest_support"] = str(now["no_backtest_support"])
     status = str(item.get("status") or "").upper()
-    if advisory and not item.get("test") and lane != "held" and status != "HELD_BACKTEST":
+    if not item.get("test") and lane != "held" and status != "HELD_BACKTEST":
         out["backtest_advisory"] = backtest_advisory(item)
     return out, group
 
 
-def _verdict(item: dict, lane: str, advisory: bool) -> tuple[dict, str | None]:
+def _verdict(item: dict, lane: str) -> tuple[dict, str | None]:
     from ideas.ideas import paper_only
     pay, lv = _pay(item), levels_of(item)
     status = str(item.get("status") or "").upper()
@@ -615,10 +631,10 @@ def _verdict(item: dict, lane: str, advisory: bool) -> tuple[dict, str | None]:
         return watch(str(item["after_close"]["text"]), "market_closed")   # T-2049: after the close, held idea on paper
     if (late := readiness_reason(item)) is not None:   # T-2689 / T-2690 / T-2692 alert-quality rules (fail closed)
         return watch(*late)
-    passes, bt_words = backtest_figure(item)
-    # T-2261: a card stored HELD_BACKTEST stays Watch only (history); in advisory mode the figure itself never blocks
-    if lane == "held" or status == "HELD_BACKTEST" or (not passes and not advisory):
-        return watch(bt_words, "backtest")
+    # T-2261: a card stored HELD_BACKTEST before 29 Oct stays Watch only (history, never rewritten); D-013: the backtest
+    # figure itself never blocks
+    if lane == "held" or status == "HELD_BACKTEST":
+        return watch(backtest_figure(item)[1], "backtest")
     if status != "PENDING_APPROVAL":
         return watch(f"Status {status.lower().replace('_', ' ') or 'unknown'}: not open", "not_open")
     if item.get("held_window_passed"):
@@ -644,8 +660,7 @@ def _verdict(item: dict, lane: str, advisory: bool) -> tuple[dict, str | None]:
     proven = [str(facts["proven"])] if facts.get("proven") else []   # owner 5 Nov: the type's paper record first
     day = _day_words(facts["nifty_day"]) if isinstance(facts.get("nifty_day"), dict) else {}
     with_day = [str(day["text"])] if day.get("ok") is True else []   # T-2952
-    out = {"desk_action": TAKE, "why_take": " · ".join([*proven, *with_day, *([] if advisory else [bt_words]),
-                                                         "Risk checks pass",
+    out = {"desk_action": TAKE, "why_take": " · ".join([*proven, *with_day, "Risk checks pass",
                                                          liq_words, trig_words, "Inside the entry window"])}
     risk = risk_1_lot(item, lv)
     if risk is not None:
@@ -683,15 +698,11 @@ def _day_words(day: dict) -> dict:
     return day_fact(day.get("ok"), str(day.get("detail") or ""))
 
 
-def stamp(lanes: dict[str, list[dict]], ready: dict[str, dict] | None = None, advisory: bool | None = None,
+def stamp(lanes: dict[str, list[dict]], ready: dict[str, dict] | None = None,
           seen: list | None = None) -> list[dict]:
     """Stamp every queue row of ``lanes`` in place (desk_action and its fields; a WATCH row its paper block; a TAKE row
-    its ready_since / ready_alert_key from ``ready`` {idea_id: {at, alert_key}}). Returns the TAKE rows. ``advisory``:
-    as in ``verdict`` (read once here for every row when None). ``seen`` (T-2431): a list that receives (row, why
+    its ready_since / ready_alert_key from ``ready`` {idea_id: {at, alert_key}}). Returns the TAKE rows. ``seen`` (T-2431): a list that receives (row, why
     group) for every stamped row, for why_none."""
-    if advisory is None:
-        from ideas.ideas import backtest_gate
-        advisory = backtest_gate.advisory_mode()
     from ideas.risk_budget import load_costs
     costs = load_costs()   # T-3153: once per build (a parse and a hash per card would add up)
     takes = []
@@ -703,7 +714,7 @@ def stamp(lanes: dict[str, list[dict]], ready: dict[str, dict] | None = None, ad
                         "backtest_advisory", "not_actionable", "levels_age", "nifty_day", "backtest_support",
                         "asset_lane", "idea_lines", "idea_cost"):
                 item.pop(key, None)
-            out, group = _judge(item, lane, advisory, costs)
+            out, group = _judge(item, lane, costs)
             item.update(out)
             if asset_lane(item) == INDEX_OPTION:   # T-2951: only the index rows say it (the Desk body stays in budget)
                 item["asset_lane"] = INDEX_OPTION
@@ -890,9 +901,8 @@ NOT_READY_WORDS = {
     "stopped": "already through the stop", "waiting": "entry not reached yet",
     "against_market": "against the market now", "missed": "missed (arrived late)", "chased": "premium already ran",
     "target_hit": "target already hit",
-    "unreadable": "readiness rules unreadable", "unproven": "idea type not proven on paper",
+    "unreadable": "readiness rules unreadable",
     "against_trend": "contradicted by direction now", "against_day": "not with the NIFTY day",
-    "no_backtest_support": "no backtest support (NIFTY BANK since its weekly options ended)",
 }
 
 

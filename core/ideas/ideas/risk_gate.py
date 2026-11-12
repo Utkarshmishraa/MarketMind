@@ -257,7 +257,8 @@ def evaluate(item_or_idea: dict, context: dict | None, config: dict | None) -> d
                 "reasons": [f"no idea_gate checks configured for {subject.get('kind') or 'unknown'} ideas"]}
     checks = [_run(name, subject, context, config, gate) for name in names]
     # non_blocking_checks: shown on the card, never decide the verdict (reward:risk display, backtest evidence).
-    informational = set(gate.get("non_blocking_checks") or [])
+    # D-013 (owner 12 Nov 2026): a backtest-evidence check is information only whatever the config lists
+    informational = set(gate.get("non_blocking_checks") or []) | EVIDENCE_CHECKS
     for c in checks:
         if c["name"] in informational:
             c["non_blocking"] = True
@@ -270,6 +271,10 @@ def evaluate(item_or_idea: dict, context: dict | None, config: dict | None) -> d
             "unavailable": [c["name"] for c in missing],
             "hard_unavailable": [c["name"] for c in missing if c["name"] in hard],
             "reasons": [f"{c['label']}: {c['reason']}" for c in failed + missing]}
+
+
+# D-013 (owner 12 Nov 2026: no alert blocked for backtest reasons): checks that judge backtest evidence, never a block
+EVIDENCE_CHECKS = frozenset({"historical_expectancy"})
 
 
 def _run(name: str, subject: dict, context: dict, config: dict, gate: dict) -> dict:

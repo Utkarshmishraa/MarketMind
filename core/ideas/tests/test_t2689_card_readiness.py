@@ -106,7 +106,7 @@ def test_an_against_the_market_activation_is_a_normal_card_and_watch_only(store,
     card = next(r for r in store.inbox.select(statuses=["PENDING_APPROVAL"], limit=50)
                 if r["payload"]["event_type"] == "ACTIVATED")
     out = desk_action.verdict({**take_card(), "payload": {**take_card()["payload"], **{
-        "detail": {**take_card()["payload"]["detail"], **card["payload"]["detail"]}}}}, "items", advisory=True)
+        "detail": {**take_card()["payload"]["detail"], **card["payload"]["detail"]}}}}, "items")
     assert out["desk_action"] == desk_action.WATCH
     assert out["watch_reason"].startswith("Against the market now: NIFTY broke its 5-min swing low")
     assert out["not_actionable"] == "Against the market now"
@@ -150,12 +150,12 @@ def _kei(**over) -> dict:
 
 def test_kei_at_1500_states_the_minutes_left_and_its_old_levels(ready):
     card = _kei()
-    assert desk_action.verdict(card, "items", advisory=True)["desk_action"] == desk_action.TAKE   # old: Ready to take
+    assert desk_action.verdict(card, "items")["desk_action"] == desk_action.TAKE   # old: Ready to take
     fact = card_readiness.annotate(card, {"events": []}, at2("15:00"), ready)
     assert fact["near_plan_exit"] == "15 min left before the 15:15 plan exit"   # T-3110: a line, no longer a step of the rule
     assert fact["levels"] == {"minutes": 142, "stale": True,
                               "text": "Levels are 142 min old (computed 12:24, limit 30 min)"}
-    out = desk_action.verdict({**card, card_readiness.NOW_KEY: fact}, "items", advisory=True)
+    out = desk_action.verdict({**card, card_readiness.NOW_KEY: fact}, "items")
     assert out["idea_lines"] == ["15 min left before the 15:15 plan exit"]
     assert out["levels_age"] == "Levels are 142 min old (computed 12:24, limit 30 min)"
     # T-3110 (a59c96507, owner 6 Nov 2026): this close to the plan exit never reads Ready; the alert still rings with the minutes
@@ -174,7 +174,7 @@ def test_a_six_percent_premium_run_greys_the_card():
     card["payload"]["price"] = 110.55
     card["liquidity"].update(bid=116.9, ask=117.2, ltp=117.0)
     card["risk_gate"] = {"verdict": "BLOCK", "reasons": [check["reason"]], "checks": [*card["risk_gate"]["checks"], check]}
-    out = desk_action.verdict(card, "items", advisory=True)
+    out = desk_action.verdict(card, "items")
     assert out["desk_action"] == desk_action.WATCH
     assert out["watch_reason"] == "Premium already ran: alert price 110.55, now 117.20 (+6.0%); chase limit 5%"
     assert out["not_actionable"] == "Premium already ran"
@@ -186,7 +186,7 @@ def test_target_hit_and_watch_cards_are_marked_non_actionable(ready):
     idea = {"events": [{"type": "ACTIVATED", "at": at2("12:02").isoformat()},
                        {"type": "TARGET_1_HIT", "at": at2("13:45").isoformat()}]}
     fact = card_readiness.annotate(card, idea, at2("13:52"), ready)
-    out = desk_action.verdict({**card, card_readiness.NOW_KEY: fact}, "items", advisory=True)
+    out = desk_action.verdict({**card, card_readiness.NOW_KEY: fact}, "items")
     assert out["desk_action"] == desk_action.WATCH                         # old: TAKE (price still above the entry)
     assert out["watch_reason"].startswith("Target 1 already hit at 13:45") and out["not_actionable"] == "Target already hit"
     watch = desk_action.verdict(take_card(payload={**take_card()["payload"], "event_type": "WATCHLIST"}), "watch")
@@ -195,7 +195,7 @@ def test_target_hit_and_watch_cards_are_marked_non_actionable(ready):
 
 def test_unreadable_readiness_rules_hold_every_entry_card():
     fact = card_readiness.annotate(take_card(), None, at2("10:00"), None)
-    out = desk_action.verdict({**take_card(), card_readiness.NOW_KEY: fact}, "items", advisory=True)
+    out = desk_action.verdict({**take_card(), card_readiness.NOW_KEY: fact}, "items")
     assert out["desk_action"] == desk_action.WATCH and out["not_actionable"] == "Not takeable"
 
 

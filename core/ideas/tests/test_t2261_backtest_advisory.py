@@ -3,11 +3,8 @@ backtest gate is ADVISORY. risk.yaml backtest_gate.mode ``advisory`` is the one 
 shown on every card, nothing is held, and the Desk's Ready-to-take rule (desk_action.py) never waits on it; every
 other check (risk gate, liquidity, entry triggered, entry window) still gates Ready.
 
-Fails on the old code: there was no advisory mode (INVALID_MODE), desk_action.verdict had no ``advisory`` argument and
-a card whose backtest loses money was always Watch only. Fixed values, SIMULATED cards; no Kite, no network, no orders."""
+D-013 (owner 12 Nov 2026): the Desk no longer reads the mode at all; each line also carries its chip (grade, n). Fixed values, SIMULATED cards; no Kite, no network, no orders."""
 from __future__ import annotations
-
-import copy
 
 import pytest
 
@@ -43,14 +40,8 @@ def _lanes(**lanes) -> dict:
 
 def test_the_committed_switch_is_advisory_and_holds_nothing():
     assert "advisory" in backtest_gate.MODES and "advisory" not in backtest_gate.HOLDING_MODES
-    assert backtest_gate.advisory_mode() is True and backtest_gate.enforce_mode() is False
+    assert backtest_gate.enforce_mode() is False
     assert backtest_gate.enforce_mode({"gate": {"mode": "advisory"}}) is False
-
-
-def test_advisory_fails_closed_to_the_blocking_rule_when_the_config_is_unreadable():
-    assert backtest_gate.advisory_mode({"gate": {}}) is False             # risk.yaml unreadable -> {} -> mode off
-    assert backtest_gate.advisory_mode({"gate": {"mode": "enforce"}}) is False
-    assert backtest_gate.advisory_mode({}) is False                       # no gate block at all
 
 
 def test_switching_to_advisory_keeps_the_nightly_cache_valid():
@@ -63,29 +54,26 @@ def test_switching_to_advisory_keeps_the_nightly_cache_valid():
 
 def test_a_losing_backtest_card_that_passes_every_other_check_is_ready_with_the_advisory_line():
     lanes = _lanes(items=[losing_card()])
-    takes = desk_action.stamp(lanes, {})          # advisory read from the committed risk.yaml (the one switch)
+    takes = desk_action.stamp(lanes, {})
     row = lanes["items"][0]
     assert takes == [row] and row["desk_action"] == "TAKE"
     assert row["backtest_advisory"] == {
         "text": "Backtest (managed exit): loses ₹186 / lot after costs (604 past trades, T1 58% vs 64% needed, "
-                "with double costs −₹410) — advisory, not a block", "tone": "warn"}
+                "with double costs −₹410) — advisory, not a block", "tone": "warn", "grade": "NO EDGE", "n": 604}
     assert "Backtest" not in row["why_take"] and "Risk checks pass" in row["why_take"]
-    # the same card under the old blocking rule (any other mode) stays Watch only
-    assert desk_action.verdict(losing_card(), "items", advisory=False) == {
-        "desk_action": "WATCH", "watch_reason": "Backtest loses: −₹186/lot after costs"}
 
 
 def test_a_positive_backtest_is_green_and_a_missing_figure_is_amber_never_a_block():
-    good = desk_action.verdict(take_card(), "items", advisory=True)
+    good = desk_action.verdict(take_card(), "items")
     assert good["desk_action"] == "TAKE"
     assert good["backtest_advisory"] == {"text": "Backtest (managed exit): makes +₹420 / lot after costs — advisory",
-                                         "tone": "good"}
-    none = desk_action.verdict(take_card(payload__backtest_gate={"verdict": "HOLD", "code": "NO_CACHE"}), "items",
-                               advisory=True)
+                                         "tone": "good", "grade": good["backtest_advisory"]["grade"], "n": None}
+    assert good["backtest_advisory"]["grade"] in ("PROVEN", "SMALL EDGE")
+    none = desk_action.verdict(take_card(payload__backtest_gate={"verdict": "HOLD", "code": "NO_CACHE"}), "items")
     assert none["desk_action"] == "TAKE"
     assert none["backtest_advisory"] == {"text": "Backtest not available: no backtest results on this machine yet "
                                                  "— advisory, not a block",   # T-2121
-                                         "tone": "warn"}
+                                         "tone": "warn", "grade": "NOT TESTED", "n": None}
 
 
 @pytest.mark.parametrize("over, lane, reason", [
@@ -100,7 +88,7 @@ def test_a_positive_backtest_is_green_and_a_missing_figure_is_amber_never_a_bloc
      "items", "Entry window closed: no new entry after 15:00"),
 ])
 def test_every_other_check_still_keeps_a_card_out_of_ready(over, lane, reason):
-    out = desk_action.verdict(losing_card(**over), lane, advisory=True)
+    out = desk_action.verdict(losing_card(**over), lane)
     assert out["desk_action"] == "WATCH" and out["watch_reason"] == reason
     assert out["backtest_advisory"]["tone"] == "warn"     # the verdict is still shown on the Watch only card
 
@@ -108,7 +96,7 @@ def test_every_other_check_still_keeps_a_card_out_of_ready(over, lane, reason):
 def test_a_card_held_before_the_switch_stays_watch_only_its_stored_status_is_history():
     card = losing_card(status="HELD_BACKTEST")
     card["payload"]["backtest_hold"] = {"code": "NEGATIVE_EXPECTANCY_AFTER_COSTS", "figures": {"expectancy": -186.0}}
-    assert desk_action.verdict(card, "held", advisory=True) == {
+    assert desk_action.verdict(card, "held") == {
         "desk_action": "WATCH", "watch_reason": "Backtest loses: −₹186/lot after costs"}
     assert card["status"] == "HELD_BACKTEST"
 
@@ -121,11 +109,7 @@ def test_stamping_never_moves_a_row_between_monitor_lanes_t1972():
                    watch=[take_card(event_id="ev-w")])
     before = {k: [r["event_id"] for r in v] for k, v in lanes.items()}
     statuses = {r["event_id"]: r["status"] for v in lanes.values() for r in v}
-    desk_action.stamp(lanes, {}, advisory=True)
+    desk_action.stamp(lanes, {})
     assert {k: [r["event_id"] for r in v] for k, v in lanes.items()} == before
     assert {r["event_id"]: r["status"] for v in lanes.values() for r in v} == statuses
     assert [r["desk_action"] for r in lanes["items"]] == ["TAKE", "TAKE"]
-    # a later stamp in another mode clears the advisory line (no stale field)
-    again = copy.deepcopy(lanes)
-    desk_action.stamp(again, {}, advisory=False)
-    assert all("backtest_advisory" not in r for v in again.values() for r in v)

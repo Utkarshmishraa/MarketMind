@@ -1108,7 +1108,11 @@ class IdeaStore:
                              "seconds": round((detected - event.at).total_seconds(), 1)})
                     # T-3110: a forward paper trial is stored and measured exactly as before (notify false, its reason in
                     # idea_notify_log) and also raises a labelled alert: information only, never approvable, never Ready
-                    trial = idea.family in paper_trials.FAMILIES and not test
+                    # D-013 (owner 12 Nov 2026): also the 44 EMA paper ideas (observe mode stores them silent with the
+                    # paper_trial reason; they used to raise nothing). A submit-mode engine idea stays a normal card.
+                    trial = not test and (idea.family in paper_trials.FAMILIES or (
+                        paper_trials.is_trial(idea.family)
+                        and (idea.silent_reasons.get("*") or {}).get("reason") == paper_trials.SILENT_REASON))
                     if not idea.notify or event.event_id in idea.silent_events:
                         why = idea.silent_reasons.get(event.event_id) or (
                             idea.silent_reasons.get("*") if not idea.notify else None) or {"reason": "unknown"}
@@ -1258,7 +1262,7 @@ class IdeaStore:
                         event.detail.setdefault(alert_confidence.DETAIL_KEY, {**said, "tier": alert_confidence.ALL_TIERS})
                     if trial:
                         lines.append(paper_trials.LABEL)
-                        payload["paper_trial"] = {"label": paper_trials.LABEL, "ticket": paper_trials.BY_FAMILY[idea.family].ticket}
+                        payload["paper_trial"] = {"label": paper_trials.LABEL, "ticket": paper_trials.silent_reason(idea.family)["ticket"]}
                     if not test and not trial and event.type in ENTRY_TYPES and idea.kind == "OPTION" and idea.stop is not None:   # owner 7 Nov: levels are the plan; on the alert, the card and the message
                         exit_line = exit_plan_line(list(idea.targets or ()), float(idea.stop), idea.exit_state.get(HOLD_UNTIL))
                         lines.append(exit_line)
@@ -2050,9 +2054,9 @@ class IdeaStore:
         try:
             settings = backtest_gate.load_settings()
         except Exception:
-            # T-889: an unreadable risk.yaml fails CLOSED (enforce_mode's last known mode, or enforce if never read):
-            # new entry events without an ELIGIBLE verdict are held, never released by a config read error
-            settings = backtest_gate.fallback_settings() if backtest_gate.enforce_mode() else None
+            # D-013 (owner 12 Nov 2026): an unreadable risk.yaml holds nothing for backtest reasons (was T-889's
+            # fail-closed hold); the risk gate fails closed on it on its own
+            settings = None
         if settings is None or not backtest_gate.enforce_mode(settings):
             return backtest_gate.Screen(False, verdicts)
         known, stored = self._stored_gate(ideas)

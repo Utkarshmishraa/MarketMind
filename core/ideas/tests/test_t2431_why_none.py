@@ -71,7 +71,7 @@ def lanes_of_the_day() -> dict:
 
 def test_counts_today_by_the_rule_step_in_plain_words():
     seen: list = []
-    takes = desk_action.stamp(lanes_of_the_day(), {}, advisory=True, seen=seen)
+    takes = desk_action.stamp(lanes_of_the_day(), {}, seen=seen)
     assert takes == []
     out = desk_action.why_none(seen, T0)
     # yesterday's held card, the index plan and the test card are no setups of today
@@ -89,7 +89,7 @@ def test_counts_today_by_the_rule_step_in_plain_words():
 def test_short_sides_are_judged_with_their_own_signs():
     """Segment-generic: a cash short above its stop is through the stop; a short at or below its entry is ready."""
     seen: list = []
-    desk_action.stamp({"items": [equity_short("S1", ltp=525.0), equity_short("S2", ltp=499.0)]}, {}, advisory=True,
+    desk_action.stamp({"items": [equity_short("S1", ltp=525.0), equity_short("S2", ltp=499.0)]}, {},
                       seen=seen)
     out = desk_action.why_none(seen, T0)
     assert out["text"] == "2 setups today: 1 ready to take, 1 already through the stop"
@@ -97,7 +97,7 @@ def test_short_sides_are_judged_with_their_own_signs():
 
 def test_no_setups_today_is_said_plainly():
     seen: list = []
-    desk_action.stamp({"held": [option("OLD", status="HELD_BACKTEST", event_at=YESTERDAY)]}, {}, advisory=True, seen=seen)
+    desk_action.stamp({"held": [option("OLD", status="HELD_BACKTEST", event_at=YESTERDAY)]}, {}, seen=seen)
     assert desk_action.why_none(seen, T0) == {"setups": 0, "ready": 0, "counts": [], "text": "No setups today yet.",
                                               "by_lane": {}}   # T-2951: no lane has a setup
     assert desk_action.why_none([], T0)["text"] == "No setups today yet."
@@ -107,11 +107,11 @@ def test_why_groups_do_not_change_the_row_verdict():
     """The group rides beside the one rule, never on the row: the stamped rows carry no new key."""
     seen: list = []
     lanes = lanes_of_the_day()
-    desk_action.stamp(lanes, {}, advisory=True, seen=seen)
+    desk_action.stamp(lanes, {}, seen=seen)
     for lane in lanes.values():
         for row in lane:
             assert "why_group" not in row and "watch_group" not in row
-    assert desk_action.verdict(option("V1"), "items", advisory=True)["desk_action"] == "TAKE"
+    assert desk_action.verdict(option("V1"), "items")["desk_action"] == "TAKE"
 
 
 class _NoStore:
