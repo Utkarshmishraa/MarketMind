@@ -9734,6 +9734,10 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/trades/api.py, class: OPERATIONS, names: ["_LOOP_SILENCE", "_PERSONAL_SILENCE_MIN"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: core/trades/pullback_read.py, class: OPERATIONS, names: ["OI_SAMPLE_SECONDS", "OI_SAMPLES_KEPT"],
+     reason: "T-3204: how often the pullback read samples the near-month future's open interest from the stream and how many samples it keeps (one session at one a minute); plumbing, no trading value"}
+  - {file: core/trades/pullback_read.py, name: OI_LOOKBACK_MINUTES, class: TRADING_VALUE, value: 30, status: UNCALIBRATED,
+     meaning: "T-3204: the pullback read states the future's open-interest and price change over this many minutes (a fact shown beside the read, never a gate or an order); the lead's starting value, no exchange source or replay behind it"}
   - {file: core/trades/pullback_replay.py, class: OPERATIONS, names: ["HISTORY_CANDLES"],
      reason: "Off-market measuring tool only: candles of history behind each line in the replay, long past what an EMA50 remembers of its seed; no trading value."}
   - {file: core/trades/live_ticks.py, class: OPERATIONS, names: ["RESTING_BACKOFF_S"],
