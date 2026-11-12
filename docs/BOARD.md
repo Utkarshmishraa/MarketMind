@@ -26,14 +26,14 @@ history. MIA's **Development** page reads this file.
 
 **IN REVIEW audit 13 Oct 2026:** 8 evidence-complete tickets moved to `docs/board-archive/2026-10.md`; 51 remain open for documented partial scope, required live/session checks, incomplete acceptance tests, or owner/reviewer decisions. Evidence and dispositions: `docs/reviews/2026-10/review-closure-2026-10-13.md`.
 <!-- status:start -->
-**Status at a glance** — generated 12 Nov 2026 17:55 IST (after `c831d9c9c`) by `python scripts/tasks.py`; do not edit by hand.
+**Status at a glance** — generated 12 Nov 2026 18:05 IST (after `97a104d24`) by `python scripts/tasks.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
-| Claude | 11 | 76 |  | 92 | 2061 |
+| Claude | 11 | 76 |  | 93 | 2061 |
 | Codex |  |  |  |  | 395 |
 | User |  |  |  |  | 11 |
-| **All (2656)** | **11** | **76** | **0** | **92** | **2467** |
+| **All (2657)** | **11** | **76** | **0** | **93** | **2467** |
 
 **In Progress:** T-1023 (Claude), T-3004 (Claude), T-3094 (Claude), T-3190 (Claude), T-3193 (Claude), T-3202 (Claude), T-3205 (Claude), T-3206 (Claude), T-3212 (Claude), T-3299 (Claude), T-3353 (Claude)
 
@@ -1988,6 +1988,7 @@ history. MIA's **Development** page reads this file.
 | T-3388 | P2 Research: sideways-day filter for intraday crossover families (EMA 9/20 30m/45m, DEMA 10/20 15m) and no new intraday entry late in the day | Claude | TODO | 12 Nov paper (sideways day): EMA 9/20 30m 0/3 (-4,974), 45m 0/1 (-5,319), DEMA breakdown 0/2 (-4,471, one entry 15:00 time-exited with 607 charges); verified alerts in sideways regime 0/3 (-10,032 base). Replay-test a trend/range filter and an entry cutoff on the full history; one day is not evidence (owner: improve, never switch off). Test: `replay study, pre-registered`. |
 | T-3389 | P2 Research: 44 EMA pullback intraday trail too tight in chop (12 Nov: 2 of 10 won, 5 trailing stops, -9,411) | Claude | TODO | Replay-test a wider / ATR-based trail for INTRADAY_44EMA_PULLBACK on range days vs trend days; pre-register first. Test: `replay study`. |
 | T-3390 | P2 Paper ledger: BREAKOUT and PULLBACK rows close at target with no rupee result (13 closed, 56 open unpriced on 12 Nov) | Claude | TODO | paper-today 12 Nov: BREAKOUT 9 TARGET_HIT, PULLBACK 4 TARGET_HIT, net 0, priced 0; 56 open rows no_price. Every paper row must carry a priced result or a reason. Test: `pytest paper ledger`. |
+| T-3391 | P1 Two Kite accounts by role: mother's account is the main book (Trades, Room today, Desk position alerts), the owner's is tracked; data on either key alone; overflow and bulk reads spill to the other key | Claude | TODO | Owner 12 Nov 18:30. Builds on T-3311/T-3312/T-3313 (per-account sessions, budgets, accounts route). Add: kite_limits.yaml account role (book / tracked) apart from the id (primary keeps the owner's history rows); the whole app runs on whichever key is logged in (market data, stream, history) with the other's share labelled missing; when one key's budget is full or Kite answers 429, a read moves to the other key (never both at once for one contract); bulk lane (backfill, backtest fetch, archive) prefers the tracked key; Trades shows the book account first, the tracked one labelled, no mixed totals. Tests per path; live check with two logins. No orders ever on either account. Test: `pytest kite_limiter, kite_session, broker accounts, trades accounts`. |
 | T-2479 | P2 · [perf] read today over budget | Claude | DONE | Auto-created by the host watchdog's dev perf capture: data read today 4067.0 ms against its budget 500.0 ms (in-app timing, over budget for 16 min, 30 Oct 22:26 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Recovered: within budget for 24 h (last over budget 31 Oct 03:00 IST); not closed automatically, the lead closes after a live check. Live 1 Nov ~11:00 IST, off-market (10 curl reads 20 s apart + 24 h slow list with start-up reads excluded): live 8-33 ms (median 12); within budget. The old over-budget readings were the 30 Oct browser stall behind /api/shell/stream and start-up windows. Session-time regressions are caught by the slow list. |
 | T-2480 | P2 · [perf] read watchlist over budget | Claude | DONE; not on the live weighted slow list, 24 h window read 7 Nov 03:08 IST covering the 6 Nov session | Auto-created by the host watchdog's dev perf capture: data read watchlist 3358 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 30 Oct 22:28 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Still over budget 31 Oct 01:29 IST: 3312 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). Still over budget 31 Oct 17:36 IST: 700 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). 1 Nov: live 9-18 ms; rare 900 ms spikes, cause not proven (positions read from trades or the instrument list); check in session. Recovered: within budget for 24 h (last over budget 31 Oct 17:36 IST); not closed automatically, the lead closes after a live check. Over budget again 04 Nov 12:58 IST: 780 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). Recovered: within budget for 24 h (last over budget 04 Nov 12:58 IST); not closed automatically, the lead closes after a live check. 5 Nov: merged duplicates T-2743 (desk watch read); fixes today: rows_at_once, kept answers, market-data chain/quote fixes; check the in-session p95 on 6 Nov |
 | T-2481 | P2 · [perf] read status over budget | Claude | DONE | Auto-created by the host watchdog's dev perf capture: data read status 3483 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 30 Oct 22:28 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Recovered: within budget for 24 h (last over budget 30 Oct 23:59 IST); not closed automatically, the lead closes after a live check. Live 1 Nov ~11:00 IST, off-market (10 curl reads 20 s apart + 24 h slow list with start-up reads excluded): live 19-28 ms; within budget. The old over-budget readings were the 30 Oct browser stall behind /api/shell/stream and start-up windows. Session-time regressions are caught by the slow list. |
@@ -4782,6 +4783,7 @@ Generated from the task database by `python scripts/tasks.py`; do not edit by ha
 | T-3388 | 2026-11-12 |  |  |  |
 | T-3389 | 2026-11-12 |  |  |  |
 | T-3390 | 2026-11-12 |  |  |  |
+| T-3391 | 2026-11-12 |  |  |  |
 | T-2479 | 2026-10-30 |  |  | 2026-11-01 |
 | T-2480 | 2026-10-30 |  |  | 2026-11-07 |
 | T-2481 | 2026-10-30 |  |  | 2026-11-01 |
