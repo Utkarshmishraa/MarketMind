@@ -305,6 +305,24 @@ def today_figures(side: str | None, status: str | None, realised: float | None, 
                round(unreal + sign * (open_cost - close * (qty - closed)), 2), PNL_TODAY_CARRY_BASIS)
 
 
+PNL_TODAY_EARLIER_SESSION_BASIS = "TODAY_LEG_FIGURES_OF_AN_EARLIER_SESSION_V1"
+
+
+def earlier_session_today(status: str | None, figures_session: str, session: str) -> dict:
+    """T-3178 (live 7 Nov after Kite's book reset: the rows' pnl_today still held Friday's money): the leg's stored
+    figures belong to ``figures_session`` (its last fills read), an earlier session than the one being valued
+    (``session``, the broker day of the book). Nothing was booked in ``session`` yet: realised 0. A closed leg is 0 for
+    the day; an open leg's move in ``session`` needs that session's previous close, which only a read of it gives, so
+    it is unknown with the reason (never the earlier session's figure, never a guess)."""
+    if status == "CLOSED":
+        return {"realised_today": 0.0, "unrealised_today": 0.0, "pnl_today": 0.0,
+                "pnl_today_basis": PNL_TODAY_EARLIER_SESSION_BASIS, "pnl_today_reason": None}
+    return {"realised_today": 0.0, "unrealised_today": None, "pnl_today": None,
+            "pnl_today_basis": PNL_TODAY_EARLIER_SESSION_BASIS,
+            "pnl_today_reason": f"no positions read of the {session} session has valued this leg yet (its figures are "
+                                f"the {figures_session} session's): today's move starts at that read"}
+
+
 def carry_costs(carry_day: dict, closed: int) -> tuple[float, float]:
     """T-2810: the entry cost of the carried units closed today and of those still open. FIFO closes the oldest
     carried lot first, so with the carried quantity's own entry lots (``carry_day['lots']``, T-2809) the closed units
