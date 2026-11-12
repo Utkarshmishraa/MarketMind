@@ -46,6 +46,8 @@ export const QUERY_KEYS = {
   portfolioKiteHoldings: ['portfolio-kite-holdings'] as const,
   portfolioAtOpen: ['portfolio-at-open'] as const,   // T-2959: the holdings at the GIFT NIFTY implied open (trades)
   portfolioLivePrices: (symbols: readonly string[]) => ['portfolio-live-prices', symbols] as const,
+  // T-3410: every registered Kite account's login (the header's one Kite chip; never a key or token)
+  kiteAccounts: ['broker', '/api/broker/kite/accounts'] as const,
 } as const;
 
 /** What a page's view reads from one query: the last good data (kept through a failed refresh), the failure in words,

@@ -17,7 +17,9 @@
    "items": [
     {
      "id": "SHELL-01",
-     "sel": "data-testid=shell-brand"
+     "sel": "data-testid=shell-brand",
+     "absent": true,
+     "retired": "T-3410 (owner 12 Nov 2026: remove more from the header): the app's name is the browser tab's title, not a header item"
     },
     {
      "id": "SHELL-02",
@@ -218,7 +220,7 @@
     },
     {
      "id": "DASH-25",
-     "sel": "[data-testid=\"status-chips\"] [data-testid=\"market-open-risk\"]"
+     "sel": "[data-testid=\"status-chips\"] [data-control=\"status-why\"]"
     },
     {
      "id": "DASH-30",
@@ -340,7 +342,7 @@
     },
     {
      "id": "DESK-11",
-     "sel": "[data-testid=\"status-chips\"] [data-testid=\"market-open-risk\"]"
+     "sel": "[data-testid=\"status-chips\"] [data-control=\"status-why\"]"
     },
     {
      "id": "DESK-15",

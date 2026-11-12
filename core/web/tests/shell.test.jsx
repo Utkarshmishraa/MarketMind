@@ -98,7 +98,7 @@ describe('the one app shell (T-1198; T-1399 one layout: header + right rail, no 
     expect(html).not.toContain('<header class="topbar"');
   });
 
-  it('renders MarketMind, one header line, the rail (Market panel + Alert box), no footer, skip link first', () => {
+  it('renders one header line, the rail (Market panel + Alert box), no footer, skip link first', () => {
     const html = renderShell({pathname: '/backtesting', local: true});
     expect(html).toContain('data-testid="shell-header"');
     expect(html).toContain('data-testid="market-panel"');
@@ -116,7 +116,8 @@ describe('the one app shell (T-1198; T-1399 one layout: header + right rail, no 
     const header = html.slice(html.indexOf('<header'), html.indexOf('</header>'));
     expect(header).toMatch(/data-chip="phase"/);
     expect(header).not.toMatch(/data-chip="(ws|mode|system|alerts)"/);
-    expect(header).toContain('>MarketMind</b>');
+    // T-3410 (owner 12 Nov 2026: remove more from the header): the app's name is the browser tab's title, not a header item
+    expect(header).not.toContain('>MarketMind<');
   });
 });
 
@@ -340,8 +341,8 @@ describe('T-1399 Market & status panel model (one place for session, Kite, data,
     expect(openRiskView(null, {loading: true}).text).toBe('Open risk …');
     expect(openRiskView(null).text).toBe('Open risk not known');
     expect(openRiskView({open_risk: 16394, realised_net: -42264, legs: [{}]}).text).not.toMatch(/42,264|P&L|realised/);
-    const html = renderShell({pathname: '/dashboard'}, 'x');
-    expect(html).toContain('href="/personal-trades?sort=risk"');
+    // T-3410: the link to Trades riskiest first is in the header's Status details (tests/t2507-header-strip.test.jsx)
+    expect(openRiskView({open_risk: 16394, legs: [{}]}).href).toBe('/personal-trades?sort=risk');
   });
 
   it('indices: four indices + India VIX with change cue and age; stale, closed and unreadable are said in words', () => {

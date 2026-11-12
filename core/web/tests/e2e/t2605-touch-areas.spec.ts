@@ -42,7 +42,8 @@ test.describe('T-2605 44 px touch areas on a phone (coarse pointer, 384x800)', (
     await mockShell(page, {alerts: {...ALERTS_VIEW, alerts: [], alerts_derived: [], active: [], queue: {items: []}}});
     await page.goto('/news');
     // owner 4 Nov 2026: the status chips are in the header (StatusChips); on a touch phone each link chip is a full tap tall
-    const ready = page.getByTestId('status-chips').locator('[data-chip="ready"]');
+    // T-3410: Ready moved into the Status details; the row's tap targets are the Kite chip and the Status button
+    const ready = page.getByTestId('status-chips').locator('[data-control="status-why"]');
     await expect(ready).toBeVisible({timeout: 30_000});
     const strip = await hitAreas(page, '[data-testid="status-chips"] :is(a[href], button, [role="button"])');
     expect(strip.length, 'strip controls measured').toBeGreaterThanOrEqual(2);

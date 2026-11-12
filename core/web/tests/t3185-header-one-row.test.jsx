@@ -15,7 +15,7 @@ import {LAYOUT} from '../lib/ui-layout.js';
 vi.mock('next/link', () => ({default: ({href, prefetch: _prefetch, children, ...rest}) => <a href={href} {...rest}>{children}</a>}));
 
 const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
-const shortOf = (over) => chipShortWords({session: {text: 'CLOSED'}, kite: {text: 'Dev PC', short: 'Dev PC'}, data: {text: '', tone: 'ok'}, ready: {word: 'Ready'}, risk: {text: ''}, ...over});
+const shortOf = (over) => chipShortWords({session: {text: 'CLOSED'}, kite: {text: 'Dev PC', short: 'Dev PC'}, ...over});
 
 describe('T-3185 the words a chip keeps in the one row', () => {
   it('session: the time left in session, otherwise the phase', () => {
@@ -23,29 +23,15 @@ describe('T-3185 the words a chip keeps in the one row', () => {
     expect(shortOf({session: {text: 'CLOSED · opens in 14 h'}}).phase).toBe('CLOSED');
     expect(shortOf({session: {text: 'PRE-OPEN · opens in 9 min'}}).phase).toBe('PRE-OPEN');
   });
-  it('data: the prices part while quiet, the part in trouble otherwise', () => {
-    expect(shortOf({data: {text: 'Prices closed · capture resting', tone: 'info'}}).data).toBe('Prices closed');
-    expect(shortOf({data: {text: 'Prices 2 s · capture OK', tone: 'ok'}}).data).toBe('Prices 2 s');
-    expect(shortOf({data: {text: 'Prices closed · capture down', tone: 'act'}}).data).toBe('capture down');
+  it('Kite: the accounts\' marks without the time (T-3410); one account keeps its short reading', () => {
+    expect(shortOf({kite: {text: 'Kite A ✓ B ✓ until 06:00', short: 'Kite A✓ B✓'}}).kite).toBe('Kite A✓ B✓');
+    expect(shortOf({kite: {text: 'Kite OK until 06:00', short: 'Kite OK'}}).kite).toBe('Kite OK');
+    // T-3410: Data, Ready and Open risk left the row for the Status popover, so they have no short words
+    expect(Object.keys(shortOf({}))).toEqual(['phase', 'kite']);
   });
-  it('ready: what to watch or how many to fix; risk: the count and the money', () => {
-    expect(shortOf({ready: {word: 'Ready · 1 to watch'}}).ready).toBe('1 to watch');
-    expect(shortOf({ready: {word: '2 to fix: Kite +1'}}).ready).toBe('2 to fix');
-    expect(shortOf({ready: {word: 'Ready'}}).ready).toBe('Ready');
-    expect(shortOf({ready: {state: 'pending', word: 'Checking…'}}).ready).toBe('…');
-    expect(shortOf({risk: {text: '8 open · ₹34,673 at stops'}}).risk).toBe('8 open · ₹34,673');
-    expect(shortOf({risk: {text: 'No open trades'}}).risk).toBe('No open trades');
-  });
-  it('a chip that cannot answer says so in its short words too', () => {
-    expect(shortOf({data: {text: 'Data: not known', tone: 'act'}}).data).toBe('Data unknown');
-    expect(shortOf({data: {text: 'Data: not checked', tone: 'act'}}).data).toBe('Data unchecked');
-    expect(shortOf({ready: {state: 'unknown', word: 'Ready: not known'}}).ready).toBe('Ready ?');
-    expect(shortOf({risk: {text: 'Open risk not known'}}).risk).toBe('Risk ?');
-    expect(shortOf({risk: {text: '3 open · risk not known'}}).risk).toBe('3 open · risk ?');
-  });
-  it('every chip keeps its full words in the page and its title, with the short words beside them', () => {
+  it('every chip in the row keeps its full words in the page and its title, with the short words beside them', () => {
     const html = renderToStaticMarkup(<StatusChips status={{}} now={NaN} risk={null} />);
-    for (const chip of ['phase', 'kite', 'data', 'ready', 'risk']) {
+    for (const chip of ['phase', 'kite']) {
       const tag = new RegExp(`<[^>]*data-chip="${chip}"[^>]*>`).exec(html)?.[0] || '';
       expect(tag, chip).toMatch(/data-short="[^"]+"/);
       expect(tag, chip).toMatch(/data-short-rank="[12]"/);
@@ -74,23 +60,24 @@ describe('T-3185 the one config holds the widths', () => {
     expect(css).toContain(`${between(few.shortMost, tight.shortMost)} { .bar[data-fit='tight'] [data-short-rank='1']`);
     expect(css).toContain(`${between(oneRowFrom, few.shortAll)} { .bar [data-short-rank='2']`);
     expect(css).toContain(`${between(few.shortAll, tight.shortAll)} { .bar[data-fit='tight'] [data-short-rank='2']`);
-    expect(css).toContain(`${between(oneRowFrom, few.navWords)} { .bar:not([data-fit='tight']) .link > svg`);
+    expect(css).toContain(`${between(few.navIcons, few.navWords)} { .bar:not([data-fit='tight']) .link > svg`);
+    expect(css).toContain(`${between(oneRowFrom, few.navIcons)} { .bar:not([data-fit='tight']) .link:not([aria-current='page']) > span`);
     expect(css).toContain(`${between(tight.navIcons, tight.navWords)} { .bar[data-fit='tight'] .link > svg`);
     expect(css).toContain(`${between(oneRowFrom, tight.navIcons)} { .bar[data-fit='tight'] .link:not([aria-current='page']) > span`);
-    expect(css).toContain(`${between(oneRowFrom, few.noBrand)} { .bar .brand`);
-    expect(css).toContain(`${between(few.noBrand, tight.noBrand)} { .bar[data-fit='tight'] .brand`);
+    expect(css).toContain(`@media (max-width: ${oneRowFrom - 1}px) {`);   // below it: the two-row layout
+    expect(css).not.toMatch(/\.brand\b/);   // T-3410: the app's name is the browser tab's title, not a header item
   });
   it('the short room covers the usual short words, so an answer arriving moves nothing in the row', () => {
-    const usual = {phaseShort: '3 h 19 min left', kiteShort: 'Kite unsure', dataShort: 'Prices closed', readyShort: '1 to watch', riskShort: '3 open · ₹16,394'};
+    const usual = {phaseShort: '3 h 19 min left', kiteShort: 'Kite A✓ B✓'};
     for (const [key, words] of Object.entries(usual)) expect(LAYOUT.header.chipCh[key], key).toBeGreaterThanOrEqual(Math.ceil(words.length * 0.8));
   });
   it('the short chips reserve their own room in the generated tokens', () => {
     const tokens = read('../app/ui-tokens.css');
-    for (const chip of ['phase', 'kite', 'data', 'ready', 'risk']) {
+    for (const chip of ['phase', 'kite']) {
       const key = `${chip}Short`;
       expect(LAYOUT.header.chipCh[key], key).toBeGreaterThan(0);
       expect(tokens).toContain(`--chip-${key}-w: ${LAYOUT.header.chipCh[key]}ch;`);
-      expect(css).toContain(`.chip[data-chip='${chip}'] { --short-w: var(--chip-${key}-w); }`);
+      expect(css).toContain(`.chip[data-chip='${chip}'] { min-width: var(--chip-${chip}-w); --short-w: var(--chip-${key}-w); }`);
     }
   });
 });

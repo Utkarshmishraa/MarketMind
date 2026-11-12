@@ -65,14 +65,16 @@ describe('T-2574 the page tabs fit the header; the rest are in a More menu', () 
 });
 
 describe('T-2575 the Kite login line fits its chip (owner 4 Nov 2026: in the header chips)', () => {
-  it('logged out: a short line that links to System › Kite and accounts, the full words in its name and title', () => {
+  // T-3410 (owner 12 Nov 2026: Kite information once): the one Kite chip says it in short words, the full words are its
+  // title and name; its popover holds the Log in link (tests/t3410-header-once.test.jsx opens it)
+  it('logged out: the one Kite chip says so in short words, the full words in its name and title, no second item', () => {
     const status = {operations: {header: {readiness: servedReadiness({kite: {state: 'expired', level: 'act', words: 'Kite login needed: the token has expired'}})}}};
     const html = renderToStaticMarkup(<StatusChips status={status} now={NOW} risk={null} />);
-    const warn = html.match(/<span[^>]*data-testid="kite-warn"[^>]*>(.*?)<\/span>/);
-    expect(warn).not.toBeNull();
-    expect(warn[0]).toContain('title="Kite logged out: prices stop updating. Log in on System › Kite and accounts (the live PC only)."');
-    expect(warn[1]).toMatch(/^<a[^>]*href="\/system\?view=kite"[^>]*>Log in to Kite ›<\/a>$/);
-    expect(warn[1]).toContain('aria-label="Log in to Kite: System › Kite and accounts"');
+    const chip = html.match(/<button[^>]*data-chip="kite"[^>]*>(.*?)<\/button>/);
+    expect(chip?.[1]).toBe('Kite logged out');
+    expect(chip[0]).toContain('title="Kite login needed: the token has expired: log in on the live PC"');
+    expect(chip[0]).toContain('aria-controls="kite-accounts"');
+    expect(html).not.toContain('data-testid="kite-warn"');   // the Log in link is inside the closed popover
   });
 });
 
