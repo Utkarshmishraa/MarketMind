@@ -68,7 +68,7 @@ flowchart LR
   container. The folder holds deploy records, smoke results and test logs only, no secret.
 - **Research registry** (MVP 028, 12 Nov): ideas mounts the host's `local-data/research/registry` read-only at
   `/opt/mia/research-registry` (`MARKETMIND_RESEARCH_REGISTRY_DIR`, set and created by Run-Docker; store
-  `research-registry`, owner jobs) and reads it through `MM_RESEARCH_REGISTRY`: System › Strategies shows its strategies
+  `research-registry`, owner jobs) and reads it through `MM_RESEARCH_REGISTRY`: System › Setup shows its strategies
   and experiments, labelled post-initial-tuning. Write-once JSON entries the research tools write; no secret.
 - **One single-flight rule** (T-1967 / T-2396, 30 Oct): `core/single_flight.py` (shared, owners.yaml) is the one helper for
   "join a fetch already in flight that covers my misses, else start exactly one": market-data's contract-quote fetches
@@ -493,7 +493,7 @@ inventory test):
 
 | Surface | Pages / route modules | HTTP handlers | Domain owner |
 | --- | ---: | ---: | --- |
-| Web Next.js pages | 15 | — | web client views |
+| Web Next.js pages | 16 | — | web client views |
 | Web Next.js API | 0 pages | 12 across 9 route modules | same-origin controllers |
 | Server FastAPI | — | 117 declarations | Server |
 | Orchestrator FastAPI | — | 171 declarations | Orchestrator |
