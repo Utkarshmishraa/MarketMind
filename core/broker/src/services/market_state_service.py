@@ -211,11 +211,10 @@ def get_market_state(now: datetime | None = None) -> dict[str, Any]:
 
 
 def kite_credentials_available() -> bool:
-    """True if Kite API key + access token are configured (not whether the token is still valid)."""
-    from src.services.kite_auth_service import _read_env
-    api_key = _read_env("ZERODHA_API_KEY")
-    access_token = _read_env("ZERODHA_ACCESS_TOKEN")
-    return bool(api_key and access_token)
+    """True if a Kite API key + access token are configured for any registered account (T-3391: the app runs on
+    whichever key is logged in); not whether the token is still valid."""
+    from src.services.kite_auth_service import any_account_logged_in
+    return any_account_logged_in()
 
 
 def resolve_data_mode() -> dict[str, Any]:

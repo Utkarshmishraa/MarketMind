@@ -417,6 +417,20 @@ def account_of_key(key: str) -> str:
     return parts[0] if len(parts) == 4 else PRIMARY_ACCOUNT
 
 
+def tracked_tag(key: str | None) -> dict | None:
+    """T-3391 (owner 12 Nov 2026): the label of a TRACKED account's leg (registry id, label, role; never a key or
+    token), None for a leg of the main book or on a one-account machine (nothing is labelled then, as before). An
+    account no longer registered reads as tracked: it is never part of the book."""
+    from shared.contracts.kite_session import ACCOUNTS, BOOK, TRACKED
+    if len(ACCOUNTS) < 2:
+        return None
+    account = account_of_key(key or "")
+    row = next((a for a in ACCOUNTS if a.id == account), None)
+    if row is not None and row.role == BOOK:
+        return None
+    return {"id": account, "label": row.label if row else account, "role": TRACKED}
+
+
 def stable_id(key: str, opened_day: str) -> str:
     return sha256(f"{SOURCE}|{key}|{opened_day}".encode()).hexdigest()[:12]
 

@@ -3,7 +3,7 @@
 * the primary key swapped to another Zerodha login: the old login's open legs are never closed, updated or mixed by the
   new login's reads (they wait for their own login), and the new login's legs are tracked;
 * a second account: its rows and fills build its own legs (the same contract in both accounts is two legs), a failed
-  read of it never closes its legs, and the day net is per account plus a clearly labelled total (never double counted).
+  read of it never closes its legs, and (T-3391) the day net is the book account's alone, the tracked one's beside it.
 Mocked server, fixed clock; no Kite."""
 from __future__ import annotations
 
@@ -13,13 +13,13 @@ import httpx
 import pytest
 
 from shared.contracts import kite_session
-from trades import fills_basis, personal_views, view_parts
+from trades import fills_basis, view_parts
 from trades.personal_config import position_key
 from trades.personal_trades import IST, PersonalConfig, PersonalTracker
 from trades.storage import TradeRepository
 from trades.tests.test_personal_trades import Upstream, run
 
-TWO = (kite_session.KiteAccount("primary", "Account A"), kite_session.KiteAccount("second", "Account B"))
+TWO = (kite_session.KiteAccount("primary", "Account A", "book"), kite_session.KiteAccount("second", "Account B", "tracked"))
 DAY = datetime(2026, 11, 12, tzinfo=IST)
 
 
@@ -70,7 +70,6 @@ def tracker(tmp_path):
 @pytest.fixture
 def two(monkeypatch):
     monkeypatch.setattr(kite_session, "ACCOUNTS", TWO)
-    monkeypatch.setattr(personal_views, "ACCOUNTS", TWO)
 
 
 def poll(tracker, upstream, when):
@@ -100,25 +99,23 @@ def test_t3313_one_account_reads_only_the_primary_book(tracker):
     assert "kite_accounts" not in tracker.state
 
 
-def test_t3313_the_same_contract_in_two_accounts_is_two_legs_and_the_day_adds_up(tracker, two):
+def test_t3313_the_same_contract_in_two_accounts_is_two_legs_and_never_mixed(tracker, two):
     tracker, upstream = tracker
     upstream.books = {"primary": [row(qty=750, avg=800.0, ltp=810.0)], "second": [row(qty=1500, avg=790.0, ltp=810.0)]}
     poll(tracker, upstream, at(10, 0))
     poll(tracker, upstream, at(10, 1))   # read twice: still two legs, never counted twice
     body = tracker.positions(at(10, 1, 5), "open")
-    legs = {i["account"]["id"] + "|" + i["tradingsymbol"]: i for i in body["items"]}
+    legs = {(i.get("account") or {}).get("id", "primary") + "|" + i["tradingsymbol"]: i for i in body["items"]}
     assert set(legs) == {"primary|SBIN26NOVFUT", "second|SBIN26NOVFUT"}
-    assert legs["second|SBIN26NOVFUT"]["account"] == {"id": "second", "label": "Account B"}
-    assert legs["primary|SBIN26NOVFUT"]["account"] == {"id": "primary", "label": "Account A"}
+    # T-3391: only the tracked account's leg is labelled; the book's is the plain row, listed first
+    assert legs["second|SBIN26NOVFUT"]["account"] == {"id": "second", "label": "Account B", "role": "tracked"}
+    assert "account" not in legs["primary|SBIN26NOVFUT"] and "account" not in body["items"][0]
     assert abs(legs["second|SBIN26NOVFUT"]["quantity"]) == 1500     # its own quantity, never mixed
     net = body["day"]["day_net"]
-    rows = {a["account"]: a for a in net["accounts"]}
-    assert net["scope"] == "ALL_ACCOUNTS" and net["scope_label"] == "All accounts (Account A + Account B)"
-    if net["value"] is not None:
-        assert round(rows["primary"]["value"] + rows["second"]["value"], 2) == net["value"]
+    assert net["scope"] == "BOOK" and net["scope_label"] == "Account A"
+    assert [a["account"] for a in net["tracked"]] == ["second"]
     totals = view_parts.totals(body, [])["today"]
-    assert totals["scope"].startswith("All accounts") and [a["label"] for a in totals["accounts"]] == ["Account A",
-                                                                                                        "Account B"]
+    assert totals["scope"] == "Account A" and [a["label"] for a in totals["tracked"]] == ["Account B"]
 
 
 def test_t3313_a_failed_read_of_the_second_account_never_closes_its_legs(tracker, two):

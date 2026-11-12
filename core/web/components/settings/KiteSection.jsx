@@ -168,9 +168,10 @@ export function KiteConnection({state, status, redirect, onChanged, initialDiag 
   );
 }
 
-/** T-3313 (owner 12 Nov 2026): a further Kite account, tracked for its own trades and positions only (market data and
- *  the stream stay on the main account). Its own app's key and secret, its own login (the id rides back to the callback)
- *  and its own disconnect; nothing here touches the main account's session. Shown only when it is registered. */
+/** T-3313 (owner 12 Nov 2026): a further Kite account: its own app's key and secret, its own login (the id rides back
+ *  to the callback) and its own disconnect; nothing here touches the first account's session. Shown only when it is
+ *  registered. T-3391: its role (row.role) says whether it is the main book or tracked; market data and the stream run
+ *  on whichever key is logged in, so its login also adds its own Kite request budget. */
 export function FurtherKiteAccount({row, onChanged, dev = false}) {
   const [form, setForm] = useState({apiKey: '', apiSecret: ''});
   const [busy, setBusy] = useState('');
@@ -200,7 +201,9 @@ export function FurtherKiteAccount({row, onChanged, dev = false}) {
   };
   return (
     <div className={styles.stack} data-testid="kite-further-account" data-account={id}>
-      <p className={styles.mu}>{row.label}: {row.connected ? 'logged in · its trades and positions are tracked'
+      <p className={styles.mu}>{row.label}{row.role === 'book' ? ' (main book)' : ''}: {row.connected
+        ? (row.role === 'book' ? 'logged in · its trades are the main book; market data can run on its key'
+          : 'logged in · its trades and positions are tracked')
         : row.setUp === false ? 'not set up on this machine yet (deploy with it registered)' : 'not logged in today'}</p>
       <form onSubmit={save} className={styles.stack} autoComplete="off">
         <div className={styles.fields}>

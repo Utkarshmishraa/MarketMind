@@ -24,7 +24,7 @@ from typing import Callable, Dict, List, Optional, Protocol, Sequence, Set, Tupl
 import shared.session
 from shared.contracts import evening_stream_list
 from shared.contracts.kite_names import INDEX_SPOT_NAMES, index_spot_name
-from shared.contracts.kite_session import read_session_credentials
+from shared.contracts.kite_session import active_session_credentials
 from shared.contracts.minute_universe import master_fno_underlyings
 import shared.data_dirs   # T-2519: the one list of the data folders
 
@@ -412,12 +412,14 @@ _QUIET_CLOSE = _OwnCloseFilter()
 class KiteTickerAdapter:
     """Real port over ``kiteconnect.KiteTicker`` (Twisted, threaded). One instance = one connection.
     Credentials are re-read on every ``start`` so a fresh the server login is picked up; they are never logged.
+    T-3391: the default reader is the key that runs the app now (the book's key, else a tracked one that is logged in),
+    so the stream runs on whichever single key is logged in.
     T-2669: the library's own reconnect is OFF (``reconnect=False``, pykiteconnect KiteTicker parameter "reconnect:
     Enable/disable auto reconnect", https://kite.trade/docs/pykiteconnect/v4/, retrieved 2 Nov 2026). With it on, its
     retries were capped at 5 s and hammered Kite with 19 handshakes in 2 minutes (2 Nov 11:03-11:05 IST); a closed
     connection is now reported once and the Collector reconnects with its jittered, capped back-off."""
 
-    def __init__(self, credentials: Callable[[], Tuple[Optional[str], Optional[str]]] = read_session_credentials,
+    def __init__(self, credentials: Callable[[], Tuple[Optional[str], Optional[str]]] = active_session_credentials,
                  mode: str = "full", ticker_factory: Optional[Callable[..., object]] = None):
         self._credentials = credentials
         self._mode = mode
@@ -722,7 +724,7 @@ class Collector:
 
     def __init__(self, cfg, port: TickerPort, spool: SpoolWriter, universe: Universe,
                  clock: Callable[[], float] = time.time, *,
-                 credentials: Callable[[], Tuple[Optional[str], Optional[str]]] = read_session_credentials,
+                 credentials: Callable[[], Tuple[Optional[str], Optional[str]]] = active_session_credentials,
                  sleep: Callable[[float], "asyncio.Future"] = asyncio.sleep,
                  on_gap: Optional[Callable[[GapEvent], None]] = None,
                  in_session: Callable[[float], bool] = market_open,

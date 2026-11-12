@@ -33,13 +33,14 @@ export function totalsKpis(part, {loading = false, builtAt = null} = {}) {
   }
   const {today = {}, week = {}} = part;
   const closed = today.is_today === false;
-  // T-3313: with more than one Kite account the headline is their total, said so, and each account has its own tile
-  const accounts = Array.isArray(today.accounts) ? today.accounts : [];
-  const scope = accounts.length ? ` · ${today.scope || 'All accounts'}` : '';
+  // T-3391 (owner 12 Nov 2026): with a tracked Kite account the headline tiles are the main book's alone, named, and
+  // each tracked account has its own tile, labelled tracked; nothing adds the two (no mixed totals)
+  const tracked = Array.isArray(today.tracked) ? today.tracked : [];
+  const scope = tracked.length && today.scope ? ` · ${today.scope}` : '';
   return [
     tile('today', (closed ? `Net · ${today.label}` : 'Net today') + scope, today.net, {change: tradesWords(today), stale: today.word === 'stale', closed,
       reason: isNum(today.net) ? undefined : today.help || 'Not known yet.'}),
-    ...accounts.map((a, i) => tile(`today-account-${i}`, `Net today · ${a.label}`, a.net, {help: TRADES_KPI_HELP.today, closed,
+    ...tracked.map((a, i) => tile(`today-tracked-${i}`, `Net today · ${a.label} (tracked)`, a.net, {help: TRADES_KPI_HELP.today, closed,
       stale: a.word === 'stale', reason: isNum(a.net) ? undefined : 'Not known yet.'})),
     tile('open', `Open P&L${scope}`, today.open, {closed, reason: isNum(today.open) ? undefined : 'A position has no price yet.'}),
     tile('week', `Net this week${scope}`, week.net, {change: tradesWords(week), closed, reason: isNum(week.net) ? undefined : week.help || 'Not known yet.'}),

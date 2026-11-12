@@ -47,27 +47,45 @@ ACCOUNTS_FILE = Path(__file__).resolve().parents[2] / "config" / "kite_limits.ya
 _ACCOUNT_ID = re.compile(r"^[a-z][a-z0-9_]{0,15}$")
 
 
+# T-3391 (owner 12 Nov 2026 18:30): an account's ROLE is apart from its id. ``book``: the main book (Trades, Room today,
+# the Desk's position alerts and every day total); ``tracked``: read and shown labelled, never mixed into the book's
+# totals. The id keeps naming the files and rows (``primary`` keeps the history rows it always had, whatever its role).
+BOOK, TRACKED = "book", "tracked"
+ROLES = (BOOK, TRACKED)
+
+
 @dataclass(frozen=True)
 class KiteAccount:
-    """One Zerodha account this machine reads (T-3311): its MarketMind id and a label. Never a key, secret or token."""
+    """One Zerodha account this machine reads (T-3311): its MarketMind id, a label and its role (T-3391). Never a key,
+    secret or token."""
     id: str
     label: str
+    role: str = BOOK
 
 
 def load_accounts(path: Path = ACCOUNTS_FILE) -> tuple[KiteAccount, ...]:
     """kite_limits.yaml ``accounts``: ids unique and lower-case (they name budget files and env variables), ``primary``
-    first. A missing block is the one-account machine; a malformed one is an error, never a guess."""
+    first. A missing block is the one-account machine; a malformed one is an error, never a guess. T-3391: ``role`` is
+    book or tracked, exactly one book; a row without a role is tracked, and with no book named the primary account is
+    the book (the one-account machine, and T-3313's primary + tracked accounts, read exactly as before)."""
     import yaml
     rows = (yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {}).get("accounts")
     if rows is None:
-        return (KiteAccount(PRIMARY_ACCOUNT, "Account A"),)
-    accounts = tuple(KiteAccount(str(r.get("id") or ""), str(r.get("label") or "")) for r in rows or ())
+        return (KiteAccount(PRIMARY_ACCOUNT, "Account A", BOOK),)
+    rows = list(rows or ())
+    named_book = any(isinstance(r, dict) and r.get("role") == BOOK for r in rows)
+    accounts = tuple(KiteAccount(str(r.get("id") or ""), str(r.get("label") or ""),
+                                 str(r.get("role") or (BOOK if not named_book and r.get("id") == PRIMARY_ACCOUNT
+                                                       else TRACKED)))
+                     for r in rows if isinstance(r, dict))
     ids = [a.id for a in accounts]
-    if (not accounts or ids[0] != PRIMARY_ACCOUNT or len(set(ids)) != len(ids)
+    if (not accounts or len(accounts) != len(rows) or ids[0] != PRIMARY_ACCOUNT or len(set(ids)) != len(ids)
             or any(not _ACCOUNT_ID.match(a.id) or not a.label.strip() for a in accounts)
-            or any(set(r) - {"id", "label"} for r in rows)):
-        raise ValueError(f"{path}: accounts needs '{PRIMARY_ACCOUNT}' first, unique lower-case ids and a label each, "
-                         "and nothing else (never a key, secret or token)")
+            or any(set(r) - {"id", "label", "role"} for r in rows)
+            or any(a.role not in ROLES for a in accounts) or sum(a.role == BOOK for a in accounts) != 1):
+        raise ValueError(f"{path}: accounts needs '{PRIMARY_ACCOUNT}' first, unique lower-case ids, a label each, a "
+                         f"role of {' or '.join(ROLES)} with exactly one {BOOK}, and nothing else (never a key, secret "
+                         "or token)")
     return accounts
 
 
@@ -76,6 +94,28 @@ ACCOUNTS: tuple[KiteAccount, ...] = load_accounts()
 
 def account_ids() -> tuple[str, ...]:
     return tuple(a.id for a in ACCOUNTS)
+
+
+def book_account(accounts: tuple[KiteAccount, ...] | None = None) -> KiteAccount:
+    """T-3391: the main book's account (exactly one; ``primary`` on a one-account machine)."""
+    return next(a for a in (accounts or ACCOUNTS) if a.role == BOOK)
+
+
+def account_of(account_id: str | None, accounts: tuple[KiteAccount, ...] | None = None) -> KiteAccount | None:
+    account_id = account_id or PRIMARY_ACCOUNT
+    return next((a for a in (accounts or ACCOUNTS) if a.id == account_id), None)
+
+
+def key_order(lane: str | None = None, accounts: tuple[KiteAccount, ...] | None = None) -> tuple[str, ...]:
+    """T-3391: the order in which a market-data read (quotes, history, instruments, the stream) tries the logged-in
+    keys: the book's key first, then the tracked ones; the bulk lane (kite_limits.yaml ``lanes``: backfills, backtest
+    fetches, archive re-reads) the tracked keys first, so the book's key keeps its budget for live reads. Every key is
+    the same Kite feed under its own quota (https://kite.trade/docs/connect/v3/exceptions/, per API key). One account:
+    ``(primary,)``, today's behaviour."""
+    accounts = accounts or ACCOUNTS
+    book = [a.id for a in accounts if a.role == BOOK]
+    tracked = [a.id for a in accounts if a.role != BOOK]
+    return tuple(tracked + book) if lane == "bulk" else tuple(book + tracked)
 
 
 def session_env_var(account: str | None = None) -> str:
@@ -87,14 +127,25 @@ def session_env_var(account: str | None = None) -> str:
     return "SERVER_KITE_ENV_FILE" if account == PRIMARY_ACCOUNT else f"SERVER_KITE_ENV_FILE_{account.upper()}"
 
 
+def sibling_session_file(primary: Path, account: str) -> Path:
+    """T-3391: another account's session file beside the primary one, the account id before the last suffix:
+    ``.env.local`` -> ``.env.<id>.local`` (the broker's folder), ``session.env`` -> ``session.<id>.env`` (the read-only
+    copy the broker publishes to market-data, the collector, ideas and jobs). A path only; nothing is read here."""
+    session_env_var(account)                     # validates the id (it names a file)
+    primary = Path(primary)
+    return primary.with_name(f"{primary.stem}.{account}{primary.suffix}")
+
+
 def session_file(account: str | None = None) -> Path | None:
     """The server's Kite session file (``SERVER_KITE_ENV_FILE``; default ``core/server/.env.local``). T-3311: another
-    account's file is ``SERVER_KITE_ENV_FILE_<ID>``; None while that variable is unset (the account is not set up)."""
+    account's file is ``SERVER_KITE_ENV_FILE_<ID>``; T-3391: without that variable, the file beside the primary one
+    (``sibling_session_file``), so every service that mounts the primary file's folder finds each account's file."""
+    default = BROKER_ENV_FILE   # T-2508: the file keeps its place (core/server/.env.local)
+    primary = Path(os.getenv("SERVER_KITE_ENV_FILE", str(default)))
     if account and account != PRIMARY_ACCOUNT:
         value = os.getenv(session_env_var(account), "").strip()
-        return Path(value) if value else None
-    default = BROKER_ENV_FILE   # T-2508: the file keeps its place (core/server/.env.local)
-    return Path(os.getenv("SERVER_KITE_ENV_FILE", str(default)))
+        return Path(value) if value else sibling_session_file(primary, account)
+    return primary
 
 
 def read_session_credentials(env_file: Path | None = None, account: str | None = None) -> tuple[str | None, str | None]:
@@ -116,6 +167,35 @@ def read_session_credentials(env_file: Path | None = None, account: str | None =
     api_key = values.get("ZERODHA_API_KEY") or values.get("KITE_API_KEY") or None
     token = values.get("ZERODHA_ACCESS_TOKEN") or values.get("KITE_ACCESS_TOKEN") or None
     return api_key, token
+
+
+def logged_in_keys(lane: str | None = None, reader: Callable[..., tuple] | None = None) -> list[tuple[str, str, str]]:
+    """T-3391: (account, api_key, access_token) of every registered account with a stored session, in ``key_order``
+    (the book's key first; the bulk lane the tracked keys first). The primary account is read exactly as before (no
+    argument, so its environment fallback stays); another only from its own file. Values go to the caller only, never
+    logged. One account: at most ``[("primary", key, token)]``."""
+    reader = reader or read_session_credentials
+    rows = []
+    for account in key_order(lane):
+        api_key, token = reader() if account == PRIMARY_ACCOUNT else reader(account=account)
+        if api_key and token:
+            rows.append((account, api_key, token))
+    return rows
+
+
+def active_session_credentials() -> tuple[str | None, str | None]:
+    """T-3391: (api_key, access_token) of the key that runs the app now: the first logged-in key in ``key_order`` (the
+    book's, else a tracked one), so whichever single key is logged in runs everything (the collector's stream re-reads
+    it at every connection start). Nothing logged in: (None, None)."""
+    rows = logged_in_keys()
+    return (rows[0][1], rows[0][2]) if rows else (None, None)
+
+
+def active_session_file() -> Path | None:
+    """T-3391: the session file of the key that runs the app now (``active_session_credentials``), else the primary
+    file. A path only; its login time line is what callers read from it."""
+    rows = logged_in_keys()
+    return session_file(rows[0][0]) if rows else session_file()
 
 
 def kite_session_expired(status_code: int | None, body: Any = None) -> bool:

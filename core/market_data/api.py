@@ -23,7 +23,7 @@ from fastapi.responses import JSONResponse, Response
 
 from market_data.chain import SOURCE_LAST_SESSION, VIX, InsightData, market_session
 from market_data.kite import CALLER, CALLER_HEADER, KiteClient, KiteError, caller_tag
-from shared.contracts.kite_session import read_session_credentials, session_file
+from shared.contracts.kite_session import active_session_file, logged_in_keys, read_session_credentials
 from market_data.options import IST
 from market_data.providers import KITE, KiteSource
 from market_data.snapshots import Recorder, SnapshotStore, gap_note
@@ -165,7 +165,7 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
         """T-213/F11: the Kite token state comes from the last Kite call's result, not from the token merely
         being stored. A token not yet checked (new login, or nothing called Kite since today's 06:00 IST reset)
         is verified with one /quote call, at most once per token per day. HTTP stays 200: the service is up."""
-        api_key, token = read_session_credentials()
+        api_key, token = _session()
         state, detail = kite_token_state(data.kite, bool(api_key and token))
         key = (hashlib.sha256(token.encode()).hexdigest()[:16], kite_reset_day()) if token else None
         if key and state in ("UNVERIFIED", "EXPIRED") and verified["key"] != key:
@@ -194,6 +194,8 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
                 "kite_quote_batches": dict(getattr(data.kite, "quote_batches", {}) or {}),
                 # reads answered TOKEN_EXPIRED without a Kite call (the token Kite rejected is not sent again)
                 "kite_rejected_token_skips": getattr(data.kite, "rejected_skips", 0),
+                # T-3391: which Kite keys market data runs on (ids, labels, roles; never a key or token)
+                "kite_keys": kite_keys_status(data.kite),
                 # T-1973: atm-signals reads answered from memory (cached / previous batch) vs computed, refreshes run
                 "atm_signals_board": dict(board.counters) if (board := getattr(app.state, "atm_board", None)) else None,
                 # T-1148: /quotes instruments answered by the stream (live / quiet) vs Kite REST vs still pending
@@ -499,7 +501,7 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
     async def provider_status() -> dict:
         """Kite session state: /api/provider/status (the Orchestrator) and the older /api/fyers/status alias the web
         client's Insight relay still allows (T-1165: the alias goes with that relay entry)."""
-        api_key, token = read_session_credentials()
+        api_key, token = _session()
         valid = None
         if api_key and token:
             try:
@@ -575,7 +577,7 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
         await ws.accept()
         try:
             while True:
-                api_key, token = read_session_credentials()
+                api_key, token = _session()
                 await ws.send_json({"type": "heartbeat", "session": market_session(), "provider": "KITE",
                                     "kite_active": bool(api_key and token and not data.kite.last_error)})
                 await asyncio.sleep(5)
@@ -583,6 +585,30 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
             return
 
     return app
+
+
+def _session() -> tuple[str | None, str | None]:
+    """T-3391: (api_key, token) of the key that runs market data now: the first logged-in key (the book's, else a
+    tracked one; shared.contracts.kite_session.key_order). One account: the primary session, as before."""
+    rows = logged_in_keys(reader=read_session_credentials)
+    return (rows[0][1], rows[0][2]) if rows else (None, None)
+
+
+def kite_keys_status(kite) -> dict:
+    """T-3391: each registered Kite account's key as market data uses it: logged in or not, its role, the calls it took
+    and the reads that moved between keys. A key not logged in is said so: its share of the request budget is missing
+    and every read runs on the other key. Ids and labels only."""
+    from shared.contracts.kite_session import ACCOUNTS
+    order = [row[0] for row in logged_in_keys(reader=read_session_credentials)]   # the book's key first
+    logged = set(order)
+    calls = getattr(kite, "calls_by_account", {}) or {}
+    rows = [{"account": a.id, "label": a.label, "role": a.role, "logged_in": a.id in logged,
+             "calls": calls.get(a.id, 0),
+             "note": None if a.id in logged else
+             (f"{a.label} is not logged in: its share of the Kite request budget is missing"
+              + (", every read runs on the other key" if logged else ""))} for a in ACCOUNTS]
+    return {"accounts": rows, "running_on": next((r["label"] for r in rows if order and r["account"] == order[0]), None),
+            "moved_reads": dict(getattr(kite, "spills", {}) or {})}
 
 
 def kite_reset_day(now=None) -> str:
@@ -619,7 +645,7 @@ def session_saved_at():
     line is parsed; nothing else of the file is returned."""
     from datetime import datetime
     try:
-        lines = session_file().read_text(encoding="utf-8").splitlines()
+        lines = active_session_file().read_text(encoding="utf-8").splitlines()
     except OSError:
         return None
     for line in lines:
@@ -636,7 +662,7 @@ def kite_logged_in_today(now=None) -> bool:
     """T-2764: a Kite session exists for the current token day: a stored token, and its login (ZERODHA_LOGIN_AT) not
     from before today's 06:00 IST reset. Unknown login time = True (the Kite call itself then decides). No credential
     is returned or logged."""
-    api_key, token = read_session_credentials()
+    api_key, token = _session()
     if not (api_key and token):
         return False
     saved = session_saved_at()
