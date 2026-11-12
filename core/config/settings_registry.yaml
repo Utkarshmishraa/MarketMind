@@ -9806,7 +9806,7 @@ code_constants:
      reason: "T-3391: when a read moves to the other logged-in Kite key (its key's next slot more than this many slots away; a key that answered 429 rests this long without Retry-After): request spacing, no trading value"}
   - {file: core/market_data/kite_switches.py, class: OPERATIONS, names: ["REFRESH_SECONDS"],
      reason: "T-3418: how often market-data re-reads the owner's Kite reader switches (a flip applies within it): plumbing, no trading value"}
-  - {file: core/market_data/kite_api_test.py, class: OPERATIONS, names: ["CONTINUOUS_DAYS"],
+  - {file: core/market_data/kite_api_probe.py, class: OPERATIONS, names: ["CONTINUOUS_DAYS"],
      reason: "T-3418: the span of the Kite API list's one test read of continuous futures history (a diagnostic): no trading value"}
   - {file: core/ideas/system_view/kite_api.py, class: OPERATIONS, names: ["TEST_TIMEOUT_S"],
      reason: "T-3418: how long the owner's Kite API Test waits for market-data's one read: a timeout, no trading value"}

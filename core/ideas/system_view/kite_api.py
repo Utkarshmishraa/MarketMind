@@ -24,6 +24,7 @@ import httpx
 from fastapi import APIRouter, HTTPException, Request
 
 from ideas import ask_contract, runtime_switches
+from ideas.loopback_url import caller_headers, service_client, within
 from shared.contracts import kite_api_catalogue, market_data_client
 from shared.observability.service_token import from_this_pc
 
@@ -72,10 +73,10 @@ async def run_test_call(row_id: str, transport=None) -> dict:
     """One test read through market-data (status, ms, summary); a fixed status when market-data cannot answer."""
     url = f"{market_data_client.base_url()}/api/kite/test/{row_id}"
     try:
-        async with httpx.AsyncClient(transport=transport, timeout=httpx.Timeout(TEST_TIMEOUT_S, connect=2.0)) as client:
-            response = await client.get(url, headers={"X-MarketMind-Caller": "ideas-kite-api-test"})
+        async with service_client(TEST_TIMEOUT_S, transport=transport) as client:
+            response = await within(client.get(url, headers=caller_headers("ideas-kite-api-test")), TEST_TIMEOUT_S)
         body = response.json() if response.status_code == 200 else None
-    except (httpx.HTTPError, ValueError):
+    except (httpx.HTTPError, ValueError, asyncio.TimeoutError):
         body = None
     if not isinstance(body, dict) or not {"status", "ms", "summary"} <= set(body):
         return {"row_id": row_id, "status": "UNREACHABLE", "ms": None, "summary": "market-data did not answer"}

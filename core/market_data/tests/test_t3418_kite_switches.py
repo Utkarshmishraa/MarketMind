@@ -1,5 +1,5 @@
 """T-3418 (owner 12 Nov 2026): the owner's on / off switches of the read-only Kite readers, as market-data obeys them,
-and the Kite API list's one-call Test (market_data/kite_switches.py, market_data/kite_api_test.py).
+and the Kite API list's one-call Test (market_data/kite_switches.py, market_data/kite_api_probe.py).
 
 Fails on the old code: a reader was always called (no switch) and there was no /api/kite/test route (404). Now a
 switched-off reader answers 503 KITE_READ_SWITCHED_OFF without a Kite call; an unreadable switch store keeps the last
@@ -100,14 +100,14 @@ def test_a_switched_off_test_makes_no_call_and_a_kite_error_is_a_fixed_status(ap
 
 def test_the_basket_test_prices_a_nifty_calendar_spread(monkeypatch, switched):
     from datetime import date
-    from market_data import kite_api_test
+    from market_data import kite_api_probe
     switched(set())
     rows = [{"segment": "NFO-FUT", "name": "NIFTY", "expiry": "2026-12-29", "tradingsymbol": "NIFTY26DECFUT",
              "lot_size": 75, "instrument_token": 2},
             {"segment": "NFO-FUT", "name": "NIFTY", "expiry": "2026-11-24", "tradingsymbol": "NIFTY26NOVFUT",
              "lot_size": 75, "instrument_token": 1},
             {"segment": "NFO-OPT", "name": "NIFTY", "expiry": "2026-11-24", "tradingsymbol": "NIFTY26NOV24000CE"}]
-    assert [r["tradingsymbol"] for r in kite_api_test.nifty_futures(rows, date(2026, 11, 12))] == \
+    assert [r["tradingsymbol"] for r in kite_api_probe.nifty_futures(rows, date(2026, 11, 12))] == \
         ["NIFTY26NOVFUT", "NIFTY26DECFUT"]
     asked = {}
 
@@ -120,8 +120,8 @@ def test_the_basket_test_prices_a_nifty_calendar_spread(monkeypatch, switched):
             @staticmethod
             async def instruments(exchange):
                 return rows
-    monkeypatch.setattr(kite_api_test.basket_margin, "basket_margin", priced)
-    body = asyncio.run(kite_api_test.run(Data, "basket_margin"))
+    monkeypatch.setattr(kite_api_probe.basket_margin, "basket_margin", priced)
+    body = asyncio.run(kite_api_probe.run(Data, "basket_margin"))
     assert body["status"] == "ok" and "calendar spread" in body["summary"] and "40,000" in body["summary"]
     assert [(leg["tradingsymbol"], leg["transaction_type"]) for leg in asked["legs"]] == \
         [("NIFTY26NOVFUT", "BUY"), ("NIFTY26DECFUT", "SELL")] and asked["consider_positions"] is False

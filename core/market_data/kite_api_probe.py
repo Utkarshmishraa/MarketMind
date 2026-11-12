@@ -115,7 +115,7 @@ async def run(data, row_id: str, clock=time.perf_counter) -> dict:
 
 def install(app: FastAPI, data) -> None:
     @app.get(ROUTE)
-    async def kite_api_test(row_id: str):
+    async def kite_api_probe(row_id: str):
         """One read-only test call of a switchable Kite reader (status, time taken, a short summary). No order."""
         try:
             return await run(data, row_id)
