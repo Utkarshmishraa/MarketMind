@@ -118,6 +118,11 @@ def parse_settings(raw: dict) -> dict | None:
         if isinstance(value, bool) or not isinstance(value, (int, float)) or not value > 0:
             raise ValueError(f"config/confirmation.yaml {key} must be > 0, got {value!r}")
         out[key] = int(value)
+    # architecture review F5 (12 Nov 2026): how long a commit waits for a new entry's card bars before it saves
+    value = raw.get("card_read_deadline_seconds")
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or not value > 0:
+        raise ValueError(f"config/confirmation.yaml card_read_deadline_seconds must be > 0, got {value!r}")
+    out["card_read_deadline_seconds"] = float(value)
     return out
 
 

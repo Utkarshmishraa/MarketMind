@@ -138,6 +138,7 @@ class Planner:
         """{"selected": [(job, session)], "skipped": [{"job", "session", "why"}]}: the plan, and each candidate record
         it left out (a SUCCESS is not listed: that is the normal day)."""
         work: list[tuple[Job, date]] = []
+        backlog: set[tuple[str, date]] = set()
         skipped: list[dict] = []
         for job in self.settings.jobs:
             if only and job.name not in only:
@@ -146,11 +147,16 @@ class Planner:
             for session, record in pairs:
                 if runnable(record, now, latest):
                     work.append((job, session))
+                    if job.backlog_last and latest is not None and session < latest:
+                        backlog.add((job.name, session))
                 elif (record or {}).get("status") != SUCCESS:
                     skipped.append({"job": job.name, "session": session.isoformat(),
                                     "why": skip_reason(record, now, latest)})
         order = {job.name: i for i, job in enumerate(self.settings.jobs)}
-        work.sort(key=lambda item: (item[1], order[item[0].name]))   # oldest session first, then config order
+        # oldest session first, then config order; a backlog_last job's older sessions after all of that (T-3244: on 11 Nov
+        # near_atm_band's first evening planned its backlog of 11 older sessions, ~40 min each, ahead of the newest session's
+        # night jobs, and backtest_run and research_rules did not run that night)
+        work.sort(key=lambda item: ((item[0].name, item[1]) in backlog, item[1], order[item[0].name]))
         return {"selected": work, "skipped": skipped}
 
     def plan(self, now: datetime, state: dict, only: set[str] | None = None) -> list[tuple[Job, date]]:

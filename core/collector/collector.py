@@ -215,6 +215,18 @@ def _nse_master_tokens(insight_cache: Optional[Path]) -> Dict[Tuple[str, str], i
     return nse
 
 
+def without_nse_equity(names, insight_cache: Optional[Path], nse: Optional[Dict[Tuple[str, str], int]] = None) -> frozenset:
+    """T-3347: the F&O underlyings among ``names`` that have no NSE equity row in the newest cached NSE master, so the
+    collector never pins them as stocks (core_instruments) and Kite has no stock minutes for them. Kite's NFO dump lists
+    some index roots under their own name: NIFTYFPI (FUT + CE/PE, lot 1100) whose spot is the NSE index "NIFTY FPI 150"
+    (segment INDICES, token 418825; cached masters 2-11 Nov 2026), not an equity. Empty when the NSE master cannot be
+    read: nothing is dropped on a guess, so a real stock missing still counts as lost."""
+    nse = _nse_master_tokens(insight_cache) if nse is None else nse
+    if not nse:
+        return frozenset()
+    return frozenset(n for n in names if ("NSE", n) not in nse)
+
+
 def core_instruments(cfg, insight_cache: Optional[Path], tokens: Dict[str, int], today: date) -> Dict[str, int]:
     """T-1314: the pinned CORE instruments outside the universe ``tokens`` (symbol -> token), from the cached Kite
     instrument master only (no Kite call, D6). ``universe.core_indices``: F&O roots or NSE index names, resolved by the
@@ -229,10 +241,10 @@ def core_instruments(cfg, insight_cache: Optional[Path], tokens: Dict[str, int],
         return {}
     nse = _nse_master_tokens(insight_cache)
     wanted: List[Tuple[str, str]] = [("INDICES", index_spot_name(r) or r) for r in roots]
-    if want_fno:   # T-2280: the one F&O-underlying definition, over today's live master (not the catalogue)
+    if want_fno and nse:   # T-2280: the one F&O-underlying definition, over today's live master (not the catalogue)
         path = _latest_master(insight_cache, "NFO")
         names = master_fno_underlyings(path, today) if path is not None else frozenset()
-        wanted += [("NSE", n) for n in sorted(names) if ("NSE", n) in nse]
+        wanted += [("NSE", n) for n in sorted(names - without_nse_equity(names, insight_cache, nse))]
     held = set(tokens.values())
     core: Dict[str, int] = {}
     missing: List[str] = []

@@ -719,7 +719,7 @@ class InsightData:
         strikes = sorted({float(r["strike"]) for r in contracts})
         gaps = [round(b - a, 2) for a, b in zip(strikes, strikes[1:]) if b > a]
         step = float(max(set(gaps), key=gaps.count) if gaps else (cfg.get("strike_step") or 50))  # Kite first (R-068)
-        index_q = (await self.kite.quote([cfg["zerodha_symbol"]])).get(cfg["zerodha_symbol"]) or {}
+        index_q = await self._chain_spot_quote(cfg["zerodha_symbol"])
         spot = index_q.get("last_price")
         if not spot:
             raise KiteError(f"No Kite price for {cfg['zerodha_symbol']}", "MISSING")
@@ -774,6 +774,26 @@ class InsightData:
                 "iv_basis": IV_BASIS if iv_spot is None else {**IV_BASIS, "label": "model IV (spot implied by the at-the-money call/put pairs)",
                                                               "model": "BLACK_SCHOLES_PARITY_SPOT", "iv_spot": iv_spot},
                 "_analytics": stats}, datetime.now(IST))
+
+    async def _chain_spot_quote(self, name: str) -> dict:
+        """T-3336 / T-3328 (live 12 Nov: option-quotes 978 ms 10:30-10:56 IST, option-context 630 ms 09:23-09:48 IST; the
+        Kite quote family's busiest minute 10:35 IST: 26 calls, 21 s waited, longest wait 2.26 s): every chain build asked
+        Kite REST for the index spot and only then for the strike window, two /quote calls one after the other on the
+        shared 1/s budget each build (Recorder minute pass, half-minute refresh, readers' rebuilds), and every option-quote
+        first sight queued behind them. The index list already reads these same index names stream first (T-3067). The
+        spot now comes from the engine stream when its tick is LIVE (fresh, at most ENGINE_TICK_MAX_AGE old: in session
+        only, so a quiet or stale packet never prices a chain); otherwise Kite REST answers exactly as before."""
+        if self.engine_ticks is not None and time.monotonic() >= self._engine_down_until:
+            tokens = await self._nse_tokens([name])
+            tok = tokens.get(name)
+            view = await self._stream_view([tok], "V") if tok is not None else None
+            now = datetime.now(IST)
+            if view and stream_quote.state(view, tok, now, ENGINE_TICK_MAX_AGE)[0] == stream_quote.LIVE:
+                quote = equity_quote(view["ticks"][str(tok)], stream_quote.LIVE, now)
+                if quote.get("last_price"):
+                    self.quote_counts["stream_live"] += 1
+                    return quote
+        return (await self.kite.quote([name])).get(name) or {}
 
     def _ensure_prev_oi(self, session_day: str, tokens: list[str], day: date) -> None:
         missing = [t for t in tokens if (session_day, t) not in self._prev_oi]

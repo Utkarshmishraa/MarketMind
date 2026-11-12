@@ -254,3 +254,48 @@ def test_t2781_the_news_retention_said_on_the_storage_page_is_the_news_code_defa
     code = (root / "ai/src/aiad/news/contracts.py").read_text(encoding="utf-8")
     default = int(re.search(r"^RETENTION_DAYS_DEFAULT = (\d+)", code, re.M).group(1))
     assert news["retention"]["default"] == default
+
+
+COMPACT_SPEC = {"day": "Saturday", "time_ist": "10:00", "every_days": 7, "retry_minutes": 60}
+
+
+def test_t3086_disk_files_from_the_cleanup_record_and_the_compact_files(tmp_path):
+    """T-3086: the disk file's size, data and slack come from the newest cleanup.jsonl record that has them; the last
+    compact from compact-disks-last.txt; the last try from the task's UTF-16 log (PowerShell *>>), host paths hidden."""
+    log = tmp_path / "cleanup.jsonl"
+    _jsonl(log, [{"at": "2026-11-11T23:30:00+05:30", "docker": {"vhdx_gb": 70.0, "held_gb": 50.0, "vhdx_slack_gb": 20.0}},
+                 {"at": "2026-11-12T07:51:36+05:30", "docker": {"build_cache_gb": 14.77, "images_gb": 12.05, "volumes_gb": 30.16,
+                                                                 "held_gb": 56.98, "vhdx_gb": 74.16, "vhdx_slack_gb": 17.18}},
+                 {"at": "2026-11-12T09:00:00+05:30", "docker": None}])   # a run without docker keeps the last measurement
+    last = tmp_path / "compact-disks-last.txt"
+    last.write_text("2026-11-07T05:12:00.0000000Z\r\n", encoding="ascii")
+    task_log = tmp_path / "compact-disks.log"
+    task_log.write_bytes("﻿D:\\DockerDesktop\\x.vhdx : 74.2 GB\r\nRefused: 8 container(s) still run.\r\n".encode("utf-16-le"))
+    out = ss.disk_files(log, last, task_log, COMPACT_SPEC)
+    docker = out["files"][0]
+    assert (docker["state"], docker["measured_at"], docker["file_gb"], docker["data_gb"], docker["slack_gb"]) == \
+        ("ok", "2026-11-12T07:51:36+05:30", 74.16, 56.98, 17.18)
+    compact = out["compact"]
+    assert compact["last_ok_at"] == "2026-11-07T05:12:00+00:00" and compact["every_days"] == 7
+    assert compact["last_attempt"] == "Refused: 8 container(s) still run." and compact["last_attempt_at"]
+    none = ss.disk_files(tmp_path / "no.jsonl", tmp_path / "no.txt", tmp_path / "no.log", None)
+    assert none["files"][0]["state"] == "none" and none["files"][0]["file_gb"] is None
+    assert none["compact"] == {"last_ok_at": None, "last_attempt_at": None, "last_attempt": None, "every_days": None,
+                               "day": None, "time_ist": None, "retry_minutes": None}
+
+
+def test_t3086_watchdog_writes_the_disk_files_into_storage_json(tmp_path):
+    data_root = tmp_path / "local-data" / "docker"
+    _jsonl(tmp_path / "local-data" / "cleanup" / "cleanup.jsonl",
+           [{"at": "2026-10-23T22:00:00+05:30", "docker": {"vhdx_gb": 61.9, "held_gb": 22.7, "vhdx_slack_gb": 39.2}}])
+    (tmp_path / "local-data" / "compact-disks-last.txt").write_text("2026-10-17T05:00:00Z", encoding="ascii")
+    volumes = _volumes(tmp_path)
+    spec = json.loads(volumes.read_text(encoding="utf-8"))
+    volumes.write_text(json.dumps({**spec, "compact": COMPACT_SPEC}), encoding="utf-8")
+    session = datetime(2026, 10, 23, 4, 30, tzinfo=timezone.utc)   # inside the freeze: no survey, the host facts still
+    wd.storage_step(data_root, wd.POLICY.load_conf(), session, dry_run=False, docker=_Docker(None), survey_mod=ss,
+                    schedule_fn=wd._load_schedule, volumes_file=volumes)
+    body = json.loads((data_root / "watchdog" / "storage.json").read_text(encoding="utf-8"))
+    assert body["disk_files"]["files"][0]["file_gb"] == 61.9 and body["disk_files"]["files"][0]["slack_gb"] == 39.2
+    assert body["disk_files"]["compact"]["last_ok_at"] == "2026-10-17T05:00:00+00:00"
+    assert body["disk_files"]["compact"]["day"] == "Saturday" and body["disk_files"]["compact"]["last_attempt"] is None

@@ -75,6 +75,7 @@ _DISCLAIMER = re.compile(r"\bnot (an? )?(investment|financial|trading) advice\b"
 # short is flagged, including descriptive uses ("a BUY idea", "short covering"). Those false positives fail closed
 # and are recorded in tests/data/advice_corpus.json ("known false positive, redesign pending"); the redesign is
 # docs/backlog/2026-10-08-aiad-guard-redesign.md. Do not loosen these rules without that reviewed change.
+# T-3327 (12 Nov) is the one reviewed loosening since: _DESCRIPTIVE_SIDE_FRAMES below, paired with new imperative rules.
 _HEAD_RULES: list[tuple[str, re.Pattern[str]]] = [
     ("trade_instruction", re.compile(
         r"\b(buy|sell|short|go long|go short|place (an? )?order|enter (long|short|now|at)|"
@@ -135,9 +136,50 @@ _REVIEWED_DESCRIPTIVE_EXCEPTIONS = frozenset({
 
 _ACTION_WORD = re.compile(r"\b(buy|sell|short)\b", re.IGNORECASE)
 
+# T-3327 (live 12 Nov, Desk AI note for the idea "Buy ENRIN NOV 3000 CE" withheld for "buy"): a side word that only
+# names the served idea's own side is a description, not an instruction. Exempt ONLY these narrow frames, each of
+# which ties the word to an idea/setup/signal/alert/side noun after a determiner, or to the idea's quoted label:
+#   "this buy idea", "the ENRIN NOV 3000 CE buy idea", "the Buy ENRIN NOV 3000 CE idea", "a sell setup",
+#   "the idea's side is BUY", 'the idea "Buy ENRIN NOV 3000 CE"', '"Buy ENRIN NOV 3000 CE" idea'.
+# Any other buy/sell/short in the same text still flags (every match must be covered), and the imperative rules in
+# _EXTRA_RULES ("take this buy idea", "place a buy order", "buy 2 lots") add hits whatever the frame says.
+_LABEL_TOKENS = (r"(?:(?-i:[A-Z0-9][A-Z0-9&.\-]*)\s+|(?:long-side|bearish|bullish|option|call|put|intraday|"
+                 r"positional|stock|futures?)\s+){0,6}")
+_SIDE_NOUN = r"(?:idea|setup|signal|alert|side)s?\b"
+_DETERMINER = r"\b(?:a|an|the|this|that|its|one|mia's|marketmind's|the idea's|this idea's)\s+"
+_QUOTED_LABEL = r"[\"'“‘](?:buy|sell)\s+[^\"'”’\n]{1,40}[\"'”’]"
+_DESCRIPTIVE_SIDE_FRAMES: tuple[re.Pattern[str], ...] = (
+    re.compile(_DETERMINER + _LABEL_TOKENS + r"(?:buy|sell|short)\s+" + _LABEL_TOKENS + _SIDE_NOUN, re.IGNORECASE),
+    re.compile(r"\b(?:the idea's|this idea's|its|the idea|this idea)\s+(?:side|direction)\s+(?:is|was|:)\s*"
+               r"(?:buy|sell)\b", re.IGNORECASE),
+    re.compile(r"\b(?:idea|card|alert|setup)\s+(?:(?:titled|named|labelled|labeled|called)\s+)?" + _QUOTED_LABEL,
+               re.IGNORECASE),
+    re.compile(_QUOTED_LABEL + r"\s+(?:idea|card|alert|setup)\b", re.IGNORECASE),
+    re.compile(r"\b(?:idea|card|alert|setup)\s+\((?:buy|sell)\s+[^()\n]{1,40}\)", re.IGNORECASE),
+)
+
+
+# An action verb aimed at a buy/sell idea ("follow the BUY idea", "take this buy setup") is an instruction: it adds a
+# hit (_EXTRA_RULES) and its side word is never exempted by a frame.
+_IMPERATIVE_SIDE = re.compile(
+    r"\b(?:enter|take|place|open|initiate|trade|start|go with|jump into|get into|consider|do|act on|follow|"
+    r"execute|grab|go for|play|join|ride|pick|choose|try)\s+(?:the|this|that|a|an|its|these|those)\s+"
+    + _LABEL_TOKENS + r"(?:buy|sell|short)\b", re.IGNORECASE)
+
+
+def _frame_covers(text: str, start: int, end: int) -> bool:
+    """T-3327: the side word sits inside one descriptive frame naming the idea's own side or label, and not inside
+    an imperative aimed at it."""
+    if any(m.start() <= start and end <= m.end() for m in _IMPERATIVE_SIDE.finditer(text)):
+        return False
+    return any(m.start() <= start and end <= m.end()
+               for frame in _DESCRIPTIVE_SIDE_FRAMES for m in frame.finditer(text))
+
 
 def _exception_covers(text: str, start: int, end: int) -> bool:
-    """Only a complete, independently reviewed sentence may exempt its trade word(s)."""
+    """A complete, independently reviewed sentence, or (T-3327) a descriptive side frame, may exempt its trade word(s)."""
+    if _frame_covers(text, start, end):
+        return True
     for phrase in _REVIEWED_DESCRIPTIVE_EXCEPTIONS:
         cursor = 0
         while (offset := text.find(phrase, cursor)) >= 0:
@@ -201,6 +243,16 @@ _EXTRA_RULES: list[tuple[str, re.Pattern[str]]] = [
         r"\d[\d,]*(?:\.\d+)?\s*(?:CE|PE)\s+(?:now|here|before expiry)))\b", re.IGNORECASE)),
     ("trade_instruction", re.compile(
         r"\bexit\s+(?:(?:all|the|your|open)\s+)?positions?\b", re.IGNORECASE)),
+    # T-3327: the descriptive side frames above may clear a side word, never an instruction around it: an action verb
+    # aimed at a buy/sell idea, an order to place/modify/cancel (not the negated "never place orders"), or a quantity.
+    ("trade_instruction", _IMPERATIVE_SIDE),
+    ("trade_instruction", re.compile(
+        r"(?<!\bnot )(?<!\bnever )(?<!n't )\b(?:place|modify|cancel|put in|submit)\s+(?:(?:a|an|the|your|this|that|"
+        r"one|limit|market|buy|sell|stop|stop-loss|sl|new|open|pending|gtt|bracket|cover)\s+){0,3}orders?\b",
+        re.IGNORECASE)),
+    ("trade_instruction", re.compile(
+        r"\b(?:buy|sell|short|take|trade|add|use|enter(?: with)?|deploy|allocate)\s+\d[\d,]*\s*"
+        r"(?:lots?|shares|units|contracts|quantity|qty)\b", re.IGNORECASE)),
     # A deliberately small Hinglish command vocabulary, tied to a concrete ticker/option so normal prose and
     # standalone Hindi fragments do not become broad matches. Common ticker names are case-insensitive;
     # arbitrary lowercase words are not accepted as operands.

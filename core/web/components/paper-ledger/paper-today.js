@@ -31,8 +31,15 @@ export function exitReason(type) {
 const clockOf = at => istClock(at) || 'time unknown';
 const whenOf = (at, carried) => (carried && at ? `${istDate(at)}, ${istClock(at)}` : clockOf(at));
 
+// T-3270 (owner 8 Nov: an open paper idea off-market read "Now: No last price" and a bare "Not available"): off-market
+// the price is the last session's close, said with its date and time; a row with no price at all says why (the server
+// sends null only when neither a quote nor a bar close of the engine is stored), never a bare "Not available".
+export const NO_PRICE_WHY = 'price could not be read: no quote or bar close stored for it';
+const NO_RESULT = 'No result: price could not be read';
+
 function nowText(p, inSession) {
-  if (!p) return inSession ? 'No price yet' : 'No last price';
+  if (!p) return inSession ? 'No price yet' : NO_PRICE_WHY;
+  if (!inSession) return p.at ? `${price(p.value)} · close ${istDate(p.at)} ${istClock(p.at)}` : `${price(p.value)} · last close`;
   const base = `${price(p.value)} at ${clockOf(p.at)}`;
   return p.stale ? `${base}, old price` : base;
 }
@@ -76,7 +83,7 @@ function rowView(row, inSession) {
   return {...base, ...(row.price ? cells(row.open) : cells(null)), net: null, exitPrice: row.price ? `now ${price(row.price.value)}` : '—',
     stop: price(row.stop), next, now: nowText(row.price, inSession), stale: Boolean(row.price?.stale), noPrice: !row.price,
     priceBasis: row.price ? PRICE_WORD[row.price.basis] || 'last price' : null,
-    result: row.price ? open.text : 'Not available', tone: row.price ? open.tone : 'none', costs: row.price ? open.costs : null,
+    result: row.price ? open.text : NO_RESULT, tone: row.price ? open.tone : 'none', costs: row.price ? open.costs : null,
     status: `In a trade${row.targets_hit ? ` · ${row.targets_hit} target${row.targets_hit === 1 ? '' : 's'} hit` : ''}${row.stop_trailed ? ' · stop moved' : ''}`};
 }
 

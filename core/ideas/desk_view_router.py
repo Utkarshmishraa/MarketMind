@@ -77,9 +77,12 @@ class DeskView:
             self._push = self.loop.call_later(delay, self._fire)
 
     def _fire(self) -> None:
+        """A pushed build: it never waits for a monitor build while holding the lock (T-3281: a change hint made it
+        hold the lock for a whole monitor build, 1-5 s in the session, so every Desk GET in that window queued behind
+        it); the monitor build it starts announces ``monitor_changed``, which builds the next view here."""
         self._push = None
         if self.leased():
-            task = asyncio.ensure_future(self.ensure())
+            task = asyncio.ensure_future(self.ensure(wait=False))
             task.add_done_callback(lambda t: t.cancelled() or t.exception())
 
     def _arm_refresh(self, result: dict | None) -> None:

@@ -115,6 +115,7 @@ class IdeasService(BarReads, DailyRefresh, IdeaCommit, StopWatchPass, LeasePass,
         self.members_cache: tuple[float, dict] | None = None
         self._prev: dict[tuple[str, date], object] = {}
         self._earlier_read: set[tuple[int, date]] = set()   # T-3148: (token, day) whose earlier sessions were read
+        self._card_reads_running: dict = {}   # F5: token -> the card-bar read still running in the background
         self._daily_rechecked: dict[str, date] = {}   # T-2638: symbol -> session its overlap was re-read fresh
         self._slow_seen: dict[str, float] = {}
         self._equity_triggers: dict[str, list[tuple[str, float, float]]] = {}   # symbol -> (side, trigger, ATR), today

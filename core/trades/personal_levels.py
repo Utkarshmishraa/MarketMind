@@ -16,7 +16,7 @@ from shared.contracts.event_kinds import STOP_HIT_KINDS
 from shared.contracts.money import rupees
 from shared.contracts.session_date import IST
 from shared.observability.service_token import service_headers
-from trades import at_line, fills_basis, plan_restart, position_state, signal_levels, stop_read, target_extension
+from trades import at_line, fills_basis, hedges, plan_restart, position_state, signal_levels, stop_read, target_extension
 from trades.live_ticks import _int
 from trades.personal_config import _bar_closed_since, _local, _provenance, log, MIA_STOP_REACHED, session_bounds
 from trades.personal_rules import (
@@ -174,7 +174,15 @@ class LevelsMixin:
     async def _check(self, client, pos: dict, now: datetime) -> None:
         """The price checks of one leg (``_check_levels``), after restarting the rule plan of a leg held past its rule
         stop hit (owner 5 Nov 2026 13:45, ``plan_restart``): one PLAN_RESTARTED event with the restarted plan's stop
-        (after the ladder / trail of this check) and next target."""
+        (after the ladder / trail of this check) and next target.
+        T-3356: the protection leg of a protective hedge (trades.hedges: a long put on a held long future or stock, a
+        long call on a short one) raises no stop / target event of its own: its premium stop is not an exit (the
+        pair's base leg carries the stop). Live 9-12 Nov: 4 STOP_HIT + 2 PLAN_RESTARTED on a BANKNIFTY put, 4
+        TRAILING_STOP_HIT + 3 PLAN_RESTARTED on a NIFTY put, both protecting long futures."""
+        if self._is_protection(pos):
+            with self.repo.connect() as conn:
+                self._save(conn, pos, now)
+            return
         restart = self._restart_plan(pos, now)
         await self._check_levels(client, pos, now)
         if restart is not None:
@@ -183,6 +191,17 @@ class LevelsMixin:
                 self._emit(conn, pos, plan_restart.PLAN_RESTARTED, f"R{len(pos.get('plan_restarts') or [])}",
                            pos.get("ltp"), now, text, extra)
                 self._save(conn, pos, now)
+
+    def _is_protection(self, pos: dict) -> bool:
+        """T-3356: is this open leg the protection of a protective hedge, among the open legs stored now (this leg as
+        it is in memory)?"""
+        if str(pos.get("kind") or "").upper() != "OPTION" or str(pos.get("side") or "").upper() != "BUY":
+            return False
+        with self.repo.connect() as conn:
+            rows = [json.loads(r["payload"]) for r in
+                    conn.execute("SELECT payload FROM personal_positions WHERE status='OPEN'").fetchall()]
+        legs = [r for r in rows if r.get("id") != pos.get("id")] + [pos]
+        return hedges.roles(legs).get(str(pos.get("id"))) == hedges.PROTECTION
 
     def _restart_plan(self, pos: dict, now: datetime) -> dict | None:
         """Owner 5 Nov 2026 13:45: a leg still open after its rule stop was recorded hit restarts the rule plan once per

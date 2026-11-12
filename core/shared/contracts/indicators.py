@@ -29,6 +29,17 @@ Conventions (the T-369 indicator audit, independent oracle core/tests/fixtures/i
   direction flips when the close crosses the CURRENT final band (T-875, Pine ``ta.supertrend``); exposed from bar 2p.
 * ADX(n): Wilder summed smoothing of TR/+DM/-DM, DX averaged over its first n values, then Wilder-smoothed; first
   value at index 2n-1 (TA-Lib lookback).
+* DEMA(n): 2 x EMA(n) - EMA(EMA(n), n), the inner EMA over the outer's defined values; first value at index 2n-2.
+* Oscillators (T-3253: moved from backtest/oscillators.py, deleted; the textbook definitions, hand-worked fixtures in
+  backtest/tests/test_t3249_oscillator_rules.py): Stochastic(n, k, d) (George Lane; StockCharts ChartSchool "Stochastic
+  Oscillator"): raw %K = 100 x (C - LL(n)) / (HH(n) - LL(n)), slow %K = SMA(k) of raw %K, %D = SMA(d) of slow %K; a flat
+  window or an SMA window holding an undefined value has none. CCI(n) (Donald Lambert 1980; ChartSchool "Commodity Channel
+  Index"): TP = (H+L+C)/3, (TP - SMA(TP, n)) / (0.015 x mean absolute deviation); none when the deviation is 0. Williams
+  %R(n) (Larry Williams; ChartSchool "Williams %R"): -100 x (HH(n) - C) / (HH(n) - LL(n)); none on a flat window. DMI(n)
+  (Wilder 1978): +DI / -DI = 100 x the Wilder-summed +DM / -DM over TR exactly as ``adx`` sums them; first value at index
+  n, 0 when the TR sum is 0. Fisher(n) (Ehlers, TASC Nov 2002): the median price placed in its n-bar range,
+  value = 0.66 x (place - 0.5) + 0.67 x previous clamped to +/-0.999, Fisher = 0.5 x ln((1+v)/(1-v)) + 0.5 x previous;
+  first value at index n-1, a flat window places the price at 0.5.
 
 Operation order is fixed (seeds summed left to right from 0.0) so callers that compare bit for bit stay equal.
 """
@@ -99,6 +110,20 @@ def rma(values: Sequence[float], period: int) -> list[Optional[float]]:
 
 
 wilder = rma  # the name the ideas engine uses
+
+
+def dema(values: Sequence[float], period: int) -> list[Optional[float]]:
+    """DEMA(period) = 2 x EMA(period) - EMA(EMA(period), period); None until the inner average has warmed up
+    (index 2 x period - 2). Built on the one EMA (T-3143: moved here from backtest.alert_filter)."""
+    once = ema(values, period)
+    out: list[Optional[float]] = [None] * len(values)
+    first = next((i for i, v in enumerate(once) if v is not None), None)
+    if first is None:
+        return out
+    for i, twice in enumerate(ema(once[first:], period), start=first):
+        if twice is not None:
+            out[i] = 2 * once[i] - twice
+    return out
 
 
 # --------------------------------------------------------------------------- range / volatility
@@ -333,4 +358,114 @@ def adx(highs: Sequence[float], lows: Sequence[float], closes: Sequence[float],
     for i, v in dx[period:]:
         avg = (avg * (period - 1) + v) / period
         out[i] = avg
+    return out
+
+
+# --------------------------------------------------------------------------- oscillators (T-3249 / T-3291; moved here by T-3253)
+
+
+def _window_mean(values: Sequence[Optional[float]], period: int) -> list[Optional[float]]:
+    """Mean of the last ``period`` values; None while any value of the window is None (same sum order as ``sma``)."""
+    period = _check(period)
+    out: list[Optional[float]] = [None] * len(values)
+    for i in range(period - 1, len(values)):
+        s = 0.0
+        for j in range(i - period + 1, i + 1):
+            v = values[j]
+            if v is None:
+                break
+            s += v
+        else:
+            out[i] = s / period
+    return out
+
+
+def _range(highs: Sequence[float], lows: Sequence[float], period: int) -> tuple[list[Optional[float]], list[Optional[float]]]:
+    """(highest high, lowest low) of the last ``period`` bars; None before index period-1."""
+    period = _check(period)
+    hh: list[Optional[float]] = [None] * len(highs)
+    ll: list[Optional[float]] = [None] * len(lows)
+    for i in range(period - 1, len(highs)):
+        hh[i] = max(highs[i - period + 1:i + 1])
+        ll[i] = min(lows[i - period + 1:i + 1])
+    return hh, ll
+
+
+def stochastic(highs: Sequence[float], lows: Sequence[float], closes: Sequence[float], period: int = 14, smooth_k: int = 3,
+               d: int = 3) -> tuple[list[Optional[float]], list[Optional[float]]]:
+    """(slow %K, %D) of Stochastic(period, smooth_k, d); first %K at index period + smooth_k - 2, first %D smooth_k + d - 2 bars later."""
+    hh, ll = _range(highs, lows, period)
+    raw: list[Optional[float]] = [None] * len(closes)
+    for i, (h, low) in enumerate(zip(hh, ll)):
+        if h is not None and h > low:
+            raw[i] = 100.0 * (closes[i] - low) / (h - low)
+    k = _window_mean(raw, smooth_k)
+    return k, _window_mean(k, d)
+
+
+def cci(highs: Sequence[float], lows: Sequence[float], closes: Sequence[float], period: int = 20) -> list[Optional[float]]:
+    """Lambert's CCI(period) with the 0.015 constant; first value at index period-1."""
+    period = _check(period)
+    tp = [(h + low + c) / 3.0 for h, low, c in zip(highs, lows, closes)]
+    mid = sma(tp, period)
+    out: list[Optional[float]] = [None] * len(tp)
+    for i in range(period - 1, len(tp)):
+        m = mid[i]
+        dev = 0.0
+        for j in range(i - period + 1, i + 1):
+            dev += abs(tp[j] - m)
+        dev /= period
+        if dev > 0:
+            out[i] = (tp[i] - m) / (0.015 * dev)
+    return out
+
+
+def williams_r(highs: Sequence[float], lows: Sequence[float], closes: Sequence[float], period: int = 14) -> list[Optional[float]]:
+    """Williams %R(period), -100..0; first value at index period-1."""
+    hh, ll = _range(highs, lows, period)
+    out: list[Optional[float]] = [None] * len(closes)
+    for i, (h, low) in enumerate(zip(hh, ll)):
+        if h is not None and h > low:
+            out[i] = -100.0 * (h - closes[i]) / (h - low)
+    return out
+
+
+def dmi(highs: Sequence[float], lows: Sequence[float], closes: Sequence[float], period: int = 14) -> tuple[list[Optional[float]], list[Optional[float]]]:
+    """(+DI, -DI) of Wilder's DMI(period); first value at index period. The sums are ``adx``'s; ``adx`` stays the one ADX."""
+    period = _check(period)
+    n = len(closes)
+    plus: list[Optional[float]] = [None] * n
+    minus: list[Optional[float]] = [None] * n
+    if n <= period:
+        return plus, minus
+    tr, pdm, mdm = [], [], []
+    for i in range(1, n):
+        up, dn = highs[i] - highs[i - 1], lows[i - 1] - lows[i]
+        pdm.append(up if (up > dn and up > 0) else 0.0)
+        mdm.append(dn if (dn > up and dn > 0) else 0.0)
+        tr.append(max(highs[i] - lows[i], abs(highs[i] - closes[i - 1]), abs(lows[i] - closes[i - 1])))
+    st, sp, sm = sum(tr[:period]), sum(pdm[:period]), sum(mdm[:period])
+    for k in range(period - 1, len(tr)):
+        if k > period - 1:
+            st = st - st / period + tr[k]
+            sp = sp - sp / period + pdm[k]
+            sm = sm - sm / period + mdm[k]
+        plus[k + 1] = 100 * sp / st if st else 0.0
+        minus[k + 1] = 100 * sm / st if st else 0.0
+    return plus, minus
+
+
+def fisher(highs: Sequence[float], lows: Sequence[float], period: int = 10) -> list[Optional[float]]:
+    """Ehlers' Fisher transform(period) of the median price; first value at index period-1."""
+    hh, ll = _range(highs, lows, period)
+    out: list[Optional[float]] = [None] * len(highs)
+    value = fish = 0.0
+    for i, (h, low) in enumerate(zip(hh, ll)):
+        if h is None:
+            continue
+        mid = (highs[i] + lows[i]) / 2.0
+        place = (mid - low) / (h - low) if h > low else 0.5
+        value = max(-0.999, min(0.999, 0.33 * 2 * (place - 0.5) + 0.67 * value))
+        fish = 0.5 * math.log((1 + value) / (1 - value)) + 0.5 * fish
+        out[i] = fish
     return out

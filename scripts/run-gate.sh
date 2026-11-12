@@ -2,7 +2,8 @@
 # The one way to run the full release gate on this checkout's HEAD (docs/COMMANDS.md). Run from PowerShell:
 #   wsl.exe -d Ubuntu-22.04 -u root -- bash /mnt/d/MarketMind/scripts/run-gate.sh
 # It sets the environment the gate needs (Node, TMPDIR in RAM), writes the full log to /dev/shm/gate-<sha>.log, prints
-# the failures and the verdict, and copies the evidence to local-data/gate-logs/<sha> (WSL restarts clear /tmp).
+# the failures and the verdict, and copies the evidence to local-data/gate-logs/<sha> (the full suite: nightly-<sha>;
+# WSL restarts clear /tmp).
 # Do not edit scripts/release-gate.sh while a gate runs: bash reads it lazily and dies mid-run.
 #   bash scripts/run-gate.sh --cleanup   removes leftover gate work dirs and logs, never those of a gate still running
 # T-1561: one gate at a time (a lock), and this run copies and frees only its own work dir (release-gate.sh writes its
@@ -135,7 +136,10 @@ echo "EXIT=$rc" >>"$log"
 # deploy evidence is matched by git tree too (a merge or rebase of the same content keeps its gate evidence)
 echo "TREE=$(git -c safe.directory='*' rev-parse "$ref^{tree}")" >>"$log"
 grep -E '^\[(FAIL|RETRY)|^FAILED|RELEASE GATE|Jobs reported|Total wall time|EXIT=' "$log" | tail -30
-out="$REPO/local-data/gate-logs/$sha"
+# T-3322 (12 Nov 05:36: the nightly full suite wrote its FAILED log into gate-logs/<sha8>, over the passed change-impact
+# gate of the same SHA, and the deploy of that SHA was then refused): the full suite keeps its evidence in its own folder
+# gate-logs/nightly-<sha8>; gate-logs/<sha8> is the change-impact gate's alone (the folder the deploy reads first).
+if [ "$MODE" = impact ]; then out="$REPO/local-data/gate-logs/$sha"; else out="$REPO/local-data/gate-logs/nightly-$sha"; fi
 work="$(cat "$rootfile" 2>/dev/null)"; rm -f "$rootfile"
 case "$work" in "$GATE_RUNS"/run.*) ;; *) work="" ;; esac           # only this run's own work dir
 mkdir -p "$out" && cp "$log" "$out/" && { [ -z "$work" ] || cp -r "$work/logs/." "$out/" 2>/dev/null; }

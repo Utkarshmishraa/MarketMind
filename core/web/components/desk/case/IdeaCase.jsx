@@ -26,9 +26,15 @@ import {CARD_NAMES, IDEA_KEY, IDEA_PATH, PROCESS_PATH, caseCardIds, servedCard, 
 import styles from './Case.module.css';
 
 /** The idea's case read (one per selected idea; the server keeps it until the idea changes). */
+/** Owner 12 Nov (flicker): a new Desk view version re-reads the same idea's case; the last case stays on screen until
+ *  the new one answers (only for the same idea; another idea shows its own loading line). */
+export function keepSameIdea(eventId) {
+  return (prev, prevQuery) => (prev && prevQuery?.queryKey?.[1] === String(eventId || '') ? prev : undefined);
+}
+
 export function useIdeaCase(eventId, viewVersion) {
   return useQuery({queryKey: [...IDEA_KEY(eventId || ''), viewVersion || ''], enabled: Boolean(eventId), retry: false,
-    refetchOnWindowFocus: false, staleTime: 10_000,
+    refetchOnWindowFocus: false, staleTime: 10_000, placeholderData: keepSameIdea(eventId),
     queryFn: () => getJson(`${orchestratorBaseUrl()}${IDEA_PATH(eventId)}`, {maxAgeMs: 0})});
 }
 

@@ -68,7 +68,10 @@ def test_the_feed_lists_it_with_its_capture_block_and_never_a_service_block(stor
     assert "service" not in row
     assert row["capture"] == {"session": "2026-11-06", "symbols": ["SIMA", "SIMB", "NIFTY 50", "SIMC"], "symbol_count": 4,
                               "minutes": 366, "whole_day": ["SIMA"], "repair_tonight": True,
-                              "repair": row["capture"]["repair"]}
+                              "repair": row["capture"]["repair"], "spans": "the whole session, 10:01-10:03, 10:05",
+                              "source": "gaps in those names' own ticks; the stream itself kept running",
+                              "deploying": False, "why": row["capture"]["why"]}   # T-3342: its reason
+    assert "10:01-10:03" in row["capture"]["why"] and "Nothing was restarted" in row["capture"]["why"]
     shown = read_views.alerts_view({"alerts": [row]})["alerts"][0]
     assert shown["capture"] == row["capture"] and shown["event_type"] == "CAPTURE_LOSS" and "service" not in shown
 

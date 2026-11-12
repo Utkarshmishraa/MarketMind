@@ -61,7 +61,7 @@ def test_day_review_kept_read_never_reads_the_ledger_body(tmp_path, monkeypatch)
     kept = dr.view(s, ledger, marks, DAY, costs_cfg=load_costs(), now=AFTER_CLOSE)
     assert len(reads) == 1                                     # the build; the kept read takes the stamp only
     assert kept["cards"] == first["cards"] and kept["ledger_built_at"] == first["ledger_built_at"] is not None
-    assert dr.ledger_version(ledger, DAY.isoformat()) == first["ledger_built_at"]
+    assert dr.ledger_version(ledger, DAY.isoformat()) is not None
     assert dr.ledger_version(ledger, "2026-10-05") is None
     dr.invalidate()
 

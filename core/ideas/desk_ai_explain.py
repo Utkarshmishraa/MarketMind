@@ -34,6 +34,15 @@ log = logging.getLogger(__name__)   # routed to the central Operations collector
 from ideas.clock import IST
 LABEL = "AI-written - please verify. Advisory only: AI never approves, sizes or executes a trade."
 CACHE_SECONDS = 20 * 60
+# T-2815: the AI runtime's answer when no local model is installed (generation unavailable: no installed local model ...)
+NO_MODEL_PREFIX = "generation unavailable"
+
+
+def is_ai_off(reason) -> bool:
+    """The plain off state: the AI stopped, or no local model to generate with (never a raw runtime reason on the Desk)."""
+    return reason == ai_state.AI_OFF_TEXT or str(reason or "").startswith(NO_MODEL_PREFIX)
+
+
 CACHE_MAX = 300
 # T-1790 (live 24 Oct: GET explain p95 17 s against its 500 ms budget, the request waited for the local model; live
 # 26 Oct: still 460-696 ms in session because a miss waited 300 ms inline): an explanation not cached is generated in
@@ -176,7 +185,8 @@ def build_router(live_store, *, answer_fn: Callable[..., Awaitable[dict]] | None
 
     def unavailable(reason: str) -> dict:
         # T-1195: the AI stopped (on-demand host) is the plain off state, which the desk shows as it is
-        off = {"ai_off": True} if reason == ai_state.AI_OFF_TEXT else {}
+        # T-2815: no local model to generate with is the same plain off state, never a raw runtime reason
+        off = {"ai_off": True} if is_ai_off(reason) else {}
         return {"available": False, "reason": reason, "label": LABEL, **off}
 
     def provider_label(out: dict) -> str:

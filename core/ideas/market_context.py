@@ -597,7 +597,9 @@ class MarketContext:
         elif not wait and not fresh:
             self._refresh_in_background(symbol)
             known = hit or self._last_good.get(symbol)
-            data = {**known[1], "refreshing": True} if known else {"symbol": symbol, "available": False, "reason": "NOT_READ_YET"}
+            # T-3246: the kept answer says how old it is (seconds since this process read it), not only its as_of age
+            data = ({**known[1], "refreshing": True, "cache_age_seconds": max(0, int(clk.monotonic() - known[0]))}
+                    if known else {"symbol": symbol, "available": False, "reason": "NOT_READ_YET"})
         else:
             data = await self._load(symbol)
         data = dict(data)
@@ -692,7 +694,11 @@ def router(service: MarketContext | None = None) -> APIRouter:
     @api.get("/api/ideas/market-context")
     async def market_context(symbol: str = Query("NIFTY", max_length=30), side: str | None = Query(None, pattern="^(CE|PE)$"),
                              action: str = Query("BUY", pattern="^(BUY|SELL)$"), strike: float | None = Query(None, gt=0)):
-        data = await svc.get(symbol.strip().upper())
+        sym = symbol.strip().upper()
+        # T-3246 (T-2930 8 Nov: the Desk's NIFTY context read waited 0.4-3.4 s on market-data in session): once this
+        # process holds an answer for the symbol it is served at once, labelled with its age and "refreshing", while ONE
+        # background read refreshes it (as T-1974 / T-2194 do for the chain and quotes). Only the first read waits.
+        data = await svc.get(sym, wait=not svc.answered(sym))
         if data.get("available") and side:
             data["position_hint"] = position_hint(data, side, action, strike, svc.cfg)
         data["information_only"] = True

@@ -111,8 +111,8 @@ CHOICES = {"timeframe_minutes": [{"value": m, "label": f"{m} minutes"} for m in 
                                {"value": "other_index", "label": "other indexes"}],
            "extras.days_to_expiry.unit": [{"value": "calendar", "label": "calendar days"}, {"value": "sessions", "label": "trading sessions"}]}
 GROUPS = (("When and which candle", ("evaluate_at", "timeframe_minutes")),
-          ("Moving average crossover", ("ema.average", "ema.fast", "ema.slow", "ema.cross_within_bars", "ema.only_that_candle")),
-          ("Moving average crossover", ("ema.average", "ema.fast", "ema.slow", "ema.mode", "ema.cross_within_bars", "ema.min_age_bars")),
+          ("Moving average crossover", ("ema.average", "ema.fast", "ema.slow", "ema.mode", "ema.cross_within_bars",
+                                        "ema.only_that_candle", "ema.min_age_bars")),
           ("Plan after entry", ("hold.horizon", "hold.sessions", "hold.stop_atr", "hold.target_atr", "hold.add_on_strength.enabled",
                                 "hold.add_on_strength.after_atr", "hold.add_on_strength.max_adds")),
           ("Volume", ("volume.enabled", "volume.index_volume", "volume.min_ratio", "volume.profile_sessions", "volume.profile_min_sessions")),

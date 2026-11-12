@@ -42,6 +42,7 @@ from shared.contracts.kite_names import index_root
 LINE = "signal"
 HISTORY_MINUTES = 15   # the live pass's earlier sessions: closed 15-minute candles (IdeasService, my_strategies.series_of)
 _PARAMS: dict = {}
+ATR_PERIOD = my.ATR_PERIOD   # the live pass's ATR length; T-3318's down-day rule places its stop with it
 
 
 def strategy_of(key: str, settings: my.Settings | None = None) -> tuple[my.Settings, my.Strategy]:
@@ -94,10 +95,11 @@ def candle_closes(settings: my.Settings, strategy: my.Strategy, params: dict, da
     return out
 
 
-def exit_series(strategy: my.Strategy, intraday: dict, params: dict, bar_minutes: int) -> list:
-    """Every session's bars in time order; a same-day or sessions plan ends at each session's plan exit, so a bar past it is not read."""
+def exit_series(horizon: str, intraday: dict, params: dict, bar_minutes: int) -> list:
+    """Every session's bars in time order; a same-day or sessions plan (``horizon``) ends at each session's plan exit, so a bar past it is
+    not read. T-3318's down-day filter reads the same series."""
     from ideas.ideas.lifecycle import plan_exit_time
-    cut_days = strategy.config["hold"]["horizon"] in ("same_day", "sessions")
+    cut_days = horizon in ("same_day", "sessions")
     out = []
     for day in sorted(intraday):
         bars = intraday[day]
@@ -107,6 +109,23 @@ def exit_series(strategy: my.Strategy, intraday: dict, params: dict, bar_minutes
             bars = [b for b in bars if b.ts + timedelta(minutes=bar_minutes) <= end]
         out += bars
     return out
+
+
+def warm_days() -> int:
+    """The live file's look-back of closed 15-minute candles behind the day, calendar days (T-3318's down-day rule reads its series with it)."""
+    return my.load().warm_days
+
+
+def live_series(intraday: dict, sessions: list[date], i: int, warm: timedelta, history: dict) -> list:
+    """The series the live pass reads at ``sessions[i]`` (``my_strategies.series_of``): the earlier sessions' closed 15-minute candles over
+    ``warm`` behind the day, then the day's own bars. ``history``: the caller's cache of resampled earlier sessions. T-3318 reads it too."""
+    day = sessions[i]
+    earlier = []
+    for d in sessions[bisect_left(sessions, day - warm):i]:
+        if d not in history:
+            history[d] = resample(intraday[d], HISTORY_MINUTES)
+        earlier += history[d]
+    return my.series_of(earlier, intraday[day], day)
 
 
 def _trade(strategy: my.Strategy, settings: my.Settings, signal: dict, at: datetime, bars: list, day: date) -> dict:
@@ -138,7 +157,7 @@ def research_rule(inp: rr.RuleInput) -> list[dict]:
     sessions = sorted(inp.intraday)
     history: dict = {}
     closes = [(b.session, float(b.close)) for b in inp.daily]
-    exits = exit_series(strategy, inp.intraday, params, inp.bar_minutes)
+    exits = exit_series(strategy.config["hold"]["horizon"], inp.intraday, params, inp.bar_minutes)
     warm = timedelta(days=settings.warm_days)
     held_until, said, out = None, set(), []
     for i, day in enumerate(sessions):
@@ -147,12 +166,7 @@ def research_rule(inp: rr.RuleInput) -> list[dict]:
         ats = candle_closes(settings, strategy, params, day)
         if not ats:
             continue
-        earlier = []
-        for d in sessions[bisect_left(sessions, day - warm):i]:
-            if d not in history:
-                history[d] = resample(inp.intraday[d], HISTORY_MINUTES)
-            earlier += history[d]
-        row = my.Row(root, is_index, my.series_of(earlier, inp.intraday[day], day), None, None, closes)
+        row = my.Row(root, is_index, live_series(inp.intraday, sessions, i, warm, history), None, None, closes)
         nifty = (inp.nifty or {}).get(day)
         for at in ats:
             if held_until is not None and at <= held_until:

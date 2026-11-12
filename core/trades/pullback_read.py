@@ -99,6 +99,71 @@ def sector_fact(underlying: str | None, members: dict[str, Any] | None) -> dict[
             **({"list_status": members["status"]} if members.get("status") else {})}
 
 
+# T-3204 (owner 7 Nov 2026: futures OI should be held, not "not available"): the underlying's near-month future, its open
+# interest from the collector's Kite WebSocket (full-mode packet field ``oi``, https://kite.trade/docs/connect/v3/websocket/,
+# retrieved 12 Nov 2026; POST /ticks/latest leases the token, tier D as the Tracker's own legs: no Kite REST call). The
+# contract comes from market-data's held NFO instrument list (segment NFO-FUT, nearest unexpired expiry), read once a day.
+# Sampled while a leg on the name is open, so a dip read compares OI now with OI before the dip. Technical windows only,
+# UNCALIBRATED (no trading value): one sample a minute, the change over the last 30 minutes.
+OI_SOURCE = "Kite WebSocket open interest of the near-month future"
+OI_SAMPLE_SECONDS = 60
+OI_LOOKBACK_MINUTES = 30
+OI_SAMPLES_KEPT = 400          # more than one 375-minute session at one a minute
+
+
+def fut_root(underlying: str | None) -> str:
+    """The NFO ``name`` of an underlying's futures: an index by its root (NIFTY 50 -> NIFTY), a stock by its symbol."""
+    from shared.contracts.kite_names import index_root
+    name = str(underlying or "").strip().upper()
+    return index_root(name) or name
+
+
+def near_futures(rows: list[dict], today: date) -> dict[str, dict[str, Any]]:
+    """root -> {token, tradingsymbol, expiry} of the nearest unexpired NFO-FUT in an instrument list."""
+    best: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        if not isinstance(row, dict) or row.get("segment") != "NFO-FUT":
+            continue
+        name, expiry = str(row.get("name") or "").strip().upper(), str(row.get("expiry") or "")[:10]
+        try:
+            token = int(row.get("instrument_token"))
+        except (TypeError, ValueError):
+            continue
+        if not name or not expiry or expiry < today.isoformat():
+            continue
+        if name not in best or expiry < best[name]["expiry"]:
+            best[name] = {"token": token, "tradingsymbol": row.get("tradingsymbol"), "expiry": expiry}
+    return best
+
+
+def futures_oi_fact(contract: dict[str, Any] | None, samples: list[tuple[float, float, float | None]], now: datetime,
+                    direction: int, why: str | None = None) -> dict[str, Any]:
+    """OI now and its change over ``OI_LOOKBACK_MINUTES`` from samples ``(epoch, oi, future price)`` of today, oldest
+    first; the future's price change over the same span and whether price went against the leg while OI rose (the
+    practitioner review's strongest warning). Anything missing says why."""
+    if contract is None:
+        return not_available(why or "no near-month future of this name in the instrument list")
+    if not samples:
+        return not_available(why or f"no open-interest tick yet for {contract['tradingsymbol']}")
+    at, oi, price = samples[-1]
+    cut = now.timestamp() - OI_LOOKBACK_MINUTES * 60
+    earlier = [s for s in samples if s[0] <= cut]
+    base = earlier[-1] if earlier else samples[0]
+    out: dict[str, Any] = {"available": True, "contract": contract["tradingsymbol"], "oi": int(oi), "source": OI_SOURCE,
+                           "at_ist": datetime.fromtimestamp(at, IST).strftime("%H:%M")}
+    if base[0] >= at:
+        out["change"] = not_available("one reading so far this session")
+        return out
+    change = oi - base[1]
+    out["change"] = {"since_ist": datetime.fromtimestamp(base[0], IST).strftime("%H:%M"), "oi": int(change),
+                     "pct": _n(100.0 * change / base[1]) if base[1] else None}
+    if price is not None and base[2]:
+        move = price - base[2]
+        out["change"]["future_price_pct"] = _n(100.0 * move / base[2])
+        out["price_against_leg_with_oi_rising"] = direction * move < 0 and change > 0
+    return out
+
+
 # ---- the facts: pure, from what is held ----
 
 def volume_fact(candles: list[rule.Candle], cfg: dict[str, Any], source: str | None) -> dict[str, Any]:
@@ -262,7 +327,7 @@ def own_record_fact(conn, pos: dict[str, Any], now: datetime, days: int) -> dict
 def build_facts(pos: dict[str, Any], timeframe: str, hit: dict[str, Any], candles: list[rule.Candle], s: rule.Settings,
                 cfg: dict[str, Any], now: datetime, *, market: dict[str, Any], own_record: dict[str, Any],
                 book: dict[str, Any], other_line: dict[str, Any] | None = None, volume_source: str | None = None,
-                sector: dict[str, Any] | None = None) -> dict[str, Any]:
+                sector: dict[str, Any] | None = None, futures_oi: dict[str, Any] | None = None) -> dict[str, Any]:
     """Every fact of a read, by rules. A fact we do not hold is named and marked, so the panel says so and the model cannot
     cite it. ``market``: nifty, daily_trend, weekly_trend (each a fact)."""
     direction, line, atr, candle = hit["direction"], hit["line"], hit["atr"], hit["candle"]
@@ -281,7 +346,7 @@ def build_facts(pos: dict[str, Any], timeframe: str, hit: dict[str, Any], candle
         "sector": sector or not_available("the sector list was not read for this read"),
         "daily_trend": market.get("daily_trend") or not_available("daily candles not held"),
         "weekly_trend": market.get("weekly_trend") or not_available("weekly candles not held"),
-        "futures_oi": not_available("futures open interest per name is not held"),
+        "futures_oi": futures_oi or not_available("futures open interest was not read for this read"),
         "premium_change": premium_split(pos, hit["price"], now),
         "time_left": time_fact(pos, now),
         "own_record": own_record,
@@ -393,6 +458,10 @@ class PullbackWatch:
         self._tokens: dict[str, int] = {}   # underlying -> its instrument token, read with its bars
         self._day_facts: dict[tuple[str, int, date], dict[str, dict[str, Any]]] = {}
         self._members: tuple[date, dict[str, Any] | None] | None = None   # T-3204: the day's sector list
+        self._futures: tuple[date, dict[str, dict[str, Any]] | None] | None = None   # T-3204: root -> near future
+        self._oi: dict[tuple[str, date], list[tuple[float, float, float | None]]] = {}   # (root, day) -> OI samples
+        self._oi_sampled_at = 0.0
+        self._oi_why: str | None = None   # why the last sample read failed, said by the fact
         self.state: dict[str, Any] = {"last_pass_at": None, "reads_started": 0, "last_error": None}
 
     def tick(self, now: datetime) -> None:
@@ -427,6 +496,7 @@ class PullbackWatch:
             pending = dict(conn.execute("SELECT position_id, COUNT(*) FROM personal_pullback_reads WHERE state=? "
                                         "GROUP BY position_id", (PENDING,)).fetchall())
         s = rule.settings_of(cfg)
+        await self._sample_oi(client, open_legs, now)
         started = 0
         for pos in open_legs:
             direction = rule.gains_when_underlying(pos)
@@ -514,6 +584,68 @@ class PullbackWatch:
             self._members = (today, body if isinstance(body, dict) else None)
         return sector_fact(underlying, self._members[1])
 
+    async def _near_futures(self, client: httpx.AsyncClient, today: date) -> dict[str, dict[str, Any]] | None:
+        """T-3204: root -> near-month future from market-data's held NFO list, once a day (a failed read is retried on
+        the next sample, never guessed)."""
+        if self._futures is None or self._futures[0] != today or self._futures[1] is None:
+            from shared.contracts import market_data_client
+            try:
+                rows = await market_data_client.instruments(client, "NFO")
+                found = near_futures(rows, today)
+            except (httpx.HTTPError, ValueError):
+                found = None
+            self._futures = (today, found)
+        return self._futures[1]
+
+    async def _sample_oi(self, client: httpx.AsyncClient, open_legs: list[dict[str, Any]], now: datetime) -> None:
+        """T-3204: once a minute, the open interest of the near-month future of every name with an open leg, from the
+        collector's stream (leasing the token keeps it subscribed while the leg is open)."""
+        if now.timestamp() - self._oi_sampled_at < OI_SAMPLE_SECONDS:
+            return
+        roots = sorted({fut_root(p.get("underlying")) for p in open_legs if p.get("underlying")})
+        if not roots:
+            return
+        self._oi_sampled_at = now.timestamp()
+        today = now.astimezone(IST).date()
+        futures = await self._near_futures(client, today)
+        if futures is None:
+            self._oi_why = "the NFO instrument list could not be read"
+            return
+        wanted = {futures[r]["token"]: r for r in roots if r in futures}
+        if not wanted:
+            return
+        from shared.observability.service_token import service_headers
+        try:
+            got = await client.post(f"{self.tracker.cfg.signal_engine_base}/ticks/latest", headers=service_headers(),
+                                    params={"tokens": ",".join(str(t) for t in sorted(wanted)), "tier": "D"})
+            ticks = (got.json().get("ticks") or {}) if got.status_code == 200 else None
+        except (httpx.HTTPError, ValueError, AttributeError):
+            ticks = None
+        if not isinstance(ticks, dict):
+            self._oi_why = "the collector's stream could not be read"
+            return
+        self._oi_why = None
+        self._oi = {k: v for k, v in self._oi.items() if k[1] == today}
+        for token, root in wanted.items():
+            row = ticks.get(str(token)) or {}
+            oi, epoch = row.get("oi"), row.get("recv_epoch")
+            if not isinstance(oi, (int, float)) or isinstance(oi, bool) or not isinstance(epoch, (int, float)):
+                continue
+            if datetime.fromtimestamp(epoch, IST).date() != today:
+                continue   # a packet of an earlier day is not today's open interest
+            kept = self._oi.setdefault((root, today), [])
+            if kept and kept[-1][0] >= epoch:
+                continue   # no new packet since the last sample
+            kept.append((float(epoch), float(oi), _n(row.get("ltp"))))
+            del kept[:-OI_SAMPLES_KEPT]
+
+    def _futures_oi(self, underlying: str, direction: int, now: datetime) -> dict[str, Any]:
+        root, today = fut_root(underlying), now.astimezone(IST).date()
+        futures = self._futures[1] if self._futures is not None and self._futures[0] == today else None
+        if futures is None:
+            return not_available(self._oi_why or "the NFO instrument list was not read")
+        return futures_oi_fact(futures.get(root), self._oi.get((root, today)) or [], now, direction, self._oi_why)
+
     async def _start_read(self, client, pos, timeframe, hit, frames, source, open_legs, s, cfg, now, read_id) -> None:
         direction = hit["direction"]
         market = dict(await self._higher(client, str(pos.get("underlying")), direction, now))
@@ -528,7 +660,8 @@ class PullbackWatch:
             own = own_record_fact(conn, pos, now, int(cfg["own_record_days"]))
         sector = await self._sector(client, str(pos.get("underlying")), now)
         facts = build_facts(pos, timeframe, hit, frames[timeframe], s, cfg, now, market=market, own_record=own, book=book,
-                            other_line=other_line, volume_source=source, sector=sector)
+                            other_line=other_line, volume_source=source, sector=sector,
+                            futures_oi=self._futures_oi(str(pos.get("underlying")), direction, now))
         numbers = None
         if cfg.get("model_probability"):
             await self._higher(client, "NIFTY", direction, now)

@@ -1,0 +1,63 @@
+{
+  "id": "T-3318 the BANKNIFTY down-day filter alone as its own rule: NIFTY already 0.3 %+ down since the open, BANKNIFTY under both Supertrends (7,3) and (10,3) on 15-minute candles, inside the first 225 minutes; short BANKNIFTY at the first 15-minute candle where all three hold, no DEMA cross",
+  "written": "2026-11-12 12:25 IST, BEFORE any figure of this rule without the cross exists (development, holdout or forward). What is known when it is written: T-3146 (local-data/reviews/2026-11-06-alert-review/setup-tuning.txt) and T-3237 (local-data/reviews/2026-11-12-luck-and-holdout.md) found that the live row 'BANKNIFTY breakdown, DEMA 10/21, 15 min' (core/config/my_strategies.yaml id banknifty-breakdown-dema-15) earns +0.516 R on 184 development trades, and that other candles of the SAME days earn as much as its DEMA trigger. So the hypothesis below was formed on development sessions: development here describes the rule, it cannot confirm it",
+  "owner_approval": "owner, 12 Nov 2026 ~13:00 IST: 'Spend the one time- okay', for this one read of this one line, after its development reading passes",
+  "label": "RESEARCH ONLY, paper, not advice. Scored on the BANKNIFTY index move after the measured spread and one futures round trip; no option premium is priced or recorded, so it says nothing about a bought put. Nothing changes a live rule, card or setting; no Kite call; never an idea, an alert or an order",
+  "hypothesis": "On a session where NIFTY is already down at least 0.3 % from its open and BANKNIFTY trades under both its Supertrends on 15-minute candles, inside the first 225 minutes after the open, a BANKNIFTY short entered at the first 15-minute candle close where all three hold, on the live row's stop 0.75 ATR and target 3 ATR, earns more than zero after costs and more than a BANKNIFTY short at the same clock on every session. The DEMA 10/21 cross adds nothing to it (T-3146, T-3237)",
+  "rule": {
+    "instrument": "BANKNIFTY (NIFTY BANK index 5-minute bars), with NIFTY 50's 5-minute bars of the same session for the day filter",
+    "candles": "15-minute candles from the stored 5-minute bars by the one resampler (backtest.core.data.resample), anchored on the session's real open (shared.session.fetch_start); a candle counts once it has closed",
+    "conditions": [
+      "NIFTY day: the live nifty_day check exactly as the live row sets it (backtest.alert_filter._nifty_condition through shared.contracts.nifty_day.with_day, direction -1, since_open_pct 0.3, m60_against_max_pct 20.0, side 'with'): NIFTY's close of its last 5-minute bar closed by the candle's close is at least 0.3 % under NIFTY's session open; the 60-minute lookback limit of 20 % is the live row's value and is in effect off",
+      "both Supertrends down: BANKNIFTY's 15-minute close under the Supertrend (7, 3) and under the Supertrend (10, 3), read as the live row reads them (backtest.alert_filter supertrend, settings [[7, 3], [10, 3]], require_green true on the breakdown side, require_flip false)",
+      "time: the candle closes inside the live row's window (extras.time_window from 0 to 225 minutes after the session's open, as alert_filter applies it; the session's open and length from shared.session, so a special session keeps the same minutes after its own open)"
+    ],
+    "not_in_the_rule": "no EMA or DEMA cross, no volume rule, no gap rule, no day or week trend, no expiry rule",
+    "entry": "the close of the FIRST 15-minute candle of the session where all three conditions hold (the live scoring point of backtest.tools.my_strategy_rules: entry = the signal candle's close). One trade per session at most",
+    "exit": "the live row's plan through backtest.alert_filter.held_exit: stop 0.75 x ATR(14) of the 15-minute candles above the entry, target 3.0 x ATR(14) under it, stop first on a bar touching both, else the last bar ending by the session's plan exit (ideas.ideas.lifecycle.plan_exit_time, the era's own time). Same day, never held overnight",
+    "side": "short only (breakdown)"
+  },
+  "costs": "the measured half-spread per side and one futures round trip with the dated statutory charges (backtest.research_rules costs 'futures', as the live row's nightly library figure), in R on the trade's own ATR stop; the same cost on every comparison line",
+  "data": "stored NIFTY 50 and NIFTY BANK 5-minute index bars from a read-only after-close copy (MIA_BACKTEST_DATA_DIR on a copied folder); sessions with too few bars skipped as the research library skips them",
+  "development": {
+    "sessions": "every development session of backtest.yaml research_split (backtest.tools.index_study_common.development_windows): from the first stored BANKNIFTY session to 2024-04-25. 2024-04-26 and 2024-04-29 are the embargo, read by nobody; the holdout starts 2024-04-30 (research_split.holdout_from) and no bar from it is opened in the development run",
+    "role": "DESCRIBES the rule; it was formed on these sessions (T-3146 read to 2024-04-25, T-3237 to 2024-02-14), so a pass here is not evidence on its own. It is the gate for the holdout read: if development fails, T-3318 closes with 'no read' and the holdout stays unspent for this rule",
+    "no_choice": "nothing is chosen on development: no threshold (0.3 %), Supertrend setting, window (225 minutes), stop, target or entry candle is changed after a figure is seen. A different value is a different rule with its own pre-registration"
+  },
+  "comparison_lines": {
+    "every_session_same_clock": "a BANKNIFTY short at the same clock on every development session, same plan and cost (setup_tuning's day table: T-3237 measured it at -0.114 R a trade on the DEMA row's clocks)",
+    "the_dema_row_same_days": "the live DEMA 10/21 row's trades on the sessions both fire, beside it, labelled; never a verdict",
+    "fixed_clock_reading": "the same filter read once at a single clock, the 15-minute candle closing 60 minutes after the open, entered only if the filter holds then: reported beside, labelled EXPLORATORY, never a verdict"
+  },
+  "pass_rule": {
+    "development_all_four": [
+      "n of at least 200 trades over at least 40 sessions (validation.yaml minimum_sample)",
+      "mean net R after costs above 0 with a day-clustered t of 2 or more",
+      "both halves of the development sessions (to 2021-12-31 and from 2022-01-01) above 0 after costs",
+      "beats every session at the same clock: the mean excess over that line above 0 with a day-clustered t of 2 or more"
+    ],
+    "holdout_all_three": [
+      "mean net R after costs above 0",
+      "beats every session at the same clock with a day-clustered t of 2 or more",
+      "n of at least 60 trades (2024-04-30 .. 2026-10-14 is about 2.5 years; T-3237's 181 trades in about 7.3 development years scale to about 60). Fewer: INSUFFICIENT, which is not a pass"
+    ],
+    "fail": "anything else. A failed look ends the rule: no retune, no other threshold, window, plan, clock or index on this holdout"
+  },
+  "holdout": {
+    "first_session": "2024-04-30",
+    "last_session": "2026-10-14",
+    "why_these": "2024-04-30 is research_split.holdout_from. From 2026-10-15 the live sessions were read by T-3121 (Layer A, recorded ideas) and the DEMA row is live from 8 Nov 2026, so they stay out; they are FORWARD sessions only if after the registration day",
+    "not_untouched": "T-3131 spent one read of these sessions on NIFTY and BANKNIFTY with both Supertrends (EMA 9/20 45-minute STAGED_BREAKOUT / STAGED_BREAKDOWN, core/backtest/holdout_spent.jsonl), and T-2737 H4 spent a read of an earlier split on ORB / PDH 'with the NIFTY day' (the origin of the nifty_day check). Neither names this rule, but this filter's parts were seen in those reads",
+    "one_read": "One read, spent the moment the holdout run starts (before an outcome is loaded), recorded in core/backtest/holdout_spent.jsonl under this file's digest (backtest.core.holdout_once). Never repeated, whatever the result"
+  },
+  "forward": "every session after 2026-11-12, as it arrives, reported beside the development figure (n, mean net R, t); never pooled with development or holdout",
+  "report": ["trades", "sessions", "mean and median net R", "win %", "day-clustered t", "both halves", "year by year", "excess over every session at the same clock with its t", "the DEMA row on the same sessions (labelled)", "the 60-minute fixed-clock reading (EXPLORATORY)", "the development figures beside any holdout figure"],
+  "what_a_result_cannot_say": [
+    "Nothing about a bought BANKNIFTY put: no premium is priced or recorded; T-3237's modelled time decay took the DEMA row from +0.516 R to +0.178 R, an upper bound",
+    "The filter was named after looking at development sessions, and the DEMA row it comes from was the nearest of the T-3121 search's 8,226,062 combinations; a holdout pass tests it, it does not undo that search",
+    "One index: a pass is about BANKNIFTY on NIFTY-down days, not NIFTY, FINNIFTY, MIDCPNIFTY or stocks",
+    "The holdout years are not untouched (T-3131, T-2737 H4 above)",
+    "No live rule follows from any result here; a new My strategy row or a change to the DEMA row is the owner's decision"
+  ],
+  "tool": "NOT BUILT. No existing tool scores this rule: backtest.tools.my_strategy_rules scores only live my_strategies.yaml rows (adding a live row would alert), and setup_tuning's day table reads every candle, not the filter's first candle. The run needs a thin research_rule(inp) detector that reuses alert_filter's nifty_day and Supertrend checks and held_exit unchanged (no copy), with tests, then ONE research_rules.yaml row (BANKNIFTY, 5minute, short, costs futures, nifty_bars true, registered 2026-11-12) so the nightly library runs development and forward. Until then nothing is run for this rule"
+}

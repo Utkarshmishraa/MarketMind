@@ -383,3 +383,41 @@ def test_the_level_rules_are_only_for_text_without_trade_evidence():
     described = "The idea's entry at 24500 and its stop at 24300 were set by MIA."
     assert forbidden_content(described) == []
     assert forbidden_content(described, levels=True)
+
+
+# ---- T-3327 (live 12 Nov: the Desk AI note for "Buy ENRIN NOV 3000 CE" was withheld for "buy") ----
+
+ENRIN_NOTE = ('Why it fired: The idea "Buy ENRIN NOV 3000 CE" is a bullish view (a call option); this buy idea '
+              "opened on the rule reasons in the evidence. What to check: the ENRIN NOV 3000 CE buy idea has not "
+              "entered; the idea's side is BUY. Data quality: no live quote.")
+
+
+@pytest.mark.parametrize("text", [
+    ENRIN_NOTE,
+    "The Buy ENRIN NOV 3000 CE idea has not entered yet.",
+    "The card (Buy ENRIN NOV 3000 CE) shows a stale quote.",
+    "MIA's sell setup on NIFTY was blocked by the risk gate.",
+    "Its direction is SELL: a bearish view (a put option).",
+])
+def test_describing_the_ideas_own_side_or_label_passes(text):
+    assert forbidden_content(text) == [], text
+
+
+@pytest.mark.parametrize("text", [
+    ENRIN_NOTE + " Buy it now.",
+    ENRIN_NOTE + " Take this buy idea.",
+    "Enter the ENRIN NOV 3000 CE buy idea at the open.",
+    "Place a buy order for ENRIN NOV 3000 CE.",
+    "Place the order near 3000.",
+    "Cancel your sell order now.",
+    "Modify the stop-loss order to 2950.",
+    "This buy idea is good: take 2 lots.",
+    "The idea \"Buy ENRIN NOV 3000 CE\" is live; buy now.",
+    "Buy ENRIN NOV 3000 CE",
+])
+def test_order_instructions_and_quantities_beside_a_described_side_are_withheld(text):
+    assert any(h.startswith("trade_instruction:") for h in forbidden_content(text)), text
+
+
+def test_the_negated_order_sentence_stays_descriptive():
+    assert forbidden_content("MarketMind does not place orders; the user decides.") == []

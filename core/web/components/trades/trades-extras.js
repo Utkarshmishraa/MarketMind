@@ -5,6 +5,7 @@
 // after-exit card's words. Pure: no DOM, fetch or clock of its own. Advisory only: nothing here blocks or orders.
 import {kpiMoney, sentenceMoney} from '@/lib/ui-core/money.js';
 import {roomToday} from '@/lib/room-today';
+import {beforeOpenLine} from '@/lib/ui-core/empty-words.js';
 import {price as fmt} from './trades-words';
 
 const isNum = v => typeof v === 'number' && Number.isFinite(v);
@@ -51,7 +52,7 @@ const EXTRA_HELP = Object.freeze({
 
 /** The KPI tiles the old Today strip had beside the totals: Won / lost, Given back, Rules broken, Room today. The four
  *  tiles are always drawn (loading until the view lands), so the strip never grows under the page as reads land (T-2604). */
-export function extraKpis({totals = null, notes = null, open = [], closed = [], riskDay = null, loading = false} = {}) {
+export function extraKpis({totals = null, notes = null, open = [], closed = [], riskDay = null, loading = false, sessionMode = null} = {}) {
   const tile = (id, label, extra) => ({id, label, help: EXTRA_HELP[id], ...(loading ? {value: null, loading: true} : extra)});
   const today = totals?.today || {};
   const session = totals?.week?.to || null;   // the session of the figures (the service's calendar)
@@ -59,12 +60,16 @@ export function extraKpis({totals = null, notes = null, open = [], closed = [], 
   const notesOk = notes && notes.state === 'ok';
   const broken = open.filter(r => isBroken('open', r)).length + closed.filter(r => isBroken('closed', r) && r.day === session).length;
   const room = roomToday(riskDay);
+  // T-2856 (live 12 Nov 09:08: Given back 'Not available' with no reason): before today's open the figures of today wait
+  // with the shared before-the-open words (the open from the shell's session answer), the same line as Holdings
+  const preOpen = beforeOpenLine(sessionMode, 'today’s trades');
+  const givenKnown = notesOk && isNum(notes.given_back);
   return [
     tile('wonlost', 'Won / lost', {value: known ? `${today.won ?? 0} / ${today.lost ?? 0}` : null,
-      reason: known ? undefined : 'Not known yet.'}),
-    tile('givenback', 'Given back', {value: notesOk && isNum(notes.given_back) ? kpiMoney(notes.given_back) : null,
-      change: notesOk && isNum(notes.best) ? `of today's best ${sentenceMoney(notes.best)}` : '',
-      reason: notesOk && isNum(notes.given_back) ? undefined : notesOk ? 'No best point recorded today yet.' : notes?.reason || 'Not read yet.'}),
+      reason: known ? undefined : preOpen || 'Not known yet.'}),
+    tile('givenback', 'Given back', {value: givenKnown && !preOpen ? kpiMoney(notes.given_back) : null,
+      change: givenKnown && !preOpen && isNum(notes.best) ? `of today's best ${sentenceMoney(notes.best)}` : '',
+      reason: givenKnown && !preOpen ? undefined : preOpen || (notesOk ? 'No best point recorded today yet.' : notes?.reason || 'Not read yet.')}),
     tile('broken', 'Rules broken', {value: String(broken)}),
     tile('room', 'Room today', {value: room.value, change: room.change, reason: room.reason || undefined, state: room.tone}),
   ];
@@ -80,6 +85,8 @@ export function nextAction(row) {
   const time = r.file?.time || {};
   const keep = r.keep || null;
   const chip = key => (r.chips || []).find(c => c && c.key === key) || null;
+  // T-3356: a hedged pair's protection leg: kept as insurance, judged by the pair's stop (never "Exit" on its own)
+  if (r.word === 'protection') return {key: 'hedge', word: 'Keep as protection', text: isNum(r.stop) ? `pair stop ${fmt(r.stop)}` : 'the protected leg has the stop', tone: 'info', now: false};
   if (r.word === 'stop hit') return {key: 'exit-stop', word: 'Exit now', text: 'the stop is hit', tone: 'crit', now: true};
   if (r.word === 'no stop') return {key: 'set-stop', word: 'Set a stop', text: 'no stop in force', tone: 'crit', now: true};
   if (time.plan_exit_applies && isNum(time.minutes_to_plan_exit) && time.minutes_to_plan_exit <= 0) {

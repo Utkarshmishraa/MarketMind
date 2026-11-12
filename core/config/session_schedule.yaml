@@ -236,6 +236,16 @@ eras:
     #     carried from era NSE-CAS-2026-09 (NSE/FAOP/74970, NSE/FAOP/74467).
     #   * INDEX continuous end 15:30: from 4.2.1 (CTS of CAS stocks ends 15:30) with the dissemination rule of
     #     NSE/CMTR/73362 sec. 6.5 (actual index on the CTS LTP of CAS stocks), which the SEBI circular does not change.
+    # Re-check 12 Nov 2026 (board review F2, T-3198): press reports (CNBC TV18 via
+    #   https://www.tradingview.com/news/cnbctv:d9dfe3839094b:0/ and
+    #   https://www.kotakneo.com/news/regulations/nse-new-closing-auction-and-f-and-o-trading-rules-from-7-december/,
+    #   both retrieved 2026-11-12) say NSE issued TWO implementing circulars on 6 Nov 2026 for 7 Dec 2026. As reported,
+    #   NOT primary: CAS matching and trade confirmation 15:40-15:45, transition 15:45-15:50, post-close 15:50-16:00;
+    #   F&O daily closing price = VWAP 15:15-15:45; F&O trade modification to 16:15; futures price band 3% around a
+    #   15:15-15:30 futures VWAP from 15:30 to 15:45; nothing on the pre-open. The NSE circulars themselves could not be
+    #   read: www.nseindia.com (api/circulars, market-timings, CAS product page) timed out from this machine and no search
+    #   of nsearchives.nseindia.com returned their PDF or number (latest seen: NSE/CMTR/77047, 22 Oct 2026). Under D-004
+    #   the four rows below therefore STAY UNVALIDATED; read the two 6 Nov 2026 NSE circulars (CMTR + FAOP) before 7 Dec.
     # Expiry instant: SEBI 4.2.4 (expiring index contracts stop trading at 15:30) and 4.9.1 (settlement on the last 30
     # minutes of CTS, which ends 15:30) both put the end of an expiring index option at 15:30, so in this era the
     # variance clock ends at 15:30 by the source itself (not by the XD-007 argument of the eras above).

@@ -67,7 +67,7 @@ problems) → `docs/CURRENT_STATE.md` → `docs/BOARD.md` (status block + your t
   releases any other time, night included. The hotfix lane (`scripts/mm.ps1 hotfix`) is for urgent fixes inside it.
 - **Data collection is never touched by a deploy (owner, 28-29 Oct 2026, T-2123).** The collector runs
   in its own compose project `<stack>-feed` with its own image; `scripts/mm.ps1 deploy collector <sha>` is the ONLY way
-  to change it, refused 08:15–15:45 IST on trading days (shared.session) with no override (one dated exception: Muhurat Sun 8 Nov 2026 only, owner 7 Nov, `deploy/ops.conf` COLLECTOR_SESSION_DEPLOY_ON). No app deploy, rollback,
+  to change it, refused 08:15–15:45 IST on trading days (shared.session) with no override. No app deploy, rollback,
   `--remove-orphans` or watchdog restart touches it; a capture problem is an alert, never an automatic restart. The
   night rest after the after-close chain stops everything (both projects, Ollama; never the PC) and the host watchdog
   starts it all again on a trading morning (MORNING_START) or after a PC restart; the owner's only step is the Kite

@@ -47,7 +47,8 @@ export function holdingsAge(kiteAt, closed) {
 export function holdingsKpis({kite, kiteAt, kiteReason, broker, needsLook = null, showRupees, closed, session = null}) {
   const base = holdingsAge(kiteAt, closed);
   // T-2856: before today's open Kite's day change is no move of today (a bare ₹0): the shared before-the-open words instead
-  const preOpen = kite ? beforeOpenLine(session, 'today’s price moves') : '';
+  // (live 12 Nov 09:08: with no Kite holdings read yet the tile said only 'Not available': the words no longer wait for it)
+  const preOpen = beforeOpenLine(session, 'today’s price moves');
   const shown = (v, opts) => (showRupees === false ? null : isNum(v) ? kpiMoney(v, opts) : null);
   const why = showRupees === false ? HIDDEN : kiteReason || null;
   const loading = showRupees === null || (!kite && !kiteReason);
@@ -57,7 +58,7 @@ export function holdingsKpis({kite, kiteAt, kiteReason, broker, needsLook = null
     {id: 'value', label: 'Holdings value', ...base, loading, value: shown(k.total), reason: why || (k.total === null && kite ? 'Kite sent no last price for any holding' : undefined),
       change: count, help: HOLDINGS_KPI_HELP.value, source: 'Your Kite holdings: quantity times last price, added up',
       detail: <>{broker ? <p>{broker.title}: {broker.detail}</p> : null}{k.excluded ? <p>{k.excluded} holding(s) left out: Kite sent no value for them.</p> : null}</>},
-    {id: 'today', label: 'Today', ...base, loading, value: preOpen ? null : shown(k.dayRs, {sign: true}) ?? (showRupees === false && isNum(k.dayPct) ? percentWords(k.dayPct) : null),
+    {id: 'today', label: 'Today', ...base, loading: loading && !preOpen, value: preOpen ? null : shown(k.dayRs, {sign: true}) ?? (showRupees === false && isNum(k.dayPct) ? percentWords(k.dayPct) : null),
       reason: preOpen || (kite && k.dayPct === null ? 'Kite sent no day change for these holdings' : why || undefined),
       change: preOpen ? '' : percentWords(k.dayPct), changeValue: preOpen ? undefined : k.dayPct ?? undefined, changeKind: 'price',
       help: HOLDINGS_KPI_HELP.today, source: 'Your Kite holdings: each one’s change today, weighted by what it is worth'},
@@ -66,7 +67,7 @@ export function holdingsKpis({kite, kiteAt, kiteReason, broker, needsLook = null
       state: closed && k.pnl < 0 ? 'info' : undefined,
       rules: closed && k.pnl < 0 ? [] : [{op: '<', value: 0, state: 'crit'}, {op: '>', value: 0, state: 'ok'}],
       help: HOLDINGS_KPI_HELP.pnl, source: 'Your Kite holdings: profit or loss since you bought them, added up'},
-    {id: 'needs', label: 'Needs a look', ...base, loading: !kite && !kiteReason, value: kite && isNum(needsLook) && !preOpen ? String(needsLook) : null, unit: needsLook === 1 ? 'stock' : 'stocks',
+    {id: 'needs', label: 'Needs a look', ...base, loading: !kite && !kiteReason && !preOpen, value: kite && isNum(needsLook) && !preOpen ? String(needsLook) : null, unit: needsLook === 1 ? 'stock' : 'stocks',
       reason: kiteReason || preOpen || undefined, change: kite && !preOpen ? NEEDS_A_LOOK_RULE : '', numeric: preOpen ? null : needsLook,
       rules: [{op: '>', value: 0, state: 'act'}, {op: '==', value: 0, state: 'ok'}],
       help: HOLDINGS_KPI_HELP.needs, source: 'Your Kite holdings: change today and profit or loss since you bought them'},

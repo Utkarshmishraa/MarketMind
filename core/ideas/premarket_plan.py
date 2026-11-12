@@ -41,7 +41,13 @@ def previous_session_levels(bars: Any, today: Any) -> dict | None:
     if not closed:
         return None
     b = closed[-1]
-    return {"pdh": _num(b.high), "pdl": _num(b.low), "pdc": _num(b.close), "session": b.ts.date().isoformat()}
+    high, low, close = _num(b.high), _num(b.low), _num(b.close)
+    # T-3031 (live 4 Nov: NIFTY previous close shown as the previous-day high 23,810.85): a candle read before the
+    # session closed holds a running close that sits on its high or low; such a partial candle is refused, so the
+    # levels read unavailable (the scanner fallback or a reason) rather than wrong. Same class as T-3186.
+    if close is None or high is None or low is None or high == low or close in (high, low):
+        return None
+    return {"pdh": high, "pdl": low, "pdc": close, "session": b.ts.date().isoformat()}
 VERIFY_DIR_ENV = "MARKETMIND_VERIFY_DIR"
 VERIFY_DIR_DEFAULT = "/var/log/marketmind/verify"
 _GO_FILE = re.compile(r"^go-no-go-(\d{8})-(\d{6})\.md$")

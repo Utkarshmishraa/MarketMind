@@ -25,7 +25,9 @@ MONITOR = "/api/ideas/monitor"
 
 def every_read_rebuilds(monkeypatch) -> None:
     """Tests whose state changes without a change hint (a stubbed Tracker, a patched quote) read past every window;
-    no background push / price build runs beside their counted reads (no screen holds a lease)."""
+    no background push / price build runs beside their counted reads (no screen holds a lease). T-3280: an aged idle
+    build is not served kept either, so each read is answered by its own build."""
+    monkeypatch.setattr(desk_snapshot.MonitorSnapshot, "aged_kept", lambda self, key: None)
     monkeypatch.setattr(router_shared, "MONITOR_REUSE_SECONDS", 0.0)
     monkeypatch.setattr(monitor_view, "MONITOR_IDLE_REVALIDATE_SECONDS", 0.0)
     monkeypatch.setattr(monitor_view, "MONITOR_PRICE_REFRESH_SECONDS", 0.0)

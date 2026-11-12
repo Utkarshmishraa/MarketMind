@@ -251,3 +251,37 @@ def test_a_heavy_rule_finishes_its_development_over_several_nights(tmp_path):
 def test_a_row_that_is_not_live_fails_loudly():
     with pytest.raises(ValueError):
         msr.strategy_of("no-such-row")
+
+
+def test_live_alert_rows_run_before_never_run_research_rows(tmp_path, monkeypatch):
+    """Live 9-12 Nov: least recently run first put the never-run research rows (ran_at "") ahead of a live row that had run once, so a live
+    card's figure waited behind weeks of research development. Now the live-alert My strategy rows run first, then the research rows.
+    Fails on the old code: the never-run OSC row takes the night's only slot."""
+    from backtest import trial_ledger
+    live = {"name": "MY_LIVE", "title": "My strategy (live): x", "ticket": "T-3244", "detector": DETECTOR}
+    research = {"name": "OSC_NEVER_RUN", "title": "research", "ticket": "T-3231", "detector": "backtest.tools.oscillator_rules:research_rule"}
+    rr._write_json(tmp_path / "latest.json", {"schema": rr.SCHEMA, "rules": [{**live, "state": "OK", "ran_at": "2026-11-09T18:00:00+00:00"}]})
+    ran: list[str] = []
+
+    def run_rule(row, data, costs, session, out, deadline=None):
+        ran.append(row["name"])
+        return {"name": row["name"], "title": row["title"], "state": "OK", "version": "v", "seconds": 1, "development_reused": True, "fired": []}
+
+    monkeypatch.setattr(rr, "run_rule", run_rule)
+    monkeypatch.setattr(rr, "trial_rows", lambda *a: [])
+    monkeypatch.setattr(trial_ledger, "register", lambda *a, **k: None)
+    monkeypatch.setattr(rr, "study_tries", lambda *a, **k: 0)
+    monkeypatch.setattr(rr, "nightly_tries", lambda *a, **k: 0)
+    monkeypatch.setattr(rr, "control_key", lambda row: None)
+    monkeypatch.setattr(rr, "tiers", lambda *a, **k: None)
+
+    class OneDay:
+        development = {"2024-01-01"}
+        holdout_from = None
+
+    body = rr.night(date(2026, 11, 12), OneDay(), registry={"night": {}, "rules": [research, live]}, costs={}, out=tmp_path,
+                    ledger=tmp_path / "ledger.jsonl", max_minutes=0)   # a budget for one rule only
+    assert ran == ["MY_LIVE"]
+    assert {r["name"]: r["state"] for r in body["rules"]} == {"MY_LIVE": "OK", "OSC_NEVER_RUN": "WAITING_BUDGET"}
+    assert rr.live_alert_row(live) and not rr.live_alert_row(research)
+    assert all(rr.live_alert_row(r) == r["name"].startswith("MY_") for r in rr.load_registry()["rules"]), "every MY_ row is a live-alert row"

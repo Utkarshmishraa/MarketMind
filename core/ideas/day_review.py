@@ -504,13 +504,22 @@ def _ledger_built_at(conn, session: str) -> str | None:
 
 
 def ledger_version(ledger, session: str) -> str | None:
-    """The session's ledger run stamp (built_at), the kept body's version: one indexed row, never the ledger body.
+    """The session's ledger version, the kept body's version: one indexed row, never the ledger body.
     5 Nov (slow list, Paper page 9.1 s): every read, a kept one too, read all the session's LIVE ledger rows only to
-    take this stamp."""
+    take this stamp. T-2891 (live 12 Nov 09:12: cold reads of 4-9 Nov 1.9-3.2 s in session): it was the run's built_at,
+    and the nightly ledger re-writes every earlier session still holding an OPEN row (paper_ledger.sessions_to_refresh,
+    up to 20) with a new built_at although its rows are the same, so the kept bodies of those sessions went stale each
+    night. It is now the run's content (the rows' fingerprint and the costs version): a rerun on the same evidence keeps
+    the body."""
     if ledger is None or not ledger.exists():
         return None
     with ledger.read() as conn:
-        return _ledger_built_at(conn, session)
+        tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        if "paper_ledger_runs" not in tables:
+            return None
+        run = conn.execute("SELECT fingerprint, costs_version FROM paper_ledger_runs WHERE session=?",
+                           (session,)).fetchone()
+    return None if run is None else f"{run['fingerprint']}:{run['costs_version']}"
 
 
 def _ledger_rows(ledger, session: str) -> tuple[dict[str, dict] | None, str | None]:
@@ -596,9 +605,8 @@ def _sources_final(body: dict) -> bool:
 
 def fill_kept(store, ledger, feedback: FeedbackStore, latest: date, *, costs_cfg=None, now: datetime | None = None,
               sched=None) -> int:
-    """T-2891: build and keep the bodies of the sessions before ``latest``, newest first, until one is already kept (the
-    ones behind it were built by an earlier fill) or DISK_MAX_SESSIONS is reached, so a past session's first read is one
-    file. Off-market only, one at a time (the caller's thread). A session in progress keeps its CPU: nothing is built.
+    """T-2891: build and keep the bodies of the sessions before ``latest``, newest first, up to DISK_MAX_SESSIONS, each
+    one whose kept body is missing or stale (kept_fresh), so a past session's first read is one file. Off-market only, one at a time (the caller's thread). A session in progress keeps its CPU: nothing is built.
     Returns the bodies built."""
     import shared.session
     now = (now or clk.now(IST)).astimezone(IST)
@@ -607,11 +615,22 @@ def fill_kept(store, ledger, feedback: FeedbackStore, latest: date, *, costs_cfg
     sched, built, day = sched or _schedule(), 0, latest
     for _ in range(DISK_MAX_SESSIONS - 1):
         day = _before(sched, day)
-        if day is None or feedback.kept_body(day.isoformat()) is not None:
+        if day is None:
             break
+        if kept_fresh(store, ledger, feedback, day):
+            continue
         view(store, ledger, feedback, day, costs_cfg=costs_cfg, now=now, sched=sched)
         built += 1
     return built
+
+
+def kept_fresh(store, ledger, feedback: FeedbackStore, session: date) -> bool:
+    """T-2891: the session's body on disk is still its answer (same data stamp, same bar sources). Live 12 Nov: the fill
+    stopped at the first session holding ANY kept body, so a stale one (its data moved since) and every session behind
+    it waited for their first read in session (1.9-3.2 s) to be rebuilt."""
+    iso = session.isoformat()
+    data_key = json.dumps((ledger_version(ledger, iso), store.session_version(iso)))
+    return _body_from_disk(feedback, iso, session, data_key) is not None
 
 
 def _cards(store, ledger, session: date, costs_cfg, positions, positions_reason) -> dict:

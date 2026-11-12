@@ -3,18 +3,17 @@
 // T-3098: and how the last closed list did on its day. From GET /premarket-plan `tomorrow_watchlist`; the service decides when it shows. RESEARCH, advisory only:
 // nothing here is an alert, an idea or an order.
 import {watchlistView} from '@/lib/tomorrow-watchlist.js';
-import PickRow from './PickRow';
 import styles from './TomorrowWatchlist.module.css';
 
 /** A folded list says how to open it. */
 const OPEN_WORD = 'click to open';
 
-export function WatchlistItems({items, onOpen = null}) {
+export function WatchlistItems({items}) {
   if (!items.length) return null;
   return <ul className={styles.scanlist}>
     {items.map(i => <li key={i.symbol} data-testid="watchlist-item">
-      {/* owner 12 Nov 2026: name · sector · level · price · change · distance, the name a link to the heatmap */}
-      {i.row ? <PickRow row={i.row} onOpen={onOpen} /> : <b>{i.symbol}</b>}
+      {/* the long form (the Desk fold and the Dashboard card's detail popup); the compact tiles are PickRow */}
+      <b>{i.symbol}</b>{i.row ? <span className={styles.wlMuted}> · {i.row.sector} · {i.row.levels}{i.row.distance ? ` · ${i.row.distance}` : ''}</span> : null}
       {i.direction ? <div><b data-testid="watchlist-direction">{i.direction}</b></div> : null}
       {i.dayMove ? <div data-testid="watchlist-day-move">{i.dayMove}</div> : null}
       {i.hold ? <div data-testid="watchlist-hold">{i.hold}</div> : null}

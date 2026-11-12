@@ -436,7 +436,7 @@ describe('one canonical dashboard', () => {
 // (NIFTY 50 today, Bank NIFTY today, Events), then info (Sectors, Biggest moves, Heatmap, the phase card).
 // T-1765 keeps the heatmap wide beside one-column cards on the grids layout.json lists.
 describe('T-2507 Dashboard cards in urgency order (act now, watch, info)', () => {
-  const ACT = ['desk'], WATCH = ['n50', 'bank', 'events'], INFO = ['sectors', 'moves', 'heat', 'phase'];
+  const ACT = ['desk'], WATCH = ['n50', 'bank', 'events', 'provisional'], INFO = ['sectors', 'moves', 'heat', 'phase'];
   const level = id => (ACT.includes(id) ? 0 : WATCH.includes(id) ? 1 : INFO.includes(id) ? 2 : 3);
   it('puts every watch card before every info card, the heatmap after NIFTY 50 today, on every grid and phase', () => {
     const view = buildView(inputs(ist(D, '11:00:00')));
@@ -460,7 +460,9 @@ describe('T-2507 Dashboard cards in urgency order (act now, watch, info)', () =>
     for (const cols of [3, 4]) {
       const cards = dashboardCards({view, ui, set, universe, cols});
       expect(cards.find(c => c.id === 'heat').w, `cols ${cols}`).toBeGreaterThanOrEqual(2);
-      expect(cards.filter(c => c.id !== 'heat').every(c => (c.w || 1) === 1), 'other cards are one column').toBe(true);
+      // owner 12 Nov 2026: the pick lists keep two columns so their tiles sit side by side; every other card is one column
+      const lists = new Set(['desk', 'watchlist', 'provisional', 'watchlist-results']);
+      expect(cards.filter(c => c.id !== 'heat' && !lists.has(c.id)).every(c => (c.w || 1) === 1), 'other cards are one column').toBe(true);
     }
     expect(LAYOUT.dashboardHeat.byCols['2']).toBeUndefined();
   });
@@ -571,7 +573,7 @@ describe('T-2507 the Dashboard cards (design 8.2)', () => {
   it('urgency order: Ideas on the Desk, then the watch cards (indices, events), then the information cards', () => {
     const view = withPlan('11:00:00').view;
     const ids = dashboardCards({ view, ui, set, universe, cols: 2 }).map(c => c.id);
-    expect(ids).toEqual(['desk', 'n50', 'bank', 'events', 'sectors', 'moves', 'heat', 'phase']);
+    expect(ids).toEqual(['desk', 'n50', 'bank', 'events', 'provisional', 'sectors', 'moves', 'heat', 'phase']);
   });
   it('the index cards mark yesterday\'s high and low and today\'s open on the range bar', () => {
     const { html } = withPlan('11:00:00');
@@ -617,6 +619,13 @@ describe('T-2507 the phase card (design 8.2 / 8.6)', () => {
     expect(dashboardKpis(view).map(k => k.id)).not.toContain('trend');   // old: a "Market trend" KPI tile before the open
     expect(text(html).match(/Trend up/g) || []).toHaveLength(1);         // said once: the brief's line
     expect(html).toContain('id="morning-brief"');
+    // T-2861 (live 12 Nov 09:03): CLOSED OI rows read before today's open carry today's read time; the line names the
+    // levels session's close, not today (old: "close of 8 Oct")
+    const readToday = '2026-10-08T09:03:00+05:30';
+    const early = planBody({ ...pre, morning_brief: { ...pre.morning_brief, levels: { option_interest:
+      pre.morning_brief.levels.option_interest.map(r => ({ ...r, as_of: readToday })) } } });
+    expect(phaseCardView(at('09:07:00'), early).lines.slice(2, 4)).toEqual([
+      'NIFTY OI walls: resistance 25,000 · support 24,000 (close of 7 Oct)', 'NIFTY max pain 24,400 (close of 7 Oct)']);
     // in the session the trend is the KPI tile again
     const live = withPlan('11:00:00');
     expect(dashboardKpis(live.view).map(k => k.id)).toContain('trend');

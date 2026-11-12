@@ -10,8 +10,7 @@ The row's ``params`` say the rule; nothing is tuned (textbook defaults, pre-regi
                   signal candle (Stochastic: %K over %D with %D under 20; %K under %D with %D over 80)
 A cross is ``backtest.alert_filter.crossed`` (the one cross rule: the candle before at or on the wrong side, this candle strictly over it) on
 closed candles; an undefined value is no cross. Series (``name:periods``): rsi:14, macd_line:12,26,9, macd_signal:12,26,9, ema:N, sma:N
-(shared.contracts.indicators), dema:N (backtest.alert_filter.dema), stoch_k:14,3,3, stoch_d:14,3,3, cci:20, williams_r:14
-(backtest.oscillators).
+dema:N, stoch_k:14,3,3, stoch_d:14,3,3, cci:20, williams_r:14 (all shared.contracts.indicators, the one implementation).
 
 Timeframes (the same for every row): 5, 15, 30, 45 and 60 minutes from the stored 5-minute bars, resampled by the one resampler
 (``backtest.core.data.resample``: shared.contracts.engine_bars, the session's open grid, the 45 and 60-minute day's last candle the short one to
@@ -50,7 +49,6 @@ from __future__ import annotations
 from datetime import date
 
 from backtest import alert_filter as af
-from backtest import oscillators as osc
 from backtest import research_rules as rr
 from shared.contracts import indicators as ind
 
@@ -90,14 +88,14 @@ def series(spec: str, bars) -> list:
     if name == "sma":
         return ind.sma(closes, *n)
     if name == "dema":
-        return af.dema(closes, *n)
+        return ind.dema(closes, *n)
     if name in ("stoch_k", "stoch_d"):
-        k, d = osc.stochastic(highs, lows, closes, *n)
+        k, d = ind.stochastic(highs, lows, closes, *n)
         return k if name == "stoch_k" else d
     if name == "cci":
-        return osc.cci(highs, lows, closes, *n)
+        return ind.cci(highs, lows, closes, *n)
     if name == "williams_r":
-        return osc.williams_r(highs, lows, closes, *n)
+        return ind.williams_r(highs, lows, closes, *n)
     raise ValueError(f"unknown series {spec!r}")
 
 

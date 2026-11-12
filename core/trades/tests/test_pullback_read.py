@@ -214,6 +214,7 @@ class Services:
 
     def __init__(self, ai="up", rows=None):
         self.ai, self.posted, self.reads, self.member_reads = ai, [], [], 0
+        self.tick, self.tick_posts, self.instrument_reads = None, [], 0   # T-3204: the future's stream tick
         self.rows = rows if rows is not None else self.bars()
 
     @staticmethod
@@ -234,6 +235,14 @@ class Services:
             self.member_reads += 1
             return httpx.Response(200, json={"status": "FRESH", "members": [
                 {"symbol": "SIMULATED", "sector": "Capital Goods"}, {"symbol": "OTHER", "sector": "Power"}]})
+        if path == "/api/market/instruments/NFO":   # T-3204: market-data's held NFO list (SIMULATED rows)
+            self.instrument_reads += 1
+            return httpx.Response(200, json={"provider": "KITE", "exchange": "NFO", "instruments": [
+                {"instrument_token": "901", "tradingsymbol": "SIMULATED26NOVFUT", "name": "SIMULATED", "expiry": "2026-11-24", "segment": "NFO-FUT"},
+                {"instrument_token": "902", "tradingsymbol": "SIMULATED26DECFUT", "name": "SIMULATED", "expiry": "2026-12-29", "segment": "NFO-FUT"}]})
+        if path == "/ticks/latest" and request.method == "POST":
+            self.tick_posts.append(dict(request.url.params))
+            return httpx.Response(200, json={"ws": {"state": "connected"}, "ticks": {"901": self.tick} if self.tick else {}})
         if self.ai == "down":
             raise httpx.ConnectError("refused")
         if path == "/v1/pullback/reads" and request.method == "POST":
@@ -322,6 +331,68 @@ def test_t3204_a_read_holds_the_stocks_sector_read_once_a_day(watch):
         conn.execute("UPDATE personal_pullback_reads SET state='READY'")
     run(watch)
     assert services.member_reads == 1   # the list is read once a day
+
+
+def test_t3204_near_future_is_the_nearest_unexpired_nfo_future_of_the_root():
+    rows = [{"instrument_token": "1", "tradingsymbol": "INFY26OCTFUT", "name": "INFY", "expiry": "2026-10-27", "segment": "NFO-FUT"},
+            {"instrument_token": "2", "tradingsymbol": "INFY26DECFUT", "name": "INFY", "expiry": "2026-12-29", "segment": "NFO-FUT"},
+            {"instrument_token": "3", "tradingsymbol": "INFY26NOVFUT", "name": "INFY", "expiry": "2026-11-24", "segment": "NFO-FUT"},
+            {"instrument_token": "4", "tradingsymbol": "INFY26NOV1500CE", "name": "INFY", "expiry": "2026-11-24", "segment": "NFO-OPT"},
+            {"instrument_token": "5", "tradingsymbol": "NIFTY26NOVFUT", "name": "NIFTY", "expiry": "2026-11-24", "segment": "NFO-FUT"}]
+    got = pr.near_futures(rows, date(2026, 11, 9))
+    assert got["INFY"] == {"token": 3, "tradingsymbol": "INFY26NOVFUT", "expiry": "2026-11-24"}
+    assert pr.fut_root("NIFTY 50") == "NIFTY" and got[pr.fut_root("NIFTY 50")]["token"] == 5
+
+
+def test_t3204_futures_oi_change_over_the_lookback_and_the_warning():
+    contract = {"token": 3, "tradingsymbol": "INFY26NOVFUT", "expiry": "2026-11-24"}
+    now = MON.astimezone(timezone.utc)
+    t = now.timestamp()
+    samples = [(t - 40 * 60, 1000.0, 100.0), (t - 31 * 60, 1100.0, 100.0), (t - 10 * 60, 1200.0, 99.0), (t, 1210.0, 98.0)]
+    fact = pr.futures_oi_fact(contract, samples, now, 1)
+    assert fact["available"] is True and fact["oi"] == 1210 and fact["contract"] == "INFY26NOVFUT"
+    assert fact["change"]["oi"] == 110 and fact["change"]["since_ist"] == "10:29" and fact["change"]["pct"] == 10.0
+    assert fact["change"]["future_price_pct"] == -2.0 and fact["price_against_leg_with_oi_rising"] is True
+    assert pr.futures_oi_fact(contract, samples, now, -1)["price_against_leg_with_oi_rising"] is False   # a short gains
+    assert pr.futures_oi_fact(contract, samples[-1:], now, 1)["change"]["available"] is False
+    assert pr.futures_oi_fact(contract, [], now, 1) == pr.not_available("no open-interest tick yet for INFY26NOVFUT")
+    assert pr.futures_oi_fact(None, [], now, 1)["available"] is False
+
+
+def test_t3204_a_read_holds_the_futures_open_interest_sampled_from_the_stream(watch):
+    """Owner 7 Nov 2026: futures OI should be held (old code: always 'futures open interest per name is not held')."""
+    services = serve(watch, Services())
+    pos = near_leg(services)
+    hold(watch, pos)
+    before = MON.astimezone(timezone.utc) - timedelta(minutes=35)
+
+    async def sample(at, oi, ltp):
+        services.tick = {"oi": oi, "ltp": ltp, "recv_epoch": at.timestamp()}
+        async with pr.httpx.AsyncClient() as client:
+            await watch._sample_oi(client, [pos], at)
+
+    asyncio.run(sample(before, 50000, 1010.0))
+    services.tick = {"oi": 56000, "ltp": 1000.0, "recv_epoch": MON.timestamp()}
+    assert run(watch) == 1
+    oi = json.loads(rows_of(watch)[0]["facts"])["futures_oi"]
+    assert oi["available"] is True and oi["contract"] == "SIMULATED26NOVFUT" and oi["oi"] == 56000
+    assert oi["change"]["oi"] == 6000 and oi["change"]["pct"] == 12.0 and oi["price_against_leg_with_oi_rising"] is True
+    assert services.posted[0]["context"]["facts"]["futures_oi"]["oi"] == 56000   # what the AI is given
+    assert {p["tokens"] for p in services.tick_posts} == {"901"} and {p["tier"] for p in services.tick_posts} == {"D"}
+    assert services.instrument_reads == 1   # the list is read once a day
+
+
+def test_t3204_without_the_instrument_list_the_oi_fact_says_why(watch):
+    class NoList(Services):
+        def __call__(self, request):
+            if request.url.path == "/api/market/instruments/NFO":
+                return httpx.Response(503)
+            return super().__call__(request)
+    services = serve(watch, NoList())
+    hold(watch, near_leg(services))
+    assert run(watch) == 1
+    oi = json.loads(rows_of(watch)[0]["facts"])["futures_oi"]
+    assert oi == pr.not_available("the NFO instrument list could not be read")
 
 
 def test_a_position_with_a_read_waiting_starts_no_second_and_the_same_candle_is_read_once(watch):

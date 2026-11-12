@@ -25,6 +25,8 @@
 #                    computed for a signal before the first forward session); "all" when the definition needs the whole history (a life high)
 #   params           optional, passed to the detector unchanged (nifty_bars: true also hands an intraday detector NIFTY's bars of the same span)
 #   unavailable      optional, the plain reason the rule cannot be evaluated on stored bars: the row is listed UNAVAILABLE with it, never run (T-3244)
+#   aggregate_first  optional, true: development keeps no events, each symbol's trades fold into per-day sums at once (T-3253: a big
+#                    universe on intraday timeframes; the median is read at 4-decimal net values, every other figure exact)
 #   nearest_class    optional, the strategies.yaml class the rule relates to (validated to exist)
 #   status           NOT CERTIFIED (the only value this file may hold)
 #
@@ -32,7 +34,11 @@
 # event()), then add ONE row below. Its tries start counting the night it first runs.
 schema: research_rules/1
 night:
-  max_minutes: 45          # the night's budget for the library (rules start least recently run first; the rest waits for the next night)
+  # The night's budget for the library: the live-alert My strategy rows first, then the research rows, each least recently run first; the rest
+  # waits for the next night. T-3244 (12 Nov 2026): 45 -> 90; after the 9 Nov night 12 live rows still had no figure (a stock row's first
+  # development run over 220 symbols takes 30-90 min, cached after), about two weeks of 45-minute nights. Operations value
+  # (machine time off-market), not a market fact; the job's timeout (config/batches.yaml research_rules) is this plus one rule's overrun.
+  max_minutes: 90
 rules:
   - name: ORB_GROWW_NIFTY
     title: NIFTY opening range (5/15/30/60 min) first breakout, retest and reversal, and Groww's three filters
@@ -1248,4 +1254,20 @@ rules:
     registered: 2026-11-08
     warmup_sessions: 0
     params: {signal: control, every: 3}
+    status: NOT CERTIFIED
+  # T-3318 (12 Nov 2026): the BANKNIFTY down-day filter alone, without the DEMA cross (T-3146, T-3237: the edge is the day, not the trigger).
+  # Development and forward only through this library; its holdout read is PENDING the owner and never runs here.
+  - name: BANKNIFTY_DOWN_DAY_FILTER
+    title: "BANKNIFTY down-day filter alone: NIFTY 0.3 %+ down since the open, under both Supertrends (7,3) (10,3) on 15 min, first 225 minutes; short at the first such candle, no cross"
+    ticket: T-3318
+    source: "T-3146 setup tuning and T-3237 luck test of the live row banknifty-breakdown-dema-15 (local-data/reviews/2026-11-12-luck-and-holdout.md); the rule fixed in its pre-registration"
+    preregistration: t3318_banknifty_down_day_filter_preregistration.json
+    detector: backtest.tools.banknifty_down_day_filter:research_rule
+    universe: [BANKNIFTY]
+    timeframe: 5minute
+    sides: short
+    costs: futures
+    registered: 2026-11-12
+    warmup_sessions: 30
+    params: {nifty_bars: true}
     status: NOT CERTIFIED
