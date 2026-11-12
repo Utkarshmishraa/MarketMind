@@ -54,7 +54,7 @@ function provisionalCard(view, wl, onPick) {
   const title = 'Next session\'s list (built in session)';
   if (view.planLoading) return {...card, title, body: <Loading label="Reading the next session's list" lines={2} />};
   const why = wl?.changes ? `The evening list has replaced it. ${wl.changes}`
-    : 'No list yet today. It is built in session shortly before the close, from the day\'s candles, for the next session.';
+    : 'No list yet today. Built shortly before the close for the next session.';
   return {...card, title, calm: true, body: <p className={styles.line} data-testid="provisional-empty">{why}</p>};
 }
 
