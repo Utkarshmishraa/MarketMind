@@ -1,0 +1,42 @@
+{
+  "id": "T-3012 momentum, improve not switch off: the same T-2648 signals (TSMOM12 time-series momentum, TRB200 channel break) on a changed vehicle, NIFTY and BANKNIFTY index futures held without a stop as the papers hold, and a debit put/call spread beside it, judged only on sessions after this file's registration",
+  "written": "2026-11-12 12:25 IST, BEFORE any futures or spread figure of these signals exists. What is known: T-2648 (local-data/reviews/2026-11-06-strategy-library.txt, pre-registration t2648_strategy_library_preregistration.json) read development 2016-10-18 .. 2024-04-24 and spent its holdout 2024-04-29 .. 2026-11-05 once (core/backtest/holdout_spent.jsonl digest 9df947ca642ec96c). The signals' underlying-only gross R was reported there (development TSMOM12 NIFTY -0.249, BANK -0.076; TRB200 NIFTY +0.235, BANK +0.406; holdout all at or under 0); the bought option with a 2.5 % catastrophe stop lost in every window",
+  "owner_approval": "No holdout read is planned: the T-2648 holdout is spent and is never re-read for a verdict on this rule. Any read of 2024-04-30 .. 2026-11-12 for a verdict: PENDING, and needs the owner's own words quoted here first",
+  "label": "RESEARCH ONLY, paper, not advice. Futures: the index move after one futures round trip, 1 lot of the dated lot size; no margin or financing modelled. Spread: priced from RECORDED option quotes where the store holds both legs at entry and exit, otherwise not counted (never a modelled premium in the verdict). Nothing changes a live rule, card or setting; no Kite call; never an idea, an alert or an order",
+  "hypothesis": "The momentum signals' loss in T-2648 came from the vehicle (a bought option with a stop inside a month's normal range, and an option round trip of 0.04-0.09 R), not only from the signal. On index futures held as the papers hold them (no stop, exit at the end of the hold), or on a debit spread whose sold leg cuts the cost share, the same signals earn more than zero after costs on sessions nobody has read",
+  "rule": {
+    "signals_unchanged": "exactly T-2648's adaptations, reused from backtest.tools.strategy_library_study, never retuned: TSMOM12 = at the close of the last session of each calendar month (shared.session), side = sign(close / close 252 daily bars earlier - 1), hold 21 sessions; TRB200 = long when the session close is above the maximum close of the previous 200 sessions, short when under the minimum, band 0, hold 10 sessions; one open position per instrument and signal, a signal while one is open is skipped",
+    "instruments": ["NIFTY 50", "NIFTY BANK"],
+    "vehicle_A_futures": "1 lot of the near-month index future, rolled to the next month on the last session before expiry (one extra futures round trip charged at each roll); entry at the next session's open after the signal close, exit at the close of the last held session; NO stop and no target (the papers' hold). The futures price is read from the recorded near-month future where the store holds it, else the index close plus nothing (labelled INDEX PROXY, basis not modelled)",
+    "vehicle_B_debit_spread": "long the ATM option of the signal's side and short the option 2 strike steps further out (dated strike grid), same monthly expiry at least 22 calendar days after entry for TRB200 and 38 for TSMOM12 (T-2648's min_expiry_days); entry and exit as vehicle A; the spread's own maximum loss is its risk, no other stop",
+    "primary": "vehicle A is the primary line; vehicle B is a second trial counted in the same correction, reported only where recorded quotes price both legs at both ends"
+  },
+  "costs": "vehicle A: one futures round trip per trade (backtest.research_rules costs 'futures': config/costs.yaml dated statutory charges and the measured index half-spread), plus one round trip per roll. Before the first run the futures cost path is checked against costs.yaml (T-2648 suggested ticket 2) and the check's result is written beside the first report. Vehicle B: both legs' recorded half-spreads per side and the dated statutory option charges on both legs",
+  "development": {
+    "sessions": "backtest.yaml research_split development (to 2024-04-25; embargo 2024-04-26, 2024-04-29; holdout from 2024-04-30)",
+    "role": "REPORTED BESIDE ONLY, vehicle A on the index proxy, labelled 'development already read by T-2648 for these signals': it gives the expected size of the effect and nothing else; it is never a verdict and never a gate. Vehicle B has no recorded option quotes in these years and is not reported there"
+  },
+  "forward": {
+    "first_session": "2026-11-13, the first session after registration. The ticket's 'after 3 Nov' is tightened: T-2648's holdout copy reached 5 Nov and the October TSMOM12 decision (30 Oct) was held into November, so no position decided before 13 Nov is counted",
+    "first_decisions": "TSMOM12: the last session of November 2026 (shared.session). TRB200: any session from 2026-11-13 whose 200-session lookback ends before it",
+    "earliest_verdict": "at the pace of the papers' rules, about 24 TSMOM12 trades across the two indexes a year and a few TRB200 trades a year: the TSMOM12 line can first reach its minimum near December 2027; TRB200 most likely never inside two years and then reports INSUFFICIENT"
+  },
+  "pass_rule": {
+    "each_line_all_three": [
+      "n of at least 24 closed trades over both indexes on the line (signal x vehicle), forward sessions only",
+      "mean net rupees a lot after costs above 0 and mean net R (on the 2.5 % catastrophe distance as T-2648's unit, for comparison only) above 0",
+      "Benjamini-Hochberg over the 4 lines (TSMOM12 and TRB200 x futures and spread) at validation.yaml backtest_gate.fdr_q, on a day-clustered t of the mean net rupees"
+    ],
+    "insufficient": "fewer trades than the minimum: INSUFFICIENT, reported every month, never a pass",
+    "fail": "anything else. A failed line ends that line: no other hold, lookback, strike gap, roll day or stop on these sessions"
+  },
+  "report": ["trades and sessions per line", "mean and median net rupees a lot", "mean net R", "win %", "worst trade and worst open drawdown a lot (futures have no stop: the size of a bad month is part of the answer)", "both indexes apart", "the development index-proxy figures beside (labelled, read before)", "the T-2648 option figures beside (labelled)"],
+  "what_a_result_cannot_say": [
+    "Futures without a stop carry an unlimited loss within the hold and margin calls; a pass says the average paid, not that the worst month is bearable; that is the owner's decision",
+    "The signals were already seen on development and holdout by T-2648; only forward sessions are fresh, and they are few",
+    "Two indexes, one market regime at a time: a year of forward sessions is one regime",
+    "The spread line counts only trades with recorded quotes on both legs at both ends; a missing quote drops the trade, which can bias the count",
+    "No live rule follows from any result; a futures or spread My strategy row is the owner's decision"
+  ],
+  "tool": "NOT BUILT. backtest.tools.strategy_library_study prices only the bought option and has no research_rule(inp) function, so the nightly research library (T-3231) cannot run this yet. Needed: a futures / debit-spread vehicle on the same walk (no second engine), its tests, then ONE research_rules.yaml row per signal (NIFTY, BANKNIFTY, day, both, costs futures, registered 2026-11-12, warmup_sessions 252) so the night runs development and forward; the spread line needs the recorded option store and stays outside the library until a recorded-quote reader exists"
+}
