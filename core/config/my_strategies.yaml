@@ -130,7 +130,7 @@ strategies:
     name: "NIFTY opening-range reversal, 60 min, calls"
     status: live
     evidence: "research library ORB reversal, 60-minute range (Groww's published rule rebuilt on our NIFTY bars, T-3225): +0.066 % a trade after futures costs on 331 sessions, both sides together, t 2.86; it passed the luck test only at the small-edge bar (BH q 0.064 with all tries counted), not the proven one (t under 3, Holm not passed); no option result"
-    live_note: "Tested on 5-minute NIFTY index candles: stop on a candle closing back beyond the range side first broken, out at 15:29. Live the stop is that side's level and the plan ends at the route's plan exit; the option was never tested"
+    live_note: "Tested on 5-minute NIFTY index candles: stop on a candle closing back beyond the range side first broken, out at the session's last candle. Live the stop is that side's level and the plan ends at the route's plan exit; the option was never tested"
     watchlist: [NIFTY]
     settings: {"timeframe_minutes": 5, "ema": {"mode": "off"}, "volume": {"enabled": false}, "supertrend": {"require_green": false}, "hold": {"horizon": "same_day"}, "extras": {"orb_reversal": {"enabled": true, "range_minutes": 60}, "direction": {"enabled": true, "side": "breakout"}, "who": {"enabled": true, "kind": "NIFTY"}}}
   - id: nifty-orb-reversal-60-puts
@@ -140,7 +140,7 @@ strategies:
     name: "NIFTY opening-range reversal, 60 min, puts"
     status: live
     evidence: "research library ORB reversal, 60-minute range (Groww's published rule rebuilt on our NIFTY bars, T-3225): +0.066 % a trade after futures costs on 331 sessions, both sides together, t 2.86; it passed the luck test only at the small-edge bar (BH q 0.064 with all tries counted), not the proven one (t under 3, Holm not passed); no option result"
-    live_note: "Tested on 5-minute NIFTY index candles: stop on a candle closing back beyond the range side first broken, out at 15:29. Live the stop is that side's level and the plan ends at the route's plan exit; the option was never tested"
+    live_note: "Tested on 5-minute NIFTY index candles: stop on a candle closing back beyond the range side first broken, out at the session's last candle. Live the stop is that side's level and the plan ends at the route's plan exit; the option was never tested"
     watchlist: [NIFTY]
     settings: {"timeframe_minutes": 5, "ema": {"mode": "off"}, "volume": {"enabled": false}, "supertrend": {"require_green": false}, "hold": {"horizon": "same_day"}, "extras": {"orb_reversal": {"enabled": true, "range_minutes": 60}, "direction": {"enabled": true, "side": "breakdown"}, "who": {"enabled": true, "kind": "NIFTY"}}}
   # ---- The owner's index rule, 7 Nov (T-3165): calls when the closed day and closed week trends are both up, puts when both down, otherwise
