@@ -16,13 +16,22 @@ from datetime import datetime
 from typing import Any
 
 from ideas.ideas import liquidity
-from ideas.paper_ledger import LANE_ASK, QUOTED_ENTRY, QUOTED_EXIT, lane_ask_entry, net_of
+from ideas.ideas.series import IST
+from ideas.paper_ledger import (EQUITY_SIZE_BASIS, LANE_ASK, QUOTED_ENTRY, QUOTED_EXIT, equity_net, equity_product,
+                                equity_quantity, lane_ask_entry, net_of)
 
 IN_TRADE, CLOSED, WAITING, NOT_TRADED = "in_trade", "closed", "waiting", "not_traded"
 WAITING_STATUSES = frozenset({"PENDING", "APPROACHING", "WATCH", "WATCH_ONLY"})
 COSTS_UNAVAILABLE = "COSTS_UNAVAILABLE"
 NOT_MODELLED = "NOT_MODELLED"   # the ledger's word: charges are modelled for a bought option only
 BASIS_WORDS = {"BEST_BID": "BID", "BEST_ASK": "ASK", "LTP": "LAST_TRADE"}
+# T-3390: why a row carries no rupee result (a priced row says None)
+NO_ENTRY = "no entry price recorded"
+NO_LOT = "no lot size recorded for the contract"
+NO_SIZE = "no stock trade size configured (backtest.yaml equity.notional_rupees)"
+NOT_MODELLED_WHY = "costs are modelled for bought options and cash stocks only"
+COSTS_WHY = "costs could not be computed: a rate in costs.yaml is missing or unreadable"
+NO_PRICE_WHY = "no quote or bar close stored for it"
 
 
 def _num(value: Any) -> float | None:
@@ -57,6 +66,35 @@ def _plan_close(item: dict) -> tuple[float, str] | None:
     return None
 
 
+def _stamp(value) -> datetime | None:
+    """A Kite quote time (exchange time, IST when it carries no zone), else None."""
+    try:
+        at = datetime.fromisoformat(str(value).replace("Z", "+00:00").replace(" ", "T", 1))
+    except (TypeError, ValueError):
+        return None
+    return at if at.tzinfo else at.replace(tzinfo=IST)
+
+
+def equity_mark(answer, now: datetime, quiet: bool, max_age_s: float) -> tuple[dict | None, str | None]:
+    """T-3390: (price, None) of an open paper stock leg from its NSE quote (one stock of the shared /api/market/quotes
+    body, Kite /quote shape): in session the best bid when the depth has one (a long sells into it), else the last
+    traded price; off-market the last traded price (the session's close). Stale only in session, when older than
+    ``max_age_s``. (None, why) when there is no usable price."""
+    quote, why = answer if isinstance(answer, tuple) and len(answer) == 2 else (None, None)
+    if not isinstance(quote, dict):
+        return None, why or NO_PRICE_WHY
+    at = _stamp(quote.get("timestamp") or quote.get("last_trade_time"))
+    depth = quote.get("depth") if isinstance(quote.get("depth"), dict) else {}
+    bids = depth.get("buy") or []
+    bid = _num(bids[0].get("price")) if bids and isinstance(bids[0], dict) else None
+    ltp = _num(quote.get("last_price"))
+    value, basis = (bid, "BID") if bid and bid > 0 and not quiet else (ltp, "LAST_TRADE")
+    if value is None or value <= 0:
+        return None, "the stock quote has no price"
+    stale = not quiet and (at is None or (now - at).total_seconds() > max_age_s)
+    return {"value": value, "at": at.isoformat() if at else None, "basis": basis, "stale": stale}, None
+
+
 def mark(item: dict, answer, now: datetime, quiet: bool) -> dict | None:
     """The price an open paper leg is valued at, with its time and an honest ``stale``: the fresh best bid (ask for a
     short leg) of the quote read, else its last traded price, else the engine's newest bar close. Stale only while
@@ -80,11 +118,13 @@ def mark(item: dict, answer, now: datetime, quiet: bool) -> dict | None:
 
 
 def price_result(item: dict, price: float, costs_cfg: dict | None, base: dict | None, exit_quoted: bool = False,
-                 fills: dict | None = None, at_exit=None) -> dict:
+                 fills: dict | None = None, at_exit=None, equity_notional: float | None = None) -> dict:
     """The whole paper position (1 lot) at ``price``, through the paper ledger's one net: gross, R before costs, and for a
     bought option the round trip's costs and the rupees and R after them. ``fills``: this idea's resolved
     {"entry_fill", "exit_fill"} (session_outcomes.build_row), when known; a closed row then prices those fills. Costs that
-    cannot be computed stay None with their basis, so a row without them is never added to an after-costs total."""
+    cannot be computed stay None with their basis, so a row without them is never added to an after-costs total.
+    T-3390: a cash stock (kind EQUITY) is ``equity_notional`` rupees of shares (paper_ledger.equity_quantity, the
+    backtest's sizing) through paper_ledger.equity_net; ``reason`` says why a row has no net (None when it has one)."""
     side = str(item.get("side") or "BUY").upper()
     sign = 1 if side == "BUY" else -1
     card = _num(item.get("leg_entry")) or _num(item.get("entry"))
@@ -100,16 +140,21 @@ def price_result(item: dict, price: float, costs_cfg: dict | None, base: dict | 
     lot = _num((item.get("contract") or {}).get("lot_size"))
     risk = abs(card - stop) if card is not None and stop is not None and card != stop else None
     out = {"gross_rupees": None, "gross_r": None, "costs_rupees": None, "net_rupees": None, "net_r": None,
-           "cost_basis": NOT_MODELLED, "fill_basis": fill_basis, "exit_price": price}
+           "cost_basis": NOT_MODELLED, "fill_basis": fill_basis, "exit_price": price, "reason": NO_ENTRY}
     if entry is None:
         return out
     if risk:
         out["gross_r"] = round(sign * (price - entry) / risk, 2)
+    if item.get("kind") == "EQUITY":
+        return _equity_result(item, out, entry, price, side, costs_cfg, risk, at_exit, equity_notional)
     if not lot or lot <= 0:
+        out["reason"] = NO_LOT
         return out
     out["gross_rupees"] = round(sign * (price - entry) * int(lot), 2)
     if item.get("kind") != "OPTION" or side != "BUY":
+        out["reason"] = NOT_MODELLED_WHY
         return out
+    out["reason"] = COSTS_WHY
     if costs_cfg is None:
         out["cost_basis"] = COSTS_UNAVAILABLE
         return out
@@ -119,7 +164,29 @@ def price_result(item: dict, price: float, costs_cfg: dict | None, base: dict | 
         out["cost_basis"] = COSTS_UNAVAILABLE
         return out
     out.update(costs_rupees=money["costs_rupees"], net_rupees=money["net_rupees"], cost_basis="AFTER_COSTS",
-               net_r=round(money["net_r"], 2) if money["net_r"] is not None else None)
+               net_r=round(money["net_r"], 2) if money["net_r"] is not None else None, reason=None)
+    return out
+
+
+def _equity_result(item: dict, out: dict, entry: float, price: float, side: str, costs_cfg: dict | None,
+                   risk: float | None, at_exit, notional: float | None) -> dict:
+    """T-3390: a cash stock row: its share count (sized on the card's entry), then the one cash net after costs."""
+    qty = equity_quantity(_num(item.get("leg_entry")) or _num(item.get("entry")) or entry, notional)
+    if qty is None:
+        out["reason"] = NO_SIZE
+        return out
+    product = equity_product(item.get("horizon"), _iso(item.get("entry_at")), at_exit)
+    out.update(quantity=qty, size_basis=EQUITY_SIZE_BASIS, product=product,
+               gross_rupees=round((1 if side == "BUY" else -1) * (price - entry) * qty, 2), reason=COSTS_WHY)
+    if costs_cfg is None:
+        out["cost_basis"] = COSTS_UNAVAILABLE
+        return out
+    money = equity_net(entry, price, qty, side, costs_cfg, product, risk)
+    if money["net_rupees"] is None:
+        out["cost_basis"] = COSTS_UNAVAILABLE
+        return out
+    out.update(costs_rupees=money["costs_rupees"], net_rupees=money["net_rupees"], cost_basis="AFTER_COSTS",
+               net_r=round(money["net_r"], 2) if money["net_r"] is not None else None, reason=None)
     return out
 
 
@@ -131,7 +198,7 @@ def _row(item: dict, state: str, session: str) -> dict:
     return {"idea_id": item.get("idea_id"), "basis": "PAPER", "state": state, "status": item.get("status"),
             "symbol": item.get("symbol"), "label": contract.get("display_name") or contract.get("label") or item.get("symbol"),
             "family": item.get("family"), "kind": item.get("kind"), "side": item.get("side"),
-            "lot_size": _num(contract.get("lot_size")), "opened_session": opened, "carried": bool(opened and opened != session),
+            "lot_size": _num(contract.get("lot_size")), "horizon": item.get("horizon"), "opened_session": opened, "carried": bool(opened and opened != session),
             "entry": _num(item.get("leg_entry")) or _num(item.get("entry")), "entry_at": _iso(item.get("entry_at")),
             "stop": _num(item.get("stop")), "initial_stop": _num(item.get("initial_stop")),
             "stop_trailed": bool(item.get("stop_trailed")), "targets": targets, "targets_hit": hit,
@@ -152,11 +219,20 @@ def open_contracts(items: list[dict]) -> list[dict]:
     return [i["contract"] for i in items if state_of(i) == IN_TRADE and isinstance(i.get("contract"), dict)]
 
 
+def open_stocks(items: list[dict]) -> list[str]:
+    """T-3390: the NSE symbols of the cash stock ideas in a trade: the one stock quote batch of a read."""
+    return list(dict.fromkeys(str(i.get("symbol") or "").upper() for i in items
+                              if state_of(i) == IN_TRADE and i.get("kind") == "EQUITY" and i.get("symbol")))
+
+
 def build_body(items: list[dict], quotes: dict, session: str | None, costs_cfg: dict | None, base: dict | None, now: datetime,
-               quiet: bool, today: str, fills: dict | None = None) -> dict:
+               quiet: bool, today: str, fills: dict | None = None, stock_quotes: dict | None = None,
+               equity_notional: float | None = None, max_age_s: float = 0.0) -> dict:
     """The read's body. Rows: in a trade first, the worst open result first (the nearest to its stop), unpriced after;
     then closed, newest exit first. Waiting and not traded ideas are counts only. All sums are the server's. ``fills``:
-    {idea_id: resolved fills} of closed rows (T-3132); missing = priced at the card and labelled so."""
+    {idea_id: resolved fills} of closed rows (T-3132); missing = priced at the card and labelled so. T-3390:
+    ``stock_quotes`` {SYMBOL: (NSE quote, reason)} of the open cash stock rows, ``equity_notional`` their size; a row in
+    a trade with no price says why (``price_reason``)."""
     counts = {IN_TRADE: 0, CLOSED: 0, WAITING: 0, NOT_TRADED: 0}
     in_trade, closed = [], []
     for item in items:
@@ -165,15 +241,24 @@ def build_body(items: list[dict], quotes: dict, session: str | None, costs_cfg: 
         if state == IN_TRADE:
             row = _row(item, state, session or "")
             symbol = str((item.get("contract") or {}).get("tradingsymbol") or "").upper()
-            row["price"] = mark(item, quotes.get(symbol), now, quiet)
-            row["open"] = (price_result(item, row["price"]["value"], costs_cfg, base, row["price"]["basis"] in ("BID", "ASK"))
+            if item.get("kind") == "EQUITY":
+                answer = (stock_quotes or {}).get(str(item.get("symbol") or "").upper())
+                row["price"], why = equity_mark(answer, now, quiet, max_age_s)
+            else:
+                row["price"] = mark(item, quotes.get(symbol), now, quiet)
+                why = None if row["price"] else NO_PRICE_WHY
+            row["price_reason"] = None if row["price"] else why
+            row["open"] = (price_result(item, row["price"]["value"], costs_cfg, base, row["price"]["basis"] in ("BID", "ASK"),
+                                        at_exit=now.isoformat(), equity_notional=equity_notional)
                            if row["price"] else None)
             in_trade.append(row)
         elif state == CLOSED:
             row, event = _row(item, state, session or ""), _last_priced_event(item)
             row["exit"] = {"price": _num(event.get("price")), "at": _iso(event.get("at")), "type": event.get("type")} if event else None
             row["result"] = (price_result(item, row["exit"]["price"], costs_cfg, base, False,
-                                          (fills or {}).get(item.get("idea_id")), row["exit"]["at"]) if event else None)
+                                          (fills or {}).get(item.get("idea_id")), row["exit"]["at"], equity_notional)
+                             if event else None)
+            row["result_reason"] = None if row["result"] else "no closing price recorded"
             closed.append(row)
     in_trade.sort(key=lambda r: (not (r["open"] and r["open"]["net_r"] is not None),
                                  (r["open"] or {}).get("net_r") or 0.0))
