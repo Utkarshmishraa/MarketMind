@@ -71,7 +71,7 @@ def test_one_research_row_reads_the_preregistration_and_never_alerts():
     assert row["params"].get("nifty_bars") is True and row["registered"] == date(2026, 11, 12) and row["status"] == "NOT CERTIFIED"
     assert not rr.live_alert_row(row), "a research row, never a live alert row"
     pre = json.loads((rr.STUDIES / row["preregistration"]).read_text(encoding="utf-8"))
-    assert pre["id"].startswith("T-3318") and pre["owner_approval"].startswith("PENDING")
+    assert pre["id"].startswith("T-3318") and pre["owner_approval"].startswith("owner, 12 Nov 2026")   # approved for one holdout read
     assert rr.declared_tries(row) == [(dd.LINE, rr.PRIMARY)] and len(rr.rule_version(row)) == 12
     assert dd.wants_symbol(row, "NIFTY BANK") and not dd.wants_symbol(row, "NIFTY 50")
 
