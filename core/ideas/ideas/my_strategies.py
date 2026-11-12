@@ -456,6 +456,7 @@ class Forward:
     sessions: set = field(default_factory=set)
     unpriced: int = 0
     timed: list = field(default_factory=list)   # (when, net R), for the record's two halves in time order
+    by_market: dict = field(default_factory=dict)   # T-3205: market type at entry -> [net R]
 
     def t(self) -> float | None:
         """Mean net R over its standard error; None under two trades or with no spread."""
@@ -497,9 +498,12 @@ def forward_results(rows: Iterable[dict]) -> dict[str, dict]:
         one.rupees += row["net_rupees_1_lot"]
         one.sessions.add(row.get("session"))
         one.timed.append((str(row.get("exit_at") or row.get("session") or ""), row["net_r"]))
+        one.by_market.setdefault(market_of_label(row.get("regime_label")), []).append(row["net_r"])
     return {family: {"trades": f.trades, "wins": f.wins, "win_pct": round(100 * f.wins / f.trades, 1) if f.trades else None,
                      "mean_net_r": round(sum(f.net_r) / f.trades, 3) if f.trades else None, "net_rupees": round(f.rupees),
-                     "sessions": len(f.sessions), "unpriced": f.unpriced, "t": f.t(), "halves": f.halves()} for family, f in kept.items()}
+                     "sessions": len(f.sessions), "unpriced": f.unpriced, "t": f.t(), "halves": f.halves(),
+                     "by_market": {k: {"trades": len(v), "wins": sum(1 for x in v if x > 0), "mean_net_r": round(sum(v) / len(v), 3)}
+                                   for k, v in sorted(f.by_market.items())}} for family, f in kept.items()}
 
 
 def nightly_of(family: str, view: dict | None = None) -> dict:
@@ -513,12 +517,65 @@ def nightly_of(family: str, view: dict | None = None) -> dict:
     if rule is None:
         return {"state": "UNAVAILABLE", "reason": f"{family} is not in the research rule library yet"}
     out = {"state": rule.get("state"), "session": body.get("session"), "built_at": body.get("built_at"), "reason": rule.get("reason")}
-    line = next(iter((rule.get("tiers") or {}).values()), None)
+    key, line = next(iter((rule.get("tiers") or {}).items()), (None, None))
     if rule.get("state") in ("OK", "WAITING_BUDGET") and line:
         p, f = line.get("primary") or {}, line.get("forward") or {}
+        market = ((rule.get("lines") or {}).get(key) or {}).get("market") or {}
         out.update({"tier": line.get("tier"), "n": p.get("n"), "win_pct": p.get("win_pct"), "mean_net_pct": p.get("mean"), "t": p.get("t"),
-                    "forward_n": f.get("n"), "span": (rule.get("development") or {}).get("span")})
+                    "forward_n": f.get("n"), "span": (rule.get("development") or {}).get("span"),
+                    "by_market": {k: {"n": m.get("n"), "mean_net_pct": m.get("mean"), "t": m.get("t"), "win_pct": m.get("win_pct")}
+                                  for k, m in sorted(market.items()) if isinstance(m, dict)}})
     return out
+
+
+# ── T-3205 (owner 7 Nov 2026: "perform similar in uptrend, downtrend and sideways"): each setup's record split by market type ─────────
+# A labelled tilt, UNCALIBRATED: it never switches a setup off, ranks, sizes, gates or changes which alerts fire. The backtest cell is the
+# research library's own split of the row's primary line (backtest.research_rules.score ``market``: NIFTY's daily trend on its own day closes
+# up to the signal day); the live cell is the paper ledger's regime_label, the canonical regime stored on the entry event (the vocabulary the
+# options lane router reads, qualify.REGIME_WORDS). The two are different readings of the market and are said apart, never mixed.
+MARKETS = ("up", "sideways", "down")
+MARKET_OF_LABEL = {"TREND_UP": "up", "TREND_DOWN": "down", "RANGE": "sideways"}
+TILT_HOLDS, TILT_UNCLEAR, TILT_LOSES = "holds up", "not clear", "loses"
+TILTS = (TILT_LOSES, TILT_UNCLEAR, TILT_HOLDS)
+TILT_LABEL = "UNCALIBRATED"
+TILT_BASIS = (f"By market type, {TILT_LABEL}: a label, never a gate. Backtest: the nightly research figure split by NIFTY's daily trend up to "
+              f"the signal day; a type holds up with {rr.MIN_N} or more trades, a mean above zero and t {rr.EDGE_T:g} or more, loses with "
+              f"{rr.MIN_N} or more and a mean at or below zero, otherwise not clear (no multiple-test adjustment: hence uncalibrated). "
+              f"Live: paper trades with a recorded quote, by the market type stored at entry; {rr.MIN_N} or more with a mean at or below "
+              "zero lower the tilt one step; the live record alone never raises it.")
+
+
+def market_of_label(label: str | None) -> str:
+    """The market type word of a canonical regime label (TREND_UP / TREND_DOWN / RANGE); anything else is "unknown", never guessed."""
+    return MARKET_OF_LABEL.get(str(label or ""), "unknown")
+
+
+def _cell_tilt(bt: dict | None, live: dict | None) -> str:
+    n, mean, t = (bt or {}).get("n") or 0, (bt or {}).get("mean_net_pct"), (bt or {}).get("t")
+    tilt = TILT_UNCLEAR
+    if n >= rr.MIN_N and mean is not None:
+        tilt = TILT_LOSES if mean <= 0 else TILT_HOLDS if t is not None and t >= rr.EDGE_T else TILT_UNCLEAR
+    lm = (live or {}).get("mean_net_r")
+    if int((live or {}).get("trades") or 0) >= rr.MIN_N and lm is not None and lm <= 0 and tilt != TILT_LOSES:
+        tilt = TILTS[TILTS.index(tilt) - 1]
+    return tilt
+
+
+def market_tilt(forward: dict | None, nightly: dict | None) -> dict:
+    """T-3205: {label, basis, cells: [{market, tilt, backtest, live}], line}: one cell per market type (up, sideways, down), the backtest
+    cell from ``nightly_of``'s ``by_market``, the live cell from ``forward_results``'s ``by_market``. Pure; a label only."""
+    bt_all, live_all = (nightly or {}).get("by_market") or {}, (forward or {}).get("by_market") or {}
+    cells, parts = [], []
+    for m in MARKETS:
+        bt, live = bt_all.get(m), live_all.get(m)
+        tilt = _cell_tilt(bt, live)
+        cells.append({"market": m, "tilt": tilt, "backtest": bt, "live": live})
+        bt_said = (f"backtest {bt['mean_net_pct']:+.3f} % on {bt['n']}" + (f", t {bt['t']:.1f}" if bt.get("t") is not None else "")
+                   if bt and bt.get("n") and bt.get("mean_net_pct") is not None else "backtest none")
+        live_said = (f"live {live['mean_net_r']:+.3f} R on {live['trades']}" if live and live.get("trades") else "live none yet")
+        parts.append(f"{m}: {tilt} ({bt_said}; {live_said})")
+    return {"label": TILT_LABEL, "basis": TILT_BASIS, "cells": cells,
+            "line": f"By market type ({TILT_LABEL}, a label): " + "; ".join(parts) + "."}
 
 
 def grade_now(strategy: Strategy, forward: dict | None) -> dict:

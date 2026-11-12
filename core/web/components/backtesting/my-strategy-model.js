@@ -41,6 +41,13 @@ export function strategyWarnings(s) {
   return out;
 }
 
+/** T-3205: the server's tilt by market type in a few words ("up holds up · sideways not clear · down loses"), or null. A label
+ *  (UNCALIBRATED), never a gate; the full line with its numbers is in Details. */
+export function marketTiltFace(s) {
+  const cells = s?.market_tilt?.cells;
+  return Array.isArray(cells) && cells.length ? cells.map(c => `${c.market} ${c.tilt}`).join(' · ') : null;
+}
+
 /** One card's face: the headline (name and timeframe), the alert state, the grade badge, the cautions and 3-4 numbers. */
 export function strategyFace(s) {
   const tf = num(s.timeframe_minutes) ? `${s.timeframe_minutes} min` : '';
@@ -52,6 +59,7 @@ export function strategyFace(s) {
     ...(num(b.trades) ? [{key: 'n', label: 'Backtest trades', value: String(b.trades)}] : []),
     {key: 'live', label: 'Live trades', value: `${liveTrades}${need ? ` of ${need} needed` : ''}${liveTrades && num(f.mean_net_r) ? `, ${signedNumber(f.mean_net_r, 3, ' R')}` : ''}`},
     {key: 'today', label: 'Ideas today', value: String(num(s.today) ? s.today : 0)},
+    ...(marketTiltFace(s) ? [{key: 'market', label: 'By market type (uncalibrated)', value: marketTiltFace(s)}] : []),
   ];
   return {headline, alertsOn: Boolean(s.enabled), grade: GRADE_BADGE[s.grade] || null, warnings: strategyWarnings(s), facts};
 }
