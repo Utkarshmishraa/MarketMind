@@ -1,0 +1,33 @@
+/* T-3414 System › Logs: the filter bar and the log rows. Tokens only (app/ui-tokens.css). */
+.bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px var(--gap); margin-bottom: var(--gap); font-size: var(--f12); color: var(--muted); min-width: 0; }
+.bar label { display: inline-flex; align-items: center; gap: 4px; }
+.bar select, .bar input { font: inherit; font-size: var(--f12); color: var(--text); background: var(--panel2); border: 1px solid var(--line); border-radius: var(--r-control); padding: 2px 6px; min-width: 0; }
+.seg { display: inline-flex; gap: 0; }
+.seg > button { border-radius: 0; }
+.seg > button:first-child { border-radius: var(--r-control) 0 0 var(--r-control); }
+.seg > button:last-child { border-radius: 0 var(--r-control) var(--r-control) 0; }
+.seg > button + button { margin-left: -1px; }
+.custom { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.hint { color: var(--faint); }
+.search { flex: 1 1 14em; max-width: 28em; }
+.barEnd { margin-left: auto; color: var(--faint); }
+.list { list-style: none; margin: 0; padding: 0; }
+.row { border-bottom: 1px solid var(--line); }
+.row:last-child { border-bottom: 0; }
+.summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; padding: 4px 0; cursor: pointer; font-size: var(--f12); min-width: 0; }
+.time { font-family: var(--font-mono); color: var(--muted); }
+.service { color: var(--muted); }
+.text { color: var(--text); flex: 1 1 12em; min-width: 0; overflow-wrap: anywhere; }
+.detail { padding: 4px 0 8px; font-size: var(--f12); }
+.facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px 10px; margin: 0; }
+.facts > div { display: contents; }
+.facts dt { color: var(--muted); }
+.facts dd { margin: 0; color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
+.trace { margin: 6px 0 0; padding: 6px; background: var(--panel2); border-radius: var(--r-control); font-family: var(--font-mono); font-size: var(--f12); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 20em; overflow: auto; }
+.empty, .more { margin: 0; font-size: var(--f12); color: var(--muted); }
+.counts { width: 100%; border-collapse: collapse; font-size: var(--f12); }
+.counts th { text-align: left; color: var(--muted); font-weight: normal; }
+.counts td, .counts th { padding: 2px 4px; border-bottom: 1px solid var(--line); }
+.link { background: none; border: 0; padding: 0; color: var(--text); font: inherit; cursor: pointer; text-decoration: underline; }
+.link[aria-pressed='true'] { font-weight: 600; }
+.notes { margin: 0; padding-left: 1.2em; font-size: var(--f12); color: var(--muted); }

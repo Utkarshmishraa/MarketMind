@@ -357,6 +357,32 @@ def _incident_title(report: dict[str, Any]) -> str:
     return "; ".join(parts) or "watchdog incident"
 
 
+def incident_reports(path: Path, scan: int = 2000) -> list[dict[str, Any]]:
+    """The watchdog incident log's rows (the newest ``scan`` lines), parsed once for every reader (the status strip
+    below, the Logs page: ideas.operations_logs, T-3414): ``first_at`` (``at``), ``at`` (``last_at`` or ``at``),
+    ``count`` (watchdog runs that saw it), ``title`` (plain, redacted), ``needs_human`` (a handover) and ``report`` (the
+    row itself). Unreadable lines are skipped; a missing file is an empty list."""
+    if not path.is_file():
+        return []
+    with open(path, encoding="utf-8", errors="replace") as handle:
+        lines = handle.readlines()[-scan:]
+    out = []
+    for line in lines:
+        try:
+            report = json.loads(line)
+            began = datetime.strptime(report["at"], "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc)
+            when = datetime.strptime(report.get("last_at") or report["at"],
+                                     "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc)
+            runs = max(1, int(report.get("count") or 1))
+            title = _clean(_incident_title(report))
+            human = any(a.get("action") == "handover" for a in report.get("actions") or [])
+        except (ValueError, KeyError, TypeError, AttributeError):
+            continue
+        out.append({"first_at": began, "at": when, "count": runs, "title": title, "needs_human": human,
+                    "report": report})
+    return out
+
+
 def incidents_source(path: Path, now: Callable[[], datetime], limit: int = 5, scan: int = 2000) -> SourceFn:
     """T-1282: the Docker watchdog's incident log (deploy/docker/watchdog.py appends one JSON line per run that found
     something: a container report / handover, disk, storage forecast, kernel memory, a failed model load), mounted
@@ -370,22 +396,12 @@ def incidents_source(path: Path, now: Callable[[], datetime], limit: int = 5, sc
             return unavailable(f"{path} is missing: the watchdog has written no incident log on this machine")
         at = now()
         day = at.astimezone(IST).date()
-        with open(path, encoding="utf-8", errors="replace") as handle:
-            lines = handle.readlines()[-scan:]
         today, needs_human = {}, 0
-        for line in lines:
-            try:
-                report = json.loads(line)
-                began = datetime.strptime(report["at"], "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc)
-                when = datetime.strptime(report.get("last_at") or report["at"],
-                                         "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc)
-                runs = max(1, int(report.get("count") or 1))
-            except (ValueError, KeyError, TypeError):
-                continue
+        for item in incident_reports(path, scan):
+            began, when, runs, title, human = (item["first_at"], item["at"], item["count"], item["title"],
+                                               item["needs_human"])
             if when.astimezone(IST).date() != day:
                 continue
-            title = _clean(_incident_title(report))
-            human = any(a.get("action") == "handover" for a in report.get("actions") or [])
             needs_human += human
             first = today.get(title)
             today[title] = {"title": title, "needs_human": human or bool(first and first["needs_human"]),

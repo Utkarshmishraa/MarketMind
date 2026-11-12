@@ -31,7 +31,7 @@ describe('T-2574 the page tabs fit the header; the rest are in a More menu', () 
     const health = foldTabs(pageTabs('/system', '', true));
     // T-3103: header.tabChars 56 holds Backtest's six tabs; MVP 028 (11 Nov): with Strategies the row folds, and the
     // More button's own characters come out of the budget (a 54-character row plus More wrapped the header at 1920)
-    expect(labels(health.shown)).toEqual(['Health', 'Kite and accounts', 'Jobs', 'Storage', 'Settings', 'AI']);
+    expect(labels(health.shown)).toEqual(['Health', 'Logs', 'Kite and accounts', 'Jobs', 'Storage', 'Settings', 'AI']);   // T-3414: + Logs (4 characters, fits)
     expect(labels(health.more)).toEqual(['Strategies', 'Dev board']);
     expect(labels(foldTabs(pageTabs('/system', 'view=strategies', true)).shown)).toContain('Strategies');
     for (const view of SYSTEM_VIEWS) {

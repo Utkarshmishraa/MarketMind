@@ -153,7 +153,7 @@ describe('T-1399 navigation: 8 pages, page tabs, no page lost (review must-fix 4
     expect(pageTabs('/system', 'view=jobs', true).find(t => t.active).label).toBe('Jobs');
     expect(pageTabs('/system', 'view=kite', true).find(t => t.active).label).toBe('Kite and accounts');
     // the System tabs (and the Dev board on this PC)
-    expect(pageTabs('/system', '', true).map(t => t.label)).toEqual(['Health', 'Kite and accounts', 'Jobs', 'Storage', 'Settings', 'Strategies', 'AI', 'Dev board']);
+    expect(pageTabs('/system', '', true).map(t => t.label)).toEqual(['Health', 'Logs', 'Kite and accounts', 'Jobs', 'Storage', 'Settings', 'Strategies', 'AI', 'Dev board']);   // T-3414: + Logs
     expect(pageTabs('/system', '', true).find(t => t.active).label).toBe('Health');
     expect(pageTabs('/system', 'tab=ai', true).find(t => t.active).label).toBe('AI');
     expect(pageTabs('/news', 'tab=knowledge', true).map(t => t.label)).toEqual(['India', 'World']);   // T-2448: no Knowledge tab

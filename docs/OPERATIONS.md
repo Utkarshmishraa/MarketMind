@@ -131,6 +131,7 @@ describe the retired WSL layout and are kept as history until each section is re
 | Goal | Where |
 |---|---|
 | Container health | `docker ps` (health column), `docker logs <container>` |
+| Every service's warnings, errors, job results, restarts and incidents together | System › Logs (`/logs`, owner only; T-3414). `docker logs` is still the full console of one container (and the only one for ai) |
 | Kite session state, today's risk state | the quick checks in [docs/COMMANDS.md](COMMANDS.md) |
 | What restarted and why | the Docker watchdog log and incidents (`deploy/docker/watchdog.py`) |
 
