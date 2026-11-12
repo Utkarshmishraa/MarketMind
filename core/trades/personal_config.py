@@ -317,6 +317,36 @@ def market_open(now: datetime, cfg: PersonalConfig) -> tuple[bool, str]:
     return True, "OPEN"
 
 
+def contract_expired(pos: dict, now: datetime, cfg: PersonalConfig) -> dict | None:
+    """T-3398 (live 12 Nov 2026 19:30, account B: SENSEX 12 Nov 82600 CE at 0.05, still in Kite's positions on the
+    expiry evening, read "no stop" / "Set a stop"): the contract of a leg Kite still lists has EXPIRED once its expiry
+    day's F&O trading has ended. The end is the session owner's (shared.session ``contract_close_time`` on the
+    Tracker's calendar, the F&O continuous end: the later of the two ends on an index expiry day), never a clock rule of
+    its own; an expiry before today is expired whatever the schedule says. An expiry today with no readable schedule is
+    not called expired (the leg reads as before). Then nothing can trade it: it is settled at its last price (an option
+    worth nothing settles at 0), its P&L is final and no stop or target applies. None: not expired (or no expiry)."""
+    raw = pos.get("expiry")
+    try:
+        expiry = date.fromisoformat(str(raw)[:10]) if raw else None
+    except ValueError:
+        expiry = None
+    today = now.astimezone(IST).date()
+    if expiry is None or expiry > today:
+        return None
+    sched = tracker_schedule(cfg)
+    try:
+        ends = sched.contract_close_time(expiry, expiry, index=False, any_day=True) if sched is not None else None
+    except Exception:  # noqa: BLE001 - no era covers the day: an expiry today stays open, an earlier one is expired
+        ends = None
+    ended_at = datetime.combine(expiry, ends, IST) if ends is not None else None
+    if expiry == today and (ended_at is None or now < ended_at):
+        return None
+    price = _num(pos.get("ltp"))
+    settled = f"settled at {price:,.2f}" if price is not None else "settled at the exchange's price (no last price read)"
+    return {"expiry": expiry.isoformat(), "ended_at": ended_at.isoformat() if ended_at else None,
+            "settle_price": price, "text": f"Expired {expiry.day} {expiry:%b}: {settled}; P&L final, no stop or target"}
+
+
 # T-2804: why a leg's fills table is empty, in plain words (shown on the page as "Not available: ...")
 FILLS_EARLIER_SESSION = ("bought in an earlier session: Kite lists only today's trades and the server's stored fills "
                          "do not show this trade's entry, so its entry is your Kite average price (an estimate)")

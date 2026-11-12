@@ -66,6 +66,9 @@ def open_row(item: dict) -> dict:
     protection = bool(hedge) and hedge.get("role") == "PROTECTION"
     if protection:   # T-3356: the protection leg shows the pair's stop and no money-at-its-own-stop line
         stop, word = _num(verdict.get("stop")), "protection"
+    expired = item.get("expired") if isinstance(item.get("expired"), dict) else None
+    if expired:   # T-3398: the contract's expiry day has ended: settled, P&L final, no stop, target or risk at a stop
+        stop, word = None, "expired"
     user = item.get("user_plan") or {}
     plan = user.get("exit_at")
     return {"id": item.get("id"), "name": item.get("name") or item.get("tradingsymbol"),
@@ -75,16 +78,19 @@ def open_row(item: dict) -> dict:
             "entry": _num(item.get("avg_price")), "now": now, "pnl": _num(item.get("pnl")),
             "pnl_pct": _num(item.get("pnl_pct")),
             "pnl_help": None if _num(item.get("pnl")) is not None else "No price read yet, so no P&L.",
-            "stop": stop, "target": _next_target(item, now["price"]), "plan_exit": plan,
+            "stop": stop, "target": None if expired else _next_target(item, now["price"]),
+            "plan_exit": None if expired else plan, "expired": expired,
             "plan": {k: user.get(k) for k in ("stop", "targets", "exit_at", "source")},   # your own plan (the form)
             "opened_at": item.get("opened_at"), "carried": bool(item.get("carried")), "word": word,
             # owner 9 Nov 2026: one line each, its sentence behind the ?
             "keep": view_lines.keep(item), "alert": view_lines.latest_alert(item), "gift": view_lines.gift_leg(item),
-            "help": verdict.get("headline") or (risk.get("text") if stop is None else None),
+            "help": expired["text"] if expired else verdict.get("headline") or (risk.get("text") if stop is None else None),
             # T-3356: the protective hedge this leg belongs to (group id and role; the groups are the part's `groups`)
             "hedge": hedge, "stop_of": "pair" if protection else None,
             # owner 11 Nov 2026: the old card's money at the stop, chips, booked lots and the trade file's cards
-            "risk": None if protection else view_file.risk(item), "chips": view_file.chips(item), "booked": view_file.booked(item),
+            "risk": None if protection or expired else view_file.risk(item),
+            "chips": [c for c in view_file.chips(item) if not (expired and c.get("key") == "expiry")],
+            "booked": view_file.booked(item),
             "estimate": view_file.estimate(item), "broken_count": len(verdict.get("rules_broken") or []),
             "file": view_file.file_facts(item),
             # T-3313: whose Kite account (only when more than one is registered: the tracker sets it then)

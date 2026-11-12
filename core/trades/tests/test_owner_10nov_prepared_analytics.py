@@ -25,7 +25,7 @@ def test_reads_are_served_from_memory_and_rebuilt_only_when_trades_close():
     async def scenario():
         tracker, built, t = Tracker(), [], [0.0]
 
-        async def builder(trk, period, basis, now):
+        async def builder(trk, period, basis, now, account):
             built.append((period, trk.marker))
             return {"period": period, "marker": trk.marker}
         prepared = ar.PreparedAnalytics(tracker, clock=lambda: NOW, monotonic=lambda: t[0], builder=builder)

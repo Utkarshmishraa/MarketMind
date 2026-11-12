@@ -27,6 +27,7 @@ from trades.personal_config import (
     session_day,
     tracker_schedule,
 )
+from trades.fills_basis import tag_account
 from trades.personal_rules import _iso, _num, _parse, stop_side_problem
 from urllib.parse import quote
 
@@ -398,18 +399,25 @@ class SyncMixin:
             converted += 1
         return converted
 
-    async def _stored_fills(self, client: httpx.AsyncClient, session: str) -> list[dict | None] | None:
+    async def _stored_fills(self, client: httpx.AsyncClient, session: str,
+                            account: str | None = None) -> list[dict | None] | None:
         """The server's stored broker fills of ``session`` (read-only GET /kite/trade-journal?session_date=),
-        parsed (fills_basis.parse_fill: an unusable fill is None); None when the store could not be read."""
-        body = await self._stored_journal(client, session)
-        return None if body is None else [fills_basis.parse_fill(r) for r in body["items"]]
+        parsed (fills_basis.parse_fill: an unusable fill is None); None when the store could not be read. T-3398: a
+        further ``account``'s fills (its own store, ``&account=``) carry its ``account_id``, so they key to its legs."""
+        body = await self._stored_journal(client, session, account)
+        if body is None:
+            return None
+        return [tag_account(fills_basis.parse_fill(r), account) for r in body["items"]]
 
-    async def _stored_journal(self, client: httpx.AsyncClient, session: str) -> dict | None:
-        """The server's stored journal of ``session``; None when the store could not be read."""
+    async def _stored_journal(self, client: httpx.AsyncClient, session: str, account: str | None = None) -> dict | None:
+        """The server's stored journal of ``session`` (T-3398: of ``account``, the primary when None); None when the
+        store could not be read."""
+        params = {"session_date": session}
+        if account and account != PRIMARY_ACCOUNT:
+            params["account"] = account
         try:
             _local(self.cfg.server_base)
-            response = await client.get(self.cfg.server_base + "/kite/trade-journal",
-                                        params={"session_date": session})
+            response = await client.get(self.cfg.server_base + "/kite/trade-journal", params=params)
             body = response.json() if response.status_code == 200 else None
         except (httpx.HTTPError, ValueError):
             return None
@@ -458,16 +466,19 @@ class SyncMixin:
             cache.update(day=today, sessions={}, found={})
         return cache
 
-    async def _session_fills(self, client: httpx.AsyncClient, session: str, today: str) -> list[dict | None] | None:
+    async def _session_fills(self, client: httpx.AsyncClient, session: str, today: str,
+                             account: str | None = None) -> list[dict | None] | None:
         """One earlier session's stored fills of that session (``_stored_fills``), kept for the read day ``today``;
-        None (not kept) when the store could not be read. Shared by the carried entries and the carry-in repair."""
+        None (not kept) when the store could not be read. Shared by the carried entries and the carry-in repair.
+        T-3398: kept per account (the primary's under the session alone, as before)."""
         store = self._carry_cache(today)["sessions"]
-        if session not in store:
-            parsed = await self._stored_fills(client, session)
+        key = session if not account or account == PRIMARY_ACCOUNT else f"{account}|{session}"
+        if key not in store:
+            parsed = await self._stored_fills(client, session, account)
             if parsed is None:
                 return None
-            store[session] = [f for f in parsed if f is None or session_day(_parse(f["at"]), self.cfg) == session]
-        return store[session]
+            store[key] = [f for f in parsed if f is None or session_day(_parse(f["at"]), self.cfg) == session]
+        return store[key]
 
     async def _entries_from_store(self, client: httpx.AsyncClient, key: str, overnight: int, today: str,
                                   sched: shared.session.Schedule) -> dict | None:
@@ -537,9 +548,8 @@ class SyncMixin:
                     and session_day(captured, self.cfg) >= session)
         if body.get("status") != "AVAILABLE" and not empty_ok:
             return None
-        fills = [fills_basis.parse_fill(r) for r in body["items"]]
-        if account is not None:   # T-3313: a further account's fills key to its own legs (fills_basis.contract_key)
-            fills = [None if f is None else {**f, "account_id": account} for f in fills]
+        # T-3313: a further account's fills key to its own legs (fills_basis.contract_key)
+        fills = [tag_account(fills_basis.parse_fill(r), account) for r in body["items"]]
         return None if any(f is None for f in fills) else fills
 
     def _read_day(self, fills: list[dict] | None, net: dict, stored: dict[str, dict], now: datetime) -> str:

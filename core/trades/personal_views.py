@@ -23,6 +23,7 @@ from trades.personal_config import (
     _closed_words,
     _monotonic,
     close_kind_of,
+    contract_expired,
     FACT_KEYS,
     FILLS_EARLIER_SESSION,
     FILLS_NOT_KEPT,
@@ -659,6 +660,9 @@ class ViewsMixin:
             view["risk"] = {**view["risk"], "rupees_to_stop": view["risk_now"]["risk_at_stop"],
                             "rupees_to_stop_basis": "RISK_NOW", "rupees_to_stop_at_entry": risk.get("rupees_to_stop")}
         view["time_facts"] = self._time_facts(pos, datetime.now(timezone.utc)) if is_open else None
+        # T-3398: an open leg whose contract's expiry day has ended (shared.session) reads expired: settled at its last
+        # price, P&L final, no stop / target action (view_parts.open_row) and no stop alarm (personal_levels._check)
+        view["expired"] = contract_expired(pos, now or datetime.now(timezone.utc), self.cfg) if is_open else None
         view["profit_steps"] = (self._profit_steps(pos, costs_cfg, datetime.now(timezone.utc))
                                 if is_open and pos.get("kind") == "OPTION" else None)
         view.update(self._fills_view(pos))
