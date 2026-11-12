@@ -268,6 +268,7 @@ def fixture_body() -> dict:
     ]
     raw["history"] = [{"day": "2026-10-20", "stores": {"tapes": 160 * 2 ** 20, "decisions": 80 * 2 ** 20}},
                       {"day": "2026-10-23", "stores": {"tapes": 175 * 2 ** 20, "decisions": 90 * 2 ** 20}}]
+    raw["disk_files"] = disk_files()   # T-3086: the disk file measured, no compact has succeeded yet
     return raw
 
 
@@ -278,3 +279,43 @@ def test_storage_view_web_fixture_is_the_service_answer():
         WEB_FIXTURE.write_text(text, encoding="utf-8", newline="\n")
     assert WEB_FIXTURE.read_text(encoding="utf-8") == text
     assert view["level"] == "act" and view["backups"][0]["id"] == "nightly" and view["stores"][0]["id"] == "news"
+
+
+# ── T-3086: Docker's disk file against its data, and the weekly compact ─────────────────────────────────────────────
+def disk_files(measured_at="2026-10-23T07:51:36+05:30", last_ok_at=None,
+               last_attempt="Refused: 8 container(s) still run.") -> dict:
+    return {"files": [{"id": "docker", "name": "Docker disk file", "state": "ok", "measured_at": measured_at,
+                       "file_gb": 74.16, "data_gb": 56.98, "slack_gb": 17.18, "build_cache_gb": 14.77, "images_gb": 12.05,
+                       "volumes_gb": 30.16}],
+            "compact": {"last_ok_at": last_ok_at, "last_attempt_at": "2026-10-23T05:30:00+00:00", "last_attempt": last_attempt,
+                        "every_days": 7, "day": "Saturday", "time_ist": "10:00", "retry_minutes": 60}}
+
+
+def test_t3086_disk_file_against_its_data_and_a_compact_never_done_is_check():
+    view = sv.build_view(body(disk_files=disk_files()), NOW)
+    file_row, compact = view["disk_files"]
+    assert (file_row["id"], file_row["level"], file_row["file_gb"], file_row["data_gb"], file_row["slack_gb"]) == \
+        ("docker_file", "ok", 74.16, 56.98, 17.18)
+    assert file_row["why"].startswith("74.2 GB on the drive for 57.0 GB of data; 17.2 GB comes back only with a compact")
+    assert compact["level"] == "check" and "no compact has succeeded yet (every 7 days from Saturday 10:00 IST)" in compact["why"]
+    assert "last try 23 Oct 11:00: Refused: 8 container(s) still run." in compact["why"]
+    assert view["level"] == "check" and "Disk file compact: no compact has succeeded yet" in view["headline"]
+
+
+def test_t3086_recent_compact_is_ok_old_one_and_old_measurement_are_check():
+    fresh = sv.build_view(body(disk_files=disk_files(last_ok_at="2026-10-17T05:00:00+00:00")), NOW)
+    assert [r["level"] for r in fresh["disk_files"]] == ["ok", "ok"] and fresh["level"] == "ok"
+    assert fresh["disk_files"][1]["why"] == "last compact 17 Oct 10:30; runs every 7 days from Saturday 10:00 IST"
+    old = sv.build_view(body(disk_files=disk_files(measured_at="2026-10-21T07:51:36+05:30",
+                                                   last_ok_at="2026-10-15T05:00:00+00:00")), NOW)
+    file_row, compact = old["disk_files"]
+    assert file_row["level"] == "check" and "measured 63 h ago" in file_row["why"]
+    assert compact["level"] == "check" and compact["why"].startswith("the last compact was 8 days ago (15 Oct 10:30)")
+
+
+def test_t3086_not_measured_is_check_and_an_older_storage_file_shows_nothing():
+    raw = disk_files()
+    raw["files"][0].update(state="none", measured_at=None, file_gb=None, data_gb=None, slack_gb=None)
+    view = sv.build_view(body(disk_files=raw), NOW)
+    assert view["disk_files"][0]["level"] == "check" and view["disk_files"][0]["why"].startswith("not measured yet")
+    assert sv.build_view(body(), NOW)["disk_files"] == []

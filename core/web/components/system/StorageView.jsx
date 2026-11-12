@@ -7,7 +7,7 @@
 // Read-only: nothing here writes, places, modifies or cancels anything.
 import {PageLayout, useAgeNow, useDrawer} from '@/components/ui';
 import {useSystemView} from '@/hooks/useSystemView';
-import {actNowItems, backupRows, diskRows, headline, storageKpis, storeGroups} from './storage-model';
+import {actNowItems, backupRows, diskFileRows, diskRows, headline, storageKpis, storeGroups} from './storage-model';
 import GlanceRows from '@/components/ui/GlanceRows';
 import styles from './StorageView.module.css';
 
@@ -71,14 +71,24 @@ function DiskList({rows}) {
   </li>)}</ul>;
 }
 
+/** Docker's disk file against its data and the weekly compact: a row each, the service's reason in the tooltip. */
+function DiskFileList({rows}) {
+  return <ul className={styles.list} data-testid="storage-disk-files">{rows.map(f => <li key={f.id} data-disk-file={f.id} data-tone={f.tone}>
+    <div className={styles.storeHead}><b title={f.why}>{f.name}</b><span className={styles.size}>{f.value}</span></div>
+    <p className={styles.facts}>{f.facts.map(t => <span key={t}>{t}</span>)}</p>
+  </li>)}</ul>;
+}
+
 /** The full words of the copies and disks (the Backups and disks card's drawer and the KPIs' drawers). */
-function CopiesDetail({backups, disks}) {
+function CopiesDetail({backups, disks, diskFiles = []}) {
   return <div className={styles.body}>
     <ul className={styles.list}>{backups.map(b => <li key={b.id}><p><b>{b.name}</b> <span className={styles.word} data-tone={b.tone}>{b.word}</span>
       {b.when ? <span className={styles.muted}> · {b.when}</span> : null}</p><p className={styles.muted}>{b.why}</p>
       {b.detail ? <p className={styles.muted}>{b.detail}</p> : null}<p className={styles.muted}>{b.what}</p></li>)}</ul>
     <ul className={styles.list}>{disks.map(d => <li key={d.id}><p><b>{d.name}</b> <span className={styles.muted}>{d.free} free of {d.total} · grows {d.growth}</span></p>
       <p className={styles.muted}>{d.why}</p><p className={styles.muted}>{d.basis}</p></li>)}</ul>
+    {diskFiles.length ? <ul className={styles.list}>{diskFiles.map(f => <li key={f.id}><p><b>{f.name}</b> <span className={styles.word} data-tone={f.tone}>{f.word}</span>
+      <span className={styles.muted}> · {f.value}</span></p><p className={styles.muted}>{f.why}</p></li>)}</ul> : null}
   </div>;
 }
 
@@ -101,10 +111,11 @@ export default function StorageView() {
   const view = part.body || null;
   const failed = part.failed && !view;
   const kpis = storageKpis(view, {now, failed, loading: part.loading});
-  const backups = view ? backupRows(view, now) : [], disks = view ? diskRows(view) : [];
+  const backups = view ? backupRows(view, now) : [], disks = view ? diskRows(view) : [], diskFiles = view ? diskFileRows(view) : [];
   if (view) {
     for (const k of kpis) {
-      if (k.id === 'backups' || k.id === 'docker' || k.id === 'backupdrive') k.detail = <CopiesDetail backups={k.id === 'backups' ? backups : []} disks={k.id === 'backups' ? [] : disks} />;
+      if (k.id === 'backups' || k.id === 'docker' || k.id === 'backupdrive') k.detail = <CopiesDetail backups={k.id === 'backups' ? backups : []} disks={k.id === 'backups' ? [] : disks}
+        diskFiles={k.id === 'docker' ? diskFiles : []} />;
     }
   }
   const head = headline(view);
@@ -123,10 +134,11 @@ export default function StorageView() {
       </div>},
     ...groups.map(g => ({id: `stores-${g.id}`, title: g.title, urgency: g.urgency, count: g.rows.length + (g.backups?.length || 0),
       chip: <span className={styles.size} data-group-size="">{g.size}</span>,
-      ...(g.id === 'copies' ? {detail: <><CopiesDetail backups={g.backups} disks={g.disks} />{g.rows.length ? <StoreList rows={g.rows} /> : null}</>} : {}),
+      ...(g.id === 'copies' ? {detail: <><CopiesDetail backups={g.backups} disks={g.disks} diskFiles={g.diskFiles} />{g.rows.length ? <StoreList rows={g.rows} /> : null}</>} : {}),
       body: <div className={styles.body} data-store-group={g.id}>
         {g.backups ? <BackupList rows={g.backups} /> : null}
         {g.disks ? <DiskList rows={g.disks} /> : null}
+        {g.diskFiles?.length ? <DiskFileList rows={g.diskFiles} /> : null}
         {g.rows.length ? <StoreList rows={g.rows} /> : null}
       </div>})),
   ];

@@ -1480,7 +1480,10 @@ def storage_step(data_root: Path, conf: dict, now: datetime, *, dry_run: bool, a
     policy = {"after_close_keep_days": (volumes.get("after_close") or {}).get("keep_days"), "snapshot_keep": SNAPSHOT_KEEP,
               "safety_keep": (volumes.get("safety") or {}).get("keep"),
               "disk_warn_gb": float(conf.get("DISK_WARN_GB", 20)), "disk_fail_gb": float(conf.get("DISK_FAIL_GB", 10))}
-    body = mod.host_body(previous, survey_body, error, rows, host_disk, policy, now)
+    # T-3086: Docker's disk file against its data (the daily clean-up's record) and the weekly compact's last result
+    disk_file_rows = mod.disk_files(local / "cleanup" / "cleanup.jsonl", local / "compact-disks-last.txt",
+                                    local / "compact-disks.log", volumes.get("compact"))
+    body = mod.host_body(previous, survey_body, error, rows, host_disk, policy, now, disk_file_rows)
     if not dry_run:
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_name("storage.json.tmp")   # whole file or none: the reader never sees half a write

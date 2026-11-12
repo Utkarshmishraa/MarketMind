@@ -146,6 +146,26 @@ export function diskRows(view) {
     basis: plainText(d.basis || '')}));
 }
 
+/** "74.2 GB" from a size the host measured in decimal GB (DockerFootprint.ps1), '—' when it was not measured */
+const gbText = v => (num(v) === null ? '—' : `${v.toFixed(1)} GB`);
+/**
+ * Docker's disk file on the drive against the data it holds, and its weekly compact (the service's disk_files rows):
+ * the Docker data disk above is the VM's view (~1 TB); this is the real file and the gap only a compact gives back.
+ */
+export function diskFileRows(view) {
+  return list(view?.disk_files).map(f => {
+    const level = levelOf(f.level);
+    const compact = f.id === 'compact';
+    const ok = Date.parse(f.last_ok_at || '');
+    return {
+      id: f.id, name: f.name, level, tone: TONE[level], word: LEVEL_WORD[level], why: plainText(f.why || ''),
+      value: compact ? (Number.isFinite(ok) ? `${istDate(ok)} ${istClock(ok)}` : 'Never') : gbText(f.file_gb),
+      facts: compact ? [num(f.every_days) ? `every ${f.every_days} days` : 'no schedule recorded']
+        : [`${gbText(f.data_gb)} data`, `${gbText(f.slack_gb)} to give back`],
+    };
+  });
+}
+
 /** The one line over the table: the service's headline in words, its tone from the overall level. */
 export function headline(view) {
   if (!view) return null;
@@ -219,6 +239,7 @@ export function actNowItems(view, now = Date.now()) {
       word: b.word || LEVEL_WORD[levelOf(b.level)], why: plainText(b.why || ''), when: backupWhen(b)})),
     ...list(view.disks).map(d => ({kind: 'disk', id: d.id, name: d.name, level: levelOf(d.level),
       word: LEVEL_WORD[levelOf(d.level)], why: plainText(d.why || ''), when: ''})),
+    ...diskFileRows(view).map(f => ({kind: 'diskfile', id: f.id, name: f.name, level: f.level, word: f.word, why: f.why, when: ''})),
     ...storeRows(view, now).map(r => ({kind: 'store', id: r.id, name: r.name, level: r.level, word: r.word, why: r.why, when: '', row: r})),
   ].filter(i => i.level !== 'ok');
   return items.map((it, i) => ({...it, tone: TONE[it.level], order: i}))
@@ -241,15 +262,15 @@ export function storeGroups(view, now = Date.now()) {
     g.rows.push({...r, facts: storeFacts(r)});
     g.bytes += num(stores[i].bytes) || 0;
   });
-  const backups = backupRows(view), disks = diskRows(view);
+  const backups = backupRows(view), disks = diskRows(view), diskFiles = diskFileRows(view);
   return STORE_KINDS.map((k, order) => {
     const {rows: kindRows, bytes} = byKind.get(k.id);
     const copies = k.id === 'copies';
     if (!kindRows.length && !(copies && (backups.length || disks.length))) return null;
     const level = worstLevel([...kindRows.map(r => r.level),
-      ...(copies ? [...list(view.backups).map(b => b.level), ...list(view.disks).map(d => d.level)] : [])]);
+      ...(copies ? [...list(view.backups).map(b => b.level), ...list(view.disks).map(d => d.level), ...diskFiles.map(f => f.level)] : [])]);
     return {id: k.id, title: k.title, level, urgency: URGENCY[level], rows: kindRows, size: sizeText(bytes),
-      ...(copies ? {backups, disks} : {}), order};
+      ...(copies ? {backups, disks, diskFiles} : {}), order};
   }).filter(Boolean)
     .sort((a, b) => RANK[a.level] - RANK[b.level] || a.order - b.order)
     .map(({order, ...g}) => g);

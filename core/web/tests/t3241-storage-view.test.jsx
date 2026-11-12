@@ -24,7 +24,7 @@ describe('T-3241 Storage view', () => {
       ['stores-news', 'watch', '1'], ['stores-decisions', 'info', '1']]);
     for (const s of STORAGE.stores) expect(html.match(new RegExp(`data-store-row="${s.id}"`, 'g'))).toHaveLength(1);
     const act = html.slice(html.indexOf('data-card="act"'), html.indexOf('data-card="stores-copies"'));
-    expect([...act.matchAll(/data-act-item="([^"]+)"/g)].map(m => m[1])).toEqual(['backup:nightly', 'backup:external', 'store:news', 'store:spool']);
+    expect([...act.matchAll(/data-act-item="([^"]+)"/g)].map(m => m[1])).toEqual(['backup:nightly', 'backup:external', 'diskfile:compact', 'store:news', 'store:spool']);
   });
 
   it('a survey that could not be read says so with the reason, never an empty page that looks fine', async () => {
