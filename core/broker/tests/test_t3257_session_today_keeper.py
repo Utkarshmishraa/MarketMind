@@ -82,11 +82,28 @@ def test_in_session_a_read_after_a_quiet_spell_measures_nothing_itself(monkeypat
     assert body["checks"][0]["status"] == "PASS"
 
 
+def test_a_load_left_in_flight_by_one_test_is_finished_before_the_next(monkeypatch):
+    """T-3321: this leaves one background load running past its own end (as an app start's warm_inputs did); the next
+    test failed on the old suite (its first read was served this load's answer, stamped with its own pinned clock)."""
+    entered, release = threading.Event(), threading.Event()
+    load = sc._inputs._load
+
+    def held(key=None):
+        if not threading.current_thread().name.endswith("-warm"):
+            return load(key)
+        entered.set()
+        release.wait(1.0)   # still loading when this test ends
+        return {"kite": {"tokenValid": True}, "health": {"platform": "healthy"}, "aiad": {"available": True}}
+    monkeypatch.setattr(sc._inputs, "_load", held)
+    assert sc._inputs.warm()
+    assert entered.wait(5)
+
+
 def test_off_hours_and_unread_inputs_are_left_alone(monkeypatch, tmp_path):
     calls, _waited, clock = _patch(monkeypatch, tmp_path, SAT)
     sc.session_today()
-    before = len(calls)   # the off-hours read may answer from what it holds; the keeper adds nothing either way
-    assert _keeper_for(clock, 3600) == 0 and len(calls) == before    # off the watched hours: nothing re-measured
+    assert sorted(calls) == ["aiad", "health", "kite"]          # nothing held: the first read measures once
+    assert _keeper_for(clock, 3600) == 0 and len(calls) == 3    # off the watched hours: nothing re-measured
 
     calls, _waited, clock = _patch(monkeypatch, tmp_path, FRI_SESSION)
     sc.session_today()

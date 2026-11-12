@@ -3,7 +3,7 @@
 off-market and is never a release blocker; failures become tickets). `scripts/mm.ps1 nightly` runs the full gate
 (scripts/run-gate.sh on develop) and then this, on the Windows host. Standard library only.
 
-* Reads the gate log (local-data/gate-logs/<sha8>/gate-<sha8>.log): every `[FAIL] <suite>` line, or the gate's own
+* Reads the gate log (local-data/gate-logs/nightly-<sha8>/gate-<sha8>.log, T-3322): every `[FAIL] <suite>` line, or the gate's own
   failure when it ended without a verdict.
 * Writes local-data/nightly/<UTC date>-<sha8>.txt (the verdict and the failed suites) and latest.txt naming it.
 * One board ticket per failed suite, found by its stable title "[nightly] <suite> failed": created once
