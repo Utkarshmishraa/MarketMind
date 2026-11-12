@@ -1,7 +1,7 @@
 // Owner 7 Nov 2026: the Pullback read panel. Old code: no panel, no alert kinds. Mocked bodies, SIMULATED.
 import {describe, expect, it} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
-import {PullbackView, answerWords, factRows, modelWords} from '../components/trades/PullbackRead.jsx';
+import {PullbackView, answerWords, factRows, futuresOiChips, modelWords} from '../components/trades/PullbackRead.jsx';
 import alertsFx from '../lib/desk-logic/alerts-fx.js';
 
 const FACTS = {
@@ -78,6 +78,24 @@ describe('Pullback read panel', () => {
     expect(rows['Sector']).toBe('Capital Goods');   // T-3204: held (old code: the sector was never shown)
     expect(rows['Day and week']).toBe('Day: your way. Week: not available: weekly candles not held');
     expect(rows['Premium since entry']).toContain('price −17.00, decay −2.00, IV −1.00');   // the one shared signed format (lib/ui-core/money.js)
+  });
+
+  it('T-3339: held futures OI shows OI now, its 30-min change, the future move and the against-the-leg warning (old code: empty)', () => {
+    const futures_oi = {available: true, contract: 'LT25NOVFUT', oi: 1250000, at_ist: '11:40', source: 'collector stream',
+      change: {since_ist: '11:10', oi: 50000, pct: 4.17, future_price_pct: -0.62}, price_against_leg_with_oi_rising: true};
+    const out = renderToStaticMarkup(<PullbackView body={{...body({state: 'PENDING'}), reads: [{...body({state: 'PENDING'}).reads[0], facts: {...FACTS, futures_oi}}]}} />);
+    expect(out).toContain('data-testid="pullback-futures-oi"');
+    expect(out).toContain('OI 12,50,000 at 11:40');
+    expect(out).toContain('OI +4.2% since 11:10');
+    expect(out).toContain('future −0.62%');
+    expect(out).toMatch(/data-tone="crit"[^>]*>price against your leg while OI rose/);
+    const withLeg = futuresOiChips({...futures_oi, change: {...futures_oi.change, future_price_pct: 0.5}, price_against_leg_with_oi_rising: false});
+    expect(withLeg.chips.map(c => c.key)).toEqual(['oi', 'change', 'price']);
+    expect(withLeg.chips[1].tone).toBe('ok');
+    expect(withLeg.reason).toBe(null);
+    const one = futuresOiChips({available: true, oi: 900, at_ist: '09:16', change: {available: false, why: 'one reading so far this session'}});
+    expect(one.chips.map(c => c.text)).toEqual(['OI 900 at 09:16']);
+    expect(one.reason).toBe('30-min change: one reading so far this session');
   });
 
   it('earlier reads each show their IST time', () => {

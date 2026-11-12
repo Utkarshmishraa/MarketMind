@@ -20,6 +20,29 @@ const yesNo = (v, yes, no) => (v ? yes : no);
 /** One fact in plain words; a fact we do not hold says why, never a softer read. */
 const held = (fact, words) => (!fact || fact.available === false ? `${NOT_AVAILABLE}${fact?.why ? `: ${fact.why}` : ''}` : words(fact));
 
+/** T-3339: the near-month future's open interest as chips: OI now, its 30-minute change (ok when OI rose with price your
+ *  way, act when it rose with price against the leg), the future's price change, and a warning chip when price went
+ *  against the leg while OI rose. A part not held is one short reason line. */
+export function futuresOiChips(v = {}) {
+  const chips = [{key: 'oi', text: `OI ${num(v.oi)}${v.at_ist ? ` at ${v.at_ist}` : ''}`}];
+  const c = v.change || {};
+  if (c.available === false) return {chips, reason: `30-min change: ${c.why || NOT_AVAILABLE}`, contract: v.contract};
+  const against = v.price_against_leg_with_oi_rising === true;
+  const tone = against ? 'act' : (c.oi > 0 && v.price_against_leg_with_oi_rising === false ? 'ok' : undefined);
+  chips.push({key: 'change', tone, text: `OI ${typeof c.pct === 'number' ? signedNumber(c.pct, 1, '%') : change(c.oi)} since ${c.since_ist}`});
+  if (typeof c.future_price_pct === 'number') chips.push({key: 'price', text: `future ${signedNumber(c.future_price_pct, 2, '%')}`});
+  if (against) chips.push({key: 'against', tone: 'crit', text: 'price against your leg while OI rose'});
+  return {chips, reason: typeof c.future_price_pct === 'number' ? null : 'future price change: not held', contract: v.contract};
+}
+
+function FuturesOi({fact}) {
+  const {chips, reason, contract} = futuresOiChips(fact);
+  return <span data-testid="pullback-futures-oi" title={contract}>
+    {chips.map(c => <span key={c.key} className="ui-chip" data-tone={c.tone} data-testid={`futures-oi-${c.key}`}>{c.text}</span>)}
+    {reason ? <span className={cs.label}> {reason}</span> : null}
+  </span>;
+}
+
 export function factRows(f = {}) {
   const line = f.clock_and_line || {}, candle = f.candle || {}, time = f.time_left || {};
   const other = line.other_timeframe;
@@ -32,7 +55,7 @@ export function factRows(f = {}) {
     ['NIFTY', held(f.nifty, v => `${yesNo(v.trend_same_way, 'trend your way', 'trend not your way')}, ${yesNo(v.above_its_line, 'above', 'below')} its line`)],
     ['Sector', held(f.sector, v => v.name)],
     ['Day and week', `Day: ${held(f.daily_trend, v => yesNo(v.same_way, 'your way', 'not your way'))}. Week: ${held(f.weekly_trend, v => yesNo(v.same_way, 'your way', 'not your way'))}`],
-    ['Futures open interest', held(f.futures_oi, () => '')],
+    ['Futures open interest', held(f.futures_oi, v => <FuturesOi fact={v} />)],
     ['Premium since entry', held(f.premium_change, v => `${change(v.since_entry)}: price ${change(v.price)}, decay ${change(v.decay)}, IV ${change(v.iv)} (${v.basis})`)],
     ['Time left', `${time.clock_ist}, ${time.session_minutes_left ?? '?'} min left today`
       + (time.sessions_to_expiry != null ? `, ${time.sessions_to_expiry} sessions to expiry` : '')],
