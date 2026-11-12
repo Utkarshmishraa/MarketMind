@@ -26,7 +26,7 @@
 - 12 Nov 19:06 IST · `67c27aee` · deployed, check passed · T-2273, T-2784, T-3065, T-3071, T-3084, T-3166, T-3178, T-3390, T-3393
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (64):
+**Open P0/P1 tickets** (65):
 
 - T-3094 P0 (in progress): Deep review of the idea-to-notification system: every limit with source and evidence, past patches, root caus…
 - T-3114 P0 (in review): Notification review fixes before a session: a late idea silent after its window's notice, 'Ready' shown on an…
@@ -53,7 +53,7 @@
 - T-3192 P1 (in review): Everything automatic: nightly backfill in the chain; watchlist keeps stretched picks, flagged
 - T-3202 P1 (in progress): Machine health guard: one heavy job at a time, memory and heat watched, jobs wait when the PC is short
 - T-3204 P1 (in review): Hold sector membership and per-stock futures OI, for the pullback read and alerts
-- … and 39 more (Development page)
+- … and 40 more (Development page)
 
 **Waits on the owner** (1; the Development page's Needs you rule):
 
