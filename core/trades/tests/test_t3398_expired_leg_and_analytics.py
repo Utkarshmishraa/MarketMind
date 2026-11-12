@@ -169,5 +169,6 @@ def test_the_route_refuses_an_account_that_is_not_registered():
     app.include_router(analytics_router.analytics_router(Prepared()))
     client = TestClient(app)
     assert client.get("/api/trades/analytics?account=nobody").status_code == 422
-    assert client.get("/api/trades/analytics").json() == {"account": None}
-    assert client.get("/api/trades/analytics?account=primary").json() == {"account": "primary"}
+    # T-3419: no choice is the main book's report, named, with the accounts a viewer can pick
+    assert client.get("/api/trades/analytics").json()["account"] == "primary"
+    assert client.get("/api/trades/analytics?account=primary").json()["account"] == "primary"

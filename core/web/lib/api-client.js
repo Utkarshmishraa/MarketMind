@@ -168,8 +168,10 @@ export async function getKiteHoldingsResult(portfolioId = 'utkarsh') {
   const accounts = Array.isArray(registry?.accounts) ? registry.accounts : [];
   if (accounts.length < 2) return readKiteHoldings(portfolioId, accounts[0]?.account || null);
   const ordered = [...accounts.filter(a => a.role === 'book'), ...accounts.filter(a => a.role !== 'book')];
+  // T-3419: each account's selector letter is its place in the server's registry (a = the first row, Account A)
+  const letterOf = a => String.fromCharCode(97 + accounts.indexOf(a));
   const groups = await Promise.all(ordered.map(async (a) => {
-    const base = { account: a.account, label: a.label || a.account, role: a.role === 'book' ? 'book' : 'tracked' };
+    const base = { account: a.account, letter: letterOf(a), label: a.label || a.account, role: a.role === 'book' ? 'book' : 'tracked' };
     if (a.connected !== true && a.tokenUnverified !== true) {
       return { ...base, ok: false, loggedIn: false, status: 0, rows: [],
         detail: a.tokenExpired ? `${base.label}: Kite login expired, not logged in. Log in again from Settings.`

@@ -55,7 +55,7 @@ describe('Trades history (owner 9 Nov: restored)', () => {
     const t = text(renderWithQuery(<PeriodButtons period="week" onPeriod={() => {}} />));
     expect(t).toBe('Today Week Month All');
     expect(renderWithQuery(<PeriodButtons period="week" onPeriod={() => {}} />)).toMatch(/aria-pressed="true"[^>]*>Week/);
-    expect(ANALYTICS_PATH('all')).toBe('/api/trades/analytics?period=all');
+    expect(ANALYTICS_PATH('all')).toBe('/api/trades/analytics?period=all&account=b');   // T-3419: the viewer's account (default B)
     expect(periodPerf(DATA).days.map(d => [d.date, d.net])).toEqual([['2026-11-03', -300], ['2026-11-05', 500]]);
     expect(coverageLine(DATA)).toContain('1 without a stop (trade R unknown)');
   });

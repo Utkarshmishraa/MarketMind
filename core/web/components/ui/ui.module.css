@@ -206,3 +206,8 @@ button.glanceOpen:focus-visible { outline: 2px solid var(--focus); outline-offse
 .linkChip { display: inline-block; padding: 0 6px; border: 1px solid var(--border); border-radius: 999px; font-size: var(--f12); color: var(--up);
   text-decoration: none; white-space: nowrap; }
 .linkChip:hover { border-color: var(--border-strong); }
+/* T-3419: the one Kite account selector (A, B, Both) in a page's header area */
+.accountSeg { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.accountSeg button { border: 1px solid var(--border); border-radius: 999px; padding: 2px 10px; background: transparent; color: var(--muted);
+  min-height: var(--ctl-h); cursor: pointer; font: inherit; font-size: var(--f12); }
+.accountSeg button[aria-pressed='true'] { color: var(--text); border-color: var(--focus); }

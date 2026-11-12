@@ -51,15 +51,17 @@ describe('Trades round 2 (owner 11 Nov 2026)', () => {
     expect(renderWithQuery(<ClosedRow row={ROW} now={NOW} onSelect={() => {}} />)).not.toContain('review-ready');
   });
   it('History has a free date range with trades older than 30 days, its net and the execution pattern line', () => {
-    expect(RANGE_PATH('2026-06-01', '2026-08-31')).toBe('/api/trades/personal/closed?from=2026-06-01&to=2026-08-31');
+    expect(RANGE_PATH('2026-06-01', '2026-08-31')).toBe('/api/trades/personal/closed?from=2026-06-01&to=2026-08-31&account=b');
     expect(defaultRange(NOW)).toEqual({from: '2026-08-08', to: '2026-11-06'});
     const v = rangeView({items: [
       {id: 'a', name: 'Old one', net_pnl: -500, exit_at: '2026-07-02T10:00:00+05:30'},
       {id: 'b', name: 'Newer', net_since_entry: 1200, net_pnl: 1100, exit_at: '2026-08-20T10:00:00+05:30'},
       {id: 'c', name: 'No fills', exit_at: '2026-08-21T10:00:00+05:30'}],
+    // T-3419: the range's sums are the server's own (core/trades/personal_routes.range_by_account), never added here
+    accounts: [{account: {id: 'second', letter: 'b', label: 'Account B (main)'}, trades: 3, won: 1, lost: 1, net: 700, unknown: 1}],
     execution_summary: {text: 'exits waited 2 min on average; 3 of 5 above the bid', cut_basis: 'limit vs bid at placement'}});
     expect(v.rows.map(r => r.id)).toEqual(['c', 'b', 'a']);
-    expect([v.trades, v.won, v.lost, v.net, v.unknown]).toEqual([3, 1, 1, 700, 1]);
+    expect(v.summaries.map(s => [s.trades, s.won, s.lost, s.net, s.unknown])).toEqual([[3, 1, 1, 700, 1]]);
     expect(v.pattern).toEqual({text: 'exits waited 2 min on average; 3 of 5 above the bid', title: 'limit vs bid at placement'});
     expect(executionPattern(null)).toBeNull();
     const cards = historyCards({history: {period: 'month', data: null, error: '', setPeriod: () => {}, retry: () => {}}});

@@ -19,10 +19,12 @@ from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 from typing import Any, Callable
 
-from fastapi import APIRouter, Query, Request, Response
+from fastapi import APIRouter, HTTPException, Query, Request, Response
 
 from trades import gtt_plan, kite_check, view_lines, view_parts, view_results
+from shared.contracts import kite_session
 from trades.kite_calcs import BasketMargins
+from shared.contracts.kite_session import item_account
 from trades.personal_rules import advisory_limits
 from trades.wire import conditional_wire
 
@@ -109,7 +111,9 @@ class TradesView:
                 if positions is None:
                     raise RuntimeError("positions not read")
                 closed = new["closed"]["rows"] if new["closed"].get("state") == "ok" else []
-                new["totals"] = {"state": "ok", **view_parts.totals(positions, closed)}
+                # T-3419: each account's own totals, kept apart; the served read picks A, B or both side by side
+                new["totals"] = {"state": "ok", "by_account": {a: view_parts.totals(positions, closed, a)
+                                                               for a in kite_session.account_ids()}}
             except Exception as exc:  # noqa: BLE001
                 log.warning("trades_view_part_failed part=totals", exc_info=True)
                 new["totals"] = _unreadable("Today and week totals", exc)
@@ -134,7 +138,10 @@ class TradesView:
             legs = self.tracker.closed_trades(first, today).get("items") or []
             rows = [view_parts.closed_row(i) for i in legs if (view_parts._ist_day(i.get("exit_at")) or "") >= start.isoformat()]
             rows.sort(key=lambda r: r.get("exit_at") or "", reverse=True)
-            self._results = view_results.results(self.tracker, legs, start, today, limits)
+            # T-3419: each account's last 30 days from its own legs only (never two accounts' trades in one figure)
+            self._results = {"state": "ok", "by_account": {
+                a: view_results.results(self.tracker, [leg for leg in legs if item_account(leg) == a],
+                                        start, today, limits) for a in kite_session.account_ids()}}
             self._closed_rows, self._closed_key = rows, key
         return self._closed_rows
 
@@ -173,9 +180,12 @@ class TradesView:
     def rev(self) -> str:
         return f"{self.epoch}-{self.version}"
 
-    def body(self, since: str | None = None) -> dict:
+    def body(self, since: str | None = None, ids: tuple[str, ...] | None = None) -> dict:
+        """``ids``: the Kite accounts served (T-3419, kite_session.account_scope; default the main book's)."""
+        ids = ids or (kite_session.book_account().id,)
         base = {"rev": self.rev(), "built_at": self.built_at, "source": "PERSONAL",
-                "label": "Your trades — decision support only, no orders placed"}
+                "label": "Your trades — decision support only, no orders placed",
+                "accounts": [kite_session.account_meta(a) for a in ids], "account_choices": choices()}
         known = None
         if since and since.startswith(f"{self.epoch}-"):
             try:
@@ -183,16 +193,64 @@ class TradesView:
             except ValueError:
                 known = None
         if known is None or known > self.version:
-            return {**base, "full": True, "parts": dict(self.parts)}
+            return {**base, "full": True, "parts": scoped(self.parts, ids)}
         return {**base, "full": False,
-                "parts": {k: v for k, v in self.parts.items() if self.part_version.get(k, 0) > known}}
+                "parts": scoped({k: v for k, v in self.parts.items() if self.part_version.get(k, 0) > known}, ids)}
 
     def stale(self) -> bool:
         return self._built_mono is None or self.monotonic() - self._built_mono > STALE_SECONDS
 
-    def wire(self, since: str | None = None) -> tuple[bytes, str]:
-        raw = json.dumps(self.body(since), sort_keys=True, separators=(",", ":"), default=str, allow_nan=False).encode()
-        return raw, f'"trades-view-{self.rev()}-{since or "full"}"'
+    def wire(self, since: str | None = None, ids: tuple[str, ...] | None = None) -> tuple[bytes, str]:
+        ids = ids or (kite_session.book_account().id,)
+        raw = json.dumps(self.body(since, ids), sort_keys=True, separators=(",", ":"), default=str, allow_nan=False).encode()
+        return raw, f'"trades-view-{self.rev()}-{since or "full"}-{"+".join(ids)}"'
+
+
+def choices() -> list[dict]:
+    """T-3419: the accounts a viewer can pick (each id, letter, label and role); one row on a one-account machine."""
+    return [kite_session.account_meta(a) for a in kite_session.account_ids()]
+
+
+def _pick(part: Any, ids: tuple[str, ...]) -> Any:
+    """A per-account part (``by_account``) as served: one account's own block, or every account's side by side under
+    ``accounts`` (never one mixed total)."""
+    if not isinstance(part, dict) or "by_account" not in part:
+        return part
+    blocks = [{"account": kite_session.account_meta(a), **(part["by_account"].get(a) or {})} for a in ids]
+    if len(ids) == 1:
+        return {"state": part.get("state", "ok"), **(blocks[0] if len(kite_session.ACCOUNTS) > 1 else
+                                                     {k: v for k, v in blocks[0].items() if k != "account"})}
+    return {"state": part.get("state", "ok"), "accounts": blocks}
+
+
+def _rows(part: Any, ids: tuple[str, ...]) -> Any:
+    """A list part's rows of the served accounts only. With more than one account served every row names its account
+    (the card's chip); with one, none does (the page's selector says whose they are)."""
+    if not isinstance(part, dict) or part.get("state") != "ok":
+        return part
+    rows = [r for r in part.get("rows") or [] if item_account(r) in ids]
+    if len(ids) > 1:
+        rows = [{**r, "account": kite_session.account_meta(item_account(r))} for r in rows]
+    elif len(kite_session.ACCOUNTS) > 1:
+        rows = [{k: v for k, v in r.items() if k != "account"} for r in rows]
+    out = {**part, "rows": rows}
+    if "groups" in part:   # a protective hedge is within one account: kept when its legs are served
+        shown = {str(r.get("id")) for r in rows}
+        out["groups"] = [g for g in part.get("groups") or [] if shown & set(map(str, g.get("legs") or []))]
+    return out
+
+
+def scoped(parts: dict, ids: tuple[str, ...]) -> dict:
+    """T-3419 (owner 12 Nov 2026): the view's parts for the chosen accounts. A or B: that account's rows and figures;
+    both: every account's rows (each labelled) and each account's figures side by side."""
+    out = dict(parts)
+    for name in ("open", "closed"):
+        if name in out:
+            out[name] = _rows(out[name], ids)
+    for name in ("totals", "results"):
+        if name in out:
+            out[name] = _pick(out[name], ids)
+    return out
 
 
 def _log_failure(task: asyncio.Future) -> None:
@@ -204,14 +262,20 @@ def trades_view_router(view: TradesView) -> APIRouter:
     router = APIRouter()
 
     @router.get("/api/trades/personal/view")
-    async def personal_view(request: Request, since: str | None = Query(default=None, max_length=64)) -> Response:
+    async def personal_view(request: Request, since: str | None = Query(default=None, max_length=64),
+                            account: str | None = Query(default=None, pattern=kite_session.ACCOUNT_CHOICE_PATTERN)) -> Response:
         """The Trades page's whole first view from memory (``since``: only the parts changed after that rev). The first
-        read of a fresh process builds it once; a view older than a minute asks for a rebuild and is served at once."""
+        read of a fresh process builds it once; a view older than a minute asks for a rebuild and is served at once.
+        T-3419: ``account`` a | b | both (default the main book's) picks whose rows and figures."""
+        try:
+            ids = kite_session.account_scope(account)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
         if not view.version:
             await asyncio.to_thread(view.build)
         elif view.stale():
             view.on_change("stale")
-        raw, etag = view.wire(since)
+        raw, etag = view.wire(since, ids)
         return conditional_wire(request, raw, etag)
 
     return router

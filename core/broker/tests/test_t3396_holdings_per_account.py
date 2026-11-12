@@ -119,3 +119,16 @@ def test_an_unreadable_auctions_answer_is_unread_never_none_in_auction(monkeypat
     monkeypatch.setattr(gw, "account", down)
     r = http.get("/zerodha/holdings?account=primary")
     assert r.headers["X-Holdings-Auctions"] == "unread" and r.json()[0]["inAuction"] is None
+
+
+def test_t3419_the_page_selectors_letter_reads_that_account_and_both_is_two_reads(monkeypatch, server):
+    """T-3419: Holdings takes the page selector's letter (a = Account A, b = Account B); "both" is refused here (the
+    page reads each account on its own login, side by side). Old code: a letter was an unknown account (404)."""
+    monkeypatch.setattr(kite_session, "ACCOUNTS", TWO)
+    http, _, reads, _ = server
+    b = http.get("/zerodha/holdings?account=b")
+    a = http.get("/zerodha/holdings?account=a")
+    assert [r["symbol"] for r in b.json()] == ["SIMSTOCK"] and b.json()[0]["accountId"] == "second"
+    assert [r["symbol"] for r in a.json()] == ["SHIPWAVES"] and a.json()[0]["accountId"] == "primary"
+    assert reads == ["second", "primary"]
+    assert http.get("/zerodha/holdings?account=both").status_code == 422

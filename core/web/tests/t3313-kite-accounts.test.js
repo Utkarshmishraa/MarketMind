@@ -1,5 +1,5 @@
 // T-3313 (owner 12 Nov 2026): a further Kite account is tracked apart. Its login names it (the id rides back from Kite in
-// redirect_params) and every primary call is exactly as before (the Trades totals per role: t3391-book-and-tracked.test.js).
+// redirect_params) and every primary call is exactly as before (the Trades totals per account: t3419-account-choice.test.jsx).
 // Fixture values only; no network.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 

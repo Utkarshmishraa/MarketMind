@@ -24,7 +24,8 @@ from typing import Any, Callable
 from fastapi import APIRouter, HTTPException, Query
 
 from trades import analytics_review, booked_days, idea_match, order_history
-from shared.contracts.kite_session import TRACKED, account_ids, account_of, book_account
+from shared.contracts.kite_session import (ACCOUNT_CHOICE_PATTERN, account_ids, account_meta, account_scope,
+                                           book_account)
 from trades.personal_config import account_of_key
 from trades.personal_rules import advisory_limits
 from trades.personal_trades import IST, PersonalTracker
@@ -57,9 +58,7 @@ def compute(tracker: PersonalTracker, period: str, basis: str = "net", now: date
                                    open_day=open_day)
     # T-993: the per-session best, close and given back (keep_gains.gave_back_sessions, served with the day block)
     body["gave_back"] = (open_day or {}).get("gave_back_sessions") if isinstance(open_day, dict) else None
-    known = account_of(account)
-    body["account"] = {"id": account, "label": known.label if known else account,
-                       "role": known.role if known else TRACKED}
+    body["account"] = account_meta(account)   # T-3419: id, letter, label and role
     return body
 
 
@@ -154,15 +153,22 @@ def analytics_router(prepared: PreparedAnalytics) -> APIRouter:
     @router.get("/api/trades/analytics")
     async def personal_analytics(period: str = Query(default="month", pattern="^(today|week|month|all)$"),
                                  basis: str = Query(default="net", pattern="^(net|gross)$"),
-                                 account: str | None = Query(default=None, pattern="^[a-z0-9_]{1,16}$")) -> dict[str, Any]:
+                                 account: str | None = Query(default=None, pattern=ACCOUNT_CHOICE_PATTERN)) -> dict[str, Any]:
         """Metrics with n, intervals and minimum samples; behaviour checks with their rule and flagged trades.
-        T-3398: one Kite account's report (``account``: a registered id; default the main book's)."""
-        if account is not None and account not in account_ids():
-            raise HTTPException(422, "account is not a registered Kite account")
+        T-3398: one Kite account's report. T-3419: ``account`` a | b | both (or a registered id; default the main
+        book's); both = each account's own report side by side under ``accounts`` (never one mixed report)."""
         try:
-            return await prepared.get(period, basis, account)
+            ids = account_scope(account)
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
+        choices = [account_meta(a) for a in account_ids()]
+        try:
+            reports = [await prepared.get(period, basis, a) for a in ids]
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        if len(ids) == 1:
+            return {**reports[0], "account_choices": choices}
+        return {"period": period, "basis": basis, "accounts": reports, "account_choices": choices}
 
     return router
 

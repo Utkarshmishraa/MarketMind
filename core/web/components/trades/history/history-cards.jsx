@@ -18,14 +18,15 @@ import ManualJournal from './ManualJournal';
 import RangeTrades from './RangeTrades';
 import ChargesCheck from './ChargesCheck';
 import {ANALYTICS_PATH, DEFAULT_PERIOD, PERIODS, coverageLine, periodPerf} from './history-model';
+import {DEFAULT_ACCOUNT} from '@/lib/account-choice';
 import styles from './History.module.css';
 
 /** The chosen period and its analytics read (kept a minute per period). */
-export function useTradesHistory(active = true) {   // read only while History shows (owner 10 Nov 2026)
+export function useTradesHistory(active = true, account = DEFAULT_ACCOUNT) {   // read only while History shows (owner 10 Nov 2026)
   const [period, setPeriod] = useState(DEFAULT_PERIOD);
-  const q = useQuery({queryKey: ['trades', 'analytics', period], enabled: active, retry: false, refetchOnWindowFocus: false, staleTime: 60_000,
-    queryFn: () => getJson(`${trackerBaseUrl()}${ANALYTICS_PATH(period)}`, {maxAgeMs: 30_000})});
-  return {period, setPeriod, data: q.data ?? null, error: q.error ? q.error.message || 'no answer' : '', at: q.dataUpdatedAt || null,
+  const q = useQuery({queryKey: ['trades', 'analytics', period, account], enabled: active, retry: false, refetchOnWindowFocus: false, staleTime: 60_000,
+    queryFn: () => getJson(`${trackerBaseUrl()}${ANALYTICS_PATH(period, account)}`, {maxAgeMs: 30_000})});
+  return {period, setPeriod, account, data: q.data ?? null, error: q.error ? q.error.message || 'no answer' : '', at: q.dataUpdatedAt || null,
     retry: () => q.refetch()};
 }
 
@@ -56,6 +57,28 @@ const folded = (summary, id, body) => <details data-testid={`fold-${id}`}><summa
 /** History > Performance (GridCard[]) in the old view's order: the figures, gave back, what to fix, rule adherence,
  *  trade R buckets, the calendar, then your day vs the ideas; each table folded as it was. */
 export function historyCards({history, fallback = null, schedule = null}) {
+  // T-3419: Both = each Kite account's own Performance cards, named, one account after the other (never one mixed
+  // report); the day review and the range below follow the same choice
+  const reports = Array.isArray(history.data?.accounts) ? history.data.accounts : null;
+  if (reports) {
+    return [...reports.flatMap(report => periodCards({...history, data: report}, null, schedule).map(card => ({...card,
+      id: `${card.id}-${report.account?.letter || report.account?.id}`, title: `${card.title} · ${report.account?.label || ''}`}))),
+    ...sharedCards(history.account)];
+  }
+  return [...periodCards(history, fallback, schedule), ...sharedCards(history.account)];
+}
+
+function sharedCards(account) {
+  return [
+    {id: 'day-review', title: 'Your day vs the ideas', body: <DayVsIdeas account={account} />},
+    // T-3397 (owner 12 Nov 2026): Kite's charges of today's fills against our charges model
+    {id: 'charges', title: 'Charges check · today', body: <ChargesCheck />},
+    // owner 11 Nov 2026 (the old History range): any span of closed trades, older than Today's 30 days too
+    {id: 'range', title: 'Trades in a range', w: 2, body: <RangeTrades account={account} />},
+  ];
+}
+
+function periodCards(history, fallback, schedule) {
   const label = (PERIODS.find(([k]) => k === history.period) || [])[1] || '';
   return [
     {id: 'performance', title: 'Performance', w: 2, body: <PerformanceBody history={history} fallback={fallback} />},
@@ -67,11 +90,6 @@ export function historyCards({history, fallback = null, schedule = null}) {
     {id: 'r-buckets', title: `Trade R buckets · ${label}`, body: needs(history, d => folded('Review bucket counts', 'r-buckets', <RBuckets buckets={d.r_buckets} />))},
     {id: 'calendar', title: `Calendar · ${label}`, w: 2, body: needs(history, d => folded('Review trading calendar', 'calendar',
       <TradingCalendar period={d.period} schedule={schedule} calendar={d.booked_calendar} />))},
-    {id: 'day-review', title: 'Your day vs the ideas', body: <DayVsIdeas />},
-    // T-3397 (owner 12 Nov 2026): Kite's charges of today's fills against our charges model
-    {id: 'charges', title: 'Charges check · today', body: <ChargesCheck />},
-    // owner 11 Nov 2026 (the old History range): any span of closed trades, older than Today's 30 days too
-    {id: 'range', title: 'Trades in a range', w: 2, body: <RangeTrades />},
   ];
 }
 

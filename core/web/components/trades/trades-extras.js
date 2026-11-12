@@ -53,7 +53,16 @@ const EXTRA_HELP = Object.freeze({
 
 /** The KPI tiles the old Today strip had beside the totals: Won / lost, Given back, Rules broken, Room today. The four
  *  tiles are always drawn (loading until the view lands), so the strip never grows under the page as reads land (T-2604). */
-export function extraKpis({totals = null, notes = null, open = [], closed = [], riskDay = null, loading = false, sessionMode = null} = {}) {
+export function extraKpis({totals = null, notes = null, open = [], closed = [], riskDay = null, loading = false, sessionMode = null,
+  scope = 'book'} = {}) {
+  // T-3419: Given back and Room today are the main book's (the day's advisory lines and the risk budget); Won / lost is
+  // each account's own tile under Both. So: the book shows all four; Account A alone its won / lost and rules broken;
+  // Both only rules broken (each account's counts are on its own tiles).
+  const keep = scope === 'book' ? null : scope === 'both' ? new Set(['broken']) : new Set(['wonlost', 'broken']);
+  return allExtraKpis({totals, notes, open, closed, riskDay, loading, sessionMode}).filter(t => !keep || keep.has(t.id));
+}
+
+function allExtraKpis({totals, notes, open, closed, riskDay, loading, sessionMode}) {
   const tile = (id, label, extra) => ({id, label, help: EXTRA_HELP[id], ...(loading ? {value: null, loading: true} : extra)});
   const today = totals?.today || {};
   const session = totals?.week?.to || null;   // the session of the figures (the service's calendar)

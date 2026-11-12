@@ -18,11 +18,19 @@ def zerodha_holdings(response: Response, portfolio: str = Query(default="utkarsh
                      account: str | None = Query(default=None, max_length=16)) -> list[HoldingDTO]:
     """Kite holdings, read-only. T-3396: ``account`` (a registered Kite account id) reads that account's holdings on
     its own session and budget; each row then carries the account's id, label and role and whether Kite lists it in a
-    running exchange auction (X-Holdings-Auctions: read / unread). Without it: the primary account, as before."""
-    from shared.contracts.kite_session import PRIMARY_ACCOUNT as _PRIMARY, account_of, kite_login_headers
+    running exchange auction (X-Holdings-Auctions: read / unread). Without it: the primary account, as before.
+    T-3419: ``account`` may also be the page selector's letter (a, b: kite_session.account_scope); the selector's
+    "both" is two reads, one per account, each on its own login (a list answer cannot keep two accounts apart)."""
+    from shared.contracts.kite_session import (BOTH, PRIMARY_ACCOUNT as _PRIMARY, account_of, account_scope,
+                                               kite_login_headers)
     from src.services.zerodha_service import KiteAccountNotLoggedIn, KiteReauthRequiredError
 
-    which = account_of(account) if account is not None else None
+    if account is not None and account.strip().lower() == BOTH:
+        raise HTTPException(status_code=422, detail="holdings are read one account at a time (a or b)")
+    try:
+        which = account_of(account_scope(account)[0]) if account is not None else None
+    except ValueError:
+        which = None
     if account is not None and which is None:
         raise HTTPException(status_code=404, detail="unknown Kite account")
     other = which.id if which is not None and which.id != _PRIMARY else None

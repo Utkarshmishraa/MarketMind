@@ -16,10 +16,12 @@ import {tradeAlertLines} from '@/lib/alert-view';
 import {useMonitorFeed} from '@/components/alerts-global/monitor-feed';
 import {kiteDisplayName} from '@/lib/personal-trades';
 import {DAY, F} from '@/lib/desk-shared';
+import {DEFAULT_ACCOUNT, withAccount} from '@/lib/account-choice';
 import styles from './History.module.css';
 
 const kv = lines => lines.map((line, i) => ({key: `${line.k}-${i}`, label: line.k, value: line.v ?? '—', tone: line.tone || 'calm'}));
-export const DAY_REVIEW_PATH = day => `/api/ideas/personal/day-review?date=${encodeURIComponent(day)}`;
+// T-3419: `account` = the viewer's Kite account choice (a, b or both): your side is that account's own trades
+export const DAY_REVIEW_PATH = (day, account = DEFAULT_ACCOUNT) => withAccount(`/api/ideas/personal/day-review?date=${encodeURIComponent(day)}`, account);
 
 export function DayVsIdeasView({body}) {
   const view = DAY.dayReviewView(body);
@@ -34,12 +36,16 @@ export function DayVsIdeasView({body}) {
   </div>;
 }
 
-export function DayVsIdeas() {
+export function DayVsIdeas({account = DEFAULT_ACCOUNT}) {
   const day = F.todayIst();
-  const q = useQuery({queryKey: ['trades-day-review', day], retry: false, refetchIntervalInBackground: false,
-    queryFn: () => getJson(`${orchestratorBaseUrl()}${DAY_REVIEW_PATH(day)}`), refetchInterval: () => sessionPeriod(60000)});
+  const q = useQuery({queryKey: ['trades-day-review', day, account], retry: false, refetchIntervalInBackground: false,
+    queryFn: () => getJson(`${orchestratorBaseUrl()}${DAY_REVIEW_PATH(day, account)}`), refetchInterval: () => sessionPeriod(60000)});
   if (q.error) return <ReadError what="today's review" lastGood={lastGoodText(q.dataUpdatedAt)} onRetry={() => q.refetch()} />;
   if (!q.data) return <p className={styles.dim} role="status">Reading today’s review…</p>;
+  // Both: each account's own review, named, one after the other (never one mixed tally)
+  if (Array.isArray(q.data.accounts)) return <div data-testid="dayreview-accounts">{q.data.accounts.map(body =>
+    <section key={body.account?.id} data-account={body.account?.letter}><h4 className={styles.dim}>{body.account?.label}</h4>
+      <DayVsIdeasView body={body} /></section>)}</div>;
   return <DayVsIdeasView body={q.data} />;
 }
 

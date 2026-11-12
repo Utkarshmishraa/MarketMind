@@ -15,7 +15,9 @@ import {useOwnerTradesAccess} from '@/lib/use-shell-status';
 import {useShellSession} from '@/lib/shell-session';
 import {PRIVATE_LINE} from '@/lib/owner-private.mjs';
 import {totalsKpis} from '@/lib/trade-totals';
-import {rowsOf} from '@/lib/trades-view';
+import {rowsOf, viewScope} from '@/lib/trades-view';
+import {useAccountChoice} from '@/lib/account-choice';
+import AccountSelector from '@/components/ui/AccountSelector';
 import {useTradesView} from '@/hooks/useTradesView';
 import TradesList from './TradesList';
 import {ClosedFile, OpenFile} from './TradeFile';
@@ -83,11 +85,14 @@ export function TradesView({view, loading, error, now, selectedId, onSelect, onS
   // owner 11 Nov 2026: the old Today strip's Won / lost, Given back, Rules broken and Room today beside the totals
   const kpis = [...totalsKpis(parts.totals || null, {loading, builtAt: view?.builtAt || null}),
     ...(tab === 'today' ? extraKpis({totals: parts.totals?.state === 'ok' ? parts.totals : null, notes: parts.notes,
-      open: rowsOf(parts.open), closed: rowsOf(parts.closed), riskDay, loading: !view && !error, sessionMode: session}) : [])];
+      open: rowsOf(parts.open), closed: rowsOf(parts.closed), riskDay, loading: !view && !error, sessionMode: session, scope: viewScope(view)}) : [])];
+  // T-3419: the one Kite account selector (A, B, Both) heads Today and History alike; drawn with two accounts only
+  const selector = <AccountSelector choices={view?.choices} />;
+  const top = tab === 'history' ? <div className={styles.syncLine}>{selector}<HistoryViews value={historyView} onChange={onHistoryView} /></div> : selector;
   const label = tab === 'history' ? 'Trades · History' : view?.parts?.totals?.today?.is_today === false ? `Trades · ${view.parts.totals.today.label}` : 'Trades · Today';
   return <main className={styles.scope} data-testid="trades-page" data-tab={tab} data-view={tab === 'history' ? historyView : 'trade'}>
     <h1 className="ui-sr">{label}</h1>
-    <PageLayout label={label} kpis={kpis} top={tab === 'history' ? <HistoryViews value={historyView} onChange={onHistoryView} /> : null}
+    <PageLayout label={label} kpis={kpis} top={(view?.choices || []).length > 1 || tab === 'history' ? top : null}
       list={<TradesList view={view} error={error} now={now} selectedId={selected?.row.id || null} onSelect={onSelect}
         onSync={onSync} syncing={syncing} syncMsg={syncMsg} tab={tab} filter={filter} onFilter={onFilter} sortByRisk={sortByRisk} seen={seen} riskDay={riskDay} />}
       cards={view ? tradesCards({view, selected, now, canTrack, history, schedule, tab, historyView}) : error ? [{id: 'trade', title: 'Your trades', w: 2,
@@ -100,8 +105,9 @@ function OwnerTrades() {
   const router = useRouter();
   const tab = params?.get('tab') === 'history' ? 'history' : 'today';
   const now = useNow() ?? Date.now();
-  const {view, loading, error, sync, syncing} = useTradesView();
-  const history = useTradesHistory(tab === 'history');
+  const [account] = useAccountChoice();   // T-3419: the viewer's Kite account choice (default B, the main book)
+  const {view, loading, error, sync, syncing} = useTradesView(account);
+  const history = useTradesHistory(tab === 'history', account);
   const schedule = useServedSchedule();
   const [selectedId, setSelectedId] = useState(null);
   const [syncMsg, setSyncMsg] = useState('');

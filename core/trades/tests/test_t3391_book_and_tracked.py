@@ -41,11 +41,14 @@ def test_t3391_no_mixed_totals_the_day_is_the_books_alone(tracker, roles):
     net = body["day"]["day_net"]
     assert net["value"] == book_net and net["scope"] == "BOOK" and net["scope_label"] == "Mother"
     assert [(a["account"], a["label"]) for a in net["tracked"]] == [("primary", "Owner")]
-    today = view_parts.totals(body, [])["today"]
-    assert today["scope"] == "Mother" and [a["label"] for a in today["tracked"]] == ["Owner"]
+    # T-3419: each account's own totals block; the book's is the default, the tracked one's its own net
+    book = view_parts.totals(body, [])
+    assert book["today"]["net"] == book_net and book["account"]["label"] == "Mother"
+    tracked = view_parts.totals(body, [], "primary")
+    assert tracked["today"]["net"] == net["tracked"][0]["value"] and tracked["account"]["label"] == "Owner"
 
 
-def test_t3391_open_pnl_is_the_books_alone():
+def test_t3391_open_pnl_is_the_books_alone(roles):
     body = {"day": {"date": "2026-11-12", "day_net": {"value": 10.0, "tracked": []}},
             "items": [{"status": "OPEN", "pnl": 100.0},
                       {"status": "OPEN", "pnl": 9000.0, "account": {"id": "primary", "label": "Owner", "role": "tracked"}}]}

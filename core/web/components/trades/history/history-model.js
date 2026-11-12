@@ -6,10 +6,12 @@
 import {istDate} from '@/lib/ist-format';
 import {sentenceMoney} from '@/lib/ui-core/money.js';
 import {specialSession} from '@/lib/market-calendar';
+import {DEFAULT_ACCOUNT, withAccount} from '@/lib/account-choice';
 
 export const PERIODS = Object.freeze([['today', 'Today'], ['week', 'Week'], ['month', 'Month'], ['all', 'All']]);
 export const DEFAULT_PERIOD = 'month';
-export const ANALYTICS_PATH = period => `/api/trades/analytics?period=${encodeURIComponent(period)}`;
+// T-3419: `account` = the viewer's Kite account choice (a, b or both; lib/account-choice)
+export const ANALYTICS_PATH = (period, account = DEFAULT_ACCOUNT) => withAccount(`/api/trades/analytics?period=${encodeURIComponent(period)}`, account);
 const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const obj = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : null);
 

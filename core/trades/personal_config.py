@@ -13,7 +13,7 @@ from datetime import date, datetime, time, timedelta
 from hashlib import sha256
 from pathlib import Path
 from shared.contracts.kite_names import index_spot_name
-from shared.contracts.kite_session import PRIMARY_ACCOUNT
+from shared.contracts.kite_session import PRIMARY_ACCOUNT, account_of_key
 from shared.contracts.session_date import IST
 from trades import account_reads, fills_basis, plan_restart, signal_levels, stop_read, target_extension
 from trades.personal_rules import _num, _parse
@@ -439,12 +439,6 @@ def position_key(row: dict) -> str:
     key = f"{row.get('exchange')}|{row.get('tradingsymbol')}|{row.get('product')}"
     account = row.get("account_id")
     return key if not account or account == PRIMARY_ACCOUNT else f"{account}|{key}"
-
-
-def account_of_key(key: str) -> str:
-    """The account a position key belongs to (T-3311): a three-part key is the primary account's."""
-    parts = str(key).split("|")
-    return parts[0] if len(parts) == 4 else PRIMARY_ACCOUNT
 
 
 def tracked_tag(key: str | None) -> dict | None:
