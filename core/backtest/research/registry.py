@@ -15,6 +15,12 @@ Location: ``$MM_RESEARCH_REGISTRY`` when set, else ``<repo>/local-data/research/
 Relation to the trial ledger (backtest.trial_ledger): that ledger COUNTS attempted variants for the multiple-testing
 bar; this registry RECORDS what was tried, why, on which data, what came out and what was decided (failures too).
 
+Option-lane scenarios (MM-MVP-026): ``sync_scenarios`` gives every scenario of option_lane.scenarios (B1, R, B2 ... T1)
+one write-once strategy record per content config hash (a changed hash is a new version with ``supersedes``), so the
+hash an alert's audit carries resolves to a record (System > Strategies flags one that does not). It reads the lane's
+own facts from ``python -m ideas.ideas.option_lane.config_hash --scenarios`` in a child process (the hash rule lives
+once, in ideas; no in-process import). Nightly job ``scenario_records`` (config/batches.yaml).
+
 Independence rule: a candidate's result on the days it was tuned on is never evidence for promoting it. Such a result
 carries ``validation`` = ``POST_TUNING`` ("post-initial-tuning comparison — not independent validation"), and
 ``can_promote`` refuses it.
@@ -135,6 +141,87 @@ def file_ref(path: Path) -> dict:
             "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
 
 
+# --------------------------------------------------------------------------------- option-lane scenario records (MVP 026)
+SCENARIO_MATURITY = {"experimental": "EXPERIMENTAL", "shadow-validated": "CANDIDATE", "approved": "APPROVED_LIVE"}
+SCENARIO_FACTS_COMMAND = ("-m", "ideas.ideas.option_lane.config_hash", "--scenarios")
+SCENARIO_NOTE = ("option-lane scenario as configured (option_lane.scenarios); not yet measured: its results are the "
+                 "nightly scorecard / challenger experiments")
+
+
+def scenario_record_id(scenario_id: str) -> str:
+    return f"lane-scenario-{scenario_id}"
+
+
+def sync_scenarios(contract: dict, base: Path | None = None, recorded_at: str | None = None) -> dict:
+    """One write-once strategy record per scenario content hash (MM-MVP-026). ``contract`` is the ideas lane's own
+    scenario facts (``python -m ideas.ideas.option_lane.config_hash --scenarios``: the hash rule lives there once). A
+    scenario whose hash already has a record is left alone; a changed hash is a NEW version of the same id with
+    ``supersedes`` (register_strategy). The switch and the maturity are not part of the hash (MVP 029), so a maturity
+    change alone adds no record. An invalid entry (``problem``) is never recorded: it cannot alert.
+    Returns {"added": [paths], "kept": [ids], "skipped": [{id, why}]}."""
+    have = {(e["id"], e.get("config_hash")) for e in read("strategies", base)}
+    out: dict = {"added": [], "kept": [], "skipped": []}
+    for s in contract.get("scenarios") or []:
+        sid, digest = str(s.get("id") or ""), s.get("config_hash")
+        if not sid or not isinstance(digest, str) or not digest:
+            out["skipped"].append({"id": sid or "?", "why": "no id or config hash"})
+            continue
+        if s.get("problem"):
+            out["skipped"].append({"id": sid, "why": f"invalid entry: {s['problem']}"})
+            continue
+        rid = scenario_record_id(sid)
+        if (rid, digest) in have:
+            out["kept"].append(sid)
+            continue
+        out["added"].append(register_strategy({
+            "id": rid, "parent": contract.get("strategy_id"), "regime": ", ".join(s.get("regimes") or []) or "any",
+            "scenario": f"{sid} {s.get('name') or ''}".strip(), "config_hash": digest,
+            "maturity": SCENARIO_MATURITY.get(s.get("maturity"), "EXPERIMENTAL"),
+            "scenario_id": sid, "engine": s.get("engine"), "scenario_version": s.get("version"),
+            "periods": {}, "metrics": {}, "note": SCENARIO_NOTE,
+            "recorded_at": recorded_at or _now()}, base))
+        have.add((rid, digest))
+    return out
+
+
+def scenario_contract() -> dict:
+    """The ideas lane's scenario facts, read from its own CLI in a child process (no in-process import of ideas)."""
+    import subprocess
+    import sys
+    done = subprocess.run([sys.executable, *SCENARIO_FACTS_COMMAND], capture_output=True, text=True, timeout=120,
+                          check=False)
+    if done.returncode != 0:
+        raise ValueError(f"scenario facts not read (exit {done.returncode}): {done.stderr.strip()[:300]}")
+    return json.loads(done.stdout.strip().splitlines()[-1])
+
+
+def main(argv=None) -> int:
+    """``python -m backtest.research.registry --sync-scenarios [--facts FILE]``: the nightly scenario records.
+    Exit 2 when the facts cannot be read; with no MM_RESEARCH_REGISTRY on this machine it says so and writes nothing."""
+    import argparse
+    import sys
+    parser = argparse.ArgumentParser(description="Research registry upkeep (records only; no orders, no Kite).")
+    parser.add_argument("--sync-scenarios", action="store_true", help="record every option-lane scenario hash")
+    parser.add_argument("--facts", help="a scenario facts JSON file instead of the ideas lane's CLI")
+    args = parser.parse_args(argv)
+    if not args.sync_scenarios:
+        parser.print_help()
+        return 2
+    try:
+        contract = (json.loads(Path(args.facts).read_text(encoding="utf-8")) if args.facts else scenario_contract())
+    except (OSError, ValueError) as exc:
+        print(f"CONFIG: {exc}", file=sys.stderr)
+        return 2
+    if not os.getenv("MM_RESEARCH_REGISTRY", "").strip():
+        print(f"scenario records not written: MM_RESEARCH_REGISTRY is not set on this machine "
+              f"({len(contract.get('scenarios') or [])} scenarios read)")
+        return 0
+    result = sync_scenarios(contract)
+    print(f"scenario records: {len(result['added'])} added, {len(result['kept'])} already recorded, "
+          f"{len(result['skipped'])} skipped" + "".join(f"; {s['id']}: {s['why']}" for s in result["skipped"]))
+    return 0
+
+
 THIRTEEN = ["2026-10-23", "2026-10-26", "2026-10-27", "2026-10-28", "2026-10-29", "2026-10-30", "2026-11-02",
             "2026-11-03", "2026-11-04", "2026-11-05", "2026-11-06", "2026-11-08", "2026-11-09"]
 TUNING = ["2026-10-23", "2026-10-26"]
@@ -201,3 +288,8 @@ def seed(reviews: Path, base: Path | None = None) -> list[Path]:
                                       "metrics": {"report": str(reviews / "2026-11-10-regime-router-matrix-parity.md")},
                                       "recorded_at": "2026-11-10T23:59:00+05:30"}, base))
     return out
+
+
+if __name__ == "__main__":
+    import sys
+    sys.exit(main())

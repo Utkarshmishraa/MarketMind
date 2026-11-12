@@ -5296,6 +5296,18 @@ settings:
     max_retries: 0
     config_error_exit_codes:
     - 2
+  - name: scenario_records
+    module: backtest.research.registry
+    args:
+    - --sync-scenarios
+    schedule:
+      after_close_minutes: 30
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 300
+    max_retries: 0
+    config_error_exit_codes:
+    - 2
   - name: lane_challenger
     module: backtest.research.challenger
     args:
