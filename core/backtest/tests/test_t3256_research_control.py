@@ -197,8 +197,10 @@ def test_the_night_grades_each_cell_over_its_control_and_never_grades_or_counts_
     by = {r["name"]: r for r in body["rules"]}
     control = by["CONTROL_EVERY3_STOCKS"]
     assert control["state"] == rr.CONTROL and not control.get("tiers") and control["fired_today"] == 0
-    assert body["tries_counted"] == 6 * 3 + 6 + rr.nightly_tries(tmp_path / "trials.jsonl", "FLAG_POLE") + rr.study_tries("T-3226")
+    from backtest import trial_ledger
     ledger = [json.loads(x) for x in (tmp_path / "trials.jsonl").read_text(encoding="utf-8").splitlines()]
+    studies = trial_ledger.one_try_count(runtime=None)["parts"]["studies"]   # T-3363: every recorded search, T-3226's included
+    assert body["tries_counted"] == studies + len(ledger) and len(ledger) >= 6 * 3 + 6
     assert ledger and not any(str(r.get("family")).startswith(rr.CONTROL_PREFIX) for r in ledger)            # a control is never a try
     assert not any(f["rule"].startswith(rr.CONTROL_PREFIX) for f in body["fired"])
     assert not any(c["rule"].startswith(rr.CONTROL_PREFIX) for c in body["market_cells"])

@@ -25,10 +25,12 @@ development, by year and by market type (NIFTY's ``cup_handle_study.market_types
 The tier (owner 8 Nov 2026: "we should not target 100 % accuracy from these results but should look for an edge that can help us"), per line on
 development, re-read every night:
   PROVEN      n >= 30, mean > 0, t >= 3, both halves > 0, every neighbour reading's mean > 0, and Holm-adjusted p <= 0.05 with m = EVERY try the
-              library has counted (the studies' recorded tries in research_searches.jsonl / research_trials.jsonl plus the nightly rows of the
-              runtime trial ledger). May become an idea family only with certification and the owner's approval.
+              library has counted (T-3363, ``trial_ledger.one_try_count``: every search ever recorded by its real combinations, T-3121's 8.2 M
+              included, the study register, the runtime trial ledger, Test-a-setup tries and the lane challenger's candidates). May become an
+              idea family only with certification and the owner's approval.
   SMALL EDGE  n >= 30, mean > 0, t >= 2, both halves > 0, more than half of the neighbour readings > 0, and Benjamini-Hochberg q <= 0.10 over the
-              library's primary lines scored tonight (each fixed before any outcome). A labelled tilt or ranking input later, scored forward.
+              library's registered primary lines (T-3363: a line not scored tonight counts at p = 1, so the night's budget never sets it).
+              A labelled tilt or ranking input later, scored forward.
   NO EDGE     anything else.
   Walk-forward: a forward record of 30 or more trades with a mean <= 0 lowers the tier by one, said in its reasons.
   CONTROL (T-3256, owner 8 Nov 2026): a row named CONTROL_* is a no-signal baseline (its detector's ``control``: an entry on every Nth
@@ -99,7 +101,7 @@ LABEL = ("RESEARCH · NOT CERTIFIED · paper, not advice. Development sessions (
          "stocks, exits and costs), never graded: where a rule has one, its grade is its edge over that control, not its raw mean.")
 TIER_BASIS = (f"PROVEN: n >= {MIN_N}, after-cost mean > 0, t >= {PROVEN_T:g}, both halves > 0, every neighbour reading > 0, Holm p <= {HOLM_ALPHA:g} "
               f"over every try counted. SMALL EDGE: n >= {MIN_N}, mean > 0, t >= {EDGE_T:g}, both halves > 0, most neighbours > 0, BH q <= {BH_Q:g} "
-              f"over tonight's primary lines. A forward record of {MIN_N}+ trades with mean <= 0 lowers the tier one step. "
+              f"over every registered primary line (one not scored tonight at p = 1). A forward record of {MIN_N}+ trades with mean <= 0 lowers the tier one step. "
               "Where a rule has a no-signal CONTROL (same universe, timeframe and hold; an entry on every Nth candle), mean, halves and t are "
               "the rule's EDGE OVER THE CONTROL in the same market type and side (Welch t on day-clustered errors), not its raw mean; "
               "neighbour readings keep their own mean. A rule without a control is graded on its raw mean (\"no control\").")
@@ -615,16 +617,6 @@ def tier_of(line: dict, neighbours: list[dict], holm_p: float | None, bh_q: floa
 
 # ------------------------------------------------------------------------------------------------- tries
 
-def study_tries(ticket: str, searches: Path | None = None, register: Path | None = None) -> int:
-    """The tries the rule's own study recorded: its research_searches rows' combinations_tried, or its research_trials rows if more."""
-    from backtest import trial_ledger
-    folder = Path(trial_ledger.__file__).resolve().parent
-    searched = sum(int(r.get("combinations_tried") or 0) for r in trial_ledger.read_rows(searches or folder / "research_searches.jsonl")
-                   if r.get("ticket") == ticket)
-    registered = sum(1 for r in trial_ledger.read_rows(register or trial_ledger.STUDY_REGISTER) if r.get("ticket") == ticket)
-    return max(searched, registered)
-
-
 def trial_rows(row: dict, version: str, evaluated_at: str) -> list[dict]:
     from backtest import trial_ledger
     names = [f"{line} · {reading}" for line, reading in declared_tries(row)]
@@ -633,11 +625,6 @@ def trial_rows(row: dict, version: str, evaluated_at: str) -> list[dict]:
     rows += trial_ledger.study_rows_for(row["ticket"], f"backtest.research_rules:{row['name']}", [LAYERS["forward"]], evaluated_at, version,
                                         row["name"], [f"{line} · {PRIMARY}" for line, reading in declared_tries(row) if reading == PRIMARY])
     return [{**r, "source": "RESEARCH_RULE"} for r in rows]
-
-
-def nightly_tries(ledger: Path, name: str) -> int:
-    from backtest import trial_ledger
-    return sum(1 for r in trial_ledger.read_rows(ledger) if r.get("source") == "RESEARCH_RULE" and r.get("family") == name)
 
 
 # ------------------------------------------------------------------------------------------------- one rule
@@ -787,7 +774,7 @@ def cells_basis(tries: int, cells: int) -> str:
     return (f"RESEARCH · NOT CERTIFIED. {cells} cells: rule x timeframe x side x market type at signal time (the backtest's regime label: "
             "NIFTY's daily trend as of the previous close, backtest.selection.regime, the gate cells' TREND_UP / RANGE / TREND_DOWN). "
             f"A big search: PROVEN needs Holm p <= {HOLM_ALPHA:g} over EVERY try the library counted ({tries}, every cell x reading x layer "
-            f"included), so a cell needs a very large t; SMALL EDGE needs BH q <= {BH_Q:g} over tonight's primary lines. A cell with a "
+            f"included), so a cell needs a very large t; SMALL EDGE needs BH q <= {BH_Q:g} over every registered primary line. A cell with a "
             "no-signal CONTROL (same universe, timeframe and hold) is graded on its edge over the control's same cell (edge_over_control_pct, "
             "edge_t), not on its raw mean; control_mean_net_pct is what simply being in the market made. Net after costs on the underlying, "
             "paper, not advice.")
@@ -796,7 +783,7 @@ def cells_basis(tries: int, cells: int) -> str:
 def market_cells(results: list[dict]) -> list[dict]:
     """T-3249: one row per cell (rule x every cell field, e.g. timeframe x side x market type) of every rule whose lines are cells, with the
     primary reading's development n, win %, after-cost mean and t, its forward n and mean, and the line's tier (Holm over every try counted,
-    BH over tonight's primary lines). RESEARCH, NOT CERTIFIED."""
+    BH over every registered primary line). RESEARCH, NOT CERTIFIED."""
     out = []
     for r in results:
         fields = r.get("cell_fields")
@@ -818,8 +805,25 @@ def market_cells(results: list[dict]) -> list[dict]:
 
 # ------------------------------------------------------------------------------------------------- the library's tiers
 
-def tiers(results: list[dict], library_tries: int, controls: dict[str, dict] | None = None) -> None:
-    """Adds ``tiers`` to every rule result: per line, its primary's tier (Holm over every counted try, BH over the primary lines). T-3256: a
+def registered_primary_lines(registry: dict) -> list[tuple[str, str]]:
+    """T-3363: (rule, line) of every registered rule's primary reading, scored tonight or not (controls are no rules). A row whose detector
+    cannot be read still counts as one line, so the BH denominator never shrinks with the night's budget or a broken detector."""
+    out = []
+    for row in registry["rules"]:
+        if _is_control(row["name"]):
+            continue
+        try:
+            lines = sorted({line for line, reading in declared_tries(row) if reading == PRIMARY})
+        except Exception:  # noqa: BLE001 - counted, never dropped: one line for the row
+            lines = []
+        out += [(row["name"], line) for line in lines] or [(row["name"], "")]
+    return out
+
+
+def tiers(results: list[dict], library_tries: int, controls: dict[str, dict] | None = None,
+          registered: list[tuple[str, str]] | None = None) -> None:
+    """Adds ``tiers`` to every rule result: per line, its primary's tier (Holm over every counted try, BH over every registered primary line:
+    T-3363, a line not scored tonight counts at p = 1, never dropped). T-3256: a
     result whose ``control_key`` names a control in ``controls`` (key -> the control row's result) is graded on its edge over that control's
     same line (``edge_over_control``); every other line on its raw mean, with the reason in its ``basis``."""
     from backtest.baseline import holm
@@ -846,7 +850,7 @@ def tiers(results: list[dict], library_tries: int, controls: dict[str, dict] | N
             primary_p[(r["name"], line)] = one_sided_p((graded[(r["name"], line)][0].get("all") or {}).get("t"))
     every = {**{("try", i): 1.0 for i in range(max(0, library_tries - len(primary_p)))}, **primary_p}
     adjusted = holm(every, HOLM_ALPHA)
-    q = bh_adjusted(primary_p) if primary_p else {}
+    q = bh_adjusted({**{k: 1.0 for k in (registered or [])}, **primary_p}) if primary_p else {}
     for r in results:
         r["tiers"] = {}
         for line, readings in ((r.get("development") or {}).get("lines") or {}).items():
@@ -916,7 +920,7 @@ def live_alert_row(row: dict) -> bool:
 
 
 def night(session: date, data: Data, *, registry: dict, costs: dict, out: Path, ledger: Path, max_minutes: float | None = None,
-          only: str | None = None, now: Callable[[], datetime] | None = None) -> dict:
+          only: str | None = None, now: Callable[[], datetime] | None = None, try_sources: dict | None = None) -> dict:
     """Every registry row inside ``max_minutes``: the live-alert My strategy rows first (T-3244), then the research rows, each group least
     recently run first; a rule left over keeps its last result (WAITING_BUDGET); a failed rule is recorded FAILED with its reason and the next
     one still runs. Writes latest.json and fired/<session>.json; registers the tries.
@@ -962,7 +966,8 @@ def night(session: date, data: Data, *, registry: dict, costs: dict, out: Path, 
             _log.warning("research_rule_failed rule=%s error=%s", row["name"], type(exc).__name__)
             results.append({"name": row["name"], "title": row["title"], "status": STATUS, "state": "FAILED",
                             "reason": f"{type(exc).__name__}: {exc}", "fired": []})
-    library = sum(study_tries(r["ticket"]) + nightly_tries(ledger, r["name"]) for r in registry["rules"] if not _is_control(r["name"]))
+    counted = trial_ledger.one_try_count(runtime=ledger, **(try_sources if try_sources is not None else trial_ledger.default_sources()))
+    library = counted["total"]
     keys = {r["name"]: control_key(r) for r in registry["rules"] if not r.get("unavailable")}
     controls = {keys[r["name"]]: r for r in results
                 if _is_control(r.get("name")) and keys.get(r["name"]) and ((r.get("development") or {}).get("lines"))}
@@ -975,11 +980,12 @@ def night(session: date, data: Data, *, registry: dict, costs: dict, out: Path, 
     for r in scored:
         r["control_key"] = keys.get(r["name"])
         r["control_missing"] = registered.get(r["control_key"]) if r["control_key"] not in controls else None
-    tiers(scored, library, controls)
+    tiers(scored, library, controls, registered_primary_lines(registry))
     fired = fired_rows([r for r in results if r.get("state") == "OK"])
     cells = market_cells(scored)
     body = {"schema": SCHEMA, "label": LABEL, "status": STATUS, "session": session.isoformat(), "built_at": clock().isoformat(timespec="seconds"),
-            "minutes": round((_time.monotonic() - started) / 60, 2), "budget_minutes": budget, "tries_counted": library, "tier_basis": TIER_BASIS,
+            "minutes": round((_time.monotonic() - started) / 60, 2), "budget_minutes": budget, "tries_counted": library,
+            "tries": {k: counted[k] for k in ("parts", "missing", "unit")}, "tier_basis": TIER_BASIS,
             "development": {"span": [min(data.development), max(data.development)] if data.development else None, "holdout_from": data.holdout_from,
                             "holdout": "never read"},
             "rules": [{k: v for k, v in r.items() if k != "fired"} | {"fired_today": len(r.get("fired") or [])} for r in results],
@@ -1019,7 +1025,7 @@ def _view_of(body: dict | None) -> dict:
                                                                 for line, x in (dev.get("lines") or {}).items()},
                       "fired_today": r.get("fired_today", 0)})
     return {"state": "OK", **{k: body.get(k) for k in ("label", "status", "session", "built_at", "minutes", "budget_minutes", "tries_counted",
-                                                        "tier_basis", "development", "fired", "orders")}, "rules": rules,
+                                                        "tries", "tier_basis", "development", "fired", "orders")}, "rules": rules,
             "market_cells": body.get("market_cells") or [], "market_cells_basis": body.get("market_cells_basis"),
             "controls": body.get("controls") or []}
 
