@@ -1,6 +1,6 @@
 """Backtest evidence CLI (T-190). Read-only Kite use; nothing here places orders or approves trades.
 
-    python -m backtest.core.cli fetch [--symbols RELIANCE NIFTY] [--only day 5minute minute options] [--plan]
+    python -m backtest.core.cli fetch [--symbols RELIANCE NIFTY] [--only day 5minute minute options futures_continuous] [--plan]
                                       [--from YYYY-MM-DD]
     python -m backtest.core.cli run [--symbols ...] [--intervals 5minute minute]
                                           [--layers REAL_OPTION MODELLED EQUITY] [--gate [--as-of YYYY-MM-DD]]
@@ -298,7 +298,7 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
     f = sub.add_parser("fetch", help="incremental Kite historical fetch (blackout + rate limit enforced)")
     f.add_argument("--symbols", nargs="*")
-    f.add_argument("--only", nargs="*", choices=["day", "5minute", "minute", "options"])
+    f.add_argument("--only", nargs="*", choices=["day", "5minute", "minute", "options", "futures_continuous"])
     f.add_argument("--plan", action="store_true", help="print the fetch plan (requests, time, disk); no request")
     f.add_argument("--budget-minutes", type=float, default=None,
                    help="stop this run after this many minutes (resumable); default fetch.max_runtime_minutes")
