@@ -22,6 +22,12 @@ describe('openRiskTotal (header: "3 open · ₹x at stops")', () => {
     expect(v).toMatchObject({text: '2 open · at least ₹34,280 at stops', state: 'partial', risk: 34280});
     expect(v.title).toMatch(/not counted SENSEX 82600 CE/);
   });
+  it('names the account the total covers when the server says whose it is (committee review 13 Nov, action 6)', () => {
+    const scope = {id: 'second', letter: 'b', label: 'Account B (main)', role: 'book'};
+    expect(openRiskTotal({...riskDay, scope}).text).toBe('Account B (main): 3 open · ₹16,394 at stops');
+    expect(openRiskTotal({open_risk: 0, legs: [], scope}).text).toBe('Account B (main): no open trades');
+    expect(openRiskTotal(riskDay).text).toBe('3 open · ₹16,394 at stops');            // one account: no name needed
+  });
   it('separates no trades, loading, unreadable and private', () => {
     expect(openRiskTotal({open_risk: 0, legs: []})).toMatchObject({text: 'No open trades', state: 'none', open: 0});
     expect(openRiskTotal(null, {loading: true}).text).toBe('Open risk …');

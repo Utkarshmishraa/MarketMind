@@ -55,7 +55,11 @@ export function roomToday(riskDay, {session = null} = {}) {
     value = r.state === 'OVER' ? `Over by ${sentenceMoney(Math.abs(left ?? 0))}` : `${sentenceMoney(left)} left`;
     change = [limit !== null ? `of ${sentenceMoney(limit)}` : null, lostText, riskText, streakText].filter(Boolean).join(' · ');
   }
-  return {state: r.state, limit, used, left: r.state === 'UNKNOWN' ? null : left, streak, value, change, tone, reason};
+  // committee review 13 Nov 2026 (action 6): with two Kite accounts Room today is the main book's (served `scope`);
+  // the second line names it first, so it is never read as both accounts together
+  const account = typeof d.scope?.label === 'string' && d.scope.label.trim() ? d.scope.label.trim() : null;
+  if (account) change = [account, change].filter(Boolean).join(' · ');
+  return {state: r.state, limit, used, left: r.state === 'UNKNOWN' ? null : left, streak, value, change, tone, reason, account};
 }
 
 /** The served calendar's answer for the IST day of `now` (OPEN | WEEKEND | HOLIDAY | SPECIAL_PENDING), or null. */

@@ -23,8 +23,11 @@ export function openRiskTotal(riskDay, {loading = false, error = ''} = {}) {
   if (!riskDay || typeof riskDay !== 'object') return {text: 'Open risk not known', title: why || 'risk-day unreadable', tone: 'act', state: 'unavailable', href};
   const legs = Array.isArray(riskDay.legs) ? riskDay.legs : null;
   const open = legs ? legs.length : null;
-  if (open === 0) return {text: 'No open trades', tone: 'info', state: 'none', open: 0, href};
-  const count = `${open ?? '?'} open`;
+  // committee review 13 Nov 2026 (action 6): with two Kite accounts the total covers one (the main book's, served as
+  // `scope`); the text names it, so it is never read as both accounts together
+  const who = typeof riskDay.scope?.label === 'string' && riskDay.scope.label.trim() ? riskDay.scope.label.trim() : '';
+  if (open === 0) return {text: who ? `${who}: no open trades` : 'No open trades', tone: 'info', state: 'none', open: 0, href};
+  const count = `${who ? `${who}: ` : ''}${open ?? '?'} open`;
   // a leg without a stop has no loss at its stop: the total is not known, whatever the server summed (T-885 rule)
   const noStop = (legs || []).find(l => l && 'current_stop' in l && num(l.current_stop) === null);
   // committee review 13 Nov 2026 (action 2): never a blank. The server's floor (the legs it could measure) is shown as

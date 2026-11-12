@@ -234,6 +234,15 @@ def legs_from_tracker(body: Any) -> tuple[list[dict] | None, str | None]:
     return legs, None
 
 
+def day_scope() -> dict:
+    """Committee review 13 Nov 2026 (action 6): whose legs the risk day covers, named on the header's "at stops" total
+    and Room today: ``scope`` = the main book's account (kite_session.account_meta: id, letter, label, role; never a key),
+    served only when more than one account is registered (one account needs no name)."""
+    if len(kite_session.ACCOUNTS) < 2:
+        return {}
+    return {"scope": kite_session.account_meta(kite_session.book_account().id)}
+
+
 POSITIONS_TIMEOUT_S = 5.0
 
 
@@ -357,7 +366,7 @@ def build_router(repository=None, tracker_url: str | None = None, market_data_ur
         day, pattern = day_block(budget, legs, reason), await loss_pattern(_state["tracker_url"])
         # T-2509: today's loss against your own daily-loss limit; advisory only (D-006), it never blocks anything
         limit = await asyncio.to_thread(room_today.read_limit, _state["repository"])
-        return {**day, "account": account_view(budget), "pattern": pattern,
+        return {**day, "account": account_view(budget), "pattern": pattern, **day_scope(),
                 "room_today": room_today.room(limit, day, pattern)}
 
     @router.get("/api/ideas/ui-prefs/day-loss")
