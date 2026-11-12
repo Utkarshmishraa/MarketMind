@@ -9028,6 +9028,27 @@ settings:
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 ignored:
+- file: core/config/kite_api_catalogue.yaml
+  pattern: endpoints*
+  reason: "T-3418: the Kite API list (each Kite Connect v3 API, what MarketMind does with it, its docs from kite.trade retrieved 2026-11-12). Reference data shown on System > Kite and accounts, not a setting; the reader switches are runtime (ideas.runtime_switches kite.<id>)."
+- file: core/config/kite_api_catalogue.yaml
+  pattern: groups*
+  reason: "T-3418: the Kite API list's areas and their official docs pages (documentation)."
+- file: core/config/kite_api_catalogue.yaml
+  pattern: rate_limits*
+  reason: "T-3418: Kite's documented rate limits in words, for the API list's documentation (the enforced spacing is data.kite_limits)."
+- file: core/config/kite_api_catalogue.yaml
+  pattern: retrieved
+  reason: "T-3418: the date the Kite docs were read (documentation)."
+- file: core/config/kite_api_catalogue.yaml
+  pattern: docs
+  reason: "T-3418: the Kite Connect v3 docs URL (documentation)."
+- file: core/config/kite_api_catalogue.yaml
+  pattern: future_line
+  reason: "T-3418: the words a locked order / GTT / alert / position change row shows (display text)."
+- file: core/config/kite_api_catalogue.yaml
+  pattern: always_on_line
+  reason: "T-3418: the words an API the app needs shows (display text)."
 - file: core/config/my_strategies.yaml
   pattern: strategies*
   reason: "T-3125: the named research setups, each row its name, status, evidence and settings under test. Every setting is checked by backtest.alert_filter.validate_config and UNCALIBRATED; the proof rule is unchanged; never an order."
@@ -9855,6 +9876,12 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/market_data/kite.py, class: OPERATIONS, names: ["RATE_LIMIT_COOL_S", "SPILL_AFTER_SLOTS"],
      reason: "T-3391: when a read moves to the other logged-in Kite key (its key's next slot more than this many slots away; a key that answered 429 rests this long without Retry-After): request spacing, no trading value"}
+  - {file: core/market_data/kite_switches.py, class: OPERATIONS, names: ["REFRESH_SECONDS"],
+     reason: "T-3418: how often market-data re-reads the owner's Kite reader switches (a flip applies within it): plumbing, no trading value"}
+  - {file: core/market_data/kite_api_probe.py, class: OPERATIONS, names: ["CONTINUOUS_DAYS"],
+     reason: "T-3418: the span of the Kite API list's one test read of continuous futures history (a diagnostic): no trading value"}
+  - {file: core/ideas/system_view/kite_api.py, class: OPERATIONS, names: ["TEST_TIMEOUT_S"],
+     reason: "T-3418: how long the owner's Kite API Test waits for market-data's one read: a timeout, no trading value"}
   - {file: core/market_data/order_margin.py, class: OPERATIONS, names: ["CACHE_MAX", "CACHE_SECONDS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/market_data/replay.py, class: OPERATIONS, names: ["MAX_REPLAY_QUOTES"],

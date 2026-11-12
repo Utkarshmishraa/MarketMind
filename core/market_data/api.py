@@ -370,6 +370,9 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
             from shared.contracts.kite_history import CONTINUOUS_INTERVALS, continuous_label
             if interval not in CONTINUOUS_INTERVALS or recheck or close_reread:
                 raise KiteError("Continuous history is day candles only, without recheck or close re-read", "INVALID")
+            from market_data import kite_switches
+            if await kite_switches.off("continuous"):   # T-3418: the owner switched this reader off
+                return kite_switches.switched_off_answer()
             body = {"candles": await data.kite.historical_continuous(instrument_token, start, end),
                     **continuous_label(instrument_token)}
         elif recheck or close_reread:
@@ -539,6 +542,8 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
     kite_charges.install(app, data)           # T-3393: Kite's contract-note charges of today's fills vs the modelled ones
     from market_data import basket_margin
     basket_margin.install(app, data)          # T-3393: Kite's basket margin of a hedge / spread (a calculation)
+    from market_data import kite_api_probe
+    kite_api_probe.install(app, data)         # T-3418: the owner's Kite API list Test button (one read-only call)
     from market_data import signals_api
     signals_api.install(app, data, store)    # confluence, decision, smart-money, atm-signals, smart-oi, buildup-lab, price-vs-oi
 

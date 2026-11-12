@@ -19,6 +19,7 @@ from datetime import datetime
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import JSONResponse
 
+from market_data import kite_switches
 from market_data.kite import IST, KiteError
 from market_data.kite_calculations import MARGIN_BASKET, calculate
 from market_data.order_margin import (_CODES, CACHE_MAX, CACHE_SECONDS, OK, SESSION_INVALID, UNCONFIGURED, _finite,
@@ -116,6 +117,8 @@ def install(app: FastAPI, data) -> None:
             legs = legs_of(leg)
         except ValueError as error:
             raise HTTPException(422, str(error)) from error
+        if await kite_switches.off("basket_margin"):   # T-3418: the owner switched this reader off; Kite is not called
+            return kite_switches.switched_off_answer()
         try:
             return JSONResponse(await basket_margin(data.kite, legs, consider_positions), headers=no_store)
         except BasketMarginError as error:

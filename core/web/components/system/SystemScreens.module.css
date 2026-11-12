@@ -35,6 +35,7 @@
 /* Every setting: the alerts-per-day cap select and its saved line */
 .capControl { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 8px; }
 .muted { margin: 0; color: var(--muted); font-size: var(--f12); }
+.docValue { white-space: normal; text-align: left; overflow-wrap: anywhere; }   /* T-3418: a Kite API row's field list */
 .sub { margin: 0 0 4px; font-size: var(--f14); font-weight: 600; display: flex; gap: 6px; align-items: center; }
 /* restart help on a failing service card (why, cost, command, Restart behind a confirm dialog) */
 .restart { margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--line, var(--border)); display: grid; gap: 4px; }

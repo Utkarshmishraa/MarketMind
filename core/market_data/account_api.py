@@ -14,10 +14,13 @@ from datetime import date, datetime, timedelta, timezone
 from fastapi import FastAPI, HTTPException, Query
 
 import shared.session
+from market_data import kite_switches
 from shared.contracts.gateway_reads import ACCOUNT_PATHS
 from shared.contracts.kite_session import account_of
 
 
+# T-3418: the account reads the owner can switch off (core/config/kite_api_catalogue.yaml rows with switch: true)
+SWITCHED = frozenset({"auctions", "alerts"})
 ALERT_UUID = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
 
 
@@ -41,6 +44,8 @@ def install(app: FastAPI, data) -> None:
             raise HTTPException(status_code=404, detail="unknown account read")
         if account is not None and account_of(account) is None:
             raise HTTPException(status_code=404, detail="unknown Kite account")
+        if name in SWITCHED and await kite_switches.off(name):   # T-3418: the owner switched this read off
+            return kite_switches.switched_off_answer()
         # a KiteError is the app's 503 / 502 answer with its status
         body = await (data.kite._get(path) if account is None else data.kite._get(path, account=account))
         return {"provider": "KITE", "read": name, "data": body,
@@ -51,6 +56,8 @@ def install(app: FastAPI, data) -> None:
         """T-3393: Kite GET /alerts/{uuid}/history (the trigger history of one of the owner's Kite alerts), read only."""
         if not ALERT_UUID.fullmatch(uuid):
             raise HTTPException(status_code=422, detail="not a Kite alert id")
+        if await kite_switches.off("alerts"):   # T-3418: switched with the alerts read
+            return kite_switches.switched_off_answer()
         body = await data.kite._get(f"/alerts/{uuid}/history")
         return {"provider": "KITE", "read": "alert_history", "data": body,
                 "as_of": datetime.now(timezone.utc).isoformat(timespec="seconds")}
