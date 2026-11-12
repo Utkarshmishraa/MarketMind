@@ -188,6 +188,10 @@ def _repair(recovery: dict) -> tuple[bool, str]:
         left = len(recovery.get("not_recovered") or [])
         return False, (f"Cannot be repaired from the archive tonight: Kite's history returned nothing for {left} of them. "
                        "Those minutes stay missing in replays.")
+    if state == "KITE_GAP":   # T-3407: Kite's own answer: it keeps no history of these names
+        gaps = sorted(recovery.get("gaps") or {})
+        return False, (f"Cannot be repaired: Kite keeps no history of {_names(gaps) if gaps else 'them'}. "
+                       "Those minutes stay missing in replays.")
     if state == "WAITING":
         return True, "Can be repaired tonight: the archive read waits for the Kite login or the session's end, then runs again."
     return True, "Can be repaired tonight: the after-close run reads Kite's minutes for them into the archive."
