@@ -61,7 +61,8 @@ def render_css(tokens: dict, layout: dict) -> str:
              ("ticker-phone-min-w", _px(layout["ticker"]["phoneMinW"])),
              *((f"ticker-{k}-w", f"{v}ch") for k, v in layout["ticker"]["cellCh"].items()),
              *((f"chip-{k}-w", f"{v}ch") for k, v in layout["header"]["chipCh"].items()),   # T-2866: the header's status chips
-             ("kpi-h", _px(layout["kpiH"])),   # T-2970: this entry was inside the comment above, so --kpi-h was missing
+             ("kpi-h", _px(layout["kpiH"])),
+             ("kpi-age-w", f"min({layout['kpiAgeCh']}ch, {layout['kpiAgeMaxPct']}%)"),   # T-3306: the KPI age chip keeps its room   # T-2970: this entry was inside the comment above, so --kpi-h was missing
              ("gap", _fluid(layout["bp"]["phone"]["gap"], layout["gap"], fluid)), ("pad", _fluid(layout["bp"]["phone"]["pad"], layout["pad"], fluid)), ("radius", _px(layout["radius"])),
              ("row-card", _px(layout["rowCard"])), ("row-line", _px(layout["rowLine"])),
              ("drawer-w", f"{layout['drawerPct']}%"), ("drawer-w-wide", f"{layout['drawerWidePct']}%"),
