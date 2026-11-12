@@ -107,17 +107,21 @@ def test_a_hidden_read_in_session_is_served_the_kept_snapshot_and_holds_no_lease
     asyncio.run(scenario())
 
 
-def test_a_visible_read_in_session_still_waits_for_the_build(monkeypatch):
+def test_a_visible_read_in_session_after_a_change_hint_still_waits_for_the_build(monkeypatch):
+    """T-3280: an aged build with no hint since is served kept to a visible read too (test_t3280_monitor_aged_kept.py);
+    after a change hint the visible read waits, as the hidden one does not."""
     clock = FakeClock()
     monkeypatch.setattr(desk_snapshot, "monotonic", clock)
     from ideas.events import DecisionEvents
+    bus = DecisionEvents()
     state = {"version": "v1", "builds": 0}
     gate: dict = {}
-    snap, _writes = _snapshot(DecisionEvents(), lambda: IN_SESSION, state, gate)
+    snap, _writes = _snapshot(bus, lambda: IN_SESSION, state, gate)
 
     async def scenario():
         await snap.serve(("live", None), "alerts")
         clock.offset = 600.0
+        bus.change("alert_raised", ["idea-1"])
         gate["event"] = asyncio.Event()
         read = asyncio.ensure_future(snap.serve(("live", None), "alerts"))
         await _spin()

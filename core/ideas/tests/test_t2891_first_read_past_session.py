@@ -152,3 +152,55 @@ def test_the_default_read_fills_earlier_sessions_off_the_event_loop(tmp_path, mo
     assert got == (200, 0, 200)                                             # a named session's read fills nothing
     assert len(filled) == 1 and filled[0][1] != loop_thread[0]
     dr.invalidate()
+
+
+def test_a_nightly_ledger_rerun_on_the_same_rows_keeps_the_past_body(tmp_path, monkeypatch):
+    """Live 12 Nov 09:12: cold reads of 4-9 Nov took 1.9-3.2 s in session. The nightly ledger re-writes every earlier
+    session still holding an OPEN row with a new built_at although its rows are the same; the kept body was tied to
+    built_at. Old code: the read after the rerun built again (2 builds)."""
+    from ideas import paper_ledger as pl
+    from option_charges import load_costs
+    s = session(tmp_path)
+    ledger, marks = stores(tmp_path)
+    _stamps(monkeypatch, {"v": "a"})
+    _kite_sources(monkeypatch)
+    with clk.use(clk.ManualClock(AFTER_CLOSE)):
+        pl.run(s, ledger, DAY, load_costs(), tape_roots=[])
+    first = dr.ledger_version(ledger, DAY.isoformat())
+    calls = counting_build(monkeypatch)
+    dr.invalidate()
+    with clk.use(clk.ManualClock(NEXT_0915)):
+        dr.view(s, ledger, marks, DAY, costs_cfg=None)
+    late = ist(NEXT_0915.date(), "16:30")
+    with clk.use(clk.ManualClock(late)):
+        pl.run(s, ledger, DAY, load_costs(), tape_roots=[])                  # the nightly rerun: same rows, new built_at
+    assert first is not None and dr.ledger_version(ledger, DAY.isoformat()) == first
+    assert calls[0] == DAY
+    calls.clear()                                                            # the ledger run builds outcomes too
+    dr.invalidate()                                                          # the night rest empties the memory
+    with clk.use(clk.ManualClock(late)):
+        assert dr.view(s, ledger, marks, DAY, costs_cfg=None)["kept"]["kept"] is True
+    assert calls == []
+    dr.invalidate()
+
+
+def test_the_fill_rebuilds_a_stale_body_behind_a_fresh_one(tmp_path, monkeypatch):
+    """Live 12 Nov: the fill stopped at the first session holding any kept body, so an older session whose kept body went
+    stale waited for its first read in session to be rebuilt. Old code: the second fill built nothing."""
+    s = session(tmp_path)
+    ledger, marks = stores(tmp_path)
+    calls = counting_build(monkeypatch)
+    _stamps(monkeypatch, {"v": "a"})
+    _kite_sources(monkeypatch)
+    dr.invalidate()
+    late = ist(NEXT_0915.date(), "16:30")
+    with clk.use(clk.ManualClock(late)):
+        dr.fill_kept(s, ledger, marks, NEXT_0915.date())
+        assert calls[0] == DAY
+        older = calls[3]
+        stale = marks.kept_body(older.isoformat())
+        marks.keep_body(older.isoformat(), "an older data stamp", stale[1], stale[2])   # its data moved since
+        calls.clear()
+        assert dr.fill_kept(s, ledger, marks, NEXT_0915.date()) == 1
+        assert calls == [older]
+    dr.invalidate()

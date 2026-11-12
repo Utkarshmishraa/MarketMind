@@ -153,11 +153,12 @@ def test_a_change_hint_ends_the_304_window_and_an_equal_rebuild_is_still_304(rea
     changed = c.get(MONITOR, params={"view": "desk"}, headers={"If-None-Match": etag})
     assert changed.status_code == 200 and changed.headers["etag"] != etag
     assert pending[0] not in {r["event_id"] for r in _rows(changed.json())}
-    # no hint, but the idle window is over: rebuilt, and as the body is equal still a 304 without the body
+    # no hint, but the idle window is over: T-3280 serves the kept build (one background build replaces it), and as the
+    # body is equal still a 304 without the body
     etag2 = changed.headers["etag"]
     monkeypatch.setattr(monitor_view, "MONITOR_IDLE_REVALIDATE_SECONDS", 0.0)
-    rebuilt = c.get(MONITOR, params={"view": "desk"}, headers={"If-None-Match": etag2})
-    assert rebuilt.status_code == 304 and rebuilt.headers.get("x-monitor-revalidated") == "rebuilt"
+    kept = c.get(MONITOR, params={"view": "desk"}, headers={"If-None-Match": etag2})
+    assert kept.status_code == 304 and kept.headers.get("x-monitor-revalidated") == "kept"
 
 
 def test_an_open_position_is_never_served_from_the_idle_window(realistic, monkeypatch):
