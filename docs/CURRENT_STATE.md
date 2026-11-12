@@ -14,16 +14,16 @@
 | ideas | `f21cbcc8` | 12 Nov 11:41 IST | hotfix of f21cbcc8, check passed |
 | jobs | `040faae6` | 12 Nov 07:47 IST | deploy/gate of 040faae6, check passed |
 | market-data | `040faae6` | 12 Nov 07:47 IST | deploy/gate of 040faae6, check passed |
-| trades | `0e9de103` | 12 Nov 10:32 IST | hotfix of 0e9de103, check passed |
+| trades | `767f0ddf` | 12 Nov 15:00 IST | hotfix of 767f0ddf, check passed |
 | web | `3112688b` | 12 Nov 10:34 IST | hotfix of 3112688b, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 12 Nov 15:00 IST · `767f0ddf` · hotfix: trades, check passed · T-3356
 - 12 Nov 11:41 IST · `f21cbcc8` · hotfix: ideas, check passed · T-2892
 - 12 Nov 10:34 IST · `3112688b` · hotfix: web, check passed · web at 3112688b; no ticket names this commit
 - 12 Nov 10:32 IST · `0e9de103` · hotfix: trades, check passed · T-3335
 - 12 Nov 10:22 IST · `dc1871ad` · hotfix: trades, check passed · T-3334
-- 12 Nov 10:18 IST · `da82aedf` · hotfix: ideas, check passed · T-3331
 <!-- status:live:end -->
 
 **Open P0/P1 tickets** (67):
