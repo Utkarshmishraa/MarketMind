@@ -60,6 +60,7 @@ IMPLEMENTATION_FILES = (
     "shared/contracts/indicators.py", "shared/contracts/kite_names.py", "shared/contracts/session_date.py",
     "shared/contracts/strikes.py", "market_rates.py",
     "shared/contracts/option_facts.py",   # 5 Nov: the one IV solver (implied_vol) the option rules call
+    "shared/contracts/batch_result.py",   # T-3004: the batch result file contract (moved from jobs.result)
     "shared/contracts/broker_mis.py",   # T-2235: cash_short reads the MIS square-off times through it (T-1642)
     "shared/session.py", "option_charges.py", "quote_tape.py", "ideas/ideas/cash_short.py", "ideas/ideas/equity.py",
     "ideas/ideas/evidence.py", "ideas/ideas/lifecycle.py",

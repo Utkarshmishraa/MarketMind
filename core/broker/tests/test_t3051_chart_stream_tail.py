@@ -11,7 +11,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from shared.contracts.engine_bars import closed_days_end
-from shared.contracts import stream_minutes
+from shared import stream_minutes
 from shared.contracts.kite_history import last_bar_open
 from src.services import chart_history_service as svc
 from src.services import chart_stream_tail as tail

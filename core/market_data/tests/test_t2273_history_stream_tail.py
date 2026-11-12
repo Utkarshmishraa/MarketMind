@@ -15,7 +15,7 @@ import shared.session
 from market_data import history_days as hd
 from market_data.stream_tail import HistoryStreamTail, master_index_lookup
 from shared.contracts.kite_history import last_bar_open
-from shared.contracts.stream_minutes import StreamReader
+from shared.stream_minutes import StreamReader
 
 IST = shared.session.IST
 PREV, DAY = date(2026, 11, 5), date(2026, 11, 6)    # Thursday and Friday sessions

@@ -64,14 +64,13 @@ export function OpenRow({row, now, selected, onSelect}) {
 export function HedgeGroup({group, legs = [], selectedId = null, onSelect = () => {}}) {
   const g = group || {};
   const base = (g.base_ids || [])[0] || null;
-  const money = v => (v == null ? DASH : amount(v));
   return <div className={styles.row} data-row-card="" data-testid="hedge-group" data-group={g.id}>
     <span className={styles.pick}>
       <button type="button" className={`ui-side-item ${styles.pick}`} {...sideActive(selectedId === base)}
         onClick={() => base && onSelect(base)} data-testid="hedge-open">
         <span className={styles.line}>
           <b className={styles.name}>{g.label}</b>
-          <b className={styles.num} data-tone={tone(g.pnl)} data-testid="hedge-pnl" title={g.pnl_basis || undefined}>{money(g.pnl)}</b>
+          <b className={styles.num} data-tone={tone(g.pnl)} data-testid="hedge-pnl" title={g.pnl_basis || undefined}>{g.pnl == null ? DASH : amount(g.pnl)}</b>
         </span>
         <span className={styles.facts}>{g.what}</span>
         <span className={styles.facts} data-testid="hedge-levels">
@@ -83,9 +82,9 @@ export function HedgeGroup({group, legs = [], selectedId = null, onSelect = () =
           <span>Covered {g.covered_side || 'below'} <b className={styles.num} data-testid="hedge-covered">{price(g.covered_at)}</b></span>
         </span>
         <span className={styles.facts}>
-          <span title={g.at_stop_basis || undefined}>At the stop <b className={styles.num} data-tone={tone(g.at_stop)} data-testid="hedge-at-stop">{money(g.at_stop)}</b></span>
-          <span title={g.floor_basis || undefined}>Most it can lose <b className={styles.num} data-tone={tone(g.floor)} data-testid="hedge-floor">{money(g.floor)}</b></span>
-          <span>Protection paid <b className={styles.num}>{money(g.premium_paid)}</b>, worth <b className={styles.num} data-testid="hedge-protection-now">{money(g.protection_now)}</b></span>
+          <span title={g.at_stop_basis || undefined}>At the stop <b className={styles.num} data-tone={tone(g.at_stop)} data-testid="hedge-at-stop">{g.at_stop == null ? DASH : amount(g.at_stop)}</b></span>
+          <span title={g.floor_basis || undefined}>Most it can lose <b className={styles.num} data-tone={tone(g.floor)} data-testid="hedge-floor">{g.floor == null ? DASH : amount(g.floor)}</b></span>
+          <span>Protection paid <b className={styles.num}>{g.premium_paid == null ? DASH : amount(g.premium_paid)}</b>, worth <b className={styles.num} data-testid="hedge-protection-now">{g.protection_now == null ? DASH : amount(g.protection_now)}</b></span>
         </span>
         {g.pnl_reason ? <small className="ui-state">{g.pnl_reason}</small> : null}
       </button>

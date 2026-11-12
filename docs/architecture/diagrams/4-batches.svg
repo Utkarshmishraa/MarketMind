@@ -191,14 +191,14 @@
 <text class="mm-t mm-small mm-muted" x="252" y="832" text-anchor="start" font-size="12" fill="currentColor">the options lane&#x27;s session scorecard: alerts, T1 / stopped / time / open, base and stress results</text>
 <text class="mm-t mm-small mm-muted" x="14" y="850" text-anchor="start" font-size="12" fill="currentColor">36</text>
 <text class="mm-t mm-small" x="34" y="850" text-anchor="start" font-size="12" fill="currentColor">16:00</text>
-<text class="mm-t mm-small mm-strong" x="76" y="850" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">scenario_records</text>
-<text class="mm-t mm-small mm-muted" x="252" y="850" text-anchor="start" font-size="12" fill="currentColor">one research record per option-lane scenario settings hash (new version when it changes)</text>
+<text class="mm-t mm-small mm-strong" x="76" y="850" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">lane_challenger</text>
+<text class="mm-t mm-small mm-muted" x="252" y="850" text-anchor="start" font-size="12" fill="currentColor">the options lane&#x27;s best tuned rule against the live rule on held-out days; waits for approval</text>
+<text class="mm-t mm-small mm-muted" x="548" y="850" text-anchor="end" font-size="12" fill="currentColor">heavy</text>
+<text class="mm-t mm-small mm-crit-text" x="588" y="850" text-anchor="end" font-size="12" fill="currentColor">Kite</text>
 <text class="mm-t mm-small mm-muted" x="14" y="868" text-anchor="start" font-size="12" fill="currentColor">37</text>
 <text class="mm-t mm-small" x="34" y="868" text-anchor="start" font-size="12" fill="currentColor">16:00</text>
-<text class="mm-t mm-small mm-strong" x="76" y="868" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">lane_challenger</text>
-<text class="mm-t mm-small mm-muted" x="252" y="868" text-anchor="start" font-size="12" fill="currentColor">the options lane&#x27;s best tuned rule against the live rule on held-out days; waits for approval</text>
-<text class="mm-t mm-small mm-muted" x="548" y="868" text-anchor="end" font-size="12" fill="currentColor">heavy</text>
-<text class="mm-t mm-small mm-crit-text" x="588" y="868" text-anchor="end" font-size="12" fill="currentColor">Kite</text>
+<text class="mm-t mm-small mm-strong" x="76" y="868" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">scenario_records</text>
+<text class="mm-t mm-small mm-muted" x="252" y="868" text-anchor="start" font-size="12" fill="currentColor">one research record per option-lane scenario settings hash (new version when it changes)</text>
 <text class="mm-t mm-small mm-muted" x="14" y="886" text-anchor="start" font-size="12" fill="currentColor">38</text>
 <text class="mm-t mm-small" x="34" y="886" text-anchor="start" font-size="12" fill="currentColor">16:00</text>
 <text class="mm-t mm-small mm-strong" x="76" y="886" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">backtest_run</text>

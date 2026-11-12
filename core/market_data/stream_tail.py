@@ -4,7 +4,7 @@ Live 29 Oct - 12 Nov (in-app timing): GET /api/market/historical p95 0.5-1.4 s a
 it waiting for a slot of the shared Kite history limiter. A held window is answered from the day pieces
 (market_data.history_days) with no Kite call; what still went to Kite in session was today's tail: the newest bars,
 never held while they are forming or settling. The collector already holds the same contract's closed minutes on its
-one Kite WebSocket (GET /bars/{token}, the reader shared.contracts.stream_minutes that the server chart uses, T-3051).
+one Kite WebSocket (GET /bars/{token}, the reader shared.stream_minutes that the server chart uses, T-3051).
 
 The stream answers the missing part of a read only when it PROVES it, the server chart's rule: an interactive caller
 (never a batch one: those want Kite's own settled values and are stored), an intraday interval, no open interest asked,
@@ -28,7 +28,7 @@ from datetime import datetime
 import shared.session
 from shared.contracts.engine_bars import ENGINE_MAX_LAG, ONE_MINUTE, SESSION_GRID, resample
 from shared.contracts.kite_history import bar_step, last_bar_open, naive_ist
-from shared.contracts.stream_minutes import StreamReader
+from shared.stream_minutes import StreamReader
 
 IST = shared.session.IST
 SWITCH_ENV = "INSIGHT_HISTORY_STREAM_TAIL"     # settings registry data.history_stream_tail; default off (owner 23-24 Oct)

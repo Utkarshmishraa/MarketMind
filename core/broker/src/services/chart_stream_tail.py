@@ -32,7 +32,7 @@ from shared.contracts.engine_bars import (CLOCK, ENGINE_MAX_LAG, SESSION_GRID, M
                                           resample)
 from shared.contracts.kite_history import bar_step, last_bar_open
 # T-2273: the one collector bar reader, shared with market-data's history read (its back-offs and memo live there)
-from shared.contracts.stream_minutes import StreamReader
+from shared.stream_minutes import StreamReader
 
 IST = shared.session.IST
 DEFAULT_READER = StreamReader()
