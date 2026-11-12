@@ -28,8 +28,6 @@
 .lineText { overflow-wrap: break-word; }
 .banner { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; margin: 0 0 var(--gap); padding: 6px 10px;
   border: 1px solid var(--act); border-radius: var(--radius); background: var(--panel); font-size: var(--f14); font-weight: 600; }
-.links { display: flex; flex-wrap: wrap; gap: 6px; }
-.stopLine { font-size: var(--f12); font-weight: 600; color: var(--crit); }
 .why { margin: 0; padding: 4px 8px; font-size: var(--f12); color: var(--text); background: var(--panel); border-radius: var(--radius); }
 .dim { margin: 0; font-size: var(--f12); color: var(--muted); }
 .warn { margin: 0; font-size: var(--f12); color: var(--crit); }
@@ -44,6 +42,12 @@
 .takeHead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; margin: 0; font-size: var(--f14); font-weight: 600; }
 .take dd[data-tone="act"] { color: var(--act); }
 .take dd[data-tone="crit"] { color: var(--crit); }
+/* owner 12 Nov 2026 (T-3402): the row's case: why it fired, the levels to watch, its chart */
+.rowCase { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.rowCase > * { align-self: stretch; }
+.rowCase > a { align-self: flex-start; }
+.caseSub { margin: 0; font-size: var(--f12); font-weight: 600; color: var(--muted); }
+.whyList { margin: 0; padding-left: 18px; font-size: var(--f12); color: var(--text); display: flex; flex-direction: column; gap: 2px; }
 .tools { display: flex; gap: 6px; justify-content: flex-end; }
 /* owner 9 Nov 2026 (restored keys and tour): the card a key brings into view, and the part the tour explains */
 .root [data-flash="true"] { outline: 2px solid var(--focus); outline-offset: 2px; }

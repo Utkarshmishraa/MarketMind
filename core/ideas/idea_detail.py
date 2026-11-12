@@ -27,6 +27,7 @@ from typing import Any
 
 from ideas import desk_view
 from ideas.desk_view import plain, price
+from ideas.desk_view_case import chart_of, lean_of
 from ideas.ideas import desk_action
 from shared.contracts import kite_names
 from shared.contracts.numeric import finite_number as _num
@@ -152,19 +153,6 @@ def exit_card(item: dict, lane: str) -> dict | None:
             "text": plain(words), "tone": "ok" if ok else "act"}
 
 
-def lean_of(option_type: Any, side: Any) -> str | None:
-    """'up' | 'down' | None: which way the idea needs the market to move (old against-plan.js leanOf)."""
-    sell = str(side or "").upper() in ("SELL", "SHORT")
-    ot = str(option_type or "").upper()
-    if ot == "CE":
-        return "down" if sell else "up"
-    if ot == "PE":
-        return "up" if sell else "down"
-    if str(side or "").upper() in ("BUY", "SELL", "SHORT"):
-        return "down" if sell else "up"
-    return None
-
-
 def plan_card(item: dict, levels: dict | None, index_now: dict | None) -> dict:
     """The idea against the day's index plan (old against-plan.js againstPlan). The plan is now the levels the options
     alert on: an index's last-session high (calls above) and low (puts below)."""
@@ -241,15 +229,11 @@ def strike_subject(item: dict) -> dict | None:
 
 def head(item: dict, lane: str) -> dict:
     c, pay = _contract(item), _pay(item)
-    lv = desk_action.levels_of(item)
     return {"label": desk_view.idea_label(item), "side": str(pay.get("side") or "").upper() or None,
             "symbol": c.get("tradingsymbol") or pay.get("tradingsymbol") or pay.get("symbol"),
             "exchange": c.get("exchange") or pay.get("exchange") or ("NFO" if c else "NSE"),
             "expiry": plain(desk_action.expiry_line(item) or ""),
-            "chart": {"symbol": c.get("underlying") or pay.get("symbol"), "contract": c.get("tradingsymbol"),
-                      "exchange": c.get("exchange"), "strike": _num(c.get("strike")), "optionType": c.get("option_type"),
-                      "expiry": c.get("expiry"), "timeframe": pay.get("timeframe"), "at": item.get("event_at"),
-                      "entry": lv["entry"], "stop": lv["stop"], "t1": lv["t1"]}}
+            "chart": chart_of(item)}
 
 
 def build(item: dict, lane: str, *, alerts: list[dict] | None = None, levels: dict | None = None,

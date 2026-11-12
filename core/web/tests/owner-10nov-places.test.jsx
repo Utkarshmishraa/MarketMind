@@ -1,6 +1,6 @@
 // Owner 10 Nov 2026 ("compare these two pages with the previous version and make sure things are at their respective
-// places"; refactor, never redesign). Desk: ideas still to take; a held position is one compact line only when at its
-// stop; the case column opens the first Act now idea by itself (the old Desk's default selection); the tour never pops
+// places"; refactor, never redesign). Desk: ideas still to take (owner 12 Nov 2026: no held position at all, not even
+// one line at its stop: the server sends none); the case column opens the first Act now idea by itself (the old Desk's default selection); the tour never pops
 // up by itself for someone who has seen any tour. Trades: Today = the selected trade's own facts; History = Performance
 // and the journal (not under every opened trade). Fixed SIMULATED bodies and a fixed clock; no pixels.
 import {describe, expect, it, vi} from 'vitest';
@@ -9,39 +9,32 @@ import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
 
 vi.mock('next/navigation', () => ({useRouter: () => ({push() {}}), useSearchParams: () => null}));
 const {DeskScreen} = await import('../components/desk/DeskView');
-const {defaultRow, deskSections, stopLine} = await import('../components/desk/desk-view-model');
+const {defaultRow, deskSections} = await import('../components/desk/desk-view-model');
 const TOUR = (await import('../lib/desk-logic/desk-tour.js')).default;
 const {tradesCards} = await import('../components/trades/TradesPage');
 const {PAGE_TABS} = await import('../components/shell/nav.js');
 
 const NOW = Date.parse('2026-11-09T10:40:00+05:30');
 const row = (key, band, group, label, status, extra = {}) => ({key, band, group, label, status, numbers: [], why: null, at: null, kind: 'idea', ...extra});
-const pos = (id, status) => row(`position:${id}`, status === 'At stop' ? 'act' : 'info', 'position', `NIFTY NOV ${id} PE (SIMULATED)`, status,
-  {kind: 'position', href: `/personal-trades?trade=${id}`, numbers: [{name: 'Avg', value: '120.00'}, {name: 'Now', value: '99.00'}]});
 const BODY = {view: 'desk', version: 'v1', parts: {}, kpis: [], index: [], rows: [
-  pos('25000', 'At stop'),
   row('idea:O1', 'act', 'index_option', 'Buy NIFTY NOV 25300 CE (SIMULATED)', 'Ready', {numbers: [{name: 'Entry', value: '120.50'}]}),
-  row('level:NIFTY', 'watch', 'index_level', 'NIFTY', 'Watch', {numbers: [{name: 'Above', value: '25,100'}, {name: 'Below', value: '24,900'}]}),
-  pos('26000', 'Open')]};
+  row('level:NIFTY', 'watch', 'index_level', 'NIFTY', 'Watch', {numbers: [{name: 'Above', value: '25,100'}, {name: 'Below', value: '24,900'}]})]};
 const client = () => new QueryClient({defaultOptions: {queries: {retry: false, enabled: false}}});
 const page = body => render(<QueryClientProvider client={client()}><DeskScreen now={NOW} body={body} /></QueryClientProvider>);
 const text = html => html.replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ');
 
 describe('the Desk shows ideas still to take', () => {
-  it('a held position is never a row: one line when at its stop, nothing otherwise', () => {
+  it('the Desk draws its ideas only: no open-trade line and no links above the list (owner 12 Nov 2026)', () => {
     const keys = deskSections(BODY).flatMap(b => b.rows.map(r => r.key));
     expect(keys).toEqual(['idea:O1', 'level:NIFTY']);
-    expect(stopLine(BODY)).toMatchObject({text: 'NIFTY NOV 25000 PE (SIMULATED) at stop', href: '/personal-trades?trade=25000', count: 1});
-    const two = {...BODY, rows: [...BODY.rows, pos('24000', 'At stop')]};
-    expect(stopLine(two)).toMatchObject({text: '2 positions at stop', link: 'open Trades', href: '/personal-trades?sort=risk'});
-    expect(stopLine({rows: [pos('26000', 'Open')]})).toBeNull();
-    const t = text(page(two));
-    expect(t).toContain('2 positions at stop · open Trades');
-    expect(t).not.toContain('Avg 120.00');   // no position card on the Desk
+    const html = page(BODY);
+    expect(html).not.toContain('data-testid="desk-stop-line"');
+    expect(html).not.toContain('data-testid="desk-links"');
+    expect(text(html)).not.toMatch(/at stop|open Trades|Paper trades today|Alert history/);
   });
   it('the case column opens the first Act now idea by itself, else the first Watch row, else the empty line', () => {
     expect(defaultRow(deskSections(BODY)).key).toBe('idea:O1');
-    expect(defaultRow(deskSections({rows: [BODY.rows[2]]})).key).toBe('level:NIFTY');
+    expect(defaultRow(deskSections({rows: [BODY.rows[1]]})).key).toBe('level:NIFTY');
     expect(defaultRow(deskSections({rows: []}))).toBeNull();
     const html = page(BODY);
     expect(html).toMatch(/data-testid="desk-case"[^>]*data-key="idea:O1"/);

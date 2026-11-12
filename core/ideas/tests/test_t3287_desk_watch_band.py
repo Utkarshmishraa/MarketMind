@@ -41,10 +41,10 @@ def test_a_list_for_another_session_shows_only_the_levels_and_an_unread_list_say
     assert failed["parts"]["watch"] == {"state": "error", "reason": "the watch list could not be read (OSError)"}
 
 
-def test_open_positions_leave_the_desk_except_the_one_at_its_stop():
+def test_open_positions_leave_the_desk_even_the_one_at_its_stop():
+    # owner 12 Nov 2026: the Desk shows ideas, not open trades; P1 is through its stop and its home is Trades
     body = desk_view.build(monitor_result(), None, None, WATCH)
-    positions = [r for r in body["rows"] if r["kind"] == "position"]
-    assert [(r["key"], r["band"], r["status"]) for r in positions] == [("position:P1", "act", "At stop")]
+    assert not [r for r in body["rows"] if r["kind"] == "position" or r["key"].startswith("position:")]
     assert not [r for r in body["rows"] if r.get("source") == "PERSONAL" and r["kind"] == "alert"]
 
 

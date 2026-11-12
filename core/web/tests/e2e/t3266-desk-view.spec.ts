@@ -1,5 +1,5 @@
 // T-3266 (owner 8 Nov 2026, Desk rebuild): the Desk in a real browser on its one SIMULATED view answer. Act now is first
-// (index option alert; a position at its stop is one line to Trades), the reason of a row is in its case (no ? per row), and a
+// (index option alert; owner 12 Nov 2026: no position of yours, not even one at its stop), the reason of a row is in its case (no ? per row), and a
 // picked row opens its numbers beside the list. The Desk makes no other ideas read of its own.
 import {test, expect} from './support/test';
 import {type DeskFixture, noFramedDeskPaths, openNew, readyNew, startDeskFixture} from './support/react-desk';
@@ -18,10 +18,10 @@ test('the Desk: ranked rows, a row opens its case with its reason', async ({page
   await expect(page.getByTestId('desk-index')).toHaveCount(0);   // owner 10 Nov: the header ticker has the indices
   const rows = page.locator('[data-testid="desk-row"]');
   await expect(rows.first()).toHaveAttribute('data-key', 'idea:E1');
-  // owner 10 Nov 2026: a held position at its stop is one line to Trades, never a Desk row; the first idea opens by itself
+  // owner 12 Nov 2026: no open-trade line or links above the list; the first idea opens by itself
   await expect(rows.nth(1)).toHaveAttribute('data-key', 'idea:E2');
-  await expect(page.getByTestId('desk-stop-line')).toHaveText('NIFTY NOV 25000 PE (SIMULATED) at stop · open Trades ›');
-  await expect(page.getByTestId('desk-stop-line')).toHaveAttribute('href', '/personal-trades');
+  await expect(page.getByTestId('desk-stop-line')).toHaveCount(0);
+  await expect(page.getByTestId('desk-links')).toHaveCount(0);
   await expect(page.getByTestId('desk-case')).toHaveAttribute('data-key', 'idea:E1');
   await expect(rows.first().getByTestId('desk-row-status')).toHaveText('Ready');
   await expect(rows.first().getByTestId('desk-row-numbers')).toContainText('Entry 120.50 · Stop 101.25 · T1 140.00 · OI 1,520 lots · Spread 0.8%');

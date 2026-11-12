@@ -16,8 +16,7 @@ const ROOT = path.resolve(__dirname, '..');
 const NOW = Date.parse('2026-11-09T10:40:00+05:30');
 const row = (key, band, group, label, status, extra = {}) => ({key, band, group, label, status, numbers: [], why: null, at: null, kind: 'idea', ...extra});
 const BODY = {view: 'desk', version: 'v1', built_at: '2026-11-09T05:10:00Z', build_ms: 0.4,
-  day: {text: '2 setups today, 1 ready.', alert_load: 'green'},
-  parts: {ideas: {state: 'ok'}, positions: {state: 'error', reason: 'Tracker did not answer'}, alerts: {state: 'ok'}},
+  parts: {ideas: {state: 'ok'}, alerts: {state: 'error', reason: 'the alert service did not answer'}},
   kpis: [{key: 'ready', label: 'Ready', value: '2'}, {key: 'alerts', label: 'Alerts today', value: '51'},
     {key: 'not_alerted', label: 'Not alerted', value: '2'}],
   rows: [
@@ -25,8 +24,6 @@ const BODY = {view: 'desk', version: 'v1', built_at: '2026-11-09T05:10:00Z', bui
       numbers: [{name: 'Entry', value: '120.50'}, {name: 'Stop', value: '101.25'}, {name: 'T1', value: '140.00'},
         {name: 'OI', value: '1,520 lots'}, {name: 'Spread', value: '0.8%'}], why: 'Proven family · all checks pass'}),
     row('idea:O2', 'act', 'stock_option', 'Buy TATAMOTORS NOV 700 CE (SIMULATED)', 'Ready', {at: '2026-11-09T10:15:00+05:30'}),
-    row('position:P1', 'act', 'position', 'NIFTY NOV 25000 PE (SIMULATED)', 'At stop', {kind: 'position', href: '/personal-trades', source: 'PERSONAL',
-      numbers: [{name: 'Now', value: '99.00'}, {name: 'Stop', value: '100.00'}], why: 'Price 99.00 is through the stop 100.00.'}),
     row('idea:W1', 'watch', 'stock_option', 'Buy INFY NOV 1500 CE (SIMULATED)', 'Watch', {why: 'held backtest: waiting for the backtest'}),
     row('idea:H1', 'info', 'stock_option', 'Buy SBIN NOV 800 CE (SIMULATED)', 'Held'),
   ]};
@@ -44,8 +41,8 @@ describe('the Desk view model', () => {
     expect(deskSections(null).every(b => b.rows.length === 0)).toBe(true);
   });
   it('says which part could not be read, with its reason, never an empty list', () => {
-    expect(partLines(BODY)).toEqual([{key: 'positions', text: 'Your positions could not be read: Tracker did not answer'}]);
-    expect(partLines({parts: {positions: null}})).toEqual([]);   // a viewer's stripped read says nothing about positions
+    expect(partLines(BODY)).toEqual([{key: 'alerts', text: 'Alerts could not be read: the alert service did not answer'}]);
+    expect(partLines({parts: {alerts: null}})).toEqual([]);   // a part a viewer may not see says nothing
   });
   it('works out ages on the page clock and puts them after the numbers', () => {
     expect(ageText('2026-11-09T10:35:00+05:30', NOW)).toBe('5 min');
@@ -55,7 +52,7 @@ describe('the Desk view model', () => {
     expect(numbersLine(BODY.rows[0], NOW)).toBe('Entry 120.50 · Stop 101.25 · T1 140.00 · OI 1,520 lots · Spread 0.8% · 5 min');
   });
   it('opens the row the alert button names, else the first act-now row', () => {
-    expect(focusRow(BODY, 'P1').key).toBe('position:P1');
+    expect(focusRow(BODY, 'W1').key).toBe('idea:W1');
     expect(focusRow(BODY, 'latest').key).toBe('idea:O1');
     expect(focusRow(BODY, 'nope')).toBeNull();
   });
@@ -75,16 +72,15 @@ describe('the Desk page', () => {
     expect(html).not.toMatch(/>\?<\/button>/);
     const first = BODY.rows.find(r => r.why);
     expect(render(<DeskCase row={first} now={NOW} />)).toContain(`data-testid="desk-case-why">${first.why}<`);
-    expect(t).toContain('Your positions could not be read: Tracker did not answer');
-    expect(t).toContain('2 setups today, 1 ready.');
+    expect(t).toContain('Alerts could not be read: the alert service did not answer');
   });
   it('one KPI line of the Desk\'s own figures; no index line under the header ticker (owner 10 Nov)', () => {
     const html = page({body: BODY}), t = text(html);
     expect(t).toContain('Ready 2 · Alerts today 51 · Not alerted 2');
     expect(html).not.toContain('data-testid="desk-index"');
     expect(kpiLine(BODY).map(k => k.key)).toEqual(['ready', 'alerts', 'not_alerted']);
-    const viewer = stripPrivate(BODY);
-    expect(viewer.rows.map(r => r.key)).not.toContain('position:P1');
+    const viewer = stripPrivate({...BODY, rows: [...BODY.rows, row('idea:M1', 'act', 'stock_option', 'Buy X', 'Ready', {my_strategy: true})]});
+    expect(viewer.rows.map(r => r.key)).not.toContain('idea:M1');   // the owner's own setup is his alone
     expect(text(page({body: viewer}))).toContain('Ready 2 · Alerts today 51 · Not alerted 2');
   });
   it('says it is reading, or that the Desk could not be read with Retry, never an empty Desk', () => {

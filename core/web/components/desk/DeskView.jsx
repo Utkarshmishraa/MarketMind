@@ -5,6 +5,9 @@
 // the selected row's numbers beside it. A part the server could not build says so with its reason, never an empty list.
 // Owner 9 Nov 2026 ("refactor, not change"): a selected idea opens its case cards again (./case/IdeaCase.jsx, the idea's
 // one prepared read), with the old Desk's keys, help sheet and tour (./case/DeskKeys.jsx).
+// Owner 12 Nov 2026 (T-3402): nothing above the list's Act now band but the read's own state (no day lines, alert load,
+// My strategy counts, links or open-trade line: the Desk shows ideas, not open trades), and every row's case says why it
+// fired, the levels to watch and its chart (the row's served `case`, desk-view-model caseView).
 // Decision support only: nothing here orders, approves or records anything.
 import {useEffect, useMemo, useRef, useState} from 'react';
 import {caseRevealDelta} from '@/lib/case-reveal';
@@ -26,8 +29,8 @@ import ReplaySlider from './ReplaySlider';
 import TakeThis from './TakeThis';
 import WaitingActions from './WaitingActions';
 import {isTrustedAppHostname} from '@/lib/backend-transport';
-import {HEAD_LINKS, TRADES_HREF, ageText, dayBanner, defaultRow, deskMode, deskRead, deskSections, focusRow, kpiLine, myStrategyCount,
-  needsYouCount, onlyMine, partLines, replaySteps, rowsAt, scannerLine, stopLine, toneOf} from './desk-view-model';
+import {ageText, caseView, dayBanner, defaultRow, deskMode, deskRead, deskSections, focusRow, kpiLine, myStrategyCount,
+  needsYouCount, onlyMine, partLines, replaySteps, rowsAt, scannerLine, toneOf} from './desk-view-model';
 import {baseTitle, setPageTitle} from '@/components/alerts-global/tab-title';
 import styles from './DeskView.module.css';
 
@@ -60,7 +63,7 @@ function useLastLook(live) {
   return since;
 }
 
-/** T-1607 (restored): the tab title counts what needs you on the Desk (a new alert, a position at its stop). */
+/** T-1607 (restored): the tab title counts what needs you on the Desk (a new alert). */
 function useTabCount(body, live) {
   const n = live ? needsYouCount(body) : 0;
   useEffect(() => { setPageTitle(n ? `(${n}) ${baseTitle()}` : null); }, [n]);
@@ -79,7 +82,6 @@ function useFocus(body, onSelect, live = true) {
   useEffect(() => {
     if (!focus || !body) return;
     const hit = focusRow(body, focus);
-    if (hit && hit.group === 'position') { window.location.assign(hit.href || TRADES_HREF); return; }   // your trade's one home
     if (hit) {
       onSelect(hit.key);
       document.querySelector(`[data-testid="desk-row"][data-key="${CSS.escape(hit.key)}"]`)?.scrollIntoView({block: 'nearest'});
@@ -88,19 +90,36 @@ function useFocus(body, onSelect, live = true) {
   }, [focus, body, onSelect]);
 }
 
-/** `take`: owner 12 Nov 2026, a live idea's "Take this?" summary (./TakeThis.jsx); it carries the row's levels and
- *  why, so the plain numbers and why line are drawn only for any other row. */
+/** Owner 12 Nov 2026 (T-3402): why the row fired (or what fires it), the levels to watch and its chart, as served. */
+export function RowCase({view}) {
+  if (!view || (!view.why.length && !view.levels.length && !view.chartHref)) return null;
+  return <div className={styles.rowCase} data-testid="desk-row-case">
+    {view.why.length ? <><h3 className={styles.caseSub}>{view.whyTitle}</h3>
+      <ul className={styles.whyList} data-testid="desk-case-fired">{view.why.map(w => <li key={w}>{w}</li>)}</ul></> : null}
+    {view.levels.length ? <><h3 className={styles.caseSub}>Levels to watch</h3>
+      <dl className={styles.facts} data-testid="desk-case-levels">{view.levels.map(l => <div key={l.key || l.name} data-level={l.key}>
+        <dt>{l.name}</dt><dd><span className="num">{l.value}</span>{l.sub ? <span className={styles.dim}> {l.sub}</span> : null}</dd></div>)}
+      </dl></> : null}
+    {view.chartHref ? <a className="ui-btn" href={view.chartHref} data-testid="desk-case-chart">Chart ›</a> : null}
+  </div>;
+}
+
+/** `take`: owner 12 Nov 2026, a live idea's "Take this?" summary (./TakeThis.jsx); it carries the row's entry, stop,
+ *  T1 and verdict, so the plain numbers and why line are drawn only for any other row, and the served case (RowCase)
+ *  adds why it fired and the further levels. A row with a case shows it in place of its numbers (the list has them). */
 export function DeskCase({row, now, actions = null, take = null}) {
   if (!row) return <p className={styles.dim} data-testid="desk-case-empty">Select a row</p>;
   const age = ageText(row.at, now);
+  const view = caseView(row, {take: Boolean(take)});
   return <section className={styles.case} data-testid="desk-case" data-key={row.key} aria-label={row.label}>
     <h2 className={styles.caseHead}>{row.label} <span className="ui-chip" data-tone={toneOf(row.status) === 'warn' ? 'act' : toneOf(row.status)}>{row.status}</span></h2>
     {take}
-    {!take && row.numbers?.length ? <dl className={styles.facts}>
+    {!take && !view && row.numbers?.length ? <dl className={styles.facts}>
       {row.numbers.map(n => <div key={n.name}><dt>{n.name}</dt><dd className="num">{n.value}</dd></div>)}
     </dl> : null}
     {age ? <p className={styles.dim}>{`${age} ago`}</p> : null}
-    {!take && row.why ? <p className={styles.why} data-testid="desk-case-why">{row.why}</p> : null}
+    {!take && row.why && !view?.why.length ? <p className={styles.why} data-testid="desk-case-why">{row.why}</p> : null}
+    <RowCase view={view} />
     {row.href ? <a className="ui-btn" href={row.href}>Open on Trades ›</a> : null}
     {actions}
   </section>;
@@ -165,18 +184,14 @@ export function DeskScreen({body, error = '', updatedAt = null, onRetry = null, 
     const head = rootRef.current?.querySelector('[data-testid="desk-case"]');
     if (selected && surface && head) surface.scrollTop += caseRevealDelta(surface.getBoundingClientRect(), head.getBoundingClientRect());
   }, [selected]);
-  const lines = partLines(body), stop = stopLine(body), next = scannerLine(body, now);
+  const lines = partLines(body), next = scannerLine(body, now);
   const head = <div className={styles.head}>
     {error && body ? <p className={styles.warn} role="status" data-testid="desk-read-stale">{`Could not read the Desk just now; these rows are the last view read. ${lastGoodText(updatedAt)}`}</p> : null}
     {lines.map(l => <p key={l.key} className={styles.warn} role="alert" data-testid="desk-part-error">{l.text}</p>)}
-    {body?.day?.text ? <p className={styles.dim} data-testid="desk-day">{body.day.text}</p> : null}
-    {body?.day?.alert_text ? <p className={styles.dim} data-testid="desk-alert-load">{body.day.alert_text}</p> : null}
-    {body?.day?.my_sides ? <p className={styles.dim} data-testid="my-strategy-sides">{body.day.my_sides}</p> : null}
+    {!live && body?.day?.text ? <p className={styles.dim} data-testid="desk-day">{body.day.text}</p> : null}
     {next ? <p className={styles.dim} data-testid="desk-scanner">{next}</p> : null}
-    {live ? <span className={styles.links} data-testid="desk-links">{HEAD_LINKS.map(l => <a key={l.key} className="ui-btn" href={l.href} data-link={l.key}>{l.text}</a>)}</span> : null}
     {mineCount || mine ? <button type="button" className="ui-btn" aria-pressed={mine} data-testid="my-strategy-filter" onClick={() => setMine(on => !on)}>
       {mine ? 'Show all ideas' : `My strategy only (${mineCount})`}</button> : null}
-    {stop ? <a className={styles.stopLine} href={stop.href} data-testid="desk-stop-line">{stop.text} · {stop.link} ›</a> : null}
     {mode?.kind === 'replay' ? <ReplaySlider steps={steps} at={replayAt} onAt={setReplayAt} /> : null}
     {live ? tools : null}
   </div>;
