@@ -15,15 +15,15 @@
 | jobs | `c70fd0dc` | 12 Nov 15:57 IST | deploy/gate of c70fd0dc, check passed |
 | market-data | `c70fd0dc` | 12 Nov 15:57 IST | deploy/gate of c70fd0dc, check passed |
 | trades | `fc74db7b` | 12 Nov 16:48 IST | deploy/gate of fc74db7b, check passed |
-| web | `fc74db7b` | 12 Nov 16:47 IST | deploy/gate of fc74db7b, check passed |
+| web | `3d62a370` | 12 Nov 16:54 IST | hotfix of 3d62a370, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 12 Nov 16:54 IST · `3d62a370` · hotfix: web, check passed · T-3387
 - 12 Nov 16:48 IST · `fc74db7b` · deployed (trades), check passed · trades at fc74db7b; no ticket names this commit
-- 12 Nov 16:47 IST · `fc74db7b` · deployed (web), check passed · T-3387
+- 12 Nov 16:47 IST · `fc74db7b` · deployed (web), check passed · web at fc74db7b; no ticket names this commit
 - 12 Nov 16:45 IST · `c70fd0dc` · rolled back to c70fd0dc after fc74db7b · trades at c70fd0dc; no ticket names this commit
 - 12 Nov 16:41 IST · `fc74db7b` · not deployed: the deploy stopped · trades at fc74db7b; no ticket names this commit
-- 12 Nov 15:59 IST · `c70fd0dc` · collector deployed, check passed · collector at c70fd0dc; no ticket names this commit
 <!-- status:live:end -->
 
 **Open P0/P1 tickets** (53):
