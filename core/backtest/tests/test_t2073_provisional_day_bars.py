@@ -12,7 +12,7 @@ import asyncio
 from argparse import Namespace
 from datetime import date, datetime, timedelta
 
-from jobs import result as job_result
+from shared.contracts import batch_result as job_result
 from shared.contracts.kite_history import READJUST_OVERLAP_DAYS
 from backtest.core import cli
 from backtest.core import data as bt_data

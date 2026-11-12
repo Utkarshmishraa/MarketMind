@@ -143,7 +143,7 @@ loop:
 #   timeout_seconds    hard kill after this long
 #   max_retries        extra attempts in the same run after a failure
 #   kite_heavy         true => DEFERRED inside the live-session window (settings.live_window_*_ist); retried after the close
-#   require_output     true => the job must report what it produced (jobs.result); exit 0 with
+#   require_output     true => the job must report what it produced (shared.contracts.batch_result); exit 0 with
 #                      nothing present is FAILED. A job that reports `deferred` (Kite blackout) is DEFERRED.
 #   config_error_exit_codes  exit codes that mean "configuration / missing input": not retried (T-930)
 #   depends_on         internal services (Docker service names) the job calls; a connection failure to one is

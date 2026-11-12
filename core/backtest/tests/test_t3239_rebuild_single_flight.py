@@ -41,8 +41,8 @@ def test_a_request_joins_a_rebuild_holding_the_rebuild_lock_and_never_starts_a_s
     clock = TickingClock(on_wait=release)
     monkeypatch.setattr(run_wait, "current_for", lambda root, config, session: (True, "current", {"cells": 3}))
     reported = []
-    import jobs.result
-    monkeypatch.setattr(jobs.result, "report", lambda *a, **k: reported.append(k))
+    import shared.contracts.batch_result
+    monkeypatch.setattr(shared.contracts.batch_result, "report", lambda *a, **k: reported.append(k))
     started = []
     try:
         code = run_wait.run(["run", "--gate"], SESSION, 3600.0, root=tmp_path, config={}, now=clock.now,

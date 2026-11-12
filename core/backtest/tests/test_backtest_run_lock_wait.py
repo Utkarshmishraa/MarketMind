@@ -72,7 +72,7 @@ def _run(tmp_path, h, *, current=True, budget=3600.0, monkeypatch=None):
 
 def test_lock_held_then_released_and_results_current_is_success_without_a_second_run(tmp_path, held, monkeypatch,
                                                                                       capsys):
-    from jobs import result
+    from shared.contracts import batch_result as result
     monkeypatch.setenv(result.ENV, str(tmp_path / "result.json"))
     h = held(release_at=5700.0 / 2)                       # the holder ends 47.5 min into the wait
     code, calls, checked = _run(tmp_path, h, monkeypatch=monkeypatch)

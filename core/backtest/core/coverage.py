@@ -392,7 +392,7 @@ def read(source: Path) -> dict | None:
 def main(argv: list[str] | None = None) -> int:
     """T-2148: the after-close chain's ``data_coverage`` job: build and write the record from the data on disk now."""
     argparse.ArgumentParser(description="T-2148: write the data coverage record after the day's data jobs").parse_args(argv)
-    from jobs.result import report
+    from shared.contracts.batch_result import report
     from backtest.core import data_root, load_config
     config = load_config()
     root = data_root(config)

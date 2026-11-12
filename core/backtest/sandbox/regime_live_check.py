@@ -108,7 +108,7 @@ def run(argv: list[str] | None = None) -> int:
     from backtest.tools.fetch_session_options import LIVE_DB
     from ideas.ideas.series import IST
     from ideas.ideas.store import IdeaStore
-    from jobs.result import report
+    from shared.contracts.batch_result import report
     session = date.fromisoformat(args.session).isoformat()
     rows = judged(IdeaStore(Path(args.ideas_db or LIVE_DB), "LIVE"), session)
     if not rows:

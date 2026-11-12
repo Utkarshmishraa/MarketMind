@@ -7,7 +7,11 @@ nothing is present, and DEFERRED (not final, not an incident) when the job could
 
 ``produced``: rows / files written by this run. ``present``: rows / files now covering the session (written plus
 already complete); a resumed job that has nothing left to do is still a success. ``expected``: how many the
-session should have (None when unknown); with ``expected == 0`` an empty result is not a failure."""
+session should have (None when unknown); with ``expected == 0`` an empty result is not a failure.
+
+T-3004: moved here from jobs/result.py. The file is the contract between a job (any service's batch code writes it) and the
+jobs runner (reads and judges it); in shared, the ideas service's paper-ledger jobs write it without importing the jobs
+package in-process (audit F15). Standard library only, no service package."""
 from __future__ import annotations
 
 import json

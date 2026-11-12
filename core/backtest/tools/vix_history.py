@@ -190,7 +190,7 @@ if __name__ == "__main__":
         summary = asyncio.run(main(first, last))
     except KiteSessionInvalid as exc:
         exit_session_invalid(exc)
-    from jobs.result import report
+    from shared.contracts.batch_result import report
     report(summary["day"]["added"] + summary["5minute"]["added"],
            summary["day"]["stored"] + summary["5minute"]["stored"],
            detail=f"day +{summary['day']['added']} (rejected {summary['day']['rejected']}), "

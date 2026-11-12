@@ -212,7 +212,7 @@ def _single_flight(cli_args: list[str], session: date | None, budget: float, *, 
         if current:
             line = f"backtest results already current, built by {built_by(newest)} that held the run lock: {why}"
             print(line, flush=True)
-            from jobs.result import report
+            from shared.contracts.batch_result import report
             report(0, int(newest.get("cells") or 0), None, detail=line, already_current=True)
             return 0
         print(f"waited {waited / 60:.1f} min for {holder}; results not current ({why}): running now", flush=True)

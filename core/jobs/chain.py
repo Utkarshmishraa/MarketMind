@@ -25,7 +25,7 @@ import sys
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
-from jobs import result as job_result
+from shared.contracts import batch_result as job_result
 from jobs.jobs import IST, Job, Settings, load_settings, not_before_at
 
 SUMMARY_JOB = "chain_summary"

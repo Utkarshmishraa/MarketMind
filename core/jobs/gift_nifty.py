@@ -12,7 +12,7 @@ or approves anything.
 
 T-2908 ``--score``: POST /api/market/gift-nifty/score?session=..: market-data scores every fixed read of the session
 from Kite history (one GIFT NIFTY minute request, one NIFTY day request; gap-ups and gap-downs alike) and keeps the
-reason for a read it cannot score. The job reports the reads scored (jobs.result) for the chain."""
+reason for a read it cannot score. The job reports the reads scored (shared.contracts.batch_result) for the chain."""
 from __future__ import annotations
 
 import argparse
@@ -64,7 +64,7 @@ def main() -> int:  # pragma: no cover - process entry; run() carries the logic
     code, out = run(slot=args.slot, score=args.score)
     print(json.dumps(out), flush=True)
     if args.score and code == 0:
-        from jobs.result import report
+        from shared.contracts.batch_result import report
         # every read is stored, scored or UNSCORED with its reason: the reads stored are the output
         report(out.get("reads", 0), expected=None, detail=f"{out.get('scored', 0)} of {out.get('reads', 0)} reads scored: "
                f"{out.get('detail', '')}")

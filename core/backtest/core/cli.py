@@ -223,7 +223,7 @@ def _report_fetch(summary: dict, config: dict, args) -> int:
     line (the batch runner reads a connection error naming market-data as DEPENDENCY_DOWN and tries again while the
     night window lasts); a run that stopped at its budget is a normal resumable night (exit 0); a run inside the
     blackout deferred itself."""
-    from jobs.result import report
+    from shared.contracts.batch_result import report
     if summary.get("status") == "SESSION_EXPIRED":
         from backtest.kite_session import EXIT_KITE_SESSION
         print(summary.get("detail"), file=sys.stderr, flush=True)
@@ -404,7 +404,7 @@ def main(argv: list[str] | None = None) -> int:
         gaps = meta["not_evaluated"]
         gap_line = not_evaluated_line(gaps)
         print(gap_line, flush=True)
-        from jobs.result import report as job_report
+        from shared.contracts.batch_result import report as job_report
         job_report(len(trades), len(trades), None,
                    detail=f"{len(trades)} trades replayed, statistics written; {gap_line}; {compute_line(summary)}")
         if not trades:   # T-252: an empty replay is a failed night, not a success with empty statistics

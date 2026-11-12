@@ -206,7 +206,7 @@ def main(argv=None, *, tune: Callable | None = None, yielding: Callable[..., str
     parser.add_argument("--holdout", type=int, default=3, help="the newest N days, held out of every choice")
     parser.add_argument("--register", action="store_true", help="add the night's rows to the research registry")
     args = parser.parse_args(argv)
-    from jobs import result as job_result
+    from shared.contracts import batch_result as job_result
     data_dir = args.data_dir or os.getenv("MIA_BACKTEST_DATA_DIR")
     out_dir = args.out or os.getenv("MIA_SCORECARD_DIR")
     if not data_dir or not out_dir:

@@ -74,7 +74,7 @@ def test_t857_variants_are_preregistered_and_no_live_key_exists():
 def test_code_review_11_the_job_result_tells_nothing_to_replay_from_a_replay_that_wrote_nothing(tmp_path, monkeypatch):
     """Code review 23 Oct #11: produced = present = expected = rows made 0 / 0 / 0 look the same whether the night had
     nothing to replay or the replay broke. expected is now the rows the entered LIVE ideas owe, counted apart."""
-    from jobs.result import judge
+    from shared.contracts.batch_result import judge
     from ideas import paper_ledger, paper_scores
     monkeypatch.setattr(paper_ledger, "entered_items", lambda *a, **k: ([], None, {}))
     monkeypatch.setattr(paper_scores, "replay_scores_view", lambda *a, **k: {})

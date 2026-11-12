@@ -473,9 +473,9 @@ def main(argv=None) -> int:
 
 def report_job(produced: int, present: int | None = None, expected: int | None = None, detail: str = "",
                deferred: bool = False) -> None:
-    """The batch runner's result file (jobs.result) for the jobs that write this ledger file: paper_ledger
-    and T-1343 alert_review (one in-process use of the jobs contract, owners.yaml import exception T-1250)."""
-    from jobs.result import report
+    """The batch runner's result file for the jobs that write this ledger file: paper_ledger and T-1343 alert_review
+    (T-3004: the file contract lives in shared.contracts.batch_result, so ideas no longer imports the jobs package)."""
+    from shared.contracts.batch_result import report
     report(produced, present, expected, detail=detail, deferred=deferred)
 
 

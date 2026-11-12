@@ -79,7 +79,7 @@ def run(argv: list[str] | None = None) -> int:
         print(f"  {day}: {why}", flush=True)
     for row in record["failed"]:
         print(f"  {row['day']}: FAILED {row['error']}", flush=True)
-    from jobs.result import report
+    from shared.contracts.batch_result import report
     report(len(record["removed"]) + len(record["reduced"]), len(record["removed"]) + len(record["reduced"]),
            len(record["removed"]) + len(record["reduced"]), detail=message)
     print(message, file=sys.stderr if record["failed"] else sys.stdout, flush=True)
