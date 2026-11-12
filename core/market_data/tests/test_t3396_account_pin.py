@@ -47,7 +47,6 @@ def app(monkeypatch, tmp_path):
     async def acquire(family, account=None):
         return None
     monkeypatch.setattr(kite_limiter, "acquire", acquire)
-    monkeypatch.setattr(kite_limiter, "wait_estimate", lambda family, account=None, now=None: 0.0)
     kite = Kite()
     client = KiteClient(tmp_path, client=kite)
     http = TestClient(insight_api.create_app(data=InsightData(client, ttl=0), store=SnapshotStore(tmp_path / "s.db"),

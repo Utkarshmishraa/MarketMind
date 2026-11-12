@@ -3,13 +3,15 @@ primary account, the owner's, is TRACKED) and market data runs on whichever key 
 
 * the registry: a role apart from the id, exactly one book; one account = the primary is the book (today's behaviour);
 * either key alone runs every market-data read; with both, the book's key first and the bulk lane the tracked key first;
-* spill-over: a read whose key's budget is taken, or that Kite answered 429, goes on the other logged-in key, one key at
-  a time (never both at once for one read); a rejected key never blocks the other;
+* no spill-over (committee review 13 Nov 2026, Kite Connect terms 2(a)/(b)): a read whose key is busy or answered 429
+  stays on that key (the key rests, the read fails labelled RATE_LIMITED or waits a short rest); only a key whose
+  session ended (403 TokenException) hands its reads to the other logged-in key; a rejected key never blocks the other;
 * account reads (profile, margins) stay on the book's key alone, never another person's book.
 Mocked transport, fake limiter; no Kite, no real credentials."""
 from __future__ import annotations
 
 import asyncio
+import time
 
 import pytest
 
@@ -63,14 +65,12 @@ def keys(monkeypatch, tmp_path):
     monkeypatch.setattr(kite_mod, "read_session_credentials", creds)
     from market_data import api as api_mod
     monkeypatch.setattr(api_mod, "read_session_credentials", creds)
-    waits = {"primary": 0.0, "second": 0.0}
-    monkeypatch.setattr(kite_limiter, "wait_estimate", lambda family, account=None, now=None: waits[account or "primary"])
     granted = []
 
     async def acquire(family, account=None):
         granted.append(account or "primary")
     monkeypatch.setattr(kite_limiter, "acquire", acquire)
-    return held, waits, granted, tmp_path
+    return held, granted, tmp_path
 
 
 def read(client, path="/quote", caller="ideas"):
@@ -126,7 +126,7 @@ def test_t3391_another_accounts_session_sits_beside_the_primary_file(monkeypatch
 
 @pytest.mark.parametrize("alone", ["primary", "second"])
 def test_t3391_either_key_alone_runs_every_market_data_read(keys, alone):
-    held, _, granted, tmp = keys
+    held, granted, tmp = keys
     token = held[alone][1]
     held["second" if alone == "primary" else "primary"] = (None, None)    # the other key is not logged in
     kite = Kite()
@@ -138,7 +138,7 @@ def test_t3391_either_key_alone_runs_every_market_data_read(keys, alone):
 
 
 def test_t3391_both_keys_book_first_and_bulk_on_the_tracked_key(keys):
-    _, _, granted, tmp = keys
+    _, granted, tmp = keys
     kite = Kite()
     client = KiteClient(tmp, client=kite)
     read(client, "/quote", "signal-engine")
@@ -147,42 +147,74 @@ def test_t3391_both_keys_book_first_and_bulk_on_the_tracked_key(keys):
     assert client.calls_by_account == {"second": 1, "primary": 1}
 
 
-def test_t3391_a_key_whose_budget_is_taken_spills_to_the_other(keys):
-    _, waits, _, tmp = keys
+def test_review_a_busy_key_keeps_its_reads(keys, monkeypatch):
+    """Committee review 13 Nov 2026 (action 10): a key whose budget is queued up keeps its reads (they wait for its
+    slots); old code: the read moved to the other key (spills["budget"])."""
+    _, granted, tmp = keys
+    # the book's quote budget queued up for 10 s (the old spill read this estimate; nothing may act on it now)
+    monkeypatch.setattr(kite_limiter, "wait_estimate", lambda family, account=None, now=None:
+                        10.0 if account == "second" else 0.0, raising=False)
     kite = Kite()
     client = KiteClient(tmp, client=kite)
-    waits["second"] = 5 * kite_limiter.interval("quote")                    # the book's quote budget is queued up
-    read(client, "/quote")
-    assert kite.seen == ["tokO"] and client.spills["budget"] == 1
-    waits["second"] = 0.5 * kite_limiter.interval("quote")                  # within one slot: stays on the book
-    read(client, "/quote")
-    assert kite.seen[-1] == "tokM"
+    for _ in range(5):
+        read(client, "/quote")
+    assert kite.seen == ["tokM"] * 5 and granted == ["second"] * 5 and client.spills == {"session_ended": 0}
 
 
-def test_t3391_a_429_moves_the_read_once_to_the_other_key_never_both_at_once(keys):
-    _, _, _, tmp = keys
-    kite = Kite({"tokM": [RATE, OK]})
+def test_review_a_429_rests_the_key_and_fails_labelled_never_moves(keys, monkeypatch):
+    """Committee review 13 Nov 2026 (action 10, Kite terms 2(a)/(b); owner decision D2 pending): on a 429 the read is not
+    re-sent on the other key; it fails RATE_LIMITED, the key rests (Retry-After), and a later read on that key waits a
+    short rest or fails labelled at once without a Kite call. Old code: the read went on the other key."""
+    _, _, tmp = keys
+    slept = []
+
+    real_sleep = asyncio.sleep
+
+    async def sleep(seconds):                                               # a short rest is waited, not slept here
+        if seconds:
+            slept.append(seconds)
+        await real_sleep(0)
+    monkeypatch.setattr(kite_mod.asyncio, "sleep", sleep)
+    kite = Kite({"tokM": [Reply(429, RATE._body, {"Retry-After": "30"}), Reply(429, RATE._body), OK]})
     client = KiteClient(tmp, client=kite)
-    assert read(client, "/quote") == {"ok": True}                           # old code: KiteError HTTP 429
-    assert kite.seen == ["tokM", "tokO"] and kite.most_in_flight == 1 and client.spills["rate_limited"] == 1
-    read(client, "/quote")                                                  # the book's key rests after its 429
-    assert kite.seen[-1] == "tokO"
+    with pytest.raises(KiteError) as first:
+        read(client, "/quote")
+    assert first.value.status == "RATE_LIMITED" and first.value.retry_after == 30.0
+    assert "not moved to another key" in str(first.value)
+    assert kite.seen == ["tokM"] and client.rate_limited_by_account == {"second": 1}
+    with pytest.raises(KiteError) as resting:                               # 30 s rest: refused at once, no Kite call
+        read(client, "/quote")
+    assert resting.value.status == "RATE_LIMITED" and kite.seen == ["tokM"] and slept == []
+    rest = ("quote", "second")
+    client._cool_until[rest] = time.monotonic() - 1                         # the rest is over: the key is asked again
+    with pytest.raises(KiteError):
+        read(client, "/quote")                                              # a second 429, no Retry-After: 1 s rest
+    assert 0 < client._cool_until[rest] - time.monotonic() <= kite_mod.RATE_LIMIT_COOL_S
+    client._cool_until[rest] = time.monotonic() + 0.5
+    assert read(client, "/quote") == {"ok": True}                           # waits the short rest, on the same key
+    assert len(slept) == 1 and 0 < slept[0] <= 0.5 and kite.seen == ["tokM", "tokM", "tokM"]
+    assert "tokO" not in kite.seen and client.spills == {"session_ended": 0}
+
+
+def test_review_the_market_data_api_answers_a_429_labelled_with_its_rest():
+    from market_data.api import _STATUS_HTTP, _error_headers
+    assert _STATUS_HTTP["RATE_LIMITED"] == 503 and _error_headers("RATE_LIMITED", 29.6) == {"Retry-After": "30"}
 
 
 def test_t3391_a_rejected_key_never_blocks_the_other(keys):
-    _, _, _, tmp = keys
+    _, _, tmp = keys
     kite = Kite({"tokM": REJECTED})
     client = KiteClient(tmp, client=kite)
     assert read(client, "/quote") == {"ok": True}                           # the read itself moved to the other key
     assert read(client, "/quote") == {"ok": True}
     assert kite.seen == ["tokM", "tokO", "tokO"]                            # the rejected token is not sent again
+    assert client.spills == {"session_ended": 1} and client.spills_by_account == {"second": {"session_ended": 1}}
 
 
 def test_t3391_account_reads_stay_on_the_books_key(keys):
-    held, waits, _, tmp = keys
+    held, _, tmp = keys
     kite = Kite({"tokM": RATE})
     client = KiteClient(tmp, client=kite)
-    waits["second"] = 10.0
     with pytest.raises(KiteError):
         read(client, "/user/margins")                                       # never another person's margins
     assert kite.seen == ["tokM"]
@@ -193,7 +225,7 @@ def test_t3391_account_reads_stay_on_the_books_key(keys):
 
 def test_t3391_health_names_the_key_market_data_runs_on(keys):
     from market_data.api import kite_keys_status
-    held, _, _, tmp = keys
+    held, _, tmp = keys
     held["second"] = (None, None)
     status = kite_keys_status(KiteClient(tmp, client=Kite()))
     assert status["running_on"] == "Owner"
@@ -222,6 +254,6 @@ def test_t3391_shipped_registry_with_b_not_logged_in_runs_on_a_exactly_as_today(
     for path, caller in (("/quote", "ideas"), ("/instruments/historical/1/minute", "backtest"),
                          ("/user/margins", "ideas")):
         assert read(client, path, caller) == {"ok": True}
-    assert set(kite.seen) == {"tokA"} and client.spills == {"budget": 0, "rate_limited": 0}
+    assert set(kite.seen) == {"tokA"} and client.spills == {"session_ended": 0}
     assert granted == [(("quote",), {}), (("historical",), {}), (("other",), {})]   # A's budget, the old call shape
     assert set(client._gates) == {"quote", "historical", "other"}               # A's queues keep their old names
