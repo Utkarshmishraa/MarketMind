@@ -26,6 +26,16 @@ resting sell limit at T1 is not filled just because one trade printed at T1. Her
   inside the hold are counted (``missing_minutes``); a time exit whose last bar is more than ``STALE_MINUTES`` before
   the exit time is flagged ``stale_exit``.
 
+* **Recorded quotes** (optional, ``quotes``): the contract's stored bid / ask / depth (the raw capture day, read with
+  backtest.tools.raw_ticks and turned into ``Quote`` snapshots by ``quotes_from_packets``). The entry is a buy limit
+  at the alert's ask + the model's slippage ticks, sent at the first recorded quote of the entry minute: it fills only
+  against the offers priced at or below that limit, level by level, in whole lots (the fill price is the average of
+  the levels taken: the depth walk is the slippage, so no ticks are added and the stress late entry does not apply).
+  Offers short of the wanted lots give a ``PARTIAL`` fill (``filled_lots`` < ``wanted_lots``; the figures stay per
+  lot); no whole lot at or below the limit gives the outcome ``NO_FILL``. A trade without a recorded quote in its
+  entry minute falls back to the friction model and says so (``quote_missing``). Every trade names its entry source
+  (``quote_source``); without a recorded quote the fill is ``ASSUMED``, never measured.
+
 Outcome classes, reported apart: TARGET, STOP, TIME_POSITIVE, TIME_NEGATIVE, TIME_FLAT (|net R| below
 ``NEAR_FLAT_R``) and DATA_UNAVAILABLE. R is the net result over the planned loss of 1 lot at the stop including costs.
 
@@ -36,11 +46,15 @@ these alerts exist to measure them), said on every report.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
-TARGET, STOP, TIME_POS, TIME_NEG, TIME_FLAT, UNAVAILABLE = (
-    "TARGET", "STOP", "TIME_POSITIVE", "TIME_NEGATIVE", "TIME_FLAT", "DATA_UNAVAILABLE")
-CLASSES = (TARGET, STOP, TIME_POS, TIME_NEG, TIME_FLAT, UNAVAILABLE)
+TARGET, STOP, TIME_POS, TIME_NEG, TIME_FLAT, UNAVAILABLE, NO_FILL = (
+    "TARGET", "STOP", "TIME_POSITIVE", "TIME_NEGATIVE", "TIME_FLAT", "DATA_UNAVAILABLE", "NO_FILL")
+CLASSES = (TARGET, STOP, TIME_POS, TIME_NEG, TIME_FLAT, UNAVAILABLE, NO_FILL)
+FULL, PARTIAL, ASSUMED = "FULL", "PARTIAL", "ASSUMED"     # the entry fill: recorded full / recorded partial / modelled
+SOURCE_RECORDED = "recorded quote (raw capture bid/ask/depth)"
+SOURCE_FRICTION = "friction table (measured half-spread; fill assumed)"
+QUOTE_WINDOW = timedelta(minutes=1)   # the entry reads a recorded quote of the entry minute only (convention)
 NEAR_FLAT_R = 0.1        # convention: a time exit within 0.1 R of zero after costs is near-flat (UNCALIBRATED)
 STALE_MINUTES = 5        # a time exit read from a bar more than 5 minutes old is flagged (UNCALIBRATED)
 EXIT_VARIANTS = ("plan", "15m", "30m", "45m", "60m", "close")
@@ -71,6 +85,65 @@ MODELS = {
 }
 
 
+@dataclass(frozen=True)
+class Quote:
+    """One recorded order-book snapshot: ``bids`` / ``asks`` as ((price, quantity), ...), best first."""
+    at: datetime
+    bids: tuple
+    asks: tuple
+
+
+def _when(v) -> datetime | None:
+    if isinstance(v, datetime):
+        return v if v.tzinfo is not None else None
+    if isinstance(v, int) and not isinstance(v, bool):
+        return datetime(1970, 1, 1, tzinfo=timezone.utc) + timedelta(microseconds=v)
+    return None
+
+
+def _levels(levels, reverse: bool) -> tuple:
+    out = []
+    for lv in levels if isinstance(levels, list) else []:
+        px, qty = (lv or {}).get("price"), (lv or {}).get("quantity")
+        if isinstance(px, (int, float)) and isinstance(qty, (int, float)) and px > 0 and qty > 0:
+            out.append((float(px), int(qty)))
+    return tuple(sorted(out, reverse=reverse))
+
+
+def quotes_from_packets(packets) -> list[Quote]:
+    """Order-book snapshots from stored Kite packets (backtest.tools.raw_ticks.read): every packet with depth and an
+    exchange time, in time order. A packet without depth (ltp / quote mode) is not a quote."""
+    out = []
+    for p in packets:
+        if not isinstance(p, dict):
+            continue
+        depth, at = p.get("depth"), _when(p.get("exchange_timestamp"))
+        if isinstance(depth, dict) and at is not None:
+            out.append(Quote(at, _levels(depth.get("buy"), True), _levels(depth.get("sell"), False)))
+    return sorted(out, key=lambda q: q.at)
+
+
+def entry_quote(quotes: list, start: datetime) -> Quote | None:
+    """The first recorded quote of the entry minute ``[start, start + QUOTE_WINDOW)``."""
+    return min((q for q in quotes if start <= q.at < start + QUOTE_WINDOW), key=lambda q: q.at, default=None)
+
+
+def fill_from_offers(asks: tuple, limit: float, lot: float, lots: int) -> tuple[int, float | None]:
+    """(whole lots filled, their average price) of a buy limit at ``limit`` for ``lots`` lots against the offers."""
+    usable = [(px, qty) for px, qty in sorted(asks) if px <= limit + 1e-9]
+    filled = min(int(sum(qty for _px, qty in usable) // float(lot)), lots)
+    if filled < 1:
+        return 0, None
+    left = want = filled * float(lot)
+    cost = 0.0
+    for px, qty in usable:
+        take = min(float(qty), left)
+        cost, left = cost + take * px, left - take
+        if left <= 0:
+            break
+    return filled, cost / want
+
+
 def exit_time(variant: str, start: datetime, plan_exit: datetime | None, close: datetime) -> datetime:
     """The exclusive end of the hold (bars opening before it are held). ``start`` = the first minute after the alert."""
     last = plan_exit or close
@@ -95,14 +168,16 @@ def _down(price: float, h: float, ticks: float) -> float:
 
 def simulate(*, ask: float, stop: float, target: float | None, bars: list, start: datetime, exit_at: datetime,
              lot: float | None, model: Model, cell: dict | None, tick: float, costs: dict | None,
-             symbol: str | None = None) -> dict:
+             symbol: str | None = None, quotes: list | None = None, lots: int = 1) -> dict:
     """The execution-aware outcome of one alert (module docstring). ``bars``: the contract's 1-minute candles
-    (open_time aware, open/high/low/close), any order."""
+    (open_time aware, open/high/low/close), any order. ``quotes``: the contract's recorded ``Quote`` snapshots, or
+    None (no recorded source: the friction model). ``lots``: the lots wanted (the figures stay per lot)."""
     from option_charges import round_trip
     base = {"model": model.name, "result": UNAVAILABLE, "reason": None, "entry_fill": None, "exit_fill": None,
             "exit_at": None, "net": None, "r": None, "loss_per_lot": None, "reward_r": None, "charges": None,
             "gap": False, "gap_cost": None, "ambiguous": False, "missing_minutes": None, "stale_exit": False,
-            "half_spread": None, "lot": lot, "stop_fill_plan": None}
+            "half_spread": None, "lot": lot, "stop_fill_plan": None, "quote_source": SOURCE_FRICTION,
+            "quote_missing": quotes is not None, "fill": ASSUMED, "wanted_lots": lots, "filled_lots": None}
     if not lot:
         return {**base, "reason": "contract missing: no lot size"}
     h = half_spread(cell, model)
@@ -113,7 +188,18 @@ def simulate(*, ask: float, stop: float, target: float | None, bars: list, start
         return {**base, "reason": "no bar of the contract after the alert", "half_spread": h}
     slip = model.slip_ticks * tick
     entry = ask + slip
-    if model.late_entry:
+    q = entry_quote(quotes, start) if quotes is not None else None
+    if q is not None:
+        filled, avg = fill_from_offers(q.asks, ask + slip, lot, lots)
+        base = {**base, "quote_source": SOURCE_RECORDED, "quote_missing": False, "filled_lots": filled,
+                "fill": NO_FILL if filled == 0 else PARTIAL if filled < lots else FULL}
+        if filled == 0:
+            best = f"{q.asks[0][1]} at {q.asks[0][0]:g}" if q.asks else "no offer"
+            return {**base, "result": NO_FILL, "half_spread": round(h, 6),
+                    "reason": f"recorded offers (best {best}) could not fill one lot of {lot:g} at the limit "
+                              f"{ask + slip:g}"}
+        entry = avg
+    elif model.late_entry:
         entry = max(entry, held[0].open * (1.0 + h) + slip)
     stop_plan = _down(stop, h, slip)
     plan_charges = round_trip(entry, stop_plan, lot, costs, None, symbol)
@@ -188,6 +274,9 @@ def classify_counts(trades: list[dict]) -> dict:
         if t["result"] == UNAVAILABLE:
             reasons[t["reason"]] = reasons.get(t["reason"], 0) + 1
     out["unavailable_reasons"] = reasons
+    out["partial_fills"] = sum(1 for t in trades if t.get("fill") == PARTIAL)
+    out["recorded_entries"] = sum(1 for t in trades if t.get("quote_source") == SOURCE_RECORDED)
+    out["quote_missing"] = sum(1 for t in trades if t.get("quote_missing"))
     out["missing_minutes"] = sum(t.get("missing_minutes") or 0 for t in trades)
     out["stale_exits"] = sum(1 for t in trades if t.get("stale_exit"))
     out["gaps"] = sum(1 for t in trades if t.get("gap"))
