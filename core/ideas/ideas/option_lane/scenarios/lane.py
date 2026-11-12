@@ -213,7 +213,8 @@ async def run(at: datetime, deps, day: date, win, cfg: dict, xcfg: dict, book, b
                                            xcfg, s.settings["exits"]["targets_r"])   # priced off the event loop
         pending.append((decision, o, env, choice, policy))
     # T-3362: the same fire-time checks as the baseline (ban list fails closed; results, risk and decay said)
-    checked = await fire_context.check_all([p[0] for p in pending], deps, day, at)
+    checked = await fire_context.check_all([p[0] for p in pending], deps, day, at,
+                                           {p[0].trigger.trigger_id: getattr(p[2], "current", None) for p in pending})
     pending = [(d, *rest) for d, (_, *rest) in zip(checked, pending)]
     results = []
     for decision, o, env_, choice, policy in pending:
