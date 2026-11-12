@@ -71,3 +71,20 @@ def test_shape_monitor_shares_on_the_default_and_desk_views_and_never_changes_th
         assert all("vix" not in r for r in shaped["queue"]["items"]), view
     assert result == kept                                                         # the build is shared by every view
     assert "shared" not in read_views.shape_monitor(result, "alerts")
+
+
+def test_a_backtest_verdict_two_cards_carry_is_sent_once_and_a_cards_own_stays():
+    """D-013 put a backtest chip on every card (~240 B each, the same for a family): old code repeated it per card."""
+    family = {"text": "Backtest: no past evidence (X is UNPROVEN) — advisory, not a block", "tone": "warn",
+              "grade": "NOT TESTED", "n": None}
+    own = {"text": "Backtest (managed exit): makes ₹120 / lot after costs (88 past trades) — advisory", "tone": "good",
+           "grade": "SMALL EDGE", "n": 88}
+    rows = [card(0, backtest_advisory=dict(family)), card(1, backtest_advisory=dict(family)),
+            card(2, backtest_advisory=dict(own)), card(3)]
+    before = copy.deepcopy(body(rows))
+    out = monitor_shared.share(copy.deepcopy(before))
+    items = out["queue"]["items"]
+    assert out["shared"]["advisories"] == {"a0": family}
+    assert items[0]["backtest_advisory"] == items[1]["backtest_advisory"] == "a0"
+    assert items[2]["backtest_advisory"] == own and "backtest_advisory" not in items[3]
+    assert joined(out) == {**before, "queue": before["queue"]}
