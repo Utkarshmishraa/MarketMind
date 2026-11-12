@@ -73,8 +73,10 @@ export function OpenFile({row, now, onSetPlan}) {
     <Tiles tiles={[
       {label: 'P&L', value: amount(row.pnl), sub: changePct(row.pnl_pct), tone: tone(row.pnl), big: true, help: row.pnl_help},
       {label: 'Now', value: price(n.price), sub: `${n.word || DASH}${n.at ? ` ${whenText(n.at, now)}` : ''}`, help: n.help},
-      {label: 'Stop', value: price(row.stop), tone: row.stop == null ? 'act' : undefined,
-        help: row.stop == null ? 'No stop is set for this position.' : 'The stop in force: yours, your GTT, or the rule stop.'},
+      row.stop_of === 'pair'   // owner 12 Nov 2026: a protection leg's stop is the pair's, a price of the future
+        ? {label: 'Pair stop', value: price(row.stop), sub: 'on the future', help: "This option protects the future; the pair exits on the future's stop, not on this option's price."}
+        : {label: 'Stop', value: price(row.stop), tone: row.stop == null ? 'act' : undefined,
+          help: row.stop == null ? 'No stop is set for this position.' : 'The stop in force: yours, your GTT, or the rule stop.'},
       {label: 'Target', value: price(row.target), help: 'The next target this position has not reached.'},
       {label: 'Entry', value: price(row.entry), help: `Your average ${sideWord} price of the quantity still open.`},
       {label: 'Held', value: heldText(row.opened_at, now), sub: [qtyText(row), row.plan_exit ? `exit ${row.plan_exit}` : ''].filter(Boolean).join(' · '),

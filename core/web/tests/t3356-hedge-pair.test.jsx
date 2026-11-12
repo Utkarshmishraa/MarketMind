@@ -6,6 +6,7 @@
 import {describe, expect, it} from 'vitest';
 import {renderToStaticMarkup as render} from 'react-dom/server';
 import {nextAction, planLine} from '../components/trades/trades-extras';
+import {priceLadder} from '../components/trades/price-ladder';
 import {HedgeGroup, OpenRow, openPositions} from '../components/trades/TradesList';
 
 const CODE = /\bT-\d|\b[A-Z][A-Z0-9]*_[A-Z0-9_]+\b/;
@@ -56,5 +57,13 @@ describe('Trades: a hedged pair is one position', () => {
     expect(words).toMatch(/Protection paid .* worth/);
     expect(words).toMatch(/Protection · BANKNIFTY JAN 60000 PE/);
     expect(words).not.toMatch(CODE);
+  });
+  // owner 12 Nov 2026 ("values in card are not matching"): the put's ladder priced the pair stop 24,810 (a future's
+  // price) as the put's own: +15.8 lakh at the stop. The pair stop is a line on the future, never a rung with money.
+  it("the protection leg's price ladder never prices the pair stop as the option", () => {
+    const put = {...PUT, entry: 483.6, quantity: 65, lot_size: 65, side: 'BUY', now: {price: 372.5}, stop: 24810};
+    const stop = priceLadder(put).rungs.find(r => r.key === 'stop');
+    expect(stop).toMatchObject({label: 'Pair stop', missing: true, price: null, rupees: null, perLot: null});
+    expect(stop.note).toMatch(/24810\.00 on the protected future/);
   });
 });
