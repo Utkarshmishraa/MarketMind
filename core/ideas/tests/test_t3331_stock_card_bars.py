@@ -49,6 +49,8 @@ def make_fake() -> SimpleNamespace:
                            _prefetch=prefetch, _earlier_read=set(), asked=asked)
     fake._warm_earlier_sessions = lambda tokens, today, deadline: IdeasService._warm_earlier_sessions(
         fake, tokens, today, deadline)
+    fake._load_prev = lambda symbol, today: None   # no stored daily history (T-3333 tests give one)
+    fake._warm_prev = lambda symbols, today: IdeasService._warm_prev(fake, symbols, today)
     fake._card_reads_needed = lambda fresh, now, params: IdeasService._card_reads_needed(fake, fresh, now, params)
     return fake
 
