@@ -13,6 +13,8 @@ enabled: true
 bar_minutes: 5               # the indicators are judged on completed 5-minute bars of the underlying
 max_bar_age_minutes: 10      # the last completed bar older than this before the signal: the bar groups are STALE
 history_bars: 400            # at most this many completed bars are read (about 5 sessions)
+card_read_deadline_seconds: 3  # a new entry waits at most this long for its underlying's bars before it is saved and
+                               # alerted; a read not done by then goes on in the background and the card says no data
 # T-2763 (owner decision, 12 Nov 2026; the 4 Nov overlap study): price structure, trend, momentum and participation
 # read one dimension, the direction of the move, so they are ONE group with ONE vote. The other groups are independent.
 groups:

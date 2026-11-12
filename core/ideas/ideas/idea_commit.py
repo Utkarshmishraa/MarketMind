@@ -89,6 +89,16 @@ def card_bars(cache, token: int | None, day: date, at: datetime, cfg: dict) -> l
     return confirmation.merge_bars(history, session, at, cfg["bar_minutes"], cfg["history_bars"])
 
 
+def _card_reads_done(running: dict, tokens: tuple, task: asyncio.Task) -> None:
+    """F5: a finished card-bar read frees its tokens (the next commit may read them again if still missing). An
+    unexpected error is logged, never raised into a commit: those cards say no data (fail closed)."""
+    for token in tokens:
+        if running.get(token) is task:
+            running.pop(token)
+    if not task.cancelled() and task.exception() is not None:
+        _log.warning("idea_card_bars_unread tokens=%d error=%s", len(tokens), type(task.exception()).__name__)
+
+
 def percentile(values: list[float], fraction: float) -> float | None:
     if not values:
         return None
@@ -186,12 +196,14 @@ class IdeaCommit:
         bars = self.cache.bars(NIFTY_TARGET.token, "1m", start) if cfg is not None else []
         market_now.stamp(fresh, known, bars, cfg, unreadable)
 
-    def _card_reads_needed(self, fresh: list[Idea], now: datetime, params: dict) -> tuple[list[int], date, str]:
+    def _card_reads_needed(self, fresh: list[Idea], now: datetime, params: dict
+                           ) -> tuple[list[int], date, str, float]:
         """T-3331: the underlying tokens of this batch's entries of today whose confirmation bars the cache does not
         hold (no completed bar within confirmation max_bar_age_minutes of the entry). A stock card's underlying is read
         on 15-minute bars by the equity sweep only, so its 5-minute series was never held unless another lane read it
         (live 11-12 Nov: 25 of 33 stock cards 'no completed bar of the underlying'). Once read, the cache holds the
-        series and the same entry needs nothing more."""
+        series and the same entry needs nothing more. The last item is the commit's wait limit for those reads
+        (confirmation.yaml card_read_deadline_seconds, architecture review F5)."""
         from ideas.ideas import confirmation
         try:
             cfg = confirmation.settings()
@@ -199,7 +211,7 @@ class IdeaCommit:
             cfg = None   # the stamp itself holds every entry as not checked (fails closed)
         today = now.astimezone(IST).date()
         if cfg is None:
-            return [], today, "5m"
+            return [], today, "5m", 0.0
         spot_of, tokens = card_series(getattr(self, "_catalogue_memo", None), params)
         limit = timedelta(minutes=cfg["max_bar_age_minutes"])
         step = timedelta(minutes=cfg["bar_minutes"])
@@ -212,7 +224,7 @@ class IdeaCommit:
             held = card_bars(self.cache, token, today, at, cfg)
             if not held or at - (held[-1].ts + step) > limit:
                 need.append(token)
-        return need, today, f"{cfg['bar_minutes']}m"
+        return need, today, f"{cfg['bar_minutes']}m", cfg["card_read_deadline_seconds"]
 
     async def _read_card_bars(self, fresh: list[Idea], now: datetime, params: dict) -> None:
         """T-3331: read the confirmation bars a new entry's card needs and the cache does not hold, before the stamp:
@@ -220,16 +232,34 @@ class IdeaCommit:
         the shared limiter). A failed read leaves the card as before: its checks say no data and it is never Ready.
         T-3333: the previous session's levels (_prev) of a new entry's underlying are loaded here too, from the stored
         daily bars (no Kite read); the slow pass warmed them for the index targets only, so every stock card said
-        'previous day high/low not loaded'. A spot already tried today is not read again (a daily refresh drops it)."""
+        'previous day high/low not loaded'. A spot already tried today is not read again (a daily refresh drops it).
+        Architecture review F5 (12 Nov 2026): the Kite reads had no deadline, so a slow history read held every new
+        idea's save and alert. The commit now waits at most confirmation.yaml card_read_deadline_seconds for them in
+        all; a read not done by then goes on in the background (the next pass finds the bars in the cache, and a token
+        still being read is not asked again) and this card's checks say no data: never Ready on missing bars."""
         today = now.astimezone(IST).date()
         spot_of, _ = card_series(getattr(self, "_catalogue_memo", None), params)
         spots = [s for s in dict.fromkeys(spot_of(i) for i in fresh if today_entry_at(i, now, today))
                  if (s, today) not in self._prev]
         if spots:
             await self._warm_prev(spots, today)
-        need, today, interval = await asyncio.to_thread(self._card_reads_needed, fresh, now, params)
+        need, today, interval, wait_s = await asyncio.to_thread(self._card_reads_needed, fresh, now, params)
         if not need:
             return
+        running: dict[int, asyncio.Task] = self._card_reads_running
+        waits = {running[t] for t in need if t in running}
+        new = [t for t in need if t not in running]
+        if new:
+            task = asyncio.create_task(self._card_reads(new, today, interval, now))
+            running.update((t, task) for t in new)
+            task.add_done_callback(lambda done, tokens=tuple(new): _card_reads_done(running, tokens, done))
+            waits.add(task)
+        _, late = await asyncio.wait(waits, timeout=wait_s)
+        if late:
+            _log.warning("idea_card_bars_late tokens=%d wait_s=%s", len(need), wait_s)
+
+    async def _card_reads(self, need: list[int], today: date, interval: str, now: datetime) -> None:
+        """T-3331's reads of one commit (run as a task so the commit can stop waiting, F5)."""
         try:
             await self._warm_earlier_sessions(need, today, None)
             await self._prefetch([(t, interval, five_minute_start(today)) for t in need], now, True, None)

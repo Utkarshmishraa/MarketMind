@@ -46,12 +46,13 @@ def make_fake() -> SimpleNamespace:
         def daily_bars(self, key):
             raise OSError("no VIX table in this fake")
     fake = SimpleNamespace(cache=cache, store=Store(), _prev={}, _catalogue_memo=(None, ({"SIM": TOKEN}, {})),
-                           _prefetch=prefetch, _earlier_read=set(), asked=asked)
+                           _prefetch=prefetch, _earlier_read=set(), asked=asked, _card_reads_running={})
     fake._warm_earlier_sessions = lambda tokens, today, deadline: IdeasService._warm_earlier_sessions(
         fake, tokens, today, deadline)
     fake._load_prev = lambda symbol, today: None   # no stored daily history (T-3333 tests give one)
     fake._warm_prev = lambda symbols, today: IdeasService._warm_prev(fake, symbols, today)
     fake._card_reads_needed = lambda fresh, now, params: IdeasService._card_reads_needed(fake, fresh, now, params)
+    fake._card_reads = lambda need, today, interval, now: IdeasService._card_reads(fake, need, today, interval, now)
     return fake
 
 
@@ -110,3 +111,40 @@ def test_the_commit_reads_card_bars_before_the_locked_save():
     fake = SimpleNamespace(_read_card_bars=read, _commit_locked=locked)
     assert asyncio.run(IdeasService._commit(fake, [make_idea()], NOW, PARAMS)) == 1
     assert order == ["read", "save"]
+
+# ── architecture review F5 (12 Nov 2026): the save never waits past the deadline ──────────────────────────────────
+def test_the_configured_deadline_is_read():
+    assert cf.settings()["card_read_deadline_seconds"] > 0
+
+
+def test_a_slow_read_does_not_hold_the_save_past_the_deadline_and_goes_on_in_the_background():
+    """Old code: _read_card_bars awaited the Kite read with no deadline, so the new idea's save and alert waited for it.
+    The fake read blocks on an event (no sleeps); a 0-second deadline makes the wait end at once."""
+    fake, idea = make_fake(), make_idea()
+    fast = fake._prefetch
+    release = asyncio.Event()
+    started: list = []
+
+    async def slow(requests, now, urgent, deadline=None):
+        started.append([r[1] for r in requests])
+        await release.wait()
+        return await fast(requests, now, urgent, deadline)
+    fake._prefetch = slow
+    fake._card_reads_needed = lambda fresh, now, params: (
+        *IdeasService._card_reads_needed(fake, fresh, now, params)[:3], 0.0)
+
+    async def run() -> None:
+        await asyncio.wait_for(IdeasService._read_card_bars(fake, [idea], NOW, PARAMS), 5)   # old code: blocks here
+        IdeasService._stamp_confirmation(fake, [idea], set(), NOW, PARAMS)
+        assert "no completed bar of the underlying" in str(idea.events[0].detail[cf.KEY]["missing"])   # fail closed
+        assert TOKEN in fake._card_reads_running        # still reading in the background
+        await IdeasService._read_card_bars(fake, [make_idea()], NOW, PARAMS)
+        assert len(started) == 1                        # a token being read is not asked again
+        release.set()
+        await fake._card_reads_running[TOKEN]
+        assert fake._card_reads_running == {}
+        later = make_idea()
+        await IdeasService._read_card_bars(fake, [later], NOW, PARAMS)
+        IdeasService._stamp_confirmation(fake, [later], set(), NOW, PARAMS)
+        assert "no completed bar of the underlying" not in str(later.events[0].detail[cf.KEY])   # the next pass has them
+    asyncio.run(run())
