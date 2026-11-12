@@ -21,7 +21,8 @@ from pathlib import Path
 
 import httpx
 
-from shared.contracts.kite_session import read_session_credentials
+from shared.contracts.kite_session import (PRIMARY_ACCOUNT, book_account, logged_in_keys,
+                                           read_session_credentials, retry_after_seconds)
 
 KITE_BASE = os.getenv("ZERODHA_API_BASE_URL", "https://api.kite.trade").rstrip("/")
 QUOTE_BATCH = 400          # Kite allows up to 500 instruments per /quote call
@@ -49,6 +50,17 @@ SESSION_EXPIRED = "Kite session expired: log in again from Settings"
 # read 2026-10-23); any other 403 (PermissionException, InputException, ...) is one request's refusal: REFUSED, an
 # ordinary upstream error (HTTP 502) carrying Kite's error type and message. An unreadable 403 body stays TOKEN_EXPIRED.
 REFUSED = "REFUSED"
+# T-3391 (owner 12 Nov 2026 18:30): with two logged-in Kite keys a market-data read (quotes, history, instruments) goes
+# on the key first in its lane's order (shared.contracts.kite_session.key_order: the book's key first, the bulk lane the
+# tracked key first) unless that key's budget is taken: its next free slot is more than SPILL_AFTER_SLOTS slots away
+# (kite_limiter.wait_estimate plus this process's waiters), or it answered HTTP 429 ("Too many requests", Kite Connect
+# v3 "Exceptions and errors", https://kite.trade/docs/connect/v3/exceptions/, retrieved 2026-11-12) within its
+# Retry-After (else RATE_LIMIT_COOL_S). Then the read goes on the least-waiting other key. One read is sent on one key at
+# a time (a 429 retry follows the 429 answer), so one contract is never asked on both keys at once. Account reads
+# (profile, margins, portfolio) never move between keys: the book's key while it is logged in, else the one logged-in
+# key (as before T-3391). ARCHITECT choices (spacing margins, not Kite rules).
+SPILL_AFTER_SLOTS = 1.0
+RATE_LIMIT_COOL_S = 1.0
 
 # T-1313: which MIA service asked. Each service's market-data client sends CALLER_HEADER; the app's middleware sets
 # CALLER for the request, and every kite_market_request event and the candle cache counters carry it. A shared
@@ -167,8 +179,15 @@ class KiteClient:
         self.instruments_fetched_at: dict[str, str] = {}
         self.last_error: str | None = None
         self.last_ok_at: float | None = None
-        self._rejected: tuple[str, float] | None = self._load_rejected()   # (token fingerprint, monotonic rejected)
+        # token fingerprint -> monotonic time Kite rejected it (T-3391: one per key; a rejected key never blocks another)
+        self._rejected: dict[str, float] = self._load_rejected()
         self.rejected_skips = 0                           # reads answered TOKEN_EXPIRED without calling Kite
+        # T-3391: Kite calls per account key, the reads that moved to the other key (budget taken / HTTP 429), and the
+        # (family, account) keys resting after a 429 until a monotonic time
+        self.calls_by_account: dict[str, int] = {}
+        self.spills = {"budget": 0, "rate_limited": 0}
+        self.last_account: str | None = None
+        self._cool_until: dict[tuple[str, str], float] = {}
         from market_data.history_days import HistoryDays
         # T-1520: history held by (token, interval, day): completed days kept on disk, today's completed bars only,
         # one Kite call per missing range, identical misses in flight share it.
@@ -222,59 +241,140 @@ class KiteClient:
         except Exception:
             pass        # telemetry must never fail a read-only market-data request
 
+    def _is_rejected(self, fingerprint: str) -> bool:
+        at = self._rejected.get(fingerprint)
+        return at is not None and time.monotonic() - at < REJECTED_TOKEN_RECHECK_S
+
     def _skip_rejected(self, fingerprint: str) -> None:
         """TOKEN_EXPIRED at once, with no Kite call, for the token Kite rejected within REJECTED_TOKEN_RECHECK_S."""
-        rejected = self._rejected
-        if rejected and rejected[0] == fingerprint and time.monotonic() - rejected[1] < REJECTED_TOKEN_RECHECK_S:
+        if self._is_rejected(fingerprint):
             self.rejected_skips += 1
             self.last_error = SESSION_EXPIRED
             raise KiteError(SESSION_EXPIRED, "TOKEN_EXPIRED")
 
-    def _load_rejected(self) -> tuple[str, float] | None:
-        """G3 #6: the rejection written before a restart, while still inside its recheck window (else nothing)."""
+    def _load_rejected(self) -> dict[str, float]:
+        """G3 #6: the rejections written before a restart, while still inside their recheck window (else none). T-3391:
+        one row per rejected key; the one-row file of before reads too."""
         try:
             body = json.loads((self.cache_dir / REJECTED_FILE).read_text(encoding="utf-8"))
-            fingerprint, age = str(body["fingerprint"]), time.time() - float(body["rejected_at"])
-        except (OSError, ValueError, KeyError, TypeError):
-            return None
-        return (fingerprint, time.monotonic() - age) if 0 <= age < REJECTED_TOKEN_RECHECK_S else None
+            rows = body.get("rejected") if isinstance(body.get("rejected"), list) else [body]
+        except (OSError, ValueError, TypeError, AttributeError):
+            return {}
+        kept = {}
+        for row in rows:
+            try:
+                fingerprint, age = str(row["fingerprint"]), time.time() - float(row["rejected_at"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            if 0 <= age < REJECTED_TOKEN_RECHECK_S:
+                kept[fingerprint] = time.monotonic() - age
+        return kept
 
-    def _set_rejected(self, rejected: tuple[str, float] | None) -> None:
-        """Remember (or forget, after a successful call) the rejected token's fingerprint, in memory and on disk. A disk
+    def _set_rejected(self, fingerprint: str, rejected: bool) -> None:
+        """Remember (or forget, after a successful call) one rejected token's fingerprint, in memory and on disk. A disk
         failure keeps the memory copy (the file only carries the rejection over a restart) and is put on last_error."""
-        self._rejected = rejected
+        if rejected:
+            self._rejected[fingerprint] = time.monotonic()
+        elif self._rejected.pop(fingerprint, None) is None:
+            return
         path = self.cache_dir / REJECTED_FILE
         try:
-            if rejected is None:
+            if not self._rejected:
                 path.unlink(missing_ok=True)
             else:
                 self.cache_dir.mkdir(parents=True, exist_ok=True)
-                wall = time.time() - (time.monotonic() - rejected[1])
-                path.write_text(json.dumps({"fingerprint": rejected[0], "rejected_at": wall}), encoding="utf-8")
+                rows = [{"fingerprint": f, "rejected_at": time.time() - (time.monotonic() - at)}
+                        for f, at in self._rejected.items()]
+                path.write_text(json.dumps({"rejected": rows}), encoding="utf-8")
         except OSError as exc:
             self.last_error = self.last_error or f"Kite rejection not stored: {type(exc).__name__}"
+
+    def _keys(self, path: str, family: str, lane: str) -> list[tuple[str, str, str]]:
+        """T-3391: the logged-in keys this read may use, in its lane's order. Account reads (profile, margins, the margin
+        calculation, the permission probe) go on ONE key and never move: the book's while it is logged in, else the
+        one logged-in key (owner 12 Nov 2026: with B not logged in everything runs on A exactly as before)."""
+        keys = logged_in_keys(lane, reader=read_session_credentials)
+        if family == "other" and not path.startswith("/instruments"):
+            book = book_account().id
+            keys = [k for k in keys if k[0] == book] or keys[:1]
+        return keys
+
+    def _waiting_on(self, family: str, account: str) -> float:
+        """T-3391: seconds until ``account``'s key could take a ``family`` slot: resting after a 429, the shared budget's
+        next free slot and this process's waiters ahead in that key's queue."""
+        import kite_limiter
+        rest = self._cool_until.get((family, account), 0.0) - time.monotonic()
+        gate = self._gates.get(self._gate_key(family, account))
+        queued = sum(gate.waiting().values()) + (1 if gate._busy else 0) if gate is not None else 0
+        own = kite_limiter.wait_estimate(family, None if account == PRIMARY_ACCOUNT else account)
+        return max(0.0, rest) + own + queued * kite_limiter.interval(family)
+
+    @staticmethod
+    def _gate_key(family: str, account: str) -> str:
+        return family if account == PRIMARY_ACCOUNT else f"{account}.{family}"
+
+    def _pick(self, family: str, keys: list[tuple[str, str, str]]) -> tuple[str, str, str, str]:
+        """T-3391: (account, api_key, token, fingerprint) of the key this read goes on: the first not rejected, unless
+        its budget is taken and another logged-in key waits less (module note at SPILL_AFTER_SLOTS)."""
+        import kite_limiter
+        rows = [(a, k, t, hashlib.sha256(t.encode()).hexdigest()[:16]) for a, k, t in keys]   # one-way, never logged
+        live = [r for r in rows if not self._is_rejected(r[3])]
+        if not live:
+            self._skip_rejected(rows[0][3])          # every key rejected: TOKEN_EXPIRED at once, no Kite call
+            raise KiteError(SESSION_EXPIRED, "TOKEN_EXPIRED")
+        if len(live) == 1:
+            return live[0]
+        waits = {r[0]: self._waiting_on(family, r[0]) for r in live}
+        resting = self._cool_until.get((family, live[0][0]), 0.0) > time.monotonic()   # answered 429 just now
+        if not resting and waits[live[0][0]] <= SPILL_AFTER_SLOTS * kite_limiter.interval(family):
+            return live[0]
+        best = min(live, key=lambda r: waits[r[0]])  # ties keep the lane's order
+        if best is not live[0]:
+            self.spills["budget"] += 1
+        return best
 
     async def _send(self, path: str, params=None, *, send=None) -> tuple[httpx.Response, str]:
         """One Kite GET through this process's queue for its endpoint class and the shared limiter; the response and
         the token fingerprint. Raises KiteError when not logged in, the token was just rejected, or no answer came.
         T-2518: ``send(client, url, headers)`` replaces the GET for the one approved Kite calculation only
         (market_data/order_margin.py, the margin calculation; guard tests/ops/test_t2498_no_order_path.py)."""
-        api_key, token = read_session_credentials()
-        if not api_key or not token:
-            raise KiteError("Kite is not logged in (log in from Settings)", "UNCONFIGURED")
-        fingerprint = hashlib.sha256(token.encode()).hexdigest()[:16]   # a one-way prefix, never logged
-        self._skip_rejected(fingerprint)
         import kite_limiter     # T-374: shared per-key budget by endpoint family (limits: core/config/kite_limits.yaml)
         family = kite_limiter.family_for_path(path)
+        lane = LANE.get() or kite_limiter.lane_for(CALLER.get())
+        keys = self._keys(path, family, lane)   # T-3391: whichever key is logged in (one account: the primary alone)
+        if not keys:
+            raise KiteError("Kite is not logged in (log in from Settings)", "UNCONFIGURED")
+        while True:
+            account, api_key, token, fingerprint = self._pick(family, keys)
+            r = await self._send_on(account, api_key, token, fingerprint, path, params, family, lane, send)
+            others = [k for k in keys if k[0] != account]
+            if r.status_code == 403 and _error_type(r) == "TokenException" and others:
+                self._set_rejected(fingerprint, True)    # T-3391: this key's session ended; the other key reads it
+                keys = others
+                continue
+            if r.status_code != 429 or not others:
+                return r, fingerprint
+            # T-3391: Kite said this key is over its rate; it rests, and the read goes once on another logged-in key
+            # (sent after the 429 answer, so never on both keys at once)
+            self._cool_until[(family, account)] = time.monotonic() + retry_after_seconds(r, RATE_LIMIT_COOL_S, 60.0)
+            self.spills["rate_limited"] += 1
+            keys = others
+
+    async def _send_on(self, account: str, api_key: str, token: str, fingerprint: str, path: str, params, family: str,
+                       lane: str, send) -> httpx.Response:
+        """One Kite GET on one account's key: that key's queue (by lane) and shared budget, then the call."""
+        import kite_limiter
         # T-1520: one queue per endpoint class; the queue covers the slot grant only. Spacing is the shared limiter's
         # alone (the per-process MIN_INTERVAL second limiter is gone), and the HTTP call runs after the grant, so a slow
         # Kite answer no longer stretches the spacing of the calls queued behind it. T-1976: the queue is ordered by
-        # lane, and the wait for the slot is measured per caller.
-        lane = LANE.get() or kite_limiter.lane_for(CALLER.get())
+        # lane, and the wait for the slot is measured per caller. T-3391: one queue and budget per account key.
         asked = time.perf_counter()
-        async with self._gates.setdefault(family, kite_limiter.LaneGate()).slot(lane):
-            await kite_limiter.acquire(family)
+        async with self._gates.setdefault(self._gate_key(family, account), kite_limiter.LaneGate()).slot(lane):
+            await (kite_limiter.acquire(family) if account == PRIMARY_ACCOUNT
+                   else kite_limiter.acquire(family, account=account))
             self.queue_granted[family] = self.queue_granted.get(family, 0) + 1
+            self.calls_by_account[account] = self.calls_by_account.get(account, 0) + 1
+            self.last_account = account
             # G3 #6: a read queued behind the call that got the 403 is answered at once, not sent with the same token
             self._skip_rejected(fingerprint)
         started = time.perf_counter()
@@ -292,7 +392,7 @@ class KiteClient:
             raise KiteError(self.last_error, "DISCONNECTED") from exc
         self._observe_request(family, r.status_code, (time.perf_counter() - started) * 1000,
                               _error_type(r) if r.status_code != 200 else None, queued=queued)
-        return r, fingerprint
+        return r
 
     async def _get(self, path: str, params=None, *, raw: bool = False):
         return self._answer(*await self._send(path, params), raw=raw)
@@ -306,14 +406,13 @@ class KiteClient:
                 raise KiteError(self.last_error, REFUSED)
             self.last_error = SESSION_EXPIRED
             if kind == "TokenException":   # the token itself
-                self._set_rejected((fingerprint, time.monotonic()))
+                self._set_rejected(fingerprint, True)
             raise KiteError(self.last_error, "TOKEN_EXPIRED")
         if r.status_code != 200:
             self.last_error = f"Kite returned HTTP {r.status_code}"
             raise KiteError(self.last_error)
         self.last_error, self.last_ok_at = None, time.time()
-        if self._rejected is not None:
-            self._set_rejected(None)
+        self._set_rejected(fingerprint, False)
         if raw:
             return r.text
         # T-2494: a 200 whose body is not a JSON object (a cut-off body, an HTML error page from a proxy) used to escape

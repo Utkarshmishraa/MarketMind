@@ -1,13 +1,12 @@
 // T-3313 (owner 12 Nov 2026): a further Kite account is tracked apart. Its login names it (the id rides back from Kite in
-// redirect_params), every primary call is exactly as before, and the Trades totals say "All accounts" with one tile per
-// account only when more than one is registered. Fixture values only; no network.
+// redirect_params) and every primary call is exactly as before (the Trades totals per role: t3391-book-and-tracked.test.js).
+// Fixture values only; no network.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { GET as kiteLogin } from '../app/api/kite/login/route.js';
 import { callbackAccount, consumeRequestToken } from '../app/kite-callback/consume.js';
 import { completeKiteWithSavedSecret, saveKiteAppCredentials } from '../lib/api-client.js';
 import { kiteAccountParam } from '../lib/server/broker/broker-controller.js';
-import { totalsKpis } from '../lib/trade-totals.js';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -62,21 +61,5 @@ describe('T-3313 account requests', () => {
     expect(urls[0]).toMatch(/\/kite\/login$/);
     expect(urls[1]).toMatch(/\/kite\/login\?account=second$/);
     expect(urls[2]).toMatch(/\/kite\/login$/);
-  });
-});
-
-describe('T-3313 Trades totals per account', () => {
-  const totals = { today: { net: 300, open: 100, word: 'live', is_today: true }, week: { net: 900, trades: 2 } };
-  it('one account: the tiles are as before', () => {
-    expect(totalsKpis(totals).map(t => t.label)).toEqual(['Net today', 'Open P&L', 'Net this week']);
-  });
-  it('two accounts: the total says so and each account has its own tile', () => {
-    const two = { ...totals, today: { ...totals.today, scope: 'All accounts (Account A + Account B)',
-      accounts: [{ label: 'Account A', net: 100, word: 'live' }, { label: 'Account B', net: 200, word: 'live' }] } };
-    const tiles = totalsKpis(two);
-    expect(tiles.map(t => t.label)).toEqual(['Net today · All accounts (Account A + Account B)', 'Net today · Account A',
-      'Net today · Account B', 'Open P&L · All accounts (Account A + Account B)',
-      'Net this week · All accounts (Account A + Account B)']);
-    expect(tiles.slice(1, 3).map(t => t.numeric)).toEqual([100, 200]);
   });
 });

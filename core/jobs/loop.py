@@ -195,11 +195,20 @@ def recording_day(day: date) -> bool:
 
 
 def login_stamp(path: str = LOGIN_FILE) -> int | None:
-    """The login file's modification time (ns), or None when unset / missing. Never reads the file."""
-    try:
-        return os.stat(path).st_mtime_ns if path else None
-    except OSError:
+    """The login file's modification time (ns), or None when unset / missing. Never reads the file. T-3391: the newest
+    of every registered account's file (another account's sits beside the primary one): a login on either key counts,
+    since the app runs on whichever key is logged in."""
+    if not path:
         return None
+    from shared.contracts.kite_session import PRIMARY_ACCOUNT, account_ids, sibling_session_file
+    stamps = []
+    for account in account_ids():
+        try:
+            stamps.append(os.stat(path if account == PRIMARY_ACCOUNT
+                                  else sibling_session_file(Path(path), account)).st_mtime_ns)
+        except OSError:
+            continue
+    return max(stamps) if stamps else None
 
 
 def read_batch_state(state_file: Path) -> dict | None:

@@ -213,6 +213,20 @@ def reserve(family: str, now=time.time, account: str | None = None) -> float:
             return max(0.0, slot - current)
 
 
+def wait_estimate(family: str, account: str | None = None, now=None) -> float:
+    """T-3391: the seconds until ``account``'s next free slot of ``family``, read without claiming it (no lock: a
+    reading, not a grant). 0 = a slot is free now. Lets a caller with two logged-in keys see that one key's budget is
+    taken and send the read on the other key. An unreadable file reads as free (the grant itself still spaces calls)."""
+    current = (now or time.time)()
+    name = _budget_name(family, account)
+    for path in (_state_file(family, account), _fallback_dir() / f"{name}.next"):
+        try:
+            return max(0.0, float(path.read_text(encoding="utf-8").strip() or 0) - current)
+        except (OSError, ValueError):
+            continue
+    return max(0.0, _local_next.get(name, 0.0) - current)
+
+
 async def acquire(family: str, account: str | None = None) -> None:
     # Grant in the worker while holding the shared lock. Scheduling a future
     # reservation then sleeping outside the lock can compress grants after a

@@ -8862,15 +8862,16 @@ settings:
     file: core/config/kite_limits.yaml
     path: accounts
   default:
-  - {id: primary, label: Account A}
+  - {id: primary, label: Account A, role: tracked}
+  - {id: second, label: Account B (main), role: book}
   label: Kite accounts read by this machine
-  meaning: 'The Zerodha accounts this machine reads, an id and a label each (never a key, secret or token). primary is the account the machine has always used; a second row adds another account, whose session file is the environment variable SERVER_KITE_ENV_FILE_<ID>. Each account spends its own Kite request budget (kite_limiter account=) and keeps its own personal legs (trades personal_positions.account_id, position keys prefixed with a non-primary id). T-3313 (owner 12 Nov 2026): a further account is for TRACKING only (its positions, fills and day P&L, labelled on Trades); market data, the collector stream and the Kite MCP run on the primary account alone, whichever Zerodha login that is (T-3311, T-3313).'
+  meaning: 'The Zerodha accounts this machine reads, an id and a label each (never a key, secret or token). primary is the account the machine has always used; a second row adds another account, whose session file is the environment variable SERVER_KITE_ENV_FILE_<ID>. Each account spends its own Kite request budget (kite_limiter account=) and keeps its own personal legs (trades personal_positions.account_id, position keys prefixed with a non-primary id). T-3313 (owner 12 Nov 2026): a further account is for TRACKING only (its positions, fills and day P&L, labelled on Trades); market data, the collector stream and the Kite MCP run on the primary account alone, whichever Zerodha login that is (T-3311, T-3313). T-3391 (owner 12 Nov 2026): each row also has a role, book (the main book: Trades, Room today, Desk position alerts, every day total) or tracked (labelled, never in the book totals), exactly one book; account B (second) is the book and account A (primary, with the history rows) is tracked. Market data, history and the stream run on whichever key is logged in (the book first; the bulk lane the tracked key first) and a read whose key is busy or answered 429 moves to the other logged-in key; account reads and the Kite MCP stay on their own account.'
   unit: accounts
-  range: primary first; ids unique, lower-case letters, digits and _ (up to 16)
+  range: primary first; ids unique, lower-case letters, digits and _ (up to 16); role book or tracked, exactly one book
   risk_class: OPERATIONS
   status: NOT_APPLICABLE
   enforcement: ENFORCED
-  enforcement_evidence: 'shared/contracts/kite_session.py load_accounts (a malformed block, or any field other than id and label, is an import error); core/trades/tests/test_t3311_second_kite_account.py.'
+  enforcement_evidence: 'shared/contracts/kite_session.py load_accounts (a malformed block, or any field other than id, label and role, is an import error); core/trades/tests/test_t3311_second_kite_account.py; core/market_data/tests/test_t3391_two_keys.py.'
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change. A second account also needs its own Kite Connect app, its session file and a daily login (local-data/reviews/2026-11-12-second-kite-account.md).'
 - id: data.kite_history_max_days
@@ -9773,6 +9774,8 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/market_data/kite.py, class: OPERATIONS, names: ["INSTRUMENTS_RETRY_S", "MAX_WAIT_CALLERS", "QUOTE_CACHE_TTL"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: core/market_data/kite.py, class: OPERATIONS, names: ["RATE_LIMIT_COOL_S", "SPILL_AFTER_SLOTS"],
+     reason: "T-3391: when a read moves to the other logged-in Kite key (its key's next slot more than this many slots away; a key that answered 429 rests this long without Retry-After): request spacing, no trading value"}
   - {file: core/market_data/order_margin.py, class: OPERATIONS, names: ["CACHE_MAX", "CACHE_SECONDS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/market_data/replay.py, class: OPERATIONS, names: ["MAX_REPLAY_QUOTES"],
