@@ -1,5 +1,6 @@
 import { serverBackend } from '@/lib/front-door.cjs';
 import { serviceTokenHeaders } from '@/lib/server/service-token.server.js';
+import { LOOPBACK_WRITE_HEADER } from '@/lib/host-guard.mjs';
 
 export function createBrokerService({
   backendUrl = () => serverBackend('broker'),
@@ -8,9 +9,11 @@ export function createBrokerService({
   tokenHeaders = () => serviceTokenHeaders(),   // T-1190: the server's write routes need the service token
 } = {}) {
   return {
+    // only called after brokerController's owner check: the owner's mark (T-1768) goes with it, the broker refuses without
     saveKiteCredentials: async (body) => {
       const response = await request(`${backendUrl()}/kite/credentials`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json', ...tokenHeaders() }, body: JSON.stringify(body),
+        method: 'POST', headers: { 'Content-Type': 'application/json', ...tokenHeaders(), [LOOPBACK_WRITE_HEADER]: '1' },
+        body: JSON.stringify(body),
         cache: 'no-store', signal: timeout(10000),
       });
       const data = await response.json().catch(() => ({}));

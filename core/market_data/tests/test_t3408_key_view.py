@@ -15,7 +15,7 @@ import pytest
 
 import kite_limiter
 from market_data import kite as kite_mod
-from market_data.kite import CALLER, KiteClient
+from market_data.kite import CALLER, KiteClient, KiteError
 from shared.contracts import kite_session
 from shared.contracts.kite_session import KiteAccount
 
@@ -76,15 +76,17 @@ def test_t3408_market_data_notes_spills_and_429s_on_the_key_and_health_shows_eac
     async def go():
         CALLER.set("ideas")
         return await client._get("/quote")
-    assert asyncio.run(go()) == {"ok": True}                               # B answered 429, the read went on A
+    with pytest.raises(KiteError) as refused:                              # committee review 13 Nov 2026: B answered
+        asyncio.run(go())                                                   # 429, the read is NOT moved to A
+    assert refused.value.status == "RATE_LIMITED" and kite.seen == ["tokB"]
     assert client.rate_limited_by_account == {"second": 1}
-    assert client.spills_by_account == {"second": {"budget": 0, "rate_limited": 1}}
+    assert client.spills_by_account == {}
     events = kite_limiter.events_last_hour("second")
-    assert events == {"moved_away": 1, "http_429": 1}
+    assert events == {"moved_away": 0, "http_429": 1}
     usage = api_mod._limiter_usage(client)
     status = api_mod.kite_keys_status(client, usage)
     b = next(r for r in status["accounts"] if r["account"] == "second")
-    assert b["http_429"] == 1 and b["moved_away"]["rate_limited"] == 1 and set(b["use"]) == {"quote", "historical", "other"}
+    assert b["http_429"] == 1 and b["moved_away"] == {"session_ended": 0} and set(b["use"]) == {"quote", "historical", "other"}
     row = next(r for r in usage["keys"] if r["account"] == "second")
     assert row["logged_in"] is True and row["http_429"] == 1 and row["http_429_last_hour"] == 1
     assert "tokA" not in str(usage) + str(status) and "keyB" not in str(usage) + str(status)

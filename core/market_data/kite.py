@@ -55,15 +55,19 @@ SESSION_EXPIRED = "Kite session expired: log in again from Settings"
 REFUSED = "REFUSED"
 # T-3391 (owner 12 Nov 2026 18:30): with two logged-in Kite keys a market-data read (quotes, history, instruments) goes
 # on the key first in its lane's order (shared.contracts.kite_session.key_order: the book's key first, the bulk lane the
-# tracked key first) unless that key's budget is taken: its next free slot is more than SPILL_AFTER_SLOTS slots away
-# (kite_limiter.wait_estimate plus this process's waiters), or it answered HTTP 429 ("Too many requests", Kite Connect
-# v3 "Exceptions and errors", https://kite.trade/docs/connect/v3/exceptions/, retrieved 2026-11-12) within its
-# Retry-After (else RATE_LIMIT_COOL_S). Then the read goes on the least-waiting other key. One read is sent on one key at
-# a time (a 429 retry follows the 429 answer), so one contract is never asked on both keys at once. Account reads
+# tracked key first). That is fixed routing: the read stays on that key. Committee review 13 Nov 2026 (market data P1,
+# action 10; the owner's decision D2 pending): the Kite Connect terms (https://kite.trade/terms, retrieved 2026-11-13)
+# need Zerodha's written consent to use the APIs beyond their limits (2(b)) and treat a circumvention as a reason to end
+# API access (2(a)), so a read NEVER moves to the other key because its own key is busy or answered HTTP 429 ("Too many
+# requests", https://kite.trade/docs/connect/v3/exceptions/, retrieved 2026-11-12). On a 429 the key rests for the
+# answer's Retry-After (else RATE_LIMIT_COOL_S, at most 60 s) and the read fails labelled RATE_LIMITED; a later read on
+# a resting key waits for the rest when it ends within RATE_LIMIT_WAIT_MAX_S, else fails labelled at once with no Kite
+# call. Only a key whose session ended (403 TokenException) hands its reads to another logged-in key. Account reads
 # (profile, margins, portfolio) never move between keys: the book's key while it is logged in, else the one logged-in
 # key (as before T-3391). ARCHITECT choices (spacing margins, not Kite rules).
-SPILL_AFTER_SLOTS = 1.0
 RATE_LIMIT_COOL_S = 1.0
+RATE_LIMIT_WAIT_MAX_S = 5.0
+RATE_LIMITED = "RATE_LIMITED"
 
 # T-1313: which MIA service asked. Each service's market-data client sends CALLER_HEADER; the app's middleware sets
 # CALLER for the request, and every kite_market_request event and the candle cache counters carry it. A shared
@@ -140,9 +144,10 @@ def _error_message(response) -> str:
 
 
 class KiteError(RuntimeError):
-    def __init__(self, message: str, status: str = "ERROR"):
+    def __init__(self, message: str, status: str = "ERROR", retry_after: float | None = None):
         super().__init__(message)
         self.status = status
+        self.retry_after = retry_after      # RATE_LIMITED: seconds until the key's rest ends
 
 
 class KiteClient:
@@ -185,11 +190,11 @@ class KiteClient:
         # token fingerprint -> monotonic time Kite rejected it (T-3391: one per key; a rejected key never blocks another)
         self._rejected: dict[str, float] = self._load_rejected()
         self.rejected_skips = 0                           # reads answered TOKEN_EXPIRED without calling Kite
-        # T-3391: Kite calls per account key, the reads that moved to the other key (budget taken / HTTP 429), and the
-        # (family, account) keys resting after a 429 until a monotonic time
+        # T-3391: Kite calls per account key, the reads that moved to another key because their key's session ended
+        # (committee review 13 Nov 2026: the only move left), and the (family, account) keys resting after a 429
         self.calls_by_account: dict[str, int] = {}
-        self.spills = {"budget": 0, "rate_limited": 0}
-        # T-3408: per account key, the reads that moved AWAY from it (budget taken / HTTP 429) and every 429 it got
+        self.spills = {"session_ended": 0}
+        # T-3408: per account key, the reads that moved AWAY from it (its session ended) and every 429 it got
         self.spills_by_account: dict[str, dict[str, int]] = {}
         self.rate_limited_by_account: dict[str, int] = {}
         self.last_account: str | None = None
@@ -309,44 +314,36 @@ class KiteClient:
             keys = [k for k in keys if k[0] == book] or keys[:1]
         return keys
 
-    def _waiting_on(self, family: str, account: str) -> float:
-        """T-3391: seconds until ``account``'s key could take a ``family`` slot: resting after a 429, the shared budget's
-        next free slot and this process's waiters ahead in that key's queue."""
-        import kite_limiter
-        rest = self._cool_until.get((family, account), 0.0) - time.monotonic()
-        gate = self._gates.get(self._gate_key(family, account))
-        queued = sum(gate.waiting().values()) + (1 if gate._busy else 0) if gate is not None else 0
-        own = kite_limiter.wait_estimate(family, None if account == PRIMARY_ACCOUNT else account)
-        return max(0.0, rest) + own + queued * kite_limiter.interval(family)
-
     @staticmethod
     def _gate_key(family: str, account: str) -> str:
         return family if account == PRIMARY_ACCOUNT else f"{account}.{family}"
 
-    def _pick(self, family: str, keys: list[tuple[str, str, str]]) -> tuple[str, str, str, str]:
-        """T-3391: (account, api_key, token, fingerprint) of the key this read goes on: the first not rejected, unless
-        its budget is taken and another logged-in key waits less (module note at SPILL_AFTER_SLOTS)."""
-        import kite_limiter
+    def _pick(self, keys: list[tuple[str, str, str]]) -> tuple[str, str, str, str]:
+        """T-3391: (account, api_key, token, fingerprint) of the key this read goes on: the first in its lane's order
+        whose token Kite has not rejected. Never another key because this one is busy or resting (module note at
+        RATE_LIMIT_COOL_S)."""
         rows = [(a, k, t, hashlib.sha256(t.encode()).hexdigest()[:16]) for a, k, t in keys]   # one-way, never logged
         live = [r for r in rows if not self._is_rejected(r[3])]
         if not live:
             self._skip_rejected(rows[0][3])          # every key rejected: TOKEN_EXPIRED at once, no Kite call
             raise KiteError(SESSION_EXPIRED, "TOKEN_EXPIRED")
-        if len(live) == 1:
-            return live[0]
-        waits = {r[0]: self._waiting_on(family, r[0]) for r in live}
-        resting = self._cool_until.get((family, live[0][0]), 0.0) > time.monotonic()   # answered 429 just now
-        if not resting and waits[live[0][0]] <= SPILL_AFTER_SLOTS * kite_limiter.interval(family):
-            return live[0]
-        best = min(live, key=lambda r: waits[r[0]])  # ties keep the lane's order
-        if best is not live[0]:
-            self.spills["budget"] += 1
-            self._count_spill(live[0][0], "budget")
-        return best
+        return live[0]
 
-    def _count_spill(self, account: str, why: str) -> None:
-        row = self.spills_by_account.setdefault(account, {"budget": 0, "rate_limited": 0})
-        row[why] += 1
+    async def _rest(self, family: str, account: str) -> None:
+        """A key resting after its 429 (module note at RATE_LIMIT_COOL_S): wait for a short rest, else fail labelled at
+        once without a Kite call. The read is never sent on another key instead."""
+        left = self._cool_until.get((family, account), 0.0) - time.monotonic()
+        if left <= 0:
+            return
+        if left > RATE_LIMIT_WAIT_MAX_S:
+            self.last_error = f"Kite rate limit: this key rests {left:.0f} s after HTTP 429"
+            raise KiteError(f"{self.last_error}; the read is not moved to another key", RATE_LIMITED, retry_after=left)
+        await asyncio.sleep(left)
+
+    def _count_spill(self, account: str) -> None:
+        self.spills["session_ended"] += 1
+        row = self.spills_by_account.setdefault(account, {"session_ended": 0})
+        row["session_ended"] += 1
         self._note("moved_away", account)
 
     @staticmethod
@@ -371,24 +368,22 @@ class KiteClient:
             raise KiteError("Kite is not logged in (log in from Settings)" if account is None
                             else "This Kite account is not logged in (log in from Settings)", "UNCONFIGURED")
         while True:
-            account, api_key, token, fingerprint = self._pick(family, keys)
+            account, api_key, token, fingerprint = self._pick(keys)
+            await self._rest(family, account)
             r = await self._send_on(account, api_key, token, fingerprint, path, params, family, lane, send)
             others = [k for k in keys if k[0] != account]
-            if r.status_code == 429:                     # T-3408: every 429 counted on its key, moved or not
+            if r.status_code == 429:                     # T-3408: every 429 counted on its key
                 self.rate_limited_by_account[account] = self.rate_limited_by_account.get(account, 0) + 1
                 self._note("http_429", account)
+                # committee review 13 Nov 2026: the key rests; the read is answered RATE_LIMITED, never re-sent elsewhere
+                self._cool_until[(family, account)] = time.monotonic() + retry_after_seconds(r, RATE_LIMIT_COOL_S, 60.0)
+                return r, fingerprint
             if r.status_code == 403 and _error_type(r) == "TokenException" and others:
                 self._set_rejected(fingerprint, True)    # T-3391: this key's session ended; the other key reads it
+                self._count_spill(account)
                 keys = others
                 continue
-            if r.status_code != 429 or not others:
-                return r, fingerprint
-            # T-3391: Kite said this key is over its rate; it rests, and the read goes once on another logged-in key
-            # (sent after the 429 answer, so never on both keys at once)
-            self._cool_until[(family, account)] = time.monotonic() + retry_after_seconds(r, RATE_LIMIT_COOL_S, 60.0)
-            self.spills["rate_limited"] += 1
-            self._count_spill(account, "rate_limited")
-            keys = others
+            return r, fingerprint
 
     async def _send_on(self, account: str, api_key: str, token: str, fingerprint: str, path: str, params, family: str,
                        lane: str, send) -> httpx.Response:
@@ -439,6 +434,10 @@ class KiteClient:
             if kind == "TokenException":   # the token itself
                 self._set_rejected(fingerprint, True)
             raise KiteError(self.last_error, "TOKEN_EXPIRED")
+        if r.status_code == 429:
+            rest = retry_after_seconds(r, RATE_LIMIT_COOL_S, 60.0)
+            self.last_error = f"Kite rate limit: this key rests {rest:.0f} s after HTTP 429"
+            raise KiteError(f"{self.last_error}; the read is not moved to another key", RATE_LIMITED, retry_after=rest)
         if r.status_code != 200:
             self.last_error = f"Kite returned HTTP {r.status_code}"
             raise KiteError(self.last_error)

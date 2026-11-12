@@ -187,8 +187,13 @@ def kite_accounts() -> dict:
 
 
 @router.post("/kite/credentials", dependencies=_LIVE_ONLY)
-def kite_save_credentials(payload: dict) -> dict:
-    """T-083: store the Kite app key + secret server-side before the OAuth redirect (never echoed)."""
+def kite_save_credentials(payload: dict, request: Request) -> dict:
+    """T-083: store the Kite app key + secret server-side before the OAuth redirect (never echoed). Committee review
+    13 Nov 2026 (security P1): only the owner's save counts - the web server's owner mark (T-1768 ``from_this_pc``, set
+    by the credentials route only after its owner check) is required beside the service token."""
+    from shared.observability.service_token import VIEW_ONLY_REFUSAL, from_this_pc
+    if not from_this_pc(request.headers):
+        raise HTTPException(status_code=403, detail=VIEW_ONLY_REFUSAL)
     which = _kite_account(str(payload.get("account") or "") or None)
     service = _facade().kite_auth_service
     try:

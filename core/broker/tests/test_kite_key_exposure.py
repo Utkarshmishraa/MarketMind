@@ -35,7 +35,7 @@ def client(monkeypatch, tmp_path):
     monkeypatch.setattr(broker_controller, "_facade", lambda: SimpleNamespace(kite_auth_service=kas))
     app = FastAPI()
     app.include_router(broker_controller.router)
-    yield TestClient(app), env_local
+    yield TestClient(app, headers={"X-MarketMind-Loopback-Write": "1"}), env_local   # the owner's save (web mark)
     for name in ("ZERODHA_API_KEY", "ZERODHA_API_SECRET", "ZERODHA_ACCESS_TOKEN"):
         monkeypatch.delenv(name, raising=False)
 
@@ -154,3 +154,16 @@ def test_t839_status_gives_the_recorded_login_time_not_the_file_time(client, mon
     kas._save_credentials(FAKE_KEY, "fixture-new-token", FAKE_SECRET)   # the same token again: same login time
     assert http.get("/kite/status").json()["connectedSince"] == since
     _no_credentials(body.text)
+
+
+def test_save_credentials_refused_without_the_owners_mark(client):
+    """Committee review 13 Nov 2026 (security P1): a save without the web server's owner mark (a viewer's request, or
+    any container on the stack) is refused and writes nothing. Old code: saved (HTTP 200)."""
+    http, env_local = client
+    del http.headers["X-MarketMind-Loopback-Write"]
+    for mark in (None, "0", "yes"):
+        headers = {"X-MarketMind-Loopback-Write": mark} if mark is not None else {}
+        resp = http.post("/kite/credentials", json={"api_key": FAKE_KEY, "api_secret": FAKE_SECRET}, headers=headers)
+        assert resp.status_code == 403 and resp.json()["detail"] == "View only from this device"
+        _no_credentials(resp.text)
+    assert not env_local.exists()

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { brokerRequestDto, kiteCredentialsDto } from './broker-dto.js';
 import { brokerService } from './broker-service.server.js';
+import { trustedWriter } from '@/lib/host-guard.mjs';
 
 // The two Kite steps the browser cannot send straight to the server proxy: saving the key/secret (the reply is filtered
 // to non-secret fields here) and the login redirect (built on the server, checked here before the browser follows it).
@@ -20,6 +21,9 @@ function backToSettings(code) {
 
 export const brokerController = {
   async saveKiteCredentials(request) {
+    // Committee review 13 Nov 2026 (security P1): only the owner saves the Kite key/secret, checked here too (middleware.js
+    // refuses it first); the broker acts only on the owner's mark that brokerService adds after this check
+    if (!trustedWriter(request.headers)) return response({ detail: 'View only from this device' }, 403, { 'Cache-Control': 'no-store' });
     try {
       const body = brokerRequestDto(await request.json(), ['api_key', 'api_secret', 'account']);
       if (Object.hasOwn(body, 'account') && !kiteAccountParam(body.account)) delete body.account;

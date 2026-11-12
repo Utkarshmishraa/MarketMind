@@ -30,7 +30,7 @@ from market_data.snapshots import Recorder, SnapshotStore, gap_note
 from shared.contracts.kite_session import kite_login_headers
 
 _STATUS_HTTP = {"UNCONFIGURED": 503, "TOKEN_EXPIRED": 503, "DISCONNECTED": 503, "MISSING": 404, "INVALID": 400,
-                "UNSUPPORTED": 409, "PENDING": 503}
+                "UNSUPPORTED": 409, "PENDING": 503, "RATE_LIMITED": 503}
 _CALLER_HEADER_BYTES = CALLER_HEADER.lower().encode()
 # Live 24 Oct: with Kite logged out, callers polled the same 503 every few seconds. A Kite-login answer is one clear
 # state: 503 + the reason, Retry-After (the callers back off for it) and UNAVAILABLE_HEADER, which the request telemetry
@@ -39,7 +39,9 @@ KITE_LOGIN_STATES = ("UNCONFIGURED", "TOKEN_EXPIRED")
 log = logging.getLogger(__name__)
 
 
-def _error_headers(status: str) -> dict[str, str] | None:
+def _error_headers(status: str, retry_after: float | None = None) -> dict[str, str] | None:
+    if status == "RATE_LIMITED" and retry_after:   # committee review 13 Nov 2026: the key's rest after a Kite 429
+        return {"Retry-After": str(max(1, round(retry_after)))}
     return kite_login_headers() if status in KITE_LOGIN_STATES else None
 
 
@@ -156,7 +158,7 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
 
     @app.exception_handler(KiteError)
     async def kite_error(_request, exc: KiteError):
-        return JSONResponse(status_code=_STATUS_HTTP.get(exc.status, 502), headers=_error_headers(exc.status),
+        return JSONResponse(status_code=_STATUS_HTTP.get(exc.status, 502), headers=_error_headers(exc.status, getattr(exc, "retry_after", None)),
                             content={"detail": str(exc), "status": exc.status, "provider": "KITE"})
 
     verify_lock, verified = asyncio.Lock(), {"key": None}
@@ -615,15 +617,15 @@ def _session() -> tuple[str | None, str | None]:
 
 def key_counters(kite) -> dict:
     """T-3408: per account key, what this market-data process saw since its start: logged in or not, the Kite calls it
-    sent on that key, the reads that moved away from it to the other key (its budget was taken / it answered HTTP 429)
-    and every HTTP 429 it answered. Ids only."""
+    sent on that key, the reads that moved away from it to another key (its session ended; committee review 13 Nov 2026:
+    never because it was busy or answered 429) and every HTTP 429 it answered. Ids only."""
     from shared.contracts.kite_session import ACCOUNTS
     logged = {row[0] for row in logged_in_keys(reader=read_session_credentials)}
     calls = getattr(kite, "calls_by_account", {}) or {}
     moved = getattr(kite, "spills_by_account", {}) or {}
     limited = getattr(kite, "rate_limited_by_account", {}) or {}
     return {a.id: {"logged_in": a.id in logged, "calls_since_start": calls.get(a.id, 0),
-                   "moved_away": dict(moved.get(a.id) or {"budget": 0, "rate_limited": 0}),
+                   "moved_away": dict(moved.get(a.id) or {"session_ended": 0}),
                    "http_429": limited.get(a.id, 0)} for a in ACCOUNTS}
 
 

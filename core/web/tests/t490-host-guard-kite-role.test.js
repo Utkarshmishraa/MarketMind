@@ -77,7 +77,7 @@ describe("the server's live-machine refusal reaches the user in plain words", ()
   it('save credentials shows the reason instead of "check both values"', async () => {
     vi.stubGlobal('fetch', refused());
     const res = await saveCredentialsRoute(new Request('http://127.0.0.1:3300/api/kite/credentials', {
-      method: 'POST', headers: { 'content-type': 'application/json' },
+      method: 'POST', headers: { 'content-type': 'application/json', host: '127.0.0.1:3300' },   // the owner (this PC)
       body: JSON.stringify({ api_key: 'fixturekey123456', api_secret: 'fixture-secret' }),
     }));
     expect(res.status).toBe(403);

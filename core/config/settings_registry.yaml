@@ -9899,8 +9899,8 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/market_data/kite.py, class: OPERATIONS, names: ["INSTRUMENTS_RETRY_S", "MAX_WAIT_CALLERS", "QUOTE_CACHE_TTL"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
-  - {file: core/market_data/kite.py, class: OPERATIONS, names: ["RATE_LIMIT_COOL_S", "SPILL_AFTER_SLOTS"],
-     reason: "T-3391: when a read moves to the other logged-in Kite key (its key's next slot more than this many slots away; a key that answered 429 rests this long without Retry-After): request spacing, no trading value"}
+  - {file: core/market_data/kite.py, class: OPERATIONS, names: ["RATE_LIMIT_COOL_S", "RATE_LIMIT_WAIT_MAX_S"],
+     reason: "committee review 13 Nov 2026: a Kite key that answered 429 rests this long without Retry-After, and a read waits for a rest this short (else it fails labelled; it never moves to another key): request spacing, no trading value"}
   - {file: core/market_data/kite_switches.py, class: OPERATIONS, names: ["REFRESH_SECONDS"],
      reason: "T-3418: how often market-data re-reads the owner's Kite reader switches (a flip applies within it): plumbing, no trading value"}
   - {file: core/market_data/kite_api_probe.py, class: OPERATIONS, names: ["CONTINUOUS_DAYS"],

@@ -213,20 +213,6 @@ def reserve(family: str, now=time.time, account: str | None = None) -> float:
             return max(0.0, slot - current)
 
 
-def wait_estimate(family: str, account: str | None = None, now=None) -> float:
-    """T-3391: the seconds until ``account``'s next free slot of ``family``, read without claiming it (no lock: a
-    reading, not a grant). 0 = a slot is free now. Lets a caller with two logged-in keys see that one key's budget is
-    taken and send the read on the other key. An unreadable file reads as free (the grant itself still spaces calls)."""
-    current = (now or time.time)()
-    name = _budget_name(family, account)
-    for path in (_state_file(family, account), _fallback_dir() / f"{name}.next"):
-        try:
-            return max(0.0, float(path.read_text(encoding="utf-8").strip() or 0) - current)
-        except (OSError, ValueError):
-            continue
-    return max(0.0, _local_next.get(name, 0.0) - current)
-
-
 async def acquire(family: str, account: str | None = None) -> None:
     # Grant in the worker while holding the shared lock. Scheduling a future
     # reservation then sleeping outside the lock can compress grants after a
@@ -370,8 +356,8 @@ def usage(now: float | None = None, base: Path | None = None, account: str | Non
             "status": _worst(f["status"] for f in families.values())}
 
 
-# T-3408: per account key, the reads that MOVED AWAY from it to another logged-in key (its budget was taken, or it
-# answered 429) and every HTTP 429 ("Too many requests", https://kite.trade/docs/connect/v3/exceptions/) it answered, per
+# T-3408: per account key, the reads that MOVED AWAY from it to another logged-in key (its session ended; committee review
+# 13 Nov 2026: never because it was busy or answered 429) and every HTTP 429 ("Too many requests", https://kite.trade/docs/connect/v3/exceptions/) it answered, per
 # minute for USAGE_MINUTES, beside its budget files so every process (market-data, broker) adds to and reads the same
 # counts. Never raises: counting must not stop a Kite call.
 EVENTS = ("moved_away", "http_429")
