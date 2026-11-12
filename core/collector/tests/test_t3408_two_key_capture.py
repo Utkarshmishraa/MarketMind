@@ -172,3 +172,69 @@ def test_t3408_the_second_keys_connections_wait_for_its_login_and_restart_when_t
     ready[0] = False                                                            # the second key logs out
     raw.step(clock(), "connected", {11}, main_account="primary")
     assert all(p.stopped == 1 for p in made["other"][2:]) and made["engine"][1].stopped == 0
+
+
+# --- committee review 13 Nov 2026 (market data P2, action 10): never 4 connections on one key -------------------------
+def test_review_the_capture_leaves_a_key_before_the_engine_connects_there(tmp_path):
+    """The engine runs on B with 2 extras there; A holds the second key's 3 capture connections (the documented full
+    setting). B's session is refused, so the engine's connection reopens on A. At the moment the engine's ticker is
+    made on A, the capture connections on A must already be closed: at most 3 open on any key at every instant.
+    Old code: the pool stopped them only on its next loop step, after the engine had connected - 4 on A."""
+    clock, now = Clock(ist(2026, 11, 10, 9, 20).timestamp()), [0.0]
+    sessions = Sessions(B, A)
+    keys = StreamKeys(reader=sessions, clock=lambda: now[0])
+    open_on = {"primary": [], "second": []}             # the ports now open, per key
+
+    class KeyedTicker(FakeTicker):
+        def __init__(self, account):
+            super().__init__()
+            self.account = account
+
+        def start(self, tokens, on_tick, on_state):
+            super().start(tokens, on_tick, on_state)
+            open_on[self.account].append(self)
+
+        def stop(self):
+            super().stop()
+            if self in open_on[self.account]:
+                open_on[self.account].remove(self)
+
+    def capture(pick):
+        return lambda: KeyedTicker(pick()[0])
+    raw = RawCapture(tmp_path, extra_connections=2, other_key_connections=3, per_connection=4, clock=clock,
+                     port_factory=capture(keys.engine_extra), other_port_factory=capture(keys.other),
+                     other_ready=keys.other_ready, rand=lambda: 0.0, reconnect=(5.0, 60.0, 0.0))
+    keys.on_engine_move = raw.release_key               # as the collector service wires it
+    uni = ins.intended_universe(_universe(), DAY)
+    engine_lists, other_lists = ins.split({"index_near_atm": uni}, 2, 3, 4)
+    raw.set_plan(DAY, uni, engine_lists, other_lists=other_lists)
+    most = {"primary": 0, "second": 0}
+
+    class EngineTicker:
+        """The engine's own Kite connection, made by KiteTickerAdapter.start with the key StreamKeys picked."""
+
+        def __init__(self, api_key, access_token, reconnect=True):
+            account = {"keyA": "primary", "keyB": "second"}[api_key]
+            for k in open_on:                          # the engine's connection counts on its key from here on
+                most[k] = max(most[k], len(open_on[k]) + (k == account))
+            self.on_close = None
+
+        def connect(self, threaded=True):
+            pass
+
+        def close(self, *a, **k):
+            pass
+
+    engine = KiteTickerAdapter(credentials=keys.engine, ticker_factory=EngineTicker, on_rejected=keys.reject)
+    engine.start([11], lambda ticks: None, lambda s, d: None)
+    assert engine.account == "second"
+    raw.step(clock(), "connected", {11}, main_account=engine.account)
+    assert (len(open_on["second"]), len(open_on["primary"])) == (2, 3)    # B: engine + 2 extras; A: 3 capture
+    engine._kt.on_close(engine._kt, 1006, "403 Forbidden")                # B's session refused
+    engine.start([11], lambda ticks: None, lambda s, d: None)              # the engine reopens: on A now
+    assert engine.account == "primary"
+    assert most["primary"] <= 3                                             # old code: 4 (engine + 3 capture)
+    assert open_on["primary"] == [] and open_on["second"] == []             # every capture connection left first
+    raw.step(clock(), "connected", {11}, main_account=engine.account)
+    assert len(open_on["primary"]) == 2 and open_on["second"] == []         # A: engine + 2 extras; B refused: idle
+    assert max(most.values()) <= 3 and len(open_on["primary"]) + 1 <= 3

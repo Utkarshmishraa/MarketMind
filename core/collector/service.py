@@ -348,7 +348,9 @@ class Engine:
                                         self.cfg.ws.reconnect_jitter), threaded=True,
                              budget={"keep_raw_sessions": ccfg.keep_raw_sessions, "warn_days": ccfg.budget_warn_days,
                                      "act_days": ccfg.budget_act_days, "outbox": archive_outbox()})
-            return raw                                   # planned off the loop in start() (plan_raw_capture_now)
+            if keys is not None:   # committee review 13 Nov 2026: the capture leaves a key before the engine moves onto it
+                keys.on_engine_move = raw.release_key
+            return raw                                  # planned off the loop in start() (plan_raw_capture_now)
         except Exception as exc:
             emit("raw_capture_disabled", error=type(exc).__name__)
             return None

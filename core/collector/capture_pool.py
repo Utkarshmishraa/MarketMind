@@ -293,6 +293,22 @@ class RawCapture:
         conn.detail = why
         _emit("raw_capture_reconnect_scheduled", connection=conn.index, attempt=conn.attempt, delay_s=round(delay, 1))
 
+    def release_key(self, account: str) -> None:
+        """Committee review 13 Nov 2026: the engine's connection is about to open on ``account`` (StreamKeys
+        .on_engine_move). Every extra connection stops now, before that connection opens, so no key ever holds more than
+        Kite's 3 (https://kite.trade/docs/connect/v3/websocket/, retrieved 2026-11-13); the next step restarts each on
+        its own key. Never raises."""
+        try:
+            if account == self.main_account:
+                return
+            _emit("raw_capture_engine_key_moved", connections=len(self.conns))
+            for conn in self.conns:
+                self._stop(conn)
+                conn.state, conn.next_start, conn.attempt = "idle", 0.0, 0
+            self.main_account = account
+        except Exception as exc:                         # noqa: BLE001 - the pool must never stop the engine's capture
+            _emit("raw_capture_step_error", error=type(exc).__name__)
+
     def step(self, now: float, main_state: str, main_subscribed: Set[int], main_reconnects: int = 0,
              main_account: Optional[str] = None) -> int:
         """One loop step: apply port states, keep the pool running only while the engine's connection is active,

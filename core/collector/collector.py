@@ -421,6 +421,9 @@ def _fingerprint(token: str) -> str:
 # .other_key_connections, at most 3) run on any OTHER logged-in key, never the engine's, so no key ever holds more
 # than 3 connections and no contract is on two keys (the plan's lists are disjoint, collector.instruments.split).
 # A refused token is skipped for STREAM_REJECT_RECHECK_S (as market-data's REJECTED_TOKEN_RECHECK_S), then tried again.
+# Committee review 13 Nov 2026 (market data P2, action 10): when the engine moves key, the capture connections are stopped
+# BEFORE the engine's connection opens on its new key (``on_engine_move``, RawCapture.release_key), not on the pool's next
+# loop step: with 3 capture connections on the other key the move would otherwise put a 4th connection on it.
 STREAM_REJECT_RECHECK_S = 300.0
 
 
@@ -434,6 +437,9 @@ class StreamKeys:
         self._clock = clock
         self.engine_account: Optional[str] = None
         self._rejected: Dict[Tuple[Optional[str], str], float] = {}
+        # called with the new account before engine() hands the engine a different key (the capture pool stops its
+        # connections there first); set by the service once the pool exists
+        self.on_engine_move: Optional[Callable[[str], None]] = None
 
     def reject(self, account: Optional[str], fingerprint: str) -> None:
         self._rejected[(account, fingerprint)] = self._clock()
@@ -449,6 +455,8 @@ class StreamKeys:
         row = next((r for r in rows if r[0] == self.engine_account), None) or (rows[0] if rows else None)
         if row is None:
             return None, None, None
+        if self.engine_account is not None and row[0] != self.engine_account and self.on_engine_move is not None:
+            self.on_engine_move(row[0])      # the capture connections leave first: never 4 on one key
         self.engine_account = row[0]
         return row
 
