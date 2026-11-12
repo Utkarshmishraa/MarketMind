@@ -43,6 +43,12 @@ PERMANENT, TRANSIENT, DEPENDENCY_DOWN = "PERMANENT", "TRANSIENT", "DEPENDENCY_DO
 # succeeds at the first pass after the owner logs in. market-data skips a token it already knows is rejected, so a
 # pass before the login costs no Kite call; there is no extra login check here.
 LOGIN_NEEDED = "LOGIN_NEEDED"
+# T-3407: the job could not start, or was killed (SIGKILL: the container's memory cap), while a backtest run computed in
+# the same container. Not the job's fault: DEFERRED (no back-off pass used, no incident) with a ``next_attempt_at`` every
+# ``dependency_retry_minutes``; the loop wakes for it and the job runs once that backtest run has ended.
+HEAVY_BUSY = "HEAVY_BUSY"
+# exit codes of a process ended by SIGKILL: -9 from subprocess (Python), 137 from a shell wrapper (128 + 9)
+KILLED_EXIT_CODES = (-9, 137)
 
 # (pattern on the job's stderr tail, plain-language class). First match wins.
 PERMANENT_PATTERNS: tuple[tuple[re.Pattern, str], ...] = tuple((re.compile(p), why) for p, why in (
@@ -164,6 +170,12 @@ def next_attempt(finished: datetime, passes: int, backoff_minutes: tuple[float, 
     if passes <= len(backoff_minutes):
         return finished + timedelta(minutes=float(backoff_minutes[passes - 1]))
     return None
+
+
+def heavy_busy_text(retry_at: datetime) -> str:
+    """T-3407: the Operations line of a HEAVY_BUSY record."""
+    return (f"waits for the backtest run to end (one heavy job at a time); not counted against the job, checked again "
+            f"at about {ist_hhmm(retry_at)}")
 
 
 def stop_text(attempts: int, failure_class: str, permanent_why: str | None, retry_at: datetime | None,

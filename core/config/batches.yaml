@@ -143,6 +143,8 @@ loop:
 #   timeout_seconds    hard kill after this long
 #   max_retries        extra attempts in the same run after a failure
 #   kite_heavy         true => DEFERRED inside the live-session window (settings.live_window_*_ist); retried after the close
+#   memory_heavy       T-3407: true => loads a whole day into memory: never starts while a backtest run computes in the jobs
+#                      container (a deploy's stale-cache rebuild); DEFERRED (HEAVY_BUSY) and run once it ends, the same night
 #   require_output     true => the job must report what it produced (shared.contracts.batch_result); exit 0 with
 #                      nothing present is FAILED. A job that reports `deferred` (Kite blackout) is DEFERRED.
 #   config_error_exit_codes  exit codes that mean "configuration / missing input": not retried (T-930)
@@ -602,6 +604,7 @@ jobs:
     timeout_seconds: 3600                     # one reduced day: about 12 M rows staged (estimate, not measured)
     max_retries: 1
     kite_heavy: false
+    memory_heavy: true                        # T-3407: one heavy job at a time (never beside a backtest rebuild)
     require_output: true
 
   - name: kite_archive
@@ -618,6 +621,8 @@ jobs:
     config_error_exit_codes: [3]             # exit 3: an expiring contract of an open idea is in no archive - lost for good, no retry (still an incident)
     require_output: true
     critical: true                           # T-2098: the night rest waits for its SUCCESS
+    # T-3407 (12 Nov: exit -9 x4, a deploy's stale-cache rebuild at 2.6 GB beside the day's tick tape in pandas, 4.5 GB cap)
+    memory_heavy: true
     collector: true                          # T-2344: archives the collector's tick tape and live 1-minute bars
 
   - name: backtest_fetch
