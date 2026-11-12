@@ -11,34 +11,71 @@ import styles from './Trades.module.css';
 
 const isNum = v => typeof v === 'number' && Number.isFinite(v);
 const ci = m => (Array.isArray(m?.ci95) && m.ci95.length === 2 ? m.ci95 : null);
+const trades = n => `${n ?? 0} trade${n === 1 ? '' : 's'}`;
+const signTone = v => tone(v);
 
-// A metric object ({value, n, reason, min_n, ci95}) -> display text. Never a number without n (old lib/personal-trades).
+/** A metric object ({value, n, reason, min_n, ci95, provisional_value}) -> what its tile says (owner 12 Nov 2026: less
+ * text). `value` is the shown figure; an early figure (below its minimum sample, the service's LOW_SAMPLE with its
+ * `provisional_value`, or a win rate under its headline n) is still shown, with `early` {n, min} for its small chip;
+ * `tip` holds the notes (n, 95% range, why there is no figure) for the tile's tooltip, never a paragraph. */
 export function metricText(m, fmt = v => String(v)) {
-  if (!m || typeof m !== 'object') return {value: DASH, note: 'no data'};
-  if (m.reason === 'LOW_SAMPLE') return {value: DASH, note: `needs n ≥ ${m.min_n} (have ${m.n ?? 0})`, low: true};
-  if (!isNum(m.value)) return {value: DASH, note: m.reason ? String(m.reason).replace(/_/g, ' ').toLowerCase() : `n=${m.n ?? 0}`};
-  return {value: fmt(Number(m.value)), note: `n=${m.n}`};
+  if (!m || typeof m !== 'object') return {value: DASH, raw: null, tip: 'No data', early: null};
+  const range = ci(m), rangeTip = range ? ` · 95% range ${fmt(range[0])} to ${fmt(range[1])}` : '';
+  if (m.reason === 'LOW_SAMPLE') {
+    const raw = isNum(m.provisional_value) ? Number(m.provisional_value) : null;
+    return {value: raw === null ? DASH : fmt(raw), raw, early: {n: m.n ?? 0, min: m.min_n},
+      tip: `Early figure from ${trades(m.n)}; ${m.min_n} needed for a firm one${rangeTip}`};
+  }
+  if (!isNum(m.value)) {
+    const why = m.reason ? String(m.reason).replace(/_/g, ' ').toLowerCase() : 'no figure';
+    return {value: DASH, raw: null, early: null, tip: `${why[0].toUpperCase()}${why.slice(1)} · ${trades(m.n)}`};
+  }
+  const early = m.headline === false && isNum(m.min_n) ? {n: m.n ?? 0, min: m.min_n} : null;
+  return {value: fmt(Number(m.value)), raw: Number(m.value), early,
+    tip: `${early ? 'Early figure from ' : ''}${trades(m.n)}${early ? `; ${m.min_n} needed for a firm one` : ''}${rangeTip}`};
 }
 
-function Kpi({label, metric, fmt, extra}) {
-  const t = metricText(metric, fmt);
-  const range = ci(metric);
-  return <div className={styles.kpi} data-testid="perf-kpi">
+/** The small "early · 9 of 20" mark beside an early figure. */
+export function EarlyChip({early}) {
+  return early ? <span className={`ui-chip ${styles.early}`} data-tone="mute" data-testid="early-chip">early · {early.n} of {early.min}</span> : null;
+}
+
+/** One figure: its label, the value (toned) with its early chip, an optional picture, at most one short line. The notes
+ * sit in the tooltip. */
+function Tile({label, value, valueTone, early, tip, line, children, testId = 'perf-kpi'}) {
+  return <div className={styles.kpi} data-testid={testId} title={tip}>
     <span>{label}</span>
-    <b className={styles.num}>{t.value}</b>
-    <small>{t.note}{range ? ` · 95% ${fmt(range[0])} to ${fmt(range[1])}` : ''}{extra ? ` · ${extra}` : ''}</small>
+    <div className={styles.kpiValue}><b className={styles.num} data-tone={valueTone}>{value}</b><EarlyChip early={early} /></div>
+    {children}
+    {line ? <small>{line}</small> : null}
   </div>;
+}
+
+function Kpi({label, metric, fmt, toneOf, line}) {
+  const t = metricText(metric, fmt);
+  return <Tile label={label} value={t.value} valueTone={toneOf ? toneOf(t.raw) : undefined} early={t.early} tip={t.tip} line={line} />;
+}
+
+/** Win rate as a won / lost bar; the counts in one short line, the 95% range in the tooltip. */
+export function WinRateKpi({metric}) {
+  const t = metricText(metric, v => percentOf(v));
+  const n = Number(metric?.n) || 0, won = isNum(t.raw) ? Math.round(t.raw * n) : null;
+  return <Tile label="Win rate" value={t.value} early={t.early} tip={t.tip} line={won === null ? '' : `${won} won · ${n - won} lost`}>
+    {won === null || !n ? null : <div className={styles.gaugeBar} data-testid="win-bar" role="img" aria-label={`${won} won, ${n - won} lost`}>
+      <span className={styles.gaugeFill} data-tone="up" style={{width: `${(100 * won) / n}%`}} />
+      <span className={styles.gaugeFill} data-tone="down" style={{left: `${(100 * won) / n}%`, width: `${(100 * (n - won)) / n}%`}} />
+    </div>}
+  </Tile>;
 }
 
 /** Net P&L: the partial sum (with its coverage) when some trades have no charges yet (old NetKpi, live 23 Oct). */
 export function NetKpi({metric}) {
-  if (isNum(metric?.value) || !isNum(metric?.partial_value)) return <Kpi label="Net P&L" metric={metric} fmt={v => exactMoney(v, {sign: true})} />;
+  const money = v => exactMoney(v, {sign: true});
+  if (isNum(metric?.value) || !isNum(metric?.partial_value)) return <Kpi label="Net P&L" metric={metric} fmt={money} toneOf={signTone} />;
   const missing = Number(metric.n_missing_costs) || 0, total = (Number(metric.n) || 0) + missing;
-  return <div className={styles.kpi} data-testid="net-pnl-partial" title="Sum of the closed trades whose charges are known; the others are not counted">
-    <span>Net P&amp;L</span>
-    <b className={styles.num}>{exactMoney(metric.partial_value, {sign: true})}</b>
-    <small>{metric.n} of {total} trades with charges · {missing} without charges not counted</small>
-  </div>;
+  return <Tile testId="net-pnl-partial" label="Net P&L" value={money(metric.partial_value)} valueTone={signTone(metric.partial_value)}
+    tip={`Sum of the ${metric.n} closed trades whose charges are known; ${missing} without charges are not counted`}
+    line={`${metric.n} of ${total} with charges`} />;
 }
 
 const EQUITY_PREF = 'mia.pt.v2.equityChart';
@@ -59,16 +96,16 @@ export default function Performance({perf, initialOpen}) {
   return <div data-testid="performance">
     <div className={styles.kpis}>
       <NetKpi metric={f.net_pnl} />
-      <Kpi label="Win rate" metric={f.win_rate} fmt={v => percentOf(v)} />
-      <Kpi label="Expectancy (₹, net)" metric={f.expectancy} fmt={v => exactMoney(v, {sign: true})} />
-      <Kpi label="Expectancy (trade R, gross)" metric={f.expectancy_r} fmt={v => rMult(v)}
-        extra={perf.r_unknown ? `${perf.r_unknown} without a stop` : ''} />
-      <Kpi label="Profit factor" metric={f.profit_factor} fmt={v => Number(v).toFixed(2)} />
-      <div className={styles.kpi} data-testid="perf-kpi"><span>Max drawdown</span><b className={styles.num}>{isNum(mdd.value) ? exactMoney(mdd.value, {sign: true}) : DASH}</b>
-        <small>n={mdd.n ?? 0}</small></div>
-      <div className={styles.kpi} data-testid="perf-kpi"><span>Charges</span><b className={styles.num}>{isNum(f.charges?.value) ? exactMoney(f.charges.value) : DASH}</b>
-        <small>{isNum(f.charges?.drag_pct_of_gross) ? `${f.charges.drag_pct_of_gross}% of gross` : DASH} · n={f.charges?.n ?? 0}</small></div>
-      <div className={styles.kpi} data-testid="perf-kpi"><span>Longest losing streak</span><b className={styles.num}>{isNum(st.longest_loss) ? st.longest_loss : DASH}</b><small>n={st.n ?? 0}</small></div>
+      <WinRateKpi metric={f.win_rate} />
+      <Kpi label="Expectancy (₹, net)" metric={f.expectancy} fmt={v => exactMoney(v, {sign: true})} toneOf={signTone} />
+      <Kpi label="Expectancy (trade R, gross)" metric={f.expectancy_r} fmt={v => rMult(v)} toneOf={signTone}
+        line={perf.r_unknown ? `${perf.r_unknown} without a stop` : ''} />
+      <Kpi label="Profit factor" metric={f.profit_factor} fmt={v => Number(v).toFixed(2)} toneOf={v => (isNum(v) ? signTone(v - 1) : undefined)} />
+      <Tile label="Max drawdown" value={isNum(mdd.value) ? exactMoney(mdd.value, {sign: true}) : DASH}
+        valueTone={isNum(mdd.value) && mdd.value < 0 ? 'down' : undefined} tip={trades(mdd.n)} />
+      <Tile label="Charges" value={isNum(f.charges?.value) ? exactMoney(f.charges.value) : DASH} tip={trades(f.charges?.n)}
+        line={isNum(f.charges?.drag_pct_of_gross) ? `${f.charges.drag_pct_of_gross}% of gross` : ''} />
+      <Tile label="Longest losing streak" value={isNum(st.longest_loss) ? st.longest_loss : DASH} tip={trades(st.n)} />
     </div>
     <h4 className={styles.subHead}>Equity and drawdown <button type="button" className={styles.pill} aria-expanded={open}
       aria-label={`${open ? 'Close' : 'Open'} equity and drawdown chart`} onClick={toggle}>{open ? 'Close chart' : 'Open chart'}</button></h4>
