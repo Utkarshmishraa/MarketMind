@@ -19,7 +19,7 @@ export const FACE_ROWS = 12;
 export const CELL_COLUMNS = Object.freeze(['Rule', 'Grade', 'Timeframe', 'Side', 'Market', 'Trades', 'Win %', 'A trade after costs', 'Over plain buying']);
 
 export function CellTable({rows}) {
-  return <div className={own.tableWrap}><table className={`${own.table} ${own.wide} ${own.stack}`} data-testid="research-cells">
+  return <div className={own.tableWrap}><table className={`${own.table} ${own.wide} ${own.stackTable}`} data-testid="research-cells">
     <thead><tr>{CELL_COLUMNS.map(c => <th key={c} scope="col">{c}</th>)}</tr></thead>
     <tbody>{rows.map(r => <tr key={r.key} data-testid="research-cell" data-grade={r.grade || 'NONE'}>
       <th scope="row" title={r.title} data-label={CELL_COLUMNS[0]}>{r.name}</th>

@@ -69,7 +69,7 @@ export function MyStrategiesTable({list, line}) {
   const drawer = useDrawer();
   const open = (s, face) => drawer.open({id: `my-strategy:${s.id}`, title: face.headline, size: 'wide',
     state: face.grade ? <span className="ui-chip" data-tone={face.grade.tone}>{face.grade.word}</span> : null, body: <StrategyDetail s={s} line={line} />});
-  return <div className={own.tableWrap}><table className={`${own.table} ${own.wide} ${own.stack}`} data-testid="my-strategies-table">
+  return <div className={own.tableWrap}><table className={`${own.table} ${own.wide} ${own.stackTable}`} data-testid="my-strategies-table">
     <thead><tr>{MY_COLUMNS.map(c => <th key={c} scope="col">{c}</th>)}</tr></thead>
     <tbody>{list.map(s => {
       const face = strategyFace(s);

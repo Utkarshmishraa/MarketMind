@@ -8,22 +8,22 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `e9e225c8` | 12 Nov 20:02 IST | deploy/gate of e9e225c8, check passed |
-| broker | `e9e225c8` | 12 Nov 20:02 IST | deploy/gate of e9e225c8, check passed |
+| ai | `d9191406` | 12 Nov 20:41 IST | deploy/gate of d9191406, check passed |
+| broker | `d9191406` | 12 Nov 20:41 IST | deploy/gate of d9191406, check passed |
 | collector | `c70fd0dc` | 12 Nov 15:59 IST | deploy collector c70fd0dc, check passed |
-| ideas | `e9e225c8` | 12 Nov 20:02 IST | deploy/gate of e9e225c8, check passed |
-| jobs | `e9e225c8` | 12 Nov 20:02 IST | deploy/gate of e9e225c8, check passed |
-| market-data | `e9e225c8` | 12 Nov 20:02 IST | deploy/gate of e9e225c8, check passed |
-| trades | `e9e225c8` | 12 Nov 20:02 IST | deploy/gate of e9e225c8, check passed |
-| web | `e9e225c8` | 12 Nov 20:02 IST | deploy/gate of e9e225c8, check passed |
+| ideas | `d9191406` | 12 Nov 20:41 IST | deploy/gate of d9191406, check passed |
+| jobs | `d9191406` | 12 Nov 20:41 IST | deploy/gate of d9191406, check passed |
+| market-data | `d9191406` | 12 Nov 20:41 IST | deploy/gate of d9191406, check passed |
+| trades | `d9191406` | 12 Nov 20:41 IST | deploy/gate of d9191406, check passed |
+| web | `d9191406` | 12 Nov 20:41 IST | deploy/gate of d9191406, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 12 Nov 20:41 IST · `d9191406` · deployed, check passed · T-3401, T-3402, T-3403, T-3404
 - 12 Nov 20:02 IST · `e9e225c8` · deployed, check passed · T-3395, T-3396
 - 12 Nov 19:29 IST · `772681de` · hotfix: broker, check passed · T-3391
 - 12 Nov 19:06 IST · `67c27aee` · deployed, check passed · T-2273, T-2784, T-3065, T-3071, T-3084, T-3166, T-3178, T-3390, T-3393
 - 12 Nov 16:54 IST · `3d62a370` · hotfix: web, check passed · T-3387
-- 12 Nov 16:48 IST · `fc74db7b` · deployed (trades), check passed · trades at fc74db7b; no ticket names this commit
 <!-- status:live:end -->
 
 **Open P0/P1 tickets** (64):

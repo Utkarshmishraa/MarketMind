@@ -25,7 +25,7 @@ const openFamily = (drawer, row, view) => drawer.open({id: `family:${row.key}`, 
 /** The table; a family's name opens its detail. In a narrow card each row stacks as label and value. */
 export function FamiliesTable({rows, view}) {
   const drawer = useDrawer();
-  return <div className={own.tableWrap}><table className={`${own.table} ${own.wide} ${own.stack}`} data-testid="families-table">
+  return <div className={own.tableWrap}><table className={`${own.table} ${own.wide} ${own.stackTable}`} data-testid="families-table">
     <thead><tr>{FAMILY_COLUMNS.map(c => <th key={c} scope="col">{c}</th>)}</tr></thead>
     <tbody>{rows.map(r => <tr key={r.key} data-testid="family-row" data-family-key={r.key} data-grade={r.grade || 'NONE'}>
       <th scope="row" data-label={FAMILY_COLUMNS[0]}><button type="button" className={own.open} data-testid="backtest-family-row" aria-haspopup="dialog" onClick={() => openFamily(drawer, r, view)}>{r.name}</button></th>

@@ -60,7 +60,7 @@ const aliveChip = live => <Chip tone={live ? 'act' : 'dec'}>{live ? 'Live on ale
 export function NamedTable({cards}) {
   const drawer = useDrawer();
   const rows = [...cards].sort((a, b) => Number(Boolean(b.live)) - Number(Boolean(a.live)));
-  return <div className={table.tableWrap}><table className={`${table.table} ${table.wide} ${table.stack}`} data-testid="named-table">
+  return <div className={table.tableWrap}><table className={`${table.table} ${table.wide} ${table.stackTable}`} data-testid="named-table">
     <thead><tr>{NAMED_COLUMNS.map(c => <th key={c} scope="col">{c}</th>)}</tr></thead>
     <tbody>{rows.map(card => <tr key={card.id} data-testid="named-row" data-setup={card.id} data-live={card.live ? 'yes' : 'no'}>
       <th scope="row" data-label={NAMED_COLUMNS[0]}><button type="button" className={table.open} data-testid="named-open" aria-haspopup="dialog"
