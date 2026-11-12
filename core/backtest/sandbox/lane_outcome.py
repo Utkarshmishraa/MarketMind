@@ -95,6 +95,64 @@ def recorded_exit_variant(time_exit: dict | None, session: date, params: dict | 
     return "plan" if session < EXIT_CLOSE_SINCE else lane_exit_variant(params)
 
 
+HOLD_PENDING = "HOLD_PENDING"   # T-3361: an overnight hold whose later sessions have no recorded bars yet
+
+
+def hold_plan(time_exit: dict | None, family: str | None, session: date, strategies=None) -> dict | None:
+    """T-3361: {hold, until, basis} of an alert whose My strategy holds overnight, None for a same-day alert. From what
+    the alert recorded (audit.hold_exit, since 13 Nov 2026); an older row that recorded only the hold-plan rule takes
+    its setup's current plan (my_strategies, said in ``basis``); none found: ``until`` None (not scored)."""
+    from ideas.ideas.option_lane.audit import HOLD_PLAN_RULE, NEXT_OPEN, SESSIONS
+    te = time_exit if isinstance(time_exit, dict) else {}
+    if te.get("rule") != HOLD_PLAN_RULE:
+        return None
+    if te.get("until") and te.get("hold") in (NEXT_OPEN, SESSIONS):
+        return {"hold": te["hold"], "until": date.fromisoformat(str(te["until"])), "basis": "the plan the alert recorded"}
+    try:
+        from ideas.ideas import my_strategies
+        mine = strategies if strategies is not None else my_strategies.load().strategies
+        s = next((s for s in mine if s.family == family and s.holds_overnight), None)
+    except Exception:  # noqa: BLE001 - no plan readable: the hold is not scored, said on the row
+        s = None
+    if s is None:
+        return {"hold": None, "until": None, "basis": "the hold plan was not recorded and the setup has none now"}
+    return {"hold": NEXT_OPEN if s.holds_to_next_open else SESSIONS, "until": s.exit_session(session),
+            "basis": "the setup's current hold plan (the alert recorded none)"}
+
+
+def hold_span(data_dir: Path, contract: str, session: date, plan: dict, bars_of=None) -> dict:
+    """T-3361: the bars and end of a whole overnight hold: {bars, exit_at} or {pending: reason}. The entry session's
+    bars, every later session's up to ``plan['until']``: a NEXT_OPEN hold ends at the open of the next session's first
+    bar (lifecycle.plan_exit: the open, gap and all), a SESSIONS hold at the plan exit of its last session (else that
+    session's close). A session with no recorded bar of the contract is pending, never judged on fewer days.
+    ``bars_of(day)`` -> the contract's 1-minute candles of that day (default: RecordedBars of the replay data)."""
+    from types import SimpleNamespace
+    import shared.session
+    from ideas.ideas.option_lane.audit import NEXT_OPEN
+    if bars_of is None:
+        from backtest.sandbox.ports import RecordedBars
+
+        def bars_of(day):
+            return session_bars(RecordedBars(Path(data_dir), day), contract, day)
+    until = plan.get("until")
+    if until is None:
+        return {"pending": plan.get("basis") or "no hold plan"}
+    held, day = list(bars_of(session)), session
+    while day < until:
+        day = shared.session.next_session(day)
+        got = sorted(bars_of(day), key=lambda b: b.open_time)
+        if not got:
+            return {"pending": f"held until {until.isoformat()}: no recorded bar of {contract} on {day.isoformat()} yet"}
+        if plan["hold"] == NEXT_OPEN:
+            first = got[0]
+            held.append(SimpleNamespace(open_time=first.open_time, open=first.open, high=first.open, low=first.open,
+                                        close=first.open))
+            return {"bars": held, "exit_at": first.open_time + timedelta(minutes=1)}
+        held += got
+    plan_at, close_at = session_exits(until)
+    return {"bars": held, "exit_at": plan_at or close_at}
+
+
 def session_bars(bars, contract: str, session: date) -> list:
     """The contract's 1-minute candles of ``session`` only (IST date), from a RecordedBars."""
     return [c for c in bars.minute(contract) if c.open_time.astimezone(IST).date() == session]
