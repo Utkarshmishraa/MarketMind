@@ -53,6 +53,12 @@ MAX_PER_CALL = 200                  # the engine's per-request limit
 # T-3195: stocks new on the morning scan held on leases at once, out of the engine's leases.max_contracts (400). The evening
 # list holds what the scan held the night before, so this is the day's changes, a few names. UNCALIBRATED, a load control.
 STOCK_LEASE_MAX = 100
+# T-2892 (live 12 Nov: 88 of 90 option history reads in session were contracts no lease held): a contract read by a
+# reader outside the fast pass's targets (the signal router's premium, the option lane's open-alert cap, an idea's bar
+# view, the watch chart) is leased on its read (tier P, lowest: a position's D or an idea's C lease evicts it), renewed by
+# its next read at most every READ_RENEW_S, at most READ_LEASE_MAX at once. UNCALIBRATED, load controls.
+READ_LEASE_MAX = 60
+READ_RENEW_S = 60.0
 STOCK_SETTLED = ("UNIVERSE", "BAD_SYMBOL")   # the engine's refusals a retry cannot change today (UNIVERSE: already streamed)
 OPTION_EXCHANGES = ("NFO", "BFO")
 WAITING = ("PENDING", "APPROACHING", "WATCH")
@@ -140,7 +146,8 @@ class StreamLeases:
         self._logged_at = -1e18
         self.counters = {"renewals": 0, "leased": 0, "refused": 0, "failed": 0, "last_tokens": 0,
                          "pick_leased": 0, "pick_refused": 0, "pick_over_max": 0, "pick_displaced": 0,
-                         "stock_leased": 0, "stock_refused": 0, "stock_on_stream": 0, "stock_over_max": 0}
+                         "stock_leased": 0, "stock_refused": 0, "stock_on_stream": 0, "stock_over_max": 0,
+                         "read_leased": 0, "read_refused": 0, "read_over_max": 0}
         self.last_refused: dict[str, str] = {}
         self._picked: dict[int, float] = {}          # T-2430: pick token -> when its lease was last posted
         self._last_pick: dict[int, float] = {}       # T-2892: pick token -> when a pass last picked it
@@ -148,6 +155,8 @@ class StreamLeases:
         self._stock_day = None                       # T-3195: the session the two sets below are about
         self._stock_settled: set[int] = set()        # the engine will not lease these today (already on the stream)
         self.stock_tokens: set[int] = set()          # held after the last answer: read with leased=true
+        self._held: set[int] = set()                 # T-2892: the D / C contracts the last renewal held
+        self._read: dict[int, float] = {}            # T-2892: read-leased token -> when its lease was last posted
 
     def base(self) -> str:
         if self._base:
@@ -193,6 +202,7 @@ class StreamLeases:
         self.counters["failed"] += out["failed"]
         self.counters["last_tokens"] = sum(len(v) for v in targets.values())
         self.last_refused = dict(list(out["refused"].items())[:20])
+        self._held = {t for tier in ("D", "C") for t in (targets.get(tier) or {}) if str(t) not in out["refused"]}
         if out["refused"]:
             self._warn("stream_lease_refused count=%d reasons=%s", len(out["refused"]),
                        ",".join(sorted(set(out["refused"].values()))))
@@ -268,3 +278,32 @@ class StreamLeases:
             self._warn("stream_pick_lease_refused count=%d reasons=%s", len(out["refused"]),
                        ",".join(sorted(set(out["refused"].values()))))
         return out
+
+    async def lease_read(self, client, token: int, symbol: str) -> bool:
+        """T-2892: lease (tier P, LEASE_TTL_S) an option contract a reader is about to read when no D / C renewal or pick
+        holds it, so its next reads come from the stream instead of Kite history. One POST per contract per READ_RENEW_S,
+        at most READ_LEASE_MAX held at once. True when the engine accepted it just now (the reader asks the engine again
+        at once). Never raises; a contract not leased keeps reading history (labelled history_fallback)."""
+        now = self._clock()
+        self._read = {t: at for t, at in self._read.items() if now - at < LEASE_TTL_S}
+        symbol = str(symbol or "").upper()
+        if client is None or token in self._held or token in self._picked or not _SYMBOL.match(symbol):
+            return False
+        at = self._read.get(token)
+        if at is not None and now - at < READ_RENEW_S:
+            return False
+        if at is None and len(self._read) >= READ_LEASE_MAX:
+            self.counters["read_over_max"] += 1
+            return False
+        self._read[token] = now                  # held before the POST: concurrent reads of it do not post again
+        out = {"leased": 0, "refused": {}, "failed": 0}
+        await self._post(client, "P", {token: symbol}, LEASE_TTL_S, out)
+        if out["failed"]:
+            self._read.pop(token, None)
+            return False
+        if out["refused"]:
+            self.counters["read_refused"] += 1
+            self._warn("stream_read_lease_refused reasons=%s", ",".join(sorted(set(out["refused"].values()))))
+            return False
+        self.counters["read_leased"] += 1
+        return True
