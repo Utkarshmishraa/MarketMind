@@ -26,18 +26,18 @@ history. MIA's **Development** page reads this file.
 
 **IN REVIEW audit 13 Oct 2026:** 8 evidence-complete tickets moved to `docs/board-archive/2026-10.md`; 51 remain open for documented partial scope, required live/session checks, incomplete acceptance tests, or owner/reviewer decisions. Evidence and dispositions: `docs/reviews/2026-10/review-closure-2026-10-13.md`.
 <!-- status:start -->
-**Status at a glance** — generated 12 Nov 2026 23:55 IST (after `a73f92099`) by `python scripts/tasks.py`; do not edit by hand.
+**Status at a glance** — generated 13 Nov 2026 00:03 IST (after `3958ea5d5`) by `python scripts/tasks.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
-| Claude | 18 | 96 |  | 102 | 2061 |
+| Claude | 18 | 97 |  | 101 | 2061 |
 | Codex |  |  |  |  | 395 |
 | User |  |  |  |  | 11 |
-| **All (2693)** | **18** | **96** | **0** | **102** | **2467** |
+| **All (2693)** | **18** | **97** | **0** | **101** | **2467** |
 
 **In Progress:** T-1023 (Claude), T-3004 (Claude), T-3094 (Claude), T-3190 (Claude), T-3193 (Claude), T-3202 (Claude), T-3205 (Claude), T-3206 (Claude), T-3212 (Claude), T-3299 (Claude), T-3353 (Claude), T-3411 (Claude), T-3412 (Claude), T-3418 (Claude), T-3421 (Claude), T-3422 (Claude), T-3426 (Claude), T-3427 (Claude)
 
-**In Review:** T-996 (Claude), T-1342 (Claude), T-1350 (Claude), T-2053 (Claude), T-2080 (Claude), T-2155 (Claude), T-2273 (Claude), T-2646 (Claude), T-2756 (Claude), T-2758 (Claude), T-2799 (Claude), T-2802 (Claude), T-2806 (Claude), T-2807 (Claude), T-2811 (Claude), T-2815 (Claude), T-2856 (Claude), T-2861 (Claude), T-2891 (Claude), T-2972 (Claude), T-2978 (Claude), T-2987 (Claude), T-3000 (Claude), T-3026 (Claude), T-3028 (Claude), T-3065 (Claude), T-3067 (Claude), T-3071 (Claude), T-3084 (Claude), T-3085 (Claude), T-3086 (Claude), T-3088 (Claude), T-3101 (Claude), T-3103 (Claude), T-3112 (Claude), T-3113 (Claude), T-3114 (Claude), T-3129 (Claude), T-3132 (Claude), T-3143 (Claude), T-3166 (Claude), T-3174 (Claude), T-3178 (Claude), T-3182 (Claude), T-3188 (Claude), T-3192 (Claude), T-3204 (Claude), T-3218 (Claude), T-3244 (Claude), T-3248 (Claude), T-3249 (Claude), T-3252 (Claude), T-3280 (Claude), T-3289 (Claude), T-3294 (Claude), T-3300 (Claude), T-3304 (Claude), T-3315 (Claude), T-3318 (Claude), T-3321 (Claude), T-3322 (Claude), T-3324 (Claude), T-3327 (Claude), T-3328 (Claude), T-3329 (Claude), T-3330 (Claude), T-3333 (Claude), T-3336 (Claude), T-3337 (Claude), T-3339 (Claude), T-3342 (Claude), T-3347 (Claude), T-3348 (Claude), T-3357 (Claude), T-3384 (Claude), T-3390 (Claude), T-3391 (Claude), T-3393 (Claude), T-3395 (Claude), T-3396 (Claude), T-3397 (Claude), T-3398 (Claude), T-3401 (Claude), T-3402 (Claude), T-3403 (Claude), T-3404 (Claude), T-3407 (Claude), T-3408 (Claude), T-3409 (Claude), T-3410 (Claude), T-3414 (Claude), T-3417 (Claude), T-3419 (Claude), T-3420 (Claude), T-2347 (Claude), T-1549 (Claude)
+**In Review:** T-996 (Claude), T-1342 (Claude), T-1350 (Claude), T-2053 (Claude), T-2080 (Claude), T-2155 (Claude), T-2273 (Claude), T-2646 (Claude), T-2756 (Claude), T-2758 (Claude), T-2799 (Claude), T-2802 (Claude), T-2806 (Claude), T-2807 (Claude), T-2811 (Claude), T-2815 (Claude), T-2856 (Claude), T-2861 (Claude), T-2891 (Claude), T-2972 (Claude), T-2978 (Claude), T-2987 (Claude), T-3000 (Claude), T-3026 (Claude), T-3028 (Claude), T-3065 (Claude), T-3067 (Claude), T-3071 (Claude), T-3084 (Claude), T-3085 (Claude), T-3086 (Claude), T-3088 (Claude), T-3101 (Claude), T-3103 (Claude), T-3112 (Claude), T-3113 (Claude), T-3114 (Claude), T-3129 (Claude), T-3132 (Claude), T-3143 (Claude), T-3166 (Claude), T-3174 (Claude), T-3178 (Claude), T-3182 (Claude), T-3188 (Claude), T-3192 (Claude), T-3204 (Claude), T-3218 (Claude), T-3244 (Claude), T-3248 (Claude), T-3249 (Claude), T-3252 (Claude), T-3280 (Claude), T-3289 (Claude), T-3294 (Claude), T-3300 (Claude), T-3304 (Claude), T-3315 (Claude), T-3318 (Claude), T-3321 (Claude), T-3322 (Claude), T-3324 (Claude), T-3327 (Claude), T-3328 (Claude), T-3329 (Claude), T-3330 (Claude), T-3333 (Claude), T-3336 (Claude), T-3337 (Claude), T-3339 (Claude), T-3342 (Claude), T-3347 (Claude), T-3348 (Claude), T-3357 (Claude), T-3363 (Claude), T-3384 (Claude), T-3390 (Claude), T-3391 (Claude), T-3393 (Claude), T-3395 (Claude), T-3396 (Claude), T-3397 (Claude), T-3398 (Claude), T-3401 (Claude), T-3402 (Claude), T-3403 (Claude), T-3404 (Claude), T-3407 (Claude), T-3408 (Claude), T-3409 (Claude), T-3410 (Claude), T-3414 (Claude), T-3417 (Claude), T-3419 (Claude), T-3420 (Claude), T-2347 (Claude), T-1549 (Claude)
 
 **Blocked:** none
 <!-- status:end -->
@@ -1960,7 +1960,7 @@ history. MIA's **Development** page reads this file.
 | T-3360 | P1 Afternoon entries lose (from 12:00: 38 alerts -28k; before: +47k); pre-register a midday cut-off for new same-day entries | Claude | TODO | Board review 12 Nov (options-trader): local-data/reviews/2026-11-12-board-review/options-trader.md |
 | T-3361 | P1 Multi-session and next-open holds are scored on the alert day only: score over the full hold with overnight gap, theta and IV | Claude | TODO | Board review 12 Nov (options-trader): local-data/reviews/2026-11-12-board-review/options-trader.md |
 | T-3362 | P1 Fire-time checks on every lane alert: ban list, results dates, IV/theta context, puts against an up market; risk in rupees on each alert; same-minute alerts take one cap slot | Claude | TODO | Board review 12 Nov (options-trader): local-data/reviews/2026-11-12-board-review/options-trader.md |
-| T-3363 | P1 Research try count reads only combinations_tried: 8.2M (T-3121), T-3146, 132k (T-3154) searches and the 24 My strategy rows count 0; Proven bar too low (t 4.3 vs ~6) | Claude | TODO | Board review 12 Nov (quant-backtest): local-data/reviews/2026-11-12-board-review/quant-backtest.md |
+| T-3363 | P1 Research try count reads only combinations_tried: 8.2M (T-3121), T-3146, 132k (T-3154) searches and the 24 My strategy rows count 0; Proven bar too low (t 4.3 vs ~6) | Claude | IN REVIEW; ea0f88926 merged: one_try_count (11,935,967 committed tries), Holm t-bar 4.07 -> 5.76, BH over all 1,135 lines; ORB_GROWW_NIFTY REVERSAL\|60 SMALL EDGE -> NO EDGE at the next research night; T-3364 left | Board review 12 Nov (quant-backtest): local-data/reviews/2026-11-12-board-review/quant-backtest.md |
 | T-3364 | P1 One SMALL EDGE definition: library grade, Backtest page family_grade (no haircut, no luck test, first-line side) and the paper priority list (30 trades/5 sessions, no t-test, always rings) disagree | Claude | TODO | Board review 12 Nov (quant-backtest): local-data/reviews/2026-11-12-board-review/quant-backtest.md |
 | T-3365 | P1 Modelled-premium haircut Rs 180 pooled over 6 weeks of one rising market; per-family bias (STAGED_BREAKOUT Rs 251, stocks flip sign) before modelled backtests count toward Proven (extends T-3017) | Claude | TODO | Board review 12 Nov (quant-backtest): local-data/reviews/2026-11-12-board-review/quant-backtest.md |
 | T-3366 | P2 Holdout hygiene: a spent holdout reads unspent if its pre-registration is edited; no approval check in the spend path; window already read 10 times | Claude | TODO | Board review 12 Nov (quant-backtest): local-data/reviews/2026-11-12-board-review/quant-backtest.md |
@@ -4791,7 +4791,7 @@ Generated from the task database by `python scripts/tasks.py`; do not edit by ha
 | T-3360 | 2026-11-12 |  |  |  |
 | T-3361 | 2026-11-12 |  |  |  |
 | T-3362 | 2026-11-12 |  |  |  |
-| T-3363 | 2026-11-12 |  |  |  |
+| T-3363 | 2026-11-12 |  | 2026-11-13 |  |
 | T-3364 | 2026-11-12 |  |  |  |
 | T-3365 | 2026-11-12 |  |  |  |
 | T-3366 | 2026-11-12 |  |  |  |
