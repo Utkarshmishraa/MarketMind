@@ -21,7 +21,7 @@
 
 - 12 Nov 20:45 IST · `c430a502` · hotfix: web, check passed · T-3404
 - 12 Nov 20:41 IST · `d9191406` · deployed, check passed · T-3401
-- 12 Nov 20:02 IST · `e9e225c8` · deployed, check passed · T-3395, T-3396
+- 12 Nov 20:02 IST · `e9e225c8` · deployed, check passed · T-3395, T-3396, T-3397
 - 12 Nov 19:29 IST · `772681de` · hotfix: broker, check passed · T-3391
 - 12 Nov 19:06 IST · `67c27aee` · deployed, check passed · T-2273, T-2784, T-3065, T-3071, T-3084, T-3166, T-3178, T-3390, T-3393
 <!-- status:live:end -->
