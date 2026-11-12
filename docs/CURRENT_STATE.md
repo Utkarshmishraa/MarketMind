@@ -8,25 +8,25 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `c70fd0dc` | 12 Nov 15:57 IST | deploy/gate of c70fd0dc, check passed |
-| broker | `c70fd0dc` | 12 Nov 15:57 IST | deploy/gate of c70fd0dc, check passed |
+| ai | `67c27aee` | 12 Nov 19:06 IST | deploy/gate of 67c27aee, check passed |
+| broker | `67c27aee` | 12 Nov 19:06 IST | deploy/gate of 67c27aee, check passed |
 | collector | `c70fd0dc` | 12 Nov 15:59 IST | deploy collector c70fd0dc, check passed |
-| ideas | `c70fd0dc` | 12 Nov 15:57 IST | deploy/gate of c70fd0dc, check passed |
-| jobs | `c70fd0dc` | 12 Nov 15:57 IST | deploy/gate of c70fd0dc, check passed |
-| market-data | `c70fd0dc` | 12 Nov 15:57 IST | deploy/gate of c70fd0dc, check passed |
-| trades | `fc74db7b` | 12 Nov 16:48 IST | deploy/gate of fc74db7b, check passed |
-| web | `3d62a370` | 12 Nov 16:54 IST | hotfix of 3d62a370, check passed |
+| ideas | `67c27aee` | 12 Nov 19:06 IST | deploy/gate of 67c27aee, check passed |
+| jobs | `67c27aee` | 12 Nov 19:06 IST | deploy/gate of 67c27aee, check passed |
+| market-data | `67c27aee` | 12 Nov 19:06 IST | deploy/gate of 67c27aee, check passed |
+| trades | `67c27aee` | 12 Nov 19:06 IST | deploy/gate of 67c27aee, check passed |
+| web | `67c27aee` | 12 Nov 19:06 IST | deploy/gate of 67c27aee, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 12 Nov 19:06 IST · `67c27aee` · deployed, check passed · T-2273, T-2784, T-3065, T-3071, T-3084, T-3166, T-3178, T-3390, T-3391, T-3393
 - 12 Nov 16:54 IST · `3d62a370` · hotfix: web, check passed · T-3387
 - 12 Nov 16:48 IST · `fc74db7b` · deployed (trades), check passed · trades at fc74db7b; no ticket names this commit
 - 12 Nov 16:47 IST · `fc74db7b` · deployed (web), check passed · web at fc74db7b; no ticket names this commit
 - 12 Nov 16:45 IST · `c70fd0dc` · rolled back to c70fd0dc after fc74db7b · trades at c70fd0dc; no ticket names this commit
-- 12 Nov 16:41 IST · `fc74db7b` · not deployed: the deploy stopped · trades at fc74db7b; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (55):
+**Open P0/P1 tickets** (56):
 
 - T-3094 P0 (in progress): Deep review of the idea-to-notification system: every limit with source and evidence, past patches, root caus…
 - T-3114 P0 (in review): Notification review fixes before a session: a late idea silent after its window's notice, 'Ready' shown on an…
@@ -37,6 +37,7 @@
 - T-3357 P0 (in review): Room today worst case / open risk / day net go unknown when a futures or equity leg is open (daily_budget.leg…
 - T-3372 P0 (todo): 7 Dec 2026 session rules: 4 UNVALIDATED rows (close time, F&O close method, two windows); read the NSE implem…
 - T-3373 P0 (todo): 2027 NSE holiday list needed before mid-Dec, else every day reads unknown from 1 Jan and alerts stop (T-766)
+- T-3395 P0 (in review): D-013: no alert blocked for backtest reasons; verdict shown as a chip (owner 12 Nov)
 - T-2642 P1 (todo): Wed 4 Nov night: MarketMind complete system refinement mandate (owner 1 Nov) - findings to work
 - T-2646 P1 (todo): Mandate W4: two-layer backtest - Layer A underlying edge (direction, MAE/MFE, hit by horizon, target-before-s…
 - T-2755 P1 (todo): Wire approved research-loop candidates into live cards (effective_config in the card builder), owner go-ahead…
@@ -52,8 +53,7 @@
 - T-3202 P1 (in progress): Machine health guard: one heavy job at a time, memory and heat watched, jobs wait when the PC is short
 - T-3204 P1 (in review): Hold sector membership and per-stock futures OI, for the pullback read and alerts
 - T-3205 P1 (in progress): Alerts adjust by market type: up, down, sideways
-- T-3212 P1 (in progress): One pre-registered holdout: 15:15 close entry, and volume 3x plus day and week up plus daily EMA 20 pullback
-- … and 30 more (Development page)
+- … and 31 more (Development page)
 
 **Waits on the owner** (1; the Development page's Needs you rule):
 
