@@ -12,7 +12,7 @@ from datetime import datetime
 
 import pytest
 
-from trades import hedges, view_parts
+from trades import hedges, personal_levels, view_parts
 from trades.personal_trades import IST, PersonalConfig, PersonalTracker
 from trades.storage import TradeRepository
 
@@ -133,6 +133,7 @@ def test_a_put_protecting_a_held_future_raises_no_stop_event(tracker):
                anchor_entry=25900.0, ltp=26100.0, levels=None, events_seen=[])
     with tracker.repo.connect() as conn:
         tracker._save(conn, fut, at("10:00"))
+    assert isinstance(tracker, personal_levels.LevelsMixin)   # the stop checks live in trades.personal_levels
     assert _check(tracker, 380.0, "10:30") == []          # through its premium stop 400: no STOP_HIT (the pair holds)
     assert _check(tracker, 360.0, "10:31") == []
 
