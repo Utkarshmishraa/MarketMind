@@ -52,3 +52,15 @@ def test_the_trades_view_results_part_carries_the_performance_figures_and_the_eq
     assert perf["streaks"]["longest_loss"] == 1 and perf["r_unknown"] == 1
     assert [(d["date"], d["net"], d["cumulative"]) for d in perf["days"]] == [
         ("2026-11-02", 1000.0, 1000.0), ("2026-11-03", -1500.0, -500.0), ("2026-11-04", 700.0, 200.0)]
+
+
+def test_an_early_figure_is_sent_beside_its_low_sample_flag():
+    """Owner 12 Nov 2026: below 20 trades the page shows the figure with an "early" mark, so the service sends it as
+    `provisional_value` and keeps the LOW_SAMPLE flag (and `value` null). Fails on the old code: no provisional value."""
+    o = analytics.overview(analytics.normalise([_leg("a", 1000.0, 2, 1.0), _leg("b", -1500.0, 3, -1.2), _leg("c", 700.0, 4)]))
+    for key, early in (("expectancy", 66.67), ("profit_factor", 1.13), ("expectancy_r", -0.1)):
+        assert o[key]["reason"] == "LOW_SAMPLE" and o[key]["value"] is None and o[key]["min_n"] == 20, key
+        assert o[key]["provisional_value"] == early, key
+    no_loss = analytics.overview(analytics.normalise([_leg("a", 1000.0, 2)]))
+    assert no_loss["profit_factor"]["provisional_value"] is None, "no loss yet: no profit factor, early or not"
+    assert no_loss["expectancy_r"]["provisional_value"] is None, "no recorded stop: no trade R"

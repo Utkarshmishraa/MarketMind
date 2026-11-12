@@ -6,7 +6,9 @@ and streaks are back (the results part's Performance figures and the equity and 
 Pure functions over normalised closed-trade rows (the Tracker's `_closed_view` shape: gross_pnl, net_pnl, costs,
 r_multiple, entry_at, exit_at, lots, underlying, option_type, product, expiry, hold_minutes ...). Definitions follow
 docs/designs/T-353-personal-analytics.md §3-4. Rules:
-  * every metric carries its `n`; below its minimum sample the value is null with reason LOW_SAMPLE and `min_n`;
+  * every metric carries its `n`; below its minimum sample the value is null with reason LOW_SAMPLE and `min_n`
+    (owner 12 Nov 2026: the Trades figures also carry the early figure as `provisional_value`, shown with an
+    "early" mark; the LOW_SAMPLE flag stays);
   * unknown stays unknown (null), never 0; nothing is imputed (R needs a recorded stop);
   * analytics describe the past: they approve nothing, raise no alert and train no model;
   * no broker call, no network, no randomness without a fixed seed.
@@ -154,14 +156,17 @@ def overview(trades: list[dict]) -> dict:
         out["profit_factor"] = ({"value": _r2(sum(wins) / abs(sum(losses))), "n": decided} if losses
                                 else {"value": None, "n": decided, "reason": "NO_LOSSES"})
     else:
-        out["profit_factor"] = low(decided, m["headline"])
+        out["profit_factor"] = low(decided, m["headline"],
+                                   provisional_value=_r2(sum(wins) / abs(sum(losses))) if losses else None)
     out["expectancy"] = ({"value": _r2(statistics.fmean(pnl)), "ci95": bootstrap_ci(pnl), "n": len(pnl)}
-                         if len(pnl) >= m["headline"] else low(len(pnl), m["headline"]))
+                         if len(pnl) >= m["headline"]
+                         else low(len(pnl), m["headline"], provisional_value=_r2(statistics.fmean(pnl)) if pnl else None))
     rs = [t["r"] for t in trades if t["r"] is not None]
     r_unknown = len(trades) - len(rs)
     out["expectancy_r"] = ({"value": _r2(statistics.fmean(rs)), "ci95": bootstrap_ci(rs), "n": len(rs),
                             "r_unknown": r_unknown} if len(rs) >= m["headline"]
-                           else low(len(rs), m["headline"], r_unknown=r_unknown))
+                           else low(len(rs), m["headline"], r_unknown=r_unknown,
+                                    provisional_value=_r2(statistics.fmean(rs)) if rs else None))
     return out
 
 
