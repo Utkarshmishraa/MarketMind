@@ -36,7 +36,7 @@
 /* T-3401 (owner 12 Nov 2026: a card's words ran outside the card): a left-menu row never grows wider than the menu; its
    long words and state lines wrap inside the card (a state line elsewhere stays one line with "…"). */
 .ui-side-item { min-width: 0; max-width: 100%; overflow-wrap: break-word; }
-.ui-side .ui-state { white-space: normal; overflow-wrap: anywhere; }
+.ui-side .ui-state { white-space: normal; overflow-wrap: break-word; }
 /* T-3401 (owner 12 Nov 2026: picking a card low in the list made him scroll back up to its details), was T-2419: beside a
    left menu, THE side menu pane (.ui-side-scroll: PageLayout's list column, the Charts symbol rail) scrolls on its own and
    the detail column (.ui-main) stays fixed in view, scrolling on its own when taller. Both are at most the page scroller's

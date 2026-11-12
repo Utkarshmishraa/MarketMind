@@ -16,7 +16,7 @@ describe('T-3086 disk file against its data', () => {
     expect(file.why).toMatch(/74\.2 GB on the drive for 57\.0 GB of data/);
     expect(compact).toMatchObject({id: 'compact', value: 'Never', level: 'check', tone: 'act',
       facts: ['every 7 days']});
-    expect(compact.why).toMatch(/Refused: 8 container\(s\) still run/);
+    expect(compact.why).toMatch(/Refused: 8 containers still run/);
   });
 
   it('a compact that succeeded shows its IST time; unmeasured sizes are a dash, never 0', () => {

@@ -63,7 +63,7 @@ function levelsLine(oi, spot) {
   if (isNum(oi?.max_pain)) parts.push(`max pain ${numberText(oi.max_pain)}`);
   if (!parts.length) return 'The option positions are not read yet.';
   const text = parts.join(', ');
-  return `${text[0].toUpperCase()}${text.slice(1)}. Crowded strikes, not proven floors or ceilings.`;
+  return `${text[0].toUpperCase()}${text.slice(1)}. Crowded strikes, not proven price barriers.`;
 }
 
 /** The buying sentence: the expiry, the expected move by then and the volatility (arithmetic, no verdict). */

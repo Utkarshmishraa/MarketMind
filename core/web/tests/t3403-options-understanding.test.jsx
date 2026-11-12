@@ -26,7 +26,7 @@ const decision = (direction, score, votes) => ({data: {...F.DECISION, direction,
 const blank = () => ({LONG_BUILDUP: [], SHORT_BUILDUP: [], SHORT_COVERING: [], LONG_UNWINDING: [], UNCLASSIFIED: []});
 const near = (ce = {}, pe = {}) => nearPriceLead({strikes: 5, lines: [], counts: {ce: {...blank(), ...ce}, pe: {...blank(), ...pe}}});
 const EXPIRY = {known: true, isExpiryDay: false, sessionsLeft: 5, todayOpen: true, label: 'Tue 13 Oct'};
-const LEVELS = 'Most calls open at 25,200 (190 pts up), most puts at 24,900 (110 pts down), max pain 24,950. Crowded strikes, not proven floors or ceilings.';
+const LEVELS = 'Most calls open at 25,200 (190 pts up), most puts at 24,900 (110 pts down), max pain 24,950. Crowded strikes, not proven price barriers.';
 const BUYING = 'Expires in 4 sessions · Tue 13 Oct. Expected move ±215.4 pts by expiry (volatility 10.0%): a call and a put bought at 25,000 together gain at expiry only beyond that.';
 const lineOf = (out, id) => out.lines.find(l => l.id === id)?.text;
 
@@ -69,7 +69,7 @@ describe('T-3403 What to check now: four plain lines from the served facts', () 
     const out = checkNow({...base, near: near({}, {LONG_BUILDUP: [25000]}), spot: null});
     expect(out.lean).toBe('down');
     expect(lineOf(out, 'lean')).toBe('NIFTY leans down near the price; the direction score is not read yet.');
-    expect(lineOf(out, 'levels')).toBe('Most calls open at 25,200, most puts at 24,900, max pain 24,950. Crowded strikes, not proven floors or ceilings.');
+    expect(lineOf(out, 'levels')).toBe('Most calls open at 25,200, most puts at 24,900, max pain 24,950. Crowded strikes, not proven price barriers.');
     const none = checkNow({name: 'NIFTY'});
     expect(none.lean).toBeNull();
     expect(lineOf(none, 'levels')).toBe('The option positions are not read yet.');

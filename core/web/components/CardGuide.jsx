@@ -17,7 +17,7 @@ const PAGE = {
   "/chart":["The chart with your levels: price, to stop, to Target 1, range, volume, options lines.", "Candles and quotes from market data, with read-only trade levels and saved ideas."],
   "/news":["Stories that touch you: your trades and holdings, today’s ideas, market-wide. Context, not causes.", "News feeds recorded by the broker service, matched to your stocks."],
   "/system":["What to fix before you trade: health, jobs, storage, Kite and accounts, settings.", "Read-only service, job and host records; a connected service can still lack data."],
-  "/backtesting":["What wins now, your setups, each idea type and research rule after costs; Test reruns a day or a setup.", "Recorded backtest results; a pass is not proof of future returns."],
+  "/backtesting":["What wins now, your setups, idea types and rules after costs; Test reruns a day or a setup.", "Recorded backtest results; a pass is not proof of future returns."],
   "/paper-ledger":["Paper trades now and past paper ideas, after costs. Separate from your trades; no orders.", "Stored paper records and their recorded prices, from the ideas service."],
   "/development":["Recorded MarketMind work: requirements, owners and review status.", "The project board on this machine, read-only."],
 };
