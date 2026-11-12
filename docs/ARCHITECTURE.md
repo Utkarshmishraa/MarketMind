@@ -302,6 +302,9 @@ Import exception deleted 12 Nov (T-3004): the batch result file contract moved t
 the paper ledger no longer imports the jobs package. Eleven ideas -> backtest/jobs exceptions remain (gate version,
 lookup, freshness, batch health); they need a jobs-written state file with a fail-closed reader.
 
+Import exception added 12 Nov (T-3299, MM-MVP-005): `core/backtest/tools/raw_ticks.py` reads the raw capture day with
+the collector's own row rebuild (read-only replay query, no second copy of the schema).
+
 `core/ideas/ideas/market_regime.py` reads NIFTY's closed day and week trend through the one research rule in backtest
 (the morning market regime word; it replaced the deleted live alert filter's facts module, 8 Nov). In
 `docs/architecture/owners.yaml`.
