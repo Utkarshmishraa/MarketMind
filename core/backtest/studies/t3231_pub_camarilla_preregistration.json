@@ -1,0 +1,52 @@
+{
+  "id": "T-3231 published rule: camarilla",
+  "written": "2026-11-13 IST, BEFORE any figure of this rule on MarketMind data existed (no run, no count, no outcome)",
+  "owner_question": "owner, 13 Nov 2026 00:40: find more timeframes, strategies, rules, indicators and oscillators from the web and other sources that claim to have worked, and include them all in the testing",
+  "label": "RESEARCH ONLY, NOT CERTIFIED, paper, not advice. Development sessions and forward sessions only. Net after one futures round trip (config/costs.yaml) as % of entry on the underlying. F&O stocks are today's list (survivorship in every stock figure)",
+  "sources": [
+    {
+      "url": "https://www.barchart.com/education/technical-indicators/camarilla_pivots",
+      "title": "Camarilla Pivot Points (Barchart): C +/- 1.1 x range / 4 (H3/L3), / 2 (H4/L4); short under L4 with a stop above L3",
+      "retrieved": "2026-11-13",
+      "read": "search summary"
+    },
+    {
+      "url": "https://www.luxalgo.com/library/concept/camarilla/",
+      "title": "Camarilla (LuxAlgo): fade H3 / L3 with stops beyond H4 / L4, breakouts beyond H4 / L4",
+      "retrieved": "2026-11-13",
+      "read": "search summary"
+    }
+  ],
+  "evidence_quality": "anecdote (Nick Scott 1989); the '70 % contained' claim is unsupported",
+  "rule": null,
+  "detector": "backtest.tools.published_session_rules",
+  "trade_path": "(exit candle index, exit price or None while open, outcome) of one signal on ``bars``. Day rules: in and out at the stated prices; intraday rules: the stated candles of one session, published_rules.walk for stops and targets.",
+  "rows": {
+    "universe": "see the registry row"
+  },
+  "timeframes": [
+    "5minute"
+  ],
+  "primary": {
+    "candle": 5,
+    "stop": true
+  },
+  "neighbours_one_at_a_time": {
+    "15-min candles": {
+      "candle": 15
+    },
+    "no stop": {
+      "stop": false
+    }
+  },
+  "windows": {
+    "tune (selection)": "2016-06 to 2021-12-31 (backtest.tools.index_study_common SELECTION_END)",
+    "confirm (out of sample)": "2022-01-01 (OOS_FROM) to the end of development, about 2024-04",
+    "research holdout": "never read (a bar at or past the holdout start raises HoldoutReadError); core/backtest/holdout_spent.jsonl not touched",
+    "library figure": "backtest/research_rules.py scores the whole development span (both windows) with its two halves split at the middle; the forward record starts after the registration day"
+  },
+  "measures": "the library's: n, win %, after-cost mean and median, day-clustered t, both halves of development, by year and NIFTY market type; forward record after 2026-11-13",
+  "bar": "the library's tiers (research_rules.TIER_BASIS): PROVEN needs t >= 3, both halves > 0, every neighbour > 0 and Holm p <= 0.05 over every try counted; SMALL EDGE t >= 2, both halves > 0, most neighbours > 0, BH q <= 0.10; no CONTROL row matches these exits, so the raw after-cost mean is graded ('no control')",
+  "trials": "every line (timeframe | side) x reading of each row is one try in the runtime trial ledger (backtest.trial_ledger through research_rules.trial_rows), counted in Holm from its first night",
+  "if_one_passes": "report it on Backtest > Tuning; becoming an idea family needs certification and the owner's approval (CLAUDE.md); nothing live changes here"
+}

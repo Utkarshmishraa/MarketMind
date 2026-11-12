@@ -1271,3 +1271,516 @@ rules:
     warmup_sessions: 30
     params: {nifty_bars: true}
     status: NOT CERTIFIED
+  # ---- T-3231 published rules (owner 13 Nov 2026 00:40: "find out more timeframe/strategies/rules/indicators/oscillators from web and other
+  # sources that claim to have worked or is working ... include all those in these testing as well"). One pre-registration per rule
+  # (t3231_pub_<rule>_preregistration.json: sources with URL and retrieved date, evidence quality, primary values and neighbours fixed
+  # 13 Nov before any result). Detectors: backtest/tools/published_rules.py (price and indicator rules: _INDEX on every timeframe,
+  # _STOCKS on day candles) and backtest/tools/published_session_rules.py (calendar and session rules, dates from shared.session).
+  # The catalogue with what was skipped and why: local-data/reviews/2026-11-13-published-strategies.md. ----
+  - name: PUB_CONNORS_RSI2_INDEX
+    title: "Connors RSI(2): over the 200 SMA and RSI(2) 5 or lower, long; out over the 5 SMA (short the mirror at 95); NIFTY and BANKNIFTY, 5 / 15 / 30 / 45 / 60 min and day"
+    ticket: T-3231
+    source: "https://chartschool.stockcharts.com/table-of-contents/trading-strategies-and-models/trading-strategies/rsi-2 (RSI(2) (StockCharts ChartSchool), Larry Connors' rules; retrieved 2026-11-13)"
+    preregistration: t3231_pub_connors_rsi2_preregistration.json
+    detector: backtest.tools.published_rules:index_connors_rsi2
+    universe: [NIFTY, BANKNIFTY]
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-13
+    warmup_sessions: 260
+    status: NOT CERTIFIED
+  - name: PUB_CONNORS_RSI2_STOCKS
+    title: "Connors RSI(2): over the 200 SMA and RSI(2) 5 or lower, long; out over the 5 SMA (short the mirror at 95); F&O stocks, day candles"
+    ticket: T-3231
+    source: "https://chartschool.stockcharts.com/table-of-contents/trading-strategies-and-models/trading-strategies/rsi-2 (RSI(2) (StockCharts ChartSchool), Larry Connors' rules; retrieved 2026-11-13)"
+    preregistration: t3231_pub_connors_rsi2_preregistration.json
+    detector: backtest.tools.published_rules:stocks_connors_rsi2
+    universe: [FNO_STOCKS]
+    timeframe: day
+    sides: both
+    costs: futures
+    registered: 2026-11-13
+    warmup_sessions: 260
+    status: NOT CERTIFIED
+  - name: PUB_DOUBLE_SEVENS_INDEX
+    title: "Connors Double 7s: over the 200 SMA, a close at a 7-candle low, long; out at a 7-candle high close (short the mirror); NIFTY and BANKNIFTY, 5 / 15 / 30 / 45 / 60 min and day"
+    ticket: T-3231
+    source: "https://strategyquant.com/blog/larry-connors-double-7-strategy-tested-on-spy-and-8-other-markets/ (Larry Connors' Double 7 Strategy; retrieved 2026-11-13)"
+    preregistration: t3231_pub_double_sevens_preregistration.json
+    detector: backtest.tools.published_rules:index_double_sevens
+    universe: [NIFTY, BANKNIFTY]
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-13
+    warmup_sessions: 260
+    status: NOT CERTIFIED
+  - name: PUB_DOUBLE_SEVENS_STOCKS
+    title: "Connors Double 7s: over the 200 SMA, a close at a 7-candle low, long; out at a 7-candle high close (short the mirror); F&O stocks, day candles"
+    ticket: T-3231
+    source: "https://strategyquant.com/blog/larry-connors-double-7-strategy-tested-on-spy-and-8-other-markets/ (Larry Connors' Double 7 Strategy; retrieved 2026-11-13)"
+    preregistration: t3231_pub_double_sevens_preregistration.json
+    detector: backtest.tools.published_rules:stocks_double_sevens
+    universe: [FNO_STOCKS]
+    timeframe: day
+    sides: both
+    costs: futures
+    registered: 2026-11-13
+    warmup_sessions: 260
+    status: NOT CERTIFIED
+  - name: PUB_TURTLE_INDEX
+    title: "Turtle System 1: 20-candle breakout, out at the 10-candle opposite break, 2N stop; NIFTY and BANKNIFTY, 5 / 15 / 30 / 45 / 60 min and day"
+    ticket: T-3231
+    source: "https://www.turtletrader.com/turtle-trading/ (Turtle Trading (turtletrader.com); Curtis Faith, The Original Turtle Trading Rules (2003); retrieved 2026-11-13)"
+    preregistration: t3231_pub_turtle_preregistration.json
+    detector: backtest.tools.published_rules:index_turtle
+    universe: [NIFTY, BANKNIFTY]
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-13
+    warmup_sessions: 260
+    status: NOT CERTIFIED
+  - name: PUB_TURTLE_STOCKS
+    title: "Turtle System 1: 20-candle breakout, out at the 10-candle opposite break, 2N stop; F&O stocks, day candles"
+    ticket: T-3231
+    source: "https://www.turtletrader.com/turtle-trading/ (Turtle Trading (turtletrader.com); Curtis Faith, The Original Turtle Trading Rules (2003); retrieved 2026-11-13)"
+    preregistration: t3231_pub_turtle_preregistration.json
+    detector: backtest.tools.published_rules:stocks_turtle
+    universe: [FNO_STOCKS]
+    timeframe: day
+    sides: both
+    costs: futures
+    registered: 2026-11-13
+    warmup_sessions: 260
+    status: NOT CERTIFIED
+  - name: PUB_KELTNER_BREAKOUT_INDEX
+    title: "Keltner breakout: close beyond EMA 20 +/- 2 x ATR 10 with the channel turning; out back through the EMA; NIFTY and BANKNIFTY, 5 / 15 / 30 / 45 / 60 min and day"
+    ticket: T-3231
+    source: "https://chartschool.stockcharts.com/table-of-contents/technical-indicators-and-overlays/technical-overlays/keltner-channels (Keltner Channels (StockCharts ChartSchool); retrieved 2026-11-13)"
+    preregistration: t3231_pub_keltner_breakout_preregistration.json
+    detector: backtest.tools.published_rules:index_keltner_breakout
+    universe: [NIFTY, BANKNIFTY]
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-13
+    warmup_sessions: 260
+    status: NOT CERTIFIED
+  - name: PUB_KELTNER_BREAKOUT_STOCKS
+    title: "Keltner breakout: close beyond EMA 20 +/- 2 x ATR 10 with the channel turning; out back through the EMA; F&O stocks, day candles"
+    ticket: T-3231
+    source: "https://chartschool.stockcharts.com/table-of-contents/technical-indicators-and-overlays/technical-overlays/keltner-channels (Keltner Channels (StockCharts ChartSchool); retrieved 2026-11-13)"
+    preregistration: t3231_pub_keltner_breakout_preregistration.json
+    detector: backtest.tools.published_rules:stocks_keltner_breakout
+    universe: [FNO_STOCKS]
+    timeframe: day
+    sides: both
+    costs: futures
+    registered: 2026-11-13
+    warmup_sessions: 260
+    status: NOT CERTIFIED
+  - name: PUB_BOLLINGER_SQUEEZE_INDEX
+    title: "Bollinger squeeze: BandWidth at its 125-candle low, then a close outside the band within 10 candles; out at the middle band; NIFTY and BANKNIFTY, 5 / 15 / 30 / 45 / 60 min and day"
+    ticket: T-3231
+    source: "https://chartschool.stockcharts.com/table-of-contents/trading-strategies-and-models/trading-strategies/bollinger-band-squeeze (Bollinger Band Squeeze (StockCharts ChartSchool); retrieved 2026-11-13)"
+    preregistration: t3231_pub_bollinger_squeeze_preregistration.json
+    detector: backtest.tools.published_rules:index_bollinger_squeeze
+    universe: [NIFTY, BANKNIFTY]
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-13
+    warmup_sessions: 260
+    status: NOT CERTIFIED
+  - name: PUB_BOLLINGER_SQUEEZE_STOCKS
+    title: "Bollinger squeeze: BandWidth at its 125-candle low, then a close outside the band within 10 candles; out at the middle band; F&O stocks, day candles"
+    ticket: T-3231
+    source: "https://chartschool.stockcharts.com/table-of-contents/trading-strategies-and-models/trading-strategies/bollinger-band-squeeze (Bollinger Band Squeeze (StockCharts ChartSchool); retrieved 2026-11-13)"
+    preregistration: t3231_pub_bollinger_squeeze_preregistration.json
+    detector: backtest.tools.published_rules:stocks_bollinger_squeeze
+    universe: [FNO_STOCKS]
+    timeframe: day
+    sides: both
+    costs: futures
+    registered: 2026-11-13
+    warmup_sessions: 260
+    status: NOT CERTIFIED
+  - name: PUB_SUPERTREND_FLIP_INDEX
+    title: "Supertrend (10, 3) flip: in at the flip, out at the flip back; NIFTY and BANKNIFTY, 5 / 15 / 30 / 45 / 60 min and day"
+    ticket: T-3231
+    source: "https://quantifiedstrategies.substack.com/p/the-supertrend-indicator-backtested (The Supertrend Indicator Backtested (Quantified Strategies); retrieved 2026-11-13)"
+    preregistration: t3231_pub_supertrend_flip_preregistration.json
+    detector: backtest.tools.published_rules:index_supertrend_flip
+    universe: [NIFTY, BANKNIFTY]
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-13
+    warmup_sessions: 260
+    status: NOT CERTIFIED
+  - name: PUB_SUPERTREND_FLIP_STOCKS
+    title: "Supertrend (10, 3) flip: in at the flip, out at the flip back; F&O stocks, day candles"
+    ticket: T-3231
+    source: "https://quantifiedstrategies.substack.com/p/the-supertrend-indicator-backtested (The Supertrend Indicator Backtested (Quantified Strategies); retrieved 2026-11-13)"
+    preregistration: t3231_pub_supertrend_flip_preregistration.json
+    detector: backtest.tools.published_rules:stocks_supertrend_flip
+    universe: [FNO_STOCKS]
+    timeframe: day
+    sides: both
+    costs: futures
+    registered: 2026-11-13
+    warmup_sessions: 260
+    status: NOT CERTIFIED
+  - name: PUB_ICHIMOKU_TK_INDEX
+    title: "Ichimoku TK cross with the close beyond the cloud (9 / 26 / 52); out at the cross back; NIFTY and BANKNIFTY, 5 / 15 / 30 / 45 / 60 min and day"
+    ticket: T-3231
+    source: "https://chartschool.stockcharts.com/table-of-contents/trading-strategies-and-models/trading-strategies/ichimoku-cloud-trading-strategies (Ichimoku Cloud Trading Strategies (StockCharts ChartSchool); retrieved 2026-11-13)"
+    preregistration: t3231_pub_ichimoku_tk_preregistration.json
+    detector: backtest.tools.published_rules:index_ichimoku_tk
+    universe: [NIFTY, BANKNIFTY]
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-13
+    warmup_sessions: 260
+    status: NOT CERTIFIED
+  - name: PUB_ICHIMOKU_TK_STOCKS
+    title: "Ichimoku TK cross with the close beyond the cloud (9 / 26 / 52); out at the cross back; F&O stocks, day candles"
+    ticket: T-3231
+    source: "https://chartschool.stockcharts.com/table-of-contents/trading-strategies-and-models/trading-strategies/ichimoku-cloud-trading-strategies (Ichimoku Cloud Trading Strategies (StockCharts ChartSchool); retrieved 2026-11-13)"
+    preregistration: t3231_pub_ichimoku_tk_preregistration.json
+    detector: backtest.tools.published_rules:stocks_ichimoku_tk
+    universe: [FNO_STOCKS]
+    timeframe: day
+    sides: both
+    costs: futures
+    registered: 2026-11-13
+    warmup_sessions: 260
+    status: NOT CERTIFIED
+  - name: PUB_HEIKIN_ASHI_TURN_INDEX
+    title: "Heikin-Ashi turn: the first candle of the new colour with no shadow against it; out at the first opposite candle; NIFTY and BANKNIFTY, 5 / 15 / 30 / 45 / 60 min and day"
+    ticket: T-3231
+    source: "https://www.traders.com/Documentation/FEEDbk_docs/2004/02/Abstracts_new/Valcu/valcu.html (Dan Valcu, Using The Heikin-Ashi Technique, TASC Feb 2004 (abstract); retrieved 2026-11-13)"
+    preregistration: t3231_pub_heikin_ashi_turn_preregistration.json
+    detector: backtest.tools.published_rules:index_heikin_ashi_turn
+    universe: [NIFTY, BANKNIFTY]
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-13
+    warmup_sessions: 260
+    status: NOT CERTIFIED
+  - name: PUB_HEIKIN_ASHI_TURN_STOCKS
+    title: "Heikin-Ashi turn: the first candle of the new colour with no shadow against it; out at the first opposite candle; F&O stocks, day candles"
+    ticket: T-3231
+    source: "https://www.traders.com/Documentation/FEEDbk_docs/2004/02/Abstracts_new/Valcu/valcu.html (Dan Valcu, Using The Heikin-Ashi Technique, TASC Feb 2004 (abstract); retrieved 2026-11-13)"
+    preregistration: t3231_pub_heikin_ashi_turn_preregistration.json
+    detector: backtest.tools.published_rules:stocks_heikin_ashi_turn
+    universe: [FNO_STOCKS]
+    timeframe: day
+    sides: both
+    costs: futures
+    registered: 2026-11-13
+    warmup_sessions: 260
+    status: NOT CERTIFIED
+  - name: PUB_ADX_DMI_INDEX
+    title: "DMI cross with ADX(14) 25 or more; out at the cross back; NIFTY and BANKNIFTY, 5 / 15 / 30 / 45 / 60 min and day"
+    ticket: T-3231
+    source: "https://chartschool.stockcharts.com/table-of-contents/technical-indicators-and-overlays/technical-indicators/average-directional-index-adx (Average Directional Index (ADX) (StockCharts ChartSchool); retrieved 2026-11-13)"
+    preregistration: t3231_pub_adx_dmi_preregistration.json
+    detector: backtest.tools.published_rules:index_adx_dmi
+    universe: [NIFTY, BANKNIFTY]
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-13
+    warmup_sessions: 260
+    status: NOT CERTIFIED
+  - name: PUB_ADX_DMI_STOCKS
+    title: "DMI cross with ADX(14) 25 or more; out at the cross back; F&O stocks, day candles"
+    ticket: T-3231
+    source: "https://chartschool.stockcharts.com/table-of-contents/technical-indicators-and-overlays/technical-indicators/average-directional-index-adx (Average Directional Index (ADX) (StockCharts ChartSchool); retrieved 2026-11-13)"
+    preregistration: t3231_pub_adx_dmi_preregistration.json
+    detector: backtest.tools.published_rules:stocks_adx_dmi
+    universe: [FNO_STOCKS]
+    timeframe: day
+    sides: both
+    costs: futures
+    registered: 2026-11-13
+    warmup_sessions: 260
+    status: NOT CERTIFIED
+  - name: PUB_MACD_ADX_INDEX
+    title: "MACD(12,26,9) signal cross with ADX(14) 25 or more (the ADX filter on the existing MACD row); out at the opposite cross; NIFTY and BANKNIFTY, 5 / 15 / 30 / 45 / 60 min and day"
+    ticket: T-3231
+    source: "https://chartschool.stockcharts.com/table-of-contents/technical-indicators-and-overlays/technical-indicators/average-directional-index-adx (ADX as a trend filter for other signals (StockCharts ChartSchool ADX); retrieved 2026-11-13)"
+    preregistration: t3231_pub_macd_adx_preregistration.json
+    detector: backtest.tools.published_rules:index_macd_adx
+    universe: [NIFTY, BANKNIFTY]
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-13
+    warmup_sessions: 260
+    status: NOT CERTIFIED
+  - name: PUB_MACD_ADX_STOCKS
+    title: "MACD(12,26,9) signal cross with ADX(14) 25 or more (the ADX filter on the existing MACD row); out at the opposite cross; F&O stocks, day candles"
+    ticket: T-3231
+    source: "https://chartschool.stockcharts.com/table-of-contents/technical-indicators-and-overlays/technical-indicators/average-directional-index-adx (ADX as a trend filter for other signals (StockCharts ChartSchool ADX); retrieved 2026-11-13)"
+    preregistration: t3231_pub_macd_adx_preregistration.json
+    detector: backtest.tools.published_rules:stocks_macd_adx
+    universe: [FNO_STOCKS]
+    timeframe: day
+    sides: both
+    costs: futures
+    registered: 2026-11-13
+    warmup_sessions: 260
+    status: NOT CERTIFIED
+  - name: PUB_PSAR_FLIP_INDEX
+    title: "Parabolic SAR (0.02 / 0.20) flip: in at the flip, the SAR as trailing stop; NIFTY and BANKNIFTY, 5 / 15 / 30 / 45 / 60 min and day"
+    ticket: T-3231
+    source: "https://chartschool.stockcharts.com/table-of-contents/technical-indicators-and-overlays/technical-overlays/parabolic-sar (Parabolic SAR (StockCharts ChartSchool); retrieved 2026-11-13)"
+    preregistration: t3231_pub_psar_flip_preregistration.json
+    detector: backtest.tools.published_rules:index_psar_flip
+    universe: [NIFTY, BANKNIFTY]
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-13
+    warmup_sessions: 260
+    status: NOT CERTIFIED
+  - name: PUB_PSAR_FLIP_STOCKS
+    title: "Parabolic SAR (0.02 / 0.20) flip: in at the flip, the SAR as trailing stop; F&O stocks, day candles"
+    ticket: T-3231
+    source: "https://chartschool.stockcharts.com/table-of-contents/technical-indicators-and-overlays/technical-overlays/parabolic-sar (Parabolic SAR (StockCharts ChartSchool); retrieved 2026-11-13)"
+    preregistration: t3231_pub_psar_flip_preregistration.json
+    detector: backtest.tools.published_rules:stocks_psar_flip
+    universe: [FNO_STOCKS]
+    timeframe: day
+    sides: both
+    costs: futures
+    registered: 2026-11-13
+    warmup_sessions: 260
+    status: NOT CERTIFIED
+  - name: PUB_HOLY_GRAIL_INDEX
+    title: "Raschke Holy Grail: ADX(14) over 30, a pullback touch of EMA 20, in over the touch candle's high; stop its low, target the 20-candle high; NIFTY and BANKNIFTY, 5 / 15 / 30 / 45 / 60 min and day"
+    ticket: T-3231
+    source: "https://therighttrader.com/learn/trading-strategies/holy-grail-setup (Holy Grail setup (The Right Trader), from Raschke and Connors, Street Smarts (1995); retrieved 2026-11-13)"
+    preregistration: t3231_pub_holy_grail_preregistration.json
+    detector: backtest.tools.published_rules:index_holy_grail
+    universe: [NIFTY, BANKNIFTY]
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-13
+    warmup_sessions: 260
+    status: NOT CERTIFIED
+  - name: PUB_HOLY_GRAIL_STOCKS
+    title: "Raschke Holy Grail: ADX(14) over 30, a pullback touch of EMA 20, in over the touch candle's high; stop its low, target the 20-candle high; F&O stocks, day candles"
+    ticket: T-3231
+    source: "https://therighttrader.com/learn/trading-strategies/holy-grail-setup (Holy Grail setup (The Right Trader), from Raschke and Connors, Street Smarts (1995); retrieved 2026-11-13)"
+    preregistration: t3231_pub_holy_grail_preregistration.json
+    detector: backtest.tools.published_rules:stocks_holy_grail
+    universe: [FNO_STOCKS]
+    timeframe: day
+    sides: both
+    costs: futures
+    registered: 2026-11-13
+    warmup_sessions: 260
+    status: NOT CERTIFIED
+  - name: PUB_NR7_BREAKOUT_INDEX
+    title: "Crabel NR7: the day after the narrowest range of 7 days, in at the break of its high (low), out at that day's close; NIFTY and BANKNIFTY, day candles"
+    ticket: T-3231
+    source: "https://therighttrader.com/learn/trend-analysis/nr7 (NR7 (The Right Trader); retrieved 2026-11-13)"
+    preregistration: t3231_pub_nr7_breakout_preregistration.json
+    detector: backtest.tools.published_rules:index_nr7_breakout
+    universe: [NIFTY, BANKNIFTY]
+    timeframe: day
+    sides: both
+    costs: futures
+    registered: 2026-11-13
+    warmup_sessions: 260
+    status: NOT CERTIFIED
+  - name: PUB_NR7_BREAKOUT_STOCKS
+    title: "Crabel NR7: the day after the narrowest range of 7 days, in at the break of its high (low), out at that day's close; F&O stocks, day candles"
+    ticket: T-3231
+    source: "https://therighttrader.com/learn/trend-analysis/nr7 (NR7 (The Right Trader); retrieved 2026-11-13)"
+    preregistration: t3231_pub_nr7_breakout_preregistration.json
+    detector: backtest.tools.published_rules:stocks_nr7_breakout
+    universe: [FNO_STOCKS]
+    timeframe: day
+    sides: both
+    costs: futures
+    registered: 2026-11-13
+    warmup_sessions: 260
+    status: NOT CERTIFIED
+  - name: PUB_WILLIAMS_BREAKOUT_INDEX
+    title: "Larry Williams volatility breakout: open +/- 0.5 x yesterday's range, out at the close; NIFTY and BANKNIFTY, day candles"
+    ticket: T-3231
+    source: "https://www.luxalgo.com/library/concept/volatility-breakout/ (Volatility Breakout (LuxAlgo); retrieved 2026-11-13)"
+    preregistration: t3231_pub_williams_breakout_preregistration.json
+    detector: backtest.tools.published_rules:index_williams_breakout
+    universe: [NIFTY, BANKNIFTY]
+    timeframe: day
+    sides: both
+    costs: futures
+    registered: 2026-11-13
+    warmup_sessions: 260
+    status: NOT CERTIFIED
+  - name: PUB_WILLIAMS_BREAKOUT_STOCKS
+    title: "Larry Williams volatility breakout: open +/- 0.5 x yesterday's range, out at the close; F&O stocks, day candles"
+    ticket: T-3231
+    source: "https://www.luxalgo.com/library/concept/volatility-breakout/ (Volatility Breakout (LuxAlgo); retrieved 2026-11-13)"
+    preregistration: t3231_pub_williams_breakout_preregistration.json
+    detector: backtest.tools.published_rules:stocks_williams_breakout
+    universe: [FNO_STOCKS]
+    timeframe: day
+    sides: both
+    costs: futures
+    registered: 2026-11-13
+    warmup_sessions: 260
+    status: NOT CERTIFIED
+  - name: PUB_TSMOM_INDEX
+    title: "Time-series momentum (Moskowitz, Ooi, Pedersen 2012): the sign of the 12-month return at a month end, held one month; NIFTY and BANKNIFTY, day candles"
+    ticket: T-3231
+    source: "https://econpapers.repec.org/RePEc:eee:jfinec:v:104:y:2012:i:2:p:228-250 (Moskowitz, Ooi and Pedersen, Time Series Momentum, Journal of Financial Economics 104(2) 228-250 (2012); retrieved 2026-11-13)"
+    preregistration: t3231_pub_tsmom_preregistration.json
+    detector: backtest.tools.published_rules:index_tsmom
+    universe: [NIFTY, BANKNIFTY]
+    timeframe: day
+    sides: both
+    costs: futures
+    registered: 2026-11-13
+    warmup_sessions: 260
+    status: NOT CERTIFIED
+  - name: PUB_TSMOM_STOCKS
+    title: "Time-series momentum (Moskowitz, Ooi, Pedersen 2012): the sign of the 12-month return at a month end, held one month; F&O stocks, day candles"
+    ticket: T-3231
+    source: "https://econpapers.repec.org/RePEc:eee:jfinec:v:104:y:2012:i:2:p:228-250 (Moskowitz, Ooi and Pedersen, Time Series Momentum, Journal of Financial Economics 104(2) 228-250 (2012); retrieved 2026-11-13)"
+    preregistration: t3231_pub_tsmom_preregistration.json
+    detector: backtest.tools.published_rules:stocks_tsmom
+    universe: [FNO_STOCKS]
+    timeframe: day
+    sides: both
+    costs: futures
+    registered: 2026-11-13
+    warmup_sessions: 260
+    status: NOT CERTIFIED
+  - name: PUB_TURN_OF_MONTH_INDEX
+    title: "Turn of the month (McConnell and Xu 2008): long from the close of day -2 to the close of day +3; NIFTY and BANKNIFTY, day candles"
+    ticket: T-3231
+    source: "https://econpapers.repec.org/RePEc:taf:ufajxx:v:64:y:2008:i:2:p:49-64 (McConnell and Xu, Equity Returns at the Turn of the Month, Financial Analysts Journal 64(2) 49-64 (2008); retrieved 2026-11-13)"
+    preregistration: t3231_pub_turn_of_month_preregistration.json
+    detector: backtest.tools.published_session_rules:rule_turn_of_month
+    universe: [NIFTY, BANKNIFTY]
+    timeframe: day
+    sides: long
+    costs: futures
+    registered: 2026-11-13
+    warmup_sessions: 10
+    status: NOT CERTIFIED
+  - name: PUB_TURN_OF_MONTH_STOCKS
+    title: "Turn of the month (McConnell and Xu 2008): long from the close of day -2 to the close of day +3; F&O stocks, day candles"
+    ticket: T-3231
+    source: "https://econpapers.repec.org/RePEc:taf:ufajxx:v:64:y:2008:i:2:p:49-64 (McConnell and Xu, Equity Returns at the Turn of the Month, Financial Analysts Journal 64(2) 49-64 (2008); retrieved 2026-11-13)"
+    preregistration: t3231_pub_turn_of_month_preregistration.json
+    detector: backtest.tools.published_session_rules:rule_turn_of_month
+    universe: [FNO_STOCKS]
+    timeframe: day
+    sides: long
+    costs: futures
+    registered: 2026-11-13
+    warmup_sessions: 10
+    status: NOT CERTIFIED
+  - name: PUB_PRE_HOLIDAY_INDEX
+    title: "Pre-holiday (Ariel 1990): long from the close before the last session ahead of a market holiday to its close; NIFTY and BANKNIFTY, day candles"
+    ticket: T-3231
+    source: "https://www.jstor.org/stable/2328668 (Ariel, High Stock Returns before Holidays; retrieved 2026-11-13)"
+    preregistration: t3231_pub_pre_holiday_preregistration.json
+    detector: backtest.tools.published_session_rules:rule_pre_holiday
+    universe: [NIFTY, BANKNIFTY]
+    timeframe: day
+    sides: long
+    costs: futures
+    registered: 2026-11-13
+    warmup_sessions: 10
+    status: NOT CERTIFIED
+  - name: PUB_OVERNIGHT_INDEX
+    title: "Overnight vs intraday (Lou, Polk, Skouras 2019): long close to next open, and long open to close, as two lines; NIFTY and BANKNIFTY, day candles"
+    ticket: T-3231
+    source: "https://econpapers.repec.org/RePEc:eee:jfinec:v:134:y:2019:i:1:p:192-213 (Lou, Polk and Skouras, A tug of war; retrieved 2026-11-13)"
+    preregistration: t3231_pub_overnight_preregistration.json
+    detector: backtest.tools.published_session_rules:rule_overnight
+    universe: [NIFTY, BANKNIFTY]
+    timeframe: day
+    sides: long
+    costs: futures
+    registered: 2026-11-13
+    warmup_sessions: 10
+    status: NOT CERTIFIED
+  - name: PUB_OVERNIGHT_STOCKS
+    title: "Overnight vs intraday (Lou, Polk, Skouras 2019): long close to next open, and long open to close, as two lines; F&O stocks, day candles"
+    ticket: T-3231
+    source: "https://econpapers.repec.org/RePEc:eee:jfinec:v:134:y:2019:i:1:p:192-213 (Lou, Polk and Skouras, A tug of war; retrieved 2026-11-13)"
+    preregistration: t3231_pub_overnight_preregistration.json
+    detector: backtest.tools.published_session_rules:rule_overnight
+    universe: [FNO_STOCKS]
+    timeframe: day
+    sides: long
+    costs: futures
+    registered: 2026-11-13
+    warmup_sessions: 10
+    status: NOT CERTIFIED
+  - name: PUB_GAP_FADE_INDEX
+    title: "Gap fade: a 0.5 %+ opening gap faded at the open, out at the previous close or the session close; NIFTY and BANKNIFTY, day candles"
+    ticket: T-3231
+    source: "https://therighttrader.com/learn/trading-strategies/gap-fade-strategy (Gap fade strategy (The Right Trader); retrieved 2026-11-13)"
+    preregistration: t3231_pub_gap_fade_preregistration.json
+    detector: backtest.tools.published_session_rules:rule_gap_fade
+    universe: [NIFTY, BANKNIFTY]
+    timeframe: day
+    sides: both
+    costs: futures
+    registered: 2026-11-13
+    warmup_sessions: 10
+    status: NOT CERTIFIED
+  - name: PUB_GAP_FADE_STOCKS
+    title: "Gap fade: a 0.5 %+ opening gap faded at the open, out at the previous close or the session close; F&O stocks, day candles"
+    ticket: T-3231
+    source: "https://therighttrader.com/learn/trading-strategies/gap-fade-strategy (Gap fade strategy (The Right Trader); retrieved 2026-11-13)"
+    preregistration: t3231_pub_gap_fade_preregistration.json
+    detector: backtest.tools.published_session_rules:rule_gap_fade
+    universe: [FNO_STOCKS]
+    timeframe: day
+    sides: both
+    costs: futures
+    registered: 2026-11-13
+    warmup_sessions: 10
+    status: NOT CERTIFIED
+  - name: PUB_INTRADAY_MOMENTUM_INDEX
+    title: "Market intraday momentum (Gao, Han, Li, Zhou 2018): the first half hour's sign held over the last half hour; NIFTY and BANKNIFTY, 5-min candles"
+    ticket: T-3231
+    source: "https://econpapers.repec.org/RePEc:eee:jfinec:v:129:y:2018:i:2:p:394-414 (Gao, Han, Li and Zhou, Market intraday momentum, Journal of Financial Economics 129(2) 394-414 (2018); retrieved 2026-11-13)"
+    preregistration: t3231_pub_intraday_momentum_preregistration.json
+    detector: backtest.tools.published_session_rules:rule_intraday_momentum
+    universe: [NIFTY, BANKNIFTY]
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-13
+    warmup_sessions: 5
+    status: NOT CERTIFIED
+  - name: PUB_CAMARILLA_INDEX
+    title: "Camarilla pivots: H4 / L4 breakout (stop H3 / L3) and H3 / L3 fade (stop H4 / L4, target the other side), out by the close; NIFTY and BANKNIFTY, 5-min candles"
+    ticket: T-3231
+    source: "https://www.barchart.com/education/technical-indicators/camarilla_pivots (Camarilla Pivot Points (Barchart); retrieved 2026-11-13)"
+    preregistration: t3231_pub_camarilla_preregistration.json
+    detector: backtest.tools.published_session_rules:rule_camarilla
+    universe: [NIFTY, BANKNIFTY]
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-13
+    warmup_sessions: 5
+    status: NOT CERTIFIED
