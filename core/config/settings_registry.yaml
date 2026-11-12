@@ -9416,6 +9416,8 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/budget_report.py, class: OPERATIONS, names: ["EXIT_CONFIG_ERROR", "MIN_PATH_READS", "TOP_PATHS"],
      reason: "process exit code and report sizes (minimum reads per path, paths listed): plumbing with no trading value"}
+  - {file: core/ideas/operations_logs.py, class: OPERATIONS, names: ["PINNED_MAX", "SCAN_MAX"],
+     reason: "T-3414: how many log rows the Logs read scans, returns and pins: plumbing with no trading value"}
   - {file: core/ideas/operations.py, class: OPERATIONS, names: ["SLOW_CACHE_SECONDS"],
      reason: "T-1661 dev tooling: how often the slow pages/APIs list and the 24 h request rows are recomputed (cache ages): plumbing with no trading value"}
   - {file: core/ideas/alert_history.py, class: OPERATIONS, names: ["MAX_TEXT", "SCAN_LIMIT", "SYNC_SECONDS"],

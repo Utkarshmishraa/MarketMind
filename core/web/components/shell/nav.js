@@ -24,7 +24,7 @@ export const PAGES = Object.freeze([
     desc: 'News: India and world market stories'},
   {id: 'backtest', href: '/backtesting', label: PAGE_NAMES['/backtesting'], key: 'b', match: ['/backtesting', '/paper-ledger'], icon: 'play',
     desc: 'Backtest: idea types, my strategies, research rules, paper results and replays'},
-  {id: 'system', href: '/system', label: PAGE_NAMES['/system'], key: 's', match: ['/system', '/ai', '/development', '/kite-callback', '/settings'], icon: 'settings',
+  {id: 'system', href: '/system', label: PAGE_NAMES['/system'], key: 's', match: ['/system', '/ai', '/development', '/kite-callback', '/settings', '/logs'], icon: 'settings',
     desc: 'System: ready to trade, Kite and accounts, services and jobs, storage and settings, AI'},
 ]);
 
@@ -45,6 +45,7 @@ export const PAGE_TABS = Object.freeze({
   // the System tabs, one job each (components/system/system-tabs.jsx)
   system: [
     {href: '/system', label: 'Health', title: 'What needs you now, every service, data age, Kite login and slow pages'},
+    {href: '/logs', label: 'Logs', title: 'Every service’s log lines in one place: incidents and errors first'},   // T-3414
     {href: '/system?view=kite', label: 'Kite and accounts', title: 'Kite login, API use, broker accounts'},
     {href: '/system?view=jobs', label: 'Jobs', title: 'Tonight’s chain, last runs, failures and their reason, the F&O ban list'},
     {href: '/system?view=storage', label: 'Storage', title: 'What each store holds, backups, copies and disk left'},

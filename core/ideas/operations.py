@@ -641,6 +641,22 @@ class Operations:
         async def events(event: list[str] | None = Query(default=None), limit: int = Query(default=100, ge=1, le=100)):
             # FT-34: `limit` used to be ignored (limit=-1 answered 200 with rows); out-of-range now 422.
             return {'items': await asyncio.to_thread(self.events, event, limit)}
+        @router.get('/logs')
+        async def logs(service: str | None = Query(default=None, max_length=200),
+                       level: str | None = Query(default=None, max_length=10),
+                       since: str | None = Query(default=None, max_length=40),
+                       until: str | None = Query(default=None, max_length=40),
+                       q: str | None = Query(default=None, max_length=200),
+                       limit: int = Query(default=200, ge=1, le=500)):
+            """T-3414: every service's logs in one read (ideas.operations_logs; owner-only at the front door). Reads
+            only: the queued rows are not flushed (at most one writer flush late)."""
+            from ideas import operations_logs
+            from ideas.ops_board import _state_dir
+            try:
+                return await asyncio.to_thread(operations_logs.read, self.store.connect, _state_dir(), service=service,
+                                               level=level, since=since, until=until, q=q, limit=limit)
+            except ValueError as exc:
+                raise HTTPException(422, str(exc)) from exc
         @router.get('/slow')
         async def slow():
             """T-1661: pages and data reads over budget, worst first (contract: docs/ARCHITECTURE.md section 11). Read-only."""
