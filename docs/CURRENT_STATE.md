@@ -26,7 +26,7 @@
 - 12 Nov 10:34 IST · `3112688b` · hotfix: web, check passed · web at 3112688b; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (53):
+**Open P0/P1 tickets** (54):
 
 - T-3094 P0 (in progress): Deep review of the idea-to-notification system: every limit with source and evidence, past patches, root caus…
 - T-3114 P0 (in review): Notification review fixes before a session: a late idea silent after its window's notice, 'Ready' shown on an…
@@ -53,7 +53,7 @@
 - T-3204 P1 (in review): Hold sector membership and per-stock futures OI, for the pullback read and alerts
 - T-3205 P1 (in progress): Alerts adjust by market type: up, down, sideways
 - T-3212 P1 (in progress): One pre-registered holdout: 15:15 close entry, and volume 3x plus day and week up plus daily EMA 20 pullback
-- … and 28 more (Development page)
+- … and 29 more (Development page)
 
 **Waits on the owner** (0; the Development page's Needs you rule):
 
