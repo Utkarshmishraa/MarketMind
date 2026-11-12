@@ -335,7 +335,6 @@ def short_lines(rec: Mapping, stop: float, price: float, targets: list[dict]) ->
 
 # ── after you exit ───────────────────────────────────────────────────────────────────────────────────────────────────
 EDGE_GRADES = ("PROVEN", "SMALL EDGE")
-GRADE_RANK = {"PROVEN": 0, "SMALL EDGE": 1, "NO EDGE": 2}
 
 
 def after_exit(picks: Iterable[Mapping], grade_of: Callable[[str, str], dict | None],
@@ -477,7 +476,8 @@ def edge_inputs(trading_db, store, params: dict) -> tuple[list, Callable, Callab
         for f in rows:
             if str(f.get("family")) == family and str(f.get("side")) == side:
                 g = parts.family_grade(f, recent_ok, research)
-                if best is None or GRADE_RANK.get(g["grade"], 9) < GRADE_RANK.get(best["grade"], 9):
+                if best is None or (g["grade"] in EDGE_GRADES and (best["grade"] not in EDGE_GRADES
+                                                                    or g["grade"] == EDGE_GRADES[0])):
                     best = g
         return best
 
