@@ -147,3 +147,33 @@ def research_tab(research: dict | None) -> dict:
     """The Research rules tab body: the library's read as it is (tiers, edge over the control, market-type cells, the
     session's fired list), or UNAVAILABLE with its reason."""
     return research if research else {"state": "UNAVAILABLE", "reason": "the research rules could not be read"}
+
+
+# ── T-3426 (owner 13 Nov 2026 00:00): every setup and research rule the system found, in one stable order, each with its switch ──
+RULE_NO_SWITCH = ("Research only: a research rule never raises an alert, so there is nothing to switch on. It becomes switchable once it is "
+                  "certified and you approve it as a live setup.")
+GRADE_ORDER = {rr.PROVEN: 0, rr.SMALL_EDGE: 1, rr.NO_EDGE: 2}
+GRADE_WORDS = {rr.PROVEN: "Proven", rr.SMALL_EDGE: "Small edge", rr.NO_EDGE: "No edge yet"}
+
+
+def switch_list(strategies: list[dict], research: dict | None) -> list[dict]:
+    """One row per live My strategy (``strategies``: the my-strategies rows with ``switch`` and ``priority`` laid over) and per
+    research rule of the library (a rule backing a setup is that setup's row; a no-signal control is not a rule), ordered
+    priority first, then the grade (Proven, Small edge, No edge yet, not graded), then the name: an order that never moves
+    with a day's counts. A rule's grade is its primary line's tier as the library stored it (my_strategies.nightly_of). Pure."""
+    from ideas.ideas import my_strategies as my
+    rows = [{"key": s["family"], "kind": "strategy", "name": s.get("name") or s["family"], "grade": s.get("grade") or None,
+             "grade_word": GRADE_WORDS.get(s.get("grade"), "Not graded"), "on": bool(s.get("enabled")),
+             "priority": s.get("priority"), "switch": s.get("switch"), "reason": None} for s in strategies]
+    mine = {s["family"] for s in strategies}
+    view = research if (research or {}).get("state") == "OK" else None
+    for r in (view or {}).get("rules") or []:
+        name = r.get("name")
+        if not name or name in mine or r.get("state") == "CONTROL":
+            continue
+        tier = my.nightly_of(name, view).get("tier")
+        rows.append({"key": name, "kind": "rule", "name": r.get("title") or name, "grade": tier if tier in GRADE_ORDER else None,
+                     "grade_word": GRADE_WORDS.get(tier, "Not graded"), "on": False, "priority": None, "switch": None,
+                     "reason": RULE_NO_SWITCH})
+    rows.sort(key=lambda x: (x["priority"] is None, GRADE_ORDER.get(x["grade"], 3), str(x["name"]).casefold(), x["key"]))
+    return rows

@@ -19,6 +19,12 @@ daily-loss limit (the same ``ui_prefs`` store, newest row wins, shared by every 
   The switch is recorded apart from the scenario's content, so it never changes the scenario's config hash. Fail
   closed: an unreadable store or a bad row gives the config value, so a scenario the config has OFF is never turned
   on by a broken store.
+* ``strategy.<FAMILY>`` (on / off; T-3426, owner 13 Nov 2026 00:00): one per live My strategy of config/my_strategies.yaml
+  (MY_<ID>), laid over the setup's live flag by ``my_strategies.load`` (every live reader of the setups goes through it), so
+  an OFF setup fires no alert and gets no priority. The scenarios' rule applies: OFF at any time, ON only outside the change
+  freeze. The setup file is unchanged. An unreadable store keeps the last good values (a setup the owner switched OFF stays
+  off). A research rule has no switch here: it never raises an alert (CLAUDE.md: a rule goes live only once certified and
+  approved), the Backtest page says so on its row.
 
 * ``kite.<id>`` (on / off; T-3418, owner 12 Nov 2026): one per read-only Kite reader the Kite API list marks
   ``switch: true`` (core/config/kite_api_catalogue.yaml via shared.contracts.kite_api_catalogue: charges, basket margin,
@@ -58,6 +64,8 @@ CHOICES: dict[str, tuple] = {
 }
 ON_OFF = frozenset(name for name, choices in CHOICES.items() if choices == (True, False))
 SCENARIO_PREFIX = "scenario."   # T-3299: scenario.<ID>, one per option_lane.scenarios entry (on / off)
+STRATEGY_PREFIX = "strategy."   # T-3426: strategy.<FAMILY>, one per live My strategy (on / off)
+ON_AFTER_FREEZE = (SCENARIO_PREFIX, STRATEGY_PREFIX)   # owner 12 Nov 2026 18:45 "OFF only in session", applied to both
 FILE = "core/config/ideas.yaml"
 _log = logging.getLogger(__name__)
 _state: dict[str, Any] = {"repo": None, "rows": {}}
@@ -90,13 +98,30 @@ def kite_names() -> list[str]:
     return [kite_api_catalogue.SWITCH_PREFIX + rid for rid in kite_api_catalogue.switch_ids()]
 
 
+
+def strategy_names() -> list[str]:
+    """T-3426: the My strategy switches: strategy.<FAMILY> for each live setup of config/my_strategies.yaml."""
+    from ideas.ideas import my_strategies as my   # the setups file's one reader (it reads the owner's values from here)
+    return [STRATEGY_PREFIX + s.family for s in my.parse_file().strategies]
+
+
 def _names() -> list[str]:
-    return [*CHOICES, *scenario_names(), *kite_names()]
+    return [*CHOICES, *scenario_names(), *strategy_names(), *kite_names()]
+
+
+def _on_off_switch(name: str) -> bool:
+    return name in ON_OFF or name.startswith(ON_AFTER_FREEZE) or name.startswith(kite_api_catalogue.SWITCH_PREFIX)
+
+
+def strategy_on(family: str, configured: bool) -> bool:
+    """T-3426: the owner's value of strategy.<family> when one is stored, else ``configured`` (the setups file's)."""
+    row = _state["rows"].get(STRATEGY_PREFIX + family)
+    return row["value"] if row and row["value"] in (True, False) else configured
 
 
 def _parse(name: str, value: Any) -> Any:
     """The stored form of ``value`` for switch ``name``; ValueError for anything not one of its choices."""
-    if name in ON_OFF or name.startswith((SCENARIO_PREFIX, kite_api_catalogue.SWITCH_PREFIX)):
+    if _on_off_switch(name):
         text = str(value).strip().lower()
         if value is True or text in ("true", "on"):
             return True
@@ -150,8 +175,10 @@ def apply(params: dict) -> dict:
     for name, row in _state["rows"].items():
         if name.startswith(kite_api_catalogue.SWITCH_PREFIX):   # T-3418: read by market-data, not a decisions param
             continue
-        if not name.startswith(SCENARIO_PREFIX):
+        if name in CHOICES:
             params[name] = row["value"]
+            continue
+        if not name.startswith(SCENARIO_PREFIX):   # T-3426: a strategy switch is read by my_strategies.load, not a param
             continue
         sid, entries = name[len(SCENARIO_PREFIX):], _entries(params)
         if sid not in entries or row["value"] not in (True, False):
@@ -184,17 +211,21 @@ def view(defaults: dict | None = None) -> dict:
     for name in kite_names():   # T-3418: one on / off switch per switchable Kite reader, default on
         out[name] = {**one(name, True, (True, False)), "kind": "kite_api",
                      "row_id": name[len(kite_api_catalogue.SWITCH_PREFIX):]}
+    from ideas.ideas import my_strategies as my
+    for s in my.parse_file().strategies:   # T-3426: one on / off switch per live My strategy
+        out[STRATEGY_PREFIX + s.family] = {**one(STRATEGY_PREFIX + s.family, s.enabled, (True, False)), "kind": "strategy",
+                                           "family": s.family, "label": s.name}
     return out
 
 
-def on_refusal(at: datetime) -> str | None:
-    """Why a scenario may not be switched ON at ``at``, else None. Owner decision 12 Nov 2026 18:45: "OFF only in
-    session" -- ON is refused inside the change freeze (shared.session.change_freeze: deploy/ops.conf FREEZE_START /
-    FREEZE_END on a trading day; an unverified day is held, fail closed) and allowed after."""
+def on_refusal(at: datetime, what: str = "A scenario") -> str | None:
+    """Why a scenario (T-3426: or a My strategy) may not be switched ON at ``at``, else None. Owner decision 12 Nov 2026
+    18:45: "OFF only in session" -- ON is refused inside the change freeze (shared.session.change_freeze: deploy/ops.conf
+    FREEZE_START / FREEZE_END on a trading day; an unverified day is held, fail closed) and allowed after."""
     frozen = shared.session.change_freeze(at)
     if not frozen["held"]:
         return None
-    return (f"A scenario can be switched on only outside market hours: the change freeze runs {frozen['start']}-"
+    return (f"{what} can be switched on only outside market hours: the change freeze runs {frozen['start']}-"
             f"{frozen['end']} IST today ({frozen['clock']} IST now). Switching off works at any time; switch it on "
             f"after {frozen['end']} IST.")
 
@@ -204,8 +235,8 @@ def set_switch(repo, name: str, value: Any, by: str) -> dict:
     if name not in _names():
         raise KeyError(name)
     stored = _parse(name, value)
-    if name.startswith(SCENARIO_PREFIX) and stored is True:   # "OFF only in session" (owner 12 Nov 2026 18:45)
-        why = on_refusal(clk.now())
+    if name.startswith(ON_AFTER_FREEZE) and stored is True:   # "OFF only in session" (owner 12 Nov 2026 18:45)
+        why = on_refusal(clk.now(), "A scenario" if name.startswith(SCENARIO_PREFIX) else "A strategy")
         if why:
             raise SwitchRefused(why)
     _state["rows"] = _read_rows(repo)
@@ -239,7 +270,7 @@ def build_router(repo) -> APIRouter:
         by = "owner via Tailscale" if request.headers.get("tailscale-user-login") else "owner on this PC"
         try:
             return await asyncio.to_thread(set_switch, repo, name, body.get("value"), by)
-        except SwitchRefused as exc:   # T-3299: a scenario switched ON inside the change freeze, said in plain words
+        except SwitchRefused as exc:   # T-3299 / T-3426: a scenario or setup switched ON in the change freeze, in plain words
             raise HTTPException(409, str(exc)) from exc
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
