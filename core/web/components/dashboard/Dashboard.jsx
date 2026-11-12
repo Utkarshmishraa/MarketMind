@@ -43,7 +43,7 @@ const FAVOURITES = ['NIFTY 50', 'NIFTY BANK', 'NIFTY NEXT 50', 'NIFTY 100'];
 const INDEX_KEY = 'mia.dash.index';
 const LAST_CLOSE_KEY = 'mia.dash.last-close.v1';
 const FOCUS_INDEX = 'NSE:NIFTY 500';   // the sector map of every pick (the heatmap's own member list)
-const LIST_CARDS = new Set(['desk', 'watchlist', 'provisional', 'watchlist-results']);   // pickCards.jsx
+const LIST_CARDS = new Set(['watchlist', 'provisional', 'watchlist-results']);   // pickCards.jsx (owner 12 Nov 23:55: the desk card is one line, not a list)
 const PRE_PHASES = new Set(['EARLY', 'PREOPEN']);
 const CLOSE_CACHE_PHASES = new Set(['POSTAUCTION', 'CLOSED']);
 const CLOSED_PHASES = new Set(['EARLY', 'CLOSED', 'POSTAUCTION', 'HOLIDAY', 'WEEKEND']);
@@ -219,7 +219,7 @@ export function dashboardCards({view, ui, set, universe, sparks = {}, cols = nul
         rows={row ? [{label: 'Source', value: 'Kite index quote (market-data service)'}, {label: 'Day range', value: 'Day high minus day low'}] : []} />};
   };
   // T-2555 (owner 1 Nov): Ideas on the Desk and the NIFTY plan are always on the page, in their final places
-  const cards = [deskCard(view, set.focus)];
+  const cards = [deskCard(view)];
   cards.push(
     indexCard('n50', view.nifty, 'NIFTY 50 today', 'NIFTY'),
     indexCard('bank', view.bank, 'Bank NIFTY today', 'BANKNIFTY'),

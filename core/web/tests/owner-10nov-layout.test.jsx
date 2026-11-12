@@ -13,7 +13,6 @@ const {DeskRow} = await import('../components/desk/DeskRows.jsx');
 const {OpenFile, ClosedFileView} = await import('../components/trades/TradeFile.jsx');
 const {TradesView} = await import('../components/trades/TradesPage.jsx');
 const {PullbackView} = await import('../components/trades/PullbackRead.jsx');
-const {nextSetups} = await import('../lib/tomorrow-watchlist.js');
 
 const NOW = Date.parse('2026-11-10T09:10:00+05:30');
 const OPEN = {id: 'p1', name: 'BANKNIFTY JAN 60000 PE (SIMULATED)', pnl: -8725.5, pnl_pct: -17.7, entry: 1638.15, stop: 1441.55,
@@ -112,15 +111,3 @@ describe('the pullback read', () => {
   });
 });
 
-describe('the Dashboard\'s Ideas on the Desk card', () => {
-  it('shows the next session\'s list: its count and the first setups with CE or PE and the level', () => {
-    const block = {desk_visible: true, heading: "For Wed 11 Nov, from Mon 9 Nov's close: 3 picks", picks: [
-      {symbol: 'PNB', plain: {direction: 'CE, bullish'}, live: {triggers: [{level: 132.48, side: 'CE'}]}},
-      {symbol: 'JUBLFOOD', plain: {direction: 'PE, bearish'}, live: {triggers: [{level: 427.2}]}},
-      {symbol: 'INFY', plain: {direction: 'CE, bullish'}, live: {triggers: [{level: 1500}]}}]};
-    const next = nextSetups(block, 2);
-    expect(next).toMatchObject({heading: block.heading, count: 3, more: 1, provisional: false, overnight: '', changes: ''});
-    expect(next.first.map(p => [p.symbol, p.levels])).toEqual([['PNB', 'CE above 132.48'], ['JUBLFOOD', 'PE below 427.20']]);
-    expect(nextSetups({...block, desk_visible: false})).toBeNull();
-  });
-});
