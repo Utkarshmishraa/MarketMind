@@ -8,25 +8,25 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `040faae6` | 12 Nov 07:47 IST | deploy/gate of 040faae6, check passed |
-| broker | `040faae6` | 12 Nov 07:47 IST | deploy/gate of 040faae6, check passed |
-| collector | `a7ac8545` | 12 Nov 04:06 IST | deploy collector a7ac8545, check passed |
-| ideas | `f21cbcc8` | 12 Nov 11:41 IST | hotfix of f21cbcc8, check passed |
-| jobs | `040faae6` | 12 Nov 07:47 IST | deploy/gate of 040faae6, check passed |
-| market-data | `040faae6` | 12 Nov 07:47 IST | deploy/gate of 040faae6, check passed |
-| trades | `767f0ddf` | 12 Nov 15:00 IST | hotfix of 767f0ddf, check passed |
-| web | `3112688b` | 12 Nov 10:34 IST | hotfix of 3112688b, check passed |
+| ai | `c70fd0dc` | 12 Nov 15:57 IST | deploy/gate of c70fd0dc, check passed |
+| broker | `c70fd0dc` | 12 Nov 15:57 IST | deploy/gate of c70fd0dc, check passed |
+| collector | `c70fd0dc` | 12 Nov 15:59 IST | deploy collector c70fd0dc, check passed |
+| ideas | `c70fd0dc` | 12 Nov 15:57 IST | deploy/gate of c70fd0dc, check passed |
+| jobs | `c70fd0dc` | 12 Nov 15:57 IST | deploy/gate of c70fd0dc, check passed |
+| market-data | `c70fd0dc` | 12 Nov 15:57 IST | deploy/gate of c70fd0dc, check passed |
+| trades | `c70fd0dc` | 12 Nov 15:57 IST | deploy/gate of c70fd0dc, check passed |
+| web | `c70fd0dc` | 12 Nov 15:57 IST | deploy/gate of c70fd0dc, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
-- 12 Nov 15:00 IST · `767f0ddf` · hotfix: trades, check passed · T-3356
+- 12 Nov 15:59 IST · `c70fd0dc` · collector deployed, check passed · collector at c70fd0dc; no ticket names this commit
+- 12 Nov 15:57 IST · `c70fd0dc` · deployed, check passed · T-2815, T-2856, T-2861, T-2891, T-3086, T-3088, T-3143, T-3174, T-3204, T-3244, T-3280, T-3300, T-3318, T-3327, T-3328, T-3330, T-3333, T-3336, T-3337, T-3339, T-3342, T-3347, T-3348, T-3356, T-3357, T-3384, T-996
+- 12 Nov 15:00 IST · `767f0ddf` · hotfix: trades, check passed · trades at 767f0ddf; no ticket names this commit
 - 12 Nov 11:41 IST · `f21cbcc8` · hotfix: ideas, check passed · ideas at f21cbcc8; no ticket names this commit
 - 12 Nov 10:34 IST · `3112688b` · hotfix: web, check passed · web at 3112688b; no ticket names this commit
-- 12 Nov 10:32 IST · `0e9de103` · hotfix: trades, check passed · T-3335
-- 12 Nov 10:22 IST · `dc1871ad` · hotfix: trades, check passed · T-3334
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (54):
+**Open P0/P1 tickets** (53):
 
 - T-3094 P0 (in progress): Deep review of the idea-to-notification system: every limit with source and evidence, past patches, root caus…
 - T-3114 P0 (in review): Notification review fixes before a session: a late idea silent after its window's notice, 'Ready' shown on an…
@@ -34,7 +34,6 @@
 - T-3188 P0 (in review): Data lost in session is always backfilled: from Kite history, or the whole day refetched once connected
 - T-3193 P0 (in progress): Review: 20 EMA pullback on stop alerts, every recent run and edge, how to improve prediction and alerts
 - T-3299 P0 (in progress): MVP program (owner 11 Nov): incident fixes + lost Desk/Trades info + MVP backlog MM-MVP-001..031 (scenario fr…
-- T-3356 P0 (in review): Hedges: a future with a protective put is judged as two legs (both puts show Exit at stop; BANKNIFTY pair +48…
 - T-3357 P0 (in review): Room today worst case / open risk / day net go unknown when a futures or equity leg is open (daily_budget.leg…
 - T-3372 P0 (todo): 7 Dec 2026 session rules: 4 UNVALIDATED rows (close time, F&O close method, two windows); read the NSE implem…
 - T-3373 P0 (todo): 2027 NSE holiday list needed before mid-Dec, else every day reads unknown from 1 Jan and alerts stop (T-766)
@@ -53,7 +52,8 @@
 - T-3202 P1 (in progress): Machine health guard: one heavy job at a time, memory and heat watched, jobs wait when the PC is short
 - T-3204 P1 (in review): Hold sector membership and per-stock futures OI, for the pullback read and alerts
 - T-3205 P1 (in progress): Alerts adjust by market type: up, down, sideways
-- … and 29 more (Development page)
+- T-3212 P1 (in progress): One pre-registered holdout: 15:15 close entry, and volume 3x plus day and week up plus daily EMA 20 pullback
+- … and 28 more (Development page)
 
 **Waits on the owner** (0; the Development page's Needs you rule):
 
