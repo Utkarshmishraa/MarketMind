@@ -26,7 +26,7 @@
 - 12 Nov 20:02 IST · `e9e225c8` · deployed, check passed · T-3395, T-3396, T-3397
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (70):
+**Open P0/P1 tickets** (71):
 
 - T-3094 P0 (in progress): Deep review of the idea-to-notification system: every limit with source and evidence, past patches, root caus…
 - T-3114 P0 (in review): Notification review fixes before a session: a late idea silent after its window's notice, 'Ready' shown on an…
@@ -53,7 +53,7 @@
 - T-3129 P1 (in review): Test a setup results: a chart per idea to verify the cross: candles, EMA or DEMA lines, cross marker, Supertr…
 - T-3174 P1 (in review): Live check: a past Day Review read no longer runs for minutes or slows ideas
 - T-3192 P1 (in review): Everything automatic: nightly backfill in the chain; watchlist keeps stretched picks, flagged
-- … and 45 more (Development page)
+- … and 46 more (Development page)
 
 **Waits on the owner** (1; the Development page's Needs you rule):
 
