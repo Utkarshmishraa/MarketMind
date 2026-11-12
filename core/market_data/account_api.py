@@ -11,10 +11,11 @@ from __future__ import annotations
 import re
 from datetime import date, datetime, timedelta, timezone
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Query
 
 import shared.session
 from shared.contracts.gateway_reads import ACCOUNT_PATHS
+from shared.contracts.kite_session import account_of
 
 
 ALERT_UUID = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
@@ -32,11 +33,16 @@ def probes(today: date) -> list[tuple[str, str, dict | None]]:
 
 def install(app: FastAPI, data) -> None:
     @app.get("/api/account/{name}")
-    async def account(name: str):
+    async def account_read(name: str, account: str | None = Query(default=None, max_length=16)):
+        """T-3396: ``account`` (a registered Kite account id) reads that account's own book on its own key and budget
+        (holdings and auctions per account); without it the read goes on the book's key, as before."""
         path = ACCOUNT_PATHS.get(name)
         if path is None:
             raise HTTPException(status_code=404, detail="unknown account read")
-        body = await data.kite._get(path)          # a KiteError is the app's 503 / 502 answer with its status
+        if account is not None and account_of(account) is None:
+            raise HTTPException(status_code=404, detail="unknown Kite account")
+        # a KiteError is the app's 503 / 502 answer with its status
+        body = await (data.kite._get(path) if account is None else data.kite._get(path, account=account))
         return {"provider": "KITE", "read": name, "data": body,
                 "as_of": datetime.now(timezone.utc).isoformat(timespec="seconds")}
 

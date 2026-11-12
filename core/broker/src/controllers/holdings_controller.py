@@ -14,25 +14,45 @@ def _facade():
 
 
 @router.get("/zerodha/holdings", response_model=list[HoldingDTO])
-def zerodha_holdings(response: Response, portfolio: str = Query(default="utkarsh")) -> list[HoldingDTO]:
-    from shared.contracts.kite_session import kite_login_headers
-    from src.services.zerodha_service import KiteReauthRequiredError
+def zerodha_holdings(response: Response, portfolio: str = Query(default="utkarsh"),
+                     account: str | None = Query(default=None, max_length=16)) -> list[HoldingDTO]:
+    """Kite holdings, read-only. T-3396: ``account`` (a registered Kite account id) reads that account's holdings on
+    its own session and budget; each row then carries the account's id, label and role and whether Kite lists it in a
+    running exchange auction (X-Holdings-Auctions: read / unread). Without it: the primary account, as before."""
+    from shared.contracts.kite_session import PRIMARY_ACCOUNT as _PRIMARY, account_of, kite_login_headers
+    from src.services.zerodha_service import KiteAccountNotLoggedIn, KiteReauthRequiredError
 
+    which = account_of(account) if account is not None else None
+    if account is not None and which is None:
+        raise HTTPException(status_code=404, detail="unknown Kite account")
+    other = which.id if which is not None and which.id != _PRIMARY else None
     try:
-        holdings, source, reauth_required = _facade().get_holdings_readonly(portfolio_id=portfolio)
+        holdings, source, reauth_required = (_facade().get_holdings_readonly(portfolio_id=portfolio) if other is None
+                                             else _facade().get_holdings_readonly(portfolio_id=portfolio,
+                                                                                  kite_account=other))
+    except KiteAccountNotLoggedIn as exc:   # T-3396: that account has no session here (a Kite-login answer)
+        raise HTTPException(status_code=503, detail=str(exc),
+                            headers={"X-Kite-Account-State": "not-logged-in", **kite_login_headers()}) from exc
     except KiteReauthRequiredError as exc:   # T-1883: a Kite-login answer, tagged unavailable (not a server fault)
         raise HTTPException(status_code=503, detail=str(exc),
                             headers={"X-Kite-Reauth-Required": "1", **kite_login_headers()}) from exc
     except ValueError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
-    status = _facade().holdings_sync_status()
+    status = _facade().holdings_sync_status() if other is None else _facade().holdings_sync_status(other)
     synced_at = status.get("syncedAt") or ""
     response.headers["X-Holdings-Source"] = source
     response.headers["X-Holdings-Synced-At"] = synced_at
     if reauth_required:
         response.headers["X-Kite-Reauth-Required"] = "1"
-    return [HoldingDTO(**h) for h in holdings]
+    if which is None:
+        return [HoldingDTO(**h) for h in holdings]
+    from src.services.holdings_sync_service import auctions
+    in_auction = auctions(which.id)
+    response.headers["X-Holdings-Auctions"] = "unread" if in_auction is None else "read"
+    return [HoldingDTO(**{**h, "accountId": which.id, "accountLabel": which.label, "accountRole": which.role,
+                          "inAuction": None if in_auction is None else str(h.get("symbol") or "").upper() in in_auction})
+            for h in holdings]
 
 
 @router.get("/zerodha/portfolio-analysis", response_model=PortfolioAnalysisDTO)

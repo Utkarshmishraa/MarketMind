@@ -110,13 +110,20 @@ export default function PortfolioPage() {
       detail={portfolio.kiteHoldings.error?.message || 'no answer'} />
       : <KiteHoldingsBody rows={kiteRows} broker={broker} showRupees={showRupees} checkedAt={portfolio.kiteHoldings.data?.syncedAt} closed={closed}
         atOpen={portfolio.atOpen.data} />};
+  // T-3396: two Kite accounts: one holdings card per account (book first, a tracked one labelled), each with its own rows
+  // and figures, never added together; the tiles and the view cards are the headline account's, named.
+  const groups = Array.isArray(portfolio.kiteHoldings.data?.groups) ? portfolio.kiteHoldings.data.groups : null;
+  const headline = groups ? portfolio.kiteHoldings.data : null;
+  const kiteCards = groups && !readFailed ? accountHoldingsCards(groups, {showRupees, closed, atOpen: portfolio.atOpen.data, headline})
+    : [kiteCard];
   const holdingsView = useMemo(() => buildHoldingsView({rows: kiteRows, stories: (newsRead.data?.items || []).map((x) => mapStory(x)), closed}), [kiteRows, newsRead.data, closed]);
   const newsState = {error: newsRead.error ? newsRead.error.message || 'no answer' : '', at: newsRead.dataUpdatedAt || null, retry: () => newsRead.refetch()};
   const viewCards = kite ? holdingsViewCards(holdingsView, {showRupees, kiteAt, closed, news: newsState}) : [];
   // T-2507 C (design 8.2): Holdings value, Today, Total P&L, Needs a look; cash is the Desk's Size card
   const shellSession = useShellSession();   // T-2856: the shell's one session answer (before-the-open words)
-  const kpis = holdingsKpis({kite, kiteAt, kiteReason, broker, needsLook: kite ? holdingsView.actNow.length : null, showRupees, closed, session: shellSession});
-  const cards = [...viewCards, kiteCard];   // act now / watch first (T-1473), then the Kite holdings table
+  const kpis = holdingsKpis({kite, kiteAt, kiteReason, broker, needsLook: kite ? holdingsView.actNow.length : null, showRupees, closed, session: shellSession,
+    scope: headline ? accountName(headline) : null});
+  const cards = [...viewCards, ...kiteCards];   // act now / watch first (T-1473), then the Kite holdings table(s)
   // T-1648 (smoke of 387f5b60: Holdings CLS 0.347): the cards follow the Kite holdings (a card per holding goes first).
   // Until the Kite read has answered once (data or error), one loading card holds the grid; the cards are then drawn
   // once, at their settled places.
@@ -131,6 +138,41 @@ export default function PortfolioPage() {
   );
 }
 
+/** T-3396: an account's name on screen: its label, "(tracked)" when it is not the main book. */
+export function accountName(group) {
+  return `${group?.label || group?.account || 'Kite account'}${group?.role === 'tracked' ? ' (tracked)' : ''}`;
+}
+
+/** T-3396: one Kite holdings card per account, in the order served (the book first). Each card draws only its own
+ *  account's rows and figures; an account not logged in says so and shows nothing else. */
+export function accountHoldingsCards(groups, {showRupees = false, closed = false, atOpen = null, headline = null} = {}) {
+  return groups.map((g, i) => {
+    const name = accountName(g);
+    const notLoggedIn = g.loggedIn === false;
+    const kite = g.ok ? kiteFigures(g.rows || []) : null;
+    const broker = notLoggedIn
+      ? {tone: 'neutral', state: 'not-connected', title: `${name}: not logged in`, detail: g.detail || 'Log in to Kite from Settings to read its holdings.'}
+      : brokerHoldingsState({connected: true}, g);
+    const reason = g.ok ? undefined : notLoggedIn ? `${name}: not logged in to Kite` : broker.detail || broker.title;
+    return {id: i === 0 ? 'kite' : `kite-${g.account}`, title: `Kite holdings · ${name}`, ...holdingsAge(kite ? g.syncedAt || null : null, closed), w: 2,
+      ...(kite ? {} : {state: 'na', reason}),
+      chip: <span className="ui-chip" data-tone={broker.tone === 'good' ? 'ok' : broker.tone === 'warn' ? 'act' : 'info'}>{notLoggedIn ? 'not logged in' : kite ? 'read-only' : 'not read'}</span>,
+      body: <div data-testid="kite-account-group" data-account={g.account} data-role={g.role}>
+        {notLoggedIn ? <p className="ui-state" role="status" data-state="not-logged-in">{broker.title}. {broker.detail}</p>
+          : <KiteHoldingsBody rows={g.rows || []} broker={broker} showRupees={showRupees} checkedAt={g.syncedAt} closed={closed}
+            atOpen={headline && g.account === headline.account ? atOpen : null} />}
+      </div>};
+  });
+}
+
+/** T-3396: Kite lists these holdings in a running exchange auction (GET /portfolio/holdings/auctions, per account). */
+export function AuctionWarning({rows = []}) {
+  const held = rows.filter(r => r?.inAuction === true).map(r => r.symbol || r.tradingsymbol).filter(Boolean);
+  if (!held.length) return null;
+  return <p className="ui-state" role="alert" data-tone="act" data-testid="holdings-auction">
+    Kite lists these holdings in an exchange auction now: {held.join(', ')}</p>;
+}
+
 /** The Kite holdings card: the broker state in words, the allocation and the holdings table (read-only, from Kite). */
 export function KiteHoldingsBody({rows = [], broker = null, showRupees = false, checkedAt = null, closed = false, atOpen = null}) {
   const kite = kiteFigures(rows);
@@ -138,6 +180,7 @@ export function KiteHoldingsBody({rows = [], broker = null, showRupees = false, 
   // allocation chart is larger and the parts share the height
   return <section aria-label="Kite holdings overview" className={styles.kiteBody}>
     {broker ? <p className="ui-state" role="status" data-state={broker.state} title={broker.detail}>{broker.title}{showRupees ? '' : ' · P&L values hidden on this host'}</p> : null}
+    <AuctionWarning rows={rows} />
     {kite.valued.length ? <>
       {/* T-2959: the holdings' expected change at the GIFT NIFTY implied open (the Tracker's at_open; RESEARCH, advisory) */}
       <HoldingsAtOpen block={atOpen} showRupees={showRupees} />

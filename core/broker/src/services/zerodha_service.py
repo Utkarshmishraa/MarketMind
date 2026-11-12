@@ -4,6 +4,7 @@ import os
 from datetime import datetime, timezone
 from pathlib import Path
 from shared.data_dirs import BROKER_DATA_DIR   # T-2508: the data keeps its folder (core/server/data)
+from shared.contracts.kite_session import PRIMARY_ACCOUNT
 
 from src.services.ai_orchestrator import AIOrchestrator
 from src.services import broker_config_service
@@ -44,7 +45,10 @@ def _env(name: str, default: str = "") -> str:
     return str(_FILE_ENV.get(name, default)).strip()
 
 
-def _snapshot_path() -> Path:
+def _snapshot_path(kite_account: str | None = None) -> Path:
+    if kite_account and kite_account != PRIMARY_ACCOUNT:   # T-3396: another Kite account's own snapshot (its sync's)
+        from src.services.holdings_sync_service import snapshot_path
+        return snapshot_path(kite_account)
     configured = _env("ZERODHA_SNAPSHOT_PATH")
     if configured:
         return Path(configured)
@@ -119,8 +123,8 @@ def _known(value) -> float | None:
     return number if math.isfinite(number) else None
 
 
-def _load_snapshot_holdings() -> list[dict]:
-    path = _snapshot_path()
+def _load_snapshot_holdings(kite_account: str | None = None) -> list[dict]:
+    path = _snapshot_path() if kite_account is None else _snapshot_path(kite_account)
     if not path.exists():
         return []
     try:
@@ -336,14 +340,38 @@ class KiteReauthRequiredError(ValueError):
     access token appears expired, so callers can prompt for reconnect."""
 
 
-def get_holdings_readonly(portfolio_id: str = "utkarsh") -> tuple[list[dict], str, bool]:
+class KiteAccountNotLoggedIn(ValueError):
+    """T-3396: a further Kite account has no session on this machine (its holdings are not read)."""
+
+
+def _other_account_holdings(kite_account: str) -> tuple[list[dict], str, bool]:
+    """T-3396: one further Kite account's holdings: its own sync (session, budget, snapshot); a failed read falls back
+    to that account's own last snapshot, never to another account's."""
+    from src.services.holdings_sync_service import sync_holdings
+    result = sync_holdings(kite_account=kite_account)
+    if result.get("errorCode") == "kite_not_logged_in":
+        raise KiteAccountNotLoggedIn(result["error"])
+    reauth = result.get("errorCode") == "kite_token_expired"
+    holdings = _load_snapshot_holdings(kite_account)
+    if result.get("error") and not holdings:
+        raise (KiteReauthRequiredError if reauth else ValueError)(result["error"])
+    source = "snapshot" if result.get("error") else "live"
+    return [_normalize_holding(item) for item in mark_sold_not_settled(holdings, kite_account)], source, reauth
+
+
+def get_holdings_readonly(portfolio_id: str = "utkarsh", kite_account: str | None = None) -> tuple[list[dict], str, bool]:
     """Return (holdings, source, kite_reauth_required).
 
     kite_reauth_required is True whenever the sync attempt failed specifically
     because the Kite access token appears expired (vs. e.g. no broker
     configured) — callers use this to prompt the user to reconnect rather than
     showing a generic error.
+    T-3396: ``kite_account`` reads that registered Kite account's holdings (its own sync and snapshot); a further
+    account not logged in raises KiteAccountNotLoggedIn and never falls back to an old snapshot of a session that is
+    gone. The primary account (None) reads exactly as before.
     """
+    if kite_account and kite_account != PRIMARY_ACCOUNT:
+        return _other_account_holdings(kite_account)
     import logging
     _log = logging.getLogger(__name__)
 
@@ -386,7 +414,7 @@ def get_holdings_readonly(portfolio_id: str = "utkarsh") -> tuple[list[dict], st
     return [_normalize_holding(item) for item in mark_sold_not_settled(holdings)], "live", False
 
 
-def mark_sold_not_settled(holdings: list[dict]) -> list[dict]:
+def mark_sold_not_settled(holdings: list[dict], kite_account: str | None = None) -> list[dict]:
     """T-2389: shares sold and not yet settled are reported apart (soldQuantity, "sold, settles <soldSettlesOn>"), never
     as held. Two sources: Kite's used_quantity (holdings_sync_service) and the server's captured fills
     (trade_journal.last_delivery_sales: the last delivery (CNC) sale of the symbol and the quantity it sold). Live 30
@@ -398,7 +426,12 @@ def mark_sold_not_settled(holdings: list[dict]) -> list[dict]:
     from src.services import market_state_service, trade_journal
 
     try:
-        sales = trade_journal.last_delivery_sales()
+        if kite_account and kite_account != PRIMARY_ACCOUNT:
+            # T-3396: a further account's own captured fills only (its hashed user id); not captured yet: none
+            own = trade_journal._last_of(kite_account).get("account")
+            sales = trade_journal.last_delivery_sales(account=own) if own else {}
+        else:
+            sales = trade_journal.last_delivery_sales()
         today = market_state_service.ist_today(trade_journal._now())
     except Exception:   # noqa: BLE001 - no readable fills: Kite's used_quantity alone, settle date unknown
         sales, today = {}, None
