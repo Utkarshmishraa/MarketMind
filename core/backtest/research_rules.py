@@ -1016,7 +1016,7 @@ def _view_of(body: dict | None) -> dict:
     for r in body.get("rules") or []:
         dev = r.get("development") or {}
         rules.append({"name": r.get("name"), "title": r.get("title"), "ticket": r.get("ticket"), "state": r.get("state"), "reason": r.get("reason"),
-                      "status": r.get("status", STATUS), "universe": r.get("universe"), "timeframe": r.get("timeframe"), "costs": r.get("costs"),
+                      "status": r.get("status", STATUS), "universe": r.get("universe"), "timeframe": r.get("timeframe"), "sides": r.get("sides"), "costs": r.get("costs"),
                       "registered": r.get("registered"), "nearest_class": r.get("nearest_class"), "seconds": r.get("seconds"),
                       "development": {k: dev.get(k) for k in ("span", "sessions", "symbols", "signals")},
                       "forward": {k: (r.get("forward") or {}).get(k) for k in ("from", "to", "signals", "open")},

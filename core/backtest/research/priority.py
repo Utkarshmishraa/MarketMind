@@ -12,11 +12,14 @@ setup is promoted or dropped with no code change:
   held past its own session is not covered by that one-session replay and is counted as not judged, never guessed;
 * per setup: trades, win rate, paper net after costs, net under stress, the two periods (the earlier and later half of
   its sessions) under stress, the worst day under stress, t of the stress result per trade;
-* eligible (SMALL EDGE) when ALL hold: at least ``min_trades`` stress-judged trades over ``min_sessions`` sessions, the
+* eligible (PAPER LEADER) when ALL hold: at least ``min_trades`` stress-judged trades over ``min_sessions`` sessions, the
   stress replay covers at least ``min_stress_coverage`` of its paper trades, paper net and stress net both above zero,
   both periods above zero under stress, and its worst stress day loses at most ``max_worst_day_share`` of its stress
-  net. PROVEN additionally needs ``proven.min_trades`` trades, ``proven.min_sessions`` sessions and t >= ``proven.min_t``.
-  Anything else: NO EDGE. A setup that cannot be measured fails closed (not listed).
+  net. PAPER STRONG additionally needs ``proven.min_trades`` trades, ``proven.min_sessions`` sessions and t >= ``proven.min_t``.
+  Anything else: NOT LISTED. T-3364 (board review 12 Nov): these are paper-ranking words of their own, never the research
+  library's PROVEN / SMALL EDGE (``research_rules.tier_of``, the one grader): this rule has no luck test across the
+  setups it compares and re-picks nightly, so the label says how many setups were compared and that luck is not ruled
+  out. A setup that cannot be measured fails closed (not listed).
 
 The list (``priority.json`` in the scorecard folder, $MIA_SCORECARD_DIR) carries each entry's evidence and is valid for
 ``valid_sessions`` sessions after the one it was built on (a list the night did not rebuild stops promoting). The ideas
@@ -47,9 +50,10 @@ STRESS_DIR = "stress"
 STRESS_SCHEMA = "paper_stress/1"
 LABEL = ("PAPER / SIMULATED: paper trades priced on a recorded quote, 1 lot each, after costs; stress = the execution-aware "
          "replay's stress model (p90 spread, 2 ticks slippage a side, late entry). Decision support only: no order.")
-PROVEN, SMALL_EDGE, NO_EDGE = "PROVEN", "SMALL EDGE", "NO EDGE"
-LISTED = (PROVEN, SMALL_EDGE)
-WORDS = {PROVEN: "Priority: proven on paper", SMALL_EDGE: "Priority: small edge on paper"}
+STRONG, LEADER, NOT_LISTED = "PAPER STRONG", "PAPER LEADER", "NOT LISTED"
+LISTED = (STRONG, LEADER)
+WORDS = {STRONG: "Priority: strong on paper", LEADER: "Priority: paper leader"}
+LUCK = "best of {n} setups compared on paper, luck not ruled out"
 ALERTS_YAML = Path(__file__).resolve().parents[2] / "config" / "alerts.yaml"
 RULE_KEYS = ("lookback_sessions", "min_trades", "min_sessions", "min_stress_coverage", "max_worst_day_share",
              "valid_sessions")
@@ -221,7 +225,7 @@ def judge(m: dict, rule: dict) -> dict:
               f"at least {p['min_sessions']:g} sessions": m.get("sessions", 0) >= p["min_sessions"],
               f"t at least {p['min_t']:g}": m.get("t") is not None and m["t"] >= p["min_t"]}
     edge = all(checks.values())
-    grade = PROVEN if edge and all(proven.values()) else SMALL_EDGE if edge else NO_EDGE
+    grade = STRONG if edge and all(proven.values()) else LEADER if edge else NOT_LISTED
     failing = [k for k, ok in checks.items() if not ok] + ([k for k, ok in proven.items() if not ok] if edge else [])
     return {"grade": grade, "listed": grade in LISTED, "checks": {**checks, **{f"proven: {k}": v for k, v in proven.items()}},
             "failing": failing}
@@ -257,7 +261,8 @@ def build(rows: list[dict], stress: dict, rule: dict, session: str, until: str) 
         verdict = judge(m, rule)
         setups.append({"family": family, **m, **verdict})
         if verdict["listed"]:
-            listed.append({"family": family, "grade": verdict["grade"], "label": WORDS[verdict["grade"]],
+            listed.append({"family": family, "grade": verdict["grade"],
+                           "label": f"{WORDS[verdict['grade']]} ({LUCK.format(n=len(figures))})",
                            "evidence": evidence(family, m), "trades": m["trades"], "sessions": m["sessions"],
                            "paper_net": m["paper_net"], "stress_net": m["stress_net"]})
     return {"schema": SCHEMA, "label": LABEL, "session": session, "valid_until": until,

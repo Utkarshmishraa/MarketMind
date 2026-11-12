@@ -51,7 +51,7 @@ def test_a_setup_that_holds_up_under_stress_is_listed_as_small_edge():
     assert (m["trades"], m["sessions"], m["stress_judged"], m["win_pct"]) == (40, 8, 40, 100.0)
     assert m["periods"]["earlier"]["stress"] == 6000.0 and m["periods"]["later"]["stress"] == 6000.0
     verdict = pr.judge(m, RULE)
-    assert verdict["grade"] == pr.SMALL_EDGE and verdict["listed"]
+    assert verdict["grade"] == pr.LEADER and verdict["listed"]
     assert any("at least 100 trades" in f for f in verdict["failing"])   # why it is not PROVEN
 
 
@@ -72,7 +72,7 @@ def test_a_setup_that_holds_up_under_stress_is_listed_as_small_edge():
 def test_each_check_of_the_rule_can_keep_a_setup_off(change, failing):
     rows, stress = change(*record())
     verdict = pr.judge(pr.measure(rows, stress)["MY_GOOD"], RULE)
-    assert verdict["grade"] == pr.NO_EDGE and not verdict["listed"]
+    assert verdict["grade"] == pr.NOT_LISTED and not verdict["listed"]
     assert failing in verdict["failing"]
 
 
@@ -81,7 +81,7 @@ def test_proven_needs_the_proven_block():
     rows = [row(i, s, net=500.0) for s in days for i in range(5)]
     stress = {r["idea_id"]: 300.0 + (i % 5) * 10 for i, r in enumerate(rows)}   # spread so t is defined
     verdict = pr.judge(pr.measure(rows, stress)["MY_GOOD"], RULE)
-    assert verdict["grade"] == pr.PROVEN
+    assert verdict["grade"] == pr.STRONG
 
 
 def test_a_modelled_fill_never_counts():
@@ -140,10 +140,12 @@ def test_nightly_list_promotes_and_demotes_with_no_code_change(tmp_path, monkeyp
     assert on_disk["listed"] == body["listed"]
     assert [e["family"] for e in body["listed"]] == ["MY_GOOD"]
     entry = body["listed"][0]
-    assert entry["label"] == "Priority: small edge on paper"
+    # T-3364: its own paper words, never the library's SMALL EDGE, and how many setups it was picked from
+    assert entry["label"] == "Priority: paper leader (best of 2 setups compared on paper, luck not ruled out)"
+    assert entry["grade"] == "PAPER LEADER" and "EDGE" not in entry["label"].upper()
     assert "40 paper trades over 8 sessions" in entry["evidence"] and "under stress Rs +12,000" in entry["evidence"]
     assert body["session"] == "2026-10-08" and body["valid_until"] > "2026-10-08"
-    assert {s["family"]: s["grade"] for s in body["setups"]} == {"MY_GOOD": pr.SMALL_EDGE, "STAGED_BREAKOUT": pr.NO_EDGE}
+    assert {s["family"]: s["grade"] for s in body["setups"]} == {"MY_GOOD": pr.LEADER, "STAGED_BREAKOUT": pr.NOT_LISTED}
     # the record turns: the cached stress replay is cleared, the next night drops the setup by itself
     for f in (out / pr.STRESS_DIR).glob("*.json"):
         f.unlink()

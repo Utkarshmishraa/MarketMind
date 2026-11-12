@@ -35,16 +35,18 @@ REGISTER = {"families": [{"family": "STAGED_BREAKOUT", "stage": "UNCALIBRATED"},
 # ---------------------------------------------------------------------------------------------- the grade
 
 def test_a_family_is_graded_in_the_librarys_three_tiers_and_says_what_is_missing():
-    """Old code: a family showed only "Not passed yet" (its certificate); a modest real edge read like a loss."""
-    assert parts.family_grade(FAMILY, True)["grade"] == rr.SMALL_EDGE
+    """Old code: a family showed only "Not passed yet" (its certificate); a modest real edge read like a loss. T-3364: an own
+    figure is graded by the library's one grader, so it names every check it misses."""
+    own = parts.family_grade(FAMILY, True, peers=[FAMILY])
+    assert own["grade"] == rr.NO_EDGE and parts.NO_HALVES in own["missing"]
     certified = parts.family_grade({**FAMILY, "certification": "CERTIFIED"}, True)
     assert certified["grade"] == rr.PROVEN and certified["missing"] == []
     losing = parts.family_grade({**FAMILY, "expectancy_rs": -5.0}, True)
-    assert losing["grade"] == rr.NO_EDGE and "after-cost result above zero" in losing["missing"]
-    assert "likely range above zero" in parts.family_grade({**FAMILY, "expectancy_ci": None}, True)["missing"]
+    assert losing["grade"] == rr.NO_EDGE and "mean>0" in losing["missing"]
+    assert "no likely range: t unknown" in parts.family_grade({**FAMILY, "expectancy_ci": None}, True)["missing"]
     assert "last 60 sessions above zero" in parts.family_grade(FAMILY, False)["missing"]   # recent windows unreadable
     few = parts.family_grade({**FAMILY, "trades": 12}, True)
-    assert few["grade"] == rr.NO_EDGE and f"{rr.MIN_N}+ trades" in few["missing"]
+    assert few["grade"] == rr.NO_EDGE and "n>=30" in few["missing"]
     recent = parts.family_grade({"basis": "RECENT_ONLY", "trades": 400, "expectancy_rs": 50.0}, True)
     assert recent["grade"] == rr.NO_EDGE and "recent sessions only" in recent["missing"][0]
     assert all("plain-buying control" in parts.family_grade(f, True)["basis"] for f in (FAMILY, {**FAMILY, "trades": 1}))
@@ -55,6 +57,56 @@ def test_a_family_with_a_library_row_takes_its_tier_graded_over_the_control():
     assert got["grade"] == rr.SMALL_EDGE and got["source"] == "library" and "+0.12%" in got["basis"]
     assert parts.family_grade(FAMILY, True, RESEARCH)["source"] == "own"          # no library row of that name
     assert parts.library_tier("CUP_HANDLE", RESEARCH) is None                     # a failed rule grades nothing
+
+
+# ---------------------------------------------------------------------------------------------- T-3364: one SMALL EDGE
+
+def test_t3364_an_own_nightly_figure_never_reaches_small_edge_by_a_second_rule():
+    """Old code: 30+ trades, mean > 0, range low > 0 and last 60 > 0 gave SMALL EDGE on the Backtest page, with no t, no
+    luck correction, no halves: a second definition beside the library's. Now the one grader (tier_of) decides."""
+    strong = {**FAMILY, "trades": 900, "expectancy_rs": 300.0, "expectancy_ci": [250.0, 350.0]}
+    got = parts.family_grade(strong, True, peers=[strong])
+    assert got["grade"] == rr.NO_EDGE and got["t"] > 3
+    assert "both halves>0" in got["missing"] and "most neighbours>0" in got["missing"]
+
+
+def test_t3364_the_modelled_haircut_is_taken_before_grading():
+    """Old code graded the raw modelled mean: Rs +150 a trade on modelled premiums read as above zero although the
+    measured model bias is Rs 180 a trade."""
+    bench = {"model_gain_rs_per_trade": 180.0}
+    modelled = {**FAMILY, "expectancy_rs": 150.0, "expectancy_ci": [100.0, 200.0],
+                "upper_bound": {"state": "UPPER_BOUND", "benchmark": bench}, "modelled_trades": 120}
+    got = parts.family_grade(modelled, True, peers=[modelled])
+    assert got["mean_after_haircut"] == -30.0 and "mean>0" in got["missing"]
+    assert got["missing"][0].startswith("graded after the Rs 180/trade modelled-premium haircut")
+    unread = {**modelled, "upper_bound": {"state": "UPPER_BOUND", "benchmark": None}}
+    assert "modelled premiums with no readable haircut benchmark" in parts.family_grade(unread, True, peers=[unread])["missing"]
+
+
+def test_t3364_luck_test_runs_over_every_family_shown():
+    """BH q over every family and side beside it: the same figure alone or among many losers gets a different q; without
+    peers q is unknown and the check fails closed."""
+    row = {**FAMILY, "expectancy_rs": 60.0, "expectancy_ci": [20.0, 100.0]}
+    losers = [{**FAMILY, "family": f"L{i}", "expectancy_rs": -10.0, "expectancy_ci": [-50.0, 30.0]} for i in range(20)]
+    alone = parts.family_grade(row, True, peers=[row])["bh_q"]
+    crowd = parts.family_grade(row, True, peers=[row, *losers])["bh_q"]
+    assert alone is not None and crowd > alone
+    assert parts.family_grade(row, True)["bh_q"] is None and "BH q<=0.1" in parts.family_grade(row, True)["missing"]
+
+
+def test_t3364_the_library_line_follows_the_rows_side():
+    """Old code took the rule's first line whatever the row's side: a SELL / PE row showed the bull line's SMALL EDGE."""
+    research = {"state": "OK", "rules": [
+        {"name": "FLAG_POLE", "state": "OK", "sides": "both",
+         "tiers": {"bull": {"tier": rr.SMALL_EDGE}, "bear": {"tier": rr.NO_EDGE}}},
+        {"name": "LONG_ONLY", "state": "OK", "sides": "long", "tiers": {"signal": {"tier": rr.SMALL_EDGE}}},
+        {"name": "ORB", "state": "OK", "sides": "both", "tiers": {"REVERSAL|15": {"tier": rr.SMALL_EDGE}, "RETEST|15": {"tier": rr.NO_EDGE}}}]}
+    assert parts.library_tier("FLAG_POLE", research, "PE")["grade"] == rr.NO_EDGE
+    assert parts.library_tier("FLAG_POLE", research, "SELL")["line"] == "bear"
+    assert parts.library_tier("FLAG_POLE", research, "CE")["grade"] == rr.SMALL_EDGE
+    assert parts.library_tier("LONG_ONLY", research, "SELL") is None           # a long-only rule never grades a sell
+    assert parts.library_tier("LONG_ONLY", research, "BUY")["grade"] == rr.SMALL_EDGE
+    assert parts.library_tier("ORB", research, "BUY") is None                  # several lines, none on a side: no pick
 
 
 # ---------------------------------------------------------------------------------------------- the equity curve
@@ -189,7 +241,8 @@ def test_the_families_tab_is_one_read_with_grades_register_rows_curves_and_the_d
     first = _get(app, "/api/ideas/backtest/view/families").json()
     rows = {r["key"]: r for r in first["families"]["rows"]}
     assert set(rows) == {"STAGED_BREAKOUT-CE", "STAGED_BREAKDOWN-PE", "BREAKOUT-BUY"}
-    assert rows["STAGED_BREAKOUT-CE"]["grade"]["grade"] == rr.SMALL_EDGE and rows["STAGED_BREAKDOWN-PE"]["grade"]["grade"] == rr.NO_EDGE
+    assert rows["STAGED_BREAKOUT-CE"]["grade"]["grade"] == rr.NO_EDGE and rows["STAGED_BREAKOUT-CE"]["grade"]["bh_q"] is not None
+    assert rows["STAGED_BREAKDOWN-PE"]["grade"]["grade"] == rr.NO_EDGE
     assert rows["BREAKOUT-BUY"]["kind"] == "RECENT_ONLY" and rows["STAGED_BREAKOUT-CE"]["register"]["stage"] == "UNCALIBRATED"
     assert [r["family"] for r in first["families"]["untested"]] == ["INDEX_LEVELS"]
     assert first["families"]["drawer"]["study_evidence"]["attempted_trials"] == 900

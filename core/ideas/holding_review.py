@@ -475,7 +475,7 @@ def edge_inputs(trading_db, store, params: dict) -> tuple[list, Callable, Callab
         best = None
         for f in rows:
             if str(f.get("family")) == family and str(f.get("side")) == side:
-                g = parts.family_grade(f, recent_ok, research)
+                g = parts.family_grade(f, recent_ok, research, rows)
                 if best is None or (g["grade"] in EDGE_GRADES and (best["grade"] not in EDGE_GRADES
                                                                     or g["grade"] == EDGE_GRADES[0])):
                     best = g

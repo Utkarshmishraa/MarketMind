@@ -213,7 +213,7 @@
     return `${setups.length} setups on this stock and side: ${setups.map(s => (s.weight ? `${s.name} (${s.weight})` : s.name)).join('; ')}`;
   }
   // Owner 12 Nov 2026: the paper priority list's stamp on an idea alert (the server's, ideas/ideas/priority_list.py):
-  // {label: 'Priority: small edge on paper', evidence}. Only the label and its evidence words; nothing here judges it. Pure.
+  // {label: 'Priority: paper leader (best of 24 setups compared on paper, luck not ruled out)', evidence}. Only the label and its evidence words; nothing here judges it. Pure.
   function priorityOf(p) {
     return p && typeof p === 'object' && str(p.label) ? {label: str(p.label), evidence: str(p.evidence)} : null;
   }
