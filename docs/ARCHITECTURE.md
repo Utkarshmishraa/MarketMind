@@ -298,6 +298,10 @@ evening lists and rebuild the evening ranking with the ideas service's own reade
 copies, never the live store); the options lane's regime router reads the backtest's one intraday regime classifier
 (`backtest.core.regime_report.regime_at`) instead of a copy.
 
+Import exception deleted 12 Nov (T-3004): the batch result file contract moved to `shared.contracts.batch_result`, so
+the paper ledger no longer imports the jobs package. Eleven ideas -> backtest/jobs exceptions remain (gate version,
+lookup, freshness, batch health); they need a jobs-written state file with a fail-closed reader.
+
 `core/ideas/ideas/market_regime.py` reads NIFTY's closed day and week trend through the one research rule in backtest
 (the morning market regime word; it replaced the deleted live alert filter's facts module, 8 Nov). In
 `docs/architecture/owners.yaml`.
