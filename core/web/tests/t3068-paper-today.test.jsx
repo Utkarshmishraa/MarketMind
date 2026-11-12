@@ -68,9 +68,20 @@ describe('paperTodayView', () => {
     expect(view.inTrade[0].now).toMatch(/^₹70\.00 at 10:31.*old price$/);
     expect(view.inTrade[0].stale).toBe(true);
     expect(view.inTrade[1].now).toBe('No price yet');
-    expect(view.inTrade[1].result).toBe('Not available');
+    expect(view.inTrade[1].result).toBe('No result: price could not be read');
     expect(view.inTrade[1].tone).toBe('none');
     expect(view.facts).toContainEqual(['Prices', '1 old, 1 missing', 'none']);
+  });
+
+  it('T-3270: off-market an open trade shows the last close with its date and time; no price says why, never bare', () => {
+    const off = {session: '2026-11-06', is_today: false, in_session: false};
+    const view = paperTodayView(body([inTrade({price: {value: 1190.4, at: '2026-11-06T15:30:00+05:30', basis: 'LAST_TRADE', stale: false}}),
+      inTrade({idea_id: 'a2', price: null, open: null})], off));
+    expect(view.inTrade[0].now).toMatch(/^₹1,190\.40 · close 0?6 Nov 15:30$/);
+    expect(view.inTrade[1].now).toBe('price could not be read: no quote or bar close stored for it');
+    expect(view.inTrade[1].result).toBe('No result: price could not be read');
+    const words = view.inTrade.flatMap(r => [r.now, r.result]);
+    expect(words.filter(w => /No last price|^Not available$/.test(w))).toEqual([]);
   });
 
   it('a figure without costs is called before costs, never after costs', () => {
