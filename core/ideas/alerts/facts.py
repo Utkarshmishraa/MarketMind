@@ -203,7 +203,9 @@ def derived(active: list[dict] | None, now: datetime, cfg: dict, open_ids=frozen
         if stop_hit:   # the plan ended at the stop: STOP_HIT (critical, its own producer) is the alert
             continue
         sgn = 1 if _is_long(r) else -1
-        stop = row_stop(r)
+        # T-3356: a hedged pair's protection leg (the Tracker's mark) is not warned near its own premium stop
+        protection = isinstance(r.get("hedge"), dict) and r["hedge"].get("role") == "PROTECTION"
+        stop = None if protection else row_stop(r)
         if stop is not None:
             left, denom = sgn * (ltp - stop), max(abs(avg - stop), ltp * ap["min_denominator_pct"])
             hold = held("STOP_APPROACHING", key)

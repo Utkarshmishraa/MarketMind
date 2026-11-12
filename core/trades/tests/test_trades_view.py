@@ -241,7 +241,7 @@ def test_the_real_tracker_builds_the_view(world):  # noqa: F811 - the real Perso
     view.build()
     [row] = view.parts["closed"]["rows"]
     assert row["id"] == "iex" and row["entry"] == 2.31 and row["exit"] == 2.05 and row["word"] in ("lost", "not known")
-    assert view.parts["open"] == {"state": "ok", "rows": []}
+    assert view.parts["open"] == {"state": "ok", "rows": [], "groups": []}   # T-3356: no hedged pair
     assert view.parts["totals"]["state"] == "ok" and view.parts["totals"]["week"]["from"] == "2026-10-12"
     assert view.parts["kite"]["word"] == "could not be read"   # no Kite read in this process yet: said, never empty
     assert view.parts["sync"]["word"] == "not read yet"

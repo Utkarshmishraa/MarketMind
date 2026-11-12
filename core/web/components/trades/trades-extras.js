@@ -85,6 +85,8 @@ export function nextAction(row) {
   const time = r.file?.time || {};
   const keep = r.keep || null;
   const chip = key => (r.chips || []).find(c => c && c.key === key) || null;
+  // T-3356: a hedged pair's protection leg: kept as insurance, judged by the pair's stop (never "Exit" on its own)
+  if (r.word === 'protection') return {key: 'hedge', word: 'Keep as protection', text: isNum(r.stop) ? `pair stop ${fmt(r.stop)}` : 'the protected leg has the stop', tone: 'info', now: false};
   if (r.word === 'stop hit') return {key: 'exit-stop', word: 'Exit now', text: 'the stop is hit', tone: 'crit', now: true};
   if (r.word === 'no stop') return {key: 'set-stop', word: 'Set a stop', text: 'no stop in force', tone: 'crit', now: true};
   if (time.plan_exit_applies && isNum(time.minutes_to_plan_exit) && time.minutes_to_plan_exit <= 0) {

@@ -14,7 +14,8 @@ from trades.personal_rules import _num, _parse
 
 # the verdict's reason -> the open row's one status word (personal_rules.verdict_for)
 VERDICT_WORDS = {"STOP": "stop hit", "STOP_HIT_RECORDED": "stop hit", "ALL_TARGETS": "targets hit",
-                 "TARGET_REACHED": "target hit", "WITHIN_RULES": "hold", "RULES_BROKEN_ADVISORY": "hold"}
+                 "TARGET_REACHED": "target hit", "WITHIN_RULES": "hold", "RULES_BROKEN_ADVISORY": "hold",
+                 "HEDGE_LEG": "protection"}   # T-3356: a protective hedge leg (trades.hedges), judged by the pair
 CLOSED_DAYS = 30   # the closed trades listed: the last 30 calendar days (the list facts of each leg)
 
 
@@ -60,6 +61,10 @@ def open_row(item: dict) -> dict:
     verdict = item.get("verdict") or {}
     word = ("no stop" if stop is None else "stale" if now["word"] == "stale"
             else VERDICT_WORDS.get(verdict.get("reason"), "hold"))
+    hedge = item.get("hedge") if isinstance(item.get("hedge"), dict) else None
+    protection = bool(hedge) and hedge.get("role") == "PROTECTION"
+    if protection:   # T-3356: the protection leg shows the pair's stop and no money-at-its-own-stop line
+        stop, word = _num(verdict.get("stop")), "protection"
     user = item.get("user_plan") or {}
     plan = user.get("exit_at")
     return {"id": item.get("id"), "name": item.get("name") or item.get("tradingsymbol"),
@@ -75,8 +80,10 @@ def open_row(item: dict) -> dict:
             # owner 9 Nov 2026: one line each, its sentence behind the ?
             "keep": view_lines.keep(item), "alert": view_lines.latest_alert(item), "gift": view_lines.gift_leg(item),
             "help": verdict.get("headline") or (risk.get("text") if stop is None else None),
+            # T-3356: the protective hedge this leg belongs to (group id and role; the groups are the part's `groups`)
+            "hedge": hedge, "stop_of": "pair" if protection else None,
             # owner 11 Nov 2026: the old card's money at the stop, chips, booked lots and the trade file's cards
-            "risk": view_file.risk(item), "chips": view_file.chips(item), "booked": view_file.booked(item),
+            "risk": None if protection else view_file.risk(item), "chips": view_file.chips(item), "booked": view_file.booked(item),
             "estimate": view_file.estimate(item), "broken_count": len(verdict.get("rules_broken") or []),
             "file": view_file.file_facts(item),
             # T-3313: whose Kite account (only when more than one is registered: the tracker sets it then)

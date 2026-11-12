@@ -220,6 +220,9 @@ def position_row(row: dict, as_of: Any = None) -> dict:
     ltp, stop = _num(row.get("ltp")), _num(row.get("current_stop") or row.get("stop") or row.get("risk_stop"))
     short = str(row.get("side") or "").upper() in ("SELL", "SHORT")
     through = ltp is not None and stop is not None and stop > 0 and (ltp >= stop if short else ltp <= stop)
+    # T-3356: the protection leg of a hedged pair (the Tracker's mark) is never "At stop" on its own premium stop
+    hedge = row.get("hedge") if isinstance(row.get("hedge"), dict) else {}
+    through = through and hedge.get("role") != "PROTECTION"
     stale = bool(row.get("quote_stale")) or row.get("quote_state") == "STALE"
     if through:
         status, band, why = "At stop", ACT, f"Price {price(ltp)} is through the stop {price(stop)}."
