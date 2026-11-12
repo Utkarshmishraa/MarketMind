@@ -113,3 +113,15 @@ export function useMarketInsight({symbol, chainOn, decisionOn, smartMoneyOn = tr
     decision: useInsight(INSIGHT_QUERIES.decision(symbol, decisionOn)),
   };
 }
+
+/** T-996: the Direction by index card's reads: the rule decision of each of the four indices, once a minute (the same
+ * key as the page's own decision read, so the picked index is one request). */
+export const DIRECTION_POLL_MS = 60_000;
+export function useDirectionReads(symbols: readonly string[], enabled: boolean) {
+  const reads: Record<string, ReturnType<typeof useInsight>> = {};
+  for (const s of symbols) {
+    // eslint-disable-next-line react-hooks/rules-of-hooks -- `symbols` is a fixed constant list: the same hooks every render
+    reads[s] = useInsight(insightQuery('signals/decision', {symbol: sym(s)}, () => insightApi.decision(s), {enabled, intervalMs: DIRECTION_POLL_MS}));
+  }
+  return reads;
+}
