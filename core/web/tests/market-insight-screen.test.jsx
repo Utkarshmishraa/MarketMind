@@ -481,7 +481,8 @@ describe('T-608 question tabs and compact tables', () => {
     // (t2561-options-loading-cards.test.jsx)
     const pending = optionsScreen({ symbol: 'NIFTY', symbols: ['NIFTY'], pair: 'NIFTY_BANKNIFTY', q: 'q1', ui: UI, now: F.NOW, actions,
       renderers: FIXTURE_RENDERERS, data: { ...SCREEN_DATA, oi: { data: null, error: '', loading: true } } });
-    expect(pending.cards.map(c => c.id)).toEqual(['ladder', 'change', 'signals', 'means', 'iv', 'find']);
+    // T-3403: What to check now leads, loading with the rest
+    expect(pending.cards.map(c => c.id)).toEqual(['check', 'ladder', 'change', 'signals', 'means', 'iv', 'find']);
     expect(pending.kpis.every(k => k.loading)).toBe(true);
     // once placed (an index switch reloads the reads), the grid stays
     expect(optionsScreen({ symbol: 'NIFTY', symbols: ['NIFTY'], pair: 'NIFTY_BANKNIFTY', q: 'q1', ui: UI, now: F.NOW, actions, placed: true,

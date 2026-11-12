@@ -10,12 +10,16 @@ import { beforeOpenLine } from '@/lib/ui-core/empty-words.js';
 import { DASH, isNum, lakhs, strike as fmtStrike } from './lib/format';
 import { fixed, signedNumber } from '@/lib/ui-core/money.js';
 import OiLadder from './OiLadder';
-import { ChartDrawer, DrawerLauncher, GlossaryCard, Term } from './parts';
+import { ChartDrawer, DrawerLauncher, GlossaryCard, MeaningLine, Term, TermNotes } from './parts';
+import { checkNow } from './check-now';
+import { CARD_MEANINGS, firstUses } from './page-words';
+import { ivCardFact } from './lib/charts';
+import { PICKER_LABELS } from './research-model';
 import { DRAWERS, TOOLS, countsWords, lotsText, pcrWindows, requestPlan, shortDate } from './model';
 import { insightScreenModel } from './screen-model';
 import { OiSymbolBlock } from './OiAnalyticsTab';
 import { useDirectionReads, useMarketInsight } from '@/hooks/useMarketInsight';
-import { directionMeters } from './direction-meter';
+import { METER_NOTE, directionMeter, directionMeters } from './direction-meter';
 import { DirectionDetail, DirectionMeters } from './DirectionMeters';
 import { StaleAfterContext } from './ui';
 import { DECISION_SUPPORT, PAIRS, PROVIDER_NOTE, SYMBOLS, pairOf } from './lib/labels';
@@ -228,6 +232,13 @@ export function optionsScreen({ symbol, symbols, pair, q, strike, ui, now, actio
     iv: costLead(chainData, { contract: strike, lotSize, waiting: beforeOpenLine(shellSession, 'traded option prices') }),
   };
   const chainAge = chainData?.timestamp ? { asOf: chainData.timestamp, staleAfterS: staleAfter ?? undefined, closed } : {};
+  // T-3403 (owner 12 Nov 2026: the page was not understood): the first card answers, in four plain lines with their
+  // numbers, which way the index leans, how strong, which levels matter and what options cost now (check-now.js); every
+  // figure is one of this page's reads (this index's direction score, the near-price lean, the option positions, the chain)
+  const meter = meters?.find(m => m.symbol === symbol && m.score !== null)
+    || (data.decision?.data ? directionMeter(symbol, data.decision) : null);
+  const ivNow = ivCardFact(chainData).value;
+  const check = oi ? checkNow({ name: PICKER_LABELS[symbol] || symbol, meter, near: leads.signals, oi, spot, expiry, iv: ivNow && ivNow !== '—' ? ivNow : '', closed }) : null;
   // T-2582 / T-2561: one reserved box per lead (the line, its loading lines or its message), so a read landing moves nothing
   const leadBox = (id, lead, { loading = '', empty = null } = {}) => (
     <div className={s.leadBox} data-reserved-lines={LEAD_LINES} data-lead-card={id}>
@@ -264,35 +275,55 @@ export function optionsScreen({ symbol, symbols, pair, q, strike, ui, now, actio
   const cards = pending && !drawPending ? [] : !demoView.show && !pending ? [
     { id: 'nolive', title: 'No live data', w: 3, body: <div data-testid="no-live-data"><EmptyState state="unavailable" title="No live data" reason={String(demoView.empty || '').replace(/^No live data:\s*/i, '')} /></div> },
   ] : [
+    // T-3403: What to check now leads the page (act, but calm: it ranks first and asks for no action of its own)
+    { id: 'check', title: 'What to check now', urgency: 'act', calm: true, ...age,
+      face: check ? check.lines.map(l => `${l.label} ${l.text}`).join(' ') : '',
+      body: check
+        ? <><dl className={s.checkLines} data-testid="check-now" data-lean={check.lean || ''}>{check.lines.map(l => (
+            <div key={l.id} data-check={l.id}><dt>{l.label}</dt><dd>{l.text}</dd></div>))}</dl>
+          <p className={s.cardNote}>{check.note}</p></>
+        : leadBox('check', null, { loading: pending || data.oi?.loading ? 'Loading the option positions' : '',
+          empty: <EmptyState state="waiting" what="the option positions read" reason="This card is drawn from the option positions, the direction score and the option chain." /> }),
+      detail: check ? <div data-testid="check-now-detail">
+        {check.lines.map(l => <p key={l.id}><b>{l.label}:</b> {l.text}</p>)}
+        <p className="ui-state">Lean: Direction by index and Near-price signals.</p>
+        <p className="ui-state">Strength: Near-price signals and puts vs calls near the price.</p>
+        <p className="ui-state">Levels: Positions by strike (most calls, most puts, max pain).</p>
+        <p className="ui-state">Buying options: the key figures and Volatility by strike.</p>
+        <p className="ui-state">{METER_NOTE}</p><p className="ui-state">{LEAD_NOTE}</p><p className="ui-state">{DECISION_SUPPORT}</p>
+      </div> : null },
     // T-2561: no chip while OI is pending (the source chip's words change when it lands and, right-aligned, moved)
     { id: 'ladder', title: 'Positions by strike', urgency: frozen.frozen ? 'act' : 'watch', ...age, chip: chips.length && !pending ? <>{chips}</> : null,
+      // the words the ladder draws (OiLadder): the crowded strikes, units and lots, the legend
+      face: 'Most call positions · Most put positions · lakh units and lots · runner-up · least paid out at expiry · nearest · price',
       body: <OiLadder ctx={ctx} />,
       detail: <>{notices}<p className="ui-state">{isNum(oi?.max_pain) ? `Max pain ${fmtStrike(oi.max_pain)} · ${frozen.frozen ? 'distance n/a' : pts(oi.max_pain)}` : 'Max pain: not read'}</p><p className="ui-state">{MAXPAIN_WHY}</p><OiTable ctx={ctx} /></> },
     // T-3218: the face is one line (how calls and puts near the price changed); the strike rows, counts and mirror bars
     // are the drawer's
-    { id: 'change', title: 'Change in positions today', urgency: 'watch', ...atmAge,
+    { id: 'change', title: 'Change in positions today', urgency: 'watch', ...atmAge, face: leads.change?.text || '',
       body: leadBox('change', leads.change, { loading: atmLoading,
         empty: <EmptyState title="No option facts for this index yet" reason="This card fills when the selected index read includes its option facts." today /> }),
       detail: <>{leadDetail(leads.change)}{view('q2')}</> },
     // T-2507 (design 8.2) / T-3218: the face is the lean near the price in one line; the signal lines in plain words from
     // lib/option-context ("Calls being written at 25,050"), the corridor ratio and the class codes are the drawer's
     { id: 'signals', title: 'Near-price signals', urgency: leads.signals && leads.signals.lean !== 'mixed' ? 'watch' : 'info', ...atmAge, body: signalsBody,
+      face: leads.signals?.text || (near ? 'No new or closing positions near the price yet' : ''),
       detail: near ? <>{leadDetail(leads.signals)}{signalLines}<p className="ui-state">{near.pcr !== null ? `Puts vs calls (ATM ±2): ${near.pcr}. ` : ''}{windowText}</p><p className="ui-state">Calls: {countsWords(near.counts.ce)} · Puts: {countsWords(near.counts.pe)}</p><p className="ui-state">{BUILDUP_WHY}</p><p className="ui-state">Written = sold to open · bought = bought to open · bought back = covering · sold off = unwinding</p></> : null,
       footer: <DrawerLauncher id="matrix" onOpen={actions.openDrawer} /> },
     // T-996: the direction meter per index from the service's rule decision; information only (untested), so never watch
-    ...(meters ? [{ id: 'direction', title: 'Direction by index', urgency: 'info',
+    ...(meters ? [{ id: 'direction', title: 'Direction by index', urgency: 'info', face: `${meters.map(m => `${m.name} ${m.word} ${m.agreement || m.reason}`).join(' · ')} ${METER_NOTE}`,
       body: <DirectionMeters meters={meters} />, detail: <DirectionDetail meters={meters} /> }] : []),
     // T-2507 L / T-3218: the face is one line, how far the index is from the most crowded put and call strikes (the strikes
     // and puts vs calls are KPI tiles), so the gap, the figures behind them (largest put / call, max pain, the windows,
     // change by strike) and the caveat are this card's drawer, never its face
-    { id: 'means', title: 'What this means', urgency: 'info', ...age,
+    { id: 'means', title: 'What this means', urgency: 'info', ...age, face: leads.means?.text || '',
       body: leadBox('means', leads.means, { loading: pending ? 'Loading the option positions' : '',
         empty: <EmptyState state="waiting" what="the option positions read" reason="This card is drawn from the largest put and call positions." /> }),
       detail: <>{leadDetail(leads.means)}{words ? <p className="ui-state">{words.lead} {words.more} {words.caveat}</p> : null}{view('q1')}</> },
     // Part 9 (owner 4 Nov 2026): the "Easy to trade?" liquidity comparison is removed; the card keeps the premium and the
     // model IV by strike (the entry-quality liquidity checks stay in the ideas service and on the Desk). T-3218: the face is
     // what the contract last traded at, per lot, and its volatility in one line; the smile and the facts are the drawer's
-    { id: 'iv', title: 'Volatility by strike', urgency: 'info', ...chainAge,
+    { id: 'iv', title: 'Volatility by strike', urgency: 'info', ...chainAge, face: leads.iv?.text || '',
       body: leadBox('iv', leads.iv, { loading: data.chain?.loading && !chainData ? `Loading the option chain for ${symbol}…` : '',
         empty: <EmptyState state="unavailable" title={`No option quotes for ${symbol} yet.`} reason="This card fills when the selected index's option chain is read." today /> }),
       detail: <>{leadDetail(leads.iv)}{view('q3')}</> },
@@ -300,6 +331,7 @@ export function optionsScreen({ symbol, symbols, pair, q, strike, ui, now, actio
     // (the index is picked once, above the page: NIFTY · BANK NIFTY · FIN NIFTY · MIDCAP)
     { id: 'find', title: 'Find a contract', urgency: findAct ? 'act' : 'info',
       chip: findAct ? <Chip tone="act">Settings</Chip> : null,
+      face: `${TOOLS.main.map(id => DRAWERS[id].short || DRAWERS[id].title).join(' · ')} · More tools · Kite-derived · ${DECISION_SUPPORT}`,
       body: <div className={s.cardTools} data-testid="mi-tools">
         {find}
         <span className={s.cardLaunchers}>{TOOLS.main.map(id => <DrawerLauncher key={id} id={id} onOpen={actions.openDrawer} />)}</span>
@@ -312,15 +344,31 @@ export function optionsScreen({ symbol, symbols, pair, q, strike, ui, now, actio
       detail: <>{notices}<p>{PROVIDER_NOTE}</p><p>OI in units and lots · every PCR names its strike window · same stale limit as the Desk</p><p>Context only: no gate or approval counts it.</p><p>{DECISION_SUPPORT}</p></> },
   ];
 
-  const cardReads = {ladder: ['oi'], change: ['atm'], signals: ['atm'], means: ['oi'], iv: ['chain'], find: ['config', 'catalogue'], nolive: ['oi']};
+  const cardReads = {check: ['oi'], ladder: ['oi'], change: ['atm'], signals: ['atm'], means: ['oi'], iv: ['chain'], find: ['config', 'catalogue'], nolive: ['oi']};
   const readNames = {oi: 'option positions', atm: 'near-price option rows', chain: 'option quotes', config: 'contract settings', catalogue: 'the contract catalogue'};
   return { ctx, kpis, cards: cards.map(card => {
     const failures = (cardReads[card.id] || []).filter(key => data[key]?.error);
-    if (!failures.length) return {urgency: 'info', ...card};
+    if (!failures.length) return explained({urgency: 'info', ...card});
     const errors = failures.map(key => <OptionReadError key={key} read={data[key]} what={readNames[key]} />);
-    const body = ['change', 'signals', 'means', 'iv'].includes(card.id) ? <div className={s.leadBox} data-reserved-lines={LEAD_LINES}>{errors}</div> : <>{errors}</>;
-    return {...card, urgency: 'act', body};
+    const body = ['check', 'change', 'signals', 'means', 'iv'].includes(card.id) ? <div className={s.leadBox} data-reserved-lines={LEAD_LINES}>{errors}</div> : <>{errors}</>;
+    return explained({...card, urgency: 'act', calm: false, body, face: ''});
   }), demoView };
+}
+
+/** T-3403: a card with its "what this means for you" line first under its title, its long explanation as its help (the
+ *  top of its drawer and the page's card guide) and `face`, the words its face says (meaning first) for the jargon notes. */
+export function explained(card) {
+  const m = CARD_MEANINGS[card.id];
+  if (!m) return card;
+  return {...card, help: card.help || m.help, face: [m.meaning, card.face].filter(Boolean).join(' '),
+    body: <><MeaningLine id={card.id} />{card.body}</>};
+}
+
+/** T-3403: in the page's reading order, the first card to say an option term explains it in one plain line (its glossary
+ *  `short`), under its face; a later card never repeats it. Cards without `face` (the research cards) say their meaning. */
+export function withTermNotes(cards) {
+  const uses = firstUses(cards.map(c => ({id: c.id, faceText: c.face ?? CARD_MEANINGS[c.id]?.meaning ?? ''})));
+  return cards.map(c => (uses[c.id] ? {...c, body: <>{c.body}<TermNotes ids={uses[c.id]} /></>} : c));
 }
 
 /**
@@ -359,7 +407,7 @@ export function InsightScreenView(props) {
   const drawnOrder = useRef(null);
   const kept = keepCardOrder(drawnOrder.current, gridCards(cards, extraCards, layoutPhase(shellSession)));
   if (kept.cards.length) drawnOrder.current = kept.ids;
-  const orderedCards = kept.cards;
+  const orderedCards = withTermNotes(kept.cards);
   return (
     <main className={`${s.scope} ${s.optionsPage}`} data-layout="market-insight" data-testid="market-insight-screen" data-symbol={symbol}>
       <h1 className="ui-sr">Options · {symbol}</h1>

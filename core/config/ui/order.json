@@ -65,28 +65,34 @@
   },
   "options": {
     "preopen": [
+      "check",
       "ladder",
       "change",
       "signals",
       "means",
+      "direction",
       "iv",
       "find",
       "nolive"
     ],
     "session": [
+      "check",
       "ladder",
       "change",
       "signals",
       "means",
+      "direction",
       "iv",
       "find",
       "nolive"
     ],
     "closed": [
+      "check",
       "ladder",
       "change",
       "means",
       "signals",
+      "direction",
       "iv",
       "find",
       "nolive"
