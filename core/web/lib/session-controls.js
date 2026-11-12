@@ -96,12 +96,24 @@ export const SWITCH_CONTROLS = [
   },
 ];
 
+// T-3299 MM-MVP-003 + 029: one on / off switch per option-lane scenario (scenario.<ID>, listed by the server from
+// option_lane.scenarios). Owner decision 12 Nov 2026 18:45: "OFF only in session" -- off at any time; on is refused
+// by the ideas service inside the change freeze (its plain reason is shown under the select) and allowed after.
+export const SCENARIO_PREFIX = 'scenario.';
+const SCENARIO_LABELS = {on: 'On', off: 'Off'};
+const scenarioSpec = (name, sw) => ({
+  name, id: `scenario-${name.slice(SCENARIO_PREFIX.length)}`,
+  title: `Options scenario ${name.slice(SCENARIO_PREFIX.length)}: ${sw?.label || name.slice(SCENARIO_PREFIX.length)}`,
+  labels: SCENARIO_LABELS,
+  affects: `Whether this options-lane scenario${sw?.maturity ? ` (${sw.maturity})` : ''} decides and alerts. Off works at any time; on only after market hours (the change freeze). Its settings and their hash do not change. Applies within a minute, no deploy.`,
+});
+
 /** A switch value as the select holds it ('on' / 'off' for on/off switches). */
 const choiceOf = (value) => (typeof value === 'boolean' ? ON_OFF[value] : String(value ?? ''));
 
 /** Body for POST ui-prefs/switches/<name> from a select value; refuses a value that is not one of the switch's choices. */
 export function switchBody(name, selected, source = 'web') {
-  const spec = SWITCH_CONTROLS.find(s => s.name === name);
+  const spec = String(name).startsWith(SCENARIO_PREFIX) ? scenarioSpec(name) : SWITCH_CONTROLS.find(s => s.name === name);
   if (!spec || !(selected in spec.labels)) throw new Error(`Choose one of: ${spec ? Object.values(spec.labels).join(', ') : 'nothing'}`);
   return {value: selected === 'on' ? true : selected === 'off' ? false : selected, source};
 }
@@ -109,7 +121,8 @@ export function switchBody(name, selected, source = 'web') {
 /** The switch rows of the controls. switches: undefined = still loading, null = endpoint unreadable (read-only). */
 function switchRows(switches) {
   const known = Boolean(switches) && typeof switches === 'object';
-  return SWITCH_CONTROLS.map(({name, id, title, labels, affects}) => {
+  const scenarios = known ? Object.keys(switches).filter(n => n.startsWith(SCENARIO_PREFIX)).map(n => scenarioSpec(n, switches[n])) : [];
+  return [...SWITCH_CONTROLS, ...scenarios].map(({name, id, title, labels, affects}) => {
     const sw = known ? switches[name] : null;
     const current = sw ? choiceOf(sw.value) : '';
     const word = (v) => labels[choiceOf(v)] || 'not set';
