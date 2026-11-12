@@ -61,7 +61,7 @@ export function useChartCanvas({decided, timeSync, d, drawnLive, pairAlign, alig
   const containerRef = useRef(null), chartRef = useRef(null), seriesRef = useRef({}), linesRef = useRef([]), markersRef = useRef(null);
   const derivedRef = useRef(null), crossRef = useRef(null), armedRef = useRef(false), olderRef = useRef(onOlder);
   const stretchRef = useRef({on: {}, other: false}), resetRef = useRef(() => {}), pendingFocus = useRef(null);
-  const fitKey = useRef(''), alignFit = useRef(''), replayScrolled = useRef(false);
+  const fitKey = useRef(''), alignFit = useRef(''), replayScrolled = useRef(false), focusPainted = useRef(null);
   const [ready, setReady] = useState(false);
   const [paintedKey, setPaintedKey] = useState('');
   const [readout, setReadout] = useState('');
@@ -188,7 +188,9 @@ export function useChartCanvas({decided, timeSync, d, drawnLive, pairAlign, alig
       replayScrolled.current = true;
       try { chart.timeScale().setVisibleRange(alertWindow(replayLink.at, timeframe)); } catch { /* outside the data */ }
     }
-    if (focusedLevel) focusPriceScale(chart, focusedLevel);
+    // a pinned level is applied once (its click, or the first paint after it); a new closed candle never snaps a price
+    // scale the trader has moved since back onto it (owner 12 Nov: 'chart keeps getting recentered when new candle is loaded')
+    if (focusedLevel && focusPainted.current !== focusedLevel && focusPriceScale(chart, focusedLevel)) focusPainted.current = focusedLevel;
   }, [sig, ready]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // live ticks move the forming candle only; indicators and levels stay on closed candles
@@ -204,8 +206,9 @@ export function useChartCanvas({decided, timeSync, d, drawnLive, pairAlign, alig
     const price = Number(level?.price);
     if (!Number.isFinite(price) || price <= 0) return;
     pendingFocus.current = level;
-    setFocusedLevel({price, label: `${level.title} at ${fixed(price)}`});
-    if (focusPriceScale(chartRef.current, level)) pendingFocus.current = null;
+    const focused = {price, label: `${level.title} at ${fixed(price)}`};
+    setFocusedLevel(focused);
+    if (focusPriceScale(chartRef.current, level)) { pendingFocus.current = null; focusPainted.current = focused; }
   }, []);
   // Fit and R: the opening view of this range, on auto-scale
   resetRef.current = () => {
