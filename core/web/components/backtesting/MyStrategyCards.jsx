@@ -3,13 +3,16 @@
 // the research figure beside it. The server counts every figure (GET /api/ideas/backtest/view/my-strategies: the paper ledger after each close, real
 // quotes only); only a signal's move is worked out here, from its own entry and exit. Owner only. Nothing here approves or orders anything.
 // T-3242 (owner 8 Nov 2026): each card's face is a headline, badges and a few numbers (my-strategy-model.js); the sentences
-// below fold into one Details, and the cards come live-with-an-edge first.
+// below fold into one Details, and the cards come live-with-an-edge first. T-3404: one card, one table row per setup; a
+// row's name opens its whole record in the drawer.
 import {fixed, signedNumber} from '@/lib/ui-core/money';
-import {istClock} from '@/lib/ist-format';
+import {istClock, istDateWeekday} from '@/lib/ist-format';
+import {plainText} from '@/lib/plain-words';
 import {Details} from '@/components/ui/PageHeader';
 import {useDrawer} from '@/components/ui/Drawer';
 import {daySummary, moneyOrWait, myStrategyOrder, strategyFace} from './my-strategy-model';
 import styles from './MyStrategies.module.css';
+import own from './BacktestScreens.module.css';
 
 const signedR = v => (typeof v === 'number' ? `${v >= 0 ? '+' : ''}${v.toFixed(3)} R` : 'not yet');
 const WHO = {all: 'stocks and indexes', stock: 'stocks', index: 'indexes', other_index: 'other indexes', NIFTY: 'NIFTY', BANKNIFTY: 'BANKNIFTY'};
@@ -36,39 +39,71 @@ export function strategyLines(s) {
   ];
 }
 
-/** T-3273: the grade badge opens the grade's record (backtest and forward) in the one drawer: the sentence one click away. */
-function GradeBadge({s, grade}) {
-  const drawer = useDrawer();
-  const lines = [s.grade_label ? `${s.grade_label}.` : '', s.grade_forward || ''].filter(Boolean);
-  if (!lines.length) return <span className="ui-chip" data-tone={grade.tone} data-grade="">{grade.word}</span>;
-  return <button type="button" className="ui-chip" data-tone={grade.tone} data-grade="" aria-haspopup="dialog"
-    onClick={() => drawer.open({id: `my-grade:${s.id}`, title: `${s.name}: ${grade.word}`, body: <>{lines.map(t => <p key={t} className="ui-small">{t}</p>)}</>})}>{grade.word}</button>;
-}
-
 function FaceFacts({facts, label}) {
   return <dl className={styles.faceFacts} aria-label={label}>
     {facts.map(f => <div key={f.key} data-fact={f.key}><dt>{f.label}</dt><dd>{f.value}</dd></div>)}
   </dl>;
 }
 
-export function strategyCard(s, line) {
+/** T-3404 (owner 12 Nov 2026: "consolidate similar details into one"): every setup's record in its drawer: the badges,
+ *  the key numbers, the grade's record (backtest and forward) and every sentence that was behind each old card's Details. */
+export function StrategyDetail({s, line}) {
   const face = strategyFace(s);
-  return {
-    id: `my-strategy-${s.id}`, title: face.headline,
-    urgency: s.enabled && s.today > 0 ? 'watch' : 'info',
-    chip: <span className="ui-chip" data-tone={s.enabled ? 'ok' : undefined}>{s.enabled ? 'Live alerts on' : 'Alerts off'}</span>,
-    body: <div data-testid="my-strategy-card" data-family={s.family}>
-      <p className={styles.faceBadges} data-testid="my-strategy-badges">
-        {face.grade ? <GradeBadge s={s} grade={face.grade} /> : null}
-        {face.warnings.map(w => <span key={w} className="ui-chip" data-tone="act" data-warning="">{w}</span>)}
-      </p>
-      <FaceFacts facts={face.facts} label={`${face.headline}: key numbers`} />
-      <Details summary="Details"><div data-testid="my-strategy-details">
-        <p className="ui-small" data-testid="my-strategy-line"><strong>{line}</strong></p>
-        {strategyLines(s).map(text => <p key={text} className="ui-small">{text}</p>)}
-      </div></Details>
-    </div>,
-  };
+  return <div data-testid="my-strategy-details">
+    <p className={styles.faceBadges} data-testid="my-strategy-badges">
+      <span className="ui-chip" data-tone={s.enabled ? 'ok' : undefined}>{s.enabled ? 'Live alerts on' : 'Alerts off'}</span>
+      {face.grade ? <span className="ui-chip" data-tone={face.grade.tone} data-grade="">{face.grade.word}</span> : null}
+      {face.warnings.map(w => <span key={w} className="ui-chip" data-tone="act" data-warning="">{w}</span>)}
+    </p>
+    <FaceFacts facts={face.facts} label={`${face.headline}: key numbers`} />
+    {line ? <p className="ui-small" data-testid="my-strategy-line"><strong>{plainText(line)}</strong></p> : null}
+    {strategyLines(s).filter(Boolean).map(text => <p key={text} className="ui-small">{plainText(text)}</p>)}
+  </div>;
+}
+
+const factOf = (face, key) => face.facts.find(f => f.key === key)?.value ?? '—';
+export const MY_COLUMNS = Object.freeze(['Setup', 'Grade', 'Alerts', 'Backtest, a trade', 'Backtest trades', 'Live trades', 'Ideas today', 'By market type']);
+
+/** One row per setup (myStrategyOrder: live alerts on first, then the grade); the name opens its record in the drawer. */
+export function MyStrategiesTable({list, line}) {
+  const drawer = useDrawer();
+  const open = (s, face) => drawer.open({id: `my-strategy:${s.id}`, title: face.headline, size: 'wide',
+    state: face.grade ? <span className="ui-chip" data-tone={face.grade.tone}>{face.grade.word}</span> : null, body: <StrategyDetail s={s} line={line} />});
+  return <div className={own.tableWrap}><table className={`${own.table} ${own.wide} ${own.stack}`} data-testid="my-strategies-table">
+    <thead><tr>{MY_COLUMNS.map(c => <th key={c} scope="col">{c}</th>)}</tr></thead>
+    <tbody>{list.map(s => {
+      const face = strategyFace(s);
+      const cells = [face.grade ? <span className="ui-chip" data-tone={face.grade.tone}>{face.grade.word}</span> : 'Not graded',
+        s.enabled ? 'On' : 'Off', factOf(face, 'r'), factOf(face, 'n'), factOf(face, 'live'), factOf(face, 'today'), factOf(face, 'market')];
+      return <tr key={s.id} data-testid="my-strategy-row" data-family={s.family} data-on={s.enabled ? 'yes' : 'no'}>
+        <th scope="row" data-label={MY_COLUMNS[0]}>
+          <button type="button" className={own.open} data-testid="my-strategy-open" aria-haspopup="dialog" onClick={() => open(s, face)}>{face.headline}</button>
+          {face.warnings.length ? <span className={own.cautions}>{face.warnings.map(w => <span key={w} className="ui-chip" data-tone="act" data-warning="">{w}</span>)}</span> : null}
+        </th>
+        {cells.map((c, i) => <td key={MY_COLUMNS[i + 1]} data-label={MY_COLUMNS[i + 1]}>{c}</td>)}
+      </tr>;
+    })}</tbody>
+  </table></div>;
+}
+
+export const MY_HELP = 'Your setups that alert live: graded on the backtest and on their live record; a name opens every figure and sentence.';
+
+/** The one My strategies card (T-3404: was one card per setup). `q`: the GET /api/ideas/backtest/view/my-strategies read. */
+export function myStrategiesCard(q) {
+  const base = {id: 'my-strategies', title: 'My strategies', w: 3, help: MY_HELP};
+  if (q.isPending) return {...base, urgency: 'watch', body: <p className="ui-state" role="status">Loading…</p>};
+  if (q.isError) return {...base, urgency: 'watch', state: 'na', reason: `Could not be read: ${q.error.message}`};
+  const data = q.data?.my_strategies;
+  if (!data || !Array.isArray(data.strategies)) return {...base, urgency: 'watch', state: 'na', reason: `Could not be read: ${q.data?.parts?.my_strategies?.reason || 'no reason given'}`};
+  const list = myStrategyOrder(data.strategies);
+  const on = list.filter(s => s.enabled).length;
+  const edges = list.filter(s => s.enabled && (s.grade === 'PROVEN' || s.grade === 'SMALL EDGE')).length;
+  const today = list.reduce((n, s) => n + (typeof s.today === 'number' ? s.today : 0), 0);
+  return {...base, urgency: today ? 'watch' : 'info', count: list.length,
+    chip: <span className="ui-chip" data-tone={edges ? 'ok' : 'info'} data-testid="my-strategies-chip">{`${on} live · ${edges} with an edge`}</span>,
+    body: list.length ? <MyStrategiesTable list={list} line={data.line} />
+      : <p className="ui-state" data-testid="my-strategies-none">No setup yet: a setup you approve for live alerts appears here with its backtest and live record.</p>,
+    footer: `${today} idea${today === 1 ? '' : 's'} today · research and paper`};
 }
 
 const sideLine = (name, side) => (side
@@ -109,8 +144,9 @@ export function dayLines(day) {
 export function dayCard(day) {
   const summary = daySummary(day);
   const lines = dayLines(day);
-  return {id: 'my-strategies-day', title: day?.session ? `The day against your trades, ${day.session}` : 'The day against your trades',
-    urgency: 'info', chip: <span className="ui-chip" data-tone="mute">OWNER ONLY</span>,
+  return {id: 'my-strategies-day', title: day?.session ? `The day against your trades, ${istDateWeekday(day.session)}` : 'The day against your trades',
+    urgency: 'info', help: 'The last closed session: My strategies and the system on paper against your own trades. Only the owner can read it.',
+    chip: <span className="ui-chip" data-tone="mute">Owner only</span>,
     body: <div data-testid="my-strategies-day">
       {summary.length ? <>
         <FaceFacts facts={summary} label="The day: key numbers" />
@@ -119,13 +155,4 @@ export function dayCard(day) {
         </div></Details>
       </> : <p className="ui-small">{lines[0]}</p>}
     </div>};
-}
-
-/** T-3242: the page's cards in order: the live setups with an edge (Proven, Small edge), then the day card, then every other
- *  setup, each group as myStrategyOrder ranks it (live alerts on first, then the grade, stronger evidence first). */
-export function myStrategyCardList(data, day) {
-  if (!data || !Array.isArray(data.strategies)) return [];
-  const ordered = myStrategyOrder(data.strategies);
-  const top = ordered.filter(s => s.enabled && (s.grade === 'PROVEN' || s.grade === 'SMALL EDGE'));
-  return [...top.map(s => strategyCard(s, data.line)), dayCard(day), ...ordered.slice(top.length).map(s => strategyCard(s, data.line))];
 }

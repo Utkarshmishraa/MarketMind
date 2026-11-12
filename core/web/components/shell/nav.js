@@ -35,13 +35,11 @@ export const PAGE_TABS = Object.freeze({
   // owner 10 Nov 2026 (the old page's places): History holds Performance and the journal again
   trades: [{href: '/personal-trades', label: 'Today'}, {href: '/personal-trades?tab=history', label: 'History', title: 'Performance, journal and import'},
     {href: '/portfolio', label: 'Holdings'}],
-  // T-3273 (owner 8 Nov 2026, Backtest rebuild): Idea types · My strategies · Rules (research rules) · Test a day · Test a setup, and Paper
-  // (its own page); 55 characters, inside LAYOUT.header.tabChars
-  backtest: [{href: '/backtesting', label: 'Idea types', title: 'Each idea type graded after costs · a row opens its rules and record'},
-    {href: '/backtesting?tab=my-strategies', label: 'My strategies', title: 'Your live setups, graded, with their live results'},
-    {href: '/backtesting?tab=research-rules', label: 'Rules', title: 'Nightly research rules, graded against plain buying, by market type'},
-    {href: '/backtesting?tab=test-day', label: 'Test a day', title: 'Run one recorded day through the real idea lanes and read the report; the Desk can open the run'},
-    {href: '/backtesting?tab=setup-test', label: 'Test a setup', title: 'Change an alert setup, rerun it on recorded ideas · your alerts stay as they are'},
+  // T-3404 (owner 12 Nov 2026: "consolidate similar details into one"): three Backtest pages, not six. Results (what wins,
+  // your setups, idea types, research rules), Test (run a recorded day, test a setup, the named setups) and Paper (its
+  // own page). The old tab addresses redirect to their new home (app/backtesting/page.jsx).
+  backtest: [{href: '/backtesting', label: 'Results', title: 'What wins now, your setups, every idea type and the research rules, graded after costs'},
+    {href: '/backtesting?tab=test', label: 'Test', title: 'Run a recorded day, or change a setup and rerun it on recorded ideas · your alerts stay as they are'},
     {href: '/paper-ledger', label: 'Paper'}],
   news: [{href: '/news', label: 'India', title: 'Stories about Indian markets'}, {href: '/news?tab=world', label: 'World', title: 'Global stories'}],
   // the System tabs, one job each (components/system/system-tabs.jsx)

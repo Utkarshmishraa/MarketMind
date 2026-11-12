@@ -5,14 +5,18 @@
 //                        Run this day (or why it cannot run now)
 //   Runs                 one row per run: state chip, day, what it found; a finished run opens on the Desk
 // The run model is the Desk's shared one (desk-review testDayView); nothing here approves, sizes or places a trade.
+// T-3404 (owner 12 Nov 2026: "consolidate similar details into one"): these cards are part of Backtest › Test (./TestTab),
+// beside Test a setup; days read as "Thu 12 Nov" (the one IST formatter), the server's sentences in plain words.
 import {useState} from 'react';
 import {useQuery} from '@tanstack/react-query';
-import {PageLayout, Chip} from '@/components/ui';
+import {Chip} from '@/components/ui';
 import {useTestMode} from '@/hooks/useTestMode';
 import {getJson} from '@/lib/get-json';
 import {REVIEW, deskApi} from '@/lib/desk-shared';
 import GlanceRows from '@/components/ui/GlanceRows';
 import {provenanceLabel} from '@/lib/ui-core/provenance.js';
+import {istDateWeekday} from '@/lib/ist-format';
+import {plainText} from '@/lib/plain-words';
 import {optionLaneModel} from './option-lane';
 import own from './BacktestScreens.module.css';
 
@@ -23,7 +27,7 @@ export const DAYS_IN_CARD = 8;
 
 const dayRow = row => {
   const word = String(row.state || 'unknown').replace('_', ' ');
-  return {key: row.id, label: row.session, value: word.charAt(0) + word.slice(1).toLowerCase(), level: STATE_LEVEL[row.state], sentence: row.text,
+  return {key: row.id, label: istDateWeekday(row.session) || row.session, value: word.charAt(0) + word.slice(1).toLowerCase(), level: STATE_LEVEL[row.state], sentence: plainText(row.text),
     action: row.canShow ? <a className="ui-btn" href={`/orchestrator?testRun=${encodeURIComponent(row.id)}`}>Show on the Desk</a> : null};
 };
 
@@ -31,8 +35,9 @@ const dayRow = row => {
 export function recordedDaysCard(shown, provenance) {
   const rows = shown.map(dayRow);
   const list = (part, testId) => <GlanceRows scope="test-day-runs" label="Recorded days" testId={testId} rows={part} />;
-  return {id: 'runs', title: 'Recorded days', urgency: 'info', count: shown.length, provenance,
-    body: rows.length ? list(rows.slice(0, DAYS_IN_CARD), 'test-day-runs') : <p className={own.line} title={REVIEW.TEST_DAY_TEXT.none}>No day tested yet</p>,
+  return {id: 'test-day-runs', title: 'Recorded days', urgency: 'info', count: shown.length, provenance,
+    help: 'One row per recorded trading day: whether its replay ran and what it found; a finished day opens on the Desk.',
+    body: rows.length ? list(rows.slice(0, DAYS_IN_CARD), 'test-day-runs') : <p className={own.line} title={REVIEW.TEST_DAY_TEXT.none}>No day tested yet: each trading day is replayed by itself after the close and shows here.</p>,
     full: rows.length > DAYS_IN_CARD ? list(rows.slice(DAYS_IN_CARD), 'test-day-runs-more') : undefined};
 }
 
@@ -40,19 +45,21 @@ const ABOUT = 'Each trading day runs by itself after the close, and the button r
 
 /** T-3273: the options alert lane block of the newest finished run's report (its own read, the report of one run). */
 export function optionLaneCard(q, run, provenance) {
-  const base = {id: 'option-lane', title: run ? `Options alert lane, ${run.label}` : 'Options alert lane', urgency: 'info', provenance};
-  if (!run) return {...base, body: <p className={own.line}>No finished run yet</p>};
+  const base = {id: 'option-lane', title: run ? `Options alert lane, ${istDateWeekday(run.label) || run.label}` : 'Options alert lane', urgency: 'info', provenance,
+    help: 'The newest finished replay: what the recorded tape should have triggered in the options alert lane, what the lane decided and how fast.'};
+  if (!run) return {...base, body: <p className={own.line}>No finished run yet: the first replayed day after the close shows its options lane check here.</p>};
   if (q.error) return {...base, state: 'na', reason: `Could not be read: ${q.error.message || 'network'}`};
   if (!q.data) return {...base, body: <p className="ui-state" role="status">Loading…</p>};
   const v = optionLaneModel(q.data.option_lane);
   if (v.state === 'none') return {...base, state: 'na', reason: 'Could not be read: this run has no options lane block'};
   return {...base, chip: <Chip tone={v.tone}>{v.result}</Chip>, body: <section data-testid="test-day-option-lane">
     {v.rows.length ? <GlanceRows scope="option-lane" label="Options alert lane" rows={v.rows} /> : null}
-    {v.fails.map(f => <p key={f} className={own.line} data-testid="option-lane-fail">{f}</p>)}
+    {v.fails.map(f => <p key={f} className={own.line} data-testid="option-lane-fail">{plainText(f)}</p>)}
   </section>};
 }
 
-export default function BacktestTestDayRuns({top = null}) {
+/** The Test a day cards (run a recorded day, the recorded days, the options lane of the newest run), for ./TestTab. */
+export function useTestDayCards() {
   const {status} = useTestMode();
   const [picked, setPicked] = useState('');
   const [message, setMessage] = useState('');
@@ -81,9 +88,11 @@ export default function BacktestTestDayRuns({top = null}) {
   };
   // T-2642 Part 8: a recorded day replayed (the one vocabulary); the server's own TEST label stays the run's name
   const replayLabel = provenanceLabel(facts.Label || 'TEST / HISTORICAL REPLAY (SIMULATED)', 'market');
-  const label = <Chip tone="dec">TEST</Chip>;
-  const cards = [
-    {id: 'run', title: 'Run a recorded day', urgency: 'info', chip: label, provenance: replayLabel, body: <section aria-label="Recorded-day test" data-testid="backtest-test-day-runs">
+  const label = <Chip tone="dec">Test</Chip>;
+  return [
+    {id: 'test-day', title: 'Run a recorded day', urgency: 'info', chip: label, provenance: replayLabel,
+      help: 'Replays one recorded trading day through the real idea lanes in the jobs container (temporary stores, no Kite, no orders) and keeps its report.',
+      body: <section aria-label="Recorded-day test" data-testid="backtest-test-day-runs">
       {/* T-2532: what it runs and the change freeze as glance rows (the sentence opens in the drawer) */}
       <GlanceRows scope="test-day" label="Recorded-day test" rows={[
         {key: 'about', label: 'Runs', value: 'Daily, after the close', sentence: ABOUT},
@@ -92,7 +101,7 @@ export default function BacktestTestDayRuns({top = null}) {
       ]} />
       <div className={own.form}>
         <label>Recorded day <select aria-label="Recorded day" value={day} onChange={event => setPicked(event.target.value)} disabled={!view.days.length}>
-          {view.days.map(date => <option key={date} value={date}>{date}</option>)}</select></label>
+          {view.days.map(date => <option key={date} value={date}>{istDateWeekday(date) || date}</option>)}</select></label>
         <button type="button" className="ui-btn" data-testid="test-day-run" disabled={busy || view.run.disabled || !day} title={view.run.title} onClick={run}>▶ Run this day</button>
       </div>
       {runs.error ? <p className={own.said} data-ok="no" role="status">{REVIEW.TEST_DAY_TEXT.unavailable(runs.error.message || 'network')}</p> : null}
@@ -103,8 +112,4 @@ export default function BacktestTestDayRuns({top = null}) {
     recordedDaysCard(shown, replayLabel),
     optionLaneCard(lane, done ? {id: done.id, label: done.session} : null, replayLabel),
   ];
-  return <main className={own.screen} data-page="backtest-test-day-runs">
-    <h1 className="ui-sr">Backtest · Test a day</h1>
-    <PageLayout label="Backtest · Test a day" top={top} cards={cards} fill />
-  </main>;
 }

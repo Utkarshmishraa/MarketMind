@@ -186,11 +186,15 @@ const VIEWS = {
   'System › Kite and accounts': async () => { const V = (await import('../components/system/KiteView.jsx')).default; return <V config={CONFIG} />; },
   'System › Settings': async () => { const V = (await import('../components/system/SettingsView.jsx')).default; return <V />; },
   'System › AI': async () => { const {SystemAi} = await import('../components/ai/AiScreens.tsx'); return <SystemAi />; },
-  'Backtest › Idea types': async () => { const V = (await import('../components/backtesting/FamiliesTab.jsx')).default; return <V />; },
+  // T-3404: Results holds Idea types, My strategies and Research rules; Test holds Test a day (its cards here) and Test a setup
+  'Backtest › Results': async () => { const V = (await import('../components/backtesting/ResultsTab.jsx')).default; return <V />; },
   'Backtest › Paper': async () => { const V = (await import('../components/paper-ledger/PaperBoard.jsx')).default; return <V />; },
-  'Backtest › Research rules': async () => { const V = (await import('../components/backtesting/ResearchRulesTab.jsx')).default; return <V />; },
-  'Backtest › Test a day': async () => { const V = (await import('../components/backtesting/BacktestTestDayRuns.jsx')).default; return <V />; },
-  'Backtest › My strategies': async () => { const V = (await import('../components/backtesting/MyStrategiesTab.jsx')).default; return <V />; },
+  'Backtest › Test a day': async () => {
+    const {useTestDayCards} = await import('../components/backtesting/BacktestTestDayRuns.jsx');
+    const {PageLayout} = await import('@/components/ui');
+    function TestDay() { return <PageLayout label="Backtest · Test" cards={useTestDayCards()} />; }
+    return <TestDay />;
+  },
   'Backtest › Details': async () => {
     const V = (await import('../components/backtesting/DetailsDrawer.jsx')).default;
     const {DrawerProvider} = await import('../components/ui/Drawer.tsx');
@@ -266,10 +270,9 @@ describe('T-2532 nothing is dropped: each moved sentence is one click away (the 
     'System › Kite and accounts': ['Kite API use is under 80% of every limit', 'Portfolio analysis includes your mutual funds'],
     'System › Jobs': ['Machine can close at ~18:10 IST once the backups finish.'],
     'System › Storage': ['Sizes are measured by this machine’s watchdog every 6 hours'],
-    'Backtest › Idea types': ['no plain-buying control for this idea type: graded on its own result after costs; missing: after-cost result above zero'],
-    'Backtest › Research rules': ['Bull and bear flag, day candles — bull flag: no edge on development'],
+    'Backtest › Results': ['no plain-buying control for this idea type: graded on its own result after costs; missing: after-cost result above zero',
+      'Bull and bear flag, day candles — bull flag: no edge on development'],
     'Backtest › Test a day': ['2026-10-26 · failed · ran out of its memory allowance', 'Each trading day runs by itself after the close'],
-    'Backtest › My strategies': ['EMA 9/20, 45 min breakout, on stocks.', 'No edge yet: loses after costs everywhere.'],
     'Backtest › Details': ['This list comes from a test run for older rules.', 'the 2026-10-26 1-minute bars of GRWRHITECH are not archived',
       'With the flaw: 100 decided: 35 target 1 first', 'All conditions must hold on the same closed bar'],
   };

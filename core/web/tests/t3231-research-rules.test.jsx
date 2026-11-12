@@ -79,17 +79,17 @@ describe('T-3231 research rules card', () => {
     expect(researchRulesModel(undefined).state).toBe('loading');
   });
 
-  it('T-3273: the Research rules tab renders the lines and the fired list from its one prepared read', async () => {
-    F.body = {tab: 'research-rules', parts: {}, research_rules: BODY.research_rules};
-    const {default: Tab} = await import('../components/backtesting/ResearchRulesTab.jsx');
+  it('T-3273 / T-3404: the one Research rules card shows the lines and the fired list on its face from its one prepared read', async () => {
+    const {researchCard} = await import('../components/backtesting/ResearchRulesCard.jsx');
     const {DrawerProvider} = await import('../components/ui/Drawer.tsx');
-    const html = renderToStaticMarkup(<DrawerProvider><Tab /></DrawerProvider>);
+    const face = body => renderToStaticMarkup(<DrawerProvider>{researchCard({data: {tab: 'research-rules', parts: {}, research_rules: body}}).body}</DrawerProvider>);
+    const html = face(BODY.research_rules);
     expect(html).toContain('data-testid="research-rules-lines"');
-    expect(html).toContain('data-testid="research-rules-fired"');
     expect(html).toContain('ORB reversal 60-min');
     expect(html).toContain('NIFTY 50 short');
-    F.body = {tab: 'research-rules', parts: {}, research_rules: {...BODY.research_rules, fired: []}};
-    const none = renderToStaticMarkup(<DrawerProvider><Tab /></DrawerProvider>);
-    expect(none).toContain('data-testid="research-rules-none-fired"');
+    expect(face({...BODY.research_rules, fired: []})).toContain('data-testid="research-rules-none-fired"');
+    const card = researchCard({data: {research_rules: BODY.research_rules}});
+    expect(card).toMatchObject({id: 'research-rules', title: 'Research rules'});
+    expect(card.help).toMatch(/market type/);
   });
 });

@@ -154,3 +154,19 @@ table.examples thead th { color: var(--faint); font-weight: 400; }
 .dfacts dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
 .curve { color: var(--text); }
 .dsection { margin: 0 0 12px; }
+
+/* T-3404 (owner 12 Nov 2026): a table in a narrow card (a phone, or a one-column grid) stacks: each row a block, each
+   cell its column's label (data-label) and value, so no table scrolls sideways or squeezes its numbers. By the card's
+   own width (container query), never the screen's. */
+.tableWrap { container-type: inline-size; }
+.cautions { display: flex; flex-wrap: wrap; gap: 2px 4px; margin-top: 2px; white-space: normal; }
+.stack th[scope='row'] { white-space: normal; text-align: left; }
+.stack .open { white-space: normal; }
+@container (max-width: 560px) {
+  .stack thead { display: none; }
+  .stack, .stack tbody, .stack tr { display: block; width: 100%; }
+  .stack tr { padding: 4px 0; border-bottom: 1px solid var(--line); }
+  .stack th[scope='row'] { display: block; border: 0; padding: 2px 0; }
+  .stack td { display: inline-flex; gap: 4px; align-items: baseline; border: 0; padding: 1px 12px 1px 0; text-align: left; white-space: normal; }
+  .stack td::before { content: attr(data-label); color: var(--faint); font-size: var(--f12); }
+}

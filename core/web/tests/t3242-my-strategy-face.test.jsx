@@ -3,10 +3,13 @@
 // Backtest > My strategies cards come live with an edge first, then by grade and evidence; each face is a headline, badges
 // and a few numbers, every sentence (cautions included) behind Details; the day card folds its contract list. Fails on the
 // old code: no order (the server's order), every sentence and each contract on the face. SIMULATED data; behaviour, no pixels.
+// T-3404 (owner 12 Nov 2026: "consolidate similar details into one"): one My strategies card, one table row per setup in that
+// order; a row's name opens the setup's whole record (every sentence that sat behind each old card's Details).
 import {describe, expect, it} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {myStrategyOrder, neededTrades, strategyFace, strategyWarnings} from '../components/backtesting/my-strategy-model.js';
-import {myStrategyCardList} from '../components/backtesting/MyStrategyCards.jsx';
+import {MyStrategiesTable, StrategyDetail, dayCard, myStrategiesCard} from '../components/backtesting/MyStrategyCards.jsx';
+import {DrawerProvider} from '../components/ui/Drawer.tsx';
 
 const FWD = 'Going forward: 0 trades with a recorded quote; 30 are needed before that record can move the grade.';
 const row = (id, over = {}) => ({id, name: `Setup ${id}`, family: `MY_${id}`, enabled: true, grade: 'NO EDGE', grade_word: 'No edge yet',
@@ -36,11 +39,15 @@ describe('the order', () => {
       row('c', {forward: {trades: 3}, backtest: {net_r: -0.2, trades: 10}}), row('d'), row('e', {backtest: {net_r: 0.3, trades: 5}})];
     expect(ids(myStrategyOrder(g))).toEqual(['c', 'e', 'b', 'a', 'd']);
   });
-  it('the page shows the live setups with an edge, then the day card, then the others', () => {
-    const cards = myStrategyCardList({line: 'My strategy, not proven', strategies: ROWS}, {session: null});
-    expect(cards.map(c => c.id)).toEqual(['my-strategy-proven', 'my-strategy-small', 'my-strategies-day',
-      'my-strategy-strong', 'my-strategy-weak', 'my-strategy-ungraded', 'my-strategy-off']);
-    expect(myStrategyCardList(null, null)).toEqual([]);
+  it('T-3404: the one card lists every setup as a table row in that order; no setup says what will appear', () => {
+    const card = myStrategiesCard({data: {my_strategies: {line: 'My strategy, not proven', strategies: ROWS}}});
+    expect(card).toMatchObject({id: 'my-strategies', title: 'My strategies', count: 6, urgency: 'info'});
+    const html = text(<DrawerProvider>{card.body}</DrawerProvider>);
+    expect([...html.matchAll(/data-family="MY_(\w+)"/g)].map(m => m[1])).toEqual(['proven', 'small', 'strong', 'weak', 'ungraded', 'off']);
+    expect(text(card.chip)).toContain('5 live · 2 with an edge');
+    const none = myStrategiesCard({data: {my_strategies: {line: 'x', strategies: []}}});
+    expect(text(none.body)).toMatch(/No setup yet: a setup you approve for live alerts appears here/);
+    expect(myStrategiesCard({isError: true, error: new Error('HTTP 503')})).toMatchObject({state: 'na', reason: 'Could not be read: HTTP 503'});
   });
 });
 
@@ -57,7 +64,7 @@ describe('a card face', () => {
   });
   it('has the key numbers only', () => {
     expect(strategyFace(s).facts.map(x => [x.label, x.value])).toEqual([
-      ['Backtest, a trade after costs', '−0.025 R'], ['Backtest trades', '10649'], ['Live trades', '0 of 30 needed'], ['Ideas today', '2']]);
+      ['Backtest, a trade after costs', '−0.025 R'], ['Backtest trades', '10,649'], ['Live trades', '0 of 30 needed'], ['Ideas today', '2']]);
     expect(strategyFace(row('f', {forward: {trades: 4, mean_net_r: -0.1}})).facts.map(x => x.value)).toEqual(['4 of 30 needed, −0.100 R', '0']);
     expect(neededTrades(row('n', {grade_forward: ''}))).toBeNull();
   });
@@ -66,26 +73,22 @@ describe('a card face', () => {
       line: 'By market type (UNCALIBRATED, a label): up: holds up (backtest +0.159 % on 95, t 2.5; live none yet).',
       cells: [{market: 'up', tilt: 'holds up'}, {market: 'sideways', tilt: 'not clear'}, {market: 'down', tilt: 'loses'}]};
     const t = row('m', {market_tilt: tilt});
-    expect(strategyFace(t).facts.at(-1)).toEqual({key: 'market', label: 'By market type (uncalibrated)', value: 'up holds up · sideways not clear · down loses'});
-    const html = text(myStrategyCardList({line: 'L', strategies: [t]}, null).find(c => c.id === 'my-strategy-m').body);
-    expect(face(html)).not.toContain('backtest +0.159');
-    expect(html.split('<details')[1]).toContain('never a gate');
+    expect(strategyFace(t).facts.at(-1)).toEqual({key: 'market', label: 'By market type (uncalibrated)', value: 'up holds · sideways unclear · down loses'});
+    const html = text(<DrawerProvider><MyStrategiesTable list={[t]} line="L" /></DrawerProvider>);
+    expect(html).toContain('up holds · sideways unclear · down loses');
+    expect(html).not.toContain('backtest +0.159');
+    expect(text(<StrategyDetail s={t} line="L" />)).toContain('never a gate');
   });
-  it('folds every sentence behind Details, the honest labels included', () => {
-    const card = myStrategyCardList({line: 'My strategy, not proven: its grade says what the evidence found', strategies: [s]}, null)
-      .find(c => c.id === 'my-strategy-x');
-    const html = text(card.body);
-    expect(face(html)).not.toContain('selection bias');
-    expect(face(html)).not.toContain('a long sentence');
-    expect(face(html)).not.toContain('Weight:');
-    expect(face(html)).toContain('Picked after the test');
-    expect(face(html)).toContain('No edge yet');
-    expect(html).toContain('<summary>Details</summary>');
-    for (const words of ['not proven', 'selection bias', 'a long sentence about x', 'Weight: Lost after time decay.', 'Without the expiry filter.', 'exploratory tuned'])
-      expect(html.split('<details')[1]).toContain(words);
-    expect(card.title).toBe('Stock breakout, DEMA 9/20 · 45 min');
-    expect(text(card.chip)).toContain('Live alerts on');
-    expect(card.urgency).toBe('watch');
+  it('keeps every sentence in the row\'s record (its drawer), the honest labels included; the row has the short facts', () => {
+    const line = 'My strategy, not proven: its grade says what the evidence found';
+    const card = myStrategiesCard({data: {my_strategies: {line, strategies: [s]}}});
+    const html = text(<DrawerProvider>{card.body}</DrawerProvider>);
+    for (const words of ['selection bias', 'a long sentence', 'Weight:']) expect(html).not.toContain(words);
+    for (const words of ['Stock breakout, DEMA 9/20 · 45 min', 'Picked after the test', 'No edge yet', '−0.025 R', '10,649', 'aria-haspopup="dialog"']) expect(html).toContain(words);
+    const record = text(<StrategyDetail s={s} line={line} />);
+    for (const words of ['Live alerts on', 'not proven', 'selection bias', 'a long sentence about x', 'Weight: Lost after time decay.', 'Without the expiry filter.', 'exploratory tuned'])
+      expect(record).toContain(words);
+    expect(card.urgency).toBe('watch');   // an idea today
   });
 });
 
@@ -96,7 +99,9 @@ describe('the day card', () => {
     caught_only_by: {my_strategies: [], system: ['AAA26NOV100CE', 'BBB26NOV200PE'], owner: []}, overlap: {},
     strategies: [{name: 'A', signals: [sig(1000), sig(1010)], taken: 1, missed: 1}], owner_not_signalled: [{tradingsymbol: 'CCC26NOV300CE'}]};
   it('shows the sides as short numbers and folds the contracts', () => {
-    const card = myStrategyCardList({line: 'x', strategies: []}, day).find(c => c.id === 'my-strategies-day');
+    const card = dayCard(day);
+    expect(card.title).toBe('The day against your trades, Fri 6 Nov');
+    expect(text(card.chip)).toContain('Owner only');
     const html = text(card.body);
     expect(face(html)).toContain('50 trades, +₹18,251');
     expect(face(html)).toContain('10 trades, +₹24,328');
@@ -107,7 +112,7 @@ describe('the day card', () => {
     }
   });
   it('says plainly when there is no session yet', () => {
-    const html = text(myStrategyCardList({line: 'x', strategies: []}, {session: null})[0].body);
+    const html = text(dayCard({session: null}).body);
     expect(html).toContain('First comparison');
     expect(html).not.toContain('<details');
   });
