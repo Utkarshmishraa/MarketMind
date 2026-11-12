@@ -15,18 +15,18 @@
 | jobs | `040faae6` | 12 Nov 07:47 IST | deploy/gate of 040faae6, check passed |
 | market-data | `040faae6` | 12 Nov 07:47 IST | deploy/gate of 040faae6, check passed |
 | trades | `040faae6` | 12 Nov 07:47 IST | deploy/gate of 040faae6, check passed |
-| web | `93a286f1` | 12 Nov 09:20 IST | hotfix of 93a286f1, check passed |
+| web | `c822bdd4` | 12 Nov 09:32 IST | hotfix of c822bdd4, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 12 Nov 09:32 IST · `c822bdd4` · hotfix: web, check passed · T-3326
 - 12 Nov 09:20 IST · `93a286f1` · hotfix: web, check passed · web at 93a286f1; no ticket names this commit
 - 12 Nov 07:51 IST · `df7470cd` · hotfix: web, check passed · T-3152, T-3325
 - 12 Nov 07:47 IST · `040faae6` · deployed, check passed · T-3031, T-3246, T-3306
 - 12 Nov 07:32 IST · `967dc310` · deployed, check passed · T-3281, T-3322
-- 12 Nov 05:47 IST · `2d15d754` · deployed, check passed · T-3315, T-3317, T-3319, T-3321
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (77):
+**Open P0/P1 tickets** (78):
 
 - T-3092 P0 (in review): Every new idea notifies the owner (owner 6 Nov), never blocked by count: flow control on loudness only (top-r…
 - T-3093 P0 (in review): Same-side limit stops blocking (owner 6 Nov): delete the block and re-offer loop; state same-side exposure on…
@@ -53,7 +53,7 @@
 - T-2755 P1 (todo): Wire approved research-loop candidates into live cards (effective_config in the card builder), owner go-ahead…
 - T-2756 P1 (in review): Owner decision: point-in-time F&O history (fetch NSE F&O bhavcopy history) vs keep stock backtests index-only
 - T-2759 P1 (in review): EMA 9/20 vs 9/21 study done (64 variants, both indices, 5m/15m): no variant supported; 5m loses 0.16-0.77 R/t…
-- … and 52 more (Development page)
+- … and 53 more (Development page)
 
 **Waits on the owner** (3; the Development page's Needs you rule):
 
