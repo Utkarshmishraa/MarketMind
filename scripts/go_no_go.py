@@ -52,6 +52,7 @@ TIER1 = tuple(s["name"] for s in json.loads((mm_policy.ROOT / "deploy" / "docker
 DATA_ROOT = mm_policy.ROOT / "local-data" / "docker"
 VERIFY_DIR = Path(os.environ.get("MARKETMIND_VERIFY_DIR", str(DATA_ROOT / "orchestrator-state" / "morning-check")))
 WATCHDOG = mm_policy.ROOT / "deploy" / "docker" / "watchdog.py"
+REST_CYCLE = mm_policy.ROOT / "deploy" / "docker" / "rest_cycle.py"
 # Advisory reminder (AI resource panel D6, 8 Oct): never a check, never part of the verdict.
 POWER_REMINDER = "Reminder: Windows on AC power and 'Best performance' power mode during market hours (not checked)."
 
@@ -107,6 +108,17 @@ class Env:
             return wd.containers(wd.inspect_project())   # T-2123: both projects (app and the collector's feed)
         except Exception:  # noqa: BLE001 - Docker not running / not installed: fail closed in the caller
             return None
+
+    def desired(self, services) -> dict[str, str]:
+        """T-3088: service -> the commit the desired-stack record names (deploy/docker/rest_cycle.py desired_stack, the
+        one reader of local-data/deploy-smoke/desired.json; last-good.txt for a service it does not name); {} unknown."""
+        try:
+            spec = importlib.util.spec_from_file_location("mm_rest_cycle_go_no_go", REST_CYCLE)
+            rc = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(rc)
+            return rc.desired_stack(services=tuple(services), fallback=rc.last_good())
+        except Exception:  # noqa: BLE001 - unreadable record: the caller falls back to the one-commit rule
+            return {}
 
     def ai_host_mode(self) -> dict:
         """T-1258: this host's ai-mode (the watchdog's reader of the same file as AiMode.ps1)."""
@@ -246,8 +258,18 @@ def run_checks(env: Env, conf: dict[str, str], root: Path = mm_policy.ROOT) -> l
     if unread:
         add("Running code", FAIL, f"version unreadable through the web app: {', '.join(unread)}", "scripts\\mm.ps1 status")
     elif len({c[:7] for c in commits.values()}) > 1:
-        add("Running code", FAIL, "services run different commits: " + ", ".join(f"{k} {v[:8]}" for k, v in commits.items()),
-            "a partial deploy: redeploy the known-good release after the close")
+        # T-3088: a one-service hotfix leaves services on different commits by design; the desired-stack record says
+        # which commit each service should run. Only a service off its recorded commit is a mixed stack.
+        desired = env.desired(commits)
+        off = [k for k, v in commits.items() if not desired.get(k) or desired[k][:7] != v[:7]]
+        running = ", ".join(f"{k} {v[:8]}" for k, v in commits.items())
+        if desired and not off:
+            add("Running code", PASS, f"each service on its recorded commit (desired-stack record): {running}")
+        else:
+            add("Running code", FAIL, "services run different commits: " + running
+                + ("; off the desired-stack record: " + ", ".join(f"{k} (recorded {desired.get(k, 'none')[:8]})"
+                                                                  for k in off) if desired else ""),
+                "a partial deploy: redeploy the known-good release after the close")
     else:
         running = next(iter(commits.values()))
         remote = env.git("ls-remote", "origin", "refs/heads/main")
