@@ -3118,6 +3118,24 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
+- id: data.history_stream_tail
+  group: data
+  source:
+    kind: env
+    name: INSIGHT_HISTORY_STREAM_TAIL
+    service: insight
+  default: 'false'
+  label: History reads take today's missing bars from the live stream
+  meaning: 'T-2273: on = a market-data history read (GET /api/market/historical) whose missing range lies wholly in today, from an interactive caller, intraday and without open interest, is answered from the held days plus the collector''s closed minutes (GET /bars/{token}) when the stream proves the range (gap-free and current); anything else goes to Kite. Off = every such read asks Kite, as before. Stream bars are never stored.'
+  unit: on/off
+  range: true | false
+  risk_class: OPERATIONS
+  status: UNVALIDATED
+  enforcement: ENFORCED
+  enforcement_evidence: 'core/market_data/api.py (the service app sets KiteClient.stream_tail only when this is true); core/market_data/tests/test_t2273_history_stream_tail.py (off = Kite as before).'
+  decided_by: ARCHITECT
+  how_to_change: 'market-data service environment; switch on only after a live session shows the stream outcome serving reads with the same bars; a restart outside market hours.'
+  note: 'T-2273 (owner rule 23-24 Oct 2026, one market-data owner): a new market-data read path ships default off until proven live. A routing and load choice, not a market value; no exchange, SEBI or broker source applies. UNVALIDATED: not yet measured on a live session.'
 - id: data.kite_until
   group: data
   source:

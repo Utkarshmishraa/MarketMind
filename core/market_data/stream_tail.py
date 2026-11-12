@@ -21,6 +21,7 @@ own); the read's outcome says ``stream`` (market_data_upstream rows, /health his
 from __future__ import annotations
 
 import asyncio
+import os
 from collections.abc import Awaitable, Callable
 from datetime import datetime
 
@@ -30,6 +31,7 @@ from shared.contracts.kite_history import bar_step, last_bar_open, naive_ist
 from shared.contracts.stream_minutes import StreamReader
 
 IST = shared.session.IST
+SWITCH_ENV = "INSIGHT_HISTORY_STREAM_TAIL"     # settings registry data.history_stream_tail; default off (owner 23-24 Oct)
 INDEX_SEGMENT = "INDICES"                       # Kite's instruments dump segment of an index (shared.contracts.kite_names)
 TOKEN_EXCHANGES = ("NSE", "NFO", "BSE", "BFO")  # where a history token is looked up in the instrument master
 
@@ -110,3 +112,16 @@ def master_index_lookup(master_of: Callable[[], object]) -> Callable[[int], Awai
 
     return lookup
 
+
+def from_environment(master_of: Callable[[], object], environ=None) -> HistoryStreamTail | None:
+    """The service's stream tail, or None (every history read asks Kite, as before). On only when the switch
+    ``INSIGHT_HISTORY_STREAM_TAIL`` is true (default off: a new market-data read path ships switched off until proven
+    live, owner 23-24 Oct 2026) and SIGNAL_ENGINE_URL names an acceptable collector (market_data.chain.engine_base)."""
+    from market_data.chain import ENGINE_URL_ENV, engine_base
+    env = os.environ if environ is None else environ
+    if str(env.get(SWITCH_ENV, "")).strip().lower() not in ("1", "true", "yes", "on") or not env.get(ENGINE_URL_ENV):
+        return None
+    collector_url = engine_base()
+    if collector_url is None:
+        return None
+    return HistoryStreamTail(StreamReader(base=collector_url), master_index_lookup(master_of))

@@ -141,13 +141,9 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
         **{k: fields[k] for k in ("lane", "queue_wait_ms") if k in fields})   # T-1976: its lane and slot wait
     # T-1976: one market_data_upstream row per Kite-backed read (caller, key, cache outcome, queue wait, data age)
     data.kite.upstream_observer = lambda **fields: telemetry.emit("market_data_upstream", **fields)
-    # T-2273: a history read's missing bars of today from the collector's stream first, when the stack names it
-    from market_data.chain import ENGINE_URL_ENV, engine_base
-    if os.getenv(ENGINE_URL_ENV) and (collector_url := engine_base()) is not None:
-        from market_data.stream_tail import HistoryStreamTail, master_index_lookup
-        from shared.contracts.stream_minutes import StreamReader
-        data.kite.stream_tail = HistoryStreamTail(StreamReader(base=collector_url),
-                                                  master_index_lookup(lambda: getattr(data.kite, "_master", None)))
+    # T-2273: a history read's missing bars of today from the collector's stream first; default off until proven live
+    from market_data.stream_tail import from_environment
+    data.kite.stream_tail = from_environment(lambda: getattr(data.kite, "_master", None))
     app.add_middleware(RequestTelemetry, client=telemetry)
     app.add_middleware(_CallerTag)
     # T-446: a session minute without a snapshot is recorded as snapshot_minute_missed {minute}

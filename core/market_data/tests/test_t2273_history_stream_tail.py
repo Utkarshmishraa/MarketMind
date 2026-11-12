@@ -173,6 +173,32 @@ def test_out_of_session_the_stream_is_not_asked():
     assert got is None and before_open is None and collector.reads == []
 
 
+@pytest.mark.parametrize("switch", [None, "", "false", "0", "off"])
+def test_switch_off_by_default_means_kite_as_before(monkeypatch, switch):
+    """Owner 23-24 Oct: a new market-data read path ships default off. Off: no stream tail, the read asks Kite."""
+    from market_data import stream_tail
+    monkeypatch.setenv("SIGNAL_ENGINE_URL", "http://collector:8005")
+    if switch is None:
+        monkeypatch.delenv(stream_tail.SWITCH_ENV, raising=False)
+    else:
+        monkeypatch.setenv(stream_tail.SWITCH_ENV, switch)
+    assert stream_tail.from_environment(lambda: None) is None
+    cache, kite = _held("5minute")
+    expected = asyncio.run(Kite("5minute", NOW).fetch(datetime.combine(PREV, time.min), NOW.replace(tzinfo=None)))
+    bars, outcome = _read(cache, kite, "5minute", None)
+    assert outcome == "miss" and len(kite.calls) == 1 and bars == expected
+
+
+def test_switch_on_needs_the_collector_url(monkeypatch):
+    from market_data import stream_tail
+    monkeypatch.setenv(stream_tail.SWITCH_ENV, "true")
+    monkeypatch.delenv("SIGNAL_ENGINE_URL", raising=False)
+    assert stream_tail.from_environment(lambda: None) is None
+    monkeypatch.setenv("SIGNAL_ENGINE_URL", "http://collector:8005")
+    tail = stream_tail.from_environment(lambda: None)
+    assert isinstance(tail, HistoryStreamTail) and tail.reader.base() == "http://collector:8005"
+
+
 def test_master_lookup_tells_an_index_from_other_instruments():
     class Master:
         def token_history(self, exchange, token):
