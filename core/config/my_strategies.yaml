@@ -119,6 +119,30 @@ strategies:
     watchlist: [NIFTY, BANKNIFTY]   # owner 8 Nov 2026: its edge was measured only here (FINNIFTY -5.3 %, MIDCPNIFTY -3.7 % at next open in the same study)
     min_days_to_expiry: 15   # owner_method_study P2, the "far" contract behind the next-open result
     settings: {"timeframe_minutes": 45, "ema": {"fast": 9, "slow": 20, "cross_within_bars": 20, "average": "DEMA"}, "volume": {"enabled": false}, "hold": {"horizon": "next_open"}, "supertrend": {"settings": [[7, 3], [10, 3]], "require_green": true}, "extras": {"rsi": {"enabled": true, "period": 14, "min": 60.0, "max": 100.0}, "direction": {"enabled": true, "side": "breakout"}}}
+  # ---- T-3236 (owner 8 Nov 2026: small edges go live, labelled, scored, behind the alert filter): the research library's one SMALL EDGE line,
+  # ORB_GROWW_NIFTY REVERSAL|60 (T-3225 / T-3231; /api/ideas/research-loop research_rules, session 2026-11-09). The detector is the study's own
+  # (backtest.tools.groww_orb_replication opening_range / reversal_entry) through the alert filter's extras.orb_reversal. The grade is for both
+  # sides together, so each side's row carries the same line; the nightly library row of each side (MY_NIFTY_ORB_REVERSAL_60_*) reads it per side ----
+  - id: nifty-orb-reversal-60-calls
+    weight: "Small edge on the index move; the option was never tested"
+    grade: SMALL EDGE
+    grade_line: "on the index move after costs (one NIFTY futures round trip), both sides together: +0.066 % a trade on 331 sessions, t 2.86, 55 % wins, both halves and all 7 readings of the rule above zero, BH q 0.064 with the library's tries counted; 5-minute NIFTY bars of the development years; the option was never priced, not even as a modelled upper bound"
+    name: "NIFTY opening-range reversal, 60 min, calls"
+    status: live
+    evidence: "research library ORB reversal, 60-minute range (Groww's published rule rebuilt on our NIFTY bars, T-3225): +0.066 % a trade after futures costs on 331 sessions, both sides together, t 2.86; it passed the luck test only at the small-edge bar (BH q 0.064 with all tries counted), not the proven one (t under 3, Holm not passed); no option result"
+    live_note: "Tested on 5-minute NIFTY index candles: stop on a candle closing back beyond the range side first broken, out at 15:29. Live the stop is that side's level and the plan ends at the route's plan exit; the option was never tested"
+    watchlist: [NIFTY]
+    settings: {"timeframe_minutes": 5, "ema": {"mode": "off"}, "volume": {"enabled": false}, "supertrend": {"require_green": false}, "hold": {"horizon": "same_day"}, "extras": {"orb_reversal": {"enabled": true, "range_minutes": 60}, "direction": {"enabled": true, "side": "breakout"}, "who": {"enabled": true, "kind": "NIFTY"}}}
+  - id: nifty-orb-reversal-60-puts
+    weight: "Small edge on the index move; the option was never tested"
+    grade: SMALL EDGE
+    grade_line: "on the index move after costs (one NIFTY futures round trip), both sides together: +0.066 % a trade on 331 sessions, t 2.86, 55 % wins, both halves and all 7 readings of the rule above zero, BH q 0.064 with the library's tries counted; 5-minute NIFTY bars of the development years; the option was never priced, not even as a modelled upper bound"
+    name: "NIFTY opening-range reversal, 60 min, puts"
+    status: live
+    evidence: "research library ORB reversal, 60-minute range (Groww's published rule rebuilt on our NIFTY bars, T-3225): +0.066 % a trade after futures costs on 331 sessions, both sides together, t 2.86; it passed the luck test only at the small-edge bar (BH q 0.064 with all tries counted), not the proven one (t under 3, Holm not passed); no option result"
+    live_note: "Tested on 5-minute NIFTY index candles: stop on a candle closing back beyond the range side first broken, out at 15:29. Live the stop is that side's level and the plan ends at the route's plan exit; the option was never tested"
+    watchlist: [NIFTY]
+    settings: {"timeframe_minutes": 5, "ema": {"mode": "off"}, "volume": {"enabled": false}, "supertrend": {"require_green": false}, "hold": {"horizon": "same_day"}, "extras": {"orb_reversal": {"enabled": true, "range_minutes": 60}, "direction": {"enabled": true, "side": "breakdown"}, "who": {"enabled": true, "kind": "NIFTY"}}}
   # ---- The owner's index rule, 7 Nov (T-3165): calls when the closed day and closed week trends are both up, puts when both down, otherwise
   # nothing; a weekly for a day, the true monthly for 2-3 days, a new contract if the trend still agrees. Owner: no paper-only restriction, the
   # measured result is the evidence whatever it is (local-data/reviews/2026-11-06-alert-review/owner-index-rule.txt) ----
