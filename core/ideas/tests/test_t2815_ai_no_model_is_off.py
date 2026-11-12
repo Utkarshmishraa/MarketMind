@@ -1,6 +1,6 @@
 """T-2815: a Desk AI note with no local model shows the plain 'AI is off' state, never the raw runtime reason."""
 import ai_state
-from desk_ai_explain import is_ai_off
+from ideas.desk_ai_explain import is_ai_off
 
 
 def test_no_local_model_reads_as_off():
