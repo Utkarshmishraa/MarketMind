@@ -28,7 +28,17 @@ export default function PickRow({row, extra = '', testId = 'pick-row', onOpen = 
   </li>;
 }
 
-const VERDICT_TONE = {WORKED: 'ok', FADED: 'crit', NOT_REACHED: 'crit'};
+/** A tile's reserved box while its list is read: the same three rows as PickRow (head, chips, one line), so the grid
+ *  keeps its final height when the picks land (CLS, perf probe 12 Nov 2026). */
+export function PickTilePlaceholder() {
+  return <li className={styles.pick} aria-hidden="true" data-testid="pick-placeholder">
+    <div className={styles.pickHead}><b>&nbsp;</b></div>
+    <div className={styles.pickFacts}><span className="ui-chip">&nbsp;</span></div>
+    <div className={styles.pickLine}>&nbsp;</div>
+  </li>;
+}
+
+const VERDICT_TONE ={WORKED: 'ok', FADED: 'crit', NOT_REACHED: 'crit'};
 
 /** One share of the last list's result: name and its call's side, the verdict chip (worked / did not), the move in %,
  *  and the verdict's first sentence. */

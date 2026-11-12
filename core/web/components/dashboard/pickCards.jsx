@@ -3,13 +3,20 @@
 // list is a grid of compact tiles (PickRow / ResultTile: name and side chip, numbers as chips, one short line); the long
 // sentences sit in each card's detail popup. Words from lib/tomorrow-watchlist.js; RESEARCH only.
 import {DetailPanel, Loading} from '@/components/ui';
-import PickRow, {PickGrid, ResultTile} from './PickRow';
+import PickRow, {PickGrid, PickTilePlaceholder, ResultTile} from './PickRow';
 import {WatchlistItems, WatchlistResults} from './TomorrowWatchlist';
 import {nextSetups, watchlistView} from '@/lib/tomorrow-watchlist.js';
+import {isAfterClose, isBeforeOpen} from '@/lib/session-phase';
 import styles from './Dashboard.module.css';
 
 // owner 12 Nov 2026: a list card takes two grid columns where the grid has them (one on a phone), so its tiles sit side by side
 const LIST_W = 2;
+// the tiles Ideas on the Desk lists (nextSetups n) and reserves while the plan is read
+const DESK_PICKS = 4;
+
+/** Off-session the plan carries the next session's list (ideas tomorrow_watchlist_read: desk_visible until the open), so
+ *  while the plan is read the desk card reserves the list's box; in session it does not (no list until about 15:10). */
+const expectsDeskList = phaseId => isBeforeOpen(phaseId) || isAfterClose(phaseId) || phaseId === 'POSTAUCTION';
 
 /** Ideas on the Desk. `onPick(symbol)`: a pick's name focuses the heatmap on it. */
 export function deskCard(view, onPick = null) {
@@ -19,11 +26,14 @@ export function deskCard(view, onPick = null) {
     : view.desk?.count ? <a href="/orchestrator">{view.desk.count} ready · verified ›</a> : view.desk?.watching ? <a className={styles.dim} href="/orchestrator">None verified · {view.desk.watching} on watch ›</a> : <span className={styles.dim}>No idea waiting</span>;
   // owner 10 Nov 2026: off-session the card also shows the next session's list, as the Desk's Watch band does
   // owner 11 Nov 2026: the provisional list (built in session about 15:10) shows beside waiting ideas too
-  const listed = nextSetups(view.plan?.tomorrow_watchlist, 4, view.sectorOf);
+  const listed = nextSetups(view.plan?.tomorrow_watchlist, DESK_PICKS, view.sectorOf);
   const next = view.desk?.count && !listed?.provisional ? null : listed;
   const notes = next ? [next.overnight, next.changes].filter(Boolean) : [];
+  const reserve = !next && view.planLoading && expectsDeskList(view.phase?.id);
+  // perf probe 12 Nov 2026 (CLS 0.04 -> 0.69): the card is a list card from the first frame, list or not, so its width
+  // never changes when the plan answers (a 1 -> 2 column jump moved every card beside and under it)
   return {id: 'desk', title: 'Ideas on the Desk', urgency: 'act', calm: !view.desk?.count, ...(view.desk?.asOf ? {asOf: view.desk.asOf, staleAfterS: 60} : {}),
-    ...(next?.first.length ? {w: LIST_W} : {}),
+    w: LIST_W,
     ...(notes.length ? {detail: <DetailPanel label="Next session's list" testId="desk-next-detail" why={notes.join(' ')} />} : {}),
     body: <>
       <p className={styles.line} data-testid="desk-waiting">{deskLine}</p>
@@ -31,6 +41,9 @@ export function deskCard(view, onPick = null) {
         <p className={styles.line}><a href="/orchestrator">{next.heading} ›</a></p>
         <PickGrid>{next.first.map(p => <PickRow key={p.symbol} row={p} extra={p.extra} testId="desk-next-pick" onOpen={onPick} />)}</PickGrid>
         {next.more ? <p className={styles.dim}>+{next.more} more on the Desk</p> : null}
+      </div> : reserve ? <div data-testid="desk-next-reserved" aria-busy="true">
+        <p className={styles.line}>&nbsp;</p>
+        <PickGrid>{Array.from({length: DESK_PICKS}, (_, i) => <PickTilePlaceholder key={i} />)}</PickGrid>
       </div> : null}
     </>};
 }
