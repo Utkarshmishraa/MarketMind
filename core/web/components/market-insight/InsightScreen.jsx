@@ -14,9 +14,11 @@ import { ChartDrawer, DrawerLauncher, GlossaryCard, Term } from './parts';
 import { DRAWERS, TOOLS, countsWords, lotsText, pcrWindows, requestPlan, shortDate } from './model';
 import { insightScreenModel } from './screen-model';
 import { OiSymbolBlock } from './OiAnalyticsTab';
-import { useMarketInsight } from '@/hooks/useMarketInsight';
+import { useDirectionReads, useMarketInsight } from '@/hooks/useMarketInsight';
+import { directionMeters } from './direction-meter';
+import { DirectionDetail, DirectionMeters } from './DirectionMeters';
 import { StaleAfterContext } from './ui';
-import { DECISION_SUPPORT, PAIRS, PROVIDER_NOTE, pairOf } from './lib/labels';
+import { DECISION_SUPPORT, PAIRS, PROVIDER_NOTE, SYMBOLS, pairOf } from './lib/labels';
 import { useTestMode } from '@/hooks/useTestMode';
 import {createLearnPreference} from '@/components/ui/learn-preference';
 import dynamic from 'next/dynamic';
@@ -107,6 +109,9 @@ export default function InsightScreen({ initial = {}, renderers = DEFAULT_RENDER
   const waiting = x => (later ? x : { ...x, loading: true });
   const smartMoney = waiting(reads.smartMoney), chain = waiting(reads.chain), decision = waiting(reads.decision);
   useEffect(() => { if (!later && (oi.data || oi.error)) setLater(true); }, [later, oi.data, oi.error]);
+  // T-996: the Direction by index card reads the four indices' rule decisions once the OI read has answered (T-1439)
+  const directionReads = useDirectionReads(SYMBOLS, later);
+  const direction = Object.fromEntries(SYMBOLS.map(x => [x, waiting(directionReads[x])]));
   // the header tabs (NIFTY · BANKNIFTY) and the other-index buttons both set ?index=; the page follows the URL
   const urlIndex = useSearchParams()?.get('index')?.toUpperCase() || null;
   const firstUrl = useRef(true);
@@ -155,7 +160,7 @@ export default function InsightScreen({ initial = {}, renderers = DEFAULT_RENDER
   return (
     <StaleAfterContext.Provider value={staleAfter}>
       <InsightScreenView {...{ symbol, symbols, pair, q, strike, drawers, chartRequest: optionRequest, ui, now, actions, renderers, staleAfter, layoutToggle, find, extraCards }} placed={placed.current} drawPending={drawPending} pvoLink={initial.pvo ? { ...initial.pvo, symbol: initial.index } : null}
-        data={{ config, catalogue, session, oi, atm, smartMoney, chain, decision }} testStatus={testStatus} />
+        data={{ config, catalogue, session, oi, atm, smartMoney, chain, decision, direction }} testStatus={testStatus} />
     </StaleAfterContext.Provider>
   );
 }
@@ -215,6 +220,7 @@ export function optionsScreen({ symbol, symbols, pair, q, strike, ui, now, actio
   // T-3218 (owner 7 Nov 2026): each reading card's face is ONE plain line for a call or put buyer (options-model.js); the
   // reasoning and the raw numbers are the card's drawer (its title)
   const chainData = data.chain?.data || null;
+  const meters = data.direction ? directionMeters(data.direction) : null;
   const leads = {
     signals: nearPriceLead(near, { closed }),
     change: changeLead(entry, { since: windowText, closed }),
@@ -273,6 +279,9 @@ export function optionsScreen({ symbol, symbols, pair, q, strike, ui, now, actio
     { id: 'signals', title: 'Near-price signals', urgency: leads.signals && leads.signals.lean !== 'mixed' ? 'watch' : 'info', ...atmAge, body: signalsBody,
       detail: near ? <>{leadDetail(leads.signals)}{signalLines}<p className="ui-state">{near.pcr !== null ? `Puts vs calls (ATM ±2): ${near.pcr}. ` : ''}{windowText}</p><p className="ui-state">Calls: {countsWords(near.counts.ce)} · Puts: {countsWords(near.counts.pe)}</p><p className="ui-state">{BUILDUP_WHY}</p><p className="ui-state">Written = sold to open · bought = bought to open · bought back = covering · sold off = unwinding</p></> : null,
       footer: <DrawerLauncher id="matrix" onOpen={actions.openDrawer} /> },
+    // T-996: the direction meter per index from the service's rule decision; information only (untested), so never watch
+    ...(meters ? [{ id: 'direction', title: 'Direction by index', urgency: 'info',
+      body: <DirectionMeters meters={meters} />, detail: <DirectionDetail meters={meters} /> }] : []),
     // T-2507 L / T-3218: the face is one line, how far the index is from the most crowded put and call strikes (the strikes
     // and puts vs calls are KPI tiles), so the gap, the figures behind them (largest put / call, max pain, the windows,
     // change by strike) and the caveat are this card's drawer, never its face
