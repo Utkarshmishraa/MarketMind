@@ -124,6 +124,9 @@ def leg_at_stop(leg: dict, costs: dict | None) -> dict:
     return out
 
 
+HEDGE_BASIS = ("a protective hedge (a long future or stock with a long put, a short one with a long call) counts once, at "
+               "the pair's loss at its stop as Trades shows it (trades.hedges: the base legs at their stops, each option at "
+               "its intrinsic value there, gross of charges); open_risk_per_leg is the leg-by-leg sum, for reference")
 DAY_FACTS_LABEL = ("Day facts: realised net today and the open risk at the current stops (information only; nothing is "
                    "blocked and no order is placed)")
 
@@ -136,7 +139,8 @@ def day_facts(legs: list[dict] | None, costs: dict | None, legs_reason: str | No
     {status, side, kind, name, realised_gross, charges (closed), partial_exit_charges, entry_charges, avg_entry,
     open_quantity, current_stop}. None = the Tracker could not be read (``legs_reason``). Unknown -> None + reason."""
     out: dict[str, Any] = {"label": DAY_FACTS_LABEL, "enforcement": "INFORMATION", "blocking": False,
-                           "realised_net": None, "open_risk": None, "used": None, "legs": [], "unavailable": {},
+                           "realised_net": None, "open_risk": None, "open_risk_at_least": None, "open_risk_unknown": [],
+                           "used": None, "legs": [], "unavailable": {},
                            "method": "review M1: open legs from the average entry to the current stop, all charges; "
                                      "a leg's locked profit is not counted as risk (each open leg clipped at 0)",
                            "slippage_basis": "options: option_charges.slippage_per_unit (measured friction table); "
@@ -147,6 +151,9 @@ def day_facts(legs: list[dict] | None, costs: dict | None, legs_reason: str | No
     # T-3357: realised problems (closed legs, partial exits) hide realised_net; an open leg's unknown risk at its stop
     # hides only open_risk / used, so the day's realised net stays known (live 12 Nov: realised_net None beside 2,332.98)
     realised, open_loss, open_risk, problems, risk_problems, stop_problems = 0.0, 0.0, 0.0, [], [], []
+    unknown_legs: list[str] = []
+    hedged: dict[str, float] = {}   # group id -> the pair's loss at its stop (each group once)
+    per_leg = 0.0                   # the old leg-by-leg sum, served beside the netted figure, labelled
     for leg in legs:
         if not isinstance(leg, dict):
             continue
@@ -189,8 +196,19 @@ def day_facts(legs: list[dict] | None, costs: dict | None, legs_reason: str | No
         since = leg.get("since_entry") if isinstance(leg.get("since_entry"), dict) else None
         at = leg_at_stop({**leg, **since}, costs) if since else leg_at_stop(leg, costs)
         out["legs"].append(at)
+        if at["pnl_at_stop"] is not None:
+            per_leg += max(0.0, -at["pnl_at_stop"])
+        group = leg.get("hedge")
+        if isinstance(group, dict) and group.get("group") and _num(group.get("at_stop")) is not None:
+            # committee review 13 Nov 2026 (action 8): a protective hedge is one position. Its loss at the stop is the
+            # Tracker's one pair figure (trades.hedges.group_of at_stop, the figure Trades shows), counted once for
+            # the group, never each leg clipped at 0 on its own
+            at["hedge_group"] = group["group"]
+            hedged.setdefault(group["group"], max(0.0, -_num(group["at_stop"])))
+            continue
         if at["pnl_at_stop"] is None:
             risk_problems.append(at["reason"])
+            unknown_legs.append(leg.get("name") or "an open leg")
         else:
             open_risk += max(0.0, -at["pnl_at_stop"])
         day_at = leg_at_stop(leg, costs) if since else at
@@ -198,8 +216,17 @@ def day_facts(legs: list[dict] | None, costs: dict | None, legs_reason: str | No
             stop_problems.append(day_at["reason"])
         else:
             open_loss += max(0.0, -day_at["pnl_at_stop"])
+    if hedged:
+        open_risk += sum(hedged.values())
+        open_loss += sum(hedged.values())
+        out["hedges_netted"] = {"groups": sorted(hedged), "open_risk_per_leg": round(per_leg, 2),
+                                "basis": HEDGE_BASIS}
     if risk_problems:
         out["unavailable"]["open_risk"] = "; ".join(risk_problems[:3])
+        # committee review 13 Nov 2026 (action 2): never a blank: the legs whose loss is known add up to a floor,
+        # and the legs that cannot be measured are named beside it (the total is at least this, never this)
+        out["open_risk_at_least"] = round(open_risk, 2)
+        out["open_risk_unknown"] = unknown_legs
     else:
         out["open_risk"] = round(open_risk, 2)
     if problems:

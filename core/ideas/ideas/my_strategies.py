@@ -599,8 +599,33 @@ def grade_now(strategy: Strategy, forward: dict | None) -> dict:
     rr.MIN_N trades the backtest grade stands and the line says how many are needed. A label: it never switches a row off, ranks,
     sizes or gates anything. {grade, word, label, forward, moved}: ``label`` the grade with its backtest record, ``forward`` one plain
     line on the forward record."""
-    base = strategy.grade
-    out = {"grade": base, "word": GRADES.get(base, ""), "label": grade_label(GRADES.get(base), strategy.grade_line), "forward": "", "moved": False}
+    return _joined(strategy.grade, strategy.grade_line, forward)
+
+
+def library_view() -> dict:
+    """The research rule library's latest night (backtest.research_rules.view: parsed once per file state), the one grader
+    ``nightly_of`` and ``library_grade`` read."""
+    return rr.view()
+
+
+def library_grade(nightly: dict | None, forward: dict | None) -> dict:
+    """Committee review 13 Nov 2026, action 1: the grade the priority lane ranks on. The research library's own tier for the row
+    (``nightly_of``: the one grader, backtest.research_rules) joined to the forward record by grade_now's join; never the grade typed in
+    the setups file. A row the library has not scored has no grade (""), never an assumed one. grade_now's dict plus ``t`` (the library's
+    t, which orders two setups on one bet)."""
+    n = nightly or {}
+    tier = n.get("tier") if n.get("state") in ("OK", "WAITING_BUDGET") else None
+    if tier not in GRADES:
+        return {"grade": "", "word": "", "label": "", "forward": "", "moved": False, "t": None}
+    mean, t = n.get("mean_net_pct"), n.get("t")
+    line = (f"research library ({n.get('session') or 'last night'}): {n.get('n') or 0} signals, "
+            f"{'mean not known' if mean is None else f'{mean:+.3f} % a trade'} after costs, t {'not known' if t is None else f'{t:.1f}'}")
+    return {**_joined(tier, line, forward), "t": t}
+
+
+def _joined(base: str, grade_line: str, forward: dict | None) -> dict:
+    """The one join of a backtest grade and its forward record (grade_now's rule). Pure."""
+    out = {"grade": base, "word": GRADES.get(base, ""), "label": grade_label(GRADES.get(base), grade_line), "forward": "", "moved": False}
     if not base:
         return out
     f = forward or {}
@@ -617,5 +642,5 @@ def grade_now(strategy: Strategy, forward: dict | None) -> dict:
     if base != rr.NO_EDGE and mean is not None and mean <= 0:
         grade = rr.TIERS[rr.TIERS.index(base) - 1]
     word = "is at or below zero: one grade lower" if grade != base else "does not move it"
-    return {"grade": grade, "word": GRADES[grade], "label": grade_label(GRADES[grade], strategy.grade_line),
+    return {"grade": grade, "word": GRADES[grade], "label": grade_label(GRADES[grade], grade_line),
             "forward": f"Going forward its record {word}: {record}.", "moved": grade != base}

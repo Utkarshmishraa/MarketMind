@@ -95,7 +95,7 @@ class ViewsMixin:
             records = self._records_today(conn, today)
             payloads = trade_advice.hydrate(conn, [json.loads(r["payload"]) for r in rows])
         carried_today = {r["position_key"] for r in records if r.get("carried")}
-        day = self._day(records, today)
+        day = self._day(records, today, now)
         entries_today = _num(day.get("entries_today"))
         items, superseded, open_now = [], [], []
         for pos in payloads:
@@ -133,9 +133,10 @@ class ViewsMixin:
             priced = [(p, x) for p, x in priced if _in_book(p)]
             tracked_records = [r for r in records if not _in_book(r)]
             records = [r for r in records if _in_book(r)]
-            day = self._day(records, today)
+            day = self._day(records, today, now)
         open_now = [p for p, _ in priced]
-        self._open_figures(day, open_now, today)
+        # committee review 13 Nov 2026 (action 2): an expired contract is settled, so it is not an open leg any more
+        self._open_figures(day, [p for p in open_now if contract_expired(p, now, self.cfg) is None], today)
         live_net = self._day_net(records, priced, today, now)
         if len(kite_session.ACCOUNTS) > 1:
             live_net = self._tracked_apart(live_net, tracked_records, tracked_priced, today, now)
@@ -404,7 +405,7 @@ class ViewsMixin:
         day["total_since_entry"] = None if entry_r is None or unreal_entry is None else round(entry_r + unreal_entry, 2)
         day["open_basis"] = "the OPEN legs listed by this read (fills basis); unknown leg P&L = unknown total"
 
-    def _day(self, records: list[dict], today: str) -> dict:
+    def _day(self, records: list[dict], today: str, now: datetime | None = None) -> dict:
         """THE day summary (fills_basis.day_summary) over today's leg records; entries vs the configured limit is
         information only. Costs come from costs.yaml for bought options (None when any closed leg has none)."""
         limit = next((v for v in (_num(((r.get("levels") or {}).get("risk") or {}).get("max_trades_per_day"))
@@ -430,7 +431,7 @@ class ViewsMixin:
         out.update(pnl_day_basis="TODAY: legs opened today since entry; carried quantity from the previous session "
                                  "close (Kite close_price), as Kite's day / M2M view",
                    pnl_day_reason="; ".join(reasons) or None)
-        out["budget"] = self._day_budget(records, today)
+        out["budget"] = self._day_budget(records, today, now)
         losses = [_parse(r.get("closed_at")) for r in records if r.get("status") == "CLOSED"
                   and _num(r.get("realised")) is not None and r["realised"] < 0 and r.get("closed_at")]
         last = max(losses) if losses else None
@@ -705,7 +706,11 @@ class ViewsMixin:
         costs_cfg = self._costs()
         # T-539: risk_inputs feed the daily budget (Tracker day block and Orchestrator /risk-day): TODAY's basis.
         # risk_now (the position's own risk and R) stays on the since-entry basis.
-        view["risk_inputs"] = self._risk_inputs(pos, costs_cfg, day_basis=True)
+        # T-3398: an open leg whose contract's expiry day has ended (shared.session) reads expired: settled at its last
+        # price, P&L final, no stop / target action (view_parts.open_row) and no stop alarm (personal_levels._check);
+        # committee review 13 Nov 2026 (action 2): its risk inputs book it CLOSED at the settlement (no open risk)
+        view["expired"] = contract_expired(pos, now or datetime.now(timezone.utc), self.cfg) if is_open else None
+        view["risk_inputs"] = self._risk_inputs(pos, costs_cfg, day_basis=True, expired=view["expired"])
         view["risk_now"] = self._risk_now(pos, self._risk_inputs(pos, costs_cfg), costs_cfg) if is_open else None
         if is_open:
             # T-2844 (live 5 Nov NIFTY 24500 CE after an add: risk.rupees_to_stop 9,555 = the ideas service's figure at
@@ -714,14 +719,6 @@ class ViewsMixin:
             view["risk"] = {**view["risk"], "rupees_to_stop": view["risk_now"]["risk_at_stop"],
                             "rupees_to_stop_basis": "RISK_NOW", "rupees_to_stop_at_entry": risk.get("rupees_to_stop")}
         view["time_facts"] = self._time_facts(pos, datetime.now(timezone.utc)) if is_open else None
-        # T-3398: an open leg whose contract's expiry day has ended (shared.session) reads expired: settled at its last
-        # price, P&L final, no stop / target action (view_parts.open_row) and no stop alarm (personal_levels._check)
-        view["expired"] = contract_expired(pos, now or datetime.now(timezone.utc), self.cfg) if is_open else None
-        if view["expired"] and isinstance(view.get("risk_inputs"), dict):
-            # T-3400 (live 12 Nov: header "7 open · risk not known" with the settled SENSEX leg among them): an expired
-            # leg has no stop and no risk left; the day block counts its loss at the settle price, never as open risk
-            view["risk_inputs"] = {**view["risk_inputs"], "expired": True,
-                                   "settle_price": _num(view["expired"].get("settle_price"))}
         view["profit_steps"] = (self._profit_steps(pos, costs_cfg, datetime.now(timezone.utc))
                                 if is_open and pos.get("kind") == "OPTION" else None)
         view.update(self._fills_view(pos))

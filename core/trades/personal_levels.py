@@ -9,7 +9,7 @@ import httpx
 import json
 import math
 import shared.session
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 from shared.contracts import market_data_client
 from shared.contracts.event_kinds import STOP_HIT_KINDS
@@ -636,12 +636,65 @@ class LevelsMixin:
     def _costs(self):
         return self._costs_cfg()
 
-    def _risk_inputs(self, pos: dict, costs_cfg, day_basis: bool = False, today: str | None = None) -> dict:
+    def _expired_inputs(self, pos: dict, expired: dict, costs_cfg, day_basis: bool, today: str | None) -> dict:
+        """Committee review 13 Nov 2026, action 2: an OPEN record whose contract has expired (personal_config.
+        contract_expired) is booked CLOSED at its settlement price: realised = the open quantity from its entry (day
+        basis: today's figure, a carried lot from the previous close) to the settlement, charges = today's orders plus
+        exercise STT on a bought option settled in the money (costs.yaml stt.exercised_pct_of_intrinsic; an expiry has no
+        exit order). A contract that expired before ``today`` booked on its own expiry day: nothing today. No stop, no
+        open risk. An unknown settlement or charge stays unknown with its reason, never 0."""
+        name = pos.get("display_name") or pos.get("tradingsymbol")
+        settle = _num(expired.get("settle_price"))
+        qty = abs(pos.get("quantity") or 0)
+        sign = 1 if pos.get("side") == "BUY" else -1
+        base = {"status": "CLOSED", "name": name, "side": pos.get("side"), "kind": pos.get("kind"),
+                "expired": expired, "settle_price": settle, "charges_basis": "EXPIRY_SETTLEMENT",
+                "charges_source": "today's orders plus exercise STT on a bought option settled in the money "
+                                  "(config/costs.yaml); an expiry has no exit order"}
+        if day_basis and today and str(expired.get("expiry") or "") < today:
+            return {**base, "realised_gross": 0.0, "charges": 0.0, "net_today": 0.0, "net_today_reason": None,
+                    "realised_reason": None, "charges_reason": None}
+        if settle is None:
+            why = f"no settlement price read for {name}"
+            return {**base, "realised_gross": None, "charges": None, "realised_reason": why, "charges_reason": why}
+        if day_basis:
+            carried = self._carried_on(pos, today) if today else bool(pos.get("carried"))
+            tf = fills_basis.today_figures(pos.get("side"), "OPEN", _num(pos.get("realised")),
+                                           round(sign * (settle - (_num(pos.get("avg_price")) or 0.0)) * qty, 2)
+                                           if _num(pos.get("avg_price")) is not None else None,
+                                           carried, pos.get("carry_day"))
+            gross = (None if tf["realised_today"] is None or tf["unrealised_today"] is None
+                     else round(tf["realised_today"] + tf["unrealised_today"], 2))
+            reason = tf["pnl_today_reason"]
+        else:
+            avg, realised = _num(pos.get("avg_price")), _num(pos.get("realised"))
+            gross = None if avg is None or realised is None else round(realised + sign * (settle - avg) * qty, 2)
+            reason = None if gross is not None else f"entry or realised P&L unknown on {name}"
+        paid = fills_basis.open_leg_charges(pos.get("kind"), pos.get("product"), pos.get("side"),
+                                            _num(pos.get("entry_value_today")), pos.get("entry_order_values"),
+                                            _num(pos.get("exit_value")), pos.get("exit_order_values"), costs_cfg,
+                                            exchange=pos.get("exchange"), tradingsymbol=pos.get("tradingsymbol"))
+        stt = 0.0
+        if pos.get("kind") == "OPTION" and sign == 1 and settle > 0:
+            rate = (costs_cfg or {}).get("stt", {}).get("exercised_pct_of_intrinsic") if isinstance(costs_cfg, dict) else None
+            stt = round(settle * qty * float(rate) / 100.0, 2) if isinstance(rate, (int, float)) else None
+        charges = (None if paid["entry"] is None or paid["partial_exit"] is None or stt is None
+                   else round(paid["entry"] + paid["partial_exit"] + stt, 2))
+        charges_reason = None if charges is not None else (paid["reason"] or f"exercise STT rate unknown for {name}")
+        return {**base, "realised_gross": gross, "charges": charges, "exercise_stt": stt,
+                "net_today": None if gross is None or charges is None else round(gross - charges, 2),
+                "net_today_reason": reason or charges_reason, "realised_reason": reason, "charges_reason": charges_reason}
+
+    def _risk_inputs(self, pos: dict, costs_cfg, day_basis: bool = False, today: str | None = None,
+                     expired: dict | None = None) -> dict:
         """The per-leg inputs of the daily budget (shared/contracts/daily_budget.py, review M1).
         T-539 (user 9 Oct): `day_basis` = TODAY's basis, as the day totals: a carried quantity counts from the previous
         session close (realised, and the open leg's average entry to the stop), and a carried leg's charges are only
         today's orders. Unknown previous close -> realised_gross / avg_entry None with `realised_reason` (the budget
-        is then UNAVAILABLE and never alerts). Without `day_basis` (stop-loss text, risk_now): since entry."""
+        is then UNAVAILABLE and never alerts). Without `day_basis` (stop-loss text, risk_now): since entry.
+        ``expired``: the record's contract_expired fact; an expired OPEN record is booked closed (``_expired_inputs``)."""
+        if expired is not None and pos.get("status") != "CLOSED":
+            return self._expired_inputs(pos, expired, costs_cfg, day_basis, today)
         name = pos.get("display_name") or pos.get("tradingsymbol")
         realised = _num(pos.get("realised"))
         extra: dict = {}
@@ -734,14 +787,18 @@ class LevelsMixin:
         word = "Loss" if loss >= 0 else "Result"
         return f" {word} if the stop fills now: {_fmt_rupees(abs(loss), signed=False)} net of charges and slippage."
 
-    def _day_budget(self, records: list[dict], today: str | None = None) -> dict:
+    def _day_budget(self, records: list[dict], today: str | None = None, now: datetime | None = None) -> dict:
         """The day's FACTS (T-887: no personal daily budget, 1R or remaining) on TODAY's basis (T-539, user 9 Oct):
         realised net, open risk at the current stops and the worst-case day (`used`). A carried quantity counts from the
         previous session close and a carried leg's charges are today's orders only. An unknown previous close leaves
         realised_net / used None with the reason. The key stays `budget` in the day block (clients read it)."""
         from shared.contracts import daily_budget
         costs_cfg = self._costs()
-        legs = [self._risk_inputs(r, costs_cfg, day_basis=True, today=today) for r in records]
+        now = now or datetime.now(timezone.utc)
+        # committee review 13 Nov 2026, action 2: an expired contract's record is booked closed at its settlement
+        legs = [self._risk_inputs(r, costs_cfg, day_basis=True, today=today,
+                                  expired=contract_expired(r, now, self.cfg) if r.get("status") == "OPEN" else None)
+                for r in records]
         out = daily_budget.day_facts(legs, costs_cfg)
         day_reasons = [f"{leg.get('name')}: {leg['realised_reason']}" for leg in legs if leg.get("realised_reason")]
         if day_reasons and out["unavailable"].get("used"):

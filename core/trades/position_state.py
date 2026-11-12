@@ -25,7 +25,7 @@ from pathlib import Path
 from shared.contracts.event_kinds import STOP_HIT_KINDS, target_number
 from shared.contracts.money import rupees
 from shared.contracts.session_date import IST
-from trades.personal_rules import _num
+from trades.personal_rules import _num, stop_in_force
 from trades.stop_read import STOP_PRICE_DOUBT
 
 FOLDED = 3   # personal_events.delivered: kept in History, never sent to the alert service (0 pending, 1 sent, 2 rejected)
@@ -116,12 +116,24 @@ def deeper_level(pos: dict, sign: int, cfg: dict | None, day: str) -> tuple[floa
     return level - sign * cfg["deeper_r"] * abs(entry - initial), level
 
 
+def through_stop(pos: dict) -> bool:
+    """Committee review 13 Nov 2026 (action 7, live: NIFTY 25500 CE at 102.60 under its stop 113.20 read ON PLAN): the live
+    price is at or through the stop in force (personal_rules.stop_in_force: own plan > broker GTT > rule), by the side: a
+    bought leg at or under it, a sold leg at or over it. False when the price or the stop is not known."""
+    price, stop = _num(pos.get("ltp")), _num(stop_in_force(pos)["stop"])
+    if price is None or stop is None:
+        return False
+    return price <= stop if str(pos.get("side") or "BUY").upper() == "BUY" else price >= stop
+
+
 def word_of(pos: dict) -> str:
-    """The position's one state word. A state, never an alarm: a leg up after its rule stop is a runner."""
+    """The position's one state word. A state, never an alarm: a leg up after its rule stop is a runner. The live price
+    against the stop in force counts as well as the stop events seen (a leg that arrived already through its stop has no
+    event, and is still past it)."""
     seen = set(pos.get("events_seen") or [])
     if pos.get("stop_doubt"):
         return "PRICE NOT BELIEVABLE"
-    if STOP_HIT_KINDS & seen:
+    if STOP_HIT_KINDS & seen or through_stop(pos):
         return "PAST RULE STOP"
     if int(pos.get("targets_hit") or 0) > 0:
         return "RUNNER"

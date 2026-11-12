@@ -73,7 +73,8 @@ def test_the_rule_needs_an_edge_grade_and_the_switch_on():
 
 
 def test_listed_setups_follow_grade_switch_and_the_file_flag():
-    s = lambda fam, on: SimpleNamespace(family=fam, enabled=on)   # noqa: E731
+    s = lambda fam, on: SimpleNamespace(family=fam, enabled=on, watchlist=frozenset({fam}), universe="index", direction=1,   # noqa: E731
+                                        config={"hold": {"horizon": "same_day"}})
     settings = SimpleNamespace(enabled=True, strategies=(s("MY_A", True), s("MY_B", False), s("MY_C", True), s("MY_D", True)))
     grades = {"MY_A": SMALL, "MY_B": PROVEN, "MY_C": NONE}
     assert set(priority_list.backtest_listed(settings, grades)) == {"MY_A"}
@@ -170,8 +171,8 @@ def test_the_route_is_owner_only_and_says_the_refusal(repo):
 
 def test_the_backtest_rows_carry_the_switch_and_priority_now(repo):
     family = _family()
-    rows = [{"family": family, "name": "A", "enabled": True, **{"grade": SMALL["grade"], "grade_label": SMALL["label"],
-                                                                 "grade_forward": SMALL["forward"]}}]
+    rows = [{"family": family, "name": "A", "enabled": True, "grade": "NO EDGE", "nightly": my.nightly_of(family, _library({family: "SMALL EDGE"})),
+             "forward": None}]
     got = backtest_view.switched(rows, True)[0]
     assert got["priority"]["label"] == "Priority · backtest edge" and got["switch"]["name"] == runtime_switches.STRATEGY_PREFIX + family
     with clk.use(clk.ManualClock(_in_session())):
@@ -196,3 +197,43 @@ def test_the_list_order_is_priority_then_grade_then_name_and_stable():
     assert parts.switch_list(list(reversed(strategies)), {**research, "rules": list(reversed(research["rules"]))}) == got
     rule = next(r for r in got if r["key"] == "FLAG")
     assert (rule["kind"], rule["switch"], rule["on"]) == ("rule", None, False) and "never raises an alert" in rule["reason"]
+
+
+# ── committee review 13 Nov 2026, action 1: the library's grade, one priority per bet ─────────────────────────────────────
+
+def _library(tiers: dict[str, str], t: float = 2.5) -> dict:
+    """A research library view (backtest.research_rules.view shape) grading each family with its tier."""
+    return {"state": "OK", "session": "2026-11-12", "rules": [
+        {"name": fam, "state": "OK", "tiers": {"day": {"tier": tier, "primary": {"n": 200, "mean": 0.1, "t": t}, "forward": {}}}, "lines": {}}
+        for fam, tier in tiers.items()]}
+
+
+def _live(*ids: str) -> SimpleNamespace:
+    settings = my.parse_file()
+    return SimpleNamespace(enabled=True, strategies=tuple(s for s in settings.strategies if s.id in ids))
+
+
+def test_a_yaml_grade_the_library_does_not_confirm_gives_no_priority():
+    settings = _live("banknifty-breakdown-dema-15")
+    (s,) = settings.strategies
+    assert s.grade == "SMALL EDGE"                                          # the hand-typed grade in the setups file
+    grades = priority_list.library_grades(settings, [], _library({s.family: "NO EDGE"}))
+    assert grades[s.family]["grade"] == "NO EDGE"
+    assert priority_list.backtest_listed(settings, grades) == {}
+    unscored = priority_list.library_grades(settings, [], {"state": "OK", "rules": []})   # not in the library: not graded
+    assert unscored[s.family]["grade"] == "" and priority_list.backtest_listed(settings, unscored) == {}
+    graded = priority_list.library_grades(settings, [], _library({s.family: "SMALL EDGE"}))
+    entry = priority_list.backtest_listed(settings, graded)[s.family]
+    assert entry["grade"] == "SMALL EDGE" and "research library" in entry["evidence"]
+
+
+def test_one_priority_entry_per_underlying_side_and_hold():
+    settings = _live("late-day-index-calls", "strong-running-trend")
+    late, strong = settings.strategies
+    assert priority_list.bet_keys(late) & priority_list.bet_keys(strong)   # NIFTY / BANKNIFTY calls held to the next open
+    view = _library({late.family: "SMALL EDGE", strong.family: "SMALL EDGE"})
+    view["rules"][1]["tiers"]["day"]["primary"]["t"] = 4.4                  # the stronger library t keeps the bet
+    listed = priority_list.backtest_listed(settings, priority_list.library_grades(settings, [], view))
+    assert list(listed) == [strong.family]
+    proven = _library({late.family: "PROVEN", strong.family: "SMALL EDGE"})
+    assert list(priority_list.backtest_listed(settings, priority_list.library_grades(settings, [], proven))) == [late.family]

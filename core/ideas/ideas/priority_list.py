@@ -10,7 +10,10 @@ T-3426 (owner 13 Nov 2026 00:00: "alerts fired by active strategies/rules with a
 lane"): the ONE priority rule has a second way in, ``backtest_edge``: a live My strategy that is switched ON (the setups
 file with the owner's switch, my_strategies.load) and whose grade is PROVEN or SMALL EDGE, read through the one grade
 function (ideas.my_strategies_day.grades -> my_strategies.grade_now: the backtest grade joined to the forward record) and
-never re-computed here, gets "Priority · backtest edge" with its grade's record as the evidence. ``current`` is the union
+never re-computed here, gets "Priority · backtest edge" with its grade's record as the evidence.
+Committee review 13 Nov 2026 (action 1): that grade is the research library's tier for the setup (my_strategies.library_grade on
+nightly_of, joined to the forward record), never the grade typed in config/my_strategies.yaml; and one bet (underlying, side, hold)
+has at most one priority entry, the stronger grade (then the larger library t, then the family name) keeping it. ``current`` is the union
 (a setup on the paper list keeps its paper entry). Research rules raise no alert (CLAUDE.md), so they never reach this.
 
 Priority orders and labels an alert and makes it ring; it never raises an alert, passes a quality check, approves or
@@ -72,7 +75,7 @@ def listed(body: dict | None, today: str) -> dict[str, dict]:
 
 
 def backtest_edge(on: bool, graded: dict | None) -> dict | None:
-    """T-3426, the rule: a setup switched ON whose grade (``graded``: my_strategies.grade_now's {grade, label, forward}) is
+    """T-3426, the rule: a setup switched ON whose grade (``graded``: my_strategies.library_grade's {grade, label, forward}) is
     PROVEN or SMALL EDGE -> its entry {label, grade, evidence}; else None. Pure."""
     g = graded or {}
     if not on or g.get("grade") not in EDGE_GRADES:
@@ -81,19 +84,59 @@ def backtest_edge(on: bool, graded: dict | None) -> dict | None:
     return {"label": BACKTEST_LABEL, "grade": g["grade"], "evidence": evidence or str(g["grade"])}
 
 
-def backtest_listed(settings, grades: dict[str, dict]) -> dict[str, dict]:
-    """{family: entry} of every setup of ``settings`` (my_strategies.Settings, switches laid over) the rule lists. Pure."""
+def bet_keys(strategy) -> frozenset:
+    """The bets a setup's alerts make: (underlying, side, hold) for each option root it watches (its group when it has no
+    watchlist). Two setups sharing one key ring on the same move. Pure."""
+    hold = strategy.config["hold"]
+    held = f"{hold['horizon']}:{hold.get('sessions')}" if hold["horizon"] == "sessions" else str(hold["horizon"])
+    roots = sorted(strategy.watchlist) if strategy.watchlist is not None else [strategy.universe]
+    return frozenset((str(root), int(strategy.direction), held) for root in roots)
+
+
+def one_per_bet(entries: dict[str, dict], keys: dict[str, frozenset], grades: dict[str, dict]) -> dict[str, dict]:
+    """At most one priority entry per bet: the stronger grade first (PROVEN over SMALL EDGE), then the larger library t, then
+    the family name; a setup any of whose bets is already taken is left out. Pure."""
+    def strength(family: str):
+        g = grades.get(family) or {}
+        t = g.get("t")
+        return (EDGE_GRADES.index(g["grade"]) if g.get("grade") in EDGE_GRADES else len(EDGE_GRADES),
+                -(t if isinstance(t, (int, float)) else float("-inf")), family)
+    taken: set = set()
     out = {}
-    for s in settings.strategies:
-        entry = backtest_edge(bool(settings.enabled and s.enabled), grades.get(s.family))
-        if entry:
-            out[s.family] = entry
+    for family in sorted(entries, key=strength):
+        mine = keys.get(family) or frozenset()
+        if mine & taken:
+            continue
+        taken |= mine
+        out[family] = entries[family]
     return out
 
 
+def backtest_listed(settings, grades: dict[str, dict], on: dict[str, bool] | None = None) -> dict[str, dict]:
+    """{family: entry} of every setup of ``settings`` (my_strategies.Settings, switches laid over; ``on`` overrides a setup's
+    switch) the rule lists, one per bet. ``grades``: {family: my_strategies.library_grade}. Pure."""
+    entries, keys = {}, {}
+    for s in settings.strategies:
+        switched_on = (on or {}).get(s.family, bool(settings.enabled and s.enabled))
+        entry = backtest_edge(bool(switched_on), grades.get(s.family))
+        if entry:
+            entries[s.family], keys[s.family] = entry, bet_keys(s)
+    return one_per_bet(entries, keys, grades)
+
+
+def library_grades(settings, rows: list[dict], view: dict | None = None) -> dict[str, dict]:
+    """{family: my_strategies.library_grade} of every setup: the library's tier (``view``: my_strategies.library_view(),
+    read when None) joined to its forward record from the paper ledger ``rows``. Pure given ``view``."""
+    from ideas.ideas import my_strategies as my
+    body = my.library_view() if view is None else view
+    forward = my.forward_results(rows)
+    return {s.family: my.library_grade(my.nightly_of(s.family, body), forward.get(s.family)) for s in settings.strategies}
+
+
 def _setup_grades(settings) -> dict[str, dict]:
-    """Each setup's grade now through the one grade function, re-read only when the paper ledger or the grades changed."""
+    """Each setup's library grade now, re-read only when the paper ledger or the library's night changed."""
     from ideas import my_strategies_day as day_store
+    from ideas.ideas import my_strategies as my
     from ideas.config import trading_db_path
     from ideas.paper_ledger import PaperLedger, ledger_path
     path = ledger_path(trading_db_path())
@@ -102,9 +145,10 @@ def _setup_grades(settings) -> dict[str, dict]:
         stamp = (st.st_mtime_ns, st.st_size)
     except OSError:
         stamp = None
-    key = (str(path), stamp, tuple((s.family, s.grade, s.grade_line) for s in settings.strategies))
+    view = my.library_view()
+    key = (str(path), stamp, view.get("session"), view.get("built_at"), tuple(s.family for s in settings.strategies))
     if _grades["key"] != key:
-        _grades.update(key=key, grades=day_store.grades(settings, day_store.ledger_rows(PaperLedger(path))))
+        _grades.update(key=key, grades=library_grades(settings, day_store.ledger_rows(PaperLedger(path)), view))
     return _grades["grades"]
 
 

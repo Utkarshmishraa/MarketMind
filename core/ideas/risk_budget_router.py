@@ -216,6 +216,9 @@ def legs_from_tracker(body: Any) -> tuple[list[dict] | None, str | None]:
         return None, "unexpected Trade Tracker response"
     legs = []
     book = kite_session.book_account().id
+    # committee review 13 Nov 2026 (action 8): the Tracker's protective-hedge groups (trades.hedges.group_of, the figures
+    # Trades shows) ride on their legs, so day_facts counts a pair once at its own loss at the stop
+    groups = {g["id"]: g for g in body.get("hedges") or [] if isinstance(g, dict) and g.get("id")}
     for item in body["items"]:
         # T-3432: Room today and the risk day are the main book's (its Kite margins); a tracked account's legs never
         # add to its used loss
@@ -224,8 +227,20 @@ def legs_from_tracker(body: Any) -> tuple[list[dict] | None, str | None]:
         inputs = item.get("risk_inputs")
         if not isinstance(inputs, dict):
             return None, f"the Tracker sent no risk inputs for {item.get('name') or item.get('tradingsymbol')}"
+        group = groups.get((item.get("hedge") or {}).get("group")) if isinstance(item.get("hedge"), dict) else None
+        if group is not None and inputs.get("status") == "OPEN":
+            inputs = {**inputs, "hedge": {"group": group["id"], "at_stop": group.get("at_stop"), "label": group.get("label")}}
         legs.append(inputs)
     return legs, None
+
+
+def day_scope() -> dict:
+    """Committee review 13 Nov 2026 (action 6): whose legs the risk day covers, named on the header's "at stops" total
+    and Room today: ``scope`` = the main book's account (kite_session.account_meta: id, letter, label, role; never a key),
+    served only when more than one account is registered (one account needs no name)."""
+    if len(kite_session.ACCOUNTS) < 2:
+        return {}
+    return {"scope": kite_session.account_meta(kite_session.book_account().id)}
 
 
 POSITIONS_TIMEOUT_S = 5.0
@@ -351,7 +366,7 @@ def build_router(repository=None, tracker_url: str | None = None, market_data_ur
         day, pattern = day_block(budget, legs, reason), await loss_pattern(_state["tracker_url"])
         # T-2509: today's loss against your own daily-loss limit; advisory only (D-006), it never blocks anything
         limit = await asyncio.to_thread(room_today.read_limit, _state["repository"])
-        return {**day, "account": account_view(budget), "pattern": pattern,
+        return {**day, "account": account_view(budget), "pattern": pattern, **day_scope(),
                 "room_today": room_today.room(limit, day, pattern)}
 
     @router.get("/api/ideas/ui-prefs/day-loss")

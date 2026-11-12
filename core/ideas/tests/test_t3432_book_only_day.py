@@ -40,5 +40,18 @@ def test_the_loss_streak_counts_only_the_books_closes(roles):
     assert [c[1] for c in day["closes"]] == [500.0]
 
 
+def test_the_risk_day_names_the_account_it_covers(roles):
+    """Committee review 13 Nov 2026 (action 6): the header's 'at stops' total and Room today cover the main book only, so
+    the risk day says whose (old code: no scope, the totals read as both accounts)."""
+    from ideas.risk_budget_router import day_scope
+    assert day_scope() == {"scope": {"id": "second", "letter": "b", "label": "Account B (main)", "role": "book"}}
+
+
+def test_one_account_needs_no_name(monkeypatch):
+    from ideas.risk_budget_router import day_scope
+    monkeypatch.setattr(kite_session, "ACCOUNTS", (kite_session.KiteAccount("primary", "Account A", "book"),))
+    assert day_scope() == {}
+
+
 def test_one_account_is_unchanged():
     assert legs_from_tracker({"items": [{"position_key": "NFO|X|NRML", "risk_inputs": {"a": 1}}]}) == ([{"a": 1}], None)
