@@ -77,6 +77,11 @@ class FakeEnv(go_no_go.Env):
     def ai_host_mode(self):
         return self.ai_host
 
+    desired_record: dict = {}   # T-3088: no desired-stack record unless a test sets one
+
+    def desired(self, services):
+        return dict(self.desired_record)
+
     def http(self, url, timeout=8):
         self.urls.append(url)
         assert url.startswith(WEB), f"probed outside the web origin: {url}"
@@ -202,6 +207,19 @@ def test_stale_contract_facts_and_mixed_commits_are_no_go(capsys):
     env = FakeEnv({"/api/broker/version": (200, {"commit": "b" * 8})})
     code, out = verdict(env, capsys)
     assert code == 1 and "services run different commits" in out
+
+
+def test_one_service_hotfix_on_its_recorded_commit_is_not_mixed(capsys):
+    """T-3088: after a one-service hotfix each service runs the commit the desired-stack record names: GO, not
+    'services run different commits'; a service off its record is still a NO-GO."""
+    env = FakeEnv({"/api/trades/version": (200, {"commit": "c" * 8})})
+    env.desired_record = {"broker": SHA[:8], "ideas": SHA[:8], "trades": "c" * 8}
+    code, out = verdict(env, capsys)
+    assert code == 0 and "services run different commits" not in out and "recorded commit" in out
+    env = FakeEnv({"/api/trades/version": (200, {"commit": "c" * 8})})
+    env.desired_record = {"broker": SHA[:8], "ideas": SHA[:8], "trades": SHA[:8]}
+    code, out = verdict(env, capsys)
+    assert code == 1 and "services run different commits" in out and "off the desired-stack record: trades" in out
 
 
 def test_a_release_candidate_not_on_main_is_named_not_blocked(capsys):
