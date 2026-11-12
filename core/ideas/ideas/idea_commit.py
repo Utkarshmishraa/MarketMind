@@ -71,6 +71,14 @@ def card_series(memo, params: dict) -> tuple[Callable[[Idea], str], dict[str, in
     return (lambda idea: spot_names.get(index_root(idea.symbol), idea.symbol)), tokens
 
 
+def today_entry_at(idea: Idea, now: datetime, today: date) -> datetime | None:
+    """The latest entry event of ``today`` at or before ``now`` (the one a card's checks are stamped on), else None."""
+    from ideas.ideas import confirmation
+    ats = [e.at for e in idea.events if e.type in confirmation.ENTRY_EVENTS
+           and e.at <= now and e.at.astimezone(IST).date() == today]
+    return max(ats) if ats else None
+
+
 def card_bars(cache, token: int | None, day: date, at: datetime, cfg: dict) -> list:
     """The completed confirmation bars of one underlying closed by ``at``, from the bar cache (no request)."""
     from ideas.ideas import confirmation
@@ -197,12 +205,10 @@ class IdeaCommit:
         step = timedelta(minutes=cfg["bar_minutes"])
         need: list[int] = []
         for idea in fresh:
-            ats = [e.at for e in idea.events if e.type in confirmation.ENTRY_EVENTS
-                   and e.at <= now and e.at.astimezone(IST).date() == today]
-            token = tokens.get(spot_of(idea)) if ats else None
+            at = today_entry_at(idea, now, today)
+            token = tokens.get(spot_of(idea)) if at else None
             if not token or token in need:
                 continue
-            at = max(ats)
             held = card_bars(self.cache, token, today, at, cfg)
             if not held or at - (held[-1].ts + step) > limit:
                 need.append(token)
@@ -211,7 +217,16 @@ class IdeaCommit:
     async def _read_card_bars(self, fresh: list[Idea], now: datetime, params: dict) -> None:
         """T-3331: read the confirmation bars a new entry's card needs and the cache does not hold, before the stamp:
         the earlier sessions once a day (_warm_earlier_sessions, stored days) and today's closed bars (incremental,
-        the shared limiter). A failed read leaves the card as before: its checks say no data and it is never Ready."""
+        the shared limiter). A failed read leaves the card as before: its checks say no data and it is never Ready.
+        T-3333: the previous session's levels (_prev) of a new entry's underlying are loaded here too, from the stored
+        daily bars (no Kite read); the slow pass warmed them for the index targets only, so every stock card said
+        'previous day high/low not loaded'. A spot already tried today is not read again (a daily refresh drops it)."""
+        today = now.astimezone(IST).date()
+        spot_of, _ = card_series(getattr(self, "_catalogue_memo", None), params)
+        spots = [s for s in dict.fromkeys(spot_of(i) for i in fresh if today_entry_at(i, now, today))
+                 if (s, today) not in self._prev]
+        if spots:
+            await self._warm_prev(spots, today)
         need, today, interval = await asyncio.to_thread(self._card_reads_needed, fresh, now, params)
         if not need:
             return
