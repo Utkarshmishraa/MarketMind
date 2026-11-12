@@ -25,7 +25,7 @@ from datetime import date, datetime, timedelta
 import shared.session
 from ideas.ideas import my_strategies
 from ideas.ideas.lifecycle import stable_id
-from ideas.ideas.option_lane import audit, check, contract as pick_contract, fire, qualify, record
+from ideas.ideas.option_lane import audit, check, contract as pick_contract, fire, fire_context, qualify, record
 from ideas.ideas.option_lane.scenarios import evaluate, regime_state
 from ideas.ideas.option_lane.scenarios.view import View
 from ideas.ideas.simulate import contract_payload
@@ -212,6 +212,9 @@ async def run(at: datetime, deps, day: date, win, cfg: dict, xcfg: dict, book, b
         decision = await asyncio.to_thread(runner._decision, trigger, contract, verdict, now, deps.params, None, None,
                                            xcfg, s.settings["exits"]["targets_r"])   # priced off the event loop
         pending.append((decision, o, env, choice, policy))
+    # T-3362: the same fire-time checks as the baseline (ban list fails closed; results, risk and decay said)
+    checked = await fire_context.check_all([p[0] for p in pending], deps, day, at)
+    pending = [(d, *rest) for d, (_, *rest) in zip(checked, pending)]
     results = []
     for decision, o, env_, choice, policy in pending:
         decision = replace(decision, fired_at=deps.clock(), work_s=deps.monotonic() - began, window_end=win.end)

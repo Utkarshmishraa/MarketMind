@@ -67,6 +67,9 @@ class LaneDeps:
     # owner 12 Nov 2026 (option_lane.scanner_feed, experimental): the session's Next up shortlist as watch rows
     # (ideas/ideas/next_up.NextUpScanner.lane_rows). None: no scanner (a replay, a test)
     scanner: Callable[[date], list] | None = None
+    # T-3362: the session's F&O ban status (ideas.ideas.ban_gate.status on the service's ban list store; called on a
+    # worker thread). None: no ban store (a replay, a test): the ban check is not judged, as ban_gate says
+    ban: Callable[[date], dict | None] | None = None
 
 
 @dataclass(frozen=True)

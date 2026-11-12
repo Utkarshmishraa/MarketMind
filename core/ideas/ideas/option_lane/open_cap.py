@@ -34,12 +34,12 @@ def lane_exit_at(day: date, win, params: dict, hold_to_close: bool) -> datetime:
 
 
 async def open_alerts(deps, day: date, at: datetime, exit_at: datetime) -> int:
-    """How many of ``day``'s lane alerts are still open at ``at`` (``still_open``)."""
+    """How many slots of the cap ``day``'s lane alerts still open at ``at`` take (``still_open``; ``slot_of``)."""
     alerts = await asyncio.to_thread(deps.recorder.alerts, day)
     if not alerts or at >= exit_at:
         return 0
     since = shared.session.fetch_start(day, schedule=deps.schedule)
-    count = 0
+    slots = set()
     for alert in alerts:
         token = next((c.instrument_token for c in deps.contracts.get(alert["symbol"]) or []
                       if c.tradingsymbol == alert["tradingsymbol"]), None)
@@ -50,8 +50,15 @@ async def open_alerts(deps, day: date, at: datetime, exit_at: datetime) -> int:
             except Exception as exc:  # noqa: BLE001 - unread bars count the alert open (the cap fails closed)
                 _log.warning("option_lane_open_bars_unreadable contract=%s error=%s", alert["tradingsymbol"],
                              type(exc).__name__)
-        count += still_open(alert, bars, at, exit_at)
-    return count
+        if still_open(alert, bars, at, exit_at):
+            slots.add(slot_of(alert))
+    return len(slots)
+
+
+def slot_of(alert: dict) -> tuple:
+    """T-3362 (board review 12 Nov 2026: three same-direction alerts in one minute are one bet): an open alert's slot of
+    the cap, its fired minute and side (CE / PE); alerts sharing one take one slot."""
+    return alert["fired_at"].replace(second=0, microsecond=0), alert.get("side")
 
 
 def start_of(fired_at: datetime) -> datetime:
@@ -74,6 +81,19 @@ def still_open(alert: dict, bars: list | None, at: datetime, exit_at: datetime |
         if b.low <= float(stop) or (t1 is not None and b.high >= float(t1)):
             return False
     return True
+
+
+def full(open_now: int | None, cap: int | None, slots_now: set, side: str) -> bool:
+    """A new alert on ``side`` is refused: ``cap`` slots are taken and no alert of this close on that side holds one
+    (T-3362: same-minute, same-side alerts share one slot)."""
+    return open_now is not None and cap is not None and open_now >= cap and side not in slots_now
+
+
+def taken(open_now: int | None, slots_now: set, side: str) -> int | None:
+    """The slots taken after an alert on ``side`` was written this close (``slots_now`` gains the side)."""
+    new = side not in slots_now
+    slots_now.add(side)
+    return None if open_now is None else open_now + (1 if new else 0)
 
 
 def words(open_now: int, cap: int) -> str:

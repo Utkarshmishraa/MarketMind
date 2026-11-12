@@ -49,11 +49,12 @@ def store(tmp_path):
     return s
 
 
-def _earlier_alerts(store) -> None:
-    """Three ALERTED lane log rows at 09:16 (entry 30, stop 20, T1 40), as the lane writes them."""
+def _earlier_alerts(store, same_minute: bool = False) -> None:
+    """Three ALERTED lane log rows at 09:16, 09:17 and 09:18 (entry 30, stop 20, T1 40), as the lane writes them;
+    ``same_minute``: all three at 09:16 (T-3362: one bet, one slot of the cap)."""
     with store.connect() as conn:
         for i, name in enumerate(EARLIER):
-            at = (OPENED + timedelta(minutes=1)).isoformat()
+            at = (OPENED + timedelta(minutes=1 + (0 if same_minute else i))).isoformat()
             conn.execute("INSERT INTO option_lane_log (mode, session, trigger_id, state, failed_check, words, source,"
                          " family, symbol, side, level, bar_close_at, fired_at, delay_s, work_s, tradingsymbol,"
                          " quote_json, levels_json, idea_id, event_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
@@ -143,6 +144,13 @@ def test_a_fourth_qualified_alert_while_3_are_open_is_refused_open_cap_in_the_la
     assert _rows(store, "SELECT * FROM notification_inbox") == [] and _rows(store, "SELECT * FROM ideas") == []
     (row,) = [r for r in _rows(store, "SELECT * FROM option_lane_log") if not r["trigger_id"].startswith("earlier")]
     assert row["failed_check"] == "open_cap" and json.loads(row["quote_json"])["open_cap"] == {"open": 3, "max": 3}
+
+
+def test_t3362_three_same_minute_same_side_alerts_take_one_slot(store):
+    """Old code counted each of three CE alerts written in one minute as a slot: one market move filled the cap."""
+    _earlier_alerts(store, same_minute=True)
+    (result,) = _run(store, 10)
+    assert result.state == record.ALERTED
 
 
 def test_once_one_is_stopped_the_next_qualified_alert_is_sent_and_held_to_the_close(store):
