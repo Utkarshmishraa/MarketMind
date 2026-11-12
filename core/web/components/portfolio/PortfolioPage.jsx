@@ -9,6 +9,7 @@ import {exactMoney, fixed} from '@/lib/ui-core/money.js';
 import {holdingsAge, holdingsKpis, kiteFigures} from './holdings-template';
 import {buildHoldingsView} from './holdings-view';
 import {HoldingsAtOpen, holdingsViewCards} from './holdings-cards.jsx';
+import {holdingReviewCards} from './holding-review.jsx';
 import {useNews} from '@/hooks/useNews';
 import {mapStory} from '@/components/ai/news/model';
 import { brokerHoldingsState } from '@/lib/portfolio-broker';
@@ -123,7 +124,9 @@ export default function PortfolioPage() {
   const shellSession = useShellSession();   // T-2856: the shell's one session answer (before-the-open words)
   const kpis = holdingsKpis({kite, kiteAt, kiteReason, broker, needsLook: kite ? holdingsView.actNow.length : null, showRupees, closed, session: shellSession,
     scope: headline ? accountName(headline) : null});
-  const cards = [...viewCards, ...kiteCards];   // act now / watch first (T-1473), then the Kite holdings table(s)
+  // T-3427: the holding review cards (owner only: shown where rupee values are shown), after the act-now / watch cards
+  const reviewCards = showRupees ? holdingReviewCards(portfolio.review?.data) : [];
+  const cards = [...viewCards, ...reviewCards, ...kiteCards];   // act now / watch first (T-1473), the review, then the Kite holdings table(s)
   // T-1648 (smoke of 387f5b60: Holdings CLS 0.347): the cards follow the Kite holdings (a card per holding goes first).
   // Until the Kite read has answered once (data or error), one loading card holds the grid; the cards are then drawn
   // once, at their settled places.

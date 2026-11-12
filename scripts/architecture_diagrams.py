@@ -93,6 +93,7 @@ JOB_WORDS = {
     "alert_review": "flaw tags per entered idea",
     "outcome_records": "outcome record per idea + research summary",
     "tomorrow_watchlist": "next session's watchlist + last list's fired record",
+    "holding_review": "holding review per Kite account (research) + After you exit ideas",
     "evening_stream_list": "tomorrow's stream list for the collector",
     "family_ladder": "demotes a family whose paper results fall",
     "forward_paper_trial": "records the session's forward paper trials (simulated) at night",

@@ -524,6 +524,26 @@ jobs:
     config_error_exit_codes: [2]              # idea database not found / config/tomorrow_watchlist.yaml unreadable
     require_output: false                     # a session with nothing to rank is a normal result
 
+  - name: holding_review
+    # T-3427 (owner 13 Nov 2026): the holding review (ideas/holding_review.py, RESEARCH, not advice). Reads every Kite
+    # account's holdings from the broker (GET /zerodha/holdings, read-only: one Kite holdings call per account), and
+    # per holding its trend, support / resistance zones, stop, targets (break-even first), the horizon and odds from the
+    # stock's own 10 years of day bars (the backtest day store + the ideas day store), the action word with its facts,
+    # and up to 3 "After you exit" ideas from tonight's watchlist with a measured edge; kept in the paper-ledger file
+    # (table holding_review). Read by GET /api/ideas/personal/holdings-review (Holdings page). Exit 1 = no account's
+    # holdings could be read (Kite not logged in): retried by the back-off. Never an order.
+    module: ideas.holding_review
+    args: ["night", "--session", "{session}"]
+    schedule: {after_close_minutes: 30}      # the chain start (16:00 IST); runs in chain order, after tomorrow_watchlist
+    not_before: day_bars_final
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 600                      # local reads + one holdings read per account; seconds in practice
+    max_retries: 0                            # a transient failure is retried by later passes (T-930 back-off)
+    kite_heavy: false
+    config_error_exit_codes: [2]              # idea database not found / kite_limits.yaml or ideas.yaml unreadable
+    require_output: false                     # the stored review is the output
+
   - name: evening_stream_list
     # Owner, 7 Nov 2026: tonight's list of the stocks without options that tomorrow's stream should carry
     # (ideas/evening_stream_list.py: the after-close scan's watchlist and open stock ideas, with why each is on it), one
