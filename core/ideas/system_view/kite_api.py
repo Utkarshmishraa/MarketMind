@@ -10,7 +10,11 @@ GET, the owner's write mark on the POST).
 
 The switches themselves are ideas.runtime_switches ``kite.<id>`` (POST /api/ideas/ui-prefs/switches/kite.<id>, owner
 only, recorded with who, when and the value replaced). A ``future`` row (an order, GTT, alert or position change) shows
-the catalogue's future line and has no switch, no test and no code path. Nothing here places, modifies or cancels an
+the catalogue's future line and has no switch, no test and no code path. An API the app depends on (``always_on``:
+login, profile, margins, holdings, positions, order and trade reads, GTT list, quotes, instruments, history, the live
+stream, the margin calculation) shows "Always on — the app needs it" and never a switch (owner 12 Nov 23:20). Each row
+carries its documentation (owner 23:15): what it does, its inputs, the fields it returns, its rate limit, the official
+docs page with its retrieved date and how MarketMind uses it. Nothing here places, modifies or cancels an
 order."""
 from __future__ import annotations
 
@@ -32,17 +36,27 @@ TEST_TIMEOUT_S = 30.0   # one Kite read behind the limiter's queue (technical bo
 def view(cfg: dict, switches: dict) -> dict:
     """The card's body: groups of rows in the catalogue's order, counts per status and the switch of each row."""
     rows_by_group: dict[str, list] = {g["id"]: [] for g in cfg.get("groups") or []}
+    sources = {g["id"]: g.get("source") for g in cfg.get("groups") or []}
+    limits = cfg.get("rate_limits") or {}
     counts = {s: 0 for s in kite_api_catalogue.STATUSES}
     for row in cfg.get("endpoints") or []:
         status = row["status"]
         counts[status] += 1
-        switch_id = row.get("switch_of") or (row["id"] if row.get("switch") else None)
+        always_on = bool(row.get("always_on"))   # owner 23:20: an API the app needs never gets a switch
+        switch_id = None if always_on else row.get("switch_of") or (row["id"] if row.get("switch") else None)
         sw = switches.get(kite_api_catalogue.SWITCH_PREFIX + switch_id) if switch_id else None
         rows_by_group[row["group"]].append({
             "id": row["id"], "method": row.get("method"), "path": row.get("path") or "", "rate": row.get("rate"),
             "status": status, "status_word": STATUS_WORDS[status], "returns": row.get("returns") or "",
             "note": cfg.get("future_line") if status == "future" else (row.get("note") or ""),
             "where": list(row.get("where") or []),
+            "always_on": always_on, "always_on_line": cfg.get("always_on_line") if always_on else "",
+            # owner 23:15: each row's documentation, kept beside its switch and Test (Kite Connect v3 docs)
+            "doc": {"does": row.get("returns") or "", "inputs": row.get("inputs") or "", "fields": row.get("fields") or "",
+                    "rate_limit": limits.get(row.get("rate")) or "", "rate_source": limits.get("source"),
+                    "url": sources.get(row["group"]), "retrieved": cfg.get("retrieved"),
+                    "use": "; ".join(x for x in (row.get("note") or "", ", ".join(row.get("where") or [])) if x)
+                    or ("Not used" if status != "used" else "")},
             "switch": None if status == "future" or not sw else {
                 "name": kite_api_catalogue.SWITCH_PREFIX + switch_id, "on": sw.get("value") is not False,
                 "own": switch_id == row["id"], "set_at": sw.get("set_at"), "set_by": sw.get("set_by"),

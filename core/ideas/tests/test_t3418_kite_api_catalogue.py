@@ -85,12 +85,50 @@ def test_changes_are_future_rows_with_no_switch_no_test_and_the_locked_line():
                           r["note"] == "Future: needs the owner decision (order service)" for r in future)
 
 
+CRITICAL = {"session_token", "user_profile", "user_margins_segment", "user_margins", "holdings", "positions", "orders",
+            "order_history", "trades", "gtt_list", "quote", "quote_ltp", "instruments_exchange", "historical", "ws_full",
+            "ws_order", "margin_orders"}
+
+
+def test_the_apis_the_app_needs_are_always_on_with_no_switch():
+    """Owner 12 Nov 23:20: login, profile, margins, holdings, positions, order / trade reads, GTT list, quotes,
+    instruments, history, the live stream and the margin calculation show "Always on" and can never be switched off."""
+    cfg = kite_api_catalogue.load()
+    assert {r["id"] for r in cfg["endpoints"] if r.get("always_on")} == CRITICAL
+    assert set(kite_api_catalogue.switch_ids(cfg)) == {"charges", "basket_margin", "auctions", "alerts", "continuous"}
+    rows = {r["id"]: r for g in kite_api.view(cfg, {f"kite.{c}": {"value": True} for c in CRITICAL})["groups"]
+            for r in g["rows"]}
+    for rid in CRITICAL:
+        assert rows[rid]["always_on"] is True and rows[rid]["switch"] is None, rid
+        assert rows[rid]["always_on_line"] == "Always on — the app needs it"
+    assert not {f"kite.{c}" for c in CRITICAL} & set(runtime_switches.kite_names())
+
+
+def test_every_row_opens_its_documentation():
+    """Owner 12 Nov 23:15: what the call does, its inputs, the fields it returns, its rate limit, the official page with
+    its retrieved date and how MarketMind uses it."""
+    rows = [r for g in kite_api.view(kite_api_catalogue.load(), {})["groups"] for r in g["rows"]]
+    for r in rows:
+        doc = r["doc"]
+        assert doc["does"] and doc["inputs"] and doc["fields"], r["id"]
+        assert doc["url"].startswith("https://kite.trade/docs/connect/v3/") and doc["retrieved"] == "2026-11-12"
+    by_id = {r["id"]: r["doc"] for r in rows}
+    assert "transaction_tax" in by_id["charges"]["fields"] and by_id["charges"]["rate_limit"] == "10 requests a second"
+    assert "continuous" in by_id["continuous"]["inputs"] and by_id["quote"]["rate_limit"] == "1 request a second"
+    assert "core/market_data/kite_charges.py" in by_id["charges"]["use"] and by_id["order_trades"]["use"]
+
+
 def test_a_switch_or_test_on_a_change_is_refused_by_the_reader(tmp_path):
     bad = tmp_path / "c.yaml"
     bad.write_text("groups: [{id: orders, name: O, source: x}]\nendpoints:\n"
-                   "  - {id: x, group: orders, method: POST, path: '/orders/{variety}', status: future, switch: true}\n",
-                   encoding="utf-8")
+                   "  - {id: x, group: orders, method: POST, path: '/orders/{variety}', status: future, switch: true,"
+                   " inputs: a, fields: b}\n", encoding="utf-8")
     with pytest.raises(ValueError):
+        kite_api_catalogue.load(bad)
+    bad.write_text("groups: [{id: quotes, name: Q, source: x}]\nendpoints:\n"
+                   "  - {id: quote, group: quotes, method: GET, path: /quote, status: used, always_on: true,"
+                   " switch: true, inputs: a, fields: b}\n", encoding="utf-8")
+    with pytest.raises(ValueError):                                  # an API the app needs never gets a switch
         kite_api_catalogue.load(bad)
 
 

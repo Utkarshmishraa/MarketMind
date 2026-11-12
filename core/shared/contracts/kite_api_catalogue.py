@@ -27,8 +27,12 @@ def load(path: Path | str | None = None) -> dict:
         seen.add(rid)
         if row.get("status") not in STATUSES or row.get("group") not in groups:
             raise ValueError(f"kite_api_catalogue: {rid}: bad status or group")
+        if not row.get("inputs") or not row.get("fields"):   # owner 23:15: every row carries its documentation
+            raise ValueError(f"kite_api_catalogue: {rid}: missing inputs or fields")
         if (row.get("switch") or row.get("test")) and row.get("status") not in ("used", "helpful"):
             raise ValueError(f"kite_api_catalogue: {rid}: only a read can have a switch or a test")
+        if row.get("always_on") and (row.get("switch") or row.get("switch_of") or row.get("status") != "used"):
+            raise ValueError(f"kite_api_catalogue: {rid}: an API the app needs is used and never switched")
         if row.get("method") not in ("GET",) and (row.get("switch") or row.get("test")) and row.get("id") not in (
                 "basket_margin", "charges"):   # the two read-only CALCULATIONS (market_data/kite_calculations.py)
             raise ValueError(f"kite_api_catalogue: {rid}: a switch or test needs a read")

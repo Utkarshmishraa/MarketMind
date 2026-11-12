@@ -4,7 +4,9 @@
 // status with counts: used (where), helpful (not used yet), future (an order, GTT, alert or position change: locked,
 // "Future: needs the owner decision (order service)", no switch, no test) and never. A switchable read-only reader has
 // an on / off switch (off: market-data does not call it and its screen says switched off) and a Test button that makes
-// one read-only call and shows the status, the time taken and a short summary. Places no order.
+// one read-only call and shows the status, the time taken and a short summary. An API the app needs shows "Always on —
+// the app needs it" and no switch (owner 23:20). Each row opens its documentation (owner 23:15): what it does, inputs,
+// returned fields, rate limit, how MarketMind uses it and the official page with its retrieved date. Places no order.
 import {useState} from 'react';
 import {useQueryClient} from '@tanstack/react-query';
 import {Chip} from '@/components/ui';
@@ -51,8 +53,15 @@ export default function KiteApiCard({body}) {
             {r.note ? <p className={styles.muted}>{r.note}</p> : null}
             {r.where ? <p className={styles.muted}>In {r.where}</p> : null}
             {r.switchedWith ? <p className={styles.muted}>{r.switchOn ? 'On' : 'Off'} with its list</p> : null}
+            <details data-testid={`kite-api-doc-${r.id}`}>
+              <summary className={styles.muted}>Documentation</summary>
+              <dl className={styles.rows}>{r.doc.lines.map(([label, value]) => <div key={label} className={styles.row}>
+                <dt>{label}</dt><dd className={styles.docValue}>{value}</dd></div>)}</dl>
+              {r.doc.url ? <p className={styles.muted}><a href={r.doc.url} target="_blank" rel="noreferrer">{r.doc.url}</a> (read {r.doc.retrieved})</p> : null}
+            </details>
           </dt>
-          <dd><Chip tone={r.tone}>{r.statusWord}</Chip> <RowControls row={r} onChanged={refresh} /></dd>
+          <dd><Chip tone={r.tone}>{r.statusWord}</Chip>{r.alwaysOn
+            ? <> <Chip tone="ok">{r.alwaysOnLine}</Chip></> : null} <RowControls row={r} onChanged={refresh} /></dd>
         </div>)}</dl>
         <p className={styles.muted}><a href={g.source} target="_blank" rel="noreferrer">Kite docs</a> (read {body?.retrieved})</p>
       </details>)}

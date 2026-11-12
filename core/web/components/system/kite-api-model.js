@@ -16,10 +16,18 @@ export function filterButtons(body) {
   return STATUS_FILTERS.map(([id, label]) => ({id, label, count: id === 'all' ? Number(body?.total || 0) : Number(counts[id] || 0)}));
 }
 
+/** The documentation of a row as labelled lines (empty ones left out) and its official page. */
+export function docLines(doc) {
+  if (!doc) return {lines: [], url: '', retrieved: ''};
+  const lines = [['What it does', doc.does], ['Inputs', doc.inputs], ['Returns', doc.fields],
+    ['Rate limit', doc.rate_limit], ['How MarketMind uses it', doc.use]].filter(([, v]) => v && v !== '-');
+  return {lines, url: doc.url || '', retrieved: doc.retrieved || ''};
+}
+
 /** One row as the card shows it. */
 export function rowView(row) {
   const future = row.status === 'future';
-  const sw = future ? null : row.switch;
+  const sw = future || row.always_on ? null : row.switch;
   return {
     id: row.id,
     title: row.path ? `${row.method} ${row.path}` : row.returns,
@@ -33,6 +41,10 @@ export function rowView(row) {
     switchedWith: sw && !sw.own ? sw.name : null,         // e.g. an alert's history goes with the alerts read
     switchChanged: sw?.set_at ? `changed ${String(sw.set_at).slice(0, 16).replace('T', ' ')} by ${sw.set_by || 'the owner'}` : '',
     canTest: !future && Boolean(row.test),
+    // owner 12 Nov 23:20: an API the app needs shows this line and never a switch
+    alwaysOn: Boolean(row.always_on), alwaysOnLine: row.always_on ? row.always_on_line : '',
+    // owner 23:15: the row's documentation (Kite Connect v3 docs), opened beside its switch and Test
+    doc: docLines(row.doc),
   };
 }
 

@@ -8956,6 +8956,27 @@ settings:
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 ignored:
+- file: core/config/kite_api_catalogue.yaml
+  pattern: endpoints*
+  reason: "T-3418: the Kite API list (each Kite Connect v3 API, what MarketMind does with it, its docs from kite.trade retrieved 2026-11-12). Reference data shown on System > Kite and accounts, not a setting; the reader switches are runtime (ideas.runtime_switches kite.<id>)."
+- file: core/config/kite_api_catalogue.yaml
+  pattern: groups*
+  reason: "T-3418: the Kite API list's areas and their official docs pages (documentation)."
+- file: core/config/kite_api_catalogue.yaml
+  pattern: rate_limits*
+  reason: "T-3418: Kite's documented rate limits in words, for the API list's documentation (the enforced spacing is data.kite_limits)."
+- file: core/config/kite_api_catalogue.yaml
+  pattern: retrieved
+  reason: "T-3418: the date the Kite docs were read (documentation)."
+- file: core/config/kite_api_catalogue.yaml
+  pattern: docs
+  reason: "T-3418: the Kite Connect v3 docs URL (documentation)."
+- file: core/config/kite_api_catalogue.yaml
+  pattern: future_line
+  reason: "T-3418: the words a locked order / GTT / alert / position change row shows (display text)."
+- file: core/config/kite_api_catalogue.yaml
+  pattern: always_on_line
+  reason: "T-3418: the words an API the app needs shows (display text)."
 - file: core/config/my_strategies.yaml
   pattern: strategies*
   reason: "T-3125: the named research setups, each row its name, status, evidence and settings under test. Every setting is checked by backtest.alert_filter.validate_config and UNCALIBRATED; the proof rule is unchanged; never an order."
