@@ -1,4 +1,4 @@
-"""T-3253: the research library's aggregate-first score path (backtest/research_rules.py ``aggregate`` / ``score_aggregate``, a row's
+"""T-3253: the research library's aggregate-first score path (backtest/research_rules.py ``fold_trades`` / ``score_fold``, a row's
 ``aggregate_first: true``). A big intraday universe (an oscillator on ~200 F&O stocks' 5-minute bars, ~20 million events per row) must not keep
 its events in memory or in the per-symbol parts on disk; its figures must equal the event path's.
 
@@ -36,16 +36,16 @@ def _clean(block):
 def test_the_fold_scores_exactly_as_the_event_path():
     trades = _trades()
     half_cut = "2019-08-01"
-    whole = rr.aggregate(trades, half_cut, MARKET)
+    whole = rr.fold_trades(trades, half_cut, MARKET)
     # folded symbol by symbol (in two parts, through JSON as the parts on disk are) gives the same as one fold
-    parts = [json.loads(json.dumps(rr.aggregate(trades[:250], half_cut, MARKET))), json.loads(json.dumps(rr.aggregate(trades[250:], half_cut, MARKET)))]
-    merged = rr.merge_aggregate(rr.merge_aggregate({}, parts[0]), parts[1])
+    parts = [json.loads(json.dumps(rr.fold_trades(trades[:250], half_cut, MARKET))), json.loads(json.dumps(rr.fold_trades(trades[250:], half_cut, MARKET)))]
+    merged = rr.merge_folds(rr.merge_folds({}, parts[0]), parts[1])
     for line in ("5m|long|RANGE", "day|short|TREND_UP"):
         for reading in ("primary", "hold 5"):
             mine = [t for t in trades if t["line"] == line and t["reading"] == reading]
             want = _clean(rr.score(mine, half_cut, MARKET))
-            for got in (rr.score_aggregate(whole.get(rr._key(line, reading)), half_cut, MARKET),
-                        rr.score_aggregate(merged.get(rr._key(line, reading)), half_cut, MARKET)):
+            for got in (rr.score_fold(whole.get(rr._key(line, reading)), half_cut, MARKET),
+                        rr.score_fold(merged.get(rr._key(line, reading)), half_cut, MARKET)):
                 got = _clean(got)
                 for block in [("all",), ("halves", "first"), ("halves", "second")] + [("years", y) for y in want["years"]] + \
                              [("market", k) for k in want["market"]]:
@@ -61,7 +61,7 @@ def test_the_fold_scores_exactly_as_the_event_path():
 
 
 def test_an_empty_line_scores_as_the_event_path():
-    assert _clean(rr.score_aggregate(None, "2019-01-01", {})) == _clean(rr.score([], "2019-01-01", {}))
+    assert _clean(rr.score_fold(None, "2019-01-01", {})) == _clean(rr.score([], "2019-01-01", {}))
 
 
 def test_the_median_is_the_middle_of_the_counted_values():

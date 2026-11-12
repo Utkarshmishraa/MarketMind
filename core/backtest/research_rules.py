@@ -457,15 +457,15 @@ def _key(line: str, reading: str) -> str:
     return f"{line}\t{reading}"
 
 
-def _buckets(day: str, half_cut: str | None, market: dict[str, str]) -> list[str]:
+def _blocks_of(day: str, half_cut: str | None, market: dict[str, str]) -> list[str]:
     out = ["all", f"year:{day[:4]}", f"market:{market.get(day, 'unknown')}"]
     if half_cut:
         out.append("first" if day < half_cut else "second")
     return out
 
 
-def aggregate(trades: list[dict], half_cut: str | None, market: dict[str, str]) -> dict:
-    """T-3253: priced trades folded per (line, reading) into what ``score_aggregate`` needs (JSON-ready)."""
+def fold_trades(trades: list[dict], half_cut: str | None, market: dict[str, str]) -> dict:
+    """T-3253: priced trades folded per (line, reading) into what ``score_fold`` needs (JSON-ready)."""
     out: dict = {}
     for t in trades:
         net = float(t["net_pct"])
@@ -475,15 +475,15 @@ def aggregate(trades: list[dict], half_cut: str | None, market: dict[str, str]) 
         day[1] += net
         day[2] += 1 if net > 0 else 0
         value = f"{round(net, MEDIAN_DECIMALS):.{MEDIAN_DECIMALS}f}"
-        for bucket in _buckets(t["signal_day"], half_cut, market):
+        for bucket in _blocks_of(t["signal_day"], half_cut, market):
             counts = a["values"].setdefault(bucket, {})
             counts[value] = counts.get(value, 0) + 1
         a["outcomes"][t["outcome"]] = a["outcomes"].get(t["outcome"], 0) + 1
     return out
 
 
-def merge_aggregate(into: dict, part: dict) -> dict:
-    """Adds ``part`` (one symbol's ``aggregate``) into ``into``; returns ``into``."""
+def merge_folds(into: dict, part: dict) -> dict:
+    """Adds ``part`` (one symbol's ``fold_trades``) into ``into``; returns ``into``."""
     for key, a in part.items():
         b = into.setdefault(key, {"days": {}, "values": {}, "outcomes": {}})
         for day, (n, total, wins) in a["days"].items():
@@ -530,8 +530,8 @@ def _agg_line(days: dict, counts: dict | None) -> dict:
             "win_pct": round(wins / n * 100, 1), "t": t, "se": None if sd is None else round(sd / math.sqrt(k), 6)}
 
 
-def score_aggregate(a: dict | None, half_cut: str | None, market: dict[str, str]) -> dict:
-    """``score`` from one (line, reading)'s ``aggregate``: the same blocks (all, outcomes, halves, years, market type)."""
+def score_fold(a: dict | None, half_cut: str | None, market: dict[str, str]) -> dict:
+    """``score`` from one (line, reading)'s ``fold_trades``: the same blocks (all, outcomes, halves, years, market type)."""
     a = a or {"days": {}, "values": {}, "outcomes": {}}
     days, values = a["days"], a["values"]
 
@@ -704,7 +704,7 @@ def development_block(row: dict, data: Data, costs: dict, market: dict, parts: P
 
 def _development_aggregated(row: dict, data: Data, costs: dict, market: dict, parts: Path | None, key: str | None, deadline: float | None,
                             dev: list[str], half_cut: str | None, symbols: list[str]) -> dict:
-    """T-3253: ``development_block`` for an ``aggregate_first`` row: each symbol's events are priced and folded (``aggregate``) at once and
+    """T-3253: ``development_block`` for an ``aggregate_first`` row: each symbol's events are priced and folded (``fold_trades``) at once and
     dropped; the per-symbol part keeps the fold and the signal count, never the events."""
     total: dict = {}
     signals = 0
@@ -712,20 +712,20 @@ def _development_aggregated(row: dict, data: Data, costs: dict, market: dict, pa
         part = _symbol_file(parts, s) if parts is not None else None
         kept = _read_json(part) if part is not None else None
         if kept and kept.get("key") == key and "aggregate" in kept:
-            merge_aggregate(total, kept["aggregate"])
+            merge_folds(total, kept["aggregate"])
             signals += int(kept.get("signals") or 0)
             continue
         if deadline is not None and _time.monotonic() >= deadline:
             raise DevelopmentUnfinished(f"development {done}/{len(symbols)} symbols done when tonight's budget ran out: it carries on next night")
         got = run_events(row, [development_input(row, data, s)])
-        folded = aggregate(priced(row, got, costs), half_cut, market)
+        folded = fold_trades(priced(row, got, costs), half_cut, market)
         if part is not None:
             _write_json(part, {"key": key, "signals": len(got), "aggregate": folded})
-        merge_aggregate(total, folded)
+        merge_folds(total, folded)
         signals += len(got)
     lines: dict = {}
     for line, reading in declared_tries(row):
-        lines.setdefault(line, {})[reading] = score_aggregate(total.get(_key(line, reading)), half_cut, market)
+        lines.setdefault(line, {})[reading] = score_fold(total.get(_key(line, reading)), half_cut, market)
     return {"span": [dev[0], dev[-1]] if dev else None, "sessions": len(dev), "holdout_from": data.holdout_from, "symbols": len(symbols),
             "signals": signals, "lines": lines, "scored": "aggregate-first (T-3253): exact n, mean, win %, t; median at "
                                                          f"{MEDIAN_DECIMALS}-decimal net values"}
