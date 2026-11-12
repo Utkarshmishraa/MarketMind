@@ -716,6 +716,22 @@ jobs:
     max_retries: 0
     config_error_exit_codes: [2]   # idea database, data root or scorecard folder not found: not retried
 
+  - name: scenario_records
+    # MM-MVP-026 (T-3299, owner MVP 11 Nov 2026): every option-lane scenario (option_lane.scenarios: B1, R, B2 ... T1)
+    # gets one write-once strategy record per content config hash in the research registry (backtest.research.registry
+    # sync_scenarios; a changed hash is a new version that supersedes the old), so an alert's scenario hash resolves to
+    # a record; System > Strategies flags one that does not. The facts come from the ideas lane's own CLI
+    # (ideas.ideas.option_lane.config_hash --scenarios) in a child process. Written only where MM_RESEARCH_REGISTRY is
+    # set, as lane_scorecard. Reads one config file; seconds; no Kite, never an order.
+    module: backtest.research.registry
+    args: ["--sync-scenarios"]
+    schedule: {after_close_minutes: 30}      # the chain start (16:00 IST); runs in chain order, after lane_scorecard
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 300
+    max_retries: 0
+    config_error_exit_codes: [2]   # the scenario facts could not be read (invalid scenarios block): not retried
+
   - name: lane_challenger
     # T-3203 (owner 7 Nov 2026: run challengers against the current best on sessions kept out of choosing): the options
     # lane tuning loop (backtest.research.tuning) on the newest lane matrix table (<scorecard folder>/matrix), the live

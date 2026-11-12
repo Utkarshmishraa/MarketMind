@@ -19,6 +19,10 @@ One body answers "is the lane fine, and why is it quiet?":
                 with the label it was recorded with; every result there was judged on the days it was tuned on, so the
                 block says
                 "post-initial-tuning comparison — not independent validation".
+* registration  (MM-MVP-026) whether each scenario config hash resolves to a research-registry record (the nightly
+                scenario_records job writes one per hash): the session's alerts whose scenario hash has no record and
+                the configured scenarios with none are flagged "unregistered"; a registry that could not be read says
+                so (never "registered").
 
 The verdict tells "no opportunity" (data flowing, nothing qualified) apart from "data failure" (capture failing, the
 regime unknown, prices that could not be read): it never says a quiet market when a source could not be read. Each
@@ -152,10 +156,11 @@ def lane_rows(store, session: str) -> list[dict]:
             "SELECT trigger_id, state, failed_check, source, family, words, bar_close_at, fired_at,"
             " json_extract(quote_json, '$.audit.scenario.id'), json_extract(quote_json, '$.audit.regime.state'),"
             " json_extract(quote_json, '$.audit.regime.current'), json_extract(quote_json, '$.audit.regime.previous'),"
-            " json_extract(quote_json, '$.audit.regime.change_reason') FROM option_lane_log WHERE mode=? AND session=?"
-            " ORDER BY fired_at, rowid", (store.mode, session))
+            " json_extract(quote_json, '$.audit.regime.change_reason'), json_extract(quote_json,"
+            " '$.audit.scenario.config_hash') FROM option_lane_log WHERE mode=? AND session=? ORDER BY fired_at, rowid",
+            (store.mode, session))
         keys = ("trigger_id", "state", "failed_check", "source", "family", "words", "bar_close_at", "fired_at",
-                "scenario", "regime_state", "regime_current", "regime_previous", "regime_reason")
+                "scenario", "regime_state", "regime_current", "regime_previous", "regime_reason", "scenario_hash")
         return [dict(zip(keys, row)) for row in cur.fetchall()]
 
 
@@ -252,8 +257,9 @@ def regime_block(rows: list[dict] | Failed, session: str | None, today: str) -> 
 
 
 # ---------------------------------------------------------------------------------------------------------- scenarios
-def scenarios_block(book: Any, counts: dict[str, dict] | Failed) -> dict:
-    """Every registry entry with its switch, maturity, version and config hash, and the session's decisions by scenario."""
+def scenarios_block(book: Any, counts: dict[str, dict] | Failed, recorded: set | None = None) -> dict:
+    """Every registry entry with its switch, maturity, version and config hash, and the session's decisions by scenario.
+    ``recorded``: the research registry's config hashes (None = not read: ``registered`` is then None, never False)."""
     if isinstance(book, Failed):
         return _unread("The scenario settings", book.reason)
     if book is None:
@@ -267,7 +273,8 @@ def scenarios_block(book: Any, counts: dict[str, dict] | Failed) -> dict:
                "enabled": bool(s.enabled), "maturity": MATURITY_WORDS.get(s.maturity, s.maturity),
                "version": s.version, "config_hash": s.config_hash, "problem": s.problem,
                "regimes": list(s.settings.get("regimes") or ([s.settings["regime"]] if s.settings.get("regime") else [])),
-               "budget": risk.get("max_alerts_per_session")}
+               "budget": risk.get("max_alerts_per_session"),
+               "registered": None if recorded is None else s.config_hash in recorded}
         if isinstance(counts, Failed):
             row.update(decisions_read=False)
         else:
@@ -326,6 +333,46 @@ def capacity_block(open_rows: list[dict] | Failed, book: Any, counts: dict | Fai
                            "session": r["session"]} for r in open_rows[:10]],
             "cap_text": "no open-position cap is set for the lane: a cap is a research input, personal limits are advisory",
             "budgets": budgets}
+
+
+# ------------------------------------------------------------------------------------------------------ registration
+def recorded_hashes(entries: dict | Failed) -> set | None:
+    """Every config hash the research registry holds a strategy record for (None when it could not be read)."""
+    if isinstance(entries, Failed):
+        return None
+    return {e.get("config_hash") for e in entries["strategies"] if e.get("config_hash")}
+
+
+def registration_block(rows: list[dict] | Failed, book: Any, entries: dict | Failed) -> dict:
+    """MM-MVP-026: does every alert's scenario config hash resolve to a research record? The session's alerts whose
+    hash has none (act: an alert of settings nobody recorded) and the switched-on scenarios with none (watch: the
+    nightly scenario_records job has not recorded them yet) are 'unregistered'."""
+    if isinstance(entries, Failed):
+        return _unread("The research registry", entries.reason)
+    recorded = recorded_hashes(entries)
+    alerts: dict[tuple, int] = Counter()
+    if not isinstance(rows, Failed):
+        for row in decisions(rows):
+            if row["state"] == "ALERTED" and row.get("scenario_hash") and row["scenario_hash"] not in recorded:
+                alerts[(scenario_of(row), row["scenario_hash"])] += 1
+    configured = []
+    if book is not None and not isinstance(book, Failed):
+        configured = [{"id": s.scenario_id, "config_hash": s.config_hash}
+                      for s in sorted(book.scenarios.values(), key=lambda x: x.scenario_id)
+                      if s.enabled and s.available and s.config_hash not in recorded]
+    unregistered = [{"scenario": sid, "config_hash": h, "alerts": n} for (sid, h), n in sorted(alerts.items())]
+    if unregistered:
+        tone = "act"
+        text = (f"{sum(alerts.values())} alert(s) with scenario settings that have no research record: "
+                + ", ".join(f"{u['scenario']} ({u['config_hash']})" for u in unregistered))
+    elif configured:
+        tone = "watch"
+        text = ("switched-on scenarios with no research record yet: "
+                + ", ".join(f"{c['id']} ({c['config_hash']})" for c in configured))
+    else:
+        tone, text = "info", "every switched-on scenario and every alert's settings have a research record"
+    return {"status": "ok", "tone": tone, "unregistered": unregistered, "unregistered_configured": configured,
+            "decisions_read": not isinstance(rows, Failed), "text": text}
 
 
 # ------------------------------------------------------------------------------------------------------- performance
@@ -439,9 +486,10 @@ def build(now: datetime, *, phase: str, engine: dict | None, engine_error: str |
     freshness = _attempt(lambda: freshness_block(engine, engine_error, phase, resting))
     blocks = {"collector": collector, "freshness": freshness,
               "regime": _attempt(lambda: regime_block(rows, session, today)),
-              "scenarios": _attempt(lambda: scenarios_block(book, counts)),
+              "scenarios": _attempt(lambda: scenarios_block(book, counts, recorded_hashes(registry_entries))),
               "maturity": _attempt(lambda: maturity_block(book)),
               "capacity": _attempt(lambda: capacity_block(open_rows, book, counts)),
+              "registration": _attempt(lambda: registration_block(rows, book, registry_entries)),
               "performance": _attempt(lambda: performance_block(registry_entries))}
     for name, block in list(blocks.items()):
         if isinstance(block, Failed):
