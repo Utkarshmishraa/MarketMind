@@ -5203,6 +5203,7 @@ settings:
     max_retries: 1
     kite_heavy: false
     require_output: true
+    memory_heavy: true
   - name: kite_archive
     module: backtest.tools.kite_archive
     args:
@@ -5219,6 +5220,7 @@ settings:
     require_output: true
     critical: true
     collector: true
+    memory_heavy: true
   - name: backtest_fetch
     module: backtest.core.cli
     depends_on:
