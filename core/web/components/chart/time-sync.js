@@ -63,10 +63,12 @@ export function createTimeSync({ now = () => Date.now() } = {}) {
     st.quietUntil = now() + QUIET_MS;
     try {
       chart.timeScale().setVisibleLogicalRange(range);
+      st.pending = false;
       if (st.element?.dataset) { st.element.dataset.timeSync = 'ready'; st.element.removeAttribute?.('title'); }
       record(chart, st);
     } catch {
       st.quietUntil = 0;
+      st.pending = true;
       if (st.element?.dataset) {
         st.element.dataset.timeSync = 'pending';
         st.element.title = 'Waiting for matching chart history';
@@ -75,9 +77,12 @@ export function createTimeSync({ now = () => Date.now() } = {}) {
   };
   return {
     reset() { shared = null; for (const st of charts.values()) { st.quietUntil = 0; st.activeUntil = 0; } },
-    reapply(chart) { const st = charts.get(chart); if (st && shared && !st.leader) apply(chart, st, shared); },
+    // a follower whose history could not take the pair's window yet takes it once its candles arrive; a chart that already
+    // shows it is never moved again by a repaint (owner 12 Nov: a new candle re-imposed the saved window, so the view
+    // jumped and never followed the right edge; the library's own shiftVisibleRangeOnNewBar keeps a scrolled view still)
+    reapply(chart) { const st = charts.get(chart); if (st && shared && !st.leader && st.pending) apply(chart, st, shared); },
     add(chart, { leader = false, element = null, series = null } = {}) {
-      const st = { leader, element, series, quietUntil: 0, activeUntil: 0, synced: null };
+      const st = { leader, element, series, quietUntil: 0, activeUntil: 0, synced: null, pending: false };
       const ts = chart.timeScale();
       const mark = () => { st.activeUntil = now() + ACTIVE_MS; };
       INPUT.forEach(type => element?.addEventListener(type, mark, { passive: true }));
