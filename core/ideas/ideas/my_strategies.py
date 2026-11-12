@@ -602,6 +602,12 @@ def grade_now(strategy: Strategy, forward: dict | None) -> dict:
     return _joined(strategy.grade, strategy.grade_line, forward)
 
 
+def library_view() -> dict:
+    """The research rule library's latest night (backtest.research_rules.view: parsed once per file state), the one grader
+    ``nightly_of`` and ``library_grade`` read."""
+    return rr.view()
+
+
 def library_grade(nightly: dict | None, forward: dict | None) -> dict:
     """Committee review 13 Nov 2026, action 1: the grade the priority lane ranks on. The research library's own tier for the row
     (``nightly_of``: the one grader, backtest.research_rules) joined to the forward record by grade_now's join; never the grade typed in

@@ -125,19 +125,18 @@ def backtest_listed(settings, grades: dict[str, dict], on: dict[str, bool] | Non
 
 
 def library_grades(settings, rows: list[dict], view: dict | None = None) -> dict[str, dict]:
-    """{family: my_strategies.library_grade} of every setup: the library's tier (``view``: backtest.research_rules.view(),
+    """{family: my_strategies.library_grade} of every setup: the library's tier (``view``: my_strategies.library_view(),
     read when None) joined to its forward record from the paper ledger ``rows``. Pure given ``view``."""
-    from backtest import research_rules as rr
     from ideas.ideas import my_strategies as my
-    body = rr.view() if view is None else view
+    body = my.library_view() if view is None else view
     forward = my.forward_results(rows)
     return {s.family: my.library_grade(my.nightly_of(s.family, body), forward.get(s.family)) for s in settings.strategies}
 
 
 def _setup_grades(settings) -> dict[str, dict]:
     """Each setup's library grade now, re-read only when the paper ledger or the library's night changed."""
-    from backtest import research_rules as rr
     from ideas import my_strategies_day as day_store
+    from ideas.ideas import my_strategies as my
     from ideas.config import trading_db_path
     from ideas.paper_ledger import PaperLedger, ledger_path
     path = ledger_path(trading_db_path())
@@ -146,7 +145,7 @@ def _setup_grades(settings) -> dict[str, dict]:
         stamp = (st.st_mtime_ns, st.st_size)
     except OSError:
         stamp = None
-    view = rr.view()
+    view = my.library_view()
     key = (str(path), stamp, view.get("session"), view.get("built_at"), tuple(s.family for s in settings.strategies))
     if _grades["key"] != key:
         _grades.update(key=key, grades=library_grades(settings, day_store.ledger_rows(PaperLedger(path)), view))
