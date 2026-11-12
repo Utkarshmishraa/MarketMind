@@ -67,6 +67,20 @@ def test_the_pair_worst_cases_at_the_stop_and_held_to_expiry():
     assert hedges._total([_book()[0], _book()[1]], 20000.0) == nifty["floor"]
 
 
+def test_the_pair_break_even_cover_and_premium_in_one_look():
+    """Owner 12 Nov 2026: a hedge read in one combined way. Fails on the old group (no such figures)."""
+    nifty = next(g for g in hedges.annotate(_book()) if g["underlying"] == "NIFTY")
+    assert nifty["breakeven"] == round(25900.0 + 470.26, 2)        # the future's price plus the put paid, per unit
+    assert nifty["covered_at"] == 25000 and nifty["covered_side"] == "below"
+    assert nifty["premium_paid"] == round(75 * 470.26, 2) and nifty["protection_now"] == round(75 * 383.55, 2)
+    assert nifty["base_now"] == 26138.33 and nifty["base_qty"] == 75
+    assert hedges._total([_book()[0], _book()[1]], nifty["breakeven"]) == 0.0   # the pair is flat there
+    short = [_fut("sf", "NIFTY", 75, 26000.0, 25900.0, 26300.0, side="SELL"),
+             _opt("ce", "NIFTY", 26500, "CE", 75, 200.0, 150.0, 120.0)]
+    [g] = hedges.annotate(short)
+    assert g["breakeven"] == 25800.0 and g["covered_at"] == 26500 and g["covered_side"] == "above"
+
+
 def test_a_short_future_with_a_long_call_is_a_hedge_and_partial_or_wrong_side_is_not():
     short = [_fut("sf", "NIFTY", 75, 26000.0, 25900.0, 26300.0, side="SELL"),
              _opt("ce", "NIFTY", 26500, "CE", 75, 200.0, 150.0, 120.0)]
