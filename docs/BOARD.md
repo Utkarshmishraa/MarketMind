@@ -26,14 +26,14 @@ history. MIA's **Development** page reads this file.
 
 **IN REVIEW audit 13 Oct 2026:** 8 evidence-complete tickets moved to `docs/board-archive/2026-10.md`; 51 remain open for documented partial scope, required live/session checks, incomplete acceptance tests, or owner/reviewer decisions. Evidence and dispositions: `docs/reviews/2026-10/review-closure-2026-10-13.md`.
 <!-- status:start -->
-**Status at a glance** — generated 12 Nov 2026 05:36 IST (after `b15ac7c0d`) by `python scripts/tasks.py`; do not edit by hand.
+**Status at a glance** — generated 12 Nov 2026 05:49 IST (after `bdd9f12c0`) by `python scripts/tasks.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
-| Claude | 15 | 260 | 7 | 99 | 1794 |
+| Claude | 15 | 260 | 7 | 100 | 1794 |
 | Codex |  | 3 |  | 1 | 391 |
 | User |  |  |  | 1 | 10 |
-| **All (2591)** | **15** | **263** | **7** | **101** | **2195** |
+| **All (2592)** | **15** | **263** | **7** | **102** | **2195** |
 
 **In Progress:** T-1023 (Claude), T-2439 (Claude), T-2273 (Claude), T-2784 (Claude), T-3004 (Claude), T-3065 (Claude), T-3071 (Claude), T-3094 (Claude), T-3166 (Claude), T-3178 (Claude), T-3190 (Claude), T-3193 (Claude), T-3202 (Claude), T-3206 (Claude), T-3299 (Claude)
 
@@ -1923,6 +1923,7 @@ history. MIA's **Development** page reads this file.
 | T-3319 | P1 S1 · Lane replay of 19 days (12 Nov): NEW settings 44 -> 6 alerts a day, stress -1.53 L -> +19k overall but slightly negative out of sample; cap 3 is the only single change positive on the holdout; EMA 9/20/30 breakout the only SMALL EDGE. Owner review of the next step | Claude | IN REVIEW | Report local-data/reviews/2026-11-12-lane-replay-all-days.md (+ result.json, tables.md). Judge fix 0a679a9d8 merged. No live change made from this replay. Test: `backtest/tests/test_lane_outcome_run_settings.py`. |
 | T-3320 | P2 S3 · Re-run on the pinned research split (2024-04-30): oscillators-by-market-type preview, provisional-list study, T-3237 day-luck (development ran only to 2024-02-14) | Claude | TODO | T-3317 12 Nov: these ran on the 9 Nov copy with a share-based split. Test: `backtest research tests`. |
 | T-3321 | [nightly] server failed | Claude | TODO | Auto-created by the nightly full-suite report (scripts/nightly_report.py): server failed on develop b15ac7c0 (12 Nov 2026; log D:\MarketMind\local-data\gate-logs\b15ac7c0\gate-b15ac7c0.log). Not a release blocker: find the root cause, fix with a regression test; the lead closes after the next green night. |
+| T-3322 | P2 S3 · The nightly full suite writes into local-data/gate-logs/<sha8>, so a later deploy of the same SHA is refused on a passed impact gate (12 Nov 05:36) | Claude | TODO | Nightly report run should use its own folder (e.g. gate-logs/nightly-<sha8>). Test: `Test-ReleaseSteps.ps1 / tests/ops`. |
 | T-2479 | P2 · [perf] read today over budget | Claude | DONE | Auto-created by the host watchdog's dev perf capture: data read today 4067.0 ms against its budget 500.0 ms (in-app timing, over budget for 16 min, 30 Oct 22:26 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Recovered: within budget for 24 h (last over budget 31 Oct 03:00 IST); not closed automatically, the lead closes after a live check. Live 1 Nov ~11:00 IST, off-market (10 curl reads 20 s apart + 24 h slow list with start-up reads excluded): live 8-33 ms (median 12); within budget. The old over-budget readings were the 30 Oct browser stall behind /api/shell/stream and start-up windows. Session-time regressions are caught by the slow list. |
 | T-2480 | P2 · [perf] read watchlist over budget | Claude | DONE; not on the live weighted slow list, 24 h window read 7 Nov 03:08 IST covering the 6 Nov session | Auto-created by the host watchdog's dev perf capture: data read watchlist 3358 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 30 Oct 22:28 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Still over budget 31 Oct 01:29 IST: 3312 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). Still over budget 31 Oct 17:36 IST: 700 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). 1 Nov: live 9-18 ms; rare 900 ms spikes, cause not proven (positions read from trades or the instrument list); check in session. Recovered: within budget for 24 h (last over budget 31 Oct 17:36 IST); not closed automatically, the lead closes after a live check. Over budget again 04 Nov 12:58 IST: 780 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). Recovered: within budget for 24 h (last over budget 04 Nov 12:58 IST); not closed automatically, the lead closes after a live check. 5 Nov: merged duplicates T-2743 (desk watch read); fixes today: rows_at_once, kept answers, market-data chain/quote fixes; check the in-session p95 on 6 Nov |
 | T-2481 | P2 · [perf] read status over budget | Claude | DONE | Auto-created by the host watchdog's dev perf capture: data read status 3483 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 30 Oct 22:28 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Recovered: within budget for 24 h (last over budget 30 Oct 23:59 IST); not closed automatically, the lead closes after a live check. Live 1 Nov ~11:00 IST, off-market (10 curl reads 20 s apart + 24 h slow list with start-up reads excluded): live 19-28 ms; within budget. The old over-budget readings were the 30 Oct browser stall behind /api/shell/stream and start-up windows. Session-time regressions are caught by the slow list. |
@@ -4650,6 +4651,7 @@ Generated from the task database by `python scripts/tasks.py`; do not edit by ha
 | T-3319 | 2026-11-12 |  | 2026-11-12 |  |
 | T-3320 | 2026-11-12 |  |  |  |
 | T-3321 | 2026-11-12 |  |  |  |
+| T-3322 | 2026-11-12 |  |  |  |
 | T-2479 | 2026-10-30 |  |  | 2026-11-01 |
 | T-2480 | 2026-10-30 |  |  | 2026-11-07 |
 | T-2481 | 2026-10-30 |  |  | 2026-11-01 |
