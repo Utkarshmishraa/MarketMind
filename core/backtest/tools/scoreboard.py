@@ -514,7 +514,7 @@ def main() -> None:
     entered = [t for t in report["trades"] if t["system"] == "MIA" and t.get("entry_at")]
     labelled = [t for t in entered if t.get("outcome") in {"T1_BEFORE_STOP", "STOP_FIRST", "NEITHER"}]
     detail = f"{len(labelled)} of {len(entered)} entered MarketMind ideas labelled for {', '.join(sessions)}"
-    from jobs.result import report as job_report
+    from shared.contracts.batch_result import report as job_report
     job_report(len(labelled), len(labelled), len(entered), detail=detail)
     print(detail)
     if entered and not labelled:

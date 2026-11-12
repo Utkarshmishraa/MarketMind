@@ -6,7 +6,7 @@ Rules:
   SUCCEEDED (oldest first), `catch_up: latest` only the newest due session.
 - A SUCCESS is final: the job is never run again for that session unless forced.
 - A missing module is SKIPPED with a reason (not a failure) and re-checked on the next run.
-- T-252: a `require_output` job must report what it produced (jobs.result); exit 0 with nothing present
+- T-252: a `require_output` job must report what it produced (shared.contracts.batch_result); exit 0 with nothing present
   is FAILED, and a job that cannot run yet (Kite blackout) is DEFERRED: not final, not an incident, retried next run.
 - T-930: a FAILED job is not re-run on every pass. Per job and session: the first pass keeps its in-run retries,
   a transient failure gets at most len(retry_backoff_minutes) later passes (one attempt each, after a growing
@@ -51,7 +51,7 @@ from typing import Callable, Iterator
 
 import shared.session
 from jobs import eligibility
-from jobs import result as job_result
+from shared.contracts import batch_result as job_result
 from jobs import retry_policy
 from jobs.jobs import (IST, MIA_ROOT, ExchangeCalendar, Job, Settings, night_hold_reason,
                                   night_hold_starts, not_before_at)

@@ -80,7 +80,7 @@ def test_the_index_option_chains_are_recorded_every_session(tmp_path):
 def test_the_job_reports_its_result_to_the_batch_runner(tmp_path, monkeypatch):
     # live 19 Oct 05:46: the runner logged "exited 0 but reported no result" because main() never called report()
     import json
-    from jobs import result as batch_result
+    from shared.contracts import batch_result as batch_result
     from backtest.tools import kite_archive
     out = tmp_path / "result.json"
     monkeypatch.setenv(batch_result.ENV, str(out))

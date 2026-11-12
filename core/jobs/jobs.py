@@ -47,7 +47,7 @@ class Job:
     catch_up: str = "latest"
     timeout_seconds: int = 1800
     max_retries: int = 0
-    require_output: bool = False   # T-252: exit 0 with nothing produced is FAILED (see jobs.result)
+    require_output: bool = False   # T-252: exit 0 with nothing produced is FAILED (see shared.contracts.batch_result)
     kite_heavy: bool = False       # R-095: Kite REST history job; DEFERRED while the live session is open
     # T-930: exit codes this job uses for "configuration / missing input" (a retry cannot fix them): stop at once.
     config_error_exit_codes: tuple[int, ...] = ()

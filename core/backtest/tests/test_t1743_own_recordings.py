@@ -53,7 +53,7 @@ def test_each_expiring_contract_is_found_in_kite_bars_quotes_or_ticks():
 
 
 def test_the_manifest_records_the_check_and_the_job_fails_when_one_is_lost(tmp_path, monkeypatch):
-    from jobs import result as batch_result
+    from shared.contracts import batch_result as batch_result
     from backtest.tools import kite_archive
     manifest = kite_archive.write_day("2026-10-27", tmp_path / "box", data=_frames(),
                                       expiring={"NIFTY26OCT27500CE": {"tradingsymbol": "NIFTY26OCT27500CE"}})
@@ -109,7 +109,7 @@ def test_an_unreadable_idea_database_still_writes_the_day_and_says_unavailable(t
     """Batch 2 review (24 Oct): expiring_idea_contracts ran unwrapped before write_day, so a locked / old-schema idea
     database raised and the day's Parquet archive was never written."""
     import sqlite3
-    from jobs import result as batch_result
+    from shared.contracts import batch_result as batch_result
     from backtest.tools import kite_archive
 
     def locked(day, db=None):

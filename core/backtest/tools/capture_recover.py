@@ -146,7 +146,7 @@ def main(argv=None) -> int:  # pragma: no cover - process entry; recover() carri
         out = asyncio.run(recover(Path(BACKTEST_DATA_DIR), args.session))
     except KiteSessionInvalid as exc:
         exit_session_invalid(exc)
-    from jobs.result import report
+    from shared.contracts.batch_result import report
     waiting = bool(out["stopped"] or out["stream_left"] or out["not_recovered"])
     report(out["reads"], out["reads"], None if waiting else 0, detail=f"{out['state']}: {out['reads']} Kite reads", deferred=waiting)
     print(json.dumps({k: v for k, v in out.items() if k != "report"}), flush=True)

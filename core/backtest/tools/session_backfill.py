@@ -60,7 +60,7 @@ async def run(data: Path, session: str, *, max_reads: int | None = None, runs: P
 
 def main(argv=None) -> int:  # pragma: no cover - process entry; run() carries the logic
     from backtest.sandbox.day_runs import runs_dir
-    from jobs.result import report
+    from shared.contracts.batch_result import report
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--session", required=True)
     parser.add_argument("--max-reads", type=int, required=True)

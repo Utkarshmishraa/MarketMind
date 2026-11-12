@@ -361,7 +361,7 @@ def run(argv: list[str] | None = None) -> int:
                f"{len(left)} still missing")
     asked = tally["written"] + tally["empty"] + tally["failed"]
     code = 1 if asked and tally["failed"] / asked > MAX_FAILED_SHARE else 0
-    from jobs.result import report
+    from shared.contracts.batch_result import report
     report(tally["written"], tally["written"] + counts["already"], counts["contracts"] - counts["expired"],
            detail=message)
     print(message, file=sys.stderr if code else sys.stdout, flush=True)

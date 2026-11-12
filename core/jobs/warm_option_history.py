@@ -148,7 +148,7 @@ def main() -> int:  # pragma: no cover - process entry; run() carries the logic
                     strikes=args.strikes, intervals=tuple(i for i in args.intervals.split(",") if i), days=args.days,
                     max_contracts=args.max_contracts)
     print(json.dumps(out), flush=True)
-    from jobs.result import report
+    from shared.contracts.batch_result import report
     if code == OFF_HOURS:   # not final, not an incident: the chain tries again after the close
         report(0, deferred=True, detail=out["detail"])
         return 0

@@ -636,7 +636,7 @@ def nightly_cli(args) -> None:
         result = asyncio.run(main(date.fromisoformat(args.first), date.fromisoformat(args.last), args.daily_days))
     except KiteSessionInvalid as exc:
         exit_session_invalid(exc)
-    from jobs.result import report
+    from shared.contracts.batch_result import report
     report(result["written"], result["written"] + result["skipped"], result["symbols"],
            detail=f"{result['written']} written, {result['skipped']} already complete, {result['failed']} failed "
                   f"of {result['symbols']} symbols")
