@@ -84,6 +84,16 @@ describe('paperTodayView', () => {
     expect(words.filter(w => /No last price|^Not available$/.test(w))).toEqual([]);
   });
 
+  it('T-3390: a stock row shows its shares, and a row without a price or a net shows the server reason', () => {
+    const [stock] = paperTodayView(body([closed({lot_size: null, result: {...closed().result, quantity: 102}})])).closed;
+    expect(stock.lot).toBe('102 shares');
+    const [missing] = paperTodayView(body([inTrade({idea_id: 'a2', price: null, open: null, price_reason: 'the stock price is still being fetched'})])).inTrade;
+    expect(missing.now).toBe('price could not be read: the stock price is still being fetched');
+    const [unsized] = paperTodayView(body([closed({result: {gross_rupees: null, gross_r: 1.2, costs_rupees: null, net_rupees: null, net_r: null,
+      cost_basis: 'NOT_MODELLED', reason: 'no stock trade size configured'}})])).closed;
+    expect(unsized.costs).toBe('no stock trade size configured');
+  });
+
   it('a figure without costs is called before costs, never after costs', () => {
     const [row] = paperTodayView(body([inTrade({open: {gross_rupees: 500, gross_r: 0.5, costs_rupees: null, net_rupees: null, net_r: null, cost_basis: 'NOT_MODELLED'}})])).inTrade;
     expect(row.result).toBe('+₹500 before costs');
