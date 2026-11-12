@@ -216,6 +216,9 @@ def legs_from_tracker(body: Any) -> tuple[list[dict] | None, str | None]:
         return None, "unexpected Trade Tracker response"
     legs = []
     book = kite_session.book_account().id
+    # committee review 13 Nov 2026 (action 8): the Tracker's protective-hedge groups (trades.hedges.group_of, the figures
+    # Trades shows) ride on their legs, so day_facts counts a pair once at its own loss at the stop
+    groups = {g["id"]: g for g in body.get("hedges") or [] if isinstance(g, dict) and g.get("id")}
     for item in body["items"]:
         # T-3432: Room today and the risk day are the main book's (its Kite margins); a tracked account's legs never
         # add to its used loss
@@ -224,6 +227,9 @@ def legs_from_tracker(body: Any) -> tuple[list[dict] | None, str | None]:
         inputs = item.get("risk_inputs")
         if not isinstance(inputs, dict):
             return None, f"the Tracker sent no risk inputs for {item.get('name') or item.get('tradingsymbol')}"
+        group = groups.get((item.get("hedge") or {}).get("group")) if isinstance(item.get("hedge"), dict) else None
+        if group is not None and inputs.get("status") == "OPEN":
+            inputs = {**inputs, "hedge": {"group": group["id"], "at_stop": group.get("at_stop"), "label": group.get("label")}}
         legs.append(inputs)
     return legs, None
 
