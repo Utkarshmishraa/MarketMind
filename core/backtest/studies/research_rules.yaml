@@ -25,6 +25,8 @@
 #                    computed for a signal before the first forward session); "all" when the definition needs the whole history (a life high)
 #   params           optional, passed to the detector unchanged (nifty_bars: true also hands an intraday detector NIFTY's bars of the same span)
 #   unavailable      optional, the plain reason the rule cannot be evaluated on stored bars: the row is listed UNAVAILABLE with it, never run (T-3244)
+#   aggregate_first  optional, true: development keeps no events, each symbol's trades fold into per-day sums at once (T-3253: a big
+#                    universe on intraday timeframes; the median is read at 4-decimal net values, every other figure exact)
 #   nearest_class    optional, the strategies.yaml class the rule relates to (validated to exist)
 #   status           NOT CERTIFIED (the only value this file may hold)
 #

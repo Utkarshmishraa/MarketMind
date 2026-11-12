@@ -10,7 +10,8 @@ Per row, every night (``night``):
   development  the rule over its universe on the development sessions of ``backtest.splits`` (``ema_cross_timeframes_study.study_windows``,
                the same split as every study): bars are cut to development BEFORE the detector sees them, and a bar at or past the holdout start
                is refused (``HoldoutReadError``). Every reading the detector declares runs here (the primary and its pre-registered neighbours).
-               Cached per rule version and development span, so a night whose span did not move reuses it.
+               Cached per rule version and development span, so a night whose span did not move reuses it. A row with `aggregate_first:`
+               `true` folds each symbol's trades into per-day sums at once and keeps no events (T-3253: big intraday universes).
   forward      the primary reading on the sessions after the row's ``registered`` day, as they arrive (walk-forward). The detector reads the
                ``warmup_sessions`` before the first forward session as look-back only; ``first_signal`` stops it computing an outcome for any
                earlier signal, so no holdout outcome is ever computed. There is no holdout path in this module at all: a holdout read goes through
@@ -190,6 +191,8 @@ def load_registry(path: Path = REGISTRY, strategies: Path = STRATEGIES) -> dict:
             raise RegistryError(f"{name}: warmup_sessions is a whole number >= 0 or 'all'")
         if "unavailable" in row and not (isinstance(row["unavailable"], str) and row["unavailable"].strip()):
             raise RegistryError(f"{name}: unavailable is the plain reason the rule cannot be evaluated on stored bars")
+        if "aggregate_first" in row and not isinstance(row["aggregate_first"], bool):
+            raise RegistryError(f"{name}: aggregate_first is true or false (T-3253)")
         reg = row["registered"]
         row = {**row, "registered": reg if isinstance(reg, date) else date.fromisoformat(str(reg)), "params": dict(row.get("params") or {})}
         if row.get("nearest_class") and classes is not None and row["nearest_class"] not in classes:
@@ -442,6 +445,108 @@ def score(trades: list[dict], half_cut: str | None, market: dict[str, str]) -> d
     return out
 
 
+# T-3253 aggregate-first score path: a row with ``aggregate_first: true`` (a big universe on intraday timeframes, e.g. an oscillator on the
+# F&O stocks' 5-minute bars: ~20 million events per row) never keeps its events. Each symbol's priced trades fold at once into, per
+# (line, reading): per signal day [n, sum of net, wins] (exact n, mean, win %, day-clustered t and se, both halves, years and market type,
+# all of which group by signal day), each block's net values counted at MEDIAN_DECIMALS (the median, within 0.5 x 10^-MEDIAN_DECIMALS of
+# the event path's before its 3-decimal rounding) and the outcome counts. The per-symbol part on disk is that fold, not the events.
+MEDIAN_DECIMALS = 4
+
+
+def _key(line: str, reading: str) -> str:
+    return f"{line}\t{reading}"
+
+
+def _buckets(day: str, half_cut: str | None, market: dict[str, str]) -> list[str]:
+    out = ["all", f"year:{day[:4]}", f"market:{market.get(day, 'unknown')}"]
+    if half_cut:
+        out.append("first" if day < half_cut else "second")
+    return out
+
+
+def aggregate(trades: list[dict], half_cut: str | None, market: dict[str, str]) -> dict:
+    """T-3253: priced trades folded per (line, reading) into what ``score_aggregate`` needs (JSON-ready)."""
+    out: dict = {}
+    for t in trades:
+        net = float(t["net_pct"])
+        a = out.setdefault(_key(t["line"], t["reading"]), {"days": {}, "values": {}, "outcomes": {}})
+        day = a["days"].setdefault(t["signal_day"], [0, 0.0, 0])
+        day[0] += 1
+        day[1] += net
+        day[2] += 1 if net > 0 else 0
+        value = f"{round(net, MEDIAN_DECIMALS):.{MEDIAN_DECIMALS}f}"
+        for bucket in _buckets(t["signal_day"], half_cut, market):
+            counts = a["values"].setdefault(bucket, {})
+            counts[value] = counts.get(value, 0) + 1
+        a["outcomes"][t["outcome"]] = a["outcomes"].get(t["outcome"], 0) + 1
+    return out
+
+
+def merge_aggregate(into: dict, part: dict) -> dict:
+    """Adds ``part`` (one symbol's ``aggregate``) into ``into``; returns ``into``."""
+    for key, a in part.items():
+        b = into.setdefault(key, {"days": {}, "values": {}, "outcomes": {}})
+        for day, (n, total, wins) in a["days"].items():
+            got = b["days"].setdefault(day, [0, 0.0, 0])
+            got[0] += n
+            got[1] += total
+            got[2] += wins
+        for bucket, counts in a["values"].items():
+            mine = b["values"].setdefault(bucket, {})
+            for value, c in counts.items():
+                mine[value] = mine.get(value, 0) + c
+        for outcome, c in a["outcomes"].items():
+            b["outcomes"][outcome] = b["outcomes"].get(outcome, 0) + c
+    return into
+
+
+def _median_of(counts: dict) -> float | None:
+    total = sum(counts.values())
+    if not total:
+        return None
+    ordered = sorted((float(v), c) for v, c in counts.items())
+    want, seen, picks = ((total - 1) // 2, total // 2), 0, []
+    for value, c in ordered:
+        while len(picks) < 2 and seen <= want[len(picks)] < seen + c:
+            picks.append(value)
+        seen += c
+        if len(picks) == 2:
+            break
+    return (picks[0] + picks[1]) / 2
+
+
+def _agg_line(days: dict, counts: dict | None) -> dict:
+    """``_line`` from per-day [n, sum, wins] (and the block's value counts for the median)."""
+    n = sum(v[0] for v in days.values())
+    if not n:
+        return {"n": 0}
+    total, wins = sum(v[1] for v in days.values()), sum(v[2] for v in days.values())
+    means = [v[1] / v[0] for v in days.values() if v[0]]
+    k = len(means)
+    sd = math.sqrt(sum((m - sum(means) / k) ** 2 for m in means) / (k - 1)) if k >= 2 else None
+    t = round(float((sum(means) / k) / (sd / math.sqrt(k))), 2) if n >= 2 and sd else None
+    median = _median_of(counts or {})
+    return {"n": int(n), "days": k, "mean": round(total / n, 3), "median": None if median is None else round(median, 3),
+            "win_pct": round(wins / n * 100, 1), "t": t, "se": None if sd is None else round(sd / math.sqrt(k), 6)}
+
+
+def score_aggregate(a: dict | None, half_cut: str | None, market: dict[str, str]) -> dict:
+    """``score`` from one (line, reading)'s ``aggregate``: the same blocks (all, outcomes, halves, years, market type)."""
+    a = a or {"days": {}, "values": {}, "outcomes": {}}
+    days, values = a["days"], a["values"]
+
+    def block(name: str, keep) -> dict:
+        return _agg_line({d: v for d, v in days.items() if keep(d)}, values.get(name))
+
+    out = {"all": block("all", lambda d: True), "outcomes": dict(sorted(a["outcomes"].items()))}
+    if half_cut:
+        out["halves"] = {"first": block("first", lambda d: d < half_cut), "second": block("second", lambda d: d >= half_cut), "second_from": half_cut}
+    out["years"] = {y: block(f"year:{y}", lambda d, y=y: d[:4] == y) for y in sorted({d[:4] for d in days})}
+    kinds = sorted({market.get(d, "unknown") for d in days})
+    out["market"] = {k: block(f"market:{k}", lambda d, k=k: market.get(d, "unknown") == k) for k in kinds}
+    return out
+
+
 def _count(items) -> dict:
     out: dict = defaultdict(int)
     for x in items:
@@ -571,6 +676,8 @@ def development_block(row: dict, data: Data, costs: dict, market: dict, parts: P
     dev = sorted(data.development)
     half_cut = dev[len(dev) // 2] if dev else None
     symbols = rule_symbols(row, data)
+    if row.get("aggregate_first"):
+        return _development_aggregated(row, data, costs, market, parts, key, deadline, dev, half_cut, symbols)
     events: list[dict] = []
     for done, s in enumerate(symbols):
         part = _symbol_file(parts, s) if parts is not None else None
@@ -593,6 +700,35 @@ def development_block(row: dict, data: Data, costs: dict, market: dict, parts: P
         lines.setdefault(line, {})[reading] = score(groups.get((line, reading), []), half_cut, market)
     return {"span": [dev[0], dev[-1]] if dev else None, "sessions": len(dev), "holdout_from": data.holdout_from, "symbols": len(symbols),
             "signals": len(events), "lines": lines}
+
+
+def _development_aggregated(row: dict, data: Data, costs: dict, market: dict, parts: Path | None, key: str | None, deadline: float | None,
+                            dev: list[str], half_cut: str | None, symbols: list[str]) -> dict:
+    """T-3253: ``development_block`` for an ``aggregate_first`` row: each symbol's events are priced and folded (``aggregate``) at once and
+    dropped; the per-symbol part keeps the fold and the signal count, never the events."""
+    total: dict = {}
+    signals = 0
+    for done, s in enumerate(symbols):
+        part = _symbol_file(parts, s) if parts is not None else None
+        kept = _read_json(part) if part is not None else None
+        if kept and kept.get("key") == key and "aggregate" in kept:
+            merge_aggregate(total, kept["aggregate"])
+            signals += int(kept.get("signals") or 0)
+            continue
+        if deadline is not None and _time.monotonic() >= deadline:
+            raise DevelopmentUnfinished(f"development {done}/{len(symbols)} symbols done when tonight's budget ran out: it carries on next night")
+        got = run_events(row, [development_input(row, data, s)])
+        folded = aggregate(priced(row, got, costs), half_cut, market)
+        if part is not None:
+            _write_json(part, {"key": key, "signals": len(got), "aggregate": folded})
+        merge_aggregate(total, folded)
+        signals += len(got)
+    lines: dict = {}
+    for line, reading in declared_tries(row):
+        lines.setdefault(line, {})[reading] = score_aggregate(total.get(_key(line, reading)), half_cut, market)
+    return {"span": [dev[0], dev[-1]] if dev else None, "sessions": len(dev), "holdout_from": data.holdout_from, "symbols": len(symbols),
+            "signals": signals, "lines": lines, "scored": "aggregate-first (T-3253): exact n, mean, win %, t; median at "
+                                                         f"{MEDIAN_DECIMALS}-decimal net values"}
 
 
 def forward_block(row: dict, data: Data, costs: dict, market: dict, session: date) -> tuple[dict, list[dict]]:
