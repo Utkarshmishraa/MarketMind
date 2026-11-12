@@ -156,7 +156,7 @@ def rows() -> dict:
 
 def test_all_22_rows_stay_live_and_every_one_states_a_weight():
     loaded = my.load(REAL)
-    assert loaded.problems == () and len(loaded.live()) == 24   # owner 12 Nov: dema-10-20-60-breakout off live (research); T-3236: the two ORB reversal sides
+    assert loaded.problems == () and len(loaded.live()) == 22   # owner 12 Nov: dema-10-20-60-breakout off live (research)
     for s in loaded.live():
         assert s.weight, s.id
         assert f"{my.WEIGHT_LINE}{s.weight}" in my.alert_lines(my.detail_of(s, loaded.line))

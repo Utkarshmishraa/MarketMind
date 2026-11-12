@@ -210,34 +210,6 @@ rules:
     warmup_sessions: 150
     params: {my_strategy: strong-running-trend}
     status: NOT CERTIFIED
-  - name: MY_NIFTY_ORB_REVERSAL_60_CALLS
-    title: "My strategy (live): NIFTY opening-range reversal, 60 min, calls"
-    ticket: T-3244
-    source: "core/config/my_strategies.yaml id nifty-orb-reversal-60-calls (T-3236: the library's ORB_GROWW_NIFTY REVERSAL|60 small edge, live); entry: the live pass ideas.ideas.my_strategies.scan"
-    preregistration: null
-    detector: backtest.tools.my_strategy_rules:research_rule
-    universe: [NIFTY]
-    timeframe: 5minute
-    sides: long
-    costs: futures
-    registered: 2026-11-12
-    warmup_sessions: 150
-    params: {my_strategy: nifty-orb-reversal-60-calls}
-    status: NOT CERTIFIED
-  - name: MY_NIFTY_ORB_REVERSAL_60_PUTS
-    title: "My strategy (live): NIFTY opening-range reversal, 60 min, puts"
-    ticket: T-3244
-    source: "core/config/my_strategies.yaml id nifty-orb-reversal-60-puts (T-3236: the library's ORB_GROWW_NIFTY REVERSAL|60 small edge, live); entry: the live pass ideas.ideas.my_strategies.scan"
-    preregistration: null
-    detector: backtest.tools.my_strategy_rules:research_rule
-    universe: [NIFTY]
-    timeframe: 5minute
-    sides: short
-    costs: futures
-    registered: 2026-11-12
-    warmup_sessions: 150
-    params: {my_strategy: nifty-orb-reversal-60-puts}
-    status: NOT CERTIFIED
   - name: MY_NIFTY_TREND_CALLS_2_SESSIONS
     title: "My strategy (live): NIFTY calls, day and week trend up, monthly for 2 sessions"
     ticket: T-3244

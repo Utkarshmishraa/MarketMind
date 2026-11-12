@@ -52,11 +52,6 @@ outcomes.
 
 T-3165 (owner, 7 Nov 2026), additive: ``extras.day_week_trend``, the closed day's and the closed week's trend both on the idea's side
 (``closed_day_week_trend``); ``ema.mode`` "off": no intraday average at all, the candle's close is only the moment the day's decision is taken.
-
-T-3236 (owner 8 Nov 2026: small edges go live, labelled), additive: ``extras.orb_reversal``, the opening-range reversal of the research library
-(ORB_GROWW_NIFTY REVERSAL, the study's own ``opening_range`` and ``reversal_entry``): the range is the session's first ``range_minutes`` from its
-open (shared.session.fetch_start, the candle anchor), on the signal's candles; it passes on the one candle whose close is the reversal entry on the
-idea's side, and names the side first broken as its stop (``stop_level``). A range not fully held is no data, never a pass.
 """
 from __future__ import annotations
 
@@ -133,8 +128,6 @@ DEFAULT_CONFIG: dict = {
         "who": {"enabled": False, "kind": "stock"},
         # T-3165: the owner's index rule: the closed day's and the closed week's trend both on the idea's side
         "day_week_trend": {"enabled": False, "average": "EMA", "fast": 9, "slow": 20},
-        # T-3236: the opening-range reversal (Groww's ORB REVERSAL, backtest.tools.groww_orb_replication): the research library's one SMALL EDGE line
-        "orb_reversal": {"enabled": False, "range_minutes": 60},
     },
 }
 
@@ -154,7 +147,6 @@ RANGES: dict[str, tuple[type, float, float]] = {
     "extras.time_window.to_minutes_after_open": (int, 0, 400),
     "extras.higher_timeframe.minutes": (int, 30, 240), "extras.higher_timeframe.ema": (int, 2, 200),
     "extras.day_week_trend.fast": (int, 2, 200), "extras.day_week_trend.slow": (int, 2, 200),
-    "extras.orb_reversal.range_minutes": (int, 5, 120),
     "extras.spread.max_pct": (float, 0, 100), "extras.premium.max_rupees_per_lot": (float, 1, 10_000_000),
     "extras.nifty_day.since_open_pct": (float, 0, 20), "extras.nifty_day.m60_against_max_pct": (float, 0, 20),
 }
@@ -632,32 +624,6 @@ def _day_week_condition(view: _Known, idea: IdeaFacts, cfg: dict) -> dict:
     return _condition("day_week_trend", PASS if ok else FAIL, trend, "" if ok else "the day and week trends do not both agree with this side")
 
 
-def _orb_reversal_condition(view: _Known, idea: IdeaFacts, tf: int, cfg: dict) -> dict:
-    """T-3236: the study's REVERSAL on the session's closed candles of ``tf``: passes only on the candle whose close is the entry, on the idea's
-    side. Value: the range, the side first broken and ``stop_level`` (that side's boundary, the study's stop)."""
-    from backtest.tools.groww_orb_replication import opening_range, reversal_entry
-    minutes = cfg["range_minutes"]
-    if minutes % tf:
-        return _condition("orb_reversal", NO_DATA, None, f"a {minutes}-minute range is not a whole number of {tf}-minute candles")
-    day = idea.at.astimezone(shared.session.IST).date()
-    opened = shared.session.fetch_start(day)
-    end = opened + timedelta(minutes=minutes)
-    today = [b for b in view.candles(tf) if b.session == day]
-    rng = [b for b in today if b.ts < end]
-    if len(rng) != minutes // tf or rng[0].ts != opened:
-        return _condition("orb_reversal", NO_DATA, None, f"the first {minutes} minutes of the session are not all held")
-    hi, lo = opening_range(rng)
-    after = [b for b in today if b.ts >= end]
-    found = reversal_entry([b.close for b in after], hi, lo) if after else None
-    side = {"LONG": 1, "SHORT": -1}
-    ok = found is not None and found[0] == len(after) - 1 and side[found[1]] == idea.direction
-    value = {"range_high": round(hi, 2), "range_low": round(lo, 2), "first_break": None if found is None else found[2].lower(),
-             **({"stop_level": round(hi if idea.direction < 0 else lo, 2)} if ok else {})}
-    why = ("" if ok else "no reversal yet" if found is None else "the reversal was an earlier candle" if found[0] != len(after) - 1
-           else "a reversal the other way")
-    return _condition("orb_reversal", PASS if ok else FAIL, value, why)
-
-
 def _extra_conditions(view: _Known, idea: IdeaFacts, tf: int, extras: dict, nifty_bars, memo: dict) -> list[dict]:
     out: list[dict] = []
     rows = view.candles(tf)
@@ -724,8 +690,6 @@ def _extra_conditions(view: _Known, idea: IdeaFacts, tf: int, extras: dict, nift
         out.append(_nifty_condition(idea, nifty_bars, memo, extras["nifty_day"]))
     if extras["day_week_trend"]["enabled"]:
         out.append(_day_week_condition(view, idea, extras["day_week_trend"]))
-    if extras["orb_reversal"]["enabled"]:
-        out.append(_orb_reversal_condition(view, idea, tf, extras["orb_reversal"]))
     if extras["days_to_expiry"]["enabled"]:
         out.append(_expiry_condition(idea, extras["days_to_expiry"]))
     if extras["gap"]["enabled"]:
