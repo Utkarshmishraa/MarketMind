@@ -11,7 +11,7 @@
 | ai | `040faae6` | 12 Nov 07:47 IST | deploy/gate of 040faae6, check passed |
 | broker | `040faae6` | 12 Nov 07:47 IST | deploy/gate of 040faae6, check passed |
 | collector | `a7ac8545` | 12 Nov 04:06 IST | deploy collector a7ac8545, check passed |
-| ideas | `040faae6` | 12 Nov 07:47 IST | deploy/gate of 040faae6, check passed |
+| ideas | `da82aedf` | 12 Nov 10:18 IST | hotfix of da82aedf, check passed |
 | jobs | `040faae6` | 12 Nov 07:47 IST | deploy/gate of 040faae6, check passed |
 | market-data | `040faae6` | 12 Nov 07:47 IST | deploy/gate of 040faae6, check passed |
 | trades | `040faae6` | 12 Nov 07:47 IST | deploy/gate of 040faae6, check passed |
@@ -19,11 +19,11 @@
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 12 Nov 10:18 IST · `da82aedf` · hotfix: ideas, check passed · T-3331
 - 12 Nov 09:40 IST · `f0913ee1` · hotfix: web, check passed · T-3069, T-3179, T-3329
 - 12 Nov 09:32 IST · `c822bdd4` · hotfix: web, check passed · T-3326
 - 12 Nov 09:20 IST · `93a286f1` · hotfix: web, check passed · web at 93a286f1; no ticket names this commit
 - 12 Nov 07:51 IST · `df7470cd` · hotfix: web, check passed · T-3152, T-3325
-- 12 Nov 07:47 IST · `040faae6` · deployed, check passed · T-3031, T-3306
 <!-- status:live:end -->
 
 **Open P0/P1 tickets** (57):
