@@ -362,6 +362,7 @@ services:
     environment:
       <<: *python-environment
       MARKETMIND_SERVICE_TOKEN_FILE: /run/marketmind/service-token   # T-1190: writes need it; ai does not get it
+      MARKETMIND_TELEMETRY_TOKEN_FILE: /run/marketmind-telemetry/telemetry-token   # T-3415: ai's rows, the intake only
       # T-1420: 16 worker threads each kept their own glibc arena, so memory a read freed was never given back; 2 arenas
       # measured 180 -> 155 MiB resident offline
       MALLOC_ARENA_MAX: "2"
@@ -429,6 +430,13 @@ services:
       - type: bind
         source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/secrets
         target: /run/marketmind
+        read_only: true
+        bind:
+          create_host_path: true
+      # T-3415: the telemetry token (ai's rows on the events intake), read-only
+      - type: bind
+        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/telemetry
+        target: /run/marketmind-telemetry
         read_only: true
         bind:
           create_host_path: true
@@ -831,6 +839,9 @@ services:
     image: marketmind/ai:${MARKETMIND_IMAGE_TAG:-prod}
     build:
       context: ${MARKETMIND_DOCKER_CONTEXT:?Run Run-Docker.ps1 first}/ai
+      # T-3415: core's shared.observability (the one log transport) and its logging settings, nothing else of core
+      additional_contexts:
+        core: ${MARKETMIND_DOCKER_CONTEXT:?Run Run-Docker.ps1 first}/core
       dockerfile_inline: |
         FROM python:3.11-slim
         ENV PIP_DISABLE_PIP_VERSION_CHECK=1 PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
@@ -850,6 +861,12 @@ services:
         RUN --mount=type=cache,target=/root/.cache/pip python -m pip install --root-user-action=ignore --no-deps --no-build-isolation /opt/aiad \
             && groupadd --gid 10001 aiad && useradd --no-log-init --uid 10001 --gid 10001 --create-home aiad \
             && mkdir -p /var/lib/aiad && chown 10001:10001 /var/lib/aiad
+        # T-3415: the ai service's logs reach the central store through shared.observability (aiad.central_logs)
+        COPY --from=core shared/__init__.py /opt/aiad-shared/shared/__init__.py
+        COPY --from=core shared/observability /opt/aiad-shared/shared/observability
+        COPY --from=core config/logging.yaml /opt/aiad-shared/config/logging.yaml
+        RUN rm -rf /opt/aiad-shared/shared/observability/tests
+        ENV PYTHONPATH=/opt/aiad-shared
         USER 10001:10001
         CMD ["ai-router", "serve", "--port", "8766"]
     user: "10001:10001"
@@ -879,6 +896,11 @@ services:
       AIAD_BIND_HOST: 0.0.0.0
       AIAD_SERVICE_HOST: ai
       AIAD_MIA_URL: http://ideas:8001   # T-1881: without it the evidence intake asked 127.0.0.1 (the ai container itself)
+      # T-3415: the central log store (ideas' events intake) and the telemetry token, which opens that intake only and
+      # only for the AI service's own rows (ai holds no service token)
+      MARKET_TELEMETRY_URL: http://ideas:8001/api/ideas/operations/events
+      MARKETMIND_TELEMETRY_TOKEN_FILE: /run/marketmind-telemetry/telemetry-token
+      MIA_LOG_FORMAT: text
       AIAD_MARKET_DATA_URL: http://market-data:8004   # T-2775: the news tagger's stock names from the Kite instrument list
       AIAD_OLLAMA_URL: http://host.docker.internal:11434
       AIAD_OLLAMA_DOCKER_HOST: "1"
@@ -891,6 +913,13 @@ services:
         target: /var/lib/aiad
         volume:
           nocopy: true
+      # T-3415: the telemetry token only (its own folder; never the secrets folder with the service token), read-only
+      - type: bind
+        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/telemetry
+        target: /run/marketmind-telemetry
+        read_only: true
+        bind:
+          create_host_path: true
     healthcheck:
       test: [CMD, python, -c, "import socket; socket.create_connection(('127.0.0.1', 8766), 3).close()"]
       interval: 30s

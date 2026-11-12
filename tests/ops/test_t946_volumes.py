@@ -109,7 +109,7 @@ def test_secrets_are_never_volumes_or_copied():
         if mount["target"] in ("/run/marketmind", "/run/aiad", "/var/lib/mia/insight-session"):
             assert mount["type"] == "bind", mount
     tool = _tool()
-    for name in (".env.local", "session.env", "client-token", "session_token", "service-token", ".kite-env-x.tmp", "a.pem"):
+    for name in (".env.local", "session.env", "client-token", "session_token", "service-token", "telemetry-token", ".kite-env-x.tmp", "a.pem"):
         assert tool.is_secret(name), name
 
 

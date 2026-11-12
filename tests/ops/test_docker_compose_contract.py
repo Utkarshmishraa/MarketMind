@@ -252,7 +252,9 @@ def test_the_write_services_install_the_guard():
 def test_runner_creates_the_token_once_and_never_shows_it():
     ps1 = DOCKER_RUNNER.read_text(encoding="utf-8")
     assert "'secrets'" in ps1 and r"secrets\service-token" in ps1 and "RandomNumberGenerator" in ps1
-    assert "if (-not (Test-Path -LiteralPath $serviceTokenFile)" in ps1
+    # T-3415: one helper creates each token once (never replaces an existing one); the telemetry token beside it
+    assert "New-MmTokenFile -Path $serviceTokenFile" in ps1 and r"telemetry\telemetry-token" in ps1
+    assert "if ((Test-Path -LiteralPath $Path) -and (Get-Item -LiteralPath $Path).Length -gt 0) { return }" in ps1
     assert "(not shown)" in ps1
     assert not re.search(r"(Write-Host|echo)[^\r\n]*\$tokenText", ps1)
 

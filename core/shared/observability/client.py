@@ -18,7 +18,7 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 from shared.observability.redact import redact_text
-from shared.observability.service_token import service_headers   # T-1190
+from shared.observability.service_token import telemetry_headers   # T-1190; T-3415: or the telemetry token
 from shared.observability.step_timing import parse_server_timing   # T-1928
 from shared.observability.settings import get as get_setting
 
@@ -103,7 +103,7 @@ class TelemetryClient:
                     self.sink(pending)
                 else:
                     body = json.dumps(pending, allow_nan=False).encode()
-                    headers = {'Content-Type': 'application/json', **service_headers()}   # T-1190: the collector is a write route
+                    headers = {'Content-Type': 'application/json', **telemetry_headers()}   # T-1190: the collector is a write route
                     with urlopen(Request(self.url, body, headers), timeout=2) as response:
                         response.read(512)
                 pending, attempts = None, 0

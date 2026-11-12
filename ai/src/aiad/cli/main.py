@@ -614,6 +614,11 @@ def serve(port: int = 8766) -> None:
     except OSError:
         pass
     typer.echo(f"API on http://{bind_host}:{port}  (session token written to {token_file})")
+    from aiad import central_logs
+
+    # T-3415: warnings and errors (and named events) reach the central log store; the console keeps every line
+    if central_logs.configure() is not None:
+        typer.echo("Logs: sent to MarketMind's central log store as AI.")
     from aiad.news import job as news_job
 
     # T-1159 / T-1257: the AI service is the one news writer
