@@ -84,8 +84,18 @@ describe('T-3419 Trades honours the choice', () => {
     expect(viewScope({choices: [], served: []})).toBe('book');                        // one account: as before
     const ids = scope => extraKpis({scope}).map(t => t.id);
     expect(ids('book')).toEqual(['wonlost', 'givenback', 'broken', 'room']);
-    expect(ids('other')).toEqual(['wonlost', 'broken']);
+    expect(ids('other')).toEqual(['wonlost', 'givenback', 'broken']);   // T-3432: its own best and close
     expect(ids('both')).toEqual(['broken']);
+  });
+  it('T-3432: Given back is each account\'s own best against its own figure now; Both = one tile per account', () => {
+    const notes = {state: 'ok', accounts: [{account: CHOICES[0], state: 'ok', given_back: 45002, best: 75002},
+      {account: CHOICES[1], state: 'ok', given_back: 83207, best: 2500}]};
+    const tiles = extraKpis({scope: 'both', notes}).filter(t => t.id.startsWith('givenback'));
+    expect(tiles.map(t => [t.id, t.label])).toEqual([['givenback-a', 'Given back · Account A'], ['givenback-b', 'Given back · Account B (main)']]);
+    expect(tiles[1].value).not.toBe(tiles[0].value);                                        // never one account's best for the other
+    expect(tiles[1].change).toContain('2,500');                                              // B's own best, not A's 75,002
+    const one = extraKpis({scope: 'other', notes: {state: 'ok', given_back: 45002, best: 75002}}).find(t => t.id === 'givenback');
+    expect(one.change).toContain('75,002');
   });
   it('under Both each trade card names its account; Results shows each account\'s own row', () => {
     const row = {id: 'o1', name: 'NIFTY 24500 CE', account: CHOICES[0], now: {}, chips: []};

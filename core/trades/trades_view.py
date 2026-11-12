@@ -247,7 +247,7 @@ def scoped(parts: dict, ids: tuple[str, ...]) -> dict:
     for name in ("open", "closed"):
         if name in out:
             out[name] = _rows(out[name], ids)
-    for name in ("totals", "results"):
+    for name in ("totals", "results", "notes"):   # T-3432: each account's own day notes (best, given back, lines)
         if name in out:
             out[name] = _pick(out[name], ids)
     return out

@@ -16,6 +16,12 @@ export function RedChips({counts, filter, onFilter}) {
 
 export function DayNotes({notes, now}) {
   if (!notes || notes.state !== 'ok') return null;
+  // T-3432: under Both each Kite account's own lines, named (its own best, its own legs), one after the other
+  if (Array.isArray(notes.accounts)) {
+    return <>{notes.accounts.map(block => <div key={block.account?.id} data-account={block.account?.letter || block.account?.id}>
+      <DayNotes notes={{state: 'ok', ...block, advisories: (block.advisories || []).map(l => `${block.account?.label || ''}: ${l}`)}} now={now} />
+    </div>)}</>;
+  }
   const after = afterExitWords(notes.after_exit, now);
   const lines = [...(notes.advisories || []), ...(notes.entries ? [notes.entries] : [])];
   if (!lines.length && !after) return null;

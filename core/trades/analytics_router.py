@@ -56,8 +56,13 @@ def compute(tracker: PersonalTracker, period: str, basis: str = "net", now: date
                                    idea_matches=matches, bands=bands, losing_lookback_days=lookback,
                                    booked=None if stored_fills is None else booked_days.booked_days(tracker, stored_fills, account),
                                    open_day=open_day)
-    # T-993: the per-session best, close and given back (keep_gains.gave_back_sessions, served with the day block)
-    body["gave_back"] = (open_day or {}).get("gave_back_sessions") if isinstance(open_day, dict) else None
+    # T-993: the per-session best, close and given back; T-3432: this account's own (never the book's best against
+    # another account's close)
+    try:
+        body["gave_back"] = tracker.gave_back_record(account, now)
+    except Exception:  # noqa: BLE001 - the card says it is not readable; the rest of the report is served
+        _log.warning("analytics_gave_back_unavailable", exc_info=True)
+        body["gave_back"] = None
     body["account"] = account_meta(account)   # T-3419: id, letter, label and role
     return body
 

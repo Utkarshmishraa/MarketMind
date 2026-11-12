@@ -21,6 +21,7 @@ import yaml
 
 from config_cache import load_yaml
 
+from shared.contracts import kite_session
 from shared.contracts.money import rupees
 from shared.contracts.numeric import finite_number as _num
 
@@ -71,7 +72,9 @@ def _day(positions: dict | None, now: datetime, source_reason: str | None) -> di
     if not isinstance(positions, dict) or not isinstance(positions.get("items"), list):
         return {"reason": source_reason or "your tracked trades could not be read"}
     today = now.astimezone(IST).date()
-    items = [i for i in positions["items"] if isinstance(i, dict)]
+    # T-3432: the main book's legs only, as the day block beside them (a tracked account's closes never join its streak)
+    book = kite_session.book_account().id
+    items = [i for i in positions["items"] if isinstance(i, dict) and kite_session.item_account(i) == book]
     closes, bad = [], []
     for i in (i for i in items if i.get("status") == "CLOSED"):
         at, realised = _at(i.get("closed_at")), _num(i.get("realised"))

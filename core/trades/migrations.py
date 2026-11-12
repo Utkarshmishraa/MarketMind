@@ -7,6 +7,7 @@ applies each one in its own transaction and refuses a database newer than this c
 from __future__ import annotations
 
 from shared.observability.sqlite_migrations import Migration
+from trades.keep_gains import migrate_day_by_account
 from trades.trade_advice import migrate_payload_advice
 
 MIGRATIONS = (
@@ -112,4 +113,9 @@ MIGRATIONS = (
         "at TEXT NOT NULL, lot INTEGER, price REAL, trigger_price REAL, payload TEXT NOT NULL)",
         "CREATE INDEX IF NOT EXISTS idx_gtt_shadow_position ON gtt_shadow_events(position_id, seq)",
     )),
+    # T-3432 (live 12 Nov 2026, two Kite accounts: History's best of one account against the close of the other): the
+    # day's best point and the kept day net keyed by (account, session). One-account rows belong to 'primary'; a
+    # two-account session's kept day net is split into each account's own figure and its mixed best row is dropped
+    # (trades.keep_gains.migrate_day_by_account says why). Rebuilds two small tables under the runner's backup.
+    Migration(13, "the day's best and kept day net per Kite account (T-3432)", apply=migrate_day_by_account),
 )
