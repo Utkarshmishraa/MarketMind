@@ -53,12 +53,6 @@ MAX_PER_CALL = 200                  # the engine's per-request limit
 # T-3195: stocks new on the morning scan held on leases at once, out of the engine's leases.max_contracts (400). The evening
 # list holds what the scan held the night before, so this is the day's changes, a few names. UNCALIBRATED, a load control.
 STOCK_LEASE_MAX = 100
-# T-2892 (live 12 Nov: 88 of 90 option history reads in session were contracts no lease held): a contract read by a
-# reader outside the fast pass's targets (the signal router's premium, the option lane's open-alert cap, an idea's bar
-# view, the watch chart) is leased on its read (tier P, lowest: a position's D or an idea's C lease evicts it), renewed by
-# its next read at most every READ_RENEW_S, at most READ_LEASE_MAX at once. UNCALIBRATED, load controls.
-READ_LEASE_MAX = 60
-READ_RENEW_S = 60.0
 STOCK_SETTLED = ("UNIVERSE", "BAD_SYMBOL")   # the engine's refusals a retry cannot change today (UNIVERSE: already streamed)
 OPTION_EXCHANGES = ("NFO", "BFO")
 WAITING = ("PENDING", "APPROACHING", "WATCH")
@@ -279,20 +273,23 @@ class StreamLeases:
                        ",".join(sorted(set(out["refused"].values()))))
         return out
 
-    async def lease_read(self, client, token: int, symbol: str) -> bool:
-        """T-2892: lease (tier P, LEASE_TTL_S) an option contract a reader is about to read when no D / C renewal or pick
-        holds it, so its next reads come from the stream instead of Kite history. One POST per contract per READ_RENEW_S,
-        at most READ_LEASE_MAX held at once. True when the engine accepted it just now (the reader asks the engine again
-        at once). Never raises; a contract not leased keeps reading history (labelled history_fallback)."""
+    async def lease_read(self, client, token: int, symbol: str, max_leases: int) -> bool:
+        """T-2892 (live 12 Nov: 88 of 90 option history reads in session were contracts no lease held): lease (tier P, the
+        lowest, so a position's D or an idea's C lease evicts it; LEASE_TTL_S) an option contract a reader outside the
+        pass's targets is about to read (the signal router's premium, the option lane's open-alert cap, an idea's bar view,
+        the watch chart) when no D / C renewal or pick holds it, so its next reads come from the stream instead of Kite
+        history. Renewed by its reads at most every PICK_RENEW_S; at most ``max_leases`` (the pick max,
+        ideas.option_bars_pick_lease_max) held at once. True when the engine accepted it just now (the reader asks the
+        engine again at once). Never raises; a contract not leased keeps reading history (labelled history_fallback)."""
         now = self._clock()
         self._read = {t: at for t, at in self._read.items() if now - at < LEASE_TTL_S}
         symbol = str(symbol or "").upper()
         if client is None or token in self._held or token in self._picked or not _SYMBOL.match(symbol):
             return False
         at = self._read.get(token)
-        if at is not None and now - at < READ_RENEW_S:
+        if at is not None and now - at < PICK_RENEW_S:
             return False
-        if at is None and len(self._read) >= READ_LEASE_MAX:
+        if at is None and len(self._read) >= max(0, int(max_leases)):
             self.counters["read_over_max"] += 1
             return False
         self._read[token] = now                  # held before the POST: concurrent reads of it do not post again

@@ -15,6 +15,7 @@ UTC = timezone.utc
 T0 = datetime(2026, 11, 12, 4, 0, tzinfo=UTC)          # 09:30 IST
 MIN = timedelta(minutes=1)
 TOKEN, SYMBOL = 11, "NIFTY26NOV24500CE"
+MAX = 5                                                 # the pick max (option_bars_pick_lease_max)
 
 
 def run(coro):
@@ -99,28 +100,28 @@ def test_kite_history_mode_takes_no_lease():
 def test_a_read_lease_is_tier_p_posted_once_per_renewal_and_never_for_a_contract_a_pass_holds():
     clock = [1000.0]
     leases, client = StreamLeases(base="http://e", clock=lambda: clock[0]), Client()
-    assert run(leases.lease_read(client, TOKEN, SYMBOL)) is True
+    assert run(leases.lease_read(client, TOKEN, SYMBOL, MAX)) is True
     assert client.posts == [{"contracts": [{"token": TOKEN, "symbol": SYMBOL}], "tier": "P",
                              "ttl_s": stream_leases.LEASE_TTL_S}]
     clock[0] += 5
-    assert run(leases.lease_read(client, TOKEN, SYMBOL)) is False and len(client.posts) == 1   # renewed later
-    clock[0] += stream_leases.READ_RENEW_S
-    run(leases.lease_read(client, TOKEN, SYMBOL))
+    assert run(leases.lease_read(client, TOKEN, SYMBOL, MAX)) is False and len(client.posts) == 1   # renewed later
+    clock[0] += stream_leases.PICK_RENEW_S
+    run(leases.lease_read(client, TOKEN, SYMBOL, MAX))
     assert len(client.posts) == 2                          # a chart polled each minute keeps its lease
     run(leases.renew(client, {"D": {12: "NIFTY26NOV24600CE"}, "C": {}}))
     posts = len(client.posts)
-    assert run(leases.lease_read(client, 12, "NIFTY26NOV24600CE")) is False and len(client.posts) == posts
+    assert run(leases.lease_read(client, 12, "NIFTY26NOV24600CE", MAX)) is False and len(client.posts) == posts
     assert leases.counters["read_leased"] == 2
 
 
 def test_read_leases_stay_within_their_max_and_a_refusal_is_not_counted_leased():
     clock = [1000.0]
     leases, client = StreamLeases(base="http://e", clock=lambda: clock[0]), Client(refused={99: "CAP"})
-    for t in range(100, 100 + stream_leases.READ_LEASE_MAX + 3):
-        run(leases.lease_read(client, t, f"NIFTY26NOV{t}CE"))
-    assert len(client.posts) == stream_leases.READ_LEASE_MAX and leases.counters["read_over_max"] == 3
+    for t in range(100, 100 + MAX + 3):
+        run(leases.lease_read(client, t, f"NIFTY26NOV{t}CE", MAX))
+    assert len(client.posts) == MAX and leases.counters["read_over_max"] == 3
     clock[0] += stream_leases.LEASE_TTL_S                  # the old read leases ran out: room again
-    assert run(leases.lease_read(client, 99, "NIFTY26NOV99CE")) is False
+    assert run(leases.lease_read(client, 99, "NIFTY26NOV99CE", MAX)) is False
     assert leases.counters["read_refused"] == 1
 
 
@@ -133,11 +134,11 @@ def test_the_signal_router_premium_read_leases_its_contract_before_reading(monke
     service.engine_bars._unknown[TOKEN] = 300.0
     service.manager = type("M", (), {"client": client})()
     service.option_bars, service._option_tokens, service.token_names = bar_source.STREAM, {TOKEN}, {TOKEN: SYMBOL}
-    service._read_leases_on = True
+    service._read_lease_max = MAX
     bars = run(service._history(TOKEN, "1m", T0, T0 + 9 * MIN))
     assert [p["contracts"] for p in client.posts] == [[{"token": TOKEN, "symbol": SYMBOL}]]
     assert history.calls == [] and len(bars) == 10
-    service._read_leases_on = False                         # ideas.option_bars_lease off: no lease, history as before
+    service._read_lease_max = 0                            # lease or pick-lease switch off: no lease, history as before
     service.stream_leases = StreamLeases(base="http://e")
     service.engine_bars._unknown[TOKEN] = 300.0
     run(service._history(TOKEN, "1m", T0, T0 + 9 * MIN))
