@@ -185,6 +185,16 @@ export async function getKiteHoldingsResult(portfolioId = 'utkarsh') {
 
 // T-2959: the holdings' expected change at the GIFT NIFTY implied open (the Tracker's trades.at_open, RESEARCH). A failed
 // read is null (the Holdings page then shows no line): the estimate is information only and never blocks the page.
+// T-3427: the holding review per account (ideas' after-close answer: action, stop, targets, horizon, odds; RESEARCH,
+// not advice). Owner only at the front door. Never throws: null when it could not be read.
+export async function getHoldingsReview() {
+  try {
+    const response = await tracedFetch('/api/ideas/personal/holdings-review', { cache: 'no-store' });
+    const body = response.ok ? await response.json().catch(() => null) : null;
+    return body && typeof body === 'object' ? body : null;
+  } catch { return null; }
+}
+
 export async function getHoldingsAtOpen() {
   try {
     const response = await tracedFetch('/api/trades/personal/holdings/at-open', { cache: 'no-store' });

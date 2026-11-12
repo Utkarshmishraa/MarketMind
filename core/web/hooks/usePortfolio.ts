@@ -1,7 +1,7 @@
 'use client';
 
 import {useQuery} from '@tanstack/react-query';
-import {getHoldingsAtOpen, getKiteConnection, getKiteHoldingsResult} from '@/lib/api-client';
+import {getHoldingsAtOpen, getHoldingsReview, getKiteConnection, getKiteHoldingsResult} from '@/lib/api-client';
 import {fetchConfigContext} from '@/lib/config-context';
 import {POLL_DEFAULTS, QUERY_KEYS} from './query-core';
 
@@ -32,6 +32,14 @@ export function usePortfolio() {
     refetchInterval: 5 * IDLE_POLL_MS,
     ...POLL_DEFAULTS,
   });
+  // T-3427: the holding review is computed once after the close: read, then every 10 minutes
+  const review = useQuery({
+    queryKey: QUERY_KEYS.portfolioHoldingsReview,
+    queryFn: () => getHoldingsReview(),
+    staleTime: 10 * IDLE_POLL_MS,
+    refetchInterval: 10 * IDLE_POLL_MS,
+    ...POLL_DEFAULTS,
+  });
   const session = useQuery({
     queryKey: QUERY_KEYS.configContext,   // the shell's config/context read: one request for both (T-1208)
     queryFn: () => fetchConfigContext(),
@@ -39,5 +47,5 @@ export function usePortfolio() {
     ...POLL_DEFAULTS,
   });
 
-  return {kiteConnection, kiteHoldings, atOpen, session};
+  return {kiteConnection, kiteHoldings, atOpen, review, session};
 }
