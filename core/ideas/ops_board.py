@@ -237,13 +237,20 @@ def restart_events(conn: sqlite3.Connection, since: datetime, until: datetime | 
     per report that shows a restart: ``at`` (that report), ``previous_at`` (the report before it: the process started
     in between), ``services`` (the probe names that restarted) and ``stack`` (True when its event, the reports less
     than STACK_RESTART_WINDOW_S apart, restarted two or more services: a deploy / Docker restart). The one restart
-    rule, shared by restart_history and the daily reliability numbers (T-2443)."""
+    rule, shared by restart_history and the daily reliability numbers (T-2443).
+
+    T-3337 (12 Nov, web hotfixes 09:21 / 09:32 / 09:40 IST): the web (CLIENT) serves no /api/runtime, so it never had a
+    pid and its restarts opened no start window: browser reads during a web hotfix were judged over budget / 5xx. A
+    service without a pid restarted when the build it reports (``build``, the probe's read of its build stamp) changed,
+    or when it answers again after refusing connections (``ConnectError``: the container was being recreated; a timeout
+    is a slow service, never a restart). Its ``previous_at`` is the last report that saw the old process answer."""
     sql = "SELECT captured_at, payload FROM operational_reports WHERE captured_at >= ?"
     args: tuple = (_iso(since),)
     if until is not None:
         sql, args = sql + " AND captured_at < ?", (*args, _iso(until))
     rows = conn.execute(sql + " ORDER BY captured_at", args).fetchall()
     last: dict[str, Any] = {}
+    stamped: dict[str, dict[str, Any]] = {}   # pid-less services: build, last answering report, refused since then
     names: set[str] = set()
     seen: list[dict[str, Any]] = []   # per report: when, the report before, and the services whose restart it shows
     previous_at: datetime | None = None
@@ -254,10 +261,19 @@ def restart_events(conn: sqlite3.Connection, since: datetime, until: datetime | 
             continue
         at = _parse_iso(row[0])
         restarted: set[str] = set()
+        started_after: list[datetime] = []
         for item in report.get("services") or []:
             runtime = item.get("runtime") or {}
             pid, cpu = runtime.get("pid"), runtime.get("cpu_seconds")
             name = item.get("service")
+            if name is not None and pid is None and ("build" in item or name in stamped):
+                seen_at = _stamped_restart(stamped.setdefault(name, {}), item, at)
+                names.add(name)
+                if seen_at is not False:
+                    restarted.add(name)
+                    if seen_at is not None:
+                        started_after.append(seen_at)
+                continue
             if pid is None or name is None:
                 continue
             if name in last:
@@ -268,7 +284,8 @@ def restart_events(conn: sqlite3.Connection, since: datetime, until: datetime | 
             last[name] = (pid, cpu)
             names.add(name)
         if restarted:
-            seen.append({"at": at, "previous_at": previous_at, "services": restarted})
+            before = min([previous_at, *started_after]) if previous_at else previous_at
+            seen.append({"at": at, "previous_at": before, "services": restarted})
         previous_at = at
     groups: list[list[dict[str, Any]]] = []
     last_at: datetime | None = None
@@ -284,6 +301,21 @@ def restart_events(conn: sqlite3.Connection, since: datetime, until: datetime | 
         for event in group:
             event["stack"] = stack
     return names, seen
+
+
+def _stamped_restart(state: dict[str, Any], item: dict[str, Any], at: datetime | None) -> datetime | None | bool:
+    """T-3337, one probe report of a service without a pid (restart_events): False when it shows no restart; otherwise
+    the last report that saw the old process answer (None when unknown). ``state`` carries build / up_at / refused."""
+    if item.get("status") != "UP":
+        if item.get("error_type") == "ConnectError":
+            state["refused"] = True
+        return False
+    build, was_build, up_at = item.get("build"), state.get("build"), state.get("up_at")
+    restarted = state.pop("refused", False) or (build is not None and was_build is not None and build != was_build)
+    if build is not None:
+        state["build"] = build
+    state["up_at"] = at
+    return up_at if restarted else False
 
 
 def _parse_iso(value: Any) -> datetime | None:
