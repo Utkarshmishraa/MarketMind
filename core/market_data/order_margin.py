@@ -2,14 +2,14 @@
 Kite caller (market-data). Calculation only: no order is placed, modified or cancelled, and nothing on the account
 changes.
 
-Owner decision 31 Oct 2026 (T-2509): "ALLOW Kite's margin calculation in the read-only allowlist". The one approved Kite
-calculation (KITE_CALCULATION below, with its primary source): ``POST /margins/orders``, Kite Connect v3 "Margin
+Owner decision 31 Oct 2026 (T-2509): "ALLOW Kite's margin calculation in the read-only allowlist". The approved Kite
+calculation (market_data/kite_calculations.py CALCULATIONS, with its primary source): ``POST /margins/orders``, Kite Connect v3 "Margin
 calculation" (https://kite.trade/docs/connect/v3/margins/, retrieved 2026-10-31): "Calculates margins for each order
 considering the existing positions and open orders"; the body is a JSON list of order-shaped objects (exchange,
 tradingsymbol, transaction_type, variety, product, order_type, quantity, price, trigger_price); the answer per order
 carries span, exposure, option_premium, additional, ... and ``total``. It is POST only because Kite takes the list as a
-JSON body; it is a calculation like GET /user/margins, never an order. The guard tests/ops/test_t2498_no_order_path.py
-allows exactly this path in exactly this file and nothing else.
+JSON body; it is a calculation like GET /user/margins, never an order. T-3393: it is sent by the one calculation sender
+(kite_calculations.calculate), the only Kite POST the guard tests/ops/test_t2498_no_order_path.py allows.
 
 T-2518 (31 Oct 2026): moved from the broker service (its T-1520 gateway exception) to market-data, which owns every
 other Kite read (docs/architecture/owners.yaml kite_gateway). The call goes through market-data's Kite client
@@ -30,16 +30,11 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import JSONResponse
 
 from market_data.kite import IST, KiteError
+from market_data.kite_calculations import MARGIN_ORDERS, calculate
 from shared.contracts.kite_session import kite_login_headers
 
 log = logging.getLogger(__name__)
 
-# The ONE Kite write-method call MarketMind makes, and it is a calculation (owner 31 Oct 2026). Primary source:
-KITE_CALCULATION = {
-    "method": "POST", "path": "/margins/orders",
-    "source": {"url": "https://kite.trade/docs/connect/v3/margins/",
-               "title": "Margin calculation - Kite Connect 3 / API documentation", "retrieved": "2026-10-31"},
-    "decision": "owner 31 Oct 2026 (T-2509): allowed in the read-only allowlist; calculation only, no order"}
 ROUTE = "/api/kite/order-margin"
 SOURCE = "KITE_ORDER_MARGINS"
 FIELDS = ("total", "span", "exposure", "option_premium")
@@ -105,12 +100,8 @@ def normalise(data) -> dict:
 
 async def _calculate(kite, order: dict) -> dict:
     """One call of the approved calculation through market-data's Kite client (session, queue, shared limiter)."""
-    path = KITE_CALCULATION["path"]
-
-    async def send(client, url, headers):
-        return await client.post(url, json=[order], headers=headers)
     try:
-        data = kite._answer(*await kite._send(path, send=send))
+        data = await calculate(kite, MARGIN_ORDERS, [order])
     except KiteError as error:
         raise OrderMarginError(_CODES.get(error.status, UNAVAILABLE)) from None
     return normalise(data)
