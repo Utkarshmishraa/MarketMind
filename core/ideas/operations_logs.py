@@ -36,14 +36,15 @@ _ALIASES = {"WARN": "WARNING", "FATAL": "CRITICAL", "INCIDENT": "ERROR"}
 SERVICE_OF = {"SERVER": "broker", "ORCHESTRATOR": "ideas", "TRACKER": "trades", "INSIGHT_DATA": "market-data",
               "INSIGHT": "market-data", "BATCH_SCHEDULER": "jobs", "MARKET_EVENTS": "jobs", "INSIGHT_ARCHIVE": "jobs",
               "BACKTEST": "jobs", "SIGNAL_ENGINE": "collector", "CLIENT": "web",
-              "AI": "ai"}   # T-3415: the ai service's own logs (shared.observability, the telemetry token)
+              "AI": "ai",   # T-3415: the ai service's own logs (shared.observability, the telemetry token)
+              "WEB_SERVER": "web"}   # T-3416: the web server's own errors (instrumentation.js onRequestError)
 # The probe's names (operations.probe_targets) -> the compose service.
 PROBE_SERVICE = {"SERVER": "broker", "ORCHESTRATOR": "ideas", "TRACKER": "trades", "INSIGHT": "market-data",
                  "CLIENT": "web", "SIGNAL_ENGINE": "collector"}
 SERVICES = ("web", "broker", "ideas", "trades", "market-data", "jobs", "collector", "ai", "watchdog", "deploy")
 # What still writes only to its container's console (docker logs), said on the page instead of hidden.
 NOT_COLLECTED = (
-    {"service": "web", "why": "the web server's own console lines (not the browser's reports) stay in docker logs web"},
+    {"service": "web", "why": "the web server's plain console lines stay in docker logs web; its errors are here"},
     {"service": "jobs", "why": "a batch program's plain console output stays in docker logs jobs; its start, result "
                               "and failure are here"},
 )

@@ -32,7 +32,8 @@ _log = logging.getLogger('ideas.operations')
 # Long-running services plus the after-close batch processes (T-216: batch telemetry was rejected as an
 # unknown service, so a failed nightly job never reached the collector).
 SERVICES = frozenset({'SERVER', 'ORCHESTRATOR', 'TRACKER', 'CLIENT', 'INSIGHT', 'INSIGHT_DATA',
-                      'BATCH_SCHEDULER', 'MARKET_EVENTS', 'INSIGHT_ARCHIVE', 'BACKTEST', 'SIGNAL_ENGINE', 'AI'})
+                      'BATCH_SCHEDULER', 'MARKET_EVENTS', 'INSIGHT_ARCHIVE', 'BACKTEST', 'SIGNAL_ENGINE', 'AI',
+                      'WEB_SERVER'})   # T-3416: the Next.js server's own errors (core/web/instrumentation.js)
 # T-3415: a writer holding only the telemetry token (shared.observability.service_token TELEMETRY_ENV: the ai service)
 # may post rows of these services and no other, so it can never write as a MarketMind service
 TELEMETRY_ONLY_SERVICES = frozenset({'AI'})
