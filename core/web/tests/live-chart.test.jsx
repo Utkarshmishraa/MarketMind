@@ -524,7 +524,7 @@ describe('T-610 layout (user 9 Oct ~19:05): wider side panels, the chart directl
     const html = renderToStaticMarkup(<ChartsView {...viewProps(d, view)} />);
     expect(html).toMatch(/<nav class="ui-side [^"]*"[^>]*aria-label="Symbols"[^>]*data-side="rail"/);   // Part 9: the one left menu (SideNav)
     // T-3401 (owner 12 Nov 2026): the rail is the shared side menu pane that scrolls on its own (lib/ui-core/ui.css)
-    expect(html).toMatch(/<nav class="ui-side [^"]*ui-side-scroll[^"]*"[^>]*aria-label="Symbols"/);
+    expect(html).toMatch(/<nav class="ui-side [^"]* ui-side-scroll(?: [^"]*)?"[^>]*aria-label="Symbols"/);
     expect(html).toMatch(/<aside class="[^"]*side[^"]*"[^>]*aria-label="Context"[^>]*data-side="context"/);
     const css = readFileSync(path.resolve(here, '../components/chart/LiveChart.module.css'), 'utf8');
     // Part 9 (owner 4 Nov): the rail column is --side-col at every width (layout.json bp.*.side, the Desk list's width too)
