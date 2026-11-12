@@ -27,8 +27,6 @@ import shared.session
 from backtest import alert_filter as af
 from backtest import research_rules as rr
 from backtest.tools import my_strategy_rules as msr
-from ideas.ideas import my_strategies as my
-from ideas.ideas.series import IST
 from shared.contracts import indicators as ind
 
 LINE = "down_day"
@@ -48,7 +46,7 @@ MINUTES = CONFIG["timeframe_minutes"]
 
 def version_of(row: dict) -> str:
     """The one value read from a config file (the live file's ``warm_days``, the look-back of the series): a change is a new rule version."""
-    return f"warm_days={my.load().warm_days}"
+    return f"warm_days={msr.warm_days()}"
 
 
 def wants_symbol(row: dict, symbol: str) -> bool:
@@ -69,14 +67,14 @@ def holds(symbol: str, bars: list, nifty: list | None, at: datetime, memo: dict)
 
 def candle_closes(day: date) -> list[datetime]:
     """The day's 15-minute candle closes from the session's real open to the window's end (the window check itself is the gate)."""
-    opened = shared.session.fetch_start(day).astimezone(IST)
+    opened = shared.session.fetch_start(day).astimezone(shared.session.IST)
     last = CONFIG["extras"]["time_window"]["to_minutes_after_open"]
     return [opened + timedelta(minutes=m) for m in range(MINUTES, last + 1, MINUTES)]
 
 
 def _trade(symbol: str, bars: list, at: datetime, exits: list, day: date, memo: dict) -> dict | None:
     candles = af._Known(symbol, bars, at, memo).candles(MINUTES)
-    atr = ind.atr(*af._hlc(candles), my.ATR_PERIOD)[-1]
+    atr = ind.atr(*af._hlc(candles), msr.ATR_PERIOD)[-1]
     if atr is None or atr <= 0:
         return None
     hold = CONFIG["hold"]
@@ -94,7 +92,7 @@ def research_rule(inp: rr.RuleInput) -> list[dict]:
     if msr.root_of(inp.symbol) != SYMBOL or not inp.intraday or not inp.bar_minutes:
         return []
     sessions = sorted(inp.intraday)
-    warm = timedelta(days=my.load().warm_days)
+    warm = timedelta(days=msr.warm_days())
     exits = msr.exit_series(CONFIG["hold"]["horizon"], inp.intraday, msr._route_params(), inp.bar_minutes)
     history: dict = {}
     out = []

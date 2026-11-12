@@ -42,6 +42,7 @@ from shared.contracts.kite_names import index_root
 LINE = "signal"
 HISTORY_MINUTES = 15   # the live pass's earlier sessions: closed 15-minute candles (IdeasService, my_strategies.series_of)
 _PARAMS: dict = {}
+ATR_PERIOD = my.ATR_PERIOD   # the live pass's ATR length; T-3318's down-day rule places its stop with it
 
 
 def strategy_of(key: str, settings: my.Settings | None = None) -> tuple[my.Settings, my.Strategy]:
@@ -108,6 +109,11 @@ def exit_series(horizon: str, intraday: dict, params: dict, bar_minutes: int) ->
             bars = [b for b in bars if b.ts + timedelta(minutes=bar_minutes) <= end]
         out += bars
     return out
+
+
+def warm_days() -> int:
+    """The live file's look-back of closed 15-minute candles behind the day, calendar days (T-3318's down-day rule reads its series with it)."""
+    return my.load().warm_days
 
 
 def live_series(intraday: dict, sessions: list[date], i: int, warm: timedelta, history: dict) -> list:
