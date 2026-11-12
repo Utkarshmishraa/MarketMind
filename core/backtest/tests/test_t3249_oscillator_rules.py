@@ -1,4 +1,4 @@
-"""T-3249: oscillators and crossovers in the research rule library, per timeframe and market type (backtest/oscillators.py,
+"""T-3249: oscillators and crossovers in the research rule library, per timeframe and market type (shared.contracts.indicators,
 backtest/tools/oscillator_rules.py, the research_rules.yaml rows, backtest/research_rules.py market_type / market_cells).
 
 Fixed fixtures and a fixed session, no data root. Fails on the old code: there was no Stochastic, CCI or Williams %R, no oscillator detector,
@@ -16,7 +16,6 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from backtest import oscillators as osc
 from backtest import research_rules as rr
 from backtest.tools import oscillator_rules as orl
 from ideas.ideas.series import IST, Bar
@@ -30,16 +29,16 @@ CLOSES = [9.0, 11.0, 10.0, 12.0, 13.0]
 
 
 def test_williams_r_against_hand_worked_values():
-    got = osc.williams_r(HIGHS, LOWS, CLOSES, 3)
+    got = ind.williams_r(HIGHS, LOWS, CLOSES, 3)
     assert got[:2] == [None, None]
     assert got[2] == pytest.approx(-40.0)            # HH 12, LL 7, close 10: -100 x (12 - 10) / 5
     assert got[3] == pytest.approx(-100 * (13 - 12) / 6)
     assert got[4] == pytest.approx(-100 * (14 - 13) / 7)
-    assert osc.williams_r([5.0] * 4, [5.0] * 4, [5.0] * 4, 3) == [None] * 4   # a flat window has no %R, never a filler
+    assert ind.williams_r([5.0] * 4, [5.0] * 4, [5.0] * 4, 3) == [None] * 4   # a flat window has no %R, never a filler
 
 
 def test_slow_stochastic_against_hand_worked_values():
-    k, d = osc.stochastic(HIGHS, LOWS, CLOSES, 3, 2, 2)
+    k, d = ind.stochastic(HIGHS, LOWS, CLOSES, 3, 2, 2)
     # raw %K: i2 100 x (10 - 7) / 5 = 60; i3 100 x 5 / 6 = 83.33; i4 100 x 6 / 7 = 85.71; slow %K = SMA 2 of raw; %D = SMA 2 of slow %K
     assert k[:3] == [None] * 3 and d[:4] == [None] * 4
     assert k[3] == pytest.approx((60 + 500 / 6) / 2)
@@ -48,7 +47,7 @@ def test_slow_stochastic_against_hand_worked_values():
 
 
 def test_cci_against_hand_worked_values():
-    got = osc.cci(HIGHS, LOWS, CLOSES, 3)
+    got = ind.cci(HIGHS, LOWS, CLOSES, 3)
     # TP = 27/3, 32/3, 28/3, 35/3, 38/3. i2: mean 29/3, mean deviation 2/3 -> (-1/3) / 0.01 = -33.33
     # i3: mean 95/9, mean deviation 22/27 -> (10/9) / (0.015 x 22/27) = 90.909
     assert got[:2] == [None, None]
@@ -59,8 +58,8 @@ def test_cci_against_hand_worked_values():
 def test_the_window_mean_is_the_one_sma_on_defined_values():
     rng = np.random.default_rng(3)
     values = list(rng.normal(100, 5, 60))
-    assert osc._window_mean(values, 7) == ind.sma(values, 7)                      # bit for bit
-    assert osc._window_mean([1.0, None, 3.0, 5.0], 2) == [None, None, None, 4.0]  # an undefined value spoils its windows
+    assert ind._window_mean(values, 7) == ind.sma(values, 7)                      # bit for bit
+    assert ind._window_mean([1.0, None, 3.0, 5.0], 2) == [None, None, None, 4.0]  # an undefined value spoils its windows
 
 
 def test_rsi_macd_ema_sma_dema_come_from_the_one_implementations():
@@ -69,8 +68,7 @@ def test_rsi_macd_ema_sma_dema_come_from_the_one_implementations():
     assert orl.series("rsi:14", bars) == ind.rsi(closes, 14)
     assert orl.series("macd_signal:12,26,9", bars) == ind.macd(closes, 12, 26, 9)[1]
     assert orl.series("ema:9", bars) == ind.ema(closes, 9) and orl.series("sma:50", bars) == ind.sma(closes, 50)
-    from backtest.alert_filter import dema
-    assert orl.series("dema:10", bars) == dema(closes, 10)
+    assert orl.series("dema:10", bars) == ind.dema(closes, 10)
 
 
 # ------------------------------------------------------------------------------------------------- fixtures

@@ -22,7 +22,7 @@ from statistics import NormalDist
 import numpy as np
 
 import shared.session
-from backtest.alert_filter import crossed, dema, supertrend_timeframe
+from backtest.alert_filter import crossed, supertrend_timeframe
 from backtest.core.data import resample
 from shared.contracts import indicators as ind
 
@@ -164,7 +164,7 @@ def build_frame(bars: list, tf: int) -> Frame:
                  _floats(ind.ema(c, FAST)), _floats(ind.ema(c, SLOW)), _floats(ind.atr(h, l, c, ATR_N)), _floats(ind.rsi(c, ATR_N)),
                  _floats(hist), _floats(ind.supertrend(h, l, c, 7, 3.0)[1]), _floats(ind.supertrend(h, l, c, 10, 3.0)[1]),
                  _floats(ind.adx(h, l, c, ATR_N)), _floats(ind.session_vwap(h, l, c, v, [int(d) for d in day])),
-                 slot_ratios(day, clock(ts), volume, tf), _squeeze(width), _floats(dema(c, DEMA_FAST)), _floats(dema(c, DEMA_SLOW)))
+                 slot_ratios(day, clock(ts), volume, tf), _squeeze(width), _floats(ind.dema(c, DEMA_FAST)), _floats(ind.dema(c, DEMA_SLOW)))
 
 
 @dataclass

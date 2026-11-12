@@ -28,21 +28,20 @@ _MINUTES: dict = {}   # one read of each name's 1-minute bars per run
 def series_parts(highs: list, lows: list, closes: list, d: int) -> dict:
     """The lane's components on one bar series (oldest first, closed bars only) for a side ``d`` (+1 CE, -1 PE)."""
     from backtest import alert_filter as af
-    from backtest import oscillators as osc
     from shared.contracts import indicators as ind
 
     def last(values):
         return values[-1] if values and values[-1] is not None else None
     out = {}
     strength = last(ind.adx(highs, lows, closes, 14))
-    plus, minus = (last(x) for x in osc.dmi(highs, lows, closes, 14))
+    plus, minus = (last(x) for x in ind.dmi(highs, lows, closes, 14))
     out["adx"] = strength is not None and plus is not None and minus is not None and strength >= 20 \
         and d * (plus - minus) > 0
     fast, slow = last(af.average_line("EMA", closes, 9)), last(af.average_line("EMA", closes, 20))
     out["ema"] = fast is not None and slow is not None and d * (fast - slow) > 0
     way = last(ind.supertrend(highs, lows, closes, 10, 3.0)[1])
     out["supertrend"] = way == d
-    line = osc.fisher(highs, lows, 10)
+    line = ind.fisher(highs, lows, 10)
     out["fisher"] = len(line) >= 2 and line[-1] is not None and line[-2] is not None and d * (line[-1] - line[-2]) > 0
     out["breakout"] = len(closes) >= 2 and d * (closes[-1] - (highs[-2] if d > 0 else lows[-2])) > 0
     return out
