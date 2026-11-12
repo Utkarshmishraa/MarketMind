@@ -126,16 +126,21 @@ def my_view(ledger, today_counts: dict[str, int] | None = None) -> dict:
 def switched(rows: list[dict], file_on: bool) -> list[dict]:
     """T-3426: each setup row with its owner switch as it stands now (ideas.runtime_switches strategy.<FAMILY>: value, who,
     when, the value it replaced) laid over ``enabled``, and ``priority``: the one priority rule's backtest-edge entry
-    (ideas.ideas.priority_list.backtest_edge on its grade_now grade), or None."""
+    (ideas.ideas.priority_list.backtest_listed: the research library's grade of the row, ``nightly``, joined to its ``forward``
+    record; one per bet), or None."""
     from ideas import runtime_switches
-    from ideas.ideas import priority_list
+    from ideas.ideas import my_strategies as my, priority_list
     switches = runtime_switches.view()
+    on = {}
+    for s in rows:
+        sw = switches.get(runtime_switches.STRATEGY_PREFIX + s["family"])
+        on[s["family"]] = bool((sw["value"] if sw else s.get("enabled")) and file_on)
+    grades = {s["family"]: my.library_grade(s.get("nightly"), s.get("forward")) for s in rows}
+    listed = priority_list.backtest_listed(my.parse_file(), grades, on)
     out = []
     for s in rows:
         sw = switches.get(runtime_switches.STRATEGY_PREFIX + s["family"])
-        on = bool((sw["value"] if sw else s.get("enabled")) and file_on)
-        graded = {"grade": s.get("grade"), "label": s.get("grade_label"), "forward": s.get("grade_forward")}
-        out.append({**s, "enabled": on, "priority": priority_list.backtest_edge(on, graded),
+        out.append({**s, "enabled": on[s["family"]], "priority": listed.get(s["family"]),
                     "switch": {"name": runtime_switches.STRATEGY_PREFIX + s["family"], **{k: (sw or {}).get(k) for k in (
                         "value", "default", "source", "set_at", "set_by", "previous")}}})
     return out
