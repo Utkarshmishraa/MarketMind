@@ -67,7 +67,9 @@ class BarReads:
             HISTORY_SENT.set(self.clock())     # T-2166: the read goes out now (read back by _bars, same task)
 
         # T-1552: an option contract's read carries the switch; an underlying's call is exactly as before
-        option = ({"option_contract": True, "option_source": getattr(self, "option_bars", bar_source.KITE_HISTORY)}
+        # T-2892: and the lease of a contract no pass target holds (signal router premium, option lane cap, bar views)
+        option = ({"option_contract": True, "option_source": getattr(self, "option_bars", bar_source.KITE_HISTORY),
+                   "lease": getattr(self, "_lease_read", None)}
                   if token in getattr(self, "_option_tokens", ()) else {})
         candles = await bar_source.read_candles(token, interval, start, end,
                                                 history=bar_source.insight_history(self.manager.client, before=slot,

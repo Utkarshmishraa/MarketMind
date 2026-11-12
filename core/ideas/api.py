@@ -569,7 +569,8 @@ def create_app(
                 # T-3051: the one bar path (today from the stream when it holds the contract) and the owner's chart in
                 # the normal Kite lane (its tag), no longer behind the bulk candle refresh.
                 history = bar_source.insight_history(market.client, strict=False, caller=WATCH_CHART_CALLER)
-                option = ({"option_contract": True, "option_source": bar_source.option_bars_source(ideas_service.params())}
+                option = ({"option_contract": True, "option_source": bar_source.option_bars_source(ideas_service.params()),
+                           "lease": getattr(ideas_service, "_lease_read", None)}   # T-2892: on the stream, not history
                           if instrument['exchange'] in OPTION_EXCHANGES else {})
 
                 async def read(token, interval, start, end):

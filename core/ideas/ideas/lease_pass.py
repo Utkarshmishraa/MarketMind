@@ -22,6 +22,7 @@ class LeasePass:
         """T-1552 / T-1553: lease the option contracts of open positions and active / waiting option ideas into the
         engine's stream (bars + tick tape). Not in a sandbox run (its bars are recorded), not with the engine's bars
         switched off (ORCHESTRATOR_ENGINE_BARS=false: an engine incident, unit tests); never fails the pass."""
+        self._read_leases_on = stream_leases_enabled(params)   # T-2892: what _lease_read follows between passes
         if (not stream_leases_enabled(params) or ports.bars() is not None or self.engine_bars is None
                 or self.manager.client is None):
             return
@@ -82,3 +83,15 @@ class LeasePass:
                 or self.manager.client is None):
             return
         await self.stream_leases.lease_picks(self.manager.client, picks, limit)
+
+    async def _lease_read(self, token: int) -> bool:
+        """T-2892: the lease an option read takes first (bar_source.read_candles ``lease``) when no pass target holds its
+        contract: the signal router's premium, the option lane's open-alert cap, idea bar views, the watch chart. Same
+        conditions as the pass's leases (ideas.option_bars_lease, a live engine, outside a sandbox run). Never raises."""
+        if (not getattr(self, "_read_leases_on", False) or ports.bars() is not None or self.engine_bars is None
+                or self.manager.client is None):
+            return False
+        symbol = (getattr(self, "token_names", None) or {}).get(int(token))
+        if not symbol:
+            return False
+        return await self.stream_leases.lease_read(self.manager.client, int(token), symbol)
