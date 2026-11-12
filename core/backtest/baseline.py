@@ -168,11 +168,14 @@ def expectancy_p_value(values: Sequence[float], sessions: Sequence[str] | None =
     return round((sum(1 for m in means if m <= 0) + 1) / (len(means) + 1), 6)
 
 
-def holm(pvals: dict, alpha: float = 0.05) -> dict:
+def holm(pvals: dict, alpha: float = 0.05, m: int | None = None) -> dict:
     """Holm step-down over the compared variants: {key: (adjusted p, rejected)}. Keys with p None are not tested
-    (Holm 1979, Scand. J. Statist. 6:65-70: adjusted p_(i) = max over j <= i of min(1, (m - j + 1) p_(j)))."""
+    (Holm 1979, Scand. J. Statist. 6:65-70: adjusted p_(i) = max over j <= i of min(1, (m - j + 1) p_(j))).
+    ``m``: the family size when it is larger than ``pvals`` (tries counted but not scored here, each at p = 1: they sort
+    after every p < 1, so only the multiplier changes). Audit 13 Nov 2026: research_rules built 11.9 M p = 1 entries
+    to say this (4.3 GB, ~70 s a night)."""
     items = sorted(((k, p) for k, p in pvals.items() if p is not None), key=lambda kv: (kv[1], str(kv[0])))
-    m = len(items)
+    m = max(len(items), int(m or 0))
     out, running, stop = {}, 0.0, False
     for i, (k, p) in enumerate(items):
         running = max(running, min(1.0, (m - i) * float(p)))
