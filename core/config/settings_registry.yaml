@@ -9528,6 +9528,8 @@ code_constants:
      reason: "T-3293: how many replayed runs and reviewed sessions the Desk keeps in memory, and how often the session in hand is read again: plumbing with no trading value"}
   - {file: core/ideas/desk_view_facts.py, class: DISPLAY, names: ["IDEA_LINES_MAX", "LINES_MAX"],
      reason: "owner 11 Nov 2026: how many short lines a Desk row card shows (the rest are in its case cards): no trading value"}
+  - {file: core/ideas/desk_view_case.py, class: DISPLAY, names: ["SUPPORT_MAX", "WHY_LINES_MAX"],
+     reason: "owner 12 Nov 2026: how many why-it-fired lines a Desk row's case shows: no trading value"}
   - {file: core/ideas/desk_view_router.py, class: OPERATIONS, names: ["COALESCE_SECONDS", "DESK_LEASE_SECONDS", "IDEAS_KEPT"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/idea_detail.py, class: OPERATIONS, names: ["EVENTS_MAX"],

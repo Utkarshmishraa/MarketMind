@@ -189,23 +189,3 @@ def extras(item: dict, group: str, ready: bool, as_of: Any, plain) -> dict:
     if (where := setting(item, plain)):
         out["setting"] = where
     return out
-
-
-def my_sides(result: dict) -> str | None:
-    """T-3144: 'My strategy signals today: 2 long (calls), 1 short (puts)' (the monitor's alert statistics)."""
-    stats = result.get("alert_stats") if isinstance(result.get("alert_stats"), dict) else {}
-    sides = stats.get("my_signals") if isinstance(stats.get("my_signals"), dict) else {}
-    long_, short = _num(sides.get("long")) or 0, _num(sides.get("short")) or 0
-    if not (long_ or short):
-        return None
-    return f"My strategy signals today: {long_:.0f} long (calls), {short:.0f} short (puts)"
-
-
-def alert_load(result: dict) -> str | None:
-    """'Alert load: 12 alerts in the last 15 min (normal)' from the monitor build's alert statistics."""
-    stats = result.get("alert_stats") if isinstance(result.get("alert_stats"), dict) else {}
-    n, minutes, level = _num(stats.get("current_window")), _num(stats.get("window_minutes")), stats.get("level")
-    if n is None or minutes is None:
-        return None
-    word = f" ({str(level).lower()})" if level else ""
-    return f"Alert load: {n:,.0f} alert{'' if n == 1 else 's'} in the last {minutes:,.0f} min{word}"

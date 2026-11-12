@@ -3,14 +3,16 @@
 The Desk page used to make ~18 reads on load and work every row out in the browser (lib/desk-logic, 6 k lines). Now the
 ideas service hands it the rows already worked out, ranked act now / watch / info:
 
-* act now: idea alerts that are Ready (index options first, then stock options, then stocks), the one line of a held
-  position whose price is through its stop, and new critical / action alerts that are not about your own position;
+* act now: idea alerts that are Ready (index options first, then stock options, then stocks) and new critical / action
+  alerts that are not about your own position;
 * watch: the NIFTY / BANKNIFTY levels and today's picks before they fire (T-3287), ideas that are not ready yet (with
   the one reason), approved ideas waiting for your entry;
 * info: picks whose levels have all been crossed and alerts already seen (the quiet lifecycle rows).
 
 T-3287 (owner 9 Nov 2026): the Desk shows the ideas still to take; what you entered (held ideas, open positions, alerts
-on your own position) is on Trades, except a held position at its stop.
+on your own position) is on Trades. Owner 12 Nov 2026: that includes a position at its stop (Trades and the alert
+service carry it), and the Desk serves no day lines (setups today, alert load, My strategy counts) above its list.
+Every row carries its case (ideas/desk_view_case.py): why it fired, the levels to watch and its chart.
 
 Each row is a label, a few numbers, one status word and (behind the page's ?) one short plain line. No ticket numbers,
 internal codes or file names: every served word goes through ``plain``. A part that cannot be built is served as
@@ -34,8 +36,8 @@ from shared.contracts.numeric import finite_number as _num
 
 ACT, WATCH, INFO = "act", "watch", "info"
 BANDS = (ACT, WATCH, INFO)
-# the Desk's group order inside a band (owner 8 Nov: option alerts first, index then stock; then your positions)
-GROUPS = ("index_option", "stock_option", "stock", "index_level", "pick", "position", "alert", "other")
+# the Desk's group order inside a band (owner 8 Nov: option alerts first, index then stock)
+GROUPS = ("index_option", "stock_option", "stock", "index_level", "pick", "alert", "other")
 WATCH_ROOTS = ("NIFTY", "BANKNIFTY")   # T-3287: the index levels on the Watch band (the lane's index rows)
 _LANE_GROUP = {desk_action.INDEX_OPTION: "index_option", desk_action.STOCK_OPTION: "stock_option",
                desk_action.STOCK: "stock", desk_action.OTHER: "other"}
@@ -107,18 +109,6 @@ def now_text(ltp: Any, *, closed: bool, at: Any = None, reason: Any = None) -> s
     return f"{value} · close {stamp}" if closed and stamp else f"{value} · last close" if closed else value
 
 
-def open_for(opened_at: Any, as_of: Any) -> str | None:
-    """'today', '1 session', '2 sessions' since an open time, on the session calendar (shared.session)."""
-    try:
-        start = datetime.fromisoformat(str(opened_at).replace("Z", "+00:00")).astimezone(IST).date()
-        end = datetime.fromisoformat(str(as_of).replace("Z", "+00:00")).astimezone(IST).date()
-    except (TypeError, ValueError):
-        return None
-    import shared.session
-    n = shared.session.sessions_between(start, end)
-    return "today" if n <= 0 else f"{n} session{'' if n == 1 else 's'}"
-
-
 def idea_now(item: dict) -> str:
     """An idea's Now from its own quote (the gate's quote, else the display quote; a stock its equity quote)."""
     entry_side, exit_side = desk_action.live_prices(item, display=True)
@@ -156,7 +146,7 @@ def idea_row(item: dict, lane: str, as_of: Any = None, priority: dict | None = N
     paper priority list (``priority``: ideas/ideas/priority_list.py {family: entry}) carries the entry's label as its first
     chip, the evidence as the chip's title and its first line, and ranks first in its band (rank). Its band and status are
     unchanged: priority never makes an idea Ready."""
-    from ideas import desk_view_facts
+    from ideas import desk_view_case, desk_view_facts
     pay = _pay(item)
     lv = desk_action.levels_of(item)
     group = _LANE_GROUP.get(desk_action.asset_lane(item), "other")
@@ -176,7 +166,7 @@ def idea_row(item: dict, lane: str, as_of: Any = None, priority: dict | None = N
     detail = pay.get("detail") if isinstance(pay.get("detail"), dict) else {}
     row = {"key": f"idea:{item.get('event_id')}", "band": band, "group": group, "label": idea_label(item),
            "status": status, "numbers": numbers, "why": why or None, "at": _time(item),
-           "idea_id": pay.get("idea_id"), "kind": "idea",
+           "idea_id": pay.get("idea_id"), "kind": "idea", "case": desk_view_case.idea_case(item, plain),
            **desk_view_facts.extras(item, group, ready, as_of, plain)}
     if detail.get("my_strategy") or item.get("my_strategy"):
         row["my_strategy"] = True   # the owner's own setup: lib/owner-private.mjs strips it for anyone else
@@ -192,6 +182,7 @@ def idea_row(item: dict, lane: str, as_of: Any = None, priority: dict | None = N
 def waiting_row(link: dict, choices: list[dict] | None = None) -> dict:
     """An approved idea waiting for your entry (the monitor's ``waiting``). Owner 11 Nov 2026 (restored): its link id
     and your open positions not linked yet (``choices``), for the case's "I took this" / Skip (bookkeeping only)."""
+    from ideas import desk_view_case
     name = link.get("name") or link.get("display_name") or link.get("tradingsymbol") or "Approved idea"
     return {"key": f"waiting:{link.get('key') or link.get('link_id') or link.get('idea_id')}", "band": WATCH,
             "group": "other", "label": plain(name), "status": "Approved",
@@ -199,6 +190,7 @@ def waiting_row(link: dict, choices: list[dict] | None = None) -> dict:
             "why": "Approved; waiting for your buy before it lapses." if link.get("lapse_at") else None,
             "at": link.get("approved_at"), "idea_id": link.get("idea_id"), "kind": "waiting",
             "link_id": link.get("link_id") or link.get("key"), "choices": choices or [],
+            "case": desk_view_case.waiting_case(link, plain),
             "source": "PERSONAL"}   # your approval and positions: lib/owner-private.mjs strips it for anyone else
 
 
@@ -213,38 +205,6 @@ def link_choices(active: Any) -> list[dict]:
         out.append({"id": str(a["position_id"]), "label": plain(
             f"{name} · {a.get('side') or ''} {f'{abs(qty):,.0f}' if qty is not None else ''} @ {price(a.get('avg_price')) or '?'}")})
     return out
-
-
-def position_row(row: dict, as_of: Any = None) -> dict:
-    """An open position of yours (the monitor's ``active``): act now when the price is through its stop."""
-    ltp, stop = _num(row.get("ltp")), _num(row.get("current_stop") or row.get("stop") or row.get("risk_stop"))
-    short = str(row.get("side") or "").upper() in ("SELL", "SHORT")
-    through = ltp is not None and stop is not None and stop > 0 and (ltp >= stop if short else ltp <= stop)
-    # T-3356: the protection leg of a hedged pair (the Tracker's mark) is never "At stop" on its own premium stop
-    hedge = row.get("hedge") if isinstance(row.get("hedge"), dict) else {}
-    through = through and hedge.get("role") != "PROTECTION"
-    stale = bool(row.get("quote_stale")) or row.get("quote_state") == "STALE"
-    if through:
-        status, band, why = "At stop", ACT, f"Price {price(ltp)} is through the stop {price(stop)}."
-    elif row.get("closing"):
-        status, band, why = "Closing", INFO, None
-    elif stale:
-        status, band, why = "Stale", WATCH, "The price has not updated recently; the stop check waits for a fresh one."
-    else:
-        status, band, why = "Open", INFO, None
-    pnl = _num(row.get("pnl"))
-    name = row.get("display_name") or row.get("name") or row.get("tradingsymbol") or "Position"
-    account = row.get("account") if isinstance(row.get("account"), dict) else None   # T-3313: only with 2+ accounts
-    return {"key": f"position:{row.get('key') or row.get('position_id')}", "band": band, "group": "position",
-            "label": plain(f"{name} · {account['label']}" if account and account.get("label") else name),
-            "status": status,
-            "numbers": _numbers(("Avg", price(row.get("avg_price"))), ("Now", now_text(
-                ltp, closed=row.get("quote_state") == "MARKET_CLOSED", at=(row.get("price") or {}).get("price_at"),
-                reason=(row.get("price") or {}).get("label") or row.get("quote_reason"))), ("Stop", price(stop)),
-                ("P&L", f"{pnl:+,.0f}" if pnl is not None else None),
-                ("Open", open_for(row.get("opened_at") or row.get("entry_at"), as_of))),
-            "why": why, "at": row.get("opened_at") or None, "href": "/personal-trades", "kind": "position",
-            "source": "PERSONAL"}   # the owner's own: lib/owner-private.mjs strips it for anyone else
 
 
 def alert_row(alert: dict, as_of: Any = None) -> dict:
@@ -276,10 +236,11 @@ def alert_row(alert: dict, as_of: Any = None) -> dict:
 def index_level_row(root: str, high: float, low: float, waits: str | None = None) -> dict:
     """T-3287: an index's previous-session high and low, the levels its options alert on when a candle closes past them:
     a CE setup above the high, a PE setup below the low. ``waits``: off-session, the status of the next session."""
+    from ideas import desk_view_case
     return {"key": f"level:{root}", "band": WATCH, "group": "index_level", "label": root, "status": waits or "Watch",
             "numbers": _numbers(("CE above", price(high)), ("PE below", price(low))),
             "why": "An option alert fires when a candle closes above the high or below the low of the last session.",
-            "at": None, "kind": "level"}
+            "at": None, "kind": "level", "case": desk_view_case.level_case(root, high, low)}
 
 
 def waits_word(target: Any) -> str | None:
@@ -300,8 +261,10 @@ def next_pick_row(symbol: str, live: dict, waits: str) -> dict:
     sides = [str(t.get("side") or called) for t in triggers]
     numbers = _numbers(*((f"{s} {'above' if s == 'CE' else 'below'}", price(t.get("level"))) for s, t in zip(sides, triggers)),
                        ("Grade", plain(live.get("grade")) or None))
+    from ideas import desk_view_case
     return {"key": f"pick:{symbol}", "band": WATCH, "group": "pick", "label": plain(symbol), "status": waits,
-            "numbers": numbers, "why": plain(live.get("call"), WHY_MAX) or None, "at": None, "kind": "pick"}
+            "numbers": numbers, "why": plain(live.get("call"), WHY_MAX) or None, "at": None, "kind": "pick",
+            "case": desk_view_case.pick_case(symbol, live, plain, [plain(waits)])}
 
 
 def pick_row(symbol: str, live: dict) -> dict:
@@ -316,9 +279,10 @@ def pick_row(symbol: str, live: dict) -> dict:
                        ("Now", price(live.get("price"))),
                        ("Move", f"{pct:+.1f}% {plain(live.get('since'))}".strip() if pct is not None else None))
     why = " · ".join(w for w in (plain(live.get("call")), plain(live.get("note")), plain(live.get("word"))) if w)
+    from ideas import desk_view_case
     return {"key": f"pick:{symbol}", "band": INFO if fired else WATCH, "group": "pick", "label": plain(symbol),
             "status": "Crossed" if fired else "Watch", "numbers": numbers, "why": plain(why, WHY_MAX) or None,
-            "at": None, "kind": "pick"}
+            "at": None, "kind": "pick", "case": desk_view_case.pick_case(symbol, live, plain)}
 
 
 def _watch(watch: dict | None) -> list[dict]:
@@ -373,6 +337,8 @@ def provisional_pick_row(symbol: str, live: dict, nxt: dict) -> dict:
     row["numbers"] = row["numbers"] + _numbers(("Day", plain(live.get("day_move")) or None))
     row["why"] = plain(" · ".join(w for w in (plain(live.get("call")), plain(live.get("hold")), plain(nxt.get("overnight"))) if w),
                        WHY_MAX * 3) or None
+    from ideas import desk_view_case
+    row["case"] = desk_view_case.pick_case(symbol, live, plain, [plain(live.get("hold")), plain(nxt.get("overnight"))])
     return {**row, "key": f"next:{symbol}"}
 
 
@@ -407,18 +373,8 @@ def _ideas(result: dict, priority: dict | None = None) -> list[dict]:
     return rows
 
 
-def _positions(result: dict) -> list[dict]:
-    """T-3287 (owner 9 Nov 2026): open positions are on Trades; the Desk keeps only the one Act now line of a held
-    position whose price is through its stop."""
-    active = result.get("active")
-    if active is None:   # the Tracker read failed: say why, never "no positions"
-        raise LookupError(result.get("active_reason") or "your positions were not read")
-    rows = [position_row(r, result.get("as_of")) for r in active if isinstance(r, dict)]
-    return [r for r in rows if r["status"] == "At stop"]
-
-
 def _alerts(result: dict, listed: set) -> list[dict]:
-    # T-3287: an alert on your own position is on Trades (its stop is the positions part's Act now line)
+    # T-3287: an alert on your own position is on Trades
     rows = [alert_row(a, result.get("as_of")) for a in result.get("alerts") or []
             if isinstance(a, dict) and not (a.get("idea_id") and a["idea_id"] in listed)]
     rows = [r for r in rows if r.get("source") != "PERSONAL"]
@@ -439,33 +395,26 @@ def build(result: dict | None, meta: dict | None = None, error: str | None = Non
     """The Desk view body from one monitor build ``result`` (or the reason it could not be read) and the Watch band's
     inputs (``watch``, T-3287). Owner 10 Nov 2026: no index line (the header ticker has NIFTY and BANK NIFTY).
     ``priority``: the night's paper priority list ({family: entry}, ideas/ideas/priority_list.py; owner 12 Nov 2026)."""
-    from ideas import desk_view_facts, desk_view_kpis
+    from ideas import desk_view_kpis
     watching, p_watch = _part(_watch, watch)
     scanner = scanner_line(watch.get("scanner")) if isinstance(watch, dict) else None
     if result is None:
         reason = plain(error or "the ideas service did not answer", WHY_MAX)
-        parts = {name: {"state": "error", "reason": reason} for name in ("ideas", "positions", "alerts")}
-        return _body(rank(watching), {**parts, "watch": p_watch}, None, meta, [], scanner)
+        parts = {name: {"state": "error", "reason": reason} for name in ("ideas", "alerts")}
+        return _body(rank(watching), {**parts, "watch": p_watch}, meta, [], scanner)
     ideas, p_ideas = _part(_ideas, result, priority)
-    positions, p_pos = _part(_positions, result)
     listed = {r["idea_id"] for r in ideas if r.get("idea_id")}
     alerts, p_alerts = _part(_alerts, result, listed)
-    why_none = (result.get("queue") or {}).get("why_none") if isinstance(result.get("queue"), dict) else None
-    day = {"text": plain((why_none or {}).get("text")) or None,
-           "alert_load": str((result.get("alert_stats") or {}).get("level") or "") or None,
-           "alert_text": desk_view_facts.alert_load(result), "my_sides": desk_view_facts.my_sides(result),
-           "as_of": result.get("as_of")}
-    rows = rank([*ideas, *positions, *alerts, *watching])
-    return _body(rows, {"ideas": p_ideas, "positions": p_pos, "alerts": p_alerts, "watch": p_watch},
-                 day, meta, desk_view_kpis.kpis(result, rows), scanner)
+    rows = rank([*ideas, *alerts, *watching])
+    return _body(rows, {"ideas": p_ideas, "alerts": p_alerts, "watch": p_watch}, meta, desk_view_kpis.kpis(result, rows),
+                 scanner)
 
 
-def _body(rows: list[dict], parts: dict, day: dict | None, meta: dict | None, kpis: list[dict],
-          scanner: dict | None = None) -> dict:
+def _body(rows: list[dict], parts: dict, meta: dict | None, kpis: list[dict], scanner: dict | None = None) -> dict:
     for row in rows:
         row.pop("idea_id", None)
-    # no row counts here: the page counts the rows it is served (a stripped read must not count the owner's positions)
-    core = {"rows": rows, "parts": parts, "day": day, "kpis": kpis, "scanner": scanner}
+    # no row counts here: the page counts the rows it is served (a stripped read must not count the owner's own rows)
+    core = {"rows": rows, "parts": parts, "kpis": kpis, "scanner": scanner}
     version = hashlib.sha1(json.dumps(core, sort_keys=True, default=str).encode()).hexdigest()[:16]
     return {"view": "desk", **core, "version": version,
             "source": {"monitor_version": (meta or {}).get("version"), "monitor_built_at": (meta or {}).get("built_at")},

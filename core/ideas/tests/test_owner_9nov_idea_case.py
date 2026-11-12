@@ -12,7 +12,7 @@ import json
 import pytest
 from fastapi import HTTPException
 
-from ideas import desk_view_router, idea_detail
+from ideas import desk_view_case, desk_view_router, idea_detail
 from ideas.tests.test_t3266_desk_view import CODE, idea, monitor_result
 
 LEVELS = {"NIFTY": (25100.0, 24900.0), "BANKNIFTY": (52000.0, 51500.0)}
@@ -65,7 +65,7 @@ def test_against_the_plan_follows_the_old_lean_rule():
     assert idea_detail.plan_card(put, LEVELS, {"NIFTY": 24850.0})["text"].startswith("Plan: puts below 24,900.00")
     stock = idea("S", "RELIANCE", "10:00", kind="EQUITY")
     assert idea_detail.plan_card(stock, LEVELS, {})["state"] == "other"
-    assert idea_detail.lean_of("CE", "SELL") == "down" and idea_detail.lean_of(None, None) is None
+    assert desk_view_case.lean_of("CE", "SELL") == "down" and desk_view_case.lean_of(None, None) is None
 
 
 def test_a_thin_contract_gets_its_exit_liquidity_card_and_a_watch_idea_says_why():

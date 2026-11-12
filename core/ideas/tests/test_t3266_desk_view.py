@@ -2,8 +2,8 @@
 ideas/desk_view_router.py keeps and pushes them).
 
 Old behaviour: no such read; the Desk made ~18 reads on load and worked every row out in the browser. Pinned here: the
-rows are ranked act now / watch / info (Ready index options first, then stock options, stocks, a position through its
-stop, a new critical alert), each row is label + numbers + one status word with no ticket number or internal code; a
+rows are ranked act now / watch / info (Ready index options first, then stock options, stocks, a new critical alert;
+owner 12 Nov 2026: never a position of yours, not even one at its stop), each row is label + numbers + one status word with no ticket number or internal code; a
 part that cannot be built says why; the view is built once per monitor build and served from memory; a change hint
 while a Desk is open builds it again and announces ``desk_view_changed`` once. Every row is SIMULATED; no Kite."""
 from __future__ import annotations
@@ -75,17 +75,18 @@ def test_rows_ranked_act_watch_info_with_index_options_first():
     body = desk_view.build(monitor_result(), {"version": "m1"})
     keys = [r["key"] for r in body["rows"]]
     act = [r["key"] for r in body["rows"] if r["band"] == "act"]
-    # Ready index option, Ready stock option, Ready stock, then the one line of a held position through its stop
-    assert act == ["idea:O1", "idea:O2", "idea:S1", "position:P1"]
+    # Ready index option, Ready stock option, Ready stock; owner 12 Nov 2026: P1 is through its stop, yet it is on Trades
+    assert act == ["idea:O1", "idea:O2", "idea:S1"]
     watch = [r["key"] for r in body["rows"] if r["band"] == "watch"]
     assert watch == ["idea:W1", "idea:E1", "waiting:L1"]   # stock option, stock, then the approved idea
     info = [r["key"] for r in body["rows"] if r["band"] == "info"]
     assert set(info) == {"alert:A3"}
     assert keys.index("idea:O1") < keys.index("idea:W1")
     assert "alert:A2" not in keys   # an idea's own alert is its idea row, never a second row
-    # T-3287 (owner 9 Nov 2026): what you entered is on Trades: a held idea, an open position not at its stop and an
-    # alert on your own position leave the Desk
-    assert not {"idea:H1", "position:P2", "alert:A1"} & set(keys)
+    # T-3287 (owner 9 Nov 2026): what you entered is on Trades: a held idea, an open position (owner 12 Nov 2026: even
+    # at its stop) and an alert on your own position leave the Desk
+    assert not {"idea:H1", "position:P1", "position:P2", "alert:A1"} & set(keys)
+    assert not [k for k in keys if k.startswith("position:")] and "positions" not in body["parts"]
 
 
 def test_row_words_label_numbers_one_status_word():
@@ -100,7 +101,6 @@ def test_row_words_label_numbers_one_status_word():
     assert o1["why"] == "Proven family · all checks pass"
     assert [n["name"] for n in rows["idea:E1"]["numbers"]] == ["Entry", "Stop", "T1", "Now", "R:R"]   # a stock: no OI / spread
     assert rows["idea:W1"]["status"] == "Watch" and rows["idea:W1"]["why"] == "held backtest: waiting for the backtest"
-    assert rows["position:P1"]["status"] == "At stop" and rows["position:P1"]["source"] == "PERSONAL"
     assert rows["alert:A3"]["status"] == "Seen"
     assert all(len(r["status"].split()) <= 2 for r in rows.values())
 
@@ -114,7 +114,7 @@ def test_no_ticket_number_or_internal_code_on_any_served_string():
 
 def test_a_part_that_cannot_be_built_says_why_never_empty():
     body = desk_view.build(monitor_result(active=None, active_reason="Tracker did not answer"))
-    assert body["parts"]["positions"] == {"state": "error", "reason": "Tracker did not answer"}
+    assert set(body["parts"]) == {"ideas", "alerts", "watch"}   # the Desk reads no positions: the Tracker is Trades' part
     assert body["parts"]["ideas"] == {"state": "ok"} and body["rows"]
     body = desk_view.build(monitor_result(queue=None))
     assert body["parts"]["ideas"]["state"] == "error" and "no idea queue" in body["parts"]["ideas"]["reason"]
@@ -235,19 +235,8 @@ def test_route_serves_the_desk_view_from_the_monitor_build_fast(realistic, monke
 
 def test_now_is_the_live_price_else_the_last_close_with_its_time_never_no_last_price():
     """Owner 8 Nov 22:00 (a Desk card said "Now: No last price"): every open row has a Now: the live price in session,
-    off-market the last close with its time, and an unreadable price says why; a carried position says how long."""
-    closed = {"key": "P5", "position_id": "P5", "name": "INFY (SIMULATED)", "side": "BUY", "avg_price": 1186.1, "ltp": 1190.4,
-              "stop": 1125.9, "quote_state": "MARKET_CLOSED", "opened_at": "2026-11-06T04:00:00+00:00",
-              "price": {"ltp": 1190.4, "price_at": "2026-11-06T10:00:00+00:00", "state": "market closed"}}
-    unread = {"key": "P6", "position_id": "P6", "name": "TCS (SIMULATED)", "side": "BUY", "avg_price": 3400.0, "ltp": None,
-              "stop": 3350.0, "quote_state": "STALE", "price": {"label": "Kite did not answer"}}
-    # T-3287: a position not at its stop is on Trades, so its row is checked on the one row builder
-    built = [desk_view.position_row(p, "2026-11-09T04:00:00+00:00") for p in (closed, unread)]
-    rows = {r["key"]: {n["name"]: n["value"] for n in r["numbers"]} for r in built}
-    assert rows["position:P5"]["Now"] == "1,190.40 · close 6 Nov 15:30"
-    # Fri 6 Nov -> Mon 9 Nov: the Muhurat special session (Sun 8 Nov) and Monday, on the one session calendar
-    assert rows["position:P5"]["Open"] == "2 sessions"
-    assert rows["position:P6"]["Now"] == "price could not be read: Kite did not answer"
+    off-market the last close with its time, and an unreadable price says why (owner 12 Nov 2026: positions are on Trades)."""
+    assert desk_view.now_text(None, closed=False, reason="Kite did not answer") == "price could not be read: Kite did not answer"
     held = idea("C1", "INFY", "09:30", kind="EQUITY", action="WATCH", liquidity=None,
                 equity_quote={"ltp": 1190.4, "state": "MARKET_CLOSED", "as_of": "2026-11-06T10:00:00+00:00"})
     off = desk_view.build(monitor_result(queue={**monitor_result()["queue"], "items": [held]}))
