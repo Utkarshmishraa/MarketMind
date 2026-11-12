@@ -8,25 +8,25 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `967dc310` | 12 Nov 07:32 IST | deploy/gate of 967dc310, check passed |
-| broker | `967dc310` | 12 Nov 07:32 IST | deploy/gate of 967dc310, check passed |
+| ai | `040faae6` | 12 Nov 07:47 IST | deploy/gate of 040faae6, check passed |
+| broker | `040faae6` | 12 Nov 07:47 IST | deploy/gate of 040faae6, check passed |
 | collector | `a7ac8545` | 12 Nov 04:06 IST | deploy collector a7ac8545, check passed |
-| ideas | `967dc310` | 12 Nov 07:32 IST | deploy/gate of 967dc310, check passed |
-| jobs | `967dc310` | 12 Nov 07:32 IST | deploy/gate of 967dc310, check passed |
-| market-data | `967dc310` | 12 Nov 07:32 IST | deploy/gate of 967dc310, check passed |
-| trades | `967dc310` | 12 Nov 07:32 IST | deploy/gate of 967dc310, check passed |
-| web | `967dc310` | 12 Nov 07:32 IST | deploy/gate of 967dc310, check passed |
+| ideas | `040faae6` | 12 Nov 07:47 IST | deploy/gate of 040faae6, check passed |
+| jobs | `040faae6` | 12 Nov 07:47 IST | deploy/gate of 040faae6, check passed |
+| market-data | `040faae6` | 12 Nov 07:47 IST | deploy/gate of 040faae6, check passed |
+| trades | `040faae6` | 12 Nov 07:47 IST | deploy/gate of 040faae6, check passed |
+| web | `040faae6` | 12 Nov 07:47 IST | deploy/gate of 040faae6, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 12 Nov 07:47 IST · `040faae6` · deployed, check passed · T-3031, T-3246, T-3306
 - 12 Nov 07:32 IST · `967dc310` · deployed, check passed · T-3270, T-3281, T-3322
 - 12 Nov 05:47 IST · `2d15d754` · deployed, check passed · T-3315, T-3317, T-3319, T-3321
 - 12 Nov 05:39 IST · `a7ac8545` · rolled back to a7ac8545 after b15ac7c0 · every service at a7ac8545; no ticket names this commit
 - 12 Nov 05:20 IST · `b15ac7c0` · not deployed: the deploy stopped · every service at b15ac7c0; no ticket names this commit
-- 12 Nov 04:06 IST · `a7ac8545` · collector deployed, check passed · collector at a7ac8545; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (129):
+**Open P0/P1 tickets** (130):
 
 - T-3092 P0 (in review): Every new idea notifies the owner (owner 6 Nov), never blocked by count: flow control on loudness only (top-r…
 - T-3093 P0 (in review): Same-side limit stops blocking (owner 6 Nov): delete the block and re-offer loop; state same-side exposure on…
@@ -53,7 +53,7 @@
 - T-1613 P1 (in review): Special-session reader: Muhurat Sun 8 Nov 2026 (cited in session_schedule.yaml) must open the app's session,…
 - T-1642 P1 (in review): Muhurat MIS square-off times from a cited Zerodha source (broker_rules.yaml)
 - T-1652 P1 (in review): Special sessions: watchdog in_freeze/ai_warm_decision, Insight expiry holiday shift and session-page MIS disp…
-- … and 104 more (Development page)
+- … and 105 more (Development page)
 
 **Waits on the owner** (4; the Development page's Needs you rule):
 
@@ -62,7 +62,7 @@
 - T-3259 (in review): Special sessions: the Desk says 'no setups today yet' for index options when the staged lane deliberately doe…
 - T-3302 (todo): Owner decision: raw Kite data retention vs disk (staged 0.7 GB/day; full universe 1.3-2.6 GB/day; D: full in…
 
-**In-session checks pending** (62; open tickets whose notes say Monday or in session):
+**In-session checks pending** (63; open tickets whose notes say Monday or in session):
 
 - T-1350 (in review): Pending idea whose premium closes at/below its stop before entry stays alive and can re-arm (DRREDDY, PNBHOUS…
 - T-1491 (in review): Stable staged event ids keyed by idea + stage + bar time, not list position
@@ -89,7 +89,7 @@
 - T-3051 (in review): Charts still wait 0.4-1.5 s: chart tail reads ask Kite for today's bars on every read and burst 3-7 reads; se…
 - T-3052 (in review): [perf] api ideas /api/ideas/inbox over budget
 - T-3054 (in review): [perf] api ideas /api/ideas/monitor over budget
-- … and 37 more (Development page)
+- … and 38 more (Development page)
 <!-- status:end -->
 
 Last checked 29 Oct 2026 against develop `667dc2f3`. Commands and runtime procedures are in
