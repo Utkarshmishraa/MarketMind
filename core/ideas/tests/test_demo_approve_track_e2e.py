@@ -21,7 +21,8 @@ from fastapi.testclient import TestClient
 from ideas.api import create_app
 from ideas.ideas import monitor
 from ideas.ideas.store import IdeaStore
-from ideas.tests.test_monitor_links import Tracker, at, make_idea, position, simulated_eligible_evidence, take_ready
+from ideas.tests.test_monitor_links import (Tracker, at, make_idea, position, simulated_eligible_evidence,
+                                           stored_waiting_link, take_ready)
 from ideas.tests.test_runtime import make_settings
 
 SYMBOL = "X26OCT100CE"
@@ -79,7 +80,7 @@ def _entry_event(created: list[dict], event_type: str = "IDEA") -> str:
 def _approve(store, event_id: str) -> dict:
     """An approval as stored before the route was retired, and its waiting link."""
     item = store.inbox.decide(event_id, True, "SIMULATED approval")
-    return monitor.create_link_on_approval(store, item, monitor.clock())
+    return stored_waiting_link(store, item, monitor.clock())
 
 
 def _monitor(c, store):
