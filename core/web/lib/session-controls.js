@@ -100,6 +100,8 @@ export const SWITCH_CONTROLS = [
 // option_lane.scenarios). Owner decision 12 Nov 2026 18:45: "OFF only in session" -- off at any time; on is refused
 // by the ideas service inside the change freeze (its plain reason is shown under the select) and allowed after.
 export const SCENARIO_PREFIX = 'scenario.';
+// T-3426 (owner 13 Nov 2026): one on / off switch per live My strategy (strategy.<FAMILY>), the same rule; flipped on Backtest › Results
+export const STRATEGY_PREFIX = 'strategy.';
 const SCENARIO_LABELS = {on: 'On', off: 'Off'};
 const scenarioSpec = (name, sw) => ({
   name, id: `scenario-${name.slice(SCENARIO_PREFIX.length)}`,
@@ -113,7 +115,8 @@ const choiceOf = (value) => (typeof value === 'boolean' ? ON_OFF[value] : String
 
 /** Body for POST ui-prefs/switches/<name> from a select value; refuses a value that is not one of the switch's choices. */
 export function switchBody(name, selected, source = 'web') {
-  const spec = String(name).startsWith(SCENARIO_PREFIX) ? scenarioSpec(name) : SWITCH_CONTROLS.find(s => s.name === name);
+  const spec = String(name).startsWith(SCENARIO_PREFIX) ? scenarioSpec(name)
+    : String(name).startsWith(STRATEGY_PREFIX) ? {labels: SCENARIO_LABELS} : SWITCH_CONTROLS.find(s => s.name === name);
   if (!spec || !(selected in spec.labels)) throw new Error(`Choose one of: ${spec ? Object.values(spec.labels).join(', ') : 'nothing'}`);
   return {value: selected === 'on' ? true : selected === 'off' ? false : selected, source};
 }

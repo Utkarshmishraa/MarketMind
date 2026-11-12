@@ -25,7 +25,7 @@ import json
 import logging
 import os
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Iterable, Sequence
@@ -254,6 +254,19 @@ def _parse(raw: dict) -> Settings:
 
 
 def load(path: Path | str | None = None) -> Settings:
+    """The setups as the live pass reads them: the file (``parse_file``) with the owner's on / off switch of each setup laid
+    over its live flag (T-3426, owner 13 Nov 2026: ideas.runtime_switches strategy.<FAMILY>; none stored outside the live
+    service, so a research or replay run reads the file as it is)."""
+    from ideas import runtime_switches
+    return with_switches(parse_file(path), runtime_switches.strategy_on)
+
+
+def with_switches(settings: Settings, on) -> Settings:
+    """``settings`` with each setup's ``enabled`` = ``on(family, enabled)``. Pure given ``on``."""
+    return replace(settings, strategies=tuple(replace(s, enabled=bool(on(s.family, s.enabled))) for s in settings.strategies))
+
+
+def parse_file(path: Path | str | None = None) -> Settings:
     """The file as Settings. Unreadable or malformed: off (fails closed), the reason in ``problems``."""
     source = Path(path or os.environ.get(CONFIG_ENV) or DEFAULT_CONFIG)
     try:

@@ -60,6 +60,10 @@ const RESEARCH = {tab: 'research-rules', run: RUN, rebuilding: [], parts: {}, re
   {name: 'XO_EMA_9_21_INDEX', title: 'EMA 9 crosses EMA 21: index', state: 'WAITING_BUDGET', tiers: {}},
   {name: 'CONTROL_EVERY3_INDEX', title: 'No signal', state: 'WAITING_BUDGET', tiers: {}}]}};
 const MINE = {tab: 'my-strategies', run: RUN, rebuilding: [], parts: {}, my_day: {session: null},
+  // T-3426: every setup and research rule in the server's order, each with its switch
+  switch_list: [{key: 'MY_B', kind: 'strategy', name: 'Late day index calls', grade: 'SMALL EDGE', grade_word: 'Small edge', on: true,
+    priority: {label: 'Priority · backtest edge', grade: 'SMALL EDGE', evidence: 'Small edge'}, reason: null,
+    switch: {name: 'strategy.MY_B', value: true, set_at: null, set_by: null, previous: null}}],
   my_strategies: {line: 'My strategy, not proven', strategies: [
     {id: 'b', name: 'Late day index calls', family: 'MY_B', enabled: true, grade: 'SMALL EDGE', direction: 'breakout', universe: 'index', timeframe_minutes: 15,
       average: 'EMA', fast: 9, slow: 20, evidence: 'owner method', backtest: {net_r: 0.09, trades: 630}, forward: null, today: 2},
@@ -173,10 +177,10 @@ describe('research rules: by market type, graded over plain buying', () => {
 });
 
 describe('Results: one card per kind of detail, act / watch / info first', () => {
-  it('T-3404: winning now, my strategies, idea types, the day, research rules; every card has a title', async () => {
+  it('T-3404 / T-3426: winning now, strategies and rules, my strategies, idea types, the day, research rules; every card has a title', async () => {
     const html = await render();
-    expect(cardIds(html)).toEqual(['winning-now', 'my-strategies', 'families', 'my-strategies-day', 'research-rules']);
-    expect((html.match(/<h2>[^<]+<\/h2>/g) || []).length).toBe(5);
+    expect(cardIds(html)).toEqual(['winning-now', 'strategy-switches', 'my-strategies', 'families', 'my-strategies-day', 'research-rules']);
+    expect((html.match(/<h2>[^<]+<\/h2>/g) || []).length).toBe(6);
   });
 
   it('T-3404: My strategies is one table, a row per setup (live with an edge first), with the facts the old cards showed', async () => {
