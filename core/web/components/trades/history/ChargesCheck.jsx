@@ -1,0 +1,40 @@
+'use client';
+// T-3397 (owner 12 Nov 2026): Trades > History "Charges check": Kite's own charges calculation of today's fills (its
+// contract note) against our charges model, worked out by the trades service (core/trades/kite_calcs.py charges_check,
+// GET /api/trades/personal/kite-charges): the totals, the biggest difference, and the orders our model cannot price or
+// Kite's answer did not match, said plainly. Presentation only; read only (a calculation, nothing is ordered).
+import {useQuery} from '@tanstack/react-query';
+import {getJson} from '@/lib/get-json';
+import {trackerBaseUrl} from '@/lib/backend-transport';
+import {exactMoney} from '@/lib/ui-core/money.js';
+import {DASH, amount} from '../trades-words';
+import styles from './History.module.css';
+
+export const CHARGES_PATH = '/api/trades/personal/kite-charges';
+const money = v => (typeof v === 'number' && Number.isFinite(v) ? exactMoney(v) : DASH);
+
+/** The card's body for one answer (pure: tests render it with a fixed answer). */
+export function ChargesCheckBody({data, error = ''}) {
+  if (error) return <p className="ui-state" data-tone="act" data-testid="charges-unreadable">Charges check not read: {error}</p>;
+  if (!data) return <p className={styles.dim} role="status" aria-busy="true">Reading Kite's charges…</p>;
+  if (data.state !== 'ok') return <p className="ui-state" data-testid="charges-not-read">Charges check not read: {data.reason || 'no answer'}</p>;
+  const rows = Array.isArray(data.rows) ? data.rows : [];
+  return <div data-testid="charges-check">
+    <p data-testid="charges-headline">{data.headline}</p>
+    {data.biggest?.line ? <p className={styles.dim} data-testid="charges-biggest">{data.biggest.line}</p> : null}
+    {(data.notes || []).map(n => <p key={n} className="ui-state" data-tone="watch" data-testid="charges-note">{n}</p>)}
+    {rows.length ? <details data-testid="charges-rows"><summary className={styles.dim}>Each order</summary>
+      <ul aria-label="Kite's charges and ours by order">{rows.map((r, i) => <li key={`${r.name}-${i}`} data-status={r.status}>
+        <b>{r.name}</b>{' '}<span>Kite {money(r.kite)} · ours {money(r.ours)}{r.diff ? ` · ${amount(r.diff)}` : ''}</span>{' '}
+        <small>{r.word}{r.most_in && r.diff ? `, mostly ${r.most_in}` : ''}</small></li>)}</ul>
+    </details> : null}
+    <p className={styles.dim}><small>{data.basis}</small></p>
+  </div>;
+}
+
+/** The card (its own read, kept a minute; History only). */
+export default function ChargesCheck() {
+  const q = useQuery({queryKey: ['trades', 'kite-charges'], retry: false, refetchOnWindowFocus: false, staleTime: 60_000,
+    queryFn: () => getJson(`${trackerBaseUrl()}${CHARGES_PATH}`, {maxAgeMs: 60_000})});
+  return <ChargesCheckBody data={q.data ?? null} error={q.error ? q.error.message || 'no answer' : ''} />;
+}

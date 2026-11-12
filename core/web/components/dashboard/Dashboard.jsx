@@ -36,6 +36,8 @@ import {deskCard, watchlistCards} from './pickCards';
 import {heatFocus, useHeatFocus} from './heatFocus';
 import {indexTiles} from './drawerTiles';
 import {useAiHidden} from '@/lib/ai-visibility';
+import KiteAlerts from './KiteAlerts';
+import {useOwnerTradesAccess} from '@/lib/use-shell-status';
 
 const FAVOURITES = ['NIFTY 50', 'NIFTY BANK', 'NIFTY NEXT 50', 'NIFTY 100'];
 const INDEX_KEY = 'mia.dash.index';
@@ -238,6 +240,8 @@ export function dashboardCards({view, ui, set, universe, sparks = {}, cols = nul
     ...(view.phaseCard.asOf ? {asOf: view.phaseCard.asOf, staleAfterS: 24 * 3600} : {}), body: <PhaseCard view={view.phaseCard} />});
   // T-2771 / T-3098: Tomorrow's watchlist (RESEARCH) and how the last list did
   cards.push(...watchlistCards(view, set.focus));
+  // T-3397 (owner 12 Nov 2026): the owner's own Kite alerts, a compact list (read only; the trades service's read)
+  if (view.ownerKite) cards.push({id: 'kite-alerts', title: 'Your Kite alerts', urgency: 'info', body: <KiteAlerts now={now} />});
   return finish(cards, true);
 
   function finish(list, withHeat = false) {
@@ -368,7 +372,8 @@ function DashboardLive({config}) {
     items: closeSnapshot.items.map(item => ({...item, quoteStatus: 'LAST_CLOSE'})),
     closeDate: closeSnapshot.date,
   } : universe;
-  const view = {...buildView({config, now, insight, universe: displayUniverse, catalogue, monitor, plan, news, ui}), watchlistLive,
+  const ownerKite = useOwnerTradesAccess() === 'owner';   // T-3397: Your Kite alerts is the owner's card alone
+  const view = {...buildView({config, now, insight, universe: displayUniverse, catalogue, monitor, plan, news, ui}), watchlistLive, ownerKite,
     sectorOf: sym => sectorMap.get(sym) || universe.items.find(i => i.symbol === sym)?.sector || ''};
   if (showLastClose) view.heatFresh = {...view.heatFresh, stale: false, closed: true,
     text: `last close · ${dayLabel(closeSnapshot.date)}`, title: `Company values from the last session close · ${dayLabel(closeSnapshot.date)}`};

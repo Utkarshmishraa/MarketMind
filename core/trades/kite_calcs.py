@@ -1,0 +1,346 @@
+"""T-3397 (owner 12 Nov 2026: use the new Kite reads smartly): three market-data reads put on the Trades page and the
+Dashboard, in plain words, through the trades service (the browser reaches them only under /api/trades/personal, which
+is the owner's alone):
+
+  * the charges check: market-data's GET /api/kite/charges/today (Kite's charges calculation of the day's fills against
+    THE modelled charges, market_data/kite_charges.py) -> the day's totals, the biggest difference and the rows Kite
+    priced that the model cannot (UNMODELLED) or that did not match (UNMATCHED), said plainly;
+  * the hedged pair's margin: market-data's GET /api/kite/basket-margin (Kite's basket margin calculation,
+    market_data/basket_margin.py) for the legs of each protective hedge (trades.hedges groups): the pair's margin and
+    the hedge benefit; kept a while, read in the background, "not read" with the reason when unavailable. trades.hedges
+    stays pure: this module only adds the ``margin`` block to a group;
+  * your Kite alerts: market-data's GET /api/account/alerts (+ the trigger history of the triggered ones) -> name,
+    condition, on/off and when it last triggered.
+
+Every figure is Kite's or the model's as market-data answers it; nothing is recomputed here beyond picking the biggest
+difference. Read only: a calculation or a read; nothing places, modifies or cancels an order, and no Kite alert is
+created, changed or deleted."""
+from __future__ import annotations
+
+import asyncio
+import logging
+import threading
+import time
+from datetime import datetime, timezone
+from typing import Callable
+
+import httpx
+from fastapi import APIRouter
+
+from shared.contracts import market_data_client
+from shared.observability.service_token import service_headers
+from trades.personal_rules import _fmt_price, _fmt_rupees, _num
+
+log = logging.getLogger(__name__)
+
+CHARGES_PATH = "/api/kite/charges/today"
+BASKET_PATH = "/api/kite/basket-margin"
+ALERTS_PATH = "/api/account/alerts"
+CHARGES_ROUTE = "/api/trades/personal/kite-charges"
+ALERTS_ROUTE = "/api/trades/personal/kite-alerts"
+CACHE_SECONDS = 60.0          # the charges and alerts answers (market-data keeps Kite's for 30 s itself)
+MARGIN_SECONDS = 120.0        # a pair's margin moves with the price; one Kite calculation per pair per 2 minutes
+HISTORY_READS = 5             # at most this many alerts' trigger histories per alerts read (the latest triggered)
+PRODUCTS = frozenset({"CNC", "NRML", "MIS"})
+CALLER = {"X-MarketMind-Caller": "trades-kite-calcs"}
+
+# market-data's fixed outcome codes (market_data/order_margin.py and friends) -> plain words
+CODE_WORDS = {"SESSION_INVALID": "Kite is not logged in", "KITE_NOT_CONFIGURED": "Kite is not set up on this machine",
+              "KITE_CHARGES_UNAVAILABLE": "Kite did not answer", "KITE_BASKET_MARGIN_UNAVAILABLE": "Kite did not answer"}
+PART_WORDS = {"stt": "STT", "exchange": "exchange charges", "sebi": "SEBI fee", "brokerage": "brokerage",
+              "stamp_duty": "stamp duty", "gst": "GST"}
+ATTRIBUTE_WORDS = {"LastTradedPrice": "last price", "HighPrice": "day high", "LowPrice": "day low",
+                   "OpenPrice": "open", "ClosePrice": "close", "DayChange": "day change", "DayChangePercent": "day change %"}
+STATUS_WORDS = {"enabled": "on", "disabled": "off"}
+OPERATOR_WORDS = {">=": "at or above", "<=": "at or below", ">": "above", "<": "below", "==": "at"}
+
+
+def why_not(status: int | None, body) -> str:
+    """The plain reason a market-data read gave no answer."""
+    code = body.get("detail") if isinstance(body, dict) and isinstance(body.get("detail"), str) else None
+    if code in CODE_WORDS:
+        return CODE_WORDS[code]
+    return f"market-data answered HTTP {status}" if status else "market-data did not answer"
+
+
+def not_read(reason: str) -> dict:
+    return {"state": "not_read", "word": "not read", "reason": reason}
+
+
+# ── the charges check ──
+def _name(row: dict) -> str:
+    return f"{row.get('transaction_type') or ''} {row.get('quantity') or ''} {row.get('tradingsymbol') or ''}".strip()
+
+
+def charges_check(body: dict) -> dict:
+    """market-data's charges comparison -> the card: the day's totals, the biggest difference and plain notes. Pure."""
+    summary = body.get("summary") if isinstance(body.get("summary"), dict) else {}
+    orders = [r for r in body.get("orders") or [] if isinstance(r, dict)]
+    day = str(body.get("fetched_at") or "")[:10] or None
+    rows, notes = [], []
+    for r in orders:
+        status = str(r.get("status") or "")
+        row = {"name": _name(r), "status": status}
+        if status == "OK":
+            kite, ours, diff = (r.get(k) or {} for k in ("kite", "model", "diff"))
+            row.update(kite=_num(kite.get("total")), ours=_num(ours.get("total")), diff=_num(diff.get("total")))
+            parts = [(k, _num(diff.get(k))) for k in PART_WORDS if _num(diff.get(k)) is not None]
+            top = max(parts, key=lambda p: abs(p[1]), default=None)
+            row["most_in"] = PART_WORDS[top[0]] if top and top[1] else None
+            row["word"] = "matches" if not row["diff"] else "differs"
+        elif status == "UNMODELLED":
+            row.update(kite=_num((r.get("kite") or {}).get("total")), ours=None, diff=None,
+                       word="our model cannot price it")
+        else:
+            row.update(kite=None, ours=None, diff=None, word="Kite's answer did not match this order")
+        rows.append(row)
+    priced = [r for r in rows if r["status"] == "OK"]
+    biggest = max((r for r in priced if r["diff"]), key=lambda r: abs(r["diff"]), default=None)
+    unmodelled, unmatched = int(summary.get("unmodelled") or 0), int(summary.get("unmatched") or 0)
+    if unmodelled:
+        notes.append(f"{unmodelled} order{'s' if unmodelled != 1 else ''} our model cannot price (Kite priced "
+                     f"{'them' if unmodelled != 1 else 'it'}); left out of the totals")
+    if unmatched:
+        notes.append(f"{unmatched} order{'s' if unmatched != 1 else ''} Kite's answer did not match; left out of the "
+                     "totals")
+    kite_total, ours_total, gap = (_num(summary.get(k)) for k in ("kite_total", "model_total", "diff"))
+    if not orders:
+        headline = "No fills today: nothing to check"
+    elif not priced:
+        headline = "No order could be compared"
+    else:
+        side = "more than" if gap and gap > 0 else "less than" if gap and gap < 0 else "the same as"
+        headline = (f"Kite charged {_fmt_rupees(kite_total, signed=False)} on {len(priced)} order"
+                    f"{'s' if len(priced) != 1 else ''}; our model said {_fmt_rupees(ours_total, signed=False)}"
+                    + (f", {_fmt_rupees(abs(gap), signed=False)} {side} Kite" if gap else ", the same"))
+    return {"state": "ok", "day": day, "headline": headline, "kite_total": kite_total, "ours_total": ours_total,
+            "diff": gap, "diff_pct": _num(summary.get("diff_pct")), "priced": len(priced), "unmodelled": unmodelled,
+            "unmatched": unmatched, "notes": notes, "rows": rows,
+            "biggest": None if biggest is None else {**biggest, "line": (
+                f"Biggest difference: {biggest['name']}: Kite {_fmt_rupees(biggest['kite'], signed=False)}, ours "
+                f"{_fmt_rupees(biggest['ours'], signed=False)} ({_fmt_rupees(biggest['diff'])}"
+                + (f", mostly {biggest['most_in']}" if biggest.get("most_in") else "") + ")")},
+            "basis": "Kite's charges calculation of today's fills (its contract note) against our charges model; "
+                     "Kite checks today's fills only",
+            "fetched_at": body.get("fetched_at")}
+
+
+# ── your Kite alerts ──
+def _side_of(prefix: str, a: dict) -> str:
+    return str(a.get(f"{prefix}_tradingsymbol") or "")
+
+
+def condition(a: dict) -> str:
+    """'NIFTY 50 last price at or above 26,000.00' from Kite's alert fields; '' when Kite gave none."""
+    lhs = _side_of("lhs", a)
+    attr = ATTRIBUTE_WORDS.get(str(a.get("lhs_attribute") or ""), str(a.get("lhs_attribute") or "").lower())
+    op = OPERATOR_WORDS.get(str(a.get("operator") or ""), str(a.get("operator") or ""))
+    if str(a.get("rhs_type") or "") == "instrument":
+        rhs_attr = ATTRIBUTE_WORDS.get(str(a.get("rhs_attribute") or ""), str(a.get("rhs_attribute") or "").lower())
+        rhs = f"{_side_of('rhs', a)} {rhs_attr}".strip()
+    else:
+        value = _num(a.get("rhs_constant"))
+        rhs = _fmt_price(value) if value is not None else str(a.get("rhs_constant") or "")
+    return " ".join(p for p in (lhs, attr, op, rhs) if p)
+
+
+def last_triggered(history) -> str | None:
+    """The newest trigger time of one alert's history (Kite's ``created_at`` per trigger), or None."""
+    times = [str(h.get("created_at")) for h in history or [] if isinstance(h, dict) and h.get("created_at")]
+    return max(times) if times else None
+
+
+def alerts_list(alerts, histories: dict | None = None) -> dict:
+    """Kite's alert list -> the card's rows (deleted ones left out), triggered first then by name. Pure."""
+    histories = histories or {}
+    rows = []
+    for a in alerts or []:
+        if not isinstance(a, dict) or str(a.get("status") or "").lower() == "deleted":
+            continue
+        status = str(a.get("status") or "").lower()
+        count = int(_num(a.get("alert_count")) or 0)
+        rows.append({"id": str(a.get("uuid") or ""), "name": str(a.get("name") or "unnamed alert"),
+                     "condition": condition(a), "status": STATUS_WORDS.get(status, status or "not known"),
+                     "why_off": str(a.get("disabled_reason") or "") or None, "times": count,
+                     "last_triggered": histories.get(str(a.get("uuid") or "")),
+                     "kind": "places a basket order on trigger" if str(a.get("type") or "") == "ato" else None})
+    rows.sort(key=lambda r: r["name"].lower())
+    rows.sort(key=lambda r: r["last_triggered"] or "", reverse=True)   # stable: the latest triggered first
+    on = sum(r["status"] == "on" for r in rows)
+    return {"state": "ok", "rows": rows, "headline": (f"{len(rows)} alert{'s' if len(rows) != 1 else ''} on Kite, "
+                                                      f"{on} on" if rows else "No alert set on Kite"),
+            "basis": "your alerts as Kite lists them (read only: set or change them on Kite)"}
+
+
+# ── reading market-data (the routes) ──
+class _Kept:
+    """One answer per key, kept CACHE_SECONDS (a failed read too, so a down Kite is not asked on every view)."""
+
+    def __init__(self, seconds: float, clock: Callable[[], float] = time.monotonic):
+        self.seconds, self.clock, self.values = seconds, clock, {}
+
+    def get(self, key):
+        hit = self.values.get(key)
+        return hit[1] if hit and self.clock() - hit[0] < self.seconds else None
+
+    def put(self, key, value):
+        self.values[key] = (self.clock(), value)
+        return value
+
+
+async def _get(client: httpx.AsyncClient, path: str, params=None) -> tuple[int | None, object]:
+    try:
+        response = await client.get(f"{market_data_client.base_url()}{path}", params=params,
+                                    headers={**service_headers(), **CALLER})
+        try:
+            body = response.json()
+        except ValueError:
+            body = None
+        return response.status_code, body
+    except httpx.HTTPError as exc:
+        log.warning("kite_calcs_read_failed path=%s error=%s", path, type(exc).__name__)
+        return None, None
+
+
+async def read_charges(client: httpx.AsyncClient) -> dict:
+    status, body = await _get(client, CHARGES_PATH)
+    if status != 200 or not isinstance(body, dict):
+        return not_read(why_not(status, body))
+    return charges_check(body)
+
+
+async def read_alerts(client: httpx.AsyncClient) -> dict:
+    status, body = await _get(client, ALERTS_PATH)
+    if status != 200 or not isinstance(body, dict) or not isinstance(body.get("data"), list):
+        return not_read(why_not(status, body))
+    alerts = [a for a in body["data"] if isinstance(a, dict)]
+    triggered = sorted((a for a in alerts if (_num(a.get("alert_count")) or 0) > 0 and a.get("uuid")
+                        and str(a.get("status") or "").lower() != "deleted"),
+                       key=lambda a: str(a.get("updated_at") or ""), reverse=True)[:HISTORY_READS]
+    histories = {}
+    for a in triggered:
+        h_status, h_body = await _get(client, f"{ALERTS_PATH}/{a['uuid']}/history")
+        if h_status == 200 and isinstance(h_body, dict):
+            histories[str(a["uuid"])] = last_triggered(h_body.get("data"))
+    return {**alerts_list(alerts, histories), "as_of": body.get("as_of")}
+
+
+def kite_calcs_router(clock: Callable[[], float] = time.monotonic, transport: httpx.AsyncBaseTransport | None = None):
+    """GET CHARGES_ROUTE and ALERTS_ROUTE: the charges check and your Kite alerts, each kept CACHE_SECONDS."""
+    router = APIRouter()
+    kept = _Kept(CACHE_SECONDS, clock)
+
+    async def answer(key: str, read) -> dict:
+        hit = kept.get(key)
+        if hit is not None:
+            return hit
+        async with httpx.AsyncClient(transport=transport, timeout=httpx.Timeout(8.0, connect=1.0)) as client:
+            value = await read(client)
+        return kept.put(key, {**value, "read_at": datetime.now(timezone.utc).isoformat()})
+
+    @router.get(CHARGES_ROUTE)
+    async def kite_charges() -> dict:
+        """Today's fills: Kite's charges against our model, in plain words (read only; a calculation)."""
+        return await answer("charges", read_charges)
+
+    @router.get(ALERTS_ROUTE)
+    async def kite_alerts() -> dict:
+        """Your Kite alerts: name, condition, on/off, last triggered (read only)."""
+        return await answer("alerts", read_alerts)
+
+    return router
+
+
+# ── the hedged pair's margin ──
+def basket_legs(group: dict, items_by_id: dict) -> tuple[list[str] | None, str | None]:
+    """The basket-margin legs (EXCHANGE:SYMBOL:SIDE:QUANTITY:PRODUCT) of one hedge group, or (None, plain reason)."""
+    specs = []
+    for leg_id in group.get("legs") or []:
+        item = items_by_id.get(str(leg_id)) or {}
+        if item.get("account"):
+            return None, "a tracked account's pair: Kite's margin is read for your own account only"
+        qty = abs(int(_num(item.get("quantity")) or 0))
+        side = "SELL" if str(item.get("side") or "").upper() == "SELL" or (_num(item.get("quantity")) or 0) < 0 else "BUY"
+        product = str(item.get("product") or "").upper()
+        exchange, symbol = str(item.get("exchange") or "").upper(), str(item.get("tradingsymbol") or "")
+        if not (exchange and symbol and qty and product in PRODUCTS) or ":" in symbol:
+            return None, "a leg has no exchange, symbol, quantity or product to ask Kite with"
+        specs.append(f"{exchange}:{symbol}:{side}:{qty}:{product}")
+    if not 2 <= len(specs) <= 4:
+        return None, "Kite's basket margin takes 2 to 4 legs"
+    return specs, None
+
+
+def margin_block(body: dict) -> dict:
+    """market-data's basket margin -> the pair card's lines. Pure."""
+    initial, final, benefit = (_num(body.get(k)) for k in ("initial", "final", "benefit"))
+    return {"state": "ok", "margin": final, "without_hedge": initial, "benefit": benefit,
+            "line": (f"Margin for the pair {_fmt_rupees(final, signed=False)}; the legs alone "
+                     f"{_fmt_rupees(initial, signed=False)}, so the hedge saves {_fmt_rupees(benefit, signed=False)}"),
+            "basis": "Kite's basket margin calculation of the pair (a calculation; nothing is ordered)",
+            "fetched_at": body.get("fetched_at")}
+
+
+class BasketMargins:
+    """The pairs' margins, read off the view's build: a kept answer is served at once (MARGIN_SECONDS), a missing or
+    old one is read by ONE background thread per pair and ``on_new`` is called when it lands, so the view is rebuilt.
+    Until the first answer the block says "being read"."""
+
+    def __init__(self, on_new: Callable[[], None] = lambda: None, clock: Callable[[], float] = time.monotonic,
+                 transport: httpx.BaseTransport | None = None, spawn=None):
+        self.on_new, self.clock, self.transport = on_new, clock, transport
+        self.spawn = spawn or (lambda fn: threading.Thread(target=fn, name="basket-margin", daemon=True).start())
+        self._kept: dict[tuple, tuple[float, dict]] = {}
+        self._reading: set[tuple] = set()
+        self._lock = threading.Lock()
+
+    def _read(self, legs: list[str]) -> dict:
+        params = [("leg", leg) for leg in legs] + [("consider_positions", "false")]
+        try:
+            with httpx.Client(transport=self.transport, timeout=httpx.Timeout(8.0, connect=1.0)) as client:
+                response = client.get(f"{market_data_client.base_url()}{BASKET_PATH}", params=params,
+                                      headers={**service_headers(), **CALLER})
+            try:
+                body = response.json()
+            except ValueError:
+                body = None
+            if response.status_code == 200 and isinstance(body, dict) and _num(body.get("final")) is not None:
+                return margin_block(body)
+            return not_read(why_not(response.status_code, body))
+        except httpx.HTTPError as exc:
+            log.warning("kite_calcs_basket_failed error=%s", type(exc).__name__)
+            return not_read(why_not(None, None))
+
+    def _refresh(self, key: tuple) -> None:
+        try:
+            value = self._read(list(key))
+            with self._lock:
+                old = self._kept.get(key)
+                self._kept[key] = (self.clock(), value)
+            same = old is not None and {**old[1], "fetched_at": None} == {**value, "fetched_at": None}
+            if not same:
+                self.on_new()
+        finally:
+            with self._lock:
+                self._reading.discard(key)
+
+    def get(self, legs: list[str]) -> dict:
+        key = tuple(legs)
+        with self._lock:
+            kept = self._kept.get(key)
+            start = (kept is None or self.clock() - kept[0] >= MARGIN_SECONDS) and key not in self._reading
+            if start:
+                self._reading.add(key)
+        if start:
+            self.spawn(lambda: self._refresh(key))
+        return kept[1] if kept is not None else {"state": "reading", "word": "being read",
+                                                  "reason": "Kite's margin for the pair is being read"}
+
+    def annotate(self, groups: list[dict], items: list[dict]) -> list[dict]:
+        """Each group with its ``margin`` block (a copy; the groups from trades.hedges are not changed)."""
+        by_id = {str(i.get("id")): i for i in items or [] if isinstance(i, dict)}
+        out = []
+        for group in groups or []:
+            legs, reason = basket_legs(group, by_id)
+            out.append({**group, "margin": self.get(legs) if legs else not_read(reason)})
+        return out

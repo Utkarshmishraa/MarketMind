@@ -16,6 +16,7 @@ import TradingCalendar from './TradingCalendar';
 import {DayVsIdeas} from './DayAndAlerts';
 import ManualJournal from './ManualJournal';
 import RangeTrades from './RangeTrades';
+import ChargesCheck from './ChargesCheck';
 import {ANALYTICS_PATH, DEFAULT_PERIOD, PERIODS, coverageLine, periodPerf} from './history-model';
 import styles from './History.module.css';
 
@@ -67,6 +68,8 @@ export function historyCards({history, fallback = null, schedule = null}) {
     {id: 'calendar', title: `Calendar · ${label}`, w: 2, body: needs(history, d => folded('Review trading calendar', 'calendar',
       <TradingCalendar period={d.period} schedule={schedule} calendar={d.booked_calendar} />))},
     {id: 'day-review', title: 'Your day vs the ideas', body: <DayVsIdeas />},
+    // T-3397 (owner 12 Nov 2026): Kite's charges of today's fills against our charges model
+    {id: 'charges', title: 'Charges check · today', body: <ChargesCheck />},
     // owner 11 Nov 2026 (the old History range): any span of closed trades, older than Today's 30 days too
     {id: 'range', title: 'Trades in a range', w: 2, body: <RangeTrades />},
   ];
