@@ -26,14 +26,14 @@ history. MIA's **Development** page reads this file.
 
 **IN REVIEW audit 13 Oct 2026:** 8 evidence-complete tickets moved to `docs/board-archive/2026-10.md`; 51 remain open for documented partial scope, required live/session checks, incomplete acceptance tests, or owner/reviewer decisions. Evidence and dispositions: `docs/reviews/2026-10/review-closure-2026-10-13.md`.
 <!-- status:start -->
-**Status at a glance** — generated 12 Nov 2026 17:37 IST (after `80550f881`) by `python scripts/tasks.py`; do not edit by hand.
+**Status at a glance** — generated 12 Nov 2026 17:45 IST (after `202babc6b`) by `python scripts/tasks.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
-| Claude | 18 | 71 |  | 89 | 2059 |
+| Claude | 18 | 71 |  | 92 | 2059 |
 | Codex |  |  |  |  | 395 |
 | User |  |  |  |  | 11 |
-| **All (2653)** | **18** | **71** | **0** | **89** | **2465** |
+| **All (2656)** | **18** | **71** | **0** | **92** | **2465** |
 
 **In Progress:** T-1023 (Claude), T-2439 (Claude), T-2273 (Claude), T-2784 (Claude), T-3004 (Claude), T-3065 (Claude), T-3071 (Claude), T-3094 (Claude), T-3166 (Claude), T-3178 (Claude), T-3190 (Claude), T-3193 (Claude), T-3202 (Claude), T-3205 (Claude), T-3206 (Claude), T-3212 (Claude), T-3299 (Claude), T-3353 (Claude)
 
@@ -1985,6 +1985,9 @@ history. MIA's **Development** page reads this file.
 | T-3385 | P2 Equity/futures charge copies in backtest/core/engine.py equity_costs, collector/validation.py equity_costs and tomorrow_watchlist_stretch_study fee_pct read a missing rate as 0: move to option_charges.tariff_charges (next backtest rebuild) | Claude | TODO | From T-3357. Test: charge parity tests. |
 | T-3386 | P2 · [perf] api broker /zerodha/candles/history over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: API read broker /zerodha/candles/history 641.63 ms against its budget 500.0 ms (in-app timing, over budget for 17 min, 12 Nov 14:41 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. |
 | T-3387 | P1 Trades: a hedged pair is one combined, clickable card with its legs inside (break-even, covered level, protection paid/worth); list counts positions | Claude | DONE; live check 12 Nov 17:05 (web 3d62a3706): NIFTY put's ladder reads 'Pair stop: 24810.00 on the protected future' with no rupees (was +15.8 lakh); Pair stop tile; pairs Open 2 clickable | Owner 12 Nov 16:00: Trades showed 6 holding cards, two (the pair cards) not clickable; wants hedges read in one combined way. Files: core/trades/hedges.py, core/web/components/trades/TradesList.jsx. Acceptance: one card per pair opens the future's file, legs inside open their own, pair shows break-even/covered/premium; open count = positions. Test: `pytest trades/tests/test_t3356_hedges.py; vitest tests/t3356-hedge-pair.test.jsx`. |
+| T-3388 | P2 Research: sideways-day filter for intraday crossover families (EMA 9/20 30m/45m, DEMA 10/20 15m) and no new intraday entry late in the day | Claude | TODO | 12 Nov paper (sideways day): EMA 9/20 30m 0/3 (-4,974), 45m 0/1 (-5,319), DEMA breakdown 0/2 (-4,471, one entry 15:00 time-exited with 607 charges); verified alerts in sideways regime 0/3 (-10,032 base). Replay-test a trend/range filter and an entry cutoff on the full history; one day is not evidence (owner: improve, never switch off). Test: `replay study, pre-registered`. |
+| T-3389 | P2 Research: 44 EMA pullback intraday trail too tight in chop (12 Nov: 2 of 10 won, 5 trailing stops, -9,411) | Claude | TODO | Replay-test a wider / ATR-based trail for INTRADAY_44EMA_PULLBACK on range days vs trend days; pre-register first. Test: `replay study`. |
+| T-3390 | P2 Paper ledger: BREAKOUT and PULLBACK rows close at target with no rupee result (13 closed, 56 open unpriced on 12 Nov) | Claude | TODO | paper-today 12 Nov: BREAKOUT 9 TARGET_HIT, PULLBACK 4 TARGET_HIT, net 0, priced 0; 56 open rows no_price. Every paper row must carry a priced result or a reason. Test: `pytest paper ledger`. |
 | T-2479 | P2 · [perf] read today over budget | Claude | DONE | Auto-created by the host watchdog's dev perf capture: data read today 4067.0 ms against its budget 500.0 ms (in-app timing, over budget for 16 min, 30 Oct 22:26 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Recovered: within budget for 24 h (last over budget 31 Oct 03:00 IST); not closed automatically, the lead closes after a live check. Live 1 Nov ~11:00 IST, off-market (10 curl reads 20 s apart + 24 h slow list with start-up reads excluded): live 8-33 ms (median 12); within budget. The old over-budget readings were the 30 Oct browser stall behind /api/shell/stream and start-up windows. Session-time regressions are caught by the slow list. |
 | T-2480 | P2 · [perf] read watchlist over budget | Claude | DONE; not on the live weighted slow list, 24 h window read 7 Nov 03:08 IST covering the 6 Nov session | Auto-created by the host watchdog's dev perf capture: data read watchlist 3358 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 30 Oct 22:28 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Still over budget 31 Oct 01:29 IST: 3312 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). Still over budget 31 Oct 17:36 IST: 700 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). 1 Nov: live 9-18 ms; rare 900 ms spikes, cause not proven (positions read from trades or the instrument list); check in session. Recovered: within budget for 24 h (last over budget 31 Oct 17:36 IST); not closed automatically, the lead closes after a live check. Over budget again 04 Nov 12:58 IST: 780 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). Recovered: within budget for 24 h (last over budget 04 Nov 12:58 IST); not closed automatically, the lead closes after a live check. 5 Nov: merged duplicates T-2743 (desk watch read); fixes today: rows_at_once, kept answers, market-data chain/quote fixes; check the in-session p95 on 6 Nov |
 | T-2481 | P2 · [perf] read status over budget | Claude | DONE | Auto-created by the host watchdog's dev perf capture: data read status 3483 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 30 Oct 22:28 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Recovered: within budget for 24 h (last over budget 30 Oct 23:59 IST); not closed automatically, the lead closes after a live check. Live 1 Nov ~11:00 IST, off-market (10 curl reads 20 s apart + 24 h slow list with start-up reads excluded): live 19-28 ms; within budget. The old over-budget readings were the 30 Oct browser stall behind /api/shell/stream and start-up windows. Session-time regressions are caught by the slow list. |
@@ -4776,6 +4779,9 @@ Generated from the task database by `python scripts/tasks.py`; do not edit by ha
 | T-3385 | 2026-11-12 |  |  |  |
 | T-3386 | 2026-11-12 |  |  |  |
 | T-3387 | 2026-11-12 | 2026-11-12 | 2026-11-12 | 2026-11-12 |
+| T-3388 | 2026-11-12 |  |  |  |
+| T-3389 | 2026-11-12 |  |  |  |
+| T-3390 | 2026-11-12 |  |  |  |
 | T-2479 | 2026-10-30 |  |  | 2026-11-01 |
 | T-2480 | 2026-10-30 |  |  | 2026-11-07 |
 | T-2481 | 2026-10-30 |  |  | 2026-11-01 |
