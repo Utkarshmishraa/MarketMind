@@ -153,6 +153,13 @@ def _max_age() -> float:
         return 0.0   # fails closed: every in-session stock price reads old
 
 
+def _setup_names() -> dict[str, str]:
+    """T-3406: {family: name} of the My strategy setups (config/my_strategies.yaml, the file as written; an unreadable
+    file gives none, so the page falls back to the idea type's plain words)."""
+    from ideas.ideas import my_strategies
+    return {s.family: s.name for s in my_strategies.parse_file().strategies if s.name}
+
+
 def _start_behind(store, session: str, ids: frozenset, costs_cfg: dict | None) -> None:
     threading.Thread(target=_resolve_fills, args=(store, session, ids, costs_cfg, True), daemon=True,
                      name="paper-today-fills").start()
@@ -176,10 +183,10 @@ def register(router: APIRouter, ctx: SimpleNamespace) -> None:
             fills = await asyncio.to_thread(_closed_fills, ctx.live, items, session, costs_cfg)
             quiet = liquidity.quiet_since(clk.now()) is not None
             stocks = await _stock_quotes(paper_today.open_stocks(items), session, quiet)
-            notional, max_age = await asyncio.to_thread(lambda: (_equity_notional(), _max_age()))
+            notional, max_age, names = await asyncio.to_thread(lambda: (_equity_notional(), _max_age(), _setup_names()))
         except Exception as exc:  # noqa: BLE001 - the card says the read failed; nothing else depends on it
             _log.warning("paper_today_failed error=%s", type(exc).__name__)
             raise HTTPException(503, "Paper trades unavailable; check Operations.") from exc
         now = clk.now()
         return paper_today.build_body(items, quotes, session, costs_cfg, base, now, liquidity.quiet_since(now) is not None,
-                                      clk.today().isoformat(), fills, stocks, notional, max_age)
+                                      clk.today().isoformat(), fills, stocks, notional, max_age, names)

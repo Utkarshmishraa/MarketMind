@@ -17,7 +17,7 @@ import {usePaperScoreCards} from './PaperLedger';
 import {usePaperTodayCard} from './PaperToday';
 import {usePaperScorecardCard} from './Scorecard';   // owner 12 Nov 2026: the lane's session scorecard
 import {usePerformanceCards} from './Performance';   // T-2642 performance matrix + research summary
-import {paperKpis} from './paper-board';
+import {paperKpis, withoutPageLabel} from './paper-board';
 import {simulationLabel} from './model';
 import own from '@/components/backtesting/BacktestScreens.module.css';
 
@@ -45,6 +45,6 @@ export default function BacktestPaper() {
   </div>;
   return <main className={own.screen} data-page="backtest-paper">
     <h1 className="ui-sr">Backtest · Paper</h1>
-    <PageLayout label="Backtest · Paper" kpis={kpis} top={bar} cards={[today, scorecard, scores, sessions, ...performance]} />
+    <PageLayout label="Backtest · Paper" kpis={kpis} top={bar} cards={withoutPageLabel([today, scorecard, scores, sessions, ...performance], simulationLabel(kind))} />
   </main>;
 }

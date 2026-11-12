@@ -67,10 +67,10 @@ function cells(res) {
     net: after ? res.net_rupees : null};
 }
 
-function rowView(row, inSession) {
+function rowView(row, inSession, names = {}) {
   const base = {key: row.idea_id, id: row.idea_id, state: row.state, paper: PAPER_NOTE, name: row.label || row.symbol || 'Contract not recorded',
     family: String(row.family || ''), entryPrice: price(row.entry),
-    type: familyName(row.family), side: SIDE[row.side] || 'Side not recorded', carried: row.carried ? `Opened ${istDate(row.opened_session)}` : null,
+    type: names[row.family] || familyName(row.family), side: SIDE[row.side] || 'Side not recorded', carried: row.carried ? `Opened ${istDate(row.opened_session)}` : null,
     lot: isNum(row.lot_size) ? `1 lot of ${row.lot_size}` : isNum((row.result || row.open)?.quantity) ? `${(row.result || row.open).quantity} shares` : null,
     entry: `${price(row.entry)} at ${whenOf(row.entry_at, row.carried)}`};
   if (row.state === 'closed') {
@@ -158,8 +158,10 @@ export function paperTodayView(body, {minN = null} = {}) {
   const inSession = Boolean(body?.in_session);
   const live = inSession && Boolean(body?.is_today);
   const counts = body?.counts || {};
-  const inTrade = rows.filter(r => r.state === 'in_trade').map(r => rowView(r, inSession));
-  const closed = rows.filter(r => r.state === 'closed').map(r => rowView(r, inSession));
+  // T-3406: a My strategy setup by its own name (the server's family_names), never its register id
+  const names = body?.family_names && typeof body.family_names === 'object' ? body.family_names : {};
+  const inTrade = rows.filter(r => r.state === 'in_trade').map(r => rowView(r, inSession, names));
+  const closed = rows.filter(r => r.state === 'closed').map(r => rowView(r, inSession, names));
   const waiting = counts.waiting || 0, notTraded = counts.not_traded || 0;
   const date = body?.session ? istDate(body.session) : '';
   return {state: rows.length ? 'rows' : 'empty', live, paper: PAPER_NOTE,
