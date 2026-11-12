@@ -12,7 +12,11 @@ import os
 SWITCH = "MIA_KITE_GATEWAY_READS"
 # the account reads market-data serves (GET /api/account/<name>) and the Kite path each one reads
 ACCOUNT_PATHS = {"holdings": "/portfolio/holdings", "trades": "/trades", "orders": "/orders",
-                 "profile": "/user/profile", "margins": "/user/margins/equity"}
+                 "profile": "/user/profile", "margins": "/user/margins/equity",
+                 # T-3393 (Kite Connect v3, retrieved 2026-11-12): held stocks in a running exchange auction
+                 # (https://kite.trade/docs/connect/v3/portfolio/) and the owner's own Kite alerts, read only
+                 # (https://kite.trade/docs/connect/v3/alerts/; creating, changing or deleting one is never called)
+                 "auctions": "/portfolio/holdings/auctions", "alerts": "/alerts"}
 
 
 def on(env=None) -> bool:
