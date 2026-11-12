@@ -70,10 +70,9 @@ export function WinRateKpi({metric}) {
 
 /** Net P&L: the partial sum (with its coverage) when some trades have no charges yet (old NetKpi, live 23 Oct). */
 export function NetKpi({metric}) {
-  const money = v => exactMoney(v, {sign: true});
-  if (isNum(metric?.value) || !isNum(metric?.partial_value)) return <Kpi label="Net P&L" metric={metric} fmt={money} toneOf={signTone} />;
+  if (isNum(metric?.value) || !isNum(metric?.partial_value)) return <Kpi label="Net P&L" metric={metric} fmt={v => exactMoney(v, {sign: true})} toneOf={signTone} />;
   const missing = Number(metric.n_missing_costs) || 0, total = (Number(metric.n) || 0) + missing;
-  return <Tile testId="net-pnl-partial" label="Net P&L" value={money(metric.partial_value)} valueTone={signTone(metric.partial_value)}
+  return <Tile testId="net-pnl-partial" label="Net P&L" value={exactMoney(metric.partial_value, {sign: true})} valueTone={signTone(metric.partial_value)}
     tip={`Sum of the ${metric.n} closed trades whose charges are known; ${missing} without charges are not counted`}
     line={`${metric.n} of ${total} with charges`} />;
 }

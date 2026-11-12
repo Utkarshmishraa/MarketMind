@@ -30,7 +30,7 @@ export function DirectionDetail({meters}) {
         {m.cuts ? ` · leans up at ${m.cuts.up} or more, down at ${m.cuts.down} or less` : ''}</p>
       {m.inputs.length ? <ul>{m.inputs.map(i => <li key={i.id}>{i.label}: {i.vote}{i.reason ? ` (${i.reason})` : ''}</li>)}</ul> : null}
     </div>)}
-    <p className="ui-state">The word is the market-data service&rsquo;s own rule decision from its weighted inputs. Its weights and cut-offs have no primary source.</p>
+    <p className="ui-state">The service&rsquo;s own rule from weighted inputs. Weights and cut-offs: no primary source.</p>
     <p className="ui-state">{METER_NOTE}</p>
   </div>;
 }
