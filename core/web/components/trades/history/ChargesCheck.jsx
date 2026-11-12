@@ -7,11 +7,10 @@ import {useQuery} from '@tanstack/react-query';
 import {getJson} from '@/lib/get-json';
 import {trackerBaseUrl} from '@/lib/backend-transport';
 import {exactMoney} from '@/lib/ui-core/money.js';
-import {DASH, amount} from '../trades-words';
+import {amount} from '../trades-words';
 import styles from './History.module.css';
 
 export const CHARGES_PATH = '/api/trades/personal/kite-charges';
-const money = v => (typeof v === 'number' && Number.isFinite(v) ? exactMoney(v) : DASH);
 
 /** The card's body for one answer (pure: tests render it with a fixed answer). */
 export function ChargesCheckBody({data, error = ''}) {
@@ -25,7 +24,7 @@ export function ChargesCheckBody({data, error = ''}) {
     {(data.notes || []).map(n => <p key={n} className="ui-state" data-tone="watch" data-testid="charges-note">{n}</p>)}
     {rows.length ? <details data-testid="charges-rows"><summary className={styles.dim}>Each order</summary>
       <ul aria-label="Kite's charges and ours by order">{rows.map((r, i) => <li key={`${r.name}-${i}`} data-status={r.status}>
-        <b>{r.name}</b>{' '}<span>Kite {money(r.kite)} · ours {money(r.ours)}{r.diff ? ` · ${amount(r.diff)}` : ''}</span>{' '}
+        <b>{r.name}</b>{' '}<span>Kite {exactMoney(r.kite)} · ours {exactMoney(r.ours)}{r.diff ? ` · ${amount(r.diff)}` : ''}</span>{' '}
         <small>{r.word}{r.most_in && r.diff ? `, mostly ${r.most_in}` : ''}</small></li>)}</ul>
     </details> : null}
     <p className={styles.dim}><small>{data.basis}</small></p>
