@@ -24,6 +24,7 @@ from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 
 import option_charges
+from market_data import kite_switches
 from market_data.kite import IST, KiteError
 from market_data.kite_calculations import CHARGES_ORDERS, calculate
 # one outcome vocabulary and one cache window for the account calculations (order_margin's)
@@ -201,6 +202,8 @@ def install(app: FastAPI, data) -> None:
         """The day's fills: Kite's contract-note charges against the modelled ones; 503 with a fixed code when Kite
         cannot answer. No order is placed, modified or cancelled."""
         no_store = {"Cache-Control": "no-store"}
+        if await kite_switches.off("charges"):   # T-3418: the owner switched this reader off; Kite is not called
+            return kite_switches.switched_off_answer()
         try:
             return JSONResponse(await today_report(data.kite), headers=no_store)
         except ChargesError as error:

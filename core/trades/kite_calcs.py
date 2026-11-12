@@ -46,7 +46,9 @@ CALLER = {"X-MarketMind-Caller": "trades-kite-calcs"}
 
 # market-data's fixed outcome codes (market_data/order_margin.py and friends) -> plain words
 CODE_WORDS = {"SESSION_INVALID": "Kite is not logged in", "KITE_NOT_CONFIGURED": "Kite is not set up on this machine",
-              "KITE_CHARGES_UNAVAILABLE": "Kite did not answer", "KITE_BASKET_MARGIN_UNAVAILABLE": "Kite did not answer"}
+              "KITE_CHARGES_UNAVAILABLE": "Kite did not answer", "KITE_BASKET_MARGIN_UNAVAILABLE": "Kite did not answer",
+              # T-3418: the owner switched this Kite read off (System > Kite and accounts > Kite API list)
+              "KITE_READ_SWITCHED_OFF": "switched off by the owner (System > Kite and accounts)"}
 PART_WORDS = {"stt": "STT", "exchange": "exchange charges", "sebi": "SEBI fee", "brokerage": "brokerage",
               "stamp_duty": "stamp duty", "gst": "GST"}
 ATTRIBUTE_WORDS = {"LastTradedPrice": "last price", "HighPrice": "day high", "LowPrice": "day low",

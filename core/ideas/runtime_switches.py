@@ -20,6 +20,12 @@ daily-loss limit (the same ``ui_prefs`` store, newest row wins, shared by every 
   closed: an unreadable store or a bad row gives the config value, so a scenario the config has OFF is never turned
   on by a broken store.
 
+* ``kite.<id>`` (on / off; T-3418, owner 12 Nov 2026): one per read-only Kite reader the Kite API list marks
+  ``switch: true`` (core/config/kite_api_catalogue.yaml via shared.contracts.kite_api_catalogue: charges, basket margin,
+  auctions, alerts, continuous history). Default on (the readers are in use). OFF: market-data does not call that
+  reader and answers "switched off" (market_data/kite_switches.py reads GET /api/ideas/ui-prefs/switches). An order,
+  GTT, alert or position change has no switch: the catalogue refuses one.
+
 ``core/config/ideas.yaml`` holds the default; an owner-set value wins. ``apply`` lays the owner's values over the ideas
 params (``IdeasService.params``), so both readers see the effective value without a second reader; every pass calls
 ``refresh`` first (one SQLite read, off the event loop) and a save updates the snapshot at once, so a flip applies on
@@ -42,6 +48,7 @@ from fastapi import APIRouter, Body, HTTPException, Request
 import shared.session
 from ideas import clock as clk
 from ideas.ideas.params import load_params
+from shared.contracts import kite_api_catalogue
 
 PREF_PREFIX = "switch."
 CHOICES: dict[str, tuple] = {
@@ -78,13 +85,18 @@ def scenario_names(params: dict | None = None) -> list[str]:
     return [SCENARIO_PREFIX + sid for sid in _entries(load_params() if params is None else params)]
 
 
+def kite_names() -> list[str]:
+    """T-3418: kite.<id> for each Kite reader the Kite API list gives an owner switch."""
+    return [kite_api_catalogue.SWITCH_PREFIX + rid for rid in kite_api_catalogue.switch_ids()]
+
+
 def _names() -> list[str]:
-    return [*CHOICES, *scenario_names()]
+    return [*CHOICES, *scenario_names(), *kite_names()]
 
 
 def _parse(name: str, value: Any) -> Any:
     """The stored form of ``value`` for switch ``name``; ValueError for anything not one of its choices."""
-    if name in ON_OFF or name.startswith(SCENARIO_PREFIX):
+    if name in ON_OFF or name.startswith((SCENARIO_PREFIX, kite_api_catalogue.SWITCH_PREFIX)):
         text = str(value).strip().lower()
         if value is True or text in ("true", "on"):
             return True
@@ -136,6 +148,8 @@ def apply(params: dict) -> dict:
     ``enabled`` of its option_lane.scenarios entry (copied, never the caller's nested dicts) before registry.load reads
     it; a switch whose entry the config no longer has is ignored."""
     for name, row in _state["rows"].items():
+        if name.startswith(kite_api_catalogue.SWITCH_PREFIX):   # T-3418: read by market-data, not a decisions param
+            continue
         if not name.startswith(SCENARIO_PREFIX):
             params[name] = row["value"]
             continue
@@ -167,6 +181,9 @@ def view(defaults: dict | None = None) -> dict:
         out[SCENARIO_PREFIX + sid] = {**one(SCENARIO_PREFIX + sid, entry.get("enabled") is True, (True, False)),
                                       "kind": "scenario", "scenario_id": sid, "label": str(entry.get("name") or sid),
                                       "maturity": entry.get("maturity")}
+    for name in kite_names():   # T-3418: one on / off switch per switchable Kite reader, default on
+        out[name] = {**one(name, True, (True, False)), "kind": "kite_api",
+                     "row_id": name[len(kite_api_catalogue.SWITCH_PREFIX):]}
     return out
 
 

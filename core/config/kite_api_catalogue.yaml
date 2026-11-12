@@ -1,0 +1,167 @@
+# T-3418 (owner 12 Nov 2026 22:40): every Kite Connect v3 API and what MarketMind does with it, the one list the owner's
+# System > Kite and accounts > "Kite API list" card shows (core/ideas/system_view/kite_api.py; read by
+# shared.contracts.kite_api_catalogue). Source: the Kite Connect v3 docs, each group's page below, retrieved 2026-11-12
+# (the 12 Nov catalogue, https://claude.ai/artifact/3s7uS6QJHwWjypJ2qR5fyA).
+#
+# status:  used     MarketMind calls it today (where: the file that calls it)
+#          helpful  read-only, not called yet; worth using
+#          future   changes an order, GTT, alert or position: locked, needs the owner decision on an order service
+#                   (T-3394). No code path exists and none may be added (tests/ops/test_t2498_no_order_path.py).
+#          never    no value to MarketMind (or not offered by the API)
+# path:    the Kite path with {placeholders}; core/ideas/tests/test_t3418_kite_api_catalogue.py checks every path the
+#          Kite callers name is listed here and marked used.
+# switch:  true = an owner on / off switch (core/ideas/runtime_switches.py, kite.<id>); OFF = market-data does not
+#          call that reader and answers "switched off". test: true = the card's Test button makes one read-only call
+#          through the existing reader (market-data GET /api/kite/test/<id>).
+# rate:    Kite's rate class (https://kite.trade/docs/connect/v3/exceptions/, retrieved 2026-11-12): quote 1 req/s,
+#          historical 3 req/s, order 10 req/s (400/min, 5,000/day), other 10 req/s; websocket = 3 connections per key,
+#          3,000 instruments each. MarketMind's own spacing: core/config/kite_limits.yaml.
+retrieved: "2026-11-12"
+docs: https://kite.trade/docs/connect/v3/
+future_line: "Future: needs the owner decision (order service)"
+groups:
+  - {id: user, name: User and session, source: "https://kite.trade/docs/connect/v3/user/"}
+  - {id: portfolio, name: Portfolio, source: "https://kite.trade/docs/connect/v3/portfolio/"}
+  - {id: orders, name: Orders and trades, source: "https://kite.trade/docs/connect/v3/orders/"}
+  - {id: gtt, name: GTT, source: "https://kite.trade/docs/connect/v3/gtt/"}
+  - {id: alerts, name: Alerts, source: "https://kite.trade/docs/connect/v3/alerts/"}
+  - {id: quotes, name: Market quotes and instruments, source: "https://kite.trade/docs/connect/v3/market-quotes/"}
+  - {id: historical, name: Historical candles, source: "https://kite.trade/docs/connect/v3/historical/"}
+  - {id: websocket, name: Live stream (WebSocket), source: "https://kite.trade/docs/connect/v3/websocket/"}
+  - {id: postbacks, name: Postbacks, source: "https://kite.trade/docs/connect/v3/postbacks/"}
+  - {id: margins, name: Margin and charges calculation, source: "https://kite.trade/docs/connect/v3/margins/"}
+  - {id: mf, name: Mutual funds, source: "https://kite.trade/docs/connect/v3/mutual-funds/"}
+  - {id: publisher, name: Publisher (offsite orders), source: "https://kite.trade/docs/connect/v3/publisher/"}
+endpoints:
+  # ── User and session ──
+  - {id: session_token, group: user, method: POST, path: /session/token, rate: other, status: used,
+     returns: "The day's access token from the login's request token",
+     where: [core/broker/src/services/kite_auth_service.py], note: "The owner's Kite login on the live machine only"}
+  - {id: user_profile, group: user, method: GET, path: /user/profile, rate: other, status: used,
+     returns: "User id, name, enabled exchanges, products and order types",
+     where: [core/broker/src/services/broker_positions.py, core/shared/contracts/gateway_reads.py, core/market_data/account_api.py]}
+  - {id: user_margins_segment, group: user, method: GET, path: "/user/margins/{segment}", rate: other, status: used,
+     returns: "Funds and margins of the equity (or commodity) segment",
+     where: [core/broker/src/services/margins_service.py, core/shared/contracts/gateway_reads.py], note: "Equity only; commodity not read"}
+  - {id: user_margins, group: user, method: GET, path: /user/margins, rate: other, status: used,
+     returns: "Funds and margins of both segments", where: [core/market_data/account_api.py], note: "Permission check only"}
+  - {id: session_logout, group: user, method: DELETE, path: /session/token, rate: other, status: never,
+     returns: "Ends the access token (API log out)", where: [], note: "Would log the live machine out; never wanted"}
+  # ── Portfolio ──
+  - {id: holdings, group: portfolio, method: GET, path: /portfolio/holdings, rate: other, status: used,
+     returns: "Delivery holdings: quantity, average price, last price, P&L, day change",
+     where: [core/broker/src/services/holdings_sync_service.py, core/shared/contracts/gateway_reads.py]}
+  - {id: positions, group: portfolio, method: GET, path: /portfolio/positions, rate: other, status: used,
+     returns: "Net and day positions with P&L", where: [core/broker/src/services/broker_positions.py]}
+  - {id: auctions, group: portfolio, method: GET, path: /portfolio/holdings/auctions, rate: other, status: used,
+     switch: true, test: true,
+     returns: "Exchange auctions running for stocks held in demat",
+     where: [core/shared/contracts/gateway_reads.py, core/market_data/account_api.py], note: "Held stocks in a short-delivery auction"}
+  - {id: position_convert, group: portfolio, method: PUT, path: /portfolio/positions, rate: other, status: future,
+     returns: "Converts a position's product (for example NRML to MIS)", where: []}
+  - {id: holdings_authorise, group: portfolio, method: POST, path: /portfolio/holdings/authorise, rate: other, status: future,
+     returns: "Starts the demat (TPIN) authorisation that allows selling holdings", where: []}
+  # ── Orders and trades ──
+  - {id: orders, group: orders, method: GET, path: /orders, rate: other, status: used,
+     returns: "The day's order book (open and executed)",
+     where: [core/broker/src/services/broker_positions.py, core/broker/src/services/trade_journal.py, core/shared/contracts/gateway_reads.py]}
+  - {id: order_history, group: orders, method: GET, path: "/orders/{order_id}", rate: other, status: used,
+     returns: "Every state of one order", where: [core/broker/src/services/broker_positions.py]}
+  - {id: trades, group: orders, method: GET, path: /trades, rate: other, status: used,
+     returns: "The day's executed fills",
+     where: [core/broker/src/services/trade_journal.py, core/shared/contracts/gateway_reads.py, core/market_data/kite_charges.py]}
+  - {id: order_trades, group: orders, method: GET, path: "/orders/{order_id}/trades", rate: other, status: helpful,
+     returns: "The fills of one order", where: [], note: "Small gain: today the fills are joined to orders by order id"}
+  - {id: order_place, group: orders, method: POST, path: "/orders/{variety}", rate: order, status: future,
+     returns: "Places an order (regular, AMO, cover, iceberg, auction)", where: []}
+  - {id: order_modify, group: orders, method: PUT, path: "/orders/{variety}/{order_id}", rate: order, status: future,
+     returns: "Changes an open order (at most 25 changes)", where: []}
+  - {id: order_cancel, group: orders, method: DELETE, path: "/orders/{variety}/{order_id}", rate: order, status: future,
+     returns: "Cancels an open order", where: []}
+  # ── GTT ──
+  - {id: gtt_list, group: gtt, method: GET, path: /gtt/triggers, rate: other, status: used,
+     returns: "Active GTTs and those of the last 7 days", where: [core/broker/src/services/broker_positions.py]}
+  - {id: gtt_one, group: gtt, method: GET, path: "/gtt/triggers/{id}", rate: other, status: helpful,
+     returns: "One GTT at any age or status", where: [], note: "Would show what became of a GTT older than 7 days"}
+  - {id: gtt_create, group: gtt, method: POST, path: /gtt/triggers, rate: other, status: future,
+     returns: "Creates a GTT (single or two-leg OCO)", where: []}
+  - {id: gtt_modify, group: gtt, method: PUT, path: "/gtt/triggers/{id}", rate: other, status: future,
+     returns: "Changes an active GTT", where: []}
+  - {id: gtt_delete, group: gtt, method: DELETE, path: "/gtt/triggers/{id}", rate: other, status: future,
+     returns: "Deletes an active GTT", where: []}
+  # ── Alerts ──
+  - {id: alerts, group: alerts, method: GET, path: /alerts, rate: other, status: used, switch: true, test: true,
+     returns: "Your own Kite alerts, by status",
+     where: [core/shared/contracts/gateway_reads.py, core/market_data/account_api.py], note: "Shown on the Dashboard (Your Kite alerts)"}
+  - {id: alert_one, group: alerts, method: GET, path: "/alerts/{uuid}", rate: other, status: helpful,
+     returns: "One alert", where: [], note: "The list already carries each alert"}
+  - {id: alert_history, group: alerts, method: GET, path: "/alerts/{uuid}/history", rate: other, status: used,
+     switch_of: alerts,
+     returns: "When an alert triggered, with the market data at that moment",
+     where: [core/market_data/account_api.py], note: "Switched with Your Kite alerts"}
+  - {id: alert_create, group: alerts, method: POST, path: /alerts, rate: other, status: future,
+     returns: "Creates an alert (simple, or ATO which places an order)", where: []}
+  - {id: alert_modify, group: alerts, method: PUT, path: "/alerts/{uuid}", rate: other, status: future,
+     returns: "Changes an alert", where: []}
+  - {id: alert_delete, group: alerts, method: DELETE, path: /alerts, rate: other, status: future,
+     returns: "Deletes alerts", where: []}
+  # ── Market quotes and instruments ──
+  - {id: quote, group: quotes, method: GET, path: /quote, rate: quote, status: used,
+     returns: "Full snapshot: OHLC, OI, circuit limits, 5-level depth (up to 500 names)",
+     where: [core/market_data/kite.py, core/market_data/account_api.py]}
+  - {id: quote_ltp, group: quotes, method: GET, path: /quote/ltp, rate: quote, status: used,
+     returns: "Last price only (up to 1,000 names)", where: [core/market_data/account_api.py], note: "Permission check only"}
+  - {id: quote_ohlc, group: quotes, method: GET, path: /quote/ohlc, rate: quote, status: helpful,
+     returns: "OHLC and last price (up to 1,000 names)", where: [], note: "A lighter fallback for the index and stock strip"}
+  - {id: instruments_exchange, group: quotes, method: GET, path: "/instruments/{exchange}", rate: other, status: used,
+     returns: "One exchange's instrument list (made once a day)", where: [core/market_data/kite.py],
+     note: "NSE, NFO, BSE, BFO, NSEIX"}
+  - {id: instruments_all, group: quotes, method: GET, path: /instruments, rate: other, status: helpful,
+     returns: "Every exchange's instrument list in one file", where: [], note: "Would add commodity and currency contracts"}
+  - {id: depth_20, group: quotes, method: "-", path: "", rate: "-", status: never,
+     returns: "20-level market depth", where: [], note: "Not offered by Kite Connect v3 (5 levels only)"}
+  # ── Historical candles ──
+  - {id: historical, group: historical, method: GET, path: "/instruments/historical/{token}/{interval}", rate: historical,
+     status: used, returns: "Candles from minute to day; open interest with oi=1",
+     where: [core/market_data/kite.py, core/market_data/account_api.py]}
+  - {id: continuous, group: historical, method: GET, path: "/instruments/historical/{token}/day?continuous=1", rate: historical,
+     status: used, switch: true, test: true,
+     returns: "Day candles stitched across expired futures contracts",
+     where: [core/market_data/kite.py, core/market_data/api.py], note: "Futures day history for the backtest"}
+  # ── WebSocket ──
+  - {id: ws_full, group: websocket, method: WS, path: "", rate: websocket, status: used,
+     returns: "Live last price, OHLC, volume, OI and 5-level depth", where: [core/collector/collector.py]}
+  - {id: ws_quote_ltp, group: websocket, method: WS, path: "", rate: websocket, status: never,
+     returns: "Fewer fields (quote or last-price mode)", where: [], note: "Full mode already carries them"}
+  - {id: ws_order, group: websocket, method: WS, path: "", rate: websocket, status: used,
+     returns: "Order updates over the live stream", where: [core/collector/collector.py], note: "Read-only order view"}
+  - {id: ws_message, group: websocket, method: WS, path: "", rate: websocket, status: helpful,
+     returns: "Broker messages and errors over the live stream", where: [], note: "Could feed the operations log"}
+  # ── Postbacks ──
+  - {id: postback, group: postbacks, method: POST, path: "", rate: "-", status: never,
+     returns: "Order updates pushed to a public web address", where: [], note: "Needs a public address; the live stream covers it"}
+  # ── Margin and charges calculation ──
+  - {id: margin_orders, group: margins, method: POST, path: /margins/orders, rate: other, status: used,
+     returns: "Margin of each order, with positions and open orders (a calculation)",
+     where: [core/market_data/kite_calculations.py, core/market_data/order_margin.py]}
+  - {id: basket_margin, group: margins, method: POST, path: /margins/basket, rate: other, status: used,
+     switch: true, test: true,
+     returns: "Margin of a hedge or spread basket with its benefit (a calculation)",
+     where: [core/market_data/kite_calculations.py, core/market_data/basket_margin.py], note: "The hedged pair's margin on Trades"}
+  - {id: charges, group: margins, method: POST, path: /charges/orders, rate: other, status: used, switch: true, test: true,
+     returns: "Contract note: brokerage, STT, exchange, GST, SEBI, stamp per order (a calculation)",
+     where: [core/market_data/kite_calculations.py, core/market_data/kite_charges.py], note: "The charges check on Trades History"}
+  # ── Mutual funds ──
+  - {id: mf_holdings, group: mf, method: GET, path: /mf/holdings, rate: other, status: helpful,
+     returns: "Mutual fund units held", where: [], note: "The full wealth picture on Portfolio"}
+  - {id: mf_sips, group: mf, method: GET, path: /mf/sips, rate: other, status: helpful,
+     returns: "Active and paused SIPs", where: [], note: "Monthly committed cash"}
+  - {id: mf_orders, group: mf, method: GET, path: /mf/orders, rate: other, status: helpful,
+     returns: "Mutual fund orders (last 7 days)", where: [], note: "Low value"}
+  - {id: mf_instruments, group: mf, method: GET, path: /mf/instruments, rate: other, status: helpful,
+     returns: "Mutual fund master list (names, NAV)", where: [], note: "Only with fund holdings"}
+  - {id: mf_place, group: mf, method: "-", path: "", rate: "-", status: never,
+     returns: "Fund order or SIP placement", where: [], note: "Not offered by the API (payment from the bank)"}
+  # ── Publisher ──
+  - {id: publisher, group: publisher, method: JS, path: "", rate: "-", status: future,
+     returns: "Sends an order basket to Kite for you to place", where: []}

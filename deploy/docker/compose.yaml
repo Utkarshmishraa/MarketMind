@@ -596,6 +596,7 @@ services:
       MIA_ARCHIVE_DIR: *archive-dir         # T-1640: the nightly archive, read-only here (jobs-state)
       MIA_ARCHIVE_OUTBOX: /var/lib/mia/archive-outbox   # T-3028: the Kite archive days + external-drive receipts, read-only
       SIGNAL_ENGINE_URL: http://collector:8005   # T-1314: option quotes from the engine's live ticks first, REST fallback
+      ORCHESTRATOR_API_BASE_URL: http://ideas:8001   # T-3418: the owner's Kite reader switches (GET /api/ideas/ui-prefs/switches)
     volumes:
       # T-1190: the machine's service token (generated once by Run-Docker.ps1), read-only
       - type: bind
