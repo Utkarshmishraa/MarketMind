@@ -80,7 +80,8 @@ describe('T-3218 the card faces lead with the line; the raw numbers are the draw
   const screen = () => optionsScreen({symbol: 'NIFTY', symbols: ['NIFTY', 'BANKNIFTY'], pair: 'NIFTY_BANKNIFTY', q: 'q1', strike: null,
     ui: {bandWhy: '', aWhy: false, term: '', tour: 0, learn: false}, now: F.NOW, actions: new Proxy({}, {get: () => () => {}}),
     renderers: FIXTURE_RENDERERS, data: SCREEN_DATA, staleAfter: F.CONTEXT_CONFIG.stale_after_seconds, placed: true});
-  const face = card => text(renderToStaticMarkup(<>{card.body}</>));
+  // T-3403: the face opens with the card's "what this means for you" line (tests/t3403); the lead line follows it
+  const face = card => text(renderToStaticMarkup(<>{card.body}</>).replace(/<p[^>]*data-meaning="[^"]*"[^>]*>[^<]*<\/p>/, ''));
   const drawer = card => text(renderToStaticMarkup(<>{card.detail}</>));
 
   it('each reading card face is its one lead line, with no strike rows, legends or lakh units', () => {

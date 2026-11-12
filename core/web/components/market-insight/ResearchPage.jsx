@@ -20,6 +20,8 @@ import {useShellSession} from '@/lib/shell-session';
 import {URGENCY_WORDS} from '@/lib/ui-core/urgency-words.js';
 import {openAsk} from '@/lib/ask-open';
 import {parseDeepLink} from './model';
+import {MeaningLine} from './parts';
+import {CARD_MEANINGS} from './page-words';
 import {OPTIONS_INDICES_ONLY, chartHref, stockQuoteUrl, contractChartHref, contractSearchUrl, looksLikeContract, newsHref, researchFromParams, researchHref, researchPageModel, researchSymbol, symbolPicks} from './research-model';
 import s from './ResearchPage.module.css';
 
@@ -160,15 +162,16 @@ export default function ResearchPage({initialParams = {}}) {
 
   const ideas = useDataset('ideasHistory');
   const model = researchPageModel({symbol: subject.symbol, phase, reads: {ideas: readOf(ideas)}});
+  // T-3403: each card says what it means for you first (page-words.js), its longer help in its drawer
   const cards = model.sections.map(section => ({
-    id: section.id, title: section.title, urgency: section.urgency,
+    id: section.id, title: section.title, urgency: section.urgency, help: CARD_MEANINGS[section.id]?.help,
     chip: URGENCY_WORDS[section.urgency] ? <span className="ui-chip" data-urgency={section.urgency}>{URGENCY_WORDS[section.urgency]}</span> : null,
-    body: <div data-testid={`research-${section.id}`} data-state={section.state}>{sectionBody(section)}</div>,
+    body: <div data-testid={`research-${section.id}`} data-state={section.state}><MeaningLine id={section.id} />{sectionBody(section)}</div>,
     detail: ideasDetail(section),
   }));
   // a stock: the search is its own card (option positions are recorded for the indices only)
-  const findCard = {id: 'find', title: 'Find a contract', urgency: 'info',
-    body: <div data-testid="research-find"><ContractSearch /><p className={s.dim}>{OPTIONS_INDICES_ONLY}</p></div>};
+  const findCard = {id: 'find', title: 'Find a contract', urgency: 'info', help: CARD_MEANINGS.find.help,
+    body: <div data-testid="research-find"><MeaningLine id="find" /><ContractSearch /><p className={s.dim}>{OPTIONS_INDICES_ONLY}</p></div>};
   return (
     <div className={s.page} data-testid="research-page" data-symbol={subject.symbol} data-kind={subject.kind}>
       <h1 className="ui-sr">Options · {subject.label}</h1>
