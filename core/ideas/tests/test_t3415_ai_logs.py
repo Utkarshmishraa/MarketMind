@@ -42,9 +42,9 @@ def stack(tmp_path, monkeypatch):
     st.install_service_token_guard(app, 'ideas')
     app.include_router(ops.router())
 
-    @app.post('/api/ideas/other-write')
     async def other():
         return {'ok': True}
+    app.add_api_route('/api/ideas/other-write', other, methods=['POST'])   # a write route that is not the intake
     return ops, TestClient(app), tmp_path
 
 

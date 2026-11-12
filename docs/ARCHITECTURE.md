@@ -131,7 +131,7 @@ The table is generated from `docs/architecture/owners.yaml` (the one ownership f
 | News ingestion, dedup and news store (T-1158/T-1159) | ai (AIAD `aiad.news`), the one writer (T-1257: no switch, no server collector) | AIAD `news.sqlite3` (aiad.news.v1, one dedup key) + RAG | server /news read adapter (`news_reader.py`); AIAD off = last stored server headlines (news.db, `market_feed.py` read-only), labelled STALE; the local copy runs no writer and says so | market_events from AIAD news T-1259 |
 | AI analysis | ai (AIAD), optional | AIAD stores | server and ideas adapters (degrade when off) | AI-off wording: T-1195 |
 | Screens (every page a person opens; owner 22 Oct: one role per component, no page in two places) | web (core/web) only; AIAD is backend only (models, news ingestion, knowledge/RAG, AI APIs) | - | the owner (browser, phone over Tailscale) | - |
-| Service token on every write route (ideas, trades, server) | shared (`shared/observability/service_token.py`); web server side `lib/server/service-token.server.js` | token file (`MARKETMIND_SERVICE_TOKEN_FILE`, data root `secrets/`) | web, server, ideas, trades, market-data, collector, jobs (not ai) | - |
+| Service token on every write route (ideas, trades, server) | shared (`shared/observability/service_token.py`); web server side `lib/server/service-token.server.js` | token file (`MARKETMIND_SERVICE_TOKEN_FILE`, data root `secrets/`); T-3415: the telemetry token (`MARKETMIND_TELEMETRY_TOKEN_FILE`, data root `telemetry/`) opens only the events intake, for AI rows | web, server, ideas, trades, market-data, collector, jobs (not ai); the telemetry token: ai and ideas | - |
 <!-- /owners-table -->
 
 ## 3. Data flows
