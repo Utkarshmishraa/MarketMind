@@ -23,7 +23,7 @@ def test_gross_at_stop_is_directional_and_segment_generic():
     assert short["gross_at_stop"] == -7850.0                    # a short loses when the price rises to its stop
     future = daily_budget.leg_at_stop({**LIVE, "kind": "FUTURE", "tradingsymbol": "STKB26NOVFUT", "avg_entry": 1200.0,
                                        "open_quantity": 500, "current_stop": 1180.0, "entry_charges": 40.0}, None)
-    assert future["gross_at_stop"] == -10000.0 and future["pnl_at_stop"] is None   # net modelled for options only
+    assert future["gross_at_stop"] == -10000.0 and future["pnl_at_stop"] is None   # no costs: net unknown
     equity = daily_budget.leg_at_stop({**LIVE, "kind": "EQUITY", "exchange": "NSE", "tradingsymbol": "STKB",
                                        "avg_entry": 1200.0, "open_quantity": 10, "current_stop": 1250.0}, None)
     assert equity["gross_at_stop"] == 500.0

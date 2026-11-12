@@ -281,6 +281,71 @@ def one_order(price: float, quantity: float, costs: dict | None, side: str, exch
     return None if out is None else out["total"]
 
 
+# -- T-3357: the ONE futures / cash-equity charges formula (moved from trades.fills_basis._nse_tariff) -----------------
+TARIFF_BLOCKS = {"FUTURE": "futures", "MIS": "equity_intraday", "CNC": "equity_delivery"}
+
+
+def tariff_block(kind: str | None, product: str | None) -> str | None:
+    """costs.yaml block of a FUTURE leg (any product) or an EQUITY leg (MIS intraday, CNC delivery); None otherwise."""
+    if kind == "FUTURE":
+        return "futures"
+    if kind == "EQUITY":
+        return TARIFF_BLOCKS.get(str(product or "").upper()) if str(product or "").upper() in ("MIS", "CNC") else None
+    return None
+
+
+def tariff_charges(kind: str | None, product: str | None, buy_value: float, sell_value: float,
+                   order_values: list[float] | None, costs: dict | None, exchange: str | None = None,
+                   symbol: str | None = None) -> dict | None:
+    """Broker + statutory charges of FUTURE or cash-EQUITY orders (BUY turnover ``buy_value``, SELL turnover
+    ``sell_value``, one brokerage per value in ``order_values``) from the costs.yaml ``futures`` / ``equity_intraday`` /
+    ``equity_delivery`` block, each part rounded like a contract note. Pass the costs of the trade date
+    (``schedule_for`` / ``schedule_for_trade``): the futures STT is dated there.
+
+    A futures leg's exchange charge is the venue's (``txn_pct``: NSE ``futures.nse_txn_pct``, BSE ``bse_fo``); an
+    unknown venue is None, never the NSE rate. Cash equity is priced at the NSE rate (MIA trades NSE cash only).
+    A rate the formula needs that is missing is None (UNAVAILABLE), never 0 (T-3357: the old copy read it as 0). Only
+    the parts a segment does not charge at all may be absent: buy-side STT (futures), IPFT (inside the equity NSE
+    charge) and the DP charge (futures). Returns {segment, part: rupees..., "total"} or None."""
+    block = tariff_block(kind, product)
+    raw = (costs or {}).get(block) if block and isinstance(costs, dict) else None
+    if not isinstance(raw, dict):
+        return None
+    if not (_real(buy_value) and _real(sell_value)) or buy_value < 0 or sell_value < 0 or not order_values \
+            or not all(_real(v) and v >= 0 for v in order_values):
+        return None
+    brk = {"b": raw.get("brokerage")} if isinstance(raw.get("brokerage"), dict) else {"b": {}}
+    pct, cap = _rate(brk, "b", "pct_per_order"), _rate(brk, "b", "cap_rupees_per_order")
+    if kind == "FUTURE":
+        txn = txn_pct(costs, exchange, symbol, "FUTURE")
+        where = venue(exchange, symbol)
+    else:
+        txn, where = _rate(costs, block, "nse_txn_pct"), "NSE"
+    stt_sell, stamp = _rate(costs, block, "stt_sell_pct"), _rate(costs, block, "stamp_buy_pct")
+    sebi_cr, gst_pct = _rate(costs, block, "sebi_rupees_per_crore"), _rate(costs, block, "gst_pct")
+    if None in (pct, cap, txn, sebi_cr, gst_pct):
+        return None
+    if (stt_sell is None and sell_value > 0) or (stamp is None and buy_value > 0):
+        return None
+    optional = {k: (_rate(costs, block, k) or 0.0) if k in raw else 0.0
+                for k in ("stt_buy_pct", "ipft_rupees_per_crore", "dp_rupees_per_sell")}
+    if any(k in raw and _rate(costs, block, k) is None for k in optional):
+        return None                      # present but not a number: unknown, not 0
+    turnover = buy_value + sell_value
+    brokerage = sum(min(v * pct / 100.0, cap) for v in order_values)
+    parts = {"brokerage": brokerage,
+             "stt": sell_value * (stt_sell or 0.0) / 100.0 + buy_value * optional["stt_buy_pct"] / 100.0,
+             "exchange": turnover * txn / 100.0, "sebi": turnover * sebi_cr / 1e7,
+             "ipft": turnover * optional["ipft_rupees_per_crore"] / 1e7,
+             "stamp_duty": buy_value * (stamp or 0.0) / 100.0}
+    parts["gst"] = (parts["brokerage"] + parts["exchange"] + parts["sebi"] + parts["ipft"]) * gst_pct / 100.0
+    parts["dp"] = optional["dp_rupees_per_sell"] if sell_value and optional["dp_rupees_per_sell"] else 0.0
+    d = decimals(costs)
+    rounded = {k: round(v, d) for k, v in parts.items()}
+    segment = ("BSE_FO_FUTURES" if where == "BSE" else "FUTURES") if kind == "FUTURE" else block.upper()
+    return {"segment": segment, **rounded, "total": round(sum(rounded.values()), d)}
+
+
 def slippage_floor(costs: dict | None, tick: float | None = None) -> float | None:
     """T-1614: the per-unit, per-side slippage floor: one tick of the contract. ``tick`` = the contract's own tick_size
     (Kite instrument master) when known and positive; else costs.yaml ``slippage.min_rupees_per_unit_per_side``
