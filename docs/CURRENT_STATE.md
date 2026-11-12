@@ -26,7 +26,7 @@
 - 12 Nov 10:18 IST · `da82aedf` · hotfix: ideas, check passed · T-3331
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (66):
+**Open P0/P1 tickets** (67):
 
 - T-3094 P0 (in progress): Deep review of the idea-to-notification system: every limit with source and evidence, past patches, root caus…
 - T-3102 P0 (in review): Chrome notifications on the desktop web view (owner 6 Nov: phone not the focus now): system notification with…
@@ -53,7 +53,7 @@
 - T-3028 P1 (in review): Data diet (owner 6 Nov): raw ticks / quote tapes / chain snapshots stay 5 trading days in the live stores, ol…
 - T-3101 P1 (in review): Backtest Test day tab shows nothing: not running daily? Rows 'Live idea type: Intraday breakdown PE / breakou…
 - T-3103 P1 (in review): Alert filter lab: test any setup against recorded alerts; first 9/20 EMA cross on 15 min, large volume, price…
-- … and 41 more (Development page)
+- … and 42 more (Development page)
 
 **Waits on the owner** (0; the Development page's Needs you rule):
 
