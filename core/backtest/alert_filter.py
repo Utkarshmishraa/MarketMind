@@ -321,23 +321,8 @@ def supertrend_timeframe(signal_minutes: int, floor_minutes: int = SUPERTREND_FL
     return max(signal_minutes, floor_minutes)
 
 
-def dema(values: Sequence[float], period: int) -> list[float | None]:
-    """DEMA(period) = 2 x EMA(period) - EMA(EMA(period), period), None until the inner average has warmed up (2 x period - 1
-    values). Built on the one EMA. It lives here, not in shared.contracts.indicators, because that file is part of the
-    backtest's version: any new code there throws away every backtest result and rebuilds them (T-2641)."""
-    once = ind.ema(values, period)
-    out: list[float | None] = [None] * len(values)
-    first = next((i for i, v in enumerate(once) if v is not None), None)
-    if first is None:
-        return out
-    for i, twice in enumerate(ind.ema(once[first:], period), start=first):
-        if twice is not None:
-            out[i] = 2 * once[i] - twice
-    return out
-
-
 def average_line(kind: str, values: Sequence[float], period: int) -> list[float | None]:
-    return dema(values, period) if kind == "DEMA" else ind.ema(values, period)
+    return ind.dema(values, period) if kind == "DEMA" else ind.ema(values, period)
 
 
 def crossed(direction, prev_gap, gap):

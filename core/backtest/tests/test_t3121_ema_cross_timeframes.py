@@ -17,6 +17,7 @@ from backtest.core.data import resample
 from backtest.tools import ema_cross_timeframes_study as study
 from ideas.ideas.rvol import build_slot_profile, slot_of
 from ideas.ideas.series import IST, Bar
+from shared.contracts import indicators as ind
 
 DAY = date(2026, 11, 2)
 STRADDLE = date(2024, 4, 15)   # T-3317: synthetic days on both sides of the pinned research holdout start
@@ -163,16 +164,16 @@ def test_the_form_offers_the_index_volume_setting():
 def test_dema_against_values_worked_by_hand():
     # EMA(2), alpha 2/3, seed the mean of the first 2: -, 3, 6.3333, 4.7778, 2.9259. EMA of that, seed (3 + 6.3333) / 2 = 4.6667,
     # then 4.7407, 3.5309. DEMA = 2 x first - second: 8.0, 4.8148, 2.3210.
-    got = af.dema([2.0, 4.0, 8.0, 4.0, 2.0], 2)
+    got = ind.dema([2.0, 4.0, 8.0, 4.0, 2.0], 2)
     assert got[:2] == [None, None]
     assert got[2:] == pytest.approx([8.0, 4.8148, 2.3210], abs=1e-3)
 
 
 def test_dema_tracks_a_straight_line_and_waits_for_its_warm_up():
-    line = af.dema([float(k) for k in range(30)], 5)
+    line = ind.dema([float(k) for k in range(30)], 5)
     assert all(v is None for v in line[:8]) and line[8] is not None
     assert line[8:] == pytest.approx([float(k) for k in range(8, 30)])
-    assert af.dema([1.0, 2.0], 5) == [None, None]
+    assert ind.dema([1.0, 2.0], 5) == [None, None]
 
 
 def test_the_average_setting_is_validated_and_defaults_to_ema():

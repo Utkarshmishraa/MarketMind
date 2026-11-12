@@ -207,10 +207,9 @@ def _part(agree: bool | None, value=None, why: str = "") -> dict:
 def trend_strength(highs: Sequence[float], lows: Sequence[float], closes: Sequence[float],
                    period: int) -> tuple[float | None, float | None, float | None]:
     """(ADX, +DI, -DI) on the last candle: Wilder ADX (shared.contracts.indicators) and the research DMI
-    (backtest.oscillators), the one reading of the ``adx`` component (the Next up scanner reads it too)."""
-    from backtest import oscillators as osc
+    (shared.contracts.indicators.dmi), the one reading of the ``adx`` component (the Next up scanner reads it too)."""
     from shared.contracts import indicators as ind
-    plus, minus = osc.dmi(highs, lows, closes, period)
+    plus, minus = ind.dmi(highs, lows, closes, period)
     return _last(ind.adx(highs, lows, closes, period)), _last(plus), _last(minus)
 
 
@@ -218,7 +217,6 @@ def components(trigger, bars: Sequence, cfg: dict, market: Sequence | None = Non
     """Every component's reading of ``trigger`` on ``bars`` (the underlying's closed 15-minute history then today's
     1-minute bars, my_strategies.series_of), cut at the trigger candle's close."""
     from backtest import alert_filter as af
-    from backtest import oscillators as osc
     from shared.contracts import indicators as ind
     d = 1 if trigger.side == "CE" else -1
     at = trigger.bar_close_at
@@ -244,7 +242,7 @@ def components(trigger, bars: Sequence, cfg: dict, market: Sequence | None = Non
     slow = _last(af.average_line(cfg["ema_average"], closes, int(cfg["ema_slow"])))
     out["ema"] = _part(None, None, "too few closed candles") if fast is None or slow is None else \
         _part(d * (fast - slow) > 0, round(fast - slow, 2), "" if d * (fast - slow) > 0 else "the fast average is on the other side")
-    line = osc.fisher(highs, lows, int(cfg["fisher_period"]))
+    line = ind.fisher(highs, lows, int(cfg["fisher_period"]))
     if len(line) < 2 or line[-1] is None or line[-2] is None:
         out["fisher"] = _part(None, None, "too few closed candles")
     else:

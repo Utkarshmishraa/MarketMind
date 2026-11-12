@@ -20,7 +20,6 @@ from datetime import date, datetime, timedelta
 import pytest
 
 import shared.session
-from backtest import oscillators as osc
 from ideas.clock import IST
 from ideas.ideas import my_strategies
 from ideas.ideas.option_lane import fire, qualify, record, runner
@@ -29,6 +28,7 @@ from ideas.ideas.options import Contract
 from ideas.ideas.params import load_params
 from ideas.ideas.series import Bar
 from ideas.ideas.store import IdeaStore
+from shared.contracts import indicators as ind
 
 DAY = date(2026, 11, 6)
 OPENED = shared.session.session_open_at(DAY)
@@ -137,11 +137,11 @@ def test_with_no_limit_every_qualified_trigger_of_a_close_alerts(store, scored):
 
 def test_dmi_and_fisher_follow_the_move():
     up = [100.0 + i for i in range(40)]
-    plus, minus = osc.dmi([v + 1 for v in up], [v - 1 for v in up], up, 14)
+    plus, minus = ind.dmi([v + 1 for v in up], [v - 1 for v in up], up, 14)
     assert plus[13] is None and plus[14] is not None and minus[-1] == 0.0 and plus[-1] > 0
-    fish = osc.fisher([v + 1 for v in up], [v - 1 for v in up], 10)
+    fish = ind.fisher([v + 1 for v in up], [v - 1 for v in up], 10)
     assert fish[8] is None and fish[9] is not None and fish[-1] > fish[-2] > 0
-    flat = osc.fisher([5.0] * 12, [5.0] * 12, 10)
+    flat = ind.fisher([5.0] * 12, [5.0] * 12, 10)
     assert flat[-1] == 0.0                                   # a flat window sits in the middle
 
 
