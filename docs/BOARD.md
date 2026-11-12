@@ -26,16 +26,16 @@ history. MIA's **Development** page reads this file.
 
 **IN REVIEW audit 13 Oct 2026:** 8 evidence-complete tickets moved to `docs/board-archive/2026-10.md`; 51 remain open for documented partial scope, required live/session checks, incomplete acceptance tests, or owner/reviewer decisions. Evidence and dispositions: `docs/reviews/2026-10/review-closure-2026-10-13.md`.
 <!-- status:start -->
-**Status at a glance** — generated 12 Nov 2026 13:15 IST (after `66766a1e2`) by `python scripts/tasks.py`; do not edit by hand.
+**Status at a glance** — generated 12 Nov 2026 13:17 IST (after `63b66127f`) by `python scripts/tasks.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
-| Claude | 19 | 97 |  | 57 | 2032 |
+| Claude | 18 | 97 |  | 85 | 2033 |
 | Codex |  | 1 |  |  | 394 |
 | User |  |  |  |  | 11 |
-| **All (2621)** | **19** | **98** | **0** | **57** | **2437** |
+| **All (2649)** | **18** | **98** | **0** | **85** | **2438** |
 
-**In Progress:** T-1023 (Claude), T-2439 (Claude), T-2273 (Claude), T-2784 (Claude), T-3004 (Claude), T-3065 (Claude), T-3071 (Claude), T-3094 (Claude), T-3166 (Claude), T-3178 (Claude), T-3190 (Claude), T-3193 (Claude), T-3202 (Claude), T-3205 (Claude), T-3206 (Claude), T-3212 (Claude), T-3299 (Claude), T-3353 (Claude), T-3355 (Claude)
+**In Progress:** T-1023 (Claude), T-2439 (Claude), T-2273 (Claude), T-2784 (Claude), T-3004 (Claude), T-3065 (Claude), T-3071 (Claude), T-3094 (Claude), T-3166 (Claude), T-3178 (Claude), T-3190 (Claude), T-3193 (Claude), T-3202 (Claude), T-3205 (Claude), T-3206 (Claude), T-3212 (Claude), T-3299 (Claude), T-3353 (Claude)
 
 **In Review:** T-996 (Claude), T-1342 (Claude), T-1350 (Claude), T-2053 (Claude), T-2080 (Claude), T-2155 (Claude), T-2756 (Claude), T-2758 (Claude), T-2759 (Claude), T-2769 (Claude), T-2782 (Claude), T-2799 (Claude), T-2802 (Claude), T-2806 (Claude), T-2807 (Claude), T-2811 (Claude), T-2815 (Claude), T-2837 (Claude), T-2856 (Claude), T-2861 (Claude), T-2891 (Claude), T-2892 (Claude), T-2917 (Claude), T-2930 (Claude), T-2943 (Claude), T-2972 (Claude), T-2978 (Claude), T-2981 (Claude), T-2987 (Claude), T-2992 (Claude), T-3000 (Claude), T-3003 (Claude), T-3007 (Claude), T-3024 (Claude), T-3026 (Claude), T-3028 (Claude), T-3062 (Claude), T-3067 (Claude), T-3084 (Claude), T-3085 (Claude), T-3086 (Claude), T-3088 (Claude), T-3101 (Claude), T-3102 (Claude), T-3103 (Claude), T-3112 (Claude), T-3113 (Claude), T-3114 (Claude), T-3122 (Claude), T-3129 (Claude), T-3132 (Claude), T-3141 (Claude), T-3143 (Claude), T-3148 (Claude), T-3153 (Claude), T-3164 (Claude), T-3173 (Claude), T-3174 (Claude), T-3182 (Claude), T-3188 (Claude), T-3192 (Claude), T-3196 (Claude), T-3199 (Claude), T-3204 (Claude), T-3207 (Claude), T-3218 (Claude), T-3244 (Claude), T-3248 (Claude), T-3249 (Claude), T-3252 (Claude), T-3280 (Claude), T-3289 (Claude), T-3294 (Claude), T-3300 (Claude), T-3304 (Claude), T-3315 (Claude), T-3318 (Claude), T-3321 (Claude), T-3322 (Claude), T-3323 (Claude), T-3324 (Claude), T-3325 (Claude), T-3327 (Claude), T-3328 (Claude), T-3329 (Claude), T-3330 (Claude), T-3331 (Claude), T-3333 (Claude), T-3336 (Claude), T-3337 (Claude), T-3339 (Claude), T-3342 (Claude), T-3347 (Claude), T-3348 (Claude), T-2347 (Claude), T-1549 (Claude), T-494 (Codex), T-586 (Claude)
 
@@ -1952,7 +1952,35 @@ history. MIA's **Development** page reads this file.
 | T-3352 | P1 Tonight after all jobs: compact the Docker disk file (Docker stopped; never succeeded so far, 74 GB file for 57 GB data) (owner 12 Nov) | Claude | TODO | Run after the after-close chain and night jobs finish, before the night rest; restart the stack after. Test: storage disk_files row shows a compact. |
 | T-3353 | P1 E: drive must hold a backup at all times (owner 12 Nov): attach check + copy the C:\MarketMind-cleanup news.db (only copy) once E: is attached | Claude | IN PROGRESS; 12 Nov: E: attached; C:\MarketMind-cleanup news.db copied to E:\MarketMind-Backups\c-cleanup (sha256 match); left: System alert when E: missing | System should alert when E: is missing. Test: storage survey. |
 | T-3354 | P2 · [perf] read atm-signals over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: data read atm-signals 695 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 12 Nov 12:54 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. |
-| T-3355 | P1 Expert board review 12 Nov (owner): detailed code review by market experts (options trader, quant/backtest methodologist, data/microstructure, risk & costs, architecture/reliability, retail workflow + SEBI compliance) incl. the backtesting framework; findings become tickets | Claude | IN PROGRESS; 6 read-only expert agents; reports in local-data/reviews/2026-11-12-board-review/ | Owner 12 Nov 13:15. |
+| T-3355 | P1 Expert board review 12 Nov (owner): detailed code review by market experts (options trader, quant/backtest methodologist, data/microstructure, risk & costs, architecture/reliability, retail workflow + SEBI compliance) incl. the backtesting framework; findings become tickets | Claude | DONE; 6 reports + SUMMARY.md in local-data/reviews/2026-11-12-board-review; 28 findings ticketed T-3356..T-3383; ORB live rows reverted before release | Owner 12 Nov 13:15. |
+| T-3356 | P0 Hedges: a future with a protective put is judged as two legs (both puts show Exit at stop; BANKNIFTY pair +48k shows as -23.6k); one position view and one worst case per underlying | Claude | TODO | Board review 12 Nov (trader-workflow-sebi): local-data/reviews/2026-11-12-board-review/trader-workflow-sebi.md |
+| T-3357 | P0 Room today worst case / open risk / day net go unknown when a futures or equity leg is open (daily_budget.leg_at_stop options only); 72k at stops on the JAN futures not shown | Claude | TODO | Board review 12 Nov (risk-costs): local-data/reviews/2026-11-12-board-review/risk-costs.md |
+| T-3358 | P1 My strategy rows feed 94 of 116 lane alerts though most are NO EDGE and several lose after option decay; enforce the edge check on live rows (ideas.yaml:238) | Claude | TODO | Board review 12 Nov (options-trader): local-data/reviews/2026-11-12-board-review/options-trader.md |
+| T-3359 | P1 Lane exits: full exit at 1R or hold to 15:30, no trail/time stop; pre-register half at T1 + trail + time stop | Claude | TODO | Board review 12 Nov (options-trader): local-data/reviews/2026-11-12-board-review/options-trader.md |
+| T-3360 | P1 Afternoon entries lose (from 12:00: 38 alerts -28k; before: +47k); pre-register a midday cut-off for new same-day entries | Claude | TODO | Board review 12 Nov (options-trader): local-data/reviews/2026-11-12-board-review/options-trader.md |
+| T-3361 | P1 Multi-session and next-open holds are scored on the alert day only: score over the full hold with overnight gap, theta and IV | Claude | TODO | Board review 12 Nov (options-trader): local-data/reviews/2026-11-12-board-review/options-trader.md |
+| T-3362 | P1 Fire-time checks on every lane alert: ban list, results dates, IV/theta context, puts against an up market; risk in rupees on each alert; same-minute alerts take one cap slot | Claude | TODO | Board review 12 Nov (options-trader): local-data/reviews/2026-11-12-board-review/options-trader.md |
+| T-3363 | P1 Research try count reads only combinations_tried: 8.2M (T-3121), T-3146, 132k (T-3154) searches and the 24 My strategy rows count 0; Proven bar too low (t 4.3 vs ~6) | Claude | TODO | Board review 12 Nov (quant-backtest): local-data/reviews/2026-11-12-board-review/quant-backtest.md |
+| T-3364 | P1 One SMALL EDGE definition: library grade, Backtest page family_grade (no haircut, no luck test, first-line side) and the paper priority list (30 trades/5 sessions, no t-test, always rings) disagree | Claude | TODO | Board review 12 Nov (quant-backtest): local-data/reviews/2026-11-12-board-review/quant-backtest.md |
+| T-3365 | P1 Modelled-premium haircut Rs 180 pooled over 6 weeks of one rising market; per-family bias (STAGED_BREAKOUT Rs 251, stocks flip sign) before modelled backtests count toward Proven (extends T-3017) | Claude | TODO | Board review 12 Nov (quant-backtest): local-data/reviews/2026-11-12-board-review/quant-backtest.md |
+| T-3366 | P2 Holdout hygiene: a spent holdout reads unspent if its pre-registration is edited; no approval check in the spend path; window already read 10 times | Claude | TODO | Board review 12 Nov (quant-backtest): local-data/reviews/2026-11-12-board-review/quant-backtest.md |
+| T-3367 | P2 Research cache key ignores costs, bar data and shared helper code; research futures costs have no slippage; ORB entries fill at the signal bar's own close | Claude | TODO | Board review 12 Nov (quant-backtest): local-data/reviews/2026-11-12-board-review/quant-backtest.md |
+| T-3368 | P2 Survivorship: research stock figures use today's F&O list yet earn grades; significance test overstates multi-day holds; daily card proof re-check across ~20 types uncorrected | Claude | TODO | Board review 12 Nov (quant-backtest): local-data/reviews/2026-11-12-board-review/quant-backtest.md |
+| T-3369 | P1 Loss at stop is a best case: add the measured stop overrun (0.06 R avg, worst ~1.08 R), the real-fill extra (0.27% of premium per side) and a falling-market spread row | Claude | TODO | Board review 12 Nov (risk-costs): local-data/reviews/2026-11-12-board-review/risk-costs.md |
+| T-3370 | P2 Paper/backtest index charges below the owner's real fills; equity and option-sell paper rows lack after-cost results; expiry legs need settlement price + exercise STT; 4 copies of the equity/futures charge formula (one reads a missing rate as 0) | Claude | TODO | Board review 12 Nov (risk-costs): local-data/reviews/2026-11-12-board-review/risk-costs.md |
+| T-3371 | P1 Live bars from snapshot prices vs backtest on Kite all-trade candles (168-1,380 minutes/day differ): measure alert parity on Kite candles | Claude | TODO | Board review 12 Nov (market-data): local-data/reviews/2026-11-12-board-review/market-data.md |
+| T-3372 | P0 7 Dec 2026 session rules: 4 UNVALIDATED rows (close time, F&O close method, two windows); read the NSE implementing circular before 7 Dec (raise T-3198) | Claude | TODO | Board review 12 Nov (market-data): local-data/reviews/2026-11-12-board-review/market-data.md |
+| T-3373 | P0 2027 NSE holiday list needed before mid-Dec, else every day reads unknown from 1 Jan and alerts stop (T-766) | Claude | TODO | Board review 12 Nov (market-data): local-data/reviews/2026-11-12-board-review/market-data.md |
+| T-3374 | P2 False capture warnings: header says 30 Oct, 2-3 Nov missing though archived (data_collection.py:234 ignores the archive); DEGRADED all session for one illiquid stock (BAJAJHLDNG) | Claude | TODO | Board review 12 Nov (market-data): local-data/reviews/2026-11-12-board-review/market-data.md |
+| T-3375 | P2 Bars close 2 s after the minute by local clock but clock-skew alarm trips at 15 s; late_ticks counted but shown nowhere; stock option expiry time falls back to 15:30 | Claude | TODO | Board review 12 Nov (market-data): local-data/reviews/2026-11-12-board-review/market-data.md |
+| T-3376 | P1 Hotfix discipline: limit in-session hotfixes to P0/P1 with one commit; 12 Nov had 9 hotfixes (6 in the freeze) incl. cosmetic changes | Claude | TODO | Board review 12 Nov (architecture): local-data/reviews/2026-11-12-board-review/architecture.md |
+| T-3377 | P1 Live alert path imports backtest code (idea_commit -> backtest_gate, lane qualify, my_strategies); import exceptions grew 78 -> 90 since 1 Nov; jobs image runs core/backtest too (version skew after an ideas hotfix) | Claude | TODO | Board review 12 Nov (architecture): local-data/reviews/2026-11-12-board-review/architecture.md |
+| T-3378 | P2 Deploy safety: a failed-gate SHA reached deploy (b15ac7c0 05:20, auto rollback 05:39); 30-min deploy lock in session; fast-release switch skips the ideas watch | Claude | TODO | Board review 12 Nov (architecture): local-data/reviews/2026-11-12-board-review/architecture.md |
+| T-3379 | P2 Resources: container memory limits ~13 GB in a 12 GB WSL VM; jobs 8 CPUs in session; perf probe cannot measure Desk first content | Claude | TODO | Board review 12 Nov (architecture): local-data/reviews/2026-11-12-board-review/architecture.md |
+| T-3380 | P2 52 web tests regex-match source/CSS instead of behaviour; T-3331 repeated T-3148 without the RECURRING tag | Claude | TODO | Board review 12 Nov (architecture): local-data/reviews/2026-11-12-board-review/architecture.md |
+| T-3381 | P1 Desk noise: 75 alerts and 0 Ready today, 20 unproven stock rows with R:R 0.5-0.8; show the owner's own record for the idea type on 'Take this?' | Claude | TODO | Board review 12 Nov (trader-workflow-sebi): local-data/reviews/2026-11-12-board-review/trader-workflow-sebi.md |
+| T-3382 | P1 Stop alerts: 'At stop' static for a leg 41% past its stop for 3 sessions; stop events flap hit/restart; Chrome notification once a day at most | Claude | TODO | Board review 12 Nov (trader-workflow-sebi): local-data/reviews/2026-11-12-board-review/trader-workflow-sebi.md |
+| T-3383 | P2 Compliance: serve ideas, AI notes and sizing to the owner only (viewer/tester role over Tailscale); reword 'do not take', 'advice: move it to cost', AI 'how much to add' | Claude | TODO | Board review 12 Nov (trader-workflow-sebi): local-data/reviews/2026-11-12-board-review/trader-workflow-sebi.md |
 | T-2479 | P2 · [perf] read today over budget | Claude | DONE | Auto-created by the host watchdog's dev perf capture: data read today 4067.0 ms against its budget 500.0 ms (in-app timing, over budget for 16 min, 30 Oct 22:26 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Recovered: within budget for 24 h (last over budget 31 Oct 03:00 IST); not closed automatically, the lead closes after a live check. Live 1 Nov ~11:00 IST, off-market (10 curl reads 20 s apart + 24 h slow list with start-up reads excluded): live 8-33 ms (median 12); within budget. The old over-budget readings were the 30 Oct browser stall behind /api/shell/stream and start-up windows. Session-time regressions are caught by the slow list. |
 | T-2480 | P2 · [perf] read watchlist over budget | Claude | DONE; not on the live weighted slow list, 24 h window read 7 Nov 03:08 IST covering the 6 Nov session | Auto-created by the host watchdog's dev perf capture: data read watchlist 3358 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 30 Oct 22:28 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Still over budget 31 Oct 01:29 IST: 3312 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). Still over budget 31 Oct 17:36 IST: 700 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). 1 Nov: live 9-18 ms; rare 900 ms spikes, cause not proven (positions read from trades or the instrument list); check in session. Recovered: within budget for 24 h (last over budget 31 Oct 17:36 IST); not closed automatically, the lead closes after a live check. Over budget again 04 Nov 12:58 IST: 780 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). Recovered: within budget for 24 h (last over budget 04 Nov 12:58 IST); not closed automatically, the lead closes after a live check. 5 Nov: merged duplicates T-2743 (desk watch read); fixes today: rows_at_once, kept answers, market-data chain/quote fixes; check the in-session p95 on 6 Nov |
 | T-2481 | P2 · [perf] read status over budget | Claude | DONE | Auto-created by the host watchdog's dev perf capture: data read status 3483 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 30 Oct 22:28 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Recovered: within budget for 24 h (last over budget 30 Oct 23:59 IST); not closed automatically, the lead closes after a live check. Live 1 Nov ~11:00 IST, off-market (10 curl reads 20 s apart + 24 h slow list with start-up reads excluded): live 19-28 ms; within budget. The old over-budget readings were the 30 Oct browser stall behind /api/shell/stream and start-up windows. Session-time regressions are caught by the slow list. |
@@ -4711,7 +4739,35 @@ Generated from the task database by `python scripts/tasks.py`; do not edit by ha
 | T-3352 | 2026-11-12 |  |  |  |
 | T-3353 | 2026-11-12 | 2026-11-12 |  |  |
 | T-3354 | 2026-11-12 |  |  |  |
-| T-3355 | 2026-11-12 | 2026-11-12 |  |  |
+| T-3355 | 2026-11-12 | 2026-11-12 |  | 2026-11-12 |
+| T-3356 | 2026-11-12 |  |  |  |
+| T-3357 | 2026-11-12 |  |  |  |
+| T-3358 | 2026-11-12 |  |  |  |
+| T-3359 | 2026-11-12 |  |  |  |
+| T-3360 | 2026-11-12 |  |  |  |
+| T-3361 | 2026-11-12 |  |  |  |
+| T-3362 | 2026-11-12 |  |  |  |
+| T-3363 | 2026-11-12 |  |  |  |
+| T-3364 | 2026-11-12 |  |  |  |
+| T-3365 | 2026-11-12 |  |  |  |
+| T-3366 | 2026-11-12 |  |  |  |
+| T-3367 | 2026-11-12 |  |  |  |
+| T-3368 | 2026-11-12 |  |  |  |
+| T-3369 | 2026-11-12 |  |  |  |
+| T-3370 | 2026-11-12 |  |  |  |
+| T-3371 | 2026-11-12 |  |  |  |
+| T-3372 | 2026-11-12 |  |  |  |
+| T-3373 | 2026-11-12 |  |  |  |
+| T-3374 | 2026-11-12 |  |  |  |
+| T-3375 | 2026-11-12 |  |  |  |
+| T-3376 | 2026-11-12 |  |  |  |
+| T-3377 | 2026-11-12 |  |  |  |
+| T-3378 | 2026-11-12 |  |  |  |
+| T-3379 | 2026-11-12 |  |  |  |
+| T-3380 | 2026-11-12 |  |  |  |
+| T-3381 | 2026-11-12 |  |  |  |
+| T-3382 | 2026-11-12 |  |  |  |
+| T-3383 | 2026-11-12 |  |  |  |
 | T-2479 | 2026-10-30 |  |  | 2026-11-01 |
 | T-2480 | 2026-10-30 |  |  | 2026-11-07 |
 | T-2481 | 2026-10-30 |  |  | 2026-11-01 |
