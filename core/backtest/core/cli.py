@@ -183,6 +183,7 @@ class RejectedWriter:
         self.path = Path(path)
         self.tmp = self.path.with_suffix(self.path.suffix + ".tmp")
         self.count = 0
+        self.no_premium: dict[tuple[str, str], int] = {}   # T-3166: (layer, family) -> PREMIUM_UNAVAILABLE_OR_STALE rows
 
     def __enter__(self) -> "RejectedWriter":
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -193,6 +194,11 @@ class RejectedWriter:
         for line in lines:
             self.handle.write(line + "\n")
             self.count += 1
+            if '"PREMIUM_UNAVAILABLE_OR_STALE"' in line:
+                row = json.loads(line)
+                if row.get("reason_code") == "PREMIUM_UNAVAILABLE_OR_STALE":
+                    key = (str(row.get("layer")), str(row.get("family")))
+                    self.no_premium[key] = self.no_premium.get(key, 0) + 1
 
     def extend(self, rows) -> None:
         self.extend_serialized(json.dumps(r, separators=(",", ":"), default=str) for r in rows)
@@ -393,6 +399,8 @@ def main(argv: list[str] | None = None) -> int:
                 "elapsed_seconds": round(clock.monotonic() - started, 1),
                 # coverage gaps the replay refused to fill with a later catalogue / universe (never a pass)
                 "not_evaluated": engine.not_evaluated_summary(not_evaluated),
+                # T-3166: the paper trials' planned trades with and without premium bars to price them
+                "trial_premium_coverage": engine.trial_premium_coverage(trades, rows.no_premium),
                 # T-2756: how many trades stand on each point-in-time basis (monthly list and survivors counted apart)
                 "evidence_basis": stats.evidence_basis_counts(trades),
                 "data_coverage": data_coverage,

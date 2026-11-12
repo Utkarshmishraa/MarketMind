@@ -71,7 +71,7 @@ def cache(tmp_path, config):
     for i, symbol in enumerate(SYMBOLS):
         daily = _daily(i)
         _write(tmp_path / "universe" / "day" / f"{symbol}.json", daily)
-        _write(tmp_path / "universe" / "minute" / f"{symbol}.json", _minutes(i, daily[-2][4]))
+        _write(tmp_path / "minute_history" / "minute" / f"{symbol}.json", _minutes(i, daily[-2][4]))
     nifty = _daily(42)
     _write(tmp_path / "history" / "NIFTY_50_day.json", nifty)
     _write(tmp_path / "history" / "NIFTY_50_minute.json", _minutes(42, nifty[-2][4]))
@@ -150,7 +150,7 @@ def test_features_change_when_past_data_changes(cache, config):
     """Control for the test above: the features really read the data up to the signal."""
     news = NewsFeatures.unavailable(config, "test")
     rows, _ = build_dataset(config, [SESSION], ideas=[_idea()], market=cache, news=news, labeller=_labeller([]))
-    path = cache.root / "universe" / "minute" / "AAA.json"
+    path = cache.root / "minute_history" / "minute" / "AAA.json"
     candles = json.loads(path.read_text())["candles"]
     candles[100][4] *= 1.05   # 10:55 bar, complete before 11:00
     candles[100][5] *= 50

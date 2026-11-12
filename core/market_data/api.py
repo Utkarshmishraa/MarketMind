@@ -141,6 +141,9 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
         **{k: fields[k] for k in ("lane", "queue_wait_ms") if k in fields})   # T-1976: its lane and slot wait
     # T-1976: one market_data_upstream row per Kite-backed read (caller, key, cache outcome, queue wait, data age)
     data.kite.upstream_observer = lambda **fields: telemetry.emit("market_data_upstream", **fields)
+    # T-2273: a history read's missing bars of today from the collector's stream first; default off until proven live
+    from market_data.stream_tail import from_environment
+    data.kite.stream_tail = from_environment(lambda: getattr(data.kite, "_master", None))
     app.add_middleware(RequestTelemetry, client=telemetry)
     app.add_middleware(_CallerTag)
     # T-446: a session minute without a snapshot is recorded as snapshot_minute_missed {minute}
@@ -179,6 +182,7 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
                 "kite_token_state": state, "kite_token_detail": detail, "last_error": data.kite.last_error,
                 "kite_login_timing": login_timing(session_saved_at()) if token else None,   # T-826
                 "historical_cache": cache.stats() if (cache := getattr(data.kite, "candle_cache", None)) else None,
+                "history_stream_tail": tail.counters if (tail := getattr(data.kite, "stream_tail", None)) else None,
                 # T-1520: Kite calls this process was granted per endpoint class (one queue each, shared limiter)
                 "kite_calls_by_family": dict(getattr(data.kite, "queue_granted", {}) or {}),
                 # T-1976: per family, per caller: lane, calls, total / longest wait for the slot (where the time goes)

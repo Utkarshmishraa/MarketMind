@@ -29,7 +29,7 @@ data:
   existing:
     day: ["universe/day/{symbol}.json", "minute_history/day/{file}.json", "history/{file}_day.json"]
     5minute: ["universe/5minute/{symbol}.json", "history/{file}_5minute.json"]
-    minute: ["minute_history/minute/{file}.json", "universe/minute/{symbol}.json", "history/{file}_minute.json"]
+    minute: ["minute_history/minute/{file}.json", "history/{file}_minute.json"]   # T-3166: universe/minute retired
     options_minute: ["universe/options_minute/{name}.json", "history/{name}_minute.json"]
   # T-1741 (docs/designs/backtest-data-freshness.md 2.4): Kite data the evening jobs already wrote, used ONLY for a
   # session after the newest one the caches above hold (the night fetch failed), only with a full bar count, labelled
