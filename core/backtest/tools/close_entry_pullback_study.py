@@ -69,7 +69,7 @@ READ_BEFORE_CLOSE = 15                          # minutes before the CM close: 1
 SPECIAL_READ_BEFORE_CLOSE = 60                  # minutes before a special session's close
 BAR_MINUTES = ec.BASE_MINUTES
 MIN_T = 2.0
-ENTRIES = ("15:15", "next open")                # the verdict reads the first; the second is the development entry, beside it
+ENTRIES = ("at the read", "next open")                # the verdict reads the first; the second is the development entry, beside it
 MIN_BARS = 2000
 MODES = ("development", "holdout")
 
