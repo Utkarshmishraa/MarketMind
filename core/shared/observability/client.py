@@ -233,6 +233,8 @@ class JsonLineHandler(logging.StreamHandler):
 
 
 def configure(service, sink=None):
+    from shared.observability.container_stream import mirror_to_container
+    mirror_to_container()   # T-3417: a process started by hand (docker exec) also shows in `docker logs`
     root = logging.getLogger()
     for handler in root.handlers:
         if isinstance(handler, CentralHandler) and handler.client.service == service and not handler.client.closed:

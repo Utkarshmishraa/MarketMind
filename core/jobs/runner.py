@@ -58,6 +58,7 @@ from typing import Callable, Iterator
 import shared.session
 from jobs import eligibility
 from shared.contracts import batch_result as job_result
+from shared.observability.container_stream import RELAYED_ENV
 from jobs import retry_policy
 from jobs.jobs import (IST, MIA_ROOT, ExchangeCalendar, Job, Settings, night_hold_reason,
                                   night_hold_starts, not_before_at)
@@ -150,7 +151,8 @@ def _tee(stream, sink, tail: deque) -> None:
 def subprocess_executor(job: Job, argv: list[str], timeout: float) -> tuple[int | None, str | None, str | None]:
     """Run `python -m module argv` from the core/ folder; output goes to the journal. Kills the whole
     process group on timeout. Returns (exit code or None, reason, last lines of stderr)."""
-    env = {**os.environ, "PYTHONPATH": os.pathsep.join(filter(None, [str(MIA_ROOT), os.getenv("PYTHONPATH")]))}
+    env = {**os.environ, "PYTHONPATH": os.pathsep.join(filter(None, [str(MIA_ROOT), os.getenv("PYTHONPATH")])),
+           RELAYED_ENV: "1"}   # T-3417: its stderr reaches ours (below), so the job never mirrors it to PID 1 itself
     posix = os.name == "posix"
     process = subprocess.Popen([sys.executable, "-m", job.module, *argv], cwd=MIA_ROOT, env=env,
                                start_new_session=posix, stderr=subprocess.PIPE)

@@ -305,6 +305,28 @@ def vm_free_floor_mb(config: dict | None = None) -> float | None:
     return value if value > 0 else None
 
 
+def _gb(mb: float) -> str:
+    return f"{mb / 1024:.1f}".removesuffix(".0")
+
+
+def heartbeat_line(progress: dict, fields: dict, workers: int | None = None) -> str:
+    """T-3417: the heartbeat in plain words for `docker logs` and the Logs page, for example
+    'Backtest rebuild: 172 of 224 F&O symbols, 5.8 a minute, 6 workers, memory 6.4 of 12 GB, about 9 min left'."""
+    fo, equity = progress.get("fo"), progress.get("equity")
+    on_equity = equity is not None and (fo is None or fo["done"] >= fo["total"])
+    phase, label = (equity, "equity") if on_equity else (fo, "F&O")
+    rate = float(fields.get("symbols_per_minute") or 0)
+    parts = [f"{phase['done']} of {phase['total']} {label} symbols" if phase else "starting (no symbol finished yet)",
+             f"{rate:.1f} a minute"]
+    if workers:
+        parts.append(f"{workers} worker" + ("s" if workers != 1 else ""))
+    if fields.get("memory_mb") is not None and fields.get("memory_limit_mb"):
+        parts.append(f"memory {_gb(fields['memory_mb'])} of {_gb(fields['memory_limit_mb'])} GB")
+    if phase and rate > 0 and phase["total"] > phase["done"]:
+        parts.append(f"about {max(1, round((phase['total'] - phase['done']) / rate))} min left")
+    return "Backtest rebuild: " + ", ".join(parts)
+
+
 class RebuildWatch:
     """The rebuild's heartbeat and its memory / stall guard (see the module doc). ``beat()`` is one check (tests call it
     with a fixed clock); ``start()`` runs it every ``every_s`` on a daemon thread. Thresholds are OPERATIONS values,
@@ -312,10 +334,10 @@ class RebuildWatch:
 
     def __init__(self, writer, stop, *, memory=cgroup_memory_mb, clock=lambda: datetime.now(timezone.utc),
                  every_s: float = 30.0, stop_ratio: float = 0.92, stall_minutes: float = 30.0, log=None,
-                 vm_free=vm_available_mb, vm_free_min_mb: float | None = None):
+                 vm_free=vm_available_mb, vm_free_min_mb: float | None = None, workers: int | None = None):
         self.writer, self.stop, self.memory, self.clock = writer, stop, memory, clock
         self.every_s, self.stop_ratio, self.stall_minutes = every_s, stop_ratio, stall_minutes
-        self.vm_free, self.vm_free_min_mb = vm_free, vm_free_min_mb
+        self.vm_free, self.vm_free_min_mb, self.workers = vm_free, vm_free_min_mb, workers
         self.log = log or _log_event
         self.high, self.low, self.stopped, self._thread = 0, 0, None, None
 
@@ -333,7 +355,7 @@ class RebuildWatch:
         if free is not None:
             fields["vm_free_mb"] = round(free)
         self.writer.heartbeat(fields)
-        self.log("backtest_rebuild_heartbeat", **fields)
+        self.log("backtest_rebuild_heartbeat", line=heartbeat_line(self.writer.data, fields, self.workers), **fields)
         if not self.writer.claimed:   # still waiting for the run lock (joining another run): nothing of ours to stop
             return None
         self.high = self.high + 1 if mem is not None and mem[0] >= self.stop_ratio * mem[1] else 0
@@ -349,7 +371,8 @@ class RebuildWatch:
             why = f"stalled: no symbol finished for {self.stall_minutes:g} min"
         if why:
             self.stopped = why
-            self.log("backtest_rebuild_stopped", level="WARNING", reason=why, **fields)
+            self.log("backtest_rebuild_stopped", level="WARNING", reason=why, line=f"Backtest rebuild stopped: {why}",
+                     **fields)
             print(f"rebuild stopped: {why}; the finished symbols stay in the run checkpoint and the next run resumes",
                   flush=True)
             self.writer.finish("STOPPED", why)
@@ -418,6 +441,21 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if not args.rebuild:
         return 3
+    import logging
+    from shared.observability.client import configure
+    # T-3417: the rebuild's start / heartbeat / finish lines reach docker logs and the Logs page; only in a process of
+    # its own (a host that set up its logging already, such as pytest, keeps it)
+    own = not logging.getLogger().handlers
+    if own:
+        configure("BACKTEST")
+    try:
+        return _main_rebuild(run_args, s)
+    finally:
+        if own:
+            configure("BACKTEST").close()   # sends the queued events (re-opened if the gate cache write closed it)
+
+
+def _main_rebuild(run_args: list[str], s: dict) -> int:
     from backtest.core import data_root, load_config, run_wait
     root = data_root(load_config())
     if root is None:   # no replay data root: cli reports it (exit 2); nothing to own or recover
@@ -477,9 +515,13 @@ def _rebuild(root, s: dict, run_args: list[str], *, stop=_stop_own_group, watch_
         live_stop = threading.Timer(stop_at, _stop)
         live_stop.name, live_stop.daemon = "rebuild-live-window-stop", True
         live_stop.start()
-    watch = RebuildWatch(writer, stop, vm_free_min_mb=vm_free_floor_mb())
+    workers = _workers(run_args)
+    watch = RebuildWatch(writer, stop, vm_free_min_mb=vm_free_floor_mb(), workers=workers)
     if watch_start:
         watch.start()
+    _log_event("backtest_rebuild_started", version=s["version"], built_for=s.get("built_for"), workers=workers,
+               line=f"Backtest rebuild started for version {s['version']}"
+                    + (f" with {workers} worker{'s' if workers != 1 else ''}" if workers else ""))
     from backtest.core import cli
     print("rebuilding the backtest gate cache for the new version (backtest.core.cli run --gate)")
     # live 29 Oct: when another run holds the run lock (the deploy's rebuild while this after-close job runs, or the
@@ -492,15 +534,50 @@ def _rebuild(root, s: dict, run_args: list[str], *, stop=_stop_own_group, watch_
     except incremental.RunStopped as stopped:   # T-3255: a SIGTERM / SIGHUP (a stop, the jobs timeout, docker stop)
         why = f"stopped by signal {stopped.signum}"
         writer.finish("STOPPED", why)   # a watch or live-window stop already said why: that reason stays
-        _log_event("backtest_rebuild_stopped", level="WARNING", reason=why)
+        _log_event("backtest_rebuild_stopped", level="WARNING", reason=why, line=f"Backtest rebuild stopped: {why}")
         raise
     finally:
         if live_stop is not None:
             live_stop.cancel()
         sys.stdout = original
+        stopped_before = watch.stopped
         watch.stopped = watch.stopped or "finished"   # ends the watch thread
         writer.finish("FINISHED" if code == 0 else "FAILED")
+    if not stopped_before:   # a stop already logged its own line
+        _reopen_telemetry()
+        _log_event("backtest_rebuild_finished", **finished_fields(writer, code))
     return code
+
+
+def finished_fields(writer, code: int) -> dict:
+    """T-3417: the rebuild's last line (FINISHED / FAILED), symbols and minutes this run."""
+    minutes = max(0.0, (writer.clock() - datetime.fromisoformat(writer.data["started_at"])).total_seconds() / 60)
+    state = "FINISHED" if code == 0 else "FAILED"
+    said = (f"Backtest rebuild finished: {writer.units} symbols in {minutes:.0f} min" if code == 0 else
+            f"Backtest rebuild failed (exit code {code}) after {minutes:.0f} min, {writer.units} symbols done")
+    return {"level": None if code == 0 else "WARNING", "state": state, "exit_code": code,
+            "symbols_this_run": writer.units, "minutes": round(minutes, 1), "line": said}
+
+
+def _reopen_telemetry() -> None:
+    """The gate cache write (cli.write_gate_cache) closes the BACKTEST telemetry client it shares with this rebuild;
+    a closed one drops events, so the finish line re-opens it (only when this process configured one)."""
+    import logging
+    from shared.observability.client import CentralHandler, configure
+    for handler in list(logging.getLogger().handlers):
+        if isinstance(handler, CentralHandler) and handler.client.closed:
+            configure(handler.client.service)
+            return
+
+
+def _workers(run_args: list[str]) -> int | None:
+    """The worker processes this rebuild's replay uses (cli run --workers, else incremental.worker_count's default)."""
+    requested = int(run_args[run_args.index("--workers") + 1]) if "--workers" in run_args else None
+    try:
+        from backtest.core import incremental, load_config
+        return incremental.worker_count(load_config(), requested=requested)
+    except Exception:   # noqa: BLE001 - the progress line then leaves the worker count out
+        return requested
 
 
 if __name__ == "__main__":
