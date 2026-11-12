@@ -109,13 +109,15 @@ def my_view(ledger, today_counts: dict[str, int] | None = None) -> dict:
     rows = []
     for s in settings.strategies:
         graded = my.grade_now(s, forward.get(s.family))
+        nightly = my.nightly_of(s.family)
         rows.append({"id": s.id, "name": s.name, "family": s.family, "enabled": s.enabled and settings.enabled,
                      "grade": graded["grade"], "grade_word": graded["word"], "grade_label": graded["label"], "grade_forward": graded["forward"],
                      "direction": "breakout" if s.direction > 0 else "breakdown", "universe": s.universe,
                      "live_note": s.live_note, "weight": s.weight, "watchlist": None if s.watchlist is None else sorted(s.watchlist),
                      "timeframe_minutes": s.minutes, "average": s.config["ema"]["average"], "fast": s.config["ema"]["fast"],
                      "slow": s.config["ema"]["slow"], "evidence": s.evidence, "backtest": s.backtest,
-                     "nightly": my.nightly_of(s.family), "forward": forward.get(s.family), "today": (today_counts or {}).get(s.family, 0)})
+                     "nightly": nightly, "market_tilt": my.market_tilt(forward.get(s.family), nightly),   # T-3205: a label, never a gate
+                     "forward": forward.get(s.family), "today": (today_counts or {}).get(s.family, 0)})
     return {"line": settings.line, "enabled": settings.enabled, "strategies": rows, "problems": list(settings.problems),
             "basis": "Forward results: paper ideas with a recorded quote, after costs, from the paper ledger after each close. "
                      "Against the backtest figure: that figure is research; each setup's grade says what it found, joined to its forward record."}

@@ -30,6 +30,7 @@ export function strategyLines(s) {
       : 'Going forward: no finished trade with a recorded quote yet.',
     ...(f && f.unpriced ? [`${f.unpriced} more with no recorded quote, kept out of the result.`] : []),
     `Today: ${s.today} idea${s.today === 1 ? '' : 's'}.`,
+    ...(s.market_tilt?.line ? [s.market_tilt.line, s.market_tilt.basis].filter(Boolean) : []),   // T-3205: a label, never a gate
     ...(typeof b.net_r === 'number' ? [`The research figure: ${signedR(b.net_r)} on ${b.trades ?? '?'} trades${typeof b.win_pct === 'number' ? `, ${b.win_pct} % wins` : ''}${typeof b.after_decay_r === 'number' ? `; after modelled time decay ${signedR(b.after_decay_r)}` : ''}.`] : []),
     s.evidence,
   ];

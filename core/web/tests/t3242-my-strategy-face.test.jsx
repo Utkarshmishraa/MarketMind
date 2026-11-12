@@ -61,6 +61,16 @@ describe('a card face', () => {
     expect(strategyFace(row('f', {forward: {trades: 4, mean_net_r: -0.1}})).facts.map(x => x.value)).toEqual(['4 of 30 needed, −0.100 R', '0']);
     expect(neededTrades(row('n', {grade_forward: ''}))).toBeNull();
   });
+  it('T-3205: shows the tilt by market type in a few words, its numbers and basis behind Details', () => {
+    const tilt = {label: 'UNCALIBRATED', basis: 'By market type, UNCALIBRATED: a label, never a gate.',
+      line: 'By market type (UNCALIBRATED, a label): up: holds up (backtest +0.159 % on 95, t 2.5; live none yet).',
+      cells: [{market: 'up', tilt: 'holds up'}, {market: 'sideways', tilt: 'not clear'}, {market: 'down', tilt: 'loses'}]};
+    const t = row('m', {market_tilt: tilt});
+    expect(strategyFace(t).facts.at(-1)).toEqual({key: 'market', label: 'By market type (uncalibrated)', value: 'up holds up · sideways not clear · down loses'});
+    const html = text(myStrategyCardList({line: 'L', strategies: [t]}, null).find(c => c.id === 'my-strategy-m').body);
+    expect(face(html)).not.toContain('backtest +0.159');
+    expect(html.split('<details')[1]).toContain('never a gate');
+  });
   it('folds every sentence behind Details, the honest labels included', () => {
     const card = myStrategyCardList({line: 'My strategy, not proven: its grade says what the evidence found', strategies: [s]}, null)
       .find(c => c.id === 'my-strategy-x');
