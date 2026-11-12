@@ -42,7 +42,7 @@ export function selectable(view) {
  *  Today = the selected trade's own facts (its file, the AI pullback read of a held position). History = one view:
  *  Performance (the last 30 days, the period figures, gave back, what to fix, rule adherence, trade R buckets, calendar,
  *  your day vs the ideas; the tables folded as before) or Journal and evening notes (notes, manual journal, import). */
-export function tradesCards({view, selected, now, onSetPlan, history = null, schedule = null, tab = 'today', historyView = 'performance'}) {
+export function tradesCards({view, selected, now, canTrack = false, history = null, schedule = null, tab = 'today', historyView = 'performance'}) {
   const parts = view?.parts || {};
   if (tab === 'history') {
     if (historyView === 'journal') return journalCards({schedule, notes: <EveningNotes />, importer: <TradebookImport />});
@@ -53,7 +53,7 @@ export function tradesCards({view, selected, now, onSetPlan, history = null, sch
   }
   const file = selected
     ? {id: 'trade', title: selected.kind === 'open' ? 'Open position' : 'Trade file', w: 2,
-      body: selected.kind === 'open' ? <OpenFile row={selected.row} now={now} onSetPlan={onSetPlan} /> : <ClosedFile row={selected.row} now={now} />}
+      body: selected.kind === 'open' ? <OpenFile row={selected.row} now={now} canTrack={canTrack} /> : <ClosedFile row={selected.row} now={now} />}
     : {id: 'trade', title: 'Trade file', w: 2, body: <p className="ui-state" data-testid="no-trade">No trade yet: pick one in the list when there is.</p>};
   // owner 7 Nov 2026: the Pullback read of the selected open position, labelled AI (the service's stored read only)
   const pullback = selected?.kind === 'open' ? [{id: 'pullback', title: 'Pullback read', chip: <span className="ui-chip" data-tone="info">AI</span>,
@@ -71,7 +71,7 @@ export function HistoryViews({value, onChange}) {
   </div>;
 }
 
-export function TradesView({view, loading, error, now, selectedId, onSelect, onSync, syncing, syncMsg, onSetPlan, history = null, schedule = null,
+export function TradesView({view, loading, error, now, selectedId, onSelect, onSync, syncing, syncMsg, canTrack = false, history = null, schedule = null,
   tab = 'today', historyView = 'performance', onHistoryView = null, filter = 'all', onFilter = null, sortByRisk = false, riskDay = null,
   seen = null, session = null}) {
   const all = selectable(view);
@@ -87,7 +87,7 @@ export function TradesView({view, loading, error, now, selectedId, onSelect, onS
     <PageLayout label={label} kpis={kpis} top={tab === 'history' ? <HistoryViews value={historyView} onChange={onHistoryView} /> : null}
       list={<TradesList view={view} error={error} now={now} selectedId={selected?.row.id || null} onSelect={onSelect}
         onSync={onSync} syncing={syncing} syncMsg={syncMsg} tab={tab} filter={filter} onFilter={onFilter} sortByRisk={sortByRisk} seen={seen} riskDay={riskDay} />}
-      cards={view ? tradesCards({view, selected, now, onSetPlan, history, schedule, tab, historyView}) : error ? [{id: 'trade', title: 'Your trades', w: 2,
+      cards={view ? tradesCards({view, selected, now, canTrack, history, schedule, tab, historyView}) : error ? [{id: 'trade', title: 'Your trades', w: 2,
         body: <p className="ui-state" data-tone="act" data-testid="view-unreadable">Your trades could not be read: {error}</p>}] : undefined} />
   </main>;
 }
@@ -97,7 +97,7 @@ function OwnerTrades() {
   const router = useRouter();
   const tab = params?.get('tab') === 'history' ? 'history' : 'today';
   const now = useNow() ?? Date.now();
-  const {view, loading, error, sync, syncing, setPlan} = useTradesView();
+  const {view, loading, error, sync, syncing} = useTradesView();
   const history = useTradesHistory(tab === 'history');
   const schedule = useServedSchedule();
   const [selectedId, setSelectedId] = useState(null);
@@ -130,7 +130,7 @@ function OwnerTrades() {
     try { await sync(); setSyncMsg('Kite read asked for'); } catch (e) { setSyncMsg(`Sync could not run: ${e?.message || 'no answer'}`); }
   }
   return <TradesView view={view} loading={loading} error={error} now={now} selectedId={selectedId} onSelect={select} tab={tab}
-    onSync={onSync} syncing={syncing} syncMsg={syncMsg} onSetPlan={setPlan} history={tab === 'history' ? history : null} schedule={schedule}
+    onSync={onSync} syncing={syncing} syncMsg={syncMsg} canTrack history={tab === 'history' ? history : null} schedule={schedule}
     historyView={historyView} onHistoryView={setHistoryView} filter={filter} onFilter={setFilter} sortByRisk={sortByRisk} riskDay={riskDay} seen={seen} session={session} />;
 }
 

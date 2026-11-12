@@ -52,7 +52,7 @@ const VIEW = {rev: 'e1-3', builtAt: '2026-11-06T11:00:00+05:30', parts: {
     losing_help: 'Only a type whose net is below zero is listed.', help: 'Your closed trades of the last 30 days, after charges.'}}};
 
 const page = (view = VIEW, extra = {}) => renderWithQuery(<TradesView view={view} loading={false} error="" now={NOW} selectedId={null}
-  onSelect={() => {}} onSync={() => {}} syncing={false} syncMsg="" onSetPlan={async () => ({})} {...extra} />);
+  onSelect={() => {}} onSync={() => {}} syncing={false} syncMsg="" canTrack {...extra} />);
 // the exact Kite symbol beside the Copy button is the trader's own search text, not a code
 const SYMBOLS = new Set([OPEN_ROW.symbol, CLOSED_ROW.symbol, 'GIFT']);   // and GIFT NIFTY, an index name
 const codes = t => (t.match(CAPS_CODE) || []).filter(w => !CAPS_OK.has(w) && !SYMBOLS.has(w));
@@ -79,7 +79,9 @@ describe('the Trades page draws the service view', () => {
     expect(selectable(VIEW).map(s => [s.kind, s.row.id])).toEqual([['open', 'o1'], ['closed', 'c1']]);
     const open = page();
     expect(open).toContain('data-testid="open-file"');
-    expect(open).toContain('data-testid="set-stop"');
+    // owner 12 Nov 2026 (T-3401): the trade file has no My stop / Targets / Exit at form any more
+    expect(open).not.toContain('data-testid="set-stop"');
+    expect(open).not.toMatch(/Save plan|>My stop|type="time"/);
     const closed = page(VIEW, {selectedId: 'c1'});
     expect(closed).toContain('data-testid="trade-file-loading"');   // the file is its own read, by its row's rev
     expect(closed).not.toContain('data-testid="open-file"');

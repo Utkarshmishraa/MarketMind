@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
-  DASH, displayNameOf, eventName, formatStrike, getPersonalTrade, kiteDisplayName, ordinal, parseTradingsymbol, setPersonalPlan,
+  DASH, displayNameOf, eventName, formatStrike, getPersonalTrade, kiteDisplayName, ordinal, parseTradingsymbol,
   syncPersonal,
 } from '../lib/personal-trades';
 import { tradeRisk } from '../lib/open-risk.js';
@@ -27,9 +27,6 @@ describe('fetchers', () => {
     const f = vi.fn(async () => json({ status: 'ok' }));
     expect(await syncPersonal(f)).toEqual({ status: 'ok' });
     expect(f.mock.calls[0][1].method).toBe('POST');
-    await setPersonalPlan('o1', { stop: 92 }, f);
-    expect(f.mock.calls[1][0]).toBe('/api/trades/personal/positions/o1/plan');
-    expect(JSON.parse(f.mock.calls[1][1].body)).toEqual({ stop: 92 });
   });
 });
 

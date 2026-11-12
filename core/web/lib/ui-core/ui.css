@@ -33,10 +33,18 @@
 .ui-side-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ui-side-count { margin-left: auto; font-variant-numeric: tabular-nums; font-weight: 400; }
 .ui-side-item[data-active] { background: var(--panel2); box-shadow: inset 0 0 0 2px var(--lineStrong); }
-/* T-2419: beside a list or picker the main column (the selected case and its cards) stays in view while the page scroller
-   moves the list, and scrolls on its own when taller than the visible page (--ui-scroller-h: PageLayout measures the
-   scroller). One column (phone rule below) keeps the natural flow. */
-.ui-content[data-list] > .ui-main { position: sticky; top: 0; align-self: start; max-height: var(--ui-scroller-h, 100vh); overflow-y: auto; overscroll-behavior: contain; }
+/* T-3401 (owner 12 Nov 2026: a card's words ran outside the card): a left-menu row never grows wider than the menu; its
+   long words and state lines wrap inside the card (a state line elsewhere stays one line with "…"). */
+.ui-side-item { min-width: 0; max-width: 100%; overflow-wrap: break-word; }
+.ui-side .ui-state { white-space: normal; overflow-wrap: anywhere; }
+/* T-3401 (owner 12 Nov 2026: picking a card low in the list made him scroll back up to its details), was T-2419: beside a
+   left menu, THE side menu pane (.ui-side-scroll: PageLayout's list column, the Charts symbol rail) scrolls on its own and
+   the detail column (.ui-main) stays fixed in view, scrolling on its own when taller. Both are at most the page scroller's
+   visible height (--ui-scroller-h: PageLayout measures it) and sticky at its top, so the page itself does not move the
+   list. One column (phone rule below) keeps the natural flow. */
+.ui-side-scroll, .ui-content[data-list] > .ui-main { position: sticky; top: 0; align-self: stretch; min-height: 0;
+  max-height: var(--ui-scroller-h, 100vh); overflow-y: auto; scrollbar-width: thin; }
+.ui-content[data-list] > .ui-main { overscroll-behavior: contain; }
 
 /* ---- KPI strip + KPI card (section 3.2): --kpis columns; extra KPIs wrap into a clipped second row (no layout shift) ---- */
 .ui-kpis { display: grid; grid-template-columns: repeat(var(--kpis), minmax(0, 1fr)); grid-template-rows: var(--kpi-h); grid-auto-rows: var(--kpi-h);
@@ -47,7 +55,7 @@
 .ui-kpi:focus-visible, .ui-card-title:focus-visible, .ui-btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 /* T-1484 (WCAG 2.4.7): the KPI strip, the list column and the cards clip their content, which hid a ring drawn outside the
    focused control; inside them the ring is drawn inside the control's own box, so it is always seen */
-.ui-kpis :focus-visible, .ui-list :focus-visible, .ui-card :focus-visible,
+.ui-kpis :focus-visible, .ui-list :focus-visible, .ui-side-scroll :focus-visible, .ui-card :focus-visible,
 .ui-content[data-list] > .ui-main :focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }   /* T-2428: the main column beside a list scrolls (T-2419), so it clips too */
 .ui-kpi-l1, .ui-kpi-l2 { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; white-space: nowrap; min-width: 0; }
 /* T-1667 (851 px: "50 % won" squeezed to 0 px): the change words never shrink; when they do not fit beside the number
@@ -298,7 +306,7 @@
   .ui-page { height: auto; overflow: visible; overflow-x: clip; grid-template-rows: auto auto; align-content: start; }
   .ui-content, .ui-content[data-list] { grid-template-columns: minmax(0, 1fr); }
   .ui-list { border-right: 0; padding-right: 0; overflow: visible; }
-  .ui-content[data-list] > .ui-main { position: static; max-height: none; overflow: visible; }
+  .ui-side-scroll, .ui-content[data-list] > .ui-main { position: static; max-height: none; overflow: visible; }
   .ui-drawer, .ui-drawer[data-size="wide"] { width: calc(100vw - 16px); min-width: 0; max-width: none; }
   /* T-2555: the CSS flow before the width is known is one column here too: no grip, every card one column wide */
   .ui-grid[data-grid-flow] > .ui-card { grid-column: auto !important; }

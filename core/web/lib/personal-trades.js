@@ -181,8 +181,3 @@ export async function adoptIdeaPlan({positionId, ideaId, reason = ''}, fetcher) 
       body: JSON.stringify({ idea_id: ideaId, position_id: positionId, ...(reason ? { override_reason: reason } : {}) }) }, 'ideas service');
 }
 
-// The user's plan for an OPEN position (stop, targets, exit time): it drives your own trade's alerts and its R; no order.
-export async function setPersonalPlan(id, plan, fetcher) {
-  return call(fetcher, `${trackerBaseUrl()}/api/trades/personal/positions/${encodeURIComponent(id)}/plan`,
-    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(plan) }, 'Your trade record');
-}

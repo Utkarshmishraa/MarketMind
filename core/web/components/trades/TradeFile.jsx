@@ -10,7 +10,6 @@ import {eventName, getPersonalTrade} from '@/lib/personal-trades';
 import {plainLabel} from '@/lib/ui-core/plain-words.js';
 import CopyKiteSymbol from '@/components/personal/CopyKiteSymbol';
 import Help, {Word} from './Help';
-import SetStopForm from './SetStopForm';
 import {DASH, amount, changePct, heldText, keepText, price, qtyText, rMult, tone, whenText, wordTone} from './trades-words';
 import styles from './Trades.module.css';
 import TrackWithPlan from './TrackWithPlan';   // owner 9 Nov 2026: restored
@@ -61,7 +60,7 @@ function Tiles({tiles, children}) {
   </div>;
 }
 
-export function OpenFile({row, now, onSetPlan}) {
+export function OpenFile({row, now, canTrack = false}) {
   const n = row.now || {};
   const sideWord = String(row.side || '').toUpperCase() === 'SELL' ? 'sell' : 'buy';
   return <div data-testid="open-file">
@@ -89,8 +88,8 @@ export function OpenFile({row, now, onSetPlan}) {
       <div><dt>Last alert</dt><dd>{row.alert ? `${eventName(row.alert.type)} · ${whenText(row.alert.at, now)}` : DASH}<Help text={row.alert?.help || null} /></dd></div>
       <div><dt>GIFT NIFTY read</dt><dd>{row.gift?.word || DASH}<Help text={row.gift?.help || null} /></dd></div>
     </dl>
-    {onSetPlan ? <SetStopForm key={row.id} row={row} onSave={onSetPlan} /> : null}
-    {onSetPlan ? <TrackWithPlan positionId={row.id} /> : null}
+    {/* owner 12 Nov 2026: no My stop / Targets / Exit at form here; the stop and targets come from Kite (GTT) and the rules */}
+    {canTrack ? <TrackWithPlan positionId={row.id} /> : null}
     <MoreDetails row={row} now={now} />
   </div>;
 }
