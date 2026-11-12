@@ -47,8 +47,25 @@ describe('T-3231 research rules card', () => {
     const v = researchRulesModel(body);
     const [over, raw] = v.rows;
     expect(over.sentence).toContain('buying anyway made +1.17% a trade, so the rule adds +0.06% (t 0.30)');
-    expect(raw.sentence).toContain('No no-signal control for this line');
+    expect(raw.sentence).not.toContain('buying anyway');
     expect(v.night.sentence).toContain('1 rule in');
+  });
+
+  it('T-3433: each grade shows its gross edge against its cost; a line not scored yet is never graded', () => {
+    const body = {research_rules: {...BODY.research_rules, coverage: {words: '12 of 40 registered lines scored; 28 not scored yet.'}, rules: [
+      {name: 'ORB_GROWW_NIFTY', title: 'NIFTY opening range', state: 'OK', registered: '2026-11-08', tiers: {
+        'BREAKOUT|30': tier('NO EDGE', 1821, 0.028, 1.9, {cost_words: 'gross +0.031 % a trade, cost 0.060 % (futures); the edge is eaten by costs'}),
+        'RETEST|5': {tier: 'NOT SCORED YET', reasons: ['not scored yet']}}}]}};
+    const v = researchRulesModel(body);
+    const graded = v.rows.find(r => r.tier === 'NO EDGE');
+    expect(graded.sentence).toContain('Gross +0.031 % a trade, cost 0.060 % (futures); the edge is eaten by costs.');
+    const waiting = v.rows.find(r => r.tier === 'NOT SCORED YET');
+    expect(waiting).toMatchObject({value: 'Not scored yet', level: 'info'});
+    expect(waiting.sentence).toContain('not scored yet, so not graded');
+    expect(v.rows[v.rows.length - 1]).toBe(waiting);
+    expect(v.night.sentence).toContain('1 not scored yet');
+    expect(v.night.sentence).toContain('12 of 40 registered lines scored');
+    expect(v.night.sentence).toContain('2123 tries counted');
   });
 
   it('the fired-today list carries the tier and figures and says RESEARCH, not an idea', () => {

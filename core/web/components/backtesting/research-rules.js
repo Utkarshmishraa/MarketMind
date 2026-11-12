@@ -5,8 +5,9 @@
 // RESEARCH · NOT CERTIFIED: a research rule never makes an idea, an alert or an order.
 import {fixed, signedNumber} from '@/lib/ui-core/money.js';
 
-const TIERS = {PROVEN: ['Proven', 'act'], 'SMALL EDGE': ['Small edge', 'watch'], 'NO EDGE': ['No edge', 'info']};
-const RANK = {PROVEN: 0, 'SMALL EDGE': 1, 'NO EDGE': 2};
+const TIERS = {PROVEN: ['Proven', 'act'], 'SMALL EDGE': ['Small edge', 'watch'], 'NO EDGE': ['No edge', 'info'],
+  'NOT SCORED YET': ['Not scored yet', 'info']};   // T-3433: a line not scored yet is never graded
+const RANK = {PROVEN: 0, 'SMALL EDGE': 1, 'NO EDGE': 2, 'NOT SCORED YET': 3};
 export const tierWords = t => TIERS[t] || ['Not scored', 'unknown'];
 
 const KIND = {BREAKOUT: 'first breakout', RETEST: 'retest', REVERSAL: 'reversal'};
@@ -60,23 +61,31 @@ export function figures(p) {
   return `n ${p.n} · ${signedNumber(p.mean, 2, '%')} a trade after costs · t ${tText(p.t)}`;
 }
 
-/** T-3256: what the tier was measured on: the edge over the no-signal control (an entry every few candles on the same stocks), or the raw mean. */
+/** T-3256 / T-3433: the grade is the line's own result after costs; where the library has a no-signal control (an entry every few candles
+ * on the same stocks), what the rule adds over it is shown beside, never used for the grade. */
 export function controlWords(t) {
   if (typeof t?.edge_over_control_pct === 'number') {
-    return ` Graded on the edge over no signal: buying anyway made ${signedNumber(t.control_mean_net_pct, 2, '%')} a trade, so the rule adds `
+    return ` Beside it: buying anyway made ${signedNumber(t.control_mean_net_pct, 2, '%')} a trade, so the rule adds `
       + `${signedNumber(t.edge_over_control_pct, 2, '%')} (t ${tText(t.edge_t)}).`;
   }
-  return t?.graded_on === 'raw mean' ? ' No no-signal control for this line: graded on its own mean.' : '';
+  return '';
 }
+
+/** T-3433: the gross edge against the cost a trade, the server's plain words ("gross +0.031 % a trade, cost 0.060 % ..."). */
+export const costWords = t => (t?.cost_words ? ` ${t.cost_words.charAt(0).toUpperCase()}${t.cost_words.slice(1)}.` : '');
 
 /** One rule x line -> its glance row. */
 export function tierRow(rule, line, t) {
   const [word, level] = tierWords(t.tier);
+  if (t.tier === 'NOT SCORED YET') {
+    return {key: `rr-${rule.name}-${line}`, testId: 'research-rule-line', label: lineLabel(line), value: word, level, tier: t.tier,
+      sentence: `${rule.title} — ${lineWords(line)}: not scored yet, so not graded. It runs on a coming night.`};
+  }
   const f = t.forward || {};
   const reasons = (t.reasons || []).length ? ` Why not higher: ${t.reasons.join('; ')}.` : '';
   return {key: `rr-${rule.name}-${line}`, testId: 'research-rule-line', label: lineLabel(line), value: word, level,
     tier: t.tier, sentence: `${rule.title} — ${lineWords(line)}: ${word.toLowerCase()} on development (${figures(t.primary)}; neighbour readings positive `
-      + `${t.neighbours_positive}).${controlWords(t)} Forward since ${rule.registered}: ${figures(f)}.${reasons}`};
+      + `${t.neighbours_positive}).${costWords(t)}${controlWords(t)} Forward since ${rule.registered}: ${figures(f)}.${reasons}`};
 }
 
 /** One fired signal -> its row (RESEARCH, never an idea). */
@@ -107,7 +116,9 @@ export function researchRulesModel(body, isError = false) {
   const night = {key: 'rr-night', testId: 'research-rules-night', label: 'Last night', value: edge ? `${edge} edge${edge > 1 ? 's' : ''} found` : 'No edge yet',
     level: counts.PROVEN ? 'act' : edge ? 'watch' : 'info',
     sentence: `${b.session}: ${rules.length} rule${rules.length === 1 ? '' : 's'} in ${fixed(b.minutes, 1)} min; ${counts.PROVEN} proven, `
-      + `${counts['SMALL EDGE']} small edge, ${counts['NO EDGE']} no edge; ${b.tries_counted} tries counted, so the bar is higher; ${fired.length} fired today. ${b.tier_basis || ''}`.trim()};
+      + `${counts['SMALL EDGE']} small edge, ${counts['NO EDGE']} no edge, ${counts['NOT SCORED YET']} not scored yet; ${fired.length} fired today; `
+      + `${b.tries_counted} tries counted across every search, shown for scale (each rule is judged on its own family's tries). `
+      + `${b.coverage?.words || ''} ${b.tier_basis || ''}`.replace(/\s+/g, ' ').trim()};
   const none = {key: 'rr-none-fired', testId: 'research-rules-none-fired', label: 'Fired today', value: 'None', level: 'info',
     sentence: `No research rule fired on ${b.session}.`};
   return {state: 'ok', night, rows, fired, firedFace: fired.length ? fired : [none], label: b.label, session: b.session, basis: b.tier_basis,

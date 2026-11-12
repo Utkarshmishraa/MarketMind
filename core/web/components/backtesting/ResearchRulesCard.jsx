@@ -1,7 +1,7 @@
 'use client';
 // T-3273 (owner 8 Nov 2026): the nightly research rule library (patterns, oscillators, crossovers, the owner's setups), each
-// line's grade (Proven / Small edge / No edge, graded on its edge over plain buying where the library has a no-signal
-// control: T-3256), the cells by market type at the signal (T-3249), and where the rules fired today. One prepared read:
+// line's grade (Proven / Small edge / No edge / Not scored yet, on its own net after costs, with its gross edge against its
+// cost and, where the library has a no-signal control, its edge over plain buying beside it: T-3256, T-3433), the cells by market type at the signal (T-3249), and where the rules fired today. One prepared read:
 // GET /api/ideas/backtest/view/research-rules. The rows' words are ./research-rules (T-3231). RESEARCH, not certified: no
 // idea, alert or order comes from a rule. T-3404 (owner 12 Nov 2026: "consolidate similar details into one"): ONE card on
 // Backtest › Results (was a tab of three cards): last night, fired today and the market-type count on its face, the

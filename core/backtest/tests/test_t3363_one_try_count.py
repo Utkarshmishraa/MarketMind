@@ -1,6 +1,7 @@
 """T-3363: ONE honest try count. Every search counts by its real number of tries (trial_ledger.TRY_UNIT), whatever rule it produced;
-the research library's Holm bar (PROVEN) reads that one count, and its BH (SMALL EDGE) runs over every registered primary line with an
-unscored line at p = 1, so neither the night's budget nor a missing key can lower the bar. Fixed search logs, no clock."""
+the research library's Holm figure reads that one count. T-3433 (method audit 13 Nov 2026): Holm is a label; PROVEN's deflated Sharpe
+counts the family's effective tries (a mined rule: the one count in full); SMALL EDGE's false-discovery count takes scored lines only, an
+unscored one is NOT SCORED YET. Fixed search logs, no clock."""
 from __future__ import annotations
 
 import json
@@ -70,23 +71,31 @@ def _result(name: str, t: float) -> dict:
     return {"name": name, "development": {"lines": {"up": {rr.PRIMARY: _line(t), "near": _line(1.0), "far": _line(1.0)}}}}
 
 
-def test_small_edge_counts_every_registered_line_not_only_the_ones_scored_tonight():
-    alone = [_result("ORB", 2.86)]
-    rr.tiers(alone, 10, registered=[("ORB", "up")])
-    assert alone[0]["tiers"]["up"]["tier"] == rr.SMALL_EDGE              # one line scored and one registered: q = p
-    library = [_result("ORB", 2.86)]
+def test_a_registered_line_not_scored_yet_is_never_graded_and_never_sets_the_bar():
+    """T-3433 C2 (replaces T-3363's p = 1 for unscored lines, which turned BH into Bonferroni): an unscored line is NOT SCORED YET and
+    stays out of the false-discovery count; the night shards the library so every line is scored within a week."""
+    library = [_result("ORB", 2.86)] + [{"name": f"R{i}", "state": "WAITING_BUDGET"} for i in range(3)]
     rr.tiers(library, 10, registered=[("ORB", "up")] + [(f"R{i}", "up") for i in range(199)])
-    got = library[0]["tiers"]["up"]
-    assert got["tier"] == rr.NO_EDGE and got["bh_q"] > rr.BH_Q             # 199 waiting lines at p = 1 still count
+    assert library[0]["tiers"]["up"]["tier"] == rr.SMALL_EDGE and library[0]["tiers"]["up"]["bh_families"] == 1
+    assert all(r["tiers"] == {"up": {**r["tiers"]["up"], "tier": rr.NOT_SCORED}} for r in library[1:])
+    scored = [_result("ORB", 2.86)] + [_result(f"R{i}", 0.01) for i in range(60)]             # 60 scored families with nothing in them
+    rr.tiers(scored, 10, registered=[("ORB", "up")] + [(f"R{i}", "up") for i in range(60)])
+    got = scored[0]["tiers"]["up"]
+    assert got["tier"] == rr.NO_EDGE and got["bh_q"] > rr.BH_Q and got["family_selected"] is False
 
 
-def test_the_proven_bar_reads_the_one_count():
-    old = [_result("R", 5.0)]
-    rr.tiers(old, 2137, registered=[("R", "up")])
-    assert old[0]["tiers"]["up"]["tier"] == rr.PROVEN                    # Holm at m = 2,137 (t bar about 4.1)
-    honest = [_result("R", 5.0)]
-    rr.tiers(honest, tl.one_try_count(runtime=None)["total"], registered=[("R", "up")])
-    assert honest[0]["tiers"]["up"]["tier"] == rr.SMALL_EDGE             # Holm at m >= 12 M (t bar about 5.8)
+def test_holm_reads_the_one_count_and_a_mined_rule_carries_it_into_the_deflated_sharpe():
+    """T-3433 C1: Holm over every counted try is a label; the deflated Sharpe counts the family's own tries, except for a rule mined from
+    the big searches (a live My strategy row), which carries the one count in full."""
+    research = [_result("R", 5.0)]
+    rr.tiers(research, tl.one_try_count(runtime=None)["total"], registered=[("R", "up")])
+    mined = [{**_result("R", 5.0), "detector": rr.LIVE_DETECTOR + "research_rule"}]
+    total = tl.one_try_count(runtime=None)["total"]
+    rr.tiers(mined, total, registered=[("R", "up")])
+    r, m = research[0]["tiers"]["up"], mined[0]["tiers"]["up"]
+    assert r["holm_p"] == m["holm_p"] and r["holm_p"] > rr.HOLM_ALPHA       # Holm at m >= 12 M: shown, not a check
+    assert r["dsr_trials"] == 3 and m["dsr_trials"] == total
+    assert m["deflated_sharpe"] < r["deflated_sharpe"]
 
 
 def test_study_evidence_shows_the_one_count():
