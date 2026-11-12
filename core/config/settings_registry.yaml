@@ -4852,6 +4852,7 @@ settings:
       after_close_minutes: 30
     trading_days_only: true
     catch_up: each
+    backlog_last: true
     timeout_seconds: 3600
     max_retries: 1
     kite_heavy: true
@@ -5404,7 +5405,7 @@ settings:
       hold: night
     trading_days_only: true
     catch_up: latest
-    timeout_seconds: 3600
+    timeout_seconds: 6300
     max_retries: 0
     kite_heavy: true
     config_error_exit_codes:

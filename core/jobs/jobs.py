@@ -68,6 +68,9 @@ class Job:
     # T-2344: the job reads the collector's data of the session (config/batches.yaml `collector`); the collector rests
     # once every such job of the session is SUCCESS (deploy/docker/rest_cycle.py collector_rest_decision)
     collector: bool = False
+    # T-3244: a ``catch_up: each`` job whose older due sessions (its backlog) run after every other job of the plan, so a long
+    # backlog never holds the newest session's chain (jobs.eligibility.Planner.explain). Its newest session keeps its chain place.
+    backlog_last: bool = False
 
     def due_at(self, session: date, market_close: time) -> datetime:
         if self.at_ist is not None:
@@ -478,7 +481,8 @@ def parse_config(raw: dict) -> Settings:
                         depends_on=_names(entry.get("depends_on"), name),
                         not_before=str(not_before).strip() if not_before is not None else None,
                         critical=bool(entry.get("critical", False)),
-                        collector=bool(entry.get("collector", False))))
+                        collector=bool(entry.get("collector", False)),
+                        backlog_last=bool(entry.get("backlog_last", False))))
     state = (os.getenv("BATCH_SCHEDULER_STATE") or settings.get("state_file")
              or IDEAS_DATA_DIR / "batch_scheduler" / "state.json")
     market_close, market_close_spec = _time_or_anchor(settings.get("market_close_ist", DEFAULT_CLOSE_SPEC),

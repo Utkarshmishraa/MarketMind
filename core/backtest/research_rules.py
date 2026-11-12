@@ -771,17 +771,28 @@ def _write_json(path: Path, body: dict) -> None:
     tmp.replace(path)
 
 
+LIVE_DETECTOR = "backtest.tools.my_strategy_rules:"   # T-3244: the rows that back a live-alert My strategy (tools/my_strategy_rules.py)
+
+
+def live_alert_row(row: dict) -> bool:
+    """T-3244: a row whose detector is the live My strategy pass: its figure is on a live alert card, so it runs before every research row."""
+    return str(row.get("detector") or "").startswith(LIVE_DETECTOR)
+
+
 def night(session: date, data: Data, *, registry: dict, costs: dict, out: Path, ledger: Path, max_minutes: float | None = None,
           only: str | None = None, now: Callable[[], datetime] | None = None) -> dict:
-    """Every registry row, least recently run first, inside ``max_minutes``; a rule left over keeps its last result (WAITING_BUDGET); a failed rule
-    is recorded FAILED with its reason and the next one still runs. Writes latest.json and fired/<session>.json; registers the tries."""
+    """Every registry row inside ``max_minutes``: the live-alert My strategy rows first (T-3244), then the research rows, each group least
+    recently run first; a rule left over keeps its last result (WAITING_BUDGET); a failed rule is recorded FAILED with its reason and the next
+    one still runs. Writes latest.json and fired/<session>.json; registers the tries.
+    T-3244 root cause (live 9-12 Nov): least-recently-run first put the ~60 never-run research rows (ran_at "") ahead of a live row that ran
+    once, so a live card's figure waited behind weeks of research development."""
     from backtest import trial_ledger
     clock = now or (lambda: datetime.now(timezone.utc))
     started = _time.monotonic()
     budget = float(max_minutes if max_minutes is not None else registry["night"].get("max_minutes", 45))
     previous = {r["name"]: r for r in ((_read_json(out / "latest.json") or {}).get("rules") or [])}
     rows = [r for r in registry["rules"] if not only or r["name"] == only]
-    rows.sort(key=lambda r: ((previous.get(r["name"]) or {}).get("ran_at") or "", r["name"]))
+    rows.sort(key=lambda r: (not live_alert_row(r), (previous.get(r["name"]) or {}).get("ran_at") or "", r["name"]))
     results, stopped = [], None
     for row in rows:
         if row.get("unavailable"):   # T-3244: listed so the library is whole, never run: its live rule cannot be evaluated on stored bars
