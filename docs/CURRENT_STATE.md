@@ -26,7 +26,7 @@
 - 12 Nov 10:18 IST · `da82aedf` · hotfix: ideas, check passed · T-3331
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (48):
+**Open P0/P1 tickets** (49):
 
 - T-3094 P0 (in progress): Deep review of the idea-to-notification system: every limit with source and evidence, past patches, root caus…
 - T-3102 P0 (in review): Chrome notifications on the desktop web view (owner 6 Nov: phone not the focus now): system notification with…
@@ -53,7 +53,7 @@
 - T-3141 P1 (in review): Index VWAP and confirmation read the future's volume as real on engine bars, session average on Kite bars (ma…
 - T-3148 P1 (in review): NIFTY cards get no underlying bars in confirmation: 'no completed bar of the underlying' although bars exist:…
 - T-3153 P1 (in review): Use what the evidence showed: NIFTY and BANKNIFTY first: rings first, cost shown on each alert from the measu…
-- … and 23 more (Development page)
+- … and 24 more (Development page)
 
 **Waits on the owner** (0; the Development page's Needs you rule):
 
