@@ -37,7 +37,7 @@ export function OpenRow({row, now, selected, onSelect}) {
       <span className={styles.facts}>
         <span>Entry <b className={styles.num}>{price(row.entry)}</b></span>
         <span data-testid="open-now" data-word={n.word}>Now <b className={styles.num}>{price(n.price)}</b> <small>{n.word}{n.word === 'last close' && n.at ? ` ${whenText(n.at, now)}` : ''}</small></span>
-        <span>Stop <b className={styles.num}>{price(row.stop)}</b></span>
+        <span>Stop <b className={styles.num}>{price(row.stop)}</b>{row.stop_of === 'pair' ? <small> pair</small> : null}</span>
         <span>Target <b className={styles.num}>{price(row.target)}</b>{row.plan_exit ? <small> exit {row.plan_exit}</small> : null}</span>
         <span>{qtyText(row)}{row.product ? <small> {row.product}</small> : null}</span>
         <span>Held <b className={styles.num}>{heldText(row.opened_at, now)}</b></span>
@@ -54,6 +54,28 @@ export function OpenRow({row, now, selected, onSelect}) {
     </button>
     {/* owner 10 Nov 2026 (too many ?): the row's lines are in its trade file, each figure's behind its own ? there */}
     <span className={styles.end}><Word word={row.word} tone={wordTone(row.word)} /></span>
+  </div>;
+}
+
+/** T-3356: a protective hedge (a long future with its long put, a short with its long call) as one position: the legs'
+ *  net P&L, the pair's stop and the worst cases, every figure the trades service's (part open.groups). */
+export function HedgeGroup({group}) {
+  const g = group || {};
+  return <div className={styles.row} data-row-card="" data-testid="hedge-group" data-group={g.id}>
+    <span className={styles.pick}>
+      <span className={styles.line}>
+        <b className={styles.name}>{g.label}</b>
+        <b className={styles.num} data-tone={tone(g.pnl)} data-testid="hedge-pnl" title={g.pnl_basis || undefined}>{g.pnl == null ? DASH : amount(g.pnl)}</b>
+      </span>
+      <span className={styles.facts}>{g.what}</span>
+      <span className={styles.facts}>
+        <span>Pair stop <b className={styles.num}>{price(g.stop)}</b>{g.stop_of ? <small> {g.stop_of}</small> : null}</span>
+        <span title={g.at_stop_basis || undefined}>At the stop <b className={styles.num} data-tone={tone(g.at_stop)} data-testid="hedge-at-stop">{g.at_stop == null ? DASH : amount(g.at_stop)}</b></span>
+        <span title={g.floor_basis || undefined}>Most it can lose <b className={styles.num} data-tone={tone(g.floor)} data-testid="hedge-floor">{g.floor == null ? DASH : amount(g.floor)}</b></span>
+      </span>
+      {g.pnl_reason ? <small className="ui-state">{g.pnl_reason}</small> : null}
+    </span>
+    <span className={styles.end}><Word word="hedged" tone="info" /></span>
   </div>;
 }
 
@@ -114,6 +136,7 @@ export default function TradesList({view, error = '', now, selectedId, onSelect,
     {today ? <DayNotes notes={parts.notes} now={now} /> : null}
     {today ? <Fold id="trades-open" title={sortByRisk ? 'Open · most at risk first' : 'Open'} count={open.length} newest={newestTime(open.map(r => r.opened_at))}>
       <PartState part={parts.open} what="your open positions" />
+      {parts.open?.state === 'ok' ? (parts.open.groups || []).map(g => <HedgeGroup key={g.id} group={g} />) : null}
       {open.map(r => <OpenRow key={r.id} row={r} now={now} selected={selectedId === r.id} onSelect={onSelect} />)}
       {parts.open?.state === 'ok' && !open.length ? <p className="ui-state" data-testid="no-open">No open position</p> : null}
     </Fold> : null}

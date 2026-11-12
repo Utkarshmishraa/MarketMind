@@ -1882,6 +1882,8 @@ def _monitor_read(store, cfg: dict, now: datetime, rows, body: dict | None, pers
                 "level_sources": position.get("level_sources"),
                 "trailing_stop": levels.get("trailing_stop"), "targets": levels.get("targets") or [],
                 "levels_status": levels.get("status"), "verdict": position.get("verdict"),
+                # T-3356: the Tracker's protective-hedge mark (group, BASE / PROTECTION), passed through
+                "hedge": position.get("hedge"),
                 # 9 Oct rehearsal: ONE trade R for an open leg, the Tracker's (risk_now.r_multiple_now, from its anchor
                 # entry and the stop recorded at entry); the desk never recomputes it from the average and rule stop.
                 "r_multiple_now": (position.get("risk_now") or {}).get("r_multiple_now"),

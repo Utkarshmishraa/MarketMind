@@ -69,7 +69,8 @@ class TradesView:
             try:
                 positions = self.tracker.positions(now, "all")
                 new["open"] = {"state": "ok", "rows": [view_parts.open_row(i) for i in positions.get("items") or []
-                                                       if str(i.get("status")).upper() == "OPEN"]}
+                                                       if str(i.get("status")).upper() == "OPEN"],
+                               "groups": positions.get("hedges") or []}   # T-3356: protective hedges, one net each
                 new["sync"] = view_parts.sync_line(positions)
             except Exception as exc:  # noqa: BLE001 - this part says it could not be read; the others still show
                 log.warning("trades_view_part_failed part=open", exc_info=True)
