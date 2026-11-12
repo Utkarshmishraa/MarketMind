@@ -22,8 +22,9 @@ import math
 from datetime import date
 from pathlib import Path
 
-SPOT_OF_INDEX = {"NIFTY": "NIFTY 50", "BANKNIFTY": "NIFTY BANK", "FINNIFTY": "NIFTY FIN SERVICE", "MIDCPNIFTY": "NIFTY MID SELECT"}
-CALENDAR = "NIFTY 50"
+from shared.contracts.kite_names import INDEX_SPOT_NAMES   # the one index -> cash index name map
+
+CALENDAR = INDEX_SPOT_NAMES["NIFTY"]
 ADJUSTED_LABEL = "SPOT_REFERENCED_RATIO_ADJUSTED"
 NEAR_EXPIRY_SESSIONS = 3          # the window (sessions each side of the modelled roll day) where a misplaced roll step is looked for
 ANOMALY_STEP_PCT = 1.0            # a non-roll day whose basis moved more than this (%): listed as a basis anomaly (data-quality lead)
@@ -258,8 +259,8 @@ def study(cache, config: dict, costs: dict, today: date, names: list[str] | None
         got = cache.continuous_futures(name)
         fut = got["bars"]
         raw = _raw_rows(cache, name)
-        group = "index" if name in SPOT_OF_INDEX or name in ("NIFTYNXT50", "SENSEX", "BANKEX") else "stock"
-        spot_name = SPOT_OF_INDEX.get(name, name)
+        group = "index" if name in INDEX_SPOT_NAMES else "stock"
+        spot_name = INDEX_SPOT_NAMES.get(name, name)
         spot = cache.daily(spot_name)
         row = {"underlying": name, "group": group, "futures_before": {"bars": 0, "expired_contracts": 0},
                "cash_day": {"from": spot[0].session.isoformat(), "to": spot[-1].session.isoformat(), "bars": len(spot)} if spot else {"bars": 0},
