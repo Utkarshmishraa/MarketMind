@@ -11,24 +11,25 @@ Three reads, each labelled:
   expiry) against every other day, and the months whose largest step near the expiry is not on the modelled roll day (a calendar the
   model may have wrong: UNVERIFIED, a lead only).
 * before / after (pre-registered: ``studies/t3411_continuous_futures_before_after_preregistration.json``): research_rules.yaml day rules,
-  unchanged (``oscillator_rules.trades``), on the cash / index day bars (BEFORE), on the stored futures bars (AFTER_RAW) and on the same
-  bars ratio back-adjusted at each roll day (AFTER_ADJUSTED), development sessions only (the research holdout is never read).
+  unchanged (``oscillator_rules.trades``), on the cash / index day bars (BEFORE), on the stored futures bars (AFTER_RAW) and on the
+  one adjusted reader's bars (AFTER_ADJUSTED, T-3423 ``Cache.continuous_futures``), each futures series per segment (never across an
+  F&O hole), development sessions only (the research holdout is never read).
+
+T-3423: the calendar, basis steps and the adjustment live in ``backtest.core.continuous`` (the one reader); the roll report is read on
+the raw bars (before) and on the adjusted bars (after).
 """
 from __future__ import annotations
 
 import argparse
 import json
-import math
 from datetime import date
 from pathlib import Path
 
+from backtest.core.continuous import ROLL_WINDOW_SESSIONS, basis_steps, monthly_expiries, roll_days
 from shared.contracts.kite_names import INDEX_SPOT_NAMES   # the one index -> cash index name map
 
 CALENDAR = INDEX_SPOT_NAMES["NIFTY"]
-ADJUSTED_LABEL = "SPOT_REFERENCED_RATIO_ADJUSTED"
-NEAR_EXPIRY_SESSIONS = 3          # the window (sessions each side of the modelled roll day) where a misplaced roll step is looked for
 ANOMALY_STEP_PCT = 1.0            # a non-roll day whose basis moved more than this (%): listed as a basis anomaly (data-quality lead)
-CORPORATE_ACTION_STEP_PCT = 10.0  # a basis step this large is no market move: an unadjusted split / bonus in the futures series
 FIT_TOLERANCE_PCT = 0.05          # pre-registered: control mean net RAW vs ADJUSTED within this -> usable as stored
 RULES = {
     "XO_SMA_50_200": {"signal": "cross", "fast": "sma:50", "slow": "sma:200"},
@@ -39,27 +40,6 @@ SERIES = ("BEFORE", "AFTER_RAW", "AFTER_ADJUSTED")
 
 
 # ------------------------------------------------------------------------------------------------- calendar
-
-def monthly_expiries(underlying: str, first: date, last: date, model: dict, holidays: dict | None = None) -> list[date]:
-    """The modelled monthly expiries of ``underlying`` from ``first``'s month to ``last``'s month (holiday -> previous trading day)."""
-    from backtest.core.engine import expiry_weekday, last_weekday, previous_trading_day
-    out, y, m = [], first.year, first.month
-    while (y, m) <= (last.year, last.month):
-        wd = expiry_weekday(date(y, m, 1), model, underlying, "monthly")
-        out.append(previous_trading_day(last_weekday(y, m, wd), holidays))
-        y, m = (y + 1, 1) if m == 12 else (y, m + 1)
-    return out
-
-
-def roll_days(sessions: list[date], expiries: list[date]) -> list[date]:
-    """The first held session strictly after each expiry (Kite's continuous series has switched contract by then)."""
-    out = []
-    for e in expiries:
-        nxt = next((s for s in sessions if s > e), None)
-        if nxt is not None and (not out or out[-1] != nxt):
-            out.append(nxt)
-    return out
-
 
 def expired_in_span(expiries: list[date], first: date, today: date) -> int:
     """Monthly contracts whose whole life as the near month ended inside the series: expiry on or after ``first``, before ``today``."""
@@ -85,22 +65,6 @@ def coverage(fut, calendar: list[date], raw_rows: list | None = None) -> dict:
             "oi_zero_or_missing": sum(1 for v in oi if not v) if raw_rows else None, "oi_from": first_oi}
 
 
-def basis_steps(fut, spot) -> dict[date, float]:
-    """session -> the day's step of the futures-over-cash basis, in % (futures close-to-close move less the cash one, both held)."""
-    s = {b.session: b.close for b in spot}
-    out, prev = {}, None
-    for b in fut:
-        c = s.get(b.session)
-        if c is None or c <= 0:
-            prev = None
-            continue
-        basis = b.close / c - 1
-        if prev is not None:
-            out[b.session] = (basis - prev) * 100
-        prev = basis
-    return out
-
-
 def _median(v: list[float]) -> float | None:
     if not v:
         return None
@@ -117,7 +81,7 @@ def _pct(v: list[float], q: float) -> float | None:
 
 
 def roll_report(steps: dict[date, float], rolls: list[date]) -> dict:
-    """Roll-day steps against the rest, and the months whose largest step within NEAR_EXPIRY_SESSIONS of the roll day is elsewhere."""
+    """Roll-day steps against the rest, and the months whose largest step within ROLL_WINDOW_SESSIONS of the roll day is elsewhere."""
     days = sorted(steps)
     on = [steps[d] for d in rolls if d in steps]
     roll_set = set(rolls)
@@ -128,7 +92,7 @@ def roll_report(steps: dict[date, float], rolls: list[date]) -> dict:
         if r not in index:
             continue
         i = index[r]
-        near = days[max(0, i - NEAR_EXPIRY_SESSIONS): i + NEAR_EXPIRY_SESSIONS + 1]
+        near = days[max(0, i - ROLL_WINDOW_SESSIONS): i + ROLL_WINDOW_SESSIONS + 1]
         top = max(near, key=lambda d: abs(steps[d]))
         if top != r and abs(steps[top]) > 2 * abs(steps[r]):
             misplaced.append({"modelled_roll": r.isoformat(), "largest_step_on": top.isoformat(), "step_pct": round(steps[top], 3)})
@@ -142,54 +106,6 @@ def roll_report(steps: dict[date, float], rolls: list[date]) -> dict:
 
 def _r(x, d: int = 3):
     return None if x is None else round(float(x), d)
-
-
-# ------------------------------------------------------------------------------------------------- adjustment
-
-def step_days(steps: dict[date, float], rolls: list[date]) -> tuple[list[date], list[date]]:
-    """(roll steps, corporate-action steps): for each modelled roll day the session with the largest basis step within
-    NEAR_EXPIRY_SESSIONS of it (Kite's roll day is undocumented and not always the first session after the expiry), and every
-    other session whose basis step is beyond CORPORATE_ACTION_STEP_PCT (the cash day bars are adjusted for splits and bonuses,
-    the continuous futures bars are not: RELIANCE 7 Sep 2017 bonus, a -104 % basis step)."""
-    days = sorted(steps)
-    index = {d: i for i, d in enumerate(days)}
-    found = []
-    for r in rolls:
-        if r not in index:
-            continue
-        i = index[r]
-        near = days[max(0, i - NEAR_EXPIRY_SESSIONS): i + NEAR_EXPIRY_SESSIONS + 1]
-        top = max(near, key=lambda d: abs(steps[d]))
-        if not found or found[-1] != top:
-            found.append(top)
-    taken = set(found)
-    actions = [d for d in days if d not in taken and abs(steps[d]) > CORPORATE_ACTION_STEP_PCT]
-    return found, actions
-
-
-def back_adjusted(fut, spot, rolls: list[date]) -> tuple[list, int]:
-    """(bars, step days left unadjusted): ``fut`` with every bar before each step day (``rolls``: roll and corporate-action
-    days) multiplied by that day's step ratio, the futures close-to-close ratio over the cash one
-    (SPOT_REFERENCED_RATIO_ADJUSTED). The latest bars stay as Kite gave them."""
-    from dataclasses import replace
-    s = {b.session: b.close for b in spot}
-    pos = {b.session: i for i, b in enumerate(fut)}
-    factor = [1.0] * len(fut)
-    missed = 0
-    for r in rolls:
-        i = pos.get(r)
-        if i is None or i == 0:
-            missed += 1
-            continue
-        prev = fut[i - 1].session
-        if s.get(prev) is None or s.get(r) is None or not fut[i - 1].close:
-            missed += 1
-            continue
-        ratio = (fut[i].close / fut[i - 1].close) / (s[r] / s[prev])
-        for j in range(i):
-            factor[j] *= ratio
-    out = [replace(b, open=b.open * f, high=b.high * f, low=b.low * f, close=b.close * f) for b, f in zip(fut, factor)]
-    return out, missed
 
 
 # ------------------------------------------------------------------------------------------------- rules
@@ -256,34 +172,34 @@ def study(cache, config: dict, costs: dict, today: date, names: list[str] | None
     rows, lines = [], {g: {r: {s: [] for s in SERIES} for r in RULES} for g in ("index", "stock")}
     before_full = {g: {r: [] for r in RULES} for g in ("index", "stock")}
     for name in names or stored:
-        got = cache.continuous_futures(name)
-        fut = got["bars"]
+        raw_read, adj_read = cache.continuous_futures(name, adjusted=False), cache.continuous_futures(name)
+        fut, adjusted = raw_read["bars"], adj_read["bars"]
         raw = _raw_rows(cache, name)
         group = "index" if name in INDEX_SPOT_NAMES else "stock"
         spot_name = INDEX_SPOT_NAMES.get(name, name)
         spot = cache.daily(spot_name)
         row = {"underlying": name, "group": group, "futures_before": {"bars": 0, "expired_contracts": 0},
                "cash_day": {"from": spot[0].session.isoformat(), "to": spot[-1].session.isoformat(), "bars": len(spot)} if spot else {"bars": 0},
-               "futures_now": coverage(fut, calendar, raw), "refused_by_day_check": len(got["refused"])}
+               "futures_now": coverage(fut, calendar, raw), "refused_by_day_check": len(raw_read["refused"])}
         if not fut:
             rows.append(row)
             continue
         exp = monthly_expiries(name, fut[0].session, today, model)
         row["futures_now"]["expired_contracts"] = expired_in_span(exp, fut[0].session, today)
         rolls = roll_days([b.session for b in fut], [e for e in exp if e < today])
-        if spot:
-            steps = basis_steps(fut, spot)
-            row["roll"] = roll_report(steps, rolls)
-            found, actions = step_days(steps, rolls)
-            adjusted, missed = back_adjusted(fut, spot, sorted(found + actions))
-            row["adjustment"] = {"label": ADJUSTED_LABEL, "roll_steps": len(found), "corporate_action_steps": len(actions),
-                                 "corporate_action_days": [d.isoformat() for d in actions][:8], "unadjusted": missed}
+        if spot and adjusted:
+            row["roll"] = roll_report(basis_steps(fut, spot), rolls)
+            row["roll_after_adjustment"] = roll_report(basis_steps(adjusted, spot), rolls)
+            prov = adj_read["provenance"]
+            row["adjustment"] = {"label": prov["label"], "method": prov["method"], **prov["adjustment"],
+                                 "holes": sum(1 for g in adj_read["gaps"] if g["hole"]), "segments": len(adj_read["segments"])}
             span = (fut[0].session, fut[-1].session)
             dev_cut = lambda bars: [b for b in bars if b.session < dev_end]    # noqa: E731 - bars cut before a detector sees them
             paired = lambda d: span[0] <= d and d.isoformat() in dev_set       # noqa: E731
             for rule, params in RULES.items():
-                for series, bars in (("BEFORE", spot), ("AFTER_RAW", fut), ("AFTER_ADJUSTED", adjusted)):
-                    lines[group][rule][series] += rule_trades(name, params, dev_cut(bars), market, paired, costs)
+                for series, parts in (("BEFORE", [spot]), ("AFTER_RAW", raw_read["segments"]), ("AFTER_ADJUSTED", adj_read["segments"])):
+                    for bars in parts:      # T-3423: a rule runs per segment, never across an F&O hole
+                        lines[group][rule][series] += rule_trades(name, params, dev_cut(bars), market, paired, costs)
                 before_full[group][rule] += rule_trades(name, params, dev_cut(spot), market, lambda d: d.isoformat() in dev_set, costs)
         rows.append(row)
     result = {g: {r: {s: {**summary(t), "years": by_year(t)} for s, t in by_series.items()} for r, by_series in rules.items()}
