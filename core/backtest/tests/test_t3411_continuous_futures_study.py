@@ -4,7 +4,7 @@ from datetime import date, datetime, timedelta, timezone
 import pytest
 
 from backtest.tools import continuous_futures_study as cfs
-from ideas.ideas.series import Bar
+from backtest.core.data import Bar
 
 IST = timezone(timedelta(hours=5, minutes=30))
 

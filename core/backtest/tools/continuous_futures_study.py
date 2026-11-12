@@ -171,7 +171,7 @@ def back_adjusted(fut, spot, rolls: list[date]) -> tuple[list, int]:
     """(bars, step days left unadjusted): ``fut`` with every bar before each step day (``rolls``: roll and corporate-action
     days) multiplied by that day's step ratio, the futures close-to-close ratio over the cash one
     (SPOT_REFERENCED_RATIO_ADJUSTED). The latest bars stay as Kite gave them."""
-    from ideas.ideas.series import Bar
+    from dataclasses import replace
     s = {b.session: b.close for b in spot}
     pos = {b.session: i for i, b in enumerate(fut)}
     factor = [1.0] * len(fut)
@@ -188,7 +188,7 @@ def back_adjusted(fut, spot, rolls: list[date]) -> tuple[list, int]:
         ratio = (fut[i].close / fut[i - 1].close) / (s[r] / s[prev])
         for j in range(i):
             factor[j] *= ratio
-    out = [Bar(b.ts, b.open * f, b.high * f, b.low * f, b.close * f, b.volume) for b, f in zip(fut, factor)]
+    out = [replace(b, open=b.open * f, high=b.high * f, low=b.low * f, close=b.close * f) for b, f in zip(fut, factor)]
     return out, missed
 
 
