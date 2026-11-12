@@ -289,18 +289,25 @@ def touch_table(bars: list, tf: int, days: np.ndarray, side: int) -> tuple[np.nd
     return first >= 0, first
 
 
-def price_banded(highs, lows, closes) -> np.ndarray:
-    """Per day, the stock is in a fixed-band regime: on this day, or within BAND_LOOKBACK sessions before it, it did not move all day, or it closed exactly on its high (low) at a fixed limit.
-    Only earlier days and this one are read. A proxy: no point-in-time F&O list reaches these years."""
+def locked_days(highs, lows, closes, prev=None) -> np.ndarray:
+    """Per candle, it did not move all day, or it closed exactly on its high (low) at a fixed limit. ``prev``: the close before each candle (default: the
+    candle before in ``closes``); T-3212 passes the full day before a 15:15 candle so far."""
     h, l, c = (np.asarray(x, dtype=float) for x in (highs, lows, closes))
-    prev = np.concatenate(([np.nan], c[:-1]))
+    prev = np.concatenate(([np.nan], c[:-1])) if prev is None else np.asarray(prev, dtype=float)
     with np.errstate(invalid="ignore", divide="ignore"):
         move = (c / prev - 1) * 100
         flat = (h - l) / c * 100 < FLAT_DAY_PCT
         on_limit = np.zeros(len(c), dtype=bool)
         for limit in LIMITS_PCT:
             on_limit |= (np.abs(np.abs(move) - limit) <= LIMIT_TOLERANCE_PCT) & (((move > 0) & (c >= h)) | ((move < 0) & (c <= l)))
-    locked = flat | on_limit
+    return flat | on_limit
+
+
+def price_banded(highs, lows, closes) -> np.ndarray:
+    """Per day, the stock is in a fixed-band regime: on this day, or within BAND_LOOKBACK sessions before it, it did not move all day, or it closed exactly on its high (low) at a fixed limit.
+    Only earlier days and this one are read. A proxy: no point-in-time F&O list reaches these years."""
+    locked = locked_days(highs, lows, closes)
+    c = np.asarray(closes, dtype=float)
     out = np.zeros(len(c), dtype=bool)
     last = -BAND_LOOKBACK - 1
     for i in range(len(c)):
