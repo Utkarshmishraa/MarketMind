@@ -8,9 +8,10 @@ import json
 from datetime import datetime
 
 from shared.session import IST
+from shared.contracts.kite_session import PRIMARY_ACCOUNT
 from trades.fills_basis import (_booked_segments, _order_split, build_legs, charges, contract_key, exit_source,
-                                parse_fill, square_off_charge)
-from trades.personal_config import session_day
+                                parse_fill, split_key, square_off_charge, tag_account)
+from trades.personal_config import account_of_key, session_day
 from trades.personal_rules import _num, _parse
 
 
@@ -49,7 +50,7 @@ def booked_by_day(fills: list[dict], session_of, kinds: dict[str, str] | None = 
         return days.setdefault(day, {"gross": 0.0, "charges": 0.0, "n_sells": 0, "n_part_sales": 0, "n_unpriced": 0,
                                      "n_charges_unknown": 0, "sold": set()})
     for key, rows in by_key.items():
-        exchange, symbol, product = key.split("|")
+        exchange, symbol, product = split_key(key)   # T-3398: a further account's key carries its id first
         for run, carry in _booked_segments(rows, (evidence or {}).get(key) or [], session_of):
             for leg in build_legs(run, {key: carry} if carry else None).get(key) or []:
                 orders: dict[str, set] = {}
@@ -80,31 +81,32 @@ def booked_by_day(fills: list[dict], session_of, kinds: dict[str, str] | None = 
     return days
 
 
-async def booked_fills(tracker, now: datetime) -> dict | None:
+async def booked_fills(tracker, now: datetime, account: str = PRIMARY_ACCOUNT) -> dict | None:
     """T-3089: every fill the server's store holds up to ``now``, for the calendar's booked P&L: {"fills", "unusable"
     (per session, fills that cannot be parsed)}. The sessions come from the store's own list; earlier sessions are
-    read once per read day (``_session_fills``), today's at each read. None when the store cannot be read."""
+    read once per read day (``_session_fills``), today's at each read. None when the store cannot be read.
+    T-3398: the fills of ONE Kite ``account`` (its own store; a further account's fills carry its ``account_id``)."""
     today = now.astimezone(IST).date().isoformat()
     fills, unusable = [], {}
     async with tracker._client() as client:
-        body = await tracker._stored_journal(client, today)
+        body = await tracker._stored_journal(client, today, account)
         if body is None:
             return None
         listed = {s for s in body.get("available_sessions") or [] if isinstance(s, str) and s < today}
         for session in sorted(listed):
-            parsed = await tracker._session_fills(client, session, today)
+            parsed = await tracker._session_fills(client, session, today, account)
             if parsed is None:
                 return None
             fills += [f for f in parsed if f is not None]
             unusable[session] = sum(1 for f in parsed if f is None)
-    parsed = [parse_fill(r) for r in body["items"]]
+    parsed = [tag_account(parse_fill(r), None if account == PRIMARY_ACCOUNT else account) for r in body["items"]]
     return {"fills": fills + [f for f in parsed if f is not None],
             "unusable": {**unusable, today: sum(1 for f in parsed if f is None)}}
 
-def booked_days(tracker, stored: dict) -> dict[str, dict]:
+def booked_days(tracker, stored: dict, account: str = PRIMARY_ACCOUNT) -> dict[str, dict]:
     """T-3089: booked_by_day over ``booked_fills``, with what only the leg records know: each contract's
     kind (for the charges) and the quantity and price Kite carried into a day (``carry_day``). SUPERSEDED records
-    (audited repair T-407) say nothing."""
+    (audited repair T-407) say nothing. T-3398: only ``account``'s records (two accounts are never one calendar)."""
     tracker.initialize()
     with tracker.repo.connect() as conn:
         rows = conn.execute("SELECT payload FROM personal_positions").fetchall()
@@ -112,7 +114,7 @@ def booked_days(tracker, stored: dict) -> dict[str, dict]:
     evidence: dict[str, list[tuple]] = {}
     for pos in (json.loads(r["payload"]) for r in rows):
         key = pos.get("position_key")
-        if not key or pos.get("status") == "SUPERSEDED":
+        if not key or pos.get("status") == "SUPERSEDED" or account_of_key(key) != account:
             continue
         kinds[key] = pos.get("kind") or kinds.get(key)
         carry = pos.get("carry_day") or {}

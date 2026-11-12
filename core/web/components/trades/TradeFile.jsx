@@ -75,6 +75,8 @@ export function OpenFile({row, now, onSetPlan}) {
       {label: 'Now', value: price(n.price), sub: `${n.word || DASH}${n.at ? ` ${whenText(n.at, now)}` : ''}`, help: n.help},
       row.stop_of === 'pair'   // owner 12 Nov 2026: a protection leg's stop is the pair's, a price of the future
         ? {label: 'Pair stop', value: price(row.stop), sub: 'on the future', help: "This option protects the future; the pair exits on the future's stop, not on this option's price."}
+        : row.word === 'expired'   // T-3398: settled at expiry: no stop applies
+        ? {label: 'Expired', value: price(row.expired?.settle_price), sub: 'settled', help: row.help || 'The contract has expired: settled at its last price, P&L final.'}
         : {label: 'Stop', value: price(row.stop), tone: row.stop == null ? 'act' : undefined,
           help: row.stop == null ? 'No stop is set for this position.' : 'The stop in force: yours, your GTT, or the rule stop.'},
       {label: 'Target', value: price(row.target), help: 'The next target this position has not reached.'},

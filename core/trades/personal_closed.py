@@ -171,6 +171,9 @@ class ClosedMixin:
                    else "NEITHER" if has_stop else "NO_STOP_RECORDED")
         no_stop_reason = None if has_stop else no_stop_reason_of(pos)
         return {"id": pos["id"], "source": SOURCE, "tradingsymbol": pos["tradingsymbol"],
+                # T-3398: whose account (trades.personal_config.account_of_key): the per-account analytics and the
+                # tracked label of the closed list (view_parts.closed_row) read it
+                "position_key": pos.get("position_key"),
                 "name": pos.get("display_name") or pos["tradingsymbol"], "kind": pos.get("kind"),
                 # T-1454: the contract's Kite token, so the after-close archive can fetch the bars of what was traded
                 "instrument_token": pos.get("instrument_token"),

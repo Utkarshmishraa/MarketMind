@@ -14,7 +14,8 @@ const isNum = v => typeof v === 'number' && Number.isFinite(v);
 export const RED_CHIPS = Object.freeze([['broken', 'Rule broken'], ['nostop', 'No stop']]);
 
 export const isBroken = (kind, row) => (kind === 'closed' ? (row.broken || []).length > 0 : (row.broken_count || 0) > 0);
-export const isNoStop = (kind, row) => (kind === 'closed' ? Boolean(row.no_stop) : row.stop == null);
+// T-3398: an expired contract (word 'expired') is settled: it has no stop to set, so it is never a No stop row
+export const isNoStop = (kind, row) => (kind === 'closed' ? Boolean(row.no_stop) : row.stop == null && row.word !== 'expired');
 
 /** {broken, nostop}: how many rows each chip would keep. */
 export function chipCounts(open, closed) {
@@ -86,6 +87,8 @@ export function nextAction(row) {
   const keep = r.keep || null;
   const chip = key => (r.chips || []).find(c => c && c.key === key) || null;
   // T-3356: a hedged pair's protection leg: kept as insurance, judged by the pair's stop (never "Exit" on its own)
+  // T-3398: the contract's expiry day has ended (the service's word): settled at its last price, nothing to do on it
+  if (r.word === 'expired') return {key: 'expired', word: 'Expired', text: r.help || 'settled at its last price', tone: 'info', now: false};
   if (r.word === 'protection') return {key: 'hedge', word: 'Keep as protection', text: isNum(r.stop) ? `pair stop ${fmt(r.stop)}` : 'the protected leg has the stop', tone: 'info', now: false};
   if (r.word === 'stop hit') return {key: 'exit-stop', word: 'Exit now', text: 'the stop is hit', tone: 'crit', now: true};
   if (r.word === 'no stop') return {key: 'set-stop', word: 'Set a stop', text: 'no stop in force', tone: 'crit', now: true};

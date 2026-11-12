@@ -45,6 +45,18 @@ def contract_key(row: dict) -> str:
     return key if not account or account == PRIMARY_ACCOUNT else f"{account}|{key}"
 
 
+def split_key(key: str) -> tuple[str, str, str]:
+    """T-3398: (exchange, symbol, product) of a contract key, the account prefix of a further account's key dropped
+    (live 12 Nov: the calendar split "second|BFO|SENSEX...|NRML" into three names and raised ValueError)."""
+    exchange, symbol, product = str(key).split("|")[-3:]
+    return exchange, symbol, product
+
+
+def tag_account(fill: dict | None, account: str | None) -> dict | None:
+    """A parsed stored fill of ``account``'s store (None: unusable, kept None) with its ``account_id``."""
+    return fill if fill is None or not account else {**fill, "account_id": account}
+
+
 def _num(value) -> float | None:
     if value is None or isinstance(value, bool):
         return None

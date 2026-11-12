@@ -18,7 +18,8 @@ from shared.contracts.session_date import IST
 from shared.observability.service_token import service_headers
 from trades import at_line, fills_basis, hedges, plan_restart, position_state, signal_levels, stop_read, target_extension
 from trades.live_ticks import _int
-from trades.personal_config import _bar_closed_since, _local, _provenance, log, MIA_STOP_REACHED, session_bounds
+from trades.personal_config import (_bar_closed_since, _local, _provenance, contract_expired, log, MIA_STOP_REACHED,
+                                    session_bounds)
 from trades.personal_rules import (
     _fmt_rupees,
     _iso,
@@ -179,7 +180,9 @@ class LevelsMixin:
         long call on a short one) raises no stop / target event of its own: its premium stop is not an exit (the
         pair's base leg carries the stop). Live 9-12 Nov: 4 STOP_HIT + 2 PLAN_RESTARTED on a BANKNIFTY put, 4
         TRAILING_STOP_HIT + 3 PLAN_RESTARTED on a NIFTY put, both protecting long futures."""
-        if self._is_protection(pos):
+        # T-3398: an expired contract (personal_config.contract_expired: its expiry day's F&O trading has ended) is
+        # settled: no stop / target alarm on it, whatever its last price did (live 12 Nov: SENSEX CE at 0.05 on B)
+        if self._is_protection(pos) or contract_expired(pos, now, self.cfg) is not None:
             with self.repo.connect() as conn:
                 self._save(conn, pos, now)
             return
@@ -775,8 +778,9 @@ class LevelsMixin:
     def _time_check(self, pos: dict, now: datetime) -> None:
         """T-400 H6 / H7 (D-001): PLAN_EXIT_NEAR (ACTION) time_stop.minutes_before the plan exit and PLAN_EXIT_REACHED
         (CRITICAL) at the plan exit while the leg is open, once each per leg. Times from early_exit.yaml (plan exit,
-        policy) and broker_rules.yaml (Zerodha MIS square-off, MIS only). Unknown times never fire."""
-        if pos.get("status") != "OPEN" or not pos.get("quantity"):
+        policy) and broker_rules.yaml (Zerodha MIS square-off, MIS only). Unknown times never fire. T-3398: none on an
+        expired contract."""
+        if pos.get("status") != "OPEN" or not pos.get("quantity") or contract_expired(pos, now, self.cfg) is not None:
             return
         facts = self._time_facts(pos, now)
         # T-2100: a carried plan (NRML / CNC, expiry after today) has no rule plan exit (time_facts.plan_exit_applies,
