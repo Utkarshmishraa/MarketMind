@@ -322,9 +322,13 @@ def kite_diagnostics() -> dict:
             ),
         ]
         checks = []
+        from src.services.broker_positions import _family, _kite_wait
         for name, url in probes:
             row = {"name": name, "ok": False, "httpStatus": None, "errorType": "", "message": ""}
             try:
+                # T-3408: the probe spends the primary key's shared budget like every other read (two quote probes back
+                # to back used to bypass it: Kite allows 1 quote a second per key)
+                _kite_wait(_family(url))
                 resp = httpx.get(url, headers=headers, timeout=8)
                 row["httpStatus"] = int(resp.status_code)
                 payload = resp.json() if resp.text else {}

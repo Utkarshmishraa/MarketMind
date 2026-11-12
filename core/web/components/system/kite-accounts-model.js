@@ -15,6 +15,17 @@ const LOGIN_WORDS = {CONNECTED: 'Logged in', LOADING: 'Checking', UNREADABLE: 'C
  * limiter's last minute. null when the board has no counts.
  */
 export function kiteUseFigure(usage) {
+  const keys = Array.isArray(usage?.keys) && usage.keys.length > 1 ? usage.keys : null;
+  if (keys) {   // T-3408: two Kite keys, each its own budget: the key and class nearest its limit
+    let top = null;
+    for (const k of keys) for (const [id, name] of KITE_FAMILIES) {
+      const f = k.families?.[id];
+      if (f && (!top || (Number(f.percent_of_limit) || 0) > top.percent)) top = {k, f, name, percent: Number(f.percent_of_limit) || 0};
+    }
+    if (!top) return null;
+    return {value: `${top.f.requests_last_minute ?? 0} of ${top.f.limit_per_minute}/min`, family: `${top.k.label || top.k.account} · ${top.name}`,
+      percent: top.percent, status: top.f.status || usage.status};
+  }
   const fams = usage && typeof usage === 'object' ? usage.families : null;
   if (!fams) return null;
   const rows = KITE_FAMILIES.map(([id, name]) => ({id, name, f: fams[id]})).filter(r => r.f && typeof r.f === 'object');

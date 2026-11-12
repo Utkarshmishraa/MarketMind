@@ -22,7 +22,7 @@ import csv
 from dataclasses import asdict, dataclass
 from datetime import date
 from pathlib import Path
-from typing import Dict, Iterable, List, Mapping, Optional, Sequence, Set
+from typing import Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
 
 from shared.contracts.instrument_dump import day_dump, open_dump
 from shared.contracts.kite_names import INDEX_SPOT_NAMES
@@ -231,13 +231,24 @@ def plan(universe: Sequence[Instrument], held: Set[int], connections: int, per_c
 
 
 def cut(ranked: Mapping[str, Sequence[Instrument]], connections: int, per_connection: int) -> List[List[Instrument]]:
-    """The tiers in TIERS order cut into at most Kite's 2 extra connections of at most 3000 each."""
-    connections = max(0, min(int(connections), KITE_CONNECTIONS_PER_KEY - 1))
-    per_connection = max(0, min(int(per_connection), 3000))
+    """The tiers in TIERS order cut into at most Kite's 2 extra connections of at most 3000 each (the one-key case of
+    ``split``)."""
+    return split(ranked, connections, 0, per_connection)[0]
+
+
+def split(ranked: Mapping[str, Sequence[Instrument]], engine_connections: int, other_connections: int,
+          per_connection: int) -> Tuple[List[List[Instrument]], List[List[Instrument]]]:
+    """T-3408 (two Kite keys): (the engine key's extra lists, the other key's lists). The tiers in TIERS order go first
+    to the engine's key (at most 2 extra connections: its own connection is the third), the rest in the same order to
+    the other key (at most 3). Kite: 3 connections per API key, 3000 instruments each
+    (https://kite.trade/docs/connect/v3/websocket/, retrieved 2026-11-12). Every contract is on at most ONE list, so
+    no contract is ever subscribed on both keys; the best-ranked contracts sit on the key the engine proved logged in."""
+    engine = max(0, min(int(engine_connections), KITE_CONNECTIONS_PER_KEY - 1))
+    other = max(0, min(int(other_connections), KITE_CONNECTIONS_PER_KEY))
+    per = max(0, min(int(per_connection), 3000))
     todo = [i for t in TIERS for i in ranked.get(t, ())]
-    chosen = todo[:connections * per_connection]
-    return [chosen[n * per_connection:(n + 1) * per_connection] for n in range(connections)
-            if chosen[n * per_connection:(n + 1) * per_connection]]
+    lists = [todo[n * per:(n + 1) * per] for n in range(engine + other)]
+    return [x for x in lists[:engine] if x], [x for x in lists[engine:] if x]
 
 
 def tier_tokens(ranked: Mapping[str, Sequence[Instrument]]) -> Dict[str, List[int]]:

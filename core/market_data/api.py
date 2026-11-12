@@ -61,11 +61,12 @@ class _CallerTag:
             CALLER.reset(token)
 
 
-def _limiter_usage() -> dict:
-    """The shared Kite limiter's usage (kite_limiter.usage); the reason instead of numbers when it cannot be read."""
+def _limiter_usage(kite=None) -> dict:
+    """The shared Kite limiter's usage; the reason instead of numbers when it cannot be read. T-3408: every account
+    key's own use (kite_limiter.usage_by_key), each with this process's per-key counters (``key_counters``)."""
     import kite_limiter
     try:
-        return kite_limiter.usage()
+        return kite_limiter.usage_by_key(extra=key_counters(kite) if kite is not None else None)
     except Exception as exc:   # the card shows the reason, the health answer still comes
         return {"status": "UNREADABLE", "reason": type(exc).__name__, "families": {}}
 
@@ -189,13 +190,13 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
                 "kite_queue_waits": {f: {c: dict(r) for c, r in rows.items()}
                                      for f, rows in (getattr(data.kite, "queue_waits", {}) or {}).items()},
                 # T-1554: the shared limiter's per-family use (every service's Kite call), for the System Kite-use card
-                "kite_limiter_usage": _limiter_usage(),
+                "kite_limiter_usage": (usage := _limiter_usage(data.kite)),
                 # T-1716: quote reads, the shared batches that met them, their Kite calls, names that joined a call
                 "kite_quote_batches": dict(getattr(data.kite, "quote_batches", {}) or {}),
                 # reads answered TOKEN_EXPIRED without a Kite call (the token Kite rejected is not sent again)
                 "kite_rejected_token_skips": getattr(data.kite, "rejected_skips", 0),
                 # T-3391: which Kite keys market data runs on (ids, labels, roles; never a key or token)
-                "kite_keys": kite_keys_status(data.kite),
+                "kite_keys": kite_keys_status(data.kite, usage),
                 # T-1973: atm-signals reads answered from memory (cached / previous batch) vs computed, refreshes run
                 "atm_signals_board": dict(board.counters) if (board := getattr(app.state, "atm_board", None)) else None,
                 # T-1148: /quotes instruments answered by the stream (live / quiet) vs Kite REST vs still pending
@@ -607,16 +608,34 @@ def _session() -> tuple[str | None, str | None]:
     return (rows[0][1], rows[0][2]) if rows else (None, None)
 
 
-def kite_keys_status(kite) -> dict:
+def key_counters(kite) -> dict:
+    """T-3408: per account key, what this market-data process saw since its start: logged in or not, the Kite calls it
+    sent on that key, the reads that moved away from it to the other key (its budget was taken / it answered HTTP 429)
+    and every HTTP 429 it answered. Ids only."""
+    from shared.contracts.kite_session import ACCOUNTS
+    logged = {row[0] for row in logged_in_keys(reader=read_session_credentials)}
+    calls = getattr(kite, "calls_by_account", {}) or {}
+    moved = getattr(kite, "spills_by_account", {}) or {}
+    limited = getattr(kite, "rate_limited_by_account", {}) or {}
+    return {a.id: {"logged_in": a.id in logged, "calls_since_start": calls.get(a.id, 0),
+                   "moved_away": dict(moved.get(a.id) or {"budget": 0, "rate_limited": 0}),
+                   "http_429": limited.get(a.id, 0)} for a in ACCOUNTS}
+
+
+def kite_keys_status(kite, usage: dict | None = None) -> dict:
     """T-3391: each registered Kite account's key as market data uses it: logged in or not, its role, the calls it took
     and the reads that moved between keys. A key not logged in is said so: its share of the request budget is missing
-    and every read runs on the other key. Ids and labels only."""
+    and every read runs on the other key. Ids and labels only. T-3408: ``use`` is the key's own request use per class
+    (requests in the last minute against Kite's limit per minute) from ``usage`` (kite_limiter.usage_by_key)."""
     from shared.contracts.kite_session import ACCOUNTS
+    use = {r.get("account"): r.get("families") for r in ((usage or {}).get("keys") or []) if isinstance(r, dict)}
     order = [row[0] for row in logged_in_keys(reader=read_session_credentials)]   # the book's key first
     logged = set(order)
     calls = getattr(kite, "calls_by_account", {}) or {}
+    counters = key_counters(kite)
     rows = [{"account": a.id, "label": a.label, "role": a.role, "logged_in": a.id in logged,
-             "calls": calls.get(a.id, 0),
+             "calls": calls.get(a.id, 0), "moved_away": counters[a.id]["moved_away"],
+             "http_429": counters[a.id]["http_429"], "use": use.get(a.id),
              "note": None if a.id in logged else
              (f"{a.label} is not logged in: its share of the Kite request budget is missing"
               + (", every read runs on the other key" if logged else ""))} for a in ACCOUNTS]

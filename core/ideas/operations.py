@@ -70,7 +70,7 @@ def _kite_usage(insight_base: str | None = None):
         return usage if isinstance(usage, dict) else {'status': 'UNREADABLE', 'reason': 'NoUsage', 'families': {}}
     import kite_limiter
     try:
-        return kite_limiter.usage()
+        return kite_limiter.usage_by_key()   # T-3408: every account key's own use, moved reads and 429s
     except Exception as exc:   # the System card shows the reason instead of a number
         return {'status': 'UNREADABLE', 'reason': type(exc).__name__, 'families': {}}
 
