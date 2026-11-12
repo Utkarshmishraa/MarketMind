@@ -49,7 +49,7 @@ describe('T-3409 every old System address lands on its new home', () => {
   it('the AI is a page of its own (/ai), not a System tab', async () => {
     const {PAGE_TABS, PAGES} = await import('../components/shell/nav.js');
     expect(PAGES.find(p => p.id === 'ai')).toMatchObject({href: '/ai', label: 'AI'});
-    expect(PAGE_TABS.system.map(t => t.href)).toEqual(['/system', '/system?view=kite', '/system?view=setup', '/development']);
+    expect(PAGE_TABS.system.map(t => t.href)).toEqual(['/system', '/system?view=kite', '/system?view=setup', '/logs', '/development']);   // T-3414: + Logs
   });
 });
 

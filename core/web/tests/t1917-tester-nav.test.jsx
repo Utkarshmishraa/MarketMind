@@ -58,7 +58,7 @@ describe('T-1917 the header by role', () => {
     expect(tabsOf(html)).toEqual([['Today', false], ['History', false], ['Holdings', false]]);
   });
   // T-3409: AI is a page of its own, so the owner's demo switch (T-1082) takes it out of the owner's menu too
-  it('the owner's menu has no AI page while AI is hidden for a demo', () => {
+  it('the owner menu has no AI page while AI is hidden for a demo', () => {
     const access = {role: 'live', access: 'owner', readOnly: false};
     expect(navOf(render(<Shell>content</Shell>, access, true)).map(n => n[0])).toEqual(OWNER.filter(l => l !== 'AI'));
     expect(navOf(render(<Shell>content</Shell>, access, false)).map(n => n[0])).toEqual(OWNER);

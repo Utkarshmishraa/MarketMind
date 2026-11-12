@@ -28,7 +28,7 @@ export const PAGES = Object.freeze([
   {id: 'ai', href: '/ai', label: PAGE_NAMES['/ai'], key: 'a', match: ['/ai'], icon: 'info',
     desc: 'AI: is the local AI ready, how fast it answers, what it has read, its record and its settings'},
   {id: 'system', href: '/system', label: PAGE_NAMES['/system'], key: 's', match: ['/system', '/development', '/kite-callback', '/settings', '/logs'], icon: 'settings',
-    desc: 'System: ready to trade, services and jobs, Kite and accounts, strategies, settings and storage, logs'},
+    desc: 'System: ready to trade, services, Kite and accounts, strategies, settings, storage and logs'},
 ]);
 
 // Each page's tabs (short labels so the header fits at 1366). `href` may carry a query (a view of the same route);
