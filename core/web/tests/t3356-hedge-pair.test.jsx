@@ -15,7 +15,7 @@ const PUT = {id: 'bpe', name: 'BANKNIFTY JAN 60000 PE', word: 'protection', stop
 const GROUP = {id: 'hedge:BANKNIFTY:LONG', label: 'BANKNIFTY hedged pair', what: 'long BANKNIFTY JAN FUT protected by BANKNIFTY JAN 60000 PE',
   pnl: 48068, stop: 56000, stop_of: 'BANKNIFTY JAN FUT stop', at_stop: -23000, floor: -18424,
   legs: ['bf', 'bpe'], base_ids: ['bf'], breakeven: 58526.4, covered_at: 60000, covered_side: 'below',
-  premium_paid: 53424, protection_now: 29820, base_now: 59047.2};
+  premium_paid: 53424, protection_now: 29820, base_now: 59047.2, pair_entry: 58526.4, pair_now: 59899.2};
 const FUT = {id: 'bf', name: 'BANKNIFTY JAN FUT', word: 'hold', pnl: 71652, now: {price: 59047.2}};
 
 describe('Trades: a hedged pair is one position', () => {
@@ -49,6 +49,8 @@ describe('Trades: a hedged pair is one position', () => {
     expect(html).toContain('data-testid="hedge-open"');
     expect((html.match(/data-testid="hedge-leg"/g) || []).length).toBe(2);
     const words = text(html);
+    expect(words).toMatch(/Pair entry 58,526\.40/);
+    expect(words).toMatch(/Pair now 59,899\.20/);
     expect(words).toMatch(/Break-even 58,526\.40/);
     expect(words).toMatch(/Covered below 60,000\.00/);
     expect(words).toMatch(/Protection paid .* worth/);

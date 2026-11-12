@@ -75,8 +75,10 @@ export function HedgeGroup({group, legs = [], selectedId = null, onSelect = () =
         </span>
         <span className={styles.facts}>{g.what}</span>
         <span className={styles.facts} data-testid="hedge-levels">
-          <span>Now <b className={styles.num}>{price(g.base_now)}</b></span>
-          <span title="At expiry the pair is flat here: the protected leg's price moved by the premium paid">Break-even <b className={styles.num} data-testid="hedge-breakeven">{price(g.breakeven)}</b></span>
+          <span title="The pair's price per unit: the future plus the put (minus the call for a short)">Pair entry <b className={styles.num} data-testid="hedge-pair-entry">{price(g.pair_entry)}</b></span>
+          <span>Pair now <b className={styles.num} data-testid="hedge-pair-now">{price(g.pair_now)}</b></span>
+          <span>Future now <b className={styles.num}>{price(g.base_now)}</b></span>
+          <span title="At expiry the pair is flat here: the future at the pair's entry price">Break-even <b className={styles.num} data-testid="hedge-breakeven">{price(g.breakeven)}</b></span>
           <span>Pair stop <b className={styles.num}>{price(g.stop)}</b></span>
           <span>Covered {g.covered_side || 'below'} <b className={styles.num} data-testid="hedge-covered">{price(g.covered_at)}</b></span>
         </span>
