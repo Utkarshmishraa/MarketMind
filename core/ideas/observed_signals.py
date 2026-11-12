@@ -1,7 +1,7 @@
 """Observed signal-engine signals' bar outcomes (T-333 / T-560 / T-953): every OBSERVED signal of a session (the
 ``engine_signals`` rows with status ``observed``, written by signal_router) gets its final outcome once the session's time
-exit has passed, walked on the underlying's 1-minute Kite bars with the T-300 rules (copied below, parity-tested against
-``collector.outcomes.evaluate`` in tests only: the Orchestrator never imports the engine package) and stored in the
+exit has passed, walked on the underlying's 1-minute Kite bars with the T-300 rules (``evaluate``, the one outcome walk:
+T-2989 deleted the collector's unread copy) and stored in the
 Orchestrator's own ``observed_signal_outcomes`` table (final rows never change). The strategy register's shadow column
 reads them (strategy_register.observed_counts, ``hit_rate``). Still UNPROVEN and observe-only: underlying R, no option
 premium, no costs; nothing here approves a signal, creates an idea, sends an alert or touches an order API.
@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import math
 from datetime import date, datetime, time as dtime, timedelta, timezone
 from typing import Awaitable, Callable, NamedTuple, Sequence
 
@@ -62,14 +63,23 @@ def to_ist(dt: datetime) -> datetime:
     return dt.astimezone(IST) if dt.tzinfo else dt.replace(tzinfo=IST)
 
 
+def _finite(x) -> bool:
+    return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
+
+
 def evaluate(side: str, entry: float, stop: float, entry_at: datetime, bars: Sequence[Bar], exit_at: datetime) -> dict:
-    """COPY of collector.outcomes.evaluate (T-300 rules; the Orchestrator may not import the engine). Keep in sync:
-    tests/test_t333_observed_signals.py runs both on the same bar series and compares every field."""
+    """The one walk of an observed signal (T-300 rules; T-2989 deleted the collector's unread copy). ``bars`` are 1m
+    bars of the underlying; only those opening in [entry_at, exit_at) are used."""
     out = {"status": "NO_DATA", "first_event": None, "minutes_to_first": None, "stop_minutes": None, "r1_minutes": None,
            "r15_minutes": None, "hit_1r": None, "hit_1_5r": None, "r_at_1r": None, "r_at_1_5r": None, "mae_r": None,
            "mfe_r": None, "risk_points": None, "bars_walked": 0, "exit_at": exit_at.isoformat(), "note": ""}
     long = side == "CE"
     risk = (entry - stop) if long else (stop - entry)
+    # T375-F11 (T-2989: carried over from the deleted collector copy, which had it and this one did not): an infinite
+    # entry or stop gives an infinite "positive" risk; it is not a level, so never scored
+    if not all(_finite(x) for x in (entry, stop)):
+        out.update(status="INVALID_RISK", note="entry or stop is not a finite number")
+        return out
     out["risk_points"] = round(risk, 4)
     if side not in ("CE", "PE") or not risk > 0:
         out.update(status="INVALID_RISK", note="risk is not positive on the stop side of the entry")
@@ -88,6 +98,10 @@ def evaluate(side: str, entry: float, stop: float, entry_at: datetime, bars: Seq
         return round((to_ist(b.ts_open) - entry_at).total_seconds() / 60.0, 2)
 
     for b in walk:
+        if not all(_finite(x) for x in (b.o, b.h, b.l, b.c)):
+            # T375-F12: a NaN / +-inf price is not a reading; nothing is scored, the row stays NO_DATA (retried)
+            out.update(bars_walked=n, note=f"1m bar at {to_ist(b.ts_open).strftime('%H:%M')} has a non-finite price: not scored")
+            return out
         n += 1
         last = b
         adverse = ((entry - b.l) if long else (b.h - entry)) / risk

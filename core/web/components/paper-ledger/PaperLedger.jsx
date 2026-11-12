@@ -110,9 +110,9 @@ export function usePaperScoreCards(kind) {
         body: scores.isPending && !scores.data ? <p className="ui-state" role="status">Loading {kind === 'REPLAY' ? 'replay' : 'paper'} scores…</p>
           : rows.length ? <ScoreRows rows={rows.slice(0, ROWS_IN_CARD)} kind={kind} /> : <p className={own.line}>No scored cells are available for this source.</p>,
         full: rows.length > ROWS_IN_CARD ? <ScoreRows rows={rows.slice(ROWS_IN_CARD)} kind={kind} /> : undefined,
-        // T-2532: the foot is short; its sentence is the card's drawer, after every row
-        footer: 'Mean R after costs, judged scores',
-        detail: <>{rows.length ? <ScoreRows rows={rows} kind={kind} /> : null}<p className={own.line}>{SCORES_FOOT}</p></>};
+        // owner 12 Nov 2026: no card popup (it only repeated the rows and "more"); its sentence is the card's help line,
+        // and each row's popup holds that type's scores
+        footer: 'Mean R after costs, judged scores', help: SCORES_FOOT};
   const sessionCard = {id: 'sessions', title: 'Session rows', provenance: label, urgency: 'info', body: <section aria-labelledby="paper-ledger-session-heading" data-testid="paper-ledger-session">
     <h3 id="paper-ledger-session-heading" className="ui-sr">Session rows</h3>
     <div className={own.form}>

@@ -20,13 +20,14 @@ from __future__ import annotations
 import json
 import logging
 import os
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 
 from ideas.alerts import service
 from ideas.alerts.model import NOTIFYING, REFRESH, RESOLVE, Fact, parse_time
 from ideas.clock import ist_hhmm
 from ideas.service_restart import WATCHDOG_STALE_SECONDS
+from shared.contracts.alert_types import CAPTURE_LOSS
 
 _log = logging.getLogger(__name__)
 WATCHDOG = "watchdog"
@@ -127,11 +128,19 @@ def report_ops_in(conn, body, now: datetime, bus=None) -> dict:
     return out
 
 
-# T-3186: a day's real capture loss (data_quality.reconcile_day, reconcile/capture-<session>.json) as one critical alert. It
-# says what was lost; nothing restarts (restart_offer False: a lost minute is not brought back by a restart, and the collector
-# is never restarted automatically). It stays until a newer session's check replaces it.
+# T-3186 / T-3190: a day's real capture loss (data_quality.reconcile_day, reconcile/capture-<session>.json) as ONE
+# CAPTURE_LOSS alert (its own kind; it was a SERVICE_DOWN posing as a collector incident). It says in plain words which
+# symbols lost data, how many minutes, and whether tonight's archive read can repair it. Severity "action" (alerts.yaml
+# tiers.data: the web's urgency "watch"): the data is gone, nothing has to be done this minute. Owner rule: a capture problem
+# is an alert, never an automatic restart, so the alert carries no service block and no Restart offer at all. It stays until
+# the recovery fills it (owner 7 Nov) or a newer session's check replaces it.
 CAPTURE_CHECK = "capture_check"
-CAPTURE_LOSS = "LOSS"
+LOSS_VERDICT = "LOSS"
+CAPTURE_SEVERITY = "action"
+CAPTURE_CATEGORY = "DATA"
+NAMES_SHOWN = 4
+# what the app shell's alert box reads (feed.service_only -> /monitor view=alerts `capture`)
+CAPTURE_VIEW_KEYS = ("session", "symbols", "symbol_count", "minutes", "whole_day", "repair_tonight", "repair")
 
 
 def read_capture(data_dir: Path | None) -> dict | None:
@@ -151,29 +160,93 @@ def read_newest_report(data_dir: Path | None, prefix: str) -> dict | None:
         return None
 
 
+def _day_text(session: str) -> str:
+    try:
+        day = date.fromisoformat(session)
+    except ValueError:
+        return session
+    return f"{day:%a} {day.day} {day:%b}"
+
+
+def _names(symbols: list[str]) -> str:
+    shown = symbols[:NAMES_SHOWN]
+    more = len(symbols) - len(shown)
+    if more:
+        return f"{', '.join(shown)} and {more} more"
+    return shown[0] if len(shown) == 1 else f"{', '.join(shown[:-1])} and {shown[-1]}"
+
+
+def _repair(recovery: dict) -> tuple[bool, str]:
+    """(can tonight's archive read repair it, the plain line). capture_recover writes the recovery block after close."""
+    state = recovery.get("state")
+    if state == "PARTLY":
+        left = len(recovery.get("not_recovered") or [])
+        return False, (f"Cannot be repaired from the archive tonight: Kite's history returned nothing for {left} of them. "
+                       "Those minutes stay missing in replays.")
+    if state == "WAITING":
+        return True, "Can be repaired tonight: the archive read waits for the Kite login or the session's end, then runs again."
+    return True, "Can be repaired tonight: the after-close run reads Kite's minutes for them into the archive."
+
+
+def capture_loss_of(body: dict) -> dict:
+    """The capture block of a LOSS check: which symbols, how many minutes, whether tonight's archive read repairs it."""
+    lost, whole, minutes = {}, [], 0
+    for cls in ("indices", "stocks"):
+        rows = body.get(cls) or {}
+        for symbol, gone in (rows.get("lost") or {}).items():
+            lost[str(symbol)] = len(gone or [])
+        for symbol in rows.get("absent") or []:
+            whole.append(str(symbol))
+            minutes += int(rows.get("minutes_each") or 0)
+    minutes += sum(lost.values())
+    symbols = [*sorted(whole), *sorted(lost, key=lambda s: (-lost[s], s))]
+    tonight, repair = _repair(body.get("recovery") or {})
+    return {"session": body["session"], "symbols": symbols, "symbol_count": len(symbols), "minutes": minutes,
+            "whole_day": sorted(whole), "repair_tonight": tonight, "repair": repair}
+
+
+def capture_title(view: dict) -> str:
+    """One line: the day, which symbols, how many minutes. Plain words, no codes."""
+    who = _names(view["symbols"]) if view["symbols"] else "Some symbols"
+    whole = f" ({len(view['whole_day'])} missing the whole day)" if view["whole_day"] else ""
+    minutes = f"{view['minutes']} minute{'' if view['minutes'] == 1 else 's'}" if view["minutes"] else "minutes"
+    return f"Live data lost on {_day_text(view['session'])}: {who}, {minutes} in all{whole}. Nothing was restarted."
+
+
 def report_capture_in(conn, body: dict | None, now: datetime, bus=None) -> dict:
-    """One alert per session with a real loss; an older session's alert resolves once a newer check exists."""
+    """One CAPTURE_LOSS alert per session with a real loss; its words follow the recovery (one report per recovery state);
+    an older session's alert, or one stored under an older kind, resolves."""
     out = {"fired": 0, "resolved": 0}
     if not body or not body.get("session"):
         return out
     subject = f"capture:{body['session']}"
+    recovery = body.get("recovery") or {}
     # owner 7 Nov: filled from Kite history (backtest.tools.capture_recover) ends it; what cannot be recovered stays an alert
-    loss = body.get("verdict") == CAPTURE_LOSS and (body.get("recovery") or {}).get("state") != "RECOVERED"
+    loss = body.get("verdict") == LOSS_VERDICT and recovery.get("state") != "RECOVERED"
+    rows = [r for r in service.read(conn, open_only=True, now=now, limit=5000) if r.get("producer") == CAPTURE_CHECK]
+    mine = next((r for r in rows if loss and r["subject"] == subject and r["kind"] == CAPTURE_LOSS), None)
     if loss:
-        detail = {"service": "collector", "label": LABELS["collector"], "stage": "capture_loss", "kind": "capture",
-                  "restarted": False, "restart_offer": False, "capture": True, "what": str(body.get("plain") or "")[:300],
-                  "session": body["session"]}
-        fact = Fact(kind=SERVICE_DOWN, subject=subject, severity="critical", producer=CAPTURE_CHECK,
-                    producer_ref=f"{CAPTURE_CHECK}:{body['session']}", at=now, category=CATEGORY,
-                    title=str(body.get("plain") or "Data lost")[:200], detail=detail, data_source=CAPTURE_CHECK)
-        if service.report_in(conn, fact, now, bus)["decision"] in NOTIFYING:
+        view = capture_loss_of(body)
+        # the open alert's own firing day keeps its id: a later pass (the recovery moves overnight) restages it, never a second
+        at = (parse_time(mine.get("first_fired_at")) if mine else None) or now
+        fact = Fact(kind=CAPTURE_LOSS, subject=subject, severity=CAPTURE_SEVERITY, producer=CAPTURE_CHECK,
+                    producer_ref=f"{CAPTURE_LOSS}:{body['session']}:{recovery.get('state') or 'CHECKED'}", at=at,
+                    category=CAPTURE_CATEGORY, title=capture_title(view)[:200],
+                    detail={**view, "what": str(body.get("plain") or "")[:300]}, data_source=CAPTURE_CHECK)
+        res = service.report_in(conn, fact, now, bus)
+        if res["decision"] in NOTIFYING:
             out["fired"] += 1
-    for row in service.read(conn, open_only=True, now=now, limit=5000):
-        if row.get("producer") == CAPTURE_CHECK and row["subject"] != (subject if loss else None):
-            cleared = Fact(kind=SERVICE_DOWN, subject=row["subject"], severity="critical", producer=CAPTURE_CHECK,
-                           producer_ref="", at=parse_time(row.get("first_fired_at")) or now, status="cleared")
-            if service.report_in(conn, cleared, now, bus)["decision"] == RESOLVE:
-                out["resolved"] += 1
+        elif res["decision"] == REFRESH:   # the recovery moved on (repairable tonight or not): the words follow it
+            service.restage(conn, res["alert_id"], fact.title, fact.detail, now, renotify=False, bus=bus)
+    for row in rows:
+        if row is mine:
+            continue
+        # a resolved session, or a row of the old kind (SERVICE_DOWN before T-3190): cleared under its own kind and id
+        cleared = Fact(kind=row["kind"], subject=row["subject"], severity=row.get("severity") or CAPTURE_SEVERITY,
+                       producer=CAPTURE_CHECK, producer_ref="", at=parse_time(row.get("first_fired_at")) or now,
+                       status="cleared")
+        if service.report_in(conn, cleared, now, bus)["decision"] == RESOLVE:
+            out["resolved"] += 1
     return out
 
 
@@ -213,3 +286,8 @@ def report_from_watchdog(store, now: datetime, state_dir: Path | None = None) ->
 def feed_view(detail: dict) -> dict:
     """The compact ``service`` block of a feed row (the alert box's Restart button and wording)."""
     return {k: detail.get(k) for k in VIEW_KEYS}
+
+
+def capture_view(detail: dict) -> dict:
+    """T-3190: the compact ``capture`` block of a CAPTURE_LOSS feed row (symbols, minutes, repair; never a restart)."""
+    return {k: detail.get(k) for k in CAPTURE_VIEW_KEYS}

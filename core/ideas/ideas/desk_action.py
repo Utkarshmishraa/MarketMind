@@ -490,7 +490,7 @@ def readiness_reason(item: dict) -> tuple[str, str] | None:
     market = detail.get(market_now.KEY)
     if isinstance(market, dict) and market.get("held"):
         return str(market.get("label") or "Against the market now"), "against_market"
-    from ideas.ideas.confirmation import watch_reason   # T-2642: the trend group contradicts (or was not checked)
+    from ideas.ideas.confirmation import watch_reason   # T-2642 / T-2763: the direction group contradicts (or was not checked)
     if (trend := watch_reason(detail)) is not None:
         return trend, "against_trend"
     if now.get("against_day"):   # T-2952: an option card not with the NIFTY day (H4) is never Ready - verified
@@ -549,7 +549,7 @@ def _ran_word(item: dict) -> str:
 NOT_ACTIONABLE = {"target_hit": "Target already hit", "against_market": "Against the market now", "missed": "Missed",
                   "near_exit": "Close to the plan exit", "chased": "Premium already ran",
                   "watch_card": "Watch card - no entry yet", "unreadable": "Not takeable",
-                  "unproven": "Watch only - type not proven", "against_trend": "Contradicted by trend now",
+                  "unproven": "Watch only - type not proven", "against_trend": "Contradicted by direction now",
                   "against_day": "Not with the NIFTY day", "no_backtest_support": "No backtest support"}
 
 
@@ -802,12 +802,17 @@ def _alert_card(row: dict) -> dict:
             **({"risk_1_lot": {"text": risk["text"]}} if isinstance(risk, dict) and isinstance(risk.get("text"), str) else {})}
 
 
-def stamp_idea_flow(alerts: list[dict], lanes: dict[str, list[dict]], exposure: dict[str, dict], flow: dict | None) -> None:
+def stamp_idea_flow(alerts: list[dict], lanes: dict[str, list[dict]], exposure: dict[str, dict], flow: dict | None,
+                    priority: dict[str, dict] | None = None) -> None:
     """T-3092 / T-3093: every card and idea alert states its direction exposure (information, never a gate); every idea
     alert carries its direction and rank for the flow control (alerts-fx applyFlow). ``flow``: alert_budget's idea_flow, None
-    when alerts.yaml is invalid (no rank: the browser then rings every idea)."""
+    when alerts.yaml is invalid (no rank: the browser then rings every idea). Owner 12 Nov 2026: an alert whose idea's setup
+    is on the night's paper priority list (``priority``, ideas/ideas/priority_list.py) carries ``priority`` {label, evidence}
+    and the list's rank weight: it is shown first and always rings (alerts-fx applyFlow). Only an alert that was raised is
+    stamped: priority never raises one, passes a quality check or approves anything."""
     from ideas.alerts import signal_groups
     from ideas.ideas import idea_rank
+    from ideas.ideas.priority_list import entry_for
     signal_groups.stamp_feed(alerts)
     rows = {}
     for lane in LANES:
@@ -830,9 +835,13 @@ def stamp_idea_flow(alerts: list[dict], lanes: dict[str, list[dict]], exposure: 
         row = rows.get(idea_id)
         if row is not None:
             alert["card"] = _alert_card(row)
+        listed = entry_for(row, priority)
+        if listed:
+            alert["priority"] = {"label": listed["label"], "evidence": listed["evidence"]}
         fired = (alert.get("alert_detail") or {}).get("fired") or {}   # as stamped when it fired, when no card is listed
         stamp = (idea_rank.fired_stamp(row, row.get("event_at") or alert.get("event_at"), "action", flow,
-                                       verified=row.get("desk_action") == TAKE) if flow is not None and row is not None else fired)
+                                       verified=row.get("desk_action") == TAKE, priority=bool(listed))
+                 if flow is not None and row is not None else fired)
         if stamp.get("rank") is not None:
             alert["rank"] = stamp["rank"]
         cost = (row or {}).get("idea_cost") or fired.get("cost")
@@ -882,7 +891,7 @@ NOT_READY_WORDS = {
     "against_market": "against the market now", "missed": "missed (arrived late)", "chased": "premium already ran",
     "target_hit": "target already hit",
     "unreadable": "readiness rules unreadable", "unproven": "idea type not proven on paper",
-    "against_trend": "contradicted by trend now", "against_day": "not with the NIFTY day",
+    "against_trend": "contradicted by direction now", "against_day": "not with the NIFTY day",
     "no_backtest_support": "no backtest support (NIFTY BANK since its weekly options ended)",
 }
 

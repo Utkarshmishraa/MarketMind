@@ -1,0 +1,475 @@
+"""The options lane's tuning loop (owner 12 Nov 2026: "the router loses money under the stress execution model ... keep
+running the simulation and fix our system to produce the best possible results"). SIMULATED, research only.
+
+One repeatable job re-scores candidate rules on every recorded day with the research package:
+
+* **Inputs**: a lane_matrix CSV of scoring-only replays (every trigger that passed the four checks, its qualification
+  components, contract, entry, stop, T1, NIFTY's regime and the quote's liquidity facts) and the contracts' 1-minute
+  bars (backtest.sandbox.ports.RecordedBars). Each alert is simulated ONCE per execution model (base, stress) and exit
+  variant (the plan exit, held to the close) with backtest.research.execution (ask in, bid out, measured spread,
+  slippage ticks of the contract's own tick, stop gaps, T1 only on a trade-through); every candidate is then a filter
+  over those trades, so 10 000 candidates cost one simulation.
+* **Grid** (``grid``): the qualification rule (lane_matrix.grid: count of agreeing components, ADX minimum, DI gap,
+  required components, the regime rules, plus the live router), the quality filters (minimum premium, maximum tick
+  as % of premium, maximum half-spread, minimum open interest in lots; ``quality_ok``), the exit (plan or hold to the
+  close) and an optional cap of alerts a day (the first N of the day in time order: what a trader would see).
+* **Validation**: days in time order; the newest ``holdout`` days are held out and scored once at the end. On the
+  development days, walk-forward folds (expanding window, one test day each): each fold picks the best candidate on
+  the days before it (STRESS result after costs, at least ``min_a_day`` alerts a day, at most ``max_a_day``) and scores
+  it on the next day, so the walk-forward line is out-of-sample by construction. Then every candidate is ranked on all
+  development days and the leaders are scored on the holdout (base and stress, day-clustered bootstrap, 3- and
+  5-position portfolios).
+* **Proposal** (``passes``): positive under base AND stress on the holdout, at most about ``max_a_day`` alerts a day.
+  A proposal is never switched on here: it is written with its evidence lines, UNCALIBRATED until the owner approves.
+* **Registry**: every candidate's figures (failures included) go to a write-once ``<run>-candidates.jsonl`` beside the
+  registry's experiments (sha256 recorded), and the run plus each proposal are experiment rows
+  (backtest.research.registry). Why not one JSON row per candidate: System > Strategies reads every experiment file on
+  each request (ideas.system_view.strategies.read_registry); 10 000 files would make that page slow.
+
+    python -m backtest.research.tuning --csv MATRIX.csv --data-dir DIR --md OUT.md [--json OUT.json] [--holdout 3]
+        [--register]
+
+Decision support only: nothing here changes a setting, places an order or is read by a live gate.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import itertools
+import json
+import sys
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+LABEL = ("SIMULATED: execution-aware replay of the recorded days (ask in, bid out, measured spread, slippage ticks "
+         "UNCALIBRATED); 1 lot each; same-day judge; walk-forward folds and a holdout of the newest days")
+MODELS = ("base", "stress")
+EXITS = ("plan", "close")
+PREMIUMS = (0, 10, 20, 30, 50)          # minimum premium, Rs
+TICK_PCTS = (None, 0.5, 0.25)         # maximum tick as % of the premium
+SPREADS = (None, 0.75)                     # maximum half-spread %, below the live 1.5 (None = the live check only)
+OIS = (None, 500)                          # minimum open interest, lots, above the live 100 (None = the live check only)
+DAY_CAPS = (None, 10)                   # the first N alerts of the day
+MY_STRATEGIES = (True, False)              # the My strategy signals in the lane (owner 7 Nov: live) or left out
+MIN_A_DAY, MAX_A_DAY = 1.0, 10.0
+LEADERS = 15                               # the development days' best by stress that the holdout judges
+MAX_ADX = 30                               # the grid's ADX 35 / 40 rules kept too few alerts on 10 Nov (matrix report)
+
+
+@dataclass(frozen=True)
+class Quality:
+    """The alert quality filters (config/ideas.yaml option_lane.quality, default off). None = not judged."""
+    min_premium: float = 0
+    max_tick_pct: float | None = None
+    max_half_spread_pct: float | None = None
+    min_oi_lots: float | None = None
+    my_strategies: bool = True       # False: the lane's My strategy signals left out (a research option only)
+
+    def words(self) -> str:
+        parts = []
+        if self.min_premium:
+            parts.append(f"premium >= Rs {self.min_premium:g}")
+        if self.max_tick_pct is not None:
+            parts.append(f"tick <= {self.max_tick_pct:g}% of premium")
+        if self.max_half_spread_pct is not None:
+            parts.append(f"half-spread <= {self.max_half_spread_pct:g}%")
+        if self.min_oi_lots is not None:
+            parts.append(f"OI >= {self.min_oi_lots:g} lots")
+        if not self.my_strategies:
+            parts.append("no My strategy signals")
+        return ", ".join(parts) or "no quality filter"
+
+
+def quality_ok(row: dict, q: Quality) -> bool:
+    """One alert through the quality filters. A fact the quote did not record (a replay priced from a bar: no spread,
+    no open interest) passes a filter on it: the filter judges only what was recorded (the same as the live check)."""
+    premium = row.get("entry")
+    if premium is None:
+        return False
+    if not q.my_strategies and row.get("source") == "my_strategy":
+        return False
+    if q.min_premium and premium < q.min_premium:
+        return False
+    if q.max_tick_pct is not None and row["tick"] / premium * 100 > q.max_tick_pct:
+        return False
+    hs = row.get("half_spread_pct")
+    if q.max_half_spread_pct is not None and hs is not None and hs > q.max_half_spread_pct:
+        return False
+    oi = row.get("oi_lots")
+    if q.min_oi_lots is not None and oi is not None and oi < q.min_oi_lots:
+        return False
+    return True
+
+
+@dataclass(frozen=True)
+class Candidate:
+    rule: object                    # lane_matrix.Rule or Switch
+    quality: Quality
+    exit: str
+    day_cap: int | None
+    key: str = field(default="", compare=False)
+
+    def words(self) -> str:
+        return (f"{self.rule.name} | {self.quality.words()} | exit {self.exit}"
+                + (f" | first {self.day_cap} a day" if self.day_cap else ""))
+
+
+def grid(rules: list) -> list[Candidate]:
+    out = []
+    for rule, p, t, s, o, my, e, cap in itertools.product(rules, PREMIUMS, TICK_PCTS, SPREADS, OIS, MY_STRATEGIES, EXITS,
+                                                         DAY_CAPS):
+        c = Candidate(rule, Quality(p, t, s, o, my), e, cap)
+        out.append(Candidate(rule, c.quality, e, cap, hashlib.sha256(c.words().encode()).hexdigest()[:12]))
+    return out
+
+
+def prepare(rows: list[dict], data_dir: Path) -> list[dict]:
+    """Every alert simulated once per model and exit; adds ``tick``, ``sim`` {(model, exit): trade} and the order key."""
+    from backtest.research import costs as research_costs
+    from backtest.research import execution
+    from backtest.research.rerun import Walker, start_of
+    from backtest.research.scorecard import tick_of
+    from option_charges import friction_for
+    walker = Walker(Path(data_dir))
+    all_costs = research_costs.load()
+    out = []
+    for r in rows:
+        if r.get("entry") is None or r.get("stop") is None or not r.get("contract"):
+            continue
+        tick, tick_basis = tick_of(r["contract"], r["symbol"])
+        plan, close = walker.times(r["session"])
+        start = start_of(r)
+        day_costs, _ = research_costs.dated(r["session"], all_costs)
+        cell = friction_for(r["contract"], float(r["entry"]), r["bar_close_at"])
+        bars = walker.bars(r["session"], r["contract"])
+        sim = {}
+        for m, e in itertools.product(MODELS, EXITS):
+            sim[(m, e)] = execution.simulate(ask=float(r["entry"]), stop=float(r["stop"]), target=r.get("t1"),
+                                             bars=bars, start=start,
+                                             exit_at=execution.exit_time(e, start, plan, close),
+                                             lot=r.get("lot_size"), model=execution.MODELS[m], cell=cell, tick=tick,
+                                             costs=day_costs, symbol=r["contract"])
+        out.append({**r, "tick": tick, "tick_basis": tick_basis, "sim": sim, "fired_at": r["bar_close_at"]})
+    return sorted(out, key=lambda r: (r["session"], r["bar_close_at"], r["symbol"], r["side"]))
+
+
+class Book:
+    """Per-candidate per-day figures, computed with numpy over the prepared alerts."""
+
+    def __init__(self, rows: list[dict], days: list[str]):
+        import numpy as np
+        self.np, self.rows, self.days = np, rows, days
+        self.day_of = np.array([days.index(r["session"]) for r in rows])
+        self.onehot = np.zeros((len(rows), len(days)))
+        self.onehot[np.arange(len(rows)), self.day_of] = 1.0
+        starts = np.searchsorted(self.day_of, np.arange(len(days)))
+        self.day_start = starts[self.day_of]       # the index of each alert's first alert of its day
+        self.net = {k: np.array([(r["sim"][k].get("net") or 0.0) for r in rows]) for k in rows[0]["sim"]} if rows else {}
+        self.judged = {k: np.array([r["sim"][k].get("net") is not None for r in rows]) for k in self.net}
+        self._rule = {}
+        self._quality = {}
+
+    def mask(self, c: Candidate):
+        np = self.np
+        rk = id(c.rule)
+        if rk not in self._rule:
+            self._rule[rk] = np.array([bool(c.rule.passes(r)) for r in self.rows])
+        if c.quality not in self._quality:
+            self._quality[c.quality] = np.array([quality_ok(r, c.quality) for r in self.rows])
+        m = self._rule[rk] & self._quality[c.quality]
+        if c.day_cap:
+            cs = np.cumsum(m)
+            before = np.where(self.day_start > 0, cs[self.day_start - 1], 0)
+            m = m & ((cs - before) <= c.day_cap)
+        return m
+
+    def per_day(self, c: Candidate) -> dict:
+        """{model: per-day net array, "alerts": per-day count, "wins_<model>", "judged_<model>"}."""
+        m = self.mask(c)
+        out = {"alerts": m.astype(float) @ self.onehot}
+        for model in MODELS:
+            k = (model, c.exit)
+            out[model] = (self.net[k] * m) @ self.onehot
+            j = m & self.judged[k]
+            out[f"judged_{model}"] = j.astype(float) @ self.onehot
+            out[f"wins_{model}"] = (j & (self.net[k] > 0)).astype(float) @ self.onehot
+        return out
+
+    def trades(self, c: Candidate, model: str, days: list[str]) -> list[dict]:
+        m = self.mask(c)
+        want = set(days)
+        return [{**{k: r.get(k) for k in ("session", "fired_at", "symbol", "side", "contract", "family", "regime")},
+                 **r["sim"][(model, c.exit)], "sector": r.get("sector"), "index_group": r.get("index_group"),
+                 "score": r.get("score")}
+                for r, keep in zip(self.rows, m) if keep and r["session"] in want]
+
+
+def figures(pd: dict, idx: list[int]) -> dict:
+    """Totals over the day indexes ``idx`` of one candidate's per-day arrays."""
+    n = len(idx) or 1
+    out = {"days": len(idx), "alerts": int(pd["alerts"][idx].sum()), "a_day": round(float(pd["alerts"][idx].sum()) / n, 2),
+           "a_day_max": int(pd["alerts"][idx].max()) if idx else 0}
+    for m in MODELS:
+        judged = float(pd[f"judged_{m}"][idx].sum())
+        out[m] = round(float(pd[m][idx].sum()), 2)
+        out[f"{m}_win"] = round(float(pd[f"wins_{m}"][idx].sum()) / judged, 3) if judged else None
+        out[f"{m}_pos_days"] = int((pd[m][idx] > 0).sum())
+    return out
+
+
+def eligible(f: dict, min_a_day: float = MIN_A_DAY, max_a_day: float = MAX_A_DAY) -> bool:
+    return min_a_day <= f["a_day"] <= max_a_day
+
+
+def walk_forward(book: Book, cands: list[Candidate], cache: dict, dev: list[int], first_train: int = 5) -> list[dict]:
+    """Expanding-window folds on the development days: pick on the days before, score the next day."""
+    folds = []
+    for k in range(first_train, len(dev)):
+        train, test = dev[:k], [dev[k]]
+        best, best_f = None, None
+        for c in cands:
+            f = figures(cache[c.key], train)
+            if eligible(f) and (best_f is None or f["stress"] > best_f["stress"]):
+                best, best_f = c, f
+        if best is None:
+            folds.append({"test_day": book.days[dev[k]], "pick": None, "train": None, "test": None})
+            continue
+        folds.append({"test_day": book.days[dev[k]], "pick": best.words(), "key": best.key, "train": best_f,
+                      "test": figures(cache[best.key], test)})
+    return folds
+
+
+def passes(f: dict, max_a_day: float = MAX_A_DAY) -> bool:
+    """The proposal bar: positive under base AND stress on the holdout, at most about ``max_a_day`` alerts a day."""
+    return f["base"] > 0 and f["stress"] > 0 and f["a_day"] <= max_a_day * 1.2
+
+
+def enrich(rows: list[dict], data_dir: Path) -> list[dict]:
+    from backtest.research import rerun
+    sectors, fifty = rerun.groups(Path(data_dir))
+    maturity = rerun.maturity_map()
+    return [rerun.enrich(r, sectors, fifty, maturity) for r in rows]
+
+
+def run(args) -> tuple[str, dict]:
+    from backtest.research import metrics, portfolio, rerun
+    from backtest.research import costs as research_costs
+    from backtest.sandbox import lane_matrix
+    rows = enrich(rerun.read_table(Path(args.csv)), Path(args.data_dir))
+    days = sorted({r["session"] for r in rows})
+    hold = days[-int(args.holdout):]
+    dev = days[:-int(args.holdout)]
+    prepared = prepare(rows, Path(args.data_dir))
+    book = Book(prepared, days)
+    rules = [lane_matrix.router()] + [r for r in lane_matrix.grid() if r.adx_min <= MAX_ADX]
+    cands = grid(rules)
+    cache = {c.key: book.per_day(c) for c in cands}
+    di = list(range(len(dev)))
+    hi = list(range(len(dev), len(days)))
+    folds = walk_forward(book, cands, cache, di)
+    scored = []
+    for c in cands:
+        d, h = figures(cache[c.key], di), figures(cache[c.key], hi)
+        scored.append({"key": c.key, "candidate": c, "words": c.words(), "dev": d, "holdout": h,
+                       "eligible": eligible(d), "passes": eligible(d) and passes(h)})
+    ranked, seen = [], set()
+    for s in sorted((s for s in scored if s["eligible"]), key=lambda s: -s["dev"]["stress"]):
+        same = (s["dev"]["alerts"], s["dev"]["stress"], s["dev"]["base"], s["holdout"]["alerts"], s["holdout"]["stress"])
+        if same not in seen:   # a filter that removed nothing repeats its parent: the simplest (first in the grid) is kept
+            seen.add(same)
+            ranked.append(s)
+    leaders = ranked[:LEADERS]
+    for i, s in enumerate(ranked):
+        s["rank"] = i + 1
+    # a proposal is a LEADER on the development days that also passes the holdout; a candidate found by looking at the
+    # holdout itself (any rank) is listed for information only: picked from thousands, its holdout is not independent
+    proposals = [s for s in leaders if s["passes"]]
+    snooped = [s for s in ranked[LEADERS:] if s["passes"]][:10]
+    live = next(s for s in scored if s["candidate"].rule is rules[0] and s["candidate"].quality == Quality()
+                and s["candidate"].exit == "plan" and s["candidate"].day_cap is None)
+
+    def costs_of(day):
+        return research_costs.dated(day, research_costs.load())[0]
+    extra = {}
+    for s in [live] + leaders[:5]:
+        c = s["candidate"]
+        extra[s["key"]] = {
+            "boot_stress": metrics.bootstrap(book.trades(c, "stress", hold), hold),
+            "boot_base": metrics.bootstrap(book.trades(c, "base", hold), hold),
+            "cap3_stress": _port(portfolio, book.trades(c, "stress", hold), hold, 3, costs_of),
+            "cap5_stress": _port(portfolio, book.trades(c, "stress", hold), hold, 5, costs_of),
+            "cap3_base": _port(portfolio, book.trades(c, "base", hold), hold, 3, costs_of),
+            "cap5_base": _port(portfolio, book.trades(c, "base", hold), hold, 5, costs_of)}
+    every = next(s for s in scored if s["candidate"].rule.name.startswith("no qualification")
+                 and s["candidate"].quality == Quality() and s["candidate"].exit == "plan" and s["candidate"].day_cap is None)
+    picks = proposals[:1] or leaders[:1]
+    daily = {name: [{"day": d, **figures(cache[s["key"]], [i])} for i, d in enumerate(days)]
+             for name, s in (("before: every trigger", every), ("router (live)", live),
+                             *((f"proposal: {p['words']}", p) for p in picks))}
+    wf_test = [f["test"] for f in folds if f["test"]]
+    wf = {m: round(sum(t[m] for t in wf_test), 2) for m in MODELS}
+    wf["alerts"] = sum(t["alerts"] for t in wf_test)
+    wf["days"] = len(wf_test)
+    md = report(args, days, dev, hold, prepared, scored, ranked, live, extra, folds, wf, daily, proposals, snooped)
+    results = {"days": days, "dev": dev, "holdout": hold, "walk_forward": wf, "folds": folds,
+               "live": _plain(live), "leaders": [_plain(s) for s in leaders],
+               "proposals": [_plain(s) for s in proposals], "holdout_found": [_plain(s) for s in snooped],
+               "extra": extra,
+               "candidates": len(cands), "alerts": len(prepared), "daily": daily}
+    return md, {"results": results, "scored": scored}
+
+
+def _port(portfolio, trades, days, cap, costs_of) -> dict:
+    p = portfolio.simulate(trades, days, portfolio.Config(cap=cap), costs_of)
+    return {k: p[k] for k in ("taken", "refused", "total", "max_dd", "pf")}
+
+
+def _plain(s: dict) -> dict:
+    return {"key": s["key"], "words": s["words"], "dev": s["dev"], "holdout": s["holdout"], "passes": s["passes"],
+            "rank": s.get("rank")}
+
+
+def _rs(v) -> str:
+    return "-" if v is None else f"{v:,.0f}"
+
+
+def _pct(v) -> str:
+    return "-" if v is None else f"{v * 100:.0f} %"
+
+
+HEAD = ("| Candidate | Alerts a day (max) | ₹ base | ₹ stress | Win base / stress | Stress positive days |\n"
+        "|---|---|---|---|---|---|")
+
+
+def line(name: str, f: dict) -> str:
+    return (f"| {name} | {f['a_day']:.1f} ({f['a_day_max']}) | {_rs(f['base'])} | {_rs(f['stress'])} | "
+            f"{_pct(f['base_win'])} / {_pct(f['stress_win'])} | {f['stress_pos_days']}/{f['days']} |")
+
+
+def report(args, days, dev, hold, prepared, scored, ranked, live, extra, folds, wf, daily, proposals=(),
+           snooped=()) -> str:
+    ticks = {}
+    for r in prepared:
+        ticks[r["tick_basis"]] = ticks.get(r["tick_basis"], 0) + 1
+    out = ["# Options lane tuning loop", "", f"Label: {LABEL}.", "",
+           f"Days: {', '.join(days)} ({len(days)}). Development: {len(dev)} days ({dev[0]} to {dev[-1]}); holdout (the "
+           f"newest, scored once at the end): {', '.join(hold)}.", "",
+           f"Alerts simulated: {len(prepared)} (scoring-only replays: every trigger that passed the four live checks). "
+           f"Candidates: {len(scored)} (qualification rules x quality filters x exit x alerts-a-day cap). Ticks: "
+           + "; ".join(f"{k}: {v}" for k, v in ticks.items()) + ".", "",
+           "## Walk-forward (out-of-sample by construction)", "",
+           f"Each fold picks the best STRESS result on the days before it (at least {MIN_A_DAY:g} and at most "
+           f"{MAX_A_DAY:g} alerts a day) and scores it on the next day. Sum over {wf['days']} test days: base "
+           f"₹{wf['base']:,.0f}, stress ₹{wf['stress']:,.0f}, {wf['alerts']} alerts.", "",
+           "| Test day | Pick (chosen on the days before) | Alerts | ₹ base | ₹ stress |", "|---|---|---|---|---|"]
+    for f in folds:
+        t = f["test"]
+        out.append(f"| {f['test_day']} | {f['pick'] or 'none eligible'} | {t['alerts'] if t else '-'} | "
+                   f"{_rs(t['base']) if t else '-'} | {_rs(t['stress']) if t else '-'} |")
+    out += ["", "## The live router (plan exit, no quality filter)", "", HEAD,
+            line("development days", live["dev"]), line("holdout", live["holdout"]), "",
+            "## Leaders on the development days (ranked by stress), then their holdout", "", HEAD]
+    for s in ranked[:LEADERS]:
+        out.append(line(s["words"] + " — dev", s["dev"]))
+        out.append(line("↳ holdout", s["holdout"]))
+    out += ["", f"## Proposals (a top-{LEADERS} leader on the development days that is also positive under base and "
+                 f"stress on the holdout, about {MAX_A_DAY:g} alerts a day or fewer): UNCALIBRATED until the owner "
+                 "approves", ""]
+    out += ([HEAD] + [line(s["words"], s["holdout"]) for s in proposals]) if proposals else \
+        [f"None: no top-{LEADERS} candidate of the development days stayed positive under both models on the holdout."]
+    out += ["", "For information only (NOT evidence): candidates outside the leaders that are positive on the holdout. "
+                "They were found by looking at the holdout among thousands of candidates, so their holdout result is "
+                "selected, not independent; each needs fresh days before it means anything.", ""]
+    out += ([HEAD.replace("| Candidate |", "| Candidate (rank on the development days) |")]
+            + [line(f"{s['words']} (#{s['rank']})", s["holdout"]) for s in snooped]) if snooped else ["None."]
+    out += ["", "## Confidence and portfolios on the holdout", "",
+            "| Candidate | Stress: total (95 % interval), resamples > 0 | Base: same | Cap 3 base / stress | Cap 5 base / "
+            "stress |", "|---|---|---|---|---|"]
+    names = {s["key"]: s["words"] for s in scored}
+    for key, e in extra.items():
+        bs, bb = e["boot_stress"], e["boot_base"]
+        out.append(f"| {names[key]} | {_rs(bs['total'])} ({_rs(bs['total_lo'])} to {_rs(bs['total_hi'])}), "
+                   f"{_pct(bs['p_positive'])} | {_rs(bb['total'])} ({_rs(bb['total_lo'])} to {_rs(bb['total_hi'])}), "
+                   f"{_pct(bb['p_positive'])} | {_rs(e['cap3_base']['total'])} / {_rs(e['cap3_stress']['total'])} | "
+                   f"{_rs(e['cap5_base']['total'])} / {_rs(e['cap5_stress']['total'])} |")
+    out += ["", "## Per day: before (every trigger), the live router, the proposal", "",
+            "| Day | " + " | ".join(f"{n}: alerts, win base / stress, ₹ base / stress" for n in daily) + " |",
+            "|---|" + "---|" * len(daily)]
+    for i, d in enumerate(days):
+        cells = []
+        for rows in daily.values():
+            f = rows[i]
+            cells.append(f"{f['alerts']}, {_pct(f['base_win'])} / {_pct(f['stress_win'])}, {_rs(f['base'])} / "
+                         f"{_rs(f['stress'])}")
+        out.append(f"| {d}{' (holdout)' if d in hold else ''} | " + " | ".join(cells) + " |")
+    out += ["", "## Limits", "",
+            f"- {len(hold)} holdout days and {len(dev)} development days: a day-level bootstrap on so few sessions is "
+            "wide, and these weeks do not contain every regime.",
+            "- The quote facts (spread, open interest) exist only where the day's tape held the contract; a replay "
+            "priced from a bar passes a spread or OI filter (the live check judges only what it reads, too).",
+            "- Ticks: the replay's instrument snapshot has no tick size; a stock option strike under ₹250 is read as "
+            "tick 0.01 (NSE/FAOP/70382), labelled ESTIMATED.",
+            "- Slippage ticks, the stress multiplier and the near-flat band are UNCALIBRATED conventions.", ""]
+    return "\n".join(out)
+
+
+def write_candidates(scored: list[dict], path: Path) -> Path:
+    """Every candidate (failures included), one JSON line each, write-once."""
+    with open(path, "x", encoding="utf-8") as fh:
+        for s in scored:
+            fh.write(json.dumps(_plain(s), sort_keys=True, default=str) + "\n")
+    return path
+
+
+def register(args, out: dict, md_path: Path) -> list[Path]:
+    from backtest.research import registry
+    res, scored = out["results"], out["scored"]
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")   # a file stamp in UTC (no host-local clock)
+    folder = registry.root() / "experiments"
+    folder.mkdir(parents=True, exist_ok=True)
+    cand = write_candidates(scored, folder / f"{stamp}-tuning-candidates.jsonl")
+    common = {"dataset": {"days": res["days"], "csv": registry.file_ref(Path(args.csv)), "bars": str(args.data_dir),
+                          "candidates": registry.file_ref(cand)},
+              "assumptions": [LABEL], "tuned_on": res["dev"]}
+    paths = [registry.register_experiment({
+        **common, "name": f"tuning-loop-{stamp}",
+        "hypothesis": "a qualification rule, quality filter and exit stay positive under STRESS out-of-sample",
+        "baseline": "the live regime router, plan exit, no quality filter", "candidate": f"{res['candidates']} candidates",
+        "changes": ["qualification grid", "quality filters", "exit plan / close", "alerts a day cap"],
+        "results": {"report": str(md_path), "walk_forward": res["walk_forward"], "live": res["live"],
+                    "leaders": res["leaders"][:5], "proposals": [p["words"] for p in res["proposals"]]},
+        "decision": "proposals only; nothing switched on", "reason": "owner 12 Nov 2026 tuning loop", "status": "OK",
+        "judged_on": res["holdout"]})]
+    for p in res["proposals"][:3]:
+        paths.append(registry.register_experiment({
+            **common, "name": f"tuning-proposal-{p['key']}", "hypothesis": p["words"],
+            "baseline": "the live regime router", "candidate": p["words"], "changes": [p["words"]],
+            "results": {"dev": p["dev"], "holdout": p["holdout"]}, "decision": "proposed, UNCALIBRATED: owner approval",
+            "reason": "positive under base and stress on the holdout", "status": "OK", "judged_on": res["holdout"]}))
+    return paths
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description="The options lane tuning loop (SIMULATED; no orders, no setting "
+                                                 "changed).")
+    parser.add_argument("--csv", required=True, help="a lane_matrix CSV of scoring-only replays")
+    parser.add_argument("--data-dir", required=True)
+    parser.add_argument("--md", required=True)
+    parser.add_argument("--json")
+    parser.add_argument("--holdout", type=int, default=3, help="the newest N days, scored once at the end")
+    parser.add_argument("--register", action="store_true")
+    args = parser.parse_args(argv)
+    md, out = run(args)
+    Path(args.md).write_text(md, encoding="utf-8")
+    if args.json:
+        Path(args.json).write_text(json.dumps(out["results"], indent=1, default=str), encoding="utf-8")
+    if args.register:
+        for p in register(args, out, Path(args.md)):
+            print("registered", p)
+    print(f"wrote {args.md}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

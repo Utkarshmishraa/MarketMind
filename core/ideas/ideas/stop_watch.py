@@ -3,6 +3,7 @@ and the fast pass's watch of every ACTIVE option idea (``StopWatchPass``, a mixi
 ideas/service.py unchanged on 8 Nov 2026)."""
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 from collections import defaultdict
@@ -125,14 +126,14 @@ class StopWatchPass:
         if not active or not self.tuning.stop_watch:
             return frozenset()
         try:
-            max_age = quote_max_age_seconds()
+            max_age = await asyncio.to_thread(quote_max_age_seconds)   # a config file stat / read: off the event loop
         except QuoteAgeNotConfigured:   # T-2500: no limit configured = no stop-watch read (fails closed)
             _log.warning("idea_stop_watch_quote_age_not_configured")
             return frozenset()
         view["max_age_s"] = max_age
         # T-2890: today's F&O continuous open (shared.session, IST via ideas.clock); a quote of before it is STALE
         day = now.astimezone(clk.IST).date()
-        sched = shared.session.load()
+        sched = await asyncio.to_thread(shared.session.load)   # the schedule files' stat: off the event loop
         opened = sched.at(day, sched.open_time(day, "FO"))
         contracts = [i["contract"] for i in active if isinstance(i.get("contract"), dict)
                      and i["contract"].get("tradingsymbol")]

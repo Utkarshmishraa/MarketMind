@@ -3,8 +3,11 @@
 // file only groups the served rows into the three sections, says when a part could not be read, and works out ages.
 // It never imports the shared desk brain (lib/desk-logic). Pure: no DOM, fetch, storage or clock of its own.
 import {coarseDuration} from '@/lib/ui-core/age.js';
+import {settingLine} from './take-summary';
 
 export const DESK_VIEW_PATH = '/api/ideas/desk/view';
+/** An approved idea's bookkeeping link: "I took this" (enter) or Skip (the write proxy carries the POST). */
+export const LINK_PATH = (linkId, action) => `/api/ideas/links/${encodeURIComponent(linkId)}/${action}?mode=live`;
 export const DESK_VIEW_KEY = Object.freeze(['desk-view']);
 /** the safety poll while the event stream is down (the stream's desk_view_changed re-reads it at once when it is up) */
 export const DESK_VIEW_POLL_MS = 15_000;
@@ -16,7 +19,7 @@ export const BANDS = Object.freeze([
   {id: 'info', title: 'Info', open: false},
 ]);
 const PART_WORDS = Object.freeze({ideas: 'Ideas', positions: 'Your positions', alerts: 'Alerts', index: 'Index prices',
-  watch: 'Watch list'});
+  watch: 'Watch list', replay: 'This replay', review: 'This session', lane: 'The lane check'});
 
 /** The KPI line as served (numbers only): "Ready 2 · Alerts today 51 · ...". A viewer's stripped read has no owner figures. */
 export function kpiLine(body) {
@@ -67,6 +70,18 @@ export function ageText(at, now) {
   return Number.isFinite(t) && Number.isFinite(now) ? coarseDuration((now - t) / 1000) : null;
 }
 
+/** Owner 12 Nov 2026: the scanner's ONE compact line as served ("Next up: X CE 2.1% from level · Y PE at level"),
+ *  with the scanner's own count of scanned names and the age of the close it scanned; null before the first scan. The
+ *  scanner never alerts: a display line only. */
+export function scannerLine(body, now) {
+  const s = body?.scanner;
+  if (!s || typeof s.text !== 'string' || !s.text) return null;
+  const age = ageText(s.at, now);
+  const count = Number.isFinite(Number(s.scanned)) ? `${Number(s.scanned)} scanned` : null;
+  const tail = [count, age ? `${age} ago` : null].filter(Boolean).join(', ');
+  return tail ? `${s.text} · ${tail}` : s.text;
+}
+
 /** The row's numbers as one line ("Entry 120.50 · Stop 101.25 · T1 140.00"), its age last. */
 export function numbersLine(row, now) {
   const parts = (Array.isArray(row?.numbers) ? row.numbers : []).map(n => `${n.name} ${n.value}`);
@@ -82,10 +97,89 @@ export function focusRow(body, focus) {
   return rows.find(r => String(r.key).endsWith(`:${id}`)) || (id === 'latest' ? rows.find(r => r.band === 'act') || null : null);
 }
 
+// ── T-3293 (owner 10 Nov 2026): the Desk of another day. Backtest › Test a day links /orchestrator?testRun=<id>, the
+// Dashboard and the alert rail ?review=today|alerts|<YYYY-MM-DD>; the one prepared read answers that day (the server's
+// ideas/desk_view_days.py), labelled, with a link back to the live Desk. ──
+const RUN_ID = /^[A-Za-z0-9_.:-]{1,80}$/;
+const REVIEW = /^(today|alerts|\d{4}-\d{2}-\d{2})$/;
+
+/** The Desk's day from the page address: {kind: 'live'} | {kind: 'replay', run} | {kind: 'review', day}. */
+export function deskMode(search) {
+  const q = new URLSearchParams(typeof search === 'string' ? search : '');
+  const run = q.get('testRun');
+  if (run && RUN_ID.test(run)) return {kind: 'replay', run};
+  const day = q.get('review');
+  if (day && REVIEW.test(day)) return {kind: 'review', day};
+  return {kind: 'live'};
+}
+
+/** The read's path and cache key of a mode (the live Desk keeps its own key and the push re-read). */
+export function deskRead(mode) {
+  if (mode?.kind === 'replay') return {path: `${DESK_VIEW_PATH}?testRun=${encodeURIComponent(mode.run)}`, key: [...DESK_VIEW_KEY, 'run', mode.run], pollMs: 0};
+  if (mode?.kind === 'review') return {path: `${DESK_VIEW_PATH}?review=${encodeURIComponent(mode.day)}`, key: [...DESK_VIEW_KEY, 'review', mode.day], pollMs: 60_000};
+  return {path: DESK_VIEW_PATH, key: DESK_VIEW_KEY, pollMs: DESK_VIEW_POLL_MS};
+}
+
+/** The banner of another day's Desk ("Replay of 2026-11-06 · SIMULATED", back to the live Desk); null on the live one. */
+export function dayBanner(body, mode) {
+  if (!mode || mode.kind === 'live') return null;
+  const fallback = mode.kind === 'replay' ? 'Replay · SIMULATED' : 'Session review';
+  return {text: body?.label || fallback, href: body?.live_href || '/orchestrator', link: 'Back to the live Desk',
+    simulated: mode.kind === 'replay'};
+}
+
+/** T-3293 (the old TEST time slider): the minutes of a replayed day that change what the Desk showed (each row's time),
+ *  oldest first. */
+export function replaySteps(body) {
+  const ts = (Array.isArray(body?.rows) ? body.rows : []).map(r => Date.parse(r?.at || '')).filter(Number.isFinite);
+  return [...new Set(ts.map(t => Math.floor(t / 60_000) * 60_000))].sort((a, b) => a - b);
+}
+
+/** The replayed day as the Desk stood at `at` (ms): the rows that had happened by then; a row with no time (a level,
+ *  the watch list) stands all day. `at` null = the whole day. */
+export function rowsAt(body, at) {
+  if (!body || !Number.isFinite(at)) return body;
+  return {...body, rows: (body.rows || []).filter(r => !r?.at || !(Date.parse(r.at) >= at + 60_000))};
+}
+
+/** The row's chips as served (asset, expiry, My strategy, not-actionable), the status word apart. */
+export const rowChips = row => (Array.isArray(row?.chips) ? row.chips.filter(c => c && c.text) : []);
+/** The row's short lines as served (risk and Ready since, backtest advice, paper, alert vs now, levels age, own lines). */
+export const rowLines = row => (Array.isArray(row?.lines) ? row.lines.filter(l => typeof l === 'string' && l) : []);
+
+/** How many idea rows are the owner's own setups (the My strategy filter's count). */
+export const myStrategyCount = sections => (sections || []).reduce((n, s) => n + s.rows.filter(r => r.my_strategy).length, 0);
+/** The sections with only the owner's own setups (the filter on); the bands stay, each with its own count. */
+export const onlyMine = sections => (sections || []).map(s => ({...s, rows: s.rows.filter(r => r.my_strategy)}));
+
+/** How many rows of a band arrived since the viewer's last look ("2 new"); '' when none or no earlier look known. */
+export function newSince(rows, since) {
+  if (!Number.isFinite(since)) return '';
+  const n = (rows || []).filter(r => Date.parse(r?.at || '') > since).length;
+  return n ? `${n} new` : '';
+}
+
+/** The tab title's count: the act-now rows that need you (a new alert, a position at its stop). */
+export const needsYouCount = body => (Array.isArray(body?.rows) ? body.rows : [])
+  .filter(r => r && r.band === 'act' && (r.status === 'New' || r.status === 'At stop')).length;
+
+/** The live Desk's head links, as the old KPI drawers had them: the paper trades of today and the alert history. */
+export const HEAD_LINKS = Object.freeze([
+  {key: 'paper', href: '/paper-ledger', text: 'Paper trades today ›'},
+  {key: 'alerts', href: '/orchestrator?review=alerts', text: 'Alert history ›'},
+]);
+
 /** Every string the page draws from one body (the screen-words test: no ticket numbers or internal codes). */
 export function screenStrings(body, now) {
   const out = [...partLines(body).map(p => p.text), ...BANDS.map(b => b.title), ...kpiLine(body).map(k => k.text)];
-  for (const r of Array.isArray(body?.rows) ? body.rows : []) out.push(r.label, r.status, r.why || '', numbersLine(r, now));
+  if (body?.label) out.push(body.label);
+  if (body?.day?.alert_text) out.push(body.day.alert_text);
+  if (body?.day?.my_sides) out.push(body.day.my_sides);
+  const next = scannerLine(body, now);
+  if (next) out.push(next);
+  for (const r of Array.isArray(body?.rows) ? body.rows : []) {
+    out.push(r.label, r.status, r.why || '', numbersLine(r, now), ...rowChips(r).map(c => c.text), ...rowLines(r), settingLine(r));
+  }
   const stop = stopLine(body);
   if (stop) out.push(stop.text, stop.link);
   if (body?.day?.text) out.push(body.day.text);

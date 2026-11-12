@@ -10,6 +10,27 @@ A failed (d) is final. A failed (a) is retried on the next close, never sticky, 
 ``max_retry_closes`` one-minute closes old (``retry_over``). (b) and (c) are final for that trigger.
 Pure: no I/O, no clock of its own. Every word the trader sees is a label and its numbers (no codes).
 
+MM-MVP-017 (owner 11 Nov 2026): every evaluated contract stores its liquidity facts: quote age, bid and ask, the spread
+in rupees and %, open interest, volume and the best-level depth where the quote supplies them. The spread formulas:
+
+    mid = (ask + bid) / 2
+    spread_rs = ask - bid                 spread_pct = spread_rs / mid x 100
+    half_spread_rs = (ask - bid) / 2      half_spread_pct = half_spread_rs / mid x 100   (test (b))
+
+half_spread is what one side of the trade pays against the middle: buying at the ask costs half_spread_rs over the
+middle, selling at the bid the same again. A scenario (option_lane.scenarios) adds limits beyond the four tests
+(``EXTRA_LIMITS``: spread in rupees, traded volume, best-level depth; 0 = not judged): for a scenario OI alone is not
+enough. Volume and depth are judged only where the quote supplies them (recorded "not supplied" otherwise). The lane's
+baseline judges the four tests only, exactly as before.
+
+Quality filters (owner 12 Nov 2026: "keep tuning and fixing the alert lane so the user is not overwhelmed";
+config/ideas.yaml ``option_lane.quality``, ``enabled: false`` by default): after the four tests, an alert can also need
+a minimum premium, a tick no larger than a share of the premium (one tick on a cheap stock option is a large part of
+its premium), a narrower half-spread and more open interest than the four tests ask. Each limit is optional (absent or
+null = not judged); a refusal is QUALITY, final, and written to the lane log only (no Desk row: record.LOG_ONLY_CHECKS),
+so it never adds to what the trader reads. Evidence: local-data/reviews/2026-11-12-tuning.md (backtest.research.tuning).
+UNCALIBRATED.
+
 Test-a-day replay only: a quote carrying ``REPLAY_BARS`` (set by the replay's quote read, backtest.sandbox.lane_pass, for
 a contract the day's quote tape did not hold; no live quote read ever sets it) is priced from a 1-minute bar fetched
 after the session. It has no bid, ask or open interest, so (a) judges its bar price and age, (d) as always, and (b) and
@@ -21,8 +42,20 @@ import math
 from dataclasses import dataclass, field
 from datetime import datetime
 
+from shared.contracts.money import rupee_price
+
 PRICE, SPREAD, OI, TIME = "price", "spread", "oi", "time"
 TESTS = (PRICE, SPREAD, OI, TIME)
+VOLUME, DEPTH = "volume", "depth"     # MM-MVP-017: a scenario's extra liquidity tests (failed_check)
+QUALITY = "quality"                   # owner 12 Nov 2026: the optional quality filters (option_lane.quality)
+OPEN_CAP = "open_cap"                 # owner 12 Nov 2026: a qualified alert refused while max_open_alerts are open
+OPEN_CAP_RANGE = (1, 50)              # the allowed range of option_lane.max_open_alerts (a config check)
+EXIT_PLAN, EXIT_CLOSE = "plan", "close"   # option_lane.exit_plan: the default plan exit, or hold to the F&O close
+EXIT_PLANS = (EXIT_PLAN, EXIT_CLOSE)
+QUALITY_LIMITS = {"min_premium": (0, 10000), "max_tick_pct": (0.01, 100), "max_half_spread_pct": (0.05, 10),
+                  "min_oi_lots": (0, 1000000)}
+EXTRA_LIMITS = ("max_spread_rs", "min_volume", "min_depth_qty")   # a scenario's own; absent or 0 = not judged
+NOT_SUPPLIED = "not supplied"
 LIVE_SOURCES = frozenset({"KITE_LIVE", "NSE_LIVE", "FYERS_LIVE", "KITE_WS_LIVE"})   # = liquidity._LIVE (the live feeds)
 REPLAY_BARS = "replay_bars"   # the replay's bar-priced quote (see the module docstring); never on a live quote
 NOT_RECORDED = "not recorded"
@@ -51,6 +84,56 @@ def settings(params: dict) -> dict:
     if not isinstance(roots, list) or not all(isinstance(r, str) and r.strip() for r in roots):
         raise LaneConfigError("option_lane index_roots: a list of option roots")
     out["index_roots"] = tuple(dict.fromkeys(r.strip().upper() for r in roots))
+    # owner 12 Nov 2026 (experimental): the scanner's Next up shortlist rows join the watched rows; absent = off
+    feed = block.get("scanner_feed", False)
+    if not isinstance(feed, bool):
+        raise LaneConfigError("option_lane scanner_feed: true or false")
+    out["scanner_feed"] = feed
+    out["quality"] = quality_settings(block.get("quality"))
+    out["max_open_alerts"], out["exit_plan"] = hold_settings(block)
+    return out
+
+
+def hold_settings(block: dict) -> tuple[int | None, str]:
+    """Owner 12 Nov 2026 ("router + premium >= Rs 20, tick <= 0.25 % of premium, hold to close, at most 3 open"):
+    (``option_lane.max_open_alerts``: None when absent = no cap, else a whole number in OPEN_CAP_RANGE;
+    ``option_lane.exit_plan``: EXIT_CLOSE = hold to the session's F&O close, EXIT_PLAN = the default plan exit, absent =
+    EXIT_PLAN, the behaviour before). Anything else fails closed (LaneConfigError). UNCALIBRATED: registry rows
+    rules.option_lane_max_open_alerts and rules.option_lane_exit_plan."""
+    cap = block.get("max_open_alerts")
+    low, high = OPEN_CAP_RANGE
+    if cap is not None and (isinstance(cap, bool) or not isinstance(cap, int) or not low <= cap <= high):
+        raise LaneConfigError(f"option_lane max_open_alerts: a whole number from {low} to {high}, or absent")
+    plan = block.get("exit_plan", EXIT_PLAN)
+    if plan not in EXIT_PLANS:
+        raise LaneConfigError(f"option_lane exit_plan: one of {', '.join(EXIT_PLANS)}")
+    return cap, plan
+
+
+def exit_plan(params: dict) -> str:
+    """The lane's exit plan from ideas.yaml (EXIT_PLAN or EXIT_CLOSE): the one reading the lane, the replay judge
+    (backtest.sandbox.lane_outcome) and the scorecard share."""
+    block = (params or {}).get("option_lane")
+    return hold_settings(block if isinstance(block, dict) else {})[1]
+
+
+def quality_settings(block) -> dict | None:
+    """``option_lane.quality``: None when absent or ``enabled: false`` (nothing judged); else each set limit, in range."""
+    if block is None:
+        return None
+    if not isinstance(block, dict) or not isinstance(block.get("enabled"), bool):
+        raise LaneConfigError("option_lane quality: a block with enabled true or false")
+    if not block["enabled"]:
+        return None
+    out = {}
+    for key, (low, high) in QUALITY_LIMITS.items():
+        value = block.get(key)
+        if value is None:
+            continue
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) \
+                or not low <= value <= high:
+            raise LaneConfigError(f"option_lane quality {key}: a number from {low} to {high}, or null")
+        out[key] = float(value)
     return out
 
 
@@ -88,10 +171,13 @@ class Verdict:
 
 def judge(answer, contract: dict, now: datetime, close_at: datetime | None, cfg: dict) -> Verdict:
     """The four tests on one contract's live quote. ``answer`` = (quote, why) as the quote read gives it; ``close_at`` =
-    the session's F&O close (None: the day cannot say, the time test fails closed)."""
+    the session's F&O close (None: the day cannot say, the time test fails closed). ``cfg`` may carry a scenario's
+    ``EXTRA_LIMITS`` (judged after the four, only when above 0)."""
     quote, why = answer if isinstance(answer, tuple) and len(answer) == 2 else (None, "no quote came back")
     facts: dict = {"bid": None, "ask": None, "mid": None, "half_spread_pct": None, "oi_lots": None,
-                   "quote_age_s": None, "minutes_left": None, "source": None, "quote_at": None}
+                   "quote_age_s": None, "minutes_left": None, "source": None, "quote_at": None,
+                   "spread_rs": None, "spread_pct": None, "half_spread_rs": None, "volume": None, "bid_qty": None,
+                   "ask_qty": None, "lot_size": _num(contract.get("lot_size"))}
     # whole minutes left, floored: the number compared is the number shown ("14 min left (min 15)", never "15 ... (min 15)")
     left = None if close_at is None else max(0, math.floor((close_at - now).total_seconds() / 60))
     facts["minutes_left"] = left
@@ -123,7 +209,10 @@ def judge(answer, contract: dict, now: datetime, close_at: datetime | None, cfg:
         return Verdict(False, PRICE, False, "Price could not be read: no bid and ask", facts)
     mid = (bid + ask) / 2
     half = round((ask - bid) / 2 / mid * 100, 2)
-    facts.update(mid=round(mid, 2), half_spread_pct=half)
+    facts.update(mid=round(mid, 2), half_spread_pct=half, spread_rs=round(ask - bid, 2),
+                 spread_pct=round((ask - bid) / mid * 100, 2), half_spread_rs=round((ask - bid) / 2, 3),
+                 volume=_num(leg.get("totalTradedVolume")), bid_qty=_num(leg.get("bidQty")),
+                 ask_qty=_num(leg.get("askQty")))
     oi = oi_units / lot if lot and oi_units is not None else None
     facts["oi_lots"] = None if oi is None else round(oi, 1)
     if half > cfg["max_half_spread_pct"]:
@@ -133,7 +222,85 @@ def judge(answer, contract: dict, now: datetime, close_at: datetime | None, cfg:
     if oi < cfg["min_oi_lots"]:
         return Verdict(False, OI, True, f"Not alerted: OI {lots(facts['oi_lots'])} lots (min {lots(cfg['min_oi_lots'])})",
                        facts)
+    extra = _extra_limits(facts, cfg)
+    if extra is not None:
+        return extra
+    poor = quality(facts, ask, _num(contract.get("tick_size")), cfg.get("quality"))
+    if poor is not None:
+        return poor
     return Verdict(True, None, True, "Alert sent", facts)
+
+
+def quality(facts: dict, premium: float | None, tick: float | None, limits: dict | None) -> Verdict | None:
+    """The optional quality filters (module docstring); None when off or every set limit passes. ``premium``: the ask
+    the alert is priced from; ``tick``: the contract's own (instrument master), else options.OPTION_TICK_FALLBACK. A
+    fact the quote did not supply (a replay priced from a bar: no spread, no open interest) is not judged, recorded so."""
+    if not limits:
+        return None
+    judged: dict = {}
+    if premium is None or premium <= 0:
+        return Verdict(False, QUALITY, True, "Not alerted: no premium to judge", facts)
+    if limits.get("min_premium") is not None:
+        judged["min_premium"] = limits["min_premium"]
+        if premium < limits["min_premium"]:
+            return Verdict(False, QUALITY, True, f"Not alerted: premium {rupee_price(premium)} (min "
+                                                  f"{rupee_price(limits['min_premium'])})", {**facts, "quality": judged})
+    if limits.get("max_tick_pct") is not None:
+        from ideas.ideas.options import OPTION_TICK_FALLBACK
+        step = tick if tick and tick > 0 else OPTION_TICK_FALLBACK
+        share = round(step / premium * 100, 3)
+        judged["tick_pct"] = share
+        if share > limits["max_tick_pct"]:
+            return Verdict(False, QUALITY, True, f"Not alerted: one tick is {share:g}% of the premium (max "
+                                                  f"{limits['max_tick_pct']:g}%)", {**facts, "quality": judged})
+    for key, fact, word, unit in (("max_half_spread_pct", "half_spread_pct", "spread", "%"),
+                                  ("min_oi_lots", "oi_lots", "OI", " lots")):
+        limit = limits.get(key)
+        if limit is None:
+            continue
+        value = facts.get(fact)
+        if value is None:
+            judged[fact] = NOT_RECORDED
+            continue
+        judged[fact] = limit
+        if (value > limit) if key.startswith("max") else (value < limit):
+            bound = "max" if key.startswith("max") else "min"
+            return Verdict(False, QUALITY, True, f"Not alerted: {word} {value:g}{unit} (quality {bound} {limit:g}{unit})",
+                           {**facts, "quality": judged})
+    facts["quality"] = judged
+    return None
+
+
+def _extra_limits(facts: dict, cfg: dict) -> Verdict | None:
+    """A scenario's liquidity limits beyond the four tests (EXTRA_LIMITS); None when every one set passes. Volume and
+    depth are judged where the quote supplies them; a limit on a value the quote does not supply is recorded so."""
+    judged: dict = {}
+    limit = cfg.get("max_spread_rs") or 0
+    if limit > 0:
+        judged["spread_rs"] = limit
+        if facts["spread_rs"] > limit:
+            return Verdict(False, SPREAD, True, f"Not alerted: spread {rupee_price(facts['spread_rs'])} "
+                                                f"(max {rupee_price(limit)})", facts)
+    limit = cfg.get("min_volume") or 0
+    if limit > 0:
+        if facts["volume"] is None:
+            judged["volume"] = NOT_SUPPLIED
+        elif facts["volume"] < limit:
+            return Verdict(False, VOLUME, True, f"Not alerted: volume {facts['volume']:g} (min {limit:g})", facts)
+        else:
+            judged["volume"] = limit
+    limit = cfg.get("min_depth_qty") or 0
+    if limit > 0:
+        if facts["ask_qty"] is None or facts["bid_qty"] is None:
+            judged["depth"] = NOT_SUPPLIED
+        elif min(facts["ask_qty"], facts["bid_qty"]) < limit:
+            return Verdict(False, DEPTH, True, f"Not alerted: best-level depth "
+                                               f"{min(facts['ask_qty'], facts['bid_qty']):g} (min {limit:g})", facts)
+        else:
+            judged["depth"] = limit
+    if judged:
+        facts["extra_limits"] = judged
+    return None
 
 
 def _on_bars(quote: dict, now: datetime, cfg: dict, facts: dict) -> Verdict:
@@ -150,6 +317,9 @@ def _on_bars(quote: dict, now: datetime, cfg: dict, facts: dict) -> Verdict:
         return Verdict(False, PRICE, False, f"Price could not be read: bar {facts['quote_age_s']:.0f} s old "
                                             f"(max {cfg['quote_max_age_s']:g} s)", facts)
     facts.update(ask=price, mid=price)
+    poor = quality(facts, price, None, cfg.get("quality"))
+    if poor is not None:
+        return poor
     return Verdict(True, None, True, "Alert sent (replay, priced from a 1-minute bar; spread and open interest not "
                                      "recorded)", facts)
 

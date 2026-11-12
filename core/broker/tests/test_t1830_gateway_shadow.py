@@ -146,7 +146,7 @@ def test_t2057_an_empty_kite_list_stays_a_list_on_the_direct_read(monkeypatch):
     turned it into {} (``data or {}``), the gateway kept [], and the shadow recorded '(value)' DIFFERENT. Old code: {}."""
     import httpx
     bodies = {"/trades": {"status": "success", "data": []}, "/user/profile": {"status": "success"}}
-    monkeypatch.setattr(bp, "_get", lambda client, path, headers: httpx.Response(200, json=bodies[path]))
+    monkeypatch.setattr(bp, "_get", lambda client, path, headers, account=None: httpx.Response(200, json=bodies[path]))
     assert bp._get_json(None, "/trades", {}) == []
     assert bp._get_json(None, "/user/profile", {}) == {}                # a missing data is still {}
     direct = lambda name: bp._get_json(None, "/trades", {})              # noqa: E731

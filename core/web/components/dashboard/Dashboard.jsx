@@ -9,11 +9,11 @@
 // Decides nothing: no Approve/Reject, no buy/sell words; the research drawer opens on demand only.
 import {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {LAYOUT} from '@/lib/ui-layout.js';
-import {PageLayout, useDrawer, AgeChip, useAgeNow, useNow, FactTiles, ReadError, Loading} from '@/components/ui';
+import {PageLayout, useDrawer, AgeChip, useAgeNow, useNow, DetailPanel, ReadError, Loading} from '@/components/ui';
 import {lastGoodText} from '@/lib/read-failure';
 import {ageOf} from '@/components/ui/KpiStrip';
 import {useNews} from '@/hooks/useNews';
-import {dashboardPollIntervals, useIndexCatalogue, useIndexUniverse, useInsightIndices, useWatchlistLive} from './useDashboardData';
+import {dashboardPollIntervals, useIndexCatalogue, useIndexUniverse, useInsightIndices, useSectorMap, useWatchlistLive} from './useDashboardData';
 import {LIVE_PHASES, useIndexSparks} from './IndexSpark';
 import styles from './Dashboard.module.css';
 import {
@@ -32,14 +32,15 @@ import {dashboardKpis, newsView} from './template';
 import {EventsBody, GlossaryBody, HeatBody, HeatControls, IndexToday, MoversBody, SectorBars, sectorLabel} from './parts';
 import ResearchDrawer from './ResearchDrawer';
 import PhaseCard, {phaseCardView} from './PhaseCard';
-import {WatchlistItems, WatchlistResults} from '@/components/dashboard/TomorrowWatchlist';
-import {nextSetups, watchlistView} from '@/lib/tomorrow-watchlist.js';
+import {deskCard, watchlistCards} from './pickCards';
+import {heatFocus, useHeatFocus} from './heatFocus';
 import {indexTiles} from './drawerTiles';
 import {useAiHidden} from '@/lib/ai-visibility';
 
 const FAVOURITES = ['NIFTY 50', 'NIFTY BANK', 'NIFTY NEXT 50', 'NIFTY 100'];
 const INDEX_KEY = 'mia.dash.index';
 const LAST_CLOSE_KEY = 'mia.dash.last-close.v1';
+const FOCUS_INDEX = 'NSE:NIFTY 500';   // the sector map of every pick (the heatmap's own member list)
 const PRE_PHASES = new Set(['EARLY', 'PREOPEN']);
 const CLOSE_CACHE_PHASES = new Set(['POSTAUCTION', 'CLOSED']);
 const CLOSED_PHASES = new Set(['EARLY', 'CLOSED', 'POSTAUCTION', 'HOLIDAY', 'WEEKEND']);
@@ -210,26 +211,12 @@ export function dashboardCards({view, ui, set, universe, sparks = {}, cols = nul
     return {id, title, urgency: 'watch', ...indexAge(row), ...(row ? {} : {state: 'na', reason: view.indexError || 'not in the index feed'}),
       body: <IndexToday row={row} phase={phase} spark={row ? sparks[row.symbol] : undefined} prev={prev} can={can} selected={can && row.provider === ui.selected} onSelect={set.selected} />,
       // T-1943: the drawer shows the day's figures as KPI tiles (the card keeps the day line and range bar)
-      detail: <FactTiles tiles={indexTiles(row, now, prev)} label={`${title}: figures`} testId="index-tiles" />};
+      detail: <DetailPanel tiles={indexTiles(row, now, prev)} label={`${title}: figures`} testId="index-tiles"
+        why="Today's range against yesterday's high and low: a move past either is a level traders watch."
+        rows={row ? [{label: 'Source', value: 'Kite index quote (market-data service)'}, {label: 'Day range', value: 'Day high minus day low'}] : []} />};
   };
-  const cards = [];
-  // T-2555 (owner 1 Nov): Ideas on the Desk and the NIFTY plan are always on the page, in their final places, so the cards
-  // after them never move when the monitor and plan reads answer. Each keeps one box: the desk card one line (reading,
-  // n waiting, or none waiting), the plan card the plan's three lines (loading, the plan, or why there is none).
-  const deskLine = !view.desk && !view.readFailures?.monitor?.error
-    ? <span role="status" aria-busy="true">Reading waiting ideas…</span>
-    : view.desk?.count ? <a href="/orchestrator">{view.desk.count} ready · verified ›</a> : view.desk?.watching ? <a className={styles.dim} href="/orchestrator">None verified · {view.desk.watching} on watch ›</a> : <span className={styles.dim}>No idea waiting</span>;
-  // owner 10 Nov 2026: off-session the card also shows the next session's list, as the Desk's Watch band does
-  const next = view.desk?.count ? null : nextSetups(view.plan?.tomorrow_watchlist);
-  cards.push({id: 'desk', title: 'Ideas on the Desk', urgency: 'act', calm: !view.desk?.count, ...(view.desk?.asOf ? {asOf: view.desk.asOf, staleAfterS: 60} : {}),
-    body: <>
-      <p className={styles.line} data-testid="desk-waiting">{deskLine}</p>
-      {next ? <div data-testid="desk-next-list">
-        <p className={styles.line}><a href="/orchestrator">{next.heading} ›</a></p>
-        {next.first.map(p => <p key={p.symbol} className={styles.line} data-testid="desk-next-pick"><b>{p.symbol}</b> {p.text}</p>)}
-        {next.more ? <p className={styles.dim}>+{next.more} more on the Desk</p> : null}
-      </div> : null}
-    </>});
+  // T-2555 (owner 1 Nov): Ideas on the Desk and the NIFTY plan are always on the page, in their final places
+  const cards = [deskCard(view, set.focus)];
   cards.push(
     indexCard('n50', view.nifty, 'NIFTY 50 today', 'NIFTY'),
     indexCard('bank', view.bank, 'Bank NIFTY today', 'BANKNIFTY'),
@@ -248,19 +235,8 @@ export function dashboardCards({view, ui, set, universe, sparks = {}, cols = nul
   );
   if (view.phaseCard) cards.push({id: 'phase', title: view.phaseCard.title, urgency: 'info',
     ...(view.phaseCard.asOf ? {asOf: view.phaseCard.asOf, staleAfterS: 24 * 3600} : {}), body: <PhaseCard view={view.phaseCard} />});
-  // T-2771: Tomorrow's watchlist (RESEARCH): the picks for the next session from the last close, and the last list's record
-  const wl = watchlistView(view.plan?.tomorrow_watchlist, view.watchlistLive);
-  // Owner, 7 Nov 2026: the title names the session it is for and the close it comes from; the picks come first; a note
-  // about results sits with the results.
-  if (wl) cards.push({id: 'watchlist', title: wl.heading, urgency: 'watch', body: <div data-testid="dashboard-watchlist">
-    <p className={styles.line}>{wl.label}</p>
-    {wl.gap ? <p className={styles.line}>{wl.gap}</p> : null}
-    <WatchlistItems items={wl.items} />
-    {!wl.results && wl.resultNote ? <p className={styles.line} data-testid="watchlist-result-note">{wl.resultNote}</p> : null}
-    {wl.previous && !wl.results ? <p className={styles.line}>{wl.previous}</p> : null}</div>});
-  // T-3098: how the last closed list did on its day (its own card: the picks above stay first before the open)
-  if (wl?.results) cards.push({id: 'watchlist-results', title: wl.results.title, urgency: 'watch',
-    body: <WatchlistResults results={wl.results} previous={wl.previous} note={wl.resultNote} />});
+  // T-2771 / T-3098: Tomorrow's watchlist (RESEARCH) and how the last list did
+  cards.push(...watchlistCards(view, set.focus));
   return finish(cards, true);
 
   function finish(list, withHeat = false) {
@@ -268,7 +244,7 @@ export function dashboardCards({view, ui, set, universe, sparks = {}, cols = nul
   // the heatmap's age sits in its footer: its head holds the index chooser and order, which must not move when an age arrives
   const heat = {id: 'heat', title: `${picked} heatmap`, urgency: 'info', w: where.w,
       chip: <HeatControls mode={ui.heatMode} onMode={set.heatMode} choices={view.choices} more={view.more} selected={ui.selected} onSelect={set.selected} />,
-      body: <HeatBody universe={universe} groups={view.groups} mode={ui.heatMode} onOpen={set.research} frozen={view.frozen} fresh={view.heatFresh} />,
+      body: <HeatBody universe={universe} groups={view.groups} mode={ui.heatMode} onOpen={set.research} frozen={view.frozen} fresh={view.heatFresh} focus={heatFocus(view.groups, ui.focus)} />,
       // T-1076: last-close values carry their session date ("last close · Fri 16 Oct"), not just "close"
       footer: <><span className={styles.footText} title="Price moves only, not a recommendation · never an order"><span data-testid="heat-age" title={view.heatFresh?.title || undefined}>{view.heatFresh?.closed && /^last close/.test(view.heatFresh.text || '')
         ? view.heatFresh.text : heatAge.asOf ? <CardAge {...heatAge} /> : null}</span>{view.heatFresh?.closed || heatAge.asOf ? ' · ' : null}Price moves only, not a recommendation · never an order</span><GlossaryLink /></>};
@@ -329,6 +305,7 @@ function DashboardLive({config}) {
   const [heatMode, setHeatMode] = useState('sector');
   const [moversBasis, setMoversBasis] = useState('prev');
   const [research, setResearch] = useState('');
+  const [focus, setFocus] = useHeatFocus();   // owner 12 Nov 2026: ?heatmap=SYMBOL
   const aiHidden = useAiHidden();   // T-1082: the owner's demo switch
   const [drawPending, setDrawPending] = useState(false);   // T-2555: see DashboardView
   useEffect(() => { const id = requestAnimationFrame(() => setDrawPending(true)); return () => cancelAnimationFrame(id); }, []);
@@ -365,11 +342,18 @@ function DashboardLive({config}) {
     if (JSON.stringify(next) !== JSON.stringify(lastCloseCache)) setLastCloseCache(next);
   }, [lastCloseCache, observedCloseRows, phase.date, universe.name]);
 
-  const ui = {selected, heatMode, moversBasis, research};
+  const ui = {selected, heatMode, moversBasis, research, focus};
   const set = {
     selected: v => { setSelected(v); writePref(INDEX_KEY, v); }, heatMode: setHeatMode, moversBasis: setMoversBasis,
     research: v => setResearch(v || ''),   // T-2120: a tap opens the company details on a phone too
+    focus: v => { setFocus(v); setHeatMode('sector'); },
   };
+  // a focused stock outside the picked index: the map shows NIFTY 500 (its sector map) for this visit, the choice kept
+  const sectorMap = useSectorMap();
+  useEffect(() => {
+    if (!focus || !universe.items.length || universe.items.some(i => i.symbol === focus) || !sectorMap.has(focus)) return;
+    if (selected !== FOCUS_INDEX) setSelected(FOCUS_INDEX);
+  }, [focus, universe.items, sectorMap, selected]);
   const liveToday = universe.items.some(item => item.quoteStatus === 'VALID' && istNow(item.quoteTimestamp)?.date === phase.date);
   const cached = lastCloseCache.indices[universe.name];
   const directCloseRows = closeRowsFor(universe.items, phase.closeOf, true);
@@ -382,7 +366,8 @@ function DashboardLive({config}) {
     items: closeSnapshot.items.map(item => ({...item, quoteStatus: 'LAST_CLOSE'})),
     closeDate: closeSnapshot.date,
   } : universe;
-  const view = {...buildView({config, now, insight, universe: displayUniverse, catalogue, monitor, plan, news, ui}), watchlistLive};
+  const view = {...buildView({config, now, insight, universe: displayUniverse, catalogue, monitor, plan, news, ui}), watchlistLive,
+    sectorOf: sym => sectorMap.get(sym) || universe.items.find(i => i.symbol === sym)?.sector || ''};
   if (showLastClose) view.heatFresh = {...view.heatFresh, stale: false, closed: true,
     text: `last close · ${dayLabel(closeSnapshot.date)}`, title: `Company values from the last session close · ${dayLabel(closeSnapshot.date)}`};
   // T-1412: the day lines load after the page (their own read), drawn into a reserved box, so nothing shifts

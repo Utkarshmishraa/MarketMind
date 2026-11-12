@@ -11,6 +11,9 @@ import {familyRows, gradeCounts} from './view-model';
 import {useBacktestView} from './use-backtest-view';
 import {RunHeader} from './RunHeader';
 import FamilyDetail from './FamilyDetail';
+import GlanceRows from '@/components/ui/GlanceRows';
+import {useSystemView} from '@/hooks/useSystemView';
+import {winningNow} from './winning-now';
 import own from './BacktestScreens.module.css';
 
 export const FAMILIES_HELP = 'Every idea type replayed on past data each night, graded on its result after costs; a row opens its rules, equity curve and live record.';
@@ -44,6 +47,19 @@ function OpenOnLoad({openKey, rows, view}) {
   return null;
 }
 
+export const WINNING_HELP = 'The rules that make money now, the options lane under the stress model (wider spreads, late fills) and what is still experimental. Modelled and research figures, never an alert.';
+
+/** Owner 12 Nov 2026: the "Winning now" card (./winning-now.js) before the table; null while the families load. */
+export function winningCard({rows, strategies, strategiesFailed = '', loading = false}) {
+  if (loading) return null;
+  const w = winningNow({rows, strategies, strategiesFailed});
+  return {id: 'winning-now', title: 'Winning now', w: 3, urgency: w.urgency, count: w.lines.length, provenance: MODELLED, help: WINNING_HELP,
+    chip: <span className="ui-chip" data-tone={w.winning ? 'ok' : 'act'} data-testid="winning-chip">{w.chip}</span>,
+    body: w.lines.length ? <GlanceRows scope="winning-now" label="Winning now" testId="winning-now" rows={w.lines} />
+      : <p className="ui-state" data-testid="winning-none">No idea type with an edge yet, and no options lane result recorded</p>,
+    footer: 'After costs · stress model · advisory'};
+}
+
 /** Backtest › Families. */
 export default function FamiliesTab({openKey = null}) {
   const q = useBacktestView('families');
@@ -58,9 +74,11 @@ export default function FamiliesTab({openKey = null}) {
           chip: <span className="ui-chip" data-tone={edges ? 'ok' : 'info'} title={gradeCounts(rows).map(c => `${c.label} ${c.value}`).join(' · ')}>{edges ? `${edges} with an edge` : 'No edge yet'}</span>,
           body: rows.length ? <FamiliesTable rows={rows} view={view} /> : <p className="ui-state">No idea type in the latest run</p>,
           footer: 'After costs · advisory'};
+  const lane = useSystemView('strategies').part('strategies');
+  const winning = winningCard({rows, strategies: lane.body || null, strategiesFailed: lane.failed ? lane.reason || 'no answer' : '', loading: q.isPending});
   return <main className={own.screen} data-page="backtest-families" data-testid="backtest-families">
     <h1 className="ui-sr">Backtest · Idea types</h1>
     <PageLayout label="Backtest · Idea types" top={<><RunHeader view={view} error={q.error?.message} /><OpenOnLoad openKey={openKey} rows={rows} view={view} /></>}
-      cards={[card]} fill />
+      cards={winning ? [winning, card] : [card]} fill />
   </main>;
 }

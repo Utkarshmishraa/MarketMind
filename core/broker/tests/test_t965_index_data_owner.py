@@ -32,7 +32,7 @@ def test_server_serves_and_reads_no_index_levels():
 def test_insight_is_the_source_and_the_orchestrator_the_one_proxy():
     assert '@app.get("/api/market/indices")' in _text(MIA_ROOT / "market_data" / "api.py")
     orchestrator = _text(MIA_ROOT / "ideas" / "api.py")
-    assert '@app.get("/api/ideas/market/indices")' in orchestrator and "market.fetch_kite_indices()" in orchestrator   # T-2144: the one market client
+    assert '@app.get("/api/ideas/market/indices")' in orchestrator and "market.served_kite_indices()" in orchestrator   # T-2144: the one market client (T-3262: its kept read)
     # the browser reads the index levels from the Orchestrator relay, never through the server
     # T-1266: one shared reader (hooks/useMarketIndices.ts, one React Query key); the shell and the Dashboard use it
     reader = _text(WEB_ROOT / "hooks" / "useMarketIndices.ts")

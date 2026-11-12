@@ -100,9 +100,9 @@ def test_a_view_naming_an_unknown_part_is_refused():
 
 
 def test_every_view_is_made_of_known_parts():
-    assert set(parts_mod.VIEWS) == {"health", "jobs", "storage", "kite", "settings"}
+    assert set(parts_mod.VIEWS) == {"health", "jobs", "storage", "kite", "settings", "strategies"}
     names = {n for v in parts_mod.VIEWS.values() for n in v}
-    assert names == set(parts_mod.ROUTES)
+    assert names == set(parts_mod.ROUTES) | set(parts_mod.LOCAL) and not set(parts_mod.ROUTES) & set(parts_mod.LOCAL)
 
 
 def test_the_route_answers_a_view_and_refuses_an_unknown_one():
@@ -136,7 +136,7 @@ def test_the_jobs_fingerprint_changes_when_a_job_writes_its_state(tmp_path, monk
     state = tmp_path / "state.json"
     state.write_text("{}")
     monkeypatch.setattr("jobs.jobs.load_settings", lambda: SimpleNamespace(state_file=state))
-    ops = SimpleNamespace(events=lambda names, limit: [{"timestamp": "2026-11-09T10:00:00Z"}])
+    ops = SimpleNamespace(events=lambda names, limit, flush=True: [{"timestamp": "2026-11-09T10:00:00Z"}])
     ban = SimpleNamespace(loaded=lambda day: True)
     mark = parts_mod.jobs_fingerprint(ops, ban)
     first = mark()

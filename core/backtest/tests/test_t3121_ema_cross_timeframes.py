@@ -19,6 +19,7 @@ from ideas.ideas.rvol import build_slot_profile, slot_of
 from ideas.ideas.series import IST, Bar
 
 DAY = date(2026, 11, 2)
+STRADDLE = date(2024, 4, 15)   # T-3317: synthetic days on both sides of the pinned research holdout start
 
 
 def bars_of(days: int = 12, start=DAY, seed: int = 1, volume: float = 1000.0) -> list[Bar]:
@@ -387,7 +388,7 @@ def test_usual_volume_equals_the_repo_profile(tf):
 # ------------------------------------------------------------------------------------------- the holdout guard
 
 def test_the_holdout_never_reaches_a_candle():
-    bars = bars_of(20)
+    bars = bars_of(20, start=STRADDLE)   # T-3317: the pinned research holdout start is 2024-04-30
     days = sorted({b.ts.date().isoformat() for b in bars})
     windows = study.development_windows(days)
     assert windows["holdout_from"] and windows["development"]
@@ -404,7 +405,7 @@ def test_a_holdout_bar_is_refused():
 
 
 def test_results_do_not_depend_on_the_holdout():
-    nifty = bars_of(40, seed=3)
+    nifty = bars_of(40, start=STRADDLE, seed=3)
     days = sorted({b.ts.date().isoformat() for b in nifty})
     windows = study.study_windows(nifty)
     poison = [Bar(b.ts, 1.0, 1e6, 0.5, 2.0, 9e9) if b.ts.date().isoformat() >= windows["holdout_from"] else b for b in nifty]

@@ -1,0 +1,99 @@
+// MVP 028 (owner 11 Nov 2026): System › Strategies, one prepared read (useSystemView('strategies')). Fails on the old
+// code: there was no Strategies tab and no view showed the scenarios, their switches and maturity, the lane's decisions
+// by scenario, the collector's coverage gaps, the regime's last change or the research results together.
+// Behaviour only (no pixels), on the SIMULATED body of tests/fixtures/mvp028-strategy-status.json:
+//   * "No opportunity" and "Data failure" lead the page in the service's words, data failure as act now;
+//   * every scenario with its switch, maturity, version and settings hash (in the drawer), live rules first;
+//   * the coverage gaps, the regime's last change, the open alerts against no cap, the research results labelled
+//     "post-initial-tuning comparison — not independent validation";
+//   * a block the service could not read says "could not be read" with its reason, the others still show;
+//   * no internal codes on screen; every glance row's own text stays short.
+import {describe, expect, it, vi} from 'vitest';
+import {renderToStaticMarkup} from 'react-dom/server';
+import {codesOnScreen, viewOf} from './support/system-view';
+import {LAYOUT} from '../lib/ui-layout.js';
+import BODY from './fixtures/mvp028-strategy-status.json';
+import {strategyCards, strategyKpis} from '../components/system/strategies-model';
+
+const F = vi.hoisted(() => ({view: null}));
+vi.mock('@/hooks/useSystemView', async (orig) => ({...(await orig()), useSystemView: () => F.view}));
+vi.mock('@/components/ui', async (orig) => ({...(await orig()),
+  useDrawer: () => ({open: () => {}}),
+  PageLayout: ({kpis = [], cards = [], top}) => <div>{top}{kpis.map(k => <i key={k.id} data-kpi={k.id}>{k.value ?? ''}|{k.reason || ''}</i>)}
+    {cards.map(c => <article key={c.id} data-card={c.id} data-urgency={c.urgency}><h2>{c.title}</h2>{c.body}</article>)}</div>,
+}));
+
+const html = async () => {
+  const V = (await import('../components/system/StrategiesView.jsx')).default;
+  return renderToStaticMarkup(<V />);
+};
+const cardIds = out => [...out.matchAll(/data-card="([^"]+)" data-urgency="([^"]+)"/g)].map(m => `${m[1]}:${m[2]}`);
+
+describe('MVP 028 System › Strategies', () => {
+  it('a quiet session says no opportunity, with the scenarios, coverage gaps, regime change and research label', async () => {
+    F.view = viewOf({strategies: BODY});
+    const out = await html();
+    expect(out).toContain('data-kpi="verdict">No opportunity|');
+    expect(out).toContain('data-kpi="coverage">90%|');
+    expect(out).toContain('data-kpi="regime">Uptrend|');
+    expect(out).toContain('Collector and coverage');
+    expect(out).toMatch(/Gap[\s\S]*?300/);
+    expect(out).toContain('Sideways → Uptrend');
+    expect(out).toContain('post-initial-tuning comparison — not independent validation');
+    expect(out).toContain('lane-regime-router');
+    expect(out).toContain('746 trades');
+    expect(out).toMatch(/data-glance="B1"[\s\S]*?On · 0 alerts/);
+    expect(out).toMatch(/data-glance="B2"[\s\S]*?Off/);
+    expect(out).toContain('0 · no cap');
+    expect(codesOnScreen(out)).toEqual([]);
+  });
+
+  it('a data failure leads as act now in the service’s words, never a quiet market', async () => {
+    const failed = {...BODY, verdict: {word: 'Data failure', tone: 'act', kind: 'data', alerts: 0, refusals: 4, data_refusals: 3,
+      text: 'collector: no Kite connection is open'}, collector: {...BODY.collector, word: 'Data failure', tone: 'act'}};
+    F.view = viewOf({strategies: failed});
+    const out = await html();
+    expect(cardIds(out)[0]).toBe('strategy-now:act');
+    expect(out).toContain('data-kpi="verdict">Data failure|');
+    expect(out).toContain('data-kpi="refused">4|');
+    expect(out).not.toContain('No opportunity');
+  });
+
+  it('a block that could not be read says so with its reason; the others still show', async () => {
+    F.view = viewOf({strategies: {...BODY, performance: {status: 'unavailable', label: BODY.performance.label,
+      reason: 'The research registry could not be read: FileNotFoundError: no research registry at /x on this service'},
+    collector: {status: 'unavailable', reason: 'The collector could not be read: it did not answer (ConnectError)'}}});
+    const out = await html();
+    expect(out).toContain('The research registry could not be read: FileNotFoundError');
+    expect(out).toContain('The collector could not be read: it did not answer (ConnectError)');
+    expect(out).toMatch(/data-kpi="coverage">\|The collector could not be read/);
+    expect(out).toContain('Scenarios');
+    expect(out).toContain('post-initial-tuning comparison — not independent validation');   // the label stays
+  });
+
+  it('the whole read failing is said, never an empty page that looks quiet', async () => {
+    F.view = viewOf({strategies: {failed: 'TimeoutError: build took over 60 s'}});
+    const out = await html();
+    expect(out).toContain('The strategies could not be read: TimeoutError: build took over 60 s');
+    expect(out).toMatch(/data-kpi="verdict">\|TimeoutError/);
+    F.view = viewOf({}, {pending: true});
+    expect(await html()).toContain('Reading the strategies');
+  });
+
+  it('every glance row’s own text stays within the glance words; the scenario facts are in its drawer sentence', () => {
+    const words = s => String(s ?? '').split(/\s+/).filter(w => /[\p{L}\p{N}]/u.test(w)).length;
+    const cards = strategyCards(BODY);
+    for (const c of cards) {
+      for (const r of c.rows) {
+        expect(words(r.label), `${c.id} ${r.key} label`).toBeLessThanOrEqual(LAYOUT.glanceWords);
+        expect(words(r.value), `${c.id} ${r.key} value`).toBeLessThanOrEqual(LAYOUT.glanceWords);
+      }
+    }
+    const b1 = cards.find(c => c.id === 'scenarios').rows.find(r => r.key === 'B1');
+    expect(b1.sentence).toContain('Approved');
+    expect(b1.sentence).toContain('version 1');
+    expect(b1.sentence).toContain('settings 9b1c2d3e4f50');
+    expect(b1.sentence).toContain('top reasons: setup did not qualify 2');
+    expect(strategyKpis(null, {loading: true}).every(k => k.loading)).toBe(true);
+  });
+});

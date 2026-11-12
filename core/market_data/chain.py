@@ -299,15 +299,19 @@ class InsightData:
         self._built_wall[key] = datetime.now(IST)
         self._refresh_errors.pop(key, None)
 
-    def _serve_window(self, key: str, in_session: float) -> float:
+    def _serve_window(self, key: str, in_session: float, *, options: bool = False) -> float:
         """How old an expired build may be and still answer a reader at once (one background rebuild replaces it).
         T-1690 / T-1701 (live Sat 24 Oct: OI analytics NIFTY 2.6 s and the index list ~1 s on every Options or Dashboard
         open): off-market nothing rebuilds the cache every minute (the recorder runs in session only), so each read past
         the in-session window waited for a full Kite rebuild of values that cannot change until the next pre-open. A
         build made after the close that began the current quiet spell is served whatever its age; its labels and ages
         are still judged on every read from its own Kite timestamps, and the background rebuild is the same one read
-        as before (no extra Kite call). In session, pre-open, or on an unverified day: ``in_session`` seconds."""
-        return serve_window(self._built_wall.get(key), in_session, shared.session.quiet_since(datetime.now(IST)))
+        as before (no extra Kite call). In session, pre-open, or on an unverified day: ``in_session`` seconds.
+        T-3263 (live 11 Nov ~09:00: option-context 2.4 s): an option chain (``options``) reads the options' quiet rule
+        (shared.session.options_quiet_since): options have no pre-open, so yesterday's chain is held, labelled
+        KITE_CLOSED, until the F&O open instead of each read waiting for a Kite build from the 09:00 pre-open."""
+        rule = shared.session.options_quiet_since if options else shared.session.quiet_since
+        return serve_window(self._built_wall.get(key), in_session, rule(datetime.now(IST)))
 
     def config(self, symbol: str) -> dict:
         cfg = self.symbols.get(symbol.upper())
@@ -340,7 +344,14 @@ class InsightData:
 
     async def _build_indices(self) -> dict:
         names = {cfg["zerodha_symbol"]: (sym, cfg.get("display_name", sym)) for sym, cfg in self.symbols.items()}
-        quotes = await self.kite.quote(list(names) + [VIX] + self.constituents)
+        # T-3067 (6 Nov: NSE:NIFTY 50 + 54 names went through a Kite REST quote every 11-15 s): stream first, the /quotes
+        # way (T-1148); only the names the stream does not answer go to the one Kite REST read, fresh as before
+        wanted = list(names) + [VIX] + self.constituents
+        streaming = self.engine_ticks is not None and time.monotonic() >= self._engine_down_until
+        quotes = await self._stream_quotes(wanted) if streaming else {}   # no engine: not even the NSE dump is read
+        rest = [n for n in wanted if n not in quotes]
+        if rest:
+            quotes.update(await self.kite.quote(rest))
         rows = []
         now = datetime.now(IST)
         for inst, (sym, display) in names.items():
@@ -517,18 +528,28 @@ class InsightData:
         now every chain read (chain_key), scanned the whole ~90 000-row NFO list on the event loop for one root; the list
         is now grouped by root once per loaded list (the _option_index rule: rebuilt only when the cached list
         changes). Same rows, same order, same expiries."""
-        rows = await self.kite.instruments("NFO")
-        if getattr(self, "_roots_src", None) is not rows:
-            grouped: dict[str, list[dict]] = {}
-            for r in rows:
-                if r.get("instrument_type") in ("CE", "PE") and r.get("segment") == "NFO-OPT":
-                    grouped.setdefault(r.get("name"), []).append(r)
-            self._roots = {name: (sorted({date.fromisoformat(r["expiry"]) for r in group if r.get("expiry")}), group)
-                           for name, group in grouped.items()}
-            self._roots_src = rows
+        await self._nfo_options()
         expiries, group = self._roots.get(root, ([], []))
         today = datetime.now(IST).date()
         return [e for e in expiries if e >= today], group
+
+    async def _nfo_options(self) -> None:
+        """THE one scan of the NFO instrument list (T-2995: _root_contracts and _option_index each scanned the ~90 000
+        rows with the same CE/PE NFO-OPT filter): the option rows grouped by root (``_roots``) and by tradingsymbol
+        (``_opt_index``), rebuilt together only when the cached list changes."""
+        rows = await self.kite.instruments("NFO")
+        if getattr(self, "_roots_src", None) is rows:
+            return
+        grouped: dict[str, list[dict]] = {}
+        by_symbol: dict[str, dict] = {}
+        for r in rows:
+            if r.get("instrument_type") in ("CE", "PE") and r.get("segment") == "NFO-OPT":
+                grouped.setdefault(r.get("name"), []).append(r)
+                if r.get("tradingsymbol"):
+                    by_symbol[r["tradingsymbol"]] = r
+        self._roots = {name: (sorted({date.fromisoformat(r["expiry"]) for r in group if r.get("expiry")}), group)
+                       for name, group in grouped.items()}
+        self._opt_index, self._roots_src = by_symbol, rows
 
     async def chain_key(self, symbol: str, expiry: str | None) -> tuple[str, str | None]:
         """(cache key, expiry to build with) of one chain read. 5 Nov 2026 12:30 (live, incident "Market data: Option
@@ -656,7 +677,7 @@ class InsightData:
         # runs; the label is still judged on every read from the chain's own Kite stamps.
         window = LIVE_MAX_AGE_SECONDS
         chain = await self._cached(key, lambda: self._build_chain(symbol.upper(), expiry),
-                                   serve_stale=self._serve_window(key, window),
+                                   serve_stale=self._serve_window(key, window, options=True),
                                    refresh_on_read=not on_schedule or missed)
         hit = self._cache.get(key)
         age = round(time.monotonic() - hit[0], 1) if hit and hit[1] is chain else None
@@ -709,6 +730,11 @@ class InsightData:
         by_key = {(float(r["strike"]), r["instrument_type"]): r for r in contracts if float(r["strike"]) in window}
         names = [f"NFO:{r['tradingsymbol']}" for r in by_key.values()]
         quotes = await self.kite.quote(names)
+        # T-2995 (first hour 6 Nov: option-quotes 1,657 ms): the strikes this build just quoted are held as option-quote
+        # bodies too, so a liquidity read of one of them is answered from this Kite call instead of waiting on a /quote
+        # call of its own on the 1/s budget. Same Kite answer, same freshness rules (_held_quote), no extra Kite call.
+        self._hold_option_bodies(quotes, {r["tradingsymbol"]: r for r in by_key.values()
+                                          if quotes.get(f"NFO:{r['tradingsymbol']}")})
         stamps = [kite_time(q.get("timestamp") or q.get("last_trade_time")) for q in quotes.values()]
         stamps = [s for s in stamps if s]
         as_of = max(stamps) if stamps else None
@@ -783,11 +809,7 @@ class InsightData:
 
     async def _option_index(self) -> dict[str, dict]:
         """tradingsymbol -> NFO-OPT CE/PE instrument row, rebuilt only when the cached instrument list changes."""
-        rows = await self.kite.instruments("NFO")
-        if getattr(self, "_opt_index_src", None) is not rows:
-            self._opt_index = {r["tradingsymbol"]: r for r in rows if r.get("segment") == "NFO-OPT"
-                               and r.get("instrument_type") in ("CE", "PE") and r.get("tradingsymbol")}
-            self._opt_index_src = rows
+        await self._nfo_options()
         return self._opt_index
 
     async def option_quotes(self, tradingsymbols: list[str], wait: float | None = None) -> dict:
@@ -821,7 +843,9 @@ class InsightData:
             else:
                 valid[symbol] = inst
         started = time.monotonic()
-        since = shared.session.quiet_since(datetime.now(IST))   # G3 #4: one schedule read per request
+        # G3 #4: one schedule read per request. T-3263: NFO option contracts only (_option_index), so the options' quiet
+        # rule: no pre-open for options (NSE/FAOP/74970 Annexure FAQ Q5), the held quote answers until the F&O open
+        since = shared.session.options_quiet_since(datetime.now(IST))
         live = await self._ws_option_quotes(valid)          # T-1314: live ticks first; REST only for the rest
         rest = {s: inst for s, inst in valid.items() if s not in live}
         asked = time.monotonic()
@@ -964,15 +988,9 @@ class InsightData:
             self._nse_index, self._nse_index_src = index, rows
         return {n: self._nse_index[n] for n in names if n in self._nse_index}
 
-    async def quotes(self, names: list[str], wait: float | None = None) -> dict:
-        """T-1148 (owner 24 Oct: "lets get data from stream as that's more reliable and fast"): the /quotes batch for NSE
-        stocks and indices. Every instrument the engine stream answers (stream_quote LIVE, or QUIET: connected, held, no
-        update since, labelled "last trade HH:MM") is answered from its packet with NO Kite call; the read also leases
-        it on the stream (tier V), so the next read of an instrument outside the universe is answered by the stream too.
-        Only the rest go to Kite REST, as ONE background refresh (_rest_quotes): a reader is answered at once from the
-        last REST body (its own timestamp; readers judge its age) and waits (at most ``wait`` / OPTION_QUOTE_WAIT
-        seconds) only for an instrument it has nothing for yet. Returns {"quotes", "feeds", "pending"}."""
-        wanted = list(dict.fromkeys(names))
+    async def _stream_quotes(self, wanted: list[str]) -> dict[str, dict]:
+        """T-1148 / T-3067: {name: Kite-/quote-shaped body} of every name the engine stream answers (stream_quote LIVE or
+        QUIET), one engine read that also leases them on the stream (tier V); {} when the stream answers none."""
         tokens = await self._nse_tokens(wanted)
         view = await self._stream_view(sorted(set(tokens.values())), "V") if tokens else None
         now = datetime.now(IST)
@@ -983,6 +1001,18 @@ class InsightData:
             if kind is not None:
                 quotes[name] = equity_quote(view["ticks"][str(tok)], kind, now)
                 self.quote_counts["stream_live" if kind == stream_quote.LIVE else "stream_quiet"] += 1
+        return quotes
+
+    async def quotes(self, names: list[str], wait: float | None = None) -> dict:
+        """T-1148 (owner 24 Oct: "lets get data from stream as that's more reliable and fast"): the /quotes batch for NSE
+        stocks and indices. Every instrument the engine stream answers (stream_quote LIVE, or QUIET: connected, held, no
+        update since, labelled "last trade HH:MM") is answered from its packet with NO Kite call; the read also leases
+        it on the stream (tier V), so the next read of an instrument outside the universe is answered by the stream too.
+        Only the rest go to Kite REST, as ONE background refresh (_rest_quotes): a reader is answered at once from the
+        last REST body (its own timestamp; readers judge its age) and waits (at most ``wait`` / OPTION_QUOTE_WAIT
+        seconds) only for an instrument it has nothing for yet. Returns {"quotes", "feeds", "pending"}."""
+        wanted = list(dict.fromkeys(names))
+        quotes = await self._stream_quotes(wanted)
         rest = [n for n in wanted if n not in quotes]
         pending: list[str] = []
         missing: list[str] = []
@@ -1013,6 +1043,7 @@ class InsightData:
         name Kite answered nothing for is returned in ``missing`` for OPTION_QUOTE_TTL s (before: never held, so every
         read re-asked Kite and waited for it); the reader waits only when it has nothing at all to answer with.
         Returns (bodies, missing names)."""
+        # T-3263: /quotes takes NSE stocks and indices only (api.market_quotes), which move from the 09:00 pre-open
         now, since = time.monotonic(), shared.session.quiet_since(datetime.now(IST))
         if not self._rest_loaded:
             self._rest_loaded = True
@@ -1110,7 +1141,7 @@ class InsightData:
         (another caller's miss, or an expired body being served stale) and that no other fetch in flight covers
         (``taken``, T-1967), most recently asked first, up to OPTION_QUOTE_FETCH_MAX. Contracts nobody asked for in
         that window are forgotten, so a card that left the queue costs nothing."""
-        now, since = time.monotonic(), shared.session.quiet_since(datetime.now(IST))
+        now, since = time.monotonic(), shared.session.options_quiet_since(datetime.now(IST))   # T-3263: options only
         self._optquote_wanted = {s: v for s, v in self._optquote_wanted.items() if now - v[0] < OPTION_QUOTE_SERVE_STALE}
         others = sorted((s for s in self._optquote_wanted
                          if s not in first and s not in taken and self._fresh_quote(s, since) is None),
@@ -1135,17 +1166,25 @@ class InsightData:
             self._optquote_failed = (time.monotonic(), KiteError(f"Kite option quote failed ({type(exc).__name__})"))
             raise self._optquote_failed[1] from exc
         self._optquote_failed = None
-        now, wall = time.monotonic(), datetime.now(IST)
-        for s in symbols:
-            q = dict(raw.get(f"NFO:{s}") or {})
-            body = {**self._option_quote_body(s, insts[s], q, depth=True), "feed": FEED_REST} if q else {}
-            self._cache[f"optquote:{s}"] = (now, body)
-            self._optquote_wall[s] = wall
-            tape = getattr(self, "tape", None)
+        tape = getattr(self, "tape", None)
+        for body in self._hold_option_bodies(raw, insts).values():
             if body and tape is not None:
                 tape.record(body)
+
+    def _hold_option_bodies(self, raw: dict, insts: dict[str, dict]) -> dict[str, dict]:
+        """THE store of Kite REST option-quote bodies (the option-quote fetch and, T-2995, every chain build): each
+        contract of ``insts`` cached from ``raw`` (Kite's /quote answer keyed "NFO:<symbol>"), a contract Kite has no
+        quote for as {} (missing). Returns {symbol: body}."""
+        now, wall, held = time.monotonic(), datetime.now(IST), {}
+        for s, inst in insts.items():
+            q = dict(raw.get(f"NFO:{s}") or {})
+            body = {**self._option_quote_body(s, inst, q, depth=True), "feed": FEED_REST} if q else {}
+            self._cache[f"optquote:{s}"] = (now, body)
+            self._optquote_wall[s] = wall
+            held[s] = body
         if len(self._optquote_wall) > OPTION_QUOTE_HELD_MAX:
             self._drop_unservable_quotes()
+        return held
 
     def _drop_unservable_quotes(self) -> None:
         """5 Nov 2026 (live: market-data 445 of 640 MB, +258 MB in the hour; decisions' liquidity check quotes a changing
@@ -1154,7 +1193,7 @@ class InsightData:
         asked, although a body past serve_window (_held_quote with REST_SERVE_STALE_MAX, the longest rule any read
         uses: T-2893's labelled stale copy) is never answered again. Those bodies are dropped; every answer is unchanged (a dropped body was already
         'not cached' to every reader), and a body held after the close (served whatever its age) stays."""
-        since = shared.session.quiet_since(datetime.now(IST))
+        since = shared.session.options_quiet_since(datetime.now(IST))   # T-3263: the option reads' own rule
         for symbol in [s for s in self._optquote_wall if self._held_quote(s, REST_SERVE_STALE_MAX, since) is None]:
             self._cache.pop(f"optquote:{symbol}", None)
             self._optquote_wall.pop(symbol, None)

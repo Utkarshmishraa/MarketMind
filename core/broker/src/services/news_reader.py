@@ -21,7 +21,7 @@ from concurrent.futures import TimeoutError as FutureTimeout
 from typing import Any
 
 import ai_state   # T-1812: the one 'AI is off' answer (core/ai_state.py)
-from src.core.swr import SWRCache, SafeReason
+from src.core.swr import Keeper, SWRCache, SafeReason
 from src.services import ai_gateway, market_feed, market_state_service
 
 SCHEMA = "aiad.news.v1"
@@ -187,10 +187,31 @@ _PAGES = SWRCache("aiad-news", _load_page, fresh_seconds=PAGE_FRESH_SECONDS,
                   stale_seconds=market_state_service.stale_limit(PAGE_STALE_SECONDS))
 
 
+# T-3210 / T-3292 (perf probe 7-11 Nov: the News page read 0.5-1.1 s in session, 21-70 ms off-market): inside the watched
+# hours a page older than PAGE_STALE_SECONDS made its reader wait for AIAD, and the News page's first read is two AIAD
+# pages one after the other (T-3268: limit 120 = 2 x MAX_PAGE). Readers come back after longer than that in session (the
+# two-hourly probe, the owner's News view now and then), so nearly every such read waited. Now a keeper re-reads, inside
+# the watched hours only, every page read in the last PAGE_KEEP_READ_WITHIN_SECONDS once it is PAGE_KEEP_SECONDS old,
+# ahead of the reads: what AIAD's news run changed (a run every 900 s, ai/src/aiad/news/job.py) reaches the kept page
+# within PAGE_KEEP_SECONDS and no reader waits for it. A long window (over DEFAULT_WINDOW_HOURS: a 30-day group costs AIAD
+# about 3 s) is not kept warm. Each page keeps AIAD's own freshness label (asOf = AIAD's fetch time).
+PAGE_KEEP_SECONDS = 300.0
+PAGE_KEEP_READ_WITHIN_SECONDS = 14400.0   # four hours: covers the two-hourly probe and an owner's occasional News view
+KEEPER_TICK_SECONDS = 60.0
+DEFAULT_WINDOW_HOURS = 72
+# the keeper (src.core.swr.Keeper, shared with the Session checks): inside the watched hours of a trading day
+# (market_state_service.watched: the one schedule rule, as the stale window above); a long window is not kept warm
+KEEPER = Keeper("news-pages", _PAGES, PAGE_KEEP_SECONDS, PAGE_KEEP_READ_WITHIN_SECONDS, KEEPER_TICK_SECONDS,
+                active=lambda: market_state_service.watched(market_state_service.ist_now()),
+                wanted=lambda key: int(dict(key).get("window_hours") or DEFAULT_WINDOW_HOURS) <= DEFAULT_WINDOW_HOURS)
+
+
 def _page(params: dict) -> tuple[dict | None, str]:
     """AIAD's page for ``params`` (a copy the caller may extend), or (None, why it could not be used)."""
+    key = tuple(sorted(params.items()))
+    KEEPER.note(key)
     try:
-        page = _PAGES.get(tuple(sorted(params.items()))).value
+        page = _PAGES.get(key).value
     except _NoPage as exc:
         return None, str(exc)
     return {**page, "items": list(page["items"])}, ""

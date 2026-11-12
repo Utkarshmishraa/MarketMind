@@ -27,6 +27,7 @@ from collections import deque
 from datetime import datetime, timezone
 
 import option_charges
+from shared.contracts.kite_session import PRIMARY_ACCOUNT
 
 BASIS = "FILLS_FIFO_V1"
 CARRY_FROM_KITE_PNL = "DERIVED_FROM_KITE_PNL"
@@ -36,8 +37,12 @@ RETIRED_CARRY_BASES = ("DERIVED_FROM_KITE_REALISED",)
 
 
 def contract_key(row: dict) -> str:
+    """The contract a fill or row trades; T-3313: a further Kite account's fill (``account_id`` set by its read) is
+    prefixed with its id, exactly as trades.personal_config.position_key, so its fills build its own legs only."""
     symbol = row.get("symbol") or row.get("tradingsymbol")
-    return f"{row.get('exchange')}|{symbol}|{row.get('product')}"
+    key = f"{row.get('exchange')}|{symbol}|{row.get('product')}"
+    account = row.get("account_id")
+    return key if not account or account == PRIMARY_ACCOUNT else f"{account}|{key}"
 
 
 def _num(value) -> float | None:

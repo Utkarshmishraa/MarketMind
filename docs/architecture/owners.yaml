@@ -82,14 +82,12 @@ reasons:   # shared reason texts (YAML anchors), so one wording is used everywhe
   RL: &RL "ideas imports research code (backtest) in-process: backtest / paper gates and summaries read its ledgers and helpers"
   BS: &BS "ideas imports jobs in-process to read batch state / the session engine it shares"
   ME: &ME "ideas imports market_events in-process to read the ban list / event store"
-  ID: &ID "ideas imports market_data in-process instead of calling the market-data HTTP API"
   SL: &SL "ideas imports strategy_lab in-process for the user-strategy sandbox router (in progress 22 Oct)"
   JO: &JO "research / batch code imports the decision code (orchestrator) in-process to replay the same rules offline"
   JI: &JI "research tools import the Insight Kite client / stores in-process to download or read history"
   JS: &JS "jobs import collector in-process to replay or reconcile the engine's bars and rules offline"
   LS: &LS "collector imports the decision / research reference for the user-rule parity check"
   LR: &LR "collector imports strategy_lab in-process for the research view"
-  TS: &TS "trades console_compare imports the server's wealth_db in-process"
   OP: &OP "host-side ops script imports a service package in-process"
 
 domains:
@@ -115,7 +113,7 @@ domains:
       - {fact: kite, allowed: [core/collector/collector.py]}
       - fact: sqlite_store
         exceptions:
-          - {path: core/ideas/strategy_register.py, store: engine.sqlite3, reason: "strategy register reads the engine's signal store (in progress 22 Oct)", ticket: T-2994}
+          - {path: core/ideas/strategy_register.py, store: engine.sqlite3, reason: "strategy register counts the signal engine's research ledger read-only (PRAGMA query_only, never creates the file; an unreadable ledger is UNAVAILABLE); stays until the collector serves those counts over HTTP, a collector change that only its own off-market deploy may make (T-2123)", ticket: T-3023}
 
   - id: kite_market_rest
     domain: "Kite market REST (quote, instruments, history)"
@@ -339,6 +337,7 @@ domains:
           - {path: core/broker/src/controllers/ticker_controller.py, reason: "SSE stream loop per connected client", ticket: T-1162}
           - {path: core/broker/src/services/ticker_intelligence_service.py, reason: "reviewed T-1252, stays: the ticker scanner refreshes the server's in-memory scan state (every TICKER_SCAN_INTERVAL_SECONDS in session, once after the close) that its SSE stream and routes serve; a batches.yaml subprocess cannot feed that stream", ticket: T-1252}
           - {path: core/collector/service.py, reason: *WORKER, ticket: T-1162}
+          - {path: core/collector/loop_lag.py, reason: "the collector's event-loop lag probe: it sleeps and measures how late it woke, inside the collector process (a batches.yaml job is a subprocess and cannot see that loop)", ticket: T-2992}
           - {path: core/trades/api.py, reason: *WORKER, ticket: T-1162}
           - {path: core/trades/live_ticks.py, reason: *WORKER, ticket: T-1162}
           - {path: core/trades/order_history.py, reason: *WORKER, ticket: T-1162}
@@ -457,6 +456,8 @@ import_boundaries:   # (importing file, imported service package) pairs allowed 
     - {path: core/jobs/loop.py, imports: ideas, reason: *JO, ticket: T-2994}
     - {path: core/jobs/store_move.py, imports: ideas, reason: "the one-time copy finds the paper ledger's OLD place by the side-store naming rule (ideas.side_stores.side_path) instead of a copy of it", ticket: T-1640}
     - {path: core/data_quality/reconcile_day.py, imports: collector, reason: *JS, ticket: T-2994}
+    - {path: core/backtest/tools/raw_retention.py, imports: collector, reason: "the after-close job applies the raw capture retention policy where it lives (collector.raw_retention: the keep-forever set, the reduced copy and its checks); no second copy of the rule", ticket: T-3302}
+    - {path: core/backtest/tools/kite_archive.py, imports: collector, reason: "the archive adds a raw day's reduced copy and retires its D: originals with the retention module's own names and reader (collector.raw_retention)", ticket: T-3302}
     - {path: core/ideas/backtest_freshness.py, imports: jobs, reason: *BS, ticket: T-3004}
     - {path: core/ideas/backtest_freshness.py, imports: backtest, reason: *RL, ticket: T-3004}
     - {path: core/ideas/backtest_summary.py, imports: backtest, reason: *RL, ticket: T-3004}
@@ -466,13 +467,11 @@ import_boundaries:   # (importing file, imported service package) pairs allowed 
     - {path: core/ideas/batch_health.py, imports: market_events, reason: *ME, ticket: T-2994}
     - {path: core/ideas/ideas/backtest_gate.py, imports: backtest, reason: *RL, ticket: T-3004}
     - {path: core/ideas/ideas/router/links.py, imports: backtest, reason: *RL, ticket: T-3004}   # owner 9 Nov 2026: back with "Track with this plan"
-    - {path: core/ideas/ideas/ban_gate.py, imports: jobs, reason: *BS, ticket: T-3004}
     - {path: core/ideas/ideas/event_check.py, imports: market_events, reason: *ME, ticket: T-2994}
     - {path: core/ideas/ideas/my_strategies.py, imports: backtest, reason: "the owner's named setups run live on the research evaluator itself (backtest.alert_filter), so each runs as it was tested: one cross rule, one Supertrend floor (owner decision 6 Nov 2026)", ticket: T-3144}
     - {path: core/ideas/ideas/picks.py, imports: backtest, reason: *RL, ticket: T-3004}
     - {path: core/ideas/ideas/router/card_annotation.py, imports: backtest, reason: *RL, ticket: T-3004}
     - {path: core/ideas/ideas/stock_profile.py, imports: backtest, reason: *RL, ticket: T-3004}
-    - {path: core/ideas/market_context.py, imports: market_data, reason: *ID, ticket: T-3004}
     - {path: core/ideas/family_ladder.py, imports: backtest, reason: "the family ladder reads certifications and appends demotions in the gate cache by its one owner (backtest.core.gate_store), as backtest_gate.py does", ticket: T-1589}
     - {path: core/ideas/paper_ledger.py, imports: jobs, reason: *BS, ticket: T-3004}
     - {path: core/ideas/paper_scores.py, imports: backtest, reason: *RL, ticket: T-3004}
@@ -524,6 +523,7 @@ import_boundaries:   # (importing file, imported service package) pairs allowed 
     - {path: core/backtest/tools/fetch_signal_contracts.py, imports: ideas, reason: "after-close job reads the session's engine signals and ideas through the owner's own readers (ideas.signal_router.session_signal_contracts, IdeaStore.ideas), SELECT only, never a copy of their schema", ticket: T-3252}
     - {path: core/backtest/tools/fetch_watch_band.py, imports: ideas, reason: "after-close job reads what the options lane watched with its owners' readers (the evening list, option_lane_log, my_strategies, options.session_eligible: the lane's own contract chooser), SELECT only, so the stored band is what the lane could pick", ticket: T-3291}
     - {path: core/backtest/sandbox/lane_outcome.py, imports: ideas, reason: "Test a day: each replayed lane alert is walked on its contract's bars with the owner's lifecycle plan exit and params (ideas.ideas.lifecycle, ideas.ideas.params)", ticket: T-3291}
+    - {path: core/backtest/sandbox/regime_live_check.py, imports: ideas, reason: "the after-close regime check reads the lane's logged decisions with the store's owner (ideas.ideas.store.IdeaStore, read-only) and words a replayed label with the lane's own vocabulary (option_lane.qualify.REGIME_WORDS), never a copy", ticket: T-3294}
     - {path: core/backtest/sandbox/lane_matrix.py, imports: ideas, reason: "Test a day: the qualification matrix reads the stored evening lists with their owner's reader (tomorrow_watchlist_read, paper_ledger) and the lane params / store for the evening part (ideas.ideas.params, IdeaStore on a copy); research only, never the live store", ticket: T-3291}
     - {path: core/backtest/sandbox/lane_evening.py, imports: ideas, reason: "Test a day: the evening-list analysis rebuilds the ranking with its owner's own ranker (ideas.tomorrow_watchlist.rank, universe, settings), never a copy of it; research only", ticket: T-3291}
     - {path: core/ideas/ideas/option_lane/qualify.py, imports: backtest, reason: "the lane's qualification reads the same evaluator the My strategies run live on (backtest.alert_filter candles and average line) and the research oscillators (DMI, Fisher), so a setup is judged as it was tested", ticket: T-3291}
@@ -541,7 +541,6 @@ import_boundaries:   # (importing file, imported service package) pairs allowed 
     - {path: core/collector/research.py, imports: strategy_lab, reason: *LR, ticket: T-2994}
     - {path: core/strategy_lab/replay.py, imports: collector, reason: *JS, ticket: T-2994}
     - {path: core/strategy_lab/user_replay.py, imports: collector, reason: *JS, ticket: T-2994}
-    - {path: core/trades/console_compare.py, imports: src, reason: *TS, ticket: T-3005}
     - {path: scripts/settings_overview.py, imports: ideas, reason: *OP, ticket: T-2994}
     - {path: scripts/t1023_calibration_study.py, imports: ideas, reason: *OP, ticket: T-2994}
 
@@ -588,6 +587,7 @@ store_mounts:
     insight-session: broker        # the Kite session file (kite_auth_service STAYS with the server, owner 23 Oct)
     board-docs: broker             # T-2358: the checkout's docs folder, read-only: the live board for the Development page
     deploy-log: broker             # T-2589: the host's local-data/deploy-smoke, read-only: releases on the Development page
+    research-registry: jobs        # MVP 028: the host's local-data/research/registry (research writes it), read-only in ideas
     server-candles/config: broker
     server-candles/tickers: broker
     orchestrator-state/morning-check: ops   # written by the host morning check

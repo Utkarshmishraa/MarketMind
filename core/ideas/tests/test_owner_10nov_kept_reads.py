@@ -51,8 +51,7 @@ def test_a_burst_of_new_card_hints_rebuilds_each_kept_list_behind_the_reads_coal
     assert len(built) <= 4                      # one pass, at most one more for the hints that came during it
 
 
-def test_the_history_view_does_not_rebuild_on_a_position_change():
-    assert "position_changed" not in inbox_change_types("history")
+def test_the_events_view_does_not_rebuild_on_a_position_change():
     assert "position_changed" not in inbox_change_types("events")
     assert inbox_change_types(None) == INBOX_CHANGE_TYPES
 

@@ -98,17 +98,99 @@ def same_day_exit_due(session: date, expiry: date) -> bool:
 def choose_contract(contracts: list[Contract], spot: float, side: str, session: date, params: dict) -> Contract | None:
     """Nearest expiry with at least ``options.min_sessions_to_expiry`` NSE trading sessions left (T-1610: was
     ``min_days_to_expiry`` 7 calendar days, which skipped the current month for the whole roll week); first
-    out-of-the-money strike on the idea's side. A missing key fails (no code default)."""
-    eligible = session_eligible(contracts, side, session, int(params["options"]["min_sessions_to_expiry"]))
-    if not eligible:
-        return None
-    expiry = min(c.expiry for c in eligible)
-    chain = [c for c in eligible if c.expiry == expiry]
+    out-of-the-money strike on the idea's side. A missing key fails (no code default). = choose_contract_detailed with
+    the baseline rule (one chooser)."""
+    return choose_contract_detailed(contracts, spot, side, session, params)[0]
+
+
+BASELINE_CONTRACT_RULE = {"expiry": "nearest", "strike": "first_otm"}   # the lane's live rule (MM-MVP-016 baseline)
+EXPIRY_RULES = ("nearest", "next")
+STRIKE_RULES = ("first_otm", "atm", "otm", "itm", "delta")
+ALTERNATIVES_SHOWN = 3   # rejected strikes recorded on each side of the chosen one (a record size, not a trading value)
+
+
+def _strike_order(chain: list[Contract], spot: float, side: str) -> tuple[list[Contract], list[Contract]]:
+    """(out-of-the-money strikes nearest first, in-the-money strikes nearest first) of one expiry's ``side``."""
     if side == "PE":
-        below = [c for c in chain if c.strike < spot]
-        return max(below, key=lambda c: c.strike) if below else None
-    above = [c for c in chain if c.strike > spot]
-    return min(above, key=lambda c: c.strike) if above else None
+        otm = sorted((c for c in chain if c.strike < spot), key=lambda c: -c.strike)
+        itm = sorted((c for c in chain if c.strike >= spot), key=lambda c: c.strike)
+    else:
+        otm = sorted((c for c in chain if c.strike > spot), key=lambda c: c.strike)
+        itm = sorted((c for c in chain if c.strike <= spot), key=lambda c: -c.strike)
+    return otm, itm
+
+
+def choose_contract_detailed(contracts: list[Contract], spot: float, side: str, session: date, params: dict,
+                             rule: dict | None = None, implied_vol: float | None = None,
+                             at: datetime | None = None) -> tuple[Contract | None, dict]:
+    """MM-MVP-016 (owner 11 Nov 2026): the contract a rule picks and the record of the choice (the chosen contract and
+    the rejected alternatives, each with why). ``rule`` (None = BASELINE_CONTRACT_RULE, the live lane's: nearest
+    eligible expiry, first out-of-the-money strike):
+
+    * ``expiry``: ``nearest`` or ``next`` eligible expiry (at least ``min_sessions_to_expiry`` NSE sessions left; the
+      rule's own value, else ``options.min_sessions_to_expiry``);
+    * ``strike``: ``first_otm`` (baseline), ``atm`` (the strike nearest the spot), ``otm`` / ``itm`` (``steps`` strikes
+      away from the money, 1 = the first), or ``delta`` (RESEARCH option: the strike whose Black-Scholes delta at
+      ``implied_vol`` is nearest ``target_delta``; without an implied volatility and a time no contract is chosen and
+      the record says why).
+    Pure: nothing read but the arguments."""
+    rule = dict(BASELINE_CONTRACT_RULE if rule is None else rule)
+    minimum = int(rule.get("min_sessions_to_expiry", params["options"]["min_sessions_to_expiry"]))
+    record: dict = {"rule": rule, "spot": spot, "side": side, "min_sessions_to_expiry": minimum, "chosen": None,
+                    "rejected": [], "why": None}
+    eligible = session_eligible(contracts, side, session, minimum)
+    gone = sorted({c.expiry for c in contracts if c.option_type == side and c.expiry < session})
+    record["rejected"] += [{"expiry": e.isoformat(), "why": "expired"} for e in gone[-ALTERNATIVES_SHOWN:]]
+    near = sorted({c.expiry for c in contracts if c.option_type == side and c.expiry >= session} - {c.expiry for c in eligible})
+    record["rejected"] += [{"expiry": e.isoformat(), "why": f"fewer than {minimum} NSE sessions to expiry"} for e in near]
+    expiries = sorted({c.expiry for c in eligible})
+    pick = 1 if rule.get("expiry") == "next" else 0
+    if len(expiries) <= pick:
+        record["why"] = "no listed expiry with enough sessions left" if not expiries else "no next expiry listed"
+        return None, record
+    expiry = expiries[pick]
+    record["rejected"] += [{"expiry": e.isoformat(), "why": f"rule picks the {rule.get('expiry', 'nearest')} expiry"}
+                           for e in expiries if e != expiry][:ALTERNATIVES_SHOWN]
+    chain = [c for c in eligible if c.expiry == expiry]
+    otm, itm = _strike_order(chain, spot, side)
+    mode = rule.get("strike", "first_otm")
+    steps = max(1, int(rule.get("steps", 1)))
+    chosen: Contract | None = None
+    if mode == "first_otm":
+        chosen = otm[0] if otm else None
+    elif mode == "otm":
+        chosen = otm[steps - 1] if len(otm) >= steps else None
+    elif mode == "itm":
+        chosen = itm[steps - 1] if len(itm) >= steps else None
+    elif mode == "atm":
+        chosen = min(chain, key=lambda c: (abs(c.strike - spot), c.strike)) if chain else None
+    elif mode == "delta":
+        if implied_vol is None or implied_vol <= 0 or at is None:
+            record["why"] = "delta strike choice is a research option: it needs an implied volatility and a time"
+            return None, record
+        years = (shared.session.option_expiry_at(expiry) - at).total_seconds() / (365 * 86400)
+        if years <= 0:
+            record["why"] = "the expiry has passed"
+            return None, record
+        rate = params["options"]["risk_free_rate"]
+        target = abs(float(rule["target_delta"]))
+        chosen = min(chain, key=lambda c: (abs(abs(bs_delta(spot, c.strike, years, implied_vol, rate, side)) - target),
+                                           c.strike)) if chain else None
+    if chosen is None:
+        record["why"] = f"no {mode.replace('_', ' ')} strike listed for {expiry.isoformat()}"
+        return None, record
+    record["chosen"] = {"tradingsymbol": chosen.tradingsymbol, "expiry": chosen.expiry.isoformat(),
+                        "strike": chosen.strike, "option_type": chosen.option_type}
+    ladder = sorted(chain, key=lambda c: c.strike)
+    at_index = ladder.index(chosen)
+    for c in ladder[max(0, at_index - ALTERNATIVES_SHOWN):at_index + ALTERNATIVES_SHOWN + 1]:
+        if c is chosen:
+            continue
+        money = "out of the money" if c in otm else "in the money"
+        record["rejected"].append({"tradingsymbol": c.tradingsymbol, "strike": c.strike,
+                                   "why": f"{money}; the rule picks {mode.replace('_', ' ')}"
+                                          + (f" {steps}" if mode in ("otm", "itm") else "")})
+    return chosen, record
 
 
 @dataclass(frozen=True)

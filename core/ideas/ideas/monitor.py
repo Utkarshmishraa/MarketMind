@@ -1278,7 +1278,9 @@ def _stamp_idea_alerts(store, alerts: list[dict], lanes: dict[str, list[dict]], 
         _log.warning("live_ideas_unreadable", exc_info=True)   # the exposure line is left out, never a wrong count
         live = []
     try:
-        desk_action.stamp_idea_flow(alerts, lanes, direction_arbiter.exposure_of(live, active), flow)
+        from ideas.ideas import priority_list   # owner 12 Nov 2026: the night's paper priority list
+        desk_action.stamp_idea_flow(alerts, lanes, direction_arbiter.exposure_of(live, active), flow,
+                                    priority_list.current(now.astimezone(IST).date().isoformat()))
     except Exception:  # noqa: BLE001 - T-3114: no rank, no exposure line; every alert stays in the feed
         _log.warning("idea_alert_flow_failed", exc_info=True)
 
@@ -1831,6 +1833,8 @@ def _monitor_read(store, cfg: dict, now: datetime, rows, body: dict | None, pers
             events = position.get("events") or []
             active.append({
                 "key": position["id"], "position_id": position["id"],
+                # T-3313: the Kite account the Tracker named (only when more than one is registered)
+                **({"account": position["account"]} if isinstance(position.get("account"), dict) else {}),
                 "source": "MIA_IDEA" if link else "PERSONAL",
                 "source_label": ("Idea · adopted after entry" if link and any(
                     event.get("to") == "ENTERED" and "adopted after entry" in str(event.get("note") or "").lower()

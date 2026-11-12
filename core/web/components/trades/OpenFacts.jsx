@@ -1,0 +1,140 @@
+'use client';
+// Owner 11 Nov 2026 ("Trades used to show more information"), owner 12 Nov 2026 ("I want that box back; so much text on
+// open position, make it look more informative"): the open trade file's figures, drawn from the open row's `file` block
+// (core/trades/view_file.py: every figure is the trades service's). The Targets & stop card is the old price ladder
+// (price-ladder.js) with the profit steps on its rungs; the money at the stop is a tile with a trade R bar; the plan,
+// the time facts and the broker GTT are chips; the events and how the money is counted sit folded at the bottom. Every
+// long sentence is behind its ?. Presentation only: nothing here places or changes an order.
+import carry from '@/lib/carry-words';
+import {eventName} from '@/lib/personal-trades';
+import {istClock} from '@/lib/ist-format';
+import {sentenceMoney, signedNumber} from '@/lib/ui-core/money.js';
+import Help from './Help';
+import {priceLadder, rGauge} from './price-ladder';
+import {DASH, price, whenText} from './trades-words';
+import styles from './Trades.module.css';
+
+const isNum = v => typeof v === 'number' && Number.isFinite(v);
+// the time facts send the MIS square-off as "HH:MM" (shared/contracts/option_facts.py) and the plan exit as an IST ISO time
+const clockOf = v => (/^\d{2}:\d{2}$/.test(String(v || '')) ? String(v) : istClock(v));
+// whole rupees, signed, in the narrow ladder (the paise are in the tiles)
+const whole = v => (isNum(v) ? sentenceMoney(v, {sign: true}) : '');
+const moneyTone = v => (!isNum(v) || Math.round(v) === 0 ? undefined : v > 0 ? 'up' : 'down');
+
+function rungTitle(r, now) {
+  if (r.missing) return `${r.label}: ${r.note}`;
+  if (r.reachedAt) return `${r.label}: reached ${whenText(r.reachedAt, now)}`;
+  if (r.moved) return `${r.label}: moved${isNum(r.moved.from) ? ` from ${price(r.moved.from)}` : ''} at ${whenText(r.moved.at, now)}${r.moved.who ? ` (${r.moved.who})` : ''}`;
+  return r.kind === 'target' ? `${r.label}: still to come` : r.label;
+}
+
+/** The old Targets & stop card: the price ladder, highest first, and your stop moves under it. */
+export function TargetsCard({row, now}) {
+  const lad = priceLadder(row);
+  const moves = Array.isArray(row.file?.stop_moves) ? row.file.stop_moves : [];
+  const net = lad.rungs.some(r => r.netPerLot != null);
+  return <section className={styles.fileCard} data-testid="file-targets">
+    <h4 className={styles.subHead}>Targets &amp; stop</h4>
+    <div className={styles.ladder} role="table" aria-label="Price ladder, highest first" data-testid="price-ladder"
+      data-under={lad.underlying ? 'true' : undefined} data-net={net ? 'true' : undefined}>
+      <div className={styles.ladderHead} role="row">
+        <span role="columnheader">Level</span><span role="columnheader" title="Price per unit">Price</span>
+        {lad.underlying ? <span role="columnheader" title={`${lad.underlying} level at which the price reaches this level${lad.underlyingLabel ? ` (${lad.underlyingLabel})` : ''}`}
+          data-testid="ladder-under-head">{lad.underlying} at</span> : null}
+        <span role="columnheader" title="The whole position, from your entry, before charges">Position</span>
+        <span role="columnheader" title="One lot, from your entry, before charges">Per lot</span>
+        {net ? <span role="columnheader" title="One lot, after the round-trip charges (the profit steps)">Net / lot</span> : null}
+      </div>
+      {lad.rungs.map(r => <div key={r.key} role="row" className={styles.ladderRow} data-kind={r.kind} data-missing={r.missing ? 'true' : undefined}
+        data-reached={r.reachedAt ? 'true' : undefined} data-testid={`ladder-${r.key}`} title={rungTitle(r, now)}>
+        <span className={styles.rLabel} role="cell"><span className={styles.rung} aria-hidden="true" />{r.label}
+          {r.reachedAt ? <small className={styles.reached} data-testid={`ladder-${r.key}-hit`}> ✓ {whenText(r.reachedAt, now)}</small> : null}</span>
+        <span className={styles.num} role="cell">{r.missing ? DASH : price(r.price)}</span>
+        {lad.underlying ? <span className={styles.num} role="cell" data-testid={`ladder-${r.key}-under`}>{isNum(r.underlyingAt) ? r.underlyingAt.toFixed(1) : ''}</span> : null}
+        <span className={styles.num} role="cell" data-tone={moneyTone(r.rupees)}>{whole(r.rupees)}</span>
+        <span className={styles.num} role="cell" data-tone={moneyTone(r.perLot)} data-testid={`ladder-${r.key}-lot`}>{whole(r.perLot)}</span>
+        {net ? <span className={styles.num} role="cell" data-tone={moneyTone(r.netPerLot)} data-testid={`ladder-${r.key}-net`}>{whole(r.netPerLot)}</span> : null}
+      </div>)}
+    </div>
+    {moves.length ? <ul className={styles.moves} aria-label="Stop moves">{moves.map((m, i) => <li key={`${m.at}-${i}`} data-testid="stop-move">
+      Stop {isNum(m.from) ? `${price(m.from)} → ` : ''}<b className={styles.num}>{price(m.to)}</b> · {whenText(m.at, now)}{m.who ? ` · ${m.who}` : ''}</li>)}</ul> : null}
+  </section>;
+}
+
+const RISK_TONES = {at_risk: 'down', keeps: 'up'};
+
+/** At the stop: the rupees at the stop in force (toned) and trade R now as a bar; the sentence is behind the ?. */
+export function StopTile({row}) {
+  const r = row.risk;
+  if (!r) return null;
+  const g = rGauge(r.r_now);
+  const value = isNum(r.value) ? sentenceMoney(-r.value, {sign: true}) : r.text;
+  return <div className={styles.tile} data-testid="file-risk" data-state={r.state}>
+    <span className={styles.tileLabel}>At the stop<Help text={[r.text, r.help].filter(Boolean).join(' · ')} /></span>
+    <b className={`${styles.num} ${styles.tileValue}`} data-tone={RISK_TONES[r.state] || 'act'} data-testid="risk-value">{value}</b>
+    {g ? <span className={styles.gauge} role="meter" aria-valuemin={-1} aria-valuemax={3} aria-valuenow={g.value} aria-label="Trade R now"
+      data-testid="r-gauge" title="1 trade R = the loss down to the stop at entry">
+      <span className={styles.gaugeBar}><span className={styles.gaugeFill} data-tone={g.tone} style={{width: `${g.fill}%`}} />
+        <span className={styles.gaugeZero} style={{left: `${g.zero}%`}} /></span>
+      <small className={styles.num}>{signedNumber(g.value, 2, ' R')} now</small></span>
+      : <small className={styles.dim}>Trade R not known</small>}
+  </div>;
+}
+
+/** The plan, time facts and broker GTT as chips (each long note behind its ?). */
+export function planChips(row) {
+  const t = row.file?.time || {};
+  const gtt = row.file?.gtt;
+  const rec = row.file?.reconciliation;
+  const words = carry.carryWords(t);
+  const out = [];
+  if (t.expires_today) out.push({key: 'expiry', text: 'Expires today', tone: 'act', help: t.expiry_note ? String(t.expiry_note).replace(/^EXPIRES TODAY:\s*/, '') : null});
+  if (t.mis_applies && t.mis_square_off_at) out.push({key: 'mis', text: `MIS ${clockOf(t.mis_square_off_at)}`, tone: 'act',
+    help: [`MIS square-off ${clockOf(t.mis_square_off_at)}`, t.auto_square_off_charge, t.mis_note].filter(Boolean).join(' · ')});
+  if (isNum(t.minutes_to_plan_exit)) {
+    const m = Math.max(0, Math.round(t.minutes_to_plan_exit));
+    out.push({key: 'plan-exit', text: `Plan exit in ${m} min`, tone: m <= 15 ? 'act' : 'info', help: t.plan_exit_at ? `Your plan exit at ${clockOf(t.plan_exit_at)}` : null});
+  }
+  out.push(gtt ? {key: 'gtt', text: `GTT ${String(gtt.status || 'set').toLowerCase()}`, tone: 'ok',
+    help: `Broker GTT: ${gtt.status || 'set'}${Array.isArray(gtt.triggers) && gtt.triggers.length ? ` · triggers ${gtt.triggers.map(price).join(', ')}` : ''}`}
+    : {key: 'gtt', text: 'No GTT', tone: 'info', help: 'No broker GTT is set for this position.'});
+  if (words) {
+    out.push({key: 'carry-expiry', text: words.expiry, tone: 'info', help: null});
+    out.push({key: 'carry-cost', text: 'Holding cost', tone: 'info', help: [words.cost, words.costTitle].filter(Boolean).join(' · ')});
+    if (words.gap) out.push({key: 'carry-gap', text: 'Gap risk', tone: 'act', help: words.gap});
+  }
+  if (rec) out.push({key: 'reconciled', text: `${rec.from_product} → ${rec.to_product}`, tone: 'info', help: `Product reconciled: ${rec.from_product} → ${rec.to_product}`});
+  if (row.file?.partial) out.push({key: 'partial', text: 'Partly sold', tone: 'info', help: `Partly sold: ${row.file.partial}`});
+  return out;
+}
+
+export function PlanChips({row}) {
+  const chips = planChips(row);
+  return <ul className={styles.chips} aria-label="Plan and GTT" data-testid="file-plan">{chips.map(c => <li key={c.key} data-chip={c.key}>
+    <span className="ui-chip" data-tone={c.tone}>{c.text}</span><Help text={c.help} /></li>)}</ul>;
+}
+
+/** Events and how the money is counted, folded at the bottom of the file. */
+export function MoreDetails({row, now}) {
+  const events = row.file?.events || [];
+  return <details className={styles.listBlock} data-testid="file-more">
+    <summary>Events and how the money is counted</summary>
+    <section data-testid="file-events">
+      <h4 className={styles.subHead}>Events</h4>
+      {row.file?.state_line ? <p className="ui-state" data-testid="state-line">{row.file.state_line}</p> : null}
+      {events.length ? <ul className={styles.list}>{[...events].reverse().map((e, i) => <li key={`${e.type}-${e.at}-${i}`}>
+        <span className={styles.num}>{whenText(e.at, now)}</span> {e.summary || eventName(e.type)}{isNum(e.price) ? ` at ${price(e.price)}` : ''}</li>)}</ul>
+        : <p className="ui-state">No event recorded yet.</p>}
+    </section>
+    <section data-testid="file-basis">
+      <h4 className={styles.subHead}>How the money is counted</h4>
+      <ul className={styles.list}>
+        <li>P&amp;L: your own Kite fills, first in first out</li>
+        <li>Charges: estimated from the charge rate table</li>
+        {row.booked ? <li data-testid="booked">{row.booked} (not in the open figure)</li> : null}
+        {row.estimate ? <li data-testid="estimate">{row.estimate}</li> : null}
+        <li>MarketMind never places, modifies or cancels an order</li>
+      </ul>
+    </section>
+  </details>;
+}

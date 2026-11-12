@@ -91,7 +91,7 @@ def test_the_four_plain_answers_come_back_from_either_form():
 def test_the_route_builds_on_demand_keeps_it_and_says_when_an_idea_left():
     calls = {"detail": 0}
 
-    async def latest(_key):
+    async def latest(_key, wait=True):
         return monitor_result(), {"version": "m1"}
 
     async def detail(event_id):
@@ -115,6 +115,32 @@ def test_the_route_builds_on_demand_keeps_it_and_says_when_an_idea_left():
     body = json.loads(first)
     assert body["idea"]["size"]["sizing"] == {"loss_per_lot_all_in": 1500.0}
     assert any("Risk 1 lot" in n["text"] for n in _card(body, "decision")["notes"])
+
+
+def test_t2938_the_case_read_names_its_steps():
+    """T-2938 (case-file read p95 741-798 ms in browser reads, ~90 ms p50): the read names where it waited (monitor
+    build, case-file record, watch inputs, cards or kept) so the next slow click names its step. Pinned step clock."""
+    from shared.observability.step_timing import StepTimer
+
+    async def latest(_key, wait=True):
+        return monitor_result(), {"version": "m1"}
+
+    async def detail(event_id):
+        return dict(idea_detail.find(monitor_result(), event_id)[0])
+
+    async def watch():
+        return {"levels": LEVELS}
+    tick = iter(range(100))
+
+    async def run():
+        view = desk_view_router.DeskView(latest, None, watch=watch, detail=detail)
+        built, kept = StepTimer(clock=lambda: next(tick)), StepTimer(clock=lambda: next(tick))
+        await view.idea("O1", built)
+        await view.idea("O1", kept)
+        return built.steps, kept.steps
+    built, kept = asyncio.run(run())
+    assert list(built) == ["monitor", "detail", "watch", "cards"]
+    assert list(kept) == ["monitor", "detail", "watch", "kept"]
 
 
 def test_the_app_serves_the_case_read_and_the_ai_note(tmp_path):

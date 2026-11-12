@@ -395,8 +395,10 @@ def create_app(
     app.include_router(build_desk_view_router(ideas_router.monitor_snapshot, getattr(idea_store, "change_bus", None),
                                               indices=lambda: getattr(market, "last_indices", None),
                                               watch=lambda: watch_inputs(watch_live.get("read"), idea_store,
-                                                                         datetime.now(timezone.utc)),
+                                                                         datetime.now(timezone.utc),
+                                                                         ideas_service.next_up.view),
                                               detail=lambda event_id: desk_detail_reader(ideas_router, event_id)))
+    from ideas.ideas.next_up import build_router as build_next_up_router; app.include_router(build_next_up_router(ideas_service.next_up.view))   # owner 12 Nov 2026: the Charts Next up rows
     from ideas.signal_router import build_router as build_signal_router  # R-084 signal engine gateway
     app.include_router(signal_gateway := build_signal_router(config, ideas_service, idea_store))
     from ideas.desk_day import build_router as build_desk_day_router; app.include_router(build_desk_day_router(idea_store))   # 8 Oct user decisions: new-idea sound policy, ranked shortlist, NSE calendar
@@ -476,7 +478,7 @@ def create_app(
     # the System page's prepared views: each part built when its data changes (worker in lifespan), served from memory
     from ideas.system_view.parts import system_parts
     from ideas.system_view.router import build_router as build_system_view_router
-    app.state.system_views = system_parts(app, operations=operations, ban_store=ban_list_store)
+    app.state.system_views = system_parts(app, operations=operations, ban_store=ban_list_store, idea_store=idea_store)
     app.include_router(build_system_view_router(app.state.system_views))
     from ideas.storage_view import build_router as build_storage_router   # T-1516 System > Storage, read-only
     app.include_router(build_storage_router())
@@ -848,7 +850,7 @@ def create_app(
         and the reason (e.g. "Kite session expired"); dashboards show '--' (same pattern as the scanner proxy's
         engine: UNREACHABLE)."""
         try:
-            return await market.fetch_kite_indices()
+            return await market.served_kite_indices()   # T-3262: a kept answer, re-labelled on every read
         except ProviderError as exc:
             return {
                 "status": "UNAVAILABLE",

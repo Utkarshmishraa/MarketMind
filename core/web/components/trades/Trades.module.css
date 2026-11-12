@@ -6,6 +6,10 @@
 .scope [data-tone='up'] { color: var(--up); }
 .scope [data-tone='down'] { color: var(--down); }
 .scope p[data-tone='act'] { color: var(--act); }
+/* owner 12 Nov 2026: the next action word and the plan line */
+.scope [data-testid='next-action'] b[data-tone='crit'], .scope p[data-tone='crit'] { color: var(--crit); }
+.scope [data-testid='next-action'] b[data-tone='act'] { color: var(--act); }
+.scope [data-testid='next-action'] b[data-tone='ok'], .scope p[data-tone='ok'] { color: var(--ok, var(--up)); }
 .num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 .dim { color: var(--faint); font-size: 13px; margin: 0; }
 .grow { flex: 1 1 auto; }
@@ -77,3 +81,53 @@
 }
 .listBlock { margin: 8px 0 4px; font-size: 12px; }
 .listBlock > summary { cursor: pointer; color: var(--muted); }
+
+/* Owner 12 Nov 2026: the open file as figures. The Targets & stop card is the old price ladder (one grid, rows on a
+   subgrid, the number columns as wide as their widest figure): stop a diamond, entry a square, now filled and
+   highlighted, targets dashed, a reached target ticked. Tiles for the key numbers, chips for the plan and GTT. */
+.fileCard { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px 6px; margin: 6px 0; min-width: 0; }
+.fileCard > .subHead { margin-top: 2px; }
+.ladder { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; column-gap: 8px; min-width: 0; }
+.ladder[data-under='true'], .ladder[data-net='true'] { grid-template-columns: minmax(0, 1fr) auto auto auto auto; }
+.ladder[data-under='true'][data-net='true'] { grid-template-columns: minmax(0, 1fr) auto auto auto auto auto; }
+.ladderHead, .ladderRow { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: center; }
+.ladderHead { font-size: 11px; font-weight: 600; color: var(--faint); padding-bottom: 2px; }
+.ladderHead span:first-child { padding-left: 16px; }
+.ladderHead span:not(:first-child), .ladderRow .num { text-align: right; white-space: nowrap; }
+.ladderRow { font-size: 12.5px; line-height: 18px; min-height: 22px; border-top: 1px dashed var(--line); }
+.ladderRow[data-kind='now'] { font-weight: 700; background: var(--panel2); border-radius: 4px; border-top-style: solid; }
+.ladderRow[data-missing='true'] { color: var(--faint); }
+.rLabel { display: flex; align-items: center; gap: 6px; min-width: 0; overflow-wrap: break-word; }
+.rung { flex: none; width: 10px; height: 10px; border: 2px solid var(--lineStrong); border-radius: 50%; }
+.ladderRow[data-kind='now'] .rung { background: var(--accent); border-color: var(--accent); }
+.ladderRow[data-kind='entry'] .rung { border-radius: 2px; }
+.ladderRow[data-kind='stop'] .rung { border-radius: 0; transform: rotate(45deg); border-color: var(--down); }
+.ladderRow[data-kind='target'] .rung { border-style: dashed; }
+.ladderRow[data-kind='step'] .rung { width: 6px; height: 6px; margin: 0 2px; }
+.ladderRow[data-reached='true'] .rung { background: var(--up); border-color: var(--up); border-style: solid; }
+.ladderRow[data-missing='true'] .rung { border-color: var(--line); }
+.reached { color: var(--up); font-size: 11px; font-weight: 400; white-space: nowrap; }
+.moves { list-style: none; margin: 4px 0 0; padding: 0; font-size: 12px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 2px 12px; }
+
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 6px; margin: 6px 0; }
+.tile { display: grid; align-content: start; gap: 2px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; min-width: 0; }
+.tile[data-big='true'] .tileValue { font-size: 20px; line-height: 24px; }
+.tileLabel { display: flex; align-items: center; justify-content: space-between; gap: 4px; font-size: 11px; font-weight: 600;
+  letter-spacing: .05em; text-transform: uppercase; color: var(--faint); }
+.tileValue { font-size: 16px; line-height: 20px; white-space: nowrap; }
+.tileValue[data-tone='act'] { color: var(--act); }
+.tileSub { font-size: 12px; color: var(--muted); overflow-wrap: break-word; }
+.gauge { display: grid; gap: 2px; }
+.gaugeBar { position: relative; height: 6px; border-radius: 3px; background: var(--panel2); border: 1px solid var(--line); overflow: hidden; }
+.gaugeFill { position: absolute; left: 0; top: 0; bottom: 0; background: var(--muted); }
+.gaugeFill[data-tone='up'] { background: var(--up); }
+.gaugeFill[data-tone='down'] { background: var(--down); }
+.gaugeZero { position: absolute; top: -1px; bottom: -1px; width: 2px; background: var(--text); }
+.gauge small { font-size: 12px; color: var(--muted); }
+
+.chips { list-style: none; margin: 4px 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 6px; }
+.chips li { display: inline-flex; align-items: center; gap: 2px; }
+.signals { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 4px 12px; margin: 6px 0; font-size: 13px; }
+.signals div { min-width: 0; }
+.signals dt { font-size: 11px; color: var(--faint); }
+.signals dd { margin: 0; overflow-wrap: break-word; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }

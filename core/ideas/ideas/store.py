@@ -799,7 +799,11 @@ class IdeaStore:
         reaches a stock idea only while its session is inside the equity sweep's window (15 sessions of a 21-day series)
         and only while today's rules derive the very same id; an idea it no longer derives (16 Oct HAL, KARURVYSYA,
         SGMART: ACTIVE for 15 sessions on a 10-session Flash limit) never got a stop, target or time exit. The walk is
-        the one lifecycle on the stored levels, so an agreeing re-derivation adds the same event ids (history_check)."""
+        the one lifecycle on the stored levels, so an agreeing re-derivation adds the same event ids (history_check).
+        T-3223: and every open option idea opened before it. The old option path's carry follow (T-1887 carry_starts) went
+        with that path (T-3266, 8 Nov), so a carried intraday option idea of the old families (POWERINDIA 30 Oct,
+        ICICIBANK 29 Oct, NATIONALUM 26 Oct) was walked by nobody and stayed ACTIVE past its plan exit; it now ends by
+        the one lifecycle (lifecycle.plan_exit, stop, targets, expiry exit) on its own stored levels."""
         terminal = sorted(IDEA_TERMINAL_STATUS)
         ended = ",".join("?" * len(terminal))
         engine = sorted(paper_trials.ENGINE_PAPER)   # T-3144: and the open My strategy ideas (below), the same way
@@ -818,10 +822,13 @@ class IdeaStore:
                 f"SELECT i.idea_id FROM ideas i WHERE i.mode=? AND i.status NOT IN ({ended}) AND i.idea_id IN"
                 " (SELECT idea_id FROM option_lane_log WHERE idea_id IS NOT NULL) ORDER BY i.idea_id LIMIT ?",
                 (self.mode, *terminal, limit)) if r["idea_id"] not in ids]
-            if before is not None:
+            if before is not None:   # a forward paper trial is followed in its own session only (untracked.py)
+                trials = sorted(paper_trials.FAMILIES)
                 ids += [r["idea_id"] for r in conn.execute(
-                    f"SELECT idea_id FROM ideas WHERE mode=? AND kind='EQUITY' AND opened_session<? AND status NOT IN ({ended})"
-                    " ORDER BY opened_session, idea_id LIMIT ?", (self.mode, before.isoformat(), *terminal, limit))
+                    f"SELECT idea_id FROM ideas WHERE mode=? AND kind IN ('EQUITY','OPTION') AND opened_session<?"
+                    f" AND status NOT IN ({ended}) AND family NOT IN ({','.join('?' * len(trials))})"
+                    " ORDER BY opened_session, idea_id LIMIT ?",
+                    (self.mode, before.isoformat(), *terminal, *trials, limit))
                     if r["idea_id"] not in ids]
         return self.ideas(limit=len(ids), idea_ids=ids, events="full") if ids else []
 

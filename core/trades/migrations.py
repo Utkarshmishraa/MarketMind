@@ -95,4 +95,12 @@ MIGRATIONS = (
         "state TEXT NOT NULL, read TEXT, ai TEXT, reason TEXT, record_line TEXT)",
         "CREATE INDEX IF NOT EXISTS idx_pullback_reads_position ON personal_pullback_reads(position_id, at)",
     )),
+    # T-3311 (owner 12 Nov 2026, a second Kite account): which Kite account each personal leg belongs to
+    # (kite_limits.yaml `accounts`). Every row before it is the one account the machine has always read, so the column
+    # defaults to 'primary' (shared.contracts.kite_session.PRIMARY_ACCOUNT); a second account's legs carry its id
+    # (written by PersonalTracker._save from the leg's position key). A new column with a default, no data rewrite.
+    Migration(11, "the Kite account of each personal leg (T-3311)", sql=(
+        "ALTER TABLE personal_positions ADD COLUMN account_id TEXT NOT NULL DEFAULT 'primary'",
+        "CREATE INDEX IF NOT EXISTS idx_personal_account ON personal_positions(account_id, status)",
+    )),
 )

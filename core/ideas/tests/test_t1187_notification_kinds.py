@@ -80,6 +80,12 @@ def test_every_spec_kind_has_a_producer_and_every_produced_kind_is_mapped(store)
         down = {"id": "trades-SIM", "service": "trades", "kind": "container", "stage": "down", "since": T0.isoformat()}
         ops_facts.report_ops_in(conn, {"schema": ops_facts.SCHEMA, "checked_at": T0.isoformat(), "incidents": [down]}, T0)
         served = {a["kind"] for a in service.read(conn, now=T0) if a["producer"] == ops_facts.WATCHDOG}
+        # T-3190: a capture loss (alerts/ops_facts.report_capture_in), its own kind
+        loss = {"session": "2026-11-06", "verdict": "LOSS", "plain": "SIMULATED Data lost.",
+                "indices": {"absent": [], "lost": {}, "minutes_each": 360},
+                "stocks": {"absent": ["SIMA"], "lost": {}, "minutes_each": 360}}
+        ops_facts.report_capture_in(conn, loss, T0)
+        served |= {a["kind"] for a in service.read(conn, now=T0) if a["kind"] == "CAPTURE_LOSS"}
     produced = _inbox_kinds() | _derived_kinds() | {monitored, entered, overdue, ready} | _liquidity_kinds() | served
     covered = {spec_kind_of(k) for k in produced}
     missing = sorted(set(SPEC_7_6) - covered)

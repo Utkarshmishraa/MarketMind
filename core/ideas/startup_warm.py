@@ -28,14 +28,13 @@ from __future__ import annotations
 # (name, path): the Desk / Dashboard page load's reads, exactly as the pages ask for them (same query, so the same
 # cache key). T-3266: the Desk is one read (desk_view, core/web/components/desk/desk-view-model.js DESK_VIEW_PATH; it
 # builds the monitor once too); the old Desk's own reads (desk/watch, observed signals, session outcomes, picks, list
-# config, alert history, risk budget) are deleted or no longer read on a page load and are not warmed. The rest are
-# read by the Charts Desk list (monitor view=desk, ideas, history), the Dashboard (plan) and the shell (acks);
-# core/ideas/tests/test_t2198_startup_warm.py checks each against the web code that reads it.
+# config, alert history, risk budget) are deleted or no longer read on a page load and are not warmed. T-3275: nor are
+# the /monitor view=desk: no page reads it since the Desk and Charts rebuilds, nor the inbox (T-3175: its view=history,
+# read by no page, is deleted). The rest are read by News (ideas), the Dashboard (plan) and the shell (acks); core/ideas/tests/test_t2198_startup_warm.py checks
+# each exact path against the web code that asks for it.
 DESK_READS: tuple[tuple[str, str], ...] = (
     ("desk_view", "/api/ideas/desk/view"),
-    ("monitor", "/api/ideas/monitor?mode=live&view=desk"),
     ("ideas", "/api/ideas/list?mode=live&limit=400&session=latest&carry=true"),
-    ("history", "/api/ideas/inbox?mode=live&limit=200&view=history"),
     ("plan", "/api/ideas/premarket-plan"),
     ("acks", "/api/ideas/alerts/acks"),
 )

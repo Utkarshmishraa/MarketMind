@@ -30,10 +30,10 @@ LIST_TTL_S = 120.0
 BARS_S = 4.0
 
 
-def previous_levels(store, day: date, roots) -> dict[str, tuple[float, float]]:
+def previous_levels(store, day: date, roots, schedule=None) -> dict[str, tuple[float, float]]:
     """{root: (high, low)} of the session before ``day`` from the stored day candles: the index rows' levels (the lane's
-    triggers and, T-3287, the Desk's Watch band read the same)."""
-    prev = shared.session.previous_session(day)
+    triggers and, T-3287, the Desk's Watch band read the same). ``schedule``: the caller's loaded one (None: load it)."""
+    prev = shared.session.previous_session(day, schedule=schedule)
     keys = {root: INDEX_DAILY_KEYS[root] for root in roots if root in INDEX_DAILY_KEYS}
     stored = store.daily_bars_since(sorted(set(keys.values())), prev)
     out = {}
@@ -107,12 +107,20 @@ class LiveLane:
         tokens, contracts = await svc.catalogue()
         roots = [r for r in INDEX_SPOT_NAMES if r == "NIFTY" or contracts.get(r)]
         targets, _skipped = index_targets({"index_targets": roots})
-        return LaneDeps(params=svc.params(), tokens=tokens, contracts=contracts,
+        # the config files (ideas.yaml, early_exit.yaml, my_strategies.yaml) are read on a worker thread, never on the
+        # event loop; the same files and values as before, read once per close
+        params, mine = await asyncio.to_thread(lambda: (svc.params(), my_strategies.load()))
+        return LaneDeps(params=params, tokens=tokens, contracts=contracts, mine=mine,
                         index_tokens={t.root: t.token for t in targets}, bars=self.bars,
                         quote_reader=liquidity.prefetch_contract_quotes, watchlist=self.watchlist,
                         prev_levels=self.prev_levels, signals=lambda at: self.signals(at, tokens, contracts),
                         clock=svc.clock, monotonic=clk.monotonic, recorder=record.StoreRecorder(svc.store),
-                        schedule=getattr(svc.sessions, "schedule", None), pending=self.pending, follow=self.follow)
+                        schedule=self._schedule(), pending=self.pending, follow=self.follow,
+                        scanner=getattr(getattr(svc, "next_up", None), "lane_rows", None))
+
+    def _schedule(self):
+        """The service's loaded session schedule (None: shared.session loads it): no file stat on the event loop."""
+        return getattr(getattr(self.service, "sessions", None), "schedule", None)
 
     async def bars(self, token: int, interval: str, since: datetime) -> list:
         svc = self.service
@@ -139,7 +147,7 @@ class LiveLane:
         """{root: (high, low)} of the session before ``day`` from the stored day candles (once a day)."""
         if self._prev is not None and self._prev[0] == (day, roots):
             return self._prev[1]
-        out = previous_levels(self.service.store, day, roots)
+        out = previous_levels(self.service.store, day, roots, self._schedule())
         self._prev = ((day, roots), out)
         return out
 
@@ -147,12 +155,13 @@ class LiveLane:
         """The My strategies signals of the candles closed by ``at`` (my_strategies.scan, unchanged): only in the minutes
         after a live setup's candle closed (my_strategies.due), and once a session to warm its indicators."""
         svc = self.service
-        settings = my_strategies.load()
+        settings = await asyncio.to_thread(my_strategies.load)   # a config file read: off the event loop
+        schedule = self._schedule()
         day = at.astimezone(IST).date()
         live = settings.live()
-        if not live or (not my_strategies.due(settings, at) and self._warmed_day == day):
+        if not live or (not my_strategies.due(settings, at, schedule) and self._warmed_day == day):
             return []
-        session_start = shared.session.fetch_start(day)
+        session_start = shared.session.fetch_start(day, schedule=schedule)
         index_list, _ = index_targets({"index_targets": list(settings.index_roots)})
         roots = listed_roots(contracts, day)   # an underlying with no contract listed today is never scanned
         indexes = {t.root: t.token for t in index_list if t.root in roots}
@@ -161,13 +170,14 @@ class LiveLane:
             listed = None if any(s.watchlist is None for s in live) else frozenset().union(*(s.watchlist for s in live))
             wanted += [(s, tokens[s], False) for s in sorted(roots) if s in tokens and s not in indexes
                        and (listed is None or s.upper() in listed)]
-        warm_from = shared.session.fetch_start(day - timedelta(days=settings.warm_days))
+        warm_from = shared.session.fetch_start(day - timedelta(days=settings.warm_days), schedule=schedule)
         cold = [token for _, token, _ in wanted if (day, token) not in self._warm]
         deadline = clk.monotonic() + BARS_S
         ok = await svc._prefetch([(token, "15m", warm_from) for token in cold], at, False, deadline)
         self._warm.update((day, token) for token, got in zip(cold, ok) if got)
         self._warmed_day = day
-        newest = max((c for c in (my_strategies.latest_close(s.minutes, at) for s in live) if c is not None), default=None)
+        newest = max((c for c in (my_strategies.latest_close(s.minutes, at, schedule) for s in live) if c is not None),
+                     default=None)
 
         def behind(token: int) -> bool:
             held = svc.cache.bars(token, "1m", session_start)
@@ -184,7 +194,7 @@ class LiveLane:
             expiries = [c.expiry for c in contracts.get(root, []) if c.expiry >= day]
             closed_days = [(b.session, float(b.close)) for b in stored.get(day_keys.get(root), [])] if root in day_keys else None
             rows.append(my_strategies.Row(root, is_index, my_strategies.series_of(
-                svc.cache.bars(token, "15m", warm_from), svc.cache.bars(token, "1m", session_start), day),
+                svc.cache.bars(token, "15m", warm_from), svc.cache.bars(token, "1m", session_start), day, schedule),
                 min(expiries).isoformat() if expiries else None, token, closed_days))
         if self._seen and next(iter(self._seen.values())).astimezone(IST).date() != day:
             self._seen.clear()

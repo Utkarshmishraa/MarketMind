@@ -4,7 +4,7 @@
 // RESEARCH, advisory only: a pick is not an alert, an idea or an order.
 // Owner 7 Nov 2026: the move since the list, against the call. The service decides the phase, the price and every word
 // (ideas/tomorrow_watchlist_read.py live_pick); here it is only put in a line, with the shared number formats.
-import {fixed, signedNumber} from './ui-core/money.js';
+import {exactMoney, fixed, signedNumber} from './ui-core/money.js';
 
 const str = v => (typeof v === 'string' ? v : v == null ? '' : String(v));
 const list = v => (Array.isArray(v) ? v : []);
@@ -23,7 +23,6 @@ export function liveView(l) {
   return {
     state: str(l.state),
     line: moveWords(l) || [str(l.note), str(l.word)].filter(Boolean).join(' · '),
-    price: isNum(l.price) ? `Price ${fixed(l.price)}, ${str(l.at)}` : '',
     triggers: list(l.triggers).map(t => `Level ${fixed(t.level)}: ${str(t.state)}`),
   };
 }
@@ -43,6 +42,9 @@ export function pickView(p, liveAnswer = null) {
     more: list(plain.also).map(str).filter(Boolean),
     record: str(plain.record),
     gapNote: str(p && p.gap_note),
+    // owner 11 Nov 2026: the day's move the list ranked, and on the provisional list the owner's hold rule
+    dayMove: str(plain.day_move),
+    hold: str(plain.hold),
   };
 }
 
@@ -74,10 +76,11 @@ export function resultsView(results) {
 
 /** The list's view, or null before any read. ``desk``: the Desk shows it only while the service says so (before the
  *  list's session opens). ``live``: the page's live read (GET /premarket-plan/watchlist-live), used only for this list. */
-export function watchlistView(block, live = null) {
+export function watchlistView(block, live = null, sectorOf = null) {
   if (!block || typeof block !== 'object') return null;
   const moves = live && live.target_session === block.target_session && live.picks ? live.picks : {};
-  const items = list(block.picks).map(p => pickView(p, moves[p && p.symbol])).filter(i => i.symbol);
+  const items = list(block.picks).map(p => ({...pickView(p, moves[p && p.symbol]), row: pickRow(p, moves[p && p.symbol], sectorOf)}))
+    .filter(i => i.symbol);
   return {
     title: str(block.title) || 'Tomorrow\'s watchlist',
     text: str(block.text) || 'Tomorrow\'s watchlist: not available',
@@ -95,6 +98,10 @@ export function watchlistView(block, live = null) {
     streamText: str(block.stream_list && block.stream_list.text),
     streamNames: list(block.stream_list && block.stream_list.names)
       .map(n => ({symbol: str(n && n.symbol), why: str(n && n.why)})).filter(n => n.symbol),
+    // owner 11 Nov 2026: the in-session list for the next session, its overnight note, and what the after-close list changed
+    provisional: block.provisional === true,
+    overnight: str(block.overnight),
+    changes: str(block.changes && block.changes.text),
   };
 }
 
@@ -106,17 +113,58 @@ export function onListLine(idea, alert = null) {
   return fact && typeof fact === 'object' ? str(fact.label) : '';
 }
 
+/** The Dashboard heatmap focused on one stock and its sector (owner 12 Nov 2026). */
+export const heatmapHref = symbol => `/dashboard?heatmap=${encodeURIComponent(str(symbol))}`;
+
+const sideOf = p => (str(p && p.plain && p.plain.direction).startsWith('PE') ? 'PE' : 'CE');
+
+/** Owner 12 Nov 2026: one pick's row everywhere the Dashboard lists picks: name, sector, the CE / PE level, the price now
+ *  (off-market: the last close with its time), its change against the previous close (₹ and %) and how far the price
+ *  is from each level. Prices are the service's (the plan's pick and its live answer); the sector is the heatmap's map.
+ *  Before the list's session the price is the close the list was made from against the close before it; in and after
+ *  the session, the live answer's price against that close. */
+export function pickRow(p, liveAnswer = null, sectorOf = null) {
+  const live = liveAnswer || (p && p.live) || null;
+  const symbol = str(p && p.symbol);
+  const inDay = Boolean(live && (live.state === 'LIVE' || live.state === 'CLOSED') && isNum(live.price));
+  const price = inDay ? live.price : isNum(p && p.close) ? p.close : null;
+  const ref = inDay ? (isNum(live.reference) ? live.reference : null) : isNum(p && p.previous_close) ? p.previous_close : null;
+  const change = isNum(price) && isNum(ref) && ref ? price - ref : null;
+  const levels = list(live && live.triggers).filter(t => isNum(t.level)).map(t => {
+    const side = t.side || sideOf(p);
+    const up = side !== 'PE';
+    const gap = isNum(price) ? (up ? t.level - price : price - t.level) : null;
+    return {text: `${side} ${up ? 'above' : 'below'} ${fixed(t.level)}`,
+      distance: gap === null ? '' : gap <= 0 ? `${side} level passed` : `${exactMoney(gap)} (${fixed(gap / price * 100, 1)} %) to the ${side} level`};
+  });
+  return {
+    symbol,
+    sector: str(sectorOf && sectorOf(symbol)) || 'Sector not known',
+    levels: levels.map(l => l.text).join(' · ') || str(p && p.plain && p.plain.direction),
+    distance: levels.map(l => l.distance).filter(Boolean).join(' · '),
+    price: isNum(price) ? exactMoney(price) : 'No price',
+    at: !isNum(price) ? '' : inDay ? str(live.at) : str(live && live.at) || 'last close',
+    change: change === null ? '' : `${exactMoney(change, {sign: true})} (${signedNumber(change / ref * 100, 2, ' %')})`,
+    tone: change === null || change === 0 ? 'none' : change > 0 ? 'gain' : 'loss',
+    href: heatmapHref(symbol),
+  };
+}
+
 /** Owner 10 Nov 2026: the next session's list in a few setups (the Dashboard's "Ideas on the Desk" card, the same
- *  list as the Desk's Watch band): {heading, count, first: [{symbol, text: 'CE above 4,073.00'}], more}; null unless
- *  the service shows the list (before its session opens). */
-export function nextSetups(block, n = 4) {
+ *  list as the Desk's Watch band): {heading, count, first: [pickRow + extra], more}; null unless the service shows the
+ *  list (before its session opens). Owner 11 Nov 2026: on the provisional (in-session) list each setup also carries the
+ *  grade, the day's move and the hold rule, with the overnight note once; after the close, what the final list changed.
+ *  Every word is the service's. */
+export function nextSetups(block, n = 4, sectorOf = null) {
   if (!block || block.desk_visible !== true) return null;
   const picks = list(block.picks).filter(p => p && p.symbol);
-  const call = p => (str(p.plain && p.plain.direction).startsWith('PE') ? 'PE' : 'CE');
-  const setups = p => list(p.live && p.live.triggers).filter(t => isNum(t.level))
-    .map(t => `${t.side || call(p)} ${(t.side || call(p)) === 'PE' ? 'below' : 'above'} ${fixed(t.level)}`).join(' · ');
-  const first = picks.slice(0, n).map(p => ({symbol: str(p.symbol), text: setups(p) || str(p.plain && p.plain.direction)}));
-  return {heading: str(block.heading), count: picks.length, first, more: Math.max(0, picks.length - first.length)};
+  const provisional = block.provisional === true;
+  const extra = p => (provisional
+    ? [str(p.live && p.live.grade), str(p.plain && p.plain.day_move), str(p.plain && p.plain.hold)].filter(Boolean).join(' · ')
+    : '');
+  const first = picks.slice(0, n).map(p => ({...pickRow(p, null, sectorOf), extra: extra(p)}));
+  return {heading: str(block.heading), count: picks.length, first, more: Math.max(0, picks.length - first.length),
+    provisional, overnight: str(block.overnight), changes: str(block.changes && block.changes.text)};
 }
 
 /** The Morning brief's one line (premarket plan `morning_brief.watchlist`), or '' when there is none. */

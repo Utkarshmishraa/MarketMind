@@ -8,25 +8,25 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `b35de495` | 10 Nov 14:53 IST | deploy/gate of b35de495, check passed |
-| broker | `b35de495` | 10 Nov 14:53 IST | deploy/gate of b35de495, check passed |
-| collector | `89e64232` | 8 Nov 10:55 IST | deploy collector 89e64232, check passed |
-| ideas | `b35de495` | 10 Nov 14:53 IST | deploy/gate of b35de495, check passed |
-| jobs | `b35de495` | 10 Nov 14:53 IST | deploy/gate of b35de495, check passed |
-| market-data | `b35de495` | 10 Nov 14:53 IST | deploy/gate of b35de495, check passed |
-| trades | `b35de495` | 10 Nov 14:53 IST | deploy/gate of b35de495, check passed |
-| web | `b35de495` | 10 Nov 14:53 IST | deploy/gate of b35de495, check passed |
+| ai | `2d15d754` | 12 Nov 05:47 IST | deploy/gate of 2d15d754, check passed |
+| broker | `2d15d754` | 12 Nov 05:47 IST | deploy/gate of 2d15d754, check passed |
+| collector | `a7ac8545` | 12 Nov 04:06 IST | deploy collector a7ac8545, check passed |
+| ideas | `2d15d754` | 12 Nov 05:47 IST | deploy/gate of 2d15d754, check passed |
+| jobs | `2d15d754` | 12 Nov 05:47 IST | deploy/gate of 2d15d754, check passed |
+| market-data | `2d15d754` | 12 Nov 05:47 IST | deploy/gate of 2d15d754, check passed |
+| trades | `2d15d754` | 12 Nov 05:47 IST | deploy/gate of 2d15d754, check passed |
+| web | `2d15d754` | 12 Nov 05:47 IST | deploy/gate of 2d15d754, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
-- 10 Nov 14:53 IST · `b35de495` · deployed, check passed · every service at b35de495; no ticket names this commit
-- 10 Nov 13:15 IST · `e28716ba` · deployed, check passed · every service at e28716ba; no ticket names this commit
-- 10 Nov 09:51 IST · `47a16a26` · deployed, check passed · every service at 47a16a26; no ticket names this commit
-- 10 Nov 09:07 IST · `7df97ad0` · deployed, check passed · every service at 7df97ad0; no ticket names this commit
-- 10 Nov 08:33 IST · `0ecabe2d` · deployed, check passed · T-3285, T-3286, T-3287, T-3289
+- 12 Nov 05:47 IST · `2d15d754` · deployed, check passed · T-3315, T-3317, T-3319
+- 12 Nov 05:39 IST · `a7ac8545` · rolled back to a7ac8545 after b15ac7c0 · every service at a7ac8545; no ticket names this commit
+- 12 Nov 05:20 IST · `b15ac7c0` · not deployed: the deploy stopped · every service at b15ac7c0; no ticket names this commit
+- 12 Nov 04:06 IST · `a7ac8545` · collector deployed, check passed · collector at a7ac8545; no ticket names this commit
+- 12 Nov 04:06 IST · `a7ac8545` · deployed, check passed · T-2995, T-3061, T-3173, T-3203, T-3237, T-3239, T-3255, T-3257, T-3263, T-3313, T-3314, T-3316
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (119):
+**Open P0/P1 tickets** (129):
 
 - T-3092 P0 (in review): Every new idea notifies the owner (owner 6 Nov), never blocked by count: flow control on loudness only (top-r…
 - T-3093 P0 (in review): Same-side limit stops blocking (owner 6 Nov): delete the block and re-offer loop; state same-side exposure on…
@@ -49,19 +49,20 @@
 - T-3284 P0 (in review): Trades: restore the equity and drawdown chart and Performance figures the rebuild deleted (EquityChart.jsx, P…
 - T-3285 P0 (in review): Rebuild audit: every feature of the old Desk, Trades, Backtest, System, Charts pages (git e2cc54be4^ and earl…
 - T-3286 P0 (in review): Alerts 9 Nov: 974 alerts: NEW_IDEA sent twice + READY_TO_TAKE for the same idea; exits of ideas not taken not…
+- T-3299 P0 (in progress): MVP program (owner 11 Nov): incident fixes + lost Desk/Trades info + MVP backlog MM-MVP-001..031 (scenario fr…
 - T-1613 P1 (in review): Special-session reader: Muhurat Sun 8 Nov 2026 (cited in session_schedule.yaml) must open the app's session,…
 - T-1642 P1 (in review): Muhurat MIS square-off times from a cited Zerodha source (broker_rules.yaml)
 - T-1652 P1 (in review): Special sessions: watchdog in_freeze/ai_warm_decision, Insight expiry holiday shift and session-page MIS disp…
-- T-2067 P1 (in review): Live signals: a mid-session restart replays the day's spool ON the event loop (26 Oct: 1.16 M ticks 8 s at 10…
-- … and 94 more (Development page)
+- … and 104 more (Development page)
 
-**Waits on the owner** (3; the Development page's Needs you rule):
+**Waits on the owner** (4; the Development page's Needs you rule):
 
 - T-3109 (in review): News story briefing by local RAG (owner 6 Nov): per story what is known from all its reports, related earlier…
-- T-3212 (todo): One pre-registered holdout: 15:15 close entry, and volume 3x plus day and week up plus daily EMA 20 pullback
+- T-3203 (in review): Nightly improvement loop: score the day's alerts, update confidence, try challengers against the best rule se…
 - T-3259 (in review): Special sessions: the Desk says 'no setups today yet' for index options when the staged lane deliberately doe…
+- T-3302 (todo): Owner decision: raw Kite data retention vs disk (staged 0.7 GB/day; full universe 1.3-2.6 GB/day; D: full in…
 
-**In-session checks pending** (54; open tickets whose notes say Monday or in session):
+**In-session checks pending** (59; open tickets whose notes say Monday or in session):
 
 - T-1350 (in review): Pending idea whose premium closes at/below its stop before entry stays alive and can re-arm (DRREDDY, PNBHOUS…
 - T-1491 (in review): Stable staged event ids keyed by idea + stage + bar time, not list position
@@ -80,15 +81,15 @@
 - T-2930 (in review): Desk (/orchestrator) page settles 4.0 s p95 on 5 Nov (38 views; desk/watch read 1.4-2.2 s) - acceptance: 15:3…
 - T-2938 (todo): Inbox detail read /api/ideas/inbox/:id p95 798 ms in browser reads (5 Nov, 18 reads) though probes <= 214 ms…
 - T-2984 (in review): broker memory grows ~60 MB/h in session (141 -> 679 MB on 5 Nov): find the growing cache
-- T-2995 (todo): market-data steady p95 1217 ms by route: option-quotes (orchestrator-liquidity, 3,643 req, p95 1288 ms), hist…
+- T-2995 (in review): market-data steady p95 1217 ms by route: option-quotes (orchestrator-liquidity, 3,643 req, p95 1288 ms), hist…
 - T-3019 (in review): market-data reads p95 1.2 s ALL session on 5 Nov (steady 15,534 reads p95 1217 ms vs 500 ms budget), not only…
 - T-3024 (in review): ideas still makes ~19.5k Kite history reads a day (orchestrator-candles) with both stream switches on: find w…
-- T-3039 (todo): [perf] api ideas /api/ideas/observed-signals over budget
 - T-3050 (in review): Put the ~180 watchlist stocks that are off the stream onto the live stream (would remove ~4,500 Kite history…
 - T-3051 (in review): Charts still wait 0.4-1.5 s: chart tail reads ask Kite for today's bars on every read and burst 3-7 reads; se…
 - T-3052 (in review): [perf] api ideas /api/ideas/inbox over budget
 - T-3054 (in review): [perf] api ideas /api/ideas/monitor over budget
-- … and 29 more (Development page)
+- T-3055 (in review): [perf] api ideas /api/ideas/list over budget
+- … and 34 more (Development page)
 <!-- status:end -->
 
 Last checked 29 Oct 2026 against develop `667dc2f3`. Commands and runtime procedures are in

@@ -48,6 +48,12 @@ export function backfillLine(backfill) {
   return {level: LEVEL[backfill.tone] || 'watch', label: backfill.label, value: `${backfill.word} · ${dayText(backfill.session) || ''}`.trim(), text: backfill.text};
 }
 
+/** MVP-008: the collector's raw capture verdict (a data failure is act now, never a quiet market), in the service's words. */
+export function captureLine(raw) {
+  if (!raw || !raw.word) return null;
+  return {level: LEVEL[raw.tone] || 'watch', label: raw.label || 'Raw market capture', value: raw.word, text: `${raw.label || 'Raw market capture'}: ${raw.text || raw.word}`};
+}
+
 /** The card: chip word and tone, the phase line, the headline, the rows (service order) and the ticks line. */
 export function dataCollectionCard(view, {failed = false, loading = false} = {}) {
   if (failed && !view) return {state: 'na', tone: 'act', word: 'Unavailable', lines: ['The data collection read did not answer.'], rows: [], ticks: null};
@@ -55,6 +61,6 @@ export function dataCollectionCard(view, {failed = false, loading = false} = {})
   const rows = (view.datasets || []).map(datasetRow);
   const window = view.window?.from ? `Gaps are checked over the last ${view.window.sessions} trading sessions, ${dayText(view.window.from, view.window.to)} to ${dayText(view.window.to)}.` : null;
   return {state: 'ok', tone: TONE[view.level] || 'act', word: LEVEL_WORD[view.level] || 'Check',
-    lines: [view.phase_text, view.headline, window].filter(Boolean), rows, ticks: ticksLine(view.ticks), backfill: backfillLine(view.backfill),
+    lines: [view.phase_text, view.headline, window].filter(Boolean), rows, ticks: ticksLine(view.ticks), backfill: backfillLine(view.backfill), capture: captureLine(view.raw_capture),
     asOf: view.computed_at || null};
 }

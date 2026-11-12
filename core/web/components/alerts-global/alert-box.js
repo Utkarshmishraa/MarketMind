@@ -6,6 +6,7 @@
 // checks unreadable); INFO is folded (count only); Seen = acknowledged (local or server), folded. Order: unacknowledged
 // CRITICAL pinned on top newest first, then everything else newest first. Plain words: no codes, no ids.
 import {evaluate} from './model';
+import {captureLossText} from './service-alerts';
 import fx from './fx';
 import itemLevels from '../../lib/position-levels.js';
 import fmtCore from '../../lib/desk-logic/fmt-core.js';
@@ -18,7 +19,7 @@ const WORD = {
   TARGET_HIT: 'TARGET', STOP_APPROACHING: 'NEAR STOP', TARGET_APPROACHING: 'NEAR TARGET', EARLY_EXIT_WARNING: 'WARNING',
   PLAN_EXIT_NEAR: 'EXIT TIME NEAR', QUOTE_STALE: 'DATA', WATCH_LOST: 'DATA', MONITORING_FAILED: 'DATA', TRAIL_PROFIT: 'TRAIL',
   NEW_IDEA: 'NEW IDEA', ENTRY_REACHED: 'ENTRY REACHED', READY_VERIFIED: 'READY, VERIFIED',
-  IDEA_GROUP: 'MORE IDEAS', APPROACHING: 'NEW IDEA', ENTRY_DETECTED: 'ENTRY FOUND', SERVICE_DOWN: 'SERVICE', MIA_STOP_REACHED: 'RULE TRAIL', STOP_PRICE_DOUBT: 'PRICE NOT BELIEVABLE',
+  IDEA_GROUP: 'MORE IDEAS', APPROACHING: 'NEW IDEA', ENTRY_DETECTED: 'ENTRY FOUND', SERVICE_DOWN: 'SERVICE', CAPTURE_LOSS: 'DATA LOST', MIA_STOP_REACHED: 'RULE TRAIL', STOP_PRICE_DOUBT: 'PRICE NOT BELIEVABLE',
 };
 const TIER = {critical: 'crit', warn: 'act', good: 'ok', info: 'info'};
 const str = (v) => (v === null || v === undefined ? '' : String(v));
@@ -31,7 +32,7 @@ export function collapseRepeats(items) {
   const out = [], byKey = new Map();
   for (const item of items || []) {
     const contract = str(item.contract).trim();
-    const key = contract && item.source !== 'data' && item.source !== 'group' && !item.service ? `${item.tier}|${contract}` : null;
+    const key = contract && item.source !== 'data' && item.source !== 'group' && !item.service && !item.capture ?`${item.tier}|${contract}` : null;
     const head = key ? byKey.get(key) : null;
     if (head) { head.members.push(item); head.count = head.members.length; continue; }
     const row = {...item, members: [item], count: 1};
@@ -105,6 +106,12 @@ export function alertBox({monitor, error = '', feedAt = null, isAcked = () => fa
         put({id: e.id, tier: TIER[e.severity] || 'crit', word: WORD[e.event], event: e.event, severity: e.severity, source: e.source,
           contract: str(e.service.label || e.service.service), line: str(e.parts?.message || e.label) + str(e.parts?.late),
           what: str(e.service.what), service: e.service, at: Number.isFinite(e.at) ? e.at : null, desk: false});
+        continue;
+      }
+      if (e.capture) {   // T-3190: lost live data (./service-alerts): which symbols, minutes, repairable tonight; no Restart
+        put({id: e.id, tier: TIER[e.severity] || 'act', word: WORD[e.event], event: e.event, severity: e.severity, source: e.source,
+          contract: 'Live data capture', line: str(e.parts?.message || e.label) + str(e.parts?.late),
+          what: captureLossText(e.capture), capture: e.capture, at: Number.isFinite(e.at) ? e.at : null, desk: false});
         continue;
       }
       if (e.everyEvent) {   // T-3092: an idea's notification states its verification; the card gives its levels and focus

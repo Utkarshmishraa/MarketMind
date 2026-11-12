@@ -65,6 +65,36 @@ leases:                       # T-1552 / T-1553 stage 3: decisions lease the opt
   max_ttl_s: 900              # the longest lease one request may ask for
   backfill: true              # once per lease: the closed minutes before the stream started, through market-data's day cache
   backfill_sessions: 1        # sessions back-filled (1 = today only; decisions' bar cache already holds older days)
+capture:                      # MVP-004..008 (owner 11 Nov 2026): every Kite WebSocket packet stored raw (retention: T-3302 below)
+  raw: true                   # every packet of every connection to raw_spool/, compacted to raw/date=D/*.parquet (zstd)
+  # Kite: up to 3000 instruments per WebSocket connection, up to 3 connections per API key
+  # (https://kite.trade/docs/connect/v3/websocket/, retrieved 2026-11-11). The engine's own connection is one of them.
+  # STAGED for the first session (12 Nov 2026): 1 extra connection of 1000 contracts. The full universe is
+  # extra_connections 2, per_connection 2900. UNCALIBRATED
+  extra_connections: 1
+  per_connection: 1000
+  # Order (owner 12 Nov 2026, near the money first; collector.instruments.tiers), the money = the previous session's
+  # close, planned once each morning from the day's NFO list (never moved in the session): 1. index options (every NFO
+  # index root) of the index_expiries nearest expiries, index_strikes listed strikes each side; 2. the stock_underlyings
+  # stocks of highest previous-session traded value, stock_expiries nearest expiries, stock_strikes each side; 3. every
+  # future; any room left: the remaining options. The coverage record counts each tier and names what is not planned.
+  index_expiries: 2           # proposal 2026-11-11 section 9.3: 5 roots x 2 x 31 x 2 ~ 620. UNCALIBRATED
+  index_strikes: 15
+  stock_underlyings: 200      # 200 x 11 x 2 ~ 4,400. UNCALIBRATED
+  stock_expiries: 1
+  stock_strikes: 5
+  min_free_mb: 20000          # raw writes stop below 20 GB free on the data disk (a data failure on System). UNCALIBRATED
+  max_pending: 50000          # packets waiting for the raw writer thread (~75 MB at most in a 1 GB container); beyond it dropped and counted. UNCALIBRATED
+  silent_after_s: 600         # a subscribed contract with no update for 10 minutes is quiet (information). UNCALIBRATED
+  # T-3302 (owner 12 Nov 2026: "keep only what is required, or discard after, the data that is not needed"), policy in
+  # core/collector/raw_retention.py. Kept forever: raw ticks of picked / watched / alerted contracts and positions, of
+  # indices, index futures and index options near the money; 1-minute bars and per-minute bid/ask/OI summaries of
+  # everything. Other raw ticks stay whole keep_raw_sessions trading sessions, then are reduced; an original is deleted
+  # only after its reduced copy verified and the archive holds both on D: and on the external drive. 0 = keep all.
+  keep_raw_sessions: 10       # owner example "for example 10". UNCALIBRATED
+  near_money_pct: 2.0         # index option strikes within 2 % of the underlying's day low-high are kept raw. UNCALIBRATED
+  budget_warn_days: 30        # System check: a disk (data, D: archive, external) holds fewer days of raw capture. UNCALIBRATED
+  budget_act_days: 7          # System act now below this. UNCALIBRATED
 service:
   host: 127.0.0.1             # loopback only
   port: 8005

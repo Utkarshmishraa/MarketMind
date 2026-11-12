@@ -37,7 +37,7 @@ import {layoutPhase} from '@/lib/poll-cadence';
 import {plain, plainText} from '@/lib/plain-words';
 import {ContractLink} from '@/components/chart/quick-view-context';
 import {useAiStatus} from '../useAiStatus';
-import {countLine, FIRST_OFFSETS, FIRST_PAGE_SIZE, mapFeed, pageLimit, rowTime, WINDOWS, type StoryView} from './model';
+import {ACCEPTED_LAG, countLine, FIRST_OFFSETS, FIRST_PAGE_SIZE, mapFeed, pageLimit, rowTime, WINDOWS, type StoryView} from './model';
 import {groupBySymbol, holdingLines, holdingsAbout, HOLDINGS_NEWS_HOURS, HOLDINGS_NEWS_LIMIT, movePct, moveFacts, MOVE_UNAVAILABLE, symbolsNeedingPrice, TIE_WORD, widelyReported, type HoldingsRead, type SymbolRow} from './priority';
 import StoryBriefing from './StoryBriefing';
 import {useNewsMine} from './useNewsMine';
@@ -86,6 +86,7 @@ export function StoryFull({story, briefing = null}: {story: StoryView; briefing?
     {story.reportCount > story.reports.length && story.reports.length ? <p className={own.note}>{story.reportCount - story.reports.length} more reports of this story are stored.</p> : null}
     <p className={own.meta}>{story.outlets}{story.url ? <> · <a href={story.url} target="_blank" rel="noopener noreferrer">Read the original</a></> : null}</p>
     {story.captured ? <p className={own.note} data-testid="news-captured">{story.firstReported ? `First reported ${story.firstReported}. ` : ''}{story.captured}</p> : null}
+    <p className={own.note} data-testid="news-lag-note">{ACCEPTED_LAG}</p>
     {/* T-2458: ask about the story's first company (the one Ask panel, its facts and stored news) */}
     {story.symbols.length ? <p className={own.meta}><AskAbout symbol={story.symbols[0]} /></p> : null}
   </section>;
@@ -295,6 +296,7 @@ export default function NewsBoard({tab = 'india', symbol = ''}: {tab?: 'india' |
   if (feedKpi) {
     (feedKpi as {detail?: ReactNode}).detail = <div data-testid="news-feed-state" data-ai={aiState.kind}>
       <p className={own.text}>{feed.status}</p>
+      <p className={own.text} data-testid="news-lag-note">{ACCEPTED_LAG}</p>
       {feedKpi.outlets !== null && feedKpi.outlets !== undefined ? <p className={own.text}>{feedKpi.outlets} outlets answered the last read.</p> : null}
       {aiOff ? <p className={own.text}>AI off · stored headlines only, no new summaries · start it on System</p> : null}
       {aiBusy ? <p className={own.text}>{aiBusy}: AI busy · status read slow · stories still arrive</p> : null}

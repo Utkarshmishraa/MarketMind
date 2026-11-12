@@ -154,7 +154,7 @@ def test_inbox_list_answers_the_kept_body_after_an_unrelated_write_and_builds_af
     c, store = client
     seed(store, lapsed=3, pending=4)
     held = _Held(monkeypatch, Inbox, "items")
-    _unrelated_then_related(c, INBOX, {"mode": "live", "limit": 200, "view": "history"}, held, "inbox_changed")
+    _unrelated_then_related(c, INBOX, {"mode": "live", "limit": 200, "view": "events"}, held, "inbox_changed")
 
 
 def test_inbox_list_past_the_window_builds_while_the_read_waits(client, monkeypatch):  # noqa: F811

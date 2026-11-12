@@ -131,7 +131,11 @@ def test_watchdog_runs_the_capture_once_per_run_and_tests_never_start_it():
     src = (ROOT / "deploy" / "docker" / "watchdog.py").read_text(encoding="utf-8")
     assert src.count("_perf().perf_step(") == 1
     assert "dry_run=dry_run or data_root != DATA_ROOT" in src
-    assert "paused=bool(paused or stalled or resting)" in src   # T-2063: no probe while the stack rests
+    # T-2063: no probe while the stack rests, Docker does not answer or a deploy runs; 11 Nov 2026: each says why
+    call = src.split("_perf().perf_step(", 1)[1].split("port=PUBLISHED", 1)[0]
+    assert 'paused=("a deploy is running (maintenance flag)" if paused' in call
+    assert 'else "Docker is not answering" if stalled' in call
+    assert 'else "the stack is resting for the night" if resting else "")' in call
     # the watchdog never deletes (test_docker_watchdog): the probe trims its own folder (perf-probe.test.cjs)
     assert "unlink(" not in (ROOT / "deploy" / "docker" / "perf_capture.py").read_text(encoding="utf-8")
 

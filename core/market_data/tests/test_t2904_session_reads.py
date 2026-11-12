@@ -82,7 +82,7 @@ def test_the_front_expiry_asked_by_date_is_served_from_the_recorded_front_chain(
 def test_a_named_expiry_chain_is_answered_from_its_last_build_while_one_refresh_runs(kite, monkeypatch):
     """The Desk watch read (3.5 s): a later series read about once a minute always found its build past the 30 s window
     and waited for an inline Kite build. Old code: the 60 s old read waits (two Kite calls before it answers)."""
-    monkeypatch.setattr(shared.session, "quiet_since", lambda now: None)       # in session
+    monkeypatch.setattr(shared.session, "quiet_since", lambda now, schedule=None: None)   # in session
     monkeypatch.setattr(shared.session, "settled_since", lambda now: None)
     client, calls = kite
     data = _data(client)
@@ -180,7 +180,8 @@ def test_a_rolled_next_expiry_is_built_after_the_front_as_before(kite, tmp_path,
 # ── 3. option-quote bodies no read can be answered with leave memory ─────────────────────────────────────────────────
 def test_option_quote_bodies_past_every_serve_window_are_dropped(kite, monkeypatch):
     client, calls = kite
-    monkeypatch.setattr(shared.session, "quiet_since", lambda now: None)       # in session
+    for rule in ("quiet_since", "options_quiet_since"):   # in session (T-3263: option reads use the options rule)
+        monkeypatch.setattr(shared.session, rule, lambda now, schedule=None: None)
     monkeypatch.setattr(chain_mod, "OPTION_QUOTE_HELD_MAX", 5)
     data = InsightData(client)
     index = {f"STOCK26NOV{k}CE": {"tradingsymbol": f"STOCK26NOV{k}CE", "segment": "NFO-OPT", "instrument_type": "CE",
@@ -213,7 +214,8 @@ def test_option_quote_bodies_past_every_serve_window_are_dropped(kite, monkeypat
 def test_option_quote_bodies_held_after_the_close_stay(kite, monkeypatch):
     client, _ = kite
     close = datetime.now(IST) - timedelta(hours=2)
-    monkeypatch.setattr(shared.session, "quiet_since", lambda now: close)
+    for rule in ("quiet_since", "options_quiet_since"):   # T-3263: option reads use the options rule
+        monkeypatch.setattr(shared.session, rule, lambda now, schedule=None: close)
     data = InsightData(client)
     for k in range(10):
         data._cache[f"optquote:S{k}"] = (time.monotonic() - 3600.0, {"tradingsymbol": f"S{k}"})

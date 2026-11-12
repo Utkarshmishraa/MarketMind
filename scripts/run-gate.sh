@@ -82,7 +82,10 @@ exec 9>"$GATE_RUNS/run-gate.lock"
 flock -n 9 || { echo "another release gate is running (lock $GATE_RUNS/run-gate.lock): one gate at a time"; exit 3; }
 # T-1665: the gate takes both heavy-run slots (it waits, with the reason printed, for other test runs to finish)
 source "$REPO/scripts/heavy-run.sh"
+# owner, 11 Nov 2026: and the shared heavy-work lock (no gate beside a backtest in the jobs container or on a VM short of
+# memory): after HEAVY_WORK_WAIT_MINUTES it refuses with one line and the run stops here (no gate log, no verdict)
 if [ "$MODE" = impact ]; then heavy_run_acquire 1 "change-impact gate"; else heavy_run_acquire 2 "release gate"; fi
+[ "$?" = 75 ] && { echo "gate not started: the shared heavy-work lock refused it (see the REFUSED line); run it again later"; exit 75; }
 # 23 Oct: the commit argument was ignored (always HEAD of this checkout); now passed through to release-gate.sh
 ref="${1:-HEAD}"
 sha=$(git -c safe.directory='*' rev-parse --short=8 "$ref") || exit 2

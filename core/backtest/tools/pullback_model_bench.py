@@ -1,6 +1,6 @@
 """T-3207 (owner 7 Nov 2026): does a plain numeric model predict whether a 20 EMA pullback holds or fails? RESEARCH ONLY: nothing
 here changes a live rule, card or setting; no Kite, no third-party model library; read-only on an after-close copy. Holdout: every
-candle at or past ``HOLDOUT_FROM`` is cut while it loads, so no feature, outcome or indicator of a development row can read one.
+candle at or past ``development_before()`` (the first embargo session of the one pinned research split, T-3317) is cut while it loads, so no feature, outcome or indicator of a development row can read one.
 
 Touch, as in the 7 Nov review (ema-pullback-stops.txt, section 0): last closed 5m bar in trend the same way, closed on the good side, a
 high at least 1 ATR past the line in the last 12 bars; this bar reaches the line; first touch until price closes 1 ATR past the line
@@ -63,6 +63,8 @@ from typing import Any, NamedTuple
 
 import numpy as np
 
+from backtest.tools import study_resources
+
 import shared.session
 from shared.contracts import ema_pullback as rule
 from shared.contracts import option_facts
@@ -71,7 +73,6 @@ from shared.contracts.kite_names import index_root, index_spot_name, is_index
 from shared.contracts.session_date import IST
 
 TICKET = "T-3207"
-HOLDOUT_FROM = date(2024, 4, 29)   # every study's development cut (backtest/studies/*_preregistration.json holdout_from)
 FIRST_YEAR = 2016
 TEST_YEARS = (2019, 2020, 2021, 2022, 2023, 2024)
 EMBARGO_DAYS = 5
@@ -222,7 +223,7 @@ def guarded(job: tuple) -> tuple[Any, str | None]:
 
 def run_items(log: StepLog, fn: Any, items: list, cpus: int) -> None:
     """Every item on the pool, counted on the log. A stopped step leaves the pool through ``with``, which ends the workers."""
-    with Pool(cpus) as pool:
+    with Pool(study_resources.announce(cpus)) as pool:   # T-3137: CPUs and free memory
         for result, failure in pool.imap_unordered(guarded, [(fn, item) for item in items]):
             log.done()
             if failure:
@@ -235,8 +236,16 @@ def _stamp(text: str) -> tuple[date, int]:
     return date(int(text[:4]), int(text[5:7]), int(text[8:10])), int(text[11:13]) * 60 + int(text[14:16])
 
 
-def development_rows(candles: list[list], before: date = HOLDOUT_FROM) -> list[tuple]:
+def development_before() -> date:
+    """T-3317: the first session no development row may read (index_study_common.research_embargo_from: the embargo
+    before the pinned research holdout start, backtest.yaml research_split.holdout_from); was a copied 2024-04-29."""
+    from backtest.tools.index_study_common import research_embargo_from
+    return date.fromisoformat(research_embargo_from())
+
+
+def development_rows(candles: list[list], before: date | None = None) -> list[tuple]:
     """[stamp, o, h, l, c, v] of the session grid, candles at or past the holdout dropped before anything is computed."""
+    before = before or development_before()
     rows = []
     for row in candles:
         day, minute = _stamp(row[0])
@@ -247,11 +256,12 @@ def development_rows(candles: list[list], before: date = HOLDOUT_FROM) -> list[t
 
 def load_development(data: Path, name: str) -> Bars | None:
     rows: list[tuple] = []
-    for year in range(FIRST_YEAR, HOLDOUT_FROM.year + 1):   # a later year's file is never opened
+    before = development_before()
+    for year in range(FIRST_YEAR, before.year + 1):   # a later year's file is never opened
         path = data / "5minute" / name / f"{year}.json.gz"
         if path.exists():
             with gzip.open(path, "rt", encoding="utf-8") as fh:
-                rows.extend(development_rows(json.load(fh)["candles"]))
+                rows.extend(development_rows(json.load(fh)["candles"], before))
     return bars_of(rows)
 
 

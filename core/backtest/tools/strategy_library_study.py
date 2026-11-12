@@ -274,8 +274,7 @@ def run(out: Path, holdout: bool = False, limit_stocks: int | None = None) -> di
     from backtest.core.certify import bh_adjusted
     from backtest.core.data import Cache
     from backtest.core.holdout_once import marker as spent_marker
-    from backtest.splits import embargoed_split
-    from backtest.tools.index_study_common import INSTRUMENTS, SELECTION_END, development_windows
+    from backtest.tools.index_study_common import INSTRUMENTS, SELECTION_END, development_windows, research_split
     from strategy_lab.stats import deflated_sharpe_from_returns, pbo_cscv
     p = sm.load_prereg()["params"]
     min_bars = sm.load_prereg()["data"]["min_session_bars"]
@@ -295,7 +294,7 @@ def run(out: Path, holdout: bool = False, limit_stocks: int | None = None) -> di
              "cut": sm.hm(p["owner"]["last_entry"])}
     all_s = sorted({b.ts.date().isoformat() for b in cache.bars("5minute", NIFTY)})
     windows = development_windows(all_s)
-    hold = set(embargoed_split(all_s)["holdout"]) if holdout else set()
+    hold = set(research_split(all_s)["holdout"]) if holdout else set()
     keep = windows["development"] | hold
     decide = sorted(keep)                                     # decision sessions: development (+ holdout) only
     report = {"label": LABEL, "ticket": TICKET, "prereg": PREREG.name, "prereg_digest": key, "holdout": holdout,

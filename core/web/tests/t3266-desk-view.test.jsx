@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {renderToStaticMarkup as render} from 'react-dom/server';
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
-import {DeskScreen} from '../components/desk/DeskView';
+import {DeskCase, DeskScreen} from '../components/desk/DeskView';
 import SideSection from '../components/ui/SideSection';
 import {ageText, deskSections, focusRow, kpiLine, numbersLine, partLines, screenStrings} from '../components/desk/desk-view-model';
 import {stripPrivate} from '../lib/owner-private.mjs';
@@ -62,7 +62,7 @@ describe('the Desk view model', () => {
 });
 
 describe('the Desk page', () => {
-  it('draws each row as label + numbers + one status word, act now first, the reason only behind ?', () => {
+  it('draws each row as label + numbers + one status word, act now first, the reason in its case, no ? per row', () => {
     const html = page({body: BODY});
     const t = text(html);
     expect(t.indexOf('Buy NIFTY NOV 25300 CE')).toBeLessThan(t.indexOf('Buy TATAMOTORS'));
@@ -70,8 +70,11 @@ describe('the Desk page', () => {
     expect([...html.matchAll(/data-testid="desk-row-status"[^>]*>([^<]*)</g)].map(m => m[1]))
       .toEqual(['Ready', 'Ready', 'Watch']);   // info is folded at first; a held position is not a row
     expect(t).toContain('Entry 120.50 · Stop 101.25 · T1 140.00 · OI 1,520 lots · Spread 0.8% · 5 min');
-    expect(html).toContain('aria-label="Why: Buy NIFTY NOV 25300 CE (SIMULATED)"');
-    expect(html).not.toContain('data-testid="desk-row-why"');   // the row's reason is behind its ? until asked (the open case shows it)
+    // owner 10 Nov 2026 (too many ?): no "?" per row; the row's reason is in its case beside the list
+    expect(html).not.toContain('aria-label="Why: ');
+    expect(html).not.toMatch(/>\?<\/button>/);
+    const first = BODY.rows.find(r => r.why);
+    expect(render(<DeskCase row={first} now={NOW} />)).toContain(`data-testid="desk-case-why">${first.why}<`);
     expect(t).toContain('Your positions could not be read: Tracker did not answer');
     expect(t).toContain('2 setups today, 1 ready.');
   });

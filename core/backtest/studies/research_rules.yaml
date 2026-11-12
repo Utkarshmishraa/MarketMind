@@ -372,20 +372,6 @@ rules:
     warmup_sessions: 150
     params: {my_strategy: stock-ema-9-20-45-hold-3-sessions}
     status: NOT CERTIFIED
-  - name: MY_DEMA_10_20_60_BREAKOUT
-    title: "My strategy (live): DEMA 10/20 cross, 60 min breakout"
-    ticket: T-3244
-    source: "core/config/my_strategies.yaml id dema-10-20-60-breakout (the owner live My strategy, T-3144); entry: the live pass ideas.ideas.my_strategies.scan"
-    preregistration: null
-    detector: backtest.tools.my_strategy_rules:research_rule
-    universe: [FNO_STOCKS, NIFTY, BANKNIFTY]
-    timeframe: 5minute
-    sides: long
-    costs: futures
-    registered: 2026-11-08
-    warmup_sessions: 150
-    params: {my_strategy: dema-10-20-60-breakout}
-    status: NOT CERTIFIED
   - name: MY_DEMA_10_20_15_BREAKDOWN
     title: "My strategy (live): DEMA 10/20 cross, 15 min breakdown"
     ticket: T-3244

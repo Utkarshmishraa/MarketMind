@@ -10,6 +10,7 @@ import httpx
 import json
 import shared.session
 from datetime import date, datetime, time, timedelta, timezone
+from shared.contracts.kite_session import PRIMARY_ACCOUNT, account_ids
 from shared.contracts.session_date import IST
 from shared.observability.service_token import service_headers
 from trades import account_reads, delivery, fills_basis, holdings_sale_repair, trade_advice
@@ -49,6 +50,50 @@ class SyncMixin:
                 or not isinstance(body.get("net"), list):
             raise RuntimeError("MarketMind server positions body incomplete")
         return body
+
+    async def _with_accounts(self, client: httpx.AsyncClient, body: dict, now: datetime) -> dict:
+        """T-3313 (owner 12 Nov 2026): the primary read ``body`` plus each further registered account's own book, for
+        TRACKING only. Every row is stamped with its Zerodha login's one-way mark (``kite_user``) and a further
+        account's rows with its ``account_id`` (trades.position_key keeps them apart: the same contract in two accounts
+        is two legs, never one mixed leg, and an account read twice lands on the same keys, never counted twice).
+        ``accounts_read`` lists the accounts this pass read: a stored leg of an account NOT read is neither closed nor
+        updated (``_apply``). With one account registered the body is the primary read with its mark."""
+        marks = {PRIMARY_ACCOUNT: body.get("user_mark")}
+        for row in (body.get("net") or []) + (body.get("open") or []) + (body.get("day") or []):
+            if isinstance(row, dict) and marks[PRIMARY_ACCOUNT]:
+                row["kite_user"] = marks[PRIMARY_ACCOUNT]
+        read, problems = [PRIMARY_ACCOUNT], {}
+        for account in (a for a in account_ids() if a != PRIMARY_ACCOUNT):
+            other, problem = await self._fetch_account(client, account)
+            if other is None:
+                problems[account] = problem
+                continue
+            marks[account] = other.get("user_mark")
+            for name in ("open", "net", "day"):
+                for row in other.get(name) or []:
+                    if isinstance(row, dict):
+                        row["account_id"] = account
+                        if marks[account]:
+                            row["kite_user"] = marks[account]
+                        body.setdefault(name, []).append(row)
+            read.append(account)
+        body["accounts_read"], body["user_marks"] = read, marks
+        if len(read) + len(problems) > 1:   # the Trades page says which further account was not read this pass
+            self.state["kite_accounts"] = {"read": read, "failed": problems, "at": _iso(now)}
+        return body
+
+    async def _fetch_account(self, client: httpx.AsyncClient, account: str) -> tuple[dict | None, str | None]:
+        """One further account's positions (GET /kite/positions?account=, the broker's read on its own key)."""
+        try:
+            _local(self.cfg.server_base)
+            response = await client.get(self.cfg.server_base + "/kite/positions", params={"account": account})
+            other = response.json() if response.status_code == 200 else None
+        except (httpx.HTTPError, ValueError) as exc:
+            return None, type(exc).__name__
+        if not isinstance(other, dict) or other.get("status") != "AVAILABLE" \
+                or not isinstance(other.get("open"), list) or not isinstance(other.get("net"), list):
+            return None, f"HTTP {response.status_code}"
+        return other, None
 
     async def _underlying(self, client: httpx.AsyncClient, symbol: str | None, now: datetime) -> dict:
         """Underlying LTP and ATR(14) per timeframe from the signal engine (loopback).
@@ -170,6 +215,8 @@ class SyncMixin:
             except Exception as exc:  # noqa: BLE001 - handled under the lock below
                 error = exc
             self.reads.note_read(account_reads.POSITIONS, error is None)
+            if error is None:
+                body = await self._with_accounts(client, body, now)   # T-3313: further accounts, tracking only
             self._note_kite_read(body, error, now)
             if error is None:
                 sig = positions_signature(body)
@@ -193,9 +240,18 @@ class SyncMixin:
                 if account_reads.FILLS in reads or self._last_fills is None or journal_day != self._last_fills_day:
                     fills = await self._fetch_fills(client, journal_day, now)
                     self.reads.note_read(account_reads.FILLS, fills is not None)
+                    # no primary fills: every account builds on Kite's figures alike, none is dropped
+                    with_fills = {PRIMARY_ACCOUNT} if fills is not None else set(body.get("accounts_read") or [])
+                    if fills is not None:   # T-3313: each further account's own fills (stamped)
+                        for account in body.get("accounts_read", [])[1:]:
+                            more = await self._fetch_fills(client, journal_day, now, account=account)
+                            if more is not None:   # an unread journal is unknown, never "no fills"
+                                fills, _ = fills + more, with_fills.add(account)
                     self._last_fills, self._last_fills_day = fills, journal_day
+                    self._last_fills_accounts = with_fills
                 else:
                     fills = copy.deepcopy(self._last_fills)   # the stored copy never changes with a pass
+                _drop_accounts_without_fills(body, getattr(self, "_last_fills_accounts", {PRIMARY_ACCOUNT}))
         async with self._lock:
             if seq < getattr(self, "_applied_seq", 0):
                 return dict(self.state)
@@ -256,7 +312,9 @@ class SyncMixin:
         (delivery.holding_carry). The server's holdings read (GET /zerodha/holdings) is made only when a row sold
         from holdings, and a priced answer is kept for the process (a holding's average does not change with a sale);
         an unpriced one is asked again after HOLDINGS_RETRY_SECONDS."""
-        wanted = {position_key(r): r for r in body.get("net") or [] if delivery.sold_from_holdings(r)}
+        # T-3313: holdings are read for the primary account only, so only its rows are matched against them
+        wanted = {position_key(r): r for r in body.get("net") or []
+                  if delivery.sold_from_holdings(r) and not r.get("account_id")}
         if not wanted:
             return {}
         cache = self._holding_carry_cache
@@ -437,6 +495,8 @@ class SyncMixin:
                 "avg_basis": "KITE_NET_AVERAGE", "ltp": _num(row.get("last_price")),
                 # T-2844: Kite's previous-session close; a REST last_price equal to it is no trade of today yet
                 "close_price": _num(row.get("close_price")),
+                **({"kite_user": row["kite_user"]} if row.get("kite_user") else {}),   # T-3313: whose login
+                **({"account_id": row["account_id"]} if row.get("account_id") else {}),
                 "side": "BUY" if (quantity or 0) > 0 else "SELL"}
 
     # ── fills basis (T-253): legs, averages and P&L come from fills, never from Kite's day-average price ──
@@ -452,7 +512,8 @@ class SyncMixin:
             stored = self._open_rows(conn)
         return self._read_day(None, net, stored, now)
 
-    async def _fetch_fills(self, client: httpx.AsyncClient, session: str, now: datetime) -> list[dict] | None:
+    async def _fetch_fills(self, client: httpx.AsyncClient, session: str, now: datetime,
+                           account: str | None = None) -> list[dict] | None:
         """The executed fills of the broker ``session`` (``_journal_day``) from the server's read-only trade journal
         (GET /kite/trade-journal?session_date=). None when unavailable or unusable: the Tracker then keeps Kite's
         position figures and every fills-derived number is unknown (never 0). A session after the server's calendar
@@ -462,7 +523,8 @@ class SyncMixin:
             return []
         try:
             _local(self.cfg.server_base)
-            response = await client.get(self.cfg.server_base + "/kite/trade-journal", params={"session_date": session})
+            params = {"session_date": session} if account is None else {"session_date": session, "account": account}
+            response = await client.get(self.cfg.server_base + "/kite/trade-journal", params=params)
             if response.status_code != 200:
                 return None
             body = response.json()
@@ -476,6 +538,8 @@ class SyncMixin:
         if body.get("status") != "AVAILABLE" and not empty_ok:
             return None
         fills = [fills_basis.parse_fill(r) for r in body["items"]]
+        if account is not None:   # T-3313: a further account's fills key to its own legs (fills_basis.contract_key)
+            fills = [None if f is None else {**f, "account_id": account} for f in fills]
         return None if any(f is None for f in fills) else fills
 
     def _read_day(self, fills: list[dict] | None, net: dict, stored: dict[str, dict], now: datetime) -> str:
@@ -506,3 +570,14 @@ class SyncMixin:
             return day
         sched = tracker_schedule(self.cfg)
         return shared.session.next_session(date.fromisoformat(day), schedule=sched).isoformat() if sched else day
+
+def _drop_accounts_without_fills(body: dict, with_fills: set) -> None:
+    """T-3313 review: a further account whose positions were read but whose fills were not is treated as NOT read this
+    pass (its stored legs are parked by _apply, never rebuilt without their fills or closed); the primary stays."""
+    read = body.get("accounts_read") or []
+    missing = {a for a in read[1:] if a not in with_fills}
+    if not missing:
+        return
+    body["accounts_read"] = [a for a in read if a not in missing]
+    for name in ("open", "net", "day"):
+        body[name] = [r for r in body.get(name) or [] if not (isinstance(r, dict) and r.get("account_id") in missing)]

@@ -34,6 +34,13 @@ once while one background build replaces it, as an off-market read is, in the se
 waits for a build, and the build's ``monitor_changed`` wakes the tab when the body differs. It is no screen, so it renews no
 viewer lease (no push or price-refresh builds follow it). Its first read, with nothing kept, still waits.
 
+T-3314 (slow list 11 Nov: GET /api/ideas/desk/view p95 8.0 s, p50 15 ms): with no open position a build is current for
+the 30 s idle window only, so the Desk's page opens and its 120 s safety re-reads, in the session, waited for a full
+build (stores, card annotation, quotes) although the Desk page re-reads its view at once on ``desk_view_changed``. The Desk
+view's GET (``latest(key, wait=False)``) is served the kept build while one background build replaces it; the new build's
+``monitor_changed`` makes a new Desk view, announced to the page. A write since the kept build (approve, link, scan) still
+makes it wait, as does a first read with nothing kept.
+
 Honest data: a served body carries ``snapshot: {built_at, age_seconds, build_seconds, version}`` (also as headers), and
 every quote age is computed at SERVE time: each open position's quote_age_seconds grows by the whole seconds since the
 build, and a FRESH quote that passed monitoring.quote_stale_seconds is served STALE. Decision support only: nothing here
@@ -116,7 +123,7 @@ class MonitorSnapshot:
         self.changes = 0                     # relevant change hints seen (the bus seq also counts our own pushes)
         self.loop: asyncio.AbstractEventLoop | None = None
         self.stats = {"builds": 0, "served": 0, "joined": 0, "pushed": 0, "push_builds": 0, "refresh_builds": 0,
-                      "quiet_kept": 0, "hidden_kept": 0}
+                      "quiet_kept": 0, "hidden_kept": 0, "pushed_kept": 0}
         self._lock = threading.Lock()
         self._push_handle = None
         self._timers: dict[Any, Any] = {}
@@ -261,8 +268,18 @@ class MonitorSnapshot:
                         built_at=entry["built_at"], segment=segment or "all")
 
     # ---------------------------------------------------------------- serve (event loop)
-    async def _entry(self, key, hidden: bool) -> tuple[dict, str]:
-        """The build a read is served from and how (the rules of ``serve``); a non-hidden read renews the viewer lease."""
+    def write_kept(self, key) -> dict | None:
+        """T-3314: the kept build when no write was made or is in progress since it (it may only have aged or been
+        hinted), else None."""
+        entry = self.entries.get(key)
+        if entry is None or entry["generation"] != self.writes["generation"] or self.writes["active"]:
+            return None
+        return entry
+
+    async def _entry(self, key, hidden: bool, pushed: bool = False) -> tuple[dict, str]:
+        """The build a read is served from and how (the rules of ``serve``); a non-hidden read renews the viewer lease.
+        ``pushed``: the reader is told of the next build by a push (the Desk view), so it is served the kept build while
+        one background build replaces it, unless a write was made since (T-3314)."""
         self.loop = asyncio.get_running_loop()
         if not hidden:
             self.viewed[key] = monotonic()
@@ -273,6 +290,8 @@ class MonitorSnapshot:
                 self.stats["quiet_kept"] += 1
             elif hidden and (entry := self.entries.get(key)) is not None:
                 self.stats["hidden_kept"] += 1
+            elif pushed and (entry := self.write_kept(key)) is not None:
+                self.stats["pushed_kept"] += 1
             if entry is not None:
                 how = "kept"
                 self._flight(key)   # the one background build (joins a fresh one in flight)
@@ -280,12 +299,13 @@ class MonitorSnapshot:
                 entry, how = await asyncio.shield(self._flight(key)), "rebuilt"
         return entry, how
 
-    async def latest(self, key) -> tuple[dict, dict]:
+    async def latest(self, key, wait: bool = True) -> tuple[dict, dict]:
         """T-3266: the build result a read of ``key`` would be served from (same rules as ``serve``: current, kept or
         rebuilt) and its meta {built_at, age_seconds, version}, for the Desk view (ideas/desk_view.py). The result is
         shared: the caller never changes it. Renews the viewer lease, so change hints keep rebuilding it while the Desk
-        is open."""
-        entry, _how = await self._entry(key, False)
+        is open. T-3314: ``wait=False`` (a Desk GET; its page re-reads on ``desk_view_changed``) is served the kept build
+        at once while one background build replaces it, unless a write was made since or nothing is kept."""
+        entry, _how = await self._entry(key, False, pushed=not wait)
         elapsed = int(max(0.0, monotonic() - entry["built_mono"]))
         return entry["result"], {"built_at": entry["built_at"], "age_seconds": elapsed,
                                  "version": entry["result"].get("version"), "stale_limit": entry["stale_limit"],

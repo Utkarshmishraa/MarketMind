@@ -351,9 +351,24 @@ gate_cache:
 # the jobs limit stays 6 GB; 10 workers is the most ever observed (6 Nov rebuild, T-3130: 3,335 MB of 6,144 MB in the
 # hourly memory series, about 334 MB a worker, no out-of-memory row). Hourly samples can miss the peak, and a 5 Nov run at
 # 4 CPUs also reached 3,464 MB, so 14 workers (about 350 MB each) is unproven: raise it only after a measured run.
+# Owner incident brief 10 Nov 2026: 10 workers are NOT safe. On 10 Nov (a holiday, 16 CPUs) a full rebuild with 10 workers
+# filled the 6 GB limit (watchdog memory.jsonl 6,144 of 6,144 MB at 08:44 and 10:24-11:28 UTC), thrashed through about 4 GB
+# of swap and stalled at 1 of 224 symbols: a worker grows over its symbols (it is replaced only after
+# max_tasks_per_worker), so the early 334 MB a worker of 6 Nov is not its peak. Measured 8 Nov 13:05-13:17 IST
+# (reports/backtest_rebuild.log, the owner's in-session rebuild under a 10 GB cap): 8 and 12 workers reached 9.3-9.4 GB,
+# "workers peak ~1.5 GB each on 10-year data". 3 workers (about 4.5 GB) plus the parent's merge fit the 6 GB limit; the
+# jobs container has no swap (compose memswap_limit) and the stale-cache rebuild stops itself under memory pressure
+# (backtest.core.stale_check). UNCALIBRATED for throughput: each rebuild's heartbeat (rebuild_progress.json) records
+# memory and symbols per minute; raise this only from those measurements.
+# Owner, 11 Nov 2026 ("make the heavy processes lighter ... so they do not break our system at run time"; 23:30 the
+# Docker engine failed with ~1 GB free in the 12 GB WSL VM): the jobs limit is 4.5 GB (deploy/docker/compose.yaml), so 2
+# workers (~3 GB) plus the parent's merge; 3 would reach the rebuild's 92 % memory stop. vm_free_min_mb (UNCALIBRATED,
+# first value from that incident): the rebuild stops itself cleanly (and resumes on its next run) when the WSL VM, which
+# Docker and every test run share, has less than this many MB free on two heartbeats in a row.
 parallel:
   workers: 0
-  max_workers: 10
+  max_workers: 2
+  vm_free_min_mb: 768
   max_tasks_per_worker: 200             # a worker process is replaced after this many symbols (bounds memory growth)
   incremental: true                     # compute only sessions after each symbol's stored resume point; `run --full` ignores it
 
@@ -376,3 +391,18 @@ modelled_premium_benchmark:
   trades: 1191                           # REAL_OPTION trades relabelled on recorded and on modelled premiums
   model_gain_rs_per_trade: 180           # model minus recorded, net rupees a trade after the same costs
   ci95_rs_per_trade: [94, 261]           # session-bootstrap 95 % interval of that difference
+
+# T-3317 (12 Nov 2026): the ONE development/holdout boundary of the research tools over the stored NIFTY history
+# (backtest/tools/index_study_common.py research_split: study_windows, development_windows, research_rules, every
+# pre-registered index/stock study, setup tuning and search). It used to be the latest 25 % of whatever history the copy
+# held, so it moved when history grew: on the 9 Nov copy (NIFTY from 2016-01-01) the holdout began 2024-02-19, and
+# T-3146 / T-3191-era runs read 2024-02-19 .. 2024-04-25 as development. Now a fixed date: sessions from holdout_from are
+# holdout, the validation.yaml embargo (labelling.horizon_sessions) sessions before it are read by nobody (2024-04-26,
+# 2024-04-29), everything earlier is development (to 2024-04-25). 2024-04-30 is the date the pre-registrations that name
+# this split already state (T-3131 index EMA 45-minute, T-3212 close-entry pullback) and the split every 6-8 Nov study
+# report recorded, so their holdout claims stay valid. The 4-5 Nov reports recorded 2024-04-29 (one session earlier);
+# 2024-04-29 is embargo here, so no session spent as holdout then becomes development. A design value, not a market
+# fact. The backtest gate's own split (validation.yaml split.holdout_fraction over trade sessions) is NOT this value,
+# and this block is outside the backtest version (backtest/core/gate_store.py hashes only engine and gate_cache here).
+research_split:
+  holdout_from: "2024-04-30"

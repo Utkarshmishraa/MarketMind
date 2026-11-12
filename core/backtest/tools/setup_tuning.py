@@ -11,6 +11,7 @@ tuning again with outcomes shuffled inside each session. Layer B is the underlyi
     python -m backtest.tools.setup_tuning --rows --data <copy> --work <dir> --shard k/n
     python -m backtest.tools.setup_tuning --tune <setup number> --work <dir> [--shuffles 100]
     python -m backtest.tools.setup_tuning --layer-a --data <copy> --work <dir>        (WSL: recorded ideas, real premiums)
+    python -m backtest.tools.setup_tuning --day-table N --data <copy> --work <dir>, then --day-luck N --work <dir>   (T-3237: does the day choice beat random sessions?)
 """
 from __future__ import annotations
 
@@ -26,6 +27,7 @@ import numpy as np
 from backtest import alert_filter as af
 from backtest import ema_cross_cuts as ec
 from backtest.tools import ema_cross_timeframes_study as study
+from backtest.tools import owner_method_study as o
 from backtest.tools import setup_search as ss
 from shared.contracts.kite_names import INDEX_SPOT_NAMES
 
@@ -274,8 +276,23 @@ class Line:
         self.year = np.array([ec.from_day(int(d)).year for d in np.unique(rows["day"])])[np.unique(rows["day"], return_inverse=True)[1]].astype(np.int16) - ss.YEARS[0]
         self.perm: np.ndarray | None = None
         self._net: dict[int, np.ndarray] = {}
+        self._moved: tuple[np.ndarray, np.ndarray] | None = None
+        self._net_moved: dict[int, np.ndarray] = {}
+
+    def move_days(self, y: np.ndarray | None, atr_pct: np.ndarray | None) -> None:
+        """T-3237: each row's outcomes read from another session's candle at the same clock (``y`` rows x COLUMNS, NaN where that session has no such candle),
+        the measured cost of this row's clock re-read on that candle's ATR. None puts them back."""
+        self._moved = None if y is None else (y, atr_pct)
+        self._net_moved = {}
 
     def net(self, col: int) -> np.ndarray:
+        if self._moved is not None:
+            got = self._net_moved.get(col)
+            if got is None:
+                y, atr_pct = self._moved
+                with np.errstate(invalid="ignore", divide="ignore"):
+                    got = self._net_moved[col] = ((y[:, col].astype(np.float32) - self.cost * self.rows["atr_pct"] / atr_pct) / COLUMNS[col]["stop"]).astype(np.float32)
+            return got
         got = self._net.get(col)
         if got is None:
             stop = COLUMNS[col]["stop"]
@@ -337,8 +354,10 @@ class Scorer:
             out = (np.zeros(size), np.zeros(size))
         else:
             idx = first_of_cross(line.rows["sid_cross"], mask_of(line.rows, cfg, self.tuned))
-            year = line.year[idx]
-            out = (np.bincount(year, line.net(cfg["exit"])[idx], minlength=size), np.bincount(year, minlength=size).astype(float))
+            net = line.net(cfg["exit"])[idx]
+            known = np.isfinite(net)          # a moved session with no candle at that clock (T-3237) is no trade
+            year = line.year[idx][known]
+            out = (np.bincount(year, net[known], minlength=size), np.bincount(year, minlength=size).astype(float))
         self.memo[key] = out
         return out
 
@@ -938,6 +957,175 @@ def report_text(work: Path, summary_text: str) -> tuple[str, dict]:
     return "\n".join(lines) + "\n", payload
 
 
+# ---------------------------------------------------------------------------------------------------------- T-3237 day-level luck
+
+DAY_LUCK_SEED = 3237
+
+
+def every_candle_outcomes(base: ec.Base, frame: ec.Frame, facts: ec.Days, side: int, exit_minute: int) -> dict[str, np.ndarray]:
+    """Every closed candle of one timeframe inside the plan window (as ``setup_rows`` keeps them), walked on the exit grid on the setup's side: the table a moved
+    session's outcome is read from. Key = IST day * 1440 + minutes after that session's open at the candle's close."""
+    idx = np.arange(len(frame.c))
+    mins = ec.clock(frame.close_at) - facts.open_minute[np.searchsorted(facts.days, frame.day)]
+    idx = idx[mins <= 315]
+    done = walk_grid(base, frame.close_at[idx], frame.day[idx], frame.atr[idx], np.full(len(idx), side, dtype=np.int64), frame.tf, exit_minute)
+    good = done["valid"]
+    key = frame.day[idx][good].astype(np.int64) * 1440 + mins[idx][good]
+    order = np.argsort(key, kind="stable")
+    return {"key": key[order], "y": done["y"][good][order].astype(np.float16), "atr_pct": done["atr_pct"][good][order]}
+
+
+def run_day_table(work: Path, number: int) -> None:
+    """The outcome of every candle of each timeframe of setup ``number``'s lines, per symbol of its rows, development sessions only (``run_rows``'s cut)."""
+    from backtest.core import data_root, file_name, load_config
+    from backtest.core.data import Cache
+    config = load_config()
+    cache = Cache(data_root(config), config)
+    nifty_all = cache.bars("5minute", INDEX_SPOT_NAMES["NIFTY"])
+    windows = study.study_windows(nifty_all)
+    exit_minute = sum(int(p) * m for p, m in zip(study.plan_window("")[2].split(":"), (60, 1)))
+    setup = SETUPS[number]
+    tfs = sorted({d["tf"] for d in signal_defs(setup)})
+    target = work / "day_table" / str(number)
+    target.mkdir(parents=True, exist_ok=True)
+    for path in sorted((work / "rows" / str(setup.get("rows_from", number))).glob("*.npz")):
+        with np.load(path) as held:
+            symbol = str(held["symbol"])
+        bars = study.development_bars(cache.bars("5minute", symbol), windows["development"], windows["holdout_from"])
+        base, facts = ec.build_base(bars), ec.build_days(bars)
+        out = {}
+        for tf in tfs:
+            got = every_candle_outcomes(base, ec.build_frame(bars, tf), facts, setup["side"], exit_minute)
+            out.update({f"{k}_{tf}": v for k, v in got.items()})
+        np.savez(target / f"{file_name(symbol)}.npz", **out)
+        print(symbol, {tf: len(out[f"key_{tf}"]) for tf in tfs}, flush=True)
+    (target / "windows.json").write_text(json.dumps({"range": windows["range"], "holdout_from": windows["holdout_from"]}), encoding="utf-8")
+
+
+def moved_rows(rows: dict, tf_table: dict[str, np.ndarray], src_day: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """(y, atr_pct) of each row read from session ``src_day`` (one per row) at the row's clock; NaN where that session has no candle at that clock."""
+    key = src_day.astype(np.int64) * 1440 + rows["mins"].astype(np.int64)
+    at = np.searchsorted(tf_table["key"], key)
+    hit = at < len(tf_table["key"])
+    hit[hit] = tf_table["key"][at[hit]] == key[hit]
+    y = np.full((len(key), len(COLUMNS)), np.nan, dtype=np.float32)
+    atr = np.full(len(key), np.nan, dtype=np.float32)
+    y[hit], atr[hit] = tf_table["y"][at[hit]], tf_table["atr_pct"][at[hit]]
+    return y, atr
+
+
+def apply_day_map(lines: dict[int, Line], tf_of_line: dict[int, int], tables: dict[int, dict], calendar: np.ndarray, day_map: np.ndarray | None) -> None:
+    """One map for every line (session k reads session day_map[k] of ``calendar``); None puts the real outcomes back. One symbol a setup (the table's)."""
+    for number, line in lines.items():
+        if day_map is None:
+            line.move_days(None, None)
+            continue
+        src = calendar[day_map[np.searchsorted(calendar, line.rows["day"])]]
+        line.move_days(*moved_rows(line.rows, tables[tf_of_line[number]], src))
+
+
+def in_calendar(lines: dict[int, Line], calendar: np.ndarray) -> tuple[dict[int, Line], int]:
+    """Only rows on sessions of the outcome table: a row whose own session cannot be read there is left out of the real run and of every moved run alike."""
+    out, dropped = {}, 0
+    for number, line in lines.items():
+        keep = np.isin(line.rows["day"], calendar)
+        dropped += int((~keep).sum())
+        out[number] = Line({k: v[keep] for k, v in line.rows.items()}, line.cost[keep], line.stress[keep])
+    return out, dropped
+
+
+def p_at_least(real: float, luck: np.ndarray) -> float:
+    """Share of luck runs at or above the real figure, counting the real run itself (never 0)."""
+    luck = luck[np.isfinite(luck)]
+    return round(float((1 + (luck >= real).sum()) / (1 + len(luck))), 4)
+
+
+def run_day_luck(work: Path, number: int, maps: int, shifts: int, nested_maps: int, nested_shifts: int) -> None:
+    """Does the setup's DAY choice beat random sessions? Its picks stay where they are; each pick's outcome is read from another session at the same clock
+    (a permutation of whole sessions: every filter that is constant over a day is broken, the market's drift stays in), and from a circular shift of the
+    sessions (keeps runs of days together, the harsher reading). Two readings: the tuned row fixed (p-value, session-bootstrap interval of the mean and of
+    its excess over every session at the same clock), and the whole nested tuning again on moved sessions, so every try is counted again."""
+    from backtest.core import file_name
+    setup = SETUPS[number]
+    defs = signal_defs(setup)
+    lines, meta = load_lines(work, number, defs, setup.get("classes"), setup.get("cost", "mean"))
+    if len(meta["symbols"]) != 1:
+        raise SystemExit("the day-level luck test reads one symbol's sessions; this setup has several")
+    held = np.load(work / "day_table" / str(number) / f"{file_name(meta['symbols'][0])}.npz")
+    tfs = sorted({d["tf"] for d in defs})
+    tables = {tf: {k: held[f"{k}_{tf}"] for k in ("key", "y", "atr_pct")} for tf in tfs}
+    tf_of_line = {i: d["tf"] for i, d in enumerate(defs)}
+    calendar = np.unique(np.concatenate([tables[tf]["key"] // 1440 for tf in tfs]))
+    first_row = min(int(x.rows["day"].min()) for x in lines.values())
+    calendar = calendar[calendar >= first_row]
+    lines, dropped = in_calendar(lines, calendar)
+    tuned, dims, start = dims_of(setup, defs)
+    stored = json.loads((work / f"tuned_{number}.json").read_text(encoding="utf-8"))["variants"]["as named"]
+    final = {k: v for k, v in stored["tuned_cfg"].items()}
+    scorer = Scorer(lines, tuned)
+    train_masks, test_masks = ss.split_masks()
+    report: dict = {"number": number, "name": setup["name"], "label": LABEL + " T-3237 day-level luck test: outcomes moved across whole development sessions.",
+                    "sessions": int(len(calendar)), "first_session": ec.from_day(int(calendar[0])).isoformat(), "last_session": ec.from_day(int(calendar[-1])).isoformat(),
+                    "rows_outside_the_table_left_out": dropped, "tuned": describe_cfg(final, defs, tuned)}
+    # the identity map must give the stored rows back: the table and the rows are the same candles
+    apply_day_map(lines, tf_of_line, tables, calendar, np.arange(len(calendar)))
+    line = lines[final["line"]]
+    idx = first_of_cross(line.rows["sid_cross"], mask_of(line.rows, final, tuned))
+    same = line.net(final["exit"])[idx]
+    apply_day_map(lines, tf_of_line, tables, calendar, None)
+    y = line.net(final["exit"])[idx].astype(float)
+    report["identity_check"] = {"rows": int(len(idx)), "found": int(np.isfinite(same).sum()), "equal": int(np.isclose(same, y, atol=2e-3).sum())}
+    day = line.rows["day"][idx]
+    real = float(y.mean())
+    ci = ec.session_bootstrap(y, day, draws=2000, seed=DAY_LUCK_SEED)
+    # every session at the same clock: the drift a random day earns at that time, on this line's timeframe, cost on that candle's ATR
+    cost_pct = (line.cost * line.rows["atr_pct"])[idx]
+    table = tables[tf_of_line[final["line"]]]
+    stop = COLUMNS[final["exit"]]["stop"]
+    clock_of = table["key"] % 1440
+    expected = np.array([np.nanmean((table["y"][clock_of == m, final["exit"]].astype(float) - c / table["atr_pct"][clock_of == m]) / stop)
+                         for m, c in zip(line.rows["mins"][idx], cost_pct)])
+    excess = y - expected
+    ex_ci = ec.session_bootstrap(excess, day, draws=2000, seed=DAY_LUCK_SEED)
+    perm_maps = o.day_perms(len(calendar), maps, DAY_LUCK_SEED)
+    shift_maps = o.day_shifts(len(calendar), shifts, DAY_LUCK_SEED + 1)
+    fixed = {}
+    for name, group in (("moved_days", perm_maps), ("shifted_days", shift_maps)):
+        means = []
+        for m in group:
+            src = calendar[m[np.searchsorted(calendar, day)]]
+            yy, aa = moved_rows({"mins": line.rows["mins"][idx]}, table, src)
+            with np.errstate(invalid="ignore", divide="ignore"):
+                v = (yy[:, final["exit"]] - cost_pct / aa) / stop
+            means.append(float(np.nanmean(v)))
+        means = np.array(means)
+        fixed[name] = {"runs": len(means), "median": round(float(np.median(means)), 3), "p95": round(float(np.quantile(means, 0.95)), 3), "p_value": p_at_least(real, means)}
+    report["fixed_row"] = {"n": int(len(y)), "sessions": int(len(np.unique(day))), "net_r": round(real, 3), "net_ci_sessions": [round(ci[0], 3), round(ci[1], 3)] if ci else None,
+                           "every_session_same_clock_r": round(float(expected.mean()), 3), "excess_r": round(float(excess.mean()), 3),
+                           "excess_ci_sessions": [round(ex_ci[0], 3), round(ex_ci[1], 3)] if ex_ci else None, **fixed}
+    real_nested = nested(scorer, start, dims, train_masks, test_masks)
+    report["nested_real"] = {"net_r": real_nested["net_r"], "trades": real_nested["trades"], "stored": stored["nested_oos"]["net_r"]}
+    print("fixed done", json.dumps(report["fixed_row"]), flush=True)
+    for name, group in (("moved_days", perm_maps[:nested_maps]), ("shifted_days", shift_maps[:nested_shifts])):
+        luck = []
+        for k, m in enumerate(group):
+            apply_day_map(lines, tf_of_line, tables, calendar, m)
+            scorer.forget()
+            got = nested(scorer, start, dims, train_masks, test_masks)
+            if got["net_r"] is not None:
+                luck.append(got["net_r"])
+            if k % 20 == 0:
+                print(name, k, flush=True)
+        apply_day_map(lines, tf_of_line, tables, calendar, None)
+        scorer.forget()
+        luck = np.array(luck)
+        report[f"nested_{name}"] = {"runs": len(luck), "median": round(float(np.median(luck)), 3), "p95": round(float(np.quantile(luck, 0.95)), 3),
+                                    "max": round(float(luck.max()), 3), "p_value": p_at_least(real_nested["net_r"], luck)}
+    report["settings_read_real_and_luck"] = len(scorer.tried)
+    (work / f"day_luck_{number}.json").write_text(json.dumps(report, indent=1, default=str), encoding="utf-8")
+    print(json.dumps(report, default=str), flush=True)
+
+
 def record_tries(work: Path) -> None:
     """One row for this tuning in the search record, tries per setup (T-3123), never the study register."""
     from backtest import trial_ledger
@@ -967,6 +1155,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--work", type=Path, required=True)
     parser.add_argument("--shard")
     parser.add_argument("--shuffles", type=int, default=100)
+    parser.add_argument("--day-table", type=int, help="T-3237: every candle's outcome of setup N's timeframes (needs --data)")
+    parser.add_argument("--day-luck", type=int, help="T-3237: the day-level luck test of setup N (after --day-table and --tune N)")
+    parser.add_argument("--maps", type=int, default=2000)
+    parser.add_argument("--shifts", type=int, default=500)
+    parser.add_argument("--nested-maps", type=int, default=200)
+    parser.add_argument("--nested-shifts", type=int, default=100)
     args = parser.parse_args(argv)
     args.work.mkdir(parents=True, exist_ok=True)
     if args.data:
@@ -975,6 +1169,10 @@ def main(argv: list[str] | None = None) -> int:
         run_rows(args.work, args.shard)
     elif args.tune:
         run_tune(args.work, args.tune, args.shuffles)
+    elif args.day_table:
+        run_day_table(args.work, args.day_table)
+    elif args.day_luck:
+        run_day_luck(args.work, args.day_luck, args.maps, args.shifts, args.nested_maps, args.nested_shifts)
     elif args.layer_a:
         run_layer_a(args.data, args.work)
     elif args.cost_check:

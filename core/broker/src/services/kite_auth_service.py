@@ -14,6 +14,8 @@ import time as _time
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import quote
+from shared.contracts.kite_session import PRIMARY_ACCOUNT, account_ids, session_file
 from shared.data_dirs import BROKER_ENV_FILE
 
 import httpx
@@ -42,6 +44,43 @@ _TOKEN_VALIDITY_TTL = 300  # seconds
 # F7 (committee 5 Oct): True when the LAST live check could not reach Kite (network error, 5xx, 429). That is "not
 # verified", not "expired": a short Kite outage must not tell the user to log in again.
 _VERIFY_STATE: dict = {"unreachable": False}
+# T-3313: a second Kite account (kite_limits.yaml ``accounts``) keeps its own validity cache and verify state; the
+# primary account keeps the two dicts above, so a one-account machine is unchanged.
+_ACCOUNT_CACHES: dict[str, dict] = {}
+_ACCOUNT_VERIFY: dict[str, dict] = {}
+
+
+class UnknownAccount(ValueError):
+    """A Kite account id that kite_limits.yaml ``accounts`` does not register (T-3313)."""
+
+
+def _is_primary(account: str | None) -> bool:
+    return not account or account == PRIMARY_ACCOUNT
+
+
+def known_account(account: str | None) -> str:
+    """The registered account id (``primary`` for None); UnknownAccount for any other value (T-3313)."""
+    account = account or PRIMARY_ACCOUNT
+    if account not in account_ids():
+        raise UnknownAccount(f"Kite account '{account}' is not registered (core/config/kite_limits.yaml accounts)")
+    return account
+
+
+def other_accounts() -> tuple[str, ...]:
+    """The registered accounts besides the primary one, in registry order (empty on a one-account machine)."""
+    return tuple(a for a in account_ids() if a != PRIMARY_ACCOUNT)
+
+
+def _cache(account: str | None) -> dict:
+    if _is_primary(account):
+        return _TOKEN_VALIDITY_CACHE
+    return _ACCOUNT_CACHES.setdefault(account, {"valid": None, "at": 0.0, "fingerprint": ""})
+
+
+def _verify_state(account: str | None) -> dict:
+    if _is_primary(account):
+        return _VERIFY_STATE
+    return _ACCOUNT_VERIFY.setdefault(account, {"unreachable": False})
 
 # G1 failure memory (time-awareness audit, 24 Oct 2026): the first retry after a failed Kite read waits this long and
 # every further failure doubles it up to the cap (OPERATIONS values, not market facts).
@@ -105,72 +144,87 @@ class FailureMemory:
 _VERIFY_FAILURES = FailureMemory()
 
 
-def current_fingerprint() -> str:
+def current_fingerprint(account: str | None = None) -> str:
     """Fingerprint (sha256) of the stored API key + access token, '' when either is missing. Never the values."""
-    api_key = (_read_env("ZERODHA_API_KEY") or _read_env("KITE_API_KEY")).strip()
-    access_token = (_read_env("ZERODHA_ACCESS_TOKEN") or _read_env("KITE_ACCESS_TOKEN")).strip()
+    api_key, access_token = credentials(account)
     return _credential_fingerprint(api_key, access_token)
+
+
+def credentials(account: str | None = None) -> tuple[str, str]:
+    """(api_key, access_token) of one account's session file ('' when missing), for this process's own Kite reads
+    only: never logged, never returned to a browser (T-3313; the primary account reads as it always did)."""
+    api_key = (_env("ZERODHA_API_KEY", account) or _env("KITE_API_KEY", account)).strip()
+    access_token = (_env("ZERODHA_ACCESS_TOKEN", account) or _env("KITE_ACCESS_TOKEN", account)).strip()
+    return api_key, access_token
 
 
 # ---------------------------------------------------------------------------
 # Public helpers
 # ---------------------------------------------------------------------------
 
-def verify_token() -> bool:
+def verify_token(account: str | None = None) -> bool:
     """Return True if the stored access token is currently accepted by Kite.
 
     Result is cached for _TOKEN_VALIDITY_TTL seconds so frequent calls
     (e.g. page refreshes) don't burn API rate limits.
     """
     now = _time.time()
-    api_key = _read_env("ZERODHA_API_KEY") or _read_env("KITE_API_KEY")
-    access_token = _read_env("ZERODHA_ACCESS_TOKEN") or _read_env("KITE_ACCESS_TOKEN")
+    cache, state = _cache(account), _verify_state(account)
+    api_key = _env("ZERODHA_API_KEY", account) or _env("KITE_API_KEY", account)
+    access_token = _env("ZERODHA_ACCESS_TOKEN", account) or _env("KITE_ACCESS_TOKEN", account)
     fingerprint = _credential_fingerprint(api_key, access_token)
-    same = _TOKEN_VALIDITY_CACHE["valid"] is not None and _TOKEN_VALIDITY_CACHE.get("fingerprint") == fingerprint
-    age = now - _TOKEN_VALIDITY_CACHE["at"]
-    if same and (_TOKEN_VALIDITY_CACHE["valid"] is False or age < _TOKEN_VALIDITY_TTL):
-        _VERIFY_STATE["unreachable"] = False
-        return bool(_TOKEN_VALIDITY_CACHE["valid"])
+    same = cache["valid"] is not None and cache.get("fingerprint") == fingerprint
+    age = now - cache["at"]
+    if same and (cache["valid"] is False or age < _TOKEN_VALIDITY_TTL):
+        state["unreachable"] = False
+        return bool(cache["valid"])
     # T-2317 (live 29 Oct: /kite/status 0.52 s): every 5 minutes one status read waited for the live Kite
     # profile check. A VALID answer for these same credentials up to _TOKEN_VALIDITY_STALE old is now answered at once
     # while ONE background check replaces it (SWR, as src.core.swr): a rejection lands on the next read; a token never
     # checked, a new login, or an answer older than that still waits for the check.
-    if same and _TOKEN_VALIDITY_CACHE["valid"] is True and age < _TOKEN_VALIDITY_STALE:
+    if same and cache["valid"] is True and age < _TOKEN_VALIDITY_STALE:
+        running = _recheck_state(account)
         with _RECHECK_LOCK:
-            start = not _RECHECK["running"]
-            _RECHECK["running"] = True
+            start = not running["running"]
+            running["running"] = True
         if start:
-            threading.Thread(target=_recheck, args=(api_key, access_token, fingerprint), name="kite-token-check",
-                             daemon=True).start()
-        _VERIFY_STATE["unreachable"] = False
+            threading.Thread(target=_recheck, args=(api_key, access_token, fingerprint, account),
+                             name="kite-token-check", daemon=True).start()
+        state["unreachable"] = False
         return True
 
     if not api_key or not access_token:
-        _TOKEN_VALIDITY_CACHE["valid"] = False
-        _TOKEN_VALIDITY_CACHE["at"] = _time.time()
-        _TOKEN_VALIDITY_CACHE["fingerprint"] = ""
+        cache["valid"] = False
+        cache["at"] = _time.time()
+        cache["fingerprint"] = ""
         return False
-    return _check_live(api_key, access_token, fingerprint)
+    return _check_live(api_key, access_token, fingerprint, account)
 
 
 _TOKEN_VALIDITY_STALE = 2 * _TOKEN_VALIDITY_TTL   # T-2317: a VALID answer is served this long while it is re-checked
 _RECHECK_LOCK = threading.Lock()
 _RECHECK: dict = {"running": False}
+_ACCOUNT_RECHECK: dict[str, dict] = {}
 
 
-def _recheck(api_key: str, access_token: str, fingerprint: str) -> None:
+def _recheck_state(account: str | None) -> dict:
+    return _RECHECK if _is_primary(account) else _ACCOUNT_RECHECK.setdefault(account, {"running": False})
+
+
+def _recheck(api_key: str, access_token: str, fingerprint: str, account: str | None = None) -> None:
     """The background re-check of a held VALID answer (one at a time); its result replaces the cached one."""
     try:
-        _check_live(api_key, access_token, fingerprint)
+        _check_live(api_key, access_token, fingerprint, account)
     finally:
         with _RECHECK_LOCK:
-            _RECHECK["running"] = False
+            _recheck_state(account)["running"] = False
 
 
-def _check_live(api_key: str, access_token: str, fingerprint: str) -> bool:
+def _check_live(api_key: str, access_token: str, fingerprint: str, account: str | None = None) -> bool:
     """One live Kite profile call (behind the failure back-off); records and returns the verdict."""
+    state, cache = _verify_state(account), _cache(account)
     if _VERIFY_FAILURES.retry_in(fingerprint) > 0:   # Kite was unreachable a moment ago: back off, still "unverified"
-        _VERIFY_STATE["unreachable"] = True
+        state["unreachable"] = True
         return False
     try:
         resp = httpx.get(
@@ -182,35 +236,42 @@ def _check_live(api_key: str, access_token: str, fingerprint: str) -> bool:
             timeout=5,
         )
         if resp.status_code >= 500 or resp.status_code == 429:
-            _VERIFY_STATE["unreachable"] = True      # Kite itself is failing: not an answer about the token
+            state["unreachable"] = True      # Kite itself is failing: not an answer about the token
             _VERIFY_FAILURES.failed(fingerprint)
             return False
         valid = resp.status_code == 200 and resp.json().get("status") == "success"
     except Exception:
         # Network failure: not an answer about the token (never cached as invalid), but backed off
-        _VERIFY_STATE["unreachable"] = True
+        state["unreachable"] = True
         _VERIFY_FAILURES.failed(fingerprint)
         return False
-    _VERIFY_STATE["unreachable"] = False
+    state["unreachable"] = False
     _VERIFY_FAILURES.succeeded(fingerprint)
 
-    _TOKEN_VALIDITY_CACHE["valid"] = valid
-    _TOKEN_VALIDITY_CACHE["at"] = _time.time()
-    _TOKEN_VALIDITY_CACHE["fingerprint"] = fingerprint
+    cache["valid"] = valid
+    cache["at"] = _time.time()
+    cache["fingerprint"] = fingerprint
     return valid
 
 
-def _invalidate_token_cache() -> None:
+def _invalidate_token_cache(account: str | None = None) -> None:
     """Reset the token validity cache (call after saving new credentials)."""
-    _TOKEN_VALIDITY_CACHE["valid"] = None
-    _TOKEN_VALIDITY_CACHE["at"] = 0.0
-    _TOKEN_VALIDITY_CACHE["fingerprint"] = ""
+    cache = _cache(account)
+    cache["valid"] = None
+    cache["at"] = 0.0
+    cache["fingerprint"] = ""
     _VERIFY_FAILURES.clear()
 
 
-def get_login_url(api_key: str) -> str:
-    """Return the Kite login URL the user should open in their browser."""
-    return f"{_KITE_LOGIN_URL}?api_key={api_key.strip()}&v=3"
+def get_login_url(api_key: str, account: str | None = None) -> str:
+    """Return the Kite login URL the user should open in their browser. T-3313: another account's URL carries its id
+    back to the callback in ``redirect_params`` ("An optional redirect_params param can be appended to public Kite
+    login endpoint, that will be sent back to the redirect URL", Kite Connect v3 "User",
+    https://kite.trade/docs/connect/v3/user/, retrieved 2026-11-12); the primary account's URL is unchanged."""
+    url = f"{_KITE_LOGIN_URL}?api_key={api_key.strip()}&v=3"
+    if not _is_primary(account):
+        url += "&redirect_params=" + quote(f"account={known_account(account)}", safe="")
+    return url
 
 
 def early_login_warning(now=None) -> str:
@@ -229,7 +290,7 @@ def early_login_warning(now=None) -> str:
     return ""
 
 
-def exchange_request_token(api_key: str, api_secret: str, request_token: str) -> dict:
+def exchange_request_token(api_key: str, api_secret: str, request_token: str, account: str | None = None) -> dict:
     """
     Exchange a one-time request_token for a persistent access_token.
     Saves the credentials to .env.local and sets them in the live process env.
@@ -239,9 +300,9 @@ def exchange_request_token(api_key: str, api_secret: str, request_token: str) ->
     api_secret = api_secret.strip()
     request_token = request_token.strip()
 
-    stored_api_key = (_read_env("ZERODHA_API_KEY") or _read_env("KITE_API_KEY")).strip()
-    if stored_api_key == api_key and verify_token():
-        status = get_status()
+    stored_api_key = credentials(account)[0]
+    if stored_api_key == api_key and (verify_token() if _is_primary(account) else verify_token(account)):
+        status = get_status() if _is_primary(account) else get_status(account)
         status.update({
             "connected": True,
             "already_connected": True,
@@ -287,8 +348,10 @@ def exchange_request_token(api_key: str, api_secret: str, request_token: str) ->
     warning = early_login_warning()
     if warning:
         result["warning"] = warning
-    _save_credentials(api_key, data["access_token"], api_secret=api_secret)
+    _save_credentials(api_key, data["access_token"], api_secret=api_secret, account=account)
     notify_tracker_login()
+    if not _is_primary(account):
+        result["account"] = account
     return result
 
 
@@ -321,34 +384,35 @@ def _post_tracker_sync_request(base: str) -> None:
         _log.warning("tracker_login_sync_failed error=%s", type(exc).__name__)
 
 
-def exchange_request_token_with_saved_secret(request_token: str) -> dict:
+def exchange_request_token_with_saved_secret(request_token: str, account: str | None = None) -> dict:
     """
     Exchange request_token using saved ZERODHA_API_KEY + ZERODHA_API_SECRET.
     Useful for callback auto-complete without re-entering credentials.
+    T-3313: ``account`` completes that account's login with its own saved app key and secret, into its own file.
     """
-    api_key = (_read_env("ZERODHA_API_KEY") or _read_env("KITE_API_KEY")).strip()
-    api_secret = (_read_env("ZERODHA_API_SECRET") or _read_env("KITE_API_SECRET")).strip()
+    api_key = credentials(account)[0]
+    api_secret = (_env("ZERODHA_API_SECRET", account) or _env("KITE_API_SECRET", account)).strip()
     if not api_key or not api_secret:
         raise ValueError("Saved Kite API key/secret not found. Enter credentials once in Settings.")
-    return exchange_request_token(api_key, api_secret, request_token)
+    return exchange_request_token(api_key, api_secret, request_token, account=account)
 
 
-def get_status() -> dict:
+def get_status(account: str | None = None) -> dict:
     """Return whether Kite credentials are currently configured and valid.
 
     Performs a lightweight live token check (cached 5 min) so the UI can
     distinguish 'credentials present but expired' from 'connected and working'.
     """
-    api_key = _read_env("ZERODHA_API_KEY") or _read_env("KITE_API_KEY")
-    access_token = _read_env("ZERODHA_ACCESS_TOKEN") or _read_env("KITE_ACCESS_TOKEN")
-    api_secret = _read_env("ZERODHA_API_SECRET") or _read_env("KITE_API_SECRET")
+    api_key = _env("ZERODHA_API_KEY", account) or _env("KITE_API_KEY", account)
+    access_token = _env("ZERODHA_ACCESS_TOKEN", account) or _env("KITE_ACCESS_TOKEN", account)
+    api_secret = _env("ZERODHA_API_SECRET", account) or _env("KITE_API_SECRET", account)
 
     has_credentials = bool(api_key and access_token)
-    token_valid = verify_token() if has_credentials else False
-    unverified = has_credentials and not token_valid and bool(_VERIFY_STATE["unreachable"])
+    token_valid = (verify_token() if _is_primary(account) else verify_token(account)) if has_credentials else False
+    unverified = has_credentials and not token_valid and bool(_verify_state(account)["unreachable"])
     token_expired = has_credentials and not token_valid and not unverified
 
-    return {
+    status = {
         # True when credentials exist AND token passes a live Kite check.
         "connected": token_valid,
         # True when credentials exist (even if the token is expired).
@@ -365,13 +429,36 @@ def get_status() -> dict:
         # T-147: only a short hint ever reaches the browser, never the key itself.
         "apiKeyHint": api_key_hint(api_key),
         # T-839: when the current session was saved (the session file's time; metadata only, never its contents).
-        "connectedSince": _login_at() if token_valid else None,
+        "connectedSince": _login_at(account) if token_valid else None,
     }
+    if not _is_primary(account):   # T-3313: which account this is (its id and label; never a key or token)
+        status.update(account=account, label=account_label(account), setUp=_env_file(account) is not None)
+    return status
 
 
-def _login_at() -> str | None:
+def account_label(account: str | None) -> str:
+    from shared.contracts.kite_session import ACCOUNTS
+    account = account or PRIMARY_ACCOUNT
+    return next((a.label for a in ACCOUNTS if a.id == account), account)
+
+
+def accounts_status() -> list[dict]:
+    """T-3313: every registered account's login state (id, label, connected, expired, set up); never a key or token.
+    The morning start and the System page show one line per account."""
+    rows = []
+    for account in account_ids():
+        status = get_status() if _is_primary(account) else get_status(account)
+        rows.append({"account": account, "label": account_label(account), "primary": _is_primary(account),
+                     "setUp": True if _is_primary(account) else status.get("setUp", False),
+                     "hasApiKey": status["hasApiKey"], "connected": status["connected"],
+                     "tokenExpired": status["tokenExpired"], "tokenUnverified": status["tokenUnverified"],
+                     "connectedSince": status["connectedSince"]})
+    return rows
+
+
+def _login_at(account: str | None = None) -> str | None:
     """T-839: the recorded login time of the current session (ZERODHA_LOGIN_AT), or None when it was not recorded."""
-    value = (_read_env("ZERODHA_LOGIN_AT") or "").strip()
+    value = (_env("ZERODHA_LOGIN_AT", account) or "").strip()
     try:
         moment = datetime.fromisoformat(value.replace("Z", "+00:00"))
     except ValueError:
@@ -391,13 +478,13 @@ def _valid_credential(value: str) -> bool:
     return 0 < len(value) <= 128 and value.isascii() and value.isalnum()
 
 
-def saved_login_url() -> str:
+def saved_login_url(account: str | None = None) -> str:
     """Return the Kite login URL built server-side from the saved API key ('' when none is saved)."""
-    api_key = (_read_env("ZERODHA_API_KEY") or _read_env("KITE_API_KEY")).strip()
-    return get_login_url(api_key) if api_key else ""
+    api_key = credentials(account)[0]
+    return get_login_url(api_key, account) if api_key else ""
 
 
-def save_app_credentials(api_key: str, api_secret: str) -> dict:
+def save_app_credentials(api_key: str, api_secret: str, account: str | None = None) -> dict:
     """T-083: persist the Kite app key + secret server-side before the OAuth redirect.
 
     The browser posts them once; they are written to .env.local only (never echoed back), so the
@@ -408,6 +495,8 @@ def save_app_credentials(api_key: str, api_secret: str) -> dict:
     api_secret = (api_secret or "").strip()
     if not _valid_credential(api_key) or not _valid_credential(api_secret):
         raise ValueError("Kite API key and secret must be non-empty alphanumeric values.")
+    if not _is_primary(account):
+        return _save_account_app_credentials(known_account(account), api_key, api_secret)
     existing: dict[str, str] = {}
     if _ENV_LOCAL.exists():
         for line in _ENV_LOCAL.read_text(encoding="utf-8").splitlines():
@@ -442,8 +531,12 @@ def save_app_credentials(api_key: str, api_secret: str) -> dict:
     return {"saved": True, "hasApiKey": True, "hasApiSecret": True, "apiKeyHint": api_key_hint(api_key)}
 
 
-def disconnect() -> None:
+def disconnect(account: str | None = None) -> None:
     """Remove Kite credentials from .env.local and process env."""
+    if not _is_primary(account):   # T-3313: only that account's own file; the process env is the primary account's
+        _remove_from_env_local(list(_CREDENTIAL_NAMES), known_account(account))
+        _invalidate_token_cache(account)
+        return
     for key in ("ZERODHA_API_KEY", "ZERODHA_API_SECRET", "ZERODHA_ACCESS_TOKEN", "KITE_API_KEY", "KITE_API_SECRET", "KITE_ACCESS_TOKEN"):
         os.environ.pop(key, None)
     _remove_from_env_local(["ZERODHA_API_KEY", "ZERODHA_API_SECRET", "ZERODHA_ACCESS_TOKEN", "KITE_API_KEY", "KITE_API_SECRET", "KITE_ACCESS_TOKEN"])
@@ -454,6 +547,37 @@ def disconnect() -> None:
 # ---------------------------------------------------------------------------
 # Internal helpers
 # ---------------------------------------------------------------------------
+
+_CREDENTIAL_NAMES = ("ZERODHA_API_KEY", "ZERODHA_API_SECRET", "ZERODHA_ACCESS_TOKEN", "KITE_API_KEY", "KITE_API_SECRET",
+                     "KITE_ACCESS_TOKEN", "ZERODHA_LOGIN_AT")
+
+
+def _env_file(account: str | None = None) -> Path | None:
+    """The session file of an account: the primary account's .env.local, another account's SERVER_KITE_ENV_FILE_<ID>
+    (None while that variable is unset: the account is registered but not set up on this machine)."""
+    if _is_primary(account):
+        return _ENV_LOCAL
+    path = session_file(known_account(account))
+    return path.expanduser() if path is not None else None
+
+
+def _read_file_value(path: Path | None, name: str) -> str | None:
+    if path is None or not path.exists():
+        return None
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if line.startswith(f"{name}="):
+            return line.split("=", 1)[1].strip().strip('"').strip("'")
+    return None
+
+
+def _env(name: str, account: str | None = None) -> str:
+    """One value of an account's session: the primary's through ``_read_env`` (as always); another account's from its
+    own file only, never the process environment (which holds the primary's values) (T-3313)."""
+    if _is_primary(account):
+        return _read_env(name)
+    return _read_file_value(_env_file(account), name) or ""
+
 
 def _read_env(name: str) -> str:
     # Reconnect persists atomically, but updates only the handling worker's env.
@@ -472,8 +596,71 @@ def _credential_fingerprint(api_key: str, access_token: str) -> str:
     return hashlib.sha256(f"{api_key}:{access_token}".encode()).hexdigest()
 
 
-def _save_credentials(api_key: str, access_token: str, api_secret: str | None = None) -> None:
+def _read_values(path: Path) -> dict[str, str]:
+    existing: dict[str, str] = {}
+    if path.exists():
+        for line in path.read_text(encoding="utf-8").splitlines():
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            k, v = line.split("=", 1)
+            existing[k.strip()] = v.strip()
+    return existing
+
+
+def _write_values(path: Path, values: dict[str, str]) -> None:
+    """One atomic, owner-only write of another account's session file; skipped when nothing changed (T-3313)."""
+    payload = "\n".join(f"{k}={v}" for k, v in values.items() if k and v) + "\n"
+    if path.exists() and path.read_text(encoding="utf-8") == payload:
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile("w", delete=False, encoding="utf-8", newline="\n", dir=str(path.parent),
+                                     prefix=".kite-env-", suffix=".tmp") as tmp:
+        tmp.write(payload)
+        tmp_path = Path(tmp.name)
+    os.chmod(tmp_path, 0o600)
+    tmp_path.replace(path)
+
+
+def _account_file_or_raise(account: str) -> Path:
+    path = _env_file(account)
+    if path is None:
+        raise ValueError(f"Kite account '{account}' is not set up on this machine (no session file variable): "
+                         "deploy with the account registered first")
+    return path
+
+
+def _save_account_app_credentials(account: str, api_key: str, api_secret: str) -> dict:
+    """T-3313: another account's app key + secret into ITS session file only (a changed key drops its old token)."""
+    path = _account_file_or_raise(account)
+    existing = _read_values(path)
+    key_changed = (existing.get("ZERODHA_API_KEY") or "").strip().strip('"').strip("'") != api_key
+    for alias in ("KITE_API_KEY", "KITE_API_SECRET", "KITE_ACCESS_TOKEN"):
+        existing.pop(alias, None)
+    existing["ZERODHA_API_KEY"], existing["ZERODHA_API_SECRET"] = api_key, api_secret
+    if key_changed:
+        existing.pop("ZERODHA_ACCESS_TOKEN", None)
+        existing.pop("ZERODHA_LOGIN_AT", None)
+    _write_values(path, existing)
+    _invalidate_token_cache(account)
+    return {"saved": True, "hasApiKey": True, "hasApiSecret": True, "apiKeyHint": api_key_hint(api_key),
+            "account": account}
+
+
+def _save_credentials(api_key: str, access_token: str, api_secret: str | None = None,
+                      account: str | None = None) -> None:
     """Write Kite credentials to .env.local and os.environ."""
+    if not _is_primary(account):   # T-3313: that account's own file; never the process env (the primary's)
+        path = _account_file_or_raise(known_account(account))
+        existing = _read_values(path)
+        if existing.get("ZERODHA_ACCESS_TOKEN") != access_token:
+            existing["ZERODHA_LOGIN_AT"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        existing["ZERODHA_API_KEY"], existing["ZERODHA_ACCESS_TOKEN"] = api_key, access_token
+        if api_secret:
+            existing["ZERODHA_API_SECRET"] = api_secret
+        _write_values(path, existing)
+        _invalidate_token_cache(account)
+        return
     existing: dict[str, str] = {}
     if _ENV_LOCAL.exists():
         for line in _ENV_LOCAL.read_text(encoding="utf-8").splitlines():
@@ -516,7 +703,9 @@ def _save_credentials(api_key: str, access_token: str, api_secret: str | None = 
 
 
 def sync_insight_kite_session() -> None:
-    """Publish only the read-only market-data credentials to Insight Data's isolated volume."""
+    """Publish only the read-only market-data credentials to Insight Data's isolated volume. T-3313: only the primary
+    account's session (whichever Zerodha login that is): market data, the collector and the Kite MCP run on it alone; a
+    further account is read by the broker for tracking and never reaches market-data."""
     configured_path = os.environ.get("INSIGHT_KITE_SESSION_FILE", "").strip()
     if not configured_path:
         return
@@ -547,16 +736,17 @@ def sync_insight_kite_session() -> None:
     tmp_path.replace(path)
 
 
-def _remove_from_env_local(keys: list[str]) -> None:
-    if not _ENV_LOCAL.exists():
+def _remove_from_env_local(keys: list[str], account: str | None = None) -> None:
+    target = _env_file(account)
+    if target is None or not target.exists():
         return
     lines = [
-        line for line in _ENV_LOCAL.read_text(encoding="utf-8").splitlines()
+        line for line in target.read_text(encoding="utf-8").splitlines()
         if not any(line.strip().startswith(f"{k}=") for k in keys)
     ]
     # Atomic like the save paths (review 5 Oct): an interrupted disconnect never leaves a truncated .env.local.
-    with tempfile.NamedTemporaryFile("w", delete=False, encoding="utf-8", newline="\n", dir=str(_ENV_LOCAL.parent),
+    with tempfile.NamedTemporaryFile("w", delete=False, encoding="utf-8", newline="\n", dir=str(target.parent),
                                      prefix=".kite-env-", suffix=".tmp") as tmp:
         tmp.write("\n".join(lines) + "\n")
         tmp_path = Path(tmp.name)
-    tmp_path.replace(_ENV_LOCAL)
+    tmp_path.replace(target)

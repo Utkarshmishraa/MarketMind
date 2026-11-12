@@ -45,6 +45,7 @@ _LANE_WORD = {"items": ("Watch", WATCH), "blocked": ("Blocked", WATCH), "hard_to
 ALERT_TIERS = ("critical", "action")   # an unseen alert of these tiers is act now
 INFO_ALERTS_MAX = 10                   # seen / info alerts shown (newest first); the rest stay in the alert history
 WHY_MAX = 140                          # one short line behind the ?
+NEXT_UP_SHOWN = 3                      # names on the one Next up line (owner 12 Nov 2026)
 
 _TICKET = re.compile(r"\s*\(?\b[TR]-\d+\b\)?")
 _CODE = re.compile(r"\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b")
@@ -140,8 +141,13 @@ def idea_label(item: dict) -> str:
     return plain(f"{word} {name}".strip())
 
 
-def idea_row(item: dict, lane: str) -> dict:
-    """One queue row of the monitor build (an inbox item: an idea alert) as a Desk row."""
+def idea_row(item: dict, lane: str, as_of: Any = None, priority: dict | None = None) -> dict:
+    """One queue row of the monitor build (an inbox item: an idea alert) as a Desk row, with the old list card's chips
+    and short lines (ideas/desk_view_facts.py, owner 11 Nov 2026). Owner 12 Nov 2026: a row whose setup is on the night's
+    paper priority list (``priority``: ideas/ideas/priority_list.py {family: entry}) carries the entry's label as its first
+    chip, the evidence as the chip's title and its first line, and ranks first in its band (rank). Its band and status are
+    unchanged: priority never makes an idea Ready."""
+    from ideas import desk_view_facts
     pay = _pay(item)
     lv = desk_action.levels_of(item)
     group = _LANE_GROUP.get(desk_action.asset_lane(item), "other")
@@ -153,7 +159,7 @@ def idea_row(item: dict, lane: str) -> dict:
     option = desk_action.kind_of(item) == "OPTION"
     oi, spread = _num(liq.get("oi_lots")), _num(liq.get("spread_pct"))
     numbers = _numbers(("Entry", price(lv["entry"])), ("Stop", price(lv["stop"])), ("T1", price(lv["t1"])),
-                       ("Now", idea_now(item)),
+                       ("Now", idea_now(item)), ("R:R", desk_view_facts.rr(lv, item)),
                        ("OI", f"{oi:,.0f} lots" if option and oi is not None else None),
                        ("Spread", f"{spread:.1f}%" if option and spread is not None else None))
     why = _first(item.get("why_take"), 2) if ready else _first(item.get("watch_reason")
@@ -161,20 +167,43 @@ def idea_row(item: dict, lane: str) -> dict:
     detail = pay.get("detail") if isinstance(pay.get("detail"), dict) else {}
     row = {"key": f"idea:{item.get('event_id')}", "band": band, "group": group, "label": idea_label(item),
            "status": status, "numbers": numbers, "why": why or None, "at": _time(item),
-           "idea_id": pay.get("idea_id"), "kind": "idea"}
+           "idea_id": pay.get("idea_id"), "kind": "idea",
+           **desk_view_facts.extras(item, group, ready, as_of, plain)}
     if detail.get("my_strategy") or item.get("my_strategy"):
         row["my_strategy"] = True   # the owner's own setup: lib/owner-private.mjs strips it for anyone else
+    from ideas.ideas.priority_list import entry_for
+    if (listed := entry_for(item, priority)):
+        evidence = plain(listed["evidence"], 400)
+        row["priority"] = {"label": plain(listed["label"]), "evidence": evidence}
+        row["chips"] = [{"text": row["priority"]["label"], "tone": "ok", "title": evidence}, *row.get("chips", [])]
+        row["lines"] = [plain(listed["evidence"], 120), *row.get("lines", [])][:desk_view_facts.LINES_MAX]
     return row
 
 
-def waiting_row(link: dict) -> dict:
-    """An approved idea waiting for your entry (the monitor's ``waiting``)."""
+def waiting_row(link: dict, choices: list[dict] | None = None) -> dict:
+    """An approved idea waiting for your entry (the monitor's ``waiting``). Owner 11 Nov 2026 (restored): its link id
+    and your open positions not linked yet (``choices``), for the case's "I took this" / Skip (bookkeeping only)."""
     name = link.get("name") or link.get("display_name") or link.get("tradingsymbol") or "Approved idea"
     return {"key": f"waiting:{link.get('key') or link.get('link_id') or link.get('idea_id')}", "band": WATCH,
             "group": "other", "label": plain(name), "status": "Approved",
             "numbers": _numbers(("Entry", price(link.get("entry") or link.get("trigger")))),
             "why": "Approved; waiting for your buy before it lapses." if link.get("lapse_at") else None,
-            "at": link.get("approved_at"), "idea_id": link.get("idea_id"), "kind": "waiting"}
+            "at": link.get("approved_at"), "idea_id": link.get("idea_id"), "kind": "waiting",
+            "link_id": link.get("link_id") or link.get("key"), "choices": choices or [],
+            "source": "PERSONAL"}   # your approval and positions: lib/owner-private.mjs strips it for anyone else
+
+
+def link_choices(active: Any) -> list[dict]:
+    """Your open positions with no idea linked yet (the old "I took this" chooser), as {id, label}."""
+    out = []
+    for a in active or []:
+        if not isinstance(a, dict) or a.get("closing") or a.get("link") or not a.get("position_id"):
+            continue
+        name = a.get("display_name") or a.get("name") or a.get("tradingsymbol") or "Position"
+        qty = _num(a.get("quantity"))
+        out.append({"id": str(a["position_id"]), "label": plain(
+            f"{name} · {a.get('side') or ''} {f'{abs(qty):,.0f}' if qty is not None else ''} @ {price(a.get('avg_price')) or '?'}")})
+    return out
 
 
 def position_row(row: dict, as_of: Any = None) -> dict:
@@ -192,8 +221,10 @@ def position_row(row: dict, as_of: Any = None) -> dict:
     else:
         status, band, why = "Open", INFO, None
     pnl = _num(row.get("pnl"))
+    name = row.get("display_name") or row.get("name") or row.get("tradingsymbol") or "Position"
+    account = row.get("account") if isinstance(row.get("account"), dict) else None   # T-3313: only with 2+ accounts
     return {"key": f"position:{row.get('key') or row.get('position_id')}", "band": band, "group": "position",
-            "label": plain(row.get("display_name") or row.get("name") or row.get("tradingsymbol") or "Position"),
+            "label": plain(f"{name} · {account['label']}" if account and account.get("label") else name),
             "status": status,
             "numbers": _numbers(("Avg", price(row.get("avg_price"))), ("Now", now_text(
                 ltp, closed=row.get("quote_state") == "MARKET_CLOSED", at=(row.get("price") or {}).get("price_at"),
@@ -288,7 +319,49 @@ def _watch(watch: dict | None) -> list[dict]:
         rows += [pick_row(sym, p) for sym, p in picks]
     elif live.get("state") == "WAITING" and waits:   # the list made for the next session, before it opens
         rows += [next_pick_row(sym, p, waits) for sym, p in picks]
+    nxt = live.get("next") if isinstance(live.get("next"), dict) else None
+    if nxt:   # owner 11 Nov 2026: the provisional list for the next session, from about 15:10 in session
+        rows += [provisional_pick_row(str(sym), p, nxt) for sym, p in (nxt.get("picks") or {}).items() if isinstance(p, dict)]
+    if isinstance(live.get("changes"), dict):
+        rows.append(changes_row(live["changes"]))
     return rows
+
+
+def scanner_line(view: Any) -> dict | None:
+    """Owner 12 Nov 2026: the scanner's shortlist as ONE compact line, "Next up: X CE 2.1% from level · Y PE at level",
+    with the scanner's own count of scanned names and the close it scanned (the page adds the age). None before the
+    first scan. The scanner never alerts: this is a display line only (ideas/ideas/next_up.py)."""
+    if not isinstance(view, dict) or not view.get("at"):
+        return None
+    names = []
+    for pick in (view.get("shortlist") or [])[:NEXT_UP_SHOWN]:
+        distance = _num(pick.get("distance_pct")) if isinstance(pick, dict) else None
+        if distance is None or not pick.get("symbol") or pick.get("side") not in ("CE", "PE"):
+            continue
+        where = "at level" if distance <= 0 else f"{distance:.1f}% from level"
+        names.append(f"{pick['symbol']} {pick['side']} {where}")
+    text = "Next up: " + (" · ".join(names) if names else "nothing near its level yet")
+    return {"text": text, "scanned": int(_num(view.get("scanned")) or 0), "at": view["at"]}
+
+
+def provisional_pick_row(symbol: str, live: dict, nxt: dict) -> dict:
+    """Owner 11 Nov 2026: one pick of the provisional next-session list (built in session to about 15:10), for a buy before
+    the close held overnight: CE / PE and its level, the grade, the day's move, the owner's hold rule, and the overnight
+    gap risk. RESEARCH: not an alert or an order. Its own key, so a name on today's list keeps its row too."""
+    row = next_pick_row(symbol, live, plain(nxt.get("title")) or "Provisional")
+    row["numbers"] = row["numbers"] + _numbers(("Day", plain(live.get("day_move")) or None))
+    row["why"] = plain(" · ".join(w for w in (plain(live.get("call")), plain(live.get("hold")), plain(nxt.get("overnight"))) if w),
+                       WHY_MAX * 3) or None
+    return {**row, "key": f"next:{symbol}"}
+
+
+def changes_row(change: dict) -> dict:
+    """Owner 11 Nov 2026: what the after-close list changed against the provisional one: added and dropped names."""
+    return {"key": "next:changes", "band": WATCH, "group": "pick", "label": "List changes",
+            "status": f"Since {plain(change.get('provisional_at'))}" if change.get("provisional_at") else "Changes",
+            "numbers": _numbers(("Added", ", ".join(map(str, change.get("added") or [])) or "none"),
+                                ("Dropped", ", ".join(map(str, change.get("dropped") or [])) or "none")),
+            "why": plain(change.get("text"), WHY_MAX * 3) or None, "at": None, "kind": "pick"}
 
 
 def _part(build, *args) -> tuple[list[dict], dict]:
@@ -301,14 +374,15 @@ def _part(build, *args) -> tuple[list[dict], dict]:
     return rows, {"state": "ok"}
 
 
-def _ideas(result: dict) -> list[dict]:
+def _ideas(result: dict, priority: dict | None = None) -> list[dict]:
     queue = result.get("queue")
     if not isinstance(queue, dict):
         raise ValueError("the monitor build has no idea queue")
     # T-3287 (owner 9 Nov 2026): the Desk shows the ideas still to take; an idea you hold ("held") is on Trades
-    rows = [idea_row(i, lane) for lane in desk_action.LANES if lane != "held" for i in queue.get(lane) or []
+    rows = [idea_row(i, lane, result.get("as_of"), priority) for lane in desk_action.LANES if lane != "held" for i in queue.get(lane) or []
             if isinstance(i, dict)]
-    rows += [waiting_row(w) for w in result.get("waiting") or [] if isinstance(w, dict)]
+    choices = link_choices(result.get("active"))
+    rows += [waiting_row(w, choices) for w in result.get("waiting") or [] if isinstance(w, dict)]
     return rows
 
 
@@ -333,38 +407,44 @@ def _alerts(result: dict, listed: set) -> list[dict]:
 
 
 def rank(rows: list[dict]) -> list[dict]:
-    """Act now, then watch, then info; inside a band by group (index options first), newest first."""
+    """Act now, then watch, then info; inside a band a setup on the paper priority list first (owner 12 Nov 2026), then
+    by group (index options first), newest first."""
     newest = sorted(rows, key=lambda r: r.get("at") or "", reverse=True)
-    return sorted(newest, key=lambda r: (BANDS.index(r["band"]), GROUPS.index(r["group"])))
+    return sorted(newest, key=lambda r: (BANDS.index(r["band"]), "priority" not in r, GROUPS.index(r["group"])))
 
 
-def build(result: dict | None, meta: dict | None = None, error: str | None = None, watch: dict | None = None) -> dict:
+def build(result: dict | None, meta: dict | None = None, error: str | None = None, watch: dict | None = None,
+          priority: dict | None = None) -> dict:
     """The Desk view body from one monitor build ``result`` (or the reason it could not be read) and the Watch band's
-    inputs (``watch``, T-3287). Owner 10 Nov 2026: no index line (the header ticker has NIFTY and BANK NIFTY)."""
-    from ideas import desk_view_kpis
+    inputs (``watch``, T-3287). Owner 10 Nov 2026: no index line (the header ticker has NIFTY and BANK NIFTY).
+    ``priority``: the night's paper priority list ({family: entry}, ideas/ideas/priority_list.py; owner 12 Nov 2026)."""
+    from ideas import desk_view_facts, desk_view_kpis
     watching, p_watch = _part(_watch, watch)
+    scanner = scanner_line(watch.get("scanner")) if isinstance(watch, dict) else None
     if result is None:
         reason = plain(error or "the ideas service did not answer", WHY_MAX)
         parts = {name: {"state": "error", "reason": reason} for name in ("ideas", "positions", "alerts")}
-        return _body(rank(watching), {**parts, "watch": p_watch}, None, meta, [])
-    ideas, p_ideas = _part(_ideas, result)
+        return _body(rank(watching), {**parts, "watch": p_watch}, None, meta, [], scanner)
+    ideas, p_ideas = _part(_ideas, result, priority)
     positions, p_pos = _part(_positions, result)
     listed = {r["idea_id"] for r in ideas if r.get("idea_id")}
     alerts, p_alerts = _part(_alerts, result, listed)
     why_none = (result.get("queue") or {}).get("why_none") if isinstance(result.get("queue"), dict) else None
     day = {"text": plain((why_none or {}).get("text")) or None,
            "alert_load": str((result.get("alert_stats") or {}).get("level") or "") or None,
+           "alert_text": desk_view_facts.alert_load(result), "my_sides": desk_view_facts.my_sides(result),
            "as_of": result.get("as_of")}
     rows = rank([*ideas, *positions, *alerts, *watching])
     return _body(rows, {"ideas": p_ideas, "positions": p_pos, "alerts": p_alerts, "watch": p_watch},
-                 day, meta, desk_view_kpis.kpis(result, rows))
+                 day, meta, desk_view_kpis.kpis(result, rows), scanner)
 
 
-def _body(rows: list[dict], parts: dict, day: dict | None, meta: dict | None, kpis: list[dict]) -> dict:
+def _body(rows: list[dict], parts: dict, day: dict | None, meta: dict | None, kpis: list[dict],
+          scanner: dict | None = None) -> dict:
     for row in rows:
         row.pop("idea_id", None)
     # no row counts here: the page counts the rows it is served (a stripped read must not count the owner's positions)
-    core = {"rows": rows, "parts": parts, "day": day, "kpis": kpis}
+    core = {"rows": rows, "parts": parts, "day": day, "kpis": kpis, "scanner": scanner}
     version = hashlib.sha1(json.dumps(core, sort_keys=True, default=str).encode()).hexdigest()[:16]
     return {"view": "desk", **core, "version": version,
             "source": {"monitor_version": (meta or {}).get("version"), "monitor_built_at": (meta or {}).get("built_at")},

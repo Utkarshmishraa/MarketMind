@@ -66,7 +66,10 @@ def test_windows_runner_can_recreate_named_services_only():
     # T-791: a market-hours fix to one service must not restart the signal engine (minutes of warm-up).
     runner = DOCKER_RUNNER.read_text(encoding="utf-8")
     assert "[string[]]$Service = @()" in runner
-    assert "& docker @dockerArgs @buildProfile build @buildServices" in runner   # T-1172: + the ai profile on a full build
+    # T-1172: + the ai profile on a full build; owner 12 Nov 2026: what the first pass (ideas, jobs, web) has not built
+    assert "& docker @dockerArgs @buildProfile build @rest" in runner
+    assert "$rest = @($buildServices | Where-Object { $_ -notin $firstPass })" in runner
+    assert "if ($Service.Count -eq 0 -and $firstOfRecipe.Count -gt 0) {" in runner   # a named service: no first pass
     helper = (DOCKER_RUNNER.parent / "DeployImages.ps1").read_text(encoding="utf-8-sig")
     assert "if ($named.Count -gt 0) { $words += '--no-deps' }" in helper   # T-2508: Get-MmUpArgs
     assert "if (-not $WholeSetUp) {" in runner and "$dockerArgs += Get-MmUpArgs -Service $Service" in runner
@@ -134,6 +137,12 @@ def test_services_use_private_network_health_checks_and_bounded_logs():
                 assert mount["target"] == "/opt/mia/deploy-log" and mount["read_only"] is True
                 assert mount["bind"]["create_host_path"] is False
                 assert service["environment"]["MIA_DEPLOY_LOG_FILE"] == "/opt/mia/deploy-log/deploy-log.tsv"
+                continue
+            if mount["source"] == "${MARKETMIND_RESEARCH_REGISTRY_DIR:?Run Run-Docker.ps1 first}":
+                # MVP 028: the host's research registry, read-only, for System > Strategies' research results
+                assert mount["target"] == "/opt/mia/research-registry" and mount["read_only"] is True
+                assert mount["bind"]["create_host_path"] is False
+                assert service["environment"]["MM_RESEARCH_REGISTRY"] == "/opt/mia/research-registry"
                 continue
             assert mount["source"].startswith("${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/")
             assert not mount["source"].startswith(("/etc/mia", ".env", "../"))

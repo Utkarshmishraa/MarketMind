@@ -3,7 +3,7 @@
 most fields unused by their readers. Server side only (the web lists flip later, with t1510-desk-list):
 1. /ideas?session=latest (the newest stored session up to today IST, so the dataset URL never names a date) and
    &carry=true (plus the earlier sessions' ideas that have not ended, the Desk's carried rows);
-2. /inbox?view=history: only the fields the Desk history lane and the Charts Finished lane read (router.HISTORY_VIEW).
+2. /inbox?view=history (T-3175: deleted, no page reads it).
 Existing callers keep their shapes. Every idea, row and price is SIMULATED; no Kite, no network, no orders."""
 from __future__ import annotations
 
@@ -92,37 +92,13 @@ def test_ideas_route_session_latest_and_carry(tmp_path, saturday):
         assert set(item) == set(shared[item["idea_id"]])
 
 
-def test_inbox_history_view_keeps_every_field_its_readers_use_and_is_smaller(client):
+def test_the_inbox_history_view_is_gone(client):
+    """T-3175 (12 Nov 2026): no page reads /inbox?view=history since the old Desk and Charts lanes went (T-3266, T-3275),
+    so the view, its kept answer and its probe row are deleted (was: a 200 with the history shape)."""
     c, store = client
-    decided, pending = seed(store, lapsed=40, pending=5, rejected=10)
-    listed = c.get(INBOX, params={"mode": "live", "limit": 200})
-    lean = c.get(INBOX, params={"mode": "live", "limit": 200, "view": "history"})
-    assert lean.status_code == 200, lean.text                          # old code: 422 (no such view)
-    body, ref = lean.json(), listed.json()
-    print(f"T-1723 /inbox list {len(listed.content)} B -> view=history {len(lean.content)} B")
-    assert body["view"] == "history" and ref["view"] == "list"
-    assert body["counts"] == ref["counts"] and body["pending_by_segment"] == ref["pending_by_segment"]
-    assert [i["event_id"] for i in body["items"]] == [i["event_id"] for i in ref["items"]]
-    # live GET copy, Sat 24 Oct (200 rows): 379,288 -> 216,873 B; the fixture's long messages stay (the case file
-    # reads them), so its cut is smaller
-    assert len(lean.content) < 0.75 * len(listed.content), (len(lean.content), len(listed.content))
-    for row, full in zip(body["items"], ref["items"]):
-        if full["event_id"] in pending:   # T-1964: an actionable row gets the light shape here (test below)
-            assert "liquidity" not in row
-            row = {k: v for k, v in row.items() if k != "risk_gate"}
-            full = {k: v for k, v in full.items() if k not in ("risk_gate", "liquidity")}
-        assert row == read_views.project(full, read_views.HISTORY_VIEW)
-        for key in ("status", "category", "event_at", "received_at", "title", "symbol", "source"):
-            assert row.get(key) == full.get(key), key
-        assert row["payload"]["contract"] == full["payload"]["contract"]
-        assert row["payload"]["detail"]["stop"] == 8.0 and row["payload"]["detail"]["targets"] == [11.0, 12.0, 13.0]
-        assert row["payload"]["event_type"] == full["payload"]["event_type"]
-        assert set(row["payload"].get("backtest_gate") or {}) <= {"family"}
-        assert "approval" not in row and "backtest" not in row and "history" not in row
-        for check in (row.get("risk_gate") or {}).get("checks") or []:
-            assert set(check) <= {"name", "limit", "status"}
-        if full.get("decided_at"):
-            assert row["decided_at"] == full["decided_at"] and row["decision_note"] == full["decision_note"]
+    seed(store, lapsed=4, pending=2, rejected=1)
+    assert c.get(INBOX, params={"mode": "live", "limit": 200, "view": "history"}).status_code == 422
+    assert c.get(INBOX, params={"mode": "live", "limit": 200}).json()["view"] == "list"
 
 
 def test_project_keeps_values_whose_type_does_not_match():

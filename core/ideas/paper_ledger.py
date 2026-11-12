@@ -16,6 +16,9 @@ Fills (every price says where it came from):
   of the two, the earlier. T-3132 (finding 2): a quote from BEFORE the trigger never fills a buy-stop, and a quoted fill is
   floored at the trigger (a stop-entry cannot fill better than its level);
 * FALLBACK: the card's entry (candle trigger) with the unquoted side's slippage in the costs.
+* OVERNIGHT_GAP_OPEN (T-2802, owner 12 Nov 2026): a multi-day stock idea whose card came on its session's last bar fills
+  at the next session's open (the idea's walk records it, lifecycle.note_overnight_gap_entry), labelled an overnight gap
+  entry; until that open is recorded the row has no fill (OVERNIGHT_GAP_PENDING), never the close the card came at.
 * exit_fill_basis, from session_outcomes.exit_fill (T-3132, findings 7 and 8): TAPE for a stop exit (initial or trailing) priced
   from the first recorded bid at or below its level; TAPE_BID_TOUCH for a target the recorded bid reached; TAPE_BID_AFTER
   for a target the quotes inside its bar never bid (the first bid after that bar); TOUCH_NO_QUOTE for a target with no quote
@@ -184,6 +187,11 @@ def entry_fill(row: dict, tape, alert_quote: bool = True) -> tuple[float | None,
     replayed rule version is filled from the recorded market, not from a card it did not show."""
     side = row.get("side") or "BUY"
     at, entry = _at(row.get("entry_at")), _num(row.get("entry"))
+    from ideas.ideas.lifecycle import OVERNIGHT_GAP_BASIS, OVERNIGHT_GAP_ENTRY, fills_next_open, on_last_bar
+    if at is not None and fills_next_open(row.get("kind"), row.get("horizon")) and on_last_bar(at):
+        gap = row.get(OVERNIGHT_GAP_ENTRY) if isinstance(row.get(OVERNIGHT_GAP_ENTRY), dict) else {}
+        price = _num(gap.get("price"))
+        return (price, OVERNIGHT_GAP_BASIS, gap.get("at")) if price is not None else (None, "OVERNIGHT_GAP_PENDING", None)
     found = []
     if alert_quote:
         card = _entry_card(row) or {}
@@ -196,10 +204,26 @@ def entry_fill(row: dict, tape, alert_quote: bool = True) -> tuple[float | None,
     if found:
         _, price, basis, when = min(found, key=lambda f: f[0])
         return floored_at_trigger(price, entry, side), basis, when
+    if alert_quote and entry is not None and row.get("lane_ask"):   # the card's entry is the live ask (lane_ask_entry)
+        return entry, LANE_ASK, None
     return entry, (("FALLBACK" if alert_quote else "CANDLE") if entry is not None else None), None
 
 
-QUOTED_ENTRY = ("ALERT_QUOTE", "TAPE")
+LANE_ASK = "LANE_ASK"   # owner 12 Nov 2026: a lane alert's card entry IS the live ask it was priced from (MM-MVP-018)
+QUOTED_ENTRY = ("ALERT_QUOTE", "TAPE", LANE_ASK)
+
+
+def lane_ask_entry(idea: dict) -> bool:
+    """True when the idea is an options-lane alert whose card entry was priced from the live ask (its first event's lane
+    facts: audit.execution entry_basis "ask" with a fill estimate). That entry already paid the spread once, so a paper
+    result must not charge the unquoted side's spread on it again (the execution model: ask in once, bid out). A replay
+    priced from a bar has no ask and keeps the card's unquoted basis."""
+    for event in idea.get("events") or []:
+        lane = (event.get("detail") or {}).get("option_lane")
+        if isinstance(lane, dict):
+            ex = (lane.get("audit") or {}).get("execution") or {}
+            return ex.get("entry_basis") == "ask" and _num(ex.get("entry_fill_estimate")) is not None
+    return False
 QUOTED_EXIT = ("TAPE", "TAPE_BID_TOUCH", "TAPE_BID_AFTER")
 
 

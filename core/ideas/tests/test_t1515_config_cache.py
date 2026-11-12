@@ -3,7 +3,7 @@ config YAML again on every call. Profiled on the run_day sandbox fixture (09:15-
 13.7 s of it in jobs.load_settings, called 180 times by the ban gate's previous-trading-day walk
 (76 ms each), plus ideas.yaml and risk.yaml parsed per save. After the caches: 4.8 s.
 
-Each cache is keyed by the file (its content, or for batches.yaml path + mtime + size), so an edited file applies on
+Each cache is keyed by the file (its content; T-3004: the ban walk's calendar is shared.session's, keyed by mtimes), so an edited file applies on
 the next call without a restart, and callers get their own copy of the parsed config (core/config_cache.py)."""
 from __future__ import annotations
 
@@ -25,43 +25,20 @@ class _NothingLoaded:
         return []
 
 
-def test_config_cache_ban_walk_parses_batches_yaml_once(monkeypatch):
+def test_ban_walk_reads_the_session_owner_never_jobs_or_batches_yaml(monkeypatch):
+    # T-3004: the previous-trading-day walk asks shared.session (cached by file mtimes), so batches.yaml is not
+    # parsed at all and ideas does not import jobs for it
     from jobs import jobs
-    calls = []
-    real = jobs.load_settings
-    monkeypatch.setattr(jobs, "load_settings", lambda *a, **k: calls.append(1) or real(*a, **k))
-    ban_gate._CALENDAR_CACHE.clear()
+    monkeypatch.setattr(jobs, "load_settings", lambda *a, **k: pytest.fail("ban gate parsed batches.yaml"))
     for _ in range(10):   # ten passes, each walking up to 31 days back
         ban_gate.fallback_day(_NothingLoaded(), date(2026, 10, 22))
-    assert len(calls) == 1, f"batches.yaml parsed {len(calls)} times for 10 walks (once per file version)"
+    assert ban_gate.trading_day(date(2026, 10, 22))[0] is True   # a verified Thursday
+    assert ban_gate.trading_day(date(2026, 10, 24)) == (False, "")   # a Saturday
 
 
-def test_config_cache_ban_walk_rereads_an_edited_batches_yaml(monkeypatch, tmp_path):
-    from jobs import jobs
-    config = tmp_path / "batches.yaml"
-    config.write_bytes(jobs.CONFIG_PATH.read_bytes())
-    monkeypatch.setenv("BATCH_SCHEDULER_CONFIG", str(config))
-    calls = []
-    real = jobs.load_settings
-    monkeypatch.setattr(jobs, "load_settings", lambda *a, **k: calls.append(1) or real(*a, **k))
-    ban_gate._CALENDAR_CACHE.clear()
-    ban_gate.trading_day(date(2026, 10, 22))
-    ban_gate.trading_day(date(2026, 10, 21))
-    assert len(calls) == 1
-    config.write_bytes(config.read_bytes() + b"\n# edited\n")
-    st = config.stat()
-    os.utime(config, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000))
-    ban_gate.trading_day(date(2026, 10, 22))
-    assert len(calls) == 2, "an edited batches.yaml must be parsed again"
-    ban_gate._CALENDAR_CACHE.clear()
-
-
-def test_config_cache_unreadable_batches_yaml_stays_fail_closed(monkeypatch, tmp_path):
-    monkeypatch.setenv("BATCH_SCHEDULER_CONFIG", str(tmp_path / "missing.yaml"))
-    ban_gate._CALENDAR_CACHE.clear()
-    answer, note = ban_gate.trading_day(date(2026, 10, 22))
-    assert answer is None and "unreadable" in note
-    ban_gate._CALENDAR_CACHE.clear()
+def test_ban_walk_unverified_year_stays_fail_closed():
+    answer, note = ban_gate.trading_day(date(2031, 1, 7))
+    assert answer is None and "not verified" in note
 
 
 def test_config_cache_risk_config_parse_once_per_content_and_return_a_copy(monkeypatch, tmp_path):

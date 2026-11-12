@@ -8,6 +8,12 @@
 .row dd[data-tone='ok'] { color: var(--ok); }
 .row dd[data-tone='action'], .row dd[data-tone='act'] { color: var(--act); }
 .row dd[data-tone='critical'], .row dd[data-tone='crit'] { color: var(--crit); font-weight: 600; }
+/* owner 12 Nov 2026: Health's "Safe to trade?" answer */
+.safe { display: flex; flex-direction: column; gap: 4px; padding: 6px 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
+.safe[data-tone='crit'] { border-color: var(--crit); }
+.safe[data-tone='act'] { border-color: var(--act); }
+.safeHead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; margin: 0; font-size: var(--f14); font-weight: 600; }
+.safeReasons { margin: 0; padding-left: 18px; font-size: var(--f12); }
 .warn { margin: 4px 0 0; color: var(--act); font-size: var(--f12); }
 .links { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 6px 0 0; font-size: var(--f12); }
 .links a { color: var(--up); }
@@ -54,3 +60,8 @@
 .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)); gap: 6px; }
 .tile { min-width: 0; padding: 4px 6px; border: 1px solid var(--line, var(--border)); border-radius: 6px; }
 .tile[data-level='watch'] { border-color: var(--act); }
+/* System › Strategies: a scenario's facts in the drawer */
+.pairs { margin: 0; display: grid; gap: 4px; font-size: var(--f14); }
+.pairs > div { display: grid; grid-template-columns: 9em minmax(0, 1fr); gap: 8px; }
+.pairs dt { color: var(--muted); }
+.pairs dd { margin: 0; overflow-wrap: break-word; }

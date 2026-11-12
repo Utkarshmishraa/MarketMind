@@ -81,7 +81,8 @@ def label_of(raw, context: str) -> str:
 def record_label(row: dict, paper: dict | None, quote: dict | None) -> str:
     """The stored label of one idea's paper result (ideas/outcome_records, paper_scores.type_records): REAL_OPTION /
     MODELLED / EQUITY / REPLAY / TEST. An option is REAL_OPTION when a recorded quote priced it (the paper entry fill
-    ALERT_QUOTE / TAPE, else a bid / ask stored with the alert), MODELLED otherwise."""
+    ALERT_QUOTE / TAPE / LANE_ASK (= ideas.paper_ledger.QUOTED_ENTRY: shared code does not import ideas), else a bid /
+    ask stored with the alert), MODELLED otherwise."""
     store = str(row.get("provenance") or "").upper()
     if store == "REPLAY":
         return "REPLAY"
@@ -90,7 +91,7 @@ def record_label(row: dict, paper: dict | None, quote: dict | None) -> str:
     if str(row.get("kind") or "").upper() != "OPTION":
         return "EQUITY"
     basis = (paper or {}).get("entry_fill_basis")
-    if basis in ("ALERT_QUOTE", "TAPE"):
+    if basis in ("ALERT_QUOTE", "TAPE", "LANE_ASK"):
         return "REAL_OPTION"
     if basis is None and quote and (quote.get("bid") or quote.get("ask")):
         return "REAL_OPTION"

@@ -10,9 +10,11 @@ import json
 import shared.session
 from dataclasses import field
 from datetime import date, datetime, time, timedelta
+from shared.contracts.kite_session import PRIMARY_ACCOUNT
 from shared.contracts.session_date import IST
 from trades import delivery, fills_basis, trade_advice
 from trades.personal_config import (
+    account_of_key,
     add_price,
     carry_still_open,
     EXIT_FILLS,
@@ -592,6 +594,9 @@ class LegsMixin:
         net = {position_key(r): r for r in body["net"]}
         with self.repo.connect() as conn:
             stored = self._open_rows(conn)
+        parked = self._parked(stored, body)   # T-3313: legs this read cannot speak for are left exactly as they are
+        stored = {k: v for k, v in stored.items() if k not in parked}
+        current = {k: v for k, v in current.items() if k not in parked}
         today = self._read_day(fills, net, stored, now)   # T-2158: the broker day of this read, never the calendar's
         entries = await self._carried_entries(client, net, today) if fills is not None else {}   # T-2809
         legs = self._legs(body, fills, now, today, entries)
@@ -646,7 +651,7 @@ class LegsMixin:
         if legs:
             self._backfill_closed(legs, net, now, today)
         with self.repo.connect() as conn:
-            stored = self._open_rows(conn)
+            stored = {k: v for k, v in self._open_rows(conn).items() if k not in parked}
         for key, row in current.items():
             pos = stored.get(key)
             fresh = self._from_row(row)
@@ -687,7 +692,26 @@ class LegsMixin:
             else:
                 with self.repo.connect() as conn:
                     self._save(conn, pos, now)
-        return {"open_positions": len(current), "opened": opened, "closed": closed, "book_day": today}
+        return {"open_positions": len(current), "opened": opened, "closed": closed, "book_day": today,
+                "parked_legs": len(parked)}
+
+    @staticmethod
+    def _parked(stored: dict[str, dict], body: dict) -> set[str]:
+        """T-3313 (owner 12 Nov 2026: the app works with ANY one Kite key; a further account is tracked apart). The
+        stored OPEN legs this positions read cannot speak for: a leg of an account this pass did not read
+        (``accounts_read``; the primary only when absent), and a leg stamped with another Zerodha login's mark than the
+        one its account read now (``user_marks``: the primary key was swapped to another Zerodha account). Such a leg is
+        never closed, updated or merged with the new login's row of the same contract; it waits for its own login.
+        A leg with no mark (stored before T-3313) or a read whose mark is unknown is treated as before."""
+        read = set(body.get("accounts_read") or (PRIMARY_ACCOUNT,))
+        marks = body.get("user_marks") or {}
+        out = set()
+        for key, pos in stored.items():
+            account = account_of_key(key)
+            mark, own = marks.get(account), pos.get("kite_user")
+            if account not in read or (mark and own and mark != own):
+                out.add(key)
+        return out
 
     def _position_added(self, pos: dict, old_qty: float, now: datetime) -> None:
         """T-400 H5: quantity raised on an open leg (INFO fact, once per new quantity).

@@ -229,6 +229,26 @@ def mark_indexed(conn: sqlite3.Connection, keys: list[str]) -> None:
         conn.executemany("UPDATE news_items SET rag_indexed = 1 WHERE dedup_key = ?", [(k,) for k in keys])
 
 
+# T-3210 / T-3224 (perf probe 11 Nov: the News page's "about" read, four AIAD pages, took 0.9-1.3 s in session): the tag
+# check runs every name of the keyword map (hundreds) as its own regex over each report's headline and lede, for every
+# report of every story on the page, on every read. Its answer depends only on that text and the map, so it is kept per
+# (map, google, headline, lede) and a read re-checks only text it has not seen. Bounded: cleared past _TAGS_MAX entries.
+_TAGS: dict[tuple, list[dict]] = {}
+_TAGS_MAX = 50000
+
+
+def _tag_evidence(map_key: int, keyword_map: list[tuple[str, str]], google: bool, title: str, summary: str) -> list[dict]:
+    from aiad.news import collector
+
+    key = (map_key, google, title, summary)
+    held = _TAGS.get(key)
+    if held is None:
+        if len(_TAGS) >= _TAGS_MAX:
+            _TAGS.clear()
+        held = _TAGS[key] = collector.tag_story(google, title, summary, keyword_map)[1]
+    return held
+
+
 def verified_tags(stories: list[dict]) -> list[dict]:
     """T-1882: each story's stock tags re-checked against its own headline and lede on every read, so a tag stored by an
     older collector (Google's related-coverage list, a joined report's stocks, "SBI Securities" as SBIN) is dropped
@@ -236,11 +256,13 @@ def verified_tags(stories: list[dict]) -> list[dict]:
     from aiad.news import collector, sources
 
     keyword_map = sources.keyword_ticker_map()
+    map_key = hash(tuple(keyword_map))
     out = []
     for story in stories:
-        _, evidence = collector.tag_story(collector.is_google_item(story.get("source_id", ""), story.get("url") or ""),
-                                          story.get("title", ""), story.get("summary", ""), keyword_map)
-        found = {e["symbol"]: e for e in evidence}
+        evidence = _tag_evidence(map_key, keyword_map,
+                                 collector.is_google_item(story.get("source_id", ""), story.get("url") or ""),
+                                 story.get("title", ""), story.get("summary", ""))
+        found = {e["symbol"]: dict(e) for e in evidence}
         kept = [s for s in story.get("symbols") or [] if s in found]
         out.append({**story, "symbols": kept, "symbol_evidence": [found[s] for s in kept]})
     return out

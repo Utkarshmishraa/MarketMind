@@ -1,7 +1,7 @@
 "use strict";
 // T-2507 (B2 / Z): where an alert on the trader's own trade opens: its row on Trades, or Trades sorted by risk when the
-// alert names no position. The ONE rule, read by the Desk (desk-model.js tradeFocusHref) and the shell's alert rail
-// (components/alerts-global/alert-box.js); small so the rail does not pull the Desk model into every page. Pure.
+// alert names no position. The ONE rule, read by the shell's alert rail (components/alerts-global/alert-count.js);
+// small so the rail does not pull the Desk's code into every page. Pure.
 (function () {
   const TRADES_BY_RISK = '/personal-trades?sort=risk';
   const OWN_CATEGORIES = Object.freeze(['PERSONAL_TRADE', 'TRADE']);

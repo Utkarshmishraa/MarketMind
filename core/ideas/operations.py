@@ -317,12 +317,14 @@ class Operations:
         self._migration_thread.start()
         return self._migration_thread
 
-    def events(self, names=None, limit=100):
+    def events(self, names=None, limit=100, flush=True):
         """Newest records first; `names` limits to those event names (e.g. batch incidents that would
-        otherwise be buried under request records)."""
+        otherwise be buried under request records). T-3135: ``flush=False`` reads only (never writes the queued rows,
+        never waits on the writer's lock or the SQLite write lock); a caller on the event loop must pass it."""
         names = [str(n) for n in (names or [])][:20]
         where = f" WHERE event IN ({','.join('?' * len(names))})" if names else ''
-        self.writer.flush()   # T-567: accepted rows are readable at once (writes the observability file only)
+        if flush:
+            self.writer.flush()   # T-567: accepted rows are readable at once (writes the observability file only)
         args = (*names, max(1, min(int(limit), 100)))
         # T-1026: rare names, newest first. SQLite preferred the timestamp index and walked every log row backwards
         # (~18 s live, 18 Oct); INDEXED BY uses (event, timestamp) and sorts only the matches. A database without that

@@ -29,4 +29,6 @@ def test_only_the_shared_modules_are_in_the_desk_logic_folder():
     # T-3266: the old Desk's own modules (the view, tour, AI note, NIFTY watch, size, against-the-plan, quick view and
     # confirmation blocks) are deleted with it; what is left is read by Charts, Trades, Backtest and the shell
     assert names == {"alerts-fx.js", "desk-day.js", "desk-poll.js", "desk-review.js", "desk-rows.js", "fmt-core.js",
-                     "desk-format-core.js"}   # T-3266 round 4: the row model, its formatter and read table went too
+                     "desk-format-core.js",   # T-3266 round 4: the row model, its formatter and read table went too
+                     # owner 9 Nov 2026 (refactor, not change): the Desk case cards' size block and the keys/tour came back
+                     "size-view.js", "desk-tour.js"}

@@ -75,19 +75,7 @@ async function minuteOf(Page) {
 }
 
 describe('T-2592 one /monitor read per tab', () => {
-  // T-3266: the Desk page is its own one read now; the Charts Desk list is the reader that claims the Desk view
-  it('the shell plus the Charts Desk list: one request per 15 s, the Desk view only', async () => {
-    const {useQuery} = await import('@tanstack/react-query');
-    const {datasetQuery, useDeskView} = await import('../hooks/query-core');
-    const {deskMonitorOf} = await import('../components/alerts-global/monitor-paths');
-    let seen = null;
-    function Desk() { useDeskView(); seen = useQuery(datasetQuery('monitor', {select: deskMonitorOf})).data ?? seen; return null; }
-    const urls = await minuteOf(Desk);
-    expect(urls).toHaveLength(4);                                    // old code: 8 (view=alerts and view=desk)
-    expect(new Set(urls.map(u => new URL(u, 'http://x').searchParams.get('view')))).toEqual(new Set(['desk']));
-    expect(seen?.view).toBe('desk');
-  });
-
+  // T-3275: the Desk and the Charts list read their own prepared views (T-3266 / T-3272); no page claims view=desk
   it('the shell plus the Dashboard: one request per 15 s, the compact view only', async () => {
     const {useMonitor} = await import('../components/dashboard/useDashboard.js');
     const {deskWaiting} = await import('../components/dashboard/model.js');

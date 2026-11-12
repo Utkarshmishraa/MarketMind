@@ -59,10 +59,10 @@ def facts_for(bars: pf.Bars, sign: int = 1, *, market: pf.Market | None = None) 
 # ---- the holdout and the moment of a read ----
 
 def test_a_candle_at_or_past_the_holdout_never_loads():
-    rows = [[stamp(date(2024, 4, 26), 600), 1, 2, 0.5, 1.5, 10], [stamp(date(2024, 4, 29), 600), 1, 2, 0.5, 1.5, 10], [stamp(date(2024, 5, 2), 600), 1, 2, 0.5, 1.5, 10]]
+    rows = [[stamp(date(2024, 4, 25), 600), 1, 2, 0.5, 1.5, 10], [stamp(date(2024, 4, 26), 600), 1, 2, 0.5, 1.5, 10], [stamp(date(2024, 5, 2), 600), 1, 2, 0.5, 1.5, 10]]
     kept = b.development_rows(rows)
-    assert [r[0] // 1440 for r in kept] == [date(2024, 4, 26).toordinal()]
-    assert b.HOLDOUT_FROM == date(2024, 4, 29)
+    assert [r[0] // 1440 for r in kept] == [date(2024, 4, 25).toordinal()]
+    assert b.development_before() == date(2024, 4, 26)   # T-3317: the embargo of the one pinned research split
 
 
 def test_load_never_opens_a_later_year(tmp_path):
@@ -258,7 +258,7 @@ def test_geometry_control_reads_only_time_left_and_distance():
 
 
 def test_folds_never_touch_and_keep_the_embargo():
-    days = [date(y, m, 15) for y in range(2016, 2025) for m in (1, 6, 12) if date(y, m, 15) < b.HOLDOUT_FROM] + [date(2022, 12, 29), date(2023, 12, 30), date(2024, 1, 1)]
+    days = [date(y, m, 15) for y in range(2016, 2025) for m in (1, 6, 12) if date(y, m, 15) < b.development_before()] + [date(2022, 12, 29), date(2023, 12, 30), date(2024, 1, 1)]
     meta = np.zeros((len(days), len(b.META)), dtype=np.int32)
     meta[:, b.M["ord"]] = [d.toordinal() for d in days]
     meta[:, b.M["year"]] = [d.year for d in days]

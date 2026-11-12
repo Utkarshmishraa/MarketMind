@@ -103,6 +103,8 @@ function basis(kpi: Kpi, v: ReturnType<typeof kpiView>) {
 }
 
 const NO_EXTRA: Kpi[] = [];
+/** Owner 10 Nov 2026: the tile carries no "?" mark; its accessible label says that it opens the figure's source and rule. */
+export const KPI_OPENS = 'opens its source and rule';
 type KpiCardProps = {kpi: Kpi; now: number | null; hidden?: boolean; extra?: Kpi[]; latest?: RefObject<Map<string, Kpi>>};
 const sameKpis = (a: Kpi[], b: Kpi[]) => a.length === b.length && a.every((k, i) => sameData(k, b[i], ['detail']));
 
@@ -113,7 +115,7 @@ function KpiCardView({kpi, now, hidden = false, extra = NO_EXTRA, latest}: KpiCa
   const fresh = (k: Kpi) => latest?.current?.get(k.id) || k;
   const v = kpiView(kpi, now);
   const title = [kpi.label, v.value, kpi.change, v.word, kpi.reason, v.exact, kpi.source ? `source: ${kpi.source}` : '',
-    extra.length ? `${extra.length} more: ${extra.map((k) => k.label).join(', ')}` : ''].filter(Boolean).join(' · ');
+    extra.length ? `${extra.length} more: ${extra.map((k) => k.label).join(', ')}` : '', KPI_OPENS].filter(Boolean).join(' · ');
   const open = () => {
     const k0 = fresh(kpi);
     drawer.open({id: `kpi:${kpi.id}`, title: kpi.label, state: v.ageText ? <span className="ui-age" data-state={v.ageState}>{v.ageText}</span> : null,
@@ -124,7 +126,8 @@ function KpiCardView({kpi, now, hidden = false, extra = NO_EXTRA, latest}: KpiCa
       data-kpi-hidden={hidden ? 'true' : undefined} tabIndex={hidden ? -1 : undefined} aria-hidden={hidden || undefined}
       title={title} aria-label={title} onClick={open}>
       <span className="ui-kpi-l1">
-        <span className="ui-kpi-label">{kpi.label}{kpi.help ? <span className="ui-q" aria-hidden="true">?</span> : null}</span>
+        {/* owner 10 Nov 2026 (too many ?): no "?" mark on the tile; the whole tile opens its source and rule (KPI_OPENS) */}
+        <span className="ui-kpi-label">{kpi.label}</span>
         <span className="ui-kpi-age">{v.ageText}</span>
         {/* T-1533: the strip folded KPIs into this tile's drawer: say how many, so none is hidden without a hint */}
         {extra.length ? <span className="ui-kpi-more" data-kpi-more={extra.length} title={`${extra.length} more in this drawer: ${extra.map((k) => k.label).join(', ')}`}>+{extra.length}</span> : null}

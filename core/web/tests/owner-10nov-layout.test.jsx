@@ -1,5 +1,5 @@
 // Owner 10 Nov 2026 ("fix the existing UI ... see how it was organised before"): the side-menu row is one card with its
-// status chip and ? inside it (Trades and Desk); Trades History shows one view at a time and its list only the closed
+// status chip inside it (Trades and Desk; owner 10 Nov: no ? per row); Trades History shows one view at a time and its list only the closed
 // trades; Today's list ends with the alerts on your trades and the folded check against Kite; the Kite read and GIFT
 // NIFTY lines are the header's only; the pullback read is a verdict, a timeline and folded reasoning; the Dashboard's
 // "Ideas on the Desk" card shows the next session's setups. Fixed SIMULATED bodies and clock, static render; no pixels.
@@ -10,6 +10,7 @@ vi.mock('next/navigation', () => ({usePathname: () => '/personal-trades', useRou
   useSearchParams: () => new URLSearchParams('')}));
 const {OpenRow, ClosedRow, default: TradesList} = await import('../components/trades/TradesList.jsx');
 const {DeskRow} = await import('../components/desk/DeskRows.jsx');
+const {OpenFile, ClosedFileView} = await import('../components/trades/TradeFile.jsx');
 const {TradesView} = await import('../components/trades/TradesPage.jsx');
 const {PullbackView} = await import('../components/trades/PullbackRead.jsx');
 const {nextSetups} = await import('../lib/tomorrow-watchlist.js');
@@ -34,22 +35,26 @@ function cardOf(html) {
   return html.slice(start);
 }
 
-describe('a side-menu row is one card with its chip and ? inside', () => {
-  it('Trades: the status word and the ? sit inside the row card, beside its pick button', () => {
+describe('a side-menu row is one card with its chip inside (owner 10 Nov: no ? per row)', () => {
+  it('Trades: the status word sits inside the row card, beside its pick button; the row has no ?', () => {
     for (const html of [renderWithQuery(<OpenRow row={OPEN} now={NOW} selected={false} onSelect={() => {}} />),
       renderWithQuery(<ClosedRow row={CLOSED} now={NOW} selected={false} onSelect={() => {}} />)]) {
       const card = cardOf(html);
       expect(card).toContain('data-testid="status-word"');
-      expect(card).toMatch(/>\?<\/button>/);
+      expect(card).not.toMatch(/>\?<\/button>/);   // the row's line is in its trade file (next test)
       expect(card).toContain('ui-side-item');   // the pick button is inside the card, not the card itself
     }
   });
-  it('Desk: the status chip and the ? sit inside the row card', () => {
+  it("Trades: the line that sat behind a row's ? is in its trade file, open and closed", () => {
+    expect(renderWithQuery(<OpenFile row={OPEN} now={NOW} />)).toContain(`data-testid="file-note">${OPEN.help}<`);
+    expect(renderWithQuery(<ClosedFileView row={CLOSED} item={{net_since_entry: 1200}} now={NOW} />)).toContain(`data-testid="file-note">${CLOSED.help}<`);
+  });
+  it('Desk: the status chip sits inside the row card; the reason is in the case, not behind a ?', () => {
     const row = {key: 'pick:PNB', band: 'watch', group: 'pick', label: 'PNB', status: 'Waits for Wed 11 Nov open',
       numbers: [{name: 'CE above', value: '132.48'}], why: 'CE, bullish', at: null, kind: 'pick'};
     const card = cardOf(renderWithQuery(<DeskRow row={row} now={NOW} selected={false} onSelect={() => {}} />));
     expect(card).toContain('data-testid="desk-row-status"');
-    expect(card).toContain('aria-label="Why: PNB"');
+    expect(card).not.toContain('aria-label="Why: PNB"');
   });
 });
 
@@ -113,8 +118,9 @@ describe('the Dashboard\'s Ideas on the Desk card', () => {
       {symbol: 'PNB', plain: {direction: 'CE, bullish'}, live: {triggers: [{level: 132.48, side: 'CE'}]}},
       {symbol: 'JUBLFOOD', plain: {direction: 'PE, bearish'}, live: {triggers: [{level: 427.2}]}},
       {symbol: 'INFY', plain: {direction: 'CE, bullish'}, live: {triggers: [{level: 1500}]}}]};
-    expect(nextSetups(block, 2)).toEqual({heading: block.heading, count: 3, more: 1,
-      first: [{symbol: 'PNB', text: 'CE above 132.48'}, {symbol: 'JUBLFOOD', text: 'PE below 427.20'}]});
+    const next = nextSetups(block, 2);
+    expect(next).toMatchObject({heading: block.heading, count: 3, more: 1, provisional: false, overnight: '', changes: ''});
+    expect(next.first.map(p => [p.symbol, p.levels])).toEqual([['PNB', 'CE above 132.48'], ['JUBLFOOD', 'PE below 427.20']]);
     expect(nextSetups({...block, desk_visible: false})).toBeNull();
   });
 });

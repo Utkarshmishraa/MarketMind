@@ -83,12 +83,24 @@ describe the retired WSL layout and are kept as history until each section is re
 - **The collector rests first (T-2344).** The collector does not wait for the whole chain (backtests until ~18:30-19:00):
   on today's verified trading day after the close, once its own end of day is done (the day's tick tape compacted:
   the spool `.compacted` marker) and every `collector: true` job of `core/config/batches.yaml` succeeded
-  (signal_outcomes, live_reconcile, kite_archive: the jobs that read its signals, live bars and tick tape), the
+  (live_reconcile, kite_archive: the jobs that read its live bars and tick tape), the
   watchdog runs `scripts\mm.ps1 rest-collector <session>` once: only the collector's project stops
   (`Run-Docker.ps1 -Action feed-down`, the same command the full rest runs first); the app stack keeps running and
   rests after the chain. Never in the change freeze (no override), never during a deploy, never after `mm start`;
   until then one `collector_rest_held` reason per change in the rest log, then one `collector_rest` row. The morning
   start brings both projects up, and the watchdog never morning-starts the stack again for a collector resting today.
+- **Stuck jobs hold a rest for a bounded time only (T-3304).** A job that waits (DEFERRED, SKIPPED) or failed with no
+  retry left, with nothing else of the chain still to run, holds the night rest (and a `collector: true` job the
+  collector's rest) at most `REST_HOLD_MAX_MINUTES` (`deploy/ops.conf`, 120) from the first watchdog run that saw it;
+  then the rest goes ahead with one `rest_hold_over` / `collector_rest_hold_over` row and one `incidents.jsonl` row
+  naming the jobs. A job still to run or with a retry pending holds as before.
+- **The nightly full suite does not depend on the rest (T-3304).** The rest starts it as before and writes one `nightly`
+  row; when no rest decided it for the newest closed session, the watchdog starts it itself from
+  `NIGHTLY_FALLBACK_MINUTES` (30) before its latest start (`NIGHTLY_RUN_MINUTES` before the next `MORNING_START`), once.
+- **The trades price stream off market (T-3305).** While the collector rests (shared.session's quiet spell) the trades
+  tick feed shows "collector resting" and retries after 30 s, 60 s, 120 s, then every 300 s (one INFO
+  `personal_tick_stream_resting` line each, with the error message); in session it retries every 2 s and logs
+  `personal_tick_stream_down` as before.
 - **Which version starts in the morning (T-2442).** One file says what should run:
   `local-data\deploy-smoke\desired.json`, per service the commit, who set it, when and why. Only `mm deploy`,
   `mm rollback` and `mm hotfix` write it (the collector has its own, `desired-collector.json`, written by
@@ -136,7 +148,7 @@ describe the retired WSL layout and are kept as history until each section is re
 | Backtest stale / version mismatch on System > Health, cards say "Backtest not available" | A deploy changed an input of the backtest fingerprint (`gate_config_version`, `core/backtest/core/gate_store.py`; the status names the input). Advisory only since D-011: cards still reach Ready to take. `backtest_stale_rebuild` runs after each close; off-market run `backtest_run` now with the `jobs.cli run --job ... --force-session` pattern of section 7 (about 20 minutes, never in market hours) |
 | The stack is still up late (`rest_held` / `collector_rest_held` in `rest-log.jsonl`) | Read the chain summary (System > Jobs): usually a `critical: true` job failed or waits for a retry. Re-run it off-market with `--force-session`, or rest anyway with `mm rest <session>`; the next morning start catches the session up |
 | Disk or memory high | Disk: the watchdog warns at 20 GB free and fails at 10 GB (System > Storage); free space with `mm cleanup [-DryRun]` and the gate's `--cleanup`, never by deleting a volume. Memory: `docker stats --no-stream`; free the AI's memory with `ollama stop <model>`, not `mm ai off` (COMMANDS known problem 15); leftover test processes: `scripts/agent-scratch-cleanup.sh --processes`. Never `wsl --shutdown` inside the freeze |
-| Collector (live-signals) stream down in session | An alert, not an automatic restart: ticks lost in the gap are lost for good; its card says what a restart costs. Never deploy it in session. One dated exception (owner, 7 Nov 2026: "exception this sunday"): on Muhurat Sun 8 Nov 2026 only, `deploy/ops.conf` `COLLECTOR_SESSION_DEPLOY_ON` lets `scripts\mm.ps1 deploy collector <sha>` run inside the freeze (13:20-15:50) so a stream problem can be fixed that day. It costs the ticks until the collector is back and a back-fill, and the command prints and logs that. The gate is refused inside the freeze, so have the fix gated before 13:20 or pass `-NoGate '<reason>'`. Owner restart, rest and every other date stay refused; empty the value at the next change after that day |
+| Collector (live-signals) stream down in session | An alert, not an automatic restart: ticks lost in the gap are lost for good; its card says what a restart costs. Never deploy it in session. One dated exception (owner, 7 Nov 2026: "exception this sunday"): on Muhurat Sun 8 Nov 2026 only, `deploy/ops.conf` `COLLECTOR_SESSION_DEPLOY_ON` lets `scripts\mm.ps1 deploy collector <sha>` run inside the freeze (13:20-15:50) so a stream problem can be fixed that day. It costs the ticks until the collector is back and a back-fill, and the command prints and logs that. The gate is refused inside the freeze, so have the fix gated before 13:20 or pass `-NoGate '<reason>'`. Owner restart, rest and every other date stay refused. Emptied 12 Nov 2026 (T-3159): no collector change in the freeze on any date now |
 | Git says `Unable to create '...\.git\index.lock': File exists` | Another Git is running or one crashed. `Get-Process git -ErrorAction SilentlyContinue` must print nothing (wait, or restart the PC); then `Remove-Item .git\index.lock` in the MarketMind folder and repeat the command |
 
 ## 4. A deploy broke something — roll back
@@ -761,15 +773,11 @@ GET /api/ideas/risk-budget shows `one_r`, `daily_budget_rupees`, `equity`, `equi
 
 ## T-300 signal engine shadow outcomes (observe-only evidence)
 
-After the close, `python -m collector.outcomes [--date YYYY-MM-DD]` (run from `core/` with the MIA venv; default is the
-last session that has OBSERVED engine signals) walks the stored 1-minute bars of the underlying after each observed signal
-and records, in the engine's own `state/engine.sqlite3` table `signal_outcomes`: first of stop / 1R / 1.5R / 14:30 time exit
-(stop wins a same-bar tie), MAE and MFE in R, minutes to the event, direction-aware (CE long, PE short). Idempotent: a
-COMPLETE row is never rewritten, NO_DATA / OPEN rows are re-evaluated on the next run, nothing is deleted. It reads Parquet
-bars and writes only that table; it never calls Kite or any order API. Exit 0 also when there is nothing to do, 2 when
-pyarrow is missing.
-
-The after-close chain runs it (`signal_outcomes`, core/config/batches.yaml); nothing to run by hand.
+The ideas service's outcome worker (`ideas.observed_signals`, table `observed_signal_outcomes`) walks the 1-minute bars of
+the underlying after each OBSERVED engine signal: first of stop / 1R / 1.5R / time exit (stop wins a same-bar tie), MAE and
+MFE in R, direction-aware (CE long, PE short); final rows never change. T-2989 (12 Nov 2026) deleted the collector's second
+copy (`collector.outcomes`, table `signal_outcomes`, after-close job `signal_outcomes`), which nothing read; an old
+`engine.sqlite3` keeps its table untouched.
 
 ## Disk space and AIAD restarts (T-285, T-291)
 
@@ -826,6 +834,38 @@ state it writes), the `memory` field in
 settings-registry entries; delete `tests/ops/test_t1665_memory_guard.py`, `core/web/tests/e2e/t1665-system-memory-line.spec.ts`,
 this section and the COMMANDS.md block. Until then `DEV_MEMORY_GUARD=0` turns all three off (a held state is lifted on
 the next watchdog run).
+
+## Memory budget of the WSL VM (owner, 11 Nov 2026)
+
+Owner: "make the heavy processes lighter going forward so they do not break our system at run time". At 23:30 on 11 Nov
+the Docker engine answered 500s and had to be restarted: the jobs container sat at its 6 GB limit running a backtest
+with about 10 workers, the VM had about 1 GB free and 3 of 4 GB swap in use, and agents ran full Vitest and Playwright
+copies in `/dev/shm` (RAM) at the same time. One VM holds everything: `%USERPROFILE%\.wslconfig` memory=12GB (about
+11.7 GB visible), swap 4 GB; Docker and every Ubuntu test run share it.
+
+| Container | Limit (compose) | Measured peak, MB (watchdog `memory.jsonl`, 28 Oct - 11 Nov, hourly) |
+|---|---|---|
+| ideas | 4g | 1759 (2708 before T-1417) |
+| broker | 1g | 679 |
+| collector | 1g | 717 |
+| market-data | 640m | 623 |
+| ai | 1g | 574 |
+| trades | 352m | 188 |
+| web | 512m | 182 |
+| **live services** | 8.5 GB of limits | **4722** |
+| jobs (backtests) | **4608m (was 6g)**, no swap, 2 workers (was 3; ~1.5 GB a worker) | at its limit during a backtest |
+| Docker engine, kernel, page cache | - | ~1024 reserved (UNCALIBRATED) |
+| test runs (gate, guards, Vitest) | - | 1536 headroom while a backtest runs; ~6 GB when none does |
+| **total** | | 4722 + 4608 + 1024 + 1536 = **11890 of 12288 MB** |
+
+The live services keep their limits (none is lowered: a session must never be starved); the budget counts their
+measured peaks. Only jobs is lowered, and it cannot overlap the tests: the shared heavy-work lock (`scripts/heavy-run.sh`
+`heavy_work_why`, `deploy/ops.conf` HEAVY_WORK_*) makes every test runner wait, then refuse with one line, while a backtest
+runs or the VM has less than VM_FREE_HOLD_MB free; the reverse, the backtest rebuild stops itself (resumable) when the VM
+has less than `core/config/backtest.yaml` `parallel.vm_free_min_mb` free. The host watchdog writes
+`local-data\docker\watchdog\heavy-work.json` every run and an incident row below VM_FREE_INCIDENT_MB (UNCALIBRATED).
+Test copies live in `/var/tmp` (disk), only the tests' temp files in `/dev/shm`. The numbers are checked by
+`tests/ops/test_memory_budget.py`; change a limit there and here together.
 
 ## Reporting baseline for hit rates (T-293)
 
@@ -1030,7 +1070,7 @@ container. Check: `docker inspect marketmind-prod-web --format '{{range .Config.
 
 ## Targets: the shadow study vs the paper ideas (T-448)
 
-- `collector.outcomes` scores the signal engine's OBSERVED signals on the underlying at fixed `TARGETS_R = (1.0, 1.5)`
+- `ideas.observed_signals` (T-2989: the one outcome engine) scores the signal engine's OBSERVED signals on the underlying at fixed `TARGETS_R = (1.0, 1.5)`
   (the first two of `ideas.yaml options.targets_r: [1.0, 1.5, 2.33]`), with no premium and no costs (shadow evidence).
 - Paper ideas and picks show their own T1-T3 from `ideas.yaml` / `picks.yaml`; the two are not the same measurement.
 - Expected alert load: the alert budget in `alerts.yaml` (tiers, dedupe 300 s) was measured at most 5 interrupting alerts an

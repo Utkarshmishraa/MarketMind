@@ -1,0 +1,120 @@
+// System › Strategies (owner MVP 028, 11 Nov 2026): the words of the strategies part (GET /api/ideas/view/system/
+// strategies, part `strategies`: core/ideas/system_view/strategies.py) as KPIs and glance rows. Pure: the service judged
+// everything (the verdict, data failure against no opportunity, every count); this file only picks the words to show
+// and the urgency of each card. A block the service could not read keeps its reason ("could not be read: why").
+import {istClock} from '@/lib/ist-format';
+
+const SOURCE = 'System › Strategies (options lane: collector, lane log, scenario settings, research registry)';
+const LEVEL = {act: 'act', watch: 'watch', info: 'info'};
+const n = v => (Number.isFinite(Number(v)) ? Number(v).toLocaleString('en-IN') : '—');
+const ok = b => b && b.status === 'ok';
+const age = s => (Number.isFinite(Number(s)) ? (Number(s) < 90 ? `${Math.round(Number(s))} s ago` : `${Math.round(Number(s) / 60)} min ago`) : '—');
+
+/** The KPI strip: the verdict, the session's alerts and refusals, coverage and NIFTY's regime. */
+export function strategyKpis(body, {failed = false, reason = '', loading = false} = {}) {
+  const ids = [['verdict', 'Lane now'], ['alerts', 'Alerts'], ['refused', 'Not alerted'], ['coverage', 'Subscribed'], ['regime', 'NIFTY regime']];
+  if (loading) return ids.map(([id, label]) => ({id, label, value: null, loading: true, source: SOURCE}));
+  if (!body) return ids.map(([id, label]) => ({id, label, value: null, reason: failed ? reason || 'could not be read' : 'not built yet', source: SOURCE}));
+  const v = body.verdict || {};
+  const when = body.session_is_today ? 'today' : body.session ? `on ${body.session}` : 'today';
+  const cov = ok(body.collector) ? body.collector.coverage : null;
+  const regime = body.regime || {};
+  return [
+    {id: 'verdict', label: 'Lane now', value: v.word || '—', state: v.tone === 'act' ? 'crit' : v.tone === 'watch' ? 'act' : 'ok', help: v.text, source: SOURCE},
+    {id: 'alerts', label: 'Alerts', value: n(v.alerts ?? 0), change: when, state: 'info', help: `Lane alerts ${when}.`, source: SOURCE},
+    {id: 'refused', label: 'Not alerted', value: n(v.refusals ?? 0), change: v.data_refusals ? `${n(v.data_refusals)} for data` : when,
+      state: v.data_refusals ? 'act' : 'info', help: `Setups judged and not alerted ${when}; ${n(v.data_refusals ?? 0)} of them because data could not be read.`, source: SOURCE},
+    cov ? {id: 'coverage', label: 'Subscribed', value: `${cov.pct ?? '—'}%`, change: `${n(cov.subscribed)} of ${n(cov.intended)}`,
+      state: cov.not_subscribed ? 'act' : 'ok', help: `${n(cov.subscribed)} of ${n(cov.intended)} intended F&O contracts subscribed; ${n(cov.received)} updated today.`, source: SOURCE}
+      : {id: 'coverage', label: 'Subscribed', value: null, reason: ok(body.collector) ? body.collector.text || 'not reported' : body.collector?.reason || 'could not be read', source: SOURCE},
+    ok(regime) ? {id: 'regime', label: 'NIFTY regime', value: regime.word || '—', change: regime.last_change ? `since ${istClock(regime.last_change.at) || ''}`.trim() : '',
+      state: regime.tone === 'act' ? 'crit' : 'info', help: regime.reason || regime.text, source: SOURCE}
+      : {id: 'regime', label: 'NIFTY regime', value: null, reason: regime.reason || 'could not be read', source: SOURCE},
+  ];
+}
+
+const reasonRows = (reasons, key) => (reasons || []).map((r, i) => ({key: `${key}-${i}`, label: r.text, value: n(r.count), level: 'info', sentence: `${r.text}: ${n(r.count)}`}));
+
+/** The cards: what the lane says now, then the data, regime, scenarios, maturity, capacity and research. */
+export function strategyCards(body) {
+  const v = body.verdict || {};
+  const head = {id: 'now', title: 'Lane now', urgency: LEVEL[v.tone] || 'info', rows: [
+    {key: 'verdict', label: 'Verdict', value: v.word, level: LEVEL[v.tone] || 'info', sentence: v.text},
+    ...reasonRows(body.top_reasons, 'reason'),
+  ], note: body.session_is_today === false && body.session ? `Last session with a decision: ${body.session}` : null};
+  const cards = [head];
+  const col = body.collector;
+  cards.push(ok(col) ? {id: 'collector', title: 'Collector and coverage', urgency: LEVEL[col.tone] || 'info', rows: [
+    {key: 'capture', label: 'Capture', value: col.word, level: LEVEL[col.tone] || 'info', sentence: col.text},
+    ...(col.coverage ? [{key: 'subscribed', label: 'Subscribed', value: `${n(col.coverage.subscribed)} of ${n(col.coverage.intended)}`,
+      level: col.coverage.not_subscribed ? 'watch' : 'info', sentence: `${n(col.coverage.subscribed)} of ${n(col.coverage.intended)} intended F&O contracts subscribed (${col.coverage.pct ?? '—'}%)`},
+    {key: 'received', label: 'Updated today', value: n(col.coverage.received), level: 'info'}] : []),
+    ...(col.ws ? [{key: 'ws', label: 'Connection', value: col.ws, level: col.ws === 'connected' ? 'info' : 'watch',
+      sentence: `Kite connection ${col.ws}; ${n(col.reconnects_today ?? 0)} reconnects today`}] : []),
+    ...(col.gaps || []).map((g, i) => ({key: `gap-${i}`, label: 'Gap', value: n(g.count), level: 'watch', sentence: g.text})),
+  ]} : failedCard('collector', 'Collector and coverage', col));
+  const fr = body.freshness;
+  cards.push(ok(fr) ? {id: 'freshness', title: 'Data freshness', urgency: LEVEL[fr.tone] || 'info', rows: [
+    {key: 'state', label: 'Market data', value: fr.word, level: LEVEL[fr.tone] || 'info', sentence: fr.text},
+    ...(fr.last_update_age_s !== undefined ? [{key: 'age', label: 'Last update', value: age(fr.last_update_age_s), level: 'info'}] : []),
+    ...(fr.missing ? [{key: 'missing', label: 'Minutes missing', value: n(fr.missing.count), level: fr.missing.count ? 'watch' : 'info',
+      sentence: fr.missing.count ? `Session minutes with no update at all: ${fr.missing.sample.join(', ')}` : 'Every session minute had an update'}] : []),
+    ...(fr.gap_open ? [{key: 'gap-open', label: 'Symbols with a gap', value: n(fr.gap_open), level: 'watch', sentence: fr.gap_sample.join(', ')}] : []),
+  ]} : failedCard('freshness', 'Data freshness', fr));
+  const rg = body.regime;
+  cards.push(ok(rg) ? {id: 'regime', title: 'NIFTY regime', urgency: LEVEL[rg.tone] || 'info', rows: [
+    {key: 'state', label: 'State', value: rg.word, level: LEVEL[rg.tone] || 'info', sentence: rg.reason || rg.text},
+    ...(rg.read_at ? [{key: 'read', label: 'Read at', value: istClock(rg.read_at) || '—', level: 'info'}] : []),
+    {key: 'change', label: 'Last change', value: rg.last_change ? `${rg.last_change.from} → ${rg.last_change.to}` : 'None today', level: 'info',
+      sentence: rg.last_change ? `${rg.last_change.from} to ${rg.last_change.to} at ${istClock(rg.last_change.at) || rg.last_change.at}` : 'No change at the lane’s reads today'},
+  ]} : failedCard('regime', 'NIFTY regime', rg));
+  const sc = body.scenarios;
+  cards.push(ok(sc) ? {id: 'scenarios', title: 'Scenarios', urgency: sc.rows.some(r => r.problem && r.enabled) ? 'act' : 'info',
+    note: sc.baseline && !sc.baseline.matches ? sc.baseline.text : null, empty: sc.rows.length ? null : sc.text,
+    rows: [...sc.rows.map(r => ({key: r.id, label: r.id, value: scenarioValue(r), level: r.problem ? 'act' : r.data_refusals ? 'watch' : 'info',
+      title: `${r.id} ${r.name}`, scenario: r, sentence: scenarioSentence(r)})),
+    ...(sc.other ? [{key: 'other', label: 'No scenario', value: `${n(sc.other.refusals)} not alerted`, level: sc.other.data_refusals ? 'watch' : 'info',
+      sentence: `${sc.other.name}: ${sc.other.top_reasons.map(t => `${t.text} ${n(t.count)}`).join('; ') || 'none'}`}] : [])]}
+    : failedCard('scenarios', 'Scenarios', sc));
+  const mt = body.maturity;
+  cards.push(ok(mt) ? {id: 'maturity', title: 'Experimental and approved', urgency: 'info', rows: mt.groups.map(g => ({key: g.maturity, label: g.maturity,
+    value: `${n(g.scenarios.length)} · ${n(g.on)} on`, level: 'info',
+    sentence: g.scenarios.length ? g.scenarios.map(s => `${s.id}${s.enabled ? ' (on)' : ''}`).join(', ') : 'none'})), note: mt.text}
+    : failedCard('maturity', 'Experimental and approved', mt));
+  const cp = body.capacity;
+  cards.push(ok(cp) ? {id: 'capacity', title: 'Capacity', urgency: cp.budgets.some(b => b.full) ? 'watch' : 'info', rows: [
+    {key: 'open', label: 'Open lane alerts', value: `${n(cp.open)} · no cap`, level: 'info',
+      sentence: `${n(cp.open)} open${cp.open_rows.length ? ` (${cp.open_rows.map(r => r.text).join(', ')})` : ''}; ${cp.cap_text}`},
+    ...cp.budgets.map(b => ({key: `budget-${b.id}`, label: `${b.id} today`, value: `${n(b.used)} of ${n(b.limit)}`, level: b.full ? 'watch' : 'info',
+      sentence: `${b.id}: ${n(b.used)} of its ${n(b.limit)} alerts for the session used`})),
+  ]} : failedCard('capacity', 'Capacity', cp));
+  const pf = body.performance;
+  cards.push(ok(pf) ? {id: 'performance', title: 'Research results', urgency: 'info', note: pf.label, empty: pf.strategies.length || pf.experiments.length ? null : pf.text,
+    rows: [...pf.strategies.map(s => ({key: `s-${s.id}`, label: s.id, value: s.maturity, level: 'info',
+      sentence: `${s.id} v${s.version ?? 1} · ${s.regime || ''} · settings ${s.config_hash || '—'} · ${s.validation}`})),
+    ...pf.experiments.map((e, i) => ({key: `e-${i}`, label: e.name, value: e.results[0] ? `${n(e.results[0].trades)} trades` : e.status === 'OK' ? 'Recorded' : 'Failed',
+      level: 'info', sentence: `${e.name}: ${e.decision || ''} · ${e.validation || ''}`, results: e.results}))]}
+    : {...failedCard('performance', 'Research results', pf), note: pf?.label});
+  return cards;
+}
+
+function failedCard(id, title, block) {
+  return {id, title, urgency: 'watch', state: 'na', rows: [], reason: block?.reason || `${title} could not be read`};
+}
+
+function scenarioValue(r) {
+  if (r.problem) return 'Unavailable';
+  if (!r.enabled) return 'Off';
+  if (r.decisions_read === false) return 'On';
+  return `On · ${n(r.alerts)} alerts`;
+}
+
+function scenarioSentence(r) {
+  const parts = [`${r.name}`, `${r.engine}`, `${r.maturity}`, `version ${r.version}`, `settings ${r.config_hash}`, r.enabled ? 'switched on' : 'switched off'];
+  if (r.problem) parts.push(`unavailable: ${r.problem}`);
+  if (r.decisions_read) {
+    parts.push(`${n(r.alerts)} alerts, ${n(r.refusals)} not alerted (${n(r.data_refusals)} for data)`);
+    if (r.top_reasons?.length) parts.push(`top reasons: ${r.top_reasons.map(t => `${t.text} ${n(t.count)}`).join('; ')}`);
+  } else if (r.decisions_read === false) parts.push('today’s decisions could not be read');
+  return parts.join(' · ');
+}

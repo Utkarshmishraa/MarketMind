@@ -7,7 +7,8 @@ RecordedBars: the recorded bars, else those fetched after the session) from the 
 * ``T1``: the first target reached before the stop (the alert's own T1);
 * ``STOP``: the stop reached first; a bar touching both counts as the stop (ideas.yaml ``ambiguous_bar_rule`` stop_first),
   flagged ``ambiguous`` with ``net_target_first``, the result had T1 come first (a report's sensitivity line);
-* ``TIME``: neither by the plan exit (lifecycle.plan_exit_time, else the session's last bar): out at that bar's close;
+* ``TIME``: neither by the lane's exit plan (owner 12 Nov 2026, option_lane.exit_plan: ``close`` = the F&O close from
+  shared.session; ``plan`` = lifecycle.plan_exit_time, else the session's last bar): out at that bar's close;
 * ``NO_BARS``: no bar of the contract after the alert (not counted in the win rate or R).
 
 Entry = the alert's entry (the ask it was priced from). Per 1 lot after costs: (exit - entry) x lot size minus the round
@@ -56,6 +57,49 @@ def walk(entry: float, stop: float, target: float | None, bars: list, start: dat
             "ambiguous": False}
 
 
+def session_exits(session: date) -> tuple[datetime | None, datetime]:
+    """(the plan exit of ``session``: the live flat time, None when the plan carries; the F&O session close, exclusive)
+    from the owner's lifecycle rule and shared.session (the one place a research tool reads them)."""
+    from ideas.ideas.lifecycle import plan_exit_time
+    from ideas.ideas.params import load_params
+    import shared.session
+    sched = shared.session.load()
+    exit_t = plan_exit_time(load_params(), session)
+    plan = sched.at(session, exit_t) if exit_t is not None else None
+    return plan, sched.at(session, sched.last_bar_open(session, "FO")) + timedelta(minutes=1)
+
+
+def lane_exit_variant(params: dict | None = None) -> str:
+    """Owner 12 Nov 2026: the lane's exit plan (config/ideas.yaml option_lane.exit_plan, ideas' own reading
+    option_lane.check.exit_plan) as a research.execution exit variant: "close" (hold to the F&O close) or "plan"."""
+    from ideas.ideas.option_lane.check import exit_plan
+    from ideas.ideas.params import load_params
+    return exit_plan(load_params() if params is None else params)
+
+
+# the first session option_lane.exit_plan close could apply to (owner decision 12 Nov 2026); an alert of an earlier
+# session that recorded no time exit was managed by the default plan exit
+EXIT_CLOSE_SINCE = date(2026, 11, 12)
+
+
+def recorded_exit_variant(time_exit: dict | None, session: date, params: dict | None = None) -> str:
+    """The exit plan in force for one alert, from what its lane log row recorded (levels_json ``time_exit``, written with
+    every baseline alert since 11 Nov 2026): "close" when it recorded hold to the session close (audit.HOLD_TO_CLOSE_RULE),
+    "plan" for any other recorded rule (the plan exit; before 12 Nov the row said "the F&O close" while the idea was in
+    fact closed at the plan exit; a My strategy's own hold plan is judged on its entry day at the plan exit). Nothing
+    recorded: "plan" for a session before EXIT_CLOSE_SINCE, else today's config (lane_exit_variant)."""
+    from ideas.ideas.option_lane.audit import HOLD_TO_CLOSE_RULE
+    rule = (time_exit or {}).get("rule") if isinstance(time_exit, dict) else None
+    if rule:
+        return "close" if rule == HOLD_TO_CLOSE_RULE else "plan"
+    return "plan" if session < EXIT_CLOSE_SINCE else lane_exit_variant(params)
+
+
+def session_bars(bars, contract: str, session: date) -> list:
+    """The contract's 1-minute candles of ``session`` only (IST date), from a RecordedBars."""
+    return [c for c in bars.minute(contract) if c.open_time.astimezone(IST).date() == session]
+
+
 def score(row: dict, outcome: dict, lot: float | None, costs: dict) -> dict:
     """R and the after-cost result per 1 lot of one walked alert (None where it cannot be said)."""
     from option_charges import round_trip
@@ -76,23 +120,42 @@ def score(row: dict, outcome: dict, lot: float | None, costs: dict) -> dict:
     return out
 
 
-def run_outcomes(run_dir: Path, write: bool = False) -> list[dict]:
-    """Every ALERTED decision of one run folder with its outcome; ``write``: also to its ``lane_outcomes.json``."""
-    from backtest.sandbox.lane_pass import read_lane
-    from backtest.sandbox.ports import RecordedBars, ReplayCatalogue
-    from ideas.ideas.lifecycle import plan_exit_time
+def run_exit_plan(run_dir: Path) -> str:
+    """The exit plan a run was replayed with: its own config copy (run_day ``--override`` writes ``ideas.override.yaml``
+    into the run folder), else the checkout's config/ideas.yaml (owner 12 Nov 2026: a run replayed with the plan exit is
+    judged with the plan exit, never with the checkout's)."""
+    from backtest.sandbox.run_day import OVERRIDE_FILE
     from ideas.ideas.params import load_params
-    from option_charges import load_costs
-    import shared.session
+    own = Path(run_dir) / OVERRIDE_FILE
+    return lane_exit_variant(load_params(own) if own.is_file() else None)
+
+
+def run_outcomes(run_dir: Path, write: bool = False, models: tuple = ("base", "stress"),
+                 exit_plan: str | None = None) -> list[dict]:
+    """Every ALERTED decision of one run folder with its outcome; ``write``: also to its ``lane_outcomes.json``.
+    ``exit_plan`` ("plan" or "close"): judge with it; None = the run's own (``run_exit_plan``).
+
+    Each alert also carries ``execution``: {model: the execution-aware outcome} (backtest.research.execution: fills at
+    the bid / ask from the measured spread, slippage, stop gaps, T1 only on a trade-through; MM-MVP-024) for each of
+    ``models``, beside the matrix's own touch-and-exit figure above. Charges use the session's dated fee schedule; each contract's slippage tick is its own
+    (research.scorecard.tick_of: the instrument master's, else NSE/FAOP/70382 from the strike, else 0.05)."""
+    from backtest.research import costs as research_costs
+    from backtest.research import execution
+    from backtest.sandbox.lane_pass import read_lane
+    from backtest.research.scorecard import tick_of
+    from backtest.sandbox.ports import RecordedBars, ReplayCatalogue
+    from option_charges import friction_for
     run_dir = Path(run_dir)
     manifest = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
     session = date.fromisoformat(manifest["session"])
     data_dir = Path(manifest["inputs"]["data_dir"])
     bars = RecordedBars(data_dir, session)
-    lots = {r["tradingsymbol"]: r.get("lot_size") for r in ReplayCatalogue(data_dir, session).nfo()}
-    params, costs = load_params(), load_costs()
-    exit_t = plan_exit_time(params, session)
-    exit_at = shared.session.load().at(session, exit_t) if exit_t is not None else None
+    master = {r["tradingsymbol"]: r for r in ReplayCatalogue(data_dir, session).nfo()}
+    lots = {name: r.get("lot_size") for name, r in master.items()}
+    costs, _ = research_costs.dated(session)
+    plan_at, close_at = session_exits(session)
+    variant = exit_plan or run_exit_plan(run_dir)
+    exit_at = close_at if variant == "close" else plan_at   # the touch walk's end (None: every bar of the session)
     out = []
     for row in read_lane(run_dir):
         if row.get("state") != "ALERTED" or not row.get("contract"):
@@ -100,29 +163,60 @@ def run_outcomes(run_dir: Path, write: bool = False) -> list[dict]:
         fired = datetime.fromisoformat(row["fired_at"])
         start = fired.replace(second=0, microsecond=0) + timedelta(minutes=1)
         target = (row.get("targets") or [None])[0]
+        minute = session_bars(bars, row["contract"], session)
         walked = walk(float(row["entry"]), float(row["stop"]), float(target) if target is not None else None,
-                      [c for c in bars.minute(row["contract"]) if c.open_time.astimezone(IST).date() == session],
-                      start, exit_at)
+                      minute, start, exit_at)
         walked["target"] = target
         lot = lots.get(row["contract"])
+        cell = friction_for(row["contract"], float(row["entry"]), row["fired_at"])
+        tick, _ = tick_of(row["contract"], row["symbol"], _tick((master.get(row["contract"]) or {}).get("tick_size")))
+        executed = {m: execution.simulate(ask=float(row["entry"]), stop=float(row["stop"]),
+                                          target=float(target) if target is not None else None, bars=minute,
+                                          start=start, exit_at=execution.exit_time(variant, start, plan_at, close_at),
+                                          lot=float(lot) if lot else None, model=execution.MODELS[m], cell=cell,
+                                          tick=tick, costs=costs, symbol=row["contract"])
+                    for m in models}
         out.append({"trigger_id": row.get("trigger_id"), "idea_id": row.get("idea_id"), "event_id": row.get("event_id"),
                     "symbol": row["symbol"], "side": row["side"], "family": row["family"], "source": row["source"],
                     "bar_close_at": row["bar_close_at"], "contract": row["contract"], "entry": row["entry"],
                     "stop": row["stop"], "t1": target, "tape": row.get("tape"),
-                    **score(row, walked, float(lot) if lot else None, costs)})
+                    **score(row, walked, float(lot) if lot else None, costs), "execution": executed})
     if write:
         (run_dir / OUTCOME_FILE).write_text(json.dumps({"label": LABEL, "session": session.isoformat(), "alerts": out},
                                                        indent=1, default=str), encoding="utf-8")
     return out
 
 
+def _tick(value) -> float | None:
+    """A catalogue tick_size ("" when the recorded master has none) as a number, else None."""
+    try:
+        return float(value) if value not in (None, "") else None
+    except (TypeError, ValueError):
+        return None
+
+
 def summary(rows: list[dict]) -> dict:
-    """Alerts, judged (bars after the alert), wins (T1), win rate, average R and the after-cost total per 1 lot."""
+    """Alerts, judged (bars after the alert), wins (T1), win rate, average R and the after-cost total per 1 lot, with
+    the outcomes apart (MM-MVP-024): T1, stop, time exits positive / negative / near-flat after costs, unjudged (no bar
+    after the alert) and no lot size (contract missing from the catalogue: no ₹ figure)."""
+    from backtest.research.execution import NEAR_FLAT_R
     judged = [r for r in rows if r["result"] != NO_BARS and r["r"] is not None]
     wins = sum(1 for r in judged if r["result"] == T1)
     nets = [r["net_per_lot"] for r in judged if r["net_per_lot"] is not None]
+    timed = [r for r in judged if r["result"] == TIME]
+
+    def flat(r):   # within NEAR_FLAT_R of zero after costs, in R of 1 lot (entry - stop) x lot size
+        if r.get("entry") is None or r.get("stop") is None:
+            return False
+        risk = (float(r["entry"]) - float(r["stop"])) * float(r.get("lot_size") or 0)
+        return r["net_per_lot"] is not None and risk > 0 and abs(r["net_per_lot"] / risk) < NEAR_FLAT_R
     return {"alerts": len(rows), "judged": len(judged), "t1": wins,
-            "stop": sum(1 for r in judged if r["result"] == STOP), "time": sum(1 for r in judged if r["result"] == TIME),
+            "stop": sum(1 for r in judged if r["result"] == STOP), "time": len(timed),
+            "time_positive": sum(1 for r in timed if not flat(r) and (r["net_per_lot"] or 0) > 0),
+            "time_negative": sum(1 for r in timed if not flat(r) and (r["net_per_lot"] or 0) <= 0),
+            "time_flat": sum(1 for r in timed if flat(r)),
+            "unjudged": sum(1 for r in rows if r["result"] == NO_BARS or r["r"] is None),
+            "no_lot": sum(1 for r in rows if r["result"] != NO_BARS and r.get("lot_size") is None),
             "win_rate": round(wins / len(judged), 3) if judged else None,
             "avg_r": round(sum(r["r"] for r in judged) / len(judged), 3) if judged else None,
             "net_per_lot": round(sum(nets), 2) if nets else None, "net_judged": len(nets)}

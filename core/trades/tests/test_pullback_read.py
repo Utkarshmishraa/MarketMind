@@ -144,6 +144,15 @@ def test_every_fact_is_named_and_what_is_not_held_says_so():
     assert facts["nifty"]["available"] is False
 
 
+def test_t3204_the_sector_is_the_stocks_industry_in_the_nse_list_or_says_why_not():
+    body = {"status": "FRESH", "members": [{"symbol": "INFY", "sector": "Information Technology"}]}
+    assert pr.sector_fact("INFY", body) == {"available": True, "name": "Information Technology",
+                                            "source": pr.SECTOR_SOURCE, "list_status": "FRESH"}
+    assert pr.sector_fact("TCS", body) == pr.not_available("TCS is not in the NIFTY 500 list")
+    assert pr.sector_fact("NIFTY", body) == pr.not_available("an index has no sector")
+    assert pr.sector_fact("INFY", None) == pr.not_available("the NIFTY 500 member list could not be read")
+
+
 def test_whether_the_candle_closed_back_is_the_named_fact():
     assert facts_of()["candle"]["closed_back_over_line"] is True
     _, hit = hit_of()
@@ -204,7 +213,7 @@ class Services:
     """collector, market-data and ai/ as one mock. Records what ai/ was asked; ``ai`` = 'up', 'down'."""
 
     def __init__(self, ai="up", rows=None):
-        self.ai, self.posted, self.reads = ai, [], []
+        self.ai, self.posted, self.reads, self.member_reads = ai, [], [], 0
         self.rows = rows if rows is not None else self.bars()
 
     @staticmethod
@@ -221,6 +230,10 @@ class Services:
             return httpx.Response(200, json={"tf": "1m", "covers_from": None, "complete_through": MON.astimezone(timezone.utc).isoformat(), "bars": self.rows})
         if path == "/api/market/recorded":
             return httpx.Response(200, json={"bars": {"day": []}})
+        if path == "/kite/dashboard/members":   # T-3204: the broker's NIFTY 500 list (SIMULATED rows)
+            self.member_reads += 1
+            return httpx.Response(200, json={"status": "FRESH", "members": [
+                {"symbol": "SIMULATED", "sector": "Capital Goods"}, {"symbol": "OTHER", "sector": "Power"}]})
         if self.ai == "down":
             raise httpx.ConnectError("refused")
         if path == "/v1/pullback/reads" and request.method == "POST":
@@ -295,6 +308,20 @@ def test_a_dip_stores_the_facts_alerts_once_and_asks_with_the_limit(watch):
     kinds = events_of(watch)
     assert [k for k, _ in kinds] == [pr.PULLBACK_READ]
     assert "AI read coming, up to 120 s" in kinds[0][1] and "AI record: no record yet" in kinds[0][1]
+
+
+def test_t3204_a_read_holds_the_stocks_sector_read_once_a_day(watch):
+    """Owner 7 Nov 2026: the sector should be held, not 'not available' (old code: always not available)."""
+    services = serve(watch, Services())
+    hold(watch, near_leg(services))
+    assert run(watch) == 1
+    sector = json.loads(rows_of(watch)[0]["facts"])["sector"]
+    assert sector["available"] is True and sector["name"] == "Capital Goods" and sector["source"] == pr.SECTOR_SOURCE
+    assert services.posted[0]["context"]["facts"]["sector"]["name"] == "Capital Goods"   # what the AI is given
+    with watch.tracker.repo.connect() as conn:
+        conn.execute("UPDATE personal_pullback_reads SET state='READY'")
+    run(watch)
+    assert services.member_reads == 1   # the list is read once a day
 
 
 def test_a_position_with_a_read_waiting_starts_no_second_and_the_same_candle_is_read_once(watch):

@@ -172,22 +172,26 @@ def test_real_executor_keeps_the_stderr_tail(tmp_path, monkeypatch):
 
 
 def test_loop_starts_one_pass_when_a_back_off_retry_is_due(tmp_path):
+    from jobs.eligibility import Planner, RetryWake
     from jobs.loop import LoopState, due_actions, earliest_retry
     st = LoopState()
     due_actions(at(MON, "16:00"), st)                 # loop already running; the 16:00 slot ran
     due_actions(at(MON, "16:20"), st)                 # ... and the 16:20 slot
-    retry = at(MON, "16:40")
+    retry = RetryWake(at(MON, "16:40"), "a", "2026-10-05")
     assert "batch" not in due_actions(at(MON, "16:39"), st, retry)
     assert "batch" in due_actions(at(MON, "16:40"), st, retry)
+    assert st.batch_cause == f"retry a@2026-10-05 (due {retry.at.isoformat()})"
     assert "batch" not in due_actions(at(MON, "16:41"), st, retry)       # once per recorded retry time
     held = LoopState()
     due_actions(at(TUE, "07:00"), held)
-    assert "batch" not in due_actions(at(TUE, "10:00"), held, at(TUE, "09:00"))   # market hours: 16:00 slot runs it
+    assert "batch" not in due_actions(at(TUE, "10:00"), held, RetryWake(at(TUE, "09:00"), "a", "2026-10-05"))
+    # market hours: the 16:00 slot runs it
+    s = settings_for(tmp_path, [job(catch_up="each")])
     (tmp_path / "state.json").write_text(json.dumps({"jobs": {"a": {
-        "2026-10-05": {"status": "FAILED", "next_attempt_at": retry.isoformat(), "stopped": False},
-        "2026-10-02": {"status": "FAILED", "next_attempt_at": at(MON, "16:10").isoformat(), "stopped": True}}}}))
-    assert earliest_retry(tmp_path / "state.json") == retry
-    assert earliest_retry(tmp_path / "missing.json") is None
+        "2026-10-05": {"status": "FAILED", "next_attempt_at": retry.at.isoformat(), "stopped": False},
+        "2026-10-01": {"status": "FAILED", "next_attempt_at": at(MON, "16:10").isoformat(), "stopped": True}}}}))
+    assert earliest_retry(tmp_path / "state.json", Planner(s), at(MON, "16:30")) == retry   # the stopped one never
+    assert earliest_retry(tmp_path / "missing.json", Planner(s), at(MON, "16:30")) is None
 
 
 def test_operations_status_says_stopped_and_when_it_tries_again(tmp_path):

@@ -10,6 +10,7 @@ const VIEWS = {
   storage: dynamic(() => import('./StorageView'), {loading: tabLoading}),
   kite: dynamic(() => import('./KiteView'), {loading: tabLoading}),
   settings: dynamic(() => import('./SettingsView'), {loading: tabLoading}),
+  strategies: dynamic(() => import('./StrategiesView'), {loading: tabLoading}),
 };
 /** System › AI (/system?tab=ai), downloaded only for that tab. */
 export const SystemAi = dynamic(() => import('@/components/ai/AiScreens').then(m => m.SystemAi), {loading: tabLoading});

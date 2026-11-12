@@ -138,6 +138,31 @@ def off_loop_json(endpoint):
     return run_sync
 
 
+def every_route(app, prefix: str = ""):
+    """(full path, route) of every route of ``app`` (a FastAPI app or APIRouter), also those of included routers.
+
+    T-3314 (12 Nov 2026): FastAPI 0.137 keeps an included router as ONE ``_IncludedRouter`` entry of ``app.routes``
+    (its routes under ``original_router``, its prefix in ``include_context``), so a walk of ``app.routes`` alone missed
+    every router-built route: the Desk's other-day read (desk_view_days) never found its source route, and the
+    StopIteration of that lookup, raised in a worker thread, cannot be set on an asyncio future, so the read hung for
+    ever; the start-up warm of endpoint sources (below) warmed only the app's own routes."""
+    for route in getattr(app, "routes", None) or []:
+        inner = getattr(route, "original_router", None)
+        if inner is not None:
+            yield from every_route(inner, prefix + str(getattr(getattr(route, "include_context", None), "prefix", "") or ""))
+        else:
+            yield prefix + str(getattr(route, "path", "") or ""), route
+
+
+def route_at(app, path: str):
+    """The route of ``app`` (or an APIRouter) serving ``path`` (its template), included routers too; LookupError when
+    none does (never StopIteration: raised in a worker thread it cannot reach the awaiting read)."""
+    for full, route in every_route(app):
+        if full == path:
+            return route
+    raise LookupError(f"no route serves {path}")
+
+
 def warm_endpoint_sources(app) -> int:
     """T-2803: FastAPI (0.137, ``fastapi.routing._extract_endpoint_context``) looks up every endpoint's source file and
     line (``inspect.getsourcefile`` + ``inspect.getsourcelines``: the module read through linecache and the function's
@@ -150,7 +175,7 @@ def warm_endpoint_sources(app) -> int:
     except ImportError:
         return 0
     done = 0
-    for route in app.routes:
+    for _path, route in every_route(app):
         call = getattr(getattr(route, "dependant", None), "call", None)
         if call is not None:
             _extract_endpoint_context(call)
@@ -303,13 +328,13 @@ def _parsed_etag(name: str, parsed) -> str:
 # idea_state_changed). Inbox list: its rows, the ideas their annotation reads, position alerts.
 IDEAS_CHANGE_TYPES = ("new_idea", "idea_state_changed", "inbox_changed")
 INBOX_CHANGE_TYPES = ("inbox_changed", "new_idea", "idea_state_changed", "position_changed")
-# owner 10 Nov 2026: the history and events views carry no position fact (HISTORY_VIEW / EVENTS_VIEW keep the decided
-# rows' identity, status and light gate only), so a position change, every few seconds in session, never rebuilds them
-INBOX_HISTORY_CHANGE_TYPES = ("inbox_changed", "new_idea", "idea_state_changed")
+# owner 10 Nov 2026: the events view carries no position fact (EVENTS_VIEW keeps the rows' identity and status only),
+# so a position change, every few seconds in session, never rebuilds it
+INBOX_EVENTS_CHANGE_TYPES = ("inbox_changed", "new_idea", "idea_state_changed")
 
 
 def inbox_change_types(view: str | None) -> tuple[str, ...]:
-    return INBOX_HISTORY_CHANGE_TYPES if view in ("history", "events") else INBOX_CHANGE_TYPES
+    return INBOX_EVENTS_CHANGE_TYPES if view == "events" else INBOX_CHANGE_TYPES
 
 
 def read_versions(request, bus, types) -> tuple | None:

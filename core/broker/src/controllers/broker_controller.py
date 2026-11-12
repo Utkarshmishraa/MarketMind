@@ -10,6 +10,18 @@ from src.dto.broker_dto import BrokerAccountCreateDTO
 
 router = APIRouter()
 
+
+def _kite_account(account: str | None) -> str | None:
+    """T-3313: a ``?account=`` / body ``account`` of a registered second Kite account (kite_limits.yaml accounts), or
+    None for the primary account (every route answers for it exactly as before). An unknown id is a 404."""
+    from src.services import kite_auth_service
+    if not account or account == kite_auth_service.PRIMARY_ACCOUNT:
+        return None
+    try:
+        return kite_auth_service.known_account(account)
+    except kite_auth_service.UnknownAccount as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
 @router.get('/kite/dashboard/indices')
 def dashboard_indices():
     """T-965: the index CATALOGUE (which NSE indices exist and which have a verified member list), returned as
@@ -40,10 +52,15 @@ def dashboard_universe(symbol: str = Query(min_length=1,max_length=80)):
 
 
 @router.get('/kite/trade-journal')
-def trade_journal(session_date: date | None = None):
+def trade_journal(session_date: date | None = None, account: str | None = Query(default=None, max_length=16)):
     # T-1770 (review MM-04): a read serves the stored fills (with captured_at); it never calls Kite or writes
     from src.services.trade_journal import stored
-    result = stored(session_date=session_date.isoformat() if session_date else None)
+    which = _kite_account(account)
+    if which is None:
+        result = stored(session_date=session_date.isoformat() if session_date else None)
+    else:   # T-3313: that account's own stored fills
+        result = stored(session_date=session_date.isoformat() if session_date else None, account=which)
+        result['account'] = which
     result.pop('_account', None)
     return result
 
@@ -156,25 +173,40 @@ def broker_active() -> dict:
 
 
 @router.get("/kite/status")
-def kite_status() -> dict:
-    return _facade().kite_auth_service.get_status()
+def kite_status(account: str | None = Query(default=None, max_length=16)) -> dict:
+    which = _kite_account(account)
+    service = _facade().kite_auth_service
+    return service.get_status() if which is None else service.get_status(which)
+
+
+@router.get('/kite/accounts')
+def kite_accounts() -> dict:
+    """T-3313: every registered Kite account's login state (id, label, connected); never a key, secret or token."""
+    rows = _facade().kite_auth_service.accounts_status()
+    return {"accounts": rows, "multiple": len(rows) > 1}
 
 
 @router.post("/kite/credentials", dependencies=_LIVE_ONLY)
 def kite_save_credentials(payload: dict) -> dict:
     """T-083: store the Kite app key + secret server-side before the OAuth redirect (never echoed)."""
+    which = _kite_account(str(payload.get("account") or "") or None)
+    service = _facade().kite_auth_service
     try:
-        return _facade().kite_auth_service.save_app_credentials(
-            str(payload.get("api_key", "")), str(payload.get("api_secret", ""))
-        )
+        if which is None:
+            return service.save_app_credentials(str(payload.get("api_key", "")), str(payload.get("api_secret", "")))
+        return service.save_app_credentials(str(payload.get("api_key", "")), str(payload.get("api_secret", "")),
+                                            account=which)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.get("/kite/login", dependencies=_LIVE_ONLY)
-def kite_login() -> RedirectResponse:
-    """T-147: redirect the user-navigated browser to Kite login; the key never appears in a JSON body."""
-    url = _facade().kite_auth_service.saved_login_url()
+def kite_login(account: str | None = Query(default=None, max_length=16)) -> RedirectResponse:
+    """T-147: redirect the user-navigated browser to Kite login; the key never appears in a JSON body. T-3313:
+    ``?account=`` logs in that account's own app (its id comes back to the callback in redirect_params)."""
+    which = _kite_account(account)
+    service = _facade().kite_auth_service
+    url = service.saved_login_url() if which is None else service.saved_login_url(which)
     if not url:
         raise HTTPException(status_code=409, detail="No saved Kite API key. Enter the API key and secret in Settings first.")
     return RedirectResponse(url, status_code=302, headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
@@ -210,6 +242,16 @@ def kite_complete(payload: dict) -> dict:
     request_token = str(payload.get("request_token", "")).strip()
     if not request_token:
         raise HTTPException(status_code=400, detail="request_token is required.")
+    which = _kite_account(str(payload.get("account") or "") or None)   # T-3313: the account the callback names
+    if which is not None:
+        try:
+            return facade.kite_auth_service.exchange_request_token_with_saved_secret(request_token, account=which)
+        except ValueError as exc:
+            if _is_stale_request_token_message(str(exc)) and facade.kite_auth_service.get_status(which).get("connected"):
+                return {"connected": True, "already_connected": True, "user_id": "", "user_name": "",
+                        "account": which, "message": "Kite is already connected; this request token was likely "
+                                                     "consumed earlier."}
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
     try:
         return facade.kite_auth_service.exchange_request_token_with_saved_secret(request_token)
     except ValueError as exc:
@@ -227,9 +269,13 @@ def kite_complete(payload: dict) -> dict:
 
 
 @router.post("/kite/disconnect")
-def kite_disconnect() -> dict:
-    _facade().kite_auth_service.disconnect()
-    return {"disconnected": True}
+def kite_disconnect(account: str | None = Query(default=None, max_length=16)) -> dict:
+    which = _kite_account(account)
+    if which is None:
+        _facade().kite_auth_service.disconnect()
+        return {"disconnected": True}
+    _facade().kite_auth_service.disconnect(which)   # T-3313: that account's own file only
+    return {"disconnected": True, "account": which}
 
 
 @router.get("/kite/diagnostics")
@@ -343,11 +389,13 @@ def _personal_error(error: Exception) -> HTTPException:
 
 
 @router.get('/kite/positions')
-def personal_positions():
-    """Normalised open (net) and today's day positions; GET /portfolio/positions only."""
+def personal_positions(account: str | None = Query(default=None, max_length=16)):
+    """Normalised open (net) and today's day positions; GET /portfolio/positions only. T-3313: ``?account=`` reads that
+    registered account's own book (rows carry its account_id)."""
     from src.services import broker_positions as bp
+    which = _kite_account(account)
     try:
-        return bp.positions()
+        return bp.positions() if which is None else {**bp.positions(account=which), "account": which}
     except (bp.KiteSessionInvalid, bp.KiteUnconfigured, bp.KiteUnavailable) as error:
         raise _personal_error(error) from error
 

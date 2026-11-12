@@ -101,12 +101,12 @@ Configured jobs (the close is `market_close_ist` in batches.yaml settings; gener
 | `replay_catalogue` | `backtest.tools.catalogue` | close + 30 min | trading days | latest | 10 min | market-data |
 | `market_events` | `market_events.cli` | close + 30 min | trading days | latest | 10 min | decisions |
 | `insight_archive` | `market_data.archive` | close + 30 min | trading days | latest | 30 min | - |
-| `signal_outcomes` | `collector.outcomes` | close + 30 min | trading days | each | 15 min | - |
 | `minute_history` | `backtest.tools.fetch_minute_history` | close + 30 min | trading days | each | 90 min | market-data |
 | `session_options` | `backtest.tools.fetch_session_options` | close + 30 min | trading days | each | 60 min | - |
 | `traded_contracts` | `backtest.tools.fetch_traded_contracts` | close + 30 min | trading days | each | 30 min | - |
 | `signal_contracts` | `backtest.tools.fetch_signal_contracts` | close + 30 min | trading days | each | 30 min | - |
 | `watch_band` | `backtest.tools.fetch_watch_band` | close + 30 min | trading days | each | 60 min | - |
+| `near_atm_band` | `backtest.tools.fetch_watch_band` | close + 30 min | trading days | each | 60 min | - |
 | `live_reconcile` | `data_quality.reconcile_day` | close + 30 min | trading days | latest | 15 min | - |
 | `capture_recover` | `backtest.tools.capture_recover` | close + 30 min | trading days | each | 30 min | market-data |
 | `settle_reconcile` | `market_data.settle_reconcile` | close + 30 min | trading days | latest | 15 min | - |
@@ -126,10 +126,14 @@ Configured jobs (the close is `market_close_ist` in batches.yaml settings; gener
 | `knowledge_refresh` | `jobs.aiad_intake` | close + 30 min | trading days | latest | 15 min | - |
 | `news_vectors` | `jobs.aiad_intake` | close + 30 min | trading days | latest | 15 min | - |
 | `budget_report` | `ideas.budget_report` | close + 30 min | trading days | each | 5 min | - |
+| `raw_retention` | `backtest.tools.raw_retention` | close + 30 min | trading days | latest | 60 min | - |
 | `kite_archive` | `backtest.tools.kite_archive` | close + 30 min | trading days | each | 10 min | - |
 | `backtest_fetch` | `backtest.core.cli` | close + 30 min | trading days | latest | 90 min | market-data |
 | `session_backfill` | `backtest.tools.session_backfill` | close + 30 min | trading days | each | 40 min | market-data |
 | `data_coverage` | `backtest.core.coverage` | close + 30 min | trading days | latest | 15 min | - |
+| `regime_live_check` | `backtest.sandbox.regime_live_check` | close + 30 min | trading days | each | 10 min | - |
+| `lane_scorecard` | `backtest.research.scorecard` | close + 30 min | trading days | each | 15 min | - |
+| `lane_challenger` | `backtest.research.challenger` | close + 30 min | trading days | latest | 60 min | - |
 | `backtest_run` | `backtest.core.run_wait` | close + 30 min | trading days | latest | 120 min | - |
 | `backtest_certify` | `backtest.core.certify` | close + 30 min | trading days | latest | 60 min | - |
 | `backtest_stale_rebuild` | `backtest.core.stale_check` | close + 30 min | trading days | latest | 90 min | - |
@@ -137,6 +141,7 @@ Configured jobs (the close is `market_close_ist` in batches.yaml settings; gener
 | `test_day_run` | `backtest.sandbox.day_runs` | close + 30 min | trading days | latest | 125 min | - |
 | `run_retention` | `backtest.sandbox.run_retention` | close + 30 min | trading days | latest | 15 min | - |
 | `user_strategies_replay` | `strategy_lab.user_replay` | close + 30 min | trading days | latest | 40 min | - |
+| `lab_strategies_replay` | `strategy_lab.replay` | close + 30 min | trading days | latest | 40 min | - |
 | `research_rules` | `backtest.research_rules` | close + 30 min | trading days | latest | 60 min | - |
 | `alert_confidence` | `ideas.alert_confidence_job` | close + 30 min | trading days | latest | 5 min | - |
 | `pullback_outcomes` | `jobs.pullback_outcomes` | close + 30 min | trading days | latest | 15 min | market-data |

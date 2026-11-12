@@ -27,6 +27,8 @@ container gets the Docker socket. Each run:
 8. T-2063: the night rest. Once the after-close chain's summary says done (deploy/docker/rest_cycle.py rest_step), it
    starts ``scripts/mm.ps1 rest`` once for that session; while the stack rests (the resting marker) it reports one
    "resting" row instead of a stack that is not answering, and heals nothing until ``scripts/mm.ps1 start``.
+   T-3304: jobs that wait (DEFERRED) or failed with no retry left hold it at most REST_HOLD_MAX_MINUTES, then it goes
+   ahead with one incident row naming them; the nightly full suite starts without the rest (rest_cycle.nightly_step).
 9. T-2603: the memory series. Every hour and once after each container start, `docker stats` memory used + limit per
    running container of both projects into <state>/memory.jsonl (14 days), for System > Services' memory line.
 10. T-2685: the live checks. Every LIVE_CHECKS_EVERY_MINUTES inside LIVE_CHECKS_START-END of a verified session day it
@@ -406,8 +408,16 @@ def incident_key(report: dict) -> str:
     acts = sorted((a.get("service", ""), a.get("action", ""), a.get("reason", "")) for a in report.get("actions") or []
                   if a.get("action") in INCIDENT_ACTIONS + ("restart", "owner-restart"))
     load_failed = str((report.get("ai_warm") or {}).get("result", "")).startswith("load failed")
-    return json.dumps([acts, (report.get("disk") or {}).get("level"), (report.get("storage") or {}).get("state"),
-                       (report.get("kernel") or {}).get("level"), load_failed])
+    key = [acts, (report.get("disk") or {}).get("level"), (report.get("storage") or {}).get("state"),
+           (report.get("kernel") or {}).get("level"), load_failed]
+    if vm_low(report):   # owner 11 Nov 2026: a VM short of memory is its own condition (older rows keep their key)
+        key.append("vm low")
+    return json.dumps(key)
+
+
+def vm_low(report: dict) -> bool:
+    """Owner 11 Nov 2026: the WSL VM had less than VM_FREE_INCIDENT_MB free in this run (an incident row)."""
+    return ((report.get("heavy_work") or {}).get("vm") or {}).get("level") == "low"
 
 
 def write_incident(path: Path, report: dict) -> None:
@@ -744,6 +754,44 @@ def maintenance_active(flag: Path, now: float) -> bool:
         return now - flag.stat().st_mtime < MAINTENANCE_MAX_S
     except OSError:
         return False
+
+
+# 11 Nov 2026 review: Run-Docker.ps1 writes the maintenance flag and removes it when it ends; a Run-Docker killed on
+# the way (a PC restart, a closed console) left it, and for MAINTENANCE_MAX_S the watchdog healed nothing, started
+# nothing and saved no state. Every writer of the flag holds Run-Docker's machine-wide mutex (RunDockerLock.ps1) for its
+# whole run, and a deploy, rollback or hotfix also holds the deploy lock: a fresh flag with neither held belongs to no
+# running process and is ignored (one incident row names it).
+RUN_DOCKER_MUTEX = r"Global\MarketMind-RunDocker"
+
+
+def run_docker_running(name: str = RUN_DOCKER_MUTEX) -> bool | None:   # pragma: no cover - a Windows kernel object
+    """Is a Run-Docker.ps1 running now (its named mutex exists)? None when this cannot be told (not Windows)."""
+    if os.name != "nt":
+        return None
+    import ctypes
+    from ctypes import wintypes
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.OpenMutexW.restype = wintypes.HANDLE
+    k32.OpenMutexW.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.LPCWSTR)
+    handle = k32.OpenMutexW(0x00100000, False, name)   # SYNCHRONIZE
+    if handle:
+        k32.CloseHandle(handle)
+        return True
+    return ctypes.get_last_error() == 5                 # access denied: it exists (another user's process)
+
+
+def maintenance_state(flag: Path, now: float, *, lock_held: bool, run_docker=run_docker_running) -> tuple[bool, str]:
+    """(the flag pauses this run, why it is ignored or ''). A fresh flag counts only while a Run-Docker or a deploy
+    lock holder runs; when that cannot be told (not Windows) the age rule alone decides, as before."""
+    if not maintenance_active(flag, now):
+        return False, ""
+    if lock_held:
+        return True, ""
+    running = run_docker()
+    if running is False:
+        return False, (f"the maintenance flag ({_flag_text(flag) or 'no text'}) is left over: no Run-Docker and no "
+                       "deploy holds a lock; the watchdog no longer waits for it (local-data\\docker\\watchdog\\maintenance)")
+    return True, ""
 
 
 # ── T-1519: restarts the owner asks for on System › Health ─────────────────────────────────────────────────────────
@@ -1583,6 +1631,12 @@ def memory_series_step(rows: list[dict], ids: dict, state: dict, new_state: dict
     return note
 
 
+def rest_incident_actions(rest_note: dict) -> list[dict]:
+    """T-3304: the incident of a night rest (or a collector rest) that went ahead after its bounded wait on stuck jobs
+    (rest_cycle.rest_step / collector_rest_step put it in their note only on the run that starts the rest)."""
+    return [n["incident"] for n in (rest_note, rest_note.get("collector") or {}) if isinstance(n, dict) and n.get("incident")]
+
+
 def stale_lock_actions(lock: dict) -> list[dict]:
     """T-2442 review: a stale deploy lock is one incident row (the same reason every run, so incidents.jsonl keeps one
     row with a count), never a silent wait."""
@@ -1590,7 +1644,7 @@ def stale_lock_actions(lock: dict) -> list[dict]:
         return []
     return [{"service": "deploy-lock", "action": "report",
              "reason": f"the deploy lock looks stale ({lock.get('reason')}): {lock.get('holder')}; the watchdog no longer "
-                       "waits for it. Check that process; its lock goes when it ends (local-data\deploy-smoke\deploy.lock)"}]
+                       "waits for it. Check that process; its lock goes when it ends (local-data\\deploy-smoke\\deploy.lock)"}]
 
 
 # ── T-2685 (owner 2 Nov 2026): live checks run by themselves in the session ─────────────────────────────────────────
@@ -1743,6 +1797,93 @@ def jobs_cpu_step(inspect: list[dict] | None, state: dict, new_state: dict, conf
                         "the container keeps running as it is"}])
 
 
+# ── owner, 11 Nov 2026: the shared heavy-work lock and the VM memory incident ─────────────────────────────────────────
+# ("make the heavy processes lighter going forward so they do not break our system at run time"; 23:30 that night the
+# Docker engine answered 500s: jobs at its limit with a ~10-worker backtest, ~1 GB free in the 12 GB WSL VM, swap 3 of
+# 4 GB, agents' test copies in /dev/shm.) Every run writes <state>/heavy-work.json: is a backtest running in the jobs
+# container (`docker top`, names only) and how much memory the VM has free (MemAvailable of Docker's distro, the VM every
+# container and test run shares). Test runners in WSL read it (scripts/heavy-run.sh heavy_work_why, ops.conf
+# HEAVY_WORK_FILE) and wait or refuse while a backtest runs. Below ops.conf VM_FREE_INCIDENT_MB (UNCALIBRATED) the run
+# writes an incident row. Read-only towards Docker: it never stops or changes a container.
+HEAVY_WORK_FILE = "heavy-work.json"
+# T-3302 / T-3303: the raw retention job (reduces a whole raw day) and the after-close option band fetches (watch_band,
+# near_atm_band: up to 40 minutes of Kite history) hold the same lock, so no test run starts beside them
+BACKTEST_MODULES = ("backtest.core.cli", "backtest.core.run_wait", "backtest.core.stale_check",
+                    "backtest.tools.raw_retention", "backtest.tools.fetch_watch_band")
+
+
+def backtest_processes(top_text: str) -> list[str]:
+    """`docker top <jobs> -eo pid,args` -> the backtest modules running in it ('pid module'), in order. Pure."""
+    found = []
+    for line in str(top_text or "").splitlines()[1:]:
+        parts = line.split()
+        if len(parts) < 2:
+            continue
+        for i, word in enumerate(parts[1:-1], start=1):
+            if word == "-m" and parts[i + 1] in BACKTEST_MODULES:
+                found.append(f"{parts[0]} {parts[i + 1]}")
+    return found
+
+
+def meminfo_mb(text: str | None) -> tuple[float | None, float | None]:
+    """/proc/meminfo text -> (MemAvailable MB, MemTotal MB); None for a value it does not hold. Pure."""
+    values = {}
+    for line in str(text or "").splitlines():
+        name, _, rest = line.partition(":")
+        if name in ("MemAvailable", "MemTotal"):
+            try:
+                values[name] = int(rest.split()[0]) / 1024
+            except (ValueError, IndexError):
+                pass
+    return values.get("MemAvailable"), values.get("MemTotal")
+
+
+def vm_memory_state(free_mb: float | None, total_mb: float | None, conf: dict) -> dict:
+    """{level: ok | low | unknown, free_mb, total_mb, incident_mb}. Pure; ops.conf VM_FREE_INCIDENT_MB (UNCALIBRATED)."""
+    try:
+        floor = float(str(conf.get("VM_FREE_INCIDENT_MB", 1024)).strip())
+    except ValueError:
+        floor = 1024.0
+    if free_mb is None:
+        return {"level": "unknown", "incident_mb": floor}
+    return {"level": "low" if free_mb < floor else "ok", "free_mb": round(free_mb), "incident_mb": floor,
+            "total_mb": round(total_mb) if total_mb is not None else None}
+
+
+def read_vm_meminfo(timeout: float = 15) -> str | None:   # pragma: no cover - a wsl.exe call on Windows
+    """/proc/meminfo of the WSL VM, read in Docker's distro (it runs whenever Docker does; never started here)."""
+    if DOCKER_DISTRO not in running_distros():
+        return None
+    out = hidden_run(["wsl.exe", "-d", DOCKER_DISTRO, "-u", "root", "--", "cat", "/proc/meminfo"],
+                     capture_output=True, text=True, timeout=timeout)
+    return out.stdout if out.returncode == 0 else None
+
+
+def heavy_work_step(inspect: list[dict] | None, conf: dict, now: float, *, dry_run: bool, state_dir: Path,
+                    docker=None, meminfo_fn=None) -> dict:
+    """One run: the body of <state>/heavy-work.json (written unless dry_run) plus the VM memory level. ``docker`` /
+    ``meminfo_fn`` None (tests, off Windows) = nothing is called: no backtest seen, memory unknown."""
+    procs: list[str] = []
+    row = jobs_container(inspect)
+    if docker is not None and row is not None and (row.get("State") or {}).get("Status") == "running":
+        try:
+            out = docker("top", JOBS_CPU_CONTAINER, "-eo", "pid,args", timeout=20)
+            if out.returncode == 0:
+                procs = backtest_processes(out.stdout)
+        except (OSError, subprocess.SubprocessError):
+            procs = []
+    try:
+        text = meminfo_fn() if meminfo_fn is not None else None
+    except (OSError, subprocess.SubprocessError):
+        text = None
+    vm = vm_memory_state(*meminfo_mb(text), conf)
+    body = {"at": datetime.fromtimestamp(now, timezone.utc).isoformat(), "at_epoch": int(now),
+            "backtest": bool(procs), "why": ", ".join(procs)[:200], "vm": vm}
+    if not dry_run:
+        _write_atomic(Path(state_dir) / HEAVY_WORK_FILE, body)
+    return body
+
+
 def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, stream_reader=None) -> dict:
     conf = POLICY.load_conf()   # T-1532: the one ops.conf parser (scripts/mm_policy.py)
     now = time.time()
@@ -1755,7 +1896,6 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
         state = json.loads(state_file.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         state = {}
-    paused = maintenance_active(state_dir / "maintenance", now)
     # T-2442: a deploy / rollback / hotfix holds the one deploy lock for its whole run (also after its compose up, while
     # its post-deploy check runs): no morning start and no rest decides against it. Review 30 Oct: a lock whose process
     # is gone or that is older than DEPLOY_LOCK_MAX_MINUTES (deploy/ops.conf) is stale: not waited for, one incident row
@@ -1765,6 +1905,8 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
     except Exception as exc:   # noqa: BLE001 - never breaks a watchdog run
         lock = {"held": False, "stale": False, "holder": "", "reason": f"unreadable ({type(exc).__name__})"}
     deploying = lock["holder"] if lock["held"] and not lock["stale"] else ""
+    paused, left_over = maintenance_state(state_dir / "maintenance", now, lock_held=bool(deploying),
+                                          run_docker=run_docker_running if data_root == DATA_ROOT else lambda: None)
     raw = inspect_project()
     rows = containers(raw)
     ai_host = ai_host_mode(data_root)
@@ -1807,6 +1949,8 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
         except Exception as exc:   # noqa: BLE001
             memory_series = {"error": f"{type(exc).__name__}: {exc}"[:200]}
     actions += stale_lock_actions(lock)
+    if left_over:
+        actions.append({"service": "maintenance-flag", "action": "report", "reason": left_over})
     # T-2099 / T-2123 (owner 29 Oct 2026): the automatic morning start of both projects and the local AI, from the day's
     # MORNING_START (deploy/ops.conf, a schedule anchor) on a session day until the night rest; also the first run
     # after a PC restart. Never a decision of its own on the clock: the one hold rule answers the window.
@@ -1818,7 +1962,7 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
                                      maintenance=bool(paused), dry_run=dry_run or data_root != DATA_ROOT,
                                      launch=REST.launch_hidden, state_dir=state_dir,
                                      collector_rested=(state.get("rest") or {}).get("collector_rested_session"),
-                                     deploying=deploying)
+                                     engine_down=bool(stalled), deploying=deploying)
         actions += start_note.get("actions") or []
     except Exception as exc:   # noqa: BLE001 - never breaks a watchdog run
         start_note = {"action": "none", "error": f"{type(exc).__name__}: {exc}"[:200]}
@@ -1884,7 +2028,9 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
     try:   # T-1661: never breaks a watchdog run; tests (another data_root) only decide, nothing starts or is written
         perf_note = _perf().perf_step(conf, state_dir, data_root.parent / "perf-probe", ROOT, now,
                                       dry_run=dry_run or data_root != DATA_ROOT,
-                                      paused=bool(paused or stalled or resting),
+                                      paused=("a deploy is running (maintenance flag)" if paused
+                                              else "Docker is not answering" if stalled
+                                              else "the stack is resting for the night" if resting else ""),
                                       port=PUBLISHED["web"])
     except Exception as exc:   # noqa: BLE001
         perf_note = {"error": f"{type(exc).__name__}: {exc}"[:200]}
@@ -1903,6 +2049,13 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
         actions += jobs_cpu_actions
     except Exception as exc:   # noqa: BLE001
         jobs_cpu_note = {"action": "none", "error": f"{type(exc).__name__}: {exc}"[:200]}
+    try:   # owner 11 Nov 2026: never breaks a watchdog run; tests (another data root) call neither Docker nor WSL
+        real = os.name == "nt" and data_root == DATA_ROOT
+        heavy_work = heavy_work_step(raw, conf, now, dry_run=dry_run, state_dir=state_dir,
+                                     docker=_docker if real and not stalled else None,
+                                     meminfo_fn=read_vm_meminfo if real else None)
+    except Exception as exc:   # noqa: BLE001
+        heavy_work = {"error": f"{type(exc).__name__}: {exc}"[:200], "vm": {"level": "unknown"}}
     if resting or stalled or data_root != DATA_ROOT:   # tests: another data root, never Docker or a real rest
         rest_note = {"action": "none", "reason": "resting" if resting else "docker not answering" if stalled
                      else "not the production data root"}
@@ -1919,12 +2072,23 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
                     schedule=_load_schedule(), docker=_docker, launch=REST.launch_hidden, state_dir=state_dir)
         except Exception as exc:   # noqa: BLE001
             rest_note = {"action": "none", "error": f"{type(exc).__name__}: {exc}"[:200]}
+    # T-3304: a rest that went ahead after its bounded wait on stuck jobs is one incident row naming them
+    rest_incidents = rest_incident_actions(rest_note)
+    if data_root != DATA_ROOT:   # tests: another data root, nothing starts
+        nightly_note = {"action": "none", "reason": "not the production data root"}
+    else:
+        try:   # T-3304: the nightly full suite no longer depends on the rest; never breaks a watchdog run
+            nightly_note = REST.nightly_step(state, new_state, conf, now, dry_run=dry_run, schedule=_load_schedule(),
+                                             launch=REST.launch_hidden, state_dir=state_dir)
+        except Exception as exc:   # noqa: BLE001
+            nightly_note = {"action": "none", "error": f"{type(exc).__name__}: {exc}"[:200]}
     report = {"at": stamp, "dry_run": dry_run, "perf": perf_note, "live_checks": live_checks_note, "jobs_cpu": jobs_cpu_note, "maintenance": paused, "containers": len(rows), "ai": ai_state(rows),
-              "resting": bool(resting), "rest": rest_note, "start": start_note, "deploying": deploying,
+              "resting": bool(resting), "rest": rest_note, "nightly": nightly_note, "start": start_note,
+              "deploying": deploying,
               "ai_mode": ai_host["mode"], "ai_mode_error": ai_host["error"],
               "ai_warm": model_load, "actions": actions,
               "disk": disk, "storage": storage, "kernel": kernel, "storage_survey": storage_note,
-              "memory": memory, "memory_series": memory_series,
+              "memory": memory, "memory_series": memory_series, "heavy_work": heavy_work,
               "memory_series_limits": {k: v for k, v in memory_series_conf(conf).items() if k != "keep_days"}}
     if not dry_run:
         state_dir.mkdir(parents=True, exist_ok=True)
@@ -1938,7 +2102,9 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
         _write_atomic(state_dir / RESTARTS_FILE, owner["body"])   # T-1519: allow-list, rules and results for System
         _write_atomic(state_dir / SERVICE_ALERTS_FILE,                # T-2126: read by ideas' alert producer
                       service_alerts_body(open_incidents, at_iso, in_session=freeze_held))
-        if str(model_load.get("result", "")).startswith("load failed") or done or disk["level"] != "ok" or storage.get("state") == "warn" or kernel["level"] == "warn" or any(a["action"] in INCIDENT_ACTIONS + (OWNER_RESTART_ACTION,) for a in actions):
+        if rest_incidents:   # T-3304: its own row (not one of the run's container actions, so System stays as it is)
+            write_incident(state_dir / "incidents.jsonl", {"at": stamp, "actions": rest_incidents, "rest": rest_note})
+        if str(model_load.get("result", "")).startswith("load failed") or done or disk["level"] != "ok" or storage.get("state") == "warn" or kernel["level"] == "warn" or vm_low(report) or any(a["action"] in INCIDENT_ACTIONS + (OWNER_RESTART_ACTION,) for a in actions):
             write_incident(state_dir / "incidents.jsonl", report)   # T-1497: a repeat raises the last row's count
     return report
 

@@ -24,11 +24,13 @@ from pathlib import Path
 from typing import Any, Callable
 
 from . import ENGINE_VERSION, capabilities, scanner as scanner_mod
+from shared.contracts.archive_copy import outbox as archive_outbox
 from shared.contracts.kite_history import HISTORY_COMPLETE_GRACE_SECONDS
 import shared.data_dirs   # T-2519: the one list of the data folders
 
 from .config import MIA_ROOT, Config, ConfigError, load_config
 from .guard import apply_cpu_guard, gpu_evidence
+from .loop_lag import LoopLag
 from .health import build_health, capture_state, count_signals, disabled_config_health, disk_free_mb, readiness
 from .types import Bar, MarketContext, Signal, SymbolState
 from .telemetry import emitter
@@ -188,6 +190,8 @@ class Engine:
         self.runtimes: dict[str, SymbolRuntime] = {}
         self.fut_symbols: dict[str, str] = {}
         self.collector = None
+        self.raw_capture = None              # MVP-004..008: capture_pool.RawCapture (None: capture.raw off or not built)
+        self.raw_compacted: date | None = None   # the last day whose raw spool was compacted after the stream stopped
         self.state_store = None
         self.research = None                 # strategy_lab research strategies (observe-only)
         self.research_error: str | None = None   # why research is off (a degraded flag; capture and signals go on)
@@ -199,6 +203,9 @@ class Engine:
         self.warmup = {"state": "idle", "done": 0, "total": 0, "rest_calls": 0, "failed": 0}
         self.skews: deque = deque(maxlen=SKEW_SAMPLES)
         self.tasks: list[asyncio.Task] = []
+        # T-2992: event-loop lag, sampled in session; observe-only (health block + one event per window over the limit)
+        self.loop_lag = LoopLag(active=lambda: session_open(self.now(), self.calendar),
+                                on_high=lambda summary: emit("collector_loop_lag_high", **summary))
         self.delivery_tasks: set = set()
         self.session_day: date | None = None
         self.eod_done: date | None = None
@@ -282,6 +289,9 @@ class Engine:
         if self.credentials:
             kwargs["credentials"] = self.credentials
         kwargs.update(self.collector_kwargs)      # tests: clock, poll_s, in_session
+        factory = kwargs.pop("capture_port_factory", None)
+        if self.spool is not None and "raw" not in kwargs:
+            kwargs["raw"] = self.raw_capture = self._build_raw_capture(collector, kwargs, factory)
         if self.spool is not None:
             self.collector = collector.Collector(self.cfg, self.port, self.spool, universe, **kwargs)
             self.collector.on_bar_lease_end = self._on_bar_lease_end
@@ -294,8 +304,104 @@ class Engine:
             self.research = None
             self.research_error = type(exc).__name__
             emit("research_disabled", reason=self.research_error)
+        if self.raw_capture is not None:
+            try:   # MVP-004: the day's plan (reads the cached NFO list and daily bars) off the event loop
+                await asyncio.to_thread(self._plan_raw_capture, self.raw_capture, self._today())
+            except Exception as exc:
+                emit("raw_capture_plan_failed", error=type(exc).__name__)
         emit("engine_started", symbols=len(self.runtimes), backend=self.indicator_backend, mode=self.cfg.gateway.mode,
              capture=self.collector is not None, research=self.research is not None)
+
+    # -- MVP-004..008: the raw capture plane ------------------------------------------------------------------------
+    def _build_raw_capture(self, collector_mod, kwargs: dict, factory=None):
+        """capture_pool.RawCapture over the data root, or None when ``capture.raw`` is off or it cannot be built (the
+        engine's capture never depends on it). The extra connections are Kite ports of the one WebSocket owner."""
+        ccfg = getattr(self.cfg, "capture", None)
+        if ccfg is None or not ccfg.raw:
+            return None
+        try:
+            from .capture_pool import RawCapture
+            in_session = kwargs.get("in_session") or (lambda epoch: session_open(
+                datetime.fromtimestamp(epoch, timezone.utc), self.calendar))
+            if factory is None and isinstance(self.port, collector_mod.KiteTickerAdapter):
+                factory = lambda: collector_mod.KiteTickerAdapter(mode="full")   # noqa: E731 - a test port: none
+            raw = RawCapture(self.cfg.data_root, raw=True, extra_connections=ccfg.extra_connections,
+                             per_connection=ccfg.per_connection, min_free_mb=ccfg.min_free_mb,
+                             max_pending=ccfg.max_pending, silent_after_s=ccfg.silent_after_s, port_factory=factory,
+                             clock=kwargs.get("clock") or time.time, in_session=in_session,
+                             reconnect=(self.cfg.ws.reconnect_interval_s, self.cfg.ws.reconnect_max_s,
+                                        self.cfg.ws.reconnect_jitter), threaded=True,
+                             budget={"keep_raw_sessions": ccfg.keep_raw_sessions, "warn_days": ccfg.budget_warn_days,
+                                     "act_days": ccfg.budget_act_days, "outbox": archive_outbox()})
+            return raw                                   # planned off the loop in start() (plan_raw_capture_now)
+        except Exception as exc:
+            emit("raw_capture_disabled", error=type(exc).__name__)
+            return None
+
+    def _plan_raw_capture(self, raw, day: date) -> None:
+        """The day's intended F&O universe and the extra connections' lists (instruments.plan: index options near the
+        money, then the most traded stocks' options near the money, then futures), from market-data's cached instrument
+        list of the day and the previous session's close (no Kite call). Planned once per day (start / start_session),
+        so the set never moves in the session. No list: nothing extra is subscribed and the coverage record says so."""
+        from .instruments import IdentityBook, PlanRules, cut, intended_universe, tier_tokens, tiers
+        book = IdentityBook.for_day(self.insight_cache, day, ("NFO",))
+        universe = intended_universe(book.by_token.values(), day)
+        held = set(self.universe.subscribe_tokens()) if getattr(self, "universe", None) is not None else set()
+        c = self.cfg.capture
+        rules = PlanRules(index_expiries=c.index_expiries, index_strikes=c.index_strikes,
+                          stock_underlyings=c.stock_underlyings, stock_expiries=c.stock_expiries,
+                          stock_strikes=c.stock_strikes)
+        spot, traded_value = self._previous_session(universe, day)
+        ranked = tiers(universe, held, rules, spot, traded_value)
+        lists = cut(ranked, raw.extra_connections, raw.per_connection)
+        note = (f"no NFO instrument list for {day.isoformat()}: nothing extra subscribed" if not universe
+                else f"NFO list {book.source.get('NFO')}; near the money from the previous close")
+        raw.set_plan(day, universe, lists, note, tier_map=tier_tokens(ranked))
+
+    def _previous_session(self, universe, day: date) -> tuple:
+        """(underlying -> close, underlying -> traded value close x volume) of the last daily bar BEFORE ``day`` from
+        the stored daily bars (universe/day/<SYMBOL>.json; an index by its NSE name). A bar of ``day`` itself is never
+        read, so a mid-session restart plans the same set. A missing file leaves that underlying on its median strike
+        and (a stock) after the ranked ones."""
+        from shared.contracts.kite_names import index_spot_name
+        folder = shared.data_dirs.under(self.mia_root, shared.data_dirs.BACKTEST_DATA_DIR) / "universe" / "day"
+        spot: dict = {}
+        value: dict = {}
+        iso = day.isoformat()
+        for name in sorted({i.underlying for i in universe}):
+            for candidate in (name, index_spot_name(name) or name):
+                path = folder / f"{candidate.replace(' ', '_')}.json"
+                try:
+                    candles = [c for c in json.loads(path.read_text(encoding="utf-8")).get("candles") or []
+                               if str(c[0])[:10] < iso]
+                    if candles and float(candles[-1][4]) > 0:
+                        spot[name] = float(candles[-1][4])
+                        if len(candles[-1]) > 5 and float(candles[-1][5] or 0) > 0:
+                            value[name] = float(candles[-1][4]) * float(candles[-1][5])
+                        break
+                except (OSError, ValueError, TypeError, IndexError, AttributeError):
+                    continue
+        return spot, value
+
+    async def compact_raw(self, today: date, include_today: bool) -> dict:
+        """Every raw spool day before ``today`` (and today once the stream has stopped) into its raw Parquet day, each
+        resolved against that day's instrument lists; then the day's coverage record. Off the event loop."""
+        if self.raw_capture is None:
+            return {}
+        from .instruments import IdentityBook
+        from .raw_capture import compact_day, spool_days
+        out = {}
+        for day in await asyncio.to_thread(spool_days, self.cfg.data_root):
+            if day > today or (day == today and not include_today):
+                continue
+            try:
+                book = await asyncio.to_thread(IdentityBook.for_day, self.insight_cache, day, ("NSE", "NFO", "BFO"))
+                out[day.isoformat()] = await asyncio.to_thread(compact_day, self.cfg.data_root, day, book,
+                                                               self.raw_capture.spool)
+            except Exception as exc:
+                emit("raw_compact_failed", day=day.isoformat(), error=type(exc).__name__)
+        await asyncio.to_thread(self.raw_capture.write_coverage, time.time())
+        return out
 
     def _storage_failed(self, exc: Exception) -> None:
         self.store_error = type(exc).__name__
@@ -307,6 +413,7 @@ class Engine:
         never the bar path); the session, tick and lease loops only when the engine is not disabled."""
         if self.collector is not None:
             self.tasks.append(asyncio.create_task(self._collector_task(), name="collector"))
+            self.tasks.append(asyncio.create_task(self.loop_lag.run(), name="loop_lag"))   # T-2992
         if self.disabled:
             return
         self.tasks += [asyncio.create_task(self._session_loop(), name="session"),
@@ -379,6 +486,12 @@ class Engine:
                 and (not is_trading_day(today, self.calendar) or past_idle) \
                 and not (self.session_day == today and self.eod_done != today):
             await self.clean_spool(today)
+        # MVP-007: the raw day is compacted once the stream has stopped for the day (quiet market), before the 16:45
+        # archive; any older spool day too (a day the engine was down at the close)
+        if getattr(self, "raw_capture", None) is not None and getattr(self, "raw_compacted", None) != today \
+                and past_idle and self._stream_quiet():
+            self.raw_compacted = today
+            await self.compact_raw(today, include_today=True)
         if getattr(self, "_warm_cred_missing", False):
             await self._maybe_rewarm(today, minute, past_idle)
         if getattr(self, "_refill_due", None) and self.auto_backfill and self.warmup["state"] == "done":
@@ -388,6 +501,11 @@ class Engine:
             await self.flush_bars(today)
         free = await asyncio.to_thread(disk_free_mb, self.cfg.data_root)
         self.disk.update(free_mb=free, low=free is not None and free < self.cfg.data.disk.min_free_mb)
+
+    def _stream_quiet(self) -> bool:
+        """The engine's ticker is idle because the market is quiet (collector.MARKET_QUIET): no packet can still come."""
+        c = self.collector
+        return c is not None and getattr(c, "_reason", None) == self._mods["collector"].MARKET_QUIET
 
     def _credential_ready(self) -> bool:
         """True when shared Insight data reports an active Kite session."""
@@ -543,6 +661,11 @@ class Engine:
         self.collector.hold(self.on_held_tick)
         self.session_day = day
         self.eod_done = None
+        if getattr(self, "raw_capture", None) is not None and self.raw_capture.plan_day != day.isoformat():
+            try:   # MVP-004: a new day's contracts (the container normally starts fresh each trading morning)
+                await asyncio.to_thread(self._plan_raw_capture, self.raw_capture, day)
+            except Exception as exc:
+                emit("raw_capture_plan_failed", error=type(exc).__name__)
         self._warm_cred_missing = bool(self.auto_backfill and not self._credential_ready())
         self.warmup.update(state="loading history", done=0, total=len(self.runtimes), failed=0)
         sessions = self._sessions_needed()
@@ -1319,6 +1442,7 @@ class Engine:
         # review 26 Oct #2: consumer bugs are counted here; they never reach the WebSocket
         out["consumer_errors"] = {"ticks": self.collector.consumer_errors if self.collector else 0,
                                   "tick_loop": self.tick_loop_errors}
+        out["loop_lag"] = self.loop_lag.summary()                                                # T-2992
         out["capture"] = capture_state(self.cfg, in_session, stats)
         out["readiness"] = readiness(stats, out["capture"])   # Kite auth / ticks flowing, apart from /health/live
         return out

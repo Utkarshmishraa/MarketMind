@@ -33,6 +33,7 @@ from pathlib import Path
 import numpy as np
 
 from backtest import ema_cross_cuts as ec
+from backtest.tools import study_resources
 from backtest.core.data import resample
 from backtest.tools import ema_cross_timeframes_study as study
 from backtest.tools import momentum_continuation_study as mc
@@ -371,6 +372,7 @@ def _universe(cache, root) -> list[tuple[str, str, int]]:
 
 def _pool(data: Path, workers: int):
     import multiprocessing as mp
+    workers = study_resources.announce(workers, data)   # T-3137: CPUs and free memory
     return mp.get_context("fork" if sys.platform != "win32" else "spawn").Pool(workers, initializer=_init, initargs=(str(data),), maxtasksperchild=20)
 
 

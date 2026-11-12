@@ -121,6 +121,20 @@ class LoopSchedule:
     gift_slots: tuple[tuple[str, str], ...] = ()
     gift_grace_minutes: int = 10
     gift_startup_retry_minutes: int = 5
+    # Owner 11 Nov 2026: the provisional next-session watchlist, built from provisional_build on a verified trading day and
+    # tried again every provisional_retry_minutes until provisional_ready_by (schedule anchors). None = not configured.
+    provisional_build: str | None = None
+    provisional_ready_by: str | None = None
+    provisional_retry_minutes: int = 1
+
+    def provisional_on(self, day: date) -> tuple[time, time] | None:
+        """Owner 11 Nov 2026: ``day``'s provisional-list window [build, ready_by) in its era; None when not configured or
+        no era covers the day (no list on a guess)."""
+        if not self.provisional_build or not self.provisional_ready_by:
+            return None
+        start = shared.session.resolve_time(self.provisional_build, day)
+        end = shared.session.resolve_time(self.provisional_ready_by, day)
+        return (start, end) if start is not None and end is not None and start < end else None
 
     def gift_on(self, day: date) -> tuple[tuple[str, time], ...]:
         """T-2764: ``day``'s GIFT NIFTY reads resolved in its era, by time; a read whose anchor has no era is dropped."""
@@ -180,7 +194,8 @@ def _loop_schedule(raw) -> LoopSchedule | None:
         raise ConfigError("loop: a mapping")
     known = {"batch_slots_ist", "day_hold_start_ist", "retry_hold_start_ist", "start_delay_minutes",
              "ban_list_slots_ist", "recorder", "aiad_intake", "combined_oi_slots_ist"}
-    unknown = set(raw) - known - {"gift_nifty"}      # T-2764: gift_nifty is optional (none = no GIFT recording)
+    # T-2764: gift_nifty is optional (none = no GIFT recording); owner 11 Nov 2026: provisional_watchlist too (none = no list)
+    unknown = set(raw) - known - {"gift_nifty", "provisional_watchlist"}
     if unknown:
         raise ConfigError(f"loop: unknown key(s) {sorted(unknown)}")
     missing = known - set(raw)
@@ -211,7 +226,8 @@ def _loop_schedule(raw) -> LoopSchedule | None:
                                                           "aiad_intake.session_every_minutes", 1, 60),
                             aiad_other_minutes=_bounded(aiad["other_every_minutes"],
                                                         "aiad_intake.other_every_minutes", 1, 240),
-                            **_gift_schedule(raw.get("gift_nifty")))
+                            **_gift_schedule(raw.get("gift_nifty")),
+                            **_provisional_schedule(raw.get("provisional_watchlist")))
     # The order rules hold on every day the schedule covers; checked on today's era (as the anchors resolve today).
     day = datetime.now(IST).date()
     resolved = [shared.session.resolve_time(s, day) for s in schedule.batch_slots]
@@ -226,6 +242,27 @@ def _loop_schedule(raw) -> LoopSchedule | None:
     if list(today.combined_oi_slots) != sorted(set(today.combined_oi_slots)) or             any(t >= today.day_hold_start for t in today.combined_oi_slots):
         raise ConfigError("loop.combined_oi_slots_ist: ascending, unique and before day_hold_start_ist")
     return schedule
+
+
+_PROVISIONAL_KEYS = ("build_ist", "ready_by_ist", "retry_minutes")
+
+
+def _provisional_schedule(raw) -> dict:
+    """Owner 11 Nov 2026: loop.provisional_watchlist {build_ist, ready_by_ist, retry_minutes}: schedule anchors only (the
+    close minus N minutes, never a clock time), the build before the ready-by time on today's era."""
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict) or set(raw) != set(_PROVISIONAL_KEYS):
+        raise ConfigError(f"loop.provisional_watchlist: {{{', '.join(_PROVISIONAL_KEYS)}}}")
+    build, ready = (_spec(raw[k], f"loop.provisional_watchlist.{k}") for k in ("build_ist", "ready_by_ist"))
+    if not (shared.session.is_anchor(build) and shared.session.is_anchor(ready)):
+        raise ConfigError("loop.provisional_watchlist: schedule anchors only (e.g. CM_CAS.close-5m), never a clock time")
+    day = datetime.now(IST).date()
+    start, end = shared.session.resolve_time(build, day), shared.session.resolve_time(ready, day)
+    if start is None or end is None or not start < end:
+        raise ConfigError("loop.provisional_watchlist: build_ist before ready_by_ist (today)")
+    return {"provisional_build": build, "provisional_ready_by": ready,
+            "provisional_retry_minutes": _bounded(raw["retry_minutes"], "provisional_watchlist.retry_minutes", 1, 30)}
 
 
 _GIFT_READS = ("basis_read_ist", "night_read_ist", "morning_read_ist", "preopen_read_ist")

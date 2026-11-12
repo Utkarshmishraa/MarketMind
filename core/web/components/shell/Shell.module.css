@@ -101,12 +101,6 @@ p.critNotice { margin: 0; cursor: default; }   /* T-2132: the decisions-down lin
 .content :global(.ui-page) { height: 100%; min-height: 0; overflow: visible; }
 .root .content:global(.content-wrap) :global(.ui-page) { flex: none; }
 .content :global(.ui-list) { overflow: visible; }
-/* T-2160: no `bottom` here: every drawer carries data-open and role, so ui.css `.ui-drawer[data-open][role]` (bottom auto,
-   height to content, T-1943) always won and a bottom here was dead */
-.root :global(.ui-drawer) { position: fixed; top: var(--shell-content-top, var(--top-h)); right: var(--shell-content-right, 0px);
-  width: var(--shell-content-drawer-width, var(--drawer-w)); max-width: var(--shell-content-width, 100vw); }
-.root :global(.ui-drawer[data-size="wide"]) { width: var(--shell-content-drawer-wide-width, var(--drawer-w-wide)); }
-
 /* Page name rule (in the shell): the header names the page, so a page's own visible h1 is kept for screen readers only. */
 .hideTitle :global(main h1) { position: absolute !important; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden;
   clip: rect(0 0 0 0); white-space: nowrap; border: 0; }

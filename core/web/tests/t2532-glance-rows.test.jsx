@@ -32,14 +32,18 @@ vi.mock('@/hooks/useSystemView', async (orig) => {
   const {viewOf} = await import('./support/system-view');
   const parts = {health: () => ({board: F.board, jobs: F.batch, storage: F.storage, collection: F.collection, reliability: F.reliability, restarts: {}}),
     jobs: () => ({jobs: F.batch, server_jobs: F.overview}), storage: () => ({storage: F.storage}), kite: () => ({board: F.board}),
-    settings: () => ({settings: {settings: []}, jobs: F.batch})};
+    settings: () => ({settings: {settings: []}, jobs: F.batch}),
+    // owner 12 Nov 2026: Backtest › Idea types' Winning now card reads System › Strategies (the lane under the stress model)
+    strategies: () => ({strategies: {performance: {status: 'ok', label: 'post-initial-tuning comparison', strategies: [],
+      experiments: [{name: 'execution portfolio (SIMULATED)', results: [{name: 'router stress plan', trades: 746, net: -183165, win: 0.48, pf: 0.82}]}]},
+      maturity: {status: 'ok', groups: [{maturity: 'EXPERIMENTAL', scenarios: [{id: 'S2', enabled: true}]}]}}})};
   return {...(await orig()), useSystemView: name => viewOf(parts[name]())};
 });
 vi.mock('@/hooks/query-core', async (orig) => ({...(await orig()), useServedSchedule: () => F.schedule}));
 vi.mock('@/hooks/useServiceRestart', () => ({useRestartState: () => read({}), useRequestRestart: () => ({mutate() {}, isPending: false})}));
 vi.mock('@/lib/shell-session', async (orig) => ({...(await orig()), useShellSession: () => null}));
 vi.mock('@/hooks/useAiModel', () => ({useAiModel: () => read(F.model), useStartAi: () => ({mutate() {}, isPending: false, error: null})}));
-vi.mock('@/hooks/usePaperLedger', () => ({usePaperLedger: () => read(F.paper), usePaperToday: () => ({data: undefined})}));
+vi.mock('@/hooks/usePaperLedger', () => ({usePaperLedger: () => read(F.paper), usePaperToday: () => ({data: undefined}), usePaperScorecard: () => ({data: undefined})}));
 vi.mock('@/hooks/usePerformance', () => ({usePerformance: () => read(F.performance), useResearchSummary: () => read(F.summary)}));   // T-2642
 vi.mock('@/components/backtesting/ResearchLoop', () => ({useResearchLoopCard: () => null, postAction: async () => ({})}));   // T-2733 (own test)
 vi.mock('@/hooks/useTestMode', () => ({useTestMode: () => ({status: null})}));

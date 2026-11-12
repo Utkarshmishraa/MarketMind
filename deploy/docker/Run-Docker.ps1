@@ -97,6 +97,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'DeployImages.ps1')
 . (Join-Path $PSScriptRoot 'DeployEvidence.ps1')   # T-1487/T-1488: the in-session lane rule and the deploy record
 . (Join-Path $PSScriptRoot 'DesiredStack.ps1')     # T-2442: Get-MmMissingImages, the one image pre-flight
+. (Join-Path $PSScriptRoot 'ReleaseSteps.ps1')     # owner 12 Nov 2026: Test-MmReleaseFast (RELEASE_FAST_UNTIL)
 $LocalData = Join-Path $PSScriptRoot '..\..\local-data'
 $DeployLane = 'run-docker'; $DeployEvidence = ''
 if ($DryRun) {
@@ -288,6 +289,19 @@ $env:MARKETMIND_BUILD_SHA = $sha.Substring(0, 8)
 $dataRoot = Join-Path $repoRoot ($StackEnv.data_dir.Replace('/', '\'))   # T-1137: the dev stack never uses production's data
 New-Item -ItemType Directory -Path $dataRoot -Force | Out-Null
 $dataRoot = (Resolve-Path -LiteralPath $dataRoot).Path
+# T-3313: a further Kite account (core/config/kite_limits.yaml accounts; tracking only) gets its session-file variable in
+# the broker from a generated compose override (scripts/kite_accounts_compose.py: a path only, in the folder the broker
+# already mounts). With only the primary account registered nothing is written and no file is added: the stack is
+# exactly the plain compose file. The collector's project never gets it (it streams on the primary account alone).
+function Get-MmKiteAccountsOverride {
+    $py = Join-Path $repoRoot '.venv-win\Scripts\python.exe'
+    if (-not (Test-Path -LiteralPath $py)) { $py = 'python' }
+    $out = Join-Path $dataRoot 'compose-kite-accounts.yaml'
+    & $py -X utf8 (Join-Path $repoRoot 'scripts\kite_accounts_compose.py') --out $out | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw 'T-3313: the Kite accounts compose override could not be made' }
+    if (Test-Path -LiteralPath $out) { return $out }
+    return $null
+}
 # T-917 (owner 17 Oct: Settings showed "Machine role not set" on the live PC): a container's hostname is its id, so the
 # client cannot match deploy/live-machines.txt itself, and a deploy without -MachineRole passed an empty role. The role
 # is resolved HERE, on the host, and handed to Compose: -MachineRole (saved under local-data like the Kite redirect URL,
@@ -370,6 +384,12 @@ $deployLogDir = Join-Path $LocalData 'deploy-smoke'   # the folder Add-MmDeployR
 New-Item -ItemType Directory -Force -Path $deployLogDir | Out-Null
 $deployLogDir = (Resolve-Path -LiteralPath $deployLogDir).Path
 $env:MARKETMIND_DEPLOY_LOG_DIR = $deployLogDir.Replace('\', '/')
+# MVP 028: ideas reads the research registry (System > Strategies) from the host's local-data/research/registry,
+# read-only; created here when a fresh machine has none yet (the research tools write it; MM_RESEARCH_REGISTRY there)
+$researchRegistryDir = Join-Path $LocalData 'research\registry'
+New-Item -ItemType Directory -Force -Path $researchRegistryDir | Out-Null
+$researchRegistryDir = (Resolve-Path -LiteralPath $researchRegistryDir).Path
+$env:MARKETMIND_RESEARCH_REGISTRY_DIR = $researchRegistryDir.Replace('\', '/')
 $redirectFile = Join-Path $dataRoot 'kite-redirect-url'
 if ($KiteRedirectUrl) {
     # Same rule as run-docker.sh: https://<host>/kite-callback, or http only on this machine.
@@ -389,6 +409,8 @@ if (-not $env:MIA_OWNER_TAILSCALE_LOGINS -and (Test-Path -LiteralPath $ownerLogi
 Push-Location $PSScriptRoot
 try {
     $dockerArgs = @('compose', '--project-name', $Project, '--file', 'compose.yaml')
+    $kiteAccounts = Get-MmKiteAccountsOverride
+    if ($kiteAccounts) { $dockerArgs += @('--file', $kiteAccounts) }
     if ($Stack -eq 'dev' -and $Mirror) {
         if (-not (& docker network ls --filter "name=^$($ProdEnv.name)_backend`$" --format '{{.Name}}')) { throw "T-1137: -Mirror needs the production stack running (network $($ProdEnv.name)_backend)" }
         $dockerArgs += @('--file', 'compose.dev-mirror.yaml')
@@ -568,13 +590,20 @@ try {
                     # T-1201: several role images share one recipe (ideas/broker/trades/market-data; jobs). Build
                     # one of each recipe first so the full build reuses the layers instead of running the same pip install
                     # twice in parallel (22 Oct 02:40: the duplicate jobs build failed to reach PyPI while collector built).
+                    # Owner, 12 Nov 2026 (release speed): web (its own recipe, the longest build: next build ~75 s) builds
+                    # in that first pass beside them instead of after it, and the second pass builds only what is left
                     $firstOfRecipe = @(@('ideas', 'jobs') | Where-Object { $_ -in $buildServices })
+                    $firstPass = @()
                     if ($Service.Count -eq 0 -and $firstOfRecipe.Count -gt 0) {
-                        & docker @dockerArgs build @firstOfRecipe
+                        $firstPass = @($firstOfRecipe + @(@('web') | Where-Object { $_ -in $buildServices }))
+                        & docker @dockerArgs build @firstPass
                         if ($LASTEXITCODE -ne 0) { throw 'docker compose build failed' }
                     }
-                    & docker @dockerArgs @buildProfile build @buildServices
-                    if ($LASTEXITCODE -ne 0) { throw 'docker compose build failed' }
+                    $rest = @($buildServices | Where-Object { $_ -notin $firstPass })
+                    if ($rest.Count -gt 0 -or -not $firstPass) {
+                        & docker @dockerArgs @buildProfile build @rest
+                        if ($LASTEXITCODE -ne 0) { throw 'docker compose build failed' }
+                    }
                     if ($Stack -eq 'prod') { Save-MmShaTags -Services $buildServices -Sha8 $sha8 -Tag $env:MARKETMIND_IMAGE_TAG }
                 }
             }
@@ -676,11 +705,24 @@ try {
             } else {
                 $reusedFeed = $false
                 if ($Stack -eq 'prod' -and $ReuseImages) { $reusedFeed = Restore-MmShaImages -Services $FeedServices -Sha8 $sha8 -Tag $env:MARKETMIND_IMAGE_TAG }
+                # owner, 12 Nov 2026 (deploy\ops.conf RELEASE_FAST_UNTIL, through 2 Dec): the collector's fingerprint (its
+                # build context and recipe); while the switch holds, a running commit with the same fingerprint lends its
+                # image (no build), so compose keeps the running collector
+                $feedInputs = if ($Stack -eq 'prod') { Get-MmFeedInputs -ContextDir (Join-Path $contextRoot 'feed') -ComposeFile (Join-Path $PSScriptRoot 'compose.feed.yaml') } else { '' }
+                if (-not $reusedFeed -and $Stack -eq 'prod' -and $ReuseImages -and $feedInputs) {
+                    $fast = Test-MmReleaseFast
+                    if ($fast.On) {
+                        $runsC = @((Get-MmDesiredMap -LocalData $LocalData -Services $FeedServices -Record collector)[$FeedServices[0]])
+                        $from = Restore-MmUnchangedFeedImage -LocalData $LocalData -Sha8 $sha8 -Inputs $feedInputs -Candidates $runsC -Tag $env:MARKETMIND_IMAGE_TAG
+                        if ($from) { $reusedFeed = $true; Write-Host "$($fast.Line)`nT-2123: the collector's build context is unchanged since $from; its image reused (no build)." -ForegroundColor Cyan }
+                    }
+                }
                 if (-not $reusedFeed) {
                     & docker @dockerArgs build @FeedServices
                     if ($LASTEXITCODE -ne 0) { throw 'docker compose build of the collector failed' }
                     if ($Stack -eq 'prod') { Save-MmShaTags -Services $FeedServices -Sha8 $sha8 -Tag $env:MARKETMIND_IMAGE_TAG }
                 }
+                if ($Stack -eq 'prod') { Save-MmFeedInputs -LocalData $LocalData -Sha8 $sha8 -Inputs $feedInputs }
                 $dockerArgs += @('up', '--detach', '--no-build')
             }
             # cutover (once): the old collector container (old name, either project) goes only here, off-market: a

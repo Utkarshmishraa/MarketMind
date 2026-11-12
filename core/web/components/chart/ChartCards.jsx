@@ -1,5 +1,5 @@
 // The Charts page's side cards and the candle table (presentational, no effects, no network): labels, numbers and one
-// status word; any explanation sits behind its "?" in one line. A part that could not be read says so with its reason.
+// status word; a figure's source or rule sits behind its "?" in one line (owner 10 Nov 2026: a "?" only for a figure). A part that could not be read says so with its reason.
 import {useState} from 'react';
 import {fixed, signedNumber} from '@/lib/ui-core/money.js';
 import {Loading} from '@/components/ui';

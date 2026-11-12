@@ -89,8 +89,9 @@ def test_data_folders_keep_their_names_so_no_data_moves():
                 assert mount["source"] in volumes
                 continue
             assert mount["type"] == "bind"
-            if mount["source"] in ("${MARKETMIND_BOARD_DIR:?Run Run-Docker.ps1 first}", "${MARKETMIND_DEPLOY_LOG_DIR:?Run Run-Docker.ps1 first}"):
-                continue   # T-2358 / T-2589: the checkout's docs folder and the host deploy log folder (read-only), not data folders
+            if mount["source"] in ("${MARKETMIND_BOARD_DIR:?Run Run-Docker.ps1 first}", "${MARKETMIND_DEPLOY_LOG_DIR:?Run Run-Docker.ps1 first}",
+                                   "${MARKETMIND_RESEARCH_REGISTRY_DIR:?Run Run-Docker.ps1 first}"):
+                continue   # T-2358 / T-2589 / MVP 028: the docs, deploy log and research registry folders (read-only), not data folders
             sources.add(mount["source"].split("}/", 1)[1].split("/", 1)[0])   # the top host folder (T-1200: server-candles/<sub>)
     assert sources == {"aiad-client", "server-state", "server-candles", "insight-session",
                        "orchestrator-state",   # T-946: only its host-written morning-check
@@ -117,4 +118,5 @@ def test_the_jobs_loop_reads_every_time_from_batches_yaml():
     raw = yaml.safe_load((ROOT / "core" / "config" / "batches.yaml").read_text(encoding="utf-8"))
     assert set(raw["loop"]) == {"batch_slots_ist", "day_hold_start_ist", "retry_hold_start_ist", "start_delay_minutes",
                                 "ban_list_slots_ist", "recorder", "aiad_intake", "combined_oi_slots_ist",
-                                "gift_nifty"}  # T-1206 intake slots; T-2764 GIFT NIFTY recording window
+                                "gift_nifty", "provisional_watchlist"}  # T-1206 intake slots; T-2764 GIFT NIFTY recording
+    # window; owner 11 Nov 2026 provisional next-session list (schedule anchors only, see jobs._provisional_schedule)

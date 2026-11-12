@@ -219,6 +219,10 @@ option_lane:
                                     # many 1-minute closes old; then it ends "Not alerted: price could not be read for 2 min"
   target_delay_s: 10                # the alert is due this long after the candle close
   hard_delay_s: 20                  # above this the decision is logged as a warning
+  # owner 12 Nov 2026, EXPERIMENTAL: true = a stock on the scanner's Next up shortlist (ideas/ideas/next_up.py) whose
+  # 5-minute candle closes beyond its level reaches the lane as a watch-list row does (labelled Scanner (experimental));
+  # false = the baseline exactly as before. Off until the owner switches it on.
+  scanner_feed: false
   # T-3291 (owner 10 Nov 2026: "too many alerts reaching the desk ... only qualified alerts"): before its quote is read a
   # trigger is scored on its underlying's closed candles (ideas/ideas/option_lane/qualify.py); it alerts only when at
   # least min_agree of `components` agree with its side and every `required` one does. The list is short because only
@@ -255,6 +259,109 @@ option_lane:
       uptrend: {components: [adx, breakout, ema, market], min_agree: 3, adx_min: 20, min_di_gap: 10}
       sideways: {components: [adx, breakout, ema, market, fisher], min_agree: 4, adx_min: 20, min_di_gap: 0}
       downtrend: off
+  # MM-MVP-018 (owner 11 Nov 2026): an alert is priced as it could be executed: entry at the live ask plus slippage,
+  # an exit at the bid minus slippage; the round trip's estimated cost per lot is shown (ideas/ideas/option_lane/
+  # execution.py). UNCALIBRATED: no slippage has been measured yet, so 0 ticks (the cost shown is the spread alone).
+  execution:
+    slippage_ticks: 0
+  # Owner 12 Nov 2026 ("keep tuning and fixing the alert lane so the user is not overwhelmed"): optional quality filters
+  # judged after the four checks (ideas/ideas/option_lane/check.py quality): a minimum premium, one tick as at most this
+  # % of the premium (the contract's own tick), a tighter half-spread and more open interest than the four checks; null =
+  # not judged. A refusal is written to the lane log only, never a Desk row. OFF until the owner switches it on.
+  # UNCALIBRATED: values and replay evidence in local-data/reviews/2026-11-12-tuning.md (backtest.research.tuning).
+  quality:
+    enabled: true                   # owner 12 Nov 2026: on (minimum premium and tick share; see tuning 12 Nov)
+    min_premium: 20                 # recommended (tuning 12 Nov): dev stress -4k -> +69k, alerts a day 68 -> 41
+    max_tick_pct: 0.25              # recommended: one tick at most 0.25 % of the premium (0.05 on Rs 20)
+    max_half_spread_pct: null       # not recommended: no measurable effect on the recorded days (quotes mostly bar-priced)
+    min_oi_lots: null               # not recommended: the same (OI recorded for few replayed alerts)
+  # Owner 12 Nov 2026 ("router + premium >= Rs 20, tick <= 0.25 % of premium, hold to close, at most 3 open": the only
+  # rule positive under the stress model on both the development days and the holdout). max_open_alerts: a qualified
+  # lane alert is refused (check open_cap, lane log only, never a Desk row) while this many of today's lane alerts are
+  # still open: not yet past their exit plan's time, their stop or their first target, walked on the contract's closed
+  # 1-minute bars (ideas/ideas/option_lane/open_cap.py; alerts on the owner's own positions never count). exit_plan:
+  # close = a lane alert is held to the session's F&O close (shared.session) instead of the plan exit; stop and targets
+  # still apply; plan = the default plan exit. UNCALIBRATED: local-data/reviews/2026-11-12-tuning.md (14 recorded days,
+  # SIMULATED: dev base +Rs 31,524 / stress +Rs 11,127; holdout +Rs 32,462 / +Rs 15,495; about 5.7 alerts a day).
+  max_open_alerts: 3
+  exit_plan: close
+  # MM-MVP-001/003/012-019 (owner 11 Nov 2026): the scenario registry, the ONE source of every scenario's settings
+  # (ideas/ideas/option_lane/scenarios/). Regime = the environment (NIFTY's state), scenario = the opportunity.
+  # baseline: the live regime router above is the frozen BASELINE (qualification hash 225165d800cb): B1 is its uptrend
+  # rule, R its sideways rule, a downtrend stays vetoed; switching B1 or R off refuses that regime's lane alerts.
+  # Every new scenario starts experimental and switched OFF: the owner switches each on; an enabled experimental one
+  # alerts titled EXPERIMENTAL. A rule scenario = common + its entry; the four checks' limits, the expiry floor and the
+  # targets come from option_lane and options unless the entry sets its own. UNCALIBRATED: every threshold below is a
+  # first value with no replay evidence (research_sample null); none alerts until switched on.
+  scenarios:
+    strategy_id: OPTION_LANE
+    baseline:
+      strategy_id: OL-BASELINE-REGIME-ROUTER
+      config_hash: 225165d800cb
+      mapping: {uptrend: B1, sideways: R, downtrend: veto}
+    regime_states: {lookback_bars: 6, max_changes: 2}   # 5-minute closes looked back for a regime change
+    common:
+      instruments: [NIFTY, BANKNIFTY]
+      timeframe_minutes: 5          # the scenario's candles (today's, on the session's real open)
+      trend_minutes: 15             # ADX / DI / EMA gap on the closed history (the qualification's evaluator)
+      adx_period: 14
+      ema_fast: 9
+      ema_slow: 20
+      opening_range_minutes: 15
+      missing_vwap: skip            # an index has no volume: VWAP unavailable, recorded skipped
+      confirmations: [vwap_side, ema_side, candle_body]
+      min_confirmations: 1
+      min_body_pct: 50
+      contract: {expiry: nearest, strike: first_otm, steps: 1}
+      liquidity: {max_spread_rs: 2, min_volume: 1000, min_depth_qty: 0}   # beyond the four checks (0 = not judged)
+      exits: {trail_after_r: 1, trail_lock_r: 0.5, time_exit_minutes: 60}
+      risk: {max_alerts_per_session: 2, lots: 1}
+      priority: 50                  # lower first: one alert per underlying and side a close
+      research_sample: null
+    entries:
+      B1: {name: Bullish trend continuation (the live uptrend rule), engine: baseline, regime: uptrend, enabled: true,
+           maturity: approved, version: 1}
+      R: {name: Range (the live sideways rule), engine: baseline, regime: sideways, enabled: true, maturity: approved,
+          version: 1}
+      B2: {name: Bullish pullback completion, enabled: false, maturity: experimental, version: 1, regimes: [uptrend],
+           sides: [CE], priority: 20, trigger: "a green candle closing above the previous high after a pullback",
+           qualification: {adx_min: 20, di_gap: 5, swing_candles: 12, min_pullback_pct: 0.3, max_pullback_pct: 1.5}}
+      B3: {name: Bullish breakout or reversal, enabled: false, maturity: experimental, version: 1,
+           regimes: [uptrend, sideways], sides: [CE], priority: 30, variants: [breakout, reversal],
+           trigger: "a close above a tight base, or a reversal off the session low",
+           qualification: {base_candles: 6, max_base_range_pct: 0.4, min_break_pct: 0.05, reversal_window: 6,
+                           min_drop_pct: 0.5}}
+      S1: {name: Bearish trend day, enabled: false, maturity: experimental, version: 1, regimes: [downtrend],
+           sides: [PE], priority: 10, trigger: "a close under the last lows on a day that opened near its high",
+           qualification: {adx_min: 25, di_gap: 10, lookback: 6, open_near_high_pct: 0.2, lower_high_candles: 3}}
+      S2A: {name: Pullback short inside a bullish market, enabled: false, maturity: experimental, version: 1,
+            regimes: [uptrend], sides: [PE], priority: 60,
+            trigger: "a red candle under the previous low after falling closes",
+            exits: {targets_r: [1.0], time_exit_minutes: 30},
+            qualification: {swing_candles: 12, min_drop_pct: 0.3, max_drop_pct: 1.0, min_red_candles: 2}}
+      S2B: {name: Pullback completion, enabled: false, maturity: experimental, version: 1, regimes: [uptrend],
+            sides: [CE], priority: 25, trigger: "the first close back above VWAP after a pullback under it",
+            qualification: {swing_candles: 12, min_drop_pct: 0.3, max_drop_pct: 1.5}}
+      S3: {name: Bearish breakdown after consolidation, enabled: false, maturity: experimental, version: 1,
+           regimes: [downtrend, sideways], sides: [PE], priority: 15, variants: [direct, retest, failed_upside],
+           trigger: "a close under a tight base (direct, after a retest, or after a failed upside break)",
+           qualification: {base_candles: 6, max_base_range_pct: 0.4, min_break_pct: 0.05, retest_window: 4,
+                           retest_tol_pct: 0.1}}
+      R1: {name: Range mean reversion, enabled: false, maturity: experimental, version: 1, regimes: [sideways],
+           sides: [CE, PE], priority: 40, trigger: "a rejection candle at the range edge", exits: {time_exit_minutes: 45},
+           qualification: {ce: {range_candles: 12, min_width_pct: 0.3, max_width_pct: 1.2, adx_max: 20, edge_pct: 20},
+                           pe: {range_candles: 12, min_width_pct: 0.3, max_width_pct: 1.2, adx_max: 18, edge_pct: 15}}}
+      R2: {name: Consolidation breakout, enabled: false, maturity: experimental, version: 1, regimes: [sideways],
+           sides: [CE, PE], priority: 35, trigger: "a close beyond the 15, 30 or 60 minutes of consolidation",
+           qualification: {ce: {windows: [15, 30, 60], max_width_pct: 0.35, min_break_pct: 0.05, volume_mult: 1.5},
+                           pe: {windows: [15, 30, 60], max_width_pct: 0.3, min_break_pct: 0.07, volume_mult: 1.5}}}
+      R3: {name: Failed breakout or breakdown, enabled: false, maturity: experimental, version: 1,
+           regimes: [sideways, uptrend, downtrend], sides: [CE, PE], priority: 45,
+           trigger: "a pierce of the previous day or opening range level that closed back, then a confirming close",
+           qualification: {ce: {window: 4, levels: [previous_day, opening_range]},
+                           pe: {window: 4, levels: [previous_day, opening_range]}}}
+      T1: {name: Transition policy, engine: policy, enabled: false, maturity: experimental, version: 1,
+           allow: {bullish_transition: [B3, R3], bearish_transition: [S3, R3]}, uncertain: block}
 
 # A bar that touches both the stop and the next target cannot be ordered from OHLC alone.
 # stop_first (user decision T-053, 5 Oct 2026): count it as the stop — conservative.

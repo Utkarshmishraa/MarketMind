@@ -289,7 +289,9 @@ try {
         Check "mm deploy collector the day after the dated exception: refused ($($r.Out.Trim()))" ($r.Code -eq 2 -and $r.Out -like '*only off-market*')
         $env:MM_NOW = '2026-11-08T14:30:00+05:30'
         $r = Mm @('deploy', 'collector', $head)
-        Check "mm deploy collector on the dated exception day: allowed, says the owner's words and the cost ($($r.Out.Trim()))" ($r.Code -eq 0 -and $r.Out -like '*exception this sunday*' -and $r.Out -like '*back-fill*')
+        # T-3159 (12 Nov 2026): the Muhurat exception is spent and deploy\ops.conf COLLECTOR_SESSION_DEPLOY_ON is empty, so its
+        # own day is refused like any session (the allowed path is tests/ops/test_t2123_collector_isolation.py's)
+        Check "mm deploy collector on the spent exception's day: refused ($($r.Out.Trim()))" ($r.Code -eq 2 -and $r.Out -like '*only off-market*')
         $env:MM_NOW = '2026-10-24T10:00:00+05:30'
         $r = Mm @('deploy', 'collector', $head)
         Check "mm deploy collector off-market with its gate: allowed ($($r.Out.Trim()))" ($r.Code -eq 0 -and $r.Out -like '*evidence OK (gate:*')

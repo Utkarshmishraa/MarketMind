@@ -4,7 +4,7 @@
 // Before there was no such card (System showed nothing about which sessions each dataset holds). Fixed data and clock.
 import {describe, expect, it} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
-import {backfillLine, dataCollectionCard, datasetRow, dayText, ticksLine} from '../components/system/data-collection.js';
+import {backfillLine, captureLine, dataCollectionCard, datasetRow, dayText, ticksLine} from '../components/system/data-collection.js';
 import DataCollectionBody, {DataCollectionDetail} from '../components/system/DataCollection.jsx';
 import ORDER from '../../config/ui/order.json';
 
@@ -56,6 +56,17 @@ describe('T-2124 Data collection card', () => {
     expect(backfillLine(null)).toBeNull();
     expect(renderToStaticMarkup(<DataCollectionDetail card={card} />)).toContain('575 Kite reads');
     expect(renderToStaticMarkup(<DataCollectionBody card={card} />)).toContain('Kite minute backfill');
+  });
+
+  // MVP-008 (owner 11 Nov 2026): the collector's raw capture verdict is a row of its own; a data failure is act now
+  it('shows the raw capture verdict as its own row, a data failure at act now level', () => {
+    const raw = {label: 'Raw market capture', word: 'Data failure', tone: 'act', text: 'no Kite connection is open.'};
+    const card = dataCollectionCard({...VIEW, raw_capture: raw});
+    expect(card.capture).toEqual({level: 'act', label: 'Raw market capture', value: 'Data failure', text: 'Raw market capture: no Kite connection is open.'});
+    expect(captureLine({...raw, tone: 'ok', word: 'Capturing'}).level).toBe('info');
+    expect(captureLine(null)).toBeNull();
+    expect(renderToStaticMarkup(<DataCollectionBody card={card} />)).toContain('Raw market capture');
+    expect(renderToStaticMarkup(<DataCollectionDetail card={card} />)).toContain('no Kite connection is open');
   });
 
   it('a failed or missing read is never shown as healthy', () => {

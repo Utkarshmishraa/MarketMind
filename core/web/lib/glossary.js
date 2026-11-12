@@ -1,7 +1,7 @@
 // T-2551 (owner 31 Oct): THE glossary of the trader's pages (Dashboard, Options): one entry per term, each
 // in one or two plain sentences, tagged with the pages that show it. It replaces the copies that lived in
 // components/dashboard/teaching.js, components/personal/teaching.js, components/market-insight/teach.js and (T-2551
-// follow-up) lib/desk-logic/desk-model.js GLOSSARY / LOCAL_GLOSSARY and the ideas service's served term list
+// follow-up) the old Desk model's GLOSSARY / LOCAL_GLOSSARY (deleted with it, T-3266) and the ideas service's served term list
 // (ideas/ideas/plain_glossary.py; it now serves only the four card questions). An entry stays only while its term is on
 // a card or drawer: `seen` names the words a page draws, and tests/t2551-glossary.test.js fails when none of them is
 // found outside this file. System's chip words (components/settings/teaching.js) name the settings registry's
@@ -26,6 +26,8 @@ export const GLOSSARY = Object.freeze([
     text: 'Blue is up and orange is down, and the sign is always printed. A colour says how far a price moved, never whether to buy or sell.'},
   {id: 'frozen', term: 'Frozen (closing auction)', pages: ['dashboard', 'options'], seen: ['frozen'],
     text: 'In the closing auction the stocks’ continuous prices stop, so the index stops with them and the official close comes after. Options keep trading, so values built on the index price read not available then.'},
+  {id: 'capture-loss', term: 'Live data lost', pages: ['dashboard'], seen: ['Live data lost'],
+    text: 'Minutes of live prices the app did not store although Kite has them, with the symbols, the minutes and whether tonight’s archive read can fill them. It is an alert to look at, never a restart.'},
   // Options
   {id: 'kite', term: 'Kite-derived', pages: ['options'], seen: ['Kite-derived'],
     text: 'Every number on this page comes from Kite data, reshaped by the market data service. It is never counted as a second, independent source.'},

@@ -21,7 +21,7 @@ INBOX_STEPS = ["lapses", "rows", "annotate", "shape", "counts", "encode"]
 
 def test_the_inbox_read_names_its_steps(tmp_path):
     with TestClient(create_app(make_settings(tmp_path / "o.sqlite3", insight=False))) as client:
-        for query in ("mode=live", "mode=live&view=history&limit=200", "mode=live&view=full"):
+        for query in ("mode=live", "mode=live&view=events&limit=200", "mode=live&view=full"):
             response = client.get(f"/api/ideas/inbox?{query}")
             assert response.status_code == 200
             steps = parse_server_timing(response.headers.get("server-timing"))

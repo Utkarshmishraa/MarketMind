@@ -1,7 +1,8 @@
 'use client';
 // Owner 8 Nov 2026 (Trades rebuild): one trade's file. A closed trade: its journal (the trades service's whole leg, GET
 // /api/trades/personal/closed/{id}, read once per selection and again only when its row changed): the figures, the rule
-// checks, the fills and what happened. An open position: its row's figures with each one's line. Presentation only.
+// checks, the fills and what happened. An open position (owner 12 Nov 2026): the plan chips, the Targets & stop price
+// ladder, the key numbers as tiles with the money at the stop, each explanation behind its ?. Presentation only.
 import {useQuery} from '@tanstack/react-query';
 import {backendFetch} from '@/lib/api-client';
 import {QUERY_KEYS} from '@/hooks/query-core';
@@ -13,6 +14,17 @@ import SetStopForm from './SetStopForm';
 import {DASH, amount, changePct, heldText, keepText, price, qtyText, rMult, tone, whenText, wordTone} from './trades-words';
 import styles from './Trades.module.css';
 import TrackWithPlan from './TrackWithPlan';   // owner 9 Nov 2026: restored
+// owner 11-12 Nov 2026: the old file's Targets & stop ladder, the money at the stop, the plan chips, events and basis
+import {MoreDetails, PlanChips, StopTile, TargetsCard} from './OpenFacts';
+import ExecutionBlock from './ExecutionBlock';   // owner 11 Nov 2026 round 2: a closed trade's execution facts
+import {ContractLink} from '@/components/chart/quick-view-context';
+
+/** The trade's name: a click opens its quick view (chart, price, your levels), as the old page's name did. */
+function Name({row}) {
+  const contract = row.symbol ? {tradingsymbol: row.symbol, exchange: row.exchange || null, positionId: row.id, label: row.name,
+    underlying: row.underlying || null} : null;
+  return <b data-testid="trade-name">{contract ? <ContractLink contract={contract}>{row.name}</ContractLink> : row.name}</b>;
+}
 
 /** The contract's underlying on the Charts page (a link: nothing is read here until you open it). */
 function ChartLink({row}) {
@@ -24,33 +36,58 @@ function ChartLink({row}) {
 const CHECK_WORDS = {KEPT: 'kept', BROKEN: 'broken', 'N/A': 'not judged', UNAVAILABLE: 'not checked'};
 const CHECK_TONES = {kept: 'ok', broken: 'crit'};
 
+/** "3 kept · 1 broken · 1 not judged" (the old Result card's rule tally). */
+export function ruleTally(checks) {
+  const n = {};
+  for (const c of checks || []) { const w = CHECK_WORDS[c.status] || 'not checked'; n[w] = (n[w] || 0) + 1; }
+  return ['kept', 'broken', 'not judged', 'not checked'].filter(w => n[w]).map(w => `${n[w]} ${w}`).join(' · ');
+}
+
 function Facts({rows}) {
   return <dl className={styles.factRows} data-testid="trade-facts">
     {rows.map(([label, value, help, t]) => <div key={label}><dt>{label}</dt><dd className={styles.num} data-tone={t}>{value}<Help text={help} /></dd></div>)}
   </dl>;
 }
 
+/** Labelled number tiles (owner 12 Nov 2026: figures, not sentences; each explanation behind its ?). */
+function Tiles({tiles, children}) {
+  return <div className={styles.tiles} data-testid="trade-facts">
+    {tiles.map(t => <div key={t.label} className={styles.tile} data-big={t.big ? 'true' : undefined}>
+      <span className={styles.tileLabel}>{t.label}<Help text={t.help} /></span>
+      <b className={`${styles.num} ${styles.tileValue}`} data-tone={t.tone}>{t.value}</b>
+      {t.sub ? <small className={styles.tileSub}>{t.sub}</small> : null}
+    </div>)}
+    {children}
+  </div>;
+}
+
 export function OpenFile({row, now, onSetPlan}) {
   const n = row.now || {};
+  const sideWord = String(row.side || '').toUpperCase() === 'SELL' ? 'sell' : 'buy';
   return <div data-testid="open-file">
-    <p className={styles.fileHead}><b>{row.name}</b> <Word word={row.word} tone={wordTone(row.word)} />
+    <p className={styles.fileHead}><Name row={row} /> <Word word={row.word} tone={wordTone(row.word)} />
       {row.symbol ? <CopyKiteSymbol symbol={row.symbol} /> : null}<ChartLink row={row} /></p>
-    <Facts rows={[
-      ['P&L', `${amount(row.pnl)} (${changePct(row.pnl_pct)})`, row.pnl_help, tone(row.pnl)],
-      ['Entry', price(row.entry), 'Your average buy price of the quantity still open.'],
-      ['Now', `${price(n.price)} · ${n.word || DASH}${n.at ? ` ${whenText(n.at, now)}` : ''}`, n.help],
-      ['Stop', price(row.stop), row.stop == null ? 'No stop is set for this position.' : 'The stop in force: yours, your GTT, or the rule stop.'],
-      ['Target', price(row.target), 'The next target this position has not reached.'],
-      ['Plan exit', row.plan_exit || DASH, row.plan_exit ? 'The time you set to exit.' : null],
-      ['Quantity', qtyText(row), null],
-      ['Held', heldText(row.opened_at, now), row.carried ? 'Carried from an earlier session.' : null],
-      ['Keep gains', row.keep ? keepText(row.keep) : DASH, row.keep?.help || 'Nothing to keep yet: the stop is below your entry and no target is reached.'],
-      ['Last alert', row.alert ? `${eventName(row.alert.type)} · ${whenText(row.alert.at, now)}` : DASH, row.alert?.help || 'No alert on this position yet.'],
-      ['GIFT NIFTY read', row.gift?.word || DASH, row.gift?.help || 'No GIFT NIFTY read of the next open for this position.'],
-    ]} />
-    {row.help ? <p className="ui-state">{row.help}</p> : null}
+    {row.help ? <p className="ui-state" data-testid="file-note">{row.help}</p> : null}
+    <PlanChips row={row} />
+    <TargetsCard row={row} now={now} />
+    <Tiles tiles={[
+      {label: 'P&L', value: amount(row.pnl), sub: changePct(row.pnl_pct), tone: tone(row.pnl), big: true, help: row.pnl_help},
+      {label: 'Now', value: price(n.price), sub: `${n.word || DASH}${n.at ? ` ${whenText(n.at, now)}` : ''}`, help: n.help},
+      {label: 'Stop', value: price(row.stop), tone: row.stop == null ? 'act' : undefined,
+        help: row.stop == null ? 'No stop is set for this position.' : 'The stop in force: yours, your GTT, or the rule stop.'},
+      {label: 'Target', value: price(row.target), help: 'The next target this position has not reached.'},
+      {label: 'Entry', value: price(row.entry), help: `Your average ${sideWord} price of the quantity still open.`},
+      {label: 'Held', value: heldText(row.opened_at, now), sub: [qtyText(row), row.plan_exit ? `exit ${row.plan_exit}` : ''].filter(Boolean).join(' · '),
+        help: [row.carried ? 'Carried from an earlier session.' : '', row.plan_exit ? 'Exit: the time you set to exit.' : ''].filter(Boolean).join(' ') || null},
+    ]}><StopTile row={row} /></Tiles>
+    <dl className={styles.signals} data-testid="trade-signals">
+      <div><dt>Keep gains</dt><dd>{row.keep ? keepText(row.keep) : DASH}<Help text={row.keep?.help || 'Nothing to keep yet: the stop is below your entry and no target is reached.'} /></dd></div>
+      <div><dt>Last alert</dt><dd>{row.alert ? `${eventName(row.alert.type)} · ${whenText(row.alert.at, now)}` : DASH}<Help text={row.alert?.help || null} /></dd></div>
+      <div><dt>GIFT NIFTY read</dt><dd>{row.gift?.word || DASH}<Help text={row.gift?.help || null} /></dd></div>
+    </dl>
     {onSetPlan ? <SetStopForm key={row.id} row={row} onSave={onSetPlan} /> : null}
     {onSetPlan ? <TrackWithPlan positionId={row.id} /> : null}
+    <MoreDetails row={row} now={now} />
   </div>;
 }
 
@@ -66,7 +103,7 @@ export function ClosedFileView({row, item, error, now}) {
   const fills = Array.isArray(item.fills) ? item.fills : [];
   const events = Array.isArray(item.events) ? item.events : [];
   return <div data-testid="closed-file">
-    <p className={styles.fileHead}><b>{row.name}</b> <Word word={row.word} tone={wordTone(row.word)} />
+    <p className={styles.fileHead}><Name row={row} /> <Word word={row.word} tone={wordTone(row.word)} />
       {row.symbol ? <CopyKiteSymbol symbol={row.symbol} /> : null}<ChartLink row={row} /></p>
     <Facts rows={[
       ['Net', `${amount(item.net_since_entry)} (${changePct(row.pct)})`, item.net_since_entry_reason || 'After charges.', tone(item.net_since_entry)],
@@ -79,8 +116,12 @@ export function ClosedFileView({row, item, error, now}) {
       ['Quantity', item.quantity == null ? DASH : `${Math.abs(item.quantity)} qty`, null],
       ['Held', heldText(item.entry_at, Date.parse(item.exit_at || '')), null],
     ]} />
+    {row.help ? <p className="ui-state" data-testid="file-note">{row.help}</p> : null}
     <h4 className={styles.subHead}>Rules</h4>
-    {checks.length ? <ul className={styles.list} data-testid="trade-checks">{checks.map(c => {
+    {checks.length ? <p className="ui-state" data-testid="rule-tally">{ruleTally(checks)}</p> : null}
+    {item.exit_slip?.text ? <p className="ui-state" data-tone="crit" data-testid="exit-slip">Stop slip: {item.exit_slip.text}</p> : null}
+    {item.review?.learn ? <p className="ui-state" data-testid="to-learn"><b>To learn:</b> {item.review.learn} (from your own rules and fills, not advice)</p> : null}
+    {checks.length ?<ul className={styles.list} data-testid="trade-checks">{checks.map(c => {
       const w = CHECK_WORDS[c.status] || 'not checked';
       return <li key={c.id}><span>{c.label}</span> <Word word={w} tone={CHECK_TONES[w]} /><Help text={c.detail} /></li>;
     })}</ul> : <p className="ui-state">No rule check recorded for this trade.</p>}
@@ -89,6 +130,8 @@ export function ClosedFileView({row, item, error, now}) {
       <tbody>{fills.map((f, i) => <tr key={f.trade_id || i}><td>{whenText(f.time, now)}</td><td>{String(f.side || '').toLowerCase()}</td>
         <td className={styles.num}>{f.qty ?? DASH}</td><td className={styles.num}>{price(f.price)}</td></tr>)}</tbody></table></div>
       : <p className="ui-state">Fills: {item.fills_reason || 'not kept for this trade'}.</p>}
+    <h4 className={styles.subHead}>Execution</h4>
+    <ExecutionBlock item={item} />
     {events.length ? <><h4 className={styles.subHead}>What happened</h4>
       <ul className={styles.list} data-testid="trade-events">{events.map((e, i) => {
         const type = typeof e === 'string' ? e : e?.type;

@@ -7,6 +7,13 @@ import { brokerService } from './broker-service.server.js';
 // Every other broker call goes through lib/backend-transport.js backendUrl() to /api/broker (T-1207).
 const response = (data, status = 200, headers) => NextResponse.json(data, { status, headers });
 
+// T-3313: a second Kite account is named by its registry id (core/config/kite_limits.yaml accounts); anything else is
+// dropped, so the primary account's requests are exactly as before.
+export function kiteAccountParam(value) {
+  const id = String(value || '').trim();
+  return /^[a-z][a-z0-9_]{0,15}$/.test(id) && id !== 'primary' ? id : '';
+}
+
 function backToSettings(code) {
   return new Response(null, { status: 303, headers: { Location: `/system?${new URLSearchParams({ kite_error: code })}`, 'Cache-Control': 'no-store' } });
 }
@@ -14,7 +21,8 @@ function backToSettings(code) {
 export const brokerController = {
   async saveKiteCredentials(request) {
     try {
-      const body = brokerRequestDto(await request.json(), ['api_key', 'api_secret']);
+      const body = brokerRequestDto(await request.json(), ['api_key', 'api_secret', 'account']);
+      if (Object.hasOwn(body, 'account') && !kiteAccountParam(body.account)) delete body.account;
       const result = await brokerService.saveKiteCredentials(body);
       // T-490: The server's plain refusal on a non-live machine is shown as is (it carries no credential).
       if (result.status === 403 && typeof result.data?.detail === 'string') return response({ detail: result.data.detail }, 403);
@@ -24,9 +32,10 @@ export const brokerController = {
       return response({ detail: 'Kite credentials could not be saved because the MarketMind server is unavailable.' }, 503);
     }
   },
-  async kiteLogin() {
+  async kiteLogin(request) {
     try {
-      const result = await brokerService.getKiteLogin();
+      const account = kiteAccountParam(request ? new URL(request.url).searchParams.get('account') : '');
+      const result = await brokerService.getKiteLogin(account);
       const prefix = 'https://kite.zerodha.com/connect/login?';
       if (result.status >= 300 && result.status < 400 && result.location.startsWith(prefix)) {
         const redirected = NextResponse.redirect(result.location, 302);

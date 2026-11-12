@@ -168,6 +168,60 @@ export function KiteConnection({state, status, redirect, onChanged, initialDiag 
   );
 }
 
+/** T-3313 (owner 12 Nov 2026): a further Kite account, tracked for its own trades and positions only (market data and
+ *  the stream stay on the main account). Its own app's key and secret, its own login (the id rides back to the callback)
+ *  and its own disconnect; nothing here touches the main account's session. Shown only when it is registered. */
+export function FurtherKiteAccount({row, onChanged, dev = false}) {
+  const [form, setForm] = useState({apiKey: '', apiSecret: ''});
+  const [busy, setBusy] = useState('');
+  const [msg, setMsg] = useState('');
+  const id = row?.account || '';
+  const save = async (event) => {
+    event.preventDefault();
+    if (!form.apiKey.trim() || !form.apiSecret.trim()) { setMsg('Enter both the API key and the API secret.'); return; }
+    setBusy('save');
+    try {
+      const out = await saveKiteAppCredentials({api_key: form.apiKey.trim(), api_secret: form.apiSecret.trim(), account: id});
+      setMsg(`Saved on this machine for ${row.label}. Key ${keyHintText(out?.apiKeyHint)}; the secret is not shown again.`);
+      onChanged?.();
+    } catch (e) {
+      setMsg(e?.message || 'Saving failed.');
+    } finally {
+      setForm({apiKey: '', apiSecret: ''});   // never kept in the page, success or not
+      setBusy('');
+    }
+  };
+  const disconnect = async () => {
+    if (!window.confirm(`Disconnect ${row.label}? Its trades stop being read until it logs in again.`)) return;
+    setBusy('disc');
+    try { await disconnectKite(id); setMsg(`${row.label} disconnected.`); onChanged?.(); }
+    catch (e) { setMsg(e?.message || 'Disconnect failed.'); }
+    finally { setBusy(''); }
+  };
+  return (
+    <div className={styles.stack} data-testid="kite-further-account" data-account={id}>
+      <p className={styles.mu}>{row.label}: {row.connected ? 'logged in · its trades and positions are tracked'
+        : row.setUp === false ? 'not set up on this machine yet (deploy with it registered)' : 'not logged in today'}</p>
+      <form onSubmit={save} className={styles.stack} autoComplete="off">
+        <div className={styles.fields}>
+          <label className={styles.field}><span>API key ({row.label})</span>
+            <input name={`kite-api-key-${id}`} value={form.apiKey} onChange={e => setForm(f => ({...f, apiKey: e.target.value}))} autoComplete="off" spellCheck={false} /></label>
+          <label className={styles.field}><span>API secret ({row.label})</span>
+            <input name={`kite-api-secret-${id}`} type="password" value={form.apiSecret} onChange={e => setForm(f => ({...f, apiSecret: e.target.value}))} autoComplete="new-password" /></label>
+        </div>
+        <div><button type="submit" className={styles.btn} disabled={busy === 'save' || row.setUp === false}>{busy === 'save' ? 'Saving…' : 'Save key and secret'}</button></div>
+      </form>
+      {dev ? <Banner tone="warn" word="DEVELOPMENT PC">Never log in here</Banner>
+        : <div><a className={row.connected ? styles.btn : `${styles.btn} ${styles.pri}`} data-testid="kite-further-login"
+          href={`${KITE_LOGIN_PATH}?${new URLSearchParams({account: id})}`} aria-disabled={!row.hasApiKey}>Log in {row.label} on Kite</a></div>}
+      <div className={styles.row}>
+        <button type="button" className={`${styles.btn} ${styles.neg}`} onClick={disconnect} disabled={busy === 'disc' || !row.connected}>Disconnect {row.label}</button>
+      </div>
+      {msg ? <p className={styles.msg} role="status">{msg}</p> : null}
+    </div>
+  );
+}
+
 const LEVEL = {ok: 'info', info: 'info', act: 'watch', crit: 'act'};
 
 /** the session facts as glance rows (session, API key, user, when a login ends); each opens its sentence. */

@@ -112,9 +112,12 @@ _RECORDED_MAX_PER_READ = 25
 def _recorded_day_quote(symbol: str, final: datetime) -> dict[str, Any] | None:
     """``symbol``'s quote for the session of ``final`` from its recorded day bars, or None when that day is not held."""
     start = (final - timedelta(days=_RECORDED_LOOKBACK_DAYS)).strftime("%Y-%m-%d 00:00:00")
-    response = httpx.get(market_data_client.recorded_url(), timeout=_RECORDED_TIMEOUT_S,
-                         params={"symbol": symbol, "from": start, "to": final.strftime("%Y-%m-%d 23:59:59")},
-                         headers={"X-MarketMind-Caller": "live-prices"})
+    # T-3209 (perf probe: the News page's live-prices read 0.2-0.75 s): this read used ``httpx.get``, a new client per
+    # symbol (a CA-bundle load, ~35 ms of CPU holding the GIL, T-2996) for up to _RECORDED_MAX_PER_READ symbols in a row.
+    response = http_clients.shared("market-data-recorded", _RECORDED_TIMEOUT_S).get(
+        market_data_client.recorded_url(), timeout=_RECORDED_TIMEOUT_S,
+        params={"symbol": symbol, "from": start, "to": final.strftime("%Y-%m-%d 23:59:59")},
+        headers={"X-MarketMind-Caller": "live-prices"})
     response.raise_for_status()
     body = response.json()
     if body.get("provider") != "RECORDED":

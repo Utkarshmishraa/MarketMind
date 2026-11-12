@@ -121,6 +121,13 @@ loop:
   gift_nifty: {basis_read_ist: "INDEX.close+10m", night_read_ist: "21:30", morning_read_ist: "CM_CAS.open-45m",
                morning_retry_ist: ["CM_CAS.open-30m", "CM_CAS.open-15m"], preopen_read_ist: "CM_CAS.open-10m",
                grace_minutes: 10, startup_retry_minutes: 5}
+  # Owner 11 Nov 2026 ("get a new list by 3:15, so he can buy a few in the market's end hours"): the PROVISIONAL list for
+  # the next session (python -m ideas.tomorrow_watchlist provisional; the same ranking on the day's bars to the last closed
+  # 5-minute candle, read from the collector's stored 1-minute bars: no Kite call, no backtest, seconds of work). Verified
+  # trading days only, started at build_ist (15:10 on a regular day: 5 minutes before the continuous close of the F&O
+  # stocks, CM_CAS 15:15 in the closing-auction era; options trade to the F&O close 15:40), tried again every retry_minutes
+  # until ready_by_ist (15:15) when it failed. Schedule anchors only. The after-close list replaces it.
+  provisional_watchlist: {build_ist: "CM_CAS.close-5m", ready_by_ist: "CM_CAS.close", retry_minutes: 1}
 
 # Job fields:
 #   name               unique id (state key)
@@ -187,20 +194,6 @@ jobs:
     max_retries: 1
     kite_heavy: true                          # T-374 (M-007): Kite-built snapshots; deferred inside the live window
     critical: true                            # T-2098: the night rest waits for its SUCCESS
-
-  - name: signal_outcomes
-    # T-441 (audit L-MED, T-300): shadow outcomes of the signal engine's OBSERVED signals (stop / 1R / 1.5R / time
-    # exit on the underlying's stored 1-minute bars) into engine.sqlite3 `signal_outcomes`. Never scheduled before,
-    # so the 7 and 8 Oct session reports said the table did not exist. Local data only, no Kite call.
-    module: collector.outcomes
-    args: ["--date", "{session}"]
-    schedule: {after_close_minutes: 30}      # T-2063: the chain start (16:00 IST); runs in chain order
-    trading_days_only: true
-    catch_up: each
-    timeout_seconds: 900
-    max_retries: 1
-    kite_heavy: false
-    collector: true                           # T-2344: reads the collector's observed signals and 1-minute bars
 
   - name: minute_history
     # Kite 1-minute archive for the F&O universe + sector indices (resumable, merges with stored files).
@@ -270,6 +263,24 @@ jobs:
     module: backtest.tools.fetch_watch_band
     args: ["--session", "{session}"]
     schedule: {after_close_minutes: 30}      # the chain start (16:00 IST); runs in chain order, after signal_contracts
+    trading_days_only: true
+    catch_up: each
+    timeout_seconds: 3600
+    max_retries: 1
+    kite_heavy: true
+    require_output: true
+
+  - name: near_atm_band
+    # T-3303 (owner 11-12 Nov 2026): live ticks hold about 15 % of the F&O list and Kite keeps no history of an expired
+    # contract, so every evening the 1-minute bars of the near-the-money options of EVERY F&O underlying (the two
+    # nearest expiries; strikes inside the day's low-high plus 3 listed strikes each side; CE and PE) are fetched from
+    # Kite history while they are unexpired (read-only, the shared limiter: Kite's historical limit is 3 requests/s,
+    # core/config/kite_limits.yaml target 2.5). Indices first, then stocks by traded value; at most 6000 contracts (40
+    # minutes at 2.5/s); the rest are named in one System warning. Contracts watch_band stored are skipped. After
+    # watch_band, before kite_archive. No order API.
+    module: backtest.tools.fetch_watch_band
+    args: ["--session", "{session}", "--scope", "fno", "--expiries", "2", "--max-requests", "6000"]
+    schedule: {after_close_minutes: 30}      # the chain start (16:00 IST); runs in chain order, after watch_band
     trading_days_only: true
     catch_up: each
     timeout_seconds: 3600
@@ -573,6 +584,23 @@ jobs:
     kite_heavy: false
     config_error_exit_codes: [2]              # observability database or budget file missing: not retried
 
+  - name: raw_retention
+    # T-3302 (owner 12 Nov 2026: "keep only what is required, or discard after, the data that is not needed"): raw capture
+    # days older than signal_engine.yaml capture.keep_raw_sessions trading sessions are reduced (kept-forever raw ticks,
+    # 1-minute bars and per-minute bid/ask/OI summary of everything; collector/raw_retention.py); an original raw file
+    # goes only after the reduced copy verified and the archive holds both on D: and on the external drive (a later
+    # run, after kite_archive added the reduced copy and Mirror-Archive.ps1 verified it). Before kite_archive. Local data
+    # only, no Kite call, never an order. Writes market_minds/raw/retention.json (System > Storage).
+    module: backtest.tools.raw_retention
+    args: ["--session", "{session}"]
+    schedule: {after_close_minutes: 30}      # the chain start (16:00 IST); runs in chain order, before kite_archive
+    trading_days_only: true
+    catch_up: latest                          # each run handles every due day
+    timeout_seconds: 3600                     # one reduced day: about 12 M rows staged (estimate, not measured)
+    max_retries: 1
+    kite_heavy: false
+    require_output: true
+
   - name: kite_archive
     # T-1066 (owner 19 Oct): the session's Kite market data and account data as one Parquet file per dataset with a
     # manifest of row counts and SHA-256 checksums, in the archive outbox; deploy/docker/Mirror-Archive.ps1 copies it to
@@ -650,6 +678,61 @@ jobs:
     config_error_exit_codes: [2]   # "no replay data root found": not retried
     require_output: true
 
+  - name: regime_live_check
+    # T-3294 (owner review 10 Nov 2026): for every options-lane trigger the regime router judged that session, NIFTY's
+    # regime computed again through the replay path (the stored NIFTY 1-minute bars resampled, the one preparation and
+    # classifier, the lane's own regime_bars) and compared with the label and inputs logged live in option_lane_log; a
+    # mismatch is one System warning naming the trigger and the job FAILS. After backtest_fetch (the day's NIFTY bars
+    # are stored by then). Reads only; seconds; no Kite.
+    module: backtest.sandbox.regime_live_check
+    args: ["--session", "{session}"]
+    schedule: {after_close_minutes: 30}      # the chain start (16:00 IST); runs in chain order, after data_coverage
+    trading_days_only: true
+    catch_up: each
+    timeout_seconds: 600
+    max_retries: 0
+
+  - name: lane_scorecard
+    # owner 12 Nov 2026 ("verify how many alerts were fired today, how many were successful, how many lost and how many
+    # are still active"): the options lane's session scorecard (backtest.research.scorecard): alerts fired; T1 hit,
+    # stopped, time exit + / -, still open (the paper ledger's rows); the result after costs under the base and stress
+    # execution models on the contracts' 1-minute bars; split by scenario, regime and family. One JSON per session in
+    # jobs-state (MIA_SCORECARD_DIR; Backtest > Paper reads it); the registry row only where MM_RESEARCH_REGISTRY is set
+    # (the jobs container has no registry mount: owner decision, local-data/reviews/2026-11-12-tuning.md). After paper_ledger and
+    # backtest_fetch (the session's rows and bars are stored by then). Reads only; seconds; no Kite, never an order.
+    # Owner 12 Nov 2026, second step of the same run: the paper priority list (backtest.research.priority; rule alerts.yaml
+    # priority_list): every family and My strategy re-scored on its paper record under the stress model, priority.json
+    # rewritten (promotion and demotion with no code change); each session's stress replay is kept (scorecards/stress), so
+    # a night replays only new sessions (the first night: 16 sessions, about 1 050 trades, a few minutes measured 12 Nov).
+    module: backtest.research.scorecard
+    args: ["--session", "{session}", "--register"]
+    schedule: {after_close_minutes: 30}      # the chain start (16:00 IST); runs in chain order, after regime_live_check
+    trading_days_only: true
+    catch_up: each
+    timeout_seconds: 900
+    max_retries: 0
+    config_error_exit_codes: [2]   # idea database, data root or scorecard folder not found: not retried
+
+  - name: lane_challenger
+    # T-3203 (owner 7 Nov 2026: run challengers against the current best on sessions kept out of choosing): the options
+    # lane tuning loop (backtest.research.tuning) on the newest lane matrix table (<scorecard folder>/matrix), the live
+    # option_lane rule against the grid, chosen on development days and judged on the 3 newest held-out days
+    # (backtest.research.challenger). The night's file challengers/<session>.json; the registry rows (experiment +
+    # CANDIDATE strategy when it beats the live rule) where MM_RESEARCH_REGISTRY is set, as lane_scorecard. NEVER writes a
+    # setting or changes live behaviour: a challenger waits for the owner's approval and a release. Waits for a running
+    # backtest for at most 15 minutes and holds the run lock while it runs; with no memory room or the
+    # lock still held it yields for the night (recorded, never DEFERRED). Local data only, no Kite call, never an order.
+    module: backtest.research.challenger
+    args: ["--session", "{session}", "--register"]
+    schedule: {after_close_minutes: 30, hold: night}   # in the after-close chain, after lane_scorecard; never in the hold
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 3600   # a 15-minute lock wait at most + the run (the 12 Nov tuning run: minutes); UNCALIBRATED
+    max_retries: 0          # the next night runs it again
+    kite_heavy: true        # CPU beside the live stack: under the live-window guard
+    config_error_exit_codes: [2]   # data root or scorecard folder not configured
+    require_output: false          # no matrix table, or a yield, is a recorded normal night
+
   - name: backtest_run
     # T-190: replay the idea families on the cached history and write the statistics the approval card shows
     # (REAL_OPTION and MODELLED layers, development / holdout separately). No Kite calls.
@@ -694,9 +777,10 @@ jobs:
     # T-2063: listed AFTER backtest_run --gate, which rebuilds the cache in the same chain, so it normally finds it
     # CURRENT and only checks (measured 26 Oct: 0 min).
     module: backtest.core.stale_check
-    # owner 10 Nov 2026: workers by the one rule (incremental.worker_count: off-market up to max_workers inside the
-    # jobs memory limit, half the CPUs in session), so a rebuild ends inside the chain instead of holding the lock for
-    # hours on one worker; only one run at a time (the run lock), so the memory stays inside the 6 GB limit
+    # owner 10 Nov 2026: workers by the one rule (incremental.worker_count: off-market up to max_workers, half the CPUs
+    # in session), so a rebuild ends inside the chain instead of holding the lock for hours on one worker; only one run
+    # at a time (the run lock). Owner brief 10 Nov: max_workers 3 (backtest.yaml parallel: 10 filled the 6 GB limit on
+    # 10 Nov); one rebuild at a time (stale_check's rebuild lock), a heartbeat, and a clean stop under memory pressure
     args: ["--rebuild"]
     schedule: {after_close_minutes: 30}      # T-2063: the chain start (16:00 IST); runs in chain order
     trading_days_only: true
@@ -769,6 +853,20 @@ jobs:
     catch_up: latest
     timeout_seconds: 2400   # 40 min hard kill; the job's own budget is 30 min
     max_retries: 0          # one run per strategy per night; the next night tries again
+    kite_heavy: true        # CPU work beside the live stack: also deferred inside the live window
+
+  - name: lab_strategies_replay
+    # T-3113: the research strategies S01-S03 (config/research_strategies.yaml; strategy_lab.replay) on the DEVELOPMENT
+    # sessions of the newest user_strategies.night_job.history_sessions (the holdout and embargo never read), from the
+    # stored 1-minute history; each result names its current spec version, each try a trial-ledger row (scope RESEARCH).
+    # UNDERLYING ONLY, gross R, research: never an idea, an alert or an order. Local data only, no Kite call.
+    module: strategy_lab.replay
+    args: ["--night", "{session}"]
+    schedule: {after_close_minutes: 30, hold: night}   # in the after-close chain; refused inside the market-hours blackout
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 2400   # 40 min hard kill
+    max_retries: 0          # the next night runs it again
     kite_heavy: true        # CPU work beside the live stack: also deferred inside the live window
 
   - name: research_rules

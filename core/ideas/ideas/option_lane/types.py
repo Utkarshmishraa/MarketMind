@@ -37,6 +37,12 @@ class Recorder(Protocol):
     def alerted(self, session: date) -> int:
         """How many lane alerts ``session`` already holds (the short list's count, T-3291)."""
 
+    def alerted_family(self, session: date, family: str) -> int:
+        """How many lane alerts of one family ``session`` holds (a scenario's risk budget, MM-MVP-014)."""
+
+    def alerts(self, session: date) -> list[dict]:
+        """``session``'s lane alerts with their contract and levels (record.alerts_of; the open cap, owner 12 Nov)."""
+
 
 @dataclass
 class LaneDeps:
@@ -58,6 +64,9 @@ class LaneDeps:
     # T-3291 capture: called each close with every contract the lane picked (contract payloads); the live lane keeps
     # their quotes taped for the rest of the session. None: nothing followed (a replay, a test)
     follow: Callable[[list[dict]], None] | None = None
+    # owner 12 Nov 2026 (option_lane.scanner_feed, experimental): the session's Next up shortlist as watch rows
+    # (ideas/ideas/next_up.NextUpScanner.lane_rows). None: no scanner (a replay, a test)
+    scanner: Callable[[date], list] | None = None
 
 
 @dataclass(frozen=True)
@@ -66,7 +75,7 @@ class LaneResult:
     symbol: str                  # the option root (NIFTY, RELIANCE, ...)
     side: str                    # CE | PE
     family: str
-    source: str                  # watchlist | index | my_strategy
+    source: str                  # watchlist | index | scanner | my_strategy
     level: float | None          # the row's level (None for a My strategy)
     bar_close_at: datetime       # the trigger candle's close
     contract: str | None         # the chosen tradingsymbol (None: no listed contract)

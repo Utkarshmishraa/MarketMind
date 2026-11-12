@@ -1,5 +1,5 @@
 // Charts rebuild (owner 8 Nov 2026): the left menu of the Charts page, pure. My trades first (your open legs, straight
-// from the Tracker's positions read), then your manual watch list; tonight's list and the research rules fired today
+// from the Tracker's positions read), then your manual watch list; the next session's lists and the research rules fired today
 // follow (./evening-lists), and the legs closed today last, folded. The Desk's own lanes stay on the Desk. No fetch, no clock.
 import {contractLabel, isOptionTrade} from './model';
 import {manualWatchKey} from './manual-watch';
@@ -44,10 +44,12 @@ export function watchSection(items) {
     items: (items || []).map(item => ({...item, kind: 'watch', selection: item, key: manualWatchKey(item)}))};
 }
 
-/** The whole menu: My trades, Manual watch, Tonight's list, Research rules fired today, then Closed today (folded). */
-export function railSections({positions, positionsLoading = false, positionsError = '', today = null, watch = [], plan, planError = false, loop, loopError = false}) {
+/** The whole menu: My trades, Manual watch, the provisional and evening lists, Next up, Research rules fired today,
+ *  then Closed today (folded). */
+export function railSections({positions, positionsLoading = false, positionsError = '', today = null, watch = [], plan, planError = false, loop, loopError = false,
+  live = null, sectorOf = null, nextUp = null, nextUpError = false}) {
   return ownTradesFirst('chart', [...withEveningLists([myTradesSection(positions, {loading: positionsLoading, error: positionsError}), watchSection(watch)],
-    {plan, planError, loop, loopError}), closedTodaySection(positions, {today})]);
+    {plan, planError, loop, loopError, live, sectorOf, nextUp, nextUpError}), closedTodaySection(positions, {today})]);
 }
 
 /** The chart a menu row or an index button opens (a trade its leg; a saved or listed row its chart; an index itself). */

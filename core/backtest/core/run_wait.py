@@ -77,25 +77,43 @@ def holder_line(root: Path) -> str:
     return "another backtest run (a deploy's stale-cache rebuild or a manual run)"
 
 
+def rebuild_in_progress(root: Path) -> bool:
+    """T-3239: a stale-cache rebuild holds the rebuild lock (stale_check.REBUILD_LOCK) for its whole ``--rebuild``, also
+    in the moments it does not hold the run lock (recovering an interrupted rebuild, probing, starting its replay)."""
+    from backtest.core.stale_check import rebuild_lock_holder
+    return rebuild_lock_holder(root) is not None
+
+
+def _free(root: Path, also_busy: Callable[[], bool] | None) -> bool:
+    from backtest.core.cli import single_run_lock
+    handle = single_run_lock(root)
+    if handle is None:
+        return False
+    handle.close()
+    return also_busy is None or not also_busy()
+
+
 def wait_until_free(root: Path, budget: float, *, now: Callable[[], float] = clock.monotonic,
                     wait: Callable[[float], None] = clock.sleep, poll: float = POLL_SECONDS,
-                    join: Callable[[], bool] | None = None, join_max: float = 0.0) -> float | None:
-    """Seconds waited until no other run holds the lock (0.0: free at once), or None when it is still held after
-    ``budget`` seconds, or, while ``join()`` says the holder still advances, after ``join_max`` seconds in all. The lock
-    is probed (taken and released at once); ``now`` / ``wait`` / ``join`` are injected in tests."""
-    from backtest.core.cli import single_run_lock
+                    join: Callable[[], bool] | None = None, join_max: float = 0.0,
+                    also_busy: Callable[[], bool] | None = None) -> float | None:
+    """Seconds waited until no other run holds the lock (exactly 0.0: free at the first probe, nothing waited), or None
+    when it is still held after ``budget`` seconds, or, while ``join()`` says the holder still advances, after
+    ``join_max`` seconds in all. The lock is probed (taken and released at once); ``also_busy()`` names another holder
+    counted as busy (T-3239: a rebuild holding the rebuild lock); ``now`` / ``wait`` / ``join`` are injected in tests."""
     start = now()
-    handle = single_run_lock(root)
-    while handle is None:                 # bounded by ``budget`` (or ``join_max``): a wait inside one chain step
+    free = _free(root, also_busy)
+    if free:
+        return 0.0            # T-3239: 8 Nov logged "waited 0 min ... running now" for a lock that was free at once
+    while not free:           # bounded by ``budget`` (or ``join_max``): a wait inside one chain step
         spent = now() - start
         joined = join is not None and spent >= budget and join()
         left = (max(budget, join_max) if joined else budget) - spent
         if left <= 0:
             return None
         wait(min(poll, left))
-        handle = single_run_lock(root)
-    handle.close()
-    return now() - start
+        free = _free(root, also_busy)
+    return max(now() - start, 0.0)
 
 
 def current_for(root: Path, config: dict, session: date | None) -> tuple[bool, str, dict]:
@@ -147,7 +165,30 @@ def built_by(run: dict) -> str:
 
 def run(cli_args: list[str], session: date | None, budget: float, *, root: Path | None = None,
         config: dict | None = None, now: Callable[[], float] = clock.monotonic,
-        wait: Callable[[float], None] = clock.sleep, main: Callable[[list[str]], int] | None = None) -> int:
+        wait: Callable[[float], None] = clock.sleep, main: Callable[[list[str]], int] | None = None,
+        rebuild_owned: bool = False) -> int:
+    """Run ``cli run`` once no other backtest run is in progress (single flight, T-3239). ``rebuild_owned``: the caller is
+    the stale-cache rebuild holding the rebuild lock itself, so only the run lock counts; every other caller also waits
+    for (joins) a rebuild that holds the rebuild lock, and never starts a replay beside it.
+
+    T-3255: one SIGTERM / SIGHUP anywhere in it (the lock wait, the single-worker replay of the after-close job, the
+    cache writes; the worker pool has its own handler inside) stops it with one line and exit 128 + the signal. Before,
+    only the pool's window handled it, elsewhere the default action killed the process with no word in the log."""
+    from backtest.core.incremental import RunStopped, stop_on_term
+    try:
+        with stop_on_term():
+            return _single_flight(cli_args, session, budget, root=root, config=config, now=now, wait=wait, main=main,
+                                  rebuild_owned=rebuild_owned)
+    except RunStopped as stopped:
+        print(f"backtest run stopped by signal {stopped.signum}: no worker is left running and no new one starts; "
+              "the run lock goes with this process and the finished units stay in the run checkpoint",
+              file=sys.stderr, flush=True)
+        raise
+
+
+def _single_flight(cli_args: list[str], session: date | None, budget: float, *, root: Path | None,
+                   config: dict | None, now: Callable[[], float], wait: Callable[[float], None],
+                   main: Callable[[list[str]], int] | None, rebuild_owned: bool) -> int:
     from backtest.core import cli, data_root, load_config
     config = config if config is not None else load_config()
     root = root if root is not None else data_root(config)
@@ -155,8 +196,11 @@ def run(cli_args: list[str], session: date | None, budget: float, *, root: Path 
     if root is None:
         return main(cli_args)                       # cli reports "no replay data root found" (exit 2)
     holder = holder_line(root)
+    also_busy = None if rebuild_owned else (lambda: rebuild_in_progress(root))
+    if not _free(root, also_busy):
+        print(f"backtest run in progress ({holder}): joining it, not starting a second one", flush=True)
     waited = wait_until_free(root, budget, now=now, wait=wait, join=lambda: rebuild_advancing(root),
-                             join_max=JOIN_MAX_SECONDS)
+                             join_max=JOIN_MAX_SECONDS, also_busy=also_busy)
     if waited is None:
         print(f"backtest run not started: {holder_line(root)} still holds {Path(root) / '.backtest-run.lock'} after "
               f"{budget / 60:.0f} min (the chain's wait budget; a rebuild that kept advancing was joined up to "
@@ -171,7 +215,7 @@ def run(cli_args: list[str], session: date | None, budget: float, *, root: Path 
             from jobs.result import report
             report(0, int(newest.get("cells") or 0), None, detail=line, already_current=True)
             return 0
-        print(f"waited {waited / 60:.0f} min for {holder}; results not current ({why}): running now", flush=True)
+        print(f"waited {waited / 60:.1f} min for {holder}; results not current ({why}): running now", flush=True)
     return main(cli_args)
 
 

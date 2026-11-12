@@ -8,11 +8,13 @@ import SideSection from '@/components/ui/SideSection';
 import {useFold} from '@/components/ui/use-viewer-prefs';
 import {newestTime} from '@/lib/ui-core/viewer-prefs.js';
 import {rowsOf} from '@/lib/trades-view';
-import Help, {Word} from './Help';
+import {Word} from './Help';
 import KiteCheck from './KiteCheck';
 import {TradeAlerts} from './history/DayAndAlerts';
 import {eventName} from '@/lib/personal-trades';
 import {DASH, amount, changePct, heldText, keepText, price, qtyText, tone, whenText, wordTone} from './trades-words';
+import {DayNotes, RedChips} from './ListExtras';
+import {byRisk, chipCounts, filterRows, nextAction, planLine, riskLine} from './trades-extras';
 import styles from './Trades.module.css';
 
 function PartState({part, what}) {
@@ -23,30 +25,39 @@ function PartState({part, what}) {
 
 export function OpenRow({row, now, selected, onSelect}) {
   const n = row.now || {};
+  const next = nextAction(row);   // owner 12 Nov 2026: the one next action, first under the name
   return <div className={styles.row} data-row-card="" data-testid="open-row" data-word={row.word}>
     <button type="button" className={`ui-side-item ${styles.pick}`} {...sideActive(selected)} onClick={() => onSelect(row.id)}>
       <span className={styles.line}>
-        <b className={styles.name}>{row.name}</b>
+        <b className={styles.name}>{row.name}{row.account?.label
+          ? <small className="ui-chip" data-testid="open-account"> {row.account.label}</small> : null}</b>
         <b className={styles.num} data-tone={tone(row.pnl)} data-testid="open-pnl">{amount(row.pnl)} <small>{changePct(row.pnl_pct)}</small></b>
       </span>
+      <span className={styles.facts} data-testid="next-action" data-action={next.key}>Next: <b data-tone={next.tone}>{next.word}</b> <small>{next.text}</small></span>
       <span className={styles.facts}>
         <span>Entry <b className={styles.num}>{price(row.entry)}</b></span>
         <span data-testid="open-now" data-word={n.word}>Now <b className={styles.num}>{price(n.price)}</b> <small>{n.word}{n.word === 'last close' && n.at ? ` ${whenText(n.at, now)}` : ''}</small></span>
         <span>Stop <b className={styles.num}>{price(row.stop)}</b></span>
         <span>Target <b className={styles.num}>{price(row.target)}</b>{row.plan_exit ? <small> exit {row.plan_exit}</small> : null}</span>
-        <span>{qtyText(row)}</span>
+        <span>{qtyText(row)}{row.product ? <small> {row.product}</small> : null}</span>
         <span>Held <b className={styles.num}>{heldText(row.opened_at, now)}</b></span>
       </span>
       {/* owner 9 Nov 2026: one line each; the sentences are in the trade file behind their ? */}
+      {/* owner 11 Nov 2026: the old card's money at the stop, its chips and the lots already booked */}
+      {riskLine(row) ? <span className={styles.facts} data-testid="open-risk"><b data-tone={riskLine(row).tone}>{riskLine(row).text}</b>
+        {row.booked ? <small> · {row.booked}</small> : null}{row.estimate ? <small> · estimate</small> : null}</span> : null}
+      {row.chips?.length ? <span className={styles.facts} data-testid="open-chips">{row.chips.map(c =>
+        <span key={c.key} className="ui-chip" data-tone={c.tone}>{c.text}</span>)}</span> : null}
       {row.keep ? <span className={styles.facts} data-testid="keep-line">Keep gains: <b>{keepText(row.keep)}</b></span> : null}
       {row.alert ? <span className={styles.facts} data-testid="alert-line">Alert <b>{eventName(row.alert.type)}</b> {whenText(row.alert.at, now)}</span> : null}
       {row.gift ? <span className={styles.facts} data-testid="gift-leg">GIFT NIFTY read <b>{row.gift.word}</b></span> : null}
     </button>
-    <span className={styles.end}><Word word={row.word} tone={wordTone(row.word)} /><Help text={row.help || n.help || row.pnl_help} /></span>
+    {/* owner 10 Nov 2026 (too many ?): the row's lines are in its trade file, each figure's behind its own ? there */}
+    <span className={styles.end}><Word word={row.word} tone={wordTone(row.word)} /></span>
   </div>;
 }
 
-export function ClosedRow({row, now, selected, onSelect}) {
+export function ClosedRow({row, now, selected, onSelect, ready = false}) {
   return <div className={styles.row} data-row-card="" data-testid="closed-row" data-word={row.word}>
     <button type="button" className={`ui-side-item ${styles.pick}`} {...sideActive(selected)} onClick={() => onSelect(row.id)}>
       <span className={styles.line}>
@@ -56,13 +67,20 @@ export function ClosedRow({row, now, selected, onSelect}) {
       <span className={styles.facts}>
         <span>In <b className={styles.num}>{price(row.entry)}</b></span>
         <span>Out <b className={styles.num}>{price(row.exit)}</b></span>
-        <span>{row.qty == null ? DASH : `${Math.abs(row.qty)} qty`}</span>
+        <span>{row.qty == null ? DASH : `${Math.abs(row.qty)} qty`}{row.product ? <small> {row.product}</small> : null}</span>
         <span>{whenText(row.exit_at, now)}</span>
       </span>
+      {ready ? <span className={styles.facts}><span className="ui-chip" data-tone="ok" data-testid="review-ready"
+        title="Closed today and not opened yet: its file has the rule checks, fills and what to learn">Review ready</span></span> : null}
+      {row.broken?.length || row.no_stop ? <span className={styles.facts} data-testid="closed-marks">
+        {row.broken?.length ? <span className="ui-chip" data-tone="crit" title={row.broken.join(', ')}>Rule broken</span> : null}
+        {row.no_stop ? <span className="ui-chip" data-tone="act">No stop</span> : null}</span> : null}
     </button>
-    <span className={styles.end}><Word word={row.word} tone={wordTone(row.word)} /><Help text={row.help} /></span>
+    <span className={styles.end}><Word word={row.word} tone={wordTone(row.word)} /></span>
   </div>;
 }
+
+const today_ = tab => tab !== 'history';
 
 // the old Trades sections: folded, a section still says its count and its newest trade's time
 function Fold({id, title, count, newest = null, children}) {
@@ -73,27 +91,35 @@ function Fold({id, title, count, newest = null, children}) {
 /** Owner 10 Nov 2026 (the old list): Today = open positions, closed trades, the alerts on your trades, the link to
  *  History and, last and folded, the check against Kite; History = the closed trades only. The Kite login state and
  *  GIFT NIFTY are the header's (one place each): the list says only a Kite read that is not ok. */
-export default function TradesList({view, error = '', now, selectedId, onSelect, onSync, syncing, syncMsg, tab = 'today'}) {
+export default function TradesList({view, error = '', now, selectedId, onSelect, onSync, syncing, syncMsg, tab = 'today',
+  filter = 'all', onFilter = null, sortByRisk = false, seen = null, riskDay = null}) {
+  const session = view?.parts?.totals?.week?.to || null;   // the figures' session: REVIEW READY is that day's closes
+  const ready = r => Boolean(seen) && today_(tab) && r.day === session && r.word !== 'sold from holdings' && !seen.has(r.id);
   const parts = view?.parts || {};
-  const open = rowsOf(parts.open), closed = rowsOf(parts.closed);
+  const allOpen = rowsOf(parts.open), allClosed = rowsOf(parts.closed);
+  const counts = chipCounts(allOpen, allClosed);
+  const open = (sortByRisk ? byRisk : x => x)(filterRows('open', allOpen, filter)), closed = filterRows('closed', allClosed, filter);
   const sync = parts.sync;
   const today = tab !== 'history';
   return <SideNav label="Trades list" testid="trades-list">
     <div className={styles.syncLine} data-testid="sync-line">
       <button type="button" className={styles.pill} onClick={onSync} disabled={syncing}>{syncing ? 'Syncing…' : 'Sync now'}</button>
-      {sync && sync.word !== 'ok' ? <><Word word={sync.word} tone={wordTone(sync.word)} /><Help text={sync.help || sync.reason} /></> : null}
+      {sync && sync.word !== 'ok' ? <><Word word={sync.word} tone={wordTone(sync.word)} />{sync.help || sync.reason ? <small className="ui-state" data-testid="sync-reason">{sync.help || sync.reason}</small> : null}</> : null}
+      {view ? <RedChips counts={counts} filter={filter} onFilter={onFilter} /> : null}
     </div>
     {syncMsg ? <p className="ui-state" role="status">{syncMsg}</p> : null}
     {/* T-2604: until the one view lands the loading line holds the phone's screen, so the arriving list moves nothing in view */}
     {!view ? (error ? null : <p className={`ui-state ${styles.listLoading}`} aria-busy="true" data-testid="part-loading">Reading your trades…</p>) : <>
-    {today ? <Fold id="trades-open" title="Open" count={open.length} newest={newestTime(open.map(r => r.opened_at))}>
+    {today && parts.open?.state === 'ok' ? (pl => <p className="ui-state" data-tone={pl.tone} role="status" data-testid="plan-line">{pl.text}</p>)(planLine({open: allOpen, riskDay})) : null}
+    {today ? <DayNotes notes={parts.notes} now={now} /> : null}
+    {today ? <Fold id="trades-open" title={sortByRisk ? 'Open · most at risk first' : 'Open'} count={open.length} newest={newestTime(open.map(r => r.opened_at))}>
       <PartState part={parts.open} what="your open positions" />
       {open.map(r => <OpenRow key={r.id} row={r} now={now} selected={selectedId === r.id} onSelect={onSelect} />)}
       {parts.open?.state === 'ok' && !open.length ? <p className="ui-state" data-testid="no-open">No open position</p> : null}
     </Fold> : null}
     <Fold id="trades-closed" title="Closed · last 30 days" count={closed.length} newest={newestTime(closed.map(r => r.exit_at))}>
       <PartState part={parts.closed} what="your closed trades" />
-      {closed.map(r => <ClosedRow key={r.id} row={r} now={now} selected={selectedId === r.id} onSelect={onSelect} />)}
+      {closed.map(r => <ClosedRow key={r.id} row={r} now={now} selected={selectedId === r.id} onSelect={onSelect} ready={ready(r)} />)}
       {parts.closed?.state === 'ok' && !closed.length ? <p className="ui-state" data-testid="no-closed">No trade closed in 30 days</p> : null}
     </Fold>
     {today ? <>

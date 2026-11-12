@@ -15,6 +15,8 @@ x-paper-ledger-db: &paper-ledger-db /var/lib/mia/jobs/orchestrator-paper-ledger.
 x-batch-state-file: &batch-state-file /var/lib/mia/jobs/batch_scheduler/state.json
 x-market-events-dir: &market-events-dir /var/lib/mia/jobs/market_events
 x-archive-dir: &archive-dir /var/lib/mia/jobs/archive
+# owner 12 Nov 2026: the options lane's session scorecards (backtest.research.scorecard writes, Backtest > Paper reads)
+x-scorecard-dir: &scorecard-dir /var/lib/mia/jobs/scorecards
 
 # T-1201 (owner 21 Oct: names say the work): every service and its image carry the role name (marketmind/<role>:<tag>);
 # the four API services share this build, so their images are the same layers under four names.
@@ -204,6 +206,7 @@ services:
       timeout: 5s
       retries: 5
       start_period: 45s
+      start_interval: 3s   # owner 12 Nov 2026 (release speed): probe every 3 s while starting, so a dependant starts as soon as this one is healthy (was the 15-30 s interval); the steady interval is unchanged
     # T-1417 (owner 22 Oct: limits on every container) ~2x the measured peak. Sources: local-data/docker/orchestrator-state/
     # orchestrator-observability.sqlite3 (operational_reports, 10 459 one-minute /api/runtime samples 14-22 Oct 2026: RSS
     # of the service process, CPU % of one core) and docker stats (40 samples, 22 Oct 20:40-20:50 IST, after the close).
@@ -339,6 +342,7 @@ services:
       timeout: 5s
       retries: 5
       start_period: 60s
+      start_interval: 3s   # owner 12 Nov 2026 (release speed): probe every 3 s while starting, so a dependant starts as soon as this one is healthy (was the 15-30 s interval); the steady interval is unchanged
     # T-1417 (owner 22 Oct: limits on every container) ~2x the measured peak. Sources: local-data/docker/orchestrator-state/
     # orchestrator-observability.sqlite3 (operational_reports, 10 459 one-minute /api/runtime samples 14-22 Oct 2026: RSS
     # of the service process, CPU % of one core) and docker stats (40 samples, 22 Oct 20:40-20:50 IST, after the close).
@@ -378,6 +382,7 @@ services:
       MIA_PAPER_LEDGER_DB: *paper-ledger-db
       BATCH_SCHEDULER_STATE: *batch-state-file
       MARKET_EVENTS_DIR: *market-events-dir
+      MIA_SCORECARD_DIR: *scorecard-dir   # owner 12 Nov 2026: GET /api/ideas/paper-scorecard reads the nightly files
       SIGNAL_ENGINE_URL: http://collector:8005
       SERVER_KITE_ENV_FILE: /var/lib/mia/insight-session/session.env
       AIAD_URL: http://ai:8766
@@ -408,8 +413,18 @@ services:
       MIA_SETUP_TEST_RUNS_DIR: &setup-test-runs /var/lib/mia/jobs/setup-test
       MIA_FREEZE_START: ${MIA_FREEZE_START:-}
       MIA_FREEZE_END: ${MIA_FREEZE_END:-}
+      MM_RESEARCH_REGISTRY: /opt/mia/research-registry   # MVP 028: System > Strategies reads the research registry (bind below)
     networks: [backend, kite-egress]
     volumes:
+      # MVP 028 (owner 11 Nov 2026): the host's research registry (local-data/research/registry: write-once JSON entries
+      # the research tools write), read-only, for System > Strategies' research results. Entries hold research results
+      # and dataset references only (no secret; checked 12 Nov 2026).
+      - type: bind
+        source: ${MARKETMIND_RESEARCH_REGISTRY_DIR:?Run Run-Docker.ps1 first}
+        target: /opt/mia/research-registry
+        read_only: true
+        bind:
+          create_host_path: false
       # T-1190: the machine's service token (generated once by Run-Docker.ps1), read-only
       - type: bind
         source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/secrets
@@ -499,6 +514,7 @@ services:
       timeout: 5s
       retries: 5
       start_period: 60s
+      start_interval: 3s   # owner 12 Nov 2026 (release speed): probe every 3 s while starting, so a dependant starts as soon as this one is healthy (was the 15-30 s interval); the steady interval is unchanged
     logging: *bounded-logging
 
   trades:
@@ -559,6 +575,7 @@ services:
       timeout: 5s
       retries: 5
       start_period: 60s
+      start_interval: 3s   # owner 12 Nov 2026 (release speed): probe every 3 s while starting, so a dependant starts as soon as this one is healthy (was the 15-30 s interval); the steady interval is unchanged
     logging: *bounded-logging
 
   market-data:
@@ -639,6 +656,7 @@ services:
       timeout: 5s
       retries: 5
       start_period: 60s
+      start_interval: 3s   # owner 12 Nov 2026 (release speed): probe every 3 s while starting, so a dependant starts as soon as this one is healthy (was the 15-30 s interval); the steady interval is unchanged
     logging: *bounded-logging
 
   # T-762 (C-04): the after-close batches, F&O ban list and live-session recorder (the WSL systemd timers) for
@@ -659,6 +677,7 @@ services:
       MIA_PAPER_LEDGER_DB: *paper-ledger-db
       BATCH_SCHEDULER_STATE: *batch-state-file
       MARKET_EVENTS_DIR: *market-events-dir
+      MIA_SCORECARD_DIR: *scorecard-dir   # owner 12 Nov 2026: the nightly session scorecard (backtest.research.scorecard)
       MIA_ARCHIVE_DIR: *archive-dir
       MIA_BUDGET_REPORT_DIR: /var/lib/mia/jobs/budget_reports
       SCHEDULER_ORCHESTRATOR_URL: http://ideas:8001
@@ -773,17 +792,29 @@ services:
     # live services are idle, so 6 GB; still bounded so a runaway job cannot starve them.
     # T-1417: unchanged (never below the current value). Peak RSS: no operational_reports sample; docker stats peak 739 MiB
     # / 108% CPU after the close, 22 Oct (the 17 Oct backtest rebuild reached 3 GB).
-    mem_limit: 6g
+    # Owner, 11 Nov 2026 ("make the heavy processes lighter ... so they do not break our system at run time"; 23:30 the
+    # Docker engine failed with 500s: jobs at 6 GB with ~10 backtest workers, ~1 GB free in the 12 GB WSL VM): 4.5 GB, so
+    # the live services' measured peaks (4.7 GB, memory.jsonl 28 Oct-11 Nov), Docker's own ~1 GB and 1.5 GB of test
+    # headroom fit the VM beside it (docs/OPERATIONS.md "Memory budget", tests/ops/test_memory_budget.py). Backtest
+    # workers 2 (core/config/backtest.yaml parallel.max_workers; ~1.5 GB a worker on 10-year data, 8 Nov).
+    mem_limit: 4608m
+    # Owner incident brief 10 Nov 2026: no swap for the jobs container. Docker's default (memswap unset) is as much swap
+    # again as memory: on 10 Nov (a holiday) a rebuild ran 10 workers, filled the 6 GB, then thrashed through ~4 GB of
+    # swap (watchdog memory.jsonl 6144/6144 MB 08:44-11:28 UTC; ~1.2 TB of disk I/O beside the live stack) and stalled at
+    # 1 of 224 symbols. The rebuild now sizes its workers to this limit and stops cleanly under memory pressure
+    # (backtest.core.incremental); without swap a runaway is ended by the limit, never paged for hours.
+    memswap_limit: 4608m
     # T-3134 (owner 6 Nov): the CPU limit follows market time: deploy/ops.conf JOBS_CPUS_SESSION here, because a container
     # recreated in session must be safe; the host watchdog then sets JOBS_CPUS_OFF_MARKET with `docker update --cpus`
     # (no restart; compose does not see it as a change, so a later deploy recreates only for its own reasons).
-    cpus: 14
+    cpus: 8
     healthcheck:
       test: [CMD, python, -c, "import os, sys, time; sys.exit(0 if time.time() - os.path.getmtime('/tmp/scheduler-heartbeat') < 180 else 1)"]
       interval: 30s
       timeout: 5s
       retries: 3
       start_period: 60s
+      start_interval: 3s   # owner 12 Nov 2026 (release speed): probe every 3 s while starting, so a dependant starts as soon as this one is healthy (was the 15-30 s interval); the steady interval is unchanged
     logging: *bounded-logging
 
   # T-795 (owner 15 Oct): AIAD, the local AI service, for the Desk assistant and decision explanations. Private: no
@@ -864,6 +895,7 @@ services:
       timeout: 5s
       retries: 3
       start_period: 30s
+      start_interval: 3s   # owner 12 Nov 2026 (release speed): probe every 3 s while starting, so a dependant starts as soon as this one is healthy (was the 15-30 s interval); the steady interval is unchanged
     # T-1417 (owner 22 Oct: limits on every container) ~2x the measured peak. Sources: local-data/docker/orchestrator-state/
     # orchestrator-observability.sqlite3 (operational_reports, 10 459 one-minute /api/runtime samples 14-22 Oct 2026: RSS
     # of the service process, CPU % of one core) and docker stats (40 samples, 22 Oct 20:40-20:50 IST, after the close).

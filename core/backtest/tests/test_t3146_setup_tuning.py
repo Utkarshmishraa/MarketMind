@@ -177,3 +177,51 @@ def test_tuning_keeps_to_development_bars_and_writes_only_its_own_record():
     from pathlib import Path
     text = Path(st.__file__).read_text(encoding="utf-8")
     assert "study.development_bars(cache.bars(" in text and "holdout_once" not in text and "trial_ledger.register" not in text
+
+
+# ── T-3237: the day-level luck test (whole sessions moved; the picks stay, each reads another session's candle at the same clock) ──
+def day_table(days, clocks, values, atr_pct=1.0):
+    key = np.array([d * 1440 + m for d in days for m in clocks], dtype=np.int64)
+    y = np.repeat(np.array([values[(d, m)] for d in days for m in clocks], dtype=np.float16)[:, None], len(st.COLUMNS), axis=1)
+    return {"key": key, "y": y, "atr_pct": np.full(len(key), atr_pct, dtype=np.float32)}
+
+
+def test_a_moved_session_reads_the_other_session_at_the_same_clock_with_cost_on_that_candle():
+    d0, d1 = 20000, 20001
+    values = {(d0, 15): 1.0, (d0, 30): 2.0, (d1, 15): -1.0, (d1, 30): -2.0}
+    table = day_table([d0, d1], [15, 30], values, atr_pct=0.5)
+    rows = {"day": np.array([d0, d0]), "mins": np.array([15, 30]), "atr_pct": np.array([1.0, 1.0], dtype=np.float32), "sid_cross": np.array([0, 1]),
+            "age": np.array([0, 0]), "y": np.array([[1.0] * len(st.COLUMNS), [2.0] * len(st.COLUMNS)], dtype=np.float16)}
+    line = st.Line(rows, np.full(2, 0.1, dtype=np.float32), np.zeros(2, dtype=np.float32))     # cost 0.1 ATR = 0.1 % of spot at a 1 % ATR
+    col = st.CENTRE
+    real = line.net(col).copy()
+    calendar = np.array([d0, d1])
+    st.apply_day_map({0: line}, {0: 15}, {15: table}, calendar, np.array([0, 1]))                      # identity: its own outcomes come back
+    assert line.net(col) == pytest.approx([1.0 - 0.2, 2.0 - 0.2])                                      # cost re-read on that candle's 0.5 % ATR
+    st.apply_day_map({0: line}, {0: 15}, {15: table}, calendar, np.array([1, 0]))                      # d0 reads d1
+    assert line.net(col) == pytest.approx([-1.0 - 0.2, -2.0 - 0.2])
+    st.apply_day_map({0: line}, {0: 15}, {15: table}, calendar, None)
+    assert line.net(col) == pytest.approx(real)
+
+
+def test_a_moved_session_without_that_clock_is_no_trade_not_a_zero():
+    d0, d1 = 20000, 20001
+    table = day_table([d1], [15], {(d1, 15): 3.0})
+    rows = {"day": np.array([d0, d0]), "mins": np.array([15, 30]), "atr_pct": np.ones(2, dtype=np.float32), "sid_cross": np.array([0, 1]),
+            "age": np.array([0, 0]), "y": np.zeros((2, len(st.COLUMNS)), dtype=np.float16)}
+    line = st.Line(rows, np.zeros(2, dtype=np.float32), np.zeros(2, dtype=np.float32))
+    line.year = np.zeros(2, dtype=np.int16)
+    st.apply_day_map({0: line}, {0: 15}, {15: table}, np.array([d0, d1]), np.array([1, 0]))
+    s, n = st.Scorer({0: line}, []).years({"line": 0, "within": 1, "exit": st.CENTRE})
+    assert n.sum() == 1 and s.sum() == pytest.approx(3.0)
+
+
+def test_the_luck_p_value_counts_the_real_run_and_ties():
+    assert st.p_at_least(0.5, np.array([0.1, 0.5, 0.7, np.nan])) == pytest.approx(3 / 4)
+    assert st.p_at_least(0.9, np.zeros(199)) == pytest.approx(1 / 200)
+
+
+def test_rows_outside_the_outcome_table_leave_the_real_run_too():
+    rows = {"day": np.array([20000, 20005]), "y": np.zeros((2, len(st.COLUMNS)), dtype=np.float16), "mins": np.array([15, 15])}
+    kept, dropped = st.in_calendar({0: st.Line(rows, np.zeros(2, dtype=np.float32), np.zeros(2, dtype=np.float32))}, np.array([20000]))
+    assert dropped == 1 and kept[0].rows["day"].tolist() == [20000]

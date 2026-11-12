@@ -11,6 +11,7 @@ from the names below (tests/ops/architecture/test_t2519_data_dirs_one_list.py).
 """
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 MIA_ROOT = Path(__file__).resolve().parents[1]
@@ -25,6 +26,13 @@ MARKET_DATA_CACHE_DIR = MIA_ROOT / "insight_data" / ".cache"  # market-data (was
 BROKER_ENV_FILE = MIA_ROOT / "server" / ".env.local"
 
 DOCKER_MIA_ROOT = Path("/opt/mia")   # the code root inside every MIA image: the volumes mount at /opt/mia/<old>/data
+
+
+def minute_history_dir() -> Path:
+    """The stored Kite 1-minute history (``<dir>/minute/<SYMBOL>.json``): MIA_MINUTE_HISTORY_DIR, else the backtest's
+    folder. The one reader for the archive, the user strategies' and the research strategies' night replays (T-3113)."""
+    value = os.getenv("MIA_MINUTE_HISTORY_DIR", "").strip()
+    return Path(value) if value else BACKTEST_DATA_DIR / "minute_history"
 
 
 def under(root: Path | str, path: Path) -> Path:

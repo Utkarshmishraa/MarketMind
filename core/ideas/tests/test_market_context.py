@@ -59,14 +59,14 @@ def test_pcr_bands(pcr, band, bias):
 
 
 def test_pcr_band_is_the_market_insight_band(tmp_path, monkeypatch):
-    from market_data import signals as sg
+    from shared.contracts import pcr_band as band   # T-3004: the one band Market Insight's votes also use
     for x in (0.69, 0.7, 0.75, 0.8, 0.81, 1.19, 1.2, 1.21):
-        vote = sg.vote_band(x, sg.PCR_BAND["bullish_above"], sg.PCR_BAND["bearish_below"])
+        vote = band.vote_band(x, band.PCR_BAND["bullish_above"], band.PCR_BAND["bearish_below"])
         assert mc.pcr_band(x)["bias"] == {1: "BULLISH", -1: "BEARISH", 0: "NEUTRAL"}[vote], x
     # the Insight config file decides for both families (no second copy in market_context.yaml)
     cfg = tmp_path / "insight_signals.yaml"
     cfg.write_text("votes:\n  pcr_bullish_above: 1.0\n  pcr_bearish_below: 0.9\n", encoding="utf-8")
-    monkeypatch.setattr(sg, "CONFIG_PATH", cfg)
+    monkeypatch.setattr(band, "CONFIG_PATH", cfg)
     assert mc.pcr_band(1.0)["band"] == "PUT_HEAVY" and mc.pcr_band(0.9)["band"] == "CALL_HEAVY"
     assert mc.pcr_band(None, CFG) is None and mc.pcr_band(True, CFG) is None
 

@@ -21,7 +21,6 @@ from aiad.knowledge.sanitize import clean_text, sanitize
 from aiad.storage.db import default_data_dir
 
 _DB_LOCK = threading.Lock()
-_FTS_ENABLED = False
 _READY_PATHS: set[str] = set()   # stores whose schema and revision index this process has already brought up to date
 
 # T-2493 (T-2144): the retired NIFTY decision engine's records (its "CONTEXT" cycles and the daily reports built from
@@ -306,11 +305,7 @@ def _bump(conn: sqlite3.Connection, *scopes: str) -> None:
 # rag_revision_fts (FTS5 over those rows, external content: the text is stored once). An as-of search is one FTS query
 # with a time filter that reads at most a page of matching rows. rag_revisions stays the immutable record; this index
 # is derived from it and rebuilt for any revision it lacks (start-up, ingest, import).
-_REVISION_FTS = False
-
-
 def _ensure_revision_index_schema(conn: sqlite3.Connection) -> None:
-    global _REVISION_FTS
     conn.execute("""CREATE TABLE IF NOT EXISTS rag_revision_chunks (
         rev_chunk_id INTEGER PRIMARY KEY, document_id TEXT NOT NULL, content_hash TEXT NOT NULL,
         available_at TEXT NOT NULL, valid_to TEXT NOT NULL DEFAULT '', chunk_index INTEGER NOT NULL,
@@ -318,12 +313,8 @@ def _ensure_revision_index_schema(conn: sqlite3.Connection) -> None:
         source_name TEXT NOT NULL, url TEXT NOT NULL, published_at TEXT NOT NULL, metadata_json TEXT NOT NULL,
         UNIQUE(document_id, available_at, content_hash, chunk_index))""")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_rag_revision_chunks_available ON rag_revision_chunks(available_at)")
-    try:
-        conn.execute("""CREATE VIRTUAL TABLE IF NOT EXISTS rag_revision_fts USING fts5(chunk_text, title, symbol,
-            content='rag_revision_chunks', content_rowid='rev_chunk_id')""")
-        _REVISION_FTS = True
-    except sqlite3.OperationalError:
-        _REVISION_FTS = False
+    conn.execute("""CREATE VIRTUAL TABLE IF NOT EXISTS rag_revision_fts USING fts5(chunk_text, title, symbol,
+        content='rag_revision_chunks', content_rowid='rev_chunk_id')""")
 
 
 def _sync_revision_index(conn: sqlite3.Connection, document_id: str | None = None) -> int:
@@ -343,7 +334,7 @@ def _sync_revision_index(conn: sqlite3.Connection, document_id: str | None = Non
                    chunk_text, title, symbol, source_type, source_name, url, published_at, metadata_json)
                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (doc, digest, available, index, text, title, symbol, stype, sname, url, published, meta))
-            if cursor.rowcount and _REVISION_FTS:
+            if cursor.rowcount:
                 conn.execute("INSERT INTO rag_revision_fts(rowid, chunk_text, title, symbol) VALUES (?,?,?,?)",
                              (cursor.lastrowid, text, title, symbol))
         touched.add(doc)
@@ -361,7 +352,6 @@ def _sync_revision_index(conn: sqlite3.Connection, document_id: str | None = Non
 def _ensure_db(timeout: float | None = None) -> bool:
     """Create or migrate the schema and index the revisions the point-in-time index lacks. Once per store per process
     (T-2493: every search used to run the schema statements again)."""
-    global _FTS_ENABLED
     path = _db_path()
     if path in _READY_PATHS and os.path.exists(path):
         return True
@@ -437,23 +427,21 @@ def _ensure_db(timeout: float | None = None) -> bool:
                 )
                 """
             )
-            try:
-                conn.execute(
-                    """
-                    CREATE VIRTUAL TABLE IF NOT EXISTS rag_chunks_fts USING fts5(
-                        chunk_text,
-                        title,
-                        symbol,
-                        source_type,
-                        source_name,
-                        url,
-                        published_at
-                    )
-                    """
+            # T-3269: FTS5 is required (the ai image's SQLite and the WSL runner's both have it); a SQLite without it
+            # fails here ("no such module: fts5") instead of silently ranking by date
+            conn.execute(
+                """
+                CREATE VIRTUAL TABLE IF NOT EXISTS rag_chunks_fts USING fts5(
+                    chunk_text,
+                    title,
+                    symbol,
+                    source_type,
+                    source_name,
+                    url,
+                    published_at
                 )
-                _FTS_ENABLED = True
-            except sqlite3.OperationalError:
-                _FTS_ENABLED = False
+                """
+            )
             # T-2143: one row per index refresh (the after-close chain's knowledge_refresh), read by the AI page
             conn.execute("""CREATE TABLE IF NOT EXISTS rag_index_runs (run_at TEXT PRIMARY KEY, status TEXT NOT NULL,
                 result_json TEXT NOT NULL)""")
@@ -502,7 +490,7 @@ def _empty_metrics(*, locked: bool) -> dict:
             "sourceTypes": [],
         },
         "retrieval": {
-            "ftsEnabled": _FTS_ENABLED,
+            "ftsEnabled": True,
             "chunkSize": _CHUNK_SIZE,
             "chunkOverlap": _CHUNK_OVERLAP,
             "cacheTtlSeconds": _CACHE_TTL_SECONDS,
@@ -586,7 +574,7 @@ def ingest_document(
             "SELECT chunk_id FROM rag_chunks WHERE document_id = ?",
             (document_id,),
         ).fetchall()
-        if old_chunks and _FTS_ENABLED:
+        if old_chunks:
             for (chunk_id,) in old_chunks:
                 conn.execute("DELETE FROM rag_chunks_fts WHERE rowid = ?", (int(chunk_id),))
         conn.execute("DELETE FROM rag_chunks WHERE document_id = ?", (document_id,))
@@ -643,23 +631,22 @@ def ingest_document(
                 ),
             )
             chunk_id = int(cursor.lastrowid)
-            if _FTS_ENABLED:
-                conn.execute(
-                    """
-                    INSERT INTO rag_chunks_fts(rowid, chunk_text, title, symbol, source_type, source_name, url, published_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                    """,
-                    (
-                        chunk_id,
-                        chunk_text,
-                        title,
-                        symbol,
-                        source_type,
-                        source_name,
-                        url,
-                        published_at,
-                    ),
-                )
+            conn.execute(
+                """
+                INSERT INTO rag_chunks_fts(rowid, chunk_text, title, symbol, source_type, source_name, url, published_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    chunk_id,
+                    chunk_text,
+                    title,
+                    symbol,
+                    source_type,
+                    source_name,
+                    url,
+                    published_at,
+                ),
+            )
 
         conn.execute("""INSERT OR IGNORE INTO rag_revisions
             SELECT document_id,content_hash,title,body,symbol,source_type,source_name,url,published_at,metadata_json,updated_at
@@ -780,7 +767,7 @@ def _historical_candidates(query_text: str, symbol: str, source_type: str, limit
     match = _fts_match_query(query_text)
     try:
         with _connect_db(timeout=_DB_READ_TIMEOUT_SECONDS) as conn:
-            if _FTS_ENABLED and _REVISION_FTS and match:
+            if match:
                 rows = conn.execute(f"""SELECT {columns}, bm25(rag_revision_fts) AS rank FROM rag_revision_fts
                     JOIN rag_revision_chunks r ON r.rev_chunk_id = rag_revision_fts.rowid
                     WHERE rag_revision_fts MATCH ? AND {' AND '.join(where)}
@@ -818,7 +805,7 @@ def _fetch_candidates(query: str, symbol: str | None, source_type: str | None, l
     where.append(type_sql)
     params.extend(type_params)
 
-    if _FTS_ENABLED and query_text:
+    if query_text:
         # T-194: rank by FTS5 bm25() (OR of meaningful words), not by updated_at.
         fts_query = _fts_match_query(query_text)
         if fts_query:
@@ -894,7 +881,7 @@ def search_knowledge(
         return cached
 
     metrics = get_metrics()
-    retrieval = {"version": RETRIEVAL_VERSION, "asOf": as_of_iso, "ftsEnabled": _FTS_ENABLED,
+    retrieval = {"version": RETRIEVAL_VERSION, "asOf": as_of_iso, "ftsEnabled": True,
                  "corpusDocuments": metrics["documents"]["count"], "corpusChunks": metrics["documents"]["chunks"]}
     query_vec = _vectorize(query)
     query_tokens = set(_tokenize(query))
@@ -933,7 +920,7 @@ def search_knowledge(
                 + source_boost
             )
         else:
-            # No FTS query (stopwords only) or FTS5 unavailable: the earlier blend.
+            # No FTS query (stopwords only): the earlier blend.
             score = (
                 vector_score * 0.38
                 + lexical_overlap * 0.28
@@ -1109,7 +1096,7 @@ def get_metrics() -> dict:
             ],
         },
         "retrieval": {
-            "ftsEnabled": _FTS_ENABLED,
+            "ftsEnabled": True,
             "chunkSize": _CHUNK_SIZE,
             "chunkOverlap": _CHUNK_OVERLAP,
             "cacheTtlSeconds": _CACHE_TTL_SECONDS,
@@ -1154,13 +1141,12 @@ def refresh_index(now: datetime | None = None) -> dict:
         return {"status": "LOCKED", "at": at.isoformat(), "reason": "the knowledge store is locked"}
     with _DB_LOCK, _connect_db(timeout=30.0) as conn:
         added = removed = 0
-        if _FTS_ENABLED:
-            added = conn.execute("""INSERT INTO rag_chunks_fts(rowid, chunk_text, title, symbol, source_type, source_name,
-                url, published_at) SELECT c.chunk_id, c.chunk_text, d.title, c.symbol, c.source_type, c.source_name,
-                c.url, c.published_at FROM rag_chunks c JOIN rag_documents d ON d.document_id = c.document_id
-                WHERE c.chunk_id NOT IN (SELECT rowid FROM rag_chunks_fts)""").rowcount
-            removed = conn.execute("DELETE FROM rag_chunks_fts WHERE rowid NOT IN (SELECT chunk_id FROM rag_chunks)").rowcount
-            conn.execute("INSERT INTO rag_chunks_fts(rag_chunks_fts) VALUES('optimize')")
+        added = conn.execute("""INSERT INTO rag_chunks_fts(rowid, chunk_text, title, symbol, source_type, source_name,
+            url, published_at) SELECT c.chunk_id, c.chunk_text, d.title, c.symbol, c.source_type, c.source_name,
+            c.url, c.published_at FROM rag_chunks c JOIN rag_documents d ON d.document_id = c.document_id
+            WHERE c.chunk_id NOT IN (SELECT rowid FROM rag_chunks_fts)""").rowcount
+        removed = conn.execute("DELETE FROM rag_chunks_fts WHERE rowid NOT IN (SELECT chunk_id FROM rag_chunks)").rowcount
+        conn.execute("INSERT INTO rag_chunks_fts(rag_chunks_fts) VALUES('optimize')")
         revisions = _sync_revision_index(conn)   # T-2493: any revision the point-in-time index lacks (repair)
         expired = conn.execute("DELETE FROM rag_query_cache WHERE expires_at < ?", (at.isoformat(),)).rowcount
         docs = conn.execute("SELECT COUNT(1) FROM rag_documents").fetchone()[0]
@@ -1168,7 +1154,7 @@ def refresh_index(now: datetime | None = None) -> dict:
         result = {"status": "OK", "documents": int(docs), "chunks": int(chunks), "fts_added": int(max(0, added)),
                   "fts_removed": int(max(0, removed)), "cache_expired": int(max(0, expired)),
                   "revisions_indexed": int(revisions),
-                  "newest_document_at": _newest_published(conn, at.isoformat()), "fts_enabled": _FTS_ENABLED,
+                  "newest_document_at": _newest_published(conn, at.isoformat()), "fts_enabled": True,
                   "engine": INDEX_ENGINE, "device": "cpu",
                   "seconds": round((datetime.now(UTC) - started).total_seconds(), 2)}
         conn.execute("INSERT OR REPLACE INTO rag_index_runs VALUES (?, ?, ?)",
@@ -1196,7 +1182,7 @@ def index_state(now: datetime | None = None) -> dict:
         newest = _newest_published(conn, at.isoformat())
         last = conn.execute("SELECT run_at, status, result_json FROM rag_index_runs ORDER BY run_at DESC LIMIT 1").fetchone()
     refresh = json.loads(last[2]) if last else {}
-    return {"engine": INDEX_ENGINE, "device": "cpu", "fts_enabled": _FTS_ENABLED, "newest_document_at": newest,
+    return {"engine": INDEX_ENGINE, "device": "cpu", "fts_enabled": True, "newest_document_at": newest,
             "last_refresh_at": last[0] if last else None, "last_refresh_status": last[1] if last else "NO_RUNS",
             "last_refresh_seconds": refresh.get("seconds"),
             "last_refresh_fixed": (refresh.get("fts_added", 0) + refresh.get("fts_removed", 0)) if last else None}
@@ -1212,8 +1198,7 @@ def purge_source_type(source_type: str) -> dict:
         return {"sourceType": source_type, "documents": 0, "locked": not source_type}
     with _DB_LOCK, _connect_db() as conn:
         ids = [row[0] for row in conn.execute("SELECT chunk_id FROM rag_chunks WHERE source_type = ?", (source_type,))]
-        if _FTS_ENABLED:
-            conn.executemany("DELETE FROM rag_chunks_fts WHERE rowid = ?", [(int(i),) for i in ids])
+        conn.executemany("DELETE FROM rag_chunks_fts WHERE rowid = ?", [(int(i),) for i in ids])
         conn.execute("DELETE FROM rag_chunks WHERE source_type = ?", (source_type,))
         deleted = conn.execute("DELETE FROM rag_documents WHERE source_type = ?", (source_type,)).rowcount
         _bump(conn, "base", "all")   # T-2493: every live search may have read these documents
@@ -1266,11 +1251,10 @@ def import_from_sqlite(source_path: str, *, merge: bool = False) -> dict:
         conn.execute("DROP TABLE import_ids")
         conn.commit()
         conn.execute("DETACH DATABASE src")
-        if _FTS_ENABLED:
-            conn.execute("DELETE FROM rag_chunks_fts")
-            conn.execute("""INSERT INTO rag_chunks_fts(rowid, chunk_text, title, symbol, source_type, source_name, url, published_at)
-                SELECT c.chunk_id, c.chunk_text, d.title, c.symbol, c.source_type, c.source_name, c.url, c.published_at
-                FROM rag_chunks c JOIN rag_documents d ON d.document_id = c.document_id""")
+        conn.execute("DELETE FROM rag_chunks_fts")
+        conn.execute("""INSERT INTO rag_chunks_fts(rowid, chunk_text, title, symbol, source_type, source_name, url, published_at)
+            SELECT c.chunk_id, c.chunk_text, d.title, c.symbol, c.source_type, c.source_name, c.url, c.published_at
+            FROM rag_chunks c JOIN rag_documents d ON d.document_id = c.document_id""")
         _sync_revision_index(conn)   # T-2493: imported revisions join the point-in-time index
         _bump(conn, "base", "all")   # imported revisions can be available in the past: every cached answer is old
         conn.commit()

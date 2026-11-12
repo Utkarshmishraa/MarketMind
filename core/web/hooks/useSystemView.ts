@@ -8,13 +8,13 @@ import {getJson} from '@/lib/get-json';
 import {partOf} from '@/lib/system-view-part';
 import {POLL_DEFAULTS} from './query-core';
 
-export type SystemViewName = 'health' | 'jobs' | 'storage' | 'kite' | 'settings';
+export type SystemViewName = 'health' | 'jobs' | 'storage' | 'kite' | 'settings' | 'strategies';
 export interface ViewPart {status: 'AVAILABLE' | 'UNAVAILABLE' | 'NOT_BUILT'; reason: string | null; built_at: string | null;
   age_s: number | null; body: any}
 export interface SystemView {schema: string; view: SystemViewName; served_at: string; parts: Record<string, ViewPart>}
 
 /** How often each tab reads its answer again (the server's parts change on their own clock). */
-export const VIEW_POLL_MS: Record<SystemViewName, number> = {health: 15_000, jobs: 30_000, storage: 60_000, kite: 15_000, settings: 60_000};
+export const VIEW_POLL_MS: Record<SystemViewName, number> = {health: 15_000, jobs: 30_000, storage: 60_000, kite: 15_000, settings: 60_000, strategies: 30_000};
 export const systemViewKey = (view: SystemViewName) => ['orchestrator', `/api/ideas/view/system/${view}`] as const;
 export const systemViewPath = (view: SystemViewName, rebuild: string[] = []) =>
   `/api/ideas/view/system/${view}${rebuild.length ? `?${rebuild.map(r => `rebuild=${encodeURIComponent(r)}`).join('&')}` : ''}`;

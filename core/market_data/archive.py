@@ -47,7 +47,7 @@ import shutil
 import sys
 from datetime import date, datetime, timedelta
 from pathlib import Path
-from shared.data_dirs import BACKTEST_DATA_DIR, MARKET_DATA_CACHE_DIR   # T-2508: the data keeps its folder
+from shared.data_dirs import MARKET_DATA_CACHE_DIR, minute_history_dir   # T-2508: the data keeps its folder
 from file_integrity import sha256_file
 
 import shared.session
@@ -80,11 +80,6 @@ def data_dir() -> Path:
 def archive_dir() -> Path:
     value = os.getenv("MIA_ARCHIVE_DIR", "").strip()
     return Path(value) if value else data_dir() / "archive"
-
-
-def minute_history_dir() -> Path:
-    value = os.getenv("MIA_MINUTE_HISTORY_DIR", "").strip()
-    return Path(value) if value else BACKTEST_DATA_DIR / "minute_history"
 
 
 def archive_until() -> date:

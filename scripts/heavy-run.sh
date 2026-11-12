@@ -6,7 +6,13 @@
 #
 # Library (source it):
 #   heavy_run_acquire <slots> <label>   wait (printing why) for <slots> of the HEAVY_RUN_SLOTS machine-wide slots and
-#                                       for no memory hold; the slots are held until the calling script exits. Never fails.
+#                                       for no memory hold; the slots are held until the calling script exits. Never fails,
+#                                       except for the shared heavy-work lock below: it returns 75 with one REFUSED line
+#                                       after HEAVY_WORK_WAIT_MINUTES (MM_HEAVY_NO_WAIT=1: at once), and the caller stops
+#   heavy_work_why                      owner, 11 Nov 2026 ("make the heavy processes lighter ... so they do not break our
+#                                       system at run time"): the shared heavy-work lock. 0 and one reason while the jobs
+#                                       container runs a backtest (the host watchdog's HEAVY_WORK_FILE, fresh within
+#                                       HOLD_MAX_MIN) or the WSL VM has less than VM_FREE_HOLD_MB free; else 1
 #   heavy_run_held                      0 while the guard is on and a memory hold is active (never waits): a periodic
 #                                       run that must not queue (the perf probe) skips instead
 #   heavy_pw_workers [default]          Playwright workers sized from free memory: one per PW_GB_PER_WORKER GB of
@@ -17,6 +23,16 @@
 #   heavy_freeze_jobs                   processes of a gate inside the change freeze: CPUs / 4, at least 2 (T-2384)
 #   heavy_gate_memory                   "<MemoryHigh MB> <MemoryMax MB>" of the gate's systemd scope, sized from the WSL
 #                                       memory limit (MemTotal): GATE_MEMORY_HIGH / _MAX, at most 3.5 / 4.5 GB below 10 GB
+#   heavy_playwright_off                owner, 11 Nov 2026: 0 and ONE line on stdout while today (IST) is on or before
+#                                       deploy/ops.conf PLAYWRIGHT_OFF_UNTIL: every Playwright run is off (the gate's
+#                                       browser set and its next build, the full suite's client e2e, the targeted runner,
+#                                       the on-demand smoke); 1 otherwise (empty or malformed date: Playwright runs)
+#   heavy_release_fast                  owner, 12 Nov 2026 ("can these times also be optimised until 2 Dec?"): 0 and ONE
+#                                       line while today (IST) is on or before deploy/ops.conf RELEASE_FAST_UNTIL: a
+#                                       release reuses work already done on the same content (a guard pass of the same
+#                                       tree, also from `mm guards`); 1 otherwise (empty or malformed date: no reuse)
+#   heavy_guards_key <tree> <record>    the guard stamp key of the gates: the tree alone while RELEASE_FAST_UNTIL holds,
+#                                       else the tree and the branch record's digest (T-2312)
 #   heavy_tmp_space <dir> <who>         T-2628: 0 when the temp dir has HEAVY_TMP_MIN_FREE_MB free, else one plain line
 #                                       (dir, free MB, the floor) and 1; heavy_tmp_report <dir>: its entries, size, age
 # CLI (the host watchdog runs it through scripts/wsl-run.sh, which drops the page cache after the run):
@@ -39,6 +55,42 @@ heavy__conf() {   # key default -> the ops.conf value (quotes stripped) or the d
   echo "${v:-$2}"
 }
 heavy_run_enabled() { [ "${MM_DEV_MEMORY_GUARD:-$(heavy__conf DEV_MEMORY_GUARD 1)}" = 1 ]; }
+heavy__until() {   # KEY -> 0 while today (IST) is on or before that deploy/ops.conf date (inclusive); 1 otherwise
+  # The date is the whole switch: the day after it every caller is back to normal with no code change. MM_NOW fixes the
+  # clock only under tests (MM_TEST_CLOCK=1), as scripts/market_hours_guard.py. The IST day is UTC + 5:30 (India keeps
+  # no daylight saving), so no time-zone database is needed. Empty or malformed date = off.
+  local until today now
+  until="$(heavy__conf "$1" "")"
+  [[ "$until" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || return 1
+  if [ "${MM_TEST_CLOCK:-}" = 1 ] && [ -n "${MM_NOW:-}" ]; then now="$(date -d "$MM_NOW" +%s)" || return 1
+  else now="$(date +%s)"; fi
+  today="$(date -u -d "@$(( now + 19800 ))" +%F)" || return 1
+  [[ "$today" > "$until" ]] && return 1
+  return 0
+}
+heavy_playwright_off() {   # -> 0 + the one line while PLAYWRIGHT_OFF_UNTIL (an IST date, inclusive) has not passed
+  # Owner, 11 Nov 2026 ("identify the areas which are slowing our development ... Playwright tests ... switch them off
+  # for 3 weeks").
+  heavy__until PLAYWRIGHT_OFF_UNTIL || return 1
+  echo "[OFF] Playwright browser set: off until $(heavy__conf PLAYWRIGHT_OFF_UNTIL "") inclusive by the owner's decision ($(heavy__conf PLAYWRIGHT_OFF_WHY "the owner's decision")); the specs stay and run again from the next day (deploy/ops.conf PLAYWRIGHT_OFF_UNTIL)"
+  return 0
+}
+heavy_release_fast() {   # -> 0 + the one line while RELEASE_FAST_UNTIL (an IST date, inclusive) has not passed
+  # Owner, 12 Nov 2026 ("one gate, deploy the app, then deploy the collector ... can these times also be optimised until
+  # 2 Dec?"). Only reuse of a result of the SAME content (never a skipped check of new content); the safety, integrity
+  # and collector tests always run.
+  heavy__until RELEASE_FAST_UNTIL || return 1
+  echo "[FAST] release reuse on until $(heavy__conf RELEASE_FAST_UNTIL "") inclusive ($(heavy__conf RELEASE_FAST_WHY "the owner's decision")): a guard pass of the same tree is not run again (deploy/ops.conf RELEASE_FAST_UNTIL)"
+  return 0
+}
+
+heavy_guards_key() {   # <tree id> <branch record file> -> the guard stamp key (scripts/guards.sh GUARDS_TREE_KEY)
+  # T-2312: the tree and a digest of the branch record. The record names the commit, so a merge commit or the main merge
+  # of a gated tree never matched. While RELEASE_FAST_UNTIL holds (owner, 12 Nov 2026) the key is the tree alone:
+  # guards.sh checks the record itself on every run before it reads a stamp.
+  if heavy__until RELEASE_FAST_UNTIL; then echo "$1"; return 0; fi
+  echo "$1-$( { [ -s "${2:-}" ] && sha256sum "$2" || echo none; } | cut -c1-16)"
+}
 
 heavy__hold_active() {   # 0 while a hold file exists and was refreshed within HOLD_MAX_MIN
   local f="$HEAVY_DIR/hold" max
@@ -89,11 +141,46 @@ heavy__say() {   # print a waiting line at most once a minute
   if [ $((now - ${HEAVY__SAID:-0})) -ge 60 ]; then echo "[heavy-run] $HEAVY__LABEL waits: $1" >&2; HEAVY__SAID=$now; fi
 }
 
+heavy_work_why() {   # -> 0 + one reason while a test run must not start (see the header), else 1
+  local f at now max why floor free bt_floor
+  f="${MM_HEAVY_WORK_FILE:-$(heavy__conf HEAVY_WORK_FILE "")}"
+  if [ -n "$f" ] && [ -f "$f" ] && grep -q '"backtest": *true' "$f" 2>/dev/null; then
+    at="$(sed -n 's/.*"at_epoch": *\([0-9][0-9]*\).*/\1/p' "$f" | head -1)"; now="$(date +%s)"
+    max=$(( 60 * $(heavy__conf HOLD_MAX_MIN 15) ))
+    if [ -n "$at" ] && [ $(( now - at )) -le "$max" ]; then
+      # owner 12 Nov: a backtest alone no longer holds test runs; it holds them only while the VM is also short of
+      # memory (below VM_FREE_HOLD_WITH_BACKTEST_MB): the jobs container is capped (4608m, 2 workers) so both fit
+      bt_floor="$(heavy__conf VM_FREE_HOLD_WITH_BACKTEST_MB 0)"; free="$(heavy__avail_mb)"
+      if [ "${bt_floor:-0}" -gt 0 ] 2>/dev/null && [ -n "$free" ] && [ "$free" -lt "$bt_floor" ]; then
+        why="$(sed -n 's/.*"why": *"\([^"]*\)".*/\1/p' "$f" | head -1)"
+        echo "a backtest is running (${why:-backtest}) and the WSL VM has ${free} MB free, below VM_FREE_HOLD_WITH_BACKTEST_MB ${bt_floor} MB; test runs wait"; return 0
+      fi
+    fi
+  fi
+  floor="$(heavy__conf VM_FREE_HOLD_MB 0)"; free="$(heavy__avail_mb)"
+  if [ "${floor:-0}" -gt 0 ] 2>/dev/null && [ -n "$free" ] && [ "$free" -lt "$floor" ]; then
+    echo "the WSL VM has ${free} MB free, below VM_FREE_HOLD_MB ${floor} MB (deploy/ops.conf)"; return 0
+  fi
+  return 1
+}
+
 heavy_run_acquire() {
-  local want="${1:-1}" max i
+  local want="${1:-1}" max i why limit t0
   HEAVY__LABEL="${2:-heavy run}"; HEAVY__SAID=0
   heavy_run_enabled || return 0
   [ -n "${MM_HEAVY_SLOT_HELD:-}" ] && return 0
+  # owner, 11 Nov 2026: the shared heavy-work lock: no test run beside a backtest or on a VM short of memory; it waits up
+  # to HEAVY_WORK_WAIT_MINUTES (MM_HEAVY_NO_WAIT=1: not at all), then refuses with one line (75), so nothing waits all night
+  limit=$(( 60 * $(heavy__conf HEAVY_WORK_WAIT_MINUTES 30) )); [ "${MM_HEAVY_NO_WAIT:-0}" = 1 ] && limit=0
+  t0="$(date +%s)"
+  while why="$(heavy_work_why)"; do
+    if [ $(( $(date +%s) - t0 )) -ge "$limit" ]; then
+      echo "[heavy-run] REFUSED $HEAVY__LABEL: $why (waited $(( ($(date +%s) - t0) / 60 )) min, HEAVY_WORK_WAIT_MINUTES)" >&2
+      return 75
+    fi
+    heavy__say "$why"
+    sleep "$HEAVY_POLL_S"
+  done
   max="$(heavy__conf HEAVY_RUN_SLOTS 2)"
   [ "$want" -gt "$max" ] && want="$max"
   mkdir -p "$HEAVY_DIR" 2>/dev/null || { echo "[heavy-run] no lock folder $HEAVY_DIR: running without the limit" >&2; return 0; }

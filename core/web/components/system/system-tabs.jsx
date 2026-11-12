@@ -6,6 +6,7 @@ export const SYSTEM_VIEWS = Object.freeze([
   ['storage', 'Storage', 'What each store holds, backups, copies and disk left'],
   ['kite', 'Kite and accounts', 'Kite login, API use, broker accounts'],
   ['settings', 'Settings', 'Every setting and the owner’s live switches'],
+  ['strategies', 'Strategies', 'The options lane’s scenarios, their decisions today, data health and research results'],
 ]);
 
 /** Old view ids and their new tab (old bookmarks and links land on the new tab). */

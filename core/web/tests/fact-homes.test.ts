@@ -395,6 +395,11 @@ export const RETIRED_COPIES: Array<[string, string, string]> = [
   ['components/personal/PersonalTrades.jsx', 'NEEDS_YOU', 'T-2592: lib/alert-view.js needsYouTier'],
   ['lib/desk-logic/desk-view.js', 'newSinceText', 'T-2592: lib/alert-view.js newSince'],
   ['components/alerts-global/monitor-paths.js', 'DASHBOARD_MONITOR_PATH', 'T-2592: one /monitor read per tab (view=dashboard deleted)'],
+  // T-3275: no page claims the /monitor view=desk since the Desk and Charts rebuilds (T-3266 / T-3272)
+  ['components/alerts-global/monitor-paths.js', 'DESK_MONITOR_PATH', 'T-3275: view=desk has no page reader'],
+  ['components/alerts-global/monitor-paths.js', 'claimDeskMonitor', 'T-3275: view=desk has no page reader'],
+  ['hooks/query-core.ts', 'claimDeskView', 'T-3275: view=desk has no page reader'],
+  ['hooks/query-core.ts', 'useDeskView', 'T-3275: view=desk has no page reader'],
 ];
 
 // T-2592: the needs-you rule (a critical or action tier, not acknowledged) is lib/alert-view.js needsYou / needsYouTier;

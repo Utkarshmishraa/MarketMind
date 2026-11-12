@@ -1,0 +1,121 @@
+// Owner 11 Nov 2026 ("Trades used to show more information"): the old Trades page's list tools and figures, over the
+// trades service's one view (core/trades/view_parts.py, view_file.py, view_lines.py serve every figure): the two red
+// chips Rule broken / No stop with their counts, ?sort=risk (open positions by the money at their stop), the KPI tiles
+// Won / lost, Given back and Rules broken, Room today (the header's shared risk-day read, lib/room-today.js) and the
+// after-exit card's words. Pure: no DOM, fetch or clock of its own. Advisory only: nothing here blocks or orders.
+import {kpiMoney, sentenceMoney} from '@/lib/ui-core/money.js';
+import {roomToday} from '@/lib/room-today';
+import {price as fmt} from './trades-words';
+
+const isNum = v => typeof v === 'number' && Number.isFinite(v);
+
+/** The two red chips of the list: closed trades with a broken rule, positions and trades with no stop. */
+export const RED_CHIPS = Object.freeze([['broken', 'Rule broken'], ['nostop', 'No stop']]);
+
+export const isBroken = (kind, row) => (kind === 'closed' ? (row.broken || []).length > 0 : (row.broken_count || 0) > 0);
+export const isNoStop = (kind, row) => (kind === 'closed' ? Boolean(row.no_stop) : row.stop == null);
+
+/** {broken, nostop}: how many rows each chip would keep. */
+export function chipCounts(open, closed) {
+  const n = test => open.filter(r => test('open', r)).length + closed.filter(r => test('closed', r)).length;
+  return {broken: n(isBroken), nostop: n(isNoStop)};
+}
+
+/** The rows a pressed chip keeps ('all': every row). */
+export function filterRows(kind, rows, filter) {
+  if (filter === 'broken') return rows.filter(r => isBroken(kind, r));
+  if (filter === 'nostop') return rows.filter(r => isNoStop(kind, r));
+  return rows;
+}
+
+const RISK_RANK = {no_stop: 0, unknown: 1, at_risk: 2, keeps: 3};
+/** ?sort=risk (the header's open-risk link): no stop first, then not known, then the most money at the stop. */
+export function byRisk(rows) {
+  return [...rows].sort((a, b) => ((RISK_RANK[a.risk?.state] ?? 1) - (RISK_RANK[b.risk?.state] ?? 1))
+    || ((b.risk?.value ?? 0) - (a.risk?.value ?? 0)));
+}
+
+/** "Stop 92.00 · ₹4,200 to stop" / "No stop" with the tone of the money at the stop. */
+export function riskLine(row) {
+  const r = row.risk;
+  if (!r) return null;
+  return {text: r.text, tone: r.state === 'at_risk' ? 'crit' : r.state === 'keeps' ? 'up' : 'act', help: r.help || null};
+}
+
+const EXTRA_HELP = Object.freeze({
+  wonlost: 'Trades closed today that made money and that lost money, after charges, from your Kite fills.',
+  givenback: 'How much of today\'s best P&L (realised plus open) is gone now. Advisory: it never blocks a trade.',
+  broken: 'Open positions and trades closed today with one of your own rules broken (entry window, chase, size, stop). Advisory only.',
+  room: 'Today\'s loss against your own daily loss limit (System › Every setting). Amber near the limit, red past it; it only warns and never blocks a trade.',
+});
+
+/** The KPI tiles the old Today strip had beside the totals: Won / lost, Given back, Rules broken, Room today. The four
+ *  tiles are always drawn (loading until the view lands), so the strip never grows under the page as reads land (T-2604). */
+export function extraKpis({totals = null, notes = null, open = [], closed = [], riskDay = null, loading = false} = {}) {
+  const tile = (id, label, extra) => ({id, label, help: EXTRA_HELP[id], ...(loading ? {value: null, loading: true} : extra)});
+  const today = totals?.today || {};
+  const session = totals?.week?.to || null;   // the session of the figures (the service's calendar)
+  const known = isNum(today.won) || isNum(today.lost);
+  const notesOk = notes && notes.state === 'ok';
+  const broken = open.filter(r => isBroken('open', r)).length + closed.filter(r => isBroken('closed', r) && r.day === session).length;
+  const room = roomToday(riskDay);
+  return [
+    tile('wonlost', 'Won / lost', {value: known ? `${today.won ?? 0} / ${today.lost ?? 0}` : null,
+      reason: known ? undefined : 'Not known yet.'}),
+    tile('givenback', 'Given back', {value: notesOk && isNum(notes.given_back) ? kpiMoney(notes.given_back) : null,
+      change: notesOk && isNum(notes.best) ? `of today's best ${sentenceMoney(notes.best)}` : '',
+      reason: notesOk && isNum(notes.given_back) ? undefined : notesOk ? 'No best point recorded today yet.' : notes?.reason || 'Not read yet.'}),
+    tile('broken', 'Rules broken', {value: String(broken)}),
+    tile('room', 'Room today', {value: room.value, change: room.change, reason: room.reason || undefined, state: room.tone}),
+  ];
+}
+
+// ── Owner 12 Nov 2026 ("make sure the user wins money"): the ONE next action of each open position, picked from the
+// service's own words (the row's word, keep, chips and the trade file's time facts; core/trades/view_parts.py). Nothing
+// is judged here that the service has not judged: the order only says which served fact matters first. Advisory only. ──
+
+/** -> {key, word, text, tone, now}: `now` = it needs you now (stop hit, no stop, time exit due, all targets, expires today). */
+export function nextAction(row) {
+  const r = row || {};
+  const time = r.file?.time || {};
+  const keep = r.keep || null;
+  const chip = key => (r.chips || []).find(c => c && c.key === key) || null;
+  if (r.word === 'stop hit') return {key: 'exit-stop', word: 'Exit now', text: 'the stop is hit', tone: 'crit', now: true};
+  if (r.word === 'no stop') return {key: 'set-stop', word: 'Set a stop', text: 'no stop in force', tone: 'crit', now: true};
+  if (time.plan_exit_applies && isNum(time.minutes_to_plan_exit) && time.minutes_to_plan_exit <= 0) {
+    return {key: 'time-exit', word: 'Time exit due', text: r.plan_exit ? `your plan exit ${r.plan_exit} has passed` : 'your plan exit time has passed', tone: 'act', now: true};
+  }
+  if (r.word === 'targets hit') return {key: 'exit-targets', word: 'Exit', text: 'every target is hit: book the rest', tone: 'ok', now: true};
+  if (chip('expiry')?.text === 'Expires today') return {key: 'expiry', word: 'Exit today', text: 'it expires today', tone: 'act', now: true};
+  if (r.word === 'target hit' || keep?.word === 'book part') return {key: 'book', word: 'Book part at T1', text: 'the target is reached', tone: 'ok', now: true};
+  if (keep?.word === 'trail') return {key: 'trail', word: 'Trail stop', text: `to ${fmt(keep.stop)}`, tone: 'ok', now: true};
+  if (r.word === 'stale') return {key: 'check', word: 'Check the price', text: 'the price is stale', tone: 'act', now: false};
+  const plan = [isNum(r.stop) ? `stop ${fmt(r.stop)}` : '', isNum(r.target) ? `target ${fmt(r.target)}` : '', r.plan_exit ? `exit by ${r.plan_exit}` : '']
+    .filter(Boolean).join(' · ');
+  return {key: 'hold', word: 'Hold', text: plan || 'within your plan', tone: 'info', now: false};
+}
+
+const PLAN_WORDS = Object.freeze({
+  OK: ['Within your daily limit', 'ok'], NEAR: ['Near your daily limit: no new risk', 'act'],
+  OVER: ['Over your daily limit: stop for today', 'crit'], NO_LIMIT: ['No daily limit set', 'info'],
+});
+/** Today against your plan, one line: the served room state in words and how many open positions need you now.
+ *  Advisory (D-006): it never blocks a trade. -> {text, tone} or null before the view lands. */
+export function planLine({open = [], riskDay = null} = {}) {
+  const room = roomToday(riskDay);
+  const [limit, tone] = PLAN_WORDS[room.state] || ['Daily limit not known', 'act'];
+  const due = open.filter(r => nextAction(r).now).length;
+  const act = open.length ? (due ? `${due} of ${open.length} open need${due === 1 ? 's' : ''} action now` : `${open.length} open: hold`) : 'No open position';
+  return {text: `${limit} · ${act}`, tone: tone === 'ok' && due ? 'act' : tone};
+}
+
+/** The after-exit card's words while it shows (your re-entry record on the same underlying), else null. */
+export function afterExitWords(a, now) {
+  if (!a || !a.show_until || !(Date.parse(a.show_until) > now)) return null;
+  const title = `After your exit${a.underlying ? ` on ${a.underlying}` : ''}`;
+  if (!isNum(a.reentries) || !a.reentries) return {title, record: 'No re-entry within the window in your record.', note: 'Advisory only: nothing is blocked.'};
+  const net = isNum(a.net) ? `, net ${sentenceMoney(a.net, {sign: true})}` : '';
+  const span = [a.window_minutes ? `within ${a.window_minutes} min` : '', a.lookback_days ? `last ${a.lookback_days} days` : ''].filter(Boolean).join(', ');
+  return {title, record: `Re-entries${span ? ` (${span})` : ''}: ${a.won ?? 0} of ${a.reentries} won${net}`,
+    note: 'Your own record, not advice. Advisory only: nothing is blocked.'};
+}

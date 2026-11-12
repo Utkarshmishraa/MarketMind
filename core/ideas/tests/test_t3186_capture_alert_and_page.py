@@ -1,4 +1,4 @@
-"""T-3186: a real capture loss is ONE critical alert that never offers a restart, and the Data page stops calling a session held
+"""T-3186: a real capture loss is ONE alert (T-3190: its own CAPTURE_LOSS kind, urgency watch) that never offers a restart, and the Data page stops calling a session held
 because one symbol had a folder. Old behaviour: no producer read a capture check; ``live_row`` said Healthy for a day with one
 symbol. Simulated reports, a fixed clock, the real session calendar."""
 from __future__ import annotations
@@ -31,13 +31,13 @@ def _open(conn, now):
     return [a for a in service.read(conn, open_only=True, now=now) if a["producer"] == ops_facts.CAPTURE_CHECK]
 
 
-def test_a_loss_is_one_critical_alert_and_never_offers_a_restart(store):
+def test_a_loss_is_one_alert_and_never_offers_a_restart(store):
     with store.connect() as conn:
         assert ops_facts.report_capture_in(conn, LOSS, T0)["fired"] == 1
         assert ops_facts.report_capture_in(conn, LOSS, T0 + timedelta(seconds=30))["fired"] == 0
         (alert,) = _open(conn, T0 + timedelta(minutes=1))
-    assert alert["severity"] == "critical" and "2 minutes lost" in alert["title"]
-    assert alert["detail"]["restart_offer"] is False and alert["detail"]["restarted"] is False
+    assert alert["kind"] == "CAPTURE_LOSS" and alert["severity"] == "action" and "Fri 6 Nov" in alert["title"]
+    assert "2 minutes lost" in alert["detail"]["what"] and "restart_offer" not in alert["detail"]   # T-3190: no restart at all
 
 
 def test_a_complete_day_raises_nothing_and_a_newer_check_ends_the_old_alert(store):

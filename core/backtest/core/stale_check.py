@@ -16,6 +16,24 @@ T-1659 (owner 24 Oct: System said "backtest version mismatch (no further reason 
 97/219): the status names the inputs that changed since the stored run (gate_store.version_inputs, recorded per run),
 and a rebuild started here writes its progress to <data root>/backtest/rebuild_progress.json (symbols done of total),
 which the System page reads.
+
+Owner incident brief 10 Nov 2026 (P0 rebuild resource protection). On 10 Nov (a holiday) a deploy's rebuild ran 10
+workers in the 6 GB jobs container, filled it, thrashed through ~4 GB of swap (~1.2 TB of disk I/O) and stalled at 1 of
+224 symbols; its progress file still said RUNNING a day later. Now:
+- one rebuild at a time, owned: ``--rebuild`` holds <data root>/backtest/.rebuild.lock (flock, released by the OS when
+  the process ends, also when it is killed) for its whole run; a second one exits 0 naming the holder;
+- an interrupted rebuild is recovered: a RUNNING progress file whose rebuild lock nobody holds is rewritten
+  INTERRUPTED (the finished symbols stay in the run checkpoint, incremental.RunCheckpoint, and the next run resumes);
+- heartbeat: every ``RebuildWatch`` beat (30 s) the progress file gets the container's memory in use / limit and the
+  symbols-per-minute, and one ``backtest_rebuild_heartbeat`` event is logged;
+- memory pressure / stall: memory in use (cgroup, page cache not counted) above ``stop_ratio`` of the limit on two
+  beats in a row, or no symbol finished for ``stall_minutes``, stops the rebuild cleanly (its process group), the
+  progress says STOPPED and why, one ``backtest_rebuild_stopped`` event; the gate cache is written only by a finished
+  run (cli: cells and COMPLETE in one transaction), so a stopped run never leaves a cache marked valid.
+- owner, 11 Nov 2026 ("make the heavy processes lighter ... so they do not break our system at run time"; 23:30 the Docker
+  engine failed with about 1 GB free in the WSL VM): the rebuild also yields to the machine. The VM's free memory
+  (MemAvailable of /proc/meminfo: a container on WSL sees the VM's, which Docker and every test run share) below
+  backtest.yaml ``parallel.vm_free_min_mb`` (UNCALIBRATED) on two beats in a row stops it cleanly; the next run resumes.
 """
 from __future__ import annotations
 
@@ -122,6 +140,7 @@ class ProgressWriter(io.TextIOBase):
         self.data = {"state": "RUNNING", "version": version, "built_for": built_for,
                      "started_at": clock().isoformat(), "updated_at": None, "fo": None, "equity": None}
         self.claimed, self._buffer = False, ""
+        self.advanced_at, self.units = clock(), 0   # the last symbol finished, and how many this run
 
     def write(self, text: str) -> int:
         self.stream.write(text)
@@ -133,8 +152,15 @@ class ProgressWriter(io.TextIOBase):
                 key = "equity" if match.group("equity") else "fo"
                 self.data[key] = {"done": int(match.group("done")), "total": int(match.group("total"))}
                 self.claimed = True
+                self.advanced_at, self.units = self.clock(), self.units + 1
                 self._save()
         return len(text)
+
+    def heartbeat(self, fields: dict) -> None:
+        """One watch beat (memory, rate); written only once this run computes (it claimed the file)."""
+        self.data["heartbeat"] = {"at": self.clock().isoformat(), **fields}
+        if self.claimed:
+            self._save()
 
     def flush(self) -> None:
         self.stream.flush()
@@ -146,9 +172,13 @@ class ProgressWriter(io.TextIOBase):
     def encoding(self):
         return getattr(self.stream, "encoding", "utf-8")
 
-    def finish(self, state: str) -> None:
+    def finish(self, state: str, reason: str | None = None) -> None:
+        if self.data.get("state") == "STOPPED":   # a watch stop already said why; the run's end does not hide it
+            return
         if self.claimed:
             self.data["state"] = state
+            if reason:
+                self.data["reason"] = reason
             self._save()
 
     def _save(self) -> None:
@@ -159,22 +189,198 @@ class ProgressWriter(io.TextIOBase):
         tmp.replace(self.path)
 
 
-def rebuild_running(now: datetime | None = None, max_hours: float = 3.0) -> bool:
-    """A run of the gate cache started within ``max_hours`` and not finished (a deploy during a rebuild must not start
-    a second one; an older unfinished run is a crashed one and does not block)."""
-    from datetime import timezone
-    from backtest.core import data_root, gate_store, load_config
-    bt = load_config()
-    root = data_root(bt)
-    path = gate_store.store_path(root, bt) if root is not None else None
-    if path is None or not path.is_file():
+REBUILD_LOCK = "backtest/.rebuild.lock"
+
+
+def rebuild_lock(root, clock=lambda: datetime.now(timezone.utc)):
+    """Take the one rebuild lock of ``root`` (an exclusive, non-blocking flock held for the whole ``--rebuild``; the OS
+    releases it when the process ends, crash or kill included). Returns the open handle, or None when another rebuild
+    holds it. The body names the owner (pid, since) for the holder line; a filesystem without flock never blocks."""
+    import fcntl
+    path = Path(root) / REBUILD_LOCK
+    path.parent.mkdir(parents=True, exist_ok=True)
+    handle = open(path, "a+", encoding="utf-8")
+    try:
+        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        handle.close()
+        return None
+    except OSError as exc:
+        print(f"backtest rebuild lock unavailable ({type(exc).__name__}); running without it", flush=True)
+        return handle
+    handle.seek(0)
+    handle.truncate()
+    handle.write(json.dumps({"pid": os.getpid(), "since": clock().isoformat()}))
+    handle.flush()
+    return handle
+
+
+def rebuild_lock_holder(root) -> dict | None:
+    """The owner of the rebuild lock while a process holds it, else None (probed: taken and released at once)."""
+    handle = rebuild_lock(root)
+    if handle is not None:
+        handle.close()
+        return None
+    try:
+        body = json.loads((Path(root) / REBUILD_LOCK).read_text(encoding="utf-8") or "{}")
+    except (OSError, ValueError):
+        body = None
+    return body if isinstance(body, dict) else {"pid": None, "since": None}
+
+
+def rebuild_running(root=None) -> bool:
+    """A rebuild or another backtest run is computing now: the rebuild lock or the run lock is held by a live process
+    (both are flocks, so a crashed run never blocks). Before 11 Nov this read the gate store's unfinished run row, which
+    the cli writes only at its very end, so it never saw a running rebuild."""
+    from backtest.core import data_root, load_config, run_wait
+    root = data_root(load_config()) if root is None else root
+    if root is None:
         return False
-    run = gate_store.GateStore(path, read_only=True).latest_run(None) or {}
-    if run.get("finished_at") or not run.get("started_at"):
-        return False
-    started = datetime.fromisoformat(str(run["started_at"]).replace("Z", "+00:00"))
-    age = ((now or datetime.now(timezone.utc)) - started).total_seconds() / 3600
-    return age < max_hours
+    return rebuild_lock_holder(root) is not None or not run_wait.lock_free(root)
+
+
+def recover_interrupted(root, clock=lambda: datetime.now(timezone.utc)) -> dict | None:
+    """A progress file left RUNNING by a rebuild that ended without finishing (killed, OOM, the container stopped:
+    10 Nov 09:29 UTC, still RUNNING on 11 Nov) is rewritten INTERRUPTED, once its rebuild lock is free. Returns the
+    old progress when it did so. The finished symbols stay in the run checkpoint; the next run resumes from them."""
+    path = progress_path(root)
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(data, dict) or data.get("state") != "RUNNING" or rebuild_lock_holder(root) is not None:
+        return None
+    fixed = {**data, "state": "INTERRUPTED", "interrupted_found_at": clock().isoformat(),
+             "reason": "the rebuild ended without finishing (killed or stopped); the next run resumes its finished symbols"}
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(fixed, indent=1), encoding="utf-8")
+    tmp.replace(path)
+    return data
+
+
+def cgroup_memory_mb(cgroup_root: Path = Path("/sys/fs/cgroup")) -> tuple[float, float] | None:
+    """(MB in use without the reclaimable page cache, MB limit) of this container's cgroup (v2, else v1), or None when
+    no limit is set or it cannot be read. In use = usage - inactive_file, the figure `docker stats` shows."""
+    root = Path(cgroup_root)
+    for usage_f, limit_f, stat_f, key in (("memory.current", "memory.max", "memory.stat", "inactive_file"),
+                                         ("memory/memory.usage_in_bytes", "memory/memory.limit_in_bytes",
+                                          "memory/memory.stat", "total_inactive_file")):
+        try:
+            limit_raw = (root / limit_f).read_text(encoding="utf-8").strip()
+            usage = int((root / usage_f).read_text(encoding="utf-8").strip())
+        except (OSError, ValueError):
+            continue
+        if limit_raw == "max" or not limit_raw.isdigit() or int(limit_raw) >= 1 << 60:
+            return None
+        inactive = 0
+        try:
+            for line in (root / stat_f).read_text(encoding="utf-8").splitlines():
+                name, _, value = line.partition(" ")
+                if name == key:
+                    inactive = int(value)
+        except (OSError, ValueError):
+            pass
+        return max(0, usage - inactive) / 1048576, int(limit_raw) / 1048576
+    return None
+
+
+def vm_available_mb(meminfo: Path = Path("/proc/meminfo")) -> float | None:
+    """MB free (MemAvailable) of the machine this process runs on; inside a Docker container on WSL that is the whole VM.
+    None when it cannot be read."""
+    try:
+        for line in Path(meminfo).read_text(encoding="utf-8").splitlines():
+            if line.startswith("MemAvailable:"):
+                return int(line.split()[1]) / 1024
+    except (OSError, ValueError, IndexError):
+        return None
+    return None
+
+
+def vm_free_floor_mb(config: dict | None = None) -> float | None:
+    """backtest.yaml parallel.vm_free_min_mb; None (no VM check) when missing or not a positive number."""
+    try:
+        value = float(((config if config is not None else read_config()).get("parallel") or {}).get("vm_free_min_mb"))
+    except (TypeError, ValueError, OSError):
+        return None
+    return value if value > 0 else None
+
+
+class RebuildWatch:
+    """The rebuild's heartbeat and its memory / stall guard (see the module doc). ``beat()`` is one check (tests call it
+    with a fixed clock); ``start()`` runs it every ``every_s`` on a daemon thread. Thresholds are OPERATIONS values,
+    UNCALIBRATED: the first rebuild after this change measures memory and symbols per minute in its heartbeat."""
+
+    def __init__(self, writer, stop, *, memory=cgroup_memory_mb, clock=lambda: datetime.now(timezone.utc),
+                 every_s: float = 30.0, stop_ratio: float = 0.92, stall_minutes: float = 30.0, log=None,
+                 vm_free=vm_available_mb, vm_free_min_mb: float | None = None):
+        self.writer, self.stop, self.memory, self.clock = writer, stop, memory, clock
+        self.every_s, self.stop_ratio, self.stall_minutes = every_s, stop_ratio, stall_minutes
+        self.vm_free, self.vm_free_min_mb = vm_free, vm_free_min_mb
+        self.log = log or _log_event
+        self.high, self.low, self.stopped, self._thread = 0, 0, None, None
+
+    def beat(self) -> str | None:
+        """One check. Returns the stop reason when it stopped the rebuild, else None."""
+        if self.stopped:
+            return self.stopped
+        now = self.clock()
+        mem = self.memory()
+        minutes = max((now - datetime.fromisoformat(self.writer.data["started_at"])).total_seconds() / 60, 1e-9)
+        fields = {"symbols_per_minute": round(self.writer.units / minutes, 2), "symbols_this_run": self.writer.units}
+        if mem is not None:
+            fields.update(memory_mb=round(mem[0]), memory_limit_mb=round(mem[1]))
+        free = self.vm_free() if self.vm_free_min_mb else None
+        if free is not None:
+            fields["vm_free_mb"] = round(free)
+        self.writer.heartbeat(fields)
+        self.log("backtest_rebuild_heartbeat", **fields)
+        if not self.writer.claimed:   # still waiting for the run lock (joining another run): nothing of ours to stop
+            return None
+        self.high = self.high + 1 if mem is not None and mem[0] >= self.stop_ratio * mem[1] else 0
+        self.low = self.low + 1 if free is not None and free < self.vm_free_min_mb else 0
+        why = None
+        if self.high >= 2:
+            why = (f"memory pressure: {mem[0]:.0f} of {mem[1]:.0f} MB in use (stop at {self.stop_ratio:.0%}) on two "
+                   "checks in a row")
+        elif self.low >= 2:
+            why = (f"the WSL VM is short of memory: {free:.0f} MB free (stop below {self.vm_free_min_mb:g} MB) on two "
+                   "checks in a row; the live services and the tests share it")
+        elif (now - self.writer.advanced_at).total_seconds() >= self.stall_minutes * 60:
+            why = f"stalled: no symbol finished for {self.stall_minutes:g} min"
+        if why:
+            self.stopped = why
+            self.log("backtest_rebuild_stopped", level="WARNING", reason=why, **fields)
+            print(f"rebuild stopped: {why}; the finished symbols stay in the run checkpoint and the next run resumes",
+                  flush=True)
+            self.writer.finish("STOPPED", why)
+            self.stop()
+        return why
+
+    def start(self) -> None:   # pragma: no cover - a timer thread; beat() carries the rules
+        import threading
+
+        def loop() -> None:
+            import time as clock
+            while not self.stopped:
+                clock.sleep(self.every_s)
+                try:
+                    self.beat()
+                except Exception:   # noqa: BLE001 - the guard never breaks the rebuild it watches
+                    pass
+        self._thread = threading.Thread(target=loop, name="rebuild-watch", daemon=True)
+        self._thread.start()
+
+
+def _log_event(event: str, **fields) -> None:
+    """Through shared.observability's logging (the jobs container configures it); a plain log record otherwise."""
+    import logging
+    level = logging.WARNING if fields.pop("level", None) == "WARNING" else logging.INFO
+    logging.getLogger("backtest.rebuild").log(level, event, extra={"log_event": event, "log_fields": fields})
+
+
+def _stop_own_group() -> None:   # pragma: no cover - ends this process and its workers
+    import signal
+    os.killpg(os.getpgrp(), signal.SIGTERM)
 
 
 def in_live_window(now: datetime | None = None) -> bool:
@@ -212,49 +418,87 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if not args.rebuild:
         return 3
-    if rebuild_running():
-        print("a backtest rebuild is already running: not starting a second one")
+    from backtest.core import data_root, load_config, run_wait
+    root = data_root(load_config())
+    if root is None:   # no replay data root: cli reports it (exit 2); nothing to own or recover
+        if in_live_window():
+            print("inside 08:15-15:45 IST on a trading day: not rebuilding now; the nightly backtest_run rebuilds it")
+            return 3
+        from backtest.core import cli
+        return run_wait.run(run_args, None, run_wait.budget_seconds(), main=cli.main)
+    # owner brief 10 Nov 2026: the one rebuild lock for this whole run (released by the OS however this process ends)
+    lock = rebuild_lock(root)
+    if lock is None:
+        holder = rebuild_lock_holder(root) or {}
+        print(f"a backtest rebuild is already running (process {holder.get('pid')}, since {holder.get('since')}): "
+              "not starting a second one")
         return 0
+    try:
+        return _rebuild(root, s, run_args)
+    finally:
+        lock.close()
+
+
+def _rebuild(root, s: dict, run_args: list[str], *, stop=_stop_own_group, watch_start: bool = True) -> int:
+    """The rebuild itself, under the rebuild lock."""
+    from backtest.core import incremental, run_wait
+    old = recover_interrupted(root)
+    if old is not None:
+        print(f"an earlier rebuild ended without finishing (started {old.get('started_at')}, last progress "
+              f"{old.get('updated_at')}): marked INTERRUPTED; its finished symbols are resumed", flush=True)
+        _log_event("backtest_rebuild_interrupted_found", started_at=old.get("started_at"),
+                   updated_at=old.get("updated_at"), version=old.get("version"))
     if in_live_window():
         print("inside 08:15-15:45 IST on a trading day: not rebuilding now; the nightly backtest_run rebuilds it")
         return 3
-    from backtest.core import data_root, load_config, run_wait
-    root = data_root(load_config())
     # owner 10 Nov 2026 (9 Nov: two deploys each started a rebuild; the second, and the chain's own, failed on the lock):
     # a run already holding the run lock (another rebuild, or the chain's backtest_run) writes the same cache, so this
     # one does not start a second; it is not a failure
-    if root is not None and not run_wait.lock_free(root):
+    if not run_wait.lock_free(root):
         print("another backtest run holds the run lock: not starting a second one (it writes the same cache)")
         return 0
-    writer = ProgressWriter(sys.stdout, root, s["version"], s.get("built_for")) if root is not None else None
-    stop_at = seconds_until_live_window()
-    if stop_at is not None:   # owner 20 Oct (jobs load): a rebuild started before the open never runs into the session
-        import signal
-        import threading
+    writer = ProgressWriter(sys.stdout, root, s["version"], s.get("built_for"))
+    if stop is _stop_own_group:
         try:
             os.setpgrp()   # its own process group (this rebuild + the workers it starts), never the scheduler's
         except OSError:
-            pass
+            pass   # already a group leader (the jobs runner starts each job in its own session)
+    stop_at = seconds_until_live_window()
+    live_stop = None
+    if stop_at is not None:   # owner 20 Oct (jobs load): a rebuild started before the open never runs into the session
+        import threading
 
         def _stop() -> None:
             print("the live window opens: rebuild stopped; the nightly backtest_run finishes it", flush=True)
-            if writer is not None:
-                writer.finish("STOPPED")
-            os.killpg(os.getpgrp(), signal.SIGTERM)   # this rebuild and its worker processes only
-        threading.Timer(stop_at, _stop).start()
+            writer.finish("STOPPED", "the live window opens")
+            stop()   # this rebuild and its worker processes only
+        # T-3255: a daemon timer, cancelled when the rebuild ends. Before, the plain Timer kept a rebuild that finished
+        # at night alive until 08:15, then rewrote its FINISHED progress to STOPPED and signalled its own group.
+        live_stop = threading.Timer(stop_at, _stop)
+        live_stop.name, live_stop.daemon = "rebuild-live-window-stop", True
+        live_stop.start()
+    watch = RebuildWatch(writer, stop, vm_free_min_mb=vm_free_floor_mb())
+    if watch_start:
+        watch.start()
     from backtest.core import cli
     print("rebuilding the backtest gate cache for the new version (backtest.core.cli run --gate)")
     # live 29 Oct: when another run holds the run lock (the deploy's rebuild while this after-close job runs, or the
     # reverse), wait for it within the chain's budget and exit 0 when it left the cache CURRENT (run_wait.run)
     budget = run_wait.budget_seconds()
-    if writer is None:
-        return run_wait.run(run_args, None, budget, main=cli.main)
     original, sys.stdout = sys.stdout, writer
     code = 1
     try:
-        code = run_wait.run(run_args, None, budget, root=root, main=cli.main)
+        code = run_wait.run(run_args, None, budget, root=root, main=cli.main, rebuild_owned=True)
+    except incremental.RunStopped as stopped:   # T-3255: a SIGTERM / SIGHUP (a stop, the jobs timeout, docker stop)
+        why = f"stopped by signal {stopped.signum}"
+        writer.finish("STOPPED", why)   # a watch or live-window stop already said why: that reason stays
+        _log_event("backtest_rebuild_stopped", level="WARNING", reason=why)
+        raise
     finally:
+        if live_stop is not None:
+            live_stop.cancel()
         sys.stdout = original
+        watch.stopped = watch.stopped or "finished"   # ends the watch thread
         writer.finish("FINISHED" if code == 0 else "FAILED")
     return code
 

@@ -67,10 +67,12 @@ for (const size of [LAYOUT.viewports.phone, LAYOUT.viewports.laptop]) {
       if (await strip.count()) {
         await expectInside(strip, viewport(page), `${p.name}: the KPI strip starts and ends on screen`, 'x');
       }
-      // labels stay readable: no visible KPI label cut to nothing
+      // labels stay readable: no visible KPI label cut to nothing. A short label shown whole ("Feed", narrower than 40 px
+      // since the tile's "?" mark left it, owner 10 Nov 2026) is read in full; a cut label keeps over 40 px
       for (const label of await page.locator('.ui-kpi:not([data-kpi-hidden]) .ui-kpi-label').all()) {
         if (!(await label.isVisible())) continue;
-        expect((await label.boundingBox())!.width, `${p.name}: a KPI label has room to be read`).toBeGreaterThan(40);
+        const box = await label.evaluate(e => ({whole: e.scrollWidth <= e.clientWidth + 1, w: e.getBoundingClientRect().width, text: e.textContent}));
+        expect((box.whole && box.w > 0) || box.w > 40, `${p.name}: the KPI label "${box.text}" has room to be read (${box.w} px)`).toBe(true);
       }
     });
   }

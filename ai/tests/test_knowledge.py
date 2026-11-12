@@ -26,13 +26,13 @@ def add(monkeypatch, key, indexed, published, source_type="evaluation"):
                                source_name="SIMULATED test evidence")
 
 
-@pytest.mark.parametrize("fts", [True, False])
-def test_temporal_filter_excludes_future_publication_and_revision(corpus, fts):
+# T-3269: FTS5 is required; the date-ordered path is only the stopwords-only query ("the latest") now
+@pytest.mark.parametrize("query", ["volatility", "the latest"])
+def test_temporal_filter_excludes_future_publication_and_revision(corpus, query):
     add(corpus, "known", "2026-10-01T08:00:00+00:00", "2026-10-01T07:00:00+00:00")
     add(corpus, "future-news", "2026-10-01T08:00:00+00:00", "2026-10-02T07:00:00+00:00")
     add(corpus, "late-ingest", "2026-10-02T08:00:00+00:00", "2026-10-01T07:00:00+00:00")
-    corpus.setattr(rag, "_FTS_ENABLED", fts)
-    result = rag.search_knowledge("volatility", source_type="evaluation", as_of="2026-10-01T10:00:00+00:00")
+    result = rag.search_knowledge(query, source_type="evaluation", as_of="2026-10-01T10:00:00+00:00")
     assert [item["documentId"] for item in result["results"]] == ["evaluation:known"]
     assert result["results"][0]["citations"][0]["contentHash"]
 
@@ -175,7 +175,6 @@ def _bm25_corpus(monkeypatch):
 
 @pytest.mark.parametrize("as_of", [None, "2026-10-05T00:00:00Z"])
 def test_search_ranks_by_bm25_not_recency_live_and_point_in_time(corpus, as_of):
-    assert rag._FTS_ENABLED, "this SQLite has no FTS5 (the ai image's and the WSL runner's both have it)"
     _bm25_corpus(corpus)
     result = rag.search_knowledge("what is the lot size for options", source_type="evaluation", as_of=as_of)
     ids = [item["documentId"] for item in result["results"]]
@@ -195,7 +194,6 @@ def test_search_ranks_by_bm25_not_recency_live_and_point_in_time(corpus, as_of):
 @pytest.mark.parametrize("as_of", [None, "2026-10-05T00:00:00Z"])
 def test_rare_terms_beat_common_word_overlap(corpus, as_of):
     # Before T-194 every FTS hit got the same score and word overlap (incl. "how/is/the") decided.
-    assert rag._FTS_ENABLED, "this SQLite has no FTS5 (the ai image's and the WSL runner's both have it)"
     _doc(corpus, "relevant", "2026-10-01T08:00:00+00:00", "Expiry calendar",
          "Expiry calendar dates come from Kite instruments.", "2026-10-01T07:00:00Z")
     _doc(corpus, "noise", "2026-10-02T08:00:00+00:00", "Data notes",
@@ -207,7 +205,6 @@ def test_rare_terms_beat_common_word_overlap(corpus, as_of):
 
 
 def test_point_in_time_bm25_still_excludes_later_documents(corpus):
-    assert rag._FTS_ENABLED, "this SQLite has no FTS5 (the ai image's and the WSL runner's both have it)"
     _bm25_corpus(corpus)
     ids = [r["documentId"] for r in rag.search_knowledge(
         "lot size options", source_type="evaluation", as_of="2026-10-02T00:00:00Z")["results"]]
@@ -222,7 +219,6 @@ def test_fts_match_query_and_bm25_normalization():
 
 
 def test_url_or_date_only_hits_do_not_outrank_text_hits(corpus):
-    assert rag._FTS_ENABLED, "this SQLite has no FTS5 (the ai image's and the WSL runner's both have it)"
     corpus.setattr(rag, "_now_iso", lambda: "2026-10-01T08:00:00+00:00")
     rag.ingest_document(source_type="evaluation", source_key="text", title="Expiry calendar",
                         body="Weekly expiry dates come from Kite instruments.", source_name="SIMULATED")
@@ -248,3 +244,22 @@ def test_search_collapses_one_article_published_under_several_ids(corpus):
     result = rag.search_knowledge("crude oil", source_type="market_news", limit=5)
     urls = [item["url"] for item in result["results"]]
     assert sorted(urls) == ["https://example.test/crude-oil-outlook", "https://example.test/crude-stocks"]
+
+
+class _NoFts5(sqlite3.Connection):
+    """A SQLite build without the FTS5 module, as the old fallback assumed could exist."""
+
+    def execute(self, sql, *args):
+        if "fts5" in str(sql).lower():
+            raise sqlite3.OperationalError("no such module: fts5")
+        return super().execute(sql, *args)
+
+
+def test_a_sqlite_without_fts5_fails_loudly_never_ranks_by_date(monkeypatch, tmp_path):
+    # T-3269: the no-FTS5 fallback is gone; a store that cannot build its search index is an error, not a quiet
+    # date-ordered search that still says it ranked by relevance
+    monkeypatch.setenv("AIAD_KNOWLEDGE_DB", str(tmp_path / "no-fts.sqlite3"))
+    monkeypatch.setattr(rag, "connect_db", lambda path, timeout=3.0: sqlite3.connect(path, timeout=timeout, factory=_NoFts5))
+    with pytest.raises(sqlite3.OperationalError, match="fts5"):
+        rag.ensure_rag_schema()
+    assert not hasattr(rag, "_FTS_ENABLED") and not hasattr(rag, "_REVISION_FTS")

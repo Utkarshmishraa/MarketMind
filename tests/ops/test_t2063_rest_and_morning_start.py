@@ -186,7 +186,8 @@ class Host:
         if url.endswith("/batch-health"):
             return 200, {"backtest_results": {"message": "Backtest results are current (through Fri 16 Oct 2026)."},
                          "backtest_version": {"version_state": "CURRENT"},
-                         "chain": {"line": "After-close chain for Fri 16 Oct: 28 of 28 jobs succeeded."}}
+                         "chain": {"line": "After-close chain for Fri 16 Oct: 28 of 28 jobs succeeded.",
+                                   "ready_line": "Overnight: priority list unchanged (2 listed). Nothing waits for your approval."}}
         return None, None
 
     def start(self, argv):
@@ -258,6 +259,7 @@ def test_the_morning_start_brings_everything_up_and_waits_for_the_kite_login(mor
     assert text.index("every service is healthy") < text.index("NEXT: log in to Kite") < text.index("Kite connected")
     assert "http://127.0.0.1:4000/system#kite" in text and "contract facts: FRESH" in text
     assert "backtest results: Backtest results are current" in text and "last chain: After-close chain" in text
+    assert "Overnight: priority list unchanged (2 listed). Nothing waits for your approval." in host.lines   # T-3203
     # T-2123: each health poll reads both projects (the app and the collector's own), so the fake turns healthy a poll sooner
     assert host.clock == at(MON, 8, 0) + timedelta(seconds=15 * 3)                  # 1 health wait + 2 login waits
 
@@ -310,7 +312,7 @@ def test_a_missing_ollama_never_stops_the_morning_start(morning, monkeypatch):
 
 # ── T-2344: the collector rests right after its own after-close work, not after the whole chain ───────────────────
 
-COLLECTOR_JOBS = ("signal_outcomes", "live_reconcile", "kite_archive")
+COLLECTOR_JOBS = ("live_reconcile", "kite_archive")   # T-2989: signal_outcomes retired
 
 
 def _jobs_state(session: str, **status) -> dict:
@@ -333,7 +335,7 @@ def test_the_collector_jobs_are_the_ones_batches_yaml_flags_and_the_scheduler_pa
     sys.modules.pop("jobs.jobs", None)
     from jobs.jobs import parse_config
     assert tuple(j.name for j in parse_config(raw).jobs if j.collector) == COLLECTOR_JOBS
-    for job in raw["jobs"]:   # each reads the collector's data of the session: signals + bars, live bars, the tick tape
+    for job in raw["jobs"]:   # each reads the collector's data of the session: live bars, the tick tape
         if job["name"] in COLLECTOR_JOBS:
             assert "{session}" in " ".join(job["args"]), job["name"]
 
@@ -351,7 +353,7 @@ def test_the_end_of_day_mark_is_the_collectors_own_compaction_marker_on_the_shar
 
 
 @pytest.mark.parametrize("jobs_state,compacted,why", [
-    ({}, True, "signal_outcomes (not run)"),                                         # the chain has not reached them
+    ({}, True, "live_reconcile (not run)"),                                          # the chain has not reached them
     (_jobs_state("2026-10-16", kite_archive="RUNNING"), True, "kite_archive (running)"),
     (_jobs_state("2026-10-16", live_reconcile="FAILED"), True, "live_reconcile (failed)"),
     (_jobs_state("2026-10-15"), True, "not yet succeeded"),                           # yesterday's results only

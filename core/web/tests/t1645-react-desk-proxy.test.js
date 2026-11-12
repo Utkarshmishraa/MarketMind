@@ -6,6 +6,7 @@ import path from 'node:path';
 import {afterEach, beforeEach, describe, expect, it} from 'vitest';
 import {deskApi, deskUrl} from '@/lib/desk-shared';
 import {serviceWritePath} from '@/lib/service-write-routes';
+import {DESK_VIEW_PATH, deskRead} from '@/components/desk/desk-view-model';
 
 const DESK_DIR = path.resolve(__dirname, '../components/desk');
 
@@ -17,7 +18,12 @@ describe('T-1645 React Desk URL rule', () => {
     const hits = files.filter(f => f !== 'desk-view-model.js' && fs.readFileSync(path.join(DESK_DIR, f), 'utf8').includes('/api/ideas'));
     expect(hits).toEqual([]);
     const view = fs.readFileSync(path.join(DESK_DIR, 'DeskView.jsx'), 'utf8');
-    expect(view).toMatch(/\$\{orchestratorBaseUrl\(\)\}\$\{DESK_VIEW_PATH\}/);
+    // T-3293: the read's path comes from deskRead (the live view, a replayed run or a reviewed session), each the one
+    // DESK_VIEW_PATH with its key
+    expect(view).toMatch(/\$\{orchestratorBaseUrl\(\)\}\$\{r\.path\}/);
+    for (const mode of [{kind: 'live'}, {kind: 'replay', run: 'R1'}, {kind: 'review', day: 'today'}]) {
+      expect(deskRead(mode).path.startsWith(DESK_VIEW_PATH)).toBe(true);
+    }
   });
 
   describe('in the browser', () => {

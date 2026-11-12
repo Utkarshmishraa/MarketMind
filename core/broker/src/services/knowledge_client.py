@@ -168,11 +168,30 @@ def purge_source_type(source_type: str) -> dict:
         return {"sourceType": source_type, "documents": 0, "locked": True, "error": type(exc).__name__}
 
 
-def aiad_jobs() -> list[dict]:
-    """AIAD's scheduled jobs for MIA's Batch page; one UNAVAILABLE row when AIAD cannot be asked."""
+def _read_aiad_jobs(_key=None) -> list[dict]:
     body = _get("/v1/operations/jobs", {}, timeout=5.0)
     if body is None:
         return [{"id": "aiad-jobs", "name": "AI jobs (evidence intake, daily reference)", "owner": "MarketMind AI",
                  "status": "UNAVAILABLE", "history": [], "result": {},
                  "coverage": "The AI service is not configured or not reachable; its jobs cannot be shown."}]
     return list(body.get("jobs") or [])
+
+
+# T-3288 (in-app timing 9 Nov 19:06: /operations/batches 573 ms; 11 Nov 05:28: 883 ms): every Jobs read asked the AI
+# service for its job list while it waited (up to 5 s; slow while the AI service starts after the night rest or is
+# busy with its news run). The answer is kept JOBS_FRESH_SECONDS and, up to JOBS_STALE_SECONDS, served at once while ONE
+# background read replaces it (src/core/swr.py); each job row carries the AI service's own run times. Keyed on whether
+# the AI service is configured, so a configuration change is never served from before it.
+JOBS_FRESH_SECONDS = 30.0
+JOBS_STALE_SECONDS = 900.0
+_JOBS = None
+
+
+def aiad_jobs() -> list[dict]:
+    """AIAD's scheduled jobs for MIA's Batch page; one UNAVAILABLE row when AIAD cannot be asked."""
+    global _JOBS
+    if _JOBS is None:
+        from src.core.swr import SWRCache
+        _JOBS = SWRCache("aiad-jobs", _read_aiad_jobs, fresh_seconds=JOBS_FRESH_SECONDS,
+                         stale_seconds=JOBS_STALE_SECONDS, max_keys=2)
+    return [dict(job) for job in _JOBS.get(ai_gateway.configured()).value]
