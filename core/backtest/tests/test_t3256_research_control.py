@@ -1,9 +1,8 @@
 """T-3256: the no-signal CONTROL in the research rule library (backtest/tools/oscillator_rules.py control_*, the CONTROL_* rows of
 backtest/studies/research_rules.yaml, backtest/research_rules.py edge_over_control / tiers / night).
 
-Fixed fixtures and a fixed session, no data root. Fails on the old code: there was no control signal or detector, ``tiers`` took no controls and
-graded every line on its raw mean (a rule that only matched the drift of being long survivors was PROVEN), and latest.json carried no
-control mean or edge over control.
+Fixed fixtures and a fixed session, no data root. Fails on the old code: there was no control signal or detector, ``tiers`` took no controls,
+and latest.json carried no control mean or edge over control. T-3433 C3: the grade is the line's own net; the edge over the control is a label.
 """
 from __future__ import annotations
 
@@ -56,34 +55,34 @@ def _control(mean, se, h1, h2, name="CONTROL_EVERY3_STOCKS"):
 
 # ------------------------------------------------------------------------------------------------- grading on the edge over the control
 
-def test_a_high_raw_mean_equal_to_the_controls_is_no_edge():
+def test_the_grade_is_the_raw_net_and_the_edge_over_the_control_a_label():
+    """T-3433 C3 (method audit 13 Nov 2026): the owner trades the money, so a line is graded on its own net after costs; its edge over the
+    no-signal control answers "does the trigger add information" and is shown beside the grade, never used for it. Old code: a rule whose raw
+    mean equalled the control's was NO EDGE whatever money it made."""
     rule = _result("XO_DRIFT", _block(4000, 1.2, 7.2, 0.166, 1.1, 1.3))
     alone = json.loads(json.dumps(rule))
     rr.tiers([alone], 1)
-    assert alone["tiers"]["day|long|TREND_UP"]["tier"] == rr.PROVEN                          # graded on the raw mean: drift looks proven
-    assert alone["tiers"]["day|long|TREND_UP"]["basis"].startswith("no control")
+    assert alone["tiers"]["day|long|TREND_UP"]["tier"] == rr.SMALL_EDGE
+    assert "(no control)" in alone["tiers"]["day|long|TREND_UP"]["basis"]
     rr.tiers([rule], 1, {"K": _control(1.2, 0.15, 1.1, 1.3)})
     got = rule["tiers"]["day|long|TREND_UP"]
-    assert got["tier"] == rr.NO_EDGE
-    assert got["graded_on"] == "edge over control" and got["control"] == "CONTROL_EVERY3_STOCKS"
+    assert got["tier"] == alone["tiers"]["day|long|TREND_UP"]["tier"]                         # the control never changes the grade
+    assert got["graded_on"] == "raw net" and got["control"] == "CONTROL_EVERY3_STOCKS" and "a label only" in got["basis"]
     assert got["control_mean_net_pct"] == 1.2 and got["edge_over_control_pct"] == 0.0 and got["edge_t"] == 0.0
-    assert got["primary"]["mean"] == 1.2                                                      # the raw figure is still shown beside it
+    assert got["primary"]["mean"] == 1.2 and got["holm_p"] == pytest.approx(rr.one_sided_p(7.2))
 
 
-def test_a_rule_above_its_control_is_graded_on_the_difference():
+def test_the_edge_over_the_control_is_the_welch_difference_shown_beside_the_grade():
     rule = _result("XO_REAL", _block(4000, 1.2, 12.0, 0.1, 1.1, 1.3))
     rr.tiers([rule], 1, {"K": _control(0.2, 0.05, 0.1, 0.3)})
     got = rule["tiers"]["day|long|TREND_UP"]
     assert got["edge_over_control_pct"] == pytest.approx(1.0)
     assert got["edge_t"] == pytest.approx(round(1.0 / np.sqrt(0.1 ** 2 + 0.05 ** 2), 2))      # Welch on the day-clustered errors
-    assert got["tier"] == rr.PROVEN and got["holm_p"] == pytest.approx(rr.one_sided_p(got["edge_t"]))
-    weak = _result("XO_WEAK", _block(4000, 1.3, 7.8, 0.166, 1.2, 1.4))                       # raw t 7.8; only +0.1 over the drift
+    assert got["tier"] == rr.SMALL_EDGE
+    weak = _result("XO_WEAK", _block(4000, 1.3, 7.8, 0.166, 1.2, -0.1))                      # second half below zero: no edge, control or not
     rr.tiers([weak], 1, {"K": _control(1.2, 0.15, 1.1, 1.3)})
     w = weak["tiers"]["day|long|TREND_UP"]
-    assert w["tier"] == rr.NO_EDGE and w["edge_t"] < rr.EDGE_T and "not t>=2" in w["reasons"]
-    half = _result("XO_HALF", _block(4000, 1.2, 12.0, 0.1, 1.1, 1.3))                       # clear overall, but the 2nd half only matches drift
-    rr.tiers([half], 1, {"K": _control(0.6, 0.05, 0.1, 1.3)})
-    assert half["tiers"]["day|long|TREND_UP"]["tier"] == rr.NO_EDGE and "not both halves>0" in half["tiers"]["day|long|TREND_UP"]["reasons"]
+    assert w["tier"] == rr.NO_EDGE and "not both halves>0" in w["reasons"] and w["edge_t"] < rr.EDGE_T
 
 
 def test_a_cell_the_control_never_traded_keeps_the_raw_grade_and_says_so():
@@ -91,7 +90,7 @@ def test_a_cell_the_control_never_traded_keeps_the_raw_grade_and_says_so():
     control = {"name": "CONTROL_EVERY3_STOCKS", "development": {"lines": {"day|short|RANGE": {rr.PRIMARY: _block(90, 0.1, 1.0, 0.1, 0.1, 0.1)}}}}
     rr.tiers([rule], 1, {"K": control})
     got = rule["tiers"]["day|long|TREND_UP"]
-    assert got["graded_on"] == "raw mean" and "has no trade in this line" in got["basis"] and got["edge_over_control_pct"] is None
+    assert got["graded_on"] == "raw net" and "has no trade in this line" in got["basis"] and got["edge_over_control_pct"] is None
 
 
 def test_the_clustered_se_is_the_day_clustered_ts_denominator():
@@ -192,7 +191,7 @@ def _night(tmp_path, names):
                     now=lambda: datetime(2022, 3, 1, 12, 0))
 
 
-def test_the_night_grades_each_cell_over_its_control_and_never_grades_or_counts_the_control(tmp_path):
+def test_the_night_shows_each_cells_edge_over_its_control_and_never_grades_or_counts_the_control(tmp_path):
     body = _night(tmp_path, ["XO_EMA_9_21_STOCKS", "CONTROL_EVERY3_STOCKS", "FLAG_POLE"])
     by = {r["name"]: r for r in body["rules"]}
     control = by["CONTROL_EVERY3_STOCKS"]
@@ -211,28 +210,28 @@ def test_the_night_grades_each_cell_over_its_control_and_never_grades_or_counts_
     assert cells
     for c in cells:
         ctrl = control_lines[c["line"]][rr.PRIMARY]["all"]
-        assert c["graded_on"] == "edge over control" and "CONTROL_EVERY3_STOCKS" in c["basis"]
+        assert c["graded_on"] == "raw net" and "CONTROL_EVERY3_STOCKS" in c["basis"] and c["edge_over_control_pct"] is not None
         assert c["control_mean_net_pct"] == ctrl["mean"]
         mine = by["XO_EMA_9_21_STOCKS"]["development"]["lines"][c["line"]][rr.PRIMARY]["all"]
         # audit 13 Nov 2026: the edge is the difference of the per-day means (the estimator the day-clustered se belongs to)
         assert c["edge_over_control_pct"] == pytest.approx(round(mine["day_mean"] - ctrl["day_mean"], 3))
         assert c["edge_t"] is not None
     flag = by["FLAG_POLE"]["tiers"]
-    assert flag and all(t["basis"].startswith("no control") and t["edge_over_control_pct"] is None for t in flag.values())
-    assert "CONTROL" in body["tier_basis"] and "EDGE OVER THE CONTROL" in body["tier_basis"] and "no control" in body["tier_basis"]
+    assert flag and all("(no control)" in t["basis"] and t["edge_over_control_pct"] is None for t in flag.values())
+    assert "no-signal control" in body["tier_basis"] and "not used for it" in body["tier_basis"]
     assert "CONTROL" in body["label"] and "control" in body["market_cells_basis"]
     stored = json.loads((tmp_path / "root" / rr.OUT / "latest.json").read_text(encoding="utf-8"))
     assert stored["market_cells"] == json.loads(json.dumps(body["market_cells"]))
     assert all("edge_over_control_pct" in c and "control_mean_net_pct" in c for c in stored["market_cells"])
     view = rr.view(tmp_path / "root")                                       # GET /api/ideas/research-loop research_rules
     assert view["controls"] == stored["controls"]
-    vcell = next(c for c in view["market_cells"] if c["graded_on"] == "edge over control")
+    vcell = next(c for c in view["market_cells"] if c["edge_over_control_pct"] is not None)
     assert vcell["edge_over_control_pct"] is not None and vcell["control_mean_net_pct"] is not None
     vrule = next(r for r in view["rules"] if r["name"] == "XO_EMA_9_21_STOCKS")
     assert all("edge_over_control_pct" in t for t in vrule["tiers"].values())
 
 
-def test_a_rule_run_alone_is_graded_over_the_controls_last_result(tmp_path):
+def test_a_rule_run_alone_shows_its_edge_over_the_controls_last_result(tmp_path):
     _night(tmp_path, ["XO_EMA_9_21_STOCKS", "CONTROL_EVERY3_STOCKS"])
     from option_charges import load_costs
     rows = [{**ROWS[n], "registered": "2022-01-03"} for n in ("XO_EMA_9_21_STOCKS", "CONTROL_EVERY3_STOCKS")]
@@ -241,4 +240,4 @@ def test_a_rule_run_alone_is_graded_over_the_controls_last_result(tmp_path):
     body = rr.night(SESSION, _cell_data(), registry=rr.load_registry(path), costs=load_costs(), out=tmp_path / "root" / rr.OUT,
                     ledger=tmp_path / "trials.jsonl", only="XO_EMA_9_21_STOCKS", now=lambda: datetime(2022, 3, 2, 12, 0))
     assert [r["name"] for r in body["rules"]] == ["XO_EMA_9_21_STOCKS"]
-    assert any(t["graded_on"] == "edge over control" for t in body["rules"][0]["tiers"].values())
+    assert any(t.get("edge_over_control_pct") is not None for t in body["rules"][0]["tiers"].values())

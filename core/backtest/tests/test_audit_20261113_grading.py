@@ -50,9 +50,10 @@ def test_tiers_never_materialises_the_unscored_tries(monkeypatch):
     result = {"name": "R", "development": {"lines": {"up": _line(0.2, 6.5, 0.03)}}}
     rr.tiers([result], 11_900_000, registered=[("R", "up")])
     assert seen and max(seen) <= 1
-    # t 6.5 one-sided p ~ 4.0e-11, times 11.9 M tries ~ 4.8e-4: PROVEN survives the full count, with the same p as before
+    # t 6.5 one-sided p ~ 4.0e-11, times 11.9 M tries ~ 4.8e-4: the Holm label is the same p as before (T-3433: a label, PROVEN also
+    # needs an out-of-sample confirmation this fixture has not got)
     assert result["tiers"]["up"]["holm_p"] == pytest.approx(rr.one_sided_p(6.5) * 11_900_000, rel=1e-3)
-    assert result["tiers"]["up"]["tier"] == rr.PROVEN
+    assert result["tiers"]["up"]["tier"] == rr.SMALL_EDGE
 
 
 def _events(per_day: dict[str, list[float]]) -> tuple[list[float], list[str]]:

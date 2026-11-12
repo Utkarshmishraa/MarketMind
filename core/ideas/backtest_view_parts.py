@@ -61,7 +61,8 @@ def _line_side(line: str) -> str | None:
 
 def library_tier(name: str, research: dict | None, side: Any = None) -> dict | None:
     """The research library's tier of the rule named ``name`` on the row's ``side`` (module doc; its basis says whether
-    it was graded over the no-signal control), or None when the library has no scored line for that side."""
+    it is graded on its own net, with its edge over the no-signal control and its gross edge against its cost beside it: T-3433), or None
+    when the library has no scored line for that side."""
     if not research or research.get("state") != "OK":
         return None
     rule = next((r for r in research.get("rules") or [] if r.get("name") == name), None)
@@ -77,8 +78,12 @@ def library_tier(name: str, research: dict | None, side: Any = None) -> dict | N
         return None
     line = lines[0][1]
     over = _num(line.get("edge_over_control_pct"))
-    basis = (f"graded on its edge over plain buying ({over:+.2f}% a trade)" if over is not None
-             else "graded by the research library on its own result after costs")
+    # T-3433 C3 / C5: graded on its own net; the edge over plain buying and the gross edge against the cost are shown beside it
+    basis = "graded by the research library on its own result after costs"
+    if over is not None:
+        basis += f"; beside it, {over:+.2f}% a trade over plain buying"
+    if line.get("cost_words"):
+        basis += f"; {line['cost_words']}"
     return {"grade": line["tier"], "basis": basis, "missing": list(line.get("reasons") or []), "source": "library",
             "line": lines[0][0]}
 
