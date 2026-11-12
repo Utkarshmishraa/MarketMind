@@ -10,6 +10,7 @@
 import {useState} from 'react';
 import {useQueryClient} from '@tanstack/react-query';
 import {Chip} from '@/components/ui';
+import {safeHttpUrl} from '@/lib/safe-url';
 import {setKiteSwitch, testKiteApi} from '@/hooks/useKiteApi';
 import {KITE_API_PATH, filterButtons, filteredGroups, testLine} from './kite-api-model';
 import styles from './SystemScreens.module.css';
@@ -57,7 +58,7 @@ export default function KiteApiCard({body}) {
               <summary className={styles.muted}>Documentation</summary>
               <dl className={styles.rows}>{r.doc.lines.map(([label, value]) => <div key={label} className={styles.row}>
                 <dt>{label}</dt><dd className={styles.docValue}>{value}</dd></div>)}</dl>
-              {r.doc.url ? <p className={styles.muted}><a href={r.doc.url} target="_blank" rel="noreferrer">{r.doc.url}</a> (read {r.doc.retrieved})</p> : null}
+              {r.doc.url ? <p className={styles.muted}>{safeHttpUrl(r.doc.url) ? <a href={safeHttpUrl(r.doc.url)} target="_blank" rel="noopener noreferrer">{r.doc.url}</a> : r.doc.url} (read {r.doc.retrieved})</p> : null}
             </details>
           </dt>
           <dd><Chip tone={r.tone}>{r.statusWord}</Chip>{r.alwaysOn

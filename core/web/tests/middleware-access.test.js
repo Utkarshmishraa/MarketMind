@@ -39,7 +39,13 @@ describe('app access through localhost and private Tailscale Serve', () => {
     const host = 'utkarsh-1.tailfa041a.ts.net';
     const req = request('/api/ideas/inbox/1/approve', {method: 'POST', host, origin: `https://${host}`});
     req.headers.set('tailscale-user-login', 'owner@example.com');
-    expect((await middleware(req)).status).not.toBe(403);
+    // committee review 13 Nov (action 14): the owner list fails closed, so the owner is the login it names
+    process.env.MIA_OWNER_TAILSCALE_LOGINS = 'owner@example.com';
+    try {
+      expect((await middleware(req)).status).not.toBe(403);
+    } finally {
+      delete process.env.MIA_OWNER_TAILSCALE_LOGINS;
+    }
   });
 
   it('refuses a loopback Host that came through Tailscale Serve', async () => {

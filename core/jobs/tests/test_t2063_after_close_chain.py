@@ -23,7 +23,8 @@ NIGHT_HOLD = {"backtest_fetch", "backtest_run", "backtest_certify", "forward_pap
               "test_day_run", "user_strategies_replay", "lab_strategies_replay", "research_rules", "research_loop",
               "lane_challenger",
               "session_backfill"}
-DAY_BARS = {"vix_history", "gift_nifty_score", "replay_universe", "tomorrow_watchlist", "evening_stream_list", "session_backfill"}   # T-2771: ranks the session's stored day bars; T-2908: the GIFT score reads NIFTY's final day bar
+DAY_BARS = {"vix_history", "gift_nifty_score", "replay_universe", "tomorrow_watchlist", "evening_stream_list", "session_backfill",
+            "holding_review"}   # T-3427: each holding's trend / zones read the session's final day bar and tonight's watchlist; T-2771: ranks the session's stored day bars; T-2908: the GIFT score reads NIFTY's final day bar
 
 
 def real(tmp_path=None):

@@ -127,7 +127,7 @@ describe('more information in fewer words (owner 9 Nov 2026)', () => {
     const row = text(html.slice(html.indexOf('data-testid="results-row"'), html.indexOf('data-testid="results-types"')));
     for (const part of ['Trades 5', 'Win 75%', 'Net +₹11,749.00', 'Best +₹9,999.00', 'Worst −₹500.00', 'Average hold 30 min']) expect(row).toContain(part);
     const types = text(html.slice(html.indexOf('data-testid="results-types"')));
-    expect(types).toContain('Ema pullback');
+    expect(types).toContain('EMA pullback');   // T-3406: the one plain-words map keeps EMA in capitals
     expect(types).toContain('Own call 2 trades · 1 won · 1 lost Net −₹200.00');
     expect(types).toContain('Thin contracts 2 trades');
   });

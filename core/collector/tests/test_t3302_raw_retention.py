@@ -244,8 +244,11 @@ def test_the_keep_ledger_records_held_tiers_only_and_merges_with_an_earlier_proc
 
 
 def test_the_collectors_watch_lease_feeds_the_keep_ledger(tmp_path):
-    raw = RawCapture(tmp_path / "mm", clock=lambda: ist(2026, 11, 12, 10, 0).timestamp())
-    c, _fake, _spool = make(tmp_path, raw=raw)
+    clock = lambda: ist(2026, 11, 12, 10, 0).timestamp()   # noqa: E731
+    raw = RawCapture(tmp_path / "mm", clock=clock)
+    # the collector stamps the lease with its OWN clock (want -> keep.note(now)): it runs on the same fixed 12 Nov
+    # clock as the capture, or the ledger files the lease under the real day and this read of 12 Nov finds nothing
+    c, _fake, _spool = make(tmp_path, raw=raw, clock=clock)
     c.want([5551, 5552], tier="D")
     c.want([5553], tier="V")
     raw.keep.flush()
