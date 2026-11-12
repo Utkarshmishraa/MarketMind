@@ -727,6 +727,27 @@ def aggregate_not_evaluated(events: Iterable[tuple[str, str, str, str]], sink: d
     return sink
 
 
+PREMIUM_UNAVAILABLE = "PREMIUM_UNAVAILABLE_OR_STALE"
+
+
+def trial_premium_coverage(trades: list[dict], no_premium: dict[tuple[str, str], int]) -> dict:
+    """T-3166 (7 Nov: 19-47 % of the paper trials' planned trades had no premium bars, and the result never said so):
+    per layer and paper-trial family, the trades its rule planned (``planned``), those its contract's premium bars could
+    price (``priced``: the trade rows) and those they could not (``no_premium``: its PREMIUM_UNAVAILABLE_OR_STALE
+    rejections, counted by (layer, family)), with the priced share. A result stands only on the priced share."""
+    priced: dict[tuple[str, str], int] = {}
+    for row in trades:
+        if row.get("family") in paper_trials.FAMILIES:
+            key = (row["layer"], row["family"])
+            priced[key] = priced.get(key, 0) + 1
+    out: dict[str, dict] = {}
+    for layer, family in sorted(set(priced) | {k for k in no_premium if k[1] in paper_trials.FAMILIES}):
+        got, missing = priced.get((layer, family), 0), no_premium.get((layer, family), 0)
+        out.setdefault(layer, {})[family] = {"planned": got + missing, "priced": got, "no_premium": missing,
+                                             "priced_share": round(got / (got + missing), 3)}
+    return out
+
+
 def not_evaluated_summary(rows: list[dict]) -> dict:
     """Run-summary block: totals by reason and layer plus the per-symbol rows (stats.json ``not_evaluated``)."""
     by_reason: dict[str, int] = {}
@@ -907,7 +928,7 @@ def modelled_trades(ctx: Context, underlying: str, interval: str, regime: Callab
         def trial_rejected(family: str, why: str) -> None:
             _record_rejection(rejected_candidates, MODELLED, interval, underlying,
                               {"family": family, "entry_at": datetime.combine(session, datetime.min.time(), IST)},
-                              "PREMIUM_UNAVAILABLE_OR_STALE", why)
+                              PREMIUM_UNAVAILABLE, why)
         for idea, contract in trial_day_ideas(ctx, underlying, session, bars, sessions_bars, sessions, prev, interval,
                                               contracts, session_premium, trial_rejected):
             row = _walked_trade(MODELLED, interval, underlying, session, idea, contract, ctx.costs, ctx.labelling,
@@ -1140,7 +1161,7 @@ def real_option_trades(ctx: Context, underlying: str, regime: Callable[[date], s
         def trial_rejected(family: str, why: str) -> None:
             _record_rejection(rejected_candidates, REAL_OPTION, "minute", underlying,
                               {"family": family, "entry_at": datetime.combine(session, datetime.min.time(), IST)},
-                              "PREMIUM_UNAVAILABLE_OR_STALE", why)
+                              PREMIUM_UNAVAILABLE, why)
         for idea, contract in trial_day_ideas(ctx, underlying, session, bars, sessions_bars, sessions, prev, "minute",
                                               contracts, option_bars, trial_rejected):
             row = _walked_trade(REAL_OPTION, "minute", underlying, session, idea, contract, ctx.costs, ctx.labelling,
