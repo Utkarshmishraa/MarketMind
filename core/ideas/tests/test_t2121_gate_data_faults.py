@@ -110,7 +110,7 @@ def _held_card():
 
 def test_a_card_held_on_a_previous_builds_figure_says_not_available_never_loses():
     """Old code: "Backtest loses: -Rs 634/lot after costs", as if the running code had measured it."""
-    out = desk_action.verdict(_held_card(), "held", advisory=True)
+    out = desk_action.verdict(_held_card(), "held")
     assert out["desk_action"] == "WATCH"
     reason = out["watch_reason"]
     assert reason.startswith(f"Backtest not available: {STALE_WORDS}") and "loses" not in reason
@@ -120,7 +120,7 @@ def test_a_card_held_on_a_previous_builds_figure_says_not_available_never_loses(
 
 def test_the_advisory_line_of_a_data_fault_card_names_the_fault_not_the_first_strategy_reason():
     """Old code: "Backtest: no figure yet (INTRADAY_BREAKOUT is UNPROVEN ...)"; the fault was not named."""
-    out = desk_action.verdict(take_card(payload__backtest_gate=dict(MISMATCH)), "items", advisory=True)
+    out = desk_action.verdict(take_card(payload__backtest_gate=dict(MISMATCH)), "items")
     assert out["desk_action"] == "TAKE"                       # D-011: advisory, never a block
     line = out["backtest_advisory"]
     assert line["tone"] == "warn" and "UNPROVEN" not in line["text"]
@@ -144,11 +144,11 @@ def test_every_data_fault_has_plain_words_and_never_passes(code):
 def test_no_evidence_is_not_a_data_fault_and_a_figure_with_a_faulty_input_carries_a_note():
     no_cell = {"verdict": "HOLD", "code": "UNPROVEN_FAMILY", "evidence_state": "NO_EVIDENCE", "data_faults": [],
                "reasons": [{"code": "UNPROVEN_FAMILY", "detail": "x"}, {"code": "NO_CELL", "detail": "no cell"}]}
-    line = desk_action.verdict(take_card(payload__backtest_gate=no_cell), "items", advisory=True)["backtest_advisory"]
+    line = desk_action.verdict(take_card(payload__backtest_gate=no_cell), "items")["backtest_advisory"]
     assert line["text"] == ("Backtest: no past evidence (no regime-matched backtest cell (own or peer))"
                             " — advisory, not a block")
     stale = {"verdict": "HOLD", "code": "REGIME_STALE", "expectancy": 120.0, "data_faults": ["REGIME_STALE"]}
-    line = desk_action.verdict(take_card(payload__backtest_gate=stale), "items", advisory=True)["backtest_advisory"]
+    line = desk_action.verdict(take_card(payload__backtest_gate=stale), "items")["backtest_advisory"]
     assert line["tone"] == "good" and f"data note: {backtest_gate.FAULT_TEXT['REGIME_STALE']}" in line["text"]
 
 

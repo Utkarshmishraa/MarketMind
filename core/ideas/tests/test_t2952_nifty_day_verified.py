@@ -49,7 +49,7 @@ def _card(day: dict | None) -> dict:
 
 def _desk(card: dict, rcfg: dict) -> tuple[dict, dict]:
     fact = card_readiness.annotate(card, IDEA, at2("12:00"), rcfg, None, PROVEN, SUPPORTED)
-    return fact, desk_action.verdict({**card, card_readiness.NOW_KEY: fact}, "items", advisory=True)
+    return fact, desk_action.verdict({**card, card_readiness.NOW_KEY: fact}, "items")
 
 
 def _close(bars, hhmm: str) -> float:
@@ -162,7 +162,7 @@ def test_why_none_names_the_day(rcfg):
     card["event_at"] = at2("12:00").isoformat()
     fact, _ = _desk(card, rcfg)
     seen = []
-    desk_action.stamp({"items": [{**card, card_readiness.NOW_KEY: fact}]}, advisory=True, seen=seen)
+    desk_action.stamp({"items": [{**card, card_readiness.NOW_KEY: fact}]}, seen=seen)
     assert [g for _, g in seen] == ["against_day"]
     assert "not with the NIFTY day" in desk_action.why_none(seen, at2("12:05"))["text"]
 

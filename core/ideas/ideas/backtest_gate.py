@@ -28,8 +28,10 @@ that previous-build figure in its reason, so a card shows the last figure instea
 
 T-2261 (``mode: advisory``, owner 29 Oct 2026 ~16:30 IST, D-011, the committed setting): "flip the switch today",
 ALL FAMILIES. The verdict is computed, stored and shown on every card, nothing is ever HELD_BACKTEST, and the
-Desk's Ready-to-take rule (desk_action.py) shows the verdict as an advisory line instead of blocking on it
-(``advisory_mode``). Every other check still gates Ready.
+Desk's Ready-to-take rule (desk_action.py) shows the verdict as an advisory line instead of blocking on it.
+D-013 (owner 12 Nov 2026: "going forward i dont want any alerts to be blocked"): the Desk never reads the mode any more
+(no backtest result keeps a card out of Ready, whatever the mode), and an unreadable risk.yaml holds nothing here (the
+risk gate fails closed on its own). Every data-quality and safety check still gates Ready.
 
 Approval never waits on a backtest: the cache is opened read-only (an indexed SQLite lookup) and an absent cache
 file is HOLD ``NO_CACHE``. Decision support only: nothing here sizes, approves, routes or places an order.
@@ -59,9 +61,6 @@ MODES = ("off", "advisory", "enforce", "enforce_negative")
 # T-1357 (owner, 22 Oct 2026): the modes that hold entry events. enforce holds every entry that is not ELIGIBLE;
 # enforce_negative holds only an entry whose verdict carries a backtest expectancy after costs below zero.
 HOLDING_MODES = ("enforce", "enforce_negative")
-# T-2261 (owner 29 Oct 2026, D-011): advisory = verdict computed and shown, never a hold, and never a block of the
-# Desk's Ready-to-take lane (desk_action.py reads advisory_mode()). Routing is unchanged (Batch 2).
-ADVISORY = "advisory"
 DIRECTION = {"CE": 1, "BUY": 1, "PE": -1, "SELL": -1}
 from shared.contracts.kite_names import index_daily_key   # T-905: IdeaStore daily-bar key of an index (one home)
 REQUIRED = ("min_trades", "min_sessions", "min_t_stat", "min_t1_rate", "min_expectancy_rupees", "min_expectancy_ci_low_rupees",
@@ -635,17 +634,9 @@ def load_settings() -> dict:
     Nothing is derived from the owner's capital or a personal daily budget, and no capital snapshot / SQLite is read."""
     from ideas.ideas.risk_gate import load_config as risk_config
     risk, _ = risk_config()
-    global _last_entry_events
     entry_events = (risk.get("idea_gate") or {}).get("entry_events") or []
-    if entry_events:
-        _last_entry_events = tuple(str(e) for e in entry_events)
     return {"gate": dict(risk["backtest_gate"]) if isinstance(risk.get("backtest_gate"), dict) else {},
             "entry_events": entry_events}
-
-
-# T-889: the entry events last read from risk.yaml idea_gate.entry_events (default = its value on 17 Oct 2026), so a
-# fail-closed screen still knows which new events to hold when risk.yaml cannot be read.
-_last_entry_events: tuple[str, ...] = ("NEW_IDEA", "IDEA", "ACTIVATED", "WATCHLIST")
 
 
 # T-2011 (P0, expert review 26 Oct: 25 APPROACHING notices went out as PENDING_APPROVAL, 5 for ideas whose entry was
@@ -659,14 +650,6 @@ def gated_events(settings: dict) -> set[str]:
     """The one set of event types the gate evaluates and may hold: risk.yaml idea_gate.entry_events plus the
     pre-entry notices (T-2011). Used by verdicts_for and by the store's holds_for call."""
     return {str(e) for e in settings.get("entry_events") or []} | PRE_ENTRY_NOTICES
-
-
-def fallback_settings() -> dict:
-    """T-889: the settings a fail-closed caller uses when risk.yaml is unreadable and enforce_mode() says enforce:
-    every listed type is held unless it has an ELIGIBLE verdict (holds_for gives HOLD EVALUATION_ERROR to new entry
-    events without a verdict). Never used to release anything."""
-    return {"gate": {"mode": "enforce", "applies_to": ["EQUITY"]},
-            "entry_events": list(_last_entry_events)}
 
 
 def verdicts_for(store, items: list[tuple[Any, Any]], now: datetime | None = None, calendar=None) -> dict[str, dict]:
@@ -856,11 +839,11 @@ _last_mode: str | None = None    # T-878: the last backtest_gate.mode read succe
 
 
 def enforce_mode(settings: dict | None = None) -> bool:
-    """True when risk.yaml backtest_gate.mode holds entry events (``HOLDING_MODES``: ``enforce``, or T-1357
-    ``enforce_negative``). T-878: fails CLOSED. When the config cannot be read, True if the last mode read in this
-    process was a holding mode or no mode was ever read, False only when the last known mode was off / advisory; a
-    warning ``backtest_gate_config_unreadable`` is logged. ``verdicts_for`` still records nothing on an unreadable
-    config (no verdict is invented)."""
+    """True when risk.yaml backtest_gate.mode, as READ, holds entry events (``HOLDING_MODES``: ``enforce``, or T-1357
+    ``enforce_negative``). D-013 (owner 12 Nov 2026: no alert blocked for backtest reasons; replaces the T-878 / T-889
+    fail-closed hold): a config that cannot be read holds nothing here (False, warning
+    ``backtest_gate_config_unreadable``); the risk gate fails closed on an unreadable risk.yaml on its own.
+    ``verdicts_for`` still records nothing on an unreadable config (no verdict is invented)."""
     global _last_mode
     try:
         gate = (settings if settings is not None else load_settings())["gate"]
@@ -868,21 +851,9 @@ def enforce_mode(settings: dict | None = None) -> bool:
             raise TypeError("backtest_gate is not a mapping")
     except Exception as exc:
         log.warning("backtest_gate_config_unreadable error=%s last_mode=%s", type(exc).__name__, _last_mode)
-        return _last_mode is None or _last_mode in HOLDING_MODES
+        return False
     _last_mode = str(gate.get("mode", "off"))
     return _last_mode in HOLDING_MODES
-
-
-def advisory_mode(settings: dict | None = None) -> bool:
-    """T-2261 (owner 29 Oct 2026, D-011): True when risk.yaml backtest_gate.mode is ``advisory``: the backtest verdict
-    is shown on every card but never holds it or keeps it out of Ready to take. Fails CLOSED: an unreadable risk.yaml
-    (risk_gate.load_config gives {}) or any other mode is False, so the backtest blocks Ready as before."""
-    try:
-        gate = (settings if settings is not None else load_settings())["gate"]
-    except Exception as exc:  # noqa: BLE001 - unreadable config: the backtest keeps blocking Ready (fail closed)
-        log.warning("backtest_gate_config_unreadable error=%s", type(exc).__name__)
-        return False
-    return isinstance(gate, dict) and gate.get("mode") == ADVISORY
 
 
 @dataclass

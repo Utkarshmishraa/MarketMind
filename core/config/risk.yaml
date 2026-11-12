@@ -84,8 +84,8 @@ idea_gate:
   ban_exempt_underlyings: [NIFTY, BANKNIFTY, FINNIFTY, MIDCPNIFTY, NIFTYNXT50, SENSEX, BANKEX]
   # Shown on the card, never decide the verdict (neither FAIL nor UNAVAILABLE blocks). T-190 phase 1 backtest evidence;
   # reward:risk is the basis display (T-362: valid levels, not the ratio, decide approval).
-  # backtest_gate is advisory (D-011), so historical_expectancy is shown as a non-blocking check; drop it whenever
-  # backtest_gate returns to enforce (design 3.5).
+  # D-013 (owner 12 Nov 2026: no alert blocked for backtest reasons): historical_expectancy is information only in
+  # code (risk_gate.EVIDENCE_CHECKS) whatever this list says; listed here so the card shows it as non-blocking.
   non_blocking_checks: [historical_expectancy, risk_reward]
   # T-190 historical_expectancy (docs/BACKTEST.md): the idea's symbol + family in the precomputed backtest
   # (development sessions only, 1 lot after costs). The first layer below with >= min_backtest_trades decides.
@@ -132,6 +132,9 @@ backtest_gate:
   # T-2261 (owner, 29 Oct 2026 ~16:30 IST, docs/DECISIONS.md D-011): "flip the switch today", ALL FAMILIES: the
   # backtest is advisory for every family. Supersedes T-1357 / T-1358 / T-2077 holding and the 28 Oct UI-rethink rule
   # A1 "backtest not negative" for Ready to take. Cards held before the switch keep their stored status (history).
+  # D-013 (owner 12 Nov 2026 ~19:00 IST, docs/DECISIONS.md): "going forward i dont want any alerts to be blocked now
+  # since we have data for backtesting". The Desk no longer reads this mode (a backtest result never blocks Ready) and
+  # an unreadable risk.yaml holds nothing here; the holding modes are retired (their code awaits deletion).
   mode: advisory
   applies_to: [EQUITY]   # option ideas come from the options alert lane, which no gate holds
   allow_override: true                       # D3: holding modes only; true = a HELD_BACKTEST idea may be approved

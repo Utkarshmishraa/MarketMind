@@ -263,14 +263,14 @@ def proven_types(records: dict | None, families: list[dict] | None, cfg: dict | 
     """{proven: [{type, label, n, mean_net_rupees, mean_net_r}], text}: the Desk's line naming the proven idea types,
     each judged by type_proof (T-2878: the same verdict as every card)."""
     if cfg is None or records is None:
-        return {"proven": [], "text": "Proven idea types: unknown (the paper record could not be read); every card is "
-                                      "watch only"}
+        return {"proven": [], "text": "Proven idea types: unknown (the paper record could not be read); every card still alerts, "
+                                      "labelled"}
     verdicts = [type_proof(key, records, families, cfg) for key in sorted(records)]
     proven = [{"type": v["type"], "label": type_label(v["type"]), "n": v["n"], "mean_net_rupees": v["mean_net_rupees"],
                "mean_net_r": v["mean_net_r"]} for v in verdicts if v["proven"]]
     if not proven:
         return {"proven": [], "text": f"Proven idea types: none yet (each needs "
-                                      f"{proof_rule(cfg)}); every card is watch only"}
+                                      f"{proof_rule(cfg)}); every card still alerts, labelled"}
     return {"proven": proven, "text": "Proven idea types: " + ", ".join(
         f"{p['label']} {p['n']} ideas, {float(p['mean_net_r']):+.2f} R, {rupees(float(p['mean_net_rupees']), signed=True)} avg"
         for p in proven)}

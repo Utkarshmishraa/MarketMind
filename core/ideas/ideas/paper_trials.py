@@ -88,7 +88,7 @@ TRIALS = (
 )
 FAMILIES = frozenset(t.family for t in TRIALS)
 BY_FAMILY = {t.family: t for t in TRIALS}
-# T-3021 (owner 6 Nov 2026, T-2953: visible, never an alert until verified): the signal engine's 44 EMA signals are stored
+# T-3021 (owner 6 Nov 2026): the signal engine's 44 EMA signals are stored
 # as paper ideas the same way (ideas/signal_router.py); their rule is signal_engine.yaml, so no Trial row here.
 ENGINE_PAPER = {"INTRADAY_44EMA_PULLBACK": "T-3021"}
 PAPER_FAMILIES = FAMILIES | frozenset(ENGINE_PAPER)

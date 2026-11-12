@@ -222,30 +222,30 @@ def test_shown_is_gone_and_recorded_at_is_stated(store):
 
 # ── item 5: stored verdicts and the day's story ─────────────────────────────────────────────────────────────────────
 
-def _card(event_id="e1", idea="I1", action="WATCH", reason="Idea type not proven on paper"):
+def _card(event_id="e1", idea="I1", action="WATCH", reason="Contradicted by direction now"):
     return {"event_id": event_id, "symbol": "X", "desk_action": action, "watch_reason": reason, "event_at": T0.isoformat(),
             "payload": {"idea_id": idea, "symbol": "X", "contract": {"display_name": "X NOV 100 CE"}}}
 
 
-WHY = {"setups": 1, "ready": 0, "counts": [{"reason": "idea type not proven on paper", "count": 1}]}
+WHY = {"setups": 1, "ready": 0, "counts": [{"reason": "contradicted by direction now", "count": 1}]}
 
 
 def test_a_verdict_is_stored_once_per_change_with_its_failing_check(store):
-    assert quiet_log.record_verdicts(store, [(_card(), "unproven")], WHY, T0) == 1
-    assert quiet_log.record_verdicts(store, [(_card(), "unproven")], WHY, T0 + timedelta(seconds=30)) == 0, "no change, no row"
+    assert quiet_log.record_verdicts(store, [(_card(), "against_trend")], WHY, T0) == 1
+    assert quiet_log.record_verdicts(store, [(_card(), "against_trend")], WHY, T0 + timedelta(seconds=30)) == 0, "no change, no row"
     assert quiet_log.record_verdicts(store, [(_card(reason="Failed liquidity"), "liquidity")], WHY, T0 + timedelta(minutes=1)) == 1
     with store.connect() as conn:
         rows = conn.execute("SELECT failing_check, reason FROM card_verdict_log ORDER BY id").fetchall()
         passes = conn.execute("SELECT COUNT(*) FROM desk_pass_counts WHERE lane='desk'").fetchone()[0]
-    assert [r[0] for r in rows] == ["unproven", "liquidity"] and rows[1][1] == "Failed liquidity"
+    assert [r[0] for r in rows] == ["against_trend", "liquidity"] and rows[1][1] == "Failed liquidity"
     assert passes == 1, "the same counts are one row"
 
 
 def test_only_the_worker_pass_writes_a_verdict(store, monkeypatch):
     from ideas.ideas import desk_action
 
-    def fake_stamp(lanes, ready=None, advisory=None, seen=None):
-        seen.append((_card(), "unproven"))
+    def fake_stamp(lanes, ready=None, seen=None):
+        seen.append((_card(), "against_trend"))
         return []
     monkeypatch.setattr(desk_action, "stamp", fake_stamp)
     now = T0
@@ -262,11 +262,11 @@ def test_the_day_story_says_what_fired_what_it_did_and_why_it_was_held(store):
     with store.connect() as conn:
         service.report_in(conn, Fact(kind="NEW_IDEA", subject="idea:I1", severity="action", producer="T", producer_ref="r1", at=T0,
                                      title="NEW IDEA · X", category="OPTION_IDEA", idea_id="I1"), T0)
-    quiet_log.record_verdicts(store, [(_card(), "unproven")], WHY, T0)
+    quiet_log.record_verdicts(store, [(_card(), "against_trend")], WHY, T0)
     story = quiet_log.day_story(store, None, date(2026, 11, 6), T0)
     row = story["ideas"][0]
     assert row["idea_id"] == "I1" and row["fired"][0]["kind"] == "NEW_IDEA"
-    assert row["held"]["check"] == "unproven" and row["held"]["words"] == "idea type not proven on paper"
+    assert row["held"]["check"] == "against_trend" and row["held"]["words"] == "contradicted by direction now"
     assert row["paper"]["label"] == "PAPER / SIMULATED" and row["paper"]["net_r"] is None
     assert story["desk_counts"]["setups"] == 1
 

@@ -342,17 +342,19 @@ def evaluate(bt, risk=None):
     return result, {c["name"]: c for c in result["checks"]}["historical_expectancy"]
 
 
-def test_historical_expectancy_fails_closed_under_the_enforce_policy():
+def test_historical_expectancy_never_decides_the_verdict_even_under_the_enforce_policy():
+    """D-013 (owner 12 Nov 2026: no alert blocked for backtest reasons): the evidence check is still computed and shown,
+    but it is information only in code, even when the config drops it from non_blocking_checks. Old code: a losing or
+    missing backtest made the verdict BLOCK / UNAVAILABLE."""
     minimum = RISK["idea_gate"]["min_backtest_trades"]
     result, check = evaluate(backtest(minimum, 250.0), ENFORCE_RISK)
-    assert check["status"] == "PASS" and check["value"] == 250.0 and not check.get("non_blocking")
-    result, check = evaluate(backtest(minimum, -400.0), ENFORCE_RISK)
-    assert check["status"] == "FAIL" and result["verdict"] == "BLOCK"
-    assert any("Backtest" in r for r in result["reasons"])
-    result, check = evaluate(backtest(minimum - 1, -400.0), ENFORCE_RISK)
-    assert check["status"] == "UNAVAILABLE" and "minimum" in check["reason"] and result["verdict"] == "UNAVAILABLE"
-    result, check = evaluate(None, ENFORCE_RISK)
-    assert check["status"] == "UNAVAILABLE" and result["verdict"] == "UNAVAILABLE"
+    assert check["status"] == "PASS" and check["value"] == 250.0
+    for bt, status in ((backtest(minimum, -400.0), "FAIL"), (backtest(minimum - 1, -400.0), "UNAVAILABLE"),
+                       (None, "UNAVAILABLE")):
+        result, check = evaluate(bt, ENFORCE_RISK)
+        assert check["status"] == status and check["non_blocking"] is True
+        assert "historical_expectancy" not in result["unavailable"] and "historical_expectancy" not in result["hard_failures"]
+        assert not any(r.startswith("Backtest expectancy") for r in result["reasons"])
 
 
 def test_historical_expectancy_is_shown_but_not_blocking_under_the_advisory_policy():

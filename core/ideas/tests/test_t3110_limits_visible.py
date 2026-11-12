@@ -56,7 +56,7 @@ def _acfg() -> dict:
 
 
 def _verdict(item: dict) -> dict:
-    return desk_action.verdict(item, "items", advisory=True)
+    return desk_action.verdict(item, "items")
 
 
 # ── 1. Market now: a normal card with the line ──────────────────────────────────────
@@ -252,12 +252,19 @@ def test_what_a_paper_trial_stores_and_measures_is_unchanged(store, monkeypatch)
     assert store.alerted_entry_cards("2000-01-01", "2100-01-01", {idea.contract["tradingsymbol"]}) == []
 
 
-def test_the_signal_engine_paper_family_stays_recorded_only(store):
+def test_the_signal_engine_paper_family_alerts_labelled_d013(store):
+    """D-013 (owner 12 Nov 2026: no alert blocked for backtest / proof reasons): the 44 EMA paper idea raises the same
+    labelled PAPER TRIAL alert as a forward trial. Old code: no inbox row at all (10 silenced on 12 Nov)."""
     idea = _trial()
     idea.family = "INTRADAY_44EMA_PULLBACK"
     idea.silent_reasons["*"] = paper_trials.silent_reason(idea.family)
     _pass(store, idea)
-    assert _rows(store, "t-1") == []
+    row = _one(store, "t-1")
+    assert row["status"] == "ALERT_ONLY" and paper_trials.LABEL in row["title"]
+    assert row["payload"]["paper_trial"] == {"label": paper_trials.LABEL, "ticket": "T-3021"}
+    assert facts.from_inbox(row, _acfg()).severity == "action"
+    # its paper ledger stays unlinked from a real buy, as for the forward trials
+    assert store.alerted_entry_cards("2000-01-01", "2100-01-01", {idea.contract["tradingsymbol"]}) == []
 
 
 # ── 7. Data-safety drops: an info row saying why, no sound ──────────────────────────
