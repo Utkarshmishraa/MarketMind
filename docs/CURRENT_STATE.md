@@ -8,25 +8,25 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `67c27aee` | 12 Nov 19:06 IST | deploy/gate of 67c27aee, check passed |
-| broker | `772681de` | 12 Nov 19:29 IST | hotfix of 772681de, check passed |
+| ai | `e9e225c8` | 12 Nov 20:02 IST | deploy/gate of e9e225c8, check passed |
+| broker | `e9e225c8` | 12 Nov 20:02 IST | deploy/gate of e9e225c8, check passed |
 | collector | `c70fd0dc` | 12 Nov 15:59 IST | deploy collector c70fd0dc, check passed |
-| ideas | `67c27aee` | 12 Nov 19:06 IST | deploy/gate of 67c27aee, check passed |
-| jobs | `67c27aee` | 12 Nov 19:06 IST | deploy/gate of 67c27aee, check passed |
-| market-data | `67c27aee` | 12 Nov 19:06 IST | deploy/gate of 67c27aee, check passed |
-| trades | `67c27aee` | 12 Nov 19:06 IST | deploy/gate of 67c27aee, check passed |
-| web | `67c27aee` | 12 Nov 19:06 IST | deploy/gate of 67c27aee, check passed |
+| ideas | `e9e225c8` | 12 Nov 20:02 IST | deploy/gate of e9e225c8, check passed |
+| jobs | `e9e225c8` | 12 Nov 20:02 IST | deploy/gate of e9e225c8, check passed |
+| market-data | `e9e225c8` | 12 Nov 20:02 IST | deploy/gate of e9e225c8, check passed |
+| trades | `e9e225c8` | 12 Nov 20:02 IST | deploy/gate of e9e225c8, check passed |
+| web | `e9e225c8` | 12 Nov 20:02 IST | deploy/gate of e9e225c8, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 12 Nov 20:02 IST · `e9e225c8` · deployed, check passed · T-3395, T-3396
 - 12 Nov 19:29 IST · `772681de` · hotfix: broker, check passed · T-3391
 - 12 Nov 19:06 IST · `67c27aee` · deployed, check passed · T-2273, T-2784, T-3065, T-3071, T-3084, T-3166, T-3178, T-3390, T-3393
 - 12 Nov 16:54 IST · `3d62a370` · hotfix: web, check passed · T-3387
 - 12 Nov 16:48 IST · `fc74db7b` · deployed (trades), check passed · trades at fc74db7b; no ticket names this commit
-- 12 Nov 16:47 IST · `fc74db7b` · deployed (web), check passed · web at fc74db7b; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (59):
+**Open P0/P1 tickets** (60):
 
 - T-3094 P0 (in progress): Deep review of the idea-to-notification system: every limit with source and evidence, past patches, root caus…
 - T-3114 P0 (in review): Notification review fixes before a session: a late idea silent after its window's notice, 'Ready' shown on an…
@@ -38,7 +38,7 @@
 - T-3372 P0 (todo): 7 Dec 2026 session rules: 4 UNVALIDATED rows (close time, F&O close method, two windows); read the NSE implem…
 - T-3373 P0 (todo): 2027 NSE holiday list needed before mid-Dec, else every day reads unknown from 1 Jan and alerts stop (T-766)
 - T-3395 P0 (in review): D-013: no alert blocked for backtest reasons; verdict shown as a chip (owner 12 Nov)
-- T-3396 P0 (todo): Holdings per Kite account: Account B (main) holdings are not shown; Holdings page and holdings sync read only…
+- T-3396 P0 (in review): Holdings per Kite account: Account B (main) holdings are not shown; Holdings page and holdings sync read only…
 - T-2642 P1 (todo): Wed 4 Nov night: MarketMind complete system refinement mandate (owner 1 Nov) - findings to work
 - T-2646 P1 (todo): Mandate W4: two-layer backtest - Layer A underlying edge (direction, MAE/MFE, hit by horizon, target-before-s…
 - T-2755 P1 (todo): Wire approved research-loop candidates into live cards (effective_config in the card builder), owner go-ahead…
@@ -53,7 +53,7 @@
 - T-3192 P1 (in review): Everything automatic: nightly backfill in the chain; watchlist keeps stretched picks, flagged
 - T-3202 P1 (in progress): Machine health guard: one heavy job at a time, memory and heat watched, jobs wait when the PC is short
 - T-3204 P1 (in review): Hold sector membership and per-stock futures OI, for the pullback read and alerts
-- … and 34 more (Development page)
+- … and 35 more (Development page)
 
 **Waits on the owner** (1; the Development page's Needs you rule):
 
