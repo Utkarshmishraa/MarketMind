@@ -411,7 +411,18 @@ def _line(values: list[float], days: list[str]) -> dict:
     out = line(values, days)
     if out.get("n"):
         out["se"] = clustered_se(values, days)
+        out["day_mean"] = day_mean(values, days)
     return out
+
+
+def day_mean(values: list[float], days: list[str]) -> float | None:
+    """Audit 13 Nov 2026: the mean of per-day means, the estimator the day-clustered t and ``se`` belong to (``mean`` is per trade)."""
+    per: dict = defaultdict(list)
+    for v, d in zip(values, days):
+        if v is not None and math.isfinite(float(v)):
+            per[d].append(float(v))
+    means = [sum(v) / len(v) for v in per.values()]
+    return round(sum(means) / len(means), 6) if means else None
 
 
 def clustered_se(values: list[float], days: list[str]) -> float | None:
@@ -529,7 +540,8 @@ def _agg_line(days: dict, counts: dict | None) -> dict:
     t = round(float((sum(means) / k) / (sd / math.sqrt(k))), 2) if n >= 2 and sd else None
     median = _median_of(counts or {})
     return {"n": int(n), "days": k, "mean": round(total / n, 3), "median": None if median is None else round(median, 3),
-            "win_pct": round(wins / n * 100, 1), "t": t, "se": None if sd is None else round(sd / math.sqrt(k), 6)}
+            "win_pct": round(wins / n * 100, 1), "t": t, "se": None if sd is None else round(sd / math.sqrt(k), 6),
+            "day_mean": round(sum(means) / k, 6)}
 
 
 def score_fold(a: dict | None, half_cut: str | None, market: dict[str, str]) -> dict:
@@ -572,22 +584,31 @@ def _se(block: dict) -> float | None:
     return abs(float(mean) / float(t)) if t and mean is not None else None
 
 
+def _center(block: dict) -> float | None:
+    """Audit 13 Nov 2026: the mean the day-clustered ``se`` belongs to: ``day_mean`` (per-day means averaged); a block scored before it was kept
+    falls back to its per-trade ``mean`` (the same when every day has one trade, as on the index lines)."""
+    v = block.get("day_mean")
+    if v is None:
+        v = block.get("mean")
+    return None if v is None else float(v)
+
+
 def edge_over_control(line: dict, control: dict | None) -> dict | None:
     """T-3256: the rule line's EDGE OVER the control's same line, shaped as a line for ``tier_of``: ``all`` (the rule's n and days; mean =
-    rule mean minus control mean; t = Welch's on the two day-clustered standard errors) and both halves' differences. None when the control
+    rule mean minus control mean, each the mean of per-day means (``_center``: the estimator the se belongs to); t = Welch's on the two day-clustered standard errors) and both halves' differences. None when the control
     has no trade in this line."""
     a, c = (line or {}).get("all") or {}, ((control or {}).get("all") or {})
-    if not a.get("n") or not c.get("n") or a.get("mean") is None or c.get("mean") is None:
+    if not a.get("n") or not c.get("n") or _center(a) is None or _center(c) is None:
         return None
-    diff = float(a["mean"]) - float(c["mean"])
+    diff = _center(a) - _center(c)
     se_a, se_c = _se(a), _se(c)
     se = math.sqrt(se_a ** 2 + se_c ** 2) if se_a is not None and se_c is not None else None
     t = round(diff / se, 2) if se else None
     halves = {}
     for half in ("first", "second"):
         h, ch = ((line or {}).get("halves") or {}).get(half) or {}, ((control or {}).get("halves") or {}).get(half) or {}
-        ok = h.get("n") and ch.get("n") and h.get("mean") is not None and ch.get("mean") is not None
-        halves[half] = {"n": h.get("n") or 0, "mean": round(float(h["mean"]) - float(ch["mean"]), 3) if ok else None}
+        ok = h.get("n") and ch.get("n") and _center(h) is not None and _center(ch) is not None
+        halves[half] = {"n": h.get("n") or 0, "mean": round(_center(h) - _center(ch), 3) if ok else None}
     return {"all": {"n": a["n"], "days": a.get("days"), "mean": round(diff, 3), "t": t, "control_mean": c["mean"], "control_n": c["n"]},
             "halves": halves}
 
@@ -848,8 +869,7 @@ def tiers(results: list[dict], library_tries: int, controls: dict[str, dict] | N
                 basis = "no control: graded on the raw mean"
             graded[(r["name"], line)] = (edge or readings[PRIMARY], edge, control["name"] if edge is not None else None, basis)
             primary_p[(r["name"], line)] = one_sided_p((graded[(r["name"], line)][0].get("all") or {}).get("t"))
-    every = {**{("try", i): 1.0 for i in range(max(0, library_tries - len(primary_p)))}, **primary_p}
-    adjusted = holm(every, HOLM_ALPHA)
+    adjusted = holm(primary_p, HOLM_ALPHA, m=library_tries)   # every counted try is in m; the unscored ones at p = 1
     q = bh_adjusted({**{k: 1.0 for k in (registered or [])}, **primary_p}) if primary_p else {}
     for r in results:
         r["tiers"] = {}

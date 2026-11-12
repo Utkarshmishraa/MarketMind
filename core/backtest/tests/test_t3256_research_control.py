@@ -213,7 +213,9 @@ def test_the_night_grades_each_cell_over_its_control_and_never_grades_or_counts_
         ctrl = control_lines[c["line"]][rr.PRIMARY]["all"]
         assert c["graded_on"] == "edge over control" and "CONTROL_EVERY3_STOCKS" in c["basis"]
         assert c["control_mean_net_pct"] == ctrl["mean"]
-        assert c["edge_over_control_pct"] == pytest.approx(round(c["mean_net_pct"] - ctrl["mean"], 3))
+        mine = by["XO_EMA_9_21_STOCKS"]["development"]["lines"][c["line"]][rr.PRIMARY]["all"]
+        # audit 13 Nov 2026: the edge is the difference of the per-day means (the estimator the day-clustered se belongs to)
+        assert c["edge_over_control_pct"] == pytest.approx(round(mine["day_mean"] - ctrl["day_mean"], 3))
         assert c["edge_t"] is not None
     flag = by["FLAG_POLE"]["tiers"]
     assert flag and all(t["basis"].startswith("no control") and t["edge_over_control_pct"] is None for t in flag.values())
