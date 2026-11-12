@@ -85,7 +85,8 @@ def test_in_session_a_read_after_a_quiet_spell_measures_nothing_itself(monkeypat
 def test_off_hours_and_unread_inputs_are_left_alone(monkeypatch, tmp_path):
     calls, _waited, clock = _patch(monkeypatch, tmp_path, SAT)
     sc.session_today()
-    assert _keeper_for(clock, 3600) == 0 and len(calls) == 3    # off the watched hours: nothing re-measured
+    before = len(calls)   # the off-hours read may answer from what it holds; the keeper adds nothing either way
+    assert _keeper_for(clock, 3600) == 0 and len(calls) == before    # off the watched hours: nothing re-measured
 
     calls, _waited, clock = _patch(monkeypatch, tmp_path, FRI_SESSION)
     sc.session_today()

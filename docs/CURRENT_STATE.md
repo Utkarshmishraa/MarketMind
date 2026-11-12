@@ -8,22 +8,22 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `a7ac8545` | 12 Nov 04:06 IST | deploy/gate of a7ac8545, check passed |
-| broker | `a7ac8545` | 12 Nov 04:06 IST | deploy/gate of a7ac8545, check passed |
+| ai | `a7ac8545` | 12 Nov 05:39 IST | rolled back after b15ac7c0 failed |
+| broker | `a7ac8545` | 12 Nov 05:39 IST | rolled back after b15ac7c0 failed |
 | collector | `a7ac8545` | 12 Nov 04:06 IST | deploy collector a7ac8545, check passed |
-| ideas | `a7ac8545` | 12 Nov 04:06 IST | deploy/gate of a7ac8545, check passed |
-| jobs | `a7ac8545` | 12 Nov 04:06 IST | deploy/gate of a7ac8545, check passed |
-| market-data | `a7ac8545` | 12 Nov 04:06 IST | deploy/gate of a7ac8545, check passed |
-| trades | `a7ac8545` | 12 Nov 04:06 IST | deploy/gate of a7ac8545, check passed |
-| web | `a7ac8545` | 12 Nov 04:06 IST | deploy/gate of a7ac8545, check passed |
+| ideas | `a7ac8545` | 12 Nov 05:39 IST | rolled back after b15ac7c0 failed |
+| jobs | `a7ac8545` | 12 Nov 05:39 IST | rolled back after b15ac7c0 failed |
+| market-data | `a7ac8545` | 12 Nov 05:39 IST | rolled back after b15ac7c0 failed |
+| trades | `a7ac8545` | 12 Nov 05:39 IST | rolled back after b15ac7c0 failed |
+| web | `a7ac8545` | 12 Nov 05:39 IST | rolled back after b15ac7c0 failed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 12 Nov 05:39 IST · `a7ac8545` · rolled back to a7ac8545 after b15ac7c0 · every service at a7ac8545; no ticket names this commit
+- 12 Nov 05:20 IST · `b15ac7c0` · not deployed: the deploy stopped · every service at b15ac7c0; no ticket names this commit
 - 12 Nov 04:06 IST · `a7ac8545` · collector deployed, check passed · collector at a7ac8545; no ticket names this commit
 - 12 Nov 04:06 IST · `a7ac8545` · deployed, check passed · T-2995, T-3061, T-3173, T-3203, T-3237, T-3239, T-3255, T-3257, T-3263, T-3313, T-3314, T-3316
 - 12 Nov 02:43 IST · `de944311` · collector deployed, check passed · collector at de944311; no ticket names this commit
-- 12 Nov 02:42 IST · `de944311` · deployed, check passed · T-2763, T-2802, T-3113, T-3145, T-3163, T-3175, T-3204, T-3205, T-3209, T-3210, T-3222, T-3223, T-3224, T-3258, T-3261, T-3262, T-3275, T-3276, T-3277, T-3278, T-3310, T-3311
-- 12 Nov 01:14 IST · `08dec074` · collector deployed, check passed · collector at 08dec074; no ticket names this commit
 <!-- status:live:end -->
 
 **Open P0/P1 tickets** (129):
