@@ -41,6 +41,7 @@ const FAVOURITES = ['NIFTY 50', 'NIFTY BANK', 'NIFTY NEXT 50', 'NIFTY 100'];
 const INDEX_KEY = 'mia.dash.index';
 const LAST_CLOSE_KEY = 'mia.dash.last-close.v1';
 const FOCUS_INDEX = 'NSE:NIFTY 500';   // the sector map of every pick (the heatmap's own member list)
+const LIST_CARDS = new Set(['desk', 'watchlist', 'provisional', 'watchlist-results']);   // pickCards.jsx
 const PRE_PHASES = new Set(['EARLY', 'PREOPEN']);
 const CLOSE_CACHE_PHASES = new Set(['POSTAUCTION', 'CLOSED']);
 const CLOSED_PHASES = new Set(['EARLY', 'CLOSED', 'POSTAUCTION', 'HOLIDAY', 'WEEKEND']);
@@ -248,11 +249,12 @@ export function dashboardCards({view, ui, set, universe, sparks = {}, cols = nul
       // T-1076: last-close values carry their session date ("last close · Fri 16 Oct"), not just "close"
       footer: <><span className={styles.footText} title="Price moves only, not a recommendation · never an order"><span data-testid="heat-age" title={view.heatFresh?.title || undefined}>{view.heatFresh?.closed && /^last close/.test(view.heatFresh.text || '')
         ? view.heatFresh.text : heatAge.asOf ? <CardAge {...heatAge} /> : null}</span>{view.heatFresh?.closed || heatAge.asOf ? ' · ' : null}Price moves only, not a recommendation · never an order</span><GlossaryLink /></>};
-  const reads = {n50: 'indices', bank: 'indices', events: 'plan', phase: 'plan', watchlist: 'plan', 'watchlist-results': 'plan', sectors: 'companies', moves: 'companies', heat: universe.error ? 'companies' : 'catalogue', desk: 'monitor'};
+  const reads = {n50: 'indices', bank: 'indices', events: 'plan', phase: 'plan', watchlist: 'plan', provisional: 'plan', 'watchlist-results': 'plan', sectors: 'companies', moves: 'companies', heat: universe.error ? 'companies' : 'catalogue', desk: 'monitor'};
   const shown = (withHeat ? [...list, heat] : list).map(card => withReadFailure(card, view.readFailures?.[reads[card.id]]));
   const ordered = orderedSections('dashboard', pagePhase, shown, card => card.urgency, pageOrder('dashboard', pagePhase));
-  // T-1765: beside the wide heatmap every other card is one column wide (each as tall as its content, T-2115)
-  return where.narrowSides ? ordered.map(c => (c.id === 'heat' ? c : {...c, w: 1})) : ordered;
+  // T-1765: beside the wide heatmap every other card is one column wide (each as tall as its content, T-2115), except
+  // the pick lists (owner 12 Nov 2026: their tiles sit side by side, not in one long column; pickCards LIST_W)
+  return where.narrowSides ? ordered.map(c => (c.id === 'heat' || LIST_CARDS.has(c.id) ? c : {...c, w: 1})) : ordered;
   }
 }
 

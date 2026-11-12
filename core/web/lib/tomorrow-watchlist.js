@@ -66,6 +66,12 @@ export function resultsView(results) {
       verdict: str(r.verdict),
       word: str(r.verdict_word),
       move: r.move && isNum(r.move.pct) ? `${[str(r.move.call), moveWords(r.move)].filter(Boolean).join(' · ')} · ${str(r.move.at)}` : '',
+      // owner 12 Nov 2026 (compact result tiles): the call's side and the move in % for chips; the sentence above is their title
+      side: str(r.move && r.move.call).split(',')[0].trim(),
+      movePct: r.move && isNum(r.move.pct) ? signedNumber(r.move.pct, 2, ' %') : '',
+      moveWord: str(r.move && r.move.word),
+      moveTone: !(r.move && isNum(r.move.pct)) || r.move.pct === 0 ? 'none' : r.move.pct > 0 ? 'gain' : 'loss',
+      href: heatmapHref(r.symbol),
       text: str(r.verdict_text),
       also: list(r.also).map(str),
       ideas: str(r.ideas_text),
@@ -134,8 +140,10 @@ export function pickRow(p, liveAnswer = null, sectorOf = null) {
     const side = t.side || sideOf(p);
     const up = side !== 'PE';
     const gap = isNum(price) ? (up ? t.level - price : price - t.level) : null;
-    return {text: `${side} ${up ? 'above' : 'below'} ${fixed(t.level)}`,
-      distance: gap === null ? '' : gap <= 0 ? `${side} level passed` : `${exactMoney(gap)} (${fixed(gap / price * 100, 1)} %) to the ${side} level`};
+    return {side, text: `${side} ${up ? 'above' : 'below'} ${fixed(t.level)}`,
+      distance: gap === null ? '' : gap <= 0 ? `${side} level passed` : `${exactMoney(gap)} (${fixed(gap / price * 100, 1)} %) to the ${side} level`,
+      // owner 12 Nov 2026 (compact pick tiles): the short form for a chip; the full sentence stays its title
+      near: gap === null ? '' : gap <= 0 ? `${side} passed` : `${fixed(gap / price * 100, 1)} % to ${side}`};
   });
   return {
     symbol,
@@ -147,6 +155,10 @@ export function pickRow(p, liveAnswer = null, sectorOf = null) {
     change: change === null ? '' : `${exactMoney(change, {sign: true})} (${signedNumber(change / ref * 100, 2, ' %')})`,
     tone: change === null || change === 0 ? 'none' : change > 0 ? 'gain' : 'loss',
     href: heatmapHref(symbol),
+    // owner 12 Nov 2026 (compact pick tiles): the side chip, the change in % only and the distance in short chips
+    side: [...new Set(levels.map(l => l.side))].join(' · ') || (str(p && p.plain && p.plain.direction) ? sideOf(p) : ''),
+    changePct: change === null ? '' : signedNumber(change / ref * 100, 2, ' %'),
+    near: levels.map(l => l.near).filter(Boolean).join(' · '),
   };
 }
 

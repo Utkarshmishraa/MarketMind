@@ -1,10 +1,15 @@
 // The Dashboard's pick cards (moved out of Dashboard.jsx, owner 12 Nov 2026): Ideas on the Desk with the next session's
-// list, Tomorrow's watchlist and how the last list did. Every pick row is the one PickRow (name · sector · level · price ·
-// change · distance; the name opens the heatmap on that stock). Words from lib/tomorrow-watchlist.js; RESEARCH only.
-import PickRow from './PickRow';
+// list, Tomorrow's watchlist, the provisional list built in session for the next one, and how the last list did. Every
+// list is a grid of compact tiles (PickRow / ResultTile: name and side chip, numbers as chips, one short line); the long
+// sentences sit in each card's detail popup. Words from lib/tomorrow-watchlist.js; RESEARCH only.
+import {DetailPanel, Loading} from '@/components/ui';
+import PickRow, {PickGrid, ResultTile} from './PickRow';
 import {WatchlistItems, WatchlistResults} from './TomorrowWatchlist';
 import {nextSetups, watchlistView} from '@/lib/tomorrow-watchlist.js';
 import styles from './Dashboard.module.css';
+
+// owner 12 Nov 2026: a list card takes two grid columns where the grid has them (one on a phone), so its tiles sit side by side
+const LIST_W = 2;
 
 /** Ideas on the Desk. `onPick(symbol)`: a pick's name focuses the heatmap on it. */
 export function deskCard(view, onPick = null) {
@@ -16,33 +21,67 @@ export function deskCard(view, onPick = null) {
   // owner 11 Nov 2026: the provisional list (built in session about 15:10) shows beside waiting ideas too
   const listed = nextSetups(view.plan?.tomorrow_watchlist, 4, view.sectorOf);
   const next = view.desk?.count && !listed?.provisional ? null : listed;
+  const notes = next ? [next.overnight, next.changes].filter(Boolean) : [];
   return {id: 'desk', title: 'Ideas on the Desk', urgency: 'act', calm: !view.desk?.count, ...(view.desk?.asOf ? {asOf: view.desk.asOf, staleAfterS: 60} : {}),
+    ...(next?.first.length ? {w: LIST_W} : {}),
+    ...(notes.length ? {detail: <DetailPanel label="Next session's list" testId="desk-next-detail" why={notes.join(' ')} />} : {}),
     body: <>
       <p className={styles.line} data-testid="desk-waiting">{deskLine}</p>
       {next ? <div data-testid="desk-next-list">
         <p className={styles.line}><a href="/orchestrator">{next.heading} ›</a></p>
-        {next.first.map(p => <PickRow key={p.symbol} row={p} extra={p.extra} testId="desk-next-pick" onOpen={onPick} />)}
+        <PickGrid>{next.first.map(p => <PickRow key={p.symbol} row={p} extra={p.extra} testId="desk-next-pick" onOpen={onPick} />)}</PickGrid>
         {next.more ? <p className={styles.dim}>+{next.more} more on the Desk</p> : null}
-        {next.overnight ? <p className={styles.line} data-testid="desk-next-overnight">{next.overnight}</p> : null}
-        {next.changes ? <p className={styles.line} data-testid="desk-next-changes">{next.changes}</p> : null}
       </div> : null}
     </>};
 }
 
-/** T-2771 Tomorrow's watchlist and T-3098 how the last closed list did (its own card), or none. */
+const listBody = (wl, onPick, testId) => <div data-testid={testId}>
+  <p className={styles.line}><span className="ui-chip">{wl.label}</span>{wl.gap ? <> {wl.gap}</> : null}</p>
+  {wl.items.length ? <PickGrid>{wl.items.map(i => <PickRow key={i.symbol} row={i.row} onOpen={onPick}
+    extra={wl.provisional ? [i.dayMove, i.hold].filter(Boolean).join(' · ') : ''} />)}</PickGrid> : null}
+</div>;
+
+// the long form of a list (why each was picked, what could trigger, its record) behind the card's detail popup
+const listDetail = (wl, label) => <DetailPanel label={label} testId="watchlist-detail"
+  why={[wl.overnight, wl.changes].filter(Boolean).join(' ') || wl.note || undefined}>
+  <WatchlistItems items={wl.items} />
+</DetailPanel>;
+
+/** Owner 12 Nov 2026: the list built in session for the next one (about 15:10); always on the page, saying why it is empty. */
+function provisionalCard(view, wl, onPick) {
+  const card = {id: 'provisional', urgency: 'watch', w: LIST_W};
+  if (wl?.provisional) return {...card, title: wl.heading, body: listBody(wl, onPick, 'provisional-list'), detail: listDetail(wl, wl.heading)};
+  const title = 'Next session\'s list (built in session)';
+  if (view.planLoading) return {...card, title, body: <Loading label="Reading the next session's list" lines={2} />};
+  const why = wl?.changes ? `The evening list has replaced it. ${wl.changes}`
+    : 'No list yet today. It is built in session shortly before the close, from the day\'s candles, for the next session.';
+  return {...card, title, calm: true, body: <p className={styles.line} data-testid="provisional-empty">{why}</p>};
+}
+
+/** T-2771 Tomorrow's watchlist, the provisional list and T-3098 how the last closed list did (its own card, always there
+ *  while the plan has a list: the result, or why there is none yet). */
 export function watchlistCards(view, onPick = null) {
   const wl = watchlistView(view.plan?.tomorrow_watchlist, view.watchlistLive, view.sectorOf);
-  if (!wl) return [];
-  // Owner, 7 Nov 2026: the title names the session it is for and the close it comes from; the picks come first
-  const cards = [{id: 'watchlist', title: wl.heading, urgency: 'watch', body: <div data-testid="dashboard-watchlist">
-    <p className={styles.line}>{wl.label}</p>
-    {wl.gap ? <p className={styles.line}>{wl.gap}</p> : null}
-    {wl.overnight ? <p className={styles.line} data-testid="watchlist-overnight">{wl.overnight}</p> : null}
-    {wl.changes ? <p className={styles.line} data-testid="watchlist-changes">{wl.changes}</p> : null}
-    <WatchlistItems items={wl.items} onOpen={onPick} />
-    {!wl.results && wl.resultNote ? <p className={styles.line} data-testid="watchlist-result-note">{wl.resultNote}</p> : null}
-    {wl.previous && !wl.results ? <p className={styles.line}>{wl.previous}</p> : null}</div>}];
-  if (wl.results) cards.push({id: 'watchlist-results', title: wl.results.title, urgency: 'watch',
-    body: <WatchlistResults results={wl.results} previous={wl.previous} note={wl.resultNote} />});
+  const cards = [];
+  // Owner, 7 Nov 2026: the title names the session it is for and the close it comes from; the picks come first.
+  // The provisional list has its own card (below), never twice.
+  if (wl && !wl.provisional) cards.push({id: 'watchlist', title: wl.heading, urgency: 'watch', w: LIST_W,
+    body: listBody(wl, onPick, 'dashboard-watchlist'), detail: listDetail(wl, wl.heading)});
+  cards.push(provisionalCard(view, wl, onPick));
+  if (!wl) return cards;
+  // owner 12 Nov 2026: what worked and what did not on the last list, back on the Dashboard as tiles with a verdict chip
+  const r = wl.results;
+  cards.push(r ? {id: 'watchlist-results', title: r.title, urgency: 'watch', w: LIST_W,
+    body: <div data-testid="watchlist-results-card">
+      {wl.resultNote ? <p className={styles.line} data-testid="watchlist-result-note">{wl.resultNote}</p> : null}
+      <p className={styles.line} data-testid="watchlist-results-summary"><b>{r.summary}</b></p>
+      <PickGrid testId="results-grid">{r.picks.map(p => <ResultTile key={p.symbol} r={p} onOpen={onPick} />)}</PickGrid>
+    </div>,
+    detail: <DetailPanel label={r.title} testId="watchlist-results-detail"><WatchlistResults results={r} previous={wl.previous} note={wl.resultNote} /></DetailPanel>}
+    : {id: 'watchlist-results', title: 'How the last list did', urgency: 'watch', calm: true,
+      body: <div data-testid="watchlist-results-card">
+        <p className={styles.line} data-testid="watchlist-result-note">{wl.resultNote || 'No result yet for the last list.'}</p>
+        {wl.previous ? <p className={styles.line}>{wl.previous}</p> : null}
+      </div>});
   return cards;
 }

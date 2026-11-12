@@ -32,7 +32,7 @@ describe('a pick row: name, sector, level, price, change, distance', () => {
   it('off-market: the last close with its time, the change against the close before, the distance to the level', () => {
     expect(pickRow(WAITING, null, sectorOf)).toEqual({symbol: 'INFY', sector: 'Information Technology', levels: 'CE above 1,530.00',
       distance: '₹30.00 (2.0 %) to the CE level', price: '₹1,500.00', at: 'Wed 11 Nov close', change: '+₹20.00 (+1.35 %)', tone: 'gain',
-      href: '/dashboard?heatmap=INFY'});
+      href: '/dashboard?heatmap=INFY', side: 'CE', changePct: '+1.35 %', near: '2.0 % to CE'});
   });
   it('in session: the live price against the previous close, both levels, a passed level said so', () => {
     const row = pickRow(WAITING, LIVE, sectorOf);
@@ -47,11 +47,12 @@ describe('a pick row: name, sector, level, price, change, distance', () => {
   it('draws every field in that order, the name a link to the heatmap on it', () => {
     const html = renderToStaticMarkup(<PickRow row={pickRow(WAITING, null, sectorOf)} extra="On paper" />);
     const at = id => html.indexOf(`data-testid="${id}"`);
-    expect(at('pick-name')).toBeLessThan(at('pick-sector'));
-    expect(at('pick-sector')).toBeLessThan(at('pick-levels'));
+    // owner 12 Nov 2026 (compact tiles): name and side chip, then the number chips, then the one short line
+    expect(at('pick-name')).toBeLessThan(at('pick-levels'));
     expect(at('pick-levels')).toBeLessThan(at('pick-price'));
     expect(at('pick-price')).toBeLessThan(at('pick-change'));
     expect(at('pick-change')).toBeLessThan(at('pick-distance'));
+    expect(at('pick-distance')).toBeLessThan(at('pick-extra'));
     expect(html).toContain('href="/dashboard?heatmap=INFY"');
     expect(heatmapHref('M&M')).toBe('/dashboard?heatmap=M%26M');
   });
@@ -72,7 +73,8 @@ describe('the Dashboard pick cards', () => {
     const [card] = watchlistCards(view);
     const html = renderToStaticMarkup(card.body);
     expect(html.match(/data-testid="pick-row"/g)).toHaveLength(2);
-    expect(html).toContain('₹30.00 (2.0 %) to the CE level');
+    expect(html).toContain('2.0 % to CE');
+    expect(html).toContain('title="₹30.00 (2.0 %) to the CE level"');   // the full sentence stays the chip's title
   });
 });
 

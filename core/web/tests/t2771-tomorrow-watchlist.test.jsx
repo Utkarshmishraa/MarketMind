@@ -148,8 +148,10 @@ describe("Tomorrow's watchlist", () => {
     expect(render(done.body)).toContain('1 of 2 worked');
     expect(render(done.body)).toContain('No result yet: this list is for Fri 6 Nov');
     const none = cardsOf({...UPCOMING, results: {state: 'NONE', note: 'No result yet: nothing ran.'}});
-    expect(none.map(c => c.id)).not.toContain('watchlist-results');
-    expect(render(none.find(c => c.id === 'watchlist').body)).toContain('5 of 12 shares became ideas');
+    // owner 12 Nov 2026: the results card stays on the page and says why there is no result yet, with the last list's line
+    const empty = render(none.find(c => c.id === 'watchlist-results').body);
+    expect(empty).toContain('No result yet: nothing ran.');
+    expect(empty).toContain('5 of 12 shares became ideas');
   });
   it('says on the folded Desk line which session the list is for, names the picks, and how to open it', () => {
     const html = render(<TomorrowWatchlist block={UPCOMING} />);
