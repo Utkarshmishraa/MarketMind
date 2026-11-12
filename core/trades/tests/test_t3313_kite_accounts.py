@@ -114,8 +114,9 @@ def test_t3313_the_same_contract_in_two_accounts_is_two_legs_and_never_mixed(tra
     net = body["day"]["day_net"]
     assert net["scope"] == "BOOK" and net["scope_label"] == "Account A"
     assert [a["account"] for a in net["tracked"]] == ["second"]
-    totals = view_parts.totals(body, [])["today"]
-    assert totals["scope"] == "Account A" and [a["label"] for a in totals["tracked"]] == ["Account B"]
+    book, second = view_parts.totals(body, []), view_parts.totals(body, [], "second")   # T-3419: one block per account
+    assert book["account"]["label"] == "Account A" and book["today"]["net"] == net["value"]
+    assert second["account"]["label"] == "Account B" and second["today"]["net"] == net["tracked"][0]["value"]
 
 
 def test_t3313_a_failed_read_of_the_second_account_never_closes_its_legs(tracker, two):

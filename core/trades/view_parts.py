@@ -8,6 +8,8 @@ from __future__ import annotations
 from datetime import date, timedelta
 from typing import Any
 
+from shared.contracts import kite_session
+from shared.contracts.kite_session import account_meta, book_account, item_account
 from shared.contracts.session_date import IST
 from trades import view_file, view_lines
 from trades.personal_config import tracked_tag
@@ -126,7 +128,7 @@ def week_start(session: str) -> date:
     return day - timedelta(days=day.weekday())
 
 
-def _tally(rows: list[dict]) -> dict:
+def tally(rows: list[dict]) -> dict:
     nets = [r["net"] for r in rows]
     known = [n for n in nets if n is not None]
     return {"net": round(sum(known), 2) if known or not nets else None, "trades": len(rows),
@@ -134,37 +136,43 @@ def _tally(rows: list[dict]) -> dict:
             "unknown": len(nets) - len(known)}
 
 
-def totals(positions: dict, closed: list[dict]) -> dict:
+def totals(positions: dict, closed: list[dict], account: str | None = None) -> dict:
     """Today (the tracker's one day net of the figures' session) and this week (the legs closed since Monday, net of
-    charges, plus what is open now). One computation, every screen shows these."""
+    charges, plus what is open now) of ONE Kite ``account`` (T-3419; default the main book's). One computation, every
+    screen shows these. T-3391: two accounts are never mixed: the book's day net is the tracker's headline; a tracked
+    account's is its own (``day_net.tracked``), its trade counts those of its own legs closed that session."""
+    account = account or book_account().id
     day = positions.get("day") or {}
     view = day.get("view") or {}
     session = view.get("session") or day.get("date")
     net = day.get("day_net") or {}
-    # T-3391: the book's figures only; a tracked account's leg (labelled ``account``) is never in them
+    mine = [r for r in closed if item_account(r) == account]
     open_pnls = [_num(i.get("pnl")) for i in positions.get("items") or []
-                 if str(i.get("status")).upper() == "OPEN" and not i.get("account")]
+                 if str(i.get("status")).upper() == "OPEN" and item_account(i) == account]
     open_now = None if None in open_pnls else round(sum(open_pnls), 2)
-    today = {"label": view.get("words") or "Today", "is_today": view.get("is_today", True), "net": _num(net.get("value")),
-             "charges": _num(net.get("charges")), "trades": _num(day.get("trades")), "won": _num(day.get("wins")),
-             "lost": _num(day.get("losses")), "open": open_now, "word": _day_word(net),
-             "help": net.get("reason") or net.get("label")}
-    if net.get("tracked") is not None:   # T-3391: the headline is the book's; each tracked account's net beside it
-        today.update(scope=net.get("scope_label"),
-                     tracked=[{"label": a.get("label"), "net": _num(a.get("value")), "word": _day_word(a)}
-                              for a in net["tracked"] if isinstance(a, dict)])
+    base = {"label": view.get("words") or "Today", "is_today": view.get("is_today", True), "open": open_now}
+    if account == book_account().id:
+        today = {**base, "net": _num(net.get("value")), "charges": _num(net.get("charges")),
+                 "trades": _num(day.get("trades")), "won": _num(day.get("wins")), "lost": _num(day.get("losses")),
+                 "word": _day_word(net), "help": net.get("reason") or net.get("label")}
+    else:
+        own = next((a for a in net.get("tracked") or [] if isinstance(a, dict) and a.get("account") == account), {})
+        t = tally([r for r in mine if session and r.get("day") == session])
+        today = {**base, "net": _num(own.get("value")), "charges": None, "trades": t["trades"], "won": t["won"],
+                 "lost": t["lost"], "word": _day_word(own),
+                 "help": own.get("words") or "This account's own trades today, after charges."}
+    who = {"account": account_meta(account)} if len(kite_session.ACCOUNTS) > 1 else {}
     if not session:
-        return {"today": today, "week": {"state": "unreadable", "word": "could not be read",
-                                         "help": "The session of these figures is not known yet."}}
+        return {**who, "today": today, "week": {"state": "unreadable", "word": "could not be read",
+                                                "help": "The session of these figures is not known yet."}}
     start = week_start(session)
-    week_rows = [r for r in closed if r.get("day") and start.isoformat() <= r["day"] <= session and not r.get("account")]
-    t = _tally(week_rows)
+    t = tally([r for r in mine if r.get("day") and start.isoformat() <= r["day"] <= session])
     week = {"label": f"Week from {start:%a} {start.day} {start:%b}", "from": start.isoformat(), "to": session, **t,
             "open": open_now, "word": "not known" if t["unknown"] else _money_word(t["net"]),
             "help": (f"{t['unknown']} {'trades' if t['unknown'] > 1 else 'trade'} this week {'have' if t['unknown'] > 1 else 'has'} "
                      "no net yet (fills not read)." if t["unknown"] else
                      "Closed this week, after charges. Open P&L is apart.")}
-    return {"today": today, "week": week}
+    return {**who, "today": today, "week": week}
 
 
 def _money_word(value: float | None) -> str:

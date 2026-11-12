@@ -31,18 +31,22 @@ export function totalsKpis(part, {loading = false, builtAt = null} = {}) {
     return [tile('today', 'Net today', null, {loading, reason}), tile('open', 'Open P&L', null, {loading, reason}),
       tile('week', 'Net this week', null, {loading, reason})];
   }
-  const {today = {}, week = {}} = part;
+  // T-3419 (owner 12 Nov 2026): Both = each Kite account's own three tiles, side by side, named; never one mixed total
+  if (Array.isArray(part.accounts)) return part.accounts.flatMap(block => accountTiles(tile, block, ` · ${block.account?.label || ''}`));
+  return accountTiles(tile, part, '');
+}
+
+/** One account's three tiles (net today, open P&L, net this week); `scope` names the account under Both. */
+function accountTiles(tile, block, scope) {
+  const {today = {}, week = {}} = block;
   const closed = today.is_today === false;
-  // T-3391 (owner 12 Nov 2026): with a tracked Kite account the headline tiles are the main book's alone, named, and
-  // each tracked account has its own tile, labelled tracked; nothing adds the two (no mixed totals)
-  const tracked = Array.isArray(today.tracked) ? today.tracked : [];
-  const scope = tracked.length && today.scope ? ` · ${today.scope}` : '';
+  const id = k => (scope ? `${k}-${block.account?.letter || block.account?.id}` : k);
   return [
-    tile('today', (closed ? `Net · ${today.label}` : 'Net today') + scope, today.net, {change: tradesWords(today), stale: today.word === 'stale', closed,
-      reason: isNum(today.net) ? undefined : today.help || 'Not known yet.'}),
-    ...tracked.map((a, i) => tile(`today-tracked-${i}`, `Net today · ${a.label} (tracked)`, a.net, {help: TRADES_KPI_HELP.today, closed,
-      stale: a.word === 'stale', reason: isNum(a.net) ? undefined : 'Not known yet.'})),
-    tile('open', `Open P&L${scope}`, today.open, {closed, reason: isNum(today.open) ? undefined : 'A position has no price yet.'}),
-    tile('week', `Net this week${scope}`, week.net, {change: tradesWords(week), closed, reason: isNum(week.net) ? undefined : week.help || 'Not known yet.'}),
+    tile(id('today'), (closed ? `Net · ${today.label}` : 'Net today') + scope, today.net, {help: TRADES_KPI_HELP.today,
+      change: tradesWords(today), stale: today.word === 'stale', closed, reason: isNum(today.net) ? undefined : today.help || 'Not known yet.'}),
+    tile(id('open'), `Open P&L${scope}`, today.open, {help: TRADES_KPI_HELP.open, closed,
+      reason: isNum(today.open) ? undefined : 'A position has no price yet.'}),
+    tile(id('week'), `Net this week${scope}`, week.net, {help: TRADES_KPI_HELP.week, change: tradesWords(week), closed,
+      reason: isNum(week.net) ? undefined : week.help || 'Not known yet.'}),
   ];
 }

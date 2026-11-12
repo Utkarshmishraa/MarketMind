@@ -24,9 +24,11 @@ import logging
 from datetime import date as Date, datetime, timedelta, timezone
 from typing import Any, Awaitable, Callable
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, HTTPException, Query
 
 from ideas import pnl_contract
+from shared.contracts import kite_session
+from shared.contracts.kite_session import ACCOUNT_CHOICE_PATTERN, account_scope
 from shared.contracts.money import rupees
 
 log = logging.getLogger(__name__)
@@ -398,13 +400,20 @@ def build_router(tracker_url: str | None = None, idea_store=None, trading_db=Non
         ledger = PaperLedger(ledger_path(trading_db))
 
     @router.get("/api/ideas/personal/day-review")
-    async def personal_day_review(date: str | None = Query(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")):
+    async def personal_day_review(date: str | None = Query(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$"),
+                                  account: str | None = Query(default=None, pattern=ACCOUNT_CHOICE_PATTERN)):
+        """T-3419: ``account`` a | b | both (default the main book's): your side of the review is that account's own
+        trades; both = one review per account side by side under ``accounts`` (never one mixed tally)."""
+        try:
+            ids = account_scope(account)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
         today = now_fn().astimezone(IST).date().isoformat()
         day = date or today
-        _how, body = await kept.read(day, today, None, lambda: build(day, today))
+        _how, body = await kept.read(f"{day}|{'+'.join(ids)}", today, None, lambda: build(day, today, ids))
         return body
 
-    async def build(day: str, today: str) -> dict:
+    async def build(day: str, today: str, ids: tuple[str, ...]) -> dict:
         now = now_fn()
         past = day != today
         if past:
@@ -417,6 +426,23 @@ def build_router(tracker_url: str | None = None, idea_store=None, trading_db=Non
             log.warning("day_review_tracker_unavailable reason=%s", reason)
         reader = mia_reader or (lambda d: read_mia(ledger, idea_store, d))
         rows, source, mia_reason = await asyncio.to_thread(reader, day)
-        return review(day, now, body, reason, past, rows, source, mia_reason, flip_window())
+        reviews = [review(day, now, account_body(body, a), reason, past, rows, source, mia_reason, flip_window())
+                   for a in ids]
+        if len(kite_session.ACCOUNTS) > 1:
+            reviews = [{**r, "account": kite_session.account_meta(a)} for r, a in zip(reviews, ids)]
+        if len(ids) == 1:
+            return reviews[0]
+        return {"date": day, "label": LABEL, "mode": "READ_ONLY", "accounts": reviews,
+                # a part either account could not read keeps the pair out of the kept answers, as one review's would
+                "unavailable": [u for r in reviews for u in r.get("unavailable") or []]}
 
     return router
+
+
+def account_body(body: Any, account: str) -> Any:
+    """T-3419: the Trade Tracker's answer cut to one Kite account's legs (kite_session.item_account: a tracked leg's
+    tag, else its position key, else the main book's)."""
+    if not isinstance(body, dict) or not isinstance(body.get("items"), list):
+        return body
+    return {**body, "items": [i for i in body["items"]
+                              if isinstance(i, dict) and kite_session.item_account(i) == account]}

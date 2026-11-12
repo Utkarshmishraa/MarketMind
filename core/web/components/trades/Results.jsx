@@ -24,6 +24,14 @@ function TypeRows({rows, label}) {
 export default function Results({part}) {
   if (!part) return <p className="ui-state" aria-busy="true">Reading your results…</p>;
   if (part.state !== 'ok') return <p className="ui-state" data-tone="act" data-testid="part-unreadable">{part.word}: {part.reason}</p>;
+  // T-3419: Both = each Kite account's own last 30 days, one after the other, named (never one mixed row)
+  if (Array.isArray(part.accounts)) return <div data-testid="results-accounts">{part.accounts.map(block =>
+    <section key={block.account?.id} data-account={block.account?.letter}>
+      <h4 className={styles.subHead}>{block.account?.label}</h4><OneResult part={block} /></section>)}</div>;
+  return <OneResult part={part} />;
+}
+
+function OneResult({part}) {
   const r = part.row || {};
   const net = isNum(r.net) ? amount(r.net) : isNum(r.net_partial) ? `${amount(r.net_partial)} so far` : DASH;
   return <div data-testid="results">

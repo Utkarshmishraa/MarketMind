@@ -18,6 +18,8 @@ import { usePortfolio } from '@/hooks/usePortfolio';
 import QuoteAge, {NoQuoteTimeNote} from './QuoteAge';
 import { mapKiteHoldings, holdingValue } from './model';
 import {PageLayout} from '@/components/ui';
+import AccountSelector from '@/components/ui/AccountSelector';
+import {useAccountChoice} from '@/lib/account-choice';
 import EmptyState from '@/components/ui/EmptyState';
 import ErrorState from '@/components/ui/ErrorState';
 import {ContractLink} from '@/components/chart/quick-view-context';
@@ -90,30 +92,35 @@ export default function PortfolioPage() {
   const showRupees = useTrustedAppAccess();
   // T-913: the session schedule + holiday calendar (undefined while loading, null when unreadable)
   const marketOpen = isIndiaMarketOpen(portfolio.session.data);
-  const broker = brokerHoldingsState(portfolio.kiteConnection.data, portfolio.kiteHoldings.data);
-  const kiteRows = portfolio.kiteHoldings.data?.ok && Array.isArray(portfolio.kiteHoldings.data.rows)
-    ? portfolio.kiteHoldings.data.rows : [];
+  // T-3419: the viewer's Kite account choice (A, B, Both; default B): A or B is that account's holdings alone (its card,
+  // its tiles); Both is each account's own card side by side
+  const [account] = useAccountChoice();
+  const allGroups = Array.isArray(portfolio.kiteHoldings.data?.groups) ? portfolio.kiteHoldings.data.groups : [];
+  const held = chosenHoldings(portfolio.kiteHoldings.data, account);
+  const broker = brokerHoldingsState(portfolio.kiteConnection.data, held);
+  const kiteRows = held?.ok && Array.isArray(held.rows)
+    ? held.rows : [];
   const newsRead = useNews({windowHours: 72, offset: 0, limit: 60});   // T-2446: the News page's own cached read, filtered to what you hold
 
-  const kite = portfolio.kiteHoldings.data?.ok ? kiteFigures(kiteRows) : null;
-  const kiteAt = portfolio.kiteHoldings.data?.syncedAt || portfolio.kiteHoldings.dataUpdatedAt || null;
-  const kiteReason = portfolio.kiteHoldings.data && !portfolio.kiteHoldings.data.ok ? broker.detail || broker.title
+  const kite = held?.ok ? kiteFigures(kiteRows) : null;
+  const kiteAt = held?.syncedAt || portfolio.kiteHoldings.dataUpdatedAt || null;
+  const kiteReason = held && !held.ok ? broker.detail || broker.title
     : portfolio.kiteHoldings.isError ? 'Kite holdings could not be read' : null;
   // T-2560: a failed holdings read (no answer at all) is the shared error state with a Retry of this read only; Kite's own
   // "not connected" answer stays the card's plain unavailable state
-  const readFailed = !portfolio.kiteHoldings.data && portfolio.kiteHoldings.isError;
+  const readFailed = !held && portfolio.kiteHoldings.isError;
   const closed = !marketOpen;   // T-1811: the one session answer for the tiles, the cards and the rows
   const kiteCard = {id: 'kite', title: 'Kite holdings', ...holdingsAge(kite ? kiteAt : null, closed), w: 2,   // wide (spec 3.3 R3: a table): its 6 columns never fit one column (t1095)
     ...(kite || readFailed ? {} : {state: kiteReason ? 'na' : undefined, reason: kiteReason || undefined}),
     chip: <span className="ui-chip" data-tone={broker.tone === 'good' ? 'ok' : broker.tone === 'warn' ? 'act' : 'info'}>{kite ? 'read-only' : 'not read'}</span>,
     body: readFailed ? <ErrorState what="your Kite holdings" lastGood={null} onRetry={() => portfolio.kiteHoldings.refetch()}
       detail={portfolio.kiteHoldings.error?.message || 'no answer'} />
-      : <KiteHoldingsBody rows={kiteRows} broker={broker} showRupees={showRupees} checkedAt={portfolio.kiteHoldings.data?.syncedAt} closed={closed}
+      : <KiteHoldingsBody rows={kiteRows} broker={broker} showRupees={showRupees} checkedAt={held?.syncedAt} closed={closed}
         atOpen={portfolio.atOpen.data} />};
   // T-3396: two Kite accounts: one holdings card per account (book first, a tracked one labelled), each with its own rows
   // and figures, never added together; the tiles and the view cards are the headline account's, named.
-  const groups = Array.isArray(portfolio.kiteHoldings.data?.groups) ? portfolio.kiteHoldings.data.groups : null;
-  const headline = groups ? portfolio.kiteHoldings.data : null;
+  const groups = Array.isArray(held?.groups) ? held.groups : null;
+  const headline = groups ? held : null;
   const kiteCards = groups && !readFailed ? accountHoldingsCards(groups, {showRupees, closed, atOpen: portfolio.atOpen.data, headline})
     : [kiteCard];
   const holdingsView = useMemo(() => buildHoldingsView({rows: kiteRows, stories: (newsRead.data?.items || []).map((x) => mapStory(x)), closed}), [kiteRows, newsRead.data, closed]);
@@ -127,15 +134,25 @@ export default function PortfolioPage() {
   // T-1648 (smoke of 387f5b60: Holdings CLS 0.347): the cards follow the Kite holdings (a card per holding goes first).
   // Until the Kite read has answered once (data or error), one loading card holds the grid; the cards are then drawn
   // once, at their settled places.
-  const layoutKnown = Boolean(portfolio.kiteHoldings.data || portfolio.kiteHoldings.isError);
+  const layoutKnown = Boolean(held || portfolio.kiteHoldings.isError);
   const shownCards = layoutKnown ? cards : [{id: 'loading', title: 'Holdings',
     body: <p className="ui-state" role="status" data-testid="portfolio-cards-loading">Reading your Kite holdings…</p>}];
   return (
     <main className={styles.holdingsPage} data-testid="portfolio-page">
       <h1 className="ui-sr">Trades · Holdings</h1>
-      <PageLayout label="Trades · Holdings" kpis={kpis} cards={shownCards} />
+      <PageLayout label="Trades · Holdings" kpis={kpis} cards={shownCards}
+        top={allGroups.length > 1 ? <AccountSelector choices={allGroups} /> : null} />
     </main>
   );
+}
+
+/** T-3419: the holdings answer for the viewer's account choice. A or B: that account's own read (its rows head the page
+ *  and it is the one card); Both, a one-account machine, or a letter with no account here: the answer as read. */
+export function chosenHoldings(data, choice) {
+  const groups = Array.isArray(data?.groups) ? data.groups : null;
+  if (!groups || choice === 'both') return data;
+  const one = groups.find(g => g.letter === choice);
+  return one ? {...one, groups: [one]} : data;
 }
 
 /** T-3396: an account's name on screen: its label, "(tracked)" when it is not the main book. */

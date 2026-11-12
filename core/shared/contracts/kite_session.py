@@ -106,6 +106,63 @@ def account_of(account_id: str | None, accounts: tuple[KiteAccount, ...] | None 
     return next((a for a in (accounts or ACCOUNTS) if a.id == account_id), None)
 
 
+# T-3419 (owner 12 Nov 2026: "both users' data managed properly with an A/B option"): the ONE account choice every
+# money read takes as ``?account=``. A letter names a registered row by its place in kite_limits.yaml ``accounts`` (a =
+# the first row, Account A; b = the second, Account B); ``both`` is every account, each with its own figures side by
+# side (never one mixed total); a registered id is also accepted. No choice is the main book's. A letter this machine
+# has no row for (b on a one-account machine) reads the book's, and the answer names the account it served.
+BOTH = "both"
+ACCOUNT_CHOICE_PATTERN = "^(both|[a-z][a-z0-9_]{0,15})$"
+
+
+def account_of_key(key: str) -> str:
+    """The account a trades position key belongs to (T-3311: ``<account>|exchange|symbol|product``; a three-part key is
+    the primary account's). Shared (T-3419) so every service that splits a trade list by account reads it one way."""
+    parts = str(key).split("|")
+    return parts[0] if len(parts) == 4 else PRIMARY_ACCOUNT
+
+
+def item_account(item: dict) -> str:
+    """T-3419: the Kite account id of a trades item or row: its ``account`` tag (a tracked leg, or any leg of a
+    per-account read), else its position key, else the main book's."""
+    tag = item.get("account")
+    if isinstance(tag, dict) and tag.get("id"):
+        return str(tag["id"])
+    key = item.get("position_key")
+    return account_of_key(key) if key else book_account().id
+
+
+def account_letter(account_id: str, accounts: tuple[KiteAccount, ...] | None = None) -> str:
+    """The account's letter (a, b, ...): its place in the registry."""
+    ids = [a.id for a in (accounts or ACCOUNTS)]
+    return chr(ord("a") + ids.index(account_id)) if account_id in ids else account_id
+
+
+def account_meta(account_id: str, accounts: tuple[KiteAccount, ...] | None = None) -> dict:
+    """What a screen shows of an account: id, letter, label and role (never a key, secret or token). An id no longer
+    registered reads as tracked: it is never part of the book."""
+    row = account_of(account_id, accounts)
+    return {"id": account_id, "letter": account_letter(account_id, accounts), "label": row.label if row else account_id,
+            "role": row.role if row else TRACKED}
+
+
+def account_scope(choice: str | None, accounts: tuple[KiteAccount, ...] | None = None) -> tuple[str, ...]:
+    """The account ids one read covers: ``both`` every account (registry order: A, B); a letter or a registered id
+    that one; none, or a letter with no row here, the main book's. Raises ValueError for anything else."""
+    accounts = accounts or ACCOUNTS
+    choice = (choice or "").strip().lower()
+    if not choice:
+        return (book_account(accounts).id,)
+    if choice == BOTH:
+        return tuple(a.id for a in accounts)
+    if any(a.id == choice for a in accounts):
+        return (choice,)
+    if len(choice) == 1 and "a" <= choice <= "z":
+        index = ord(choice) - ord("a")
+        return (accounts[index].id,) if index < len(accounts) else (book_account(accounts).id,)
+    raise ValueError("account must be a, b, both or a registered Kite account")
+
+
 def key_order(lane: str | None = None, accounts: tuple[KiteAccount, ...] | None = None) -> tuple[str, ...]:
     """T-3391: the order in which a market-data read (quotes, history, instruments, the stream) tries the logged-in
     keys: the book's key first, then the tracked ones; the bulk lane (kite_limits.yaml ``lanes``: backfills, backtest

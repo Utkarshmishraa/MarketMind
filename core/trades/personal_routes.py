@@ -3,14 +3,33 @@ owner 8 Nov 2026). Read-only towards the broker: no route places, modifies or ca
 from __future__ import annotations
 
 import asyncio
+import json
 from datetime import date
 from typing import Any
 
 from fastapi import APIRouter, Body, HTTPException, Query, Request, Response
 
+from shared.contracts.kite_session import ACCOUNT_CHOICE_PATTERN, account_meta, account_scope, item_account
 from trades.personal_trades import PersonalTracker
 from trades.personal_config import SOURCE
-from trades.wire import conditional_json, conditional_wire, service_reader
+from trades.personal_rules import _num
+from trades.view_parts import tally
+from trades.wire import conditional_json, conditional_wire, json_bytes, service_reader
+
+
+def range_by_account(body: dict, ids: tuple[str, ...]) -> dict:
+    """T-3419: a closed-range answer cut to the chosen accounts: each leg names its ``account`` (id, letter, label,
+    role) and ``accounts`` holds each account's own summary over its own legs (the one place the range's sums are
+    made; the page only says them)."""
+    items = [{**i, "account": account_meta(item_account(i))}
+             for i in body.get("items") or [] if item_account(i) in ids]
+
+    def net(i: dict) -> float | None:
+        value = _num(i.get("net_since_entry"))
+        return value if value is not None else _num(i.get("net_pnl"))
+    summaries = [{"account": account_meta(a),
+                  **tally([{"net": net(i)} for i in items if i["account"]["id"] == a])} for a in ids]
+    return {**body, "items": items, "accounts": summaries}
 
 
 def personal_router(tracker: PersonalTracker) -> APIRouter:
@@ -41,13 +60,23 @@ def personal_router(tracker: PersonalTracker) -> APIRouter:
         return {"as_of": body["as_of"], "source": SOURCE, **body["day"]}
 
     @router.get("/api/trades/personal/closed")
-    async def personal_trades(request: Request, from_: date = Query(alias="from"), to: date = Query()) -> Response:
+    async def personal_trades(request: Request, from_: date = Query(alias="from"), to: date = Query(),
+                              account: str | None = Query(default=None, pattern=ACCOUNT_CHOICE_PATTERN)) -> Response:
         """Closed legs of the range, each whole (the server-side readers: risk budget, day review, archive); one leg is
-        GET /api/trades/personal/closed/{id}. ETag / 304 on both."""
+        GET /api/trades/personal/closed/{id}. ETag / 304 on both. T-3419: with ``account`` (a | b | both, as the
+        page's selector) only the chosen accounts' legs, each labelled, and each account's own range summary (count,
+        won, lost, net after charges) under ``accounts``: never one mixed total."""
         if to < from_:
             raise HTTPException(422, "'to' is before 'from'")
+        try:
+            ids = account_scope(account) if account is not None else None
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
         raw, etag = await asyncio.to_thread(tracker.closed_trades_wire, from_, to)
-        return conditional_wire(request, raw, etag)
+        if ids is None:
+            return conditional_wire(request, raw, etag)
+        return conditional_wire(request, json_bytes(range_by_account(json.loads(raw), ids)),
+                                f'{etag[:-1]}-{"+".join(ids)}"' if etag.endswith('"') else f"{etag}-{'+'.join(ids)}")
 
     @router.get("/api/trades/personal/closed/{position_id}")
     async def personal_trade(request: Request, position_id: str) -> Response:

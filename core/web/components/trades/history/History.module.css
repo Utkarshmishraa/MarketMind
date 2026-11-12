@@ -31,3 +31,17 @@
 .table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .table th, .table td { text-align: left; padding: 2px 6px; border-top: 1px solid var(--line); vertical-align: top; }
 .r { text-align: right; font-variant-numeric: tabular-nums; }
+/* T-3419 (owner 12 Nov 23:40 "Trades in a range - ui not proper"): the range's rows had the alerts list's 44px time
+   column, so the button squeezed into it and every time and figure broke a character a line, and 237 rows stretched
+   the card to ~44,000 px. Each row is now its own two-line button (name and net on top, whole; when and account below)
+   and the list scrolls inside the card. */
+.rangeList { list-style: none; margin: 4px 0 0; padding: 0; max-height: min(60vh, 520px); overflow-y: auto; overscroll-behavior: contain;
+  border-top: 1px solid var(--line); }
+.rangeRow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 10px; align-items: baseline; width: 100%; text-align: left;
+  padding: 5px 4px; border-bottom: 1px solid var(--line); font: inherit; font-size: 13px; color: var(--text); background: none; cursor: pointer; }
+.rangeRow[aria-pressed='true'] { background: var(--panel2); }
+.rangeRow strong { font-weight: 600; overflow-wrap: anywhere; min-width: 0; }
+.rangeMoney { font-family: var(--font-mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rangeWhen { grid-column: 1 / -1; color: var(--faint); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rangeSum { display: flex; flex-wrap: wrap; gap: 2px 10px; margin: 0 0 4px; font-size: 13px; }
+.rangeSum b { font-family: var(--font-mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
