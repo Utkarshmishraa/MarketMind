@@ -1283,3 +1283,19 @@ rules:
     warmup_sessions: 0
     params: {signal: control, every: 3}
     status: NOT CERTIFIED
+  # T-3318 (12 Nov 2026): the BANKNIFTY down-day filter alone, without the DEMA cross (T-3146, T-3237: the edge is the day, not the trigger).
+  # Development and forward only through this library; its holdout read is PENDING the owner and never runs here.
+  - name: BANKNIFTY_DOWN_DAY_FILTER
+    title: "BANKNIFTY down-day filter alone: NIFTY 0.3 %+ down since the open, under both Supertrends (7,3) (10,3) on 15 min, first 225 minutes; short at the first such candle, no cross"
+    ticket: T-3318
+    source: "T-3146 setup tuning and T-3237 luck test of the live row banknifty-breakdown-dema-15 (local-data/reviews/2026-11-12-luck-and-holdout.md); the rule fixed in its pre-registration"
+    preregistration: t3318_banknifty_down_day_filter_preregistration.json
+    detector: backtest.tools.banknifty_down_day_filter:research_rule
+    universe: [BANKNIFTY]
+    timeframe: 5minute
+    sides: short
+    costs: futures
+    registered: 2026-11-12
+    warmup_sessions: 30
+    params: {nifty_bars: true}
+    status: NOT CERTIFIED
