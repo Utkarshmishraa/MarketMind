@@ -16,7 +16,7 @@ from datetime import date, datetime, timedelta
 import shared.session
 from ideas import clock as clk
 from ideas.clock import IST
-from ideas.ideas import liquidity, my_strategies
+from ideas.ideas import ban_gate, liquidity, my_strategies
 from ideas.ideas.index_targets import index_targets
 from ideas.ideas.option_lane import record, runner
 from ideas.ideas.option_lane.fire import listed_roots
@@ -116,7 +116,8 @@ class LiveLane:
                         prev_levels=self.prev_levels, signals=lambda at: self.signals(at, tokens, contracts),
                         clock=svc.clock, monotonic=clk.monotonic, recorder=record.StoreRecorder(svc.store),
                         schedule=self._schedule(), pending=self.pending, follow=self.follow,
-                        scanner=getattr(getattr(svc, "next_up", None), "lane_rows", None))
+                        scanner=getattr(getattr(svc, "next_up", None), "lane_rows", None),
+                        ban=lambda day: ban_gate.status(getattr(svc, "ban_list", None), day))
 
     def _schedule(self):
         """The service's loaded session schedule (None: shared.session loads it): no file stat on the event loop."""

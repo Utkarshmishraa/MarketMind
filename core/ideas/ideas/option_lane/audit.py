@@ -13,6 +13,10 @@ from ideas.ideas.option_lane import execution, qualify, record
 # owner 12 Nov 2026 (option_lane.exit_plan close): the recorded time-exit rule of an alert held to the F&O close; the
 # scorecard reads it back to price each session with the exit plan in force that day (lane_outcome.recorded_exit_variant)
 HOLD_TO_CLOSE_RULE = "hold to the session close (the F&O close)"
+# T-3361: an alert whose My strategy holds overnight records its plan and the session it ends in, so the scorecard
+# judges the whole hold (overnight gap, decay and IV as the recorded premiums moved), never the entry day alone
+HOLD_PLAN_RULE = "the My strategy's own hold plan"
+NEXT_OPEN, SESSIONS = "next_open", "sessions"
 LIQUIDITY_FACTS = ("quote_age_s", "bid", "ask", "mid", "spread_rs", "spread_pct", "half_spread_rs", "half_spread_pct",
                    "oi_lots", "volume", "bid_qty", "ask_qty", "lot_size", "source", "quote_at", "extra_limits",
                    "judged_on", "minutes_left")
@@ -34,6 +38,15 @@ def build(d: record.Decision, *, strategy_id, config_hash, scenario: dict | None
             "warnings": list(warnings)}
 
 
+def hold_exit(strategy, bar_close_at) -> dict:
+    """The recorded time exit of an overnight hold: {rule, at None, hold NEXT_OPEN | SESSIONS, until: the ISO session the
+    plan ends in (my_strategies.Strategy.exit_session, from the session owner)}."""
+    from ideas.clock import IST
+    session = bar_close_at.astimezone(IST).date()
+    return {"rule": HOLD_PLAN_RULE, "at": None, "hold": NEXT_OPEN if strategy.holds_to_next_open else SESSIONS,
+            "until": strategy.exit_session(session).isoformat()}
+
+
 def baseline(d: record.Decision, book, qcfg: dict | None, choice: dict | None, xcfg: dict, win,
              exit_at=None) -> dict:
     """The audit of a baseline lane decision: the live router's regime and rule, labelled B1 / R by the registry.
@@ -50,7 +63,7 @@ def baseline(d: record.Decision, book, qcfg: dict | None, choice: dict | None, x
         warnings.append("replay priced from a 1-minute bar: not a fill; spread and open interest not recorded")
     held = d.strategy is not None and d.strategy.holds_overnight
     if held:
-        time_exit = {"rule": "the My strategy's own hold plan", "at": None}
+        time_exit = hold_exit(d.strategy, d.trigger.bar_close_at)
     elif d.hold_to_close or exit_at is None or exit_at >= win.close:   # owner 12 Nov 2026: option_lane.exit_plan close
         time_exit = {"rule": HOLD_TO_CLOSE_RULE, "at": win.close.isoformat()}
     else:

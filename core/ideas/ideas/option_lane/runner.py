@@ -43,8 +43,8 @@ from datetime import date, datetime, timedelta
 import shared.session
 from ideas.clock import IST
 from ideas.ideas import my_strategies
-from ideas.ideas.option_lane import audit, check, contract as pick_contract, execution, fire, open_cap, qualify, record, \
-    watch
+from ideas.ideas.option_lane import audit, check, contract as pick_contract, execution, fire, fire_context, open_cap, \
+    qualify, record, watch
 from ideas.ideas.option_lane.scenarios import lane as scenario_lane, registry
 from ideas.ideas.option_lane.types import LaneDeps, LaneResult
 from ideas.ideas.simulate import contract_payload
@@ -192,6 +192,8 @@ async def _baseline_pass(at: datetime, deps: LaneDeps, day: date, win, cfg: dict
         else:
             deps.pending.pop(trigger.trigger_id, None)
         decisions.append((decision, q.score if q is not None else 0.0))
+    regimes = {tid: (q.facts or {}).get("regime") for tid, q in graded.items()}   # T-3362: the fire-time checks
+    decisions = await fire_context.check_scored(decisions, deps, day, at, regimes)
     # the short list: this close's alerts best score first, none past the session's limit
     decisions.sort(key=lambda pair: (pair[0].state != record.ALERTED, -pair[1]))
     per_day = (qcfg or {}).get("max_alerts_per_session")
@@ -203,6 +205,7 @@ async def _baseline_pass(at: datetime, deps: LaneDeps, day: date, win, cfg: dict
     exit_at = open_cap.lane_exit_at(day, win, deps.params, hold)
     open_now = await open_cap.open_alerts(deps, day, at, exit_at) \
         if cap is not None and any(d.state == record.ALERTED for d, _ in decisions) else None
+    slots_now: set = set()   # T-3362: this close's alerts on one side (CE / PE) take one slot of the cap
     results = []
     for decision, _score in decisions:
         full = (room is not None and room <= 0) or (close_room is not None and close_room <= 0)
@@ -212,7 +215,7 @@ async def _baseline_pass(at: datetime, deps: LaneDeps, day: date, win, cfg: dict
             full = check.Verdict(False, qualify.LIST_FULL, True, words, dict(decision.verdict.facts))
             decision = replace(decision, state=record.REFUSED, words=words, verdict=full, entry=None, stop=None,
                                targets=())
-        elif decision.state == record.ALERTED and open_now is not None and open_now >= cap:
+        elif decision.state == record.ALERTED and open_cap.full(open_now, cap, slots_now, decision.trigger.side):
             words = open_cap.words(open_now, cap)
             capped = check.Verdict(False, check.OPEN_CAP, True, words,
                                    {**decision.verdict.facts, check.OPEN_CAP: {"open": open_now, "max": cap}})
@@ -226,7 +229,7 @@ async def _baseline_pass(at: datetime, deps: LaneDeps, day: date, win, cfg: dict
         if written.get("state") == record.ALERTED:
             room = None if room is None else room - 1
             close_room = None if close_room is None else close_room - 1
-            open_now = None if open_now is None else open_now + 1
+            open_now = open_cap.taken(open_now, slots_now, decision.trigger.side)
         result = _result(decision, written)
         _log_result(result, cfg["hard_delay_s"])
         results.append(result)

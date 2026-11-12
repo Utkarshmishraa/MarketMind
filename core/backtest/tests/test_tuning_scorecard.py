@@ -71,7 +71,7 @@ def test_the_card_counts_each_outcome_and_splits_by_scenario_regime_and_family()
     t = card["totals"]
     assert (t["alerts"], t[sc.T1], t[sc.STOPPED], t[sc.OPEN]) == (3, 1, 1, 1)
     assert t["paper_net"] == -10.0                       # open trades are never booked
-    assert t["base"] == {"net": -80.0, "judged": 2, "win": 0.5} and t["stress"]["net"] == -300.0
+    assert t["base"] == {"net": -80.0, "judged": 2, "win": 0.5, "hold_pending": 0} and t["stress"]["net"] == -300.0
     assert set(card["splits"]["scenario"]) == {"B1", "R", "My strategy"}
     assert card["splits"]["regime"]["sideways"]["stress"]["net"] == -400.0
     assert set(card["splits"]["family"]) == {"LANE", "MY_X"}

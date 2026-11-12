@@ -5,11 +5,16 @@ research rule library, the My strategies forward record); this module joins them
 had no home for:
 
 * ``family_grade``: one evidence grade per idea family and side (owner 8 Nov: "look for an edge that can help us"),
-  in the research library's three tiers. A family that has a row of its own in the research rule library takes that
-  row's tier (graded over its plain-buying control where the library has one); every other family is graded on its
-  own nightly figures: PROVEN only on a CERTIFIED holdout verdict; SMALL EDGE with 30+ trades, a positive after-cost
-  result whose likely range stays above zero and a positive last 60 sessions; NO EDGE otherwise, with what is missing.
-  A label only: it never switches, ranks, sizes or gates anything.
+  in the research library's three tiers and by its ONE grader (T-3364: ``research_rules.tier_of``, no second
+  definition). A family that has a row of its own in the research rule library takes the tier of that row's line on
+  the family's side (bull/up/long/cup/W lines for a buy or CE row, bear/down/short/inverted/M for a sell or PE row; a
+  rule that trades one side never grades the other; a rule with several lines and none on this side grades nothing,
+  never "the first line"). Every other family is graded on its own nightly figures through the same ``tier_of``: the
+  mean AFTER the modelled-premium haircut (type_lifecycle's one haircut; modelled trades with no readable benchmark
+  fail closed), t from the haircut likely range (the gate's bootstrap level, backtest.yaml gate_cache.bootstrap),
+  Benjamini-Hochberg q over every family and side shown beside it (``peers``), and the library's halves and
+  neighbour readings, which a nightly figure does not have, so it cannot reach SMALL EDGE until it is a library rule.
+  PROVEN only on a CERTIFIED holdout verdict. A label only: it never switches, ranks, sizes or gates anything.
 * ``equity_curves``: each family and side's backtest trades summed by month after costs, from the night run's trades
   file (the gate's layers, the exit the gate judges, survivor-only stock rows left out as the gate leaves them out).
 
@@ -17,14 +22,19 @@ RESEARCH / MODELLED figures, advisory. Nothing here places, modifies or cancels 
 """
 from __future__ import annotations
 
+import functools
 import json
+import logging
+import re
 from collections import defaultdict
 from pathlib import Path
+from statistics import NormalDist
 from typing import Any
 
 from backtest import research_rules as rr
 
 GRADES = (rr.PROVEN, rr.SMALL_EDGE, rr.NO_EDGE)
+_log = logging.getLogger(__name__)
 NO_CONTROL = "no plain-buying control for this idea type: graded on its own result after costs"
 
 
@@ -32,26 +42,85 @@ def _num(v: Any) -> float | None:
     return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
 
 
-def library_tier(name: str, research: dict | None) -> dict | None:
-    """The research library's first line tier of the rule named ``name`` (its basis says whether it was graded over
-    the no-signal control), or None when the library has no such scored row."""
+LONG_WORDS = {"bull", "up", "long", "cup", "w", "breakout", "call", "calls", "ce", "buy"}
+SHORT_WORDS = {"bear", "down", "short", "inverted", "m", "breakdown", "put", "puts", "pe", "sell"}
+NO_HALVES = "the nightly figure has no halves or neighbour readings: SMALL EDGE needs it as a research library rule"
+
+
+def _side_of(side: Any) -> str | None:
+    """"long" / "short" of a backtest row's side (BUY or CE / SELL or PE), None when unknown."""
+    s = str(side or "").upper()
+    return "long" if s in ("BUY", "CE", "LONG") else "short" if s in ("SELL", "PE", "SHORT") else None
+
+
+def _line_side(line: str) -> str | None:
+    words = set(re.split(r"[^a-z0-9]+", str(line).lower()))
+    long_, short_ = bool(words & LONG_WORDS), bool(words & SHORT_WORDS)
+    return "long" if long_ and not short_ else "short" if short_ and not long_ else None
+
+
+def library_tier(name: str, research: dict | None, side: Any = None) -> dict | None:
+    """The research library's tier of the rule named ``name`` on the row's ``side`` (module doc; its basis says whether
+    it was graded over the no-signal control), or None when the library has no scored line for that side."""
     if not research or research.get("state") != "OK":
         return None
     rule = next((r for r in research.get("rules") or [] if r.get("name") == name), None)
     if not rule or rule.get("state") not in ("OK", "WAITING_BUDGET"):
         return None
-    line = next(iter((rule.get("tiers") or {}).values()), None)
-    if not line or line.get("tier") not in GRADES:
+    want = _side_of(side)
+    if want and rule.get("sides") in ("long", "short") and rule["sides"] != want:
         return None
+    lines = [(k, v) for k, v in (rule.get("tiers") or {}).items() if isinstance(v, dict)]
+    if len(lines) > 1:
+        lines = [(k, v) for k, v in lines if want and _line_side(k) == want]
+    if len(lines) != 1 or lines[0][1].get("tier") not in GRADES:
+        return None
+    line = lines[0][1]
     over = _num(line.get("edge_over_control_pct"))
     basis = (f"graded on its edge over plain buying ({over:+.2f}% a trade)" if over is not None
              else "graded by the research library on its own result after costs")
-    return {"grade": line["tier"], "basis": basis, "missing": list(line.get("reasons") or []), "source": "library"}
+    return {"grade": line["tier"], "basis": basis, "missing": list(line.get("reasons") or []), "source": "library",
+            "line": lines[0][0]}
 
 
-def family_grade(row: dict, recent_ok: bool, research: dict | None = None) -> dict:
-    """{grade, basis, missing, source} of one nightly backtest row (see the module doc)."""
-    from_library = library_tier(str(row.get("family") or ""), research)
+@functools.lru_cache(maxsize=1)
+def _ci_z() -> float | None:
+    """The z of the nightly rows' likely range (backtest.yaml gate_cache.bootstrap.ci_level, two-sided)."""
+    try:
+        from backtest.core import load_config
+        level = float(((load_config().get("gate_cache") or {}).get("bootstrap") or {})["ci_level"])
+        return NormalDist().inv_cdf(0.5 + level / 2) if 0 < level < 1 else None
+    except Exception:  # noqa: BLE001 - no level: no t, the grade says so (fails closed)
+        _log.warning("backtest_view_ci_level_unreadable", exc_info=True)
+        return None
+
+
+def own_figures(row: dict) -> dict:
+    """{n, mean, t, haircut, missing}: a nightly row's mean per trade after the modelled-premium haircut and its t from
+    the likely range (shifted by the same haircut). Unknown stays None and is named in ``missing``."""
+    from ideas.ideas.type_lifecycle import _haircut
+    n, mean = int(row.get("trades") or 0), _num(row.get("expectancy_rs"))
+    missing: list[str] = []
+    after, cut = mean, None
+    if mean is not None and n:
+        h = _haircut([row], n)
+        after, cut = h["expectancy_after_haircut_rs"], h["haircut_rs_per_trade"]
+        if after is None:
+            missing.append("modelled premiums with no readable haircut benchmark")
+    ci = row.get("expectancy_ci") if isinstance(row.get("expectancy_ci"), list) and len(row["expectancy_ci"]) == 2 else None
+    lo, hi = (_num(ci[0]), _num(ci[1])) if ci else (None, None)
+    z, t = _ci_z(), None
+    if after is not None and lo is not None and hi is not None and z and hi > lo:
+        t = round(after / ((hi - lo) / (2 * z)), 2)
+    elif after is not None:
+        missing.append("no likely range: t unknown")
+    return {"n": n, "mean": after, "t": t, "haircut": cut, "missing": missing}
+
+
+def family_grade(row: dict, recent_ok: bool, research: dict | None = None, peers: list[dict] | None = None) -> dict:
+    """{grade, basis, missing, source} of one nightly backtest row (see the module doc). ``peers``: every row graded
+    beside it, ``row`` itself among them (the BH family); without them q is unknown and the grade fails closed."""
+    from_library = library_tier(str(row.get("family") or ""), research, row.get("side"))
     if from_library:
         return from_library
     if row.get("basis") == "RECENT_ONLY":
@@ -60,19 +129,26 @@ def family_grade(row: dict, recent_ok: bool, research: dict | None = None) -> di
     if row.get("certification") == "CERTIFIED":
         return {"grade": rr.PROVEN, "basis": f"{NO_CONTROL}; passed every test including the holdout",
                 "missing": [], "source": "own"}
-    n, mean = int(row.get("trades") or 0), _num(row.get("expectancy_rs"))
-    ci = row.get("expectancy_ci") if isinstance(row.get("expectancy_ci"), list) else None
-    low = _num(ci[0]) if ci else None
+    own = own_figures(row)
+    q = None
+    if peers:
+        from backtest.core.certify import bh_adjusted
+        ps = {i: rr.one_sided_p(own_figures(p)["t"]) for i, p in enumerate(peers) if p.get("basis") != "RECENT_ONLY"}
+        me = next((i for i, p in enumerate(peers) if p is row), None)
+        if me is not None and ps.get(me) is not None:
+            q = bh_adjusted({k: (1.0 if v is None else v) for k, v in ps.items()}).get(me)
+    got = rr.tier_of({"all": {"n": own["n"], "mean": own["mean"], "t": own["t"]}, "halves": {}}, [], None, q, None)
+    tier = rr.NO_EDGE if got["tier"] == rr.PROVEN else got["tier"]   # PROVEN only through the holdout certificate
     last60 = _num(((row.get("recent") or {}).get("last_60") or {}).get("expectancy_rs")) if recent_ok else None
-    checks = {f"{rr.MIN_N}+ trades": n >= rr.MIN_N,
-              "after-cost result above zero": mean is not None and mean > 0,
-              "likely range above zero": low is not None and low > 0,
-              "last 60 sessions above zero": last60 is not None and last60 > 0}
-    missing = [k for k, ok in checks.items() if not ok]
-    if not missing:
-        missing = ["a passing holdout test for Proven"]
-        return {"grade": rr.SMALL_EDGE, "basis": NO_CONTROL, "missing": missing, "source": "own"}
-    return {"grade": rr.NO_EDGE, "basis": NO_CONTROL, "missing": missing, "source": "own"}
+    missing = own["missing"] + [r.removeprefix("not ") for r in got["reasons"]]
+    if not (last60 is not None and last60 > 0):
+        missing.append("last 60 sessions above zero")
+    missing.append(NO_HALVES)
+    if own["haircut"]:
+        from shared.contracts.money import rupees
+        missing.insert(0, f"graded after the {rupees(own['haircut'])}/trade modelled-premium haircut")
+    return {"grade": tier, "basis": NO_CONTROL, "missing": missing, "source": "own",
+            "t": own["t"], "bh_q": q, "mean_after_haircut": own["mean"]}
 
 
 def equity_curves(trades_path: Path, layers: set[str], validation: dict | None = None) -> dict[str, list[dict]]:
@@ -126,10 +202,13 @@ def families_tab(summary: dict | None, register: dict | None, stages: dict | Non
     recent_ok = (s.get("recent") or {}).get("state") == "OK"
     reg = _register_rows(register)
     rows = []
-    for kind, source in (("LONG_RUN", s.get("families") or []), ("RECENT_ONLY", s.get("recent_only_families") or [])):
+    sources = (("LONG_RUN", s.get("families") or []), ("RECENT_ONLY", s.get("recent_only_families") or []))
+    graded = {id(f): {**f, "basis": kind if kind == "RECENT_ONLY" else f.get("basis")} for kind, src in sources for f in src}
+    peers = list(graded.values())
+    for kind, source in sources:
         for f in source:
             key = f"{f.get('family')}-{f.get('side')}"
-            rows.append({**f, "key": key, "kind": kind, "grade": family_grade({**f, "basis": kind if kind == "RECENT_ONLY" else f.get("basis")}, recent_ok, research),
+            rows.append({**f, "key": key, "kind": kind, "grade": family_grade(graded[id(f)], recent_ok, research, peers),
                          "register": reg.get(str(f.get("family"))), "curve": (curves or {}).get(key)})
     tested = {str(r.get("family")) for r in rows}
     untested = [r for name, r in reg.items() if name not in tested]
