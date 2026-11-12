@@ -48,7 +48,7 @@ def backfill_progress(plan_result: dict, budget_minutes: float) -> dict:
     their request count is a per-run cap, not a backlog)."""
     rows = [r for r in plan_result["rows"] if r["kind"] != "options" and r.get("symbols")]
     total = sum(r["symbols"] for r in rows)
-    complete = sum(r.get("already_complete", 0) for r in rows)
+    complete = sum(r.get("already_complete") or 0 for r in rows)   # futures_continuous rows carry None
     requests = sum(r["requests"] for r in rows)
     per_night = max(1.0, budget_minutes * 60 * float(plan_result["rate_limit_per_second"]))
     nights = math.ceil(requests / per_night) if requests else 0
