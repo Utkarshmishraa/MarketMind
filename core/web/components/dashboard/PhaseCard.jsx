@@ -33,11 +33,15 @@ export function giftLine(gift) {
 /** The Morning brief's place on the page: the NIFTY plan card links to it before the open (T-2860). */
 export const MORNING_BRIEF_ANCHOR = 'morning-brief';
 
-// "(close of 4 Nov)" for a figure of an earlier session's close, "(read 09:05)" for one read today; '' when undated
-function figureWhen(asOf, source, today) {
+// "(close of 4 Nov)" for a figure of an earlier session's close, "(read 09:05)" for one read today; '' when undated.
+// T-2861 (live 12 Nov 09:03): a CLOSED figure read before today's open carries today's read time as as_of, so its date
+// is the read day, not the close; the session whose close it is is the plan's levels session (closeSession) when served.
+function figureWhen(asOf, source, today, closeSession = null) {
   const day = asOf ? istDateKey(asOf) : null;
   if (!day) return '';
-  return day !== today || /CLOSED/.test(String(source || '')) ? ` (close of ${istDate(asOf)})` : ` (read ${istClock(asOf)})`;
+  const closed = /CLOSED/.test(String(source || ''));
+  if (closed && isIsoDay(closeSession) && closeSession < day) return ` (close of ${istDate(`${closeSession}T12:00:00+05:30`)})`;
+  return day !== today || closed ? ` (close of ${istDate(asOf)})` : ` (read ${istClock(asOf)})`;
 }
 
 /**
@@ -52,6 +56,7 @@ export function briefMarketLines(plan, today = null) {
   if (trend.value) lines.push(`Market trend: ${trend.value}${trend.stale ? ` · ${trend.stale}` : ''}`);
   const nifty = plan?.backdrop?.indices?.NIFTY || null;
   const pdc = planLevel(nifty?.pdc);
+  const closeSession = isIsoDay(nifty?.levels_session) ? nifty.levels_session : null;
   if (pdc) {
     const day = isIsoDay(nifty.levels_session) ? istDate(`${nifty.levels_session}T12:00:00+05:30`) : '';
     lines.push(`NIFTY previous close ${pdc}${day ? ` (close of ${day})` : figureWhen(nifty.pdc_as_of, nifty.pdc_source, today)}`);
@@ -62,9 +67,9 @@ export function briefMarketLines(plan, today = null) {
   const txt = r => r.text || planLevel(r.value);
   if (res || sup) {
     const first = res || sup;
-    lines.push(`NIFTY OI walls: ${[res ? `resistance ${txt(res)}` : '', sup ? `support ${txt(sup)}` : ''].filter(Boolean).join(' · ')}${figureWhen(first.as_of, first.source, today)}`);
+    lines.push(`NIFTY OI walls: ${[res ? `resistance ${txt(res)}` : '', sup ? `support ${txt(sup)}` : ''].filter(Boolean).join(' · ')}${figureWhen(first.as_of, first.source, today, closeSession)}`);
   }
-  if (pain) lines.push(`NIFTY max pain ${txt(pain)}${figureWhen(pain.as_of, pain.source, today)}`);
+  if (pain) lines.push(`NIFTY max pain ${txt(pain)}${figureWhen(pain.as_of, pain.source, today, closeSession)}`);
   return lines;
 }
 

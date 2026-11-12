@@ -619,6 +619,13 @@ describe('T-2507 the phase card (design 8.2 / 8.6)', () => {
     expect(dashboardKpis(view).map(k => k.id)).not.toContain('trend');   // old: a "Market trend" KPI tile before the open
     expect(text(html).match(/Trend up/g) || []).toHaveLength(1);         // said once: the brief's line
     expect(html).toContain('id="morning-brief"');
+    // T-2861 (live 12 Nov 09:03): CLOSED OI rows read before today's open carry today's read time; the line names the
+    // levels session's close, not today (old: "close of 8 Oct")
+    const readToday = '2026-10-08T09:03:00+05:30';
+    const early = planBody({ ...pre, morning_brief: { ...pre.morning_brief, levels: { option_interest:
+      pre.morning_brief.levels.option_interest.map(r => ({ ...r, as_of: readToday })) } } });
+    expect(phaseCardView(at('09:07:00'), early).lines.slice(2, 4)).toEqual([
+      'NIFTY OI walls: resistance 25,000 · support 24,000 (close of 7 Oct)', 'NIFTY max pain 24,400 (close of 7 Oct)']);
     // in the session the trend is the KPI tile again
     const live = withPlan('11:00:00');
     expect(dashboardKpis(live.view).map(k => k.id)).toContain('trend');
