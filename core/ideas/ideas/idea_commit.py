@@ -5,8 +5,10 @@ from __future__ import annotations
 
 import asyncio
 import contextvars
+import logging
 from collections import defaultdict
-from datetime import date, datetime
+from collections.abc import Callable
+from datetime import date, datetime, timedelta
 
 import shared.session
 from shared.contracts.kite_names import index_root
@@ -22,6 +24,8 @@ from ideas.ideas.params import QuoteAgeNotConfigured, quote_max_age_seconds
 from ideas.ideas.policy import apply_notification_budget
 from ideas.ideas.series import IST
 from ideas.ideas.store import WITHDRAWN
+
+_log = logging.getLogger(__name__)
 
 # G7 / time-awareness audit #21: in the closing auction (INDEX close .. F&O close, CAS era 15:15-15:40) F&O still trades,
 # but no live pass ran, so ACTIVE ideas got no stop / target / trail / expiry-week FO.close exit until the next session
@@ -55,6 +59,28 @@ def exits_only(fresh: list[Idea], open_ids: frozenset | None) -> list[Idea]:
     return fresh if open_ids is None else [i for i in fresh if i.idea_id in open_ids]
 
 
+def card_series(memo, params: dict) -> tuple[Callable[[Idea], str], dict[str, int]]:
+    """(the spot name a card's underlying bars and levels are held under, tokens by spot name) from the catalogue memo
+    (IdeasService._catalogue_memo). T-3148: an index card is named by its F&O root (idea.symbol "NIFTY"), its bars and
+    levels are held under the target's spot name ("NIFTY 50"); index_root is the one alias owner. A stock is its own
+    spot (the Kite catalogue's NSE token)."""
+    tokens = dict((memo or (None, ({}, {})))[1][0])
+    targets = index_spots(params)
+    spot_names = {root: t.symbol for root, t in targets.items()}
+    tokens.update({t.symbol: t.token for t in targets.values()})
+    return (lambda idea: spot_names.get(index_root(idea.symbol), idea.symbol)), tokens
+
+
+def card_bars(cache, token: int | None, day: date, at: datetime, cfg: dict) -> list:
+    """The completed confirmation bars of one underlying closed by ``at``, from the bar cache (no request)."""
+    from ideas.ideas import confirmation
+    if not token:
+        return []
+    history = cache.bars(token, f"{cfg['bar_minutes']}m", five_minute_start(day))
+    session = cache.bars(token, "1m", shared.session.fetch_start(day))
+    return confirmation.merge_bars(history, session, at, cfg["bar_minutes"], cfg["history_bars"])
+
+
 def percentile(values: list[float], fraction: float) -> float | None:
     if not values:
         return None
@@ -77,6 +103,7 @@ class IdeaCommit:
             return 0
         began = stage_timing.clock()
         try:
+            await self._read_card_bars(fresh, now, params)   # T-3331: outside the save lock (Kite reads)
             return await self._commit_locked(fresh, now, params, bars_for)
         finally:
             stage_timing.lap("commit_s", began)
@@ -151,12 +178,56 @@ class IdeaCommit:
         bars = self.cache.bars(NIFTY_TARGET.token, "1m", start) if cfg is not None else []
         market_now.stamp(fresh, known, bars, cfg, unreadable)
 
+    def _card_reads_needed(self, fresh: list[Idea], now: datetime, params: dict) -> tuple[list[int], date, str]:
+        """T-3331: the underlying tokens of this batch's entries of today whose confirmation bars the cache does not
+        hold (no completed bar within confirmation max_bar_age_minutes of the entry). A stock card's underlying is read
+        on 15-minute bars by the equity sweep only, so its 5-minute series was never held unless another lane read it
+        (live 11-12 Nov: 25 of 33 stock cards 'no completed bar of the underlying'). Once read, the cache holds the
+        series and the same entry needs nothing more."""
+        from ideas.ideas import confirmation
+        try:
+            cfg = confirmation.settings()
+        except (OSError, KeyError, TypeError, ValueError):
+            cfg = None   # the stamp itself holds every entry as not checked (fails closed)
+        today = now.astimezone(IST).date()
+        if cfg is None:
+            return [], today, "5m"
+        spot_of, tokens = card_series(getattr(self, "_catalogue_memo", None), params)
+        limit = timedelta(minutes=cfg["max_bar_age_minutes"])
+        step = timedelta(minutes=cfg["bar_minutes"])
+        need: list[int] = []
+        for idea in fresh:
+            ats = [e.at for e in idea.events if e.type in confirmation.ENTRY_EVENTS
+                   and e.at <= now and e.at.astimezone(IST).date() == today]
+            token = tokens.get(spot_of(idea)) if ats else None
+            if not token or token in need:
+                continue
+            at = max(ats)
+            held = card_bars(self.cache, token, today, at, cfg)
+            if not held or at - (held[-1].ts + step) > limit:
+                need.append(token)
+        return need, today, f"{cfg['bar_minutes']}m"
+
+    async def _read_card_bars(self, fresh: list[Idea], now: datetime, params: dict) -> None:
+        """T-3331: read the confirmation bars a new entry's card needs and the cache does not hold, before the stamp:
+        the earlier sessions once a day (_warm_earlier_sessions, stored days) and today's closed bars (incremental,
+        the shared limiter). A failed read leaves the card as before: its checks say no data and it is never Ready."""
+        need, today, interval = await asyncio.to_thread(self._card_reads_needed, fresh, now, params)
+        if not need:
+            return
+        try:
+            await self._warm_earlier_sessions(need, today, None)
+            await self._prefetch([(t, interval, five_minute_start(today)) for t in need], now, True, None)
+        except PermissionError as exc:   # a rejected Kite token: the save goes on, these cards say no data (never Ready)
+            _log.warning("idea_card_bars_unread tokens=%d error=%s", len(need), type(exc).__name__)
+
     def _stamp_confirmation(self, fresh: list[Idea], known: set, detected: datetime, params: dict) -> None:
         """T-2642: stamp ideas/ideas/confirmation on this pass's new entry events from what this process already holds:
-        the underlying's 5-minute bars (slow pass) and today's 1-minute bars (fast pass) in the bar cache, the previous
-        session's levels already loaded (_prev), the contract's last live quote (liquidity), India VIX's stored daily
-        closes (one read per call) and risk.yaml option_quality. No Kite request. An unreadable config/confirmation.yaml
-        stamps every new entry as not checked: held (fails closed)."""
+        the underlying's 5-minute bars (slow pass, and T-3331 _read_card_bars for a new entry's underlying) and today's
+        1-minute bars (fast pass) in the bar cache, the previous session's levels already loaded (_prev), the contract's
+        last live quote (liquidity), India VIX's stored daily closes (one read per call) and risk.yaml option_quality.
+        No Kite request here. An unreadable config/confirmation.yaml stamps every new entry as not checked: held (fails
+        closed)."""
         from ideas.ideas import confirmation, direction_arbiter, options, vix_context
         try:
             cfg, why = confirmation.settings(), None
@@ -166,12 +237,7 @@ class IdeaCommit:
             return
         if not any(e.type in confirmation.ENTRY_EVENTS and e.event_id not in known for i in fresh for e in i.events):
             return
-        tokens = dict((getattr(self, "_catalogue_memo", None) or (None, ({}, {})))[1][0])
-        # T-3148: an index card is named by its F&O root (idea.symbol "NIFTY"), its bars and levels are held under the
-        # target's spot name ("NIFTY 50"): every NIFTY card read no bars. index_root is the one alias owner.
-        targets = index_spots(params)
-        spot_names = {root: t.symbol for root, t in targets.items()}
-        tokens.update({t.symbol: t.token for t in targets.values()})
+        spot_of, tokens = card_series(getattr(self, "_catalogue_memo", None), params)
         try:
             vix = vix_context.vix_context(self.store.daily_bars(vix_context.DAILY_KEY), detected)
         except Exception as exc:  # noqa: BLE001 - VIX is one reading of the volatility group: no data, never a stop
@@ -182,7 +248,6 @@ class IdeaCommit:
             age_limit = quote_max_age_seconds()
         except QuoteAgeNotConfigured:
             age_limit = None
-        minutes = f"{cfg['bar_minutes']}m" if cfg is not None else "5m"
 
         def quote_of(idea: Idea) -> tuple[dict | None, str | None, float | None]:
             symbol = str((idea.contract or {}).get("tradingsymbol") or "").upper()
@@ -203,14 +268,11 @@ class IdeaCommit:
 
         def inputs_for(idea: Idea, event: IdeaEvent) -> confirmation.Inputs:
             day = event.at.astimezone(IST).date()
-            spot = spot_names.get(index_root(idea.symbol), idea.symbol)
-            token = tokens.get(spot)
-            history = self.cache.bars(token, minutes, five_minute_start(day)) if token else []
-            session = self.cache.bars(token, "1m", shared.session.fetch_start(day)) if token else []
+            spot = spot_of(idea)
             quote, state, age = quote_of(idea)
             return confirmation.Inputs(
                 direction=direction_arbiter.direction(idea.kind, idea.side, idea.contract), at=event.at,
-                bars=confirmation.merge_bars(history, session, event.at, cfg["bar_minutes"], cfg["history_bars"]),
+                bars=card_bars(self.cache, tokens.get(spot), day, event.at, cfg),
                 prev=self._prev.get((spot, day)), kind=idea.kind, contract=idea.contract, quote=quote,
                 quote_state=state, quote_age_s=age, vix=vix, rate=rate if isinstance(rate, (int, float)) else None,
                 sessions_to_expiry=options.sessions_to_expiry)
