@@ -14,7 +14,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from shared.contracts.kite_session import ACCOUNTS
 from shared.contracts.money import rupees
 from shared.contracts.session_date import IST
-from trades import fills_basis, keep_gains, position_state, trade_advice
+from trades import fills_basis, keep_gains, position_state, target_extension, trade_advice
 from trades.live_ticks import price_time_words, session_close_words
 from trades.personal_config import (
     account_of_key,
@@ -574,7 +574,9 @@ class ViewsMixin:
                            # T-2792: where the levels come from now ("from the 10:42 signal", "set at entry; ...")
                            "source": pos.get("levels_source"),
                            # owner 5 Nov 2026: the targets from extended.from_n on are the rule's extension
-                           "extended": levels.get("extended")},
+                           "extended": levels.get("extended"),
+                           # owner 12 Nov 2026: the targets that extension will add, known from the start (planned)
+                           "planned": target_extension.planned(pos, self._extend_cfg()) if is_open else None},
                 # T-1322: MIA's entry checks (e.g. risk_reward FAIL) for the weak-entry chip and the evening review
                 # T-1522: reward_risk on the gate's basis (rr_used names the target), from the one helper
                 "risk": {"rupees_to_stop": risk.get("rupees_to_stop"), "reward_risk": risk.get("reward_risk"),

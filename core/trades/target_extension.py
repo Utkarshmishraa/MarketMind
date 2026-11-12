@@ -132,6 +132,29 @@ def extend(pos: dict, ltp: float | None, now: datetime, cfg: dict | None) -> dic
             "extra": extra}
 
 
+def planned(pos: dict, cfg: dict | None) -> dict | None:
+    """Owner 12 Nov 2026 ("Nifty fut targets are not available": NIFTY JAN FUT showed T1 only, T2 / T3 blank, while a
+    leg past its T1 showed T2-T4): the targets this same rule WILL add once every target is reached, known from the
+    start: ``count`` grid targets of ``step_r`` x R beyond the last target (the extension's own grid, R and tick), labelled
+    planned. None once the plan has extended (the real targets then), while a signal is followed (nothing extends), or
+    when the rule, the levels or R are not known. Pure."""
+    levels = pos.get("levels") or {}
+    targets = [t for t in (_num(v) for v in levels.get("targets") or []) if t is not None]
+    if (cfg is None or levels.get("status") != "AVAILABLE" or not targets or levels.get("extended")
+            or _following_signal(pos)):
+        return None
+    r = entry_r(pos)
+    if r is None:
+        return None
+    sign = 1 if pos.get("side") == "BUY" else -1
+    grid = [_on_tick(targets[-1] + sign * k * cfg["step_r"] * r, cfg["tick"]) for k in range(1, cfg["count"] + 1)]
+    grid = [t for t in grid if t > 0]   # a premium target at or below zero (a short leg) is no target
+    if not grid:
+        return None
+    return {"targets": grid, "from_n": len(targets) + 1, "step_r": cfg["step_r"], "r": round(r, 2),
+            "label": f"planned: after T{len(targets)}, +{cfg['step_r']:g} R steps (the rule's extension, not yet set)"}
+
+
 def is_extended(levels: dict | None, n: int) -> bool:
     """Target number ``n`` (1-based) of these levels is an extended one."""
     block = (levels or {}).get("extended") or {}
