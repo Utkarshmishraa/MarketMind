@@ -127,6 +127,7 @@ class ViewsMixin:
         # T-2113: the day's open figures at the same price the rows show (position_price), not the stored sync price
         priced = [self._at_price(p, now) for p in open_now]
         tracked_priced: list[tuple[dict, dict]] = []
+        tracked_records: list[dict] = []
         if len(kite_session.ACCOUNTS) > 1:   # T-3391: every day figure is the book's alone; a tracked account's day net is its own
             tracked_priced = [(p, x) for p, x in priced if not _in_book(p)]
             priced = [(p, x) for p, x in priced if _in_book(p)]
@@ -141,7 +142,7 @@ class ViewsMixin:
         day["day_net"] = self._served_day_net(live_net, today, now)
         day["kite_book"] = self._kite_book(live_net, priced, today, now)
         day["view"] = self._view_day(priced, today, now)
-        day.update(self._keep_gains(day["day_net"], records, now))
+        day.update(self._keep_gains(day["day_net"], records, tracked_records, now))
         # T-2764: each open leg's expected change at the GIFT NIFTY implied open (market-data's ONE estimate; RESEARCH)
         expected = self._at_open(items, now, {p["id"]: ((p.get("levels") or {}).get("inputs") or {}).get("implied_vol")
                                               for p in open_now}) if status != "closed" else None
@@ -223,9 +224,10 @@ class ViewsMixin:
             mine = lambda r: account_of_key(r.get("position_key") or "") == account.id   # noqa: E731
             net = self._day_net([r for r in records if mine(r)], [(p, x) for p, x in priced if mine(p)], today, now)
             rows.append({"account": account.id, "label": account.label, "role": account.role, "value": net.get("value"),
-                         "state": net.get("state"), "stale": net.get("stale"), "words": net.get("label")})
+                         "state": net.get("state"), "stale": net.get("stale"), "words": net.get("label"),
+                         "reason": net.get("reason")})
         owner = book_account()
-        return {**book, "tracked": rows, "scope": "BOOK", "scope_label": owner.label}
+        return {**book, "tracked": rows, "scope": "BOOK", "scope_label": owner.label, "scope_account": owner.id}
 
     def _day_net(self, records: list[dict], priced: list[tuple[dict, dict]], today: str, now: datetime) -> dict:
         """T-2113: THE day net (fills_basis.day_net, DAY_NET_V2) with its source and as-of time; every screen reads
@@ -336,7 +338,8 @@ class ViewsMixin:
         if session is None or session == today:
             return live
         with self.repo.connect() as conn:
-            row = conn.execute("SELECT payload FROM personal_day_net WHERE session=?", (session,)).fetchone()
+            row = conn.execute("SELECT payload FROM personal_day_net WHERE account=? AND session=?",
+                               (book_account().id, session)).fetchone()
         if row is not None:
             kept = json.loads(row["payload"])
             words = _closed_words(session)
@@ -360,14 +363,19 @@ class ViewsMixin:
         net = self.positions(now, "open")["day"]["day_net"]
         if net.get("date") != today:
             return
+        # T-3432: one row per Kite account: the book's whole block, each tracked account's own figure beside it
+        kept = [(book_account().id, net)] + [(t["account"], keep_gains.account_payload(net, t, today))
+                                             for t in net.get("tracked") or [] if t.get("account")]
         with self.repo.connect() as conn:
-            old = conn.execute("SELECT payload FROM personal_day_net WHERE session=?", (today,)).fetchone()
-            if net.get("value") is None and old is not None and json.loads(old["payload"]).get("value") is not None:
-                return
-            conn.execute("INSERT INTO personal_day_net(session, payload, kept_at) VALUES (?,?,?) ON CONFLICT(session) "
-                         "DO UPDATE SET payload=excluded.payload, kept_at=excluded.kept_at",
-                         (today, json.dumps(net, sort_keys=True, allow_nan=False), _iso(now)))
-        self.note_day_net(net, now, close=True)   # T-993: the session's close and the amount given back
+            for account, body in kept:
+                old = conn.execute("SELECT payload FROM personal_day_net WHERE account=? AND session=?",
+                                   (account, today)).fetchone()
+                if body.get("value") is None and old is not None and json.loads(old["payload"]).get("value") is not None:
+                    continue
+                conn.execute("INSERT INTO personal_day_net(account, session, payload, kept_at) VALUES (?,?,?,?) "
+                             "ON CONFLICT(account, session) DO UPDATE SET payload=excluded.payload, kept_at=excluded.kept_at",
+                             (account, today, json.dumps(body, sort_keys=True, allow_nan=False), _iso(now)))
+        self.note_day_net(net, now, close=True)   # T-993: each account's close and the amount it gave back
 
     @classmethod
     def _today(cls, pos: dict, today: str | None) -> dict:
@@ -439,12 +447,15 @@ class ViewsMixin:
                                                    bool(adv.get("guardrails_enabled")))
         return out
 
-    def _keep_gains(self, day_net: dict, records: list[dict], now: datetime) -> dict:
+    def _keep_gains(self, day_net: dict, records: list[dict], tracked_records: list[dict], now: datetime) -> dict:
         """T-993 (owner 17 Oct; T-981): the keep-the-gains facts served with the day summary, all about his own trades
         and advisory only (D-006): ``kept_today`` (the session's recorded best point of THE day net, the share of it in
         hand now, trades opened since), ``after_exit`` (the last exit today and his re-entry record on the same
         underlying, for the Desk's after-exit card) and ``gave_back_sessions`` (best, close and given back per session,
-        for Trades > History > Performance). ``now`` is the read's clock; the session comes from shared.session."""
+        for Trades > History > Performance). ``now`` is the read's clock; the session comes from shared.session.
+        T-3432 (live 12 Nov 2026: one account's best against the other's close): every fact is ONE Kite account's,
+        from its own day net, its own recorded best and its own legs. The top level is the main book's (as before);
+        ``by_account`` holds every registered account's block, the book's included (the T-3419 selector picks)."""
         if type(self)._adv_limits is None:
             type(self)._adv_limits = advisory_limits()
         adv = type(self)._adv_limits
@@ -452,34 +463,77 @@ class ViewsMixin:
         session = day_net.get("date") or current
         by_day = self._history_by_day(self._costs_cfg())
         window, lookback = adv.get("after_exit_minutes"), adv.get("reentry_lookback_days")
+        running = current if positions_final_at(now, self.cfg) is None else None
+        book = book_account().id
+        nets = {book: day_net, **{t["account"]: {"date": day_net.get("date"), "as_of": day_net.get("as_of"),
+                                                 "value": t.get("value"), "state": t.get("state"),
+                                                 "reason": t.get("reason") or t.get("words")}
+                                  for t in day_net.get("tracked") or [] if t.get("account")}}
+        blocks = {}
         with self.repo.connect() as conn:
-            row = keep_gains.best_row(conn, session)
-            # only a session whose prices can still move is "still running": off-market (a weekend read belongs to the
-            # last session) that session is finished and its close is listed
-            sessions = keep_gains.gave_back_sessions(conn, current if positions_final_at(now, self.cfg) is None else None)
-        record = (keep_gains.reentry_record(by_day, date.fromisoformat(current), window, int(lookback))
-                  if by_day is not None and window and lookback else None)
-        today_legs = None if by_day is None else by_day.get(session, [])
-        kept = keep_gains.kept_today(row, day_net, today_legs)
-        # T-2691: the advisory lines Trades shows (only while the owner's advisory warnings are on, guardrails.yaml)
-        lines = (keep_gains.advisories(kept, today_legs, adv.get("giveback_advisory_pct"),
-                                       adv.get("cooldown_after_loss_minutes"))
-                 if adv.get("guardrails_enabled") else [])
-        return {"kept_today": kept, "after_exit": keep_gains.after_exit(records, now, window, record),
-                "gave_back_sessions": sessions, "keep_advisories": lines}
+            for account in kite_session.account_ids():
+                net = nets.get(account) or {"date": session, "value": None,
+                                            "reason": "this account's day net is not read"}
+                mine = (lambda r, a=account: account_of_key(r.get("position_key") or "") == a)
+                acct_by_day = self._history_of(account, by_day)
+                acct_records = [r for r in (records if account == book else tracked_records) if mine(r)] \
+                    if len(kite_session.ACCOUNTS) > 1 else records
+                row = keep_gains.best_row(conn, session, account=account)
+                # only a session whose prices can still move is "still running": off-market (a weekend read belongs to
+                # the last session) that session is finished and its close is listed
+                sessions = keep_gains.gave_back_sessions(conn, running, account)
+                record = (keep_gains.reentry_record(acct_by_day, date.fromisoformat(current), window, int(lookback))
+                          if acct_by_day is not None and window and lookback else None)
+                today_legs = None if acct_by_day is None else acct_by_day.get(session, [])
+                kept = keep_gains.kept_today(row, net, today_legs)
+                # T-2691: the advisory lines Trades shows (only while the owner's advisory warnings are on)
+                lines = (keep_gains.advisories(kept, today_legs, adv.get("giveback_advisory_pct"),
+                                               adv.get("cooldown_after_loss_minutes"))
+                         if adv.get("guardrails_enabled") else [])
+                blocks[account] = {"kept_today": kept, "after_exit": keep_gains.after_exit(acct_records, now, window, record),
+                                   "gave_back_sessions": sessions, "keep_advisories": lines}
+        return {**blocks[book], "by_account": blocks}
+
+    _hist_split: tuple | None = None
+
+    def _history_of(self, account: str, by_day: dict[str, list[dict]] | None) -> dict[str, list[dict]] | None:
+        """T-3432: one Kite account's stored legs per session day, split once per ``_history_by_day`` build (the
+        positions read runs every few seconds; the split is redone only when a stored leg changed)."""
+        if by_day is None:
+            return None
+        if self._hist_split is None or self._hist_split[0] is not by_day:
+            self._hist_split = (by_day, {})
+        split = self._hist_split[1]
+        if account not in split:
+            split[account] = {d: [r for r in legs if account_of_key(r.get("position_key") or "") == account]
+                              for d, legs in by_day.items()}
+        return split[account]
+
+    def gave_back_record(self, account: str, now: datetime) -> dict:
+        """T-3432: one Kite account's per-session best, close and given back (History > Gave back by session)."""
+        running = session_day(now, self.cfg) if positions_final_at(now, self.cfg) is None else None
+        with self.repo.connect() as conn:
+            return keep_gains.gave_back_sessions(conn, running, account)
 
     def note_day_net(self, day_net: dict, now: datetime, close: bool = False) -> dict | None:
         """T-993: record the session's running best of THE day net (keep_gains.record_best). In the session only a LIVE
         figure of the current session (shared.session) counts; ``close`` = the read after the close, whose figure is the
-        session's close. A kept (earlier session's) or unknown figure is never recorded."""
+        session's close. A kept (earlier session's) or unknown figure is never recorded. T-3432: each Kite account's
+        own figure under its own id (the headline is the book's; ``tracked`` holds each other account's); returns the
+        book's row."""
         session = session_day(now, self.cfg)
-        value = _num(day_net.get("value"))
-        if value is None or day_net.get("kept") or day_net.get("date") != session:
+        if day_net.get("kept") or day_net.get("date") != session:
             return None
-        if not close and day_net.get("state") != "LIVE":
-            return None
+        figures = [(book_account().id, day_net.get("value"), day_net.get("state"))] + [
+            (t["account"], t.get("value"), t.get("state")) for t in day_net.get("tracked") or [] if t.get("account")]
+        rows = {}
         with self.repo.connect() as conn:
-            return keep_gains.record_best(conn, session, value, now, close=close)
+            for account, raw, state in figures:
+                value = _num(raw)
+                if value is None or (not close and state != "LIVE"):
+                    continue
+                rows[account] = keep_gains.record_best(conn, session, value, now, close=close, account=account)
+        return rows.get(book_account().id)
 
     async def record_day_best(self, now: datetime) -> dict | None:
         """T-993: one worker pass's best-point sample, from the shared positions build (the day net other services

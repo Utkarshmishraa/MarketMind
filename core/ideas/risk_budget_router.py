@@ -18,7 +18,7 @@ from fastapi import APIRouter, Body, HTTPException, Query
 
 from ideas import capital_snapshot, clock as clk, risk_budget as rb, room_today
 from shared.contracts import risk_config
-from shared.contracts import daily_budget
+from shared.contracts import daily_budget, kite_session
 from ideas.loopback_url import is_internal_service_url as _loopback, service_client, within
 from ideas.read_flights import KeptAnswers
 
@@ -215,8 +215,11 @@ def legs_from_tracker(body: Any) -> tuple[list[dict] | None, str | None]:
     if not isinstance(body, dict) or not isinstance(body.get("items"), list):
         return None, "unexpected Trade Tracker response"
     legs = []
+    book = kite_session.book_account().id
     for item in body["items"]:
-        if not isinstance(item, dict):
+        # T-3432: Room today and the risk day are the main book's (its Kite margins); a tracked account's legs never
+        # add to its used loss
+        if not isinstance(item, dict) or kite_session.item_account(item) != book:
             continue
         inputs = item.get("risk_inputs")
         if not isinstance(inputs, dict):

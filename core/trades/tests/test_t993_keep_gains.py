@@ -21,6 +21,7 @@ from trades.personal_config import session_day
 from trades.tests.test_personal_trades import NOW, fill, kite_row, run, scenario, setup, sync  # noqa: F401
 
 DAY = "2026-10-05"   # a Monday trading session (NOW = 10:00 IST that day)
+A = "primary"        # the one-account machine's Kite account (T-3432: every best row is one account's)
 
 
 def at(hm: str, day: str = DAY) -> datetime:
@@ -62,30 +63,31 @@ def test_migration_8_backs_up_first_and_keeps_every_existing_row(tmp_path):
     result = ensure_personal_schema(path)
     assert result.applied == [m.version for m in MIGRATIONS if m.version >= 8] and result.backup_path                        # backed up before the pending one
     with sqlite3.connect(path) as c:
-        assert c.execute("SELECT payload FROM personal_day_net").fetchall() == [('{"value": 1.5}',)]
+        assert c.execute("SELECT account, payload FROM personal_day_net").fetchall() == [(A, '{"value": 1.5}')]
         assert c.execute("SELECT id FROM personal_positions").fetchall() == [("p1",)]
         assert c.execute("SELECT COUNT(*) FROM personal_day_best").fetchone() == (0,)   # past days: not recorded
         cols = [r[1] for r in c.execute("PRAGMA table_info(personal_day_best)")]
-    assert cols == ["session", "best", "best_at", "close", "close_at", "given_back", "updated_at"]
+    # T-3432 (migration 13): keyed by account and session
+    assert cols == ["account", "session", "best", "best_at", "close", "close_at", "given_back", "updated_at"]
     assert ensure_personal_schema(path).applied == []                          # applied once
 
 
 # ── the running max and the close (migration 8, keep_gains.record_best) ─────────────────────────────────────────────
 def test_running_max_keeps_the_highest_day_net_and_when(conn):
     for hm, value in (("09:30", 1200.0), ("10:41", 8200.0), ("11:15", 6100.0), ("12:00", 8199.0)):
-        keep_gains.record_best(conn, DAY, value, at(hm))
-    row = keep_gains.best_row(conn, DAY)
+        keep_gains.record_best(conn, DAY, value, at(hm), account=A)
+    row = keep_gains.best_row(conn, DAY, account=A)
     assert (row["best"], row["best_at"]) == (8200.0, iso("10:41"))
     assert row["close"] is None and row["given_back"] is None   # no close before the read after the close
 
 
 def test_the_close_stores_the_amount_given_back(conn):
-    keep_gains.record_best(conn, DAY, 8200.0, at("10:41"))
-    row = keep_gains.record_best(conn, DAY, 3100.0, at("15:50"), close=True)
+    keep_gains.record_best(conn, DAY, 8200.0, at("10:41"), account=A)
+    row = keep_gains.record_best(conn, DAY, 3100.0, at("15:50"), close=True, account=A)
     assert (row["best"], row["close"], row["given_back"]) == (8200.0, 3100.0, 5100.0)
     # a close above every sampled pass is the best itself: nothing given back
-    keep_gains.record_best(conn, "2026-10-06", 500.0, at("10:00", "2026-10-06"))
-    row = keep_gains.record_best(conn, "2026-10-06", 900.0, at("15:50", "2026-10-06"), close=True)
+    keep_gains.record_best(conn, "2026-10-06", 500.0, at("10:00", "2026-10-06"), account=A)
+    row = keep_gains.record_best(conn, "2026-10-06", 900.0, at("15:50", "2026-10-06"), close=True, account=A)
     assert (row["best"], row["given_back"]) == (900.0, 0.0)
 
 
@@ -135,8 +137,8 @@ def test_day_rolls_over_at_the_ist_session_boundary(setup):
     # the next session's first pass starts its own row
     assert tracker.note_day_net(live("2026-10-06", 400.0), at("09:20", "2026-10-06"))["best"] == 400.0
     with repo.connect() as c:
-        assert keep_gains.best_row(c, DAY)["best"] == 3000.0
-        assert keep_gains.best_row(c, "2026-10-06")["best"] == 400.0
+        assert keep_gains.best_row(c, DAY, account=A)["best"] == 3000.0
+        assert keep_gains.best_row(c, "2026-10-06", account=A)["best"] == 400.0
 
 
 def test_the_read_after_the_close_records_the_close(setup):
@@ -151,20 +153,21 @@ def test_the_read_after_the_close_records_the_close(setup):
 
 # ── per-session gave-back record ───────────────────────────────────────────────────────────────────────────────────
 def test_gave_back_record_newest_first_with_past_days_not_recorded(conn):
-    conn.execute("INSERT INTO personal_day_net(session, payload, kept_at) VALUES (?,?,?)",
-                 ("2026-10-01", '{"value": -450.5}', "x"))                         # kept before recording began
-    keep_gains.record_best(conn, "2026-10-05", 8200.0, at("10:41"))
-    keep_gains.record_best(conn, "2026-10-05", 3100.0, at("15:50"), close=True)
-    keep_gains.record_best(conn, "2026-10-06", 700.0, at("10:00", "2026-10-06"))   # still running: left out
-    out = keep_gains.gave_back_sessions(conn, "2026-10-06")
+    conn.execute("INSERT INTO personal_day_net(account, session, payload, kept_at) VALUES (?,?,?,?)",
+                 (A, "2026-10-01", '{"value": -450.5}', "x"))                         # kept before recording began
+    keep_gains.record_best(conn, "2026-10-05", 8200.0, at("10:41"), account=A)
+    keep_gains.record_best(conn, "2026-10-05", 3100.0, at("15:50"), close=True, account=A)
+    keep_gains.record_best(conn, "2026-10-06", 700.0, at("10:00", "2026-10-06"), account=A)   # still running: left out
+    out = keep_gains.gave_back_sessions(conn, "2026-10-06", A)
     assert [r["session"] for r in out["rows"]] == ["2026-10-05", "2026-10-01"]
     assert out["rows"][0] == {"session": "2026-10-05", "best": 8200.0, "best_at": iso("10:41"),
                               "close": 3100.0, "given_back": 5100.0, "recorded": True}
+    assert out["account"] == A
     assert out["rows"][1] == {"session": "2026-10-01", "best": None, "best_at": None, "close": -450.5,
                               "given_back": None, "recorded": False}
     for d in range(10, 25):
-        keep_gains.record_best(conn, f"2026-09-{d}", 100.0, at("15:50", f"2026-09-{d}"), close=True)
-    assert len(keep_gains.gave_back_sessions(conn, None)["rows"]) == keep_gains.GAVE_BACK_SESSIONS_SHOWN == 10
+        keep_gains.record_best(conn, f"2026-09-{d}", 100.0, at("15:50", f"2026-09-{d}"), close=True, account=A)
+    assert len(keep_gains.gave_back_sessions(conn, None, A)["rows"]) == keep_gains.GAVE_BACK_SESSIONS_SHOWN == 10
 
 
 # ── re-entries on the same underlying (options, futures, equity) ───────────────────────────────────────────────────
@@ -224,8 +227,8 @@ def test_the_day_summary_serves_the_three_facts(setup, monkeypatch):
     # an off-market read (the evening, a weekend) belongs to the last session (shared.session), which is finished: its
     # close is listed, not skipped as "still running" (live 31 Oct: 30 Oct was missing from the record on a Saturday)
     with repo.connect() as c:   # the close kept only in the day-net store (no close read recorded on the best row)
-        c.execute("INSERT OR REPLACE INTO personal_day_net(session, payload, kept_at) VALUES (?,?,?)",
-                  (DAY, '{"value": 2500.0}', "x"))
+        c.execute("INSERT OR REPLACE INTO personal_day_net(account, session, payload, kept_at) VALUES (?,?,?,?)",
+                  (A, DAY, '{"value": 2500.0}', "x"))
     evening = at("20:00")
     assert session_day(evening, tracker.cfg) == DAY
     rows = tracker.positions(evening, "all")["day"]["gave_back_sessions"]["rows"]
