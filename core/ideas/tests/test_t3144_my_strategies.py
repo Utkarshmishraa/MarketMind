@@ -82,7 +82,7 @@ def test_the_file_is_valid_and_the_owner_five_come_first_each_saying_it_did_not_
     loaded = my.load(REAL)
     assert loaded.problems == () and loaded.enabled and loaded.line == LINE
     assert [s.id for s in loaded.strategies[:5]] == FIRST_FIVE
-    assert len(loaded.strategies) == 22   # owner 12 Nov: dema-10-20-60-breakout off live (research); T-3165: eight rows of the owner's index rule; T-3176: two of the held-back line; owner 7 Nov: two stock holds
+    assert len(loaded.strategies) == 24   # T-3236: the two ORB reversal sides; owner 12 Nov: dema-10-20-60-breakout off live (research); T-3165: eight rows of the owner's index rule; T-3176: two of the held-back line; owner 7 Nov: two stock holds
     assert {"index-ema-9-20-45-breakout", "index-ema-9-20-45-breakdown"} <= {s.id for s in loaded.strategies}
     assert all("holds overnight" in by_id.live_note for by_id in loaded.strategies if by_id.id in ("late-day-index-calls", "strong-running-trend"))
     for s in loaded.strategies:

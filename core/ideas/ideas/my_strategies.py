@@ -349,7 +349,11 @@ def _signal(strategy: Strategy, row: Row, at_close: datetime, verdict: dict, mem
     held = sum(1 for b in view.bars if last.ts <= b.ts < last.ts + timedelta(minutes=minutes))
     day = at_close.astimezone(IST).date()
     gap = last.session == day and held < settings.min_minute_share * minutes
-    stop = last.close - strategy.direction * (strategy.stop_atr or settings.stop_atr) * atr
+    # T-3236: a rule that names its own stop (the opening-range reversal: the side first broken) is placed there, as tested; else ATRs
+    named = next((c["value"]["stop_level"] for c in verdict["conditions"] if isinstance(c.get("value"), dict) and "stop_level" in c["value"]), None)
+    stop = named if named is not None else last.close - strategy.direction * (strategy.stop_atr or settings.stop_atr) * atr
+    if strategy.direction * (last.close - stop) <= 0:
+        return None
     target = last.close + strategy.direction * strategy.target_atr * atr if strategy.target_atr else None
     if stop <= 0:
         return None

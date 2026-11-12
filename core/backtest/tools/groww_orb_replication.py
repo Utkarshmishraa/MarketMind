@@ -126,7 +126,7 @@ def day_trades(bars: list, minutes: int, bar_minutes: int, open_at: datetime, ex
     after = [b for b in bars if end <= b.ts <= exit_bar_at]
     if not rng or not after or after[-1].ts != exit_bar_at or start >= end:
         return out
-    hi, lo = max(b.high for b in rng), min(b.low for b in rng)
+    hi, lo = opening_range(rng)
     pct = (hi - lo) / bars[0].open * 100.0
     last = len(after) - 1
     can_enter = (lambda j: j <= last) if reading.entry_on_exit_bar else (lambda j: j < last)
@@ -172,13 +172,35 @@ def day_trades(bars: list, minutes: int, bar_minutes: int, open_at: datetime, ex
                 break
             if s is not None and reading.retest_cancelled_by_opposite:
                 break
-    rev_from = inside if reading.reversal_needs_inside else first
-    if rev_from is not None:
-        other = "SHORT" if up == "LONG" else "LONG"
-        j = next((k for k in range(rev_from + 1, last + 1) if side_of(after[k].close) == other), None)
-        if j is not None and can_enter(j):
-            out["REVERSAL"] = walk("REVERSAL", j, other)
+    rev = reversal_entry([b.close for b in after], hi, lo, reading.reversal_needs_inside)
+    if rev is not None and can_enter(rev[0]):
+        out["REVERSAL"] = walk("REVERSAL", rev[0], rev[1])
     return out
+
+
+def opening_range(rng: list) -> tuple[float, float]:
+    """(high, low) of the opening range's bars: the one reading of the range, the study's and the live detector's (T-3236)."""
+    return max(b.high for b in rng), min(b.low for b in rng)
+
+
+def reversal_entry(closes: list, hi: float, lo: float, needs_inside: bool = True) -> tuple[int, str, str] | None:
+    """REVERSAL on the closes after the opening range: (index of the entry close, its side, the side first broken), or None. The first close
+    beyond the range sets the first side; after a close back inside (``needs_inside``; else straight from the first break) the first close
+    beyond the OTHER side is the entry, and the side first broken is its stop. Reads only the closes it is given, so a live pass handing the
+    closes up to its last closed candle sees the entry exactly when that candle is it (T-3236: ``backtest.alert_filter`` orb_reversal)."""
+    def side_of(close: float) -> str | None:
+        return "LONG" if close > hi else "SHORT" if close < lo else None
+
+    first = next((j for j, c in enumerate(closes) if side_of(c)), None)
+    if first is None:
+        return None
+    up = side_of(closes[first])
+    rev_from = next((j for j in range(first + 1, len(closes)) if side_of(closes[j]) is None), None) if needs_inside else first
+    if rev_from is None:
+        return None
+    other = "SHORT" if up == "LONG" else "LONG"
+    j = next((k for k in range(rev_from + 1, len(closes)) if side_of(closes[k]) == other), None)
+    return None if j is None else (j, other, up)
 
 
 def stats(trades: list, cost_of=None) -> dict:

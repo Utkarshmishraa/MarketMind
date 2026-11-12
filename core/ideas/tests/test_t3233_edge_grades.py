@@ -14,7 +14,8 @@ from ideas.ideas import my_strategies as my
 from ideas.paper_ledger import PaperLedger
 from ideas.tests.test_t3144_my_strategies import REAL, ledger_row, settings, strategy_raw
 
-EDGE = {"late-day-index-calls", "strong-running-trend", "banknifty-breakdown-dema-15"}   # T-3237: its day choice beat moved sessions
+EDGE = {"late-day-index-calls", "strong-running-trend", "banknifty-breakdown-dema-15",   # T-3237: its day choice beat moved sessions
+        "nifty-orb-reversal-60-calls", "nifty-orb-reversal-60-puts"}   # T-3236: the research library's ORB reversal line
 
 
 def graded(tmp_path, grade=rr.NO_EDGE, line="+0.1 R on 10 trades, t 0.5"):
@@ -30,7 +31,7 @@ def forward(values, family="MY_TEST"):
 # ── the file ─────────────────────────────────────────────────────────────────────────────────────────────────────
 def test_every_live_row_states_a_library_tier_with_its_record_and_none_is_switched_off():
     loaded = my.load(REAL)
-    assert loaded.problems == () and loaded.enabled and len(loaded.live()) == 22   # owner 12 Nov: dema-10-20-60-breakout off live (research)
+    assert loaded.problems == () and loaded.enabled and len(loaded.live()) == 24   # owner 12 Nov: dema-10-20-60-breakout off live (research); T-3236: the two ORB reversal sides
     for s in loaded.live():
         assert s.grade in rr.TIERS and s.grade_line, s.id
     assert {s.id for s in loaded.live() if s.grade == rr.SMALL_EDGE} == EDGE
