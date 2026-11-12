@@ -15,7 +15,8 @@ from the broker service to market-data (the one Kite caller); it is the only cal
 market-data's Kite client (``KiteClient._send(..., send=...)``).
 
 T-3393 (12 Nov 2026): Kite's read-only CALCULATIONS are allowed BY NAME and nothing else: ALLOWED_CALCULATIONS (adds
-the charges calculation ``POST /charges/orders``, same docs page, retrieved 2026-11-12). Each allowed path is a key of
+the charges calculation ``POST /charges/orders`` and the basket margin ``POST /margins/basket``, same docs page,
+retrieved 2026-11-12). Each allowed path is a key of
 CALCULATIONS in CALCULATION_FILE (core/market_data/kite_calculations.py) with its source; that file's one write call is
 the POST of ``calculate`` (which refuses any path not in CALCULATIONS); it is the only caller of ``_send(send=...)``;
 a calculation path is named only there and in the reader modules of CALCULATION_READERS, which write nothing."""
@@ -35,8 +36,10 @@ _WRITE = r"""(?:\.(?:post|put|patch|delete)\s*\(|method\s*[:=]\s*['"](?:POST|PUT
 _PATH = r"""['"`][^'"`]*/(?:orders|gtt|portfolio/positions|alerts)\b"""
 KITE_WRITE = re.compile(f"{_WRITE}.*{_PATH}|{_PATH}.*{_WRITE}", re.IGNORECASE)
 CALCULATION_FILE = "core/market_data/kite_calculations.py"
-ALLOWED_CALCULATIONS = {"MARGIN_ORDERS": "/margins/orders", "CHARGES_ORDERS": "/charges/orders"}
-CALCULATION_READERS = {"core/market_data/order_margin.py", "core/market_data/kite_charges.py"}
+ALLOWED_CALCULATIONS = {"MARGIN_ORDERS": "/margins/orders", "MARGIN_BASKET": "/margins/basket",
+                        "CHARGES_ORDERS": "/charges/orders"}
+CALCULATION_READERS = {"core/market_data/order_margin.py", "core/market_data/kite_charges.py",
+                       "core/market_data/basket_margin.py"}
 KITE_CLIENT_SEND = re.compile(r"\._send\([^)]*\bsend\s*=")   # a call that replaces market-data's Kite GET
 CALCULATION_PATHS = re.compile(r"/margins/(?:orders|basket)\b|/charges/orders\b")
 KITE_HOST = re.compile(r"api\.kite\.trade|KITE_(?:API_)?BASE|kite_base|ZERODHA_API_BASE", re.IGNORECASE)

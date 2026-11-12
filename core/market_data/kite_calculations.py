@@ -3,7 +3,9 @@
 Each is a POST only because Kite takes a list of order-shaped objects as a JSON body; each CALCULATES and places,
 modifies or cancels nothing, and nothing on the account changes. Primary source for all three: Kite Connect v3 "Margin
 calculation" (https://kite.trade/docs/connect/v3/margins/): ``POST /margins/orders`` "Calculates margins for each order
-considering the existing positions and open orders" (retrieved 2026-10-31); ``POST /charges/orders`` the virtual contract note: brokerage, STT, exchange, SEBI, stamp duty and GST per order, where
+considering the existing positions and open orders" (retrieved 2026-10-31); ``POST /margins/basket`` the margin of a
+basket with the spread benefit, ``consider_positions`` and ``mode=compact`` as query values (retrieved 2026-11-12);
+``POST /charges/orders`` the virtual contract note: brokerage, STT, exchange, SEBI, stamp duty and GST per order, where
 ``order_id`` "can be any unique string" so a hypothetical order can be priced (retrieved 2026-11-12).
 
 Sent through market-data's Kite client (``KiteClient._send(..., send=...)``: the session file, the rejected-token
@@ -17,10 +19,13 @@ from urllib.parse import urlencode
 DOCS = "https://kite.trade/docs/connect/v3/margins/"
 TITLE = "Margin calculation - Kite Connect 3 / API documentation"
 MARGIN_ORDERS = "/margins/orders"
+MARGIN_BASKET = "/margins/basket"
 CHARGES_ORDERS = "/charges/orders"
 CALCULATIONS = {
     MARGIN_ORDERS: {"source": {"url": DOCS, "title": TITLE, "retrieved": "2026-10-31"},
                     "decision": "owner 31 Oct 2026 (T-2509): allowed in the read-only allowlist; calculation only"},
+    MARGIN_BASKET: {"source": {"url": DOCS, "title": TITLE, "retrieved": "2026-11-12"},
+                    "decision": "T-3393 (12 Nov 2026 API catalogue): read-only calculation; hedge / spread margin"},
     CHARGES_ORDERS: {"source": {"url": DOCS, "title": TITLE, "retrieved": "2026-11-12"},
                      "decision": "T-3393 (12 Nov 2026 API catalogue): read-only calculation; virtual contract note"},
 }
