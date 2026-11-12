@@ -1264,7 +1264,7 @@
    "when": "heavy",
    "kite_heavy": true,
    "catch_up": "latest",
-   "timeout_minutes": 60
+   "timeout_minutes": 105
   },
   {
    "order": 46,
