@@ -1,5 +1,5 @@
 'use client';
-// Every setting, the ONE settings list (System › Settings). Each registry row carries its enforcement chip (never
+// Every setting, the ONE settings list (System › Setup and, for the AI's, the AI page). Each registry row carries its enforcement chip (never
 // overridable, override with a written reason, advisory, not enforced); the controls (lib/session-controls.js
 // buildControls) are the first group. The owner's writable controls change here: the alerts-per-day display cap (it
 // collapses extra new-idea alerts in the feed; nothing is approved, sent or ordered), the daily-loss limit (it only

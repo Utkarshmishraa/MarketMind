@@ -132,7 +132,10 @@
       "health-automation",
       "reliability",
       "health-safety",
-      "health-ai",
+      "jobs-needs",
+      "jobs-chain",
+      "jobs-other",
+      "ban",
       "chrome-notify"
     ],
     "session": [
@@ -151,12 +154,19 @@
       "health-automation",
       "reliability",
       "health-safety",
-      "health-ai",
+      "jobs-needs",
+      "jobs-chain",
+      "jobs-other",
+      "ban",
       "chrome-notify"
     ],
     "closed": [
       "health-fix",
       "health-automation",
+      "jobs-needs",
+      "jobs-chain",
+      "jobs-other",
+      "ban",
       "slow",
       "health-trading",
       "svc-decisions",
@@ -170,7 +180,6 @@
       "data",
       "reliability",
       "health-safety",
-      "health-ai",
       "chrome-notify"
     ]
   }

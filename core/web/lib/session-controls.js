@@ -236,7 +236,7 @@ export function buildControls({overview = null, today = null, testMode = null, e
     value: batch ? (incidents ? `${incidents} incident(s) or warning(s)` : 'no incidents') : 'not reported',
     affects: 'After-close data (candles, ban list, calendars) used by the next session.',
     change: 'Every job, its last run and its failure: System › Jobs.',
-    link: '/system?view=jobs',
+    link: '/system#jobs-chain',
   });
 
   // Study schedule: a Windows scheduled task; no endpoint reports it.

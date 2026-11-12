@@ -3,16 +3,15 @@
 // System › Health, the answers to the owner's questions grouped by what the trader cares about (HEALTH_AREAS): Trading
 // readiness (Kite login, F&O ban list, session calendar, today's data, market data, the start-of-day cash read),
 // Automation (nightly jobs, services, the session recorder; restored the checks had dropped), Safety
-// (backups, incidents) and AI. The readiness items are the server's (core/ideas/header_facts.py, served on the operations
+// (backups, incidents). The AI is its own page (/ai, T-3409). The readiness items are the server's (core/ideas/header_facts.py, served on the operations
 // board as header.readiness, read through lib/readiness.js): their level and words are shown as served, never re-judged
-// here; a board without them (an older decisions service during a deploy) gives one "Not checked" item. Backups,
-// incidents and AI are not readiness checks and come from the storage view and the board's own sections. Every item has
+// here; a board without them (an older decisions service during a deploy) gives one "Not checked" item. Backups and
+// incidents are not readiness checks and come from the storage view and the board's own sections. Every item has
 // a level (act now / watch / info), a short `state` for the glance row, the full
 // sentence `text` for the drawer, and - only when it is not fine - one `todo` line with its `action` (log in, load the ban list, or the tab where
-// it is fixed). Details live one level down (Kite and accounts, Services and jobs, Storage and settings, AI); Health
+// it is fixed). Details live on Kite and accounts, Setup (the stores) or a card of this page (the jobs); Health
 // links there and never repeats them. Pure (unit-tested in tests/t2445-health-summary.test.js,
 // tests/t2492-health-areas.test.js). A read that did not answer is said plainly ("could not check"), never shown as fine.
-import {aiStatus} from '@/components/ai/model';
 import {istClock, istClockLabel} from '@/lib/ist-format';
 import {readinessWords} from '@/lib/readiness';
 import {plainText} from '@/lib/plain-words';
@@ -25,35 +24,34 @@ const up = v => String(v || '').toUpperCase();
 
 /** The items' reading order inside one urgency level ('readiness' = the one "Not checked" item of an older board). */
 export const HEALTH_ITEMS = Object.freeze(['readiness', 'kite', 'ban', 'cal', 'data', 'market', 'cash', 'jobs', 'services', 'rec', 'backups',
-  'incidents', 'ai']);
+  'incidents']);
 /** The chip word of each level (the same words on every item). */
 export const LEVEL_WORDS = Object.freeze({act: 'Act now', watch: 'Watch', info: 'Fine', unknown: 'Could not check'});
-/** Where each item's details live (the technical tabs one level down); Health links there instead of repeating them. */
+/** Where each item's details live (Kite and accounts, Setup, or a card of this page: #card-id); Health links there
+ *  instead of repeating them. */
 export const DETAIL_LINKS = Object.freeze({
   kite: ['/system?view=kite', 'Kite and accounts'],
-  ban: ['/system?view=jobs', 'Jobs'],
+  ban: ['/system#ban', 'F&O ban list'],
   cal: ['/dashboard', 'Dashboard events'],
   cash: ['/system?view=kite', 'Kite and accounts'],
-  jobs: ['/system?view=jobs', 'Jobs'],
-  backups: ['/system?view=storage', 'Storage'],
-  ai: ['/system?tab=ai', 'AI'],
+  jobs: ['/system#jobs-chain', 'Jobs'],
+  backups: ['/system?view=setup#storage-act', 'Storage'],
 });
 /**
- * The readiness areas of the Health tab, in reading order (watch: Trading readiness, Automation; info: Safety, AI). An
- * item that needs fixing is drawn in the Needs fixing card instead of its area. `links` are the tabs with the details.
+ * The readiness areas of the Health page, in reading order (watch: Trading readiness, Automation; info: Safety). An
+ * item that needs fixing is drawn in the Needs fixing card instead of its area. `links` are where the details are.
  */
 export const HEALTH_AREAS = Object.freeze([
   {id: 'trading', title: 'Trading readiness', items: ['readiness', 'kite', 'ban', 'cal', 'data', 'market', 'cash'], kpi: 'Ready',
-    links: [['/system?view=kite', 'Kite and accounts'], ['/system?view=jobs', 'Jobs']]},
+    links: [['/system?view=kite', 'Kite and accounts'], ['/system#jobs-chain', 'Jobs']]},
   {id: 'automation', title: 'Automation', items: ['jobs', 'services', 'rec'], kpi: 'Running',
-    links: [['/system?view=jobs', 'Jobs']]},
+    links: [['/system#jobs-chain', 'Jobs']]},
   {id: 'safety', title: 'Safety', items: ['backups', 'incidents'], kpi: 'Safe',
-    links: [['/system?view=storage', 'Storage']]},
-  {id: 'ai', title: 'AI', items: ['ai'], kpi: null, links: [['/system?tab=ai', 'AI']]},
+    links: [['/system?view=setup#storage-act', 'Storage']]},
 ]);
 /** The short name of each item (the KPI's change line names the item that is not fine; <= 12 characters). */
 export const SHORT = Object.freeze({readiness: 'Readiness', kite: 'Kite login', ban: 'Ban list', cal: 'Calendar', data: 'Data',
-  market: 'Market data', cash: 'Cash read', rec: 'Recorder', jobs: 'Jobs', services: 'Services', backups: 'Backups', incidents: 'Incidents', ai: 'AI'});
+  market: 'Market data', cash: 'Cash read', rec: 'Recorder', jobs: 'Jobs', services: 'Services', backups: 'Backups', incidents: 'Incidents'});
 
 /** An action: `login` (Kite's login page), `ban` (the ban-list fixes in the drawer) or `link` (the tab that fixes it). */
 const go = id => (DETAIL_LINKS[id] ? {kind: 'link', href: DETAIL_LINKS[id][0], label: `Open ${DETAIL_LINKS[id][1]}`} : null);
@@ -82,8 +80,8 @@ const FIXES = Object.freeze({
   cash: {todo: 'Log in to Kite; the cash is read on the next request.', action: {kind: 'login', label: 'Log in on Kite'}},
   rec: {todo: 'Start the session recorder by hand (the operations guide says how).', action: null},
 });
-const TAB_NAMES = Object.freeze({'/system?view=kite': 'Kite and accounts', '/system?view=jobs': 'Jobs', '/system?view=storage': 'Storage',
-  '/system?view=settings': 'Settings', '/system?view=strategies': 'Strategies', '/system': 'Health', '/system?tab=ai': 'AI'});
+const TAB_NAMES = Object.freeze({'/system?view=kite': 'Kite and accounts', '/system#jobs-chain': 'Jobs', '/system#ban': 'F&O ban list',
+  '/system?view=setup': 'Setup', '/system?view=setup#storage-act': 'Storage', '/system': 'Health'});
 
 /** One served readiness item (lib/readiness.js readinessItems) as a Health item: its level, glance (the row's short
  *  state) and words (the drawer's sentence) as served; a server without a glance gives the level word, never the
@@ -100,7 +98,7 @@ export function readinessItem(x, figure = null) {
   return item(x.id, x.title, x.level, x.glance || LEVEL_WORDS[x.level], x.words, { figure: figure || kite, lines: x.lines || [], ...fix});
 }
 
-/** The Health KPI "Services n of m up" from the board's service cards (the AI has its own item; a resting or starting
+/** The Health KPI "Services n of m up" from the board's service cards (the AI is its own page; a resting or starting
  *  one is not up, and a starting one is not down: "6 of 7 · 1 starting"). */
 export function servicesFigure(board) {
   const cards = list(board?.cards).filter(c => c?.id !== 'ai');
@@ -203,42 +201,6 @@ export function backupsItem({storage, storageFailed = false}) {
   return item('backups', title, 'info', 'All current', `All ${backups.length} kinds of backup are current.`, {meta, figure});
 }
 
-// ── AI ──────────────────────────────────────────────────────────────────────────────────────────────────────
-export function aiItem({board, boardFailed = false}) {
-  const title = 'AI';
-  if (!board) return boardFailed ? notChecked('ai', title, 'the operations board') : reading('ai', title, 'the AI status');
-  const ai = board.ai || null;
-  if (!ai) return item('ai', title, 'unknown', 'Could not check', 'Could not check: the board has no AI section.', {todo: 'Open the AI tab.', action: go('ai')});
-  const view = aiStatus(ai, ai.fetched_at || null);
-  const runtime = rec(ai.runtime);
-  // Ready only when the
-  // AI service answers AND its model runtime is reachable AND a text model would run; the night rest (the board's
-  // night_rest, timed by the server through market_schedule) is information, any other not-ready is watch
-  const overnight = rec(rec(board.header).night_rest).stack === true;
-  const offOvernight = () => item('ai', title, 'info', 'Off overnight', 'AI model off overnight; it starts with the morning start.', {meta: 'starts in the morning'});
-  const startTodo = {todo: 'Open the AI tab and press Start AI if you want AI answers today.', action: {kind: 'link', href: DETAIL_LINKS.ai[0], label: 'Start AI'}};
-  if (view.kind === 'on') {
-    const ready = up(runtime.state) === 'READY' && runtime.runtime_reachable === true && runtime.text_ready !== false;
-    if (ready) {
-      const loaded = list(runtime.loaded).length;
-      return item('ai', title, 'info', 'Ready', loaded ? 'Ready: the local model is loaded.' : 'Ready: the AI service answers; the model loads on the first question (or in the morning warm-up).',
-        {meta: loaded ? 'model loaded' : 'loads on first question'});
-    }
-    if (runtime.runtime_reachable !== true) {
-      if (overnight) return offOvernight();
-      return item('ai', title, 'watch', 'Model not running', 'The AI service answers but its local model runtime (Ollama) is not running, so questions get no answer. Trading never waits on it.',
-        {todo: 'Start Ollama on this PC (the morning start does it on a trading day), then press Start AI on the AI tab.', action: startTodo.action});
-    }
-    return item('ai', title, 'watch', 'No model can run', 'No local model can answer questions now (none installed that handles text, or not enough free memory). Trading never waits on it.',
-      {todo: 'Open the AI tab to see which model is installed and why it cannot run.', action: go('ai')});
-  }
-  if (view.kind === 'busy') return item('ai', title, 'info', 'Busy', `${view.text}. It answers slowly while it works.`);
-  if (overnight) return offOvernight();
-  // AI is never a trading gate: off is watch, never act now
-  const said = plainText(view.text).replace(/\.$/, '');
-  return item('ai', title, 'watch', 'Off', `${said}.${/never waits/i.test(said) ? '' : ' Trading never waits on it.'}`, startTodo);
-}
-
 // ── the screen ──────────────────────────────────────────────────────────────────────────────────────────────
 const RANK = {act: 0, watch: 1, info: 2};
 
@@ -254,7 +216,6 @@ export function healthSummary({board, batch, storage, failed = {}, session = nul
     ...readinessHealthItems({board, boardFailed: failed.board, batch}).map(x => (x.id === 'cal' && times ? {...x, lines: [times, ...(x.lines || [])]} : x)),
     backupsItem({storage, storageFailed: failed.storage}),
     incidentsItem({board, boardFailed: failed.board}),
-    aiItem({board, boardFailed: failed.board}),
   ];
   const at = x => HEALTH_ITEMS.indexOf(x.id);
   const ranked = [...items].sort((a, b) => RANK[a.urgency] - RANK[b.urgency] || at(a) - at(b));
@@ -267,7 +228,7 @@ const levelOf = items => (items.some(x => x.urgency === 'act') ? 'act' : items.s
 
 /**
  * the items grouped into HEALTH_AREAS, in the design's fixed order (Trading readiness, Automation,
- * Safety, AI). An item that needs fixing (act now) is drawn in the Needs fixing card, not in its area (`moved` = how
+ * Safety). An item that needs fixing (act now) is drawn in the Needs fixing card, not in its area (`moved` = how
  * many); each area lists its watch items first (with what to do), then the fine ones.
  */
 export function healthAreas(summary) {

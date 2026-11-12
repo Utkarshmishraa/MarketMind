@@ -13,7 +13,7 @@
 //               own text or a plain note that only the headline was captured, its briefing (T-3109: ./StoryBriefing, checked
 //               AI summary, earlier stories, price since the first report, what it touches), India context, every outlet's
 //               report with its link (T-3099).
-// Index prices live in the market strip and the AI library figures on System › AI, so neither is repeated here.
+// Index prices live in the market strip and the AI library figures on the AI page, so neither is repeated here.
 // Container only: useNews pages (GET /api/news), the reads of your positions / holdings / ideas other pages
 // already make (one React Query key each), and one batched price read of your stocks in the news.
 import {useEffect, useState, type ReactNode} from 'react';

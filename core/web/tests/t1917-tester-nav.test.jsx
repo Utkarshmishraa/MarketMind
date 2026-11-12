@@ -17,14 +17,16 @@ import Shell from '../components/shell/Shell.jsx';
 import PersonalTrades from '../components/trades/TradesPage.jsx';
 import {QUERY_KEYS} from '../hooks/query-core';
 import {PRIVATE_LINE} from '../lib/owner-private.mjs';
+import {AI_HIDDEN_SWITCH, AI_SWITCH_KEY} from '../lib/ai-visibility.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const TESTER = ['Dashboard', 'Desk', 'Trades', 'Options', 'Charts', 'Backtest', 'AI'];
-const OWNER = ['Dashboard', 'Desk', 'Trades', 'Options', 'Charts', 'News', 'Backtest', 'System'];
+const OWNER = ['Dashboard', 'Desk', 'Trades', 'Options', 'Charts', 'News', 'Backtest', 'AI', 'System'];   // T-3409: AI is its own page
 
-function render(element, machine) {
+function render(element, machine, aiHidden) {
   const client = new QueryClient({defaultOptions: {queries: {retry: false, staleTime: Infinity}}});
   if (machine !== undefined) client.setQueryData(QUERY_KEYS.shellMachine, machine);
+  if (aiHidden !== undefined) client.setQueryData(AI_SWITCH_KEY, {switches: {[AI_HIDDEN_SWITCH]: {value: aiHidden}}});
   try { return renderToStaticMarkup(<QueryClientProvider client={client}>{element}</QueryClientProvider>); } finally { client.clear(); }
 }
 const header = html => html.slice(html.indexOf('<header'), html.indexOf('</header>'));
@@ -41,12 +43,12 @@ const tabsOf = html => {
 };
 
 describe('T-1917 the header by role', () => {
-  it('a tester sees seven pages (AI is System › AI) and no Holdings tab', () => {
+  it('a tester sees seven pages (AI is its own page, T-3409) and no Holdings tab', () => {
     const html = render(<Shell>content</Shell>, {role: 'live', access: 'tester', readOnly: true});
     const nav = navOf(html);
     expect(nav.map(n => n[0])).toEqual(TESTER);
     expect(nav.some(n => n[1])).toBe(false);
-    expect(nav.find(n => n[0] === 'AI')[2]).toBe('/system?tab=ai');
+    expect(nav.find(n => n[0] === 'AI')[2]).toBe('/ai');
     expect(tabsOf(html).map(t => t[0])).toEqual(['Today', 'History']);   // owner 10 Nov 2026: History is back; Holdings is owner only
   });
   it('the owner keeps every page and the Holdings tab', () => {
@@ -54,6 +56,12 @@ describe('T-1917 the header by role', () => {
     expect(navOf(html).map(n => n[0])).toEqual(OWNER);
     expect(navOf(html).some(n => n[1])).toBe(false);
     expect(tabsOf(html)).toEqual([['Today', false], ['History', false], ['Holdings', false]]);
+  });
+  // T-3409: AI is a page of its own, so the owner's demo switch (T-1082) takes it out of the owner's menu too
+  it('the owner's menu has no AI page while AI is hidden for a demo', () => {
+    const access = {role: 'live', access: 'owner', readOnly: false};
+    expect(navOf(render(<Shell>content</Shell>, access, true)).map(n => n[0])).toEqual(OWNER.filter(l => l !== 'AI'));
+    expect(navOf(render(<Shell>content</Shell>, access, false)).map(n => n[0])).toEqual(OWNER);
   });
 });
 
@@ -63,7 +71,7 @@ describe('T-1953 before the role arrives', () => {
     const nav = navOf(html);
     expect(nav.map(n => n[0])).toEqual(OWNER);   // drawn in the owner's order, so nothing moves when the owner's answer lands
     expect(nav.filter(n => n[1]).map(n => n[0])).toEqual(['News', 'System']);
-    expect(nav.filter(n => !n[1]).map(n => n[0])).toEqual(['Dashboard', 'Desk', 'Trades', 'Options', 'Charts', 'Backtest']);
+    expect(nav.filter(n => !n[1]).map(n => n[0])).toEqual(['Dashboard', 'Desk', 'Trades', 'Options', 'Charts', 'Backtest', 'AI']);
     expect(nav.filter(n => n[1]).every(n => n[2] === null)).toBe(true);   // a held entry has no href: nothing to click
     // the page menu and page tabs (the status chips' Ready chip links System › Health for every viewer: not a page link)
     const h = header(html), menus = h.slice(h.indexOf('aria-label="Pages"'), h.indexOf('data-testid="status-chips"'));

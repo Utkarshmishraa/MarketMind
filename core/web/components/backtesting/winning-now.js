@@ -57,7 +57,7 @@ export function experimentalRows(strategies) {
   });
 }
 
-/** The card's rows and its one-word chip. `strategiesFailed`: the System › Strategies read did not answer (its reason). */
+/** The card's rows and its one-word chip. `strategiesFailed`: the System › Setup strategies read did not answer (its reason). */
 export function winningNow({rows = [], strategies = null, strategiesFailed = ''} = {}) {
   const stress = stressRows(strategies), edges = edgeRows(rows), experimental = experimentalRows(strategies);
   const lines = [...stress, ...edges, ...experimental];

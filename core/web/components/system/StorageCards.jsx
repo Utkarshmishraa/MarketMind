@@ -1,15 +1,15 @@
 'use client';
-// System › Storage as cards in vertical columns, ranked by urgency, from one prepared read (GET
-// /api/ideas/view/system/storage; the storage survey, built when the host writes it). "Act now" lists every copy, disk
+// The storage cards of System › Setup (T-3409: the Storage tab joined Setup), ranked by urgency, from one prepared read (GET
+// /api/ideas/view/system/storage; the storage survey, built when the host writes it). "Stores to check" lists every copy, disk
 // and store that is not OK; then one card per kind of store (Market data, Decisions and trades, News and AI, Logs and
 // running, Backups and disks), the cards that need action first. A store is one compact row: its name (opens its full
 // detail in the drawer), size, days held, how long it is kept and its growth a day.
 // Read-only: nothing here writes, places, modifies or cancels anything.
-import {PageLayout, useAgeNow, useDrawer} from '@/components/ui';
+import {useAgeNow, useDrawer} from '@/components/ui';
 import {useSystemView} from '@/hooks/useSystemView';
 import {actNowItems, backupRows, diskFileRows, diskRows, headline, storageKpis, storeGroups} from './storage-model';
 import GlanceRows from '@/components/ui/GlanceRows';
-import styles from './StorageView.module.css';
+import styles from './StorageCards.module.css';
 
 const list = v => (Array.isArray(v) ? v : []);
 
@@ -104,7 +104,8 @@ function ActNowList({items}) {
   </li>)}</ul>;
 }
 
-export default function StorageView() {
+/** -> {kpis, cards}: the storage tiles and cards for System › Setup. */
+export function useStorageCards() {
   const q = useSystemView('storage');
   const part = q.part('storage');
   const now = useAgeNow();
@@ -123,7 +124,7 @@ export default function StorageView() {
   const groups = storeGroups(view, now);
   const worst = items[0]?.level;
   const cards = [
-    {id: 'act', title: 'Act now', urgency: worst === 'act' ? 'act' : worst ? 'watch' : 'info', calm: !items.length, count: items.length,
+    {id: 'storage-act', title: 'Stores to check', urgency: worst === 'act' ? 'act' : worst ? 'watch' : 'info', calm: !items.length, count: items.length,
       help: 'The copies, disks and stores that need a look, the most urgent first. Hover a name for the reason; click it for the full words.',
       body: <div className={styles.body} data-testid="storage-stores">
         {part.failed ? <p role="alert" className={styles.line} data-tone="crit">The storage survey could not be read: {part.reason}</p> : null}
@@ -142,8 +143,5 @@ export default function StorageView() {
         {g.rows.length ? <StoreList rows={g.rows} /> : null}
       </div>})),
   ];
-  return <main className={styles.screen} data-page="system-storage" data-system-view="storage">
-    <h1 className="ui-sr">System · Storage</h1>
-    <PageLayout label="System · Storage" kpis={kpis} cards={cards} />
-  </main>;
+  return {kpis, cards};
 }

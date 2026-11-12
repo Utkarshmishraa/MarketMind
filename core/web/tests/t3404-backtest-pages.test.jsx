@@ -8,7 +8,7 @@ import {renderToStaticMarkup} from 'react-dom/server';
 import {plainText, screenTokens} from '../lib/ui-core/plain-words.js';
 import {experimentalRows, winningNow} from '../components/backtesting/winning-now.js';
 import {OLD_TABS, backtestProps, oldTabHome, tuneHref} from '../components/backtesting/backtest-routes.js';
-import {hashCard} from '../components/backtesting/card-anchor.js';
+import {hashCard} from '../components/ui/card-anchor.js';
 
 const F = vi.hoisted(() => ({data: {}}));
 vi.mock('@tanstack/react-query', async (orig) => ({...(await orig()), useQueryClient: () => ({invalidateQueries() {}}), useQuery: ({queryKey}) => {

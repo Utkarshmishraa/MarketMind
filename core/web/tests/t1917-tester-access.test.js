@@ -39,10 +39,10 @@ describe('accessRole', () => {
 });
 
 describe('tester pages', () => {
-  it('allows the seven pages (System only as AI) and refuses the rest', () => {
+  it('allows the seven pages (AI is its own page, T-3409) and refuses the rest', () => {
     for (const path of ['/', '/dashboard', '/orchestrator', '/personal-trades', '/market-insight', '/insight', '/chart',
-      '/backtesting', '/paper-ledger', '/system?tab=ai']) expect(testerPageAllowed(path), path).toBe(true);
-    for (const path of ['/system', '/system?view=settings', '/news', '/development', '/portfolio', '/kite-callback', '/ui-fixture'])
+      '/backtesting', '/paper-ledger', '/ai', '/system?tab=ai']) expect(testerPageAllowed(path), path).toBe(true);   // the old AI address redirects to /ai
+    for (const path of ['/system', '/system?view=setup', '/news', '/development', '/portfolio', '/kite-callback', '/ui-fixture'])
       expect(testerPageAllowed(path), path).toBe(false);
     expect(pagesFor('tester').map(p => p.label)).toEqual(['Dashboard', 'Desk', 'Trades', 'Options', 'Charts', 'Backtest', 'AI']);
   });
@@ -66,12 +66,12 @@ describe('middleware for a tester', () => {
 
   it('refuses other pages with a plain page, serves the seven', async () => {
     process.env.MIA_OWNER_TAILSCALE_LOGINS = OWNER;
-    for (const path of ['/system', '/news', '/development', '/portfolio', '/system?view=jobs']) {
+    for (const path of ['/system', '/news', '/development', '/portfolio', '/system?view=setup']) {
       const response = await middleware(request(path, tester));
       expect(response.status, path).toBe(403);
       expect(await response.text()).toContain('Not available on this screen');
     }
-    for (const path of ['/dashboard', '/orchestrator', '/system?tab=ai', '/icon.svg', '/api/shell/machine',
+    for (const path of ['/dashboard', '/orchestrator', '/ai', '/system?tab=ai', '/icon.svg', '/api/shell/machine',
       '/api/ideas/inbox']) expect((await middleware(request(path, tester))).status, path).toBe(200);
   });
 

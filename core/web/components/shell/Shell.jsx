@@ -40,7 +40,7 @@ import {EmptySessionContext} from '../ui/EmptyState';
 import {useDismiss} from '../ui/Popover';
 import {tabTitle} from './model';
 import {setBaseTitle} from '@/components/alerts-global/tab-title';
-import {SHORTCUTS, TESTER_AI, documentTitleFor, isTypingTarget, pageFor, pageTabs, pagesFor, testerPageAllowed} from './nav';
+import {SHORTCUTS, documentTitleFor, isTypingTarget, pageFor, pageTabs, pagesFor, testerPageAllowed} from './nav';
 import {readLearn, writeLearn} from './learn';
 
 // T-2524: the tour's steps (the teaching texts) load when the tour opens
@@ -52,7 +52,7 @@ const DENSITY_KEY = 'mia.density';   // UI preference only (comfort | compact); 
 const KEEP_TITLE = new Set(['/kite-callback']);
 
 const HELP = [['g h', 'Dashboard'], ['g d', 'Desk'], ['g t', 'Trades'], ['g i', 'Options'], ['g c', 'Charts'], ['g n', 'News'],
-  ['g b', 'Backtest'], ['g s', 'System'], ['g a', 'System › AI'], ['?', 'this help'], ['Esc', 'close']];
+  ['g b', 'Backtest'], ['g s', 'System'], ['g a', 'AI'], ['?', 'this help'], ['Esc', 'close']];
 
 /** The query string after mount (the tabs mark the active view); a Suspense boundary keeps static pages static. */
 function SearchReader({onSearch}) {
@@ -166,10 +166,10 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
   const roleKnown = access != null;
   const tester = access === 'tester';
   const hold = (items) => (roleKnown ? items : items.map((x) => (testerPageAllowed(x.href) ? x : {...x, held: true})));
-  const pages = (tester ? pagesFor('tester', aiHidden) : hold(pagesFor('owner'))).map((p) => ({href: p.href, label: p.label, held: p.held, icon: p.icon, desc: p.desc,
-    active: page?.id === p.id || (p.id === TESTER_AI.id && page?.id === 'system')}));
+  const pages = (tester ? pagesFor('tester', aiHidden) : hold(pagesFor('owner', aiHidden))).map((p) => ({href: p.href, label: p.label, held: p.held, icon: p.icon, desc: p.desc,
+    active: page?.id === p.id}));
   // the this-PC-only tabs are drawn until the location says otherwise, so the header never grows after load on this PC
-  const allTabs = pageTabs(pathname, search, local !== false && !tester, aiHidden);
+  const allTabs = pageTabs(pathname, search, local !== false && !tester);
   const tabs = tester ? allTabs.filter((t) => testerPageAllowed(t.href)) : hold(allTabs);
 
   useEffect(() => setTrusted(isTrustedAppLocation(window.location)), []);

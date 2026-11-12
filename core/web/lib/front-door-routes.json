@@ -47,9 +47,8 @@
   "redirects": [
     {"sources": ["/fno", "/fno/:path*", "/signals", "/analysis"], "destination": "/dashboard", "why": "user 8 Oct: these never had a page; old bookmarks land on the Dashboard"},
     {"sources": ["/settings", "/session", "/batches", "/audit", "/ledger-maintenance"], "destination": "/system", "why": "their screens are tabs of System"},
-    {"sources": ["/ai"], "destination": "/system?tab=ai", "why": "T-1403: the AI board is System > AI"},
     {"sources": ["/ai/news"], "destination": "/news", "why": "T-1403: News is /news again"},
-    {"sources": ["/chat"], "destination": "/news?tab=knowledge", "why": "T-1225: the old AI web app is retired"},
+    {"sources": ["/chat"], "destination": "/ai", "why": "T-1225: the old AI web app is retired; T-3409: its home is the AI page"},
     {"sources": ["/holdings"], "destination": "/portfolio", "why": "live check 29 Oct: /holdings was a 404; Holdings is the /portfolio page (Trades > Holdings, lib/page-names.js)"}
   ],
   "removed": [

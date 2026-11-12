@@ -19,7 +19,7 @@ import {RunHeader} from './RunHeader';
 import {OpenOnLoad, familiesCard, winningCard} from './FamiliesTab';
 import {dayCard, myStrategiesCard} from './MyStrategyCards';
 import {researchCard} from './ResearchRulesCard';
-import {useCardAnchor} from './card-anchor';
+import {useCardAnchor} from '@/components/ui/card-anchor';
 import own from './BacktestScreens.module.css';
 
 /** The Results cards in reading order (act, watch, info) from the three reads and the options lane read. */

@@ -9,7 +9,7 @@ import STORAGE from './fixtures/t1516-storage-view.json';
 
 // T-2492 (owner 30 Oct night: "all text ... user should look at the screen and understand what has to be done ... club
 // them, show similar details in the same places"); T-2507 (design 8.2): System › Health grouped into Needs fixing and four
-// areas (Trading readiness, Automation, Safety, AI), a short state per item, what to do only where something is not
+// areas (Trading readiness, Automation, Safety; T-3409: the AI is its own page), a short state per item, what to do only where something is not
 // fine, the five KPIs (Ready to trade, Kite, Services, Tonight's jobs, Backups), plain incident lines, five reliability
 // tiles. T-2509 W: the readiness items and the Ready verdict are the server's header.readiness. SIMULATED bodies.
 const clone = x => JSON.parse(JSON.stringify(x));
@@ -33,7 +33,7 @@ describe('T-2492 / T-2507 Health areas and Needs fixing', () => {
     const areas = healthAreas(healthSummary(calm()));
     expect(areas.map(a => [a.id, a.items.map(x => x.id)])).toEqual([
       ['trading', ['kite', 'ban', 'cal', 'data', 'market', 'cash']], ['automation', ['jobs', 'services', 'rec']],
-      ['safety', ['backups', 'incidents']], ['ai', ['ai']]]);
+      ['safety', ['backups', 'incidents']]]);   // T-3409: the AI is its own page
     const all = areas.flatMap(a => a.items.map(x => x.id));
     expect(new Set(all).size).toBe(all.length);
     expect(areas.every(a => a.level === 'info' && a.fine === a.items.length && !a.needs.length && !a.moved)).toBe(true);
@@ -47,7 +47,7 @@ describe('T-2492 / T-2507 Health areas and Needs fixing', () => {
     const s = healthSummary(r);
     expect(needsFixing(s).map(x => x.id)).toEqual(['ban', 'backups']);
     const areas = healthAreas(s);
-    expect(areas.map(a => [a.id, a.level, a.moved])).toEqual([['trading', 'act', 1], ['automation', 'info', 0], ['safety', 'act', 1], ['ai', 'info', 0]]);
+    expect(areas.map(a => [a.id, a.level, a.moved])).toEqual([['trading', 'act', 1], ['automation', 'info', 0], ['safety', 'act', 1]]);
     expect(areaOf(areas, 'trading').items.map(x => x.id)).toEqual(['data', 'kite', 'cal', 'market', 'cash']);
     for (const x of s.items) {
       if (x.urgency === 'info') expect([x.todo, x.action], x.id).toEqual([null, null]);
@@ -72,13 +72,16 @@ describe('T-2492 / T-2507 Health areas and Needs fixing', () => {
     }
   });
 
-  it('links each area to its technical tabs (the five-tab names) instead of repeating their details', () => {
-    expect(HEALTH_AREAS.find(a => a.id === 'trading').links.map(l => l[0])).toEqual(['/system?view=kite', '/system?view=jobs']);
+  // T-3409: the details live on Kite and accounts, Setup (the stores) or a card of Health itself (#jobs-chain, #ban)
+  it('links each area to where its details live instead of repeating them; no link to a retired tab', () => {
+    expect(HEALTH_AREAS.find(a => a.id === 'trading').links.map(l => l[0])).toEqual(['/system?view=kite', '/system#jobs-chain']);
     expect(DETAIL_LINKS.kite[0]).toBe('/system?view=kite');
-    expect(DETAIL_LINKS.backups[0]).toBe('/system?view=storage');
-    expect(DETAIL_LINKS.jobs[0]).toBe('/system?view=jobs');
-    expect(DETAIL_LINKS.ai[0]).toBe('/system?tab=ai');
-    expect(Object.values(DETAIL_LINKS).map(l => l[0]).join(' ')).not.toMatch(/view=(services|checks|accounts)/);
+    expect(DETAIL_LINKS.backups[0]).toBe('/system?view=setup#storage-act');
+    expect(DETAIL_LINKS.jobs[0]).toBe('/system#jobs-chain');
+    expect(DETAIL_LINKS.ban[0]).toBe('/system#ban');
+    expect(DETAIL_LINKS.ai).toBeUndefined();
+    const all = [...Object.values(DETAIL_LINKS), ...HEALTH_AREAS.flatMap(a => a.links)].map(l => l[0]).join(' ');
+    expect(all).not.toMatch(/view=(services|checks|accounts|jobs|storage|settings|strategies)|tab=ai/);
   });
 });
 

@@ -7,6 +7,7 @@ export const PAGE_NAMES = Object.freeze({
   '/chart': 'Charts',
   '/news': 'News',   // T-1403: News is a page again (/ai/news redirects here)
   '/backtesting': 'Backtest',
+  '/ai': 'AI',   // T-3409 (owner 12 Nov 2026): the AI is its own page again (was System › AI)
   '/system': 'System',
   '/development': 'Development board',
   '/portfolio': 'Holdings',   // T-1399: Trades > Holdings

@@ -38,7 +38,7 @@ export interface AiModelViewProps {
   onStart?: () => void;
 }
 
-/** The model state, why, the details and Start AI, without a frame: System › AI draws it inside its "Local model" card. */
+/** The model state, why, the details and Start AI, without a frame: the AI page draws it inside its "Local model" card. */
 export function AiModelBody({model, pending = false, readError, starting = false, startError, onStart}: AiModelViewProps) {
   const word = starting ? 'loading' : readError ? 'unavailable' : pending && !model ? 'checking' : model?.state || 'unavailable';
   const chip = modelChip(word);

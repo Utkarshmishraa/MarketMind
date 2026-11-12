@@ -49,11 +49,13 @@ describe('T-1082 hide AI for a demo', () => {
     expect(out.matching).toBe(2);
   });
 
-  it('the menu has no AI link while hidden: the tester\'s AI page and the System › AI tab', async () => {
+  // T-3409: the AI is its own page for every viewer (it was System › AI)
+  it('the menu has no AI link while hidden: the AI page, for a tester and for the owner', async () => {
     const {pagesFor, pageTabs} = await import('../components/shell/nav.js');
-    expect(pagesFor('tester').some(p => p.id === 'ai')).toBe(true);
-    expect(pagesFor('tester', true).some(p => p.id === 'ai')).toBe(false);
-    expect(pageTabs('/system', '', true).some(t => t.href === '/system?tab=ai')).toBe(true);
-    expect(pageTabs('/system', '', true, true).some(t => t.href === '/system?tab=ai')).toBe(false);
+    for (const role of ['tester', 'owner']) {
+      expect(pagesFor(role).some(p => p.id === 'ai'), role).toBe(true);
+      expect(pagesFor(role, true).some(p => p.id === 'ai'), role).toBe(false);
+    }
+    expect(pageTabs('/system', '', true).some(t => /ai/i.test(t.href))).toBe(false);
   });
 });
