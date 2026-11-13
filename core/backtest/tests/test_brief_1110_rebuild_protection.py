@@ -223,4 +223,8 @@ def test_the_jobs_container_has_no_swap_and_the_workers_fit_its_memory(monkeypat
     jobs = compose["services"]["jobs"]
     assert jobs["memswap_limit"] == jobs["mem_limit"] == "12g"   # owner 12 Nov 2026 21:45 (was 4.5 GB): in the VM budget
     parallel = yaml.safe_load((CORE / "config" / "backtest.yaml").read_text(encoding="utf-8"))["parallel"]
-    assert incremental.worker_count({"parallel": parallel}, now=T0, cpus=16) <= 6   # ~1.5 GB a worker; 12 Nov: 12 GB limit, 6 workers
+    # T-3480 (13 Nov 2026): a worker measured at ~656 MB (backtest.tools.worker_memory), budgeted at worker_memory_mb;
+    # the workers plus the parent's merge must stay under the rebuild's 92 % memory stop of the 12 GB limit
+    workers = incremental.worker_count({"parallel": parallel}, now=T0, cpus=16)
+    assert workers * parallel["worker_memory_mb"] + parallel["memory_headroom_mb"] <= 0.92 * 12 * 1024
+    assert parallel["worker_memory_mb"] >= 656   # never budgeted below the measured peak
