@@ -44,6 +44,7 @@ class World:
         self.rate, self.minutes, self.costs = self.ctx.rate, 5, self.ctx.costs
         self.embargo_from = embargo_from
         self._paths: dict[str, dict] = {}
+        self._closes: dict[str, dict] = {}
         self.friction = None
 
     def _symbol(self, underlying: str) -> str:
@@ -60,9 +61,15 @@ class World:
     def sessions(self, underlying: str) -> list[str]:
         return [d.isoformat() for d in self._sessions(underlying)]
 
+    def _day_closes(self, underlying: str) -> dict:
+        """T-3550: session -> the index's stored day close (its closing value, the final settlement price basis)."""
+        if underlying not in self._closes:
+            self._closes[underlying] = {b.session: float(b.close) for b in self.cache.daily(self._symbol(underlying))}
+        return self._closes[underlying]
+
     def path(self, underlying: str, entry_day: date) -> list:
-        held = self._sessions(underlying)
-        return [multileg.Mark(d, rows[0], rows[-1]) for d, rows in sorted(held.items()) if d >= entry_day]
+        held, closes = self._sessions(underlying), self._day_closes(underlying)
+        return [multileg.Mark(d, rows[0], rows[-1], closes.get(d)) for d, rows in sorted(held.items()) if d >= entry_day]
 
     def vol(self, underlying: str, session: date):
         from backtest.core.engine import iv_inputs, modelled_iv

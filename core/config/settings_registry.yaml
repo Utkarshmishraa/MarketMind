@@ -8389,7 +8389,7 @@ settings:
     file: core/config/derivatives_settlement.yaml
     path: physical_settlement
   default:
-  - effective_from: '2020-01-17'
+  - effective_from: '2020-01-24'
     stock_derivatives: PHYSICAL
     index_derivatives: CASH
     window_sessions: 4
@@ -8413,13 +8413,13 @@ settings:
   decided_by: ARCHITECT
   evidence:
   - url: https://nsearchives.nseindia.com/content/circulars/CMPT43262.pdf
-    title: 'NSE Clearing circular 009/2020 (NCL/CMPT/43262, 17 Jan 2020), Delivery margins for Delivery Settlement in Equity Derivatives: from Expiry-4 EOD 10 % of the delivery margins computed, 25 % E-3, 45 % E-2, 70 % E-1 (re-read on 14 Nov 2026 timed out; values as read 29 Oct 2026)'
-    retrieved: '2026-10-29'
+    title: 'NSE Clearing circular 009/2020 (NCL/CMPT/43262, 17 Jan 2020), Delivery margins for Delivery Settlement in Equity Derivatives: from Expiry-4 EOD 10 % of the delivery margins computed, 25 % E-3, 45 % E-2, 70 % E-1; "applicable from contracts expiring on January 30, 2020", "applicable in delivery margins levied from January 24, 2020" (T-3544 re-read 14 Nov 2026: values unchanged)'
+    retrieved: '2026-11-14'
   - url: https://support.zerodha.com/category/trading-and-markets/margin-leverage-and-product-and-order-types/articles/policy-on-physical-settlement
     title: 'Zerodha, policy on physical settlement of equity derivatives: all stock F&O contracts require compulsory delivery; index F&O are cash settled'
     retrieved: '2026-11-14'
   how_to_change: 'Only from a new NSE Clearing delivery-margin circular: add a dated row with its source.'
-  note: 'T-3526 (14 Nov 2026). effective_from is the circular date of NSE Clearing 009/2020; the same E-4 window is code constant ideas/ideas/options.py EXPIRY_WEEK_SESSIONS (one value, to be read from here when that module is next changed).'
+  note: 'T-3526 (14 Nov 2026); T-3544 (14 Nov 2026): effective_from is the day NSE Clearing 009/2020 applies the percentages (margins levied from 24 Jan 2020), not its issue date 17 Jan 2020. The same E-4 window is code constant ideas/ideas/options.py EXPIRY_WEEK_SESSIONS (one value, to be read from here when that module is next changed).'
 - id: rules.fo_broker_delivery_margin
   group: rules
   source:
@@ -8478,11 +8478,11 @@ settings:
     path: calendar_spread_no_benefit_on_expiry_day
   default:
     index:
-      effective_from: '2026-02-05'
+      effective_from: '2025-02-01'
     stock:
-      effective_from: '2026-05-05'
+      effective_from: '2026-05-04'
   label: No calendar-spread margin offset on expiry day
-  meaning: 'On a contract''s expiry day a calendar spread that has that contract as a leg gets no margin offset across expiries; spreads of two non-expiring contracts keep it. Index derivatives (in force on 5 Feb 2026, start not read) and single stock derivatives from 5 May 2026 (three months after the SEBI circular of 5 Feb 2026). shared/contracts/fo_settlement.py calendar_spread_benefit. Information only.'
+  meaning: 'On a contract''s expiry day a calendar spread that has that contract as a leg gets no margin offset across expiries; spreads of two non-expiring contracts keep it. Index derivatives from 1 Feb 2025 and single stock derivatives from 4 May 2026 (the NSE Clearing implementation dates). shared/contracts/fo_settlement.py calendar_spread_benefit. Information only.'
   unit: date
   range: ISO dates
   risk_class: TRADING_RULE
@@ -8494,8 +8494,47 @@ settings:
   - url: https://www.sebi.gov.in/sebi_data/attachdocs/feb-2026/1770288869049.pdf
     title: 'SEBI circular HO/47/15/11(2)2025-MRD-TPD1/I/4226/2026 (5 Feb 2026), Calendar Spread margin benefit for Single Stock Derivatives on expiry day: para 1 (index derivatives, master circular 30 Dec 2024 ch. 5 cl. 1.2.7), para 2 (single stock derivatives: no offset on the expiry day for contracts expiring that day), para 3-4 (other expiries unchanged), para 6 (effective three months from the circular date)'
     retrieved: '2026-11-14'
-  how_to_change: 'Only from a new SEBI circular: add or change the dated rule with its source.'
-  note: 'T-3526 (14 Nov 2026). Circular page: https://www.sebi.gov.in/legal/circulars/feb-2026/review-of-calendar-spread-margin-benefit-in-single-stock-derivatives-on-expiry-day_99533.html. 5 May 2026 = three months from 5 Feb 2026 (para 6); the exchanges'' implementation circulars were not read.'
+  - url: https://nsearchives.nseindia.com/content/circulars/CMPT65314.zip
+    title: 'NSE Clearing circular 146/2024 (NCL/CMPT/65314, 29 Nov 2024), Removal of calendar spread treatment on the Expiry Day (index symbols; SEBI/HO/MRD/TPD-1/P/CIR/2024/132 of 1 Oct 2024 point 5.2): "The circular shall come into effect from February 01, 2025"'
+    retrieved: '2026-11-14'
+  - url: https://nsearchives.nseindia.com/content/circulars/CMPT72906.zip
+    title: 'NSE Clearing circular 023/2026 (NCL/CMPT/72906, 20 Feb 2026), Calendar Spread margin benefit for Single Stock Derivatives on expiry day (SPAN scanTiers and ELM for stock symbols; SEBI circular of 5 Feb 2026): "The circular shall come into effect from May 04, 2026"'
+    retrieved: '2026-11-14'
+  how_to_change: 'Only from a new SEBI circular and its clearing-corporation implementation circular: add or change the dated rule with its source.'
+  note: 'T-3526 (14 Nov 2026). Circular page: https://www.sebi.gov.in/legal/circulars/feb-2026/review-of-calendar-spread-margin-benefit-in-single-stock-derivatives-on-expiry-day_99533.html. T-3544 (14 Nov 2026): the dates are the NSE Clearing implementation dates (index 1 Feb 2025, NCL/CMPT/65314; stock 4 May 2026, NCL/CMPT/72906; was 5 Feb 2026 / 5 May 2026 by calculation). BSE Clearing''s implementation circulars were not read.'
+- id: rules.fo_index_final_settlement
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/derivatives_settlement.yaml
+    path: index_final_settlement
+  default:
+    NSE:
+    - effective_from: '2020-01-01'
+      basis: INDEX_CLOSE
+    - effective_from: '2026-12-07'
+      basis: INDEX_FROM_CONSTITUENT_VWAP_LAST_30_MIN_CTS
+  label: NSE index derivative final settlement price
+  meaning: 'The price an expiring NSE index option or future settles at, dated. INDEX_CLOSE: the underlying index''s closing value on the last trading day (from 3 Aug 2026 that close comes from the constituents'' closing-auction prices). From 7 Dec 2026: the index value computed from the constituents'' VWAP over the last 30 minutes of continuous trading (15:00-15:30). Before 1 Jan 2020 no source was read (UNKNOWN). Read by backtest/core/multileg.py (multi-leg research settlement at expiry) through shared/contracts/fo_settlement.py index_final_settlement. Information only.'
+  unit: settlement basis per day
+  range: INDEX_CLOSE or INDEX_FROM_CONSTITUENT_VWAP_LAST_30_MIN_CTS
+  risk_class: TRADING_RULE
+  status: VALIDATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'shared/contracts/fo_settlement.py index_final_settlement, read by backtest/core/multileg.py simulate_unit (research only; no gate, approval or size reads it).'
+  decided_by: ARCHITECT
+  evidence:
+  - url: https://nsearchives.nseindia.com/content/circulars/CMPT43079.zip
+    title: 'NSE Clearing consolidated circular 001/2020 (NCL/CMPT/43079, 1 Jan 2020), Part B item 4.4.1: final exercise settlement price of an option contract = the last 30 minutes volume weighted average price of the relevant underlying security/index across Exchanges on the last trading day of the options contract'
+    retrieved: '2026-11-14'
+  - url: https://www.nseclearing.in/clearing-settlement/equity-derivatives/settlement-price
+    title: 'NSE Clearing, Equity Derivatives Settlement Price (updated 7 May 2024): futures and options on index, final settlement price based on the close price of the relevant underlying index in the Exchange on the last trading day; on individual securities, the last 30 minutes VWAP of the underlying across Exchanges'
+    retrieved: '2026-11-14'
+  - url: https://www.sebi.gov.in/sebi_data/attachdocs/oct-2026/1792079571420.pdf
+    title: 'SEBI circular HO/47/11/11(3)2025-MRD-POD2/I/23843/2026 (15 Oct 2026), Review of certain aspects of the Closing Auction Session, market timings and settlement methodology for derivatives contracts: para 4.9.1 (master circular ch. 5 para 1.1.9: expiring index derivatives settle on the index value from the constituents'' VWAP over the last 30 minutes of CTS); para 6.1 (from 7 Dec 2026)'
+    retrieved: '2026-11-14'
+  how_to_change: 'Only from a new SEBI or NSE Clearing circular: add a dated row (effective_from, basis) with its source; never edit a past row.'
+  note: 'T-3550 (14 Nov 2026). The 2020 wording (VWAP of the underlying index) and the 2024 wording (close price of the underlying index) are read as the same value: the index computed from its constituents'' closing prices. BSE index derivatives (SENSEX, BANKEX) are not covered here. Exercise charges: STT on an exercised option is costs.yaml stt.exercised_pct_of_intrinsic (NSE/FATAX/73524, 0.15 % of intrinsic from 1 Apr 2026).'
 - id: rules.equity_tenure
   group: rules
   source:

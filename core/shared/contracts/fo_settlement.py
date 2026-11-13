@@ -73,6 +73,18 @@ def settlement(underlying: str | None, day: date, facts: dict | None = None) -> 
     return str(row.get(key) or UNKNOWN)
 
 
+INDEX_CLOSE = "INDEX_CLOSE"
+
+
+def index_final_settlement(day: date, exchange: str = "NSE", facts: dict | None = None) -> str:
+    """T-3550: the basis of the final settlement price of an index derivative expiring on ``day``: INDEX_CLOSE (the
+    underlying index's closing value of that day), INDEX_FROM_CONSTITUENT_VWAP_LAST_30_MIN_CTS (from 7 Dec 2026) or
+    UNKNOWN (no dated rule of ``exchange`` in force on ``day``)."""
+    rows = ((facts if facts is not None else load_facts()).get("index_final_settlement") or {}).get(str(exchange).upper())
+    row = row_on(rows, day)
+    return str((row or {}).get("basis") or UNKNOWN)
+
+
 def moneyness(option_type: str | None, strike: float | None, spot: float | None,
               strike_step: float | None = None) -> dict | None:
     """{state ITM | ATM | OTM, in_the_money, intrinsic per unit}. ATM = the strike nearest the spot (within half a
@@ -211,7 +223,7 @@ def expiry_facts(*, day: date, expiry: date, underlying: str | None, option_type
 def calendar_spread_benefit(*, day: date, leg_expiries: list[date], underlying: str | None,
                             facts: dict | None = None) -> dict:
     """Does a calendar spread of these legs keep the margin offset on ``day``? SEBI: not on the expiry day for a spread
-    that has a leg expiring that day (index derivatives; single stocks from 5 May 2026); a spread of two non-expiring
+    that has a leg expiring that day (index derivatives from 1 Feb 2025; single stocks from 4 May 2026); a spread of two non-expiring
     legs keeps it. {benefit True | False | None (no rule known on the day), reason}."""
     if len({d for d in leg_expiries if isinstance(d, date)}) < 2:
         return {"benefit": None, "reason": "not a calendar spread (fewer than two expiries)"}

@@ -47,16 +47,17 @@ def _weekdays(start: date, end: date) -> list[date]:
 class World:
     """A synthetic world: underlying bars per session, a catalogue per session and optional real option candles."""
 
-    def __init__(self, days, spot: dict, catalogue, real: dict | None = None, vol=0.15):
+    def __init__(self, days, spot: dict, catalogue, real: dict | None = None, vol=0.15, closes: dict | None = None):
         self.days, self.spot, self._catalogue, self.real, self._vol = list(days), spot, catalogue, real, vol
+        self.closes = closes or {}
         self.rate, self.minutes, self.costs = 0.06, 5, COSTS
         self.friction = (lambda c, premium, at, s: FLAT_H, 0)
         self.catalogue_calls: list = []
         self.real_bars = (lambda c: self.real.get(c.tradingsymbol, [])) if real is not None else None
 
     def path(self, underlying, entry_day):
-        return [ml.Mark(d, _bar(d, 9, 15, *self.spot[d][:1] * 2), _bar(d, 15, 25, *self.spot[d][1:] * 2))
-                for d in self.days if d >= entry_day]
+        return [ml.Mark(d, _bar(d, 9, 15, *self.spot[d][:1] * 2), _bar(d, 15, 25, *self.spot[d][1:] * 2),
+                        self.closes.get(d)) for d in self.days if d >= entry_day]
 
     def vol(self, underlying, session):
         return self._vol
@@ -111,6 +112,42 @@ def test_a_bull_call_spread_held_to_expiry_settles_at_its_payoff():
     assert unit["price_label"] == "MODELLED" and unit["outcome"] == ml.EXPIRY and unit["exit_day"] == expiry.isoformat()
     assert unit["gross"] == round(200 * 75 - unit["net_premium"], 2) == unit["max_profit"]
     assert "UNVALIDATED" in unit["settlement"]
+    # no day close stored: the last 5-minute close is the labelled stand-in
+    assert unit["settlement_source"] == ml.STAND_IN and unit["settlement_price"] == 25300
+    assert unit["settlement"].startswith(ml.SETTLED_STAND_IN.format(why=ml.STAND_IN_WHY["NO_DAY_CLOSE"]))
+
+
+def test_t3550_an_expiry_settles_at_the_index_close_not_the_last_stored_bar():
+    """T-3550 (old code: the expiry payoff read the last stored 5-minute close, 25300, as an UNVALIDATED stand-in):
+    NSE settles an expiring index option at the index's closing value of the day (NSE Clearing), here 25120."""
+    days = _weekdays(date(2025, 3, 3), date(2025, 3, 13))
+    expiry = date(2025, 3, 13)
+    chain = _chain([expiry], 24800, 25300)
+    spot = {d: (25010, 25010) for d in days}
+    spot[expiry] = (25010, 25300)
+    world = World(days, spot, lambda s: chain, closes={expiry: 25120.0})
+    template = {**CFG["templates"]["BULL_CALL_DEBIT"], "exits": {"target_pct": 1000.0, "target_of": "MAX_PROFIT",
+                                                                  "stop_pct": 1000.0, "time_stop_sessions": None}}
+    unit = ml.run_unit(template, world, "NIFTY", 1, days[0], CFG["unit"], *world.friction)
+    assert unit["outcome"] == ml.EXPIRY and unit["settlement_source"] == ml.CLOSE and unit["settlement_price"] == 25120
+    assert unit["gross"] == round(120 * 75 - unit["net_premium"], 2)          # 25000 CE worth 120, 25200 CE worthless
+    assert [leg["exit"] for leg in unit["legs"]] == [120.0, 0.0]
+    assert unit["settlement"].startswith(ml.SETTLED_AT_CLOSE) and ml.EXERCISE_NOTE in unit["settlement"]
+    assert ml.summarise([unit])["settled"] == {ml.CLOSE: 1, ml.STAND_IN: 0}
+
+
+@pytest.mark.parametrize("day, settle, source, why", [
+    (date(2019, 12, 31), 25120.0, ml.STAND_IN, "UNKNOWN"),          # before the first dated rule (1 Jan 2020)
+    (date(2025, 3, 13), None, ml.STAND_IN, "NO_DAY_CLOSE"),
+    (date(2026, 11, 24), 25120.0, ml.CLOSE, None),                  # CAS era: still the index close
+    (date(2026, 12, 8), 25120.0, ml.STAND_IN, "OTHER_BASIS"),       # from 7 Dec 2026: constituents' 15:00-15:30 VWAP
+])
+def test_t3550_the_settlement_basis_is_dated(day, settle, source, why):
+    mark = ml.Mark(day, _bar(day, 9, 15, 25000, 25000), _bar(day, 15, 25, 25300, 25300), settle)
+    price, got, note = ml.settlement_spot(mark)
+    assert got == source
+    assert price == (25120.0 if source == ml.CLOSE else 25300.0)
+    assert note == (ml.SETTLED_AT_CLOSE if why is None else ml.SETTLED_STAND_IN.format(why=ml.STAND_IN_WHY[why]))
 
 
 # â”€â”€ 2. a credit spread never loses more than its max loss after costs â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€

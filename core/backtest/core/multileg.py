@@ -24,7 +24,9 @@ One multi-leg UNIT:
   (option_charges.schedule_for_trade; the STT at the sale's date: a sold leg's sale is its entry).
 * **Payoff and max loss** from shared.contracts.strategy_math.payoff on the legs at their entry fills (the one formula).
 * **Exits** at each session close at the liquidation price: target (% of max profit, or of the debit), stop (% of the
-  max loss), time stop (sessions), and expiry (the payoff at the expiry session's last stored close). An early exit
+  max loss), time stop (sessions), and expiry (the payoff at the exchange's final settlement price: T-3550, the index's
+  closing value of the expiry session, read from the stored day close; a labelled stand-in where that rule or that
+  close is not available, ``settlement_spot``). An early exit
   whose liquidation loss would be beyond the payoff's max loss is not taken (index options are European and cash
   settled: the unit is held, flagged ``held_past_bound``), so a unit never loses more than its max loss plus charges.
 
@@ -50,6 +52,7 @@ from typing import Any, Callable
 import shared.session
 from backtest.core import MODELLED, REAL_OPTION
 from backtest.core.gate_rules import screen_only
+from shared.contracts import fo_settlement
 from shared.contracts import strategy_math as sm
 from shared.contracts.strikes import atm_from_strikes
 
@@ -73,9 +76,22 @@ TARGET_OF = ("MAX_PROFIT", "DEBIT")
 LABEL = ("RESEARCH · NOT CERTIFIED · paper, not advice. Multi-leg units on development sessions only (holdout and embargo "
          "never read); REAL legs on stored option candles, MODELLED legs on the backtest's Black-Scholes premium path "
          "(screen only, never certifiable); bid/ask from the measured friction table, slippage ticks UNCALIBRATED.")
-SETTLEMENT_NOTE = ("settled at the payoff on the expiry session's last stored underlying close, a stand-in for the exchange's "
-                   "final settlement price (not verified from a primary source: UNVALIDATED); the settlement is charged as a "
-                   "sale at intrinsic value (an UNVALIDATED approximation of exercise charges)")
+# T-3550: the expiry settlement. NSE settles an expiring index option at the final settlement price, dated in
+# config/derivatives_settlement.yaml index_final_settlement (settings registry rules.fo_index_final_settlement, primary
+# sources): the underlying index's closing value on the last trading day (INDEX_CLOSE) until 6 Dec 2026.
+CLOSE, STAND_IN = "INDEX_CLOSE", "STAND_IN"
+SETTLED_AT_CLOSE = ("settled at the final settlement price: the underlying index's closing value of the expiry session "
+                    "(NSE Clearing, settings registry rules.fo_index_final_settlement), read from the stored day close")
+SETTLED_STAND_IN = ("settled at the expiry session's last stored 5-minute close, a stand-in for the final settlement price "
+                    "(UNVALIDATED): {why}")
+STAND_IN_WHY = {
+    "UNKNOWN": "no final settlement rule was read for this date",
+    "NO_DAY_CLOSE": "the index's day close of the expiry session is not stored",
+    "OTHER_BASIS": "from 7 Dec 2026 the settlement is the index computed from its constituents' VWAP over the last 30 "
+                   "minutes of continuous trading, which the stored data does not hold"}
+EXERCISE_NOTE = ("; the settlement is charged as a sale at intrinsic value, an UNVALIDATED approximation of exercise "
+                 "charges (STT on exercise is costs.yaml stt.exercised_pct_of_intrinsic; equal to the sale rate only from "
+                 "1 Apr 2026, NSE/FATAX/73524)")
 
 
 class ConfigError(ValueError):
@@ -144,14 +160,29 @@ def version(cfg_bytes: bytes, signal_versions: dict[str, str], prereg: bytes | N
 # ── one unit ───────────────────────────────────────────────────────────────────────────────────────────────────────
 @dataclass(frozen=True)
 class Mark:
-    """One session of the underlying: its first bar (the entry reads its open) and last bar (exits read its close)."""
+    """One session of the underlying: its first bar (the entry reads its open) and last bar (exits read its close);
+    ``settle``: the index's stored closing value of the session (its day candle close), None when not stored."""
     session: date
     first: Any
     last: Any
+    settle: float | None = None
 
 
 def side_word(side: int) -> str:
     return "long" if side > 0 else "short"
+
+
+def settlement_spot(mark: Mark, exchange: str = "NSE", facts: dict | None = None) -> tuple[float, str, str]:
+    """(underlying value an expiring index option settles at, CLOSE | STAND_IN, note) on ``mark``'s session: the
+    index's closing value where the dated rule in force is INDEX_CLOSE and the day close is stored; else the session's
+    last stored 5-minute close, labelled a stand-in with the reason (no rule known, no day close, or a basis the stored
+    data cannot compute)."""
+    basis = fo_settlement.index_final_settlement(mark.session, exchange, facts)
+    if basis == fo_settlement.INDEX_CLOSE and mark.settle is not None:
+        return float(mark.settle), CLOSE, SETTLED_AT_CLOSE
+    why = ("UNKNOWN" if basis == fo_settlement.UNKNOWN else
+           "NO_DAY_CLOSE" if basis == fo_settlement.INDEX_CLOSE else "OTHER_BASIS")
+    return float(mark.last.close), STAND_IN, SETTLED_STAND_IN.format(why=STAND_IN_WHY[why])
 
 
 def _years(at: datetime, expiry: date) -> float:
@@ -287,13 +318,13 @@ def simulate_unit(template: dict, contracts: list, path: list[Mark], prices: lis
     stop = float(exits["stop_pct"]) / 100 * max_loss
     time_stop = exits.get("time_stop_sessions")
     held_past_bound = 0
-    outcome, exit_at, exit_prices, gross, note = OPEN, None, None, None, None
+    outcome, exit_at, exit_prices, gross, note, settled = OPEN, None, None, None, None, None
     for i, m in enumerate(path):
         if m.session == expiry:
-            spot = float(m.last.close)
+            spot, source, note = settlement_spot(m)
             gross = sm.value_at_expiry(legs, spot)
             exit_prices = [max(spot - c.strike, 0.0) if c.option_type == "CE" else max(c.strike - spot, 0.0) for c in contracts]
-            outcome, exit_at, note = EXPIRY, m, SETTLEMENT_NOTE
+            outcome, exit_at, settled = EXPIRY, m, {"price": round(spot, 2), "source": source}
             break
         out = []
         for spec, c, p, tick in zip(specs, contracts, prices, ticks):
@@ -338,7 +369,8 @@ def simulate_unit(template: dict, contracts: list, path: list[Mark], prices: lis
                    "charges": round(charges, 2), "net": round(net, 2), "max_loss_after_costs": round(bound, 2),
                    "return_on_max_risk": round(net / bound, 6) if bound > 0 else None})
     if note:
-        result["settlement"] = note
+        result.update({"settlement": note + EXERCISE_NOTE, "settlement_price": settled["price"],
+                       "settlement_source": settled["source"]})
     return result
 
 
@@ -409,6 +441,7 @@ def summarise(units: list[dict]) -> dict:
                 "expectancy_rupees": round(_mean(nets), 2), "total_rupees": round(sum(nets), 2),
                 "max_drawdown_rupees": round(dd, 2), "held_past_bound": sum(u.get("held_past_bound", 0) for u in closed),
                 "real_share": round(real / len(closed), 4), "modelled_share": round(1 - real / len(closed), 4),
+                "settled": {s: sum(1 for u in closed if u.get("settlement_source") == s) for s in (CLOSE, STAND_IN)},
                 "coverage": {"contracts_used": len({leg["tradingsymbol"] for leg in legs}),
                              "legs_real": sum(1 for leg in legs if leg["price_label"] == REAL), "legs": len(legs),
                              "from_dated_catalogue": sum(1 for leg in legs if leg["catalogue"] == DATED),

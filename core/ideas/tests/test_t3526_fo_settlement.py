@@ -23,7 +23,11 @@ def test_the_facts_file_has_every_dated_rule():
     assert f["expiry_days"]["NSE"][0]["stock_monthly"] == "LAST_TUESDAY"
     assert f["expiry_days"]["BSE"][0]["stock_monthly"] == "LAST_THURSDAY"
     assert f["physical_settlement"][0]["window_sessions"] == 4
-    assert f["calendar_spread_no_benefit_on_expiry_day"]["stock"]["effective_from"] == "2026-05-05"
+    # T-3544: the NSE Clearing implementation dates (NCL/CMPT/72906: 4 May 2026; NCL/CMPT/65314: 1 Feb 2025), and the
+    # delivery-margin percentages from the day NCL/CMPT/43262 applies them (24 Jan 2020)
+    assert f["calendar_spread_no_benefit_on_expiry_day"]["stock"]["effective_from"] == "2026-05-04"
+    assert f["calendar_spread_no_benefit_on_expiry_day"]["index"]["effective_from"] == "2025-02-01"
+    assert f["physical_settlement"][0]["effective_from"] == "2020-01-24"
 
 
 def test_scheduled_monthly_expiry_moves_off_a_holiday_and_follows_the_exchange():
@@ -114,3 +118,23 @@ def test_calendar_spread_on_expiry_day_is_dated_per_segment():
     assert fs.calendar_spread_benefit(day=stock_day, leg_expiries=[date(2026, 6, 30), date(2026, 7, 28)],
                                       underlying="RELIANCE")["benefit"] is True
     assert fs.calendar_spread_benefit(day=near, leg_expiries=[near, far], underlying="NIFTY")["benefit"] is False
+
+
+def test_t3544_calendar_spread_rule_starts_on_the_clearing_implementation_dates():
+    """Old facts: stock rule from 5 May 2026 (computed), index rule from 5 Feb 2026 (start not read)."""
+    stock_day, later = date(2026, 5, 4), date(2026, 5, 26)
+    assert fs.calendar_spread_benefit(day=stock_day, leg_expiries=[stock_day, later], underlying="RELIANCE")["benefit"] is False
+    before = date(2026, 5, 1)
+    assert fs.calendar_spread_benefit(day=before, leg_expiries=[before, later], underlying="RELIANCE")["benefit"] is None
+    index_day, index_far = date(2025, 2, 27), date(2025, 3, 27)
+    assert fs.calendar_spread_benefit(day=index_day, leg_expiries=[index_day, index_far], underlying="NIFTY")["benefit"] is False
+    jan = date(2025, 1, 30)
+    assert fs.calendar_spread_benefit(day=jan, leg_expiries=[jan, index_far], underlying="NIFTY")["benefit"] is None
+
+
+def test_t3550_index_final_settlement_basis_is_dated():
+    assert fs.index_final_settlement(date(2019, 12, 31)) == fs.UNKNOWN
+    assert fs.index_final_settlement(date(2020, 1, 1)) == fs.INDEX_CLOSE
+    assert fs.index_final_settlement(date(2026, 12, 6)) == fs.INDEX_CLOSE
+    assert fs.index_final_settlement(date(2026, 12, 7)) == "INDEX_FROM_CONSTITUENT_VWAP_LAST_30_MIN_CTS"
+    assert fs.index_final_settlement(date(2026, 11, 26), "BSE") == fs.UNKNOWN   # BSE index derivatives: not read
