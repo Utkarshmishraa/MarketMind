@@ -108,7 +108,6 @@ REWIND = [
     ("picks_rows", "session", "day"),
     ("picks_sessions", "session", "day"),
     ("early_exit_warnings", "fired_at", "ts"),
-    ("decisions", "created_at", "ts"),
     ("ai_validations", "requested_at", "ts"),
     ("regime_snapshots", "captured_at", "ts"),
     ("capital_snapshots", "first_read_at", "ts"),

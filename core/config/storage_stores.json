@@ -9,8 +9,8 @@
   },
   "stores": [
     {"id": "decisions", "name": "Decisions, ideas and alerts", "volume": "orchestrator-state", "paths": ["orchestrator.sqlite3"],
-     "holds": "every decision, trade idea, alert, approval and the day's settings the decisions service used",
-     "dates": {"kind": "sqlite", "file": "orchestrator.sqlite3", "table": "decisions", "column": "created_at"},
+     "holds": "every trade idea, alert, approval and the day's settings the decisions service used, and the retired NIFTY engine's recorded decisions (no longer written; T-3501: the days shown are the live ideas' sessions)",
+     "dates": {"kind": "sqlite", "file": "orchestrator.sqlite3", "table": "ideas", "column": "opened_session"},
      "retention": {"kept": "forever", "why": "no rule deletes decisions, ideas or alerts (the hourly clean-up only touches the evidence and operations log)"}},
     {"id": "evidence", "name": "Decision evidence", "volume": "orchestrator-state", "paths": ["orchestrator-evidence.sqlite3"],
      "holds": "the full inputs behind each decision (prices, checks, reasons) for the alert chart and reviews",

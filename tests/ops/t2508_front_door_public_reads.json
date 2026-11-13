@@ -84,7 +84,6 @@
   "/api/ideas/health/live",
   "/api/ideas/health/ready",
   "/api/ideas/history",
-  "/api/ideas/history/latest",
   "/api/ideas/indicators/{symbol}",
   "/api/ideas/list",
   "/api/ideas/list/index-near-misses",

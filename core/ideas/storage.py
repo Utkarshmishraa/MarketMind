@@ -126,23 +126,6 @@ class Repository:
             ).fetchall()
         return [json.loads(row["payload_json"]) for row in rows]
 
-    def decisions_after(self, after_id: str | None, limit: int) -> tuple[str | None, list[dict[str, Any]]]:
-        """T-250 V1: (latest decision id, decisions strictly newer than `after_id`, newest first). Only entry-alert
-        decisions are decoded (the alarm ignores NO_TRADE rows). Unknown `after_id` behaves like None (last `limit`)."""
-        with self.connect() as connection:
-            latest = connection.execute("SELECT id FROM decisions ORDER BY created_at DESC LIMIT 1").fetchone()
-            since = None
-            if after_id:
-                row = connection.execute("SELECT created_at FROM decisions WHERE id = ?", (after_id,)).fetchone()
-                since = row["created_at"] if row else None
-            query = "SELECT payload_json FROM decisions WHERE decision IN ('ALERT_CE','ALERT_PE')"
-            args: list[Any] = []
-            if since:
-                query += " AND created_at > ?"
-                args.append(since)
-            rows = connection.execute(query + " ORDER BY created_at DESC LIMIT ?", (*args, limit)).fetchall()
-        return (latest["id"] if latest else None), [json.loads(row["payload_json"]) for row in rows]
-
     def readable(self, timeout: float = 0.5) -> tuple[bool, str | None]:
         """T-374 (M-008): the liveness probe reads one row; it never takes the write lock, so a long writer cannot make
         the service look dead (and the watchdog never contends with the writers)."""
