@@ -20,7 +20,7 @@ import math
 import time
 from datetime import date, datetime
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.responses import JSONResponse
 
 import option_charges
@@ -30,6 +30,7 @@ from market_data.kite_calculations import CHARGES_ORDERS, calculate
 # one outcome vocabulary and one cache window for the account calculations (order_margin's)
 from market_data.order_margin import _CODES, CACHE_SECONDS, OK, SESSION_INVALID, UNCONFIGURED
 from shared.contracts.kite_session import kite_login_headers
+from shared.observability.service_token import require_service_token
 
 log = logging.getLogger(__name__)
 
@@ -197,7 +198,7 @@ async def today_report(kite, now=time.monotonic) -> dict:
 
 
 def install(app: FastAPI, data) -> None:
-    @app.get(ROUTE)
+    @app.get(ROUTE, dependencies=[Depends(require_service_token())])   # T-3511: the stack's services only
     async def kite_charges_today():
         """The day's fills: Kite's contract-note charges against the modelled ones; 503 with a fixed code when Kite
         cannot answer. No order is placed, modified or cancelled."""

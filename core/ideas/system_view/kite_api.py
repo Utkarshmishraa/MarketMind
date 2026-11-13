@@ -26,7 +26,7 @@ from fastapi import APIRouter, HTTPException, Request
 from ideas import ask_contract, runtime_switches
 from ideas.loopback_url import caller_headers, service_client, within
 from shared.contracts import kite_api_catalogue, market_data_client
-from shared.observability.service_token import from_this_pc
+from shared.observability.service_token import from_this_pc, service_headers
 
 ROUTE = "/api/ideas/system/kite-api"
 OWNER_ONLY = "Only the owner's own browser can see the Kite API list."
@@ -74,7 +74,8 @@ async def run_test_call(row_id: str, transport=None) -> dict:
     url = f"{market_data_client.base_url()}/api/kite/test/{row_id}"
     try:
         async with service_client(TEST_TIMEOUT_S, transport=transport) as client:
-            response = await within(client.get(url, headers=caller_headers("ideas-kite-api-test")), TEST_TIMEOUT_S)
+            headers = {**service_headers(), **caller_headers("ideas-kite-api-test")}   # T-3511: the token, server-side
+            response = await within(client.get(url, headers=headers), TEST_TIMEOUT_S)
         body = response.json() if response.status_code == 200 else None
     except (httpx.HTTPError, ValueError, asyncio.TimeoutError):
         body = None

@@ -26,12 +26,13 @@ import math
 import time
 from datetime import datetime
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.responses import JSONResponse
 
 from market_data.kite import IST, KiteError
 from market_data.kite_calculations import MARGIN_ORDERS, calculate
 from shared.contracts.kite_session import kite_login_headers
+from shared.observability.service_token import require_service_token
 
 log = logging.getLogger(__name__)
 
@@ -138,7 +139,7 @@ async def order_margin(kite, order: dict, now=time.monotonic) -> dict:
 
 
 def install(app: FastAPI, data) -> None:
-    @app.get(ROUTE)
+    @app.get(ROUTE, dependencies=[Depends(require_service_token())])   # T-3511: the stack's services only
     async def kite_order_margin(exchange: str = Query(min_length=2, max_length=4),
                                 tradingsymbol: str = Query(min_length=1, max_length=64),
                                 side: str = Query(min_length=3, max_length=4),

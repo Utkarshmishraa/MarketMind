@@ -27,3 +27,7 @@ BROKER_READS: tuple[tuple[str, str], ...] = (
     ("news_india", "/news?window_hours=72&region=IN&large_only=false&include_us_macro=false&min_sources=1&offset=0"
                    "&limit=120&refresh=false"),
 )
+# T-3508: readiness needs the header's session checks and the stored journal (the broker's own files) to SUCCEED; the
+# catalogue, NSE index and AI news reads lean on outside sources, so one that fails is reported degraded, never a hold.
+OPTIONAL_READS: frozenset[str] = frozenset({"tickers", "indices", "members", "news_dashboard", "news_page",
+                                            "news_india"})

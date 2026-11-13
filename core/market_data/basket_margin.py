@@ -16,7 +16,7 @@ import logging
 import time
 from datetime import datetime
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.responses import JSONResponse
 
 from market_data import kite_switches
@@ -25,6 +25,7 @@ from market_data.kite_calculations import MARGIN_BASKET, calculate
 from market_data.order_margin import (_CODES, CACHE_MAX, CACHE_SECONDS, OK, SESSION_INVALID, UNCONFIGURED, _finite,
                                       order_of)
 from shared.contracts.kite_session import kite_login_headers
+from shared.observability.service_token import require_service_token
 
 log = logging.getLogger(__name__)
 
@@ -107,7 +108,7 @@ async def basket_margin(kite, legs: list[dict], consider_positions: bool = True,
 
 
 def install(app: FastAPI, data) -> None:
-    @app.get(ROUTE)
+    @app.get(ROUTE, dependencies=[Depends(require_service_token())])   # T-3511: the stack's services only
     async def kite_basket_margin(leg: list[str] = Query(min_length=2, max_length=4),
                                  consider_positions: bool = True):
         """The margin of a hedge / spread basket (initial, final, benefit, per leg); 503 with a fixed code when Kite
