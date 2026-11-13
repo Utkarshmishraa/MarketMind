@@ -67,6 +67,9 @@ def test_verify_token_cache_is_keyed_by_credentials(monkeypatch):
         return _Resp()
 
     monkeypatch.setattr(kas._time, "time", lambda: 1000.0)
+    # T-3488: the frozen clock is the whole time module, so the shared Kite budget's next slot would never come; the
+    # budget itself is covered by test_t3488_auth_kite_budget.py
+    monkeypatch.setattr(kas, "_kite_slot", lambda *_a, **_k: None)
     monkeypatch.setattr(kas, "_read_env", lambda name: {
         "ZERODHA_API_KEY": "abc123",
         "KITE_API_KEY": "",

@@ -1439,7 +1439,7 @@
    },
    {
     "path": "core/broker/src/controllers/broker_controller.py",
-    "reason": "user-run Kite permission probe (/kite/diagnostics: profile, margins, quote, ltp, historical)",
+    "reason": "user-run Kite permission probe (/kite/diagnostics: profile, margins, quote, ltp, historical), each probe through the shared limiter (T-3408)",
     "ticket": "T-1554"
    },
    {
@@ -1474,7 +1474,7 @@
    },
    {
     "path": "core/broker/src/services/kite_auth_service.py",
-    "reason": "Kite login and session token (POST /session/token, profile check at login). STAYS with the server (owner 23 Oct): the gateway reads the session file it writes",
+    "reason": "Kite login and session token (POST /session/token, profile check at login), both through the shared limiter (T-3488). STAYS with the server (owner 23 Oct): the gateway reads the session file it writes",
     "ticket": "T-1520"
    },
    {

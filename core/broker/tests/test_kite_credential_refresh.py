@@ -35,6 +35,9 @@ def test_persisted_rotation_invalidates_verification_fingerprint(monkeypatch, tm
     monkeypatch.setattr(auth, '_ENV_LOCAL', saved)
     monkeypatch.setattr(auth, '_TOKEN_VALIDITY_CACHE', {'valid':None,'at':0,'fingerprint':''})
     monkeypatch.setattr(auth._time, 'time', lambda:1000)
+    # T-3488: the frozen clock is the whole time module, so the shared Kite budget's next slot would never come; the
+    # budget itself is covered by test_t3488_auth_kite_budget.py
+    monkeypatch.setattr(auth, '_kite_slot', lambda *_a, **_k: None)
     monkeypatch.setenv('ZERODHA_ACCESS_TOKEN','fake-startup')
     calls=[]
     def fake_get(*args, **kwargs):
