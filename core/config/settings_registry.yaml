@@ -9334,7 +9334,129 @@ settings:
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'A house grid (the outside review asked for +-1/2/3 %, IV up/down, a day of decay and a gap); no exchange source sets stress sizes.'
+- id: rules.multileg_research_unit
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/multileg_research.yaml
+    path: unit
+  default:
+    lots: 1
+    friction_model: base
+    min_days_to_expiry: 4
+    underlyings: [NIFTY, BANKNIFTY]
+  label: Multi-leg research unit
+  meaning: 'T-3529. One multi-leg research unit (backtest.core.multileg): lots per leg, the friction model of backtest.research.execution (measured half-spread + slippage ticks), the nearest expiry at least this many calendar days after entry, and the index underlyings researched (stock options settle physically in the money: strategy_math.yaml market_facts).'
+  unit: block
+  range: see keys
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'Read by core/backtest/core/multileg.py research; NOT CERTIFIED research rows only, nothing is gated or alerted.'
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'House research choices; a change is a new research version and new tries.'
+- id: rules.multileg_research_signals
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/multileg_research.yaml
+    path: signals
+  default:
+    rows: [FLAG_POLE, CUP_HANDLE, DOUBLE_TOP_BOTTOM]
+  label: Multi-leg research entry signals
+  meaning: 'T-3529. The research library rows (backtest/studies/research_rules.yaml, primary reading) whose entry sessions start the multi-leg units.'
+  unit: list
+  range: library row names
+  risk_class: TRADING_RULE
+  status: NOT_APPLICABLE
+  enforcement: ADVISORY
+  enforcement_evidence: 'Read by core/backtest/multileg_research.py run; research only.'
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: rules.multileg_research_control
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/multileg_research.yaml
+    path: control
+  default:
+    draws_per_unit: 5
+    seed: 3529
+  label: Multi-leg research matched control
+  meaning: 'T-3529. Matched control units per signal unit (same template, underlying, side, split, exits and costs on random sessions) and their fixed seed, so a row reports its value over the control, not its raw mean.'
+  unit: block
+  range: see keys
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'Read by core/backtest/core/multileg.py research; research only.'
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: rules.multileg_research_proposal
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/multileg_research.yaml
+    path: proposal
+  default:
+    min_units: 30
+  label: Multi-leg research proposal minimum
+  meaning: 'T-3529. Closed units each split needs before a REAL_OPTION multi-leg row may be proposed to the owner (never MODELLED, never automatic; certification and approval stay the owner''s).'
+  unit: units
+  range: 1-1000
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'Read by core/backtest/core/multileg.py proposals; a label on the research report only.'
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: rules.multileg_research_templates
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/multileg_research.yaml
+    path: templates
+  default:
+    BULL_CALL_DEBIT:
+      direction: bull
+      legs: [{side: BUY, type: CE, lots: 1, strike: {rule: ATM, n: 0}}, {side: SELL, type: CE, lots: 1, strike: {rule: FROM_LEG, leg: 0, n: 4}}]
+      exits: {target_pct: 50.0, target_of: MAX_PROFIT, stop_pct: 50.0, time_stop_sessions: 5}
+    BEAR_PUT_DEBIT:
+      direction: bear
+      legs: [{side: BUY, type: PE, lots: 1, strike: {rule: ATM, n: 0}}, {side: SELL, type: PE, lots: 1, strike: {rule: FROM_LEG, leg: 0, n: -4}}]
+      exits: {target_pct: 50.0, target_of: MAX_PROFIT, stop_pct: 50.0, time_stop_sessions: 5}
+    BULL_PUT_CREDIT:
+      direction: bull
+      legs: [{side: SELL, type: PE, lots: 1, strike: {rule: DELTA, target: 0.30}}, {side: BUY, type: PE, lots: 1, strike: {rule: FROM_LEG, leg: 0, n: -4}}]
+      exits: {target_pct: 50.0, target_of: MAX_PROFIT, stop_pct: 50.0, time_stop_sessions: 5}
+    BEAR_CALL_CREDIT:
+      direction: bear
+      legs: [{side: SELL, type: CE, lots: 1, strike: {rule: DELTA, target: 0.30}}, {side: BUY, type: CE, lots: 1, strike: {rule: FROM_LEG, leg: 0, n: 4}}]
+      exits: {target_pct: 50.0, target_of: MAX_PROFIT, stop_pct: 50.0, time_stop_sessions: 5}
+    LONG_STRADDLE:
+      direction: any
+      legs: [{side: BUY, type: CE, lots: 1, strike: {rule: ATM, n: 0}}, {side: BUY, type: PE, lots: 1, strike: {rule: FROM_LEG, leg: 0, n: 0}}]
+      exits: {target_pct: 50.0, target_of: DEBIT, stop_pct: 40.0, time_stop_sessions: 3}
+    IRON_CONDOR:
+      direction: any
+      legs: [{side: SELL, type: PE, lots: 1, strike: {rule: DELTA, target: 0.20}}, {side: BUY, type: PE, lots: 1, strike: {rule: FROM_LEG, leg: 0, n: -4}}, {side: SELL, type: CE, lots: 1, strike: {rule: DELTA, target: 0.20}}, {side: BUY, type: CE, lots: 1, strike: {rule: FROM_LEG, leg: 2, n: 4}}]
+      exits: {target_pct: 50.0, target_of: MAX_PROFIT, stop_pct: 50.0, time_stop_sessions: null}
+  label: Multi-leg research templates
+  meaning: 'T-3529. Each template''s legs (side, type, lots, strike rule: ATM + n listed strikes, a modelled delta target, or n strikes from another leg), the signal direction it takes and its exits (target % of max profit or debit, stop % of max loss, time stop in sessions, expiry).'
+  unit: block
+  range: see keys
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'Read by core/backtest/core/multileg.py; research only, nothing is gated or alerted.'
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'House research choices fixed before any result was read (backtest/studies/t3529_multileg_preregistration.json); no exchange source sets them.'
 ignored:
+- file: core/config/multileg_research.yaml
+  pattern: schema_version
+  reason: The file's format number; not a setting.
 - file: core/config/strategy_math.yaml
   pattern: schema_version
   reason: The file's format number; not a setting.

@@ -171,6 +171,11 @@ docker exec marketmind-prod-jobs sh -c "cd /opt/mia && nice -n 10 python -m back
 # cell timeframe | side | market type; latest.json lists them as market_cells. Estimated on a 10-year synthetic copy (8 Nov): first development
 # ~15 min for the 22 textbook rows (one night), then ~5 min a night forward; plus 30 FAST variant rows (8 Nov, 15 fixed fast settings,
 # 5-candle hold, each naming its textbook `baseline`; every try counted). Tests (WSL, from core): pytest backtest/tests -k oscillator
+# T-3529 multi-leg research (spreads, straddle, iron condor on the library's daily index signals; templates in core/config/multileg_research.yaml;
+# NOT CERTIFIED, MODELLED legs screen only, each row with a matched control; output backtest/multileg_research/latest.json). Off-market only:
+docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m backtest.multileg_research check"      # config, rows, controls (no data read)
+docker exec marketmind-prod-jobs sh -c "cd /opt/mia && nice -n 10 python -m backtest.multileg_research run --signal FLAG_POLE"
+# Tests (WSL, from core): pytest backtest/tests/test_t3529_multileg_research.py backtest/tests/test_t3481_family_fingerprint.py
 ```
 
 ## Backfill never-recorded 1-minute bars from Kite history (T-3187)

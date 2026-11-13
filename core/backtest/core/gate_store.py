@@ -95,6 +95,9 @@ IMPLEMENTATION_FILES = (
     "config/signal_engine.yaml",
     "ideas/ideas/paper_trials.py",   # T-3021: the trials' own rule code (their pre-registrations are sha256-pinned in it)
     "shared/contracts/nifty_day.py",   # T-3021: the T-2952 with-the-day rule the ORB trial reads
+    # T-3529: the multi-leg research unit, its friction model, the one payoff formula and their settings
+    "backtest/core/multileg.py", "backtest/research/execution.py",
+    "shared/contracts/strategy_math.py", "config/multileg_research.yaml", "config/strategy_math.yaml",
 )
 # T-3481 (owner 13 Nov 2026, "optimisation required": a deploy that touched one family's rule reran every family for
 # hours): the stored replay of each symbol (incremental.UnitStore) is keyed by a SHARED part plus the parts of the
@@ -120,6 +123,13 @@ FAMILY_PARTS = {
         "layers": ("MODELLED", "REAL_OPTION"), "trial_roots": True},
     "stock families": {
         "families": ("BREAKOUT", "PULLBACK"), "roots": (), "files": (), "layers": ("EQUITY",), "trial_roots": False},
+    # T-3529: the multi-leg strategy research (NOT CERTIFIED research rows, no replay layer of its own): a change to
+    # its code or config reruns no stored replay sub-unit
+    "multi-leg research": {
+        "families": ("MULTILEG_RESEARCH",), "roots": ("backtest.core.multileg",),
+        "files": ("backtest/core/multileg.py", "backtest/research/execution.py",
+                  "shared/contracts/strategy_math.py", "config/multileg_research.yaml", "config/strategy_math.yaml"),
+        "layers": (), "trial_roots": False},
 }
 VERSIONED_CONFIG = ("ideas.yaml", "strategies.yaml", "costs.yaml", "validation.yaml", "risk.yaml", "backtest.yaml")
 STATUSES = ("PUBLISHED_PRIOR", "UNPROVEN", "DISABLED")
@@ -223,7 +233,7 @@ def pick_samples(trades: list[dict], per_kind: int = 5) -> list[dict]:
     return out
 
 
-# ── config ────────────────────────────────────────────────────────────────────────────────────────────────────
+# â”€â”€ config â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 def load_strategies(path: Path | None = None) -> dict[str, Any]:
     """config/strategies.yaml, validated: every class carries evidence and a known status; every family maps to a
@@ -445,7 +455,7 @@ def current_inputs(config_dir: Path | None = None, source_root: Path | None = No
                              _input_paths(config_dir, source_root), lambda: compute(config_dir, source_root)))
 
 
-# ── T-3481: per-family parts of the stored replay ─────────────────────────────────────────────────────────────
+# â”€â”€ T-3481: per-family parts of the stored replay â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 # the version_inputs entries that section_inputs splits into a shared section and per-family sections; for the
 # per-family rerun they are read through their sections, never as a whole
@@ -569,7 +579,7 @@ def rerun_plan(stored: dict | None, current: dict[str, str]) -> dict:
             "why": f"only these families' stored replays are recomputed, every other family's are reused: {said}"}
 
 
-# ── store ─────────────────────────────────────────────────────────────────────────────────────────────────────
+# â”€â”€ store â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 class GateStore:
     def __init__(self, path: Path, read_only: bool = False) -> None:
