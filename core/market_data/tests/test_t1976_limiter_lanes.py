@@ -18,7 +18,7 @@ import kite_limiter
 from market_data import kite as kite_mod
 from market_data.kite import CALLER, KiteClient
 
-SLOT_S = 1 / 2.5          # the historical target of kite_limits.yaml (2.5 per second)
+SLOT_S = 1 / 2.0          # the historical target of kite_limits.yaml (2.0 per second, T-3440)
 
 
 class FakeClock:

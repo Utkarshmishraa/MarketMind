@@ -7,8 +7,9 @@
 # 3req/second, Order placement 10req/second, All other endpoints 10req/second; HTTP 429 = "Too many requests to the
 # API (rate limiting)". MarketMind never places orders, so the order class is not listed.
 #
-# `target_per_second` is what kite_limiter spaces calls to: 80-83 % of the documented limit (headroom for clock jitter
-# and for a slot granted just before a slow request). The target is an ARCHITECT choice, not a Kite rule; the
+# `target_per_second` is what kite_limiter spaces calls to: at most 70 % of the documented limit (headroom for clock
+# jitter and for a slot granted just before a slow request; T-3440, 13 Nov: 80 % let a late-sent call put a 4th history
+# call into one second at the 12 Nov open). The target is an ARCHITECT choice, not a Kite rule; the
 # environment KITE_LIMIT_<FAMILY>_PER_SECOND overrides it on one machine.
 schema_version: 1
 source:
@@ -18,13 +19,13 @@ source:
 families:
   quote:          # /quote, /quote/ltp, /quote/ohlc
     limit_per_second: 1.0
-    target_per_second: 0.8
+    target_per_second: 0.67
   historical:     # /instruments/historical/{token}/{interval}
     limit_per_second: 3.0
-    target_per_second: 2.5
+    target_per_second: 2.0
   other:          # every other read: /instruments, /portfolio/*, /orders (GET), /trades, /user/*, /gtt/triggers
     limit_per_second: 10.0
-    target_per_second: 8.0
+    target_per_second: 7.0
 # Priority lanes (T-1976, 28 Oct 2026): the ORDER in which waiting callers of one endpoint family take the next slot
 # inside market-data (kite_limiter.LaneGate); the budget above is unchanged. Keys are X-MarketMind-Caller tags. urgent:
 # the signal engine's capture warm-up and gap refills, the minute chain recorder, and decisions' market provider (the

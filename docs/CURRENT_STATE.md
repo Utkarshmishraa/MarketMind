@@ -10,7 +10,7 @@
 |---|---|---|---|
 | ai | `32e24032` | 13 Nov 06:09 IST | deploy/gate of 32e24032, check passed |
 | broker | `32e24032` | 13 Nov 06:09 IST | deploy/gate of 32e24032, check passed |
-| collector | `94aeba76` | 12 Nov 22:01 IST | deploy collector 94aeba76, check passed |
+| collector | `32e24032` | 13 Nov 06:15 IST | deploy collector 32e24032, check passed |
 | ideas | `32e24032` | 13 Nov 06:09 IST | deploy/gate of 32e24032, check passed |
 | jobs | `32e24032` | 13 Nov 06:09 IST | deploy/gate of 32e24032, check passed |
 | market-data | `32e24032` | 13 Nov 06:09 IST | deploy/gate of 32e24032, check passed |
@@ -19,14 +19,14 @@
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 13 Nov 06:15 IST · `32e24032` · collector deployed, check passed · collector at 32e24032; no ticket names this commit
 - 13 Nov 06:09 IST · `32e24032` · deployed, check passed · T-3363, T-3417, T-3418, T-3419, T-3420, T-3423, T-3424, T-3426, T-3427, T-3430, T-3432, T-3433
 - 13 Nov 05:57 IST · `94aeba76` · rolled back to 94aeba76 after 469e54ed · every service at 94aeba76; no ticket names this commit
 - 13 Nov 05:56 IST · `469e54ed` · not deployed: the deploy stopped · every service at 469e54ed; no ticket names this commit
 - 12 Nov 22:01 IST · `94aeba76` · collector deployed, check passed · collector at 94aeba76; no ticket names this commit
-- 12 Nov 21:59 IST · `94aeba76` · deployed, check passed · T-3407, T-3408, T-3409, T-3410, T-3414
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (83):
+**Open P0/P1 tickets** (87):
 
 - T-3094 P0 (in progress): Deep review of the idea-to-notification system: every limit with source and evidence, past patches, root caus…
 - T-3114 P0 (in review): Notification review fixes before a session: a late idea silent after its window's notice, 'Ready' shown on an…
@@ -46,14 +46,14 @@
 - T-3421 P0 (in progress): OWNER DECISION record + design: live GTT placement on Account A only (automatic within hard size/loss limits,…
 - T-3430 P0 (in review): Day best and 'gave back' are stored per session only, so two accounts mix (12 Nov: best 75,002 from one accou…
 - T-3436 P0 (in progress): Web build fails: edge bundle pulls node:crypto/node:fs via instrumentation.js
+- T-3443 P0 (todo): Night rest stopped the whole stack at 07:59 IST on a trading day (13 Nov): rest for session 12 Nov ran when t…
 - T-2642 P1 (todo): Wed 4 Nov night: MarketMind complete system refinement mandate (owner 1 Nov) - findings to work
 - T-2646 P1 (in review): Mandate W4: two-layer backtest - Layer A underlying edge (direction, MAE/MFE, hit by horizon, target-before-s…
 - T-2755 P1 (todo): Wire approved research-loop candidates into live cards (effective_config in the card builder), owner go-ahead…
 - T-2756 P1 (in review): Owner decision: point-in-time F&O history (fetch NSE F&O bhavcopy history) vs keep stock backtests index-only
 - T-2892 P1 (todo): Option bars still fall back to Kite history in session (~520 option history reads 09:30-10:30, historical bus…
 - T-3026 P1 (in review): Disk build-up slows the PC (owner 6 Nov: D: 62 GB free): web package cache 53 GB (keyed by work-copy name, ne…
-- T-3028 P1 (in review): Data diet (owner 6 Nov): raw ticks / quote tapes / chain snapshots stay 5 trading days in the live stores, ol…
-- … and 58 more (Development page)
+- … and 62 more (Development page)
 
 **Waits on the owner** (1; the Development page's Needs you rule):
 

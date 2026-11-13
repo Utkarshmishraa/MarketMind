@@ -65,7 +65,7 @@ REFUSED = "REFUSED"
 # call. Only a key whose session ended (403 TokenException) hands its reads to another logged-in key. Account reads
 # (profile, margins, portfolio) never move between keys: the book's key while it is logged in, else the one logged-in
 # key (as before T-3391). ARCHITECT choices (spacing margins, not Kite rules).
-RATE_LIMIT_COOL_S = 1.0
+RATE_LIMIT_COOL_S = 3.0          # T-3440: 1 s let the open burst hit 429 again at once
 RATE_LIMIT_WAIT_MAX_S = 5.0
 RATE_LIMITED = "RATE_LIMITED"
 
