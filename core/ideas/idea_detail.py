@@ -160,8 +160,8 @@ def plan_card(item: dict, levels: dict | None, index_now: dict | None) -> dict:
     under = str(c.get("underlying") or pay.get("symbol") or item.get("symbol") or "").upper()
     root = kite_names.index_root(under) or under
     card = {"id": "plan", "title": "Against the plan"}
-    if root not in desk_view.WATCH_ROOTS:
-        return {**card, "state": "other", "text": plain(f"The day's plan is for NIFTY and BANKNIFTY; this idea is on "
+    if kite_names.index_root(under) is None:   # owner 13 Nov 2026: every index the lane watches has a plan, not two
+        return {**card, "state": "other", "text": plain(f"The day's plan is for the indices; this idea is on "
                                                         f"{under or 'another symbol'}")}
     lean = lean_of(c.get("option_type"), pay.get("side"))
     if lean is None:

@@ -69,8 +69,10 @@ instruments:
   # BSE SENSEX (8 Oct 2026, RULES-VERIFICATION R-80..R-86). Listed so the desk recognises SENSEX ideas as INDEX
   # ideas (desk_day.index_underlyings). Deliberately NO option_root: chain.py and the contract-facts refresh read only
   # the Kite NFO list, so an option_root here would make the facts worker fail every retry and add a BSE quote to the
-  # Insight index strip. Kite facts are recorded under kite_* keys that no code reads yet. enabled: false like the
-  # other non-NIFTY indices (nothing scans or alerts on this row).
+  # Insight index strip. enabled: false like the other non-NIFTY indices. Owner 13 Nov 2026 ("include sensex, finnifty
+  # and others indices to the list so their alerts also reaches here"): kite_option_name names the F&O root, so the ideas
+  # service's index list (ideas/ideas/index_targets.py: spot token, daily bars, the options lane's index rows) follows it;
+  # its contracts come from the Kite BFO list (ideas/watch_market.py), never from this row.
   # lot_size 20 is in force. BSE notice 20260930-58 of 30 Sep 2026 "Revision in Market lot of Derivatives contracts on
   # Individual Stocks & Index" (https://www.bseindia.com/downloads/UploadDocs/Notices/20260930-58/20260930-58.pdf,
   # read 24 Oct 2026) revises ONE index lot upward from 30 Oct 2026 for January 2027 and later expiries (Nov and Dec 2026
@@ -88,6 +90,41 @@ instruments:
     strike_step: 100
     lot_size: 20
     market_session: BSE_EQUITY_DERIVATIVES
+    enabled: false
+
+  # Owner 13 Nov 2026: BANKEX and NIFTY NEXT 50, the last two indices with listed options, followed like SENSEX (no
+  # option_root, enabled false). Spot names and tokens from Kite's instrument masters cached on 12 Nov 2026
+  # (instruments-BSE: BANKEX token 274441 segment INDICES; instruments-NSE: "NIFTY NEXT 50" token 270857); lot sizes and
+  # the near-the-money strike interval from the same day's BFO / NFO lists (BANKEX 30, strikes 100 apart; NIFTYNXT50 25,
+  # strikes 100 apart). Display / fallback only: contracts carry Kite's own lot at runtime. BANKEX's lot from a BSE
+  # notice is UNVALIDATED (no BSE primary source read).
+  - instrument_id: BANKEX
+    underlying: BANKEX
+    display_name: BSE BANKEX
+    exchange: BSE
+    segment: INDEX
+    zerodha_symbol: "BSE:BANKEX"
+    zerodha_token: 274441
+    kite_option_exchange: BFO
+    kite_option_name: BANKEX
+    strike_step: 100
+    lot_size: 30
+    market_session: BSE_EQUITY_DERIVATIVES
+    enabled: false
+
+  - instrument_id: NIFTYNXT50
+    underlying: NIFTYNXT50
+    display_name: NIFTY NEXT 50
+    exchange: NSE
+    segment: INDEX
+    zerodha_symbol: "NSE:NIFTY NEXT 50"
+    zerodha_token: 270857
+    insight_symbol: "NIFTY NEXT 50"
+    kite_option_exchange: NFO
+    kite_option_name: NIFTYNXT50
+    strike_step: 100
+    lot_size: 25
+    market_session: NSE_EQUITY
     enabled: false
 
 # T-1544: NSE index F&O quantity freeze limits, in UNITS (not lots), fixed from 5 Oct 2026 by NSE/FAOP/76693

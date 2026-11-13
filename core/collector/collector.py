@@ -215,6 +215,21 @@ def _nse_master_tokens(insight_cache: Optional[Path]) -> Dict[Tuple[str, str], i
     return nse
 
 
+def _bse_index_tokens(insight_cache: Optional[Path]) -> Dict[Tuple[str, str], int]:
+    """("INDICES", tradingsymbol) -> token of the newest cached BSE instrument master's index rows (SENSEX, BANKEX). Owner
+    13 Nov 2026: the BSE indices with options join the core set. market-data caches the BSE list when it is read (a BSE
+    position, a chart) and keeps the newest file; an index token does not change, so an older file still answers. Empty
+    when no BSE list was ever cached (the names are then a core_instrument_missing WARN, never a guess)."""
+    out: Dict[Tuple[str, str], int] = {}
+    path = _latest_master(insight_cache, "BSE")
+    if path is not None:
+        with open(path, newline="", encoding="utf-8") as fh:
+            for row in csv.DictReader(fh):
+                if row.get("segment") == "INDICES" and row.get("instrument_token"):
+                    out[("INDICES", row.get("tradingsymbol", ""))] = int(row["instrument_token"])
+    return out
+
+
 def without_nse_equity(names, insight_cache: Optional[Path], nse: Optional[Dict[Tuple[str, str], int]] = None) -> frozenset:
     """T-3347: the F&O underlyings among ``names`` that have no NSE equity row in the newest cached NSE master, so the
     collector never pins them as stocks (core_instruments) and Kite has no stock minutes for them. Kite's NFO dump lists
@@ -230,7 +245,8 @@ def without_nse_equity(names, insight_cache: Optional[Path], nse: Optional[Dict[
 def core_instruments(cfg, insight_cache: Optional[Path], tokens: Dict[str, int], today: date) -> Dict[str, int]:
     """T-1314: the pinned CORE instruments outside the universe ``tokens`` (symbol -> token), from the cached Kite
     instrument master only (no Kite call, D6). ``universe.core_indices``: F&O roots or NSE index names, resolved by the
-    one index-name home (``index_spot_name``: MIDCPNIFTY -> "NIFTY MID SELECT"), matched to segment INDICES rows.
+    one index-name home (``index_spot_name``: MIDCPNIFTY -> "NIFTY MID SELECT"), matched to segment INDICES rows of the
+    NSE master, else (owner 13 Nov 2026: SENSEX, BANKEX) of the BSE master.
     ``universe.core_fno_underlyings``: every F&O stock underlying (``shared.contracts.minute_universe``, T-2280) of the
     live NFO master that is an NSE equity, i.e. the stocks the ideas option lane can scan (its candidates are the catalogue's option underlyings with an NSE token).
     A core name already in the universe stays there (pinned with it); a name missing from the master is a WARN."""
@@ -240,6 +256,7 @@ def core_instruments(cfg, insight_cache: Optional[Path], tokens: Dict[str, int],
     if not roots and not want_fno:
         return {}
     nse = _nse_master_tokens(insight_cache)
+    bse = _bse_index_tokens(insight_cache) if roots else {}
     wanted: List[Tuple[str, str]] = [("INDICES", index_spot_name(r) or r) for r in roots]
     if want_fno and nse:   # T-2280: the one F&O-underlying definition, over today's live master (not the catalogue)
         path = _latest_master(insight_cache, "NFO")
@@ -251,7 +268,7 @@ def core_instruments(cfg, insight_cache: Optional[Path], tokens: Dict[str, int],
     for segment, name in wanted:
         if name in tokens or name in core:
             continue
-        tok = nse.get((segment, name))
+        tok = nse.get((segment, name), bse.get((segment, name)))
         if tok is None:
             missing.append(name)
         elif tok not in held:

@@ -28,7 +28,9 @@
 schema_version: 1
 enabled: true                   # false silences every live setup; open ideas are still followed to their exit
 line: "My strategy, not proven: its grade says what the evidence found"   # the one plain line on every alert and card (owner's words, T-3233: each row's grade now says whether it beat the luck test)
-index_roots: [NIFTY, BANKNIFTY, FINNIFTY, MIDCPNIFTY]         # the option roots an index setup reads (instruments.yaml rows)
+# the option roots an index setup reads (instruments.yaml rows). Owner 13 Nov 2026 ("include sensex, finnifty and others indices to the
+# list so their alerts also reaches here"): every index with listed options; SENSEX / BANKEX options are on BFO
+index_roots: [NIFTY, BANKNIFTY, FINNIFTY, MIDCPNIFTY, NIFTYNXT50, SENSEX, BANKEX]
 max_signal_age_min: 15          # a candle closed longer ago than this is recorded STALE, no idea (load control)
 run_minutes_after_close: 4      # a candle is looked for this long after its close (a symbol can lag a pass)
 entry_until_minutes_before_exit: 5   # no new idea this close to the plan exit (5: the 15:05 candle of a 14:20 Muhurat open still counts)
@@ -65,14 +67,14 @@ strategies:
   - id: other-index-breakdown-dema-45
     weight: "No edge, kept as you asked"
     grade: NO EDGE
-    grade_line: "-0.256 R a trade after costs on 218 replay trades, t -3.6, both halves and all 18 neighbours below zero"
+    grade_line: "-0.256 R a trade after costs on 218 replay trades, t -3.6, both halves and all 18 neighbours below zero; not measured on NIFTYNXT50, SENSEX or BANKEX"
     name: "Other indexes breakdown, DEMA 7/11, 45 min"
     status: live
     evidence: "exploratory tuned, did not beat the luck test: loses at the measured spread on every other index: -0.256 R all years on 218 replay trades, after modelled time decay -0.357 R, scored on later years -0.281 R, luck 95 % -0.28; no real premium, no holdout"
     backtest: {net_r: -0.256, trades: 218, win_pct: null, after_decay_r: -0.357, source: "setup-tuning tuned-3 (T-3146), all years, underlying move, measured costs"}
     settings: {"timeframe_minutes": 45, "ema": {"average": "DEMA", "fast": 7, "slow": 11, "cross_within_bars": 2, "only_that_candle": false}, "volume": {"enabled": false}, "supertrend": {"settings": [[10, 3]], "require_green": true, "require_flip": false}, "extras": {"direction": {"enabled": true, "side": "breakdown"}, "who": {"enabled": true, "kind": "other_index"}, "strength": {"enabled": true}}}
     exit_plan: {stop_atr: 1.5, target_atr: 2.5}
-    watchlist: []                # empty: fires nothing, stays on the list; add a root (FINNIFTY, MIDCPNIFTY) to watch it
+    watchlist: [FINNIFTY, MIDCPNIFTY, NIFTYNXT50, SENSEX, BANKEX]   # owner 13 Nov 2026: the other indexes' alerts reach the Desk; its group in the test was FINNIFTY and MIDCPNIFTY (research_rules.yaml)
   - id: banknifty-breakdown-dema-15
     weight: "Picks the day, not the trigger"
     grade: SMALL EDGE
@@ -103,10 +105,10 @@ strategies:
     grade_line: "on the index move after costs (measured spread plus futures charges), bought late and sold at the next open: NIFTY +0.09 % a night on 630 (t 2.9), BANKNIFTY +0.12 % on 602 (t 4.0), both halves above zero, the same rule at other times of day agrees, it beats shuffled days; mostly the market's overnight rise, which may be fading; the option figure is a model upper bound and falling quarters lose"
     name: "Late-day index calls"
     status: live
-    evidence: "Modelled premium, upper bound, 2016-2024: next open on a contract 15+ days out +2.3 % NIFTY, +2.6 % BANKNIFTY, about Rs 290-320 a lot, about +1.0 and +1.4 after the model benchmark; FINNIFTY -4.6 % and MIDCPNIFTY -2.5 % in the same test, so it watches NIFTY and BANKNIFTY only; entering late adds nothing, it is mostly the market's overnight rise; depends on a rising market, falling quarters lose."
-    live_note: "Plan holds overnight and ends at the next session's open, on a contract at least 15 days from expiry; check GIFT NIFTY's implied open on the Dashboard"
+    evidence: "Modelled premium, upper bound, 2016-2024: next open on a contract 15+ days out +2.3 % NIFTY, +2.6 % BANKNIFTY, about Rs 290-320 a lot, about +1.0 and +1.4 after the model benchmark; FINNIFTY -4.6 % and MIDCPNIFTY -2.5 % in the same test; entering late adds nothing, it is mostly the market's overnight rise; depends on a rising market, falling quarters lose."
+    live_note: "Plan holds overnight and ends at the next session's open, on a contract at least 15 days from expiry; the edge was measured on NIFTY and BANKNIFTY only: FINNIFTY and MIDCPNIFTY lost in the test and SENSEX, BANKEX and NIFTYNXT50 were not tested, so on those this is your own call; check GIFT NIFTY's implied open on the Dashboard"
     min_days_to_expiry: 15   # T-3168: owner_method_study "far", the contract behind the result; the nearest weekly lost Rs 42-156 a lot in that test
-    watchlist: [NIFTY, BANKNIFTY]   # the same study: P1 next open, far contract, FINNIFTY -4.64 % on 275, MIDCPNIFTY -2.45 % on 197 (owner-method-test.txt)
+    watchlist: [NIFTY, BANKNIFTY, FINNIFTY, MIDCPNIFTY, NIFTYNXT50, SENSEX, BANKEX]   # owner 13 Nov 2026 (T-3471): every index, labelled; the study: P1 next open, far contract, FINNIFTY -4.64 % on 275, MIDCPNIFTY -2.45 % on 197 (owner-method-test.txt)
     settings: {"timeframe_minutes": 45, "ema": {"fast": 9, "slow": 20, "cross_within_bars": 20, "average": "DEMA"}, "volume": {"enabled": false}, "hold": {"horizon": "next_open"}, "supertrend": {"settings": [[7, 3], [10, 3]], "require_green": true}, "extras": {"who": {"enabled": true, "kind": "index"}, "direction": {"enabled": true, "side": "breakout"}, "time_window": {"enabled": true, "from_minutes_after_open": 255, "to_minutes_after_open": 375}}}
   - id: strong-running-trend
     weight: "Fitted to your own sessions; only next open paid, on NIFTY and BANKNIFTY"
@@ -115,8 +117,8 @@ strategies:
     name: "Strong running trend"
     status: live
     evidence: "Read from your own 16 sessions, one rising market. Modelled premium, upper bound, 2016-2024, calls on a contract 15+ days out: next open +2.4 % NIFTY on 693, +2.9 % BANKNIFTY on 650, about +1.1 and +1.7 after the model benchmark; same day -0.8 % and +0.1 %; FINNIFTY -5.3 % and MIDCPNIFTY -3.7 % at next open; stocks not finished in that test."
-    live_note: "Plan holds overnight and ends at the next session's open, on a contract at least 15 days from expiry: in the study only next open paid. Tested on NIFTY and BANKNIFTY; FINNIFTY and MIDCPNIFTY lost and stocks were not tested, so on those this is your own call; check GIFT NIFTY's implied open on the Dashboard"
-    watchlist: [NIFTY, BANKNIFTY]   # owner 8 Nov 2026: its edge was measured only here (FINNIFTY -5.3 %, MIDCPNIFTY -3.7 % at next open in the same study)
+    live_note: "Plan holds overnight and ends at the next session's open, on a contract at least 15 days from expiry: in the study only next open paid. Tested on NIFTY and BANKNIFTY; FINNIFTY and MIDCPNIFTY lost, SENSEX, BANKEX, NIFTYNXT50 and stocks were not tested, so on those this is your own call; check GIFT NIFTY's implied open on the Dashboard"
+    watchlist: [NIFTY, BANKNIFTY, FINNIFTY, MIDCPNIFTY, NIFTYNXT50, SENSEX, BANKEX]   # owner 13 Nov 2026 (T-3471): every index, labelled; its edge was measured only on NIFTY and BANKNIFTY (FINNIFTY -5.3 %, MIDCPNIFTY -3.7 % at next open in the same study)
     min_days_to_expiry: 15   # owner_method_study P2, the "far" contract behind the next-open result
     settings: {"timeframe_minutes": 45, "ema": {"fast": 9, "slow": 20, "cross_within_bars": 20, "average": "DEMA"}, "volume": {"enabled": false}, "hold": {"horizon": "next_open"}, "supertrend": {"settings": [[7, 3], [10, 3]], "require_green": true}, "extras": {"rsi": {"enabled": true, "period": 14, "min": 60.0, "max": 100.0}, "direction": {"enabled": true, "side": "breakout"}}}
   # ---- The owner's index rule, 7 Nov (T-3165): calls when the closed day and closed week trends are both up, puts when both down, otherwise
@@ -273,7 +275,7 @@ strategies:
   - id: index-ema-9-20-45-breakout
     weight: "Held-back test passed by a thin margin; not after the model gain"
     grade: NO EDGE
-    grade_line: "held-back read on modelled premium only, an upper bound: +0.311 R on 43 (t 2.2), earlier years +0.126 R; after the model's known gain its low end is below zero, the near neighbour DEMA 45 loses, 72 % of its R is FINNIFTY and MIDCPNIFTY, and 32 lines were tried; not measured on the index move"
+    grade_line: "held-back read on modelled premium only, an upper bound: +0.311 R on 43 (t 2.2), earlier years +0.126 R; after the model's known gain its low end is below zero, the near neighbour DEMA 45 loses, 72 % of its R is FINNIFTY and MIDCPNIFTY, and 32 lines were tried; not measured on the index move; not measured on NIFTYNXT50, SENSEX or BANKEX"
     name: "Index breakout, EMA 9/20, 45 min, held-back test passed"
     status: live
     evidence: "Held-back data 2024-2026, modelled premium, upper bound: +0.311 R on 43 trades, range +0.012 to +0.575, 60.5 % wins, supported by a thin margin; picked after 32 lines, so luck is not ruled out; 0 recorded index ideas yet"
@@ -283,7 +285,7 @@ strategies:
   - id: index-ema-9-20-45-breakdown
     weight: "Held-back test too thin"
     grade: NO EDGE
-    grade_line: "held-back read on modelled premium only, an upper bound: +0.252 R on 41 (t 1.3), its range crosses zero; the near neighbour DEMA 45 loses and 32 lines were tried; not measured on the index move"
+    grade_line: "held-back read on modelled premium only, an upper bound: +0.252 R on 41 (t 1.3), its range crosses zero; the near neighbour DEMA 45 loses and 32 lines were tried; not measured on the index move; not measured on NIFTYNXT50, SENSEX or BANKEX"
     name: "Index breakdown, EMA 9/20, 45 min, held-back test too thin"
     status: live
     evidence: "Held-back data 2024-2026, modelled premium, upper bound: +0.252 R on 41 trades, range -0.161 to +0.615, 61.0 % wins, too thin to call; picked after 32 lines, so luck is not ruled out; 0 recorded index ideas yet"
