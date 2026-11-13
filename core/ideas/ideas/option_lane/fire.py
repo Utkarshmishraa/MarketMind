@@ -153,6 +153,10 @@ def strategy_triggers(signals: list[dict], grades: dict[str, str], windows: dict
             family = str(signal["family"])
         except (KeyError, TypeError, ValueError):
             continue
+        if close_at.tzinfo is None:   # T-3494: a naive time never compares with the window (it aborted the whole close)
+            _log.warning("option_lane_signal_naive_time family=%s symbol=%s ts_open=%s", family, signal.get("symbol"),
+                         bar.get("ts_open"))
+            continue
         span = windows.get(family)
         if span is None or not span[0] < close_at <= span[1]:
             continue

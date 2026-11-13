@@ -120,3 +120,17 @@ def test_a_my_strategy_signal_fires_only_inside_its_own_window():
     assert len(inside) == 1 and inside[0].bar_close_at == opened + timedelta(minutes=15) and inside[0].grade == "Small edge"
     assert fire.strategy_triggers([signal], {}, {"MY_X": (opened + timedelta(hours=1), opened + timedelta(hours=5))}) == []
     assert fire.strategy_triggers([signal], {}, {"MY_X": None}) == []
+
+
+def test_t3494_a_naive_signal_time_is_skipped_and_logged_never_aborting_the_close(caplog):
+    """T-3494: one signal with a naive ts_open raised TypeError at the window comparison, outside the try, and every
+    lane alert of that close was lost; now that signal alone is skipped (logged) and the others still fire."""
+    opened = shared.session.session_open_at(FRIDAY)
+    good = {"signal_id": "s1", "session": "2026-11-06", "family": "MY_X", "symbol": "NIFTY", "side": "CE",
+            "trigger_bar": {"tf": "15m", "ts_open": opened.isoformat()}, "trigger_close": 25100.0,
+            "invalidation": 25000.0}
+    naive = {**good, "signal_id": "s2", "trigger_bar": {"tf": "15m", "ts_open": opened.replace(tzinfo=None).isoformat()}}
+    with caplog.at_level("WARNING", logger=fire.__name__):
+        got = fire.strategy_triggers([naive, good], {}, {"MY_X": (opened, opened + timedelta(hours=5))})
+    assert [t.signal["signal_id"] for t in got] == ["s1"]
+    assert any("option_lane_signal_naive_time" in r.getMessage() for r in caplog.records)

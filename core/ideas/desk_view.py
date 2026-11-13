@@ -253,6 +253,14 @@ def index_level_row(root: str, high: float, low: float, waits: str | None = None
             "at": None, "kind": "level", "case": desk_view_case.level_case(root, high, low)}
 
 
+def levels_missing_row(root: str) -> dict:
+    """T-3494 (review 13 Nov): an index the options lane watches but has no last-session high / low for (no stored day
+    bar): the lane cannot alert on it today, said on the Desk instead of the row vanishing."""
+    return {"key": f"level:{root}", "band": WATCH, "group": "index_level", "label": root, "status": "Levels missing",
+            "numbers": [], "why": "No last-session high or low is stored for this index, so no option alert can fire on "
+                                  "it until the day's levels are loaded.", "at": None, "kind": "level"}
+
+
 def waits_word(target: Any) -> str | None:
     """'Waits for Wed 11 Nov open' for the next session's ISO date; None when it is not a date."""
     try:
@@ -311,6 +319,7 @@ def _watch(watch: dict | None) -> list[dict]:
     if waits is None and watch.get("off_session"):
         waits = waits_word(watch.get("session"))
     rows = [index_level_row(str(root), *pair, waits=waits) for root, pair in levels.items()]
+    rows += [levels_missing_row(str(root)) for root in watch.get("levels_missing") or [] if root not in levels]
     if live.get("session_today") is True:   # the list made for the session in hand
         rows += [pick_row(sym, p) for sym, p in picks]
     elif live.get("state") == "WAITING" and waits:   # the list made for the next session, before it opens
