@@ -78,3 +78,4 @@ tests/ops/test_t2529_md_homes.py   # md files only in their homes, links between
 tests/ops/test_t2588_no_control_chars.py   # no control character (a lost backslash escape) in tracked source
 tests/ops/test_t3505_non_public_files_stay_out.py   # machine names, paid reference alerts, personal screenshots stay in local-data
 tests/ops/test_mvp_031_capture_isolation.py   # MVP 031: raw capture is the collector's alone (walks core/ and core/collector)
+core/trades/tests/test_t3528_portfolio_risk.py   # T-3528: no gate or order path imports the portfolio risk read (walks core/)

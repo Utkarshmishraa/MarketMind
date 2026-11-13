@@ -29,6 +29,7 @@ import {useDataset, useServedSchedule} from '@/hooks/query-core';
 import {extraKpis} from './trades-extras';
 import TradebookImport from './TradebookImport';
 import PullbackRead from './PullbackRead';
+import PortfolioRisk from './PortfolioRisk';
 import EveningNotes from './EveningNotes';
 import {TradeAlerts} from './history/DayAndAlerts';
 import {EVENING_NOTES_ANCHOR} from './evening-notes';
@@ -66,7 +67,9 @@ export function tradesCards({view, selected, now, canTrack = false, history = nu
     body: <PullbackRead positionId={selected.row.id} />}] : [];
   // owner 13 Nov 2026: Alerts on your trades sits right below the Pullback read (was at the foot of the list)
   const alerts = {id: 'alerts', title: 'Alerts on your trades', body: <div data-testid="list-alerts"><TradeAlerts now={now} /></div>};
-  return [file, ...pullback, alerts];
+  // T-3528: the whole book's risk (net Greeks, stress, margin, hedge effect), information only, under the alerts
+  const risk = {id: 'portfolio-risk', title: 'Portfolio risk', body: <PortfolioRisk />};
+  return [file, ...pullback, alerts, risk];
 }
 
 export const HISTORY_VIEWS = Object.freeze([['performance', 'Performance'], ['journal', 'Journal and evening notes']]);
