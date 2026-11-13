@@ -926,7 +926,6 @@ def lane_setups(triggers: list | None, seen: list) -> list:
 
 
 LANE_ROW_KEY = "lane_row"
-LANE_ROWS_MAX = 40   # newest first: the Desk's info rows of today's options setups that have no queue row
 LANE_STATE_WORD = {"ALERTED": "Ended", "MISSED": "Missed", "REFUSED": "Not alerted", "NO_CONTRACT": "Not alerted",
                    "NO_LEVELS": "Not alerted"}
 
@@ -974,7 +973,7 @@ def why_none(seen: list, now: datetime, lane: list | None = None) -> dict:
     # T-3472: today's lane setups with no queue row, for the Desk's info rows under the option buttons
     rows = [item[LANE_ROW_KEY] for item, _group in todays if isinstance(item.get(LANE_ROW_KEY), dict)]
     if rows:
-        out["lane_rows"] = sorted(rows, key=lambda r: str(r.get("at") or ""), reverse=True)[:LANE_ROWS_MAX]
+        out["lane_rows"] = sorted(rows, key=lambda r: str(r.get("at") or ""), reverse=True)   # newest first; a session has a few dozen
     return out
 
 
