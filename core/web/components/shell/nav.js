@@ -74,6 +74,8 @@ const TESTER_ROUTES = PAGES.filter((p) => TESTER_PAGE_IDS.includes(p.id)).flatMa
 export function testerPageAllowed(pathname, search = '') {
   const route = routeOf(pathname) || '/';
   if (route === '/system') return new URLSearchParams(String(search || queryOf(pathname)).replace(/^\?/, '')).get('tab') === 'ai';
+  // T-3527: Trades > Strategies reads the owner's own legs (owner-only reads): never a tester's tab
+  if (route === '/personal-trades' && new URLSearchParams(String(search || queryOf(pathname)).replace(/^\?/, '')).get('tab') === 'strategies') return false;
   return TESTER_ROUTES.some((r) => route === r || (r !== '/' && route.startsWith(`${r}/`)));
 }
 
