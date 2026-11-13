@@ -54,6 +54,7 @@ from backtest.core import MODELLED, REAL_OPTION
 from backtest.core.gate_rules import screen_only
 from shared.contracts import fo_settlement
 from shared.contracts import strategy_math as sm
+from shared.contracts.kite_names import option_exchange
 from shared.contracts.strikes import atm_from_strikes
 
 CONFIG = Path(__file__).resolve().parents[2] / "config" / "multileg_research.yaml"
@@ -170,6 +171,13 @@ class Mark:
 
 def side_word(side: int) -> str:
     return "long" if side > 0 else "short"
+
+
+def settlement_exchange(contract: Any) -> str:
+    """T-3555: the exchange whose dated final-settlement rule a contract follows: BSE for a BFO contract (SENSEX,
+    BANKEX; the contract's own exchange column, else kite_names.option_exchange of its underlying), NSE otherwise."""
+    venue = getattr(contract, "exchange", None) or option_exchange(getattr(contract, "underlying", None))
+    return "BSE" if str(venue).upper() in ("BFO", "BSE") else "NSE"
 
 
 def settlement_spot(mark: Mark, exchange: str = "NSE", facts: dict | None = None) -> tuple[float, str, str]:
@@ -321,7 +329,7 @@ def simulate_unit(template: dict, contracts: list, path: list[Mark], prices: lis
     outcome, exit_at, exit_prices, gross, note, settled = OPEN, None, None, None, None, None
     for i, m in enumerate(path):
         if m.session == expiry:
-            spot, source, note = settlement_spot(m)
+            spot, source, note = settlement_spot(m, settlement_exchange(contracts[0]))
             gross = sm.value_at_expiry(legs, spot)
             exit_prices = [max(spot - c.strike, 0.0) if c.option_type == "CE" else max(c.strike - spot, 0.0) for c in contracts]
             outcome, exit_at, settled = EXPIRY, m, {"price": round(spot, 2), "source": source}

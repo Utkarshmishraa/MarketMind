@@ -33,7 +33,7 @@ def test_the_collector_judges_bse_contracts_only_inside_the_bse_session(tmp_path
     assert inside.unjudged == {2}
     assert inside.unjudged_at(at(SEP, 11, 0).timestamp()) == set()           # judged like an NSE contract
     assert inside.unjudged_at(at(SEP, 15, 42).timestamp()) == {2}            # after the BSE close
-    assert inside.unjudged_at(at(LATE, 11, 0).timestamp()) == {2}            # no known BSE session
+    assert inside.unjudged_at(at(date(2027, 1, 4), 11, 0).timestamp()) == {2}   # no known BSE session (2027)
     health = CaptureHealth(clock=lambda: 0, in_session=lambda _e: True, silent_after_s=60)
     now = at(SEP, 11, 0).timestamp()
     view = health.view(now, expected=2, subscribed={1, 2}, connections=[{"state": "connected"}], spool={},

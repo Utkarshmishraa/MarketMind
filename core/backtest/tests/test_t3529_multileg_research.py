@@ -150,6 +150,19 @@ def test_t3550_the_settlement_basis_is_dated(day, settle, source, why):
     assert note == (ml.SETTLED_AT_CLOSE if why is None else ml.SETTLED_STAND_IN.format(why=ml.STAND_IN_WHY[why]))
 
 
+@pytest.mark.parametrize("day, why", [
+    (date(2026, 12, 3), "UNKNOWN"),           # no BSE source before 7 Dec 2026 (never NSE's rule borrowed)
+    (date(2026, 12, 10), "OTHER_BASIS"),      # SEBI para 4.9.1 from 7 Dec 2026: constituents' 15:00-15:30 VWAP
+])
+def test_t3555_a_sensex_unit_settles_by_the_bse_rule(day, why):
+    """T-3555 (old code: every unit settled by the NSE row, so a SENSEX expiry on 3 Dec 2026 read NSE's INDEX_CLOSE)."""
+    sensex = Contract("SENSEX26D1080000CE", 1, "SENSEX", day, 80000.0, "CE", 20, 0.05)
+    assert ml.settlement_exchange(sensex) == "BSE" and ml.settlement_exchange(_contract(day, 25000, "CE")) == "NSE"
+    mark = ml.Mark(day, _bar(day, 9, 15, 80000, 80000), _bar(day, 15, 25, 80300, 80300), 80120.0)
+    price, got, note = ml.settlement_spot(mark, ml.settlement_exchange(sensex))
+    assert (price, got, note) == (80300.0, ml.STAND_IN, ml.SETTLED_STAND_IN.format(why=ml.STAND_IN_WHY[why]))
+
+
 # â”€â”€ 2. a credit spread never loses more than its max loss after costs â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 @pytest.mark.parametrize("template", ["BULL_PUT_CREDIT", "BEAR_CALL_CREDIT", "IRON_CONDOR"])
 def test_a_credit_spread_never_loses_more_than_its_max_loss_after_costs(template):

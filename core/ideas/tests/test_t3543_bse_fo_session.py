@@ -37,7 +37,9 @@ def test_bse_windows_come_from_the_bse_notices():
     assert s.bse_fo_window(SEP, "preopen") == (time(9, 0), time(9, 10))
     assert s.bse_fo_era(SEP).segment["preopen_phases"]["random_close"] == (time(9, 8), time(9, 10))
     assert s.bse_fo_era(SEP).segment["trade_modification_end"] == time(16, 15)
-    assert all(src.startswith("https://www.bseindia.com/") for e in s.bse_eras for src in e.sources)
+    # BSE's own notices; from 7 Dec 2026 (T-3555) also the SEBI circular itself, addressed to every stock exchange
+    assert all(src.startswith(("https://www.bseindia.com/", "https://www.sebi.gov.in/"))
+               for e in s.bse_eras for src in e.sources)
 
 
 def test_bse_day_states_follow_the_bse_holiday_list():
@@ -57,7 +59,8 @@ def test_bse_day_states_follow_the_bse_holiday_list():
     (at(date(2026, 11, 10), 11, 0), False),      # BSE holiday
     (at(date(2026, 11, 14), 11, 0), False),      # Saturday
     (at(date(2026, 7, 31), 11, 0), None),        # before the first BSE era (no BSE source read)
-    (at(LATE, 11, 0), None),                     # from 7 Dec 2026: BSE's notice for the SEBI review not read
+    (at(LATE, 11, 0), True),                     # T-3555: from 7 Dec 2026 era BSE-FO-CAS-2026-12 (SEBI para 4.2.4)
+    (at(date(2027, 1, 4), 11, 0), None),         # no verified BSE 2027 holiday list
     (at(date(2026, 11, 8), 14, 30), None),       # NSE Muhurat day: BSE not modelled
 ])
 def test_bse_fo_in_session(now, expected):
