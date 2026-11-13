@@ -294,9 +294,11 @@ def leg(**over):
 
 
 def chain(ce=None, **over):
-    base = {"symbol": "X", "source": "KITE_LIVE", "timestamp": "2026-10-06T04:59:30+00:00", "lot_size": None,
-            "strikes": [{"strikePrice": 100.0, "CE": ce if ce is not None else leg(), "PE": {}}]}
+    base = {"symbol": "X", "source": "KITE_LIVE", "timestamp": "2026-10-06T04:59:30+00:00", "lot_size": None}
     base.update(over)
+    # T-3490: the quote is aged on the contract's own leg stamp, so the (possibly malformed) stamp rides on the leg too
+    base["strikes"] = [{"strikePrice": 100.0, "CE": {"timestamp": base["timestamp"],
+                                                     **(ce if ce is not None else leg())}, "PE": {}}]
     return base
 
 
@@ -391,7 +393,7 @@ def test_real_quote_path_refuses_malformed_symbols(symbol):
 
 
 def test_real_quote_path_with_a_good_chain_is_ok_and_stub_free():
-    q = _real_quote({**chain(), "timestamp": datetime.now(timezone.utc).isoformat()})
+    q = _real_quote(chain(timestamp=datetime.now(timezone.utc).isoformat()))
     assert q["verdict"] == "OK" and q["source"] == "KITE_LIVE"
 
 

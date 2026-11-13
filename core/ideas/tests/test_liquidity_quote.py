@@ -25,8 +25,29 @@ def leg(bid=9.9, ask=10.0, volume=200_000, oi=900_000, symbol="X26OCT100CE"):
 
 
 def chain(ce=None, source="KITE_LIVE", ts="2026-10-06T04:59:30+00:00", lot=None):
+    """T-3490: the leg carries its own Kite quote stamp (market_data.options.option_side), ``ts`` unless it has one."""
+    ce = ce if ce is not None else leg()
     return {"symbol": "X", "source": source, "timestamp": ts, "lot_size": lot,
-            "strikes": [{"strikePrice": 100.0, "CE": ce if ce is not None else leg(), "PE": {}}]}
+            "strikes": [{"strikePrice": 100.0, "CE": {"timestamp": ts, **ce} if ce else ce, "PE": {}}]}
+
+
+def test_t3490_the_age_is_the_contracts_own_leg_stamp_never_the_chains_newest():
+    """T-3490: the chain's stamp is the newest of all its legs (market_data/chain.py max()); a far strike quoted 300 s
+    ago inside a chain stamped 2 s ago is stale, and a leg with no stamp of its own is never fresh."""
+    from datetime import timedelta
+    fresh, old = (NOW - timedelta(seconds=2)).isoformat(), (NOW - timedelta(seconds=300)).isoformat()
+    stale = liquidity.build_quote(chain(ce={**leg(), "timestamp": old}, ts=fresh), CONTRACT, LIMITS, NOW)
+    assert stale["verdict"] == "NO_QUOTE" and "own quote is stale (300s old)" in stale["reasons"][0]
+    unstamped = {"symbol": "X", "source": "KITE_LIVE", "timestamp": fresh, "lot_size": None,
+                 "strikes": [{"strikePrice": 100.0, "CE": leg(), "PE": {}}]}
+    blank = liquidity.build_quote(unstamped, CONTRACT, LIMITS, NOW)
+    assert blank["verdict"] == "NO_QUOTE" and "no valid timestamp" in blank["reasons"][0]
+    ok = liquidity.build_quote(chain(ce={**leg(), "timestamp": fresh}, ts=fresh), CONTRACT, LIMITS, NOW)
+    assert ok["verdict"] == "OK" and ok["as_of"] == datetime.fromisoformat(fresh).isoformat()
+    # a single-contract quote (no chain): its own stamp is the contract's, so it is judged as before
+    one = liquidity.chain_from_contract_quote({"source": "KITE_LIVE", "timestamp": fresh, "strike": 100.0,
+                                               "option_type": "CE", "lot_size": 1000, "leg": leg()}, "X")
+    assert liquidity.build_quote(one, CONTRACT, LIMITS, NOW)["verdict"] == "OK"
 
 
 def test_units_are_converted_to_lots_before_comparing():

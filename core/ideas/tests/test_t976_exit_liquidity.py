@@ -29,7 +29,7 @@ PREFETCH_CONTRACT_QUOTES = liquidity.prefetch_contract_quotes
 def _chain(tradingsymbol: str, quoted: datetime, lot: int, **leg) -> dict:
     side = tradingsymbol[-2:]
     base = {"tradingsymbol": tradingsymbol, "bidprice": 2.25, "askPrice": 2.33, "lastPrice": 2.31,
-            "totalTradedVolume": 2 * lot, "openInterest": 48 * lot,
+            "totalTradedVolume": 2 * lot, "openInterest": 48 * lot, "timestamp": quoted.isoformat(),
             "lastTradeTime": (quoted - timedelta(minutes=10, seconds=29)).isoformat()}
     return {"source": "KITE_LIVE", "timestamp": quoted.isoformat(), "lot_size": lot,
             "strikes": [{"strikePrice": 107.0, side: {**base, **leg}}]}

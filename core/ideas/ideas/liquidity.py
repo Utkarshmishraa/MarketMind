@@ -887,8 +887,10 @@ STRIKE_LIQUIDITY_DEFAULTS = {"enabled": True, "max_strikes": 3, "min_oi_lots": 5
 def chain_from_contract_quote(quote: dict, underlying: str) -> dict:
     """A one-row chain from a single-contract quote, so build_quote runs every check unchanged on real numbers."""
     side = str(quote.get("option_type") or "").upper()
+    # T-3490: build_quote ages the contract's own leg stamp; a one-contract quote's stamp is that contract's own
+    leg = {**quote["leg"], "timestamp": quote["leg"].get("timestamp") or quote.get("timestamp")}
     return {"source": quote.get("source"), "timestamp": quote.get("timestamp"), "symbol": underlying,
-            "lot_size": quote.get("lot_size"), "strikes": [{"strikePrice": quote.get("strike"), side: quote["leg"]}]}
+            "lot_size": quote.get("lot_size"), "strikes": [{"strikePrice": quote.get("strike"), side: leg}]}
 
 
 def _row_for(chain: dict, contract: dict) -> dict | None:
@@ -973,28 +975,33 @@ def _judge(chain: dict | None, contract: dict | None, limits: dict, now: datetim
         return no("the idea has no contract to quote")
     if not isinstance(chain, dict):
         return no("live option quote unavailable (Insight chain not reachable)")
-    out["source"], out["as_of"] = chain.get("source"), chain.get("timestamp")
+    out["source"] = chain.get("source")
     if chain.get("source") not in _LIVE:
         return no(f"option chain is not a live feed (source {chain.get('source')})")
+    leg = _row_for(chain, contract)
+    if leg is None:
+        return no("contract not found in the live option chain")
+    # T-3490 (review 13 Nov): the age is the contract's OWN quote stamp (its leg's Kite "timestamp", "the exchange
+    # timestamp of the quote packet", https://kite.trade/docs/connect/v3/market-quotes/, retrieved 13 Nov 2026), never
+    # the chain's, which is the newest of all its legs: a far strike quoted minutes ago inside a fresh chain is stale.
+    # A leg with no valid stamp of its own is NO_QUOTE (fails closed).
     now = now or clk.now()
-    try:
-        age = (now - datetime.fromisoformat(str(chain.get("timestamp")).replace("Z", "+00:00"))).total_seconds()
-    except (ValueError, TypeError):
-        return no("option chain has no valid timestamp")
+    leg_at = _stamp(leg.get("timestamp"))
+    if leg_at is None:
+        return no("the contract's own quote has no valid timestamp")
+    out["as_of"] = leg_at.isoformat()
+    age = (now - leg_at).total_seconds()
     try:
         limit = quote_max_age_seconds()
     except QuoteAgeNotConfigured as exc:   # T-2500: fails closed, never a silent 60 s
         return no(f"live option quote unavailable ({exc})")
     if age > limit:
-        return no(f"option chain is stale ({age:.0f}s old)")
-    leg = _row_for(chain, contract)
-    if leg is None:
-        return no("contract not found in the live option chain")
+        return no(f"the contract's own quote is stale ({age:.0f}s old)")
     bid, ask, ltp = _num(leg.get("bidprice")), _num(leg.get("askPrice")), _num(leg.get("lastPrice"))
     units_v, units_oi = _num(leg.get("totalTradedVolume")), _num(leg.get("openInterest"))
     lot = _num(contract.get("lot_size")) or _num(chain.get("lot_size"))
     out.update(bid=bid, ask=ask, ltp=ltp, volume_units=units_v, oi_units=units_oi, lot_size=int(lot) if lot else None)
-    traded, quoted = _stamp(leg.get("lastTradeTime")), _stamp(chain.get("timestamp"))
+    traded, quoted = _stamp(leg.get("lastTradeTime")), leg_at
     if traded is not None and quoted is not None:   # T-976: measured at the quote's own time (its as-of)
         out["last_trade_at"] = traded.isoformat()
         out["minutes_since_last_trade"] = round(max(0.0, (quoted - traded).total_seconds()) / 60, 1)
