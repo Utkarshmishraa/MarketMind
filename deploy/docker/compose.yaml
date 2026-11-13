@@ -544,7 +544,16 @@ services:
       AIAD_URL: http://ai:8766   # owner 7 Nov: the pullback read (trades/pullback_read.py)
       AIAD_CLIENT_TOKEN_FILE: /run/aiad/client-token
       INSIGHT_DATA_BASE_URL: http://market-data:8004   # T-2764: the GIFT NIFTY estimate read (expected value at the open)
+      # T-3475: the host watchdog's state (read-only): the tick stream makes no request while the collector rests
+      MARKETMIND_STATE_DIR: /var/lib/mia/watchdog
     volumes:
+      # T-3475: the watchdog folder, read-only (shared.collector_state reads state.json and the awake marker only)
+      - type: bind
+        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/watchdog
+        target: /var/lib/mia/watchdog
+        read_only: true
+        bind:
+          create_host_path: true
       # owner 7 Nov: the AIAD client token (read-only), for the pullback read only
       - type: bind
         source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/aiad-client

@@ -36,6 +36,7 @@ import os
 import re
 
 from ideas import clock as clk
+from shared import collector_state
 from ideas.ideas import paper_trials
 from ideas.ideas.picks import OPEN_STATUSES
 from shared.observability.service_token import service_headers   # T-2502: the engine's POST /leases needs the token
@@ -135,13 +136,16 @@ def pick_lease_max(params: dict | None) -> int:
 class StreamLeases:
     """Renews the engine's bar leases. Holds only counters and the log throttle; the HTTP client is the caller's."""
 
-    def __init__(self, base: str | None = None, clock=clk.monotonic) -> None:
+    def __init__(self, base: str | None = None, clock=clk.monotonic, rest=None) -> None:
         self._base, self._clock = base, clock
+        # T-3475: while the collector rests for the night (shared.collector_state) no lease is posted and nothing is
+        # logged; what was held stays as it was (the engine's leases end with the collector anyway)
+        self.resting = rest or (lambda: collector_state.resting(clk.now(), reader="ideas.stream_leases"))
         self._logged_at = -1e18
         self.counters = {"renewals": 0, "leased": 0, "refused": 0, "failed": 0, "last_tokens": 0,
                          "pick_leased": 0, "pick_refused": 0, "pick_over_max": 0, "pick_displaced": 0,
                          "stock_leased": 0, "stock_refused": 0, "stock_on_stream": 0, "stock_over_max": 0,
-                         "read_leased": 0, "read_refused": 0, "read_over_max": 0}
+                         "read_leased": 0, "read_refused": 0, "read_over_max": 0, "resting_skipped": 0}
         self.last_refused: dict[str, str] = {}
         self._picked: dict[int, float] = {}          # T-2430: pick token -> when its lease was last posted
         self._last_pick: dict[int, float] = {}       # T-2892: pick token -> when a pass last picked it
@@ -157,6 +161,15 @@ class StreamLeases:
             return self._base.rstrip("/")
         from ideas.loopback_url import require_loopback
         return require_loopback(os.getenv(ENGINE_URL_ENV), "http://127.0.0.1:8005", ENGINE_URL_ENV)
+
+    def _skip(self, client) -> bool:
+        """No client, or the collector rests for the night (counted, never logged as a failure)."""
+        if client is None:
+            return True
+        if self.resting():
+            self.counters["resting_skipped"] += 1
+            return True
+        return False
 
     def _warn(self, text: str, *args) -> None:
         now = self._clock()
@@ -186,7 +199,7 @@ class StreamLeases:
     async def renew(self, client, targets: dict[str, dict[int, str]], ttl_s: float = LEASE_TTL_S) -> dict:
         """One POST per tier (D first, so it is never refused for room a C lease took). Never raises."""
         out = {"leased": 0, "refused": {}, "failed": 0}
-        if client is None:
+        if self._skip(client):
             return out
         for tier in ("D", "C"):
             await self._post(client, tier, targets.get(tier) or {}, ttl_s, out)
@@ -211,7 +224,7 @@ class StreamLeases:
         due = {t: s for t, s in stocks.items() if t not in self._stock_settled}
         self.counters["stock_over_max"] = max(0, len(due) - STOCK_LEASE_MAX)
         due = dict(list(due.items())[:STOCK_LEASE_MAX])
-        if client is None or not due:
+        if not due or self._skip(client):
             self.stock_tokens = set()
             return out
         await self._post(client, "C", due, LEASE_TTL_S, out)
@@ -261,7 +274,7 @@ class StreamLeases:
             self.counters["pick_displaced"] += 1
         due = {t: self._pick_symbol[t] for t in held[:limit]
                if t in self._pick_symbol and (t not in self._picked or now - self._picked[t] >= PICK_RENEW_S)}
-        if client is None or not due:
+        if not due or self._skip(client):
             return out
         await self._post(client, "P", due, PICK_LEASE_TTL_S, out)   # T-2526: below C and D
         if not out["failed"]:
@@ -284,7 +297,7 @@ class StreamLeases:
         now = self._clock()
         self._read = {t: at for t, at in self._read.items() if now - at < LEASE_TTL_S}
         symbol = str(symbol or "").upper()
-        if client is None or token in self._held or token in self._picked or not _SYMBOL.match(symbol):
+        if token in self._held or token in self._picked or not _SYMBOL.match(symbol) or self._skip(client):
             return False
         at = self._read.get(token)
         if at is not None and now - at < PICK_RENEW_S:

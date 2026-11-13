@@ -13,6 +13,7 @@ import yaml
 
 from config_cache import load_yaml
 from fastapi import APIRouter
+from shared import collector_state
 
 from ideas import clock as clk
 from ideas import premarket_plan as pp
@@ -69,6 +70,8 @@ def build_router(repo, idea_store, picks_service, ban_list, manager, config, mar
             return await client.get(url)
 
     async def scanner():
+        if collector_state.resting(clk.now(IST), reader="ideas.premarket_scanner"):
+            return None              # T-3475: the collector rests for the night: no request (the plan says unread)
         reply = await within(get(f"{engine_base()}/scanner"), 3.0)
         return reply.json() if reply.status_code == 200 else None
 
