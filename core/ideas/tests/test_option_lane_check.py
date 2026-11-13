@@ -60,6 +60,14 @@ def test_a_failed_price_read_is_retried_never_final_and_says_why():
     assert check.judge(None, CONTRACT, NOW, None, CFG).words == "Not alerted: session close could not be read"
 
 
+def test_t3492_a_quote_stamped_in_the_future_is_a_price_read_failure_retried():
+    """T-3492: the lane clamped a future stamp's age to 0 and passed it; the gate's rule (age < -5 s) now applies."""
+    ahead = check.judge(_quote(age_s=-30), CONTRACT, NOW, CLOSE, CFG)
+    assert not ahead.passed and ahead.failed == check.PRICE and not ahead.final
+    assert ahead.words == "Price could not be read: quote stamped 30 s in the future"
+    assert check.judge(_quote(age_s=-5), CONTRACT, NOW, CLOSE, CFG).passed   # clock skew within the gate's 5 s
+
+
 def test_the_shipped_settings_are_the_owners_values_and_a_bad_block_fails_closed():
     cfg = check.settings(load_params())
     assert (cfg["quote_max_age_s"], cfg["max_half_spread_pct"], cfg["min_oi_lots"], cfg["min_minutes_left"]) == (15, 1.5, 100, 15)

@@ -196,12 +196,16 @@ def judge(answer, contract: dict, now: datetime, close_at: datetime | None, cfg:
     lot = _num(contract.get("lot_size")) or _num(quote.get("lot_size"))
     stamp = _stamp(quote.get("timestamp"))
     facts.update(bid=bid, ask=ask, source=quote.get("source"), quote_at=stamp.isoformat() if stamp else None)
-    if stamp is not None:
-        facts["quote_age_s"] = round(max(0.0, (now - stamp).total_seconds()), 1)
+    age = (now - stamp).total_seconds() if stamp is not None else None
+    if age is not None:
+        facts["quote_age_s"] = round(max(0.0, age), 1)
     if quote.get("source") not in LIVE_SOURCES:
         return Verdict(False, PRICE, False, f"Price could not be read: not a live feed ({quote.get('source')})", facts)
     if stamp is None:
         return Verdict(False, PRICE, False, "Price could not be read: the quote has no time", facts)
+    if age < -5:   # T-3492: the gate's one rule (risk_gate._quote, I-008): a quote stamped in the future is not fresh
+        facts["quote_age_s"] = round(age, 1)
+        return Verdict(False, PRICE, False, f"Price could not be read: quote stamped {-age:.0f} s in the future", facts)
     if facts["quote_age_s"] > cfg["quote_max_age_s"]:
         return Verdict(False, PRICE, False, f"Price could not be read: quote {facts['quote_age_s']:.0f} s old "
                                             f"(max {cfg['quote_max_age_s']:g} s)", facts)
