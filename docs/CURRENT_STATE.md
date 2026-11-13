@@ -26,7 +26,7 @@
 - 13 Nov 10:23 IST · `96b732ec` · hotfix: web, check passed · T-3462
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (100):
+**Open P0/P1 tickets** (104):
 
 - T-3094 P0 (in progress): Deep review of the idea-to-notification system: every limit with source and evidence, past patches, root caus…
 - T-3114 P0 (in review): Notification review fixes before a session: a late idea silent after its window's notice, 'Ready' shown on an…
@@ -53,7 +53,7 @@
 - T-3028 P1 (todo): Data diet (owner 6 Nov): raw ticks / quote tapes / chain snapshots stay 5 trading days in the live stores, ol…
 - T-3103 P1 (in review): Alert filter lab: test any setup against recorded alerts; first 9/20 EMA cross on 15 min, large volume, price…
 - T-3129 P1 (in review): Test a setup results: a chart per idea to verify the cross: candles, EMA or DEMA lines, cross marker, Supertr…
-- … and 75 more (Development page)
+- … and 79 more (Development page)
 
 **Waits on the owner** (1; the Development page's Needs you rule):
 
