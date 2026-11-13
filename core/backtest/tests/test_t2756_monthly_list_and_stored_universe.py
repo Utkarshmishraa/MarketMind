@@ -114,7 +114,7 @@ def test_the_committed_list_is_the_config_files_list_with_its_citations():
     spec = engine.modelled_settings(load_config())["fo_membership"]["monthly_list"]
     assert spec["until"] == "2026-10-13"
     fo_list = data.fo_monthly_list(spec)
-    assert fo_list.days[0] == date(2025, 10, 1) and len(fo_list.days) == 15
+    assert fo_list.days[0] == date(2025, 10, 1) and len(fo_list.days) == 14   # T-3448: 6 Nov 2026 = 5 Nov, kept once
     assert fo_list.in_force(date(2025, 9, 30)) is None
     assert "RELIANCE" in fo_list.in_force(date(2026, 1, 15)) and "NIFTY" not in fo_list.in_force(date(2026, 1, 15))
     assert "LTM" in fo_list.in_force(date(2025, 10, 1)) and "LTIM" not in fo_list.in_force(date(2025, 10, 1))

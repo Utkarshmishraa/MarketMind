@@ -159,7 +159,12 @@ engine:
     # contracts till expiry, none from 31 Dec 2025; both read 6 Nov 2026, https://archives.nseindia.com/content/circulars/
     # FAOP76899.pdf and FAOP70954.pdf), so a join or an exit can be up to about a month off, and a stock that has left
     # today's NFO catalogue is not replayed (FO_MEMBER_NOT_REPLAYED). Renames from NSE's circulars are in the file.
+    # T-3448: the same file also holds the point-in-time membership HISTORY (backtest.core.fo_history: member = NSE still
+    # issued new contracts, tradable = any live contract, removed stocks trade to their last expiry; dates the files cannot
+    # pin are bracketed, never invented). research_rules: true = the research rules' FNO_STOCKS take the stocks in F&O on
+    # each signal day from it (python -m backtest.research_rules night --fo-membership on|off overrides for one night).
     fo_membership:
+      research_rules: false
       missing_history: exclude
       monthly_list: {file: data/fo_list_monthly.json, until: "2026-10-13"}   # the day before the first NFO snapshot
       index_since:

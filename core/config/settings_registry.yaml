@@ -6365,6 +6365,7 @@ settings:
       ratio_floor: 0.8
       ratio_cap: 2.5
     fo_membership:
+      research_rules: false
       missing_history: exclude
       monthly_list:
         file: data/fo_list_monthly.json
@@ -6410,7 +6411,9 @@ settings:
     fo_membership = only sessions on which the underlying was derivatives-eligible (index launch dates from the NSE
     launch circulars, T-2758, the NIFTY 2001 date UNVALIDATED; NFO catalogue snapshots for stocks; sessions without a
     point-in-time list are not evaluated). T-2756: from 1 Oct 2025 a monthly list from NSE F&O bhavcopy files, labelled
-    FO_LIST_MONTHLY: a monthly sample, so a join or an exit can be up to about a month off. T-2758: MIDCPNIFTY weeklies
+    FO_LIST_MONTHLY: a monthly sample, so a join or an exit can be up to about a month off. T-3448: the same file holds the
+    point-in-time membership history (member vs tradable, uncertain spans bracketed); research_rules true = the research
+    rules pick F&O stocks from it per signal day instead of today''s list. T-2758: MIDCPNIFTY weeklies
     from its 24 Jan 2022 launch (NSE/FAOP/50968, NSE/FAOP/54335).'
   evidence:
   - url: https://archives.nseindia.com/content/circulars/FAOP64506.pdf
