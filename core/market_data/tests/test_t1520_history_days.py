@@ -232,7 +232,7 @@ def test_disk_is_bounded_least_recently_used_first(tmp_path):
 # ── one queue per endpoint class, the limiter in one place ───────────────────────────────────────────────────────
 
 def test_limits_come_from_the_one_cited_config_file():
-    assert kite_limiter.LIMITS == {"quote": (1.0, 0.8), "historical": (3.0, 2.5), "other": (10.0, 8.0)}
+    assert kite_limiter.LIMITS == {"quote": (1.0, 0.67), "historical": (3.0, 2.0), "other": (10.0, 7.0)}   # T-3440
     assert kite_limiter.LIMITS_SOURCE["url"] == "https://kite.trade/docs/connect/v3/exceptions/"
     assert kite_limiter.LIMITS_SOURCE["retrieved"] == "2026-10-23"
     assert "2026-10-23" in kite_limiter.usage(now=0.0)["limits_source"]

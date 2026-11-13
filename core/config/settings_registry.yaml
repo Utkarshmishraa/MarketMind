@@ -8911,11 +8911,11 @@ settings:
     file: core/config/kite_limits.yaml
     path: families
   default:
-    quote: {limit_per_second: 1.0, target_per_second: 0.8}
-    historical: {limit_per_second: 3.0, target_per_second: 2.5}
-    other: {limit_per_second: 10.0, target_per_second: 8.0}
+    quote: {limit_per_second: 1.0, target_per_second: 0.67}
+    historical: {limit_per_second: 3.0, target_per_second: 2.0}
+    other: {limit_per_second: 10.0, target_per_second: 7.0}
   label: Kite request limits per endpoint class
-  meaning: 'The documented Kite Connect request limits per API key (quote 1/s, historical candles 3/s, every other read 10/s) and the target every MIA process spaces its Kite REST calls to (core/kite_limiter.py, one shared budget per endpoint class; a caller waits for its slot, it is never refused). The limits are Kite facts; the targets (80-83 % of each limit) are an architect choice.'
+  meaning: 'The documented Kite Connect request limits per API key (quote 1/s, historical candles 3/s, every other read 10/s) and the target every MIA process spaces its Kite REST calls to (core/kite_limiter.py, one shared budget per endpoint class; a caller waits for its slot, it is never refused). The limits are Kite facts; the targets (at most 70 % of each limit, T-3440) are an architect choice.'
   unit: requests per second
   range: 0 < target <= limit
   risk_class: OPERATIONS
