@@ -291,10 +291,13 @@
     "id": "NSE-CAS-2026-12",
     "valid_from": "2026-12-07",
     "valid_to": null,
-    "verified_on": "2026-10-29",
-    "verified_by": "T-1546 (SEBI circular of 15 Oct 2026 read in full 29 Oct 2026; NSE/CMTR/76963 and NCL/CMPT/76951 read the same day)",
+    "verified_on": "2026-11-14",
+    "verified_by": "T-1546 (SEBI circular of 15 Oct 2026 read in full 29 Oct 2026); T-3555 (NSE/CMTR/77355, NSE/FAOP/77356 and NCL/CMPT/77212 read in full 14 Nov 2026)",
     "circulars": [
      "SEBI HO/47/11/11(3)2025-MRD-POD2/I/23843/2026",
+     "NSE/CMTR/77355",
+     "NSE/FAOP/77356",
+     "NCL/CMPT/77212",
      "NSE/CMTR/76963",
      "NCL/CMPT/76951",
      "NSE/FAOP/74970",
@@ -302,17 +305,18 @@
     ],
     "sources": [
      "https://www.sebi.gov.in/sebi_data/attachdocs/oct-2026/1792079571420.pdf",
+     "https://nsearchives.nseindia.com/content/circulars/CMTR77355.zip",
+     "https://nsearchives.nseindia.com/content/circulars/FAOP77356.zip",
+     "https://nsearchives.nseindia.com/content/circulars/CMPT77212.zip",
      "https://nsearchives.nseindia.com/content/circulars/CMTR76963.zip",
      "https://nsearchives.nseindia.com/content/circulars/CMPT76951.zip",
      "https://nsearchives.nseindia.com/content/circulars/FAOP74970.zip",
      "https://nsearchives.nseindia.com/content/circulars/CMTR73362.pdf"
     ],
-    "notes": "SEBI CAS review from 7 Dec 2026: CAS stocks trade continuously to 15:30, then a 10-minute closing auction 15:30-15:40 (random close 15:38-15:40); F&O trades to 15:45, but expiring index contracts stop at 15:30 on their expiry day; expiry settlement on a last-30-minute VWAP (15:00-15:30). NSE SOP pending on 29 Oct 2026: official close time and F&O daily close method UNVALIDATED.",
+    "notes": "SEBI CAS review from 7 Dec 2026 (NSE/CMTR/77355, NSE/FAOP/77356): CAS stocks trade continuously to 15:30, then a closing auction 15:30-15:45 (order entry to 15:40, random close 15:38-15:40, matching 15:40-15:45); F&O trades to 15:45, but expiring index contracts stop at 15:30 on their expiry day; F&O daily close = VWAP 15:15-15:45; expiry settlement on a last-30-minute VWAP (15:00-15:30).",
     "unvalidated": [
-     "CM_CAS.official_close_known_at 15:50 = post-close start (SEBI para 4.2.6), a bound; NSE SOP not out (29 Oct 2026)",
-     "INDEX.frozen end 15:50: the same bound as CM_CAS.official_close_known_at (29 Oct 2026)",
-     "FO close_method / official_close_known_at: not stated by SEBI; NSE SOP not out (29 Oct 2026)",
-     "FO trade_modification_end and the pre-open windows: carried from NSE-CAS-2026-09, not restated (29 Oct 2026)"
+     "FO preopen_phases matching 09:10-09:12 and buffer 09:12-09:15: carried from NSE/FAOP/74970, not restated by NSE/FAOP/77356 (14 Nov 2026)",
+     "CM_CAS / CM_NONCAS preopen 09:00-09:15: carried from NSE-CAS-2026-09, not restated by NSE/CMTR/77355 (14 Nov 2026)"
     ],
     "index_option_expiry_instant": "15:30",
     "segments": {
@@ -327,7 +331,7 @@
       ],
       "auction": [
        "15:30",
-       "15:40"
+       "15:45"
       ],
       "auction_phases": {
        "reference_price": [
@@ -345,13 +349,17 @@
        "random_close": [
         "15:38",
         "15:40"
+       ],
+       "matching": [
+        "15:40",
+        "15:45"
        ]
       },
       "postclose": [
        "15:50",
        "16:00"
       ],
-      "official_close_known_at": "15:50",
+      "official_close_known_at": "15:45",
       "close_method": "CAS_EQUILIBRIUM_PRICE"
      },
      "CM_NONCAS": {
@@ -398,7 +406,9 @@
        "15:45"
       ],
       "expiring_index_continuous_end": "15:30",
-      "trade_modification_end": "16:15"
+      "trade_modification_end": "16:15",
+      "official_close_known_at": "15:45",
+      "close_method": "VWAP_15:15-15:45"
      },
      "INDEX": {
       "continuous": [
@@ -407,14 +417,213 @@
       ],
       "frozen": [
        "15:30",
-       "15:50"
+       "15:45"
       ],
-      "official_close_known_at": "15:50",
+      "official_close_known_at": "15:45",
       "close_method": "INDEX_FROM_CAS_CLOSES"
      }
     }
    }
   ],
+  "bse_derivatives": {
+   "exchange": "BSE",
+   "holiday_years": [
+    {
+     "year": 2026,
+     "verified_on": "2026-11-14",
+     "holidays": [
+      "2026-01-15",
+      "2026-01-26",
+      "2026-03-03",
+      "2026-03-26",
+      "2026-03-31",
+      "2026-04-03",
+      "2026-04-14",
+      "2026-05-01",
+      "2026-05-28",
+      "2026-06-26",
+      "2026-09-14",
+      "2026-10-02",
+      "2026-10-20",
+      "2026-11-10",
+      "2026-11-24",
+      "2026-12-25"
+     ],
+     "evidence": [
+      {
+       "url": "https://www.bseindia.com/static/markets/marketinfo/listholi.aspx",
+       "title": "BSE, Trading Holidays for 2026 - Equity Segment, Equity Derivative Segment",
+       "retrieved": "2026-11-14"
+      }
+     ]
+    }
+   ],
+   "eras": [
+    {
+     "id": "BSE-FO-CAS-2026-08",
+     "valid_from": "2026-08-03",
+     "valid_to": "2026-09-06",
+     "verified_on": "2026-11-14",
+     "circulars": [
+      "BSE 20260612-9",
+      "BSE 20260801-2"
+     ],
+     "evidence": [
+      {
+       "url": "https://www.bseindia.com/downloads/UploadDocs/Notices/20260612-9/20260612-9.pdf",
+       "title": "BSE notice 20260612-9 (12 Jun 2026), Introduction of Closing Auction Session in the Equity Segment - Changes in trading timings in Equity Derivatives Segment: pre-open order entry 09:00-09:07/08 (random stop), matching 09:08-09:12, buffer 09:12-09:15, continuous 09:15-15:40, trade modification to 16:15; close price VWAP 15:10-15:40; from 3 Aug 2026",
+       "retrieved": "2026-11-14"
+      },
+      {
+       "url": "https://www.bseindia.com/downloads/UploadDocs/Notices/20260801-2/20260801-2.pdf",
+       "title": "BSE notice 20260801-2 (1 Aug 2026), Closing Auction Session (CAS) Timings in Equity Derivatives Segment: pre-open order entry 09:00-09:08 (random stop in the last minute), matching and buffer 09:08-09:15, continuous 09:15-15:40, trade modification 16:15, w.e.f. 3 Aug 2026",
+       "retrieved": "2026-11-14"
+      }
+     ],
+     "preopen": [
+      "09:00",
+      "09:08"
+     ],
+     "continuous": [
+      "09:15",
+      "15:40"
+     ],
+     "trade_modification_end": "16:15",
+     "close_method": "VWAP_15:10-15:40"
+    },
+    {
+     "id": "BSE-FO-CAS-2026-09",
+     "valid_from": "2026-09-07",
+     "valid_to": "2026-12-06",
+     "verified_on": "2026-11-14",
+     "circulars": [
+      "BSE 20260801-2",
+      "BSE 20260803-36",
+      "BSE 20260825-28"
+     ],
+     "evidence": [
+      {
+       "url": "https://www.bseindia.com/downloads/UploadDocs/Notices/20260803-36/20260803-36.pdf",
+       "title": "BSE notice 20260803-36 (3 Aug 2026), Modifications in Pre-open Call Auction Session in the Equity Derivatives Segment: order entry limit and market 09:00-09:05, limit only 09:05-09:10 (random stop in the last 2 minutes), matching 09:10-09:12, buffer 09:12-09:15",
+       "retrieved": "2026-11-14"
+      },
+      {
+       "url": "https://www.bseindia.com/downloads/UploadDocs/Notices/20260825-28/20260825-28.pdf",
+       "title": "BSE notice 20260825-28 (25 Aug 2026), Modifications in Pre-open Call Auction Session in the Equity derivatives Segment - Update: effective for live trading from Monday 7 Sep 2026",
+       "retrieved": "2026-11-14"
+      },
+      {
+       "url": "https://www.bseindia.com/downloads/UploadDocs/Notices/20260801-2/20260801-2.pdf",
+       "title": "BSE notice 20260801-2 (1 Aug 2026): continuous 09:15-15:40 and trade modification 16:15 (not changed by the pre-open notices)",
+       "retrieved": "2026-11-14"
+      }
+     ],
+     "preopen": [
+      "09:00",
+      "09:10"
+     ],
+     "preopen_phases": {
+      "order_entry": [
+       "09:00",
+       "09:05"
+      ],
+      "limit_only": [
+       "09:05",
+       "09:10"
+      ],
+      "random_close": [
+       "09:08",
+       "09:10"
+      ],
+      "matching": [
+       "09:10",
+       "09:12"
+      ],
+      "buffer": [
+       "09:12",
+       "09:15"
+      ]
+     },
+     "continuous": [
+      "09:15",
+      "15:40"
+     ],
+     "trade_modification_end": "16:15",
+     "close_method": "VWAP_15:10-15:40"
+    },
+    {
+     "id": "BSE-FO-CAS-2026-12",
+     "valid_from": "2026-12-07",
+     "valid_to": "2026-12-31",
+     "verified_on": "2026-11-14",
+     "circulars": [
+      "SEBI HO/47/11/11(3)2025-MRD-POD2/I/23843/2026",
+      "BSE 20261016-14",
+      "BSE 20261016-23",
+      "BSE 20261030-51",
+      "BSE 20260803-36"
+     ],
+     "evidence": [
+      {
+       "url": "https://www.sebi.gov.in/sebi_data/attachdocs/oct-2026/1792079571420.pdf",
+       "title": "SEBI circular HO/47/11/11(3)2025-MRD-POD2/I/23843/2026 (15 Oct 2026), Review of certain aspects of the Closing Auction Session, market timings and settlement methodology for derivatives contracts, to all recognised stock exchanges: para 4.2.4 index derivatives trade until 15:45, expiring index contracts cease at 15:30 on expiry day; 4.2.5 stock derivatives until 15:45; 6.1 from 7 Dec 2026",
+       "retrieved": "2026-11-14"
+      },
+      {
+       "url": "https://www.bseindia.com/downloads/UploadDocs/Notices/20261016-14/20261016-14.pdf",
+       "title": "BSE notice 20261016-14 (16 Oct 2026, Equity, Trading Operations): encloses the SEBI circular of 15 Oct 2026, no timings of its own",
+       "retrieved": "2026-11-14"
+      },
+      {
+       "url": "https://www.bseindia.com/downloads/UploadDocs/Notices/20261016-23/20261016-23.pdf",
+       "title": "BSE Clearing notice 20261016-23 (16 Oct 2026): encloses the SEBI circular of 15 Oct 2026, no timings of its own",
+       "retrieved": "2026-11-14"
+      },
+      {
+       "url": "https://www.bseindia.com/downloads/UploadDocs/Notices/20261030-51/20261030-51.pdf",
+       "title": "BSE Clearing notice 20261030-51 (30 Oct 2026), Updated SOP for Settlement Price Computation in view of CAS (joint SOP, Annexure A): daily settlement price = VWAP of the last 30 minutes of the trading session (window not timed); 2.2.2 index final settlement = the value the exchange provides",
+       "retrieved": "2026-11-14"
+      }
+     ],
+     "unvalidated": [
+      "continuous start 09:15, preopen / preopen_phases and trade_modification_end 16:15: carried from BSE-FO-CAS-2026-09, not restated for 7 Dec 2026 (14 Nov 2026)",
+      "close_method: no BSE window stated; joint SOP (BSE 20261030-51) says VWAP of the last 30 minutes of the trading session (14 Nov 2026)"
+     ],
+     "preopen": [
+      "09:00",
+      "09:10"
+     ],
+     "preopen_phases": {
+      "order_entry": [
+       "09:00",
+       "09:05"
+      ],
+      "limit_only": [
+       "09:05",
+       "09:10"
+      ],
+      "random_close": [
+       "09:08",
+       "09:10"
+      ],
+      "matching": [
+       "09:10",
+       "09:12"
+      ],
+      "buffer": [
+       "09:12",
+       "09:15"
+      ]
+     },
+     "continuous": [
+      "09:15",
+      "15:45"
+     ],
+     "expiring_index_continuous_end": "15:30",
+     "trade_modification_end": "16:15"
+    }
+   ]
+  },
   "special_sessions": [
    {
     "id": "NSE-MUHURAT-2026",
