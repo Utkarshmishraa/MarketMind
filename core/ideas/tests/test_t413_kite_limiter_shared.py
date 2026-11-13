@@ -94,7 +94,7 @@ def test_separate_dirs_are_separate_budgets_which_was_the_bug(tmp_path, clean_en
     second = kite_limiter.reserve("quote", lambda: CLOCK)
     assert (first, second) == (0.0, 0.0)
     clean_env.setenv("MIA_KITE_LIMITER_DIR", str(tmp_path / "server-private-tmp"))
-    assert kite_limiter.reserve("quote", lambda: CLOCK) == pytest.approx(1.25)   # same dir: spaced (0.8/s target)
+    assert kite_limiter.reserve("quote", lambda: CLOCK) == pytest.approx(1 / 0.67)   # same dir: spaced (0.67/s target, T-3440)
 
 
 def test_env_var_is_honoured_and_wins_over_the_old_name(tmp_path, clean_env):
@@ -128,5 +128,5 @@ def test_unusable_configured_dir_falls_back_to_the_temp_dir(tmp_path, clean_env)
     clean_env.setenv("MIA_KITE_LIMITER_DIR", str(blocker / "kite-limiter"))
     clean_env.setattr(kite_limiter.tempfile, "gettempdir", lambda: str(tmp_path / "tmp"))
     assert kite_limiter.reserve("quote", lambda: CLOCK) == 0.0
-    assert kite_limiter.reserve("quote", lambda: CLOCK) == pytest.approx(1.25)
+    assert kite_limiter.reserve("quote", lambda: CLOCK) == pytest.approx(1 / 0.67)   # 0.67/s target, T-3440
     assert Path(tmp_path / "tmp" / "marketmind-kite-limit" / "quote.next").exists()
