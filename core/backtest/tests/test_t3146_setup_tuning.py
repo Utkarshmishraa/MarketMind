@@ -58,11 +58,12 @@ def rows_for(net_by_option, trades=200):
     rows = {"adx": [], "day": [], "age": [], "sid_cross": []}
     y = []
     k = 0
-    start = ec.to_day(date(2016, 1, 4))
+    start = ec.to_day(date(ss.YEARS[0], 1, 4))   # owner 13 Nov 2026: the tested years start at history_from
+    span = ec.to_day(date(ss.YEARS[-1], 12, 28)) - start
     for v, net in zip((20.0, 22.5, 25.0, 27.5, 30.0), net_by_option):
         for i in range(trades):
             rows["adx"].append(v)
-            rows["day"].append(start + (i * 3287) // trades)
+            rows["day"].append(start + (i * span) // trades)
             rows["age"].append(0)
             rows["sid_cross"].append(k)
             y.append(net)

@@ -214,6 +214,7 @@ def test_t601_modelled_index_replay_does_not_require_historical_nfo_catalogue(mo
     monkeypatch.setattr(engine, "realised_vol", lambda rows, model: 0.25)
     monkeypatch.setattr(engine, "modelled_expiries", lambda *args, **kwargs: [date(2026, 10, 13)])
     ctx = SimpleNamespace(
+        history_from=date(2018, 1, 1),   # owner 13 Nov 2026: backtest.yaml history_from
         cache=CacheWithoutArchivedCatalogues(),
         model=CONFIG["engine"]["modelled"],
         config={},

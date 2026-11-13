@@ -179,7 +179,7 @@ def _equity_row(monkeypatch, bars: list[Bar], idea) -> dict:
     monkeypatch.setattr(engine, "INTERVAL_MINUTES", {"15minute": 15})
     monkeypatch.setattr(engine, "resample", lambda b, m: b)
     monkeypatch.setattr(engine, "simulate_equity", lambda *a, **kw: [idea])
-    ctx = SimpleNamespace(cache=FakeCache(), config={}, params=engine.load_params(), families={"BREAKOUT"},
+    ctx = SimpleNamespace(history_from=date(2018, 1, 1), cache=FakeCache(), config={}, params=engine.load_params(), families={"BREAKOUT"},
                           costs=COSTS, labelling=LABELLING,
                           equity={"source_interval": "15minute", "bar_minutes": 15, "universe": "fo",
                                   "notional_rupees": 100000, "min_daily_sessions": 60})
