@@ -6,7 +6,14 @@ export const CALLBACK_TEXT = {
   retry: 'Open Kite login again',
   noToken: 'This page completes a Kite login. Open it only through Kite, from Settings on the desk PC.',
   cancelled: 'The Kite login was cancelled or returned an error.',
+  statusUnavailable: 'Kite status unavailable: the connection check did not answer, so whether Kite is connected is not known.',
 };
+
+/** T-3539: the failure message; an unreadable status says so and is never shown as "not connected". */
+export function failedMessage(error, status) {
+  const base = error || 'Kite did not accept the login.';
+  return status?.unavailable ? `${base} ${CALLBACK_TEXT.statusUnavailable}` : base;
+}
 
 const box = { minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--bg, #0e1116)', padding: 16 };
 const card = { maxWidth: 520, width: '100%', borderRadius: 12, border: '1px solid var(--line, #2b3340)', background: 'var(--s1, #151a21)', padding: 24, color: 'var(--tx, #cdd5df)', overflowWrap: 'anywhere' };
