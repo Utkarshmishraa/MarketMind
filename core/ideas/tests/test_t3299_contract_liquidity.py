@@ -68,7 +68,7 @@ def _cfg(**extra) -> dict:
 
 def _quote(bid=99.5, ask=100.0, oi=60000, age_s=1.0, **leg) -> tuple:
     return ({"source": "KITE_WS_LIVE", "timestamp": (NOW - timedelta(seconds=age_s)).isoformat(),
-             "leg": {"bidprice": bid, "askPrice": ask, "openInterest": oi, **leg}}, None)
+             "leg": {"bidprice": bid, "askPrice": ask, "openInterest": oi, "bidQty": 100000, "askQty": 100000, **leg}}, None)
 
 
 PAYLOAD = {"tradingsymbol": "NIFTY26NOV24050CE", "lot_size": 75}
@@ -81,7 +81,7 @@ def test_every_evaluated_contract_stores_its_spread_in_rupees_and_percent_and_th
     # mid = (ask + bid) / 2; spread_rs = ask - bid; half_spread_pct = (ask - bid) / 2 / mid x 100
     assert (f["mid"], f["spread_rs"], f["half_spread_rs"]) == (99.75, 0.5, 0.25)
     assert f["spread_pct"] == round(0.5 / 99.75 * 100, 2) and f["half_spread_pct"] == round(0.25 / 99.75 * 100, 2)
-    assert (f["oi_lots"], f["volume"], f["bid_qty"], f["ask_qty"], f["lot_size"]) == (800.0, 5000.0, None, None, 75.0)
+    assert (f["oi_lots"], f["volume"], f["bid_qty"], f["ask_qty"], f["lot_size"]) == (800.0, 5000.0, 100000, 100000, 75.0)
     assert f["quote_age_s"] == 1.0 and f["quote_at"] == (NOW - timedelta(seconds=1)).isoformat()
 
 
@@ -94,9 +94,12 @@ def test_oi_alone_is_not_enough_for_a_scenario_spread_volume_and_depth_judged_wh
     assert wide.failed == check.SPREAD and "₹3" in wide.words
     shallow = check.judge(_quote(totalTradedVolume=5000, bidQty=10, askQty=900), PAYLOAD, NOW, CLOSE, extra)
     assert shallow.failed == check.DEPTH
-    unsupplied = check.judge(_quote(totalTradedVolume=5000), PAYLOAD, NOW, CLOSE, extra)
-    assert unsupplied.passed and unsupplied.facts["extra_limits"] == {"spread_rs": 2, "volume": 1000,
-                                                                      "depth": check.NOT_SUPPLIED}
+    deep = check.judge(_quote(totalTradedVolume=5000), PAYLOAD, NOW, CLOSE, extra)
+    assert deep.passed and deep.facts["extra_limits"] == {"spread_rs": 2, "volume": 1000, "depth": 50}
+    # T-3514: a quote with no best-level quantity never reaches the scenario's depth limit: the lane's own depth check
+    # makes it a failed price read (retried), never "not supplied" and a pass
+    unsupplied = check.judge(_quote(totalTradedVolume=5000, bidQty=None, askQty=None), PAYLOAD, NOW, CLOSE, extra)
+    assert unsupplied.failed == check.PRICE and not unsupplied.final
     # the baseline (no extra limits) judges the four tests only, exactly as before
     assert check.judge(_quote(totalTradedVolume=0), PAYLOAD, NOW, CLOSE, _cfg()).passed
 

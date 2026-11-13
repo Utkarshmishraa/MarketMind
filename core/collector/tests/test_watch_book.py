@@ -30,7 +30,7 @@ DAY = {"day_open": 101.0, "day_high": 101.0, "day_low": 101.0}
 
 def test_book_reads_the_top_of_depth_volume_and_oi():
     assert col._book(full(1, 101.0, 100.5, 101.5, volume=1_300_000, oi=650_000)) == \
-        {"bid": 100.5, "ask": 101.5, "volume": 1_300_000, "oi": 650_000, **DAY}
+        {"bid": 100.5, "ask": 101.5, "bid_qty": 650, "ask_qty": 325, "volume": 1_300_000, "oi": 650_000, **DAY}   # T-3514: with the best quantities
 
 
 def test_book_leaves_out_what_the_packet_does_not_carry():
@@ -41,7 +41,7 @@ def test_book_leaves_out_what_the_packet_does_not_carry():
     assert col._book(bad) == DAY
     no_qty = full(1, 101.0, 100.5, 101.5)
     no_qty["depth"]["buy"][0]["quantity"] = 0                               # a price with no quantity is not a bid
-    assert col._book(no_qty) == {"ask": 101.5, **DAY}
+    assert col._book(no_qty) == {"ask": 101.5, "ask_qty": 325, **DAY}
 
 
 def test_watch_view_carries_the_book(tmp_path):
@@ -57,5 +57,6 @@ def test_watch_view_carries_the_book(tmp_path):
         await asyncio.wait_for(c.wait_watch(seq, timeout=2), 2)
         tick = c.watch_view([11415554])["ticks"]["11415554"]
         assert (tick["ltp"], tick["bid"], tick["ask"], tick["volume"], tick["oi"]) == (167.15, 167.0, 167.3, 845_000, 1_234_500)
+        assert (tick["bid_qty"], tick["ask_qty"]) == (650, 325)   # T-3514: the lane's depth check reads them
 
     asyncio.run(run_with(c, lambda _t: None, drive))

@@ -43,8 +43,8 @@ def test_a_pinned_tokens_packet_is_kept_without_a_reader_lease(tmp_path):
 def test_the_view_carries_the_quiet_window_and_the_day_range():
     tick = {"ohlc": {"open": 101.0, "high": 104.0, "low": 99.5, "close": 100.0}, "volume_traded": 5,
             "depth": {"buy": [{"price": 102.0, "quantity": 10}], "sell": [{"price": 102.5, "quantity": 5}]}}
-    assert _book(tick) == {"bid": 102.0, "ask": 102.5, "volume": 5, "prev_close": 100.0, "day_open": 101.0,
-                           "day_high": 104.0, "day_low": 99.5}
+    assert _book(tick) == {"bid": 102.0, "ask": 102.5, "bid_qty": 10, "ask_qty": 5, "volume": 5, "prev_close": 100.0,
+                           "day_open": 101.0, "day_high": 104.0, "day_low": 99.5}
     assert _book({"ohlc": {"open": 0, "close": None}}) == {}                    # never a guessed value
 
 

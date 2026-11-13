@@ -547,6 +547,10 @@ def test_to_quote_needs_a_complete_fresh_book():
         assert ws_quotes.to_quote("RELIANCE26OCT1400CE", STOCK, tick, max_age=10) is None, key
     assert ws_quotes.to_quote("RELIANCE26OCT1400CE", STOCK, ws_tick(fresh, age=10.5), max_age=10) is None
     assert ws_quotes.to_quote("RELIANCE26OCT1400CE", STOCK, None, max_age=10) is None
+    # T-3514: the tick's best-level quantities reach the leg (the options lane's depth check); never invented
+    deep = ws_quotes.to_quote("RELIANCE26OCT1400CE", STOCK, {**ws_tick(fresh), "bid_qty": 1500, "ask_qty": 0},
+                              max_age=10)
+    assert deep["leg"]["bidQty"] == 1500 and "askQty" not in deep["leg"]
 
 
 def test_websocket_book_answers_and_only_the_rest_goes_to_insight(monkeypatch):
