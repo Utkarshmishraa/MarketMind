@@ -123,6 +123,7 @@ The table is generated from `docs/architecture/owners.yaml` (the one ownership f
 | Alerts, acks, in-app notifications | ideas (T-911 alert service) | orchestrator SQLite | Desk, web | - |
 | Personal trades (actual fills, P&L) | trades (`trades/fills_basis.py`) | tracker SQLite | Desk (read-only evidence), web | GAP: link stored 3 ways (T-1044, blocked); notes in server `trade_journal.py` |
 | Desk-to-trade association | target: trades, INFERRED/CONFIRMED | tracker SQLite | Desk | written by ideas (idea_position_links) and trades (personal_idea_link_events, idea_match): T-1044 (blocked) |
+| Strategies (one parent, its legs, its events; the owner confirms groupings) | trades (`trades/strategies.py`) | tracker SQLite (strategy_instances, strategy_legs, strategy_events) | web (owner-only), ideas (later phases) | - |
 | Strategy configs, research, certification | jobs (`backtest`, `strategy_lab`) + `core/config` | trial and certification ledgers | ideas (backtest gate) | no single registry; CERTIFIED cell needs owner approval: T-1152 |
 | Settings and risk policy | `core/config/*.yaml` + `settings_registry.yaml` | git | all | client parses YAML itself (T-1161); code constants outside the registry: T-1192 |
 | Market calendar and session schedule | `core/shared/session.py` + `config/session_schedule.yaml` | git | all | read in 15+ client files (T-904) |
@@ -434,6 +435,30 @@ Folded from the retired contract docs (T-2529, 31 Oct 2026; old text in git hist
   returns only today's orders; older history comes from the daily `trade_journal` capture and a Console tradebook CSV
   import. Costs (`config/costs.yaml`) cover bought options only; other kinds report gross. Tracker settings are
   environment variables read in `trades/personal_trades.py` (defaults there).
+- **Strategies: one parent, its legs** (T-3525, owner 14 Nov 2026, multi-leg platform Phase 0). Any trade is a
+  strategy of one leg or several, with one combined P&L. Owner: trades (`trades/strategies.py`, store = the Tracker
+  database, migration 14; `owners.yaml` `strategies`); the vocabulary and the one combination rule are
+  `shared.contracts.strategy_legs` (pure), so ideas and trades say a leg the same way.
+  `strategy_instances` (strategy_id, source IDEA / PERSONAL / PAPER + source_ref, thesis, underlying, direction
+  BULLISH / BEARISH / NEUTRAL, horizon, family, status = last event, account_id, origin, suggestion_id);
+  `strategy_legs` (leg_key `<ref kind>:<id>` UNIQUE, so a leg is in one strategy only; ref_kind PERSONAL_LEG /
+  IDEA / PAPER + leg_ref: a reference to the personal_positions row, idea or paper row, never a copy of its fills;
+  transaction_side BUY / SELL, position_effect OPEN / CLOSE, instrument_type EQUITY / FUTURE / OPTION, option_right
+  CE / PE (required with the strike for an option, CHECK), role SINGLE / BASE / PROTECTION / LONG_WING / SHORT_WING /
+  UNDERLYING / OTHER, quantity_ratio, lot_size, expiry, strike, exchange, tradingsymbol, instrument_token);
+  `strategy_events` (PROPOSED, QUALIFIED, PAPER, ENTERED, ADJUSTED, CLOSED, EXPIRED, SETTLED). Rules: a side contrary
+  to the quantity's sign is refused (a short put is SELL + PE, never a long put); the strategy P&L is its legs'
+  realised + open P&L added once each (`combine`; a leg listed twice is refused), and one unknown leg figure makes
+  it unknown with the leg named; it is a view of the legs, never added to a day total beside them. A single leg is
+  its one-leg strategy derived on read (IMPLICIT; personal legs in the strategies read, ideas in the idea case read's
+  `strategy` subject): nothing is stored or migrated for it. Groupings the system finds are SUGGESTED, never stored:
+  each protective hedge (`trades.hedges` groups carry `strategy`, family PROTECTIVE_HEDGE; their monitoring is
+  unchanged) and open legs of one account and underlying opened within `SUGGEST_WINDOW_MINUTES`; the owner confirms
+  one with `POST /api/trades/personal/strategies` (the web write proxy + service token; one account, one
+  underlying), read at `GET /api/trades/personal/strategies[/{id}]` (owner-only, under `/api/trades/personal`).
+  Later phases, named and served as unknown until built (`LATER_PHASES`): per-leg marks, Greeks and margin
+  snapshots (the strategy maths engine, Kite basket margin), research runs; idea-proposed and paper strategies
+  write through the same route with their source. No order code: nothing here places, modifies or cancels an order.
 - **Spreads, fills and one net** (T-3132, 6 Nov): an unquoted side reads the measured table `config/friction_table.json`
   (`option_charges.friction_for`; built by `backtest.tools.friction_table` from recorded Kite quotes: not independent, one
   rising market). A quoted side pays no spread on top of its fill. An entry fills at the first quote at or after its trigger,
@@ -517,7 +542,7 @@ inventory test):
 | Web Next.js API | 0 pages | 12 across 9 route modules | same-origin controllers |
 | Server FastAPI | — | 117 declarations | Server |
 | Orchestrator FastAPI | — | 176 declarations | Orchestrator |
-| Trade Tracker FastAPI | — | 33 declarations | Tracker |
+| Trade Tracker FastAPI | — | 36 declarations | Tracker |
 | Insight Data FastAPI | — | 47 declarations | Insight Data |
 
 Waves: 1, the Settings credential save: Complete as part of the broker feature extraction.
