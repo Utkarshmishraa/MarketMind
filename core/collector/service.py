@@ -1707,7 +1707,7 @@ def create_app(engine: "Engine | None", config_error: str | None = None):
         own single-writer file). Never a claim of complete capture."""
         import shared.session
         from fastapi.responses import JSONResponse
-        from .capture_pool import read_coverage
+        from shared.contracts.capture_coverage import read_coverage
         raw =getattr(engine, "raw_capture", None) if engine is not None else None
         if raw is None:
             return JSONResponse(status_code=503, content={"error": "CAPTURE_UNAVAILABLE"})

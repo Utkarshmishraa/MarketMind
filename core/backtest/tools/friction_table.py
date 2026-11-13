@@ -42,6 +42,7 @@ from backtest.core import file_name
 from option_charges import INDEX_CLASSES, load_costs, moneyness_band, option_class
 from jobs.store_move import _read_only
 from quote_tape import IST, LIVE_SOURCES, TAPE_FILES
+from shared.contracts.capture_coverage import read_coverage, used_coverage_line
 from shared.contracts.kite_names import INDEX_SPOT_NAMES
 
 SCHEMA = "friction_table/1"
@@ -307,8 +308,6 @@ def execution_excess(orders: dict, quotes: dict) -> dict:
 def quote_coverage(capture_root: Path, used: dict) -> str:
     """T-3515: one line on how much of the tape's contracts the collector's capture held on those sessions (its stored
     coverage records, capture/coverage-<day>.json, read-only); a session without a record is named as unknown."""
-    from collector.capture_pool import read_coverage
-    from collector.instruments import used_coverage_line
     return used_coverage_line({day: read_coverage(capture_root, day) for day in used}, used)
 
 

@@ -435,37 +435,6 @@ def coverage(universe: Sequence[Instrument], subscribed: Set[int], received: Set
     return out
 
 
-def used_coverage_line(records: Mapping[str, Optional[dict]], used: Mapping[str, Iterable[str]]) -> str:
-    """T-3515: the one line a research report that used option quotes states about those contracts' capture.
-    ``records``: session day -> its stored coverage record (``coverage(..., full=True)``) or None; ``used``: session
-    day -> the contracts used (canonical ``EXCHANGE:SYMBOL`` ids or bare tradingsymbols). Counts only, never complete."""
-    contracts = subscribed = seen = 0
-    unknown: List[str] = []
-    for day in sorted(used):
-        names = {str(x).strip().upper().split(":")[-1] for x in used[day] if str(x).strip()}
-        if not names:
-            continue
-        contracts += len(names)
-        record = records.get(day)
-        lists = (record or {}).get("contracts") if isinstance(record, dict) else None
-        if not isinstance(lists, dict):
-            unknown.append(day)
-            continue
-        sub = {str(x).split(":")[-1] for x in lists.get("subscribed") or ()}
-        got = {str(x).split(":")[-1] for x in lists.get("seen") or ()}
-        subscribed += len(names & sub)
-        seen += len(names & got)
-    sessions = sum(1 for d in used if used[d])
-    if not contracts:
-        return "Quote coverage: no option contracts were used."
-    known = contracts - sum(len({str(x).strip().upper().split(":")[-1] for x in used[d]}) for d in unknown)
-    line = (f"Quote coverage: {contracts:,} contract-sessions used over {sessions} sessions; of the {known:,} with a "
-            f"capture coverage record, {subscribed:,} were subscribed by the capture and {seen:,} were seen")
-    if unknown:
-        line += f"; {len(unknown)} sessions have no coverage record ({', '.join(unknown[:3])}{'...' if len(unknown) > 3 else ''}): unknown there"
-    return line + ". A count, never a claim of complete capture."
-
-
 def resolve_ids(universe: Sequence[Instrument], ids: Iterable[str]) -> List[int]:
     """Canonical ``EXCHANGE:SYMBOL`` ids -> the day's tokens, in the given order (an id not in the day's universe is
     left out: an expired or unknown contract is never guessed)."""

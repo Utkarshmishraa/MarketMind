@@ -31,6 +31,8 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Sequence, Set
 
+from shared.contracts.capture_coverage import coverage_path
+
 from .bars import IST
 from .instruments import KITE_INSTRUMENTS_PER_CONNECTION, UNJUDGED, Instrument, coverage
 from .raw_capture import CaptureHealth, RawSpool
@@ -45,20 +47,6 @@ HOUSEKEEP_EVERY_S = 60.0                # T-3302: the keep ledger is written and
 KEY_WORDS ={"engine": "the engine's key", "other": "the second key"}
 OTHER_KEY_IDLE = "the second Kite key is not logged in: its contracts are not captured"
 ACTIVE_MAIN_STATES = ("connected", "connecting", "disconnected", "stale", "noreconnect", "error")
-
-
-def coverage_path(root: Path, day: str) -> Path:
-    """The one stored coverage record of a session day (written only by RawCapture._store_coverage)."""
-    return Path(root) / "capture" / f"coverage-{day}.json"
-
-
-def read_coverage(root: Path, day: str) -> Optional[dict]:
-    """A stored coverage record (read-only), None when that day has none or it is unreadable."""
-    try:
-        body = json.loads(coverage_path(root, day).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    return body if isinstance(body, dict) else None
 
 
 def evaluating_path(root: Path) -> Path:

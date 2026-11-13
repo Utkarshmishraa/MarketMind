@@ -18,8 +18,9 @@ import httpx
 import pytest
 
 from collector import instruments as ins
-from collector.capture_pool import RawCapture, read_coverage, read_evaluating, write_evaluating
+from collector.capture_pool import RawCapture, read_evaluating, write_evaluating
 from collector.raw_capture import CaptureHealth
+from shared.contracts.capture_coverage import read_coverage, used_coverage_line
 from shared.observability.service_token import service_headers
 
 try:
@@ -237,11 +238,11 @@ def test_the_stored_record_is_written_by_the_collector_and_read_back(tmp_path, m
 def test_research_reports_state_the_coverage_of_the_contracts_they_used():
     records = {"2026-11-16": {"contracts": {"subscribed": ["NFO:A", "NFO:B"], "seen": ["NFO:A"]}},
                "2026-11-13": None}
-    line = ins.used_coverage_line(records, {"2026-11-16": {"A", "B", "C"}, "2026-11-13": {"A"}})
+    line = used_coverage_line(records,{"2026-11-16": {"A", "B", "C"}, "2026-11-13": {"A"}})
     assert line.startswith("Quote coverage: 4 contract-sessions used over 2 sessions; of the 3 with a capture "
                            "coverage record, 2 were subscribed by the capture and 1 were seen")
     assert "1 sessions have no coverage record (2026-11-13)" in line and "never a claim of complete" in line
-    assert ins.used_coverage_line({}, {}) == "Quote coverage: no option contracts were used."
+    assert used_coverage_line({}, {}) == "Quote coverage: no option contracts were used."
 
 
 # --- the engine: positions' legs and the evaluating hook in the morning plan; the read-only endpoint ---------------------
