@@ -56,12 +56,15 @@ export function familyRows(families, runFinished = null) {
     const grade = r.grade || {};
     return {key: r.key, family: r.family, side: r.side, name: `${familyName(r.family)} · ${r.side}`, kind: r.kind,
       grade: grade.grade || null, badge: gradeBadge(grade.grade), why: grade.basis || '', missing: grade.missing || [],
+      // T-3547: the layer whose holdout earned the grade, and whether the row's figures include modelled (estimate) trades
+      earned: grade.layer ? {layer: grade.layer, text: `certified on the ${grade.layer_words || 'recorded'} holdout`} : null,
+      estimate: (num(r.modelled_trades) ?? 0) > 0 || r.upper_bound?.state === 'UPPER_BOUND',
       trades: count(r.trades), win: num(r.t1_rate) === null ? '—' : percentOf(r.t1_rate), net,
       result: net === null ? '—' : sentenceMoney(net, {sign: true}), tone: net === null ? 'none' : net > 0 ? 'gain' : net < 0 ? 'loss' : 'none',
       lastRun: (runFinished && istDate(runFinished)) || '—', raw: r};
   }).sort((a, b) => (GRADE_RANK[a.grade] ?? 3) - (GRADE_RANK[b.grade] ?? 3) || (b.net ?? -Infinity) - (a.net ?? -Infinity) || a.name.localeCompare(b.name));
   const untested = (families.untested || []).map(f => ({key: `${f.family}-untested`, family: f.family, side: null, name: familyName(f.family),
-    kind: 'UNTESTED', grade: null, badge: gradeBadge(null), why: f.test_status?.why || '', missing: [], trades: '—', win: '—', net: null,
+    kind: 'UNTESTED', grade: null, badge: gradeBadge(null), why: f.test_status?.why || '', missing: [], earned: null, estimate: false, trades: '—', win: '—', net: null,
     result: '—', tone: 'none', lastRun: '—', raw: {register: f}}));
   return [...rows, ...untested];
 }

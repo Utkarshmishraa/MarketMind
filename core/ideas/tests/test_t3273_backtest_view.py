@@ -59,6 +59,24 @@ def test_a_family_with_a_library_row_takes_its_tier_graded_over_the_control():
     assert parts.library_tier("CUP_HANDLE", RESEARCH) is None                     # a failed rule grades nothing
 
 
+def test_t3547_a_certified_grade_names_the_layer_whose_holdout_earned_it():
+    """Old code: one PROVEN grade "passed every test including the holdout" beside trade-weighted figures that mixed the
+    REAL_OPTION and MODELLED layers, with no word of which layer was certified."""
+    from ideas import backtest_summary
+    cell = {"scope": "UNIVERSE", "family": "STAGED_BREAKOUT", "side": "CE", "regime_key": "TREND_UP|x", "expectancy": 40.0, "t1_rate": 0.4}
+    cells = [{**cell, "layer": "REAL_OPTION", "n": 60}, {**cell, "layer": "MODELLED", "n": 900, "expectancy": 120.0}]
+    certs = [{"family": "STAGED_BREAKOUT", "side": "CE", "layer": "REAL_OPTION", "verdict": "CERTIFIED", "evaluated_at": "2026-11-08T10:00:00Z"}]
+    [row] = backtest_summary.summarize(cells, certs, horizon=lambda f, s: {"state": "OK"}, bench={})
+    assert row["certified_layer"] == "REAL_OPTION" and row["layers"] == ["MODELLED", "REAL_OPTION"] and row["modelled_trades"] == 900
+    got = parts.family_grade(row, True)
+    assert got["grade"] == rr.PROVEN and got["layer"] == "REAL_OPTION" and got["layer_words"] == "real option prices"
+    assert "certified on the real option prices holdout" in got["basis"]
+    unknown = parts.family_grade({**FAMILY, "certification": "CERTIFIED"}, True)
+    assert unknown["layer"] is None and "its price basis was not recorded" in unknown["basis"]
+    [plain] = backtest_summary.summarize(cells, [], horizon=lambda f, s: {"state": "OK"}, bench={})
+    assert plain["certified_layer"] is None
+
+
 # ---------------------------------------------------------------------------------------------- T-3364: one SMALL EDGE
 
 def test_t3364_an_own_nightly_figure_never_reaches_small_edge_by_a_second_rule():

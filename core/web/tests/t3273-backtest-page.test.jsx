@@ -133,6 +133,35 @@ describe('a family\'s detail: rules, equity curve, live against backtest', () =>
   });
 });
 
+describe('T-3547: the grade names the layer that earned it; modelled figures are estimates', () => {
+  const certified = row('NIFTY_EMA44', 'CE', 140, 'PROVEN', {certification: 'CERTIFIED', certified_layer: 'REAL_OPTION', layers: ['MODELLED', 'REAL_OPTION'],
+    modelled_trades: 3000, upper_bound: {state: 'UPPER_BOUND', text: 'Modelled option prices: an upper bound'},
+    grade: {grade: 'PROVEN', basis: 'no plain-buying control for this idea type: graded on its own result after costs; certified on the real option prices holdout: passed every test including it',
+      missing: [], source: 'own', layer: 'REAL_OPTION', layer_words: 'real option prices'}});
+  const fams = {...FAMILIES.families, rows: [certified]};
+
+  it('the detail names REAL_OPTION as the basis beside the grade and labels the mixed figures as estimates', async () => {
+    const [r] = familyRows(fams);
+    expect(r.earned).toEqual({layer: 'REAL_OPTION', text: 'certified on the real option prices holdout'});
+    const {default: FamilyDetail} = await import('../components/backtesting/FamilyDetail.jsx');
+    const html = renderToStaticMarkup(<FamilyDetail row={r} view={FAMILIES} />);
+    expect(html).toContain('data-layer="REAL_OPTION"');
+    const visible = text(html);
+    expect(visible).toContain('Proven · certified on the real option prices holdout');
+    expect(visible).toContain('+₹140 (estimate)');
+    expect(visible).toContain('Estimates: 3,000 of 3,308 trades are on modelled option prices. Modelled option prices: an upper bound');
+    expect(visible).not.toMatch(CODES);
+  });
+
+  it('the table says the layer beside the grade and "estimate, an upper bound" beside a modelled result', async () => {
+    const {FamiliesTable} = await import('../components/backtesting/FamiliesTab.jsx');
+    const {DrawerProvider} = await import('../components/ui/Drawer.tsx');
+    const html = renderToStaticMarkup(<DrawerProvider><FamiliesTable rows={familyRows(fams)} view={FAMILIES} /></DrawerProvider>);
+    expect(html).toMatch(/data-testid="family-grade-layer" data-layer="REAL_OPTION">certified on the real option prices holdout/);
+    expect(text(html)).toContain('estimate, an upper bound');
+  });
+});
+
 describe('tonight\'s run and the parts that could not be read', () => {
   it('one status word and one line; an unreadable part says why', () => {
     expect(runLine(RUN, NOW)).toMatchObject({word: 'Done', tone: 'ok'});

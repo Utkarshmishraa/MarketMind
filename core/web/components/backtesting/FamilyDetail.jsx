@@ -9,6 +9,7 @@ import {useOnThisPc} from '@/lib/app-access';
 import {curveOf, gapRows, registerRowOf} from './view-model';
 import {exampleRows} from './model';
 import {boundText, horizonText} from './evidence-model';
+import {fixed} from '@/lib/ui-core/money.js';
 import {FamilyRules} from './FamilyRules';
 import FamilyTrend from './family-trend';   // owner 9 Nov 2026: restored
 import {VIEW_KEY} from './use-backtest-view';
@@ -46,13 +47,19 @@ export default function FamilyDetail({row, view}) {
   const hold = horizonText(row.raw?.horizon);
   const bound = boundText(row.raw);
   const examples = exampleRows(row.raw?.examples);
+  // T-3547: figures that count modelled trades are estimates, said beside them with the upper-bound warning
+  const est = v => (row.estimate && v !== '—' ? `${v} (estimate)` : v);
   return <div data-testid="backtest-family-detail" data-family={row.key}>
     <Facts label={`${row.name}: key numbers`} rows={[
-      {key: 'grade', label: 'Grade', value: row.badge.word}, {key: 'trades', label: 'Trades', value: row.trades},
-      {key: 'win', label: 'Hit target 1', value: row.win}, {key: 'result', label: 'A trade after costs', value: row.result},
+      {key: 'grade', label: 'Grade', value: row.earned ? `${row.badge.word} · ${row.earned.text}` : row.badge.word},
+      {key: 'trades', label: 'Trades', value: row.trades},
+      {key: 'win', label: 'Hit target 1', value: est(row.win)}, {key: 'result', label: 'A trade after costs', value: est(row.result)},
       ...(hold ? [{key: 'hold', label: 'Held', value: hold.short}] : []), {key: 'run', label: 'Last run', value: row.lastRun}]} />
+    {row.earned ? <p className={own.line} data-testid="family-grade-basis" data-layer={row.earned.layer}>
+      The grade is {row.earned.text}{row.estimate ? '; the trades, hit rate and result above also count modelled trades' : ''}</p> : null}
+    {bound ? <p className={own.line} data-testid="family-upper-bound">
+      {row.raw?.modelled_trades ? `Estimates: ${fixed(row.raw.modelled_trades, 0)} of ${row.trades} trades are on modelled option prices. ` : 'Estimates: '}{bound}</p> : null}
     <p className={own.line} data-testid="family-grade-why">{[row.why, row.missing.length ? `Missing: ${row.missing.join(', ')}` : ''].filter(Boolean).join('. ')}</p>
-    {bound ? <p className={own.line} data-testid="family-upper-bound">{bound}</p> : null}
     {row.raw?.kind === 'RECENT_ONLY' ? <p className={own.line}>Recent sessions only: not a long-run figure</p> : null}
 
     <h3 className={own.sub}>Equity curve</h3>
