@@ -1,4 +1,4 @@
-﻿"""The one start-up warm for every web service (T-2198 in ideas; shared since T-3020).
+"""The one start-up warm for every web service (T-2198 in ideas; shared since T-3020).
 
 After a restart a service's first page reads built their answers cold on the request path: imports inside the
 handlers, config loads, the instrument catalogue, the list caches (live 5 Nov 2026 after 12-14 restarts, the 5 minutes
@@ -183,4 +183,3 @@ class StartupWarm:
         for task in [self.task, *self.reading]:
             if task is not None and not task.done():
                 task.cancel()
-
