@@ -33,6 +33,7 @@ import EveningNotes from './EveningNotes';
 import {TradeAlerts} from './history/DayAndAlerts';
 import {EVENING_NOTES_ANCHOR} from './evening-notes';
 import styles from './Trades.module.css';
+import StrategiesView from './strategies/StrategiesView';   // T-3527: Trades > Strategies
 
 /** The rows the page can select, open first (the first open row is selected until you pick one). */
 export function selectable(view) {
@@ -167,7 +168,9 @@ function useReviewSeen(session) {
 
 export default function TradesPage() {
   const access = useOwnerTradesAccess();
-  if (access === 'owner') return <OwnerTrades />;
+  const params = useSearchParams();
+  // T-3527 (owner 14 Nov 2026): ?tab=strategies is the Strategies view (its own read; the Trades view is not read there)
+  if (access === 'owner') return params?.get('tab') === 'strategies' ? <StrategiesView /> : <OwnerTrades />;
   return <main className={styles.scope} data-testid="personal-trades-private">
     {access === 'pending' ? <Loading label="Loading Trades" /> : <p className="ui-state" data-testid="owner-trades-private">{PRIVATE_LINE}</p>}
   </main>;
