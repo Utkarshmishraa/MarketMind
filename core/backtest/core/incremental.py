@@ -454,6 +454,19 @@ def _real_option(underlying: str) -> dict:
             "layer": REAL_OPTION}
 
 
+def _release_unit_memos() -> None:
+    """T-3480: drop what one unit memoised for its own symbol, so a worker does not grow with every symbol it computes:
+    the daily (low, high) bands of the unit's symbol (Cache._bands) and NIFTY 50's whole intraday series that the
+    BANKNIFTY trial reads (engine._nifty_session; ~1 M minute bars). Both are rebuilt when a later unit needs them."""
+    ctx = _W.get("ctx")
+    if ctx is None:
+        return
+    ctx.__dict__.pop("trial_nifty_memo", None)
+    bands = getattr(ctx.cache, "_bands", None)
+    if bands is not None:
+        bands.clear()
+
+
 def run_unit(task: tuple) -> dict:
     """One unit: ("FO", underlying, intervals, layers) or ("EQ", symbol). Outputs in the serial order."""
     from backtest.core import MODELLED, REAL_OPTION
@@ -467,6 +480,7 @@ def run_unit(task: tuple) -> dict:
             parts.append(_real_option(underlying))
     else:
         parts.append(_equity(task[1]))
+    _release_unit_memos()
     return {"task": task, "trades": [t for p in parts for t in p["trades"]],
             "rejected": [r for p in parts for r in p["rejected"]], "gaps": [g for p in parts for g in p["gaps"]],
             "parts": [{k: p.get(k) for k in ("mode", "reason", "sessions", "computed_sessions")} for p in parts],
