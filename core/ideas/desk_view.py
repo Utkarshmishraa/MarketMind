@@ -30,6 +30,7 @@ import re
 from datetime import datetime
 from typing import Any
 
+from ideas.alerts import lifecycle
 from ideas.ideas import desk_action
 from ideas.ideas.series import IST
 from shared.contracts.numeric import finite_number as _num
@@ -165,14 +166,21 @@ def idea_row(item: dict, lane: str, as_of: Any = None, priority: dict | None = N
     # T-3549: the lifecycle of the idea's alert: Ready only once its alert was sent after the confirmation step; a sent
     # alert that no longer holds keeps its row with the update in plain words ("Was ready at 10:02. No longer ...")
     life = item.get("lifecycle") if isinstance(item.get("lifecycle"), dict) else {}
-    if lane != "held" and life.get("state") == "CONFIRMING" and ready:
+    state = life.get("state")
+    if lane != "held" and state == "CONFIRMING" and ready:
         status, band, why = "Confirming", WATCH, plain(life.get("words"), WHY_MAX) or why
         ready = False   # not yet sent: never shown as Ready before its alert
-    elif lane != "held" and not ready and life.get("state") in ("NO_LONGER_TAKEABLE", "NOT_CONFIRMED"):
-        status, why = ("No longer takeable" if life["state"] == "NO_LONGER_TAKEABLE" else "Not alerted"), \
-            plain(life.get("words"), WHY_MAX) or why
-    elif ready and life.get("state") == "STILL_VALID":
-        status = "Ready again"
+    elif lane != "held" and ready and state in lifecycle.REOPENS + (lifecycle.DATA_UNAVAILABLE,):
+        # T-3554: takeable again on this pass, but its new (or data-back) alert waits for the confirmation step
+        status, band, why = "Confirming", WATCH, plain(f"Confirming again. {life.get('words') or ''}", WHY_MAX) or why
+        ready = False
+    elif lane != "held" and not ready and state in ("NO_LONGER_TAKEABLE", "NOT_CONFIRMED", "DATA_UNAVAILABLE"):
+        status, why = lifecycle.STATUS_WORD[state], plain(life.get("words"), WHY_MAX) or why
+    elif ready and state == "STILL_VALID":
+        status = lifecycle.STATUS_WORD[state]
+    elif ready and state == "READY" and int(life.get("episode") or 1) > 1:
+        # T-3554: a new episode, linked: "Ready again, verified at 10:30: second time today, first at 10:02"
+        status, why = lifecycle.READY_AGAIN, plain(life.get("words"), WHY_MAX) or why
     detail = pay.get("detail") if isinstance(pay.get("detail"), dict) else {}
     row = {"key": f"idea:{item.get('event_id')}", "band": band, "group": group, "label": idea_label(item),
            "status": status, "numbers": numbers, "why": why or None, "at": _time(item),

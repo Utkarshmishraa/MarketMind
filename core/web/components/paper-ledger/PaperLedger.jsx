@@ -67,13 +67,14 @@ function ScoreRows({rows, kind}) {
   </ul>;
 }
 
-function SessionRows({items = [], kind}) {
+export function SessionRows({items = [], kind}) {
   if (!items.length) return <p className={own.line}>No paper rows for this session.</p>;
   return <ul className={own.rows} data-testid="paper-session-rows">{items.map((item, index) => <li key={`${item.idea_id || item.rule_version_id || item.session}-${index}`}
     className={`${own.row} ${own.srow}`} data-result={resultTone(item.net_r)}>
     <span className={own.name}>{item.tradingsymbol || item.symbol || 'Instrument not recorded'}</span>
     <span className={own.fig} data-tone={signTone(item.net_r)}>{Number.isFinite(item.net_r) ? rFormat.rText(item.net_r) : '—'}</span>
     <span className={own.dim}>{pretty(item.outcome)} · {item.family || 'idea type not recorded'} · {provenanceLabel(item.provenance || kind, 'paper')}{item.entry_at ? ` · ${istStamp(item.entry_at) || 'time unavailable'}` : ''}</span>
+    {item.revision_note ? <span className={own.dim} data-testid="paper-row-revised">{item.revision_note}</span> : null}
   </li>)}</ul>;
 }
 

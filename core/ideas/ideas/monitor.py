@@ -1589,10 +1589,13 @@ def _stamp_lifecycle(store, lanes: dict[str, list[dict]], session: str) -> list[
             idea_id = str(desk_action._pay(item).get("idea_id") or "") if isinstance(item, dict) else ""
             if idea_id in found:
                 t = found[idea_id]
-                item["lifecycle"] = {"state": t["state"], "words": t["words"], "since": t["since"], "sent_at": t["sent_at"]}
+                item["lifecycle"] = {"state": t["state"], "words": t["words"], "since": t["since"], "sent_at": t["sent_at"],
+                                     "episode": int(t.get("episode") or 1), "first_sent_at": t.get("first_sent_at")}
                 listed.add(idea_id)
     return [
-        {"idea_id": idea_id, "label": t["label"], "state": t["state"], "status": lifecycle.STATUS_WORD[t["state"]],
+        {"idea_id": idea_id, "label": t["label"], "state": t["state"],
+         "status": (lifecycle.READY_AGAIN if t["state"] == lifecycle.READY and int(t.get("episode") or 1) > 1
+                    else lifecycle.STATUS_WORD[t["state"]]),
          "words": t["words"], "since": t["since"], "sent_at": t["sent_at"]}
         for idea_id, t in sorted(found.items(), key=lambda kv: str(kv[1].get("since") or ""), reverse=True)
         if idea_id not in listed and t["sent_at"]]

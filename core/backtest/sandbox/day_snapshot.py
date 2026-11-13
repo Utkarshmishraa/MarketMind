@@ -65,6 +65,7 @@ ORCH_TABLES = [
     ("card_verdict_log", "orch", "card_verdict_log", "session = :d"),
     ("alert_lifecycle", "orch", "alert_lifecycle", "session = :d"),
     ("alert_updates", "orch", "alert_updates", "session = :d"),
+    ("alert_sent_messages", "orch", "alert_sent_messages", "session = :d"),   # T-3554: each READY as it was sent
     ("config_snapshots", "orch", "config_snapshots", "session_date = :d"),
 ]
 LEDGER_TABLES = [

@@ -721,9 +721,18 @@ def read(conn: sqlite3.Connection, *, open_only: bool = True, day: str | None = 
     # T-3549: an idea alert carries its idea's lifecycle (state and its one plain line: "Was ready at 10:02. No longer
     # takeable since 10:08: ..."), so every reader shows the update on the alert itself
     states = lifecycle_of(conn, [(a["session"], a["idea_id"]) for a in out if a.get("idea_id")])
+    # T-3554: an earlier episode's alert keeps its own last update; the track speaks for its current episode's alert
+    earlier = [a["alert_id"] for a in out if (t := states.get((a["session"], str(a.get("idea_id") or "")))) is not None
+               and int(t.get("episode") or 1) > 1 and t.get("alert_id") != a["alert_id"]]
+    own = _last_updates(conn, earlier) if earlier else {}
     for a in out:
         if (got := states.get((a["session"], str(a.get("idea_id") or "")))) is not None:
-            a["lifecycle"] = got
+            a["lifecycle"] = own.get(a["alert_id"]) or got
+    if ids is not None or refs is not None:   # T-3554: one alert's own view carries the message as it was sent
+        sent = {m["alert_id"]: m for m in sent_messages(conn, alert_ids=[a["alert_id"] for a in out])}
+        for a in out:
+            if a["alert_id"] in sent:
+                a["sent_message"] = sent[a["alert_id"]]
     return out
 
 
@@ -1199,7 +1208,7 @@ def ready_alerts(conn: sqlite3.Connection, session: str) -> dict[str, dict]:
 
 LIFECYCLE = "LIFECYCLE"   # the producer of the updates the Desk pass writes
 _TRACK_COLUMNS = ("session", "idea_id", "state", "alert_kind", "alert_id", "held_ref", "ok_since", "passes", "sent_at",
-                  "since", "reason", "grp", "label", "words", "updated_at")
+                  "since", "reason", "grp", "label", "words", "updated_at", "episode", "prev_alert_id", "first_sent_at")
 _lcfg_cache: dict = {}
 # the plain words of the fact that ended an idea (the CLOSED update); any other kind is named in lower-case words
 ENDED_WORDS = {"STOP_HIT": "the stop was hit", "TRAILING_STOP_HIT": "the trailing stop was hit",
@@ -1258,16 +1267,77 @@ def tracks(conn: sqlite3.Connection, session: str, idea_ids: Iterable[str] | Non
 
 
 def updates(conn: sqlite3.Connection, session: str, idea_id: str) -> list[dict]:
-    """Every update of one idea's alert in one session, oldest first (append-only history)."""
+    """Every update of one idea's alerts in one session (every episode), oldest first (append-only history)."""
     if not has_lifecycle(conn):
         return []
-    return _dicts(conn.execute("SELECT alert_id, at, state, reason, grp AS 'group', words, producer FROM alert_updates"
-                               " WHERE session=? AND idea_id=? ORDER BY id", (session, idea_id)))
+    return _dicts(conn.execute("SELECT alert_id, at, state, reason, grp AS 'group', words, producer, episode"
+                               " FROM alert_updates WHERE session=? AND idea_id=? ORDER BY id", (session, idea_id)))
+
+
+def _last_updates(conn: sqlite3.Connection, alert_ids: Iterable[str]) -> dict[str, dict]:
+    """{alert_id: its newest update} (an earlier episode's alert keeps its own last state, T-3554)."""
+    ids, out = sorted({str(a) for a in alert_ids if a}), {}
+    for start in range(0, len(ids), 400):
+        chunk = ids[start:start + 400]
+        for r in _dicts(conn.execute(f"SELECT alert_id, at, state, words FROM alert_updates WHERE alert_id IN"
+                                     f" ({','.join('?' * len(chunk))}) ORDER BY id", chunk)):
+            out[str(r["alert_id"])] = {"state": r["state"], "words": r["words"], "since": r["at"]}
+    return out
+
+
+def has_sent_messages(conn: sqlite3.Connection) -> bool:
+    return conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='alert_sent_messages'").fetchone() is not None
+
+
+def sent_messages(conn: sqlite3.Connection, *, alert_ids: Iterable[str] | None = None, session: str | None = None,
+                  idea_id: str | None = None) -> list[dict]:
+    """T-3554: the full message of each READY as it was sent (its words and its evidence), oldest first. Read only."""
+    if not has_sent_messages(conn):
+        return []
+    clauses, values = [], []
+    if alert_ids is not None:
+        ids = sorted({str(a) for a in alert_ids if a})
+        if not ids:
+            return []
+        clauses.append(f"alert_id IN ({','.join('?' * len(ids))})")
+        values += ids
+    if session:
+        clauses.append("session=?")
+        values.append(session)
+    if idea_id:
+        clauses.append("idea_id=?")
+        values.append(idea_id)
+    rows = _dicts(conn.execute("SELECT alert_id, session, idea_id, episode, prev_alert_id, sent_at, kind, severity, title,"
+                               " message_json, evidence_json, producer FROM alert_sent_messages"
+                               + (f" WHERE {' AND '.join(clauses)}" if clauses else "") + " ORDER BY id", values))
+    for r in rows:
+        r["message"] = json.loads(r.pop("message_json") or "{}")
+        r["evidence"] = json.loads(r.pop("evidence_json") or "{}")
+    return rows
+
+
+def _write_sent_message(conn: sqlite3.Connection, track: dict, evidence: dict, now: datetime) -> None:
+    """T-3554: the READY alert exactly as it went out (the stored alert row's kind, severity, title and detail at the
+    moment of sending) with its evidence, once per alert (the first write wins; the table refuses UPDATE / DELETE)."""
+    row = get(conn, track["alert_id"])
+    if row is None or not has_sent_messages(conn):
+        return
+    message = {"kind": row["kind"], "title": row["title"], "symbol": row["symbol"], "tradingsymbol": row["tradingsymbol"],
+               "detail": json.loads(row.get("detail_json") or "{}"), "fired_at": row["fired_at"],
+               "expires_at": row["expires_at"], "words": track.get("words")}
+    evidence = {**evidence, "valid_until": evidence.get("valid_until") or row["expires_at"],
+                "valid_until_basis": evidence.get("valid_until_basis") or "alert expiry"}
+    conn.execute("INSERT OR IGNORE INTO alert_sent_messages (alert_id, session, idea_id, episode, prev_alert_id, sent_at,"
+                 " kind, severity, title, message_json, evidence_json, producer) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                 (track["alert_id"], track["session"], track["idea_id"], int(track.get("episode") or 1),
+                  track.get("prev_alert_id"), _iso(now), row["kind"], row["severity"], row["title"],
+                  _json(message), _json(evidence), LIFECYCLE))
 
 
 def _save_track(conn: sqlite3.Connection, track: dict, now: datetime) -> None:
     values = {**{k: track.get(k) for k in _TRACK_COLUMNS if k not in ("grp", "updated_at")},
               "grp": track.get("group"), "updated_at": _iso(now), "passes": int(track.get("passes") or 0),
+              "episode": int(track.get("episode") or 1),
               "reason": str(track.get("reason") or "")[:300], "label": str(track.get("label") or "")[:200],
               "words": str(track.get("words") or "")[:300]}
     cols = list(values)
@@ -1277,10 +1347,11 @@ def _save_track(conn: sqlite3.Connection, track: dict, now: datetime) -> None:
 
 
 def _write_update(conn: sqlite3.Connection, track: dict, move: dict, producer: str) -> None:
-    conn.execute("INSERT INTO alert_updates (session, idea_id, alert_id, at, state, reason, grp, words, producer)"
-                 " VALUES (?,?,?,?,?,?,?,?,?)",
+    conn.execute("INSERT INTO alert_updates (session, idea_id, alert_id, at, state, reason, grp, words, producer, episode)"
+                 " VALUES (?,?,?,?,?,?,?,?,?,?)",
                  (track["session"], track["idea_id"], track.get("alert_id"), move["at"], move["state"],
-                  str(move.get("reason") or "")[:300], move.get("group"), str(move["words"])[:300], producer))
+                  str(move.get("reason") or "")[:300], move.get("group"), str(move["words"])[:300], producer,
+                  int(track.get("episode") or 1)))
     if track.get("alert_id"):   # the alert's own audit trail names the update too (no state change: never deleted)
         _event(conn, track["alert_id"], parse_time(move["at"]) or _now(), f"UPDATE_{move['state']}", None, move["words"])
     _log.info("alert_lifecycle idea_id=%s state=%s alert_id=%s reason=%s", track["idea_id"], move["state"],
@@ -1350,8 +1421,8 @@ def _send(conn: sqlite3.Connection, row: dict, track: dict, now: datetime, bus) 
         fact = replace(fact, detail={**fact.detail, "verification": verification, "lifecycle": lifecycle.READY,
                                      "confirmed_at": _iso(now)})
         out = _report_row_fact(conn, fact, tiers, now, bus)
-    else:
-        out = report_in(conn, fact_of(row, now), now, bus, load_config())
+    else:   # T-3554: a later episode is its own new alert, linked to the previous one (fact_of)
+        out = report_in(conn, fact_of(row, now, track), now, bus, load_config())
     return out.get("alert_id") if out.get("decision") in (*NOTIFYING, REFRESH, DUPLICATE) else None
 
 
@@ -1399,7 +1470,7 @@ def lifecycle_in(conn: sqlite3.Connection, seen: list[tuple[dict, str | None]], 
     pairs) is one observation of the lifecycle rule; a confirmed idea sounds once (``_send``), and every later change is an update row. An idea with a
     live track and no row this pass ends as its inbox row says (``_absent``). Returns counts by transition."""
     from ideas.alerts import lifecycle
-    from ideas.ideas.desk_action import TAKE, _pay
+    from ideas.ideas.desk_action import TAKE, _pay, data_fault, sent_evidence
     now = now or _now()
     cfg = cfg or lifecycle_config()
     session = now.astimezone(IST).date().isoformat()
@@ -1419,20 +1490,27 @@ def lifecycle_in(conn: sqlite3.Connection, seen: list[tuple[dict, str | None]], 
         if lane and track is None:   # a lane alert is sent at intake or held there; the Desk never starts a second one
             continue
         contract = _pay(row).get("contract") if isinstance(_pay(row).get("contract"), dict) else {}
-        obs = lifecycle.Observation(idea_id, row.get("desk_action") == TAKE,
-                                    str(row.get("why_take") if row.get("desk_action") == TAKE else row.get("watch_reason") or ""),
-                                    "take" if row.get("desk_action") == TAKE else str(group or "watch"),
-                                    label=str(contract.get("display_name") or contract.get("tradingsymbol") or row.get("symbol") or ""))
+        take = row.get("desk_action") == TAKE
+        obs = lifecycle.Observation(idea_id, take,
+                                    str(row.get("why_take") if take else row.get("watch_reason") or ""),
+                                    "take" if take else str(group or "watch"),
+                                    label=str(contract.get("display_name") or contract.get("tradingsymbol") or row.get("symbol") or ""),
+                                    data=not take and data_fault(row, group))
         before = dict(track) if track is not None else None
         track, moves = lifecycle.step(track, obs, now, cfg, session, kind)
         for move in moves:
             if move["send"]:
                 aid = _send(conn, row, track, now, bus)
-                if aid is None:   # not sent (the fact could not be built): stay CONFIRMING, try on the next pass
+                if aid is None:   # not sent (the fact could not be built): stay as before, try on the next pass
                     track = before
                     counts["SEND_FAILED"] = counts.get("SEND_FAILED", 0) + 1
                     break
                 track["alert_id"] = aid
+                track["alert_kind"] = (get(conn, aid) or {}).get("kind") or track.get("alert_kind")
+                _write_update(conn, track, move, LIFECYCLE)
+                _write_sent_message(conn, track, sent_evidence(row, track, now, cfg), now)   # T-3554: as sent
+                counts[move["state"]] = counts.get(move["state"], 0) + 1
+                continue
             _write_update(conn, track, move, LIFECYCLE)
             counts[move["state"]] = counts.get(move["state"], 0) + 1
         if track is not None and track != before:
@@ -1488,7 +1566,8 @@ def lifecycle_of(conn: sqlite3.Connection, pairs: Iterable[tuple[str, str]]) -> 
     for session, ids in by_session.items():
         for idea_id, t in tracks(conn, session, ids).items():
             out[(session, idea_id)] = {"state": t["state"], "words": t["words"], "since": t["since"],
-                                       "sent_at": t["sent_at"]}
+                                       "sent_at": t["sent_at"], "alert_id": t["alert_id"],
+                                       "episode": int(t.get("episode") or 1), "first_sent_at": t.get("first_sent_at")}
     return out
 
 
@@ -1508,5 +1587,5 @@ def derived_view(conn: sqlite3.Connection, active: list[dict] | None, now: datet
 
 
 __all__ = ["report_in", "not_alert_in", "expire_due", "record_ack", "dismiss", "resolve_position_closed", "ack_state", "ack_rows_for", "read", "by_refs",
-           "preview", "report_derived_in", "report_monitoring_in", "report_plan_exit_overdue_in", "lifecycle_in", "close_track", "tracks", "updates", "ready_alerts", "restage", "derived_view", "resolve_keys", "is_critical_alert", "view", "get",
+           "preview", "report_derived_in", "report_monitoring_in", "report_plan_exit_overdue_in", "lifecycle_in", "close_track", "tracks", "updates", "sent_messages", "ready_alerts", "restage", "derived_view", "resolve_keys", "is_critical_alert", "view", "get",
            "DUPLICATE", "FIRE", "REFIRE", "ESCALATE", "REFRESH", "SUPPRESS", "RESOLVE", "NOOP"]

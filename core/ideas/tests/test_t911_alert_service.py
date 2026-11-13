@@ -67,10 +67,10 @@ def _alerts(store, conn=None) -> list[dict]:
 
 def test_alert_tables_are_numbered_migrations_of_the_orchestrator_list(store):
     from ideas.ideas.persistence_migrations import _MIGRATIONS
-    assert [m.version for m in _MIGRATIONS] == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]   # T-3549: 12 alert lifecycle; T-3503: 11 alert event client ref; T-1338: 4 = links AUTO_ALERT basis; T-1579: 5 = card verdicts; T-1038: 6 close kind; T-2591: 7 trade assessment record; T-2040: 8 near misses; T-3111: 9 quiet log; T-3266: 10 options lane log
+    assert [m.version for m in _MIGRATIONS] == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]   # T-3554: 13 lifecycle episodes; T-3549: 12 alert lifecycle; T-3503: 11 alert event client ref; T-1338: 4 = links AUTO_ALERT basis; T-1579: 5 = card verdicts; T-1038: 6 close kind; T-2591: 7 trade assessment record; T-2040: 8 near misses; T-3111: 9 quiet log; T-3266: 10 options lane log
     assert "T-911" in _MIGRATIONS[1].name and _MIGRATIONS[2].apply is not None
     with store.connect() as conn:
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 12
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 13
         names = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         assert {"alerts", "alert_events", "alert_refs"} <= names
         conn.execute("INSERT INTO alert_events (alert_id, at, action) VALUES ('x', 'now', 'FIRED')")
@@ -102,7 +102,7 @@ def test_backfill_reports_recent_inbox_rows_and_keeps_old_acks(tmp_path):
                       json.dumps(payload), "ALERT_ONLY"))
         conn.execute("INSERT INTO alert_acks (alert_key, action, acked_at) VALUES ('old-1', 'ACK', ?)",
                      ((now + timedelta(seconds=5)).isoformat(),))
-    assert migrate(path, _MIGRATIONS).applied == [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]   # T-3549: 12; T-3503: 11; T-1579: 5 = card verdicts; T-1038: 6 = close kind; T-2591: 7; T-2040: 8; T-3111: 9; T-3266: 10
+    assert migrate(path, _MIGRATIONS).applied == [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]   # T-3554: 13; T-3549: 12; T-3503: 11; T-1579: 5 = card verdicts; T-1038: 6 = close kind; T-2591: 7; T-2040: 8; T-3111: 9; T-3266: 10
     with sqlite3.connect(path) as conn:
         conn.row_factory = sqlite3.Row
         row = dict(conn.execute("SELECT * FROM alerts").fetchone())
@@ -481,7 +481,7 @@ def test_the_approach_fractions_are_one_value_in_yaml_and_the_desk_copy():
 # â”€â”€ the guard: no other module creates alerts â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 WRITE = re.compile(r"\b(INSERT\s+(OR\s+\w+\s+)?INTO|UPDATE|DELETE\s+FROM|REPLACE\s+INTO)\s+"
-                   r"(alerts|alert_events|alert_refs|alert_acks|alert_lifecycle|alert_updates)\b",   # T-3549: one writer too
+                   r"(alerts|alert_events|alert_refs|alert_acks|alert_lifecycle|alert_updates|alert_sent_messages)\b",   # T-3549 / T-3554: one writer too
                    re.I)
 EMIT = re.compile(r"""(\.change|\bnote)\(\s*[^)]*?["'](alert_raised|alert_acked)["']""")
 ALLOWED = {"ideas/alerts/service.py"}

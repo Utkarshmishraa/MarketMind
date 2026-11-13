@@ -336,6 +336,21 @@ SETTING_UP = the intake NEW_IDEA of T-3092.
   update (its audit gets `UPDATE_<STATE>` events); `read()` attaches `lifecycle`; the feed's verification text is that
   line (`desk_action.lifecycle_verification`); Ready is still only said from a Desk row judged TAKE now (T-3114).
   Failing is immediate (safety is never confirmed first); takeable again needs the same confirmation (no flapping sound).
+- *T-3554 follow-ups (built)*: (1) each READY's full message as sent (the alert row's title and detail at that moment)
+  and its evidence (checks passed, the judged quote with its own time, contract and legs, strategy and rule version,
+  the confirmation it held through, valid until) is stored once in `alert_sent_messages` (migration 13, append-only,
+  written only by `service._write_sent_message`; `service.sent_messages`, and `read(ids=...)` carries it);
+  (2) DATA_UNAVAILABLE: a failing pass whose check could not run on its data (`desk_action.data_fault`: no quote, an
+  unjudged quote, `no_price` / `unreadable` groups; a THIN quote is a setup failure) is its own update ("Data unavailable
+  since 10:05: ... The setup itself was not re-checked"), never NO_LONGER_TAKEABLE; data back through the confirmation
+  is STILL_VALID ("Still ready") on the same alert; (3) after NO_LONGER_TAKEABLE / CLOSED / EXPIRED / NOT_CONFIRMED a
+  later setup that holds through the confirmation opens a NEW episode: a new READY_TO_TAKE alert that sounds (its own
+  subject `idea:<id>:episode:<n>` and ref), linked (`detail.episode`: previous alert, first time), "Ready again,
+  verified at 10:30: second time today, first at 10:02"; the Desk says "Confirming" until it sounds, then "Ready again";
+  the earlier alert keeps its own last update; `alert_updates.episode` numbers them; (7) the paper-ledger rebuild
+  writes `paper_ledger_revisions` (append-only, old and new value) for every stored figure it changes (a settling OPEN
+  row is not a revision; a dropped row is) and the session read labels the row ("Revised 17 Nov: net R was +1.20 R,
+  now +0.95 R").
 - *Closing*: a closing fact first writes the CLOSED update; the entry alerts move to history only when the closing fact
   itself reached the user above INFO (a new alert of the same idea); a silent close keeps them open with the update
   until their TTL or the user's dismissal. ACTIVATED still replaces NEW_IDEA as the idea's next stage (both rang).

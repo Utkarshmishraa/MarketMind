@@ -929,21 +929,90 @@ def _fired_stamp(item: dict, now: datetime) -> dict:
     return fired_detail(item, item.get("event_at") or now, "action", flow, verified=True)
 
 
-def fact_of(item: dict, now: datetime):
-    """The one alert service fact of a TAKE row: READY_TO_TAKE, one per idea and IST session (its producer_ref is per
-    idea and session, so a repeat report is a DUPLICATE and the transition sounds once)."""
+def fact_of(item: dict, now: datetime, track: dict | None = None):
+    """The one alert service fact of a TAKE row: READY_TO_TAKE, one per idea, IST session and lifecycle episode (its
+    producer_ref is per idea and session, so a repeat report is a DUPLICATE and the transition sounds once).
+    T-3554: a later episode (``track`` episode >= 2: the setup qualified again after its alert stopped holding) is a NEW
+    alert of its own (its own subject and ref), linked to the previous one and saying so: never the old alert revived."""
+    from ideas.alerts import lifecycle
     from ideas.alerts.model import Fact
     pay = _pay(item)
     contract = pay.get("contract") if isinstance(pay.get("contract"), dict) else {}
     idea_id = str(pay.get("idea_id"))
     session = now.astimezone(IST).date().isoformat()
     name = contract.get("display_name") or contract.get("label") or contract.get("tradingsymbol") or pay.get("symbol") or item.get("symbol")
-    return Fact(kind=READY_KIND, subject=f"idea:{idea_id}", severity="action", producer=PRODUCER,
-                producer_ref=f"ready:{idea_id}:{session}", at=now, symbol=pay.get("symbol") or item.get("symbol"),
-                title=f"Ready to take: {name}", category=item.get("category"), idea_id=idea_id,
-                tradingsymbol=contract.get("tradingsymbol"),
-                detail={"why_take": item.get("why_take"), "event_id": item.get("event_id"), "label": name,
-                        "verification": {"ready": True, "text": READY_WORDS}, "fired": _fired_stamp(item, now)})
+    episode = int((track or {}).get("episode") or 1)
+    detail = {"why_take": item.get("why_take"), "event_id": item.get("event_id"), "label": name,
+              "verification": {"ready": True, "text": READY_WORDS}, "fired": _fired_stamp(item, now)}
+    subject, ref, title = f"idea:{idea_id}", f"ready:{idea_id}:{session}", f"Ready to take: {name}"
+    if episode > 1:
+        again = lifecycle.again_words(track)
+        subject, ref = f"{subject}:episode:{episode}", f"{ref}:{episode}"
+        title = f"{lifecycle.READY_AGAIN}: {name} ({again})"
+        detail["episode"] = {"number": episode, "previous_alert_id": track.get("prev_alert_id"),
+                             "first_at": track.get("first_sent_at"), "words": f"{lifecycle.READY_AGAIN}: {again}"}
+    return Fact(kind=READY_KIND, subject=subject, severity="action", producer=PRODUCER, producer_ref=ref, at=now,
+                symbol=pay.get("symbol") or item.get("symbol"), title=title, category=item.get("category"),
+                idea_id=idea_id, tradingsymbol=contract.get("tradingsymbol"), detail=detail)
+
+
+# T-3554: a failing Desk pass whose check could not run on its data (no live quote, an unjudged or stale quote, the
+# readiness rules unreadable) is DATA_UNAVAILABLE in the alert lifecycle, never NO_LONGER_TAKEABLE
+DATA_GROUPS = ("no_price", "unreadable")
+
+
+def data_fault(item: dict, group: str | None) -> bool:
+    """True when this WATCH row's reason is missing or unusable data, not the setup: its why group is a data group, or
+    its liquidity step failed for want of a quote (NO_QUOTE, a missing or unknown verdict; a cash row with no live
+    price). A THIN quote is the market's answer, so it is a setup failure."""
+    if group in DATA_GROUPS:
+        return True
+    if group != "liquidity":
+        return False
+    if kind_of(item) not in QUOTED_KINDS:
+        eq = item.get("equity_quote") if isinstance(item.get("equity_quote"), dict) else {}
+        return not _num(eq.get("ltp"))
+    q = item.get("liquidity") if isinstance(item.get("liquidity"), dict) else None
+    return not q or q.get("verdict") not in ("OK", "THIN")
+
+
+def sent_evidence(item: dict, track: dict, now: datetime, cfg: dict) -> dict:
+    """T-3554: what the user was told a READY alert rests on, stored once with the alert (alert_sent_messages): the
+    checks that passed, the judged quote and its time, the contract (and legs), the strategy and rule version, the
+    confirmation it held through and how long it is valid. Read from the stamped Desk row; nothing is computed anew."""
+    pay = _pay(item)
+    contract = pay.get("contract") if isinstance(pay.get("contract"), dict) else {}
+    detail = pay.get("detail") if isinstance(pay.get("detail"), dict) else {}
+    lane = pay.get(LANE_KEY) if isinstance(pay.get(LANE_KEY), dict) else {}
+    q = item.get("liquidity") if isinstance(item.get("liquidity"), dict) else {}
+    gate = item.get("risk_gate") if isinstance(item.get("risk_gate"), dict) else {}
+    checks = [{"name": str(c.get("name")), "status": c.get("status"), "reason": c.get("reason")}
+              for c in gate.get("checks") or [] if isinstance(c, dict) and c.get("status") == "PASS"]
+    lv = levels_of(item)
+    keys = ("tradingsymbol", "display_name", "instrument_token", "exchange", "expiry", "strike", "option_type",
+            "lot_size", "tick_size")
+    return {
+        "why_take": [p for p in str(item.get("why_take") or "").split(" · ") if p],
+        "checks_passed": checks,
+        "quote": {k: q.get(k) for k in ("verdict", "bid", "ask", "ltp", "spread_pct", "oi_lots", "volume_lots",
+                                        "as_of", "source") if q.get(k) is not None},
+        "equity_quote": ({k: v for k, v in item["equity_quote"].items() if k in ("ltp", "as_of", "source")}
+                         if isinstance(item.get("equity_quote"), dict) else None),
+        "levels": {"entry": lv["entry"], "stop": lv["stop"], "targets": detail.get("targets") or [],
+                   "t1": lv["t1"]},
+        "contract": {k: contract.get(k) for k in keys if contract.get(k) is not None},
+        "legs": pay.get("legs") if isinstance(pay.get("legs"), list) else None,
+        "strategy": {"family": pay.get("family") or item.get("family"),
+                     "rule_version": item.get("rule_version") or pay.get("rule_version"),
+                     "source": lane.get("source"), "my_strategy": detail.get("my_strategy") or None,
+                     "lines": item.get("idea_lines") or pay.get("idea_lines") or None},
+        "confirmation": {"passes": track.get("passes"), "ok_since": track.get("ok_since"), "confirmed_at": now.isoformat(),
+                         "confirm_passes": cfg.get("confirm_passes"), "confirm_seconds": cfg.get("confirm_seconds")},
+        "valid_until": lane.get("window_end") or detail.get("valid_until") or None,
+        "valid_until_basis": "entry window" if lane.get("window_end") else (
+            "idea" if detail.get("valid_until") else None),
+        "decision_support": "Decision support only: no order was or will be placed, modified or cancelled.",
+    }
 
 
 # T-2431 (owner 30 Oct 2026): why no card is Ready to take, counted by the step of the one rule above that stopped each

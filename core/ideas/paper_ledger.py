@@ -91,7 +91,23 @@ CREATE INDEX IF NOT EXISTS paper_ledger_cell ON paper_ledger(family, rule_versio
 CREATE TABLE IF NOT EXISTS paper_ledger_runs (
   session TEXT PRIMARY KEY, built_at TEXT NOT NULL, rows INTEGER NOT NULL, live_rows INTEGER NOT NULL,
   open_rows INTEGER NOT NULL, fingerprint TEXT NOT NULL, costs_version TEXT, tape_status TEXT);
+CREATE TABLE IF NOT EXISTS paper_ledger_revisions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, session TEXT NOT NULL, idea_id TEXT NOT NULL, revised_at TEXT NOT NULL,
+  field TEXT NOT NULL, old_value TEXT, new_value TEXT, costs_version TEXT);
+CREATE INDEX IF NOT EXISTS paper_ledger_revisions_row ON paper_ledger_revisions(session, idea_id, id);
+CREATE TRIGGER IF NOT EXISTS paper_ledger_revisions_no_update BEFORE UPDATE ON paper_ledger_revisions
+  BEGIN SELECT RAISE(ABORT, 'paper_ledger_revisions is append-only (T-3554)'); END;
+CREATE TRIGGER IF NOT EXISTS paper_ledger_revisions_no_delete BEFORE DELETE ON paper_ledger_revisions
+  BEGIN SELECT RAISE(ABORT, 'paper_ledger_revisions is append-only (T-3554)'); END;
 """
+# T-3554 (alert lifecycle follow-ups, owner 14 Nov 2026: a figure the user saw is never silently replaced): a rebuild
+# that changes a figure an earlier run already stored writes one append-only revision row per changed figure (its old
+# and new value); the session read labels the row "Revised: net was ..., now ...". A settlement is not a revision: an
+# OPEN row's empty exit figures filling in, or its outcome leaving OPEN, is the row finishing, not a change of a figure.
+REVISED_FIGURES = {"entry_fill": "entry fill", "exit_fill": "exit fill", "outcome": "outcome", "exit_type": "exit",
+                   "gross_r": "gross R", "net_r": "net R", "gross_rupees_1_lot": "gross per lot",
+                   "costs_rupees_1_lot": "costs per lot", "net_rupees_1_lot": "net per lot"}
+REMOVED = "row"   # a row an earlier run stored that the rebuild no longer has
 COLUMNS = ("idea_id", "session", "provenance", "basis", "family", "rule_version", "gate_verdict", "gate_code", "kind",
            "side", "symbol", "tradingsymbol", "horizon", "lot_size", "regime_label", "entry_at", "card_entry", "stop",
            "target_1", "targets_json", "risk_points", "levels_valid", "entry_fill", "entry_fill_basis",
@@ -440,11 +456,49 @@ def _fingerprint(rows: list[dict]) -> str:
     return hashlib.sha256(json.dumps(rows, sort_keys=True, default=str).encode()).hexdigest()[:16]
 
 
+def _same(old, new) -> bool:
+    if isinstance(old, (int, float)) and isinstance(new, (int, float)):
+        return abs(float(old) - float(new)) < 1e-6
+    return old == new
+
+
+def revisions(before: dict[str, dict], rows: list[dict]) -> list[tuple[str, str, object, object]]:
+    """(idea_id, field, old, new) of every figure a rebuild changes that an earlier run had already stored (T-3554).
+    An empty old figure filling in and an OPEN outcome settling are not revisions; a stored row the rebuild drops is."""
+    out = []
+    now = {r["idea_id"]: r for r in rows}
+    for idea_id, old in before.items():
+        new = now.get(idea_id)
+        if new is None:
+            out.append((idea_id, REMOVED, {k: old.get(k) for k in ("outcome", "net_r", "net_rupees_1_lot")}, None))
+            continue
+        for name in REVISED_FIGURES:
+            was, got = old.get(name), new.get(name)
+            if was is None or (name == "outcome" and was == "OPEN") or _same(was, got):
+                continue
+            out.append((idea_id, name, was, got))
+    return out
+
+
 def write_session(ledger: PaperLedger, session: str, rows: list[dict], costs_version: str | None,
                   tape_status: str | None) -> dict:
-    """Replace one session's rows in one transaction (idempotent: a rerun on the same evidence writes the same rows)."""
+    """Replace one session's rows in one transaction (idempotent: a rerun on the same evidence writes the same rows).
+    T-3554: every figure the rebuild changes that an earlier run had stored (and the user may have seen) is kept as an
+    append-only revision with its old value, so the change is labelled on the row, never silent."""
     with ledger.connect() as conn:
         conn.execute("BEGIN IMMEDIATE")
+        names = ("idea_id", *REVISED_FIGURES)
+        before = {r[0]: dict(zip(names, r)) for r in conn.execute(
+            f"SELECT {', '.join(names)} FROM paper_ledger WHERE session=?", (session,))}
+        revised_at = clk.now().isoformat()
+        changed = revisions(before, rows)
+        conn.executemany("INSERT INTO paper_ledger_revisions (session, idea_id, revised_at, field, old_value, new_value,"
+                         " costs_version) VALUES (?,?,?,?,?,?,?)",
+                         [(session, idea_id, revised_at, name, json.dumps(old, default=str), json.dumps(new, default=str),
+                           costs_version) for idea_id, name, old, new in changed])
+        if changed:
+            _log.info("paper_ledger_revised session=%s figures=%d rows=%d", session, len(changed),
+                      len({c[0] for c in changed}))
         conn.execute("DELETE FROM paper_ledger WHERE session=?", (session,))
         conn.executemany(f"INSERT OR REPLACE INTO paper_ledger ({', '.join(LEDGER_COLUMNS)}) VALUES "
                          f"({', '.join('?' * len(LEDGER_COLUMNS))})", [tuple(r.get(c) for c in LEDGER_COLUMNS) for r in rows])
@@ -454,7 +508,53 @@ def write_session(ledger: PaperLedger, session: str, rows: list[dict], costs_ver
                      " costs_version, tape_status) VALUES (?,?,?,?,?,?,?,?)",
                      (session, clk.now().isoformat(), summary["rows"], summary["live_rows"],
                       summary["open_rows"], summary["fingerprint"], costs_version, tape_status))
+    summary["revised"] = len(changed)
     return summary
+
+
+def _shown(name: str, value) -> str:
+    if value is None:
+        return "none"
+    if isinstance(value, dict):   # a removed row: what it said
+        r = value.get("net_r")
+        return f"{str(value.get('outcome') or 'a row').replace('_', ' ').lower()}" + (f", net {r:+.2f} R" if r is not None else "")
+    if isinstance(value, (int, float)):
+        if name.endswith("_r"):
+            return f"{value:+.2f} R"
+        if "rupees" in name:
+            return f"Rs {value:,.2f}"
+        return f"{value:g}"
+    return str(value).replace("_", " ").lower()
+
+
+def revision_note(revs: list[dict]) -> str:
+    """The row's one plain label of its revisions, oldest first: "Revised 15 Nov: net R was +1.20 R, now +0.95 R"."""
+    parts = []
+    for r in revs:
+        try:
+            when = datetime.fromisoformat(str(r["revised_at"])).astimezone(clk.IST).strftime("%d %b").lstrip("0")
+        except (TypeError, ValueError):
+            when = "?"
+        if r["field"] == REMOVED:
+            parts.append(f"Removed {when}: was {_shown(REMOVED, r['old'])}")
+        else:
+            parts.append(f"Revised {when}: {REVISED_FIGURES.get(r['field'], r['field'])} was "
+                         f"{_shown(r['field'], r['old'])}, now {_shown(r['field'], r['new'])}")
+    return "; ".join(parts)
+
+
+def session_revisions(conn, session: str) -> dict[str, list[dict]]:
+    """{idea_id: [{revised_at, field, old, new, costs_version}]} of one session, oldest first (read only; a ledger built
+    before T-3554 has none)."""
+    if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='paper_ledger_revisions'").fetchone() is None:
+        return {}
+    out: dict[str, list[dict]] = {}
+    for idea_id, at, name, old, new, version in conn.execute(
+            "SELECT idea_id, revised_at, field, old_value, new_value, costs_version FROM paper_ledger_revisions"
+            " WHERE session=? ORDER BY id", (session,)):
+        out.setdefault(str(idea_id), []).append({"revised_at": at, "field": name, "old": json.loads(old or "null"),
+                                                 "new": json.loads(new or "null"), "costs_version": version})
+    return out
 
 
 def sessions_to_refresh(ledger: PaperLedger, session: date) -> list[str]:

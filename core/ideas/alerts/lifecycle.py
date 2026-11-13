@@ -13,9 +13,17 @@ States of one idea in one IST session (a "track"):
                       owner decision T-3092, "every new entry alerts, labelled not verified").
 * NO_LONGER_TAKEABLE  a sent alert whose re-check failed (reason, time). Silent update, fail closed: one failing pass is
                       enough (a safety change is never confirmed first).
-* STILL_VALID         a NO_LONGER_TAKEABLE alert whose re-check held again through the same confirmation. Silent update.
-* CLOSED / EXPIRED    terminal: the idea ended (stop, target, exit, withdrawn, cancelled) / its entry window or day ended.
-* NOT_CONFIRMED       terminal and never sent: the idea ended or its window closed while still CONFIRMING.
+* DATA_UNAVAILABLE    T-3554: a sent alert whose re-check could not run (no live quote, a stale or unjudged quote, its
+                      levels unreadable). Silent update in its own words: a data failure never reads as the setup failing.
+* STILL_VALID         a DATA_UNAVAILABLE alert whose re-check held again through the same confirmation (data back,
+                      still takeable). Silent update.
+* CLOSED / EXPIRED    the idea ended (stop, target, exit, withdrawn, cancelled) / its entry window or day ended.
+* NOT_CONFIRMED       never sent: the idea ended or its window closed while still CONFIRMING.
+
+T-3554 episodes: after NO_LONGER_TAKEABLE, CLOSED, EXPIRED or NOT_CONFIRMED a later qualifying setup (the Desk says TAKE
+again and it holds through the same confirmation) opens a NEW episode: a new READY alert that sounds, linked to the
+previous one ("Ready again, verified at 10:30: second time today, first at 10:02"), never a silent revival of the old
+alert. Each episode's alert keeps its own updates; the track holds the current episode, its number and the link.
 
 ``step`` is the one rule (pure: no I/O, no clock but ``now``). The live Desk worker pass drives it
 (ideas/alerts/service.lifecycle_in) and the replay drives the SAME function over a recorded day's Desk verdicts
@@ -33,15 +41,20 @@ from ideas.clock import ist_hhmm
 
 CONFIRMING, SETTING_UP, READY = "CONFIRMING", "SETTING_UP", "READY"
 NO_LONGER_TAKEABLE, STILL_VALID = "NO_LONGER_TAKEABLE", "STILL_VALID"
+DATA_UNAVAILABLE = "DATA_UNAVAILABLE"
 CLOSED, EXPIRED, NOT_CONFIRMED = "CLOSED", "EXPIRED", "NOT_CONFIRMED"
-SENT = (READY, STILL_VALID, NO_LONGER_TAKEABLE)            # an alert went out: every later change is an update
+SENT = (READY, STILL_VALID, NO_LONGER_TAKEABLE, DATA_UNAVAILABLE)   # an alert went out: every later change is an update
 TAKEABLE = (READY, STILL_VALID)
 TERMINAL = (CLOSED, EXPIRED, NOT_CONFIRMED)
-STATES = (CONFIRMING, SETTING_UP, READY, NO_LONGER_TAKEABLE, STILL_VALID, CLOSED, EXPIRED, NOT_CONFIRMED)
-# the Desk's one status word per state (plain words, no codes)
-STATUS_WORD = {CONFIRMING: "Confirming", SETTING_UP: "Setting up", READY: "Ready", STILL_VALID: "Ready again",
-               NO_LONGER_TAKEABLE: "No longer takeable", CLOSED: "Ended", EXPIRED: "Expired",
-               NOT_CONFIRMED: "Not alerted"}
+REOPENS = (NO_LONGER_TAKEABLE, *TERMINAL)   # T-3554: a later qualifying setup opens a new, linked READY episode
+STATES = (CONFIRMING, SETTING_UP, READY, NO_LONGER_TAKEABLE, DATA_UNAVAILABLE, STILL_VALID, CLOSED, EXPIRED,
+          NOT_CONFIRMED)
+# the Desk's one status word per state (plain words, no codes); a READY of a later episode is READY_AGAIN
+STATUS_WORD = {CONFIRMING: "Confirming", SETTING_UP: "Setting up", READY: "Ready", STILL_VALID: "Still ready",
+               NO_LONGER_TAKEABLE: "No longer takeable", DATA_UNAVAILABLE: "Data unavailable", CLOSED: "Ended",
+               EXPIRED: "Expired", NOT_CONFIRMED: "Not alerted"}
+READY_AGAIN = "Ready again"
+_ORDINAL = {2: "second", 3: "third", 4: "fourth", 5: "fifth", 6: "sixth", 7: "seventh", 8: "eighth", 9: "ninth"}
 # config/alerts.yaml lifecycle (UNCALIBRATED). An invalid block uses these committed values (never a weaker rule:
 # the confirmation step is a gate before the sound and fails closed) and says why.
 SAFE = {"confirm_passes": 2, "confirm_seconds": 10.0, "confirm_lane": True}
@@ -87,7 +100,8 @@ def load(path=None) -> dict:
 class Observation:
     """What one Desk pass saw of one idea. ``ok``: the Desk's one rule says TAKE now. ``reason``: its plain words (the
     watch reason, or why it is takeable). ``ended``: plain words when the idea itself ended (CLOSED); ``expired``: its
-    entry window or its day ended without that (EXPIRED)."""
+    entry window or its day ended without that (EXPIRED). ``data``: T-3554, a failing pass whose check could not run on
+    the data it had (no live quote, a stale or unjudged quote): DATA_UNAVAILABLE, never NO_LONGER_TAKEABLE."""
     idea_id: str
     ok: bool
     reason: str = ""
@@ -95,6 +109,7 @@ class Observation:
     ended: str | None = None
     expired: str | None = None
     label: str = ""
+    data: bool = False
 
 
 def _parse(value) -> datetime | None:
@@ -110,16 +125,33 @@ def hhmm(value) -> str:
     return ist_hhmm(_parse(value)) or "?"
 
 
+def ordinal(n: int) -> str:
+    return _ORDINAL.get(int(n), f"{int(n)}th")
+
+
+def again_words(track: dict) -> str:
+    """T-3554: the link of a later episode to the first ("second time today, first at 10:02"); "" for the first."""
+    episode = int(track.get("episode") or 1)
+    if episode < 2:
+        return ""
+    return f"{ordinal(episode)} time today, first at {hhmm(track.get('first_sent_at') or track.get('sent_at'))}"
+
+
 def words(state: str, track: dict, at: datetime, reason: str = "") -> str:
     """The one plain line of a state (the alert's update text and the Desk row's line)."""
     sent = f"Was ready at {hhmm(track.get('sent_at'))}" if track.get("sent_at") else ""
     why = reason.strip().rstrip(".")
     if state == READY:
+        if (again := again_words(track)):
+            return f"Ready again, verified at {hhmm(at)}: {again}"
         return f"Ready, verified at {hhmm(at)}: held on {track.get('passes') or 1} checks"
     if state == NO_LONGER_TAKEABLE:
         return f"{sent}. No longer takeable since {hhmm(at)}: {why or 'a check failed'}"
+    if state == DATA_UNAVAILABLE:
+        return (f"{sent}. Data unavailable since {hhmm(at)}: {why or 'no live data'}. The setup itself was not"
+                f" re-checked")
     if state == STILL_VALID:
-        return f"{sent}. Takeable again since {hhmm(at)} (re-checked)"
+        return f"{sent}. Data back since {hhmm(at)}: still takeable (re-checked)"
     if state == CLOSED:
         return f"{sent}. Ended {hhmm(at)}: {why or 'the idea ended'}" if sent else f"Ended {hhmm(at)}: {why or 'the idea ended'}"
     if state == EXPIRED:
@@ -135,7 +167,7 @@ def words(state: str, track: dict, at: datetime, reason: str = "") -> str:
 def new_track(obs: Observation, session: str, kind: str) -> dict:
     return {"idea_id": obs.idea_id, "session": session, "state": CONFIRMING, "alert_kind": kind, "alert_id": None,
             "held_ref": None, "ok_since": None, "passes": 0, "sent_at": None, "since": None, "reason": "",
-            "group": None, "label": obs.label, "words": ""}
+            "group": None, "label": obs.label, "words": "", "episode": 1, "prev_alert_id": None, "first_sent_at": None}
 
 
 def _confirmed(track: dict, now: datetime, cfg: dict) -> bool:
@@ -151,16 +183,31 @@ def _move(track: dict, state: str, now: datetime, reason: str, group: str | None
             "send": send}
 
 
+def _reopen(track: dict, now: datetime, kind: str) -> None:
+    """T-3554: the next episode of a track whose alert ended its run (no longer takeable, closed, expired) or was never
+    sent. A sent episode is linked (its alert id, the first send of the session); a never-sent one is simply retried."""
+    if track.get("sent_at"):
+        track.update(episode=int(track.get("episode") or 1) + 1, prev_alert_id=track.get("alert_id"),
+                     first_sent_at=track.get("first_sent_at") or track["sent_at"], held_ref=None,
+                     alert_kind=kind or track.get("alert_kind"))
+    track.update(alert_id=None, sent_at=now.isoformat())
+
+
 def step(track: dict | None, obs: Observation, now: datetime, cfg: dict, session: str,
          kind: str) -> tuple[dict | None, list[dict]]:
     """(the track after this pass, its transitions). A track is created only when the idea first passes; a transition
-    with ``send`` is the one moment its READY alert may sound. Terminal tracks never change."""
-    if track is not None and track["state"] in TERMINAL:
+    with ``send`` is the one moment its READY alert may sound. A track that ended (REOPENS) changes again only when a
+    later setup holds through the confirmation step: then a new linked episode sounds (T-3554)."""
+    if track is not None and track["state"] in TERMINAL and not obs.ok:
+        if track.get("ok_since"):   # a re-confirmation in progress restarts
+            track = dict(track)
+            track.update(ok_since=None, passes=0)
         return track, []
     if obs.ended or obs.expired:
         if track is None:
             return None, []
         track = dict(track)
+        track.update(ok_since=None, passes=0)   # a later episode confirms from the start (T-3554)
         why = obs.ended or obs.expired or ""
         if track["state"] in SENT:
             return track, [_move(track, CLOSED if obs.ended else EXPIRED, now, why, obs.group)]
@@ -182,7 +229,10 @@ def step(track: dict | None, obs: Observation, now: datetime, cfg: dict, session
         if track["state"] == CONFIRMING:
             track["sent_at"] = now.isoformat()
             return track, [_move(track, READY, now, obs.reason, "take", send=True)]
-        return track, [_move(track, STILL_VALID, now, obs.reason, "take")]
+        if track["state"] in REOPENS:   # T-3554: a new episode with its own alert, linked to the last one
+            _reopen(track, now, kind)
+            return track, [_move(track, READY, now, obs.reason, "take", send=True)]
+        return track, [_move(track, STILL_VALID, now, obs.reason, "take")]   # DATA_UNAVAILABLE: data back
     if track is None:
         return None, []
     track = dict(track)
@@ -190,7 +240,12 @@ def step(track: dict | None, obs: Observation, now: datetime, cfg: dict, session
     if track["state"] == CONFIRMING:   # never sent: the count restarts, nothing is said
         track.update(reason=obs.reason, group=obs.group)
         return track, []
-    if track["state"] in TAKEABLE or (track["state"] == NO_LONGER_TAKEABLE and obs.group != track.get("group")):
+    if obs.data:   # T-3554: the check could not run: said as missing data, never as the setup failing
+        if track["state"] in TAKEABLE:
+            return track, [_move(track, DATA_UNAVAILABLE, now, obs.reason, obs.group)]
+        return track, []
+    if track["state"] in (*TAKEABLE, DATA_UNAVAILABLE) or (track["state"] == NO_LONGER_TAKEABLE
+                                                           and obs.group != track.get("group")):
         return track, [_move(track, NO_LONGER_TAKEABLE, now, obs.reason, obs.group)]
     return track, []
 
