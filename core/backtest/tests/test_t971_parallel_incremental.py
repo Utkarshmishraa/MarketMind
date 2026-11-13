@@ -148,7 +148,9 @@ def test_a_code_or_settings_change_forces_a_full_recompute(tmp_path, data, monke
     config = _config()
     baseline, _ = _run(config, root, workers=1, incremental=True)
     real_key = inc.store_key
-    monkeypatch.setattr(inc, "store_key", lambda cfg: {**real_key(cfg), "key": "another-version"})
+    # T-3481: a shared code or settings change (the shared part of the key) recomputes every sub-unit
+    monkeypatch.setattr(inc, "store_key", lambda cfg: {**real_key(cfg), "key": "another-version",
+                                                       "shared": "another-version"})
     again, summary = _run(config, root, workers=1, incremental=True)
     assert again == baseline
     assert set(summary["subunits"]) <= {"FULL:VERSION_CHANGED", "FULL:ALWAYS_FULL"}

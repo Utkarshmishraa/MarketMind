@@ -83,26 +83,30 @@ def status(now: datetime | None = None) -> dict:
     rebuild = rebuild_progress(root, now) if root is not None else None
     if path is None or not path.is_file():
         return {"state": "STALE", "version": version, "built_for": None, "reason": "no backtest cache yet",
-                "changed": None, "rebuild": rebuild}
+                "changed": None, "rerun": None, "rebuild": rebuild}
     run = gate_store.GateStore(path, read_only=True).latest_run("COMPLETE") or {}
     built = run.get("config_version")
     if built == version:
         return {"state": "CURRENT", "version": version, "built_for": built, "finished_at": run.get("finished_at"),
-                "reason": "", "changed": [], "rebuild": None}
+                "reason": "", "changed": [], "rerun": None, "rebuild": None}
     try:
         stored = json.loads(run.get("inputs_json") or "null")
     except ValueError:
         stored = None
-    changed = gate_store.changed_inputs(stored, gate_store.current_inputs())
+    current = gate_store.current_inputs()
+    changed = gate_store.changed_inputs(stored, current)
     if changed:
         why = "changed since the stored run: " + ", ".join(changed)
     elif changed is None:
         why = "the stored run is older than the record of which files changed"
     else:
         why = "no single input changed (the version rule itself changed)"
+    # T-3481: which families' stored replays the rebuild recomputes (the others are reused), in plain words
+    rerun = gate_store.rerun_plan(stored, {**current, **gate_store.section_inputs()})
     return {"state": "STALE", "version": version, "built_for": built, "finished_at": run.get("finished_at"),
-            "reason": f"latest complete run is for version {built}, this code computes {version}; {why}",
-            "changed": changed, "rebuild": rebuild}
+            "reason": f"latest complete run is for version {built}, this code computes {version}; {why}; "
+                      f"{rerun['why']}",
+            "changed": changed, "rerun": rerun, "rebuild": rebuild}
 
 
 def progress_path(root) -> Path:
@@ -519,9 +523,11 @@ def _rebuild(root, s: dict, run_args: list[str], *, stop=_stop_own_group, watch_
     watch = RebuildWatch(writer, stop, vm_free_min_mb=vm_free_floor_mb(), workers=workers)
     if watch_start:
         watch.start()
+    rerun = (s.get("rerun") or {}).get("why")   # T-3481: which families' stored replays this rebuild recomputes
     _log_event("backtest_rebuild_started", version=s["version"], built_for=s.get("built_for"), workers=workers,
-               line=f"Backtest rebuild started for version {s['version']}"
-                    + (f" with {workers} worker{'s' if workers != 1 else ''}" if workers else ""))
+               rerun=rerun, line=f"Backtest rebuild started for version {s['version']}"
+                    + (f" with {workers} worker{'s' if workers != 1 else ''}" if workers else "")
+                    + (f": {rerun}" if rerun else ""))
     from backtest.core import cli
     print("rebuilding the backtest gate cache for the new version (backtest.core.cli run --gate)")
     # live 29 Oct: when another run holds the run lock (the deploy's rebuild while this after-close job runs, or the
