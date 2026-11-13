@@ -287,7 +287,7 @@ def test_the_watchdog_feeds_the_lock_to_the_start_and_both_rests():
     text = (DOCKER / "watchdog.py").read_text(encoding="utf-8")
     assert 'REST.deploy_lock_state(data_root.parent / "deploy-smoke",' in text
     assert 'deploying = lock["holder"] if lock["held"] and not lock["stale"] else ""' in text
-    assert "deploying=deploying)" in text.split("REST.start_step(", 1)[1].split("actions +=", 1)[0]
+    assert "deploying=deploying" in text.split("REST.start_step(", 1)[1].split("actions +=", 1)[0]   # T-3484 added crashed_feed after it
     rest = text.split("rest_note = REST.rest_step(", 1)[1].split("report = {", 1)[0]
     assert rest.count("maintenance=bool(paused or deploying)") == 2
 

@@ -110,9 +110,10 @@ def test_the_refusal_comes_from_the_hold_rule_and_the_nightly_latest_time():
     (at(THU, 23, 30), False, "the next session is tomorrow, 2026-11-13"),
 ])
 def test_the_next_session_counts_from_now_not_from_the_rested_session(now, keep, said):
-    out = rc.keep_ai_tonight("2026-11-12", CONF, SCHEDULE, ai_on=True, now=now)
+    conf = {**CONF, "REST_KEEP_AI_OFF_DAYS": "1"}   # the keep-AI rule itself (owner 13 Nov 2026 set it to 0 live)
+    out = rc.keep_ai_tonight("2026-11-12", conf, SCHEDULE, ai_on=True, now=now)
     assert out["keep"] is keep and said in out["reason"]
-    friday = rc.keep_ai_tonight("2026-11-13", CONF, SCHEDULE, ai_on=True, now=at(FRI, 23, 30))
+    friday = rc.keep_ai_tonight("2026-11-13", conf, SCHEDULE, ai_on=True, now=at(FRI, 23, 30))
     assert friday["keep"] is True and "2026-11-16" in friday["reason"]
 
 

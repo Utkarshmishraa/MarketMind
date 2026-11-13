@@ -219,8 +219,11 @@ def test_the_workers_rule_fits_the_measured_memory_off_market_and_in_session(mon
     off = inc.worker_count(config, WEEKEND.astimezone(timezone.utc), cpus=int(OFF))
     in_session = inc.worker_count(config, SESSION_DAY.astimezone(timezone.utc), cpus=int(SESSION))
     assert in_session == min(off, int(SESSION) // 2) and off >= 2   # half the CPUs in session, never above off-market
-    # ~1.5 GB a worker (8 Nov) plus the parent below the rebuild's 92 % stop of the 4.5 GB limit (owner 11 Nov 2026)
-    assert off * 1536 + 1024 <= 0.92 * 12288
+    # T-3480 (13 Nov 2026): a worker measured at ~656 MB (backtest.tools.worker_memory), budgeted at worker_memory_mb, plus
+    # the parent's merge, below the rebuild's 92 % stop of the 12 GB jobs limit
+    par = config["parallel"]
+    assert par["worker_memory_mb"] >= 656
+    assert off * par["worker_memory_mb"] + par["memory_headroom_mb"] <= 0.92 * 12288
 
 
 def test_raising_max_workers_does_not_move_the_gate_version(tmp_path, monkeypatch):

@@ -55,7 +55,8 @@ LIVE_LIMITS_MB = {
     "trades": 352,
     "web": 512,
 }
-WORKER_MB, PARENT_MB, STOP_RATIO = 1536, 1024, 0.92   # 8 Nov: ~1.5 GB a worker; the rebuild stops at 92 % of its limit
+STOP_RATIO = 0.92   # the rebuild stops at 92 % of its limit
+MEASURED_WORKER_MB = 656   # T-3480 (13 Nov 2026): backtest.tools.worker_memory peak of one worker; was ~1.5 GB (8 Nov)
 
 
 def _mb(value) -> float:
@@ -87,7 +88,8 @@ def test_no_live_service_limit_is_lowered():
 def test_the_backtest_workers_fit_the_jobs_limit_below_the_rebuild_stop():
     jobs = _mb(stack_services()["jobs"]["mem_limit"])
     parallel = yaml.safe_load((ROOT / "core" / "config" / "backtest.yaml").read_text(encoding="utf-8"))["parallel"]
-    assert parallel["max_workers"] * WORKER_MB + PARENT_MB <= STOP_RATIO * jobs, parallel["max_workers"]
+    assert parallel["worker_memory_mb"] >= MEASURED_WORKER_MB   # never budgeted below the measured peak
+    assert parallel["max_workers"] * parallel["worker_memory_mb"] + parallel["memory_headroom_mb"] <= STOP_RATIO * jobs, \n        parallel["max_workers"]
     assert float(parallel["vm_free_min_mb"]) > 0
 
 
