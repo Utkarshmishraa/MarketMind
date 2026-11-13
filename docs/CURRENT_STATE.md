@@ -26,7 +26,7 @@
 - 13 Nov 05:56 IST · `469e54ed` · not deployed: the deploy stopped · every service at 469e54ed; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (96):
+**Open P0/P1 tickets** (97):
 
 - T-3094 P0 (in progress): Deep review of the idea-to-notification system: every limit with source and evidence, past patches, root caus…
 - T-3114 P0 (in review): Notification review fixes before a session: a late idea silent after its window's notice, 'Ready' shown on an…
@@ -53,7 +53,7 @@
 - T-2756 P1 (in review): Owner decision: point-in-time F&O history (fetch NSE F&O bhavcopy history) vs keep stock backtests index-only
 - T-2892 P1 (todo): Option bars still fall back to Kite history in session (~520 option history reads 09:30-10:30, historical bus…
 - T-3026 P1 (in review): Disk build-up slows the PC (owner 6 Nov: D: 62 GB free): web package cache 53 GB (keyed by work-copy name, ne…
-- … and 71 more (Development page)
+- … and 72 more (Development page)
 
 **Waits on the owner** (1; the Development page's Needs you rule):
 
