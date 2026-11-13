@@ -34,7 +34,8 @@ def _no_real_deploy_lock(monkeypatch):
     """T-2442: the rest takes the machine's deploy lock; a test never touches the real local-data one."""
     monkeypatch.setattr(rc, "acquire_deploy_lock", lambda *a, **k: rc._NoLock())
 wd = _load("watchdog_t2063", ROOT / "deploy" / "docker" / "watchdog.py")
-SCHEDULE = rc.POLICY.session_reader(rc.POLICY.load_conf())
+CONF = rc.POLICY.load_conf()   # T-3443: the rest's own time limits (MORNING_START, FREEZE_END) come from ops.conf
+SCHEDULE = rc.POLICY.session_reader(CONF)
 IST = rc.POLICY.session_module().IST
 FRI, SAT, MON = date(2026, 10, 16), date(2026, 10, 17), date(2026, 10, 19)
 
@@ -97,7 +98,7 @@ def test_the_watchdog_step_starts_the_rest_once_and_reads_the_summary_from_the_j
         return subprocess.CompletedProcess(args, 0, json.dumps(DONE), "")
     now = at(FRI, 18, 10).timestamp()
     state, new = {}, {}
-    out = rc.rest_step(state, new, {"CHAIN_REST_ENABLED": "1"}, now, dry_run=False, maintenance=False,
+    out = rc.rest_step(state, new, {**CONF, "CHAIN_REST_ENABLED": "1"}, now, dry_run=False, maintenance=False,
                        freeze_held=False, schedule=SCHEDULE, docker=docker, launch=launched.append, state_dir=tmp_path)
     assert out["action"] == "rest" and new["rest"]["rested_session"] == "2026-10-16"
     assert calls == [("exec", "marketmind-prod-jobs", "cat", "/var/lib/mia/jobs/batch_scheduler/chain/latest.json")]
@@ -445,7 +446,7 @@ def test_the_app_stack_still_rests_only_after_the_whole_chain(tmp_path):
                        launch=launched.append, state_dir=tmp_path)
     assert out["action"] == "none" and "still running" in out["reason"] and launched == []
     new = {}
-    out = rc.rest_step(state, new, {}, at(FRI, 18, 40).timestamp(), dry_run=False, maintenance=False, freeze_held=False,
+    out = rc.rest_step(state, new, CONF, at(FRI, 18, 40).timestamp(), dry_run=False, maintenance=False, freeze_held=False,
                        schedule=SCHEDULE, docker=lambda *a, **k: subprocess.CompletedProcess(a, 0, json.dumps(DONE), ""),
                        launch=launched.append, state_dir=tmp_path)
     assert out["action"] == "rest" and launched[0][-2:] == ["rest", "2026-10-16"]
@@ -533,7 +534,7 @@ def test_t2625_a_rest_refused_by_a_deploy_writes_its_outcome_and_is_tried_again(
     state = {"rest": {"rested_session": "2026-10-16", "rest_launched_at": at(FRI, 16, 29).isoformat(),
                       "rest_attempts": {"session": "2026-10-16", "n": 1}}}
     launched, new = [], {}
-    out = rc.rest_step(state, new, {}, at(FRI, 16, 40).timestamp(), dry_run=False, maintenance=False, freeze_held=False,
+    out = rc.rest_step(state, new, CONF, at(FRI, 16, 40).timestamp(), dry_run=False, maintenance=False, freeze_held=False,
                        schedule=SCHEDULE, docker=lambda *a, **k: subprocess.CompletedProcess(a, 0, json.dumps(DONE), ""),
                        launch=launched.append, state_dir=tmp_path)
     assert out["action"] == "rest" and launched[0][-2:] == ["rest", "2026-10-16"]
