@@ -17,7 +17,7 @@ Pure functions, legs in -> numbers out, every output labelled with the quality o
 * ``stress``: the change of the strategy's model value for underlying moves, IV shifts, one session of decay and an
   overnight gap (config/strategy_math.yaml).
 * ``margin_legs`` / ``read_margin``: the Kite basket margin CALCULATION through market-data's
-  GET /api/kite/basket-margin (market_data/basket_margin.py: Kite POST /margins/basket through the shared Kite
+  GET /api/kite/basket-margin (market_data/basket_margin.py: Kite basket margin calculation through the shared Kite
   limiter, service token; https://kite.trade/docs/connect/v3/margins/, retrieved 2026-11-14). Margin is the broker's
   blocked capital, NEVER the strategy's maximum loss.
 

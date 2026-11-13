@@ -83,7 +83,7 @@ async def historical(client: Any, instrument_token: int, interval: str, start: d
 
 
 # T-3527: the one leg format and URL of market-data's basket margin CALCULATION (GET /api/kite/basket-margin,
-# market_data/basket_margin.py: Kite POST /margins/basket, https://kite.trade/docs/connect/v3/margins/, retrieved
+# market_data/basket_margin.py: Kite basket margin calculation, https://kite.trade/docs/connect/v3/margins/, retrieved
 # 2026-11-14). The trades hedge pairs and the strategy engine (shared.contracts.strategy_math) both build their legs here.
 BASKET_MARGIN_PATH = "/api/kite/basket-margin"
 
