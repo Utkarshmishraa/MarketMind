@@ -1770,6 +1770,9 @@ settings:
   - url: https://zerodha.com/charges
     title: 'Zerodha charges page (brokerage, STT, transaction, SEBI, stamp, GST, IPFT, DP per segment)'
     retrieved: '2026-10-22'
+  - url: https://support.zerodha.com/category/trading-and-markets/trading-faqs/articles/if-i-let-my-option-positions-get-exercised-are-there-extra-charges
+    title: 'Zerodha, if I let my option positions get exercised: bought options that get exercised pay STT at 0.15 % of the option''s intrinsic value (the base of exercised_pct_of_intrinsic; T-3526 re-read NSE/FATAX/73524 on 14 Nov 2026: (b) sale of an option where exercised 0.15 % from 1 Apr 2026)'
+    retrieved: '2026-11-14'
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'Finance Act 2026 rate, eff. 1 Apr 2026 (NSE circular NSE/FATAX/73524, verified 9 Oct 2026, T-295). T-1240 (22 Oct 2026): every value in this row re-read from the evidence sources and found equal.'
 - id: rules.costs_exchange
@@ -8324,6 +8327,194 @@ settings:
     retrieved: '2026-10-23'
   how_to_change: 'Only from a new NSE freeze-limit circular: update the units, effective_from and sources together.'
   note: T-1544 (23 Oct 2026, owner approved 23:25).
+- id: rules.fo_expiry_days
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/derivatives_settlement.yaml
+    path: expiry_days
+  default:
+    NSE:
+    - effective_from: '2025-09-01'
+      index_weekly: TUESDAY
+      index_monthly: LAST_TUESDAY
+      stock_monthly: LAST_TUESDAY
+    BSE:
+    - effective_from: '2025-09-01'
+      index_weekly: THURSDAY
+      index_monthly: LAST_THURSDAY
+      stock_monthly: LAST_THURSDAY
+  label: Exchange expiry days (index and stock derivatives)
+  meaning: 'The scheduled expiry day of each product per exchange, dated: NSE NIFTY weekly on Tuesday and every NSE monthly (index and stock) on the last Tuesday; BSE SENSEX weekly on Thursday and every BSE monthly (index and stock) on the last Thursday, for contracts expiring from 1 Sep 2025. A holiday moves it to the previous regular session (shared.session.expiry_day). A held contract''s expiry is still its Kite contract fact; shared/contracts/fo_settlement.py scheduled_monthly_expiry names the scheduled day. Information only.'
+  unit: weekday per product
+  range: MONDAY-FRIDAY or LAST_<weekday>
+  risk_class: TRADING_RULE
+  status: VALIDATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'shared/contracts/fo_settlement.py scheduled_monthly_expiry (information only; no gate, approval or size reads it).'
+  decided_by: ARCHITECT
+  evidence:
+  - url: https://nsearchives.nseindia.com/content/circulars/FAOP68747.pdf
+    title: 'NSE/FAOP/68747 (Circular 111/2025, 25 Jun 2025), Revision in Expiry Day of Index and Stock Derivatives Contracts - Update: NIFTY weekly Thursday -> Tuesday; NIFTY / BANKNIFTY / FINNIFTY / MIDCPNIFTY / NIFTYNXT50 and all stock monthly contracts last Thursday -> last Tuesday; new contracts expiring on or after 1 Sep 2025'
+    retrieved: '2026-11-14'
+  - url: https://www.bseindia.com/markets/MarketInfo/DispNewNoticesCirculars.aspx?page=20250623-59
+    title: 'BSE notice 20250623-59 (23 Jun 2025), Revision in Final Settlement Day (Expiry Day) of Index and Stock Derivatives: SENSEX weekly Tuesday -> Thursday; SENSEX / BANKEX / SENSEX50 monthly last Tuesday -> last Thursday; stock monthly 2nd Thursday -> last Thursday; contracts expiring after 1 Sep 2025'
+    retrieved: '2026-11-14'
+  how_to_change: 'Only from a new exchange expiry-day circular: add a dated row (effective_from) with its source; never edit a past row.'
+  note: 'T-3526 (14 Nov 2026). No later NSE or BSE expiry-day revision was found on 14 Nov 2026 (search of the exchange circulars; the NSE F&O consolidated circular 51/2026 of 28 Apr 2026 compiles the 2025-26 changes).'
+- id: rules.fo_physical_settlement
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/derivatives_settlement.yaml
+    path: physical_settlement
+  default:
+  - effective_from: '2020-01-17'
+    stock_derivatives: PHYSICAL
+    index_derivatives: CASH
+    window_sessions: 4
+    exchange_pct_of_delivery_margin:
+    - sessions_left: 4
+      pct: 10
+    - sessions_left: 3
+      pct: 25
+    - sessions_left: 2
+      pct: 45
+    - sessions_left: 1
+      pct: 70
+  label: Stock F&O physical settlement and exchange delivery margin
+  meaning: 'Stock F&O settle by delivery, index F&O in cash. From E-4 (4 trading sessions before expiry, shared.session.trading_sessions_to_expiry) the exchange charges a delivery margin on positions that may end in delivery: 10 / 25 / 45 / 70 % of the delivery margin computed at E-4 / E-3 / E-2 / E-1. shared/contracts/fo_settlement.py delivery_window says whether a stock option is inside the window; an index option never gets this treatment. Information only.'
+  unit: trading sessions; percent of the delivery margin
+  range: window 4 sessions; 0-100 %
+  risk_class: TRADING_RULE
+  status: VALIDATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'shared/contracts/fo_settlement.py delivery_window / expiry_facts (information only; no gate, approval or size reads it).'
+  decided_by: ARCHITECT
+  evidence:
+  - url: https://nsearchives.nseindia.com/content/circulars/CMPT43262.pdf
+    title: 'NSE Clearing circular 009/2020 (NCL/CMPT/43262, 17 Jan 2020), Delivery margins for Delivery Settlement in Equity Derivatives: from Expiry-4 EOD 10 % of the delivery margins computed, 25 % E-3, 45 % E-2, 70 % E-1 (re-read on 14 Nov 2026 timed out; values as read 29 Oct 2026)'
+    retrieved: '2026-10-29'
+  - url: https://support.zerodha.com/category/trading-and-markets/margin-leverage-and-product-and-order-types/articles/policy-on-physical-settlement
+    title: 'Zerodha, policy on physical settlement of equity derivatives: all stock F&O contracts require compulsory delivery; index F&O are cash settled'
+    retrieved: '2026-11-14'
+  how_to_change: 'Only from a new NSE Clearing delivery-margin circular: add a dated row with its source.'
+  note: 'T-3526 (14 Nov 2026). effective_from is the circular date of NSE Clearing 009/2020; the same E-4 window is code constant ideas/ideas/options.py EXPIRY_WEEK_SESSIONS (one value, to be read from here when that module is next changed).'
+- id: rules.fo_broker_delivery_margin
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/derivatives_settlement.yaml
+    path: broker_delivery_margin
+  default:
+  - effective_from: '2026-10-24'
+    long_itm:
+    - sessions_left: 4
+      pct: 10
+      base: VAR_ELM_ADHOC
+    - sessions_left: 3
+      pct: 25
+      base: VAR_ELM_ADHOC
+    - sessions_left: 2
+      pct: 45
+      base: VAR_ELM_ADHOC
+    - sessions_left: 1
+      pct: 25
+      base: CONTRACT_VALUE
+    - sessions_left: 0
+      pct: 50
+      base: CONTRACT_VALUE
+    long_otm_expiry_day:
+      pct: 25
+      base: CONTRACT_VALUE
+    futures_and_short_expiry_day:
+      pct: 50
+      base: CONTRACT_VALUE
+      or_nrml_multiple: 1.5
+      take: LOWER
+    fresh_otm_long_blocked_sessions_left:
+    - 1
+    - 0
+  label: Zerodha margin before stock F&O delivery
+  meaning: 'Zerodha''s own margin on a stock option that may end in delivery, by trading sessions to expiry: a long in the money 10 / 25 / 45 % of VaR + ELM + adhoc margin at E-4 / E-3 / E-2, 25 % of contract value at E-1 and 50 % on expiry day; a long OTM strike near the spot 25 % of contract value on expiry day; futures and short options on expiry day 50 % of contract value or 1.5 x NRML margin, the lower; fresh long OTM current-month stock options blocked on E-1 and expiry day. Information only (shared/contracts/fo_settlement.py delivery_window).'
+  unit: percent of the stated base
+  range: 0-100 %
+  risk_class: TRADING_RULE
+  status: VALIDATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'shared/contracts/fo_settlement.py delivery_window (information only; no gate, approval or size reads it).'
+  decided_by: ARCHITECT
+  evidence:
+  - url: https://support.zerodha.com/category/trading-and-markets/margin-leverage-and-product-and-order-types/articles/policy-on-physical-settlement
+    title: 'Zerodha, policy on physical settlement: long ITM E-4 10 %, E-3 25 %, E-2 45 % of VaR + ELM + adhoc, E-1 25 % and expiry day 50 % of contract value; OTM near spot 25 % of contract value on expiry day; futures and short options expiry day 50 % of contract value or 1.5 x NRML (lower); fresh long OTM current-month stock options blocked Monday and Tuesday (E-1, expiry)'
+    retrieved: '2026-11-14'
+  how_to_change: 'Re-read the Zerodha page; a changed value is a new dated row (effective_from = the day it was read).'
+  note: 'T-3526 (14 Nov 2026). The page states no date: effective_from 24 Oct 2026 is the first read with these values (rules.option_levels_stock_min_sessions_to_expiry evidence); the 14 Nov 2026 re-read found them equal.'
+- id: rules.fo_calendar_spread_expiry_day
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/derivatives_settlement.yaml
+    path: calendar_spread_no_benefit_on_expiry_day
+  default:
+    index:
+      effective_from: '2026-02-05'
+    stock:
+      effective_from: '2026-05-05'
+  label: No calendar-spread margin offset on expiry day
+  meaning: 'On a contract''s expiry day a calendar spread that has that contract as a leg gets no margin offset across expiries; spreads of two non-expiring contracts keep it. Index derivatives (in force on 5 Feb 2026, start not read) and single stock derivatives from 5 May 2026 (three months after the SEBI circular of 5 Feb 2026). shared/contracts/fo_settlement.py calendar_spread_benefit. Information only.'
+  unit: date
+  range: ISO dates
+  risk_class: TRADING_RULE
+  status: VALIDATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'shared/contracts/fo_settlement.py calendar_spread_benefit (information only; no gate, approval or size reads it).'
+  decided_by: ARCHITECT
+  evidence:
+  - url: https://www.sebi.gov.in/sebi_data/attachdocs/feb-2026/1770288869049.pdf
+    title: 'SEBI circular HO/47/15/11(2)2025-MRD-TPD1/I/4226/2026 (5 Feb 2026), Calendar Spread margin benefit for Single Stock Derivatives on expiry day: para 1 (index derivatives, master circular 30 Dec 2024 ch. 5 cl. 1.2.7), para 2 (single stock derivatives: no offset on the expiry day for contracts expiring that day), para 3-4 (other expiries unchanged), para 6 (effective three months from the circular date)'
+    retrieved: '2026-11-14'
+  how_to_change: 'Only from a new SEBI circular: add or change the dated rule with its source.'
+  note: 'T-3526 (14 Nov 2026). Circular page: https://www.sebi.gov.in/legal/circulars/feb-2026/review-of-calendar-spread-margin-benefit-in-single-stock-derivatives-on-expiry-day_99533.html. 5 May 2026 = three months from 5 Feb 2026 (para 6); the exchanges'' implementation circulars were not read.'
+- id: rules.equity_tenure
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/equity_tenure.yaml
+    path: tenures
+  default:
+  - id: intraday
+    label: Intraday
+    min_sessions: 1
+    max_sessions: 1
+    available: true
+  - id: swing
+    label: Swing
+    min_sessions: 2
+    max_sessions: 10
+    available: true
+  - id: positional
+    label: Positional
+    min_sessions: 11
+    max_sessions: 63
+    available: true
+  - id: investment
+    label: Investment
+    min_sessions: 64
+    max_sessions: null
+    available: false
+    unavailable_reason: needs company fundamentals; no fundamentals data source is connected
+  label: Stock idea tenure labels
+  meaning: 'Intraday / swing / positional / investment by the stock idea''s time stop in sessions (its entry session counted as 1): today the intraday cash short is intraday, a Flash idea (10 sessions) swing and a Short Term idea (63) positional. Investment is shown as unavailable until a fundamentals source exists. Each stock idea''s NEW_IDEA event carries the label, its thesis and its time stop (ideas/ideas/equity_tenure.py). A label only: no gate, exit or size reads it.'
+  unit: sessions
+  range: whole sessions >= 1; ranges in order without gaps
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'ideas/ideas/equity_tenure.py stamp, called from ideas/ideas/idea_commit.py (a label on the NEW_IDEA event).'
+  decided_by: ARCHITECT
+  how_to_change: 'Owner decision: the ranges are house labels (no exchange or regulator defines these words).'
+  note: 'T-3526 (owner 14 Nov 2026 multi-leg platform plan, Phase 1).'
 - id: data.candle_max_jump_pct
   group: data
   source:
@@ -9419,6 +9610,9 @@ ignored:
 - file: core/config/family_basis.yaml
   pattern: '*'
   reason: 'Display data, not a setting (T-870 / T-872): each idea family''s rule basis line with its source file and the D-19 study results transcribed from the review tables. Read only by ideas/family_evidence.py for the Desk''s basis / measured chips; never by a gate, rule, ranking or approval. Changed only when a study or the basis of a family changes.'
+- file: core/config/derivatives_settlement.yaml
+  pattern: verified_on
+  reason: 'T-3526: the day every row of the file was last re-read against its sources (documentation; each row''s own date is its registry evidence).'
 - file: '*'
   pattern: schema_version
   reason: File format version, not a setting.
