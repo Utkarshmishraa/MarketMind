@@ -32,6 +32,8 @@ from pathlib import Path
 from typing import Callable, Iterable, Iterator, List, Optional, Tuple
 
 from .bars import IST, current_schedule
+# T-3536: the raw capture spool's own disk check interval, act-now window and free-space reader (one copy each)
+from .raw_capture import DISK_CHECK_EVERY_S, RECENT_FAILURE_S, _disk_free_mb
 from .types import Tick
 from .telemetry import emitter
 
@@ -264,20 +266,6 @@ class MinuteCounts:
             self.write_errors += 1   # counting never stops capture; the next write tries again
 
 
-DISK_CHECK_EVERY_S = 30.0   # how often the writer re-reads the free disk space (raw_capture's own interval, T-3536)
-REFUSED_RECENT_S = 600.0    # a refusal this recent is a failure now (health DEGRADED); raw_capture RECENT_FAILURE_S
-
-
-def _disk_free_mb(path: Path) -> Optional[float]:
-    try:
-        probe = Path(path)
-        while not probe.exists() and probe != probe.parent:
-            probe = probe.parent
-        return round(shutil.disk_usage(probe).free / 1_048_576, 1)
-    except OSError:
-        return None
-
-
 class SpoolWriter:
     """Append-only, thread-safe, one file per IST hour of receive time. T-3536: below ``min_free_mb`` free on the data
     disk a batch is refused and counted (``refused_disk``), never written half and never raised."""
@@ -344,9 +332,9 @@ class SpoolWriter:
         return self._disk_ok
 
     def refusing(self, now: Optional[float] = None) -> bool:
-        """T-3536: a batch was refused for a nearly full disk within REFUSED_RECENT_S (the health's act-now window)."""
+        """T-3536: a batch was refused for a nearly full disk within RECENT_FAILURE_S (the health's act-now window)."""
         at = self.last_refused_epoch
-        return at is not None and (self._clock() if now is None else now) - at <= REFUSED_RECENT_S
+        return at is not None and (self._clock() if now is None else now) - at <= RECENT_FAILURE_S
 
     def append_many(self, ticks: Iterable[Tick]) -> int:
         """Write a batch, flush to the OS, fsync per policy. Returns the last sequence number (unchanged when the batch
