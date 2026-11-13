@@ -152,7 +152,7 @@ def test_15_memory_pressure_stops_the_rebuild_cleanly_and_leaves_the_cache_as_it
 
 
 def test_15b_a_killed_worker_leaves_no_half_record_and_a_torn_checkpoint_is_recomputed(tmp_path):
-    key = {"key": "k1", "gate_config_version": "v"}
+    key = {"key": "k1", "gate_config_version": "v", "shared": "k1", "parts": {}, "part_layers": {}, "part_symbols": {}}
     store = incremental.UnitStore(tmp_path / "inc", key)
     record = {"resume_from": None, "digest": None, "last_session": None, "computed_at": "x", "trades": [],
               "trade_days": [], "rejected": [], "rejected_days": [], "gaps": [], "spans": []}
