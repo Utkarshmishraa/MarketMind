@@ -31,7 +31,8 @@ END = date(2026, 11, 12)
 TASKS = (("FO", "NIFTY", ["5minute", "minute"], ["MODELLED"]),
          ("FO", "AAA", ["5minute", "minute"], ["MODELLED"]),
          ("EQ", "AAA"))
-SERIES = (("NIFTY 50", 8000.0, False), ("AAA", 500.0, True), ("INDIA VIX", 15.0, False))
+SERIES = (("NIFTY 50", 8000.0, False, "CM_NONCAS"), ("AAA", 500.0, True, "CM_CAS"),
+          ("INDIA VIX", 15.0, False, "CM_NONCAS"))   # (symbol, first price, volume, session segment)
 
 
 def _stamp(dt: datetime) -> str:
@@ -39,12 +40,11 @@ def _stamp(dt: datetime) -> str:
 
 
 def sessions(years: float, end: date = END) -> list[date]:
-    """Weekdays that are not exchange holidays (shared.session) over ``years`` up to ``end``."""
+    """The days that are or may be exchange sessions (shared.session.may_be_session) over ``years`` up to ``end``."""
     import shared.session
-    holidays = shared.session.load().holidays
     out, day = [], end - timedelta(days=round(365 * years))
     while day <= end:
-        if day.weekday() < 5 and day.isoformat() not in (holidays.get(day.year) or ()):
+        if shared.session.may_be_session(day):
             out.append(day)
         day += timedelta(days=1)
     return out
@@ -58,13 +58,16 @@ def _write_gz(path: Path, payload: dict) -> None:
 
 def build(root: Path, years: float = 10.0, snapshots: int = 20, names: int = 200, per_name: int = 450,
           end: date = END) -> None:
-    """The synthetic data root (deterministic random walks, 375 one-minute bars a session); skipped when built."""
-    from ideas.ideas.series import IST
+    """The synthetic data root (deterministic random walks, one 1-minute bar per minute of each session's continuous
+    window in the session schedule: shared.session); skipped when built."""
+    import shared.session
+    from shared.session import IST
+    schedule = shared.session.load()
     root = Path(root)
     if (root / "built.json").is_file():
         return
     days = sessions(years, end)
-    for symbol, base, volume in SERIES:
+    for symbol, base, volume, segment in SERIES:
         rng = random.Random(sum(map(ord, symbol)) * 7919)
         price = base
         minute: dict[int, list] = {}
@@ -75,8 +78,9 @@ def build(root: Path, years: float = 10.0, snapshots: int = 20, names: int = 200
             vd = 0
             bucket: list = []
             drift = rng.choice([-1, 0, 1, 1, 2]) * price * 0.00002
-            for k in range(375):
-                start = datetime.combine(s, time(9, 15), IST) + timedelta(minutes=k)
+            opened = datetime.combine(s, shared.session.grid_open(s, segment, schedule), IST)
+            for k in range(schedule.session_minutes(s, segment, any_day=True) or 0):
+                start = opened + timedelta(minutes=k)
                 c = max(1.0, price + drift + rng.gauss(0, price * 0.0008))
                 h = max(price, c) + abs(rng.gauss(0, price * 0.0003))
                 low = min(price, c) - abs(rng.gauss(0, price * 0.0003))
@@ -90,7 +94,7 @@ def build(root: Path, years: float = 10.0, snapshots: int = 20, names: int = 200
                     bucket[2], bucket[3], bucket[4] = max(bucket[2], row[2]), min(bucket[3], row[3]), row[4]
                     bucket[5] += v
                 hi, lo, vd, price = max(hi, h), min(lo, low), vd + v, c
-            daily.setdefault(s.year, []).append([_stamp(datetime.combine(s, time(0, 0), IST)), round(o, 2),
+            daily.setdefault(s.year, []).append([_stamp(datetime.combine(s, time.min, IST)), round(o, 2),
                                                  round(hi, 2), round(lo, 2), round(price, 2), vd])
         folder = symbol.replace(" ", "_")
         for kind, by_year in (("minute", minute), ("5minute", five), ("day", daily)):
@@ -108,7 +112,7 @@ def build(root: Path, years: float = 10.0, snapshots: int = 20, names: int = 200
                                                             "rows": current}), encoding="utf-8")
     (catalogue / "nifty_total_market.json").write_text(json.dumps(
         {"fetched_at": "2016-01-01T00:00:00+00:00", "rows": [{"symbol": "AAA", "industry": "Test"}]}), encoding="utf-8")
-    day = date(2026, 10, 14)   # the first real NFO snapshot; one a weekday after it, almost all contracts repeated
+    day = date(2026, 10, 14)   # the first real NFO snapshot; one a session after it, almost all contracts repeated
     for n in range(snapshots):
         rows = []
         for u in ["NIFTY", "AAA"] + [f"S{i:03d}" for i in range(names - 2)]:
@@ -122,7 +126,7 @@ def build(root: Path, years: float = 10.0, snapshots: int = 20, names: int = 200
                              "segment": "NFO-OPT", "tick_size": 0.05})
         (catalogue / "snapshots" / f"nfo_options_{day.strftime('%Y%m%d')}.json").write_text(
             json.dumps({"fetched_at": f"{day.isoformat()}T10:30:00+00:00", "rows": rows}), encoding="utf-8")
-        day += timedelta(days=1 if day.weekday() < 4 else 3)
+        day = shared.session.next_session(day)
     (root / "built.json").write_text(json.dumps({"years": years, "snapshots": snapshots, "sessions": len(days)}),
                                      encoding="utf-8")
 
