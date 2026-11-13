@@ -22,9 +22,13 @@ The group's figures:
 Owner 12 Nov 2026 (one combined look at a hedge): also the break-even of the pair at expiry (the base's average price
 moved by the premium paid per base unit), the level the protection covers (the put's strike, the call's), the premium
 paid and what the protection is worth now, and the base contract's price now.
+T-3525 (owner 14 Nov 2026, multi-leg strategies Phase 0): each group is also a strategy (``strategy``: the shared
+strategy contract, family PROTECTIVE_HEDGE, SUGGESTED until the owner confirms it; trades.strategies serves it as a
+suggestion). The monitoring above is unchanged: roles, verdicts and figures are the same.
 """
 from __future__ import annotations
 
+from shared.contracts import strategy_legs
 from trades.at_open import underlying_name
 from trades.personal_rules import _fmt_price, _fmt_rupees, _num
 
@@ -136,6 +140,17 @@ def _combined(base: list[dict], cover: list[dict], d: int) -> dict:
             "base_now": _num(base[0].get("ltp")), "base_qty": q}
 
 
+def strategy_of(hedge: dict, group_id: str) -> dict:
+    """The pair as a strategy (shared.contracts.strategy_legs): its base and protection legs with their own side, a
+    SUGGESTED protective hedge on one underlying. A long base is bullish, a short one bearish."""
+    legs = [strategy_legs.leg({**leg, "underlying": hedge["underlying"]}, ref_kind="PERSONAL_LEG", leg_ref=str(leg["id"]),
+                              role=role, side="BUY" if _side(leg) == 1 else "SELL")
+            for role, part in ((BASE, hedge["base"]), (PROTECTION, hedge["protection"])) for leg in part]
+    return strategy_legs.strategy(strategy_id=group_id, source="PERSONAL", legs=legs, origin=strategy_legs.SUGGESTED,
+                                  family=strategy_legs.PROTECTIVE_HEDGE, underlying=hedge["underlying"],
+                                  direction="BULLISH" if hedge["direction"] == 1 else "BEARISH")
+
+
 def group_of(hedge: dict) -> dict:
     """One protective hedge as the page shows it: its legs, combined P&L, the pair's stop and its worst cases."""
     base, cover, d = hedge["base"], hedge["protection"], hedge["direction"]
@@ -151,7 +166,8 @@ def group_of(hedge: dict) -> dict:
     floor = min(lows) if lows and len(lows) == len(cover) else None
     kind = "put" if d == 1 else "call"
     what = f"{'long' if d == 1 else 'short'} {' + '.join(_name(b) for b in base)} protected by {' + '.join(_name(c) for c in cover)}"
-    return {"id": f"hedge:{hedge['underlying']}:{'LONG' if d == 1 else 'SHORT'}", "underlying": hedge["underlying"],
+    group_id = f"hedge:{hedge['underlying']}:{'LONG' if d == 1 else 'SHORT'}"
+    return {"id": group_id, "underlying": hedge["underlying"], "strategy": strategy_of(hedge, group_id),
             "direction": "LONG" if d == 1 else "SHORT", "label": f"{hedge['underlying']} hedged pair", "what": what,
             "legs": [str(leg["id"]) for leg in legs], "base_ids": [str(b["id"]) for b in base],
             "protection_ids": [str(c["id"]) for c in cover],
