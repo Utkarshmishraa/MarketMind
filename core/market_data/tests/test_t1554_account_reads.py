@@ -17,6 +17,15 @@ from shared.contracts import gateway_reads
 HOLDINGS = [{"tradingsymbol": "SIMINFY", "quantity": 10, "average_price": 1500.0}]
 
 
+def sim_service_token(monkeypatch, tmp_path) -> dict:
+    """T-3497: a SIMULATED machine service token in a temp file; returns the header a stack service sends."""
+    from shared.observability import service_token
+    path = tmp_path / "service-token"
+    path.write_text("sim-service-token", encoding="utf-8")
+    monkeypatch.setenv(service_token.ENV, str(path))
+    return {service_token.HEADER: "sim-service-token"}
+
+
 class Kite:
     """SIMULATED Kite: one answer per path; records the paths asked."""
 
@@ -43,12 +52,13 @@ def app_with(monkeypatch, tmp_path):
     # T-3408: /health reads every account key's use (usage_by_key), with market-data's per-key counters
     monkeypatch.setattr(kite_limiter, "usage_by_key", lambda extra=None: {"status": "OK", "families": {"quote": {"used": 3}}})
     monkeypatch.setattr(kite_module, "read_session_credentials", lambda: ("key", "token"))
+    headers = sim_service_token(monkeypatch, tmp_path)   # T-3497: the account reads need the service token
 
     def make(answers):
         kite = Kite(answers)
         client = KiteClient(tmp_path, client=kite)
         app = insight_api.create_app(data=InsightData(client, ttl=0), store=SnapshotStore(tmp_path / "s.db"), record=False)
-        return TestClient(app), kite, client
+        return TestClient(app, headers=headers), kite, client
     return make
 
 

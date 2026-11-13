@@ -1,8 +1,8 @@
 # T-1137 (owner decision 20 Oct 2026: "replay by default, plus a read-only live mirror of production's market data
 # during sessions; no second Kite key"). Used only by `Run-Docker.ps1 -Stack dev -Mirror`, on top of compose.yaml.
 # Owner 25 Oct 2026: market-data-only access. The dev web app joins production's market-mirror network, on which only
-# production's market-data container answers (not its whole backend network: no broker, ideas, trades or
-# account reads), and reads market data through its GET-only relay (lib/server/market-insight/relay-service.server.js,
+# production's market-data container answers (not its whole backend network: no broker, ideas or trades; T-3497: its
+# Kite account reads and permission probe need production's service token, which the dev stack does not hold), and reads market data through its GET-only relay (lib/server/market-insight/relay-service.server.js,
 # allowlisted read paths), labelled MIRRORED. It holds no Kite key or token, and nothing it does can write to
 # production or log production out.
 services:

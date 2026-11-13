@@ -51,7 +51,11 @@ services:
       - /tmp:rw,noexec,nosuid,size=64m,uid=10001,gid=10001,mode=1770
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
-    restart: unless-stopped
+    # T-3484 (owner rule T-2123: a collector problem is an incident, never an automatic restart): Docker never restarts
+    # it. The watchdog's morning start and its first run after a PC or Docker restart start a stopped collector
+    # (rest_cycle.start_step -> mm start -> Run-Docker -Action feed-up -StartOnly); a collector that stopped while
+    # Docker ran (a crash) is not started again inside the change freeze: it stays an incident (watchdog.collector_crashed).
+    restart: "no"
     environment:
       PYTHONPATH: /opt/mia
       PYTHONDONTWRITEBYTECODE: "1"

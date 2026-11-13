@@ -719,12 +719,15 @@ def start_decision(now: datetime, *, window: dict | None, rested: str | None, st
 def start_step(state: dict, new_state: dict, now: float, *, window: dict | None, rested: str | None,
                rows: list[dict], maintenance: bool, dry_run: bool, launch, state_dir: Path = STATE_DIR,
                collector_rested: str | None = None, deploying: str = "", ai_on: bool | None = None,
-               ollama_up=None, ai_app=None, engine_down: bool = False) -> dict:
+               ollama_up=None, ai_app=None, engine_down: bool = False, crashed_feed: bool = False) -> dict:
     """The watchdog's part of the morning start (every run, also while resting). Idempotent: one start per attempt
     slot, recorded in the watchdog state before the launch; one rest-log line per start and per failed attempt.
     Returns the decision plus ``actions``: a failed attempt reports each missing tier-1 service as a container incident
     (the T-2126 service-down alert). ``engine_down``: the watchdog could not reach the Docker engine this run (11 Nov
-    2026): the start and failure rows say so (``mm start`` then starts Docker Desktop first, ensure_engine)."""
+    2026): the start and failure rows say so (``mm start`` then starts Docker Desktop first, ensure_engine).
+    ``crashed_feed`` (T-3484): inside the change freeze the collector stopped while Docker ran (watchdog.collector_crashed):
+    a crash stays an incident and is never started again by the watchdog (its own container row reports it); a collector
+    that went down with the PC or Docker is still started (restart "no": nothing else starts it)."""
     # T-2409 (30 Oct 14:44: a web hotfix was undone 30 s later): a container still starting after a deploy's compose up is
     # coming up, not missing. Counting only 'healthy' made the watchdog read the deploy's own new container as a stack
     # that is down (the deploy had already cleared its maintenance flag) and start the whole stack from the older build.
@@ -732,7 +735,7 @@ def start_step(state: dict, new_state: dict, now: float, *, window: dict | None,
           and r.get("health") in ("healthy", "starting", None, "")}
     day = (window or {}).get("day")
     # T-2344: a collector that rested after today's own work is down on purpose until the next morning start
-    resting_feed = FEED if collector_rested and day and collector_rested >= day else frozenset()
+    resting_feed = FEED if (collector_rested and day and collector_rested >= day) or crashed_feed else frozenset()
     missing = [s for s in TIER1 if s not in up and s not in resting_feed]
     mine = dict(state.get("start") or {})
     if mine.get("day") != day:
@@ -915,6 +918,8 @@ def nightly_row(state_dir: Path, session: str) -> dict | None:
 
 
 NIGHTLY_FALLBACK_MINUTES = 30   # deploy/ops.conf NIGHTLY_FALLBACK_MINUTES when unset or not a number
+NIGHTLY_RETRY_S = 5 * 60        # T-3486: a launch that failed is tried again this long after it
+NIGHTLY_LAUNCH_ATTEMPTS = 3      # per session; then one nightly_gave_up row
 
 
 def nightly_step(state: dict, new_state: dict, conf: dict, now: float, *, dry_run: bool, schedule, launch,
@@ -952,10 +957,36 @@ def nightly_step(state: dict, new_state: dict, conf: dict, now: float, *, dry_ru
         return {"action": "none", "reason": decision["reason"]}
     if dry_run:
         return {"action": "start", "reason": decision["reason"], "result": "dry run"}
+    # T-3486 (review 13 Nov 2026): the row said started and the session was marked BEFORE launch(), so a launch that
+    # raised still read as started and was never tried again. Now the row follows a successful launch; a failed one
+    # writes a nightly_failed row and is tried again NIGHTLY_RETRY_S later, at most NIGHTLY_LAUNCH_ATTEMPTS per session.
+    failed = mine.get("failed") if isinstance(mine.get("failed"), dict) and mine["failed"].get("session") == key else {}
+    tries = int(failed.get("n") or 0)
+    last = _parse_at(failed.get("at"))
+    if last is not None and (when - last).total_seconds() < NIGHTLY_RETRY_S:
+        return {"action": "none", "reason": f"the nightly suite of {key} failed to start ({failed.get('reason')}); "
+                                            f"tried again {NIGHTLY_RETRY_S // 60} min after it"}
+    try:
+        launch(NIGHTLY)
+    except Exception as exc:   # noqa: BLE001 - any launch failure is a row and a bounded retry, never a silent stop
+        why = f"{type(exc).__name__}: {exc}"[:200]
+        tries += 1
+        mine["failed"] = {"session": key, "n": tries, "at": when.isoformat(), "reason": why}
+        gave_up = tries >= NIGHTLY_LAUNCH_ATTEMPTS
+        if gave_up:   # no more tries for this session: the session is marked so later runs stay quiet
+            mine.update({"session": key, "at": when.isoformat()})
+        log_row(state_dir, {"at": when.isoformat(), "event": "nightly_gave_up" if gave_up else "nightly_failed",
+                            "session": key, "by": "watchdog", "attempt": tries, "reason": why})
+        return {"action": "start", "reason": decision["reason"],
+                "result": f"nightly launch failed ({why}): " + ("not tried again" if gave_up
+                                                               else f"tried again in {NIGHTLY_RETRY_S // 60} min"),
+                "incident": {"service": "nightly-suite", "action": "report",
+                             "reason": f"the nightly full suite of {key} did not start (attempt {tries}): {why}"}}
+    mine.pop("failed", None)
     mine.update({"session": key, "at": when.isoformat()})
     log_row(state_dir, {"at": when.isoformat(), "event": "nightly", "session": key, "by": "watchdog", "started": True,
+                        "attempt": tries + 1,
                         "reason": f"the night rest of {key} had not started the suite: {decision['reason']}"})
-    launch(NIGHTLY)
     return {"action": "start", "reason": decision["reason"], "result": "nightly full suite started"}
 
 

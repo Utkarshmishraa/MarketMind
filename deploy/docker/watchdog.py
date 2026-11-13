@@ -8,7 +8,8 @@ container gets the Docker socket. Each run:
    ``unhealthy`` for READY_FAIL_LIMIT consecutive runs is restarted, at most RESTART_BUDGET times per container per
    rolling hour; past the budget it is handed to a human (incident, no restart). Docker itself restarts a container
    that CRASHED (restart: unless-stopped), so the watchdog only reports those; one that stays exited under that policy
-   was stopped on purpose (``stopped``: shown as not running, never an incident row; not_running_action).
+   was stopped on purpose (``stopped``: shown as not running, never an incident row; not_running_action). T-3484: the
+   collector has restart "no": its crash is an incident, never restarted inside the change freeze (collector_crashed).
 2. Before restarting the Orchestrator it sends SIGUSR1 (all-thread stack dump, T-793) and saves the last minutes of
    its log to diagnostics/, so a hang's cause survives the restart that ends it.
 3. Checks free space on the drive that holds the Docker data root (DISK_WARN_GB / DISK_FAIL_GB, deploy/ops.conf).
@@ -224,7 +225,8 @@ def containers(inspect: list[dict]) -> list[dict]:
 
 # 24 Oct live check (23 Oct 19:28Z - 24 Oct 00:26Z: 299 runs of "container exited (Docker restarts it)" for web, trades,
 # collector, broker, market-data and ai while the owner had stopped them on purpose; Docker restarted none of them).
-# Every service runs with restart: unless-stopped (compose.yaml), so a CRASHED container is restarted by Docker itself
+# Every app service runs with restart: unless-stopped (compose.yaml; T-3484: the collector has "no", its exit is always
+# reported), so a CRASHED container is restarted by Docker itself
 # (status "restarting", or running again with a higher RestartCount: lifecycle_actions). One that stays "exited" under
 # that policy was stopped (docker stop / compose stop / Docker Desktop): an intended state, not an incident.
 SELF_RESTART_POLICIES = ("unless-stopped", "always")
@@ -267,6 +269,28 @@ def not_running_action(svc: str, row: dict) -> dict:
     policy = row.get("restart_policy") or "unknown"
     return {"service": svc, "action": "report",
             "reason": f"container {status} ({exit_text}) and Docker will not restart it (restart policy {policy})"}
+
+
+def collector_crashed(inspect: list[dict] | None) -> bool:
+    """T-3484 (pure): the collector's own container stopped while Docker kept running, i.e. it crashed (or was stopped
+    by hand) rather than going down with the PC or Docker. Its restart policy is "no", so after a PC or Docker restart
+    it is the one container still exited while the app containers (unless-stopped) were started again by Docker: their
+    oldest StartedAt is after its FinishedAt. A crash in session finishes after the app containers started. No running
+    app container (the stack is down: a rest, a reboot before Docker started them) is never a crash."""
+    feed_finished, app_started = None, []
+    for c in inspect or []:
+        labels = (c.get("Config") or {}).get("Labels") or {}
+        if str(labels.get("com.docker.compose.oneoff", "")).lower() == "true":
+            continue
+        svc, state = labels.get("com.docker.compose.service", ""), c.get("State") or {}
+        if svc in FEED and str(c.get("Name", "")).lstrip("/") == f"{PROJECT}-{svc}":
+            if state.get("Status") in ("exited", "dead"):
+                feed_finished = _docker_epoch(state.get("FinishedAt", ""))
+        elif svc and svc not in FEED and state.get("Status") == "running":
+            started = _docker_epoch(state.get("StartedAt", ""))
+            if started is not None:
+                app_started.append(started)
+    return feed_finished is not None and bool(app_started) and feed_finished >= min(app_started)
 
 
 def decide(rows: list[dict], state: dict, now: float, *, fail_limit: int = 3, budget: int = 3,
@@ -664,14 +688,40 @@ def port_open(port: int, host: str = "127.0.0.1", timeout: float = 3.0) -> bool:
         return False
 
 
-def port_actions(rows: list[dict], probe=port_open) -> list[dict]:
-    """A running, healthy container whose published port refuses from Windows: restart it (re-registers the port)."""
+def port_actions(rows: list[dict], state: dict, now: float, probe=port_open, *, fail_limit: int = 3,
+                 budget: int = 3) -> list[dict]:
+    """A running, healthy container whose published port refuses from Windows: restart it (re-registers the port).
+    T-3499 (review 13 Nov 2026: one failed 3 s probe restarted web every run, in session too, dropping the Desk): the
+    same rule as an unhealthy container (decide): ``fail_limit`` refusing runs in a row before a restart, at most
+    ``budget`` restarts of the container per hour (the one ``restarts`` list decide keeps, so health and port restarts
+    share it), then a handover. Mutates ``state`` (decide's new state): its counter is ``fails['<service>:port']``."""
     out = []
+    fails = state.setdefault("fails", {})
+    restarts = state.setdefault("restarts", {})
     for row in rows:
-        port = PUBLISHED.get(row.get("service", ""))
-        if port and row.get("status") == "running" and row.get("health") == "healthy" and not probe(port):
-            out.append({"name": row["name"], "service": row["service"], "action": "restart", "diagnose": False,
-                        "reason": f"published port {port} refuses connections from Windows while the container is healthy"})
+        svc = row.get("service", "")
+        port = PUBLISHED.get(svc)
+        if not (port and row.get("status") == "running" and row.get("health") == "healthy"):
+            continue
+        key = f"{svc}:port"
+        if probe(port):
+            fails.pop(key, None)
+            continue
+        fails[key] = fails.get(key, 0) + 1
+        why = f"published port {port} refuses connections from Windows while the container is healthy"
+        if fails[key] < fail_limit:
+            out.append({"name": row["name"], "service": svc, "action": "wait", "fails": fails[key],
+                        "reason": f"{why} ({fails[key]}/{fail_limit})"})
+            continue
+        recent = [t for t in restarts.get(svc, []) if now - t < HOUR]
+        if len(recent) >= budget:
+            out.append({"name": row["name"], "service": svc, "action": "handover",
+                        "reason": f"{why}, and {budget} restarts in the last hour: a human must look"})
+            continue
+        restarts[svc] = recent + [now]
+        fails[key] = 0
+        out.append({"name": row["name"], "service": svc, "action": "restart", "diagnose": False,
+                    "reason": f"{why} for {fail_limit} runs"})
     return out
 
 
@@ -908,6 +958,47 @@ def _write_atomic(path: Path, body: dict) -> None:
     tmp = path.with_name(path.name + ".tmp")
     tmp.write_text(json.dumps(body), encoding="utf-8")
     os.replace(tmp, path)
+
+
+# T-3498 (review 13 Nov 2026): state.json was written in place (the task has a 5-minute kill) and a parse error silently
+# became {}: the restart budgets, the failure counters and the rest / start / nightly records reset with no trace.
+STATE_SERVICE = "watchdog-state"
+
+
+def state_backup(state_file: Path) -> Path:
+    return state_file.with_name(state_file.name + ".bak")
+
+
+def load_state(state_file: Path) -> tuple[dict, dict | None]:
+    """(state, incident action or None). A missing file is the first run ({}); an unreadable or torn one falls back to
+    the last good copy (<state>.bak) and is one ``report`` action naming what happened."""
+    try:
+        state = json.loads(state_file.read_text(encoding="utf-8"))
+        if not isinstance(state, dict):
+            raise ValueError(f"not a JSON object ({type(state).__name__})")
+        return state, None
+    except FileNotFoundError:
+        return {}, None
+    except (OSError, ValueError) as exc:
+        why = f"{type(exc).__name__}: {exc}"[:160]
+    bak = state_backup(state_file)
+    try:
+        state = json.loads(bak.read_text(encoding="utf-8"))
+        if not isinstance(state, dict):
+            raise ValueError("not a JSON object")
+    except (OSError, ValueError):
+        return {}, {"service": STATE_SERVICE, "action": "report",
+                    "reason": f"{state_file.name} unreadable ({why}) and no readable {bak.name}: restart budgets and "
+                              "rest / start / nightly records start empty"}
+    return state, {"service": STATE_SERVICE, "action": "report",
+                   "reason": f"{state_file.name} unreadable ({why}): the last good copy {bak.name} is used"}
+
+
+def save_state(state_file: Path, body: dict, *, previous: dict | None) -> None:
+    """Whole file or none (tmp + os.replace); the state this run started from, when it was good, is kept as .bak."""
+    if previous:
+        _write_atomic(state_backup(state_file), previous)
+    _write_atomic(state_file, body)
 
 
 def owner_restart_step(rows: list[dict], actions: list[dict], conf: dict, now: float, *, dry_run: bool, blocked: str,
@@ -1895,10 +1986,7 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
     freeze_held = bool(freeze_now(datetime.now(timezone.utc), conf)["held"])   # in session (G9): one answer per run
     state_dir = data_root / "watchdog"
     state_file = state_dir / "state.json"
-    try:
-        state = json.loads(state_file.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        state = {}
+    state, state_problem = load_state(state_file)   # T-3498: a torn file falls back to the .bak with an incident row
     # T-2442: a deploy / rollback / hotfix holds the one deploy lock for its whole run (also after its compose up, while
     # its post-deploy check runs): no morning start and no rest decides against it. Review 30 Oct: a lock whose process
     # is gone or that is older than DEPLOY_LOCK_MAX_MINUTES (deploy/ops.conf) is stale: not waited for, one incident row
@@ -1934,7 +2022,9 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
                     a.update(action="deploying", reason=a["reason"].split(" (", 1)[0] + " during a deploy (maintenance flag)")
         if os.name == "nt":   # the forwarded ports are only seen from the Windows side
             already = {a.get("name") for a in actions}
-            actions += [a for a in port_actions(rows) if a["name"] not in already]
+            actions += [a for a in port_actions(rows, new_state, now, fail_limit=_int(conf, "READY_FAIL_LIMIT", 3),
+                                                budget=_int(conf, "RESTART_BUDGET", 3))
+                        if a["name"] not in already]
         ids = container_ids(raw)
         # P4: degraded loops become an incident row; T-1532: probed at most every READY_PROBE_EVERY_S while healthy
         actions += ready_actions(rows, cached_ready_reader(state, new_state, ids, now, ready_reader or read_ready))
@@ -1952,6 +2042,8 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
         except Exception as exc:   # noqa: BLE001
             memory_series = {"error": f"{type(exc).__name__}: {exc}"[:200]}
     actions += stale_lock_actions(lock)
+    if state_problem:
+        actions.append(state_problem)
     if left_over:
         actions.append({"service": "maintenance-flag", "action": "report", "reason": left_over})
     # T-2099 / T-2123 (owner 29 Oct 2026): the automatic morning start of both projects and the local AI, from the day's
@@ -1965,7 +2057,8 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
                                      maintenance=bool(paused), dry_run=dry_run or data_root != DATA_ROOT,
                                      launch=REST.launch_hidden, state_dir=state_dir,
                                      collector_rested=(state.get("rest") or {}).get("collector_rested_session"),
-                                     engine_down=bool(stalled), deploying=deploying)
+                                     engine_down=bool(stalled), deploying=deploying,
+                                     crashed_feed=freeze_held and collector_crashed(raw))
         actions += start_note.get("actions") or []
     except Exception as exc:   # noqa: BLE001 - never breaks a watchdog run
         start_note = {"action": "none", "error": f"{type(exc).__name__}: {exc}"[:200]}
@@ -2085,6 +2178,8 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
                                              launch=REST.launch_hidden, state_dir=state_dir)
         except Exception as exc:   # noqa: BLE001
             nightly_note = {"action": "none", "error": f"{type(exc).__name__}: {exc}"[:200]}
+    if nightly_note.get("incident"):   # T-3486: a nightly launch that failed is its own incident row
+        rest_incidents.append(nightly_note["incident"])
     report = {"at": stamp, "dry_run": dry_run, "perf": perf_note, "live_checks": live_checks_note, "jobs_cpu": jobs_cpu_note, "maintenance": paused, "containers": len(rows), "ai": ai_state(rows),
               "resting": bool(resting), "rest": rest_note, "nightly": nightly_note, "start": start_note,
               "deploying": deploying,
@@ -2096,7 +2191,7 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
     if not dry_run:
         state_dir.mkdir(parents=True, exist_ok=True)
         if not paused:
-            state_file.write_text(json.dumps(new_state), encoding="utf-8")
+            save_state(state_file, new_state, previous=state)   # T-3498: whole file or none, the last good kept as .bak
         # T-1276: every real run, paused or not, so the Watchdog card can tell a running watchdog from a missing one
         interval = 60 * max(1, _int(conf, "WIN_WATCHDOG_INTERVAL_MINUTES", 2))
         tmp = state_dir / "status.json.tmp"   # whole file or none: the reader never sees half a write
