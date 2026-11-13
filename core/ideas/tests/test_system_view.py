@@ -100,7 +100,7 @@ def test_a_view_naming_an_unknown_part_is_refused():
 
 
 def test_every_view_is_made_of_known_parts():
-    assert set(parts_mod.VIEWS) == {"health", "jobs", "storage", "kite", "settings", "strategies"}
+    assert set(parts_mod.VIEWS) == {"health", "jobs", "storage", "kite", "settings", "strategies", "readiness"}
     names = {n for v in parts_mod.VIEWS.values() for n in v}
     assert names == set(parts_mod.ROUTES) | set(parts_mod.LOCAL) and not set(parts_mod.ROUTES) & set(parts_mod.LOCAL)
 

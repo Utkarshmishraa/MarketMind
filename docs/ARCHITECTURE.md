@@ -75,7 +75,10 @@ flowchart LR
   (`market_data/chain.py`) and the ideas liquidity prefetch (`ideas/ideas/liquidity.py`) both use it; the
   strike probe no longer waits for a quote (a pending quote is QUOTE_PENDING, still fail closed).
 - **Morning check** (T-1211): `scripts/go_no_go.py`, 08:30 IST on trading days, writes GO / NO-GO to
-  `local-data/docker/orchestrator-state/morning-check/`.
+  `local-data/docker/orchestrator-state/morning-check/`. T-3509: its service, Kite and data lines are the stages of the
+  one readiness view (`core/ideas/system_view/readiness.py`: services started, services ready, Kite login verified,
+  market data stream, start-up reads, ready for the session; optional sources never block), the same view System >
+  Health draws (`GET /api/ideas/view/system/readiness`).
 - **Secrets** stay in the machine env files and the service-token file; containers get them by mount, never in images
   or logs.
 

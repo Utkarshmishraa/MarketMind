@@ -321,6 +321,28 @@ def raw_capture_line(engine: dict | None) -> dict | None:
             "coverage_rows": coverage_rows(cov)}
 
 
+def stream_facts(engine: dict | None, engine_error: str | None, today: str) -> dict:
+    """T-3509: the collector's stream facts the morning readiness view (system_view.readiness) judges DATA_READY on,
+    from the same engine /health read (no second read): the day of the instrument list it planned on and the contracts
+    of each exchange in it (raw capture plan + coverage), whether its Kite stream is connected, the packets taken today
+    and the engine's own readiness block (kite_auth, ticks_flowing). Facts only; the judgement is the view's."""
+    if engine is None:
+        return {"answered": False, "error": engine_error or "no reply"}
+    raw = engine.get("raw_capture") if isinstance(engine.get("raw_capture"), dict) else {}
+    plan, cov = raw.get("plan") or {}, raw.get("coverage") or {}
+    updates, capture = raw.get("updates") or {}, engine.get("capture") or {}
+    ticks = engine.get("ticks_today") if isinstance(engine.get("ticks_today"), dict) else {}
+    packets = int(updates.get("today") or 0) if raw.get("day") == today else 0
+    if not packets and ticks.get("session") == today:
+        packets = int(ticks.get("accepted") or 0)
+    connected = bool(capture.get("ticker_connected")) or (engine.get("ws") or {}).get("state") == "connected"
+    return {"answered": True, "plan_day": plan.get("day"), "plan_note": plan.get("note"),
+            "lists": {str(ex): int((row or {}).get("intended") or 0) for ex, row in (cov.get("by_exchange") or {}).items()},
+            "connected": connected, "ws_state": (engine.get("ws") or {}).get("state"), "packets_today": packets,
+            "last_update_age_s": updates.get("last_update_age_s", engine.get("last_tick_age_s")),
+            "readiness": engine.get("readiness") if isinstance(engine.get("readiness"), dict) else None}
+
+
 EXCHANGE_WORDS = {"NFO": "NSE F&O", "BFO": "BSE F&O"}
 BAND_WORDS = {"near": "near the money", "wings": "spread wings and hedges", "far": "far strikes", "future": "futures"}
 
@@ -383,6 +405,7 @@ def build_view(now: datetime, *, schedule, live: dict[str, dict], record: dict |
                        "to": live_window[-1] if live_window else None,
                        "history_to": history_window[-1] if history_window else None},
             "datasets": datasets, "ticks": ticks, "backfill": backfill, "raw_capture": raw,
+            "stream": stream_facts(engine, engine_error, today),
             "record": {"written_at": (record or {}).get("written_at"), "error": record_error},
             "read_only": True}
 
