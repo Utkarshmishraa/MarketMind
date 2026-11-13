@@ -239,27 +239,65 @@ async def fetch_chain(symbol: str, expiry: str | None, client_factory=None) -> d
 
 
 EQUITY_QUOTE_TIMEOUT_S = 3.0   # T-501: the approval's one equity quote read (the option batch's client cap)
+EQUITY_QUOTES_PER_CALL = 50    # market-data /api/market/quotes accepts at most 50 NSE instruments per call
+
+
+def equity_symbol(symbol: str | None) -> str:
+    """The NSE symbol key of a stock card (upper case, trimmed): the key of equity_quotes' answer."""
+    return str(symbol or "").strip().upper()
 
 
 async def equity_quote(symbol: str | None, client_factory=None) -> tuple[dict | None, str | None]:
     """T-501 (audit K4: "equity cards approvable with no live price"): the live NSE price of a stock idea at approval,
     from Insight's shared quote route (/api/market/quotes: the Kite WebSocket book, else Kite REST), as
     ({"ltp", "as_of", "source"}, None), or (None, a plain reason). ``as_of`` is Kite's own quote time (IST), so the gate's
-    quote age limit applies to the price, not to our read. Never raises; nothing is fetched while the market is quiet."""
-    sym = str(symbol or "").strip().upper()
-    if not re.fullmatch(r"[A-Z0-9&._-]{1,60}", sym):
-        return None, "the card names no NSE stock"
+    quote age limit applies to the price, not to our read. Never raises; nothing is fetched while the market is quiet.
+    One symbol's read of equity_quotes (the one parser)."""
+    return (await equity_quotes([symbol], client_factory))[equity_symbol(symbol)]
+
+
+async def equity_quotes(symbols, client_factory=None) -> dict[str, tuple[dict | None, str | None]]:
+    """13 Nov (live: monitor_build_slow annotate.row.equity_quote=21.9 s cumulative, one quotes call per stock row, each
+    queued behind Kite REST pacing): the live NSE price of every stock card of one read in ONE /api/market/quotes call
+    per EQUITY_QUOTES_PER_CALL symbols. Returns {equity_symbol(s): (quote, None) or (None, plain reason)} for every
+    given symbol, with exactly equity_quote's per-symbol answers. Never raises."""
+    out: dict[str, tuple[dict | None, str | None]] = {}
+    valid: list[str] = []
+    for symbol in symbols:
+        sym = equity_symbol(symbol)
+        if sym in out or sym in valid:
+            continue
+        if re.fullmatch(r"[A-Z0-9&._-]{1,60}", sym):
+            valid.append(sym)
+        else:
+            out[sym] = (None, "the card names no NSE stock")
+    if not valid:
+        return out
     if quiet_since(clk.now()) is not None:
-        return None, "the market is closed, so there is no live price"
-    try:
-        status, body = await _get_json(client_factory or _client, EQUITY_QUOTE_TIMEOUT_S,
-                                       f"{_base()}/api/market/quotes?symbols={_url_quote('NSE:' + sym, safe='')}")
-    except Exception as exc:   # noqa: BLE001 - fail closed: no quote, with the reason
-        return None, f"the live price could not be read ({type(exc).__name__})"
+        return {**out, **{sym: (None, "the market is closed, so there is no live price") for sym in valid}}
+
+    async def chunk(names: list[str]) -> None:
+        query = "&".join(f"symbols={_url_quote('NSE:' + sym, safe='')}" for sym in names)
+        try:
+            status, body = await _get_json(client_factory or _client, EQUITY_QUOTE_TIMEOUT_S,
+                                           f"{_base()}/api/market/quotes?{query}")
+        except Exception as exc:   # noqa: BLE001 - fail closed: no quote, with the reason
+            out.update({sym: (None, f"the live price could not be read ({type(exc).__name__})") for sym in names})
+            return
+        for sym in names:
+            out[sym] = _equity_answer(sym, status, body)
+    await asyncio.gather(*(chunk(valid[i:i + EQUITY_QUOTES_PER_CALL])
+                           for i in range(0, len(valid), EQUITY_QUOTES_PER_CALL)))
+    return out
+
+
+def _equity_answer(sym: str, status: int, body) -> tuple[dict | None, str | None]:
+    """One symbol's answer from a /api/market/quotes body (equity_quotes)."""
     row = ((body or {}).get("quotes") or {}).get(f"NSE:{sym}") if status == 200 and isinstance(body, dict) else None
     if not isinstance(row, dict):
-        return None, "the live price is still being fetched" if sym in str((body or {}).get("pending") or "") \
-            else "no live price was returned for it"
+        pending = (body or {}).get("pending") if isinstance(body, dict) else None
+        coming = f"NSE:{sym}" in pending if isinstance(pending, list) else sym in str(pending or "")
+        return None, "the live price is still being fetched" if coming else "no live price was returned for it"
     ltp, stamp = _num(row.get("last_price")), str(row.get("timestamp") or row.get("last_trade_time") or "")
     try:
         at = datetime.fromisoformat(stamp.replace(" ", "T"))
