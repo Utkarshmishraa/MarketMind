@@ -668,9 +668,9 @@ class Operations:
             """T-3414: every service's logs in one read (ideas.operations_logs; owner-only at the front door). Reads
             only: the queued rows are not flushed (at most one writer flush late)."""
             from ideas import operations_logs
-            from ideas.ops_board import _state_dir
+            from shared.collector_state import watchdog_dir   # T-3475: the one reader of the watchdog folder
             try:
-                return await asyncio.to_thread(operations_logs.read, self.store.connect, _state_dir(), service=service,
+                return await asyncio.to_thread(operations_logs.read, self.store.connect, watchdog_dir(), service=service,
                                                level=level, since=since, until=until, q=q, limit=limit)
             except ValueError as exc:
                 raise HTTPException(422, str(exc)) from exc

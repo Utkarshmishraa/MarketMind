@@ -355,7 +355,8 @@ if ($Stack -eq 'dev') {
 # the named volumes of deploy/docker/data-volumes.json, prepared by Initialize-MmDataVolumes before 'up'.
 $requiredDataDirs = @(
     'server-state', 'server-candles\config', 'server-candles\tickers', 'insight-session', 'orchestrator-state\morning-check',
-    'aiad-client', 'archive-outbox', 'secrets', 'telemetry', 'watchdog', 'restart-requests'
+    'aiad-client', 'archive-outbox', 'secrets', 'telemetry', 'watchdog', 'restart-requests',
+    'logs'   # T-3477: the whole-day docker logs: log_copy.py writes them on the host, ideas reads them read-only
 )
 . (Join-Path $PSScriptRoot 'DataVolumes.ps1')
 foreach ($name in $requiredDataDirs) {

@@ -35,6 +35,7 @@
     {"host_dir": "orchestrator-state/morning-check", "why": "written on the HOST by scripts/go_no_go.py (08:30 task); ideas reads it read-only"},
     {"host_dir": "watchdog", "why": "written on the HOST by deploy/docker/watchdog.py; ideas reads it read-only"},
     {"host_dir": "archive-outbox", "why": "read on the HOST by Mirror-Archive.ps1 (copies to the external drive)"},
+    {"host_dir": "logs", "why": "T-3477: the whole-day docker logs written on the HOST by deploy/docker/log_copy.py (redacted); ideas reads them read-only"},
     {"host_dir": "restart-requests", "why": "T-1519: ideas writes the owner's restart request file; the HOST watchdog reads it (one small file)"}
   ],
   "safety": {"volume": "safety", "keep": 1, "window_ist": ["09:00", "16:00"], "interval_minutes": 60},
