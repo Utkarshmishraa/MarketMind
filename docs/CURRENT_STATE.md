@@ -8,25 +8,25 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `3078f7cf` | 13 Nov 08:06 IST | deploy/gate of 3078f7cf, check passed |
-| broker | `3078f7cf` | 13 Nov 08:06 IST | deploy/gate of 3078f7cf, check passed |
-| collector | `32e24032` | 13 Nov 06:15 IST | deploy collector 32e24032, check passed |
-| ideas | `017ca143` | 13 Nov 12:55 IST | hotfix of 017ca143, check passed |
-| jobs | `3078f7cf` | 13 Nov 08:06 IST | deploy/gate of 3078f7cf, check passed |
-| market-data | `3078f7cf` | 13 Nov 08:06 IST | deploy/gate of 3078f7cf, check passed |
-| trades | `3078f7cf` | 13 Nov 08:06 IST | deploy/gate of 3078f7cf, check passed |
-| web | `96b732ec` | 13 Nov 10:23 IST | hotfix of 96b732ec, check passed |
+| ai | `985219c3` | 13 Nov 20:23 IST | deploy/gate of 985219c3, check passed |
+| broker | `985219c3` | 13 Nov 20:23 IST | deploy/gate of 985219c3, check passed |
+| collector | `985219c3` | 13 Nov 20:24 IST | deploy collector 985219c3, check passed |
+| ideas | `985219c3` | 13 Nov 20:23 IST | deploy/gate of 985219c3, check passed |
+| jobs | `985219c3` | 13 Nov 20:23 IST | deploy/gate of 985219c3, check passed |
+| market-data | `985219c3` | 13 Nov 20:23 IST | deploy/gate of 985219c3, check passed |
+| trades | `985219c3` | 13 Nov 20:23 IST | deploy/gate of 985219c3, check passed |
+| web | `985219c3` | 13 Nov 20:23 IST | deploy/gate of 985219c3, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 13 Nov 20:24 IST · `985219c3` · collector deployed, check passed · collector at 985219c3; no ticket names this commit
+- 13 Nov 20:23 IST · `985219c3` · deployed, check passed · T-3441, T-3443, T-3444, T-3445, T-3447, T-3448, T-3449, T-3464, T-3471
 - 13 Nov 12:55 IST · `017ca143` · hotfix: ideas, check passed · T-3472
 - 13 Nov 10:28 IST · `73563031` · hotfix: ideas, check passed · T-3463
 - 13 Nov 10:23 IST · `96b732ec` · hotfix: web, check passed · T-3462
-- 13 Nov 10:14 IST · `129f5c63` · hotfix: web, check passed · web at 129f5c63; no ticket names this commit
-- 13 Nov 09:46 IST · `92b3673c` · hotfix: web, check passed · web at 92b3673c; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (91):
+**Open P0/P1 tickets** (93):
 
 - T-3094 P0 (in progress): Deep review of the idea-to-notification system: every limit with source and evidence, past patches, root caus…
 - T-3114 P0 (in review): Notification review fixes before a session: a late idea silent after its window's notice, 'Ready' shown on an…
@@ -53,7 +53,7 @@
 - T-3103 P1 (in review): Alert filter lab: test any setup against recorded alerts; first 9/20 EMA cross on 15 min, large volume, price…
 - T-3129 P1 (in review): Test a setup results: a chart per idea to verify the cross: candles, EMA or DEMA lines, cross marker, Supertr…
 - T-3202 P1 (in progress): Machine health guard: one heavy job at a time, memory and heat watched, jobs wait when the PC is short
-- … and 66 more (Development page)
+- … and 68 more (Development page)
 
 **Waits on the owner** (1; the Development page's Needs you rule):
 

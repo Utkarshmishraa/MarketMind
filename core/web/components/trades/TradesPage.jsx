@@ -30,6 +30,7 @@ import {extraKpis} from './trades-extras';
 import TradebookImport from './TradebookImport';
 import PullbackRead from './PullbackRead';
 import EveningNotes from './EveningNotes';
+import {TradeAlerts} from './history/DayAndAlerts';
 import {EVENING_NOTES_ANCHOR} from './evening-notes';
 import styles from './Trades.module.css';
 
@@ -63,7 +64,9 @@ export function tradesCards({view, selected, now, canTrack = false, history = nu
   // owner 7 Nov 2026: the Pullback read of the selected open position, labelled AI (the service's stored read only)
   const pullback = selected?.kind === 'open' ? [{id: 'pullback', title: 'Pullback read', chip: <span className="ui-chip" data-tone="info">AI</span>,
     body: <PullbackRead positionId={selected.row.id} />}] : [];
-  return [file, ...pullback];
+  // owner 13 Nov 2026: Alerts on your trades sits right below the Pullback read (was at the foot of the list)
+  const alerts = {id: 'alerts', title: 'Alerts on your trades', body: <div data-testid="list-alerts"><TradeAlerts now={now} /></div>};
+  return [file, ...pullback, alerts];
 }
 
 export const HISTORY_VIEWS = Object.freeze([['performance', 'Performance'], ['journal', 'Journal and evening notes']]);

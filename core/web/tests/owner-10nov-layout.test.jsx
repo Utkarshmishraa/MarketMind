@@ -65,8 +65,7 @@ describe('Trades in its old organisation', () => {
     const at = id => html.indexOf(`data-testid="${id}"`);
     expect(at('trades-open')).toBeGreaterThan(-1);
     expect(at('trades-open')).toBeLessThan(at('trades-closed'));
-    expect(at('trades-closed')).toBeLessThan(at('list-alerts'));
-    expect(at('list-alerts')).toBeLessThan(at('history-link'));
+    expect(at('trades-closed')).toBeLessThan(at('history-link'));
     expect(at('history-link')).toBeLessThan(at('list-kite-check'));
     expect(html).toMatch(/<details[^>]*data-testid="list-kite-check"/);
     expect(html).not.toContain('data-testid="history-views"');
