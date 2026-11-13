@@ -529,7 +529,8 @@ def nightly_of(family: str, view: dict | None = None) -> dict:
     rule = next((r for r in body.get("rules") or [] if r.get("name") == family), None)
     if rule is None:
         return {"state": "UNAVAILABLE", "reason": f"{family} is not in the research rule library yet"}
-    out = {"state": rule.get("state"), "session": body.get("session"), "built_at": body.get("built_at"), "reason": rule.get("reason")}
+    out = {"state": rule.get("state"), "session": body.get("session"), "built_at": body.get("built_at"), "reason": rule.get("reason"),
+           "survivorship": survivorship_of(rule, body)}
     key, line = next(iter((rule.get("tiers") or {}).items()), (None, None))
     if rule.get("state") in ("OK", "WAITING_BUDGET") and line:
         p, f = line.get("primary") or {}, line.get("forward") or {}
@@ -556,6 +557,22 @@ TILT_BASIS = (f"By market type, {TILT_LABEL}: a label, never a gate. Backtest: t
               f"{rr.MIN_N} or more and a mean at or below zero, otherwise not clear (no multiple-test adjustment: hence uncalibrated). "
               f"Live: paper trades with a recorded quote, by the market type stored at entry; {rr.MIN_N} or more with a mean at or below "
               "zero lower the tilt one step; the live record alone never raises it.")
+
+
+# T-3500 (review 13 Nov 2026): the research library grades a stock rule on TODAY's F&O list for every past date while
+# backtest.yaml fo_membership.research_rules is off (the dated history of T-3448 covers only Oct 2025 onward, so it is not on yet):
+# stocks that left F&O are missing and the ones that joined late are read back in time. Every tilt of such a row says so.
+SURVIVORSHIP_WORDS = ("Stocks: graded on today's F&O list for every past date (survivorship: stocks that left F&O are missing), "
+                      "so a stock figure may read better than it was.")
+POINT_IN_TIME = "POINT_IN_TIME_FO_MEMBERSHIP"   # backtest.research_rules Data.fo_basis()["basis"] when the switch is on
+
+
+def survivorship_of(rule: dict, body: dict) -> bool:
+    """True when ``rule`` reads F&O stocks and the night's stock universe was not the dated F&O membership (T-3448)."""
+    if "FNO_STOCKS" not in (rule.get("universe") or ()):
+        return False
+    basis = body.get("fo_stock_universe")
+    return not (isinstance(basis, dict) and basis.get("basis") == POINT_IN_TIME)
 
 
 def market_of_label(label: str | None) -> str:
@@ -587,7 +604,8 @@ def market_tilt(forward: dict | None, nightly: dict | None) -> dict:
                    if bt and bt.get("n") and bt.get("mean_net_pct") is not None else "backtest none")
         live_said = (f"live {live['mean_net_r']:+.3f} R on {live['trades']}" if live and live.get("trades") else "live none yet")
         parts.append(f"{m}: {tilt} ({bt_said}; {live_said})")
-    return {"label": TILT_LABEL, "basis": TILT_BASIS, "cells": cells,
+    basis = TILT_BASIS + (" " + SURVIVORSHIP_WORDS if (nightly or {}).get("survivorship") else "")
+    return {"label": TILT_LABEL, "basis": basis, "cells": cells,
             "line": f"By market type ({TILT_LABEL}, a label): " + "; ".join(parts) + "."}
 
 

@@ -190,6 +190,20 @@ def test_the_research_universe_in_2017_is_point_in_time(tmp_path, built):
     assert basis["events"] == {"not_member": 2, "member": 2, "before_first_file": 1, "after_files_todays_list": 1}
 
 
+def test_t3500_a_stock_that_left_in_month_m_is_excluded_after_m_and_the_off_switch_is_labelled(tmp_path, built):
+    """T-3500: OLDCO left F&O in March 2017 (no new far month after the March expiry): its March signals are kept, its later
+    ones are not. The shipped switch stays off while the history covers only Oct 2025 onward, and the night says so."""
+    on = _data(tmp_path, built, on=True)
+    assert on.keep_members("OLDCO", _events("OLDCO", "2017-03-01")) == _events("OLDCO", "2017-03-01")
+    assert on.keep_members("OLDCO", _events("OLDCO", "2017-06-01", "2017-07-03")) == []
+    from backtest.core import load_config
+    from backtest.core.engine import modelled_settings
+    spec = modelled_settings(load_config()).get("fo_membership") or {}
+    shipped = data.fo_monthly_list(spec.get("monthly_list")).history
+    if spec.get("research_rules") is not True:      # off: only because the dated history does not reach the development span
+        assert shipped.coverage[fo_history.BHAVCOPY]["first"] > "2025-01-01"
+
+
 def test_switched_on_without_a_history_a_stock_rule_fails_closed(tmp_path):
     on = _data(tmp_path, None, on=True)
     with pytest.raises(rr.FoMembershipMissing):
