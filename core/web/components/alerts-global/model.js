@@ -161,9 +161,29 @@ export function bannerLine(item) {
 /** Acknowledge = seen. Offered only when the server said this session may write (not read-only, flag known). */
 export const canAcknowledge = (readOnly) => readOnly === false;
 
-/** The body of POST /alerts/ack for one banner item (the desk's alerts-fx sends the same fields). */
-export const ackBody = (item) => ({key: item.id, symbol: item.symbol || '', kind: item.event,
-  tier: item.severity === 'critical' ? 'critical' : 'action', source: 'web-shell'});
+/** T-3523: one click's own reference (the server's idempotency key, T-3503): made once per click, sent again on a retry. */
+export function newClientRef(rand = globalThis.crypto) {
+  if (rand && typeof rand.randomUUID === 'function') return rand.randomUUID();
+  return `c-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+}
+
+/** The body of POST /alerts/ack for one banner item (the desk's alerts-fx sends the same fields); ``ref`` = the click's
+ *  client_ref (T-3523). */
+export const ackBody = (item, ref) => ({key: item.id, symbol: item.symbol || '', kind: item.event,
+  tier: item.severity === 'critical' ? 'critical' : 'action', source: 'web-shell', ...(ref ? {client_ref: String(ref)} : {})});
+
+/** T-3523: POST one click's body; a lost request or a 5xx is tried again (``tries`` in all) with the SAME body, so the
+ *  server answers the retry ``replayed`` instead of writing a second row. A 4xx answer is final. Returns the last response
+ *  (null when every try failed to reach the server). */
+export async function postClick(fetchFn, url, body, tries = 2) {
+  const init = {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify(body)};
+  let res = null;
+  for (let i = 0; i < tries; i += 1) {
+    try { res = await fetchFn(url, init); } catch { res = null; continue; }
+    if (res && res.status < 500) return res;
+  }
+  return res;
+}
 
 // ── T-2037: snooze, dismiss and Clear all (the one place these rules live; the Desk imports them from here) ─────────
 export const SNOOZE_PATH = '/api/ideas/alerts/snooze';
@@ -193,7 +213,7 @@ export function snoozeChoices(acks, now) {
   return out;
 }
 
-export const snoozeBody = (item, minutes) => ({...ackBody(item), minutes});
+export const snoozeBody = (item, minutes, ref) => ({...ackBody(item, ref), minutes});
 export const dismissBody = (ids, source = 'web-shell') => ({alert_ids: [...new Set((ids || []).map(String))], source});
 
 /** "Clear all" for one listed section: dismiss what may be dismissed, acknowledge a CRITICAL alert on a position. */
