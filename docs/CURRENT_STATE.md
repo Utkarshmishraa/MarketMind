@@ -20,7 +20,7 @@
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
 - 13 Nov 23:26 IST · `987fd0c6` · collector deployed, check passed · collector at 987fd0c6; no ticket names this commit
-- 13 Nov 23:25 IST · `987fd0c6` · deployed, check passed · T-3480, T-3481, T-3482, T-3484, T-3486, T-3487, T-3489, T-3490, T-3491, T-3492, T-3493, T-3494, T-3497, T-3498, T-3499, T-3505, T-3508, T-3510, T-3511
+- 13 Nov 23:25 IST · `987fd0c6` · deployed, check passed · T-3480, T-3481, T-3482, T-3484, T-3486, T-3487, T-3489, T-3490, T-3491, T-3492, T-3493, T-3494, T-3497, T-3498, T-3499, T-3505, T-3508, T-3510, T-3511, T-3522
 - 13 Nov 23:21 IST · `985219c3` · rolled back to 985219c3 after 987fd0c6 · every service at 985219c3; no ticket names this commit
 - 13 Nov 23:20 IST · `987fd0c6` · not deployed: the deploy stopped · every service at 987fd0c6; no ticket names this commit
 - 13 Nov 20:24 IST · `985219c3` · collector deployed, check passed · collector at 985219c3; no ticket names this commit
