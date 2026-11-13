@@ -249,8 +249,11 @@ try {
         $mmSrc -match [regex]::Escape('$script:Lane = $em.Lane; $script:LaneEvidence = "$evidence; $($em.Evidence)"') -and
         $mmSrc -match [regex]::Escape("`$a += @('-EmergencyReason', `$script:EmergencyReason)") -and
         $mmSrc -match [regex]::Escape("`$checkArgs += '--owner-approved'"))
-    $lockBytes = [System.Text.Encoding]::UTF8.GetBytes((((& git -C $repoRoot show "${lockHead}:ai/requirements/runtime.lock.txt") -join "`n") + "`n"))
-    $want = (Get-FileHash -Algorithm SHA256 -InputStream ([System.IO.MemoryStream]::new($lockBytes))).Hash.ToLowerInvariant()
+    # T-3557: the committed blob's exact bytes (a file handle, not PowerShell's line pipeline, which dropped the CRs of
+    # a CRLF copy and so expected another digest than the committed file's)
+    $lockFile = Join-Path $ld 'aiad-lock.blob'
+    $lp = Start-Process -FilePath 'git' -ArgumentList @('-C', "`"$repoRoot`"", 'cat-file', 'blob', "${lockHead}:ai/requirements/runtime.lock.txt") -NoNewWindow -Wait -PassThru -RedirectStandardOutput $lockFile
+    $want = if ($lp.ExitCode -eq 0) { (Get-FileHash -Algorithm SHA256 -LiteralPath $lockFile).Hash.ToLowerInvariant() } else { 'git cat-file failed' }
     Check "deploy-log.tsv: the AIAD lock digest is the committed file's sha256 ($($c2[7]))" ($c2[7] -eq "aiad-lock sha256:$want")
 
     # T-1488: scripts\mm.ps1 deploy/rollback, with MM_EVIDENCE_ONLY_ROOT (it stops after the evidence check: nothing deploys)
