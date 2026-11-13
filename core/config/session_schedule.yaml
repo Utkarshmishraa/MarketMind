@@ -297,6 +297,69 @@ eras:
         frozen: ["15:30", "15:50"]
         official_close_known_at: "15:50"
         close_method: "INDEX_FROM_CAS_CLOSES"
+# BSE equity derivatives (BFO: SENSEX, BANKEX, SENSEX50 futures and options), T-3543 (14 Nov 2026). Its own dated eras
+# and its own holiday list, read only through shared.session (Schedule.bse_fo_window / bse_fo_in_session); the NSE eras
+# above never read it. A day no BSE era covers, a year without a verified BSE holiday list, or a day with an NSE special
+# session (no BSE special session is modelled) has NO known BSE session (UNKNOWN): never assumed open or closed.
+# Same rules as above: never edit an era's times, add a new era with its valid_from; times IST "HH:MM", [start, end).
+#   Not modelled (no BSE source read): before 3 Aug 2026, and from 7 Dec 2026 (SEBI CAS review: BSE's implementing notice
+#   for the derivatives segment was not among BSE's notices with "Closing Auction" or "Pre-open" in the subject, 1 Jan-
+#   14 Nov 2026; the two found for the SEBI review, 20261016-14 (Equity) and 20261016-23 (BSE Clearing), were not read);
+#   which contracts take part in the BSE derivatives pre-open (BSE notice 20251110-40 could not be read).
+bse_fo:
+  exchange: "BSE"
+  holiday_years:
+    - year: 2026
+      verified_on: "2026-11-14"
+      # BSE "Trading Holidays for 2026 - Equity Segment, Equity Derivative Segment" (16 days; Muhurat Sun 8 Nov 2026).
+      # The same 16 dates as the NSE 2026 list in market_calendar.json.
+      holidays: ["2026-01-15", "2026-01-26", "2026-03-03", "2026-03-26", "2026-03-31", "2026-04-03", "2026-04-14", "2026-05-01", "2026-05-28", "2026-06-26", "2026-09-14", "2026-10-02", "2026-10-20", "2026-11-10", "2026-11-24", "2026-12-25"]
+      evidence:
+        - url: "https://www.bseindia.com/static/markets/marketinfo/listholi.aspx"
+          title: "BSE, Trading Holidays for 2026 - Equity Segment, Equity Derivative Segment"
+          retrieved: "2026-11-14"
+  eras:
+    - id: "BSE-FO-CAS-2026-08"
+      valid_from: "2026-08-03"
+      valid_to: "2026-09-06"
+      verified_on: "2026-11-14"
+      circulars: ["BSE 20260612-9", "BSE 20260801-2"]
+      evidence:
+        - url: "https://www.bseindia.com/downloads/UploadDocs/Notices/20260612-9/20260612-9.pdf"
+          title: "BSE notice 20260612-9 (12 Jun 2026), Introduction of Closing Auction Session in the Equity Segment - Changes in trading timings in Equity Derivatives Segment: pre-open order entry 09:00-09:07/08 (random stop), matching 09:08-09:12, buffer 09:12-09:15, continuous 09:15-15:40, trade modification to 16:15; close price VWAP 15:10-15:40; from 3 Aug 2026"
+          retrieved: "2026-11-14"
+        - url: "https://www.bseindia.com/downloads/UploadDocs/Notices/20260801-2/20260801-2.pdf"
+          title: "BSE notice 20260801-2 (1 Aug 2026), Closing Auction Session (CAS) Timings in Equity Derivatives Segment: pre-open order entry 09:00-09:08 (random stop in the last minute), matching and buffer 09:08-09:15, continuous 09:15-15:40, trade modification 16:15, w.e.f. 3 Aug 2026"
+          retrieved: "2026-11-14"
+      preopen: ["09:00", "09:08"]
+      continuous: ["09:15", "15:40"]
+      trade_modification_end: "16:15"
+      close_method: "VWAP_15:10-15:40"
+    - id: "BSE-FO-CAS-2026-09"
+      valid_from: "2026-09-07"
+      valid_to: "2026-12-06"
+      verified_on: "2026-11-14"
+      circulars: ["BSE 20260801-2", "BSE 20260803-36", "BSE 20260825-28"]
+      evidence:
+        - url: "https://www.bseindia.com/downloads/UploadDocs/Notices/20260803-36/20260803-36.pdf"
+          title: "BSE notice 20260803-36 (3 Aug 2026), Modifications in Pre-open Call Auction Session in the Equity Derivatives Segment: order entry limit and market 09:00-09:05, limit only 09:05-09:10 (random stop in the last 2 minutes), matching 09:10-09:12, buffer 09:12-09:15"
+          retrieved: "2026-11-14"
+        - url: "https://www.bseindia.com/downloads/UploadDocs/Notices/20260825-28/20260825-28.pdf"
+          title: "BSE notice 20260825-28 (25 Aug 2026), Modifications in Pre-open Call Auction Session in the Equity derivatives Segment - Update: effective for live trading from Monday 7 Sep 2026"
+          retrieved: "2026-11-14"
+        - url: "https://www.bseindia.com/downloads/UploadDocs/Notices/20260801-2/20260801-2.pdf"
+          title: "BSE notice 20260801-2 (1 Aug 2026): continuous 09:15-15:40 and trade modification 16:15 (not changed by the pre-open notices)"
+          retrieved: "2026-11-14"
+      preopen: ["09:00", "09:10"]
+      preopen_phases:
+        order_entry: ["09:00", "09:05"]
+        limit_only: ["09:05", "09:10"]
+        random_close: ["09:08", "09:10"]
+        matching: ["09:10", "09:12"]
+        buffer: ["09:12", "09:15"]
+      continuous: ["09:15", "15:40"]
+      trade_modification_end: "16:15"
+      close_method: "VWAP_15:10-15:40"
 # Special sessions (T-1548, 24 Oct 2026; served by core/shared/session.py since T-1613): exchange sessions on a day
 # that is otherwise closed (a Sunday), with their own timings from the NSE circular. A row is SERVED (the day is a
 # trading day with THESE windows for every consumer) only when it has verified_on, circulars, evidence rows (url, title,

@@ -33,7 +33,9 @@ from typing import Callable, Dict, List, Optional, Sequence, Set
 
 from shared.contracts.capture_coverage import coverage_path
 
-from .bars import IST
+import shared.session
+
+from .bars import IST, current_schedule
 from .instruments import KITE_INSTRUMENTS_PER_CONNECTION, UNJUDGED, Instrument, coverage
 from .raw_capture import CaptureHealth, RawSpool
 from .raw_retention import KeepLedger, disk_budget
@@ -157,7 +159,7 @@ class RawCapture:
         self._budget_at = -1e18
         self._keep_flushed_at = -1e18
         self.band_map: Dict[int, str] = {}
-        self.unjudged: Set[int] = set()       # T-3515: BFO contracts, never judged quiet (no BSE session in shared.session)
+        self.unjudged: Set[int] = set()       # T-3515: BFO contracts; T-3543: judged only inside a verified BSE session
         self.coverage_every_s = float(coverage_every_s)
         self._coverage_at = -1e18
 
@@ -444,6 +446,14 @@ class RawCapture:
                                 "kite_per_connection": KITE_INSTRUMENTS_PER_CONNECTION, "kite_connections_per_key": 3,
                                 "source": "https://kite.trade/docs/connect/v3/websocket/ (retrieved 2026-11-14)"})
 
+    def unjudged_at(self, now: float) -> Set[int]:
+        """T-3543: the BSE contracts not judged quiet at ``now``: all of them unless the BSE derivatives segment is in
+        a verified continuous session (shared.session.bse_fo_in_session True); none while it is."""
+        if not self.unjudged:
+            return self.unjudged
+        live = shared.session.bse_fo_in_session(datetime.fromtimestamp(now, IST), current_schedule())
+        return set() if live is True else self.unjudged
+
     def stats(self, now: Optional[float] = None) -> dict:
         now = self._clock() if now is None else now
         pending, oldest = self.pending()
@@ -461,7 +471,7 @@ class RawCapture:
         with self._hlock:
             view = self.health.view(now, expected=cov["intended"] + len(self.main_subscribed - {i.token for i in self.universe}),
                                     subscribed=subscribed, connections=conns, spool=spool, since=self.since,
-                                    unjudged=self.unjudged)
+                                    unjudged=self.unjudged_at(now))
         if not self.enabled:
             view.update(level="check", word="Off", text="raw capture is switched off (capture.raw)")
         view["coverage"] = cov
