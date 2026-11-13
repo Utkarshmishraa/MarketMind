@@ -16,6 +16,7 @@ from ideas.ideas import idea_status as idea_status_mod
 from ideas.ideas import positional_flags
 from ideas.ideas.read_views import (FULL_STATUSES, HELD_PREFIX, HELD_WINDOW, _ANNOT_CONFIG, _TTLCache,
                                            actionable_row, held_override_reason)
+from ideas.ideas.display_errors import mark_display_error
 from ideas.ideas.router import shared
 from ideas.ideas.series import IST
 from ideas.ideas.store import IdeaStore
@@ -192,8 +193,8 @@ def build(ctx: SimpleNamespace) -> None:
                 return
             item.update(reward_risk.card_fields(levels[0], levels[1], subject.get("targets"),
                                                 reward_risk.basis_of(risk.get("entry"))))
-        except Exception:  # noqa: BLE001 - display only; the gate verdict is unaffected
-            pass
+        except Exception as exc:  # noqa: BLE001 - display only; the gate verdict is unaffected
+            mark_display_error(item, "reward_risk", exc, "card_reward_risk_failed")   # T-3502: logged and marked
 
     def _option_entry(item: dict, gate: dict) -> bool:
         """An option entry card (from the raw item, so it holds even when the payload is malformed)."""
@@ -822,8 +823,8 @@ def build(ctx: SimpleNamespace) -> None:
                     if "reward_risk" not in item:   # T-1522 (T-1503 root): the card's own levels, the gate's basis
                         try:
                             _attach_rr(item, risk_gate.subject_from_item(item, None), risk)
-                        except Exception:  # noqa: BLE001 - display only; a malformed payload has no figure
-                            pass
+                        except Exception as rr_exc:  # noqa: BLE001 - display only; a malformed payload has no figure
+                            mark_display_error(item, "reward_risk", rr_exc, "card_reward_risk_failed")   # T-3502
                 item["approval"] = approval_decision(item, gate, mode, version is not None,
                                                       risk.get("backtest_gate"), live_gate_version)
 
@@ -900,8 +901,8 @@ def build(ctx: SimpleNamespace) -> None:
             if key is not None:
                 facts_cache.put(key, facts)
             item.update(facts)
-        except Exception:  # noqa: BLE001 - display only
-            pass
+        except Exception as exc:  # noqa: BLE001 - display only; T-3502: logged and marked on the card
+            mark_display_error(item, "card_facts", exc, "card_facts_failed")
 
     def _flag_invalid_levels(item: dict, subject: dict, idea: dict | None) -> None:
         """T-335: an entry card whose levels are incoherent is never approvable (blocked_by INVALID_LEVELS)."""

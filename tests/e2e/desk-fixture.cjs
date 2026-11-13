@@ -13,7 +13,6 @@ const posts = [], requests = [];
 // T-1657: GET/POST /api/ideas/list/{idea_id}/process (journal.process_vocabulary + add_process_entry), SIMULATED
 const PROCESS_VOCAB = {failure_codes: ['NO_FOLLOW_THROUGH', 'LATE_ENTRY_CHASE', 'IV_CRUSH'], limits: {rule_broken: 128, note: 500, mood: 32}, rule_needed_when_not_followed: true};
 const processNotes = new Map();
-let entries = false;   // T-1607: /history/latest lists its SIMULATED entry alerts only when a spec asks (/__fixture/entries?on=1)
 let slowMonitor = false, riskDayMode = 'ok';
 // T-602: /monitor?view=desk leaves each entry card's evidence out (server ideas/router.py DESK_DETAIL_KEYS); the case file
 // reads it from GET /inbox/{event_id}. detailMode 'ok' | 'slow' (1.5 s) | 'fail' (503); detailCalls records each read.
@@ -258,17 +257,10 @@ function handle(req, res) {
     {event_id: 'al-crit', event_at: iso(1), tier: 'critical', event_type: 'STOP_HIT', tradingsymbol: 'NIFTY26O1325150CE', shown: true, summary: 'SIMULATED stop'},
     {event_id: 'al-act', event_at: iso(2), tier: 'action', event_type: 'TARGET_1_HIT', tradingsymbol: 'NIFTY26O1325250CE', shown: true, summary: 'SIMULATED target'}]});
   if (p === '/api/ideas/alerts/history/marks') return json(res, {ok: true});
-  // T-1607: Review › Diagnostics (decision audit trail), Markets (entry alerts) and Operations (SIMULATED)
+  // T-1607: Review › Diagnostics (decision audit trail) and Operations (SIMULATED)
   if (p === '/api/ideas/history') return json(res, {items: [
     {decision_id: 'SIM-d2', created_at: iso(5), decision: 'CONTEXT', data_confidence: 'HIGH', data_conflict: false, reasons: ['SIMULATED EMA stack bullish', 'SIMULATED above VWAP'], methodology_version: 'sim-1'},
     {decision_id: 'SIM-d1', created_at: iso(20), decision: 'NO_TRADE', data_confidence: 'PARTIAL', data_conflict: true, reasons: ['SIMULATED providers disagree'], methodology_version: 'sim-1'}], limit: 20, offset: 0, view: 'list'});
-  if (p === '/__fixture/entries') { entries = u.searchParams.get('on') === '1'; return json(res, {entries}); }
-  // off by default: only the specs that check entry alerts turn it on
-  if (p === '/api/ideas/history/latest') return json(res, {latest_id: entries ? 'SIM-e1' : null, poll_seconds: 30, items: !entries ? [] : [
-    {decision_id: 'SIM-e1', created_at: iso(12), decision: 'ALERT_CE', mode: 'PAPER', risk: {status: 'ALLOWED'},
-      trade_setup: {provider_symbol: 'NIFTY26OCT25200CE', display_name: 'SIMULATED NIFTY 28 OCT 25200 CE', underlying: 'NIFTY', option_type: 'CE', strike: 25200, expiry: '2026-10-28',
-        entry_trigger_level: 25210, underlying_invalidation: 25120, instrument_token: 111}},
-    {decision_id: 'SIM-e0', created_at: iso(40), decision: 'CONTEXT', risk: {status: 'ALLOWED'}, trade_setup: null}]});   // T-1607
   if (p === '/api/ideas/health') return json(res, {orchestrator: 'healthy', server: 'healthy', insight: 'disabled', tracker: 'unavailable'});
   if (p === '/api/ideas/batch-health') return json(res, {alerts: [{severity: 'WARNING', job: 'SIMULATED bhavcopy', at: iso(600), attempts: 2, message: 'SIMULATED source late'}]});
   if (p === '/api/ideas/operations/summary') return json(res, {latest_batch: {services: [{service: 'ideas', status: 'UP', probe_ms: 12, runtime: {working_set_bytes: 104857600}, cpu_percent_one_core: 3}, {service: 'notifier', status: 'NOT_DEPLOYED'}]},

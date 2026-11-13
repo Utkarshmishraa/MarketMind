@@ -3,7 +3,9 @@
 Step 1: the routes nobody called (the old GET /signals was also shadowed by the signal gateway's own GET
 /api/ideas/signals). Step 3: the engine itself; its live reads went with it (GET /decision: the engine's latest
 output, /market/nifty and /breadth: its snapshots, /providers and the Insight indices cross-check: its provider rows).
-The recorded decisions stay readable as stored evidence (/history, /history/latest, /evidence, the daily batch).
+The recorded decisions stay readable as stored evidence (/history, /evidence, the daily batch). T-3501 (13 Nov
+review): GET /history/latest, the alarm's poll for NEW entry decisions, is retired: nothing writes decisions since the
+engine went, and no web page called it.
 """
 from __future__ import annotations
 
@@ -24,10 +26,10 @@ RETIRED = {
     ("GET", "/api/ideas/breadth"),
     ("GET", "/api/ideas/providers"),
     ("GET", "/api/ideas/providers/insight/market/indices"),
+    ("GET", "/api/ideas/history/latest"),
 }
 KEPT = {
     ("GET", "/api/ideas/history"),
-    ("GET", "/api/ideas/history/latest"),
     ("GET", "/api/ideas/market/regime"),
     ("GET", "/api/ideas/evidence/{decision_id}"),
     ("GET", "/api/ideas/evidence/{decision_id}/image"),

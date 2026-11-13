@@ -1109,18 +1109,6 @@ def create_app(
         compact["view"] = "compact"
         return {**decision, "nifty_context": compact}
 
-    @app.get("/api/ideas/history/latest")
-    async def history_latest(after: str | None = Query(default=None, max_length=80),
-                             limit: int = Query(default=20, ge=1, le=50)) -> dict[str, Any]:
-        """T-250 V1: the alarm's cheap poll. Entry-alert decisions newer than `after` (a decision id) only; an
-        unchanged state is a ~100-byte response. `poll_seconds` is the interval the client should use."""
-        latest_id, items = await asyncio.to_thread(repo.decisions_after, after, limit)
-        try:
-            poll = max(10.0, float(os.getenv("ALARM_POLL_SECONDS", "") or 30))
-        except ValueError:
-            poll = 30.0
-        return {"latest_id": latest_id, "items": items, "poll_seconds": poll}
-
     @app.get('/api/ideas/evidence/{decision_id}/image')
     async def frozen_evidence_image(decision_id:str):
         from fastapi.responses import Response

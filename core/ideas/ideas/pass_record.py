@@ -21,6 +21,8 @@ import tracemalloc
 from datetime import date
 from pathlib import Path
 
+from shared.observability.suppressed import log_suppressed
+
 PASS_TIMINGS_DIR = "pass-timings"
 KEEP_DAYS = 10          # technical retention of the per-pass lines (no trading value)
 
@@ -78,6 +80,16 @@ def heap_gauge(service) -> dict:
         current, peak = tracemalloc.get_traced_memory()
         gauge.update(traced_mb=round(current / 1e6, 1), traced_peak_mb=round(peak / 1e6, 1))
     return gauge
+
+
+def heap_or_marker(service) -> dict:
+    """The heap gauge, or (T-3542) when it fails ``{"gauge_error": <error type>}`` on the pass line plus one logged
+    ``idea_pass_heap_gauge_failed`` (shared.observability). 14 Nov 2026 an ImportError of a moved module left every
+    pass line without its gauge and logged nothing. Measurement never fails a pass."""
+    try:
+        return heap_gauge(service)
+    except Exception as exc:  # noqa: BLE001 - measurement never fails a pass; logged and marked
+        return {"gauge_error": log_suppressed("idea_pass_heap_gauge_failed", exc)}
 
 
 def append(folder: Path, session: date, row: dict) -> None:

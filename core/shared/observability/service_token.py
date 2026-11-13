@@ -23,6 +23,8 @@ import threading
 from pathlib import Path
 from typing import Mapping
 
+from shared.observability.request_context import forwarded_headers
+
 
 HEADER = "X-MarketMind-Service-Token"
 ENV = "MARKETMIND_SERVICE_TOKEN_FILE"
@@ -73,9 +75,11 @@ def read_token(env: Mapping[str, str] | None = None, variable: str = ENV) -> str
 
 
 def service_headers(env: Mapping[str, str] | None = None) -> dict[str, str]:
-    """Headers a service-to-service writer attaches; empty when this machine has no token (the callee then refuses)."""
+    """Headers a service-to-service caller attaches: the service token (none when this machine has no token: the callee
+    then refuses a write) and, T-3502, the correlation id of the request being answered (request_context), so the
+    callee's rows join the caller's."""
     token = read_token(env)
-    return {HEADER: token} if token else {}
+    return {**forwarded_headers(), **({HEADER: token} if token else {})}
 
 
 def telemetry_headers(env: Mapping[str, str] | None = None) -> dict[str, str]:

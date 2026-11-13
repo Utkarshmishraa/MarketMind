@@ -503,10 +503,7 @@ class IdeasService(BarReads, DailyRefresh, IdeaCommit, StopWatchPass, LeasePass,
         trimmed = await asyncio.to_thread(memory_trim.trim)
         if self.pass_log_dir is None:
             return
-        try:
-            heap = {**pass_record.heap_gauge(self), **trimmed}
-        except Exception as exc:  # noqa: BLE001 - measurement never fails a pass
-            heap = {"error": type(exc).__name__}
+        heap = {**pass_record.heap_or_marker(self), **trimmed}   # T-3542: a failed gauge is logged and marked
         row = {"at": now.isoformat(), "lane": lane, "seconds": round(seconds, 2),
                "stages": {k: round(v, 3) for k, v in stages.items()}, "counts": counts, "heap": heap}
         await asyncio.to_thread(pass_record.safe_append, self.pass_log_dir, today, row)
