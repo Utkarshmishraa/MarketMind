@@ -30,16 +30,22 @@ from backtest.tools.fo_bhavcopy import read_rows
 SYMBOL = re.compile(r"[A-Z0-9&-]{1,30}")
 DEFAULT_OUT = Path(__file__).resolve().parents[1] / "data" / "fo_list_monthly.json"
 RETRIEVED = "2026-11-06"
-SOURCE = {"title": "NSE UDiFF F&O bhavcopy, BhavCopy_NSE_FO_0_0_0_<YYYYMMDD>_F_0000.csv.zip, as named by NSE; downloaded by "
-                   "the owner by hand from NSE's derivatives reports",
+SOURCE = {"title": "NSE F&O bhavcopy archive: legacy fo<DD><MON><YYYY>bhav.csv.zip (1 Jan 2018 - 5 Jul 2024) and UDiFF "
+                   "BhavCopy_NSE_FO_0_0_0_<YYYYMMDD>_F_0000.csv.zip (from 8 Jul 2024), as named by NSE; fetched into "
+                   "local-data/bhavcopy-inbox/fo by backtest.tools.fo_bhavcopy (its fetch log: NSE had no file for 30 Mar 2021)",
           "url": "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_YYYYMMDD_F_0000.csv.zip",
-          "retrieved": RETRIEVED}
+          "legacy_url": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/YYYY/MON/foDDMONYYYYbhav.csv.zip",
+          "retrieved": "2026-11-13"}
 METHOD = ("Symbols with an STF or STO row on the file's trade date, as NSE printed them. The list of date D is in force "
           "from D's open, until the next list: NSE issues the contract file before trading (NSE/FAOP/76899), so that "
           "day's stocks were known at its open; no price or volume of the file is kept or read.")
-LABEL = ("Monthly sample, not a daily list: NSE adds and removes stocks on the dates its circulars state, so a mid-month "
-         "join or exit can be up to about a month off. A stock on a list but no longer in today's NFO catalogue is not "
-         "replayed (counted NOT_EVALUATED).")
+LABEL = ("A list per NSE F&O bhavcopy file day whose stocks changed (daily files from 1 Jan 2018, T-3524), so a join or "
+         "exit is dated to the file day; a day without a file uses the latest earlier list, and a month with no file is "
+         "UNKNOWN in history.months. A stock on a list but no longer in today's NFO catalogue is not replayed (counted "
+         "NOT_EVALUATED).")
+# T-3524: the month table starts at the research development start (study_windows' first NIFTY 5-minute session, June
+# 2016), so the months the files do not reach show as UNKNOWN instead of being left out
+MONTHS_FROM = "2016-06"
 RULE_SOURCES = [
     {"url": "https://www.sebi.gov.in/legal/circulars/aug-2024/review-of-eligibility-criteria-for-entry-exit-of-stocks-in-derivatives-segment_86373.html",
      "title": "SEBI/HO/MRD/MRD-PoD-2/P/CIR/2024/116 (30 Aug 2024): Review of eligibility criteria for entry/exit of stocks in "
@@ -93,12 +99,13 @@ def _symbols(contracts: dict) -> list[str]:
     return symbols
 
 
-def build(files: list[Path]) -> dict:
+def build(files: list[Path], months_from: str = MONTHS_FROM) -> dict:
     renamed = {r["old"]: r["new"] for r in RENAMES}
     lists: dict[str, list[str]] = {}
     days: dict[date, dict] = {}
+    pool: dict[frozenset, frozenset] = {}   # one object per expiry set: ~2,200 days x ~400 stocks stay small
     for path in sorted(files, key=_file_day):
-        day, contracts = fo_history.day_contracts(read_rows(path))
+        day, contracts = fo_history.day_contracts(read_rows(path))   # one file's rows at a time, dropped after
         if day in days:
             raise ValueError(f"two files for {day}")
         symbols = _symbols(contracts)
@@ -106,12 +113,15 @@ def build(files: list[Path]) -> dict:
             raise ValueError(f"{path.name}: no stock futures or options rows")
         if not lists or list(lists.values())[-1] != symbols:
             lists[day.isoformat()] = symbols
-        days[day] = {inst: {renamed.get(s, s): e for s, e in by.items()} for inst, by in contracts.items()}
-    history = fo_history.derive(days.items(), _sessions(min(days), max(days)) if days else None)
+        days[day] = {inst: {renamed.get(s, s): pool.setdefault(e, e) for s, e in by.items()} for inst, by in contracts.items()}
+    sessions = _sessions(min(days), max(days)) if days else None
+    history = fo_history.derive(days.items(), sessions)
+    history["months"] = fo_history.month_coverage(sorted(days), months_from, sessions)
     conflicts = fo_history.apply_circulars(history["rows"], CIRCULARS)
     return {"schema": 1, "basis": FO_LIST_MONTHLY, "source": SOURCE, "retrieved": RETRIEVED, "method": METHOD, "label": LABEL,
             "rule_sources": RULE_SOURCES, "renames": RENAMES, "lists": dict(sorted(lists.items())),
-            "history": {**fo_history.merge(history, None, None), "circular_conflicts": conflicts}}
+            "history": {**fo_history.merge(history, None, None), "circular_conflicts": conflicts,
+                        "rename_candidates": fo_history.rename_candidates(history["rows"])}}
 
 
 def _file_day(path: Path) -> str:
@@ -145,9 +155,10 @@ def write(payload: dict, path: Path) -> None:
     text = f'{lines},\n "lists": {{\n{body}\n }}'
     history = payload.get("history")
     if history:
-        meta = ",\n".join(f"  {json.dumps(k)}: {json.dumps(v, **compact)}" for k, v in history.items() if k != "rows")
+        meta = ",\n".join(f"  {json.dumps(k)}: {json.dumps(v, **compact)}" for k, v in history.items() if k not in ("rows", "months"))
+        months = ",\n".join(f"   {json.dumps(k)}: {json.dumps(v, **compact)}" for k, v in (history.get("months") or {}).items())
         rows = ",\n".join(f"   {json.dumps(r, **compact)}" for r in history["rows"])
-        text += f',\n "history": {{\n{meta},\n  "rows": [\n{rows}\n  ]\n }}'
+        text += f',\n "history": {{\n{meta},\n  "months": {{\n{months}\n  }},\n  "rows": [\n{rows}\n  ]\n }}'
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text + "\n}\n", encoding="utf-8", newline="\n")
 
@@ -194,6 +205,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dir", help="folder of NSE F&O bhavcopy files (UDiFF BhavCopy_NSE_FO_* and legacy fo*bhav.csv.zip)")
     parser.add_argument("--out", default=str(DEFAULT_OUT), help="output file (default: the committed list)")
     parser.add_argument("--report", action="store_true", help="print the history's report instead of building")
+    parser.add_argument("--months-from", default=MONTHS_FROM, help="first month (YYYY-MM) of the month table (T-3524)")
     parser.add_argument("--bars-dir", help="with --report: a folder of stored bars (<data root>/backtest/day) to list members with none")
     parser.add_argument("--continuous", action="store_true",
                         help="also read the backtest's Kite continuous futures store (data root) for the dates before the first "
@@ -218,13 +230,15 @@ def main(argv: list[str] | None = None) -> int:
     if not files:
         print(f"no F&O bhavcopy files in {args.dir}")
         return 1
-    payload = build(files)
+    payload = build(files, args.months_from)
     if args.continuous:
         add_continuous(payload)
     write(payload, Path(args.out))
     history = payload["history"]
     print(json.dumps({"files": len(files), "lists": len(payload["lists"]), "history_rows": len(history["rows"]),
-                      "circular_conflicts": len(history["circular_conflicts"]), "out": args.out}))
+                      "circular_conflicts": len(history["circular_conflicts"]),
+                      "rename_candidates": len(history.get("rename_candidates") or []),
+                      "months": fo_history.month_summary(history.get("months") or {}), "out": args.out}))
     return 0
 
 

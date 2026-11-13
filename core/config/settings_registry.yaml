@@ -6703,8 +6703,8 @@ settings:
     close and an IV that falls as the underlying rises (spot_elasticity fitted on development daily data, UNCALIBRATED);
     fo_membership = only sessions on which the underlying was derivatives-eligible (index launch dates from the NSE
     launch circulars, T-2758, the NIFTY 2001 date UNVALIDATED; NFO catalogue snapshots for stocks; sessions without a
-    point-in-time list are not evaluated). T-2756: from 1 Oct 2025 a monthly list from NSE F&O bhavcopy files, labelled
-    FO_LIST_MONTHLY: a monthly sample, so a join or an exit can be up to about a month off. T-3448: the same file holds the
+    point-in-time list are not evaluated). T-2756: a list from NSE F&O bhavcopy files, labelled FO_LIST_MONTHLY; T-3524:
+    from every daily file since 1 Jan 2018, so a join or an exit is dated to the file day. T-3448: the same file holds the
     point-in-time membership history (member vs tradable, uncertain spans bracketed); research_rules true = the research
     rules pick F&O stocks from it per signal day instead of today''s list. T-2758: MIDCPNIFTY weeklies
     from its 24 Jan 2022 launch (NSE/FAOP/50968, NSE/FAOP/54335).'

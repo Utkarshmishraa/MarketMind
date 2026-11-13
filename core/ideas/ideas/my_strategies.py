@@ -560,7 +560,7 @@ TILT_BASIS = (f"By market type, {TILT_LABEL}: a label, never a gate. Backtest: t
 
 
 # T-3500 (review 13 Nov 2026): the research library grades a stock rule on TODAY's F&O list for every past date while
-# backtest.yaml fo_membership.research_rules is off (the dated history of T-3448 covers only Oct 2025 onward, so it is not on yet):
+# backtest.yaml fo_membership.research_rules is off (the dated history covers Jan 2018 onward, T-3524; development starts June 2016, so it is not on yet):
 # stocks that left F&O are missing and the ones that joined late are read back in time. Every tilt of such a row says so.
 SURVIVORSHIP_WORDS = ("Stocks: graded on today's F&O list for every past date (survivorship: stocks that left F&O are missing), "
                       "so a stock figure may read better than it was.")

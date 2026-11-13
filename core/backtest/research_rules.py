@@ -368,7 +368,10 @@ class Data:
             sure = self.fo_history.members_on(day)
             if sure is None:
                 if day.isoformat() <= last:
-                    why = "before_first_file"
+                    from backtest.core.fo_history import BHAVCOPY
+                    first = (self.fo_history.coverage.get(BHAVCOPY) or {}).get("first") or ""
+                    # T-3524: a month of the files' span with no file is UNKNOWN: dropped and counted, never bridged
+                    why = "no_file_month" if day.isoformat() >= first else "before_first_file"
                 else:
                     why = "after_files_todays_list" if symbol in self.cache.contracts() else "after_files_not_listed"
             elif symbol in sure:
