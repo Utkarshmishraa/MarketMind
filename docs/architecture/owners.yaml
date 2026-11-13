@@ -253,6 +253,17 @@ domains:
     readers: "Desk"
     gap: "written by ideas (idea_position_links) and trades (personal_idea_link_events, idea_match): T-1044 (blocked)"
 
+  # T-3525 (owner 14 Nov 2026, multi-leg strategies Phase 0): one store for every strategy (idea, personal, paper), in
+  # the Tracker database; a leg references its idea / personal leg / paper row and is never a copy. The vocabulary and
+  # the one P&L combination are shared.contracts.strategy_legs (ideas derives an idea's one-leg strategy on read).
+  - id: strategies
+    domain: "Strategies (one parent, its legs, its events; the owner confirms groupings)"
+    owner: {service: trades, label: "trades (`trades/strategies.py`)", modules: [core/trades/strategies.py]}
+    store: "tracker SQLite (strategy_instances, strategy_legs, strategy_events)"
+    writers: [core/trades/strategies.py]
+    readers: "web (owner-only), ideas (later phases)"
+    gap: "-"
+
   - id: research
     domain: "Strategy configs, research, certification"
     owner: {service: jobs, label: "jobs (`backtest`, `strategy_lab`) + `core/config`", modules: [core/backtest/, core/strategy_lab/]}

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from shared.observability.sqlite_migrations import Migration
 from trades.keep_gains import migrate_day_by_account
+from trades.strategies import SCHEMA as STRATEGY_SCHEMA
 from trades.trade_advice import migrate_payload_advice
 
 MIGRATIONS = (
@@ -118,4 +119,9 @@ MIGRATIONS = (
     # two-account session's kept day net is split into each account's own figure and its mixed best row is dropped
     # (trades.keep_gains.migrate_day_by_account says why). Rebuilds two small tables under the runner's backup.
     Migration(13, "the day's best and kept day net per Kite account (T-3432)", apply=migrate_day_by_account),
+    # T-3525 (owner 14 Nov 2026, multi-leg strategies Phase 0): one strategy parent, its legs and its events
+    # (trades.strategies). A leg REFERENCES a personal_positions row, an idea or a paper row (no fill is copied) and is
+    # in one strategy only (leg_key UNIQUE). Single legs are one-leg strategies derived on read, so no row is rewritten:
+    # new tables only.
+    Migration(14, "strategy parents, their legs and events (T-3525)", sql=STRATEGY_SCHEMA),
 )
