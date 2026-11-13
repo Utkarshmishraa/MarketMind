@@ -378,10 +378,25 @@ SETTING_UP = the intake NEW_IDEA of T-3092.
 17 Nov") and `config/event_calendar.yaml` (official URL and read date per row; UNVERIFIED rows say so). The trades
 strategies read serves `forward` on every open strategy and single leg (`trades/strategies.forward_of`, carried through
 the workbench read) and Trades > Strategies shows it as "Ahead". The F&O ban list is said only when the caller passes
-NSE's list (else "not read for this view", never "not banned"). **Not covered** (served with every answer):
-company results and board meetings, corporate actions (LODR record dates, NSE contract adjustments), index rebalances,
-the Union Budget date until announced. `market_events` already fetches NSE event calendars, board meetings and the
-ban list (primary sources); joining them into this view is the next slice (a trades -> market-events read).
+NSE's list (else "not read for this view", never "not banned").
+
+**Forward event calendar (T-3552, implemented).** One feed, `shared/contracts/forward_events.py` (contract
+`forward_events/1`: each event has `event_id`, `kind`, `symbol`, `effective_at`, `source_url`, `published_at`,
+`retrieved_at`, `verified`, `version`, `revisions`; each source a row KNOWN / UNKNOWN with its reason / NOT_COVERED),
+built by `ideas/ideas/event_check.forward_feed` and served by ideas `GET /api/ideas/forward-events`
+(`ideas/forward_events_router.py`). Trades reads it once per strategies read (`trades/strategies.ideas_feed`,
+`forward_inputs`; 4 s timeout, a good answer reused 60 s; a failed read = every source UNKNOWN). Sources: expiries from
+the daily instrument master (the cached Kite NFO list, never a weekday rule; stale after the previous session's close =
+UNKNOWN), the NSE F&O ban list and NSE Clearing's MWPL levels (ban entry above 95%, normal trading again at 80% or
+below: NSE Clearing Position Limits), results and board meetings (the NSE event-calendar / board-meeting downloads),
+corporate actions (new `market_events` source `nse_corporate_actions`, NSE `/api/corporates-corporateActions`), the RBI
+MPC schedule and `config/event_calendar.yaml` (the Budget only once announced). The store revises an upcoming
+corporate action or result that moved (version + 1, the old date in `revisions`). The horizon is the longest open
+strategy's remaining life and at least the next listed expiry (`forward_events.horizon_end`); the premarket plan's
+21-day Events card stays a display. Act-now lines: a corporate action NSE adjusts contracts for (bonus, split, rights,
+merger / de-merger, extraordinary dividend at 2% or more: NSE "Adjustments in case of Corporate Actions") on an open
+leg's stock before the leg's expiry, and a leg whose strike or lot in the instrument master no longer matches.
+**Not covered:** index rebalances (no NSE Indices reader) and the Union Budget date until announced.
 
 ## 10. Open gaps (29 Oct)
 Closed since 22 Oct: per-row chain freshness (T-1175), the server's second F&O gate (T-1177), one indicator module
@@ -715,7 +730,7 @@ inventory test):
 | Web Next.js pages | 17 | — | web client views |
 | Web Next.js API | 0 pages | 12 across 9 route modules | same-origin controllers |
 | Server FastAPI | — | 117 declarations | Server |
-| Orchestrator FastAPI | — | 175 declarations | Orchestrator |
+| Orchestrator FastAPI | — | 176 declarations | Orchestrator |
 | Trade Tracker FastAPI | — | 39 declarations | Tracker |
 | Insight Data FastAPI | — | 48 declarations | Insight Data |
 

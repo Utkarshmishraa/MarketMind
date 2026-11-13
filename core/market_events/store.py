@@ -77,7 +77,39 @@ def to_datetime(value: datetime | date | str) -> datetime:
 
 
 def _key(event: dict) -> tuple:
+    # T-3552: one stock can have several corporate actions on one ex-date (a dividend and a bonus), so the subject is
+    # part of their key
+    if event["event_type"] == "CORP_ACTION":
+        return event["event_type"], event.get("symbol") or "", event["date"], event.get("title") or ""
     return event["event_type"], event.get("symbol") or "", event["date"]
+
+
+# T-3552: events whose date can move. A re-download that lists the same event (same type, symbol and title) on another
+# date REVISES the stored upcoming one (version + 1, the old date kept in ``revisions``, shared.contracts.forward_events)
+# instead of keeping both; an event dated before the download day is history and never revised.
+REVISED_TYPES = ("CORP_ACTION", "RESULTS")
+
+
+def _identity(event: dict) -> tuple | None:
+    if event.get("event_type") not in REVISED_TYPES:
+        return None
+    return event["event_type"], event.get("symbol") or "", str(event.get("title") or "").strip().lower()
+
+
+def _apply_revisions(merged: dict[tuple, dict], new: list[dict], today: date) -> None:
+    from shared.contracts.forward_events import revise
+    upcoming: dict[tuple, tuple] = {}
+    for key, old in merged.items():
+        ident = _identity(old)
+        if ident is not None and to_date(old["date"]) >= today:
+            upcoming.setdefault(ident, key)
+    for event in new:
+        ident = _identity(event)
+        old_key = upcoming.get(ident) if ident is not None else None
+        if old_key is None or old_key == _key(event) or old_key not in merged:
+            continue
+        old = merged.pop(old_key)
+        event.update({k: v for k, v in revise(old, event).items() if k in ("version", "revisions")})
 
 
 def validate(event: dict) -> dict:
@@ -90,10 +122,14 @@ def validate(event: dict) -> dict:
     return event
 
 
-def merge_events(old: Iterable[dict], new: Iterable[dict], prune_before: date | None = None) -> list[dict]:
+def merge_events(old: Iterable[dict], new: Iterable[dict], prune_before: date | None = None,
+                 today: date | None = None) -> list[dict]:
+    """``today`` (the download day, IST): upcoming events of REVISED_TYPES that moved are revised, not doubled."""
     merged: dict[tuple, dict] = {_key(e): dict(e) for e in old}
+    new = [validate(dict(e)) for e in new]
+    if today is not None:
+        _apply_revisions(merged, new, today)
     for event in new:
-        event = validate(dict(event))
         event.setdefault("last_seen_at", event["fetched_at"])
         previous = merged.get(_key(event))
         if previous:
@@ -129,7 +165,7 @@ class EventStore:
                        retention_days: int | None = None, meta: dict | None = None) -> dict:
         previous = self.read(source) or {}
         prune = (attempted_at.astimezone(IST).date() - timedelta(days=retention_days)) if retention_days else None
-        merged = merge_events(previous.get("events") or [], events, prune)
+        merged = merge_events(previous.get("events") or [], events, prune, today=attempted_at.astimezone(IST).date())
         payload = {"source": source, "status": "OK", "source_url": source_url,
                    "last_attempt_at": attempted_at.isoformat(), "last_success_at": attempted_at.isoformat(),
                    "error": None, "meta": meta or {}, "fetched_count": len(events), "events": merged}

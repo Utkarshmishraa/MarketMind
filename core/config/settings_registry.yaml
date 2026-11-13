@@ -3767,6 +3767,22 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: data.events_corporate_actions
+  group: data
+  source:
+    kind: yaml
+    file: core/config/market_events.yaml
+    path: sources.nse_corporate_actions.enabled
+  default: true
+  label: NSE corporate actions download
+  meaning: 'T-3552: upcoming equity corporate actions of F&O stocks (subject, ex-date, record date) from NSE, for the forward view of open strategies: an action NSE adjusts F&O contracts for (bonus, split, rights, merger, extraordinary dividend ...) on an open leg''s stock is an act-now line. Context only, never a gate; if the download is missing or stale the view says corporate actions UNKNOWN.'
+  unit: yes/no
+  range: true | false
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: data.events_rbi
   group: data
   source:
@@ -10120,7 +10136,7 @@ code_constants:
   # fails the guard), status and meaning; VALIDATED needs primary-source evidence. OPERATIONS / PROTOCOL / MATH /
   # DISPLAY: a reason. Effective values are still read from the code; nothing reads a value from here.
   # GUARD: ideas/tests/test_settings_registry.py (settings_overview.code_constant_problems).
-  scope: ["core/ideas", "core/trades", "core/market_data", "core/collector", "core/strategy_lab", "core/backtest/core", "core/backtest/sandbox", "core/backtest/kite_session.py", "core/shared/contracts/option_facts.py", "core/shared/contracts/strategy_math.py", "core/shared/contracts/kite_api_catalogue.py", "core/shared/contracts/nifty_day.py", "core/shared/contracts/slot_volume.py", "core/broker/src/services/signal_params.py", "core/broker/src/services/news_reader.py"]   # T-3503: slot_volume moved here from core/ideas; T-3210: the news page keeper; T-2145: option facts moved here; T-2455: the server scan parameters; T-2594: the trades and market-data services
+  scope: ["core/ideas", "core/trades", "core/market_data", "core/collector", "core/strategy_lab", "core/backtest/core", "core/backtest/sandbox", "core/backtest/kite_session.py", "core/shared/contracts/option_facts.py", "core/shared/contracts/strategy_math.py", "core/shared/contracts/kite_api_catalogue.py", "core/shared/contracts/nifty_day.py", "core/shared/contracts/slot_volume.py", "core/shared/contracts/forward_events.py", "core/broker/src/services/signal_params.py", "core/broker/src/services/news_reader.py"]   # T-3552: the forward event calendar; T-3503: slot_volume moved here from core/ideas; T-3210: the news page keeper; T-2145: option facts moved here; T-2455: the server scan parameters; T-2594: the trades and market-data services
   constants:
   - {file: core/ideas/alerts/lifecycle.py, class: OPERATIONS, names: ["_RANGES"],
      reason: "T-3549: the validation bounds of the alerts.yaml lifecycle block (row alerts.lifecycle: confirm_passes 1-10, confirm_seconds 0-300); a value outside them uses the committed values. Alert bookkeeping, no trading value"}
@@ -10225,9 +10241,16 @@ code_constants:
   - {file: core/ideas/ban_list.py, name: NEAR_BAN_ALERT_PCT, class: MARKET_FACT, value: 60.0, status: VALIDATED,
      meaning: "T-991: NSE broadcasts an MWPL utilisation alert once a stock's Future Equivalent OI exceeds 60% of its MWPL; the option card's near-ban line starts here (advice only)",
      evidence: [{"url": "https://nsearchives.nseindia.com/content/circulars/SURV71090.pdf", "title": "NSE/SURV/71090 (Ref. 849/2025), 31 Oct 2025, Annexure 1 item 1.4: MWPL utilisation message above 60% of MWPL", "retrieved": "2026-10-29"}]}
-  - {file: core/ideas/ban_list.py, name: BAN_PCT, class: MARKET_FACT, value: 95.0, status: VALIDATED,
-     meaning: "T-991: a stock enters the F&O ban period when market wide Future Equivalent OI exceeds 95% of MWPL (end of day); then trades may only reduce positions",
-     evidence: [{"url": "https://www.sebi.gov.in/sebi_data/attachdocs/may-2025/1748521484014.pdf", "title": "SEBI/HO/MRD/TPD-1/P/CIR/2025/79, 29 May 2025, paras 5.2.6, 5.3.1, 5.3.2", "retrieved": "2026-10-29"}]}
+  - {file: core/shared/contracts/forward_events.py, name: BAN_ENTRY_PCT, class: MARKET_FACT, value: 95.0, status: VALIDATED,
+     meaning: "T-991 / T-3552 (moved from ideas/ban_list.py BAN_PCT, which now imports it): a stock enters the F&O ban period when market wide Future Equivalent OI exceeds 95% of MWPL (end of day); from the next day trades may only reduce positions. The forward view says 'enters the F&O ban' above it",
+     evidence: [{"url": "https://www.sebi.gov.in/sebi_data/attachdocs/may-2025/1748521484014.pdf", "title": "SEBI/HO/MRD/TPD-1/P/CIR/2025/79, 29 May 2025, paras 5.2.6, 5.3.1, 5.3.2", "retrieved": "2026-10-29"},
+                {"url": "https://www.nseclearing.in/risk-management/equity-derivatives/position-limits", "title": "NSE Clearing, Position Limits (updated 19/11/2025): end-of-day test of aggregate open interest against 95% of the market wide position limit; above it trades only to decrease positions from the next day", "retrieved": "2026-11-14"}]}
+  - {file: core/shared/contracts/forward_events.py, name: BAN_EXIT_PCT, class: MARKET_FACT, value: 80.0, status: VALIDATED,
+     meaning: "T-3552: a stock in the F&O ban returns to normal trading only once the aggregate open interest across exchanges is at 80% of MWPL or below; the forward view says 'normal trading resumes' at or below it (NSE's next list confirms it). Information only",
+     evidence: [{"url": "https://www.nseclearing.in/risk-management/equity-derivatives/position-limits", "title": "NSE Clearing, Position Limits (updated 19/11/2025): normal trading in the scrip is resumed only after the aggregate open interest across exchanges comes down to 80% or below of the market wide position limit", "retrieved": "2026-11-14"}]}
+  - {file: core/shared/contracts/forward_events.py, name: EXTRAORDINARY_DIVIDEND_PCT, class: MARKET_FACT, value: 2.0, status: VALIDATED,
+     meaning: "T-3552: a dividend at or above 2% of the underlying's market value is extraordinary and NSE adjusts the stock option strikes by it (below 2%: ordinary, no adjustment); the forward view says so for an open leg (act-now when the price shows it at or above 2%). Information only",
+     evidence: [{"url": "https://www.nseindia.com/static/products-services/equity-derivatives-corporate-actions-adjustments", "title": "NSE, Adjustments in case of Corporate Actions (updated 14/03/2023): stock benefits adjusted (bonus, rights, merger / de-merger, amalgamation, splits, consolidations, hive-off, warrants, SPNs); dividends at and above 2% of the market value adjust the strike price; adjustment after the close of the last cum day", "retrieved": "2026-11-14"}]}
   - {file: core/ideas/ban_list.py, name: MWPL_MAX_AGE_DAYS, class: TRADING_VALUE, value: 5, status: UNCALIBRATED,
      meaning: "T-991: an MWPL / FutEq OI file older than this many calendar days is unknown (the card shows no near-ban line)"}
   - {file: core/ideas/ideas/equity.py, name: NSE_EQUITY_TICK_ABOVE, class: MARKET_FACT, value: 5.0, status: VALIDATED,
@@ -10730,6 +10753,10 @@ code_constants:
      reason: "T-3204: how often the pullback read samples the near-month future's open interest from the stream and how many samples it keeps (one session at one a minute); plumbing, no trading value"}
   - {file: core/trades/pullback_read.py, name: OI_LOOKBACK_MINUTES, class: TRADING_VALUE, value: 30, status: UNCALIBRATED,
      meaning: "T-3204: the pullback read states the future's open-interest and price change over this many minutes (a fact shown beside the read, never a gate or an order); the lead's starting value, no exchange source or replay behind it"}
+  - {file: core/trades/strategies.py, class: OPERATIONS, names: ["FEED_TIMEOUT_S", "FEED_REUSE_S"],
+     reason: "T-3552: how long the strategies read waits for the ideas forward event feed (then every source is said UNKNOWN) and how long one good answer is reused by the strategies, workbench and portfolio reads; request plumbing, no trading value"}
+  - {file: core/ideas/forward_events_router.py, class: OPERATIONS, names: ["MAX_SYMBOLS"],
+     reason: "T-3552: the most underlyings and contracts one forward-events request may name (a request bound, no trading value)"}
   - {file: core/trades/strategies.py, name: SUGGEST_WINDOW_MINUTES, class: TRADING_VALUE, value: 15, status: UNCALIBRATED,
      meaning: "T-3525: open legs of one account and underlying opened within this many minutes of the group's first leg are SUGGESTED as one strategy (the owner confirms; never a gate, never stored without the owner); the lead's starting value, no exchange source or measured leg timing behind it"}
   - {file: core/trades/portfolio_risk.py, class: OPERATIONS, names: ["CLOSES_CALENDAR_DAYS"],

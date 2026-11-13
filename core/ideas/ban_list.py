@@ -115,7 +115,8 @@ from ideas.clock import IST
 #   95% of MWPL) and 5.3.1 / 5.3.2 (ban period: trade only to reduce positions, FutEq OI must fall end of day),
 #   https://www.sebi.gov.in/sebi_data/attachdocs/may-2025/1748521484014.pdf (retrieved 29 Oct 2026).
 NEAR_BAN_ALERT_PCT = 60.0
-BAN_PCT = 95.0
+# T-3552: the 95% ban test has one home, with the 80% exit (shared.contracts.forward_events, NSE Clearing Position Limits)
+from shared.contracts.forward_events import BAN_ENTRY_PCT as BAN_PCT  # noqa: E402
 MWPL_MAX_AGE_DAYS = 5   # calendar days; an older file is unknown, never shown as today's level
 NEAR_BAN_SOURCE = "NSE Clearing combined OI (MWPL, Future Equivalent OI)"
 

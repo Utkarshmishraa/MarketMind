@@ -199,27 +199,93 @@ def life_of(legs: list[dict], payloads: dict[str, dict], now: datetime, schedule
 ENDED_STATUSES = ("CLOSED", "EXPIRED", "SETTLED", DISSOLVED)
 
 
-def forward_of(parent: dict, legs: list[dict], now: datetime) -> dict | None:
+def _forward_day(now: datetime) -> date:
+    return shared.session.session_of(now) or now.astimezone(shared.session.IST).date()
+
+
+def _rows_of(parent: dict, legs: list[dict]) -> list[dict]:
+    return [{**leg, "underlying": leg.get("underlying") or parent.get("underlying")} for leg in legs]
+
+
+def forward_of(parent: dict, legs: list[dict], now: datetime, *, feed: dict | None = None,
+               horizon: date | None = None) -> dict | None:
     """T-3549 Part 4: what lies ahead of an open strategy (shared.contracts.forward_view: sessions to each expiry, the
     stock-option delivery-margin window, exchange holidays and the official scheduled events up to its last expiry, and
-    what is not checked). None for an ended strategy. Information only: never a block."""
+    what is not checked). T-3552 ``feed`` (the ideas forward event feed, ``ideas_feed``) and ``horizon`` (the longest
+    open strategy's life and the next expiry): results, corporate actions (act-now when a leg is adjusted), the ban list
+    and its MWPL level, each source said UNKNOWN when unread. None for an ended strategy. Information only: never a
+    block."""
     if str(parent.get("status") or "").upper() in ENDED_STATUSES or not legs:
         return None
     from shared.contracts import forward_view, option_facts
-    day = shared.session.session_of(now) or now.astimezone(shared.session.IST).date()
-    rows = [{**leg, "underlying": leg.get("underlying") or parent.get("underlying")} for leg in legs]
+    day = _forward_day(now)
     try:
-        return forward_view.forward(day, rows, events=option_facts.load_events())
+        if feed is not None:
+            return forward_view.forward(day, _rows_of(parent, legs), feed=feed, horizon=horizon)
+        return forward_view.forward(day, _rows_of(parent, legs), events=option_facts.load_events())
     except Exception as exc:  # noqa: BLE001 - a calendar that cannot be read is said, never a guessed date
         return {"lines": [], "items": [], "error": f"the forward view could not be built: {type(exc).__name__}",
                 "not_covered": forward_view.NOT_COVERED_WORDS}
 
 
-class StrategyBook:
-    """The strategies of the owner's trades, over the tracker's one repository (TradeRepository.connect)."""
+FEED_TIMEOUT_S = 4.0   # the forward event read waits this long for ideas; then every source is said UNKNOWN
+FEED_REUSE_S = 60.0    # one feed answer serves the strategies, workbench and portfolio reads of the same minute
+_FEED_CACHE: dict[tuple, tuple[float, dict]] = {}
 
-    def __init__(self, repo, clock=SYSTEM_CLOCK) -> None:
-        self.repo, self.clock = repo, clock
+
+def ideas_feed(symbols: list[str], until: date, tradingsymbols: list[str], now: datetime) -> dict:
+    """T-3552: the forward event feed from ideas (GET /api/ideas/forward-events, ideas/forward_events_router.py).
+    A failed read is the feed with every source UNKNOWN and its reason (shared.contracts.forward_events.unreachable);
+    a failure is never reused."""
+    import os
+    import time
+
+    import httpx
+
+    from shared.contracts import forward_events
+    base = os.getenv("ORCHESTRATOR_API_BASE_URL", "http://127.0.0.1:8001").rstrip("/")
+    params = {"symbols": ",".join(symbols), "until": until.isoformat(), "tradingsymbols": ",".join(tradingsymbols)}
+    key = tuple(sorted(params.items()))
+    held = _FEED_CACHE.get(key)
+    if held is not None and time.monotonic() - held[0] < FEED_REUSE_S:
+        return held[1]
+    try:
+        response = httpx.get(f"{base}/api/ideas/forward-events", params=params, timeout=FEED_TIMEOUT_S)
+        response.raise_for_status()
+        body = response.json()
+        if not isinstance(body, dict) or body.get("contract") != forward_events.CONTRACT:
+            raise ValueError("not a forward_events feed")
+    except (httpx.HTTPError, ValueError) as exc:
+        return forward_events.unreachable(f"the event read could not be reached ({type(exc).__name__})",
+                                          as_of=now.isoformat())
+    _FEED_CACHE.clear()   # one entry: the newest question
+    _FEED_CACHE[key] = (time.monotonic(), body)
+    return body
+
+
+def forward_inputs(leg_sets: list[list[dict]], now: datetime, read) -> tuple[dict | None, date | None]:
+    """The one feed read for every open strategy and the horizon (forward_events.horizon_end: the longest open
+    strategy's remaining life and the next listed expiry). ``read``: ``ideas_feed`` or a test double; None = no feed."""
+    if read is None or not leg_sets:
+        return None, None
+    from shared.contracts import forward_events
+    day = _forward_day(now)
+    symbols = sorted({str(leg.get("underlying") or "").upper() for legs in leg_sets for leg in legs if leg.get("underlying")})
+    contracts = sorted({str(leg.get("tradingsymbol") or "").upper() for legs in leg_sets for leg in legs
+                        if leg.get("tradingsymbol")})
+    until = forward_events.horizon_end(day, leg_sets) or day
+    feed = read(symbols, until, contracts, now)
+    horizon = forward_events.horizon_end(day, leg_sets, next_expiry=forward_events.next_master_expiry(
+        (feed or {}).get("events") or [], day))
+    return feed, horizon
+
+
+class StrategyBook:
+    """The strategies of the owner's trades, over the tracker's one repository (TradeRepository.connect).
+    ``feed``: the forward event read (``ideas_feed`` in the service; None = the forward view without the feed)."""
+
+    def __init__(self, repo, clock=SYSTEM_CLOCK, feed=None) -> None:
+        self.repo, self.clock, self.feed = repo, clock, feed
 
     # ── reads ──
     def owned(self, conn) -> dict[str, str]:
@@ -247,7 +313,16 @@ class StrategyBook:
                 (parent["strategy_id"],))]
         return parents
 
-    def _with_pnl(self, parent: dict, payloads: dict[str, dict]) -> dict:
+    def _forward_inputs(self, parents: list[dict], now: datetime) -> tuple[dict | None, date | None]:
+        """One feed read for these strategies (open ones only) and their common horizon."""
+        sets = [_rows_of(p, p["legs"]) for p in parents
+                if p.get("legs") and str(p.get("status") or "").upper() not in ENDED_STATUSES]
+        return forward_inputs(sets, now, self.feed)
+
+    def _with_pnl(self, parent: dict, payloads: dict[str, dict],
+                  forward_in: tuple[dict | None, date | None] | None = None) -> dict:
+        now = self.clock.now()
+        feed, horizon = forward_in if forward_in is not None else self._forward_inputs([parent], now)
         legs = [{k: v for k, v in leg.items() if k not in ("seq", "strategy_id")} for leg in parent["legs"]]
         own = [payloads.get(leg["leg_ref"]) if leg["ref_kind"] == PERSONAL else None for leg in legs]
         if not legs:   # dissolved: the legs are free again, the strategy has no figure of its own
@@ -260,7 +335,7 @@ class StrategyBook:
             if any(leg["ref_kind"] != PERSONAL for leg in legs):
                 pnl["reason"] = STATED_REASON
         return {**parent, "legs": legs, "structure": " + ".join(sl.exposure(leg) for leg in legs), "pnl": pnl,
-                "forward": forward_of(parent, legs, self.clock.now()),
+                "forward": forward_of(parent, legs, now, feed=feed, horizon=horizon),
                 "pnl_figures_basis": FIGURES_BASIS, "legs_state": legs_state(own) if legs else DISSOLVED,
                 "legs_state_basis": LEGS_STATE_BASIS,
                 "later": {name: None for name in sl.LATER_PHASES}, "later_reason": sl.LATER_PHASES}
@@ -278,7 +353,6 @@ class StrategyBook:
                 "SELECT payload FROM personal_positions WHERE status='OPEN' ORDER BY first_seen, id")]
             refs = [leg["leg_ref"] for s in stored for leg in s["legs"] if leg["ref_kind"] == PERSONAL]
             payloads = self.payloads(conn, refs)
-        strategies = [self._with_pnl(s, payloads) for s in stored]
         singles, unreadable, free = [], [], []
         for pos in open_rows:
             key = sl.leg_key(PERSONAL, str(pos["id"]))
@@ -292,9 +366,13 @@ class StrategyBook:
                 unreadable.append({"leg_key": key, "reason": str(exc)})
                 continue
             one["pnl"] = sl.combine([figures_of(pos, key)])
-            one["forward"] = forward_of(one, one["legs"], now)
             singles.append(one)
             free.append(pos)
+        # T-3552: one feed read and one horizon (the longest open strategy and the next expiry) for every open strategy
+        forward_in = self._forward_inputs(stored + singles, now)
+        strategies = [self._with_pnl(s, payloads, forward_in) for s in stored]
+        for one in singles:
+            one["forward"] = forward_of(one, one["legs"], now, feed=forward_in[0], horizon=forward_in[1])
         return {"as_of": _iso(now), "contract": sl.CONTRACT, "strategies": strategies, "single_legs": singles,
                 "unreadable_legs": unreadable, "suggestions": suggestions(free, set(owned)),
                 "label": "Your strategies: legs grouped by you; suggestions wait for your confirmation. "
