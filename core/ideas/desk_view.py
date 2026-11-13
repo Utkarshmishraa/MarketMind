@@ -5,7 +5,7 @@ ideas service hands it the rows already worked out, ranked act now / watch / inf
 
 * act now: idea alerts that are Ready (index options first, then stock options, then stocks) and new critical / action
   alerts that are not about your own position;
-* watch: the NIFTY / BANKNIFTY levels and today's picks before they fire (T-3287), ideas that are not ready yet (with
+* watch: the index levels the options lane fires on and today's picks before they fire (T-3287), ideas that are not ready yet (with
   the one reason), approved ideas waiting for your entry;
 * info: picks whose levels have all been crossed and alerts already seen (the quiet lifecycle rows).
 
@@ -38,7 +38,6 @@ ACT, WATCH, INFO = "act", "watch", "info"
 BANDS = (ACT, WATCH, INFO)
 # the Desk's group order inside a band (owner 8 Nov: option alerts first, index then stock)
 GROUPS = ("index_option", "stock_option", "stock", "index_level", "pick", "alert", "other")
-WATCH_ROOTS = ("NIFTY", "BANKNIFTY")   # T-3287: the index levels on the Watch band (the lane's index rows)
 _LANE_GROUP = {desk_action.INDEX_OPTION: "index_option", desk_action.STOCK_OPTION: "stock_option",
                desk_action.STOCK: "stock", desk_action.OTHER: "other"}
 # the queue lane of a row -> (status word, band) when the desk action does not make it Ready
@@ -286,8 +285,9 @@ def pick_row(symbol: str, live: dict) -> dict:
 
 
 def _watch(watch: dict | None) -> list[dict]:
-    """T-3287 (owner 9 Nov 2026): the Watch band: the NIFTY / BANKNIFTY levels and today's picks, before they fire.
-    ``watch``: {"levels": {root: (high, low)}, "live": the watchlist-live answer} (desk_view_router builds it)."""
+    """T-3287 (owner 9 Nov 2026): the Watch band: the options lane's index levels and today's picks, before they fire.
+    ``watch``: {"levels": {root: (high, low)} in the lane's index order, "live": the watchlist-live answer}
+    (desk_view_router builds it; owner 13 Nov 2026: every index the lane watches, not NIFTY / BANKNIFTY only)."""
     if watch is None:
         raise LookupError("the watch list was not read")
     if watch.get("error"):
@@ -299,7 +299,7 @@ def _watch(watch: dict | None) -> list[dict]:
     waits = waits_word(live.get("target_session")) if live.get("state") == "WAITING" else None
     if waits is None and watch.get("off_session"):
         waits = waits_word(watch.get("session"))
-    rows = [index_level_row(root, *levels[root], waits=waits) for root in WATCH_ROOTS if root in levels]
+    rows = [index_level_row(str(root), *pair, waits=waits) for root, pair in levels.items()]
     if live.get("session_today") is True:   # the list made for the session in hand
         rows += [pick_row(sym, p) for sym, p in picks]
     elif live.get("state") == "WAITING" and waits:   # the list made for the next session, before it opens

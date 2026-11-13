@@ -64,7 +64,7 @@ def test_the_shipped_settings_are_the_owners_values_and_a_bad_block_fails_closed
     cfg = check.settings(load_params())
     assert (cfg["quote_max_age_s"], cfg["max_half_spread_pct"], cfg["min_oi_lots"], cfg["min_minutes_left"]) == (15, 1.5, 100, 15)
     assert cfg["pick_candle_minutes"] == 5 and (cfg["target_delay_s"], cfg["hard_delay_s"]) == (10, 20)
-    assert cfg["index_roots"] == ("NIFTY", "BANKNIFTY")
+    assert cfg["index_roots"] == ("NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "NIFTYNXT50", "SENSEX", "BANKEX")   # owner 13 Nov 2026
     with pytest.raises(check.LaneConfigError):
         check.settings({"option_lane": {**load_params()["option_lane"], "min_oi_lots": "many"}})
     with pytest.raises(check.LaneConfigError):

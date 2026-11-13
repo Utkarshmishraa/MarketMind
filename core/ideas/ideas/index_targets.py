@@ -9,8 +9,11 @@ NIFTY keeps its historical names (spot "NIFTY 50", daily bars stored as "NIFTY_5
 Any other index uses its option root everywhere (spot symbol, daily-bar key, idea symbol); ``is_index_symbol`` treats it
 as an index (no volume) and the backtest-gate / card-risk daily lookups find its bars under the idea's symbol.
 
-A configured root without a NSE INDEX row or token is left out (fail closed, logged by the caller); a missing
-``index_targets`` key keeps the old behaviour exactly (NIFTY only).
+A configured root without an INDEX row or token is left out (fail closed, logged by the caller); a missing
+``index_targets`` key keeps the old behaviour exactly (NIFTY only). Owner 13 Nov 2026 ("include sensex, finnifty and
+others"): a row names its F&O root by ``option_root`` (the NSE rows the contract-facts refresh and option chain read) or
+by ``kite_option_name`` (SENSEX / BANKEX, whose options are on BFO, and NIFTYNXT50: rows that must stay out of that
+refresh); the spot may be NSE or BSE. Contracts still come only from the Kite catalogue (NFO and BFO lists).
 """
 from __future__ import annotations
 
@@ -42,6 +45,8 @@ class IndexTarget:
 
 
 NIFTY = IndexTarget("NIFTY 50", 256265, "NIFTY", "NIFTY_50", "NSE:NIFTY 50")
+ROOT_KEYS = ("option_root", "kite_option_name")   # how an INDEX row names its F&O root (module docstring)
+SPOT_EXCHANGES = frozenset({"NSE", "BSE"})       # the spot's exchange: NSE indices and BSE's SENSEX / BANKEX
 DEFAULT_ROOTS = ("NIFTY",)
 
 
@@ -118,15 +123,15 @@ def index_targets(levels: dict | None, path: Path | None = None) -> tuple[list[I
             continue
         rows = _rows(path) if rows is None else rows
         row = next((r for r in rows if str(r.get("segment") or "").upper() == "INDEX"
-                    and str(r.get("option_root") or "").upper() == root
-                    and str(r.get("exchange") or "").upper() == "NSE"), None)
+                    and root in {str(r.get(k) or "").upper() for k in ROOT_KEYS}
+                    and str(r.get("exchange") or "").upper() in SPOT_EXCHANGES), None)
         try:
             token = int(row["zerodha_token"]) if row else 0
         except (KeyError, TypeError, ValueError):
             token = 0
         quote = str((row or {}).get("zerodha_symbol") or "")
         if token <= 0 or not quote:
-            skipped.append(f"{root}: no NSE segment INDEX row with zerodha_token / zerodha_symbol in instruments.yaml")
+            skipped.append(f"{root}: no NSE / BSE segment INDEX row with zerodha_token / zerodha_symbol in instruments.yaml")
             continue
         targets.append(IndexTarget(root, token, root, root, quote))
     targets.sort(key=lambda t: t.root != "NIFTY")

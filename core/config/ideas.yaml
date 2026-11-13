@@ -126,8 +126,10 @@ option_levels:
   # (shared.session.trading_sessions_to_expiry). Status: to calibrate.
   index_min_sessions_to_expiry: 3
   # T-591 (user 9 Oct 2026): the index underlyings followed (option roots; spot token from instruments.yaml INDEX rows;
-  # lot size / strikes / expiries from the Kite NFO list): paper trials, daily bars, card context.
-  index_targets: [NIFTY, BANKNIFTY]
+  # lot size / strikes / expiries from the Kite NFO list): paper trials, daily bars, card context. Owner 13 Nov 2026
+  # ("include sensex, finnifty and others indices to the list so their alerts also reaches here"): every index with
+  # listed options (NSE: NFO; SENSEX / BANKEX: BFO, spot on BSE), so each has the daily bars its lane levels read.
+  index_targets: [NIFTY, BANKNIFTY, FINNIFTY, MIDCPNIFTY, NIFTYNXT50, SENSEX, BANKEX]
   target_atr: [0.28, 0.52, 0.76]   # used only to reprice stored level inputs without targets_r
   # T-2736, OWNER DECISION 2 Nov 2026 ("set justified targets: target 1 at 1.5-2 times the risk"): the targets are these
   # multiples of the premium risk (entry - stop) above the entry.
@@ -209,7 +211,9 @@ news_in_play:
 # T-3266 (owner 8 Nov 2026): the options alert lane (ideas/ideas/option_lane/). Every value decided by the owner, none
 # calibrated: four trading checks and nothing else, a candle length for the list and index rows, and the alert delay.
 option_lane:
-  index_roots: [NIFTY, BANKNIFTY]   # watched on both sides at the previous session's high and low, list or not
+  # watched on both sides at the previous session's high and low, list or not. Owner 13 Nov 2026: every index with listed
+  # options, so their alerts reach the Desk; no edge was measured for these index rows on any index (grade "Not graded").
+  index_roots: [NIFTY, BANKNIFTY, FINNIFTY, MIDCPNIFTY, NIFTYNXT50, SENSEX, BANKEX]
   pick_candle_minutes: 5            # a list or index row fires on the first 5-minute close beyond its level
   quote_max_age_s: 15               # (a) a readable live price: bid and ask, at most this old
   max_half_spread_pct: 1.5          # (b) half the bid-ask spread, % of the middle (bid and ask within 3 % of it)
