@@ -1022,6 +1022,13 @@ class InsightData:
                 continue
             body = self._option_quote_body(symbol, valid[symbol], q)
             body["feed"] = FEED_WS
+            # T-3514: the tick's real best-level quantities (collector full mode) for the options lane's depth check;
+            # tick_quote's one-level book carries a placeholder quantity, so only the tick's own numbers are served
+            tick = ticks.get(str(tok)) or {}
+            for key, src in (("bidQty", "bid_qty"), ("askQty", "ask_qty")):
+                qty = tick.get(src)
+                if isinstance(qty, (int, float)) and not isinstance(qty, bool) and 0 < qty < float("inf"):
+                    body["leg"][key] = qty
             out[symbol] = body
             tape = getattr(self, "tape", None)
             if tape is not None:

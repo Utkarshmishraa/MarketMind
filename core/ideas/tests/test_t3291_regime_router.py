@@ -139,7 +139,7 @@ def _run(store, five: list[Bar], judged: list, minute: int = 10):
         now = at + timedelta(seconds=3)
         return {c["tradingsymbol"]: ({"tradingsymbol": c["tradingsymbol"], "source": "KITE_WS_LIVE",
                                       "timestamp": (now - timedelta(seconds=1)).isoformat(),
-                                      "leg": {"bidprice": 24.9, "askPrice": 25.2, "openInterest": 60000}}, None)
+                                      "leg": {"bidprice": 24.9, "askPrice": 25.2, "openInterest": 60000, "bidQty": 100000, "askQty": 100000}}, None)
                 for c in contracts}
 
     async def signals(_at):

@@ -53,7 +53,7 @@ def test_the_muhurat_session_alerts_on_its_own_candles(store):
     async def quotes(contracts):
         now = OPENED + timedelta(minutes=5, seconds=4)
         return {c["tradingsymbol"]: ({"source": "KITE_WS_LIVE", "timestamp": now.isoformat(),
-                                      "leg": {"bidprice": 61.0, "askPrice": 61.5, "openInterest": 750000}}, None)
+                                      "leg": {"bidprice": 61.0, "askPrice": 61.5, "openInterest": 750000, "bidQty": 100000, "askQty": 100000}}, None)
                 for c in contracts}
 
     async def signals(_at):

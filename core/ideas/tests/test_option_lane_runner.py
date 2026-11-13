@@ -85,7 +85,7 @@ class Lane:
 def _good(contract, now, bid=24.9, ask=25.2, oi=60000, age_s=1.0):
     return ({"tradingsymbol": contract["tradingsymbol"], "source": "KITE_WS_LIVE",
              "timestamp": (now - timedelta(seconds=age_s)).isoformat(),
-             "leg": {"bidprice": bid, "askPrice": ask, "openInterest": oi}}, None)
+             "leg": {"bidprice": bid, "askPrice": ask, "openInterest": oi, "bidQty": 100000, "askQty": 100000}}, None)
 
 
 def _run(lane: Lane, minute: int, lag_s: float = 3.0) -> list[LaneResult]:
@@ -163,7 +163,7 @@ def test_a_refusal_is_one_not_alerted_row_with_its_quote_and_never_a_sound(store
     assert refused.state == "REFUSED" and refused.check["failed_check"] == "spread" and refused.quote["ask"] == 26.0
     rows = _rows(store, "SELECT * FROM notification_inbox")
     assert len(rows) == 1 and rows[0]["status"] == "ALERT_ONLY"
-    assert rows[0]["title"].endswith("Not alerted: spread 4% (max 1.5%)") and "ask 26" in rows[0]["title"]
+    assert rows[0]["title"].endswith("Not alerted: spread 4% (max 1%)") and "ask 26" in rows[0]["title"]
     assert not _rows(store, "SELECT * FROM ideas")
     assert all(a["severity"] == "info" for a in _rows(store, "SELECT * FROM alerts"))
     _run(lane, 11)
@@ -261,5 +261,5 @@ def test_a_refused_lane_row_stays_watch_with_its_words(store):
     item = _desk_row(store)
     out, group = desk_action.lane_verdict(item, item["payload"]["option_lane"], item["status"],
                                           now=OPENED + timedelta(minutes=11))
-    assert out == {"desk_action": desk_action.WATCH, "watch_reason": "Not alerted: spread 4% (max 1.5%)"}
+    assert out == {"desk_action": desk_action.WATCH, "watch_reason": "Not alerted: spread 4% (max 1%)"}
     assert group == "liquidity"

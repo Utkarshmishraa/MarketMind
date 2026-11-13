@@ -719,8 +719,9 @@ def _book(d: dict) -> dict:
     for side, key in (("buy", "bid"), ("sell", "ask")):
         levels = depth.get(side)
         top = levels[0] if isinstance(levels, list) and levels and isinstance(levels[0], dict) else {}
-        if (price := pos(top.get("price"))) is not None and pos(top.get("quantity")) is not None:
+        if (price := pos(top.get("price"))) is not None and (qty := pos(top.get("quantity"))) is not None:
             out[key] = price
+            out[f"{key}_qty"] = qty   # T-3514: the best level's quantity (the options lane's depth check)
     for src, key in (("volume_traded", "volume"), ("oi", "oi")):
         v = d.get(src)
         if isinstance(v, (int, float)) and not isinstance(v, bool) and v == v and 0 <= v < float("inf"):

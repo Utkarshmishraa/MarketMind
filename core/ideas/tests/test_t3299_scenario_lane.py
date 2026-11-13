@@ -86,7 +86,7 @@ def _env(state: str):
 def _good(c, now, age_s=1.0):
     return ({"tradingsymbol": c["tradingsymbol"], "source": "KITE_WS_LIVE",
              "timestamp": (now - timedelta(seconds=age_s)).isoformat(),
-             "leg": {"bidprice": 99.5, "askPrice": 100.0, "openInterest": 60000, "totalTradedVolume": 5000}}, None)
+             "leg": {"bidprice": 99.5, "askPrice": 100.0, "openInterest": 60000, "bidQty": 100000, "askQty": 100000, "totalTradedVolume": 5000}}, None)
 
 
 class Lane:
@@ -292,7 +292,7 @@ def _baseline(store, params: dict, five: list[Bar], judge_all: bool = False):
         now = at + timedelta(seconds=3)
         return {c["tradingsymbol"]: ({"tradingsymbol": c["tradingsymbol"], "source": "KITE_WS_LIVE",
                                       "timestamp": (now - timedelta(seconds=1)).isoformat(),
-                                      "leg": {"bidprice": 24.9, "askPrice": 25.2, "openInterest": 60000}}, None)
+                                      "leg": {"bidprice": 24.9, "askPrice": 25.2, "openInterest": 60000, "bidQty": 100000, "askQty": 100000}}, None)
                 for c in contracts}
 
     async def signals(_at):

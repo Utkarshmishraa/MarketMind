@@ -216,8 +216,14 @@ option_lane:
   index_roots: [NIFTY, BANKNIFTY, FINNIFTY, MIDCPNIFTY, NIFTYNXT50, SENSEX, BANKEX]
   pick_candle_minutes: 5            # a list or index row fires on the first 5-minute close beyond its level
   quote_max_age_s: 15               # (a) a readable live price: bid and ask, at most this old
-  max_half_spread_pct: 1.5          # (b) half the bid-ask spread, % of the middle (bid and ask within 3 % of it)
+  # (b) half the bid-ask spread, % of the middle. T-3514: 1.0 (was 1.5) = a full spread of at most 2 %, the approval's
+  # risk.yaml option_quality.max_bid_ask_spread_percent: the Desk shows a lane row Ready to take only on the approval's OK
+  # quote, so a wider lane limit sent alerts that could never be taken. 2 x this must not exceed that limit (tested).
+  max_half_spread_pct: 1.0          # UNCALIBRATED
   min_oi_lots: 100                  # (c) open interest, lots
+  # T-3514: the order size the depth check asks of the best bid and the best ask: order_lots x the contract's lot size
+  # (instrument master). 1 = the size every lane alert is priced at (cost per lot). UNCALIBRATED: no measured fill sizes.
+  order_lots: 1
   min_minutes_left: 15              # (d) whole minutes left to the F&O close
   max_retry_closes: 2               # (a) a price that could not be read is tried again only while its candle is this
                                     # many 1-minute closes old; then it ends "Not alerted: price could not be read for 2 min"

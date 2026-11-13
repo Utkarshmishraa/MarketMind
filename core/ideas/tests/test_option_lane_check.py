@@ -15,14 +15,15 @@ from ideas.ideas.params import load_params
 UTC = timezone.utc
 NOW = datetime(2026, 11, 6, 5, 0, tzinfo=UTC)   # 10:30 IST
 CLOSE = NOW + timedelta(hours=5)
-CFG = {"quote_max_age_s": 15, "max_half_spread_pct": 1.5, "min_oi_lots": 100, "min_minutes_left": 15}
+CFG = {"quote_max_age_s": 15, "max_half_spread_pct": 1.5, "min_oi_lots": 100, "min_minutes_left": 15, "order_lots": 1}
 CONTRACT = {"tradingsymbol": "RELIANCE26NOV1500CE", "lot_size": 500}
 
 
-def _quote(bid=100.0, ask=101.0, oi=50000, age_s=2.0, source="KITE_WS_LIVE"):
+def _quote(bid=100.0, ask=101.0, oi=50000, age_s=2.0, source="KITE_WS_LIVE", bid_qty=5000, ask_qty=5000):
+    leg = {"bidprice": bid, "askPrice": ask, "openInterest": oi}
+    leg.update({k: v for k, v in (("bidQty", bid_qty), ("askQty", ask_qty)) if v is not None})
     return ({"tradingsymbol": CONTRACT["tradingsymbol"], "source": source,
-             "timestamp": (NOW - timedelta(seconds=age_s)).isoformat(),
-             "leg": {"bidprice": bid, "askPrice": ask, "openInterest": oi}}, None)
+             "timestamp": (NOW - timedelta(seconds=age_s)).isoformat(), "leg": leg}, None)
 
 
 def test_a_good_quote_passes_with_its_numbers():
@@ -70,13 +71,19 @@ def test_t3492_a_quote_stamped_in_the_future_is_a_price_read_failure_retried():
 
 def test_the_shipped_settings_are_the_owners_values_and_a_bad_block_fails_closed():
     cfg = check.settings(load_params())
-    assert (cfg["quote_max_age_s"], cfg["max_half_spread_pct"], cfg["min_oi_lots"], cfg["min_minutes_left"]) == (15, 1.5, 100, 15)
+    # T-3514: the half-spread follows the approval's full-spread limit (1.0 = 2 % full); the order size is 1 lot
+    assert (cfg["quote_max_age_s"], cfg["max_half_spread_pct"], cfg["min_oi_lots"], cfg["min_minutes_left"]) == (15, 1.0, 100, 15)
+    assert cfg["order_lots"] == 1
     assert cfg["pick_candle_minutes"] == 5 and (cfg["target_delay_s"], cfg["hard_delay_s"]) == (10, 20)
     assert cfg["index_roots"] == ("NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "NIFTYNXT50", "SENSEX", "BANKEX")   # owner 13 Nov 2026
     with pytest.raises(check.LaneConfigError):
         check.settings({"option_lane": {**load_params()["option_lane"], "min_oi_lots": "many"}})
     with pytest.raises(check.LaneConfigError):
         check.settings({})
+    lane = {k: v for k, v in load_params()["option_lane"].items() if k != "order_lots"}
+    for bad in (None, 0, 1.5, True, 101):   # T-3514: no order size, or one out of range, fails closed
+        with pytest.raises(check.LaneConfigError, match="order_lots"):
+            check.settings({"option_lane": {**lane, **({} if bad is None else {"order_lots": bad})}})
 
 
 LANE = Path(__file__).resolve().parents[1] / "ideas" / "option_lane"
@@ -112,3 +119,53 @@ def test_the_lanes_words_carry_no_ticket_numbers_or_internal_codes():
         assert not CODE_WORD.search(text), text
     v = check.judge(_quote(bid=90.0, ask=110.0), CONTRACT, NOW, CLOSE, CFG)
     assert not TICKET.search(v.words) and not CODE_WORD.search(v.words)
+
+
+# T-3514 (review 13 Nov 2026): depth for the order size, and the lane's spread against the approval's.
+
+def test_t3514_narrow_spread_but_thin_depth_is_refused_at_the_order_size():
+    """Fails on the code before T-3514: no best-level quantity was judged, so 1 lot of 500 passed on 40 at the ask."""
+    for bid_qty, ask_qty, side in ((5000, 40, "ask"), (499, 5000, "bid")):
+        v = check.judge(_quote(bid=100.0, ask=100.2, bid_qty=bid_qty, ask_qty=ask_qty), CONTRACT, NOW, CLOSE, CFG)
+        assert not v.passed and v.failed == check.DEPTH and v.final
+        assert v.words == f"Not alerted: best {side} holds {min(bid_qty, ask_qty):g} (needs 500: 1 lot of 500)"
+        assert v.facts["order_qty"] == 500
+    assert check.judge(_quote(bid_qty=500, ask_qty=500), CONTRACT, NOW, CLOSE, CFG).passed   # exactly the size
+    two = check.judge(_quote(bid_qty=900, ask_qty=900), CONTRACT, NOW, CLOSE, {**CFG, "order_lots": 2})
+    assert two.failed == check.DEPTH and two.words == "Not alerted: best ask holds 900 (needs 1000: 2 lots of 500)"
+
+
+def test_t3514_no_depth_in_the_quote_is_a_price_read_failure_retried_never_a_pass():
+    for kwargs in ({"bid_qty": None}, {"ask_qty": None}, {"bid_qty": None, "ask_qty": None}, {"ask_qty": 0}):
+        v = check.judge(_quote(**kwargs), CONTRACT, NOW, CLOSE, CFG)
+        assert not v.passed and v.failed == check.PRICE and not v.final
+        assert v.words == "Price could not be read: no best bid and ask quantity"
+    ended = check.retry_over(check.judge(_quote(bid_qty=None), CONTRACT, NOW, CLOSE, CFG), NOW - timedelta(minutes=2),
+                             NOW, {**CFG, "max_retry_closes": 2})
+    assert ended.final and not ended.passed
+
+
+def test_t3514_depth_is_read_from_the_rest_book_and_the_taped_compact_book():
+    quote, _ = _quote(bid_qty=None, ask_qty=None)
+    rest = {**quote, "depth": {"buy": [{"price": 0, "quantity": 0}, {"price": 100.0, "quantity": 600}],
+                               "sell": [{"price": 101.0, "quantity": 700, "orders": 3}]}}
+    v = check.judge((rest, None), CONTRACT, NOW, CLOSE, CFG)
+    assert v.passed and (v.facts["bid_qty"], v.facts["ask_qty"]) == (600, 700)
+    taped = {**quote, "depth": {"buy": [[100.0, 450, 2]], "sell": [[101.0, 900, None]]}}
+    v = check.judge((taped, None), CONTRACT, NOW, CLOSE, CFG)
+    assert v.failed == check.DEPTH and v.words.startswith("Not alerted: best bid holds 450")
+
+
+def test_t3514_a_2_5_pct_full_spread_is_refused_by_the_lane_as_by_the_approval():
+    """Fails on the code before T-3514: the lane's 1.5 % half-spread (3 % full) sent this alert, then the approval's 2 %
+    full-spread limit called it THIN and the Desk never showed it Ready to take."""
+    import yaml
+    cfg = check.settings(load_params())
+    risk = yaml.safe_load((Path(__file__).resolve().parents[2] / "config" / "risk.yaml").read_text(encoding="utf-8"))
+    approval_full = risk["option_quality"]["max_bid_ask_spread_percent"]
+    assert 2 * cfg["max_half_spread_pct"] <= approval_full   # the lane is never wider than the approval
+    wide = check.judge(_quote(bid=98.75, ask=101.25), CONTRACT, NOW, CLOSE, cfg)   # 2.5 % full, 1.25 % half
+    assert not wide.passed and wide.failed == check.SPREAD and wide.final
+    assert wide.words == "Not alerted: spread 1.25% (max 1%)" and wide.facts["spread_pct"] == 2.5
+    ok = check.judge(_quote(bid=99.0, ask=101.0), CONTRACT, NOW, CLOSE, cfg)   # 2 % full: the lane and approval pass
+    assert ok.passed and ok.facts["spread_pct"] == approval_full
