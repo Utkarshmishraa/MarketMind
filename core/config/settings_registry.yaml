@@ -1162,6 +1162,12 @@ settings:
     stock_underlyings: 200
     stock_expiries: 1
     stock_strikes: 5
+    index_wing_strikes: 30
+    stock_wing_strikes: 10
+    evaluating_max: 1000
+    bfo: true
+    bfo_underlyings: [SENSEX, BANKEX]
+    coverage_every_s: 300
     min_free_mb: 20000
     max_pending: 50000
     silent_after_s: 600
@@ -1178,8 +1184,11 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: 'T-3408 (owner 12 Nov 2026 21:00, two Kite keys): other_key_connections run on the logged-in key the engine''s connection is NOT on, with the next contracts of the same order (collector.instruments.split: no contract on two keys); idle and shown as not captured while that key is not logged in; staged at 1 for 13 Nov. Staged for the first session (12 Nov 2026): one extra connection of 1000 contracts; the full universe is extra_connections 2 and per_connection 2900 (the 9 Nov NFO list holds 41 220 contracts, so even 3 x 3000 cannot hold it all and the coverage record names the rest). Load controls, UNCALIBRATED, not market values. T-3302 (owner 12 Nov 2026: "keep only what is required, or discard after, the data that is not needed"): keep_raw_sessions trading sessions of whole raw days (owner example 10; 0 = keep all), then the raw ticks outside the keep-forever set (picked / watched / alerted contracts, positions, indices, index futures, index options within near_money_pct of the day''s range) are reduced to 1-minute bars and a per-minute bid/ask/OI summary; an original is deleted only after the reduced copy verified and the archive holds both on D: and on the external drive (collector/raw_retention.py, job raw_retention). budget_warn_days / budget_act_days: the System disk-budget lines. Retention and disk plumbing, UNCALIBRATED.'
+  note: 'T-3408 (owner 12 Nov 2026 21:00, two Kite keys): other_key_connections run on the logged-in key the engine''s connection is NOT on, with the next contracts of the same order (collector.instruments.split: no contract on two keys); idle and shown as not captured while that key is not logged in; staged at 1 for 13 Nov. Staged for the first session (12 Nov 2026): one extra connection of 1000 contracts; the full universe is extra_connections 2 and per_connection 2900 (the 9 Nov NFO list holds 41 220 contracts, so even 3 x 3000 cannot hold it all and the coverage record names the rest). Load controls, UNCALIBRATED, not market values. T-3302 (owner 12 Nov 2026: "keep only what is required, or discard after, the data that is not needed"): keep_raw_sessions trading sessions of whole raw days (owner example 10; 0 = keep all), then the raw ticks outside the keep-forever set (picked / watched / alerted contracts, positions, indices, index futures, index options within near_money_pct of the day''s range) are reduced to 1-minute bars and a per-minute bid/ask/OI summary; an original is deleted only after the reduced copy verified and the archive holds both on D: and on the external drive (collector/raw_retention.py, job raw_retention). budget_warn_days / budget_act_days: the System disk-budget lines. Retention and disk plumbing, UNCALIBRATED. T-3531 / T-3515 (owner 14 Nov 2026): the capture classes in priority order (collector.instruments.TIERS): 1 every leg of every open personal position (the trades service''s tier-D position leases and the keep ledger), 2 the contracts the strategy engine publishes as under evaluation (POST /capture/evaluating, at most evaluating_max, taken at the next morning plan), 3 near the money (the order above), 4 spread wings and hedges out to index_wing_strikes / stock_wing_strikes listed strikes each side, 5 the rest by capacity; bfo + bfo_underlyings add BSE F&O (instrument list exchange BFO; expiries, strikes and lots from that list) ranked as index underlyings, captured but never judged quiet because shared.session has no BSE session (fail closed); coverage_every_s rewrites the stored coverage record (capture/coverage-<day>.json: intended, planned, subscribed, seen and last seen per exchange / underlying / expiry / strike band). Load controls, UNCALIBRATED, not market values.'
   evidence:
+  - url: https://kite.trade/docs/connect/v3/websocket/
+    title: 'Kite Connect v3 WebSocket streaming, re-read for T-3531: "You can subscribe for up to 3000 instruments on a single WebSocket connection and receive live quotes for them"; "Single API key can have upto 3 websocket connections"'
+    retrieved: '2026-11-14'
   - url: https://kite.trade/docs/connect/v3/websocket/
     title: 'Kite Connect v3 WebSocket streaming: "You can subscribe for up to 3000 instruments on a single WebSocket connection"; "Single API key can have upto 3 websocket connections"; full mode "including market depth (184 bytes)"'
     retrieved: '2026-11-11'
@@ -10146,6 +10155,11 @@ code_constants:
   - {file: core/collector/instruments.py, name: KITE_CONNECTIONS_PER_KEY, class: MARKET_FACT, value: 3, status: VALIDATED,
      meaning: "Kite WebSocket connections per API key (MVP-004 capture plan)",
      evidence: [{"url": "https://kite.trade/docs/connect/v3/websocket/", "title": "Kite Connect v3 WebSocket streaming: Single API key can have upto 3 websocket connections", "retrieved": "2026-11-11"}]}
+  - {file: core/collector/instruments.py, name: KITE_INSTRUMENTS_PER_CONNECTION, class: MARKET_FACT, value: 3000, status: VALIDATED,
+     meaning: "Kite WebSocket instruments per connection (T-3531 capture plan bound)",
+     evidence: [{"url": "https://kite.trade/docs/connect/v3/websocket/", "title": "Kite Connect v3 WebSocket streaming: You can subscribe for up to 3000 instruments on a single WebSocket connection", "retrieved": "2026-11-14"}]}
+  - {file: core/collector/instruments.py, class: OPERATIONS, names: ["CLASSES"],
+     reason: "T-3531 (owner 14 Nov 2026): the capture classes 1-5 in the owner's priority order (positions, evaluated contracts, near the money, wings, the rest); which contracts are subscribed first, no trading value"}
   - {file: core/collector/instruments.py, class: DISPLAY, names: ["GAP_ROWS"],
      reason: "how many uncovered (underlying, expiry) groups the coverage record lists; it changes no subscription"}
   - {file: core/collector/raw_capture.py, name: DEPTH_LEVELS, class: MARKET_FACT, value: 5, status: VALIDATED,

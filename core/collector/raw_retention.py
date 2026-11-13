@@ -111,6 +111,14 @@ class KeepLedger:
                     tiers.add(tier)
                     self._dirty.add(day)
 
+    def tokens(self, day: date, tier: str) -> Set[int]:
+        """T-3531: the tokens noted under ``tier`` on ``day`` (memory and that day's written ledger together)."""
+        tier = str(tier or "").upper()
+        with self._lock:
+            out = {t for t, tiers in self._days.get(day.isoformat(), {}).items() if tier in tiers}
+        held, _why = load_keep(self.root, day)
+        return out | {t for t, tiers in (held or {}).items() if tier in tiers}
+
     def flush(self) -> List[Path]:
         with self._lock:
             todo = {d: {t: set(v) for t, v in self._days[d].items()} for d in self._dirty}

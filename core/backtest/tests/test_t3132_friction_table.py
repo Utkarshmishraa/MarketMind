@@ -82,6 +82,9 @@ def test_the_tool_builds_cells_with_samples_from_a_read_only_copy(tmp_path):
     group = body["execution_excess"]["groups"]["INDEX|MARKET"]
     assert group["n"] == 1 and group["cost_mean"] == 0.5 and group["excess_mean"] == group["cost_mean"] - group["quoted_half_mean"]
     assert set(group) == {"n", "sessions", "cost_mean", "quoted_half_mean", "excess_mean"}
+    # T-3515: the report states the capture coverage of the contracts it used; no stored record = unknown, said so
+    assert body["quote_coverage"].startswith("Quote coverage: ") and "no coverage record" in body["quote_coverage"]
+    assert "never a claim of complete capture" in body["quote_coverage"]
 
 
 def test_the_table_round_trips_through_the_one_lookup(tmp_path):

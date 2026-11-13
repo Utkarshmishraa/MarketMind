@@ -15,21 +15,37 @@ upto 3 websocket connections" (Kite Connect v3 WebSocket, https://kite.trade/doc
 2026 list) is far above 3 x 3000, so the plan ranks it and the coverage record names what is NOT subscribed. The
 order (owner 12 Nov 2026): index options near the money, then the most traded stocks' options near the money, then
 futures (``tiers``); the money is the previous session's close, so the set is fixed for the day.
+
+T-3531 / T-3515 (owner 14 Nov 2026): capture priority for the strategy engine, five classes in this order: 1 every leg
+of every open personal position (``positions``), 2 the contracts the strategy engine is evaluating (``evaluating``, the
+hook list the ideas service publishes), 3 near the money of the shortlisted underlyings (``index_near_atm``,
+``stock_near_atm``), 4 wider strikes for spread wings and hedges (``wings``), 5 the rest by capacity (``futures``,
+``other_options``). BSE F&O (BFO) contracts of the configured underlyings (SENSEX, BANKEX) are part of the intended
+universe and rank as index underlyings (near the money first); their expiries, strikes and lots come only from the day's
+BFO instrument list. BSE session hours are NOT in the one session owner (shared.session has no BSE segment and no primary
+BSE source could be read on 14 Nov 2026), so a BFO contract is captured but never judged quiet or missing (fail closed,
+``UNJUDGED``). The coverage record counts; it never claims complete capture.
 """
 from __future__ import annotations
 
 import csv
 from dataclasses import asdict, dataclass
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from typing import Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
 
 from shared.contracts.instrument_dump import day_dump, open_dump
 from shared.contracts.kite_names import INDEX_SPOT_NAMES
+from shared.session import IST
 
 KITE_CONNECTIONS_PER_KEY = 3          # Kite WebSocket doc above: "upto 3 websocket connections" per API key
-FNO_EXCHANGE = "NFO"                  # the intended universe: NSE F&O. BSE F&O (BFO) is out of scope and reported so
-OUT_OF_SCOPE = {"BFO": "BSE F&O (SENSEX / BANKEX contracts) is not part of the intended NSE F&O universe"}
+KITE_INSTRUMENTS_PER_CONNECTION = 3000   # Kite WebSocket doc above: "up to 3000 instruments on a single WebSocket
+                                         # connection" (re-read 14 Nov 2026 for T-3531)
+FNO_EXCHANGE = "NFO"                  # NSE F&O: every future and option of every live expiry is intended
+BFO_EXCHANGE = "BFO"                  # BSE F&O (owner 14 Nov 2026): the configured underlyings' futures and options
+UNJUDGED = {"BFO": "BSE session hours are not in the one session schedule (shared.session has no BSE segment; no "
+                   "primary BSE source could be read on 14 Nov 2026): BSE contracts are captured but never judged quiet "
+                   "or missing"}
 GAP_ROWS = 40                         # coverage record: the largest uncovered (underlying, expiry) groups listed
 
 
@@ -144,11 +160,16 @@ class IdentityBook:
 
 
 # --- the intended universe and the plan ---------------------------------------------------------------------------------
-def intended_universe(instruments: Iterable[Instrument], day: date) -> List[Instrument]:
+def intended_universe(instruments: Iterable[Instrument], day: date,
+                      bfo_underlyings: Sequence[str] = ()) -> List[Instrument]:
     """Every NFO future and option whose expiry is on or after ``day`` (all strikes, all expiries): what MVP-004 means by
-    the F&O universe. Cash underlyings and indices ride on the engine's own connection (collector.Universe)."""
+    the F&O universe; plus (owner 14 Nov 2026) every BFO future and option of ``bfo_underlyings`` (SENSEX, BANKEX).
+    Expiry, strike and lot are the day's instrument list's own (never a constant). Cash underlyings and indices ride on
+    the engine's own connection (collector.Universe)."""
     iso = day.isoformat()
-    return [i for i in instruments if i.exchange == FNO_EXCHANGE and i.kind in ("FUT", "OPT") and i.expiry >= iso]
+    bse = {str(u).strip().upper() for u in bfo_underlyings}
+    return [i for i in instruments if i.kind in ("FUT", "OPT") and i.expiry >= iso and (
+        i.exchange == FNO_EXCHANGE or (i.exchange == BFO_EXCHANGE and i.underlying.upper() in bse))]
 
 
 @dataclass(frozen=True)
@@ -162,9 +183,15 @@ class PlanRules:
     stock_underlyings: int
     stock_expiries: int
     stock_strikes: int
+    index_wing_strikes: int = 0       # T-3531 class 4: listed strikes each side kept for spread wings and hedges
+    stock_wing_strikes: int = 0
 
 
-TIERS = ("index_near_atm", "stock_near_atm", "futures", "other_options")
+TIERS = ("positions", "evaluating", "index_near_atm", "stock_near_atm", "wings", "futures", "other_options")
+# T-3531 (owner 14 Nov 2026): the five capture classes, in priority order, and the tiers each holds
+CLASSES = {"positions": 1, "evaluating": 2, "index_near_atm": 3, "stock_near_atm": 3, "wings": 4, "futures": 5,
+           "other_options": 5}
+BANDS = ("near", "wings", "far", "future")
 
 
 def _rings(universe: Sequence[Instrument], spot: Mapping[str, float]) -> Dict[tuple, Dict[float, int]]:
@@ -184,15 +211,40 @@ def _rings(universe: Sequence[Instrument], spot: Mapping[str, float]) -> Dict[tu
     return out
 
 
+def bands(universe: Sequence[Instrument], rules: PlanRules, spot: Optional[Mapping[str, float]] = None
+          ) -> Dict[int, str]:
+    """token -> strike band (BANDS) for the coverage record: ``near`` within the near-the-money strikes (the index or
+    the stock rule), ``wings`` within the wing strikes, ``far`` beyond, ``future`` for a future. Strike geometry only."""
+    rings = _rings(universe, dict(spot or {}))
+    out: Dict[int, str] = {}
+    for i in universe:
+        if i.kind != "OPT":
+            out[i.token] = "future"
+            continue
+        ring = rings[(i.underlying, i.expiry)][float(i.strike or 0.0)]
+        index = i.underlying in INDEX_SPOT_NAMES
+        near = rules.index_strikes if index else rules.stock_strikes
+        wing = max(near, rules.index_wing_strikes if index else rules.stock_wing_strikes)
+        out[i.token] = "near" if ring <= near else "wings" if ring <= wing else "far"
+    return out
+
+
 def tiers(universe: Sequence[Instrument], held: Set[int], rules: PlanRules,
           spot: Optional[Mapping[str, float]] = None,
-          traded_value: Optional[Mapping[str, float]] = None) -> Dict[str, List[Instrument]]:
+          traded_value: Optional[Mapping[str, float]] = None,
+          positions: Iterable[int] = (), evaluating: Iterable[int] = ()) -> Dict[str, List[Instrument]]:
     """The intended universe minus what the engine's connection holds, as ordered candidate lists per tier (TIERS).
-    Inside a near-the-money tier the order is ring by ring (the at-the-money strike of every underlying, then one strike
-    away, ...; CE and PE of a strike together), nearer expiry first, then the underlying's rank: indices in the one
-    index-name order (shared.contracts.kite_names), stocks by the previous session's traded value (highest first;
-    stocks without one after, by name). Deterministic for the same day's list and the same previous close."""
+    T-3531: class 1 ``positions`` (every leg of an open personal position: the ``positions`` tokens) and class 2
+    ``evaluating`` (the strategy engine's hook list) come before everything else, nearer expiry first. Inside a
+    near-the-money tier the order is ring by ring (the at-the-money strike of every underlying, then one strike away,
+    ...; CE and PE of a strike together), nearer expiry first, then the underlying's rank: indices in the one index-name
+    order (shared.contracts.kite_names; BSE's SENSEX and BANKEX among them), stocks by the previous session's traded
+    value (highest first; stocks without one after, by name). ``wings``: the same expiries and underlyings, the strikes
+    beyond near the money up to the wing strikes, ring by ring, indices first. Deterministic for the same day's list and
+    the same previous close."""
     spot, traded_value = dict(spot or {}), dict(traded_value or {})
+    first = {int(t) for t in positions}
+    second = {int(t) for t in evaluating} - first
     index_roots = list(INDEX_SPOT_NAMES)
     expiries: Dict[str, Set[str]] = {}
     for i in universe:
@@ -207,15 +259,23 @@ def tiers(universe: Sequence[Instrument], held: Set[int], rules: PlanRules,
     for i in universe:
         if i.token in held:
             continue
+        if i.token in first or i.token in second:
+            out["positions" if i.token in first else "evaluating"].append(((i.expiry, i.instrument_id), i))
+            continue
         if i.kind == "FUT":
             out["futures"].append(((i.expiry, i.underlying, i.tradingsymbol), i))
             continue
         e = expiry_no[i.underlying][i.expiry]
         ring = rings[(i.underlying, i.expiry)][float(i.strike or 0.0)]
-        if i.underlying in INDEX_SPOT_NAMES and e < rules.index_expiries and ring <= rules.index_strikes:
+        index = i.underlying in INDEX_SPOT_NAMES
+        if index and e < rules.index_expiries and ring <= rules.index_strikes:
             out["index_near_atm"].append(((ring, e, index_roots.index(i.underlying), i.tradingsymbol), i))
         elif i.underlying in stock_rank and e < rules.stock_expiries and ring <= rules.stock_strikes:
             out["stock_near_atm"].append(((ring, e, stock_rank[i.underlying], i.tradingsymbol), i))
+        elif index and e < rules.index_expiries and ring <= rules.index_wing_strikes:
+            out["wings"].append(((ring, e, 0, index_roots.index(i.underlying), i.tradingsymbol), i))
+        elif i.underlying in stock_rank and e < rules.stock_expiries and ring <= rules.stock_wing_strikes:
+            out["wings"].append(((ring, e, 1, stock_rank[i.underlying], i.tradingsymbol), i))
         else:
             out["other_options"].append(((e, ring, i.underlying, i.tradingsymbol), i))
     return {t: [i for _, i in sorted(rows, key=lambda r: r[0])] for t, rows in out.items()}
@@ -223,11 +283,12 @@ def tiers(universe: Sequence[Instrument], held: Set[int], rules: PlanRules,
 
 def plan(universe: Sequence[Instrument], held: Set[int], connections: int, per_connection: int, rules: PlanRules,
          spot: Optional[Mapping[str, float]] = None,
-         traded_value: Optional[Mapping[str, float]] = None) -> List[List[Instrument]]:
+         traded_value: Optional[Mapping[str, float]] = None, positions: Iterable[int] = (),
+         evaluating: Iterable[int] = ()) -> List[List[Instrument]]:
     """The extra connections' subscription lists: the tiers (``tiers``) in TIERS order, cut into ``connections`` lists
     of at most ``per_connection`` each. Never more than Kite's 3 connections per key in all (the engine's own is one of
     them) or 3000 instruments per connection."""
-    return cut(tiers(universe, held, rules, spot, traded_value), connections, per_connection)
+    return cut(tiers(universe, held, rules, spot, traded_value, positions, evaluating), connections, per_connection)
 
 
 def cut(ranked: Mapping[str, Sequence[Instrument]], connections: int, per_connection: int) -> List[List[Instrument]]:
@@ -245,10 +306,32 @@ def split(ranked: Mapping[str, Sequence[Instrument]], engine_connections: int, o
     no contract is ever subscribed on both keys; the best-ranked contracts sit on the key the engine proved logged in."""
     engine = max(0, min(int(engine_connections), KITE_CONNECTIONS_PER_KEY - 1))
     other = max(0, min(int(other_connections), KITE_CONNECTIONS_PER_KEY))
-    per = max(0, min(int(per_connection), 3000))
+    per = max(0, min(int(per_connection), KITE_INSTRUMENTS_PER_CONNECTION))
     todo = [i for t in TIERS for i in ranked.get(t, ())]
     lists = [todo[n * per:(n + 1) * per] for n in range(engine + other)]
     return [x for x in lists[:engine] if x], [x for x in lists[engine:] if x]
+
+
+def classify(universe: Sequence[Instrument], held: Set[int], ranked: Mapping[str, Sequence[Instrument]],
+             lists: Sequence[Sequence[Instrument]], other_lists: Sequence[Sequence[Instrument]] = (),
+             positions: Iterable[int] = ()) -> Dict[int, dict]:
+    """T-3515: every intended contract's place in the plan: ``tier`` (TIERS, or ``engine`` for one the engine's own
+    connection holds), ``capture_class`` 1-5 (a position leg is class 1 wherever it sits), ``where`` (``engine``,
+    ``extra-<n>``, ``other-key-<n>``, or None when the plan leaves it out) and ``planned``."""
+    tier_of = {i.token: t for t in TIERS for i in ranked.get(t, ())}
+    legs = {int(t) for t in positions}
+    where: Dict[int, str] = {}
+    for n, rows in enumerate(lists):
+        where.update({i.token: f"extra-{n + 1}" for i in rows})
+    for n, rows in enumerate(other_lists):
+        where.update({i.token: f"other-key-{n + 1}" for i in rows})
+    out: Dict[int, dict] = {}
+    for i in universe:
+        tier = "engine" if i.token in held else tier_of.get(i.token, "other_options")
+        spot = "engine" if i.token in held else where.get(i.token)
+        out[i.token] = {"tier": tier, "capture_class": 1 if i.token in legs else CLASSES.get(tier, 5),
+                        "where": spot, "planned": spot is not None}
+    return out
 
 
 def tier_tokens(ranked: Mapping[str, Sequence[Instrument]]) -> Dict[str, List[int]]:
@@ -275,36 +358,93 @@ def _tier_view(universe: Sequence[Instrument], tier_map: Mapping[str, Sequence[i
 
 def coverage(universe: Sequence[Instrument], subscribed: Set[int], received: Set[int], day: date,
              planned: int = 0, limits: Optional[dict] = None, tier_map: Optional[Mapping[str, Sequence[int]]] = None,
-             planned_tokens: Optional[Set[int]] = None) -> dict:
+             planned_tokens: Optional[Set[int]] = None, band_map: Optional[Mapping[int, str]] = None,
+             last_seen: Optional[Mapping[int, float]] = None, full: bool = False) -> dict:
     """The subscribed-vs-intended record. ``subscribed``: tokens a CONNECTED port holds now (never the plan);
-    ``received``: tokens with at least one packet today. Gaps are named per (underlying, expiry), largest first.
-    ``tier_map`` (tier -> candidate tokens): per tier the candidates, planned, subscribed and what was NOT planned
-    (the count and the underlyings left out, in plan order)."""
+    ``received``: tokens with at least one packet today (``seen``). Gaps are named per (underlying, expiry), largest
+    first. ``tier_map`` (tier -> candidate tokens): per tier the candidates, planned, subscribed and what was NOT planned
+    (the count and the underlyings left out, in plan order). T-3515: ``band_map`` (token -> BANDS) adds ``bands`` (per
+    exchange and strike band: intended, planned, subscribed, seen) and ``by_exchange``; ``full`` (the stored record)
+    adds ``groups`` per exchange / underlying / expiry / band with the last time a contract of it was seen
+    (``last_seen``: token -> epoch) and the ``contracts`` subscribed and seen by canonical id. A count, never a claim
+    of complete capture."""
     intended = {i.token: i for i in universe}
     sub = {t for t in subscribed if t in intended}
     got = {t for t in received if t in intended}
+    plan_set = set(planned_tokens or ())
+    seen_at = dict(last_seen or {})
     by_kind: Dict[str, dict] = {}
+    by_exchange: Dict[str, dict] = {}
+    band_rows: Dict[tuple, dict] = {}
+    group_rows: Dict[tuple, dict] = {}
     groups: Dict[tuple, List[int]] = {}
     for token, inst in intended.items():
         row = by_kind.setdefault(inst.kind, {"intended": 0, "subscribed": 0, "received": 0})
         row["intended"] += 1
         row["subscribed"] += token in sub
         row["received"] += token in got
+        ex = by_exchange.setdefault(inst.exchange, {"intended": 0, "subscribed": 0, "received": 0})
+        ex["intended"] += 1
+        ex["subscribed"] += token in sub
+        ex["received"] += token in got
         if token not in sub:
             groups.setdefault((inst.underlying, inst.expiry, inst.kind), []).append(token)
+        if band_map is not None:
+            band = band_map.get(token, "far")
+            facts = [band_rows.setdefault((inst.exchange, band), {"intended": 0, "planned": 0, "subscribed": 0,
+                                                                  "seen": 0})]
+            if full:
+                facts.append(group_rows.setdefault((inst.exchange, inst.underlying, inst.expiry, band), {
+                    "intended": 0, "planned": 0, "subscribed": 0, "seen": 0, "last_seen_epoch": None}))
+            for f in facts:
+                f["intended"] += 1
+                f["planned"] += token in plan_set or token in sub
+                f["subscribed"] += token in sub
+                f["seen"] += token in got
+            if full and token in got and token in seen_at:
+                g = facts[-1]
+                g["last_seen_epoch"] = max(g["last_seen_epoch"] or 0.0, float(seen_at[token]))
     gaps = sorted(((u, e, k, len(t)) for (u, e, k), t in groups.items()), key=lambda g: (-g[3], g[0], g[1]))
     total = len(intended)
-    return {"schema": "mm.capture_coverage.v1", "day": day.isoformat(), "exchange": FNO_EXCHANGE,
-            "intended": total, "planned": int(planned), "subscribed": len(sub), "received": len(got),
-            "not_subscribed": total - len(sub),
-            "subscribed_pct": round(100.0 * len(sub) / total, 1) if total else None,
-            "by_kind": by_kind,
-            "gaps": [{"underlying": u, "expiry": e, "kind": k, "not_subscribed": n} for u, e, k, n in gaps[:GAP_ROWS]],
-            "gap_groups": len(gaps),
-            "tiers": _tier_view(universe, tier_map, set(planned_tokens or ()), sub) if tier_map is not None else {},
-            "out_of_scope": dict(OUT_OF_SCOPE), "limits": limits or {},
-            "basis": "subscribed = held by a connected Kite WebSocket now (never the plan); received = at least one "
-                     "packet today; intended = every NFO future and option of every live expiry"}
+    exchanges = sorted(by_exchange) or [FNO_EXCHANGE]
+    out = {"schema": "mm.capture_coverage.v2", "day": day.isoformat(), "exchanges": exchanges,
+           "intended": total, "planned": int(planned), "subscribed": len(sub), "received": len(got),
+           "not_subscribed": total - len(sub),
+           "subscribed_pct": round(100.0 * len(sub) / total, 1) if total else None,
+           "by_kind": by_kind, "by_exchange": by_exchange,
+           "bands": [{"exchange": e, "band": b, **v} for (e, b), v in
+                     sorted(band_rows.items(), key=lambda kv: (kv[0][0], BANDS.index(kv[0][1])))],
+           "gaps": [{"underlying": u, "expiry": e, "kind": k, "not_subscribed": n} for u, e, k, n in gaps[:GAP_ROWS]],
+           "gap_groups": len(gaps),
+           "tiers": _tier_view(universe, tier_map, plan_set, sub) if tier_map is not None else {},
+           "unjudged": {e: UNJUDGED[e] for e in exchanges if e in UNJUDGED}, "limits": limits or {},
+           "complete": False,
+           "basis": "subscribed = held by a connected Kite WebSocket now (never the plan); received (seen) = at least "
+                    "one packet today; intended = every NFO future and option of every live expiry and the BFO "
+                    "futures and options of the configured BSE underlyings. A count of what was captured, never a "
+                    "claim that the market was captured completely"}
+    if full:
+        out["groups"] = [{"exchange": e, "underlying": u, "expiry": x, "band": b, **v,
+                          "last_seen": (datetime.fromtimestamp(v["last_seen_epoch"], IST).isoformat(timespec="seconds")
+                                        if v["last_seen_epoch"] else None)}
+                         for (e, u, x, b), v in sorted(group_rows.items(),
+                                                       key=lambda kv: (kv[0][0], kv[0][1], kv[0][2],
+                                                                       BANDS.index(kv[0][3])))]
+        out["contracts"] = {"subscribed": sorted(intended[t].instrument_id for t in sub),
+                            "seen": sorted(intended[t].instrument_id for t in got)}
+    return out
+
+
+def resolve_ids(universe: Sequence[Instrument], ids: Iterable[str]) -> List[int]:
+    """Canonical ``EXCHANGE:SYMBOL`` ids -> the day's tokens, in the given order (an id not in the day's universe is
+    left out: an expired or unknown contract is never guessed)."""
+    by_id = {i.instrument_id: i.token for i in universe}
+    out: List[int] = []
+    for raw in ids:
+        token = by_id.get(str(raw).strip().upper())
+        if token is not None and token not in out:
+            out.append(token)
+    return out
 
 
 def index_spot_names() -> Dict[str, str]:

@@ -611,14 +611,16 @@ class CaptureHealth:
         return out
 
     def view(self, now: float, *, expected: int, subscribed: Set[int], connections: List[dict], spool: dict,
-             since: Optional[float]) -> dict:
-        """The capture health block (``/health`` raw_capture) with one plain verdict: ``level`` act / check / ok."""
+             since: Optional[float], unjudged: Set[int] = frozenset()) -> dict:
+        """The capture health block (``/health`` raw_capture) with one plain verdict: ``level`` act / check / ok.
+        T-3515: ``unjudged`` tokens (BSE contracts: no BSE session in shared.session) are never counted quiet."""
         today = datetime.fromtimestamp(now, IST).date().isoformat()
         current = self.day == today
         session = self._in_session(now)
         recv = self.last_recv if current else {}
         received = [t for t in subscribed if t in recv]
-        silent = sorted(t for t in subscribed if now - recv.get(t, -1e18) > self.silent_after_s) if session else []
+        silent = sorted(t for t in subscribed if t not in unjudged
+                        and now - recv.get(t, -1e18) > self.silent_after_s) if session else []
         newest = max(recv.values()) if recv else None
         age = None if newest is None else round(now - newest, 1)
         connected = [c for c in connections if c.get("state") == "connected"]
