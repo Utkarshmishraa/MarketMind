@@ -141,7 +141,22 @@ _MIGRATIONS = [Migration(1, "journal and alert history", sql=(
         """CREATE TRIGGER IF NOT EXISTS option_lane_log_no_update BEFORE UPDATE ON option_lane_log
           BEGIN SELECT RAISE(ABORT, 'option_lane_log is append-only'); END""",
     )),
+    # T-3503 (review 13 Nov 2026): a retried acknowledge (the same click sent twice: a network retry, a double tap) wrote
+    # a second ACKED / SNOOZED row. The client's own reference of one click makes it one row: unique per
+    # (alert_id, action, client_ref); rows without a reference (every producer event, older clients) are unchanged.
+    Migration(11, "alert events: idempotency key of a client action (T-3503)", apply=lambda conn: _alert_events_client_ref(conn)),
 ]
+
+
+def _alert_events_client_ref(conn) -> None:
+    """Add alert_events.client_ref and its partial unique index (a database without the table is left alone)."""
+    columns = {r[1] for r in conn.execute("PRAGMA table_info(alert_events)")}
+    if not columns:
+        return
+    if "client_ref" not in columns:
+        conn.execute("ALTER TABLE alert_events ADD COLUMN client_ref TEXT")
+    conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS alert_events_client_once ON alert_events(alert_id, action, client_ref)"
+                 " WHERE client_ref IS NOT NULL")
 
 
 def _links_close_kind(conn) -> None:

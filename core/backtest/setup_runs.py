@@ -41,7 +41,7 @@ import sys
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
-from backtest import alert_filter as af
+from shared.contracts import setup_evaluator as af
 from backtest import setup_chart, setup_view
 from backtest.sandbox import day_runs
 from backtest.sandbox.day_runs import _read_json, _write_json

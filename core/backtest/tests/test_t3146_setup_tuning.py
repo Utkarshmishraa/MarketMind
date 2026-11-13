@@ -6,7 +6,7 @@ from datetime import date
 import numpy as np
 import pytest
 
-from backtest import alert_filter as af
+from shared.contracts import setup_evaluator as af
 from backtest import ema_cross_cuts as ec
 from backtest.tools import setup_search as ss
 from backtest.tools import setup_tuning as st

@@ -62,3 +62,22 @@ def test_t3189_the_ledger_goes_first_and_a_blocked_ledger_leaves_no_marker(tmp_p
     assert ledger.read_text(encoding="utf-8") == ""          # checking writes no row
     marker(prereg, tmp_path / "run", ledger).write_text("{}", encoding="utf-8")
     assert marker(prereg, tmp_path / "run2", ledger).exists()
+
+
+def test_t3503_an_edited_byte_or_a_renamed_copy_does_not_unspend_a_holdout(tmp_path):
+    """Review 13 Nov 2026: the digest alone matched, so one edited byte of the pre-registration made its holdout readable
+    again. Now the same file name, or the same study id under another name, is spent too."""
+    ledger = tmp_path / "ledger.jsonl"
+    prereg = tmp_path / "t9999_study_preregistration.json"
+    prereg.write_text(json.dumps({"id": "T-9999 one holdout read", "holdout": ["2026-10-01", "2026-10-31"]}), encoding="utf-8")
+    marker(prereg, tmp_path / "run1", ledger).write_text("{}", encoding="utf-8")
+    assert json.loads(ledger.read_text(encoding="utf-8"))["study_id"] == "T-9999 one holdout read"
+    prereg.write_text(json.dumps({"id": "T-9999 one holdout read", "holdout": ["2026-10-01", "2026-10-30"]}), encoding="utf-8")
+    assert marker(prereg, tmp_path / "run2", ledger).exists()          # old code: a new digest read as unspent
+    renamed = tmp_path / "t9999_study_v2_preregistration.json"
+    renamed.write_text(json.dumps({"id": "T-9999 one holdout read", "note": "copy"}), encoding="utf-8")
+    assert marker(renamed, tmp_path / "run3", ledger).exists()         # old code: another file, another digest
+    other = tmp_path / "t9998_other_preregistration.json"
+    other.write_text(json.dumps({"ticket": "T-9998"}), encoding="utf-8")
+    assert not marker(other, tmp_path / "run4", ledger).exists()       # a different study is still unspent
+    assert holdout_once.study_id(other) == "T-9998" and holdout_once.study_id(tmp_path / "missing.json") is None

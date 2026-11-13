@@ -9,7 +9,7 @@ from datetime import date, datetime, time, timedelta
 import pytest
 
 from ideas.ideas import equity as eq
-from ideas.ideas import rvol
+from shared.contracts import slot_volume as rvol
 from ideas.ideas.option_levels import levels_from_inputs
 from ideas.ideas.equity import DailyContext, EquitySetup, daily_contexts, find_setups, find_trigger, flash_levels
 from ideas.ideas.options import Contract, premium_levels, round_premium

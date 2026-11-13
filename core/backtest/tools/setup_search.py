@@ -39,7 +39,7 @@ from pathlib import Path
 
 import numpy as np
 
-from backtest import alert_filter as af
+from shared.contracts import setup_evaluator as af
 from backtest import ema_cross_cuts as ec
 from backtest.tools import ema_cross_timeframes_study as study
 from backtest.tools.index_study_common import ROOTS, research_history_from

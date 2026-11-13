@@ -633,7 +633,7 @@ def run(args) -> dict:
     from ideas.ideas.service import IdeasService
     from ideas.ideas.store import IdeaStore
     from ideas.ideas import my_strategies  # noqa: F401 - the lane's My strategies scan, loaded before the fence
-    from backtest import alert_filter  # noqa: F401 - the My strategies evaluator
+    from shared.contracts import setup_evaluator  # noqa: F401 - the My strategies evaluator
     from ideas.watch_market import WatchMarket
     from quote_tape import TapeReplay
     from backtest.sandbox import guard

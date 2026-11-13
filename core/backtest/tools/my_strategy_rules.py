@@ -10,7 +10,7 @@ is the one the live pass reads (``my_strategies.series_of``): the earlier sessio
 behind the day, then the day's own bars; the day and week trend reads the stored day closes, as live. One signal per cross and session (the
 live ``signal_id``), and a plan held overnight takes no new signal on its symbol while it holds (the route's HELD check).
 
-Scored on the underlying from the candle's close through ``backtest.alert_filter.held_exit`` with the row's own plan: its hold (same day, next
+Scored on the underlying from the candle's close through ``shared.contracts.setup_evaluator.held_exit`` with the row's own plan: its hold (same day, next
 open, 2 or 3 sessions), its stop and target in ATR(14) of its candles (``exit_plan``, else the file's ``stop_atr``), a same-day or sessions
 plan ending at the session's plan exit (``lifecycle.plan_exit_time``, the era's own time). Net after one futures round trip (registry costs).
 
@@ -33,7 +33,7 @@ from datetime import date, datetime, timedelta
 
 import shared.session
 from backtest import research_rules as rr
-from backtest.alert_filter import held_exit
+from shared.contracts.setup_evaluator import held_exit
 from backtest.core.data import resample
 from ideas.ideas import my_strategies as my
 from ideas.ideas.series import IST

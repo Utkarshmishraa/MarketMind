@@ -6,7 +6,7 @@ family here is Ready, verified unless the one proof rule says so (card_readiness
 stays RESEARCH until the owner's rule moves it).
 
 Detection: a pass in the ideas service on bars it already holds (why not the collector: docs/DECISIONS.md). The rule is the
-research evaluator itself (backtest.alert_filter, the same ``crossed``, Supertrend floor, volume-off-for-an-index and session-open
+research evaluator itself (shared.contracts.setup_evaluator, the same ``crossed``, Supertrend floor, volume-off-for-an-index and session-open
 anchor), so a setup runs live as it was tested. This module is pure given the bars and the clock; ``IdeasService`` reads the bars.
 
 * Closed candles only. Today's candles come from 1-minute bars, anchored on the session's real open (shared.session.fetch_start):
@@ -74,7 +74,7 @@ class Strategy:
     universe: str
     evidence: str
     backtest: dict
-    config: dict                  # settings with live_settings over them, checked by alert_filter.validate_config
+    config: dict                  # settings with live_settings over them, checked by setup_evaluator.validate_config
     live_note: str = ""           # what differs from the setup as tested, stated on its alerts
     watchlist: frozenset | None = None   # option roots watched; None: its whole group; empty: fires nothing
     stop_atr: float | None = None        # its own stop in ATR; None: the file's
@@ -144,9 +144,9 @@ class Row:
 
 
 def _af():
-    """The research evaluator, imported when a setup is read or judged: the store and the route's label reads stay light."""
-    from backtest import alert_filter
-    return alert_filter
+    """The setup evaluator (shared.contracts.setup_evaluator), imported when a setup is read or judged: the store and the route's label reads stay light."""
+    from shared.contracts import setup_evaluator
+    return setup_evaluator
 
 
 def is_mine(family: str | None) -> bool:
@@ -350,10 +350,10 @@ def _signal(strategy: Strategy, row: Row, at_close: datetime, verdict: dict, mem
     """The route's signal of a candle that qualified, None when it has no ATR to place the stop."""
     af = _af()
     minutes = strategy.minutes
-    view = af._Known(row.symbol, row.bars, at_close, memo)
+    view = af.KnownBars(row.symbol, row.bars, at_close, memo)
     candles = view.candles(minutes)
     last = candles[-1]
-    atr = ind.atr(*af._hlc(candles), ATR_PERIOD)[-1]
+    atr = ind.atr(*af.hlc(candles), ATR_PERIOD)[-1]
     if atr is None or atr <= 0:
         return None
     side = SIDES[strategy.direction]
@@ -395,7 +395,7 @@ def scan(settings: Settings, rows: Iterable[Row], nifty: Sequence[Bar] | None, a
         known_to = min(at, row.bars[-1].ts + ONE_MINUTE)   # a series that lags judges only what it has closed
         memo: dict = {}
         for strategy in live:
-            if strategy.universe != "all" and not af._who_matches(strategy.universe, _facts(row, strategy, known_to)):
+            if strategy.universe != "all" and not af.who_matches(strategy.universe, _facts(row, strategy, known_to)):
                 continue
             if strategy.watchlist is not None and row.symbol.upper() not in strategy.watchlist:
                 continue

@@ -1,8 +1,14 @@
-"""T-3103: the alert filter lab's evaluator. RESEARCH ONLY: nothing here changes a live rule, a card or a setting.
+"""T-3103: the setup evaluator (the alert filter lab's rule). Nothing here changes a live rule, a card or a setting.
+
+T-3503 (13 Nov 2026): moved here from backtest.alert_filter so the live readers (ideas.ideas.my_strategies, the morning
+market regime, the options lane's qualification) and research (the Backtest page's job, ``backtest.tools.alert_filter_lab``,
+the studies) import the ONE evaluator from a shared contract through its public names (``KnownBars``, ``hlc``,
+``who_matches``, ``evaluate_idea`` ...), never a private name of a research module. Bars are any bar with ``ts``
+(aware), open / high / low / close / volume and ``session`` (ideas.ideas.series.Bar); candles are built as that same type.
 
 One recorded idea plus the underlying's bars go in; one verdict per condition comes out: pass, fail or no data, with the
 value. Pure: no file, no clock, no network, so the Backtest page's job, the command line tool
-(``backtest.tools.alert_filter_lab``) and the tests all run this same code.
+(``backtest.tools.alert_filter_lab``), the live My strategies and the tests all run this same code.
 
 No future bar is read. ``evaluate_idea`` first cuts the bars to those opened before the idea's time, and of the candles
 built from them keeps only those that had CLOSED by that time. A test poisons every later bar and gets the same answer.
@@ -16,13 +22,13 @@ The owner's sentence (6 Nov 2026) and how each part is read here. Every reading 
 * The average (owner, 6 Nov 2026, T-3121): ``ema.average`` EMA or DEMA, with ``ema.fast`` and ``ema.slow`` as its periods; the
   cross rule (``crossed``) is the same for both. DEMA(n) = 2 x EMA(n) - EMA(EMA(n), n).
 * "with large volume": the crossing candle's volume (the last closed candle when no cross is in range) is at least
-  ``volume.min_ratio`` times that symbol's usual volume at that time of day (``ideas.ideas.rvol``: the same slot over
+  ``volume.min_ratio`` times that symbol's usual volume at that time of day (``shared.contracts.slot_volume``: the same slot over
   earlier sessions, never the session mean). Default 1.5, the house ``min_rvol`` of config/research_strategies.yaml; no
   source calibrates it. An index has no traded volume (owner, 6 Nov 2026, T-3121): ``volume.index_volume`` "off", the
   default, leaves the rule out for an index idea, neither a fail nor no data. "future" reads the near-month future's
   recorded volume, which the caller passes on the index bars, labelled as such; there a bar with none is "no data", never
   a pass.
-* ``timeframe_minutes`` (T-3121): 5, 10, 15, 30, 45 or 60. ``backtest.core.data.resample`` anchors every candle on the
+* ``timeframe_minutes`` (T-3121): 5, 10, 15, 30, 45 or 60. ``shared.contracts.engine_bars.resample`` (FETCH_START) anchors every candle on the
   session open of ``shared.session`` (open + k x minutes), restarting each session. A 45-minute candle opens at 09:15,
   10:00, 10:45, 11:30, 12:15, 13:00, 13:45, 14:30 and 15:15; the last is a 15-minute stub, as 15:25 is on 10 minutes,
   15:15 on 30 and 15:15 on 60. A candle counts as closed at open + minutes, so a stub is first read the next session.
@@ -59,14 +65,15 @@ import copy
 from bisect import bisect_left, bisect_right
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
-from typing import Callable, Iterable, Mapping, Sequence
+from typing import Any, Callable, Iterable, Mapping, Sequence
 
 import shared.session
-from backtest.core.data import resample
-from ideas.ideas.rvol import build_slot_profile, slot_of
-from ideas.ideas.series import Bar
+from shared.contracts import engine_bars
 from shared.contracts import indicators as ind
 from shared.contracts.nifty_day import LOOKBACK_MINUTES, with_day
+from shared.contracts.slot_volume import build_slot_profile, slot_of
+
+Bar = Any   # ideas.ideas.series.Bar or any bar with ts / open / high / low / close / volume / session
 
 PASS, FAIL, NO_DATA = "pass", "fail", "no data"
 QUALIFIES, FAILS, UNKNOWN = "QUALIFIES", "FAILS", "NO_DATA"
@@ -255,6 +262,10 @@ def validate_config(raw: Mapping | None = None) -> dict:
     return cfg
 
 
+def _bar_ts(bar: Bar) -> datetime:
+    return bar.ts
+
+
 @dataclass(frozen=True)
 class IdeaFacts:
     """What the evaluator may know of one idea, all as known at ``at``."""
@@ -273,7 +284,7 @@ def _condition(key: str, state: str, value=None, why: str = "") -> dict:
     return {"key": key, "state": state, "value": value, "why": why}
 
 
-class _Known:
+class KnownBars:
     """One idea's view of a series: candles closed by ``at``, indicators on them. ``memo`` shares work between ideas and
     configs of ONE run (key: symbol, candle length, count of closed candles), so a grid costs dictionary reads. Two calls
     with the same key see the same candles: a closed candle holds only bars opened before its close."""
@@ -292,7 +303,11 @@ class _Known:
         hit = self.memo.get(key)
         if hit is None:
             step = timedelta(minutes=minutes)
-            hit = [c for c in resample(list(self.bars), minutes) if c.ts + step <= self.at]
+            # the one resampler (engine_bars, FETCH_START grid, as backtest.core.data.resample), built as the input's own bar type
+            make = type(self.bars[0]) if self.bars else None
+            hit = [make(b.at.astimezone(shared.session.IST), b.open, b.high, b.low, b.close, b.volume)
+                   for b in engine_bars.resample(self.bars, minutes, engine_bars.FETCH_START, open_of=_bar_ts)
+                   if b.at + step <= self.at]
             self.memo[key] = hit
         return hit
 
@@ -304,7 +319,7 @@ class _Known:
         return self.memo[key]
 
 
-def _hlc(rows: Sequence[Bar]) -> tuple[list[float], list[float], list[float]]:
+def hlc(rows: Sequence[Bar]) -> tuple[list[float], list[float], list[float]]:
     return [b.high for b in rows], [b.low for b in rows], [b.close for b in rows]
 
 
@@ -324,7 +339,7 @@ def crossed(direction, prev_gap, gap):
     return (direction * prev_gap <= 0) & (direction * gap > 0)
 
 
-def _lines(view: _Known, tf: int, cfg: dict) -> tuple[list, list]:
+def _lines(view: KnownBars, tf: int, cfg: dict) -> tuple[list, list]:
     """(fast, slow): the averages over the closed candles of ``tf``, the condition's and the chart's one reading."""
     closes = view.values(tf, "closes", lambda r: [b.close for b in r])
     kind, fast_n, slow_n = cfg["average"], cfg["fast"], cfg["slow"]
@@ -377,7 +392,7 @@ def trend_age(fast: Sequence, slow: Sequence, direction: int) -> int | None:
     return last - i
 
 
-def _trend_condition(view: _Known, tf: int, direction: int, cfg: dict) -> dict:
+def _trend_condition(view: KnownBars, tf: int, direction: int, cfg: dict) -> dict:
     rows = view.candles(tf)
     fast, slow = _lines(view, tf, cfg)
     if not rows or fast[-1] is None or slow[-1] is None:
@@ -437,7 +452,7 @@ def held_exit(entry: float, direction: int, atr: float | None, at: datetime, bar
     return done(last.ts if last else None, last.close if last else None, "NO_MORE_BARS", False)
 
 
-def _ema_condition(view: _Known, tf: int, direction: int, cfg: dict) -> tuple[dict, int | None]:
+def _ema_condition(view: KnownBars, tf: int, direction: int, cfg: dict) -> tuple[dict, int | None]:
     """(the crossover condition, index of the crossing candle or None). T-3154: mode running reads ``_trend_condition`` instead.
     T-3165: mode off has no average to read: this candle's close is the moment, so it passes as its own start."""
     if cfg["mode"] == "off":
@@ -462,7 +477,7 @@ def _ema_condition(view: _Known, tf: int, direction: int, cfg: dict) -> tuple[di
     return _condition("ema_cross", PASS if ok else FAIL, value, why), (last - since) if ok else None
 
 
-def _profile_of(view: _Known, idea: IdeaFacts, tf: int, bar: Bar, cfg: dict):
+def _profile_of(view: KnownBars, idea: IdeaFacts, tf: int, bar: Bar, cfg: dict):
     """The usual volume per time of day of ``bar``'s session, from earlier sessions only; None when too few are held."""
     rows = view.candles(tf)
     sessions, least = cfg["profile_sessions"], cfg["profile_min_sessions"]
@@ -472,7 +487,7 @@ def _profile_of(view: _Known, idea: IdeaFacts, tf: int, bar: Bar, cfg: dict):
     return view.memo[key]
 
 
-def _volume_condition(view: _Known, idea: IdeaFacts, tf: int, cross_at: int | None, cfg: dict) -> dict:
+def _volume_condition(view: KnownBars, idea: IdeaFacts, tf: int, cross_at: int | None, cfg: dict) -> dict:
     rows = view.candles(tf)
     if not rows:
         return _condition("volume", NO_DATA, None, "no closed candle")
@@ -490,13 +505,13 @@ def _volume_condition(view: _Known, idea: IdeaFacts, tf: int, cross_at: int | No
                       "" if ratio >= cfg["min_ratio"] else f"{ratio:.2f} x usual, needs {cfg['min_ratio']:g}")
 
 
-def _supertrend_conditions(view: _Known, tf: int, direction: int, cfg: dict) -> list[dict]:
+def supertrend_conditions(view: KnownBars, tf: int, direction: int, cfg: dict) -> list[dict]:
     out: list[dict] = []
     within, flips = cfg["flip_within_bars"], []
     for period, mult in cfg["settings"]:
         name = f"{period}_{mult:g}"
         line, trend, cross = view.values(
-            tf, f"st{name}", lambda r, p=period, m=float(mult): ind.supertrend(*_hlc(r), p, m))
+            tf, f"st{name}", lambda r, p=period, m=float(mult): ind.supertrend(*hlc(r), p, m))
         if not trend or trend[-1] is None:
             if cfg["require_green"]:
                 out.append(_condition(f"supertrend_{name}_green", NO_DATA, None, f"fewer than {2 * period + 1} closed candles"))
@@ -527,7 +542,7 @@ def _supertrend_conditions(view: _Known, tf: int, direction: int, cfg: dict) -> 
 
 def _nifty_today(idea: IdeaFacts, nifty_bars: Sequence[Bar], memo: dict) -> list[Bar]:
     """NIFTY's candles of the idea's session, closed by its time."""
-    rows = _Known("__NIFTY__", nifty_bars, idea.at, memo).candles(NIFTY_BAR_MINUTES)
+    rows = KnownBars("__NIFTY__", nifty_bars, idea.at, memo).candles(NIFTY_BAR_MINUTES)
     day = idea.at.astimezone(shared.session.IST).date()
     return [b for b in rows if b.session == day]
 
@@ -560,7 +575,7 @@ def _expiry_condition(idea: IdeaFacts, cfg: dict) -> dict:
     return _condition("days_to_expiry", PASS if ok else FAIL, days, "" if ok else f"{days} {word}, needs {cfg['min']} to {cfg['max']}")
 
 
-def _gap_condition(view: _Known, idea: IdeaFacts, cfg: dict) -> dict:
+def _gap_condition(view: KnownBars, idea: IdeaFacts, cfg: dict) -> dict:
     """The session's first open against the last close before it, signed with the idea, from bars opened before its time."""
     day = idea.at.astimezone(shared.session.IST).date()
     first = None
@@ -577,7 +592,7 @@ def _gap_condition(view: _Known, idea: IdeaFacts, cfg: dict) -> dict:
     return _condition("gap", NO_DATA, None, "no earlier close, or no bar yet today")
 
 
-def _strength_condition(view: _Known, idea: IdeaFacts, tf: int, nifty_bars: Sequence[Bar] | None, memo: dict,
+def _strength_condition(view: KnownBars, idea: IdeaFacts, tf: int, nifty_bars: Sequence[Bar] | None, memo: dict,
                         least: float = 0.0) -> dict:
     """Moved further than NIFTY since the open, the idea's way (the last closed candle against NIFTY's at the same moment)."""
     day = idea.at.astimezone(shared.session.IST).date()
@@ -591,7 +606,7 @@ def _strength_condition(view: _Known, idea: IdeaFacts, tf: int, nifty_bars: Sequ
                       "not stronger than NIFTY the idea's way" if not least else f"not {least:g} points stronger than NIFTY the idea's way")
 
 
-def _who_matches(kind: str, idea: IdeaFacts) -> bool:
+def who_matches(kind: str, idea: IdeaFacts) -> bool:
     if kind == "stock":
         return not idea.is_index
     if kind == "index":
@@ -603,7 +618,7 @@ def _who_matches(kind: str, idea: IdeaFacts) -> bool:
     return idea.symbol == kind
 
 
-def _day_week_condition(view: _Known, idea: IdeaFacts, cfg: dict) -> dict:
+def day_week_condition(view: KnownBars, idea: IdeaFacts, cfg: dict) -> dict:
     """T-3165: the session owner names the day; a day it cannot verify, or a last closed day candle not held yet, is no data, never a pass."""
     day = shared.session.session_of(idea.at)
     if day is None:
@@ -624,13 +639,13 @@ def _day_week_condition(view: _Known, idea: IdeaFacts, cfg: dict) -> dict:
     return _condition("day_week_trend", PASS if ok else FAIL, trend, "" if ok else "the day and week trends do not both agree with this side")
 
 
-def _extra_conditions(view: _Known, idea: IdeaFacts, tf: int, extras: dict, nifty_bars, memo: dict) -> list[dict]:
+def extra_conditions(view: KnownBars, idea: IdeaFacts, tf: int, extras: dict, nifty_bars, memo: dict) -> list[dict]:
     out: list[dict] = []
     rows = view.candles(tf)
     direction = idea.direction
     if extras["adx"]["enabled"]:
         n, least = extras["adx"]["period"], extras["adx"]["min"]
-        series = view.values(tf, f"adx{n}", lambda r: ind.adx(*_hlc(r), n))
+        series = view.values(tf, f"adx{n}", lambda r: ind.adx(*hlc(r), n))
         v = series[-1] if series else None
         back = extras["adx"]["rising_over_bars"]
         before = series[-1 - back] if extras["adx"]["rising"] and series and len(series) > back else None
@@ -645,7 +660,7 @@ def _extra_conditions(view: _Known, idea: IdeaFacts, tf: int, extras: dict, nift
         if not rows or rows[-1].session != day:
             out.append(_condition("vwap", NO_DATA, None, "no closed candle yet today"))
         else:
-            series = view.values(tf, "vwap", lambda r: ind.session_vwap(*_hlc(r), [b.volume for b in r], [b.session for b in r]))
+            series = view.values(tf, "vwap", lambda r: ind.session_vwap(*hlc(r), [b.volume for b in r], [b.session for b in r]))
             v = series[-1]
             if v is None:
                 out.append(_condition("vwap", NO_DATA, None, "no volume today"))
@@ -689,7 +704,7 @@ def _extra_conditions(view: _Known, idea: IdeaFacts, tf: int, extras: dict, nift
     if extras["nifty_day"]["enabled"]:
         out.append(_nifty_condition(idea, nifty_bars, memo, extras["nifty_day"]))
     if extras["day_week_trend"]["enabled"]:
-        out.append(_day_week_condition(view, idea, extras["day_week_trend"]))
+        out.append(day_week_condition(view, idea, extras["day_week_trend"]))
     if extras["days_to_expiry"]["enabled"]:
         out.append(_expiry_condition(idea, extras["days_to_expiry"]))
     if extras["gap"]["enabled"]:
@@ -700,12 +715,12 @@ def _extra_conditions(view: _Known, idea: IdeaFacts, tf: int, extras: dict, nift
         ok = idea.direction == DIRECTIONS[extras["direction"]["side"]]
         out.append(_condition("direction", PASS if ok else FAIL, idea.direction, "" if ok else f"not a {extras['direction']['side']}"))
     if extras["who"]["enabled"]:
-        ok = _who_matches(extras["who"]["kind"], idea)
+        ok = who_matches(extras["who"]["kind"], idea)
         out.append(_condition("who", PASS if ok else FAIL, idea.symbol, "" if ok else "another kind of symbol"))
     return out
 
 
-def _todays_candles_missing(view: _Known, at: datetime, tf: int) -> bool:
+def todays_candles_missing(view: KnownBars, at: datetime, tf: int) -> bool:
     """A candle of the session should have closed by ``at`` and none is held: yesterday's values would be read as today's."""
     day = at.astimezone(shared.session.IST).date()
     if at - shared.session.fetch_start(day) < timedelta(minutes=tf):
@@ -721,8 +736,8 @@ def evaluate_idea(idea: IdeaFacts, bars: Sequence[Bar], config: dict, nifty_bars
     ``validate_config``. QUALIFIES needs every enabled condition to pass; a fail is FAILS; otherwise NO_DATA, never a pass."""
     memo = {} if memo is None else memo
     tf = config["timeframe_minutes"]
-    view = _Known(idea.symbol, bars, idea.at, memo)
-    if _todays_candles_missing(view, idea.at, tf):
+    view = KnownBars(idea.symbol, bars, idea.at, memo)
+    if todays_candles_missing(view, idea.at, tf):
         missing = _condition("bars", NO_DATA, None, "no candle of this session held for this symbol")
         return {"idea_id": idea.idea_id, "verdict": UNKNOWN, "conditions": [missing], "failed": [], "no_data": ["bars"]}
     cross, cross_at = _ema_condition(view, tf, idea.direction, config["ema"])
@@ -730,8 +745,8 @@ def evaluate_idea(idea: IdeaFacts, bars: Sequence[Bar], config: dict, nifty_bars
     if config["volume"]["enabled"] and not (idea.is_index and config["volume"]["index_volume"] == "off"):
         conditions.append(_volume_condition(view, idea, tf, cross_at, config["volume"]))
     st_tf = supertrend_timeframe(tf, config["supertrend"]["min_timeframe_minutes"])
-    conditions += _supertrend_conditions(view, st_tf, idea.direction, config["supertrend"])
-    conditions += _extra_conditions(view, idea, tf, config["extras"], nifty_bars, memo)
+    conditions += supertrend_conditions(view, st_tf, idea.direction, config["supertrend"])
+    conditions += extra_conditions(view, idea, tf, config["extras"], nifty_bars, memo)
     failed = [c["key"] for c in conditions if c["state"] == FAIL]
     unknown = [c["key"] for c in conditions if c["state"] == NO_DATA]
     return {"idea_id": idea.idea_id, "verdict": FAILS if failed else UNKNOWN if unknown else QUALIFIES,
@@ -752,7 +767,7 @@ def chart_lines(idea: IdeaFacts, bars: Sequence[Bar], config: dict, memo: dict |
     candles, or None), supertrend_minutes, supertrends: [{period, multiplier, values per candle}], volume, usual (per candle,
     of the session of the crossing candle or else the last candle)}."""
     memo = {} if memo is None else memo
-    view = _Known(idea.symbol, bars, idea.at, memo)
+    view = KnownBars(idea.symbol, bars, idea.at, memo)
     tf = config["timeframe_minutes"]
     rows = view.candles(tf)
     fast, slow = _lines(view, tf, config["ema"])
@@ -764,7 +779,7 @@ def chart_lines(idea: IdeaFacts, bars: Sequence[Bar], config: dict, memo: dict |
     lines = []
     for period, mult in config["supertrend"]["settings"]:
         name = f"{period}_{mult:g}"
-        line, _, _ = view.values(st_tf, f"st{name}", lambda r, p=period, m=float(mult): ind.supertrend(*_hlc(r), p, m))
+        line, _, _ = view.values(st_tf, f"st{name}", lambda r, p=period, m=float(mult): ind.supertrend(*hlc(r), p, m))
         values = []
         for bar in rows:   # the band as it stood when each candle closed: the last Supertrend candle closed by then
             k = bisect_right(closes_at, bar.ts + tf_step) - 1

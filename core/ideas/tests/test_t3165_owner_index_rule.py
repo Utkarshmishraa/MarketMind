@@ -10,7 +10,7 @@ from types import SimpleNamespace
 import pytest
 import yaml
 
-from backtest import alert_filter as af
+from shared.contracts import setup_evaluator as af
 from ideas import premarket_plan as pp
 from ideas.ideas import card_readiness, messages, my_strategies as my, own_levels
 from ideas.ideas.lifecycle import HOLD_UNTIL, holds_overnight, open_idea, plan_exit_today
@@ -42,8 +42,8 @@ TREND = {"enabled": True, "average": "EMA", "fast": 9, "slow": 20}
 
 
 def condition(direction: int, closed_days) -> dict:
-    view = af._Known("NIFTY", [], at(TUE, "14:30"), {})
-    return af._day_week_condition(view, facts(direction, closed_days), TREND)
+    view = af.KnownBars("NIFTY", [], at(TUE, "14:30"), {})
+    return af.day_week_condition(view, facts(direction, closed_days), TREND)
 
 
 def test_calls_only_when_the_closed_day_and_week_both_rise_puts_only_when_both_fall():

@@ -157,7 +157,7 @@ class AlertAcks:
             return True
         return str(tier or "").lower() == "critical" or str(kind or "").upper() in events
 
-    def _insert(self, key, symbol, kind, action, until, by, source) -> dict:
+    def _insert(self, key, symbol, kind, action, until, by, source, client_ref=None) -> dict:
         """T-911: written by the one alert service (ideas/alerts/service.record_ack): the row is keyed by the alert
         id when the key names an alert (its id, its ``id#n`` key or an old per-event key), so the desk, alerts-fx and the
         app shell acknowledge the same alert."""
@@ -166,7 +166,9 @@ class AlertAcks:
         now = self._clock().astimezone(timezone.utc)
         with self.repo.connect() as c:
             row = alert_service.record_ack(c, key, action, symbol=symbol, kind=kind, by=by, source=source,
-                                           until=until, now=now)
+                                           until=until, now=now, client_ref=client_ref)
+        if row.get("replayed"):   # T-3503: a retry of a click already recorded: nothing new to announce or log
+            return row
         alert_service.announce(self.change_bus, "alert_acked", [row["alert_key"], key], action=action)
         # T-1188 (spec 16): one INFO line per Desk acknowledge / snooze; never who did it beyond the symbol.
         _log.info("desk_action item=%s action=%s symbol=%s kind=%s until=%s source=%s", "_".join(str(key).split()),
@@ -174,11 +176,12 @@ class AlertAcks:
                   until.isoformat(timespec="minutes") if until else "-", "_".join((source or "-").split()))
         return row
 
-    def ack(self, key, symbol="", kind="", by="", source="", tier=None) -> dict:
+    def ack(self, key, symbol="", kind="", by="", source="", tier=None, client_ref=None) -> dict:
         return self._insert(_clean(key, "key", True), _clean(symbol, "symbol"), _clean(kind, "kind"), "ACK", None,
-                            _clean(by, "by", default="operator"), _clean(source, "source", default="dashboard"))
+                            _clean(by, "by", default="operator"), _clean(source, "source", default="dashboard"),
+                            _clean(client_ref, "client_ref") or None)
 
-    def snooze(self, key, minutes, symbol="", kind="", by="", source="", tier=None) -> dict:
+    def snooze(self, key, minutes, symbol="", kind="", by="", source="", tier=None, client_ref=None) -> dict:
         key, kind = _clean(key, "key", True), _clean(kind, "kind")
         if self.is_critical(kind, tier) or self._critical_alert(key):
             raise CriticalSnoozeRefused("a CRITICAL alert can be acknowledged but never snoozed")
@@ -196,7 +199,7 @@ class AlertAcks:
                 raise AckError(f"minutes must be one of {list(snooze_minutes())} or '{SESSION_END}'")
             until = now + timedelta(minutes=minutes)
         return self._insert(key, _clean(symbol, "symbol"), kind, "SNOOZE", until, _clean(by, "by", default="operator"),
-                            _clean(source, "source", default="dashboard"))
+                            _clean(source, "source", default="dashboard"), _clean(client_ref, "client_ref") or None)
 
     def dismiss(self, alert_ids, by="", source="") -> dict:
         """T-2037: clear alerts from the live list (history keeps them with who and when; never a delete). A critical

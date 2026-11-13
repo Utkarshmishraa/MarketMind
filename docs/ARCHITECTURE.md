@@ -271,7 +271,7 @@ Budgets in `core/config/ui/perf-budget.json` are enforced by the gate. Tests che
   `universe/evening_stream_list.json` on the shared data volume (`shared/contracts/evening_stream_list.py`). The
   collector reads it at start for its stream-only stocks; a missing or stale file falls back to the turnover ranking, and
   health `capacity.stream_list` says which is in use. Tomorrow's watchlist shows the list.
-- **Test a setup** (T-3103): Backtest > Test a setup edits every parameter of the alert filter (`backtest/alert_filter.py`) and
+- **Test a setup** (T-3103): Backtest > Test a setup edits every parameter of the alert filter (`shared/contracts/setup_evaluator.py`, moved from backtest/alert_filter.py by T-3503) and
   reruns it over the recorded ideas as a job: ideas writes one request (`setup_test_router`, owner only), the jobs loop runs
   `backtest.setup_runs` outside the change freeze, one heavy run at a time, read-only over the stores (`alert_filter_lab`, no Kite).
   Each new setup adds trial rows (`trial_ledger`) and the result page (`setup_view`) reads the one proof verdict. It changes no alert.
