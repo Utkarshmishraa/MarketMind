@@ -289,13 +289,13 @@ endpoints:
      group: margins, method: POST, path: /margins/basket, rate: other, status: used,
      switch: true, test: true,
      returns: "Margin of a hedge or spread basket with its benefit (a calculation)",
-     where: [core/market_data/kite_calculations.py, core/market_data/basket_margin.py], note: "The hedged pair's margin on Trades"}
+     where: [core/market_data/kite_calculations.py, core/market_data/basket_margin.py], note: "The hedged pair's margin on Trades, each strategy's and single leg's margin on Trades > Strategies, the account's margin in Portfolio risk (T-3551)"}
   - {id: charges,
      inputs: "orders: order_id, exchange, tradingsymbol, transaction_type, variety, product, order_type, quantity, average_price",
      fields: "per order: transaction_type, tradingsymbol, exchange, variety, product, order_type, quantity, price, charges (transaction_tax, transaction_tax_type, exchange_turnover_charge, sebi_turnover_charge, brokerage, stamp_duty, gst (igst, cgst, sgst, total), total)",
      group: margins, method: POST, path: /charges/orders, rate: other, status: used, switch: true, test: true,
      returns: "Contract note: brokerage, STT, exchange, GST, SEBI, stamp per order (a calculation)",
-     where: [core/market_data/kite_calculations.py, core/market_data/kite_charges.py], note: "The charges check on Trades History"}
+     where: [core/market_data/kite_calculations.py, core/market_data/kite_charges.py], note: "The charges check on Trades History and each strategy's charges on Trades > Strategies (T-3551)"}
   # ── Mutual funds ──
   - {id: mf_holdings,
      inputs: "none (headers only)",

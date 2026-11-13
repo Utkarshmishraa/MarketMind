@@ -251,7 +251,9 @@ def test_margin_legs_are_the_one_basket_format():
     specs, reason, assumed = sm.margin_legs(_named([ce("BUY", 25000, 150), ce("SELL", 25200, 70)]))
     assert reason is None and specs == ["NFO:NIFTY26N1725000CE:BUY:75:NRML:150", "NFO:NIFTY26N1725200CE:SELL:75:NRML:70"]
     assert assumed == ["leg 0: product NRML assumed", "leg 1: product NRML assumed"]
-    assert sm.margin_legs(_named([ce("BUY", 25000 + 50 * i, 10) for i in range(5)]))[0] is None   # over 4 legs
+    high = market_data_client.BASKET_MARGIN_LEGS[1]   # T-3551: 1 to 50 legs (was 2 to 4)
+    assert len(sm.margin_legs(_named([ce("BUY", 25000 + 50 * i, 10) for i in range(5)]))[0]) == 5
+    assert sm.margin_legs(_named([ce("BUY", 25000 + 50 * i, 10) for i in range(high + 1)]))[0] is None
     assert sm.margin_legs([ce("BUY", 25000, 150), ce("SELL", 25200, 70)])[0] is None             # no symbol
 
 

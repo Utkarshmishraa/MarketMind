@@ -7,7 +7,7 @@
 // your legs. There is no order control here: nothing on this card places, modifies or cancels an order.
 import styles from './Strategies.module.css';
 import PayoffChart from './PayoffChart';
-import {breakevenWords, greekRows, inputLabels, legFacts, marginWords, netWords, pct, pnlWords, points, rupees, stressTable,
+import {breakevenWords, chargesWords, greekRows, inputLabels, legFacts, marginWords, netWords, pct, pnlWords, points, rupees, stressTable,
   whyUnknown} from './strategy-words';
 
 const STRUCTURE = {LONG_CALL: 'long call', SHORT_CALL: 'short call', LONG_PUT: 'long put', SHORT_PUT: 'short put',
@@ -52,6 +52,7 @@ export function StrategyBody({strategy, kind = 'confirmed', onConfirm = null, on
   const exact = payoff.state === 'ok';
   const pnl = pnlWords(strategy);
   const margin = marginWords(math.margin);
+  const charges = chargesWords(math.charges);
   const labels = inputLabels(math);
   const legs = Array.isArray(strategy?.legs) ? strategy.legs : [];
   return <div className={styles.scope} data-testid="strategy-card" data-kind={kind}>
@@ -69,6 +70,7 @@ export function StrategyBody({strategy, kind = 'confirmed', onConfirm = null, on
       <Fact label="Breakeven" value={breakevenWords(payoff)} testid="strategy-breakevens" note={exact ? 'at expiry' : null} />
       <Fact label="Combined P&L" value={pnl.value} note={pnl.note} testid="strategy-pnl" />
       <Fact label="Margin" value={margin.value} note={margin.note} testid="strategy-margin" />
+      {math.charges ? <Fact label="Charges" value={charges.value} note={charges.note} testid="strategy-charges" /> : null}
     </dl>
     {math.margin?.note ? <p className={styles.dim} data-testid="margin-note">{math.margin.note}.</p> : null}
     <p className={styles.head}>Greeks{math.mark?.greeks_label ? ` · ${String(math.mark.greeks_label).toLowerCase()}` : ''}</p>

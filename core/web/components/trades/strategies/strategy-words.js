@@ -102,6 +102,22 @@ export function marginWords(margin) {
   return {value: 'Not read', note: margin?.reason || 'not read'};
 }
 
+/** T-3551: the legs' charges at their entry prices: Kite's charges calculation where it answered, else the modelled
+ * charges said as modelled; a total that cannot be stated is "Not stated" with the reason, never 0. */
+export function chargesWords(charges) {
+  if (charges?.state === 'ok' && isNum(charges.total)) {
+    const kite = charges.source === 'KITE';
+    return {value: exactMoney(charges.total),
+      note: kite ? "Kite's charges calculation, entry side (the exit is charged again)"
+        : 'modelled (Kite did not price it), entry side (the exit is charged again)'};
+  }
+  if (charges?.state === 'ok') {
+    const missing = Array.isArray(charges.unpriced) && charges.unpriced.length ? charges.unpriced.join(', ') : 'a leg';
+    return {value: 'Not stated', note: `${missing} could not be priced`};
+  }
+  return {value: 'Not read', note: charges?.reason || 'not read'};
+}
+
 /** The stress grid as rows: one per underlying move, a column per IV shift (rupee change of the model value). */
 export function stressTable(stress) {
   if (!stress || stress.state !== 'ok' || !Array.isArray(stress.grid)) return null;

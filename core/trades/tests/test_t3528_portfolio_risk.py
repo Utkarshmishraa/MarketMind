@@ -195,11 +195,28 @@ def test_margin_unavailable_stays_unavailable_and_the_route_serves_the_read():
     assert body["information_only"] is True and body["margin"]["primary"]["state"] == "not_read"
 
 
-def test_one_leg_account_margin_is_not_read_with_the_reason():
-    engine = pr.PortfolioRisk(_Tracker([BOOK[0]]), _Book(), transport=httpx.MockTransport(_down),
-                              margins=BasketMargins(transport=httpx.MockTransport(_down), spawn=lambda fn: fn()))
+def _basket(seen):
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path != "/api/kite/basket-margin":
+            return _down(request)
+        seen.append(request.url.params.get_list("leg"))
+        return httpx.Response(200, json={"initial": 90000.0, "final": 90000.0, "benefit": 0.0, "legs": [],
+                                         "fetched_at": "x"})
+    return httpx.MockTransport(handler)
+
+
+@pytest.mark.parametrize("book", [[BOOK[0]], BOOK])
+def test_a_one_leg_account_and_a_book_over_four_legs_are_each_one_kite_basket(book):
+    """T-3551: old code said "not read: 2 to 4 legs" for a one-leg account and for a book of 5 legs."""
+    seen: list = []
+    transport = _basket(seen)
+    engine = pr.PortfolioRisk(_Tracker(book), _Book(), transport=transport,
+                              margins=BasketMargins(transport=transport, spawn=lambda fn: fn()))
+    engine.read(NOW)
     block = engine.read(NOW)["margin"]["primary"]
-    assert block["state"] == "not_read" and "2 to 4 legs" in block["reason"]
+    assert block["state"] == "ok" and block["margin"] == 90000.0 and block["legs"] == len(book)
+    assert "not the maximum loss" in block["note"]
+    assert [len(legs) for legs in seen] == [len(book)]
 
 
 CORE = Path(__file__).resolve().parents[2]

@@ -86,10 +86,23 @@ async def historical(client: Any, instrument_token: int, interval: str, start: d
 # market_data/basket_margin.py: Kite basket margin calculation, https://kite.trade/docs/connect/v3/margins/, retrieved
 # 2026-11-14). The trades hedge pairs and the strategy engine (shared.contracts.strategy_math) both build their legs here.
 BASKET_MARGIN_PATH = "/api/kite/basket-margin"
+# T-3551: how many legs one basket-margin (and strategy charges) read takes: 1 (a single leg, Kite's basket answer is the
+# one order's margin) to 50 (an account's whole open book for the portfolio risk read). Kite's "Margin calculation" page
+# (https://kite.trade/docs/connect/v3/margins/, retrieved 2026-11-14) states no limit on the orders of one basket; 50 is
+# an ARCHITECT bound on one request's size (query length, one calculation call), not a Kite rule.
+BASKET_MARGIN_LEGS = (1, 50)
+# T-3551: market-data's charges CALCULATION of hypothetical legs (GET /api/kite/charges/legs, market_data/kite_charges.py:
+# Kite's virtual contract note calculation, whose order_id "can be any random string to calculate charges for an
+# imaginary order", https://kite.trade/docs/connect/v3/margins/, retrieved 2026-11-14), same leg format with a PRICE.
+CHARGES_LEGS_PATH = "/api/kite/charges/legs"
 
 
 def basket_margin_url() -> str:
     return f"{base_url()}{BASKET_MARGIN_PATH}"
+
+
+def charges_legs_url() -> str:
+    return f"{base_url()}{CHARGES_LEGS_PATH}"
 
 
 def basket_leg_spec(exchange: str, tradingsymbol: str, side: str, quantity: int, product: str,

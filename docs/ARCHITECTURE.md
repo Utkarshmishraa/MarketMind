@@ -467,8 +467,11 @@ Folded from the retired contract docs (T-2529, 31 Oct 2026; old text in git hist
   keeps the legs; the legs are free again). `GET /api/trades/personal/strategy-workbench` (`trades/strategy_workbench.py`,
   read only) joins every stored strategy, single leg and suggestion with `shared.contracts.strategy_math`: payoff (net
   debit / credit, max profit / loss, `UNLIMITED` in words, breakevens, curve; EXACT), mark (quotes labelled LIVE / STALE
-  / OFF_MARKET / MISSING, Greeks MODELLED), stress, and Kite's basket margin calculation through market-data for stored
-  strategies of 2-4 legs (kept `kite_calcs.MARGIN_SECONDS`; never shown as the max loss). A part it cannot state is
+  / OFF_MARKET / MISSING, Greeks MODELLED), stress, Kite's basket margin calculation through market-data for every
+  stored strategy and open single leg (T-3551: 1 to `market_data_client.BASKET_MARGIN_LEGS` legs; kept
+  `kite_calcs.MARGIN_SECONDS`; never shown as the max loss) and the legs' charges at their entry prices from Kite's
+  charges calculation (`strategy_math.read_charges`, market-data `GET /api/kite/charges/legs`; the modelled charges in
+  its place, labelled MODELLED, when Kite cannot answer; entry side only). A part it cannot state is
   unknown with the reason. Page: Trades › Strategies (`/personal-trades?tab=strategies`,
   `components/trades/strategies/`): vertical cards, payoff chart, stress table, confirm / ungroup for the owner, no
   order controls.
@@ -481,7 +484,8 @@ Folded from the retired contract docs (T-2529, 31 Oct 2026; old text in git hist
   (`strategy_math.stress` once per underlying so its legs net first; every underlying together, a correlated move by
   each underlying's 60-session daily beta to NIFTY from market-data's recorded daily bars, IV shifts, one session of
   decay, a correlated gap by the measured gap beta, `at_open.leg_beta`); the margin now per account (Kite's basket
-  margin calculation via `kite_calcs.BasketMargins`, unavailable stays unavailable); each protective hedge's stressed
+  margin calculation via `kite_calcs.BasketMargins` of all the account's open legs, one leg or many; unavailable stays
+  unavailable); each protective hedge's stressed
   loss with and without the protection and its cost. The correlation (and beta) is the one shared rule
   `shared.contracts.correlation` (moved out of `ideas/exposure.py`, which uses it). The stress is a modelled change,
   not a drawdown: certification `max_dd_r` (R, entry order) and research rupee drawdown (exit minute) are different
@@ -523,6 +527,53 @@ Folded from the retired contract docs (T-2529, 31 Oct 2026; old text in git hist
   1-minute bars from the stream with one back-fill per lease; decisions read option bars by
   `ideas.option_bars_source` (`kite_history` default, `stream`, `measure`) until a recorded day passes the comparison
   harness (`core/backtest/tools/stage3_compare.py`).
+- **Kite Connect v3 API audit** (T-3551, owner 14 Nov 2026: "make sure we utilise kite api for whatever use its
+  available ... margin calculation and all those"). Source: the Kite Connect v3 docs, https://kite.trade/docs/connect/v3/
+  and its pages user, orders, gtt, alerts, portfolio, market-quotes, historical, margins, mutual-funds, exceptions,
+  retrieved 2026-11-14. Rate families (exceptions page): quote 1 req/s, historical 3 req/s, order placement 10 req/s,
+  all other 10 req/s; MarketMind spaces each at 70 % (`core/config/kite_limits.yaml`, `core/kite_limiter.py`). The
+  owner's screen list with switches is `core/config/kite_api_catalogue.yaml` (System > Kite and accounts). USED = a
+  caller exists; NOT USED = read-only, no caller; FORBIDDEN = a write (CLAUDE.md: no order, GTT, alert or position
+  write, guard `tests/ops/test_t2498_no_order_path.py`). The three calculation POSTs are the only Kite POSTs, each named
+  with its source in `core/market_data/kite_calculations.py` CALCULATIONS (each calculates; nothing is ordered).
+
+  | Endpoint | Method | Purpose | Status (where) | Family | Value for MarketMind |
+  |---|---|---|---|---|---|
+  | /session/token | POST | the day's access token | USED `broker/src/services/kite_auth_service.py:24` (live machine login only) | other | the session |
+  | /session/token | DELETE | API log out | NOT USED (would log the live machine out) | other | none |
+  | /user/profile | GET | user, exchanges, products | USED `broker/src/services/broker_positions.py:833`, `market_data/account_api.py:36` | other | which segments are on |
+  | /user/margins | GET | funds of both segments | USED `market_data/account_api.py:36` (permission probe) | other | probe |
+  | /user/margins/:segment | GET | funds of one segment (equity, commodity) | USED equity `broker/src/services/margins_service.py:37`; commodity NOT USED | other | opening / live balance; commodity: no MCX trading |
+  | /portfolio/holdings | GET | delivery holdings | USED `broker/src/services/holdings_sync_service.py:90` | other | Portfolio |
+  | /portfolio/positions | GET | net and day positions | USED `broker/src/services/broker_positions.py:792` | other | Trades tracker |
+  | /portfolio/holdings/auctions | GET | held stocks in an auction | USED `shared/contracts/gateway_reads.py:19` | other | auction warning |
+  | /portfolio/positions | PUT | convert a position's product | FORBIDDEN | other | - |
+  | /portfolio/holdings/authorise | POST | demat (TPIN) authorisation | FORBIDDEN | other | - |
+  | /orders | GET | the day's order book | USED `broker/src/services/broker_positions.py:679` | other | journal, order states |
+  | /orders/:order_id | GET | one order's states | USED `broker/src/services/broker_positions.py:693` | other | rejection reasons |
+  | /trades | GET | the day's fills | USED `market_data/kite_charges.py:201`, `shared/contracts/gateway_reads.py:14` | other | FIFO entries, charges check |
+  | /orders/:order_id/trades | GET | one order's fills | NOT USED | other | small: /trades already joins by order id |
+  | /orders/:variety, /orders/:variety/:order_id | POST / PUT / DELETE | place / modify / cancel | FORBIDDEN | order | - |
+  | /gtt/triggers | GET | active and 7-day GTTs | USED `broker/src/services/broker_positions.py:599` | other | stop / target shown |
+  | /gtt/triggers/:id | GET | one GTT at any age | NOT USED | other | small: an old GTT's fate |
+  | /gtt/triggers, /gtt/triggers/:id | POST / PUT / DELETE | create / modify / delete a GTT | FORBIDDEN | other | - |
+  | /alerts | GET | your Kite alerts | USED `shared/contracts/gateway_reads.py:19` | other | Dashboard "Your Kite alerts" |
+  | /alerts/:uuid/history | GET | when an alert triggered | USED `market_data/account_api.py:66` | other | trigger time + market data |
+  | /alerts/:uuid | GET | one alert | NOT USED | other | none: the list carries each |
+  | /alerts, /alerts/:uuid | POST / PUT / DELETE | create / modify / delete alerts (ATO places orders) | FORBIDDEN | other | - |
+  | /quote | GET | full snapshot, depth, OI, circuits (500 names) | USED `market_data/kite.py:598` | quote | quotes, chains |
+  | /quote/ltp | GET | last price (1,000 names) | USED `market_data/account_api.py:37` (probe) | quote | probe |
+  | /quote/ohlc | GET | OHLC + last price (1,000 names) | NOT USED | quote | small: /quote covers it |
+  | /instruments/:exchange | GET | one exchange's instrument CSV | USED `market_data/kite.py:644` (NSE, NFO, BSE, BFO, NSEIX) | other | the instrument master |
+  | /instruments | GET | every exchange's CSV | NOT USED | other | small: MCX / CDS not traded |
+  | /instruments/historical/:token/:interval (oi=1) | GET | candles; OI with oi=1 | USED `market_data/kite.py:738`; option OI history `market_data/chain.py:842`, `backtest/tools/fetch_history.py:79` | historical | charts, backtest, option OI research |
+  | same with continuous=1 | GET | futures day candles across expiries | USED `market_data/kite.py:723` | historical | futures backtest history |
+  | /margins/orders | POST (calculation) | each order's margin with positions | USED `market_data/order_margin.py:105` (Desk one-lot margin) | other | one contract's margin |
+  | /margins/basket (consider_positions, mode=compact) | POST (calculation) | a basket's margin with the spread benefit | USED `market_data/basket_margin.py:98`: hedged pairs `trades/kite_calcs.py:303`, strategy workbench `shared/contracts/strategy_math.py:548` (T-3551: single legs too), portfolio margin per account `trades/portfolio_risk.py:520` (T-3551: any leg count) | other | every strategy / book margin; never the max loss |
+  | /charges/orders | POST (calculation) | virtual contract note per order | USED `market_data/kite_charges.py:176`: today's fills check, and T-3551 a strategy's legs at entry prices (`GET /api/kite/charges/legs`, `strategy_math.read_charges:573`, workbench `trades/strategy_workbench.py:124`) | other | Kite's own costs; the model (`option_charges`) stays the backtest cost and the labelled fallback |
+  | /mf/holdings, /mf/sips, /mf/orders, /mf/orders/:id, /mf/instruments | GET | fund units, SIPs, fund orders, fund list | NOT USED | other | outside F&O decision support; a wealth view if the owner asks |
+  | WebSocket full mode + order updates | WS | ticks, depth, OI; order messages | USED `collector/collector.py` (KiteTicker) | 3 connections / key | the live stream |
+  | Postbacks, Publisher | push / JS | order postbacks; offsite order basket | NOT USED (postback needs a public URL) / FORBIDDEN (places orders) | - | - |
 
 ## 12. Code layout (MVC layers) and the route inventory
 Folded from the modular-architecture note and the MVC migration ledger (T-2529). Guards:
@@ -571,7 +622,7 @@ inventory test):
 | Server FastAPI | — | 117 declarations | Server |
 | Orchestrator FastAPI | — | 176 declarations | Orchestrator |
 | Trade Tracker FastAPI | — | 39 declarations | Tracker |
-| Insight Data FastAPI | — | 47 declarations | Insight Data |
+| Insight Data FastAPI | — | 48 declarations | Insight Data |
 
 Waves: 1, the Settings credential save: Complete as part of the broker feature extraction.
 2, broker and account routes: All 10 route modules delegate to a shared controller and server service with response

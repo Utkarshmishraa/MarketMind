@@ -79,7 +79,7 @@ def test_positions_can_be_left_out(http):
     assert kite.calls[0][0] == "/margins/basket?consider_positions=false&mode=compact"
 
 
-@pytest.mark.parametrize("legs", [[LEGS[0]], [LEGS[0], "NFO:X:HOLD:75:NRML"], [LEGS[0], "NFO:NIFTY26NOVFUT:BUY"]])
+@pytest.mark.parametrize("legs", [[], [LEGS[0], "NFO:X:HOLD:75:NRML"], [LEGS[0], "NFO:NIFTY26NOVFUT:BUY"]])
 def test_a_bad_basket_is_refused_before_kite(http, legs):
     kite = Kite()
     assert http(kite).get("/api/kite/basket-margin", params={"leg": legs}).status_code == 422
