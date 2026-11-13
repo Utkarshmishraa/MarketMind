@@ -291,6 +291,80 @@ Budgets in `core/config/ui/perf-budget.json` are enforced by the gate. Tests che
   track; only proven winners reach the owner, whose click is the only switch.
 - **Option alerts** are on (`OPTION_PAPER_ONLY` default OFF, owner 27 Oct, live).
 
+## 9a. Alert lifecycle: never alerted and then untold; looking forward (T-3549, owner 14 Nov 2026)
+Owner rule: the user is never alerted and then has the alert removed; an alert sounds only after its checks held, and
+once sent it is history: every later change is an update linked to it. The system also looks forward (holds over
+several sessions, expiry and settlement windows, rolls, events ahead).
+
+**Retraction paths found (develop `d0323ec58`, before this change).** What the user saw, what changed later, and how:
+1. Options lane alert, `ideas/ideas/option_lane/record.py:239` (inbox `accept_in` -> alert service at the candle close,
+   sound). The Desk re-judges the row on every build: `desk_action.py:675 lane_verdict` / `:697 _lane_live` (T-3489) flip
+   TAKE -> WATCH on the next quote. The row stays but its status flips (and can flip back) with no time or record; the
+   alert's words change in place (`:792 alert_verification`, `:808 stamp_alert_verification`: "Not verified: ...").
+2. `READY_TO_TAKE`, `alerts/service.py:1178 report_ready_in` on the FIRST Desk pass that said TAKE (no confirmation);
+   a later WATCH re-words it in place to "No longer ready: ..." (`desk_action.py:798/805`); not recorded anywhere.
+3. Entry alerts of an idea that ended, `alerts/service.py:236 _resolve_idea_entries` (T-1315) and the generic
+   supersede loop `:181`: RESOLVED / SUPERSEDED at once, even when the closing fact was silent (an INFO expiry or
+   withdrawal note, a closer in its cooldown). The alert left the open feed (`read(open_only)` `:696`,
+   `alerts/feed.py:33`) with no word to the user: a silent disappearance.
+4. Desk row removal: the queue is PENDING rows only (`ideas/monitor.py:1960`); a due lapse leaves at once on a GET
+   (`project_lapses` `:350`, `:1963`) and in the sweep (`_sweep` `:318`); approved / rejected rows leave too. Lane
+   alerts came back as "Ended" info rows (T-3472, `desk_view.py:392`); every other idea whose alert sounded vanished.
+5. Intake `NEW_IDEA` (owner decision T-3092: every new entry alerts, `alerts/facts.py:25`, `:76`): sounds labelled
+   "Not verified"; then case 3 removed it when the idea ended. Kept by decision; the words did not say "not ready".
+6. Shown as history, not retraction: `expire_due` (TTL, `service.py:301`), the user's own dismiss (`:490`),
+   `resolve_position_closed` (`:271`, the user closed the trade). Paper ledger: a nightly rebuild replaces a session's
+   paper rows (`ideas/paper_ledger.py:448`): a derived read, not an alert (a changed paper figure is a separate ticket).
+
+**Lifecycle (implemented).** One rule, `ideas/alerts/lifecycle.py` (`step`, pure); one writer, `alerts/service.py`
+(`lifecycle_in`, `close_track`); store = migration 12 (`alert_lifecycle`: one row per idea and IST session, its
+current state; `alert_updates`: append-only, triggers refuse UPDATE / DELETE, each row linked to the alert). States:
+CONFIRMING (Desk says TAKE, not yet confirmed, silent) -> READY (the one sound) -> NO_LONGER_TAKEABLE(reason, time) /
+STILL_VALID (silent updates) -> CLOSED / EXPIRED; NOT_CONFIRMED = ended while still confirming (never sent);
+SETTING_UP = the intake NEW_IDEA of T-3092.
+- *Confirmation before the first sound*: the Desk's one rule must pass on `confirm_passes` consecutive Desk worker
+  passes spanning `confirm_seconds` (config/alerts.yaml `lifecycle`, UNCALIBRATED 2 / 10 s, registry
+  `alerts.lifecycle`); every pass re-reads a fresh judged quote (liquidity OK, stop / T1 bounds, chase check: the
+  T-3489 rule), so "bar closed + fresh OK quote + two passing re-checks" holds. A failing pass restarts the count and
+  says nothing. An options lane alert is held at intake on the live store (`confirm_lane`, payload `confirm_first`,
+  `service._hold_for_confirmation`): its NEW_IDEA is sent by the Desk pass once confirmed, stated "Ready, verified".
+  The gate fails closed: an invalid block uses the committed values; nothing makes an idea Ready, it only delays and
+  records the sound. Trade-off: about 10-20 s later than the lane's 10 s target (`option_lane.target_delay_s`
+  measures the lane's decision, unchanged); bought: no 13 Nov style flip within seconds of the sound.
+- *A sent alert is immutable*: later changes are `alert_updates` rows ("Was ready at 10:02. No longer takeable since
+  10:08: Premium 7.50 is through the stop 8.00"; "Ended 10:40: the stop was hit"); the alert row is never changed by an
+  update (its audit gets `UPDATE_<STATE>` events); `read()` attaches `lifecycle`; the feed's verification text is that
+  line (`desk_action.lifecycle_verification`); Ready is still only said from a Desk row judged TAKE now (T-3114).
+  Failing is immediate (safety is never confirmed first); takeable again needs the same confirmation (no flapping sound).
+- *Closing*: a closing fact first writes the CLOSED update; the entry alerts move to history only when the closing fact
+  itself reached the user above INFO (a new alert of the same idea); a silent close keeps them open with the update
+  until their TTL or the user's dismissal. ACTIVATED still replaces NEW_IDEA as the idea's next stage (both rang).
+- *Desk*: rows carry `lifecycle` (status "Confirming" / "No longer takeable" / "Ready again" with the line,
+  `desk_view.idea_row`); an idea whose alert was sent and whose row left the queue stays as an info / watch row with
+  its last state (`queue.why_none.lifecycle_rows`, `desk_view.lifecycle_row`; lane "Ended" rows take its words).
+- *Intake (T-3092 kept)*: the NEW_IDEA text ends "Setting up, not ready yet" (`verification.lifecycle` SETTING_UP), so a
+  later "not takeable" is never a reversal of a "take it".
+- *Replay*: `backtest/sandbox/lifecycle_replay.py` runs the same `step` over a recorded day's Desk verdict log
+  (`card_verdict_log`, now in the day snapshot with `alert_lifecycle` / `alert_updates`) and the Test-a-day report
+  carries `alert_lifecycle` (RECONSTRUCTED: a change log has no pass count; a verdict still holding the confirmation time
+  later is observed once more). It compares replayed sends with the live `alert_updates` when present.
+- *Multi-leg (design, not yet built)*: a strategy alerts as ONE unit (one lifecycle track per strategy id, the legs'
+  quotes judged together: `trades/strategies.py` + `shared/contracts/strategy_math`); any leg stale or illiquid after
+  the sound is an update of the package (NO_LONGER_TAKEABLE with LEG_STALE / LEG_ILLIQUID in the words), never a
+  per-leg alert; protective long legs are listed before shorts; a roll is two linked events (close old, open new).
+  Today every alert is single-leg, so the idea id is the track key; the package key waits for package alerts.
+
+**Forward view (first slice, implemented).** `shared/contracts/forward_view.py` (pure, information only) over
+`shared.session` (trading sessions to each expiry with its counting basis, exchange holidays ahead),
+`shared/contracts/fo_settlement` (the dated stock-option delivery-margin window: "enters the 4-session window on Tue
+17 Nov") and `config/event_calendar.yaml` (official URL and read date per row; UNVERIFIED rows say so). The trades
+strategies read serves `forward` on every open strategy and single leg (`trades/strategies.forward_of`, carried through
+the workbench read) and Trades > Strategies shows it as "Ahead". The F&O ban list is said only when the caller passes
+NSE's list (else "not read for this view", never "not banned"). **Not covered** (served with every answer):
+company results and board meetings, corporate actions (LODR record dates, NSE contract adjustments), index rebalances,
+the Union Budget date until announced. `market_events` already fetches NSE event calendars, board meetings and the
+ban list (primary sources); joining them into this view is the next slice (a trades -> market-events read).
+
 ## 10. Open gaps (29 Oct)
 Closed since 22 Oct: per-row chain freshness (T-1175), the server's second F&O gate (T-1177), one indicator module
 per language (T-958) with the copy guard (T-1180), one alert view-model (T-1181), advice apart from fill facts
