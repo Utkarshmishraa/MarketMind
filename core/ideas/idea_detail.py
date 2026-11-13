@@ -29,7 +29,7 @@ from ideas import desk_view
 from ideas.desk_view import plain, price
 from ideas.desk_view_case import chart_of, lean_of
 from ideas.ideas import desk_action
-from shared.contracts import kite_names
+from shared.contracts import kite_names, strategy_legs
 from shared.contracts.numeric import finite_number as _num
 
 EVENTS_MAX = 40
@@ -227,6 +227,24 @@ def strike_subject(item: dict) -> dict | None:
             "optionType": str(c["option_type"]).upper(), "stop": _num(_detail(item).get("underlying_invalidation"))}
 
 
+def strategy_subject(item: dict) -> dict:
+    """T-3525 (owner 14 Nov 2026, multi-leg strategies Phase 0): the idea as its one-leg strategy (the shared strategy
+    contract), derived on read and never stored; an idea that cannot state its side, instrument or option right and
+    strike gets no strategy and the reason, never a guess."""
+    c, pay = _contract(item), _pay(item)
+    idea_id = pay.get("idea_id") or item.get("event_id")
+    raw = {"kind": desk_action.kind_of(item), "side": pay.get("side"), "tradingsymbol": c.get("tradingsymbol") or
+           pay.get("tradingsymbol") or pay.get("symbol"), "exchange": c.get("exchange") or pay.get("exchange"),
+           "underlying": c.get("underlying") or pay.get("symbol"), "option_type": c.get("option_type"),
+           "strike": _num(c.get("strike")), "expiry": c.get("expiry"), "lot_size": _num(c.get("lot_size")),
+           "instrument_token": c.get("instrument_token")}
+    try:
+        return {"strategy": strategy_legs.one_leg(raw, source="IDEA", ref_kind="IDEA", leg_ref=str(idea_id),
+                                                  family=pay.get("family"), source_ref=str(idea_id)), "reason": None}
+    except ValueError as exc:
+        return {"strategy": None, "reason": str(exc)}
+
+
 def head(item: dict, lane: str) -> dict:
     c, pay = _contract(item), _pay(item)
     return {"label": desk_view.idea_label(item), "side": str(pay.get("side") or "").upper() or None,
@@ -247,7 +265,7 @@ def build(item: dict, lane: str, *, alerts: list[dict] | None = None, levels: di
     cards += [plan_card(item, levels, index_now), past_card(item), events_card(item, alerts or [])]
     idea = {"event_id": item.get("event_id"), "idea_id": pay.get("idea_id"), "lane": lane, "head": head(item, lane),
             "cards": cards, "size": size_subject(item), "strike": strike_subject(item),
-            "chart_instrument": _contract(item).get("instrument_token")}
+            "chart_instrument": _contract(item).get("instrument_token"), "strategy": strategy_subject(item)}
     if _detail(item).get("my_strategy") or item.get("my_strategy"):
         idea["my_strategy"] = True   # the owner's own setup: lib/owner-private.mjs strips the whole idea for anyone else
     return {"view": "desk-idea", "idea": idea, "disclaimer": "Decision support only. Nothing here places an order."}
