@@ -1547,22 +1547,55 @@ def _stamp_desk(store, lanes: dict[str, list[dict]], now: datetime, writes: bool
             _log.warning("ready_alerts_unreadable", exc_info=True)
             return {}
     seen: list = []
-    takes = desk_action.stamp(lanes, ready(), seen=seen)
+    desk_action.stamp(lanes, ready(), seen=seen)
     live_pass = writes and getattr(store, "mode", "LIVE") == "LIVE"
-    if live_pass and takes:
+    if live_pass:
+        # T-3549: every row is one observation of the alert lifecycle (ideas/alerts/lifecycle.py): a TAKE row sounds only
+        # after its confirmation step, and a sent alert's later change is an update row, never a removal
         try:
             with store.connect() as conn:
-                alert_service.report_ready_in(conn, takes, now, getattr(store, "change_bus", None))
-            seen.clear()
-            desk_action.stamp(lanes, ready(), seen=seen)
+                moved = alert_service.lifecycle_in(conn, seen, now, getattr(store, "change_bus", None))
+            if moved.get("READY"):
+                seen.clear()
+                desk_action.stamp(lanes, ready(), seen=seen)
         except Exception:  # noqa: BLE001 - retried on the next pass (one alert per idea and session)
-            _log.warning("ready_to_take_report_failed", exc_info=True)
+            _log.warning("alert_lifecycle_pass_failed", exc_info=True)
     why = desk_action.why_none(seen, now, _lane_setups(store, session))
+    if (ended := _stamp_lifecycle(store, lanes, session)):
+        why["lifecycle_rows"] = ended
     if live_pass:   # T-3111: why_none lived only in this read; the verdict and failing check are kept when they change
         from ideas.ideas import quiet_log
         session = now.astimezone(IST).date()
         quiet_log.record_verdicts(store, [(i, g) for i, g in seen if desk_action._row_day(i) == session], why, now)
     return why
+
+
+def _stamp_lifecycle(store, lanes: dict[str, list[dict]], session: str) -> list[dict]:
+    """T-3549: each queue row of an idea with a lifecycle track carries ``lifecycle`` {state, words, since, sent_at}
+    (the Desk says "Confirming", "No longer takeable since 10:08: ..." instead of a silent flip). Returns the session's
+    ideas whose alert was sent and whose row has left the queue (queue.why_none.lifecycle_rows), so the Desk keeps them
+    with their last state. Read only; an unreadable store leaves the rows as they are."""
+    from ideas.alerts import lifecycle, service as alert_service
+    from ideas.ideas import desk_action
+    try:
+        with store.connect() as conn:
+            found = alert_service.tracks(conn, session)
+    except Exception:  # noqa: BLE001 - the rows keep their own verdict; the next build reads it again
+        _log.warning("alert_lifecycle_unreadable", exc_info=True)
+        return []
+    listed = set()
+    for lane in desk_action.LANES:
+        for item in lanes.get(lane) or []:
+            idea_id = str(desk_action._pay(item).get("idea_id") or "") if isinstance(item, dict) else ""
+            if idea_id in found:
+                t = found[idea_id]
+                item["lifecycle"] = {"state": t["state"], "words": t["words"], "since": t["since"], "sent_at": t["sent_at"]}
+                listed.add(idea_id)
+    return [
+        {"idea_id": idea_id, "label": t["label"], "state": t["state"], "status": lifecycle.STATUS_WORD[t["state"]],
+         "words": t["words"], "since": t["since"], "sent_at": t["sent_at"]}
+        for idea_id, t in sorted(found.items(), key=lambda kv: str(kv[1].get("since") or ""), reverse=True)
+        if idea_id not in listed and t["sent_at"]]
 
 
 def _book(store, today) -> dict | None:
