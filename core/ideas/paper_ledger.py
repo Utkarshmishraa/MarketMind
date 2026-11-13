@@ -522,7 +522,8 @@ def _shown(name: str, value) -> str:
         if name.endswith("_r"):
             return f"{value:+.2f} R"
         if "rupees" in name:
-            return f"Rs {value:,.2f}"
+            from shared.contracts.money import rupees
+            return rupees(value)
         return f"{value:g}"
     return str(value).replace("_", " ").lower()
 

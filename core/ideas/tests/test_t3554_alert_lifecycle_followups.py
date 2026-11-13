@@ -250,7 +250,7 @@ def test_a_rebuild_that_changes_a_figure_the_user_saw_labels_it_with_the_old_val
     view = paper_scores.session_view(ledger, SESSION)
     rows = {r["idea_id"]: r for r in view["items"]}
     assert rows["I-1"]["revision_note"] == ("Revised 17 Nov: net R was +1.20 R, now +0.95 R; Revised 17 Nov: net per"
-                                            " lot was Rs 1,800.00, now Rs 1,425.00")
+                                            " lot was ₹1,800, now ₹1,425")
     assert [(r["field"], r["old"], r["new"], r["costs_version"]) for r in rows["I-1"]["revisions"]] == [
         ("net_r", 1.2, 0.95, "c/4"), ("net_rupees_1_lot", 1800.0, 1425.0, "c/4")]
     assert "revision_note" not in rows["I-2"], "an OPEN row settling is the row finishing, not a revision"
