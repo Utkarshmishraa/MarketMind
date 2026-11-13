@@ -198,17 +198,57 @@ def _desk_row(store) -> dict:
     return store.inbox.select(statuses=["PENDING_APPROVAL", "ALERT_ONLY"], categories=["OPTION_IDEA"])[0]
 
 
+def _live(item: dict, price: float | None, verdict: str = "OK", chase: str | None = "PASS") -> dict:
+    """This Desk pass's live read of a lane row as card_annotation stamps it: item["liquidity"] (the fresh quote) and
+    the gate's premium_chase check on that quote (SIMULATED prices)."""
+    out = {**item}
+    if price is not None:
+        out["liquidity"] = {"verdict": verdict, "bid": price - 0.1, "ask": price + 0.1, "ltp": price, "spread_pct": 0.8}
+    if chase is not None:
+        out["risk_gate"] = {"verdict": "PASS", "checks": [{"name": "premium_chase", "status": chase, "value": 12.0,
+                                                           "limit": 10.0, "reason": "chase"}]}
+    return out
+
+
 def test_a_lane_row_is_ready_while_its_check_passed_and_the_window_is_open(store):
     from ideas.ideas import desk_action
     _run(Lane(store, _good), 10)
     item = _desk_row(store)
     facts = item["payload"]["option_lane"]
     end = datetime.fromisoformat(facts["window_end"])
-    ready, group = desk_action.lane_verdict(item, facts, item["status"], now=end - timedelta(minutes=1))
+    lv = desk_action.levels_of(item)
+    inside = round((lv["stop"] + lv["t1"]) / 2, 2)
+    ready, group = desk_action.lane_verdict(_live(item, inside), facts, item["status"], now=end - timedelta(minutes=1))
     assert ready["desk_action"] == desk_action.TAKE and group == "take" and ready["why_take"].startswith("Alert sent")
-    late, group = desk_action.lane_verdict(item, facts, item["status"], now=end)
+    late, group = desk_action.lane_verdict(_live(item, inside), facts, item["status"], now=end)
     assert late["desk_action"] == desk_action.WATCH and group == "too_late"
     assert desk_action.verdict(item, "items")["desk_action"] == desk_action.WATCH   # the real clock is past that window
+
+
+def test_t3489_a_passed_lane_row_is_watch_once_the_live_quote_fails_its_price_checks(store):
+    """T-3489: 8 minutes after firing (10:08 on the fixed clock) the row is judged on THIS pass's live quote, never its
+    firing-time facts: a premium through the stop, at T1, past the chase limit, or no fresh OK quote is WATCH."""
+    from ideas.ideas import desk_action
+    _run(Lane(store, _good), 10)
+    item = _desk_row(store)
+    facts = item["payload"]["option_lane"]
+    at = datetime.fromisoformat(facts["fired_at"]) + timedelta(minutes=8)
+    assert at < datetime.fromisoformat(facts["window_end"])
+    lv = desk_action.levels_of(item)
+    inside = round((lv["stop"] + lv["t1"]) / 2, 2)
+
+    def judge(row):
+        return desk_action.lane_verdict(row, facts, item["status"], now=at)
+    below, group = judge(_live(item, round(lv["stop"] - 1, 2)))
+    assert below["desk_action"] == desk_action.WATCH and group == "stopped" and "through the stop" in below["watch_reason"]
+    assert judge(_live(item, lv["t1"]))[1] == "target_hit"
+    assert judge(_live(item, inside, chase="FAIL")) [1] == "chased"
+    assert judge(_live(item, inside, chase=None))[1] == "no_price"            # the chase was not judged: fails closed
+    assert judge(_live(item, inside, chase="UNAVAILABLE"))[1] == "no_price"   # a stale / future quote at the gate
+    assert judge(_live(item, inside, verdict="THIN"))[1] == "liquidity"
+    assert judge(_live(item, inside, verdict="NO_QUOTE"))[1] == "no_price"
+    assert judge(_live(item, None, chase=None))[0]["desk_action"] == desk_action.WATCH   # no live read at all
+    assert judge(_live(item, inside))[0]["desk_action"] == desk_action.TAKE
 
 
 def test_a_refused_lane_row_stays_watch_with_its_words(store):

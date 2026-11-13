@@ -41,6 +41,31 @@ def test_a_list_for_another_session_shows_only_the_levels_and_an_unread_list_say
     assert failed["parts"]["watch"] == {"state": "error", "reason": "the watch list could not be read (OSError)"}
 
 
+def test_t3494_an_index_with_no_stored_day_bar_says_levels_missing(tmp_path):
+    """T-3494: an index root with no stored previous-session bar was dropped silently (no lane row, no Desk row); now
+    watch_inputs names it and the Desk shows 'Levels missing'. Fixed day, SIMULATED bars."""
+    from datetime import date, datetime
+    import shared.session
+    from ideas.clock import IST
+    from ideas.ideas.option_lane import live
+    from ideas.ideas.series import Bar
+    from ideas.ideas.store import IdeaStore
+    from shared.contracts.kite_names import INDEX_DAILY_KEYS
+    store = IdeaStore(tmp_path / "orchestrator.sqlite3", "LIVE")
+    store.initialize()
+    day = date(2026, 11, 13)
+    prev = shared.session.previous_session(day)
+    store.upsert_daily_bars(INDEX_DAILY_KEYS["NIFTY"], [Bar(datetime.combine(prev, datetime.min.time(), IST),
+                                                            25000.0, 25120.5, 24890.0, 25050.0, 0)])
+    levels = live.previous_levels(store, day, ("NIFTY", "BANKNIFTY"))
+    assert levels == {"NIFTY": (25120.5, 24890.0)}
+    assert live.missing_levels(levels, ("NIFTY", "BANKNIFTY")) == ["BANKNIFTY"]
+    body = desk_view.build(monitor_result(), None, None, {"levels": levels, "levels_missing": ["BANKNIFTY"], "live": LIVE})
+    rows = {r["key"]: r for r in body["rows"]}
+    assert rows["level:BANKNIFTY"]["status"] == "Levels missing" and rows["level:BANKNIFTY"]["band"] == "watch"
+    assert rows["level:NIFTY"]["status"] == "Watch"
+
+
 def test_open_positions_leave_the_desk_even_the_one_at_its_stop():
     # owner 12 Nov 2026: the Desk shows ideas, not open trades; P1 is through its stop and its home is Trades
     body = desk_view.build(monitor_result(), None, None, WATCH)

@@ -689,7 +689,38 @@ def lane_verdict(item: dict, facts: dict, status: str, now: datetime | None = No
         return {"desk_action": WATCH, "watch_reason": "Entry window could not be read"}, "too_late"
     if (now or clk.now()) >= end:
         return {"desk_action": WATCH, "watch_reason": f"Entry window closed {_hhmm(end.isoformat())}"}, "too_late"
+    if (live := _lane_live(item)) is not None:   # T-3489: the four checks judged again on this pass's live quote
+        return {"desk_action": WATCH, "watch_reason": live[0]}, live[1]
     return {"desk_action": TAKE, "why_take": " · ".join(p for p in (words, label) if p)}, "take"
+
+
+def _lane_live(item: dict) -> tuple[str, str] | None:
+    """T-3489 (review 13 Nov: a lane row stayed TAKE on its firing-time quote for up to 30 min): (reason, why group) when
+    THIS Desk pass's live quote no longer passes the lane's own price checks, else None. TAKE needs a fresh OK quote
+    (card_annotation re-reads item["liquidity"] every pass; only liquidity.OK passes), the live premium strictly between
+    the stop and T1, and the gate's premium_chase PASS on that quote (its age rule refuses a stale or future quote).
+    Anything missing fails closed."""
+    q = item.get("liquidity") if isinstance(item.get("liquidity"), dict) else None
+    if not q or q.get("verdict") != "OK":
+        ok, why = liquidity_check(item)
+        return (why if not ok else "No live quote this pass"), ("no_price" if not q or q.get("verdict") == "NO_QUOTE"
+                                                                 else "liquidity")
+    lv, sign = levels_of(item), sign_of(item)
+    bid, ask, ltp = _num(q.get("bid")), _num(q.get("ask")), _num(q.get("ltp"))
+    price = ltp if ltp else (round((bid + ask) / 2, 2) if bid and ask else None)
+    if price is None or lv.get("stop") is None or lv.get("t1") is None:
+        return "Live price or the alert's stop / T1 missing: not checked", "no_price"
+    if sign * (price - lv["stop"]) <= 0:
+        return f"Premium {_price(price)} is through the stop {_price(lv['stop'])}", "stopped"
+    if sign * (price - lv["t1"]) >= 0:
+        return f"Premium {_price(price)} already reached T1 {_price(lv['t1'])}", "target_hit"
+    chase = _check(item, "premium_chase")
+    if not chase or chase.get("status") != "PASS":
+        if chase and chase.get("status") == "FAIL":
+            return chase_reason(item, lv) or "Premium already ran", "chased"
+        why = (chase or {}).get("reason") or "not judged on this pass"
+        return f"Chase check not passed: {why}", "no_price"
+    return None
 
 
 def _day_words(day: dict) -> dict:

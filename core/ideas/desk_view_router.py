@@ -226,10 +226,12 @@ async def watch_inputs(live_read, store, now: datetime, scanner=None) -> dict:
     """T-3287: the Watch band's inputs: the index levels of the session in hand (else the next one) as the options lane
     reads them, and the watchlist-live answer (``live_read``: the premarket router's shared read, one answer for every tab).
     Owner 12 Nov 2026: ``scanner`` = the Next up scanner's view (IdeasService.next_up.view, in memory), the Desk's line."""
-    from ideas.ideas.option_lane.live import previous_levels
+    from ideas.ideas.option_lane.live import missing_levels, previous_levels
     day, off = watch_day(now)
-    levels = await asyncio.to_thread(lambda: previous_levels(store, day, watch_roots()))
-    return {"levels": levels, "session": day.isoformat(), "off_session": off,
+    roots = watch_roots()
+    levels = await asyncio.to_thread(lambda: previous_levels(store, day, roots))
+    return {"levels": levels, "levels_missing": missing_levels(levels, roots),   # T-3494: said, never silently dropped
+            "session": day.isoformat(), "off_session": off,
             "live": await live_read() if live_read is not None else None,
             "scanner": scanner() if scanner is not None else None}
 

@@ -111,6 +111,12 @@ async def check_all(decisions: list, deps, day: date, at: datetime, regimes: dic
         return decisions
     reader = getattr(deps, "ban", None)
     ban = await asyncio.to_thread(reader, day) if reader is not None else None
+    if reader is not None and ban is None and _live(deps):
+        # T-3494 (review 13 Nov): a live lane whose ban reader has no store to read (ban_gate.status -> None) never
+        # alerts a stock unjudged: the status is unknown, so new_entry_block refuses it (fails closed; indices never)
+        _log.warning("option_lane_ban_store_missing day=%s", day.isoformat())
+        ban = {"date": day.isoformat(), "loaded": False, "symbols": frozenset(), "basis": "NONE", "basis_date": None,
+               "label": None, "information_only": False}
     try:
         from ideas.ideas.event_check import shared_inputs
         events_in = await asyncio.to_thread(shared_inputs)
@@ -121,6 +127,12 @@ async def check_all(decisions: list, deps, day: date, at: datetime, regimes: dic
     return [d if d.state != record.ALERTED else
             await asyncio.to_thread(judge, d, ban, at, events_in, params, (regimes or {}).get(d.trigger.trigger_id))
             for d in decisions]
+
+
+def _live(deps) -> bool:
+    """The lane runs on a LIVE store (the service, or its sandbox copy); a store that names no mode counts as live."""
+    mode = getattr(getattr(getattr(deps, "recorder", None), "store", None), "mode", None)
+    return mode in (None, "LIVE")
 
 
 def judge(d, ban: dict | None, at: datetime, events_in: dict | None, params: dict, regime: str | None):

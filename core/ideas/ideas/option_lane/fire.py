@@ -13,13 +13,16 @@ candle's close to ``min_minutes_left`` before the F&O close; a My strategy keeps
 """
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 
 import shared.session
 from shared.contracts import engine_bars
 from ideas.ideas.lifecycle import stable_id
-from ideas.ideas.option_lane.watch import Row
+from ideas.ideas.option_lane.watch import INDEX, WATCHLIST, Row
+
+_log = logging.getLogger(__name__)   # routed to the central Operations collector by shared.observability
 
 ONE_MINUTE = timedelta(minutes=1)
 SETTLE_GRACE = timedelta(minutes=1)   # technical: a closed candle missing its last minute is final after this
@@ -64,8 +67,11 @@ def window(day: date, cfg: dict, schedule: shared.session.Schedule | None = None
     return Window(opened, start, end, close) if start <= end else None
 
 
-def closed_candles(bars: list, minutes: int, opened: datetime, at: datetime) -> list:
-    """The final ``minutes`` candles of ``bars`` (1-minute, the session's) closed by ``at``, on the grid from ``opened``."""
+def closed_candles(bars: list, minutes: int, opened: datetime, at: datetime, incomplete: list | None = None) -> list:
+    """The final ``minutes`` candles of ``bars`` (1-minute, the session's) closed by ``at``, on the grid from ``opened``.
+    ``incomplete`` (T-3491, a list): a final candle with a missing minute goes there instead of the result (the
+    collector drops such buckets, market_data bars.py: a gap would leave an earlier minute's close as the candle close);
+    None keeps the old rule (a candle missing minutes still counts once final)."""
     step = timedelta(minutes=minutes)
     rows = sorted((b for b in bars if b.ts >= opened and b.ts + ONE_MINUTE <= at), key=lambda b: b.ts)
     newest = rows[-1].ts if rows else None
@@ -73,14 +79,40 @@ def closed_candles(bars: list, minutes: int, opened: datetime, at: datetime) -> 
     for bucket in engine_bars.resample(rows, minutes, opened, open_of=lambda b: b.ts, through=at):
         end = bucket.at + step
         if bucket.rows[-1].ts == end - ONE_MINUTE or (newest is not None and newest >= end) or at >= end + SETTLE_GRACE:
-            out.append(bucket)
+            if incomplete is not None and len({b.ts for b in bucket.rows}) < minutes:
+                incomplete.append(bucket)
+            else:
+                out.append(bucket)
     return out
 
 
+# T-3491: the liquid underlyings (the evening list and the index roots) trade every minute, so a candle with a missing
+# minute is a data gap, never a candle: refused and recorded ('candle incomplete'). A scanner row keeps the old rule.
+WHOLE_CANDLE_SOURCES = frozenset({WATCHLIST, INDEX})
+_INCOMPLETE_SEEN: set = set()   # (root, side, candle open): each refused candle recorded once, not on every close
+
+
+def _record_incomplete(row: Row, candle, minutes: int) -> None:
+    key = (row.root, row.side, candle.at)
+    if key in _INCOMPLETE_SEEN:
+        return
+    if len(_INCOMPLETE_SEEN) > 10_000:   # one session holds a few hundred at most; never grows without bound
+        _INCOMPLETE_SEEN.clear()
+    _INCOMPLETE_SEEN.add(key)
+    _log.warning("option_lane_candle_incomplete root=%s side=%s candle=%s minutes_held=%d of %d", row.root, row.side,
+                 candle.at.isoformat(), len({b.ts for b in candle.rows}), minutes)
+
+
 def row_trigger(row: Row, bars: list, at: datetime, win: Window, minutes: int, session: date) -> Trigger | None:
-    """The first closed candle of the session beyond ``row.level``, when it closed inside the window; else None."""
+    """The first closed candle of the session beyond ``row.level``, when it closed inside the window; else None.
+    T-3491: for a list or index row a candle with a missing minute is never a trigger (candle incomplete, recorded)."""
     sign = SIGN[row.side]
-    for candle in closed_candles(bars, minutes, win.opened, at):
+    incomplete: list | None = [] if row.source in WHOLE_CANDLE_SOURCES else None
+    candles = closed_candles(bars, minutes, win.opened, at, incomplete)
+    for candle in incomplete or []:
+        if sign * (candle.close - row.level) > 0:
+            _record_incomplete(row, candle, minutes)
+    for candle in candles:
         if sign * (candle.close - row.level) <= 0:
             continue
         close_at = candle.at + timedelta(minutes=minutes)
@@ -120,6 +152,10 @@ def strategy_triggers(signals: list[dict], grades: dict[str, str], windows: dict
             close_at = datetime.fromisoformat(str(bar["ts_open"])) + timedelta(minutes=minutes)
             family = str(signal["family"])
         except (KeyError, TypeError, ValueError):
+            continue
+        if close_at.tzinfo is None:   # T-3494: a naive time never compares with the window (it aborted the whole close)
+            _log.warning("option_lane_signal_naive_time family=%s symbol=%s ts_open=%s", family, signal.get("symbol"),
+                         bar.get("ts_open"))
             continue
         span = windows.get(family)
         if span is None or not span[0] < close_at <= span[1]:

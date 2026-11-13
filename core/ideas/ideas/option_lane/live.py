@@ -44,6 +44,12 @@ def previous_levels(store, day: date, roots, schedule=None) -> dict[str, tuple[f
     return out
 
 
+def missing_levels(levels: dict, roots) -> list[str]:
+    """T-3494 (review 13 Nov): the index roots with no previous-session high / low (no stored day bar): the lane has no
+    row for them, so the Desk and the ops board say 'levels missing' instead of dropping them silently."""
+    return [str(root) for root in roots if root not in levels]
+
+
 class LiveLane:
     def __init__(self, service) -> None:
         self.service = service
@@ -150,6 +156,9 @@ class LiveLane:
             return self._prev[1]
         out = previous_levels(self.service.store, day, roots, self._schedule())
         self._prev = ((day, roots), out)
+        if (gone := missing_levels(out, roots)):   # T-3494: the ops board's lane state names them
+            _log.warning("option_lane_levels_missing session=%s roots=%s", day.isoformat(), ",".join(gone))
+        self.service.state["option_lane_levels_missing"] = {"session": day.isoformat(), "roots": gone}
         return out
 
     async def signals(self, at: datetime, tokens: dict, contracts: dict) -> list[dict]:

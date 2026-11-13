@@ -44,9 +44,12 @@ def chain():
     if STATE.get("down"):
         return None
     legs = STATE["legs"]
-    return {"symbol": "X", "source": "KITE_LIVE", "timestamp": NOW["t"].astimezone(timezone.utc).isoformat(),
-            "strikes": [{"strikePrice": 25000.0, "CE": legs.get("NIFTY", leg("NIFTY26O1325000CE")), "PE": {}},
-                        {"strikePrice": 800.0, "CE": legs.get("SBIN", leg("SBIN26OCT800CE", 9.95, 10.0, 10.0)), "PE": {}}]}
+    at = NOW["t"].astimezone(timezone.utc).isoformat()   # T-3490: each leg's own quote stamp is the one aged
+    return {"symbol": "X", "source": "KITE_LIVE", "timestamp": at,
+            "strikes": [{"strikePrice": 25000.0, "CE": {"timestamp": at, **legs.get("NIFTY", leg("NIFTY26O1325000CE"))},
+                         "PE": {}},
+                        {"strikePrice": 800.0, "CE": {"timestamp": at, **legs.get("SBIN", leg("SBIN26OCT800CE", 9.95, 10.0,
+                                                                                                 10.0))}, "PE": {}}]}
 
 
 @pytest.fixture
@@ -193,6 +196,8 @@ def test_a_quote_stamped_in_the_future_is_not_fresh(app, monkeypatch):
     async def quote(symbol, contract, limits, client_factory=None):
         c = chain()
         c["timestamp"] = future.astimezone(timezone.utc).isoformat()
+        for row in c["strikes"]:
+            row["CE"]["timestamp"] = c["timestamp"]
         return liquidity.build_quote(c, contract, limits, now=NOW["t"].astimezone(timezone.utc))
     monkeypatch.setattr(liquidity, "option_quote", quote)
     seed(store, "fut")
