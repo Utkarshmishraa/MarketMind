@@ -6,7 +6,7 @@ import { OWNER_READ_HEADER } from '../lib/owner-private.mjs';
 import { createWriteProxyService } from '../lib/server/service-write/write-proxy-service.server.js';
 
 const request = (pathname, {method = 'GET', host = 'localhost:3000', origin, site = 'same-origin'} = {}) => {
-  const headers = new Headers({host, 'sec-fetch-site': site});
+  const headers = new Headers({host, 'sec-fetch-site': site, 'x-marketmind-peer': 'local'});   // T-3512: the web server's stamp for a connection from this PC
   if (origin) headers.set('origin', origin);
   return new NextRequest(new URL(pathname, `http://${host}`), {method, headers});
 };
@@ -76,7 +76,7 @@ describe('app access through localhost and private Tailscale Serve', () => {
     const forwarded = async (headers) => {
       const upstream = vi.fn().mockResolvedValue(new Response('{}', {status: 202}));
       const service = createWriteProxyService({backendUrl: () => 'http://decisions:8001', request: upstream, tokenHeaders: () => ({})});
-      await service.forward('ideas', 'api/ideas/inbox/1/approve', '', 'POST', new Headers(headers), new ArrayBuffer(0));
+      await service.forward('ideas', 'api/ideas/inbox/1/approve', '', 'POST', new Headers({'x-marketmind-peer': 'local', ...headers}), new ArrayBuffer(0));
       return upstream.mock.calls[0][1].headers.get(LOOPBACK_WRITE_HEADER);
     };
     expect(await forwarded({host: '127.0.0.1:4000'})).toBe('1');
@@ -105,7 +105,7 @@ describe('app access through localhost and private Tailscale Serve', () => {
     const forwarded = async (headers) => {
       const upstream = vi.fn().mockResolvedValue(new Response('{}', {status: 200}));
       const service = createWriteProxyService({backendUrl: () => 'http://ideas:8001', request: upstream, tokenHeaders: () => ({})});
-      await service.forward('ideas', 'api/ideas/ask', '', 'POST', new Headers(headers), new ArrayBuffer(0));
+      await service.forward('ideas', 'api/ideas/ask', '', 'POST', new Headers({'x-marketmind-peer': 'local', ...headers}), new ArrayBuffer(0));
       return upstream.mock.calls[0][1].headers.get(OWNER_READ_HEADER);
     };
     expect(await forwarded({host: '127.0.0.1:4000'})).toBe('1');

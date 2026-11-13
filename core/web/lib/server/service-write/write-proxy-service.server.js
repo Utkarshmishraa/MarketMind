@@ -2,6 +2,7 @@ import { PROXIES, serverBackend, servicePath } from '@/lib/front-door.cjs';
 import { SERVICE_TOKEN_HEADER, serviceTokenHeaders } from '@/lib/server/service-token.server.js';
 import { accessRole, trustedWriter, LOOPBACK_WRITE_HEADER } from '@/lib/host-guard.mjs';
 import { OWNER_READ_HEADER, seesOwnerTrades } from '@/lib/owner-private.mjs';
+import { PEER_HEADER } from '@/lib/peer-trust.mjs';
 
 // T-1190: the browser's writes to decisions, trades and server, forwarded by the Next.js server with the service
 // token attached server-side. middleware.js routes every proxied write here; reads keep the plain next.config.js
@@ -9,7 +10,7 @@ import { OWNER_READ_HEADER, seesOwnerTrades } from '@/lib/owner-private.mjs';
 // T-1575: the services behind the three proxy prefixes of the one route table (lib/front-door-routes.json)
 export const WRITE_BACKENDS = Object.freeze(Object.fromEntries(PROXIES.map(({service}) => [service, service])));
 const DROP_REQUEST = new Set(['host', 'connection', 'content-length', 'transfer-encoding', 'keep-alive', 'upgrade',
-  'expect', SERVICE_TOKEN_HEADER.toLowerCase(), LOOPBACK_WRITE_HEADER, OWNER_READ_HEADER]);
+  'expect', SERVICE_TOKEN_HEADER.toLowerCase(), LOOPBACK_WRITE_HEADER, OWNER_READ_HEADER, PEER_HEADER]);   // T-3512: the stamp is this server's
 const DROP_RESPONSE = new Set(['content-encoding', 'content-length', 'transfer-encoding', 'connection', 'keep-alive']);
 
 export function createWriteProxyService({

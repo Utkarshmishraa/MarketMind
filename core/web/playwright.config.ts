@@ -2,7 +2,7 @@ import {defineConfig, devices} from '@playwright/test';
 import {BASE_URL} from './tests/e2e/support/env';
 
 // T-618: one base URL for every spec. The release gate and `scripts/precheck.sh client` serve the production build
-// (`next start` on a free port, dead backend ports) and set PLAYWRIGHT_BASE_URL (tests/e2e/support/env.ts refuses to run
+// (`node server.mjs` on a free port, dead backend ports) and set PLAYWRIGHT_BASE_URL (tests/e2e/support/env.ts refuses to run
 // without it; T-1575 retired the third "dev server on :3000"). Run the gate's exact step with `bash scripts/client-e2e.sh`.
 
 // T-2307 (owner 29 Oct 2026): the browser set. Playwright keeps only what needs a real browser (layout, layout shift,

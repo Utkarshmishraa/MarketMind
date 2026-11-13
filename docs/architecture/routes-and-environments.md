@@ -31,6 +31,38 @@ service token, which the web server adds and the browser never sees (T-1190); (3
 CORS and no service address ever appears in a page. The web server also checks the Host and Origin of every request
 (`lib/host-guard.mjs`, `lib/cross-site.js`) before anything is forwarded.
 
+## Who is the owner: the trust boundary (T-3512, 13 Nov 2026)
+
+The owner (writes, the owner's trades and P&L) is decided from the **connection**, never from a header alone. Before
+T-3512 a loopback `Host` with no Tailscale login made any request the owner; web listens on `0.0.0.0:3000` and is also on
+the `backend` network, so any backend container could send `Host: localhost` to `web:3000` and write as the owner
+through the write proxy (service token attached).
+
+- **The stamp.** The web runs `core/web/server.mjs` (the production build as `next start` serves it, plus one step):
+  before Next or `middleware.js` sees a request it removes any client copy of `x-marketmind-peer` and sets it from the
+  socket's LOCAL address (`lib/peer-trust.mjs`): `local` when the connection arrived on a loopback address or on an
+  address of the interface holding the container's default route, else `other`. In the container that interface is
+  `host-ingress`, the only network with the published port (`127.0.0.1:4000 -> 3000`): Docker's port forward connects
+  there. `backend` is `internal: true` (no default route), so a backend container's connection arrives on web's backend
+  address and is `other`. No readable route table (not Linux): only loopback is `local` (fails closed).
+- **The roles** (`lib/host-guard.mjs` `accessRole`): without `local` everyone is a **viewer** (view only, no private
+  reads), whatever its `Host` or `Tailscale-User-Login` says. With `local`: loopback `Host` and no login = **owner** (this
+  PC); a `*.ts.net` `Host` with a login in `MIA_OWNER_TAILSCALE_LOGINS` = **owner**, another login = **tester**, no login =
+  **viewer** (Tailscale Serve on the PC proxies to `127.0.0.1:4000`, so the tailnet arrives through the published port and
+  Serve sets the login header itself).
+- **Every server runs `server.mjs`:** the image's CMD, `scripts/client-e2e.sh` and
+  `scripts/collaboration-targeted-playwright.sh`. A plain `next start` sets no stamp: nobody is the owner there.
+  Guard and tests: `core/web/tests/t3512-peer-owner.test.js`.
+- **What it does not cover.** A process that can reach the PC's own `127.0.0.1:4000` (the PC itself, Tailscale Serve)
+  arrives through the published port and is trusted like the PC; the ai container reaches the Windows host
+  (`host.docker.internal`, for Ollama); if that path also reaches the published port, ai would arrive like the PC
+  (open question, not yet measured: check it live and keep ai to the Ollama port only). A
+  container on `host-ingress` would also be `local`: in production only web is on it
+  (`tests/ops/test_docker_compose_contract.py`); the dev stack's debug add-on (`compose.dev-debug.yaml`, `mm dev up
+  -Debug`) puts the Python services there, so in that local debug copy they can act as the owner (no Kite, own data).
+  Live check: `GET /api/shell/machine` says `"access":"owner"` from the PC's browser and `"viewer"` when asked from inside
+  another container with `Host: localhost`.
+
 ## Environments: exactly two
 
 | Environment | Address | Start / stop | Data | Kite login | Status |

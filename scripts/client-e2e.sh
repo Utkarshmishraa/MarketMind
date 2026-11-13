@@ -5,7 +5,7 @@
 #   bash scripts/client-e2e.sh <client-dir> [extra playwright args, e.g. --grep "T-1515"]
 #
 # <client-dir> must already hold a `next build` (.next/BUILD_ID) and a Linux node_modules (the release gate and
-# scripts/precheck.sh link the deployed one). The build is served with `next start` on a free loopback port with dead
+# scripts/precheck.sh link the deployed one). The build is served with `node server.mjs` (T-3512: `next start` plus the owner stamp) on a free loopback port with dead
 # backend ports (AI_PORT/ORCHESTRATOR_PORT/TRACKER_PORT=9), PLAYWRIGHT_BASE_URL points every spec at it, and the server
 # is stopped on exit. Every spec mocks its backends; tests/e2e/support/test.ts answers anything unmocked with a 503.
 # Prints the gate's line:  [PASS|FAIL|SKIP] client e2e — ...
@@ -49,7 +49,7 @@ start_orchestrator_stub "$C" "$LOGDIR" || { echo "[FAIL] client e2e — no Orche
 # the reformatted dev PC (no MIA_ROLE) rendered "Machine role not set".
 # T-1810: the build stamp is the server's run-time environment (a fixture here, as the container's in Docker)
 (cd "$C" && exec setsid env NEXT_TELEMETRY_DISABLED=1 AI_PORT=9 ORCHESTRATOR_PORT=9 TRACKER_PORT=9 MARKETMIND_ROLE=live \
-  MARKETMIND_BUILD_SHA="${MARKETMIND_BUILD_SHA:-e2e0b1d5}" ./node_modules/.bin/next start -p "$PORT" -H 127.0.0.1) >"$SERVER_LOG" 2>&1 &
+  MARKETMIND_BUILD_SHA="${MARKETMIND_BUILD_SHA:-e2e0b1d5}" node server.mjs -p "$PORT" -H 127.0.0.1) >"$SERVER_LOG" 2>&1 &
 SERVER_PID=$!
 stop_server() {
   kill -TERM -- "-$SERVER_PID" 2>/dev/null || kill -TERM "$SERVER_PID" 2>/dev/null
@@ -65,7 +65,7 @@ for _ in $(seq 1 120); do
   sleep 0.5
 done
 if [ "$ready" != 1 ]; then
-  echo "[FAIL] client e2e — next start did not serve $PLAYWRIGHT_BASE_URL"; tail -15 "$SERVER_LOG"; exit 1
+  echo "[FAIL] client e2e — the web server did not serve $PLAYWRIGHT_BASE_URL"; tail -15 "$SERVER_LOG"; exit 1
 fi
 NOTESTS=(); [ "${#EXTRA[@]}" -gt 0 ] && NOTESTS=(--pass-with-no-tests)
 rc=0
