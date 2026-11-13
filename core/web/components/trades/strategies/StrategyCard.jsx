@@ -7,7 +7,7 @@
 // your legs. There is no order control here: nothing on this card places, modifies or cancels an order.
 import styles from './Strategies.module.css';
 import PayoffChart from './PayoffChart';
-import {breakevenWords, chargesWords, greekRows, inputLabels, legFacts, marginWords, netWords, pct, pnlWords, points, rupees, stressTable,
+moneyOrWord, stressTable,
   whyUnknown} from './strategy-words';
 
 const STRUCTURE = {LONG_CALL: 'long call', SHORT_CALL: 'short call', LONG_PUT: 'long put', SHORT_PUT: 'short put',
@@ -37,10 +37,10 @@ function Stress({stress, math}) {
   return <details data-testid="strategy-stress"><summary className={styles.dim}>Stress: change of the modelled value for moves of the underlying</summary>
     <div className={styles.scroll}><table className={styles.table}>
       <thead><tr><th scope="col">Underlying</th>{table.shifts.map(s => <th key={s} scope="col" className={styles.num}>{points(s)}</th>)}</tr></thead>
-      <tbody>{table.rows.map(r => <tr key={r.move}><td>{r.move === 0 ? 'as now' : pct(r.move)}</td>
-        {r.cells.map((c, i) => <td key={i} className={styles.num}>{rupees(c, {sign: true})}</td>)}</tr>)}</tbody></table></div>
-    {stress.decay ? <p className={styles.dim}>One session of time decay at today&apos;s price: {rupees(stress.decay.change, {sign: true})}.</p> : null}
-    {(stress.gaps || []).length ? <p className={styles.dim}>Overnight gap: {stress.gaps.map(g => `${pct(g.gap_pct)} ${rupees(g.change, {sign: true})}`).join(' · ')}.</p> : null}
+      <tbody>{table.rows.map(r => <tr key={r.move}><td>{r.move === 0 ? 'as now' : movePct(r.move)}</td>
+        {r.cells.map((c, i) => <td key={i} className={styles.num}>{moneyOrWord(c, {sign: true})}</td>)}</tr>)}</tbody></table></div>
+    {stress.decay ? <p className={styles.dim}>One session of time decay at today&apos;s price: {moneyOrWord(stress.decay.change, {sign: true})}.</p> : null}
+    {(stress.gaps || []).length ? <p className={styles.dim}>Overnight gap: {stress.gaps.map(g => `${movePct(g.gap_pct)} ${moneyOrWord(g.change, {sign: true})}`).join(' · ')}.</p> : null}
     <p className={styles.dim}>Modelled (Black-Scholes at each leg&apos;s implied volatility); a model, not a forecast.</p>
   </details>;
 }
@@ -64,8 +64,8 @@ export function StrategyBody({strategy, kind = 'confirmed', onConfirm = null, on
     {math.state === 'unavailable' ? <p className={styles.dim} data-testid="strategy-unknown">Figures unknown: {math.reason}.</p> : null}
     <dl className={styles.facts}>
       <Fact label="Net premium" value={netWords(payoff)} testid="strategy-net" />
-      <Fact label="Max profit" value={rupees(payoff.max_profit)} testid="strategy-max-profit" note={exact ? 'at expiry' : whyUnknown(payoff, math)} />
-      <Fact label="Max loss" value={rupees(payoff.max_loss)} testid="strategy-max-loss"
+      <Fact label="Max profit" value={moneyOrWord(payoff.max_profit)} testid="strategy-max-profit" note={exact ? 'at expiry' : whyUnknown(payoff, math)} />
+      <Fact label="Max loss" value={moneyOrWord(payoff.max_loss)} testid="strategy-max-loss"
         note={payoff.max_loss === 'UNLIMITED' ? 'the loss keeps growing as the price rises' : exact ? 'at expiry' : whyUnknown(payoff, math)} />
       <Fact label="Breakeven" value={breakevenWords(payoff)} testid="strategy-breakevens" note={exact ? 'at expiry' : null} />
       <Fact label="Combined P&L" value={pnl.value} note={pnl.note} testid="strategy-pnl" />

@@ -2,7 +2,7 @@
 // test read them). Every figure comes from the trades service's workbench read (GET /api/trades/personal/strategy-workbench);
 // nothing is computed here but its wording. Unknown is said as unknown with its reason, never 0; an unlimited loss or
 // profit is said in words. These are descriptions of a structure, never an instruction to trade.
-import {NO_VALUE, exactMoney} from '@/lib/ui-core/money.js';
+import {NO_VALUE, exactMoney, signedNumber} from '@/lib/ui-core/money.js';
 
 export const UNLIMITED = 'UNLIMITED';
 export const UNKNOWN = 'Unknown';
@@ -10,7 +10,7 @@ export const UNKNOWN = 'Unknown';
 const isNum = v => typeof v === 'number' && Number.isFinite(v);
 
 /** Rupees, "Unlimited" for UNLIMITED, "Unknown" for anything not a number. */
-export function rupees(value, opts = {}) {
+export function moneyOrWord(value, opts = {}) {
   if (value === UNLIMITED) return 'Unlimited';
   return isNum(value) ? exactMoney(value, opts) : UNKNOWN;
 }
@@ -127,5 +127,5 @@ export function stressTable(stress) {
   return {shifts, rows: moves.map(m => ({move: m, cells: shifts.map(s => at(m, s))}))};
 }
 
-export const pct = v => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v)}%`;
+export const movePct = v => signedNumber(v, 0, '%');   // the shared signed formatter (lib/ui-core/money.js)
 export const points = v => (v === 0 ? 'IV as now' : `IV ${v > 0 ? '+' : '−'}${Math.abs(v)} pts`);

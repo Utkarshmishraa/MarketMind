@@ -6,10 +6,9 @@
 // legend: the title names it. Never a target or an instruction.
 import {useId, useState} from 'react';
 import styles from './Strategies.module.css';
-import {exactMoney} from '@/lib/ui-core/money.js';
+import {exactMoney, fixed} from '@/lib/ui-core/money.js';
 
 const W = 640, H = 200, P = 10;
-const fmt = v => Number(v).toLocaleString('en-IN', {maximumFractionDigits: 2});
 
 export default function PayoffChart({curve, breakevens = [], spot = null}) {
   const pts = Array.isArray(curve) ? curve.filter(p => Number.isFinite(p?.spot) && Number.isFinite(p?.pnl)) : [];
@@ -36,7 +35,7 @@ export default function PayoffChart({curve, breakevens = [], spot = null}) {
   return <figure className={styles.chart} data-testid="payoff-chart">
     <svg viewBox={`0 0 ${W} ${H}`} role="img" preserveAspectRatio="none" className={styles.chartSvg} onMouseMove={onMove}
       onMouseLeave={() => setHover(null)}
-      aria-label={`Profit or loss at expiry from ${fmt(x0)} to ${fmt(x1)}: highest ${exactMoney(best.pnl, {sign: true})} at ${fmt(best.spot)}, lowest ${exactMoney(worst.pnl, {sign: true})} at ${fmt(worst.spot)}`}>
+      aria-label={`Profit or loss at expiry from ${fixed(x0)} to ${fixed(x1)}: highest ${exactMoney(best.pnl, {sign: true})} at ${fixed(best.spot)}, lowest ${exactMoney(worst.pnl, {sign: true})} at ${fixed(worst.spot)}`}>
       <defs>
         <clipPath id={`${uid}a`}><rect x="0" y="0" width={W} height={y(0)} /></clipPath>
         <clipPath id={`${uid}b`}><rect x="0" y={y(0)} width={W} height={H - y(0)} /></clipPath>
@@ -51,16 +50,16 @@ export default function PayoffChart({curve, breakevens = [], spot = null}) {
         <circle cx={x(hover.spot)} cy={y(hover.pnl)} r="4" className={styles.dot} /></g> : null}
     </svg>
     <figcaption className={styles.dim}>
-      {hover ? <span data-testid="payoff-hover-words">At {fmt(hover.spot)} at expiry: {exactMoney(hover.pnl, {sign: true})}. </span> : null}
-      Profit or loss at expiry by the underlying&apos;s price ({fmt(x0)} to {fmt(x1)}); shaded above the dashed line = profit, below = loss.
+      {hover ? <span data-testid="payoff-hover-words">At {fixed(hover.spot)} at expiry: {exactMoney(hover.pnl, {sign: true})}. </span> : null}
+      Profit or loss at expiry by the underlying&apos;s price ({fixed(x0)} to {fixed(x1)}); shaded above the dashed line = profit, below = loss.
       {breakevens.filter(inRange).length ? ` Thin lines: breakeven ${breakevens.filter(inRange).map(fmt).join(', ')}.` : ''}
-      {inRange(spot) ? ` Dotted line: the price now ${fmt(spot)}.` : ''}
+      {inRange(spot) ? ` Dotted line: the price now ${fixed(spot)}.` : ''}
     </figcaption>
     <details><summary className={styles.dim}>Table</summary>
       <div className={styles.scroll}><table className={styles.table}><thead><tr><th scope="col">Underlying at expiry</th>
         <th scope="col" className={styles.num}>Profit or loss</th></tr></thead>
         <tbody>{pts.filter((_, i) => i % 10 === 0 || i === pts.length - 1 || breakevens.includes(pts[i].spot)).map(p =>
-          <tr key={p.spot}><td>{fmt(p.spot)}</td><td className={styles.num}>{exactMoney(p.pnl, {sign: true})}</td></tr>)}</tbody></table></div>
+          <tr key={p.spot}><td>{fixed(p.spot)}</td><td className={styles.num}>{exactMoney(p.pnl, {sign: true})}</td></tr>)}</tbody></table></div>
     </details>
   </figure>;
 }
