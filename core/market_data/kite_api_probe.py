@@ -15,13 +15,14 @@ from __future__ import annotations
 import time
 from datetime import date, datetime, timedelta
 
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException
 
 from market_data import basket_margin, kite_charges, kite_switches
 from market_data.kite import IST, KiteError
 from market_data.order_margin import order_of
 from shared.contracts.gateway_reads import ACCOUNT_PATHS
 from shared.contracts.kite_api_catalogue import testable_ids
+from shared.observability.service_token import require_service_token
 
 ROUTE = "/api/kite/test/{row_id}"
 TEST_UNDERLYING = "NIFTY"
@@ -114,7 +115,7 @@ async def run(data, row_id: str, clock=time.perf_counter) -> dict:
 
 
 def install(app: FastAPI, data) -> None:
-    @app.get(ROUTE)
+    @app.get(ROUTE, dependencies=[Depends(require_service_token())])   # T-3511: the stack's services only
     async def kite_api_probe(row_id: str):
         """One read-only test call of a switchable Kite reader (status, time taken, a short summary). No order."""
         try:
