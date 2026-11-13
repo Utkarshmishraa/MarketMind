@@ -105,7 +105,8 @@ def test_a_list_rows_level_is_its_breakout_and_the_edge_reads_the_grade():
     bars, at = _trend(-2.0), OPENED + timedelta(minutes=60)
     parts = qualify.components(_trigger("CE", bars, at, level=1500.0, grade="Small edge"), bars,
                                _cfg(components=list(qualify.COMPONENTS)))
-    assert parts["breakout"] == {"agree": True, "value": 1500.0, "why": "beyond the watch level"}
+    # T-3513: true by construction, so marked as no independent confirmation (judge does not count it)
+    assert parts["breakout"] == {"agree": True, "value": 1500.0, "why": "beyond the watch level", "independent": False}
     assert parts["edge"]["agree"] is True and parts["market"]["agree"] is None   # no NIFTY bars: no data, not agreeing
 
 
