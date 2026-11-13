@@ -5025,6 +5025,24 @@ settings:
   decided_by: ARCHITECT
   how_to_change: Edit deploy/ops.conf; the next watchdog run reads it.
   note: 'T-3537 (review 14 Nov 2026): a disk choice, not a market fact; not yet compared with the measured size of the live copy (storage.json day_logs bytes).'
+- id: ops.external_drill_every_days
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: EXTERNAL_DRILL_EVERY_DAYS
+  default: '7'
+  label: Restore drill from the external drive
+  meaning: 'T-3541: how often the nightly snapshot (deploy/docker/Nightly-Snapshot.ps1) restores the newest completed backup copy on the external drive into a scratch folder there and verifies it (every file, every database''s integrity and row counts), with its own receipt restore-drill.json on that drive; a failed drill is tried again the next night. Off-market only (shared.session), never touches live data.'
+  unit: days
+  range: 1-60
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  enforcement_evidence: core/data_backup/snapshot.py external_drill; core/data_backup/tests/test_t3541_external_drill.py
+  decided_by: ARCHITECT
+  how_to_change: Edit deploy/ops.conf; the next nightly snapshot reads it.
+  note: 'T-3541 (review 14 Nov 2026): a backup-assurance cadence, not a market fact.'
 - id: ops.memory_series_warn_pct
   group: ops
   source:

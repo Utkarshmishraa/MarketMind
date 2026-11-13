@@ -232,6 +232,13 @@ tree that verifies and restores file by file (the restore drill decompresses and
 the 5 Nov copy: the full tree 12.8 GB is 5.4 GB compressed, and a day changes about 5.4 GB raw = about 1.3 GB written.
 The nightly snapshot is copied to the external drive right after it verified, and older snapshots on D: are deleted
 only once that copy exists (`Snapshot-Retention.ps1`).
+T-3541: the nightly snapshot then runs the restore drill of the newest copy ON the external drive itself
+(`python -m data_backup.snapshot external-drill --target E:\MarketMind-Backups`, from `core`): it restores that copy into
+a new `restore-drill-<time>` folder on the drive, re-checks every file, database integrity and row counts and that every
+manifest is finished, and writes its own receipt `restore-drill.json` (history `restore-drill.jsonl`) next to the copies;
+the copy and the live data are never changed. Off-market only (shared.session), at most every
+`deploy/ops.conf` `EXTERNAL_DRILL_EVERY_DAYS` (7) days after a passed drill; a failed one is tried again the next night and
+its scratch folder is kept for inspection (one `external_drill` line in `local-data/snapshots/nightly.jsonl`).
 The live checkout is `D:\MarketMind`, so the host data root is `D:\MarketMind\local-data` (git-ignored). Disk: the volumes grow inside the Docker Desktop disk (C: unless
 its data root was moved): check with `docker system df -v`. Commands, rollback and restore: `docs/COMMANDS.md`, Data volumes.
 The WSL paths (`/opt/mia/...`, `/var/lib/mia/...`) and the WSL permission tooling (`marketmind perms`, runtime-perms and

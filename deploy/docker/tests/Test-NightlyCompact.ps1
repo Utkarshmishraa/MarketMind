@@ -39,11 +39,15 @@ Set-Content -LiteralPath '$copyMarker' -Value (`$args -join ' ')
 Write-Output 'Copied and verified (stub)'
 exit 0
 "@
+    # T-3541: the external restore drill's program (python stub): records its arguments, answers a receipt line
+    $drillMarker = Join-Path $Dir 'drill-args'
+    Set-Content -LiteralPath (Join-Path $Dir 'drill.cmd') -Encoding ascii -Value "@echo off`r`necho %* > `"$drillMarker`"`r`necho {`"ok`": true, `"copy`": `"stub`"}`r`nexit /b 0"
     return $snap
 }
 function Invoke-Nightly([string]$Dir, [string]$Snap) {
     $null = & powershell -NoProfile -ExecutionPolicy Bypass -File $nightly -Now $weekend -SnapshotRoot $Snap -CalendarFile $calendar `
-        -RunDockerScript (Join-Path $Dir 'rd.ps1') -CompactScript (Join-Path $Dir 'compact.ps1') -CopyScript (Join-Path $Dir 'copy.ps1') 2>&1
+        -RunDockerScript (Join-Path $Dir 'rd.ps1') -CompactScript (Join-Path $Dir 'compact.ps1') -CopyScript (Join-Path $Dir 'copy.ps1') `
+        -DrillCommand (Join-Path $Dir 'drill.cmd') 2>&1
     @(Get-Content -LiteralPath (Join-Path $Snap 'nightly.jsonl') | ForEach-Object { $_ | ConvertFrom-Json })
 }
 
@@ -59,6 +63,12 @@ try {
     $copyArgs = if (Test-Path -LiteralPath (Join-Path $d 'copy-args')) { Get-Content -LiteralPath (Join-Path $d 'copy-args') -Raw } else { '' }
     Check ($copyArgs -match '-Kind snapshot' -and $copyArgs -match '-Target') "external copy args: $copyArgs"
     Check ($x.Count -eq 1 -and $x[0].exit -eq 0) "external_copy line: $($x | ConvertTo-Json -Compress)"
+    # T-3541: then the restore drill of the copy on the external drive, every EXTERNAL_DRILL_EVERY_DAYS (ops.conf), logged
+    $dr = @($lines | Where-Object { $_.event -eq 'external_drill' })
+    $drillArgs = if (Test-Path -LiteralPath (Join-Path $d 'drill-args')) { Get-Content -LiteralPath (Join-Path $d 'drill-args') -Raw } else { '' }
+    $every = ((Get-Content -LiteralPath (Join-Path $root 'deploy\ops.conf')) -match '^EXTERNAL_DRILL_EVERY_DAYS=') -replace '^EXTERNAL_DRILL_EVERY_DAYS=', ''
+    Check ($drillArgs -match '-m data_backup.snapshot external-drill --target \S+ --every-days (\d+)' -and $Matches[1] -eq "$every") "external drill args: $drillArgs (every $every)"
+    Check ($dr.Count -eq 1 -and $dr[0].exit -eq 0 -and $dr[0].detail -match '"ok": true') "external_drill line: $($dr | ConvertTo-Json -Compress)"
 
     # 2. no DRILL_OK (snapshot not verified) -> no compaction: never rewrite the file without a fresh verified copy
     $d = Join-Path $base 'undrilled'; $s = New-Stubs $d $false
