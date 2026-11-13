@@ -26,7 +26,7 @@
 - 13 Nov 08:06 IST · `3078f7cf` · deployed, check passed · T-2756, T-3065, T-3101, T-3143, T-3174, T-3192, T-3280, T-3300, T-3304, T-3322, T-3330, T-3333, T-3336, T-3337, T-3362, T-3363, T-3384, T-3390, T-3391, T-3393, T-3395, T-3396, T-3397, T-3398, T-3402, T-3407, T-3408, T-3414, T-3418, T-3419, T-3427, T-3430, T-3432, T-3433
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (89):
+**Open P0/P1 tickets** (90):
 
 - T-3094 P0 (in progress): Deep review of the idea-to-notification system: every limit with source and evidence, past patches, root caus…
 - T-3114 P0 (in review): Notification review fixes before a session: a late idea silent after its window's notice, 'Ready' shown on an…
@@ -53,7 +53,7 @@
 - T-3129 P1 (in review): Test a setup results: a chart per idea to verify the cross: candles, EMA or DEMA lines, cross marker, Supertr…
 - T-3202 P1 (in progress): Machine health guard: one heavy job at a time, memory and heat watched, jobs wait when the PC is short
 - T-3204 P1 (in review): Hold sector membership and per-stock futures OI, for the pullback read and alerts
-- … and 64 more (Development page)
+- … and 65 more (Development page)
 
 **Waits on the owner** (1; the Development page's Needs you rule):
 
