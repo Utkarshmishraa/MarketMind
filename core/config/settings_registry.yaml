@@ -10088,6 +10088,8 @@ code_constants:
   - {file: core/collector/instruments.py, name: KITE_INSTRUMENTS_PER_CONNECTION, class: MARKET_FACT, value: 3000, status: VALIDATED,
      meaning: "Kite WebSocket instruments per connection (T-3531 capture plan bound)",
      evidence: [{"url": "https://kite.trade/docs/connect/v3/websocket/", "title": "Kite Connect v3 WebSocket streaming: You can subscribe for up to 3000 instruments on a single WebSocket connection", "retrieved": "2026-11-14"}]}
+  - {file: core/collector/instruments.py, class: OPERATIONS, names: ["CLASSES"],
+     reason: "T-3531 (owner 14 Nov 2026): the capture classes 1-5 in the owner's priority order (positions, evaluated contracts, near the money, wings, the rest); which contracts are subscribed first, no trading value"}
   - {file: core/collector/instruments.py, class: DISPLAY, names: ["GAP_ROWS"],
      reason: "how many uncovered (underlying, expiry) groups the coverage record lists; it changes no subscription"}
   - {file: core/collector/raw_capture.py, name: DEPTH_LEVELS, class: MARKET_FACT, value: 5, status: VALIDATED,
