@@ -26,14 +26,14 @@ history. MIA's **Development** page reads this file.
 
 **IN REVIEW audit 13 Oct 2026:** 8 evidence-complete tickets moved to `docs/board-archive/2026-10.md`; 51 remain open for documented partial scope, required live/session checks, incomplete acceptance tests, or owner/reviewer decisions. Evidence and dispositions: `docs/reviews/2026-10/review-closure-2026-10-13.md`.
 <!-- status:start -->
-**Status at a glance** — generated 13 Nov 2026 08:44 IST (after `1349c82e1`) by `python scripts/tasks.py`; do not edit by hand.
+**Status at a glance** — generated 13 Nov 2026 08:50 IST (after `9006a6e96`) by `python scripts/tasks.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
-| Claude | 22 | 115 |  | 106 | 2061 |
+| Claude | 22 | 115 |  | 107 | 2061 |
 | Codex |  |  |  |  | 395 |
 | User |  |  |  |  | 11 |
-| **All (2720)** | **22** | **115** | **0** | **106** | **2467** |
+| **All (2721)** | **22** | **115** | **0** | **107** | **2467** |
 
 **In Progress:** T-1023 (Claude), T-3004 (Claude), T-3094 (Claude), T-3190 (Claude), T-3193 (Claude), T-3202 (Claude), T-3205 (Claude), T-3206 (Claude), T-3212 (Claude), T-3299 (Claude), T-3353 (Claude), T-3411 (Claude), T-3412 (Claude), T-3421 (Claude), T-3422 (Claude), T-3436 (Claude), T-3440 (Claude), T-3441 (Claude), T-3443 (Claude), T-3444 (Claude), T-3445 (Claude), T-3449 (Claude)
 
@@ -2052,6 +2052,7 @@ history. MIA's **Development** page reads this file.
 | T-3452 | P2 S3 · Change-impact gate missed ideas/tests/test_t413_kite_limiter_shared.py when core/config/kite_limits.yaml changed (T-3440 passed the gate with 2 stale asserts) | Claude | TODO | Gate 3078f7cf passed; t413 still expected 1.25 s quote spacing (fixed d0df86477). scripts/hotfix_plan.py impact must map kite_limits.yaml (and core/kite_limiter.py) to every test that reads them. Test: hotfix_plan impact selection test. |
 | T-3453 | P2 · [perf] read news over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: data read news 776 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 13 Nov 08:35 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. |
 | T-3454 | P1 · S1 · Research futures rows price trades on cash/index bars with a futures cost (proxy): price them from real dated futures (NSE F&O bhavcopy FUTIDX/FUTSTK, T-3449) once loaded; basis and roll shown | Claude | TODO | From T-3447 audit 13 Nov: research_rules, published_rules, published_session_rules, my_strategy_rules, oscillator_rules use cash/index bars for 'futures' rows. Daily bhavcopy gives real contract closes from 2018 (owner window); intraday stays proxy, labelled. dated_futures.py (T-3447) assignment then uses bhavcopy instead of Kite continuous. Test: research rules tests with a bhavcopy fixture. |
+| T-3455 | P1 · S1 · Point-in-time F&O list everywhere: engine.fo_member (modelled stock backtest) and ema_cross_timeframes_study.universe (flag pole, cup and handle, close-entry pullback) read history.members_on instead of sampled lists / today's list | Claude | TODO | Follow-up of T-3448 (a12d793ec). Needs the 2018-2026 daily F&O files (fetch running 13 Nov) and NSE FAOP inclusion/exclusion + rename circulars in CIRCULARS/RENAMES. Test: membership tests on fixture files. |
 | T-2479 | P2 · [perf] read today over budget | Claude | DONE | Auto-created by the host watchdog's dev perf capture: data read today 4067.0 ms against its budget 500.0 ms (in-app timing, over budget for 16 min, 30 Oct 22:26 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Recovered: within budget for 24 h (last over budget 31 Oct 03:00 IST); not closed automatically, the lead closes after a live check. Live 1 Nov ~11:00 IST, off-market (10 curl reads 20 s apart + 24 h slow list with start-up reads excluded): live 8-33 ms (median 12); within budget. The old over-budget readings were the 30 Oct browser stall behind /api/shell/stream and start-up windows. Session-time regressions are caught by the slow list. |
 | T-2480 | P2 · [perf] read watchlist over budget | Claude | DONE; not on the live weighted slow list, 24 h window read 7 Nov 03:08 IST covering the 6 Nov session | Auto-created by the host watchdog's dev perf capture: data read watchlist 3358 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 30 Oct 22:28 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Still over budget 31 Oct 01:29 IST: 3312 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). Still over budget 31 Oct 17:36 IST: 700 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). 1 Nov: live 9-18 ms; rare 900 ms spikes, cause not proven (positions read from trades or the instrument list); check in session. Recovered: within budget for 24 h (last over budget 31 Oct 17:36 IST); not closed automatically, the lead closes after a live check. Over budget again 04 Nov 12:58 IST: 780 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). Recovered: within budget for 24 h (last over budget 04 Nov 12:58 IST); not closed automatically, the lead closes after a live check. 5 Nov: merged duplicates T-2743 (desk watch read); fixes today: rows_at_once, kept answers, market-data chain/quote fixes; check the in-session p95 on 6 Nov |
 | T-2481 | P2 · [perf] read status over budget | Claude | DONE | Auto-created by the host watchdog's dev perf capture: data read status 3483 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 30 Oct 22:28 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Recovered: within budget for 24 h (last over budget 30 Oct 23:59 IST); not closed automatically, the lead closes after a live check. Live 1 Nov ~11:00 IST, off-market (10 curl reads 20 s apart + 24 h slow list with start-up reads excluded): live 19-28 ms; within budget. The old over-budget readings were the 30 Oct browser stall behind /api/shell/stream and start-up windows. Session-time regressions are caught by the slow list. |
@@ -4910,6 +4911,7 @@ Generated from the task database by `python scripts/tasks.py`; do not edit by ha
 | T-3452 | 2026-11-13 |  |  |  |
 | T-3453 | 2026-11-13 |  |  |  |
 | T-3454 | 2026-11-13 |  |  |  |
+| T-3455 | 2026-11-13 |  |  |  |
 | T-2479 | 2026-10-30 |  |  | 2026-11-01 |
 | T-2480 | 2026-10-30 |  |  | 2026-11-07 |
 | T-2481 | 2026-10-30 |  |  | 2026-11-01 |
