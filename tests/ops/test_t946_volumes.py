@@ -99,6 +99,8 @@ def test_host_written_folders_stay_binds_laid_over_the_volume():
     assert COMPOSE["services"]["ideas"]["environment"]["MARKETMIND_VERIFY_DIR"] == "/var/lib/mia/orchestrator/morning-check"
     assert "morning-check" in VOLUMES["orchestrator-state"]["exclude"]
     assert ideas["/var/lib/mia/watchdog"]["type"] == "bind" and ideas["/var/lib/mia/watchdog"]["read_only"]
+    day_logs = ideas["/var/lib/mia/day-logs"]   # T-3477: written on the host by log_copy.py, never by a container
+    assert day_logs["type"] == "bind" and day_logs["source"].endswith("/logs") and day_logs["read_only"] is True
     jobs = {m["target"]: m for m in COMPOSE["services"]["jobs"]["volumes"]}
     assert jobs["/var/lib/mia/archive-outbox"]["type"] == "bind"   # Mirror-Archive.ps1 reads it on the host
     assert jobs["/var/lib/mia/tracker-ro"]["type"] == "volume" and jobs["/var/lib/mia/tracker-ro"]["read_only"] is True

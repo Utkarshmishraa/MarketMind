@@ -10,7 +10,8 @@ from datetime import date, datetime, timedelta
 
 import pytest
 
-from ideas.ideas import equity, rvol
+from ideas.ideas import equity
+from shared.contracts import slot_volume as rvol   # T-3503: moved here from ideas.ideas.rvol
 from ideas.ideas.series import IST, Bar
 
 
