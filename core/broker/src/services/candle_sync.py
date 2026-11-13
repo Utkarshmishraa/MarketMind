@@ -153,19 +153,35 @@ def _fetch_via_mcp(
         mcp_server = broker_config_service.get_active_mcp_server("zerodha")
         if mcp_sse_client.is_sse_url(mcp_server):
             data = mcp_sse_client.call_tool(mcp_server, "get_historical_data", mcp_args)
-            if data:
+            # T-3561: a text answer (Kite MCP's 'please log in'), an error or a malformed body gives no candles
+            candles = _normalize_candle_response(data) if isinstance(data, (list, dict)) else []
+            if candles:
                 # T-1554: evidence for retiring the MCP fallback (kept while its use is unproven): one line per use
                 _log.warning("kite_mcp_fallback_used read=day_candles")
-                return _normalize_candle_response(data)
-    except Exception:
-        pass
+                return candles
+            if data is not None:
+                _log.warning("kite_mcp_fallback_refused read=day_candles reason=not a candle list")
+    except Exception as exc:  # noqa: BLE001 - the fallback gives nothing; the stored candles stay as they are
+        _log.warning("kite_mcp_fallback_failed read=day_candles error=%s", type(exc).__name__)
 
     return []
+
+
+def _adds_only(existing: list[dict], fresh: list[dict]) -> list[dict]:
+    """T-3561: the MCP fallback can only ADD day bars: a date already stored is never replaced from it, and a bar with
+    a missing or impossible price (0, high below low) is dropped."""
+    stored = {str(c.get("date", ""))[:10] for c in existing}
+    return [c for c in fresh if c["date"] not in stored and min(c["open"], c["high"], c["low"], c["close"]) > 0
+            and c["high"] >= max(c["open"], c["close"], c["low"]) and c["low"] <= min(c["open"], c["close"])]
 
 
 def _normalize_candle_response(data: Any) -> list[dict]:
     """Normalise any MCP/API candle response into the standard dict format."""
     raw = data if isinstance(data, list) else data.get("data", data.get("candles", []))
+    if isinstance(raw, dict):   # Kite's historical body: {"data": {"candles": [...]}}
+        raw = raw.get("candles", [])
+    if not isinstance(raw, list):
+        return []
     candles: list[dict] = []
     for item in raw:
         if isinstance(item, list) and len(item) >= 6:
@@ -293,7 +309,7 @@ def sync_symbol(symbol: str, instrument_token: int | None = None, exchange_hint:
 
     # --- Fall back to MCP (SSE or CLI) ----------------------------------------
     if not new_candles:
-        new_candles = _fetch_via_mcp(symbol, token, from_date, to_date)
+        new_candles = _adds_only(existing, _fetch_via_mcp(symbol, token, from_date, to_date))
         source = "mcp"
 
     if not new_candles:
