@@ -457,9 +457,21 @@ Folded from the retired contract docs (T-2529, 31 Oct 2026; old text in git hist
   unchanged) and open legs of one account and underlying opened within `SUGGEST_WINDOW_MINUTES`; the owner confirms
   one with `POST /api/trades/personal/strategies` (the web write proxy + service token; one account, one
   underlying), read at `GET /api/trades/personal/strategies[/{id}]` (owner-only, under `/api/trades/personal`).
-  Later phases, named and served as unknown until built (`LATER_PHASES`): per-leg marks, Greeks and margin
-  snapshots (the strategy maths engine, Kite basket margin), research runs; idea-proposed and paper strategies
-  write through the same route with their source. No order code: nothing here places, modifies or cancels an order.
+  Later phases, named and served as unknown until built (`LATER_PHASES`): stored per-leg marks, Greeks and margin
+  snapshots, research runs. No order code: nothing here places, modifies or cancels an order.
+  **Phase 2 workbench** (T-3527): the same POST stores an idea's or paper strategy (`source` IDEA / PAPER, legs stated
+  in full and checked like a personal leg; migration 15 keeps their quantity, entry price and underlying, NULL for
+  personal legs, and allows DISSOLVED). `StrategyBook.settle` (run before each read) writes CLOSED (every leg closed
+  before the last expiry instant), EXPIRED (`shared.session.option_expiry_at` passed) and SETTLED (expired, every leg
+  closed), each once. The owner ungroups with `POST /api/trades/personal/strategies/{id}/dissolve` (a DISSOLVED event
+  keeps the legs; the legs are free again). `GET /api/trades/personal/strategy-workbench` (`trades/strategy_workbench.py`,
+  read only) joins every stored strategy, single leg and suggestion with `shared.contracts.strategy_math`: payoff (net
+  debit / credit, max profit / loss, `UNLIMITED` in words, breakevens, curve; EXACT), mark (quotes labelled LIVE / STALE
+  / OFF_MARKET / MISSING, Greeks MODELLED), stress, and Kite's basket margin calculation through market-data for stored
+  strategies of 2-4 legs (kept `kite_calcs.MARGIN_SECONDS`; never shown as the max loss). A part it cannot state is
+  unknown with the reason. Page: Trades › Strategies (`/personal-trades?tab=strategies`,
+  `components/trades/strategies/`): vertical cards, payoff chart, stress table, confirm / ungroup for the owner, no
+  order controls.
 - **Portfolio risk** (T-3528, owner 14 Nov 2026, multi-leg platform Phase 3; supersedes T-3517). INFORMATION ONLY
   (D-006): `trades/portfolio_risk.py` at `GET /api/trades/personal/portfolio-risk` (owner-only) reads the open
   personal legs grouped as the strategy store groups them and serves: net Greeks per underlying and in total
@@ -558,7 +570,7 @@ inventory test):
 | Web Next.js API | 0 pages | 12 across 9 route modules | same-origin controllers |
 | Server FastAPI | — | 117 declarations | Server |
 | Orchestrator FastAPI | — | 176 declarations | Orchestrator |
-| Trade Tracker FastAPI | — | 37 declarations | Tracker |
+| Trade Tracker FastAPI | — | 39 declarations | Tracker |
 | Insight Data FastAPI | — | 47 declarations | Insight Data |
 
 Waves: 1, the Settings credential save: Complete as part of the broker feature extraction.

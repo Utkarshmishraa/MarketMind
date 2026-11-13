@@ -299,6 +299,8 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/ai && PYTHONPAT
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider trades/tests/test_pullback_read.py jobs/tests/test_pullback_outcomes.py'
 # T-3397 the new Kite reads on screen: the charges check (History), the hedged pair's margin (Trades), your Kite alerts (Dashboard) (web Vitest file tests/t3397-kite-reads.test.jsx)
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider trades/tests/test_t3397_kite_calcs.py'
+# T-3525/T-3527 strategies: the store, idea/paper strategies, life events, dissolve, the workbench read (payoff, Greeks, stress, margin with market-data mocked); web Vitest file tests/t3527-strategy-card.test.jsx
+wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider trades/tests/test_t3525_strategies.py trades/tests/test_t3527_strategy_workbench.py'
 # T-3217 the GIFT NIFTY read of the next open on Trades: per leg with / against, the held-back record, stale says so (web Vitest file tests/t3217-gift-read.test.jsx)
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider trades/tests/test_t3217_gift_read.py market_data/tests/test_t3217_gift_held_back.py'
 # Measure it off-market (step 1 refuses in session; Windows Python, from core/ with PYTHONPATH=core): reads a day from a volume backup, then a sample for step 2

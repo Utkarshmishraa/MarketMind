@@ -1,0 +1,213 @@
+"""T-3527 (owner 14 Nov 2026, multi-leg strategy platform, Phase 2): the strategy workbench read of the trades service.
+
+Each strategy of the strategies read (trades.strategies: the stored ones, every open single leg, the suggested
+groupings) joined with the strategy math engine (shared.contracts.strategy_math):
+  * ``payoff``: net debit / credit, max profit, max loss (``UNLIMITED`` where it is), breakevens and the ``curve`` at
+    expiry (EXACT arithmetic of the legs);
+  * ``mark``: each leg's price now (its quote, labelled LIVE / STALE / OFF_MARKET / MISSING), IV, Greeks summed per
+    strategy (MODELLED) and the modelled P&L against the entry prices;
+  * ``stress``: the model value change for underlying moves, IV shifts, one session of decay and an overnight gap;
+  * ``margin``: Kite's basket margin CALCULATION through market-data (stored strategies of 2 to 4 legs only; a kept
+    answer is reused for kite_calcs.MARGIN_SECONDS). Margin is the capital the broker blocks, never the maximum loss.
+A figure that cannot be stated is None with the reason, never 0 or a guess. INFORMATION ONLY: nothing here approves,
+sizes or orders; MarketMind never places, modifies or cancels an order.
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+import threading
+import time
+from datetime import date, datetime
+from typing import Any, Callable
+
+import httpx
+from fastapi import APIRouter
+
+import shared.session
+from shared.contracts import strategy_legs as sl
+from shared.contracts import strategy_math as sm
+from trades.kite_calcs import MARGIN_SECONDS
+from trades.personal_rules import _num
+from trades.strategies import PERSONAL, StrategyBook, _iso, _when, leg_of
+
+log = logging.getLogger(__name__)
+
+ROUTE = "/api/trades/personal/strategy-workbench"
+KINDS = {"FUTURE": "FUT", "EQUITY": "EQ"}   # strategy_legs instrument -> strategy_math leg kind (an option: its right)
+LABEL = ("Your strategies with their payoff at expiry, Greeks, stress and Kite's margin calculation. Information only: "
+         "nothing here is an instruction, no orders are placed")
+SUGGESTION_MARGIN = "read once you confirm the grouping"
+SINGLE_MARGIN = "Kite's basket margin is read for a strategy of 2 to 4 legs"
+
+
+def math_leg(leg: dict, pos: dict | None) -> tuple[sm.Leg | None, str | None]:
+    """One strategy leg as a strategy_math leg, or (None, the plain reason). A personal leg reads its tracker row (open
+    quantity, average entry, lot size, last price and its time); an idea or paper leg its stated quantity and entry."""
+    name = leg.get("tradingsymbol") or leg["leg_key"]
+    if leg["ref_kind"] == PERSONAL:
+        if pos is None:
+            return None, f"{name}: the leg is not in the tracker"
+        if str(pos.get("status")).upper() != "OPEN":
+            return None, (f"{name} is closed: the payoff covers open legs only (its booked P&L is in the combined "
+                          "P&L)")
+        qty, price, lot = abs(_num(pos.get("quantity")) or 0.0), _num(pos.get("avg_price")), _num(pos.get("lot_size"))
+        ltp = _num(pos.get("ltp"))
+        quote = sm.Quote(ltp, _when(pos.get("price_at"))) if ltp is not None else None
+        product = pos.get("product") or None
+    else:
+        qty, price, lot = _num(leg.get("quantity")) or 0.0, _num(leg.get("entry_price")), _num(leg.get("lot_size"))
+        quote, product = None, None
+    if not qty:
+        return None, f"{name}: no open quantity"
+    if price is None:
+        return None, f"{name}: no entry price"
+    kind = leg["option_right"] if leg["instrument_type"] == "OPTION" else KINDS[leg["instrument_type"]]
+    try:
+        expiry = date.fromisoformat(str(leg["expiry"])) if leg.get("expiry") else None
+        out = sm.Leg(kind=kind, side=leg["transaction_side"], price=float(price),
+                     lot_size=lot if lot and lot > 0 else qty, lots=qty / lot if lot and lot > 0 else 1,
+                     strike=leg.get("strike"), expiry=expiry, quote=quote, exchange=leg.get("exchange"),
+                     tradingsymbol=leg.get("tradingsymbol"), product=product)
+    except ValueError as exc:
+        return None, f"{name}: {exc}"
+    return out, None
+
+
+def underlying_quote(payloads: list[dict | None], legs: list[sm.Leg]) -> sm.Quote | None:
+    """The underlying's price: the newest underlying quote a personal leg holds, else a share leg's own quote (the
+    share IS the underlying), else None (unknown)."""
+    seen = [(_when(p["underlying_quote"].get("price_at")), _num(p["underlying_quote"].get("ltp")))
+            for p in payloads if p and isinstance(p.get("underlying_quote"), dict)]
+    seen = [(at, px) for at, px in seen if px is not None]
+    if seen:
+        at, px = max(seen, key=lambda s: s[0].timestamp() if s[0] else float("-inf"))
+        return sm.Quote(px, at)
+    for leg in legs:
+        if leg.kind == "EQ" and leg.quote is not None:
+            return leg.quote
+    return None
+
+
+class MarginReads:
+    """Kite's basket margin of a strategy's legs through market-data (sm.read_margin), one calculation per leg set per
+    MARGIN_SECONDS (kept answers are reused; a failure is kept as not_read for the same time)."""
+
+    def __init__(self, transport: httpx.BaseTransport | None = None, clock: Callable[[], float] = time.monotonic):
+        self.transport, self.clock = transport, clock
+        self._kept: dict[tuple, tuple[float, dict]] = {}
+        self._lock = threading.Lock()
+
+    def read(self, legs: list[sm.Leg]) -> dict:
+        specs, reason, _ = sm.margin_legs(legs)
+        if specs is None:
+            return {"state": "not_read", "reason": reason, "note": sm.MARGIN_NOTE}
+        key = tuple(specs)
+        with self._lock:
+            kept = self._kept.get(key)
+            if kept is not None and self.clock() - kept[0] < MARGIN_SECONDS:
+                return kept[1]
+        with httpx.Client(transport=self.transport, timeout=httpx.Timeout(8.0, connect=1.0)) as client:
+            value = sm.read_margin(client, legs)
+        with self._lock:
+            self._kept[key] = (self.clock(), value)
+        return value
+
+
+def unavailable(reason: str) -> dict:
+    return {"state": "unavailable", "reason": reason}
+
+
+def strategy_math(legs: list[dict], payloads: dict[str, dict], now: datetime, *, cfg: dict, schedule,
+                  margin: Callable[[list[sm.Leg]], dict] | None, margin_reason: str | None = None) -> dict:
+    """The payoff, mark, stress and margin of one strategy's legs. Each part is its engine's answer or
+    {state: unavailable, reason}; a leg the engine cannot take makes every part unavailable with that leg named."""
+    built = [math_leg(leg, payloads.get(leg["leg_ref"]) if leg["ref_kind"] == PERSONAL else None) for leg in legs]
+    problems = [reason for _, reason in built if reason]
+    if not legs or problems:
+        why = "; ".join(problems) or "no legs"
+        return {"information_only": True, "state": "unavailable", "reason": why, "payoff": unavailable(why),
+                "curve": [], "mark": unavailable(why), "stress": unavailable(why),
+                "margin": {"state": "not_read", "reason": why, "note": sm.MARGIN_NOTE}}
+    mlegs = [leg for leg, _ in built]
+    under = underlying_quote([payloads.get(leg["leg_ref"]) for leg in legs if leg["ref_kind"] == PERSONAL], mlegs)
+    out: dict[str, Any] = {"information_only": True, "state": "ok", "reason": None}
+    try:
+        out["payoff"] = {"state": "ok", **sm.payoff(mlegs)}
+        if out["payoff"]["unavailable"]:
+            out["payoff"] = {**out["payoff"], "state": "unavailable",
+                             "reason": "; ".join(out["payoff"]["unavailable"].values())}
+            out["curve"] = []
+        else:
+            out["curve"] = sm.curve(mlegs, reference=under.price if under else None, cfg=cfg)
+    except ValueError as exc:
+        out["payoff"], out["curve"] = unavailable(str(exc)), []
+    for name, fn in (("mark", sm.mark), ("stress", sm.stress)):
+        try:
+            out[name] = {"state": "ok", **fn(mlegs, under, now, schedule=schedule, cfg=cfg)}
+        except ValueError as exc:   # a day the session calendar cannot state, an input the model refuses
+            out[name] = unavailable(str(exc))
+    if out["stress"].get("unavailable"):
+        out["stress"] = {**out["stress"], "state": "unavailable",
+                         "reason": "; ".join(out["stress"]["unavailable"].values())}
+    if margin is None:
+        out["margin"] = {"state": "not_read", "reason": margin_reason or SINGLE_MARGIN, "note": sm.MARGIN_NOTE}
+    else:
+        out["margin"] = margin(mlegs)
+    return out
+
+
+class Workbench:
+    """The strategies read joined with the strategy math, over the strategy book (trades.strategies)."""
+
+    def __init__(self, book: StrategyBook, margins: MarginReads | None = None, cfg_loader=sm.load_config,
+                 schedule_loader=shared.session.load):
+        self.book, self.margins = book, margins or MarginReads()
+        self.cfg_loader, self.schedule_loader = cfg_loader, schedule_loader
+
+    def read(self, now: datetime | None = None) -> dict:
+        now = now or self.book.clock.now()
+        schedule, cfg = self.schedule_loader(), self.cfg_loader()
+        view = self.book.view(now, schedule)
+        singles = {leg["leg_key"]: leg for s in view["single_legs"] for leg in s["legs"]}
+        ids = [leg["leg_ref"] for s in view["strategies"] + view["single_legs"] for leg in s["legs"]
+               if leg["ref_kind"] == PERSONAL]
+        with self.book.repo.connect() as conn:
+            payloads = self.book.payloads(conn, ids)
+
+        def joined(s: dict, margin, reason=None) -> dict:
+            return {**s, "math": strategy_math(s["legs"], payloads, now, cfg=cfg, schedule=schedule, margin=margin,
+                                               margin_reason=reason)}
+
+        strategies = [joined(s, self.margins.read if sm.MARGIN_LEGS[0] <= len(s["legs"]) <= sm.MARGIN_LEGS[1]
+                             else None) for s in view["strategies"]]
+        single_legs = [joined(s, None) for s in view["single_legs"]]
+        suggestions = []
+        for s in view["suggestions"]:
+            legs = []
+            for key in s["leg_keys"]:
+                pos = payloads.get(key.split(":", 1)[1])
+                try:   # the leg in its suggested role (a protective hedge: BASE / PROTECTION)
+                    legs.append(leg_of(pos, role=(s.get("roles") or {}).get(key, "SINGLE")) if pos else singles[key])
+                except (ValueError, KeyError):
+                    legs.append(singles.get(key) or {"leg_key": key})
+            ok = all("instrument_type" in leg for leg in legs)
+            structure = " + ".join(sl.exposure(leg) for leg in legs) if ok else None
+            suggestions.append({**s, "legs": legs, "structure": structure,
+                                "math": strategy_math(legs, payloads, now, cfg=cfg, schedule=schedule, margin=None,
+                                                      margin_reason=SUGGESTION_MARGIN) if ok else
+                                unavailable("a leg of this grouping cannot be read")})
+        return {"as_of": _iso(now), "contract": sl.CONTRACT, "label": LABEL, "information_only": True,
+                "margin_note": sm.MARGIN_NOTE, "strategies": strategies, "single_legs": single_legs,
+                "suggestions": suggestions, "unreadable_legs": view["unreadable_legs"]}
+
+
+def workbench_router(bench: Workbench) -> APIRouter:
+    """The workbench read (owner-only: /api/trades/personal/ is in the web's owner-private list). Read-only."""
+    router = APIRouter()
+
+    @router.get(ROUTE)
+    async def strategy_workbench() -> dict[str, Any]:
+        return await asyncio.to_thread(bench.read)
+
+    return router

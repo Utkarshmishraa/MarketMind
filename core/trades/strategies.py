@@ -14,17 +14,28 @@ What a read serves (``StrategyBook.view``):
     SUGGEST_WINDOW_MINUTES, and every protective hedge trades.hedges finds (its monitoring is unchanged).
 A strategy's figure is a view of its legs: no day total adds it beside them. Decision support only: nothing here
 places, modifies or cancels an order.
+
+Phase 2 (T-3527, owner 14 Nov 2026):
+  * ideas and paper strategies write through the same store (``confirm`` with source IDEA / PAPER): their legs are
+    stated in full and checked like a personal leg (side, right and strike, one underlying, one strategy per leg); the
+    entry price, quantity and underlying are kept on the leg row because trades holds no fill of them (migration 15);
+  * each stored strategy's life is written from its legs (``settle``, once per type, idempotent): CLOSED when every leg
+    closed before the last expiry instant, EXPIRED once that instant passed (shared.session.option_expiry_at), SETTLED
+    once expired and every leg reads closed in the tracker;
+  * the owner may ``dissolve`` a stored strategy: a DISSOLVED event keeps its legs, the legs are free again.
+The payoff, mark, stress and margin read is trades/strategy_workbench.py.
 """
 from __future__ import annotations
 
 import asyncio
 import hashlib
 import json
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import Any
 
 from fastapi import APIRouter, Body, HTTPException
 
+import shared.session
 from shared.contracts import strategy_legs as sl
 from shared.session import SYSTEM_CLOCK
 from trades import hedges
@@ -37,6 +48,7 @@ SUGGEST_WINDOW_MINUTES = 15
 PERSONAL = "PERSONAL_LEG"
 LEGS_STATE_BASIS = "each leg's own status in the tracker"
 FIGURES_BASIS = "each leg's stored realised (+ realised in earlier sessions) and open P&L at its last read"
+STATED_REASON = "an idea or paper leg has no fill in the tracker: its P&L is the modelled mark, not a booked figure"
 
 # Migration 14 of the Tracker chain (trades.migrations). leg_key = "<ref kind>:<ref id>" is UNIQUE: a leg in one
 # strategy only. Marks, Greeks, margin snapshots and research runs are later phases (sl.LATER_PHASES): no table yet.
@@ -62,9 +74,39 @@ SCHEMA = (
     "CREATE INDEX IF NOT EXISTS idx_strategy_events_strategy ON strategy_events(strategy_id, at)",
 )
 
+# Migration 15 (T-3527): an idea's or paper strategy's legs keep their stated quantity, entry price and underlying
+# (trades holds no fill of them; a personal leg's stay in its personal_positions row and these columns stay NULL), and a
+# strategy can be DISSOLVED by the owner (SQLite cannot widen a CHECK in place: the events table is rebuilt, rows kept).
+DISSOLVED = "DISSOLVED"
+EVENT_TYPES = sl.EVENTS + (DISSOLVED,)
+SCHEMA_V15 = (
+    "ALTER TABLE strategy_legs ADD COLUMN quantity REAL",
+    "ALTER TABLE strategy_legs ADD COLUMN entry_price REAL",
+    "ALTER TABLE strategy_legs ADD COLUMN underlying TEXT",
+    "CREATE TABLE strategy_events_v15 (event_id TEXT PRIMARY KEY, strategy_id TEXT NOT NULL, "
+    f"type TEXT NOT NULL CHECK (type IN ({','.join(repr(t) for t in EVENT_TYPES)})), at TEXT NOT NULL, "
+    "detail TEXT NOT NULL)",
+    "INSERT INTO strategy_events_v15 (event_id, strategy_id, type, at, detail) "
+    "SELECT event_id, strategy_id, type, at, detail FROM strategy_events",
+    "DROP TABLE strategy_events",
+    "ALTER TABLE strategy_events_v15 RENAME TO strategy_events",
+    "CREATE INDEX IF NOT EXISTS idx_strategy_events_strategy ON strategy_events(strategy_id, at)",
+)
+# the event (and status) a stored strategy starts with: the owner's own legs ENTERED, an idea's PROPOSED, paper PAPER
+FIRST_EVENT = {"PERSONAL": "ENTERED", "IDEA": "PROPOSED", "PAPER": "PAPER"}
+STATED_KINDS = {"IDEA": "IDEA", "PAPER": "PAPER"}   # source -> the ref kind of its stated legs
+
 
 def _iso(dt: datetime) -> str:
     return dt.astimezone(timezone.utc).isoformat()
+
+
+def _when(value: Any) -> datetime | None:
+    try:
+        at = datetime.fromisoformat(str(value).replace("Z", "+00:00")) if value else None
+    except ValueError:
+        return None
+    return at if at is None or at.tzinfo else at.replace(tzinfo=timezone.utc)
 
 
 def leg_of(pos: dict, role: str = "SINGLE", side: str | None = None) -> dict:
@@ -72,6 +114,37 @@ def leg_of(pos: dict, role: str = "SINGLE", side: str | None = None) -> dict:
     it is: no kind, an option with no right or strike, a side contradicting its quantity)."""
     return sl.leg({**pos, "underlying": underlying_name(pos) or None}, ref_kind=PERSONAL, leg_ref=str(pos["id"]),
                   role=role, side=side)
+
+
+def stated_leg(raw: dict, ref_kind: str) -> dict:
+    """An idea's or paper leg stated in full: {ref, role?, instrument_type, side, option_right?, strike?, expiry?,
+    quantity (> 0; a negative one means SELL and must agree with the side), lot_size?, price (entry, >= 0), underlying,
+    exchange?, tradingsymbol?, instrument_token?}. Checked like a personal leg; anything it cannot state is refused
+    (ValueError), never guessed."""
+    if not isinstance(raw, dict):
+        raise ValueError("each leg is an object")
+    ref = str(raw.get("ref") or raw.get("leg_ref") or "").strip()
+    if not ref:
+        raise ValueError(f"an {ref_kind.lower()} leg names what it references (ref)")
+    qty = _num(raw.get("quantity"))
+    stated = str(raw.get("transaction_side") or raw.get("side") or "").strip().upper()
+    side = sl.side_of(raw) if qty is not None and qty < 0 else (stated or None)
+    if side is None:
+        raise ValueError(f"{ref}: the leg's side (BUY or SELL) is not stated")
+    item = sl.leg(raw, ref_kind=ref_kind, leg_ref=ref, role=str(raw.get("role") or "SINGLE"), side=side)
+    if item["quantity"] is None or item["quantity"] <= 0:
+        raise ValueError(f"{ref}: a positive quantity")
+    price = _num(raw.get("price") if raw.get("price") is not None else raw.get("entry_price"))
+    if price is None or price < 0:
+        raise ValueError(f"{ref}: the entry price (a number, 0 or more)")
+    if item["instrument_type"] in ("OPTION", "FUTURE"):
+        try:
+            date.fromisoformat(str(item["expiry"] or ""))
+        except ValueError:
+            raise ValueError(f"{ref}: an option or future leg needs its expiry (YYYY-MM-DD)") from None
+    if not item["underlying"]:
+        raise ValueError(f"{ref}: the leg's underlying")
+    return {**item, "entry_price": price}
 
 
 def figures_of(pos: dict | None, key: str) -> dict:
@@ -94,6 +167,35 @@ def legs_state(payloads: list[dict | None]) -> str:
     return "OPEN" if "OPEN" in states else "CLOSED" if states == {"CLOSED"} else "UNKNOWN"
 
 
+def expiry_instant(legs: list[dict], schedule=None) -> datetime | None:
+    """The instant the whole strategy has expired: the last expiry of its legs (shared.session.option_expiry_at), or
+    None when a leg never expires (a share) or an expiry is unreadable or outside the calendar."""
+    if not legs or any(leg["instrument_type"] == "EQUITY" for leg in legs):
+        return None
+    try:
+        last = max(date.fromisoformat(str(leg.get("expiry") or "")) for leg in legs)
+        return shared.session.option_expiry_at(last, schedule)
+    except ValueError:   # an unreadable expiry, or a day the session calendar cannot state (ScheduleError)
+        return None
+
+
+def life_of(legs: list[dict], payloads: dict[str, dict], now: datetime, schedule=None) -> list[tuple[str, datetime]]:
+    """The life events a strategy's legs say are due now, in order [(type, at)] (pure; the caller skips any already
+    written). CLOSED: every leg reads closed in the tracker, the last close before the expiry instant. EXPIRED: the
+    expiry instant passed (at it). SETTLED: expired and every leg now reads closed (at the last close, else now). An
+    idea or paper leg has no tracker state: its strategy can only expire."""
+    own = [payloads.get(leg["leg_ref"]) if leg["ref_kind"] == PERSONAL else None for leg in legs]
+    closed = bool(legs) and all(p is not None and str(p.get("status")).upper() == "CLOSED" for p in own)
+    closes = [_when(p.get("closed_at")) for p in own] if closed else []
+    last_close = max(closes) if closes and None not in closes else None
+    ends = expiry_instant(legs, schedule)
+    if closed and (ends is None or (last_close is not None and last_close < ends) or now < ends):
+        return [("CLOSED", last_close or now)]
+    if ends is not None and now >= ends:
+        return [("EXPIRED", ends)] + ([("SETTLED", last_close or now)] if closed else [])
+    return []
+
+
 class StrategyBook:
     """The strategies of the owner's trades, over the tracker's one repository (TradeRepository.connect)."""
 
@@ -104,7 +206,8 @@ class StrategyBook:
     def owned(self, conn) -> dict[str, str]:
         return {r["leg_key"]: r["strategy_id"] for r in conn.execute("SELECT leg_key, strategy_id FROM strategy_legs")}
 
-    def _payloads(self, conn, ids: list[str]) -> dict[str, dict]:
+    def payloads(self, conn, ids: list[str]) -> dict[str, dict]:
+        """The personal_positions payloads of these position ids (missing ids left out)."""
         out: dict[str, dict] = {}
         for i in range(0, len(ids), 500):
             part = ids[i:i + 500]
@@ -128,22 +231,33 @@ class StrategyBook:
     def _with_pnl(self, parent: dict, payloads: dict[str, dict]) -> dict:
         legs = [{k: v for k, v in leg.items() if k not in ("seq", "strategy_id")} for leg in parent["legs"]]
         own = [payloads.get(leg["leg_ref"]) if leg["ref_kind"] == PERSONAL else None for leg in legs]
-        pnl = sl.combine([figures_of(p, leg["leg_key"]) for leg, p in zip(legs, own)])
+        if not legs:   # dissolved: the legs are free again, the strategy has no figure of its own
+            pnl = {"realised": None, "unrealised": None, "total": None, "legs_counted": 0, "unknown_legs": [],
+                   "basis": sl.PNL_BASIS, "reason": "dissolved: its legs are free again"}
+        else:
+            pnl = sl.combine([figures_of(p, leg["leg_key"]) if leg["ref_kind"] == PERSONAL else
+                              {"leg_key": leg["leg_key"], "realised": None, "unrealised": None}
+                              for leg, p in zip(legs, own)])
+            if any(leg["ref_kind"] != PERSONAL for leg in legs):
+                pnl["reason"] = STATED_REASON
         return {**parent, "legs": legs, "structure": " + ".join(sl.exposure(leg) for leg in legs), "pnl": pnl,
-                "pnl_figures_basis": FIGURES_BASIS, "legs_state": legs_state(own), "legs_state_basis": LEGS_STATE_BASIS,
+                "pnl_figures_basis": FIGURES_BASIS, "legs_state": legs_state(own) if legs else DISSOLVED,
+                "legs_state_basis": LEGS_STATE_BASIS,
                 "later": {name: None for name in sl.LATER_PHASES}, "later_reason": sl.LATER_PHASES}
 
-    def view(self, now: datetime | None = None) -> dict:
-        """Every confirmed strategy with its combined P&L, each open leg in none as its one-leg strategy, and the
-        groupings suggested for the owner to confirm (protective hedges first)."""
+    def view(self, now: datetime | None = None, schedule=None) -> dict:
+        """Every stored strategy (not dissolved) with its combined P&L, each open leg in none as its one-leg strategy,
+        and the groupings suggested for the owner to confirm (protective hedges first). The strategies' life events
+        are brought up to date first (``settle``)."""
         now = now or self.clock.now()
+        self.settle(now, schedule)
         with self.repo.connect() as conn:
-            stored = self._stored(conn)
+            stored = [s for s in self._stored(conn) if s["status"] != DISSOLVED]
             owned = self.owned(conn)
             open_rows = [json.loads(r["payload"]) for r in conn.execute(
                 "SELECT payload FROM personal_positions WHERE status='OPEN' ORDER BY first_seen, id")]
             refs = [leg["leg_ref"] for s in stored for leg in s["legs"] if leg["ref_kind"] == PERSONAL]
-            payloads = self._payloads(conn, refs)
+            payloads = self.payloads(conn, refs)
         strategies = [self._with_pnl(s, payloads) for s in stored]
         singles, unreadable, free = [], [], []
         for pos in open_rows:
@@ -170,60 +284,131 @@ class StrategyBook:
             stored = self._stored(conn, strategy_id)
             if not stored:
                 return None
-            payloads = self._payloads(conn, [leg["leg_ref"] for leg in stored[0]["legs"] if leg["ref_kind"] == PERSONAL])
+            payloads = self.payloads(conn, [leg["leg_ref"] for leg in stored[0]["legs"] if leg["ref_kind"] == PERSONAL])
         return self._with_pnl(stored[0], payloads)
 
-    # ── the one write: the owner confirms a grouping ──
-    def confirm(self, body: dict, now: datetime | None = None) -> dict:
-        """Store a strategy the owner confirmed: ``legs`` = [{position_id, role?}] (personal legs of one account and
-        one underlying), optional thesis / direction / horizon / family / suggestion_id. An unknown leg raises
-        LookupError, a leg already in another strategy ``Conflict``, anything else it cannot state ValueError. The same
-        grouping confirmed again stores nothing new."""
+    # ── the life written from the legs ──
+    def settle(self, now: datetime | None = None, schedule=None) -> list[dict]:
+        """Write each stored strategy's due life events (``life_of``), each type once per strategy (its event id is the
+        strategy and the type, so a repeat inserts nothing), and set its status to its newest life event. A strategy
+        already CLOSED, SETTLED or DISSOLVED is left alone. Returns the events written."""
         now = now or self.clock.now()
+        written: list[dict] = []
+        with self.repo.connect() as conn:
+            stored = self._stored(conn)
+            live = [s for s in stored if s["status"] not in (DISSOLVED, "CLOSED", "SETTLED") and s["legs"]]
+            if not live:
+                return written
+            payloads = self.payloads(conn, [leg["leg_ref"] for s in live for leg in s["legs"]
+                                            if leg["ref_kind"] == PERSONAL])
+            sched = schedule or shared.session.load()
+            for parent in live:
+                have = {e["type"] for e in parent["events"]}
+                due = [(t, at) for t, at in life_of(parent["legs"], payloads, now, sched) if t not in have]
+                for type_, at in due:
+                    event_id = hashlib.sha256(f"{parent['strategy_id']}|{type_}".encode()).hexdigest()[:24]
+                    detail = {"by": "legs", "legs": [leg["leg_key"] for leg in parent["legs"]]}
+                    if conn.execute("INSERT OR IGNORE INTO strategy_events (event_id, strategy_id, type, at, detail) "
+                                    "VALUES (?,?,?,?,?)", (event_id, parent["strategy_id"], type_, _iso(at),
+                                                           json.dumps(detail, sort_keys=True))).rowcount:
+                        written.append({"strategy_id": parent["strategy_id"], "type": type_, "at": _iso(at)})
+                if due:
+                    conn.execute("UPDATE strategy_instances SET status=?, updated_at=? WHERE strategy_id=?",
+                                 (due[-1][0], _iso(now), parent["strategy_id"]))
+        return written
+
+    # ── the owner's writes: confirm a grouping, dissolve one ──
+    def confirm(self, body: dict, now: datetime | None = None) -> dict:
+        """Store a strategy. ``source`` PERSONAL (default): ``legs`` = [{position_id, role?}] (personal legs of one
+        account and one underlying). IDEA / PAPER: ``legs`` = the legs stated in full (``stated_leg``), ``source_ref``
+        the idea or paper run. Optional thesis / direction / horizon / family / suggestion_id. An unknown personal leg
+        raises LookupError, a leg already in another strategy ``Conflict``, anything else it cannot state ValueError.
+        The same grouping confirmed again stores nothing new; a dissolved one confirmed again is stored again."""
+        now = now or self.clock.now()
+        source = str(body.get("source") or "PERSONAL").strip().upper()
+        if source not in sl.SOURCES:
+            raise ValueError(f"source {source}: one of {', '.join(sl.SOURCES)}")
         asked = body.get("legs")
         if not isinstance(asked, list) or not asked:
-            raise ValueError("legs: a non-empty list of {position_id, role}")
-        ids = [str((a or {}).get("position_id") or "") for a in asked]
+            raise ValueError("legs: a non-empty list" + (" of {position_id, role}" if source == "PERSONAL" else
+                                                         " of stated legs"))
         with self.repo.connect() as conn:
-            payloads = self._payloads(conn, [i for i in ids if i])
-            missing = [i for i in ids if i not in payloads]
-            if missing:
-                raise LookupError(f"no personal leg {', '.join(missing) or '(empty id)'}")
-            legs = [leg_of(payloads[i], role=str((a or {}).get("role") or "SINGLE")) for i, a in zip(ids, asked)]
-            accounts = {payloads[i].get("account_id") or "primary" for i in ids}
-            if len(accounts) > 1:
-                raise ValueError("a strategy holds the legs of one Kite account")
+            if source == "PERSONAL":
+                ids = [str((a or {}).get("position_id") or "") for a in asked]
+                payloads = self.payloads(conn, [i for i in ids if i])
+                missing = [i for i in ids if i not in payloads]
+                if missing:
+                    raise LookupError(f"no personal leg {', '.join(missing) or '(empty id)'}")
+                legs = [leg_of(payloads[i], role=str((a or {}).get("role") or "SINGLE")) for i, a in zip(ids, asked)]
+                accounts = {payloads[i].get("account_id") or "primary" for i in ids}
+                if len(accounts) > 1:
+                    raise ValueError("a strategy holds the legs of one Kite account")
+                account = accounts.pop()
+            else:
+                legs = [stated_leg(a, STATED_KINDS[source]) for a in asked]
+                account = None
             strategy_id = "strat:" + hashlib.sha256("|".join(sorted(leg["leg_key"] for leg in legs)).encode()
                                                     ).hexdigest()[:16]
             taken = sl.conflicts([leg["leg_key"] for leg in legs], self.owned(conn), strategy_id)
             if taken:
                 raise Conflict(f"already in a strategy (a leg belongs to one only): {', '.join(taken)}")
-            if not conn.execute("SELECT 1 FROM strategy_instances WHERE strategy_id=?", (strategy_id,)).fetchone():
-                self._insert(conn, strategy_id, legs, body, accounts.pop(), now)
+            row = conn.execute("SELECT status FROM strategy_instances WHERE strategy_id=?", (strategy_id,)).fetchone()
+            if row is None or row["status"] == DISSOLVED:
+                self._insert(conn, strategy_id, legs, {**body, "source": source}, account, now, again=row is not None)
         return self._stored_view(strategy_id)   # the same grouping confirmed again stores nothing new
 
-    def _insert(self, conn, strategy_id: str, legs: list[dict], body: dict, account: str, now: datetime) -> None:
-        parent = sl.strategy(strategy_id=strategy_id, source="PERSONAL", legs=legs, origin=sl.CONFIRMED,
+    def _insert(self, conn, strategy_id: str, legs: list[dict], body: dict, account: str | None, now: datetime,
+                again: bool = False) -> None:
+        source = body["source"]
+        parent = sl.strategy(strategy_id=strategy_id, source=source, legs=legs, origin=sl.CONFIRMED,
                              family=body.get("family"), thesis=body.get("thesis"), direction=body.get("direction"),
-                             horizon=body.get("horizon"), status="ENTERED", account_id=account)
+                             horizon=body.get("horizon"), status=FIRST_EVENT[source], account_id=account,
+                             source_ref=None if body.get("source_ref") in (None, "") else str(body["source_ref"]))
         at = _iso(now)
-        conn.execute("INSERT INTO strategy_instances (strategy_id, source, source_ref, thesis, underlying, direction,"
-                     " horizon, family, status, account_id, origin, suggestion_id, created_at, updated_at) "
-                     "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                     (strategy_id, parent["source"], None, parent["thesis"], parent["underlying"],
-                      parent["direction"], parent["horizon"], parent["family"], parent["status"],
-                      parent["account_id"], parent["origin"], body.get("suggestion_id"), at, at))
+        if again:   # a dissolved grouping confirmed again: the same parent, its legs back, its life goes on
+            conn.execute("UPDATE strategy_instances SET status=?, updated_at=? WHERE strategy_id=?",
+                         (parent["status"], at, strategy_id))
+        else:
+            conn.execute("INSERT INTO strategy_instances (strategy_id, source, source_ref, thesis, underlying, "
+                         "direction, horizon, family, status, account_id, origin, suggestion_id, created_at, "
+                         "updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                         (strategy_id, parent["source"], parent["source_ref"], parent["thesis"], parent["underlying"],
+                          parent["direction"], parent["horizon"], parent["family"], parent["status"],
+                          parent["account_id"], parent["origin"], body.get("suggestion_id"), at, at))
         for seq, leg in enumerate(parent["legs"]):
+            stated = leg["ref_kind"] != PERSONAL   # a personal leg's quantity and entry live in its tracker row
             conn.execute("INSERT INTO strategy_legs (leg_key, strategy_id, ref_kind, leg_ref, transaction_side, "
                          "position_effect, instrument_type, option_right, role, quantity_ratio, lot_size, expiry, "
-                         "strike, exchange, tradingsymbol, instrument_token, seq, added_at) "
-                         "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                         "strike, exchange, tradingsymbol, instrument_token, seq, added_at, quantity, entry_price, "
+                         "underlying) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                          (leg["leg_key"], strategy_id, leg["ref_kind"], leg["leg_ref"], leg["transaction_side"],
                           leg["position_effect"], leg["instrument_type"], leg["option_right"], leg["role"],
                           leg["quantity_ratio"], leg["lot_size"], leg["expiry"], leg["strike"], leg["exchange"],
-                          leg["tradingsymbol"], leg["instrument_token"], seq, at))
-        self._event(conn, strategy_id, "ENTERED", now, {"by": "owner", "suggestion_id": body.get("suggestion_id"),
-                                                        "legs": [leg["leg_key"] for leg in legs]})
+                          leg["tradingsymbol"], leg["instrument_token"], seq, at,
+                          leg["quantity"] if stated else None, leg.get("entry_price") if stated else None,
+                          leg.get("underlying") if stated else None))
+        self._event(conn, strategy_id, parent["status"], now, {"by": "owner", "source": source,
+                                                               "suggestion_id": body.get("suggestion_id"),
+                                                               "legs": [leg["leg_key"] for leg in legs]})
+
+    def dissolve(self, strategy_id: str, body: dict | None = None, now: datetime | None = None) -> dict:
+        """The owner dissolves a stored strategy: a DISSOLVED event keeps its legs as they were, the legs leave the
+        strategy (free again: single legs, suggestions, another strategy). Nothing at the broker changes. An unknown
+        strategy raises LookupError; dissolving one already dissolved writes nothing."""
+        now = now or self.clock.now()
+        reason = str((body or {}).get("reason") or "").strip()[:500] or None
+        with self.repo.connect() as conn:
+            row = conn.execute("SELECT status FROM strategy_instances WHERE strategy_id=?", (strategy_id,)).fetchone()
+            if row is None:
+                raise LookupError(f"strategy {strategy_id} not stored")
+            if row["status"] != DISSOLVED:
+                legs = [{k: v for k, v in dict(r).items() if k != "strategy_id"} for r in conn.execute(
+                    "SELECT * FROM strategy_legs WHERE strategy_id=? ORDER BY seq", (strategy_id,))]
+                self._event(conn, strategy_id, DISSOLVED, now, {"by": "owner", "reason": reason, "legs": legs})
+                conn.execute("DELETE FROM strategy_legs WHERE strategy_id=?", (strategy_id,))
+                conn.execute("UPDATE strategy_instances SET status=?, updated_at=? WHERE strategy_id=?",
+                             (DISSOLVED, _iso(now), strategy_id))
+        return self._stored_view(strategy_id)
 
     def _stored_view(self, strategy_id: str) -> dict:
         out = self.one(strategy_id)
@@ -266,9 +451,24 @@ def suggestions(open_legs: list[dict], taken: set[str]) -> list[dict]:
     return out
 
 
+def _answer(fn, *args):
+    """Run a book write in a thread and say a refusal plainly: 404 unknown, 409 a leg in another strategy, 422 the
+    rest."""
+    async def run():
+        try:
+            return await asyncio.to_thread(fn, *args)
+        except LookupError as exc:
+            raise HTTPException(404, str(exc)) from exc
+        except Conflict as exc:
+            raise HTTPException(409, str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+    return run()
+
+
 def strategies_router(book: StrategyBook) -> APIRouter:
-    """The strategies reads and the owner's one write (POST goes through the web write proxy with the service token,
-    like every trades write). Owner-only reads: /api/trades/personal/ is in the web's owner-private list."""
+    """The strategies reads and the owner's writes (POST goes through the web write proxy with the service token, like
+    every trades write). Owner-only: /api/trades/personal/ is in the web's owner-private list."""
     router = APIRouter()
 
     @router.get("/api/trades/personal/strategies")
@@ -284,15 +484,14 @@ def strategies_router(book: StrategyBook) -> APIRouter:
 
     @router.post("/api/trades/personal/strategies")
     async def confirm_strategy(body: dict = Body(...)) -> dict[str, Any]:
-        """The owner confirms a grouping (a suggestion or legs picked by hand). Nothing is placed at the broker."""
-        try:
-            out = await asyncio.to_thread(book.confirm, body)
-        except LookupError as exc:
-            raise HTTPException(404, str(exc)) from exc
-        except Conflict as exc:
-            raise HTTPException(409, str(exc)) from exc
-        except ValueError as exc:
-            raise HTTPException(422, str(exc)) from exc
-        return out
+        """The owner confirms a grouping (a suggestion or legs picked by hand), or an idea / paper strategy is stored
+        with its stated legs. Nothing is placed at the broker."""
+        return await _answer(book.confirm, body)
+
+    @router.post("/api/trades/personal/strategies/{strategy_id}/dissolve")
+    async def dissolve_strategy(strategy_id: str, body: dict | None = Body(None)) -> dict[str, Any]:
+        """T-3527: the owner dissolves a strategy (its legs are free again; the event keeps them). Nothing at the
+        broker changes."""
+        return await _answer(book.dissolve, strategy_id, body or {})
 
     return router

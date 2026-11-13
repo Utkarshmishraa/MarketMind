@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from shared.observability.sqlite_migrations import Migration
 from trades.keep_gains import migrate_day_by_account
-from trades.strategies import SCHEMA as STRATEGY_SCHEMA
+from trades.strategies import SCHEMA as STRATEGY_SCHEMA, SCHEMA_V15 as STRATEGY_SCHEMA_V15
 from trades.trade_advice import migrate_payload_advice
 
 MIGRATIONS = (
@@ -124,4 +124,8 @@ MIGRATIONS = (
     # in one strategy only (leg_key UNIQUE). Single legs are one-leg strategies derived on read, so no row is rewritten:
     # new tables only.
     Migration(14, "strategy parents, their legs and events (T-3525)", sql=STRATEGY_SCHEMA),
+    # T-3527 (owner 14 Nov 2026, multi-leg strategies Phase 2): an idea's or paper strategy's legs keep their stated
+    # quantity, entry price and underlying (three new columns, NULL for personal legs), and the events table is rebuilt
+    # with its rows to allow DISSOLVED (the owner ungroups a strategy; SQLite cannot widen a CHECK in place).
+    Migration(15, "stated legs and dissolved strategies (T-3527)", sql=STRATEGY_SCHEMA_V15),
 )

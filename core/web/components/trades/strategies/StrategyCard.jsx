@@ -1,0 +1,109 @@
+'use client';
+// T-3527 (owner 14 Nov 2026, multi-leg strategies Phase 2): one strategy as a card of the Trades > Strategies view: its
+// legs (BUY / SELL, CE / PE / FUT / EQ, strike, expiry, quantity), net debit or credit, max profit, max loss (Unlimited in
+// words), breakevens, the combined P&L, the Greeks, Kite's margin calculation (never the max loss), the payoff chart and
+// the stress table, with labels on modelled, stale and market-closed inputs. Unknown is shown as unknown with its
+// reason. The owner may confirm a suggested grouping or dissolve a strategy: those change only how MarketMind groups
+// your legs. There is no order control here: nothing on this card places, modifies or cancels an order.
+import styles from './Strategies.module.css';
+import PayoffChart from './PayoffChart';
+import {breakevenWords, greekRows, inputLabels, legFacts, marginWords, netWords, pct, pnlWords, points, rupees, stressTable,
+  whyUnknown} from './strategy-words';
+
+const STRUCTURE = {LONG_CALL: 'long call', SHORT_CALL: 'short call', LONG_PUT: 'long put', SHORT_PUT: 'short put',
+  LONG_FUTURE: 'long future', SHORT_FUTURE: 'short future', LONG_EQUITY: 'shares held', SHORT_EQUITY: 'shares sold'};
+
+/** "long call + short call" from the service's structure ("LONG_CALL + SHORT_CALL"). */
+export function structureWords(structure) {
+  return String(structure || '').split(' + ').filter(Boolean).map(s => STRUCTURE[s] || s.toLowerCase().replace(/_/g, ' ')).join(' + ');
+}
+
+function Fact({label, value, note, testid}) {
+  return <><dt>{label}</dt><dd data-testid={testid}><span className={styles.num}>{value}</span>{note ? <small>{note}</small> : null}</dd></>;
+}
+
+function Legs({legs}) {
+  return <div className={styles.scroll}><table className={styles.table} data-testid="strategy-legs">
+    <thead><tr><th scope="col">Side</th><th scope="col">Kind</th><th scope="col" className={styles.num}>Strike</th>
+      <th scope="col">Expiry</th><th scope="col" className={styles.num}>Qty</th></tr></thead>
+    <tbody>{legs.map(leg => { const f = legFacts(leg);
+      return <tr key={leg.leg_key} title={f.symbol}><td>{f.side}</td><td>{f.kind}</td><td className={styles.num}>{f.strike}</td>
+        <td>{f.expiry}</td><td className={styles.num}>{f.qty}</td></tr>; })}</tbody></table></div>;
+}
+
+function Stress({stress, math}) {
+  const table = stressTable(stress);
+  if (!table) return <p className={styles.dim} data-testid="stress-unknown">Stress: unknown ({whyUnknown(stress, math)}).</p>;
+  return <details data-testid="strategy-stress"><summary className={styles.dim}>Stress: change of the modelled value for moves of the underlying</summary>
+    <div className={styles.scroll}><table className={styles.table}>
+      <thead><tr><th scope="col">Underlying</th>{table.shifts.map(s => <th key={s} scope="col" className={styles.num}>{points(s)}</th>)}</tr></thead>
+      <tbody>{table.rows.map(r => <tr key={r.move}><td>{r.move === 0 ? 'as now' : pct(r.move)}</td>
+        {r.cells.map((c, i) => <td key={i} className={styles.num}>{rupees(c, {sign: true})}</td>)}</tr>)}</tbody></table></div>
+    {stress.decay ? <p className={styles.dim}>One session of time decay at today&apos;s price: {rupees(stress.decay.change, {sign: true})}.</p> : null}
+    {(stress.gaps || []).length ? <p className={styles.dim}>Overnight gap: {stress.gaps.map(g => `${pct(g.gap_pct)} ${rupees(g.change, {sign: true})}`).join(' · ')}.</p> : null}
+    <p className={styles.dim}>Modelled (Black-Scholes at each leg&apos;s implied volatility); a model, not a forecast.</p>
+  </details>;
+}
+
+/** The card's body. `kind` = confirmed | single | suggestion. `onConfirm` / `onDissolve` are given only to the owner. */
+export function StrategyBody({strategy, kind = 'confirmed', onConfirm = null, onDissolve = null, busy = false, error = ''}) {
+  const math = strategy?.math || {};
+  const payoff = math.payoff || {};
+  const exact = payoff.state === 'ok';
+  const pnl = pnlWords(strategy);
+  const margin = marginWords(math.margin);
+  const labels = inputLabels(math);
+  const legs = Array.isArray(strategy?.legs) ? strategy.legs : [];
+  return <div className={styles.scope} data-testid="strategy-card" data-kind={kind}>
+    <p className={styles.dim}>{structureWords(strategy?.structure)}{strategy?.underlying ? ` on ${strategy.underlying}` : ''}
+      {strategy?.source && strategy.source !== 'PERSONAL' ? ` · ${strategy.source === 'IDEA' ? 'an idea' : 'paper'}, not your trade` : ''}</p>
+    {labels.length ? <div className={styles.labels} data-testid="strategy-labels">{labels.map(l =>
+      <span key={l.key} className="ui-chip" data-tone={l.tone} data-label={l.key}>{l.words}</span>)}</div> : null}
+    <Legs legs={legs} />
+    {math.state === 'unavailable' ? <p className={styles.dim} data-testid="strategy-unknown">Figures unknown: {math.reason}.</p> : null}
+    <dl className={styles.facts}>
+      <Fact label="Net premium" value={netWords(payoff)} testid="strategy-net" />
+      <Fact label="Max profit" value={rupees(payoff.max_profit)} testid="strategy-max-profit" note={exact ? 'at expiry' : whyUnknown(payoff, math)} />
+      <Fact label="Max loss" value={rupees(payoff.max_loss)} testid="strategy-max-loss"
+        note={payoff.max_loss === 'UNLIMITED' ? 'the loss keeps growing as the price rises' : exact ? 'at expiry' : whyUnknown(payoff, math)} />
+      <Fact label="Breakeven" value={breakevenWords(payoff)} testid="strategy-breakevens" note={exact ? 'at expiry' : null} />
+      <Fact label="Combined P&L" value={pnl.value} note={pnl.note} testid="strategy-pnl" />
+      <Fact label="Margin" value={margin.value} note={margin.note} testid="strategy-margin" />
+    </dl>
+    {math.margin?.note ? <p className={styles.dim} data-testid="margin-note">{math.margin.note}.</p> : null}
+    <p className={styles.head}>Greeks{math.mark?.greeks_label ? ` · ${String(math.mark.greeks_label).toLowerCase()}` : ''}</p>
+    <dl className={styles.facts} data-testid="strategy-greeks">
+      {greekRows(math.mark).map(g => <Fact key={g.key} label={g.label} value={g.value} />)}
+    </dl>
+    {math.mark?.state === 'ok' && math.mark.quality === 'MISSING' ? <p className={styles.dim} data-testid="greeks-unknown">
+      Greeks unknown: {whyUnknown(math.mark, math)}.</p> : null}
+    <p className={styles.head}>Payoff at expiry</p>
+    <PayoffChart curve={math.curve} breakevens={exact ? payoff.breakevens : []} spot={math.mark?.underlying?.price ?? null} />
+    <Stress stress={math.stress} math={math} />
+    {onConfirm || onDissolve ? <div className={styles.actions}>
+      {onConfirm ? <button type="button" className={styles.button} disabled={busy} data-testid="strategy-confirm"
+        onClick={() => onConfirm(strategy)}>Group these legs as one strategy</button> : null}
+      {onDissolve ? <button type="button" className={styles.button} disabled={busy} data-testid="strategy-dissolve"
+        onClick={() => onDissolve(strategy)}>Ungroup (legs stay as they are)</button> : null}
+      <span className={styles.dim}>Changes only how MarketMind groups your legs; nothing is sent to Kite.</span>
+    </div> : null}
+    {error ? <p className={styles.dim} role="alert" data-testid="strategy-error">{error}</p> : null}
+  </div>;
+}
+
+const TITLE = {confirmed: 'Strategy', single: 'Single leg', suggestion: 'Suggested grouping'};
+
+/** The view's cards, in reading order: suggestions waiting for you (watch), your strategies, then single legs (info). */
+export function strategyCards(workbench, {onConfirm = null, onDissolve = null, busyId = null, errors = {}} = {}) {
+  const card = (s, kind, id) => ({id, title: `${TITLE[kind]}: ${structureWords(s.structure) || 'legs'}`,
+    urgency: kind === 'suggestion' ? 'watch' : 'info', asOf: workbench?.as_of || null,
+    chip: s.underlying ? <span className="ui-chip">{s.underlying}</span> : null,
+    body: <StrategyBody strategy={s} kind={kind} busy={busyId === id} error={errors[id] || ''}
+      onConfirm={kind === 'suggestion' && onConfirm ? () => onConfirm(s, id) : null}
+      onDissolve={kind === 'confirmed' && onDissolve ? () => onDissolve(s, id) : null} />});
+  return [
+    ...(workbench?.suggestions || []).map(s => card(s, 'suggestion', s.suggestion_id)),
+    ...(workbench?.strategies || []).map(s => card(s, 'confirmed', s.strategy_id)),
+    ...(workbench?.single_legs || []).map(s => card(s, 'single', s.strategy_id)),
+  ];
+}
