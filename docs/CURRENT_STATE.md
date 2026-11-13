@@ -59,7 +59,7 @@
 
 - T-3299 (in progress): MVP program (owner 11 Nov): incident fixes + lost Desk/Trades info + MVP backlog MM-MVP-001..031 (scenario fr…
 
-**In-session checks pending** (15; open tickets whose notes say Monday or in session):
+**In-session checks pending** (17; open tickets whose notes say Monday or in session):
 
 - T-1350 (in review): Pending idea whose premium closes at/below its stop before entry stays alive and can re-arm (DRREDDY, PNBHOUS…
 - T-1830 (todo): Switch on MIA_KITE_GATEWAY_READS after a full-session shadow comparison; delete the direct reads and kite_gat…
@@ -75,6 +75,8 @@
 - T-3204 (in review): Hold sector membership and per-stock futures OI, for the pullback read and alerts
 - T-3420 (in review): Shadow GTT plan for Account A: after each entry the system computes the GTTs it would place (stop and target…
 - T-3426 (in review): Priority lane: alerts from strategies and rules that are switched on AND have a backtest edge go first (Desk…
+- T-3509 (in review): morning readiness view: process / dependencies / Kite auth / data / warm / market-ready, not one healthy flag
+- T-3519 (in review): System page shows each startup warm read (status, attempts, last error, retrying / gave up)
 - T-568 (todo): Reduce equity-scan latency with a measured fast lane
 <!-- status:end -->
 
