@@ -208,9 +208,11 @@ def test_sandbox_report_diff_buckets(made):
     assert diff["latency"]["pairs"] == 2 and diff["latency"]["live_later_by_s_max"] == 90.0
     assert "bar close" in diff["latency"]["note"] and "restarts" in diff["restart_note"]
     assert by["LOSS"]["sim_outcome"] == "STOP_FIRST" and by["LOSS"]["live_outcome"] == "EXPIRED"
-    # a long live silence while the sandbox recorded events is listed (restart or quiet market), never hidden
+    # a long live silence while the sandbox recorded events is listed (restart or quiet market), never hidden.
+    # T-3549: 8 (was 9): a silent (INFO) close of an idea no longer resolves its entry alert at once (it stays, with
+    # its CLOSED update), so that alert's RESOLVED event is not in the run
     assert {"from": "2026-10-22T11:00:05+05:30", "to": "2026-10-22T14:00:05+05:30", "minutes": 180.0,
-            "sandbox_events_inside": 9} in diff["quiet_live_windows"]
+            "sandbox_events_inside": 8} in diff["quiet_live_windows"]
 
 
 def test_sandbox_report_never_mixes_live_and_sim_figures(made):

@@ -743,7 +743,7 @@ def stamp(lanes: dict[str, list[dict]], ready: dict[str, dict] | None = None,
                 continue
             for key in ("desk_action", "watch_reason", "why_take", "risk_1_lot", "ready_since", "ready_alert_key", "paper",
                         "backtest_advisory", "not_actionable", "levels_age", "nifty_day", "backtest_support",
-                        "asset_lane", "idea_lines", "idea_cost"):
+                        "asset_lane", "idea_lines", "idea_cost", "lifecycle"):
                 item.pop(key, None)
             out, group = _judge(item, lane, costs)
             item.update(out)
@@ -772,16 +772,22 @@ CHECKS_UNREADABLE = "the live checks could not be read"
 VERIFIED_ALERT_KINDS = ("IDEA", "NEW_IDEA", "ACTIVATED", READY_KIND)
 
 
+SETTING_UP_WORDS = "Setting up, not ready yet"   # T-3549: the intake alert says it is not a "take it" alert
+
+
 def intake_verification(item: dict) -> dict:
-    """{ready, text} of a new entry row before its live checks ran (monitor pass): a reason stamped on the row, else
-    that the checks have not finished. Never Ready: only the Desk's rule (READY_TO_TAKE) says that."""
+    """{ready, text, lifecycle} of a new entry row before its live checks ran (monitor pass): a reason stamped on the
+    row, else that the checks have not finished. Never Ready: only the Desk's rule (READY_TO_TAKE) says that.
+    T-3549: owner decision T-3092 stands (every new entry alerts at intake); its words say plainly that it is setting
+    up and not ready (lifecycle SETTING_UP), so a later "not takeable" is never a reversal of a "take it"."""
     pay = _pay(item)
     late = readiness_reason(item)
     reason = ((late[0] if late else "")
               or ("held by the backtest" if pay.get("backtest_hold") is not None else "")
               or CHECKS_RUNNING)
     lines = idea_lines(item)
-    return {"ready": False, "text": _with_lines(f"{NOT_VERIFIED}{reason}", lines), **({"lines": lines} if lines else {})}
+    return {"ready": False, "text": _with_lines(f"{NOT_VERIFIED}{reason.rstrip('.')}. {SETTING_UP_WORDS}", lines),
+            "lifecycle": "SETTING_UP", **({"lines": lines} if lines else {})}
 
 
 def _with_lines(status: str, lines: list[str]) -> str:
@@ -805,8 +811,23 @@ def alert_verification(kind: str, row: dict | None, stored: dict | None) -> dict
     return {"ready": False, "text": _with_lines(f"{NO_LONGER_READY if kind == READY_KIND else NOT_VERIFIED}{reason}", lines)}
 
 
+def lifecycle_verification(life: dict | None, stored: dict | None) -> dict | None:
+    """T-3549: {ready, text} of an idea alert whose idea's alert was sent or has ended: the lifecycle's own line ("Was
+    ready at 10:02. No longer takeable since 10:08: ...", "Ended 10:40: the stop was hit"), the alert's plain lines
+    first. None while the idea is still confirming or setting up (the Desk row then speaks, as before)."""
+    from ideas.alerts import lifecycle
+    if not isinstance(life, dict) or life.get("state") not in (*lifecycle.SENT, *lifecycle.TERMINAL) or not life.get("words"):
+        return None
+    lines = list(stored.get("lines") or []) if isinstance(stored, dict) else []
+    out = {"ready": life["state"] in lifecycle.TAKEABLE, "text": _with_lines(str(life["words"]), lines),
+           "lifecycle": life["state"]}
+    return {**out, "lines": lines} if lines else out
+
+
 def stamp_alert_verification(alerts: list[dict], lanes: dict[str, list[dict]]) -> None:
-    """T-3092: every idea alert of the feed says its idea's verification status now, from the Desk row just judged."""
+    """T-3092: every idea alert of the feed says its idea's verification status now, from the Desk row just judged.
+    T-3549: once the idea's alert was sent (or the idea ended) the lifecycle's line is the status: an update on the
+    alert the user already has, never a silent change of its words."""
     rows = {str(_pay(item).get("idea_id")): item for lane in LANES for item in lanes.get(lane) or []
             if isinstance(item, dict) and _pay(item).get("idea_id")}
     from ideas.ideas import my_strategies
@@ -814,7 +835,11 @@ def stamp_alert_verification(alerts: list[dict], lanes: dict[str, list[dict]]) -
         kind = str(alert.get("event_type") or "").upper()
         if kind in VERIFIED_ALERT_KINDS and alert.get("idea_id"):
             stored = (alert.get("alert_detail") or {}).get("verification")
-            said = alert_verification(kind, rows.get(str(alert["idea_id"])), stored)
+            said = lifecycle_verification(alert.get("lifecycle"), stored)
+            row = rows.get(str(alert["idea_id"]))
+            if said is not None and said["ready"] and (row is None or row.get("desk_action") != TAKE):
+                said = None   # Ready is only ever said from a Desk row judged now (T-3114, fails closed)
+            said = said or alert_verification(kind, row, stored)
             if said is not None:
                 alert["verification"] = said
                 name = my_strategies.name_in_lines(said.get("lines") or (stored or {}).get("lines"))

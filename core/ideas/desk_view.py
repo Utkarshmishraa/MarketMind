@@ -162,6 +162,17 @@ def idea_row(item: dict, lane: str, as_of: Any = None, priority: dict | None = N
                        ("Spread", f"{spread:.1f}%" if option and spread is not None else None))
     why = _first(item.get("why_take"), 2) if ready else _first(item.get("watch_reason")
                                                                 or (item.get("paper_only") or {}).get("reason"))
+    # T-3549: the lifecycle of the idea's alert: Ready only once its alert was sent after the confirmation step; a sent
+    # alert that no longer holds keeps its row with the update in plain words ("Was ready at 10:02. No longer ...")
+    life = item.get("lifecycle") if isinstance(item.get("lifecycle"), dict) else {}
+    if lane != "held" and life.get("state") == "CONFIRMING" and ready:
+        status, band, why = "Confirming", WATCH, plain(life.get("words"), WHY_MAX) or why
+        ready = False   # not yet sent: never shown as Ready before its alert
+    elif lane != "held" and not ready and life.get("state") in ("NO_LONGER_TAKEABLE", "NOT_CONFIRMED"):
+        status, why = ("No longer takeable" if life["state"] == "NO_LONGER_TAKEABLE" else "Not alerted"), \
+            plain(life.get("words"), WHY_MAX) or why
+    elif ready and life.get("state") == "STILL_VALID":
+        status = "Ready again"
     detail = pay.get("detail") if isinstance(pay.get("detail"), dict) else {}
     row = {"key": f"idea:{item.get('event_id')}", "band": band, "group": group, "label": idea_label(item),
            "status": status, "numbers": numbers, "why": why or None, "at": _time(item),
@@ -187,6 +198,17 @@ def lane_row(entry: dict) -> dict:
     return {"key": f"lane:{entry.get('trigger_id')}", "band": INFO, "group": group, "label": plain(f"Buy {name}"),
             "status": plain(entry.get("status")) or "Not alerted", "numbers": [], "why": plain(entry.get("words"), WHY_MAX) or None,
             "at": entry.get("at"), "idea_id": entry.get("idea_id"), "kind": "setup"}   # its idea's alert row is not repeated
+
+
+def lifecycle_row(entry: dict) -> dict:
+    """T-3549 (owner 14 Nov 2026: an alert is never removed after the user was told): an idea whose alert was sent this
+    session and whose queue row has left (approved, lapsed, ended) as an info row with its last state and line."""
+    state = str(entry.get("state") or "")
+    band = WATCH if state in ("READY", "STILL_VALID") else INFO
+    return {"key": f"life:{entry.get('idea_id')}", "band": band, "group": "other",
+            "label": plain(entry.get("label")) or "Idea", "status": plain(entry.get("status")) or "Ended", "numbers": [],
+            "why": plain(entry.get("words"), WHY_MAX) or None, "at": entry.get("since"), "idea_id": entry.get("idea_id"),
+            "kind": "setup"}
 
 
 def waiting_row(link: dict, choices: list[dict] | None = None) -> dict:
@@ -389,7 +411,13 @@ def _ideas(result: dict, priority: dict | None = None) -> list[dict]:
     rows = [idea_row(i, lane, result.get("as_of"), priority) for lane in desk_action.LANES if lane != "held" for i in queue.get(lane) or []
             if isinstance(i, dict)]
     why = queue.get("why_none") if isinstance(queue.get("why_none"), dict) else {}
-    rows += [lane_row(e) for e in why.get("lane_rows") or [] if isinstance(e, dict)]   # T-3472
+    # T-3549: an idea whose alert was sent and whose row left the queue stays on the Desk with its last state
+    ended = {str(e["idea_id"]): e for e in why.get("lifecycle_rows") or [] if isinstance(e, dict) and e.get("idea_id")}
+    lanes = [e for e in why.get("lane_rows") or [] if isinstance(e, dict)]
+    rows += [lane_row({**e, "status": ended[str(e["idea_id"])]["status"], "words": ended[str(e["idea_id"])]["words"]}
+                      if str(e.get("idea_id") or "") in ended else e) for e in lanes]   # T-3472
+    in_lane = {str(e.get("idea_id")) for e in lanes if e.get("idea_id")}
+    rows += [lifecycle_row(e) for idea_id, e in ended.items() if idea_id not in in_lane]
     choices = link_choices(result.get("active"))
     rows += [waiting_row(w, choices) for w in result.get("waiting") or [] if isinstance(w, dict)]
     return rows

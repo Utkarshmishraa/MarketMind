@@ -120,8 +120,11 @@ def test_a_trigger_becomes_one_alert_through_the_alert_service_with_its_delay(st
     assert len(inbox) == 1 and inbox[0]["status"] == "PENDING_APPROVAL"
     assert inbox[0]["title"].startswith("RELIANCE 1520 CE · entry 25.2 · stop ") and inbox[0]["title"].endswith("· Alert sent")
     assert "OI 120 lots" in inbox[0]["title"] and "spread 0.6%" in inbox[0]["title"] and "· 5 s" in inbox[0]["title"]
-    alerts = _rows(store, "SELECT * FROM alerts")
-    assert len(alerts) == 1 and alerts[0]["kind"] == "NEW_IDEA" and alerts[0]["state"] == "FIRING"
+    # T-3549: on the live store the alert waits for the Desk's confirmation step (no sound yet, nothing to take back);
+    # its NEW_IDEA is held as one CONFIRMING track naming the Desk row (test_t3549_alert_lifecycle drives the send)
+    assert _rows(store, "SELECT * FROM alerts") == []
+    held = _rows(store, "SELECT state, alert_kind, held_ref FROM alert_lifecycle")
+    assert held == [{"state": "CONFIRMING", "alert_kind": "NEW_IDEA", "held_ref": inbox[0]["event_id"]}]
     idea = _rows(store, "SELECT * FROM ideas")
     assert len(idea) == 1 and idea[0]["family"] == "INTRADAY_BREAKOUT" and idea[0]["status"] == "ACTIVE"
     log = _rows(store, "SELECT * FROM option_lane_log")
@@ -136,7 +139,8 @@ def test_the_same_trigger_on_later_closes_is_never_a_second_alert(store):
     _run(lane, 10)
     for minute in (11, 12, 13):
         assert _run(lane, minute) == []
-    assert len(_rows(store, "SELECT * FROM alerts")) == 1 and len(_rows(store, "SELECT * FROM option_lane_log")) == 1
+    # T-3549: one held alert (sent by the Desk's confirmation step), one lane decision
+    assert len(_rows(store, "SELECT * FROM alert_lifecycle")) == 1 and len(_rows(store, "SELECT * FROM option_lane_log")) == 1
     assert lane.quote_reads == 1
 
 

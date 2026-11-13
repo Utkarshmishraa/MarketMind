@@ -46,6 +46,19 @@ function Stress({stress, math}) {
 }
 
 /** The card's body. `kind` = confirmed | single | suggestion. `onConfirm` / `onDissolve` are given only to the owner. */
+// T-3549 Part 4: what lies ahead (the trades service's forward view: sessions to expiry, the delivery window, holidays,
+// official scheduled events up to the last expiry) in its own words, and what it does not check. Information only.
+export function Ahead({forward}) {
+  if (!forward || typeof forward !== 'object') return null;
+  const lines = Array.isArray(forward.lines) ? forward.lines : [];
+  return <div data-testid="strategy-ahead">
+    <p className={styles.head}>Ahead</p>
+    {forward.error ? <p className={styles.dim}>{forward.error}.</p> : null}
+    {lines.length ? <ul className={styles.dim}>{lines.map((l, i) => <li key={i}>{l}</li>)}</ul> : null}
+    {forward.not_covered ? <p className={styles.dim}>{forward.not_covered}.</p> : null}
+  </div>;
+}
+
 export function StrategyBody({strategy, kind = 'confirmed', onConfirm = null, onDissolve = null, busy = false, error = ''}) {
   const math = strategy?.math || {};
   const payoff = math.payoff || {};
@@ -82,6 +95,7 @@ export function StrategyBody({strategy, kind = 'confirmed', onConfirm = null, on
     <p className={styles.head}>Payoff at expiry</p>
     <PayoffChart curve={math.curve} breakevens={exact ? payoff.breakevens : []} spot={math.mark?.underlying?.price ?? null} />
     <Stress stress={math.stress} math={math} />
+    <Ahead forward={strategy?.forward} />
     {onConfirm || onDissolve ? <div className={styles.actions}>
       {onConfirm ? <button type="button" className={styles.button} disabled={busy} data-testid="strategy-confirm"
         onClick={() => onConfirm(strategy)}>Group these legs as one strategy</button> : null}

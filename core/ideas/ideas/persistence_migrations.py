@@ -145,6 +145,30 @@ _MIGRATIONS = [Migration(1, "journal and alert history", sql=(
     # a second ACKED / SNOOZED row. The client's own reference of one click makes it one row: unique per
     # (alert_id, action, client_ref); rows without a reference (every producer event, older clients) are unchanged.
     Migration(11, "alert events: idempotency key of a client action (T-3503)", apply=lambda conn: _alert_events_client_ref(conn)),
+    # T-3549 (owner 14 Nov 2026: never alert and then remove the alert): the lifecycle of an idea's "take it" alert
+    # (ideas/alerts/lifecycle.py). alert_lifecycle is one row per idea and IST session (its current state, written only
+    # by ideas/alerts/service.py); alert_updates is the append-only list of every change after the confirmation step
+    # (READY sent, NO_LONGER_TAKEABLE, STILL_VALID, CLOSED, EXPIRED, NOT_CONFIRMED), each linked to its alert.
+    Migration(12, "alert lifecycle and append-only updates (T-3549)", sql=(
+        """CREATE TABLE IF NOT EXISTS alert_lifecycle (
+          session TEXT NOT NULL, idea_id TEXT NOT NULL, state TEXT NOT NULL CHECK (state IN ('CONFIRMING','SETTING_UP',
+          'READY','NO_LONGER_TAKEABLE','STILL_VALID','CLOSED','EXPIRED','NOT_CONFIRMED')), alert_kind TEXT NOT NULL,
+          alert_id TEXT, held_ref TEXT, ok_since TEXT, passes INTEGER NOT NULL DEFAULT 0, sent_at TEXT, since TEXT,
+          reason TEXT NOT NULL DEFAULT '', grp TEXT, label TEXT NOT NULL DEFAULT '', words TEXT NOT NULL DEFAULT '',
+          updated_at TEXT NOT NULL, PRIMARY KEY (session, idea_id))""",
+        "CREATE INDEX IF NOT EXISTS alert_lifecycle_alert ON alert_lifecycle(alert_id)",
+        "CREATE INDEX IF NOT EXISTS alert_lifecycle_held ON alert_lifecycle(held_ref)",
+        """CREATE TABLE IF NOT EXISTS alert_updates (
+          id INTEGER PRIMARY KEY AUTOINCREMENT, session TEXT NOT NULL, idea_id TEXT NOT NULL, alert_id TEXT,
+          at TEXT NOT NULL, state TEXT NOT NULL, reason TEXT NOT NULL DEFAULT '', grp TEXT, words TEXT NOT NULL,
+          producer TEXT NOT NULL)""",
+        "CREATE INDEX IF NOT EXISTS alert_updates_idea ON alert_updates(session, idea_id, id)",
+        "CREATE INDEX IF NOT EXISTS alert_updates_alert ON alert_updates(alert_id, id)",
+        """CREATE TRIGGER IF NOT EXISTS alert_updates_no_update BEFORE UPDATE ON alert_updates
+          BEGIN SELECT RAISE(ABORT, 'alert_updates is append-only (T-3549)'); END""",
+        """CREATE TRIGGER IF NOT EXISTS alert_updates_no_delete BEFORE DELETE ON alert_updates
+          BEGIN SELECT RAISE(ABORT, 'alert_updates is append-only (T-3549)'); END""",
+    )),
 ]
 
 

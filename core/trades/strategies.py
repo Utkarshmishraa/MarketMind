@@ -196,6 +196,25 @@ def life_of(legs: list[dict], payloads: dict[str, dict], now: datetime, schedule
     return []
 
 
+ENDED_STATUSES = ("CLOSED", "EXPIRED", "SETTLED", DISSOLVED)
+
+
+def forward_of(parent: dict, legs: list[dict], now: datetime) -> dict | None:
+    """T-3549 Part 4: what lies ahead of an open strategy (shared.contracts.forward_view: sessions to each expiry, the
+    stock-option delivery-margin window, exchange holidays and the official scheduled events up to its last expiry, and
+    what is not checked). None for an ended strategy. Information only: never a block."""
+    if str(parent.get("status") or "").upper() in ENDED_STATUSES or not legs:
+        return None
+    from shared.contracts import forward_view, option_facts
+    day = shared.session.session_of(now) or now.astimezone(shared.session.IST).date()
+    rows = [{**leg, "underlying": leg.get("underlying") or parent.get("underlying")} for leg in legs]
+    try:
+        return forward_view.forward(day, rows, events=option_facts.load_events())
+    except Exception as exc:  # noqa: BLE001 - a calendar that cannot be read is said, never a guessed date
+        return {"lines": [], "items": [], "error": f"the forward view could not be built: {type(exc).__name__}",
+                "not_covered": forward_view.NOT_COVERED_WORDS}
+
+
 class StrategyBook:
     """The strategies of the owner's trades, over the tracker's one repository (TradeRepository.connect)."""
 
@@ -241,6 +260,7 @@ class StrategyBook:
             if any(leg["ref_kind"] != PERSONAL for leg in legs):
                 pnl["reason"] = STATED_REASON
         return {**parent, "legs": legs, "structure": " + ".join(sl.exposure(leg) for leg in legs), "pnl": pnl,
+                "forward": forward_of(parent, legs, self.clock.now()),
                 "pnl_figures_basis": FIGURES_BASIS, "legs_state": legs_state(own) if legs else DISSOLVED,
                 "legs_state_basis": LEGS_STATE_BASIS,
                 "later": {name: None for name in sl.LATER_PHASES}, "later_reason": sl.LATER_PHASES}
@@ -272,6 +292,7 @@ class StrategyBook:
                 unreadable.append({"leg_key": key, "reason": str(exc)})
                 continue
             one["pnl"] = sl.combine([figures_of(pos, key)])
+            one["forward"] = forward_of(one, one["legs"], now)
             singles.append(one)
             free.append(pos)
         return {"as_of": _iso(now), "contract": sl.CONTRACT, "strategies": strategies, "single_legs": singles,
