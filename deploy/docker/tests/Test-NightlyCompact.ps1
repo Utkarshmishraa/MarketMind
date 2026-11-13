@@ -27,7 +27,10 @@ Set-Content -LiteralPath (Join-Path `$dir 'manifest.json') -Value '{"files": [{"
 exit 0
 "@
     $marker = Join-Path $Dir 'compact-ran'
+    # T-3556: the compaction and the external copy also write a stderr line first (as the drill stub below): under the old
+    # 'Stop' + 2>&1 the step was cut off and logged with no exit code; now it runs on and its exit code judges it
     Set-Content -LiteralPath (Join-Path $Dir 'compact.ps1') -Encoding utf8 -Value @"
+[Console]::Error.WriteLine('a warning on stderr')
 Set-Content -LiteralPath '$marker' -Value 'ran'
 Write-Output '{"ok": true, "action": "skip", "reason": "stub"}'
 exit 0
@@ -35,6 +38,7 @@ exit 0
     # T-3028: the external-drive copy of the snapshot (Copy-BackupToDrive.ps1 stub): records its arguments
     $copyMarker = Join-Path $Dir 'copy-args'
     Set-Content -LiteralPath (Join-Path $Dir 'copy.ps1') -Encoding utf8 -Value @"
+[Console]::Error.WriteLine('a warning on stderr')
 Set-Content -LiteralPath '$copyMarker' -Value (`$args -join ' ')
 Write-Output 'Copied and verified (stub)'
 exit 0
@@ -59,6 +63,10 @@ try {
     $lines = Invoke-Nightly $d $s
     $c = @($lines | Where-Object { $_.event -eq 'compact' })
     Check (Test-Path -LiteralPath (Join-Path $d 'compact-ran')) 'verified snapshot: the compaction did not run'
+    # T-3556: one place runs every after-snapshot child (Invoke-NightlyChild: 'Continue', restored in finally); no step
+    # captures a child's 2>&1 on its own
+    $ns = Get-Content -LiteralPath $nightly -Raw
+    Check (([regex]::Matches($ns, 'Invoke-NightlyChild -Row')).Count -eq 4 -and ([regex]::Matches($ns, '2>&1 \|')).Count -eq 2) 'Nightly-Snapshot: a step captures a child''s 2>&1 outside Invoke-NightlyChild'
     Check ($c.Count -eq 1 -and $c[0].exit -eq 0 -and $c[0].detail -match '"action": "skip"') "compact line: $($c | ConvertTo-Json -Compress)"
     # T-3028: a verified snapshot is copied to the external drive (-Kind snapshot) and the run logs it
     $x = @($lines | Where-Object { $_.event -eq 'external_copy' })

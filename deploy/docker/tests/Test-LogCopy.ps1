@@ -36,6 +36,14 @@ try {
     $said = @(Write-MmLogCopy -RepoRoot $repo -Python $fails 6>&1 | ForEach-Object { "$_" })
     Check 'two failed tries print one loud WARNING line and return nothing' ($said.Count -eq 1 -and $said[0] -like 'WARNING: Whole-day logs: not copied*tried 2 times*') ($said -join ' | ')
 
+    # T-3522: the jobs CPU target goes through the same runner with its own flag, one try; a failure is one loud line
+    $echo = Join-Path $tmp 'echo-flag.cmd'
+    Set-Content -LiteralPath $echo -Encoding ascii -Value "@echo off`r`necho Jobs CPU: off-market: 18 CPUs -^> changed (flag %2)`r`nexit /b 0"
+    $said = @(Write-MmJobsCpuTarget -RepoRoot $repo -Python $echo 6>&1 | ForEach-Object { "$_" })
+    Check 'jobs CPU: the watchdog runs with --jobs-cpus and its line is printed' ($said.Count -eq 1 -and $said[0] -eq 'Jobs CPU: off-market: 18 CPUs -> changed (flag --jobs-cpus)') ($said -join ' | ')
+    $said = @(Write-MmJobsCpuTarget -RepoRoot $repo -Python $fails 6>&1 | ForEach-Object { "$_" })
+    Check 'jobs CPU: a failure is one loud WARNING line, no stop' ($said.Count -eq 1 -and $said[0] -like 'WARNING: Jobs CPU: not set after the deploy (exit 1)*') ($said -join ' | ')
+
     $runner = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\Run-Docker.ps1') -Raw
     $at = $runner.IndexOf('Write-MmLogCopy -RepoRoot')
     Check 'Run-Docker copies before the compose step' ($at -gt 0 -and $at -lt $runner.IndexOf('if (-not $skipCompose) { & docker @dockerArgs')) "$at"
