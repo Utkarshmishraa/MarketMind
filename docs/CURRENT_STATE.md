@@ -15,15 +15,15 @@
 | jobs | `3078f7cf` | 13 Nov 08:06 IST | deploy/gate of 3078f7cf, check passed |
 | market-data | `3078f7cf` | 13 Nov 08:06 IST | deploy/gate of 3078f7cf, check passed |
 | trades | `3078f7cf` | 13 Nov 08:06 IST | deploy/gate of 3078f7cf, check passed |
-| web | `3078f7cf` | 13 Nov 08:06 IST | deploy/gate of 3078f7cf, check passed |
+| web | `92b3673c` | 13 Nov 09:46 IST | hotfix of 92b3673c, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 13 Nov 09:46 IST · `92b3673c` · hotfix: web, check passed · web at 92b3673c; no ticket names this commit
 - 13 Nov 08:06 IST · `3078f7cf` · deployed, check passed · every service at 3078f7cf; no ticket names this commit
 - 13 Nov 06:15 IST · `32e24032` · collector deployed, check passed · collector at 32e24032; no ticket names this commit
 - 13 Nov 06:09 IST · `32e24032` · deployed, check passed · T-3363, T-3417, T-3418, T-3419, T-3420, T-3423, T-3424, T-3426, T-3427, T-3430, T-3432, T-3433
 - 13 Nov 05:57 IST · `94aeba76` · rolled back to 94aeba76 after 469e54ed · every service at 94aeba76; no ticket names this commit
-- 13 Nov 05:56 IST · `469e54ed` · not deployed: the deploy stopped · every service at 469e54ed; no ticket names this commit
 <!-- status:live:end -->
 
 **Open P0/P1 tickets** (100):
