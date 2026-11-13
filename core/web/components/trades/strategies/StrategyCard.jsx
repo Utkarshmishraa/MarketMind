@@ -7,7 +7,7 @@
 // your legs. There is no order control here: nothing on this card places, modifies or cancels an order.
 import styles from './Strategies.module.css';
 import PayoffChart from './PayoffChart';
-moneyOrWord, stressTable,
+import {breakevenWords, chargesWords, greekRows, inputLabels, legFacts, marginWords, netWords, movePct, pnlWords, points, moneyOrWord, stressTable,
   whyUnknown} from './strategy-words';
 
 const STRUCTURE = {LONG_CALL: 'long call', SHORT_CALL: 'short call', LONG_PUT: 'long put', SHORT_PUT: 'short put',
