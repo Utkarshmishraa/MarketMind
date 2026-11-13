@@ -4,7 +4,7 @@
 // Before there was no such card (System showed nothing about which sessions each dataset holds). Fixed data and clock.
 import {describe, expect, it} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
-import {backfillLine, captureLine, dataCollectionCard, datasetRow, dayText, ticksLine} from '../components/system/data-collection.js';
+import {backfillLine, captureLine, coverageLines, dataCollectionCard, datasetRow, dayText, ticksLine} from '../components/system/data-collection.js';
 import DataCollectionBody, {DataCollectionDetail} from '../components/system/DataCollection.jsx';
 import ORDER from '../../config/ui/order.json';
 
@@ -67,6 +67,23 @@ describe('T-2124 Data collection card', () => {
     expect(captureLine(null)).toBeNull();
     expect(renderToStaticMarkup(<DataCollectionBody card={card} />)).toContain('Raw market capture');
     expect(renderToStaticMarkup(<DataCollectionDetail card={card} />)).toContain('no Kite connection is open');
+  });
+
+  // T-3515 (owner 14 Nov 2026): captured vs not captured per exchange and strike band, in the service's words
+  it('shows each exchange and strike band as captured and not captured, never as complete', () => {
+    const rows = [{key: 'NFO-near', label: 'NSE F&O near the money', value: '1,800 of 9,000 captured', level: 'watch',
+      text: 'NSE F&O near the money: 1,800 of 9,000 contracts captured now, 1,750 updated today; 7,200 not captured.'},
+    {key: 'BFO-near', label: 'BSE F&O near the money', value: '200 of 248 captured', level: 'bogus',
+      text: 'BSE F&O near the money: 200 of 248 contracts captured now, 150 updated today; 48 not captured.'}];
+    const card = dataCollectionCard({...VIEW, raw_capture: {label: 'Raw market capture', word: 'Capturing', tone: 'ok', text: 'ok', coverage_rows: rows}});
+    expect(coverageLines({coverage_rows: rows}).map(r => r.level)).toEqual(['watch', 'watch']);
+    const html = renderToStaticMarkup(<DataCollectionBody card={card} />);
+    expect(html).toContain('NSE F&amp;O near the money');
+    expect(html).toContain('200 of 248 captured');
+    const detail = renderToStaticMarkup(<DataCollectionDetail card={card} />);
+    expect(detail).toContain('7,200 not captured');
+    expect((html + detail).toLowerCase()).not.toContain('complete');
+    expect(dataCollectionCard(VIEW).coverage).toEqual([]);
   });
 
   it('a failed or missing read is never shown as healthy', () => {

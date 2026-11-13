@@ -33,3 +33,20 @@ def test_a_capture_failure_raises_the_card_to_act_now():
     view = _view({"raw_capture": FAILURE, "ticks_today": {"session": "2026-11-12", "accepted": 0, "rejected": 0}})
     assert view["raw_capture"]["tone"] == "act" and view["level"] == "act"
     assert "Raw market capture" in view["headline"]
+
+
+def test_t3515_the_page_says_captured_and_not_captured_per_exchange_and_band_never_complete():
+    """T-3515 (owner 14 Nov 2026). Old behaviour: one total only; no strike band, no BSE row, no 'not captured' count."""
+    cov = {"intended": 41714, "subscribed": 2000, "received": 1900, "unjudged": {"BFO": "BSE session not verified"},
+           "bands": [{"exchange": "NFO", "band": "near", "intended": 9000, "planned": 1800, "subscribed": 1800, "seen": 1750},
+                     {"exchange": "NFO", "band": "far", "intended": 32220, "planned": 0, "subscribed": 0, "seen": 0},
+                     {"exchange": "BFO", "band": "near", "intended": 248, "planned": 200, "subscribed": 200, "seen": 150},
+                     {"exchange": "BFO", "band": "wings", "intended": 0, "planned": 0, "subscribed": 0, "seen": 0}]}
+    rows = raw_capture_line({"raw_capture": {**CAPTURING, "coverage": cov}})["coverage_rows"]
+    assert [r["label"] for r in rows] == ["NSE F&O near the money", "NSE F&O far strikes", "BSE F&O near the money"]
+    assert rows[0]["text"] == ("NSE F&O near the money: 1,800 of 9,000 contracts captured now, 1,750 updated today; "
+                               "7,200 not captured.")
+    assert rows[1]["value"] == "0 of 32,220 captured" and rows[1]["level"] == "watch"
+    assert "BSE session hours are not verified" in rows[2]["text"]
+    assert not any("complete" in r["text"].lower() for r in rows)
+    assert raw_capture_line({"raw_capture": CAPTURING})["coverage_rows"] == []

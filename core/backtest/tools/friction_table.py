@@ -156,10 +156,11 @@ def read_ideas(db: Path) -> dict[str, set]:
 
 
 def read_tape(live: Path, spots: Spots, cells: Cells, bands: list[list], quality: dict, sessions: dict,
-              ideas: dict, everyone: array, orders: dict | None = None) -> dict:
+              ideas: dict, everyone: array, orders: dict | None = None, used: dict | None = None) -> dict:
     """Every session folder of the tape into ``cells``; the quotes of the contracts in ``orders`` ({day: {symbol: [...]}})
     are returned as {day: {symbol: [(epoch, bid, ask)]}} for the execution excess. ``everyone``: every stock reading,
-    for the all-contract figure kept beside the table."""
+    for the all-contract figure kept beside the table. ``used`` ({day: {symbol}}) collects the contracts whose quotes
+    entered a cell (T-3515: the report states their capture coverage)."""
     held: dict = {}
     for day in sorted(p.name for p in live.iterdir() if p.is_dir()):
         wanted = (orders or {}).get(day) or {}
@@ -215,6 +216,8 @@ def read_tape(live: Path, spots: Spots, cells: Cells, bands: list[list], quality
                     money = moneyness_band(q.get("option_type"), q.get("strike"), spot)
                     cells.add(cls, money, when, _band_label((bid + ask) / 2), half, day)
                     sessions[cls].add(day)
+                    if used is not None:
+                        used.setdefault(day, set()).add(symbol)
         seen.clear()
     return held
 
@@ -301,6 +304,14 @@ def execution_excess(orders: dict, quotes: dict) -> dict:
     return out
 
 
+def quote_coverage(capture_root: Path, used: dict) -> str:
+    """T-3515: one line on how much of the tape's contracts the collector's capture held on those sessions (its stored
+    coverage records, capture/coverage-<day>.json, read-only); a session without a record is named as unknown."""
+    from collector.capture_pool import read_coverage
+    from collector.instruments import used_coverage_line
+    return used_coverage_line({day: read_coverage(capture_root, day) for day in used}, used)
+
+
 def build(data: Path) -> dict:
     live = data / "replay-data" / "data" / "live_sessions"
     bands = time_bands()
@@ -309,7 +320,8 @@ def build(data: Path) -> dict:
     spots = Spots(data / "replay-data" / "data" / "market_minds" / "bars_1m")
     ideas = read_ideas(data / "jobs-state" / "data" / "orchestrator-paper-ledger.sqlite3")
     everyone = array("f")
-    quotes = read_tape(live, spots, cells, bands, quality, sessions, ideas, everyone, orders)
+    used: dict = {}
+    quotes = read_tape(live, spots, cells, bands, quality, sessions, ideas, everyone, orders, used)
     read_chain(data / "insight-data-state" / "data" / "snapshots.db", cells, bands, quality, sessions)
     rows = cells.rows()
     classes = {cls: {"source": "CHAIN" if cls in CHAIN_CLASSES else "TAPE", "population": POPULATION[cls],
@@ -335,7 +347,8 @@ def build(data: Path) -> dict:
                                            "figure is favourably selected and is not charged"),
                                  "charged": ["INDEX|MARKET"],
                                  "groups": execution_excess(orders, quotes)},
-            "quality": dict(sorted(quality.items())), "cells": rows}
+            "quality": dict(sorted(quality.items())), "cells": rows,
+            "quote_coverage": quote_coverage(data / "replay-data" / "data" / "market_minds", used)}
     import hashlib
     body["version"] = hashlib.sha256(json.dumps(rows, sort_keys=True).encode()).hexdigest()[:12]
     return body

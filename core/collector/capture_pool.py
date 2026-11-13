@@ -32,7 +32,7 @@ from pathlib import Path
 from typing import Callable, Dict, List, Optional, Sequence, Set
 
 from .bars import IST
-from .instruments import Instrument, coverage
+from .instruments import KITE_INSTRUMENTS_PER_CONNECTION, UNJUDGED, Instrument, coverage
 from .raw_capture import CaptureHealth, RawSpool
 from .raw_retention import KeepLedger, disk_budget
 from .telemetry import emitter
@@ -42,9 +42,50 @@ _emit = emitter(log)
 DRAIN_PER_STEP = 50_000                 # pool packets written per loop step (the rest wait: storage lag)
 CONNECT_TIMEOUT_S = 45.0                # a port neither open nor failed by then is restarted (as the engine's)
 HOUSEKEEP_EVERY_S = 60.0                # T-3302: the keep ledger is written and the disk budget re-read this often
-KEY_WORDS = {"engine": "the engine's key", "other": "the second key"}
+KEY_WORDS ={"engine": "the engine's key", "other": "the second key"}
 OTHER_KEY_IDLE = "the second Kite key is not logged in: its contracts are not captured"
 ACTIVE_MAIN_STATES = ("connected", "connecting", "disconnected", "stale", "noreconnect", "error")
+
+
+def coverage_path(root: Path, day: str) -> Path:
+    """The one stored coverage record of a session day (written only by RawCapture._store_coverage)."""
+    return Path(root) / "capture" / f"coverage-{day}.json"
+
+
+def read_coverage(root: Path, day: str) -> Optional[dict]:
+    """A stored coverage record (read-only), None when that day has none or it is unreadable."""
+    try:
+        body = json.loads(coverage_path(root, day).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return body if isinstance(body, dict) else None
+
+
+def evaluating_path(root: Path) -> Path:
+    """T-3531 class 2: the contracts the strategy engine published as under evaluation (POST /capture/evaluating)."""
+    return Path(root) / "capture" / "evaluating.json"
+
+
+def read_evaluating(root: Path) -> List[str]:
+    """The published hook list (canonical ``EXCHANGE:SYMBOL`` ids, publish order); empty when none was published."""
+    try:
+        body = json.loads(evaluating_path(root).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    rows = body.get("contracts") if isinstance(body, dict) else None
+    return [str(x) for x in rows if isinstance(x, str)] if isinstance(rows, list) else []
+
+
+def write_evaluating(root: Path, ids: Sequence[str], now: float) -> Path:
+    """Replace the hook list (atomic). The collector is its one writer; the next morning plan reads it."""
+    path = evaluating_path(root)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps({"schema": "mm.capture_evaluating.v1", "contracts": list(ids),
+                               "published_at": datetime.fromtimestamp(now, timezone.utc).isoformat()}),
+                   encoding="utf-8")
+    os.replace(tmp, path)
+    return path
 
 
 class _Conn:
@@ -81,7 +122,7 @@ class RawCapture:
                  port_factory: Optional[Callable[[], object]] = None, clock: Callable[[], float] = time.time,
                  in_session: Callable[[float], bool] = lambda _e: False, reconnect=(5.0, 60.0, 0.2),
                  rand: Callable[[], float] = random.random, free_mb=None, threaded: bool = False,
-                 budget: Optional[dict] = None):
+                 budget: Optional[dict] = None, coverage_every_s: float = 300.0):
         self.root = Path(root)
         self.enabled = bool(raw)
         self.extra_connections = max(0, min(2, int(extra_connections)))
@@ -127,21 +168,31 @@ class RawCapture:
         self._budget: Optional[dict] = None
         self._budget_at = -1e18
         self._keep_flushed_at = -1e18
+        self.band_map: Dict[int, str] = {}
+        self.unjudged: Set[int] = set()       # T-3515: BFO contracts, never judged quiet (no BSE session in shared.session)
+        self.coverage_every_s = float(coverage_every_s)
+        self._coverage_at = -1e18
 
     # -- the plan ----------------------------------------------------------------------------------------------------
     def set_plan(self, day: date, universe: Sequence[Instrument], lists: Sequence[Sequence[Instrument]],
                  note: str = "", tier_map: Optional[Dict[str, List[int]]] = None,
-                 other_lists: Sequence[Sequence[Instrument]] = ()) -> None:
+                 other_lists: Sequence[Sequence[Instrument]] = (), band_map: Optional[Dict[int, str]] = None
+                 ) -> None:
         """Install the day's intended universe and per-connection lists (and ``tier_map``, tier -> candidate tokens in
         plan order, for the coverage record). T-3408: ``other_lists`` are the second key's connections. A running pool
-        restarts on the new lists. A contract on two lists is refused (never on two keys)."""
-        self.stop_pool()
-        self.universe = list(universe)
+        restarts on the new lists. A contract on two lists is refused (never on two keys), and so is a list above Kite's
+        3000 instruments per connection. T-3515: ``band_map`` (token -> strike band) for the coverage facts."""
         lists = [list(x) for x in lists if x][: self.extra_connections]
         other = [list(x) for x in other_lists if x][: self.other_key_connections]
         tokens = [i.token for rows in lists + other for i in rows]
         if len(tokens) != len(set(tokens)):
             raise ValueError("a contract is planned on two capture connections")
+        if any(len(rows) > KITE_INSTRUMENTS_PER_CONNECTION for rows in lists + other):
+            raise ValueError("a capture connection is planned above Kite's 3000 instruments")
+        self.stop_pool()
+        self.universe = list(universe)
+        self.band_map = dict(band_map or {})
+        self.unjudged = {i.token for i in self.universe if i.exchange in UNJUDGED}
         self.conns = [_Conn(n + 1, [i.token for i in rows], key) for n, (key, rows) in
                       enumerate([("engine", r) for r in lists] + [("other", r) for r in other])]
         self.planned = sum(len(c.tokens) for c in self.conns)
@@ -233,6 +284,9 @@ class RawCapture:
         if force or now - self._keep_flushed_at >= HOUSEKEEP_EVERY_S:
             self._keep_flushed_at = now
             self.keep.flush()
+        if self.universe and self.coverage_every_s > 0 and now - self._coverage_at >= self.coverage_every_s:
+            self._coverage_at = now               # T-3515: the session's coverage facts survive a crash mid-day
+            self._store_coverage(now)
         if self.budget_cfg and (force or now - self._budget_at >= HOUSEKEEP_EVERY_S):
             self._budget_at = now
             try:
@@ -389,16 +443,18 @@ class RawCapture:
             out |= conn.subscribed()
         return out
 
-    def coverage(self, now: float) -> dict:
+    def coverage(self, now: float, full: bool = False) -> dict:
+        """The coverage record now. ``full`` (the stored record, GET /capture/coverage): the per underlying / expiry /
+        strike band groups with their last-seen time and the subscribed and seen contracts by id (T-3515)."""
         day = datetime.fromtimestamp(now, IST).date()
         with self._hlock:
-            received = set(self.health.last_recv) if self.health.day == day.isoformat() else set()
-        return coverage(self.universe, self.subscribed(), received, day, self.planned, tier_map=self.tier_map,
-                        planned_tokens=self.planned_tokens,
+            seen_at = dict(self.health.last_recv) if self.health.day == day.isoformat() else {}
+        return coverage(self.universe, self.subscribed(), set(seen_at), day, self.planned, tier_map=self.tier_map,
+                        planned_tokens=self.planned_tokens, band_map=self.band_map, last_seen=seen_at, full=full,
                         limits={"per_connection": self.per_connection, "extra_connections": self.extra_connections,
                                 "other_key_connections": self.other_key_connections,
-                                "kite_per_connection": 3000, "kite_connections_per_key": 3,
-                                "source": "https://kite.trade/docs/connect/v3/websocket/ (retrieved 2026-11-11)"})
+                                "kite_per_connection": KITE_INSTRUMENTS_PER_CONNECTION, "kite_connections_per_key": 3,
+                                "source": "https://kite.trade/docs/connect/v3/websocket/ (retrieved 2026-11-14)"})
 
     def stats(self, now: Optional[float] = None) -> dict:
         now = self._clock() if now is None else now
@@ -416,7 +472,8 @@ class RawCapture:
         subscribed = self.subscribed()
         with self._hlock:
             view = self.health.view(now, expected=cov["intended"] + len(self.main_subscribed - {i.token for i in self.universe}),
-                                    subscribed=subscribed, connections=conns, spool=spool, since=self.since)
+                                    subscribed=subscribed, connections=conns, spool=spool, since=self.since,
+                                    unjudged=self.unjudged)
         if not self.enabled:
             view.update(level="check", word="Off", text="raw capture is switched off (capture.raw)")
         view["coverage"] = cov
@@ -445,9 +502,15 @@ class RawCapture:
 
     def write_coverage(self, now: float) -> Optional[Path]:
         """The day's coverage record, ``capture/coverage-<day>.json`` (atomic), for the review and the archive."""
-        cov = self.coverage(now)
         self.housekeep(now, force=True)
-        path = self.root / "capture" / f"coverage-{cov['day']}.json"
+        return self._store_coverage(now)
+
+    def _store_coverage(self, now: float) -> Optional[Path]:
+        """T-3515: the collector is the one writer of ``capture/coverage-<day>.json`` (the full record: groups by
+        underlying / expiry / strike band with last-seen times, the subscribed and seen contracts); served read-only by
+        GET /capture/coverage and copied by the archive."""
+        cov = self.coverage(now, full=True)
+        path = coverage_path(self.root, cov["day"])
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
             tmp = path.with_suffix(".json.tmp")
