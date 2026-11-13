@@ -69,6 +69,9 @@ REFUSED = "REFUSED"
 # key (as before T-3391). ARCHITECT choices (spacing margins, not Kite rules).
 RATE_LIMIT_WAIT_MAX_S = 5.0
 RATE_LIMITED = "RATE_LIMITED"
+# T-3506: market-data's own queue for a Kite slot was full or waited past the caller lane's limit (kite_limits.yaml
+# queue): the read is answered at once with this status (HTTP 503) and no slot was spent.
+BUSY = "BUSY"
 
 # T-1313: which MIA service asked. Each service's market-data client sends CALLER_HEADER; the app's middleware sets
 # CALLER for the request, and every kite_market_request event and the candle cache counters carry it. A shared
@@ -166,6 +169,8 @@ class KiteClient:
         # T-1976: per family, per caller: lane, calls, total and longest wait for the slot (in-process queue + shared
         # limiter), on /health -> kite_queue_waits; every kite_market_request event carries its own queue_wait_ms
         self.queue_waits: dict[str, dict[str, dict]] = {}
+        # T-3506: per family, the reads refused by the bounded queue (full / waited past the lane's limit), on /health
+        self.queue_refused: dict[str, dict[str, int]] = {}
         self._quote_lock = asyncio.Lock()
         self._quote_cache: dict[str, tuple[float, dict]] = {}
         # T-1716: the quote batch in flight or queued per instrument, and the batch still collecting names behind it
@@ -406,15 +411,28 @@ class KiteClient:
         # alone (the per-process MIN_INTERVAL second limiter is gone), and the HTTP call runs after the grant, so a slow
         # Kite answer no longer stretches the spacing of the calls queued behind it. T-1976: the queue is ordered by
         # lane, and the wait for the slot is measured per caller. T-3391: one queue and budget per account key.
+        # T-3506: the whole wait for the slot (this queue, then the shared spacing) is bounded by the lane's
+        # max_wait_seconds (kite_limits.yaml queue); then the HTTP call has the client's own timeout. Past the bound, or
+        # with the queue full, the read is answered BUSY at once and spends no slot.
         asked = time.perf_counter()
-        async with self._gates.setdefault(self._gate_key(family, account), kite_limiter.LaneGate()).slot(lane):
-            await (kite_limiter.acquire(family) if account == PRIMARY_ACCOUNT
-                   else kite_limiter.acquire(family, account=account))
-            self.queue_granted[family] = self.queue_granted.get(family, 0) + 1
-            self.calls_by_account[account] = self.calls_by_account.get(account, 0) + 1
-            self.last_account = account
-            # G3 #6: a read queued behind the call that got the 403 is answered at once, not sent with the same token
-            self._skip_rejected(fingerprint)
+        limit = kite_limiter.max_wait(lane)
+        try:
+            async with self._gates.setdefault(self._gate_key(family, account), kite_limiter.LaneGate()).slot(lane, limit):
+                with kite_limiter.wait_limit(max(0.0, limit - (time.perf_counter() - asked))):
+                    await (kite_limiter.acquire(family) if account == PRIMARY_ACCOUNT
+                           else kite_limiter.acquire(family, account=account))
+                self.queue_granted[family] = self.queue_granted.get(family, 0) + 1
+                self.calls_by_account[account] = self.calls_by_account.get(account, 0) + 1
+                self.last_account = account
+                # G3 #6: a read queued behind the call that got the 403 is answered at once, not sent with the same token
+                self._skip_rejected(fingerprint)
+        except (kite_limiter.KiteQueueFull, kite_limiter.KiteQueueTimeout) as exc:
+            kind = "full" if isinstance(exc, kite_limiter.KiteQueueFull) else "timed_out"
+            row = self.queue_refused.setdefault(family, {"full": 0, "timed_out": 0})
+            row[kind] += 1
+            self._count_wait(family, lane, (time.perf_counter() - asked) * 1000)
+            self.last_error = f"Kite queue busy ({family}, {lane} lane): {exc}"
+            raise KiteError(self.last_error, BUSY) from exc
         started = time.perf_counter()
         queued = (lane, (started - asked) * 1000)
         self._count_wait(family, *queued)

@@ -9127,7 +9127,7 @@ settings:
     historical: {limit_per_second: 3.0, target_per_second: 2.0}
     other: {limit_per_second: 10.0, target_per_second: 7.0}
   label: Kite request limits per endpoint class
-  meaning: 'The documented Kite Connect request limits per API key (quote 1/s, historical candles 3/s, every other read 10/s) and the target every MIA process spaces its Kite REST calls to (core/kite_limiter.py, one shared budget per endpoint class; a caller waits for its slot, it is never refused). The limits are Kite facts; the targets (at most 70 % of each limit, T-3440) are an architect choice.'
+  meaning: 'The documented Kite Connect request limits per API key (quote 1/s, historical candles 3/s, every other read 10/s) and the target every MIA process spaces its Kite REST calls to (core/kite_limiter.py, one shared budget per endpoint class; a caller waits for its slot, within the bounds of data.kite_limiter_queue). The limits are Kite facts; the targets (at most 70 % of each limit, T-3440) are an architect choice.'
   unit: requests per second
   range: 0 < target <= limit
   risk_class: OPERATIONS
@@ -9159,6 +9159,26 @@ settings:
   enforcement_evidence: 'core/kite_limiter.py lane_for / LaneGate (a malformed block is an import error); market_data/kite.py KiteClient._send queues each Kite call in its family gate by lane; market_data/tests/test_t1976_limiter_lanes.py.'
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: data.kite_limiter_queue
+  group: data
+  source:
+    kind: yaml
+    file: core/config/kite_limits.yaml
+    path: queue
+  default:
+    max_waiters: 1000
+    max_wait_seconds: {urgent: 30, normal: 60, bulk: 600}
+  label: Kite slot wait bounds
+  meaning: 'How long and how many market-data reads may wait for a Kite slot (T-3506). max_waiters: callers waiting at once in one process queue of one endpoint class and key; when full a more urgent newcomer takes the place of the latest least-urgent waiter, else it is refused. max_wait_seconds: per lane, the longest wait for the slot (the queue plus the shared spacing); past it the read is answered BUSY (HTTP 503) and spends no slot. A caller that is cancelled while waiting gives its slot up.'
+  unit: callers; seconds per lane
+  range: max_waiters whole number >= 1; each lane 0 < seconds <= 3600
+  risk_class: OPERATIONS
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  enforcement_evidence: 'core/kite_limiter.py _load_queue (a missing or malformed block is an import error), LaneGate (max_waiters, slot max_wait), acquire_sync / wait_limit; market_data/kite.py KiteClient._send_on; core/market_data/tests/test_t3506_bounded_kite_queue.py.'
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'Bounds against a runaway queue, set far above the waits seen live (T-951: historical queue p90 4.9 s); not tuned. Tune from /health kite_queue_waits and kite_queue_refused.'
 - id: data.kite_accounts
   group: data
   source:

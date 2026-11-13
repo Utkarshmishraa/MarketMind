@@ -4,7 +4,11 @@ Kite Connect limits are per API key, and one key is shared by every process here
 the signal engine, batch jobs). T-3311: with a second Kite account (kite_limits.yaml ``accounts``) each account's key
 has its own budget (``account=``); the primary account keeps the files it always had. The documented limits and the targets live in ONE place, core/config/kite_limits.yaml,
 with their primary-source citation (T-1520). This module spaces calls to a TARGET below each limit; a caller waits
-for its slot (queues), it is never refused. The next-free slot of each family lives in a small file guarded by
+for its slot (queues). T-3506: the wait is bounded (kite_limits.yaml ``queue``): at most ``max_waiters`` callers wait in one
+process's queue of a family (a newcomer of a higher lane takes the place of the last waiter of the lowest lane), and a
+caller waits at most its lane's ``max_wait_seconds`` for its slot (the in-process queue and the shared slot together);
+past either it is refused with KiteQueueFull / KiteQueueTimeout and spends no slot. A caller cancelled while its slot is
+being waited for in the worker thread (``acquire``) takes no later grant: the worker gives the slot up unwritten. The next-free slot of each family lives in a small file guarded by
 an exclusive lock (POSIX flock), so separate processes share it; without the lock facility it degrades to one budget per
 process.
 T-413 (8 Oct 2026): the state directory must be the SAME for every service. The temp directory is not: every unit has
@@ -21,6 +25,8 @@ calls reach Kite; between processes the slots stay first come, first served (flo
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import contextvars
 import heapq
 import json
 import os
@@ -57,16 +63,74 @@ LIMITS, LIMITS_SOURCE = _load_limits()
 from shared.contracts.kite_history import CALLER_LANES, DEFAULT_LANE, LANES, lane_for  # noqa: E402,F401
 
 
+class KiteQueueFull(RuntimeError):
+    """T-3506: this process's queue for the family already holds ``max_waiters`` callers (or a higher lane took this
+    caller's place): refused at once, no slot spent."""
+
+
+class KiteQueueTimeout(RuntimeError):
+    """T-3506: the caller would wait longer than its lane's ``max_wait_seconds`` for a slot: refused, no slot spent."""
+
+
+class _Abandoned(RuntimeError):
+    """The async caller was cancelled while its worker thread waited for the slot: the slot is given up unwritten."""
+
+
+def _load_queue(path: Path = LIMITS_FILE) -> dict:
+    """T-3506: kite_limits.yaml ``queue``: ``max_waiters`` (a whole number >= 1) and ``max_wait_seconds`` per lane (a
+    positive number for each of LANES). A missing or malformed block is an error, never a guess."""
+    import yaml
+    block = (yaml.safe_load(path.read_text(encoding="utf-8")) or {}).get("queue")
+    if not isinstance(block, dict):
+        raise ValueError(f"{path}: queue needs max_waiters and max_wait_seconds")
+    most, waits = block.get("max_waiters"), block.get("max_wait_seconds")
+    if isinstance(most, bool) or not isinstance(most, int) or most < 1:
+        raise ValueError(f"{path}: queue.max_waiters must be a whole number >= 1")
+    if not isinstance(waits, dict) or set(waits) != set(LANES) or any(
+            isinstance(v, bool) or not isinstance(v, (int, float)) or not 0 < v <= 3600 for v in waits.values()):
+        raise ValueError(f"{path}: queue.max_wait_seconds needs a number in (0, 3600] for each of {', '.join(LANES)}")
+    return {"max_waiters": most, "max_wait_seconds": {lane: float(v) for lane, v in waits.items()}}
+
+
+QUEUE = _load_queue()
+_MAX_WAIT: contextvars.ContextVar[float | None] = contextvars.ContextVar("kite_limiter_max_wait", default=None)
+CANCEL_POLL_S = 0.05   # how often a worker waiting for an async caller's slot checks that the caller is still there
+
+
+def max_wait(lane: str | None) -> float:
+    """T-3506: the longest a caller of ``lane`` waits for a Kite slot (kite_limits.yaml queue.max_wait_seconds)."""
+    return QUEUE["max_wait_seconds"][lane if lane in LANES else DEFAULT_LANE]
+
+
+@contextlib.contextmanager
+def wait_limit(seconds: float | None):
+    """T-3506: within the block, ``acquire`` / ``acquire_sync`` refuse (KiteQueueTimeout) a slot that would come later
+    than ``seconds`` after they are asked (None: no limit). A context value, so a worker thread started by ``acquire``
+    sees it and the callers' signatures stay as they are."""
+    token = _MAX_WAIT.set(seconds)
+    try:
+        yield
+    finally:
+        _MAX_WAIT.reset(token)
+
+
 class LaneGate:
     """One process's queue for one endpoint family (T-951: a queue per family, so a quote wait never holds back a
     candle read), ordered by lane, then by arrival (T-1976). ``async with gate.slot(lane):`` holds the family's turn;
     one holder at a time, and on release the earliest waiter of the highest lane goes next. A waiter that is cancelled
-    leaves the queue (a turn handed to it just as it was cancelled is passed on)."""
+    leaves the queue (a turn handed to it just as it was cancelled is passed on).
+    T-3506: at most ``max_waiters`` wait (default kite_limits.yaml queue.max_waiters): when full, a newcomer of a higher
+    lane takes the place of the latest waiter of the lowest lane (that one gets KiteQueueFull), else the newcomer gets
+    KiteQueueFull. ``slot(lane, max_wait)`` gives up after ``max_wait`` seconds in the queue (KiteQueueTimeout).
+    ``refused`` / ``timed_out`` count both."""
 
-    def __init__(self):
+    def __init__(self, max_waiters: int | None = None):
         self._busy = False
         self._waiting: list = []                 # heap of (lane rank, arrival, future)
         self._arrivals = 0
+        self.max_waiters = QUEUE["max_waiters"] if max_waiters is None else int(max_waiters)
+        self.refused = 0
+        self.timed_out = 0
 
     def waiting(self) -> dict[str, int]:
         counts = {lane: 0 for lane in LANES}
@@ -83,26 +147,44 @@ class LaneGate:
                 return
         self._busy = False
 
-    async def _enter(self, lane: str) -> None:
+    async def _enter(self, lane: str, max_wait: float | None = None) -> None:
         if not self._busy and not self._waiting:
             self._busy = True
             return
+        rank = LANES.index(lane if lane in LANES else DEFAULT_LANE)
+        live = [entry for entry in self._waiting if not entry[2].done()]
+        if len(live) != len(self._waiting):      # drop the entries of waiters already gone (bounded memory)
+            self._waiting = live
+            heapq.heapify(self._waiting)
+        if len(live) >= self.max_waiters:
+            worst = max(live, key=lambda entry: (entry[0], entry[1]))   # the lowest lane's latest arrival
+            self.refused += 1
+            if worst[0] <= rank:
+                raise KiteQueueFull(f"{len(live)} Kite reads already wait in this queue (at most {self.max_waiters})")
+            worst[2].set_exception(KiteQueueFull(f"a more urgent Kite read took this place in a full queue "
+                                                 f"(at most {self.max_waiters} wait)"))
         future = asyncio.get_running_loop().create_future()
         self._arrivals += 1
-        heapq.heappush(self._waiting, (LANES.index(lane if lane in LANES else DEFAULT_LANE), self._arrivals, future))
+        heapq.heappush(self._waiting, (rank, self._arrivals, future))
         try:
-            await future
-        except asyncio.CancelledError:
-            if future.done() and not future.cancelled():
+            if max_wait is None:
+                await future
+            else:
+                await asyncio.wait_for(future, max_wait)
+        except (asyncio.CancelledError, asyncio.TimeoutError) as exc:
+            if future.done() and not future.cancelled() and future.exception() is None:
                 self._release()                  # it was handed the turn as it was cancelled: hand it on
+            if isinstance(exc, asyncio.TimeoutError):
+                self.timed_out += 1
+                raise KiteQueueTimeout(f"waited over {max_wait:g} s in the Kite queue") from None
             raise
 
-    def slot(self, lane: str):
+    def slot(self, lane: str, max_wait: float | None = None):
         gate = self
 
         class _Slot:
             async def __aenter__(self):
-                await gate._enter(lane)
+                await gate._enter(lane, max_wait)
 
             async def __aexit__(self, *exc):
                 gate._release()
@@ -296,7 +378,15 @@ async def acquire(family: str, account: str | None = None) -> None:
     # Grant in the worker while holding the shared lock. Scheduling a future
     # reservation then sleeping outside the lock can compress grants after a
     # delayed wakeup, despite correctly spaced reservation timestamps.
-    await asyncio.to_thread(acquire_sync, family, None, None, account)
+    # T-3506: a cancelled caller's worker would go on waiting and take a grant nobody uses; the event tells it to give
+    # the slot up unwritten (checked every CANCEL_POLL_S while it waits). The wait limit (wait_limit) reaches the worker
+    # through the copied context.
+    abandoned = threading.Event()
+    try:
+        await asyncio.to_thread(acquire_sync, family, None, None, account, abandoned=abandoned)
+    except asyncio.CancelledError:
+        abandoned.set()
+        raise
 
 
 # T-1143 (owner 20 Oct: "keep check if we are not hitting limit on kite api"): every grant is counted here, the one place
@@ -333,7 +423,22 @@ def _record(path: Path, granted: float, waited: float) -> None:
 _local_usage: dict[str, list] = {}
 
 
-def _grant_in(path: Path, step: float, now=None, sleep=None) -> float:
+def _wait_for(next_at: float, asked: float, now, sleep, limit: float | None, abandoned) -> None:
+    """Sleep until ``next_at`` (the family's next free slot). T-3506: refuse at once (KiteQueueTimeout, nothing written)
+    when that slot is later than ``limit`` seconds after ``asked``; with ``abandoned`` (an async caller's event) sleep in
+    CANCEL_POLL_S steps and give up (_Abandoned, nothing written) once it is set."""
+    while True:
+        if abandoned is not None and abandoned.is_set():
+            raise _Abandoned("the caller is gone")
+        delay = next_at - now()
+        if delay <= 0:
+            return
+        if limit is not None and next_at - asked > limit:
+            raise KiteQueueTimeout(f"the next Kite slot is {next_at - asked:.1f} s away (at most {limit:g} s)")
+        sleep(delay if abandoned is None else min(delay, CANCEL_POLL_S))
+
+
+def _grant_in(path: Path, step: float, now=None, sleep=None, limit: float | None = None, abandoned=None) -> float:
     import fcntl
     now, sleep = now or time.time, sleep or time.sleep   # read at call time (T-1541: a default bound at import ignores a patched clock)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -346,11 +451,7 @@ def _grant_in(path: Path, step: float, now=None, sleep=None) -> float:
                 next_at = float(handle.read().strip() or 0)
             except ValueError:
                 next_at = 0.0
-            while True:
-                delay = next_at - now()
-                if delay <= 0:
-                    break
-                sleep(delay)
+            _wait_for(next_at, asked, now, sleep, limit, abandoned)
             granted = now()
             handle.seek(0)
             handle.truncate()
@@ -362,31 +463,30 @@ def _grant_in(path: Path, step: float, now=None, sleep=None) -> float:
     return granted   # T-994: the instant this grant was decided under the lock (what the spacing is measured from)
 
 
-def acquire_sync(family: str, now=None, sleep=None, account: str | None = None) -> float:
+def acquire_sync(family: str, now=None, sleep=None, account: str | None = None, *, abandoned=None) -> float:
     """Wait for this family's next slot; returns the grant time (T-994: a caller that reads the clock itself after this
     returns can be paused in between under load, so spacing is measured from the returned grant). ``now`` / ``sleep``
     are the clock (as for ``reserve``): tests pass a fixed one (T-1541), live uses the wall clock. ``account``
-    (T-3311): whose API key the call spends; None = the primary account."""
+    (T-3311): whose API key the call spends; None = the primary account. T-3506: inside ``wait_limit(s)`` a slot more
+    than ``s`` seconds away is refused (KiteQueueTimeout) without being taken; ``abandoned`` (set by ``acquire`` when its
+    caller is cancelled) gives the slot up unwritten (_Abandoned)."""
     now, sleep = now or time.time, sleep or time.sleep
+    limit = _MAX_WAIT.get()
     step, path = interval(family), _state_file(family, account)
     local_key = _budget_name(family, account)
     try:
         try:
-            return _grant_in(path, step, now, sleep)
+            return _grant_in(path, step, now, sleep, limit, abandoned)
         except OSError:
             fallback = _fallback_dir() / path.name
             if fallback == path:
                 raise
-            return _grant_in(fallback, step, now, sleep)
+            return _grant_in(fallback, step, now, sleep, limit, abandoned)
     except (ImportError, OSError):
         with _local:
             asked = now()
             next_at = _local_next.get(local_key, 0.0)
-            while True:
-                delay = next_at - now()
-                if delay <= 0:
-                    break
-                sleep(delay)
+            _wait_for(next_at, asked, now, sleep, limit, abandoned)
             granted = now()
             _local_next[local_key] = granted + step
             minute, waited = int(granted // 60) * 60, max(0.0, granted - asked)

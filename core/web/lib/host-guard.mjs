@@ -1,4 +1,5 @@
 import { isLoopbackHostname, isTailnetHostname } from './backend-transport.js';
+import { PEER_HEADER, PEER_LOCAL } from './peer-trust.mjs';
 
 // T-1768: the header the web server's write proxy sets only on a write that came from this PC (loopback Host). A browser
 // copy is stripped on ingress (middleware.js) and dropped by the write proxy; decisions' approve/reject require it.
@@ -33,7 +34,10 @@ export function ownerLogins(env = process.env) {
   return logins.length ? new Set(logins) : null;
 }
 
-/** T-1768 / T-1917: who is asking, from the request headers only (never a browser value).
+/** T-1768 / T-1917: who is asking. T-3512: only a request the web server stamped as arriving from this PC
+ *  (PEER_HEADER 'local', set by server.mjs from the connection, never from a client header: lib/peer-trust.mjs) can be
+ *  the owner or a tester; anything else (another container on the backend network sending `Host: localhost` or a forged
+ *  Tailscale login, or a server started without the stamp) is a viewer, whatever its Host says.
  *  owner  = this PC itself (a loopback Host that did not come through Tailscale Serve, which adds Tailscale-User-Login),
  *           or a ts.net Host whose signed-in login is in MIA_OWNER_TAILSCALE_LOGINS. Committee review 13 Nov 2026 (security
  *           P2, action 14): the list unset or empty fails CLOSED - no Tailscale login is the owner (this PC only); before,
@@ -44,6 +48,7 @@ export function ownerLogins(env = process.env) {
 export function accessRole(headers, env = process.env) {
   const host = hostname(headers.get('host'));
   const login = String(headers.get('tailscale-user-login') || '').trim().toLowerCase();
+  if (headers.get(PEER_HEADER) !== PEER_LOCAL) return 'viewer';
   if (isLoopbackHostname(host)) return login ? 'viewer' : 'owner';
   if (!isTailnetHostname(host) || !login) return 'viewer';
   const owners = ownerLogins(env);

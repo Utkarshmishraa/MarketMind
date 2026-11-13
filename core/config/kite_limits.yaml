@@ -34,6 +34,18 @@ families:
 lanes:
   urgent: [signal-engine, insight-recorder, orchestrator]
   bulk: [orchestrator-candles, backtest, replay-lab, jobs, insight-last-session, insight-signal-warm, insight-chain-warm]
+# Bounded wait for a Kite slot (T-3506, 13 Nov 2026 review: the queue was unbounded and a read could wait forever).
+# max_waiters: callers waiting at once in ONE process's queue of one endpoint family and key (kite_limiter.LaneGate);
+# when full, a newcomer of a higher lane takes the place of the latest waiter of the lowest lane, else it is refused.
+# max_wait_seconds: the longest a caller of each lane waits for its slot (that queue plus the shared spacing); past it
+# the read is answered BUSY (HTTP 503) and spends no slot. The HTTP call then has its own 15 s client timeout.
+# UNCALIBRATED: ARCHITECT bounds against a runaway queue, far above the waits seen live (T-951: p90 4.9 s), not tuned.
+queue:
+  max_waiters: 1000
+  max_wait_seconds:
+    urgent: 30
+    normal: 60
+    bulk: 600
 # Historical candles: the most calendar days asked of Kite in ONE request, by interval (T-1548, 24 Oct 2026). The one
 # place this cap lives: read through shared/contracts/kite_history.py by the server's live-chart pager
 # (chart_history_service) and backtest/tools/fetch_history.py; the other fetchers keep smaller chunk sizes of their

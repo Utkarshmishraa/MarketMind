@@ -11,7 +11,7 @@ import {docLines, filterButtons, filteredGroups, ownerOnlyRefusal, rowView, test
 const TS = 'utkarsh-1.tailfa041a.ts.net';
 const OWNER = 'owner@example.com';
 const request = (path, {method = 'GET', login} = {}) => {
-  const h = new Headers({host: TS, 'sec-fetch-site': 'same-origin'});
+  const h = new Headers({host: TS, 'sec-fetch-site': 'same-origin', 'x-marketmind-peer': 'local'});   // T-3512: the web server's stamp for a connection from this PC
   if (login) h.set('tailscale-user-login', login);
   return new NextRequest(new URL(path, `https://${TS}`), {method, headers: h});
 };

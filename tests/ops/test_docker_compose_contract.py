@@ -100,6 +100,9 @@ def test_kite_services_have_outbound_network_without_publishing_api_ports():
     assert networks["host-ingress"]["driver"] == "bridge"
     assert networks["host-ingress"]["driver_opts"]["com.docker.network.bridge.enable_ip_masquerade"] == "false"
     assert set(services["web"]["networks"]) == {"backend", "host-ingress"}
+    # T-3512: a connection that arrives on web's host-ingress address may be the owner (core/web/lib/peer-trust.mjs),
+    # so no other production service may share that network
+    assert [n for n, s in services.items() if "host-ingress" in (s.get("networks") or [])] == ["web"]
     assert networks["kite-egress"]["driver"] == "bridge"
     assert "internal" not in networks["kite-egress"]
     assert set(services["broker"]["networks"]) == {"backend", "kite-egress"}

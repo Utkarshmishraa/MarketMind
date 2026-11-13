@@ -8,9 +8,9 @@ import { pagesFor, testerPageAllowed } from '../components/shell/nav';
 
 const TS = 'utkarsh-1.tailfa041a.ts.net';
 const OWNER = 'owner@example.com';
-const headers = (host, login) => new Headers({ host, ...(login ? { 'tailscale-user-login': login } : {}) });
+const headers = (host, login) => new Headers({ host, 'x-marketmind-peer': 'local', ...(login ? { 'tailscale-user-login': login } : {}) });   // T-3512: the web server's stamp for a connection from this PC
 const request = (path, { method = 'GET', host = TS, login } = {}) => {
-  const h = new Headers({ host, 'sec-fetch-site': 'same-origin' });
+  const h = new Headers({ host, 'sec-fetch-site': 'same-origin', 'x-marketmind-peer': 'local' });
   if (login) h.set('tailscale-user-login', login);
   if (method !== 'GET') h.set('origin', `https://${host}`);
   return new NextRequest(new URL(path, `https://${host}`), { method, headers: h });

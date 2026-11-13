@@ -30,7 +30,7 @@ from market_data.snapshots import Recorder, SnapshotStore, gap_note
 from shared.contracts.kite_session import kite_login_headers
 
 _STATUS_HTTP = {"UNCONFIGURED": 503, "TOKEN_EXPIRED": 503, "DISCONNECTED": 503, "MISSING": 404, "INVALID": 400,
-                "UNSUPPORTED": 409, "PENDING": 503, "RATE_LIMITED": 503}
+                "UNSUPPORTED": 409, "PENDING": 503, "RATE_LIMITED": 503, "BUSY": 503}   # T-3506 BUSY: the Kite queue
 _CALLER_HEADER_BYTES = CALLER_HEADER.lower().encode()
 # Live 24 Oct: with Kite logged out, callers polled the same 503 every few seconds. A Kite-login answer is one clear
 # state: 503 + the reason, Retry-After (the callers back off for it) and UNAVAILABLE_HEADER, which the request telemetry
@@ -194,6 +194,8 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
                 # T-1976: per family, per caller: lane, calls, total / longest wait for the slot (where the time goes)
                 "kite_queue_waits": {f: {c: dict(r) for c, r in rows.items()}
                                      for f, rows in (getattr(data.kite, "queue_waits", {}) or {}).items()},
+                # T-3506: per family, reads the bounded Kite queue refused (full / waited past the lane's limit)
+                "kite_queue_refused": {f: dict(r) for f, r in (getattr(data.kite, "queue_refused", {}) or {}).items()},
                 # T-1554: the shared limiter's per-family use (every service's Kite call), for the System Kite-use card
                 "kite_limiter_usage": (usage := _limiter_usage(data.kite)),
                 # T-1716: quote reads, the shared batches that met them, their Kite calls, names that joined a call

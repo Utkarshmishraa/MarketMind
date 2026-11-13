@@ -19,7 +19,7 @@ const tokenFile = (value) => {
 
 const request = (pathname, { method = 'GET', headers = {} } = {}) => new NextRequest(
   new URL(pathname, 'http://localhost:3000'),
-  { method, headers: new Headers({ host: 'localhost:3000', 'sec-fetch-site': 'same-origin', ...headers }) });
+  { method, headers: new Headers({ host: 'localhost:3000', 'sec-fetch-site': 'same-origin', 'x-marketmind-peer': 'local', ...headers }) });
 
 const BACKENDS = { ideas: 'http://ideas:8001', trades: 'http://trades:8002', broker: 'http://broker:8000' };
 

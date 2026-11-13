@@ -147,7 +147,9 @@ services:
         COPY --from=build --chown=node:node /opt/mia/config /opt/mia/config
         RUN mkdir -p /opt/mia/web/.next/cache && chown -R node:node /opt/mia/web/.next
         USER node
-        CMD ["node", "node_modules/next/dist/bin/next", "start", "--hostname", "0.0.0.0", "--port", "3000"]
+        # T-3512: server.mjs serves the build like `next start` and stamps who is the owner from the connection
+        # (lib/peer-trust.mjs), never from the Host header alone
+        CMD ["node", "server.mjs", "--hostname", "0.0.0.0", "--port", "3000"]
       args:
         SERVER_INTERNAL_URL: http://broker:8000
         ORCHESTRATOR_INTERNAL_URL: http://ideas:8001

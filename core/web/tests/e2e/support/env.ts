@@ -1,5 +1,5 @@
 // T-618: ONE base-URL convention for every client Playwright spec. The release gate, `scripts/precheck.sh client` and
-// `scripts/collaboration-targeted-playwright.sh` serve the production build with `next start` on a free port and export
+// `scripts/collaboration-targeted-playwright.sh` serve the production build with `node server.mjs` on a free port and export
 // PLAYWRIGHT_BASE_URL (docs/COMMANDS.md). T-1575 (owner 24 Oct: one local and one prod env): there is no third
 // "dev server on :3000" any more, so an unset PLAYWRIGHT_BASE_URL is an error, never a guessed port. Specs use relative
 // page.goto paths and BASE_URL only to tell same-origin page assets from backend calls in their catch-all routes.
