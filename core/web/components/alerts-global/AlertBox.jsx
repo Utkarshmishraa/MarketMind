@@ -13,7 +13,7 @@ import Link from 'next/link';
 import {istClock as hm, timestampAge} from '@/lib/ist-format';   // R11-26: the one IST clock (24-hour HH:MM)
 import {lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {sameData} from '@/lib/ui-core/same-data.js';
-import {alertBox, checkedView, membersOf, visibleRows} from './alert-box';
+import {alertBox, checkedView, inSegment, membersOf, SEGMENTS, segmentCounts, visibleRows} from './alert-box';
 import {LAYOUT} from '@/lib/ui-layout.js';
 import {ACKED_KEY, activeSnoozes, alertsPollMs, canAcknowledge, canDismiss, canSnooze, clearAllPlan, readDaySet,
   readReceipts, snoozeChoices} from './model';
@@ -29,6 +29,8 @@ import {ContractLink} from '../chart/quick-view-context';
 import styles from './AlertBox.module.css';
 
 const storage = () => { try { return window.localStorage; } catch { return null; } };
+const SEGMENT_KEY = 'mm.alerts.segment';   // owner 13 Nov 2026: this browser's All / Options / Stocks choice
+const readSegment = () => { try { const v = storage()?.getItem(SEGMENT_KEY); return SEGMENTS.some(([k]) => k === v) ? v : 'all'; } catch { return 'all'; } };
 const ago = (ms, now) => { const s = Math.max(0, Math.round((now - ms) / 1000)); return s < 60 ? `${s} s` : s < 3600 ? `${Math.floor(s / 60)} min` : `${Math.floor(s / 3600)} h`; };
 
 // T-909: the app's ONE sound control: on / off only. The three labels share one grid cell (no width change).
@@ -156,7 +158,11 @@ export default function AlertBox({readOnly, onAck, onSnooze = null, onDismiss = 
   const snoozeAll = useMemo(() => (onSnooze ? (item, minutes) => Promise.all(membersOf([item]).map((m) => onSnooze(m, minutes))) : null), [onSnooze]);
   const dismissAll = useMemo(() => (onDismiss ? (items) => onDismiss(membersOf(items)) : null), [onDismiss]);
   const [more, setMore] = useState(false);
-  const live = visibleRows(box?.items || [], LAYOUT.alerts.boxVisible, more);
+  const [segment, setSegment] = useState('all');
+  useEffect(() => { setSegment(readSegment()); }, []);
+  const pick = (k) => { setSegment(k); try { storage()?.setItem(SEGMENT_KEY, k); } catch { /* the choice lasts this visit */ } };
+  const counts = segmentCounts(box?.items);
+  const live = visibleRows(inSegment(box?.items, segment), LAYOUT.alerts.boxVisible, more);
   const choices = now === null ? [] : snoozeChoices(feed.acks, now);
   const session = useShellSession();
   const checked = checkedView(feed.at, now, alertsPollMs(false, session));   // off-market polls are minutes apart: no false amber
@@ -188,6 +194,10 @@ export default function AlertBox({readOnly, onAck, onSnooze = null, onDismiss = 
         <span className={styles.need}>{n ? '' : box?.state === 'loading' ? 'checking' : 'none'}</span>
         <SoundButton />
       </div>
+      <div className={styles.segments} role="group" aria-label="Show alerts for" data-testid="alert-segments">
+        {SEGMENTS.map(([k, label]) => <button key={k} type="button" className={`${styles.btn} ui-plain`} data-segment={k}
+          aria-pressed={segment === k} onClick={() => pick(k)}>{label} {counts[k]}</button>)}
+      </div>
       {/* a blocked sound is shown by the sound button itself ("Enable sound", amber): no extra line that would move the list */}
       <ol className={styles.list} data-testid="alert-list">
         {live.shown.map((item) => <AlertRow key={item.id} item={item} now={now} readOnly={readOnly} onSeen={seen}
@@ -208,11 +218,11 @@ export default function AlertBox({readOnly, onAck, onSnooze = null, onDismiss = 
       <div className={styles.folds}>
         <button type="button" className="ui-plain" aria-expanded={fold.seen} onClick={() => setFold((f) => ({...f, seen: !f.seen}))} data-fold="seen">
           {fold.seen ? '▾' : '▸'} Seen today ({box?.seen.length ?? 0})</button>
-        {fold.seen ? <><ol className={styles.list}>{box.seen.map((item) => <AlertRow key={item.id} item={item} now={now} readOnly={readOnly} onDismiss={dismissAll} />)}</ol>
+        {fold.seen ? <><ol className={styles.list}>{inSegment(box.seen, segment).map((item) => <AlertRow key={item.id} item={item} now={now} readOnly={readOnly} onDismiss={dismissAll} />)}</ol>
           <ClearAll items={box.seen} readOnly={readOnly} onDismiss={dismissAll} section="seen" /></> : null}
         <button type="button" className="ui-plain" aria-expanded={fold.info} onClick={() => setFold((f) => ({...f, info: !f.info}))} data-fold="info">
           {fold.info ? '▾' : '▸'} Information ({box?.info.length ?? 0})</button>
-        {fold.info ? <><ol className={styles.list}>{box.info.map((item) => <AlertRow key={item.id} item={item} now={now} readOnly={readOnly}
+        {fold.info ? <><ol className={styles.list}>{inSegment(box.info, segment).map((item) => <AlertRow key={item.id} item={item} now={now} readOnly={readOnly}
           onSnooze={snoozeAll} onDismiss={dismissAll} choices={choices} />)}</ol>
           <ClearAll items={box.info} readOnly={readOnly} onDismiss={dismissAll} section="info" /></> : null}
         {/* T-2037: snoozed alerts wait here and come back to the list when the snooze ends */}
