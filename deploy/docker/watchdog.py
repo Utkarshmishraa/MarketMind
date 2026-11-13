@@ -934,6 +934,47 @@ def _write_atomic(path: Path, body: dict) -> None:
     os.replace(tmp, path)
 
 
+# T-3498 (review 13 Nov 2026): state.json was written in place (the task has a 5-minute kill) and a parse error silently
+# became {}: the restart budgets, the failure counters and the rest / start / nightly records reset with no trace.
+STATE_SERVICE = "watchdog-state"
+
+
+def state_backup(state_file: Path) -> Path:
+    return state_file.with_name(state_file.name + ".bak")
+
+
+def load_state(state_file: Path) -> tuple[dict, dict | None]:
+    """(state, incident action or None). A missing file is the first run ({}); an unreadable or torn one falls back to
+    the last good copy (<state>.bak) and is one ``report`` action naming what happened."""
+    try:
+        state = json.loads(state_file.read_text(encoding="utf-8"))
+        if not isinstance(state, dict):
+            raise ValueError(f"not a JSON object ({type(state).__name__})")
+        return state, None
+    except FileNotFoundError:
+        return {}, None
+    except (OSError, ValueError) as exc:
+        why = f"{type(exc).__name__}: {exc}"[:160]
+    bak = state_backup(state_file)
+    try:
+        state = json.loads(bak.read_text(encoding="utf-8"))
+        if not isinstance(state, dict):
+            raise ValueError("not a JSON object")
+    except (OSError, ValueError):
+        return {}, {"service": STATE_SERVICE, "action": "report",
+                    "reason": f"{state_file.name} unreadable ({why}) and no readable {bak.name}: restart budgets and "
+                              "rest / start / nightly records start empty"}
+    return state, {"service": STATE_SERVICE, "action": "report",
+                   "reason": f"{state_file.name} unreadable ({why}): the last good copy {bak.name} is used"}
+
+
+def save_state(state_file: Path, body: dict, *, previous: dict | None) -> None:
+    """Whole file or none (tmp + os.replace); the state this run started from, when it was good, is kept as .bak."""
+    if previous:
+        _write_atomic(state_backup(state_file), previous)
+    _write_atomic(state_file, body)
+
+
 def owner_restart_step(rows: list[dict], actions: list[dict], conf: dict, now: float, *, dry_run: bool, blocked: str,
                        data_root: Path = DATA_ROOT, docker=None, schedule_fn=None, sleep=time.sleep) -> dict:
     """Side effects around owner_restart_decision. Returns {"action": incident action or None, "body": the restarts.json
@@ -1919,10 +1960,7 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
     freeze_held = bool(freeze_now(datetime.now(timezone.utc), conf)["held"])   # in session (G9): one answer per run
     state_dir = data_root / "watchdog"
     state_file = state_dir / "state.json"
-    try:
-        state = json.loads(state_file.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        state = {}
+    state, state_problem = load_state(state_file)   # T-3498: a torn file falls back to the .bak with an incident row
     # T-2442: a deploy / rollback / hotfix holds the one deploy lock for its whole run (also after its compose up, while
     # its post-deploy check runs): no morning start and no rest decides against it. Review 30 Oct: a lock whose process
     # is gone or that is older than DEPLOY_LOCK_MAX_MINUTES (deploy/ops.conf) is stale: not waited for, one incident row
@@ -1976,6 +2014,8 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
         except Exception as exc:   # noqa: BLE001
             memory_series = {"error": f"{type(exc).__name__}: {exc}"[:200]}
     actions += stale_lock_actions(lock)
+    if state_problem:
+        actions.append(state_problem)
     if left_over:
         actions.append({"service": "maintenance-flag", "action": "report", "reason": left_over})
     # T-2099 / T-2123 (owner 29 Oct 2026): the automatic morning start of both projects and the local AI, from the day's
@@ -2123,7 +2163,7 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
     if not dry_run:
         state_dir.mkdir(parents=True, exist_ok=True)
         if not paused:
-            state_file.write_text(json.dumps(new_state), encoding="utf-8")
+            save_state(state_file, new_state, previous=state)   # T-3498: whole file or none, the last good kept as .bak
         # T-1276: every real run, paused or not, so the Watchdog card can tell a running watchdog from a missing one
         interval = 60 * max(1, _int(conf, "WIN_WATCHDOG_INTERVAL_MINUTES", 2))
         tmp = state_dir / "status.json.tmp"   # whole file or none: the reader never sees half a write
