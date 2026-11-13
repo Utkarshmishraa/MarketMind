@@ -57,6 +57,20 @@ sources:
     referer: "https://www.nseindia.com/companies-listing/corporate-filings-board-meetings"
     page_url: "https://www.nseindia.com/companies-listing/corporate-filings-board-meetings"
 
+  nse_corporate_actions:
+    enabled: true
+    # T-3552: public JSON behind https://www.nseindia.com/companies-listing/corporate-filings-actions (equity corporate
+    # actions ahead: symbol, series, subject, exDate, recDate). Read 14 Nov 2026 in a browser (the request was answered
+    # from www.nseindia.in): a list of rows like {"symbol":"PAGEIND","series":"EQ","subject":"Interim Dividend - Rs 150
+    # Per Share","exDate":"18-Nov-2026","recDate":"18-Nov-2026","caBroadcastDate":null}. Same cookie handshake as the
+    # event calendar. Parsed by market_events.sources.parse_corporate_actions (EQ series, F&O universe); whether NSE
+    # adjusts the F&O contracts is shared.contracts.forward_events.classify_action (NSE "Adjustments in case of
+    # Corporate Actions" page).
+    url: "https://www.nseindia.com/api/corporates-corporateActions?index=equities"
+    handshake_url: "https://www.nseindia.com/"
+    referer: "https://www.nseindia.com/companies-listing/corporate-filings-actions"
+    page_url: "https://www.nseindia.com/companies-listing/corporate-filings-actions"
+
   nse_fo_ban:
     enabled: true
     # Static CSV on NSE archives; header line names the trade date ("Securities in Ban For Trade Date 05-OCT-2026:").

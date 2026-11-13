@@ -12,9 +12,17 @@ INFORMATION ONLY: nothing here gates, sizes, approves or places anything. Pure o
 * the F&O ban list: only when the caller passes the day's NSE list (``ban``: a set of underlyings); None = not read,
   said as such, never "not banned".
 
-What this does NOT cover is listed in ``NOT_COVERED`` and served with every answer, so a missing event is never read as
-"no event": company results and board meetings, corporate actions (record dates, NSE contract adjustments), index
-rebalances and the Union Budget date are not read here (docs/ARCHITECTURE.md section 9a, forward view).
+* T-3552 the forward event feed (``feed``: shared.contracts.forward_events, served by ideas GET
+  /api/ideas/forward-events): expiries from the instrument master, the F&O ban list with NSE Clearing's MWPL levels
+  (ban entry above 95%, exit at 80% or below), company results and board meetings, corporate actions (an action NSE
+  adjusts contracts for, on an open leg's underlying inside its life, is an act-now line; so is a leg whose strike or lot
+  in the instrument master no longer matches the leg), RBI and the official calendar. Each event keeps its source URL
+  and read time; a source the feed could not read is said as UNKNOWN, never as "no event". ``horizon``: the longest
+  open strategy's remaining life and the next listed expiry (forward_events.horizon_end).
+
+Without a feed (``feed`` None) what is not read is listed in ``NOT_COVERED`` and served with every answer, so a missing
+event is never read as "no event". With a feed only what no reader covers stays listed: index rebalances and the Union
+Budget date until announced (docs/ARCHITECTURE.md section 9a, forward view).
 """
 from __future__ import annotations
 
@@ -22,13 +30,16 @@ from datetime import date, timedelta
 from typing import Any, Iterable
 
 import shared.session
-from shared.contracts import fo_settlement
+from shared.contracts import fo_settlement, forward_events as fe
 from shared.contracts.kite_names import is_index
 
 NOT_COVERED = ("company results and board meetings", "corporate actions (record dates, NSE contract adjustments)",
                "index rebalances", "the Union Budget date until the Government announces it")
 NOT_COVERED_WORDS = "Not checked here: " + "; ".join(NOT_COVERED)
+FEED_NOT_COVERED = (f"index rebalances ({fe.INDEX_REBALANCE_REASON})",
+                    "the Union Budget date until the Government announces it")
 BAN_NOT_READ = "F&O ban list: not read for this view"
+URGENCY = {"ACT_NOW": "act-now", "BAN": "watch", "SETTLEMENT": "watch", "UNKNOWN": "watch", "ROLL": "watch"}
 HORIZON_CAP_DAYS = 120   # the calendar walk's bound (a monthly contract three series out); longer spans are cut
 
 
@@ -75,9 +86,11 @@ def closed_days_ahead(day: date, until: date, schedule=None) -> list[date]:
 
 
 def forward(day: date, legs: Iterable[dict], *, events: list[dict] | None = None, ban: set[str] | None = None,
-            facts: dict | None = None, schedule=None) -> dict:
-    """{lines, items, horizon_end, not_covered, basis} for the open legs of one strategy on ``day``. A leg: a strategy
-    leg (shared.contracts.strategy_legs.leg: instrument_type, option_right, strike, expiry, underlying, ...)."""
+            facts: dict | None = None, schedule=None, feed: dict | None = None, horizon: date | None = None) -> dict:
+    """{lines, items, act_now, horizon_end, not_covered, basis} for the open legs of one strategy on ``day``. A leg: a
+    strategy leg (shared.contracts.strategy_legs.leg: instrument_type, option_right, strike, expiry, underlying, ...).
+    ``feed``: the forward event feed (forward_events contract); ``horizon``: the calendar's end across every open
+    strategy (forward_events.horizon_end); the legs' own last expiry when later."""
     facts = facts if facts is not None else fo_settlement.load_facts()
     legs = [leg for leg in legs if isinstance(leg, dict)]
     items: list[dict] = []
@@ -112,7 +125,8 @@ def forward(day: date, legs: Iterable[dict], *, events: list[dict] | None = None
                     f"{und}: enters the {window}-session delivery-margin window on {_dmy(entry)} (physical settlement "
                     f"on {_dmy(expiry)})")
             items.append({"kind": "SETTLEMENT", "date": entry.isoformat(), "text": text})
-    horizon = expiries[-1] if expiries else None
+    own_end = expiries[-1] if expiries else None
+    horizon = max([d for d in (own_end, horizon) if d is not None and d >= day], default=None)
     if horizon is not None:
         for closed in closed_days_ahead(day, horizon, schedule):
             items.append({"kind": "HOLIDAY", "date": closed.isoformat(), "text": f"Market closed {_dmy(closed)} (exchange holiday)"})
@@ -127,7 +141,9 @@ def forward(day: date, legs: Iterable[dict], *, events: list[dict] | None = None
             items.append({"kind": "EVENT", "date": when.isoformat(), "text": f"{ev.get('label')} on {_dmy(when)}{flag}",
                           "source": ev.get("source"), "retrieved": ev.get("retrieved")})
     stock_unds = [u for u in underlyings if not is_index(u)]
-    if stock_unds:
+    if feed is not None:
+        items += _feed_items(day, legs, underlyings, expiries, horizon, feed)
+    if stock_unds and (feed is None or ban is not None):
         if ban is None:
             items.append({"kind": "BAN", "date": None, "text": BAN_NOT_READ})
         else:
@@ -135,7 +151,111 @@ def forward(day: date, legs: Iterable[dict], *, events: list[dict] | None = None
                 if und in ban:
                     items.append({"kind": "BAN", "date": day.isoformat(),
                                   "text": f"{und} is in today's F&O ban: only trades that reduce the position are allowed"})
-    items.sort(key=lambda it: (it["date"] or "9999", it["kind"]))
+    items.sort(key=lambda it: (it["kind"] != "ACT_NOW", it["date"] or "9999", it["kind"]))
+    for it in items:
+        it.setdefault("urgency", URGENCY.get(it["kind"], "info"))
+    not_covered = NOT_COVERED_WORDS if feed is None else "Not checked here: " + "; ".join(FEED_NOT_COVERED)
     return {"lines": [it["text"][:1].upper() + it["text"][1:] for it in items], "items": items,
-            "horizon_end": horizon.isoformat() if horizon else None, "not_covered": NOT_COVERED_WORDS,
+            "act_now": [it["text"] for it in items if it["kind"] == "ACT_NOW"],
+            "horizon_end": horizon.isoformat() if horizon else None, "not_covered": not_covered,
+            "sources": (feed or {}).get("sources"),
             "basis": shared.session.SESSIONS_TO_EXPIRY_BASIS, "label": "Information only, never a block"}
+
+
+# Which feed sources concern a leg set: stock-only sources are not said for an index strategy.
+_STOCK_SOURCES = ("fo_ban", "mwpl", "results", "corporate_actions")
+_BAN_KINDS = ("BAN", "BAN_ENTRY", "BAN_EXIT", "BAN_STAYS")
+_SAID = ("RESULTS", "BOARD_MEETING", "RBI_POLICY", "BUDGET", "OTHER")
+
+
+def _feed_items(day: date, legs: list[dict], underlyings: list[str], expiries: list[date], horizon: date | None,
+                feed: dict) -> list[dict]:
+    """The feed's events and its unknown sources as forward items (T-3552)."""
+    out: list[dict] = []
+    stock = any(not is_index(u) for u in underlyings)
+    unds = set(underlyings)
+    for src in feed.get("sources") or []:
+        if src.get("status") == fe.UNKNOWN and (stock or src.get("source") not in _STOCK_SOURCES):
+            out.append({"kind": "UNKNOWN", "date": None, "source": src.get("source_url"),
+                        "text": f"{src.get('label') or src.get('source')}: UNKNOWN ({src.get('reason') or 'not read'})"})
+    events = [e for e in feed.get("events") or [] if isinstance(e, dict) and _day(e.get("effective_at"))]
+    next_exp: dict[str, date] = {}
+    for ev in events:
+        when, sym = _day(ev["effective_at"]), ev.get("symbol")
+        if ev.get("kind") == "EXPIRY" and sym in unds and when >= day:
+            next_exp[sym] = min(next_exp.get(sym, when), when)
+    for sym, when in sorted(next_exp.items()):
+        if when not in expiries:
+            out.append({"kind": "EXPIRY", "date": when.isoformat(), "source": "instrument master",
+                        "text": f"next {sym} expiry {_dmy(when)} (instrument list)"})
+    for ev in events:
+        when, sym, kind = _day(ev["effective_at"]), ev.get("symbol"), ev.get("kind")
+        if when < day or (horizon is not None and when > horizon) or (sym and sym not in unds):
+            continue
+        meta = {"source": ev.get("source_url"), "retrieved": ev.get("retrieved_at"), "event_id": ev.get("event_id")}
+        moved = f" (moved from {_dmy(_day(ev['revisions'][-1]['effective_at']))})" if ev.get("revisions") else ""
+        flag = "" if ev.get("verified", True) else " (UNVERIFIED: its page could not be opened)"
+        if kind == "CORP_ACTION":
+            out.append(_corporate_item(legs, ev, when, moved, meta))
+        elif kind in _BAN_KINDS:
+            out.append({"kind": "BAN", "date": when.isoformat(), "text": ev["title"], **meta})
+        elif kind in _SAID:
+            out.append({"kind": "EVENT", "date": when.isoformat(), "text": f"{ev['title']} on {_dmy(when)}{moved}{flag}",
+                        **meta})
+    out += _contract_changes(day, legs, feed)
+    return out
+
+
+def _corporate_item(legs: list[dict], ev: dict, when: date, moved: str, meta: dict) -> dict:
+    """A corporate action on a held underlying: act-now when NSE adjusts contracts for it and a held option or future
+    of that underlying is still open on its ex-date; otherwise an information line."""
+    sym, details = ev["symbol"], ev.get("details") or {}
+    held = [leg for leg in legs if str(leg.get("underlying") or "").upper() == sym
+            and str(leg.get("instrument_type") or "").upper() in ("OPTION", "FUTURE")
+            and (_day(leg.get("expiry")) or date.min) >= when]
+    if details.get("adjusts") is True and held:
+        names = ", ".join(str(leg.get("tradingsymbol") or f"{sym} {leg.get('strike') or ''} "
+                              f"{leg.get('option_right') or leg.get('instrument_type')}").strip() for leg in held)
+        return {"kind": "ACT_NOW", "date": when.isoformat(), **meta,
+                "text": f"{sym}: {ev['title']}, ex-date {_dmy(when)}{moved}. NSE adjusts the strike and lot of open "
+                        f"{sym} contracts after the close of the last cum day: your leg(s) {names} will change "
+                        f"({details.get('why')})"}
+    note = details.get("why") if details.get("adjusts") is not False else "no contract adjustment"
+    return {"kind": "EVENT", "date": when.isoformat(), **meta,
+            "text": f"{sym}: {ev['title']}, ex-date {_dmy(when)}{moved} ({note})"}
+
+
+def _contract_changes(day: date, legs: list[dict], feed: dict) -> list[dict]:
+    """A leg whose contract the instrument master lists with another strike or lot, or no longer lists, before its
+    expiry: an act-now line (an adjusted or withdrawn contract). Said only when the master was read."""
+    master = feed.get("contracts")
+    known = any(s.get("source") == "instrument_master" and s.get("status") == fe.KNOWN for s in feed.get("sources") or [])
+    if not isinstance(master, dict) or not known:
+        return []
+    out = []
+    for leg in legs:
+        ts = str(leg.get("tradingsymbol") or "").upper()
+        expiry = _day(leg.get("expiry"))
+        # the master read holds option contracts only (backtest.tools.catalogue: NFO-OPT), so a future is not compared
+        if (not ts or ts not in master or str(leg.get("instrument_type") or "").upper() != "OPTION" or not expiry
+                or expiry < day):
+            continue
+        row = master.get(ts)
+        if row is None:
+            out.append({"kind": "ACT_NOW", "date": day.isoformat(), "source": "instrument master",
+                        "text": f"{ts}: no longer in today's instrument list before its expiry: check whether NSE "
+                                "adjusted or replaced the contract"})
+            continue
+        changes = []
+        for field, words in (("lot_size", "lot"), ("strike", "strike")):
+            try:
+                had, listed = float(leg.get(field)), float(row.get(field))
+            except (TypeError, ValueError):
+                continue
+            if had != listed:
+                changes.append(f"{words} {had:g} -> {listed:g}")
+        if changes:
+            out.append({"kind": "ACT_NOW", "date": day.isoformat(), "source": "instrument master",
+                        "text": f"{ts}: the instrument list now shows {', '.join(changes)} (a corporate-action "
+                                "adjustment): your leg's figures are out of date"})
+    return out

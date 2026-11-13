@@ -472,6 +472,8 @@ def create_app(
     from ideas.ban_list_router import build_router as build_ban_list_router   # T-396 state + Retry NSE fetch
     app.include_router(ban_list_router := build_ban_list_router(ban_list_store))
     app.state.ban_state = ban_list_router.ban_state   # T-2509: the board header's ban-list item (the same state read)
+    from ideas.forward_events_router import build_router as build_forward_events_router
+    app.include_router(build_forward_events_router(ban_list_store))   # T-3552: the trades forward view's event feed
 
     # T-216: after-close batch failures, UNAVAILABLE event sources and a missing F&O ban list, read-only.
     from ideas.batch_health import build_router as build_batch_health_router

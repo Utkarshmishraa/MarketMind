@@ -125,7 +125,8 @@ def read_calendar(path: Path) -> tuple[list[dict] | None, str | None]:
         symbols = item.get("symbols") or []
         out.append({"date": day, "kind": kind if kind in CALENDAR_KINDS else "OTHER", "label": str(item.get("label") or ""),
                     "symbols": [str(s).upper() for s in symbols] if isinstance(symbols, list) else [],
-                    "source": str(item.get("source") or "")})
+                    "source": str(item.get("source") or ""),
+                    "retrieved": str(item.get("retrieved") or "") or None, "verified": item.get("verified") is not False})
     return out, None
 
 
@@ -440,3 +441,152 @@ def day_events(start: date, end: date, *, calendar: list[dict] | None, store_row
                         "source_url": (sched.holiday_sources or (None,))[0]})
         day += timedelta(days=1)
     return sorted(out, key=lambda e: (e["date"], e["kind"] != "SPECIAL_SESSION", e["label"]))
+
+
+# -- T-3552: the forward event feed of open strategies (shared.contracts.forward_events) -------------------------------
+# One read for the trades forward view (GET /api/ideas/forward-events): expiries from the instrument master, the F&O
+# ban list and NSE Clearing's MWPL levels, company results / board meetings, corporate actions, the RBI schedule and the
+# official calendar, each event with its source URL and read time. A source that cannot be read, or is stale, is a
+# source row UNKNOWN with its reason: never "no event". Information only.
+FORWARD_CORPORATE_SOURCE = "nse_corporate_actions"
+
+
+def _store_rows(payload: dict | None, syms: set[str], start: date, until: date, now: datetime,
+                types: tuple[str, ...]) -> list[dict]:
+    out = []
+    for event in (payload or {}).get("events") or []:
+        try:
+            day = date.fromisoformat(str(event.get("date"))[:10])
+        except ValueError:
+            continue
+        known = _aware(event.get("known_at"))
+        if (event.get("event_type") in types and start <= day <= until and (known is None or known <= now)
+                and str(event.get("symbol") or "").upper() in syms):
+            out.append(event)
+    return out
+
+
+def _store_feed(payloads: dict[str, dict | None], stock_syms: set[str], day: date, until: date, now: datetime,
+                since: datetime, cfg_sources: dict, rbi_days: set[str]) -> tuple[list[dict], list[dict]]:
+    """Results / board meetings, corporate actions and the RBI schedule from the market_events downloads."""
+    from shared.contracts import forward_events as fe
+    events: list[dict] = []
+    sources: list[dict] = []
+    why = _source_usable(FORWARD_RESULTS_SOURCE, payloads[FORWARD_RESULTS_SOURCE], since=since)
+    sources.append(fe.source_row("results", fe.UNKNOWN if why else fe.KNOWN, reason=why,
+                                 source_url=(cfg_sources.get(FORWARD_RESULTS_SOURCE) or {}).get("page_url"),
+                                 retrieved_at=(payloads[FORWARD_RESULTS_SOURCE] or {}).get("last_success_at")))
+    seen: set[tuple] = set()
+    for name in RESULTS_SOURCES:
+        if _source_usable(name, payloads[name], since=since):
+            continue
+        for r in _store_rows(payloads[name], stock_syms, day, until, now, ("RESULTS", "BOARD_MEETING")):
+            key = (r["event_type"], r["symbol"], r["date"])
+            if key in seen:
+                continue
+            seen.add(key)
+            what = "results" if r["event_type"] == "RESULTS" else "board meeting"
+            events.append(fe.record(r["event_type"], symbol=r["symbol"], effective_at=r["date"],
+                                    title=f"{r['symbol']} {what} ({r.get('title') or 'NSE filing'})",
+                                    source="results", source_url=r.get("source_url"), published_at=r.get("known_at"),
+                                    retrieved_at=r.get("last_seen_at") or r.get("fetched_at"),
+                                    version=int(r.get("version") or 1), revisions=r.get("revisions")))
+    corp = payloads[FORWARD_CORPORATE_SOURCE]
+    why = _source_usable(FORWARD_CORPORATE_SOURCE, corp, since=since)
+    sources.append(fe.source_row("corporate_actions", fe.UNKNOWN if why else fe.KNOWN, reason=why,
+                                 source_url=(cfg_sources.get(FORWARD_CORPORATE_SOURCE) or {}).get("page_url"),
+                                 retrieved_at=(corp or {}).get("last_success_at")))
+    if not why:
+        events += fe.corporate_action_events(_store_rows(corp, stock_syms, day, until, now, ("CORP_ACTION",)))
+    rbi = payloads[RBI_SOURCE]
+    rbi_rows = [r for r in (rbi or {}).get("events") or [] if r.get("event_type") == "RBI_MPC_DECISION"]
+    if not rbi_rows:
+        sources.append(fe.source_row("rbi_mpc", fe.UNKNOWN, reason="the RBI MPC schedule is not stored"))
+        return events, sources
+    last = max(str(r["date"])[:10] for r in rbi_rows)
+    sources.append(fe.source_row("rbi_mpc", fe.KNOWN, source_url=rbi_rows[0].get("source_url"),
+                                 retrieved_at=(rbi or {}).get("last_success_at"),
+                                 reason=f"schedule listed up to {last}" if last < until.isoformat() else None))
+    for r in rbi_rows:
+        when = str(r["date"])[:10]
+        if day.isoformat() <= when <= until.isoformat() and when not in rbi_days:
+            events.append(fe.record("RBI_POLICY", symbol=None, effective_at=when,
+                                    title=r.get("title") or "RBI MPC policy decision", source="rbi_mpc",
+                                    source_url=r.get("source_url"), published_at=r.get("known_at"),
+                                    retrieved_at=(rbi or {}).get("last_success_at")))
+    return events, sources
+
+
+def forward_feed(symbols: Iterable[str], until: date, *, now: datetime, ban_store=None,
+                 tradingsymbols: Iterable[str] = (), events_dir: Path | None = None, calendar_path: Path | None = None,
+                 catalogue_path: Path | None = None, schedule=None) -> dict:
+    """The forward_events feed for ``symbols`` from today (IST) to ``until``, plus each symbol's next listed expiry
+    (so the caller can set its horizon) and the master rows of ``tradingsymbols``. ``ban_store``:
+    ideas.ban_list.BanListStore (None = the ban list is UNKNOWN). Raises only on a broken config (the router says so)."""
+    from market_events import store as me_store
+    from shared.contracts import forward_events as fe
+    from shared.contracts import forward_view, option_facts
+    day = now.astimezone(IST).date()
+    syms = {str(s).upper().strip() for s in symbols if str(s or "").strip()}
+    stock_syms = {s for s in syms if s not in INDEX_UNDERLYINGS}
+    config = me_store.load_config()
+    directory = Path(events_dir) if events_dir else me_store.data_dir(config)
+    since = fresh_since(now, None, schedule)
+    cfg_sources = config.get("sources") or {}
+    events: list[dict] = []
+    sources: list[dict] = []
+
+    # the instrument master first: each symbol's expiries and its next one (the horizon reaches at least the next
+    # listed expiry, forward_events.horizon_end); the contracts asked for
+    catalogue = _read_json(Path(catalogue_path or me_store.resolve(config.get("kite_catalogue_file") or "")))
+    master_url = (cfg_sources.get("kite_expiries") or {}).get("source_url") or "Kite instrument list (NFO)"
+    reach = max(until, day + timedelta(days=forward_view.HORIZON_CAP_DAYS))   # the forward view's own walk bound
+    expiries, master_row = fe.expiries_from_master(catalogue, syms, start=day, until=reach, source_url=master_url)
+    next_expiry = fe.next_master_expiry(expiries, day)
+    until = max(until, next_expiry) if next_expiry else until
+    first: dict[str, str] = {}
+    for e in expiries:
+        first.setdefault(e["symbol"], e["effective_at"])
+    events += [e for e in expiries if e["effective_at"] <= until.isoformat() or first[e["symbol"]] == e["effective_at"]]
+    fetched = _aware((catalogue or {}).get("fetched_at"))
+    if master_row["status"] == fe.KNOWN and (fetched is None or fetched < since):
+        master_row = {**master_row, "status": fe.UNKNOWN,
+                      "reason": f"the instrument list is stale (fetched {master_row['retrieved_at']}, needs one after "
+                                f"{since:%d %b %H:%M} IST)"}
+    sources.append(master_row)
+
+    # the official calendar (RBI, MoSPI, FOMC, the Budget once announced)
+    calendar, why = read_calendar(calendar_path or option_facts.CONFIG_DIR / "event_calendar.yaml")
+    sources.append(fe.source_row("official_calendar", fe.UNKNOWN if calendar is None else fe.KNOWN, reason=why,
+                                 source_url="config/event_calendar.yaml"))
+    for e in calendar or []:
+        if not day <= e["date"] <= until:
+            continue
+        for sym in ([None] if not e["symbols"] else [s for s in e["symbols"] if s in syms]):
+            events.append(fe.record(e["kind"], symbol=sym, effective_at=e["date"], title=e["label"],
+                                    source="official_calendar", source_url=e["source"] or None,
+                                    retrieved_at=e.get("retrieved"), verified=e.get("verified", True)))
+    rbi_days = {e["effective_at"] for e in events if e["kind"] == "RBI_POLICY"}
+
+    payloads = {name: _read_json(directory / f"{name}.json")
+                for name in (*RESULTS_SOURCES, FORWARD_CORPORATE_SOURCE, RBI_SOURCE)}
+    got, rows = _store_feed(payloads, stock_syms, day, until, now, since, cfg_sources, rbi_days)
+    events += got
+    sources += rows
+
+    # the F&O ban list (NSE) and the MWPL levels (NSE Clearing)
+    nxt = shared.session.next_session(day, schedule=schedule)
+    if ban_store is None:
+        today_list = next_list = mwpl = None
+    else:
+        today_list, next_list = ban_store.load_for(day), ban_store.load_for(nxt)
+        mwpl = {s: ban_store.mwpl_level(s, day) for s in stock_syms}
+    ban, ban_rows = fe.ban_events(day, nxt, stock_syms, today_list=today_list, next_list=next_list, mwpl=mwpl,
+                                  ban_url=str((cfg_sources.get("nse_fo_ban") or {}).get("url") or ""),
+                                  mwpl_url=str((cfg_sources.get("nse_combined_oi") or {}).get("url_template")
+                                               or fe.NSE_BAN_RULE_URL))
+    events += ban
+    sources += ban_rows
+    sources.append(fe.source_row("index_rebalances", fe.NOT_COVERED, reason=fe.INDEX_REBALANCE_REASON))
+    return {**fe.feed(events, sources, as_of=now.isoformat(), until=until.isoformat()),
+            "contracts": fe.contracts_in_master(catalogue, tradingsymbols)}

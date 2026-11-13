@@ -26,8 +26,10 @@ from market_events import sources as src
 from market_events.store import EventStore, cache_dir, data_dir, events_between, load_config, resolve
 
 log = logging.getLogger("market_events")
-SOURCE_ORDER = ("nse_fo_ban", "nse_board_meetings", "nse_event_calendar", "rbi_mpc", "kite_expiries",
-                "nifty50_constituents")
+SOURCE_ORDER = ("nse_fo_ban", "nse_board_meetings", "nse_event_calendar", "nse_corporate_actions", "rbi_mpc",
+                "kite_expiries", "nifty50_constituents")
+NSE_JSON_PARSERS = {"nse_event_calendar": src.parse_event_calendar, "nse_board_meetings": src.parse_board_meetings,
+                    "nse_corporate_actions": src.parse_corporate_actions}   # T-3552: the cookie-handshake JSON sources
 
 
 # T-216: an UNAVAILABLE source or a failed ban-list push is a WARNING in the Operations collector.
@@ -146,14 +148,14 @@ def download(config: dict, *, only: list[str] | None = None, http: src.PoliteHtt
             url = cfg.get("url") or cfg.get("source_url") or ""
             meta: dict = {}
             try:
-                if name in ("nse_event_calendar", "nse_board_meetings"):
+                if name in NSE_JSON_PARSERS:
                     body, fetched = http.get(url, handshake_url=cfg.get("handshake_url"), referer=cfg.get("referer"),
                                              use_cache=use_cache)
                     try:
                         payload = json.loads(body)
                     except ValueError as exc:
                         raise src.SourceUnavailable("response is not JSON (likely blocked)") from exc
-                    parser = src.parse_event_calendar if name == "nse_event_calendar" else src.parse_board_meetings
+                    parser = NSE_JSON_PARSERS[name]
                     events = parser(payload, fetched_at=fetched, source_url=cfg.get("page_url") or url,
                                     universe=universe)
                     meta = {"universe": "FO" if universe else "UNFILTERED", "rows": len(src._rows(payload))}
@@ -264,7 +266,8 @@ def age_days(last_success_at: str | None, now: datetime) -> int | None:
         return None
 
 
-ADVISORY_SOURCES = ("nse_fo_ban", "nse_board_meetings", "nse_event_calendar", "nifty50_constituents")   # the NSE downloads that stall (T-216)
+ADVISORY_SOURCES = ("nse_fo_ban", "nse_board_meetings", "nse_event_calendar", "nse_corporate_actions",
+                    "nifty50_constituents")   # the NSE downloads that stall (T-216)
 
 
 def is_advisory() -> bool:
