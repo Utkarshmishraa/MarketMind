@@ -55,9 +55,10 @@
 - T-3026 P1 (todo): Disk build-up slows the PC (owner 6 Nov: D: 62 GB free): web package cache 53 GB (keyed by work-copy name, ne…
 - … and 90 more (Development page)
 
-**Waits on the owner** (1; the Development page's Needs you rule):
+**Waits on the owner** (2; the Development page's Needs you rule):
 
 - T-3299 (in progress): MVP program (owner 11 Nov): incident fixes + lost Desk/Trades info + MVP backlog MM-MVP-001..031 (scenario fr…
+- T-3524 (in review): deeper F&O membership history so research grades can use the dated list (follow-up T-3500)
 
 **In-session checks pending** (17; open tickets whose notes say Monday or in session):
 
