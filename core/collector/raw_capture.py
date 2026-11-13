@@ -613,7 +613,7 @@ class CaptureHealth:
     def view(self, now: float, *, expected: int, subscribed: Set[int], connections: List[dict], spool: dict,
              since: Optional[float], unjudged: Set[int] = frozenset()) -> dict:
         """The capture health block (``/health`` raw_capture) with one plain verdict: ``level`` act / check / ok.
-        T-3515: ``unjudged`` tokens (BSE contracts: no BSE session in shared.session) are never counted quiet."""
+        T-3515: ``unjudged`` tokens (BSE contracts outside a verified BSE session, T-3543) are never counted quiet."""
         today = datetime.fromtimestamp(now, IST).date().isoformat()
         current = self.day == today
         session = self._in_session(now)

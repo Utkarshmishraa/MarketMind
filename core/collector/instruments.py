@@ -43,9 +43,9 @@ KITE_INSTRUMENTS_PER_CONNECTION = 3000   # Kite WebSocket doc above: "up to 3000
                                          # connection" (re-read 14 Nov 2026 for T-3531)
 FNO_EXCHANGE = "NFO"                  # NSE F&O: every future and option of every live expiry is intended
 BFO_EXCHANGE = "BFO"                  # BSE F&O (owner 14 Nov 2026): the configured underlyings' futures and options
-UNJUDGED = {"BFO": "BSE session hours are not in the one session schedule (shared.session has no BSE segment; no "
-                   "primary BSE source could be read on 14 Nov 2026): BSE contracts are captured but never judged quiet "
-                   "or missing"}
+UNJUDGED = {"BFO": "BSE contracts are judged quiet only inside a verified BSE derivatives session (shared.session "
+                   "bse_derivatives, from BSE notices: 3 Aug to 6 Dec 2026); on any other day or time they are captured but "
+                   "never judged quiet or missing"}
 GAP_ROWS = 40                         # coverage record: the largest uncovered (underlying, expiry) groups listed
 
 
