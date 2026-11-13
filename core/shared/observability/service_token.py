@@ -9,6 +9,8 @@ OPTIONS) are unchanged.
   Run-Docker.ps1 under the data root, mounted read-only into the MIA services and the web server; the
   ai container does not get it, it only reads). The value is never logged, printed or returned.
 * Fail CLOSED: no variable, a missing or empty file -> every write answers 401 and the service logs that once.
+* T-3497: a few READS are guarded too (``require_service_token``: market-data's Kite account bodies and permission
+  probe), since every container on the backend network (and the dev web on the market mirror) could otherwise read them.
 * Callers: the Next.js server attaches the header server-side to proxied browser writes (the browser never sees the
   token); service-to-service writers use `service_headers()`.
 """
@@ -105,15 +107,44 @@ def from_this_pc(headers) -> bool:
     return (headers.get(LOOPBACK_WRITE_HEADER) or headers.get(LOOPBACK_WRITE_HEADER.lower()) or "") == "1"
 
 
-def token_ok(method: str, headers, env: Mapping[str, str] | None = None) -> bool:
-    """True for a read, or a write that carries the configured token (constant-time comparison)."""
-    if str(method or "").upper() in SAFE_METHODS:
-        return True
+def caller_token_ok(headers, env: Mapping[str, str] | None = None) -> bool:
+    """True when the request carries the configured service token (constant-time comparison); False when this machine
+    has none (fail closed)."""
     expected = read_token(env)
     supplied = headers.get(HEADER) or headers.get(HEADER.lower()) or ""
     if not expected or not supplied:
         return False
     return hmac.compare_digest(supplied.encode("utf-8"), expected.encode("utf-8"))
+
+
+def token_ok(method: str, headers, env: Mapping[str, str] | None = None) -> bool:
+    """True for a read, or a write that carries the configured token (constant-time comparison)."""
+    if str(method or "").upper() in SAFE_METHODS:
+        return True
+    return caller_token_ok(headers, env)
+
+
+def _require_service_token(request) -> None:
+    from fastapi import HTTPException
+
+    if read_token() is None:
+        _warn_unconfigured("service-token read guard")
+        raise HTTPException(status_code=401, detail=REFUSAL["detail"])
+    if not caller_token_ok(request.headers):
+        raise HTTPException(status_code=401, detail=REFUSAL["detail"])
+
+
+def require_service_token():
+    """T-3497: a FastAPI dependency (``Depends(require_service_token())``) for a READ that only the stack's own services
+    may make (the Kite account bodies and the Kite permission probe): 401 without the machine's service token, also on
+    GET; fail closed when it is not configured. The browser never sends it: the services attach it server-side
+    (service_headers). FastAPI is imported only here, so this module stays importable without it."""
+    from starlette.requests import Request
+
+    def dependency(request) -> None:
+        _require_service_token(request)
+    dependency.__annotations__ = {"request": Request, "return": None}   # a real class: FastAPI injects the request
+    return dependency
 
 
 def _warn_unconfigured(service: str) -> None:
