@@ -25,7 +25,8 @@ vi.mock('@/components/ui', async (orig) => ({...(await orig()),
   PageLayout: ({cards = [], top}) => <div>{top}{cards.map(c => <section key={c.id} data-card={c.id}><h2>{c.title}</h2>{c.chip}
     {c.state === 'na' ? <p>{c.reason}</p> : c.body}{c.full}</section>)}</div>}));
 
-import {curveOf, familyRows, gapRows, gradeCounts, runLine, unreadable} from '../components/backtesting/view-model.js';
+import {curveOf, familyRows, gapRows, gradeCounts, partNotes, runLine} from '../components/backtesting/view-model.js';
+import {pollMs} from '../components/backtesting/use-backtest-view.js';
 import {marketCellRows, ruleName, waitingCount} from '../components/backtesting/research-cells.js';
 import {optionLaneModel} from '../components/backtesting/option-lane.js';
 
@@ -136,8 +137,34 @@ describe('tonight\'s run and the parts that could not be read', () => {
   it('one status word and one line; an unreadable part says why', () => {
     expect(runLine(RUN, NOW)).toMatchObject({word: 'Done', tone: 'ok'});
     expect(runLine({...RUN, research: {...RUN.research, failed: 2}}, NOW)).toMatchObject({word: 'Check'});
-    expect(unreadable({curves: {state: 'UNAVAILABLE', reason: 'no trades file'}, backtest: {state: 'OK'}}))
-      .toEqual([{key: 'curves', label: 'Equity curves', reason: 'no trades file'}]);
+    expect(partNotes({curves: {state: 'UNAVAILABLE', reason: 'no trades file'}, backtest: {state: 'OK'}}))
+      .toEqual([{key: 'curves', label: 'Equity curves', state: 'UNAVAILABLE', text: 'could not be read (no trades file)', reason: 'no trades file'}]);
+  });
+
+  it('T-3545: a stale, retrying or unavailable part says so in plain words, with its age and the next try', () => {
+    const notes = partNotes({register: {state: 'STALE', age_s: 720, reason: 'OSError: disk gone', retry_in_s: 120},
+      curves: {state: 'RETRYING', reason: 'OSError: busy'}, my_strategies: {state: 'UNAVAILABLE', reason: 'OSError: no file', retry_in_s: 60}});
+    expect(notes.map(n => `${n.label}: ${n.text}`)).toEqual([
+      'Rules and live results: last good build, 12 min old; the newer build failed (OSError: disk gone; tried again in 2 min)',
+      'Equity curves: trying again now',
+      'My strategies: could not be read (OSError: no file; tried again in 1 min)']);
+    expect(curveOf(null, 'RETRYING').text).toBe('Trying again');
+  });
+
+  it('T-3545: the page keeps polling slowly while a part is stale or unavailable (old code: polling stopped)', () => {
+    expect(pollMs({rebuilding: [], parts: {curves: {state: 'UNAVAILABLE', reason: 'x'}}})).toBe(60_000);
+    expect(pollMs({rebuilding: [], parts: {register: {state: 'STALE', reason: 'x'}}})).toBe(60_000);
+    expect(pollMs({rebuilding: [], parts: {curves: {state: 'RETRYING', reason: 'x'}}})).toBe(15_000);
+    expect(pollMs({rebuilding: ['register'], parts: {}})).toBe(15_000);
+    expect(pollMs({rebuilding: [], parts: {curves: {state: 'OK'}, register: {state: 'OK'}}})).toBe(false);
+  });
+
+  it('T-3545: the run line names a stale part and when it is tried again', async () => {
+    const stale = {...FAMILIES, parts: {...FAMILIES.parts, curves: {state: 'STALE', age_s: 300, reason: 'OSError: busy', retry_in_s: 60}}};
+    const {RunHeader} = await import('../components/backtesting/RunHeader.jsx');
+    const {DrawerProvider} = await import('../components/ui/Drawer.tsx');
+    const visible = text(renderToStaticMarkup(<DrawerProvider><RunHeader view={stale} /></DrawerProvider>));
+    expect(visible).toContain('Equity curves: last good build, 5 min old; the newer build failed (OSError: busy; tried again in 1 min)');
   });
 
   it('a tab that could not be read says so with the reason', async () => {

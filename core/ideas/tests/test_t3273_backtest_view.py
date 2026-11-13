@@ -181,24 +181,70 @@ def test_a_changed_input_is_answered_from_the_last_build_while_one_background_bu
     assert part.get() == {"state": "OK", "value": 2}
 
 
-def test_a_failed_build_is_stated_never_empty_and_not_retried_on_the_same_input():
-    stamp, calls = {"v": 1}, []
+def test_a_failed_build_is_stated_never_empty_and_not_retried_before_its_retry_time():
+    stamp, calls, now = {"v": 1}, [], {"t": 1000.0}
 
     def build():
         calls.append(1)
-        if stamp["v"] == 2 or len(calls) == 1 and stamp.get("fail_first"):
+        if stamp["v"] == 2:
             raise OSError("disk gone")
         return "good"
-    part = bv.Part("p", lambda: stamp["v"], build)
+    part = bv.Part("p", lambda: stamp["v"], build, clock=lambda: now["t"], retry=(60.0, 900.0))
     assert part.get()["value"] == "good"
-    stamp["v"] = 2
+    stamp["v"], now["t"] = 2, 1030.0
     part.get()
     part.building.join(5) if part.building else None
     kept = part.get()
-    assert kept["value"] == "good" and kept["rebuilding"] and "disk gone" in kept["reason"] and len(calls) == 2
-    broken = bv.Part("q", lambda: 1, lambda: (_ for _ in ()).throw(OSError("no file")))
-    assert broken.get() == {"state": "UNAVAILABLE", "reason": "OSError: no file"}
+    assert kept == {"state": "STALE", "value": "good", "age_s": 30, "reason": "OSError: disk gone", "retry_in_s": 60}
+    assert part.get()["state"] == "STALE" and len(calls) == 2   # not tried again before its retry time
+    broken = bv.Part("q", lambda: 1, lambda: (_ for _ in ()).throw(OSError("no file")), clock=lambda: now["t"], retry=(60.0, 900.0))
+    assert broken.get() == {"state": "UNAVAILABLE", "reason": "OSError: no file", "retry_in_s": 60}
     assert broken.get()["state"] == "UNAVAILABLE"
+
+
+def test_t3545_a_part_that_failed_once_at_a_fixed_stamp_recovers_after_the_retry_interval():
+    """Old code: ``failed_here`` kept a failed part UNAVAILABLE for good until its input changed or the service restarted."""
+    now, calls, healthy = {"t": 0.0}, [], {"v": False}
+
+    def build():
+        calls.append(1)
+        if not healthy["v"]:
+            raise OSError("trades file busy")
+        return {"k": [1]}
+    part = bv.Part("curves", lambda: "same-stamp", build, clock=lambda: now["t"], retry=(60.0, 900.0))
+    assert part.get() == {"state": "UNAVAILABLE", "reason": "OSError: trades file busy", "retry_in_s": 60}
+    healthy["v"] = True   # the source is healthy again; the stamp never changes
+    now["t"] = 59.0
+    assert part.get()["state"] == "UNAVAILABLE" and len(calls) == 1   # before the interval: no new try
+    now["t"] = 61.0
+    retrying = part.get()
+    assert retrying["state"] in ("RETRYING", "OK") and len(calls) == 2
+    part.building.join(5) if part.building else None
+    assert part.get() == {"state": "OK", "value": {"k": [1]}}
+
+
+def test_t3545_the_retry_backs_off_and_is_bounded():
+    now, calls = {"t": 0.0}, []
+
+    def build():
+        calls.append(1)
+        raise OSError("down")
+    part = bv.Part("p", lambda: 1, build, clock=lambda: now["t"], retry=(60.0, 150.0))
+    waits = []
+    for _ in range(4):
+        got = part.get()
+        part.building.join(5) if part.building else None
+        got = part.get()
+        waits.append(got["retry_in_s"])
+        now["t"] += got["retry_in_s"]
+    assert waits == [60, 120, 150, 150] and len(calls) == 4
+
+
+def test_t3545_retry_settings_come_from_ideas_yaml_and_fall_back_when_unreadable():
+    assert bv.retry_settings() == (60.0, 900.0)   # config/ideas.yaml backtest_view_retry
+    assert bv.retry_settings({"backtest_view_retry": {"first_seconds": 30, "max_seconds": 120}}) == (30.0, 120.0)
+    assert bv.retry_settings({"backtest_view_retry": {"first_seconds": 1, "max_seconds": 120}}) == bv.DEFAULT_RETRY
+    assert bv.retry_settings({}) == bv.DEFAULT_RETRY
 
 
 def test_a_part_that_never_holds_a_read_says_it_is_being_built():

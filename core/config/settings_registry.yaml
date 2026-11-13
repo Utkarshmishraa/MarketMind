@@ -249,6 +249,26 @@ settings:
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'T-993 part 3 (owner brief, 31 Oct 2026). UNCALIBRATED: two months of trades, long enough to hold a record per trade type, chosen for the brief and not derived from his data. Not a market rule; no exchange, SEBI or broker rule sets it. T-1023 (6 Nov 2026): design or operations value: a display window of the owner''s own record; not a market fact to fit; no exchange, SEBI or broker source applies, so NOT_APPLICABLE (was UNCALIBRATED). Value unchanged.'
+- id: ops.backtest_view_retry
+  group: ops
+  source:
+    kind: yaml
+    file: core/config/ideas.yaml
+    path: backtest_view_retry
+  default:
+    first_seconds: 60
+    max_seconds: 900
+  label: Backtest page retry of a failed part
+  meaning: 'T-3545: a Backtest page part (rules and live results, equity curves, My strategies) whose build failed is tried again on the same input after first_seconds, then doubled per failure up to max_seconds. Meanwhile the page shows the last good value with its age, or says the part could not be read and when it is tried again.'
+  unit: block (seconds)
+  range: '5 <= first_seconds <= max_seconds <= 3600'
+  risk_class: OPERATIONS
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  enforcement_evidence: core/ideas/backtest_view.py retry_settings -> Part._due (the retry time of a failed build).
+  decided_by: ARCHITECT
+  how_to_change: 'Ask your developer or assistant to make the change.'
+  note: 'Plumbing pace, not a trading value: a minute is soon enough for a page read; 15 minutes bounds a source that stays down. Fallback copy DEFAULT_RETRY in the code when the file is unreadable.'
 - id: ops.family_ladder
   group: ops
   source:
@@ -10194,8 +10214,8 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/backtest_freshness.py, class: OPERATIONS, names: ["_CACHE_SECONDS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
-  - {file: core/ideas/backtest_view.py, class: OPERATIONS, names: ["REGISTER_MAX_AGE_S"],
-     reason: "T-3273: how often the Backtest page's kept register part is rebuilt behind the read (a cache age): plumbing with no trading value"}
+  - {file: core/ideas/backtest_view.py, class: OPERATIONS, names: ["REGISTER_MAX_AGE_S", "DEFAULT_RETRY"],
+     reason: "T-3273: how often the Backtest page's kept register part is rebuilt behind the read (a cache age); T-3545: the fallback copy of config/ideas.yaml backtest_view_retry (row ops.backtest_view_retry), used only when the file is unreadable: plumbing with no trading value"}
   - {file: core/ideas/news_in_play.py, class: OPERATIONS, names: ["FETCH_TIMEOUT_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/system_view/prepared.py, class: OPERATIONS, names: ["TICK_S", "BUILD_TIMEOUT_S"],
