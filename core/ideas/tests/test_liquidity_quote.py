@@ -50,6 +50,20 @@ def test_t3490_the_age_is_the_contracts_own_leg_stamp_never_the_chains_newest():
     assert liquidity.build_quote(one, CONTRACT, LIMITS, NOW)["verdict"] == "OK"
 
 
+def test_t3535_a_future_stamped_contract_quote_is_no_quote_like_the_gate():
+    """T-3535: risk_gate._quote and option_lane.check refuse a quote stamped more than 5 s ahead (I-008); the
+    liquidity check must too, or a clock-skewed leg reads as a fresh OK quote."""
+    from datetime import timedelta
+    ahead = (NOW + timedelta(seconds=30)).isoformat()
+    q = liquidity.build_quote(chain(ce={**leg(), "timestamp": ahead}, ts=ahead), CONTRACT, LIMITS, NOW)
+    assert q["verdict"] == "NO_QUOTE" and "stamped 30s in the future" in q["reasons"][0]
+    assert liquidity.block_reason(q).startswith("Liquidity NO_QUOTE")
+    # inside the 5 s tolerance the quote is still judged (a small skew is not a refusal)
+    near = (NOW + timedelta(seconds=3)).isoformat()
+    skewed = liquidity.build_quote(chain(ce={**leg(), "timestamp": near}, ts=near), CONTRACT, LIMITS, NOW)
+    assert skewed["verdict"] == "OK"
+
+
 def test_units_are_converted_to_lots_before_comparing():
     # 200,000 units / lot 1000 = 200 lots (>= 100); 900,000 units = 900 lots (>= 500). Raw units alone would pass
     # a 'units' reading of the limit too, so prove the opposite: 90,000 units is only 90 lots and is THIN.

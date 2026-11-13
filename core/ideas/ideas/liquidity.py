@@ -997,6 +997,8 @@ def _judge(chain: dict | None, contract: dict | None, limits: dict, now: datetim
         return no(f"live option quote unavailable ({exc})")
     if age > limit:
         return no(f"the contract's own quote is stale ({age:.0f}s old)")
+    if age < -5:   # T-3535: the gate's one rule (risk_gate._quote, I-008; option_lane.check): a future stamp is not fresh
+        return no(f"the contract's own quote is stamped {-age:.0f}s in the future")
     bid, ask, ltp = _num(leg.get("bidprice")), _num(leg.get("askPrice")), _num(leg.get("lastPrice"))
     units_v, units_oi = _num(leg.get("totalTradedVolume")), _num(leg.get("openInterest"))
     lot = _num(contract.get("lot_size")) or _num(chain.get("lot_size"))
