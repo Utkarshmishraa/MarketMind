@@ -73,8 +73,10 @@ def test_every_spec_kind_has_a_producer_and_every_produced_kind_is_mapped(store)
         # T-1040: a tracked trade still open after its plan ended
         late = service.report_plan_exit_overdue_in(conn, {"link_id": "L-SIM"}, "PLAN_STOP", T0, T0 + timedelta(hours=1))
         overdue = service.get(conn, late["alert_id"])["kind"]
-        # T-2111: a Desk row becoming TAKE
-        service.report_ready_in(conn, [{"event_id": "ev-take", "payload": {"idea_id": "I-SIM"}}], T0)
+        # T-2111: a Desk row becoming TAKE (T-3549: after the lifecycle's confirmation step, here one pass)
+        take = {"event_id": "ev-take", "payload": {"idea_id": "I-SIM"}, "desk_action": "TAKE"}
+        service.lifecycle_in(conn, [(take, "take")], T0,
+                             cfg={"confirm_passes": 1, "confirm_seconds": 0.0, "confirm_lane": True, "error": None})
         ready = service.get(conn, next(iter(service.ready_alerts(conn, "2026-10-19").values()))["alert_key"])["kind"]
         # T-2126: a watchdog service incident (alerts/ops_facts.py)
         down = {"id": "trades-SIM", "service": "trades", "kind": "container", "stage": "down", "since": T0.isoformat()}

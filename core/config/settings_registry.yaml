@@ -9020,6 +9020,32 @@ settings:
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'T-2037 (owner 26 Oct 2026: alerts piled up after a position closed). Bookkeeping, not a market rule: a first
     guess of about two monitor passes with no fitted data. Nothing is blocked or approved by it. T-1023 (6 Nov 2026): design or operations value: alert bookkeeping (a grace of about two monitor passes); not a market fact to fit; no exchange, SEBI or broker source applies, so NOT_APPLICABLE (was UNCALIBRATED). Value unchanged.'
+- id: alerts.lifecycle
+  group: alerts
+  source:
+    kind: yaml
+    file: core/config/alerts.yaml
+    path: lifecycle
+  default:
+    confirm_passes: 2
+    confirm_seconds: 10
+    confirm_lane: true
+  label: 'Ready alerts: confirmation before the sound'
+  meaning: 'An idea that passes every Desk check sounds its "ready to take" alert only after it passed again on this
+    many Desk checks in a row, over at least this many seconds, each on a fresh price. A failing check restarts the count
+    and nothing is sent. Options lane alerts wait for the same confirmation (confirm_lane). Once sent, an alert is never
+    taken back: a later change is shown as an update on it ("Was ready at 10:02. No longer takeable since 10:08: ...").'
+  unit: passes / seconds / true-false
+  range: 'confirm_passes 1-10, confirm_seconds 0-300 (invalid or missing = these committed values: the step fails closed)'
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'T-3549 (owner 14 Nov 2026: never alert and then remove the alert). A first guess of about two Desk passes and a
+    10 second hold against the 13 Nov flips (T-3489: an options alert went from Ready to Watch on its next quote). Not a
+    market rule; no exchange, SEBI or broker source applies. Tune on the evening Alert load report and the replayed
+    lifecycle of recorded days. It never makes an idea Ready: it only delays and records the sound.'
 - id: alerts.approach_hysteresis
   group: alerts
   source:

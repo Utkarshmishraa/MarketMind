@@ -258,3 +258,17 @@ liquidity_hysteresis:
 alert_clear:
   absent_grace_seconds: 120
 
+# T-3549 (owner 14 Nov 2026: "the user must never be alerted and then have the alert removed"): the lifecycle of an idea's
+# "take it" alert (ideas/alerts/lifecycle.py, docs/ARCHITECTURE.md section 9a). A Desk row that passes the Desk's one rule
+# (TAKE) sounds only after it passed again on confirm_passes consecutive Desk passes spanning at least confirm_seconds
+# (a fresh OK quote each time); a failing pass restarts the count and nothing is said. confirm_lane: an options lane alert
+# (decided at the candle close on one quote) waits for the same step on the live store instead of sounding at once.
+# After the sound every change is an update linked to the alert, never a removal. A gate before the sound: an invalid
+# block uses these committed values (fails closed, never a weaker rule). UNCALIBRATED first guesses (about two Desk passes
+# and a 10 s hold against the 13 Nov flips, T-3489); the evening Alert load report and the replay (lifecycle_replay) are
+# the evidence to tune them.
+lifecycle:
+  confirm_passes: 2
+  confirm_seconds: 10
+  confirm_lane: true
+

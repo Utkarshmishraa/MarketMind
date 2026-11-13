@@ -63,14 +63,14 @@ def _alerts(store, conn=None) -> list[dict]:
         return [dict(r) for r in own.execute("SELECT * FROM alerts ORDER BY fired_at")]
 
 
-# ── migrations ─────────────────────────────────────────────────────────────────────────────────────────────────────
+# â”€â”€ migrations â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 def test_alert_tables_are_numbered_migrations_of_the_orchestrator_list(store):
     from ideas.ideas.persistence_migrations import _MIGRATIONS
-    assert [m.version for m in _MIGRATIONS] == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]   # T-3503: 11 alert event client ref; T-1338: 4 = links AUTO_ALERT basis; T-1579: 5 = card verdicts; T-1038: 6 close kind; T-2591: 7 trade assessment record; T-2040: 8 near misses; T-3111: 9 quiet log; T-3266: 10 options lane log
+    assert [m.version for m in _MIGRATIONS] == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]   # T-3549: 12 alert lifecycle; T-3503: 11 alert event client ref; T-1338: 4 = links AUTO_ALERT basis; T-1579: 5 = card verdicts; T-1038: 6 close kind; T-2591: 7 trade assessment record; T-2040: 8 near misses; T-3111: 9 quiet log; T-3266: 10 options lane log
     assert "T-911" in _MIGRATIONS[1].name and _MIGRATIONS[2].apply is not None
     with store.connect() as conn:
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 11
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 12
         names = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         assert {"alerts", "alert_events", "alert_refs"} <= names
         conn.execute("INSERT INTO alert_events (alert_id, at, action) VALUES ('x', 'now', 'FIRED')")
@@ -102,7 +102,7 @@ def test_backfill_reports_recent_inbox_rows_and_keeps_old_acks(tmp_path):
                       json.dumps(payload), "ALERT_ONLY"))
         conn.execute("INSERT INTO alert_acks (alert_key, action, acked_at) VALUES ('old-1', 'ACK', ?)",
                      ((now + timedelta(seconds=5)).isoformat(),))
-    assert migrate(path, _MIGRATIONS).applied == [2, 3, 4, 5, 6, 7, 8, 9, 10, 11]   # T-3503: 11; T-1579: 5 = card verdicts; T-1038: 6 = close kind; T-2591: 7; T-2040: 8; T-3111: 9; T-3266: 10
+    assert migrate(path, _MIGRATIONS).applied == [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]   # T-3549: 12; T-3503: 11; T-1579: 5 = card verdicts; T-1038: 6 = close kind; T-2591: 7; T-2040: 8; T-3111: 9; T-3266: 10
     with sqlite3.connect(path) as conn:
         conn.row_factory = sqlite3.Row
         row = dict(conn.execute("SELECT * FROM alerts").fetchone())
@@ -110,7 +110,7 @@ def test_backfill_reports_recent_inbox_rows_and_keeps_old_acks(tmp_path):
     assert AlertAcks(Repository(path)).current(keys=[row["alert_id"]])["acks"][0]["acked"] is True
 
 
-# ── (1) the only creator; (2) stable id: two producers, one fact, one alert ────────────────────────────────────────
+# â”€â”€ (1) the only creator; (2) stable id: two producers, one fact, one alert â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 def test_two_producers_reporting_the_same_fact_create_one_alert(store):
     """The Tracker's personal STOP_HIT and the Tracker setups pipeline's STOP_HIT on the same position, same session:
@@ -154,7 +154,7 @@ def test_a_repeat_while_open_updates_the_alert_never_a_second_one(store):
         assert service.resolve_keys(conn, ["b"]) == {"b": row["alert_id"]}
 
 
-# ── (3) freshness and expiry ───────────────────────────────────────────────────────────────────────────────────────
+# â”€â”€ (3) freshness and expiry â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 def test_data_age_at_fire_time_is_stored_and_the_alert_expires_after_its_ttl(store):
     with store.connect() as conn:
@@ -183,7 +183,7 @@ def test_every_tier_has_a_finite_ttl_in_the_committed_config():
     assert all(v == "session_end" or v > 0 for v in [*cfg["ttl"].values(), *cfg["ttl_by_kind"].values()])
 
 
-# ── (4) cooldown, escalation ───────────────────────────────────────────────────────────────────────────────────────
+# â”€â”€ (4) cooldown, escalation â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 def test_a_repeat_inside_the_cooldown_is_suppressed_and_fires_again_after_it(store):
     ended = T0 + timedelta(seconds=600)               # TTL end
@@ -258,7 +258,7 @@ def test_an_invalid_service_block_never_suppresses_an_alert():
     assert safe["error"] and safe["cooldown"]["default"] == 0.0 and safe["ttl"]["info"] == service_config.SAFE_TTL_SECONDS
 
 
-# ── (5) acks per alert id; (6) one read API, the same ids for every reader ─────────────────────────────────────────
+# â”€â”€ (5) acks per alert id; (6) one read API, the same ids for every reader â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 def test_ack_by_alert_id_is_seen_under_every_key_and_a_refire_needs_a_new_ack(store, monkeypatch):
     _accept_personal(store, _personal("p-1", "TARGET_1_HIT"))
@@ -324,7 +324,7 @@ def test_the_desk_and_the_app_shell_key_on_the_same_alert_ids():
     assert out.returncode == 0, out.stdout + out.stderr
 
 
-# ── (7) THIN option entries are entry alerts (owner 22 Oct 2026; replaced the T-976 / T-1247 watch-only rule) ─
+# â”€â”€ (7) THIN option entries are entry alerts (owner 22 Oct 2026; replaced the T-976 / T-1247 watch-only rule) â”€
 
 THIN_QUOTE = {"verdict": "THIN", "reasons": ["volume 13 lots below minimum 100"], "source": "KITE_LIVE",
               "as_of": "2026-10-21T05:12:20+00:00", "spread_pct": 1.2, "volume_lots": 13.0, "oi_lots": 900.0,
@@ -348,7 +348,7 @@ def test_a_thin_option_entry_fires_an_entry_alert_like_any_entry(store):
     assert refs == [{"decision": "FIRED"}]
 
 
-# ── Desk checks server-side ────────────────────────────────────────────────────────────────────────────────────────
+# â”€â”€ Desk checks server-side â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 def test_desk_checks_are_reported_with_one_id_and_clear_when_the_condition_clears(store):
     stale = [{"position_id": "P-SIM-9", "quote_stale": True, "quote_age_seconds": 200, "tradingsymbol": "X"}]
@@ -478,9 +478,10 @@ def test_the_approach_fractions_are_one_value_in_yaml_and_the_desk_copy():
                                                                                 "min_denominator_pct")]
 
 
-# ── the guard: no other module creates alerts ──────────────────────────────────────────────────────────────────────
+# â”€â”€ the guard: no other module creates alerts â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
-WRITE = re.compile(r"\b(INSERT\s+(OR\s+\w+\s+)?INTO|UPDATE|DELETE\s+FROM|REPLACE\s+INTO)\s+(alerts|alert_events|alert_refs|alert_acks)\b",
+WRITE = re.compile(r"\b(INSERT\s+(OR\s+\w+\s+)?INTO|UPDATE|DELETE\s+FROM|REPLACE\s+INTO)\s+"
+                   r"(alerts|alert_events|alert_refs|alert_acks|alert_lifecycle|alert_updates)\b",   # T-3549: one writer too
                    re.I)
 EMIT = re.compile(r"""(\.change|\bnote)\(\s*[^)]*?["'](alert_raised|alert_acked)["']""")
 ALLOWED = {"ideas/alerts/service.py"}
