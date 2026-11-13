@@ -15,7 +15,6 @@ import json
 import logging
 import os
 import threading
-import time
 from pathlib import Path
 
 from ideas import clock as clk
@@ -33,7 +32,7 @@ def requests_dir() -> Path | None:
     return Path(raw) if raw else None
 
 
-def note(folder: Path | None = None, *, monotonic=time.monotonic, now=clk.now) -> bool:
+def note(folder: Path | None = None, *, monotonic=clk.monotonic, now=clk.now) -> bool:
     """Mark that the AI was asked for now. True when the file was written by this call."""
     folder = folder if folder is not None else requests_dir()
     if folder is None:
