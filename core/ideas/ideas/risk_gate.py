@@ -258,13 +258,15 @@ def evaluate(item_or_idea: dict, context: dict | None, config: dict | None) -> d
     checks = [_run(name, subject, context, config, gate) for name in names]
     # non_blocking_checks: shown on the card, never decide the verdict (reward:risk display, backtest evidence).
     # D-013 (owner 12 Nov 2026): a backtest-evidence check is information only whatever the config lists
-    informational = set(gate.get("non_blocking_checks") or []) | EVIDENCE_CHECKS
+    hard = set(gate.get("non_overridable_checks") or DEFAULT_NON_OVERRIDABLE)
+    # T-3493 (review 13 Nov): an essential check (the configured non-overridable ones and always the defaults: F&O ban,
+    # live price vs card, expiry, session) always decides; listing it in non_blocking_checks never makes it display-only
+    informational = (set(gate.get("non_blocking_checks") or []) - hard - set(DEFAULT_NON_OVERRIDABLE)) | EVIDENCE_CHECKS
     for c in checks:
         if c["name"] in informational:
             c["non_blocking"] = True
     failed = [c for c in checks if c["status"] == "FAIL" and c["name"] not in informational]
     missing = [c for c in checks if c["status"] == "UNAVAILABLE" and c["name"] not in informational]
-    hard = set(gate.get("non_overridable_checks") or DEFAULT_NON_OVERRIDABLE)
     verdict = "BLOCK" if failed else "UNAVAILABLE" if missing else "PASS"
     return {**result, "verdict": verdict, "checks": checks,
             "hard_failures": [c["name"] for c in failed if c["name"] in hard],
