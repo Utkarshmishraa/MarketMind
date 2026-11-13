@@ -446,13 +446,19 @@ export async function getKiteConnection() {
   } catch { return null; }
 }
 
-// T-3313: every registered Kite account's login state (id, label, connected); never a key or token.
+// T-3313: every registered Kite account's login state (id, label, connected); never a key or token. T-3546: a read that
+// fails throws with its reason (the HTTP status or the network error), so a page can say "account status unavailable".
+export async function readKiteAccounts() {
+  const res = await tracedFetch('/api/broker/kite/accounts', { cache: 'no-store' });
+  const body = await res.json().catch(() => null);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  if (!body || !Array.isArray(body.accounts)) throw new Error('the answer had no account list');
+  return body;
+}
+
+/** readKiteAccounts, or null when unreadable (the holdings split by account falls back to the one account). */
 export async function getKiteAccounts() {
-  try {
-    const res = await tracedFetch('/api/broker/kite/accounts', { cache: 'no-store' });
-    const body = await res.json().catch(() => null);
-    return res.ok && body && Array.isArray(body.accounts) ? body : null;
-  } catch { return null; }
+  return readKiteAccounts().catch(() => null);
 }
 
 export async function getKiteDiagnostics() {

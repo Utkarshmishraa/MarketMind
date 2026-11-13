@@ -25,7 +25,7 @@ import {useMarketIndices} from '@/hooks/useMarketIndices';
 import {shellHealthOf} from './shell-health';
 import {BUILD_WATCH_MS} from './build-watch';
 import {publishShellSession} from './shell-session';
-import {getKiteAccounts} from './api-client';
+import {readKiteAccounts} from './api-client';
 import {kiteItem} from './readiness';
 
 export const SHELL_POLL_MS = 15000;
@@ -80,7 +80,7 @@ export function useShellStatus() {
   // T-3410 (owner 12 Nov 2026): every Kite account's login for the header's ONE Kite chip ("Kite A ✓ B ✓"); read on the
   // owner's machine only (a dev PC never reads Kite; a viewer never sees accounts). Never a key or token.
   const kiteAccountsOn = machineQuery.data?.access === 'owner' && kiteItem(operationsQuery.data?.header)?.state !== 'dev';
-  const kiteAccountsQuery = useQuery({queryKey: QUERY_KEYS.kiteAccounts, queryFn: getKiteAccounts, enabled: kiteAccountsOn, retry: false,
+  const kiteAccountsQuery = useQuery({queryKey: QUERY_KEYS.kiteAccounts, queryFn: readKiteAccounts, enabled: kiteAccountsOn, retry: false,
     staleTime: KITE_ACCOUNTS_MS / 2, refetchInterval: kiteAccountsOn ? KITE_ACCOUNTS_MS : false});
   const [busy, setBusy] = useState(false);
   const client = useQueryClient();

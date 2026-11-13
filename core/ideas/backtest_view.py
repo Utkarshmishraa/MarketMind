@@ -12,8 +12,9 @@ backtest answer and the paper ledger file (the register and the idea type stages
 equity curves), the paper ledger and the setups file (My strategies). While a part is rebuilt the read is answered at
 once from the last good build (``rebuilding`` names the parts); only the very first build of a process is waited for
 (the start-up warm makes it, ideas/startup_warm.py), and the equity curves never hold a read. Every body carries
-``run`` (tonight's run in one block) and ``parts`` (each part's state: OK, BUILDING or UNAVAILABLE with its reason, so
-a part that cannot be read says so and never reads as empty).
+``run`` (tonight's run in one block) and ``parts`` (each part's state: OK, BUILDING, STALE, RETRYING or UNAVAILABLE
+with its reason, so a part that cannot be read says so and never reads as empty; T-3545: a failed part is tried again
+after a bounded backoff, see ``Part``).
 
 Read only: no write in a GET; never an order, an approval, a gate or a size.
 """
@@ -38,42 +39,63 @@ VIEW_PATH = "/api/ideas/backtest/view"
 TABS = ("families", "my-strategies", "research-rules", "run")   # run: the header line only (Test a day / Test a setup)
 OWNER_ONLY = "Only the owner's own browser can read My strategies."
 REGISTER_MAX_AGE_S = 300.0   # the register's watched-signal counts move in session: rebuilt behind the read at most this often
+RETRY_KEY = "backtest_view_retry"   # T-3545: config/ideas.yaml, a failed part's retry pacing
+DEFAULT_RETRY = (60.0, 900.0)   # the fallback copy of that block, used only when the file is unreadable
 
 
 class Part:
     """One kept piece of a tab: ``compute()`` once per ``stamp()``. A changed stamp is rebuilt in ONE background thread
-    while reads get the last good value; the first build waits unless ``wait_first`` is False (then BUILDING). A failed
-    build keeps the last good value (said in ``reason``) or, with none, is UNAVAILABLE with its reason."""
+    while reads get the last good value; the first build waits unless ``wait_first`` is False (then BUILDING).
 
-    def __init__(self, name: str, stamp: Callable[[], Any], compute: Callable[[], Any], wait_first: bool = True) -> None:
+    T-3545: a failed build is tried again on the SAME stamp after a bounded backoff (``retry`` = (first, max) seconds,
+    config/ideas.yaml ``backtest_view_retry``: first, then doubled per failure, never longer than max), so a part whose
+    source came back recovers without a changed input or a restart. States: OK; STALE (the last good value with its
+    ``age_s``, the failure's ``reason`` and ``retry_in_s``); RETRYING (a retry is running now, with the last good value
+    if any); UNAVAILABLE (no value: the reason and ``retry_in_s``); BUILDING (a first build that does not hold the read)."""
+
+    def __init__(self, name: str, stamp: Callable[[], Any], compute: Callable[[], Any], wait_first: bool = True, *,
+                 clock: Callable[[], float] = time.monotonic, retry: tuple[float, float] = DEFAULT_RETRY) -> None:
         self.name, self.stamp, self.compute, self.wait_first = name, stamp, compute, wait_first
+        self.clock, self.retry = clock, retry
         self.lock = threading.Lock()
-        self.kept: tuple[Any, Any] | None = None   # (stamp, value)
-        self.error: tuple[Any, str] | None = None   # (stamp, reason) of the last failed build
+        self.kept: tuple[Any, Any, float] | None = None   # (stamp, value, built at)
+        self.error: dict | None = None   # the last failed build: stamp, reason, attempts on that stamp, retry_at
         self.building: threading.Thread | None = None
+
+    def _wait(self, attempts: int) -> float:
+        first, most = self.retry
+        return min(first * 2 ** (attempts - 1), most)
 
     def _run(self, stamp: Any) -> None:
         try:
             value = self.compute()
             with self.lock:
-                self.kept, self.error = (stamp, value), None
+                self.kept, self.error = (stamp, value, self.clock()), None
         except Exception as exc:  # noqa: BLE001 - stated on the part, never an empty value
-            _log.warning("backtest_view_part_failed part=%s error=%s", self.name, type(exc).__name__)
+            now = self.clock()
             with self.lock:
-                self.error = (stamp, f"{type(exc).__name__}: {exc}")
+                prev = self.error
+                attempts = prev["attempts"] + 1 if prev is not None and prev["stamp"] == stamp else 1
+                self.error = {"stamp": stamp, "reason": f"{type(exc).__name__}: {exc}", "attempts": attempts,
+                              "retry_at": now + self._wait(attempts)}
+            _log.warning("backtest_view_part_failed part=%s error=%s attempts=%d retry_in_s=%.0f", self.name,
+                         type(exc).__name__, attempts, self._wait(attempts))
         finally:
             with self.lock:
                 self.building = None
 
+    def _due(self, stamp: Any, now: float) -> bool:
+        """A build may start: never tried on this stamp, or its retry time has come (the caller holds the lock)."""
+        return self.error is None or self.error["stamp"] != stamp or now >= self.error["retry_at"]
+
     def get(self) -> dict:
-        stamp = self.stamp()
+        stamp, now = self.stamp(), self.clock()
         with self.lock:
             kept, building = self.kept, self.building
             if kept is not None and kept[0] == stamp:
                 return {"state": "OK", "value": kept[1]}
-            failed_here = self.error is not None and self.error[0] == stamp   # tried on this stamp: not again
             first = kept is None and self.error is None and self.wait_first and building is None
-            if not first and building is None and not failed_here:
+            if not first and building is None and self._due(stamp, now):
                 self.building = threading.Thread(target=self._run, args=(stamp,), daemon=True, name=f"backtest-view-{self.name}")
                 self.building.start()
         if first:
@@ -83,16 +105,41 @@ class Part:
             if kept is not None:
                 return {"state": "OK", "value": kept[1]}
         with self.lock:
-            kept, error = self.kept, (self.error[1] if self.error else None)
-        if kept is not None:
-            return {"state": "OK", "value": kept[1], "rebuilding": True, **({"reason": error} if error else {})}
-        if error:
-            return {"state": "UNAVAILABLE", "reason": error}
+            kept, error, building = self.kept, self.error, self.building
+        return self._said(kept, error, building is not None, self.clock())
+
+    @staticmethod
+    def _said(kept, error, building: bool, now: float) -> dict:
+        held = {"value": kept[1], "age_s": max(0, round(now - kept[2]))} if kept is not None else {}
+        if error is not None and building:
+            return {"state": "RETRYING", **held, "reason": error["reason"]}
+        if error is not None:
+            return {"state": "STALE" if held else "UNAVAILABLE", **held, "reason": error["reason"],
+                    "retry_in_s": max(0, round(error["retry_at"] - now))}
+        if held:
+            return {"state": "OK", "value": kept[1], "rebuilding": True}
         return {"state": "BUILDING", "reason": "being built now"}
 
 
+def retry_settings(params: dict | None = None) -> tuple[float, float]:
+    """T-3545: (first, max) seconds of a failed part's retry, config/ideas.yaml ``backtest_view_retry`` (settings registry
+    ops.backtest_view_retry); DEFAULT_RETRY, said in the log, when the block is missing or out of range."""
+    try:
+        if params is None:
+            from ideas.ideas.params import load_params
+            params = load_params()
+        block = params[RETRY_KEY]
+        first, most = float(block["first_seconds"]), float(block["max_seconds"])
+        if not 5 <= first <= most <= 3600:
+            raise ValueError(f"{RETRY_KEY} out of range: {block!r}")
+        return first, most
+    except Exception:  # noqa: BLE001 - plumbing: the fallback copy, said in the log
+        _log.warning("backtest_view_retry_settings_unreadable", exc_info=True)
+        return DEFAULT_RETRY
+
+
 def _value(got: dict) -> Any:
-    return got.get("value") if got.get("state") == "OK" else None
+    return got.get("value")   # OK, or STALE / RETRYING with the last good value
 
 
 def _said(got: dict) -> dict:
@@ -159,9 +206,10 @@ class BacktestView:
         self.summary_now: dict | None = None
         self._summary = summary
         self._research = research
-        self.register = Part("register", self._register_stamp, self._register_build)
-        self.curves = Part("curves", self._curves_stamp, self._curves_build, wait_first=False)
-        self.mine = Part("my-strategies", self._mine_stamp, self._mine_build)
+        paced = {"clock": clock, "retry": retry_settings()}
+        self.register = Part("register", self._register_stamp, self._register_build, **paced)
+        self.curves = Part("curves", self._curves_stamp, self._curves_build, wait_first=False, **paced)
+        self.mine = Part("my-strategies", self._mine_stamp, self._mine_build, **paced)
 
     # ---- inputs
     async def summary(self) -> dict:

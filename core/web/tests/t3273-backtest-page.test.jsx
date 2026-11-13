@@ -25,7 +25,8 @@ vi.mock('@/components/ui', async (orig) => ({...(await orig()),
   PageLayout: ({cards = [], top}) => <div>{top}{cards.map(c => <section key={c.id} data-card={c.id}><h2>{c.title}</h2>{c.chip}
     {c.state === 'na' ? <p>{c.reason}</p> : c.body}{c.full}</section>)}</div>}));
 
-import {curveOf, familyRows, gapRows, gradeCounts, runLine, unreadable} from '../components/backtesting/view-model.js';
+import {curveOf, familyRows, gapRows, gradeCounts, partNotes, runLine} from '../components/backtesting/view-model.js';
+import {pollMs} from '../components/backtesting/use-backtest-view.js';
 import {marketCellRows, ruleName, waitingCount} from '../components/backtesting/research-cells.js';
 import {optionLaneModel} from '../components/backtesting/option-lane.js';
 
@@ -132,12 +133,67 @@ describe('a family\'s detail: rules, equity curve, live against backtest', () =>
   });
 });
 
+describe('T-3547: the grade names the layer that earned it; modelled figures are estimates', () => {
+  const certified = row('NIFTY_EMA44', 'CE', 140, 'PROVEN', {certification: 'CERTIFIED', certified_layer: 'REAL_OPTION', layers: ['MODELLED', 'REAL_OPTION'],
+    modelled_trades: 3000, upper_bound: {state: 'UPPER_BOUND', text: 'Modelled option prices: an upper bound'},
+    grade: {grade: 'PROVEN', basis: 'no plain-buying control for this idea type: graded on its own result after costs; certified on the real option prices holdout: passed every test including it',
+      missing: [], source: 'own', layer: 'REAL_OPTION', layer_words: 'real option prices'}});
+  const fams = {...FAMILIES.families, rows: [certified]};
+
+  it('the detail names REAL_OPTION as the basis beside the grade and labels the mixed figures as estimates', async () => {
+    const [r] = familyRows(fams);
+    expect(r.earned).toEqual({layer: 'REAL_OPTION', text: 'certified on the real option prices holdout'});
+    const {default: FamilyDetail} = await import('../components/backtesting/FamilyDetail.jsx');
+    const html = renderToStaticMarkup(<FamilyDetail row={r} view={FAMILIES} />);
+    expect(html).toContain('data-layer="REAL_OPTION"');
+    const visible = text(html);
+    expect(visible).toContain('Proven · certified on the real option prices holdout');
+    expect(visible).toContain('+₹140 (estimate)');
+    expect(visible).toContain('Estimates: 3,000 of 3,308 trades are on modelled option prices. Modelled option prices: an upper bound');
+    expect(visible).not.toMatch(CODES);
+  });
+
+  it('the table says the layer beside the grade and "estimate, an upper bound" beside a modelled result', async () => {
+    const {FamiliesTable} = await import('../components/backtesting/FamiliesTab.jsx');
+    const {DrawerProvider} = await import('../components/ui/Drawer.tsx');
+    const html = renderToStaticMarkup(<DrawerProvider><FamiliesTable rows={familyRows(fams)} view={FAMILIES} /></DrawerProvider>);
+    expect(html).toMatch(/data-testid="family-grade-layer" data-layer="REAL_OPTION">certified on the real option prices holdout/);
+    expect(text(html)).toContain('estimate, an upper bound');
+  });
+});
+
 describe('tonight\'s run and the parts that could not be read', () => {
   it('one status word and one line; an unreadable part says why', () => {
     expect(runLine(RUN, NOW)).toMatchObject({word: 'Done', tone: 'ok'});
     expect(runLine({...RUN, research: {...RUN.research, failed: 2}}, NOW)).toMatchObject({word: 'Check'});
-    expect(unreadable({curves: {state: 'UNAVAILABLE', reason: 'no trades file'}, backtest: {state: 'OK'}}))
-      .toEqual([{key: 'curves', label: 'Equity curves', reason: 'no trades file'}]);
+    expect(partNotes({curves: {state: 'UNAVAILABLE', reason: 'no trades file'}, backtest: {state: 'OK'}}))
+      .toEqual([{key: 'curves', label: 'Equity curves', state: 'UNAVAILABLE', text: 'could not be read (no trades file)', reason: 'no trades file'}]);
+  });
+
+  it('T-3545: a stale, retrying or unavailable part says so in plain words, with its age and the next try', () => {
+    const notes = partNotes({register: {state: 'STALE', age_s: 720, reason: 'OSError: disk gone', retry_in_s: 120},
+      curves: {state: 'RETRYING', reason: 'OSError: busy'}, my_strategies: {state: 'UNAVAILABLE', reason: 'OSError: no file', retry_in_s: 60}});
+    expect(notes.map(n => `${n.label}: ${n.text}`)).toEqual([
+      'Rules and live results: last good build, 12 min old; the newer build failed (OSError: disk gone; tried again in 2 min)',
+      'Equity curves: trying again now',
+      'My strategies: could not be read (OSError: no file; tried again in 1 min)']);
+    expect(curveOf(null, 'RETRYING').text).toBe('Trying again');
+  });
+
+  it('T-3545: the page keeps polling slowly while a part is stale or unavailable (old code: polling stopped)', () => {
+    expect(pollMs({rebuilding: [], parts: {curves: {state: 'UNAVAILABLE', reason: 'x'}}})).toBe(60_000);
+    expect(pollMs({rebuilding: [], parts: {register: {state: 'STALE', reason: 'x'}}})).toBe(60_000);
+    expect(pollMs({rebuilding: [], parts: {curves: {state: 'RETRYING', reason: 'x'}}})).toBe(15_000);
+    expect(pollMs({rebuilding: ['register'], parts: {}})).toBe(15_000);
+    expect(pollMs({rebuilding: [], parts: {curves: {state: 'OK'}, register: {state: 'OK'}}})).toBe(false);
+  });
+
+  it('T-3545: the run line names a stale part and when it is tried again', async () => {
+    const stale = {...FAMILIES, parts: {...FAMILIES.parts, curves: {state: 'STALE', age_s: 300, reason: 'OSError: busy', retry_in_s: 60}}};
+    const {RunHeader} = await import('../components/backtesting/RunHeader.jsx');
+    const {DrawerProvider} = await import('../components/ui/Drawer.tsx');
+    const visible = text(renderToStaticMarkup(<DrawerProvider><RunHeader view={stale} /></DrawerProvider>));
+    expect(visible).toContain('Equity curves: last good build, 5 min old; the newer build failed (OSError: busy; tried again in 1 min)');
   });
 
   it('a tab that could not be read says so with the reason', async () => {

@@ -533,3 +533,10 @@ option_bars_pick_lease_max: 120
 # AI summaries, the AI page links) for a client demo. Read only by the web app; decisions ignore it. The owner flips it
 # in System > Every setting with no deploy (core/ideas/runtime_switches.py); this is the default.
 ai_hidden: false
+# T-3545 (14 Nov 2026 review): a Backtest page part (rules and live results, equity curves, My strategies) whose build
+# failed is tried again on the same input after first_seconds, then doubled per failure, never longer than max_seconds;
+# meanwhile the page shows the last good value with its age (STALE) or says it could not be read (UNAVAILABLE).
+# Plumbing pace, UNCALIBRATED: a minute is soon enough for a page read; 15 minutes bounds a source that stays down.
+backtest_view_retry:
+  first_seconds: 60
+  max_seconds: 900

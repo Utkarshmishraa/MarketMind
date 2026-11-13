@@ -158,6 +158,10 @@ def summarize(cells: list[dict], certifications: list[dict],
             "by_regime": by_regime(group), "horizon": horizon(family, side),
             "certification": (cert or {}).get("verdict") or "NOT_CERTIFIED",
             "certified_at": (cert or {}).get("evaluated_at"),
+            # T-3547: the layer whose holdout earned the certificate (REAL_OPTION / EQUITY); the row's figures above are
+            # trade-weighted over every layer in ``layers``, so the grade names its own basis
+            "certified_layer": (cert or {}).get("layer") if (cert or {}).get("verdict") == "CERTIFIED" else None,
+            "layers": sorted({str(c.get("layer")).split("|", 1)[0] for c in group if c.get("layer")}),
             # T-1152: a CERTIFIED cell needs the owner's approval reference before the gate can route it ELIGIBLE
             "approval": (("APPROVED" if str(cert.get("approval_ref") or "").strip() else "CERTIFIED_NOT_APPROVED")
                          if (cert or {}).get("verdict") == "CERTIFIED" else None),
