@@ -688,14 +688,40 @@ def port_open(port: int, host: str = "127.0.0.1", timeout: float = 3.0) -> bool:
         return False
 
 
-def port_actions(rows: list[dict], probe=port_open) -> list[dict]:
-    """A running, healthy container whose published port refuses from Windows: restart it (re-registers the port)."""
+def port_actions(rows: list[dict], state: dict, now: float, probe=port_open, *, fail_limit: int = 3,
+                 budget: int = 3) -> list[dict]:
+    """A running, healthy container whose published port refuses from Windows: restart it (re-registers the port).
+    T-3499 (review 13 Nov 2026: one failed 3 s probe restarted web every run, in session too, dropping the Desk): the
+    same rule as an unhealthy container (decide): ``fail_limit`` refusing runs in a row before a restart, at most
+    ``budget`` restarts of the container per hour (the one ``restarts`` list decide keeps, so health and port restarts
+    share it), then a handover. Mutates ``state`` (decide's new state): its counter is ``fails['<service>:port']``."""
     out = []
+    fails = state.setdefault("fails", {})
+    restarts = state.setdefault("restarts", {})
     for row in rows:
-        port = PUBLISHED.get(row.get("service", ""))
-        if port and row.get("status") == "running" and row.get("health") == "healthy" and not probe(port):
-            out.append({"name": row["name"], "service": row["service"], "action": "restart", "diagnose": False,
-                        "reason": f"published port {port} refuses connections from Windows while the container is healthy"})
+        svc = row.get("service", "")
+        port = PUBLISHED.get(svc)
+        if not (port and row.get("status") == "running" and row.get("health") == "healthy"):
+            continue
+        key = f"{svc}:port"
+        if probe(port):
+            fails.pop(key, None)
+            continue
+        fails[key] = fails.get(key, 0) + 1
+        why = f"published port {port} refuses connections from Windows while the container is healthy"
+        if fails[key] < fail_limit:
+            out.append({"name": row["name"], "service": svc, "action": "wait", "fails": fails[key],
+                        "reason": f"{why} ({fails[key]}/{fail_limit})"})
+            continue
+        recent = [t for t in restarts.get(svc, []) if now - t < HOUR]
+        if len(recent) >= budget:
+            out.append({"name": row["name"], "service": svc, "action": "handover",
+                        "reason": f"{why}, and {budget} restarts in the last hour: a human must look"})
+            continue
+        restarts[svc] = recent + [now]
+        fails[key] = 0
+        out.append({"name": row["name"], "service": svc, "action": "restart", "diagnose": False,
+                    "reason": f"{why} for {fail_limit} runs"})
     return out
 
 
@@ -1996,7 +2022,9 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
                     a.update(action="deploying", reason=a["reason"].split(" (", 1)[0] + " during a deploy (maintenance flag)")
         if os.name == "nt":   # the forwarded ports are only seen from the Windows side
             already = {a.get("name") for a in actions}
-            actions += [a for a in port_actions(rows) if a["name"] not in already]
+            actions += [a for a in port_actions(rows, new_state, now, fail_limit=_int(conf, "READY_FAIL_LIMIT", 3),
+                                                budget=_int(conf, "RESTART_BUDGET", 3))
+                        if a["name"] not in already]
         ids = container_ids(raw)
         # P4: degraded loops become an incident row; T-1532: probed at most every READY_PROBE_EVERY_S while healthy
         actions += ready_actions(rows, cached_ready_reader(state, new_state, ids, now, ready_reader or read_ready))

@@ -219,11 +219,12 @@ def test_a_healthy_container_whose_published_port_refuses_is_restarted_others_ar
     """20 Oct 2026: after `wsl --shutdown` the live port refused from Windows while the web container reported healthy."""
     rows = [{"name": "marketmind-prod-web", "service": "web", "status": "running", "health": "healthy"},
             {"name": "marketmind-prod-ideas", "service": "ideas", "status": "running", "health": "healthy"}]
-    acts = wd.port_actions(rows, probe=lambda port: port != wd.PROD["port"])
+    # T-3499: on the third refusing run in a row (READY_FAIL_LIMIT), within the hourly budget
+    acts = wd.port_actions(rows, {"fails": {"web:port": 2}}, 1000.0, probe=lambda port: port != wd.PROD["port"])
     assert [(a["name"], a["action"]) for a in acts] == [("marketmind-prod-web", "restart")]
-    assert wd.port_actions(rows, probe=lambda port: True) == []
+    assert wd.port_actions(rows, {}, 1000.0, probe=lambda port: True) == []
     starting = [{**rows[0], "health": "starting"}]
-    assert wd.port_actions(starting, probe=lambda port: False) == []   # not yet healthy: health checks handle it
+    assert wd.port_actions(starting, {}, 1000.0, probe=lambda port: False) == []   # not yet healthy: health checks handle it
 
 
 def test_t1117_a_one_day_spike_is_not_growth():
