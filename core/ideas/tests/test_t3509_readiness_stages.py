@@ -190,21 +190,14 @@ def test_stream_facts_from_the_engine_health():
 
 def test_the_reader_keeps_a_not_ready_body_and_fails_closed_on_errors():
     """The part's build with every read mocked: broker 503 still gives its warm snapshot."""
-    from fastapi import FastAPI
-    from fastapi.responses import JSONResponse
-    app = FastAPI()
+    from starlette.responses import JSONResponse
+    answers = {"/api/ideas/operations/board": (200, board()),
+               "/api/ideas/operations/data-collection": (200, {"stream": stream()}),
+               "/health/ready": (503, ready_body("ideas", warm("warming"))[1])}
 
-    @app.get("/api/ideas/operations/board")
-    def _board():
-        return board()
-
-    @app.get("/api/ideas/operations/data-collection")
-    def _collection():
-        return {"stream": stream()}
-
-    @app.get("/health/ready")
-    def _ready():
-        return JSONResponse(status_code=503, content=ready_body("ideas", warm("warming"))[1])
+    async def app(scope, receive, send):   # this service's own routes, answered in process (a plain ASGI app)
+        code, content = answers[scope["path"]]
+        await JSONResponse(status_code=code, content=content)(scope, receive, send)
 
     async def http_ready(url):
         if url.endswith("/kite/accounts"):
