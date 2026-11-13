@@ -26,7 +26,7 @@
 - 13 Nov 09:46 IST · `92b3673c` · hotfix: web, check passed · web at 92b3673c; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (90):
+**Open P0/P1 tickets** (91):
 
 - T-3094 P0 (in progress): Deep review of the idea-to-notification system: every limit with source and evidence, past patches, root caus…
 - T-3114 P0 (in review): Notification review fixes before a session: a late idea silent after its window's notice, 'Ready' shown on an…
@@ -43,6 +43,7 @@
 - T-3421 P0 (in progress): OWNER DECISION record + design: live GTT placement on Account A only (automatic within hard size/loss limits,…
 - T-3436 P0 (in progress): Web build fails: edge bundle pulls node:crypto/node:fs via instrumentation.js
 - T-3443 P0 (in review): Night rest stopped the whole stack at 07:59 IST on a trading day (13 Nov): rest for session 12 Nov ran when t…
+- T-3474 P0 (in review): certify crashed on 60 T-3229 study rows that stored a date span as development
 - T-2642 P1 (todo): Wed 4 Nov night: MarketMind complete system refinement mandate (owner 1 Nov) - findings to work
 - T-2646 P1 (in review): Mandate W4: two-layer backtest - Layer A underlying edge (direction, MAE/MFE, hit by horizon, target-before-s…
 - T-2755 P1 (todo): Wire approved research-loop candidates into live cards (effective_config in the card builder), owner go-ahead…
@@ -52,8 +53,7 @@
 - T-3103 P1 (in review): Alert filter lab: test any setup against recorded alerts; first 9/20 EMA cross on 15 min, large volume, price…
 - T-3129 P1 (in review): Test a setup results: a chart per idea to verify the cross: candles, EMA or DEMA lines, cross marker, Supertr…
 - T-3202 P1 (in progress): Machine health guard: one heavy job at a time, memory and heat watched, jobs wait when the PC is short
-- T-3204 P1 (in review): Hold sector membership and per-stock futures OI, for the pullback read and alerts
-- … and 65 more (Development page)
+- … and 66 more (Development page)
 
 **Waits on the owner** (1; the Development page's Needs you rule):
 

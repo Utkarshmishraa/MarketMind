@@ -162,6 +162,16 @@ def test_dsr_hand_computed_fixture():
     assert expected_max_sharpe(10, 1.0) == pytest.approx(1.5745, abs=1e-3)
     assert trial_sharpe({"t_stat": 3.0, "t_stat_sessions": 9}) == pytest.approx(1.0)
     assert trial_sharpe({"t_stat": None}) is None
+    assert trial_sharpe(["2016-10-18", "2024-04-25"]) is None   # 13 Nov 2026: a date span here crashed the whole certify run
+
+
+def test_every_stored_trial_row_keeps_development_a_summary_or_empty():
+    """13 Nov 2026: 60 T-3229 study rows stored their date span under ``development``; certification reads that field as a
+    summary and the night's certify job crashed. A span goes in ``development_span``."""
+    from backtest import trial_ledger
+    bad = [r.get("variant") for r in trial_ledger.read_rows(trial_ledger.STUDY_REGISTER)
+           if r.get("development") is not None and not isinstance(r["development"], dict)]
+    assert bad == []
 
 
 # ── T-1262: probability of backtest overfitting (CSCV, report only) ────────────────────────────────────────────

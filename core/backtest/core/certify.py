@@ -202,8 +202,11 @@ def _pbo(month_rows: list[dict], max_groups: int, months: list[str]) -> dict:
 
 def trial_sharpe(development: dict | None) -> float | None:
     """Per-session Sharpe of one trial from its stored development summary: SR = t / sqrt(sessions) (the t statistic
-    is mean / (sd / sqrt(sessions)) over session mean R). None when the trial has no t statistic."""
-    t, n = (development or {}).get("t_stat"), (development or {}).get("t_stat_sessions")
+    is mean / (sd / sqrt(sessions)) over session mean R). None when the trial has no t statistic, or when its development
+    field is not a summary (13 Nov 2026: a study row stored a date span there and the whole certify run crashed)."""
+    if not isinstance(development, dict):
+        return None
+    t, n = development.get("t_stat"), development.get("t_stat_sessions")
     try:
         return float(t) / float(n) ** 0.5 if t is not None and n and int(n) >= 2 else None
     except (TypeError, ValueError):
