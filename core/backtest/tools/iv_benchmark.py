@@ -42,7 +42,7 @@ the real Kite 1-minute bars of listed contracts in the cache (``options_minute``
    once (``holdout_once``) and refuses, unspent, while the copy does not reach the last session.
 
 Not measured (no input on disk): bid/ask spread (bars carry trades, not quotes) and quote latency; the costs include
-the paper ledger's slippage. Daily bhavcopy settlement prices (``fo_bhavcopy_iv``) are end-of-day only and never
+the paper ledger's slippage. Daily bhavcopy closes (``fo_bhavcopy`` / ``fo_iv``) are end-of-day only and never
 turned into intraday fills (mandate part 8).
 
     python -m backtest.tools.iv_benchmark --trades <trades.jsonl> [--root DATA] --out <file.json> [--text <file.txt>]

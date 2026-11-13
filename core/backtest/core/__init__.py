@@ -15,6 +15,25 @@ from typing import Any
 MIA_ROOT = Path(__file__).resolve().parents[2]
 CONFIG_PATH = MIA_ROOT / "config" / "backtest.yaml"
 REAL_OPTION, MODELLED, UNAVAILABLE = "REAL_OPTION", "MODELLED", "UNAVAILABLE"
+# T-3449: the PRICE basis of an option result, on every option trade row and stats layer: REAL_PRICES (recorded exchange
+# prices: Kite option candles, NSE F&O bhavcopy closes) or MODELLED (Black-Scholes premiums). Never ranked together.
+REAL_PRICES = "REAL_PRICES"
+PREMIUM_BASIS = {REAL_OPTION: REAL_PRICES, MODELLED: MODELLED}
+
+
+def premium_basis(layer: str) -> str | None:
+    """REAL_PRICES / MODELLED of an option layer (``"REAL_OPTION"`` or ``"REAL_OPTION|minute"``); None for a non-option
+    layer (EQUITY)."""
+    return PREMIUM_BASIS.get(str(layer or "").split("|", 1)[0])
+
+
+def one_premium_basis(rows) -> str | None:
+    """The one price basis of rows that are compared or ranked together (their ``premium_basis``, else their layer's).
+    ValueError when REAL_PRICES and MODELLED rows are mixed: such a list is never ranked as one."""
+    found = {r.get("premium_basis") or premium_basis(r.get("layer")) for r in rows} - {None}
+    if len(found) > 1:
+        raise ValueError(f"REAL_PRICES and MODELLED option results are never ranked together (found {sorted(found)})")
+    return next(iter(found), None)
 # T-2756: how a stock session was admitted when no daily point-in-time list exists; carried on every such trade
 FO_LIST_MONTHLY, STORED_DAILY_SURVIVORS = "FO_LIST_MONTHLY", "STORED_DAILY_SURVIVORS"
 
