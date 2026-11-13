@@ -222,3 +222,76 @@ def test_each_session_is_priced_with_the_exit_plan_in_force_that_day(monkeypatch
     rows = [(*lane_row("t1", "i1")[:10], json.dumps({"entry": 12.5, "stop": 10.0, "targets": [15.0],
                                                      "time_exit": {"rule": HOLD_TO_CLOSE_RULE}}))]
     assert sc.lane_alerts(FakeStore(rows), "2026-11-11")[0]["time_exit"] == {"rule": HOLD_TO_CLOSE_RULE}
+
+
+# ---- T-3496: a fixed dated holdout window, read once per candidate set; every run counted in the trial ledger -----------
+WINDOW = ("2026-11-16", "2026-11-18")
+
+
+class Router:
+    name = "regime router (live)"
+
+    def passes(self, row):
+        return row["minute"] % 2 == 0
+
+
+def _night(days: list[str]) -> list[dict]:
+    """A fixed lane matrix: three alerts a day, the even ones pass the live router; SIMULATED nets."""
+    rows = []
+    for i, d in enumerate(days):
+        for m in range(3):
+            rows.append({**trade(d, m, 40 - 10 * m + i, 20 - 10 * m + i), "minute": m, "source": "watchlist"})
+    return rows
+
+
+def test_t3496_two_nights_count_every_candidate_and_never_develop_on_the_window(tmp_path):
+    """Review 13 Nov 2026: the newest 3 days were the holdout, so night 1's holdout became night 2's development, the
+    live filters were picked from thousands of candidates and no run was counted. Fails on the old code: no ``tune``,
+    no fixed window, no ledger row."""
+    from backtest import trial_ledger as tl
+    from backtest.splits import fixed_window_split
+    ledger = tmp_path / "trials.jsonl"
+    rules = [Router(), Always()]
+    night1 = ["2026-11-10", "2026-11-11", "2026-11-12", "2026-11-13", "2026-11-16", "2026-11-17", "2026-11-18",
+              "2026-11-19"]
+    one = tu.tune(_night(night1), night1, rules, WINDOW, ledger, "2026-11-19", extras=False)["results"]
+    per_night = len(tu.grid(rules))
+    assert one["holdout"] == ["2026-11-16", "2026-11-17", "2026-11-18"] and one["holdout_state"] == tu.HOLDOUT_READ
+    assert one["trials"]["this_run"] == per_night and one["trials"]["running_total"] == per_night
+    night2 = night1 + ["2026-11-20", "2026-11-23"]
+    two = tu.tune(_night(night2), night2, rules, WINDOW, ledger, "2026-11-23", extras=False)["results"]
+    assert two["trials"]["running_total"] == 2 * per_night                 # the count grows by the night's candidates
+    assert not set(one["holdout"]) & set(two["dev"])                       # night 1's holdout never in night 2's development
+    assert "2026-11-19" in two["dev"] and "2026-11-23" in two["dev"]       # later days still feed the loop
+    rows = tl.lane_rows(tl.read_rows(ledger))
+    assert [r["lane_tries_total"] for r in rows] == [per_night, 2 * per_night]
+    assert tl.one_try_count(runtime=ledger, challengers=None)["parts"]["lane_challenger"] == 2 * per_night
+    old_rule = fixed_window_split(night2, *WINDOW)                         # the same split whatever the night
+    assert old_rule["holdout"] == one["holdout"]
+
+
+def test_t3496_the_window_is_read_once_per_candidate_set_and_only_when_complete(tmp_path):
+    ledger = tmp_path / "trials.jsonl"
+    rules = [Router(), Always()]
+    open_days = ["2026-11-10", "2026-11-11", "2026-11-12", "2026-11-13", "2026-11-16", "2026-11-17"]
+    early = tu.tune(_night(open_days), open_days, rules, WINDOW, ledger, extras=False)
+    assert early["results"]["holdout_state"] == tu.HOLDOUT_OPEN                     # the window's last day is not in
+    assert early["live"]["holdout"] is None and early["proposals"] == []            # nothing judged, nothing proposed
+    assert {f["day"] for rows in early["results"]["daily"].values() for f in rows} <= set(early["results"]["dev"])
+    days = open_days + ["2026-11-18", "2026-11-19"]
+    first = tu.tune(_night(days), days, rules, WINDOW, ledger, extras=False)
+    again = tu.tune(_night(days), days, rules, WINDOW, ledger, extras=False)
+    assert first["results"]["holdout_state"] == tu.HOLDOUT_READ
+    assert again["results"]["holdout_state"] == tu.HOLDOUT_SPENT                    # the same set is not read again
+    assert again["live"]["holdout"] == first["live"]["holdout"]                     # its stored figures are shown
+    md = tu.report(days, [{**r, "tick_basis": "x"} for r in _night(days)], again)
+    assert "UNCALIBRATED: lane tuning tries so far" in md and "not read again" in md
+
+
+def test_t3496_a_missing_or_reversed_window_never_falls_back_to_a_rolling_holdout():
+    import pytest
+    from backtest.splits import lane_holdout_window, load_validation
+    assert lane_holdout_window() == tuple(str(load_validation()["lane_tuning"][k]) for k in ("holdout_from", "holdout_to"))
+    for bad in ({}, {"lane_tuning": {"holdout_from": "2026-11-27", "holdout_to": "2026-11-16"}}):
+        with pytest.raises(ValueError):
+            lane_holdout_window(bad)

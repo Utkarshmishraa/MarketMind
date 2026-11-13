@@ -80,7 +80,7 @@ def test_the_night_runs_tuning_on_the_newest_matrix_and_records_the_challenger_i
     (out / challenger.MATRIX_DIR / "2026-11-10-matrix.csv").write_text("old\n", encoding="utf-8")
     code, calls = run(out, data)
     assert code == 0 and len(calls) == 1
-    assert Path(calls[0].csv).name == "2026-11-12-matrix.csv" and calls[0].holdout == 3
+    assert Path(calls[0].csv).name == "2026-11-12-matrix.csv" and calls[0].session == SESSION   # T-3496: no rolling --holdout
     body = json.loads((out / challenger.OUT_DIR / f"{SESSION}.json").read_text(encoding="utf-8"))
     assert body["verdict"] == challenger.BEATS and body["matrix"]["sha256"] and body["live_rule_hash"]
     assert (out / challenger.OUT_DIR / f"{SESSION}.md").read_text(encoding="utf-8") == "# report"

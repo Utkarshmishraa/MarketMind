@@ -744,8 +744,9 @@ jobs:
   - name: lane_challenger
     # T-3203 (owner 7 Nov 2026: run challengers against the current best on sessions kept out of choosing): the options
     # lane tuning loop (backtest.research.tuning) on the newest lane matrix table (<scorecard folder>/matrix), the live
-    # option_lane rule against the grid, chosen on development days and judged on the 3 newest held-out days
-    # (backtest.research.challenger). The night's file challengers/<session>.json; the registry rows (experiment +
+    # option_lane rule against the grid, chosen on development days and judged once on the FIXED dated holdout window of
+    # config/validation.yaml lane_tuning (T-3496: never development, read once per candidate set; each run a trial ledger
+    # row with the running try count) (backtest.research.challenger). The night's file challengers/<session>.json; the registry rows (experiment +
     # CANDIDATE strategy when it beats the live rule) where MM_RESEARCH_REGISTRY is set, as lane_scorecard. NEVER writes a
     # setting or changes live behaviour: a challenger waits for the owner's approval and a release. Waits for a running
     # backtest for at most 15 minutes and holds the run lock while it runs; with no memory room or the

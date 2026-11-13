@@ -73,7 +73,8 @@ def snapshot(session: str, scorecard_dir: Path | None = None, ledger: Path | Non
     except Exception:  # noqa: BLE001 - an unreadable ledger is said as "not stored", never fails the summary
         out["research_candidates"] = None
     ch = challenger.read(folder, session) if folder else None
-    out["challenger"] = {"verdict": ch.get("verdict"), "words": (ch.get("challenger") or {}).get("words")} if ch else None
+    out["challenger"] = ({"verdict": ch.get("verdict"), "words": (ch.get("challenger") or {}).get("words"),
+                          "tries": (ch.get("trials") or {}).get("running_total")} if ch else None)   # T-3496
     return out
 
 
