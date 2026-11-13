@@ -233,10 +233,12 @@ def record(store, d: Decision) -> dict:
             from ideas.ideas.option_lane.fire_context import lines as context_lines
             lines += context_lines(d.context)
         store.record_lane_idea(conn, idea, d.fired_at)
-        if getattr(store, "mode", "LIVE") == "LIVE":
+        if getattr(store, "mode", "LIVE") == "LIVE" and getattr(store, "desk_confirms", True):
             # T-3549 (owner 14 Nov 2026): on the live store the alert waits for the Desk's confirmation step (two passing
             # re-checks on a fresh quote, alerts.yaml lifecycle) before it sounds; the replay sandbox has no Desk pass,
-            # so its alert is decided here as before (backtest/sandbox/lifecycle_replay.py replays the step itself)
+            # so its alert is decided here as before (backtest/sandbox/lifecycle_replay.py replays the step itself).
+            # T-3558: the sandbox runs the LIVE store on a copy, so mode alone never told them apart: run_day sets
+            # desk_confirms False on its store (an unmarked store still holds: the live default fails closed)
             from ideas.alerts import lifecycle
             facts["confirm_first"] = bool(lifecycle.load()["confirm_lane"])
         payload = {"idea_id": idea.idea_id, "event_type": first.type, "price": first.price, "detail": first.detail,

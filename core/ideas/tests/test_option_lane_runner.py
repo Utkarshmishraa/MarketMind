@@ -82,10 +82,10 @@ class Lane:
                         pending=self.pending, mine=my_strategies.Settings())
 
 
-def _good(contract, now, bid=24.9, ask=25.2, oi=60000, age_s=1.0):
+def _good(contract, now, bid=24.9, ask=25.2, oi=150000, age_s=1.0):   # T-3558: 300 lots of 500, volume 120 lots
     return ({"tradingsymbol": contract["tradingsymbol"], "source": "KITE_WS_LIVE",
              "timestamp": (now - timedelta(seconds=age_s)).isoformat(),
-             "leg": {"bidprice": bid, "askPrice": ask, "openInterest": oi, "bidQty": 100000, "askQty": 100000}}, None)
+             "leg": {"bidprice": bid, "askPrice": ask, "openInterest": oi, "bidQty": 100000, "askQty": 100000, "totalTradedVolume": 60000}}, None)
 
 
 def _run(lane: Lane, minute: int, lag_s: float = 3.0) -> list[LaneResult]:
@@ -115,11 +115,11 @@ def test_a_trigger_becomes_one_alert_through_the_alert_service_with_its_delay(st
     assert result.state == "ALERTED" and result.delay_s == 5.0   # 09:25:00 close, written 09:25:05
     assert result.check == {"passed": True, "failed_check": None, "words": "Alert sent"}
     assert (result.symbol, result.side, result.family, result.source) == ("RELIANCE", "CE", "INTRADAY_BREAKOUT", "watchlist")
-    assert result.contract == "RELIANCE26NOV1520CE" and result.quote["oi_lots"] == 120.0 and result.idea_id
+    assert result.contract == "RELIANCE26NOV1520CE" and result.quote["oi_lots"] == 300.0 and result.idea_id
     inbox = _rows(store, "SELECT * FROM notification_inbox WHERE category='OPTION_IDEA'")
     assert len(inbox) == 1 and inbox[0]["status"] == "PENDING_APPROVAL"
     assert inbox[0]["title"].startswith("RELIANCE 1520 CE · entry 25.2 · stop ") and inbox[0]["title"].endswith("· Alert sent")
-    assert "OI 120 lots" in inbox[0]["title"] and "spread 0.6%" in inbox[0]["title"] and "· 5 s" in inbox[0]["title"]
+    assert "OI 300 lots" in inbox[0]["title"] and "spread 0.6%" in inbox[0]["title"] and "· 5 s" in inbox[0]["title"]
     # T-3549: on the live store the alert waits for the Desk's confirmation step (no sound yet, nothing to take back);
     # its NEW_IDEA is held as one CONFIRMING track naming the Desk row (test_t3549_alert_lifecycle drives the send)
     assert _rows(store, "SELECT * FROM alerts") == []
@@ -130,7 +130,7 @@ def test_a_trigger_becomes_one_alert_through_the_alert_service_with_its_delay(st
     log = _rows(store, "SELECT * FROM option_lane_log")
     assert [(r["state"], r["delay_s"], r["tradingsymbol"]) for r in log] == [("ALERTED", 5.0, "RELIANCE26NOV1520CE")]
     assert log[0]["bar_close_at"] == (OPENED + timedelta(minutes=10)).isoformat()
-    assert json.loads(log[0]["quote_json"])["oi_lots"] == 120.0
+    assert json.loads(log[0]["quote_json"])["oi_lots"] == 300.0
     assert store.own_levels_open(before=DAY)[0]["idea_id"] == idea[0]["idea_id"]   # its exits walk its stored levels
 
 

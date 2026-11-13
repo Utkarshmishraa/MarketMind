@@ -15,13 +15,14 @@ from ideas.ideas.params import load_params
 UTC = timezone.utc
 NOW = datetime(2026, 11, 6, 5, 0, tzinfo=UTC)   # 10:30 IST
 CLOSE = NOW + timedelta(hours=5)
-CFG = {"quote_max_age_s": 15, "max_half_spread_pct": 1.5, "min_oi_lots": 100, "min_minutes_left": 15, "order_lots": 1}
+CFG = {"quote_max_age_s": 15, "max_half_spread_pct": 1.5, "min_oi_lots": 100, "min_minutes_left": 15, "order_lots": 1,
+       "min_volume_lots": 100}
 CONTRACT = {"tradingsymbol": "RELIANCE26NOV1500CE", "lot_size": 500}
 
 
-def _quote(bid=100.0, ask=101.0, oi=50000, age_s=2.0, source="KITE_WS_LIVE", bid_qty=5000, ask_qty=5000):
+def _quote(bid=100.0, ask=101.0, oi=50000, age_s=2.0, source="KITE_WS_LIVE", bid_qty=5000, ask_qty=5000, volume=60000):
     leg = {"bidprice": bid, "askPrice": ask, "openInterest": oi}
-    leg.update({k: v for k, v in (("bidQty", bid_qty), ("askQty", ask_qty)) if v is not None})
+    leg.update({k: v for k, v in (("bidQty", bid_qty), ("askQty", ask_qty), ("totalTradedVolume", volume)) if v is not None})
     return ({"tradingsymbol": CONTRACT["tradingsymbol"], "source": source,
              "timestamp": (NOW - timedelta(seconds=age_s)).isoformat(), "leg": leg}, None)
 
@@ -46,6 +47,15 @@ def test_each_check_passes_at_its_threshold_and_fails_just_past_it():
     assert check.judge(_quote(oi=49999), CONTRACT, NOW, CLOSE, CFG).failed == check.OI
     thin = check.judge(_quote(oi=49000), CONTRACT, NOW, CLOSE, CFG)
     assert thin.failed == check.OI and thin.words == "Not alerted: OI 98 lots (min 100)"
+    # (c2) T-3558: traded volume, 100 lots of 500
+    assert check.judge(_quote(volume=50000), CONTRACT, NOW, CLOSE, CFG).passed
+    assert check.judge(_quote(volume=49999), CONTRACT, NOW, CLOSE, CFG).failed == check.VOLUME
+    quiet = check.judge(_quote(volume=49000), CONTRACT, NOW, CLOSE, CFG)
+    assert quiet.failed == check.VOLUME and quiet.final and quiet.words == "Not alerted: volume 98 lots (min 100)"
+    assert quiet.facts["volume_lots"] == 98.0
+    # a quote without volume is never alerted (the approval's quote is never OK without it)
+    blind = check.judge(_quote(volume=None), CONTRACT, NOW, CLOSE, CFG)
+    assert blind.failed == check.VOLUME and blind.final and blind.words == "Not alerted: traded volume could not be read"
     # (d) minutes left
     assert check.judge(_quote(), CONTRACT, NOW, NOW + timedelta(minutes=15), CFG).passed
     late = check.judge(_quote(), CONTRACT, NOW, NOW + timedelta(minutes=14), CFG)
@@ -72,7 +82,9 @@ def test_t3492_a_quote_stamped_in_the_future_is_a_price_read_failure_retried():
 def test_the_shipped_settings_are_the_owners_values_and_a_bad_block_fails_closed():
     cfg = check.settings(load_params())
     # T-3514: the half-spread follows the approval's full-spread limit (1.0 = 2 % full); the order size is 1 lot
-    assert (cfg["quote_max_age_s"], cfg["max_half_spread_pct"], cfg["min_oi_lots"], cfg["min_minutes_left"]) == (15, 1.0, 100, 15)
+    # T-3558: open interest and volume follow the approval's minimums (250 and 100 lots)
+    assert (cfg["quote_max_age_s"], cfg["max_half_spread_pct"], cfg["min_oi_lots"], cfg["min_minutes_left"]) == (15, 1.0, 250, 15)
+    assert cfg["min_volume_lots"] == 100
     assert cfg["order_lots"] == 1
     assert cfg["pick_candle_minutes"] == 5 and (cfg["target_delay_s"], cfg["hard_delay_s"]) == (10, 20)
     assert cfg["index_roots"] == ("NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "NIFTYNXT50", "SENSEX", "BANKEX")   # owner 13 Nov 2026
@@ -164,8 +176,59 @@ def test_t3514_a_2_5_pct_full_spread_is_refused_by_the_lane_as_by_the_approval()
     risk = yaml.safe_load((Path(__file__).resolve().parents[2] / "config" / "risk.yaml").read_text(encoding="utf-8"))
     approval_full = risk["option_quality"]["max_bid_ask_spread_percent"]
     assert 2 * cfg["max_half_spread_pct"] <= approval_full   # the lane is never wider than the approval
-    wide = check.judge(_quote(bid=98.75, ask=101.25), CONTRACT, NOW, CLOSE, cfg)   # 2.5 % full, 1.25 % half
+    wide = check.judge(_quote(bid=98.75, ask=101.25, oi=150000), CONTRACT, NOW, CLOSE, cfg)   # 2.5 % full, 1.25 % half
     assert not wide.passed and wide.failed == check.SPREAD and wide.final
     assert wide.words == "Not alerted: spread 1.25% (max 1%)" and wide.facts["spread_pct"] == 2.5
-    ok = check.judge(_quote(bid=99.0, ask=101.0), CONTRACT, NOW, CLOSE, cfg)   # 2 % full: the lane and approval pass
+    # T-3558: 300 lots of open interest, as the shipped limit (250, the approval's) asks
+    ok = check.judge(_quote(bid=99.0, ask=101.0, oi=150000), CONTRACT, NOW, CLOSE, cfg)   # 2 % full: the lane and approval pass
     assert ok.passed and ok.facts["spread_pct"] == approval_full
+
+
+# T-3558 (14 Nov 2026, owner rule "verified-only alerts"): a lane alert is never one the approval refuses.
+
+def _approval_limits() -> dict:
+    import yaml
+    risk = yaml.safe_load((Path(__file__).resolve().parents[2] / "config" / "risk.yaml").read_text(encoding="utf-8"))
+    return risk["option_quality"]
+
+
+def test_t3558_the_lanes_limits_are_never_looser_than_the_approvals_spread_oi_and_volume():
+    """Fails on the config before T-3558: the lane asked 100 lots of open interest and no volume while the approval
+    (risk.yaml option_quality, both in lots) asks 250 and 100, so a lane alert on 120 lots of OI sounded and the Desk
+    never showed it Ready to take. Every enabled or disabled scenario's effective limits are held to the same bar."""
+    from ideas.ideas.option_lane.scenarios import registry
+    approval = _approval_limits()
+    params = load_params()
+    limits = [("lane", check.settings(params))]
+    book = registry.load(params)
+    limits += [(sid, s.settings["liquidity"]) for sid, s in (book.scenarios.items() if book else ())
+               if s.available and isinstance(s.settings.get("liquidity"), dict)]
+    assert len(limits) > 1   # the scenario entries were read, not skipped
+    for name, cfg in limits:
+        assert 2 * cfg["max_half_spread_pct"] <= approval["max_bid_ask_spread_percent"], name
+        assert cfg["min_oi_lots"] >= approval["min_option_oi"], name
+        assert cfg["min_volume_lots"] >= approval["min_option_volume"], name
+
+
+def test_t3558_every_quote_the_lane_passes_is_ok_for_the_approval():
+    """The behaviour behind the limits: the same leg judged by the lane and by the approval's quote builder
+    (liquidity.build_quote, what the Desk's Ready to take reads). Fails before T-3558 on the 120-lot OI and the
+    no-volume quotes, which the lane passed and the approval called THIN / NO_QUOTE."""
+    from ideas.ideas import liquidity
+    cfg, limits = check.settings(load_params()), _approval_limits()
+    stamp = (NOW - timedelta(seconds=2)).isoformat()
+    cases = [dict(oi=oi, volume=vol, bid=bid, ask=ask)
+             for oi in (60000, 124999, 125000, 500000) for vol in (None, 49999, 50000, 400000)
+             for bid, ask in ((100.0, 101.0), (99.0, 101.0), (98.9, 101.1))]
+    passed = 0
+    for case in cases:
+        lane = check.judge(_quote(**case), CONTRACT, NOW, CLOSE, cfg)
+        leg = {"tradingsymbol": CONTRACT["tradingsymbol"], "bidprice": case["bid"], "askPrice": case["ask"],
+               "lastPrice": case["ask"], "openInterest": case["oi"], "totalTradedVolume": case["volume"],
+               "timestamp": stamp}
+        chain = {"source": "KITE_LIVE", "timestamp": stamp, "strikes": [{"strikePrice": 1500.0, "CE": leg, "PE": {}}]}
+        approval = liquidity.build_quote(chain, CONTRACT, limits, NOW)
+        if lane.passed:
+            passed += 1
+            assert approval["verdict"] == "OK", (case, approval["reasons"])
+    assert passed   # the sweep holds quotes both sides of every limit

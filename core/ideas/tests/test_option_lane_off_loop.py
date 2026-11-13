@@ -92,7 +92,7 @@ def _deps(store, threads, at, schedule, params):
     async def quotes(contracts):
         now = at + timedelta(seconds=1)
         return {c["tradingsymbol"]: ({"source": "KITE_WS_LIVE", "timestamp": now.isoformat(),
-                                      "leg": {"bidprice": 61.0, "askPrice": 61.5, "openInterest": 750000, "bidQty": 100000, "askQty": 100000}}, None)
+                                      "leg": {"bidprice": 61.0, "askPrice": 61.5, "openInterest": 750000, "bidQty": 100000, "askQty": 100000, "totalTradedVolume": 600000}}, None)
                 for c in contracts}
 
     async def signals(_at):

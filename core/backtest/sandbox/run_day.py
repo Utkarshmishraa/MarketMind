@@ -686,6 +686,7 @@ def run(args) -> dict:
 
     store = IdeaStore(db, "LIVE")          # the live store, on the sandbox copy
     store.data_source = "SANDBOX_REPLAY"   # every event it writes says where its bars came from
+    store.desk_confirms = False   # T-3558: no Desk pass here, so a lane alert is decided at intake (option_lane/record.py)
     store.initialize()
     store.regime_source = regime_source(db)
     ban = BanListStore(db)
