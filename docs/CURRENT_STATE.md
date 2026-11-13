@@ -8,22 +8,22 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `987fd0c6` | 13 Nov 23:20 IST | deploy/gate of 987fd0c6 (record says deploying) |
-| broker | `987fd0c6` | 13 Nov 23:20 IST | deploy/gate of 987fd0c6 (record says deploying) |
-| collector | `985219c3` | 13 Nov 20:24 IST | deploy collector 985219c3, check passed |
-| ideas | `987fd0c6` | 13 Nov 23:20 IST | deploy/gate of 987fd0c6 (record says deploying) |
-| jobs | `987fd0c6` | 13 Nov 23:20 IST | deploy/gate of 987fd0c6 (record says deploying) |
-| market-data | `987fd0c6` | 13 Nov 23:20 IST | deploy/gate of 987fd0c6 (record says deploying) |
-| trades | `987fd0c6` | 13 Nov 23:20 IST | deploy/gate of 987fd0c6 (record says deploying) |
-| web | `987fd0c6` | 13 Nov 23:20 IST | deploy/gate of 987fd0c6 (record says deploying) |
+| ai | `987fd0c6` | 13 Nov 23:25 IST | deploy/gate of 987fd0c6, check passed |
+| broker | `987fd0c6` | 13 Nov 23:25 IST | deploy/gate of 987fd0c6, check passed |
+| collector | `987fd0c6` | 13 Nov 23:26 IST | deploy collector 987fd0c6, check passed |
+| ideas | `987fd0c6` | 13 Nov 23:25 IST | deploy/gate of 987fd0c6, check passed |
+| jobs | `987fd0c6` | 13 Nov 23:25 IST | deploy/gate of 987fd0c6, check passed |
+| market-data | `987fd0c6` | 13 Nov 23:25 IST | deploy/gate of 987fd0c6, check passed |
+| trades | `987fd0c6` | 13 Nov 23:25 IST | deploy/gate of 987fd0c6, check passed |
+| web | `987fd0c6` | 13 Nov 23:25 IST | deploy/gate of 987fd0c6, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 13 Nov 23:26 IST · `987fd0c6` · collector deployed, check passed · collector at 987fd0c6; no ticket names this commit
+- 13 Nov 23:25 IST · `987fd0c6` · deployed, check passed · T-3480, T-3481, T-3484, T-3486, T-3487, T-3489, T-3490, T-3491, T-3492, T-3493, T-3494, T-3497, T-3498, T-3499, T-3505, T-3508, T-3510, T-3511
+- 13 Nov 23:21 IST · `985219c3` · rolled back to 985219c3 after 987fd0c6 · every service at 985219c3; no ticket names this commit
 - 13 Nov 23:20 IST · `987fd0c6` · not deployed: the deploy stopped · every service at 987fd0c6; no ticket names this commit
 - 13 Nov 20:24 IST · `985219c3` · collector deployed, check passed · collector at 985219c3; no ticket names this commit
-- 13 Nov 20:23 IST · `985219c3` · deployed, check passed · T-3441, T-3443, T-3444, T-3445, T-3447, T-3448, T-3449, T-3464, T-3471
-- 13 Nov 12:55 IST · `017ca143` · hotfix: ideas, check passed · T-3472
-- 13 Nov 10:28 IST · `73563031` · hotfix: ideas, check passed · T-3463
 <!-- status:live:end -->
 
 **Open P0/P1 tickets** (109):
