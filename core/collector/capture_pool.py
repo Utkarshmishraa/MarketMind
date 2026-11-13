@@ -32,6 +32,7 @@ from pathlib import Path
 from typing import Callable, Dict, List, Optional, Sequence, Set
 
 from shared.contracts.capture_coverage import coverage_path
+from shared.contracts.kite_names import is_index
 
 import shared.session
 
@@ -448,11 +449,23 @@ class RawCapture:
 
     def unjudged_at(self, now: float) -> Set[int]:
         """T-3543: the BSE contracts not judged quiet at ``now``: all of them unless the BSE derivatives segment is in
-        a verified continuous session (shared.session.bse_fo_in_session True); none while it is."""
+        a verified continuous session (shared.session.bse_fo_in_session True); none while it is. T-3555: inside it, an
+        expiring BSE index contract after its own trading end (from 7 Dec 2026: 15:30 on its expiry day,
+        shared.session.bse_fo_contract_trading) stays unjudged: it no longer trades, so its silence is not a gap."""
         if not self.unjudged:
             return self.unjudged
-        live = shared.session.bse_fo_in_session(datetime.fromtimestamp(now, IST), current_schedule())
-        return set() if live is True else self.unjudged
+        at = datetime.fromtimestamp(now, IST)
+        schedule = current_schedule()
+        live = shared.session.bse_fo_in_session(at, schedule)
+        if live is not True:
+            return self.unjudged
+        today = at.date().isoformat()
+        ended = set()
+        for inst in self.universe:
+            if inst.token in self.unjudged and inst.expiry == today and is_index(inst.underlying) and \
+                    shared.session.bse_fo_contract_trading(at, at.date(), index=True, schedule=schedule) is False:
+                ended.add(inst.token)
+        return ended
 
     def stats(self, now: Optional[float] = None) -> dict:
         now = self._clock() if now is None else now

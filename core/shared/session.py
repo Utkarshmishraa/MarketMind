@@ -478,6 +478,7 @@ class BseEra:
     circulars: tuple[str, ...]
     sources: tuple[str, ...]
     segment: dict
+    unvalidated: tuple[str, ...] = ()              # T-3555: dated notes on values the BSE sources do not restate
 
     def covers(self, day: date) -> bool:
         return self.valid_from <= day <= self.valid_to
@@ -515,7 +516,8 @@ def _parse_bse(raw: Any) -> tuple[tuple[BseEra, ...], dict]:
         era = BseEra(id=eid, valid_from=_day(row.get("valid_from")), valid_to=_day(row["valid_to"]),
                      verified_on=str(row["verified_on"]), circulars=tuple(row["circulars"]),
                      sources=_evidence(row.get("evidence"), f"bse_derivatives era {eid}"),
-                     segment=_parse_segment(row, f"bse_derivatives era {eid}"))
+                     segment=_parse_segment(row, f"bse_derivatives era {eid}"),
+                     unvalidated=tuple(str(u) for u in row.get("unvalidated") or ()))
         if era.valid_to < era.valid_from:
             raise ScheduleError(f"bse_derivatives era {eid}: valid_to before valid_from")
         missing = [y for y in range(era.valid_from.year, era.valid_to.year + 1) if y not in holidays]
@@ -1180,6 +1182,23 @@ def bse_fo_in_session(now: datetime, schedule: Schedule | None = None) -> bool |
     if window is None:
         return None
     return window[0] <= t < window[1]
+
+
+def bse_fo_contract_trading(now: datetime, expiry: date | None, *, index: bool,
+                            schedule: Schedule | None = None) -> bool | None:
+    """T-3555: is ONE BSE derivative contract in continuous trading at ``now``? ``bse_fo_in_session``, except that an
+    EXPIRING index contract (``index`` and ``expiry`` == today) stops at its era's expiring_index_continuous_end (from
+    7 Dec 2026, SEBI CAS review para 4.2.4: 15:30) while the rest of the segment trades on. None as bse_fo_in_session."""
+    sched = schedule or load()
+    live = bse_fo_in_session(now, sched)
+    if live is not True or not index or expiry is None:
+        return live
+    ist = now.astimezone(IST) if now.tzinfo else now.replace(tzinfo=IST)
+    era = sched.bse_fo_era(ist.date())
+    end = era.segment.get("expiring_index_continuous_end") if era else None
+    if expiry == ist.date() and end is not None and ist.time().replace(tzinfo=None) >= end:
+        return False
+    return True
 
 
 def no_bar_since(now: datetime, schedule: Schedule | None = None) -> datetime | None:
