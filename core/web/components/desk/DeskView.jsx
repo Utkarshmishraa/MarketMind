@@ -30,7 +30,8 @@ import TakeThis from './TakeThis';
 import WaitingActions from './WaitingActions';
 import {isTrustedAppHostname} from '@/lib/backend-transport';
 import {ageText, caseView, dayBanner, defaultRow, deskMode, deskRead, deskSections, focusRow, kpiLine, myStrategyCount,
-  needsYouCount, onlyMine, partLines, replaySteps, rowsAt, scannerLine, toneOf} from './desk-view-model';
+  needsYouCount, onlyMine, partLines, replaySteps, rowsAt, scannerLine, toneOf, INSTRUMENTS, SIDES, segmentSections,
+  segmentButtonCounts} from './desk-view-model';
 import {baseTitle, setPageTitle} from '@/components/alerts-global/tab-title';
 import styles from './DeskView.module.css';
 
@@ -158,6 +159,8 @@ export function DayBanner({banner}) {
     <span>{banner.text}</span><a className="ui-btn" href={banner.href} data-testid="desk-live-link">{banner.link} ›</a></p>;
 }
 
+const SEGMENT_KEY = 'mm.desk.segment';   // owner 13 Nov 2026: this browser's instrument / side choice
+
 export function DeskScreen({body, error = '', updatedAt = null, onRetry = null, now = null, mode = {kind: 'live'}}) {
   const live = !mode || mode.kind === 'live';
   const [selected, setSelected] = useState(null);
@@ -168,7 +171,13 @@ export function DeskScreen({body, error = '', updatedAt = null, onRetry = null, 
   const steps = useMemo(() => (mode?.kind === 'replay' ? replaySteps(body) : []), [body, mode?.kind]);
   const all = useMemo(() => deskSections(rowsAt(body, replayAt)), [body, replayAt]);
   const mineCount = myStrategyCount(all);
-  const sections = mine && mineCount ? onlyMine(all) : all;
+  const [inst, setInst] = useState('all'), [side, setSide] = useState('all');   // owner 13 Nov 2026: segment buttons
+  useEffect(() => { try { const v = JSON.parse(window.localStorage.getItem(SEGMENT_KEY) || '{}');
+    if (INSTRUMENTS.some(([k]) => k === v.inst)) setInst(v.inst); if (SIDES.some(([k]) => k === v.side)) setSide(v.side); } catch { /* defaults */ } }, []);
+  const choose = (next) => { const v = {inst, side, ...next}; setInst(v.inst); setSide(v.side);
+    try { window.localStorage.setItem(SEGMENT_KEY, JSON.stringify(v)); } catch { /* the choice lasts this visit */ } };
+  const counts = segmentButtonCounts(mine && mineCount ? onlyMine(all) : all, inst, side);
+  const sections = segmentSections(mine && mineCount ? onlyMine(all) : all, inst, side);
   const since = useLastLook(live);
   useTabCount(body, live);
   useFocus(body, setSelected, live);
@@ -190,6 +199,13 @@ export function DeskScreen({body, error = '', updatedAt = null, onRetry = null, 
     {lines.map(l => <p key={l.key} className={styles.warn} role="alert" data-testid="desk-part-error">{l.text}</p>)}
     {!live && body?.day?.text ? <p className={styles.dim} data-testid="desk-day">{body.day.text}</p> : null}
     {next ? <p className={styles.dim} data-testid="desk-scanner">{next}</p> : null}
+    <div className={styles.segments} data-testid="desk-segments">
+      {[['inst', INSTRUMENTS, inst, 'Instrument'], ['side', SIDES, side, 'Side']].map(([id, opts, cur, name]) =>
+        <div key={id} role="group" aria-label={name} className={styles.segRow}>
+          {opts.map(([k, label]) => <button key={k} type="button" className="ui-btn" aria-pressed={cur === k} data-segment={`${id}:${k}`}
+            onClick={() => choose({[id]: k})}>{label} {counts[id][k]}</button>)}
+        </div>)}
+    </div>
     {mineCount || mine ? <button type="button" className="ui-btn" aria-pressed={mine} data-testid="my-strategy-filter" onClick={() => setMine(on => !on)}>
       {mine ? 'Show all ideas' : `My strategy only (${mineCount})`}</button> : null}
     {mode?.kind === 'replay' ? <ReplaySlider steps={steps} at={replayAt} onAt={setReplayAt} /> : null}
