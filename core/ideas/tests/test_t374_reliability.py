@@ -189,8 +189,10 @@ def test_limiter_spaces_each_family_to_its_documented_limit_target(tmp_path, mon
     monkeypatch.setenv("KITE_LIMITER_DIR", str(tmp_path))
     clock = [1000.0]
     now = lambda: clock[0]                                  # noqa: E731
-    # Targets below the documented Kite limits (quote 1/s, historical 3/s, other 10/s): 0.8/s, 2.5/s, 8/s.
-    for family, step in (("quote", 1.25), ("historical", 0.4), ("other", 0.125)):
+    # Targets below the documented Kite limits (quote 1/s, historical 3/s, other 10/s), read from config/kite_limits.yaml
+    # (T-3440: at most 70 % of each limit); the limiter spaces calls one target interval apart.
+    for family in ("quote", "historical", "other"):
+        step = kite_limiter.interval(family)
         waits = [kite_limiter.reserve(family, now) for _ in range(5)]
         assert waits == pytest.approx([0, step, 2 * step, 3 * step, 4 * step]), family
         assert 1 / step <= {"quote": 1.0, "historical": 3.0, "other": 10.0}[family]
@@ -203,7 +205,7 @@ def test_limiter_state_is_shared_by_separate_callers(tmp_path, monkeypatch):
     clock = [50.0]
     first = kite_limiter.reserve("quote", lambda: clock[0])         # e.g. the Tracker path
     second = kite_limiter.reserve("quote", lambda: clock[0])        # e.g. a browser quote in another module
-    assert (first, second) == (0.0, pytest.approx(1.25))
+    assert (first, second) == (0.0, pytest.approx(kite_limiter.interval("quote")))
 
 
 def test_family_for_path():

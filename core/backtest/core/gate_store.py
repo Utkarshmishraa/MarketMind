@@ -71,7 +71,8 @@ IMPLEMENTATION_FILES = (
     "shared/contracts/numeric.py", "ideas/reward_risk.py",   # T-1522: the backtest now calls the one parser / R:R helper
     "shared/contracts/money.py",   # T-2823: the one money formatter the loss filters / messages text through
     "backtest/core/__init__.py", "backtest/core/certify.py", "backtest/core/cli.py",
-    "backtest/core/data.py", "backtest/core/engine.py", "backtest/core/gate_rules.py",
+    "backtest/core/data.py", "backtest/core/engine.py", "backtest/core/fo_history.py",   # T-3448: data.py reads the F&O membership history
+    "backtest/core/gate_rules.py",
     "backtest/core/continuous.py",   # T-3423: Cache.continuous_futures reads the adjusted futures series through it
                                      # (roll / split back-adjustment changes every bar a futures rule reads)
     "data_quality/__init__.py", "data_quality/validate.py",   # T-2799: the one candle check the data read runs

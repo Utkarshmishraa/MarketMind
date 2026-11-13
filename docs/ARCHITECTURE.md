@@ -206,6 +206,11 @@ Volumes are listed in `deploy/docker/data-volumes.json`, stores in `core/config/
   lifecycle / outbox (migration 4) and first_seen / closed_at (migration 5), snapshot day reads range `captured_at`
   instead of `LIKE 'day%'`, alert acks read the last two sessions on an `acked_at` index, journal idea-id expression
   index. Before/after in the T-2125 / T-2130 index audit docs.
+- **NSE F&O end-of-day prices** (T-3449, research only): `<data root>/fo_eod/fo_eod.sqlite3`, written only by the
+  backtest tools run by hand or by the night jobs: `fo_bhavcopy.py` (tables `fo_eod`, `fo_files`, from NSE's published
+  F&O bhavcopy files) and `fo_iv.py` (`fo_iv`, `fo_term`: Black-76 implied volatility from those prices). Read by the
+  backtest (REAL_PRICES label) and `fo_model_check.py`; no live service reads or writes it. The older
+  `fo_bhavcopy_iv.py` and its market-data import exception are deleted.
 - **Copies:** hourly safety copy 09:00-16:00 into `marketmind-prod-safety` (keep 3), after-close copy into
   `local-data/volume-backup/<date>` (keep 2), nightly snapshot reads the volumes. Secrets, the Kite env file,
   morning-check, watchdog and archive outbox stay bind mounts. Migration and rollback: `docs/COMMANDS.md` "Data volumes".

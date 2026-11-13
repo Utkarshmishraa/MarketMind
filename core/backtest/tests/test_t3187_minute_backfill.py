@@ -264,13 +264,16 @@ def test_dry_run_reads_nothing_writes_nothing_and_counts(data, tmp_path):
     plan = fmh.backfill_plan(data, "both", FIRST, LAST, runs=runs)
     text = fmh.dry_run_text(plan, data)
     assert sorted(p for p in data.rglob("*")) == before
-    assert "Reads: 3 (one per symbol)" in text and "0.0 minutes" in text and "2.5 per second" in text
+    assert "Reads: 3 (one per symbol)" in text and "0.0 minutes" in text and f"{history_reads_per_second():g} per second" in text
     assert "AAVAS, ABLBL" in text and "RELIANCE26NOV1500CE" in text
     assert "Not asked, 1 contracts" in text and "NIFTY26N0425000PE" in text
 
 
 def test_the_read_rate_is_the_limiter_budget_of_kite_limits():
-    assert history_reads_per_second() == pytest.approx(2.5)
+    import yaml
+    from pathlib import Path
+    limits = yaml.safe_load((Path(__file__).resolve().parents[2] / "config" / "kite_limits.yaml").read_text(encoding="utf-8"))
+    assert history_reads_per_second() == pytest.approx(limits["families"]["historical"]["target_per_second"])
 
 
 def test_coverage_report_says_how_much_came_back_and_what_cannot(data):

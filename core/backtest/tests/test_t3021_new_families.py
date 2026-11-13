@@ -446,7 +446,7 @@ def _engine_ctx(monkeypatch, families: set[str]):
     monkeypatch.setattr(engine, "_has_file", lambda cache, name: True)
     params = load_params()
     labelling = {**load_validation()["labelling"], "plan_exit_spec": (params.get("plan_exit") or {}).get("spec")}
-    return SimpleNamespace(cache=cache, config={}, model={}, params=params, families=families,
+    return SimpleNamespace(history_from=date(2018, 1, 1), cache=cache, config={}, model={}, params=params, families=families,
                            costs=backtest_costs(load_costs()), labelling=labelling, horizon=2, lots=1, rate=0.06), days
 
 

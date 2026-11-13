@@ -57,7 +57,7 @@ def _equity_ctx(sessions: list[date], hit_session: int, ideas: list, monkeypatch
     monkeypatch.setattr(engine, "INTERVAL_MINUTES", {"15minute": 15})
     monkeypatch.setattr(engine, "resample", lambda b, m: b)
     monkeypatch.setattr(engine, "simulate_equity", lambda *a, **k: ideas)
-    return SimpleNamespace(cache=Cache(), config={}, horizon=OPTION_HORIZON, params=PARAMS,
+    return SimpleNamespace(history_from=date(2018, 1, 1), cache=Cache(), config={}, horizon=OPTION_HORIZON, params=PARAMS,
                            families={"BREAKOUT", "PULLBACK"}, costs=load_costs(), labelling=VALIDATION["labelling"],
                            equity={"source_interval": "15minute", "bar_minutes": 15, "universe": "fo",
                                    "notional_rupees": 100000, "min_daily_sessions": 60})
