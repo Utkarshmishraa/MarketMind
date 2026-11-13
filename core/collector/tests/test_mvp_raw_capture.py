@@ -564,7 +564,8 @@ def test_the_capture_block_is_validated_and_staged_for_the_first_session(tmp_pat
     from collector.config import ConfigError, DEFAULT_CONFIG, load_config
     import yaml
     cfg = load_config(DEFAULT_CONFIG)
-    assert cfg.capture.raw is True and cfg.capture.extra_connections == 1 and cfg.capture.per_connection == 1000
+    # owner 14 Nov 2026: medium capture (1 extra on the engine key, 2900 each)
+    assert cfg.capture.raw is True and cfg.capture.extra_connections == 1 and cfg.capture.per_connection == 2900
     body = yaml.safe_load(DEFAULT_CONFIG.read_text(encoding="utf-8"))
     body["capture"]["extra_connections"] = 3                 # Kite: 3 connections per key, the engine holds one
     path = tmp_path / "signal_engine.yaml"

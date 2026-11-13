@@ -75,7 +75,7 @@ def test_t3408_the_engine_plans_the_second_keys_connections(tmp_path):
 
 def test_t3408_the_shipped_config_stages_one_connection_on_the_second_key():
     from collector.config import load_config
-    assert load_config().capture.other_key_connections == 1
+    assert load_config().capture.other_key_connections == 2   # owner 14 Nov 2026: medium capture
 
 
 # --- which key -------------------------------------------------------------------------------------------------------
