@@ -163,6 +163,21 @@ def implied_vol(price: float, spot: float, strike: float, years: float, rate: fl
     return (low + high) / 2
 
 
+def black76_price(forward: float, strike: float, years: float, vol: float, rate: float, side: str) -> float:
+    """Black-76 price of a European option on a forward / future (T-3449: NSE options priced off the same-expiry future):
+    e^(-rT) x the Black-Scholes price with the forward as the spot and no carry. The same one formula (bs_price)."""
+    return math.exp(-rate * max(years, 0.0)) * bs_price(forward, strike, years, vol, 0.0, side)
+
+
+def black76_implied_vol(price: float, forward: float, strike: float, years: float, rate: float, side: str, *,
+                        band: tuple[float, float] = IV_BAND) -> float | None:
+    """Black-76 implied volatility (a fraction) through the one solver (implied_vol on the undiscounted price, rate 0);
+    None outside ``band`` (a price below the discounted intrinsic value, or one no volatility in the band explains)."""
+    if years <= 0 or forward <= 0 or strike <= 0 or price <= 0:
+        return None
+    return implied_vol(price * math.exp(rate * years), forward, strike, years, 0.0, side, band=band)
+
+
 def spot_for_price(price: float, strike: float, years: float, vol: float, rate: float, side: str) -> float | None:
     """The underlying level at which the Black-Scholes price of the option equals ``price`` (the inverse of bs_price in
     the spot, at a fixed volatility and time; MODELLED), by bisection between 30 % and 300 % of the strike. A call's

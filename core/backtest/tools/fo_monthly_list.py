@@ -19,7 +19,7 @@ from datetime import date
 from pathlib import Path
 
 from backtest.core import FO_LIST_MONTHLY
-from backtest.tools.fo_bhavcopy_iv import read_rows
+from backtest.tools.fo_bhavcopy import read_rows
 
 STOCK_TYPES = ("STF", "STO")   # UDiFF FinInstrmTp of a stock future / stock option
 SYMBOL = re.compile(r"[A-Z0-9&-]{1,30}")

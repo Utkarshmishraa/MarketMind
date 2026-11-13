@@ -46,7 +46,7 @@ from ideas.ideas.simulate import fo_close_at, simulate_equity
 from ideas.ideas import cash_short, paper_trials
 from ideas.ideas.simulate import contract_payload
 from backtest.core import (FO_LIST_MONTHLY, MODELLED, REAL_OPTION, STORED_DAILY_SURVIVORS, data_root, ema44,
-                          load_config)
+                          load_config, premium_basis)
 from backtest.core import stored_universe as stored_universe_build
 from backtest.core.data import (INTERVAL_MINUTES, Cache, Sessions, by_session, fo_monthly_list, intraday_bars,
                                 liquidity_universe, nse_symbol, resample, stored_universe, total_market_symbols)
@@ -356,7 +356,8 @@ def _walked_trade(layer: str, interval: str, symbol: str, session: date, idea, c
             "slippage_rupees": (label["costs"] or {}).get("slippage"),
             "risk_rupees": round((idea.entry - stop) * qty, 2),
             "reward_rupees": round((targets[0] - idea.entry) * qty, 2),
-            "layer": layer, "interval": interval, "symbol": symbol, "family": idea.family, "side": side,
+            "layer": layer, "premium_basis": premium_basis(layer), "interval": interval, "symbol": symbol,
+            "family": idea.family, "side": side,
             "session": session.isoformat(), "entry_at": idea.entry_at.isoformat(), "entry": idea.entry,
             "planned_entry": idea.entry, "fill_basis": label["fill_basis"], "stop": stop, "t1": targets[0],
             "lot_size": contract.lot_size, "contract": contract.tradingsymbol, "expiry": contract.expiry.isoformat(),
@@ -433,7 +434,8 @@ def _trade(layer: str, interval: str, symbol: str, family: str, side: str, sessi
               "slippage_rupees": (label.get("costs") or {}).get("slippage"),
               "risk_rupees": round((fill - stop) * qty, 2) if fill is not None and stop is not None else None,
               "reward_rupees": round((t1 - fill) * qty, 2) if t1 is not None and fill is not None else None}
-    return {**sizing, "layer": layer, "interval": interval, "symbol": symbol, "family": family, "side": side,
+    return {**sizing, "layer": layer, "premium_basis": premium_basis(layer), "interval": interval, "symbol": symbol,
+            "family": family, "side": side,
             "session": session.isoformat(), "entry_at": entry_at.isoformat(), "entry": fill, "planned_entry": entry,
             "fill_basis": label.get("fill_basis"), "stop": stop,
             "t1": targets[0] if targets else None, "lot_size": contract.lot_size,

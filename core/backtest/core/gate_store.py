@@ -173,7 +173,8 @@ CREATE TRIGGER IF NOT EXISTS go_live_presses_no_delete BEFORE DELETE ON go_live_
 SAMPLE_KEYS = ("layer", "interval", "symbol", "session", "entry_at", "entry", "stop", "t1", "contract", "strike", "expiry",
                "lot_size", "quantity", "outcome", "exit_reason", "first_touch_at", "time_to_t1_minutes", "net_rupees",
                "gross_rupees", "cost_rupees", "regime_key",
-               "lot_size_basis")   # T-2869: the example's lot basis (CONTRACT / DATED_LOT / CURRENT_CATALOGUE) on the page
+               "lot_size_basis",   # T-2869: the example's lot basis (CONTRACT / DATED_LOT / CURRENT_CATALOGUE) on the page
+               "premium_basis")    # T-3449: REAL_PRICES or MODELLED premiums
 
 
 def pick_samples(trades: list[dict], per_kind: int = 5) -> list[dict]:

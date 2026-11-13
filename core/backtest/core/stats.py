@@ -22,7 +22,7 @@ from statistics import mean, median, stdev
 from typing import Iterable
 
 from backtest import baseline
-from backtest.core import STORED_DAILY_SURVIVORS, load_config
+from backtest.core import STORED_DAILY_SURVIVORS, load_config, one_premium_basis
 from backtest.outcomes import MANAGED_EXIT
 from option_charges import load_costs
 from backtest.splits import (SPLIT_RULE, calibration_sessions, embargo_sessions, embargoed_split, horizon_embargo,
@@ -129,7 +129,8 @@ def build(trades: list[dict], config: dict, meta: dict | None = None, holdout_fr
         gap = [s for s in present if s in all_gap_set]
         hold = [s for s in present if s in all_hold_set]
         dev_set, hold_set = set(dev), set(hold)
-        layers[key] = {"trades": len(rows), "sessions": len(dev) + len(gap) + len(hold),
+        layers[key] = {"trades": len(rows), "premium_basis": one_premium_basis(rows),   # T-3449: never two bases
+                       "sessions": len(dev) + len(gap) + len(hold),
                        "embargo_sessions": layer_split["embargo_sessions"],
                        "development": {"from": dev[0] if dev else None, "to": dev[-1] if dev else None,
                                        "sessions": len(dev)},

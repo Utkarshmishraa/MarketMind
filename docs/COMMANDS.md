@@ -138,6 +138,23 @@ docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m backtest.core.c
 # Tests: core/backtest/tests/test_t3225_minute_span_fetch.py, core/backtest/tests/test_t2797_t2798_night_fetch.py
 ```
 
+## Real NSE F&O daily prices 2016 onward (T-3449)
+
+NSE's public daily F&O bhavcopy (no Kite, no login) into the inbox `local-data/bhavcopy-inbox/fo`, then into the store
+`<data root>/fo_eod/fo_eod.sqlite3` (tables `fo_eod`, `fo_files`; IV in `fo_iv`, `fo_term`). Source, layouts and flags:
+`core/backtest/tools/fo_bhavcopy.py` and `fo_iv.py` docstrings.
+
+```powershell
+# 1. Fetch (the lead, after the close; refused 08:15-15:45 IST on a trading day). One request per session day, 3 s apart,
+#    files already in the inbox skipped, stops at the first HTTP 403 / 429 (wait, run again: it resumes). ~2,600 days = ~2.5 h.
+cd core; python -m backtest.tools.fo_bhavcopy fetch --from 2016-01-01 --to 2026-11-12
+# 2. Load the inbox into the store (a file already loaded with the same bytes is skipped), then the IV of new dates:
+python -m backtest.tools.fo_bhavcopy load; python -m backtest.tools.fo_iv
+# 3. MODELLED premium vs REAL closes, 2025 onward, by moneyness / days to expiry / VIX (reads the backtest daily cache):
+python -m backtest.tools.fo_model_check --out ..\local-data\reviews\fo-model-check.json
+# Tests (WSL, from core): pytest backtest/tests/test_t3449_fo_real_prices.py
+```
+
 ## Research rules: run, check, add one (T-3231)
 
 The after-close job `research_rules` runs every row of `core/backtest/studies/research_rules.yaml` by itself (Backtest > Tuning shows the result); nothing to run after a normal session. No Kite call, never an idea or an order.
