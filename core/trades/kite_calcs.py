@@ -28,6 +28,8 @@ import httpx
 from fastapi import APIRouter
 
 from shared.contracts import market_data_client
+from shared.contracts.kite_api_catalogue import CALCULATION_LEGS
+from shared.contracts.strategy_math import MARGIN_NOTE
 from shared.observability.service_token import service_headers
 from trades.personal_rules import _fmt_price, _fmt_rupees, _num
 
@@ -270,8 +272,9 @@ def basket_legs(group: dict, items_by_id: dict) -> tuple[list[str] | None, str |
                                                             product))
         except ValueError:
             return None, "a leg has no exchange, symbol, quantity or product to ask Kite with"
-    if not 2 <= len(specs) <= 4:
-        return None, "Kite's basket margin takes 2 to 4 legs"
+    low, high = CALCULATION_LEGS   # T-3551: one leg up to an account's open book
+    if not low <= len(specs) <= high:
+        return None, f"Kite's basket margin takes {low} to {high} legs"
     return specs, None
 
 
@@ -282,7 +285,7 @@ def margin_block(body: dict) -> dict:
             "line": (f"Margin for the pair {_fmt_rupees(final, signed=False)}; the legs alone "
                      f"{_fmt_rupees(initial, signed=False)}, so the hedge saves {_fmt_rupees(benefit, signed=False)}"),
             "basis": "Kite's basket margin calculation of the pair (a calculation; nothing is ordered)",
-            "fetched_at": body.get("fetched_at")}
+            "note": MARGIN_NOTE, "fetched_at": body.get("fetched_at")}
 
 
 class BasketMargins:

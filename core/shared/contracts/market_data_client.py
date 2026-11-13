@@ -86,10 +86,19 @@ async def historical(client: Any, instrument_token: int, interval: str, start: d
 # market_data/basket_margin.py: Kite basket margin calculation, https://kite.trade/docs/connect/v3/margins/, retrieved
 # 2026-11-14). The trades hedge pairs and the strategy engine (shared.contracts.strategy_math) both build their legs here.
 BASKET_MARGIN_PATH = "/api/kite/basket-margin"
+# T-3551: the leg bound of both reads is shared.contracts.kite_api_catalogue.CALCULATION_LEGS.
+# T-3551: market-data's charges CALCULATION of hypothetical legs (GET /api/kite/charges/legs, market_data/kite_charges.py:
+# Kite's virtual contract note calculation, whose order_id "can be any random string to calculate charges for an
+# imaginary order", https://kite.trade/docs/connect/v3/margins/, retrieved 2026-11-14), same leg format with a PRICE.
+CHARGES_LEGS_PATH = "/api/kite/charges/legs"
 
 
 def basket_margin_url() -> str:
     return f"{base_url()}{BASKET_MARGIN_PATH}"
+
+
+def charges_legs_url() -> str:
+    return f"{base_url()}{CHARGES_LEGS_PATH}"
 
 
 def basket_leg_spec(exchange: str, tradingsymbol: str, side: str, quantity: int, product: str,

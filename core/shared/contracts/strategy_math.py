@@ -19,7 +19,11 @@ Pure functions, legs in -> numbers out, every output labelled with the quality o
 * ``margin_legs`` / ``read_margin``: the Kite basket margin CALCULATION through market-data's
   GET /api/kite/basket-margin (market_data/basket_margin.py: Kite basket margin calculation through the shared Kite
   limiter, service token; https://kite.trade/docs/connect/v3/margins/, retrieved 2026-11-14). Margin is the broker's
-  blocked capital, NEVER the strategy's maximum loss.
+  blocked capital, NEVER the strategy's maximum loss. T-3551: 1 to kite_api_catalogue.CALCULATION_LEGS legs (a single
+  leg too; Kite's page states no basket limit).
+* ``read_charges``: the charges of the legs at their entry prices from Kite's charges CALCULATION (virtual contract
+  note) through market-data's GET /api/kite/charges/legs (market_data/kite_charges.py; retrieved 2026-11-14), with the
+  modelled charges beside it; when Kite cannot answer the MODELLED charges are the costs, labelled.
 
 Time comes from shared.session (the expiry instant ``option_expiry_at``, sessions, the trading-minute clock); lot sizes
 and expiries come from the Kite instrument master (the caller passes them), never from constants here. The risk-free
@@ -42,6 +46,7 @@ import shared.session
 from config_cache import load_yaml
 from shared.contracts import market_data_client
 from shared.contracts import option_facts as of
+from shared.contracts.kite_api_catalogue import CALCULATION_LEGS
 from shared.session import IST
 
 log = logging.getLogger(__name__)
@@ -52,7 +57,6 @@ LINEAR_KINDS = frozenset({"FUT", "EQ"})
 SIDES = {"BUY": 1, "SELL": -1}
 UNLIMITED = "UNLIMITED"
 DEFAULT_PRODUCT = {"CE": "NRML", "PE": "NRML", "FUT": "NRML", "EQ": "CNC"}   # the carry products (Kite values)
-MARGIN_LEGS = (2, 4)            # the basket-margin route takes a hedge or spread of 2 to 4 legs (basket_margin.legs_of)
 CALLER = {"X-MarketMind-Caller": "strategy-math"}
 MARGIN_NOTE = "Margin is the capital the broker blocks, not the maximum loss: read the payoff's max loss for that"
 # quote quality, worst last (a strategy is labelled by its worst input)
@@ -523,8 +527,9 @@ def margin_legs(legs) -> tuple[list[str] | None, str | None, list[str]]:
     (None, reason). A leg without a product takes the carry product (NRML for F&O, CNC for shares), named in the third
     value. Kite's quantity is units: lots x lot size must be whole."""
     legs = _check(legs)
-    if not MARGIN_LEGS[0] <= len(legs) <= MARGIN_LEGS[1]:
-        return None, "Kite's basket margin route takes 2 to 4 legs", []
+    low, high = CALCULATION_LEGS
+    if not low <= len(legs) <= high:
+        return None, f"Kite's basket margin route takes {low} to {high} legs", []
     specs, assumed = [], []
     for i, leg in enumerate(legs):
         if not float(leg.quantity).is_integer():
@@ -564,3 +569,38 @@ def read_margin(client, legs, *, consider_positions: bool = False) -> dict:
     return {"state": "ok", "initial": body.get("initial"), "final": body.get("final"), "benefit": body.get("benefit"),
             "legs": body.get("legs"), "fetched_at": body.get("fetched_at"), "source": body.get("source"),
             "basis": body.get("basis"), "assumed": assumed, "note": MARGIN_NOTE}
+
+
+def read_charges(client, legs) -> dict:
+    """T-3551: the charges of the legs at their entry prices, read through market-data's GET /api/kite/charges/legs
+    (``client``: an httpx.Client; the service token and the caller tag go with it). {state: ok, total, source: KITE or
+    MODELLED, kite_total, model_total, legs, kite_state, basis, ...} or {state: not_read, reason}. Kite's own
+    calculation leads where it answered; else the MODELLED total (MarketMind's cost model), labelled. A leg neither can
+    price makes the total not stated (None), never 0. A CALCULATION: nothing is ordered."""
+    from shared.observability.service_token import service_headers
+    specs, reason, assumed = margin_legs(legs)
+    if specs is None:
+        return {"state": "not_read", "reason": reason}
+    if any(spec.count(":") != 5 for spec in specs):   # the charges read needs every leg's price
+        return {"state": "not_read", "reason": "a leg has no entry price to price its charges at"}
+    try:
+        response = client.get(market_data_client.charges_legs_url(), params=[("leg", spec) for spec in specs],
+                              headers={**service_headers(), **CALLER})
+        body = response.json()
+    except Exception as exc:  # noqa: BLE001 - any transport or body failure: not read, said plainly (logged)
+        log.warning("strategy_charges_failed error=%s", type(exc).__name__)
+        return {"state": "not_read", "reason": "market-data did not answer"}
+    if response.status_code != 200 or not isinstance(body, dict) or not isinstance(body.get("summary"), dict):
+        code = body.get("detail") if isinstance(body, dict) else None
+        return {"state": "not_read", "reason": f"market-data answered {response.status_code}"
+                + (f" ({code})" if isinstance(code, str) else "")}
+    summary, kite_ok = body["summary"], body.get("kite_state") == "OK"
+    rows = body.get("orders") if isinstance(body.get("orders"), list) else []
+    complete = bool(rows) and all(r.get("status") in ("OK", "MODELLED") for r in rows if isinstance(r, dict))
+    total = summary.get("kite_total") if kite_ok else summary.get("model_total")
+    return {"state": "ok", "total": total if complete and _real(total) else None,
+            "source": "KITE" if kite_ok else "MODELLED", "kite_state": body.get("kite_state"),
+            "kite_total": summary.get("kite_total"), "model_total": summary.get("model_total"),
+            "diff": summary.get("diff"), "unpriced": [r.get("tradingsymbol") for r in rows
+                                                     if isinstance(r, dict) and r.get("status") not in ("OK", "MODELLED")],
+            "legs": rows, "fetched_at": body.get("fetched_at"), "basis": body.get("basis"), "assumed": assumed}

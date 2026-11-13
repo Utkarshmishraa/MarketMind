@@ -191,12 +191,23 @@ def test_migration_15_keeps_the_events_and_allows_dissolved(tmp_path):
 
 
 # ── (d) the joined read ──
+CHARGES = {"orders": [{"tradingsymbol": "X", "status": "OK"}], "kite_state": "OK", "source": "KITE_CHARGES_CALCULATION",
+           "summary": {"kite_total": 55.2, "model_total": 54.9, "diff": -0.3}, "basis": "entry side"}
+
+
 def _margin_transport(seen):
+    """SIMULATED market-data: the basket margin and (T-3551) the strategy charges read."""
     def handler(request: httpx.Request) -> httpx.Response:
         seen.append(request)
+        if request.url.path == "/api/kite/charges/legs":
+            return httpx.Response(200, json=CHARGES)
         return httpx.Response(200, json={"initial": 52000.0, "final": 31000.0, "benefit": 21000.0, "legs": [],
                                          "fetched_at": NOW.isoformat(), "source": "KITE", "basis": "calculation"})
     return httpx.MockTransport(handler)
+
+
+def _paths(seen):
+    return sorted(r.url.path for r in seen)
 
 
 def test_the_workbench_joins_payoff_greeks_stress_and_margin(book):
@@ -204,7 +215,7 @@ def test_the_workbench_joins_payoff_greeks_stress_and_margin(book):
     _store(book.repo, _pos("naked", side="SELL", right="CE", strike=26000, avg=20.0, ltp=18.0,
                            opened="2026-11-13T02:00:00+00:00"))
     seen: list[httpx.Request] = []
-    bench = wb.Workbench(book, wb.MarginReads(transport=_margin_transport(seen)))
+    bench = wb.Workbench(book, wb.KiteReads(transport=_margin_transport(seen)))
     app = FastAPI()
     app.include_router(wb.workbench_router(bench))
     body = TestClient(app).get(wb.ROUTE).json()
@@ -222,20 +233,25 @@ def test_the_workbench_joins_payoff_greeks_stress_and_margin(book):
     margin = spread["math"]["margin"]
     assert margin["state"] == "ok" and margin["final"] == 31000.0 and "not the maximum loss" in margin["note"]
     assert margin["final"] != pay["max_loss"]
-    [request] = seen                                                                # one calculation, 2 legs
-    assert request.url.path == "/api/kite/basket-margin" and len(request.url.params.get_list("leg")) == 2
+    charges = spread["math"]["charges"]                                             # T-3551: Kite's contract note
+    assert charges["state"] == "ok" and charges["total"] == 55.2 and charges["source"] == "KITE"
+    margin_asks = [r for r in seen if r.url.path == "/api/kite/basket-margin"]
+    assert len(margin_asks[0].url.params.get_list("leg")) == 2                     # one calculation, 2 legs
     [naked] = body["single_legs"]
     assert naked["math"]["payoff"]["max_loss"] == sm.UNLIMITED                      # said in words, never a number
-    assert naked["math"]["margin"]["state"] == "not_read" and naked["math"]["margin"]["reason"]
+    # T-3551: a single leg gets Kite's margin too (old code: "read for a strategy of 2 to 4 legs")
+    assert naked["math"]["margin"]["state"] == "ok" and "not the maximum loss" in naked["math"]["margin"]["note"]
+    assert len(margin_asks[1].url.params.get_list("leg")) == 1
+    assert _paths(seen) == ["/api/kite/basket-margin"] * 2 + ["/api/kite/charges/legs"] * 2
     TestClient(app).get(wb.ROUTE)
-    assert len(seen) == 1                                                           # a kept answer is reused
+    assert len(seen) == 4                                                           # kept answers are reused
 
 
 def test_unknown_stays_unknown_with_its_reason(book):
     book.confirm({"source": "IDEA", "legs": [_idea_leg("i:l"), _idea_leg("i:s", side="SELL", strike=25200, price=40.0)]},
                  NOW)
     failing = httpx.MockTransport(lambda request: httpx.Response(503, json={"detail": "kite_session_expired"}))
-    body = wb.Workbench(book, wb.MarginReads(transport=failing)).read(NOW)
+    body = wb.Workbench(book, wb.KiteReads(transport=failing)).read(NOW)
     [idea] = body["strategies"]
     assert idea["math"]["payoff"]["max_loss"] == 4500.0                             # the exact part still stands
     mark = idea["math"]["mark"]
@@ -243,9 +259,11 @@ def test_unknown_stays_unknown_with_its_reason(book):
     assert idea["math"]["stress"]["state"] == "unavailable" and idea["math"]["stress"]["reason"]
     assert idea["math"]["margin"] == {"state": "not_read", "reason": "market-data answered 503 (kite_session_expired)",
                                       "note": sm.MARGIN_NOTE}
+    assert idea["math"]["charges"] == {"state": "not_read",                         # never a 0
+                                       "reason": "market-data answered 503 (kite_session_expired)"}
     _bull_call(book)
     _store(book.repo, _pos("sc", side="SELL", strike=25200, status="CLOSED", qty=0))
-    closed = [s for s in wb.Workbench(book, wb.MarginReads(transport=failing)).read(NOW)["strategies"]
+    closed = [s for s in wb.Workbench(book, wb.KiteReads(transport=failing)).read(NOW)["strategies"]
               if s["source"] == "PERSONAL"][0]
     assert closed["math"]["state"] == "unavailable" and "closed" in closed["math"]["reason"]
     assert closed["math"]["payoff"]["state"] == "unavailable"
@@ -255,8 +273,11 @@ def test_suggestions_carry_their_legs_and_payoff_but_no_margin_read(book):
     _store(book.repo, _pos("lc", avg=100.0), _pos("sc", side="SELL", strike=25200, avg=40.0,
                                                   opened="2026-11-13T04:05:00+00:00"))
     seen: list[httpx.Request] = []
-    body = wb.Workbench(book, wb.MarginReads(transport=_margin_transport(seen))).read(NOW)
+    body = wb.Workbench(book, wb.KiteReads(transport=_margin_transport(seen))).read(NOW)
     [suggestion] = body["suggestions"]
     assert suggestion["structure"] == "LONG_CALL + SHORT_CALL" and len(suggestion["legs"]) == 2
     assert suggestion["math"]["payoff"]["max_profit"] == 10500.0
-    assert suggestion["math"]["margin"]["reason"] == wb.SUGGESTION_MARGIN and seen == []
+    assert suggestion["math"]["margin"]["reason"] == wb.SUGGESTION_MARGIN
+    assert suggestion["math"]["charges"]["reason"] == wb.SUGGESTION_MARGIN
+    # T-3551: only the two open single legs are asked (one leg each); the unconfirmed grouping itself never is
+    assert [len(r.url.params.get_list("leg")) for r in seen] == [1, 1, 1, 1]

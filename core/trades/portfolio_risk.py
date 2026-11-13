@@ -20,7 +20,8 @@ its one-leg strategy):
   overnight gap (the reference gaps g %, each underlying by its measured gap beta, at_open.leg_beta, assumed 1 where not
   measured, said). A scenario needing an underlying that cannot be stressed is unknown with that underlying named;
 * the margin now per Kite account: Kite's basket margin CALCULATION of the account's open legs (kite_calcs.BasketMargins,
-  kept 2 minutes, read in the background; 2 to 4 legs; a tracked account is not asked). Unavailable stays unavailable;
+  kept 2 minutes, read in the background; T-3551: 1 to kite_api_catalogue.CALCULATION_LEGS legs, so a one-leg
+  account or a book of more than 4 legs is read too; a tracked account is not asked). Unavailable stays unavailable;
   margin is the capital the broker blocks, never the loss;
 * each protective hedge (trades.hedges.find, the pairs its monitoring judges): the stressed loss with and without the
   protection on the same grid, what it saves, and its cost (premium paid, worth now, decay per session).

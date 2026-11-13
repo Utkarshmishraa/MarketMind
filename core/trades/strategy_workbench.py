@@ -7,8 +7,12 @@ groupings) joined with the strategy math engine (shared.contracts.strategy_math)
   * ``mark``: each leg's price now (its quote, labelled LIVE / STALE / OFF_MARKET / MISSING), IV, Greeks summed per
     strategy (MODELLED) and the modelled P&L against the entry prices;
   * ``stress``: the model value change for underlying moves, IV shifts, one session of decay and an overnight gap;
-  * ``margin``: Kite's basket margin CALCULATION through market-data (stored strategies of 2 to 4 legs only; a kept
-    answer is reused for kite_calcs.MARGIN_SECONDS). Margin is the capital the broker blocks, never the maximum loss.
+  * ``margin``: Kite's basket margin CALCULATION through market-data (every stored strategy and open single leg;
+    T-3551: one leg too, no longer 2 to 4 legs only; a kept answer is reused for kite_calcs.MARGIN_SECONDS). Margin is
+    the capital the broker blocks, never the maximum loss;
+  * ``charges``: T-3551, the legs' charges at their entry prices from Kite's charges CALCULATION (virtual contract
+    note) through market-data, the modelled charges beside it and in its place (labelled MODELLED) when Kite cannot
+    answer (sm.read_charges).
 A figure that cannot be stated is None with the reason, never 0 or a guess. INFORMATION ONLY: nothing here approves,
 sizes or orders; MarketMind never places, modifies or cancels an order.
 """
@@ -35,10 +39,10 @@ log = logging.getLogger(__name__)
 
 ROUTE = "/api/trades/personal/strategy-workbench"
 KINDS = {"FUTURE": "FUT", "EQUITY": "EQ"}   # strategy_legs instrument -> strategy_math leg kind (an option: its right)
-LABEL = ("Your strategies with their payoff at expiry, Greeks, stress and Kite's margin calculation. Information only: "
+LABEL = ("Your strategies with their payoff at expiry, Greeks, stress and Kite's margin and charges calculations. "
+         "Information only: "
          "nothing here is an instruction, no orders are placed")
 SUGGESTION_MARGIN = "read once you confirm the grouping"
-SINGLE_MARGIN = "Kite's basket margin is read for a strategy of 2 to 4 legs"
 
 
 def math_leg(leg: dict, pos: dict | None) -> tuple[sm.Leg | None, str | None]:
@@ -89,29 +93,36 @@ def underlying_quote(payloads: list[dict | None], legs: list[sm.Leg]) -> sm.Quot
     return None
 
 
-class MarginReads:
-    """Kite's basket margin of a strategy's legs through market-data (sm.read_margin), one calculation per leg set per
-    MARGIN_SECONDS (kept answers are reused; a failure is kept as not_read for the same time)."""
+class KiteReads:
+    """Kite's two CALCULATIONS of a strategy's legs through market-data: the basket margin (sm.read_margin) and the
+    charges (sm.read_charges, T-3551). One calculation of each kind per leg set per MARGIN_SECONDS (kept answers are
+    reused; a failure is kept as not_read for the same time)."""
 
     def __init__(self, transport: httpx.BaseTransport | None = None, clock: Callable[[], float] = time.monotonic):
         self.transport, self.clock = transport, clock
         self._kept: dict[tuple, tuple[float, dict]] = {}
         self._lock = threading.Lock()
 
-    def read(self, legs: list[sm.Leg]) -> dict:
+    def _read(self, kind: str, legs: list[sm.Leg], fn: Callable, failed: dict) -> dict:
         specs, reason, _ = sm.margin_legs(legs)
         if specs is None:
-            return {"state": "not_read", "reason": reason, "note": sm.MARGIN_NOTE}
-        key = tuple(specs)
+            return {**failed, "state": "not_read", "reason": reason}
+        key = (kind, *specs)
         with self._lock:
             kept = self._kept.get(key)
             if kept is not None and self.clock() - kept[0] < MARGIN_SECONDS:
                 return kept[1]
         with httpx.Client(transport=self.transport, timeout=httpx.Timeout(8.0, connect=1.0)) as client:
-            value = sm.read_margin(client, legs)
+            value = fn(client, legs)
         with self._lock:
             self._kept[key] = (self.clock(), value)
         return value
+
+    def margin(self, legs: list[sm.Leg]) -> dict:
+        return self._read("margin", legs, sm.read_margin, {"note": sm.MARGIN_NOTE})
+
+    def charges(self, legs: list[sm.Leg]) -> dict:
+        return self._read("charges", legs, sm.read_charges, {})
 
 
 def unavailable(reason: str) -> dict:
@@ -119,8 +130,9 @@ def unavailable(reason: str) -> dict:
 
 
 def strategy_math(legs: list[dict], payloads: dict[str, dict], now: datetime, *, cfg: dict, schedule,
-                  margin: Callable[[list[sm.Leg]], dict] | None, margin_reason: str | None = None) -> dict:
-    """The payoff, mark, stress and margin of one strategy's legs. Each part is its engine's answer or
+                  margin: Callable[[list[sm.Leg]], dict] | None, margin_reason: str | None = None,
+                  charges: Callable[[list[sm.Leg]], dict] | None = None) -> dict:
+    """The payoff, mark, stress, margin and charges of one strategy's legs. Each part is its engine's answer or
     {state: unavailable, reason}; a leg the engine cannot take makes every part unavailable with that leg named."""
     built = [math_leg(leg, payloads.get(leg["leg_ref"]) if leg["ref_kind"] == PERSONAL else None) for leg in legs]
     problems = [reason for _, reason in built if reason]
@@ -128,7 +140,8 @@ def strategy_math(legs: list[dict], payloads: dict[str, dict], now: datetime, *,
         why = "; ".join(problems) or "no legs"
         return {"information_only": True, "state": "unavailable", "reason": why, "payoff": unavailable(why),
                 "curve": [], "mark": unavailable(why), "stress": unavailable(why),
-                "margin": {"state": "not_read", "reason": why, "note": sm.MARGIN_NOTE}}
+                "margin": {"state": "not_read", "reason": why, "note": sm.MARGIN_NOTE},
+                "charges": {"state": "not_read", "reason": why}}
     mlegs = [leg for leg, _ in built]
     under = underlying_quote([payloads.get(leg["leg_ref"]) for leg in legs if leg["ref_kind"] == PERSONAL], mlegs)
     out: dict[str, Any] = {"information_only": True, "state": "ok", "reason": None}
@@ -151,18 +164,20 @@ def strategy_math(legs: list[dict], payloads: dict[str, dict], now: datetime, *,
         out["stress"] = {**out["stress"], "state": "unavailable",
                          "reason": "; ".join(out["stress"]["unavailable"].values())}
     if margin is None:
-        out["margin"] = {"state": "not_read", "reason": margin_reason or SINGLE_MARGIN, "note": sm.MARGIN_NOTE}
+        out["margin"] = {"state": "not_read", "reason": margin_reason or SUGGESTION_MARGIN, "note": sm.MARGIN_NOTE}
     else:
         out["margin"] = margin(mlegs)
+    out["charges"] = (charges(mlegs) if charges is not None
+                      else {"state": "not_read", "reason": margin_reason or SUGGESTION_MARGIN})
     return out
 
 
 class Workbench:
     """The strategies read joined with the strategy math, over the strategy book (trades.strategies)."""
 
-    def __init__(self, book: StrategyBook, margins: MarginReads | None = None, cfg_loader=sm.load_config,
+    def __init__(self, book: StrategyBook, kite: KiteReads | None = None, cfg_loader=sm.load_config,
                  schedule_loader=shared.session.load):
-        self.book, self.margins = book, margins or MarginReads()
+        self.book, self.kite = book, kite or KiteReads()
         self.cfg_loader, self.schedule_loader = cfg_loader, schedule_loader
 
     def read(self, now: datetime | None = None) -> dict:
@@ -175,13 +190,12 @@ class Workbench:
         with self.book.repo.connect() as conn:
             payloads = self.book.payloads(conn, ids)
 
-        def joined(s: dict, margin, reason=None) -> dict:
-            return {**s, "math": strategy_math(s["legs"], payloads, now, cfg=cfg, schedule=schedule, margin=margin,
-                                               margin_reason=reason)}
+        def joined(s: dict) -> dict:
+            return {**s, "math": strategy_math(s["legs"], payloads, now, cfg=cfg, schedule=schedule,
+                                               margin=self.kite.margin, charges=self.kite.charges)}
 
-        strategies = [joined(s, self.margins.read if sm.MARGIN_LEGS[0] <= len(s["legs"]) <= sm.MARGIN_LEGS[1]
-                             else None) for s in view["strategies"]]
-        single_legs = [joined(s, None) for s in view["single_legs"]]
+        strategies = [joined(s) for s in view["strategies"]]
+        single_legs = [joined(s) for s in view["single_legs"]]
         suggestions = []
         for s in view["suggestions"]:
             legs = []
