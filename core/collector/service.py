@@ -262,7 +262,9 @@ class Engine:
         # research init used to `return` before the collector was built, so capture silently never started.
         try:   # T-2457: the day's ticks and closed 1-minute bars per minute, kept in the spool's day folder
             self.minute_counts = spool.MinuteCounts(root)
-            self.spool = spool.SpoolWriter(root, counts=self.minute_counts)
+            # T-3536: the tick spool refuses writes below the engine's disk floor (data.disk.min_free_mb), counted
+            self.spool = spool.SpoolWriter(root, counts=self.minute_counts,
+                                           min_free_mb=self.cfg.data.disk.min_free_mb)
         except Exception as exc:
             self.spool = None
             self._storage_failed(exc)
@@ -1455,7 +1457,10 @@ class Engine:
             cfg=self.cfg, packages=self.packages, universe_error=self.universe_error, config_error=None,
             session_open=in_session, collector=stats,
             signals=count_signals(self.signals_today()), cpu_guard=gpu_evidence(self.cfg.cpu.threads),
-            warmup=dict(self.warmup), disk={**self.disk, "spool_mb": self._spool_mb()}, clock_skew_s=skew,
+            warmup=dict(self.warmup), disk={**self.disk, "spool_mb": self._spool_mb(),
+                                            "spool_refused_ticks": getattr(self.spool, "refused_disk", 0) or 0,
+                                            "spool_refusing": bool(getattr(self.spool, "refusing", lambda: False)())},
+            clock_skew_s=skew,
             indicator_backend=self.indicator_backend, store_error=self.store_error,
             gateway=getattr(self.gateway, "stats", None),
             scanner=self.scanner.stats() if self.scanner is not None else None)

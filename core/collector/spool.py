@@ -11,6 +11,12 @@ T-2275 added the 10th field; a 9-field line (written before it) still reads, wit
 
 A process crash can leave a truncated last line: replay skips it (counted) and the writer starts the next
 record on a fresh line. The spool holds market data, not logs.
+
+T-3536 (review 14 Nov 2026): the writer refuses a batch when the data disk has less than ``min_free_mb`` free (the
+engine's ``data.disk.min_free_mb``, the same floor as the health block's DISK line; checked at most every
+DISK_CHECK_EVERY_S), like the raw capture spool's own floor. A refused tick is counted (``refused_disk``), logged once a
+minute (``tick_spool_disk_low``) and shown by the collector's health (DEGRADED ``SPOOL_DISK_REFUSED``); it never raises
+into capture and never deletes anything: the clean-up still deletes only compacted days (``prune_spool``).
 """
 from __future__ import annotations
 
@@ -258,12 +264,36 @@ class MinuteCounts:
             self.write_errors += 1   # counting never stops capture; the next write tries again
 
 
+DISK_CHECK_EVERY_S = 30.0   # how often the writer re-reads the free disk space (raw_capture's own interval, T-3536)
+REFUSED_RECENT_S = 600.0    # a refusal this recent is a failure now (health DEGRADED); raw_capture RECENT_FAILURE_S
+
+
+def _disk_free_mb(path: Path) -> Optional[float]:
+    try:
+        probe = Path(path)
+        while not probe.exists() and probe != probe.parent:
+            probe = probe.parent
+        return round(shutil.disk_usage(probe).free / 1_048_576, 1)
+    except OSError:
+        return None
+
+
 class SpoolWriter:
-    """Append-only, thread-safe, one file per IST hour of receive time."""
+    """Append-only, thread-safe, one file per IST hour of receive time. T-3536: below ``min_free_mb`` free on the data
+    disk a batch is refused and counted (``refused_disk``), never written half and never raised."""
 
     def __init__(self, root: Path, fsync_every_s: float = 1.0, clock: Callable[[], float] = time.time,
-                 counts: Optional[MinuteCounts] = None):
+                 counts: Optional[MinuteCounts] = None, min_free_mb: float = 0.0,
+                 free_mb: Optional[Callable[[Path], Optional[float]]] = None):
         self.root = Path(root)
+        self.min_free_mb = float(min_free_mb)
+        self._free_mb = free_mb or _disk_free_mb
+        self._disk_checked = -1e18
+        self._disk_ok = True
+        self._refused_logged = -1e18
+        self.free_mb: Optional[float] = None
+        self.refused_disk = 0                     # ticks refused for a nearly full disk (T-3536)
+        self.last_refused_epoch: Optional[float] = None
         self.fsync_every_s = float(fsync_every_s)
         self._clock = clock
         self._lock = threading.Lock()
@@ -303,9 +333,36 @@ class SpoolWriter:
     def append(self, t: Tick) -> int:
         return self.append_many([t])
 
+    def _disk_allows(self) -> bool:
+        if self.min_free_mb <= 0:
+            return True
+        now = self._clock()
+        if now - self._disk_checked >= DISK_CHECK_EVERY_S:
+            self._disk_checked = now
+            self.free_mb = self._free_mb(self.root)
+            self._disk_ok = self.free_mb is None or self.free_mb >= self.min_free_mb
+        return self._disk_ok
+
+    def refusing(self, now: Optional[float] = None) -> bool:
+        """T-3536: a batch was refused for a nearly full disk within REFUSED_RECENT_S (the health's act-now window)."""
+        at = self.last_refused_epoch
+        return at is not None and (self._clock() if now is None else now) - at <= REFUSED_RECENT_S
+
     def append_many(self, ticks: Iterable[Tick]) -> int:
-        """Write a batch, flush to the OS, fsync per policy. Returns the last sequence number."""
+        """Write a batch, flush to the OS, fsync per policy. Returns the last sequence number (unchanged when the batch
+        was refused for a nearly full disk: T-3536, counted in ``refused_disk``)."""
         with self._lock:
+            if not self._disk_allows():
+                batch = list(ticks)
+                if batch:
+                    self.refused_disk += len(batch)
+                    now = self._clock()
+                    self.last_refused_epoch = now
+                    if now - self._refused_logged >= 60:
+                        self._refused_logged = now
+                        log.warning("tick_spool_disk_low", extra={"log_event": "tick_spool_disk_low", "log_fields": {
+                            "free_mb": self.free_mb, "min_free_mb": self.min_free_mb, "refused": self.refused_disk}})
+                return self._seq
             for t in ticks:
                 self._open(t.ts_recv)
                 self._seq += 1
