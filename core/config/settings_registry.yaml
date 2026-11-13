@@ -9276,7 +9276,71 @@ settings:
   enforcement_evidence: 'Read by core/trades/at_open.py leg_beta; wording on the leg only.'
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: rules.strategy_dividend_yield
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/strategy_math.yaml
+    path: model.dividend_yield
+  default: 0.0
+  label: Dividend yield for strategy pricing
+  meaning: 'T-3527. The continuous dividend yield the strategy math engine (shared.contracts.strategy_math) uses in Black-Scholes-Merton when a strategy is priced off the spot (off a same-expiry future the carry is the risk-free rate: Black-76). 0 = no dividend modelled.'
+  unit: fraction per year
+  range: 0-0.1
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'Read by core/shared/contracts/strategy_math.py load_config; a modelled value and Greek on information-only strategy figures; nothing is gated.'
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'No per-underlying primary source read yet (an index dividend yield is published by NSE Indices per index); until one is cited the value stays 0 and UNCALIBRATED.'
+- id: rules.strategy_payoff_curve
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/strategy_math.yaml
+    path: payoff_curve
+  default:
+    range_pct: 10.0
+    points: 121
+  label: Strategy payoff chart span
+  meaning: 'T-3527. The payoff chart of a strategy spans the reference price +- range_pct percent with this many evenly spaced points; every strike and breakeven inside is added so kinks and zero crossings are exact.'
+  unit: block
+  range: see keys
+  risk_class: DISPLAY
+  status: NOT_APPLICABLE
+  enforcement: ADVISORY
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'Chart layout only; no market value.'
+- id: rules.strategy_stress_grid
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/strategy_math.yaml
+    path: stress
+  default:
+    underlying_moves_pct: [-3.0, -2.0, -1.0, 1.0, 2.0, 3.0]
+    iv_shift_points: [-5.0, 5.0]
+    gap_pct: [-5.0, 5.0]
+  label: Strategy stress scenarios
+  meaning: 'T-3527. The underlying moves, implied-volatility shifts (vol points) and overnight gaps the strategy stress grid revalues (shared.contracts.strategy_math.stress). Information only: a modelled value change per scenario.'
+  unit: block
+  range: see keys
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'Read by core/shared/contracts/strategy_math.py stress; scenario rows shown as information, nothing is gated.'
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'A house grid (the outside review asked for +-1/2/3 %, IV up/down, a day of decay and a gap); no exchange source sets stress sizes.'
 ignored:
+- file: core/config/strategy_math.yaml
+  pattern: schema_version
+  reason: The file's format number; not a setting.
+- file: core/config/strategy_math.yaml
+  pattern: market_facts*
+  reason: "T-3527: dated market facts for later strategy phases, each with its primary source and retrieved date (SEBI circular 5 Feb 2026 on single-stock calendar-spread margin at expiry; Zerodha's physical-settlement margin policy). Reference data, read by no code yet; not a setting."
 - file: core/config/kite_api_catalogue.yaml
   pattern: endpoints*
   reason: "T-3418: the Kite API list (each Kite Connect v3 API, what MarketMind does with it, its docs from kite.trade retrieved 2026-11-12). Reference data shown on System > Kite and accounts, not a setting; the reader switches are runtime (ideas.runtime_switches kite.<id>)."
@@ -9568,8 +9632,14 @@ code_constants:
   # fails the guard), status and meaning; VALIDATED needs primary-source evidence. OPERATIONS / PROTOCOL / MATH /
   # DISPLAY: a reason. Effective values are still read from the code; nothing reads a value from here.
   # GUARD: ideas/tests/test_settings_registry.py (settings_overview.code_constant_problems).
-  scope: ["core/ideas", "core/trades", "core/market_data", "core/collector", "core/strategy_lab", "core/backtest/core", "core/backtest/sandbox", "core/backtest/kite_session.py", "core/shared/contracts/option_facts.py", "core/shared/contracts/nifty_day.py", "core/shared/contracts/slot_volume.py", "core/broker/src/services/signal_params.py", "core/broker/src/services/news_reader.py"]   # T-3503: slot_volume moved here from core/ideas; T-3210: the news page keeper; T-2145: option facts moved here; T-2455: the server scan parameters; T-2594: the trades and market-data services
+  scope: ["core/ideas", "core/trades", "core/market_data", "core/collector", "core/strategy_lab", "core/backtest/core", "core/backtest/sandbox", "core/backtest/kite_session.py", "core/shared/contracts/option_facts.py", "core/shared/contracts/strategy_math.py", "core/shared/contracts/nifty_day.py", "core/shared/contracts/slot_volume.py", "core/broker/src/services/signal_params.py", "core/broker/src/services/news_reader.py"]   # T-3503: slot_volume moved here from core/ideas; T-3210: the news page keeper; T-2145: option facts moved here; T-2455: the server scan parameters; T-2594: the trades and market-data services
   constants:
+  - {file: core/shared/contracts/strategy_math.py, class: MATH, names: ["SIDES"],
+     reason: "T-3527: the sign of a leg's quantity (BUY +1, SELL -1); arithmetic, no trading value"}
+  - {file: core/shared/contracts/strategy_math.py, class: PROTOCOL, names: ["MARGIN_LEGS"],
+     reason: "T-3527: the leg count market-data's basket-margin route accepts (2 to 4, market_data/basket_margin.legs_of); an interface limit, no trading value"}
+  - {file: core/shared/contracts/strategy_math.py, class: OPERATIONS, names: ["DEFAULTS"],
+     reason: "T-3527: the fallback copy of config/strategy_math.yaml used only when the file is unreadable (the registry rows rules.strategy_* hold the values and their status)"}
   - {file: core/backtest/core/stored_universe.py, name: TURNOVER_SESSIONS, class: TRADING_VALUE, value: 20, status: UNCALIBRATED,
      meaning: "T-2756: the sessions of the backtest liquidity universe's traded-value mean, the same 20 the live rule averages (ideas.ideas.equity.daily_contexts, min_avg_turnover_cr); a house value, no exchange source"}
   - {file: core/backtest/core/continuous.py, name: ROLL_WINDOW_SESSIONS, class: TRADING_VALUE, value: 3, status: UNCALIBRATED,

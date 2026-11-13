@@ -1,0 +1,29 @@
+# Strategy math engine (T-3527, owner 14 Nov 2026: multi-leg strategy platform): core/shared/contracts/strategy_math.py.
+# INFORMATION ONLY: payoff, mark-to-market, Greeks and stress of a combination of legs; nothing here approves, sizes,
+# alerts or orders. Lot sizes, expiries and tick sizes are never set here: they come from the Kite instrument master.
+# The risk-free rate is the one dated value in config/market_rates.yaml (RBI 91-day T-bill); it is not repeated here.
+schema_version: 1
+model:
+  dividend_yield: 0.0          # annual, continuous; UNCALIBRATED (no per-underlying primary source read yet): 0 = no dividend modelled
+payoff_curve:
+  range_pct: 10.0              # the payoff chart spans the reference price +- this percent (strikes always included); DISPLAY
+  points: 121                  # evenly spaced chart points (breakpoints and breakevens are added on top); DISPLAY
+stress:
+  underlying_moves_pct: [-3.0, -2.0, -1.0, 1.0, 2.0, 3.0]   # the underlying moves of the stress grid; UNCALIBRATED house grid
+  iv_shift_points: [-5.0, 5.0]                              # implied volatility shifts in vol points (5.0 = +5 %-points); UNCALIBRATED
+  gap_pct: [-5.0, 5.0]                                      # an overnight gap: the move after one session of decay; UNCALIBRATED
+# Dated market facts for later phases (Phase 1 / 4), verified from primary sources (D-004). Reference data only: no code
+# reads them yet. Re-read the sources before any code uses them.
+market_facts:
+  single_stock_calendar_spread_expiry_day:
+    fact: "The benefit of offsetting positions across different expiries (calendar spread) is not available on the day of expiry for contracts expiring that day, for single stock derivatives (as already for index derivatives). Spreads between the two later expiries keep the benefit on that day."
+    effective: "three months from 5 Feb 2026 (para 6)"
+    source: "https://www.sebi.gov.in/legal/circulars/feb-2026/review-of-calendar-spread-margin-benefit-in-single-stock-derivatives-on-expiry-day_99533.html"
+    document: "https://www.sebi.gov.in/sebi_data/attachdocs/feb-2026/1770288869049.pdf"
+    title: "SEBI circular HO/47/15/11(2)2025-MRD-TPD1/I/4226/2026, 5 Feb 2026: Calendar Spread margin benefit for Single Stock Derivatives on expiry day"
+    retrieved: "2026-11-14"
+  zerodha_stock_fo_physical_settlement_margin:
+    fact: "Zerodha (broker policy, may change at its RMS discretion): on expiry day short stock futures and short stock options need 50 % of contract value or 1.5 x NRML margin, whichever is lower; long stock options that are in the money need a delivery margin from 4 sessions before expiry (E-4 10 %, E-3 25 %, E-2 45 % of VaR + ELM + adhoc; E-1 25 % and expiry day 50 % of contract value; near-the-money out-of-the-money longs 25 % on expiry day); a holiday in expiry week moves the schedule one session earlier."
+    source: "https://support.zerodha.com/category/trading-and-markets/margin-leverage-and-product-and-order-types/articles/policy-on-physical-settlement"
+    title: "Zerodha support: What is Zerodha's policy on the physical settlement of equity derivatives on expiry?"
+    retrieved: "2026-11-14"

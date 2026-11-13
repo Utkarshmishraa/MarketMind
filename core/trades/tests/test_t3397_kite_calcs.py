@@ -15,6 +15,7 @@ import httpx
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from shared.contracts import market_data_client
 from trades import hedges, kite_calcs
 from trades.kite_calcs import BasketMargins, alerts_list, basket_legs, charges_check, kite_calcs_router
 from trades.tests.test_t3356_hedges import _book
@@ -137,7 +138,7 @@ def test_the_pair_legs_are_asked_as_one_basket_and_a_tracked_pair_is_not_asked()
 
 def test_the_pair_margin_is_read_in_the_background_kept_and_said_not_read_when_kite_cannot():
     basket = {"initial": 245000.0, "final": 112500.5, "benefit": 132499.5, "legs": [], "fetched_at": "x"}
-    md = MarketData({kite_calcs.BASKET_PATH: (200, basket)})
+    md = MarketData({market_data_client.BASKET_MARGIN_PATH: (200, basket)})
     now, rebuilt, jobs = [0.0], [], []
     margins = BasketMargins(on_new=lambda: rebuilt.append(1), clock=lambda: now[0],
                             transport=httpx.MockTransport(md), spawn=jobs.append)
@@ -157,7 +158,7 @@ def test_the_pair_margin_is_read_in_the_background_kept_and_said_not_read_when_k
                                            "hedge saves ₹1,32,499.50")
     assert ("consider_positions", "false") in md.params[0] and [v for k, v in md.params[0] if k == "leg"]
     # after the kept window a new read; Kite now unavailable: said not read, in words
-    md.answers[kite_calcs.BASKET_PATH] = (503, {"detail": "KITE_BASKET_MARGIN_UNAVAILABLE"})
+    md.answers[market_data_client.BASKET_MARGIN_PATH] = (503, {"detail": "KITE_BASKET_MARGIN_UNAVAILABLE"})
     now[0] = kite_calcs.MARGIN_SECONDS + 1
     margins.annotate(groups, items)
     for job in jobs:
