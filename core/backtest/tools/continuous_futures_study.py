@@ -17,6 +17,11 @@ Three reads, each labelled:
 
 T-3423: the calendar, basis steps and the adjustment live in ``backtest.core.continuous`` (the one reader); the roll report is read on
 the raw bars (before) and on the adjusted bars (after).
+
+T-3447: the futures series (raw and adjusted) give the SIGNALS only; every AFTER_* trade is priced on the dated contract of its
+entry session and rolled at expiry (``backtest.core.dated_futures``), and a trade with no contract data is excluded and counted,
+never priced from a continuous series. ``dated_pricing_audit`` says, per group / rule / series, how many trades the dated prices
+changed and by how much (``--audit`` writes only that part).
 """
 from __future__ import annotations
 
@@ -111,12 +116,20 @@ def _r(x, d: int = 3):
 # ------------------------------------------------------------------------------------------------- rules
 
 def rule_trades(name: str, params: dict, bars, market_type, keep, costs: dict) -> list[dict]:
-    """The rule's primary-reading trades (research_rules events priced with the 'futures' cost) whose signal day ``keep`` allows."""
+    """The rule's primary-reading trades (research_rules events priced with the 'futures' cost on ``bars``) whose signal day
+    ``keep`` allows, each with its ``exit_day`` (the HOLD-th bar from the entry bar) for the dated contract pricing (T-3447)."""
     from backtest import research_rules as rr
     from backtest.tools import oscillator_rules as osc
+    hold = osc.HOLDS[rr.PRIMARY]
     inp = rr.RuleInput(name, bars, None, None, None, rr.PRIMARY, params, None, None, market_type)
-    events = [e for e in osc.trades(inp, osc.DAY, bars, {rr.PRIMARY: osc.HOLDS[rr.PRIMARY]})
-              if keep(date.fromisoformat(e["signal_day"]))]
+    index = {b.session.isoformat(): i for i, b in enumerate(bars)}
+    events = []
+    for e in osc.trades(inp, osc.DAY, bars, {rr.PRIMARY: hold}):
+        if not keep(date.fromisoformat(e["signal_day"])):
+            continue
+        i = index.get(e["entry_day"]) if e["entry_day"] else None
+        last = None if i is None else i + hold - 1
+        events.append({**e, "exit_day": bars[last].session.isoformat() if last is not None and last < len(bars) else None})
     return rr.priced({"costs": "futures"}, events, costs)
 
 
@@ -160,6 +173,7 @@ def study(cache, config: dict, costs: dict, today: date, names: list[str] | None
     """The whole read on ``cache`` (a backtest.core.data.Cache on a copied root). Development = the one research split
     (index_study_common.research_split): every bar from its embargo start is cut before a rule sees it."""
     from types import SimpleNamespace
+    from backtest.core import dated_futures
     from backtest.core.engine import regime_labeller
     from backtest.tools.index_study_common import research_split
     model = config["engine"]["modelled"]
@@ -171,6 +185,8 @@ def study(cache, config: dict, costs: dict, today: date, names: list[str] | None
     dev_end, dev_set = date.fromisoformat(str(embargo_from)[:10]), set(split["development"])
     rows, lines = [], {g: {r: {s: [] for s in SERIES} for r in RULES} for g in ("index", "stock")}
     before_full = {g: {r: [] for r in RULES} for g in ("index", "stock")}
+    futures_series = SERIES[1:]
+    checked = {g: {r: {s: {"priced": [], "excluded": []} for s in futures_series} for r in RULES} for g in ("index", "stock")}
     for name in names or stored:
         raw_read, adj_read = cache.continuous_futures(name, adjusted=False), cache.continuous_futures(name)
         fut, adjusted = raw_read["bars"], adj_read["bars"]
@@ -193,13 +209,21 @@ def study(cache, config: dict, costs: dict, today: date, names: list[str] | None
             prov = adj_read["provenance"]
             row["adjustment"] = {"label": prov["label"], "method": prov["method"], **prov["adjustment"],
                                  "holes": sum(1 for g in adj_read["gaps"] if g["hole"]), "segments": len(adj_read["segments"])}
+            book = dated_futures.book_from_continuous(name, fut, spot, model)   # T-3447: the prices futures trades read
+            row["dated_contracts"] = {"label": book["label"], "contracts": len(book["contracts"]),
+                                      "unattributed_sessions": len(book["unattributed"]), "unavailable": book.get("unavailable")}
             span = (fut[0].session, fut[-1].session)
             dev_cut = lambda bars: [b for b in bars if b.session < dev_end]    # noqa: E731 - bars cut before a detector sees them
             paired = lambda d: span[0] <= d and d.isoformat() in dev_set       # noqa: E731
             for rule, params in RULES.items():
                 for series, parts in (("BEFORE", [spot]), ("AFTER_RAW", raw_read["segments"]), ("AFTER_ADJUSTED", adj_read["segments"])):
                     for bars in parts:      # T-3423: a rule runs per segment, never across an F&O hole
-                        lines[group][rule][series] += rule_trades(name, params, dev_cut(bars), market, paired, costs)
+                        got = rule_trades(name, params, dev_cut(bars), market, paired, costs)
+                        if series in futures_series:   # T-3447: signals from the series, prices from the dated contracts
+                            got, excluded = dated_futures.reprice(got, book, costs)
+                            checked[group][rule][series]["priced"] += got
+                            checked[group][rule][series]["excluded"] += excluded
+                        lines[group][rule][series] += got
                 before_full[group][rule] += rule_trades(name, params, dev_cut(spot), market, lambda d: d.isoformat() in dev_set, costs)
         rows.append(row)
     result = {g: {r: {s: {**summary(t), "years": by_year(t)} for s, t in by_series.items()} for r, by_series in rules.items()}
@@ -217,8 +241,12 @@ def study(cache, config: dict, costs: dict, today: date, names: list[str] | None
                 continue
             result[g][r]["edge_over_control"] = {s: {side: _edge(result[g][r][s].get(side), ctrl[s].get(side)) for side in ("long", "short")}
                                                  for s in SERIES}
-    return {"label": "RESEARCH ONLY, paper, not advice. KITE_CONTINUOUS futures day bars (roll basis UNDOCUMENTED); development sessions "
+    audit = {g: {r: {s: dated_futures.audit(c["priced"], c["excluded"]) for s, c in by_series.items()} for r, by_series in rules.items()}
+             for g, rules in checked.items()}
+    return {"label": "RESEARCH ONLY, paper, not advice. KITE_CONTINUOUS futures day bars (roll basis UNDOCUMENTED) give the signals; "
+                     f"futures trades are priced on dated contracts ({dated_futures.LABEL}); development sessions "
                      f"before {embargo_from}; research holdout from {holdout_from} not read",
+            "dated_pricing_audit": audit,
             "preregistration": "core/backtest/studies/t3411_continuous_futures_before_after_preregistration.json",
             "underlyings": rows, "before_after": result, "tries": len(RULES) * len(SERIES) * 2}
 
@@ -242,6 +270,7 @@ def main(argv: list[str] | None = None) -> int:  # pragma: no cover - process en
     ap.add_argument("--out", required=True, type=Path)
     ap.add_argument("--today", type=date.fromisoformat, default=None, help="default: today in IST (shared.contracts.session_date)")
     ap.add_argument("--names", nargs="*")
+    ap.add_argument("--audit", action="store_true", help="T-3447: write only the dated contract pricing audit, one line per rule printed")
     args = ap.parse_args(argv)
     from backtest.core import load_config
     from backtest.core.data import Cache
@@ -249,8 +278,26 @@ def main(argv: list[str] | None = None) -> int:  # pragma: no cover - process en
     from shared.contracts.session_date import ist_today
     config = load_config()
     body = study(Cache(args.root, config), config, load_costs(), args.today or ist_today(), args.names)
+    if args.audit:
+        body = audit_only(body)
+        for text in audit_lines(body["dated_pricing_audit"]):
+            print(text, flush=True)
     args.out.write_text(json.dumps(body, indent=1, default=str), encoding="utf-8")
     return 0
+
+
+def audit_only(body: dict) -> dict:
+    """T-3447: the study body cut to the dated pricing audit and each underlying's dated contract book summary."""
+    return {"label": body["label"], "dated_pricing_audit": body["dated_pricing_audit"],
+            "dated_contracts": {r["underlying"]: r.get("dated_contracts") for r in body["underlyings"]}}
+
+
+def audit_lines(audit: dict) -> list[str]:
+    """One plain line per group / rule / series of the dated pricing audit."""
+    return [f"{g} {r} {s}: {a['trades']} trades, {a['priced_differently']} priced differently (mean |diff| "
+            f"{a['mean_abs_diff_pct']} %, max {a['max_abs_diff_pct']} %), {a['rolled']} rolled, {a['excluded']} excluded "
+            f"{a['excluded_by_reason']}; mean net series {a['mean_net_series_pct']} % -> dated {a['mean_net_dated_pct']} %"
+            for g, rules in audit.items() for r, by_series in rules.items() for s, a in by_series.items()]
 
 
 if __name__ == "__main__":  # pragma: no cover
