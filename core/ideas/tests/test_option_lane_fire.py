@@ -44,12 +44,32 @@ def test_no_fire_on_a_forming_candle():
     assert fire.row_trigger(_row(), later, opened + timedelta(minutes=10, seconds=2), win, 5, FRIDAY) is not None
 
 
-def test_a_closed_candle_missing_its_last_minute_waits_a_minute_then_counts():
+def test_a_scanner_candle_missing_its_last_minute_waits_a_minute_then_counts():
+    """A scanner row (not a liquid list / index underlying) keeps the old rule; T-3491 changed it for the others."""
     opened = shared.session.session_open_at(FRIDAY)
     win = fire.window(FRIDAY, CFG)
     bars = _bars(opened, [101, 101, 101, 101])   # 09:15-09:18 traded, 09:19 did not
-    assert fire.row_trigger(_row(), bars, opened + timedelta(minutes=5, seconds=2), win, 5, FRIDAY) is None
-    assert fire.row_trigger(_row(), bars, opened + timedelta(minutes=6, seconds=2), win, 5, FRIDAY) is not None
+    scanner = watch.Row("RELIANCE", 1, "CE", "INTRADAY_BREAKOUT", 100.0, "Not tested yet", watch.SCANNER)
+    assert fire.row_trigger(scanner, bars, opened + timedelta(minutes=5, seconds=2), win, 5, FRIDAY) is None
+    assert fire.row_trigger(scanner, bars, opened + timedelta(minutes=6, seconds=2), win, 5, FRIDAY) is not None
+
+
+def test_t3491_a_list_or_index_candle_with_missing_minutes_never_fires_and_is_recorded(caplog):
+    """T-3491: 1-minute bars 09:20-09:22 only (09:23 and 09:24 missing): at 09:26:05 the 09:20-09:25 candle is not a
+    candle (the collector drops it), so no trigger, and 'candle incomplete' is recorded once."""
+    opened = shared.session.session_open_at(FRIDAY)
+    win = fire.window(FRIDAY, CFG)
+    bars = _bars(opened, [99] * 5) + _bars(opened + timedelta(minutes=5), [101, 101, 101])
+    at = opened + timedelta(minutes=11, seconds=5)   # 09:26:05
+    fire._INCOMPLETE_SEEN.clear()
+    with caplog.at_level("WARNING", logger=fire.__name__):
+        for row in (_row(), watch.Row("NIFTY", 2, "CE", "STAGED_BREAKOUT", 100.0, "Not graded", watch.INDEX)):
+            assert fire.row_trigger(row, bars, at, win, 5, FRIDAY) is None
+            assert fire.row_trigger(row, bars, at + timedelta(minutes=1), win, 5, FRIDAY) is None
+    noted = [r.getMessage() for r in caplog.records if "option_lane_candle_incomplete" in r.getMessage()]
+    assert len(noted) == 2 and "minutes_held=3 of 5" in noted[0]
+    whole = bars + _bars(opened + timedelta(minutes=8), [101, 101])   # the same candle with every minute
+    assert fire.row_trigger(_row(), whole, at, win, 5, FRIDAY) is not None
 
 
 def test_the_window_comes_from_the_schedule_and_a_late_first_crossing_never_fires():
