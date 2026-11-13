@@ -22,7 +22,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULTS = {
     "FREEZE_TZ": "Asia/Kolkata",
-    "CALENDAR_FILE": "core/config/market_calendar.json", "LIVE_MACHINES_FILE": "deploy/live-machines.txt",
+    "CALENDAR_FILE": "core/config/market_calendar.json", "LIVE_MACHINES_FILE": "local-data/live-machines.txt",
     "DISK_WARN_GB": "20", "DISK_FAIL_GB": "10", "CLOCK_WARN_SECONDS": "10", "CLOCK_FAIL_SECONDS": "60",
     "CLOCK_REFERENCE_URL": "https://github.com", "BATCH_MAX_AGE_SESSIONS": "1",
     "READY_FAIL_LIMIT": "3", "RESTART_BUDGET": "3", "RESTART_BACKOFF_SECONDS": "0 120 600",
@@ -158,7 +158,7 @@ def collector_deploy_at(now: datetime, conf: dict[str, str], root: Path = ROOT, 
 def machine_role(root: Path = ROOT, conf: dict[str, str] | None = None, hostname: str | None = None,
                  env: dict | None = None, mia_conf: Path = Path("/etc/mia/mia.conf")) -> str:
     """live | dev. Order: MARKETMIND_ROLE env, MIA_ROLE in /etc/mia/mia.conf (ADR-12), hostname listed in
-    deploy/live-machines.txt (WSL's hostname is the Windows computer name). Anything else is dev."""
+    local-data/live-machines.txt (WSL's hostname is the Windows computer name). Anything else is dev."""
     env = os.environ if env is None else env
     conf = conf or load_conf(root=root)
     explicit = (env.get("MARKETMIND_ROLE") or "").strip().lower()

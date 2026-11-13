@@ -43,7 +43,8 @@ labelling:
   noise_mfe_r: 0.5
   # Labelling horizon in trading sessions, counting the entry session as 1. The outcome is NEITHER (time exit at
   # the last close inside the horizon) when neither T1 nor the stop trades within it. UNCALIBRATED: Liquide's
-  # staged option ideas resolve intraday or next day (NIFTY 22700 CE exited the next session, reference_alerts.json).
+  # staged option ideas resolve intraday or next day (NIFTY 22700 CE exited the next session, the reference alerts
+  # kept outside Git, T-3505).
   horizon_sessions: 2
   # T-2735 point 4 (owner 2 Nov 2026: "fix 4, the 2-session label vs same-day cards"): the label horizon of each option
   # family is how its cards are traded. same_day = the entry session only, every bar ending by the plan exit (early_exit.yaml
