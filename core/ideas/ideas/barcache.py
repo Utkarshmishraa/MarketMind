@@ -33,6 +33,7 @@ says can exist. A forming or just-closed bar is still asked for again, exactly a
 from __future__ import annotations
 
 import threading
+import zlib
 from bisect import bisect_left
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -143,6 +144,34 @@ def last_possible_open(interval: str, now: datetime) -> datetime:
             return min(closed, last_completed_open(interval, previous_close))
         return closed
     return min(closed, last_completed_open(interval, quiet))
+
+
+# T-3441 (12 Nov 09:15 open, HTTP 429; 29 Oct: 149 Kite history calls in the first minute): the day's first pass reads
+# every series (~765) from an empty cache at the open, and every series asks again the moment its first bar closes, all
+# in the same second. Those reads are held a fixed share of OPEN_STAGGER_S per series (by a hash of token and interval,
+# the same on every pass and in every process), so the burst reaches the limiter spread over a few seconds instead of at
+# once. Only within OPEN_STAGGER_WINDOW after today's continuous open and after the close of today's first bar of the
+# interval (both from the session owner, shared.session); every other read is never held. ARCHITECT choices
+# (UNCALIBRATED spacing, not Kite rules).
+OPEN_STAGGER_S = 3.0
+OPEN_STAGGER_WINDOW = timedelta(seconds=60)
+
+
+def open_stagger(token: int, interval: str, now: datetime) -> float:
+    """Seconds a read of (``token``, ``interval``) made at pass time ``now`` is held (T-3441): its fixed share of
+    OPEN_STAGGER_S within OPEN_STAGGER_WINDOW after today's first continuous open or the close of today's first
+    ``interval`` bar, else 0. 0 when the session owner does not know today's open (fail open: never a held read)."""
+    if interval not in INTERVAL_MINUTES:
+        return 0.0
+    _, first_open, _ = _session_times(now)
+    if first_open is None:
+        return 0.0
+    local = now.astimezone(IST) if now.tzinfo else now.replace(tzinfo=IST)
+    first_close = first_open + timedelta(minutes=INTERVAL_MINUTES[interval])
+    if not any(anchor <= local < anchor + OPEN_STAGGER_WINDOW for anchor in (first_open, first_close)):
+        return 0.0
+    share = zlib.crc32(f"{token}:{interval}".encode()) / 0x100000000   # [0, 1), stable across runs and processes
+    return round(share * OPEN_STAGGER_S, 3)
 
 
 class BarCache:
