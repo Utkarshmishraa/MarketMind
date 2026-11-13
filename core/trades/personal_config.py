@@ -215,6 +215,14 @@ def quiet_since(now: datetime, cfg: PersonalConfig) -> datetime | None:
     return shared.session.quiet_since(now, sched) if sched is not None else None
 
 
+def collector_resting(now: datetime, cfg: PersonalConfig) -> bool:
+    """T-3475: shared.collector_state.resting on the Tracker's calendar: the rest cycle has stopped the collector for
+    the night, so no reader here calls it. False when the calendar cannot be read (fail toward trying, as before)."""
+    from shared import collector_state
+    sched = tracker_schedule(cfg)
+    return sched is not None and collector_state.resting(now, reader="trades.live_ticks", schedule=sched)
+
+
 def quote_quiet_since(now: datetime, cfg: PersonalConfig) -> datetime | None:
     """T-2665 (live 2 Nov: 451 HTTP 503 from ideas, 09:00-09:15 IST): the quote monitor's hold. quiet_since, and also
     the pre-open of a trading day (before the CM continuous open, shared.session.session_open_at): the ideas quote routes

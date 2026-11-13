@@ -274,6 +274,11 @@ class Operations:
         self.migration = None          # None = not finished (or not started); dict = the migration report
         self._migration_thread = None
 
+    def collector_resting(self) -> bool:
+        """T-3475: the collector rests for the night (shared.collector_state); tests replace it."""
+        from shared import collector_state
+        return collector_state.resting(datetime.now(timezone.utc), reader='ideas.operations_probe')
+
     def accept(self, event):
         if event.get('service') not in SERVICES:
             raise ValueError('Unknown telemetry service')
@@ -501,6 +506,10 @@ class Operations:
                     return build if isinstance(build, str) and build else None
                 async def one(name, target):
                     url, headers, build_url = (target, None, None) if isinstance(target, str) else (*target, None)[:3]
+                    if name == 'SIGNAL_ENGINE' and self.collector_resting():
+                        # T-3475: the collector rests for the night (shared.collector_state): recorded, not asked
+                        return {'service': name, 'status': 'UNAVAILABLE', 'error_type': 'CollectorResting',
+                                'resting': True, 'probe_ms': 0.0}
                     started = time.perf_counter()
                     try:
                         response = await within(client.get(url, timeout=3, headers=headers), 3)

@@ -72,6 +72,7 @@ from datetime import datetime, timedelta
 import httpx
 
 import shared.session
+from shared import collector_state
 from ideas import candles as _candles
 from ideas.candles import IST, NO_TRADED_VOLUME, UTC, Candle
 from ideas import clock as clk
@@ -332,9 +333,12 @@ class BarMeter:
 class EngineBars:
     """Reads the signal engine's completed 1m bars. Holds only back-off state; the HTTP client is the caller's."""
 
-    def __init__(self, base: str | None = None, clock: Callable[[], float] = clk.monotonic) -> None:
+    def __init__(self, base: str | None = None, clock: Callable[[], float] = clk.monotonic,
+                 rest: Callable[[], bool] | None = None) -> None:
         self._base = base
         self._clock = clock
+        # T-3475: the collector rests for the night (shared.collector_state): no request, no failure, no back-off rung
+        self.resting = rest or (lambda: collector_state.resting(clk.now(), reader="ideas.engine_bars"))
         self._down_until = 0.0
         self._scanner_down_until = 0.0   # T-2686: GET /scanner's own back-off
         self._unknown: dict[int, float] = {}
@@ -352,7 +356,8 @@ class EngineBars:
                          # T-3024: reads split into stored days + today's stream; the stored days' history reads (no
                          # Kite call while market-data holds them); option bars of closed days (not a fallback)
                          "engine_split": 0, "history_closed_days": 0, "option_stored_day_bars": 0,
-                         "engine_retried": 0}    # T-3024: a dropped connection asked again at once
+                         "engine_retried": 0,    # T-3024: a dropped connection asked again at once
+                         "engine_resting": 0}    # T-3475: reads not asked while the collector rests for the night
         self._transport_failures = 0          # T-3024: in a row
         self.meter = BarMeter()
         self.option_meter = BarMeter(name="option")   # T-2028: option contracts' comparison, apart from underlyings
@@ -397,6 +402,9 @@ class EngineBars:
         ``leased`` (T-1552): also a leased option contract's series (``?leased=true``)."""
         now = self._clock()
         if client is None or now < self._down_until or self._unknown.get(token, 0.0) > now:
+            return None
+        if self.resting():
+            self.counters["engine_resting"] += 1
             return None
         self.counters["engine_reads"] += 1
         params = {"since": since.astimezone(UTC).isoformat()}

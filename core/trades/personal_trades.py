@@ -119,6 +119,17 @@ class PersonalTracker(SyncMixin, LegsMixin, LevelsMixin, ViewsMixin, ClosedMixin
         rows = conn.execute("SELECT payload FROM personal_positions WHERE status='OPEN'").fetchall()
         return {p["position_key"]: p for p in trade_advice.hydrate(conn, [json.loads(r["payload"]) for r in rows])}
 
+    # T-3485: the async passes run their SQLite reads, writes and JSON hydration through these on a worker thread
+    # (``asyncio.to_thread``), one call after another inside the pass's lock, so the event loop keeps serving ticks,
+    # heartbeats and reads while the database is slow
+    def _stored_open(self) -> dict[str, dict]:
+        with self.repo.connect() as conn:
+            return self._open_rows(conn)
+
+    def _save_one(self, pos: dict, now: datetime) -> None:
+        with self.repo.connect() as conn:
+            self._save(conn, pos, now)
+
     def _save(self, conn, pos: dict, now: datetime) -> None:
         conn.execute("INSERT OR REPLACE INTO personal_positions (id, position_key, status, opened_at, first_seen,"
                      " closed_at, updated_at, payload, account_id) VALUES (?,?,?,?,?,?,?,?,?)",
@@ -325,9 +336,7 @@ class PersonalTracker(SyncMixin, LegsMixin, LevelsMixin, ViewsMixin, ClosedMixin
         if not self.cfg.inbox_path:
             return 0
         _local(self.cfg.orchestrator_base)
-        with self.repo.connect() as conn:
-            rows = conn.execute("SELECT event_id, payload FROM personal_events WHERE delivered=0 ORDER BY at, rowid"
-                                ).fetchall()
+        rows = await asyncio.to_thread(self._undelivered)   # T-3485: off the event loop
         sent = 0
         async with self._client() as client:
             for row in rows:
@@ -336,7 +345,7 @@ class PersonalTracker(SyncMixin, LegsMixin, LevelsMixin, ViewsMixin, ClosedMixin
                 # table) and moves on, so one bad event never blocks later alerts (same rule as T-222's outbox).
                 try:
                     response = await client.post(self.cfg.orchestrator_base + self.cfg.inbox_path,
-                                                 json=json.loads(row["payload"]),
+                                                 json=row["payload"],
                                                  headers=service_headers())   # T-1190
                 except httpx.HTTPError:
                     break
@@ -346,11 +355,20 @@ class PersonalTracker(SyncMixin, LegsMixin, LevelsMixin, ViewsMixin, ClosedMixin
                     accepted = response.status_code < 400 and response.json().get("status") == "accepted"
                 except ValueError:
                     accepted = False
-                with self.repo.connect() as conn:
-                    conn.execute("UPDATE personal_events SET delivered=? WHERE event_id=?",
-                                 (1 if accepted else 2, row["event_id"]))
+                await asyncio.to_thread(self._mark_delivered, row["event_id"], 1 if accepted else 2)
                 sent += 1 if accepted else 0
         return sent
+
+    def _undelivered(self) -> list[dict]:
+        """The undelivered events, oldest first, parsed (T-3485: run on a worker thread)."""
+        with self.repo.connect() as conn:
+            rows = conn.execute("SELECT event_id, payload FROM personal_events WHERE delivered=0 ORDER BY at, rowid"
+                                ).fetchall()
+        return [{"event_id": r["event_id"], "payload": json.loads(r["payload"])} for r in rows]
+
+    def _mark_delivered(self, event_id: str, state: int) -> None:
+        with self.repo.connect() as conn:
+            conn.execute("UPDATE personal_events SET delivered=? WHERE event_id=?", (state, event_id))
 
     def request_sync(self) -> dict:
         """T-914 (owner 17 Oct 2026: the Trades page said "Kite has not completed a successful positions read" for six
@@ -422,8 +440,7 @@ class PersonalTracker(SyncMixin, LegsMixin, LevelsMixin, ViewsMixin, ClosedMixin
         self.initialize()
         checked = 0
         async with self._lock:
-            with self.repo.connect() as conn:
-                stored = self._open_rows(conn)
+            stored = await asyncio.to_thread(self._stored_open)   # T-3485: reads + hydration off the event loop
             async with self._client() as client:
                 for pos in stored.values():
                     tick = self.live_tick(pos.get("instrument_token"), now)
@@ -435,10 +452,9 @@ class PersonalTracker(SyncMixin, LegsMixin, LevelsMixin, ViewsMixin, ClosedMixin
                         pos["underlying_quote"] = await self._underlying(client, pos.get("underlying"), now)
                     if self._quote_ok(tick.at, now):
                         await self._check(client, pos, now)
-                        self._time_check(pos, now)
+                        await asyncio.to_thread(self._time_check, pos, now)
                     else:
-                        with self.repo.connect() as conn:
-                            self._save(conn, pos, now)
+                        await asyncio.to_thread(self._save_one, pos, now)
                     checked += 1
             self.state["account_reads"] = self.reads.state()
         await self.deliver_pending()

@@ -5,6 +5,7 @@ Moved out of personal_trades.py unchanged (owner 9 Nov 2026, Trades rebuild: no 
 modifies or cancels an order."""
 from __future__ import annotations
 
+import asyncio
 import httpx
 import json
 import math
@@ -85,16 +86,14 @@ class LevelsMixin:
                 pos["trail_state"] = (levels.get("trailing") or {}).get("state")
                 pos["levels_at_entry"] = {k: levels.get(k) for k in ("stop", "targets", "underlying_invalidation",
                                                                      "method", "config_version", "entry_price")}
-            with self.repo.connect() as conn:
-                self._save(conn, pos, now)
+            await asyncio.to_thread(self._save_one, pos, now)
             return
         if asked and (have or (now - asked).total_seconds() < self.cfg.levels_retry_seconds):
             return
         if _num(pos.get("anchor_entry")) is None and not have:
             # T-2031: no entry price of this leg's own yet (a re-opened contract before its fills arrive): no levels
             pos["levels"] = {"status": "UNAVAILABLE", "reasons": [pos.get("anchor_reason") or "no entry price for this leg yet"]}
-            with self.repo.connect() as conn:
-                self._save(conn, pos, now)
+            await asyncio.to_thread(self._save_one, pos, now)
             return
         levels = await self._levels(client, pos)
         pos["levels_requested_at"] = _iso(now)
@@ -108,8 +107,7 @@ class LevelsMixin:
                                                                       "method", "config_version", "entry_price")}
         elif not have:
             pos["levels"] = levels
-        with self.repo.connect() as conn:
-            self._save(conn, pos, now)
+        await asyncio.to_thread(self._save_one, pos, now)
 
     async def _signal_plan(self, client, pos: dict) -> dict:
         """T-2792: the ideas service's latest ACTIVE signal plan for this leg's contract and side (read-only)."""
@@ -166,9 +164,12 @@ class LevelsMixin:
         if "current_stop" in out["changes"]:
             pos["current_stop"] = out["changes"]["current_stop"]
         pos["levels_source"] = out["source"]
+        await asyncio.to_thread(self._save_followed, pos, out["event"], key, now)   # T-3485: off the event loop
+
+    def _save_followed(self, pos: dict, event: tuple | None, key: str, now: datetime) -> None:
         with self.repo.connect() as conn:
-            if out["event"] is not None:
-                kind, text, extra = out["event"]
+            if event is not None:
+                kind, text, extra = event
                 self._emit(conn, pos, kind, key, pos.get("ltp"), now, text, extra)
             self._save(conn, pos, now)
 
@@ -182,19 +183,22 @@ class LevelsMixin:
         TRAILING_STOP_HIT + 3 PLAN_RESTARTED on a NIFTY put, both protecting long futures."""
         # T-3398: an expired contract (personal_config.contract_expired: its expiry day's F&O trading has ended) is
         # settled: no stop / target alarm on it, whatever its last price did (live 12 Nov: SENSEX CE at 0.05 on B)
-        if self._is_protection(pos) or contract_expired(pos, now, self.cfg) is not None:
-            with self.repo.connect() as conn:
-                self._save(conn, pos, now)
+        # T-3485: the reads and writes around the price checks run on a worker thread, in the same order
+        if contract_expired(pos, now, self.cfg) is not None or await asyncio.to_thread(self._is_protection, pos):
+            await asyncio.to_thread(self._save_one, pos, now)
             return
-        restart = self._restart_plan(pos, now)
+        restart = await asyncio.to_thread(self._restart_plan, pos, now)
         await self._check_levels(client, pos, now)
-        self._gtt_shadow(pos, now)   # T-3420: the system's shadow GTT plan (places nothing)
+        await asyncio.to_thread(self._gtt_shadow, pos, now)   # T-3420: the system's shadow GTT plan (places nothing)
         if restart is not None:
-            text, _summary, extra = plan_restart.event(pos, restart, now)
-            with self.repo.connect() as conn:
-                self._emit(conn, pos, plan_restart.PLAN_RESTARTED, f"R{len(pos.get('plan_restarts') or [])}",
-                           pos.get("ltp"), now, text, extra)
-                self._save(conn, pos, now)
+            await asyncio.to_thread(self._save_restarted, pos, restart, now)
+
+    def _save_restarted(self, pos: dict, restart: dict, now: datetime) -> None:
+        text, _summary, extra = plan_restart.event(pos, restart, now)
+        with self.repo.connect() as conn:
+            self._emit(conn, pos, plan_restart.PLAN_RESTARTED, f"R{len(pos.get('plan_restarts') or [])}",
+                       pos.get("ltp"), now, text, extra)
+            self._save(conn, pos, now)
 
     def _gtt_shadow(self, pos: dict, now: datetime) -> None:
         """T-3420 (owner 12 Nov 2026 23:00): build and step the SHADOW GTT plan of a primary-account leg
@@ -264,11 +268,10 @@ class LevelsMixin:
         T-1906: an own trade with the owner's plan is checked against that plan instead (``_check_own_plan``).
         T-2844: no price alert at all from a premium that is not a trade of today's session (``_premium_today``)."""
         if not self._premium_today(pos, now):
-            with self.repo.connect() as conn:
-                self._save(conn, pos, now)
+            await asyncio.to_thread(self._save_one, pos, now)
             return
         if own_plan(pos) is not None:
-            self._check_own_plan(pos, now)
+            await asyncio.to_thread(self._check_own_plan, pos, now)   # T-3485
             return
         levels, ltp = pos.get("levels") or {}, pos.get("ltp")
         mia_stop, targets = pos.get("current_stop"), levels.get("targets") or []
@@ -281,8 +284,7 @@ class LevelsMixin:
         force = stop_in_force(pos)
         yours = force["source"] in ("USER_PLAN", "BROKER_GTT") and force["stop"] is not None
         if ltp is None or not (mia_ok or yours):
-            with self.repo.connect() as conn:
-                self._save(conn, pos, now)
+            await asyncio.to_thread(self._save_one, pos, now)
             return
         stop = force["stop"] if yours else mia_stop
         sign = 1 if pos["side"] == "BUY" else -1   # directional: long stops sit below the price, short stops above
@@ -402,8 +404,7 @@ class LevelsMixin:
         first_read = _num(pos.get("peak")) is None and _num(state.get("peak")) is None
         if first_read and not ladder_due:
             pos["peak"] = entry
-            with self.repo.connect() as conn:
-                self._save(conn, pos, now)
+            await asyncio.to_thread(self._save_one, pos, now)
             return
         if step is None or (not ladder_due and (peak <= (_num(pos.get("peak")) or entry)
                                                 or peak < base + step * risk)):
