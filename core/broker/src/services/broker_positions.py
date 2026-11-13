@@ -210,17 +210,24 @@ def _get_once(client: httpx.Client, path: str, headers: dict, account: str | Non
     if response.status_code == 403:
         raise KiteSessionInvalid(SESSION_INVALID)
     if response.status_code == 429:
-        _note_429(account)
+        _note_429(account, family, response)
     if response.status_code != 200:
         raise KiteUnavailable(f"Kite returned HTTP {response.status_code}")
     return response
 
 
-def _note_429(account: str | None) -> None:
-    """T-3408: an account read Kite answered 429 is counted on that account's key (the System line per key)."""
+def _note_429(account: str | None, family: str, response: httpx.Response) -> None:
+    """T-3408: an account read Kite answered 429 is counted on that account's key (the System line per key).
+    T-3441: and that key rests in its shared slot file (kite_limiter.rest_after_429), so market-data and every other
+    process stop spending it until the rest ends. The read is never moved to another key."""
+    key = None if account in (None, kite_auth_service.PRIMARY_ACCOUNT) else account
     try:
-        _kite_limiter.note_event("http_429", None if account in (None, kite_auth_service.PRIMARY_ACCOUNT) else account)
+        _kite_limiter.note_event("http_429", key)
     except Exception:  # noqa: BLE001 - counting never changes the read's answer (NameError: no shared limiter here)
+        pass
+    try:
+        _kite_limiter.rest_after_429(family, response, key)
+    except Exception:  # noqa: BLE001 - the rest never changes the read's answer (NameError: no shared limiter here)
         pass
 
 

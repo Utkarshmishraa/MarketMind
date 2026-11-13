@@ -213,6 +213,85 @@ def reserve(family: str, now=time.time, account: str | None = None) -> float:
             return max(0.0, slot - current)
 
 
+# T-3441 (12 Nov 09:15 open, HTTP 429): the rest after a 429 is the KEY's, not one process's. Kite's limits are per API
+# key (https://kite.trade/docs/connect/v3/exceptions/, retrieved 2026-11-12), and market-data, the server and the jobs
+# all spend the same key through the slot files above, so a 429 pushes that key's family slot (``<family>.next`` of
+# ``_budget_name``) to at least now + the rest: every process's next grant on that key waits it out. The read is never
+# moved to another key because of a 429 or a busy budget (committee review 13 Nov 2026, Kite Connect terms 2(a)/(b),
+# https://kite.trade/terms, retrieved 2026-11-13). ARCHITECT choices (spacing margins, not Kite rules): the rest without
+# Retry-After (T-3440: 1 s let the open burst hit 429 again at once) and the longest rest honoured.
+RATE_LIMIT_COOL_S = 3.0
+RATE_LIMIT_REST_MAX_S = 60.0
+
+
+def rest_seconds(response) -> float:
+    """The rest a 429 answer asks for: its Retry-After (delta seconds), else RATE_LIMIT_COOL_S; 1 .. RATE_LIMIT_REST_MAX_S."""
+    from shared.contracts.kite_session import retry_after_seconds
+    return retry_after_seconds(response, RATE_LIMIT_COOL_S, RATE_LIMIT_REST_MAX_S)
+
+
+def _push_in(path: Path, until: float) -> float:
+    import fcntl
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "a+") as handle:
+        fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+        try:
+            handle.seek(0)
+            try:
+                nxt = float(handle.read().strip() or 0)
+            except ValueError:
+                nxt = 0.0
+            nxt = max(nxt, until)
+            handle.seek(0)
+            handle.truncate()
+            handle.write(repr(nxt))
+            handle.flush()
+        finally:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+    return nxt
+
+
+def rest_after_429(family: str, response=None, account: str | None = None, now=None) -> float:
+    """Kite answered 429 on ``account``'s key (None = the primary) for ``family``: that key's family slot moves to
+    max(next, now + rest), so every process waits the rest out on that key. Returns the rest in seconds. Never raises
+    for a missing lock facility or directory (the process-local budget rests then)."""
+    now = now or time.time
+    rest = rest_seconds(response)
+    until = now() + rest
+    path = _state_file(family, account)
+    try:
+        try:
+            _push_in(path, until)
+        except OSError:
+            fallback = _fallback_dir() / path.name
+            if fallback == path:
+                raise
+            _push_in(fallback, until)
+    except (ImportError, OSError):
+        with _local:
+            key = _budget_name(family, account)
+            _local_next[key] = max(_local_next.get(key, 0.0), until)
+    return rest
+
+
+def rest_left(family: str, account: str | None = None, now=None) -> float:
+    """Seconds until ``account``'s key may next be spent on ``family`` (the shared slot; 0 = now). Beyond one slot's
+    spacing (``interval``) this is a rest after a 429, set by any process (``rest_after_429``)."""
+    now = now or time.time
+    path = _state_file(family, account)
+    for candidate in (path, _fallback_dir() / path.name):
+        try:
+            text = candidate.read_text(encoding="utf-8").strip()
+        except OSError:
+            continue
+        try:
+            return max(0.0, float(text or 0) - now())
+        except ValueError:
+            return 0.0
+    with _local:
+        return max(0.0, _local_next.get(_budget_name(family, account), 0.0) - now())
+
+
 async def acquire(family: str, account: str | None = None) -> None:
     # Grant in the worker while holding the shared lock. Scheduling a future
     # reservation then sleeping outside the lock can compress grants after a
