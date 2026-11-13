@@ -57,7 +57,7 @@ def test_a_failed_required_read_is_retried_and_readiness_recovers_without_a_rest
         assert warm.ready() is False and snap["state"] == "failed"          # honest 503 while it retries
         assert snap["reads"]["desk"] | {"seconds": None} == {
             "status": 503, "seconds": None, "required": True, "outcome": "failed", "attempts": 1,
-            "last_error": "HTTP 503", "gave_up": False, "retrying": True}
+            "last_error": "HTTP 503", "gave_up": False, "retrying": True, "retry_mode": "backoff"}
         gate.let()
         await _settle()
         desk = warm.snapshot()["reads"]["desk"]
@@ -74,22 +74,63 @@ def test_a_failed_required_read_is_retried_and_readiness_recovers_without_a_rest
     asyncio.run(main())
 
 
-def test_the_retry_gives_up_at_its_limit_and_stays_not_ready():
+def test_past_its_limit_a_read_is_retried_slowly_and_readiness_returns_without_a_restart():
+    """T-3534 (review 14 Nov 2026): a read past the retry limit was never asked again (readiness 503 until a restart).
+    Now it shows gave_up (fast retries spent) and keeps retrying every slow_s; a later success makes the service ready."""
     async def main():
-        gate = Gate()
+        gate, answers = Gate(), [503, 503, 503, 503, 200]
 
         async def get(name, path):
-            return 503
-        warm = StartupWarm(20.0, (("desk", "/a"),), retry=RetryPolicy(15.0, 120.0, 0.5, 2), sleep=gate.sleep,
-                           rng=random.Random(1))
+            return answers.pop(0)
+        warm = StartupWarm(20.0, (("desk", "/a"),), retry=RetryPolicy(15.0, 120.0, 0.5, 2, slow_s=600.0),
+                           sleep=gate.sleep, rng=random.Random(1))
         await warm.start(get)
         for _ in range(2):
             await _settle()
             gate.let()
         await _settle()
         desk = warm.snapshot()["reads"]["desk"]
-        assert desk["attempts"] == 3 and desk["gave_up"] is True and desk["retrying"] is False
-        assert warm.ready() is False and warm.snapshot()["state"] == "failed" and len(gate.waits) == 2
+        assert desk["attempts"] == 3 and desk["gave_up"] is True
+        assert desk["retrying"] is True and desk["retry_mode"] == "slow"           # old code: retrying False, for good
+        assert warm.ready() is False and warm.snapshot()["state"] == "failed" and len(gate.waits) == 3
+        assert 600.0 <= gate.waits[2] <= 900.0                                      # the slow wait, with its jitter
+        gate.let()
+        await _settle()
+        assert warm.snapshot()["reads"]["desk"]["attempts"] == 4 and warm.ready() is False
+        gate.let()
+        await _settle()
+        desk = warm.snapshot()["reads"]["desk"]
+        assert warm.ready() is True and desk["outcome"] == "ok" and desk["attempts"] == 5
+        assert warm.snapshot()["state"] == "warm" and len(gate.waits) == 4
+        warm.stop()
+    asyncio.run(main())
+
+
+def test_a_hung_read_times_out_and_is_retried_instead_of_pending_forever():
+    """T-3534: the in-process GET had no timeout, so a read that never answered stayed pending (readiness 'incomplete')
+    forever. Each attempt is now bounded by read_timeout_s: it fails as Timeout and is retried like any failure."""
+    async def main():
+        gate, hung = Gate(), asyncio.Event()
+        calls = []
+
+        async def get(name, path):
+            calls.append(name)
+            if len(calls) == 1:
+                await hung.wait()                    # never set: the hung source
+            return 200
+        warm = StartupWarm(0.0, (("desk", "/a"),), retry=RetryPolicy(15.0, 120.0, 0.0, 3, read_timeout_s=0.01),
+                           sleep=gate.sleep)
+        await warm.start(get)
+        for _ in range(400):                         # the 10 ms attempt bound is the only real wait
+            if gate.waits:
+                break
+            await asyncio.sleep(0.005)
+        desk = warm.snapshot()["reads"]["desk"]
+        assert desk["outcome"] == "failed" and desk["last_error"] == "Timeout" and desk["timed_out"] is True
+        assert desk["retrying"] is True and warm.ready() is False                    # old code: pending, never retried
+        gate.let()
+        await _settle()
+        assert warm.ready() is True and warm.snapshot()["reads"]["desk"]["attempts"] == 2
         warm.stop()
     asyncio.run(main())
 
@@ -116,17 +157,20 @@ def test_the_wait_doubles_to_its_cap_with_bounded_jitter():
 
 
 def test_the_retry_values_come_from_the_environment_and_are_registered(monkeypatch):
-    assert RetryPolicy.from_env() == RetryPolicy(15.0, 120.0, 0.5, 20)
+    assert RetryPolicy.from_env() == RetryPolicy(15.0, 120.0, 0.5, 20, 90.0, 600.0)
     monkeypatch.setenv("STARTUP_WARM_RETRY_SECONDS", "20")
     monkeypatch.setenv("STARTUP_WARM_RETRY_MAX_SECONDS", "60")
     monkeypatch.setenv("STARTUP_WARM_RETRY_JITTER", "0.25")
     monkeypatch.setenv("STARTUP_WARM_RETRY_LIMIT", "5")
-    assert RetryPolicy.from_env() == RetryPolicy(20.0, 60.0, 0.25, 5)
+    monkeypatch.setenv("STARTUP_WARM_READ_TIMEOUT_SECONDS", "45")
+    monkeypatch.setenv("STARTUP_WARM_SLOW_RETRY_SECONDS", "300")
+    assert RetryPolicy.from_env() == RetryPolicy(20.0, 60.0, 0.25, 5, 45.0, 300.0)
     monkeypatch.setenv("STARTUP_WARM_RETRY_JITTER", "7")             # out of range: the default
     assert RetryPolicy.from_env().jitter == 0.5
     rows = {r["source"].get("name"): r for r in yaml.safe_load(REGISTRY.read_text(encoding="utf-8"))["settings"]
             if r["source"].get("kind") == "env"}
     for name, default in (("STARTUP_WARM_RETRY_SECONDS", 15), ("STARTUP_WARM_RETRY_MAX_SECONDS", 120),
-                          ("STARTUP_WARM_RETRY_JITTER", 0.5), ("STARTUP_WARM_RETRY_LIMIT", 20)):
+                          ("STARTUP_WARM_RETRY_JITTER", 0.5), ("STARTUP_WARM_RETRY_LIMIT", 20),
+                          ("STARTUP_WARM_READ_TIMEOUT_SECONDS", 90), ("STARTUP_WARM_SLOW_RETRY_SECONDS", 600)):
         assert name in rows, name
         assert float(rows[name]["default"]) == default and rows[name]["status"] == "UNCALIBRATED"

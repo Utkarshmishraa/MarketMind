@@ -4507,7 +4507,7 @@ settings:
     service: orchestrator
   default: '20'
   label: 'Start-up warm: retries before giving up'
-  meaning: 'How many times a failed required start-up warm read is asked again; past it the read shows gave_up and readiness stays 503 until a restart. Read by every web service that runs the start-up warm (ideas, trades, broker).'
+  meaning: 'How many times a failed required start-up warm read is asked again on the doubling back-off; past it the read shows gave_up and is still asked again every STARTUP_WARM_SLOW_RETRY_SECONDS (T-3534), so readiness returns without a restart once the source answers. Read by every web service that runs the start-up warm (ideas, trades, broker).'
   unit: retries
   range: 0-1000
   risk_class: OPERATIONS
@@ -4516,6 +4516,40 @@ settings:
   decided_by: ARCHITECT
   how_to_change: 'Service environment (deploy/docker/compose.yaml), restart outside market hours; ask Claude.'
   note: 'T-3508 follow-up (13 Nov 2026): an operations value with no trading meaning, not yet measured on live restarts (UNCALIBRATED).'
+- id: ops.startup_warm_read_timeout_seconds
+  group: ops
+  source:
+    kind: env
+    name: STARTUP_WARM_READ_TIMEOUT_SECONDS
+    service: orchestrator
+  default: '90'
+  label: 'Start-up warm: time limit of one read'
+  meaning: 'T-3534: the longest one start-up warm read may take (shared/startup_warm.py RetryPolicy.read_timeout_s); a read that has not answered by then counts as failed (Timeout) and a required one is retried, instead of staying pending forever. Read by every web service that runs the start-up warm (ideas, trades, broker).'
+  unit: seconds
+  range: 1-3600
+  risk_class: OPERATIONS
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  decided_by: ARCHITECT
+  how_to_change: 'Service environment (deploy/docker/compose.yaml), restart outside market hours; ask Claude.'
+  note: 'T-3534 (review 14 Nov 2026): an operations value with no trading meaning, well above the slowest measured cold first read (ideas p95 4.7 s, 5 Nov 2026); not yet measured on a hung source (UNCALIBRATED).'
+- id: ops.startup_warm_slow_retry_seconds
+  group: ops
+  source:
+    kind: env
+    name: STARTUP_WARM_SLOW_RETRY_SECONDS
+    service: orchestrator
+  default: '600'
+  label: 'Start-up warm: slow retry after giving up'
+  meaning: 'T-3534: once STARTUP_WARM_RETRY_LIMIT retries are spent, a failed required start-up warm read is still asked again this often (plus the jitter), so readiness returns on its own when the source does; the read shows gave_up with retry_mode slow. Read by every web service that runs the start-up warm (ideas, trades, broker).'
+  unit: seconds
+  range: 10-86400
+  risk_class: OPERATIONS
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  decided_by: ARCHITECT
+  how_to_change: 'Service environment (deploy/docker/compose.yaml), restart outside market hours; ask Claude.'
+  note: 'T-3534 (review 14 Nov 2026): an operations value with no trading meaning (UNCALIBRATED).'
 - id: ops.restart_budget
   group: ops
   source:
