@@ -37,7 +37,7 @@ def watchdog(tmp_path, rest=None, start=None, awake=None):
     return tmp_path
 
 
-RESTED = {"collector_rested_session": "2026-10-30", "collector_launched_at": "2026-10-30T12:00:00+00:00"}
+RESTED = {"collector_rested_session": "2026-10-30", "collector_rest_confirmed": "2026-10-30", "collector_launched_at": "2026-10-30T12:00:00+00:00"}
 
 
 @pytest.fixture
@@ -78,6 +78,19 @@ def test_the_rest_holds_off_market_and_ends_at_the_morning_start_or_the_pre_open
     assert collector_state.resting(FRI_EVENING, reader="t", state_dir=same_day) is True
 
 
+def test_a_rest_requested_but_not_confirmed_is_not_resting(tmp_path):
+    """T-3538 (review 14 Nov 2026): the watchdog writes collector_rested_session before it launches the stop; only the
+    confirmed stop (collector_rest_confirmed, from the stop's own exit-0 row) makes the readers skip the collector."""
+    asked = {"collector_rested_session": "2026-10-30", "collector_launched_at": "2026-10-30T12:00:00+00:00"}
+    d = watchdog(tmp_path, asked)
+    assert collector_state.resting(FRI_EVENING, reader="t", state_dir=d) is False      # old code: True
+    record = collector_state.rest_record(FRI_EVENING, state_dir=d)
+    assert record["collector"] is False and record["collector_requested"] is True
+    assert collector_state.night_rest(FRI_EVENING, state_dir=d)["collector"] is False   # a failed stop stays act now
+    confirmed = watchdog(tmp_path, {**asked, "collector_rest_confirmed": "2026-10-30"})
+    assert collector_state.resting(FRI_EVENING, reader="t", state_dir=confirmed) is True
+
+
 def test_the_owners_start_after_the_rest_ends_it_an_older_one_does_not(tmp_path):
     woke = watchdog(tmp_path, RESTED, awake={"session": "2026-10-30", "since": "2026-10-30T13:00:00+00:00"})
     assert collector_state.resting(FRI_EVENING, reader="t", state_dir=woke) is False
@@ -92,7 +105,7 @@ def test_no_record_keeps_todays_behaviour_and_says_why(tmp_path):
     (tmp_path / "state.json").write_text("not json", encoding="utf-8")
     assert collector_state.rest_record(FRI_EVENING, state_dir=tmp_path)["record"] == "unreadable"
     (tmp_path / "old").mkdir()
-    old = watchdog(tmp_path / "old", {"collector_rested_session": "2026-10-29"})   # an older session's rest
+    old = watchdog(tmp_path / "old", {"collector_rested_session": "2026-10-29", "collector_rest_confirmed": "2026-10-29"})   # an older session's rest
     assert collector_state.resting(FRI_EVENING, reader="t", state_dir=old) is False
 
 
