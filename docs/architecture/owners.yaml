@@ -181,6 +181,14 @@ domains:
           - {path: core/backtest/tools/kite_archive.py, store: snapshots.db, reason: "nightly archive copies the Insight snapshot store", ticket: T-2994}
           - {path: core/backtest/tools/friction_table.py, store: snapshots.db, reason: "research tool measures FINNIFTY and MIDCPNIFTY spreads on a read-only after-close copy (mode=ro), never the live store", ticket: T-3132}
 
+  - id: option_math
+    domain: "Option pricing and strategy math (Black-Scholes, IV, Greeks, payoff, stress)"
+    owner: {service: shared, label: "`core/shared/contracts/option_facts.py` + `strategy_math.py`", modules: [core/shared/contracts/option_facts.py, core/shared/contracts/strategy_math.py]}
+    store: "none (pure functions)"
+    writers: []
+    readers: "ideas, trades, market-data, collector, jobs (backtest)"
+    gap: "-"
+
   - id: signals
     domain: "Signals"
     owner: {service: collector, label: "collector (observe-only)", modules: [core/collector/service.py]}

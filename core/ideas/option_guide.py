@@ -22,6 +22,7 @@ import option_charges
 
 from ideas.clock import IST
 from shared.contracts import option_facts as of
+from shared.contracts import strategy_math
 from shared.contracts.option_facts import _num, _real, _round
 
 DISCLAIMER = "Information only, not a recommendation. Modelled figures are not quotes; closed-market data is not a live quote."
@@ -317,9 +318,14 @@ def _debit_spread(by_strike: dict, side: str, atm: float, step: float, lot: floa
     slippage = ((long_leg["ask"] - long_leg["bid"]) + (short_leg["ask"] - short_leg["bid"])) / 2.0 * lot
     risk = max(risk_delta, risk_reprice) + costs + slippage
     lots = _lots_fit(risk, bud["effective"])
+    # T-3527: the one payoff (shared.contracts.strategy_math): max loss / profit per lot and the breakeven at expiry
+    spread = strategy_math.payoff([
+        strategy_math.Leg(side, "BUY", long_leg["ask"], lot_size=int(lot), strike=atm, expiry=expiry),
+        strategy_math.Leg(side, "SELL", short_leg["bid"], lot_size=int(lot), strike=short_strike, expiry=expiry)])
+    breakevens = spread.get("breakevens") or []
     return [{**base, "available": True, "debit": _round(debit), "width_points": width, "lot_size": int(lot),
-             "max_loss_per_lot": _round(debit * lot, 0), "max_profit_per_lot": _round((width - debit) * lot, 0),
-             "breakeven_underlying": _round(atm + debit if side == "CE" else atm - debit),
+             "max_loss_per_lot": _round(spread["max_loss"], 0), "max_profit_per_lot": _round(spread["max_profit"], 0),
+             "breakeven_underlying": _round(breakevens[0]) if len(breakevens) == 1 else None,
              "net_delta": _round(net_delta, 3), "risk_per_lot_at_stop": _round(risk, 0), "risk_label": "MODELLED",
              "costs_per_lot_four_legs": _round(costs, 0), "lots_fit": lots,
              "fit_status": "DOES_NOT_FIT" if lots == 0 else ("UNAVAILABLE" if lots is None else "FITS"),

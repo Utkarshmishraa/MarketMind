@@ -34,7 +34,6 @@ from trades.personal_rules import _fmt_price, _fmt_rupees, _num
 log = logging.getLogger(__name__)
 
 CHARGES_PATH = "/api/kite/charges/today"
-BASKET_PATH = "/api/kite/basket-margin"
 ALERTS_PATH = "/api/account/alerts"
 CHARGES_ROUTE = "/api/trades/personal/kite-charges"
 ALERTS_ROUTE = "/api/trades/personal/kite-alerts"
@@ -264,10 +263,13 @@ def basket_legs(group: dict, items_by_id: dict) -> tuple[list[str] | None, str |
         qty = abs(int(_num(item.get("quantity")) or 0))
         side = "SELL" if str(item.get("side") or "").upper() == "SELL" or (_num(item.get("quantity")) or 0) < 0 else "BUY"
         product = str(item.get("product") or "").upper()
-        exchange, symbol = str(item.get("exchange") or "").upper(), str(item.get("tradingsymbol") or "")
-        if not (exchange and symbol and qty and product in PRODUCTS) or ":" in symbol:
+        if product not in PRODUCTS:
             return None, "a leg has no exchange, symbol, quantity or product to ask Kite with"
-        specs.append(f"{exchange}:{symbol}:{side}:{qty}:{product}")
+        try:   # T-3527: the one leg format (market_data_client.basket_leg_spec)
+            specs.append(market_data_client.basket_leg_spec(item.get("exchange"), item.get("tradingsymbol"), side, qty,
+                                                            product))
+        except ValueError:
+            return None, "a leg has no exchange, symbol, quantity or product to ask Kite with"
     if not 2 <= len(specs) <= 4:
         return None, "Kite's basket margin takes 2 to 4 legs"
     return specs, None
@@ -300,7 +302,7 @@ class BasketMargins:
         params = [("leg", leg) for leg in legs] + [("consider_positions", "false")]
         try:
             with httpx.Client(transport=self.transport, timeout=httpx.Timeout(8.0, connect=1.0)) as client:
-                response = client.get(f"{market_data_client.base_url()}{BASKET_PATH}", params=params,
+                response = client.get(market_data_client.basket_margin_url(), params=params,
                                       headers={**service_headers(), **CALLER})
             try:
                 body = response.json()

@@ -141,6 +141,13 @@ def bs_gamma(spot: float, strike: float, years: float, vol: float, rate: float) 
     return _pdf(d1) / (spot * vol * math.sqrt(years))
 
 
+def bs_vega(spot: float, strike: float, years: float, vol: float, rate: float) -> float:
+    """Black-Scholes vega: change of the price per 1.00 of volatility (divide by 100 for one vol point); the same for a
+    call and a put (T-3527, the strategy engine's Greeks)."""
+    d1, _ = _d1_d2(spot, strike, years, vol, rate)
+    return spot * _pdf(d1) * math.sqrt(years)
+
+
 IV_BAND = (0.01, 3.0)   # the default solver band (a fraction: 1 % to 300 %)
 
 
