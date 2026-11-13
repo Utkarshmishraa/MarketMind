@@ -20,7 +20,12 @@ def test_the_mirror_runs_after_the_snapshot_line_and_never_fails_it():
     assert code.index("Add-Content -LiteralPath $log -Value ($entry") < mirror < code.index("if (-not $entry.ok) { exit 1 }")
     block = code[mirror:code.index("if (-not $entry.ok) { exit 1 }")]
     assert "Mirror-Archive.ps1" in block and "event = 'mirror'" in block
-    assert "try {" in block and "catch" in block and not re.search(r"^\s*exit\b", block, re.M)
+    assert not re.search(r"^\s*exit\b", block, re.M)
+    # T-3556: the child runs through Invoke-NightlyChild, whose try/catch records a failure and never ends the script
+    assert "Invoke-NightlyChild -Row $mirror" in block
+    child = code[code.index("function Invoke-NightlyChild"):]
+    child = child[:child.index("\n}\n") + 3]
+    assert "try {" in child and "catch" in child and not re.search(r"^\s*(exit|throw)\b", child, re.M)
     assert "-not $SnapshotRoot" in block            # a test run with its own snapshot root never touches the real drive
 
 

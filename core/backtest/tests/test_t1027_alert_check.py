@@ -111,8 +111,12 @@ def test_fixture_day_matches_the_written_rules(day):
     sima = f"idea:{day['ideas'][0].idea_id}"
     assert states["STOP_NEAR|pos:P-SIM-1"]["actual"] == {"state": "RESOLVED", "reason": "SUPERSEDED"}
     assert states["STOP_HIT|pos:P-SIM-1"]["actual"]["state"] == "FIRING"          # critical TTL 72 h
-    # T-3092 (owner 6 Nov 2026, reversing T-2953): an entry is an ACTION alert until the session close, superseded by the stop
-    assert states[f"NEW_IDEA|{sima}"]["actual"] == {"state": "RESOLVED", "reason": "SUPERSEDED"}
+    # T-3092 (owner 6 Nov 2026, reversing T-2953): an entry is an ACTION alert until the session close. T-3549 (owner
+    # 14 Nov 2026: an alert is never removed after the user was told): the INFO stop of an idea nobody tracks does not
+    # take it away; it stays open until its expiry at the session close
+    assert states[f"NEW_IDEA|{sima}"]["actual"]["state"] == "EXPIRED"
+    assert not any(t["key"].startswith(f"NEW_IDEA|{sima}") for t in result["expected_timeline"]
+                   if "SUPERSEDED" in t.get("change", ""))
     assert _by(result, "SIMA", "NEW_IDEA")["actual"]["tier"] == "action"
     simc = f"idea:{day['ideas'][2].idea_id}"
     assert states[f"NEW_IDEA|{simc}"]["actual"]["state"] == "EXPIRED"            # fired, never withdrawn

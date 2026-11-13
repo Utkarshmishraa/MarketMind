@@ -42,6 +42,7 @@ from pathlib import Path
 
 import yaml
 
+from ideas.alerts.service import ENTRY_KINDS, READY_TO_TAKE   # T-3549: the entry kinds an INFO close never ends
 from ideas.test_mode import LABEL   # the one TEST label
 from shared.data_dirs import BACKTEST_DATA_DIR, IDEAS_DATA_DIR   # T-2519: the one list of the data folders
 
@@ -135,7 +136,9 @@ def expected_alerts(rows: list[dict], rules: dict) -> dict:
     R9  expiry = fire time + service.ttl_by_kind[type], else ttl_seconds[tier]; session_end = the session close, and at
         least 30 minutes after the fire time.
     R10 when a type fires, open alerts of the types it supersedes (service.supersedes) on the same subject and session
-        are resolved (SUPERSEDED).
+        are resolved (SUPERSEDED); T-3549 (owner 14 Nov 2026: an alert is never removed after the user was told): an
+        INFO closer never resolves an entry alert (IDEA / NEW_IDEA / ACTIVATED / READY_TO_TAKE), which stays open
+        until its expiry.
     """
     alerts: dict[tuple, dict] = {}
     out: dict[str, dict] = {}
@@ -223,6 +226,8 @@ def expected_alerts(rows: list[dict], rules: dict) -> dict:
                        end_reason=None, fires=rec["fires"] + 1, idea_id=payload.get("idea_id"))
             exp["expires_at"] = _iso(rec["expires_at"])
             for lower in rules["supersedes"].get(kind, ()):   # R10
+                if tier == "info" and lower in (*ENTRY_KINDS, READY_TO_TAKE):
+                    continue   # T-3549: a silent close leaves the entry alert open until its expiry
                 other = alerts.get((lower, subject, session))
                 if other and other["state"] in OPEN:
                     other.update(state="RESOLVED", ended_at=t, end_reason="SUPERSEDED")
