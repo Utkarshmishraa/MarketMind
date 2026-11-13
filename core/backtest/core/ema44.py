@@ -65,9 +65,18 @@ def signals_by_session(symbol: str, bars: list[Bar], minutes: int, cfg=None) -> 
     machine runs over the whole series, so warm-up, cooldown and the daily cap behave as live."""
     cfg = cfg or rule_config()
     if minutes == 1:
-        one = [_rule_bar(symbol, "1m", b) for b in bars]
-        b5 = collector_bars.aggregate(one, "5m")
-        b15, b60 = collector_bars.aggregate(one, "15m"), collector_bars.aggregate(one, "60m")
+        # T-3480: one IST day at a time (a bucket of the 09:15 grid never spans two days; aggregate sorts each day's
+        # bars itself), so ~1 M rule bars of a 10-year minute series are never held at once. Same buckets, same order.
+        by_day: dict[date, list[Bar]] = defaultdict(list)
+        for b in bars:
+            by_day[collector_bars.to_ist(b.ts).date()].append(b)
+        b5, b15, b60 = [], [], []
+        for day in sorted(by_day):
+            one = [_rule_bar(symbol, "1m", b) for b in by_day.pop(day)]
+            b5 += collector_bars.aggregate(one, "5m")
+            b15 += collector_bars.aggregate(one, "15m")
+            b60 += collector_bars.aggregate(one, "60m")
+        del by_day
     else:
         b5 = [_rule_bar(symbol, "5m", b) for b in bars if collector_bars.in_session(collector_bars.to_ist(b.ts))]
         b15, b60 = roll_up(b5, "15m"), roll_up(b5, "60m")
