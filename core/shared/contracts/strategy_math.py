@@ -19,7 +19,7 @@ Pure functions, legs in -> numbers out, every output labelled with the quality o
 * ``margin_legs`` / ``read_margin``: the Kite basket margin CALCULATION through market-data's
   GET /api/kite/basket-margin (market_data/basket_margin.py: Kite basket margin calculation through the shared Kite
   limiter, service token; https://kite.trade/docs/connect/v3/margins/, retrieved 2026-11-14). Margin is the broker's
-  blocked capital, NEVER the strategy's maximum loss. T-3551: 1 to market_data_client.BASKET_MARGIN_LEGS legs (a single
+  blocked capital, NEVER the strategy's maximum loss. T-3551: 1 to kite_api_catalogue.CALCULATION_LEGS legs (a single
   leg too; Kite's page states no basket limit).
 * ``read_charges``: the charges of the legs at their entry prices from Kite's charges CALCULATION (virtual contract
   note) through market-data's GET /api/kite/charges/legs (market_data/kite_charges.py; retrieved 2026-11-14), with the
@@ -46,6 +46,7 @@ import shared.session
 from config_cache import load_yaml
 from shared.contracts import market_data_client
 from shared.contracts import option_facts as of
+from shared.contracts.kite_api_catalogue import CALCULATION_LEGS
 from shared.session import IST
 
 log = logging.getLogger(__name__)
@@ -526,7 +527,7 @@ def margin_legs(legs) -> tuple[list[str] | None, str | None, list[str]]:
     (None, reason). A leg without a product takes the carry product (NRML for F&O, CNC for shares), named in the third
     value. Kite's quantity is units: lots x lot size must be whole."""
     legs = _check(legs)
-    low, high = market_data_client.BASKET_MARGIN_LEGS
+    low, high = CALCULATION_LEGS
     if not low <= len(legs) <= high:
         return None, f"Kite's basket margin route takes {low} to {high} legs", []
     specs, assumed = [], []

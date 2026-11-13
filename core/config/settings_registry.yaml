@@ -9957,11 +9957,11 @@ code_constants:
   # fails the guard), status and meaning; VALIDATED needs primary-source evidence. OPERATIONS / PROTOCOL / MATH /
   # DISPLAY: a reason. Effective values are still read from the code; nothing reads a value from here.
   # GUARD: ideas/tests/test_settings_registry.py (settings_overview.code_constant_problems).
-  scope: ["core/ideas", "core/trades", "core/market_data", "core/collector", "core/strategy_lab", "core/backtest/core", "core/backtest/sandbox", "core/backtest/kite_session.py", "core/shared/contracts/option_facts.py", "core/shared/contracts/strategy_math.py", "core/shared/contracts/market_data_client.py", "core/shared/contracts/nifty_day.py", "core/shared/contracts/slot_volume.py", "core/broker/src/services/signal_params.py", "core/broker/src/services/news_reader.py"]   # T-3503: slot_volume moved here from core/ideas; T-3210: the news page keeper; T-2145: option facts moved here; T-2455: the server scan parameters; T-2594: the trades and market-data services
+  scope: ["core/ideas", "core/trades", "core/market_data", "core/collector", "core/strategy_lab", "core/backtest/core", "core/backtest/sandbox", "core/backtest/kite_session.py", "core/shared/contracts/option_facts.py", "core/shared/contracts/strategy_math.py", "core/shared/contracts/kite_api_catalogue.py", "core/shared/contracts/nifty_day.py", "core/shared/contracts/slot_volume.py", "core/broker/src/services/signal_params.py", "core/broker/src/services/news_reader.py"]   # T-3503: slot_volume moved here from core/ideas; T-3210: the news page keeper; T-2145: option facts moved here; T-2455: the server scan parameters; T-2594: the trades and market-data services
   constants:
   - {file: core/shared/contracts/strategy_math.py, class: MATH, names: ["SIDES"],
      reason: "T-3527: the sign of a leg's quantity (BUY +1, SELL -1); arithmetic, no trading value"}
-  - {file: core/shared/contracts/market_data_client.py, class: PROTOCOL, names: ["BASKET_MARGIN_LEGS"],
+  - {file: core/shared/contracts/kite_api_catalogue.py, class: PROTOCOL, names: ["CALCULATION_LEGS"],
      reason: "T-3551: the leg count market-data's basket-margin and strategy charges reads accept (1 to 50; market_data/basket_margin.legs_of, kite_charges.legs_of). Kite Connect v3 Margin calculation, https://kite.trade/docs/connect/v3/margins/ (retrieved 2026-11-14), states no limit on the orders of one basket; 50 is an ARCHITECT bound on one request's size, an interface limit, no trading value"}
   - {file: core/shared/contracts/strategy_math.py, class: OPERATIONS, names: ["DEFAULTS"],
      reason: "T-3527: the fallback copy of config/strategy_math.yaml used only when the file is unreadable (the registry rows rules.strategy_* hold the values and their status)"}

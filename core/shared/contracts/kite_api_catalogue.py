@@ -12,6 +12,11 @@ CONFIG_PATH = Path(__file__).resolve().parents[2] / "config" / "kite_api_catalog
 STATUSES = ("used", "helpful", "future", "never")
 SWITCH_PREFIX = "kite."      # runtime switch name kite.<row id> (ideas.runtime_switches)
 SWITCHED_OFF = "KITE_READ_SWITCHED_OFF"   # market-data's fixed answer code when the owner switched a reader off
+# T-3551: how many legs one basket-margin or strategy charges calculation takes (market-data's two routes and their
+# callers): 1 (a single leg: Kite's basket answer is the one order's margin) to 50 (an account's whole open book for the
+# portfolio risk read). Kite Connect v3 "Margin calculation" (https://kite.trade/docs/connect/v3/margins/, retrieved
+# 2026-11-14) states no limit on the orders of one basket; 50 is an ARCHITECT bound on one request's size, not a Kite rule.
+CALCULATION_LEGS = (1, 50)
 
 
 def load(path: Path | str | None = None) -> dict:

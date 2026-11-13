@@ -37,15 +37,14 @@ from market_data.kite import IST, KiteError
 from market_data.kite_calculations import CHARGES_ORDERS, calculate
 # one outcome vocabulary and one cache window for the account calculations (order_margin's)
 from market_data.order_margin import _CODES, CACHE_MAX, CACHE_SECONDS, OK, SESSION_INVALID, UNCONFIGURED, order_of
-from shared.contracts.kite_api_catalogue import SWITCHED_OFF
+from shared.contracts.kite_api_catalogue import CALCULATION_LEGS, SWITCHED_OFF
 from shared.contracts.kite_session import kite_login_headers
-from shared.contracts.market_data_client import BASKET_MARGIN_LEGS, CHARGES_LEGS_PATH
 from shared.observability.service_token import require_service_token
 
 log = logging.getLogger(__name__)
 
 ROUTE = "/api/kite/charges/today"
-LEGS_ROUTE = CHARGES_LEGS_PATH
+LEGS_ROUTE = "/api/kite/charges/legs"   # T-3551 (its callers: market_data_client.CHARGES_LEGS_PATH)
 SOURCE = "KITE_CHARGES_CALCULATION"
 MODEL_SOURCE = "MODELLED_CHARGES"
 UNAVAILABLE = "KITE_CHARGES_UNAVAILABLE"
@@ -219,7 +218,7 @@ def legs_of(specs: list[str], day: date) -> list[dict]:
     """``EXCHANGE:SYMBOL:SIDE:QUANTITY:PRODUCT:PRICE`` per leg -> Kite's charges body rows (an imaginary order id per
     leg, ``average_price`` = the leg's price). ValueError on a bad leg (the route answers 422): the PRICE is required
     and positive (Kite: "should be non-zero"); every other part is checked like the margin reads (order_of)."""
-    low, high = BASKET_MARGIN_LEGS
+    low, high = CALCULATION_LEGS
     if not low <= len(specs) <= high:
         raise ValueError(f"a charges read has {low} to {high} legs")
     out = []
@@ -308,8 +307,8 @@ def install(app: FastAPI, data) -> None:
             return JSONResponse({"detail": error.code}, status_code=503, headers={**no_store, **login})
 
     @app.get(LEGS_ROUTE, dependencies=[Depends(require_service_token())])   # the stack's services only (T-3511)
-    async def kite_charges_legs(leg: list[str] = Query(min_length=BASKET_MARGIN_LEGS[0],
-                                                       max_length=BASKET_MARGIN_LEGS[1])):
+    async def kite_charges_legs(leg: list[str] = Query(min_length=CALCULATION_LEGS[0],
+                                                       max_length=CALCULATION_LEGS[1])):
         """T-3551: the charges of hypothetical legs (a strategy at its entry prices): Kite's virtual contract note where
         it answers, else the MODELLED charges labelled with Kite's fixed code. Nothing is ordered."""
         try:

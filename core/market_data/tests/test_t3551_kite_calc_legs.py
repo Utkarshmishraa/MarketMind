@@ -21,7 +21,8 @@ from market_data import kite as kite_module
 from market_data import kite_charges as kc
 from market_data import kite_switches
 from market_data.kite import KiteClient
-from shared.contracts.market_data_client import BASKET_MARGIN_LEGS, CHARGES_LEGS_PATH
+from shared.contracts.kite_api_catalogue import CALCULATION_LEGS
+from shared.contracts.market_data_client import CHARGES_LEGS_PATH
 from shared.observability import service_token
 
 LEGS = ["NFO:NIFTY26NOV24000CE:BUY:75:NRML:120.5", "NFO:NIFTY26NOV24200CE:SELL:75:NRML:60"]
@@ -91,6 +92,10 @@ def http(monkeypatch, tmp_path):
 
 
 # ── charges of hypothetical legs (POST /charges/orders) ──
+def test_the_route_is_where_its_callers_ask():
+    assert kc.LEGS_ROUTE == CHARGES_LEGS_PATH
+
+
 def test_strategy_legs_are_priced_by_kites_contract_note(http):
     kite = Kite()
     client = http(kite)
@@ -145,7 +150,7 @@ def test_not_logged_in_and_switched_off_never_reach_kite(http, monkeypatch):
 @pytest.mark.parametrize("legs", [["NFO:NIFTY26NOV24000CE:BUY:75:NRML"],            # no price
                                   ["NFO:NIFTY26NOV24000CE:BUY:75:NRML:0"],          # Kite: "should be non-zero"
                                   ["NFO:NIFTY26NOV24000CE:HOLD:75:NRML:10"],
-                                  ["NFO:X:BUY:75:NRML:10"] * (BASKET_MARGIN_LEGS[1] + 1)])
+                                  ["NFO:X:BUY:75:NRML:10"] * (CALCULATION_LEGS[1] + 1)])
 def test_a_bad_leg_is_refused_before_kite(http, legs):
     kite = Kite()
     assert http(kite).get(CHARGES_LEGS_PATH, params={"leg": legs}).status_code == 422
@@ -178,7 +183,7 @@ def test_a_book_of_more_than_four_legs_is_one_basket(http):
     response = http(kite).get("/api/kite/basket-margin", params={"leg": legs, "consider_positions": "false"})
     assert response.status_code == 200, response.text                       # old code: 422
     assert len(kite.calls) == 1 and len(kite.calls[0][1]) == 7
-    too_many = [legs[0]] * (BASKET_MARGIN_LEGS[1] + 1)
+    too_many = [legs[0]] * (CALCULATION_LEGS[1] + 1)
     assert http(Kite()).get("/api/kite/basket-margin", params={"leg": too_many}).status_code == 422
 
 

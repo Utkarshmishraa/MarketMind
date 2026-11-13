@@ -468,7 +468,7 @@ Folded from the retired contract docs (T-2529, 31 Oct 2026; old text in git hist
   read only) joins every stored strategy, single leg and suggestion with `shared.contracts.strategy_math`: payoff (net
   debit / credit, max profit / loss, `UNLIMITED` in words, breakevens, curve; EXACT), mark (quotes labelled LIVE / STALE
   / OFF_MARKET / MISSING, Greeks MODELLED), stress, Kite's basket margin calculation through market-data for every
-  stored strategy and open single leg (T-3551: 1 to `market_data_client.BASKET_MARGIN_LEGS` legs; kept
+  stored strategy and open single leg (T-3551: 1 to `kite_api_catalogue.CALCULATION_LEGS` legs; kept
   `kite_calcs.MARGIN_SECONDS`; never shown as the max loss) and the legs' charges at their entry prices from Kite's
   charges calculation (`strategy_math.read_charges`, market-data `GET /api/kite/charges/legs`; the modelled charges in
   its place, labelled MODELLED, when Kite cannot answer; entry side only). A part it cannot state is
