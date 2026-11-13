@@ -1,12 +1,15 @@
 # T-3477 (owner 13 Nov 2026: "i want entire day log to stay so i can check them as and when i am free"): a container's
-# docker log goes with the container. Run-Docker.ps1 calls Invoke-MmLogCopy right before a production up / down /
+# docker log goes with the container. Run-Docker.ps1 calls Write-MmLogCopy right before a production up / down /
 # feed-up / feed-down recreates or removes containers, so their last lines reach the whole-day copy
 # (deploy/docker/watchdog.py --copy-logs -> deploy/docker/log_copy.py) before they are gone; the host watchdog copies
-# the rest every run. Advice only: a copy that fails never stops the deploy or the rest (one line says so).
+# the rest every run. A copy that fails never stops the deploy or the rest.
+# T-3537 (review 14 Nov 2026): a failed copy (exit not 0, no line, Python missing) is tried once more; when the second
+# try fails too, the line is printed loudly (red, WARNING) instead of one quiet cyan line, and the step goes on.
 # Stub test: deploy/docker/tests/Test-LogCopy.ps1
 
 function Invoke-MmLogCopy {
-    param([Parameter(Mandatory = $true)][string]$RepoRoot, [string]$Python = '')
+    # one or two tries; returns @{ Ok; Line; Attempts }
+    param([Parameter(Mandatory = $true)][string]$RepoRoot, [string]$Python = '', [ValidateRange(1, 3)][int]$Tries = 2)
     if (-not $Python) {
         $Python = Join-Path $RepoRoot '.venv-win\Scripts\python.exe'
         if (-not (Test-Path -LiteralPath $Python)) { $Python = 'python' }
@@ -14,13 +17,26 @@ function Invoke-MmLogCopy {
     $script = Join-Path $RepoRoot 'deploy\docker\watchdog.py'
     # Windows PowerShell 5.1 turns a native program's stderr into errors, which 'Stop' (the caller's) would throw
     $ErrorActionPreference = 'Continue'
-    try {
-        $out = @(& $Python $script --copy-logs 2>$null)
-        $code = $LASTEXITCODE
-        $line = if ($out.Count -gt 0) { [string]$out[$out.Count - 1] } else { '' }
-        if ($code -ne 0 -or -not $line) { return "Whole-day logs: not copied before this step (exit $code); the watchdog copies the rest on its next run" }
-        return $line
-    } catch {
-        return "Whole-day logs: not copied before this step ($($_.Exception.Message)); the watchdog copies the rest on its next run"
+    $line = ''
+    for ($n = 1; $n -le $Tries; $n++) {
+        try {
+            $out = @(& $Python $script --copy-logs 2>$null)
+            $code = $LASTEXITCODE
+            $last = if ($out.Count -gt 0) { [string]$out[$out.Count - 1] } else { '' }
+            if ($code -eq 0 -and $last) { return [pscustomobject]@{ Ok = $true; Line = $last; Attempts = $n } }
+            $line = if ($last) { "$last (exit $code)" } else { "Whole-day logs: not copied before this step (exit $code)" }
+        } catch {
+            $line = "Whole-day logs: not copied before this step ($($_.Exception.Message))"
+        }
     }
+    return [pscustomobject]@{ Ok = $false; Line = $line; Attempts = $Tries }
+}
+
+function Write-MmLogCopy {
+    # the one call site form: copy (with its retry), then one cyan line, or a loud red one after two failed tries
+    param([Parameter(Mandatory = $true)][string]$RepoRoot, [string]$Python = '')
+    $copy = Invoke-MmLogCopy -RepoRoot $RepoRoot -Python $Python
+    # prints only (Write-Host): nothing reaches the caller's pipeline (docs/COMMANDS.md known problem 4)
+    if ($copy.Ok) { Write-Host $copy.Line -ForegroundColor Cyan; return }
+    Write-Host "WARNING: $($copy.Line); tried $($copy.Attempts) times. The step goes on: lines of the containers it removes that were not copied are lost; the watchdog copies the rest on its next run." -ForegroundColor Red
 }

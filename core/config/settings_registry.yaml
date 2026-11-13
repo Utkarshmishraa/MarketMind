@@ -5007,6 +5007,24 @@ settings:
   decided_by: USER
   how_to_change: Edit deploy/ops.conf; the next watchdog run reads it.
   note: 'T-3477 (owner 13 Nov 2026: "i want entire day log to stay so i can check them as and when i am free"; 14 days in the ticket). A disk choice, not a market fact.'
+- id: ops.log_copy_max_mb
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: LOG_COPY_MAX_MB
+  default: '4096'
+  label: Whole-day logs size ceiling
+  meaning: 'T-3537: the most the whole-day docker-log copy (local-data/docker/logs) may hold; above it the host watchdog cuts the oldest hour files of earlier days to their error lines, oldest first, until it fits. Today and every error line stay; System storage (storage.json day_logs over_budget) says when even that does not fit.'
+  unit: MB
+  range: 1-102400
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  enforcement_evidence: deploy/docker/log_copy.py max_bytes / budget_prune (run by deploy/docker/watchdog.py log_copy_step); tests/ops/test_t3537_day_logs_safety.py
+  decided_by: ARCHITECT
+  how_to_change: Edit deploy/ops.conf; the next watchdog run reads it.
+  note: 'T-3537 (review 14 Nov 2026): a disk choice, not a market fact; not yet compared with the measured size of the live copy (storage.json day_logs bytes).'
 - id: ops.memory_series_warn_pct
   group: ops
   source:

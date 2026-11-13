@@ -157,7 +157,7 @@ def test_the_watchdog_runs_the_copy_and_deploys_copy_before_they_recreate():
     conf = (ROOT / "deploy" / "ops.conf").read_text(encoding="utf-8")
     assert "\nLOG_COPY_KEEP_DAYS=14\n" in conf
     runner = (ROOT / "deploy" / "docker" / "Run-Docker.ps1").read_text(encoding="utf-8")
-    copy_at = runner.index("Invoke-MmLogCopy")
+    copy_at = runner.index("Write-MmLogCopy -RepoRoot")
     assert copy_at < runner.index("if (-not $skipCompose) { & docker @dockerArgs")
 
 

@@ -1549,7 +1549,8 @@ def log_copy_step(inspect: list[dict] | None, data_root: Path, conf: dict, now: 
     real = docker is not None or data_root == DATA_ROOT
     return LOGCOPY.copy_step(inspect, data_root / "watchdog", data_root / LOGCOPY.LOGS_DIRNAME, now,
                              docker=docker or _docker, redactor=shared_redactor(), tz=IST,
-                             keep=LOGCOPY.keep_days(conf), dry_run=dry_run or not real)
+                             keep=LOGCOPY.keep_days(conf), dry_run=dry_run or not real,
+                             budget=LOGCOPY.max_bytes(conf))
 
 
 def storage_step(data_root: Path, conf: dict, now: datetime, *, dry_run: bool, allow_survey: bool = True, docker=None,
@@ -2286,13 +2287,15 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--copy-logs", action="store_true",
                     help="T-3477: only copy every container's new log lines (Run-Docker.ps1 runs it before it recreates "
-                         "or removes containers); always exit 0")
+                         "or removes containers); exit 1 when a container could not be copied or the copy was skipped "
+                         "(T-3537: the caller tries once more, then says so loudly)")
     args = ap.parse_args(argv)
     if args.copy_logs:
         note = log_copy_step(inspect_project(), DATA_ROOT, POLICY.load_conf(), time.time(), dry_run=args.dry_run)
         print(f"Whole-day logs: {note.get('skipped') or str(note.get('lines', 0)) + ' new lines copied'}"
               + (f"; not copied: {', '.join(note['errors'])}" if note.get("errors") else ""))
-        return 0
+        failed = bool(note.get("errors")) or (bool(note.get("skipped")) and note.get("skipped") != "dry run")
+        return 1 if failed else 0
     report = run(dry_run=args.dry_run)
     if args.json:
         print(json.dumps(report, indent=2))
