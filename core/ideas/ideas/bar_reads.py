@@ -13,7 +13,7 @@ import shared.session
 from ideas import bar_source
 from ideas import clock as clk
 from ideas.candles import KiteHistoryError
-from ideas.ideas import ports
+from ideas.ideas import barcache, ports
 from ideas.ideas.pacing import LimiterDeadline
 from ideas.ideas.series import IST, Bar
 
@@ -118,6 +118,13 @@ class BarReads:
 
         async def one(index: int) -> None:
             token, interval, start = requests[index]
+            # T-3441: at the open and when today's first bar closes, each series' Kite read waits its own fixed share of
+            # a few seconds (barcache.open_stagger) BEFORE taking a concurrency slot, so the burst is spread; a series
+            # with nothing to ask, and a recorded-day sandbox run, are never held
+            if ports.bars() is None and self.cache.fetch_window(token, interval, start, now) is not None:
+                hold = barcache.open_stagger(token, interval, now)
+                if hold > 0:
+                    await clk.sleep(hold)
             async with gate:
                 if deadline is not None and clk.monotonic() > deadline:
                     return
