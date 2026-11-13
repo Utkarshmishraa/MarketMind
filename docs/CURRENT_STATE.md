@@ -8,22 +8,22 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `985219c3` | 13 Nov 20:23 IST | deploy/gate of 985219c3, check passed |
-| broker | `985219c3` | 13 Nov 20:23 IST | deploy/gate of 985219c3, check passed |
+| ai | `987fd0c6` | 13 Nov 23:20 IST | deploy/gate of 987fd0c6 (record says deploying) |
+| broker | `987fd0c6` | 13 Nov 23:20 IST | deploy/gate of 987fd0c6 (record says deploying) |
 | collector | `985219c3` | 13 Nov 20:24 IST | deploy collector 985219c3, check passed |
-| ideas | `985219c3` | 13 Nov 20:23 IST | deploy/gate of 985219c3, check passed |
-| jobs | `985219c3` | 13 Nov 20:23 IST | deploy/gate of 985219c3, check passed |
-| market-data | `985219c3` | 13 Nov 20:23 IST | deploy/gate of 985219c3, check passed |
-| trades | `985219c3` | 13 Nov 20:23 IST | deploy/gate of 985219c3, check passed |
-| web | `985219c3` | 13 Nov 20:23 IST | deploy/gate of 985219c3, check passed |
+| ideas | `987fd0c6` | 13 Nov 23:20 IST | deploy/gate of 987fd0c6 (record says deploying) |
+| jobs | `987fd0c6` | 13 Nov 23:20 IST | deploy/gate of 987fd0c6 (record says deploying) |
+| market-data | `987fd0c6` | 13 Nov 23:20 IST | deploy/gate of 987fd0c6 (record says deploying) |
+| trades | `987fd0c6` | 13 Nov 23:20 IST | deploy/gate of 987fd0c6 (record says deploying) |
+| web | `987fd0c6` | 13 Nov 23:20 IST | deploy/gate of 987fd0c6 (record says deploying) |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 13 Nov 23:20 IST · `987fd0c6` · not deployed: the deploy stopped · every service at 987fd0c6; no ticket names this commit
 - 13 Nov 20:24 IST · `985219c3` · collector deployed, check passed · collector at 985219c3; no ticket names this commit
 - 13 Nov 20:23 IST · `985219c3` · deployed, check passed · T-3441, T-3443, T-3444, T-3445, T-3447, T-3448, T-3449, T-3464, T-3471
 - 13 Nov 12:55 IST · `017ca143` · hotfix: ideas, check passed · T-3472
 - 13 Nov 10:28 IST · `73563031` · hotfix: ideas, check passed · T-3463
-- 13 Nov 10:23 IST · `96b732ec` · hotfix: web, check passed · T-3462
 <!-- status:live:end -->
 
 **Open P0/P1 tickets** (109):
