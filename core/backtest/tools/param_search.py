@@ -526,7 +526,7 @@ def _brief(x: dict | None) -> dict | None:
 
 # ── CLI ───────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-def _prep(args, config: dict) -> tuple[list[dict], dict]:
+def prepare_search(args, config: dict) -> tuple[list[dict], dict]:
     """The prepared development trades, cached in the out folder (resume reuses them; holdout is never in it)."""
     path = args.out / f"prep_{args.family}_{args.side}.json.gz"
     if path.is_file():
@@ -593,7 +593,7 @@ def main(argv: list[str] | None = None) -> int:
         from option_charges import load_costs
         check_out_dir(args.out, args.root)
         costs = load_costs()
-        items, meta = _prep(args, load_config())
+        items, meta = prepare_search(args, load_config())
         print(json.dumps({"dev_trades": len(items), "dev_from": meta["dev_sessions"][0],
                           "dev_to": meta["dev_sessions"][-1], "holdout_from": meta["holdout_from"],
                           "reproduction": reproduction(items, costs, rule)}), file=sys.stderr, flush=True)

@@ -248,7 +248,7 @@ def test_a_series_without_bars_today_is_counted_and_never_read_as_today(tmp_path
 
 
 def test_a_failed_evaluation_never_blocks_the_pass_and_is_logged(tmp_path, monkeypatch, caplog):
-    from backtest import alert_filter as af
+    from shared.contracts import setup_evaluator as af
     real = af.evaluate_idea
 
     def flaky(idea, *a, **k):

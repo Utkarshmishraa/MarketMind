@@ -6,7 +6,7 @@ from datetime import date, datetime, timedelta
 
 import pytest
 
-from backtest import alert_filter as af
+from shared.contracts import setup_evaluator as af
 from backtest import alert_filter_report as rep
 from backtest.tools import alert_filter_lab as lab
 from ideas.ideas.series import IST, Bar

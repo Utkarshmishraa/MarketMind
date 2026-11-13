@@ -33,7 +33,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 
-from backtest import alert_filter as af
+from shared.contracts import setup_evaluator as af
 from backtest import research_rules as rr
 from backtest.tools import oscillator_rules as osc
 from shared.contracts import indicators as ind
@@ -149,7 +149,7 @@ def _shift(values: list, k: int = 1) -> list:
 
 
 def _cross(side: int, a: list, b: list, i: int) -> bool:
-    """a crosses b on candle i in ``side``'s direction (alert_filter.crossed: the one cross rule)."""
+    """a crosses b on candle i in ``side``'s direction (setup_evaluator.crossed: the one cross rule)."""
     if i < 1 or None in (a[i - 1], b[i - 1], a[i], b[i]):
         return False
     return bool(af.crossed(side, a[i - 1] - b[i - 1], a[i] - b[i]))

@@ -1,6 +1,6 @@
 """T-3103 'Test a setup': the words of the Backtest tab. Pure: the lab's numbers in, what the page shows out; no file, no clock.
 
-The form (every parameter of ``backtest.alert_filter`` with a plain label and one line of help), the validator's problems in
+The form (every parameter of ``shared.contracts.setup_evaluator`` with a plain label and one line of help), the validator's problems in
 those words, and a finished run as the result page: a top line, a verdict, ranked cards, the warnings. The server words the
 page so a test can read it, and the same run reads the same way forever (the view is saved with the run).
 
@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from statistics import mean
 
-from backtest import alert_filter as af
+from shared.contracts import setup_evaluator as af
 
 NO_CHANGE = "This does not change your alerts."
 NOT_PROVEN, PROVEN = "Not proven", "Meets the proof rule"

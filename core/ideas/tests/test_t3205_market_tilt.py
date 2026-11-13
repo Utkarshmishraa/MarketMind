@@ -51,6 +51,21 @@ def test_the_tilt_reads_each_market_type_by_the_library_thresholds():
     assert [c["tilt"] for c in few["cells"]] == [my.TILT_UNCLEAR] * 3   # too few trades, or no backtest: not clear, never a guess
 
 
+def test_t3500_a_stock_row_graded_on_todays_fo_list_says_survivorship():
+    """Review 13 Nov 2026: the tilt basis never said a stock row was graded on today's F&O list for every past date."""
+    market = {"up": _bt(95, 0.159, 2.54)}
+    stock = _view(market)
+    stock["rules"][0]["universe"] = ["FNO_STOCKS"]
+    stock["fo_stock_universe"] = "TODAY'S F&O LIST for every date (survivorship: T-3448 switch off)"   # rr.run's words when off
+    said = my.market_tilt(None, my.nightly_of("MY_TEST", stock))["basis"]
+    assert "survivorship" in said and said.endswith(my.SURVIVORSHIP_WORDS)
+    dated = {**stock, "fo_stock_universe": {"basis": "POINT_IN_TIME_FO_MEMBERSHIP", "coverage": {}, "events": {}}}
+    assert "survivorship" not in my.market_tilt(None, my.nightly_of("MY_TEST", dated))["basis"]
+    index = _view(market)
+    index["rules"][0]["universe"] = ["NIFTY"]
+    assert "survivorship" not in my.market_tilt(None, my.nightly_of("MY_TEST", index))["basis"]   # an index has no F&O list
+
+
 def test_a_losing_live_record_lowers_the_tilt_one_step_and_never_raises_it():
     nightly = {"by_market": {"up": {"n": 95, "mean_net_pct": 0.159, "t": 2.54}, "down": {"n": 50, "mean_net_pct": -0.2, "t": -1.0}}}
     losing = {"by_market": {"up": {"trades": rr.MIN_N, "mean_net_r": -0.05}, "down": {"trades": rr.MIN_N, "mean_net_r": 0.4}}}

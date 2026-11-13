@@ -21,6 +21,7 @@ _log = logging.getLogger(__name__)
 class AckBody(BaseModel):
     by: str = Field(default="", max_length=200)
     source: str = Field(default="", max_length=200)
+    client_ref: str | None = Field(default=None, max_length=120)   # T-3503: one click's own reference; a retry sends it again
 
 
 class DeliveryRecord(BaseModel):
@@ -62,7 +63,8 @@ def build_router(store, acks=None) -> APIRouter:
         if acks is None:
             raise HTTPException(503, "Alert acknowledgements unavailable")
         try:
-            return {"ok": True, "ack": await asyncio.to_thread(acks.ack, alert_id, "", "", body.by, body.source)}
+            return {"ok": True, "ack": await asyncio.to_thread(acks.ack, alert_id, "", "", body.by, body.source,
+                                                             client_ref=body.client_ref)}
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
 

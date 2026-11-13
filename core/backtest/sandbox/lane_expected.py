@@ -6,7 +6,7 @@
   side keeps the list's level): the FIRST ``option_lane.pick_candle_minutes`` candle, counted from the session's real open
   (shared.session: a Muhurat 14:20 open gives 14:20, 14:25, ...), whose close is beyond the level, kept when that candle
   closed inside the entry window (the first candle's close .. ``min_minutes_left`` before the F&O close);
-* the live My strategies: their research evaluator (my_strategies.scan over backtest.alert_filter) at every minute close
+* the live My strategies: their research evaluator (my_strategies.scan over shared.contracts.setup_evaluator) at every minute close
   of the recorded day, each signal kept when its candle closed inside its own entry window.
 
 The candles here are bucketed by this module itself (not the lane's resampler); the levels come from the recorded day

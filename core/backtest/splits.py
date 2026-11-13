@@ -123,6 +123,31 @@ def embargoed_split(sessions: Sequence[Any], holdout_fraction: float | None = No
     return result
 
 
+FIXED_WINDOW_RULE = "fixed_dated_holdout_window_v1"   # T-3496
+
+
+def lane_holdout_window(validation: dict | None = None) -> tuple[str, str]:
+    """T-3496: the options lane tuning's fixed holdout window (``lane_tuning.holdout_from`` / ``holdout_to``, ISO dates).
+    A missing or reversed window raises: the tuning never falls back to a rolling holdout."""
+    block = (validation if validation is not None else load_validation()).get("lane_tuning") or {}
+    start, end = str(block.get("holdout_from") or "")[:10], str(block.get("holdout_to") or "")[:10]
+    if len(start) != 10 or len(end) != 10 or start > end:
+        raise ValueError(f"validation.yaml lane_tuning holdout window is missing or reversed: {start!r} to {end!r}")
+    return start, end
+
+
+def fixed_window_split(sessions: Sequence[Any], start: str, end: str) -> dict[str, Any]:
+    """T-3496: a FIXED dated holdout window that never rolls. Sessions inside [start, end] are the holdout and are never
+    development, whatever night it is; every other session is development (the days after the window included, so the
+    loop keeps learning without touching the window). ``complete``: a session after ``end`` is held, so every recorded
+    day of the window is in (the holdout is read only then)."""
+    ordered = [_iso(s) for s in _sorted_unique(sessions)]
+    hold = [s for s in ordered if start <= s <= end]
+    return {"rule": FIXED_WINDOW_RULE, "window": [start, end], "holdout": hold,
+            "development": [s for s in ordered if not start <= s <= end],
+            "complete": bool(ordered) and ordered[-1] > end}
+
+
 def horizon_embargo(rows: Iterable[dict], validation: dict | None = None) -> int:
     """T-1581: the gap a set of labelled trades needs: at least the configured gap (:func:`embargo_sessions`) and at
     least the longest labelling horizon among ``rows`` (``horizon_sessions``, entry session = 1). A positional stock

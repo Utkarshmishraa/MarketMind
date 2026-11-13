@@ -88,11 +88,19 @@ def get(conn: sqlite3.Connection, alert_id: str) -> dict | None:
     return rows[0] if rows else None
 
 
-def _event(conn, alert_id, at, action, fact: Fact | None = None, reason=None, severity=None, data_age_s=None) -> None:
-    conn.execute("INSERT INTO alert_events (alert_id, at, action, producer, producer_ref, reason, severity, data_age_s)"
-                 " VALUES (?,?,?,?,?,?,?,?)",
-                 (alert_id, _iso(at), action, fact.producer if fact else None,
-                  (fact.producer_ref or None) if fact else None, (reason or "")[:300] or None, severity, data_age_s))
+def _event(conn, alert_id, at, action, fact: Fact | None = None, reason=None, severity=None, data_age_s=None,
+           client_ref: str | None = None) -> bool:
+    """Append one row. With ``client_ref`` (T-3503: one client click) a second row of the same (alert, action, ref) is
+    not written (unique index of migration 11); returns False then."""
+    values = (alert_id, _iso(at), action, fact.producer if fact else None,
+              (fact.producer_ref or None) if fact else None, (reason or "")[:300] or None, severity, data_age_s)
+    if client_ref is None:
+        conn.execute("INSERT INTO alert_events (alert_id, at, action, producer, producer_ref, reason, severity, data_age_s)"
+                     " VALUES (?,?,?,?,?,?,?,?)", values)
+        return True
+    cur = conn.execute("INSERT OR IGNORE INTO alert_events (alert_id, at, action, producer, producer_ref, reason, severity,"
+                       " data_age_s, client_ref) VALUES (?,?,?,?,?,?,?,?,?)", (*values, client_ref))
+    return cur.rowcount == 1
 
 
 def _ref(conn, fact: Fact, decision: str, at: datetime, aid: str | None = None) -> None:
@@ -447,23 +455,34 @@ def resolve_keys(conn: sqlite3.Connection, keys: Iterable[str]) -> dict[str, str
     return out
 
 
+CLIENT_REF_MAX = 120   # T-3503: the client's reference of one click (a UUID is 36)
+
+
 def record_ack(conn: sqlite3.Connection, key: str, action: str, *, symbol: str = "", kind: str = "", by: str = "operator",
                source: str = "dashboard", until: datetime | None = None, now: datetime | None = None,
-               bus=None) -> dict:
+               bus=None, client_ref: str | None = None) -> dict:
     """The one writer of acknowledgements and snoozes (append-only ``alert_acks`` row, plus the alert's state and an
-    ``alert_events`` row when the key names an alert). The row is keyed by the alert id when there is one."""
+    ``alert_events`` row when the key names an alert). The row is keyed by the alert id when there is one.
+
+    T-3503: ``client_ref`` is the client's own reference of one click. A retry of the same click on the same alert
+    (same action and reference) writes nothing and answers ``replayed`` true: one event, one ack row."""
     now = now or _now()
+    ref = (str(client_ref).strip()[:CLIENT_REF_MAX] or None) if client_ref is not None else None
     aid = resolve_keys(conn, [key]).get(key) if has_tables(conn) else None
     current = current_keys(conn, [aid]).get(aid) if aid else None
     row = {"alert_key": current or key, "symbol": symbol, "kind": kind, "action": action, "acked_at": _iso(now),
            "snooze_until": _iso(until), "by": by, "source": source if not current or current == key else f"{source} (key {key[:60]})"}
+    event = "ACKED" if action == "ACK" else "SNOOZED"
+    if aid and ref and not _event(conn, aid, now, event, None, f"{by} via {source}", client_ref=ref):
+        return {**row, "alert_id": aid, "key": key, "replayed": True}
     conn.execute("INSERT INTO alert_acks (alert_key, symbol, kind, action, acked_at, snooze_until, by, source) "
                  "VALUES (:alert_key, :symbol, :kind, :action, :acked_at, :snooze_until, :by, :source)", row)
     if aid:
         if action == "ACK":
             conn.execute("UPDATE alerts SET state=CASE WHEN state='FIRING' THEN 'ACKED' ELSE state END, acked_at=?,"
                          " acked_by=? WHERE alert_id=?", (_iso(now), by, aid))
-        _event(conn, aid, now, "ACKED" if action == "ACK" else "SNOOZED", None, f"{by} via {source}")
+        if not ref:   # with a reference the event row is already written above
+            _event(conn, aid, now, event, None, f"{by} via {source}")
     _notify(conn, bus, "alert_acked", [current or key] + ([key] if current and current != key else []), action=action)
     return {**row, "alert_id": aid, "key": key}
 

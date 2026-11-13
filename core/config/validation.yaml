@@ -17,6 +17,15 @@ split:
   # Append every session used for calibration, tuning or benchmarking; never remove one.
   calibration_sessions: ["2026-09-29", "2026-09-30", "2026-10-01"]
 
+# T-3496 (review 13 Nov 2026): the options lane tuning loop (backtest.research.tuning, the nightly lane challenger) held
+# out the 3 NEWEST days, so every recorded day became holdout once and then development, and the live lane filters were
+# picked on that. Now one FIXED dated window (backtest/splits.py fixed_window_split): its sessions are never
+# development, it is read once per candidate set and only after its last day (backtest.trial_ledger rows). Every day up to
+# 13 Nov 2026 was already looked at, so the window is the first unseen sessions. A new window is a new dated entry.
+lane_tuning:
+  holdout_from: "2026-11-16"
+  holdout_to: "2026-11-27"
+
 minimum_sample:
   # LIQUIDE_PLAN.md: the selection model and promotion need >= 20 labelled sessions.
   sessions: 40

@@ -238,7 +238,7 @@ def search_step(*, session: str, families: list[tuple[str, str]], trades: Path, 
         out = search_dir / fp / f"{family}_{side}"
         try:
             ps.check_out_dir(out, root)
-            items, meta = ps._prep(SimpleNamespace(out=out, family=family, side=side, trades=Path(trades),
+            items, meta = ps.prepare_search(SimpleNamespace(out=out, family=family, side=side, trades=Path(trades),
                                                    root=Path(root)), config)
             if not items:
                 rows.append({**row, "state": "NO_TRADES", "reason": "no development trade of this family and side"})

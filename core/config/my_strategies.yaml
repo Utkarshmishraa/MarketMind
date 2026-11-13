@@ -14,7 +14,7 @@
 #               premium (an upper bound) never makes an edge by itself; an option row is graded PROVEN only on its option result recorded.
 #               Each night the forward record (paper trades with a recorded quote) is joined to it by the library's walk-forward rule
 #   evidence    one line of plain words, shown wherever the setup is. None of these passed the proof rule (card_readiness.type_proof), whatever the status here says.
-#   settings    backtest.alert_filter settings over its defaults, as tested (validate_config checks them; a typo fails its test)
+#   settings    shared.contracts.setup_evaluator settings over its defaults, as tested (validate_config checks them; a typo fails its test)
 #   live_settings   over settings, for live alerts only, each stated on the alert through live_note (owner, 6 Nov: days to expiry is a
 #               per-setup switch; the first two run without it, on values tuned without it)
 #   watchlist   the option roots watched from the open (the stocks and indexes where this setup's backtest had results; chosen after seeing

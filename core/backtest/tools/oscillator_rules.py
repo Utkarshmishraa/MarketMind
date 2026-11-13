@@ -8,7 +8,7 @@ The row's ``params`` say the rule; nothing is tuned (textbook defaults, pre-regi
   signal: cross   ``fast`` crosses ``slow``: long when it crosses above, short when it crosses below (MACD / signal, EMA / SMA / DEMA pairs,
                   Stochastic %K / %D). ``long_below`` / ``short_above``: the cross counts only with ``slow`` under / over that level on the
                   signal candle (Stochastic: %K over %D with %D under 20; %K under %D with %D over 80)
-A cross is ``backtest.alert_filter.crossed`` (the one cross rule: the candle before at or on the wrong side, this candle strictly over it) on
+A cross is ``shared.contracts.setup_evaluator.crossed`` (the one cross rule: the candle before at or on the wrong side, this candle strictly over it) on
 closed candles; an undefined value is no cross. Series (``name:periods``): rsi:14, macd_line:12,26,9, macd_signal:12,26,9, ema:N, sma:N
 dema:N, stoch_k:14,3,3, stoch_d:14,3,3, cci:20, williams_r:14 (all shared.contracts.indicators, the one implementation).
 
@@ -48,7 +48,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from backtest import alert_filter as af
+from shared.contracts import setup_evaluator as af
 from backtest import research_rules as rr
 from shared.contracts import indicators as ind
 

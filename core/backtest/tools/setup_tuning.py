@@ -24,7 +24,7 @@ from pathlib import Path
 
 import numpy as np
 
-from backtest import alert_filter as af
+from shared.contracts import setup_evaluator as af
 from backtest import ema_cross_cuts as ec
 from backtest.tools import ema_cross_timeframes_study as study
 from backtest.tools import owner_method_study as o
@@ -953,7 +953,7 @@ def report_text(work: Path, summary_text: str) -> tuple[str, dict]:
             names = [r["symbol"] for r in w["list"]] if w and w["variant"] == name else []
             rows_out.append(yaml_row(number, setup, name, v, names))
     payload["layer_a"] = layer_a
-    lines += ["VALUES FOR my_strategies.yaml (each settings line loads through alert_filter.validate_config; this file has no field for the exit plan or the watchlist, so they are comments)", *rows_out]
+    lines += ["VALUES FOR my_strategies.yaml (each settings line loads through setup_evaluator.validate_config; this file has no field for the exit plan or the watchlist, so they are comments)", *rows_out]
     return "\n".join(lines) + "\n", payload
 
 

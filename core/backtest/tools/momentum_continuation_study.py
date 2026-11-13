@@ -161,7 +161,7 @@ def _age_on_side(on: np.ndarray, known: np.ndarray) -> np.ndarray:
 
 def closed_trends(sessions: list[date], closes: np.ndarray, fast: int = 9, slow: int = 20) -> tuple[np.ndarray, np.ndarray]:
     """(day sign, week sign) known at each day's close: EMA ``fast`` against ``slow`` on closes up to that day, and on the closed weeks. A week counts once the NEXT
-    session lies in a later calendar week, ``alert_filter.closed_day_week_trend``'s rule read for the next session, in one pass (its copy is held equal by a test).
+    session lies in a later calendar week, ``setup_evaluator.closed_day_week_trend``'s rule read for the next session, in one pass (its copy is held equal by a test).
     The last day has no next session and so does not close its week."""
     n = len(closes)
     day_fast, day_slow = _floats(ind.ema(list(closes), fast)), _floats(ind.ema(list(closes), slow))

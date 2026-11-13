@@ -67,10 +67,10 @@ def _alerts(store, conn=None) -> list[dict]:
 
 def test_alert_tables_are_numbered_migrations_of_the_orchestrator_list(store):
     from ideas.ideas.persistence_migrations import _MIGRATIONS
-    assert [m.version for m in _MIGRATIONS] == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]   # T-1338: 4 = links AUTO_ALERT basis; T-1579: 5 = card verdicts; T-1038: 6 close kind; T-2591: 7 trade assessment record; T-2040: 8 near misses; T-3111: 9 quiet log; T-3266: 10 options lane log
+    assert [m.version for m in _MIGRATIONS] == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]   # T-3503: 11 alert event client ref; T-1338: 4 = links AUTO_ALERT basis; T-1579: 5 = card verdicts; T-1038: 6 close kind; T-2591: 7 trade assessment record; T-2040: 8 near misses; T-3111: 9 quiet log; T-3266: 10 options lane log
     assert "T-911" in _MIGRATIONS[1].name and _MIGRATIONS[2].apply is not None
     with store.connect() as conn:
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 10
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 11
         names = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         assert {"alerts", "alert_events", "alert_refs"} <= names
         conn.execute("INSERT INTO alert_events (alert_id, at, action) VALUES ('x', 'now', 'FIRED')")
@@ -102,7 +102,7 @@ def test_backfill_reports_recent_inbox_rows_and_keeps_old_acks(tmp_path):
                       json.dumps(payload), "ALERT_ONLY"))
         conn.execute("INSERT INTO alert_acks (alert_key, action, acked_at) VALUES ('old-1', 'ACK', ?)",
                      ((now + timedelta(seconds=5)).isoformat(),))
-    assert migrate(path, _MIGRATIONS).applied == [2, 3, 4, 5, 6, 7, 8, 9, 10]   # T-1579: 5 = card verdicts; T-1038: 6 = close kind; T-2591: 7; T-2040: 8; T-3111: 9; T-3266: 10
+    assert migrate(path, _MIGRATIONS).applied == [2, 3, 4, 5, 6, 7, 8, 9, 10, 11]   # T-3503: 11; T-1579: 5 = card verdicts; T-1038: 6 = close kind; T-2591: 7; T-2040: 8; T-3111: 9; T-3266: 10
     with sqlite3.connect(path) as conn:
         conn.row_factory = sqlite3.Row
         row = dict(conn.execute("SELECT * FROM alerts").fetchone())
@@ -209,6 +209,23 @@ def test_severity_escalation_breaks_the_cooldown_and_an_acknowledgement(store):
     assert same["decision"] == "REFRESHED" and up["decision"] == "ESCALATED"
     (row,) = _alerts(store)
     assert row["state"] == "FIRING" and row["severity"] == "critical" and row["acked_at"] is None and row["fire_no"] == 2
+
+
+def test_t3503_a_retried_ack_with_its_client_ref_is_one_event_and_one_ack_row(store):
+    """Review 13 Nov 2026: a retried ack (the same click sent twice) wrote two ACKED events and two ack rows."""
+    with store.connect() as conn:
+        service.report_in(conn, _fact(kind="WATCH_LOST", subject="account:personal", ref="r1"), T0, cfg=CFG)
+        first = service.record_ack(conn, "r1", "ACK", now=T0 + timedelta(seconds=10), client_ref="click-1")
+        again = service.record_ack(conn, "r1", "ACK", now=T0 + timedelta(seconds=11), client_ref="click-1")
+        other = service.record_ack(conn, "r1", "ACK", now=T0 + timedelta(seconds=12), client_ref="click-2")
+        plain = service.record_ack(conn, "r1", "ACK", now=T0 + timedelta(seconds=13))   # an older client: no reference
+        acked = [r[0] for r in conn.execute("SELECT client_ref FROM alert_events WHERE action='ACKED' ORDER BY id")]
+        acks = conn.execute("SELECT COUNT(*) FROM alert_acks").fetchone()[0]
+        with pytest.raises(sqlite3.IntegrityError):   # the database itself refuses a duplicate, whoever writes it
+            conn.execute("INSERT INTO alert_events (alert_id, at, action, client_ref) VALUES (?,?,?,?)",
+                         (first["alert_id"], "x", "ACKED", "click-1"))
+    assert "replayed" not in first and again["replayed"] is True and "replayed" not in other and "replayed" not in plain
+    assert acked == ["click-1", "click-2", None] and acks == 3
 
 
 def test_escalation_inside_the_cooldown_after_expiry_still_fires(store):

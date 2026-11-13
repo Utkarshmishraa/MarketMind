@@ -39,7 +39,8 @@ def test_moved_indicators_equal_the_old_copies_bit_for_bit():
 
 
 def test_the_old_copies_are_gone():
-    from backtest import alert_filter
-    assert not hasattr(alert_filter, "dema")
-    with pytest.raises(ModuleNotFoundError):
-        importlib.import_module("backtest.oscillators")
+    from shared.contracts import setup_evaluator
+    assert not hasattr(setup_evaluator, "dema")
+    for gone in ("backtest.oscillators", "backtest.alert_filter", "ideas.ideas.rvol"):   # T-3503: moved to shared.contracts
+        with pytest.raises(ModuleNotFoundError):
+            importlib.import_module(gone)

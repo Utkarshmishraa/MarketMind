@@ -7,7 +7,7 @@ from datetime import date, datetime, timedelta
 import numpy as np
 import pytest
 
-from backtest import alert_filter as af
+from shared.contracts import setup_evaluator as af
 from backtest import ema_cross_cuts as ec
 from backtest.setup_runs import my_strategies
 from backtest.setup_view import WORDS, form_fields

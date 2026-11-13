@@ -2,7 +2,7 @@
 short and only qualified alerts reach the desk").
 
 Before a trigger is priced, it is scored on its underlying's bars at the trigger candle's close: closed candles only, no
-bar opened at or after that close is read (``alert_filter._Known`` cuts the series there). Each component agrees with the
+bar opened at or after that close is read (``setup_evaluator.KnownBars`` cuts the series there). Each component agrees with the
 trigger's side (CE up, PE down), disagrees, or has no data (counted as not agreeing):
 
 * ``adx``: Wilder ADX(``adx_period``) on the qualification candles at least ``adx_min``, with +DI over -DI for a CE (under
@@ -11,12 +11,12 @@ trigger's side (CE up, PE down), disagrees, or has no data (counted as not agree
 * ``breakout``: the trigger candle's close beyond the previous session's high (CE) / low (PE) or beyond the opening range
   (the first ``opening_range_minutes`` of the session); a list or index row's level IS the previous day's level, so its
   trigger agrees by construction (the lane's watch level, reused);
-* ``ema``: the fast average (``ema_average`` EMA or DEMA, the My strategies' own line, backtest.alert_filter.average_line)
+* ``ema``: the fast average (``ema_average`` EMA or DEMA, the My strategies' own line, shared.contracts.setup_evaluator.average_line)
   over the slow one on the trigger's side, on the qualification candles;
 * ``fisher``: Ehlers' Fisher transform(``fisher_period``) rising (CE) / falling (PE) on the last closed candle;
 * ``edge``: the trigger's own grade is Proven or Small edge (the research library's one grader, backtest.research_rules);
 * ``market``: NIFTY's move since the session's first bar, up to the trigger candle's close, on the trigger's side (the
-  alert filter's "NIFTY since the open with the idea" reading, backtest.alert_filter extras.nifty).
+  alert filter's "NIFTY since the open with the idea" reading, shared.contracts.setup_evaluator extras.nifty).
 
 Rule (config/ideas.yaml ``option_lane.qualification``): at least ``min_agree`` of the ``components`` counted agree, and every
 component in ``required`` agrees. The score is the number agreeing (ADX the tie-break) and ranks one close's qualified
@@ -216,11 +216,11 @@ def trend_strength(highs: Sequence[float], lows: Sequence[float], closes: Sequen
 def components(trigger, bars: Sequence, cfg: dict, market: Sequence | None = None) -> dict[str, dict]:
     """Every component's reading of ``trigger`` on ``bars`` (the underlying's closed 15-minute history then today's
     1-minute bars, my_strategies.series_of), cut at the trigger candle's close."""
-    from backtest import alert_filter as af
+    from shared.contracts import setup_evaluator as af
     from shared.contracts import indicators as ind
     d = 1 if trigger.side == "CE" else -1
     at = trigger.bar_close_at
-    view = af._Known(trigger.root, list(bars), at, {})
+    view = af.KnownBars(trigger.root, list(bars), at, {})
     candles = view.candles(int(cfg["timeframe_minutes"]))
     out: dict[str, dict] = {}
     highs, lows, closes = _hlc(candles)

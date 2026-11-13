@@ -6334,6 +6334,23 @@ settings:
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'Holdout of the most recent 25 % of sessions recommended by the lead (docs/LIQUIDE_PLAN.md T-052, commit fccc746d, 5 Oct 2026); accepted by the owner 5 Oct 2026. T-879. T-1240 (22 Oct 2026): design or policy value chosen by the lead, accepted by the owner, not a market fact; no exchange, SEBI or broker source can confirm it and no market data is fitted to it, so the status is NOT_APPLICABLE (validation does not apply), not VALIDATED. Value and enforcement unchanged. Approval: owner 5 Oct 2026 (T-052).'
+- id: ops.lane_tuning_holdout
+  group: ops
+  source:
+    kind: yaml
+    file: core/config/validation.yaml
+    path: lane_tuning
+  default: {holdout_from: '2026-11-16', holdout_to: '2026-11-27'}
+  label: Options lane tuning holdout window
+  meaning: 'The fixed dated sessions the options lane tuning loop and its nightly challenger keep out of every choice. They are never development; the holdout is read once per candidate set and only after the window''s last day. Research setting: no need to change it for trading.'
+  unit: block
+  range: 'two ISO dates, from not after to'
+  risk_class: TRADING_RULE
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'T-3496 (review 13 Nov 2026): replaces the rolling newest-3-days holdout. Design value of the research process, not a market fact (no exchange, SEBI or broker source applies), so NOT_APPLICABLE like the validation split. Every recorded day up to 13 Nov 2026 had been looked at, so the window is the first unseen sessions.'
 - id: ops.validation_minimum
   group: ops
   source:
@@ -7873,7 +7890,7 @@ settings:
   enforcement: ENFORCED
   decided_by: USER
   how_to_change: 'Ask your developer or assistant to make the change; the owner switches it on.'
-  note: 'Off. The tuning loop (backtest.research.tuning, local-data/reviews/2026-11-12-tuning.md) scores each limit on every recorded day under the base and stress execution models with walk-forward folds and a holdout; the owner decides.'
+  note: 'On since 12 Nov 2026 (owner). The values were picked by the tuning loop (backtest.research.tuning, local-data/reviews/2026-11-12-tuning.md) from thousands of grid candidates on 14 recorded days with the newest 4 held out, no multiple-testing adjustment: UNCALIBRATED. T-3496: every tuning and challenger run now counts its candidates in the trial ledger (backtest.trial_ledger LANE_TUNING rows), and each night''s challenger line and tuning report state this label with the running try count; the holdout is the fixed dated window ops.lane_tuning_holdout, read once per candidate set. The owner decides.'
 - id: rules.option_lane_max_open_alerts
   group: rules
   source:
@@ -9263,7 +9280,7 @@ ignored:
   reason: "T-3418: the words an API the app needs shows (display text)."
 - file: core/config/my_strategies.yaml
   pattern: strategies*
-  reason: "T-3125: the named research setups, each row its name, status, evidence and settings under test. Every setting is checked by backtest.alert_filter.validate_config and UNCALIBRATED; the proof rule is unchanged; never an order."
+  reason: "T-3125: the named research setups, each row its name, status, evidence and settings under test. Every setting is checked by shared.contracts.setup_evaluator.validate_config and UNCALIBRATED; the proof rule is unchanged; never an order."
 - file: core/config/my_strategies.yaml
   pattern: schema_version
   reason: The file's format number; not a setting.
@@ -9531,7 +9548,7 @@ code_constants:
   # fails the guard), status and meaning; VALIDATED needs primary-source evidence. OPERATIONS / PROTOCOL / MATH /
   # DISPLAY: a reason. Effective values are still read from the code; nothing reads a value from here.
   # GUARD: ideas/tests/test_settings_registry.py (settings_overview.code_constant_problems).
-  scope: ["core/ideas", "core/trades", "core/market_data", "core/collector", "core/strategy_lab", "core/backtest/core", "core/backtest/sandbox", "core/backtest/kite_session.py", "core/shared/contracts/option_facts.py", "core/shared/contracts/nifty_day.py", "core/broker/src/services/signal_params.py", "core/broker/src/services/news_reader.py"]   # T-3210: the news page keeper; T-2145: option facts moved here; T-2455: the server scan parameters; T-2594: the trades and market-data services
+  scope: ["core/ideas", "core/trades", "core/market_data", "core/collector", "core/strategy_lab", "core/backtest/core", "core/backtest/sandbox", "core/backtest/kite_session.py", "core/shared/contracts/option_facts.py", "core/shared/contracts/nifty_day.py", "core/shared/contracts/slot_volume.py", "core/broker/src/services/signal_params.py", "core/broker/src/services/news_reader.py"]   # T-3503: slot_volume moved here from core/ideas; T-3210: the news page keeper; T-2145: option facts moved here; T-2455: the server scan parameters; T-2594: the trades and market-data services
   constants:
   - {file: core/backtest/core/stored_universe.py, name: TURNOVER_SESSIONS, class: TRADING_VALUE, value: 20, status: UNCALIBRATED,
      meaning: "T-2756: the sessions of the backtest liquidity universe's traded-value mean, the same 20 the live rule averages (ideas.ideas.equity.daily_contexts, min_avg_turnover_cr); a house value, no exchange source"}
@@ -9754,11 +9771,11 @@ code_constants:
      reason: "T-3092: read bound of the open alerts listed in the feed, above a busy day; it never caps an idea by design."}
   - {file: core/ideas/alerts/model.py, class: PROTOCOL, names: ["RANK"],
      reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
-  - {file: core/ideas/alerts/service.py, class: OPERATIONS, names: ["BACKFILL_HOURS"],
+  - {file: core/ideas/alerts/service.py, class: OPERATIONS, names: ["BACKFILL_HOURS", "CLIENT_REF_MAX"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/ideas/equity.py, class: OPERATIONS, names: ["CONTEXTS_CACHE_SIZE"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
-  - {file: core/ideas/ideas/rvol.py, class: OPERATIONS, names: ["SESSION_SLOTS_CACHE_SIZE"],
+  - {file: core/shared/contracts/slot_volume.py, class: OPERATIONS, names: ["SESSION_SLOTS_CACHE_SIZE"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/backtest_freshness.py, class: OPERATIONS, names: ["_CACHE_SECONDS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
