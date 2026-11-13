@@ -420,7 +420,10 @@ class PersonalTracker(SyncMixin, LegsMixin, LevelsMixin, ViewsMixin, ClosedMixin
                 beat()
                 await asyncio.sleep(30)
         if self.order_feed is None:
-            self.order_feed = account_reads.OrderUpdateFeed(self.cfg.signal_engine_base, self.reads_cfg)
+            from trades.personal_config import collector_resting
+            self.order_feed = account_reads.OrderUpdateFeed(   # T-3520: no stream while the collector rests
+                self.cfg.signal_engine_base, self.reads_cfg,
+                rested=lambda: collector_resting(datetime.now(timezone.utc), self.cfg, reader="trades.order_updates"))
 
         async def beats() -> None:
             while True:

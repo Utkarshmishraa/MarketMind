@@ -111,6 +111,9 @@ async def fetch(contracts: dict[str, dict], client_factory=None, timeout: float 
     LAST_FAILURE.set(None)
     if not by_token:
         return {}
+    from shared import collector_state
+    if collector_state.resting(clk.now(), reader="ideas.ws_quotes"):
+        return {}   # T-3520: the collector rests for the night: not asked, not a failure; the REST batch answers
     from ideas.loopback_url import service_client, within
 
     async def call():

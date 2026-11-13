@@ -20,6 +20,7 @@ from trades.personal_config import (
     _monotonic,
     _signal_engine_symbol,
     broker_gtt_for,
+    collector_resting,
     log,
     market_open,
     POLL_FLOOR_SECONDS,
@@ -108,6 +109,9 @@ class SyncMixin:
 
         if not symbol:
             return unavailable("underlying symbol is unavailable")
+        # T-3520: the collector rests for the night (shared.collector_state): no request, no failure, a plain reason
+        if collector_resting(now, self.cfg, reader="trades.personal_sync"):
+            return unavailable("collector resting")
         try:
             _local(self.cfg.signal_engine_base)
             signal_symbol = _signal_engine_symbol(symbol)

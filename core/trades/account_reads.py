@@ -157,8 +157,13 @@ class OrderUpdateFeed:
     last message, and a message (update or heartbeat) within ``silence_s``. ``clock`` is monotonic seconds."""
 
     def __init__(self, base: str, cfg: AccountReadsConfig, transport: httpx.AsyncBaseTransport | None = None,
-                 clock: Callable[[], float] = time.monotonic, retry_s: float = 2.0):
+                 clock: Callable[[], float] = time.monotonic, retry_s: float = 2.0,
+                 rested: Callable[[], bool] | None = None):
         self.base, self.cfg, self.transport, self.clock, self.retry_s = base.rstrip("/"), cfg, transport, clock, retry_s
+        # T-3520: True while the collector rests for the night (shared.collector_state): no stream is opened, no
+        # failure is logged; the state says "resting" and the schedule reads at today's cadence (healthy() is False)
+        self.rested = rested or (lambda: False)
+        self.resting = False
         self.connected = False
         self.ws_connected = False
         self.last_message: float | None = None
@@ -178,7 +183,8 @@ class OrderUpdateFeed:
         now = self.clock() if now is None else now
         return {"healthy": self.healthy(now), "connected": self.connected, "kite_socket": self.ws_connected,
                 "silent_seconds": None if self.last_message is None else round(now - self.last_message, 1),
-                "updates": self.updates, "fills": self.fills, "error": self.error}
+                "updates": self.updates, "fills": self.fills, "error": self.error,
+                "state": "resting" if self.resting else ("connected" if self.connected else "down")}
 
     def apply(self, payload: dict) -> list[dict]:
         """One message -> the new order updates it carries, each tagged ``fill`` (True when it filled quantity). A
@@ -239,6 +245,13 @@ class OrderUpdateFeed:
     async def run(self, on_updates: Callable[[list[dict]], Awaitable[None]],
                   on_down: Callable[[], None] = lambda: None) -> None:
         while not self._stopping:
+            if self.rested():   # T-3520: the collector rests: nothing asked, nothing logged, re-checked every retry_s
+                if not self.resting:
+                    self.connected, self.ws_connected, self.error, self.resting = False, False, None, True
+                    on_down()
+                await asyncio.sleep(self.retry_s)
+                continue
+            self.resting = False
             try:
                 await self._read(on_updates)
             except asyncio.CancelledError:

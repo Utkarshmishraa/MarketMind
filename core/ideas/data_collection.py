@@ -433,8 +433,12 @@ def collect(now: datetime) -> dict:
     if root is None and os.getenv("MIA_BACKTEST_DATA_DIR"):
         root = Path(os.environ["MIA_BACKTEST_DATA_DIR"])
     from ideas import ops_board
-    engine, engine_error = _engine_health()
+    from shared import collector_state
     schedule = shared.session.load()
+    # T-3520: while the collector rests for the night it is not asked; the ticks block then says it rests
+    engine, engine_error = ((None, "collector resting")
+                            if collector_state.resting(now, reader="ideas.data_collection", schedule=schedule)
+                            else _engine_health())
     rest = ops_board.collector_resting(now, schedule=schedule) if engine is None else None
     return build_view(now, schedule=schedule, live=read_live(root, quote_tape.tape_dir()),
                       record=record, record_error=record_error, engine=engine, engine_error=engine_error,

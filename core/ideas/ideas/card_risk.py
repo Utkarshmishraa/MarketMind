@@ -102,6 +102,10 @@ async def indicators(symbol: str | None, timeout: float = 3.0) -> dict | None:
     from ideas.loopback_url import is_internal_service_url
     if not is_internal_service_url(base):      # exact loopback or approved Compose service origin
         return None
+    from ideas import clock as clk
+    from shared import collector_state
+    if collector_state.resting(clk.now(), reader="ideas.card_risk"):
+        return None   # T-3520: the collector rests for the night: unknown, nothing asked
     from ideas.loopback_url import service_client, within
 
     async def call():   # T-1381: shared TLS context (no CA-bundle load on the loop) + a total deadline
