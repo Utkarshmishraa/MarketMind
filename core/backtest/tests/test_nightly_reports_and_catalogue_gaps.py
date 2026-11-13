@@ -131,7 +131,7 @@ def _option_fixture(monkeypatch):
     monkeypatch.setattr(engine, "trial_day_ideas",
                         lambda ctx, u, session, bars, sessions_bars, sessions, prev, interval, contracts, *rest:
                         seen.append((session, list(contracts))) or [])
-    ctx = SimpleNamespace(cache=Cache(), config={}, families=set(), horizon=1, params={})
+    ctx = SimpleNamespace(history_from=date(2018, 1, 1), cache=Cache(), config={}, families=set(), horizon=1, params={})
     return ctx, requested, seen
 
 
@@ -186,7 +186,7 @@ def test_equity_replay_records_sessions_without_a_point_in_time_universe(monkeyp
                         lambda root, config, as_of: ["TEST"] if as_of.date() >= D2 else [])
     monkeypatch.setattr(engine, "simulate_equity",
                         lambda *a, eligible_sessions, allow_sell: eligible.append(eligible_sessions) or [])
-    ctx = SimpleNamespace(cache=Cache(), config={}, horizon=1, params={}, families=set(),
+    ctx = SimpleNamespace(history_from=date(2018, 1, 1), cache=Cache(), config={}, horizon=1, params={}, families=set(),
                           equity={"source_interval": "15minute", "bar_minutes": 1, "universe": "total_market",
                                   "notional_rupees": 100000, "min_daily_sessions": 60})
     gaps: dict = {}

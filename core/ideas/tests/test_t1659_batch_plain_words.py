@@ -245,7 +245,7 @@ def test_stale_check_names_the_inputs_changed_since_the_stored_run(tmp_path, mon
 def test_every_run_records_the_inputs_of_its_version():
     inputs = gate_store.version_inputs()
     assert set(inputs) == ({f"config/{n}" for n in gate_store.VERSIONED_CONFIG[:4]}
-                           | {"config/risk.yaml (backtest_gate)", "config/backtest.yaml (engine, gate_cache)"}
+                           | {"config/risk.yaml (backtest_gate)", "config/backtest.yaml (engine, gate_cache, history_from)"}
                            | set(gate_store.IMPLEMENTATION_FILES))
 
 

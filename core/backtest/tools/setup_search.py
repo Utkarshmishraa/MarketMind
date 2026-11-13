@@ -42,7 +42,7 @@ import numpy as np
 from backtest import alert_filter as af
 from backtest import ema_cross_cuts as ec
 from backtest.tools import ema_cross_timeframes_study as study
-from backtest.tools.index_study_common import ROOTS
+from backtest.tools.index_study_common import ROOTS, research_history_from
 from shared.contracts.kite_names import INDEX_EXCHANGE, INDEX_SPOT_NAMES
 
 TIMEFRAMES = af.TIMEFRAMES
@@ -56,9 +56,10 @@ MAX_FILTERS = 3
 N_SHUFFLES = 200
 MIN_TRAIN, MIN_TEST, MIN_SPLITS = 100, 30, 3       # trades; each split; splits chosen in
 A_MIN_TRAIN, A_MIN_TEST = 15, 15                   # Layer A, per half of the sessions
-SPLITS = (((2016, 2017, 2018, 2019), (2020,)), ((2016, 2017, 2018, 2019, 2020), (2021,)),
-          ((2016, 2017, 2018, 2019, 2020, 2021), (2022,)), ((2016, 2017, 2018, 2019, 2020, 2021, 2022), (2023, 2024)))
-YEARS = tuple(range(2016, 2025))
+# owner 13 Nov 2026: the years start at backtest.yaml history_from (2018); each split trains on every tested year before its test years
+FIRST_YEAR = date.fromisoformat(research_history_from()).year
+SPLITS = tuple((tuple(range(FIRST_YEAR, test[0])), test) for test in ((2020,), (2021,), (2022,), (2023, 2024)))
+YEARS = tuple(range(FIRST_YEAR, 2025))
 TOP_PER_CELL = 40
 # Friction is one replaceable table: rows are read in order, the first match wins, "*" matches anything. Costs come off at search time from
 # the rows' gross R and ATR, so a rerun with a measured table (--friction, T-3132) rebuilds no feature. On replay bars only who and time of

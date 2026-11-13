@@ -24,7 +24,8 @@ oscillator_rules._intraday) and day candles, the series running across sessions 
 F&O stocks on day candles. A day-only rule (``day_only``) reads day candles in both rows. Lines are ``<timeframe>|<side>``; costs are the
 registry's (one futures round trip). No CONTROL row matches these exits, so each line is graded on its raw after-cost mean ("no control").
 
-Development windows used tonight (index_study_common.development_windows): selection up to 2021-12-31, out-of-sample 2022-01-01 to the end of
+Development windows used tonight (index_study_common.development_windows): selection from backtest.yaml history_from (2018-01-01,
+owner 13 Nov 2026) up to 2021-12-31, out-of-sample 2022-01-01 to the end of
 development; the library's development figure covers both (its halves split at the middle) and the research holdout is never read.
 """
 from __future__ import annotations

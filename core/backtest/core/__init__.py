@@ -7,6 +7,7 @@ evidence for a human; nothing here approves, blocks, sizes or routes a trade, an
 from __future__ import annotations
 
 import os
+from datetime import date
 from hashlib import sha256
 from pathlib import Path
 from typing import Any
@@ -29,6 +30,16 @@ def load_config(path: Path | None = None) -> dict[str, Any]:
     config = parse_yaml(raw, str(source)) or {}
     config["config_version"] = sha256(raw).hexdigest()[:12]
     return config
+
+
+def history_from(config: dict[str, Any] | None = None) -> date:
+    """Owner 13 Nov 2026: the first session any backtest or research run tests (backtest.yaml ``history_from``,
+    settings registry backtest.history_from). Earlier stored bars stay readable as indicator warm-up only. A missing or
+    malformed value raises: no run tests a guessed span."""
+    value = (config if config is not None else load_config()).get("history_from")
+    if value is None:
+        raise ValueError("backtest.yaml history_from is missing")
+    return date.fromisoformat(str(value))
 
 
 def resolve(path: str | Path, base: Path = MIA_ROOT) -> Path:

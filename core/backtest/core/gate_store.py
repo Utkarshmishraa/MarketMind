@@ -7,7 +7,8 @@ routes an idea, and nothing places orders. SQLite rule: WAL + ``busy_timeout = 3
 
 The gate config version is the hash of everything that changes a cell or a verdict: ideas.yaml, strategies.yaml,
 costs.yaml, validation.yaml, the ``backtest_gate`` block of risk.yaml (design section 3.5), plus backtest.yaml's
-``engine`` and ``gate_cache`` blocks (the replay model and the cell statistics themselves), plus the code the backtest
+``engine`` and ``gate_cache`` blocks (the replay model and the cell statistics themselves) and its ``history_from`` (the
+first tested session, owner 13 Nov 2026), plus the code the backtest
 and the certification load and the other config files it reads (``IMPLEMENTATION_FILES``, T-1358).
 """
 from __future__ import annotations
@@ -361,7 +362,8 @@ def gate_config_version(config_dir: Path | None = None, source_root: Path | None
         digest.update(_config_source(name, folder / name))
     risk, backtest = _blocks_source(folder)
     blocks = {"risk.backtest_gate": _verdict_inputs(risk.get("backtest_gate")), "backtest.engine": backtest.get("engine"),
-              "backtest.gate_cache": backtest.get("gate_cache")}
+              "backtest.gate_cache": backtest.get("gate_cache"),
+              "backtest.history_from": backtest.get("history_from")}   # owner 13 Nov 2026: the first tested session
     digest.update(json.dumps(blocks, sort_keys=True, default=str).encode())
     digest.update(b"\nimplementation:" + implementation_version(source_root).encode())
     return digest.hexdigest()[:12]
@@ -379,8 +381,9 @@ def version_inputs(config_dir: Path | None = None, source_root: Path | None = No
     risk, backtest = _blocks_source(folder)
     out["config/risk.yaml (backtest_gate)"] = short(json.dumps(_verdict_inputs(risk.get("backtest_gate")),
                                                                sort_keys=True, default=str).encode())
-    out["config/backtest.yaml (engine, gate_cache)"] = short(json.dumps(
-        {"engine": backtest.get("engine"), "gate_cache": backtest.get("gate_cache")}, sort_keys=True, default=str).encode())
+    out["config/backtest.yaml (engine, gate_cache, history_from)"] = short(json.dumps(
+        {"engine": backtest.get("engine"), "gate_cache": backtest.get("gate_cache"),
+         "history_from": backtest.get("history_from")}, sort_keys=True, default=str).encode())
     for name in IMPLEMENTATION_FILES:
         raw = (root / name).read_bytes()
         out[name] = short(_versioned_source(name, raw))

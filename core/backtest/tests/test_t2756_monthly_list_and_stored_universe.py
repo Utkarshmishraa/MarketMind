@@ -123,7 +123,7 @@ def test_the_committed_list_is_the_config_files_list_with_its_citations():
 
 
 def test_a_list_member_that_left_the_catalogue_is_counted_not_dropped(listed, monkeypatch):
-    ctx = SimpleNamespace(model=_ctx(listed, until="2025-11-04").model)
+    ctx = SimpleNamespace(history_from=date(2018, 1, 1), model=_ctx(listed, until="2025-11-04").model)
     monkeypatch.setattr(engine, "Sessions", lambda: SimpleNamespace(
         between=lambda a, b: [date(2025, 10, 1), date(2025, 11, 3), date(2025, 11, 4)]))
     gaps: dict = {}
@@ -239,7 +239,7 @@ def _equity_ctx(monkeypatch, tmp_path, session_days, universe: dict, *, cm_unive
         return ideas_out.pop() if ideas_out else []
 
     monkeypatch.setattr(engine, "simulate_equity", simulate)
-    ctx = SimpleNamespace(cache=Cache(), config={"engine": {"equity": {"stored_universe": CFG}}}, horizon=1, params={},
+    ctx = SimpleNamespace(history_from=date(2018, 1, 1), cache=Cache(), config={"engine": {"equity": {"stored_universe": CFG}}}, horizon=1, params={},
                           families={"BREAKOUT"}, members_memo={}, costs={}, labelling={},
                           equity={"source_interval": "15minute", "bar_minutes": 1, "universe": "total_market",
                                   "notional_rupees": 100000, "min_daily_sessions": 10})

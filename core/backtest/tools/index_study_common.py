@@ -45,6 +45,15 @@ def research_holdout_from() -> str:
     return date.fromisoformat(str(value)).isoformat()
 
 
+def research_history_from() -> str:
+    """Owner 13 Nov 2026: the first session a research study tests (backtest.yaml ``history_from``, settings registry
+    backtest.history_from; the same date the nightly backtest scores from). Sessions before it are in no set of
+    ``research_split``; a study may still read their bars as indicator warm-up. Missing or malformed raises."""
+    from backtest.core import history_from
+    from config_cache import parse_yaml
+    return history_from(parse_yaml(RESEARCH_CONFIG.read_bytes(), str(RESEARCH_CONFIG)) or {}).isoformat()
+
+
 def research_embargo_from(holdout_from: str | None = None) -> str:
     """The first embargo session: the validation.yaml embargo width (``splits.embargo_sessions``) of trading sessions
     before the holdout start, counted on the market calendar (shared.session), never on the data a copy holds."""
@@ -58,15 +67,18 @@ def research_embargo_from(holdout_from: str | None = None) -> str:
 
 def research_split(sessions) -> dict:
     """T-3317: the one development / embargo / holdout split of every research tool over stored history. Sessions
-    before the embargo are development, the embargo sessions are read by nobody, sessions from the pinned holdout start
-    are holdout; the validation.yaml calibration sessions (already looked at) are in neither set."""
+    from history_from (owner 13 Nov 2026) and before the embargo are development, the embargo sessions are read by
+    nobody, sessions from the pinned holdout start are holdout; the validation.yaml calibration sessions (already looked
+    at) and the sessions before history_from (warm-up bars only) are in no set."""
     from backtest.splits import calibration_sessions
     hold_from = research_holdout_from()
     gap_from = research_embargo_from(hold_from)
+    first = research_history_from()
     seen = set(calibration_sessions())
     ordered = sorted({str(s)[:10] for s in sessions} - seen)
-    return {"rule": RESEARCH_SPLIT_RULE, "holdout_from": hold_from, "embargo_from": gap_from,
-            "development": [s for s in ordered if s < gap_from],
+    return {"rule": RESEARCH_SPLIT_RULE, "history_from": first, "holdout_from": hold_from, "embargo_from": gap_from,
+            "before_history": sum(1 for s in ordered if s < first),
+            "development": [s for s in ordered if first <= s < gap_from],
             "embargo": [s for s in ordered if gap_from <= s < hold_from],
             "holdout": [s for s in ordered if s >= hold_from]}
 
@@ -77,7 +89,7 @@ def development_windows(sessions: list[str]) -> dict:
     split = research_split(sessions)
     dev = split["development"]
     return {"development": set(dev), "range": [dev[0], dev[-1]] if dev else None,
-            "holdout_from": split["holdout_from"], "embargo": len(split["embargo"]),
+            "history_from": split["history_from"], "holdout_from": split["holdout_from"], "embargo": len(split["embargo"]),
             "selection": {s for s in dev if s <= SELECTION_END}, "oos": {s for s in dev if s >= OOS_FROM}}
 
 

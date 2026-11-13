@@ -14,7 +14,7 @@ same day (a touch whose bar reached the wider line is left out).
 Models: ``logit`` (ridge logistic regression), ``stump`` and ``tree3`` (gradient boosting, depth 1 and depth 3), each on the same facts.
 Controls: ``base`` (the training share, a constant), ``clock`` (time left only), ``geometry`` (time left and distance to the failure
 level only: what a random walk alone would make of it), random times on the same days, and the shuffled-day luck tests. Walk-forward by
-calendar year: fit up to Y-2, calibrate on Y-1, test on Y, for 2019 to 2024, with five calendar days between them so that two-session
+calendar year: fit up to Y-2, calibrate on Y-1, test on Y, from two years after backtest.yaml history_from (2020) to 2024, with five calendar days between them so that two-session
 outcomes cannot overlap. No setting was searched: the settings below are the only ones run.
 
 WHAT "CLEARLY BEATS" MEANS, fixed in this file before any fit ran (``clearly_beats``). On ``held_day`` or ``held_second``, one model, one lane:
@@ -64,6 +64,7 @@ from typing import Any, NamedTuple
 import numpy as np
 
 from backtest.tools import study_resources
+from backtest.tools.index_study_common import research_history_from
 
 import shared.session
 from shared.contracts import ema_pullback as rule
@@ -73,8 +74,11 @@ from shared.contracts.kite_names import index_root, index_spot_name, is_index
 from shared.contracts.session_date import IST
 
 TICKET = "T-3207"
-FIRST_YEAR = 2016
-TEST_YEARS = (2019, 2020, 2021, 2022, 2023, 2024)
+# owner 13 Nov 2026: rows are tested only from backtest.yaml history_from (2018-01-01); the year before is read as
+# indicator warm-up only. Fit up to Y-2 and calibrate on Y-1 inside the tested span, so the first test year is the third.
+HISTORY_FROM = date.fromisoformat(research_history_from())
+FIRST_YEAR = HISTORY_FROM.year - 1
+TEST_YEARS = tuple(range(HISTORY_FROM.year + 2, 2025))
 EMBARGO_DAYS = 5
 OPEN_MIN, CLOSE_MIN = 555, 930     # the regular session's 5-minute grid in these bars; short sessions are left out below
 FIRST_TOUCH_MIN, LAST_TOUCH_MIN = 585, 900
@@ -619,6 +623,7 @@ def fit_any(name: str, X: np.ndarray, y: np.ndarray) -> dict[str, Any]:
 def fold_masks(meta: np.ndarray, year: int, usable: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Fit up to Y-2, calibrate on Y-1, test on Y; the embargo keeps a multi-session outcome from crossing either boundary."""
     ords = meta[:, M["ord"]]
+    usable = usable & (ords >= HISTORY_FROM.toordinal())   # owner 13 Nov 2026: earlier rows were warm-up only
     cal_start = date(year - 1, 1, 1).toordinal()
     test_start = date(year, 1, 1).toordinal()
     fit = usable & (ords < cal_start - EMBARGO_DAYS)
@@ -1183,7 +1188,7 @@ def run_report(work: Path, out: Path, record: bool, log: StepLog, draws: int = S
 
 def text_of(report: dict[str, Any], work: Path) -> str:
     lines = ["PULLBACK MODEL BENCH: raw tables. T-3207, research only. All option figures are MODELLED (module docstring), live figures say REAL or MODELLED.", ""]
-    lines.append("Each row: test sessions 2019 to 28 Apr 2024, fit up to Y-2, calibrated on Y-1. AUC 0.5 = a coin. LL gain = log-loss below the base rate per row (higher is better), 90 % interval by date.")
+    lines.append(f"Each row: test sessions {TEST_YEARS[0]} to 28 Apr 2024 (rows from {HISTORY_FROM.isoformat()}), fit up to Y-2, calibrated on Y-1. AUC 0.5 = a coin. LL gain = log-loss below the base rate per row (higher is better), 90 % interval by date.")
     for key, s in report["summaries"].items():
         lines.append(f"{key}: n {s['n']} dates {s['dates']} hit {_fmt(s['base'])} % (base rate said {_fmt(s['base_predicted'])}) AUC {s['auc']:.3f} LL gain {s['ll_gain']:+.4f} [{s['ll_gain_low']:+.4f},{s['ll_gain_high']:+.4f}] "
                      f"vs geometry {_fmt(s['ll_gain_vs_geometry'], 4)} [{_fmt(s['ll_gain_vs_geometry_low'], 4)},{_fmt(s['ll_gain_vs_geometry_high'], 4)}] calibration gap {_fmt(s['calibration_gap'], 2)} pts")
@@ -1244,7 +1249,7 @@ def export_model(work: Path, out: Path) -> dict[str, Any]:
     checks_x = np.asarray(X[np.linspace(0, len(X) - 1, 6).astype(int)], dtype=np.float64)
     checks_x[0, F["vol_log_ratio"]] = np.nan   # one check row with a missing value
     body: dict[str, Any] = {"version": f"{TICKET}-{EXPORT_LANE}-{EXPORT_MODEL}", "lane": EXPORT_LANE, "features": list(FEATURES), "targets": {},
-                            "label": "MODEL", "basis": "numeric model, walk-forward on stock touches of the 20 EMA, development sessions 2019 to 28 Apr 2024",
+                            "label": "MODEL", "basis": f"numeric model, walk-forward on stock touches of the 20 EMA, development sessions {TEST_YEARS[0]} to 28 Apr 2024",
                             "checks": {"values": [[None if not np.isfinite(v) else float(v) for v in row] for row in checks_x], "probabilities": {}}}
     for target in EXPORT_TARGETS:
         key = f"{EXPORT_LANE}|{target}|{EXPORT_MODEL}"

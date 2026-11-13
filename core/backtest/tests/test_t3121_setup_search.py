@@ -55,34 +55,37 @@ def test_the_grid_is_counted():
     assert ss.full_product() > 10 ** 7
 
 
+Y0 = ss.YEARS[0]   # owner 13 Nov 2026: the tested years start at backtest.yaml history_from
+
+
 def _folds(values):
     return np.array(values, dtype=float)[:, None]
 
 
 def test_chosen_on_earlier_years_scored_on_later():
-    train, test = ss.split_masks((((2016, 2017), (2018,)), ((2016, 2017, 2018), (2019,))))
-    counts = _folds([50, 60, 40, 40, 0, 0, 0, 0, 0])
-    sums = _folds([5, 5, -4, 8, 0, 0, 0, 0, 0])
+    train, test = ss.split_masks((((Y0, Y0 + 1), (Y0 + 2,)), ((Y0, Y0 + 1, Y0 + 2), (Y0 + 3,))))
+    counts = _folds([50, 60, 40, 40, 0, 0, 0])
+    sums = _folds([5, 5, -4, 8, 0, 0, 0])
     score, n, chosen = ss.walk_forward(sums, counts, train, test, 100, 30, 2)
     assert chosen[0] == 2 and n[0] == 80 and score[0] == pytest.approx((-4 + 8) / 80)   # the later years alone
-    earlier_loses = _folds([-5, -5, 100, 100, 0, 0, 0, 0, 0])
+    earlier_loses = _folds([-5, -5, 100, 100, 0, 0, 0])
     score, n, chosen = ss.walk_forward(earlier_loses, counts, train, test, 100, 30, 1)
     assert chosen[0] == 1 and n[0] == 40 and score[0] == pytest.approx(100 / 40)       # the first split did not choose it
 
 
 def test_below_the_minimum_sample_is_not_scored():
-    train, test = ss.split_masks((((2016, 2017), (2018,)),))
-    counts = _folds([50, 49, 40, 0, 0, 0, 0, 0, 0])
-    assert np.isnan(ss.walk_forward(_folds([5, 5, 5, 0, 0, 0, 0, 0, 0]), counts, train, test, 100, 30, 1)[0][0])
-    counts = _folds([60, 40, 29, 0, 0, 0, 0, 0, 0])
-    assert np.isnan(ss.walk_forward(_folds([5, 5, 5, 0, 0, 0, 0, 0, 0]), counts, train, test, 100, 30, 1)[0][0])
+    train, test = ss.split_masks((((Y0, Y0 + 1), (Y0 + 2,)),))
+    counts = _folds([50, 49, 40, 0, 0, 0, 0])
+    assert np.isnan(ss.walk_forward(_folds([5, 5, 5, 0, 0, 0, 0]), counts, train, test, 100, 30, 1)[0][0])
+    counts = _folds([60, 40, 29, 0, 0, 0, 0])
+    assert np.isnan(ss.walk_forward(_folds([5, 5, 5, 0, 0, 0, 0]), counts, train, test, 100, 30, 1)[0][0])
 
 
 def _cell(n=4000, seed=3, edge=0.0):
     rng = np.random.default_rng(seed)
     matrices = [ss.option_matrix(d) for d in ss.DIM_NAMES]
     codes = [rng.integers(0, m.shape[1], n).astype(np.int8) for m in matrices]
-    day = np.sort(rng.integers(ec.to_day(date(2016, 11, 1)), ec.to_day(date(2024, 4, 1)), n))
+    day = np.sort(rng.integers(ec.to_day(date(Y0, 1, 2)), ec.to_day(date(2024, 4, 1)), n))
     y = rng.normal(-0.05, 1, n)
     if edge:
         y = y + edge * (codes[1] & 3 == 3)
@@ -92,10 +95,10 @@ def _cell(n=4000, seed=3, edge=0.0):
 def test_the_luck_test_flags_a_real_filter_and_not_noise():
     train, test = ss.split_masks()
     codes, y, fold, day = _cell()
-    noise = ss.search_cell(codes, y, fold, day, 9, train, test, 50, 15, 3, 30, seed=1, max_filters=1)
+    noise = ss.search_cell(codes, y, fold, day, len(ss.YEARS), train, test, 50, 15, 3, 30, seed=1, max_filters=1)
     assert noise["tried"] > 0 and np.nanquantile(noise["luck"], 0.95) >= noise["best"] - 0.1
     codes, y, fold, day = _cell(edge=1.0)
-    real = ss.search_cell(codes, y, fold, day, 9, train, test, 50, 15, 3, 30, seed=1, max_filters=1)
+    real = ss.search_cell(codes, y, fold, day, len(ss.YEARS), train, test, 50, 15, 3, 30, seed=1, max_filters=1)
     assert real["best"] > np.nanmax(real["luck"])
     assert any("supertrend" in ss.describe(c[1], c[2]) for c in real["found"][:3])
 
@@ -103,11 +106,11 @@ def test_the_luck_test_flags_a_real_filter_and_not_noise():
 def test_the_search_finds_what_the_slow_walk_finds():
     train, test = ss.split_masks()
     codes, y, fold, day = _cell(n=6000, seed=9, edge=0.4)
-    got = ss.search_cell(codes, y, fold, day, 9, train, test, 50, 15, 3, 0, seed=1, max_filters=2, top=5)
+    got = ss.search_cell(codes, y, fold, day, len(ss.YEARS), train, test, 50, 15, 3, 0, seed=1, max_filters=2, top=5)
     matrices = [ss.option_matrix(d) for d in ss.DIM_NAMES]
     for score, dims, index, oos_n, chosen in got["found"]:
-        sums = ss.table_counts(codes, fold, 9, dims, matrices, y)
-        counts = ss.table_counts(codes, fold, 9, dims, matrices)
+        sums = ss.table_counts(codes, fold, len(ss.YEARS), dims, matrices, y)
+        counts = ss.table_counts(codes, fold, len(ss.YEARS), dims, matrices)
         s, n, c = ss.walk_forward(sums, counts, train, test, 50, 15, 3)
         assert s[index] == pytest.approx(score) and n[index] == oos_n and c[index] == chosen
     assert got["found"] and got["best"] == pytest.approx(got["found"][0][0])
