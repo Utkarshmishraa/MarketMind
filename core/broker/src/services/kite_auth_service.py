@@ -20,6 +20,11 @@ from shared.data_dirs import BROKER_ENV_FILE
 
 import httpx
 
+try:  # T-3488: the shared per-key Kite budget (core/kite_limiter.py), as every other Kite REST call takes
+    import kite_limiter as _kite_limiter
+except ImportError:  # pragma: no cover - a standalone checkout without the shared limiter
+    _kite_limiter = None
+
 _KITE_LOGIN_URL = "https://kite.zerodha.com/connect/login"
 _KITE_TOKEN_URL = "https://api.kite.trade/session/token"
 _KITE_PROFILE_URL = "https://api.kite.trade/user/profile"
@@ -48,6 +53,14 @@ _VERIFY_STATE: dict = {"unreachable": False}
 # primary account keeps the two dicts above, so a one-account machine is unchanged.
 _ACCOUNT_CACHES: dict[str, dict] = {}
 _ACCOUNT_VERIFY: dict[str, dict] = {}
+
+
+def _kite_slot(url: str, account: str | None = None) -> None:
+    """T-3488: wait for this call's slot in the account's shared Kite budget (the profile check and the token exchange
+    spent Kite's per-key limit with no budget at all). The primary account spends the budget it always had."""
+    if _kite_limiter is not None:
+        _kite_limiter.acquire_sync(_kite_limiter.family_for_path(url),
+                                   account=None if _is_primary(account) else account)
 
 
 class UnknownAccount(ValueError):
@@ -233,6 +246,7 @@ def _check_live(api_key: str, access_token: str, fingerprint: str, account: str 
         state["unreachable"] = True
         return False
     try:
+        _kite_slot(_KITE_PROFILE_URL, account)
         resp = httpx.get(
             _KITE_PROFILE_URL,
             headers={
@@ -323,6 +337,7 @@ def exchange_request_token(api_key: str, api_secret: str, request_token: str, ac
     ).hexdigest()
 
     try:
+        _kite_slot(_KITE_TOKEN_URL, account)
         resp = httpx.post(
             _KITE_TOKEN_URL,
             data={"api_key": api_key, "request_token": request_token, "checksum": checksum},
