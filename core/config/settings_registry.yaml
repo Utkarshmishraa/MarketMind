@@ -10477,6 +10477,8 @@ code_constants:
      reason: "owner 12 Nov 2026: the allowed range of each optional quality filter (a config check that fails closed); the values themselves are config/ideas.yaml option_lane.quality, registry row rules.option_lane_quality"}
   - {file: core/ideas/ideas/option_lane/check.py, class: PROTOCOL, names: ["OPEN_CAP_RANGE"],
      reason: "owner 12 Nov 2026: the allowed range of option_lane.max_open_alerts (a config check that fails closed); the value itself is config/ideas.yaml, registry row rules.option_lane_max_open_alerts"}
+  - {file: core/ideas/ideas/option_lane/check.py, class: PROTOCOL, names: ["ORDER_LOTS_RANGE"],
+     reason: "T-3514: the allowed range of option_lane.order_lots (a config check that fails closed); the value itself is config/ideas.yaml, registry row rules.option_lane"}
   - {file: core/ideas/ideas/option_lane/check.py, class: PROTOCOL, names: ["_NUMBERS"],
      reason: "T-3266: the allowed range of each option_lane setting (a config check that fails closed); the values themselves are config/ideas.yaml option_lane, registry row rules.option_lane"}
   - {file: core/ideas/ideas/option_lane/scenarios/registry.py, class: PROTOCOL, names: ["SPECS", "R2_WINDOWS"],
