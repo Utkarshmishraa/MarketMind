@@ -179,6 +179,17 @@ def idea_row(item: dict, lane: str, as_of: Any = None, priority: dict | None = N
     return row
 
 
+def lane_row(entry: dict) -> dict:
+    """T-3472 (owner 13 Nov 2026: "index and stock options shows 0 since long time"): an options lane setup of today with
+    no queue row (alerted and ended, missed, not alerted) as an info row under its option button, with the lane's words."""
+    symbol = str(entry.get("symbol") or "")
+    group = _LANE_GROUP.get(desk_action.asset_lane({"category": "OPTION_IDEA", "symbol": symbol}), "stock_option")
+    name = entry.get("tradingsymbol") or " ".join(x for x in (symbol, str(entry.get("side") or "")) if x)
+    return {"key": f"lane:{entry.get('trigger_id')}", "band": INFO, "group": group, "label": plain(f"Buy {name}"),
+            "status": plain(entry.get("status")) or "Not alerted", "numbers": [], "why": plain(entry.get("words"), WHY_MAX) or None,
+            "at": entry.get("at"), "idea_id": entry.get("idea_id"), "kind": "setup"}   # its idea's alert row is not repeated
+
+
 def waiting_row(link: dict, choices: list[dict] | None = None) -> dict:
     """An approved idea waiting for your entry (the monitor's ``waiting``). Owner 11 Nov 2026 (restored): its link id
     and your open positions not linked yet (``choices``), for the case's "I took this" / Skip (bookkeeping only)."""
@@ -368,6 +379,8 @@ def _ideas(result: dict, priority: dict | None = None) -> list[dict]:
     # T-3287 (owner 9 Nov 2026): the Desk shows the ideas still to take; an idea you hold ("held") is on Trades
     rows = [idea_row(i, lane, result.get("as_of"), priority) for lane in desk_action.LANES if lane != "held" for i in queue.get(lane) or []
             if isinstance(i, dict)]
+    why = queue.get("why_none") if isinstance(queue.get("why_none"), dict) else {}
+    rows += [lane_row(e) for e in why.get("lane_rows") or [] if isinstance(e, dict)]   # T-3472
     choices = link_choices(result.get("active"))
     rows += [waiting_row(w, choices) for w in result.get("waiting") or [] if isinstance(w, dict)]
     return rows
