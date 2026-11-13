@@ -467,10 +467,32 @@ def _line(values: list[float], days: list[str]) -> dict:
     from backtest.tools.flag_pole_study import line
     out = line(values, days)
     if out.get("n"):
+        per = _per_day(values, days)
         out["se"] = clustered_se(values, days)
         out["day_mean"] = day_mean(values, days)
-        out.update(moments(list(_per_day(values, days).values())))
+        out.update(moments(list(per.values())))
+        out.update(_daily_t([per[d] for d in sorted(per)], values))
     return out
+
+
+def _counts_t(counts: dict) -> float | None:
+    """The per-trade t (diagnostic) from a block's value counts (net rounded to MEDIAN_DECIMALS); None without counts."""
+    n = sum(counts.values())
+    if n < 2:
+        return None
+    mu = sum(float(v) * c for v, c in counts.items()) / n
+    var = sum(c * (float(v) - mu) ** 2 for v, c in counts.items()) / (n - 1)
+    return round(mu / math.sqrt(var / n), 4) if var > 0 else None
+
+
+def _daily_t(series: list[float], values: list[float] | None) -> dict:
+    """T-3445: ``t`` (the one graded) on the DAILY net series (per-day means in day order) with a Newey-West HAC standard error
+    (``grading``'s companion ``research.inference.newey_west``; lag 0 is the old day-clustered t, kept as ``t_cluster``); ``se`` is that HAC
+    standard error, ``lags`` its lag, and ``t_trade`` the per-trade t (every trade independent), a diagnostic only."""
+    from backtest.research.inference import newey_west, per_trade_t
+    nw, cl = newey_west(series), newey_west(series, lags=0)
+    return {"t": None if nw["t"] is None else round(nw["t"], 2), "se": None if nw["se"] is None else round(nw["se"], 6), "lags": nw["lags"],
+            "t_cluster": None if cl["t"] is None else round(cl["t"], 2), "t_trade": None if values is None else per_trade_t(values)}
 
 
 def _per_day(values: list[float], days: list[str]) -> dict:
@@ -623,6 +645,9 @@ def _agg_line(days: dict, counts: dict | None) -> dict:
     out = {"n": int(n), "days": k, "mean": round(total / n, 3), "median": None if median is None else round(median, 3),
            "win_pct": round(wins / n * 100, 1), "t": t, "se": None if sd is None else round(sd / math.sqrt(k), 6),
            "day_mean": round(sum(means) / k, 6), **moments(means)}
+    if n >= 2:
+        out.update(_daily_t([days[d][1] / days[d][0] for d in sorted(days) if days[d][0]], None))
+        out["t_trade"] = _counts_t(counts or {})
     if all(len(v) >= 6 for v in days.values()):   # T-3433 C5 (a fold written before it has no cost sums)
         out.update({"gross_mean": round(sum(v[3] for v in days.values()) / n, 4), "cost_mean": round(sum(v[4] for v in days.values()) / n, 4),
                     "traded_cost_mean": round(sum(v[5] for v in days.values()) / n, 4)})
@@ -1076,7 +1101,11 @@ def tiers(results: list[dict], library_tries: int, controls: dict[str, dict] | N
             got["forward"] = (fwd or {}).get("all")
             e = (edge or {}).get("all") or {}
             a = readings[PRIMARY].get("all") or {}
-            got.update({"graded_on": "raw net", "control": control_name, "basis": basis,
+            matched = ((r.get("matched_control") or {}).get(line))   # T-3444: the MAIN baseline (research run), a label like the rest
+            got.update({"graded_on": "raw net", "control": control_name, "basis": basis, "matched_control": matched,
+                        "baseline": "matched random-entry control" if matched else ("every-Nth-candle control (diagnostic)" if control_name else None),
+                        "t_basis": "daily net series, Newey-West HAC (T-3445)", "t_trade": a.get("t_trade"), "t_cluster": a.get("t_cluster"),
+                        "trades": a.get("n"), "sessions": a.get("days"),
                         "control_mean_net_pct": e.get("control_mean"), "edge_over_control_pct": e.get("mean"), "edge_t": e.get("t"),
                         "family_q": hb.get("family_q"), "family_selected": hb.get("selected"), "bh_families": hb.get("families"),
                         **proof, "gross_mean_pct": a.get("gross_mean"), "cost_mean_pct": a.get("cost_mean"),
