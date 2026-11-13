@@ -976,6 +976,10 @@ class FoMonthlyList:
         rows = sorted((payload.get("lists") or {}).items())
         self.days = [date.fromisoformat(day) for day, _ in rows]
         self.lists = [frozenset(renamed.get(s, s) for s in symbols) for _, symbols in rows]
+        # T-3448: the point-in-time membership history built from the same files (backtest.core.fo_history); None when
+        # the file has none, and research then has no point-in-time stock list (it fails closed)
+        from backtest.core.fo_history import History
+        self.history = History(payload["history"]) if payload.get("history") else None
 
     def in_force(self, session: date) -> frozenset | None:
         """The latest list dated at or before ``session`` (never a later one); None before the first."""
