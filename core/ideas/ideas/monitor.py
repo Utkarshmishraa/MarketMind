@@ -29,6 +29,7 @@ from ideas.ideas.series import IST
 from ideas.inbox import ALERT_ONLY, HELD_BACKTEST, LAPSED, lifecycle_note
 from ideas import clock as clk
 from ideas.read_flights import ReadFlights
+from ideas.ideas.display_errors import mark_display_error
 
 _log = logging.getLogger(__name__)   # routed to the central Operations collector by shared.observability
 PENDING = "PENDING_APPROVAL"
@@ -2034,8 +2035,8 @@ def held_card_rr(rows: list[dict], risk: dict | None = None) -> None:
             subject = risk_gate.subject_from_item(item, None)
             item.update(reward_risk.card_fields(subject.get("entry"), subject.get("stop"), subject.get("targets"),
                                                 basis))
-        except Exception:  # noqa: BLE001 - a malformed payload has no figure (the answer stays Unknown)
-            continue
+        except Exception as exc:  # noqa: BLE001 - a malformed payload has no figure (the answer stays Unknown)
+            mark_display_error(item, "reward_risk", exc, "held_card_rr_failed")   # T-3502: logged and marked
 
 
 HELD_QUOTE_BUDGET_S = 0.8  # the held cards' display-quote read never holds a Desk build longer (the no-wait read is ms)

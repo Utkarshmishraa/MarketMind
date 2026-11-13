@@ -18,6 +18,7 @@ from ideas.ideas.router import (card_annotation, config_personal, idea_lists, id
                                        scorecard_view)
 from ideas.ideas.service import IdeasService
 from ideas.ideas.store import IdeaStore
+from shared.observability.suppressed import log_suppressed
 
 
 def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
@@ -118,8 +119,8 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
     try:   # T-331: closed 5m bars for the early-exit warning come from the idea passes' own cache, never a fetch
         from ideas.ideas import early_exit
         early_exit.set_bars_source(early_exit.cache_bars_source(service.cache, _underlying_token))
-    except Exception:  # noqa: BLE001 - without it the bar-based causes report "no bar source wired"
-        pass
+    except Exception as exc:  # noqa: BLE001 - without it the bar-based causes report "no bar source wired"
+        log_suppressed("early_exit_bar_source_unwired", exc)   # T-3502: logged, never silent
 
     def show_lapses(store: IdeaStore, items: list[dict], cfg: dict | None = None) -> set[str]:
         """T-442: a GET never writes. The lapse sweep runs in the background (api.lapse_sweeper, sweep_seconds); a live
