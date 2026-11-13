@@ -119,16 +119,24 @@ def rag_step() -> dict:
 
 def tick() -> int:
     """One turn of the news clock: a batch, then its RAG step. Returns the seconds to wait before the next turn (the
-    same at any hour: interval_seconds). A failure is logged and the clock goes on (T-3220: it was swallowed)."""
+    same at any hour: interval_seconds). A failure is logged and the clock goes on (T-3220: it was swallowed).
+    T-3476 (owner 13 Nov: ai printed nothing to docker logs in 12 h): every turn ends with ONE state line (INFO,
+    ``news_state``), so `docker logs` and the Logs page show the service at work, not only its warnings."""
+    run: dict = {"status": "FAILED"}
+    rag: dict = {"status": "FAILED"}
     try:
-        run_once()
+        run = run_once() or run
     except Exception:  # noqa: BLE001 - the clock keeps running; the failed run is also a missing OK row
         log.warning("news_run_failed", exc_info=True)
     try:
-        rag_step()
+        rag = rag_step() or rag
     except Exception:  # noqa: BLE001 - a story briefing is extra; it never stops the news clock
         log.warning("news_rag_step_failed", exc_info=True)
-    return interval_seconds()
+    wait = interval_seconds()
+    log.info("news_state run=%s new=%s stored=%s sources=%s/%s briefing=%s next_in_s=%s", run.get("status"),
+             run.get("new", 0), run.get("stored", 0), run.get("source_ok", 0), run.get("source_total", 0),
+             rag.get("status"), wait)
+    return wait
 
 
 def _loop() -> None:

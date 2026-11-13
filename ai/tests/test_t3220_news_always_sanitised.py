@@ -66,6 +66,28 @@ def test_a_failed_run_is_logged_and_the_clock_goes_on(monkeypatch, caplog):
     assert any(r.getMessage() == "news_run_failed" for r in caplog.records)   # old: swallowed with `pass`
 
 
+def test_every_turn_prints_one_state_line_at_info(monkeypatch, caplog):
+    """T-3476 (owner 13 Nov: ai printed nothing to docker logs in 12 h; only warnings were logged): each news turn
+    ends with one INFO state line, also when the run failed."""
+    monkeypatch.setattr(job, "run_once", lambda: {"status": "OK", "new": 3, "stored": 40, "source_ok": 22,
+                                                  "source_total": 24})
+    monkeypatch.setattr(job, "rag_step", lambda: {"status": "OK"})
+    with caplog.at_level(logging.INFO, logger=job.__name__):
+        job.tick()
+    lines = [r.getMessage() for r in caplog.records if r.levelno == logging.INFO]
+    assert lines == [f"news_state run=OK new=3 stored=40 sources=22/24 briefing=OK next_in_s={job.interval_seconds()}"]
+
+    def boom():
+        raise RuntimeError("feeds unreachable")
+
+    caplog.clear()
+    monkeypatch.setattr(job, "run_once", boom)
+    with caplog.at_level(logging.INFO, logger=job.__name__):
+        job.tick()
+    assert [r.getMessage().split(" new=")[0] for r in caplog.records if r.levelno == logging.INFO] == [
+        "news_state run=FAILED"]
+
+
 # ---- the one sanitiser ----
 
 def test_script_markup_tracking_and_invisible_characters_come_out_clean():
