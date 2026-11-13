@@ -5,6 +5,7 @@ Moved out of personal_trades.py unchanged (owner 9 Nov 2026, Trades rebuild: no 
 modifies or cancels an order."""
 from __future__ import annotations
 
+import asyncio
 import httpx
 import json
 import shared.session
@@ -369,8 +370,7 @@ class LegsMixin:
                 carry.update(realised_before=value, realised_before_basis="STORED_SESSION_FILLS_FIFO_V1",
                              realised_before_repair={"at": _iso(now), "status": "REPAIRED", "ticket": "T-2168"})
             pos["carry_in"] = carry
-            with self.repo.connect() as conn:
-                self._save(conn, pos, now)
+            await asyncio.to_thread(self._save_one, pos, now)   # T-3485: off the event loop
 
     async def _realised_from_store(self, client: httpx.AsyncClient, key: str, pos: dict, carry: dict,
                                    today: str) -> dict | None:
@@ -592,15 +592,16 @@ class LegsMixin:
         # T-2389: a row is a trade by its trade quantity (a delivery's holdings part is not: delivery.trade_quantity)
         current = {position_key(r): r for r in body["open"] if delivery.trade_quantity(r)}
         net = {position_key(r): r for r in body["net"]}
-        with self.repo.connect() as conn:
-            stored = self._open_rows(conn)
+        # T-3485: every SQLite read / write and JSON hydration of the pass runs on a worker thread, in the same order,
+        # inside the sync's lock, so the event loop keeps serving ticks and reads while the database is slow
+        stored = await asyncio.to_thread(self._stored_open)
         parked = self._parked(stored, body)   # T-3313: legs this read cannot speak for are left exactly as they are
         stored = {k: v for k, v in stored.items() if k not in parked}
         current = {k: v for k, v in current.items() if k not in parked}
         today = self._read_day(fills, net, stored, now)   # T-2158: the broker day of this read, never the calendar's
         entries = await self._carried_entries(client, net, today) if fills is not None else {}   # T-2809
         legs = self._legs(body, fills, now, today, entries)
-        self._mark_carried_in(stored, net, now, today)
+        await asyncio.to_thread(self._mark_carried_in, stored, net, now, today)
         await self._repair_carry_in(client, stored, now, today)
         for key in [k for k in self._missing if k in current or k not in stored]:
             del self._missing[key]
@@ -623,8 +624,8 @@ class LegsMixin:
                                 and l["side"] == pos.get("side")), None)
                 sale = next((l for l in key_legs if l.get("close_kind") == delivery.SOLD_FROM_HOLDINGS), None)
                 if leg is None and sale is not None and delivery.is_delivery(pos) and pos.get("side") == "SELL":
-                    self._as_holdings_sale(pos, sale, now, "a delivery (CNC) sale was stored as an open short "
-                                                          "before T-2389")
+                    await asyncio.to_thread(self._as_holdings_sale, pos, sale, now,
+                                            "a delivery (CNC) sale was stored as an open short before T-2389")
                     closed += 1
                     continue
             elif alive:
@@ -635,7 +636,7 @@ class LegsMixin:
             if leg is None and delivery.is_delivery(pos) and pos.get("side") == "BUY"                     and self._session_day(pos) < today and (key in net or self._missing.get(key, 0) + 1 >= max(
                         1, int(self.cfg.close_confirm_reads))):
                 self._missing.pop(key, None)
-                self._move_to_holdings(pos, net.get(key), now, today)
+                await asyncio.to_thread(self._move_to_holdings, pos, net.get(key), now, today)
                 continue
             if leg is None and row is None and key not in net:
                 # T-408: absent from the read altogether (Kite keeps a position closed today in `net` with quantity
@@ -646,12 +647,11 @@ class LegsMixin:
                     self._missing[key] = seen
                     continue
             self._missing.pop(key, None)
-            self._close(pos, leg, now)
+            await asyncio.to_thread(self._close, pos, leg, now)
             closed += 1
         if legs:
-            self._backfill_closed(legs, net, now, today)
-        with self.repo.connect() as conn:
-            stored = {k: v for k, v in self._open_rows(conn).items() if k not in parked}
+            await asyncio.to_thread(self._backfill_closed, legs, net, now, today)
+        stored = {k: v for k, v in (await asyncio.to_thread(self._stored_open)).items() if k not in parked}
         for key, row in current.items():
             pos = stored.get(key)
             fresh = self._from_row(row)
@@ -661,7 +661,7 @@ class LegsMixin:
             if pos is None:
                 carried = bool(leg["carried"]) if leg else carry_still_open(row)   # T-2810
                 opened_at = (leg["entry_at"] if leg else _iso(now)) if not carried else None
-                pos = {"id": self._new_id(key, today), "position_key": key, "source": SOURCE, "status": "OPEN",
+                pos = {"id": await asyncio.to_thread(self._new_id, key, today), "position_key": key, "source": SOURCE, "status": "OPEN",
                        "first_seen": _iso(now), "session_date": today, "carried": carried, "opened_at": opened_at,
                        "opened_at_basis": "CARRIED_FROM_EARLIER_SESSION" if carried
                        else ("FIRST_FILL" if leg else "FIRST_SEEN_BY_TRACKER"),
@@ -669,11 +669,7 @@ class LegsMixin:
                        "targets_hit": 0, "peak": None, "trail_state": None, "current_stop": None,
                        "anchor_entry": None, **fresh}
                 self._overlay_leg(pos, leg, fresh["ltp"], now, row, today)
-                with self.repo.connect() as conn:
-                    self._save(conn, pos, now)
-                    exits = exits_today_of(row, pos.get("side"))   # T-2794: a blended Kite average is said as one
-                    self._emit(conn, pos, OPENED, "", pos["ltp"], now, opened_text(pos, exits),
-                               {"avg_basis": pos.get("avg_basis"), "exits_today": exits})
+                await asyncio.to_thread(self._save_opened, pos, row, now)
                 opened += 1
             else:
                 # Adding or reducing size changes the average and quantity only (T-253, trade-analysis F5): no
@@ -681,19 +677,26 @@ class LegsMixin:
                 old_qty = abs(pos.get("quantity") or 0)
                 pos.update(fresh)
                 self._overlay_leg(pos, leg, fresh["ltp"], now, row, today)
-                self._position_added(pos, old_qty, now)
+                await asyncio.to_thread(self._position_added, pos, old_qty, now)
             await self._ensure_levels(client, pos, now)
             await self._follow_signal(client, pos, now)   # T-2792: the latest signal plan of the contract
             if pos.get("kind") == "OPTION":
                 pos["underlying_quote"] = await self._underlying(client, pos.get("underlying"), now)
             if price_alerts and self._quote_ok(quote_at, now):
                 await self._check(client, pos, now)
-                self._time_check(pos, now)
+                await asyncio.to_thread(self._time_check, pos, now)
             else:
-                with self.repo.connect() as conn:
-                    self._save(conn, pos, now)
+                await asyncio.to_thread(self._save_one, pos, now)
         return {"open_positions": len(current), "opened": opened, "closed": closed, "book_day": today,
                 "parked_legs": len(parked)}
+
+    def _save_opened(self, pos: dict, row: dict, now: datetime) -> None:
+        """A new leg's record and its OPENED event, one transaction (T-3485: run on a worker thread)."""
+        with self.repo.connect() as conn:
+            self._save(conn, pos, now)
+            exits = exits_today_of(row, pos.get("side"))   # T-2794: a blended Kite average is said as one
+            self._emit(conn, pos, OPENED, "", pos["ltp"], now, opened_text(pos, exits),
+                       {"avg_basis": pos.get("avg_basis"), "exits_today": exits})
 
     @staticmethod
     def _parked(stored: dict[str, dict], body: dict) -> set[str]:
