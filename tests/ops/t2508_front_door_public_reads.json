@@ -78,6 +78,7 @@
   "/api/ideas/desk/day-policy",
   "/api/ideas/events",
   "/api/ideas/events/stats",
+  "/api/ideas/forward-events",
   "/api/ideas/evidence/{decision_id}",
   "/api/ideas/evidence/{decision_id}/image",
   "/api/ideas/health",
