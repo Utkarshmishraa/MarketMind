@@ -921,8 +921,26 @@ def lane_setups(triggers: list | None, seen: list) -> list:
             continue
         group = LANE_STATE_GROUP.get(str(t.get("state"))) or LANE_GROUP.get(str(t.get("failed_check")), "liquidity")
         out.append(({"category": "OPTION_IDEA", "symbol": t.get("symbol"), "event_at": t.get("bar_close_at"),
-                     "event_id": t.get("event_id")}, group))
+                     "event_id": t.get("event_id"), LANE_ROW_KEY: _lane_row(t)}, group))
     return out
+
+
+LANE_ROW_KEY = "lane_row"
+LANE_ROWS_MAX = 40   # newest first: the Desk's info rows of today's options setups that have no queue row
+LANE_STATE_WORD = {"ALERTED": "Ended", "MISSED": "Missed", "REFUSED": "Not alerted", "NO_CONTRACT": "Not alerted",
+                   "NO_LEVELS": "Not alerted"}
+
+
+def _lane_row(t: dict) -> dict:
+    """T-3472 (owner 13 Nov 2026: "index and stock options shows 0 since long time"): the facts the Desk shows for a lane
+    trigger that has no queue row (an alert whose idea ended, a missed or refused one): what, when, and its own words."""
+    state = str(t.get("state") or "")
+    words = str(t.get("words") or "")
+    if state == "ALERTED":
+        words = f"Alerted; the idea has ended. {words}".strip()
+    return {"trigger_id": t.get("trigger_id"), "symbol": t.get("symbol"), "tradingsymbol": t.get("tradingsymbol"),
+            "side": t.get("side"), "status": LANE_STATE_WORD.get(state, "Not alerted"), "words": words,
+            "at": t.get("bar_close_at"), "idea_id": t.get("idea_id")}
 
 
 def _row_day(item: dict):
@@ -953,6 +971,10 @@ def why_none(seen: list, now: datetime, lane: list | None = None) -> dict:
         if rows:
             lanes[lane] = {**_why_none_of(rows), "label": ASSET_LANE_WORDS[lane]}
     out["by_lane"] = lanes
+    # T-3472: today's lane setups with no queue row, for the Desk's info rows under the option buttons
+    rows = [item[LANE_ROW_KEY] for item, _group in todays if isinstance(item.get(LANE_ROW_KEY), dict)]
+    if rows:
+        out["lane_rows"] = sorted(rows, key=lambda r: str(r.get("at") or ""), reverse=True)[:LANE_ROWS_MAX]
     return out
 
 
