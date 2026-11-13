@@ -319,9 +319,11 @@ def test_fetch_is_polite_skips_what_it_has_and_stops_on_a_refusal(tmp_path):
     assert refused["status"] == "STOPPED" and "429" in refused["reason"]
 
 
-def test_fetch_refuses_in_market_hours(tmp_path):
-    def get(url):
-        raise AssertionError("no request in market hours")
+def test_fetch_in_market_hours_is_slower_not_refused(tmp_path):
+    """Owner 13 Nov 2026: downloads may run in market hours, at SESSION_PAUSE_SECONDS between files."""
+    waits = []
     in_session = datetime(2026, 11, 13, 5, 0, tzinfo=timezone.utc)   # 10:30 IST on a trading Friday
-    out = fb.fetch(date(2026, 11, 12), date(2026, 11, 12), tmp_path, get=get, now=in_session)
-    assert out["status"] == "REFUSED"
+    out = fb.fetch(date(2026, 11, 10), date(2026, 11, 11), tmp_path, get=lambda url: (404, b""), sleep=waits.append,
+                   may_be_session=lambda d: True, now=in_session, pause=1.0)
+    assert out["status"] != "REFUSED"
+    assert waits and min(waits) >= fb.SESSION_PAUSE_SECONDS

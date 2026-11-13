@@ -28,8 +28,9 @@ NSE symbol shape and nothing in them is run. Read-only on the inbox. Research on
 ``fetch`` (the lead runs it after market hours; no Kite, NSE public files): one request per session day, at least
 ``--pause`` seconds apart (default ``PAUSE_SECONDS``), a browser User-Agent, files already in the inbox skipped, a 404
 recorded as "no file" (a holiday the calendar did not know), and it stops at the first refusal (HTTP 403 / 429) or after
-``MAX_FAILURES`` errors in a row, so NSE is never hammered. It refuses inside the change freeze (08:15-15:45 IST on
-trading days, ``shared.session.change_freeze``).
+``MAX_FAILURES`` errors in a row, so NSE is never hammered. Inside the change freeze (08:15-15:45 IST on trading days,
+``shared.session.change_freeze``) it waits ``SESSION_PAUSE_SECONDS`` between files (owner 13 Nov 2026 allowed downloads
+in market hours; nothing here touches Kite or the live stack).
 """
 from __future__ import annotations
 
@@ -90,6 +91,7 @@ CREATE TABLE IF NOT EXISTS fo_files (
     trade_date TEXT PRIMARY KEY, file TEXT NOT NULL, sha256 TEXT NOT NULL, source_format TEXT NOT NULL,
     rows INTEGER NOT NULL, skipped INTEGER NOT NULL, dead INTEGER NOT NULL, loaded_at TEXT NOT NULL);
 """
+SESSION_PAUSE_SECONDS = 6.0     # UNCALIBRATED house value: half the request rate while the market is open
 PAUSE_SECONDS = 3.0     # polite gap between two NSE requests
 MAX_FAILURES = 5        # errors in a row before fetch stops
 USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36"
@@ -276,11 +278,11 @@ def fetch(first: date, last: date, inbox: Path, *, get: Callable[[str], tuple[in
           pause: float = PAUSE_SECONDS, sleep: Callable[[float], None] = time.sleep,
           may_be_session: Callable[[date], bool] | None = None, now: datetime | None = None) -> dict:
     """Download the missing files of [first, last] into ``inbox``, politely (see the module text). Refuses inside the
-    change freeze. Returns counts and the days with no file."""
+    change freeze it runs slower (SESSION_PAUSE_SECONDS). Returns counts and the days with no file."""
     import shared.session
     freeze = shared.session.change_freeze(now or datetime.now(timezone.utc))
-    if freeze["held"]:
-        return {"status": "REFUSED", "reason": f"market hours ({freeze['day']} {freeze['clock']} IST): fetch after the close"}
+    if freeze["held"]:                 # owner 13 Nov 2026: downloads allowed in market hours, just slower (no Kite involved)
+        pause = max(pause, SESSION_PAUSE_SECONDS)
     may_be_session = may_be_session or shared.session.may_be_session
     inbox.mkdir(parents=True, exist_ok=True)
     got, have, missing, failures, asked = 0, 0, [], 0, False
