@@ -458,7 +458,7 @@ def main(argv: list[str] | None = None, env: Env | None = None) -> int:
     role = mm_policy.machine_role(conf=conf, hostname=env.hostname())
     now = env.now()
     if role != "live" and not a.any_machine:
-        print(f"NOT ARMED: this machine ({env.hostname()}) is not listed in deploy/live-machines.txt (role {role}).\n"
+        print(f"NOT ARMED: this machine ({env.hostname()}) is not listed in local-data/live-machines.txt (role {role}).\n"
               "The morning go/no-go only judges the live machine. Use --any-machine to run it anyway.")
         return 2
     today = now.astimezone(ZoneInfo(conf["FREEZE_TZ"])).date()

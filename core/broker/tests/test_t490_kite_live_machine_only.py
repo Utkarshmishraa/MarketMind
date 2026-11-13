@@ -101,3 +101,17 @@ def test_role_order_matches_mm_policy(tmp_path):
     assert mr.machine_role(env={}, mia_conf=conf, live_machines=listed, hostname="live-pc")[0] == "live"
     assert mr.machine_role(env={}, mia_conf=conf, live_machines=listed, hostname="other")[0] is None
     assert mr.machine_role(env={"MARKETMIND_ROLE": "staging"}, mia_conf=conf, live_machines=listed, hostname="")[0] is None
+
+
+def test_t3505_live_machines_list_lives_outside_git_and_missing_stays_unset(tmp_path):
+    # T-3505 (owner 13 Nov: the repository is public): the machine names are kept on the PC in the gitignored
+    # local-data folder, never in deploy/. A machine without the file is "not set", the safe side: no Kite login.
+    root = Path(mr.__file__).resolve().parents[2]
+    assert mr.LIVE_MACHINES == root / "local-data" / "live-machines.txt"
+    role, source = mr.machine_role(env={}, mia_conf=tmp_path / "none", live_machines=tmp_path / "absent.txt",
+                                   hostname="UTKARSH")
+    assert role is None and source == "not set"
+    listed = tmp_path / "live-machines.txt"
+    listed.write_text("LIVE-PC\n", encoding="utf-8")
+    assert mr.machine_role(env={}, mia_conf=tmp_path / "none", live_machines=listed, hostname="live-pc") == (
+        "live", "host name in local-data/live-machines.txt")

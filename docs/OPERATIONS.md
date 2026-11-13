@@ -534,7 +534,7 @@ live stack, and why a dev **build** waits for 15:45 on a trading day all the sam
 only morning go/no-go. T-1211: it reads Docker (`docker inspect`, the watchdog's reader) and the services through the
 published web origin only, fails closed, and is scheduled Mon-Fri 08:30 IST by `deploy/docker/Install-MorningCheck.ps1`.
 
-**Machine role.** Live machines are the names in `deploy/live-machines.txt`; override with `MARKETMIND_ROLE=live|dev`.
+**Machine role.** Live machines are the names in `local-data/live-machines.txt` (kept on the machine, outside Git: the repository is public); override with `MARKETMIND_ROLE=live|dev`.
 
 **Self-healing.** `deploy/docker/watchdog.py` restarts a container that stays `unhealthy` for `READY_FAIL_LIMIT` runs,
 at most `RESTART_BUDGET` times an hour (`deploy/ops.conf`). The WSL watchdog and the systemd fault drills are retired

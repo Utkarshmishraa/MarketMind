@@ -31,9 +31,9 @@ from backtest import baseline
 from backtest.outcomes import label_option_trade
 from option_charges import load_costs
 from backtest.paths import reports_dir
+from backtest.reference import SKIPPED as REFERENCE_SKIPPED, load_reference
 
 MIA = Path(__file__).resolve().parents[2]
-LAB = MIA / "backtest"
 CONFIG = MIA / "config"
 STAGED_ENTRY = "ACTIVATED"            # staged ideas enter on activation
 DIRECT_ENTRY = "NEW_IDEA"             # intraday option ideas enter when posted
@@ -327,10 +327,14 @@ def coverage(ref_signals: list[dict], mia: list[dict]) -> dict:
             "timed_pairs": len(deltas), "rows": rows}
 
 
-def build(sessions: list[str], ideas: list[dict], reference: dict, catalogue: list[dict], bars: PremiumBars,
+def build(sessions: list[str], ideas: list[dict], reference: dict | None, catalogue: list[dict], bars: PremiumBars,
           cfg: dict, mode: str, mia_data_sessions: set[str] | None = None) -> dict:
     """``mia_data_sessions``: sessions for which MIA output exists at all (F9-10). Default: sessions with at least
-    one stored idea of any kind. Sessions outside it are reported as "no data", never as MIA scoring zero."""
+    one stored idea of any kind. Sessions outside it are reported as "no data", never as MIA scoring zero.
+    ``reference`` None: the reference file is not on this machine (T-3505); MarketMind is still scored and the report
+    says the comparison was skipped."""
+    reference_skipped = REFERENCE_SKIPPED if reference is None else None
+    reference = reference or {}
     wanted = set(sessions)
     if mia_data_sessions is None:
         mia_data_sessions = {str(i.get("opened_session")) for i in ideas}
@@ -366,7 +370,7 @@ def build(sessions: list[str], ideas: list[dict], reference: dict, catalogue: li
                                           "time_to_t1_minutes", "gross_rupees", "cost_rupees", "net_rupees",
                                           "r_multiple", "bar_source", "reason")}}.items()}
     return {"generated_at": datetime.now(IST).isoformat(), "mode": mode.upper(), "sessions": sessions,
-            "config_versions": cfg["versions"],
+            "config_versions": cfg["versions"], "reference_skipped": reference_skipped,
             "definitions": {
                 "notified": "MarketMind trades whose entry event (ACTIVATED for staged, NEW_IDEA for intraday) was sent inside "
                             "the notification budget; a notified watchlist/idea notice alone counts as coverage only",
@@ -396,6 +400,8 @@ def render(report: dict) -> str:
              "observations, not MarketMind recommendations.", "",
              f"Config: costs `{report['config_versions']['costs']}` (as of {report['config_versions']['costs_as_of']}), "
              f"validation `{report['config_versions']['validation']}`, ideas `{report['config_versions']['ideas']}`.", "",
+             *([f"**Note:** {report['reference_skipped']}. The Reference rows and coverage below are empty for that "
+                "reason, not because the reference had no alerts.", ""] if report.get("reference_skipped") else []),
              "| Session | System | Ideas | Entered | Labelled | Accuracy | Acc. decided | Net ₹ | Expectancy ₹ | Worst trade ₹ "
              "| Max DD ₹ | Noise | Ambiguous |", "|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
     def row(name, s, title):
@@ -488,7 +494,8 @@ def main() -> None:
     parser.add_argument("--data-dir", default=str(BACKTEST_DATA_DIR), help="backtest data (bar caches, catalogue)")
     parser.add_argument("--ideas-db", default=None,
                         help="replay: required (a Test-a-day run's sandbox database); live: orchestrator/data/orchestrator.sqlite3")
-    parser.add_argument("--reference", default=str(LAB / "reference_alerts.json"))
+    parser.add_argument("--reference", default=None,
+                        help="reference alerts JSON (default: $MIA_REFERENCE_ALERTS; none = comparison skipped, T-3505)")
     parser.add_argument("--out", default=str(reports_dir()), help="default: backtest.paths.reports_dir()")
     args = parser.parse_args()
     sessions = sorted(date.fromisoformat(s).isoformat() for s in args.sessions)
@@ -499,7 +506,9 @@ def main() -> None:
     cfg = load_configs()
     catalogue_path = data / "catalogue" / "nfo_options.json"
     catalogue = json.loads(catalogue_path.read_text(encoding="utf-8"))["rows"] if catalogue_path.exists() else []
-    reference = json.loads(Path(args.reference).read_text(encoding="utf-8"))
+    reference = load_reference(args.reference)
+    if reference is None:
+        print(REFERENCE_SKIPPED)
     ideas = load_ideas(db, args.mode, sessions)
     report = build(sessions, ideas, reference, catalogue, PremiumBars(data), cfg, args.mode,
                    mia_data_sessions(db, args.mode, sessions, ideas, data))

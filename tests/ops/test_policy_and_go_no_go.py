@@ -27,8 +27,8 @@ def test_values_come_from_the_config_file(tmp_path):
 
 # ---- role ---------------------------------------------------------------------------------------------
 def test_machine_role(tmp_path):
-    (tmp_path / "deploy").mkdir()
-    (tmp_path / "deploy" / "live-machines.txt").write_text("# c\nLAPTOP-LIVE\n")
+    (tmp_path / "local-data").mkdir()
+    (tmp_path / "local-data" / "live-machines.txt").write_text("# c\nLAPTOP-LIVE\n")
     kw = dict(root=tmp_path, conf=mm_policy.load_conf(root=tmp_path), mia_conf=tmp_path / "none")
     assert REAL_ROLE(hostname="laptop-live", env={}, **kw) == "live"
     assert REAL_ROLE(hostname="other", env={}, **kw) == "dev"

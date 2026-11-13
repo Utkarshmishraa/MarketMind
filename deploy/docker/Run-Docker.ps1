@@ -303,9 +303,10 @@ function Get-MmKiteAccountsOverride {
     return $null
 }
 # T-917 (owner 17 Oct: Settings showed "Machine role not set" on the live PC): a container's hostname is its id, so the
-# client cannot match deploy/live-machines.txt itself, and a deploy without -MachineRole passed an empty role. The role
+# client cannot match local-data/live-machines.txt itself, and a deploy without -MachineRole passed an empty role. The role
 # is resolved HERE, on the host, and handed to Compose: -MachineRole (saved under local-data like the Kite redirect URL,
-# outside Git) > the saved role > this computer's name listed in deploy/live-machines.txt (live) > not set.
+# outside Git) > the saved role > this computer's name listed in local-data/live-machines.txt (live; T-3505: on the
+# machine, outside Git) > not set.
 $roleFile = Join-Path $dataRoot 'machine-role'
 if ($MachineRole) { Set-Content -LiteralPath $roleFile -Value $MachineRole -NoNewline }
 $resolvedRole = $MachineRole
@@ -313,7 +314,7 @@ if (-not $resolvedRole -and (Test-Path -LiteralPath $roleFile)) {
     $savedRole = (Get-Content -LiteralPath $roleFile -Raw).Trim().ToLowerInvariant()
     if ($savedRole -in @('live', 'dev')) { $resolvedRole = $savedRole }
 }
-$liveMachinesFile = Join-Path $repoRoot 'deploy\live-machines.txt'
+$liveMachinesFile = Join-Path $repoRoot 'local-data\live-machines.txt'
 if (-not $resolvedRole -and (Test-Path -LiteralPath $liveMachinesFile)) {
     $listed = @(Get-Content -LiteralPath $liveMachinesFile | ForEach-Object { $_.Trim().ToUpperInvariant() } |
         Where-Object { $_ -and -not $_.StartsWith('#') })

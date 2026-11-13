@@ -93,7 +93,7 @@ def test_t1750_no_comment_names_run_docker_sh_as_a_deploy_runner():
     # T-1750: after T-1527 cut it to the gate's `context` command, these files still named run-docker.sh as a writer of the
     # service token / volumes / news writer / Kite redirect, a freeze-guard caller or a stack runner
     for rel in ("deploy/docker/compose.yaml", "deploy/docker/compose.ai-always.yaml", "deploy/docker/environments.json",
-                "deploy/ops.conf", "deploy/live-machines.txt", "scripts/market_hours_guard.py",
+                "deploy/ops.conf", "scripts/market_hours_guard.py",
                 "core/shared/observability/page_timing.py", "core/shared/observability/service_token.py",
                 "docs/architecture/owners.yaml"):
         assert "run-docker.sh" not in (ROOT / rel).read_text(encoding="utf-8-sig"), rel

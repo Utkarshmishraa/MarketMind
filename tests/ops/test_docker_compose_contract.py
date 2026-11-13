@@ -584,20 +584,17 @@ def test_t814_nightly_snapshot_reuses_the_running_image_and_never_deletes():
 
 def test_t912_machine_role_is_resolved_on_the_host_and_survives_a_redeploy():
     """T-917 (owner 17 Oct: Settings on the live PC showed "Machine role not set"). Inside a container the hostname is
-    the container id and deploy/live-machines.txt is not in the client image, so the client's own fallback can never
+    the container id and local-data/live-machines.txt is not in the client image, so the client's own fallback can never
     match; and a deploy without -MachineRole handed Compose an empty role. Run-Docker.ps1 now resolves the role on the
     host in this order: -MachineRole (saved under local-data, outside Git, like the Kite redirect URL) > the saved
-    role > this computer's name listed in deploy/live-machines.txt > not set."""
+    role > this computer's name listed in local-data/live-machines.txt (T-3505: on the machine, outside Git) > not set."""
     runner = DOCKER_RUNNER.read_text(encoding="utf-8")
     block = runner[runner.index("T-917"):runner.index("$env:MARKETMIND_ROLE = $resolvedRole")]
     assert "$roleFile = Join-Path $dataRoot 'machine-role'" in block
     assert "if ($MachineRole) { Set-Content -LiteralPath $roleFile -Value $MachineRole -NoNewline }" in block
     order = [block.index(s) for s in ("$resolvedRole = $MachineRole", "Get-Content -LiteralPath $roleFile",
-                                      r"deploy\live-machines.txt", "$env:COMPUTERNAME")]
+                                      r"local-data\live-machines.txt", "$env:COMPUTERNAME")]
     assert order == sorted(order)
     assert "$savedRole -in @('live', 'dev')" in block              # a damaged file never yields a third role
     assert runner.index("$dataRoot = (Resolve-Path") < runner.index("$roleFile")
     assert "$env:MARKETMIND_ROLE = $MachineRole" not in runner      # the old per-run value, lost on every redeploy
-    listed = [l.strip() for l in (ROOT / "deploy" / "live-machines.txt").read_text(encoding="utf-8").splitlines()
-              if l.strip() and not l.startswith("#")]
-    assert "UTKARSH" in listed                                     # the live PC (owner 17 Oct 2026)
