@@ -29,7 +29,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Iterable
 
-from ideas.clock import IST
+from ideas.clock import ist_hhmm
 
 CONFIRMING, SETTING_UP, READY = "CONFIRMING", "SETTING_UP", "READY"
 NO_LONGER_TAKEABLE, STILL_VALID = "NO_LONGER_TAKEABLE", "STILL_VALID"
@@ -107,8 +107,7 @@ def _parse(value) -> datetime | None:
 
 
 def hhmm(value) -> str:
-    at = _parse(value)
-    return at.astimezone(IST).strftime("%H:%M") if at is not None else "?"
+    return ist_hhmm(_parse(value)) or "?"
 
 
 def words(state: str, track: dict, at: datetime, reason: str = "") -> str:

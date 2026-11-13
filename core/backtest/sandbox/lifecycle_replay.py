@@ -9,7 +9,8 @@ again, ended, expired), and the ideas that never confirmed (a flip that would ha
 store also holds the live lifecycle (alert_updates, written from 16 Nov 2026 on), the replayed sends are compared with it.
 
 RECONSTRUCTED: a change log has no pass count; each recorded change is one pass and a verdict that still held the
-confirmation time later is observed once more then (lifecycle.replay). Read-only (mode=ro), SIMULATED, no Kite, no order.
+confirmation time later is observed once more then (lifecycle.replay). Reads only (the run's work copy or a snapshot),
+SIMULATED, no Kite, no order.
 """
 from __future__ import annotations
 
@@ -20,12 +21,6 @@ from pathlib import Path
 from ideas.alerts import lifecycle
 
 LABEL = "RECONSTRUCTED from the recorded Desk verdict log (SIMULATED replay of the alert lifecycle)"
-
-
-def _ro(path: Path) -> sqlite3.Connection:
-    conn = sqlite3.connect(f"{Path(path).resolve().as_uri()}?mode=ro", uri=True)
-    conn.row_factory = sqlite3.Row
-    return conn
 
 
 def _has(conn: sqlite3.Connection, table: str) -> bool:
@@ -42,7 +37,8 @@ def block(db: Path, session: date, cfg: dict | None = None) -> dict:
     """The lifecycle block of one recorded day (see the module docstring); a store without the verdict log says so."""
     cfg = cfg or lifecycle.load()
     day = session.isoformat()
-    with _ro(db) as conn:
+    from backtest.sandbox.run_day import _repository   # the shared pool (WAL + busy_timeout), as the lane check
+    with _repository(db).connect() as conn:
         if not _has(conn, "card_verdict_log"):
             return {"state": "UNAVAILABLE", "reason": "the recorded store has no Desk verdict log", "label": LABEL}
         verdicts = [dict(r) for r in conn.execute("SELECT idea_id, at, verdict, failing_check, reason, label FROM"
