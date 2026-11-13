@@ -11,6 +11,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from shared.contracts.engine_bars import closed_days_end
+from shared import stream_minutes
 from shared.contracts.kite_history import last_bar_open
 from src.services import chart_history_service as svc
 from src.services import chart_stream_tail as tail
@@ -245,7 +246,7 @@ def test_not_on_the_stream_is_not_asked_again_for_a_while(tmp_path):
     collector, clock_at = Collector(error="UNKNOWN_TOKEN"), [1000.0]
     stream = reader(collector, clock=lambda: clock_at[0])
     read(tmp_path, MarketData(), stream)
-    clock_at[0] += tail.UNKNOWN_TOKEN_BACKOFF_S - 1
+    clock_at[0] += stream_minutes.UNKNOWN_TOKEN_BACKOFF_S - 1
     read(tmp_path, MarketData(), stream)
     assert len(collector.reads) == 1
     clock_at[0] += 2
@@ -385,5 +386,5 @@ def test_a_scroll_back_read_is_not_the_streams(tmp_path):
 
 
 def test_no_engine_url_means_no_stream_read(monkeypatch):
-    monkeypatch.delenv(tail.ENGINE_URL_ENV, raising=False)
+    monkeypatch.delenv(stream_minutes.ENGINE_URL_ENV, raising=False)
     assert tail.StreamReader().enabled() is False

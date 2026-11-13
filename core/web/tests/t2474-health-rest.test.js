@@ -1,5 +1,6 @@
 import {describe, expect, it} from 'vitest';
-import {aiItem, healthSummary, servicesFigure} from '../components/system/health-summary';
+import {healthSummary, servicesFigure} from '../components/system/health-summary';
+import {aiReadiness} from '../components/ai/ai-readiness';   // T-3409: the AI page's readiness (was Health's AI item)
 import {servedReadiness} from './support/served-readiness.js';
 import {internalTokens} from '../lib/ui-core/plain-words.js';
 import BOARD_LIVE from './fixtures/t1623-board-live-24-oct.json';
@@ -45,9 +46,9 @@ describe('T-2474 Health at night: the rest cycle is information, not down', () =
   });
 });
 
-describe('T-2474 Health AI: never Ready without a reachable model runtime', () => {
+describe('T-2474 AI page (was Health) AI: never Ready without a reachable model runtime', () => {
   it('AI service answers but its runtime is unreachable in the day: watch with the plain line (old: Fine · Ready)', () => {
-    const a = aiItem({board: board({runtime: RUNTIME_DOWN})});
+    const a = aiReadiness({board: board({runtime: RUNTIME_DOWN})});
     expect(a.urgency).toBe('watch');
     expect(a.text).not.toMatch(/Ready/);
     expect(a.text).toMatch(/local model runtime \(Ollama\) is not running/);
@@ -55,24 +56,24 @@ describe('T-2474 Health AI: never Ready without a reachable model runtime', () =
   });
 
   it('the runtime off because of the night rest: "AI model off overnight; it starts with the morning start" (information)', () => {
-    expect(aiItem({board: board({rest: NIGHT, runtime: RUNTIME_DOWN})}))
+    expect(aiReadiness({board: board({rest: NIGHT, runtime: RUNTIME_DOWN})}))
       .toMatchObject({urgency: 'info', text: 'AI model off overnight; it starts with the morning start.'});
     const off = board({rest: NIGHT});
     off.ai = {state: 'UNAVAILABLE', message: 'AI is off (on demand; trading never waits on it)'};
-    expect(aiItem({board: off}).text).toBe('AI model off overnight; it starts with the morning start.');
+    expect(aiReadiness({board: off}).text).toBe('AI model off overnight; it starts with the morning start.');
   });
 
   it('a payload without runtime reachability (older AIAD) or without a text model is never Ready', () => {
     const old = board({runtime: {state: 'READY', loaded: []}});
     delete old.ai.runtime.runtime_reachable;
     delete old.ai.runtime.text_ready;
-    expect(aiItem({board: old}).text).not.toMatch(/^Ready/);
-    const noText = aiItem({board: board({runtime: {...RUNTIME_UP, state: 'BLOCKED', text_ready: false}})});
+    expect(aiReadiness({board: old}).text).not.toMatch(/^Ready/);
+    const noText = aiReadiness({board: board({runtime: {...RUNTIME_UP, state: 'BLOCKED', text_ready: false}})});
     expect(noText).toMatchObject({urgency: 'watch', text: expect.stringMatching(/^No local model can answer questions now/)});
   });
 
   it('a reachable runtime with a text model is Ready', () => {
-    expect(aiItem({board: board()})).toMatchObject({urgency: 'info', text: expect.stringMatching(/^Ready/)});
+    expect(aiReadiness({board: board()})).toMatchObject({urgency: 'info', text: expect.stringMatching(/^Ready/)});
   });
 
   it('the live 30 Oct night screen: nothing to act on, no internal code on screen', () => {
@@ -81,7 +82,8 @@ describe('T-2474 Health AI: never Ready without a reachable model runtime', () =
     const s = healthSummary({board: night});
     const byId = Object.fromEntries(s.items.map(x => [x.id, x]));
     expect(byId.services.urgency).toBe('info');
-    expect(byId.ai.urgency).toBe('info');
+    expect(byId.ai).toBeUndefined();   // T-3409: the AI is its own page
+    expect(aiReadiness({board: night}).urgency).toBe('info');
     for (const x of s.items) expect(internalTokens(`${x.text} ${x.todo || ''}`), x.id).toEqual([]);
   });
 });

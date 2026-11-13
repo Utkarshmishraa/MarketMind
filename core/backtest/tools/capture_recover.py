@@ -12,7 +12,10 @@ written: it may still be flushing them, and a Kite bar must not look like a reco
 A minute the check calls lost is one Kite's archive already holds, so a normal loss costs NO read: it is only confirmed. Reads are
 due only for a name the archive lacks that session, and for stream-only stocks that are absent or sat through an outage: at most
 ``MAX_READS_PER_RUN`` a run, about 13 % of the evening's 750 (UNCALIBRATED), the rest next pass (DEFERRED). Refused in the change
-freeze. No Kite login: exit 77, the loop runs it again after the next login. The outcome is written back into the capture file; what
+freeze. No Kite login: exit 77, the loop runs it again after the next login. T-3407 (live 12 Nov 2026: capture_recover DEFERRED 22 times
+for NIFTYFPI, an F&O root with no NSE stock): a name whose history Kite does not serve, by Kite's own answer to tonight's read (not
+in its NSE instrument list, or its history read answered without the lost minutes), is a named gap (KITE_GAP): recorded in the
+capture file and the job ends done; only a read that did not answer is asked again. The outcome is written back into the capture file; what
 stays unrecovered stays an alert (ideas.alerts.ops_facts). Never restarts anything; reads only from Kite, never an order."""
 from __future__ import annotations
 
@@ -32,6 +35,10 @@ from shared.data_dirs import BACKTEST_DATA_DIR
 
 MAX_READS_PER_RUN = 100
 RECOVERED, PARTLY, WAITING, NOTHING = "RECOVERED", "PARTLY", "WAITING", "NOTHING_LOST"
+KITE_GAP = "KITE_GAP"   # T-3407: all Kite serves is in; the named rest Kite has no history of (final, not retried)
+# Kite's answer to a forced read (fetch_minute_history.main "forced") -> why the name is a final gap
+GAP_WHY = {archive.NOT_IN_KITE: "not in Kite's NSE instrument list (no stock or index of that name), so Kite has no history of it",
+           "READ": "Kite's history read answered without the lost minutes"}
 
 
 def _safe(symbol: str) -> str:
@@ -65,12 +72,22 @@ def stream_due(capture: dict) -> list[str]:
     return list(dict.fromkeys([*(stream.get("absent") or []), *(stream.get("in_outage") or [])]))
 
 
-def _state(missing: list[str], left: list[str], nothing_lost: bool, stopped) -> str:
+def _state(missing: list[str], left: list[str], nothing_lost: bool, stopped, gaps: dict | None = None) -> str:
     if nothing_lost:
         return NOTHING
     if missing:
         return WAITING if stopped else PARTLY
-    return WAITING if left else RECOVERED
+    if left:
+        return WAITING
+    return KITE_GAP if gaps else RECOVERED
+
+
+def kite_gaps(missing: list[str], answer) -> dict[str, str]:
+    """T-3407: {name: why} of the still-missing names Kite answered it has no history for (``answer``: the nightly read's
+    return, its "forced" map). A name with no answer, or a read that failed, is not a gap: it is asked again."""
+    forced = (answer or {}).get("forced") if isinstance(answer, dict) else None
+    forced = forced if isinstance(forced, dict) else {}
+    return {s: GAP_WHY[forced[s]] for s in missing if forced.get(s) in GAP_WHY}
 
 
 def _plain(capture: dict, recovery: dict) -> str:
@@ -80,6 +97,11 @@ def _plain(capture: dict, recovery: dict) -> str:
         return base
     if state == RECOVERED:
         return f"{base} Recovery: Kite's bars for all of it are in the minute archive, which the replay reads."
+    if state == KITE_GAP:
+        gaps = recovery["gaps"]
+        named = "; ".join(f"{s}: {why}" for s, why in sorted(gaps.items()))
+        return (f"{base} Recovery: everything Kite serves is in the minute archive; {len(gaps)} name"
+                f"{'' if len(gaps) == 1 else 's'} cannot be recovered ({named}). Those minutes stay missing in replays.")
     return (f"{base} Recovery: not recovered yet, {len(recovery['not_recovered'])} names"
             f"{' still to read' if recovery['stream_left'] else ''}; tried again after the next pass or login.")
 
@@ -97,15 +119,17 @@ async def recover(data: Path, session: str, *, client_factory=None, clock=None, 
     due = stream_due(capture)
     nothing_lost = capture.get("verdict") in ("COMPLETE", "UNVERIFIED") and not missing and not due
     stopped = archive.freeze_note(clock()) if (missing or due) else None
-    reads, left = 0, list(due)
+    reads, left, gaps = 0, list(due), {}
     ledger_path = data / "minute_history" / LEDGER_FILE
     ledger = load_ledger(ledger_path)
     try:
         if not stopped and missing:   # the nightly read: complete files cost nothing, a missing one is read and merged
             # owner 10 Nov 2026: the lost names are read whatever their archive file says (force), so a name the
             # archive skipped as covered, or one outside today's F&O list, is still read from Kite
-            await (nightly or archive.main)(day, day, 500, client_factory=client_factory, force=frozenset(missing))
+            answer = await (nightly or archive.main)(day, day, 500, client_factory=client_factory, force=frozenset(missing))
             missing, _held = unrecovered(data, capture)
+            gaps = kite_gaps(missing, answer)
+            missing = [s for s in missing if s not in gaps]
         if not stopped and due:
             jobs = [BackfillJob(NON_FNO, symbol, (session,)) for symbol in due]
             factory = client_factory or (lambda: httpx.AsyncClient(timeout=90))
@@ -127,8 +151,8 @@ async def recover(data: Path, session: str, *, client_factory=None, clock=None, 
     finally:
         if due:
             save_ledger(ledger_path, ledger)
-        recovery = {"state": _state(missing, left, nothing_lost, stopped), "reads": reads, "not_recovered": missing,
-                    "stream_left": left, "stopped": stopped, "source": "KITE_HISTORICAL",
+        recovery = {"state": _state(missing, left, nothing_lost, stopped, gaps), "reads": reads, "not_recovered": missing,
+                    "gaps": gaps, "stream_left": left, "stopped": stopped, "source": "KITE_HISTORICAL",
                     "at": clock().isoformat(timespec="seconds")}
         capture["recovery"] = recovery
         capture["plain"] = _plain(capture, recovery)
@@ -146,9 +170,11 @@ def main(argv=None) -> int:  # pragma: no cover - process entry; recover() carri
         out = asyncio.run(recover(Path(BACKTEST_DATA_DIR), args.session))
     except KiteSessionInvalid as exc:
         exit_session_invalid(exc)
-    from jobs.result import report
+    from shared.contracts.batch_result import report
     waiting = bool(out["stopped"] or out["stream_left"] or out["not_recovered"])
-    report(out["reads"], out["reads"], None if waiting else 0, detail=f"{out['state']}: {out['reads']} Kite reads", deferred=waiting)
+    gaps = f"; no Kite history: {', '.join(sorted(out.get('gaps') or {}))}" if out.get("gaps") else ""
+    report(out["reads"], out["reads"], None if waiting else 0, detail=f"{out['state']}: {out['reads']} Kite reads{gaps}",
+           deferred=waiting)
     print(json.dumps({k: v for k, v in out.items() if k != "report"}), flush=True)
     return 0
 

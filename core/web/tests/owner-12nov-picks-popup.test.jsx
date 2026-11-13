@@ -62,12 +62,10 @@ describe('the Dashboard pick cards', () => {
   const block = {desk_visible: true, state: 'UPCOMING', heading: 'For Fri 13 Nov: 2 picks', label: 'RESEARCH', target_session: '2026-11-13',
     picks: [WAITING, {symbol: 'PNB', close: 120, previous_close: 121, plain: {direction: 'PE, bearish'}, live: {state: 'WAITING', at: 'Wed 11 Nov close', triggers: [{level: 118, side: 'PE'}]}}]};
   const view = {desk: {count: 0}, plan: {tomorrow_watchlist: block}, sectorOf, readFailures: {}};
-  it('Ideas on the Desk shows each pick with its sector, price and change', () => {
+  it('Ideas on the Desk shows the waiting ideas only; the list is in its own card (owner 12 Nov 23:55)', () => {
     const html = renderToStaticMarkup(deskCard(view).body);
-    expect(html.match(/data-testid="desk-next-pick"/g)).toHaveLength(2);
-    expect(html).toContain('Financial Services');
-    expect(html).toContain('−₹1.00 (−0.83 %)');
-    expect(html).toContain('href="/dashboard?heatmap=PNB"');
+    expect(html).not.toContain('desk-next-pick');
+    expect(html).toContain('data-testid="desk-waiting"');
   });
   it('the watchlist card rows carry the same fields', () => {
     const [card] = watchlistCards(view);

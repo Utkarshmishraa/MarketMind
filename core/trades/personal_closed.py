@@ -11,7 +11,7 @@ import sqlite3
 from datetime import date
 from shared.contracts.event_kinds import STOP_HIT_KINDS
 from shared.contracts.session_date import IST
-from trades import fills_basis, trade_advice
+from trades import fills_basis, gtt_plan, trade_advice
 from trades.personal_config import close_kind_of, position_key, retired_event_types, SOURCE
 from trades.personal_rules import (
     _num,
@@ -171,6 +171,9 @@ class ClosedMixin:
                    else "NEITHER" if has_stop else "NO_STOP_RECORDED")
         no_stop_reason = None if has_stop else no_stop_reason_of(pos)
         return {"id": pos["id"], "source": SOURCE, "tradingsymbol": pos["tradingsymbol"],
+                # T-3398: whose account (trades.personal_config.account_of_key): the per-account analytics and the
+                # tracked label of the closed list (view_parts.closed_row) read it
+                "position_key": pos.get("position_key"),
                 "name": pos.get("display_name") or pos["tradingsymbol"], "kind": pos.get("kind"),
                 # T-1454: the contract's Kite token, so the after-close archive can fetch the bars of what was traded
                 "instrument_token": pos.get("instrument_token"),
@@ -184,6 +187,7 @@ class ClosedMixin:
                 # T-2928: the idea the leg came from (the owner's link, else its recorded match), kept after close
                 "idea_link": (idea := self._idea_of(pre["links"].get(pos["id"]), pre["matches"].get(pos["id"]))),
                 "exit_slip": slip, "review": self.rule_review(pos, types, slip, idea),
+                "gtt_plan": gtt_plan.leg_view(pos, contract, costs_cfg),   # T-3420: the system's shadow GTT plan vs yours
                 "user_stop_moves": (user_plan.get("moves") or []) if user_plan else [],
                 "hold_minutes": round((closed - opened).total_seconds() / 60, 1) if opened and closed else None,
                 "outcome": outcome, "no_stop_reason": no_stop_reason, "stop": stop, "stop_source": stop_source,

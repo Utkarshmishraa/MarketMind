@@ -39,6 +39,8 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("status", help="last successful session per job")
     sub.add_parser("list", help="configured jobs")
     args = parser.parse_args(argv)
+    from shared.observability.container_stream import mirror_to_container
+    mirror_to_container()   # T-3417: a run started by hand (docker exec) also shows in `docker logs`
     try:
         settings = load_settings()
     except ConfigError as exc:

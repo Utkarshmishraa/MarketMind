@@ -363,9 +363,12 @@ def stored(session_date=None, account=None):
     write. Until this process has captured once it is NOT_CAPTURED_YET ("no data yet", never "no fills"); after a
     failed capture the last stored fills stay, with their captured_at and the failure (last_capture). T-3313:
     ``account`` serves that registered account's own last capture."""
-    _last = _last_of(None if _primary(account) else kite_auth_service.known_account(account))
+    account_id = None if _primary(account) else kite_auth_service.known_account(account)
+    _last = _last_of(account_id)
     account=_last.get('account')
     if not account:
+        if not _primary(account_id):
+            _wake.set()   # T-3391: a further account not captured yet: the capture loop reads it now (no Kite call here)
         return {'status':'NOT_CAPTURED_YET' if _last.get('status') is None else _last['status'],
                 'error_class':_last.get('error_class'),'captured_at':None,'items':[],'pairs':[]}
     today=_now().astimezone(ZoneInfo('Asia/Kolkata')).date().isoformat()
@@ -379,16 +382,18 @@ def stored(session_date=None, account=None):
 SALE_LOOKBACK_DAYS = 10   # calendar days of stored fills searched for a holding's last sale (a load bound)
 
 
-def last_delivery_sales(lookback_days=SALE_LOOKBACK_DAYS):
+def last_delivery_sales(lookback_days=SALE_LOOKBACK_DAYS, account=None):
     """T-2389: per symbol (upper case), the newest session in the stored fills with a delivery (CNC) SELL and the
     quantity that session sold net of its delivery buys (never below 0): {SYMBOL: {"day": date, "quantity": int}}.
-    One read of broker_fills (what the capture stored); never a Kite call."""
+    One read of broker_fills (what the capture stored); never a Kite call. T-3396: ``account`` (the stored hashed user
+    id) reads that account's fills only."""
     from datetime import date, timedelta
     floor = (market_state_service.ist_today(_now()) - timedelta(days=lookback_days)).isoformat()
     conn = connection()
     try:
         rows = conn.execute('SELECT session_date, payload FROM broker_fills WHERE session_date >= ? '
-                            'ORDER BY session_date DESC', (floor,)).fetchall()
+                            + ('AND account = ? ' if account else '') + 'ORDER BY session_date DESC',
+                            (floor, account) if account else (floor,)).fetchall()
     finally:
         conn.close()
     days, net = {}, {}
@@ -466,9 +471,14 @@ def run_once(final_done):
     changed = time.monotonic() < _changed_until   # T-1770: a fill just happened (mark_changed)
     if run or changed:
         result = capture()
-        for account in kite_auth_service.other_accounts():   # T-3313: each further account's own book (no-op with one)
-            if all(kite_auth_service.credentials(account)):
-                capture(account=account)
+    for account in kite_auth_service.other_accounts():   # T-3313: each further account's own book (no-op with one)
+        # T-3391: a further account without a good capture in this process (logged in after the quiet spell's final
+        # run, a broker restart, a new login after a failure) is captured on the next step, not at the next session
+        # open: until then its stored journal had no fills and the Tracker dropped that whole account (no legs, no
+        # trades). capture()'s failure memory keeps a logged-out account from calling Kite until its next login.
+        if (run or changed or _last_of(account).get('status') != 'AVAILABLE')                 and all(kite_auth_service.credentials(account)):
+            capture(account=account)
+    if run or changed:
         if run and wait == 0.0:
             if result.get('status') in ('AVAILABLE', 'NO_CAPTURED_HISTORY'):
                 final_done = market_state_service.settled_since(now)

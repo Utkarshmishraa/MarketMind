@@ -1,8 +1,8 @@
 """T-2688 (owner decision 2 Nov 2026 night, 2 Nov alerts-vs-trades review: "I take ready cards and the stock moves the
 opposite way"): an idea type (family + side + segment kind) is WATCH ONLY until its paper record in the ONE paper ledger
-is positive after costs over at least card_readiness.type_proof_min_ideas (30) priced ideas. Cards keep their details
-and stay paper-traded; nothing says "Ready to take" and the approve route refuses with the same plain reason; a proven
-type is ready again. Not the backtest gate (D-006).
+is positive after costs over at least card_readiness.type_proof_min_ideas (30) priced ideas. D-013 (owner 12 Nov 2026:
+no alert blocked for backtest or proof reasons): the verdict is now a plain line on the card and its alert (idea_lines);
+the card is Ready when its live checks pass, and the verify route no longer refuses on it.
 
 Old code: a card of a type with 412 paper ideas averaging −₹210 after costs was Ready to take and approvable.
 SIMULATED ledger rows and cards, fixed clock; no Kite, no network, no orders."""
@@ -56,7 +56,7 @@ def _verdict(records, cfg, idea=None, card=None, families=SUPPORTED):
     card = card or take_card()
     fact = card_readiness.annotate(card, idea or {"family": "STAGED_BREAKOUT", "side": "BUY", "kind": "OPTION",
                                                   "events": []}, NOW, cfg, None, records, families)
-    return fact, desk_action.verdict({**card, card_readiness.NOW_KEY: fact}, "items", advisory=True)
+    return fact, desk_action.verdict({**card, card_readiness.NOW_KEY: fact}, "items")
 
 
 def test_the_thresholds_are_named_settings(cfg):
@@ -71,11 +71,16 @@ def test_the_record_reads_the_ledgers_own_net_after_costs():
     assert len(out[STAGED]["sessions"]) == 10 and sum(map(len, out[STAGED]["sessions"].values())) == 412
 
 
-def test_an_unproven_type_is_watch_with_the_reason(cfg):
+def _ready_with_line(out: dict, words: str) -> bool:
+    """D-013: the card is Ready and states the proof verdict as one of its lines."""
+    return out["desk_action"] == desk_action.TAKE and any(words in line for line in out.get("idea_lines") or [])
+
+
+def test_an_unproven_type_is_ready_with_the_reason_as_a_line(cfg):
     fact, out = _verdict({STAGED: rec(412, -210.0)}, cfg)
     assert fact["unproven"] == WHY_412
-    assert out["desk_action"] == desk_action.WATCH and out["watch_reason"] == WHY_412
-    assert out["not_actionable"] == "Watch only - type not proven"
+    assert _ready_with_line(out, WHY_412), out
+    assert "not_actionable" not in out
 
 
 def test_a_proven_type_is_ready(cfg):
@@ -86,27 +91,26 @@ def test_a_proven_type_is_ready(cfg):
 
 def test_fewer_than_30_ideas_is_too_few_to_judge(cfg):
     fact, out = _verdict({STAGED: rec(29, 900.0)}, cfg)
-    assert out["desk_action"] == desk_action.WATCH
-    assert out["watch_reason"] == "Type not proven yet: 29 of 30 paper ideas"   # owner 5 Nov wording
+    assert _ready_with_line(out, "Type not proven yet: 29 of 30 paper ideas")   # owner 5 Nov wording
     _, none = _verdict({}, cfg)
-    assert "0 of 30 paper ideas" in none["watch_reason"]
+    assert _ready_with_line(none, "0 of 30 paper ideas")
 
 
 def test_a_break_even_record_is_not_positive(cfg):
     _, out = _verdict({STAGED: rec(50, 0.0)}, cfg)
-    assert out["desk_action"] == desk_action.WATCH and "₹0 avg, but the rupee average after costs is not positive" in out["watch_reason"]
+    assert _ready_with_line(out, "₹0 avg, but the rupee average after costs is not positive")
 
 
 def test_the_type_is_family_side_and_segment(cfg):
     records = {STAGED: rec(40, 100.0)}
     _, other_family = _verdict(records, cfg, {"family": "STAGED_BREAKDOWN", "side": "BUY", "kind": "OPTION"})
     _, other_segment = _verdict(records, cfg, {"family": "STAGED_BREAKOUT", "side": "BUY", "kind": "EQUITY"})
-    assert other_family["desk_action"] == other_segment["desk_action"] == desk_action.WATCH
+    assert _ready_with_line(other_family, "Type not proven yet") and _ready_with_line(other_segment, "Type not proven yet")
 
 
 def test_an_unreadable_record_proves_nothing(cfg):
     _, out = _verdict(None, cfg)
-    assert out["desk_action"] == desk_action.WATCH and "paper record could not be read" in out["watch_reason"]
+    assert _ready_with_line(out, "paper record could not be read")
 
 
 def test_the_desk_line_names_the_proven_types(cfg):
@@ -139,7 +143,7 @@ def test_the_ledger_read_follows_each_build(tmp_path):
     assert built["sessions"] == {f"2026-10-{d:02d}": [50.0] * 3 for d in range(1, 11)}   # T-2766: the ledger's days
 
 
-def test_the_approve_route_refuses_an_unproven_card_with_the_same_reason(app, monkeypatch):   # noqa: F811
+def test_the_verify_route_no_longer_refuses_an_unproven_card(app, monkeypatch):   # noqa: F811
     from ideas.ideas import type_lifecycle
     client, store, _ = app
     # T-2878: the backtest rows the page route kept support the (UNKNOWN, BUY, OPTION) type
@@ -147,11 +151,5 @@ def test_the_approve_route_refuses_an_unproven_card_with_the_same_reason(app, mo
     # the seeded SIMULATED card carries no family: its type is (UNKNOWN, BUY, OPTION), as the ledger keys it
     seed(store, "take")
     _build_ledger(store.database_path, [row(i, -210.0, family=None) for i in range(412)], "2026-10-07T09:00:00+05:30")
-    r = verify(client, "take")
-    assert r.status_code == 409, r.text
-    assert WHY_412 in r.json()["detail"], r.text
-    assert store.inbox.get("take")["status"] == "PENDING_APPROVAL"
-    # proven on the next build: the same card approves
-    _build_ledger(store.database_path, [row(i, 75.0, family=None) for i in range(30)], "2026-10-07T10:00:00+05:30")
-    ok = verify(client, "take")
+    ok = verify(client, "take")   # D-013: old code answered 409 with WHY_412
     assert ok.status_code == 200, ok.text

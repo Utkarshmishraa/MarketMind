@@ -29,7 +29,7 @@ data:
   existing:
     day: ["universe/day/{symbol}.json", "minute_history/day/{file}.json", "history/{file}_day.json"]
     5minute: ["universe/5minute/{symbol}.json", "history/{file}_5minute.json"]
-    minute: ["minute_history/minute/{file}.json", "universe/minute/{symbol}.json", "history/{file}_minute.json"]
+    minute: ["minute_history/minute/{file}.json", "history/{file}_minute.json"]   # T-3166: universe/minute retired
     options_minute: ["universe/options_minute/{name}.json", "history/{name}_minute.json"]
   # T-1741 (docs/designs/backtest-data-freshness.md 2.4): Kite data the evening jobs already wrote, used ONLY for a
   # session after the newest one the caches above hold (the night fetch failed), only with a full bar count, labelled
@@ -80,8 +80,15 @@ fetch:
     sessions_per_year: 248
     bars_per_session: {day: 1}   # T-492: minute / 5minute bars come from config/session_schedule.yaml (CM_CAS minutes of the era)
     bytes_per_bar: {gzip_yearly: 15, json: 60}
-  # Order of work: every symbol's daily bars, then 5-minute, then 1-minute, then live option contracts.
-  order: [day, 5minute, minute, options]
+  # Order of work: every symbol's daily bars, then 5-minute, then 1-minute, then live option contracts, then each F&O
+  # underlying's continuous futures day series (T-3393).
+  order: [day, 5minute, minute, options, futures_continuous]
+  # T-3393 (owner 12 Nov 2026): Kite's continuous futures DAY history (continuous=1 on the live future's token: the
+  # expired contracts' day bars stitched by Kite; https://kite.trade/docs/connect/v3/historical/, retrieved 2026-11-12:
+  # day candles only, roll day and adjustment not documented). Stored apart, backtest/futures_continuous/<NAME>/, labelled
+  # KITE_CONTINUOUS (Cache.continuous_futures); never merged into spot or per-contract bars. Read through market-data's
+  # bulk lane (tracked key first, shared limiter). chunk_days stays at or below history_max_days.day (kite_limits.yaml).
+  futures_continuous: {enabled: true, days: 3800, chunk_days: 1900}
   # NFO underlying name -> NSE index tradingsymbol (indices have no NSE equity row).
   index_symbols: {NIFTY: "NIFTY 50", BANKNIFTY: "NIFTY BANK", FINNIFTY: "NIFTY FIN SERVICE",
                   MIDCPNIFTY: "NIFTY MID SELECT", NIFTYNXT50: "NIFTY NEXT 50"}
@@ -367,7 +374,7 @@ gate_cache:
 # Docker and every test run share, has less than this many MB free on two heartbeats in a row.
 parallel:
   workers: 0
-  max_workers: 2
+  max_workers: 6                        # owner 12 Nov 2026 21:45: jobs 12 GB -> 6 x ~1.5 GB + parent under the 92 % stop
   vm_free_min_mb: 768
   max_tasks_per_worker: 200             # a worker process is replaced after this many symbols (bounds memory growth)
   incremental: true                     # compute only sessions after each symbol's stored resume point; `run --full` ignores it

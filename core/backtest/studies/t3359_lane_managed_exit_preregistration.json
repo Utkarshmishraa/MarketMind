@@ -1,0 +1,44 @@
+{
+  "id": "T-3359 options lane: half out at T1, stop to entry, trail the rest 1 R under its high, time stop at 60 minutes, against the lane's exit (all out at T1, else held to the close)",
+  "written": "2026-11-13 01:45 IST, before the 13 Nov 2026 session opens and before any figure of this exit was computed. What is known: the 19-day replay of 12 Nov (local-data/reviews/2026-11-12-lane-replay-all-days.md, NEW setting, stress) had 47 TARGET (+Rs 1,40,690), 26 STOP (-Rs 1,00,672) and 24 TIME_NEGATIVE (-Rs 38,470) alerts; the board review (options-trader F2) named this exit shape",
+  "registered": "2026-11-13",
+  "first_forward_session": "2026-11-13",
+  "label": "SIMULATED, paper, not advice. Each lane alert judged twice on its recorded 1-minute option bars under the execution models (backtest.research.execution: ask in, bid out from the measured half-spread, slippage ticks, stop gaps, T1 only on a trade-through, stop first on a bar touching both). Nothing changes an alert, an exit or a setting; no Kite call; never an order",
+  "hypothesis": "On the lane's own alerts, the managed exit earns more per lot after costs than the lane's exit under the stress model, and its average winner is at least 1.5 times its average loser",
+  "rule": {
+    "managed_exit": {"trail_r": 1.0, "time_stop_minutes": 60, "time_stop_r": 0.5},
+    "words": [
+      "two lots; the alert's own stop for both until T1",
+      "T1 (the alert's first target, filled on a trade-through as the execution model fills it): one lot out at T1; the runner's stop moves to the entry fill",
+      "runner: stop = highest bar high since T1 at the bid minus 1.0 x the planned premium risk (alert entry - stop), never below the entry fill; fills at min(stop, bar open) at the bid minus slippage",
+      "time stop: if no bar's bid high reaches entry + 0.5 R within 60 minutes of the first held minute, both lots out at the 60th minute's close bid",
+      "else out at the last bar before the F&O close (shared.session), at its close bid"
+    ],
+    "lane_exit": "the lane's exit as the execution model judges it: all out at T1 on a trade-through, the stop, else the last bar before the F&O close (option_lane.exit_plan close, owner 12 Nov 2026)",
+    "per_lot": "the managed exit's two lots' net / 2; charges on each lot (one buy order charged twice: a few rupees against the managed exit)"
+  },
+  "development": {
+    "sessions": "the 19 replayed sessions 15 Oct - 11 Nov 2026 (NEW arm of local-data/reviews/2026-11-12-lane-replay-all-days.result.json) on the replay data volume",
+    "role": "DESCRIBES: the exit shape was proposed after reading these days' outcomes, so it is never part of the verdict",
+    "no_choice": "the 1.0 R trail, 60 minutes and 0.5 R are fixed here and never tuned on development or forward figures; another value is another pre-registration"
+  },
+  "pass_rule": {
+    "min_forward_sessions": 10,
+    "min_judged_alerts": 40,
+    "min_t": 2.0,
+    "min_avg_win_over_avg_loss": 1.5,
+    "pass_all": [
+      "at least 10 forward sessions and 40 alerts both exits could judge under stress; fewer: INSUFFICIENT, not a pass",
+      "the mean per-alert difference (managed - lane) under stress has a day-clustered t of at least 2 (backtest.research_rules.clustered_se)",
+      "the managed exit's average winner is at least 1.5 x its average loser under stress"
+    ],
+    "fail": "anything else once the sample is sufficient; a fail ends this exit shape, no retune on these sessions"
+  },
+  "forward": "every session from 2026-11-13 as the nightly lane scorecard records its alerts (MIA_SCORECARD_DIR/<session>.json), judged on the replay data volume's bars: python -m backtest.tools.lane_managed_exit_study --data-dir R --scorecards DIR; never pooled with development",
+  "on_pass": "a proposal to the owner to give lane alerts this exit plan (alert text and the trade monitor's exit advice); the owner decides",
+  "what_a_result_cannot_say": [
+    "The trail is on the option premium, not on the underlying's swing or Supertrend (the review's other wording): a pass says nothing about an underlying trail",
+    "Multi-session holds are judged to their entry day's close only (T-3361)",
+    "Fills are modelled from the measured spread table and 1-minute bars; no recorded fill of these alerts exists"
+  ]
+}

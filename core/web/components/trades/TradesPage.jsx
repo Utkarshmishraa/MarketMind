@@ -15,11 +15,14 @@ import {useOwnerTradesAccess} from '@/lib/use-shell-status';
 import {useShellSession} from '@/lib/shell-session';
 import {PRIVATE_LINE} from '@/lib/owner-private.mjs';
 import {totalsKpis} from '@/lib/trade-totals';
-import {rowsOf} from '@/lib/trades-view';
+import {rowsOf, viewScope} from '@/lib/trades-view';
+import {useAccountChoice} from '@/lib/account-choice';
+import AccountSelector from '@/components/ui/AccountSelector';
 import {useTradesView} from '@/hooks/useTradesView';
 import TradesList from './TradesList';
 import {ClosedFile, OpenFile} from './TradeFile';
 import Results from './Results';
+import {GttDays} from './GttPlan';
 import Performance from './Performance';
 import {historyCards, journalCards, useTradesHistory} from './history/history-cards';
 import {useDataset, useServedSchedule} from '@/hooks/query-core';
@@ -42,18 +45,20 @@ export function selectable(view) {
  *  Today = the selected trade's own facts (its file, the AI pullback read of a held position). History = one view:
  *  Performance (the last 30 days, the period figures, gave back, what to fix, rule adherence, trade R buckets, calendar,
  *  your day vs the ideas; the tables folded as before) or Journal and evening notes (notes, manual journal, import). */
-export function tradesCards({view, selected, now, onSetPlan, history = null, schedule = null, tab = 'today', historyView = 'performance'}) {
+export function tradesCards({view, selected, now, canTrack = false, history = null, schedule = null, tab = 'today', historyView = 'performance'}) {
   const parts = view?.parts || {};
   if (tab === 'history') {
     if (historyView === 'journal') return journalCards({schedule, notes: <EveningNotes />, importer: <TradebookImport />});
     const results = parts.results?.state === 'ok' ? parts.results.performance || null : null;
     const perf = history ? historyCards({history, fallback: results, schedule})
       : results ? [{id: 'performance', title: 'Performance · last 30 days', w: 2, body: <Performance perf={results} />}] : [];   // T-3284
-    return [{id: 'results', title: 'Last 30 days', body: <Results part={parts.results} />}, ...perf];
+    // T-3420: the system's shadow GTT plan vs your own exits, per day of closed trades
+    const gtt = {id: 'gtt-vs', title: 'System GTT plan vs you', body: <GttDays part={parts.gtt} />};
+    return [{id: 'results', title: 'Last 30 days', body: <Results part={parts.results} />}, gtt, ...perf];
   }
   const file = selected
     ? {id: 'trade', title: selected.kind === 'open' ? 'Open position' : 'Trade file', w: 2,
-      body: selected.kind === 'open' ? <OpenFile row={selected.row} now={now} onSetPlan={onSetPlan} /> : <ClosedFile row={selected.row} now={now} />}
+      body: selected.kind === 'open' ? <OpenFile row={selected.row} now={now} canTrack={canTrack} /> : <ClosedFile row={selected.row} now={now} />}
     : {id: 'trade', title: 'Trade file', w: 2, body: <p className="ui-state" data-testid="no-trade">No trade yet: pick one in the list when there is.</p>};
   // owner 7 Nov 2026: the Pullback read of the selected open position, labelled AI (the service's stored read only)
   const pullback = selected?.kind === 'open' ? [{id: 'pullback', title: 'Pullback read', chip: <span className="ui-chip" data-tone="info">AI</span>,
@@ -71,7 +76,7 @@ export function HistoryViews({value, onChange}) {
   </div>;
 }
 
-export function TradesView({view, loading, error, now, selectedId, onSelect, onSync, syncing, syncMsg, onSetPlan, history = null, schedule = null,
+export function TradesView({view, loading, error, now, selectedId, onSelect, onSync, syncing, syncMsg, canTrack = false, history = null, schedule = null,
   tab = 'today', historyView = 'performance', onHistoryView = null, filter = 'all', onFilter = null, sortByRisk = false, riskDay = null,
   seen = null, session = null}) {
   const all = selectable(view);
@@ -80,14 +85,17 @@ export function TradesView({view, loading, error, now, selectedId, onSelect, onS
   // owner 11 Nov 2026: the old Today strip's Won / lost, Given back, Rules broken and Room today beside the totals
   const kpis = [...totalsKpis(parts.totals || null, {loading, builtAt: view?.builtAt || null}),
     ...(tab === 'today' ? extraKpis({totals: parts.totals?.state === 'ok' ? parts.totals : null, notes: parts.notes,
-      open: rowsOf(parts.open), closed: rowsOf(parts.closed), riskDay, loading: !view && !error, sessionMode: session}) : [])];
+      open: rowsOf(parts.open), closed: rowsOf(parts.closed), riskDay, loading: !view && !error, sessionMode: session, scope: viewScope(view)}) : [])];
+  // T-3419: the one Kite account selector (A, B, Both) heads Today and History alike; drawn with two accounts only
+  const selector = <AccountSelector choices={view?.choices} />;
+  const top = tab === 'history' ? <div className={styles.syncLine}>{selector}<HistoryViews value={historyView} onChange={onHistoryView} /></div> : selector;
   const label = tab === 'history' ? 'Trades · History' : view?.parts?.totals?.today?.is_today === false ? `Trades · ${view.parts.totals.today.label}` : 'Trades · Today';
   return <main className={styles.scope} data-testid="trades-page" data-tab={tab} data-view={tab === 'history' ? historyView : 'trade'}>
     <h1 className="ui-sr">{label}</h1>
-    <PageLayout label={label} kpis={kpis} top={tab === 'history' ? <HistoryViews value={historyView} onChange={onHistoryView} /> : null}
+    <PageLayout label={label} kpis={kpis} top={(view?.choices || []).length > 1 || tab === 'history' ? top : null}
       list={<TradesList view={view} error={error} now={now} selectedId={selected?.row.id || null} onSelect={onSelect}
         onSync={onSync} syncing={syncing} syncMsg={syncMsg} tab={tab} filter={filter} onFilter={onFilter} sortByRisk={sortByRisk} seen={seen} riskDay={riskDay} />}
-      cards={view ? tradesCards({view, selected, now, onSetPlan, history, schedule, tab, historyView}) : error ? [{id: 'trade', title: 'Your trades', w: 2,
+      cards={view ? tradesCards({view, selected, now, canTrack, history, schedule, tab, historyView}) : error ? [{id: 'trade', title: 'Your trades', w: 2,
         body: <p className="ui-state" data-tone="act" data-testid="view-unreadable">Your trades could not be read: {error}</p>}] : undefined} />
   </main>;
 }
@@ -97,8 +105,9 @@ function OwnerTrades() {
   const router = useRouter();
   const tab = params?.get('tab') === 'history' ? 'history' : 'today';
   const now = useNow() ?? Date.now();
-  const {view, loading, error, sync, syncing, setPlan} = useTradesView();
-  const history = useTradesHistory(tab === 'history');
+  const [account] = useAccountChoice();   // T-3419: the viewer's Kite account choice (default B, the main book)
+  const {view, loading, error, sync, syncing} = useTradesView(account);
+  const history = useTradesHistory(tab === 'history', account);
   const schedule = useServedSchedule();
   const [selectedId, setSelectedId] = useState(null);
   const [syncMsg, setSyncMsg] = useState('');
@@ -130,7 +139,7 @@ function OwnerTrades() {
     try { await sync(); setSyncMsg('Kite read asked for'); } catch (e) { setSyncMsg(`Sync could not run: ${e?.message || 'no answer'}`); }
   }
   return <TradesView view={view} loading={loading} error={error} now={now} selectedId={selectedId} onSelect={select} tab={tab}
-    onSync={onSync} syncing={syncing} syncMsg={syncMsg} onSetPlan={setPlan} history={tab === 'history' ? history : null} schedule={schedule}
+    onSync={onSync} syncing={syncing} syncMsg={syncMsg} canTrack history={tab === 'history' ? history : null} schedule={schedule}
     historyView={historyView} onHistoryView={setHistoryView} filter={filter} onFilter={setFilter} sortByRisk={sortByRisk} riskDay={riskDay} seen={seen} session={session} />;
 }
 

@@ -72,6 +72,19 @@ history_complete_grace_seconds: 10.0
 # retrieved 2026-11-12), so a second account means a second app, API key and daily login. It is added by a second row
 # here plus its session file; with one row the machine runs exactly as before.
 # Plan: local-data/reviews/2026-11-12-second-kite-account.md.
+# T-3391 (owner 12 Nov 2026 18:30): `role` is apart from the id. book = the main book (Trades, Room today, the Desk's
+# position alerts, every day total); tracked = shown labelled, never in the book's totals. Exactly one book. `primary`
+# stays first and keeps the history rows written before (its role may become tracked when another account is the book).
+# Market data, history and the stream run on whichever key is logged in (the book's first; the bulk lane the tracked
+# key first) and a read whose key is busy or answered 429 moves to the other logged-in key. An ARCHITECT choice.
+# A row without a role is tracked; with no book named, primary is the book.
+# Owner 12 Nov 2026 (T-3391): account B (the mother's) is the main book; account A (the owner's, the machine's first
+# account with its history rows) is tracked. B's session file sits beside A's (SERVER_KITE_ENV_FILE_SECOND, or the
+# sibling `.env.second.local` / `session.second.env`); while B is not logged in everything runs on A as before.
 accounts:
   - id: primary
     label: Account A
+    role: tracked
+  - id: second
+    label: Account B (main)
+    role: book

@@ -122,6 +122,7 @@ Configured jobs (the close is `market_close_ist` in batches.yaml settings; gener
 | `alert_review` | `ideas.alert_review` | close + 30 min | trading days | each | 5 min | - |
 | `outcome_records` | `ideas.outcome_records` | close + 30 min | trading days | each | 5 min | - |
 | `tomorrow_watchlist` | `ideas.tomorrow_watchlist` | close + 30 min | trading days | latest | 5 min | - |
+| `holding_review` | `ideas.holding_review` | close + 30 min | trading days | latest | 10 min | - |
 | `evening_stream_list` | `ideas.evening_stream_list` | close + 30 min | trading days | latest | 5 min | - |
 | `knowledge_refresh` | `jobs.aiad_intake` | close + 30 min | trading days | latest | 15 min | - |
 | `news_vectors` | `jobs.aiad_intake` | close + 30 min | trading days | latest | 15 min | - |
@@ -134,6 +135,7 @@ Configured jobs (the close is `market_close_ist` in batches.yaml settings; gener
 | `regime_live_check` | `backtest.sandbox.regime_live_check` | close + 30 min | trading days | each | 10 min | - |
 | `lane_scorecard` | `backtest.research.scorecard` | close + 30 min | trading days | each | 15 min | - |
 | `lane_challenger` | `backtest.research.challenger` | close + 30 min | trading days | latest | 60 min | - |
+| `scenario_records` | `backtest.research.registry` | close + 30 min | trading days | latest | 5 min | - |
 | `backtest_run` | `backtest.core.run_wait` | close + 30 min | trading days | latest | 120 min | - |
 | `backtest_certify` | `backtest.core.certify` | close + 30 min | trading days | latest | 60 min | - |
 | `backtest_stale_rebuild` | `backtest.core.stale_check` | close + 30 min | trading days | latest | 90 min | - |

@@ -131,6 +131,7 @@ describe the retired WSL layout and are kept as history until each section is re
 | Goal | Where |
 |---|---|
 | Container health | `docker ps` (health column), `docker logs <container>` |
+| Every service's warnings, errors, job results, restarts and incidents together | System › Logs (`/logs`, owner only; T-3414). `docker logs` is still the full console of one container (and the only one for ai) |
 | Kite session state, today's risk state | the quick checks in [docs/COMMANDS.md](COMMANDS.md) |
 | What restarted and why | the Docker watchdog log and incidents (`deploy/docker/watchdog.py`) |
 
@@ -853,7 +854,7 @@ copies in `/dev/shm` (RAM) at the same time. One VM holds everything: `%USERPROF
 | trades | 352m | 188 |
 | web | 512m | 182 |
 | **live services** | 8.5 GB of limits | **4722** |
-| jobs (backtests) | **4608m (was 6g)**, no swap, 2 workers (was 3; ~1.5 GB a worker) | at its limit during a backtest |
+| jobs (backtests) | **12g (owner 12 Nov 21:45; was 4608m)**, no swap, 6 workers (~1.5 GB a worker), 18 CPUs off-market; WSL 20 GB | at its limit during a backtest |
 | Docker engine, kernel, page cache | - | ~1024 reserved (UNCALIBRATED) |
 | test runs (gate, guards, Vitest) | - | 1536 headroom while a backtest runs; ~6 GB when none does |
 | **total** | | 4722 + 4608 + 1024 + 1536 = **11890 of 12288 MB** |
@@ -1063,10 +1064,10 @@ logins. It is machine-only (never commit the value): set it once as a Windows us
 terminal and redeploy the web container; `deploy/docker/compose.yaml` passes it from the deploying shell to the web
 container. Check: `docker inspect marketmind-prod-web --format '{{range .Config.Env}}{{println .}}{{end}}' | Select-String MIA_OWNER`. Roles (`core/web/lib/host-guard.mjs` `accessRole`, from the request headers):
 - **owner**: this PC (loopback, not through Serve) or a Tailscale login in the list: every page, writes allowed.
-- **tester**: any other signed-in Tailscale login: Dashboard, Desk, Trades, Options, Charts, Backtest and System › AI
+- **tester**: any other signed-in Tailscale login: Dashboard, Desk, Trades, Options, Charts, Backtest and AI (the /ai page)
   only (`components/shell/nav.js` `testerPageAllowed`); every other page answers "Not available on this screen", the
   Development board and Kite login APIs are refused, and every write is refused (view only).
-- Unset or empty: every signed-in Tailscale login is the owner (the behaviour before T-1917). Simplest: put the list in the machine-only file `local-data/docker/owner-tailscale-logins` (git-ignored); every deploy reads it when the variable is not set.
+- Unset or empty: fails closed (committee review 13 Nov 2026): no Tailscale login is the owner (testers only; the owner only on this PC), and a production up or build of `web` on the live machine is refused until the list exists (`deploy/docker/OwnerList.ps1`, test `deploy/docker/tests/Test-OwnerList.ps1`). Simplest: put the list in the machine-only file `local-data/docker/owner-tailscale-logins` (git-ignored); every deploy reads it when the variable is not set.
 
 ## Targets: the shadow study vs the paper ideas (T-448)
 

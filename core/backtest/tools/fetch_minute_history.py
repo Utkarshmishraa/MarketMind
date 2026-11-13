@@ -52,6 +52,7 @@ NON_FNO, OPTIONS = "NON_FNO_STOCK", "OPTION"                            # T-3187
 CLASS_SEGMENT = {NON_FNO: "CM_NONCAS", OPTIONS: "FO"}                   # their sessions (config/session_schedule.yaml)
 LEDGER_FILE = "backfill_ledger.json"
 LEDGER_EVERY = 25
+NOT_IN_KITE = "NOT_IN_KITE"   # T-3407: a forced name Kite's NSE instrument list does not hold (no token, no history)
 RETRY_OUTCOMES = ("REFUSED", "FAILED")                                  # a later run asks these again
 STREAM_COMPLETE = "STREAM_COMPLETE"                                     # the stream holds the day: no read
 OPTION_NAME = re.compile(r"\d(CE|PE)$")
@@ -162,9 +163,11 @@ def covers(meta: dict, first: date, last: date, kind: str) -> bool:
 
 async def main(first: date, last: date, daily_days: int, *, settings=None, client_factory=None,
                out: Path | None = None, force: set[str] | frozenset[str] = frozenset()) -> dict:
-    """Raises KiteSessionInvalid on the first HTTP 401/403. Returns {"written", "skipped", "failed", "symbols"}.
+    """Raises KiteSessionInvalid on the first HTTP 401/403. Returns {"written", "skipped", "failed", "symbols", "forced"}.
     ``force``: names read whatever their file says (the capture recovery's lost names), a stock outside today's F&O
-    list included."""
+    list or an NSE index included. ``forced`` is Kite's answer for each of them (T-3407): READ (the history read
+    answered and its bars were merged), FAILED (the read did not answer: a later run asks again) or NOT_IN_KITE (Kite's
+    NSE instrument list has no stock or index of that name, so it has no history to read)."""
     settings = settings
     out = Path(out) if out else OUT
     start = datetime.combine(first, datetime.min.time(), IST)
@@ -182,6 +185,9 @@ async def main(first: date, last: date, daily_days: int, *, settings=None, clien
         jobs = [(s, stocks[s], "STOCK") for s in sorted(option_underlyings()) if s in stocks]
         jobs += [(s, indices[s], "INDEX") for s in SECTOR_INDICES if s in indices]
         jobs += [(s, stocks[s], "STOCK") for s in sorted(force) if s in stocks and all(j[0] != s for j in jobs)]
+        jobs += [(s, indices[s], "INDEX") for s in sorted(force) if s in indices and all(j[0] != s for j in jobs)]
+        # an empty catalogue answer proves nothing: such a name stays FAILED (asked again), never a gap on a guess
+        forced = {s: NOT_IN_KITE if stocks and indices else "FAILED" for s in force if s not in stocks and s not in indices}
         missing = [s for s in SECTOR_INDICES if s not in indices]
         if missing:
             print("indices not in the Kite catalogue:", ", ".join(missing))
@@ -203,6 +209,8 @@ async def main(first: date, last: date, daily_days: int, *, settings=None, clien
             except (httpx.HTTPError, KeyError, ValueError) as exc:
                 failed += 1
                 print(f"{symbol}: {type(exc).__name__}", flush=True)
+                if symbol in force:
+                    forced[symbol] = "FAILED"
                 continue
             # DF-2: invalid candles (impossible OHLC, outside the session, unparseable) never reach the archive;
             # how many were refused and why is kept in the file header, not dropped silently.
@@ -237,10 +245,14 @@ async def main(first: date, last: date, daily_days: int, *, settings=None, clien
                                                 "interval": "day", "source": "KITE_HISTORICAL", "candles": daily}),
                                     encoding="utf-8")
             done += 1
+            if symbol in force:
+                forced[symbol] = "READ"
             if done % 25 == 0:
                 print(f"{done} written, {skipped} already complete, {failed} failed", flush=True)
+        if forced:
+            print("forced names:", ", ".join(f"{s} {forced[s]}" for s in sorted(forced)), flush=True)
         print(f"complete: {done} written, {skipped} already complete, {failed} failed, {len(jobs)} symbols")
-    return {"written": done, "skipped": skipped, "failed": failed, "symbols": len(jobs)}
+    return {"written": done, "skipped": skipped, "failed": failed, "symbols": len(jobs), "forced": forced}
 
 
 def exit_code(summary: dict) -> int:
@@ -636,7 +648,7 @@ def nightly_cli(args) -> None:
         result = asyncio.run(main(date.fromisoformat(args.first), date.fromisoformat(args.last), args.daily_days))
     except KiteSessionInvalid as exc:
         exit_session_invalid(exc)
-    from jobs.result import report
+    from shared.contracts.batch_result import report
     report(result["written"], result["written"] + result["skipped"], result["symbols"],
            detail=f"{result['written']} written, {result['skipped']} already complete, {result['failed']} failed "
                   f"of {result['symbols']} symbols")

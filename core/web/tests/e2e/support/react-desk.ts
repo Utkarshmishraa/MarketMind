@@ -15,8 +15,7 @@ export type DeskRow = {key: string; band: 'act' | 'watch' | 'info'; group: strin
   numbers: {name: string; value: string}[]; why: string | null; at: string | null; kind: string; href?: string | null};
 /** A SIMULATED Desk view body in the server's shape (core/ideas/desk_view.py build). */
 export function deskView(rows: DeskRow[] = DESK_ROWS): Record<string, unknown> {
-  return {view: 'desk', version: `sim-${rows.length}`, rows, day: {text: 'SIMULATED day: 3 setups, 2 ready.', alert_load: 'green'},
-    parts: {ideas: {state: 'ok'}, positions: {state: 'ok'}, alerts: {state: 'ok'}},
+  return {view: 'desk', version: `sim-${rows.length}`, rows, parts: {ideas: {state: 'ok'}, alerts: {state: 'ok'}},
     kpis: [{key: 'ready', label: 'Ready', value: String(rows.filter(r => r.status === 'Ready').length)}, {key: 'alerts', label: 'Alerts today', value: '4'}],
     built_at: new Date(T0).toISOString(), build_ms: 0.4};
 }
@@ -25,8 +24,6 @@ export const DESK_ROWS: DeskRow[] = [
   {key: 'idea:E1', band: 'act', group: 'index_option', label: 'Buy NIFTY NOV 25300 CE (SIMULATED)', status: 'Ready', kind: 'idea', at: at(4),
     numbers: [{name: 'Entry', value: '120.50'}, {name: 'Stop', value: '101.25'}, {name: 'T1', value: '140.00'}, {name: 'OI', value: '1,520 lots'},
       {name: 'Spread', value: '0.8%'}], why: 'Proven family · all checks pass'},
-  {key: 'position:P1', band: 'act', group: 'position', label: 'NIFTY NOV 25000 PE (SIMULATED)', status: 'At stop', kind: 'position', at: at(40),
-    numbers: [{name: 'Now', value: '99.00'}, {name: 'Stop', value: '100.00'}], why: 'Price 99.00 is through the stop 100.00.', href: '/personal-trades'},
   {key: 'idea:E2', band: 'watch', group: 'stock_option', label: 'Buy INFY NOV 1500 CE (SIMULATED)', status: 'Watch', kind: 'idea', at: at(12),
     numbers: [{name: 'Entry', value: '42.00'}, {name: 'Stop', value: '35.00'}], why: 'Waiting for the entry price.'},
   {key: 'idea:E3', band: 'info', group: 'stock', label: 'Buy SBIN (SIMULATED)', status: 'Held', kind: 'idea', at: at(60), numbers: [], why: null},

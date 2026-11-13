@@ -1,7 +1,7 @@
 import {test, expect} from './support/test';
 import {mockShell} from './support/shell-fixtures';
 import {deskView, openNew, readyNew, startDeskFixture} from './support/react-desk';
-const routes = ['/dashboard', '/orchestrator', '/personal-trades', '/market-insight', '/chart', '/news', '/backtesting', '/system', '/portfolio', '/system?tab=ai'];
+const routes = ['/dashboard', '/orchestrator', '/personal-trades', '/market-insight', '/chart', '/news', '/backtesting', '/system', '/portfolio', '/ai'];
 for (const [width, height] of [[384, 800], [1197, 900], [1366, 768], [1920, 1080]]) {
   test.describe(`${width}x${height}`, () => {
     test.use({viewport: {width, height}, hasTouch: width === 384, isMobile: width === 384});

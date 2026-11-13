@@ -9,7 +9,7 @@ import {describe, expect, it} from 'vitest';
 import {renderToStaticMarkup as render} from 'react-dom/server';
 import {DeskCase} from '../components/desk/DeskView';
 import {TakeView} from '../components/desk/TakeThis';
-import {settingLine, takeAnswer, takeStrings, takeSummary} from '../components/desk/take-summary';
+import {settingLine, takeAnswer, takeStrings, takeSummary, traceLine} from '../components/desk/take-summary';
 import {screenStrings} from '../components/desk/desk-view-model';
 import {nextAction, planLine} from '../components/trades/trades-extras';
 import {OpenRow} from '../components/trades/TradesList';
@@ -64,6 +64,15 @@ describe('Desk: Take this?', () => {
     const plain = render(<DeskCase row={ROW} now={null} />);
     expect(plain).toContain('desk-case-why');
     expect(plain).not.toContain('take-this');
+  });
+  it('MM-MVP-028: shows one trace line with the strategy, the short config hash and the quote time it used', () => {
+    const row = {...ROW, setting: {...ROW.setting, strategy_id: 'option lane', config_hash: '225165d800cb', quote_at: '09:42'}};
+    const s = takeSummary({row, idea: IDEA, size: SIZE});
+    expect(s.trace).toBe('Used option lane · settings 225165d800cb · quote 09:42');
+    expect(takeStrings(s).join(' ')).not.toMatch(CODE);
+    expect(text(render(<TakeView summary={s} />))).toMatch(/Used option lane · settings 225165d800cb · quote 09:42/);
+    expect(traceLine(ROW)).toBe('');
+    expect(traceLine({setting: {quote_at: '09:42'}})).toBe('Used quote 09:42');
   });
   it('puts the served setting among the screen words', () => {
     expect(screenStrings({rows: [ROW]}, null)).toContain('NIFTY uptrend · Opening range retest · Experimental');

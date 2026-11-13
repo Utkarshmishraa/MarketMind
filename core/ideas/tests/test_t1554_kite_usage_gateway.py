@@ -37,6 +37,7 @@ def test_switched_on_an_unreachable_gateway_says_why(monkeypatch):
 
 def test_switched_off_the_limiter_is_read_here(monkeypatch):
     monkeypatch.delenv(gateway_reads.SWITCH, raising=False)
-    monkeypatch.setattr(kite_limiter, "usage", lambda: USAGE)
+    # T-3408: the limiter's use of every account key (usage_by_key), still read here without a gateway call
+    monkeypatch.setattr(kite_limiter, "usage_by_key", lambda: USAGE)
     monkeypatch.setattr(operations.httpx, "get", lambda *a, **k: (_ for _ in ()).throw(AssertionError("gateway read")))
     assert operations._kite_usage("http://market-data:8004") == USAGE

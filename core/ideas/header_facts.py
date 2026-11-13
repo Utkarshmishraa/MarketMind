@@ -33,10 +33,11 @@ READY, FIX = "READY", "FIX"
 ACT, WATCH, INFO = "act", "watch", "info"
 OK, GAP, RESTING, DOWN = "OK", "GAP", "RESTING", "DOWN"
 NOT_AVAILABLE = "not available"
-# where each item's fix lives (the System tabs one level down, as System > Health links them)
-FIX_HREF = {"kite": "/system?view=kite", "ban": "/system?view=jobs", "cal": "/system?view=jobs",
+# where each item's fix lives (T-3409: System > Kite and accounts, or a card of System > Health: the jobs and the
+# F&O ban-list loader joined Health)
+FIX_HREF = {"kite": "/system?view=kite", "ban": "/system#ban", "cal": "/system#jobs-chain",
             "data": "/system", "market": "/system", "cash": "/system?view=kite",
-            "services": "/system", "jobs": "/system?view=jobs", "rec": "/system"}
+            "services": "/system", "jobs": "/system#jobs-chain", "rec": "/system"}
 TITLES = {"kite": "Kite login", "ban": "F&O ban list", "cal": "Session calendar", "data": "Today's data",
           "market": "Market data", "cash": "Start-of-day cash read", "services": "Services", "jobs": "Nightly jobs",
           "rec": "Session recorder"}

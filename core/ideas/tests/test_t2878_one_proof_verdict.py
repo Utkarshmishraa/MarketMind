@@ -27,6 +27,11 @@ LIVE_FAMILIES = [{"family": "STAGED_BREAKDOWN", "side": "PE", "trades": 1389, "e
                  {"family": "STAGED_BREAKOUT", "side": "CE", "trades": 1747, "expectancy_rs": -150.0,
                   "certification": "NOT_CERTIFIED"}]
 
+def _said(out: dict) -> str:
+    """D-013 (owner 12 Nov 2026): the proof verdict is a line on the card (idea_lines), never its watch reason."""
+    return next((line for line in out.get("idea_lines") or [] if line.startswith("Type not proven")), "")
+
+
 
 def _idea(key):
     return {"family": key[0], "side": key[1], "kind": key[2], "events": []}
@@ -48,11 +53,11 @@ def test_every_reader_gives_the_same_answer_for_the_live_5_nov_record(cfg):  # n
     report = {s["family"]: s for s in _report(proof)["status"]}
     for key in (BREAKOUT, BREAKDOWN):
         fact, out = _verdict(LIVE_RECORDS, cfg, _idea(key), families=LIVE_FAMILIES)
-        assert out["desk_action"] == desk_action.WATCH and "proven" not in fact
+        assert out["desk_action"] == desk_action.TAKE and "proven" not in fact   # D-013: a line, never a block
         assert stages[key]["proven"] is False and stages[key]["state"] == L.RESEARCH
-        assert report[key[0]]["readiness"] == "WATCH ONLY" and report[key[0]]["readiness_reason"] == fact["unproven"]
+        assert report[key[0]]["readiness"] == "NOT PROVEN" and report[key[0]]["readiness_reason"] == fact["unproven"]
     _, breakdown = _verdict(LIVE_RECORDS, cfg, _idea(BREAKDOWN), families=LIVE_FAMILIES)
-    assert breakdown["watch_reason"] == ("Type not proven yet: 48 paper ideas, +0.20 R, +₹351 avg, but the backtest "
+    assert _said(breakdown) == ("Type not proven yet: 48 paper ideas, +0.20 R, +₹351 avg, but the backtest "
                                          "does not support it yet (no backtest of this type, so its lifecycle is "
                                          "still Research)")
 
@@ -60,8 +65,8 @@ def test_every_reader_gives_the_same_answer_for_the_live_5_nov_record(cfg):  # n
 def test_rupees_positive_but_r_negative_is_not_proven(cfg):  # noqa: F811
     supported = [{"family": "INTRADAY_BREAKOUT", "side": "CE", "trades": 900, "expectancy_rs": 60.0}]
     fact, out = _verdict(LIVE_RECORDS, cfg, _idea(BREAKOUT), families=supported)
-    assert out["desk_action"] == desk_action.WATCH
-    assert out["watch_reason"] == ("Type not proven yet: 100 paper ideas, -0.06 R, +₹147 avg, but the R average "
+    assert out["desk_action"] == desk_action.TAKE
+    assert _said(out) == ("Type not proven yet: 100 paper ideas, -0.06 R, +₹147 avg, but the R average "
                                    "after costs is not positive")
     assert card_readiness.proven_types(LIVE_RECORDS, supported, cfg)["proven"] == []
 
@@ -69,13 +74,13 @@ def test_rupees_positive_but_r_negative_is_not_proven(cfg):  # noqa: F811
 def test_a_backtest_that_does_not_support_the_type_is_not_proven(cfg):  # noqa: F811
     good = {BREAKDOWN: LIVE_RECORDS[BREAKDOWN]}
     _, missing = _verdict(good, cfg, _idea(BREAKDOWN), families=[])
-    assert "but the backtest does not support it yet (no backtest of this type" in missing["watch_reason"]
+    assert "but the backtest does not support it yet (no backtest of this type" in _said(missing)
     losing = [{"family": "INTRADAY_BREAKDOWN", "side": "PE", "trades": 800, "expectancy_rs": -25.0}]
     _, lost = _verdict(good, cfg, _idea(BREAKDOWN), families=losing)
-    assert lost["watch_reason"].endswith("but the backtest does not support it yet (800 modelled trades, −₹25 per "
+    assert _said(lost).endswith("but the backtest does not support it yet (800 modelled trades, −₹25 per "
                                          "trade after costs)")
     _, unread = _verdict(good, cfg, _idea(BREAKDOWN), families=None)   # not kept yet / unreadable: fails closed
-    assert unread["desk_action"] == desk_action.WATCH and "the backtest could not be read" in unread["watch_reason"]
+    assert unread["desk_action"] == desk_action.TAKE and "the backtest could not be read" in _said(unread)
 
 
 def test_all_conditions_met_is_proven_for_every_reader(cfg):  # noqa: F811
@@ -95,11 +100,11 @@ def test_all_conditions_met_is_proven_for_every_reader(cfg):  # noqa: F811
 
 def test_a_stored_report_is_read_with_todays_verdict(cfg):  # noqa: F811
     stored = _report(lambda key: {"proven": True, "why": None})   # last night's body said PROVEN for both
-    assert stored["lines"][0] == "2 idea types on paper; 2 proven (ready to take), the rest watch only."
+    assert stored["lines"][0] == "2 idea types on paper; 2 proven on paper, the rest not proven yet (they still alert, labelled)."
     now = rl.with_current_proof(stored, lambda key: card_readiness.type_proof(key, LIVE_RECORDS, LIVE_FAMILIES, cfg))
-    assert [s["readiness"] for s in now["status"]] == ["WATCH ONLY", "WATCH ONLY"]
-    assert now["lines"][0] == "2 idea types on paper; 0 proven (ready to take), the rest watch only."
-    assert all(s["readiness"] == "WATCH ONLY" for s in now["best"] + now["weak"])
+    assert [s["readiness"] for s in now["status"]] == ["NOT PROVEN", "NOT PROVEN"]
+    assert now["lines"][0] == "2 idea types on paper; 0 proven on paper, the rest not proven yet (they still alert, labelled)."
+    assert all(s["readiness"] == "NOT PROVEN" for s in now["best"] + now["weak"])
     assert rl.with_current_proof(stored, None)["status"][0]["readiness_reason"] == "proof rule unreadable"
     assert rl.with_current_proof(None, None) is None
 

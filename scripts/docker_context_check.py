@@ -46,6 +46,22 @@ def copy_sources(dockerfile: str) -> list[str]:
     return out
 
 
+def named_copy_sources(dockerfile: str, names) -> list[tuple[str, str]]:
+    """T-3415: (context name, source) of every `COPY --from=<name>` whose name is one of the build's
+    additional_contexts (a second deploy-context folder, e.g. ai's `core`); copies between stages are left out."""
+    text = re.sub(r"\\\n", " ", dockerfile)
+    out: list[tuple[str, str]] = []
+    for raw in text.splitlines():
+        m = re.match(r"^(COPY|ADD)\s+(.*)$", raw.strip(), re.I)
+        if not m or m.group(2).strip().startswith("["):
+            continue
+        args = shlex.split(m.group(2).strip())
+        name = next((a.split("=", 1)[1] for a in args if a.startswith("--from=")), None)
+        if name in names:
+            out += [(name, a) for a in [a for a in args if not _FLAG.match(a)][:-1]]
+    return out
+
+
 def check(compose_path: str, context_root: str) -> tuple[int, list[str]]:
     with open(compose_path, encoding="utf-8") as fh:
         compose = yaml.safe_load(fh) or {}
@@ -77,6 +93,13 @@ def check(compose_path: str, context_root: str) -> tuple[int, list[str]]:
                 inline = fh.read()
         sources = copy_sources(inline)
         missing = [s for s in sources if not glob.glob(os.path.join(folder, s.lstrip("/")))]
+        extra = (build.get("additional_contexts") or {}) if isinstance(build, dict) else {}
+        for cname, src in named_copy_sources(inline, set(extra)):
+            em = _CTX.match(str(extra[cname]))
+            base = os.path.join(context_root, (em.group("sub") or "").lstrip("/")) if em else None
+            sources.append(src)
+            if base is None or not glob.glob(os.path.join(base, src.lstrip("/"))):
+                missing.append(f"{cname}:{src}")
         if missing:
             lines.append(f"{name}: COPY source(s) missing from the deploy context: {', '.join(missing)}")
             bad += 1

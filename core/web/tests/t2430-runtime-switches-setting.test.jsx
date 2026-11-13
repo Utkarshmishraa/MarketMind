@@ -64,3 +64,30 @@ describe('the live option-bar switches (owner only, no deploy)', () => {
     expect(html).toContain('by owner on this PC (was Live stream)');
   });
 });
+
+// T-3299 MM-MVP-003 + 029 (owner 12 Nov 2026 18:45, "OFF only in session"): one on / off row per option-lane scenario,
+// listed by the server; off at any time, on refused by the ideas service in the change freeze (its words are shown).
+describe('the options-lane scenario switches', () => {
+  const WITH_SCENARIOS = {...SWITCHES,
+    'scenario.B2': {value: false, default: false, source: 'core/config/ideas.yaml', set_at: null, set_by: null, previous: null,
+      choices: [true, false], kind: 'scenario', scenario_id: 'B2', label: 'Bullish pullback completion', maturity: 'experimental'},
+    'scenario.B1': {value: false, default: true, source: 'owner (System > Every setting)', set_at: '2026-11-18T05:15:00+00:00',
+      set_by: 'owner on this PC', previous: true, choices: [true, false], kind: 'scenario', scenario_id: 'B1', label: 'Bullish trend'},
+  };
+  it('each scenario the server lists is a row after the fixed switches, with its name and who changed it', () => {
+    const rows = buildControls({switches: WITH_SCENARIOS});
+    const b2 = rows.find(r => r.id === 'scenario-B2');
+    expect(b2).toMatchObject({name: 'Options scenario B2: Bullish pullback completion', switchName: 'scenario.B2', writable: true,
+      selected: 'off', state: 'off', choices: ['on', 'off']});
+    expect(b2.affects).toMatch(/\(experimental\).*Off works at any time; on only after market hours/);
+    expect(rows.find(r => r.id === 'scenario-B1').value).toBe('Off · changed 2026-11-18 05:15 UTC by owner on this PC (was On)');
+    expect(buildControls({switches: SWITCHES}).some(r => String(r.id).startsWith('scenario-'))).toBe(false);
+  });
+  it('the body is on / off only; a refusal in session is shown in the server\'s words', async () => {
+    expect(switchBody('scenario.B2', 'on')).toEqual({value: true, source: 'web'});
+    expect(() => switchBody('scenario.B2', 'maybe')).toThrow(/On, Off/);
+    const refused = vi.fn(async () => new Response(JSON.stringify({detail: 'A scenario can be switched on only outside market hours'}), {status: 409}));
+    await expect(saveSwitch('scenario.B2', 'on', refused)).rejects.toThrow('Not changed: A scenario can be switched on only outside market hours');
+    expect(String(refused.mock.calls[0][0])).toMatch(/\/api\/ideas\/ui-prefs\/switches\/scenario\.B2$/);
+  });
+});

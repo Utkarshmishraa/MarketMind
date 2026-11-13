@@ -1,6 +1,6 @@
 """T-861: which of a session's ideas the user actually traded, derived from the Trade Tracker's personal positions.
 
-Links are recorded only when a card is approved (monitor.create_link_on_approval), and on 16 Oct 2026 no card was
+Links were recorded only when a card was approved (that writer is retired, T-2784), and on 16 Oct 2026 no card was
 approved, so session outcomes could never say which ideas were taken. This is a READ MODEL: it derives a match, never
 writes a link row, and labels it SESSION_MATCH so it is never mistaken for a recorded link.
 

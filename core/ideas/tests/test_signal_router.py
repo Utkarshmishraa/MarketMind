@@ -121,6 +121,15 @@ class Harness:
     def inbox(self):
         return self.live.inbox.items(limit=50)
 
+    def approvable(self):
+        """The rows a person could approve: D-013 (owner 12 Nov 2026) a 44 EMA paper idea raises a labelled PAPER TRIAL
+        alert, information only (ALERT_ONLY), so it is in the inbox but never here."""
+        return [r for r in self.inbox() if r["status"] != "ALERT_ONLY"]
+
+    def paper_alerts(self):
+        from ideas.ideas import paper_trials
+        return [r for r in self.inbox() if r["status"] == "ALERT_ONLY" and paper_trials.LABEL in r["title"]]
+
 
 @pytest.fixture
 def no_gate_block(monkeypatch):
@@ -150,9 +159,10 @@ def test_submit_creates_unproven_idea_in_the_inbox_and_is_idempotent(tmp_path, c
 def test_observe_records_only_and_reports_what_would_happen(tmp_path, cfg_file, no_gate_block):
     h = Harness(tmp_path, cfg_file("observe"))
     body = h.post(payload()).json()
-    # T-3021: no inbox item; the accepted signal is a silent paper idea (test_t3021_ema44_paper)
+    # T-3021: nothing approvable; the accepted signal is a paper idea with a labelled alert (D-013, test_t3021_ema44_paper)
     assert body["status"] == "observed" and body["idea_id"] and body["would_be"]["status"] == "accepted"
-    assert h.inbox() == [] and [i["notify"] for i in h.live.ideas(limit=10)] == [False]
+    assert h.approvable() == [] and len(h.paper_alerts()) == 1
+    assert [i["notify"] for i in h.live.ideas(limit=10)] == [False]
     listing = h.call("GET", "/api/ideas/signals").json()
     assert listing["mode"] == "observe" and listing["counts"]["observed"] == 1
     row = listing["signals"][0]
@@ -166,7 +176,7 @@ def test_either_side_saying_observe_wins(tmp_path, cfg_file, no_gate_block):
     assert h.post(payload(gateway_mode="observe")).json()["status"] == "observed"
     h2 = Harness(tmp_path / "b", cfg_file("observe"))
     assert h2.post(payload(gateway_mode="submit")).json()["status"] == "observed"
-    assert h.inbox() == [] and h2.inbox() == []
+    assert h.approvable() == [] and h2.approvable() == []
 
 
 def test_unreadable_config_fails_closed_to_observe(tmp_path, no_gate_block):
@@ -347,9 +357,9 @@ def test_submit_with_an_uncertified_family_is_observed_and_logged(tmp_path, cfg_
     h = Harness(tmp_path, cfg_file("submit"), submit_allowed=lambda family: (False, f"{family} has no CERTIFIED backtest verdict"))
     with caplog.at_level("WARNING"):
         body = h.post(payload()).json()
-    # T-3021: refused as a submit: no inbox item; the accepted signal stays a silent paper idea
+    # T-3021: refused as a submit: nothing approvable; the accepted signal stays a paper idea (labelled alert, D-013)
     assert body["status"] == "observed" and body["idea_id"], body
-    assert h.inbox() == []
+    assert h.approvable() == [] and len(h.paper_alerts()) == 1
     assert body["reason"].startswith("SUBMIT_REFUSED: ") and "no CERTIFIED" in body["reason"]
     assert body["would_be"]["status"] == "accepted"
     assert any("signal_submit_refused" in r.getMessage() for r in caplog.records)
@@ -361,7 +371,7 @@ def test_machine_override_to_submit_alone_is_refused_by_the_real_check(tmp_path,
     monkeypatch.setattr(backtest_summary, "build_summary", lambda: {"state": "UNAVAILABLE", "reason": "no backtest cache"})
     h = Harness(tmp_path, cfg_file("submit"), submit_allowed=None)
     body = h.post(payload()).json()
-    assert body["status"] == "observed" and "SUBMIT_REFUSED" in body["reason"] and h.inbox() == []
+    assert body["status"] == "observed" and "SUBMIT_REFUSED" in body["reason"] and h.approvable() == []
 
 
 @pytest.mark.parametrize("rows,state,ok,why", [

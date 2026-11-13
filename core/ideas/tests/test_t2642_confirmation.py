@@ -133,8 +133,8 @@ def test_a_direction_that_contradicts_the_card_makes_it_watch_only(cfg):
     assert "Direction" in block["contradicts"]
     assert block["watch"].startswith("Contradicted by direction now: ")
     card = take_card(payload__detail={**take_card()["payload"]["detail"], cf.KEY: block})
-    assert desk_action.verdict(take_card(), "items", advisory=True)["desk_action"] == desk_action.TAKE   # baseline
-    out = desk_action.verdict(card, "items", advisory=True)
+    assert desk_action.verdict(take_card(), "items")["desk_action"] == desk_action.TAKE   # baseline
+    out = desk_action.verdict(card, "items")
     assert out["desk_action"] == desk_action.WATCH
     assert out["watch_reason"] == block["watch"]
     assert out["not_actionable"] == "Contradicted by direction now"
@@ -156,7 +156,7 @@ def test_another_group_contradicting_is_information_only(cfg):
     block["groups"]["volatility"]["verdict"] = cf.CONTRADICTS   # volatility against: shown, never a hold by itself
     block["contradicts"] = ["Volatility"]
     card = take_card(payload__detail={**take_card()["payload"]["detail"], cf.KEY: block})
-    assert desk_action.verdict(card, "items", advisory=True)["desk_action"] == desk_action.TAKE
+    assert desk_action.verdict(card, "items")["desk_action"] == desk_action.TAKE
 
 
 def test_unreadable_rules_hold_every_new_entry(store, monkeypatch):  # noqa: F811
@@ -165,7 +165,7 @@ def test_unreadable_rules_hold_every_new_entry(store, monkeypatch):  # noqa: F81
     block = idea.events[0].detail[cf.KEY]
     assert block["watch"].startswith("Not ready: the direction check could not be done")
     card = take_card(payload__detail={**take_card()["payload"]["detail"], cf.KEY: block})
-    assert desk_action.verdict(card, "items", advisory=True)["desk_action"] == desk_action.WATCH
+    assert desk_action.verdict(card, "items")["desk_action"] == desk_action.WATCH
     # a failing check of one card holds that card, the pass goes on
     other = make_idea("sim-fail", "SIM26OCT1000CE", 9902, "10:05")
     cf.stamp([other], set(), cf.settings(), lambda i, e: 1 / 0)

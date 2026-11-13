@@ -6,7 +6,7 @@ Rules:
   SUCCEEDED (oldest first), `catch_up: latest` only the newest due session.
 - A SUCCESS is final: the job is never run again for that session unless forced.
 - A missing module is SKIPPED with a reason (not a failure) and re-checked on the next run.
-- T-252: a `require_output` job must report what it produced (jobs.result); exit 0 with nothing present
+- T-252: a `require_output` job must report what it produced (shared.contracts.batch_result); exit 0 with nothing present
   is FAILED, and a job that cannot run yet (Kite blackout) is DEFERRED: not final, not an incident, retried next run.
 - T-930: a FAILED job is not re-run on every pass. Per job and session: the first pass keeps its in-run retries,
   a transient failure gets at most len(retry_backoff_minutes) later passes (one attempt each, after a growing
@@ -28,6 +28,12 @@ Rules:
   no timer; every later batch pass until its window ends (``retry_until``: a night job until the next market-day hold,
   so weekend night passes too) runs it again, so it succeeds at the first pass after the owner logs in. It stays an
   INCIDENT (the owner has to log in).
+- T-3407 (12 Nov 2026: kite_archive exit -9 x4 while a deploy's stale-cache rebuild filled the jobs container's 4.5 GB):
+  one heavy job at a time. A ``memory_heavy`` job does not start while a backtest run computes in the container
+  (``backtest_busy``); any job killed by SIGKILL (exit -9 / 137) while one computes was the memory cap, not its own fault.
+  Both are DEFERRED with failure class HEAVY_BUSY and a ``next_attempt_at`` every ``dependency_retry_minutes`` (no
+  back-off pass used, no incident); the loop wakes for it (jobs.eligibility) and the job runs once that run has ended,
+  the same night, instead of a stopped round. A kill with no backtest running stays a TRANSIENT failure as before.
 - State is written after every job, atomically, under an exclusive lock so the timer and the on-boot
   recovery run cannot overlap.
 """
@@ -51,7 +57,8 @@ from typing import Callable, Iterator
 
 import shared.session
 from jobs import eligibility
-from jobs import result as job_result
+from shared.contracts import batch_result as job_result
+from shared.observability.container_stream import RELAYED_ENV
 from jobs import retry_policy
 from jobs.jobs import (IST, MIA_ROOT, ExchangeCalendar, Job, Settings, night_hold_reason,
                                   night_hold_starts, not_before_at)
@@ -101,6 +108,20 @@ class Outcome:
     retry_until: str | None = None    # T-1746: LOGIN_NEEDED: later passes run the job again until then (no timer)
 
 
+def backtest_busy() -> str | None:
+    """T-3407: plain words for the backtest run computing in this container now (a stale-cache rebuild with its progress,
+    or another run holding the run lock: backtest.core.stale_check.rebuild_running, both flocks), else None. Unreadable
+    config or no data root: None (the job runs; this guard never blocks on a guess)."""
+    try:
+        from backtest.core import data_root, load_config, run_wait, stale_check
+        root = data_root(load_config())
+        if root is None or not stale_check.rebuild_running(root):
+            return None
+        return run_wait.holder_line(root)
+    except Exception:  # noqa: BLE001 - an advisory probe: never fails or holds a job
+        return None
+
+
 def module_available(module: str) -> tuple[bool, str | None]:
     try:
         found = importlib.util.find_spec(module) is not None
@@ -130,7 +151,8 @@ def _tee(stream, sink, tail: deque) -> None:
 def subprocess_executor(job: Job, argv: list[str], timeout: float) -> tuple[int | None, str | None, str | None]:
     """Run `python -m module argv` from the core/ folder; output goes to the journal. Kills the whole
     process group on timeout. Returns (exit code or None, reason, last lines of stderr)."""
-    env = {**os.environ, "PYTHONPATH": os.pathsep.join(filter(None, [str(MIA_ROOT), os.getenv("PYTHONPATH")]))}
+    env = {**os.environ, "PYTHONPATH": os.pathsep.join(filter(None, [str(MIA_ROOT), os.getenv("PYTHONPATH")])),
+           RELAYED_ENV: "1"}   # T-3417: its stderr reaches ours (below), so the job never mirrors it to PID 1 itself
     posix = os.name == "posix"
     process = subprocess.Popen([sys.executable, "-m", job.module, *argv], cwd=MIA_ROOT, env=env,
                                start_new_session=posix, stderr=subprocess.PIPE)
@@ -257,7 +279,8 @@ class Runner:
                  sleep: Callable[[float], None] = _time.sleep,
                  clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
                  emit: Callable[..., None] | None = None,
-                 dependency_probe: Callable[[str], bool | None] = retry_policy.probe):
+                 dependency_probe: Callable[[str], bool | None] = retry_policy.probe,
+                 heavy_probe: Callable[[], str | None] = backtest_busy):
         self.settings = settings
         self.calendar = ExchangeCalendar(settings.calendar_file)
         self.schedule = self.calendar.schedule   # the same schedule + calendar the trading-day answer uses
@@ -266,6 +289,7 @@ class Runner:
         self.executor, self.module_check, self.sleep, self.clock = executor, module_check, sleep, clock
         self.emit = emit or _log_event
         self.dependency_probe = dependency_probe
+        self.heavy_probe = heavy_probe
 
     # ------------------------------------------------------------------ planning
     # Owner incident brief 10 Nov 2026 (P0): the plan is jobs.eligibility.Planner, the same read-only rule the
@@ -403,6 +427,18 @@ class Runner:
                     return Outcome(job.name, session.isoformat(), DEFERRED, prior_attempts, None,
                                    f"waits until {when} ({why_later}); a later pass runs it",
                                    started.isoformat(), self.clock().isoformat(), **keep)
+        if job.memory_heavy:
+            busy = self.heavy_probe()
+            if busy:
+                # T-3407: one heavy job at a time: never beside a backtest run in the same memory cap
+                retry_at = self.clock() + timedelta(minutes=self.settings.dependency_retry_minutes)
+                return Outcome(job.name, session.isoformat(), DEFERRED, prior_attempts, None,
+                               f"not started: {busy} is using the jobs container's memory (one heavy job at a time); "
+                               "it runs once that run has ended",
+                               started.isoformat(), self.clock().isoformat(),
+                               **{**keep, "failure_class": retry_policy.HEAVY_BUSY},
+                               next_attempt_at=retry_at.isoformat(),
+                               retry_status=retry_policy.heavy_busy_text(retry_at))
         ok, reason = self.module_check(job.module)
         if not ok:
             return Outcome(job.name, session.isoformat(), SKIPPED, prior_attempts, None, reason,
@@ -479,6 +515,14 @@ class Runner:
                     reason = (f"{KITE_SESSION_MESSAGE} (Kite tokens expire at about 06:00 IST, so this caught-up "
                               "job needs today's Kite login; it runs again as soon as you log in)")
                 break
+            if code in retry_policy.KILLED_EXIT_CODES:
+                busy = self.heavy_probe()
+                if busy:
+                    # T-3407: killed by the container's memory cap while a backtest run computed beside it
+                    status, failure_class = DEFERRED, retry_policy.HEAVY_BUSY
+                    reason = (f"killed (exit {code}: the jobs container's memory cap) while {busy} computed beside it; "
+                              "it runs again once that run has ended")
+                    break
             status = TIMEOUT if code is None and reason and reason.startswith("timed out") else FAILED
             failure_class, permanent_why = retry_policy.classify(code, stderr_tail, job.config_error_exit_codes,
                                                                  job.depends_on)
@@ -529,6 +573,10 @@ class Runner:
                          stopped=(window_end is None if failure_class == retry_policy.LOGIN_NEEDED
                                   else retry_at is None),
                          passes=passes, plain_reason=plain_reason, retry_until=retry_until)
+        elif status == DEFERRED and failure_class == retry_policy.HEAVY_BUSY:
+            retry_at = finished + timedelta(minutes=self.settings.dependency_retry_minutes)
+            retry.update(passes=passes_before, failure_class=failure_class, next_attempt_at=retry_at.isoformat(),
+                         retry_status=retry_policy.heavy_busy_text(retry_at))
         elif status == DEFERRED:
             retry.update(passes=passes_before, failure_class=keep["failure_class"])
         return Outcome(job.name, session.isoformat(), status, total, code, reason,

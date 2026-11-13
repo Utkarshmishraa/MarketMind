@@ -162,23 +162,6 @@ export function pickRow(p, liveAnswer = null, sectorOf = null) {
   };
 }
 
-/** Owner 10 Nov 2026: the next session's list in a few setups (the Dashboard's "Ideas on the Desk" card, the same
- *  list as the Desk's Watch band): {heading, count, first: [pickRow + extra], more}; null unless the service shows the
- *  list (before its session opens). Owner 11 Nov 2026: on the provisional (in-session) list each setup also carries the
- *  grade, the day's move and the hold rule, with the overnight note once; after the close, what the final list changed.
- *  Every word is the service's. */
-export function nextSetups(block, n = 4, sectorOf = null) {
-  if (!block || block.desk_visible !== true) return null;
-  const picks = list(block.picks).filter(p => p && p.symbol);
-  const provisional = block.provisional === true;
-  const extra = p => (provisional
-    ? [str(p.live && p.live.grade), str(p.plain && p.plain.day_move), str(p.plain && p.plain.hold)].filter(Boolean).join(' · ')
-    : '');
-  const first = picks.slice(0, n).map(p => ({...pickRow(p, null, sectorOf), extra: extra(p)}));
-  return {heading: str(block.heading), count: picks.length, first, more: Math.max(0, picks.length - first.length),
-    provisional, overnight: str(block.overnight), changes: str(block.changes && block.changes.text)};
-}
-
 /** The Morning brief's one line (premarket plan `morning_brief.watchlist`), or '' when there is none. */
 export function briefLine(brief) {
   const w = brief && brief.watchlist;

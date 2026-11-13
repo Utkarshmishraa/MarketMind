@@ -59,7 +59,7 @@ def test_a_stock_card_past_the_chase_limit_is_judged_by_the_one_chase_rule_and_g
     assert checks["premium_chase"]["limit"] == 5.0
     reason = desk_action.chase_reason(shown, desk_action.levels_of(shown))
     assert reason == "Price already ran: alert price 100.00, now 105.60 (+5.6%); chase limit 5%"
-    out = desk_action.verdict(shown, "items", advisory=True)
+    out = desk_action.verdict(shown, "items")
     assert out.get("not_actionable") == "Price already ran", out
 
 

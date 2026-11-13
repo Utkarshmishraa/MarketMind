@@ -37,9 +37,9 @@ def store(tmp_path):
 
 
 def _log(store, trigger, state, check=None, *, source="watchlist", family="WATCH", scenario=None, regime=None,
-         current=None, minute=0, words="", idea_id=None, session=TODAY):
+         current=None, minute=0, words="", idea_id=None, session=TODAY, scenario_hash=None):
     at = (NOW.replace(hour=9, minute=30) + timedelta(minutes=minute)).isoformat()
-    audit = {"scenario": {"id": scenario} if scenario else None,
+    audit = {"scenario": {"id": scenario, "config_hash": scenario_hash} if scenario else None,
              "regime": {"state": regime, "current": current, "previous": None, "change_reason": "fixture"}}
     with store.connect() as conn:
         conn.execute("INSERT INTO option_lane_log (mode, session, trigger_id, state, failed_check, words, source, family,"

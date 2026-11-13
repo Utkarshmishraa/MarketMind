@@ -445,26 +445,6 @@ def _iso(stamp: datetime) -> str:
     return stamp.astimezone(timezone.utc).isoformat()
 
 
-def create_link_on_approval(store, item: dict, now: datetime | None = None) -> dict | None:
-    """Approving an entry idea (link.categories / link.entry_events) creates its WAITING_ENTRY link. Live only.
-    T-1037 (AT-3): a STOCK_IDEA links on its NSE cash symbol, BUY only (a SELL stock idea is never offered)."""
-    if getattr(store, "mode", "LIVE") != "LIVE":
-        return None
-    cfg = load_monitoring()
-    payload = item.get("payload") or {}
-    if item.get("category") not in cfg["link_categories"] or payload.get("event_type") not in cfg["link_entry_events"] \
-            or not payload.get("idea_id"):
-        return None
-    now = now or clock()
-    idea = store.ideas_by_id([payload["idea_id"]]).get(payload["idea_id"])
-    if item.get("category") == "STOCK_IDEA" and str((idea or {}).get("side") or payload.get("side") or "").upper() != "BUY":
-        return None
-    session = now.astimezone(IST).date()
-    link = store.create_link(item, idea, _iso(now), _iso(_at(session, close_on(cfg, session))), session.isoformat())
-    _log.info("link_waiting link_id=%s idea_id=%s", link["link_id"], link["idea_id"])
-    return link
-
-
 def _entry_time(position: dict) -> datetime | None:
     return _parse(position.get("opened_at")) or _parse(position.get("first_seen"))
 
@@ -1537,6 +1517,17 @@ def _desk_actions(store, lanes: dict[str, list[dict]], now: datetime, writes: bo
                     item.pop(NOW_KEY, None)
 
 
+def _lane_setups(store, session: str) -> list[dict]:
+    """T-3405: the session's options lane triggers for why_none (option_lane.record.session_setups); none when the lane
+    log cannot be read (the count then covers the queue rows only, as before)."""
+    try:
+        from ideas.ideas.option_lane import record as lane_record
+        return lane_record.session_setups(store, session)
+    except Exception:  # noqa: BLE001 - a count only: the queue rows are still counted
+        _log.warning("lane_setups_unreadable", exc_info=True)
+        return []
+
+
 def _stamp_desk(store, lanes: dict[str, list[dict]], now: datetime, writes: bool) -> dict:
     """T-2111: stamp every queue row with its desk_action (ideas/ideas/desk_action.py, the one rule). A TAKE row's
     ready_since is the first firing of its READY_TO_TAKE alert (read here on every build); the worker pass (``writes``,
@@ -1565,7 +1556,7 @@ def _stamp_desk(store, lanes: dict[str, list[dict]], now: datetime, writes: bool
             desk_action.stamp(lanes, ready(), seen=seen)
         except Exception:  # noqa: BLE001 - retried on the next pass (one alert per idea and session)
             _log.warning("ready_to_take_report_failed", exc_info=True)
-    why = desk_action.why_none(seen, now)
+    why = desk_action.why_none(seen, now, _lane_setups(store, session))
     if live_pass:   # T-3111: why_none lived only in this read; the verdict and failing check are kept when they change
         from ideas.ideas import quiet_log
         session = now.astimezone(IST).date()

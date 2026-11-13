@@ -23,22 +23,32 @@ Every figure is net after costs (``costs``: one futures round trip, ``tomorrow_w
 development, by year and by market type (NIFTY's ``cup_handle_study.market_types`` on its own day closes).
 
 The tier (owner 8 Nov 2026: "we should not target 100 % accuracy from these results but should look for an edge that can help us"), per line on
-development, re-read every night:
-  PROVEN      n >= 30, mean > 0, t >= 3, both halves > 0, every neighbour reading's mean > 0, and Holm-adjusted p <= 0.05 with m = EVERY try the
-              library has counted (the studies' recorded tries in research_searches.jsonl / research_trials.jsonl plus the nightly rows of the
-              runtime trial ledger). May become an idea family only with certification and the owner's approval.
-  SMALL EDGE  n >= 30, mean > 0, t >= 2, both halves > 0, more than half of the neighbour readings > 0, and Benjamini-Hochberg q <= 0.10 over the
-              library's primary lines scored tonight (each fixed before any outcome). A labelled tilt or ranking input later, scored forward.
+development, re-read every night. T-3433 (owner 13 Nov 2026, method audit section C, docs/DECISIONS.md) grades the way sound practice does;
+the method pieces are ``backtest.research.grading`` with their sources:
+  PROVEN      n >= 30, net mean > 0, t >= 3 (Harvey, Liu and Zhu 2016), both halves > 0, every neighbour reading's mean > 0, AND
+              (a) a Deflated Sharpe probability >= 0.95 (Bailey and Lopez de Prado 2014) over the rule family's EFFECTIVE trials: its tries
+                  clustered by the correlation of their daily net results, other families' tries not counted; a live My strategy row,
+                  mined from the big searches, carries every try the library counted (T-3363's total, in full);
+              (b) one untouched confirmation: the forward record (charged as the instrument alerted) over 12+ months, t >= 2, same sign;
+              (c) a net mean of at least 1.5x the round trip of the instrument alerted.
+              Holm over every try counted (``trial_ledger.one_try_count``, T-3121's 8.2 M included) stays on every line as a label
+              (``holm_p``). May become an idea family only with certification and the owner's approval.
+  SMALL EDGE  n >= 30, mean > 0, t >= 2, both halves > 0, more than half of the neighbour readings > 0, and a hierarchical BH q <= 0.10
+              (Benjamini and Bogomolov 2014: a Simes p per rule family, BH across the families, then BH within the selected ones). Only
+              scored lines enter: a registered line not scored yet is NOT SCORED YET, never graded and never a p of 1; the night runs the
+              library in seven shards (one first each night) so every rule is scored within a week. A labelled tilt, scored forward.
   NO EDGE     anything else.
-  Walk-forward: a forward record of 30 or more trades with a mean <= 0 lowers the tier by one, said in its reasons.
+  Every grade is on the line's RAW net after costs (the owner trades the money); every line carries its gross edge against its cost a
+  trade (``cost_words``) and the round trip of the instrument alerted. Grades are labels and never block an alert (D-013).
+  Walk-forward: a forward record of 30 or more trades with a mean <= 0 lowers the tier by one, said in its reasons. The forward record is
+  charged as the instrument alerted (an ATM option for index rules and the live My strategy rows: charges, measured spread, theta net of
+  the move's convexity; the basis is on every forward figure), not as futures.
   CONTROL (T-3256, owner 8 Nov 2026): a row named CONTROL_* is a no-signal baseline (its detector's ``control``: an entry on every Nth
   candle, both sides, through the same trade path). It is never graded, never a try and never fires. Every rule row with a matching control
-  (same universe, bar timeframe and the detector's ``control_group``: its timeframes and hold) is graded on its EDGE OVER THE CONTROL in each
-  line: mean, both halves and t are the rule's minus the control's same line (same market type and side); the t is Welch's on the two
-  day-clustered standard errors (conservative: it ignores that both share days). Neighbour readings keep their own after-cost mean (the
-  control runs the primary hold only). A row without a matching control is graded on its raw mean and its basis says "no control".
-p is one-sided from the day-clustered t (normal approximation). There is no Hansen SPA test in the project; Holm over every counted try is the
-stated adjustment for PROVEN (conservative), BH over the registered primary lines for SMALL EDGE.
+  (same universe, bar timeframe and the detector's ``control_group``: its timeframes and hold) shows its EDGE OVER THE CONTROL in each
+  line beside the grade, as a label ("does the trigger add information"): mean = the rule's minus the control's same line (mean of per-day
+  means); t is Welch's on the two day-clustered standard errors.
+p is one-sided from the day-clustered t (normal approximation).
 
 T-3249 market-type cells: a detector may label each signal with the backtest's own regime at signal time (``RuleInput.market_type``,
 ``Data.market_type``: NIFTY's daily trend as of the previous close, TREND_UP / RANGE / TREND_DOWN, the gate cells' label) and name its lines as
@@ -91,18 +101,21 @@ DELIVERY_NOTIONAL = 100_000.0
 MIN_DEV_BARS = 60
 LAYERS = {"development": "UNDERLYING_REPLAY", "forward": "UNDERLYING_FORWARD"}
 PROVEN, SMALL_EDGE, NO_EDGE = "PROVEN", "SMALL EDGE", "NO EDGE"
+NOT_SCORED = "NOT SCORED YET"   # T-3433 C2: a registered line with no development result yet: never graded, never a p of 1
 CONTROL_PREFIX, CONTROL = "CONTROL_", "CONTROL"   # T-3256: a no-signal control row's name prefix and its result state
 TIERS = (NO_EDGE, SMALL_EDGE, PROVEN)
 LABEL = ("RESEARCH · NOT CERTIFIED · paper, not advice. Development sessions (holdout never read) and forward sessions after each rule was fixed. "
          "Net after costs (costs.yaml) as % of entry, on the underlying. F&O stocks are today's list, so survivorship is in every stock figure. "
          "No idea, alert or order comes from a research rule. Rows marked CONTROL are a no-signal baseline (an entry on every Nth candle, same "
-         "stocks, exits and costs), never graded: where a rule has one, its grade is its edge over that control, not its raw mean.")
-TIER_BASIS = (f"PROVEN: n >= {MIN_N}, after-cost mean > 0, t >= {PROVEN_T:g}, both halves > 0, every neighbour reading > 0, Holm p <= {HOLM_ALPHA:g} "
-              f"over every try counted. SMALL EDGE: n >= {MIN_N}, mean > 0, t >= {EDGE_T:g}, both halves > 0, most neighbours > 0, BH q <= {BH_Q:g} "
-              f"over tonight's primary lines. A forward record of {MIN_N}+ trades with mean <= 0 lowers the tier one step. "
-              "Where a rule has a no-signal CONTROL (same universe, timeframe and hold; an entry on every Nth candle), mean, halves and t are "
-              "the rule's EDGE OVER THE CONTROL in the same market type and side (Welch t on day-clustered errors), not its raw mean; "
-              "neighbour readings keep their own mean. A rule without a control is graded on its raw mean (\"no control\").")
+         "stocks, exits and costs), never graded: where a rule has one, its edge over that control is shown beside the grade (the grade is on the rule's own net).")
+TIER_BASIS = (f"Every grade is on the line's own net after costs. PROVEN: n >= {MIN_N}, net mean > 0, t >= {PROVEN_T:g}, both halves > 0, every "
+              "neighbour reading > 0, a deflated Sharpe of at least 95 % over the rule family's effective tries (similar tries grouped as one), "
+              "a forward record of 12+ months with t >= 2 and the same sign, and a net mean of at least 1.5x the round trip of the instrument "
+              f"alerted. SMALL EDGE: n >= {MIN_N}, mean > 0, t >= {EDGE_T:g}, both halves > 0, most neighbours > 0, and a false-discovery q <= {BH_Q:g} "
+              "by rule family, then within it, over the scored lines; a line not scored yet is never graded. "
+              f"A forward record of {MIN_N}+ trades with mean <= 0 lowers the tier one step; it is charged as the option alerted. "
+              "Where a rule has a no-signal control, its edge over plain entering is shown beside the grade, not used for it. "
+              "A grade is a label: it never blocks an alert.")
 _log = logging.getLogger(__name__)
 
 
@@ -392,24 +405,102 @@ def cost_pct(row: dict, ev: dict, costs: dict, memo: dict) -> float:
     return total / (entry * qty) * 100
 
 
-def priced(row: dict, events: list[dict], costs: dict) -> list[dict]:
+OPTION, FUTURES, DELIVERY = "option", "futures", "delivery"
+
+
+def traded_instrument(row: dict, symbol: str | None) -> str:
+    """T-3433 C4: what the owner is alerted on for this rule and symbol: an option for every index rule (the owner trades index rules as
+    options) and every live My strategy row (option alerts, config/my_strategies.yaml); delivery for a delivery row; futures for a stock
+    research row (research only: nothing is alerted on it)."""
+    if row["costs"] == "delivery":
+        return DELIVERY
+    from backtest.research.grading import option_class
+    return OPTION if live_alert_row(row) or option_class(str(symbol or "")) in ("NIFTY", "BANKNIFTY") else FUTURES
+
+
+def traded_cost_pct(row: dict, ev: dict, costs: dict, memo: dict) -> float:
+    """T-3433 C4: one round trip of the instrument alerted (``traded_instrument``), % of the underlying's entry. An option's hold for theta:
+    the event's ``held_sessions`` when its detector gives it, else one session (an intraday rule: an upper bound, open to close; a day rule:
+    at least one session)."""
+    if traded_instrument(row, ev.get("symbol")) != OPTION:
+        return cost_pct(row, ev, costs, memo)
+    from backtest.research.grading import option_cost_pct
+    spot = ev.get("entry_price") or ev.get("level")
+    if not spot:
+        return float("nan")
+    day = date.fromisoformat(ev["entry_day"] or ev["signal_day"])
+    return option_cost_pct(str(ev.get("symbol") or ""), float(spot), day, float(ev.get("held_sessions") or 1.0), costs,
+                           memo.setdefault("option", {}), move_pct=ev.get("gross_pct"))[0]
+
+
+def traded_basis(row: dict) -> str:
+    """The plain basis of a rule's traded-instrument cost (C4)."""
+    from backtest.research.grading import OPTION_BASIS
+    if row["costs"] == "delivery":
+        return "equity delivery on Rs 1,00,000 (costs.yaml), as charged"
+    hold = "theta over one session, open to close (an upper bound for an intraday rule)" if TIMEFRAMES.get(row["timeframe"]) else \
+        "theta over one session (at least: the record holds no hold length)"
+    alerted = "index symbols and every live My strategy row" if not live_alert_row(row) else "every symbol (a live My strategy row)"
+    return f"{OPTION_BASIS}; {hold}; option on {alerted}, futures round trip on a stock research row (nothing alerted)"
+
+
+def priced(row: dict, events: list[dict], costs: dict, charge: str = "registered") -> list[dict]:
+    """Each closed event with its ``net_pct`` after costs: ``charge`` "registered" uses the row's ``costs`` (development), "traded" the
+    instrument alerted (``traded_cost_pct``, the forward record: T-3433 C4). Every trade also carries ``cost_pct`` (what it was charged) and
+    ``traded_cost_pct`` (the alerted instrument's round trip) for the gross-against-cost figures (C5)."""
     memo: dict = {}
     out = []
     for ev in events:
         if ev["gross_pct"] is None:
             continue
-        net = ev["gross_pct"] - cost_pct(row, ev, costs, memo)
+        registered = cost_pct(row, ev, costs, memo)
+        traded = traded_cost_pct(row, ev, costs, memo) if traded_instrument(row, ev.get("symbol")) == OPTION else registered
+        charged = traded if charge == "traded" else registered
+        net = ev["gross_pct"] - charged
         if math.isfinite(net):
-            out.append({**ev, "net_pct": net})
+            out.append({**ev, "net_pct": net, "cost_pct": charged, "traded_cost_pct": traded})
     return out
 
 
 def _line(values: list[float], days: list[str]) -> dict:
+    from backtest.research.grading import moments
     from backtest.tools.flag_pole_study import line
     out = line(values, days)
     if out.get("n"):
         out["se"] = clustered_se(values, days)
+        out["day_mean"] = day_mean(values, days)
+        out.update(moments(list(_per_day(values, days).values())))
     return out
+
+
+def _per_day(values: list[float], days: list[str]) -> dict:
+    """{day: mean of that day's values} (finite values only)."""
+    per: dict = defaultdict(list)
+    for v, d in zip(values, days):
+        if v is not None and math.isfinite(float(v)):
+            per[d].append(float(v))
+    return {d: sum(v) / len(v) for d, v in per.items()}
+
+
+def _costs_of(block: dict, trades: list[dict]) -> dict:
+    """T-3433 C5: the line's mean gross, mean cost charged and mean round trip of the instrument alerted, % a trade."""
+    if not trades or any(t.get(k) is None for t in trades for k in ("gross_pct", "cost_pct", "traded_cost_pct")):
+        return block
+    n = len(trades)
+    block["gross_mean"] = round(sum(t["gross_pct"] for t in trades) / n, 4)
+    block["cost_mean"] = round(sum(t["cost_pct"] for t in trades) / n, 4)
+    block["traded_cost_mean"] = round(sum(t["traded_cost_pct"] for t in trades) / n, 4)
+    return block
+
+
+def day_mean(values: list[float], days: list[str]) -> float | None:
+    """Audit 13 Nov 2026: the mean of per-day means, the estimator the day-clustered t and ``se`` belong to (``mean`` is per trade)."""
+    per: dict = defaultdict(list)
+    for v, d in zip(values, days):
+        if v is not None and math.isfinite(float(v)):
+            per[d].append(float(v))
+    means = [sum(v) / len(v) for v in per.values()]
+    return round(sum(means) / len(means), 6) if means else None
 
 
 def clustered_se(values: list[float], days: list[str]) -> float | None:
@@ -430,7 +521,7 @@ def clustered_se(values: list[float], days: list[str]) -> float | None:
 def score(trades: list[dict], half_cut: str | None, market: dict[str, str]) -> dict:
     """n, days, mean, median, win %, t of the net; both halves; by year; by market type."""
     net, days = [t["net_pct"] for t in trades], [t["signal_day"] for t in trades]
-    out = {"all": _line(net, days), "outcomes": dict(sorted(_count(t["outcome"] for t in trades).items()))}
+    out = {"all": _costs_of(_line(net, days), trades), "outcomes": dict(sorted(_count(t["outcome"] for t in trades).items()))}
     if half_cut:
         first = [t for t in trades if t["signal_day"] < half_cut]
         second = [t for t in trades if t["signal_day"] >= half_cut]
@@ -470,10 +561,13 @@ def fold_trades(trades: list[dict], half_cut: str | None, market: dict[str, str]
     for t in trades:
         net = float(t["net_pct"])
         a = out.setdefault(_key(t["line"], t["reading"]), {"days": {}, "values": {}, "outcomes": {}})
-        day = a["days"].setdefault(t["signal_day"], [0, 0.0, 0])
+        day = a["days"].setdefault(t["signal_day"], [0, 0.0, 0, 0.0, 0.0, 0.0])
         day[0] += 1
         day[1] += net
         day[2] += 1 if net > 0 else 0
+        day[3] += float(t.get("gross_pct") or 0.0)   # T-3433 C5: gross, cost charged, round trip of the instrument alerted
+        day[4] += float(t.get("cost_pct") or 0.0)
+        day[5] += float(t.get("traded_cost_pct") or 0.0)
         value = f"{round(net, MEDIAN_DECIMALS):.{MEDIAN_DECIMALS}f}"
         for bucket in _blocks_of(t["signal_day"], half_cut, market):
             counts = a["values"].setdefault(bucket, {})
@@ -486,11 +580,10 @@ def merge_folds(into: dict, part: dict) -> dict:
     """Adds ``part`` (one symbol's ``fold_trades``) into ``into``; returns ``into``."""
     for key, a in part.items():
         b = into.setdefault(key, {"days": {}, "values": {}, "outcomes": {}})
-        for day, (n, total, wins) in a["days"].items():
-            got = b["days"].setdefault(day, [0, 0.0, 0])
-            got[0] += n
-            got[1] += total
-            got[2] += wins
+        for day, sums in a["days"].items():
+            got = b["days"].setdefault(day, [0, 0.0, 0] + [0.0] * (len(sums) - 3))
+            for i, v in enumerate(sums[:len(got)]):
+                got[i] += v
         for bucket, counts in a["values"].items():
             mine = b["values"].setdefault(bucket, {})
             for value, c in counts.items():
@@ -526,8 +619,14 @@ def _agg_line(days: dict, counts: dict | None) -> dict:
     sd = math.sqrt(sum((m - sum(means) / k) ** 2 for m in means) / (k - 1)) if k >= 2 else None
     t = round(float((sum(means) / k) / (sd / math.sqrt(k))), 2) if n >= 2 and sd else None
     median = _median_of(counts or {})
-    return {"n": int(n), "days": k, "mean": round(total / n, 3), "median": None if median is None else round(median, 3),
-            "win_pct": round(wins / n * 100, 1), "t": t, "se": None if sd is None else round(sd / math.sqrt(k), 6)}
+    from backtest.research.grading import moments
+    out = {"n": int(n), "days": k, "mean": round(total / n, 3), "median": None if median is None else round(median, 3),
+           "win_pct": round(wins / n * 100, 1), "t": t, "se": None if sd is None else round(sd / math.sqrt(k), 6),
+           "day_mean": round(sum(means) / k, 6), **moments(means)}
+    if all(len(v) >= 6 for v in days.values()):   # T-3433 C5 (a fold written before it has no cost sums)
+        out.update({"gross_mean": round(sum(v[3] for v in days.values()) / n, 4), "cost_mean": round(sum(v[4] for v in days.values()) / n, 4),
+                    "traded_cost_mean": round(sum(v[5] for v in days.values()) / n, 4)})
+    return out
 
 
 def score_fold(a: dict | None, half_cut: str | None, market: dict[str, str]) -> dict:
@@ -570,28 +669,39 @@ def _se(block: dict) -> float | None:
     return abs(float(mean) / float(t)) if t and mean is not None else None
 
 
+def _center(block: dict) -> float | None:
+    """Audit 13 Nov 2026: the mean the day-clustered ``se`` belongs to: ``day_mean`` (per-day means averaged); a block scored before it was kept
+    falls back to its per-trade ``mean`` (the same when every day has one trade, as on the index lines)."""
+    v = block.get("day_mean")
+    if v is None:
+        v = block.get("mean")
+    return None if v is None else float(v)
+
+
 def edge_over_control(line: dict, control: dict | None) -> dict | None:
     """T-3256: the rule line's EDGE OVER the control's same line, shaped as a line for ``tier_of``: ``all`` (the rule's n and days; mean =
-    rule mean minus control mean; t = Welch's on the two day-clustered standard errors) and both halves' differences. None when the control
+    rule mean minus control mean, each the mean of per-day means (``_center``: the estimator the se belongs to); t = Welch's on the two day-clustered standard errors) and both halves' differences. None when the control
     has no trade in this line."""
     a, c = (line or {}).get("all") or {}, ((control or {}).get("all") or {})
-    if not a.get("n") or not c.get("n") or a.get("mean") is None or c.get("mean") is None:
+    if not a.get("n") or not c.get("n") or _center(a) is None or _center(c) is None:
         return None
-    diff = float(a["mean"]) - float(c["mean"])
+    diff = _center(a) - _center(c)
     se_a, se_c = _se(a), _se(c)
     se = math.sqrt(se_a ** 2 + se_c ** 2) if se_a is not None and se_c is not None else None
     t = round(diff / se, 2) if se else None
     halves = {}
     for half in ("first", "second"):
         h, ch = ((line or {}).get("halves") or {}).get(half) or {}, ((control or {}).get("halves") or {}).get(half) or {}
-        ok = h.get("n") and ch.get("n") and h.get("mean") is not None and ch.get("mean") is not None
-        halves[half] = {"n": h.get("n") or 0, "mean": round(float(h["mean"]) - float(ch["mean"]), 3) if ok else None}
+        ok = h.get("n") and ch.get("n") and _center(h) is not None and _center(ch) is not None
+        halves[half] = {"n": h.get("n") or 0, "mean": round(_center(h) - _center(ch), 3) if ok else None}
     return {"all": {"n": a["n"], "days": a.get("days"), "mean": round(diff, 3), "t": t, "control_mean": c["mean"], "control_n": c["n"]},
             "halves": halves}
 
 
-def tier_of(line: dict, neighbours: list[dict], holm_p: float | None, bh_q: float | None, forward: dict | None) -> dict:
-    """The line's tier with every check and the reasons it is not higher."""
+def tier_of(line: dict, neighbours: list[dict], holm_p: float | None, bh_q: float | None, forward: dict | None, proof: dict | None = None) -> dict:
+    """The line's tier with every check and the reasons it is not higher. T-3433: PROVEN also needs every check of ``proof`` (``proof_checks``:
+    the Deflated Sharpe over the family's effective trials, one untouched out-of-sample confirmation, net >= 1.5x the traded round trip);
+    without it (a caller with no library context) PROVEN is out of reach. ``holm_p`` (Holm over every try counted) is a label, no check."""
     a = line.get("all") or {}
     halves = line.get("halves") or {}
     t = a.get("t")
@@ -599,7 +709,7 @@ def tier_of(line: dict, neighbours: list[dict], holm_p: float | None, bh_q: floa
     pos = sum(1 for n in neighbours if _positive(n))
     common = {"n>=30": (a.get("n") or 0) >= MIN_N, "mean>0": (a.get("mean") or 0) > 0 and bool(a.get("n")), "both halves>0": both}
     proven = {**common, "t>=3": t is not None and t >= PROVEN_T, "every neighbour>0": bool(neighbours) and pos == len(neighbours),
-              f"Holm p<={HOLM_ALPHA:g}": holm_p is not None and holm_p <= HOLM_ALPHA}
+              **(proof if proof else {"deflated Sharpe, out-of-sample and cost checks": False})}
     edge = {**common, "t>=2": t is not None and t >= EDGE_T, "most neighbours>0": bool(neighbours) and pos * 2 > len(neighbours),
             f"BH q<={BH_Q:g}": bh_q is not None and bh_q <= BH_Q}
     tier = PROVEN if all(proven.values()) else SMALL_EDGE if all(edge.values()) else NO_EDGE
@@ -613,17 +723,84 @@ def tier_of(line: dict, neighbours: list[dict], holm_p: float | None, bh_q: floa
             "reasons": reasons}
 
 
+def _sr(block: dict) -> float | None:
+    if block.get("sr") is not None:
+        return float(block["sr"])
+    t, days = block.get("t"), block.get("days") or block.get("n")
+    return float(t) / math.sqrt(days) if t is not None and days else None
+
+
+def family_trials(result: dict, library_tries: int) -> dict:
+    """T-3433 C1(a): {"trials", "sr_var", "basis"} the Deflated Sharpe of a rule's lines is taken over. The family's EFFECTIVE trials (its
+    tries clustered, ``development.family``); a family scored before T-3433 has no clusters, so every declared try counts as independent
+    (more trials: a higher bar). A live My strategy row was mined from the big searches (T-3121's 8.2 M grid and others): it carries every
+    try the library counted, in full (the parent-search penalty, committee F7)."""
+    from backtest.research.grading import sharpe_variance
+    dev = result.get("development") or {}
+    lines = dev.get("lines") or {}
+    srs = {_key(line, reading): _sr((b or {}).get("all") or {}) for line, readings in lines.items() for reading, b in readings.items()}
+    fam = dev.get("family") or {}
+    clusters = fam.get("clusters") or []
+    if clusters:
+        reps = []
+        for c in clusters:
+            v = [srs[k] for k in c if srs.get(k) is not None]
+            if v:
+                reps.append(sum(v) / len(v))
+        trials = int(fam.get("effective") or len(clusters))
+        basis = f"{trials} effective trials of {fam.get('tries')} tries ({fam.get('method')})"
+    else:
+        reps = [v for v in srs.values() if v is not None]
+        trials, basis = max(len(srs), 1), f"{len(srs)} tries, each counted as independent (scored before the clustering: a higher bar)"
+    sr_var = sharpe_variance(reps) if len(reps) >= 2 else sharpe_variance([v for v in srs.values() if v is not None])
+    if str(result.get("detector") or "").startswith(LIVE_DETECTOR):
+        trials = max(int(library_tries), trials)
+        basis = f"every try the library counted ({library_tries}): this rule was chosen from the big searches, so their tries count in full"
+    return {"trials": trials, "sr_var": sr_var, "basis": basis}
+
+
+def proof_checks(result: dict, block: dict, forward: dict | None, family: dict) -> tuple[dict, dict]:
+    """T-3433 C1: the three PROVEN checks of one line beyond the common ones, and the figures behind them.
+    (a) Deflated Sharpe probability >= 0.95 over the family's trials (``family_trials``; Bailey and Lopez de Prado 2014).
+    (b) one untouched confirmation: the forward record (charged as the instrument alerted) over at least 12 months, t >= 2 with the
+        development sign. The holdout read once (backtest.core.holdout_once, with the owner's approval) is not wired into the library, so
+        the forward record is the confirmation.
+    (c) net mean a trade >= 1.5 x the round trip of the instrument alerted (development, the cost measured on the line)."""
+    from backtest.research.grading import COST_MULTIPLE, DSR_MIN, OOS_DAYS, OOS_T, deflated
+    a = block.get("all") or {}
+    dsr = deflated(a, family["trials"], family["sr_var"])
+    f = (forward or {}).get("all") or {}
+    fwd = result.get("forward") or {}
+    try:
+        span = (date.fromisoformat(str(fwd.get("to"))) - date.fromisoformat(str(fwd.get("from")))).days
+    except ValueError:
+        span = 0
+    same_sign = (f.get("mean") or 0) > 0 and (a.get("mean") or 0) > 0
+    oos = span >= OOS_DAYS and f.get("t") is not None and f["t"] >= OOS_T and same_sign
+    traded = a.get("traded_cost_mean")
+    cost_ok = traded is not None and a.get("mean") is not None and float(a["mean"]) >= COST_MULTIPLE * float(traded)
+    checks = {f"deflated Sharpe>={DSR_MIN:g}": dsr.get("state") == "OK" and dsr["dsr"] >= DSR_MIN,
+              f"out-of-sample t>={OOS_T:g} over {OOS_DAYS}+ days": bool(oos),
+              f"net>={COST_MULTIPLE:g}x traded cost": bool(cost_ok)}
+    figures = {"deflated_sharpe": dsr.get("dsr"), "dsr_sr0": dsr.get("sr0"), "dsr_trials": family["trials"], "dsr_basis": family["basis"],
+               "dsr_moments": dsr.get("moments"), "forward_days": span,
+               "cost_check": None if traded is None else f"net {float(a['mean']):+.3f} % against {COST_MULTIPLE:g} x {float(traded):.3f} %"}
+    return checks, figures
+
+
+def cost_words(block: dict, row_costs: str | None) -> str:
+    """T-3433 C5: the plain gross-against-cost line shown beside every grade."""
+    a = block or {}
+    g, c, tc = a.get("gross_mean"), a.get("cost_mean"), a.get("traded_cost_mean")
+    if g is None or c is None:
+        return "gross edge and cost a trade: measured on this rule's next development run"
+    out = f"gross {float(g):+.3f} % a trade, cost {float(c):.3f} % ({row_costs or 'as charged'})"
+    if tc is not None and abs(float(tc) - float(c)) > 1e-9:
+        out += f"; the option alerted costs about {float(tc):.3f} %"
+    return out + ("; the edge is eaten by costs" if 0 < float(g) <= float(c) else "")
+
+
 # ------------------------------------------------------------------------------------------------- tries
-
-def study_tries(ticket: str, searches: Path | None = None, register: Path | None = None) -> int:
-    """The tries the rule's own study recorded: its research_searches rows' combinations_tried, or its research_trials rows if more."""
-    from backtest import trial_ledger
-    folder = Path(trial_ledger.__file__).resolve().parent
-    searched = sum(int(r.get("combinations_tried") or 0) for r in trial_ledger.read_rows(searches or folder / "research_searches.jsonl")
-                   if r.get("ticket") == ticket)
-    registered = sum(1 for r in trial_ledger.read_rows(register or trial_ledger.STUDY_REGISTER) if r.get("ticket") == ticket)
-    return max(searched, registered)
-
 
 def trial_rows(row: dict, version: str, evaluated_at: str) -> list[dict]:
     from backtest import trial_ledger
@@ -633,11 +810,6 @@ def trial_rows(row: dict, version: str, evaluated_at: str) -> list[dict]:
     rows += trial_ledger.study_rows_for(row["ticket"], f"backtest.research_rules:{row['name']}", [LAYERS["forward"]], evaluated_at, version,
                                         row["name"], [f"{line} · {PRIMARY}" for line, reading in declared_tries(row) if reading == PRIMARY])
     return [{**r, "source": "RESEARCH_RULE"} for r in rows]
-
-
-def nightly_tries(ledger: Path, name: str) -> int:
-    from backtest import trial_ledger
-    return sum(1 for r in trial_ledger.read_rows(ledger) if r.get("source") == "RESEARCH_RULE" and r.get("family") == name)
 
 
 # ------------------------------------------------------------------------------------------------- one rule
@@ -698,8 +870,17 @@ def development_block(row: dict, data: Data, costs: dict, market: dict, parts: P
     lines: dict = {}
     for line, reading in declared_tries(row):
         lines.setdefault(line, {})[reading] = score(groups.get((line, reading), []), half_cut, market)
+    series = {_key(line, reading): _per_day([t["net_pct"] for t in groups.get((line, reading), [])],
+                                            [t["signal_day"] for t in groups.get((line, reading), [])]) for line, reading in declared_tries(row)}
     return {"span": [dev[0], dev[-1]] if dev else None, "sessions": len(dev), "holdout_from": data.holdout_from, "symbols": len(symbols),
-            "signals": len(events), "lines": lines}
+            "signals": len(events), "lines": lines, "family": family_of(series)}
+
+
+def family_of(series: dict) -> dict:
+    """T-3433 C1(a): the rule family's tries clustered by their daily net results (``grading.effective_trials``): the effective number of
+    independent trials the Deflated Sharpe Ratio counts, and the clusters (try keys "line<TAB>reading")."""
+    from backtest.research.grading import effective_trials
+    return effective_trials(series)
 
 
 def _development_aggregated(row: dict, data: Data, costs: dict, market: dict, parts: Path | None, key: str | None, deadline: float | None,
@@ -726,8 +907,10 @@ def _development_aggregated(row: dict, data: Data, costs: dict, market: dict, pa
     lines: dict = {}
     for line, reading in declared_tries(row):
         lines.setdefault(line, {})[reading] = score_fold(total.get(_key(line, reading)), half_cut, market)
+    series = {_key(line, reading): {d: v[1] / v[0] for d, v in ((total.get(_key(line, reading)) or {}).get("days") or {}).items() if v[0]}
+              for line, reading in declared_tries(row)}
     return {"span": [dev[0], dev[-1]] if dev else None, "sessions": len(dev), "holdout_from": data.holdout_from, "symbols": len(symbols),
-            "signals": signals, "lines": lines, "scored": "aggregate-first (T-3253): exact n, mean, win %, t; median at "
+            "signals": signals, "lines": lines, "family": family_of(series), "scored": "aggregate-first (T-3253): exact n, mean, win %, t; median at "
                                                          f"{MEDIAN_DECIMALS}-decimal net values"}
 
 
@@ -735,14 +918,15 @@ def forward_block(row: dict, data: Data, costs: dict, market: dict, session: dat
     """The primary reading after ``registered``, scored, and the session's signals."""
     symbols = rule_symbols(row, data)
     events = run_events(row, (forward_input(row, data, s, session) for s in symbols))
-    trades = priced(row, events, costs)
+    trades = priced(row, events, costs, charge="traded")   # T-3433 C4: charged as the instrument alerted
     lines = {}
     for line, reading in declared_tries(row):
         if reading == PRIMARY:
             lines[line] = score([t for t in trades if t["line"] == line], None, market)
     fired = [ev for ev in events if ev["signal_day"] == session.isoformat()]
     still_open = sum(1 for ev in events if ev["gross_pct"] is None)
-    return {"from": (row["registered"]).isoformat(), "to": session.isoformat(), "signals": len(events), "open": still_open, "lines": lines}, fired
+    return {"from": (row["registered"]).isoformat(), "to": session.isoformat(), "signals": len(events), "open": still_open, "lines": lines,
+            "cost_basis": traded_basis(row)}, fired
 
 
 def _dev_key(row: dict, version: str, data: Data) -> str:
@@ -786,17 +970,17 @@ def cells_basis(tries: int, cells: int) -> str:
     """The plain label of the market-type cells (T-3249)."""
     return (f"RESEARCH · NOT CERTIFIED. {cells} cells: rule x timeframe x side x market type at signal time (the backtest's regime label: "
             "NIFTY's daily trend as of the previous close, backtest.selection.regime, the gate cells' TREND_UP / RANGE / TREND_DOWN). "
-            f"A big search: PROVEN needs Holm p <= {HOLM_ALPHA:g} over EVERY try the library counted ({tries}, every cell x reading x layer "
-            f"included), so a cell needs a very large t; SMALL EDGE needs BH q <= {BH_Q:g} over tonight's primary lines. A cell with a "
-            "no-signal CONTROL (same universe, timeframe and hold) is graded on its edge over the control's same cell (edge_over_control_pct, "
-            "edge_t), not on its raw mean; control_mean_net_pct is what simply being in the market made. Net after costs on the underlying, "
-            "paper, not advice.")
+            f"A big search: every cell is a try of its rule family, so PROVEN's deflated Sharpe counts the family's effective tries; SMALL "
+            f"EDGE needs a false-discovery q <= {BH_Q:g} by rule family over the scored lines. Holm over every try the library counted "
+            f"({tries}) is shown as a label. A cell with a no-signal CONTROL (same universe, timeframe and hold) shows its edge over the "
+            "control's same cell beside the grade (edge_over_control_pct, edge_t); the grade is the cell's own net. Net after costs on the "
+            "underlying, paper, not advice.")
 
 
 def market_cells(results: list[dict]) -> list[dict]:
     """T-3249: one row per cell (rule x every cell field, e.g. timeframe x side x market type) of every rule whose lines are cells, with the
     primary reading's development n, win %, after-cost mean and t, its forward n and mean, and the line's tier (Holm over every try counted,
-    BH over tonight's primary lines). RESEARCH, NOT CERTIFIED."""
+    BH over every registered primary line). RESEARCH, NOT CERTIFIED."""
     out = []
     for r in results:
         fields = r.get("cell_fields")
@@ -818,14 +1002,35 @@ def market_cells(results: list[dict]) -> list[dict]:
 
 # ------------------------------------------------------------------------------------------------- the library's tiers
 
-def tiers(results: list[dict], library_tries: int, controls: dict[str, dict] | None = None) -> None:
-    """Adds ``tiers`` to every rule result: per line, its primary's tier (Holm over every counted try, BH over the primary lines). T-3256: a
-    result whose ``control_key`` names a control in ``controls`` (key -> the control row's result) is graded on its edge over that control's
-    same line (``edge_over_control``); every other line on its raw mean, with the reason in its ``basis``."""
+def registered_primary_lines(registry: dict) -> list[tuple[str, str]]:
+    """T-3363: (rule, line) of every registered rule's primary reading, scored tonight or not (controls are no rules). A row whose detector
+    cannot be read still counts as one line, so the BH denominator never shrinks with the night's budget or a broken detector."""
+    out = []
+    for row in registry["rules"]:
+        if _is_control(row["name"]):
+            continue
+        try:
+            lines = sorted({line for line, reading in declared_tries(row) if reading == PRIMARY})
+        except Exception:  # noqa: BLE001 - counted, never dropped: one line for the row
+            lines = []
+        out += [(row["name"], line) for line in lines] or [(row["name"], "")]
+    return out
+
+
+def tiers(results: list[dict], library_tries: int, controls: dict[str, dict] | None = None,
+          registered: list[tuple[str, str]] | None = None) -> None:
+    """Adds ``tiers`` to every rule result (T-3433, method audit 13 Nov 2026 section C):
+    * graded on the line's RAW net after costs (C3: the owner trades the money); where a no-signal control matches, its edge over the control
+      is shown beside as a label (``edge_over_control_pct``, ``edge_t``), never a check;
+    * SMALL EDGE's q is hierarchical BH over the rule families (C2, ``grading.hierarchical_bh``): only SCORED lines enter; a registered line
+      with no development result yet is NOT SCORED YET (never a p of 1, never a grade);
+    * PROVEN adds the Deflated Sharpe over the family's effective trials, one untouched out-of-sample confirmation and net >= 1.5x the
+      traded round trip (C1, ``proof_checks``); Holm over every try counted (``library_tries``) stays as a label (``holm_p``);
+    * every line carries its gross edge against its cost a trade (C5, ``cost_words``)."""
     from backtest.baseline import holm
-    from backtest.core.certify import bh_adjusted
+    from backtest.research.grading import hierarchical_bh
     controls = controls or {}
-    primary_p, graded = {}, {}
+    primary_p, families, graded = {}, defaultdict(dict), {}
     for r in results:
         control = controls.get(r.get("control_key")) if r.get("control_key") else None
         control_lines = ((control or {}).get("development") or {}).get("lines") or {}
@@ -834,35 +1039,68 @@ def tiers(results: list[dict], library_tries: int, controls: dict[str, dict] | N
                 continue
             edge = edge_over_control(readings[PRIMARY], (control_lines.get(line) or {}).get(PRIMARY)) if control else None
             if edge is not None:
-                basis = (f"edge over {control['name']} (no signal: an entry every Nth candle, same line {line}): rule mean minus control mean, "
-                         "Welch t on day-clustered errors")
+                basis = (f"graded on its own net after costs; beside it, the edge over {control['name']} (no signal: an entry every Nth candle, "
+                         f"same line {line}), a label only")
             elif control:
-                basis = f"{control['name']} has no trade in this line: graded on the raw mean"
+                basis = f"graded on its own net after costs ({control['name']} has no trade in this line)"
             elif r.get("control_missing"):
-                basis = f"its control {r['control_missing']} has no result yet: graded on the raw mean"
+                basis = f"graded on its own net after costs (its control {r['control_missing']} has no result yet)"
             else:
-                basis = "no control: graded on the raw mean"
-            graded[(r["name"], line)] = (edge or readings[PRIMARY], edge, control["name"] if edge is not None else None, basis)
-            primary_p[(r["name"], line)] = one_sided_p((graded[(r["name"], line)][0].get("all") or {}).get("t"))
-    every = {**{("try", i): 1.0 for i in range(max(0, library_tries - len(primary_p)))}, **primary_p}
-    adjusted = holm(every, HOLM_ALPHA)
-    q = bh_adjusted(primary_p) if primary_p else {}
+                basis = "graded on its own net after costs (no control)"
+            key = (r["name"], line)
+            graded[key] = (edge, control["name"] if edge is not None else None, basis)
+            primary_p[key] = one_sided_p((readings[PRIMARY].get("all") or {}).get("t"))
+            families[r["name"]][key] = primary_p[key]
+    adjusted = holm(primary_p, HOLM_ALPHA, m=library_tries)   # a label: every counted try is in m; the unscored ones at p = 1
+    q = hierarchical_bh(families, BH_Q)
+    names = {r.get("name") for r in results}
+    waiting = defaultdict(list)
+    for name, line in registered or []:
+        if name in names:
+            waiting[name].append(line)
     for r in results:
         r["tiers"] = {}
-        for line, readings in ((r.get("development") or {}).get("lines") or {}).items():
+        lines = ((r.get("development") or {}).get("lines") or {})
+        family = family_trials(r, library_tries) if lines else None
+        for line, readings in lines.items():
             if PRIMARY not in readings:
                 continue
             key = (r["name"], line)
             neighbours = [(v.get("all") or {}) for k, v in readings.items() if k != PRIMARY]
             fwd = ((r.get("forward") or {}).get("lines") or {}).get(line)
-            block, edge, control_name, basis = graded[key]
-            got = tier_of(block, neighbours, (adjusted.get(key) or (None,))[0], q.get(key), fwd)
+            edge, control_name, basis = graded[key]
+            checks, proof = proof_checks(r, readings[PRIMARY], fwd, family)
+            hb = q.get(key) or {}
+            got = tier_of(readings[PRIMARY], neighbours, (adjusted.get(key) or (None,))[0], hb.get("q"), fwd, checks)
             got["primary"] = readings[PRIMARY].get("all")
             got["forward"] = (fwd or {}).get("all")
             e = (edge or {}).get("all") or {}
-            got.update({"graded_on": "edge over control" if edge is not None else "raw mean", "control": control_name, "basis": basis,
-                        "control_mean_net_pct": e.get("control_mean"), "edge_over_control_pct": e.get("mean"), "edge_t": e.get("t")})
+            a = readings[PRIMARY].get("all") or {}
+            got.update({"graded_on": "raw net", "control": control_name, "basis": basis,
+                        "control_mean_net_pct": e.get("control_mean"), "edge_over_control_pct": e.get("mean"), "edge_t": e.get("t"),
+                        "family_q": hb.get("family_q"), "family_selected": hb.get("selected"), "bh_families": hb.get("families"),
+                        **proof, "gross_mean_pct": a.get("gross_mean"), "cost_mean_pct": a.get("cost_mean"),
+                        "traded_cost_mean_pct": a.get("traded_cost_mean"), "cost_words": cost_words(a, r.get("costs")),
+                        "forward_cost_basis": (r.get("forward") or {}).get("cost_basis")})
             r["tiers"][line] = got
+        for line in waiting.get(r.get("name"), []):
+            if line and line not in r["tiers"]:
+                r["tiers"][line] = {"tier": NOT_SCORED, "reasons": ["not scored yet: its development run waits for a night's budget"],
+                                    "basis": "not scored yet: never graded until scored"}
+
+
+def coverage_of(results: list[dict], registered: list[tuple[str, str]], shard: int) -> dict:
+    """T-3433 C2: how much of the library is scored: registered primary lines, how many carry a grade, how many wait (NOT SCORED YET), the
+    oldest run and tonight's shard, in plain words."""
+    graded = {(r.get("name"), line) for r in results for line, t in (r.get("tiers") or {}).items() if t.get("tier") != NOT_SCORED}
+    total = len(registered)
+    scored = sum(1 for k in registered if k in graded)
+    runs = sorted(r["ran_at"] for r in results if r.get("ran_at"))
+    from backtest.research.grading import SHARDS
+    return {"lines_registered": total, "lines_scored": scored, "lines_not_scored": total - scored, "oldest_run": runs[0] if runs else None,
+            "shard_tonight": shard, "shards": SHARDS,
+            "words": (f"{scored} of {total} registered lines scored; {total - scored} not scored yet (never graded until scored). The library "
+                      f"runs in {SHARDS} shards, one first each night, so each rule is meant to run within a week.")}
 
 
 def fired_rows(results: list[dict]) -> list[dict]:
@@ -916,7 +1154,7 @@ def live_alert_row(row: dict) -> bool:
 
 
 def night(session: date, data: Data, *, registry: dict, costs: dict, out: Path, ledger: Path, max_minutes: float | None = None,
-          only: str | None = None, now: Callable[[], datetime] | None = None) -> dict:
+          only: str | None = None, now: Callable[[], datetime] | None = None, try_sources: dict | None = None) -> dict:
     """Every registry row inside ``max_minutes``: the live-alert My strategy rows first (T-3244), then the research rows, each group least
     recently run first; a rule left over keeps its last result (WAITING_BUDGET); a failed rule is recorded FAILED with its reason and the next
     one still runs. Writes latest.json and fired/<session>.json; registers the tries.
@@ -928,7 +1166,12 @@ def night(session: date, data: Data, *, registry: dict, costs: dict, out: Path, 
     budget = float(max_minutes if max_minutes is not None else registry["night"].get("max_minutes", 45))
     previous = {r["name"]: r for r in ((_read_json(out / "latest.json") or {}).get("rules") or [])}
     rows = [r for r in registry["rules"] if not only or r["name"] == only]
-    rows.sort(key=lambda r: (not live_alert_row(r), (previous.get(r["name"]) or {}).get("ran_at") or "", r["name"]))
+    from backtest.research.grading import shard_of, shard_tonight
+    shard = shard_tonight(session)
+    # T-3433 C2: the live rows first; then tonight's shard (one seventh of the library by name, a different seventh each night, so every
+    # rule runs first at least once a week); then the rest least recently run
+    rows.sort(key=lambda r: (not live_alert_row(r), shard_of(r["name"]) != shard, (previous.get(r["name"]) or {}).get("ran_at") or "",
+                             r["name"]))
     results, stopped = [], None
     for row in rows:
         if row.get("unavailable"):   # T-3244: listed so the library is whole, never run: its live rule cannot be evaluated on stored bars
@@ -962,7 +1205,8 @@ def night(session: date, data: Data, *, registry: dict, costs: dict, out: Path, 
             _log.warning("research_rule_failed rule=%s error=%s", row["name"], type(exc).__name__)
             results.append({"name": row["name"], "title": row["title"], "status": STATUS, "state": "FAILED",
                             "reason": f"{type(exc).__name__}: {exc}", "fired": []})
-    library = sum(study_tries(r["ticket"]) + nightly_tries(ledger, r["name"]) for r in registry["rules"] if not _is_control(r["name"]))
+    counted = trial_ledger.one_try_count(runtime=ledger, **(try_sources if try_sources is not None else trial_ledger.default_sources()))
+    library = counted["total"]
     keys = {r["name"]: control_key(r) for r in registry["rules"] if not r.get("unavailable")}
     controls = {keys[r["name"]]: r for r in results
                 if _is_control(r.get("name")) and keys.get(r["name"]) and ((r.get("development") or {}).get("lines"))}
@@ -975,16 +1219,19 @@ def night(session: date, data: Data, *, registry: dict, costs: dict, out: Path, 
     for r in scored:
         r["control_key"] = keys.get(r["name"])
         r["control_missing"] = registered.get(r["control_key"]) if r["control_key"] not in controls else None
-    tiers(scored, library, controls)
+    lines_registered = registered_primary_lines(registry)
+    tiers(scored, library, controls, lines_registered)
     fired = fired_rows([r for r in results if r.get("state") == "OK"])
+    coverage = coverage_of(results, lines_registered, shard)
     cells = market_cells(scored)
     body = {"schema": SCHEMA, "label": LABEL, "status": STATUS, "session": session.isoformat(), "built_at": clock().isoformat(timespec="seconds"),
-            "minutes": round((_time.monotonic() - started) / 60, 2), "budget_minutes": budget, "tries_counted": library, "tier_basis": TIER_BASIS,
+            "minutes": round((_time.monotonic() - started) / 60, 2), "budget_minutes": budget, "tries_counted": library,
+            "tries": {k: counted[k] for k in ("parts", "missing", "unit")}, "tier_basis": TIER_BASIS,
             "development": {"span": [min(data.development), max(data.development)] if data.development else None, "holdout_from": data.holdout_from,
                             "holdout": "never read"},
             "rules": [{k: v for k, v in r.items() if k != "fired"} | {"fired_today": len(r.get("fired") or [])} for r in results],
             "fired": fired, "orders": "none: research rules never make an idea, an alert or an order",
-            "market_cells": cells, "market_cells_basis": cells_basis(library, len(cells)),
+            "market_cells": cells, "market_cells_basis": cells_basis(library, len(cells)), "coverage": coverage,
             "controls": [{"name": r["name"], "key": k, "state": r.get("state"), "every": (r.get("params") or {}).get("every")}
                          for k, r in sorted(controls.items())]}
     _write_json(out / "latest.json", body)
@@ -1010,7 +1257,7 @@ def _view_of(body: dict | None) -> dict:
     for r in body.get("rules") or []:
         dev = r.get("development") or {}
         rules.append({"name": r.get("name"), "title": r.get("title"), "ticket": r.get("ticket"), "state": r.get("state"), "reason": r.get("reason"),
-                      "status": r.get("status", STATUS), "universe": r.get("universe"), "timeframe": r.get("timeframe"), "costs": r.get("costs"),
+                      "status": r.get("status", STATUS), "universe": r.get("universe"), "timeframe": r.get("timeframe"), "sides": r.get("sides"), "costs": r.get("costs"),
                       "registered": r.get("registered"), "nearest_class": r.get("nearest_class"), "seconds": r.get("seconds"),
                       "development": {k: dev.get(k) for k in ("span", "sessions", "symbols", "signals")},
                       "forward": {k: (r.get("forward") or {}).get(k) for k in ("from", "to", "signals", "open")},
@@ -1019,9 +1266,9 @@ def _view_of(body: dict | None) -> dict:
                                                                 for line, x in (dev.get("lines") or {}).items()},
                       "fired_today": r.get("fired_today", 0)})
     return {"state": "OK", **{k: body.get(k) for k in ("label", "status", "session", "built_at", "minutes", "budget_minutes", "tries_counted",
-                                                        "tier_basis", "development", "fired", "orders")}, "rules": rules,
+                                                        "tries", "tier_basis", "development", "fired", "orders")}, "rules": rules,
             "market_cells": body.get("market_cells") or [], "market_cells_basis": body.get("market_cells_basis"),
-            "controls": body.get("controls") or []}
+            "controls": body.get("controls") or [], "coverage": body.get("coverage")}
 
 
 # ------------------------------------------------------------------------------------------------- entry

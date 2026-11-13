@@ -35,15 +35,25 @@ const JOBS = {observed_at: '2026-11-08T12:30:00+00:00',
 const SERVER_JOBS = {observed_at: '2026-11-08T12:30:00+00:00', jobs: [{id: 'aiad-news', name: 'Market news collection', status: 'SUCCESS',
   interval_seconds: 900, last_run_at: '2026-11-08T12:15:00+00:00', history: [], result: {}}]};
 
-const html = async (file, props = {}) => {
-  const V = (await import(`../components/system/${file}`)).default;
-  return renderToStaticMarkup(<V {...props} />);
+const Cards = ({cards}) => <div>{cards.map(c => <article key={c.id} data-card={c.id} data-urgency={c.urgency}><h2>{c.title}</h2>
+  {c.reason ? <i>{c.reason}</i> : null}{c.body}</article>)}</div>;
+/** T-3409: the jobs' cards are System › Health's (./JobsCards.jsx useJobsCards); drawn here on their own. */
+const jobsHtml = async () => {
+  const {useJobsCards} = await import('../components/system/JobsCards.jsx');
+  function Jobs() { return <Cards cards={useJobsCards().cards} />; }
+  return renderToStaticMarkup(<Jobs />);
+};
+/** The one settings card: 'rest' on System › Setup, 'ai' on the AI page. */
+const settingsHtml = async only => {
+  const {useSettingsCard} = await import('../components/system/SettingsCards.jsx');
+  function Settings() { return <Cards cards={[useSettingsCard(only)]} />; }
+  return renderToStaticMarkup(<Settings />);
 };
 
-describe('T-3274 System › Jobs', () => {
+describe('T-3274 System › Health: the jobs’ cards (the Jobs tab joined Health, T-3409)', () => {
   it('the failed job leads with its reason; research rules and backtest runs are rows; the backtest results say they are old', async () => {
     F.view = viewOf({jobs: JOBS, server_jobs: SERVER_JOBS});
-    const out = await html('JobsView.jsx');
+    const out = await jobsHtml();
     const ids = [...out.matchAll(/data-card="([^"]+)" data-urgency="([^"]+)"/g)].map(m => `${m[1]}:${m[2]}`);
     expect(ids[0]).toBe('jobs-needs:act');
     expect(out).toContain('After-close: research rules');
@@ -51,34 +61,51 @@ describe('T-3274 System › Jobs', () => {
     expect(out).toContain('After-close: backtest run');
     expect(out).toMatch(/Backtest results[\s\S]*?Old/);
     expect(out).toContain('Market news collection');
+    // the Jobs tab's Next run tile is the After-close card's row now (Health's strip keeps its six tiles)
+    expect(out).toMatch(/data-card="jobs-chain"[\s\S]*?data-glance="next-run"/);
+    expect(out).toContain('data-card="ban"');
     expect(codesOnScreen(out)).toEqual([]);
   });
 
   it('the nightly jobs that could not be read say so with the reason; the server jobs still show', async () => {
     F.view = viewOf({jobs: {failed: 'TimeoutError: build took over 60 s'}, server_jobs: SERVER_JOBS});
-    const out = await html('JobsView.jsx');
+    const out = await jobsHtml();
     expect(out).toContain('The nightly jobs could not be read: TimeoutError: build took over 60 s');
-    expect(out).toMatch(/data-kpi="ran">\|the nightly job status did not answer/);
     expect(out).toContain('Market news collection');
   });
 });
 
-describe('T-3274 System › Settings', () => {
-  const SETTINGS = {settings: [{id: 'alerts.budget', label: 'Alerts budget', group: 'Alerts', value: {stock_per_session: 5}, enforcement: 'ADVISORY'}]};
+describe('T-3274 System › Setup: Every setting; the AI page: AI settings (T-3409)', () => {
+  const SETTINGS = {settings: [{id: 'alerts.budget', label: 'Alerts budget', group: 'Alerts', value: {stock_per_session: 5}, enforcement: 'ADVISORY'},
+    {id: 'ops.ai_hidden', label: 'Hide AI for a demo (file)', group: 'ops', value: false, enforcement: 'ADVISORY'},
+    {id: 'rules.pullback_read_ai_limit_seconds', label: 'Pullback read: the stated time limit for the AI', group: 'rules', value: 30, enforcement: 'ADVISORY'}]};
   const SWITCHES = {switches: {ai_hidden: {value: false, choices: [false, true]}}};
+  const parts = {settings: SETTINGS, test_mode: null, engine: null, alert_cap: {failed: 'HTTP 503'}, day_loss: null, switches: SWITCHES,
+    jobs: JOBS, session_today: null};
 
   it('every setting and the controls come from the one read; a control part that could not be read says not reported', async () => {
-    F.view = viewOf({settings: SETTINGS, test_mode: null, engine: null, alert_cap: {failed: 'HTTP 503'}, day_loss: null, switches: SWITCHES,
-      jobs: JOBS, session_today: null});
-    const out = await html('SettingsView.jsx');
+    F.view = viewOf(parts);
+    const out = await settingsHtml('rest');
     expect(out).toContain('data-card="settings"');
     expect(out).toContain('Alerts budget');
     expect(out).toContain('data-group="Controls"');
     expect(codesOnScreen(out)).toEqual([]);
   });
 
+  it('the AI’s settings and switches are on the AI page only, the rest on Setup only: each setting has one home', async () => {
+    F.view = viewOf(parts);
+    const rest = await settingsHtml('rest'), ai = await settingsHtml('ai');
+    expect(ai).toContain('data-card="ai-settings"');
+    for (const text of ['Hide AI for a demo', 'Pullback read: the stated time limit for the AI', 'AI analysis (local)']) {
+      expect(ai, text).toContain(text);
+      expect(rest, text).not.toContain(text);
+    }
+    expect(ai).not.toContain('Alerts budget');
+    expect(rest).toContain('Alerts budget');
+  });
+
   it('a saved switch is read back at once and the header’s AI switch read is refreshed; a saved cap only its part', async () => {
-    const {afterSave} = await import('../components/system/SettingsView.jsx');
+    const {afterSave} = await import('../components/system/SettingsCards.jsx');
     const rebuilt = [], invalidated = [];
     const view = {rebuild: async parts => { rebuilt.push(...parts); }, refetch: async () => {}};
     const client = {invalidateQueries: async ({queryKey}) => { invalidated.push(queryKey.join(' ')); }};
@@ -118,7 +145,7 @@ describe('T-3274 Kite and accounts: the broker accounts card', () => {
 
   it('the old 1,061-line accounts view is split: no System module over 400 lines', () => {
     const files = ['accounts/AccountsCard.jsx', 'accounts/AccountItem.jsx', 'accounts/AddAccountForm.jsx', 'accounts/broker-meta.js',
-      'HealthView.jsx', 'JobsView.jsx', 'KiteView.jsx', 'SettingsView.jsx', 'StorageView.jsx', 'ServiceCards.jsx', 'ReadinessCards.jsx',
+      'HealthView.jsx', 'JobsCards.jsx', 'KiteView.jsx', 'SettingsCards.jsx', 'StorageCards.jsx', 'SetupView.jsx', 'ServiceCards.jsx', 'ReadinessCards.jsx',
       'health-summary.js', 'storage-model.js', 'jobs-model.js'];
     for (const f of files) {
       const lines = readFileSync(new URL(`../components/system/${f}`, import.meta.url), 'utf8').split('\n').length;

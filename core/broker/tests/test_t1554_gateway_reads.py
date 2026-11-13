@@ -68,6 +68,11 @@ def test_switched_off_the_probe_still_asks_kite_for_each_endpoint(monkeypatch, f
         asked.append(url.split("api.kite.trade", 1)[1].split("?", 1)[0])
         return Reply()
     monkeypatch.setattr(broker_controller.httpx, "get", get)
+    from src.services import broker_positions as bp
+    slots = []
+    monkeypatch.setattr(bp, "_kite_wait", lambda family, account=None: slots.append((family, account)))
     out = broker_controller.kite_diagnostics()
     assert asked == ["/user/profile", "/user/margins", "/quote/ltp", "/quote", "/instruments/historical/779521/day"]
     assert all(c["ok"] for c in out["checks"]) and out["message"] == "Diagnostics completed."
+    # T-3408: each probe takes the primary key's shared slot first (old code: none, two quote calls back to back)
+    assert slots == [("other", None), ("other", None), ("quote", None), ("quote", None), ("historical", None)]

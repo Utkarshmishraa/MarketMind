@@ -68,6 +68,7 @@ class Decision:
     window_end: datetime | None = None   # the last moment the alert is takeable (the time check's limit)
     audit: dict | None = None            # MM-MVP-019: the decision's audit (runner._audit)
     hold_to_close: bool = False          # owner 12 Nov 2026 (option_lane.exit_plan close): the idea is held to the close
+    context: dict | None = None          # T-3362: fire-time facts (fire_context: risk, IV, decay, results, market)
 
     @property
     def maturity_words(self) -> str:
@@ -147,6 +148,8 @@ def _log(conn, mode: str, d: Decision, idea_id: str | None = None, event_id: str
     if d.audit is not None:
         facts["audit"] = d.audit
         levels["time_exit"] = (d.audit.get("levels") or {}).get("time_exit")
+    if d.context:
+        facts["context"] = d.context
     conn.execute("INSERT INTO option_lane_log (mode, session, trigger_id, state, failed_check, words, source, family,"
                  " symbol, side, level, bar_close_at, fired_at, delay_s, work_s, tradingsymbol, quote_json, levels_json,"
                  " idea_id, event_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
@@ -165,7 +168,8 @@ def _lane_facts(d: Decision, row_label: str) -> dict:
             "failed_check": d.verdict.failed if d.verdict else None, "words": d.words, "label": row_label,
             "quote": dict(d.verdict.facts) if d.verdict else {},
             "window_end": d.window_end.isoformat() if d.window_end else None,
-            "maturity": d.maturity_words or None, "decision_support": DECISION_SUPPORT, "audit": d.audit}
+            "maturity": d.maturity_words or None, "decision_support": DECISION_SUPPORT, "audit": d.audit,
+            "context": d.context}
 
 
 def record(store, d: Decision) -> dict:
@@ -225,6 +229,9 @@ def record(store, d: Decision) -> dict:
         if d.hold_to_close and not holds_overnight(idea.exit_state):   # owner 12 Nov 2026: option_lane.exit_plan close
             idea.exit_state[HOLD_TO_CLOSE] = True
             lines.append(exit_plan_line(list(d.targets), float(d.stop), at_close=True))
+        if d.context:   # T-3362: risk in rupees, IV and decay, results before expiry, a trade against the market
+            from ideas.ideas.option_lane.fire_context import lines as context_lines
+            lines += context_lines(d.context)
         store.record_lane_idea(conn, idea, d.fired_at)
         payload = {"idea_id": idea.idea_id, "event_type": first.type, "price": first.price, "detail": first.detail,
                    "mode": "ALERT", "kind": "OPTION", "symbol": t.root, "side": "BUY", "contract": contract,
@@ -246,20 +253,35 @@ def alerted_count(store, session: str) -> int:
 
 def alerts_of(store, session: str) -> list[dict]:
     """Owner 12 Nov 2026 (option_lane.max_open_alerts): the session's lane alerts from the lane's own log, oldest first:
-    {trigger_id, symbol (the option root), tradingsymbol, fired_at, entry, stop, t1}. Alerts on the owner's own
+    {trigger_id, symbol (the option root), side, tradingsymbol, fired_at, entry, stop, t1}. Alerts on the owner's own
     positions never pass through the lane, so they are never here."""
     with store.connect() as conn:
-        rows = conn.execute("SELECT trigger_id, symbol, tradingsymbol, MIN(fired_at) AS fired_at, levels_json FROM"
+        rows = conn.execute("SELECT trigger_id, symbol, side, tradingsymbol, MIN(fired_at) AS fired_at, levels_json FROM"
                             " option_lane_log WHERE mode=? AND session=? AND state=? GROUP BY trigger_id"
                             " ORDER BY fired_at, trigger_id", (store.mode, session, ALERTED)).fetchall()
     out = []
     for r in rows:
         levels = json.loads(r["levels_json"] or "{}")
         targets = levels.get("targets") or []
-        out.append({"trigger_id": r["trigger_id"], "symbol": r["symbol"], "tradingsymbol": r["tradingsymbol"],
+        out.append({"trigger_id": r["trigger_id"], "symbol": r["symbol"], "side": r["side"],
+                    "tradingsymbol": r["tradingsymbol"],
                     "fired_at": datetime.fromisoformat(r["fired_at"]), "entry": levels.get("entry"),
                     "stop": levels.get("stop"), "t1": targets[0] if targets else None})
     return out
+
+
+def session_setups(store, session: str) -> list[dict]:
+    """T-3405: the session's lane triggers the Desk counts as setups, one per trigger (its final decision):
+    {trigger_id, state, failed_check, symbol, event_id, bar_close_at}. An alert, or one not alerted for a trading
+    check; a trigger that did not qualify (LOG_ONLY_CHECKS) or joined a same-side alert is the lane log's alone."""
+    marks = ",".join("?" * len(FINAL_STATES))
+    with store.connect() as conn:
+        rows = conn.execute(f"SELECT trigger_id, state, failed_check, symbol, event_id, bar_close_at FROM option_lane_log"
+                            f" WHERE mode=? AND session=? AND state IN ({marks}) ORDER BY id",
+                            (store.mode, session, *FINAL_STATES)).fetchall()
+    last = {r["trigger_id"]: dict(r) for r in rows}
+    skip = (*LOG_ONLY_CHECKS, SAME_SIDE_CHECK)
+    return [r for r in last.values() if r["state"] == ALERTED or r["failed_check"] not in skip]
 
 
 def alerted_family_count(store, session: str, family: str) -> int:

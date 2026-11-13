@@ -39,6 +39,7 @@ for candidate in (MIA_ROOT, AI_APP_ROOT):
 
 # T-1190: the test-process service token (this suite runs from core/broker, so core/conftest.py is not loaded).
 import shared.observability.tests.service_token_setup  # noqa: E402,F401
+from shared.observability.tests.kite_accounts_setup import one_kite_account  # noqa: E402,F401  (T-3391 autouse)
 from src.services import broker_positions, market_feed  # noqa: E402
 
 _BASELINE_STATE = copy.deepcopy(market_feed._state)

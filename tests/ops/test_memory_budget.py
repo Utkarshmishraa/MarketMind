@@ -31,7 +31,7 @@ ROOT = Path(__file__).resolve().parents[2]
 HEAVY = ROOT / "scripts" / "heavy-run.sh"
 CONF = (ROOT / "deploy" / "ops.conf").read_text(encoding="utf-8")
 
-VM_MB = 12 * 1024              # %USERPROFILE%\.wslconfig memory=12GB (owner 7 Nov 2026)
+VM_MB = 20 * 1024              # %USERPROFILE%\.wslconfig memory=20GB (owner 12 Nov 2026 21:45)
 DOCKER_RESERVE_MB = 1024       # Docker engine, kernel, page cache (UNCALIBRATED)
 TEST_HEADROOM_MB = 1536        # a gate or guards run beside a backtest
 # watchdog memory.jsonl, 28 Oct - 11 Nov 2026, hourly (the highest sample per container)
@@ -73,7 +73,7 @@ def _conf(key: str) -> str:
 def test_the_live_peaks_jobs_docker_and_test_headroom_fit_the_vm():
     svc = stack_services()
     jobs = _mb(svc["jobs"]["mem_limit"])
-    assert jobs == 4608 and _mb(svc["jobs"]["memswap_limit"]) == jobs, "4.5 GB and no swap (was 6 GB on 11 Nov)"
+    assert jobs == 12288 and _mb(svc["jobs"]["memswap_limit"]) == jobs, "12 GB and no swap (owner 12 Nov 21:45; was 4.5 GB)"
     assert set(LIVE_PEAKS_MB) == set(svc) - {"jobs"}, "a new service needs its measured peak in the budget"
     assert sum(LIVE_PEAKS_MB.values()) + jobs + DOCKER_RESERVE_MB + TEST_HEADROOM_MB <= VM_MB
 

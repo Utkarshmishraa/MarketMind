@@ -23,9 +23,9 @@ import GlobalAlerts from '../alerts-global/GlobalAlerts';
 import {ALERT_FOCUS_EVENT, ALERTS_SEEN_KEY, alertsClick} from '../alerts-global/alert-count';
 import CardGuide, {PageAbout} from '../CardGuide';
 import styles from './Shell.module.css';
-import Strip, {SoundSign} from './Strip';
+import Strip from './Strip';
 import MarketPanel from './MarketPanel';
-import StatusChips, {ChromeSign} from './StatusChips';
+import StatusChips from './StatusChips';
 import {CLOSED_PHASES, sessionView} from './market-panel';
 import {decisionsDownNotice} from './system-health';
 import {criticalNotice, ideaNotice, railInitial, railReducer} from '@/lib/ui-core/rail.js';
@@ -40,7 +40,7 @@ import {EmptySessionContext} from '../ui/EmptyState';
 import {useDismiss} from '../ui/Popover';
 import {tabTitle} from './model';
 import {setBaseTitle} from '@/components/alerts-global/tab-title';
-import {SHORTCUTS, TESTER_AI, documentTitleFor, isTypingTarget, pageFor, pageTabs, pagesFor, testerPageAllowed} from './nav';
+import {SHORTCUTS, documentTitleFor, isTypingTarget, pageFor, pageTabs, pagesFor, testerPageAllowed} from './nav';
 import {readLearn, writeLearn} from './learn';
 
 // T-2524: the tour's steps (the teaching texts) load when the tour opens
@@ -52,7 +52,7 @@ const DENSITY_KEY = 'mia.density';   // UI preference only (comfort | compact); 
 const KEEP_TITLE = new Set(['/kite-callback']);
 
 const HELP = [['g h', 'Dashboard'], ['g d', 'Desk'], ['g t', 'Trades'], ['g i', 'Options'], ['g c', 'Charts'], ['g n', 'News'],
-  ['g b', 'Backtest'], ['g s', 'System'], ['g a', 'System › AI'], ['?', 'this help'], ['Esc', 'close']];
+  ['g b', 'Backtest'], ['g s', 'System'], ['g a', 'AI'], ['?', 'this help'], ['Esc', 'close']];
 
 /** The query string after mount (the tabs mark the active view); a Suspense boundary keeps static pages static. */
 function SearchReader({onSearch}) {
@@ -166,10 +166,10 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
   const roleKnown = access != null;
   const tester = access === 'tester';
   const hold = (items) => (roleKnown ? items : items.map((x) => (testerPageAllowed(x.href) ? x : {...x, held: true})));
-  const pages = (tester ? pagesFor('tester', aiHidden) : hold(pagesFor('owner'))).map((p) => ({href: p.href, label: p.label, held: p.held, icon: p.icon, desc: p.desc,
-    active: page?.id === p.id || (p.id === TESTER_AI.id && page?.id === 'system')}));
+  const pages = (tester ? pagesFor('tester', aiHidden) : hold(pagesFor('owner', aiHidden))).map((p) => ({href: p.href, label: p.label, held: p.held, icon: p.icon, desc: p.desc,
+    active: page?.id === p.id}));
   // the this-PC-only tabs are drawn until the location says otherwise, so the header never grows after load on this PC
-  const allTabs = pageTabs(pathname, search, local !== false && !tester, aiHidden);
+  const allTabs = pageTabs(pathname, search, local !== false && !tester);
   const tabs = tester ? allTabs.filter((t) => testerPageAllowed(t.href)) : hold(allTabs);
 
   useEffect(() => setTrusted(isTrustedAppLocation(window.location)), []);
@@ -298,7 +298,6 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
           chips={<StatusChips status={status} now={now} risk={risk} learn={learn} />} />
         <div className={styles.mktSlot}>
           <MarketPanel status={status} now={now} risk={risk} />
-          <div className={styles.signs} data-testid="shell-signs"><SoundSign /><ChromeSign access={status?.machine?.access} /></div>
           {/* a waiting CRITICAL is never hidden by the closed rail (owner 29 Oct): one line, it opens the rail. T-2160: it
               lies over the Market & status strip (same height), never over the page: over the page top it covered drawer
               heads and card titles (t1666: Back and card clicks blocked). Its arrival still never moves the page. */}

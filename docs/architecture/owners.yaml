@@ -409,9 +409,9 @@ domains:
   - id: service_auth
     domain: "Service token on every write route (ideas, trades, server)"
     owner: {service: shared, label: "shared (`shared/observability/service_token.py`); web server side `lib/server/service-token.server.js`", modules: [core/shared/observability/service_token.py, core/web/lib/server/service-token.server.js]}
-    store: "token file (`MARKETMIND_SERVICE_TOKEN_FILE`, data root `secrets/`)"
+    store: "token file (`MARKETMIND_SERVICE_TOKEN_FILE`, data root `secrets/`); T-3415: the telemetry token (`MARKETMIND_TELEMETRY_TOKEN_FILE`, data root `telemetry/`) opens only the events intake, for AI rows"
     writers: [deploy/docker/Run-Docker.ps1]
-    readers: "web, server, ideas, trades, market-data, collector, jobs (not ai)"
+    readers: "web, server, ideas, trades, market-data, collector, jobs (not ai); the telemetry token: ai and ideas"
     gap: "-"
     checks: []
 
@@ -457,6 +457,7 @@ import_boundaries:   # (importing file, imported service package) pairs allowed 
     - {path: core/jobs/store_move.py, imports: ideas, reason: "the one-time copy finds the paper ledger's OLD place by the side-store naming rule (ideas.side_stores.side_path) instead of a copy of it", ticket: T-1640}
     - {path: core/data_quality/reconcile_day.py, imports: collector, reason: *JS, ticket: T-2994}
     - {path: core/backtest/tools/raw_retention.py, imports: collector, reason: "the after-close job applies the raw capture retention policy where it lives (collector.raw_retention: the keep-forever set, the reduced copy and its checks); no second copy of the rule", ticket: T-3302}
+    - {path: core/backtest/tools/raw_ticks.py, imports: collector, reason: "the replay query reads the raw capture day with its owner's own row rebuild (collector.raw_capture.to_packet, raw_day_files) and the reduced-day names (collector.raw_retention); read-only, no second copy of the schema", ticket: T-3299}
     - {path: core/backtest/tools/kite_archive.py, imports: collector, reason: "the archive adds a raw day's reduced copy and retires its D: originals with the retention module's own names and reader (collector.raw_retention)", ticket: T-3302}
     - {path: core/ideas/backtest_freshness.py, imports: jobs, reason: *BS, ticket: T-3004}
     - {path: core/ideas/backtest_freshness.py, imports: backtest, reason: *RL, ticket: T-3004}
@@ -473,13 +474,13 @@ import_boundaries:   # (importing file, imported service package) pairs allowed 
     - {path: core/ideas/ideas/router/card_annotation.py, imports: backtest, reason: *RL, ticket: T-3004}
     - {path: core/ideas/ideas/stock_profile.py, imports: backtest, reason: *RL, ticket: T-3004}
     - {path: core/ideas/family_ladder.py, imports: backtest, reason: "the family ladder reads certifications and appends demotions in the gate cache by its one owner (backtest.core.gate_store), as backtest_gate.py does", ticket: T-1589}
-    - {path: core/ideas/paper_ledger.py, imports: jobs, reason: *BS, ticket: T-3004}
     - {path: core/ideas/paper_scores.py, imports: backtest, reason: *RL, ticket: T-3004}
     - {path: core/ideas/research_loop.py, imports: backtest, reason: "the nightly research loop runs the one bounded search (backtest.tools.param_search: split, folds, trial ledger, report) and its multiple-testing helpers (backtest.core.certify, backtest.splits)", ticket: T-2733}
     - {path: core/ideas/performance.py, imports: backtest, reason: "the performance matrix uses the one reporting baseline (backtest.baseline: Wilson, after-costs break-even, session bootstrap, validation.yaml min_n), exactly as paper_scores.py does", ticket: T-2642}
     - {path: core/ideas/setup_test_router.py, imports: backtest, reason: "the API of the Backtest tab Test a setup reads its run folders and queues a run through its owner (backtest.setup_runs); research only, never an alert", ticket: T-3103}
     - {path: core/ideas/backtest_view.py, imports: backtest, reason: "the Backtest page's prepared read reads the research rule library's one view (backtest.research_rules.view) and the validation config (backtest.splits) for its tabs; display only", ticket: T-3273}
     - {path: core/ideas/backtest_view_parts.py, imports: backtest, reason: "an idea type's evidence grade uses the research library's one grader constants (backtest.research_rules tiers, MIN_N) and its equity curve the gate's own trade rules (backtest.core.stats judged_rows, certifying_rows); display only", ticket: T-3273}
+    - {path: core/ideas/holding_review.py, imports: backtest, reason: "the holding review reads each holding's 10-year day bars with the backtest day store's own reader (backtest.core.data.Cache.daily, data_root, load_config) and grades an After you exit idea with the research library's read (backtest.research_rules.view) for the one grade source; an after-close job in the jobs container, display only", ticket: T-3427}
     - {path: core/ideas/day_runs_router.py, imports: backtest, reason: "the TEST API of the one Test-a-day runner reads its run folders through its owner (backtest.sandbox.day_runs)", ticket: T-1392}
     - {path: core/ideas/day_review.py, imports: backtest, reason: "Day Review names each card's bar source (Kite, Kite-filled, our own recording) through the one reader backtest.core.recorded (design P6(a), display only)", ticket: T-1800}
     - {path: core/ideas/settings_overview.py, imports: backtest, reason: *RL, ticket: T-3004}
@@ -583,6 +584,7 @@ store_mounts:
     aiad-state: ai
     client-cache: web
     secrets: ops                   # the service token, written by Run-Docker.ps1
+    telemetry: ops                 # T-3415: the telemetry token (ai's own log rows), written by Run-Docker.ps1
     aiad-client: ops               # the AIAD client token, written by the host runner
     insight-session: broker        # the Kite session file (kite_auth_service STAYS with the server, owner 23 Oct)
     board-docs: broker             # T-2358: the checkout's docs folder, read-only: the live board for the Development page

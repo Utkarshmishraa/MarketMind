@@ -221,6 +221,6 @@ def test_the_jobs_container_has_no_swap_and_the_workers_fit_its_memory(monkeypat
     root = CORE.parent
     compose = yaml.safe_load((root / "deploy" / "docker" / "compose.yaml").read_text(encoding="utf-8"))
     jobs = compose["services"]["jobs"]
-    assert jobs["memswap_limit"] == jobs["mem_limit"] == "4608m"   # owner 11 Nov 2026: 4.5 GB in the VM budget
+    assert jobs["memswap_limit"] == jobs["mem_limit"] == "12g"   # owner 12 Nov 2026 21:45 (was 4.5 GB): in the VM budget
     parallel = yaml.safe_load((CORE / "config" / "backtest.yaml").read_text(encoding="utf-8"))["parallel"]
-    assert incremental.worker_count({"parallel": parallel}, now=T0, cpus=16) <= 2   # 8 Nov: ~1.5 GB a worker; 11 Nov: 4.5 GB limit
+    assert incremental.worker_count({"parallel": parallel}, now=T0, cpus=16) <= 6   # ~1.5 GB a worker; 12 Nov: 12 GB limit, 6 workers

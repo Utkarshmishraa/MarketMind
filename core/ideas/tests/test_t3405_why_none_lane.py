@@ -1,0 +1,64 @@
+"""T-3405 (live 12 Nov 2026: the Desk said 'No setups today yet' while 6 My strategy signals had fired): why_none counted
+only the rows still in the queue. An options lane alert whose idea ended lapses out of it, and a trigger not alerted for
+a trading check is an alert-only row that never enters it, so neither was a setup. The session's lane triggers
+(option_lane.record.session_setups) with no queue row are now counted. Fixture store and rows, fixed clock; no Kite."""
+from datetime import datetime
+
+import pytest
+
+from ideas.ideas import desk_action, monitor
+from ideas.ideas.option_lane import record
+from ideas.ideas.series import IST
+from ideas.ideas.store import IdeaStore
+
+NOW = datetime(2026, 11, 12, 14, 30, tzinfo=IST)
+SESSION = "2026-11-12"
+
+
+@pytest.fixture
+def store(tmp_path):
+    s = IdeaStore(tmp_path / "orchestrator.sqlite3", "LIVE")
+    s.initialize()
+    return s
+
+
+def _log(store, n, state, failed=None, symbol="SIMSTOCK", event_id=None, family="MY_SIM_SETUP", session=SESSION):
+    at = f"{session}T10:{n:02d}:00+05:30"
+    with store.connect() as conn:
+        conn.execute("INSERT INTO option_lane_log (mode, session, trigger_id, state, failed_check, words, source, family,"
+                     " symbol, side, level, bar_close_at, fired_at, delay_s, event_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                     ("LIVE", session, f"t{n}", state, failed, "w", "my_strategy", family, symbol, "CE", None, at, at, 1.0,
+                      event_id))
+
+
+def test_lane_alerts_that_left_the_queue_and_refused_triggers_are_setups(store):
+    """Old code: 'No setups today yet.' with these six triggers in the lane log and an empty queue."""
+    for n in range(4):
+        _log(store, n, "ALERTED", event_id=f"e{n}")          # alerted, the idea ended: its row lapsed
+    _log(store, 4, "REFUSED", "spread", event_id="e4")       # not alerted: an alert-only row
+    _log(store, 5, "MISSED", event_id="e5")
+    _log(store, 6, "REFUSED", "qualification")               # did not qualify: the lane log's alone, no setup
+    _log(store, 7, "REFUSED", "same_side")                   # joined an alert: no second setup
+    _log(store, 8, "RETRY")                                  # not decided yet
+    _log(store, 9, "ALERTED", event_id="e9", session="2026-11-11")   # another session
+    triggers = record.session_setups(store, SESSION)
+    assert sorted(t["trigger_id"] for t in triggers) == ["t0", "t1", "t2", "t3", "t4", "t5"]
+    why = desk_action.why_none([], NOW, triggers)
+    assert why["setups"] == 6 and why["ready"] == 0
+    assert why["text"] == "6 setups today: 4 alerted and already ended, 1 failed liquidity, 1 missed (arrived late)"
+    assert why["by_lane"]["STOCK_OPTION"]["setups"] == 6
+    assert desk_action.why_none([], NOW)["text"] == "No setups today yet."   # the queue alone, as before
+
+
+def test_a_lane_alert_still_in_the_queue_is_counted_once(store):
+    _log(store, 0, "ALERTED", event_id="e0", symbol="NIFTY")
+    row = {"event_id": "e0", "event_at": f"{SESSION}T10:00:00+05:30", "category": "OPTION_IDEA",
+           "payload": {"kind": "OPTION", "symbol": "NIFTY"}}
+    why = desk_action.why_none([(row, "take")], NOW, record.session_setups(store, SESSION))
+    assert (why["setups"], why["ready"]) == (1, 1) and why["by_lane"]["INDEX_OPTION"]["ready"] == 1
+
+
+def test_the_monitor_reads_the_lane_log_and_survives_a_store_without_it(store):
+    _log(store, 0, "ALERTED", event_id="e0")
+    assert [t["trigger_id"] for t in monitor._lane_setups(store, SESSION)] == ["t0"]
+    assert monitor._lane_setups(object(), SESSION) == []    # unreadable: the queue rows are still counted

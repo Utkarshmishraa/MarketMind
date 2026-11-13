@@ -93,7 +93,7 @@ describe('Paper: one row per family, numbers first', () => {
   it('the KPIs: scored trades, MarketMind paper net, Target 1 before the stop against break-even, replay', () => {
     const k = Object.fromEntries(paperKpis({live: LIVE, replay: {status: 'OK', cells: [1, 2]}}).map(x => [x.id, x]));
     expect(Object.keys(k)).toEqual(['paper', 'net', 'hit', 'replay']);
-    expect(k.hit.label).toBe('Hit Target 1 before the stop');
+    expect(k.hit.label).toBe('Target 1 first');   // T-3406: short (the long label was cut off on a narrow tile)
     expect(k.paper).toMatchObject({asOf: '2026-10-30T10:53:22Z', stale: false});
     expect(k.paper).toMatchObject({value: '78', unit: 'trades'});
     expect(k.net).toMatchObject({value: '−₹1.27 L', change: '4 wk · 1 lot', changeKind: 'money'});
@@ -184,9 +184,8 @@ describe('the last certification run (T-3273: a section of the Backtest Details 
 });
 
 describe('every Backtest tab loads on the one layout', () => {
-  it('T-3273: Families, My strategies, Research rules, Test a day, Test a setup and the Details drawer modules load', async () => {
-    for (const load of [() => import('../components/backtesting/FamiliesTab'), () => import('../components/backtesting/MyStrategiesTab'),
-      () => import('../components/backtesting/ResearchRulesTab'), () => import('../components/backtesting/BacktestTestDayRuns'),
-      () => import('../components/backtesting/SetupTest'), () => import('../components/backtesting/DetailsDrawer')]) expect(typeof (await load()).default).toBe('function');
+  it('T-3404: the Results and Test pages and the Details drawer modules load', async () => {
+    for (const load of [() => import('../components/backtesting/ResultsTab'), () => import('../components/backtesting/TestTab'),
+      () => import('../components/backtesting/DetailsDrawer')]) expect(typeof (await load()).default).toBe('function');
   });
 });

@@ -55,7 +55,7 @@ from pathlib import Path
 # keeps the two equal). Before, this copy lacked service-token and the Kite env names, so the nightly snapshot of the
 # data root carried secrets/service-token (and Copy-BackupToDrive.ps1 took it to the external disk).
 SECRET_PATTERNS = (".env", ".env.*", "*.env", "session.env", "*.key", "*.pem", "client-token", "session_token",
-                   "service-token", ".kite-env-*", ".kite-session-*")
+                   "service-token", "telemetry-token", ".kite-env-*", ".kite-session-*")
 # disposable build cache; the watchdog's own state; T-3028: the Kite archive outbox, the compressed copy of every
 # session that Mirror-Archive.ps1 keeps on D: and verifies on the external drive itself (copying it nightly would only
 # repeat what is already on that drive twice)

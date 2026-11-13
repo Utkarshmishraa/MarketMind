@@ -30,11 +30,11 @@ def test_the_list_counts_only_while_valid_and_only_in_its_own_schema(tmp_path):
     assert priority_list.listed(BODY, "2026-11-13") == LISTED
     assert priority_list.listed(BODY, "2026-11-16") == {}            # the night did not rebuild it: it stops promoting
     assert priority_list.listed({**BODY, "schema": "other/1"}, "2026-11-12") == {}
-    assert priority_list.current("2026-11-12", tmp_path) == {}        # no file: nothing listed
+    assert priority_list.current("2026-11-12", tmp_path, backtest={}) == {}        # no file: nothing listed
     (tmp_path / priority_list.FILE_NAME).write_text(json.dumps(BODY), encoding="utf-8")
-    assert priority_list.current("2026-11-12", tmp_path) == LISTED
+    assert priority_list.current("2026-11-12", tmp_path, backtest={}) == LISTED
     (tmp_path / priority_list.FILE_NAME).write_text("{not json", encoding="utf-8")
-    assert priority_list.current("2026-11-12", tmp_path) == {}
+    assert priority_list.current("2026-11-12", tmp_path, backtest={}) == {}
 
 
 def _with_family(item: dict, family: str) -> dict:

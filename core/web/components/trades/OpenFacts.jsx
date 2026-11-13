@@ -83,7 +83,8 @@ export function StopTile({row}) {
 
 /** The plan, time facts and broker GTT as chips (each long note behind its ?). */
 export function planChips(row) {
-  const t = row.file?.time || {};
+  // T-3400: an expired leg (its expiry day has ended) has no expiry, plan-exit or MIS clock left
+  const t = row.expired ? {} : row.file?.time || {};
   const gtt = row.file?.gtt;
   const rec = row.file?.reconciliation;
   const words = carry.carryWords(t);

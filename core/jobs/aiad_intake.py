@@ -56,7 +56,7 @@ def main(argv=None) -> int:  # pragma: no cover - process entry; run() carries t
     if (refresh or news) and out.get("status") == "ALREADY_RUNNING":
         code = 1   # an intake holds the store: the chain's back-off tries the refresh again, never "done"
     if code == 0 and (refresh or news):
-        from jobs.result import report
+        from shared.contracts.batch_result import report
         detail = (f"news vectors {out.get('status')}: {'queued' if out.get('queued') else 'one already queued'}" if news
                   else f"index refresh {out.get('status')}: {out.get('documents')} documents")
         report(1, detail=detail)

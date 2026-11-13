@@ -542,7 +542,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"reduced raw days: added {passed['added']}, D: originals retired {passed['retired']}")
     # T-1066 (live 19 Oct 05:46: the scheduler logged "exited 0 but reported no result"): the batch runner's
     # require_output needs the job's own result record; one archived day with core data counts as produced
-    from jobs.result import report
+    from shared.contracts.batch_result import report
     produced = len(days) - len(failed)
     reduced_errors = passed["errors"]
     if failed or lost or unavailable or reduced_errors:

@@ -77,7 +77,7 @@ export function schedulerJobCards(health) {
       next_attempt_at: job.next_attempt_at || null, retry_stopped: Boolean(job.retry_stopped), failure_class: job.failure_class || null,
       history: [],
       coverage: 'Latest recorded session of this after-close job. A failed job is retried on the next scheduler run.',
-      source: 'ideas service /api/ideas/batch-health', href: '/system?view=jobs',
+      source: 'ideas service /api/ideas/batch-health', href: '/system#jobs-chain',
     };
   });
 }

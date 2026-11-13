@@ -33,3 +33,18 @@ def test_other_ideas_have_no_setting_and_the_row_carries_it_only_for_the_lane():
     assert "setting" not in desk_view_facts.extras(plain_idea, "stock", False, None, desk_view.plain)
     row = desk_view_facts.extras(lane_item({"name": "Trend follow", "label": ""}), "index_option", False, None, desk_view.plain)
     assert row["setting"]["regime"] == "NIFTY bullish transition"
+
+
+def test_mvp_028_the_alert_names_the_strategy_short_config_hash_and_quote_time_it_used():
+    """MM-MVP-028 (T-3299): old code served no trace (strategy, config hash, quote time) on the row's setting."""
+    item = lane_item({"name": "Opening range retest", "label": "EXPERIMENTAL"})
+    audit = item["payload"]["detail"]["option_lane"]["audit"]
+    audit.update(strategy_id="OL-BASELINE-REGIME-ROUTER", config_hash="225165d800cb",
+                 quote={"quote_at": "2026-11-12T04:12:30+00:00", "bid": 120.0})
+    got = desk_view_facts.setting(item, desk_view.plain)
+    assert got["strategy_id"] == "options lane baseline regime router"
+    assert got["config_hash"] == "225165d800cb"
+    assert got["quote_at"] == "09:42"
+    audit.update(strategy_id="OPTION_LANE", config_hash=None, quote={})
+    got = desk_view_facts.setting(item, desk_view.plain)
+    assert got["strategy_id"] == "option lane" and "config_hash" not in got and "quote_at" not in got

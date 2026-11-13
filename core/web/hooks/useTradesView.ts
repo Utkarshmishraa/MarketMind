@@ -8,15 +8,16 @@ import {useEffect} from 'react';
 import {useMutation, useQuery, useQueryClient} from '@tanstack/react-query';
 import {backendFetch} from '@/lib/api-client';
 import {getDataHub} from '@/lib/data-hub';
-import {setPersonalPlan, syncPersonal} from '@/lib/personal-trades';
+import {syncPersonal} from '@/lib/personal-trades';
 import {sessionPeriod} from '@/lib/poll-cadence';
 import {getTradesView, hasOpen, mergeView} from '@/lib/trades-view';
+import {DEFAULT_ACCOUNT} from '@/lib/account-choice';
 
 export const TRADES_VIEW_KEY = ['trades', '/api/trades/personal/view'] as const;
 export const OPEN_PERIOD_MS = 1000;      // owner 8 Nov 2026: price changes at most once a second
 export const QUIET_PERIOD_MS = 15_000;   // in session with nothing open
 
-type View = {rev: string | null; builtAt: string | null; parts: Record<string, any>};
+type View = {rev: string | null; builtAt: string | null; parts: Record<string, any>; choices?: any[]};
 
 /** The change frame's type (the stream sends JSON text or an object). */
 export function changeType(data: unknown): string | null {
@@ -25,13 +26,16 @@ export function changeType(data: unknown): string | null {
   return c && typeof c === 'object' && typeof (c as {type?: unknown}).type === 'string' ? (c as {type: string}).type : null;
 }
 
-export function useTradesView() {
+/** T-3419: `account` = the viewer's Kite account choice (a, b or both); each choice is its own held view, so a delta
+ *  read never mixes two choices' parts. */
+export function useTradesView(account: string = DEFAULT_ACCOUNT) {
   const client = useQueryClient();
+  const key = [...TRADES_VIEW_KEY, account];
   const query = useQuery<View | null>({
-    queryKey: TRADES_VIEW_KEY,
+    queryKey: key,
     queryFn: async () => {
-      const held = client.getQueryData<View | null>(TRADES_VIEW_KEY) || null;
-      return mergeView(held, await getTradesView(held?.rev || null, backendFetch));
+      const held = client.getQueryData<View | null>(key) || null;
+      return mergeView(held, await getTradesView(held?.rev || null, backendFetch, account));
     },
     refetchInterval: q => sessionPeriod(hasOpen(q.state.data) ? OPEN_PERIOD_MS : QUIET_PERIOD_MS),
     refetchIntervalInBackground: false, refetchOnWindowFocus: true, retry: false, staleTime: 0,
@@ -46,11 +50,7 @@ export function useTradesView() {
   }, [client]);
   const sync = useMutation({mutationFn: () => syncPersonal(backendFetch),
     onSuccess: () => client.invalidateQueries({queryKey: TRADES_VIEW_KEY})});
-  // your own plan for an open position (stop, targets, exit time); the service rebuilds the view after the write
-  const plan = useMutation({mutationFn: ({id, value}: {id: string; value: Record<string, unknown>}) => setPersonalPlan(id, value, backendFetch),
-    onSuccess: () => client.invalidateQueries({queryKey: TRADES_VIEW_KEY})});
   return {
-    setPlan: (id: string, value: Record<string, unknown>) => plan.mutateAsync({id, value}),
     view: query.data ?? null,
     loading: query.isLoading,
     error: query.error ? (query.error as Error).message || 'could not be read' : '',

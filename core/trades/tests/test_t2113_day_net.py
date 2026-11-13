@@ -25,8 +25,10 @@ def at(h, m, s=0):
 
 
 def row(symbol, token, lot, qty, avg, ltp, overnight=0, close=None):
+    # the contracts are November monthlies (26NOV, expiry 24 Nov 2026), not the shared row's 27 Oct: that expiry is
+    # before this 28 Oct session and books every open leg as expired (contract_expired, committee review 13 Nov)
     return {**kite_row(qty, avg, ltp, overnight=overnight, close=close), "tradingsymbol": symbol,
-            "instrument_token": token, "lot_size": lot, "lots": qty // lot if qty and qty % lot == 0 else None}
+            "expiry": "2026-11-24", "instrument_token": token, "lot_size": lot, "lots": qty // lot if qty and qty % lot == 0 else None}
 
 
 A, B, C, D = "IDXA26NOV22500CE", "IDXA26NOV22700CE", "STKB26NOV1200CE", "STKC26NOV520PE"

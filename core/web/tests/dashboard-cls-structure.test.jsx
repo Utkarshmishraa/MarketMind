@@ -39,22 +39,17 @@ describe('Dashboard CLS: the pending cards are the answered page\'s first cards,
           const pending = dashboardCards({view: pendingView, ui, set, universe, cols, now, pending: true});
           const done = dashboardCards({view: viewAt(now, {plan: {data: plan, error: ''}}), ui, set, universe, cols, now});
           expect(shape(done).slice(0, pending.length)).toEqual(shape(pending));
-          expect(pending.find(c => c.id === 'desk').w).toBe(2);   // a list card from the first frame
+          expect(pending.find(c => c.id === 'desk').w ?? 1).toBe(1);   // owner 12 Nov 23:55: one line, never a list card
         });
       }
     }
   }
 
-  it('off-session the desk reserves four list tiles while the plan is read; in session it reserves none', () => {
-    const desk = hms => renderToStaticMarkup(<>{dashboardCards({view: viewAt(ist(D, hms), {}), ui, set, universe, pending: true})
-      .find(c => c.id === 'desk').body}</>);
-    expect(desk('09:05:00').match(/data-testid="pick-placeholder"/g)).toHaveLength(4);
-    expect(desk('18:00:00').match(/data-testid="pick-placeholder"/g)).toHaveLength(4);
-    expect(desk('11:42:07')).not.toContain('pick-placeholder');
-    // answered with its list, the reserved tiles are replaced by the picks, one tile each
+  it('Ideas on the Desk never carries the next session list (owner 12 Nov 23:55: it lives in its own card, never twice)', () => {
     const listed = renderToStaticMarkup(<>{dashboardCards({view: viewAt(ist(D, '09:05:00'), {plan: {data: {...PLAN, tomorrow_watchlist: LIST}, error: ''}}),
       ui, set, universe}).find(c => c.id === 'desk').body}</>);
+    expect(listed).not.toContain('desk-next-pick');
     expect(listed).not.toContain('pick-placeholder');
-    expect(listed.match(/data-testid="desk-next-pick"/g)).toHaveLength(4);
+    expect(listed).toContain('data-testid="desk-waiting"');
   });
 });

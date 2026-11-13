@@ -22,7 +22,7 @@ def test_the_two_secret_lists_are_equal_and_skip_the_service_token():
     snap = _patterns(ROOT / "core" / "data_backup" / "snapshot.py")
     copy = _patterns(DOCKER / "volume_copy.py")
     assert snap == copy
-    for name in ("service-token", ".env.local", "session.env", "client-token", "session_token"):
+    for name in ("service-token", "telemetry-token", ".env.local", "session.env", "client-token", "session_token"):
         assert any(fnmatch.fnmatch(name, p) for p in snap), name
 
 

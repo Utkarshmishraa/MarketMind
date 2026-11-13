@@ -1,6 +1,7 @@
 import {describe, expect, it} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
-import {NamedCard, namedCards} from '../components/backtesting/NamedSetups.jsx';
+import {NamedCard, namedCard} from '../components/backtesting/NamedSetups.jsx';
+import {DrawerProvider} from '../components/ui/Drawer.tsx';
 import {IdeaChartBody} from '../components/backtesting/IdeaChart.jsx';
 import {resultCards} from '../components/backtesting/SetupTest.jsx';
 import {chartView, figureText, levelsWords, volumeWords} from '../components/backtesting/setup-test.js';
@@ -27,7 +28,7 @@ describe('a named setup on My strategies', () => {
   });
   it('opens Test a setup loaded with its settings', () => {
     const html = renderToStaticMarkup(<NamedCard card={CARD} />);
-    expect(html).toContain('href="/backtesting?tab=setup-test&amp;card=stock-breakout-ema-45"');
+    expect(html).toContain('href="/backtesting?tab=test&amp;card=stock-breakout-ema-45#setup"');
     expect(face).toContain('Tune or rerun');
   });
   it('says what tuning tried, what helped, what did not and the tries counted', () => {
@@ -37,17 +38,26 @@ describe('a named setup on My strategies', () => {
     expect(face).toContain('82,26,065 tries counted');
     expect(face).toContain('3 rerun here');
   });
-  it('states which are live on alerts first, and marks a live one', () => {
-    const cards = namedCards({data: {line: 'None of these is on live alerts: they run only here, when you press run. Never an order.', cards: [CARD, {...CARD, id: 'b', live: true}], source: 'Saved reports', refreshed: '2026-11-06'}, error: ''});
-    expect(text(renderToStaticMarkup(cards[0].body))).toContain('None of these is on live alerts');
-    expect(cards.map(c => c.id)).toEqual(['named', 'named-stock-breakout-ema-45', 'named-b']);
-    expect(renderToStaticMarkup(cards[2].chip)).toContain('LIVE ON ALERTS');
-    expect(renderToStaticMarkup(cards[1].chip)).toContain('RESEARCH');
+  it('T-3404: ONE card, a table row per setup with live on alerts first; the summary sits in the card\'s detail', () => {
+    const card = namedCard({data: {line: 'None of these is on live alerts: they run only here, when you press run (T-3237, p 0.005). Never an order.',
+      cards: [CARD, {...CARD, id: 'b', name: 'Index setup B', live: true}], source: 'Saved reports', refreshed: '2026-11-06'}, error: ''});
+    expect(card).toMatchObject({id: 'named', title: 'Named setups', count: 2, urgency: 'watch'});
+    const face = renderToStaticMarkup(<DrawerProvider>{card.body}</DrawerProvider>);
+    expect([...face.matchAll(/data-testid="named-row" data-setup="([^"]+)"/g)].map(m => m[1])).toEqual(['b', 'stock-breakout-ema-45']);
+    for (const fact of ['Live on alerts', 'Research', '+0.31 R', '233', 'Not proven']) expect(text(face)).toContain(fact);
+    expect(text(face)).not.toMatch(/LIVE ON ALERTS|RESEARCH/);
+    const detail = text(renderToStaticMarkup(card.detail));
+    expect(detail).toContain('None of these is on live alerts');
+    expect(detail).not.toMatch(/T-\d/);   // a served ticket id is not a word for a trader
+    expect(renderToStaticMarkup(card.chip)).toContain('1 live on alerts');
   });
-  it('a viewer reads the refusal, no card', () => {
-    const cards = namedCards({data: null, error: "Only the owner's own browser can use Test a setup."});
-    expect(cards).toHaveLength(1);
-    expect(text(renderToStaticMarkup(cards[0].body))).toContain('Only the owner');
+  it('a viewer reads the refusal, one card', () => {
+    const card = namedCard({data: null, error: "Only the owner's own browser can use Test a setup."});
+    expect(text(renderToStaticMarkup(card.body))).toContain('Only the owner');
+  });
+  it('no named setup yet says what will appear', () => {
+    const card = namedCard({data: {line: '', cards: [], source: 'Saved reports', refreshed: '2026-11-06'}, error: ''});
+    expect(text(renderToStaticMarkup(card.body))).toMatch(/No named setup yet: a setup added to your list shows here/);
   });
   it('reads percent figures', () => expect(figureText(52.6, 'pct')).toBe('52.6%'));
 });

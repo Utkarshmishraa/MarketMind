@@ -15,7 +15,8 @@ Both now ask this module. It is read-only: it never writes the state file, never
 - ``Planner.explain``: the same plan plus every candidate record it skipped, with the reason (observability).
 - ``Planner.retry_wake``: the earliest back-off retry (``next_attempt_at``) of a record the plan would select at that
   time: a candidate session (the latest due one, or any due one for ``each``), FAILED / TIMEOUT, not stopped, its
-  login window (``retry_until``) not over. None when no such timer exists.
+  login window (``retry_until``) not over, or (T-3407) DEFERRED while a backtest run filled the memory (HEAVY_BUSY).
+  None when no such timer exists.
 - ``Planner.login_waiting``: the candidate records waiting for a Kite login (LOGIN_NEEDED inside ``retry_until``).
 """
 from __future__ import annotations
@@ -29,6 +30,17 @@ from jobs.jobs import IST, ExchangeCalendar, Job, Settings
 
 SUCCESS, FAILED, TIMEOUT = "SUCCESS", "FAILED", "TIMEOUT"
 RETRYABLE = (FAILED, TIMEOUT)
+DEFERRED = "DEFERRED"
+
+
+def waits_on_timer(record) -> bool:
+    """A record a later pass runs at its ``next_attempt_at``: a failed round that is not stopped, or (T-3407) a job
+    DEFERRED because a backtest run filled the container's memory (HEAVY_BUSY): the loop wakes for it the same night."""
+    if not isinstance(record, dict):
+        return False
+    if record.get("status") == DEFERRED:
+        return record.get("failure_class") == retry_policy.HEAVY_BUSY
+    return record.get("status") in RETRYABLE and not record.get("stopped")
 
 
 def _when(text) -> datetime | None:
@@ -163,19 +175,18 @@ class Planner:
         return self.explain(now, state, only)["selected"]
 
     def _failed_candidates(self, now: datetime, state: dict):
-        """(job, session, record) of the candidate records that failed and are not stopped. Only jobs holding such a
+        """(job, session, record) of the candidate records that wait on a timer (waits_on_timer). Only jobs holding such a
         record are planned (the loop asks every 30 s: planning every job's sessions took 2.4 s from a Windows-drive
         checkout, measured 11 Nov)."""
         jobs = state.get("jobs") if isinstance(state, dict) else None
         jobs = jobs if isinstance(jobs, dict) else {}
         for job in self.settings.jobs:
             records = jobs.get(job.name)
-            if not isinstance(records, dict) or not any(
-                    isinstance(r, dict) and r.get("status") in RETRYABLE and not r.get("stopped") for r in records.values()):
+            if not isinstance(records, dict) or not any(waits_on_timer(r) for r in records.values()):
                 continue
             pairs, _latest = self.candidates(job, now, state)
             for session, record in pairs:
-                if isinstance(record, dict) and record.get("status") in RETRYABLE and not record.get("stopped"):
+                if waits_on_timer(record):
                     yield job, session, record
 
     def retry_wake(self, now: datetime, state: dict) -> RetryWake | None:

@@ -157,7 +157,7 @@ def run(argv: list[str] | None = None) -> int:
     except KiteSessionInvalid as exc:
         exit_session_invalid(exc)
     code, message = verdict(result)
-    from jobs.result import report
+    from shared.contracts.batch_result import report
     report(result["written"], result["written"] + result["already"],
            None if result.get("tracker_error") else result["contracts"], detail=message)
     print(message, file=sys.stderr if code else sys.stdout, flush=True)

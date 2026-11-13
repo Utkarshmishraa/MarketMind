@@ -431,7 +431,8 @@ class HistoryDays:
                          "empty_not_stored": 0, "exact_window": 0, "exact_hits": 0, "disk_loads": 0,
                          "disk_errors": 0, "memory_evicted": 0, "exact_evicted": 0, "rechecks": 0, "readjusted": 0,
                          "close_rereads": 0, "closes_corrected": 0,
-                         "readjust_unverified": 0, "batch_evicted": 0, "closed_hits": 0, "forming_bar_not_stored": 0}
+                         "readjust_unverified": 0, "batch_evicted": 0, "closed_hits": 0, "forming_bar_not_stored": 0,
+                         "stream_tails": 0}     # T-2273: misses answered by the collector's stream, no Kite call
         self.session_grid: dict[tuple, dict] = {}                   # T-3149: (day, interval) -> session_grid_check
         self._rechecked: dict[tuple, date] = {}                     # (token, interval, oi) -> session re-read (T-2636)
         self._close_reread: dict[tuple, date] = {}                  # (token, interval, oi) -> session close read (T-3186)
@@ -550,10 +551,12 @@ class HistoryDays:
             self.counters["closed_hits"] += 1
 
     async def get(self, token, interval: str, start: datetime, end: datetime, oi: bool, fetch,
-                  caller: str = "unknown", record: dict | None = None) -> list:
+                  caller: str = "unknown", record: dict | None = None, stream=None) -> list:
         """Candles of [start, end] for ``token``; ``fetch(start, end)`` is the ONE upstream Kite call for a range.
         ``record`` (optional) receives ``outcome``: hit, hit_closed (T-3033: cut at the last bar that can exist and
-        served from what is held), coalesced or miss (the read's upstream call record, T-1976)."""
+        served from what is held), coalesced, stream or miss (the read's upstream call record, T-1976).
+        ``stream(token, interval, start, end, now)`` (T-2273, market_data.stream_tail): asked first for a missing range
+        that lies wholly in today, for an interactive caller; its bars (or None: Kite as before) are never stored."""
         start, end = naive_ist(start), naive_ist(end)
         self._count(caller, "requests")
         record = {} if record is None else record
@@ -627,6 +630,21 @@ class HistoryDays:
         # second missed the in-flight call by a second and made its own Kite call. An in-flight fetch from at or before
         # this miss that reaches the bar holding its ``to`` already returns every bar this reader selects (Kite answers
         # every bar with open <= to): the reader joins it.
+        # T-2273 (live 29 Oct - 12 Nov: this read's p95 0.5-1.4 s, nearly all of it waiting for a Kite slot): what still
+        # went to Kite in session was today's tail, never held while forming or settling. The collector's stream holds
+        # the same closed minutes; when it proves the missing range, the stored days and the stream answer, no Kite call.
+        if stream is not None and not batch and interval != "day" and span[0].date() == naive_ist(now).date():
+            streamed = await stream(token, interval, span[0], span[1], now)
+            if streamed is not None:
+                self._count(caller, "day_piece_hits", hit_days)
+                self.counters["stream_tails"] += 1
+                if record is not None:
+                    record["outcome"] = "stream"
+                fetched = [(bar_open(c[0]), c) for c in streamed]
+                lo, hi = max(span[0], start), min(span[1], end)
+                out = [c for opens, candles in held for c in candles[:bisect_left(opens, span[0])]]
+                out += [c for o, c in fetched if lo <= o <= hi]
+                return out + [c for opens, candles in held for c in candles[bisect_right(opens, span[1]):]]
         reach = last_bar_open(interval, span[1])
         rank = lane_rank(caller)
         joined = next((f for lo, hi, f, lane in self._inflight.get(base, ())

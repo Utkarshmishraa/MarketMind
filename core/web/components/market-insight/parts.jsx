@@ -5,6 +5,7 @@ import { glossaryEntry } from '@/lib/glossary';
 import { DRAWERS, freshChip } from './model';
 import { plainNode } from '@/components/ui/plain-node';
 import Popover from '@/components/ui/Popover';
+import { CARD_MEANINGS, termLine } from './page-words';
 
 export function Pill({ tone, children, title }) {
   return <span className={s.pill} data-tone={tone} title={title}>{children}</span>;
@@ -91,6 +92,20 @@ export function ChartDrawer({ id, open, onClose, children }) {
       {open ? (typeof children === 'function' ? children() : children) : null}
     </DrawerEntry>
   );
+}
+
+/** T-3403: the card's one "what this means for you" line, first under its title (page-words.js CARD_MEANINGS). */
+export function MeaningLine({ id }) {
+  const m = CARD_MEANINGS[id];
+  return m ? <p className={s.cardMeaning} data-meaning={id}>{m.meaning}</p> : null;
+}
+
+/** T-3403: the plain line of each option term this card is the first to say (page-words.js firstUses). */
+export function TermNotes({ ids }) {
+  const lines = (ids || []).map(id => [id, termLine(id)]).filter(([, t]) => t);
+  return lines.length ? <ul className={s.termNotes} data-term-notes="">
+    {lines.map(([id, t]) => <li key={id} data-term-note={id}>{t}</li>)}
+  </ul> : null;
 }
 
 export function GlossaryCard({ id, onClose }) {

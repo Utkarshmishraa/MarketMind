@@ -28,7 +28,7 @@ describe('T-1516 storage model', () => {
     expect(detail['Set by']).toBe('live signal recorder settings: spool keep days');
     expect(spool.settingTitle).toBeUndefined();   // the raw setting name is not on screen (its words are 'Set by')
     // T-1551: the last clean-up time of a store whose owner records it; none for a store without a record
-    expect(detail['Last clean-up']).toBe('16 Oct 16:00: 1 day(s) removed');
+    expect(detail['Last clean-up']).toBe('16 Oct 16:00: 1 day removed');
     expect(Object.fromEntries(byId(rows).decisions.detail)['Last clean-up']).toBeUndefined();
     for (const r of rows) expect(internalTokens(r.detail.map(([k, v]) => `${k} ${v}`).join(' ')), r.id).toEqual([]);
   });

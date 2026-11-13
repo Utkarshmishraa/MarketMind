@@ -48,7 +48,7 @@ test('Trades ? (What this means, owner 8 Nov 2026 rebuild): Esc and a click outs
   await expect(page.locator('.ui-kpis[data-kpi-ready="true"]')).toBeVisible({timeout: 40_000});
   // owner 10 Nov 2026: a figure's ? in the trade file (list rows have none)
   const button = page.locator('[data-card="trade"]').getByTestId('trade-facts').getByRole('button', {name: 'What this means'}).first();
-  await expectClosesBothWays(page, button, () => page.locator('[data-popover-panel][role="note"]'), page.getByTestId('shell-brand'));
+  await expectClosesBothWays(page, button, () => page.locator('[data-popover-panel][role="note"]'), page.getByTestId('market-panel'));
 });
 
 test('Options ⓘ and the page "?" use the same popover: Esc closes and returns focus, a click outside closes', async ({page}) => {
@@ -65,7 +65,7 @@ test('Options ⓘ and the page "?" use the same popover: Esc closes and returns 
   await page.goto('/market-insight');
   await expect(page.locator('.ui-kpis[data-kpi-ready="true"]')).toBeVisible({timeout: 40_000});
   const info = page.locator('[data-info] > button').first();
-  await expectClosesBothWays(page, info, () => page.locator('[data-info] [data-popover-panel]:not([hidden])'), page.getByTestId('shell-brand'));
+  await expectClosesBothWays(page, info, () => page.locator('[data-info] [data-popover-panel]:not([hidden])'), page.getByTestId('market-panel'));
   // the shell's own "?" menu keeps the same behaviour (shared useDismiss)
   const menu = page.getByRole('button', {name: 'Help menu'});
   await menu.click();

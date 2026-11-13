@@ -1,0 +1,36 @@
+{
+  "id": "T-3360 options lane: no new same-day entry from 195 minutes after the F&O open (12:30 on a regular session)",
+  "written": "2026-11-13 01:20 IST, before the 13 Nov 2026 session opens. What is known when it is written: the 19-day replay of 12 Nov (local-data/reviews/2026-11-12-lane-replay-all-days.md, NEW setting, stress model) split by the board review at 12:00 (options-trader F3): 09:00-11:59 78 alerts Rs +47,031, 12:00-15:30 38 alerts Rs -27,967. That split was chosen after looking at those days. The 12:30 value was named by the reviewer as the value to test, before any 12:30 figure was computed",
+  "registered": "2026-11-13",
+  "first_forward_session": "2026-11-13",
+  "label": "SIMULATED, paper, not advice. Judged on the nightly lane scorecard's stress result per lot (backtest.research.scorecard: ask in, bid out, p90 measured spread, 2 ticks slippage a side, late entry, the exit plan in force that day). Nothing changes the lane, an alert or a setting; no Kite call; never an order",
+  "hypothesis": "Options-lane alerts fired 195 minutes or more after the session's F&O open lose money after costs under the stress model, and the alerts fired earlier do better by a day-clustered t of at least 2",
+  "rule": {
+    "cutoff_minutes_after_open": 195,
+    "clock": "minutes from the session's F&O open (shared.session open_time 'FO') to the alert's fired_at; 195 = 12:30 on a 09:15 session. A special session keeps its own open, so a session shorter than 195 minutes has no afternoon alerts",
+    "groups": "before = fired under 195 minutes after the open; after = 195 or more. Every alert the lane fired, every source (baseline, scenarios, My strategy), as the scorecard lists them"
+  },
+  "development": {
+    "sessions": "the 19 replayed sessions 15 Oct - 11 Nov 2026 (NEW arm of local-data/reviews/2026-11-12-lane-replay-all-days.result.json)",
+    "role": "DESCRIBES the idea; it was formed on these sessions, so it is never part of the verdict. Reported at 165 minutes (12:00, the reviewer's split) and at 195 minutes (the registered value)",
+    "no_choice": "nothing is chosen on development: the 195 minutes, the pass rule and the forward window are fixed here. A different cut-off is a different rule with its own pre-registration"
+  },
+  "pass_rule": {
+    "min_forward_sessions": 10,
+    "min_alerts_each_side": 20,
+    "min_t": 2.0,
+    "pass_all": [
+      "at least 10 forward sessions with a scorecard and at least 20 stress-judged alerts on each side of the cut-off; fewer: INSUFFICIENT, which is not a pass",
+      "the mean stress net per alert after the cut-off is below zero",
+      "the Welch t of (mean before - mean after) on the two day-clustered standard errors (backtest.research_rules.clustered_se) is at least 2"
+    ],
+    "fail": "anything else once the sample is sufficient. A fail ends this cut-off: no other minute value on these forward sessions"
+  },
+  "forward": "every session from 2026-11-13 as the nightly lane scorecard records it (MIA_SCORECARD_DIR/<session>.json), read by python -m backtest.tools.lane_entry_cutoff_study --scorecards DIR; never pooled with development",
+  "on_pass": "a proposal to the owner to end the lane's new-entry window at the cut-off (config/ideas.yaml option_lane fire window) or to label afternoon alerts; the owner decides. D-013: a backtest or replay result never blocks an alert by itself",
+  "what_a_result_cannot_say": [
+    "Nothing about one setup: the groups pool every source; a setup that wins in the afternoon can sit inside a losing group",
+    "The forward lane changes as the owner changes settings; the scorecard records the lane in force each day, so a pass is about that mix",
+    "Overnight and multi-session holds are judged by the scorecard on their entry day (T-3361)"
+  ]
+}

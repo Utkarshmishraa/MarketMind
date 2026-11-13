@@ -302,7 +302,7 @@ def main(argv=None) -> int:
     except (AttributeError, OSError):
         pass
     report = run_night(args.night.isoformat())
-    from jobs.result import report as batch_report
+    from shared.contracts.batch_result import report as batch_report
     done = [r for r in report["runs"] if r["status"] not in ("DEFERRED",)]
     batch_report(produced=sum(r["status"] in ("COMPLETE", "NO_DATA", "TIMED_OUT", "FAILED") for r in done),
                  present=len(done), expected=None, detail=json.dumps(report["runs"])[:400],

@@ -1,5 +1,5 @@
 // T-1917 (owner 25 Oct): only the owner's Tailscale logins write; any other signed-in login is a tester who sees seven
-// pages, view only. Unset list = every signed-in login is the owner (the behaviour before T-1917).
+// pages, view only. Unset list = no signed-in login is the owner, only this PC (committee review 13 Nov 2026: fail closed).
 import { afterEach, describe, expect, it } from 'vitest';
 import { NextRequest } from 'next/server';
 import { middleware } from '../middleware.js';
@@ -32,17 +32,21 @@ describe('accessRole', () => {
     expect(accessRole(headers('evil.example', OWNER), env)).toBe('viewer');
     expect(trustedWriter(headers(TS, 'friend@example.com'), env)).toBe(false);
   });
-  it('list unset: every signed-in tailnet login is the owner (before T-1917)', () => {
-    expect(accessRole(headers(TS, 'friend@example.com'), {})).toBe('owner');
-    expect(trustedWriter(headers(TS, 'friend@example.com'), {})).toBe(true);
+  it('list unset or empty: fails closed, no tailnet login is the owner, this PC still is (committee review 13 Nov)', () => {
+    for (const env of [{}, { MIA_OWNER_TAILSCALE_LOGINS: '' }, { MIA_OWNER_TAILSCALE_LOGINS: ' , ' }]) {
+      expect(accessRole(headers(TS, 'friend@example.com'), env)).toBe('tester');   // old code: 'owner'
+      expect(trustedWriter(headers(TS, 'friend@example.com'), env)).toBe(false);
+      expect(accessRole(headers(TS), env)).toBe('viewer');
+      expect(accessRole(headers('127.0.0.1:4000'), env)).toBe('owner');
+    }
   });
 });
 
 describe('tester pages', () => {
-  it('allows the seven pages (System only as AI) and refuses the rest', () => {
+  it('allows the seven pages (AI is its own page, T-3409) and refuses the rest', () => {
     for (const path of ['/', '/dashboard', '/orchestrator', '/personal-trades', '/market-insight', '/insight', '/chart',
-      '/backtesting', '/paper-ledger', '/system?tab=ai']) expect(testerPageAllowed(path), path).toBe(true);
-    for (const path of ['/system', '/system?view=settings', '/news', '/development', '/portfolio', '/kite-callback', '/ui-fixture'])
+      '/backtesting', '/paper-ledger', '/ai', '/system?tab=ai']) expect(testerPageAllowed(path), path).toBe(true);   // the old AI address redirects to /ai
+    for (const path of ['/system', '/system?view=setup', '/news', '/development', '/portfolio', '/kite-callback', '/ui-fixture'])
       expect(testerPageAllowed(path), path).toBe(false);
     expect(pagesFor('tester').map(p => p.label)).toEqual(['Dashboard', 'Desk', 'Trades', 'Options', 'Charts', 'Backtest', 'AI']);
   });
@@ -66,12 +70,12 @@ describe('middleware for a tester', () => {
 
   it('refuses other pages with a plain page, serves the seven', async () => {
     process.env.MIA_OWNER_TAILSCALE_LOGINS = OWNER;
-    for (const path of ['/system', '/news', '/development', '/portfolio', '/system?view=jobs']) {
+    for (const path of ['/system', '/news', '/development', '/portfolio', '/system?view=setup']) {
       const response = await middleware(request(path, tester));
       expect(response.status, path).toBe(403);
       expect(await response.text()).toContain('Not available on this screen');
     }
-    for (const path of ['/dashboard', '/orchestrator', '/system?tab=ai', '/icon.svg', '/api/shell/machine',
+    for (const path of ['/dashboard', '/orchestrator', '/ai', '/system?tab=ai', '/icon.svg', '/api/shell/machine',
       '/api/ideas/inbox']) expect((await middleware(request(path, tester))).status, path).toBe(200);
   });
 
@@ -87,12 +91,16 @@ describe('middleware for a tester', () => {
       expect((await middleware(request(path, tester))).status, path).toBe(403);
   });
 
-  it('the owner login keeps every page and writes; unset list keeps today', async () => {
+  it('the owner login keeps every page and writes; an unset list refuses every tailnet login (fail closed)', async () => {
     process.env.MIA_OWNER_TAILSCALE_LOGINS = OWNER;
     expect((await middleware(request('/system', { login: OWNER }))).status).toBe(200);
     expect((await middleware(request('/api/ideas/inbox/1/approve', { login: OWNER, method: 'POST' }))).status).toBe(200);
     delete process.env.MIA_OWNER_TAILSCALE_LOGINS;
-    expect((await middleware(request('/system', tester))).status).toBe(200);
-    expect((await middleware(request('/api/ideas/inbox/1/approve', { ...tester, method: 'POST' }))).status).toBe(200);
+    for (const who of [tester, { login: OWNER }]) {   // old code: both 200 (every signed-in login was the owner)
+      expect((await middleware(request('/system', who))).status).toBe(403);
+      expect((await middleware(request('/api/ideas/inbox/1/approve', { ...who, method: 'POST' }))).status).toBe(403);
+      expect((await middleware(request('/api/kite/credentials', { ...who, method: 'POST' }))).status).toBe(403);
+    }
+    expect((await middleware(request('/api/ideas/inbox/1/approve', { host: '127.0.0.1:4000', method: 'POST' }))).status).toBe(200);
   });
 });

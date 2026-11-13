@@ -8,25 +8,25 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `c70fd0dc` | 12 Nov 15:57 IST | deploy/gate of c70fd0dc, check passed |
-| broker | `c70fd0dc` | 12 Nov 15:57 IST | deploy/gate of c70fd0dc, check passed |
-| collector | `c70fd0dc` | 12 Nov 15:59 IST | deploy collector c70fd0dc, check passed |
-| ideas | `c70fd0dc` | 12 Nov 15:57 IST | deploy/gate of c70fd0dc, check passed |
-| jobs | `c70fd0dc` | 12 Nov 15:57 IST | deploy/gate of c70fd0dc, check passed |
-| market-data | `c70fd0dc` | 12 Nov 15:57 IST | deploy/gate of c70fd0dc, check passed |
-| trades | `c70fd0dc` | 12 Nov 15:57 IST | deploy/gate of c70fd0dc, check passed |
-| web | `c70fd0dc` | 12 Nov 15:57 IST | deploy/gate of c70fd0dc, check passed |
+| ai | `32e24032` | 13 Nov 06:09 IST | deploy/gate of 32e24032, check passed |
+| broker | `32e24032` | 13 Nov 06:09 IST | deploy/gate of 32e24032, check passed |
+| collector | `94aeba76` | 12 Nov 22:01 IST | deploy collector 94aeba76, check passed |
+| ideas | `32e24032` | 13 Nov 06:09 IST | deploy/gate of 32e24032, check passed |
+| jobs | `32e24032` | 13 Nov 06:09 IST | deploy/gate of 32e24032, check passed |
+| market-data | `32e24032` | 13 Nov 06:09 IST | deploy/gate of 32e24032, check passed |
+| trades | `32e24032` | 13 Nov 06:09 IST | deploy/gate of 32e24032, check passed |
+| web | `32e24032` | 13 Nov 06:09 IST | deploy/gate of 32e24032, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
-- 12 Nov 15:59 IST · `c70fd0dc` · collector deployed, check passed · collector at c70fd0dc; no ticket names this commit
-- 12 Nov 15:57 IST · `c70fd0dc` · deployed, check passed · T-2815, T-2856, T-2861, T-2891, T-3086, T-3088, T-3143, T-3174, T-3204, T-3244, T-3280, T-3300, T-3318, T-3327, T-3328, T-3330, T-3333, T-3336, T-3337, T-3339, T-3342, T-3347, T-3348, T-3356, T-3357, T-3384, T-996
-- 12 Nov 15:00 IST · `767f0ddf` · hotfix: trades, check passed · trades at 767f0ddf; no ticket names this commit
-- 12 Nov 11:41 IST · `f21cbcc8` · hotfix: ideas, check passed · ideas at f21cbcc8; no ticket names this commit
-- 12 Nov 10:34 IST · `3112688b` · hotfix: web, check passed · web at 3112688b; no ticket names this commit
+- 13 Nov 06:09 IST · `32e24032` · deployed, check passed · T-3363, T-3417, T-3418, T-3419, T-3420, T-3423, T-3424, T-3426, T-3427, T-3430, T-3432, T-3433
+- 13 Nov 05:57 IST · `94aeba76` · rolled back to 94aeba76 after 469e54ed · every service at 94aeba76; no ticket names this commit
+- 13 Nov 05:56 IST · `469e54ed` · not deployed: the deploy stopped · every service at 469e54ed; no ticket names this commit
+- 12 Nov 22:01 IST · `94aeba76` · collector deployed, check passed · collector at 94aeba76; no ticket names this commit
+- 12 Nov 21:59 IST · `94aeba76` · deployed, check passed · T-3407, T-3408, T-3409, T-3410, T-3414
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (53):
+**Open P0/P1 tickets** (83):
 
 - T-3094 P0 (in progress): Deep review of the idea-to-notification system: every limit with source and evidence, past patches, root caus…
 - T-3114 P0 (in review): Notification review fixes before a session: a late idea silent after its window's notice, 'Ready' shown on an…
@@ -37,34 +37,34 @@
 - T-3357 P0 (in review): Room today worst case / open risk / day net go unknown when a futures or equity leg is open (daily_budget.leg…
 - T-3372 P0 (todo): 7 Dec 2026 session rules: 4 UNVALIDATED rows (close time, F&O close method, two windows); read the NSE implem…
 - T-3373 P0 (todo): 2027 NSE holiday list needed before mid-Dec, else every day reads unknown from 1 Jan and alerts stop (T-766)
+- T-3395 P0 (in review): D-013: no alert blocked for backtest reasons; verdict shown as a chip (owner 12 Nov)
+- T-3396 P0 (in review): Holdings per Kite account: Account B (main) holdings are not shown; Holdings page and holdings sync read only…
+- T-3408 P0 (in review): Two Kite keys tomorrow: every Kite read and stream routed so neither key is throttled, both used, both accoun…
+- T-3414 P0 (in review): One place for every service's logs: a central log store and a Logs page (all services, level, time, search, e…
+- T-3419 P0 (in review): Accounts A / B / Both selector on Trades, Performance, Holdings and every money card (remembered, default B m…
+- T-3420 P0 (in review): Shadow GTT plan for Account A: after each entry the system computes the GTTs it would place (stop and target…
+- T-3421 P0 (in progress): OWNER DECISION record + design: live GTT placement on Account A only (automatic within hard size/loss limits,…
+- T-3430 P0 (in review): Day best and 'gave back' are stored per session only, so two accounts mix (12 Nov: best 75,002 from one accou…
+- T-3436 P0 (in progress): Web build fails: edge bundle pulls node:crypto/node:fs via instrumentation.js
 - T-2642 P1 (todo): Wed 4 Nov night: MarketMind complete system refinement mandate (owner 1 Nov) - findings to work
-- T-2646 P1 (todo): Mandate W4: two-layer backtest - Layer A underlying edge (direction, MAE/MFE, hit by horizon, target-before-s…
+- T-2646 P1 (in review): Mandate W4: two-layer backtest - Layer A underlying edge (direction, MAE/MFE, hit by horizon, target-before-s…
 - T-2755 P1 (todo): Wire approved research-loop candidates into live cards (effective_config in the card builder), owner go-ahead…
 - T-2756 P1 (in review): Owner decision: point-in-time F&O history (fetch NSE F&O bhavcopy history) vs keep stock backtests index-only
 - T-2892 P1 (todo): Option bars still fall back to Kite history in session (~520 option history reads 09:30-10:30, historical bus…
 - T-3026 P1 (in review): Disk build-up slows the PC (owner 6 Nov: D: 62 GB free): web package cache 53 GB (keyed by work-copy name, ne…
 - T-3028 P1 (in review): Data diet (owner 6 Nov): raw ticks / quote tapes / chain snapshots stay 5 trading days in the live stores, ol…
-- T-3101 P1 (in review): Backtest Test day tab shows nothing: not running daily? Rows 'Live idea type: Intraday breakdown PE / breakou…
-- T-3103 P1 (in review): Alert filter lab: test any setup against recorded alerts; first 9/20 EMA cross on 15 min, large volume, price…
-- T-3129 P1 (in review): Test a setup results: a chart per idea to verify the cross: candles, EMA or DEMA lines, cross marker, Supertr…
-- T-3174 P1 (in review): Live check: a past Day Review read no longer runs for minutes or slows ideas
-- T-3192 P1 (in review): Everything automatic: nightly backfill in the chain; watchlist keeps stretched picks, flagged
-- T-3202 P1 (in progress): Machine health guard: one heavy job at a time, memory and heat watched, jobs wait when the PC is short
-- T-3204 P1 (in review): Hold sector membership and per-stock futures OI, for the pullback read and alerts
-- T-3205 P1 (in progress): Alerts adjust by market type: up, down, sideways
-- T-3212 P1 (in progress): One pre-registered holdout: 15:15 close entry, and volume 3x plus day and week up plus daily EMA 20 pullback
-- … and 28 more (Development page)
+- … and 58 more (Development page)
 
-**Waits on the owner** (0; the Development page's Needs you rule):
+**Waits on the owner** (1; the Development page's Needs you rule):
 
-- none
+- T-3299 (in progress): MVP program (owner 11 Nov): incident fixes + lost Desk/Trades info + MVP backlog MM-MVP-001..031 (scenario fr…
 
-**In-session checks pending** (13; open tickets whose notes say Monday or in session):
+**In-session checks pending** (17; open tickets whose notes say Monday or in session):
 
 - T-1350 (in review): Pending idea whose premium closes at/below its stop before entry stays alive and can re-arm (DRREDDY, PNBHOUS…
 - T-1830 (todo): Switch on MIA_KITE_GATEWAY_READS after a full-session shadow comparison; delete the direct reads and kite_gat…
 - T-2155 (in review): R values use 2 decimals everywhere: Evening recap 'Biggest mover KPITTECH · 2.328 R' (one R formatter)
-- T-2273 (in progress): [perf] api market-data /api/market/historical/{instrument_token}/{interval} over budget
+- T-2273 (in review): [perf] api market-data /api/market/historical/{instrument_token}/{interval} over budget
 - T-2347 (in review): Strategy research 30 Oct (P2): 40-session paper trial of STAGED_BREAKDOWN PE with the managed exit + a 10% co…
 - T-2642 (todo): Wed 4 Nov night: MarketMind complete system refinement mandate (owner 1 Nov) - findings to work
 - T-2891 (in review): Past-session Day Review read takes 4.9 s in session (GET /api/ideas/day-review?session=2026-11-04, budget 500…
@@ -73,6 +73,10 @@
 - T-3132 (in review): Independent audit: are cost and spread values and code correct, per primary sources, and has any code softene…
 - T-3188 (in review): Data lost in session is always backfilled: from Kite history, or the whole day refetched once connected
 - T-3204 (in review): Hold sector membership and per-stock futures OI, for the pullback read and alerts
+- T-3402 (in review): Desk: remove the strip above the Act card (No setups today yet, alert load, my-strategy signal counts, links,…
+- T-3408 (in review): Two Kite keys tomorrow: every Kite read and stream routed so neither key is throttled, both used, both accoun…
+- T-3420 (in review): Shadow GTT plan for Account A: after each entry the system computes the GTTs it would place (stop and target…
+- T-3426 (in review): Priority lane: alerts from strategies and rules that are switched on AND have a backtest edge go first (Desk…
 - T-568 (todo): Reduce equity-scan latency with a measured fast lane
 <!-- status:end -->
 

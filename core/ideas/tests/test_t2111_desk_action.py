@@ -59,18 +59,15 @@ def take_card(**over) -> dict:
 
 
 def test_take_only_when_every_check_passes_with_why_take_and_risk_for_one_lot():
-    out = desk_action.verdict(take_card(), "items", advisory=False)   # the pre-T-2261 rule (modes other than advisory)
+    out = desk_action.verdict(take_card(), "items")
     assert out["desk_action"] == "TAKE"
-    assert "Backtest +₹420/lot after costs" in out["why_take"] and "Risk checks pass" in out["why_take"]
+    assert "Risk checks pass" in out["why_take"]   # D-013: the backtest is the card's chip, never a Ready step
     assert "Entry reached" in out["why_take"] and "Liquid (spread 0.33 %)" in out["why_take"]
     assert out["risk_1_lot"] == {"rupees": 2380.0, "text": "Risk 1 lot: ₹2,380 (costs and slippage in)"}
 
 
 @pytest.mark.parametrize("over, lane, reason", [
     ({"liquidity__ask": 121.0, "liquidity__bid": 120.6}, "items", "Entry not triggered: wait for 121.68"),
-    ({"payload__backtest_gate": {"verdict": "HOLD", "expectancy": -380.0}}, "items", "Backtest loses: −₹380/lot after costs"),
-    ({"payload__backtest_gate": {"verdict": "HOLD", "code": "NO_CACHE"}}, "items",
-     "Backtest not available: no backtest results on this machine yet"),   # T-2121: a data fault, in words
     ({"liquidity__verdict": "THIN", "liquidity__spread_pct": 2.4}, "hard_to_exit", "Spread too wide: 2.4 % (max 2 %)"),
     ({"liquidity__verdict": "NO_QUOTE", "liquidity__reasons": ["option chain is stale (90s old)"]}, "items",
      "No live quote: option chain is stale (90s old)"),
@@ -88,7 +85,8 @@ def test_take_only_when_every_check_passes_with_why_take_and_risk_for_one_lot():
     ({}, "watch", "Plan levels only: no entry yet"),
 ])
 def test_watch_carries_the_one_blocking_reason(over, lane, reason):
-    out = desk_action.verdict(take_card(**over), lane, advisory=False)
+    out = desk_action.verdict(take_card(**over), lane)
+    out.pop("backtest_advisory", None)   # D-013: every row carries its backtest chip (test_t2261)
     # T-2690: a watch card is marked visibly non-actionable for the Desk
     marker = {"not_actionable": "Watch card - no entry yet"} if lane == "watch" else {}
     assert out == {"desk_action": "WATCH", "watch_reason": reason, **marker}

@@ -9,7 +9,7 @@ import {configContext} from './support/config-context.js';
 
 vi.mock('../components/ui/Drawer', () => ({useDrawer: () => ({open() {}}), DrawerProvider: ({children}) => children, DrawerEntry: () => null}));
 
-const {jobRows, jobsCardPlan, jobsKpis, nextChainRun} = await import('../components/system/jobs-model.js');
+const {jobRows, jobsCardPlan, nextChainRun, nextRunRow} = await import('../components/system/jobs-model.js');
 const {JobRecord, jobRowsBody} = await import('../components/system/JobRows.jsx');
 
 const {schedule} = configContext();
@@ -94,21 +94,21 @@ describe('T-2492 Jobs: one row per job, failures first, each with one thing to d
 describe('T-2492 Jobs: KPI strip and cards', () => {
   const next = nextChainRun(schedule, IST('2026-10-30T18:00:00'), HEALTH.chain);
   const rows = jobRows({health: HEALTH, overview: OVERVIEW, next});
-  it('answers: did tonight\'s jobs run, what failed, warnings, the next run, when the chain ended', () => {
-    const k = Object.fromEntries(jobsKpis({health: HEALTH, rows, next}).map((x) => [x.id, x]));
-    expect(Object.keys(k)).toEqual(['ran', 'failed', 'warn', 'next', 'ended']);
-    expect(k.ran).toMatchObject({value: '1 of 3', change: 'Fri 30 Oct', state: 'crit'});
-    expect(k.failed).toMatchObject({value: '2', state: 'crit'});
-    expect(k.failed.help).toMatch(/Market-data archive|After-close: market events/i);
-    expect(k.warn).toMatchObject({value: '1', state: 'act'});
-    expect(k.next).toMatchObject({value: 'Mon 2 Nov', change: 'after close'});
-    expect(k.ended).toMatchObject({value: '16:10', state: 'crit'});
-    for (const x of Object.values(k)) if (x.value) expect(x.value.length).toBeLessThanOrEqual(10);
+  // T-3409: the Jobs tab joined System › Health, whose strip keeps its six tiles (Tonight's jobs is Health's own): what
+  // failed and the warnings are the Needs a look rows, the next run and the chain's end are After-close rows
+  it('answers: what failed, warnings, the next run, when the chain ended, on the cards', () => {
+    const plan = jobsCardPlan(rows, {health: HEALTH});
+    const needs = plan.find((p) => p.id === 'needs').rows;
+    expect(needs.filter((r) => r.level === 'act')).toHaveLength(2);
+    expect(needs.filter((r) => r.level === 'watch')).toHaveLength(1);
+    expect(nextRunRow(next)).toMatchObject({key: 'next-run', label: 'Next run', value: 'Mon 2 Nov'});
+    expect(nextRunRow(next).sentence).toMatch(/after the close/);
+    expect(plan.find((p) => p.id === 'chain').ended).toMatchObject({at: '16:10'});
   });
-  it('loading: every KPI waits; health unread: says so, never "0 failed" from nothing', () => {
-    expect(jobsKpis({health: null, rows: [], next, ready: false}).every((x) => x.loading)).toBe(true);
-    const k = jobsKpis({health: null, rows: [], next, failed: {health: true}});
-    expect(k[0]).toMatchObject({value: null, reason: 'the nightly job status did not answer'});
+  it('a calendar that cannot say: the Next run row says so (watch), never a guessed day; none without a word', () => {
+    expect(nextRunRow({day: null, word: 'the session calendar is not verified'})).toMatchObject({value: 'Not known', level: 'watch',
+      sentence: 'the session calendar is not verified'});
+    expect(nextRunRow(null)).toBeNull();
   });
   it('cards: Needs a look (only what is not fine), the chain, through the day, the ban-list loader; each row once', () => {
     const plan = jobsCardPlan(rows, {health: HEALTH});

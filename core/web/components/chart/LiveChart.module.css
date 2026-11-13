@@ -144,6 +144,8 @@
 @media (min-width: 1024px), (min-width: 600px) and (min-height: 501px), (min-width: 600px) and (orientation: portrait) {
   .grid { flex: 1 1 0; min-height: 0; container-type: size; }
   .frame { height: max(var(--chart-single-min-h), calc(100cqh - var(--chart-below-h))); }
+  /* T-3401: the symbol rail (the shared .ui-side-scroll side menu) scrolls on its own within the chart grid's height */
+  .grid > .rail { max-height: 100cqh; }
   .frame.pairedFrame { height: max(calc(2 * var(--chart-pane-min-h) + 8px), calc(100cqh - var(--chart-below-h))); }
   /* the selectors outweigh PairedChart's own narrow-window rules (fixed 460 px panes in an auto-height root up to 900 px) */
   .root .frame.frame > * { height: 100%; }
@@ -178,6 +180,7 @@
   .pill[data-testid='live-chart-last-price'] { flex: 0 1 auto; width: auto; max-width: 100%; white-space: normal; overflow: visible; overflow-wrap: break-word; text-overflow: clip; }
   .grid { grid-template-columns: minmax(0, 1fr); }
   .rail { flex-direction: column; overflow: visible; gap: 12px; }
+  .grid > .rail { position: static; max-height: none; overflow: visible; }   /* T-3401: one column keeps the natural flow */
   .railSection, .watchTools { flex: none; min-width: 0; width: 100%; }
   .railSection[data-rail^='desk-'][data-open] { flex: none; width: 100%; min-width: 0; max-width: 100%; }   /* T-1510: the Desk lanes */
   .tables { grid-template-columns: minmax(0, 1fr); }

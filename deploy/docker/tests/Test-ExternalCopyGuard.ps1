@@ -78,7 +78,7 @@ foreach ($d in ($env:STUB_COPY_DAYS -split ',' | Where-Object { $_ })) {
         $savedPath = $env:PATH; $env:PATH = "$stubs;$env:PATH"
         try {
             $null = & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot '..\Volume-Copy.ps1') -Mode after-close -Force `
-                -Now '2026-11-07T10:00:00+05:30' -Prefix $prefix -BackupRoot $Root -LockName $dockerLock -ExternalLockName $externalLock -External $Ext -CopyScript $stubCopy *>&1
+                -Now '2026-11-07T10:00:00+05:30' -Prefix $prefix -BackupRoot $Root -ExternalLockName $externalLock -External $Ext -CopyScript $stubCopy *>&1
             return $LASTEXITCODE
         } finally { $env:PATH = $savedPath }
     }

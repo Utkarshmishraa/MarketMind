@@ -1,7 +1,8 @@
 'use client';
 // T-1399 (T-1394 section 2; owner 22 Oct 19:05 "make sure we are not removing time from header"): the ONE header line,
-// top-h tall: name · the 8 pages (T-2117: icon + short label; the long description is the tooltip) · this page's tabs
-// (after a divider) · right end: the IST clock (HH:MM; the refresh age on hover, amber when the status read is stale), the
+// top-h tall: the pages (T-2117: icon + short label; the long description is the tooltip) and this page's tabs (after a
+// divider) in ONE swiping row (T-3410, owner 12 Nov 2026; the app's name is the browser tab's title, not a header item) ·
+// right end: the IST clock (HH:MM; the refresh age on hover, amber when the status read is stale), the
 // Refresh icon, the alert icon (T-2116: the count of open alerts, critical highlighted; it opens and closes the alerts
 // rail) and the ? menu (About this page, Help, Tour, Learn mode, Density, version). Owner 4 Nov 2026: the app's status
 // chips (session, Kite, data, ready, open risk: StatusChips.jsx, the `chips` slot) sit here once, just before the clock;
@@ -65,32 +66,27 @@ function HelpMenu({learn, onLearn, density, onDensity, onAbout, onHelp, onTour, 
   );
 }
 
-/** T-3092: blocked audio is said in sight, never only in the closed rail. It appears after the first paint (the alert rules
- *  load then), so it holds no place in a row that wraps: from 1280 it lies over the Market strip (Shell.jsx .signs); below
- *  that `seat` draws it in the clock group, which has its own grid cell there. */
-export function SoundSign({seat = false}) {
-  const sound = useSoundToggle();
-  return sound.attached && sound.state === 'blocked' ? <button type="button" className={`${styles.iconBtn} ${styles.alertsBtn} ${styles.soundBlocked} ${seat ? styles.seatHeader : ''} ui-plain`}
-    data-testid="alerts-sound-blocked" data-sound-toggle="" data-short="Sound off" aria-label={sound.text} title={sound.title} onClick={sound.onClick}>{sound.text}</button> : null;
-}
-
 /** T-2116: the header's alert icon: the open-alert count (critical highlighted); it opens and closes the alerts rail.
- *  T-1261: data-focus = the Desk card its click opens (/orchestrator?focus=<id>), none while nothing waits. */
+ *  T-1261: data-focus = the Desk card its click opens (/orchestrator?focus=<id>), none while nothing waits.
+ *  T-3092 / T-3410 (owner 12 Nov 2026: no separate "Enable sound" item): blocked audio is said in sight ON the bell (its
+ *  sound mark and its name); any click on the page, this one too, lets the browser play it (the page-wide audio unlock). */
 export function AlertsButton({alerts, open, onClick, seenAt = null}) {
   const b = alertButtonView(alerts, open);
+  const sound = useSoundToggle();
+  const muted = sound.attached && sound.state === 'blocked';
   // T-2507: "1 new since 10:42" (arrived after this viewer last opened the rail) rides on the one alert control
   const fresh = alertsChipView(alerts, seenAt).fresh;
-  const label = fresh ? `${b.label} · ${fresh}` : b.label, title = fresh ? `${b.title} ${fresh}.` : b.title;
+  const words = [fresh, muted ? 'sound waits for one click on the page' : ''].filter(Boolean);
+  const label = [b.label, ...words].join(' · '), title = words.length ? `${b.title} ${words.join('. ')}.` : b.title;
   return (
-    <>
-    <SoundSign seat />
     <button type="button" className={`${styles.iconBtn} ${styles.alertsBtn} ui-plain`} data-control="alerts" data-testid="alerts-button"
-      data-focus={alerts?.focus ? alertsHref(alerts.focus) : undefined} data-tone={b.tone} data-fresh={fresh ? 'true' : undefined} aria-expanded={open} aria-controls="shell-rail" aria-label={label} title={title} onClick={onClick}>
+      data-focus={alerts?.focus ? alertsHref(alerts.focus) : undefined} data-tone={b.tone} data-fresh={fresh ? 'true' : undefined} data-sound={muted ? 'blocked' : undefined}
+      aria-expanded={open} aria-controls="shell-rail" aria-label={label} title={title} onClick={onClick}>
       <Icon name="bell" size={14} />
       <span className={styles.alertsCount} data-testid="alerts-button-count" data-zero={b.count ? undefined : 'true'}>{b.count || '0'}</span>
       <span className={styles.alertsCrit} data-testid="alerts-button-critical" data-zero={b.critText ? undefined : 'true'} aria-hidden="true">{b.critText || '0'}</span>
+      {muted ? <span className={styles.soundMark} data-testid="alerts-sound-blocked" aria-hidden="true"><Icon name="sound" size={12} /></span> : null}
     </button>
-    </>
   );
 }
 
@@ -103,11 +99,12 @@ export default function Strip({pages, tabs, control = null, now, refreshedAt, st
   density, onDensity, onAbout = () => {}, onHelp, onTour, version, alerts = null, seenAt = null, railOpen = false, onAlerts = () => {}, chips = null}) {
   const pagesNav = useRef(null);
   // the current page and the list (T-1953: held owner-only links appear in place once the role arrives)
-  const pagesKey = pages.map((page) => (page.active ? `[${page.href}]` : page.href)).join(' ');
-  // T-1940: on a phone the scrolling page tabs bring the current page into view. Only the nav's own scrollLeft moves:
-  // scrollIntoView also moved Chrome's sequential focus start to that link, so the first Tab skipped "Skip to content".
+  const pagesKey = [...pages, ...(tabs || [])].map((page) => (page.active ? `[${page.href}]` : page.href)).join(' ');
+  // T-1940: where the one row swipes, the current page (T-3410: its open tab, which follows it) is brought into view. Only
+  // the row's own scrollLeft moves: scrollIntoView also moved Chrome's sequential focus start to that link, so the first
+  // Tab skipped "Skip to content".
   useEffect(() => {
-    const nav = pagesNav.current, link = nav?.querySelector('[aria-current="page"]');
+    const nav = pagesNav.current, link = nav ? [...nav.querySelectorAll('[aria-current="page"]')].pop() : null;
     if (!nav || !link) return;
     const box = nav.getBoundingClientRect(), r = link.getBoundingClientRect();
     if (r.left < box.left) nav.scrollLeft -= box.left - r.left;
@@ -124,17 +121,21 @@ export default function Strip({pages, tabs, control = null, now, refreshedAt, st
   const tight = shown.length + (more.length ? 1 : 0) >= TIGHT_HEADER_TABS || shown.reduce((n, t) => n + String(t.label || '').length, 0) >= TIGHT_HEADER_CHARS;
   return (
     <header className={styles.bar} data-testid="shell-header" data-fit={tight ? 'tight' : undefined} data-tabs={(tabs || []).length > 1 ? 'true' : 'false'}>
-      <b className={styles.brand} data-testid="shell-brand">MarketMind</b>
-      <nav ref={pagesNav} className={styles.nav} aria-label="Pages">
-        {pages.map((p) => (p.held
-          // T-1953: an owner-only page while the role is unknown: its space is kept, nothing shows, nothing to click
-          ? <span key={p.href} className={styles.link} data-held="role" aria-hidden="true" aria-current={p.active ? 'page' : undefined}>{p.icon ? <Icon name={p.icon} size={14} /> : null}<span>{p.label}</span></span>
-          : <Link key={p.href} href={p.href} prefetch={false} className={styles.link} aria-current={p.active ? 'page' : undefined} aria-label={p.label} title={p.desc || undefined}>
-              {p.icon ? <Icon name={p.icon} size={14} /> : null}<span>{p.label}</span></Link>
-        ))}
-      </nav>
-      <PageBar tabs={shown} more={more} control={control} label="This page's tabs" />
-      {/* the chips and the clock group wrap together: the chips always sit next to the clock */}
+      {/* T-3410 (owner 12 Nov 2026): the pages and this page's tabs share ONE row (data-testid="shell-navs"): it never wraps;
+          where the window is too narrow for every link it swipes sideways (no bar drawn). The app's name is the browser
+          tab's title, not a header item. */}
+      <div ref={pagesNav} className={styles.navs} data-testid="shell-navs">
+        <nav className={styles.nav} aria-label="Pages">
+          {pages.map((p) => (p.held
+            // T-1953: an owner-only page while the role is unknown: its space is kept, nothing shows, nothing to click
+            ? <span key={p.href} className={styles.link} data-held="role" aria-hidden="true" aria-current={p.active ? 'page' : undefined}>{p.icon ? <Icon name={p.icon} size={14} /> : null}<span>{p.label}</span></span>
+            : <Link key={p.href} href={p.href} prefetch={false} className={styles.link} aria-current={p.active ? 'page' : undefined} aria-label={p.label} title={p.desc || undefined}>
+                {p.icon ? <Icon name={p.icon} size={14} /> : null}<span>{p.label}</span></Link>
+          ))}
+        </nav>
+        <PageBar tabs={shown} more={more} control={control} label="This page's tabs" />
+      </div>
+      {/* the chips and the clock group stay together at the row's end */}
       <div className={styles.tail}>
         {chips}
         <span className={styles.end} data-testid="shell-header-end" data-order={LAYOUT.header.end.join(' ')}>

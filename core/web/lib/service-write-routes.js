@@ -3,6 +3,7 @@
 // /api/service-write/<backend>/<path>, which attaches the service token server-side. Reads keep next.config.js rewrites.
 // T-1575: every prefix comes from the one route table (lib/front-door-routes.json).
 import { proxyTarget } from './front-door.cjs';
+import { canonicalPath } from './owner-private.mjs';
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
@@ -14,13 +15,18 @@ const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 // T-2681: the browser address (/api/ideas/ask) or its write-proxy form (/api/service-write/ideas/ask), the same endpoints.
 const VIEW_ONLY_ALLOWED = /\/(?:(?:api|service-write)\/ideas\/(?:desk\/ai\/ask|ask(?:\/stream)?)|knowledge\/ask|broker\/kite\/complete)$/;
 const SERVICE_WRITE_ROUTE = /^\/api\/service-write(?:\/|$)/;
+const API_ROUTE = /^\/api(?:\/|$)/i;
 
-/** T-1768: a write a viewer may not send (any service write, also straight to /api/service-write, except asking the AI). */
+/** T-1768: a write a viewer may not send. Committee review 13 Nov 2026 (security P1, action 3): deny by default - every
+ *  non-GET to any /api route (a route handler such as /api/kite/credentials too, not only the proxied paths and
+ *  /api/service-write), except the named view-only writes above (asking the AI, the Kite login completion). */
 export function viewOnlyRefused(method, pathname) {
   if (SAFE_METHODS.has(String(method || 'GET').toUpperCase())) return false;
   const path = String(pathname || '');
   if (VIEW_ONLY_ALLOWED.test(path)) return false;
-  return SERVICE_WRITE_ROUTE.test(path) || serviceWritePath(method, path) !== null;
+  // a percent-encoded or doubled-slash spelling of an /api path is still an /api path; an undecodable one is refused
+  const canonical = canonicalPath(path);
+  return canonical === null || API_ROUTE.test(canonical) || SERVICE_WRITE_ROUTE.test(path) || serviceWritePath(method, path) !== null;
 }
 
 export function serviceWritePath(method, pathname) {

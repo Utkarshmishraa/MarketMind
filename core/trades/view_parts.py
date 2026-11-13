@@ -8,8 +8,11 @@ from __future__ import annotations
 from datetime import date, timedelta
 from typing import Any
 
+from shared.contracts import kite_session
+from shared.contracts.kite_session import account_meta, book_account, item_account
 from shared.contracts.session_date import IST
 from trades import view_file, view_lines
+from trades.personal_config import tracked_tag
 from trades.personal_rules import _num, _parse
 
 # the verdict's reason -> the open row's one status word (personal_rules.verdict_for)
@@ -65,6 +68,9 @@ def open_row(item: dict) -> dict:
     protection = bool(hedge) and hedge.get("role") == "PROTECTION"
     if protection:   # T-3356: the protection leg shows the pair's stop and no money-at-its-own-stop line
         stop, word = _num(verdict.get("stop")), "protection"
+    expired = item.get("expired") if isinstance(item.get("expired"), dict) else None
+    if expired:   # T-3398: the contract's expiry day has ended: settled, P&L final, no stop, target or risk at a stop
+        stop, word = None, "expired"
     user = item.get("user_plan") or {}
     plan = user.get("exit_at")
     return {"id": item.get("id"), "name": item.get("name") or item.get("tradingsymbol"),
@@ -74,18 +80,23 @@ def open_row(item: dict) -> dict:
             "entry": _num(item.get("avg_price")), "now": now, "pnl": _num(item.get("pnl")),
             "pnl_pct": _num(item.get("pnl_pct")),
             "pnl_help": None if _num(item.get("pnl")) is not None else "No price read yet, so no P&L.",
-            "stop": stop, "target": _next_target(item, now["price"]), "plan_exit": plan,
+            "stop": stop, "target": None if expired else _next_target(item, now["price"]),
+            "plan_exit": None if expired else plan, "expired": expired,
             "plan": {k: user.get(k) for k in ("stop", "targets", "exit_at", "source")},   # your own plan (the form)
             "opened_at": item.get("opened_at"), "carried": bool(item.get("carried")), "word": word,
             # owner 9 Nov 2026: one line each, its sentence behind the ?
             "keep": view_lines.keep(item), "alert": view_lines.latest_alert(item), "gift": view_lines.gift_leg(item),
-            "help": verdict.get("headline") or (risk.get("text") if stop is None else None),
+            "help": expired["text"] if expired else verdict.get("headline") or (risk.get("text") if stop is None else None),
             # T-3356: the protective hedge this leg belongs to (group id and role; the groups are the part's `groups`)
             "hedge": hedge, "stop_of": "pair" if protection else None,
             # owner 11 Nov 2026: the old card's money at the stop, chips, booked lots and the trade file's cards
-            "risk": None if protection else view_file.risk(item), "chips": view_file.chips(item), "booked": view_file.booked(item),
+            "risk": None if protection or expired else view_file.risk(item),
+            "chips": [c for c in view_file.chips(item) if not (expired and c.get("key") == "expiry")],
+            "booked": view_file.booked(item),
             "estimate": view_file.estimate(item), "broken_count": len(verdict.get("rules_broken") or []),
             "file": view_file.file_facts(item),
+            # T-3420: the system's shadow GTT plan (lots, trail stop, events) and You vs system; never an order
+            "gtt_plan": None if expired or protection else item.get("gtt_plan"),
             # T-3313: whose Kite account (only when more than one is registered: the tracker sets it then)
             **({"account": item["account"]} if item.get("account") else {})}
 
@@ -108,7 +119,10 @@ def closed_row(item: dict) -> dict:
             # owner 11 Nov 2026: the old list's Rule broken and No stop chips count these
             "broken": [c.get("label") or c.get("id") for c in ((item.get("review") or {}).get("checks") or [])
                        if isinstance(c, dict) and c.get("status") == "BROKEN"],
-            "no_stop": item.get("outcome") == "NO_STOP_RECORDED" or (item.get("stop") is None and "outcome" in item)}
+            "no_stop": item.get("outcome") == "NO_STOP_RECORDED" or (item.get("stop") is None and "outcome" in item),
+            "gtt": (item.get("gtt_plan") or {}).get("vs"),   # T-3420: You vs the system's shadow GTT plan
+            # T-3391: a tracked account's closed leg is labelled and kept out of the book's week
+            **({"account": tag} if (tag := tracked_tag(item.get("position_key"))) else {})}
 
 
 def week_start(session: str) -> date:
@@ -117,7 +131,7 @@ def week_start(session: str) -> date:
     return day - timedelta(days=day.weekday())
 
 
-def _tally(rows: list[dict]) -> dict:
+def tally(rows: list[dict]) -> dict:
     nets = [r["net"] for r in rows]
     known = [n for n in nets if n is not None]
     return {"net": round(sum(known), 2) if known or not nets else None, "trades": len(rows),
@@ -125,35 +139,44 @@ def _tally(rows: list[dict]) -> dict:
             "unknown": len(nets) - len(known)}
 
 
-def totals(positions: dict, closed: list[dict]) -> dict:
+def totals(positions: dict, closed: list[dict], account: str | None = None) -> dict:
     """Today (the tracker's one day net of the figures' session) and this week (the legs closed since Monday, net of
-    charges, plus what is open now). One computation, every screen shows these."""
+    charges, plus what is open now) of ONE Kite ``account`` (T-3419; default the main book's). One computation, every
+    screen shows these. T-3391: two accounts are never mixed: the book's day net is the tracker's headline; a tracked
+    account's is its own (``day_net.tracked``), its trade counts those of its own legs closed that session."""
+    account = account or book_account().id
     day = positions.get("day") or {}
     view = day.get("view") or {}
     session = view.get("session") or day.get("date")
     net = day.get("day_net") or {}
-    open_pnls = [_num(i.get("pnl")) for i in positions.get("items") or [] if str(i.get("status")).upper() == "OPEN"]
+    mine = [r for r in closed if item_account(r) == account]
+    open_pnls = [_num(i.get("pnl")) for i in positions.get("items") or []
+                 if str(i.get("status")).upper() == "OPEN" and item_account(i) == account
+                 and not i.get("expired")]   # committee review 13 Nov 2026: an expired leg is settled, booked, not open
     open_now = None if None in open_pnls else round(sum(open_pnls), 2)
-    today = {"label": view.get("words") or "Today", "is_today": view.get("is_today", True), "net": _num(net.get("value")),
-             "charges": _num(net.get("charges")), "trades": _num(day.get("trades")), "won": _num(day.get("wins")),
-             "lost": _num(day.get("losses")), "open": open_now, "word": _day_word(net),
-             "help": net.get("reason") or net.get("label")}
-    if net.get("accounts"):   # T-3313: each account's own day net; the headline is their total, labelled so
-        today.update(scope=net.get("scope_label") or "All accounts",
-                     accounts=[{"label": a.get("label"), "net": _num(a.get("value")), "word": _day_word(a)}
-                               for a in net["accounts"] if isinstance(a, dict)])
+    base = {"label": view.get("words") or "Today", "is_today": view.get("is_today", True), "open": open_now}
+    if account == book_account().id:
+        today = {**base, "net": _num(net.get("value")), "charges": _num(net.get("charges")),
+                 "trades": _num(day.get("trades")), "won": _num(day.get("wins")), "lost": _num(day.get("losses")),
+                 "word": _day_word(net), "help": net.get("reason") or net.get("label")}
+    else:
+        own = next((a for a in net.get("tracked") or [] if isinstance(a, dict) and a.get("account") == account), {})
+        t = tally([r for r in mine if session and r.get("day") == session])
+        today = {**base, "net": _num(own.get("value")), "charges": None, "trades": t["trades"], "won": t["won"],
+                 "lost": t["lost"], "word": _day_word(own),
+                 "help": own.get("words") or "This account's own trades today, after charges."}
+    who = {"account": account_meta(account)} if len(kite_session.ACCOUNTS) > 1 else {}
     if not session:
-        return {"today": today, "week": {"state": "unreadable", "word": "could not be read",
-                                         "help": "The session of these figures is not known yet."}}
+        return {**who, "today": today, "week": {"state": "unreadable", "word": "could not be read",
+                                                "help": "The session of these figures is not known yet."}}
     start = week_start(session)
-    week_rows = [r for r in closed if r.get("day") and start.isoformat() <= r["day"] <= session]
-    t = _tally(week_rows)
+    t = tally([r for r in mine if r.get("day") and start.isoformat() <= r["day"] <= session])
     week = {"label": f"Week from {start:%a} {start.day} {start:%b}", "from": start.isoformat(), "to": session, **t,
             "open": open_now, "word": "not known" if t["unknown"] else _money_word(t["net"]),
             "help": (f"{t['unknown']} {'trades' if t['unknown'] > 1 else 'trade'} this week {'have' if t['unknown'] > 1 else 'has'} "
                      "no net yet (fills not read)." if t["unknown"] else
                      "Closed this week, after charges. Open P&L is apart.")}
-    return {"today": today, "week": week}
+    return {**who, "today": today, "week": week}
 
 
 def _money_word(value: float | None) -> str:

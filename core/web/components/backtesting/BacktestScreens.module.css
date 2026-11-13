@@ -58,7 +58,8 @@
 .tfrow { grid-template-columns: 4.5em minmax(8em, 1.6fr) 5.5em 5.5em 6.5em; cursor: default; }
 .tfrow:hover { background: none; }
 .chips { display: flex; flex-wrap: wrap; gap: 2px 10px; min-width: 0; }
-.srow { grid-template-columns: minmax(8em, 1fr) 6em; cursor: default; }
+/* T-3406: the figure column fits its words ('too few to judge' ran past a narrow card's edge in a fixed 6em) */
+.srow { grid-template-columns: minmax(8em, 1fr) auto; cursor: default; }
 .srow > :last-child { grid-column: 1 / -1; justify-self: start; }
 .srow:hover { background: none; }
 /* Owner 5 Nov 2026: Backtest > Tuning, one compact row per alert flaw (ranked by harm): name + verdict chip, the
@@ -154,3 +155,19 @@ table.examples thead th { color: var(--faint); font-weight: 400; }
 .dfacts dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
 .curve { color: var(--text); }
 .dsection { margin: 0 0 12px; }
+
+/* T-3404 (owner 12 Nov 2026): a table in a narrow card (a phone, or a one-column grid) stacks: each row a block, each
+   cell its column's label (data-label) and value (.stackTable: .stack is the 12 px bar above), so no table scrolls sideways or squeezes its numbers. By the card's
+   own width (container query), never the screen's. */
+.tableWrap { container-type: inline-size; }
+.cautions { display: flex; flex-wrap: wrap; gap: 2px 4px; margin-top: 2px; white-space: normal; }
+.stackTable th[scope='row'] { white-space: normal; text-align: left; }
+.stackTable .open { white-space: normal; }
+@container (max-width: 560px) {
+  .stackTable thead { display: none; }
+  .stackTable, .stackTable tbody, .stackTable tr { display: block; width: 100%; }
+  .stackTable tr { padding: 4px 0; border-bottom: 1px solid var(--line); }
+  .stackTable th[scope='row'] { display: block; border: 0; padding: 2px 0; }
+  .stackTable td { display: inline-flex; gap: 4px; align-items: baseline; border: 0; padding: 1px 12px 1px 0; text-align: left; white-space: normal; }
+  .stackTable td::before { content: attr(data-label); color: var(--faint); font-size: var(--f12); }
+}

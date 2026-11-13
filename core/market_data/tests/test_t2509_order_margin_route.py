@@ -182,11 +182,12 @@ def test_no_order_mutation_is_reachable_from_the_route():
     names = re.compile("|".join(["place" + "_order", "modify" + "_order", "cancel" + "_order", "exit" + "_order"]))
     service = Path(om.__file__).read_text(encoding="utf-8")
     assert not names.search(service)
-    assert om.KITE_CALCULATION["path"] == "/margins/orders" and om.KITE_CALCULATION["method"] == "POST"
-    assert om.KITE_CALCULATION["source"]["url"] == "https://kite.trade/docs/connect/v3/margins/"
-    assert re.findall(r"client\.(\w+)\(", service) == ["post"]
+    from market_data import kite_calculations as kc
+    assert om.MARGIN_ORDERS == "/margins/orders" in kc.CALCULATIONS      # T-3393: sent by the one calculation sender
+    assert kc.CALCULATIONS[om.MARGIN_ORDERS]["source"]["url"] == "https://kite.trade/docs/connect/v3/margins/"
+    assert re.findall(r"client\.(\w+)\(", service) == []
     assert "print(" not in service and "response.text" not in service
     for line in service.splitlines():
         if re.search(r"\blog\.\w+\(", line):
             assert re.fullmatch(r'\s*log\.\w+\("kite_order_margin status=%s", (error\.code|OK)\)', line), line
-    json.dumps(om.KITE_CALCULATION)                          # the citation is plain data
+    json.dumps(kc.CALCULATIONS)                              # the citation is plain data

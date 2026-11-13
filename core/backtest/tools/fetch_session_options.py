@@ -180,7 +180,7 @@ if __name__ == "__main__":
     except KiteSessionInvalid as exc:
         exit_session_invalid(exc)
     code, message = verdict(result)
-    from jobs.result import report
+    from shared.contracts.batch_result import report
     report(result["written"], result["written"] + result["already"], result["contracts"], detail=message)
     print(message, file=sys.stderr if code else sys.stdout, flush=True)
     sys.exit(code)

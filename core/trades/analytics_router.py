@@ -24,6 +24,9 @@ from typing import Any, Callable
 from fastapi import APIRouter, HTTPException, Query
 
 from trades import analytics_review, booked_days, idea_match, order_history
+from shared.contracts.kite_session import (ACCOUNT_CHOICE_PATTERN, account_ids, account_meta, account_scope,
+                                           book_account)
+from trades.personal_config import account_of_key
 from trades.personal_rules import advisory_limits
 from trades.personal_trades import IST, PersonalTracker
 
@@ -31,9 +34,12 @@ _log = logging.getLogger(__name__)   # routed to the central Operations collecto
 
 
 def compute(tracker: PersonalTracker, period: str, basis: str = "net", now: datetime | None = None,
-            stored_fills: dict | None = None, open_day: dict | None = None) -> dict:
+            stored_fills: dict | None = None, open_day: dict | None = None, account: str | None = None) -> dict:
     """``stored_fills``: booked_days.booked_fills (None: not readable, the calendar says so and uses the closed trades);
-    ``open_day``: the day block of the positions read, for today's open-leg figure on the calendar."""
+    ``open_day``: the day block of the positions read, for today's open-leg figure on the calendar. T-3398 (owner
+    12 Nov 2026: no mixed totals): the report is ONE Kite ``account``'s (default the main book's): its closed legs, its
+    stored fills and its carried records only."""
+    account = account or book_account().id
     now = now or datetime.now(timezone.utc)
     today = now.astimezone(IST).date()
     start, end = analytics_review.period_bounds(period, today)
@@ -42,15 +48,22 @@ def compute(tracker: PersonalTracker, period: str, basis: str = "net", now: date
     # period's own trades for every other figure
     first = min(start, today - timedelta(days=int(lookback))) if lookback else start
     closed = tracker.closed_trades(first, end)
+    closed = {**closed, "items": [i for i in closed["items"] if account_of_key(i.get("position_key") or "") == account]}
     with tracker.repo.connect() as conn:   # T-2512: the idea each leg came from (trades/idea_match.py)
         matches = idea_match.matches_for(conn, (i.get("id") for i in closed["items"]))
     bands = {str(i.get("id")): order_history.leg_band(i.get("execution")) for i in closed["items"]}   # T-993 part 3
     body = analytics_review.report(closed["items"], start, end, period, basis, now, closed.get("costs_config_version"),
                                    idea_matches=matches, bands=bands, losing_lookback_days=lookback,
-                                   booked=None if stored_fills is None else booked_days.booked_days(tracker, stored_fills),
+                                   booked=None if stored_fills is None else booked_days.booked_days(tracker, stored_fills, account),
                                    open_day=open_day)
-    # T-993: the per-session best, close and given back (keep_gains.gave_back_sessions, served with the day block)
-    body["gave_back"] = (open_day or {}).get("gave_back_sessions") if isinstance(open_day, dict) else None
+    # T-993: the per-session best, close and given back; T-3432: this account's own (never the book's best against
+    # another account's close)
+    try:
+        body["gave_back"] = tracker.gave_back_record(account, now)
+    except Exception:  # noqa: BLE001 - the card says it is not readable; the rest of the report is served
+        _log.warning("analytics_gave_back_unavailable", exc_info=True)
+        body["gave_back"] = None
+    body["account"] = account_meta(account)   # T-3419: id, letter, label and role
     return body
 
 
@@ -66,50 +79,53 @@ def open_figure(tracker: PersonalTracker, now: datetime) -> dict | None:
 REFRESH_SECONDS = 60.0   # a kept report older than this is refreshed behind the read (the Trades view's stale rule)
 
 
-async def build(tracker: PersonalTracker, period: str, basis: str, now: datetime) -> dict:
-    """One report, as the route always built it (the stored fills, today's open figure, then the figures)."""
-    stored = await booked_days.booked_fills(tracker, now)
-    open_day = await asyncio.to_thread(open_figure, tracker, now)
-    return await asyncio.to_thread(compute, tracker, period, basis, now, stored, open_day)
+async def build(tracker: PersonalTracker, period: str, basis: str, now: datetime, account: str) -> dict:
+    """One report, as the route always built it (the stored fills, today's open figure, then the figures), of one
+    Kite ``account`` (T-3398). Today's open figure is the book's day block, so a tracked account's report has none."""
+    stored = await booked_days.booked_fills(tracker, now, account)
+    open_day = await asyncio.to_thread(open_figure, tracker, now) if account == book_account().id else None
+    return await asyncio.to_thread(compute, tracker, period, basis, now, stored, open_day, account)
 
 
 class PreparedAnalytics:
-    """The analytics reports kept in memory per (period, basis), rebuilt when the closed trades change."""
+    """The analytics reports kept in memory per (period, basis, account), rebuilt when the closed trades change."""
 
     def __init__(self, tracker: PersonalTracker, clock: Callable[[], datetime] | None = None,
                  monotonic: Callable[[], float] = time.monotonic, builder=build):
         self.tracker, self.builder = tracker, builder
         self.clock = clock or (lambda: datetime.now(timezone.utc))
         self.monotonic = monotonic
-        self.kept: dict[tuple[str, str], dict] = {}
-        self.building: dict[tuple[str, str], asyncio.Task] = {}
+        self.kept: dict[tuple[str, str, str], dict] = {}
+        self.building: dict[tuple[str, str, str], asyncio.Task] = {}
         self.builds = 0
         self._loop: asyncio.AbstractEventLoop | None = None
 
     def key(self) -> tuple:
         return (self.tracker._closed_marker(), self.clock().astimezone(IST).date())
 
-    async def _build(self, period: str, basis: str) -> dict:
+    async def _build(self, report: tuple[str, str, str]) -> dict:
         key, now = self.key(), self.clock()
-        body = await self.builder(self.tracker, period, basis, now)
+        body = await self.builder(self.tracker, *report[:2], now, report[2])
         self.builds += 1
-        self.kept[(period, basis)] = {"key": key, "body": body, "at": self.monotonic()}
+        self.kept[report] = {"key": key, "body": body, "at": self.monotonic()}
         return body
 
-    def _refresh(self, period: str, basis: str) -> asyncio.Task:
-        task = self.building.get((period, basis))
-        if task is None or task.done():   # single flight per period
-            task = asyncio.ensure_future(self._build(period, basis))
+    def _refresh(self, report: tuple[str, str, str]) -> asyncio.Task:
+        task = self.building.get(report)
+        if task is None or task.done():   # single flight per period and account
+            task = asyncio.ensure_future(self._build(report))
             task.add_done_callback(_log_failure)
-            self.building[(period, basis)] = task
+            self.building[report] = task
         return task
 
-    async def get(self, period: str, basis: str) -> dict:
-        entry = self.kept.get((period, basis))
+    async def get(self, period: str, basis: str, account: str | None = None) -> dict:
+        """T-3398: ``account`` (a registered Kite account id; None = the main book's) picks whose report."""
+        report = (period, basis, account or book_account().id)
+        entry = self.kept.get(report)
         if entry is None or entry["key"] != self.key():
-            return await self._refresh(period, basis)       # first read of the period, or the trades changed under it
+            return await self._refresh(report)       # first read of the period, or the trades changed under it
         if self.monotonic() - entry["at"] > REFRESH_SECONDS:
-            self._refresh(period, basis)                     # served at once; today's open figure follows behind it
+            self._refresh(report)                     # served at once; today's open figure follows behind it
         return entry["body"]
 
     def attach(self, loop: asyncio.AbstractEventLoop) -> None:
@@ -126,9 +142,9 @@ class PreparedAnalytics:
 
     def _rebuild_changed(self) -> None:
         key = self.key()
-        for (period, basis), entry in list(self.kept.items()):
+        for report, entry in list(self.kept.items()):
             if entry["key"] != key:
-                self._refresh(period, basis)
+                self._refresh(report)
 
 
 def _log_failure(task: asyncio.Future) -> None:
@@ -141,12 +157,23 @@ def analytics_router(prepared: PreparedAnalytics) -> APIRouter:
 
     @router.get("/api/trades/analytics")
     async def personal_analytics(period: str = Query(default="month", pattern="^(today|week|month|all)$"),
-                                 basis: str = Query(default="net", pattern="^(net|gross)$")) -> dict[str, Any]:
-        """Metrics with n, intervals and minimum samples; behaviour checks with their rule and flagged trades."""
+                                 basis: str = Query(default="net", pattern="^(net|gross)$"),
+                                 account: str | None = Query(default=None, pattern=ACCOUNT_CHOICE_PATTERN)) -> dict[str, Any]:
+        """Metrics with n, intervals and minimum samples; behaviour checks with their rule and flagged trades.
+        T-3398: one Kite account's report. T-3419: ``account`` a | b | both (or a registered id; default the main
+        book's); both = each account's own report side by side under ``accounts`` (never one mixed report)."""
         try:
-            return await prepared.get(period, basis)
+            ids = account_scope(account)
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
+        choices = [account_meta(a) for a in account_ids()]
+        try:
+            reports = [await prepared.get(period, basis, a) for a in ids]
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        if len(ids) == 1:
+            return {**reports[0], "account_choices": choices}
+        return {"period": period, "basis": basis, "accounts": reports, "account_choices": choices}
 
     return router
 

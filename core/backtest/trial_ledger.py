@@ -29,7 +29,18 @@ from pathlib import Path
 from shared.data_dirs import BACKTEST_DATA_DIR   # T-2508: the data keeps its folder (core/replay_lab/data)
 
 STUDY_REGISTER = Path(__file__).resolve().parent / "research_trials.jsonl"
+SEARCHES = Path(__file__).resolve().parent / "research_searches.jsonl"
 STUDY_KEY = ("ticket", "study", "layer", "variant", "config_version")
+# T-3363: the unit of the one try count (``one_try_count``). A try is one combination a search scored and could have picked: one parameter
+# set on one instrument group and one side, as the search defines its grid (setup_search: settings x symbol group x side x exit plan; a
+# library rule: line x reading; a study variant: one variant per evidence layer; a Test-a-setup run: one settings set; the lane challenger:
+# one grid candidate a night). A search row states its total in ``combinations_tried``; any other ``*_tried`` key is a part (a number, or a
+# map of numbers per setup); the row counts the larger of its total and the sum of its parts, so a part is never dropped and a breakdown
+# is never added twice.
+TRY_UNIT = ("one try = one combination a search scored and could have picked: a parameter set on one instrument group and one side, as "
+            "the search defines its grid (a search row's combinations_tried, or the sum of its other *_tried parts when larger); every "
+            "search ever recorded counts, whatever rule it produced")
+TOTAL_KEY = "combinations_tried"
 # T-3123 (owner, 6 Nov 2026): tries of Test a setup count per setup in their own research file (backtest.setup_runs TRIES_FILE),
 # not in the certification count of every family; a promoted setup carries its total. Rows of it already written stay on file
 # and leave the count here.
@@ -82,6 +93,67 @@ def all_trials(path: Path, register: Path = STUDY_REGISTER) -> list[dict]:
     return [r for r in read_rows(path) + read_rows(register) if r.get("family") not in OWN_COUNT_FAMILIES]
 
 
+def _tries_value(key: str, value) -> int:
+    """A ``*_tried`` value as a count: a whole number, a map of them (per setup), or None (a part not run). Anything else is refused,
+    so a new way of recording tries can never be silently counted as 0."""
+    if value is None:
+        return 0
+    if isinstance(value, dict):
+        return sum(_tries_value(key, v) for v in value.values())
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0 or int(value) != value:
+        raise ValueError(f"{key}: {value!r} is not a count of tries")
+    return int(value)
+
+
+def search_tries(row: dict) -> int:
+    """T-3363: one research_searches row's tries (TRY_UNIT): the larger of its stated total and the sum of its other ``*_tried`` parts."""
+    parts = sum(_tries_value(k, v) for k, v in row.items() if k != TOTAL_KEY and "tried" in k)
+    return max(_tries_value(TOTAL_KEY, row.get(TOTAL_KEY)), parts)
+
+
+def ticket_tries(searches: list[dict], register: list[dict]) -> dict[str, int]:
+    """T-3363: per ticket, the larger of its search rows' tries and its study-register rows (a study recorded in both counts once)."""
+    searched: Counter = Counter()
+    for r in searches:
+        searched[str(r.get("ticket") or "UNKNOWN")] += search_tries(r)
+    registered = Counter(str(r.get("ticket") or "UNKNOWN") for r in register)
+    return {t: max(searched.get(t, 0), registered.get(t, 0)) for t in sorted(set(searched) | set(registered))}
+
+
+def challenger_tries(folder: Path) -> int:
+    """T-3363: the lane challenger's tries: every night's grid candidates (``<scorecard>/challengers/<session>.json`` ``candidates``)."""
+    total = 0
+    for path in sorted(Path(folder).glob("*.json")):
+        try:
+            body = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        total += _tries_value("candidates", body.get("candidates") if isinstance(body, dict) else None)
+    return total
+
+
+def default_sources() -> dict[str, Path | None]:
+    """Where the runtime parts live on this machine: the setups' tries file (backtest.setup_runs, MIA_SETUP_TEST_RUNS_DIR) and the lane
+    challenger's nights (MIA_SCORECARD_DIR/challengers); None when this machine has no such folder."""
+    runs, scorecards = os.getenv("MIA_SETUP_TEST_RUNS_DIR", "").strip(), os.getenv("MIA_SCORECARD_DIR", "").strip()
+    return {"setup_tries": Path(runs) / "tries.jsonl" if runs else None,
+            "challengers": Path(scorecards) / "challengers" if scorecards else None}
+
+
+def one_try_count(*, runtime: Path | None, searches: Path | None = None, register: Path | None = None,
+                  setup_tries: Path | None = None, challengers: Path | None = None) -> dict:
+    """T-3363: THE try count every multiple-testing bar reads (TRY_UNIT). Every search ever recorded, whatever rule it produced:
+    research_searches.jsonl rows by their real tries (T-3121's 8.2 M included) or the study register's rows, per ticket the larger;
+    the runtime ledger (certification attempts, user strategies, every nightly research-rule try); Test-a-setup tries; the lane
+    challenger's candidates. A part this machine cannot see is listed in ``missing`` (the count is then a floor, said so)."""
+    by_ticket = ticket_tries(read_rows(searches or SEARCHES), read_rows(register or STUDY_REGISTER))
+    parts = {"studies": sum(by_ticket.values()), "runtime_ledger": len(read_rows(runtime)) if runtime is not None else 0,
+             "setup_tests": len(read_rows(setup_tries)) if setup_tries is not None else 0,
+             "lane_challenger": challenger_tries(challengers) if challengers is not None and Path(challengers).is_dir() else 0}
+    missing = [k for k, p in (("runtime_ledger", runtime), ("setup_tests", setup_tries), ("lane_challenger", challengers)) if p is None]
+    return {"total": sum(parts.values()), "parts": parts, "by_ticket": by_ticket, "missing": missing, "unit": TRY_UNIT}
+
+
 def study_rows(ticket: str, module: str, layers: list[str], evaluated_at: str, config_version: str,
                family: str) -> list[dict]:
     """One row per non-baseline variant (the first of the module's VARIANTS is the baseline, the live rule) per layer."""
@@ -123,7 +195,7 @@ def budget(rows: list[dict], per_family_year: int | None) -> dict:
             "over_budget": [c for c in cells if c["over"]], "families": cells, "note": "warning only: never a gate"}
 
 
-def study_evidence(trials: list[dict], spent: list[dict], per_family_year: int | None) -> dict:
+def study_evidence(trials: list[dict], spent: list[dict], per_family_year: int | None, tries: dict | None = None) -> dict:
     """T-2872: the one attempted-trial count across every study and tool (``all_trials``: the runtime ledger and the
     study register), its yearly budget (``budget`` per family and year, plus each year's total against the budget of
     the families tried that year) and the holdouts already read (``holdout_once`` ledger rows). Warning only: never a
@@ -138,12 +210,15 @@ def study_evidence(trials: list[dict], spent: list[dict], per_family_year: int |
         year["budget"] += cell["budget"]
         year["over_budget_families"] += int(cell["over"])
     sources = Counter(str(r.get("source") or r.get("scope") or "UNKNOWN") for r in trials)
-    return {"attempted_trials": len(trials), "by_source": dict(sorted(sources.items())), "budget": per,
+    # T-3363: with ``tries`` (one_try_count) the count shown is the one every bar reads; the budget stays per family and year of rows
+    return {"attempted_trials": tries["total"] if tries else len(trials), "tries_unit": (tries or {}).get("unit"),
+            "tries_parts": (tries or {}).get("parts"), "by_source": dict(sorted(sources.items())), "budget": per,
             "years": [years[y] for y in sorted(years)],
             "holdouts_spent": len(spent), "holdouts": [{k: r.get(k) for k in ("spent_at", "prereg_file", "digest")}
                                                        | {"ticket": (r.get("detail") or {}).get("ticket")}
                                                        for r in spent],
-            "basis": "every attempted variant of every study and certification attempt counts (T-1585); the yearly "
+            "basis": "every attempted variant of every study and certification attempt counts (T-1585), every search by its "
+                     "real number of combinations (T-3363, the count the research library's bar reads); the yearly "
                      "budget is validation.yaml backtest_gate.trial_budget_per_family_year per family; a holdout is "
                      "read once (core/backtest/holdout_spent.jsonl)",
             "note": "warning only: never a gate"}
@@ -157,10 +232,12 @@ def study_evidence_now(root: Path | None = None) -> dict:
         from backtest.core import holdout_once
         from backtest.splits import VALIDATION_PATH, load_validation
         runtime, spent = ledger_path(root), holdout_once.LEDGER
-        files = [runtime, STUDY_REGISTER, spent, Path(VALIDATION_PATH)]
+        sources = default_sources()
+        files = [runtime, STUDY_REGISTER, SEARCHES, spent, Path(VALIDATION_PATH), *[p for p in sources.values() if p is not None]]
         return memo_by_stat(("t2872_study_evidence", *map(str, files)), files, lambda: study_evidence(
             all_trials(runtime, STUDY_REGISTER), holdout_once.ledger_rows(spent),
-            (load_validation().get("backtest_gate") or {}).get("trial_budget_per_family_year")) | {"state": "OK"})
+            (load_validation().get("backtest_gate") or {}).get("trial_budget_per_family_year"),
+            one_try_count(runtime=runtime, **sources)) | {"state": "OK"})
     except Exception as exc:  # noqa: BLE001 - display only: stated, never zero
         return {"state": "UNAVAILABLE", "reason": f"trial ledger unreadable ({type(exc).__name__})"}
 

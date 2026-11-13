@@ -158,6 +158,12 @@ def credentials(account: str | None = None) -> tuple[str, str]:
     return api_key, access_token
 
 
+def any_account_logged_in() -> bool:
+    """T-3391: a stored key + token for ANY registered account (not whether Kite still accepts it): the app runs on
+    whichever key is logged in, so "Kite configured" no longer means the primary account alone."""
+    return any(all(credentials(account)) for account in account_ids())
+
+
 # ---------------------------------------------------------------------------
 # Public helpers
 # ---------------------------------------------------------------------------
@@ -445,10 +451,13 @@ def account_label(account: str | None) -> str:
 def accounts_status() -> list[dict]:
     """T-3313: every registered account's login state (id, label, connected, expired, set up); never a key or token.
     The morning start and the System page show one line per account."""
+    from shared.contracts.kite_session import ACCOUNTS
     rows = []
     for account in account_ids():
         status = get_status() if _is_primary(account) else get_status(account)
         rows.append({"account": account, "label": account_label(account), "primary": _is_primary(account),
+                     # T-3391: book (the main book) or tracked; the app's data runs on whichever key is logged in
+                     "role": next((a.role for a in ACCOUNTS if a.id == account), "tracked"),
                      "setUp": True if _is_primary(account) else status.get("setUp", False),
                      "hasApiKey": status["hasApiKey"], "connected": status["connected"],
                      "tokenExpired": status["tokenExpired"], "tokenUnverified": status["tokenUnverified"],
@@ -536,6 +545,7 @@ def disconnect(account: str | None = None) -> None:
     if not _is_primary(account):   # T-3313: only that account's own file; the process env is the primary account's
         _remove_from_env_local(list(_CREDENTIAL_NAMES), known_account(account))
         _invalidate_token_cache(account)
+        sync_insight_kite_session(account)   # T-3391: market data stops using that key
         return
     for key in ("ZERODHA_API_KEY", "ZERODHA_API_SECRET", "ZERODHA_ACCESS_TOKEN", "KITE_API_KEY", "KITE_API_SECRET", "KITE_ACCESS_TOKEN"):
         os.environ.pop(key, None)
@@ -554,7 +564,7 @@ _CREDENTIAL_NAMES = ("ZERODHA_API_KEY", "ZERODHA_API_SECRET", "ZERODHA_ACCESS_TO
 
 def _env_file(account: str | None = None) -> Path | None:
     """The session file of an account: the primary account's .env.local, another account's SERVER_KITE_ENV_FILE_<ID>
-    (None while that variable is unset: the account is registered but not set up on this machine)."""
+    (T-3391: else the file beside the primary one, shared.contracts.kite_session.session_file)."""
     if _is_primary(account):
         return _ENV_LOCAL
     path = session_file(known_account(account))
@@ -643,6 +653,7 @@ def _save_account_app_credentials(account: str, api_key: str, api_secret: str) -
         existing.pop("ZERODHA_LOGIN_AT", None)
     _write_values(path, existing)
     _invalidate_token_cache(account)
+    sync_insight_kite_session(account)   # T-3391: a changed app key dropped the token; market data stops using it
     return {"saved": True, "hasApiKey": True, "hasApiSecret": True, "apiKeyHint": api_key_hint(api_key),
             "account": account}
 
@@ -660,6 +671,7 @@ def _save_credentials(api_key: str, access_token: str, api_secret: str | None = 
             existing["ZERODHA_API_SECRET"] = api_secret
         _write_values(path, existing)
         _invalidate_token_cache(account)
+        sync_insight_kite_session(account)   # T-3391: market data may run on this key too
         return
     existing: dict[str, str] = {}
     if _ENV_LOCAL.exists():
@@ -702,16 +714,26 @@ def _save_credentials(api_key: str, access_token: str, api_secret: str | None = 
     _invalidate_token_cache()
 
 
-def sync_insight_kite_session() -> None:
-    """Publish only the read-only market-data credentials to Insight Data's isolated volume. T-3313: only the primary
-    account's session (whichever Zerodha login that is): market data, the collector and the Kite MCP run on it alone; a
-    further account is read by the broker for tracking and never reaches market-data."""
+def sync_insight_kite_session(account: str | None = None) -> None:
+    """Publish only the read-only market-data credentials to Insight Data's isolated volume. T-3391 (owner 12 Nov
+    2026): every registered account's session, each to its own file (the primary's INSIGHT_KITE_SESSION_FILE, another's
+    beside it: shared.contracts.kite_session.sibling_session_file), so market data, history and the stream run on
+    whichever key is logged in. ``account`` publishes that one account; None publishes every registered account. The
+    Kite MCP stays on the primary account."""
     configured_path = os.environ.get("INSIGHT_KITE_SESSION_FILE", "").strip()
     if not configured_path:
         return
+    if account is None:
+        for each in account_ids():
+            sync_insight_kite_session(each)
+        return
+    from shared.contracts.kite_session import sibling_session_file
     path = Path(configured_path).expanduser()
-    api_key = (_read_env("ZERODHA_API_KEY") or _read_env("KITE_API_KEY")).strip()
-    access_token = (_read_env("ZERODHA_ACCESS_TOKEN") or _read_env("KITE_ACCESS_TOKEN")).strip()
+    if not _is_primary(account):
+        path = sibling_session_file(path, known_account(account))
+    api_key, access_token = credentials(account) if not _is_primary(account) else (
+        (_read_env("ZERODHA_API_KEY") or _read_env("KITE_API_KEY")).strip(),
+        (_read_env("ZERODHA_ACCESS_TOKEN") or _read_env("KITE_ACCESS_TOKEN")).strip())
     if not api_key or not access_token:
         try:
             path.unlink()
@@ -720,7 +742,7 @@ def sync_insight_kite_session() -> None:
         return
     path.parent.mkdir(parents=True, exist_ok=True)
     payload = f"ZERODHA_API_KEY={api_key}\nZERODHA_ACCESS_TOKEN={access_token}\n"
-    login_at = _login_at()
+    login_at = _login_at() if _is_primary(account) else _login_at(account)
     if login_at:   # T-839 / T-826: Insight reports the login time from this, not from the file's mtime
         payload += f"ZERODHA_LOGIN_AT={login_at}\n"
     try:

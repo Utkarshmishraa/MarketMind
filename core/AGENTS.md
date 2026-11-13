@@ -28,8 +28,9 @@ New AI features go to ai/, not core/ (`docs/AI_MIGRATION_PLAN.md`).
 - **No order execution.** Never call `place_order`, `modify_order` or `cancel_order`; demo, replay and manual charts
   never approve a live trade.
 - **The ideas service approves first.** Only the ideas service approves F&O setups; the trades service monitors approved trades.
-  Live alerts stay blocked while required evidence, risk checks or strategy validation is missing (alert-quality gates
-  fail closed).
+  Live alerts stay blocked while data quality or risk checks fail (stale or missing price, no completed bar, expired
+  contract, invalid levels, closed session, ban list: these gates fail closed). Backtest and certification results never
+  block an alert; they are shown as a labelled verdict (owner 12 Nov 2026, D-013).
 - **Market data is Kite-derived.** `core/market_data` builds market data from Kite, so it is never independent
   confirmation of Kite.
 - **Honest data.** DEMO, MOCK, REPLAY and SIMULATED data is labelled and never looks like a live recommendation.

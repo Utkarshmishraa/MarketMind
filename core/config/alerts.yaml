@@ -97,10 +97,10 @@ priority_list:
   # Owner 12 Nov 2026 ("check other such eligible candidates and make sure their alerts reach the Desk on priority and with
   # alerts"): the ONE rule that puts a setup (an idea family or a My strategy) on the paper priority list. Re-scored every night
   # by the lane_scorecard job (backtest/research/priority.py) over the paper ledger's LIVE closed option rows priced on a
-  # recorded quote, each replayed under the stress execution model. Eligible (SMALL EDGE) when ALL hold: min_trades stress-judged
+  # recorded quote, each replayed under the stress execution model. Eligible (PAPER LEADER; T-3364: not the research library tier) when ALL hold: min_trades stress-judged
   # trades over min_sessions sessions; the stress replay covers min_stress_coverage of its trades; paper net and stress net above
   # zero; both halves of its sessions above zero under stress; its worst stress day loses at most max_worst_day_share of its stress
-  # net. PROVEN also needs the proven block. A listed setup's alerts rank first on the Desk, carry "Priority: ... on paper" with
+  # net. PAPER STRONG also needs the proven block. A listed setup's alerts rank first on the Desk, carry "Priority: ... on paper" with
   # the evidence and always ring; priority never passes a quality or approval check. The list counts for valid_sessions sessions
   # after the night it was built. UNCALIBRATED: numbers chosen before reading the result (12 Nov 2026), no primary source.
   lookback_sessions: 40

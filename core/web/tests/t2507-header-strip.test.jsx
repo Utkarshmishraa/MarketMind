@@ -84,19 +84,27 @@ describe('the strip as drawn', () => {
     expect(v.risk).toMatchObject({text: '1 open · ₹1,000 at stops', href: '/personal-trades?sort=risk'});
     expect('mode' in v || 'status' in v).toBe(false);
   });
-  it('renders the Ready link to Health in the header chips and the alert count on the bell; no "No orders" chip, no System pill', async () => {
+  // T-3410 (owner 12 Nov 2026): Ready and Open risk left the header row for the Status details; the row's Status button
+  // counts what needs a look ("1 to check": the Kite login), the details link Ready to Health and Open risk to Trades
+  it('renders the Status button counting what needs a look, the bell, and no "No orders" chip or System pill', async () => {
     vi.doMock('@/lib/use-shell-status', () => ({useShellStatus: () => ({...status, busy: false, reload: () => {}, machine: {access: 'owner'}})}));
     const {default: Shell} = await import('../components/shell/Shell.jsx');
     const client = new QueryClient({defaultOptions: {queries: {retry: false}}});
     const html = renderToStaticMarkup(<QueryClientProvider client={client}><Shell pathname="/dashboard" local>x</Shell></QueryClientProvider>);
-    // owner 4 Nov 2026: the chips are in the header (StatusChips), next to the clock
     const chips = html.slice(html.indexOf('data-testid="status-chips"'), html.indexOf('data-testid="shell-header-end"'));
-    const ready = /<a([^>]*data-chip="ready"[^>]*)>([^<]*)<\/a>/.exec(chips);
-    expect(ready?.[2]).toBe('1 to fix: Kite login');
-    expect(ready?.[1]).toContain('href="/system"');
+    expect(chips).toMatch(/data-control="status-why"[^>]*data-look="ready"[^>]*>1 to check<\/button>/);
+    expect(chips).not.toMatch(/data-chip="(ready|risk|data)"/);
     expect(html).toContain('data-testid="alerts-button"');
-    expect(chips).toContain('href="/personal-trades?sort=risk"');
     expect(html).not.toMatch(/data-chip="(mode|system|alerts)"|>No orders</);
     vi.doUnmock('@/lib/use-shell-status');
+  });
+  it('the Status details link Ready to Health and Open risk to Trades by risk, with their words', async () => {
+    const {default: MarketWhy} = await import('../components/shell/MarketWhy.jsx');
+    const v = marketPanelView(status, NOW, {data: {open_risk: 1000, legs: [{current_stop: 1}]}});
+    const client = new QueryClient({defaultOptions: {queries: {retry: false, enabled: false}}});
+    const html = renderToStaticMarkup(<QueryClientProvider client={client}><MarketWhy v={v} status={status} learn={false} /></QueryClientProvider>);
+    expect(html).toMatch(/data-chip="ready"[\s\S]*?<a[^>]*href="\/system"[^>]*>1 to fix: Kite login ›<\/a>/);
+    expect(html).toMatch(/data-chip="risk"[\s\S]*?<a[^>]*href="\/personal-trades\?sort=risk"[^>]*>1 open · ₹1,000 at stops ›<\/a>/);
+    expect(html).toContain('Prices 2 s · capture OK');
   });
 });

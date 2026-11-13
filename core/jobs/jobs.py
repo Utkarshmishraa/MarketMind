@@ -47,7 +47,7 @@ class Job:
     catch_up: str = "latest"
     timeout_seconds: int = 1800
     max_retries: int = 0
-    require_output: bool = False   # T-252: exit 0 with nothing produced is FAILED (see jobs.result)
+    require_output: bool = False   # T-252: exit 0 with nothing produced is FAILED (see shared.contracts.batch_result)
     kite_heavy: bool = False       # R-095: Kite REST history job; DEFERRED while the live session is open
     # T-930: exit codes this job uses for "configuration / missing input" (a retry cannot fix them): stop at once.
     config_error_exit_codes: tuple[int, ...] = ()
@@ -71,6 +71,10 @@ class Job:
     # T-3244: a ``catch_up: each`` job whose older due sessions (its backlog) run after every other job of the plan, so a long
     # backlog never holds the newest session's chain (jobs.eligibility.Planner.explain). Its newest session keeps its chain place.
     backlog_last: bool = False
+    # T-3407 (12 Nov 2026: kite_archive killed with exit -9 four times beside a deploy's backtest rebuild, jobs container at
+    # its memory cap): a job that loads a whole day into memory never starts while a backtest run computes in the same
+    # container (jobs.runner.backtest_busy); it is DEFERRED and runs once that run ends (one heavy job at a time).
+    memory_heavy: bool = False
 
     def due_at(self, session: date, market_close: time) -> datetime:
         if self.at_ist is not None:
@@ -482,7 +486,8 @@ def parse_config(raw: dict) -> Settings:
                         not_before=str(not_before).strip() if not_before is not None else None,
                         critical=bool(entry.get("critical", False)),
                         collector=bool(entry.get("collector", False)),
-                        backlog_last=bool(entry.get("backlog_last", False))))
+                        backlog_last=bool(entry.get("backlog_last", False)),
+                        memory_heavy=bool(entry.get("memory_heavy", False))))
     state = (os.getenv("BATCH_SCHEDULER_STATE") or settings.get("state_file")
              or IDEAS_DATA_DIR / "batch_scheduler" / "state.json")
     market_close, market_close_spec = _time_or_anchor(settings.get("market_close_ist", DEFAULT_CLOSE_SPEC),

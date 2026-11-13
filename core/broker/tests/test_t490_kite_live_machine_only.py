@@ -49,7 +49,7 @@ def app_client(monkeypatch, tmp_path):
     monkeypatch.setattr(broker_controller, "_facade", lambda: SimpleNamespace(kite_auth_service=kas))
     app = FastAPI()
     app.include_router(broker_controller.router)
-    return TestClient(app), env_local, calls
+    return TestClient(app, headers={"X-MarketMind-Loopback-Write": "1"}), env_local, calls   # the owner's save (web mark)
 
 
 def _call(http, method, path, body):

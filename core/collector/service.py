@@ -175,6 +175,7 @@ class Engine:
         self.cfg = cfg
         self.mia_root = Path(mia_root or MIA_ROOT)
         self.port, self.credentials = port, credentials
+        self.stream_keys = None              # T-3408: collector.StreamKeys, which key each WebSocket connection runs on
         self.now = now or (lambda: datetime.now(timezone.utc))
         self.fetch, self.gateway = fetch, gateway
         self.history_dir = history_dir
@@ -245,6 +246,7 @@ class Engine:
             self._mods = dict(bars=bars, collector=collector, indicators=indicators, spool=spool, state=state,
                               store=store, warmup=warmup)
             self.indicator_backend = indicators.active_implementation()
+            self.stream_keys = self.stream_keys or collector.StreamKeys()
             universe = collector.load_universe(self.cfg, self.mia_root, self.insight_cache, self.history_dir)
         except Exception as exc:
             name = type(exc).__name__
@@ -280,7 +282,9 @@ class Engine:
             from .gateway import Gateway
             self.gateway = Gateway(self.cfg, store=self.state_store)
         if self.port is None:
-            self.port = collector.KiteTickerAdapter(mode=self.cfg.ws.mode)   # T-2669: the Collector owns reconnects
+            # T-2669: the Collector owns reconnects. T-3408: the engine's connection stays on one key (StreamKeys)
+            self.port = collector.KiteTickerAdapter(mode=self.cfg.ws.mode, credentials=self.stream_keys.engine,
+                                                    on_rejected=self.stream_keys.reject)
         kwargs = {"on_gap": self._on_gap, "in_session": lambda epoch: session_open(
             datetime.fromtimestamp(epoch, timezone.utc), self.calendar),
             "idle_retry_s": float(os.environ.get(IDLE_RETRY_ENV) or IDLE_RETRY_DEFAULT_S),
@@ -316,16 +320,27 @@ class Engine:
     def _build_raw_capture(self, collector_mod, kwargs: dict, factory=None):
         """capture_pool.RawCapture over the data root, or None when ``capture.raw`` is off or it cannot be built (the
         engine's capture never depends on it). The extra connections are Kite ports of the one WebSocket owner."""
+        other_factory = kwargs.pop("capture_other_port_factory", None)   # tests: the second key's fake ports
+        other_ready = kwargs.pop("capture_other_ready", None)
         ccfg = getattr(self.cfg, "capture", None)
         if ccfg is None or not ccfg.raw:
             return None
         try:
+            from . import capture_pool
             from .capture_pool import RawCapture
             in_session = kwargs.get("in_session") or (lambda epoch: session_open(
                 datetime.fromtimestamp(epoch, timezone.utc), self.calendar))
+            keys = self.stream_keys
             if factory is None and isinstance(self.port, collector_mod.KiteTickerAdapter):
-                factory = lambda: collector_mod.KiteTickerAdapter(mode="full")   # noqa: E731 - a test port: none
+                # T-3408: the engine key's extras on the engine's key only; the second key's on the other logged-in key
+                factory = lambda: collector_mod.KiteTickerAdapter(   # noqa: E731 - a test port: none
+                    mode="full", credentials=keys.engine_extra, on_rejected=keys.reject,
+                    missing="the engine's Kite key is not logged in")
+                other_factory = other_factory or (lambda: collector_mod.KiteTickerAdapter(   # noqa: E731
+                    mode="full", credentials=keys.other, on_rejected=keys.reject, missing=capture_pool.OTHER_KEY_IDLE))
             raw = RawCapture(self.cfg.data_root, raw=True, extra_connections=ccfg.extra_connections,
+                             other_key_connections=ccfg.other_key_connections, other_port_factory=other_factory,
+                             other_ready=other_ready or keys.other_ready,
                              per_connection=ccfg.per_connection, min_free_mb=ccfg.min_free_mb,
                              max_pending=ccfg.max_pending, silent_after_s=ccfg.silent_after_s, port_factory=factory,
                              clock=kwargs.get("clock") or time.time, in_session=in_session,
@@ -333,7 +348,9 @@ class Engine:
                                         self.cfg.ws.reconnect_jitter), threaded=True,
                              budget={"keep_raw_sessions": ccfg.keep_raw_sessions, "warn_days": ccfg.budget_warn_days,
                                      "act_days": ccfg.budget_act_days, "outbox": archive_outbox()})
-            return raw                                   # planned off the loop in start() (plan_raw_capture_now)
+            if keys is not None:   # committee review 13 Nov 2026: the capture leaves a key before the engine moves onto it
+                keys.on_engine_move = raw.release_key
+            return raw                                  # planned off the loop in start() (plan_raw_capture_now)
         except Exception as exc:
             emit("raw_capture_disabled", error=type(exc).__name__)
             return None
@@ -343,7 +360,7 @@ class Engine:
         money, then the most traded stocks' options near the money, then futures), from market-data's cached instrument
         list of the day and the previous session's close (no Kite call). Planned once per day (start / start_session),
         so the set never moves in the session. No list: nothing extra is subscribed and the coverage record says so."""
-        from .instruments import IdentityBook, PlanRules, cut, intended_universe, tier_tokens, tiers
+        from .instruments import IdentityBook, PlanRules, intended_universe, split, tier_tokens, tiers
         book = IdentityBook.for_day(self.insight_cache, day, ("NFO",))
         universe = intended_universe(book.by_token.values(), day)
         held = set(self.universe.subscribe_tokens()) if getattr(self, "universe", None) is not None else set()
@@ -353,10 +370,11 @@ class Engine:
                           stock_strikes=c.stock_strikes)
         spot, traded_value = self._previous_session(universe, day)
         ranked = tiers(universe, held, rules, spot, traded_value)
-        lists = cut(ranked, raw.extra_connections, raw.per_connection)
+        # T-3408: the engine key's extras first, the rest of the same order on the second key (no contract on both)
+        lists, other = split(ranked, raw.extra_connections, raw.other_key_connections, raw.per_connection)
         note = (f"no NFO instrument list for {day.isoformat()}: nothing extra subscribed" if not universe
                 else f"NFO list {book.source.get('NFO')}; near the money from the previous close")
-        raw.set_plan(day, universe, lists, note, tier_map=tier_tokens(ranked))
+        raw.set_plan(day, universe, lists, note, tier_map=tier_tokens(ranked), other_lists=other)
 
     def _previous_session(self, universe, day: date) -> tuple:
         """(underlying -> close, underlying -> traded value close x volume) of the last daily bar BEFORE ``day`` from

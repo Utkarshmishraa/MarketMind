@@ -23,14 +23,14 @@ from fastapi.responses import JSONResponse, Response
 
 from market_data.chain import SOURCE_LAST_SESSION, VIX, InsightData, market_session
 from market_data.kite import CALLER, CALLER_HEADER, KiteClient, KiteError, caller_tag
-from shared.contracts.kite_session import read_session_credentials, session_file
+from shared.contracts.kite_session import active_session_file, logged_in_keys, read_session_credentials
 from market_data.options import IST
 from market_data.providers import KITE, KiteSource
 from market_data.snapshots import Recorder, SnapshotStore, gap_note
 from shared.contracts.kite_session import kite_login_headers
 
 _STATUS_HTTP = {"UNCONFIGURED": 503, "TOKEN_EXPIRED": 503, "DISCONNECTED": 503, "MISSING": 404, "INVALID": 400,
-                "UNSUPPORTED": 409, "PENDING": 503}
+                "UNSUPPORTED": 409, "PENDING": 503, "RATE_LIMITED": 503}
 _CALLER_HEADER_BYTES = CALLER_HEADER.lower().encode()
 # Live 24 Oct: with Kite logged out, callers polled the same 503 every few seconds. A Kite-login answer is one clear
 # state: 503 + the reason, Retry-After (the callers back off for it) and UNAVAILABLE_HEADER, which the request telemetry
@@ -39,7 +39,9 @@ KITE_LOGIN_STATES = ("UNCONFIGURED", "TOKEN_EXPIRED")
 log = logging.getLogger(__name__)
 
 
-def _error_headers(status: str) -> dict[str, str] | None:
+def _error_headers(status: str, retry_after: float | None = None) -> dict[str, str] | None:
+    if status == "RATE_LIMITED" and retry_after:   # committee review 13 Nov 2026: the key's rest after a Kite 429
+        return {"Retry-After": str(max(1, round(retry_after)))}
     return kite_login_headers() if status in KITE_LOGIN_STATES else None
 
 
@@ -61,11 +63,12 @@ class _CallerTag:
             CALLER.reset(token)
 
 
-def _limiter_usage() -> dict:
-    """The shared Kite limiter's usage (kite_limiter.usage); the reason instead of numbers when it cannot be read."""
+def _limiter_usage(kite=None) -> dict:
+    """The shared Kite limiter's usage; the reason instead of numbers when it cannot be read. T-3408: every account
+    key's own use (kite_limiter.usage_by_key), each with this process's per-key counters (``key_counters``)."""
     import kite_limiter
     try:
-        return kite_limiter.usage()
+        return kite_limiter.usage_by_key(extra=key_counters(kite) if kite is not None else None)
     except Exception as exc:   # the card shows the reason, the health answer still comes
         return {"status": "UNREADABLE", "reason": type(exc).__name__, "families": {}}
 
@@ -141,6 +144,9 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
         **{k: fields[k] for k in ("lane", "queue_wait_ms") if k in fields})   # T-1976: its lane and slot wait
     # T-1976: one market_data_upstream row per Kite-backed read (caller, key, cache outcome, queue wait, data age)
     data.kite.upstream_observer = lambda **fields: telemetry.emit("market_data_upstream", **fields)
+    # T-2273: a history read's missing bars of today from the collector's stream first; default off until proven live
+    from market_data.stream_tail import from_environment
+    data.kite.stream_tail = from_environment(lambda: getattr(data.kite, "_master", None))
     app.add_middleware(RequestTelemetry, client=telemetry)
     app.add_middleware(_CallerTag)
     # T-446: a session minute without a snapshot is recorded as snapshot_minute_missed {minute}
@@ -152,7 +158,7 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
 
     @app.exception_handler(KiteError)
     async def kite_error(_request, exc: KiteError):
-        return JSONResponse(status_code=_STATUS_HTTP.get(exc.status, 502), headers=_error_headers(exc.status),
+        return JSONResponse(status_code=_STATUS_HTTP.get(exc.status, 502), headers=_error_headers(exc.status, getattr(exc, "retry_after", None)),
                             content={"detail": str(exc), "status": exc.status, "provider": "KITE"})
 
     verify_lock, verified = asyncio.Lock(), {"key": None}
@@ -162,7 +168,7 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
         """T-213/F11: the Kite token state comes from the last Kite call's result, not from the token merely
         being stored. A token not yet checked (new login, or nothing called Kite since today's 06:00 IST reset)
         is verified with one /quote call, at most once per token per day. HTTP stays 200: the service is up."""
-        api_key, token = read_session_credentials()
+        api_key, token = _session()
         state, detail = kite_token_state(data.kite, bool(api_key and token))
         key = (hashlib.sha256(token.encode()).hexdigest()[:16], kite_reset_day()) if token else None
         if key and state in ("UNVERIFIED", "EXPIRED") and verified["key"] != key:
@@ -179,17 +185,20 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
                 "kite_token_state": state, "kite_token_detail": detail, "last_error": data.kite.last_error,
                 "kite_login_timing": login_timing(session_saved_at()) if token else None,   # T-826
                 "historical_cache": cache.stats() if (cache := getattr(data.kite, "candle_cache", None)) else None,
+                "history_stream_tail": tail.counters if (tail := getattr(data.kite, "stream_tail", None)) else None,
                 # T-1520: Kite calls this process was granted per endpoint class (one queue each, shared limiter)
                 "kite_calls_by_family": dict(getattr(data.kite, "queue_granted", {}) or {}),
                 # T-1976: per family, per caller: lane, calls, total / longest wait for the slot (where the time goes)
                 "kite_queue_waits": {f: {c: dict(r) for c, r in rows.items()}
                                      for f, rows in (getattr(data.kite, "queue_waits", {}) or {}).items()},
                 # T-1554: the shared limiter's per-family use (every service's Kite call), for the System Kite-use card
-                "kite_limiter_usage": _limiter_usage(),
+                "kite_limiter_usage": (usage := _limiter_usage(data.kite)),
                 # T-1716: quote reads, the shared batches that met them, their Kite calls, names that joined a call
                 "kite_quote_batches": dict(getattr(data.kite, "quote_batches", {}) or {}),
                 # reads answered TOKEN_EXPIRED without a Kite call (the token Kite rejected is not sent again)
                 "kite_rejected_token_skips": getattr(data.kite, "rejected_skips", 0),
+                # T-3391: which Kite keys market data runs on (ids, labels, roles; never a key or token)
+                "kite_keys": kite_keys_status(data.kite, usage),
                 # T-1973: atm-signals reads answered from memory (cached / previous batch) vs computed, refreshes run
                 "atm_signals_board": dict(board.counters) if (board := getattr(app.state, "atm_board", None)) else None,
                 # T-1148: /quotes instruments answered by the stream (live / quiet) vs Kite REST vs still pending
@@ -340,13 +349,16 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
     async def market_historical(instrument_token: int, interval: str,
                                 from_: str = Query(alias="from", min_length=19, max_length=19),
                                 to: str = Query(min_length=19, max_length=19), oi: bool = False,
-                                recheck: bool = False, close_reread: bool = False):
+                                recheck: bool = False, close_reread: bool = False, continuous: bool = False):
         """Bounded historical candles through the shared, rate-limited Kite client (T-287); held days are served from
         the T-1520 day-piece cache, identical concurrent misses share one Kite call (counters on /health).
         T-2636 ``recheck=true``: the range is read fresh from Kite once per token, interval and trading session; the
         body's ``readjusted`` says Kite re-adjusted the history (the token's held days were dropped).
         T-3186 ``close_reread=true``: the settled read of the newest day candles, after the morning login and before the
-        pre-open; a corrected close keeps every held bar (``HistoryDays.reread_close``)."""
+        pre-open; a corrected close keeps every held bar (``HistoryDays.reread_close``).
+        T-3393 ``continuous=true``: Kite's continuous futures DAY candles for a live future's token (its expired
+        contracts stitched by Kite), never from or into the held days; the body is labelled KITE_CONTINUOUS with the
+        roll basis and the docs source (shared.contracts.kite_history.continuous_label)."""
         from datetime import datetime
         if interval not in {"minute", "3minute", "5minute", "10minute", "15minute", "30minute", "60minute", "day"}:
             raise KiteError("Unsupported historical interval", "INVALID")
@@ -356,7 +368,16 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
             raise KiteError("Historical range must use YYYY-MM-DD HH:MM:SS", "INVALID") from exc
         if start > end:
             raise KiteError("Historical range start must not follow end", "INVALID")
-        if recheck or close_reread:
+        if continuous:
+            from shared.contracts.kite_history import CONTINUOUS_INTERVALS, continuous_label
+            if interval not in CONTINUOUS_INTERVALS or recheck or close_reread:
+                raise KiteError("Continuous history is day candles only, without recheck or close re-read", "INVALID")
+            from market_data import kite_switches
+            if await kite_switches.off("continuous"):   # T-3418: the owner switched this reader off
+                return kite_switches.switched_off_answer()
+            body = {"candles": await data.kite.historical_continuous(instrument_token, start, end),
+                    **continuous_label(instrument_token)}
+        elif recheck or close_reread:
             candles, readjusted = await data.kite.historical_read(instrument_token, interval, start, end, oi=oi,
                                                                   recheck=recheck, close_reread=close_reread)
             body = {"candles": candles, "readjusted": readjusted}
@@ -495,7 +516,7 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
     async def provider_status() -> dict:
         """Kite session state: /api/provider/status (the Orchestrator) and the older /api/fyers/status alias the web
         client's Insight relay still allows (T-1165: the alias goes with that relay entry)."""
-        api_key, token = read_session_credentials()
+        api_key, token = _session()
         valid = None
         if api_key and token:
             try:
@@ -519,6 +540,12 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
     account_api.install(app, data)            # T-1554 / T-1555: account reads + Kite permission probe (gateway)
     from market_data import order_margin
     order_margin.install(app, data)           # T-2518: Kite's margin calculation (one lot; calculation only, never an order)
+    from market_data import kite_charges
+    kite_charges.install(app, data)           # T-3393: Kite's contract-note charges of today's fills vs the modelled ones
+    from market_data import basket_margin
+    basket_margin.install(app, data)          # T-3393: Kite's basket margin of a hedge / spread (a calculation)
+    from market_data import kite_api_probe
+    kite_api_probe.install(app, data)         # T-3418: the owner's Kite API list Test button (one read-only call)
     from market_data import signals_api
     signals_api.install(app, data, store)    # confluence, decision, smart-money, atm-signals, smart-oi, buildup-lab, price-vs-oi
 
@@ -571,7 +598,7 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
         await ws.accept()
         try:
             while True:
-                api_key, token = read_session_credentials()
+                api_key, token = _session()
                 await ws.send_json({"type": "heartbeat", "session": market_session(), "provider": "KITE",
                                     "kite_active": bool(api_key and token and not data.kite.last_error)})
                 await asyncio.sleep(5)
@@ -579,6 +606,48 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
             return
 
     return app
+
+
+def _session() -> tuple[str | None, str | None]:
+    """T-3391: (api_key, token) of the key that runs market data now: the first logged-in key (the book's, else a
+    tracked one; shared.contracts.kite_session.key_order). One account: the primary session, as before."""
+    rows = logged_in_keys(reader=read_session_credentials)
+    return (rows[0][1], rows[0][2]) if rows else (None, None)
+
+
+def key_counters(kite) -> dict:
+    """T-3408: per account key, what this market-data process saw since its start: logged in or not, the Kite calls it
+    sent on that key, the reads that moved away from it to another key (its session ended; committee review 13 Nov 2026:
+    never because it was busy or answered 429) and every HTTP 429 it answered. Ids only."""
+    from shared.contracts.kite_session import ACCOUNTS
+    logged = {row[0] for row in logged_in_keys(reader=read_session_credentials)}
+    calls = getattr(kite, "calls_by_account", {}) or {}
+    moved = getattr(kite, "spills_by_account", {}) or {}
+    limited = getattr(kite, "rate_limited_by_account", {}) or {}
+    return {a.id: {"logged_in": a.id in logged, "calls_since_start": calls.get(a.id, 0),
+                   "moved_away": dict(moved.get(a.id) or {"session_ended": 0}),
+                   "http_429": limited.get(a.id, 0)} for a in ACCOUNTS}
+
+
+def kite_keys_status(kite, usage: dict | None = None) -> dict:
+    """T-3391: each registered Kite account's key as market data uses it: logged in or not, its role, the calls it took
+    and the reads that moved between keys. A key not logged in is said so: its share of the request budget is missing
+    and every read runs on the other key. Ids and labels only. T-3408: ``use`` is the key's own request use per class
+    (requests in the last minute against Kite's limit per minute) from ``usage`` (kite_limiter.usage_by_key)."""
+    from shared.contracts.kite_session import ACCOUNTS
+    use = {r.get("account"): r.get("families") for r in ((usage or {}).get("keys") or []) if isinstance(r, dict)}
+    order = [row[0] for row in logged_in_keys(reader=read_session_credentials)]   # the book's key first
+    logged = set(order)
+    calls = getattr(kite, "calls_by_account", {}) or {}
+    counters = key_counters(kite)
+    rows = [{"account": a.id, "label": a.label, "role": a.role, "logged_in": a.id in logged,
+             "calls": calls.get(a.id, 0), "moved_away": counters[a.id]["moved_away"],
+             "http_429": counters[a.id]["http_429"], "use": use.get(a.id),
+             "note": None if a.id in logged else
+             (f"{a.label} is not logged in: its share of the Kite request budget is missing"
+              + (", every read runs on the other key" if logged else ""))} for a in ACCOUNTS]
+    return {"accounts": rows, "running_on": next((r["label"] for r in rows if order and r["account"] == order[0]), None),
+            "moved_reads": dict(getattr(kite, "spills", {}) or {})}
 
 
 def kite_reset_day(now=None) -> str:
@@ -615,7 +684,7 @@ def session_saved_at():
     line is parsed; nothing else of the file is returned."""
     from datetime import datetime
     try:
-        lines = session_file().read_text(encoding="utf-8").splitlines()
+        lines = active_session_file().read_text(encoding="utf-8").splitlines()
     except OSError:
         return None
     for line in lines:
@@ -632,7 +701,7 @@ def kite_logged_in_today(now=None) -> bool:
     """T-2764: a Kite session exists for the current token day: a stored token, and its login (ZERODHA_LOGIN_AT) not
     from before today's 06:00 IST reset. Unknown login time = True (the Kite call itself then decides). No credential
     is returned or logged."""
-    api_key, token = read_session_credentials()
+    api_key, token = _session()
     if not (api_key and token):
         return False
     saved = session_saved_at()

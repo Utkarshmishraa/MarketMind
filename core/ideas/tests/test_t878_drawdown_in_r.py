@@ -122,7 +122,7 @@ def test_finish_run_stores_max_dd_r(tmp_path):
     assert cell["max_dd_r"] == 4.5
 
 
-# ── (e) enforce_mode fails closed on an unreadable risk.yaml ──────────────────────────────────────────────────
+# ── (e) D-013 (owner 12 Nov 2026): an unreadable risk.yaml holds nothing for backtest reasons ──────────────────
 
 @pytest.fixture
 def fresh_mode(monkeypatch):
@@ -137,34 +137,23 @@ def _unreadable():
     raise OSError("SIMULATED unreadable risk.yaml")
 
 
-def test_enforce_mode_unreadable_and_never_read_is_true(fresh_mode, monkeypatch, caplog):
+@pytest.mark.parametrize("last_mode", [None, "enforce", "advisory"])
+def test_enforce_mode_unreadable_is_false_and_logged(fresh_mode, monkeypatch, caplog, last_mode):
+    if last_mode is not None:
+        monkeypatch.setattr(backtest_gate, "load_settings", _settings(last_mode))
+        backtest_gate.enforce_mode()
     monkeypatch.setattr(backtest_gate, "load_settings", _unreadable)
     with caplog.at_level(logging.WARNING, logger=backtest_gate.__name__):
-        assert backtest_gate.enforce_mode() is True
+        assert backtest_gate.enforce_mode() is False
     assert any("backtest_gate_config_unreadable" in r.getMessage() for r in caplog.records)
 
 
-def test_enforce_mode_unreadable_after_enforce_is_true(fresh_mode, monkeypatch):
-    monkeypatch.setattr(backtest_gate, "load_settings", _settings("enforce"))
-    assert backtest_gate.enforce_mode() is True
-    monkeypatch.setattr(backtest_gate, "load_settings", _unreadable)
-    assert backtest_gate.enforce_mode() is True
-
-
-def test_enforce_mode_unreadable_after_advisory_is_false(fresh_mode, monkeypatch):
-    monkeypatch.setattr(backtest_gate, "load_settings", _settings("advisory"))
-    assert backtest_gate.enforce_mode() is False
-    monkeypatch.setattr(backtest_gate, "load_settings", _unreadable)
-    assert backtest_gate.enforce_mode() is False
-
-
 def test_unreadable_config_records_no_verdict_and_the_store_screen_does_not_crash(fresh_mode, tmp_path, monkeypatch):
-    """The service's enforce branch calls store.backtest_screen: with risk.yaml unreadable nothing raises or approves.
-    T-889 (fails closed, was: held nothing): no mode was ever read, so new entry events are held, each with a HOLD
-    verdict (never ELIGIBLE)."""
+    """store.backtest_screen with risk.yaml unreadable: nothing raises, no verdict is invented and, D-013 (owner 12 Nov
+    2026; was the T-889 fail-closed hold), nothing is held for backtest reasons."""
     monkeypatch.setattr(backtest_gate, "load_settings", _unreadable)
     store = live_store(tmp_path / "live.sqlite3")
     item = idea()
     screen = store.backtest_screen([item])
-    assert screen.enforce is True and screen.held_ideas == {item.idea_id}
-    assert screen.verdicts and all(v.get("verdict") != "ELIGIBLE" for v in screen.verdicts.values())
+    assert screen.enforce is False and not screen.held_ideas and not screen.holds
+    assert not screen.verdicts

@@ -45,6 +45,18 @@ def contract_key(row: dict) -> str:
     return key if not account or account == PRIMARY_ACCOUNT else f"{account}|{key}"
 
 
+def split_key(key: str) -> tuple[str, str, str]:
+    """T-3398: (exchange, symbol, product) of a contract key, the account prefix of a further account's key dropped
+    (live 12 Nov: the calendar split "second|BFO|SENSEX...|NRML" into three names and raised ValueError)."""
+    exchange, symbol, product = str(key).split("|")[-3:]
+    return exchange, symbol, product
+
+
+def tag_account(fill: dict | None, account: str | None) -> dict | None:
+    """A parsed stored fill of ``account``'s store (None: unusable, kept None) with its ``account_id``."""
+    return fill if fill is None or not account else {**fill, "account_id": account}
+
+
 def _num(value) -> float | None:
     if value is None or isinstance(value, bool):
         return None
@@ -303,6 +315,24 @@ def today_figures(side: str | None, status: str | None, realised: float | None, 
     closed_cost, open_cost = carry_costs(cd, closed)
     return out(round(realised + sign * (closed_cost - close * closed), 2),
                round(unreal + sign * (open_cost - close * (qty - closed)), 2), PNL_TODAY_CARRY_BASIS)
+
+
+PNL_TODAY_EARLIER_SESSION_BASIS = "TODAY_LEG_FIGURES_OF_AN_EARLIER_SESSION_V1"
+
+
+def earlier_session_today(status: str | None, figures_session: str, session: str) -> dict:
+    """T-3178 (live 7 Nov after Kite's book reset: the rows' pnl_today still held Friday's money): the leg's stored
+    figures belong to ``figures_session`` (its last fills read), an earlier session than the one being valued
+    (``session``, the broker day of the book). Nothing was booked in ``session`` yet: realised 0. A closed leg is 0 for
+    the day; an open leg's move in ``session`` needs that session's previous close, which only a read of it gives, so
+    it is unknown with the reason (never the earlier session's figure, never a guess)."""
+    if status == "CLOSED":
+        return {"realised_today": 0.0, "unrealised_today": 0.0, "pnl_today": 0.0,
+                "pnl_today_basis": PNL_TODAY_EARLIER_SESSION_BASIS, "pnl_today_reason": None}
+    return {"realised_today": 0.0, "unrealised_today": None, "pnl_today": None,
+            "pnl_today_basis": PNL_TODAY_EARLIER_SESSION_BASIS,
+            "pnl_today_reason": f"no positions read of the {session} session has valued this leg yet (its figures are "
+                                f"the {figures_session} session's): today's move starts at that read"}
 
 
 def carry_costs(carry_day: dict, closed: int) -> tuple[float, float]:

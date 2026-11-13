@@ -28,6 +28,16 @@
 #   "Own call". ARCHITECT choice, UNCALIBRATED: no measured delay from an idea shown to the owner's fill yet (T-2030 saw
 #   fills seconds to minutes after the alert); one hour keeps a late take inside the idea's own session. It labels a
 #   trade for the History results only; it never approves, sizes or blocks anything.
+# gtt_plan (T-3420, owner 12 Nov 2026 23:00; registry trades.gtt_plan_*): the SHADOW GTT plan of each open leg on the
+#   primary account (Account A). It computes the Kite GTTs the system WOULD place right after entry (one two-leg OCO per
+#   lot: the rule stop and one target), moves the plan's stop as the price runs (never looser) and records what would
+#   have happened. It places, modifies and cancels NOTHING: no Kite write exists for it. Every value is an ARCHITECT
+#   choice, UNCALIBRATED (no primary source, no measured fill of a GTT limit yet):
+#   trail_step_r       the plan's stop moves one step each time the best price runs this many R (R = entry to the rule
+#                      stop at entry) past the entry; each step moves the stop by the same distance.
+#   limit_buffer_pct   the GTT's LIMIT price sits this far past its trigger, toward a fill (a sell exit below, a buy
+#                      exit above; Zerodha support, GTT FAQ: a sell GTT's limit sits below its trigger, a buy GTT's above).
+#   tick               the price step the plan's prices are rounded to when the leg has no tick size of its own.
 schema_version: 1
 tracker:
   personal_quote_max_age_seconds: 30
@@ -41,3 +51,8 @@ tracker:
     stream_silence_seconds: 15
     stream_heartbeat_seconds: 5
     stream_path: /orders/stream
+  gtt_plan:
+    enabled: true
+    trail_step_r: 0.5
+    limit_buffer_pct: 0.5
+    tick: 0.05

@@ -1,19 +1,15 @@
 'use client';
-// The System tabs, each downloaded only when it is shown (server-rendered as before). Each tab makes one prepared read.
+// The three System pages (components/system/system-tabs.jsx), each downloaded only when it is shown (server-rendered as
+// before). The AI is its own page (app/ai).
 import dynamic from 'next/dynamic';
 import Loading from '@/components/ui/Loading';
 
-const tabLoading = () => <Loading label="Loading this tab" />;
+const tabLoading = () => <Loading label="Loading this page" />;
 const VIEWS = {
   health: dynamic(() => import('./HealthView'), {loading: tabLoading}),
-  jobs: dynamic(() => import('./JobsView'), {loading: tabLoading}),
-  storage: dynamic(() => import('./StorageView'), {loading: tabLoading}),
   kite: dynamic(() => import('./KiteView'), {loading: tabLoading}),
-  settings: dynamic(() => import('./SettingsView'), {loading: tabLoading}),
-  strategies: dynamic(() => import('./StrategiesView'), {loading: tabLoading}),
+  setup: dynamic(() => import('./SetupView'), {loading: tabLoading}),
 };
-/** System › AI (/system?tab=ai), downloaded only for that tab. */
-export const SystemAi = dynamic(() => import('@/components/ai/AiScreens').then(m => m.SystemAi), {loading: tabLoading});
 
 export default function SystemView({view, config}) {
   const View = VIEWS[view] || VIEWS.health;

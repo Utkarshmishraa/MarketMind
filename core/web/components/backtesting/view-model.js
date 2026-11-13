@@ -78,7 +78,7 @@ export function gapRows(row) {
   const n = cell ? num(cell.n) : null;
   return [
     {key: 'trades', label: 'Trades', backtest: row.trades, live: n === null ? '—' : count(n)},
-    {key: 'win', label: 'Win %', backtest: row.win, live: liveWin || (n !== null ? `needs ${count(cell.min_n)}` : '—')},
+    {key: 'win', label: 'Hit target 1', backtest: row.win, live: liveWin || (n !== null ? `needs ${count(cell.min_n)}` : '—')},
     {key: 'result', label: 'A trade after costs', backtest: row.result, live: liveR || '—'},
   ];
 }

@@ -145,18 +145,56 @@ export async function loadFnoBanList(payload) {
 
 // T-256: the holdings read keeps the failure reason (the server's own detail) instead of returning [] - an empty list
 // on a failed read would be shown as "no holdings". Never throws.
-export async function getKiteHoldingsResult(portfolioId = 'utkarsh') {
+async function readKiteHoldings(portfolioId, account = null) {
   try {
-    const response = await tracedFetch(`/api/broker/zerodha/holdings?portfolio=${encodeURIComponent(portfolioId)}`, { cache: 'no-store' });
+    const which = account ? `&account=${encodeURIComponent(account)}` : '';
+    const response = await tracedFetch(`/api/broker/zerodha/holdings?portfolio=${encodeURIComponent(portfolioId)}${which}`, { cache: 'no-store' });
     const body = await response.json().catch(() => null);
-    if (!response.ok) return { ok: false, status: response.status, detail: typeof body?.detail === 'string' ? body.detail : '', rows: [] };
+    if (!response.ok) return { ok: false, status: response.status, detail: typeof body?.detail === 'string' ? body.detail : '', rows: [],
+      ...(response.headers.get('X-Kite-Account-State') === 'not-logged-in' ? { loggedIn: false } : {}) };
     return { ok: true, status: response.status, detail: '', rows: Array.isArray(body) ? body : [],
-      source: response.headers.get('X-Holdings-Source') || '', syncedAt: response.headers.get('X-Holdings-Synced-At') || '' };
+      source: response.headers.get('X-Holdings-Source') || '', syncedAt: response.headers.get('X-Holdings-Synced-At') || '',
+      auctions: response.headers.get('X-Holdings-Auctions') || '' };
   } catch { return { ok: false, status: 0, detail: 'The MarketMind server did not answer', rows: [] }; }
+}
+
+// T-3396 (owner 12 Nov 2026: two Kite accounts): each registered account's holdings, read on its own session (the
+// server's ?account=), book account first, a tracked account labelled; an account not logged in is said, never read.
+// The answer's own fields are the headline account's (the book's when it was read, else the first one read), so every
+// caller of the one-account shape is unchanged; `groups` holds every account's own read (totals per account, never
+// mixed). One account (or the account list unreadable): today's one read, with no groups.
+export async function getKiteHoldingsResult(portfolioId = 'utkarsh') {
+  const registry = await getKiteAccounts();
+  const accounts = Array.isArray(registry?.accounts) ? registry.accounts : [];
+  if (accounts.length < 2) return readKiteHoldings(portfolioId, accounts[0]?.account || null);
+  const ordered = [...accounts.filter(a => a.role === 'book'), ...accounts.filter(a => a.role !== 'book')];
+  // T-3419: each account's selector letter is its place in the server's registry (a = the first row, Account A)
+  const letterOf = a => String.fromCharCode(97 + accounts.indexOf(a));
+  const groups = await Promise.all(ordered.map(async (a) => {
+    const base = { account: a.account, letter: letterOf(a), label: a.label || a.account, role: a.role === 'book' ? 'book' : 'tracked' };
+    if (a.connected !== true && a.tokenUnverified !== true) {
+      return { ...base, ok: false, loggedIn: false, status: 0, rows: [],
+        detail: a.tokenExpired ? `${base.label}: Kite login expired, not logged in. Log in again from Settings.`
+          : `${base.label}: not logged in to Kite. Log in from Settings to read its holdings.` };
+    }
+    return { ...base, loggedIn: true, ...(await readKiteHoldings(portfolioId, a.account)) };
+  }));
+  const head = groups.find(g => g.ok) || groups[0];
+  return { ...head, groups };
 }
 
 // T-2959: the holdings' expected change at the GIFT NIFTY implied open (the Tracker's trades.at_open, RESEARCH). A failed
 // read is null (the Holdings page then shows no line): the estimate is information only and never blocks the page.
+// T-3427: the holding review per account (ideas' after-close answer: action, stop, targets, horizon, odds; RESEARCH,
+// not advice). Owner only at the front door. Never throws: null when it could not be read.
+export async function getHoldingsReview() {
+  try {
+    const response = await tracedFetch('/api/ideas/personal/holdings-review', { cache: 'no-store' });
+    const body = response.ok ? await response.json().catch(() => null) : null;
+    return body && typeof body === 'object' ? body : null;
+  } catch { return null; }
+}
+
 export async function getHoldingsAtOpen() {
   try {
     const response = await tracedFetch('/api/trades/personal/holdings/at-open', { cache: 'no-store' });

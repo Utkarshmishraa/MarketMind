@@ -146,7 +146,7 @@ def _rank(interval: str) -> int:
 
 async def _stream_minutes(token: int, since: datetime) -> list[Bar]:
     """Today's closed minutes on the collector's stream, in a session. Nothing when it cannot answer."""
-    from src.services.chart_stream_tail import StreamReader
+    from shared.stream_minutes import StreamReader
 
     reader = StreamReader()
     if not reader.enabled():

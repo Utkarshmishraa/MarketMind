@@ -109,7 +109,7 @@ def test_secrets_are_never_volumes_or_copied():
         if mount["target"] in ("/run/marketmind", "/run/aiad", "/var/lib/mia/insight-session"):
             assert mount["type"] == "bind", mount
     tool = _tool()
-    for name in (".env.local", "session.env", "client-token", "session_token", "service-token", ".kite-env-x.tmp", "a.pem"):
+    for name in (".env.local", "session.env", "client-token", "session_token", "service-token", "telemetry-token", ".kite-env-x.tmp", "a.pem"):
         assert tool.is_secret(name), name
 
 
@@ -386,7 +386,9 @@ def test_after_close_copy_runs_only_after_the_close_and_raises_incidents():
     assert "$freeze = Get-ChangeFreezeHold -Now $Now -CalendarFile $CalendarFile" in code   # T-1521: ops.conf window
     assert "if ($freeze.Held -and -not $Force)" in code and code.index("exit 3") < code.index("& docker")
     assert "data_backup.snapshot" in code and "'verify', '--backup'" in code
-    assert "Enter-RunDockerLock -Action 'after-close-copy'" in code
+    # T-3084 (12 Nov 2026): the copy only reads the volumes (its own docker run, no compose change): no Run-Docker lock,
+    # so a deploy never waits behind it (it held the lock 36 min on 12 Nov and a trades deploy gave up)
+    assert "Enter-RunDockerLock" not in code and "Enter-MmExternalCopyLock -Action 'after-close-copy'" in code
     assert "watchdog\\incidents.jsonl" in code and "source = 'volume-copy'" in code
     # the day's earlier copy is replaced only after the new one verified; only day-named folders are pruned
     assert code.index("Set-Content -LiteralPath (Join-Path $partial 'COMPLETE')") < code.index("Rename-Item -LiteralPath $final")

@@ -32,7 +32,7 @@ const calm = () => ({board: calmBoard(), batch: {chain: chainOk}, storage: stora
 describe('T-2445 health summary', () => {
   it('says everything is fine in plain words when every read is fine; nothing is act or watch', () => {
     const s = healthSummary(calm());
-    expect([s.act, s.watch, s.fine, s.tone]).toEqual([0, 0, 12, 'ok']);   // T-2514: + market data, cash read, recorder
+    expect([s.act, s.watch, s.fine, s.tone]).toEqual([0, 0, 11, 'ok']);   // T-2514: + market data, cash read, recorder; T-3409: AI is its own page
     expect(s.items.map(x => x.id)).toEqual(HEALTH_ITEMS.filter(id => id !== 'readiness'));
     expect(s.items.every(x => x.urgency === 'info' && !x.todo && !x.action)).toBe(true);
     const all = byId(s.items);
@@ -42,28 +42,26 @@ describe('T-2445 health summary', () => {
     expect(all.jobs).toMatchObject({state: 'Fine', text: 'Nightly jobs fine', figure: {value: '12 of 12', change: 'Fri 30 Oct'}});
     expect(all.backups.text).toBe('All 4 kinds of backup are current.');
     expect(all.incidents.text).toBe('None today.');
-    expect(all.ai.text).toMatch(/^Ready/);
+    expect(all.ai).toBeUndefined();   // T-3409: the AI's readiness is the AI page's (components/ai/ai-readiness.js)
   });
 
   it('ranks act now first, then watch, then info, and every item that is not fine says what to do', () => {
     const r = calm();
     r.board.header.readiness = servedReadiness({kite: {level: 'act', words: 'Kite login needed: the token has expired'}});
     r.storage = STORAGE;                                           // nightly snapshot failed (act), drive waiting (check)
-    r.board.ai = {state: 'UNAVAILABLE', message: 'AI is off (on demand; trading never waits on it)'};   // watch
+    r.board.ai = {state: 'UNAVAILABLE', message: 'AI is off (on demand; trading never waits on it)'};   // the AI page's, not Health's
     const s = healthSummary(r);
     expect(s.items.map(x => [x.id, x.urgency])).toEqual([
-      ['kite', 'act'], ['backups', 'act'], ['ai', 'watch'], ['ban', 'info'], ['cal', 'info'], ['data', 'info'],
+      ['kite', 'act'], ['backups', 'act'], ['ban', 'info'], ['cal', 'info'], ['data', 'info'],
       ['market', 'info'], ['cash', 'info'], ['jobs', 'info'], ['services', 'info'], ['rec', 'info'], ['incidents', 'info']]);
-    expect([s.act, s.watch]).toEqual([2, 1]);
+    expect([s.act, s.watch]).toEqual([2, 0]);
     for (const x of s.items.filter(i => i.urgency !== 'info')) {
       expect(x.todo, x.id).toMatch(/\w/);
       expect(x.action?.label, x.id).toMatch(/\w/);
     }
     const all = byId(s.items);
     expect(all.kite).toMatchObject({word: 'Act now', text: 'Kite login needed: the token has expired', action: {kind: 'login', label: 'Log in on Kite'}});
-    expect(all.backups.action).toMatchObject({kind: 'link', href: '/system?view=storage'});
-    expect(all.ai.action).toMatchObject({kind: 'link', href: '/system?tab=ai', label: 'Start AI'});
-    expect(all.ai.text).toBe('AI is off (on demand; trading never waits on it).');   // AI is never act now
+    expect(all.backups.action).toMatchObject({kind: 'link', href: '/system?view=setup#storage-act'});   // T-3409: Storage joined Setup
   });
 
   it('says a read that did not answer plainly (could not check), never as fine', () => {
@@ -129,21 +127,27 @@ describe('T-2445 health summary', () => {
 });
 
 describe('T-2445 System tabs', () => {
-  // T-3274: five tabs, one job each; the old view ids land on their new tab
-  // MVP 028 (owner 11 Nov 2026): + Strategies, the options lane's scenarios and data health
-  it('six tabs: Health, Jobs, Storage, Kite and accounts, Settings, Strategies (then AI); old ids redirect', () => {
-    expect(pageTabs('/system', '', true).map(t => t.label).slice(0, 7)).toEqual(['Health', 'Kite and accounts', 'Jobs', 'Storage', 'Settings', 'Strategies', 'AI']);
-    expect(pageNameFor('/system', 'view=jobs')).toBe('System · Jobs');
-    expect(viewOf('jobs')).toBe('jobs');
-    expect(viewOf('settings')).toBe('settings');
-    expect(viewOf('nope')).toBe('health');
-    expect(viewOf('strategies')).toBe('strategies');
-    expect(SYSTEM_VIEWS.map(([id]) => id)).toEqual(['health', 'jobs', 'storage', 'kite', 'settings', 'strategies']);
-    expect(OLD_VIEWS).toEqual({overview: 'health', services: 'health', accounts: 'kite', checks: 'health'});
+  // T-3409 (owner 12 Nov 2026: "consolidate the System pages", like Backtest): three pages, not seven tabs; every old
+  // address lands on its new page and card; System › AI is the AI page (/ai)
+  it('three pages: Health, Kite and accounts, Setup (then Logs and the local Dev board); every old address lands on its new home', () => {
+    expect(pageTabs('/system', '', true).map(t => t.label)).toEqual(['Health', 'Kite and accounts', 'Setup', 'Logs', 'Dev board']);   // T-3414: + Logs
+    expect(pageNameFor('/system', 'view=setup')).toBe('System · Setup');
+    expect(viewOf('setup')).toBe('setup');
+    expect(viewOf('kite')).toBe('kite');
+    for (const old of ['jobs', 'storage', 'settings', 'strategies', 'nope']) expect(viewOf(old), old).toBe('health');
+    expect(SYSTEM_VIEWS.map(([id]) => id)).toEqual(['health', 'kite', 'setup']);
+    expect(redirectFor({view: 'jobs'})).toBe('/system#jobs-chain');
+    expect(redirectFor({view: 'storage'})).toBe('/system?view=setup#storage-act');
+    expect(redirectFor({view: 'settings'})).toBe('/system?view=setup#settings');
+    expect(redirectFor({view: 'strategies'})).toBe('/system?view=setup#strategy-now');
+    expect(redirectFor({tab: 'ai'})).toBe('/ai');
     expect(redirectFor({view: 'checks'})).toBe('/system');
     expect(redirectFor({view: 'services', kite_error: 'x'})).toBe('/system?kite_error=x');
     expect(redirectFor({view: 'accounts'})).toBe('/system?view=kite');
-    expect(redirectFor({view: 'jobs'})).toBeNull();
+    expect(redirectFor({view: 'kite'})).toBeNull();
+    expect(redirectFor({view: 'setup'})).toBeNull();
     expect(redirectFor({})).toBeNull();
+    // each old address names a card its new page draws (the anchors the pages scroll to)
+    expect(Object.values(OLD_VIEWS).filter(o => o.at).map(o => o.at)).toEqual(['jobs-chain', 'storage-act', 'settings', 'strategy-now']);
   });
 });

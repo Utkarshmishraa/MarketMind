@@ -40,7 +40,8 @@ def app_with(monkeypatch, tmp_path):
     async def no_wait(_family):
         return None
     monkeypatch.setattr(kite_limiter, "acquire", no_wait)
-    monkeypatch.setattr(kite_limiter, "usage", lambda: {"status": "OK", "families": {"quote": {"used": 3}}})
+    # T-3408: /health reads every account key's use (usage_by_key), with market-data's per-key counters
+    monkeypatch.setattr(kite_limiter, "usage_by_key", lambda extra=None: {"status": "OK", "families": {"quote": {"used": 3}}})
     monkeypatch.setattr(kite_module, "read_session_credentials", lambda: ("key", "token"))
 
     def make(answers):
@@ -63,7 +64,8 @@ def test_every_named_account_read_maps_to_its_kite_path_and_an_unknown_name_is_4
     for name, path in gateway_reads.ACCOUNT_PATHS.items():
         assert http.get(f"/api/account/{name}").status_code == 200
     assert kite.paths == list(gateway_reads.ACCOUNT_PATHS.values())
-    assert http.get("/api/account/place_order").status_code == 404 and len(kite.paths) == 5
+    assert http.get("/api/account/place_order").status_code == 404
+    assert len(kite.paths) == len(gateway_reads.ACCOUNT_PATHS)
 
 
 def test_a_rejected_token_is_a_503_with_its_status(app_with):

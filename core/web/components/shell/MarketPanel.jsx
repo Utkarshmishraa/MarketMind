@@ -5,9 +5,9 @@
 // from the shell's ONE /api/market/indices poll, and at most one prices warning. Owner 4 Nov 2026: the status chips
 // (session, Kite, data, ready, open risk) left this strip for the header, next to the clock (StatusChips.jsx); the alert
 // count is the bell. T-2764 (owner 4 Nov): GIFT NIFTY (price, change since the NSE close) follows India VIX, with
-// market-data's implied-open line labelled RESEARCH; every item keeps its full words and the row wraps to another line
-// where they do not fit (T-2767: the old moving loop, never reached since the row wraps, is deleted). T-3185: from 1280 the
-// usual row fits one line beside the alert signs, in their short words.
+// market-data's implied-open line labelled research; every item keeps its full words and the row wraps to another line
+// where they do not fit (T-2767: the old moving loop, never reached since the row wraps, is deleted). T-3410: the alert
+// signs left this strip (Chrome alerts: the header's Status popover; blocked sound: the bell), so it holds prices only.
 import {marketPanelView} from './market-panel';
 import LiveValue from '../dashboard/LiveValue';
 import styles from './Shell.module.css';
@@ -37,10 +37,11 @@ function IndexRows({rows, age, implied = null}) {
         <tr data-testid="market-age" data-age-state={age.state} title={age.title}>
           <td className={styles.age} data-age-tone={age.tone}><span className={styles.cell}>{age.text}</span></td>
         </tr>
-        {/* T-2764: GIFT NIFTY's implied open (market-data's one estimate), labelled RESEARCH until proven; advisory only */}
+        {/* T-2764: GIFT NIFTY's implied open (market-data's one estimate), labelled research until proven; advisory only.
+            T-3410 (owner 12 Nov 2026): the label is a plain word beside the estimate, not a capital-letter chip */}
         {implied ? (
           <tr data-testid="gift-implied" data-strip-item="gift-implied" title={implied.title}>
-            <td className={styles.implied}>{implied.text} <span className="ui-chip" data-tone="info" data-label={implied.label}>{implied.label}</span></td>
+            <td className={styles.implied}>{implied.text} <span className={styles.label} data-label={implied.label}>{implied.label.toLowerCase()}</span></td>
           </tr>
         ) : null}
       </tbody>
@@ -49,7 +50,7 @@ function IndexRows({rows, age, implied = null}) {
 }
 
 export default function MarketPanel({status, now, risk}) {
-  const v = marketPanelView(status, now, risk);
+  const v = marketPanelView(status, now, risk, status?.kiteAccounts ?? null);
   const warn = v.kite.loggedOut ? null : v.indices.warn;
   return (
     <section className={styles.mkt} data-testid="market-panel" data-state={v.indices.state} aria-label="Market prices"

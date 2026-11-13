@@ -101,7 +101,7 @@ def make(tracker=None):
 def test_the_numbers_are_the_trackers_on_fixed_data():
     _, view = make()
     view.build()
-    p = view.parts
+    p = view.body()["parts"]   # T-3419: the served (main book's) parts
     [row] = p["open"]["rows"]
     assert (row["entry"], row["now"]["price"], row["now"]["word"], row["pnl"], row["pnl_pct"]) == (100.0, 110.0, "live", 1500.0, 10.0)
     assert (row["stop"], row["target"], row["plan_exit"], row["qty"], row["lots"], row["word"]) == (92.0, 120.0, "15:00", 150, 2, "hold")
@@ -185,7 +185,7 @@ def test_the_route_serves_memory_and_since_sends_only_changed_parts():
     t, view = make()
     client = app_of(view)
     first = client.get("/api/trades/personal/view")
-    assert first.status_code == 200 and first.json()["full"] and set(first.json()["parts"]) == {"open", "totals", "closed", "kite", "sync", "results", "notes"}
+    assert first.status_code == 200 and first.json()["full"] and set(first.json()["parts"]) == {"open", "totals", "closed", "kite", "sync", "results", "notes", "gtt"}
     rev = first.json()["rev"]
     for _ in range(5):
         assert client.get("/api/trades/personal/view").status_code == 200
@@ -242,16 +242,16 @@ def test_the_real_tracker_builds_the_view(world):  # noqa: F811 - the real Perso
     [row] = view.parts["closed"]["rows"]
     assert row["id"] == "iex" and row["entry"] == 2.31 and row["exit"] == 2.05 and row["word"] in ("lost", "not known")
     assert view.parts["open"] == {"state": "ok", "rows": [], "groups": []}   # T-3356: no hedged pair
-    assert view.parts["totals"]["state"] == "ok" and view.parts["totals"]["week"]["from"] == "2026-10-12"
+    assert view.body()["parts"]["totals"]["state"] == "ok" and view.body()["parts"]["totals"]["week"]["from"] == "2026-10-12"
     assert view.parts["kite"]["word"] == "could not be read"   # no Kite read in this process yet: said, never empty
     assert view.parts["sync"]["word"] == "not read yet"
-    assert view.parts["results"]["state"] == "ok" and view.parts["results"]["row"]["trades"] == 1
+    assert view.body()["parts"]["results"]["state"] == "ok" and view.body()["parts"]["results"]["row"]["trades"] == 1
 
 
 def test_results_are_one_row_of_numbers_and_the_types_tables():
     _, view = make()
     view.build()
-    r = view.parts["results"]
+    r = view.body()["parts"]["results"]
     assert r["state"] == "ok"
     # the last 30 days: 2000, -500, 250, 9999 known, one leg with no net yet
     assert (r["row"]["trades"], r["row"]["win_pct"], r["row"]["best"], r["row"]["worst"], r["row"]["avg_hold_min"]) == \

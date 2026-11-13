@@ -10,13 +10,13 @@ import {eventName, getPersonalTrade} from '@/lib/personal-trades';
 import {plainLabel} from '@/lib/ui-core/plain-words.js';
 import CopyKiteSymbol from '@/components/personal/CopyKiteSymbol';
 import Help, {Word} from './Help';
-import SetStopForm from './SetStopForm';
 import {DASH, amount, changePct, heldText, keepText, price, qtyText, rMult, tone, whenText, wordTone} from './trades-words';
 import styles from './Trades.module.css';
 import TrackWithPlan from './TrackWithPlan';   // owner 9 Nov 2026: restored
 // owner 11-12 Nov 2026: the old file's Targets & stop ladder, the money at the stop, the plan chips, events and basis
 import {MoreDetails, PlanChips, StopTile, TargetsCard} from './OpenFacts';
-import ExecutionBlock from './ExecutionBlock';   // owner 11 Nov 2026 round 2: a closed trade's execution facts
+import ExecutionBlock from './ExecutionBlock';
+import {GttPlanBlock, VsLine} from './GttPlan';   // T-3420: the system's shadow GTT plan vs yours
 import {ContractLink} from '@/components/chart/quick-view-context';
 
 /** The trade's name: a click opens its quick view (chart, price, your levels), as the old page's name did. */
@@ -61,7 +61,7 @@ function Tiles({tiles, children}) {
   </div>;
 }
 
-export function OpenFile({row, now, onSetPlan}) {
+export function OpenFile({row, now, canTrack = false}) {
   const n = row.now || {};
   const sideWord = String(row.side || '').toUpperCase() === 'SELL' ? 'sell' : 'buy';
   return <div data-testid="open-file">
@@ -73,8 +73,12 @@ export function OpenFile({row, now, onSetPlan}) {
     <Tiles tiles={[
       {label: 'P&L', value: amount(row.pnl), sub: changePct(row.pnl_pct), tone: tone(row.pnl), big: true, help: row.pnl_help},
       {label: 'Now', value: price(n.price), sub: `${n.word || DASH}${n.at ? ` ${whenText(n.at, now)}` : ''}`, help: n.help},
-      {label: 'Stop', value: price(row.stop), tone: row.stop == null ? 'act' : undefined,
-        help: row.stop == null ? 'No stop is set for this position.' : 'The stop in force: yours, your GTT, or the rule stop.'},
+      row.stop_of === 'pair'   // owner 12 Nov 2026: a protection leg's stop is the pair's, a price of the future
+        ? {label: 'Pair stop', value: price(row.stop), sub: 'on the future', help: "This option protects the future; the pair exits on the future's stop, not on this option's price."}
+        : row.word === 'expired'   // T-3398: settled at expiry: no stop applies
+        ? {label: 'Expired', value: price(row.expired?.settle_price), sub: 'settled', help: row.help || 'The contract has expired: settled at its last price, P&L final.'}
+        : {label: 'Stop', value: price(row.stop), tone: row.stop == null ? 'act' : undefined,
+          help: row.stop == null ? 'No stop is set for this position.' : 'The stop in force: yours, your GTT, or the rule stop.'},
       {label: 'Target', value: price(row.target), help: 'The next target this position has not reached.'},
       {label: 'Entry', value: price(row.entry), help: `Your average ${sideWord} price of the quantity still open.`},
       {label: 'Held', value: heldText(row.opened_at, now), sub: [qtyText(row), row.plan_exit ? `exit ${row.plan_exit}` : ''].filter(Boolean).join(' · '),
@@ -85,8 +89,9 @@ export function OpenFile({row, now, onSetPlan}) {
       <div><dt>Last alert</dt><dd>{row.alert ? `${eventName(row.alert.type)} · ${whenText(row.alert.at, now)}` : DASH}<Help text={row.alert?.help || null} /></dd></div>
       <div><dt>GIFT NIFTY read</dt><dd>{row.gift?.word || DASH}<Help text={row.gift?.help || null} /></dd></div>
     </dl>
-    {onSetPlan ? <SetStopForm key={row.id} row={row} onSave={onSetPlan} /> : null}
-    {onSetPlan ? <TrackWithPlan positionId={row.id} /> : null}
+    {/* owner 12 Nov 2026: no My stop / Targets / Exit at form here; the stop and targets come from Kite (GTT) and the rules */}
+    <GttPlanBlock plan={row.gtt_plan} now={now} />
+    {canTrack ? <TrackWithPlan positionId={row.id} /> : null}
     <MoreDetails row={row} now={now} />
   </div>;
 }
@@ -130,6 +135,7 @@ export function ClosedFileView({row, item, error, now}) {
       <tbody>{fills.map((f, i) => <tr key={f.trade_id || i}><td>{whenText(f.time, now)}</td><td>{String(f.side || '').toLowerCase()}</td>
         <td className={styles.num}>{f.qty ?? DASH}</td><td className={styles.num}>{price(f.price)}</td></tr>)}</tbody></table></div>
       : <p className="ui-state">Fills: {item.fills_reason || 'not kept for this trade'}.</p>}
+    {row.gtt ? <><h4 className={styles.subHead}>System GTT plan vs you</h4><VsLine vs={row.gtt} /></> : null}
     <h4 className={styles.subHead}>Execution</h4>
     <ExecutionBlock item={item} />
     {events.length ? <><h4 className={styles.subHead}>What happened</h4>

@@ -6,8 +6,10 @@ approves a trade, and nothing here is buy or sell advice.
 
 * The day's best point: the running maximum of THE day net (``fills_basis.day_net`` as ``PersonalTracker._day_net``
   serves it; never computed a second time), recorded by the worker's in-session passes and by the read after the close,
-  one row per session (``personal_day_best``, migration 8). The session comes from shared.session through the caller
-  (``personal_trades.session_day``).
+  one row per Kite account and session (``personal_day_best``, migration 8; keyed by account since migration 13, T-3432:
+  a session-only key let the best come from one account and the close from another). The session comes from
+  shared.session through the caller (``personal_trades.session_day``); the account ids from
+  shared.contracts.kite_session.
 * ``kept_today``: the best point, the share of it still in hand now and the trades opened since it.
 * ``reentry_record`` / ``after_exit``: his re-entries on the same underlying within the window after an exit (options,
   futures and equity alike), over the lookback, for the 5-minute after-exit card.
@@ -15,7 +17,7 @@ approves a trade, and nothing here is buy or sell advice.
   within 5 min: 47, 14 won, net -21,692): the plain advisory lines Trades shows: the day net has given back more than
   ``giveback_advisory_pct`` of today's best point, and a leg opened within ``cooldown_after_loss_minutes`` (the owner's
   one cool-down preference, guardrails.yaml) after a losing exit on the same underlying. Words only, never a block.
-* ``gave_back_sessions``: per session the best point, the close and the amount given back (best - close). Sessions
+* ``gave_back_sessions``: per session, for ONE account, the best point, the close and the amount given back (best - close). Sessions
   before recording began keep their close (``personal_day_net``, T-2113) and say "best not recorded": the recorded
   fills give only the realised path, not the open P&L the day net includes, so a past best cannot be rebuilt honestly.
 
@@ -26,6 +28,7 @@ import json
 from datetime import date, datetime, timedelta
 
 from trades.personal_rules import _iso, _num, _parse
+from shared.contracts.kite_session import PRIMARY_ACCOUNT
 from shared.contracts.money import rupees
 from shared.contracts.session_date import IST
 
@@ -57,28 +60,31 @@ def _net(rec: dict) -> float | None:
 
 
 # ── the recorded best point ───────────────────────────────────────────────────────────────────────────────────────
-def best_row(conn, session: str) -> dict | None:
-    row = conn.execute("SELECT session, best, best_at, close, close_at, given_back FROM personal_day_best "
-                       "WHERE session=?", (session,)).fetchone()
+def best_row(conn, session: str, *, account: str) -> dict | None:
+    """The recorded best point of one Kite ``account`` on ``session`` (T-3432: never another account's)."""
+    row = conn.execute("SELECT account, session, best, best_at, close, close_at, given_back FROM personal_day_best "
+                       "WHERE account=? AND session=?", (account, session)).fetchone()
     return dict(row) if row is not None else None
 
 
-def record_best(conn, session: str, value: float, at: datetime, close: bool = False) -> dict:
-    """Keep the running maximum of the session's day net. ``close`` (the read after the session's close): the value is
-    also the session's close, and the amount given back is stored as best - close (the best is at least the close)."""
+def record_best(conn, session: str, value: float, at: datetime, close: bool = False, *, account: str) -> dict:
+    """Keep the running maximum of one account's day net on the session. ``close`` (the read after the session's
+    close): the value is also that account's close, and the amount given back is stored as best - close (the best is
+    at least the close). ``value`` must be ``account``'s own day net (T-3432)."""
     now = _iso(at)
-    row = best_row(conn, session)
+    row = best_row(conn, session, account=account)
     if row is None:
-        conn.execute("INSERT INTO personal_day_best(session, best, best_at, updated_at) VALUES (?,?,?,?)",
-                     (session, round(value, 2), now, now))
+        conn.execute("INSERT INTO personal_day_best(account, session, best, best_at, updated_at) VALUES (?,?,?,?,?)",
+                     (account, session, round(value, 2), now, now))
     elif value > float(row["best"]) + 1e-9:
-        conn.execute("UPDATE personal_day_best SET best=?, best_at=?, updated_at=? WHERE session=?",
-                     (round(value, 2), now, now, session))
+        conn.execute("UPDATE personal_day_best SET best=?, best_at=?, updated_at=? WHERE account=? AND session=?",
+                     (round(value, 2), now, now, account, session))
     if close:
-        best = float(best_row(conn, session)["best"])
-        conn.execute("UPDATE personal_day_best SET close=?, close_at=?, given_back=?, updated_at=? WHERE session=?",
-                     (round(value, 2), now, round(max(best, value) - value, 2), now, session))
-    return best_row(conn, session)
+        best = float(best_row(conn, session, account=account)["best"])
+        conn.execute("UPDATE personal_day_best SET close=?, close_at=?, given_back=?, updated_at=? "
+                     "WHERE account=? AND session=?",
+                     (round(value, 2), now, round(max(best, value) - value, 2), now, account, session))
+    return best_row(conn, session, account=account)
 
 
 # ── Kept today ────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -222,13 +228,16 @@ def advisories(kept: dict, today_legs: list[dict] | None, pct_limit: float | Non
 
 
 # ── per-session gave-back record ──────────────────────────────────────────────────────────────────────────────────
-def gave_back_sessions(conn, current_session: str | None, limit: int = GAVE_BACK_SESSIONS_SHOWN) -> dict:
-    """The last ``limit`` sessions, newest first: date, best point, close, given back. A session still running (no close
-    yet) is left out. Sessions kept before recording began (personal_day_net only) show the close and RECORDED False."""
+def gave_back_sessions(conn, current_session: str | None, account: str,
+                       limit: int = GAVE_BACK_SESSIONS_SHOWN) -> dict:
+    """One Kite ``account``'s last ``limit`` sessions, newest first: date, best point, close, given back, all three
+    that account's own (T-3432). A session still running (no close yet) is left out. Sessions kept before recording
+    began (personal_day_net only) show the close and RECORDED False."""
     best = {r["session"]: dict(r) for r in conn.execute(
-        "SELECT session, best, best_at, close, close_at, given_back FROM personal_day_best").fetchall()}
+        "SELECT session, best, best_at, close, close_at, given_back FROM personal_day_best WHERE account=?",
+        (account,)).fetchall()}
     kept = {}
-    for r in conn.execute("SELECT session, payload FROM personal_day_net").fetchall():
+    for r in conn.execute("SELECT session, payload FROM personal_day_net WHERE account=?", (account,)).fetchall():
         try:
             kept[r["session"]] = _num(json.loads(r["payload"]).get("value"))
         except ValueError:
@@ -249,4 +258,71 @@ def gave_back_sessions(conn, current_session: str | None, limit: int = GAVE_BACK
                      "recorded": peak is not None})
         if len(rows) >= limit:
             break
-    return {"rows": rows, "basis": GAVE_BACK_BASIS}
+    return {"rows": rows, "account": account, "basis": GAVE_BACK_BASIS}
+
+
+# ── T-3432: migration 13, the day's best and kept day net per Kite account ───────────────────────────────────────────
+MIXED_SCOPES = ("ALL_ACCOUNTS", "BOOK")   # kept day-net shapes of a two-account machine (T-3313, T-3391)
+
+
+def account_payload(book: dict, row: dict, session: str) -> dict:
+    """One account's kept day net from its row beside a two-account headline (value, state, words), dated."""
+    return {"date": session, "session": session, "account": row.get("account"), "value": _num(row.get("value")),
+            "state": row.get("state"), "stale": row.get("stale"), "label": row.get("words"),
+            "version": book.get("version"), "as_of": book.get("as_of")}
+
+
+def _book_of(payload: dict, labels: dict[str, str]) -> str:
+    """The account a kept day-net payload's headline belongs to: its ``scope_account`` (T-3432 on), else the book named
+    by its ``scope_label`` (T-3391), else the primary account (every one-account payload)."""
+    if payload.get("scope_account"):
+        return str(payload["scope_account"])
+    return labels.get(str(payload.get("scope_label") or ""), PRIMARY_ACCOUNT)
+
+
+def migrate_day_by_account(conn) -> None:
+    """Migration 13 (T-3432, live 12 Nov 2026: History showed best +75,002, close -80,707, gave back 1,55,708: the best
+    of one account against the close of the other). ``personal_day_best`` and ``personal_day_net`` are keyed by
+    (account, session). Rows of a one-account session belong to the primary account. A two-account session's kept day
+    net is split into each account's own figure (T-3313 ``accounts`` rows, T-3391 book + ``tracked`` rows). Its best
+    row is dropped: it was recorded from a headline that was a total of both accounts (T-3313) or that changed account
+    during the day (T-3391 made a new book at 18:30), so it is no one account's best; those sessions read "best not
+    recorded" beside each account's own close. The migration runner backs the file up before this runs."""
+    from shared.contracts import kite_session
+    labels = {a.label: a.id for a in kite_session.ACCOUNTS}
+    conn.execute("CREATE TABLE personal_day_net_v13 (account TEXT NOT NULL, session TEXT NOT NULL, "
+                 "payload TEXT NOT NULL, kept_at TEXT NOT NULL, PRIMARY KEY (account, session))")
+    conn.execute("CREATE TABLE personal_day_best_v13 (account TEXT NOT NULL, session TEXT NOT NULL, best REAL NOT NULL, "
+                 "best_at TEXT NOT NULL, close REAL, close_at TEXT, given_back REAL, updated_at TEXT NOT NULL, "
+                 "PRIMARY KEY (account, session))")
+    mixed: set[str] = set()
+    for session, raw, kept_at in conn.execute("SELECT session, payload, kept_at FROM personal_day_net").fetchall():
+        try:
+            payload = json.loads(raw)
+        except ValueError:
+            payload = {}
+        scope = payload.get("scope") if isinstance(payload, dict) else None
+        rows: list[tuple[str, str]] = []
+        if scope == "ALL_ACCOUNTS":
+            rows = [(str(a["account"]), json.dumps(account_payload(payload, a, session), sort_keys=True))
+                    for a in payload.get("accounts") or [] if isinstance(a, dict) and a.get("account")]
+        elif scope == "BOOK":
+            rows = [(_book_of(payload, labels), raw)] + [
+                (str(t["account"]), json.dumps(account_payload(payload, t, session), sort_keys=True))
+                for t in payload.get("tracked") or [] if isinstance(t, dict) and t.get("account")]
+        if scope in MIXED_SCOPES:
+            mixed.add(session)
+        for account, body in rows or [(PRIMARY_ACCOUNT, raw)]:
+            conn.execute("INSERT OR REPLACE INTO personal_day_net_v13(account, session, payload, kept_at) "
+                         "VALUES (?,?,?,?)", (account, session, body, kept_at))
+    # a session with legs of a further account had both accounts' figures in its headline too
+    mixed |= {r[0] for r in conn.execute(
+        "SELECT substr(COALESCE(opened_at, first_seen),1,10) FROM personal_positions WHERE account_id<>? "
+        "UNION SELECT substr(closed_at,1,10) FROM personal_positions WHERE account_id<>? AND closed_at IS NOT NULL",
+        (PRIMARY_ACCOUNT, PRIMARY_ACCOUNT)).fetchall() if r[0]}
+    conn.execute("INSERT INTO personal_day_best_v13 SELECT ?, session, best, best_at, close, close_at, given_back, "
+                 "updated_at FROM personal_day_best", (PRIMARY_ACCOUNT,))
+    conn.executemany("DELETE FROM personal_day_best_v13 WHERE session=?", [(x,) for x in sorted(mixed)])
+    for table in ("personal_day_net", "personal_day_best"):
+        conn.execute(f"DROP TABLE {table}")
+        conn.execute(f"ALTER TABLE {table}_v13 RENAME TO {table}")

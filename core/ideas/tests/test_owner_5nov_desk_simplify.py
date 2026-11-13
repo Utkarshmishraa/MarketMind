@@ -27,11 +27,11 @@ def test_a_verified_card_says_why_with_its_types_paper_record_first(cfg):  # noq
     assert "Risk checks pass" in out["why_take"]
 
 
-def test_an_unverified_card_is_tested_on_paper_with_one_plain_reason(cfg):  # noqa: F811
+def test_an_unverified_card_states_its_one_plain_reason_and_stays_takeable(cfg):  # noqa: F811
     fact, out = _verdict({STAGED: rec(23, 500.0)}, cfg)
     assert "proven" not in fact
-    assert out["desk_action"] == desk_action.WATCH
-    assert out["watch_reason"] == "Type not proven yet: 23 of 30 paper ideas"
+    assert out["desk_action"] == desk_action.TAKE   # D-013 (owner 12 Nov 2026): a line, never a block
+    assert "Type not proven yet: 23 of 30 paper ideas" in out["idea_lines"]
 
 
 def test_the_approve_reject_and_monitored_routes_are_gone(tmp_path):

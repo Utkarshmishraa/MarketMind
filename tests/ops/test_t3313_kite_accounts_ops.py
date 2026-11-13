@@ -26,11 +26,15 @@ gen = _load("kite_accounts_compose_t3313", ROOT / "scripts" / "kite_accounts_com
 rc = _load("rest_cycle_t3313", ROOT / "deploy" / "docker" / "rest_cycle.py")
 
 
-def test_t3313_one_account_adds_no_compose_file(tmp_path):
-    assert gen.other_accounts() == []                     # the registry as shipped
+def test_t3313_one_account_adds_no_compose_file(tmp_path, monkeypatch):
+    one = tmp_path / "one.yaml"
+    one.write_text("accounts:\n  - id: primary\n    label: Account A\n", encoding="utf-8")
+    assert gen.other_accounts(one) == []
+    assert gen.other_accounts() == ["second"]             # T-3391: the registry as shipped (owner 12 Nov 2026)
     assert gen.render([]) == ""
     out = tmp_path / "compose-kite-accounts.yaml"
     out.write_text("stale", encoding="utf-8")
+    monkeypatch.setattr(gen, "other_accounts", lambda path=None: [])   # a one-account machine
     assert gen.main(["--out", str(out)]) == 0 and not out.exists()   # an old override is removed, never left behind
 
 

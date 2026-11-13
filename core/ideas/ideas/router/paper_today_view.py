@@ -16,7 +16,8 @@ from ideas import clock as clk
 from ideas.http_perf import off_loop_json
 from ideas.ideas import liquidity, paper_today
 from ideas.ideas.store import LATEST_SESSION
-from ideas.paper_ledger import cost_base, load_costs_config
+from ideas.ideas.params import QuoteAgeNotConfigured, quote_max_age_seconds
+from ideas.paper_ledger import cost_base, equity_notional, load_costs_config
 
 _log = logging.getLogger(__name__)
 
@@ -90,6 +91,74 @@ def _resolve_fills(store, session: str, ids: frozenset, costs_cfg: dict | None, 
 _FILLS_HELD: dict = {}
 _FILLS_LOCK = threading.Lock()
 
+# T-3390 (live 12 Nov: 56 open stock rows "no price"): the open cash stock rows are valued from the shared NSE quote
+# batch (market-data /api/market/quotes: the engine stream's book, else one background Kite REST refresh), at most 50
+# names a request. Kept per symbol: in session for the option quote TTL; off-market a price cannot change, so a kept
+# price stands for the session and is never asked again. A name with no answer yet says why and is asked on a later read.
+_STOCKS_HELD: dict = {"session": None, "quotes": {}}
+
+
+async def _fetch_stock_quotes(names: list[str]) -> dict:
+    """{SYMBOL: (Kite quote | None, reason | None)} of one market-data quote batch; never raises."""
+    from ideas.loopback_url import caller_headers, market_data_url, service_client
+    out: dict = {}
+    for start in range(0, len(names), 50):     # the route's own limit: at most 50 NSE names a request
+        chunk = names[start:start + 50]
+        try:
+            async with service_client(liquidity.EQUITY_QUOTE_TIMEOUT_S, headers=caller_headers("orchestrator-paper-today")) as client:
+                r = await client.get(f"{market_data_url()}/api/market/quotes",
+                                     params=[("symbols", f"NSE:{s}") for s in chunk])
+            r.raise_for_status()
+            body = r.json()
+        except Exception as exc:  # noqa: BLE001 - the row says the price could not be read, never a made-up one
+            out.update({s: (None, f"the stock price could not be read ({type(exc).__name__})") for s in chunk})
+            continue
+        quotes, pending = body.get("quotes") or {}, set(body.get("pending") or [])
+        for s in chunk:
+            quote = quotes.get(f"NSE:{s}")
+            out[s] = ((quote, None) if isinstance(quote, dict) else
+                      (None, "the stock price is still being fetched" if f"NSE:{s}" in pending
+                       else "no stock price was returned for it"))
+    return out
+
+
+async def _stock_quotes(symbols: list[str], session: str | None, quiet: bool) -> dict:
+    """The kept NSE quotes of the open stock rows, asked again only when missing or (in session) older than the TTL."""
+    if not symbols:
+        return {}
+    held = _STOCKS_HELD
+    if held["session"] != session:
+        held.update(session=session, quotes={})
+    tick = clk.monotonic()
+    due = [s for s in symbols if s not in held["quotes"] or held["quotes"][s][0][0] is None
+           or (not quiet and tick - held["quotes"][s][1] > liquidity._ttl())]
+    if due:
+        for s, answer in (await _fetch_stock_quotes(due)).items():
+            held["quotes"][s] = (answer, tick)
+    return {s: held["quotes"][s][0] for s in symbols if s in held["quotes"]}
+
+
+def _equity_notional() -> float | None:
+    try:
+        return equity_notional()
+    except Exception as exc:  # noqa: BLE001 - the stock rows then say their size is not configured
+        _log.warning("paper_today_equity_size_unavailable error=%s", type(exc).__name__)
+        return None
+
+
+def _max_age() -> float:
+    try:
+        return quote_max_age_seconds()
+    except QuoteAgeNotConfigured:
+        return 0.0   # fails closed: every in-session stock price reads old
+
+
+def _setup_names() -> dict[str, str]:
+    """T-3406: {family: name} of the My strategy setups (config/my_strategies.yaml, the file as written; an unreadable
+    file gives none, so the page falls back to the idea type's plain words)."""
+    from ideas.ideas import my_strategies
+    return {s.family: s.name for s in my_strategies.parse_file().strategies if s.name}
+
 
 def _start_behind(store, session: str, ids: frozenset, costs_cfg: dict | None) -> None:
     threading.Thread(target=_resolve_fills, args=(store, session, ids, costs_cfg, True), daemon=True,
@@ -112,9 +181,12 @@ def register(router: APIRouter, ctx: SimpleNamespace) -> None:
             costs_cfg, base = await asyncio.to_thread(_costs, session)
             quotes = await liquidity.prefetch_contract_quotes(paper_today.open_contracts(items), wait=False)
             fills = await asyncio.to_thread(_closed_fills, ctx.live, items, session, costs_cfg)
+            quiet = liquidity.quiet_since(clk.now()) is not None
+            stocks = await _stock_quotes(paper_today.open_stocks(items), session, quiet)
+            notional, max_age, names = await asyncio.to_thread(lambda: (_equity_notional(), _max_age(), _setup_names()))
         except Exception as exc:  # noqa: BLE001 - the card says the read failed; nothing else depends on it
             _log.warning("paper_today_failed error=%s", type(exc).__name__)
             raise HTTPException(503, "Paper trades unavailable; check Operations.") from exc
         now = clk.now()
         return paper_today.build_body(items, quotes, session, costs_cfg, base, now, liquidity.quiet_since(now) is not None,
-                                      clk.today().isoformat(), fills)
+                                      clk.today().isoformat(), fills, stocks, notional, max_age, names)

@@ -469,3 +469,91 @@ def fisher(highs: Sequence[float], lows: Sequence[float], period: int = 10) -> l
         fish = 0.5 * math.log((1 + value) / (1 - value)) + 0.5 * fish
         out[i] = fish
     return out
+
+
+# --------------------------------------------------------------------------- channels and trend overlays (T-3231 published rules, 13 Nov 2026)
+
+
+def donchian(highs: Sequence[float], lows: Sequence[float], period: int = 20) -> tuple[list[Optional[float]], list[Optional[float]]]:
+    """(upper, lower) Donchian channel: highest high and lowest low of the last ``period`` bars INCLUDING the bar (Richard Donchian;
+    the Turtle rules read the channel of the bars BEFORE the breakout bar: the caller shifts by one); first value at index period-1."""
+    return _range(highs, lows, period)
+
+
+def keltner(highs: Sequence[float], lows: Sequence[float], closes: Sequence[float], ema_period: int = 20, atr_period: int = 10,
+            multiplier: float = 2.0) -> tuple[list[Optional[float]], list[Optional[float]], list[Optional[float]]]:
+    """(middle, upper, lower) Keltner channel (StockCharts ChartSchool "Keltner Channels", Chester Keltner / Linda Raschke's ATR form):
+    middle = EMA(ema_period) of the close, bands = middle +/- multiplier x ATR(atr_period); None until both are defined."""
+    mid = ema(closes, ema_period)
+    a = atr(highs, lows, closes, atr_period)
+    up: list[Optional[float]] = [None] * len(closes)
+    lo: list[Optional[float]] = [None] * len(closes)
+    for i, (m, r) in enumerate(zip(mid, a)):
+        if m is not None and r is not None:
+            up[i], lo[i] = m + multiplier * r, m - multiplier * r
+    return mid, up, lo
+
+
+def heikin_ashi(opens: Sequence[float], highs: Sequence[float], lows: Sequence[float], closes: Sequence[float]):
+    """(open, high, low, close) Heikin-Ashi candles (Dan Valcu, TASC Feb 2004): close = (O+H+L+C)/4, open = (previous HA open +
+    previous HA close)/2 seeded with (O+C)/2 of the first bar, high = max(H, HA open, HA close), low = min(L, HA open, HA close).
+    Defined from the first bar (its open is the seed)."""
+    n = len(closes)
+    ho: list[float] = [0.0] * n
+    hh: list[float] = [0.0] * n
+    hl: list[float] = [0.0] * n
+    hc: list[float] = [0.0] * n
+    for i in range(n):
+        hc[i] = (opens[i] + highs[i] + lows[i] + closes[i]) / 4.0
+        ho[i] = (opens[0] + closes[0]) / 2.0 if i == 0 else (ho[i - 1] + hc[i - 1]) / 2.0
+        hh[i] = max(highs[i], ho[i], hc[i])
+        hl[i] = min(lows[i], ho[i], hc[i])
+    return ho, hh, hl, hc
+
+
+def parabolic_sar(highs: Sequence[float], lows: Sequence[float], step: float = 0.02,
+                  max_step: float = 0.2) -> tuple[list[Optional[float]], list[Optional[int]]]:
+    """(SAR, direction) of Wilder's Parabolic SAR (1978; StockCharts ChartSchool "Parabolic SAR", 0.02 / 0.20). ``sar[i]`` is the stop
+    in force DURING bar i (computed from bars before it, so known before bar i trades); ``direction[i]`` the trend AFTER bar i (1 = long,
+    -1 = short): a bar whose low (high) reaches its long (short) SAR reverses it. Start: bar 1 is long when its high is at or above bar
+    0's high (else short), its SAR bar 0's low (high), the extreme point (EP) bar 0's high (low). After a bar that does not reverse: the
+    EP and the acceleration factor (AF, +``step`` per new extreme, at most ``max_step``) take the bar's extreme, and the next SAR =
+    SAR + AF x (EP - SAR), held no higher (lower) than the lows (highs) of this bar and the one before. After a reversal: the next SAR is
+    the old trend's EP, the EP the bar's extreme, AF back to ``step``. Bar 0 has none."""
+    n = len(highs)
+    sar: list[Optional[float]] = [None] * n
+    direction: list[Optional[int]] = [None] * n
+    if n < 2:
+        return sar, direction
+    d = 1 if highs[1] >= highs[0] else -1
+    s = lows[0] if d == 1 else highs[0]
+    ep = highs[0] if d == 1 else lows[0]
+    af = step
+    for i in range(1, n):
+        sar[i] = s
+        if d == 1 and lows[i] <= s:
+            d, s, ep, af = -1, ep, lows[i], step
+        elif d == -1 and highs[i] >= s:
+            d, s, ep, af = 1, ep, highs[i], step
+        else:
+            if d == 1 and highs[i] > ep:
+                ep, af = highs[i], min(af + step, max_step)
+            elif d == -1 and lows[i] < ep:
+                ep, af = lows[i], min(af + step, max_step)
+            s = s + af * (ep - s)
+            s = min(s, lows[i], lows[i - 1]) if d == 1 else max(s, highs[i], highs[i - 1])
+        direction[i] = d
+    return sar, direction
+
+
+def ichimoku(highs: Sequence[float], lows: Sequence[float], tenkan: int = 9, kijun: int = 26, senkou_b: int = 52):
+    """(tenkan, kijun, span_a, span_b) of Ichimoku Kinko Hyo (Goichi Hosoda; StockCharts ChartSchool "Ichimoku Cloud", 9 / 26 / 52):
+    tenkan / kijun = the midpoint of the highest high and lowest low of the last 9 / 26 bars, span A = (tenkan + kijun) / 2, span B =
+    the 52-bar midpoint. Spans are returned UNSHIFTED (as computed at bar i); the chart plots them ``kijun`` bars ahead, so the cloud
+    under bar i is span[i - kijun] (the caller shifts)."""
+    def mid(period: int) -> list[Optional[float]]:
+        hh, ll = _range(highs, lows, period)
+        return [None if h is None else (h + low) / 2.0 for h, low in zip(hh, ll)]
+    t, k, b = mid(tenkan), mid(kijun), mid(senkou_b)
+    a = [None if x is None or y is None else (x + y) / 2.0 for x, y in zip(t, k)]
+    return t, k, a, b

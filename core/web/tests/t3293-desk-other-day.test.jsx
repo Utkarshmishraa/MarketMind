@@ -12,7 +12,7 @@ import {dayBanner, deskMode, deskRead, deskSections, myStrategyCount, needsYouCo
 
 const NOW = Date.parse('2026-11-11T10:40:00+05:30');
 const row = (key, band, label, status, extra = {}) => ({key, band, group: 'stock_option', label, status, numbers: [], why: null, at: null, kind: 'idea', ...extra});
-const LIVE = {view: 'desk', version: 'v1', day: {text: null, alert_text: 'Alert load: 12 alerts in the last 15 min (amber)'},
+const LIVE = {view: 'desk', version: 'v1',
   parts: {ideas: {state: 'ok'}}, kpis: [{key: 'ready', label: 'Ready', value: '1'}],
   rows: [
     row('idea:O9', 'act', 'Buy TATAMOTORS NOV 700 CE (SIMULATED)', 'Ready', {at: '2026-11-11T10:30:00+05:30', my_strategy: true,
@@ -59,7 +59,7 @@ describe('the Desk of another day (T-3293)', () => {
     expect(t).toContain('Lane alerts 1');
     expect(t).toContain('Delay p95 7.9 s');
     expect(t).toContain('NIFTY CE level break');
-    expect(html).not.toContain('data-testid="desk-links"');   // the live Desk's links are not a replay's
+    expect(t).toContain('Lane check PASS');   // another day's one line stays; the live Desk has none (owner 12 Nov 2026)
     expect(html).not.toContain('data-testid="idea-case"');
   });
 });
@@ -75,12 +75,12 @@ describe('the old Desk card facts and lines, restored (owner 11 Nov 2026)', () =
     expect(t).toContain('Risk 1 lot: Rs 1,200 (costs and slippage in) · Ready since 10:16');
     expect(t).toContain('Paper: +0.4 R so far');
   });
-  it('shows the alert load, the paper trades and alert history links, and the My strategy filter', () => {
-    const html = page({body: LIVE, mode: {kind: 'live'}});
+  it('keeps the My strategy filter; owner 12 Nov 2026: no alert load, paper or alert history links above the list', () => {
+    const html = page({body: {...LIVE, day: {text: 'No setups today yet.'}}, mode: {kind: 'live'}});
     const t = text(html);
-    expect(t).toContain('Alert load: 12 alerts in the last 15 min (amber)');
-    expect(html).toContain('href="/paper-ledger"');
-    expect(html).toContain('href="/orchestrator?review=alerts"');
+    expect(t).not.toMatch(/Alert load|No setups today yet/);
+    expect(html).not.toContain('href="/paper-ledger"');
+    expect(html).not.toContain('href="/orchestrator?review=alerts"');
     expect(t).toContain('My strategy only (1)');
     const all = deskSections(LIVE);
     expect(myStrategyCount(all)).toBe(1);

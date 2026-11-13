@@ -16,6 +16,9 @@ The rule (one place, read by core/web/lib/desk-logic/desk-rows.js joinSharedFact
 - T-3115 ``body.shared.checks[name] = {"label": .., "unit": ..}``: the words of one gate check (one rule, ~470 B a card over
   its 11 checks), left out of each check in ``risk_gate.checks`` that had exactly them; a check with another value keeps
   its own, a check with no such key carries it as null.
+- ``body.shared.advisories[id]`` = one backtest verdict {text, tone, grade, n} (D-013 put the chip on every card; cards
+  of one family and build carry the same verdict, ~240 B a card): a card whose ``backtest_advisory`` two or more cards
+  carry sends its id (a string) instead; a verdict only one card carries stays on the card as its dict.
 Nothing is dropped: GET /api/ideas/inbox/{event_id} still carries every block whole. Pure on its input apart
 from the in-place edit of the freshly encoded body it is given (router.shape_monitor encodes a copy first)."""
 from __future__ import annotations
@@ -41,7 +44,7 @@ SHARED_FACTS = (("vix", (), "vix"),
 CHECK_WORDS = ("label", "unit")   # T-3115
 RULE = ("market-wide facts sent once: a card block without the key reads facts[name].value at path/key (null = the "
         "card has none); event_check.events lists ids of events; a risk_gate check without label / unit reads "
-        "checks[its name]")
+        "checks[its name]; a backtest_advisory that is a string reads advisories[that id]")
 
 
 def _canon(value) -> str:
@@ -127,6 +130,22 @@ def _share_checks(rows: list[dict]) -> dict:
     return table
 
 
+def _share_advisories(rows: list[dict]) -> dict:
+    """D-013: each backtest verdict carried by two or more cards sent once (body.shared.advisories, the module rule)."""
+    counts = Counter(_canon(r["backtest_advisory"]) for r in rows if isinstance(r.get("backtest_advisory"), dict))
+    table: dict[str, dict] = {}
+    ids: dict[str, str] = {}
+    for row in rows:
+        advice = row.get("backtest_advisory")
+        if not isinstance(advice, dict) or counts[canon := _canon(advice)] < 2:
+            continue
+        if canon not in ids:
+            ids[canon] = f"a{len(ids)}"
+            table[ids[canon]] = advice
+        row["backtest_advisory"] = ids[canon]
+    return table
+
+
 def share(body: dict) -> dict:
     """The encoded /monitor body with its market-wide facts in ``body.shared`` (see the module rule)."""
     rows = _rows(body)
@@ -139,6 +158,7 @@ def share(body: dict) -> dict:
             facts[name] = {"path": list(path), "key": key, "value": value}
     events = _share_events(rows)
     checks = _share_checks(rows)
-    if facts or events or checks:   # a body with nothing market-wide to share keeps its shape
-        body["shared"] = {"rule": RULE, "facts": facts, "events": events, "checks": checks}
+    advisories = _share_advisories(rows)
+    if facts or events or checks or advisories:   # a body with nothing market-wide to share keeps its shape
+        body["shared"] = {"rule": RULE, "facts": facts, "events": events, "checks": checks, "advisories": advisories}
     return body

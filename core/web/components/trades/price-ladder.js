@@ -54,7 +54,11 @@ export function priceLadder(row = {}) {
   else missing.stopEnd.push({key: 'now', kind: 'now', label: 'Now', note: 'No price read yet'});
   if (entry != null) priced.push({key: 'entry', kind: 'entry', label: 'Entry', price: entry});
   else missing.stopEnd.push({key: 'entry', kind: 'entry', label: 'Entry', note: 'Your average price is not known'});
-  if (isNum(row.stop)) priced.push({key: 'stop', kind: 'stop', label: 'Stop', price: row.stop, moved: lastMove});
+  // owner 12 Nov 2026: a hedge's protection leg carries the pair's stop, a price of the protected future, never of this
+  // option: it gets no rung (it read +15.8 lakh at 24,810 on a 372 put), only a line saying where the stop is
+  if (row.stop_of === 'pair') missing.stopEnd.push({key: 'stop', kind: 'stop', label: 'Pair stop',
+    note: `${isNum(row.stop) ? row.stop.toFixed(2) : 'Not known'} on the protected future, not on this option`});
+  else if (isNum(row.stop)) priced.push({key: 'stop', kind: 'stop', label: 'Stop', price: row.stop, moved: lastMove});
   else missing.stopEnd.push({key: 'stop', kind: 'stop', label: 'Stop', note: 'No stop is set'});
 
   priced.sort((a, b) => b.price - a.price);

@@ -21,7 +21,7 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from ideas import paper_scores
+from ideas import clock as clk, paper_scores
 from ideas.ideas import my_strategies as my
 from ideas.paper_ledger import PaperLedger, ledger_path, report_job
 from shared.contracts.provenance import counts_as_paper_proof
@@ -169,7 +169,7 @@ def main(argv=None) -> int:
     names = {s.family: s.name for s in settings.strategies}
     report = compare(session, _session_rows(ledger, session), owner, names, reason)
     report["grades"] = grades(settings, ledger_rows(ledger))   # T-3233: the night's grade per setup, the dated record of it
-    write_day(ledger, session, report, datetime.now(timezone.utc))
+    write_day(ledger, session, report, clk.now())   # T-3426: on the engine path now (priority_list reads grades): the one clock
     n = sum(len(s["signals"]) for s in report["strategies"])
     detail = f"my strategies day {session}: {n} signals, {report['sides']['system']['trades']} system paper trades, " + (
         f"{len(owner)} of your trades" if owner is not None else f"your trades unknown ({reason})") + (

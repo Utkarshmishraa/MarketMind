@@ -49,7 +49,7 @@ export default function FamilyDetail({row, view}) {
   return <div data-testid="backtest-family-detail" data-family={row.key}>
     <Facts label={`${row.name}: key numbers`} rows={[
       {key: 'grade', label: 'Grade', value: row.badge.word}, {key: 'trades', label: 'Trades', value: row.trades},
-      {key: 'win', label: 'Win %', value: row.win}, {key: 'result', label: 'A trade after costs', value: row.result},
+      {key: 'win', label: 'Hit target 1', value: row.win}, {key: 'result', label: 'A trade after costs', value: row.result},
       ...(hold ? [{key: 'hold', label: 'Held', value: hold.short}] : []), {key: 'run', label: 'Last run', value: row.lastRun}]} />
     <p className={own.line} data-testid="family-grade-why">{[row.why, row.missing.length ? `Missing: ${row.missing.join(', ')}` : ''].filter(Boolean).join('. ')}</p>
     {bound ? <p className={own.line} data-testid="family-upper-bound">{bound}</p> : null}

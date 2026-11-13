@@ -2,7 +2,8 @@
 // System › Kite and accounts, everything that connects MarketMind to the broker:
 //   KPI strip   Kite login (state, good until) · Kite API use (the family nearest its limit) · Broker accounts
 //   cards       Kite connection (key and secret, log in, permission checks; Disconnect) · Kite API use (each family
-//               against its documented limit) · Broker accounts (accounts/AccountsCard.jsx)
+//               against its documented limit) · Broker accounts (accounts/AccountsCard.jsx) · Kite API list (T-3418,
+//               owner only: KiteApiCard.jsx)
 // The Kite reading and the API use are the prepared view (GET /api/ideas/view/system/kite: the operations board's
 // readiness Kite item and its limiter counts); the login card's key status is the shell's Kite status read (never read
 // on a development PC) and the accounts are their own read (the account forms write to it).
@@ -20,6 +21,9 @@ import {FurtherKiteAccount, KiteConnection, KiteHelp} from '@/components/setting
 import GlanceRows from '@/components/ui/GlanceRows';
 import {kiteTabView} from '@/components/settings/model';
 import AccountsCard from './accounts/AccountsCard';
+import KiteApiCard from './KiteApiCard';
+import {useKiteApi} from '@/hooks/useKiteApi';
+import {ownerOnlyRefusal} from './kite-api-model';
 import {kiteAccountsKpis} from './kite-accounts-model';
 import {kiteUsageRows, kiteUsageSummary} from './kite-usage';
 import styles from './SystemScreens.module.css';
@@ -60,6 +64,7 @@ export default function KiteView({config}) {
   const view = useSystemView('kite');
   const board = view.part('board');
   const accounts = useBrokerAccounts();
+  const kiteApi = useKiteApi();   // T-3418: owner only (403 for anyone else: no card)
   const [kiteAccounts, readKiteAccounts] = useKiteAccounts(!dev);
   const refetch = () => { kite.refetch(); readKiteAccounts(); view.rebuild(['board']).catch(() => view.refetch()); };
   const notice = useTokenNotice(refetch);
@@ -88,6 +93,10 @@ export default function KiteView({config}) {
       body: <div data-testid="kite-usage" data-status={usage?.status || (boardFailed ? 'UNAVAILABLE' : 'LOADING')}>
         <GlanceRows scope="kite-use" label="Kite API use" rows={usageRows(summary, kiteUsageRows(usage || null))} /></div>},
     {id: 'accounts', title: 'Broker accounts', urgency: 'info', body: <AccountsCard query={accounts} />},
+    // T-3418: every Kite API as used / helpful / future / never, the readers' switches and a one-call test (owner only)
+    ...(kiteApi.data ? [{id: 'kite-api', title: 'Kite API list', urgency: 'info', body: <KiteApiCard body={kiteApi.data} />}]
+      : kiteApi.isError && !ownerOnlyRefusal(kiteApi.error) ? [{id: 'kite-api', title: 'Kite API list', urgency: 'info',
+        body: <p className="ui-state" role="status">The Kite API list could not be read: {kiteApi.error?.message}</p>}] : []),
   ];
   return <main className={styles.screen} data-page="system-kite" data-system-view="kite">
     <h1 className="ui-sr">System · Kite and accounts</h1>

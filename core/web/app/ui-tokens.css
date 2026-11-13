@@ -46,15 +46,10 @@
   --ticker-changeBare-w: 6ch;
   --ticker-age-w: 5ch;
   --chip-phase-w: 28ch;
-  --chip-kite-w: 17ch;
-  --chip-data-w: 22ch;
-  --chip-ready-w: 7ch;
-  --chip-risk-w: 22ch;
+  --chip-kite-w: 22ch;
+  --chip-status-w: 9ch;
   --chip-phaseShort-w: 13ch;
-  --chip-kiteShort-w: 9ch;
-  --chip-dataShort-w: 12ch;
-  --chip-readyShort-w: 8ch;
-  --chip-riskShort-w: 15ch;
+  --chip-kiteShort-w: 10ch;
   --kpi-h: 60px;
   --kpi-age-w: min(14ch, 45%);
   --gap: clamp(6px, calc(6px + 2 * (100vw - 384px) / 982), 8px);

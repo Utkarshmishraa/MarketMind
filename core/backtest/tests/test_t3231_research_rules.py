@@ -217,25 +217,28 @@ def _block(n, mean, t, h1=0.1, h2=0.1):
 
 def test_the_tier_has_three_levels_and_walk_forward_lowers_it():
     good = [{"n": 50, "mean": 0.1}] * 3
-    assert rr.tier_of(_block(200, 0.2, 3.4), good, 0.01, 0.01, None)["tier"] == rr.PROVEN
+    proof = {"deflated Sharpe>=0.95": True, "out-of-sample": True, "net>=1.5x traded cost": True}
+    assert rr.tier_of(_block(200, 0.2, 3.4), good, None, 0.01, None, proof)["tier"] == rr.PROVEN
     small = rr.tier_of(_block(200, 0.2, 2.3), good[:2] + [{"n": 50, "mean": -0.1}], 0.4, 0.05, None)
     assert small["tier"] == rr.SMALL_EDGE and small["reasons"]
-    assert rr.tier_of(_block(200, 0.2, 3.4), good, 0.2, 0.05, None)["tier"] == rr.SMALL_EDGE        # t >= 3 but too many tries for PROVEN
+    assert rr.tier_of(_block(200, 0.2, 3.4), good, 0.01, 0.05, None)["tier"] == rr.SMALL_EDGE        # T-3433: no proof checks, no PROVEN
+    assert rr.tier_of(_block(200, 0.2, 3.4), good, 0.01, 0.05, None, {**proof, "out-of-sample": False})["tier"] == rr.SMALL_EDGE
     assert rr.tier_of(_block(200, 0.2, 2.3, h2=-0.1), good, 0.4, 0.05, None)["tier"] == rr.NO_EDGE   # one half negative
     assert rr.tier_of(_block(20, 0.2, 2.3), good, 0.4, 0.05, None)["tier"] == rr.NO_EDGE             # too few trades
     assert rr.tier_of(_block(200, 0.2, 2.3), [], 0.4, 0.05, None)["tier"] == rr.NO_EDGE              # no neighbour to agree
-    lowered = rr.tier_of(_block(200, 0.2, 3.4), good, 0.01, 0.01, {"all": {"n": 40, "mean": -0.05}})
+    lowered = rr.tier_of(_block(200, 0.2, 3.4), good, None, 0.01, {"all": {"n": 40, "mean": -0.05}}, proof)
     assert lowered["tier"] == rr.SMALL_EDGE and any("forward" in r for r in lowered["reasons"])
 
 
-def test_holm_counts_every_try_of_the_library():
+def test_holm_over_every_try_is_a_label_and_proven_needs_out_of_sample():
+    """T-3433 C1: Holm over every counted try is shown, never a check; PROVEN needs the forward confirmation the development alone lacks."""
     result = {"name": "R", "development": {"lines": {"up": {"primary": _block(400, 0.2, 3.2), "wider": _block(400, 0.2, 3.0)}}}, "forward": {}}
     few, many = json.loads(json.dumps(result)), json.loads(json.dumps(result))
     rr.tiers([few], 1)
     rr.tiers([many], 5000)
-    assert few["tiers"]["up"]["tier"] == rr.PROVEN                        # p 0.0007 survives one try
-    assert many["tiers"]["up"]["tier"] == rr.SMALL_EDGE                   # not 5000 of them (Holm p 1.0)
+    assert few["tiers"]["up"]["tier"] == many["tiers"]["up"]["tier"] == rr.SMALL_EDGE
     assert many["tiers"]["up"]["holm_p"] > few["tiers"]["up"]["holm_p"]
+    assert "not out-of-sample t>=2 over 365+ days" in few["tiers"]["up"]["reasons"]
 
 
 def test_backtest_tuning_read_carries_the_library(tmp_path, data, monkeypatch):

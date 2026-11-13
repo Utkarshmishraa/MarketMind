@@ -123,6 +123,29 @@ def my_view(ledger, today_counts: dict[str, int] | None = None) -> dict:
                      "Against the backtest figure: that figure is research; each setup's grade says what it found, joined to its forward record."}
 
 
+def switched(rows: list[dict], file_on: bool) -> list[dict]:
+    """T-3426: each setup row with its owner switch as it stands now (ideas.runtime_switches strategy.<FAMILY>: value, who,
+    when, the value it replaced) laid over ``enabled``, and ``priority``: the one priority rule's backtest-edge entry
+    (ideas.ideas.priority_list.backtest_listed: the research library's grade of the row, ``nightly``, joined to its ``forward``
+    record; one per bet), or None."""
+    from ideas import runtime_switches
+    from ideas.ideas import my_strategies as my, priority_list
+    switches = runtime_switches.view()
+    on = {}
+    for s in rows:
+        sw = switches.get(runtime_switches.STRATEGY_PREFIX + s["family"])
+        on[s["family"]] = bool((sw["value"] if sw else s.get("enabled")) and file_on)
+    grades = {s["family"]: my.library_grade(s.get("nightly"), s.get("forward")) for s in rows}
+    listed = priority_list.backtest_listed(my.parse_file(), grades, on)
+    out = []
+    for s in rows:
+        sw = switches.get(runtime_switches.STRATEGY_PREFIX + s["family"])
+        out.append({**s, "enabled": on[s["family"]], "priority": listed.get(s["family"]),
+                    "switch": {"name": runtime_switches.STRATEGY_PREFIX + s["family"], **{k: (sw or {}).get(k) for k in (
+                        "value", "default", "source", "set_at", "set_by", "previous")}}})
+    return out
+
+
 class BacktestView:
     """The tabs' parts over one ideas process (``trading_db``: the paper ledger beside it; ``live``: the live idea
     store, for My strategies' ideas today and the register's watched signals)."""
@@ -237,8 +260,11 @@ class BacktestView:
             said["my_strategies"] = _said(mine)
             kept = _value(mine) or {}
             counts = self.today_counts()
-            body["my_strategies"] = {**kept["mine"], "strategies": [{**s, "today": counts.get(s["family"], 0)} for s in kept["mine"]["strategies"]]} if kept else None
+            rows = [{**s, "today": counts.get(s["family"], 0)} for s in kept["mine"]["strategies"]] if kept else []
+            rows = switched(rows, bool(kept and kept["mine"].get("enabled")))   # T-3426: read now, never from the kept build
+            body["my_strategies"] = {**kept["mine"], "strategies": rows} if kept else None
             body["my_day"] = kept.get("day")
+            body["switch_list"] = parts.switch_list(rows, research) if kept else None
         elif name == "research-rules":
             body["research_rules"] = parts.research_tab(research)
         body["parts"] = said

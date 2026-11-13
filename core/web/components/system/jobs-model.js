@@ -1,9 +1,9 @@
-// follow-up (live check 30 Oct night: System › Jobs kept the old table): System › Jobs on the one-layout
-// template. Pure (unit-tested in tests/t2492-jobs-view.test.js): the reads the old page made (Orchestrator batch-health,
-// AIAD /operations/batches) -> one row per job in plain words, the KPI strip and the card plan. Every word and level is
-// decided here; JobsView.jsx only lays it out.
-//   KPI strip   Tonight's jobs (done of all, the session) · Failed (and the first one) · Warnings · Next run (from the
-//               served session calendar: today after the close, or the next session) · Chain ended (time)
+// follow-up (live check 30 Oct night: System › Jobs kept the old table): the jobs' cards (System › Health since T-3409)
+// on the one-layout template. Pure (unit-tested in tests/t2492-jobs-view.test.js): the reads the old page made
+// (Orchestrator batch-health, AIAD /operations/batches) -> one row per job in plain words, the next run and the card
+// plan. Every word and level is decided here; JobsCards.jsx only lays it out. (Tonight's jobs is Health's KPI; failed
+// and warning jobs are the Needs a look rows; the chain's end and the next run are After-close rows.)
+//   next run    from the served session calendar: today after the close, or the next session
 //   rows        state dot (level), name in plain words, state word, last run, duration, next run; a failed job carries
 //               ONE "what to do" line; failures first, then warnings, then the rest in the services' own order
 // The next after-close run is the next session's close from the server's schedule (lib/market-calendar.js
@@ -118,36 +118,12 @@ export function jobRows({health, overview, next}) {
   return [...banRow, ...rows, ...notices].sort((a, b) => LEVEL_RANK[a.level] - LEVEL_RANK[b.level] || a.order - b.order);
 }
 
-const STATE = {act: 'crit', watch: 'act', info: 'ok'};
-
-/** The KPI strip: did tonight's jobs run, what failed, warnings, when is the next run, when the chain ended. */
-export function jobsKpis({health, rows, next, ready = true, failed = {}}) {
-  const source = 'System › Jobs (batch-health, AI batches)';
-  const ids = [['ran', 'Tonight’s jobs'], ['failed', 'Failed'], ['warn', 'Warnings'], ['next', 'Next run'], ['ended', 'Chain ended']];
-  if (!ready) return ids.map(([id, label]) => ({id, label, value: null, loading: true, source}));
-  const chain = health?.chain && typeof health.chain === 'object' ? health.chain : {};
-  const jobs = Array.isArray(chain.jobs) ? chain.jobs : [];
-  const ok = Number.isFinite(chain.counts?.ok) ? chain.counts.ok : jobs.filter(j => /^(SUCCESS|OK)/i.test(String(j.status || ''))).length;
-  const chainBad = (chain.failed || []).length + (chain.critical_not_ok || []).length > 0;
-  const day = chain.session ? dayLabel(chain.session) : '';
-  const ran = failed.health ? {id: 'ran', label: 'Tonight’s jobs', value: null, reason: 'the nightly job status did not answer', source}
-    : !jobs.length ? {id: 'ran', label: 'Tonight’s jobs', value: 'Not run', change: 'after close', state: 'info', help: 'The after-close chain has not run yet; it starts after the market closes.', source}
-      : {id: 'ran', label: 'Tonight’s jobs', value: `${ok} of ${jobs.length}`, change: day, state: chainBad ? 'crit' : chain.done ? 'ok' : 'act',
-        help: `After-close jobs for ${day || 'the last session'}: ${ok} of ${jobs.length} succeeded${chain.done ? '' : ', still running'}.`, source};
-  const act = rows.filter(r => r.level === 'act'), watch = rows.filter(r => r.level === 'watch');
-  const first = act[0]?.name || '';
-  const bad = {id: 'failed', label: 'Failed', value: String(act.length), change: act.length ? (first.length <= 12 ? first : `${act.length > 1 ? 'see list' : 'see card'}`) : 'none',
-    state: act.length ? 'crit' : 'ok', help: act.length ? `Failed or needs you: ${act.map(r => r.name).join(', ')}.` : 'No job failed.', source};
-  const warn = {id: 'warn', label: 'Warnings', value: String(watch.length), change: watch.length ? '' : 'none', state: watch.length ? 'act' : 'ok',
-    help: watch.length ? `To watch: ${watch.map(r => r.name).join(', ')}.` : 'No warning.', source};
-  const nextKpi = next?.short ? {id: 'next', label: 'Next run', value: next.short, change: next.today && /^Running/.test(next.word) ? 'running' : 'after close', state: 'info',
-    help: `The after-close chain runs next: ${next.word}.`, source: 'served session calendar (market_schedule)'}
-    : {id: 'next', label: 'Next run', value: null, reason: next?.word || 'the session calendar cannot say', source: 'served session calendar (market_schedule)'};
-  const ended = chain.finished_at && chain.done ? {id: 'ended', label: 'Chain ended', value: istClock(chain.finished_at) || '—', change: day, state: chainBad ? 'crit' : 'ok',
-    help: `${chain.close_line ? `${plainText(String(chain.close_line))} ` : ''}Ended ${when(chain.finished_at)}.`, source}
-    : jobs.length ? {id: 'ended', label: 'Chain ended', value: 'Running', change: day, state: 'act', help: 'The after-close chain has not ended yet.', source}
-      : {id: 'ended', label: 'Chain ended', value: null, reason: failed.health ? 'the nightly job status did not answer' : 'not run yet', source};
-  return [ran, bad, warn, nextKpi, ended];
+/** The after-close card's "Next run" glance row (from the served session calendar; T-3409: it was a KPI tile of the
+ *  Jobs tab), or null when the calendar cannot say. */
+export function nextRunRow(next) {
+  if (!next?.short) return next?.word ? {key: 'next-run', label: 'Next run', value: 'Not known', level: 'watch', sentence: next.word} : null;
+  return {key: 'next-run', label: 'Next run', value: `${next.short}${next.today && /^Running/.test(next.word) ? ' · running' : ''}`,
+    sentence: `The after-close chain runs next: ${next.word}.`};
 }
 
 /** The cards in reading order: what needs a look (only when something does), the after-close chain, the jobs that run

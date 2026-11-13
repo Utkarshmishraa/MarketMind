@@ -143,7 +143,9 @@ loop:
 #   timeout_seconds    hard kill after this long
 #   max_retries        extra attempts in the same run after a failure
 #   kite_heavy         true => DEFERRED inside the live-session window (settings.live_window_*_ist); retried after the close
-#   require_output     true => the job must report what it produced (jobs.result); exit 0 with
+#   memory_heavy       T-3407: true => loads a whole day into memory: never starts while a backtest run computes in the jobs
+#                      container (a deploy's stale-cache rebuild); DEFERRED (HEAVY_BUSY) and run once it ends, the same night
+#   require_output     true => the job must report what it produced (shared.contracts.batch_result); exit 0 with
 #                      nothing present is FAILED. A job that reports `deferred` (Kite blackout) is DEFERRED.
 #   config_error_exit_codes  exit codes that mean "configuration / missing input": not retried (T-930)
 #   depends_on         internal services (Docker service names) the job calls; a connection failure to one is
@@ -522,6 +524,26 @@ jobs:
     config_error_exit_codes: [2]              # idea database not found / config/tomorrow_watchlist.yaml unreadable
     require_output: false                     # a session with nothing to rank is a normal result
 
+  - name: holding_review
+    # T-3427 (owner 13 Nov 2026): the holding review (ideas/holding_review.py, RESEARCH, not advice). Reads every Kite
+    # account's holdings from the broker (GET /zerodha/holdings, read-only: one Kite holdings call per account), and
+    # per holding its trend, support / resistance zones, stop, targets (break-even first), the horizon and odds from the
+    # stock's own 10 years of day bars (the backtest day store + the ideas day store), the action word with its facts,
+    # and up to 3 "After you exit" ideas from tonight's watchlist with a measured edge; kept in the paper-ledger file
+    # (table holding_review). Read by GET /api/ideas/personal/holdings-review (Holdings page). Exit 1 = no account's
+    # holdings could be read (Kite not logged in): retried by the back-off. Never an order.
+    module: ideas.holding_review
+    args: ["night", "--session", "{session}"]
+    schedule: {after_close_minutes: 30}      # the chain start (16:00 IST); runs in chain order, after tomorrow_watchlist
+    not_before: day_bars_final
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 600                      # local reads + one holdings read per account; seconds in practice
+    max_retries: 0                            # a transient failure is retried by later passes (T-930 back-off)
+    kite_heavy: false
+    config_error_exit_codes: [2]              # idea database not found / kite_limits.yaml or ideas.yaml unreadable
+    require_output: false                     # the stored review is the output
+
   - name: evening_stream_list
     # Owner, 7 Nov 2026: tonight's list of the stocks without options that tomorrow's stream should carry
     # (ideas/evening_stream_list.py: the after-close scan's watchlist and open stock ideas, with why each is on it), one
@@ -602,6 +624,7 @@ jobs:
     timeout_seconds: 3600                     # one reduced day: about 12 M rows staged (estimate, not measured)
     max_retries: 1
     kite_heavy: false
+    memory_heavy: true                        # T-3407: one heavy job at a time (never beside a backtest rebuild)
     require_output: true
 
   - name: kite_archive
@@ -618,6 +641,8 @@ jobs:
     config_error_exit_codes: [3]             # exit 3: an expiring contract of an open idea is in no archive - lost for good, no retry (still an incident)
     require_output: true
     critical: true                           # T-2098: the night rest waits for its SUCCESS
+    # T-3407 (12 Nov: exit -9 x4, a deploy's stale-cache rebuild at 2.6 GB beside the day's tick tape in pandas, 4.5 GB cap)
+    memory_heavy: true
     collector: true                          # T-2344: archives the collector's tick tape and live 1-minute bars
 
   - name: backtest_fetch
@@ -735,6 +760,22 @@ jobs:
     kite_heavy: true        # CPU beside the live stack: under the live-window guard
     config_error_exit_codes: [2]   # data root or scorecard folder not configured
     require_output: false          # no matrix table, or a yield, is a recorded normal night
+
+  - name: scenario_records
+    # MM-MVP-026 (T-3299, owner MVP 11 Nov 2026): every option-lane scenario (option_lane.scenarios: B1, R, B2 ... T1)
+    # gets one write-once strategy record per content config hash in the research registry (backtest.research.registry
+    # sync_scenarios; a changed hash is a new version that supersedes the old), so an alert's scenario hash resolves to
+    # a record; System > Strategies flags one that does not. The facts come from the ideas lane's own CLI
+    # (ideas.ideas.option_lane.config_hash --scenarios) in a child process. Written only where MM_RESEARCH_REGISTRY is
+    # set, as lane_scorecard. Reads one config file; seconds; no Kite, never an order.
+    module: backtest.research.registry
+    args: ["--sync-scenarios"]
+    schedule: {after_close_minutes: 30}      # the chain start (16:00 IST); runs in chain order, after lane_challenger
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 300
+    max_retries: 0
+    config_error_exit_codes: [2]   # the scenario facts could not be read (invalid scenarios block): not retried
 
   - name: backtest_run
     # T-190: replay the idea families on the cached history and write the statistics the approval card shows

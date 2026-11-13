@@ -74,7 +74,7 @@ for (const w of [851, 1366]) {
     await mockShell(page);
     await page.route('**/api/ideas/operations/board', r => r.fulfill(json({...BOARD_AI_ON, computed_at: SHELL_NOW.toISOString()})));
     await page.route('**/ai/model', r => r.fulfill(json({state: 'loaded', models: [{name: 'qwen2.5:7b-instruct'}]})));
-    await page.goto('/system?tab=ai');
+    await page.goto('/ai');
     await expect(page.locator('.ui-kpis[data-kpi-ready="true"]')).toBeVisible({timeout: 40_000});
     await openEachDrawer(page, ['.ui-kpi:not([data-kpi-hidden])', '.ui-grid > .ui-card button.ui-card-title']);
   });

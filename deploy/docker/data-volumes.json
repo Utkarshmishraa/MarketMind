@@ -26,6 +26,7 @@
   ],
   "kept_binds": [
     {"host_dir": "secrets", "why": "the machine's service token (secret)"},
+    {"host_dir": "telemetry", "why": "T-3415: the telemetry token (secret): ai's own log rows on ideas' events intake, nothing else"},
     {"host_dir": "aiad-client", "why": "MIA's AIAD client token (secret, written once by -Action aiad-token)"},
     {"host_dir": "insight-session", "why": "the read-only Kite session file session.env (secret)"},
     {"host_dir": "server-state", "why": "only for the Kite env file .env.local (secret): mounted at /var/lib/mia/server-kite; the server writes it with an atomic rename, which a single-file bind mount cannot take"},

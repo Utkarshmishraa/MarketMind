@@ -794,7 +794,7 @@ settings:
   risk_class: SAFETY_LIMIT
   status: NOT_APPLICABLE
   enforcement: ENFORCED
-  enforcement_evidence: 'backtest_gate.mode is advisory: no entry is stored HELD_BACKTEST (backtest_gate.enforce_mode is False) and the Desk''s take-or-watch rule skips the backtest check, adding a backtest_advisory line to every card (ideas/ideas/desk_action.py verdict, backtest_gate.advisory_mode; tests core/ideas/tests/test_t2261_backtest_advisory.py).'
+  enforcement_evidence: 'backtest_gate.mode is advisory: no entry is stored HELD_BACKTEST (backtest_gate.enforce_mode is False; D-013, owner 12 Nov 2026: also False on an unreadable risk.yaml) and the Desk''s take-or-watch rule never reads the mode: the backtest never blocks Ready, every card carries a backtest_advisory line with its chip PROVEN / SMALL EDGE / NO EDGE / NOT TESTED and sample size (ideas/ideas/desk_action.py verdict, backtest_advisory; tests core/ideas/tests/test_t2261_backtest_advisory.py, core/ideas/tests/test_d013_no_backtest_block.py).'
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'Owner decision 29 Oct 2026 ~16:30 IST (T-2261, docs/DECISIONS.md D-011): "flip the switch today", ALL FAMILIES: the backtest gate is advisory for every idea family; its verdict is shown on every card but never holds a card or blocks Ready to take. Supersedes the 22 Oct 2026 enforce_negative hold (T-1357, T-1358, T-2077), the 28 Oct UI-rethink rule A1 "backtest not negative" for the Ready lane and the 25 Oct decision that the gate leaves shadow only after a certified family. A routing policy chosen by the owner, not a market fact, so validation does not apply (NOT_APPLICABLE).'
@@ -1156,6 +1156,7 @@ settings:
     raw: true
     extra_connections: 1
     per_connection: 1000
+    other_key_connections: 1
     index_expiries: 2
     index_strikes: 15
     stock_underlyings: 200
@@ -1171,13 +1172,13 @@ settings:
   label: Raw market capture
   meaning: 'MVP-004..008 (owner 11 Nov 2026): every Kite WebSocket packet of every connection is stored raw before any validation (raw_spool, then raw/date=D Parquet, kept forever), and up to two extra connections carry the planned NSE F&O contracts for raw capture only, near the money first (owner 12 Nov 2026): index options of the index_expiries nearest expiries within index_strikes listed strikes of the previous close, then the stock_underlyings most traded stocks (previous session close x volume) within stock_strikes of the money on their stock_expiries nearest expiries, then every future, then any remaining options; planned once each morning from the day''s instrument list, never moved in the session; the coverage record counts each tier and names what is not planned. min_free_mb stops raw writes on a nearly full disk (shown as a data failure); max_pending bounds the packets waiting for the raw writer thread (about 75 MB at most in the 1 GB collector; an overflow is counted and shown); silent_after_s is when a subscribed contract with no update counts as quiet.'
   unit: block
-  range: 'extra_connections 0-2 (the engine''s own connection is the third of Kite''s three per API key); per_connection 0-3000'
+  range: 'extra_connections 0-2 (the engine''s own connection is the third of Kite''s three per API key); other_key_connections 0-3 (the second logged-in key''s own three); per_connection 0-3000'
   risk_class: OPERATIONS
   status: NOT_APPLICABLE
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: 'Staged for the first session (12 Nov 2026): one extra connection of 1000 contracts; the full universe is extra_connections 2 and per_connection 2900 (the 9 Nov NFO list holds 41 220 contracts, so even 3 x 3000 cannot hold it all and the coverage record names the rest). Load controls, UNCALIBRATED, not market values. T-3302 (owner 12 Nov 2026: "keep only what is required, or discard after, the data that is not needed"): keep_raw_sessions trading sessions of whole raw days (owner example 10; 0 = keep all), then the raw ticks outside the keep-forever set (picked / watched / alerted contracts, positions, indices, index futures, index options within near_money_pct of the day''s range) are reduced to 1-minute bars and a per-minute bid/ask/OI summary; an original is deleted only after the reduced copy verified and the archive holds both on D: and on the external drive (collector/raw_retention.py, job raw_retention). budget_warn_days / budget_act_days: the System disk-budget lines. Retention and disk plumbing, UNCALIBRATED.'
+  note: 'T-3408 (owner 12 Nov 2026 21:00, two Kite keys): other_key_connections run on the logged-in key the engine''s connection is NOT on, with the next contracts of the same order (collector.instruments.split: no contract on two keys); idle and shown as not captured while that key is not logged in; staged at 1 for 13 Nov. Staged for the first session (12 Nov 2026): one extra connection of 1000 contracts; the full universe is extra_connections 2 and per_connection 2900 (the 9 Nov NFO list holds 41 220 contracts, so even 3 x 3000 cannot hold it all and the coverage record names the rest). Load controls, UNCALIBRATED, not market values. T-3302 (owner 12 Nov 2026: "keep only what is required, or discard after, the data that is not needed"): keep_raw_sessions trading sessions of whole raw days (owner example 10; 0 = keep all), then the raw ticks outside the keep-forever set (picked / watched / alerted contracts, positions, indices, index futures, index options within near_money_pct of the day''s range) are reduced to 1-minute bars and a per-minute bid/ask/OI summary; an original is deleted only after the reduced copy verified and the archive holds both on D: and on the external drive (collector/raw_retention.py, job raw_retention). budget_warn_days / budget_act_days: the System disk-budget lines. Retention and disk plumbing, UNCALIBRATED.'
   evidence:
   - url: https://kite.trade/docs/connect/v3/websocket/
     title: 'Kite Connect v3 WebSocket streaming: "You can subscribe for up to 3000 instruments on a single WebSocket connection"; "Single API key can have upto 3 websocket connections"; full mode "including market depth (184 bytes)"'
@@ -1361,7 +1362,7 @@ settings:
     type_proof_bootstrap_samples: 2000
     type_proof_bootstrap_seed: 293
   label: Entry cards near the plan exit, on old levels, or of an unproven idea type
-  meaning: 'T-2690 (2 Nov 2026: KEI re-offered as decidable at 15:00, 15 min before the 15:15 plan exit, on levels computed 142 min earlier). Within plan_exit_buffer_minutes of the plan exit (early_exit.yaml time_stop.last_exit_ist) a card states the minutes left, nothing more (T-3110, owner 6 Nov 2026, replacing the block); a card whose levels were computed more than levels_max_age_minutes before its activation says "Levels are N min old". Alert-quality rule, fails closed (an unreadable plan exit or rule holds the card). T-2688 (owner decision 2 Nov 2026 night): an idea type (family + side + segment) is watch only until its paper record (the one paper ledger, LIVE priced ideas) has at least type_proof_min_ideas ideas with a mean net per lot after costs above type_proof_min_mean_net_rupees; T-2878 (owner decision 5 Nov 2026 10:55): AND their mean net R after costs is positive AND the type''s backtest makes money after costs (card_readiness.type_proof, the one proof verdict every reader uses); an unreadable ledger or backtest proves nothing. T-2766 (owner decision 6 Nov 2026, local-data/reviews/2026-11-05-proof-rule.txt A + B): AND the ideas come from at least type_proof_min_sessions trading days, no one day holds more than type_proof_max_session_share of them, and the lower end of the session-clustered type_proof_ci_level bootstrap interval of their rupee mean (whole days resampled, type_proof_bootstrap_samples resamples, fixed seed type_proof_bootstrap_seed; backtest/baseline.expectancy_interval via paper_scores.clustered_lower_bound) is above type_proof_min_mean_net_rupees; a type at Research (no backtest evidence) is never proven. The card names each failing check in plain words. Not the backtest gate (D-006).'
+  meaning: 'T-2690 (2 Nov 2026: KEI re-offered as decidable at 15:00, 15 min before the 15:15 plan exit, on levels computed 142 min earlier). Within plan_exit_buffer_minutes of the plan exit (early_exit.yaml time_stop.last_exit_ist) a card states the minutes left, nothing more (T-3110, owner 6 Nov 2026, replacing the block); a card whose levels were computed more than levels_max_age_minutes before its activation says "Levels are N min old". Alert-quality rule, fails closed (an unreadable plan exit or rule holds the card). T-2688 (owner decision 2 Nov 2026 night): an idea type (family + side + segment) is watch only until its paper record (the one paper ledger, LIVE priced ideas) has at least type_proof_min_ideas ideas with a mean net per lot after costs above type_proof_min_mean_net_rupees; T-2878 (owner decision 5 Nov 2026 10:55): AND their mean net R after costs is positive AND the type''s backtest makes money after costs (card_readiness.type_proof, the one proof verdict every reader uses); an unreadable ledger or backtest proves nothing. D-013 (owner 12 Nov 2026: no alert blocked for backtest reasons): the type proof is a line on the card and its alert, never a block of Ready to take. T-2766 (owner decision 6 Nov 2026, local-data/reviews/2026-11-05-proof-rule.txt A + B): AND the ideas come from at least type_proof_min_sessions trading days, no one day holds more than type_proof_max_session_share of them, and the lower end of the session-clustered type_proof_ci_level bootstrap interval of their rupee mean (whole days resampled, type_proof_bootstrap_samples resamples, fixed seed type_proof_bootstrap_seed; backtest/baseline.expectancy_interval via paper_scores.clustered_lower_bound) is above type_proof_min_mean_net_rupees; a type at Research (no backtest evidence) is never proven. The card names each failing check in plain words. Not the backtest gate (D-006).'
   unit: block
   range: 'plan_exit_buffer_minutes > 0; levels_max_age_minutes > 0; type_proof_min_ideas >= 1; type_proof_min_mean_net_rupees any rupee value (0 = positive); type_proof_min_sessions >= 1; 0 < type_proof_max_session_share <= 1; 0 < type_proof_ci_level < 1; type_proof_bootstrap_samples >= 100; type_proof_bootstrap_seed any integer'
   risk_class: TRADING_RULE
@@ -3005,6 +3006,78 @@ settings:
   decided_by: ARCHITECT
   note: 'T-2512. No primary source and no measured delay from an idea shown to the fill yet (T-2030 saw fills seconds to minutes after the alert); one hour keeps a late take inside the idea''s session. Calibrate from the recorded matches.'
   how_to_change: 'In config/tracker.yaml; ask your developer or assistant: needs a Tracker restart. Legs already matched keep their match.'
+- id: trades.gtt_plan_enabled
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/tracker.yaml
+    path: tracker.gtt_plan.enabled
+  default: true
+  label: System GTT plan (shadow) on
+  meaning: 'Whether the Tracker builds the shadow GTT plan of each primary-account leg (what the system WOULD place, modify and see triggered) for Trades to show beside your own GTTs and exits. Shadow only: nothing is ever placed.'
+  unit: on/off
+  range: true/false
+  risk_class: DISPLAY
+  status: NOT_APPLICABLE
+  enforcement: ADVISORY
+  enforcement_evidence: 'core/trades/gtt_plan.py load_config (None when off), read by PersonalTracker._gtt_shadow every check of a primary-account leg.'
+  decided_by: USER
+  note: 'T-3420: owner 12 Nov 2026 23:00 chose shadow first. A display record only.'
+  how_to_change: 'In config/tracker.yaml; ask your developer or assistant: needs a Tracker restart.'
+- id: trades.gtt_plan_trail_step_r
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/tracker.yaml
+    path: tracker.gtt_plan.trail_step_r
+  default: 0.5
+  label: System GTT plan trail step
+  meaning: 'The shadow GTT plan moves its stop one step each time the best price runs this many R (R = entry to the rule stop at entry) past the entry; each step moves the stop by the same distance, never looser.'
+  unit: R
+  range: 0.1-3
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'core/trades/gtt_plan.py load_config / build / step, called by PersonalTracker._gtt_shadow every check of a primary-account leg; a shadow record only, nothing is placed.'
+  decided_by: ARCHITECT
+  note: 'T-3420 (owner 12 Nov 2026 23:00, shadow first). No primary source and no measured GTT fill yet; calibrate from the recorded shadow events against your own exits.'
+  how_to_change: 'In config/tracker.yaml; ask your developer or assistant: needs a Tracker restart. Plans already built keep their levels.'
+- id: trades.gtt_plan_limit_buffer_pct
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/tracker.yaml
+    path: tracker.gtt_plan.limit_buffer_pct
+  default: 0.5
+  label: System GTT plan limit distance
+  meaning: 'The shadow GTT order''s LIMIT price sits this far past its trigger toward a fill (a sell exit below, a buy exit above).'
+  unit: percent
+  range: 0-5
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'core/trades/gtt_plan.py load_config / build / step, called by PersonalTracker._gtt_shadow every check of a primary-account leg; a shadow record only, nothing is placed.'
+  decided_by: ARCHITECT
+  note: 'T-3420 (owner 12 Nov 2026 23:00, shadow first). No primary source and no measured GTT fill yet; calibrate from the recorded shadow events against your own exits.'
+  how_to_change: 'In config/tracker.yaml; ask your developer or assistant: needs a Tracker restart. Plans already built keep their levels.'
+- id: trades.gtt_plan_tick
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/tracker.yaml
+    path: tracker.gtt_plan.tick
+  default: 0.05
+  label: System GTT plan price step
+  meaning: 'Plan prices are rounded to this step when the leg has no tick size of its own.'
+  unit: rupees
+  range: 0.01-1
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'core/trades/gtt_plan.py load_config / build / step, called by PersonalTracker._gtt_shadow every check of a primary-account leg; a shadow record only, nothing is placed.'
+  decided_by: ARCHITECT
+  note: 'T-3420 (owner 12 Nov 2026 23:00, shadow first). No primary source and no measured GTT fill yet; calibrate from the recorded shadow events against your own exits.'
+  how_to_change: 'In config/tracker.yaml; ask your developer or assistant: needs a Tracker restart. Plans already built keep their levels.'
 - id: alerts.personal_quote_age
   group: alerts
   source:
@@ -3118,6 +3191,24 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
+- id: data.history_stream_tail
+  group: data
+  source:
+    kind: env
+    name: INSIGHT_HISTORY_STREAM_TAIL
+    service: insight
+  default: 'false'
+  label: History reads take today's missing bars from the live stream
+  meaning: 'T-2273: on = a market-data history read (GET /api/market/historical) whose missing range lies wholly in today, from an interactive caller, intraday and without open interest, is answered from the held days plus the collector''s closed minutes (GET /bars/{token}) when the stream proves the range (gap-free and current); anything else goes to Kite. Off = every such read asks Kite, as before. Stream bars are never stored.'
+  unit: on/off
+  range: true | false
+  risk_class: OPERATIONS
+  status: UNVALIDATED
+  enforcement: ENFORCED
+  enforcement_evidence: 'core/market_data/api.py (the service app sets KiteClient.stream_tail only when this is true); core/market_data/tests/test_t2273_history_stream_tail.py (off = Kite as before).'
+  decided_by: ARCHITECT
+  how_to_change: 'market-data service environment; switch on only after a live session shows the stream outcome serving reads with the same bars; a restart outside market hours.'
+  note: 'T-2273 (owner rule 23-24 Oct 2026, one market-data owner): a new market-data read path ships default off until proven live. A routing and load choice, not a market value; no exchange, SEBI or broker source applies. UNVALIDATED: not yet measured on a live session.'
 - id: data.kite_until
   group: data
   source:
@@ -5117,6 +5208,23 @@ settings:
     config_error_exit_codes:
     - 2
     require_output: false
+  - name: holding_review
+    module: ideas.holding_review
+    args:
+    - night
+    - --session
+    - '{session}'
+    schedule:
+      after_close_minutes: 30
+    not_before: day_bars_final
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 600
+    max_retries: 0
+    kite_heavy: false
+    config_error_exit_codes:
+    - 2
+    require_output: false
   - name: evening_stream_list
     module: ideas.evening_stream_list
     args:
@@ -5185,6 +5293,7 @@ settings:
     max_retries: 1
     kite_heavy: false
     require_output: true
+    memory_heavy: true
   - name: kite_archive
     module: backtest.tools.kite_archive
     args:
@@ -5201,6 +5310,7 @@ settings:
     require_output: true
     critical: true
     collector: true
+    memory_heavy: true
   - name: backtest_fetch
     module: backtest.core.cli
     depends_on:
@@ -5295,6 +5405,18 @@ settings:
     config_error_exit_codes:
     - 2
     require_output: false
+  - name: scenario_records
+    module: backtest.research.registry
+    args:
+    - --sync-scenarios
+    schedule:
+      after_close_minutes: 30
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 300
+    max_retries: 0
+    config_error_exit_codes:
+    - 2
   - name: backtest_run
     module: backtest.core.run_wait
     args:
@@ -8832,15 +8954,16 @@ settings:
     file: core/config/kite_limits.yaml
     path: accounts
   default:
-  - {id: primary, label: Account A}
+  - {id: primary, label: Account A, role: tracked}
+  - {id: second, label: Account B (main), role: book}
   label: Kite accounts read by this machine
-  meaning: 'The Zerodha accounts this machine reads, an id and a label each (never a key, secret or token). primary is the account the machine has always used; a second row adds another account, whose session file is the environment variable SERVER_KITE_ENV_FILE_<ID>. Each account spends its own Kite request budget (kite_limiter account=) and keeps its own personal legs (trades personal_positions.account_id, position keys prefixed with a non-primary id). T-3313 (owner 12 Nov 2026): a further account is for TRACKING only (its positions, fills and day P&L, labelled on Trades); market data, the collector stream and the Kite MCP run on the primary account alone, whichever Zerodha login that is (T-3311, T-3313).'
+  meaning: 'The Zerodha accounts this machine reads, an id and a label each (never a key, secret or token). primary is the account the machine has always used; a second row adds another account, whose session file is the environment variable SERVER_KITE_ENV_FILE_<ID>. Each account spends its own Kite request budget (kite_limiter account=) and keeps its own personal legs (trades personal_positions.account_id, position keys prefixed with a non-primary id). T-3313 (owner 12 Nov 2026): a further account is for TRACKING only (its positions, fills and day P&L, labelled on Trades); market data, the collector stream and the Kite MCP run on the primary account alone, whichever Zerodha login that is (T-3311, T-3313). T-3391 (owner 12 Nov 2026): each row also has a role, book (the main book: Trades, Room today, Desk position alerts, every day total) or tracked (labelled, never in the book totals), exactly one book; account B (second) is the book and account A (primary, with the history rows) is tracked. Market data, history and the stream run on whichever key is logged in (the book first; the bulk lane the tracked key first) and a read whose key is busy or answered 429 moves to the other logged-in key; account reads and the Kite MCP stay on their own account.'
   unit: accounts
-  range: primary first; ids unique, lower-case letters, digits and _ (up to 16)
+  range: primary first; ids unique, lower-case letters, digits and _ (up to 16); role book or tracked, exactly one book
   risk_class: OPERATIONS
   status: NOT_APPLICABLE
   enforcement: ENFORCED
-  enforcement_evidence: 'shared/contracts/kite_session.py load_accounts (a malformed block, or any field other than id and label, is an import error); core/trades/tests/test_t3311_second_kite_account.py.'
+  enforcement_evidence: 'shared/contracts/kite_session.py load_accounts (a malformed block, or any field other than id, label and role, is an import error); core/trades/tests/test_t3311_second_kite_account.py; core/market_data/tests/test_t3391_two_keys.py.'
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change. A second account also needs its own Kite Connect app, its session file and a daily login (local-data/reviews/2026-11-12-second-kite-account.md).'
 - id: data.kite_history_max_days
@@ -8922,6 +9045,27 @@ settings:
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 ignored:
+- file: core/config/kite_api_catalogue.yaml
+  pattern: endpoints*
+  reason: "T-3418: the Kite API list (each Kite Connect v3 API, what MarketMind does with it, its docs from kite.trade retrieved 2026-11-12). Reference data shown on System > Kite and accounts, not a setting; the reader switches are runtime (ideas.runtime_switches kite.<id>)."
+- file: core/config/kite_api_catalogue.yaml
+  pattern: groups*
+  reason: "T-3418: the Kite API list's areas and their official docs pages (documentation)."
+- file: core/config/kite_api_catalogue.yaml
+  pattern: rate_limits*
+  reason: "T-3418: Kite's documented rate limits in words, for the API list's documentation (the enforced spacing is data.kite_limits)."
+- file: core/config/kite_api_catalogue.yaml
+  pattern: retrieved
+  reason: "T-3418: the date the Kite docs were read (documentation)."
+- file: core/config/kite_api_catalogue.yaml
+  pattern: docs
+  reason: "T-3418: the Kite Connect v3 docs URL (documentation)."
+- file: core/config/kite_api_catalogue.yaml
+  pattern: future_line
+  reason: "T-3418: the words a locked order / GTT / alert / position change row shows (display text)."
+- file: core/config/kite_api_catalogue.yaml
+  pattern: always_on_line
+  reason: "T-3418: the words an API the app needs shows (display text)."
 - file: core/config/my_strategies.yaml
   pattern: strategies*
   reason: "T-3125: the named research setups, each row its name, status, evidence and settings under test. Every setting is checked by backtest.alert_filter.validate_config and UNCALIBRATED; the proof rule is unchanged; never an order."
@@ -9196,6 +9340,14 @@ code_constants:
   constants:
   - {file: core/backtest/core/stored_universe.py, name: TURNOVER_SESSIONS, class: TRADING_VALUE, value: 20, status: UNCALIBRATED,
      meaning: "T-2756: the sessions of the backtest liquidity universe's traded-value mean, the same 20 the live rule averages (ideas.ideas.equity.daily_contexts, min_avg_turnover_cr); a house value, no exchange source"}
+  - {file: core/backtest/core/continuous.py, name: ROLL_WINDOW_SESSIONS, class: TRADING_VALUE, value: 3, status: UNCALIBRATED,
+     meaning: "T-3423: sessions each side of the first session after a modelled monthly expiry where the continuous futures reader looks for Kite's roll step (Kite documents no roll day; T-3411 saw it on the expiry day or a later session); a research heuristic, no exchange source"}
+  - {file: core/backtest/core/continuous.py, name: CORPORATE_ACTION_STEP_PCT, class: TRADING_VALUE, value: 4.0, status: UNCALIBRATED,
+     meaning: "T-3423: % futures move and basis step beyond which the continuous futures reader treats a session as a split / bonus its bars missed (a 1:20 bonus is -4.8 %); to be checked against NSE corporate action records (T-3426)"}
+  - {file: core/backtest/core/continuous.py, name: PERSIST_SESSIONS, class: TRADING_VALUE, value: 5, status: UNCALIBRATED,
+     meaning: "T-3423: bars each side whose median basis must show the same shift before a step counts as a split / bonus (a split persists, a one-day spike reverts); a research heuristic"}
+  - {file: core/backtest/core/continuous.py, name: HOLE_MIN_SESSIONS, class: TRADING_VALUE, value: 15, status: UNCALIBRATED,
+     meaning: "T-3423 / T-3424: missing cash sessions in a row that mark an F&O exit and re-entry in a continuous futures series (shorter than one monthly contract's life); the series is split there, no rule bridges it"}
   - {file: core/broker/src/services/news_reader.py, class: OPERATIONS, names: ["AIAD_RETRY_SECONDS", "DEFAULT_WINDOW_HOURS", "KEEPER_TICK_SECONDS", "LONG_WINDOW_TIMEOUT_SECONDS", "MAX_PAGE", "PAGE_FRESH_SECONDS", "PAGE_KEEP_READ_WITHIN_SECONDS", "PAGE_KEEP_SECONDS", "PAGE_STALE_SECONDS"],
      reason: "T-3210: the AI news read's timeouts, page size, kept-page windows and its keeper's pacing: plumbing with no trading value"}
   - {file: core/broker/src/services/signal_params.py, name: SIGNAL_PARAMS, class: TRADING_VALUE, value: {"breakout_score_threshold": 1.2, "buy_score_threshold": 0.75, "buy_watch_score_threshold": 0.4, "watch_score_threshold": 0.1, "watch_negative_score_threshold": -0.35, "book_profit_watch_score_threshold": -0.75, "sell_score_threshold": -1.2, "actionable_confidence_floor": 0.8, "informational_confidence_floor": 0.72, "actionable_confidence_relax_max": 0.08, "actionable_confidence_tighten_max": 0.04, "breakout_volume_floor": 1.3, "breakout_volume_relax_max": 0.3, "breakout_volume_tighten_max": 0.3, "partial_confidence_margin": 0.04, "partial_volume_margin": 0.2, "rsi_oversold_strong_weight": 0.3, "rsi_oversold_weight": 0.15, "rsi_neutral_weight": 0.05, "rsi_overbought_weight": 0.2, "rsi_overbought_strong_weight": 0.3, "macd_positive_weight": 0.3, "sma200_trend_weight": 0.25, "sma50_trend_weight": 0.2, "sma20_trend_weight": 0.15, "bollinger_extreme_weight": 0.2, "support_proximity_weight": 0.2, "resistance_proximity_weight": 0.2, "breakout_confirmation_weight": 0.65, "breakout_confirmation_volume_ratio": 1.5, "breakout_confirmation_pct_change": 2.5, "entry_adverse_day_watch_pct": -2.0, "entry_adverse_day_block_pct": -5.0, "entry_risk_reward_watch_floor": 1.5, "entry_risk_reward_block_floor": 1.0, "entry_resistance_gap_watch_pct": 2.0, "entry_resistance_gap_block_pct": 1.0, "entry_day_chase_watch_pct": 6.0, "entry_day_chase_block_pct": 9.0, "entry_rsi_watch_threshold": 75.0, "entry_rsi_block_threshold": 80.0, "entry_exceptional_volume_ratio": 3.0, "entry_exceptional_breakout_quality_floor": 0.8, "confidence_penalty_rsi_watch_threshold": 75.0, "confidence_penalty_rsi_block_threshold": 85.0, "confidence_penalty_day_move_watch_pct": 8.0, "confidence_penalty_day_move_block_pct": 15.0, "confidence_penalty_support_distance_watch_pct": 8.0, "confidence_penalty_support_distance_block_pct": 12.0, "confidence_penalty_near_52w_high_pct": 1.5, "confidence_penalty_rsi_watch": 0.06, "confidence_penalty_rsi_block": 0.12, "confidence_penalty_day_move_watch": 0.06, "confidence_penalty_day_move_block": 0.12, "confidence_penalty_support_distance_watch": 0.05, "confidence_penalty_support_distance_block": 0.1, "confidence_penalty_near_52w_high": 0.05, "confidence_penalty_exceptional_relief_factor": 0.5, "breakout_close_buffer_pct": 0.15, "breakout_close_near_high_pct": 1.5, "breakout_quality_confidence_floor": 0.76, "breakout_market_breadth_floor": 0.48, "breakout_sector_strength_floor": 0.5, "indicator_single_cap": 0.35}, status: UNCALIBRATED,
@@ -9383,6 +9535,8 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/budget_report.py, class: OPERATIONS, names: ["EXIT_CONFIG_ERROR", "MIN_PATH_READS", "TOP_PATHS"],
      reason: "process exit code and report sizes (minimum reads per path, paths listed): plumbing with no trading value"}
+  - {file: core/ideas/operations_logs.py, class: OPERATIONS, names: ["PINNED_MAX", "SCAN_MAX"],
+     reason: "T-3414: how many log rows the Logs read scans, returns and pins: plumbing with no trading value"}
   - {file: core/ideas/operations.py, class: OPERATIONS, names: ["SLOW_CACHE_SECONDS"],
      reason: "T-1661 dev tooling: how often the slow pages/APIs list and the 24 h request rows are recomputed (cache ages): plumbing with no trading value"}
   - {file: core/ideas/alert_history.py, class: OPERATIONS, names: ["MAX_TEXT", "SCAN_LIMIT", "SYNC_SECONDS"],
@@ -9497,6 +9651,8 @@ code_constants:
      reason: "T-3293: how many replayed runs and reviewed sessions the Desk keeps in memory, and how often the session in hand is read again: plumbing with no trading value"}
   - {file: core/ideas/desk_view_facts.py, class: DISPLAY, names: ["IDEA_LINES_MAX", "LINES_MAX"],
      reason: "owner 11 Nov 2026: how many short lines a Desk row card shows (the rest are in its case cards): no trading value"}
+  - {file: core/ideas/desk_view_case.py, class: DISPLAY, names: ["SUPPORT_MAX", "WHY_LINES_MAX"],
+     reason: "owner 12 Nov 2026: how many why-it-fired lines a Desk row's case shows: no trading value"}
   - {file: core/ideas/desk_view_router.py, class: OPERATIONS, names: ["COALESCE_SECONDS", "DESK_LEASE_SECONDS", "IDEAS_KEPT"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/idea_detail.py, class: OPERATIONS, names: ["EVENTS_MAX"],
@@ -9669,7 +9825,7 @@ code_constants:
      reason: "a mathematical constant or a unit conversion (minutes per bar interval)"}
   - {file: core/collector/bars_read.py, class: OPERATIONS, names: ["BARS_READ_MAX", "HOLES_KEPT", "IDLE_FINAL_MARGIN_S", "IDLE_MAX_TICK_AGE_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
-  - {file: core/collector/collector.py, class: OPERATIONS, names: ["BACKOFF_FACTOR", "BAR_LEASE_MAX_DEFAULT", "BAR_LEASE_MAX_TTL_S", "BAR_LEASE_TTL_S", "CONNECT_TIMEOUT_S", "GAP_SAMPLE", "ORDER_UPDATES_KEPT", "RECOVER_BATCH", "STREAM_LEAD_S", "WATCH_LEASE_S"],
+  - {file: core/collector/collector.py, class: OPERATIONS, names: ["BACKOFF_FACTOR", "BAR_LEASE_MAX_DEFAULT", "BAR_LEASE_MAX_TTL_S", "BAR_LEASE_TTL_S", "CONNECT_TIMEOUT_S", "GAP_SAMPLE", "ORDER_UPDATES_KEPT", "RECOVER_BATCH", "STREAM_LEAD_S", "STREAM_REJECT_RECHECK_S", "WATCH_LEASE_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/collector/gateway.py, class: OPERATIONS, names: ["RETRY_BACKOFF_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
@@ -9743,6 +9899,14 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/market_data/kite.py, class: OPERATIONS, names: ["INSTRUMENTS_RETRY_S", "MAX_WAIT_CALLERS", "QUOTE_CACHE_TTL"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: core/market_data/kite.py, class: OPERATIONS, names: ["RATE_LIMIT_COOL_S", "RATE_LIMIT_WAIT_MAX_S"],
+     reason: "committee review 13 Nov 2026: a Kite key that answered 429 rests this long without Retry-After, and a read waits for a rest this short (else it fails labelled; it never moves to another key): request spacing, no trading value"}
+  - {file: core/market_data/kite_switches.py, class: OPERATIONS, names: ["REFRESH_SECONDS"],
+     reason: "T-3418: how often market-data re-reads the owner's Kite reader switches (a flip applies within it): plumbing, no trading value"}
+  - {file: core/market_data/kite_api_probe.py, class: OPERATIONS, names: ["CONTINUOUS_DAYS"],
+     reason: "T-3418: the span of the Kite API list's one test read of continuous futures history (a diagnostic): no trading value"}
+  - {file: core/ideas/system_view/kite_api.py, class: OPERATIONS, names: ["TEST_TIMEOUT_S"],
+     reason: "T-3418: how long the owner's Kite API Test waits for market-data's one read: a timeout, no trading value"}
   - {file: core/market_data/order_margin.py, class: OPERATIONS, names: ["CACHE_MAX", "CACHE_SECONDS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/market_data/replay.py, class: OPERATIONS, names: ["MAX_REPLAY_QUOTES"],
@@ -9763,6 +9927,8 @@ code_constants:
      reason: "T-3305: the off-market retry waits of the trades tick feed while the collector rests (shared.session quiet spell): retry/backoff pacing, no trading value"}
   - {file: core/trades/at_open.py, class: OPERATIONS, names: ["CACHE_SECONDS"],
      reason: "T-2764: how long the GIFT NIFTY estimate read from market-data is kept (it changes at most every 5 min): a cache, no trading value"}
+  - {file: core/trades/kite_calcs.py, class: OPERATIONS, names: ["CACHE_SECONDS", "MARGIN_SECONDS", "HISTORY_READS"],
+     reason: "T-3397: how long the charges check, your Kite alerts and a hedged pair's basket margin read from market-data are kept, and how many alerts' trigger histories one alerts read asks for: caches and a call bound, no trading value"}
   - {file: core/trades/target_extension.py, class: OPERATIONS, names: ["MAX_NEW"],
      reason: "owner 5 Nov 2026: a runaway bound on the extended targets added in one extension (a tiny R against a big move); not a trading value, the rule is exits.extend_targets"}
   - {file: core/trades/target_extension.py, name: TICK, class: MARKET_FACT, value: 0.05, status: UNVALIDATED,

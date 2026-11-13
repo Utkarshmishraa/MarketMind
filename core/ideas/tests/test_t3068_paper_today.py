@@ -88,11 +88,9 @@ def test_costs_are_never_made_up():
     unreadable = body([idea()], {SYMBOL: fresh_quote()}, costs=None)["rows"][0]["open"]
     assert unreadable["net_rupees"] is None and unreadable["cost_basis"] == pt.COSTS_UNAVAILABLE
     assert unreadable["gross_rupees"] == 500.0
-    equity = body([idea(kind="EQUITY", contract=None)])
-    assert equity["rows"][0]["open"]["cost_basis"] == pt.NOT_MODELLED and equity["rows"][0]["open"]["net_rupees"] is None
-    assert equity["rows"][0]["open"]["gross_r"] == 0.2 and equity["open"]["priced"] == 0
     short = pt.price_result(idea(side="SELL"), 55.0, COSTS, None)
     assert short["gross_rupees"] == -500.0 and short["cost_basis"] == pt.NOT_MODELLED
+    assert short["reason"] == pt.NOT_MODELLED_WHY, "a row without a net says why"
 
 
 def test_order_counts_and_only_paper_facts():

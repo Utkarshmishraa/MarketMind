@@ -24,6 +24,7 @@ from backtest.selection.news_features import NewsFeatures
 from backtest.selection.regime import before, daily_breadth, own_trend_sign, session_regime
 
 LABELLED = {"T1_BEFORE_STOP": 1, "STOP_FIRST": 0, "NEITHER": 0}
+MINUTE_STORE = "minute_history/minute"   # under the replay data root (shared.data_dirs.minute_history_dir's layout)
 META_COLUMNS = ["idea_id", "session", "symbol", "family", "direction", "signal_at", "entry_at", "entry", "stop",
                 "t1", "lot_size", "contract", "baseline_order", "notified_in_replay", "regime", "nifty_trend",
                 "vix_status", "breadth_source", "news_status", "outcome", "label", "net_rupees", "r_multiple",
@@ -57,7 +58,9 @@ class MarketCache:
         return self._first(f"universe/day/{symbol}.json", f"history/{symbol.replace(' ', '_')}_day.json")
 
     def minutes(self, symbol: str) -> list[Bar]:
-        return self._first(f"universe/minute/{symbol}.json", f"history/{symbol.replace(' ', '_')}_minute.json")
+        # T-3166: the stored Kite 1-minute history (backtest.tools.fetch_minute_history, the store the archive and the
+        # night replays read); the retired universe/minute folder no longer exists, so every minute read came back empty
+        return self._first(f"{MINUTE_STORE}/{symbol.replace(' ', '_')}.json", f"history/{symbol.replace(' ', '_')}_minute.json")
 
     def option_minutes(self, tradingsymbol: str) -> list[Bar]:
         return self._first(f"history/{tradingsymbol}_minute.json", f"universe/options_minute/{tradingsymbol}.json")
@@ -78,6 +81,11 @@ class MarketCache:
         return {r["symbol"]: r.get("industry") or "" for r in json.loads(path.read_text(encoding="utf-8"))["rows"]}
 
     def universe_with(self, interval: str) -> list[str]:
+        """The symbols held at ``interval``: day bars in universe/day, 1-minute bars in the minute store (its file names
+        write a space as '_', fetch_minute_history; NSE symbols hold no '_')."""
+        if interval == "minute":
+            folder = self.root / MINUTE_STORE
+            return sorted(p.stem.replace("_", " ") for p in folder.glob("*.json")) if folder.is_dir() else []
         folder = self.root / "universe" / interval
         return sorted(p.stem for p in folder.glob("*.json")) if folder.is_dir() else []
 

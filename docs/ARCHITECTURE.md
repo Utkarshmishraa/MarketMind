@@ -68,7 +68,7 @@ flowchart LR
   container. The folder holds deploy records, smoke results and test logs only, no secret.
 - **Research registry** (MVP 028, 12 Nov): ideas mounts the host's `local-data/research/registry` read-only at
   `/opt/mia/research-registry` (`MARKETMIND_RESEARCH_REGISTRY_DIR`, set and created by Run-Docker; store
-  `research-registry`, owner jobs) and reads it through `MM_RESEARCH_REGISTRY`: System › Strategies shows its strategies
+  `research-registry`, owner jobs) and reads it through `MM_RESEARCH_REGISTRY`: System › Setup shows its strategies
   and experiments, labelled post-initial-tuning. Write-once JSON entries the research tools write; no secret.
 - **One single-flight rule** (T-1967 / T-2396, 30 Oct): `core/single_flight.py` (shared, owners.yaml) is the one helper for
   "join a fetch already in flight that covers my misses, else start exactly one": market-data's contract-quote fetches
@@ -131,7 +131,7 @@ The table is generated from `docs/architecture/owners.yaml` (the one ownership f
 | News ingestion, dedup and news store (T-1158/T-1159) | ai (AIAD `aiad.news`), the one writer (T-1257: no switch, no server collector) | AIAD `news.sqlite3` (aiad.news.v1, one dedup key) + RAG | server /news read adapter (`news_reader.py`); AIAD off = last stored server headlines (news.db, `market_feed.py` read-only), labelled STALE; the local copy runs no writer and says so | market_events from AIAD news T-1259 |
 | AI analysis | ai (AIAD), optional | AIAD stores | server and ideas adapters (degrade when off) | AI-off wording: T-1195 |
 | Screens (every page a person opens; owner 22 Oct: one role per component, no page in two places) | web (core/web) only; AIAD is backend only (models, news ingestion, knowledge/RAG, AI APIs) | - | the owner (browser, phone over Tailscale) | - |
-| Service token on every write route (ideas, trades, server) | shared (`shared/observability/service_token.py`); web server side `lib/server/service-token.server.js` | token file (`MARKETMIND_SERVICE_TOKEN_FILE`, data root `secrets/`) | web, server, ideas, trades, market-data, collector, jobs (not ai) | - |
+| Service token on every write route (ideas, trades, server) | shared (`shared/observability/service_token.py`); web server side `lib/server/service-token.server.js` | token file (`MARKETMIND_SERVICE_TOKEN_FILE`, data root `secrets/`); T-3415: the telemetry token (`MARKETMIND_TELEMETRY_TOKEN_FILE`, data root `telemetry/`) opens only the events intake, for AI rows | web, server, ideas, trades, market-data, collector, jobs (not ai); the telemetry token: ai and ideas | - |
 <!-- /owners-table -->
 
 ## 3. Data flows
@@ -298,6 +298,13 @@ evening lists and rebuild the evening ranking with the ideas service's own reade
 copies, never the live store); the options lane's regime router reads the backtest's one intraday regime classifier
 (`backtest.core.regime_report.regime_at`) instead of a copy.
 
+Import exception deleted 12 Nov (T-3004): the batch result file contract moved to `shared.contracts.batch_result`, so
+the paper ledger no longer imports the jobs package. Eleven ideas -> backtest/jobs exceptions remain (gate version,
+lookup, freshness, batch health); they need a jobs-written state file with a fail-closed reader.
+
+Import exception added 12 Nov (T-3299, MM-MVP-005): `core/backtest/tools/raw_ticks.py` reads the raw capture day with
+the collector's own row rebuild (read-only replay query, no second copy of the schema).
+
 `core/ideas/ideas/market_regime.py` reads NIFTY's closed day and week trend through the one research rule in backtest
 (the morning market regime word; it replaced the deleted live alert filter's facts module, 8 Nov). In
 `docs/architecture/owners.yaml`.
@@ -369,6 +376,15 @@ Folded from the retired contract docs (T-2529, 31 Oct 2026; old text in git hist
   `observed_at`, `age_seconds`, `reason`; `overall` is FAULT if any source is, else DEGRADED on any WARN or UNAVAILABLE.
   Nothing reads OK without evidence; UNAVAILABLE shows as unknown, never green. Alarm codes: `WORKER_NOT_READY`,
   `WORKER_DEGRADED`, `SERVICE_DOWN`, `KITE_EXPIRED`, `INCIDENT_NEEDS_HUMAN`, `WATCHDOG_STALE`.
+- **Logs, every service in one place** (T-3414, `core/ideas/operations_logs.py`, page System › Logs `/logs`):
+  `GET /api/ideas/operations/logs?service=&level=&since=&until=&q=&limit=`, owner-only at the front door, read-only.
+  It reads the one observability store (`operational_events`: every service's WARNING+ records and named INFO events
+  through `shared.observability`; successful request rows and `page_timing` are not log lines, a 5xx that is not an
+  expected unavailable state is an ERROR) joined with the watchdog's `incidents.jsonl`, the deploy marks and the
+  probe's restarts. `since` = `15m` / `1h` / `today` (IST) / ISO (IST when naive); `level` = the lowest level shown.
+  Answer: `items` newest first, `pinned.errors` / `pinned.incidents`, `counts` per service x level over the whole
+  window, `truncated` past 20,000 rows, `not_collected` (ai, the web server's own console, batch programs' plain output).
+  No new storage: retention is the store's archive-before-prune.
 - **Slow pages and APIs** (T-1661, `shared/observability/page_timing.py`): `GET /api/ideas/operations/slow`, schema
   `mm.operations_slow.v1`, cached 30 s. Items: `page` (settled time from the web beacon `core/web/lib/page-timing.js`),
   `read` (a browser `/api/*` read), `api` (a service route from `http_request` rows); streams are never items. Over
@@ -486,12 +502,12 @@ inventory test):
 
 | Surface | Pages / route modules | HTTP handlers | Domain owner |
 | --- | ---: | ---: | --- |
-| Web Next.js pages | 15 | — | web client views |
+| Web Next.js pages | 17 | — | web client views |
 | Web Next.js API | 0 pages | 12 across 9 route modules | same-origin controllers |
 | Server FastAPI | — | 117 declarations | Server |
-| Orchestrator FastAPI | — | 171 declarations | Orchestrator |
-| Trade Tracker FastAPI | — | 31 declarations | Tracker |
-| Insight Data FastAPI | — | 43 declarations | Insight Data |
+| Orchestrator FastAPI | — | 175 declarations | Orchestrator |
+| Trade Tracker FastAPI | — | 33 declarations | Tracker |
+| Insight Data FastAPI | — | 47 declarations | Insight Data |
 
 Waves: 1, the Settings credential save: Complete as part of the broker feature extraction.
 2, broker and account routes: All 10 route modules delegate to a shared controller and server service with response

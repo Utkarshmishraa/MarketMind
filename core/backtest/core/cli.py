@@ -1,6 +1,6 @@
 """Backtest evidence CLI (T-190). Read-only Kite use; nothing here places orders or approves trades.
 
-    python -m backtest.core.cli fetch [--symbols RELIANCE NIFTY] [--only day 5minute minute options] [--plan]
+    python -m backtest.core.cli fetch [--symbols RELIANCE NIFTY] [--only day 5minute minute options futures_continuous] [--plan]
                                       [--from YYYY-MM-DD]
     python -m backtest.core.cli run [--symbols ...] [--intervals 5minute minute]
                                           [--layers REAL_OPTION MODELLED EQUITY] [--gate [--as-of YYYY-MM-DD]]
@@ -48,7 +48,7 @@ def backfill_progress(plan_result: dict, budget_minutes: float) -> dict:
     their request count is a per-run cap, not a backlog)."""
     rows = [r for r in plan_result["rows"] if r["kind"] != "options" and r.get("symbols")]
     total = sum(r["symbols"] for r in rows)
-    complete = sum(r.get("already_complete", 0) for r in rows)
+    complete = sum(r.get("already_complete") or 0 for r in rows)   # futures_continuous rows carry None
     requests = sum(r["requests"] for r in rows)
     per_night = max(1.0, budget_minutes * 60 * float(plan_result["rate_limit_per_second"]))
     nights = math.ceil(requests / per_night) if requests else 0
@@ -183,6 +183,7 @@ class RejectedWriter:
         self.path = Path(path)
         self.tmp = self.path.with_suffix(self.path.suffix + ".tmp")
         self.count = 0
+        self.no_premium: dict[tuple[str, str], int] = {}   # T-3166: (layer, family) -> PREMIUM_UNAVAILABLE_OR_STALE rows
 
     def __enter__(self) -> "RejectedWriter":
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -193,6 +194,11 @@ class RejectedWriter:
         for line in lines:
             self.handle.write(line + "\n")
             self.count += 1
+            if '"PREMIUM_UNAVAILABLE_OR_STALE"' in line:
+                row = json.loads(line)
+                if row.get("reason_code") == "PREMIUM_UNAVAILABLE_OR_STALE":
+                    key = (str(row.get("layer")), str(row.get("family")))
+                    self.no_premium[key] = self.no_premium.get(key, 0) + 1
 
     def extend(self, rows) -> None:
         self.extend_serialized(json.dumps(r, separators=(",", ":"), default=str) for r in rows)
@@ -223,7 +229,7 @@ def _report_fetch(summary: dict, config: dict, args) -> int:
     line (the batch runner reads a connection error naming market-data as DEPENDENCY_DOWN and tries again while the
     night window lasts); a run that stopped at its budget is a normal resumable night (exit 0); a run inside the
     blackout deferred itself."""
-    from jobs.result import report
+    from shared.contracts.batch_result import report
     if summary.get("status") == "SESSION_EXPIRED":
         from backtest.kite_session import EXIT_KITE_SESSION
         print(summary.get("detail"), file=sys.stderr, flush=True)
@@ -292,7 +298,7 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
     f = sub.add_parser("fetch", help="incremental Kite historical fetch (blackout + rate limit enforced)")
     f.add_argument("--symbols", nargs="*")
-    f.add_argument("--only", nargs="*", choices=["day", "5minute", "minute", "options"])
+    f.add_argument("--only", nargs="*", choices=["day", "5minute", "minute", "options", "futures_continuous"])
     f.add_argument("--plan", action="store_true", help="print the fetch plan (requests, time, disk); no request")
     f.add_argument("--budget-minutes", type=float, default=None,
                    help="stop this run after this many minutes (resumable); default fetch.max_runtime_minutes")
@@ -318,6 +324,8 @@ def main(argv: list[str] | None = None) -> int:
     q.add_argument("family")
     q.add_argument("side", choices=["CE", "PE"])
     args = parser.parse_args(argv)
+    from shared.observability.container_stream import mirror_to_container
+    mirror_to_container()   # T-3417: a run started by hand (docker exec) also shows in `docker logs`
     config = load_config()
 
     if args.command == "fetch" and args.plan:
@@ -393,6 +401,8 @@ def main(argv: list[str] | None = None) -> int:
                 "elapsed_seconds": round(clock.monotonic() - started, 1),
                 # coverage gaps the replay refused to fill with a later catalogue / universe (never a pass)
                 "not_evaluated": engine.not_evaluated_summary(not_evaluated),
+                # T-3166: the paper trials' planned trades with and without premium bars to price them
+                "trial_premium_coverage": engine.trial_premium_coverage(trades, rows.no_premium),
                 # T-2756: how many trades stand on each point-in-time basis (monthly list and survivors counted apart)
                 "evidence_basis": stats.evidence_basis_counts(trades),
                 "data_coverage": data_coverage,
@@ -404,7 +414,7 @@ def main(argv: list[str] | None = None) -> int:
         gaps = meta["not_evaluated"]
         gap_line = not_evaluated_line(gaps)
         print(gap_line, flush=True)
-        from jobs.result import report as job_report
+        from shared.contracts.batch_result import report as job_report
         job_report(len(trades), len(trades), None,
                    detail=f"{len(trades)} trades replayed, statistics written; {gap_line}; {compute_line(summary)}")
         if not trades:   # T-252: an empty replay is a failed night, not a success with empty statistics

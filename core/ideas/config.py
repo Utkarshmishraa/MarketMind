@@ -38,8 +38,19 @@ def _kite_credentials(env_file: Path) -> tuple[str | None, str | None]:
 
 
 def current_kite_credentials(settings: Settings) -> tuple[str | None, str | None]:
-    """Read the current session, retaining injected settings for env-only installs."""
+    """Read the current session, retaining injected settings for env-only installs. T-3391: the app runs on whichever
+    Kite key is logged in, so another registered account's session (its file beside the primary one) counts too; the
+    primary file is read exactly as before."""
+    from shared.contracts.kite_session import PRIMARY_ACCOUNT, key_order, sibling_session_file
     pair = _kite_credentials(settings.server_kite_env_file)
+    for account in key_order():
+        if account == PRIMARY_ACCOUNT:
+            if all(pair):
+                return pair
+            continue
+        other = sibling_session_file(settings.server_kite_env_file, account)
+        if other.is_file() and all(found := _kite_credentials(other)):
+            return found
     if settings.server_kite_env_file.is_file() or any(pair):
         return pair
     return settings.zerodha_api_key, settings.zerodha_access_token

@@ -1,25 +1,37 @@
-// The System tabs (the shell header shows them: components/shell/nav.js PAGE_TABS). Plain module: the server page reads
-// viewOf / redirectFor. System › AI is ?tab=ai.
+// T-3409 (owner 12 Nov 2026: "consolidate the System pages", like Backtest): three System pages, not seven tabs, and AI on
+// its own page (owner 21:05: "AI should be a separate page not inside system").
+//   Health (/system)            can I trade and is everything running: readiness, services, data, the nightly jobs
+//   Kite and accounts (?view=kite)  the Kite keys, both accounts' logins, API use, broker accounts
+//   Setup (?view=setup)         the options lane's strategies, every setting and switch, the stores and backups
+// The old tab addresses land on their new page and card (OLD_VIEWS: the card id after #); System › AI is /ai. Plain
+// module: the server page reads viewOf / redirectFor; the shell header's tabs are components/shell/nav.js PAGE_TABS.
 export const SYSTEM_VIEWS = Object.freeze([
-  ['health', 'Health', 'What needs you now, every service, data age, Kite login and slow pages'],
-  ['jobs', 'Jobs', 'Tonight’s chain, last runs, failures and their reason, the F&O ban list'],
-  ['storage', 'Storage', 'What each store holds, backups, copies and disk left'],
-  ['kite', 'Kite and accounts', 'Kite login, API use, broker accounts'],
-  ['settings', 'Settings', 'Every setting and the owner’s live switches'],
-  ['strategies', 'Strategies', 'The options lane’s scenarios, their decisions today, data health and research results'],
+  ['health', 'Health', 'Can you trade, every service, data age, slow pages and tonight’s jobs'],
+  ['kite', 'Kite and accounts', 'Kite login for each account, the key and secret, API use, broker accounts'],
+  ['setup', 'Setup', 'The options lane’s strategies, every setting and switch, what each store holds and the backups'],
 ]);
 
-/** Old view ids and their new tab (old bookmarks and links land on the new tab). */
-export const OLD_VIEWS = Object.freeze({overview: 'health', services: 'health', accounts: 'kite', checks: 'health'});
+/** Old view ids: their new page (null = Health) and the card they land on. */
+export const OLD_VIEWS = Object.freeze({
+  overview: {view: null}, services: {view: null}, checks: {view: null}, accounts: {view: 'kite'},
+  jobs: {view: null, at: 'jobs-chain'},
+  storage: {view: 'setup', at: 'storage-act'},
+  settings: {view: 'setup', at: 'settings'},
+  strategies: {view: 'setup', at: 'strategy-now'},
+});
+/** System › AI moved to its own page. */
+export const AI_PAGE = '/ai';
 
 export const viewOf = value => (SYSTEM_VIEWS.some(([id]) => id === value) ? value : 'health');
 
-/** The URL an old view id moves to (its other query parameters kept; the hash is kept by the browser), or null. */
+/** The URL an old address moves to (its other query parameters kept), or null for a current address. */
 export function redirectFor(params = {}) {
-  const to = OLD_VIEWS[params.view];
-  if (!to) return null;
+  if (params.tab === 'ai') return AI_PAGE;
+  const old = OLD_VIEWS[params.view];
+  if (!old) return null;
   const q = new URLSearchParams();
-  for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== null && !(k === 'view' && to === 'health')) q.set(k, k === 'view' ? to : String(v));
+  if (old.view) q.set('view', old.view);
+  for (const [k, v] of Object.entries(params)) if (k !== 'view' && v !== undefined && v !== null) q.set(k, String(v));
   const query = q.toString();
-  return query ? `/system?${query}` : '/system';
+  return `/system${query ? `?${query}` : ''}${old.at ? `#${old.at}` : ''}`;
 }

@@ -56,7 +56,7 @@ def test_a_card_whose_stock_had_news_carries_the_research_line():
 def test_the_label_never_changes_the_desk_verdict():
     plain, labelled = card("KEI"), card("KEI")
     nip.mark_with([labelled], BODY, 24)
-    assert desk_action.verdict(plain, "items", advisory=True) == desk_action.verdict(labelled, "items", advisory=True)
+    assert desk_action.verdict(plain, "items") == desk_action.verdict(labelled, "items")
 
 
 def test_one_fetch_per_refresh_period_and_a_failure_is_not_retried_at_once(monkeypatch):

@@ -13,7 +13,7 @@ from types import SimpleNamespace
 import pytest
 import httpx
 
-from jobs import result as job_result
+from shared.contracts import batch_result as job_result
 from jobs.jobs import IST, load_settings, parse_config
 from jobs.runner import DEFERRED, FAILED, SUCCESS, Runner
 from jobs.tests.test_batch_scheduler import CALENDAR, at, job, settings_for

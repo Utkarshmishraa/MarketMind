@@ -78,6 +78,19 @@ def test_state_line_reads_as_a_state():
     assert "PRICE NOT BELIEVABLE" in position_state.state_line({"tradingsymbol": "X", "stop_doubt": {"level": 1}})
 
 
+def test_a_price_through_its_stop_with_no_event_reads_past_the_stop():
+    """Committee review 13 Nov 2026 (action 7): account B's NIFTY 25500 CE arrived at 19:30 already under its stop (LTP
+    102.60, stop 113.20) with only an opened event, and read ON PLAN (old code: events only)."""
+    leg = {"tradingsymbol": "NIFTY25NOV25500CE", "side": "BUY", "ltp": 102.60, "current_stop": 113.20,
+           "levels": {"status": "AVAILABLE", "stop": 113.20}, "events_seen": ["PERSONAL_OPENED"]}
+    assert position_state.word_of(leg) == "PAST RULE STOP"
+    assert position_state.word_of({**leg, "ltp": 120.0}) == "ON PLAN"
+    assert position_state.word_of({**leg, "user_plan": {"stop": 100.0}}) == "ON PLAN"   # the owner's own stop is in force
+    sold = {**leg, "side": "SELL", "ltp": 113.20, "current_stop": 113.20}
+    assert position_state.word_of(sold) == "PAST RULE STOP" and position_state.word_of({**sold, "ltp": 110.0}) == "ON PLAN"
+    assert position_state.word_of({**leg, "ltp": None}) == "ON PLAN"                   # no price: no claim
+
+
 # ── through the Tracker: what was delivered, what stayed in History ──
 def delivered(tracker):
     with tracker.repo.connect() as conn:

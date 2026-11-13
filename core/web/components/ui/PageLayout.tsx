@@ -27,10 +27,10 @@ export interface PageLayoutProps {
 export default function PageLayout({kpis, cards, list, top, children, drawers, label, fill = false}: PageLayoutProps) {
   const hasList = Boolean(list);
   const pageRef = useRef<HTMLDivElement>(null);
-  // T-2419 (owner 30 Oct: selecting a card far down the Desk / Charts list jumped the page to the top): with a list
-  // column, the main column (the selected case and its cards) stays in view beside the list while the one page
-  // scroller moves the list (ui.css sticky .ui-main). Its height is the page scroller's own visible height, measured
-  // here because the shell's header rows differ per page and per width (never a typed pixel value).
+  // T-3401 (owner 12 Nov 2026), was T-2419: with a list column, the list scrolls on its own and the main column (the
+  // selected case and its cards) stays fixed in view beside it (ui.css .ui-side-scroll and .ui-main). Both are at most
+  // the page scroller's own visible height, measured here because the shell's header rows differ per page and per
+  // width (never a typed pixel value).
   useEffect(() => {
     const page = pageRef.current;
     const scroller = page?.closest('#shell-content') as HTMLElement | null;
@@ -46,7 +46,7 @@ export default function PageLayout({kpis, cards, list, top, children, drawers, l
       <DrawerProvider>
         {kpis && kpis.length ? <KpiStrip kpis={kpis} label={`${label}: key figures`} /> : null}
         <div className="ui-content" data-list={hasList ? 'side' : undefined}>
-          {hasList ? <div className="ui-list" role="region" aria-label={`${label}: list`}>{list}</div> : null}
+          {hasList ? <div className="ui-list ui-side-scroll" role="region" aria-label={`${label}: list`}>{list}</div> : null}
           <div className="ui-main">
             {top || null}
             {cards ? <CardGrid cards={cards} hasList={hasList} label={`${label}: cards`} fill={fill} /> : children}

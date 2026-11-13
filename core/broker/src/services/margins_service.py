@@ -83,6 +83,19 @@ def normalise(data) -> dict:
     return out
 
 
+def _book_key_account() -> str | None:
+    """T-3408: the funds behind Room today and the risk budget are the MAIN BOOK's (T-3391, kite_limits.yaml role book):
+    the book account while its session is stored, else the primary account (one logged-in key runs everything, as
+    market-data's account reads do). Old code: always the primary account, so with account B as the book the day's
+    room was read from account A's funds. None = the primary account (its old call shape)."""
+    from shared.contracts.kite_session import PRIMARY_ACCOUNT, book_account
+    from src.services import kite_auth_service as auth
+    book = book_account().id
+    if book != PRIMARY_ACCOUNT and all(auth.credentials(book)):
+        return book
+    return None
+
+
 def _read(client: httpx.Client | None) -> dict:
     from shared.contracts import gateway_reads
     if client is None and gateway_reads.on():   # T-1555: through the market-data gateway (default off)
@@ -92,14 +105,15 @@ def _read(client: httpx.Client | None) -> dict:
         except gw.GatewayReadError as error:
             code = {"TOKEN_EXPIRED": SESSION_INVALID, "UNCONFIGURED": UNCONFIGURED}.get(error.status, UNAVAILABLE)
             raise MarginsError(code) from None
+    account = _book_key_account()
     try:
-        headers = bp._headers()
+        headers = bp._headers(account) if account else bp._headers()
     except bp.KiteUnconfigured:
         raise MarginsError(UNCONFIGURED) from None
     owned = client is None
     client = client or _new_client()
     try:
-        data = bp._get_json(client, PATH, headers)
+        data = bp._get_json(client, PATH, headers, account) if account else bp._get_json(client, PATH, headers)
     except bp.KiteSessionInvalid:
         raise MarginsError(SESSION_INVALID) from None
     except Exception:  # timeout, network, non-200, non-JSON, non-success: one fixed code, no upstream text
@@ -185,8 +199,9 @@ def _session() -> str | None:
     from shared.contracts import gateway_reads
     if gateway_reads.on():
         return None
+    account = _book_key_account()   # T-3408: the session of the key the funds are read on
     try:
-        auth = bp._headers()["Authorization"]
+        auth = (bp._headers(account) if account else bp._headers())["Authorization"]
     except bp.KiteUnconfigured:
         return None
     import hashlib

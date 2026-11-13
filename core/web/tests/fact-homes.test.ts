@@ -473,16 +473,17 @@ async function kpiStrips(): Promise<Record<string, Array<{label: string}>>> {
   const {paperKpis} = await import('../components/paper-ledger/paper-board.js');
   out['/paper-ledger'] = paperKpis({live: null, replay: null});
   const {healthKpis, healthSummary} = await import('../components/system/health-summary.js');
-  out['/system'] = healthKpis(healthSummary({now: Date.parse('2026-10-30T10:00:00+05:30')}), true);
+  const {overallKpi} = await import('../components/system/system-screens.js');
+  // T-3409: Health (the Jobs tab joined it) keeps its six tiles: the jobs' facts are on their cards
+  out['/system'] = [...healthKpis(healthSummary({now: Date.parse('2026-10-30T10:00:00+05:30')}), true), overallKpi({board: null})];
   const {kiteAccountsKpis} = await import('../components/system/kite-accounts-model.js');
   out['/system?view=kite'] = kiteAccountsKpis({state: null, usage: undefined, accounts: undefined});
-  const {overallKpi} = await import('../components/system/system-screens.js');
-  const {jobsKpis} = await import('../components/system/jobs-model.js');
-  out['/system?view=services'] = [overallKpi({board: null}), ...jobsKpis({health: null, rows: [], next: null})];
   const {storageKpis} = await import('../components/system/storage-model.js');
-  out['/system?view=storage'] = storageKpis(null);
+  const {strategyKpis} = await import('../components/system/strategies-model.js');
+  const {setupKpis} = await import('../components/system/setup-model.js');
+  out['/system?view=setup'] = setupKpis(strategyKpis(null, {loading: true}), storageKpis(null));
   const {systemAiKpis} = await import('../components/ai/ai-screens.ts');
-  out['/system?tab=ai'] = systemAiKpis(null);
+  out['/ai'] = systemAiKpis(null);
   return out;
 }
 

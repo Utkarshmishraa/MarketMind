@@ -1,7 +1,8 @@
 """T-3313 (owner 12 Nov 2026): market data runs on ANY one Kite key, the one in the primary session file. Swapping that
 key to another Zerodha account is config only: the reads go out with the new key at once, and the old key's remembered
-rejection (kept across a restart) never blocks it. A further registered account never reaches market-data. Mocked
-transport; no Kite."""
+rejection (kept across a restart) never blocks it. T-3391: a further registered account's key is used too when it is
+logged in (test_t3391_two_keys.py); with one account registered only the primary session is read. Mocked transport;
+no Kite."""
 from __future__ import annotations
 
 import asyncio
@@ -57,8 +58,8 @@ def test_t3313_the_old_keys_rejection_never_blocks_the_new_key(session, tmp_path
     assert asyncio.run(restarted._get("/quote")) == {"ok": True} and second.seen == ["token keyB:tokB"]
 
 
-def test_t3313_market_data_reads_only_the_primary_session(monkeypatch, tmp_path):
-    """A further account's file is never read here: market-data asks for the session with no account."""
+def test_t3313_one_account_reads_only_the_primary_session(monkeypatch, tmp_path):
+    """With one account registered, market-data asks for the primary session only (no account argument)."""
     asked = []
 
     def creds(*args, **kwargs):

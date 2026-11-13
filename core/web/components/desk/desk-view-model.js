@@ -3,6 +3,7 @@
 // file only groups the served rows into the three sections, says when a part could not be read, and works out ages.
 // It never imports the shared desk brain (lib/desk-logic). Pure: no DOM, fetch, storage or clock of its own.
 import {coarseDuration} from '@/lib/ui-core/age.js';
+import {alertChartHref} from '@/lib/alert-chart-link';
 import {settingLine} from './take-summary';
 
 export const DESK_VIEW_PATH = '/api/ideas/desk/view';
@@ -18,7 +19,7 @@ export const BANDS = Object.freeze([
   {id: 'watch', title: 'Watch', open: true},
   {id: 'info', title: 'Info', open: false},
 ]);
-const PART_WORDS = Object.freeze({ideas: 'Ideas', positions: 'Your positions', alerts: 'Alerts', index: 'Index prices',
+const PART_WORDS = Object.freeze({ideas: 'Ideas', alerts: 'Alerts', index: 'Index prices',
   watch: 'Watch list', replay: 'This replay', review: 'This session', lane: 'The lane check'});
 
 /** The KPI line as served (numbers only): "Ready 2 · Alerts today 51 · ...". A viewer's stripped read has no owner figures. */
@@ -27,26 +28,34 @@ export function kpiLine(body) {
 }
 
 // the tone of a status word (presentation only; the word itself comes from the server)
-const TONES = Object.freeze({'Ready': 'act', 'At stop': 'crit', 'New': 'act', 'Stale': 'warn', 'Thin': 'warn', 'Blocked': 'warn'});
+const TONES = Object.freeze({'Ready': 'act', 'New': 'act', 'Stale': 'warn', 'Thin': 'warn', 'Blocked': 'warn'});
 
 export const toneOf = status => TONES[status] || 'info';
 
-/** The served rows in their three bands (server order kept). A body without rows gives three empty bands. Owner 10 Nov
- *  2026: the Desk shows ideas still to take; a position you hold lives on Trades and is never a row here (stopLine). */
+/** The served rows in their three bands (server order kept). A body without rows gives three empty bands. Owner 10 and
+ *  12 Nov 2026: the Desk shows ideas still to take; a position you hold lives on Trades (the server sends none). */
 export function deskSections(body) {
-  const rows = (Array.isArray(body?.rows) ? body.rows : []).filter(r => r && r.group !== 'position');
+  const rows = (Array.isArray(body?.rows) ? body.rows : []).filter(Boolean);
   return BANDS.map(b => ({...b, rows: rows.filter(r => r.band === b.id)}));
 }
 
-export const TRADES_HREF = '/personal-trades';
-/** Owner 10 Nov 2026: your held positions at their stop as ONE compact line ("NIFTY NOV 25000 PE at stop", or
- *  "2 positions at stop"), linking to Trades; null when none is at its stop. */
-export function stopLine(body) {
-  const hits = (Array.isArray(body?.rows) ? body.rows : []).filter(r => r && r.group === 'position' && r.status === 'At stop');
-  if (!hits.length) return null;
-  const one = hits.length === 1;
-  return {text: one ? `${hits[0].label} at stop` : `${hits.length} positions at stop`, link: 'open Trades',
-    href: one && hits[0].href ? hits[0].href : `${TRADES_HREF}?sort=risk`, count: hits.length};
+// the levels the "Take this?" summary already shows (./take-summary.js): drawn once
+const TAKE_LEVELS = new Set(['entry', 'stop', 't1']);
+
+/** Owner 12 Nov 2026 (T-3402): the selected row's case as served (core/ideas/desk_view_case.py): why it fired (an
+ *  idea) or what fires it (a level, a pick), the levels to watch and its Charts link. `take`: the idea's Take this?
+ *  summary is drawn above, so its entry, stop and T1 are not repeated, and its case head carries the chart. Null for a
+ *  row the server sent no case. */
+export function caseView(row, {take = false} = {}) {
+  const c = row?.case && typeof row.case === 'object' ? row.case : null;
+  if (!c) return null;
+  const why = (Array.isArray(c.why) ? c.why : []).filter(w => typeof w === 'string' && w);
+  const levels = (Array.isArray(c.levels) ? c.levels : []).filter(l => l && l.name && l.value && !(take && TAKE_LEVELS.has(l.key)));
+  const chart = c.chart && typeof c.chart === 'object' && c.chart.symbol ? c.chart : null;
+  // an idea opens at its alert time with its levels; a level or a pick (no time) opens its symbol (parseChartLink)
+  const plainHref = s => `/chart?${new URLSearchParams({symbol: String(s)}).toString()}`;
+  const href = take || !chart ? null : (chart.at ? alertChartHref({...chart, what: 'alert'}) : null) || plainHref(chart.symbol);
+  return {whyTitle: row.kind === 'idea' ? 'Why it fired' : 'What fires it', why, levels, chartHref: href};
 }
 
 /** The row the case column opens with until you pick one (the old Desk's default selection): the first Act now idea,
@@ -159,29 +168,21 @@ export function newSince(rows, since) {
   return n ? `${n} new` : '';
 }
 
-/** The tab title's count: the act-now rows that need you (a new alert, a position at its stop). */
+/** The tab title's count: the act-now rows that need you (a new alert). */
 export const needsYouCount = body => (Array.isArray(body?.rows) ? body.rows : [])
-  .filter(r => r && r.band === 'act' && (r.status === 'New' || r.status === 'At stop')).length;
-
-/** The live Desk's head links, as the old KPI drawers had them: the paper trades of today and the alert history. */
-export const HEAD_LINKS = Object.freeze([
-  {key: 'paper', href: '/paper-ledger', text: 'Paper trades today ›'},
-  {key: 'alerts', href: '/orchestrator?review=alerts', text: 'Alert history ›'},
-]);
+  .filter(r => r && r.band === 'act' && r.status === 'New').length;
 
 /** Every string the page draws from one body (the screen-words test: no ticket numbers or internal codes). */
 export function screenStrings(body, now) {
   const out = [...partLines(body).map(p => p.text), ...BANDS.map(b => b.title), ...kpiLine(body).map(k => k.text)];
   if (body?.label) out.push(body.label);
-  if (body?.day?.alert_text) out.push(body.day.alert_text);
-  if (body?.day?.my_sides) out.push(body.day.my_sides);
   const next = scannerLine(body, now);
   if (next) out.push(next);
   for (const r of Array.isArray(body?.rows) ? body.rows : []) {
     out.push(r.label, r.status, r.why || '', numbersLine(r, now), ...rowChips(r).map(c => c.text), ...rowLines(r), settingLine(r));
+    const c = caseView(r);
+    if (c) out.push(c.whyTitle, ...c.why, ...c.levels.flatMap(l => [l.name, l.value, l.sub || '']));
   }
-  const stop = stopLine(body);
-  if (stop) out.push(stop.text, stop.link);
   if (body?.day?.text) out.push(body.day.text);
   return out.filter(Boolean);
 }

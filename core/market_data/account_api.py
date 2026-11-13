@@ -1,17 +1,27 @@
 """T-1554 / T-1555: the account reads and the Kite permission probe, served by the one Kite caller (market-data).
 
-GET /api/account/{name} (holdings, trades, orders, profile, margins: shared.contracts.gateway_reads.ACCOUNT_PATHS) and
+GET /api/account/{name} (holdings, trades, orders, profile, margins, auctions, alerts:
+shared.contracts.gateway_reads.ACCOUNT_PATHS), GET /api/account/alerts/{uuid}/history (T-3393: one Kite alert's trigger
+history, read only) and
 GET /api/diagnostics/kite go through this process's Kite client, so they share its endpoint-class queues, the shared
 limiter and the rejected-token memory. Read only when the callers' switch ``MIA_KITE_GATEWAY_READS`` is on (default
 off); the account bodies are passed through as Kite returned them and never logged. Nothing here orders anything."""
 from __future__ import annotations
 
+import re
 from datetime import date, datetime, timedelta, timezone
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Query
 
 import shared.session
+from market_data import kite_switches
 from shared.contracts.gateway_reads import ACCOUNT_PATHS
+from shared.contracts.kite_session import account_of
+
+
+# T-3418: the account reads the owner can switch off (core/config/kite_api_catalogue.yaml rows with switch: true)
+SWITCHED = frozenset({"auctions", "alerts"})
+ALERT_UUID = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
 
 
 def probes(today: date) -> list[tuple[str, str, dict | None]]:
@@ -26,12 +36,30 @@ def probes(today: date) -> list[tuple[str, str, dict | None]]:
 
 def install(app: FastAPI, data) -> None:
     @app.get("/api/account/{name}")
-    async def account(name: str):
+    async def account_read(name: str, account: str | None = Query(default=None, max_length=16)):
+        """T-3396: ``account`` (a registered Kite account id) reads that account's own book on its own key and budget
+        (holdings and auctions per account); without it the read goes on the book's key, as before."""
         path = ACCOUNT_PATHS.get(name)
         if path is None:
             raise HTTPException(status_code=404, detail="unknown account read")
-        body = await data.kite._get(path)          # a KiteError is the app's 503 / 502 answer with its status
+        if account is not None and account_of(account) is None:
+            raise HTTPException(status_code=404, detail="unknown Kite account")
+        if name in SWITCHED and await kite_switches.off(name):   # T-3418: the owner switched this read off
+            return kite_switches.switched_off_answer()
+        # a KiteError is the app's 503 / 502 answer with its status
+        body = await (data.kite._get(path) if account is None else data.kite._get(path, account=account))
         return {"provider": "KITE", "read": name, "data": body,
+                "as_of": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+
+    @app.get("/api/account/alerts/{uuid}/history")
+    async def alert_history(uuid: str):
+        """T-3393: Kite GET /alerts/{uuid}/history (the trigger history of one of the owner's Kite alerts), read only."""
+        if not ALERT_UUID.fullmatch(uuid):
+            raise HTTPException(status_code=422, detail="not a Kite alert id")
+        if await kite_switches.off("alerts"):   # T-3418: switched with the alerts read
+            return kite_switches.switched_off_answer()
+        body = await data.kite._get(f"/alerts/{uuid}/history")
+        return {"provider": "KITE", "read": "alert_history", "data": body,
                 "as_of": datetime.now(timezone.utc).isoformat(timespec="seconds")}
 
     @app.get("/api/diagnostics/kite")

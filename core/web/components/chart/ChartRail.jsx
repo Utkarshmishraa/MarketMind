@@ -56,7 +56,7 @@ export function ChartRail({sections, selectedKey, onSelect, currentWatchItem, ma
     </SideSection>
   );
   return (
-    <SideNav label="Symbols" className={`${styles.rail} ${styles.side}`} data-side="rail"
+    <SideNav label="Symbols" className={`${styles.rail} ${styles.side} ui-side-scroll`} data-side="rail"
       onPointerEnter={() => setHeld(h => h || sections)} onPointerLeave={e => { if (!e.currentTarget.contains(document.activeElement)) setHeld(null); }}
       onFocusCapture={() => setHeld(h => h || sections)} onBlurCapture={e => { if (!e.currentTarget.contains(e.relatedTarget)) setHeld(null); }}>
       {shown.map(section)}

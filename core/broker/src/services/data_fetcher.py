@@ -890,10 +890,10 @@ def _search_yahoo_symbol(query: str) -> str | None:
 
 def _has_kite_credentials() -> bool:
     try:
-        from src.services.kite_auth_service import _read_env
+        from src.services.kite_auth_service import any_account_logged_in
     except Exception:
         return False
-    return bool(_read_env("ZERODHA_API_KEY") and _read_env("ZERODHA_ACCESS_TOKEN"))
+    return any_account_logged_in()   # T-3391: whichever key is logged in
 
 
 def _source_chain() -> tuple:

@@ -37,6 +37,9 @@ PHRASES = {
     # T-1188 (spec 16): decision outcome, Desk actions, feed state and research runs (one line per event)
     'decision_outcome': 'Decision {outcome} for {symbol}',
     # T-2593: one line per gate verdict (PASS / BLOCK), why, the strategy and the policy version it was judged with
+    # T-3417: the backtest rebuild's start / heartbeat / finish / stop, each a ready sentence (field `line`)
+    'backtest_rebuild_started': '{line}', 'backtest_rebuild_heartbeat': '{line}',
+    'backtest_rebuild_finished': '{line}', 'backtest_rebuild_stopped': '{line}',
     'backtest_gate_verdict': 'Gate {outcome} for {family} on {symbol}: {reason} (policy {policy_version}, {mode})',
     'desk_action': 'Desk {action} on {symbol}',
     'ws_connected': 'Kite live feed connected',
@@ -121,6 +124,8 @@ def _render(message: str, event: str | None, fields: dict | None) -> tuple[str, 
             worst = max(stages, key=stages.get)
             return (f"Desk refresh took {pairs.get('total_s', '?')} s (target under 1 s); slowest part: "
                     f"{STAGE_WORDS.get(worst, worst.replace('_', ' '))} {stages[worst]:.2f} s"), set()
+    if name in PHRASES and PHRASES[name] == '{line}' and fields.get('line'):   # T-3417: a ready plain sentence
+        return str(fields['line']), set(fields)
     if name in PHRASES:
         values = {**{k: _text(v) for k, v in fields.items()}, **pairs}   # the message's own pairs win
         used = set(re.findall(r'{(\w+)}', PHRASES[name]))

@@ -92,6 +92,8 @@ def joined(body: dict) -> dict:
             ev = row.get("event_check")
             if isinstance(ev, dict) and isinstance(ev.get("events"), list):
                 ev["events"] = [shared["events"][i] for i in ev["events"]]
+            if isinstance(row.get("backtest_advisory"), str):   # D-013: a backtest verdict, sent once
+                row["backtest_advisory"] = copy.deepcopy(shared["advisories"][row["backtest_advisory"]])
             gate = row.get("risk_gate")   # T-3115: a gate check's words, sent once
             if isinstance(gate, dict) and isinstance(gate.get("checks"), list):
                 gate["checks"] = [{**(shared.get("checks") or {}).get(ch["name"], {}), **ch} for ch in gate["checks"]]

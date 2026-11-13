@@ -1,5 +1,5 @@
 // Private app links: loopback is local to this PC. T-1225: the separate AIAD web app is retired, so every AI and
-// knowledge link is a same-origin page of this app (T-1403: /system?tab=ai, /news?tab=knowledge).
+// knowledge link is a same-origin page of this app (T-3409: /ai).
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -46,7 +46,7 @@ describe('knowledge links in browser components (T-1225)', () => {
     for (const html of [panel]) {
       expect(html).not.toMatch(LOOPBACK_URL);
       expect(html).not.toContain(':3100');
-      expect(html).toContain('href="/system?tab=ai"');   // T-2448: AI library figures are on System › AI
+      expect(html).toContain('href="/ai"');   // T-2448: AI library figures are on the AI page (T-3409: /ai)
     }
   });
 });

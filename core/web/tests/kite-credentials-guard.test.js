@@ -7,6 +7,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GET as kiteLogin } from '../app/api/kite/login/route.js';
 import { POST as saveCredentialsRoute } from '../app/api/kite/credentials/route.js';
 import { KITE_LOGIN_PATH, saveKiteAppCredentials } from '../lib/api-client.js';
+import { NextRequest } from 'next/server';
+import { middleware } from '../middleware.js';
+import { viewOnlyRefused } from '../lib/service-write-routes.js';
 
 const ROOT = join(__dirname, '..');
 const SOURCE_DIRS = ['app', 'lib', 'components', 'hooks'];
@@ -162,7 +165,7 @@ describe('T-083 server-side credentials route', () => {
     vi.stubGlobal('fetch', fetchMock);
 
     const request = new Request('http://localhost:3000/api/kite/credentials', {
-      method: 'POST', headers: { 'content-type': 'application/json' },
+      method: 'POST', headers: { 'content-type': 'application/json', host: 'localhost:3000' },
       body: JSON.stringify({ api_key: FAKE_KEY, api_secret: 'fixture-secret' }),
     });
     const res = await saveCredentialsRoute(request);
@@ -174,5 +177,60 @@ describe('T-083 server-side credentials route', () => {
     expect(text).not.toContain('fixture-secret');
     expect(JSON.parse(text)).toEqual({ saved: true, hasApiKey: true, apiKeyHint: 'fixt…' });
     expect(fetchMock.mock.calls[0][0]).toBe('http://127.0.0.1:8000/kite/credentials');
+    expect(fetchMock.mock.calls[0][1].headers['x-marketmind-loopback-write']).toBe('1');   // the owner's mark
+  });
+});
+
+// Committee review 13 Nov 2026 (security P1, action 3): the Kite key/secret save was reachable by a viewer (a ts.net Host
+// with no login, a loopback Host carrying a login header, a MIA_ALLOWED_HOSTS name): middleware.js refused only proxied
+// writes and /api/service-write. Now every non-GET /api route is refused unless the web server marks the request as the
+// owner's; the route handler checks it too and only then sends the broker the owner's mark.
+describe('owner-only writes on every /api route', () => {
+  const TS = 'utkarsh-1.tailfa041a.ts.net';
+  const OWNER = 'owner@example.com';
+  const post = (path, { host = TS, login, body } = {}) => {
+    const headers = new Headers({ host, 'sec-fetch-site': 'same-origin', origin: `https://${host}`, 'content-type': 'application/json' });
+    if (login) headers.set('tailscale-user-login', login);
+    return new NextRequest(new URL(path, `https://${host}`), { method: 'POST', headers, body: body ?? '{}' });
+  };
+  afterEach(() => { delete process.env.MIA_OWNER_TAILSCALE_LOGINS; delete process.env.MIA_ALLOWED_HOSTS; });
+
+  it('middleware refuses a viewer or tester POST to /api/kite/credentials (old code: passed)', async () => {
+    process.env.MIA_OWNER_TAILSCALE_LOGINS = OWNER;
+    process.env.MIA_ALLOWED_HOSTS = 'marketmind.lan';
+    for (const who of [{}, { host: '127.0.0.1:4000', login: OWNER }, { host: 'marketmind.lan' }, { login: 'friend@example.com' }]) {
+      const response = await middleware(post('/api/kite/credentials', who));
+      expect(response.status, JSON.stringify(who)).toBe(403);
+      expect(await response.json()).toEqual({ detail: 'View only from this device' });
+    }
+  });
+
+  it('middleware refuses a viewer write to any /api route handler, any spelling; asking the AI stays open', async () => {
+    process.env.MIA_OWNER_TAILSCALE_LOGINS = OWNER;
+    for (const path of ['/api/shell/machine', '/api/kite/login', '/api/development/board', '/api/market-data/x',
+      '/api/new-handler', '/api//kite/credentials', '/%61pi/kite/credentials', '/api/kite/%63redentials']) {
+      expect((await middleware(post(path))).status, path).toBe(403);
+    }
+    for (const path of ['/api/ideas/ask', '/api/ideas/desk/ai/ask', '/api/broker/kite/complete'])
+      expect((await middleware(post(path))).status, path).not.toBe(403);
+    expect(viewOnlyRefused('POST', '/api/kite/credentials')).toBe(true);
+    expect(viewOnlyRefused('GET', '/api/kite/credentials')).toBe(false);
+  });
+
+  it('the owner (this PC, or a listed login) still saves', async () => {
+    process.env.MIA_OWNER_TAILSCALE_LOGINS = OWNER;
+    for (const who of [{ host: '127.0.0.1:4000' }, { login: OWNER }])
+      expect((await middleware(post('/api/kite/credentials', who))).status, JSON.stringify(who)).toBe(200);
+  });
+
+  it('the route handler refuses a non-owner itself and never calls the broker', async () => {
+    process.env.MIA_OWNER_TAILSCALE_LOGINS = OWNER;
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    for (const who of [{}, { login: 'friend@example.com' }, { host: '127.0.0.1:4000', login: OWNER }]) {
+      const res = await saveCredentialsRoute(post('/api/kite/credentials', { ...who, body: JSON.stringify({ api_key: FAKE_KEY, api_secret: 's' }) }));
+      expect(res.status, JSON.stringify(who)).toBe(403);
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

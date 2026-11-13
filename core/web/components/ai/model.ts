@@ -182,5 +182,5 @@ export interface BoardView {
 export function mapBoard(board: OpsBoard): BoardView {
   const cards = list(board.cards).map((c) => mapSystemCard(c as OpsSystemCard));
   const labels = Object.fromEntries(cards.map((c) => [c.id, c.title]));
-  return {header: mapHeader(board.header, board.computed_at, labels), cards};   // T-1403: the AI figures are System › AI (./ai-screens)
+  return {header: mapHeader(board.header, board.computed_at, labels), cards};   // T-1403: the AI figures are the AI page (./ai-screens)
 }

@@ -185,7 +185,7 @@ def run(argv: list[str] | None = None) -> int:
         exit_session_invalid(exc)
     code, message = verdict(result)
     warn_missing(date.fromisoformat(args.session), result.get("missing") or [], "signal_contracts")
-    from jobs.result import report
+    from shared.contracts.batch_result import report
     report(result["written"], result["written"] + result["already"], result["contracts"], detail=message)
     print(message, file=sys.stderr if code else sys.stdout, flush=True)
     return code

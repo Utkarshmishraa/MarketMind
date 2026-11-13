@@ -130,7 +130,7 @@ def _body(mode: str, session: str, label: str, rows: list[dict], parts: dict, kp
     order = {ACT: 0, WATCH: 1, INFO: 2}
     rows = sorted(rows, key=lambda r: (order[r["band"]], str(r.get("at") or "")))
     core = {"rows": rows, "parts": parts, "kpis": kpis,
-            "day": {"text": text, "alert_load": None, "alert_text": None, "as_of": None}}
+            "day": {"text": text}}   # the day's one line (a replay's lane verdict, a review's summary)
     version = hashlib.sha1(json.dumps(core, sort_keys=True, default=str).encode()).hexdigest()[:16]
     return {"view": "desk", "mode": mode, "session": session, "label": label, "live_href": LIVE_HREF, **core,
             "version": version, **(extra or {}), "disclaimer": "Decision support only. Nothing here places an order."}

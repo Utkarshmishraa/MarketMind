@@ -13,9 +13,10 @@
                      running image (data_backup.snapshot: backup API for SQLite, SHA-256 manifest, COMPLETE, then
                      verify) writes local-data\volume-backup\<YYYY-MM-DD>\<volume>\. The day's folder is built as
                      <date>.partial and replaces the earlier copy of that day only when every volume verified; the newest
-                     day folder is kept (owner 6 Nov 2026: 1 day, the external drive holds copies; data-volumes.json after_close.keep_days). Holds the Run-Docker lock while it copies the volumes (never in parallel with a deploy or the nightly
-                     snapshot); T-3084: that lock is released before the copy to the external drive, which keeps its own
-                     lock (RunDockerLock.ps1 Enter-MmExternalCopyLock) until the prune has run. T-1449 (owner 1 Nov 2026): plain copies, checked by verify. T-3028 (owner 6 Nov
+                     day folder is kept (owner 6 Nov 2026: 1 day, the external drive holds copies; data-volumes.json after_close.keep_days). T-3084 (12 Nov 2026: a deploy waited 30 min
+                     behind this copy's verify and failed): it takes NO Run-Docker lock, like the hourly safety copy: it only
+                     reads the volumes with its own docker run (no compose project change), so a deploy runs beside it. One
+                     copy at a time by its own lock (RunDockerLock.ps1 Enter-MmExternalCopyLock) until the prune has run. T-1449 (owner 1 Nov 2026): plain copies, checked by verify. T-3028 (owner 6 Nov
                      2026): incremental and compressed (--base the newest verified day folder, --compress): an
                      unchanged file is a hard link to its verified copy there, so the day costs only what changed;
                      an image without those options (after a rollback) takes a full copy (full_copies in the log).
@@ -34,7 +35,6 @@ param(
     [string]$CalendarFile = '',
     [string]$BackupRoot = '',
     # tests only (deploy\docker\tests\Test-ExternalCopyGuard.ps1): their own locks, external folder and a stub copy script
-    [string]$LockName = 'Global\MarketMind-RunDocker',
     [string]$ExternalLockName = 'Global\MarketMind-ExternalCopy',
     [string]$External = '',
     [string]$CopyScript = ''
@@ -174,7 +174,6 @@ try {
     # T-3084: the external-copy lock first (Enter-MmExternalCopyLock): a second copy never rebuilds the folders this one
     # is still copying to the external drive; held until the prune below has run, released when this process exits
     $externalLock = Enter-MmExternalCopyLock -Action 'after-close-copy' -WaitMinutes 20 -Name $ExternalLockName
-    $lock = Enter-RunDockerLock -Action 'after-close-copy' -WaitMinutes 20 -Name $LockName
     $day =[DateTime]::Parse($window.ClockIst.Substring(0, 10)).ToString('yyyy-MM-dd')
     $partial = Join-Path $BackupRoot "$day.partial"
     if (Test-Path -LiteralPath $partial) { Remove-Item -LiteralPath $partial -Recurse -Force }   # an earlier failed run's unfinished copy
@@ -226,9 +225,6 @@ try {
     } else {
         Rename-Item -LiteralPath $partial -NewName $day
     }
-    # T-3084: the volumes are copied and no docker call follows: a deploy need not wait for the external drive
-    $lock.ReleaseMutex(); $lock.Dispose(); $lock = $null
-    $entry.docker_lock_seconds = [int]((Get-Date) - $started).TotalSeconds
     # retention: the newest N verified day folders; only folders named like a day are ever removed, and (owner 6 Nov
     # 2026: "data on D drive only to be deleted once a copy is done on external drive") only when Copy-BackupToDrive.ps1
     # has a verified copy of that day on the external drive (<external_copy>\<PC>-volume-backup-<day>; that folder is

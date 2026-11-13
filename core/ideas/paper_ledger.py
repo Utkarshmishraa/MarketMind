@@ -285,6 +285,60 @@ def net_of(fill: float, exit_fill: float, lot: float, costs_cfg: dict, base: dic
                      exit_quoted=exit_quoted, exchange=exchange, symbol=symbol, at_entry=at_entry, at_exit=at_exit)
 
 
+# T-3390 (live 12 Nov: 13 BREAKOUT / PULLBACK stock rows closed at target and 56 open with no rupee figure): a paper
+# stock trade is sized like the backtest's cash layer (backtest.yaml equity.notional_rupees, UNCALIBRATED) and costed
+# with the one cash-equity tariff (option_charges.tariff_charges) plus costs.yaml's slippage per side.
+BACKTEST_FILE = Path(__file__).resolve().parents[1] / "config" / "backtest.yaml"
+EQUITY_SIZE_BASIS = "UNCALIBRATED: floor(backtest.yaml equity.notional_rupees / entry) shares, the backtest's cash sizing"
+
+
+def equity_notional(path: Path = BACKTEST_FILE) -> float | None:
+    """The rupees one paper stock trade buys (backtest.yaml engine.equity.notional_rupees); None when not configured."""
+    raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    value = _num((((raw.get("engine") or {}).get("equity")) or {}).get("notional_rupees"))
+    return value if value is not None and value > 0 else None
+
+
+def equity_quantity(entry: float | None, notional: float | None) -> int | None:
+    """Shares of one paper stock trade: floor(notional / entry), at least 1 (the backtest's rule); None when unknown."""
+    if entry is None or entry <= 0 or notional is None or notional <= 0:
+        return None
+    return max(1, int(notional // entry))
+
+
+def equity_product(horizon: str | None, entry_at, exit_at) -> str:
+    """MIS (intraday tariff) for a cash trade closed the day it opened, CNC (delivery) once held overnight: the
+    backtest's holding-period rule. An INTRADAY cash short is always MIS."""
+    if str(horizon or "").upper() == "INTRADAY":
+        return "MIS"
+    start, end = _at(entry_at), _at(exit_at)
+    if start is None or end is None:
+        return "CNC"     # unknown dates: the dearer delivery tariff, never the cheaper guess
+    return "MIS" if end.astimezone(clk.IST).date() <= start.astimezone(clk.IST).date() else "CNC"
+
+
+def equity_net(fill: float, exit_fill: float, quantity: int, side: str, costs_cfg: dict | None, product: str,
+               risk: float | None = None) -> dict:
+    """The net of one paper cash-equity trade of ``quantity`` shares: gross, charges (option_charges.tariff_charges, the
+    one cash tariff), slippage (costs.yaml ``slippage_pct_per_side`` of each side's value, UNCALIBRATED) and the net in
+    rupees and R. A rate that is missing leaves costs and net None, never 0."""
+    from option_charges import decimals, tariff_block, tariff_charges
+    buy = str(side or "BUY").upper() == "BUY"
+    entry_value, exit_value = fill * quantity, exit_fill * quantity
+    buy_value, sell_value = (entry_value, exit_value) if buy else (exit_value, entry_value)
+    gross = round((1 if buy else -1) * (exit_fill - fill) * quantity, 2)
+    out = {"gross_rupees": gross, "costs_rupees": None, "net_rupees": None, "net_r": None, "product": product}
+    charges = tariff_charges("EQUITY", product, buy_value, sell_value, [entry_value, exit_value], costs_cfg, "NSE")
+    block = ((costs_cfg or {}).get(tariff_block("EQUITY", product)) or {})
+    pct = _num(block.get("slippage_pct_per_side"))
+    if charges is None or pct is None:
+        return out
+    costs = round(charges["total"] + (buy_value + sell_value) * pct / 100.0, decimals(costs_cfg))
+    net = round(gross - costs, 2)
+    out.update(costs_rupees=costs, net_rupees=net, net_r=(net / (risk * quantity) if risk else None))
+    return out
+
+
 def load_costs_config() -> dict:
     from option_charges import load_costs
     return load_costs()
@@ -473,9 +527,9 @@ def main(argv=None) -> int:
 
 def report_job(produced: int, present: int | None = None, expected: int | None = None, detail: str = "",
                deferred: bool = False) -> None:
-    """The batch runner's result file (jobs.result) for the jobs that write this ledger file: paper_ledger
-    and T-1343 alert_review (one in-process use of the jobs contract, owners.yaml import exception T-1250)."""
-    from jobs.result import report
+    """The batch runner's result file for the jobs that write this ledger file: paper_ledger and T-1343 alert_review
+    (T-3004: the file contract lives in shared.contracts.batch_result, so ideas no longer imports the jobs package)."""
+    from shared.contracts.batch_result import report
     report(produced, present, expected, detail=detail, deferred=deferred)
 
 

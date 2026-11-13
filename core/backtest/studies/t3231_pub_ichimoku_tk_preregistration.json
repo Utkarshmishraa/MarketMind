@@ -1,0 +1,58 @@
+{
+  "id": "T-3231 published rule: ichimoku_tk",
+  "written": "2026-11-13 IST, BEFORE any figure of this rule on MarketMind data existed (no run, no count, no outcome)",
+  "owner_question": "owner, 13 Nov 2026 00:40: find more timeframes, strategies, rules, indicators and oscillators from the web and other sources that claim to have worked, and include them all in the testing",
+  "label": "RESEARCH ONLY, NOT CERTIFIED, paper, not advice. Development sessions and forward sessions only. Net after one futures round trip (config/costs.yaml) as % of entry on the underlying. F&O stocks are today's list (survivorship in every stock figure)",
+  "sources": [
+    {
+      "url": "https://chartschool.stockcharts.com/table-of-contents/trading-strategies-and-models/trading-strategies/ichimoku-cloud-trading-strategies",
+      "title": "Ichimoku Cloud Trading Strategies (StockCharts ChartSchool): the cloud sets the bias",
+      "retrieved": "2026-11-13",
+      "read": "search summary"
+    },
+    {
+      "url": "https://www.fidelity.com/learning-center/trading-investing/technical-analysis/technical-indicator-guide/Ichimoku-Cloud",
+      "title": "Ichimoku Cloud (Fidelity): a Tenkan over Kijun cross with price above the cloud is the strong buy; 9 / 26 / 52",
+      "retrieved": "2026-11-13",
+      "read": "search summary"
+    }
+  ],
+  "evidence_quality": "practitioner rule (Hosoda), no published performance figure",
+  "rule": "Ichimoku TK cross (ChartSchool / Fidelity): tenkan crosses above (under) kijun with the close above (under) the cloud under that\ncandle (both spans, plotted ``kijun`` candles ahead): in at the next open; out when tenkan crosses back.",
+  "detector": "backtest.tools.published_rules",
+  "trade_path": "(exit candle index, exit price or None while open, outcome) of one signal on ``bars``. entry   ``next_open``: the signal is known at a candle's close, in at the next candle's open. ``stop`` entries (Turtle, Larry Williams,\n          NR7, Holy Grail): the level is known before the candle; in on that candle when it trades strictly through the level, at the level or at the\n          open when the candle opens beyond it.\n  exits   in this order on every candle after the entry candle: the open beyond the stop (out at the open), the stop touched (out at the\n          stop), the target touched (out at the target, at the open when it opens beyond), the rule's exit condition at the close (out at\n          the close), the time cap (out at the close of the ``max_hold``-th candle counted from the entry candle). A stop and a target in\n          one candle: the stop (the order inside a candle is unknown, so the worse one). On the entry candle itself only a close exit runs\n          (``day_trade``: out at the entry candle's close). A trade whose candles run out is OPEN (no outcome).\n  one at a time per symbol, timeframe, side and reading: a signal while a trade is open is skipped.\n  sides   long and short; the short is the rule's own mirror as its source states it (a rule published long-only says so: ``long_only``).",
+  "rows": {
+    "_INDEX": "NIFTY and BANKNIFTY, 5m, 15m, 30m, 45m, 60m, day",
+    "_STOCKS": "the F&O stocks, day candles"
+  },
+  "timeframes": [
+    "5m",
+    "15m",
+    "30m",
+    "45m",
+    "60m",
+    "day"
+  ],
+  "primary": {
+    "tenkan": 9,
+    "kijun": 26,
+    "senkou_b": 52,
+    "cloud": true,
+    "max_hold": 250
+  },
+  "neighbours_one_at_a_time": {
+    "no cloud filter": {
+      "cloud": false
+    }
+  },
+  "windows": {
+    "tune (selection)": "2016-06 to 2021-12-31 (backtest.tools.index_study_common SELECTION_END)",
+    "confirm (out of sample)": "2022-01-01 (OOS_FROM) to the end of development, about 2024-04",
+    "research holdout": "never read (a bar at or past the holdout start raises HoldoutReadError); core/backtest/holdout_spent.jsonl not touched",
+    "library figure": "backtest/research_rules.py scores the whole development span (both windows) with its two halves split at the middle; the forward record starts after the registration day"
+  },
+  "measures": "the library's: n, win %, after-cost mean and median, day-clustered t, both halves of development, by year and NIFTY market type; forward record after 2026-11-13",
+  "bar": "the library's tiers (research_rules.TIER_BASIS): PROVEN needs t >= 3, both halves > 0, every neighbour > 0 and Holm p <= 0.05 over every try counted; SMALL EDGE t >= 2, both halves > 0, most neighbours > 0, BH q <= 0.10; no CONTROL row matches these exits, so the raw after-cost mean is graded ('no control')",
+  "trials": "every line (timeframe | side) x reading of each row is one try in the runtime trial ledger (backtest.trial_ledger through research_rules.trial_rows), counted in Holm from its first night",
+  "if_one_passes": "report it on Backtest > Tuning; becoming an idea family needs certification and the owner's approval (CLAUDE.md); nothing live changes here"
+}

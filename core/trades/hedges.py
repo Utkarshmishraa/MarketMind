@@ -19,6 +19,9 @@ The group's figures:
     future's price smaller), so the real figure is no worse than this;
   * floor: the most the pair can lose held to the option's expiry (the P&L at the strikes; the option covers the base,
     so the payoff is lowest at a strike), gross of charges.
+Owner 12 Nov 2026 (one combined look at a hedge): also the break-even of the pair at expiry (the base's average price
+moved by the premium paid per base unit), the level the protection covers (the put's strike, the call's), the premium
+paid and what the protection is worth now, and the base contract's price now.
 """
 from __future__ import annotations
 
@@ -108,6 +111,31 @@ def _name(leg: dict) -> str:
     return str(leg.get("name") or leg.get("display_name") or leg.get("tradingsymbol") or "leg")
 
 
+def _combined(base: list[dict], cover: list[dict], d: int) -> dict:
+    """Owner 12 Nov 2026: the pair's own figures: break-even at expiry, the level covered, the premium paid and worth now."""
+    q = sum(_qty(b) for b in base)
+    avgs = [_num(b.get("avg_price")) for b in base]
+    paid = [_num(c.get("avg_price")) for c in cover]
+    ltps = [_num(c.get("ltp")) for c in cover]
+    strikes = [_num(c.get("strike")) for c in cover]
+    premium = None if None in paid else round(sum(_qty(c) * p for c, p in zip(cover, paid)), 2)
+    breakeven = None
+    if q and None not in avgs and premium is not None:
+        avg = sum(_qty(b) * a for b, a in zip(base, avgs)) / q
+        breakeven = round(avg + d * premium / q, 2)
+    # owner 12 Nov 2026 16:10 ("price ... must be calculated together"): the pair's own price per base unit, entry and
+    # now: the future's price plus the put's (minus the call's for a short), so (now - entry) x quantity is the net P&L
+    ltp_b = [_num(b.get("ltp")) for b in base]
+    worth = None if None in ltps else sum(_qty(c) * v for c, v in zip(cover, ltps))
+    pair_now = None
+    if q and None not in ltp_b and worth is not None:
+        pair_now = round(sum(_qty(b) * v for b, v in zip(base, ltp_b)) / q + d * worth / q, 2)
+    return {"pair_entry": breakeven, "pair_now": pair_now, "breakeven": breakeven, "covered_at": (max(strikes) if d == 1 else min(strikes)) if None not in strikes else None,
+            "covered_side": "below" if d == 1 else "above", "premium_paid": premium,
+            "protection_now": None if None in ltps else round(sum(_qty(c) * v for c, v in zip(cover, ltps)), 2),
+            "base_now": _num(base[0].get("ltp")), "base_qty": q}
+
+
 def group_of(hedge: dict) -> dict:
     """One protective hedge as the page shows it: its legs, combined P&L, the pair's stop and its worst cases."""
     base, cover, d = hedge["base"], hedge["protection"], hedge["direction"]
@@ -131,7 +159,7 @@ def group_of(hedge: dict) -> dict:
             "pnl_reason": None if pnl is not None else "a leg has no price yet, so no combined P&L",
             "stop": stop, "stop_of": f"{_name(base[0])} stop" if stop is not None else None,
             "at_stop": at_stop, "at_stop_price": farthest, "at_stop_basis": AT_STOP_BASIS,
-            "floor": floor, "floor_basis": FLOOR_BASIS,
+            "floor": floor, "floor_basis": FLOOR_BASIS, **_combined(base, cover, d),
             "headline": (f"Hedged pair: net {_fmt_rupees(pnl)}"
                          + (f" · pair stop {_fmt_price(stop)} ({_name(base[0])})" if stop is not None else "")
                          + (f" · at the stop about {_fmt_rupees(at_stop)}" if at_stop is not None else "")

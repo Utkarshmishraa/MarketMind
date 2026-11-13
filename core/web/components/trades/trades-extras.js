@@ -14,7 +14,8 @@ const isNum = v => typeof v === 'number' && Number.isFinite(v);
 export const RED_CHIPS = Object.freeze([['broken', 'Rule broken'], ['nostop', 'No stop']]);
 
 export const isBroken = (kind, row) => (kind === 'closed' ? (row.broken || []).length > 0 : (row.broken_count || 0) > 0);
-export const isNoStop = (kind, row) => (kind === 'closed' ? Boolean(row.no_stop) : row.stop == null);
+// T-3398: an expired contract (word 'expired') is settled: it has no stop to set, so it is never a No stop row
+export const isNoStop = (kind, row) => (kind === 'closed' ? Boolean(row.no_stop) : row.stop == null && row.word !== 'expired');
 
 /** {broken, nostop}: how many rows each chip would keep. */
 export function chipCounts(open, closed) {
@@ -52,24 +53,44 @@ const EXTRA_HELP = Object.freeze({
 
 /** The KPI tiles the old Today strip had beside the totals: Won / lost, Given back, Rules broken, Room today. The four
  *  tiles are always drawn (loading until the view lands), so the strip never grows under the page as reads land (T-2604). */
-export function extraKpis({totals = null, notes = null, open = [], closed = [], riskDay = null, loading = false, sessionMode = null} = {}) {
+export function extraKpis({totals = null, notes = null, open = [], closed = [], riskDay = null, loading = false, sessionMode = null,
+  scope = 'book'} = {}) {
+  // T-3419: Room today is the main book's (the risk budget); Won / lost is each account's own tile under Both. So: the
+  // book shows all four; Account A alone its won / lost, given back and rules broken; Both rules broken and each
+  // account's own Given back (T-3432: its own best and close, side by side, never one account's best against the
+  // other's close and never summed).
+  const keep = scope === 'book' ? null : scope === 'both' ? new Set(['broken']) : new Set(['wonlost', 'givenback', 'broken']);
+  const tiles = allExtraKpis({totals, notes, open, closed, riskDay, loading, sessionMode}).filter(t => !keep || keep.has(t.id));
+  if (scope !== 'both' || !Array.isArray(notes?.accounts)) return tiles;
+  const preOpen = beforeOpenLine(sessionMode, 'today’s trades');
+  return [...tiles, ...notes.accounts.map(block => givenBackTile({state: notes.state, ...block}, {loading, preOpen,
+    id: `givenback-${block.account?.letter || block.account?.id}`, suffix: ` · ${block.account?.label || ''}`}))];
+}
+
+/** One account's Given back tile: how much of its own best point today is gone now (T-3432). */
+function givenBackTile(notes, {loading, preOpen, id = 'givenback', suffix = ''}) {
+  const notesOk = notes && notes.state === 'ok';
+  const known = notesOk && isNum(notes.given_back);
+  return {id, label: `Given back${suffix}`, help: EXTRA_HELP.givenback, ...(loading ? {value: null, loading: true} : {
+    value: known && !preOpen ? kpiMoney(notes.given_back) : null,
+    change: known && !preOpen && isNum(notes.best) ? `of today's best ${sentenceMoney(notes.best)}` : '',
+    reason: known && !preOpen ? undefined : preOpen || (notesOk ? 'No best point recorded today yet.' : notes?.reason || 'Not read yet.')})};
+}
+
+function allExtraKpis({totals, notes, open, closed, riskDay, loading, sessionMode}) {
   const tile = (id, label, extra) => ({id, label, help: EXTRA_HELP[id], ...(loading ? {value: null, loading: true} : extra)});
   const today = totals?.today || {};
   const session = totals?.week?.to || null;   // the session of the figures (the service's calendar)
   const known = isNum(today.won) || isNum(today.lost);
-  const notesOk = notes && notes.state === 'ok';
   const broken = open.filter(r => isBroken('open', r)).length + closed.filter(r => isBroken('closed', r) && r.day === session).length;
   const room = roomToday(riskDay);
   // T-2856 (live 12 Nov 09:08: Given back 'Not available' with no reason): before today's open the figures of today wait
   // with the shared before-the-open words (the open from the shell's session answer), the same line as Holdings
   const preOpen = beforeOpenLine(sessionMode, 'today’s trades');
-  const givenKnown = notesOk && isNum(notes.given_back);
   return [
     tile('wonlost', 'Won / lost', {value: known ? `${today.won ?? 0} / ${today.lost ?? 0}` : null,
       reason: known ? undefined : preOpen || 'Not known yet.'}),
-    tile('givenback', 'Given back', {value: givenKnown && !preOpen ? kpiMoney(notes.given_back) : null,
-      change: givenKnown && !preOpen && isNum(notes.best) ? `of today's best ${sentenceMoney(notes.best)}` : '',
-      reason: givenKnown && !preOpen ? undefined : preOpen || (notesOk ? 'No best point recorded today yet.' : notes?.reason || 'Not read yet.')}),
+    givenBackTile(notes, {loading, preOpen}),
     tile('broken', 'Rules broken', {value: String(broken)}),
     tile('room', 'Room today', {value: room.value, change: room.change, reason: room.reason || undefined, state: room.tone}),
   ];
@@ -86,6 +107,8 @@ export function nextAction(row) {
   const keep = r.keep || null;
   const chip = key => (r.chips || []).find(c => c && c.key === key) || null;
   // T-3356: a hedged pair's protection leg: kept as insurance, judged by the pair's stop (never "Exit" on its own)
+  // T-3398: the contract's expiry day has ended (the service's word): settled at its last price, nothing to do on it
+  if (r.word === 'expired') return {key: 'expired', word: 'Expired', text: r.help || 'settled at its last price', tone: 'info', now: false};
   if (r.word === 'protection') return {key: 'hedge', word: 'Keep as protection', text: isNum(r.stop) ? `pair stop ${fmt(r.stop)}` : 'the protected leg has the stop', tone: 'info', now: false};
   if (r.word === 'stop hit') return {key: 'exit-stop', word: 'Exit now', text: 'the stop is hit', tone: 'crit', now: true};
   if (r.word === 'no stop') return {key: 'set-stop', word: 'Set a stop', text: 'no stop in force', tone: 'crit', now: true};

@@ -194,12 +194,12 @@ def test_live_idea_rows_carry_the_old_cards_facts():
     assert {"name": "R:R", "value": "1.01"} in r["numbers"]   # (140 - 120.50) / (120.50 - 101.25)
     assert "Alert 120.50, now 121.00 (+0.4%)" in r["lines"]   # the price you would pay now (the ask)
     assert "Paper: +0.4 R so far" in by["idea:W9"]["lines"]
-    assert body["day"]["alert_text"] == "Alert load: 12 alerts in the last 15 min (amber)"
+    assert "day" not in body   # owner 12 Nov 2026: no day lines (alert load, setups today) above the live Desk
     assert not [s for s in strings(body["rows"]) if CODE.search(s)]
     json.dumps(body)
 
 
-# ── round 2 (owner 11 Nov 2026): Stock in play, the index-closed chip, the My strategy sides line, "I took this" ──
+# ── round 2 (owner 11 Nov 2026): Stock in play, the index-closed chip, "I took this" ──
 
 def test_index_option_after_the_index_close_says_so():
     # since 3 Aug 2026 the index's continuous session closes 15:15 while F&O trades to 15:30 (config/session_schedule.yaml)
@@ -209,14 +209,12 @@ def test_index_option_after_the_index_close_says_so():
     assert desk_view_facts.index_frozen("index_option", "2026-11-07T09:50:00+00:00") is False   # a Saturday: no session
 
 
-def test_stock_in_play_chip_carries_its_sentence_and_sides_line():
+def test_stock_in_play_chip_carries_its_sentence():
     item = idea("N1", "INFY", "10:30", news_in_play={"stories": 3, "text": "Stock in play: 3 news stories on INFY in the last 24 h"})
     body = desk_view.build(monitor_result(queue={"items": [item], "blocked": [], "hard_to_exit": [], "held": [], "notices": [],
-                                                "watch": []}, alert_stats={"my_signals": {"long": 2, "short": 1}}), {"version": "m3"})
+                                                "watch": []}), {"version": "m3"})
     chips = {c["text"]: c for c in {r["key"]: r for r in body["rows"]}["idea:N1"]["chips"]}
     assert chips["Stock in play"]["title"].startswith("Stock in play: 3 news stories on INFY")
-    assert body["day"]["my_sides"] == "My strategy signals today: 2 long (calls), 1 short (puts)"
-    assert desk_view_facts.my_sides({"alert_stats": {}}) is None
 
 
 def test_waiting_row_carries_its_link_and_your_unlinked_positions_privately():

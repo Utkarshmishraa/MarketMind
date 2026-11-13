@@ -144,7 +144,7 @@ class IdeaCommit:
             held_ideas = {g.idea_id for g in ghosts if any("backtest_hold" in e.detail for e in g.events)}
             universe = ghosts + fresh
             # T-564: the risk.yaml read in a thread, never on the loop (T-878: no capital snapshot read any more).
-            # An unreadable risk.yaml gives True (fail closed, T-878) unless the last mode read was off / advisory.
+            # D-013 (owner 12 Nov 2026): an unreadable risk.yaml gives False: nothing is held for backtest reasons.
             if not await asyncio.to_thread(backtest_gate.enforce_mode):
                 # off / advisory (the committed config): exactly the Batch 2 path; save_ideas stores the verdicts.
                 apply_notification_budget(universe, params)

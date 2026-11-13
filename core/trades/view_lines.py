@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from shared.contracts import kite_session
 from trades.personal_rules import _num
 
 # the events that are an alert on your own trade (trades.personal_trades ALERT_CLASS and the pullback reads)
@@ -51,14 +52,26 @@ def day_notes(positions: dict) -> dict:
     """Owner 11 Nov 2026 (the old Trades lines, restored): the day's advisory lines (give-back from today's best,
     re-entry soon after a losing exit), the entries-today count against your advisory limit, what today's best has
     given back, and the after-exit facts (your re-entry record on the same underlying after your last exit). The
-    tracker's day block (personal_views _keep_gains / entries_advisory); advisory only, never a block (D-006)."""
+    tracker's day block (personal_views _keep_gains / entries_advisory); advisory only, never a block (D-006).
+    T-3432: the top level is the main book's; ``by_account`` holds each Kite account's own notes (its own best, close
+    and legs) for the T-3419 selector. The entries count is the book's day block, so only the book's notes carry it."""
     day = positions.get("day") if isinstance(positions.get("day"), dict) else {}
-    kept = day.get("kept_today") if isinstance(day.get("kept_today"), dict) else {}
     entries = day.get("entries_advisory") if isinstance(day.get("entries_advisory"), dict) else {}
-    after = day.get("after_exit") if isinstance(day.get("after_exit"), dict) else None
+    out = {"state": "ok", **_account_notes(day, entries)}
+    by = day.get("by_account")
+    if isinstance(by, dict) and by:
+        book = kite_session.book_account().id
+        out["by_account"] = {a: {"state": "ok", **_account_notes(block if isinstance(block, dict) else {},
+                                                                 entries if a == book else {})}
+                             for a, block in by.items()}
+    return out
+
+
+def _account_notes(block: dict, entries: dict) -> dict:
+    kept = block.get("kept_today") if isinstance(block.get("kept_today"), dict) else {}
+    after = block.get("after_exit") if isinstance(block.get("after_exit"), dict) else None
     record = (after or {}).get("record") if isinstance((after or {}).get("record"), dict) else None
-    return {"state": "ok",
-            "advisories": [a["text"] for a in day.get("keep_advisories") or [] if isinstance(a, dict) and a.get("text")],
+    return {"advisories": [a["text"] for a in block.get("keep_advisories") or [] if isinstance(a, dict) and a.get("text")],
             "entries": entries.get("text") or entries.get("label"),
             "given_back": _num(kept.get("given_back")) if kept.get("state") == "OK" else None,
             "best": _num(kept.get("best")) if kept.get("state") == "OK" else None, "best_at": kept.get("best_at"),

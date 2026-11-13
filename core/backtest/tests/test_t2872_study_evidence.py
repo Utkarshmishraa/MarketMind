@@ -42,6 +42,7 @@ def test_the_files_on_disk_are_read_and_a_new_row_is_counted(tmp_path, monkeypat
     _rows(register, [{"family": "STAGED", "evaluated_at": "2026-10-25", "source": "STUDY"}] * 2)
     _rows(holdout_once.LEDGER, [{"spent_at": "2026-11-05", "prereg_file": "p.json", "digest": "d", "detail": {}}])
     monkeypatch.setattr(tl, "STUDY_REGISTER", register)
+    monkeypatch.setattr(tl, "SEARCHES", tmp_path / "no_searches.jsonl")   # T-3363: the shown count is the one count (searches too)
     got = tl.study_evidence_now(tmp_path)
     assert got["state"] == "OK" and got["attempted_trials"] == 3 and got["holdouts_spent"] == 1
     tl.append_jsonl(runtime, [{"family": "STAGED", "evaluated_at": "2026-11-02", "source": "CERTIFY"}])

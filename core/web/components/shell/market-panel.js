@@ -71,21 +71,81 @@ export function dayLine(phase, ctx) {
  * served in the board's header.readiness, which also knows the machine role); this only picks the chip's words and tone
  * (logged out is red while the market can trade). The quote age is the Data chip's, not this one's.
  */
-export function kiteChip(status, now, phase) {
+export function kiteChip(status, now, phase, registry = null) {
+  const one = serverKiteChip(status, now, phase);
+  const rows = kiteAccountRows(registry);
+  // T-3410 (owner 12 Nov 2026): with two Kite accounts the ONE chip names both ("Kite A ✓ B ✓ until 06:00"); each
+  // account's words are in its popover. One account, a dev PC, or the account list not read: the server's one reading.
+  if (rows.length < 2 || one.state === 'dev') return {...one, accounts: rows};
+  const anyIn = rows.some((r) => r.state === 'in'), anyOut = rows.some((r) => r.state === 'out');
+  const until = anyIn ? ` until ${KITE_TOKEN.expiresAt}` : '';
+  const live = phase && !['CLOSED', 'HOLIDAY', 'UNVERIFIED'].includes(phase.id);
+  const tone = rows.every((r) => r.state === 'in') ? 'ok' : anyOut && live ? 'crit' : 'act';
+  return {text: `Kite ${rows.map((r) => `${r.name} ${r.mark}`).join(' ')}${until}`, short: `Kite ${rows.map((r) => `${r.name}${r.mark}`).join(' ')}`,
+    full: `${rows.map((r) => `${r.label}: ${r.words}`).join(' · ')}${anyIn ? ` · good until ${kiteValidUntil(now)}` : ''}`,
+    until: anyIn ? `Good until ${kiteValidUntil(now)} (Kite ends every login then).` : 'No account is logged in.', tone, state: anyOut ? 'expired' : anyIn ? 'connected' : 'unverified', loggedOut: anyOut, accounts: rows};
+}
+
+/** The server's one Kite reading in chip words (T-2514; the one-account machine and the fallback of the two-account chip). */
+function serverKiteChip(status, now, phase) {
   const k = kiteItem(status?.operations?.header);
   if (!k) {
-    if (status?.operationsPending && !status?.operationsError) return {text: 'Kite …', short: 'Kite …', full: 'Reading the Kite status', tone: 'info'};
-    return {text: 'Kite not known', short: 'Kite unsure', full: 'The Kite status could not be read (the readiness answer did not arrive)', tone: 'act'};
+    if (status?.operationsPending && !status?.operationsError) return {text: 'Kite …', short: 'Kite …', full: 'Reading the Kite status', tone: 'info', state: 'pending'};
+    return {text: 'Kite not known', short: 'Kite unsure', full: 'The Kite status could not be read (the readiness answer did not arrive)', tone: 'act', state: 'unknown'};
   }
-  if (k.state === 'dev') return {text: 'Dev PC', short: 'Dev PC', full: `Dev PC, no Kite · ${k.words} · never logged in here (it would log the live PC out)`, tone: 'info'};
+  if (k.state === 'dev') return {text: 'Dev PC', short: 'Dev PC', full: `Dev PC, no Kite · ${k.words} · never logged in here (it would log the live PC out)`, tone: 'info', state: 'dev'};
   if (k.state === 'connected') {
-    return {text: `Kite OK until ${KITE_TOKEN.expiresAt}`, short: 'Kite OK', full: `Logged in; good until ${kiteValidUntil(now)} (Kite ends every login then)`, tone: 'ok'};
+    return {text: `Kite OK until ${KITE_TOKEN.expiresAt}`, short: 'Kite OK', full: `Logged in; good until ${kiteValidUntil(now)} (Kite ends every login then)`, tone: 'ok', state: 'connected'};
   }
   if (k.state !== 'expired' && k.state !== 'unconfigured') {
-    return {text: 'Kite not verified', short: 'Kite unsure', full: `${k.words}. This is not the same as logged out`, tone: 'act'};
+    return {text: 'Kite not verified', short: 'Kite unsure', full: `${k.words}. This is not the same as logged out`, tone: 'act', state: 'unverified'};
   }
   const live = phase && !['CLOSED', 'HOLIDAY', 'UNVERIFIED'].includes(phase.id);
-  return {text: 'Kite logged out', short: 'Kite out', full: `${k.words}: log in on the live PC`, tone: live ? 'crit' : 'act', loggedOut: true};
+  return {text: 'Kite logged out', short: 'Kite out', full: `${k.words}: log in on the live PC`, tone: live ? 'crit' : 'act', loggedOut: true, state: 'expired'};
+}
+
+/** "A" for "Account A (main)"; any other label stays itself without its bracket. Pure. */
+export function accountName(label, id = '') {
+  const name = String(label || id || '').replace(/\([^)]*\)/g, '').trim();
+  const m = /^account\s+(\S+)$/i.exec(name);
+  return m ? m[1] : name;
+}
+
+const ACCOUNT_STATE = {in: {mark: '✓', words: 'logged in'}, out: {mark: '✗', words: 'not logged in'}, unsure: {mark: '?', words: 'login not checked yet'}};
+
+/** Each registered Kite account (GET /api/broker/kite/accounts, T-3313: never a key or token), in the served order:
+ *  {id, name, label, role, state 'in'|'out'|'unsure', mark, words, since}. [] when the list was not read. Pure. */
+export function kiteAccountRows(registry) {
+  const list = Array.isArray(registry?.accounts) ? registry.accounts : [];
+  return list.map((a) => {
+    const state = a?.connected === true ? 'in' : a?.tokenUnverified === true ? 'unsure' : 'out';
+    return {id: String(a?.account || ''), name: accountName(a?.label, a?.account), label: String(a?.label || a?.account || ''),
+      role: a?.role === 'book' ? 'book' : 'tracked', state, ...ACCOUNT_STATE[state],
+      words: state === 'out' && a?.tokenExpired ? 'login expired' : ACCOUNT_STATE[state].words,
+      since: state === 'in' && a?.connectedSince ? istClock(a.connectedSince) : ''};
+  });
+}
+
+const TONE_RANK = {crit: 3, act: 2, dec: 2};
+
+/**
+ * T-3410 (owner 12 Nov 2026: "remove more from the header"): the items that left the header row for its one Status
+ * popover (Prices and capture, Ready, Open risk, Chrome alerts), and the button's few words: how many need a look
+ * ("2 to check") with the worst tone, "All OK" when none does, "…" while the checks are read. Pure.
+ */
+export function statusSummary(v, {chrome = null} = {}) {
+  const items = [
+    {id: 'data', tone: v.data.tone},
+    {id: 'ready', tone: v.ready.state === 'ok' ? 'ok' : v.ready.tone},
+    // money at the stops is red on its own line, but it is a fact, not a fault: only a risk that cannot be known needs a look
+    {id: 'risk', tone: v.risk.state === 'unavailable' ? 'act' : 'ok'},
+    ...(chrome ? [{id: 'chrome', tone: chrome.tone}] : []),
+  ];
+  const look = items.filter((i) => TONE_RANK[i.tone]);
+  const worst = look.reduce((w, i) => (TONE_RANK[i.tone] > (TONE_RANK[w] || 0) ? i.tone : w), '');
+  // while the checks are read nothing is counted yet: '…', never a count that drops a moment later
+  if (v.ready.state === 'pending') return {text: '…', tone: 'info', look: []};
+  return {text: look.length ? `${look.length} to check` : 'All OK', tone: worst || 'ok', look: look.map((i) => i.id)};
 }
 
 /** One row per index (last, change %, direction cue, age) and the panel's honest state. */
@@ -233,28 +293,23 @@ export function sharedAge(rows, staleAfterS) {
 
 
 /**
- * T-3185: the words each status chip keeps where the header's one row has no room for its full words (the full words stay
- * its title): the time left in session, else the phase; the prices part of Data, or the part in trouble; what to watch or
- * how many to fix; the count and the money at the stops. Pure.
+ * T-3185: the words each header chip keeps where the header's one row has no room for its full words (the full words stay
+ * its title): the time left in session, else the phase; the Kite accounts' marks without the time. T-3410: Data, Ready and
+ * Open risk left the row for the Status popover, so they have no short words. Pure.
  */
-export function chipShortWords({session, kite, data, ready, risk}) {
-  const parts = String(data?.text || '').replace(/^Data: not /, 'Data un').split(' · ');
-  const quiet = data?.tone === 'ok' || data?.tone === 'info';
+export function chipShortWords({session, kite}) {
   const left = /· (.+ left)$/.exec(String(session?.text || ''));
   return {
     phase: left ? left[1] : String(session?.text || '').split(' · ')[0],
     kite: kite?.short || kite?.text || '',
-    data: parts[quiet ? 0 : parts.length - 1] || '',
-    ready: ready?.state === 'pending' ? '…' : ready?.state === 'unknown' ? 'Ready ?' : String(ready?.word || '').replace(/^Ready · /, '').replace(/:.*$/, ''),
-    risk: String(risk?.text || '').replace(/ at stops$/, '').replace(/^Open risk not known$/, 'Risk ?').replace(/risk not known$/, 'risk ?'),
   };
 }
 
-/** The whole strip in one pure call. */
-export function marketPanelView(status, now, risk) {
+/** The whole strip in one pure call; `kiteAccounts` = the Kite account list (null: not read). */
+export function marketPanelView(status, now, risk, kiteAccounts = null) {
   const session = sessionView(status, now);
   const phase = session.phase || null;
-  const view = {session, kite: kiteChip(status, now, phase),
+  const view = {session, kite: kiteChip(status, now, phase, kiteAccounts),
     data: dataFreshness({lean: status?.operations || null, pending: Boolean(status?.operationsPending), failed: Boolean(status?.operationsError), at: status?.at, now}),
     ready: headerReadiness(status?.operations || null, {pending: Boolean(status?.operationsPending), failed: Boolean(status?.operationsError)}),
     risk: openRiskTotal(risk?.data ?? null, risk || {}), indices: indicesView(status, now, phase)};

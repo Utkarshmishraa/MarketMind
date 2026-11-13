@@ -19,7 +19,7 @@ from src.services import broker_positions as bp  # noqa: E402
 from src.services import kite_auth_service as kas  # noqa: E402
 from src.services import trade_journal as journal  # noqa: E402
 
-TWO = (kite_session.KiteAccount("primary", "Account A"), kite_session.KiteAccount("second", "Account B"))
+TWO = (kite_session.KiteAccount("primary", "Account A", "book"), kite_session.KiteAccount("second", "Account B", "tracked"))
 
 
 @pytest.fixture

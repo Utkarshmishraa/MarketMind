@@ -235,7 +235,7 @@ def main(argv=None) -> int:
         except (AttributeError, OSError):
             pass
         report = run_night(args.night)
-        from jobs.result import report as batch_report
+        from shared.contracts.batch_result import report as batch_report
         done = report["status"] != "DEFERRED"
         batch_report(produced=len(report.get("results") or {}) if done else 0,
                      present=len(report.get("results") or {}) if done else 0, expected=None,

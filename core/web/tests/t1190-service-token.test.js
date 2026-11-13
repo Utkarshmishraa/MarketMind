@@ -155,5 +155,6 @@ describe('the Node proxy attaches the token server-side', () => {
       tokenHeaders: () => ({ [SERVICE_TOKEN_HEADER]: 'srv-token' }) });
     await service.saveKiteCredentials({ api_key: 'k', api_secret: 's' });
     expect(upstream.mock.calls[0][1].headers[SERVICE_TOKEN_HEADER]).toBe('srv-token');
+    expect(upstream.mock.calls[0][1].headers['x-marketmind-loopback-write']).toBe('1');   // the owner's mark (broker refuses without)
   });
 });

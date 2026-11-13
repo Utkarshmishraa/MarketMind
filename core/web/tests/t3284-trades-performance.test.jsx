@@ -27,7 +27,7 @@ const VIEW = {rev: 'e1', builtAt: '2026-11-06T11:00:00+05:30', parts: {open: {st
 describe('T-3284 the Trades page keeps its Performance figures and equity chart', () => {
   it('draws the Performance card with the figures and the equity and drawdown chart', () => {
     const html = renderWithQuery(<TradesView tab="history" view={VIEW} loading={false} error="" now={NOW} selectedId={null} onSelect={() => {}}
-      onSync={() => {}} syncing={false} syncMsg="" onSetPlan={async () => ({})} />);
+      onSync={() => {}} syncing={false} syncMsg="" canTrack />);
     expect(html).toContain('data-testid="performance"');
     expect(html).toContain('data-testid="equity-chart"');
     const t = text(html);

@@ -270,8 +270,7 @@ def test_live_alert_rows_run_before_never_run_research_rows(tmp_path, monkeypatc
     monkeypatch.setattr(rr, "run_rule", run_rule)
     monkeypatch.setattr(rr, "trial_rows", lambda *a: [])
     monkeypatch.setattr(trial_ledger, "register", lambda *a, **k: None)
-    monkeypatch.setattr(rr, "study_tries", lambda *a, **k: 0)
-    monkeypatch.setattr(rr, "nightly_tries", lambda *a, **k: 0)
+    monkeypatch.setattr(trial_ledger, "one_try_count", lambda **k: {"total": 0, "parts": {}, "missing": [], "unit": ""})
     monkeypatch.setattr(rr, "control_key", lambda row: None)
     monkeypatch.setattr(rr, "tiers", lambda *a, **k: None)
 

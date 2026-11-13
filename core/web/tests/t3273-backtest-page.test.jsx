@@ -4,7 +4,9 @@
 // lane block), tonight's run in one header line and everything else in one Details drawer. A part the server could not
 // read says "could not be read" with its reason. No ticket number or served ALL_CAPS code is on screen. Fails on the old
 // code: the old page made three reads (families, stages, the register), had no grade, no equity curve and no run line.
-// SIMULATED fixture reads, fixed clock, no pixels.
+// SIMULATED fixture reads, fixed clock, no pixels. T-3404 (owner 12 Nov 2026: "consolidate similar details into one"): the
+// tabs are now two pages, Results (winning now, my strategies, idea types, the day, research rules) and Test; the old tab
+// addresses redirect to their new page and card.
 import {describe, expect, it, vi} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 
@@ -18,6 +20,7 @@ vi.mock('@tanstack/react-query', async (orig) => ({...(await orig()), useQueryCl
   return tab ? read(F.views[tab], F.errors[tab]) : read(undefined);
 }}));
 vi.mock('@/lib/app-access', async (orig) => ({...(await orig()), useOnThisPc: () => true}));
+vi.mock('next/navigation', async (orig) => ({...(await orig()), redirect: url => { throw new Error(`REDIRECT ${url}`); }}));
 vi.mock('@/components/ui', async (orig) => ({...(await orig()),
   PageLayout: ({cards = [], top}) => <div>{top}{cards.map(c => <section key={c.id} data-card={c.id}><h2>{c.title}</h2>{c.chip}
     {c.state === 'na' ? <p>{c.reason}</p> : c.body}{c.full}</section>)}</div>}));
@@ -57,6 +60,10 @@ const RESEARCH = {tab: 'research-rules', run: RUN, rebuilding: [], parts: {}, re
   {name: 'XO_EMA_9_21_INDEX', title: 'EMA 9 crosses EMA 21: index', state: 'WAITING_BUDGET', tiers: {}},
   {name: 'CONTROL_EVERY3_INDEX', title: 'No signal', state: 'WAITING_BUDGET', tiers: {}}]}};
 const MINE = {tab: 'my-strategies', run: RUN, rebuilding: [], parts: {}, my_day: {session: null},
+  // T-3426: every setup and research rule in the server's order, each with its switch
+  switch_list: [{key: 'MY_B', kind: 'strategy', name: 'Late day index calls', grade: 'SMALL EDGE', grade_word: 'Small edge', on: true,
+    priority: {label: 'Priority · backtest edge', grade: 'SMALL EDGE', evidence: 'Small edge'}, reason: null,
+    switch: {name: 'strategy.MY_B', value: true, set_at: null, set_by: null, previous: null}}],
   my_strategies: {line: 'My strategy, not proven', strategies: [
     {id: 'b', name: 'Late day index calls', family: 'MY_B', enabled: true, grade: 'SMALL EDGE', direction: 'breakout', universe: 'index', timeframe_minutes: 15,
       average: 'EMA', fast: 9, slow: 20, evidence: 'owner method', backtest: {net_r: 0.09, trades: 630}, forward: null, today: 2},
@@ -67,16 +74,16 @@ const text = html => html.replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replac
 // on screen (tooltips aside): no ticket number, no served code such as NO_EDGE, NOT_CERTIFIED, TREND_UP, WAITING_BUDGET
 const CODES = /\bT-\d|\b[A-Z]{2,}_[A-Z0-9_]+\b/;
 
-async function render(name) {
+async function render(name = 'results') {
   F.views = {families: FAMILIES, run: FAMILIES, 'research-rules': RESEARCH, 'my-strategies': MINE};
   const {default: Page} = await import('../components/backtesting/BacktestPage.jsx');
-  const {default: Families} = await import('../components/backtesting/FamiliesTab.jsx');
-  const {default: Research} = await import('../components/backtesting/ResearchRulesTab.jsx');
-  const {default: Mine} = await import('../components/backtesting/MyStrategiesTab.jsx');
+  const {default: Results} = await import('../components/backtesting/ResultsTab.jsx');
   const {DrawerProvider} = await import('../components/ui/Drawer.tsx');
-  const V = {families: Families, research: Research, mine: Mine, page: Page}[name];
+  const V = {results: Results, page: Page}[name];
   return renderToStaticMarkup(<DrawerProvider><V /></DrawerProvider>);
 }
+const cardIds = html => [...html.matchAll(/data-card="([^"]+)"/g)].map(m => m[1]);
+const READS = ['orchestrator/backtest-view/families', 'orchestrator/backtest-view/my-strategies', 'orchestrator/backtest-view/research-rules'];
 
 describe('the families table: one row per family and side, graded, best grade first', () => {
   it('rows carry the grade word, trades, win %, the after-cost result and the last run; untested families come last', () => {
@@ -89,8 +96,9 @@ describe('the families table: one row per family and side, graded, best grade fi
   });
 
   it('the page draws the table, the run line and the Details button; no code or ticket on screen', async () => {
-    const html = await render('families');
-    expect(F.keys.filter(k => /backtest-view/.test(k))).toEqual(['orchestrator/backtest-view/families']);   // ONE read
+    F.keys = [];
+    const html = await render();
+    expect(F.keys.filter(k => /backtest-view/.test(k))).toEqual(READS);   // one prepared read per part, no other
     expect(html).toContain('data-testid="families-table"');
     expect((html.match(/data-testid="family-row"/g) || []).length).toBe(3);
     expect(html).toContain('data-testid="backtest-details"');
@@ -109,7 +117,7 @@ describe('a family\'s detail: rules, equity curve, live against backtest', () =>
     expect(curve.text).toBe('+₹86 over 3 trades, 2026-09 to 2026-10');
     expect(curveOf(null, 'BUILDING').text).toBe('Being built');
     expect(curveOf(null, 'UNAVAILABLE').text).toBe('Could not be read');
-    expect(gapRows(top).map(g => [g.label, g.backtest, g.live])).toEqual([['Trades', '3,308', '42'], ['Win %', '41%', '55%'],
+    expect(gapRows(top).map(g => [g.label, g.backtest, g.live])).toEqual([['Trades', '3,308', '42'], ['Hit target 1', '41%', '55%'],
       ['A trade after costs', '+₹55', '+0.12 R']]);
   });
 
@@ -134,7 +142,7 @@ describe('tonight\'s run and the parts that could not be read', () => {
 
   it('a tab that could not be read says so with the reason', async () => {
     F.errors = {families: new Error('the service answered HTTP 503')};
-    const html = await render('families');
+    const html = await render();
     F.errors = {};
     expect(text(html)).toContain('Could not be read: the service answered HTTP 503');
   });
@@ -150,30 +158,54 @@ describe('research rules: by market type, graded over plain buying', () => {
     expect(waitingCount(RESEARCH.research_rules)).toBe(1);   // a no-signal control is no rule
   });
 
-  it('the tab is one read and shows the library, the market cells and fired today', async () => {
-    F.keys = [];
-    const html = await render('research');
-    expect(F.keys.filter(k => /backtest-view/.test(k))).toEqual(['orchestrator/backtest-view/research-rules']);
-    for (const id of ['library', 'market', 'fired']) expect(html).toContain(`data-card="${id}"`);
+  it('T-3404: ONE card holds the library, fired today and the market cells (was three cards)', async () => {
+    const html = await render();
+    expect(cardIds(html).filter(id => /research|library|market|fired/.test(id))).toEqual(['research-rules']);
     expect((html.match(/data-testid="research-cell"/g) || []).length).toBe(2);
-    expect(text(html)).not.toMatch(CODES);
+    const visible = text(html);
+    for (const fact of ['Last night', 'Waiting', '1 rule ', 'Fired today', 'By market type', '2 scored', 'CCI(20) · stocks', 'Trending up']) expect(visible).toContain(fact);
+    expect(visible).not.toMatch(CODES);
+  });
+  it('T-3404: no market cell yet says what will appear and when', async () => {
+    const {researchFaceRows} = await import('../components/backtesting/ResearchRulesCard.jsx');
+    const {researchRulesModel} = await import('../components/backtesting/research-rules.js');
+    const body = {...RESEARCH.research_rules, market_cells: []};
+    const row = researchFaceRows(researchRulesModel({research_rules: body}), body).find(r => r.key === 'rr-market');
+    expect(row).toMatchObject({label: 'By market type', value: 'None scored yet'});
+    expect(row.sentence).toMatch(/show here once a night's run scores them/);
   });
 });
 
-describe('My strategies keeps its cards and order', () => {
-  it('the live setups with an edge come first, then the day, then the rest', async () => {
-    F.keys = [];
-    const html = await render('mine');
-    expect(F.keys.filter(k => /backtest-view/.test(k))).toEqual(['orchestrator/backtest-view/my-strategies']);
-    expect([...html.matchAll(/data-card="([^"]+)"/g)].map(m => m[1])).toEqual(['my-strategy-b', 'my-strategies-day', 'my-strategy-a']);
-    expect(text(html)).not.toMatch(/\bT-\d|\b[A-Z]{2,}_[A-Z0-9_]+\b/);
+describe('Results: one card per kind of detail, act / watch / info first', () => {
+  it('T-3404 / T-3426: winning now, strategies and rules, my strategies, idea types, the day, research rules; every card has a title', async () => {
+    const html = await render();
+    expect(cardIds(html)).toEqual(['winning-now', 'strategy-switches', 'my-strategies', 'families', 'my-strategies-day', 'research-rules']);
+    expect((html.match(/<h2>[^<]+<\/h2>/g) || []).length).toBe(6);
+  });
+
+  it('T-3404: My strategies is one table, a row per setup (live with an edge first), with the facts the old cards showed', async () => {
+    const html = await render();
+    expect([...html.matchAll(/data-testid="my-strategy-row" data-family="([^"]+)"/g)].map(m => m[1])).toEqual(['MY_B', 'MY_A']);
+    const visible = text(html);
+    for (const fact of ['Late day index calls · 15 min', 'Small edge', '+0.090 R', '630', 'Stock breakout EMA 45', '−0.025 R', '10,649', '2 live · 1 with an edge'])
+      expect(visible).toContain(fact);
+    expect(visible).not.toMatch(CODES);
+  });
+
+  it('T-3404: a setup\'s drawer keeps every sentence the old card had behind its Details', async () => {
+    const {StrategyDetail} = await import('../components/backtesting/MyStrategyCards.jsx');
+    const s = MINE.my_strategies.strategies[0];
+    const visible = text(renderToStaticMarkup(<StrategyDetail s={s} line={MINE.my_strategies.line} />));
+    for (const fact of ['Live alerts on', 'Small edge', 'My strategy, not proven', 'EMA 9/20, 15 min breakout, on indexes.', 'Today: 2 ideas.', 'The research figure: +0.090 R on 630 trades.'])
+      expect(visible).toContain(fact);
   });
 
   it('a viewer is told it could not be read and why', async () => {
     F.errors = {'my-strategies': new Error("Only the owner's own browser can read My strategies.")};
-    const html = await render('mine');
+    const html = await render();
     F.errors = {};
     expect(text(html)).toContain("Could not be read: Only the owner's own browser can read My strategies.");
+    expect(cardIds(html)).not.toContain('my-strategies-day');
   });
 });
 
@@ -206,17 +238,35 @@ describe('the Details drawer holds everything else', () => {
   });
 });
 
-describe('the route passes only plain ids and names the tabs', () => {
-  it('an unknown tab is Families; ?family= and ?card= keep only their plain form', async () => {
+describe('the route passes only plain ids; the old tabs land on their new page and card', () => {
+  it('an unknown tab is Results; ?family= and ?card= keep only their plain form; ?tab=test is Test', async () => {
     const {default: BacktestingPage} = await import('../app/backtesting/page.jsx');
     const el = await BacktestingPage({searchParams: Promise.resolve({tab: 'alert-review', family: 'STAGED_BREAKOUT-CE', card: '<x>'})});
     expect(el.props).toEqual({tab: null, family: 'STAGED_BREAKOUT-CE', card: null});
-    const ok = await BacktestingPage({searchParams: Promise.resolve({tab: 'research-rules', card: 'late-day-index-calls'})});
-    expect(ok.props).toMatchObject({tab: 'research-rules', card: 'late-day-index-calls'});
+    const ok = await BacktestingPage({searchParams: Promise.resolve({tab: 'test', card: 'late-day-index-calls'})});
+    expect(ok.props).toMatchObject({tab: 'test', card: 'late-day-index-calls'});
   });
 
-  it('the shell header names the five tabs and Paper, inside the header budget', async () => {
+  it('T-3404: each old tab address redirects to its new home (page and card), keeping a plain ?card=', async () => {
+    const {default: BacktestingPage} = await import('../app/backtesting/page.jsx');
+    const land = async params => BacktestingPage({searchParams: Promise.resolve(params)}).then(() => null, e => e.message);
+    expect(await land({tab: 'my-strategies'})).toBe('REDIRECT /backtesting#my-strategies');
+    expect(await land({tab: 'research-rules'})).toBe('REDIRECT /backtesting#research-rules');
+    expect(await land({tab: 'test-day'})).toBe('REDIRECT /backtesting?tab=test#test-day');
+    expect(await land({tab: 'setup-test', card: 'stock-breakout-ema-45'})).toBe('REDIRECT /backtesting?tab=test&card=stock-breakout-ema-45#setup');
+    expect(await land({tab: 'setup-test', card: '<x>'})).toBe('REDIRECT /backtesting?tab=test#setup');
+  });
+
+  it('T-3404: every landing card exists on its new page', async () => {
+    const {OLD_TABS} = await import('../components/backtesting/backtest-routes.js');
+    const html = await render();
+    for (const old of Object.values(OLD_TABS).filter(o => !o.tab)) expect(cardIds(html)).toContain(old.at);
+    expect(Object.values(OLD_TABS).filter(o => o.tab).map(o => o.at)).toEqual(['test-day', 'setup']);   // the Test cards' ids (t3404 test)
+  });
+
+  it('the shell header names the two pages and Paper', async () => {
     const {PAGE_TABS} = await import('../components/shell/nav.js');
-    expect(PAGE_TABS.backtest.map(t => t.label)).toEqual(['Idea types', 'My strategies', 'Rules', 'Test a day', 'Test a setup', 'Paper']);
+    expect(PAGE_TABS.backtest.map(t => t.label)).toEqual(['Results', 'Test', 'Paper']);
+    expect(PAGE_TABS.backtest.map(t => t.href)).toEqual(['/backtesting', '/backtesting?tab=test', '/paper-ledger']);
   });
 });

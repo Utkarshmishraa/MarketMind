@@ -187,8 +187,13 @@ def kite_accounts() -> dict:
 
 
 @router.post("/kite/credentials", dependencies=_LIVE_ONLY)
-def kite_save_credentials(payload: dict) -> dict:
-    """T-083: store the Kite app key + secret server-side before the OAuth redirect (never echoed)."""
+def kite_save_credentials(payload: dict, request: Request) -> dict:
+    """T-083: store the Kite app key + secret server-side before the OAuth redirect (never echoed). Committee review
+    13 Nov 2026 (security P1): only the owner's save counts - the web server's owner mark (T-1768 ``from_this_pc``, set
+    by the credentials route only after its owner check) is required beside the service token."""
+    from shared.observability.service_token import VIEW_ONLY_REFUSAL, from_this_pc
+    if not from_this_pc(request.headers):
+        raise HTTPException(status_code=403, detail=VIEW_ONLY_REFUSAL)
     which = _kite_account(str(payload.get("account") or "") or None)
     service = _facade().kite_auth_service
     try:
@@ -322,9 +327,13 @@ def kite_diagnostics() -> dict:
             ),
         ]
         checks = []
+        from src.services.broker_positions import _family, _kite_wait
         for name, url in probes:
             row = {"name": name, "ok": False, "httpStatus": None, "errorType": "", "message": ""}
             try:
+                # T-3408: the probe spends the primary key's shared budget like every other read (two quote probes back
+                # to back used to bypass it: Kite allows 1 quote a second per key)
+                _kite_wait(_family(url))
                 resp = httpx.get(url, headers=headers, timeout=8)
                 row["httpStatus"] = int(resp.status_code)
                 payload = resp.json() if resp.text else {}

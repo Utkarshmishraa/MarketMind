@@ -19,9 +19,9 @@ from shared.observability.service_token import HEADER, read_token
 pytestmark = pytest.mark.timing   # T-1709: asserts wall-clock time; the release gate runs it in the serial phase
 
 try:
-    from .test_personal_trades import NOW, Upstream, run, setup, sync, types   # noqa: F401 - the shared fixture
+    from .test_personal_trades import IST, NOW, Upstream, run, setup, sync, types   # noqa: F401 - the shared fixture
 except ImportError:                                                             # pragma: no cover
-    from test_personal_trades import NOW, Upstream, run, setup, sync, types   # noqa: F401
+    from test_personal_trades import IST, NOW, Upstream, run, setup, sync, types   # noqa: F401
 
 UTC = timezone.utc
 
@@ -177,6 +177,10 @@ def test_tick_to_inbox_within_one_second_through_the_worker(setup, monkeypatch):
     """End to end on the wall clock: SSE tick crossing the stop -> TickFeed -> coalescing evaluator -> STOP_HIT POSTed
     to the inbox in under 1 s (fake engine stream, mocked Orchestrator)."""
     tracker, upstream, _ = setup
+    # this test runs on the wall clock, so the leg's contract must still trade on the wall-clock day: the shared
+    # fixture's 27 Oct 2026 expiry is past from 28 Oct and contract_expired (T-3398) then rightly stops its alarms
+    leg = {**upstream.position(), "expiry": (datetime.now(IST).date() + timedelta(days=30)).isoformat()}
+    upstream.positions_body = {"open": [leg], "net": [leg], "day": []}
     run(sync(upstream, tracker, NOW))
     # the tracker is split over modules (owner 9 Nov 2026): every module that calls it reads the patched one
     for mod in (personal_config, personal_trades, personal_sync, personal_views):

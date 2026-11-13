@@ -7,7 +7,8 @@ order API. Behaviour:
 * ``gateway.mode: observe`` (default, user decision): the signal is recorded and shown, NO inbox item. A dry run still
   records what *would* have happened (``would_be``) so the user can judge before enabling submit. T-3021 (owner 5-6 Nov
   2026, no shadow mode; T-2953 verified only alert): a 44 EMA signal the checks accept is also stored as a PAPER idea
-  (notify off, reason paper_trial: visible as Being tested on paper, no inbox card, no alert), so the paper ledger and
+  (notify off, reason paper_trial: visible as Being tested on paper; D-013, owner 12 Nov 2026: it raises a labelled PAPER
+  TRIAL alert, information only, like the forward trials), so the paper ledger and
   the proof rule can read it. A research strategy stays on the observed board only. T-3074: those paper ideas are capped
   per session and per symbol (ideas.yaml monitoring.engine_paper; a capped signal is recorded and counted, no idea), and
   the entry quote is one no-wait read after the write lock is released (a miss stays MODELLED, labelled).
@@ -576,7 +577,7 @@ def build_router(config, service, live, *, now: Callable[[], datetime] | None = 
                         why = f"{why}; {capped}"
                         _log.info("signal_paper_capped signal_id=%s reason=%s", signal.signal_id, capped)
                     else:
-                        # T-3021: the idea first, then the marker (T-374). It never alerts: no inbox row, no slot, no arbiter.
+                        # T-3021: the idea first, then the marker (T-374). No slot, no arbiter; D-013: a labelled PAPER TRIAL alert.
                         idea.notify = False
                         idea.silent_reasons["*"] = paper_trials.silent_reason(FAMILY)
                         idea.reasons.insert(0, PAPER_LINE)

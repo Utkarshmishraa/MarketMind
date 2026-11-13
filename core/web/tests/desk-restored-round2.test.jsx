@@ -32,14 +32,14 @@ describe('the replay time slider (the old TEST slider, T-3293)', () => {
   });
 });
 
-describe('row chips with their sentence, and the My strategy sides line', () => {
-  it('draws Stock in play with the news sentence as its title, and the sides line', () => {
+describe('row chips with their sentence; no My strategy sides line (owner 12 Nov 2026)', () => {
+  it('draws Stock in play with the news sentence as its title, and no sides line above the list', () => {
     const body = {view: 'desk', version: 'v', parts: {}, kpis: [], day: {my_sides: 'My strategy signals today: 2 long (calls), 1 short (puts)'},
       rows: [row('idea:1', 'act', null, {kind: 'idea', status: 'Ready', chips: [{text: 'Stock in play', tone: 'info', title: 'Stock in play: 3 news stories on INFY in the last 24 h'}]})]};
     const html = page({body, mode: {kind: 'live'}});
     expect(html).toContain('title="Stock in play: 3 news stories on INFY in the last 24 h"');
-    expect(text(html)).toContain('My strategy signals today: 2 long (calls), 1 short (puts)');
-    expect(screenStrings(body, NOW)).toContain('My strategy signals today: 2 long (calls), 1 short (puts)');
+    expect(text(html)).not.toContain('My strategy signals today');
+    expect(screenStrings(body, NOW)).not.toContain('My strategy signals today: 2 long (calls), 1 short (puts)');
   });
 });
 

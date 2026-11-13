@@ -32,6 +32,7 @@ def test_every_other_fetcher_chunk_stays_within_the_cap():
     for interval, spec in fetch["intervals"].items():
         assert spec["chunk_days"] <= cap[interval], interval
     assert fetch["options"]["chunk_days"] <= cap[fetch["options"]["interval"]]
+    assert fetch["futures_continuous"]["chunk_days"] <= cap["day"]   # T-3393: continuous futures are day candles
 
 
 @pytest.mark.parametrize("block", [None, {"minute": 60}, {**kite_history.HISTORY_MAX_DAYS, "day": 0},

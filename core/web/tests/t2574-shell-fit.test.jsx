@@ -25,15 +25,17 @@ const chars = (tabs) => tabs.reduce((n, t) => n + t.label.length, 0);
 const labels = (tabs) => tabs.map((t) => t.label);
 
 describe('T-2574 the page tabs fit the header; the rest are in a More menu', () => {
-  const SYSTEM_VIEWS = ['', 'view=jobs', 'view=storage', 'view=kite', 'view=settings', 'view=strategies', 'tab=ai'];
+  const SYSTEM_VIEWS = ['', 'view=kite', 'view=setup'];
 
   it('System keeps the open tab and every tab that still fits, in order; the rest fold into More', () => {
+    // T-3409 (owner 12 Nov 2026): three System pages, so the row fits and nothing folds
     const health = foldTabs(pageTabs('/system', '', true));
-    // T-3103: header.tabChars 56 holds Backtest's six tabs; MVP 028 (11 Nov): with Strategies the row folds, and the
-    // More button's own characters come out of the budget (a 54-character row plus More wrapped the header at 1920)
-    expect(labels(health.shown)).toEqual(['Health', 'Kite and accounts', 'Jobs', 'Storage', 'Settings', 'AI']);
-    expect(labels(health.more)).toEqual(['Strategies', 'Dev board']);
-    expect(labels(foldTabs(pageTabs('/system', 'view=strategies', true)).shown)).toContain('Strategies');
+    expect(labels(health.shown)).toEqual(['Health', 'Kite and accounts', 'Setup', 'Logs', 'Dev board']);
+    expect(health.more).toEqual([]);
+    // a row that does not fit keeps the open tab, then each tab that still fits after the More button's own characters
+    const long = [...pageTabs('/system', 'view=setup', true), {href: '/x', label: 'An extra tab with a much longer name than fits', active: false}];
+    expect(labels(foldTabs(long).shown)).toContain('Setup');
+    expect(labels(foldTabs(long).more)).toEqual(['An extra tab with a much longer name than fits']);
     for (const view of SYSTEM_VIEWS) {
       const {shown, more} = foldTabs(pageTabs('/system', view, true));
       expect(shown.some((t) => t.active), `${view}: the open tab is drawn`).toBe(true);
@@ -41,7 +43,6 @@ describe('T-2574 the page tabs fit the header; the rest are in a More menu', () 
       expect(chars(shown), `${view}: drawn labels within header.tabChars`).toBeLessThanOrEqual(LAYOUT.header.tabChars);
       expect(labels([...shown, ...more]).sort(), `${view}: no tab lost`).toEqual(labels(pageTabs('/system', view, true)).sort());
     }
-    expect(labels(foldTabs(pageTabs('/system', 'view=storage', true)).shown)).toContain('Storage');
   });
 
   it('a page whose tabs fit keeps them all (Backtest, Trades, News)', () => {
@@ -57,7 +58,7 @@ describe('T-2574 the page tabs fit the header; the rest are in a More menu', () 
     const html = renderToStaticMarkup(<Strip pages={[{href: '/system', label: 'System', active: true}]} tabs={[...pageTabs('/system', '', true), extra]}
       now={NOW} pollMs={1000} />);
     expect(html).toContain('data-testid="page-tabs-more"');
-    expect(html).toContain('aria-label="More tabs: Strategies, Dev board, An extra tab with a long name"');
+    expect(html).toContain('aria-label="More tabs: An extra tab with a long name"');
     expect(html).not.toMatch(/class="ui-tab"[^>]*>An extra tab with a long name</);
     const backtest = renderToStaticMarkup(<Strip pages={[]} tabs={pageTabs('/backtesting', '', true)} now={NOW} pollMs={1000} />);
     expect(backtest).not.toContain('page-tabs-more');
@@ -65,14 +66,16 @@ describe('T-2574 the page tabs fit the header; the rest are in a More menu', () 
 });
 
 describe('T-2575 the Kite login line fits its chip (owner 4 Nov 2026: in the header chips)', () => {
-  it('logged out: a short line that links to System › Kite and accounts, the full words in its name and title', () => {
+  // T-3410 (owner 12 Nov 2026: Kite information once): the one Kite chip says it in short words, the full words are its
+  // title and name; its popover holds the Log in link (tests/t3410-header-once.test.jsx opens it)
+  it('logged out: the one Kite chip says so in short words, the full words in its name and title, no second item', () => {
     const status = {operations: {header: {readiness: servedReadiness({kite: {state: 'expired', level: 'act', words: 'Kite login needed: the token has expired'}})}}};
     const html = renderToStaticMarkup(<StatusChips status={status} now={NOW} risk={null} />);
-    const warn = html.match(/<span[^>]*data-testid="kite-warn"[^>]*>(.*?)<\/span>/);
-    expect(warn).not.toBeNull();
-    expect(warn[0]).toContain('title="Kite logged out: prices stop updating. Log in on System › Kite and accounts (the live PC only)."');
-    expect(warn[1]).toMatch(/^<a[^>]*href="\/system\?view=kite"[^>]*>Log in to Kite ›<\/a>$/);
-    expect(warn[1]).toContain('aria-label="Log in to Kite: System › Kite and accounts"');
+    const chip = html.match(/<button[^>]*data-chip="kite"[^>]*>(.*?)<\/button>/);
+    expect(chip?.[1]).toBe('Kite logged out');
+    expect(chip[0]).toContain('title="Kite login needed: the token has expired: log in on the live PC"');
+    expect(chip[0]).toContain('aria-controls="kite-accounts"');
+    expect(html).not.toContain('data-testid="kite-warn"');   // the Log in link is inside the closed popover
   });
 });
 

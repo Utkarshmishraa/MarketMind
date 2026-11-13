@@ -37,8 +37,9 @@ const whenOf = (at, carried) => (carried && at ? `${istDate(at)}, ${istClock(at)
 export const NO_PRICE_WHY = 'price could not be read: no quote or bar close stored for it';
 const NO_RESULT = 'No result: price could not be read';
 
-function nowText(p, inSession) {
-  if (!p) return inSession ? 'No price yet' : NO_PRICE_WHY;
+// T-3390: the server says why a row has no price (price_reason) or no net (the result's reason); shown as sent.
+function nowText(p, inSession, why) {
+  if (!p) return why ? `price could not be read: ${why}` : inSession ? 'No price yet' : NO_PRICE_WHY;
   if (!inSession) return p.at ? `${price(p.value)} · close ${istDate(p.at)} ${istClock(p.at)}` : `${price(p.value)} · last close`;
   const base = `${price(p.value)} at ${clockOf(p.at)}`;
   return p.stale ? `${base}, old price` : base;
@@ -51,7 +52,7 @@ function resultText(res) {
     return {text: `${plusMoney(res.net_rupees)}${isNum(res.net_r) ? ` · ${rFormat.rText(res.net_r)}` : ''}`, tone: toneOf(res.net_rupees),
       costs: isNum(res.costs_rupees) ? `costs ${sentenceMoney(res.costs_rupees)}` : null};
   }
-  const why = res.cost_basis === 'COSTS_UNAVAILABLE' ? 'costs unavailable' : 'costs not modelled';
+  const why = res.reason || (res.cost_basis === 'COSTS_UNAVAILABLE' ? 'costs unavailable' : 'costs not modelled');
   const gross = isNum(res.gross_rupees) ? plusMoney(res.gross_rupees) : isNum(res.gross_r) ? rFormat.rText(res.gross_r) : null;
   return {text: gross ? `${gross} before costs` : 'Not available', tone: toneOf(res.gross_rupees ?? res.gross_r), costs: why};
 }
@@ -66,11 +67,11 @@ function cells(res) {
     net: after ? res.net_rupees : null};
 }
 
-function rowView(row, inSession) {
+function rowView(row, inSession, names = {}) {
   const base = {key: row.idea_id, id: row.idea_id, state: row.state, paper: PAPER_NOTE, name: row.label || row.symbol || 'Contract not recorded',
     family: String(row.family || ''), entryPrice: price(row.entry),
-    type: familyName(row.family), side: SIDE[row.side] || 'Side not recorded', carried: row.carried ? `Opened ${istDate(row.opened_session)}` : null,
-    lot: isNum(row.lot_size) ? `1 lot of ${row.lot_size}` : null,
+    type: names[row.family] || familyName(row.family), side: SIDE[row.side] || 'Side not recorded', carried: row.carried ? `Opened ${istDate(row.opened_session)}` : null,
+    lot: isNum(row.lot_size) ? `1 lot of ${row.lot_size}` : isNum((row.result || row.open)?.quantity) ? `${(row.result || row.open).quantity} shares` : null,
     entry: `${price(row.entry)} at ${whenOf(row.entry_at, row.carried)}`};
   if (row.state === 'closed') {
     const res = resultText(row.result);
@@ -81,7 +82,7 @@ function rowView(row, inSession) {
   const open = resultText(row.open);
   const next = isNum(row.next_target) ? price(row.next_target) : row.targets?.length ? 'All reached' : 'No target';
   return {...base, ...(row.price ? cells(row.open) : cells(null)), net: null, exitPrice: row.price ? `now ${price(row.price.value)}` : '—',
-    stop: price(row.stop), next, now: nowText(row.price, inSession), stale: Boolean(row.price?.stale), noPrice: !row.price,
+    stop: price(row.stop), next, now: nowText(row.price, inSession, row.price_reason), stale: Boolean(row.price?.stale), noPrice: !row.price,
     priceBasis: row.price ? PRICE_WORD[row.price.basis] || 'last price' : null,
     result: row.price ? open.text : NO_RESULT, tone: row.price ? open.tone : 'none', costs: row.price ? open.costs : null,
     status: `In a trade${row.targets_hit ? ` · ${row.targets_hit} target${row.targets_hit === 1 ? '' : 's'} hit` : ''}${row.stop_trailed ? ' · stop moved' : ''}`};
@@ -157,8 +158,10 @@ export function paperTodayView(body, {minN = null} = {}) {
   const inSession = Boolean(body?.in_session);
   const live = inSession && Boolean(body?.is_today);
   const counts = body?.counts || {};
-  const inTrade = rows.filter(r => r.state === 'in_trade').map(r => rowView(r, inSession));
-  const closed = rows.filter(r => r.state === 'closed').map(r => rowView(r, inSession));
+  // T-3406: a My strategy setup by its own name (the server's family_names), never its register id
+  const names = body?.family_names && typeof body.family_names === 'object' ? body.family_names : {};
+  const inTrade = rows.filter(r => r.state === 'in_trade').map(r => rowView(r, inSession, names));
+  const closed = rows.filter(r => r.state === 'closed').map(r => rowView(r, inSession, names));
   const waiting = counts.waiting || 0, notTraded = counts.not_traded || 0;
   const date = body?.session ? istDate(body.session) : '';
   return {state: rows.length ? 'rows' : 'empty', live, paper: PAPER_NOTE,

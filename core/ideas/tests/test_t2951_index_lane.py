@@ -22,7 +22,7 @@ def test_each_row_says_its_asset_lane():
             "EQ": equity_short("E1", ltp=499.0), "PLAN": option("PLAN", category="INDEX_PLAN")}
     rows["PLAN"]["payload"]["kind"] = "INDEX_PLAN"
     desk_action.stamp({"items": [rows["NIFTY"], rows["BANK"], rows["STOCK"], rows["EQ"]], "watch": [rows["PLAN"]]},
-                      {}, advisory=True)
+                      {})
     # only the index rows carry the field (the Desk body budget, test_t566); every row's lane is asset_lane(row)
     assert {k: r.get("asset_lane") for k, r in rows.items()} == {
         "NIFTY": "INDEX_OPTION", "BANK": "INDEX_OPTION", "STOCK": None, "EQ": None, "PLAN": None}
@@ -33,7 +33,7 @@ def test_each_row_says_its_asset_lane():
 def test_why_none_counts_the_index_lane_on_its_own():
     seen: list = []
     stock_rows = [too_late(option(f"S{i}")) for i in range(5)]
-    desk_action.stamp({"items": [*stock_rows, too_late(index_option("N1"))]}, {}, advisory=True, seen=seen)
+    desk_action.stamp({"items": [*stock_rows, too_late(index_option("N1"))]}, {}, seen=seen)
     out = desk_action.why_none(seen, T0)
     assert out["setups"] == 6
     assert list(out["by_lane"]) == ["INDEX_OPTION", "STOCK_OPTION"]
@@ -64,7 +64,7 @@ def test_why_quiet_counts_each_asset_lane_on_its_own():
 def test_restamping_keeps_one_lane_value():
     card = index_option("N1")
     for _ in range(2):
-        desk_action.stamp({"items": [card]}, {}, advisory=True)
+        desk_action.stamp({"items": [card]}, {})
     assert card["asset_lane"] == "INDEX_OPTION"
 
 

@@ -1,0 +1,35 @@
+{
+  "id": "T-3411 before / after of Kite's continuous futures day history: the same day rules on what the backtest had (cash / index day bars) and on the new futures day bars, development sessions only",
+  "written": "2026-11-12 night, BEFORE any rule figure on futures bars exists. Known when written: the data-quality read of this tool (coverage, gaps, roll-day basis jumps vs spot for NIFTY and BANKNIFTY: Kite's series switches contract on the first session after the monthly expiry, a median basis step of about +0.3 % that day against about 0.08 % on other days). No trade, win rate or net figure of any rule below on futures bars was seen",
+  "label": "RESEARCH ONLY, paper, not advice. Scored on the underlying's futures / cash price after one futures round trip of statutory charges; no option premium. Nothing changes a live rule, card, alert or setting; no Kite call; never an idea, an alert or an order",
+  "question": "Does the new futures day history change what the existing day rules say, and is it fit to back-test on as stored?",
+  "series": {
+    "BEFORE": "what the backtest held before 12 Nov for the underlying: its cash / index day bars (backtest/day, Cache.daily). It held NO futures day bar of any expired contract (0 FUT files in backtest/day, 5minute, minute, options_minute; 2 live January 2027 futures minute files in the universe store)",
+    "AFTER_RAW": "Kite's continuous futures day bars as stored (Cache.continuous_futures, KITE_CONTINUOUS, roll basis UNDOCUMENTED), no adjustment",
+    "AFTER_ADJUSTED": "the same bars ratio back-adjusted at each step day: for each modelled roll day (the first session after the modelled monthly expiry: backtest.core.engine expiry_weekday monthly + last_weekday + previous_trading_day) the session with the largest futures-over-cash basis step within 3 sessions of it, plus every other session whose basis step is beyond 10 % (an unadjusted split / bonus: the cash bars are adjusted, the futures bars are not). The step is the futures close-to-close move divided by the cash / index close-to-close move of that day, and every earlier bar is multiplied by it (SPOT_REFERENCED_RATIO_ADJUSTED). A step day without a cash bar the day before and that day is not adjusted (counted)"
+  },
+  "amendment": "2026-11-12 night, after the first trial run of the tool on NIFTY, BANKNIFTY, RELIANCE and ABB and BEFORE any rule (XO_SMA_50_200, OSC_RSI_30_70) figure was read: (1) the step day is the largest basis step within 3 sessions of the modelled roll day (15 of 125 NIFTY months had it elsewhere, e.g. on the expiry day itself) and corporate-action steps beyond 10 % are adjusted too (RELIANCE 2017-09-07 bonus: a -104.7 % basis step); (2) the control's fit test reads its LONG side: a both-sided control nets to minus the cost by construction (seen: -0.020 % on both series), so it cannot show a drift. Read in that run: the both-sided control figures of the indexes and the roll / coverage rows only",
+  "rules": {
+    "XO_SMA_50_200": "research_rules.yaml XO_SMA_50_200_STOCKS params unchanged (sma 50 / 200 cross, both sides), oscillator_rules.trades day candles, primary hold 10 candles, entry next candle's open, exit the 10th candle's close",
+    "OSC_RSI_30_70": "research_rules.yaml OSC_RSI_30_70_STOCKS params unchanged (RSI 14 up through 30 long, down through 70 short), same walk",
+    "CONTROL_EVERY3": "research_rules.yaml CONTROL_EVERY3_STOCKS (an entry every 3rd candle, both sides, primary hold 10): the no-signal baseline. It isolates what the series itself (roll steps) adds to any 10-day hold"
+  },
+  "universe": "every underlying with both a continuous futures series and a cash / index day series: today's F&O stocks (survivorship: today's list) plus the indexes NIFTY (NIFTY 50), BANKNIFTY (NIFTY BANK), FINNIFTY (NIFTY FIN SERVICE), MIDCPNIFTY (NIFTY MID SELECT). Indexes and stocks are reported apart",
+  "market_type": "the backtest's regime label (backtest.core.engine.regime_labeller on NIFTY 50 cash day bars) for every series, so only the traded series differs",
+  "costs": "research_rules.cost_pct 'futures' (one futures round trip, dated statutory charges, config/costs.yaml), the same on every series. No spread or impact (board review F6): the same omission on every line",
+  "sessions": {
+    "development": "sessions before the research_split embargo: to 2024-04-25 (core/config/backtest.yaml research_split.holdout_from 2024-04-30, embargo 2024-04-26 and 2024-04-29)",
+    "paired": "the headline compares the three series on the SAME signal sessions window: a trade counts only when its signal day lies in development and inside the futures series' span (from 2016-06-17 for the oldest series). BEFORE is also reported over its own full development span (from 2016-01-01) as 'what the backtest could run before'",
+    "holdout": "2024-04-30 onward is NOT read by this study: no bar from 2024-04-26 reaches a rule (bars are cut before the detector runs). Nothing is spent in core/backtest/holdout_spent.jsonl. That window was already read by other studies (holdout_spent.jsonl), so it is not untouched in general"
+  },
+  "report": ["trades", "win %", "mean and summed net % of entry", "day-clustered t", "max drawdown of the summed net % (one unit a trade, signal-day order)", "R: not defined (time exit, no stop): stated, never invented", "rule minus control (raw and adjusted)", "years"],
+  "pass_rule": "No pass or fail: a data-fitness read. The new data is called USEFUL AS STORED for a 10-day day rule only if the control's LONG-side mean net on AFTER_RAW is within 0.05 % of AFTER_ADJUSTED (per group: indexes, stocks); otherwise it needs the adjustment before any library row reads it. The rules' own edges are reported, never graded here (the nightly library grades them)",
+  "tries": "3 rules x 3 series x 2 groups = 18 lines, no choice made among them; recorded in the report",
+  "what_a_result_cannot_say": [
+    "Nothing about an option premium: none is priced",
+    "The adjustment assumes the roll happens on the first session after the modelled monthly expiry; a month where the modelled calendar is wrong leaves its step in the series (the data-quality read counts those months)",
+    "F&O stocks are today's list (survivorship); a stock that left F&O and came back has futures only from its latest listing stretch",
+    "No live rule follows; any change is the owner's decision"
+  ],
+  "tool": "core/backtest/tools/continuous_futures_study.py (tests: core/backtest/tests/test_t3411_continuous_futures_study.py)"
+}

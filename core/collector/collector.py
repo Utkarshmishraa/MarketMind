@@ -24,7 +24,7 @@ from typing import Callable, Dict, List, Optional, Protocol, Sequence, Set, Tupl
 import shared.session
 from shared.contracts import evening_stream_list
 from shared.contracts.kite_names import INDEX_SPOT_NAMES, index_spot_name
-from shared.contracts.kite_session import read_session_credentials
+from shared.contracts.kite_session import active_session_credentials
 from shared.contracts.minute_universe import master_fno_underlyings
 import shared.data_dirs   # T-2519: the one list of the data folders
 
@@ -406,20 +406,98 @@ class _OwnCloseFilter(logging.Filter):
 _QUIET_CLOSE = _OwnCloseFilter()
 
 
+def _fingerprint(token: str) -> str:
+    """A one-way prefix of a token (never logged, never the token): which session a rejection belongs to."""
+    import hashlib
+    return hashlib.sha256(str(token).encode()).hexdigest()[:16]
+
+
+# T-3408 (owner 12 Nov 2026 21:00, two Kite keys): which key each WebSocket connection runs on. Kite allows "upto 3
+# websocket connections" per API key and 3000 instruments on each (https://kite.trade/docs/connect/v3/websocket/,
+# retrieved 2026-11-12). The engine's own connection stays on ONE key all day: the first logged-in key in
+# kite_session.key_order (the book's) when it first connects, kept on every reconnect while that key is logged in and its
+# token was not refused; only a refused or removed session moves it. Its extra capture connections (capture
+# .extra_connections, at most 2) run on the same key; the second key's capture connections (capture
+# .other_key_connections, at most 3) run on any OTHER logged-in key, never the engine's, so no key ever holds more
+# than 3 connections and no contract is on two keys (the plan's lists are disjoint, collector.instruments.split).
+# A refused token is skipped for STREAM_REJECT_RECHECK_S (as market-data's REJECTED_TOKEN_RECHECK_S), then tried again.
+# Committee review 13 Nov 2026 (market data P2, action 10): when the engine moves key, the capture connections are stopped
+# BEFORE the engine's connection opens on its new key (``on_engine_move``, RawCapture.release_key), not on the pool's next
+# loop step: with 3 capture connections on the other key the move would otherwise put a 4th connection on it.
+STREAM_REJECT_RECHECK_S = 300.0
+
+
+class StreamKeys:
+    """The key picker of the collector's WebSocket connections (module note above). Answers (account, api_key, token)
+    to the caller only; values are never logged or kept here (only the account id and a token fingerprint)."""
+
+    def __init__(self, reader: Optional[Callable[[], list]] = None, clock: Callable[[], float] = time.monotonic):
+        from shared.contracts.kite_session import logged_in_keys
+        self._reader = reader or logged_in_keys
+        self._clock = clock
+        self.engine_account: Optional[str] = None
+        self._rejected: Dict[Tuple[Optional[str], str], float] = {}
+        # called with the new account before engine() hands the engine a different key (the capture pool stops its
+        # connections there first); set by the service once the pool exists
+        self.on_engine_move: Optional[Callable[[str], None]] = None
+
+    def reject(self, account: Optional[str], fingerprint: str) -> None:
+        self._rejected[(account, fingerprint)] = self._clock()
+
+    def _usable(self) -> list:
+        now = self._clock()
+        self._rejected = {k: at for k, at in self._rejected.items() if now - at < STREAM_REJECT_RECHECK_S}
+        return [r for r in self._reader() if (r[0], _fingerprint(r[2])) not in self._rejected]
+
+    def engine(self) -> Tuple[Optional[str], Optional[str], Optional[str]]:
+        """The engine's key: the one it ran on while still usable, else the first usable in key order."""
+        rows = self._usable()
+        row = next((r for r in rows if r[0] == self.engine_account), None) or (rows[0] if rows else None)
+        if row is None:
+            return None, None, None
+        if self.engine_account is not None and row[0] != self.engine_account and self.on_engine_move is not None:
+            self.on_engine_move(row[0])      # the capture connections leave first: never 4 on one key
+        self.engine_account = row[0]
+        return row
+
+    def engine_extra(self) -> Tuple[Optional[str], Optional[str], Optional[str]]:
+        """An extra capture connection on the engine's own key (never another key: that one's 3 are counted apart)."""
+        return next((r for r in self._usable() if r[0] == self.engine_account), (None, None, None)) \
+            if self.engine_account else (None, None, None)
+
+    def other(self) -> Tuple[Optional[str], Optional[str], Optional[str]]:
+        """A capture connection on a logged-in key that is NOT the engine's (none while the engine has no key)."""
+        if not self.engine_account:
+            return None, None, None
+        return next((r for r in self._usable() if r[0] != self.engine_account), (None, None, None))
+
+    def other_ready(self) -> bool:
+        return self.other()[0] is not None
+
+
 # States a port may report through on_state(state, detail):
 #   connected | disconnected (library will retry itself) | reconnecting | noreconnect (library gave up)
 #   | session_invalid (403/token problem) | error
 class KiteTickerAdapter:
     """Real port over ``kiteconnect.KiteTicker`` (Twisted, threaded). One instance = one connection.
     Credentials are re-read on every ``start`` so a fresh the server login is picked up; they are never logged.
+    T-3391: the default reader is the key that runs the app now (the book's key, else a tracked one that is logged in),
+    so the stream runs on whichever single key is logged in.
     T-2669: the library's own reconnect is OFF (``reconnect=False``, pykiteconnect KiteTicker parameter "reconnect:
     Enable/disable auto reconnect", https://kite.trade/docs/pykiteconnect/v4/, retrieved 2 Nov 2026). With it on, its
     retries were capped at 5 s and hammered Kite with 19 handshakes in 2 minutes (2 Nov 11:03-11:05 IST); a closed
     connection is now reported once and the Collector reconnects with its jittered, capped back-off."""
 
-    def __init__(self, credentials: Callable[[], Tuple[Optional[str], Optional[str]]] = read_session_credentials,
-                 mode: str = "full", ticker_factory: Optional[Callable[..., object]] = None):
+    def __init__(self, credentials: Callable[[], Tuple[Optional[str], ...]] = active_session_credentials,
+                 mode: str = "full", ticker_factory: Optional[Callable[..., object]] = None,
+                 on_rejected: Optional[Callable[[Optional[str], str], None]] = None, missing: str = ""):
+        # T-3408: ``credentials`` may answer (api_key, token) or (account, api_key, token) (StreamKeys); the account
+        # the open connection runs on is ``self.account`` (an id only). ``on_rejected(account, fingerprint)`` hears a
+        # 403 / TokenException close, so the key picker stops offering that token; ``missing`` names why no key came.
         self._credentials = credentials
+        self._on_rejected = on_rejected
+        self._missing = missing or "no access token in the session file"
+        self.account: Optional[str] = None
         self._mode = mode
         self._factory = ticker_factory
         self._kt = None
@@ -439,16 +517,28 @@ class KiteTickerAdapter:
         _QUIET_CLOSE.disarm()  # a close on the new connection is not ours: the library's ERROR line stays
         self._on_state = on_state
         self._closing = None
-        api_key, token = self._credentials()
+        creds = tuple(self._credentials())
+        account, api_key, token = creds if len(creds) == 3 else (None, *creds)
+        self.account = account if api_key and token else None
         if not api_key or not token:
-            on_state("session_invalid", "no access token in the session file")
+            on_state("session_invalid", self._missing)
             return
+        fingerprint = _fingerprint(token)
+        rejected = self._on_rejected
+
+        def session_ended(state_detail: str) -> None:
+            if rejected is not None:
+                try:
+                    rejected(account, fingerprint)
+                except Exception:                            # noqa: BLE001 - bookkeeping never stops a close
+                    pass
+            on_state("session_invalid", state_detail)
         factory = self._factory
         if factory is None:
             from kiteconnect import KiteTicker               # lazy: only the live machine needs it
             factory = KiteTicker
         kt = factory(api_key, token, reconnect=False)
-        del api_key, token
+        del api_key, token, creds
         tokens = [int(t) for t in tokens]
         self._core = set(tokens)
 
@@ -474,7 +564,7 @@ class KiteTickerAdapter:
             self._connected = False
             text = redact(reason)
             if "403" in text or "Forbidden" in text or "TokenException" in text:
-                on_state("session_invalid", f"{code} {text}")
+                session_ended(f"{code} {text}")
             else:
                 on_state("disconnected", f"{code} {text}")
 
@@ -483,7 +573,7 @@ class KiteTickerAdapter:
                 return
             text = redact(reason)
             if "403" in text or "TokenException" in text:
-                on_state("session_invalid", f"{code} {text}")
+                session_ended(f"{code} {text}")
             else:
                 on_state("error", f"{code} {text}")
 
@@ -722,7 +812,7 @@ class Collector:
 
     def __init__(self, cfg, port: TickerPort, spool: SpoolWriter, universe: Universe,
                  clock: Callable[[], float] = time.time, *,
-                 credentials: Callable[[], Tuple[Optional[str], Optional[str]]] = read_session_credentials,
+                 credentials: Callable[[], Tuple[Optional[str], Optional[str]]] = active_session_credentials,
                  sleep: Callable[[float], "asyncio.Future"] = asyncio.sleep,
                  on_gap: Optional[Callable[[GapEvent], None]] = None,
                  in_session: Callable[[float], bool] = market_open,
@@ -1502,7 +1592,7 @@ class Collector:
                 if self.raw is not None:                     # MVP-004: the extra capture connections and their writes
                     held = getattr(self.port, "subscribed", None)
                     self.raw.step(self._clock(), self._state, set(held()) if callable(held) else set(),
-                                  self.reconnects)
+                                  self.reconnects, main_account=getattr(self.port, "account", None))
                 if self._state == "connected":
                     self._down_since = None
                 elif self._down_since is None:
