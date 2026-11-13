@@ -62,12 +62,23 @@ def _gateway_pin(kite_account: str | None) -> dict:
     return {"account": kite_account or kite_auth_service.PRIMARY_ACCOUNT}
 
 
+def _holdings_rows(answer) -> list | None:
+    """T-3561: the answer as a holdings list (a list of row objects), or None when it is not one: an MCP text answer
+    ({"text": "please log in ..."}), an error object, a missing ``data`` ({}), or a list holding non-rows. None is a
+    FAILED read: the last good snapshot stays untouched (never read as "no holdings")."""
+    if not isinstance(answer, list) or not all(isinstance(row, dict) for row in answer):
+        return None
+    return answer
+
+
 def _try_kite_api_direct(kite_account: str | None = None) -> tuple[list | None, str]:
     """
     GET /portfolio/holdings with the stored session (env, then .env.local), read-only.
     Returns (holdings_list, "kite_api") on success, (None, "rejected") when Kite rejected the session (HTTP 403),
-    or (None, "none") on any other failure. T-3396: ``kite_account`` reads that registered account's holdings on its
-    own session and budget (the primary account reads exactly as before).
+    (None, "malformed") when Kite's answer is not a holdings list (T-3561: never read as an empty book), or (None,
+    "none") on any other failure. A verified empty list ([]) is a success: the account holds nothing. T-3396:
+    ``kite_account`` reads that registered account's holdings on its own session and budget (the primary account reads
+    exactly as before).
     """
     # T-1520: through the server's one Kite REST reader (broker_positions._get_json: the shared kite_limiter budget,
     # single flight, read counters). This call used to go straight to Kite with no rate budget at all.
@@ -78,7 +89,8 @@ def _try_kite_api_direct(kite_account: str | None = None) -> tuple[list | None, 
             data = gw.account("holdings", **_gateway_pin(kite_account))
         except gw.GatewayReadError as exc:
             return None, ("rejected" if exc.status == "TOKEN_EXPIRED" else "none")
-        return (data if isinstance(data, list) else []), "kite_api"
+        rows = _holdings_rows(data)
+        return (rows, "kite_api") if rows is not None else (None, "malformed")
     from src.services import broker_positions as bp
     other = None if _primary(kite_account) else kite_account
     try:
@@ -89,11 +101,50 @@ def _try_kite_api_direct(kite_account: str | None = None) -> tuple[list | None, 
         with httpx.Client(timeout=15) as client:
             data = (bp._get_json(client, "/portfolio/holdings", headers) if other is None
                     else bp._get_json(client, "/portfolio/holdings", headers, other))
-        return (data if isinstance(data, list) else []), "kite_api"
     except bp.KiteSessionInvalid:
         return None, "rejected"
     except Exception:
         return None, "none"
+    rows = _holdings_rows(data)
+    return (rows, "kite_api") if rows is not None else (None, "malformed")
+
+
+# T-3561: why a holdings read failed, said with the kept snapshot (its stale label)
+_FAILED_READ = {
+    "rejected": "Kite rejected the session",
+    "malformed": "Kite's holdings answer was not a holdings list",
+    "none": "Kite's holdings read failed",
+}
+
+
+def _mcp_rows(answer) -> tuple[list | None, str | None]:
+    """T-3561: an MCP holdings answer as rows, or (None, why). The MCP fallback can only ever ADD a book, never erase
+    one: a text answer (Kite MCP's 'please log in'), an error, a malformed body or an EMPTY list is a failure (an empty
+    book is written only from a verified Kite REST answer)."""
+    if answer is None:
+        return None, "the Kite MCP server could not be reached"
+    rows = _holdings_rows(answer)
+    if rows is None and isinstance(answer, dict):
+        rows = next((_holdings_rows(answer[key]) for key in ("holdings", "data") if isinstance(answer.get(key), list)),
+                    None)
+    if rows is None:
+        return None, "the Kite MCP answer was not a holdings list (for example its log-in text)"
+    if not rows:
+        return None, "the Kite MCP answer was an empty list (an empty book is written only from a verified Kite read)"
+    return rows, None
+
+
+def _stale_label(path: Path, reason: str) -> dict:
+    """T-3561: a failed read keeps the last good snapshot untouched; the answer labels it stale with the reason, the
+    failure time and when that snapshot was read (None = no readable snapshot)."""
+    last_good = None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
+        last_good = data.get("syncedAt") if isinstance(data, dict) else None
+    except (OSError, ValueError) as exc:
+        _log.warning("holdings sync: kept snapshot unreadable: %s", type(exc).__name__)
+    return {"stale": True, "staleReason": reason, "failedAt": datetime.now(timezone.utc).isoformat(),
+            "lastGoodSyncedAt": last_good}
 
 _CANDLE_DIR = BROKER_DATA_DIR / "zerodha"
 _HOLDINGS_SNAPSHOT = _CANDLE_DIR / "holdings_snapshot.json"
@@ -255,10 +306,11 @@ def _sync_other_account(kite_account: str, fingerprint: str, final, cache: dict)
     raw, source = _try_kite_api_direct(kite_account)
     if raw is None:
         failure = {**base, "error": f"Kite did not give {label}'s holdings: its login may have expired. Log in again "
-                                    "from Settings.", "errorCode": "kite_token_expired" if source == "rejected" else None}
+                                    "from Settings.", "errorCode": "kite_token_expired" if source == "rejected" else None,
+                   **_stale_label(snapshot_path(kite_account), _FAILED_READ.get(source, _FAILED_READ["none"]))}
         (_FAILURES.rejected if source == "rejected" else _FAILURES.failed)(memory_key, failure)
         return failure
-    normalized = _normalize_holdings(raw if isinstance(raw, list) else [], "zerodha")
+    normalized = _normalize_holdings(raw, "zerodha")
     path = snapshot_path(kite_account)
     path.parent.mkdir(parents=True, exist_ok=True)
     synced_at = datetime.now(timezone.utc).isoformat()
@@ -313,6 +365,9 @@ def sync_holdings(account_id: str | None = None, now: datetime | None = None, ki
     T-3396: ``kite_account`` (a registered Kite account id) syncs that account's holdings on its own session and
     budget into its own snapshot, cache and failure memory (holdings_snapshot.<id>.json); the primary account (None)
     syncs exactly as before. Two accounts' holdings are never written into one snapshot.
+    T-3561: only a holdings LIST is a read; any other answer (MCP text, error, malformed) is a failure that leaves the
+    last good snapshot untouched and labels it stale (stale, staleReason, failedAt, lastGoodSyncedAt). An empty book
+    is written only from a verified empty Kite REST list, never from the MCP fallback.
     """
     wall = now or _now()
     primary = _primary(kite_account)
@@ -370,14 +425,18 @@ def sync_holdings(account_id: str | None = None, now: datetime | None = None, ki
     if broker == "zerodha":
         raw, source = _try_kite_api_direct()
 
-    # --- MCP fallback (only if REST failed or not zerodha) ---
+    reason = _FAILED_READ.get(source, _FAILED_READ["none"]) if broker == "zerodha" else "no Kite REST read"
+    # --- MCP fallback (only if REST failed or not zerodha). T-3561: it can only add a book, never erase one ---
     if raw is None and mcp_server:
-        mcp_raw = _call_mcp(mcp_server, "get_holdings", {})
+        mcp_raw, why = _mcp_rows(_call_mcp(mcp_server, "get_holdings", {}))
         if mcp_raw is not None:
             raw = mcp_raw
             source = "mcp"
             # T-1554: evidence for retiring the MCP fallback (kept while its use is unproven): one line per use
             _log.warning("kite_mcp_fallback_used read=holdings")
+        else:
+            reason = f"{reason}; {why}"
+            _log.warning("kite_mcp_fallback_refused read=holdings reason=%s", why)
 
     if raw is None:
         rejected = source == "rejected" and not mcp_server
@@ -401,16 +460,17 @@ def sync_holdings(account_id: str | None = None, now: datetime | None = None, ki
             "synced": 0, "symbols": [], "broker": broker, "source": "none",
             "account": acc.get("nickname", ""), "syncedAt": "",
             "error": err_msg, "errorCode": error_code,
+            **_stale_label(_HOLDINGS_SNAPSHOT, reason),
         }
         (_FAILURES.rejected if rejected else _FAILURES.failed)(memory_key, failure)
         return failure
 
-    holdings_list: list = raw if isinstance(raw, list) else raw.get("holdings", raw.get("data", []))
+    # raw is a list of rows here (T-3561: a verified Kite REST list, possibly empty, or a non-empty MCP list)
     # Pre-normalized dicts (from live Kite API fallback) skip re-normalization
-    if holdings_list and isinstance(holdings_list[0], dict) and "symbol" in holdings_list[0] and "avgPrice" in holdings_list[0]:
-        normalized = holdings_list
+    if raw and "symbol" in raw[0] and "avgPrice" in raw[0]:
+        normalized = raw
     else:
-        normalized = _normalize_holdings(holdings_list, broker)
+        normalized = _normalize_holdings(raw, broker)
 
     # Preserve mutual_funds from existing snapshot
     existing: dict = {}
