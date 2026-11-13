@@ -38,8 +38,11 @@ def non_public(paths: list[str]) -> list[str]:
             bad.append(f"{rel}: moved to local-data/ (T-3505)")
         elif p.name in NEVER_NAMED:
             bad.append(f"{rel}: a {p.name} is kept in local-data/, never in the public repository")
-        elif p.suffix.lower() == ".png" and rel.startswith("docs/designs/") and "personal" in p.parts[:-1]:
-            bad.append(f"{rel}: a picture under a personal design folder (personal trades) stays in local-data/")
+        elif p.suffix.lower() == ".png" and rel.startswith("docs/designs/") and (
+                "personal" in p.parts[:-1] or "personal" in p.name.lower()):
+            bad.append(f"{rel}: a picture of the personal trades page stays in local-data/")
+        elif rel.startswith("core/evidence/external_app/"):   # owner 13 Nov 2026: the paid channel's evidence stays on the PC
+            bad.append(f"{rel}: third-party signal evidence stays in local-data/non-public/")
     return bad
 
 

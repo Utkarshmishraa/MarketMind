@@ -45,7 +45,7 @@ transcribed in `reference_alerts.json` → `alerts`).
 
 All eleven original attachments copied without alteration to `external_app/2026-10-02/codex/`.
 Full hashes, original attachment IDs, duplicate identity, provenance and analysis-output hashes are in
-`external_app/2026-10-02/codex/manifest.json`. Capture times remain unknown; visible recommendation dates are
+`local-data/non-public/core/evidence/external_app/2026-10-02/codex/manifest.json` (kept on the PC, not in Git). Capture times remain unknown; visible recommendation dates are
 not image-capture dates. These images remain locally retained and git-ignored; the manifest is versioned.
 Analysis: `docs/LIQUIDE_EQUITY_REFERENCE_REVIEW.md`. C-2 is IN REVIEW pending peer verification.
 
