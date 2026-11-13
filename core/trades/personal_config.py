@@ -350,9 +350,14 @@ def contract_expired(pos: dict, now: datetime, cfg: PersonalConfig) -> dict | No
     ended_at = datetime.combine(expiry, ends, IST) if ends is not None else None
     if expiry == today and (ended_at is None or now < ended_at):
         return None
+    try:   # T-3518: the end of the expiry day's last trading phase (the underlying's close is final from then)
+        day_end = sched.day_bar_end(expiry, any_day=True) if sched is not None else None
+    except Exception:  # noqa: BLE001 - no era covers the day: the close time is unknown
+        day_end = None
     price = _num(pos.get("ltp"))
     settled = f"settled at {price:,.2f}" if price is not None else "settled at the exchange's price (no last price read)"
     return {"expiry": expiry.isoformat(), "ended_at": ended_at.isoformat() if ended_at else None,
+            "day_end": datetime.combine(expiry, day_end, IST).isoformat() if day_end is not None else None,
             "settle_price": price, "text": f"Expired {expiry.day} {expiry:%b}: {settled}; P&L final, no stop or target"}
 
 

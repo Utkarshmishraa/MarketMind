@@ -17,7 +17,7 @@ from shared.contracts.event_kinds import STOP_HIT_KINDS
 from shared.contracts.money import rupees
 from shared.contracts.session_date import IST
 from shared.observability.service_token import service_headers
-from trades import at_line, fills_basis, gtt_plan, hedges, plan_restart, position_state, signal_levels, stop_read, target_extension
+from trades import at_line, expiry_settlement, fills_basis, gtt_plan, hedges, plan_restart, position_state, signal_levels, stop_read, target_extension
 from trades.live_ticks import _int
 from trades.personal_config import (_bar_closed_since, _local, _provenance, account_of_key, contract_expired, log,
                                     MIA_STOP_REACHED, PRIMARY_ACCOUNT, session_bounds)
@@ -651,24 +651,35 @@ class LevelsMixin:
 
     def _expired_inputs(self, pos: dict, expired: dict, costs_cfg, day_basis: bool, today: str | None) -> dict:
         """Committee review 13 Nov 2026, action 2: an OPEN record whose contract has expired (personal_config.
-        contract_expired) is booked CLOSED at its settlement price: realised = the open quantity from its entry (day
-        basis: today's figure, a carried lot from the previous close) to the settlement, charges = today's orders plus
-        exercise STT on a bought option settled in the money (costs.yaml stt.exercised_pct_of_intrinsic; an expiry has no
-        exit order). A contract that expired before ``today`` booked on its own expiry day: nothing today. No stop, no
-        open risk. An unknown settlement or charge stays unknown with its reason, never 0."""
+        contract_expired) is booked CLOSED at its settlement: realised = the open quantity from its entry (day basis:
+        today's figure, a carried lot from the previous close) to the settlement, charges = today's orders plus the
+        settlement's own charge. T-3518: the settlement is trades.expiry_settlement's record (``settlement``): an index
+        option at its intrinsic value on the final settlement price (worthless out of the money), exercise STT on a
+        bought option exercised in the money at the dated rate (fo_settlement.exercise_stt), none on a sold or worthless
+        one; without a known final settlement price the last price stays the settle (T-3398, labelled) and the exercise
+        STT of a bought option is unknown. A stock option / future settles by delivery: no P&L is made up (pending). A
+        contract that expired before ``today`` booked on its own expiry day: nothing today. No stop, no open risk. An
+        unknown settlement or charge stays unknown with its reason, never 0."""
         name = pos.get("display_name") or pos.get("tradingsymbol")
-        settle = _num(expired.get("settle_price"))
+        record = expiry_settlement.settlement_record(pos, day_end=expiry_settlement.parse_at(expired.get("day_end")),
+                                                     costs=costs_cfg)
+        known = record is not None and record["state"] in (expiry_settlement.CASH_EXERCISED,
+                                                           expiry_settlement.EXPIRED_WORTHLESS)
+        settle = record["intrinsic"] if known else _num(expired.get("settle_price"))
         qty = abs(pos.get("quantity") or 0)
         sign = 1 if pos.get("side") == "BUY" else -1
         base = {"status": "CLOSED", "name": name, "side": pos.get("side"), "kind": pos.get("kind"),
                 "expired": expired, "settle_price": settle, "charges_basis": "EXPIRY_SETTLEMENT",
-                "charges_source": "today's orders plus exercise STT on a bought option settled in the money "
-                                  "(config/costs.yaml); an expiry has no exit order"}
+                "settle_basis": "FINAL_SETTLEMENT_INTRINSIC" if known else "LAST_PRICE", "settlement": record,
+                "charges_source": "today's orders plus the expiry settlement's own charge (exercise STT on a bought "
+                                  "option exercised in the money, config/costs.yaml dated); an expiry has no exit order"}
         if day_basis and today and str(expired.get("expiry") or "") < today:
             return {**base, "realised_gross": 0.0, "charges": 0.0, "net_today": 0.0, "net_today_reason": None,
                     "realised_reason": None, "charges_reason": None}
-        if settle is None:
-            why = f"no settlement price read for {name}"
+        pending = record is not None and record["state"] in (expiry_settlement.DELIVERY_PENDING,
+                                                             expiry_settlement.SETTLEMENT_PENDING)
+        if settle is None or pending:
+            why = record["reason"] if pending else f"no settlement price read for {name}"
             return {**base, "realised_gross": None, "charges": None, "realised_reason": why, "charges_reason": why}
         if day_basis:
             carried = self._carried_on(pos, today) if today else bool(pos.get("carried"))
@@ -687,13 +698,13 @@ class LevelsMixin:
                                             _num(pos.get("entry_value_today")), pos.get("entry_order_values"),
                                             _num(pos.get("exit_value")), pos.get("exit_order_values"), costs_cfg,
                                             exchange=pos.get("exchange"), tradingsymbol=pos.get("tradingsymbol"))
-        stt = 0.0
-        if pos.get("kind") == "OPTION" and sign == 1 and settle > 0:
-            rate = (costs_cfg or {}).get("stt", {}).get("exercised_pct_of_intrinsic") if isinstance(costs_cfg, dict) else None
-            stt = round(settle * qty * float(rate) / 100.0, 2) if isinstance(rate, (int, float)) else None
+        stt, stt_why = 0.0, None   # exercise STT is a bought option's only (a sold option or a future pays none)
+        if record is not None and pos.get("kind") == "OPTION" and sign == 1:
+            stt = record["charges"] if known else None
+            stt_why = record["reason"] or f"the final settlement price of {name} is not known, so its exercise STT is not"
         charges = (None if paid["entry"] is None or paid["partial_exit"] is None or stt is None
                    else round(paid["entry"] + paid["partial_exit"] + stt, 2))
-        charges_reason = None if charges is not None else (paid["reason"] or f"exercise STT rate unknown for {name}")
+        charges_reason = None if charges is not None else (paid["reason"] or stt_why)
         return {**base, "realised_gross": gross, "charges": charges, "exercise_stt": stt,
                 "net_today": None if gross is None or charges is None else round(gross - charges, 2),
                 "net_today_reason": reason or charges_reason, "realised_reason": reason, "charges_reason": charges_reason}

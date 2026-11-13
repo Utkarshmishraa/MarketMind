@@ -8,11 +8,11 @@ from __future__ import annotations
 import copy
 import json
 import sqlite3
-from datetime import date
+from datetime import date, datetime, timezone
 from shared.contracts.event_kinds import STOP_HIT_KINDS
 from shared.contracts.session_date import IST
-from trades import fills_basis, gtt_plan, trade_advice
-from trades.personal_config import close_kind_of, position_key, retired_event_types, SOURCE
+from trades import expiry_settlement, fills_basis, gtt_plan, trade_advice
+from trades.personal_config import close_kind_of, contract_expired, position_key, retired_event_types, SOURCE
 from trades.personal_rules import (
     _num,
     _parse,
@@ -131,10 +131,24 @@ class ClosedMixin:
                                 f"{fills_basis.BASIS}); Kite's day-average price is never used.",
                                 "A closed leg without fills has an unknown P&L (null), never 0.",
                                 "Net = gross - charges from config/costs.yaml (brokerage per executed order, STT, "
-                                "exchange, SEBI, stamp, GST); no slippage is added to real fills. Options exercise "
-                                "STT at expiry is not modelled.",
+                                "exchange, SEBI, stamp, GST); no slippage is added to real fills.",
+                                "A leg held into expiry carries its own settlement record (expiry_settlement), apart "
+                                "from the order charges: an index option settles in cash at the final settlement "
+                                "price (in the money at intrinsic value, with exercise STT on a bought option at the "
+                                "dated rate; out of the money worthless); a stock option or future settles by "
+                                "delivery from the broker's fills / holdings, its P&L pending until then. An unknown "
+                                "final settlement price leaves the settlement and its charge unknown, never 0.",
                                 "Outcome NO_STOP_RECORDED: no stop was recorded for the leg (the rule levels "
                                 "were unavailable or the leg opened and closed between two reads), so R is unknown."]}
+
+    def _expiry_settlement(self, pos: dict, costs_cfg, now: datetime | None = None) -> dict | None:
+        """T-3518: the settlement record of a closed leg held into its expiry (trades.expiry_settlement), once its
+        contract's expiry day has ended (personal_config.contract_expired, shared.session); None otherwise."""
+        ended = contract_expired(pos, now or datetime.now(timezone.utc), self.cfg)
+        if ended is None:
+            return None
+        return expiry_settlement.settlement_record(pos, day_end=expiry_settlement.parse_at(ended.get("day_end")),
+                                                   costs=costs_cfg)
 
     def _closed_view(self, pos: dict, costs_cfg, costs_for, lookups: dict | None = None) -> dict:
         entry, exit_ = pos.get("entry_price") if pos.get("entry_price") is not None else pos.get("avg_price"), \
@@ -156,6 +170,12 @@ class ClosedMixin:
         at_entry = pos.get("levels_at_entry") or {}
         stop, stop_source, _ = entry_stop_of(pos)   # T-1525: the one entry-stop rule (also the review's)
         user_plan = pos.get("user_plan") or {}
+        # T-3518: a leg held into expiry gets its settlement + charge record, kept apart from the order charges
+        settlement = self._expiry_settlement(pos, costs_cfg)
+        net_settled, net_settled_reason = expiry_settlement.net_after_settlement(net, settlement)
+        if settlement is not None and settlement["state"] in (expiry_settlement.DELIVERY_PENDING,
+                                                              expiry_settlement.SETTLEMENT_PENDING):
+            gross, net, net_reason = None, None, settlement["reason"]   # physical delivery: no P&L invented
         r = closed_r(pos, net)
         trade_risk = r["trade_risk"]
         pre = lookups if lookups is not None else self._closed_lookups([pos["id"]])
@@ -183,6 +203,8 @@ class ClosedMixin:
                 "exit_at": pos.get("closed_at"), "exit_price": exit_, "exit_price_basis": pos.get("exit_price_basis"),
                 "quantity": quantity, "lot_size": lot, "gross_pnl": gross, "costs": costs, "net_pnl": net,
                 "net_pnl_reason": net_reason, "pnl_basis": pos.get("pnl_basis"),
+                "expiry_settlement": settlement, "net_after_settlement": net_settled,
+                "net_after_settlement_reason": net_settled_reason,
                 **{k: r[k] for k in ("r_multiple", "r_gross", "r_net", "r_basis")},
                 # T-2928: the idea the leg came from (the owner's link, else its recorded match), kept after close
                 "idea_link": (idea := self._idea_of(pre["links"].get(pos["id"]), pre["matches"].get(pos["id"]))),
