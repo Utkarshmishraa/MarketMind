@@ -2198,6 +2198,19 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
                     schedule=_load_schedule(), docker=_docker, launch=REST.launch_hidden, state_dir=state_dir)
         except Exception as exc:   # noqa: BLE001
             rest_note = {"action": "none", "error": f"{type(exc).__name__}: {exc}"[:200]}
+    if stalled:
+        ai_demand = {"action": "none", "reason": "docker not answering"}
+    else:
+        try:   # T-3495: ai and Ollama start on use / for a news run while resting, stop when idle; never breaks a run
+            ai_demand = REST.ai_demand_step(
+                state, new_state, conf, now, ai_running=any(r.get("service") == "ai" and r.get("status") == "running"
+                                                            for r in rows),
+                resting=resting, freeze_held=freeze_held, maintenance=bool(paused or deploying),
+                manual_off=manual_off_day(data_root) == datetime.fromtimestamp(now, IST).date().isoformat(),
+                launch=REST.launch_hidden, dry_run=dry_run or data_root != DATA_ROOT, state_dir=state_dir,
+                ai_on=ai_host["mode"] == "always")
+        except Exception as exc:   # noqa: BLE001
+            ai_demand = {"action": "none", "error": f"{type(exc).__name__}: {exc}"[:200]}
     # T-3304: a rest that went ahead after its bounded wait on stuck jobs is one incident row naming them
     rest_incidents = rest_incident_actions(rest_note)
     if data_root != DATA_ROOT:   # tests: another data root, nothing starts
@@ -2217,7 +2230,7 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
               "ai_warm": model_load, "actions": actions,
               "disk": disk, "storage": storage, "kernel": kernel, "storage_survey": storage_note,
               "memory": memory, "memory_series": memory_series, "heavy_work": heavy_work,
-              "day_logs": {k: v for k, v in day_logs.items() if k != "services"},
+              "day_logs": {k: v for k, v in day_logs.items() if k != "services"}, "ai_demand": ai_demand,
               "memory_series_limits": {k: v for k, v in memory_series_conf(conf).items() if k != "keep_days"}}
     if not dry_run:
         state_dir.mkdir(parents=True, exist_ok=True)

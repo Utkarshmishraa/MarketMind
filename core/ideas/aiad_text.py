@@ -91,6 +91,10 @@ async def _analyze(body: dict[str, Any], budget: int = GENERATE_BUDGET_S) -> dic
     base, token = _cfg()
     if not token:
         raise AiadUnavailable("AI service not configured (AIAD_CLIENT_TOKEN)")
+    from ideas import ai_demand
+
+    # T-3495: the AI is used now: the host watchdog starts ai and Ollama when they rest, and keeps them while used
+    await asyncio.to_thread(ai_demand.note)
     if await asyncio.to_thread(runtime_off):
         raise AiadUnavailable(ai_state.AI_OFF_TEXT)
     from ideas.loopback_url import service_client, within

@@ -441,11 +441,15 @@ try {
     $AiServices = @('ai')
     $aiProfile = @('--profile', 'ai')
     $aiRunning = $Stack -eq 'prod' -and (Test-MmAiRunning -Project $Project -AiServices $AiServices)
+    $aiContainerUp = $aiRunning
     if ($aiAlways) { $aiRunning = $true }
     $aiNamed = @($Service | Where-Object { $_ -in $AiServices }).Count -gt 0
     if ($Action -in @('ai-on', 'ai-off')) {
         if ($Stack -ne 'prod') { throw 'T-1172: the dev stack has no AI services' }
-        if ($aiAlways) {
+        # T-3495: on an always host the container rests with the stack; ai-on / ai-off start / stop it then (AiMode.ps1)
+        $stackResting = Test-Path -LiteralPath (Join-Path $dataRoot 'watchdog\resting')
+        $aiSwitch = Get-MmAiSwitch -Action $Action -AiAlways $aiAlways -ContainerUp $aiContainerUp -StackResting $stackResting
+        if ($aiSwitch -eq 'model') {
             # T-1258: the container owns news ingestion here and stays up; on/off only loads or unloads the model in
             # Ollama (ai-router warm, T-1169's bounded keep-alive), never stops the container
             $warmArgs = @('warm'); if ($Action -eq 'ai-off') { $warmArgs += '--unload' }
@@ -464,6 +468,8 @@ try {
             if ($LASTEXITCODE -ne 0) { throw 'docker compose up of the AI services failed' }
             Write-Host 'AI is on: the ai service (its screens are the AI tab of the web app). Stop it with scripts\mm.ps1 ai off.' -ForegroundColor Green
         } else {
+            # T-3477: its docker log goes with the container: the whole-day copy takes the last lines first
+            Write-Host (Invoke-MmLogCopy -RepoRoot $repoRoot) -ForegroundColor Cyan
             & docker @dockerArgs @aiProfile rm --stop --force @AiServices
             if ($LASTEXITCODE -ne 0) { throw 'docker compose rm of the AI services failed' }
             Write-Host 'AI is off: the ai service stopped; trading services untouched. Start it with scripts\mm.ps1 ai on.' -ForegroundColor Green

@@ -82,7 +82,9 @@ def test_run_docker_reads_the_setting_adds_the_overlay_and_never_stops_ai_on_an_
     assert ". (Join-Path $PSScriptRoot 'AiMode.ps1')" in ps1 and "Resolve-AiHostMode -DataRoot $dataRoot" in ps1
     assert "if ($aiAlways) { $dockerArgs += @('--file', 'compose.ai-always.yaml') }" in ps1
     assert "if ($aiAlways) { $aiRunning = $true }" in ps1
-    block = ps1.split("        if ($aiAlways) {\n            # T-1258", 1)[1].split("            return\n", 1)[0]
+    # T-3495 (owner 13 Nov 2026): with the stack up an always host still only loads / unloads the model; the container
+    # is started or stopped only while it rests with the stack (AiMode.ps1 Get-MmAiSwitch, Test-AiSwitch.ps1)
+    block = ps1.split("        if ($aiSwitch -eq 'model') {\n            # T-1258", 1)[1].split("            return\n", 1)[0]
     assert "ai-router @warmArgs" in block and "rm --stop" not in block and " up " not in block
     rule = (DOCKER / "AiMode.ps1").read_text(encoding="utf-8")
     assert "news-writer" not in rule.split("function Resolve-AiHostMode", 1)[1].split("\n}", 1)[0]
