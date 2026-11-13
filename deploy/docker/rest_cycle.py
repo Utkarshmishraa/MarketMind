@@ -719,12 +719,15 @@ def start_decision(now: datetime, *, window: dict | None, rested: str | None, st
 def start_step(state: dict, new_state: dict, now: float, *, window: dict | None, rested: str | None,
                rows: list[dict], maintenance: bool, dry_run: bool, launch, state_dir: Path = STATE_DIR,
                collector_rested: str | None = None, deploying: str = "", ai_on: bool | None = None,
-               ollama_up=None, ai_app=None, engine_down: bool = False) -> dict:
+               ollama_up=None, ai_app=None, engine_down: bool = False, crashed_feed: bool = False) -> dict:
     """The watchdog's part of the morning start (every run, also while resting). Idempotent: one start per attempt
     slot, recorded in the watchdog state before the launch; one rest-log line per start and per failed attempt.
     Returns the decision plus ``actions``: a failed attempt reports each missing tier-1 service as a container incident
     (the T-2126 service-down alert). ``engine_down``: the watchdog could not reach the Docker engine this run (11 Nov
-    2026): the start and failure rows say so (``mm start`` then starts Docker Desktop first, ensure_engine)."""
+    2026): the start and failure rows say so (``mm start`` then starts Docker Desktop first, ensure_engine).
+    ``crashed_feed`` (T-3484): inside the change freeze the collector stopped while Docker ran (watchdog.collector_crashed):
+    a crash stays an incident and is never started again by the watchdog (its own container row reports it); a collector
+    that went down with the PC or Docker is still started (restart "no": nothing else starts it)."""
     # T-2409 (30 Oct 14:44: a web hotfix was undone 30 s later): a container still starting after a deploy's compose up is
     # coming up, not missing. Counting only 'healthy' made the watchdog read the deploy's own new container as a stack
     # that is down (the deploy had already cleared its maintenance flag) and start the whole stack from the older build.
@@ -732,7 +735,7 @@ def start_step(state: dict, new_state: dict, now: float, *, window: dict | None,
           and r.get("health") in ("healthy", "starting", None, "")}
     day = (window or {}).get("day")
     # T-2344: a collector that rested after today's own work is down on purpose until the next morning start
-    resting_feed = FEED if collector_rested and day and collector_rested >= day else frozenset()
+    resting_feed = FEED if (collector_rested and day and collector_rested >= day) or crashed_feed else frozenset()
     missing = [s for s in TIER1 if s not in up and s not in resting_feed]
     mine = dict(state.get("start") or {})
     if mine.get("day") != day:

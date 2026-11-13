@@ -49,7 +49,8 @@ def test_every_service_has_a_memory_and_a_cpu_limit_and_keeps_its_restart_policy
     for name, s in svc.items():
         assert "mem_limit" in s and "cpus" in s, name
         assert mib(s["mem_limit"]) > 0 and float(s["cpus"]) >= 1.0, name
-        assert s.get("restart") == "unless-stopped", name
+        # T-3484: the collector is never restarted by Docker (owner rule T-2123); every other service keeps its policy
+        assert s.get("restart") == ("no" if name == "collector" else "unless-stopped"), name
 
 
 def test_each_limit_is_about_twice_the_peak_and_never_below_its_old_value():

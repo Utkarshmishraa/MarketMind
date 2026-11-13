@@ -8,7 +8,8 @@ container gets the Docker socket. Each run:
    ``unhealthy`` for READY_FAIL_LIMIT consecutive runs is restarted, at most RESTART_BUDGET times per container per
    rolling hour; past the budget it is handed to a human (incident, no restart). Docker itself restarts a container
    that CRASHED (restart: unless-stopped), so the watchdog only reports those; one that stays exited under that policy
-   was stopped on purpose (``stopped``: shown as not running, never an incident row; not_running_action).
+   was stopped on purpose (``stopped``: shown as not running, never an incident row; not_running_action). T-3484: the
+   collector has restart "no": its crash is an incident, never restarted inside the change freeze (collector_crashed).
 2. Before restarting the Orchestrator it sends SIGUSR1 (all-thread stack dump, T-793) and saves the last minutes of
    its log to diagnostics/, so a hang's cause survives the restart that ends it.
 3. Checks free space on the drive that holds the Docker data root (DISK_WARN_GB / DISK_FAIL_GB, deploy/ops.conf).
@@ -224,7 +225,8 @@ def containers(inspect: list[dict]) -> list[dict]:
 
 # 24 Oct live check (23 Oct 19:28Z - 24 Oct 00:26Z: 299 runs of "container exited (Docker restarts it)" for web, trades,
 # collector, broker, market-data and ai while the owner had stopped them on purpose; Docker restarted none of them).
-# Every service runs with restart: unless-stopped (compose.yaml), so a CRASHED container is restarted by Docker itself
+# Every app service runs with restart: unless-stopped (compose.yaml; T-3484: the collector has "no", its exit is always
+# reported), so a CRASHED container is restarted by Docker itself
 # (status "restarting", or running again with a higher RestartCount: lifecycle_actions). One that stays "exited" under
 # that policy was stopped (docker stop / compose stop / Docker Desktop): an intended state, not an incident.
 SELF_RESTART_POLICIES = ("unless-stopped", "always")
@@ -267,6 +269,28 @@ def not_running_action(svc: str, row: dict) -> dict:
     policy = row.get("restart_policy") or "unknown"
     return {"service": svc, "action": "report",
             "reason": f"container {status} ({exit_text}) and Docker will not restart it (restart policy {policy})"}
+
+
+def collector_crashed(inspect: list[dict] | None) -> bool:
+    """T-3484 (pure): the collector's own container stopped while Docker kept running, i.e. it crashed (or was stopped
+    by hand) rather than going down with the PC or Docker. Its restart policy is "no", so after a PC or Docker restart
+    it is the one container still exited while the app containers (unless-stopped) were started again by Docker: their
+    oldest StartedAt is after its FinishedAt. A crash in session finishes after the app containers started. No running
+    app container (the stack is down: a rest, a reboot before Docker started them) is never a crash."""
+    feed_finished, app_started = None, []
+    for c in inspect or []:
+        labels = (c.get("Config") or {}).get("Labels") or {}
+        if str(labels.get("com.docker.compose.oneoff", "")).lower() == "true":
+            continue
+        svc, state = labels.get("com.docker.compose.service", ""), c.get("State") or {}
+        if svc in FEED and str(c.get("Name", "")).lstrip("/") == f"{PROJECT}-{svc}":
+            if state.get("Status") in ("exited", "dead"):
+                feed_finished = _docker_epoch(state.get("FinishedAt", ""))
+        elif svc and svc not in FEED and state.get("Status") == "running":
+            started = _docker_epoch(state.get("StartedAt", ""))
+            if started is not None:
+                app_started.append(started)
+    return feed_finished is not None and bool(app_started) and feed_finished >= min(app_started)
 
 
 def decide(rows: list[dict], state: dict, now: float, *, fail_limit: int = 3, budget: int = 3,
@@ -1965,7 +1989,8 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
                                      maintenance=bool(paused), dry_run=dry_run or data_root != DATA_ROOT,
                                      launch=REST.launch_hidden, state_dir=state_dir,
                                      collector_rested=(state.get("rest") or {}).get("collector_rested_session"),
-                                     engine_down=bool(stalled), deploying=deploying)
+                                     engine_down=bool(stalled), deploying=deploying,
+                                     crashed_feed=freeze_held and collector_crashed(raw))
         actions += start_note.get("actions") or []
     except Exception as exc:   # noqa: BLE001 - never breaks a watchdog run
         start_note = {"action": "none", "error": f"{type(exc).__name__}: {exc}"[:200]}
