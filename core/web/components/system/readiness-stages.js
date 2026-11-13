@@ -1,0 +1,59 @@
+// T-3509 / T-3519: System › Health's "Ready for the session" card, from the server's one staged readiness view
+// (core/ideas/system_view/readiness.py, the `readiness` part of the Health view; the morning go / no-go reads the same).
+// Services started → Services ready → Kite login verified → Market data stream → Start-up reads → Ready for the session,
+// each with its short state and its sentence; each start-up read that is not done with its attempts, last error and
+// whether it is retrying or gave up; the optional sources (AI, second Kite account) apart, never blocking.
+// Pure: nothing is judged here, only worded and ranked (act now / watch / info).
+
+/** The card's urgency: act when a stage needs fixing now, watch when one is only to watch, info when all are ready. */
+export function stagesUrgency(body) {
+  const stages = Array.isArray(body?.stages) ? body.stages : [];
+  if (stages.some(s => !s.ok && s.level === 'act')) return 'act';
+  if (stages.some(s => !s.ok)) return 'watch';
+  return 'info';
+}
+
+/** One glance row per stage: {key, level, label, value, sentence, lines}. */
+export function stageRows(body) {
+  return (Array.isArray(body?.stages) ? body.stages : []).map(s => ({
+    key: s.id, level: s.ok ? 'info' : (s.level || 'act'), label: s.title, value: s.glance,
+    sentence: s.words, lines: Array.isArray(s.lines) ? s.lines : [],
+  }));
+}
+
+/** The start-up reads that are not done (or were retried), worst first: {key, level, text}. */
+export function warmReads(body) {
+  const rank = {act: 0, watch: 1, info: 2};
+  const out = [];
+  for (const svc of Array.isArray(body?.services) ? body.services : []) {
+    for (const r of svc.warm?.reads || []) {
+      if (r.outcome === 'ok' && !(r.attempts > 1)) continue;
+      out.push({key: `${svc.id}-${r.name}`, level: r.level || 'watch', text: `${svc.title}: ${r.name} ${r.words}`});
+    }
+  }
+  return out.sort((a, b) => (rank[a.level] ?? 3) - (rank[b.level] ?? 3));
+}
+
+/** Each service's own row of process / ready / start-up reads in plain words. */
+export function serviceLines(body) {
+  return (Array.isArray(body?.services) ? body.services : []).map(s => {
+    const parts = [s.process?.words, s.dependencies ? `ready: ${s.dependencies.words}` : null,
+      s.warm ? `start-up reads: ${s.warm.words}` : null].filter(Boolean);
+    const bad = [s.process, s.dependencies, s.warm].filter(x => x && !x.ok);
+    return {key: s.id, level: bad.some(x => x.level === 'act') ? 'act' : bad.length ? 'watch' : 'info', text: `${s.title}: ${parts.join(' · ')}`};
+  });
+}
+
+/** The optional sources: {key, level, label, value, sentence}. */
+export function optionalRows(body) {
+  return (Array.isArray(body?.optional) ? body.optional : []).map(o => ({
+    key: o.id, level: o.level === 'info' ? 'info' : 'watch', label: o.title, value: o.glance, sentence: o.words,
+  }));
+}
+
+/** The card head: "Ready" or the stage that stops it, in words. */
+export function overallWords(body) {
+  const o = body?.overall;
+  if (!o) return 'Not known';
+  return o.ready ? 'Ready' : o.glance || 'Not yet';
+}

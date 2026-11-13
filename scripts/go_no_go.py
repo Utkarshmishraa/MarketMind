@@ -227,6 +227,43 @@ def backtest_data_item(bt) -> tuple[str, str, str, str]:
             "advisory only (nothing is blocked); the night backtest run catches up, see MIA -> System -> Batch jobs")
 
 
+READINESS_VIEW = "/api/ideas/view/system/readiness"
+STAGE_ACTIONS = {"PROCESS_STARTED": "scripts\\mm.ps1 status; do not deploy, roll back if a release caused it",
+                 "DEPENDENCIES_READY": "scripts\\mm.ps1 status; roll back if a release caused it",
+                 "AUTH_READY": "MIA -> System -> Kite and accounts: log in (the user logs in; this tool never does)",
+                 "DATA_READY": "MIA -> System -> Health, Market data stream (the collector is never restarted for it)",
+                 "WARM_COMPLETE": "MIA -> System -> Health, Start-up reads: a failed read is asked again on its own",
+                 "MARKET_READY": "MIA -> System -> Health: fix the stages above first"}
+
+
+def readiness_results(env: Env, add) -> None:
+    """T-3509: one result per readiness stage from GET /api/ideas/view/system/readiness (stage not ready: FAIL when it
+    needs fixing now, WARN when it is only to watch), and the optional sources other than the AI (its container line
+    is above) as advisory lines that never block."""
+    code, view = env.http(f"{WEB}{READINESS_VIEW}", 15)
+    part = _get(view, "parts", "readiness") or {}
+    body = part.get("body") if isinstance(part, dict) else None
+    stages = _get(body, "stages") if isinstance(body, dict) else None
+    if code != 200 or not isinstance(stages, list) or not stages or part.get("status") != "AVAILABLE":
+        why = (f"HTTP {code or 'no answer'}" if code != 200
+               else f"not built ({part.get('reason') or part.get('status') or 'no readiness part'})")
+        add("Session readiness", FAIL, f"the readiness view could not be read through the web app: {why}",
+            "scripts\\mm.ps1 status; do not deploy, roll back if a release caused it")
+        return
+    for stage in stages:
+        status = PASS if stage.get("ok") is True else FAIL if stage.get("level") == "act" else WARN
+        detail = stage.get("words") or stage.get("glance") or ""
+        if stage.get("lines") and status != PASS:
+            detail += " (" + "; ".join(str(x) for x in stage["lines"][:4]) + ")"
+        add(stage.get("title") or str(stage.get("id")), status, detail,
+            STAGE_ACTIONS.get(stage.get("id"), "MIA -> System -> Health") if status != PASS else "")
+    for source in body.get("optional") or []:
+        if source.get("id") == "ai":
+            continue
+        add(f"{source.get('title')} (advisory)", PASS if source.get("level") == "info" else WARN,
+            source.get("words") or "", "")
+
+
 def run_checks(env: Env, conf: dict[str, str], root: Path = mm_policy.ROOT) -> list[Result]:
     out: list[Result] = []
     add = lambda *a, **k: out.append(Result(*a, **k))  # noqa: E731
@@ -282,35 +319,10 @@ def run_checks(env: Env, conf: dict[str, str], root: Path = mm_policy.ROOT) -> l
             add("Running code", WARN, f"{running[:8]} on every service; origin/main is {origin[:8]}",
                 "run the session on the deployed release; update only in the evening window")
 
-    # 3. platform health and readiness (ideas /health: orchestrator, server, tracker, Kite session)
-    code, health = env.http(f"{WEB}/api/ideas/health", 10)
-    if code != 200 or not isinstance(health, dict):
-        add("Services healthy and ready", FAIL, f"ideas /health HTTP {code or 'no answer'} through the web app",
-            "scripts\\mm.ps1 status; do not deploy, roll back if a release caused it")
-        add("Kite session", FAIL, "unknown: ideas /health did not answer",
-            "MIA -> Settings -> Connect Zerodha (the user logs in; this tool never does)")
-    else:
-        problems = []
-        if health.get("ready") is not True:
-            problems.append(f"ideas NOT READY ({json.dumps(health.get('ready_detail'))[:160]})")
-        for key in ("orchestrator", "server", "tracker"):
-            if health.get(key) != "healthy":
-                problems.append(f"{key} is {health.get(key)}")
-        code_t, tracker = env.http(f"{WEB}/api/trades/status", 10)
-        if code_t != 200:
-            problems.append(f"trades status HTTP {code_t or 'no answer'}")
-        elif isinstance(tracker, dict) and tracker.get("ready") is False:
-            problems.append("trades NOT READY")
-        if problems:
-            add("Services healthy and ready", FAIL, "; ".join(problems), "scripts\\mm.ps1 status; roll back if a release caused it")
-        else:
-            add("Services healthy and ready", PASS, "ideas, server, trades")
-        kite = health.get("zerodha")
-        if kite == "connected":
-            add("Kite session", PASS, "connected" + (f" ({health.get('insight')} market data)" if health.get("insight") else ""))
-        else:
-            add("Kite session", FAIL, f"{kite or 'unknown'}: {health.get('zerodha_detail') or 'no detail'}",
-                "MIA -> Settings -> Connect Zerodha (the user logs in; this tool never does)")
+    # 3. T-3509: the staged readiness (services started, services ready, Kite login verified, market data stream,
+    # start-up reads, ready for the session): the same view System > Health draws, judged once by the ideas service
+    # (core/ideas/system_view/readiness.py). Fail closed: an unread view is a FAIL for every stage.
+    readiness_results(env, add)
 
     # 4. data freshness: contract facts
     code, facts = env.http(f"{WEB}/api/ideas/contract-facts", 10)

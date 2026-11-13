@@ -10358,6 +10358,8 @@ code_constants:
      reason: "T-3274: the time limit of the System views' reads of the broker (its job list, the session checks); plumbing with no trading value"}
   - {file: core/ideas/system_view/parts.py, class: OPERATIONS, names: ["LOCAL"],
      reason: "MVP 028: how old the in-process System parts (System > Strategies) may get before they are built again; plumbing with no trading value"}
+  - {file: core/ideas/system_view/readiness.py, class: OPERATIONS, names: ["READY_TIMEOUT_S"],
+     reason: "T-3509: the time limit of the readiness view's read of one service's /health/ready (broker, trades) and the Kite accounts; plumbing with no trading value"}
   - {file: core/ideas/system_view/strategies.py, class: DISPLAY, names: ["TOP_REASONS", "GAP_ROWS", "EXPERIMENTS_SHOWN"],
      reason: "MVP 028: how many refusal reasons, coverage gaps and research experiments System > Strategies lists; display only, no trading value"}
   - {file: core/ideas/data_collection.py, class: OPERATIONS, names: ["_TTL_SECONDS", "_ENGINE_TIMEOUT_S"],
