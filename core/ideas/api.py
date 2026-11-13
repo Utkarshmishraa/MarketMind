@@ -146,7 +146,7 @@ def create_app(
     from ideas import startup_warm
     from shared import startup_warm as shared_warm   # T-3020: the one warm runner (broker and trades use it too)
     warm = shared_warm.StartupWarm(getattr(config, "startup_warm_seconds", 20.0), startup_warm.WARM_READS,
-                                   on=shared_warm.enabled(), service="ideas")
+                                   on=shared_warm.enabled(), service="ideas", optional=startup_warm.OPTIONAL_READS)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
@@ -642,7 +642,7 @@ def create_app(
         except (TimeoutError, _asyncio.TimeoutError):
             db_ok, db_error = False, "database read did not answer within 2 s"
         config_ok, config_error = _config_check(config)
-        # T-2198: not ready until the start-up warm of the Desk's reads answered or its bound passed
+        # T-2198 / T-3508: not ready until the start-up warm settled AND the Desk's reads (required) succeeded
         checks = {"workers": bool(detail["ready"]), "database": db_ok, "config": config_ok, "warm": warm.ready()}
         ready = all(checks.values())
         body = {"ready": ready, "service": "orchestrator", "checks": checks,

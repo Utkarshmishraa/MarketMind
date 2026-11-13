@@ -50,6 +50,45 @@ def test_live_and_ready_wait_for_the_warm_then_answer(monkeypatch):
     assert sorted(asked) == sorted(path for _, path in BROKER_READS)
 
 
+def _answered(monkeypatch, status_of):
+    def getter(app, client=None):
+        async def get(name, path):
+            return status_of(name)
+        return get
+    monkeypatch.setattr(shared_warm, "asgi_getter", getter)
+    monkeypatch.setenv("STARTUP_WARM_ENABLED", "true")
+    from src.app_factory import create_app
+    return create_app()
+
+
+def _finish(client, app):
+    warm = app.state.startup_warm
+
+    async def finished():
+        await asyncio.wait_for(asyncio.shield(warm.task), WAIT_S)
+    client.portal.call(finished)
+
+
+def test_t3508_a_required_read_that_failed_is_live_but_not_ready(monkeypatch):
+    """Old code: a 503 counted as warmed, so readiness was 200 with the session checks never built."""
+    app = _answered(monkeypatch, lambda name: 503 if name == "session_today" else 200)
+    with TestClient(app) as client:
+        _finish(client, app)
+        assert client.get("/health/live").status_code == 200
+        ready = client.get("/health/ready")
+        assert ready.status_code == 503 and ready.json()["status"] == "not_warm"
+        assert ready.json()["startup_warm"]["state"] == "failed"
+
+
+def test_t3508_an_optional_news_read_that_failed_is_degraded_not_a_hold(monkeypatch):
+    app = _answered(monkeypatch, lambda name: 500 if name == "news_india" else 200)
+    with TestClient(app) as client:
+        _finish(client, app)
+        body = client.get("/health/ready").json()
+        assert body["startup_warm"]["state"] == "degraded" and body["startup_warm"]["ready"] is True
+        assert body["startup_warm"]["reads"]["news_india"]["required"] is False
+
+
 def test_switched_off_the_health_reads_answer_at_once():
     from src.app_factory import create_app
     with TestClient(create_app()) as client:   # tests/conftest.py: STARTUP_WARM_ENABLED=false

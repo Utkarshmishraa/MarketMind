@@ -64,3 +64,6 @@ REVIEW_READS: tuple[tuple[str, str], ...] = (
     ("day_review", "/api/ideas/day-review"),
 )
 WARM_READS: tuple[tuple[str, str], ...] = DESK_READS + PAGE_READS + SHELL_READS + REVIEW_READS
+# T-3508: readiness needs the Desk's reads to SUCCEED (the service's first job); the other pages' first reads are
+# optional: one that fails or runs past the bound is reported degraded in /health/ready and never holds readiness.
+OPTIONAL_READS: frozenset[str] = frozenset(name for name, _ in PAGE_READS + SHELL_READS + REVIEW_READS)

@@ -117,9 +117,14 @@ def test_a_warm_that_never_answers_stops_holding_start_up_at_its_bound():
         await asyncio.sleep(0)
         assert warm.warming() is True and warm.ready() is False
         clock.t += 20.0
-        assert warm.warming() is False and warm.ready() is True and warm.snapshot()["state"] == "bound_passed"
+        # T-3487: liveness is free at the bound, but the warm is reported incomplete, never ready (old: ready)
+        assert warm.warming() is False and warm.settled() is True
+        assert warm.ready() is False and warm.snapshot()["state"] == "incomplete"
+        assert warm.snapshot()["reads"]["stuck"] == {"status": None, "seconds": None, "required": True,
+                                                     "outcome": "pending"}
         hold.set()
         await warm.task
+        assert warm.ready() is True and warm.snapshot()["state"] == "warm"   # it answered later: ready from then on
     asyncio.run(main())
 
 
@@ -136,6 +141,29 @@ def test_the_warm_logs_its_pass_through_the_one_logging_path(caplog):
         asyncio.run(main())
     record = next(r for r in caplog.records if getattr(r, "log_event", None) == "startup_warm_done")
     assert record.service == "trades" and record.not_warmed == ["down"] and record.levelname == "WARNING"
+    assert record.required_not_warmed == ["down"] and record.state == "failed"
+
+
+def test_a_required_read_that_answers_503_keeps_trades_not_ready_but_live(tmp_path, monkeypatch):
+    """T-3508: old code counted a 503 as warmed, so /health/ready said ready with every warm read failed."""
+    def getter(app, client=None):
+        async def get(name, path):
+            return 503 if name == "view" else 200
+        return get
+    monkeypatch.setattr(shared_warm, "asgi_getter", getter)
+    monkeypatch.setenv("STARTUP_WARM_ENABLED", "true")
+    app = _app(tmp_path, monkeypatch)
+    with TestClient(app) as client:
+        warm = app.state.startup_warm
+
+        async def finished():
+            await asyncio.wait_for(asyncio.shield(warm.task), WAIT_S)
+        client.portal.call(finished)
+        assert client.get("/health/live").status_code == 200   # the process is live
+        ready = client.get("/health/ready")
+        assert ready.status_code == 503 and ready.json()["failed_checks"] == ["warm"]
+        assert ready.json()["startup_warm"]["state"] == "failed"
+        assert ready.json()["startup_warm"]["reads"]["view"]["outcome"] == "failed"
 
 
 

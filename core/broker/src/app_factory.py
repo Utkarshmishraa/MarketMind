@@ -239,8 +239,9 @@ def create_app() -> FastAPI:
 
     install_request_logging(app)
     from shared.startup_warm import DEFAULT_BOUND_S, StartupWarm, enabled as warm_enabled
-    from src.services.startup_reads import BROKER_READS
-    app.state.startup_warm = StartupWarm(DEFAULT_BOUND_S, BROKER_READS, on=warm_enabled(), service="broker")   # T-3020
+    from src.services.startup_reads import BROKER_READS, OPTIONAL_READS
+    app.state.startup_warm = StartupWarm(DEFAULT_BOUND_S, BROKER_READS, on=warm_enabled(), service="broker",
+                                         optional=OPTIONAL_READS)   # T-3020; T-3508: required reads must succeed
 
     from shared.observability.web_guard import install_cross_site_guard
     install_cross_site_guard(app)  # T-089 (its loopback origins include :3000 and :8001)

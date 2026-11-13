@@ -57,12 +57,48 @@ def test_t2198_ready_waits_for_every_warm_read_and_a_slow_one_never_past_the_bou
         assert warm.ready() is False and warm.snapshot()["state"] == "warming"
         clock.t += 19.9
         assert warm.ready() is False
-        clock.t += 0.1                                    # the bound: ready although the slow read still runs
-        assert warm.ready() is True and warm.snapshot()["state"] == "bound_passed"
+        clock.t += 0.1                                    # the bound: liveness no longer waits for the slow read
+        assert warm.warming() is False and warm.settled() is True
+        # T-3508: a required read FAILED, so the warm is not ready (old: ready, its exception counted as done)
+        assert warm.ready() is False and warm.snapshot()["state"] == "failed"
         release.set()
         await task
-        assert warm.done() and warm.snapshot()["state"] == "warm" and warm.results["slow"]["status"] == 200
+        assert warm.done() and warm.snapshot()["state"] == "failed" and warm.results["slow"]["status"] == 200
+        assert warm.snapshot()["reads"]["broken"]["outcome"] == "failed"
     asyncio.run(main())
+
+
+def test_t3508_one_required_read_503_is_not_warm_complete():
+    """Old code: done() counted any status, so a 503 from a required read left the service ready."""
+    async def main():
+        warm = StartupWarm(20.0, (("desk", "/a"), ("plan", "/b")))
+        await warm.start(lambda name, path: _status(503 if name == "plan" else 200))
+        assert warm.done() and warm.complete() is False and warm.ready() is False
+        snap = warm.snapshot()
+        assert snap["state"] == "failed" and snap["not_warmed"] == ["plan"] and snap["ready"] is False
+        assert snap["reads"]["plan"] == {"status": 503, "seconds": snap["reads"]["plan"]["seconds"],
+                                         "required": True, "outcome": "failed"}
+    asyncio.run(main())
+
+
+def test_t3508_an_optional_read_that_fails_is_degraded_and_never_holds_readiness():
+    async def main():
+        warm = StartupWarm(20.0, (("desk", "/a"), ("review", "/b")), optional={"review"})
+        await warm.start(lambda name, path: _status(500 if name == "review" else 200))
+        assert warm.ready() is True and warm.snapshot()["state"] == "degraded"
+        assert warm.snapshot()["reads"]["review"]["required"] is False
+    asyncio.run(main())
+
+
+def test_t3508_an_optional_name_must_be_a_warm_read():
+    with pytest.raises(ValueError):
+        StartupWarm(20.0, (("desk", "/a"),), optional={"nope"})
+    assert set(startup_warm.OPTIONAL_READS) < {n for n, _ in startup_warm.WARM_READS}
+    assert not {n for n, _ in startup_warm.DESK_READS} & startup_warm.OPTIONAL_READS   # the Desk's reads are required
+
+
+async def _status(code: int) -> int:
+    return code
 
 
 def test_t2198_switched_off_is_ready_at_once():
@@ -199,10 +235,12 @@ def test_t2198_a_hung_warm_read_holds_readiness_only_until_the_bound(warm_on, tm
             assert c.get("/health/live").status_code == 503 and c.get("/health/live").json()["status"] == "warming"
             clock.t += app.state.startup_warm.bound_s     # the bound passed (Settings.startup_warm_seconds)
             later = c.get("/health/ready")
-            assert later.status_code == 200, later.json()
-            assert later.json()["startup_warm"]["state"] == "bound_passed"
-            assert later.json()["startup_warm"]["reads"]["ideas"] is None
-            assert c.get("/health/live").status_code == 200   # T-3020: never held past the bound
+            # T-3487: the bound passed with the Desk's required read still running: readiness says so (old: 200,
+            # "bound_passed", the first Desk list after start then built cold)
+            assert later.status_code == 503 and later.json()["failed_checks"] == ["warm"], later.json()
+            assert later.json()["startup_warm"]["state"] == "incomplete"
+            assert later.json()["startup_warm"]["reads"]["ideas"]["outcome"] == "pending"
+            assert c.get("/health/live").status_code == 200   # T-3020: liveness never held past the bound
             held.set()                                    # before the stop: the held worker thread ends at once
     finally:
         held.set()

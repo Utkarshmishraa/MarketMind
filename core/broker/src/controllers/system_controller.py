@@ -38,8 +38,8 @@ def readiness(request: Request):
     if warm is None:
         return body
     body = {**body, "startup_warm": warm.snapshot()}
-    if not warm.ready():   # T-3020: not ready until the warm ended or its bound passed
-        return JSONResponse(status_code=503, content={**body, "status": "warming"})
+    if not warm.ready():   # T-3508: not ready while warming, nor when a required warm read failed or never answered
+        return JSONResponse(status_code=503, content={**body, "status": "warming" if warm.warming() else "not_warm"})
     return body
 
 
