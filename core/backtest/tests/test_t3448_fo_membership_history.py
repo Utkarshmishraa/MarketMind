@@ -55,6 +55,7 @@ def built(tmp_path, monkeypatch):
     _legacy(folder, "2017-03-01", {"KEEP": full, "OLDCO": full})
     _legacy(folder, "2017-03-02", {"KEEP": full, "OLDCO": full})
     _legacy(folder, "2017-03-31", {"KEEP": [APR, MAY, JUN], "OLDCO": [APR, MAY]})
+    _legacy(folder, "2017-04-20", {"KEEP": [APR, MAY, JUN], "OLDCO": [APR, MAY]})   # T-3524: April has a file (else UNKNOWN)
     _legacy(folder, "2017-05-26", {"KEEP": ["29-Jun-2017", "27-Jul-2017", "31-Aug-2017"]})
     _udiff(folder, "2024-07-08", {"KEEP": ["2024-07-25", "2024-08-29", "2024-09-26"],
                                   "NEWCO": ["2024-07-25", "2024-08-29", "2024-09-26"]})
@@ -102,7 +103,8 @@ def test_a_change_between_two_files_is_bracketed_never_invented(built):
     assert "OLDCO" in h.uncertain_on(date(2017, 3, 15), fo_history.MEMBER)
     assert "OLDCO" not in h.members_on(date(2017, 3, 15), fo_history.MEMBER)
     assert new["effective_from"] == "2024-07-08" and new["from_bracket"] == ["2017-05-27", "2024-07-08"]
-    assert "NEWCO" in h.uncertain_on(date(2020, 1, 1)) and "NEWCO" not in h.members_on(date(2020, 1, 1))
+    assert "NEWCO" in h.uncertain_on(date(2017, 5, 29)) and "NEWCO" not in h.members_on(date(2017, 5, 29))
+    assert h.members_on(date(2020, 1, 1)) is None and h.month_status(date(2020, 1, 1)) == fo_history.UNKNOWN   # T-3524: no file
     first = _row(built, "KEEP")
     assert first["from_bracket"] == [None, "2017-03-01"] and first["reason"]["in"] == "IN_FO_AT_DATA_START"
 
@@ -139,7 +141,7 @@ def test_a_circular_sets_a_bracketed_date_and_a_contradiction_is_listed_not_appl
 def test_the_shipped_list_carries_the_history_and_the_cited_exclusion():
     fo_list = data.fo_monthly_list({"file": "data/fo_list_monthly.json"})
     h = fo_list.history
-    assert h is not None and h.coverage[fo_history.BHAVCOPY]["first"] == "2025-10-01"
+    assert h is not None and h.coverage[fo_history.BHAVCOPY]["first"] == "2018-01-01"   # T-3524: daily files from 2018
     cyient = next(r for r in h.rows if r["symbol"] == "CYIENT" and r["instrument"] == "FUTSTK")
     assert cyient["reason"]["out"] == "EXCLUDED" and cyient["last_tradable_expiry"] == "2025-12-30"
     assert "FAOP70954" in cyient["source"]["confirmed_by"][0]["url"]
@@ -187,7 +189,8 @@ def test_the_research_universe_in_2017_is_point_in_time(tmp_path, built):
     assert on.keep_members("KEEP", _events("KEEP", "2026-11-12")) == _events("KEEP", "2026-11-12")   # after the files: today's list
     basis = on.fo_basis()
     assert basis["basis"] == "POINT_IN_TIME_FO_MEMBERSHIP"
-    assert basis["events"] == {"not_member": 2, "member": 2, "before_first_file": 1, "after_files_todays_list": 1}
+    # OLDCO 1 Jun 2017: June has no file, so UNKNOWN (T-3524), dropped all the same
+    assert basis["events"] == {"not_member": 1, "no_file_month": 1, "member": 2, "before_first_file": 1, "after_files_todays_list": 1}
 
 
 def test_t3500_a_stock_that_left_in_month_m_is_excluded_after_m_and_the_off_switch_is_labelled(tmp_path, built):
@@ -201,7 +204,8 @@ def test_t3500_a_stock_that_left_in_month_m_is_excluded_after_m_and_the_off_swit
     spec = modelled_settings(load_config()).get("fo_membership") or {}
     shipped = data.fo_monthly_list(spec.get("monthly_list")).history
     if spec.get("research_rules") is not True:      # off: only because the dated history does not reach the development span
-        assert shipped.coverage[fo_history.BHAVCOPY]["first"] > "2025-01-01"
+        months = fo_history.month_summary(shipped.months)   # T-3524: from June 2016, the research development start
+        assert months["from"] == "2016-06" and months["known_without_break_from"] > months["from"]
 
 
 def test_switched_on_without_a_history_a_stock_rule_fails_closed(tmp_path):

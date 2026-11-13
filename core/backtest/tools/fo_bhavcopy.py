@@ -55,12 +55,14 @@ SOURCES = {
                        "file of 1 Oct 2025)",
               "url": "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_{ymd}_F_0000.csv.zip",
               "retrieved": RETRIEVED},
-    "LEGACY": {"title": "NSE legacy F&O bhavcopy, fo<DD><MON><YYYY>bhav.csv.zip (UNVERIFIED: no file read yet)",
+    "LEGACY": {"title": "NSE legacy F&O bhavcopy, fo<DD><MON><YYYY>bhav.csv.zip (layout read on the real fo01FEB2018bhav.csv.zip, "
+                        "14 Nov 2026, T-3524)",
                "url": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/{yyyy}/{mon}/fo{dd}{mon}{yyyy}bhav.csv.zip",
                "retrieved": RETRIEVED},
 }
-UNVERIFIED = ("legacy F&O bhavcopy column names and the UDiFF switch date (8 Jul 2024) as recalled, not yet read in a "
-              "real legacy file; check the first fetched one")
+UNVERIFIED = ("legacy F&O bhavcopy column names read on fo01FEB2018bhav.csv.zip (14 Nov 2026); the UDiFF switch date "
+              "(8 Jul 2024) matches the fetched archive (last legacy file 5 Jul 2024, first UDiFF file 8 Jul 2024) but no "
+              "NSE circular for it was read")
 UDIFF_FROM = date(2024, 7, 8)
 FUTURE_TYPE = "XX"      # option type of a futures row (NSE's legacy code)
 INSTRUMENTS = ("OPTIDX", "OPTSTK", "FUTIDX", "FUTSTK")

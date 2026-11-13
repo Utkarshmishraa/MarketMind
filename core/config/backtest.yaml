@@ -163,6 +163,10 @@ engine:
     # issued new contracts, tradable = any live contract, removed stocks trade to their last expiry; dates the files cannot
     # pin are bracketed, never invented). research_rules: true = the research rules' FNO_STOCKS take the stocks in F&O on
     # each signal day from it (python -m backtest.research_rules night --fo-membership on|off overrides for one night).
+    # T-3524 (14 Nov 2026): rebuilt from every daily NSE F&O bhavcopy file 1 Jan 2018 - 6 Nov 2026 (legacy fo*bhav.csv.zip
+    # to 5 Jul 2024, UDiFF after), so the lists are dated to the file day; history.months runs from June 2016 (the research
+    # development start) and a month with no file is UNKNOWN (no answer, never bridged): June 2016 - Dec 2017 are UNKNOWN
+    # (no files in the inbox), so research_rules stays false until the owner decides.
     fo_membership:
       research_rules: false
       missing_history: exclude
