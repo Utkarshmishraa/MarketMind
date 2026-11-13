@@ -500,8 +500,12 @@ class MarketContext:
                           "INSIGHT_UNREACHABLE" if context is None and not refused else "NO_OPTION_DATA")
                 return {"symbol": symbol, "available": False, "reason": reason}
             engine_wait = float(self.cfg["engine_timeout_seconds"])
-            async with self._client(engine_wait) as client:
-                ind = await self._get(client, f"{engine}/indicators/{symbol}", None, engine_wait)
+            from shared import collector_state
+            if collector_state.resting(clk.now(), reader="ideas.market_context"):
+                ind = None   # T-3520: the collector rests for the night: no ATR read (the walls say ATR unknown)
+            else:
+                async with self._client(engine_wait) as client:
+                    ind = await self._get(client, f"{engine}/indicators/{symbol}", None, engine_wait)
             value = (((ind or {}).get("tf") or {}).get(tf) or {}).get("atr14") if isinstance(ind, dict) else None
             return build_context(symbol, analytics, chain, row, conf, value, self.cfg)
         except Exception:   # noqa: BLE001

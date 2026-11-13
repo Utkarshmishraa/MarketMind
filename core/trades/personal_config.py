@@ -215,12 +215,13 @@ def quiet_since(now: datetime, cfg: PersonalConfig) -> datetime | None:
     return shared.session.quiet_since(now, sched) if sched is not None else None
 
 
-def collector_resting(now: datetime, cfg: PersonalConfig) -> bool:
+def collector_resting(now: datetime, cfg: PersonalConfig, reader: str = "trades.live_ticks") -> bool:
     """T-3475: shared.collector_state.resting on the Tracker's calendar: the rest cycle has stopped the collector for
-    the night, so no reader here calls it. False when the calendar cannot be read (fail toward trying, as before)."""
+    the night, so no reader here calls it. False when the calendar cannot be read (fail toward trying, as before).
+    T-3520: ``reader`` names the caller (the tick stream, the order-update stream, the underlying /indicators read)."""
     from shared import collector_state
     sched = tracker_schedule(cfg)
-    return sched is not None and collector_state.resting(now, reader="trades.live_ticks", schedule=sched)
+    return sched is not None and collector_state.resting(now, reader=reader, schedule=sched)
 
 
 def quote_quiet_since(now: datetime, cfg: PersonalConfig) -> datetime | None:

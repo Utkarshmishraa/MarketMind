@@ -297,93 +297,100 @@ class LevelsMixin:
         line = await self._at_line(client, pos, now) if read.hit or warned or deeper else None
         line_extra = {"at_the_line": line} if line else {}
         line_words = f" {line['text']}" if line else ""
-        with self.repo.connect() as conn:
-            stop_hit = already_hit
-            if deeper:
-                self._emit(conn, pos, deeper["kind"], self._plan_key(pos, f"DEEPER|{deeper['level']}"), ltp, now,
-                           f"{name} traded {ltp}, further past the stop {deeper['level']} already reported today, read on "
-                           f"{deeper['basis']}.{self._loss_text(pos, deeper['level'])}{line_words} No SL-M on options: "
-                           "exit with a limit order.", {"level": deeper["level"], "deeper": True, **line_extra})
-            self._record_target_hits(conn, pos, targets if mia_ok else [], ltp, now, stop_hit)
-            # owner 5 Nov 2026 13:05: every target reached -> the plan extends (target_extension; T4... recorded
-            # reached like any target when the price is already beyond them, so the ladder below moves the stop)
-            ext = target_extension.extend(pos, ltp, now, self._extend_cfg()) if mia_ok and not stop_hit else None
-            if ext is not None:
-                pos["levels"] = levels = {**levels, "targets": ext["targets"], "extended": ext["extended"]}
-                targets = ext["targets"]
-                self._emit(conn, pos, target_extension.TARGETS_EXTENDED, ext["key"], ltp, now, ext["text"],
-                           ext["extra"])
-                self._record_target_hits(conn, pos, targets, ltp, now, stop_hit)
-            loss = self._loss_text(pos, stop)
-            self._emit_doubt(conn, pos, read, stop, ltp, now)
-            if not stop_hit and read.hit:
-                trail = None if yours else self._trail_detail(conn, pos, initial, stop)
-                if yours:
-                    kind, what, key = "STOP_HIT", f"{force['label']} {stop}", self._plan_key(pos, f"{force['source']}|{stop}")
-                elif trail:   # T-1115: the stop hit is the trailed one: say so and show where it came from
-                    kind, what, key = ("TRAILING_STOP_HIT", f"the rule trailing stop {stop} ({trail['text']})",
-                                     self._plan_key(pos, ""))
-                else:
-                    kind, what, key = "STOP_HIT", f"the rule stop {stop}", self._plan_key(pos, "")
-                extra = {"stop_source": force["source"], "level": stop, "price_read": {"basis": read.basis, **read.facts},
-                         **line_extra}
-                if trail:
-                    extra["detail"] = {"trail": trail}
-                if self._emit(conn, pos, kind, key, ltp, now,
-                              f"{name} traded {ltp} — at or through {what}, read on {read.basis}.{loss}{line_words} "
-                              f"No SL-M on options: exit with a limit order.", extra):
-                    pos["events_seen"].append(kind)
-                stop_read.clear(pos)
-                stop_hit = True
-            elif not stop_hit and yours and mia_ok and sign * (ltp - mia_stop) <= 0:
-                trail = self._trail_detail(conn, pos, initial, mia_stop)
-                what = f"rule trail {mia_stop} crossed" if trail else f"rule stop {mia_stop} crossed"
-                self._emit(conn, pos, MIA_STOP_REACHED, str(mia_stop), ltp, now,
-                           f"{name} traded {ltp} — {what}; {force['label']} {stop} is the stop in force and still "
-                           f"holds. Information only: the rule level is a reference, not your stop.",
-                           {"stop_source": force["source"], "stop_in_force": stop, "mia_stop": mia_stop,
-                            "detail": {"trail": trail} if trail else None})
-            elif not stop_hit and yours and near and near.get("broken"):
-                self._emit(conn, pos, MIA_STOP_REACHED, f"INVALIDATION|{near['level']}", ltp, now,
-                           f"{name}: {near['symbol']} closed a {near['timeframe']} bar at {near['bar_close']:,.2f}, "
-                           f"through the rule stop on the underlying {near['level']:,.2f}; {force['label']} {stop} is "
-                           f"the stop in force and still holds. Information only: the rule level is a reference.",
-                           {"stop_source": force["source"], "stop_in_force": stop})
-            elif not stop_hit and near and near.get("broken"):
-                if self._emit(conn, pos, "STOP_HIT", self._plan_key(pos, "INVALIDATION"), ltp, now,
-                              f"{name}: {near['symbol']} closed a {near['timeframe']} bar at {near['bar_close']:,.2f}, "
-                              f"through the rule stop on the underlying {near['level']:,.2f}, before the premium stop "
-                              f"{stop}.{loss}{line_words} No SL-M on options: exit with a limit order.", line_extra or None):
-                    pos["events_seen"].append("STOP_HIT")
-                stop_hit = True
-            # T-2183 (lead 29 Oct, same rule as T-2139: the warning is about the stop the trader runs): STOP_NEAR
-            # (ACTION) is about the stop IN FORCE and names its source. The underlying invalidation is MIA's level,
-            # so it warns only while MIA's rule stop is the stop in force. With your plan / GTT stop in force, a
-            # touch of MIA's invalidation is the informational MIA_STOP_REACHED notice (no tier, no sound), and
-            # nearing it is no alert at all (nearing your own stop is the alert service's STOP_APPROACHING on the
-            # stop in force, T-2050).
-            elif not stop_hit and yours and near and near.get("touched"):
-                self._emit(conn, pos, MIA_STOP_REACHED, f"INVALIDATION_TOUCH|{near['level']}", ltp, now,
-                           f"{name}: {near['symbol']} {near['spot']:,.2f} touched the rule stop on the underlying "
-                           f"{near['level']:,.2f} (no {near['timeframe']} bar has closed through it); "
-                           f"{force['label']} {stop} is the stop in force and still holds. Information only: "
-                           f"the rule level is a reference, not your stop.",
-                           {"stop_source": force["source"], "stop_in_force": stop})
-            elif not stop_hit and not yours and near and near.get("touched"):
-                self._emit(conn, pos, "STOP_NEAR", self._plan_key(pos, f"{near['path']}|{near['level']}"), ltp, now,
-                           f"{name}: {near['symbol']} {near['spot']:,.2f} touched the rule stop on the underlying "
-                           f"{near['level']:,.2f}; no {near['timeframe']} bar has closed through it and the premium "
-                           f"{ltp} is {'above' if sign > 0 else 'below'} the stop in force, the rule stop "
-                           f"{stop}. Watch it: a close through is the rule stop.{loss}{line_words}",
-                           {"stop_source": force["source"] or "MIA_RULE", "stop_in_force": stop, **line_extra})
-            elif not stop_hit and not yours and near and near.get("near"):
-                self._emit(conn, pos, "STOP_NEAR", self._plan_key(pos, f"{near['path']}|{near['level']}"), ltp, now,
-                           f"{name}: {near['symbol']} {near['spot']:,.2f} is {near['distance']:g} pts "
-                           f"({near['distance_atr']:.1f} ATR {near['timeframe']}) from the rule stop on the underlying "
-                           f"{near['level']:,.2f}: one average bar from the stop in force, the rule stop "
-                           f"{stop}.{loss}{line_words}",
-                           {"stop_source": force["source"] or "MIA_RULE", "stop_in_force": stop, **line_extra})
-            self._save(conn, pos, now)
+
+        def stop_and_target_events() -> bool:
+            """T-3520: the stop / target emits and the save, on a worker thread (one connect, same order)."""
+            nonlocal levels, targets
+            with self.repo.connect() as conn:
+                stop_hit = already_hit
+                if deeper:
+                    self._emit(conn, pos, deeper["kind"], self._plan_key(pos, f"DEEPER|{deeper['level']}"), ltp, now,
+                               f"{name} traded {ltp}, further past the stop {deeper['level']} already reported today, read on "
+                               f"{deeper['basis']}.{self._loss_text(pos, deeper['level'])}{line_words} No SL-M on options: "
+                               "exit with a limit order.", {"level": deeper["level"], "deeper": True, **line_extra})
+                self._record_target_hits(conn, pos, targets if mia_ok else [], ltp, now, stop_hit)
+                # owner 5 Nov 2026 13:05: every target reached -> the plan extends (target_extension; T4... recorded
+                # reached like any target when the price is already beyond them, so the ladder below moves the stop)
+                ext = target_extension.extend(pos, ltp, now, self._extend_cfg()) if mia_ok and not stop_hit else None
+                if ext is not None:
+                    pos["levels"] = levels = {**levels, "targets": ext["targets"], "extended": ext["extended"]}
+                    targets = ext["targets"]
+                    self._emit(conn, pos, target_extension.TARGETS_EXTENDED, ext["key"], ltp, now, ext["text"],
+                               ext["extra"])
+                    self._record_target_hits(conn, pos, targets, ltp, now, stop_hit)
+                loss = self._loss_text(pos, stop)
+                self._emit_doubt(conn, pos, read, stop, ltp, now)
+                if not stop_hit and read.hit:
+                    trail = None if yours else self._trail_detail(conn, pos, initial, stop)
+                    if yours:
+                        kind, what, key = "STOP_HIT", f"{force['label']} {stop}", self._plan_key(pos, f"{force['source']}|{stop}")
+                    elif trail:   # T-1115: the stop hit is the trailed one: say so and show where it came from
+                        kind, what, key = ("TRAILING_STOP_HIT", f"the rule trailing stop {stop} ({trail['text']})",
+                                         self._plan_key(pos, ""))
+                    else:
+                        kind, what, key = "STOP_HIT", f"the rule stop {stop}", self._plan_key(pos, "")
+                    extra = {"stop_source": force["source"], "level": stop, "price_read": {"basis": read.basis, **read.facts},
+                             **line_extra}
+                    if trail:
+                        extra["detail"] = {"trail": trail}
+                    if self._emit(conn, pos, kind, key, ltp, now,
+                                  f"{name} traded {ltp} — at or through {what}, read on {read.basis}.{loss}{line_words} "
+                                  f"No SL-M on options: exit with a limit order.", extra):
+                        pos["events_seen"].append(kind)
+                    stop_read.clear(pos)
+                    stop_hit = True
+                elif not stop_hit and yours and mia_ok and sign * (ltp - mia_stop) <= 0:
+                    trail = self._trail_detail(conn, pos, initial, mia_stop)
+                    what = f"rule trail {mia_stop} crossed" if trail else f"rule stop {mia_stop} crossed"
+                    self._emit(conn, pos, MIA_STOP_REACHED, str(mia_stop), ltp, now,
+                               f"{name} traded {ltp} — {what}; {force['label']} {stop} is the stop in force and still "
+                               f"holds. Information only: the rule level is a reference, not your stop.",
+                               {"stop_source": force["source"], "stop_in_force": stop, "mia_stop": mia_stop,
+                                "detail": {"trail": trail} if trail else None})
+                elif not stop_hit and yours and near and near.get("broken"):
+                    self._emit(conn, pos, MIA_STOP_REACHED, f"INVALIDATION|{near['level']}", ltp, now,
+                               f"{name}: {near['symbol']} closed a {near['timeframe']} bar at {near['bar_close']:,.2f}, "
+                               f"through the rule stop on the underlying {near['level']:,.2f}; {force['label']} {stop} is "
+                               f"the stop in force and still holds. Information only: the rule level is a reference.",
+                               {"stop_source": force["source"], "stop_in_force": stop})
+                elif not stop_hit and near and near.get("broken"):
+                    if self._emit(conn, pos, "STOP_HIT", self._plan_key(pos, "INVALIDATION"), ltp, now,
+                                  f"{name}: {near['symbol']} closed a {near['timeframe']} bar at {near['bar_close']:,.2f}, "
+                                  f"through the rule stop on the underlying {near['level']:,.2f}, before the premium stop "
+                                  f"{stop}.{loss}{line_words} No SL-M on options: exit with a limit order.", line_extra or None):
+                        pos["events_seen"].append("STOP_HIT")
+                    stop_hit = True
+                # T-2183 (lead 29 Oct, same rule as T-2139: the warning is about the stop the trader runs): STOP_NEAR
+                # (ACTION) is about the stop IN FORCE and names its source. The underlying invalidation is MIA's level,
+                # so it warns only while MIA's rule stop is the stop in force. With your plan / GTT stop in force, a
+                # touch of MIA's invalidation is the informational MIA_STOP_REACHED notice (no tier, no sound), and
+                # nearing it is no alert at all (nearing your own stop is the alert service's STOP_APPROACHING on the
+                # stop in force, T-2050).
+                elif not stop_hit and yours and near and near.get("touched"):
+                    self._emit(conn, pos, MIA_STOP_REACHED, f"INVALIDATION_TOUCH|{near['level']}", ltp, now,
+                               f"{name}: {near['symbol']} {near['spot']:,.2f} touched the rule stop on the underlying "
+                               f"{near['level']:,.2f} (no {near['timeframe']} bar has closed through it); "
+                               f"{force['label']} {stop} is the stop in force and still holds. Information only: "
+                               f"the rule level is a reference, not your stop.",
+                               {"stop_source": force["source"], "stop_in_force": stop})
+                elif not stop_hit and not yours and near and near.get("touched"):
+                    self._emit(conn, pos, "STOP_NEAR", self._plan_key(pos, f"{near['path']}|{near['level']}"), ltp, now,
+                               f"{name}: {near['symbol']} {near['spot']:,.2f} touched the rule stop on the underlying "
+                               f"{near['level']:,.2f}; no {near['timeframe']} bar has closed through it and the premium "
+                               f"{ltp} is {'above' if sign > 0 else 'below'} the stop in force, the rule stop "
+                               f"{stop}. Watch it: a close through is the rule stop.{loss}{line_words}",
+                               {"stop_source": force["source"] or "MIA_RULE", "stop_in_force": stop, **line_extra})
+                elif not stop_hit and not yours and near and near.get("near"):
+                    self._emit(conn, pos, "STOP_NEAR", self._plan_key(pos, f"{near['path']}|{near['level']}"), ltp, now,
+                               f"{name}: {near['symbol']} {near['spot']:,.2f} is {near['distance']:g} pts "
+                               f"({near['distance_atr']:.1f} ATR {near['timeframe']}) from the rule stop on the underlying "
+                               f"{near['level']:,.2f}: one average bar from the stop in force, the rule stop "
+                               f"{stop}.{loss}{line_words}",
+                               {"stop_source": force["source"] or "MIA_RULE", "stop_in_force": stop, **line_extra})
+                self._save(conn, pos, now)
+            return stop_hit
+
+        stop_hit = await asyncio.to_thread(stop_and_target_events)   # T-3520: off the event loop
         trailing = levels.get("trailing") or {}
         if stop_hit or not mia_ok or pos.get("kind") != "OPTION" or pos["side"] != "BUY" \
                 or trailing.get("mode") != "apply":
@@ -422,21 +429,26 @@ class LevelsMixin:
                                                   "initial_stop": initial, "targets": list(targets)})
         moved = (answer.get("trailing") or {}) if answer.get("status") == "AVAILABLE" else {}
         new_stop = _num(moved.get("trailing_stop"))
-        with self.repo.connect() as conn:
-            if moved.get("moved") and new_stop is not None and new_stop > stop:   # never away from price
-                # the targets this answer was asked with are answered (ladder_due below)
-                pos["current_stop"] = new_stop
-                pos["trail_state"] = {**(moved.get("state") or {}), "targets_hit": pos.get("targets_hit", 0)}
-                pos["levels"]["trailing"] = moved
-                self._emit(conn, pos, "TRAIL_MOVED", str(new_stop), ltp, now,
-                           f"{name}: the trailing rule moves the stop from {stop} to {new_stop} (peak {peak}).",
-                           {"previous_stop": stop, "new_stop": new_stop, "peak": peak, "level": new_stop})
-            elif moved:   # answered, no move: these targets are asked about once (ladder_due), not on every tick
-                # T-2793: a restarted trail keeps its new base (the target) although the stop did not move
-                restarted = {"trail_level": (moved.get("state") or {}).get("trail_level")} \
-                    if moved.get("trail_restarted_at_target") else {}
-                pos["trail_state"] = {**state, **restarted, "targets_hit": pos.get("targets_hit", 0)}
-            self._save(conn, pos, now)
+
+        def trail_events() -> None:
+            """T-3520: the TRAIL_MOVED emit and the save, on a worker thread (one connect, same order)."""
+            with self.repo.connect() as conn:
+                if moved.get("moved") and new_stop is not None and new_stop > stop:   # never away from price
+                    # the targets this answer was asked with are answered (ladder_due below)
+                    pos["current_stop"] = new_stop
+                    pos["trail_state"] = {**(moved.get("state") or {}), "targets_hit": pos.get("targets_hit", 0)}
+                    pos["levels"]["trailing"] = moved
+                    self._emit(conn, pos, "TRAIL_MOVED", str(new_stop), ltp, now,
+                               f"{name}: the trailing rule moves the stop from {stop} to {new_stop} (peak {peak}).",
+                               {"previous_stop": stop, "new_stop": new_stop, "peak": peak, "level": new_stop})
+                elif moved:   # answered, no move: these targets are asked about once (ladder_due), not on every tick
+                    # T-2793: a restarted trail keeps its new base (the target) although the stop did not move
+                    restarted = {"trail_level": (moved.get("state") or {}).get("trail_level")} \
+                        if moved.get("trail_restarted_at_target") else {}
+                    pos["trail_state"] = {**state, **restarted, "targets_hit": pos.get("targets_hit", 0)}
+                self._save(conn, pos, now)
+
+        await asyncio.to_thread(trail_events)   # T-3520: off the event loop
 
     async def _read_stop(self, client, pos: dict, stop: float, sign: int, now: datetime) -> stop_read.Read:
         """T-3194: is the leg's price through ``stop`` a price to believe (trades/stop_read.py)? One option quote when a
