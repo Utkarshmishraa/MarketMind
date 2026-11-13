@@ -52,7 +52,7 @@ export default function PayoffChart({curve, breakevens = [], spot = null}) {
     <figcaption className={styles.dim}>
       {hover ? <span data-testid="payoff-hover-words">At {fixed(hover.spot)} at expiry: {exactMoney(hover.pnl, {sign: true})}. </span> : null}
       Profit or loss at expiry by the underlying&apos;s price ({fixed(x0)} to {fixed(x1)}); shaded above the dashed line = profit, below = loss.
-      {breakevens.filter(inRange).length ? ` Thin lines: breakeven ${breakevens.filter(inRange).map(fmt).join(', ')}.` : ''}
+      {breakevens.filter(inRange).length ? ` Thin lines: breakeven ${breakevens.filter(inRange).map(b => fixed(b)).join(', ')}.` : ''}
       {inRange(spot) ? ` Dotted line: the price now ${fixed(spot)}.` : ''}
     </figcaption>
     <details><summary className={styles.dim}>Table</summary>
