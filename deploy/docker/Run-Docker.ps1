@@ -98,6 +98,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'DeployEvidence.ps1')   # T-1487/T-1488: the in-session lane rule and the deploy record
 . (Join-Path $PSScriptRoot 'DesiredStack.ps1')     # T-2442: Get-MmMissingImages, the one image pre-flight
 . (Join-Path $PSScriptRoot 'ReleaseSteps.ps1')     # owner 12 Nov 2026: Test-MmReleaseFast (RELEASE_FAST_UNTIL)
+. (Join-Path $PSScriptRoot 'LogCopy.ps1')          # T-3477: Invoke-MmLogCopy, the last lines before a recreate
 $LocalData = Join-Path $PSScriptRoot '..\..\local-data'
 $DeployLane = 'run-docker'; $DeployEvidence = ''
 if ($DryRun) {
@@ -748,6 +749,10 @@ try {
         'logs' { $dockerArgs += $aiProfile + @('logs', '--follow') }
     }
     $composeExit = 0
+    # T-3477: the containers this step recreates or removes take their docker log with them: copy its new lines first
+    if ($Stack -eq 'prod' -and -not $skipCompose -and $Action -in @('up', 'down', 'feed-up', 'feed-down')) {
+        Write-Host (Invoke-MmLogCopy -RepoRoot $repoRoot) -ForegroundColor Cyan
+    }
     if (-not $skipCompose) { & docker @dockerArgs; $composeExit = $LASTEXITCODE }
     if ($Action -in @('up', 'feed-up') -and $maintenance) {
         # T-1883: the watchdog's mark of this finished deploy (watchdog.py DEPLOY_MARK): a container started inside it is

@@ -593,6 +593,7 @@ store_mounts:
     server-candles/tickers: broker
     orchestrator-state/morning-check: ops   # written by the host morning check
     watchdog: ops                  # written by the host Docker watchdog
+    logs: ops                      # T-3477: the host watchdog's whole-day docker-log copy, read-only in ideas
     restart-requests: ideas    # ideas files a restart request, the host watchdog acts on it
     archive-outbox: jobs           # kite_archive writes it, Mirror-Archive.ps1 copies it out
     jobs-state: jobs               # T-1640: paper ledger, batch state, market events, budget reports, market-data archive

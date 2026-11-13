@@ -390,6 +390,12 @@ Folded from the retired contract docs (T-2529, 31 Oct 2026; old text in git hist
   Answer: `items` newest first, `pinned.errors` / `pinned.incidents`, `counts` per service x level over the whole
   window, `truncated` past 20,000 rows, `not_collected` (ai, the web server's own console, batch programs' plain output).
   No new storage: retention is the store's archive-before-prune.
+  **Whole day** (T-3477): every container's full docker log, both compose projects, copied by the host watchdog every
+  run and by `Run-Docker.ps1` right before a recreate or removal (`deploy/docker/log_copy.py`: per-container cursor in
+  `<state>/log-copy.json`, redacted when written) into `local-data/docker/logs/<IST date>/<service>/<IST hour>.log`, kept
+  `deploy/ops.conf` `LOG_COPY_KEEP_DAYS` (14) days; the copy time and size in `storage.json` `day_logs`. ideas reads it
+  read-only (`MARKETMIND_DAY_LOGS_DIR`): `GET /api/ideas/operations/logs/day?day=&service=&hour=&before=&q=&limit=` (one
+  hour part a page at a time, newest lines last, at most 2,000 lines and 4 MB read per answer; owner-only like `/logs`).
 - **Slow pages and APIs** (T-1661, `shared/observability/page_timing.py`): `GET /api/ideas/operations/slow`, schema
   `mm.operations_slow.v1`, cached 30 s. Items: `page` (settled time from the web beacon `core/web/lib/page-timing.js`),
   `read` (a browser `/api/*` read), `api` (a service route from `http_request` rows); streams are never items. Over
@@ -510,7 +516,7 @@ inventory test):
 | Web Next.js pages | 17 | — | web client views |
 | Web Next.js API | 0 pages | 12 across 9 route modules | same-origin controllers |
 | Server FastAPI | — | 117 declarations | Server |
-| Orchestrator FastAPI | — | 175 declarations | Orchestrator |
+| Orchestrator FastAPI | — | 176 declarations | Orchestrator |
 | Trade Tracker FastAPI | — | 33 declarations | Tracker |
 | Insight Data FastAPI | — | 47 declarations | Insight Data |
 

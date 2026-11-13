@@ -400,6 +400,9 @@ services:
       # T-1276: the host watchdog (deploy/docker/watchdog.py) writes local-data/docker/watchdog/status.json every run;
       # the Watchdog card (orchestrator system_status) reads it here, read-only. The AI card words follow this host's AI mode.
       MARKETMIND_STATE_DIR: /var/lib/mia/watchdog
+      # T-3477: the watchdog's whole-day copy of every container's docker log (deploy/docker/log_copy.py), read-only,
+      # for System > Logs > Whole day (ideas.operations_logs day_read)
+      MARKETMIND_DAY_LOGS_DIR: /var/lib/mia/day-logs
       MARKETMIND_RESTART_REQUESTS_DIR: /var/lib/mia/restart-requests   # T-1519: the one file ideas writes for the watchdog
       MARKETMIND_AI_MODE: ${MARKETMIND_AI_MODE:-on-demand}
       MARKETMIND_WEB_PORT: ${MARKETMIND_WEB_PORT:-4000}   # T-1603: the published web port, for the Desk redirect (api.py web_desk_url)
@@ -481,6 +484,13 @@ services:
       - type: bind
         source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/watchdog
         target: /var/lib/mia/watchdog
+        read_only: true
+        bind:
+          create_host_path: true
+      # T-3477: the whole-day logs the host watchdog copies (redacted when written); ideas only reads them
+      - type: bind
+        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/logs
+        target: /var/lib/mia/day-logs
         read_only: true
         bind:
           create_host_path: true

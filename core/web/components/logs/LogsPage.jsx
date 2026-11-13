@@ -6,9 +6,11 @@
 //   KPI strip  errors, incidents, warnings, services with errors, lines in the window
 //   bar        window (last 15 min / last hour / today / custom), service, level, search
 //   cards      Incidents and Errors pinned first (act now) · By service (counts; a name filters) · All lines, newest
-//              first (each row opens to its data) · What is not collected here
+//              first (each row opens to its data) · Whole day (T-3477: every container's full docker log, by day,
+//              service and hour; components/logs/DayLog.jsx) · What is not collected here
 // Read only: nothing on this page changes a service.
 import {useEffect, useMemo, useState} from 'react';
+import DayLog from './DayLog';
 import {PageLayout, Chip} from '@/components/ui';
 import {useLogs, LOGS_POLL_MS} from '@/hooks/useLogs';
 import {istClock} from '@/lib/ist-format.js';
@@ -115,6 +117,8 @@ export default function LogsPage() {
         {body.matched > items.length ? <p className={styles.more}>{body.matched - items.length} older lines not shown: narrow the window or search.</p> : null}
         {body.truncated ? <p className={styles.more}>This window is busy: only its newest lines were read.</p> : null}
       </>},
+    // T-3477: every container's full docker log, a day at a time (the host watchdog's copy, 14 days)
+    {id: 'whole-day', title: 'Whole day', urgency: 'info', w: 2, body: <DayLog />},
     {id: 'not-here', title: 'Not collected here', urgency: 'info', count: (body.not_collected || []).length,
       body: <ul className={styles.notes} data-testid="logs-not-collected">
         {(body.not_collected || []).map((n) => <li key={n.service + n.why}><b>{serviceWord(n.service)}</b>: {n.why}</li>)}
