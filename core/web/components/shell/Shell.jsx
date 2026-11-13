@@ -28,7 +28,7 @@ import MarketPanel from './MarketPanel';
 import StatusChips from './StatusChips';
 import {CLOSED_PHASES, sessionView} from './market-panel';
 import {decisionsDownNotice} from './system-health';
-import {criticalNotice, ideaNotice, railInitial, railReducer} from '@/lib/ui-core/rail.js';
+import {criticalNotice, railInitial, railReducer} from '@/lib/ui-core/rail.js';
 import {BUILD_NOTICE, buildChanged, buildPlan, loadedBuild} from '@/lib/build-watch';
 import {clearChunkFlagWhenHealthy, noteBuilds} from '@/lib/page-crash';
 import {soundToggle} from '@/components/alerts-global/sound-toggle';
@@ -136,7 +136,7 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
   const [rail, railDo] = useReducer(railReducer, LAYOUT.alertsRail.openOnLoad, railInitial);
   const [alerts, setAlerts] = useState({open: 0, critical: 0, state: 'loading', announce: '', focus: null, top: null, times: []});
   const onAlertSummary = useCallback((next) => setAlerts((old) => (old.open === next.open && old.critical === next.critical && old.state === next.state
-    && old.announce === next.announce && old.focus === next.focus && old.top?.id === next.top?.id && old.top?.line === next.top?.line && old.idea?.id === next.idea?.id && old.idea?.line === next.idea?.line && old.idea?.count === next.idea?.count && old.idea?.more === next.idea?.more
+    && old.announce === next.announce && old.focus === next.focus && old.top?.id === next.top?.id && old.top?.line === next.top?.line
     && String(old.times) === String(next.times) ? old : next)), []);
   // T-2507 (design 8.4.6): when this viewer last opened the rail, for the strip's "new since HH:MM" (this browser only)
   const [seenAt, setSeenAt] = useState(null);
@@ -253,7 +253,9 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
   const hideTitle = !KEEP_TITLE.has(pathname);
   // T-1475: the one Contract quick view of the app (opened from any page, the Alert box and the framed Desk)
   const quoteClosed = CLOSED_PHASES.has(sessionView(status, now).id);
-  const notice = criticalNotice(alerts, rail.open) || ideaNotice(alerts, rail.open);
+  // owner 13 Nov 2026: no idea banner over the Market strip (it hid NIFTY; the header's alert button opens the list):
+  // only a critical alert on your money still shows here
+  const notice = criticalNotice(alerts, rail.open);
   const down = decisionsDownNotice(status);   // T-2132: the front door says decisions (the alert service) is not answering
   // T-3111: a new build went live while this tab stayed open: a hidden tab with no audio running reloads, any other says so
   const firstBuild = useRef('');

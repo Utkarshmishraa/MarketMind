@@ -133,8 +133,6 @@ export const AlertRow = memo(ItemView, (a, b) => a.readOnly === b.readOnly && a.
   && a.onDismiss === b.onDismiss && choiceText(a.choices) === choiceText(b.choices) && sameData(a.item, b.item)
   && (a.now === b.now || ageText(a.item, a.now) === ageText(b.item, b.now)));
 
-const IDEA_EVENTS = new Set(['NEW_IDEA', 'ENTRY_REACHED', 'READY_VERIFIED']);
-
 export default function AlertBox({readOnly, onAck, onSnooze = null, onDismiss = null, soundBlocked = false, announce = '', sounds = [], onSummary = null}) {
   const feed = useMonitorFeed();
   const now = useNow();
@@ -172,18 +170,13 @@ export default function AlertBox({readOnly, onAck, onSnooze = null, onDismiss = 
   const crit = box?.critical ?? 0, state = box?.state || 'loading';
   const top = box?.items.find((item) => item.tier === 'crit') || null;
   const topKey = top ? `${top.id}|${top.word}|${top.contract || ''}|${top.line || ''}` : '';
-  // T-3092: the newest idea notification waiting (criticalNotice's line for an idea: its banner while the rail is closed)
-  const newest = box?.items.find((item) => IDEA_EVENTS.has(item.event)) || null;
-  const ideas = (box?.items || []).filter((item) => IDEA_EVENTS.has(item.event)).length;
-  const ideaKey = newest ? `${newest.id}|${newest.line || ''}|${ideas}|${box?.items.find((item) => item.event === 'IDEA_GROUP')?.contract || ''}` : '';
   const focus = deskFocusOf(box?.items);   // T-1261: the card the header's alert icon takes the Desk to
   // T-2507 (design 8.4.6): the arrival times of the open alerts, for the header's "new since HH:MM"
   const times = (box?.items || []).map((item) => item.at).filter(Number.isFinite);
   const timesKey = times.join(',');
   useEffect(() => {
-    onSummary?.({open: n, critical: crit, state, announce, focus, times, top: top ? {id: top.id, word: top.word, contract: top.contract || '', line: top.line || ''} : null,
-      idea: newest ? {id: newest.id, word: newest.word, contract: newest.contract || '', line: newest.line || '', count: ideas, more: box?.items.find((item) => item.event === 'IDEA_GROUP')?.contract || ''} : null});
-  }, [n, crit, state, announce, topKey, ideaKey, focus, timesKey]);   // eslint-disable-line react-hooks/exhaustive-deps
+    onSummary?.({open: n, critical: crit, state, announce, focus, times, top: top ? {id: top.id, word: top.word, contract: top.contract || '', line: top.line || ''} : null});
+  }, [n, crit, state, announce, topKey, focus, timesKey]);   // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <aside id="shell-alerts" tabIndex={-1} className={styles.box} aria-label="Alerts" data-testid="alert-box" data-state={state}>
       <div className={styles.head}>

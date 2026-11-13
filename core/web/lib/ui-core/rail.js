@@ -46,12 +46,3 @@ export function criticalNotice(summary, railOpen) {
   const what = [top?.word, top?.contract].filter(Boolean).join(' · ');
   return {critical, text: `${critical > 1 ? `${critical} critical alerts` : 'Critical alert'}${what ? `: ${what}` : ''}`, line: top?.line || ''};
 }
-
-/** T-3092: the banner of an idea's notification while the rail is closed: the newest waiting idea, in the same place as the
- *  critical notice (a critical alert outranks it). */
-export function ideaNotice(summary, railOpen) {
-  const idea = summary?.idea || null;
-  if (!idea || railOpen || Number(summary?.critical) > 0) return null;
-  const more = idea.more ? ` · ${idea.more}` : Number(idea.count) > 1 ? ` (+${Number(idea.count) - 1} more)` : '';
-  return {text: `${[idea.word, idea.contract].filter(Boolean).join(' · ')}${more}`, line: idea.line || ''};
-}
