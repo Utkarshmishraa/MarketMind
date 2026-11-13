@@ -44,9 +44,10 @@ def test_an_old_or_missing_equity_quote_is_never_a_fresh_figure():
 
 
 def price(monkeypatch, ltp):
-    async def quote(symbol, client_factory=None):
-        return {"ltp": ltp, "as_of": (NOW["t"] - timedelta(seconds=5)).isoformat(), "source": "TEST"}, None
-    monkeypatch.setattr(liquidity, "equity_quote", quote)
+    async def quotes(symbols, client_factory=None):
+        return {liquidity.equity_symbol(s): ({"ltp": ltp, "as_of": (NOW["t"] - timedelta(seconds=5)).isoformat(),
+                                              "source": "TEST"}, None) for s in symbols}
+    monkeypatch.setattr(liquidity, "equity_quotes", quotes)
 
 
 def test_a_stock_card_past_the_chase_limit_is_judged_by_the_one_chase_rule_and_greyed(app, monkeypatch):

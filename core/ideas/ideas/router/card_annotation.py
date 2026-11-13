@@ -680,6 +680,29 @@ def build(ctx: SimpleNamespace) -> None:
                 await asyncio.to_thread(_backtests_at_once, heavy, day_ideas, backtest_shared)
                 _lap("annotate.backtest", t)
 
+            def _equity_row_symbol(item: dict, idea: dict | None) -> str | None:
+                payload = item.get("payload") or {}
+                return payload.get("symbol") or (idea or {}).get("symbol") or item.get("symbol")
+
+            # 13 Nov (live monitor_build_slow annotate.row.equity_quote=21.9 s cumulative): every live approvable stock
+            # entry row's price in ONE batched quotes read (liquidity.equity_quotes), never one call per row
+            equity_prices: dict[str, tuple] = {}
+            if mode == "live":
+                from ideas.ideas import liquidity
+                eq_symbols = []
+                for item in heavy:
+                    if item.get("status") in FULL_STATUSES and not _option_entry(item, gate) \
+                            and _equity_entry(item, gate):
+                        try:
+                            eq_symbols.append(_equity_row_symbol(item, _row_idea(item, day_ideas,
+                                                                                  risk_gate.event_time)[1]))
+                        except Exception:  # noqa: BLE001 - that row records the failure itself (annotate_one)
+                            continue
+                if eq_symbols:
+                    t = time.monotonic()
+                    equity_prices = await liquidity.equity_quotes(eq_symbols)
+                    _lap("annotate.equity_quotes_batch", t)
+
             async def annotate_one(item: dict) -> None:
                 payload = item.get("payload") or {}
                 try:
@@ -720,8 +743,9 @@ def build(ctx: SimpleNamespace) -> None:
                         # (risk.yaml idea_gate.checks.EQUITY quote_vs_levels, non-overridable: no price refuses)
                         from ideas.ideas import liquidity
                         t = time.monotonic()
-                        quote, why = await liquidity.equity_quote(payload.get("symbol") or (idea or {}).get("symbol")
-                                                                 or item.get("symbol"))
+                        symbol = _equity_row_symbol(item, idea)
+                        held = equity_prices.get(liquidity.equity_symbol(symbol))
+                        quote, why = held if held is not None else await liquidity.equity_quote(symbol)
                         _lap("annotate.row.equity_quote", t)
                         item["equity_quote"] = quote or {"reason": why}
                         context["quote_required"] = True
