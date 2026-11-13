@@ -27,7 +27,7 @@ def ist(day: date, hhmm: str) -> datetime:
 
 
 def rest_folder(tmp_path, monkeypatch):
-    (tmp_path / "state.json").write_text(json.dumps({"rest": {"collector_rested_session": "2026-10-30"}}),
+    (tmp_path / "state.json").write_text(json.dumps({"rest": {"collector_rested_session": "2026-10-30", "collector_rest_confirmed": "2026-10-30"}}),
                                          encoding="utf-8")
     monkeypatch.setenv(collector_state.STATE_DIR_ENV, str(tmp_path))
     return tmp_path

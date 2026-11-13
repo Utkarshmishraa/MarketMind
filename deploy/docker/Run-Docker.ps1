@@ -98,7 +98,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'DeployEvidence.ps1')   # T-1487/T-1488: the in-session lane rule and the deploy record
 . (Join-Path $PSScriptRoot 'DesiredStack.ps1')     # T-2442: Get-MmMissingImages, the one image pre-flight
 . (Join-Path $PSScriptRoot 'ReleaseSteps.ps1')     # owner 12 Nov 2026: Test-MmReleaseFast (RELEASE_FAST_UNTIL)
-. (Join-Path $PSScriptRoot 'LogCopy.ps1')          # T-3477: Invoke-MmLogCopy, the last lines before a recreate
+. (Join-Path $PSScriptRoot 'LogCopy.ps1')          # T-3477: Write-MmLogCopy, the last lines before a recreate
 $LocalData = Join-Path $PSScriptRoot '..\..\local-data'
 $DeployLane = 'run-docker'; $DeployEvidence = ''
 if ($DryRun) {
@@ -470,7 +470,7 @@ try {
             Write-Host 'AI is on: the ai service (its screens are the AI tab of the web app). Stop it with scripts\mm.ps1 ai off.' -ForegroundColor Green
         } else {
             # T-3477: its docker log goes with the container: the whole-day copy takes the last lines first
-            Write-Host (Invoke-MmLogCopy -RepoRoot $repoRoot) -ForegroundColor Cyan
+            Write-MmLogCopy -RepoRoot $repoRoot   # T-3537: one retry, then a loud line; the step goes on
             & docker @dockerArgs @aiProfile rm --stop --force @AiServices
             if ($LASTEXITCODE -ne 0) { throw 'docker compose rm of the AI services failed' }
             Write-Host 'AI is off: the ai service stopped; trading services untouched. Start it with scripts\mm.ps1 ai on.' -ForegroundColor Green
@@ -758,7 +758,7 @@ try {
     $composeExit = 0
     # T-3477: the containers this step recreates or removes take their docker log with them: copy its new lines first
     if ($Stack -eq 'prod' -and -not $skipCompose -and $Action -in @('up', 'down', 'feed-up', 'feed-down')) {
-        Write-Host (Invoke-MmLogCopy -RepoRoot $repoRoot) -ForegroundColor Cyan
+        Write-MmLogCopy -RepoRoot $repoRoot   # T-3537: one retry, then a loud line; the step goes on
     }
     if (-not $skipCompose) { & docker @dockerArgs; $composeExit = $LASTEXITCODE }
     if ($Action -in @('up', 'feed-up') -and $maintenance) {

@@ -987,12 +987,17 @@ class Collector:
             ticks, _watched = self._accept(batches, note_watch=False)
             tape = [t for t in ticks if self._tape_open(t.ts_recv.timestamp())]
             self.off_tape_ticks += len(ticks) - len(tape)
+            refused = getattr(self.spool, "refused_disk", 0)
             try:
                 if tape:
                     self.spool.append_many(tape)
             except Exception as exc:                            # disk failure: these ticks are lost, counted and logged
                 self.dropped += len(tape)
                 self._emit_limited("queue_overflow", 60, dropped=self.dropped, error=type(exc).__name__)
+                return
+            if getattr(self.spool, "refused_disk", 0) > refused:   # T-3536: refused (disk nearly full): lost, counted
+                self.dropped += len(tape)
+                self._emit_limited("queue_overflow", 60, dropped=self.dropped, error="disk_low")
                 return
             self.spilled += len(tape)
             self.ticks_in += len(ticks)

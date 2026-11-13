@@ -3,6 +3,7 @@
     python -m data_backup.snapshot snapshot --source /data --dest /backup/<stamp>
     python -m data_backup.snapshot verify   --backup /backup/<stamp>
     python -m data_backup.snapshot drill    --backup /backup/<stamp> --scratch /scratch
+    python -m data_backup.snapshot external-drill --target E:/MarketMind-Backups [--every-days 7] [--force]
 
 Run it INSIDE the Docker VM (Run-Docker.ps1 -Action snapshot does), next to the containers that write: the databases
 are in WAL mode and a reader from Windows across Docker Desktop's file sharing cannot share their lock files.
@@ -34,6 +35,16 @@ are in WAL mode and a reader from Windows across Docker Desktop's file sharing c
   when the copy was made (integrity and counts are functions of those bytes). The ``drill`` restores every file to its
   original name (decompressed) and re-runs integrity and row counts on the restored databases, as before.
 
+T-3541 (review 14 Nov 2026): the drill above runs on the D: snapshot; the external drive's copy
+(deploy/docker/Copy-BackupToDrive.ps1) was only checked by SHA-256. ``external-drill`` restores the NEWEST completed copy
+on the drive itself (a folder with COPIED_FROM, never a .partial) into a new scratch folder (default on that drive, never
+the live data root and never inside the copy), runs the same verify on the restored tree (every file's bytes, integrity
+and row counts of every database) and checks the expected files (each manifest finished and listing files), then writes
+its own receipt next to the copies (``restore-drill.json``, history in ``restore-drill.jsonl``). The copy is only read.
+It runs off-market only (shared.session ``quiet_since``, between manifests too), at most every ``--every-days`` days
+after a passed drill (a failed one is tried again the next night); a passed drill's scratch folder is deleted, a failed
+one is kept for inspection (only the newest; an older one this tool made is deleted first).
+
 SQLite note (CLAUDE.md shared-plumbing rule): connect_db() sets WAL on the database it opens, which is a write; this
 tool must not write to a live source database, so it opens sources read-only (mode=ro) with a busy timeout instead.
 """
@@ -48,7 +59,7 @@ import shutil
 import sqlite3
 import sys
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 # The same names as deploy/docker/volume_copy.py (which runs stand-alone; tests/ops/test_t1449_backup_wiring.py
@@ -364,6 +375,155 @@ def drill(backup: Path, scratch: Path, clock=time.monotonic) -> dict:
     return result
 
 
+DRILL_RECEIPT = "restore-drill.json"         # T-3541: the external drill's receipt, next to the copies
+DRILL_HISTORY = "restore-drill.jsonl"
+DRILL_SCHEMA = "mm.external_restore_drill.v1"
+DRILL_SCRATCH_MARK = ".mm-restore-drill"     # in each scratch folder this tool made (only those are ever deleted)
+DRILL_SPACE_FACTOR = 1.1                     # the scratch disk must hold the restored bytes plus a tenth
+
+
+def external_copies(target: Path) -> list[Path]:
+    """T-3541: the completed copies on the drive (Copy-BackupToDrive.ps1 writes COPIED_FROM last), oldest first."""
+    if not target.is_dir():
+        return []
+    found = [d for d in target.iterdir() if d.is_dir() and not d.name.endswith(".partial")
+             and (d / "COPIED_FROM").is_file()]
+    return sorted(found, key=lambda d: ((d / "COPIED_FROM").stat().st_mtime, d.name))
+
+
+def manifest_folders(copy: Path) -> list[Path]:
+    """A snapshot copy holds one manifest at its root; an after-close copy one per volume folder."""
+    if (copy / "manifest.json").is_file():
+        return [copy]
+    return sorted(d for d in copy.iterdir() if d.is_dir() and (d / "manifest.json").is_file())
+
+
+def _market_hold(now: datetime) -> str | None:
+    """The one session rule (shared.session): a drill reads a whole backup from the drive, so only off-market."""
+    import shared.session
+    if shared.session.quiet_since(now) is None:
+        return "market hours, the pre-open or a day the calendar does not verify (shared.session)"
+    return None
+
+
+def _read_receipt(target: Path) -> dict:
+    try:
+        body = json.loads((target / DRILL_RECEIPT).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return body if isinstance(body, dict) else {}
+
+
+def _drill_due(target: Path, now: datetime, every_days: float) -> str | None:
+    """None when a drill is due, else why not: a PASSED drill less than ``every_days`` ago."""
+    last = _read_receipt(target)
+    try:
+        at = datetime.fromisoformat(str(last.get("at")))
+    except ValueError:
+        return None
+    if last.get("ok") is True and (now - at).total_seconds() < every_days * 86400:
+        return f"the last drill passed on {last.get('at')} ({last.get('copy')}); the next one is due after {every_days:g} days"
+    return None
+
+
+def _write_receipt(target: Path, receipt: dict) -> None:
+    tmp = target / (DRILL_RECEIPT + ".tmp")
+    tmp.write_text(json.dumps(receipt, indent=1), encoding="utf-8")
+    os.replace(tmp, target / DRILL_RECEIPT)
+    with (target / DRILL_HISTORY).open("a", encoding="utf-8") as fh:
+        fh.write(json.dumps(receipt) + "\n")
+
+
+def external_drill(target: Path, now: datetime, *, scratch_root: Path | None = None, every_days: float = 7.0,
+                   force: bool = False, held=None, clock=time.monotonic) -> dict:
+    """T-3541: restore the newest completed copy on the external drive into a new scratch folder and verify it (module
+    doc). Returns the receipt (written to ``target``), or {"ok": None, "skipped": why} when it did not run."""
+    held = held or _market_hold
+    why = held(now)
+    if why:
+        return {"ok": None, "skipped": f"not run: {why}"}
+    if not force:
+        why = _drill_due(target, now, every_days)
+        if why:
+            return {"ok": None, "skipped": why}
+    if not target.is_dir():
+        return {"ok": None, "skipped": f"{target} is not connected"}
+    started = clock()
+    receipt: dict = {"schema": DRILL_SCHEMA, "at": now.astimezone(timezone.utc).isoformat(timespec="seconds"),
+                     "copy": None, "ok": False, "problems": [], "manifests": 0, "files": 0, "databases": 0, "rows": 0,
+                     "scratch": None, "scratch_kept": False}
+    problems: list[str] = receipt["problems"]
+    copies = external_copies(target)
+    if not copies:
+        problems.append(f"no completed copy (COPIED_FROM) under {target}")
+        _write_receipt(target, receipt)
+        return receipt
+    copy = copies[-1]
+    receipt["copy"] = copy.name
+    folders = manifest_folders(copy)
+    manifests = []
+    for folder in folders:   # the expected files: every manifest finished and listing files
+        rel = "" if folder == copy else folder.relative_to(copy).as_posix()
+        label = rel or copy.name
+        if not (folder / "COMPLETE").exists():
+            problems.append(f"{label}: no COMPLETE marker")
+            continue
+        try:
+            body = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            problems.append(f"{label}: manifest.json unreadable")
+            continue
+        if not body.get("files"):
+            problems.append(f"{label}: the manifest lists no files")
+            continue
+        manifests.append((folder, rel, body))
+    if not folders:
+        problems.append(f"{copy.name}: no manifest.json")
+    receipt["manifests"] = len(manifests)
+    root = Path(scratch_root) if scratch_root is not None else target
+    need = sum(e.get("raw_bytes", e.get("bytes", 0)) for _f, _r, m in manifests for e in m["files"])
+    try:
+        free = shutil.disk_usage(root).free
+    except OSError:
+        free = None
+    if free is not None and free < need * DRILL_SPACE_FACTOR:
+        problems.append(f"not enough space on the scratch disk: {free / 2**30:.1f} GB free, "
+                        f"{need * DRILL_SPACE_FACTOR / 2**30:.1f} GB needed")
+    scratch = root / f"restore-drill-{now.astimezone(timezone.utc):%Y%m%d-%H%M%S}"
+    resolved = scratch.resolve()
+    if resolved == copy.resolve() or copy.resolve() in resolved.parents:
+        problems.append("the scratch folder would be inside the copy: refused")
+    if problems:
+        receipt["restore_seconds"] = round(clock() - started, 1)
+        _write_receipt(target, receipt)
+        return receipt
+    for old in root.glob("restore-drill-*"):   # an earlier failed drill's kept scratch (made by this tool only)
+        if old.is_dir() and (old / DRILL_SCRATCH_MARK).exists():
+            shutil.rmtree(old, ignore_errors=True)
+    scratch.mkdir(parents=True)
+    (scratch / DRILL_SCRATCH_MARK).write_text(copy.name, encoding="utf-8")
+    receipt["scratch"] = str(scratch)
+    for folder, rel, _body in manifests:
+        why = held(now + timedelta(seconds=clock() - started))   # the market may open while it runs
+        if why:
+            problems.append(f"stopped before {rel or copy.name}: {why}")
+            break
+        result = drill(folder, scratch / "restored" / rel if rel else scratch / "restored", clock=clock)
+        receipt["files"] += result.get("files", 0)
+        receipt["databases"] += result.get("databases", 0)
+        receipt["rows"] += result.get("rows", 0)
+        problems.extend(f"{rel + ': ' if rel else ''}{p}" for p in result.get("problems", []))
+    receipt["ok"] = not problems
+    del problems[20:]
+    if receipt["ok"]:
+        shutil.rmtree(scratch, ignore_errors=True)
+    else:
+        receipt["scratch_kept"] = True
+    receipt["restore_seconds"] = round(clock() - started, 1)
+    _write_receipt(target, receipt)
+    return receipt
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -379,7 +539,18 @@ def main(argv: list[str] | None = None) -> int:
     d = sub.add_parser("drill")
     d.add_argument("--backup", required=True)
     d.add_argument("--scratch", required=True)
+    x = sub.add_parser("external-drill", help="T-3541: restore drill of the newest copy on the external drive")
+    x.add_argument("--target", required=True)
+    x.add_argument("--scratch-root", default="", help="where the scratch folder is made (default: the target drive)")
+    x.add_argument("--every-days", type=float, default=7.0)
+    x.add_argument("--force", action="store_true", help="run even when the last passed drill is recent")
     args = ap.parse_args(argv)
+    if args.cmd == "external-drill":
+        result = external_drill(Path(args.target), datetime.now(timezone.utc),
+                                scratch_root=Path(args.scratch_root) if args.scratch_root else None,
+                                every_days=args.every_days, force=args.force)
+        print(json.dumps(result))
+        return 0 if result["ok"] is not False else 1
     if args.cmd == "snapshot":
         m = snapshot(Path(args.source), Path(args.dest), args.include_secrets, volume=args.volume,
                      base=Path(args.base) if args.base else None, compress=args.compress)

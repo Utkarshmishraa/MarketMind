@@ -2,7 +2,10 @@
 
 After its after-close work the host watchdog's rest cycle (deploy/docker/rest_cycle.py) stops the collector and records
 the session whose rest ran in its state file, ``rest.collector_rested_session`` (``rest.rested_session`` for the whole
-night rest). Before this module only the status pages read that record (ideas.ops_board), while the readers of the
+night rest). T-3538 (review 14 Nov 2026): ``collector_rested_session`` is written BEFORE the stop is launched (the rest
+requested), so a reader trusting it skipped a collector that was still up or whose stop failed. The collector counts as
+resting only once the stop is CONFIRMED (``rest.collector_rest_confirmed``: the watchdog's next pass after the stop's
+rest-log row said docker_down_exit 0); ``rest_record`` reports the request as ``collector_requested``. Before this module only the status pages read that record (ideas.ops_board), while the readers of the
 collector (ideas: engine bars, the plan's scanner, stream leases, the one-minute liveness probe; trades: the tick
 stream) kept calling it all night and logged a ConnectTimeout line per try.
 
@@ -87,7 +90,7 @@ def rest_record(now: datetime, *, state_dir: Path | None = None, schedule: Any =
     was started after its rest (a later day's morning start, or the owner's ``mm start``)."""
     sched = schedule or shared.session.load()
     out = {"collector": False, "stack": False, "session": None, "should_run": True, "record": None,
-           "started_again": False}
+           "started_again": False, "collector_requested": False}
     session = shared.session.session_of(now, sched)
     if session is None or shared.session.quiet_since(now, sched) is None:
         return out
@@ -101,7 +104,8 @@ def rest_record(now: datetime, *, state_dir: Path | None = None, schedule: Any =
     rest, start = _dict(body.get("rest")), _dict(body.get("start"))
     on_or_after = lambda key: isinstance(rest.get(key), str) and rest[key] >= day   # noqa: E731 - ISO dates
     stack = on_or_after("rested_session")
-    out.update(stack=stack, collector=stack or on_or_after("collector_rested_session"))
+    out.update(stack=stack, collector=stack or on_or_after("collector_rest_confirmed"),   # T-3538: confirmed only
+               collector_requested=on_or_after("collector_rested_session"))
     rested = max((v for v in (rest.get("collector_rested_session"), rest.get("rested_session")) if isinstance(v, str)),
                  default=None)
     morning = isinstance(start.get("day"), str) and rested is not None and start["day"] > rested \

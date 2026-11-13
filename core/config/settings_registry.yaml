@@ -4539,7 +4539,7 @@ settings:
     service: orchestrator
   default: '20'
   label: 'Start-up warm: retries before giving up'
-  meaning: 'How many times a failed required start-up warm read is asked again; past it the read shows gave_up and readiness stays 503 until a restart. Read by every web service that runs the start-up warm (ideas, trades, broker).'
+  meaning: 'How many times a failed required start-up warm read is asked again on the doubling back-off; past it the read shows gave_up and is still asked again every STARTUP_WARM_SLOW_RETRY_SECONDS (T-3534), so readiness returns without a restart once the source answers. Read by every web service that runs the start-up warm (ideas, trades, broker).'
   unit: retries
   range: 0-1000
   risk_class: OPERATIONS
@@ -4548,6 +4548,40 @@ settings:
   decided_by: ARCHITECT
   how_to_change: 'Service environment (deploy/docker/compose.yaml), restart outside market hours; ask Claude.'
   note: 'T-3508 follow-up (13 Nov 2026): an operations value with no trading meaning, not yet measured on live restarts (UNCALIBRATED).'
+- id: ops.startup_warm_read_timeout_seconds
+  group: ops
+  source:
+    kind: env
+    name: STARTUP_WARM_READ_TIMEOUT_SECONDS
+    service: orchestrator
+  default: '90'
+  label: 'Start-up warm: time limit of one read'
+  meaning: 'T-3534: the longest one start-up warm read may take (shared/startup_warm.py RetryPolicy.read_timeout_s); a read that has not answered by then counts as failed (Timeout) and a required one is retried, instead of staying pending forever. Read by every web service that runs the start-up warm (ideas, trades, broker).'
+  unit: seconds
+  range: 1-3600
+  risk_class: OPERATIONS
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  decided_by: ARCHITECT
+  how_to_change: 'Service environment (deploy/docker/compose.yaml), restart outside market hours; ask Claude.'
+  note: 'T-3534 (review 14 Nov 2026): an operations value with no trading meaning, well above the slowest measured cold first read (ideas p95 4.7 s, 5 Nov 2026); not yet measured on a hung source (UNCALIBRATED).'
+- id: ops.startup_warm_slow_retry_seconds
+  group: ops
+  source:
+    kind: env
+    name: STARTUP_WARM_SLOW_RETRY_SECONDS
+    service: orchestrator
+  default: '600'
+  label: 'Start-up warm: slow retry after giving up'
+  meaning: 'T-3534: once STARTUP_WARM_RETRY_LIMIT retries are spent, a failed required start-up warm read is still asked again this often (plus the jitter), so readiness returns on its own when the source does; the read shows gave_up with retry_mode slow. Read by every web service that runs the start-up warm (ideas, trades, broker).'
+  unit: seconds
+  range: 10-86400
+  risk_class: OPERATIONS
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  decided_by: ARCHITECT
+  how_to_change: 'Service environment (deploy/docker/compose.yaml), restart outside market hours; ask Claude.'
+  note: 'T-3534 (review 14 Nov 2026): an operations value with no trading meaning (UNCALIBRATED).'
 - id: ops.restart_budget
   group: ops
   source:
@@ -5005,6 +5039,42 @@ settings:
   decided_by: USER
   how_to_change: Edit deploy/ops.conf; the next watchdog run reads it.
   note: 'T-3477 (owner 13 Nov 2026: "i want entire day log to stay so i can check them as and when i am free"; 14 days in the ticket). A disk choice, not a market fact.'
+- id: ops.log_copy_max_mb
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: LOG_COPY_MAX_MB
+  default: '4096'
+  label: Whole-day logs size ceiling
+  meaning: 'T-3537: the most the whole-day docker-log copy (local-data/docker/logs) may hold; above it the host watchdog cuts the oldest hour files of earlier days to their error lines, oldest first, until it fits. Today and every error line stay; System storage (storage.json day_logs over_budget) says when even that does not fit.'
+  unit: MB
+  range: 1-102400
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  enforcement_evidence: deploy/docker/log_copy.py max_bytes / budget_prune (run by deploy/docker/watchdog.py log_copy_step); tests/ops/test_t3537_day_logs_safety.py
+  decided_by: ARCHITECT
+  how_to_change: Edit deploy/ops.conf; the next watchdog run reads it.
+  note: 'T-3537 (review 14 Nov 2026): a disk choice, not a market fact; not yet compared with the measured size of the live copy (storage.json day_logs bytes).'
+- id: ops.external_drill_every_days
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: EXTERNAL_DRILL_EVERY_DAYS
+  default: '7'
+  label: Restore drill from the external drive
+  meaning: 'T-3541: how often the nightly snapshot (deploy/docker/Nightly-Snapshot.ps1) restores the newest completed backup copy on the external drive into a scratch folder there and verifies it (every file, every database''s integrity and row counts), with its own receipt restore-drill.json on that drive; a failed drill is tried again the next night. Off-market only (shared.session), never touches live data.'
+  unit: days
+  range: 1-60
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  enforcement_evidence: core/data_backup/snapshot.py external_drill; core/data_backup/tests/test_t3541_external_drill.py
+  decided_by: ARCHITECT
+  how_to_change: Edit deploy/ops.conf; the next nightly snapshot reads it.
+  note: 'T-3541 (review 14 Nov 2026): a backup-assurance cadence, not a market fact.'
 - id: ops.memory_series_warn_pct
   group: ops
   source:

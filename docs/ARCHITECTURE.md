@@ -394,8 +394,11 @@ Folded from the retired contract docs (T-2529, 31 Oct 2026; old text in git hist
   No new storage: retention is the store's archive-before-prune.
   **Whole day** (T-3477): every container's full docker log, both compose projects, copied by the host watchdog every
   run and by `Run-Docker.ps1` right before a recreate or removal (`deploy/docker/log_copy.py`: per-container cursor in
-  `<state>/log-copy.json`, redacted when written) into `local-data/docker/logs/<IST date>/<service>/<IST hour>.log`, kept
-  `deploy/ops.conf` `LOG_COPY_KEEP_DAYS` (14) days; the copy time and size in `storage.json` `day_logs`. ideas reads it
+  `<state>/log-copy.json`: last time + the identities of its lines, a journal so a crash never copies a line twice,
+  T-3537; credentials, e-mails, phone numbers and id values redacted when written) into
+  `local-data/docker/logs/<IST date>/<service>/<IST hour>.log`, kept `deploy/ops.conf` `LOG_COPY_KEEP_DAYS` (14) days and
+  under `LOG_COPY_MAX_MB` (older hours cut to their error lines first); a failed pre-recreate copy is tried once more,
+  then printed as a red WARNING; the copy time and size in `storage.json` `day_logs`. ideas reads it
   read-only (`MARKETMIND_DAY_LOGS_DIR`): `GET /api/ideas/operations/logs/day?day=&service=&hour=&before=&q=&limit=` (one
   hour part a page at a time, newest lines last, at most 2,000 lines and 4 MB read per answer; owner-only like `/logs`).
 - **Slow pages and APIs** (T-1661, `shared/observability/page_timing.py`): `GET /api/ideas/operations/slow`, schema

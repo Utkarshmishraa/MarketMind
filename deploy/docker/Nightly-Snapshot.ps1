@@ -42,6 +42,7 @@ param(
     [string]$MirrorScript = '',
     [string]$CompactScript = '',  # T-1649: Nightly-Compact.ps1 (tests pass a stub)
     [string]$CopyScript = '',     # T-3028: Copy-BackupToDrive.ps1 (tests pass a stub)
+    [string]$DrillCommand = '',   # T-3541: the external restore drill's program (tests pass a stub script)
     [string]$EngineProbe = '',    # T-2147: a script that exits 0 when the Docker engine answers (tests pass a stub)
     [ValidateRange(0, 60)] [int]$EngineWaitMinutes = 10
 )
@@ -173,6 +174,37 @@ if ($CopyScript -and $entry.ok) {
         $copy.detail = $_.Exception.Message
     }
     Add-Content -LiteralPath $log -Value ($copy | ConvertTo-Json -Compress) -Encoding utf8
+}
+
+# ── T-3541: the restore drill of the newest copy ON the external drive (data_backup.snapshot external-drill: off-market
+# only by shared.session, every EXTERNAL_DRILL_EVERY_DAYS after a passed one, its own receipt on that drive; never
+# touches live data; never fails the snapshot). Runs after the copy step, for the real snapshot root or a test stub. ──
+if (-not $DrillCommand -and -not $SnapshotRoot) {
+    $DrillCommand = Join-Path $root '.venv-win\Scripts\python.exe'
+    if (-not (Test-Path -LiteralPath $DrillCommand)) { $DrillCommand = 'python' }
+}
+if ($DrillCommand -and $CopyScript) {
+    . (Join-Path $PSScriptRoot 'DataVolumes.ps1')
+    $external = [string](Get-MmVolumeSettings).AfterClose.external_copy
+    $every = 7
+    $opsConf = Join-Path $root 'deploy\ops.conf'
+    if (Test-Path -LiteralPath $opsConf) {
+        $row = Select-String -LiteralPath $opsConf -Pattern '^EXTERNAL_DRILL_EVERY_DAYS=(\d+)\s*$' | Select-Object -First 1
+        if ($row) { $every = [int]$row.Matches[0].Groups[1].Value }
+    }
+    $drillRow = [ordered]@{ at = (Get-Date).ToUniversalTime().ToString('o'); event = 'external_drill'; exit = $null; target = $external; detail = '' }
+    $savedPath = $env:PYTHONPATH
+    try {
+        $env:PYTHONPATH = Join-Path $root 'core'
+        $dout = & $DrillCommand -m data_backup.snapshot external-drill --target $external --every-days $every 2>&1 | ForEach-Object { "$_" }
+        $drillRow.exit = $LASTEXITCODE
+        $drillRow.detail = (@($dout) | Select-Object -Last 1) -join ''
+    } catch {
+        $drillRow.detail = $_.Exception.Message
+    } finally {
+        $env:PYTHONPATH = $savedPath
+    }
+    Add-Content -LiteralPath $log -Value ($drillRow | ConvertTo-Json -Compress) -Encoding utf8
 }
 
 # ── T-1066: copy the market-data archive to the external drive (never fails the snapshot) ──

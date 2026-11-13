@@ -255,6 +255,23 @@ def retry_failed_launch(rest: dict, *, mark: str, kind: str, event: str, state_d
     return f"the {event} of {session} failed ({why}): trying again (attempt {n + 1})"
 
 
+def confirm_collector_rest(rest: dict, *, state_dir: Path, dry_run: bool) -> str:
+    """T-3538 (review 14 Nov 2026): ``collector_rested_session`` is the rest REQUESTED (written before the launch, so a
+    launch is never repeated); the collector readers (core/shared/collector_state.py) skip the collector only once the
+    stop is CONFIRMED: the launch's own ``collector_rest`` rest-log row with ``docker_down_exit`` 0. Records
+    ``collector_rest_confirmed`` (the session) and its time in ``rest``; returns the session it confirmed now, else ''.
+    A failed or refused stop never confirms (retry_failed_launch tries it again)."""
+    session, launched = rest.get("collector_rested_session"), _parse_at(rest.get("collector_launched_at"))
+    if not session or launched is None or rest.get("collector_rest_confirmed") == session:
+        return ""
+    row = outcome_row(state_dir, "collector_rest", session, launched)
+    if row is None or row.get("docker_down_exit") != 0 or dry_run:
+        return ""
+    rest["collector_rest_confirmed"] = session
+    rest["collector_rest_confirmed_at"] = row.get("at")
+    return session
+
+
 def _note_launch(rest: dict, *, kind: str, session: str, when: datetime) -> None:
     attempts = rest.get(f"{kind}_attempts") or {}
     n = int(attempts.get("n") or 0) if attempts.get("session") == session else 0
@@ -627,11 +644,13 @@ def collector_rest_step(state: dict, new_state: dict, conf: dict, now: float, *,
                         jobs: tuple[str, ...] | None = None) -> dict:
     """The watchdog's part (every run, after ``rest_step``): start ``mm rest-collector <session>`` once when the
     collector's own after-close work is done. Cheap checks first; the container is read only when a rest could follow.
-    The session is recorded in the watchdog state before the launch, so it starts at most once."""
+    The session is recorded in the watchdog state before the launch, so it starts at most once; that record is the rest
+    REQUESTED, and ``collector_rest_confirmed`` follows on a later pass once the stop succeeded (T-3538)."""
     rest = dict(new_state.get("rest") or state.get("rest") or {})
     when = datetime.fromtimestamp(now, timezone.utc)
     retry = retry_failed_launch(rest, mark="collector_rested_session", kind="collector", event="collector_rest",
                                 state_dir=state_dir, when=when, dry_run=dry_run)
+    confirm_collector_rest(rest, state_dir=state_dir, dry_run=dry_run)   # T-3538: requested -> confirmed stop
     session = newest_closed_session(when, schedule)
     ms = POLICY.session_module()
     today = when.astimezone(ms.IST).date() if ms is not None else when.date()

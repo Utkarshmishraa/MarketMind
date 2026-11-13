@@ -32,13 +32,13 @@ def test_the_calendar_days_used_here_are_what_the_tests_assume():
 
 
 def test_a_collector_rested_after_todays_work_is_resting_off_market(tmp_path):
-    d = folder(tmp_path, {"collector_rested_session": "2026-10-30"})
+    d = folder(tmp_path, {"collector_rested_session": "2026-10-30", "collector_rest_confirmed": "2026-10-30"})
     rest = collector_state.night_rest(FRI_NIGHT, state_dir=d)
     assert rest == {"collector": True, "stack": False, "session": "2026-10-30", "should_run": False}
 
 
 def test_the_whole_night_rest_rests_the_collector_and_the_ai_runtime(tmp_path):
-    d = folder(tmp_path, {"rested_session": "2026-10-30", "collector_rested_session": "2026-10-30"})
+    d = folder(tmp_path, {"rested_session": "2026-10-30", "collector_rested_session": "2026-10-30", "collector_rest_confirmed": "2026-10-30"})
     assert collector_state.night_rest(FRI_NIGHT, state_dir=d)["stack"] is True
     assert collector_state.night_rest(SAT_MORNING, state_dir=d) == {"collector": True, "stack": True,
                                                              "session": "2026-10-30", "should_run": False}
@@ -46,13 +46,13 @@ def test_the_whole_night_rest_rests_the_collector_and_the_ai_runtime(tmp_path):
 
 
 def test_from_the_pre_open_everything_should_run_so_nothing_reads_as_resting(tmp_path):
-    d = folder(tmp_path, {"rested_session": "2026-10-30", "collector_rested_session": "2026-10-30"})
+    d = folder(tmp_path, {"rested_session": "2026-10-30", "collector_rested_session": "2026-10-30", "collector_rest_confirmed": "2026-10-30"})
     rest = collector_state.night_rest(MON_SESSION, state_dir=d)
     assert rest["collector"] is False and rest["stack"] is False and rest["should_run"] is True
 
 
 def test_an_older_marker_or_no_state_file_is_not_resting(tmp_path):
-    d = folder(tmp_path, {"collector_rested_session": "2026-10-29"})
+    d = folder(tmp_path, {"collector_rested_session": "2026-10-29", "collector_rest_confirmed": "2026-10-29"})
     assert collector_state.night_rest(FRI_NIGHT, state_dir=d)["collector"] is False
     assert collector_state.night_rest(FRI_NIGHT, state_dir=tmp_path / "missing")["collector"] is False
     (tmp_path / "state.json").write_text("not json", encoding="utf-8")

@@ -25,7 +25,13 @@ Retries (T-3508 follow-up): a REQUIRED read that failed is asked again in the ba
 (``RetryPolicy.from_env``: STARTUP_WARM_RETRY_SECONDS 15 doubling to STARTUP_WARM_RETRY_MAX_SECONDS 120, plus up to
 STARTUP_WARM_RETRY_JITTER 0.5 of each wait at random, at most STARTUP_WARM_RETRY_LIMIT 20 retries), so readiness
 recovers on its own without a restart; until a retry succeeds readiness stays 503 ``failed`` honestly. Each read's
-status shows its attempts and last error, and ``gave_up`` once the limit is spent. An optional read is not retried
+status shows its attempts and last error, and ``gave_up`` once the limit is spent. T-3534 (review 14 Nov 2026): a
+read that never answered stayed pending forever (no per-read timeout) and a read past the retry limit never recovered
+(readiness 503 until a restart). Now every attempt is bounded by STARTUP_WARM_READ_TIMEOUT_SECONDS (a hung read fails
+as ``Timeout`` and is retried like any failure), and after the limit a required read is still asked again every
+STARTUP_WARM_SLOW_RETRY_SECONDS (with the same jitter): ``gave_up`` stays True (the fast retries are spent) while
+``retrying`` is True and ``retry_mode`` says ``slow``, so readiness returns on its own when the source does. An
+optional read is not retried
 (the next browser read builds it). The reads are GETs (a GET never writes, T-442) and run at
 any hour: off-market each read serves its last good data as it would for a browser (shared.session rules inside the
 reads themselves), so the warm needs no clock rule of its own. Each read is tagged as the warm's own
@@ -70,16 +76,20 @@ class RetryPolicy:
     max_s: float = 120.0
     jitter: float = 0.5
     limit: int = 20
+    read_timeout_s: float = 90.0     # T-3534: one attempt's bound (a hung read fails as Timeout)
+    slow_s: float = 600.0            # T-3534: the wait between retries once the limit is spent (never give up for good)
 
     @classmethod
     def from_env(cls) -> "RetryPolicy":
         return cls(first_s=_env_number("STARTUP_WARM_RETRY_SECONDS", 15.0, 1.0, 3600.0),
                    max_s=_env_number("STARTUP_WARM_RETRY_MAX_SECONDS", 120.0, 1.0, 3600.0),
                    jitter=_env_number("STARTUP_WARM_RETRY_JITTER", 0.5, 0.0, 1.0),
-                   limit=int(_env_number("STARTUP_WARM_RETRY_LIMIT", 20, 0, 1000)))
+                   limit=int(_env_number("STARTUP_WARM_RETRY_LIMIT", 20, 0, 1000)),
+                   read_timeout_s=_env_number("STARTUP_WARM_READ_TIMEOUT_SECONDS", 90.0, 1.0, 3600.0),
+                   slow_s=_env_number("STARTUP_WARM_SLOW_RETRY_SECONDS", 600.0, 10.0, 86400.0))
 
     def wait(self, retry: int, rng: random.Random) -> float:
-        base = min(self.max_s, self.first_s * 2 ** max(0, retry - 1))
+        base = min(self.max_s, self.first_s * 2 ** max(0, retry - 1)) if retry <= self.limit else self.slow_s
         return base * (1.0 + self.jitter * rng.random())
 
 
@@ -142,7 +152,9 @@ class StartupWarm:
     async def _attempt(self, get: Getter, name: str, path: str, attempts: int) -> dict:
         began = self.monotonic()
         try:
-            result: dict = {"status": await get(name, path)}
+            result: dict = {"status": await asyncio.wait_for(get(name, path), self.retry.read_timeout_s)}
+        except (asyncio.TimeoutError, TimeoutError):   # T-3534: a hung read no longer stays pending forever
+            result = {"status": None, "error": "Timeout", "timed_out": True}
         except Exception as exc:  # noqa: BLE001 - a failed warm read is recorded (and a required one retried)
             result = {"status": None, "error": type(exc).__name__}
         result.update(ms=round((self.monotonic() - began) * 1000), attempts=attempts)
@@ -153,7 +165,8 @@ class StartupWarm:
         return result
 
     async def _read(self, get: Getter, name: str, path: str, answered: asyncio.Event) -> None:
-        """One warm read; a REQUIRED one that failed is asked again with back-off + jitter up to the retry limit."""
+        """One warm read; a REQUIRED one that failed is asked again with back-off + jitter up to the retry limit, then
+        every ``slow_s`` (T-3534) until it succeeds or the warm is stopped."""
         result = await self._attempt(get, name, path, 1)
         self.results[name] = result
         if len(self.results) == len(self.reads):
@@ -161,11 +174,12 @@ class StartupWarm:
         retries = 0
         while name not in self.optional and not succeeded(result):
             if retries >= self.retry.limit:
-                self.results[name] = {**result, "gave_up": True}
-                log.warning("startup_warm_gave_up", extra={"log_event": "startup_warm_gave_up", "service": self.service,
-                                                           "read": name, "attempts": result["attempts"],
-                                                           "last_error": result.get("last_error")})
-                return
+                self.results[name] = result = {**result, "gave_up": True}
+                if retries == self.retry.limit:   # once: the fast retries are spent, the slow ones begin
+                    log.warning("startup_warm_gave_up", extra={
+                        "log_event": "startup_warm_gave_up", "service": self.service, "read": name,
+                        "attempts": result["attempts"], "last_error": result.get("last_error"),
+                        "slow_retry_s": self.retry.slow_s})
             retries += 1
             await self.sleep(self.retry.wait(retries, self.rng))
             result = self.results[name] = await self._attempt(get, name, path, retries + 1)
@@ -224,7 +238,7 @@ class StartupWarm:
     def read_status(self, name: str) -> dict:
         """One read's status for the health body / System page: status, seconds (of its last attempt), required,
         outcome ok/failed/pending, attempts, last_error, and for a failed required read whether it is still retrying
-        or gave up at the retry limit."""
+        on the fast back-off or (past the retry limit, ``gave_up``) on the slow retry (T-3534: it never stops)."""
         result = self.results.get(name)
         required = name not in self.optional
         outcome = "pending" if result is None else "ok" if succeeded(result) else "failed"
@@ -233,9 +247,12 @@ class StartupWarm:
                "required": required, "outcome": outcome,
                "attempts": 0 if result is None else int(result.get("attempts", 1)),
                "last_error": None if result is None else result.get("last_error")}
+        if result is not None and result.get("timed_out"):
+            row["timed_out"] = True
         if outcome == "failed" and required:
             row["gave_up"] = bool(result.get("gave_up"))
-            row["retrying"] = not row["gave_up"]
+            row["retrying"] = True
+            row["retry_mode"] = "slow" if row["gave_up"] else "backoff"
         return row
 
     def state(self) -> str:
@@ -256,7 +273,8 @@ class StartupWarm:
         reads = {n: self.read_status(n) for n, _ in self.reads}
         return {"state": self.state(), "ready": self.ready(), "bound_s": self.bound_s,
                 "retry": {"first_s": self.retry.first_s, "max_s": self.retry.max_s, "jitter": self.retry.jitter,
-                          "limit": self.retry.limit},
+                          "limit": self.retry.limit, "read_timeout_s": self.retry.read_timeout_s,
+                          "slow_s": self.retry.slow_s},
                 "required": list(self.required), "optional": sorted(self.optional), "reads": reads,
                 "not_warmed": sorted(n for n, r in reads.items() if r["outcome"] != "ok")}
 
