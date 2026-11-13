@@ -253,7 +253,10 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
     from trades.at_open import holdings_router
     app.include_router(holdings_router(_personal))  # T-2959: the holdings at the GIFT NIFTY implied open (RESEARCH)
     from trades.strategies import StrategyBook, strategies_router
-    app.include_router(strategies_router(StrategyBook(_repo)))  # T-3525: strategies (parent + legs); the owner confirms groupings
+    _strategies = StrategyBook(_repo)
+    app.include_router(strategies_router(_strategies))  # T-3525: strategies (parent + legs); the owner confirms groupings
+    from trades.strategy_workbench import Workbench, workbench_router
+    app.include_router(workbench_router(Workbench(_strategies)))  # T-3527: payoff, Greeks, stress, margin (read only)
     from trades.kite_calcs import kite_calcs_router
     app.include_router(kite_calcs_router())  # T-3397: the charges check and your Kite alerts (market-data reads, read only)
 
