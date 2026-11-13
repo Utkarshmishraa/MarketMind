@@ -98,7 +98,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'DeployEvidence.ps1')   # T-1487/T-1488: the in-session lane rule and the deploy record
 . (Join-Path $PSScriptRoot 'DesiredStack.ps1')     # T-2442: Get-MmMissingImages, the one image pre-flight
 . (Join-Path $PSScriptRoot 'ReleaseSteps.ps1')     # owner 12 Nov 2026: Test-MmReleaseFast (RELEASE_FAST_UNTIL)
-. (Join-Path $PSScriptRoot 'LogCopy.ps1')          # T-3477: Write-MmLogCopy, the last lines before a recreate
+. (Join-Path $PSScriptRoot 'LogCopy.ps1')          # T-3477: Write-MmLogCopy, the last lines before a recreate; T-3522 Write-MmJobsCpuTarget
 $LocalData = Join-Path $PSScriptRoot '..\..\local-data'
 $DeployLane = 'run-docker'; $DeployEvidence = ''
 if ($DryRun) {
@@ -785,6 +785,9 @@ try {
         # T-1707: and only when ideas or jobs was really recreated (a full up keeps unchanged services running)
         $touched = if ($null -ne $RestartedServices) { @($RestartedServices) } elseif ($Service.Count -gt 0) { @($Service) } else { @($AllServices) }
         $btCovered = @($touched | Where-Object { $_ -in @('ideas', 'jobs') }).Count -gt 0
+        # T-3522: a recreated jobs container starts at compose's in-session CPUs; the market-time target first, so a
+        # rebuild started below sizes its pool on it (a started pool never resizes)
+        if ($Stack -eq 'prod' -and $scheduler -and $touched -contains 'jobs') { Write-MmJobsCpuTarget -RepoRoot $repoRoot }
         $checkExit = 0; $check = ''
         if ($scheduler -and $btCovered) {
             $check = (& docker exec $scheduler sh -c 'cd /opt/mia && python -m backtest.core.stale_check' 2>&1 | Select-Object -Last 1)

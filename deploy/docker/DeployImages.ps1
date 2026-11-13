@@ -194,7 +194,8 @@ function Test-MmKeptRunning {
     # deploy kept it: same image and config, T-1707), so a watch of a change it never received is not needed. Any doubt
     # (no container, not running, an unreadable start time) = $false: watched as before.
     param([Parameter(Mandatory)] [string]$Name, [Parameter(Mandatory)] [datetime]$Since)
-    $out = "$(& docker inspect -f '{{.State.Running}} {{.State.StartedAt}}' $Name 2>$null)".Trim()
+    $ErrorActionPreference = 'Continue'   # T-3521: see Get-MmContainerLabel
+    $out ="$(& docker inspect -f '{{.State.Running}} {{.State.StartedAt}}' $Name 2>$null)".Trim()
     if ($LASTEXITCODE -ne 0 -or $out -notmatch '^true (\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(\.\d+)?(Z|[+-]\d\d:\d\d)$') { return $false }
     # docker writes nanoseconds (9 digits); .NET reads at most 7
     $text = "$($Matches[1])$(if ($Matches[2]) { $Matches[2].Substring(0, [Math]::Min(8, $Matches[2].Length)) })$($Matches[3])"
@@ -208,10 +209,30 @@ function Get-MmContainerBuildSha {
     # shows it as the build stamp), or '' when it has none. Images carry no stamp: a container kept by the restart plan
     # keeps the stamp it was created with.
     param([Parameter(Mandatory)] [string]$Name)
+    $ErrorActionPreference = 'Continue'   # T-3521: see Get-MmContainerLabel
     foreach ($line in @(& docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' $Name 2>$null)) {
         if ("$line".Trim() -match '^MARKETMIND_BUILD_SHA=(.*)$') { return $Matches[1] }
     }
     return ''
+}
+
+function Get-MmComposeNanoCpus {
+    # T-3521: each service's CPU limit as compose would create it (`docker compose config --format json`, services.<s>.cpus;
+    # none = 0, as Docker reports HostConfig.NanoCpus), in nano CPUs. $null when compose cannot say for every service.
+    param([Parameter(Mandatory)] [string[]]$ComposeArgs, [Parameter(Mandatory)] [string[]]$Services)
+    $ErrorActionPreference = 'Continue'   # a compose error here means "cannot compare", never a failed deploy
+    $text = (@(& docker @ComposeArgs config --format json @Services 2>$null) -join "`n").Trim()
+    if ($LASTEXITCODE -ne 0 -or -not $text) { return $null }
+    try { $cfg = $text | ConvertFrom-Json } catch { return $null }
+    $out = @{}
+    foreach ($svc in $Services) {
+        $s = $cfg.services.$svc
+        if (-not $s) { return $null }
+        $cpus = 0.0
+        if ($null -ne $s.cpus -and -not [double]::TryParse("$($s.cpus)", [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$cpus)) { return $null }
+        $out[$svc] = [long][math]::Round($cpus * 1e9)
+    }
+    return $out
 }
 
 function Get-MmRestartPlan {
@@ -219,10 +240,11 @@ function Get-MmRestartPlan {
     # content than marketmind/<service>:<Tag> (T-1550's content rule), or a compose config that differs from the
     # container's: compose's own config hash (`docker compose config --hash`), computed with the container's
     # MARKETMIND_BUILD_SHA, because that commit stamp changes on every deploy and alone made every container restart.
+    # T-3521: or a CPU limit changed by hand (`docker update`) on a service whose limit compose owns.
     # Anything that cannot be compared is recreated. Returns @{ Recreate; Keep; Why } (service names in the given order;
     # Why = service -> the reason it is recreated, printed by Format-MmRestartLine).
     param([Parameter(Mandatory)] [string[]]$Services, [Parameter(Mandatory)] [string]$Prefix, [string]$Tag = 'prod',
-        [Parameter(Mandatory)] [string[]]$ComposeArgs)
+        [Parameter(Mandatory)] [string[]]$ComposeArgs, [string[]]$WatchdogCpus = @('jobs'))
     $recreate = @(); $candidates = @(); $why = @{}
     foreach ($svc in $Services) {
         $n = "$Prefix-$svc"
@@ -261,9 +283,24 @@ function Get-MmRestartPlan {
                 $cells = "$line".Trim() -split '\s+'
                 if ($cells.Count -eq 2) { $hash[$cells[0]] = $cells[1] }
             }
+            $same = @()
             foreach ($svc in $byStamp[$stamp]) {
                 $label = Get-MmContainerLabel "$Prefix-$svc" 'com.docker.compose.config-hash'
-                if ($label -and $hash[$svc] -eq $label) { $keep += $svc } else { $recreate += $svc; $why[$svc] = 'compose config changed' }
+                if ($label -and $hash[$svc] -eq $label) { $same += $svc } else { $recreate += $svc; $why[$svc] = 'compose config changed' }
+            }
+            # T-3521: `docker update --cpus` (by hand during the rest, e.g. 1 CPU) changes no config hash, so a kept container
+            # kept that limit after the deploy. Its CPU limit must be compose's; -WatchdogCpus (jobs: the watchdog sets its
+            # market-time limit, T-3134/T-3522) are left to their owner. Unreadable = recreate (never keep on doubt).
+            $cpuCheck = @($same | Where-Object { $_ -notin $WatchdogCpus })
+            $wantCpu = if ($cpuCheck) { Get-MmComposeNanoCpus -ComposeArgs $ComposeArgs -Services $cpuCheck } else { @{} }
+            foreach ($svc in $same) {
+                if ($svc -notin $cpuCheck) { $keep += $svc; continue }
+                $have = "$(& docker inspect -f '{{.HostConfig.NanoCpus}}' "$Prefix-$svc" 2>$null)".Trim()
+                if ($null -eq $wantCpu -or $have -notmatch '^\d+$') { $recreate += $svc; $why[$svc] = 'CPU limit not comparable'; continue }
+                if ([long]$have -ne [long]$wantCpu[$svc]) {
+                    $recreate += $svc; $why[$svc] = "CPU limit $([long]$have / 1e9) set by hand, compose says $([long]$wantCpu[$svc] / 1e9)"; continue
+                }
+                $keep += $svc
             }
         }
     } finally { $env:MARKETMIND_BUILD_SHA = $saved; $ErrorActionPreference = $savedPref }
@@ -317,7 +354,8 @@ function Get-MmImageContentId {
     # rightly kept while the old Id comparison called it a failed deploy. This returns that platform manifest id
     # (the plain Id on the classic store, where there is no index).
     param([Parameter(Mandatory)] [string]$Ref)
-    $platform = "$(& docker version -f '{{.Server.Os}}/{{.Server.Arch}}' 2>$null)".Trim()
+    $ErrorActionPreference = 'Continue'   # T-3521: see Get-MmContainerLabel (an image that does not exist = '')
+    $platform ="$(& docker version -f '{{.Server.Os}}/{{.Server.Arch}}' 2>$null)".Trim()
     if ($platform) {
         $id = "$(& docker image inspect --platform $platform -f '{{.Id}}' $Ref 2>$null)".Trim()
         if ($LASTEXITCODE -eq 0 -and $id) { return $id }
@@ -330,7 +368,13 @@ function Get-MmContainerLabel {
     # '{{index .Config.Labels "com.docker.compose.image"}}' on the way to docker.exe ("function "com" not defined"), so that
     # template never worked from these scripts (live check 24 Oct on marketmind-prod-ideas)
     param([Parameter(Mandatory)] [string]$Name, [Parameter(Mandatory)] [string]$Label)
-    $json = "$(& docker inspect -f '{{json .Config.Labels}}' $Name 2>$null)".Trim()
+    # T-3521 (13 Nov 23:20, a deploy while the stack rested: NOT DEPLOYED, every service "not running", rolled back): these
+    # docker reads run under Run-Docker.ps1's ErrorAction Stop, where Windows PowerShell 5.1 turns docker's "no such
+    # object" on stderr into a terminating error even with 2>$null, so a container that does not exist (after `mm rest`)
+    # stopped the deploy before its up. A read here answers '' (or $false) for "no container / no image", never throws;
+    # this assignment is local to the function, the caller's preference stays as it was.
+    $ErrorActionPreference = 'Continue'
+    $json ="$(& docker inspect -f '{{json .Config.Labels}}' $Name 2>$null)".Trim()
     if (-not $json -or $json -eq 'null') { return '' }
     return "$(($json | ConvertFrom-Json).$Label)".Trim()
 }

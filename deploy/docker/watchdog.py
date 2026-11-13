@@ -1916,6 +1916,23 @@ def jobs_cpu_step(inspect: list[dict] | None, state: dict, new_state: dict, conf
                         "the container keeps running as it is"}])
 
 
+def jobs_cpus_now(now: float, *, inspect_fn=None, conf: dict | None = None, state_dir: Path = STATE_DIR, docker=None,
+                  schedule_fn=_load_schedule) -> tuple[int, str]:
+    """T-3522 (14 Nov 00:2x: a rebuild started right after an off-market deploy sized its pool on the in-session 8 CPUs
+    compose gives a recreated jobs container: 7 workers, not 17): the watchdog's jobs CPU step, run once and at once by
+    Run-Docker.ps1 after an up that recreated jobs and before it starts the stale-cache rebuild, which reads the limit
+    when its pool starts. The same target and the same `docker update` as every watchdog run (jobs_cpu_target: the one
+    hold rule), never blocked by the maintenance flag or the resting mark (the deploy itself calls it).
+    Returns (exit, line): 0 when the limit is the target now, 1 when it could not be set (the caller says so)."""
+    rows = (inspect_fn or inspect_project)()
+    note, _ = jobs_cpu_step(rows, {}, {}, conf if conf is not None else POLICY.load_conf(), now, blocked="",
+                            dry_run=False, state_dir=state_dir, docker=docker, schedule_fn=schedule_fn)
+    reason = note.get("reason", note.get("error", ""))
+    done = note.get("result") == "changed" or (note.get("action") == "none" and str(reason).startswith("already"))
+    line = f"Jobs CPU: {reason}" + (f" -> {note['result']}" if note.get("result") else "")
+    return (0 if done else 1), line
+
+
 # ── owner, 11 Nov 2026: the shared heavy-work lock and the VM memory incident ─────────────────────────────────────────
 # ("make the heavy processes lighter going forward so they do not break our system at run time"; 23:30 that night the
 # Docker engine answered 500s: jobs at its limit with a ~10-worker backtest, ~1 GB free in the 12 GB WSL VM, swap 3 of
@@ -2289,7 +2306,14 @@ def main(argv: list[str] | None = None) -> int:
                     help="T-3477: only copy every container's new log lines (Run-Docker.ps1 runs it before it recreates "
                          "or removes containers); exit 1 when a container could not be copied or the copy was skipped "
                          "(T-3537: the caller tries once more, then says so loudly)")
+    ap.add_argument("--jobs-cpus", action="store_true",
+                    help="T-3522: only set the jobs container's CPU limit to the market-time target now (Run-Docker.ps1 "
+                         "runs it after recreating jobs, before the backtest rebuild); exit 1 when it could not be set")
     args = ap.parse_args(argv)
+    if args.jobs_cpus:
+        code, line = jobs_cpus_now(time.time())
+        print(line)
+        return code
     if args.copy_logs:
         note = log_copy_step(inspect_project(), DATA_ROOT, POLICY.load_conf(), time.time(), dry_run=args.dry_run)
         print(f"Whole-day logs: {note.get('skipped') or str(note.get('lines', 0)) + ' new lines copied'}"
