@@ -306,7 +306,7 @@ eras:
 #   for the derivatives segment was not among BSE's notices with "Closing Auction" or "Pre-open" in the subject, 1 Jan-
 #   14 Nov 2026; the two found for the SEBI review, 20261016-14 (Equity) and 20261016-23 (BSE Clearing), were not read);
 #   which contracts take part in the BSE derivatives pre-open (BSE notice 20251110-40 could not be read).
-bse_fo:
+bse_derivatives:
   exchange: "BSE"
   holiday_years:
     - year: 2026

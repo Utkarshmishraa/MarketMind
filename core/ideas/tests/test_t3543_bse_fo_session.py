@@ -1,4 +1,4 @@
-"""T-3543: the BSE equity derivatives (BFO) session in the one schedule (config/session_schedule.yaml bse_fo, read
+"""T-3543: the BSE equity derivatives (BFO) session in the one schedule (config/session_schedule.yaml bse_derivatives, read
 only through shared.session), (the collector side: collector/tests/test_t3543_bse_judged.py).
 
 Expected values are written out from the BSE notices (read 14 Nov 2026), never derived from the reader:

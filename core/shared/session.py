@@ -470,7 +470,7 @@ def _parse_specials(rows: list, eras: tuple[Era, ...]) -> tuple[dict, dict]:
 # ---- BSE equity derivatives (BFO), T-3543 -------------------------------------------------------------------------
 @dataclass(frozen=True)
 class BseEra:
-    """One dated BSE derivatives schedule (session_schedule.yaml bse_fo.eras): its one segment's windows."""
+    """One dated BSE derivatives schedule (session_schedule.yaml bse_derivatives.eras): its one segment's windows."""
     id: str
     valid_from: date
     valid_to: date
@@ -491,41 +491,41 @@ def _evidence(rows: Any, label: str) -> tuple[str, ...]:
 
 
 def _parse_bse(raw: Any) -> tuple[tuple[BseEra, ...], dict]:
-    """(BSE eras, year -> BSE holiday ISO dates) of the ``bse_fo`` block; ((), {}) when absent. ScheduleError when a
-    row lacks its source or dates, eras overlap, or an era reaches a year without a verified BSE holiday list."""
+    """(BSE eras, year -> BSE holiday ISO dates) of the ``bse_derivatives`` block; ((), {}) when absent. ScheduleError
+    when a row lacks its source or dates, eras overlap, or an era reaches a year without a verified BSE holiday list."""
     if not raw:
         return (), {}
     if not isinstance(raw, dict) or raw.get("exchange") != "BSE":
-        raise ScheduleError("bse_fo: a mapping with exchange BSE")
+        raise ScheduleError("bse_derivatives: a mapping with exchange BSE")
     holidays: dict = {}
     for row in raw.get("holiday_years") or []:
         year = row.get("year") if isinstance(row, dict) else None
         if not isinstance(year, int) or year in holidays or not row.get("verified_on"):
-            raise ScheduleError("bse_fo.holiday_years: one row per year, with verified_on")
-        _evidence(row.get("evidence"), f"bse_fo holidays {year}")
+            raise ScheduleError("bse_derivatives.holiday_years: one row per year, with verified_on")
+        _evidence(row.get("evidence"), f"bse_derivatives holidays {year}")
         days = {_day(d).isoformat() for d in row.get("holidays") or []}
         if any(not d.startswith(f"{year}-") for d in days):
-            raise ScheduleError(f"bse_fo holidays {year}: a date of another year")
+            raise ScheduleError(f"bse_derivatives holidays {year}: a date of another year")
         holidays[year] = frozenset(days)
     eras = []
     for row in raw.get("eras") or []:
         eid = str((row or {}).get("id") or "")
         if not eid or not row.get("verified_on") or not row.get("circulars") or row.get("valid_to") is None:
-            raise ScheduleError(f"bse_fo era {eid or '?'}: id, valid_to, verified_on and circulars are required")
+            raise ScheduleError(f"bse_derivatives era {eid or '?'}: id, valid_to, verified_on and circulars required")
         era = BseEra(id=eid, valid_from=_day(row.get("valid_from")), valid_to=_day(row["valid_to"]),
                      verified_on=str(row["verified_on"]), circulars=tuple(row["circulars"]),
-                     sources=_evidence(row.get("evidence"), f"bse_fo era {eid}"),
-                     segment=_parse_segment(row, f"bse_fo era {eid}"))
+                     sources=_evidence(row.get("evidence"), f"bse_derivatives era {eid}"),
+                     segment=_parse_segment(row, f"bse_derivatives era {eid}"))
         if era.valid_to < era.valid_from:
-            raise ScheduleError(f"bse_fo era {eid}: valid_to before valid_from")
+            raise ScheduleError(f"bse_derivatives era {eid}: valid_to before valid_from")
         missing = [y for y in range(era.valid_from.year, era.valid_to.year + 1) if y not in holidays]
         if missing:
-            raise ScheduleError(f"bse_fo era {eid}: no verified BSE holiday list for {missing}")
+            raise ScheduleError(f"bse_derivatives era {eid}: no verified BSE holiday list for {missing}")
         eras.append(era)
     eras.sort(key=lambda e: e.valid_from)
     for a, b in zip(eras, eras[1:]):
         if a.valid_to >= b.valid_from:
-            raise ScheduleError(f"bse_fo eras {a.id} and {b.id} overlap")
+            raise ScheduleError(f"bse_derivatives eras {a.id} and {b.id} overlap")
     return tuple(eras), holidays
 
 
@@ -539,9 +539,9 @@ class Schedule:
     path: str = ""
     special: dict = field(default_factory=dict)            # T-1613: ISO date -> served special session (Era)
     special_problems: dict = field(default_factory=dict)   # ISO date -> why a listed special session is not served
-    bse_eras: tuple = ()                                   # T-3543: BSE derivatives eras (bse_fo.eras)
+    bse_eras: tuple = ()                                   # T-3543: BSE derivatives eras (bse_derivatives.eras)
     bse_holidays: dict = field(default_factory=dict)       # T-3543: year -> BSE holiday ISO dates (verified years)
-    bse_problems: tuple[str, ...] = ()                     # T-3543: why the bse_fo block is not served (NSE unaffected)
+    bse_problems: tuple[str, ...] = ()                     # T-3543: why the bse_derivatives block is not served
 
     # ---- BSE equity derivatives (T-3543) ----
     def bse_fo_day_state(self, day: date) -> str:
@@ -1422,9 +1422,9 @@ def parse_schedule(text: str, calendar_path: Path | None = None, path: str = "")
     cal_path = calendar_path or (Path(path).parent / cal_name if path else DEFAULT_PATH.parent / cal_name)
     years, pending, cal_sources, errors = _read_calendar(cal_path)
     try:   # T-3543: a broken BSE block leaves BSE unknown and the NSE schedule served
-        bse_eras, bse_holidays, bse_problems = (*_parse_bse(raw.get("bse_fo")), ())
+        bse_eras, bse_holidays, bse_problems = (*_parse_bse(raw.get("bse_derivatives")), ())
     except (ScheduleError, ValueError, KeyError, TypeError, AttributeError) as exc:
-        bse_eras, bse_holidays, bse_problems = (), {}, (f"bse_fo invalid: {exc}",)
+        bse_eras, bse_holidays, bse_problems = (), {}, (f"bse_derivatives invalid: {exc}",)
     return Schedule(eras=eras, holidays=years, pending_special=_pending(pending, special, problems),
                     holiday_sources=tuple(raw.get("holiday_sources") or ()) or cal_sources,
                     errors=tuple(errors), path=path, special=special, special_problems=problems,
