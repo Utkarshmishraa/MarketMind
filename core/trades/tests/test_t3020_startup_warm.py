@@ -121,7 +121,7 @@ def test_a_warm_that_never_answers_stops_holding_start_up_at_its_bound():
         assert warm.warming() is False and warm.settled() is True
         assert warm.ready() is False and warm.snapshot()["state"] == "incomplete"
         assert warm.snapshot()["reads"]["stuck"] == {"status": None, "seconds": None, "required": True,
-                                                     "outcome": "pending"}
+                                                     "outcome": "pending", "attempts": 0, "last_error": None}
         hold.set()
         await warm.task
         assert warm.ready() is True and warm.snapshot()["state"] == "warm"   # it answered later: ready from then on

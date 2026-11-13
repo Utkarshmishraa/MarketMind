@@ -77,7 +77,9 @@ def test_t3508_one_required_read_503_is_not_warm_complete():
         snap = warm.snapshot()
         assert snap["state"] == "failed" and snap["not_warmed"] == ["plan"] and snap["ready"] is False
         assert snap["reads"]["plan"] == {"status": 503, "seconds": snap["reads"]["plan"]["seconds"],
-                                         "required": True, "outcome": "failed"}
+                                         "required": True, "outcome": "failed", "attempts": 1,
+                                         "last_error": "HTTP 503", "gave_up": False, "retrying": True}
+        warm.stop()                                   # the retry of the failed required read (its own tests below)
     asyncio.run(main())
 
 

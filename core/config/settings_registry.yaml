@@ -4395,6 +4395,74 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: Edit deploy/ops.conf outside the freeze window (08:15-15:45 on trading days); ask Claude, the change is logged.
+- id: ops.startup_warm_retry_seconds
+  group: ops
+  source:
+    kind: env
+    name: STARTUP_WARM_RETRY_SECONDS
+    service: orchestrator
+  default: '15'
+  label: 'Start-up warm: first retry wait'
+  meaning: 'The wait before the first retry of a REQUIRED start-up warm read that failed (shared/startup_warm.py RetryPolicy); each later wait doubles up to the cap. Readiness stays 503 until a retry succeeds. Read by every web service that runs the start-up warm (ideas, trades, broker).'
+  unit: seconds
+  range: 1-3600
+  risk_class: OPERATIONS
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  decided_by: ARCHITECT
+  how_to_change: 'Service environment (deploy/docker/compose.yaml), restart outside market hours; ask Claude.'
+  note: 'T-3508 follow-up (13 Nov 2026): an operations value with no trading meaning, not yet measured on live restarts (UNCALIBRATED).'
+- id: ops.startup_warm_retry_max_seconds
+  group: ops
+  source:
+    kind: env
+    name: STARTUP_WARM_RETRY_MAX_SECONDS
+    service: orchestrator
+  default: '120'
+  label: 'Start-up warm: longest retry wait'
+  meaning: 'The cap of the doubling wait between retries of a failed required start-up warm read (before jitter). Read by every web service that runs the start-up warm (ideas, trades, broker).'
+  unit: seconds
+  range: 1-3600
+  risk_class: OPERATIONS
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  decided_by: ARCHITECT
+  how_to_change: 'Service environment (deploy/docker/compose.yaml), restart outside market hours; ask Claude.'
+  note: 'T-3508 follow-up (13 Nov 2026): an operations value with no trading meaning, not yet measured on live restarts (UNCALIBRATED).'
+- id: ops.startup_warm_retry_jitter
+  group: ops
+  source:
+    kind: env
+    name: STARTUP_WARM_RETRY_JITTER
+    service: orchestrator
+  default: '0.5'
+  label: 'Start-up warm: retry jitter'
+  meaning: 'Up to this fraction of each retry wait is added at random, so services that failed together do not retry in step (0 = exact waits). Read by every web service that runs the start-up warm (ideas, trades, broker).'
+  unit: fraction
+  range: 0-1
+  risk_class: OPERATIONS
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  decided_by: ARCHITECT
+  how_to_change: 'Service environment (deploy/docker/compose.yaml), restart outside market hours; ask Claude.'
+  note: 'T-3508 follow-up (13 Nov 2026): an operations value with no trading meaning, not yet measured on live restarts (UNCALIBRATED).'
+- id: ops.startup_warm_retry_limit
+  group: ops
+  source:
+    kind: env
+    name: STARTUP_WARM_RETRY_LIMIT
+    service: orchestrator
+  default: '20'
+  label: 'Start-up warm: retries before giving up'
+  meaning: 'How many times a failed required start-up warm read is asked again; past it the read shows gave_up and readiness stays 503 until a restart. Read by every web service that runs the start-up warm (ideas, trades, broker).'
+  unit: retries
+  range: 0-1000
+  risk_class: OPERATIONS
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  decided_by: ARCHITECT
+  how_to_change: 'Service environment (deploy/docker/compose.yaml), restart outside market hours; ask Claude.'
+  note: 'T-3508 follow-up (13 Nov 2026): an operations value with no trading meaning, not yet measured on live restarts (UNCALIBRATED).'
 - id: ops.restart_budget
   group: ops
   source:
