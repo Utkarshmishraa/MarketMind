@@ -615,6 +615,7 @@ def create_app(
         return RedirectResponse(web_desk_url(request), status_code=302)
 
     health_probe_cache: dict[str, Any] = {}   # T-374 (M-008): outbound probe results shared for a few seconds
+    ready_db_read: dict[str, Any] = {}        # T-3510: the one /health/ready database read in flight
 
     # T-2681: the front door forwards /api/ideas/<route> unchanged to this service, so the browser and the post-deploy
     # check (deploy/docker/services.json health_reads) read the probe at /api/ideas/health/*; Docker and the watchdog
@@ -637,8 +638,14 @@ def create_app(
         outside the session but keep beating), so there is no warm-up or off-session exemption to apply here."""
         import asyncio as _asyncio
         detail = supervisor.readiness()
+        # T-3510: ONE database read in flight at a time: a probe that times out leaves its thread running (a thread
+        # cannot be cancelled), so the next probe joins that read instead of starting another thread behind it.
+        # repo.readable itself is bounded by its SQLite timeout / busy_timeout (0.5 s).
+        task = ready_db_read.get("task")
+        if task is None or task.done():
+            task = ready_db_read["task"] = _asyncio.ensure_future(_asyncio.to_thread(repo.readable))
         try:
-            db_ok, db_error = await _asyncio.wait_for(_asyncio.to_thread(repo.readable), 2.0)
+            db_ok, db_error = await _asyncio.wait_for(_asyncio.shield(task), 2.0)
         except (TimeoutError, _asyncio.TimeoutError):
             db_ok, db_error = False, "database read did not answer within 2 s"
         config_ok, config_error = _config_check(config)

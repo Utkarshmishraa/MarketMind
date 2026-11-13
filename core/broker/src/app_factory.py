@@ -163,6 +163,13 @@ def _bootstrap_schema(
 
 
 
+async def warm_session_inputs(warm_inputs) -> bool:
+    """T-3510: the Session checks' warm (SWRCache.warm: a lock, then a thread) runs off the event loop, so a held
+    cache lock never blocks the lifespan and the requests behind it."""
+    import asyncio
+    return await asyncio.to_thread(warm_inputs)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     settings = get_settings()
@@ -189,7 +196,7 @@ async def lifespan(app: FastAPI):
         from src.services.chart_history_service import warm_parsed_caches
         warm_parsed_caches()   # T-1675: disk only, in the background; never delays startup or health
         from src.controllers import session_controller
-        session_controller.warm_inputs()   # T-2738: the Session checks' inputs, measured once in the background
+        await warm_session_inputs(session_controller.warm_inputs)   # T-2738; T-3510: off the event loop
         session_controller.KEEPER.start()  # T-3257: ... and kept ahead of their readers in the watched hours
         from src.services import news_reader
         news_reader.KEEPER.start()   # T-3210: the read news pages re-read ahead of the reads in the watched hours

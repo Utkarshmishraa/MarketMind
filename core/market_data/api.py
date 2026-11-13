@@ -131,6 +131,9 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
             for running in (task, held, warmed, chain_warm):
                 if running:
                     running.cancel()
+            close = getattr(data, "aclose", None)   # T-3510: the one engine client (a test double may have none)
+            if close is not None:
+                await close()
 
     app = FastAPI(title="Insight data (Kite)", lifespan=lifespan)
     app.state.data, app.state.store, app.state.recorder, app.state.sources = data, store, recorder, sources

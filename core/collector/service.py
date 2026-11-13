@@ -208,6 +208,7 @@ class Engine:
         self.loop_lag = LoopLag(active=lambda: session_open(self.now(), self.calendar),
                                 on_high=lambda summary: emit("collector_loop_lag_high", **summary))
         self.delivery_tasks: set = set()
+        self.delivery_failures = 0   # T-3510: signal deliveries / contract-bar writes whose task raised (was lost silently)
         self.session_day: date | None = None
         self.eod_done: date | None = None
         self.spool_cleaned: date | None = None   # T-1551: the day clean_spool last ran
@@ -1082,9 +1083,7 @@ class Engine:
         except RuntimeError:                   # no loop (tests calling the collector directly): write inline
             self._write_contract_bars(rt, day)
             return
-        task = loop.create_task(asyncio.to_thread(self._write_contract_bars, rt, day))
-        self.delivery_tasks.add(task)
-        task.add_done_callback(self.delivery_tasks.discard)
+        self._track_delivery(loop.create_task(asyncio.to_thread(self._write_contract_bars, rt, day)), "contract_bars")
 
     def _write_contract_bars(self, rt, day: date) -> None:
         bars = [b for b in rt.stack.series("1m") if b.ts_open.astimezone(IST).date() == day]
@@ -1331,9 +1330,7 @@ class Engine:
             research_signals = self.research.on_5m(ctx, rt.kind, rt.token, rt.ind5.snapshots(12), s15[-1] if s15 else None,
                                                    close, self._emit_allowed(rt, close))
             for rsig in research_signals:
-                task = asyncio.get_running_loop().create_task(self._deliver(rsig))
-                self.delivery_tasks.add(task)
-                task.add_done_callback(self.delivery_tasks.discard)
+                self._track_delivery(asyncio.get_running_loop().create_task(self._deliver(rsig)), "research_signal")
         if not self.cfg.rules.enabled:
             # T-634: keep live collection and descriptive indicators, but never evaluate the unvalidated EMA44 family.
             rt.state = SymbolState(rt.symbol, session=close.date().isoformat(), reason="UNVALIDATED_STRATEGY_DISABLED")
@@ -1347,10 +1344,22 @@ class Engine:
         except Exception as exc:
             self.store_error = type(exc).__name__
         if sig is not None and not self.state_store.has_signal(sig.signal_id):
-            task = asyncio.get_running_loop().create_task(self._deliver(sig))
-            self.delivery_tasks.add(task)
-            task.add_done_callback(self.delivery_tasks.discard)
+            self._track_delivery(asyncio.get_running_loop().create_task(self._deliver(sig)), "signal")
         self._finish_single_bar_gap(rt, bar5)
+
+    def _track_delivery(self, task: asyncio.Task, what: str) -> None:
+        """T-3510: hold a delivery / bar-write task until it ends; one that raised is counted (health consumer_errors
+        delivery) and logged through the one telemetry path. A cancelled task (shutdown) is not a failure."""
+        self.delivery_tasks.add(task)
+        task.add_done_callback(lambda done: self._delivery_done(done, what))
+
+    def _delivery_done(self, task: asyncio.Task, what: str) -> None:
+        self.delivery_tasks.discard(task)
+        if task.cancelled() or task.exception() is None:
+            return
+        self.delivery_failures += 1
+        log.error("delivery_task_failed", extra={"log_event": "delivery_task_failed", "log_fields": {
+            "what": what, "error": type(task.exception()).__name__, "count": self.delivery_failures}})
 
     async def _deliver(self, sig: Signal) -> None:
         result = await self.gateway.deliver(sig)
@@ -1459,7 +1468,7 @@ class Engine:
         out["research"] = {"enabled": self.research is not None, "error": self.research_error}
         # review 26 Oct #2: consumer bugs are counted here; they never reach the WebSocket
         out["consumer_errors"] = {"ticks": self.collector.consumer_errors if self.collector else 0,
-                                  "tick_loop": self.tick_loop_errors}
+                                  "tick_loop": self.tick_loop_errors, "delivery": self.delivery_failures}
         out["loop_lag"] = self.loop_lag.summary()                                                # T-2992
         out["capture"] = capture_state(self.cfg, in_session, stats)
         out["readiness"] = readiness(stats, out["capture"])   # Kite auth / ticks flowing, apart from /health/live
