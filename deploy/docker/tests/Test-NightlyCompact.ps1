@@ -39,9 +39,11 @@ Set-Content -LiteralPath '$copyMarker' -Value (`$args -join ' ')
 Write-Output 'Copied and verified (stub)'
 exit 0
 "@
-    # T-3541: the external restore drill's program (python stub): records its arguments, answers a receipt line
+    # T-3541: the external restore drill's program (python stub): records its arguments, answers a receipt line.
+    # 14 Nov 2026: it first writes a line to stderr, as Python's warnings and log lines do (and cmd.exe's UNC-folder
+    # notice did in the gate): the drill must still run and be judged by its exit code, never stopped by that line
     $drillMarker = Join-Path $Dir 'drill-args'
-    Set-Content -LiteralPath (Join-Path $Dir 'drill.cmd') -Encoding ascii -Value "@echo off`r`necho %* > `"$drillMarker`"`r`necho {`"ok`": true, `"copy`": `"stub`"}`r`nexit /b 0"
+    Set-Content -LiteralPath (Join-Path $Dir 'drill.cmd') -Encoding ascii -Value "@echo off`r`necho a warning on stderr 1>&2`r`necho %* > `"$drillMarker`"`r`necho {`"ok`": true, `"copy`": `"stub`"}`r`nexit /b 0"
     return $snap
 }
 function Invoke-Nightly([string]$Dir, [string]$Snap) {
