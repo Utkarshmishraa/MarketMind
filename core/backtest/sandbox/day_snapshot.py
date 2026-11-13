@@ -61,6 +61,10 @@ ORCH_TABLES = [
     ("alert_events", "orch", "alert_events",
      "alert_id IN (SELECT alert_id FROM orch.alerts WHERE COALESCE(test, 0) = 0 AND session = :d)"),
     ("idea_outcomes", "orch", "idea_outcomes", "mode = 'LIVE' AND session = :d"),
+    # T-3549: the Desk's verdict log and the alert lifecycle, so a recorded day replays its alert lifecycle
+    ("card_verdict_log", "orch", "card_verdict_log", "session = :d"),
+    ("alert_lifecycle", "orch", "alert_lifecycle", "session = :d"),
+    ("alert_updates", "orch", "alert_updates", "session = :d"),
     ("config_snapshots", "orch", "config_snapshots", "session_date = :d"),
 ]
 LEDGER_TABLES = [
