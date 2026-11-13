@@ -1,0 +1,15 @@
+# T-3526 (owner 14 Nov 2026, multi-leg platform Phase 1): the tenure label of a cash-equity idea. A stock idea's time
+# stop (lifecycle.time_limit_sessions: sessions it stays open at most, its entry session counted as 1; INTRADAY 1,
+# FLASH ideas.yaml equity.flash.max_sessions, SHORT_TERM equity.short_term.max_sessions) picks the first tenure whose
+# range holds it: today FLASH (10) -> swing, SHORT_TERM (63) -> positional, the intraday cash short -> intraday.
+# Every range is a house label, UNCALIBRATED (no exchange or regulator defines these words): change only with the owner.
+# Investment is shown as unavailable: an investment call needs company fundamentals and no fundamentals source is
+# connected (owner rule: honest labels). Labels and the stored thesis / time stop only: nothing here gates or exits.
+# Read by ideas/ideas/equity_tenure.py; not a backtest input (the label changes no cell).
+schema_version: 1
+tenures:
+  - {id: intraday, label: Intraday, min_sessions: 1, max_sessions: 1, available: true}
+  - {id: swing, label: Swing, min_sessions: 2, max_sessions: 10, available: true}
+  - {id: positional, label: Positional, min_sessions: 11, max_sessions: 63, available: true}
+  - {id: investment, label: Investment, min_sessions: 64, max_sessions: null, available: false,
+     unavailable_reason: "needs company fundamentals; no fundamentals data source is connected"}

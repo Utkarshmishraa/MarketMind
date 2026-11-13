@@ -1,0 +1,66 @@
+# T-3526 (owner 14 Nov 2026, multi-leg strategy platform, Phase 1): dated exchange and broker facts on equity
+# derivatives expiry and settlement, read by core/shared/contracts/fo_settlement.py. INFORMATION ONLY: no gate, size,
+# approval or order reads them. D-004: every row is from a primary source; the URL, title and retrieved date of each
+# are on the settings registry rows rules.fo_expiry_days, rules.fo_physical_settlement and rules.fo_calendar_spread.
+# Each row has effective_from: a day before the earliest row of a list has NO known rule (UNKNOWN), never today's rule
+# back-dated. STT on an exercised option is costs.yaml stt.exercised_pct_of_intrinsic (dated schedules there).
+# Kept out of instruments.yaml / broker_rules.yaml on purpose: both are backtest gate inputs
+# (backtest/core/gate_store.py) and these facts change no backtest cell (T-3481: an edit there reruns every family).
+schema_version: 1
+verified_on: "2026-11-14"
+
+# The exchange's scheduled expiry day per product. A held contract's expiry is still its own Kite contract fact
+# (instruments.yaml: never inferred from a weekday); these rows name the scheduled day, which moves to the previous
+# regular session on a holiday (shared.session.expiry_day).
+expiry_days:
+  NSE:
+    # NSE/FAOP/68747 (25 Jun 2025): contracts expiring on or after 1 Sep 2025; NIFTY weekly Tuesday, every monthly
+    # (index and stock) the last Tuesday of the month. Existing contracts expiring on/before 31 Aug 2025 unchanged.
+    - effective_from: "2025-09-01"
+      index_weekly: TUESDAY
+      index_monthly: LAST_TUESDAY
+      stock_monthly: LAST_TUESDAY
+  BSE:
+    # BSE notice 20250623-59 (23 Jun 2025): contracts expiring after 1 Sep 2025; SENSEX weekly Thursday, SENSEX /
+    # BANKEX / SENSEX50 monthly and stock monthly the last Thursday (stocks were the 2nd Thursday).
+    - effective_from: "2025-09-01"
+      index_weekly: THURSDAY
+      index_monthly: LAST_THURSDAY
+      stock_monthly: LAST_THURSDAY
+
+# Stock F&O settle by delivery, index F&O in cash (Zerodha policy on physical settlement, read 14 Nov 2026). The
+# exchange delivery margin is NSE Clearing 009/2020 (NCL/CMPT/43262, 17 Jan 2020): from Expiry-4 EOD a percentage of
+# the delivery margin computed, by trading sessions left (shared.session.trading_sessions_to_expiry: E-4 = 4).
+physical_settlement:
+  - effective_from: "2020-01-17"
+    stock_derivatives: PHYSICAL
+    index_derivatives: CASH
+    window_sessions: 4
+    exchange_pct_of_delivery_margin:
+      - {sessions_left: 4, pct: 10}
+      - {sessions_left: 3, pct: 25}
+      - {sessions_left: 2, pct: 45}
+      - {sessions_left: 1, pct: 70}
+
+# Zerodha's own margin on positions that may end in delivery (policy on physical settlement). The page states no date:
+# effective_from is the first day it was read with these values (24 Oct 2026, settings registry rules.option_levels_*).
+broker_delivery_margin:
+  - effective_from: "2026-10-24"
+    long_itm:   # blocked at the start of each day once the long option is in the money
+      - {sessions_left: 4, pct: 10, base: VAR_ELM_ADHOC}
+      - {sessions_left: 3, pct: 25, base: VAR_ELM_ADHOC}
+      - {sessions_left: 2, pct: 45, base: VAR_ELM_ADHOC}
+      - {sessions_left: 1, pct: 25, base: CONTRACT_VALUE}
+      - {sessions_left: 0, pct: 50, base: CONTRACT_VALUE}
+    long_otm_expiry_day: {pct: 25, base: CONTRACT_VALUE}   # OTM strikes close to the spot price, expiry day only
+    futures_and_short_expiry_day: {pct: 50, base: CONTRACT_VALUE, or_nrml_multiple: 1.5, take: LOWER}
+    fresh_otm_long_blocked_sessions_left: [1, 0]   # current-month stock options: E-1 and expiry day
+
+# SEBI calendar spread treatment on expiry day. Index derivatives: no offset across expiries on the expiry day for the
+# contract expiring that day (SEBI master circular 30 Dec 2024 ch. 5 cl. 1.2.7, in force "at present" per the 5 Feb 2026
+# circular, para 1; its start date is not read). Single stock derivatives: the same from three months after
+# 5 Feb 2026 (SEBI circular HO/47/15/11(2)2025-MRD-TPD1/I/4226/2026 paras 2-4 and 6) = 5 May 2026. Spreads between two
+# non-expiring contracts keep the benefit (para 3).
+calendar_spread_no_benefit_on_expiry_day:
+  index: {effective_from: "2026-02-05"}
+  stock: {effective_from: "2026-05-05"}

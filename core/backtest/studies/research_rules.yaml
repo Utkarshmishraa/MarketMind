@@ -1784,3 +1784,81 @@ rules:
     registered: 2026-11-13
     warmup_sessions: 5
     status: NOT CERTIFIED
+  # ---- T-3526 (owner 14 Nov 2026, multi-leg platform Phase 1): contract selection beyond the first OTM strike, one row per filter of
+  # backtest/tools/contract_selection_rules.py (select); every bound a research starting value, UNCALIBRATED. UNAVAILABLE: the library
+  # replays underlying bars and these rules need a per-strike option history, so the rows are listed, never run; no live pick changes ----
+  - name: CONTRACT_DELTA_BAND
+    title: "Option contract by delta: keep strikes with an absolute delta of 0.35-0.60 instead of the first OTM strike"
+    ticket: T-3526
+    source: "T-3526 owner plan (14 Nov 2026): contract selection by delta, DTE, premium, liquidity and IV; bounds UNCALIBRATED"
+    preregistration: null
+    detector: backtest.tools.contract_selection_rules:research_rule
+    universe: []
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-14
+    warmup_sessions: 0
+    params: {filter: delta, delta: {min: 0.35, max: 0.60}}
+    status: NOT CERTIFIED
+    unavailable: "needs a per-strike option history (premium, quote, open interest and IV per strike and session); the library stores underlying bars only"
+  - name: CONTRACT_DTE_BAND
+    title: "Option contract by time to expiry: keep expiries 3-20 trading sessions away"
+    ticket: T-3526
+    source: "T-3526 owner plan (14 Nov 2026): contract selection by delta, DTE, premium, liquidity and IV; bounds UNCALIBRATED"
+    preregistration: null
+    detector: backtest.tools.contract_selection_rules:research_rule
+    universe: []
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-14
+    warmup_sessions: 0
+    params: {filter: dte, dte: {min_sessions: 3, max_sessions: 20}}
+    status: NOT CERTIFIED
+    unavailable: "needs a per-strike option history (premium, quote, open interest and IV per strike and session); the library stores underlying bars only"
+  - name: CONTRACT_PREMIUM_BAND
+    title: "Option contract by premium: keep premiums of Rs 20-400 per unit"
+    ticket: T-3526
+    source: "T-3526 owner plan (14 Nov 2026): contract selection by delta, DTE, premium, liquidity and IV; bounds UNCALIBRATED"
+    preregistration: null
+    detector: backtest.tools.contract_selection_rules:research_rule
+    universe: []
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-14
+    warmup_sessions: 0
+    params: {filter: premium, premium: {min: 20, max: 400}}
+    status: NOT CERTIFIED
+    unavailable: "needs a per-strike option history (premium, quote, open interest and IV per strike and session); the library stores underlying bars only"
+  - name: CONTRACT_LIQUIDITY
+    title: "Option contract by liquidity: keep strikes with at least 500 lots of open interest and a quoted spread of 2 % or less"
+    ticket: T-3526
+    source: "T-3526 owner plan (14 Nov 2026): contract selection by delta, DTE, premium, liquidity and IV; bounds UNCALIBRATED"
+    preregistration: null
+    detector: backtest.tools.contract_selection_rules:research_rule
+    universe: []
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-14
+    warmup_sessions: 0
+    params: {filter: liquidity, liquidity: {min_oi_lots: 500, max_spread_pct: 2.0}}
+    status: NOT CERTIFIED
+    unavailable: "needs a per-strike option history (premium, quote, open interest and IV per strike and session); the library stores underlying bars only"
+  - name: CONTRACT_IV_VS_ATM
+    title: "Option contract by IV: drop strikes whose IV is more than 1.15 times the at-the-money IV"
+    ticket: T-3526
+    source: "T-3526 owner plan (14 Nov 2026): contract selection by delta, DTE, premium, liquidity and IV; bounds UNCALIBRATED"
+    preregistration: null
+    detector: backtest.tools.contract_selection_rules:research_rule
+    universe: []
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-14
+    warmup_sessions: 0
+    params: {filter: iv, iv: {max_vs_atm: 1.15}}
+    status: NOT CERTIFIED
+    unavailable: "needs a per-strike option history (premium, quote, open interest and IV per strike and session); the library stores underlying bars only"

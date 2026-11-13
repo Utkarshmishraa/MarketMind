@@ -13,7 +13,7 @@ from datetime import date, datetime, timedelta
 import shared.session
 from shared.contracts.kite_names import index_root
 from ideas import stage_timing
-from ideas.ideas import backtest_gate, liquidity, risk_gate
+from ideas.ideas import backtest_gate, equity_tenure, liquidity, risk_gate
 from ideas.ideas.bar_reads import PASS_LANE, five_minute_start
 from ideas.ideas.entries import IDEA_ENTRY_EVENTS, label_late_entries, log_late_entries, max_entry_age_s
 from ideas.ideas.evidence import compute_outcome, entry_event
@@ -162,6 +162,8 @@ class IdeaCommit:
             # T-2689: every new entry carries which way NIFTY is going now (slope, side of its average, 5-min swing
             # structure); against it, or unknown, the card states it and is never Ready (T-3110)
             self._stamp_market_now(fresh, known, detected, params)
+            # T-3526: every stock idea's NEW_IDEA carries its tenure label, thesis and time stop (a label, no gate)
+            await asyncio.to_thread(equity_tenure.stamp, fresh, params)
             # T-2642 (mandate Part 4.1-4.2): every new entry carries its confirmation block (one vote per independent
             # indicator group); a trend that contradicts it keeps it Watch only (desk_action), the rest is information
             await asyncio.to_thread(self._stamp_confirmation, fresh, known, detected, params)
