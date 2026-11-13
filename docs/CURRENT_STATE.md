@@ -10,7 +10,7 @@
 |---|---|---|---|
 | ai | `32e24032` | 13 Nov 06:09 IST | deploy/gate of 32e24032, check passed |
 | broker | `32e24032` | 13 Nov 06:09 IST | deploy/gate of 32e24032, check passed |
-| collector | `94aeba76` | 12 Nov 22:01 IST | deploy collector 94aeba76, check passed |
+| collector | `32e24032` | 13 Nov 06:15 IST | deploy collector 32e24032, check passed |
 | ideas | `32e24032` | 13 Nov 06:09 IST | deploy/gate of 32e24032, check passed |
 | jobs | `32e24032` | 13 Nov 06:09 IST | deploy/gate of 32e24032, check passed |
 | market-data | `32e24032` | 13 Nov 06:09 IST | deploy/gate of 32e24032, check passed |
@@ -19,11 +19,11 @@
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 13 Nov 06:15 IST · `32e24032` · collector deployed, check passed · collector at 32e24032; no ticket names this commit
 - 13 Nov 06:09 IST · `32e24032` · deployed, check passed · T-3363, T-3417, T-3418, T-3419, T-3420, T-3423, T-3424, T-3426, T-3427, T-3430, T-3432, T-3433
 - 13 Nov 05:57 IST · `94aeba76` · rolled back to 94aeba76 after 469e54ed · every service at 94aeba76; no ticket names this commit
 - 13 Nov 05:56 IST · `469e54ed` · not deployed: the deploy stopped · every service at 469e54ed; no ticket names this commit
 - 12 Nov 22:01 IST · `94aeba76` · collector deployed, check passed · collector at 94aeba76; no ticket names this commit
-- 12 Nov 21:59 IST · `94aeba76` · deployed, check passed · T-3407, T-3408, T-3409, T-3410, T-3414
 <!-- status:live:end -->
 
 **Open P0/P1 tickets** (83):
