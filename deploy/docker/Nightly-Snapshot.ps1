@@ -194,6 +194,11 @@ if ($DrillCommand -and $CopyScript) {
     }
     $drillRow = [ordered]@{ at = (Get-Date).ToUniversalTime().ToString('o'); event = 'external_drill'; exit = $null; target = $external; detail = '' }
     $savedPath = $env:PYTHONPATH
+    # 14 Nov 2026 (gate 384818ec): under 'Stop' the drill's first stderr line (a Python warning or log line; cmd.exe's
+    # UNC-folder notice when started from a \\wsl.localhost folder) became a terminating error, so the drill was cut off
+    # and logged with no exit code. As in Invoke-SnapshotAttempt (T-1073): stderr is recorded, the exit code judges.
+    $eap = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
     try {
         $env:PYTHONPATH = Join-Path $root 'core'
         $dout = & $DrillCommand -m data_backup.snapshot external-drill --target $external --every-days $every 2>&1 | ForEach-Object { "$_" }
@@ -203,6 +208,7 @@ if ($DrillCommand -and $CopyScript) {
         $drillRow.detail = $_.Exception.Message
     } finally {
         $env:PYTHONPATH = $savedPath
+        $ErrorActionPreference = $eap
     }
     Add-Content -LiteralPath $log -Value ($drillRow | ConvertTo-Json -Compress) -Encoding utf8
 }
