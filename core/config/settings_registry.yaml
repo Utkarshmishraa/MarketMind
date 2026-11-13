@@ -9470,6 +9470,10 @@ code_constants:
      meaning: "owner 12 Nov 2026: the regime component by NIFTY's regime (the lane classifier) and side; a downtrend or unknown regime scores 0, as the lane alerts nothing there"}
   - {file: core/ideas/ideas/next_up.py, name: TOP_N, class: TRADING_VALUE, value: 20, status: UNCALIBRATED,
      meaning: "owner 12 Nov 2026: names kept on the Next up shortlist (and offered to the lane when option_lane.scanner_feed is on)"}
+  - {file: core/backtest/core/dated_futures.py, name: DIFF_EPS_PCT, class: MATH,
+     reason: "T-3447: float tolerance when comparing a dated-contract gross with the continuous-series gross (not a trading value)"}
+  - {file: core/ideas/ideas/liquidity.py, name: EQUITY_QUOTES_PER_CALL, class: PROTOCOL,
+     reason: "batched stock quotes: the most NSE instruments the market-data /api/market/quotes route takes in one call"}
   - {file: core/ideas/ideas/next_up.py, name: SIDE_SIGN, class: MATH,
      reason: "the sign of a side (CE up +1, PE down -1)"}
   - {file: core/ideas/ideas/next_up.py, class: OPERATIONS, names: ["READ_BUDGET_S", "READ_CONCURRENCY", "SEED_CANDLES"],

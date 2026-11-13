@@ -30,6 +30,8 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta
 from typing import Iterable
 
+from shared import session
+
 FUTSTK, OPTSTK = "FUTSTK", "OPTSTK"
 INSTRUMENTS = (FUTSTK, OPTSTK)
 MEMBER, TRADABLE = "member", "tradable"
@@ -91,10 +93,11 @@ def _iso(d: date | None) -> str | None:
 
 def adjacent(a: date, b: date, sessions: frozenset | set | None = None) -> bool:
     """No trading day strictly between file days ``a`` and ``b``: with the exchange's ``sessions``, none of them; without,
-    no weekday (a weekday holiday then reads as a gap: uncertain, never wrongly exact)."""
+    no day that is or may be a session by shared.session (an unlisted holiday then reads as a gap: uncertain, never
+    wrongly exact)."""
     d = a + timedelta(days=1)
     while d < b:
-        if (d in sessions) if sessions is not None else d.weekday() < 5:
+        if (d in sessions) if sessions is not None else session.may_be_session(d):
             return False
         d += timedelta(days=1)
     return True

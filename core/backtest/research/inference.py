@@ -27,8 +27,9 @@ SEED = 20261113
 LEVEL = 0.95
 MATCH_FIELDS = ("side", "hold", "symbol", "tod_bucket", "cell", "vol_bucket")
 RELAX = ("vol_bucket", "tod_bucket", "cell")       # dropped one by one, in this order, only when a stratum has no pool entry
-# Time-of-day buckets in IST minutes from midnight (NSE cash session 09:15-15:30). Project convention, UNCALIBRATED.
-TOD_EDGES = ((9 * 60 + 15, "open"), (10 * 60, "morning"), (12 * 60, "midday"), (14 * 60, "late"))
+# Time-of-day buckets in IST minutes from midnight; "open" is everything before the morning edge (the session open itself
+# is shared.session's). Project convention, UNCALIBRATED.
+TOD_EDGES = ((0, "open"), (10 * 60, "morning"), (12 * 60, "midday"), (14 * 60, "late"))
 
 DAILY_BASIS = ("t on the DAILY net series (one figure a session): Newey-West HAC standard error (Bartlett kernel, lag = max(floor(4 (T/100)^(2/9)), "
                "hold - 1)); a stationary block bootstrap beside it; per-trade t is a diagnostic only (trades on one day are not independent)")
