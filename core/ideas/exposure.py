@@ -7,12 +7,13 @@ Design docs/designs/T-400-risk-and-sizing.md 5.9:
   -> rho UNAVAILABLE;
 * combined_open_risk_r = (open risk of the related legs + this card's 1-lot all-in loss) / 1R.
 The Tracker's positions unreadable -> UNKNOWN, never "none". Turtle-style caps on correlated units are context only.
+The correlation itself is the one shared rule, shared.contracts.correlation (T-3528).
 """
 from __future__ import annotations
 
-import math
 from typing import Any
 
+from shared.contracts.correlation import rho
 from shared.contracts.numeric import finite_number as _num
 
 
@@ -30,38 +31,6 @@ def direction(kind: str | None, option_type: str | None, side: str | None) -> in
     if k in ("FUTURE", "EQUITY"):
         return sign
     return None
-
-
-def log_returns(closes: list[float]) -> list[float]:
-    vals = [c for c in (_num(x) for x in closes) if c is not None and c > 0]
-    return [math.log(b / a) for a, b in zip(vals, vals[1:])]
-
-
-def correlation(a: list[float], b: list[float]) -> float | None:
-    n = min(len(a), len(b))
-    if n < 2:
-        return None
-    a, b = a[-n:], b[-n:]
-    ma, mb = sum(a) / n, sum(b) / n
-    cov = sum((x - ma) * (y - mb) for x, y in zip(a, b))
-    va, vb = sum((x - ma) ** 2 for x in a), sum((y - mb) ** 2 for y in b)
-    if va <= 0 or vb <= 0:
-        return None
-    return round(cov / math.sqrt(va * vb), 4)
-
-
-def rho(closes_a: list[float] | None, closes_b: list[float] | None, sessions: int) -> tuple[float | None, str | None]:
-    """Correlation of the last ``sessions`` daily log returns (needs sessions + 1 closes on each side, aligned by the
-    caller on the same session dates). (None, reason) when there are fewer."""
-    if not closes_a or not closes_b:
-        return None, "stored daily bars unavailable"
-    if len(closes_a) < sessions + 1 or len(closes_b) < sessions + 1:
-        return None, f"fewer than {sessions} completed sessions of stored daily bars"
-    ra, rb = log_returns(closes_a[-(sessions + 1):]), log_returns(closes_b[-(sessions + 1):])
-    if len(ra) < sessions or len(rb) < sessions:
-        return None, "a stored close is not a positive number"
-    value = correlation(ra, rb)
-    return (value, None) if value is not None else (None, "a series has no variation")
 
 
 def evaluate(card: dict, positions: list[dict] | None, positions_reason: str | None, *,

@@ -460,6 +460,21 @@ Folded from the retired contract docs (T-2529, 31 Oct 2026; old text in git hist
   Later phases, named and served as unknown until built (`LATER_PHASES`): per-leg marks, Greeks and margin
   snapshots (the strategy maths engine, Kite basket margin), research runs; idea-proposed and paper strategies
   write through the same route with their source. No order code: nothing here places, modifies or cancels an order.
+- **Portfolio risk** (T-3528, owner 14 Nov 2026, multi-leg platform Phase 3; supersedes T-3517). INFORMATION ONLY
+  (D-006): `trades/portfolio_risk.py` at `GET /api/trades/personal/portfolio-risk` (owner-only) reads the open
+  personal legs grouped as the strategy store groups them and serves: net Greeks per underlying and in total
+  (`strategy_math.mark`; rupees for a 1 % move, theta per session, vega per vol point; a leg without a price or IV
+  makes every sum it is in unknown with the leg named, never 0); concentration by underlying and sector (share of the
+  book's rupee delta; sector from the NIFTY 500 list, `pullback_read.sector_fact`); one combined stress
+  (`strategy_math.stress` once per underlying so its legs net first; every underlying together, a correlated move by
+  each underlying's 60-session daily beta to NIFTY from market-data's recorded daily bars, IV shifts, one session of
+  decay, a correlated gap by the measured gap beta, `at_open.leg_beta`); the margin now per account (Kite's basket
+  margin calculation via `kite_calcs.BasketMargins`, unavailable stays unavailable); each protective hedge's stressed
+  loss with and without the protection and its cost. The correlation (and beta) is the one shared rule
+  `shared.contracts.correlation` (moved out of `ideas/exposure.py`, which uses it). The stress is a modelled change,
+  not a drawdown: certification `max_dd_r` (R, entry order) and research rupee drawdown (exit minute) are different
+  measures and the read shows neither. No gate imports it (test `trades/tests/test_t3528_portfolio_risk.py`); the
+  Trades page shows it as the "Portfolio risk" card.
 - **Spreads, fills and one net** (T-3132, 6 Nov): an unquoted side reads the measured table `config/friction_table.json`
   (`option_charges.friction_for`; built by `backtest.tools.friction_table` from recorded Kite quotes: not independent, one
   rising market). A quoted side pays no spread on top of its fill. An entry fills at the first quote at or after its trigger,
@@ -543,7 +558,7 @@ inventory test):
 | Web Next.js API | 0 pages | 12 across 9 route modules | same-origin controllers |
 | Server FastAPI | — | 117 declarations | Server |
 | Orchestrator FastAPI | — | 176 declarations | Orchestrator |
-| Trade Tracker FastAPI | — | 36 declarations | Tracker |
+| Trade Tracker FastAPI | — | 37 declarations | Tracker |
 | Insight Data FastAPI | — | 47 declarations | Insight Data |
 
 Waves: 1, the Settings credential save: Complete as part of the broker feature extraction.
