@@ -8,25 +8,25 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `32e24032` | 13 Nov 06:09 IST | deploy/gate of 32e24032, check passed |
-| broker | `32e24032` | 13 Nov 06:09 IST | deploy/gate of 32e24032, check passed |
+| ai | `3078f7cf` | 13 Nov 08:06 IST | deploy/gate of 3078f7cf, check passed |
+| broker | `3078f7cf` | 13 Nov 08:06 IST | deploy/gate of 3078f7cf, check passed |
 | collector | `32e24032` | 13 Nov 06:15 IST | deploy collector 32e24032, check passed |
-| ideas | `32e24032` | 13 Nov 06:09 IST | deploy/gate of 32e24032, check passed |
-| jobs | `32e24032` | 13 Nov 06:09 IST | deploy/gate of 32e24032, check passed |
-| market-data | `32e24032` | 13 Nov 06:09 IST | deploy/gate of 32e24032, check passed |
-| trades | `32e24032` | 13 Nov 06:09 IST | deploy/gate of 32e24032, check passed |
-| web | `32e24032` | 13 Nov 06:09 IST | deploy/gate of 32e24032, check passed |
+| ideas | `3078f7cf` | 13 Nov 08:06 IST | deploy/gate of 3078f7cf, check passed |
+| jobs | `3078f7cf` | 13 Nov 08:06 IST | deploy/gate of 3078f7cf, check passed |
+| market-data | `3078f7cf` | 13 Nov 08:06 IST | deploy/gate of 3078f7cf, check passed |
+| trades | `3078f7cf` | 13 Nov 08:06 IST | deploy/gate of 3078f7cf, check passed |
+| web | `3078f7cf` | 13 Nov 08:06 IST | deploy/gate of 3078f7cf, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 13 Nov 08:06 IST · `3078f7cf` · deployed, check passed · every service at 3078f7cf; no ticket names this commit
 - 13 Nov 06:15 IST · `32e24032` · collector deployed, check passed · collector at 32e24032; no ticket names this commit
 - 13 Nov 06:09 IST · `32e24032` · deployed, check passed · T-3363, T-3417, T-3418, T-3419, T-3420, T-3423, T-3424, T-3426, T-3427, T-3430, T-3432, T-3433
 - 13 Nov 05:57 IST · `94aeba76` · rolled back to 94aeba76 after 469e54ed · every service at 94aeba76; no ticket names this commit
 - 13 Nov 05:56 IST · `469e54ed` · not deployed: the deploy stopped · every service at 469e54ed; no ticket names this commit
-- 12 Nov 22:01 IST · `94aeba76` · collector deployed, check passed · collector at 94aeba76; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (87):
+**Open P0/P1 tickets** (94):
 
 - T-3094 P0 (in progress): Deep review of the idea-to-notification system: every limit with source and evidence, past patches, root caus…
 - T-3114 P0 (in review): Notification review fixes before a session: a late idea silent after its window's notice, 'Ready' shown on an…
@@ -53,7 +53,7 @@
 - T-2756 P1 (in review): Owner decision: point-in-time F&O history (fetch NSE F&O bhavcopy history) vs keep stock backtests index-only
 - T-2892 P1 (todo): Option bars still fall back to Kite history in session (~520 option history reads 09:30-10:30, historical bus…
 - T-3026 P1 (in review): Disk build-up slows the PC (owner 6 Nov: D: 62 GB free): web package cache 53 GB (keyed by work-copy name, ne…
-- … and 62 more (Development page)
+- … and 69 more (Development page)
 
 **Waits on the owner** (1; the Development page's Needs you rule):
 
