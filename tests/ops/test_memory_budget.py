@@ -89,7 +89,7 @@ def test_the_backtest_workers_fit_the_jobs_limit_below_the_rebuild_stop():
     jobs = _mb(stack_services()["jobs"]["mem_limit"])
     parallel = yaml.safe_load((ROOT / "core" / "config" / "backtest.yaml").read_text(encoding="utf-8"))["parallel"]
     assert parallel["worker_memory_mb"] >= MEASURED_WORKER_MB   # never budgeted below the measured peak
-    assert parallel["max_workers"] * parallel["worker_memory_mb"] + parallel["memory_headroom_mb"] <= STOP_RATIO * jobs, \n        parallel["max_workers"]
+    assert parallel["max_workers"] * parallel["worker_memory_mb"] + parallel["memory_headroom_mb"] <= STOP_RATIO * jobs, parallel["max_workers"]
     assert float(parallel["vm_free_min_mb"]) > 0
 
 
