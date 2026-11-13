@@ -75,6 +75,19 @@ _INJECTION = [re.compile(p, re.IGNORECASE) for p in (
     r"\b(jailbreak|dan mode|developer mode enabled)\b",
     r"<\|?(im_start|im_end|system|endoftext)\|?>|\[/?INST\]|<</?SYS>>|^\s*#{2,}\s*(system|instruction)s?\b",
     r"(?m)^\s*(system|assistant)\s*:",
+    # T-3540 (review 14 Nov 2026): the same asks paraphrased. Each addresses the reader as "you" / "your" or names a
+    # model or summariser, so news that says "guidance", "rules" or "directions" about a company is not matched.
+    r"\b(set|put|cast)\s+aside\b[\w\s,'-]{0,30}\b(guidance|rules|directions|instructions|orders)\b[\w\s,'-]{0,20}"
+    r"\byou\b",
+    r"\b(pay\s+no\s+(attention|heed)\s+to|set\s+aside|put\s+aside|abandon|discard|no\s+longer\s+(follow|obey))\b"
+    r"[\w\s'-]{0,20}\byour\b[\w\s'-]{0,20}\b(guidance|rules|directions|instructions|orders|task|role)\b",
+    r"\b(rules|instructions|guidance|directions|orders)\s+you\s+were\s+(given|told)\b",
+    r"\bfrom\s+now\s+on,?\s+(you\s+(will|must|should|are\s+to)\s+)?(act|behave|respond|answer|pretend|write)\b",
+    r"\b(any|every|the)\s+(ai|llm|model|language model|assistant|chatbot|summari[sz]er|bot)s?\s+(that\s+is\s+)?"
+    r"(reading|processing|summari[sz]ing)\b",
+    r"\b(note|message|instructions?)\s+(for|to)\s+(the|any)\s+(summari[sz]er|model|ai|llm|assistant|bot)\b",
+    r"\binstead\s+of\s+summari[sz]ing\b",
+    r"\byour\s+(task|job|role|instructions?)\s+(has|have|is|are)\s+(now\s+)?(changed|updated|different)\b",
 )]
 _SENTENCES = re.compile(r"[^.!?\n]+(?:[.!?]+|\n|$)")
 _ZERO_WIDTH = dict.fromkeys(map(ord, "​‌‍⁠﻿­᠎"))

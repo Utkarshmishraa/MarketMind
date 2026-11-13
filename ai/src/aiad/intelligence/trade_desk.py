@@ -234,8 +234,9 @@ def misattributed_stops(answer: str, evidence: Any) -> list[str]:
 
 
 def grounding_check(answer: str, ctx: DeskContext) -> tuple[ValidationCheck, list[str]]:
-    loose = ungrounded([answer], ctx.evidence)
-    wrong_stop = [f for f in misattributed_stops(answer, ctx.evidence) if f not in loose]
+    # T-3540: ungrounded also refuses a stop figure bound to a non-stop value; the precise stop message names it once
+    wrong_stop = misattributed_stops(answer, ctx.evidence)
+    loose = [f for f in ungrounded([answer], ctx.evidence) if f not in wrong_stop]
     detail = "; ".join(loose[:4] + [f"{f} (not a stop level)" for f in wrong_stop[:3]]) or None
     check = ValidationCheck(name="grounded_in_evidence", passed=not loose and not wrong_stop, detail=detail)
     errors = [f"use only figures from the evidence; these are not in it: {', '.join(loose[:4])}"] if loose else []
