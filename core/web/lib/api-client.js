@@ -423,10 +423,18 @@ export async function syncHoldingsFromMcp(accountId) {
 // T-3313: `account` names a registered second Kite account; without it every call is the primary account's, as before.
 const kiteAccountQuery = (account) => (account ? `?${new URLSearchParams({ account })}` : '');
 
+// T-3539: a status read that fails (non-2xx, no answer, unreadable body) is UNAVAILABLE, never "not connected":
+// connected stays null and `unavailable` names it, so a caller cannot mistake a down service for a logged-out Kite.
 export async function getKiteStatus(account = '') {
-  const res = await tracedFetch(`/api/broker/kite/status${kiteAccountQuery(account)}`, { cache: 'no-store' });
-  if (!res.ok) return { connected: false, hasApiKey: false, hasAccessToken: false, apiKeyHint: '' };
-  return res.json();
+  const unavailable = (httpStatus) => ({ unavailable: true, connected: null, hasApiKey: null, hasAccessToken: null,
+    apiKeyHint: '', httpStatus });
+  let res;
+  try {
+    res = await tracedFetch(`/api/broker/kite/status${kiteAccountQuery(account)}`, { cache: 'no-store' });
+  } catch { return unavailable(null); }
+  if (!res.ok) return unavailable(res.status);
+  const body = await res.json().catch(() => null);
+  return body && typeof body.connected === 'boolean' ? body : unavailable(res.status);
 }
 
 // T-256: null when the status cannot be read, so "unreadable" is never shown as "not connected".

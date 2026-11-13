@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { completeKiteWithSavedSecret, getKiteStatus } from '@/lib/api-client';
 import { consumeRequestToken } from './consume';
-import { CALLBACK_TEXT, CallbackView } from './CallbackView';
+import { CALLBACK_TEXT, CallbackView, failedMessage } from './CallbackView';
 
 /**
  * Kite OAuth callback page. Zerodha redirects here after login, to the redirect URL registered on the Kite developer
@@ -35,13 +35,12 @@ export default function KiteCallbackPage() {
       }
       let ok = false;
       let msg = '';
-      try {
-        const current = await getKiteStatus(account);
-        if (current?.connected && !current?.tokenExpired) {
-          ok = true;
-          msg = 'Kite is already connected.';
-        }
-      } catch { /* status unreadable: try to complete */ }
+      // T-3539: an unavailable status (connected null) is not "not connected": try to complete, and say so on failure
+      const current = await getKiteStatus(account);
+      if (current.connected === true && !current.tokenExpired) {
+        ok = true;
+        msg = 'Kite is already connected.';
+      }
       if (!ok) {
         if (!cancelled) setPhase('connecting');
         try {
@@ -50,7 +49,7 @@ export default function KiteCallbackPage() {
           // No user ID or name here: Settings shows the masked account.
           msg = 'Kite connected. The request token was used once and discarded.';
         } catch (err) {
-          msg = err?.message || 'Kite did not accept the login.';
+          msg = failedMessage(err?.message, current);
         }
       }
       if (cancelled) return;
