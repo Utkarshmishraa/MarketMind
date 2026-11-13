@@ -2110,6 +2110,8 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
                                              launch=REST.launch_hidden, state_dir=state_dir)
         except Exception as exc:   # noqa: BLE001
             nightly_note = {"action": "none", "error": f"{type(exc).__name__}: {exc}"[:200]}
+    if nightly_note.get("incident"):   # T-3486: a nightly launch that failed is its own incident row
+        rest_incidents.append(nightly_note["incident"])
     report = {"at": stamp, "dry_run": dry_run, "perf": perf_note, "live_checks": live_checks_note, "jobs_cpu": jobs_cpu_note, "maintenance": paused, "containers": len(rows), "ai": ai_state(rows),
               "resting": bool(resting), "rest": rest_note, "nightly": nightly_note, "start": start_note,
               "deploying": deploying,
