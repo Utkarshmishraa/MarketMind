@@ -77,8 +77,10 @@ describe the retired WSL layout and are kept as history until each section is re
   state over HTTP (`GET /api/ideas/batch-health` on the web front door, `backtest_version.rebuild`: the rebuild's progress
   file; one that wrote no progress for 45 min counts as killed, not running). While it runs, or the state cannot be read,
   the rest waits: one `rest_held` row saying so; then `rest_wait_ended` and the normal rest. Hard limit: `NIGHTLY_RUN_MINUTES`
-  before the next `MORNING_START` (`deploy/ops.conf`), so the night's full suite still fits; past it the rest goes ahead
-  with one `rest_wait_over` row. `scripts\mm.ps1 rest` by hand does not wait. `start_failed` now means an attempt that never
+  before the next `MORNING_START` (`deploy/ops.conf`), so the night's full suite still fits. T-3443 (13 Nov 2026: a chain
+  that ended at 07:55 stopped the stack at 07:59 on a trading day): from that limit on, and on a session day from
+  `MORNING_START` to `FREEZE_END`, the watchdog never starts a rest; a chain that ends that late only records done (one
+  `rest_skipped` row) and the stack stays up. `scripts\mm.ps1 rest` by hand does not wait. `start_failed` now means an attempt that never
   brought the stack up (not a stack that came up and then rested or was being deployed).
 - **The collector rests first (T-2344).** The collector does not wait for the whole chain (backtests until ~18:30-19:00):
   on today's verified trading day after the close, once its own end of day is done (the day's tick tape compacted:

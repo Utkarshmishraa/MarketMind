@@ -81,14 +81,16 @@ def test_with_no_rebuild_the_rest_is_as_before_with_no_extra_row(tmp_path):
 
 
 @pytest.mark.parametrize("status", [RUNNING, {"state": "unknown", "line": "the backtest rebuild state could not be read (x)"}])
-def test_past_the_latest_time_the_rest_goes_ahead_and_logs_it(tmp_path, status):
+def test_past_the_latest_time_no_rest_starts_and_the_rebuild_keeps_running(tmp_path, status):
+    # T-3443 (13 Nov 2026): past the night's last rest time a rest only cuts the rebuild and the stack's start; the
+    # chain is recorded done and the stack stays up (it went ahead before and stopped the stack at 07:59)
     launched: list = []
     out, state = step(latest() - timedelta(minutes=1), status, {}, tmp_path, launched)
-    assert out["action"] == "none" and launched == []
-    out, _ = step(latest(), status, state, tmp_path, launched)
-    assert out["action"] == "rest" and len(launched) == 1
+    assert out["action"] == "none" and launched == [] and state["rest"]["rebuild_wait"] is True
+    out, state = step(latest(), status, state, tmp_path, launched)
+    assert out["action"] == "none" and launched == [] and "rebuild_wait" not in state["rest"]
     last = rows(tmp_path)[-1]
-    assert last["event"] == "rest_wait_over" and "has passed: the rest goes ahead" in last["reason"]
+    assert last["event"] == "rest_skipped" and "too late for a night rest" in last["reason"]
 
 
 def test_the_latest_time_comes_from_ops_conf_and_leaves_the_night_suite_its_time():
@@ -102,7 +104,7 @@ def test_the_latest_time_comes_from_ops_conf_and_leaves_the_night_suite_its_time
 
 def test_with_no_latest_time_the_rest_never_waits_and_logs_it(tmp_path):
     launched: list = []
-    out = rc.rest_step({}, {}, {}, at(THU, 18).timestamp(), dry_run=False, maintenance=False, freeze_held=False,
+    out = rc.rest_step({}, {}, {**CONF, "NIGHTLY_RUN_MINUTES": ""}, at(THU, 18).timestamp(), dry_run=False, maintenance=False, freeze_held=False,
                        schedule=SCHEDULE, docker=docker, launch=launched.append, state_dir=tmp_path,
                        rebuild=lambda: RUNNING)
     assert out["action"] == "rest" and len(launched) == 1

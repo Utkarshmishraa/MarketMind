@@ -14,6 +14,9 @@ host does it:
   ideas service's batch-health route through the web front door: ``read_rebuild``). The hard latest time comes from
   deploy/ops.conf: NIGHTLY_RUN_MINUTES before the next MORNING_START (``rest_latest``), the last moment the rest can still
   give the night's full suite its time. A rebuild that stopped writing progress reads as not running (killed);
+* T-3443 (13 Nov 2026 07:59 IST: a chain that ended at 07:55 stopped the stack on a trading day): from that latest time
+  on, and on a session day from MORNING_START to FREEZE_END, no rest starts at all (``rest_refusal``): a chain that
+  ends that late only records done (one ``rest_skipped`` row) and the stack stays up;
 * T-2344 (owner 29 Oct 2026: "why we need to run collector post 4PM after market?"): the collector rests earlier, on
   its own. ``collector_rest_step`` (the watchdog, every minute) starts ``scripts\\mm.ps1 rest-collector <session>``
   once, on a verified trading day after its close (today's session only, never inside the change freeze), when the
@@ -422,18 +425,47 @@ def rest_latest(now: datetime, conf: dict, schedule) -> datetime | None:
     return found[2] - timedelta(minutes=run) if found else None
 
 
-def rebuild_wait(status: dict, *, when: datetime, latest: datetime | None) -> dict:
+def rebuild_wait(status: dict, *, latest: datetime | None) -> dict:
     """Pure (T-3085): should the rest wait for this rebuild state? A state that cannot be read waits too (one failed read
-    must not kill a rebuild), up to the same latest time. {"wait": bool, "line": what the rest log says}."""
+    must not kill a rebuild), up to the same latest time; past it no rest starts at all (T-3443, ``rest_refusal``).
+    {"wait": bool, "line": what the rest log says}."""
     if status["state"] == "none":
         return {"wait": False, "line": ""}
     if latest is None:
         return {"wait": False, "line": f"{status['line']}, but deploy/ops.conf gives no latest time (MORNING_START, "
                                        "NIGHTLY_RUN_MINUTES): the rest goes ahead"}
     clock = f"{latest.astimezone(POLICY.session_module().IST):%a %d %b %H:%M} IST"
-    if when >= latest:
-        return {"wait": False, "line": f"{status['line']}, but the latest time {clock} has passed: the rest goes ahead"}
     return {"wait": True, "line": f"{status['line']}: the rest waits until it ends, at the latest until {clock}"}
+
+
+def rest_refusal(now: datetime, conf: dict, schedule) -> str | None:
+    """T-3443 (13 Nov 2026 07:59 IST: the chain of 12 Nov ended at 07:55 after a backtest rebuild and the rest took the
+    whole stack down one minute before the morning start of a trading day): why no automatic rest may START at ``now``,
+    None when it may. Two answers of the existing rules, no clock rule of its own:
+
+    * the trading day itself: a session day from MORNING_START to FREEZE_END (the one hold rule, ``POLICY.hold_at``,
+      the window the morning start and the nightly suite use);
+    * the end of the night: from ``rest_latest`` (NIGHTLY_RUN_MINUTES before the next MORNING_START, counted from
+      ``now``; without NIGHTLY_RUN_MINUTES the next MORNING_START itself) on. A chain that ends later only records done.
+    """
+    start_at, end_at = conf.get("MORNING_START") or None, conf.get("FREEZE_END") or None
+    today = POLICY.hold_at(now, start_at, end_at, conf, schedule=schedule)
+    if today.get("day") is None:
+        return "the session schedule (core/shared/session.py) is missing: no automatic rest"
+    if today["held"]:
+        return (f"inside the trading day of {today['day']} ({today['start']}-{today['end']} IST, MORNING_START to "
+                "FREEZE_END): no rest")
+    found = next_morning_start(now, conf, schedule, today)
+    if found is None:
+        return None
+    day, clock, begins = found
+    latest = rest_latest(now, conf, schedule) or begins
+    if now >= latest:
+        at = latest.astimezone(POLICY.session_module().IST)
+        # no minute count in the line: the rest log gets one row per new reason, not one per watchdog minute
+        return (f"too late for a night rest: the night's last rest time was {at:%H:%M} IST (deploy/ops.conf "
+                f"NIGHTLY_RUN_MINUTES before the next morning start, {day.isoformat()} {clock} IST): the stack stays up")
+    return None
 
 
 def rest_step(state: dict, new_state: dict, conf: dict, now: float, *, dry_run: bool, maintenance: bool,
@@ -468,8 +500,14 @@ def rest_step(state: dict, new_state: dict, conf: dict, now: float, *, dry_run: 
     elif decision.get("stuck"):
         decision["reason"] += (f"; nothing of it is left to run: the rest waits at most {hold_max_minutes(conf)} min "
                                "(deploy/ops.conf REST_HOLD_MAX_MINUTES)")
+    late = rest_refusal(when, conf, schedule) if decision["action"] == "rest" else None
+    if late:   # T-3443: a chain that ends after the night's last rest time only records done; nothing stops
+        decision = {"action": "none", "session": decision["session"], "late": True,
+                    "reason": f"the after-close chain of {decision['session']} is done, but {late}"}
+        if not dry_run:
+            rest.pop("rebuild_wait", None)
     if decision["action"] == "rest" and rebuild is not None:
-        wait = rebuild_wait(rebuild(), when=when, latest=rest_latest(when, conf, schedule))
+        wait = rebuild_wait(rebuild(), latest=rest_latest(when, conf, schedule))
         if wait["wait"]:
             decision = {"action": "none", "reason": wait["line"], "session": decision["session"]}
             if not dry_run:
@@ -501,8 +539,8 @@ def rest_step(state: dict, new_state: dict, conf: dict, now: float, *, dry_run: 
         if decision["action"] != "rest" and not dry_run and rest.get("blocked") != decision["reason"]:
             # T-2098: one plain line in the rest log per new reason the stack stays up (not one per watchdog minute)
             rest["blocked"] = decision["reason"]
-            log_row(state_dir, {"at": when.isoformat(), "event": "rest_held", "session": decision["session"],
-                                "reason": decision["reason"]})
+            log_row(state_dir, {"at": when.isoformat(), "event": "rest_skipped" if decision.get("late") else "rest_held",
+                                "session": decision["session"], "reason": decision["reason"]})
         new_state["rest"] = rest
     return decision
 
@@ -1168,13 +1206,14 @@ def do_rest(host, session: str, *, state_dir: Path = STATE_DIR, freeze_held: boo
         lock.close()
 
 
-def keep_ai_tonight(session: str, conf: dict, schedule, *, ai_on: bool) -> dict:
+def keep_ai_tonight(session: str, conf: dict, schedule, *, ai_on: bool, now: datetime) -> dict:
     """Pure (T-3220, owner 7 Nov 2026: "keep AI up for news: on weekend and holiday nights the rest stops everything
     except the AI service, so news keeps collecting and cleaning. Ollama embeds as usual"): does the rest after
     ``session`` keep the ai container and Ollama running? Yes when ops.conf REST_KEEP_AI_OFF_DAYS is on (default 1), the
-    machine's ai-mode is always (the ai container runs: ``ai_on``) and the next session (core/shared/session.py
-    next_session) is not the next calendar day (a Friday, a pre-holiday, a special-session gap). An unreadable
-    schedule or session is a full rest (the old behaviour). {"keep": bool, "reason": str}."""
+    machine's ai-mode is always (the ai container runs: ``ai_on``) and the next session is not the calendar day after
+    ``session`` (a Friday, a pre-holiday, a special-session gap). T-3443: the next session counts from ``now`` (the day
+    of the next MORNING_START after it, ``next_morning_start``), never from the rested session, so a rest after
+    midnight says the session is today. An unreadable schedule or session is a full rest (the old behaviour)."""
     if not conf_flag(conf, "REST_KEEP_AI_OFF_DAYS", True):
         return {"keep": False, "reason": "full rest (deploy/ops.conf REST_KEEP_AI_OFF_DAYS=0)"}
     if not ai_on:
@@ -1184,11 +1223,14 @@ def keep_ai_tonight(session: str, conf: dict, schedule, *, ai_on: bool) -> dict:
         day = date.fromisoformat(str(session))
     except ValueError:
         day = None
-    if schedule is None or ms is None or day is None:
+    found = next_morning_start(now, conf, schedule) if schedule is not None and ms is not None else None
+    if found is None or day is None:
         return {"keep": False, "reason": "full rest (the session schedule or the session could not be read)"}
-    following = ms.next_session(day, schedule=schedule)
+    following = found[0]
     if following <= day + timedelta(days=1):
-        return {"keep": False, "reason": f"full rest (the next session is tomorrow, {following.isoformat()})"}
+        today = now.astimezone(ms.IST).date()
+        when = "today" if following == today else "tomorrow"
+        return {"keep": False, "reason": f"full rest (the next session is {when}, {following.isoformat()})"}
     return {"keep": True, "reason": f"the next session is {following.isoformat()}: the ai service and Ollama keep "
                                     "running for news (deploy/ops.conf REST_KEEP_AI_OFF_DAYS)"}
 
@@ -1196,7 +1238,8 @@ def keep_ai_tonight(session: str, conf: dict, schedule, *, ai_on: bool) -> dict:
 def _rest(host, session: str, *, state_dir: Path, conf: dict | None, schedule, ai_on: bool | None = None) -> int:
     conf = POLICY.load_conf() if conf is None else conf
     sched = POLICY.session_reader(conf) if schedule is POLICY.READ else schedule
-    keep = keep_ai_tonight(session, conf, sched, ai_on=ai_always(state_dir.parent) if ai_on is None else ai_on)
+    keep = keep_ai_tonight(session, conf, sched, ai_on=ai_always(state_dir.parent) if ai_on is None else ai_on,
+                           now=host.now())
     kept = list(KEEP_AI_SERVICES) if keep["keep"] else []
     marker = {"session": session, "since": host.now().isoformat(), "by": "mm rest"}
     if kept:
