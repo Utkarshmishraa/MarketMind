@@ -17,6 +17,7 @@ Owner-only through the front door (core/web/lib/front-door-routes.json private.r
 from __future__ import annotations
 
 import json
+import os
 import re
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -42,11 +43,13 @@ SERVICE_OF = {"SERVER": "broker", "ORCHESTRATOR": "ideas", "TRACKER": "trades", 
 PROBE_SERVICE = {"SERVER": "broker", "ORCHESTRATOR": "ideas", "TRACKER": "trades", "INSIGHT": "market-data",
                  "CLIENT": "web", "SIGNAL_ENGINE": "collector"}
 SERVICES = ("web", "broker", "ideas", "trades", "market-data", "jobs", "collector", "ai", "watchdog", "deploy")
-# What still writes only to its container's console (docker logs), said on the page instead of hidden.
+# What still writes only to its container's console (docker logs), said on the page instead of hidden. T-3477: those
+# console lines are in the Whole day view (the watchdog's copy of every container's docker log).
 NOT_COLLECTED = (
-    {"service": "web", "why": "the web server's plain console lines stay in docker logs web; its errors are here"},
-    {"service": "jobs", "why": "a batch program's plain console output stays in docker logs jobs; its start, result "
-                              "and failure are here"},
+    {"service": "web", "why": "the web server's plain console lines are not in this list (see Whole day); its errors "
+                             "are here"},
+    {"service": "jobs", "why": "a batch program's plain console output is not in this list (see Whole day); its start, "
+                              "result and failure are here"},
 )
 
 DEFAULT_LIMIT, MAX_LIMIT = 200, 500
@@ -219,6 +222,101 @@ def _matches(row: dict, services: set[str] | None, min_rank: int | None, query: 
         if query not in text and query not in json.dumps(row.get("data"), default=str).lower():
             return False
     return True
+
+
+# T-3477 (owner 13 Nov 2026: "i want entire day log to stay so i can check them as and when i am free"): the host
+# watchdog copies every container's docker log, line for line, into <MARKETMIND_DAY_LOGS_DIR>/<IST date>/<service>/
+# <IST hour>.log (deploy/docker/log_copy.py, redacted when written, kept LOG_COPY_KEEP_DAYS). GET
+# /api/ideas/operations/logs/day reads one hour part of one service, newest lines last, a bounded page at a time.
+DAY_LINES_DEFAULT, DAY_LINES_MAX = 500, 2000
+DAY_SCAN_MAX_BYTES = 4_194_304   # 4 MiB: bytes read per answer at most (a search scans back this far, then pages on)
+_CHUNK = 256 * 1024
+_DAY_NAME = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_SERVICE_NAME = re.compile(r"^[a-z][a-z0-9-]{0,39}$")
+_HOUR_NAME = re.compile(r"^(\d{2})\.log$")
+
+
+def day_logs_dir() -> Path:
+    """The read-only mount of the whole-day copy (compose.yaml ideas: MARKETMIND_DAY_LOGS_DIR)."""
+    return Path(os.getenv("MARKETMIND_DAY_LOGS_DIR", "/var/lib/mia/day-logs"))
+
+
+def _tail(path: Path, end: int, limit: int, query: str | None, max_bytes: int) -> tuple[list[str], int]:
+    """Up to ``limit`` lines (those holding ``query`` when given) that end at or before byte ``end``, read backwards
+    in chunks, at most ``max_bytes``. Returns (lines in file order, byte offset where the page starts; 0 = the start)."""
+    found: list[str] = []
+    pos, carry, scanned = end, b"", 0
+    with path.open("rb") as handle:
+        while pos > 0 and len(found) < limit and scanned < max_bytes:
+            size = min(_CHUNK, pos)
+            pos -= size
+            handle.seek(pos)
+            block = handle.read(size) + carry
+            scanned += size
+            parts = block.split(b"\n")
+            carry = parts[0] if pos > 0 else b""   # the first piece may be a cut line: kept for the next chunk
+            pieces = parts[1:] if pos > 0 else parts
+            offsets, at = [], pos + len(carry) + (1 if pos > 0 else 0)
+            for piece in pieces:
+                offsets.append(at)
+                at += len(piece) + 1
+            for offset, piece in reversed(list(zip(offsets, pieces))):
+                if offset >= end or not piece:
+                    continue
+                text = piece.decode("utf-8", "replace")
+                if query and query not in text.lower():
+                    continue
+                found.append(text)
+                if len(found) >= limit:
+                    return list(reversed(found)), offset
+    return list(reversed(found)), (pos + len(carry) if pos > 0 else 0)
+
+
+def day_read(logs_dir: Path, *, day: str | None = None, service: str | None = None, hour: str | None = None,
+             before: int | None = None, q: str | None = None, limit: int = DAY_LINES_DEFAULT,
+             now: datetime | None = None) -> dict[str, Any]:
+    """System > Logs > Whole day: the days, the services of the day, the hours of the service and one page of lines of
+    one hour (newest last; ``before`` = the page start the previous answer gave, for older lines). Defaults: the
+    newest day, the first service of it, its newest hour. ValueError on a malformed day, service or hour."""
+    now = now or datetime.now(timezone.utc)
+    limit = max(1, min(int(limit), DAY_LINES_MAX))
+    query = (q or "").strip().lower()[:200] or None
+    for value, pattern, name in ((day, _DAY_NAME, "day"), (service, _SERVICE_NAME, "service")):
+        if value and not pattern.match(value):
+            raise ValueError(f"bad {name} {value!r}")
+    if hour and not re.fullmatch(r"\d{2}", hour):
+        raise ValueError(f"bad hour {hour!r}")
+    base = {"generated_at": now.isoformat(), "today": now.astimezone(IST).date().isoformat(), "days": [], "day": None,
+            "services": [], "service": None, "hours": [], "hour": None, "lines": [], "before": None, "q": query,
+            "limit": limit, "available": logs_dir.is_dir()}
+    if not base["available"]:
+        return base
+    days = sorted((p.name for p in logs_dir.iterdir() if p.is_dir() and _DAY_NAME.match(p.name)), reverse=True)
+    base["days"] = days
+    day = day or (days[0] if days else None)
+    if day not in days:
+        return {**base, "day": day}
+    folder = logs_dir / day
+    services = sorted(p.name for p in folder.iterdir() if p.is_dir() and _SERVICE_NAME.match(p.name))
+    service = service or (services[0] if services else None)
+    base.update(day=day, services=services)
+    if service not in services:
+        return {**base, "service": service}
+    hours = []
+    for part in sorted((folder / service).iterdir()):
+        match = _HOUR_NAME.match(part.name)
+        if match and part.is_file():
+            stat = part.stat()
+            hours.append({"hour": match.group(1), "bytes": stat.st_size,
+                          "updated_at": datetime.fromtimestamp(stat.st_mtime, timezone.utc).isoformat()})
+    hour = hour or (hours[-1]["hour"] if hours else None)
+    base.update(service=service, hours=hours, hour=hour)
+    part = next((h for h in hours if h["hour"] == hour), None)
+    if part is None:
+        return base
+    end = part["bytes"] if before is None else max(0, min(int(before), part["bytes"]))
+    lines, start = _tail(folder / service / f"{hour}.log", end, limit, query, DAY_SCAN_MAX_BYTES)
+    return {**base, "lines": [redact_text(line, 4000) for line in lines], "before": start or None}
 
 
 def read(connect: Callable, state_dir: Path, *, service: str | None = None, level: str | None = None,

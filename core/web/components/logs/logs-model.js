@@ -84,6 +84,44 @@ export function logKpis(body) {
   ];
 }
 
+// T-3477 (owner 13 Nov 2026: "i want entire day log to stay so i can check them as and when i am free"): the Whole day
+// card reads GET /api/ideas/operations/logs/day (the host watchdog's copy of every container's docker log).
+export const DAY_LINES = 500;
+
+/** The whole-day read's query string: only what is set (a page of older lines: `before`). */
+export function dayLogQueryString(f) {
+  const params = new URLSearchParams();
+  for (const key of ['day', 'service', 'hour', 'before', 'q']) {
+    const value = String(f?.[key] ?? '').trim();
+    if (value) params.set(key, value);
+  }
+  params.set('limit', String(f?.limit ?? DAY_LINES));
+  return params.toString();
+}
+
+/** "14:00-15:00" for the hour part "14" (IST). */
+export function hourWord(hour) {
+  const h = Number(hour);
+  if (!Number.isInteger(h) || h < 0 || h > 23) return String(hour || '');
+  return `${String(h).padStart(2, '0')}:00-${String((h + 1) % 24).padStart(2, '0')}:00`;
+}
+
+/** "820 KB", "2.1 MB" for a byte count. */
+export function sizeWord(bytes) {
+  const n = Number(bytes) || 0;
+  if (n >= 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+  return `${Math.max(1, Math.round(n / 1024))} KB`;
+}
+
+/** "Today" or "12 Nov" for an IST date "2026-11-12". */
+export function dayWord(day, today) {
+  if (!day) return '';
+  if (day === today) return 'Today';
+  const [, m, d] = String(day).split('-').map(Number);
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  return m >= 1 && m <= 12 ? `${d} ${months[m - 1]}` : String(day);
+}
+
 /** Whether the custom window is complete enough to ask for (both ends, start before end). */
 export function customReady(from, to) {
   return Boolean(from && to && String(from) < String(to));

@@ -34,8 +34,11 @@ container gets the Docker socket. Each run:
    running container of both projects into <state>/memory.jsonl (14 days), for System > Services' memory line.
 10. T-2685: the live checks. Every LIVE_CHECKS_EVERY_MINUTES inside LIVE_CHECKS_START-END of a verified session day it
    starts `scripts/live_checks.py run --record` (read-only GETs; closes deployed PASS tickets); never while resting.
+11. T-3477: the whole-day logs. Every run copies each container's new docker-log lines (both projects) into
+   <data root>/logs/<IST date>/<service>/<IST hour>.log (deploy/docker/log_copy.py; `--copy-logs` alone is what
+   Run-Docker.ps1 runs before it recreates or removes containers); date folders past LOG_COPY_KEEP_DAYS are deleted.
 
-Never deletes data, never touches Kite, orders, credentials or trading rules. A maintenance flag
+Never deletes data (its own whole-day log copies past their kept days aside), never touches Kite, orders, credentials or trading rules. A maintenance flag
 (<state>/maintenance, written by a deploy, expires after 2 hours) pauses healing.
 
   python deploy/docker/watchdog.py               # one run (heals)
@@ -119,15 +122,16 @@ def _load_policy(path: Path = POLICY_MODULE):
 POLICY = _load_policy()
 
 
-def _load_rest(path: Path = ROOT / "deploy" / "docker" / "rest_cycle.py"):
+def _load_rest(path: Path = ROOT / "deploy" / "docker" / "rest_cycle.py", name: str = "mm_rest_cycle_watchdog"):
     """T-2063: the night rest / morning start rules (deploy/docker/rest_cycle.py), loaded by file like the policy."""
-    spec = importlib.util.spec_from_file_location("mm_rest_cycle_watchdog", path)
+    spec = importlib.util.spec_from_file_location(name, path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
 
 
 REST = _load_rest()
+LOGCOPY = _load_rest(ROOT / "deploy" / "docker" / "log_copy.py", "mm_log_copy_watchdog")   # T-3477: whole-day logs
 RESTING_ACTION = "resting"   # T-2063: the stack is down for the night on purpose (never an incident row)
 
 
@@ -186,12 +190,16 @@ def _load_redactor(path: Path = REDACT_MODULE):
 _REDACTOR: list = []   # T-1532: [redact_text or None] after the first load; loaded once per process, not per call
 
 
+def shared_redactor():
+    """The ONE redaction's redact_text (loaded once per process), or None when it cannot load."""
+    if not _REDACTOR:
+        _REDACTOR.append(_load_redactor())
+    return _REDACTOR[0]
+
+
 def redact(text: str, redactor=None) -> str:
     """Credential redaction for anything this watchdog writes to disk (incident rows, diagnostics logs)."""
-    if redactor is None:
-        if not _REDACTOR:
-            _REDACTOR.append(_load_redactor())
-        redactor = _REDACTOR[0]
+    redactor = redactor or shared_redactor()
     return WITHHELD if redactor is None else redactor(text)
 
 
@@ -1534,9 +1542,21 @@ def run_survey(image: str, keys: list[str], docker=None) -> tuple[dict | None, s
     return body, None
 
 
+def log_copy_step(inspect: list[dict] | None, data_root: Path, conf: dict, now: float, *, dry_run: bool,
+                  docker=None) -> dict:
+    """T-3477: every container's new docker-log lines into <data root>/logs (deploy/docker/log_copy.py). Tests (another
+    data root) only decide unless they hand in their own ``docker``."""
+    real = docker is not None or data_root == DATA_ROOT
+    return LOGCOPY.copy_step(inspect, data_root / "watchdog", data_root / LOGCOPY.LOGS_DIRNAME, now,
+                             docker=docker or _docker, redactor=shared_redactor(), tz=IST,
+                             keep=LOGCOPY.keep_days(conf), dry_run=dry_run or not real)
+
+
 def storage_step(data_root: Path, conf: dict, now: datetime, *, dry_run: bool, allow_survey: bool = True, docker=None,
-                 survey_mod=None, schedule_fn=_load_schedule, volumes_file: Path = VOLUMES_FILE) -> dict:
-    """Refresh <state>/storage.json: the backups and backup drive every run, the volume survey when due."""
+                 survey_mod=None, schedule_fn=_load_schedule, volumes_file: Path = VOLUMES_FILE,
+                 day_logs: dict | None = None) -> dict:
+    """Refresh <state>/storage.json: the backups and backup drive every run, the volume survey when due.
+    T-3477: ``day_logs`` (log_copy.storage_body) is the whole-day log copy's time and size."""
     docker = docker or _docker
     mod = survey_mod or _load_survey()
     path = data_root / "watchdog" / "storage.json"
@@ -1575,6 +1595,10 @@ def storage_step(data_root: Path, conf: dict, now: datetime, *, dry_run: bool, a
     disk_file_rows = mod.disk_files(local / "cleanup" / "cleanup.jsonl", local / "compact-disks-last.txt",
                                     local / "compact-disks.log", volumes.get("compact"))
     body = mod.host_body(previous, survey_body, error, rows, host_disk, policy, now, disk_file_rows)
+    if day_logs is not None:
+        body["day_logs"] = day_logs
+    elif isinstance(previous.get("day_logs"), dict):   # a run that did not copy keeps the last copy's figures
+        body["day_logs"] = previous["day_logs"]
     if not dry_run:
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_name("storage.json.tmp")   # whole file or none: the reader never sees half a write
@@ -2041,6 +2065,10 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
                                                state_dir=state_dir, dry_run=dry_run or bool(paused) or data_root != DATA_ROOT)
         except Exception as exc:   # noqa: BLE001
             memory_series = {"error": f"{type(exc).__name__}: {exc}"[:200]}
+    try:   # T-3477: never breaks a watchdog run; also while resting or deploying (the copy only reads docker logs)
+        day_logs = log_copy_step(None if stalled else raw, data_root, conf, now, dry_run=dry_run)
+    except Exception as exc:   # noqa: BLE001
+        day_logs = {"error": f"{type(exc).__name__}: {exc}"[:200]}
     actions += stale_lock_actions(lock)
     if state_problem:
         actions.append(state_problem)
@@ -2118,7 +2146,9 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
         memory = {"line": "Memory guard could not run this time.", "error": f"{type(exc).__name__}: {exc}"[:200]}
     try:   # T-1516: the storage file never breaks a watchdog run; a deploy (paused) or a Docker stall skips the survey
         storage_note = storage_step(data_root, conf, datetime.now(timezone.utc), dry_run=dry_run,
-                                    allow_survey=not (paused or stalled or resting) and data_root == DATA_ROOT)
+                                    allow_survey=not (paused or stalled or resting) and data_root == DATA_ROOT,
+                                    day_logs=None if day_logs.get("skipped") or day_logs.get("error")
+                                    else LOGCOPY.storage_body(day_logs))
     except Exception as exc:   # noqa: BLE001
         storage_note = {"surveyed": False, "error": f"{type(exc).__name__}: {exc}"[:200]}
     try:   # T-1661: never breaks a watchdog run; tests (another data_root) only decide, nothing starts or is written
@@ -2168,6 +2198,19 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
                     schedule=_load_schedule(), docker=_docker, launch=REST.launch_hidden, state_dir=state_dir)
         except Exception as exc:   # noqa: BLE001
             rest_note = {"action": "none", "error": f"{type(exc).__name__}: {exc}"[:200]}
+    if stalled:
+        ai_demand = {"action": "none", "reason": "docker not answering"}
+    else:
+        try:   # T-3495: ai and Ollama start on use / for a news run while resting, stop when idle; never breaks a run
+            ai_demand = REST.ai_demand_step(
+                state, new_state, conf, now, ai_running=any(r.get("service") == "ai" and r.get("status") == "running"
+                                                            for r in rows),
+                resting=resting, freeze_held=freeze_held, maintenance=bool(paused or deploying),
+                manual_off=manual_off_day(data_root) == datetime.fromtimestamp(now, IST).date().isoformat(),
+                launch=REST.launch_hidden, dry_run=dry_run or data_root != DATA_ROOT, state_dir=state_dir,
+                ai_on=ai_host["mode"] == "always")
+        except Exception as exc:   # noqa: BLE001
+            ai_demand = {"action": "none", "error": f"{type(exc).__name__}: {exc}"[:200]}
     # T-3304: a rest that went ahead after its bounded wait on stuck jobs is one incident row naming them
     rest_incidents = rest_incident_actions(rest_note)
     if data_root != DATA_ROOT:   # tests: another data root, nothing starts
@@ -2187,6 +2230,7 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
               "ai_warm": model_load, "actions": actions,
               "disk": disk, "storage": storage, "kernel": kernel, "storage_survey": storage_note,
               "memory": memory, "memory_series": memory_series, "heavy_work": heavy_work,
+              "day_logs": {k: v for k, v in day_logs.items() if k != "services"}, "ai_demand": ai_demand,
               "memory_series_limits": {k: v for k, v in memory_series_conf(conf).items() if k != "keep_days"}}
     if not dry_run:
         state_dir.mkdir(parents=True, exist_ok=True)
@@ -2240,7 +2284,15 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--json", action="store_true")
+    ap.add_argument("--copy-logs", action="store_true",
+                    help="T-3477: only copy every container's new log lines (Run-Docker.ps1 runs it before it recreates "
+                         "or removes containers); always exit 0")
     args = ap.parse_args(argv)
+    if args.copy_logs:
+        note = log_copy_step(inspect_project(), DATA_ROOT, POLICY.load_conf(), time.time(), dry_run=args.dry_run)
+        print(f"Whole-day logs: {note.get('skipped') or str(note.get('lines', 0)) + ' new lines copied'}"
+              + (f"; not copied: {', '.join(note['errors'])}" if note.get("errors") else ""))
+        return 0
     report = run(dry_run=args.dry_run)
     if args.json:
         print(json.dumps(report, indent=2))

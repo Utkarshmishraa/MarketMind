@@ -138,3 +138,28 @@ def test_the_jobs_runner_marks_a_jobs_stderr_as_relayed(monkeypatch):
     with pytest.raises(Stop):
         runner.subprocess_executor(type("Job", (), {"module": "jobs.noop"})(), [], 5)
     assert seen[container_stream.RELAYED_ENV] == "1"
+
+
+class Wrapper(io.TextIOBase):   # backtest.core.stale_check.ProgressWriter: wraps stdout during a stale-cache rebuild
+    def __init__(self, stream):
+        super().__init__()
+        self.stream = stream
+
+    def write(self, text):
+        return self.stream.write(text)
+
+    def fileno(self):
+        return self.stream.fileno()
+
+
+def test_a_wrapped_mirrored_stream_is_not_mirrored_a_second_time(proc, monkeypatch):
+    """T-3483 (owner 13 Nov: '193/224 SRF: 51 trades193/224 SRF: 51 trades' then blank lines in docker logs jobs):
+    the rebuild (docker exec) mirrored stdout, wrapped it in its progress writer, then backtest.core.cli asked to
+    mirror again; the old check saw no _Tee on top and mirrored a second time, so PID 1 got every line twice."""
+    fd, (out, _err) = proc, _terminal(monkeypatch)
+    assert container_stream.mirror_to_container(str(fd), pid=4242, environ={}) == ["stdout", "stderr"]
+    monkeypatch.setattr(sys, "stdout", Wrapper(sys.stdout))
+    assert container_stream.mirror_to_container(str(fd), pid=4242, environ={}) == []
+    print("193/224 SRF: 51 trades")
+    container_stream.unmirror()
+    assert (fd / "1").read_text(encoding="utf-8") == "193/224 SRF: 51 trades\n" == out.getvalue()

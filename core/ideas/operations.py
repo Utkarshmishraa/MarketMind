@@ -674,6 +674,21 @@ class Operations:
                                                level=level, since=since, until=until, q=q, limit=limit)
             except ValueError as exc:
                 raise HTTPException(422, str(exc)) from exc
+        @router.get('/logs/day')
+        async def logs_day(day: str | None = Query(default=None, max_length=10),
+                           service: str | None = Query(default=None, max_length=40),
+                           hour: str | None = Query(default=None, max_length=2),
+                           before: int | None = Query(default=None, ge=0),
+                           q: str | None = Query(default=None, max_length=200),
+                           limit: int = Query(default=500, ge=1, le=2000)):
+            """T-3477: one service's whole-day docker log, one hour part a page at a time (ideas.operations_logs
+            day_read over the watchdog's read-only copy; owner-only at the front door like /logs)."""
+            from ideas import operations_logs
+            try:
+                return await asyncio.to_thread(operations_logs.day_read, operations_logs.day_logs_dir(), day=day,
+                                               service=service, hour=hour, before=before, q=q, limit=limit)
+            except ValueError as exc:
+                raise HTTPException(422, str(exc)) from exc
         @router.get('/slow')
         async def slow():
             """T-1661: pages and data reads over budget, worst first (contract: docs/ARCHITECTURE.md section 11). Read-only."""

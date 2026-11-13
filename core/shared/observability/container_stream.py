@@ -5,6 +5,10 @@ writes to the caller's terminal only; ``docker logs`` shows the container's PID 
 ``mirror_to_container()`` copies this process's stdout / stderr ALSO to PID 1's (``/proc/1/fd/1`` and ``/proc/1/fd/2``),
 once, byte for byte (the log lines keep the format the console handler gives them). It does nothing when:
 - this process is PID 1, or its stream already is PID 1's stream (a child of the jobs loop inherits it): no duplicates;
+- this process already mirrors that stream, even when another wrapper now sits on top of the mirror (T-3483: the
+  stale-cache rebuild wraps stdout in its ProgressWriter, then backtest.core.cli asked again; the second mirror wrote
+  every progress line twice to PID 1: '193/224 SRF: 51 trades193/224 SRF: 51 trades' and a blank line). Once per
+  process and stream, whatever wraps it later;
 - the stream is relayed by a parent (``RELAYED_ENV``: the jobs runner pipes a job's stderr into its own, which is the
   mirrored one): no duplicates;
 - the target cannot be opened for writing (dev machine, tests, another user's PID 1): silent, nothing changes;
@@ -19,6 +23,7 @@ from pathlib import Path
 PROC_FD = "/proc/1/fd"
 RELAYED_ENV = "MM_STDERR_RELAYED"   # set by jobs.runner for a job whose stderr it copies into its own
 _FD = {"stdout": "1", "stderr": "2"}
+_MIRRORED: dict[str, "_Tee"] = {}   # T-3483: the streams this process already mirrors (one mirror each, ever)
 
 
 class _BinaryTee:
@@ -88,7 +93,7 @@ def mirror_to_container(proc_fd: str = PROC_FD, *, pid: int | None = None, envir
     done = []
     for name, fd in _FD.items():
         stream = getattr(sys, name)
-        if stream is None or isinstance(stream, _Tee):
+        if stream is None or isinstance(stream, _Tee) or name in _MIRRORED:
             continue
         if name == "stderr" and environ.get(RELAYED_ENV) == "1":
             continue
@@ -99,7 +104,9 @@ def mirror_to_container(proc_fd: str = PROC_FD, *, pid: int | None = None, envir
             mirror = open(target, "ab", buffering=0)
         except OSError:
             continue
-        setattr(sys, name, _Tee(stream, target, mirror))
+        tee = _Tee(stream, target, mirror)
+        setattr(sys, name, tee)
+        _MIRRORED[name] = tee
         done.append(name)
     return done
 
@@ -107,8 +114,11 @@ def mirror_to_container(proc_fd: str = PROC_FD, *, pid: int | None = None, envir
 def unmirror() -> None:
     """Restore the original streams (tests)."""
     for name in _FD:
+        tee = _MIRRORED.pop(name, None)
         stream = getattr(sys, name)
+        for each in {id(t): t for t in (tee, stream) if isinstance(t, _Tee)}.values():
+            if each._mirror is not None:
+                each._mirror.close()
+                each._mirror = None
         if isinstance(stream, _Tee):
-            if stream._mirror is not None:
-                stream._mirror.close()
             setattr(sys, name, stream.stream)

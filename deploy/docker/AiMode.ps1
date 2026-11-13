@@ -46,3 +46,17 @@ function Clear-AiManualOff {
     $path = Join-Path (Join-Path $DataRoot 'aiad-state') $script:AiManualOffName
     if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Force }
 }
+
+# T-3495 (owner 13 Nov 2026: "ai should go down with stack; only up when required or used"): what Run-Docker -Action
+# ai-on | ai-off does on this host. 'container' = start / stop the ai container (compose up / rm --stop); 'model' = only
+# load or unload the model in Ollama (ai-router warm). On an on-demand host always the container. On an always host the
+# container rests with the stack: ai-on starts it when it is not running (a use or a news run while the stack rests,
+# deploy/docker/rest_cycle.py ai-up), ai-off stops it while the stack rests (the idle stop, ai-down); otherwise the model.
+function Get-MmAiSwitch {
+    param([Parameter(Mandatory)][ValidateSet('ai-on', 'ai-off')][string]$Action, [bool]$AiAlways, [bool]$ContainerUp,
+          [bool]$StackResting)
+    if (-not $AiAlways) { return 'container' }
+    if ($Action -eq 'ai-on' -and -not $ContainerUp) { return 'container' }
+    if ($Action -eq 'ai-off' -and $StackResting) { return 'container' }
+    return 'model'
+}

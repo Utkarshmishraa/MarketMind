@@ -4247,6 +4247,59 @@ settings:
   enforcement_evidence: deploy/docker/rest_cycle.py keep_ai_tonight / _rest; deploy/docker/watchdog.py started_since_rest; tests/ops/test_t3220_rest_keeps_ai_off_days.py
   decided_by: USER
   how_to_change: Edit deploy/ops.conf; the next rest reads it.
+- id: ops.ai_on_use
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: AI_ON_USE
+  default: '1'
+  label: Start the AI only when it is used
+  meaning: 'T-3495 (owner 13 Nov 2026: ai should go down with the stack and be up only when required or used). 1 = the host watchdog starts the ai container and Ollama when the ideas service asks the AI for something while they are not running, and for one short news run every AI_NEWS_EVERY_MINUTES while the stack rests; ai it started stops after AI_IDLE_STOP_MINUTES without a use (never inside the change freeze). 0 = ai runs only with the stack or by hand (mm ai on).'
+  unit: 0 or 1
+  range: 0-1
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  enforcement_evidence: deploy/docker/rest_cycle.py ai_demand_decision / ai_demand_step (run by deploy/docker/watchdog.py); core/ideas/ai_demand.py; tests/ops/test_t3495_ai_on_use.py
+  decided_by: USER
+  how_to_change: Edit deploy/ops.conf; the next watchdog run reads it.
+- id: ops.ai_idle_stop_minutes
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: AI_IDLE_STOP_MINUTES
+  default: '20'
+  label: AI stops after this long unused
+  meaning: T-3495. Minutes without a use (a start or an AI request from the ideas service) after which the watchdog stops an ai container it started (and Ollama while the stack rests). 0 = never stopped for idling.
+  unit: minutes
+  range: 0-240
+  risk_class: OPERATIONS
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  enforcement_evidence: deploy/docker/rest_cycle.py ai_demand_decision; tests/ops/test_t3495_ai_on_use.py
+  decided_by: ARCHITECT
+  how_to_change: Edit deploy/ops.conf; the next watchdog run reads it.
+  note: 'First value 13 Nov 2026: a news batch and its embeddings took a few minutes in the 7-12 Nov runs; no measured series of off-market AI use yet.'
+- id: ops.ai_news_every_minutes
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: AI_NEWS_EVERY_MINUTES
+  default: '180'
+  label: News run while the stack rests, every
+  meaning: T-3495. While the stack rests (nights, weekends, holidays) the watchdog starts ai and Ollama for one news batch this often (counted from the rest or the last run); the idle stop ends the run. 0 = no scheduled run.
+  unit: minutes
+  range: 0-1440
+  risk_class: OPERATIONS
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  enforcement_evidence: deploy/docker/rest_cycle.py ai_demand_decision; tests/ops/test_t3495_ai_on_use.py
+  decided_by: ARCHITECT
+  how_to_change: Edit deploy/ops.conf; the next watchdog run reads it.
+  note: 'Owner 13 Nov 2026: weekend news in short scheduled runs, not 24x7. First value: every 3 hours.'
 - id: ops.deploy_lock_max_minutes
   group: ops
   source:
@@ -4902,6 +4955,24 @@ settings:
   decided_by: ARCHITECT
   how_to_change: Edit deploy/ops.conf; the next watchdog run reads it.
   note: 'T-2603 (1 Nov 2026): a file-size choice, not a market fact.'
+- id: ops.log_copy_keep_days
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: LOG_COPY_KEEP_DAYS
+  default: '14'
+  label: Whole-day logs kept
+  meaning: How many IST days of the whole-day docker-log copy the host watchdog keeps (local-data/docker/logs/<date>/<service>/<hour>.log, System > Logs > Whole day); older date folders are deleted once a day.
+  unit: days
+  range: 1-60
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  enforcement_evidence: deploy/docker/log_copy.py keep_days / prune (run by deploy/docker/watchdog.py log_copy_step); tests/ops/test_t3477_day_logs.py
+  decided_by: USER
+  how_to_change: Edit deploy/ops.conf; the next watchdog run reads it.
+  note: 'T-3477 (owner 13 Nov 2026: "i want entire day log to stay so i can check them as and when i am free"; 14 days in the ticket). A disk choice, not a market fact.'
 - id: ops.memory_series_warn_pct
   group: ops
   source:
@@ -9663,8 +9734,10 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/budget_report.py, class: OPERATIONS, names: ["EXIT_CONFIG_ERROR", "MIN_PATH_READS", "TOP_PATHS"],
      reason: "process exit code and report sizes (minimum reads per path, paths listed): plumbing with no trading value"}
-  - {file: core/ideas/operations_logs.py, class: OPERATIONS, names: ["PINNED_MAX", "SCAN_MAX"],
-     reason: "T-3414: how many log rows the Logs read scans, returns and pins: plumbing with no trading value"}
+  - {file: core/ideas/ai_demand.py, class: OPERATIONS, names: ["WRITE_EVERY_S"],
+     reason: "T-3495: how often the AI use mark for the host watchdog is rewritten at most: plumbing with no trading value"}
+  - {file: core/ideas/operations_logs.py, class: OPERATIONS, names: ["DAY_SCAN_MAX_BYTES", "PINNED_MAX", "SCAN_MAX"],
+     reason: "T-3414: how many log rows the Logs read scans, returns and pins; T-3477: the bytes one Whole day answer reads: plumbing with no trading value"}
   - {file: core/ideas/operations.py, class: OPERATIONS, names: ["SLOW_CACHE_SECONDS"],
      reason: "T-1661 dev tooling: how often the slow pages/APIs list and the 24 h request rows are recomputed (cache ages): plumbing with no trading value"}
   - {file: core/ideas/alert_history.py, class: OPERATIONS, names: ["MAX_TEXT", "SCAN_LIMIT", "SYNC_SECONDS"],
