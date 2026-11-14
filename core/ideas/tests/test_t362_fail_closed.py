@@ -60,7 +60,7 @@ def app(tmp_path, monkeypatch):
     STATE["legs"] = {}
     # These tests isolate live quote/risk hazards, using explicit synthetic
     # historical inputs. Certification failure is exercised separately.
-    from backtest.core import lookup
+    from shared.contracts import backtest_lookup as lookup
     minimum = risk_gate.load_config()[0]['idea_gate']['min_backtest_trades']
     monkeypatch.setattr(lookup, 'backtest_for', lambda *a, **k: {
         'status': 'OK', 'source': 'SIMULATED_TEST_FIXTURE', 'primary': 'REAL_OPTION|minute',

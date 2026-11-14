@@ -208,8 +208,8 @@ def test_stats_header_and_card_lookup_name_the_family_horizon():
                                                                    "BREAKOUT": "2_SESSIONS"}})
     assert text.startswith("same day by the plan exit for STAGED_BREAKOUT")
     import inspect
-    from backtest.core import lookup
-    assert '"label_horizon"' in inspect.getsource(lookup)
+    from shared.contracts import backtest_lookup
+    assert '"label_horizon"' in inspect.getsource(backtest_lookup)
 
 
 # ── 7. the pre-registered study scores the holdout once ──────────────────────────────────────────────────────────

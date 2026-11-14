@@ -63,22 +63,17 @@ def _row_idea(item: dict, day_ideas: dict[date, list[dict] | None], event_time) 
 def _backtests_at_once(items: list[dict], day_ideas: dict[date, list[dict] | None], shared: dict | None) -> None:
     """T-190: each full row's precomputed historical backtest for its idea's (symbol, family, option side); read-only
     and fast (a cached JSON read). Evidence for a human: it never approves, blocks or routes. Failure -> UNAVAILABLE.
-    T-927: ``shared`` (lookup.shared_inputs, once per annotate call) saves the per-row path and fingerprint work.
+    T-927 / T-3004: ``shared`` (shared.contracts.backtest_lookup.shared_inputs, once per annotate call): the view read once.
     T-2790: every row of one annotate call in ONE worker-thread step. A row whose event time cannot be read gets none
     here: annotate_one meets the same error and records it (as before)."""
     from ideas.ideas.risk_gate import event_time
-    try:
-        from backtest.core.lookup import backtest_for
-    except Exception as exc:  # noqa: BLE001 - the inbox must always load
-        backtest_for, failed = None, exc
+    from shared.contracts.backtest_lookup import backtest_for
     for item in items:
         try:
             _day, idea = _row_idea(item, day_ideas, event_time)
         except Exception:  # noqa: BLE001 - see the docstring
             continue
         try:
-            if backtest_for is None:
-                raise failed
             pay = item.get("payload") or {}
             idea = idea or {}
             contract = pay.get("contract") or idea.get("contract") or {}
@@ -97,11 +92,8 @@ def per_call_inputs() -> dict:
     A None value makes each row read that input itself, exactly as before."""
     from ideas import risk_budget
     from ideas.ideas import event_check, risk_gate
-    try:
-        from backtest.core import lookup as backtest_lookup
-        backtest = backtest_lookup.shared_inputs()
-    except Exception:  # noqa: BLE001 - each row then resolves (and reports) it itself, as before
-        backtest = None
+    from shared.contracts import backtest_lookup
+    backtest = backtest_lookup.shared_inputs()   # the jobs-written view, read once (T-3004); fails closed per row
     schedule = risk_gate._schedule()
     try:   # the card facts' event files (event store config + downloads, calendar, NFO universe): once, not per card
         events = event_check.shared_inputs(schedule=schedule)

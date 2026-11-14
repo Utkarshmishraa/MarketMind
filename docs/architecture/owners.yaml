@@ -481,8 +481,6 @@ import_boundaries:   # (importing file, imported service package) pairs allowed 
     - {path: core/ideas/ideas/event_check.py, imports: market_events, reason: *ME, ticket: T-2994}
     - {path: core/ideas/ideas/event_risk_read.py, imports: market_events, reason: *ME, ticket: T-3611}   # step 6: the strategy event risk reads the event store
     - {path: core/ideas/ideas/my_strategies.py, imports: backtest, reason: "the evidence tier of each live setup comes from the one research tier grader (backtest.research_rules, standard library only at import); the setup rule itself is shared.contracts.setup_evaluator since T-3503", ticket: T-3233}
-    - {path: core/ideas/ideas/picks.py, imports: backtest, reason: *RL, ticket: T-3004}
-    - {path: core/ideas/ideas/router/card_annotation.py, imports: backtest, reason: *RL, ticket: T-3004}
     - {path: core/ideas/ideas/stock_profile.py, imports: backtest, reason: *RL, ticket: T-3004}
     - {path: core/ideas/family_ladder.py, imports: backtest, reason: "the family ladder reads certifications and appends demotions in the gate cache by its one owner (backtest.core.gate_store)", ticket: T-1589}
     - {path: core/ideas/paper_scores.py, imports: backtest, reason: *RL, ticket: T-3004}
