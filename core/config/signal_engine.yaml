@@ -99,6 +99,11 @@ capture:                      # MVP-004..008 (owner 11 Nov 2026): every Kite Web
   # listed strikes each side, 5 the rest (futures, then the remaining options) by capacity. UNCALIBRATED
   index_wing_strikes: 30
   stock_wing_strikes: 10
+  # T-3586 (measured 14 Nov 2026 on the 13 Nov lists, 8,700 slots): near the money (5,368) and the wings filled every
+  # slot, so not one of the 666 index and stock futures was planned. Each underlying's future_months nearest futures
+  # expiries (current and next month, ~450 contracts) are pinned in class 3, ahead of the wings; the far month stays in
+  # class 5. 0 = no pinned futures. Load control, UNCALIBRATED
+  future_months: 2
   evaluating_max: 1000
   # T-3579: this share of all capture slots (both keys) rotates, one window per session day, through the contracts
   # the plan cannot hold, least recently captured first (ledger capture/rotation.json). Classes 1-3 (positions,
