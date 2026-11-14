@@ -18,13 +18,13 @@ from __future__ import annotations
 
 import os
 import re
-from datetime import UTC, date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
 import httpx
 
-IST = timezone(timedelta(hours=5, minutes=30), "IST")
+from market_events.store import IST
 _TZ = {"US-Eastern": "America/New_York", "America/New_York": "America/New_York"}
 RELEASE_SOURCES = ("bls_schedule", "bea_schedule", "eia_wpsr", "release_actuals")
 TOKEN_FILE_ENV = "SCHEDULER_AIAD_TOKEN_FILE"
@@ -100,7 +100,7 @@ def wpsr_events(cfg: dict, *, fetched_at: datetime) -> list[dict]:
     zone = ZoneInfo("America/New_York")
     reviewed = datetime.combine(date.fromisoformat(str(cfg["reviewed_on"])), datetime.min.time(), IST)
     moved = {date.fromisoformat(str(w)): (date.fromisoformat(str(d)), str(t)) for w, d, t in cfg.get("exceptions") or []}
-    hh, mm = (int(x) for x in str(cfg.get("time") or "10:30").split(":"))
+    hh, mm = (int(x) for x in str(cfg["time"]).split(":"))   # the issuer's own ET release time (config)
     today = fetched_at.astimezone(zone).date()
     wednesday = today - timedelta(days=(today.weekday() - 2) % 7)
     out = []
