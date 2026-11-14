@@ -89,7 +89,13 @@ def source_health(row: dict) -> dict:
             "health": row.get("health") or "NEVER_READ", "licence": row.get("licence") or "", "content": row.get("content") or "",
             "lastFetchAt": row.get("last_fetch_at"), "lastOkAt": row.get("last_ok_at"), "lastItemAt": row.get("last_item_at"),
             "lastError": row.get("last_error"), "lastErrorAt": row.get("last_error_at"),
-            "consecutiveErrors": int(row.get("consecutive_errors") or 0), "itemsLast": int(row.get("items_last") or 0)}
+            "consecutiveErrors": int(row.get("consecutive_errors") or 0), "itemsLast": int(row.get("items_last") or 0),
+            # T-3611: the registry fields and the newest errors
+            "classification": row.get("classification") or "", "attribution": row.get("attribution") or "",
+            "retentionDays": row.get("retention_days"), "redistribution": row.get("redistribution") or "",
+            "pollingSeconds": row.get("polling_seconds"),
+            "errorHistory": [{"at": e.get("at"), "error": str(e.get("error") or "")} for e in row.get("error_history") or []
+                             if isinstance(e, dict)]}
 
 
 def to_legacy_page(body: dict) -> dict:

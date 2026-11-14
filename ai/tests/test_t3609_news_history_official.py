@@ -66,9 +66,10 @@ def _run(c, reports_by_source: dict[str, bytes | Exception], batch: list[dict], 
 def test_every_official_source_has_a_state_a_licence_and_a_verified_check():
     assert {s["id"] for s in OFFICIAL_SOURCES} >= {"nse-announcements", "rbi-press-releases", "sebi-updates"}
     for s in OFFICIAL_SOURCES:
-        assert s["state"] in STATES and s["tier"] == "OFFICIAL" and s["url"].startswith("https://")
+        assert s["state"] in STATES and s["tier"] in ("OFFICIAL", "AGGREGATOR") and s["url"].startswith("https://")
         assert s["licence"]["status"] and s["licence"]["content"] == "METADATA_AND_LINK" and s["licence"]["attribution"]
-        assert s["verified"]["checked_at"] and s["verified"]["http"] == 200 and s["cadence_seconds"] >= 900
+        assert s["verified"]["checked_at"] and s["cadence_seconds"] >= 900
+        assert s["state"] != "ENABLED" or s["verified"]["http"] == 200   # T-3611: enabled only after a good read
 
 
 def test_only_enabled_sources_are_fetched_and_each_at_most_once_per_cadence(monkeypatch):

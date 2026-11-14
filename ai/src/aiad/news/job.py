@@ -15,7 +15,7 @@ import socket
 import threading
 from datetime import UTC, datetime
 
-from aiad.news import collector, health, history, official, sources, store, universe
+from aiad.news import collector, health, history, official, releases, sources, store, universe
 
 _run_lock = threading.Lock()
 _rotation = collector.Rotation(active=int(os.environ.get("AIAD_NEWS_ACTIVE_SOURCES", "24") or 24))
@@ -87,6 +87,7 @@ def run_once(*, fetch: collector.Fetch | None = None, now: datetime | None = Non
                 new_keys = store.upsert(conn, stories, now)
                 health.record(conn, got["stats"], now)
                 kept = history.record(conn, got.get("reports", []), now)   # T-3609: every report as first seen
+                kept["releases"] = releases.record(conn, got.get("reports", []), now)   # T-3611: actual release times
                 indexed, index_error = _index_into_knowledge(conn)
                 ok = sum(1 for s in got["stats"] if s["ok"])
                 errors = got["errors"] + ([{"source": "knowledge", "error": index_error}] if index_error else [])

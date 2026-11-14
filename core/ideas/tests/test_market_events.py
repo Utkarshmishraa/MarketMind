@@ -168,9 +168,10 @@ def test_download_stores_pushes_ban_and_keeps_last_good_on_failure(tmp_path):
 
     results = cli.download(cfg, http=http_for(Nse(), tmp_path), now=lambda: FETCHED,
                            push_transport=httpx.MockTransport(orchestrator))
-    # the T-377 constituent source is not in this test config (covered by test_t377_rules_verification.py)
+    # the T-377 constituent source and the T-3611 release sources are not in this test config (covered by
+    # test_t377_rules_verification.py and test_t3611_macro_releases.py)
     assert {k: v["status"] for k, v in results.items()} == dict.fromkeys(
-        [n for n in cli.SOURCE_ORDER if n != "nifty50_constituents"], "OK")
+        [n for n in cli.SOURCE_ORDER if n != "nifty50_constituents" and n not in cli.rel.RELEASE_SOURCES], "OK")
     assert cli.exit_code(results) == 0
     assert pushed == [{"symbols": ["AMBUJACEM", "BANDHANBNK", "SAIL"], "as_of": "2026-10-05", "source": "NSE"}]
     store = EventStore(tmp_path / "events")
