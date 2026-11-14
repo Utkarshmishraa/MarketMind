@@ -36,10 +36,6 @@ from src.services.knowledge_client import (
     ensure_rag_schema,
 )
 
-from src.services.ticker_intelligence_service import (
-    start_background_scanner,
-)
-
 from src.services.wealth_db import (
     ensure_wealth_schema,
 )
@@ -178,7 +174,6 @@ async def lifespan(app: FastAPI):
         "application_starting",
         environment=settings.environment,
         data_dir=str(settings.data_dir),
-        scanner_enabled=settings.scanner_enabled,
         backtest_enabled=settings.backtest_enabled,
         backtest_years=settings.backtest_years,
     )
@@ -290,31 +285,6 @@ def create_app() -> FastAPI:
     # Background services
     # ------------------------------------------------------------------
 
-    if (
-        settings.scanner_enabled
-        and "PYTEST_CURRENT_TEST" not in os.environ
-    ):
-        log.event(
-            "ticker_scanner_starting",
-            component="SCANNER",
-        )
-
-        try:
-            start_background_scanner()
-
-            log.event(
-                "ticker_scanner_started",
-                component="SCANNER",
-            )
-
-        except Exception as exc:
-            log.exception_event(
-                "ticker_scanner_start_failed",
-                component="SCANNER",
-                error_type=type(exc).__name__,
-                error=str(exc),
-            )
-
     app.include_router(router)
     app.include_router(wealth_router)
     app.include_router(fno_router)
@@ -327,9 +297,6 @@ def create_app() -> FastAPI:
         "application_ready",
         schemas=schema_results,
         routes_registered=True,
-        background_scanner=(
-            settings.scanner_enabled
-        ),
     )
 
     return app

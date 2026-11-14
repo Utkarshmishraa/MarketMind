@@ -4,7 +4,7 @@
 // The symbol's price is the header's (an index) or the chart's (a stock), its levels are Charts' and the Desk's, its news
 // is the News page's: here they are links ("Open in Charts ›", "News on <symbol> ›"), never a second copy.
 // Pure: no fetch, no React. Every figure comes from a read the app already makes:
-// - the symbol list: Charts' ticker universe (DATASETS.tickerUniverse, the instrument list already loaded; no Kite call
+// - the symbol list: Charts' stock list (DATASETS.stockList, the instrument list already loaded; no Kite call
 //   per keystroke) and the four NSE option indices (components/chart/model INDICES);
 // - past ideas: the Orchestrator's ideas list (newest first), with each idea's own status and realised legs.
 // Decision support only: nothing here approves, sizes or orders anything.

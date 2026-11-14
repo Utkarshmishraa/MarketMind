@@ -1,4 +1,4 @@
-"""Fixed signal and alert-gate parameters for the server's technical-analysis scan (T-2455).
+"""Fixed signal and entry-gate parameters for the server's technical analysis (T-2455).
 
 These were the defaults of the runtime-parameter store of the old signal calibration stack. That stack (walk-forward
 calibration over the old yfinance backtest engine, no costs) was retired on 30 Oct 2026 (owner decision, T-2455: one
@@ -6,7 +6,8 @@ backtest engine, backtest). The values below are FROZEN at the last calibrated s
 the effective values because the live parameter store held no saved profile (checked 30 Oct 2026: the three
 signal_runtime_* tables are empty). Their source is that last calibration, not a primary source, so every value is
 UNCALIBRATED (core/config/settings_registry.yaml code_constants). To change one, edit it here with a backtest result.
-Readers: market_data_service (score and entry-gate weights) and ticker_intelligence_service (alert confidence floors).
+Reader: market_data_service (score and entry-gate weights). T-3610: the alert confidence floors went with the
+broker's ticker scanner.
 """
 
 from __future__ import annotations
@@ -19,15 +20,6 @@ SIGNAL_PARAMS: dict[str, float] = {
     "watch_negative_score_threshold": -0.35,
     "book_profit_watch_score_threshold": -0.75,
     "sell_score_threshold": -1.2,
-    "actionable_confidence_floor": 0.80,
-    "informational_confidence_floor": 0.72,
-    "actionable_confidence_relax_max": 0.08,
-    "actionable_confidence_tighten_max": 0.04,
-    "breakout_volume_floor": 1.3,  # was 1.5 — alert gate volume floor for BREAKOUT/BREAKDOWN
-    "breakout_volume_relax_max": 0.30,
-    "breakout_volume_tighten_max": 0.30,
-    "partial_confidence_margin": 0.04,
-    "partial_volume_margin": 0.20,
     # RSI: approaching oversold is context, not a standalone BUY signal.
     # Cap below the trend-alignment weight so trend dominates.
     "rsi_oversold_strong_weight": 0.30,   # RSI < 30 — meaningfully oversold

@@ -356,36 +356,6 @@ export function subscribeLivePricesStream(onPrice, symbols) {
   } };
 }
 
-export async function getTickerScanStatus() {
-  const response = await tracedFetch('/api/broker/tickers/scan/status', { cache: 'no-store' });
-  if (!response.ok) {
-    // CURRENT_STATE 7 Oct ("Scan status unavailable" over LAN, cause unconfirmed): keep the reason the gate or the
-    // service gave (for example, 502 from an unavailable upstream) so the banner can show it.
-    let detail = '';
-    try { detail = (await response.json())?.detail || ''; } catch { /* not JSON */ }
-    throw new Error(`${typeof detail === 'string' && detail ? detail : 'Failed to fetch ticker scan status'} (HTTP ${response.status})`);
-  }
-  return response.json();
-}
-
-export async function triggerTickerScan(payload = {}) {
-  const response = await tracedFetch('/api/broker/tickers/scan/run', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(payload),
-  });
-  if (!response.ok) {
-    let message = 'Failed to trigger ticker scan';
-    try {
-      const body = await response.json();
-      if (body?.detail) message = body.detail;
-      else if (body?.message) message = body.message;
-    } catch {}
-    throw new Error(message);
-  }
-  return response.json();
-}
-
 // ── Broker account management ─────────────────────────────────────────────────
 export async function getBrokerAccounts() {
   const res = await tracedFetch('/api/broker/accounts', { cache: 'no-store' });

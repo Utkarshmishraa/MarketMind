@@ -39,8 +39,18 @@ export function scanStatusError(error) {
   return reason ? `Scan status unavailable: ${reason}` : 'Scan status unavailable';
 }
 
-export function useScanStatus(getStatus) {
-  const read = useLiveQuery({key: ['server', '/api/broker/tickers/scan/status'], queryFn: getStatus, intervalMs: 10_000, market: true});
+/** T-3610: the research scan is the ideas service's daily ranking (POST /api/ideas/list/scan); its progress is that
+ *  service's scan state (GET /api/ideas/list/status: state, done of total). Was the broker's retired ticker scanner. */
+export const RESEARCH_SCAN_STATUS_PATH = '/api/ideas/list/status';
+export function researchScanStatus(body) {
+  const done = Number(body?.done), total = Number(body?.total);
+  const counted = body?.done != null && Number.isFinite(done) && Number.isFinite(total) && total > 0;
+  return {running: body?.state === 'RUNNING', symbolsProcessed: counted ? done : null, symbolsTotal: counted ? total : null,
+    progressPct: counted ? Math.round(Math.min(done, total) / total * 100) : null};
+}
+export function useScanStatus() {
+  const read = useLiveQuery({key: ['orchestrator', RESEARCH_SCAN_STATUS_PATH], url: `${ORCHESTRATOR_URL}${RESEARCH_SCAN_STATUS_PATH}`,
+    intervalMs: 10_000, market: true, select: researchScanStatus});
   return {...read, error: read.error ? scanStatusError(new Error(read.error)) : '', at: read.updatedAt, reload: read.refetch};
 }
 
