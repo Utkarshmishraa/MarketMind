@@ -115,6 +115,7 @@ JOB_WORDS = {
     "backtest_run": "backtest of the idea families + gate cache",
     "backtest_certify": "holdout certification of family cells",
     "backtest_stale_rebuild": "after-close gate cache rebuild when the code changed it",
+    "backtest_verdicts": "the next session's backtest verdict file the ideas service reads",
     "user_strategies_replay": "your own strategies, research only",
     "lab_strategies_replay": "the research strategies S01-S03 on development sessions, research only",
     "fo_bhavcopy_fetch": "fetches the session's NSE F&O end-of-day file into the inbox if NSE has published it, else the next night (never waits)",

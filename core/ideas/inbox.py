@@ -294,8 +294,8 @@ class Inbox:
                   message: str, payload: dict, symbol: str | None = None, event_at: str | None = None,
                   status: str = "PENDING_APPROVAL") -> dict:
         """Idempotent insert inside the caller's transaction; conflicting content is rejected. ``status`` is the
-        initial status: PENDING_APPROVAL (default), HELD_BACKTEST / INFO_ONLY from the T-225 enforce path, or
-        ALERT_ONLY for T-229 personal events."""
+        initial status: PENDING_APPROVAL (default), INFO_ONLY, HELD_BACKTEST (history and its tests: no live writer since
+        T-3591, D-013) or ALERT_ONLY for T-229 personal events."""
         if not event_id or not message:
             raise ValueError("An event_id and message text are required")
         if status not in ("PENDING_APPROVAL", HELD_BACKTEST, INFO_ONLY, ALERT_ONLY):

@@ -51,7 +51,7 @@ def _with_list(s: IdeaStore) -> None:
 
 
 def _save(s: IdeaStore, idea) -> None:
-    s.save_ideas([idea], screen=_screen(idea), detected_at=idea.entry_at, live_session=DAY)
+    s.save_ideas([idea], verdicts=_screen(idea), detected_at=idea.entry_at, live_session=DAY)
 
 
 def _alert(s: IdeaStore, idea_id: str) -> dict:

@@ -11,6 +11,7 @@ SIMULATED cells, rows and verdicts; no Kite, no network, no orders.
 """
 from __future__ import annotations
 
+from backtest.core import live_verdict
 import copy
 
 from backtest import model_bound
@@ -101,15 +102,15 @@ def test_certification_list_says_modelled_cells_are_an_upper_bound():
 
 
 def test_the_desk_figures_of_a_modelled_verdict_carry_the_label_and_still_hold():
-    result = backtest_gate.evaluate(subject(), EVENT, regime(), modelled_bundle(), COMMITTED)
+    result = live_verdict.evaluate(subject(), EVENT, regime(), modelled_bundle(), COMMITTED)
     assert result["verdict"] == "HOLD" and result["code"] == "MODELLED_SCREEN_ONLY"   # a label is never a pass
     assert result["upper_bound"]["state"] == "UPPER_BOUND"
     assert result["upper_bound"]["text"] == model_bound.text_of(model_bound.benchmark())
-    assert backtest_gate.hold_figures(result)["upper_bound"] == result["upper_bound"]
+    assert live_verdict.hold_figures(result)["upper_bound"] == result["upper_bound"]
     config = copy.deepcopy(COMMITTED)
     config["gate"]["layers"]["OPTION"] = REAL
-    real = backtest_gate.evaluate(subject(), EVENT, regime(), bundle(own=good_cell(layer=REAL)), config)
-    assert real["upper_bound"] is None and "upper_bound" not in backtest_gate.hold_figures(real)
+    real = live_verdict.evaluate(subject(), EVENT, regime(), bundle(own=good_cell(layer=REAL)), config)
+    assert real["upper_bound"] is None and "upper_bound" not in live_verdict.hold_figures(real)
 
 
 def test_stage_and_proof_lines_say_upper_bound(cfg):  # noqa: F811

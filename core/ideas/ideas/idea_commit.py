@@ -13,7 +13,7 @@ from datetime import date, datetime, timedelta
 import shared.session
 from shared.contracts.kite_names import index_root
 from ideas import stage_timing
-from ideas.ideas import backtest_gate, equity_tenure, liquidity, risk_gate
+from ideas.ideas import equity_tenure, liquidity, risk_gate
 from ideas.ideas.bar_reads import PASS_LANE, five_minute_start
 from ideas.ideas.entries import IDEA_ENTRY_EVENTS, label_late_entries, log_late_entries, max_entry_age_s
 from ideas.ideas.evidence import compute_outcome, entry_event
@@ -141,18 +141,10 @@ class IdeaCommit:
                     ghosts.append(idea_from_stored(item))
                 except (KeyError, TypeError, ValueError):
                     continue
-            held_ideas = {g.idea_id for g in ghosts if any("backtest_hold" in e.detail for e in g.events)}
             universe = ghosts + fresh
-            # T-564: the risk.yaml read in a thread, never on the loop (T-878: no capital snapshot read any more).
-            # D-013 (owner 12 Nov 2026): an unreadable risk.yaml gives False: nothing is held for backtest reasons.
-            if not await asyncio.to_thread(backtest_gate.enforce_mode):
-                # off / advisory (the committed config): exactly the Batch 2 path; save_ideas stores the verdicts.
-                apply_notification_budget(universe, params)
-                screen = None
-            else:
-                # T-225 Batch 3 enforce: gate -> budget (held ideas take no slot) -> duplicate silencing -> save.
-                screen = await asyncio.to_thread(self.store.backtest_screen, fresh)
-                apply_notification_budget(universe, params, set(screen.held_ideas) | held_ideas)
+            # D-013 (owner 12 Nov 2026): a backtest verdict never holds an idea, so every idea takes its budget slot;
+            # save_ideas reads the night's verdicts (T-3591) and stores them as labels.
+            apply_notification_budget(universe, params)
             detected = self.clock()
             # T-1249: a new entry seen after the timeliness target is labelled LATE (shown, never suppressed)
             known = {e.get("event_id") for item in stored for e in (item.get("events") or [])}
@@ -172,10 +164,10 @@ class IdeaCommit:
                                                 max_entry_age_s(params), self._live_price,
                                                 chase_limit if isinstance(chase_limit, (int, float)) else None)
             log_late_entries(self.last_late, self.state.get("timeliness") or {}, PASS_LANE.get())
-            # T-225: saving also reads the backtest gate cache (file + SQLite I/O); keep it off the event loop.
+            # T-225 / T-3591: saving also reads the nightly backtest verdict file; keep it off the event loop.
             # T-365 (K-003): a live pass observes today only; past-session ideas it re-simulates are context, never
             # new live records (they belong to the replay store) and past-dated events are never routed as alerts.
-            created = len(await asyncio.to_thread(self.store.save_ideas, fresh, None, screen, detected,
+            created = len(await asyncio.to_thread(self.store.save_ideas, fresh, None, None, detected,
                                                   live_session=today))
             self._note_latency(self.store.last_save, detected)
             await asyncio.to_thread(self._record_outcomes, fresh, bars_for)

@@ -105,42 +105,21 @@ idea_gate:
 # The statistics settings (bootstrap ci_level / samples, cost_stress_multiplier, peer min_peers / shrinkage_k,
 # fold_unit) live once, in backtest.yaml gate_cache; they are not repeated here.
 backtest_gate:
-  # off:     no verdict is computed or stored.
-  # enforce: T-225 Batch 3: an entry event whose verdict
-  #          is not ELIGIBLE is recorded as HELD_BACKTEST (never pending, no notification-budget slot, listed under
-  #          "Held by backtest gate"), later events of a held idea are held too, and pipeline ALERT decisions need
-  #          the BACKTEST_GATE release gate. When switching, also drop historical_expectancy from
-  #          idea_gate.non_blocking_checks (superseded, design 3.5).
-  # enforce_negative: T-1357: the enforce holding path for ONE case only: an entry event whose verdict carries a
-  #          backtest expectancy after costs below zero (the deciding cell: the symbol's own, else the shrunk peer
-  #          cell the verdict used) is HELD_BACKTEST, with its figures in payload.backtest_hold, and later events of
-  #          that idea are held too. Unknown expectancy (UNPROVEN or REGIME_INELIGIBLE without a figure, no cell, a
-  #          stale cache), zero and positive cells keep the advisory routing (pending, sound); the index plan and the
-  #          release gates are as in advisory and historical_expectancy stays a non-blocking check.
-  # advisory: T-2261: the verdict is computed, stored and shown on every card, routing, PENDING_APPROVAL, the T-198
-  #          risk gate and approvals unchanged (T-225 Batch 2); nothing is ever
-  #          HELD_BACKTEST, and the Desk's Ready-to-take rule (ideas/ideas/desk_action.py) shows it as an
-  #          advisory line instead of blocking on it. Every other check (risk gate, liquidity, entry triggered, entry
-  #          window, loss filters, honest data) still gates Ready.
-  # mode and allow_override are routing policy: they are not part of the gate config_version, so
-  # changing them does not invalidate the cache (gate_store._verdict_inputs hashes advisory / enforce /
-  # enforce_negative as one value and allow_override as false). T-2351: the old shadow mode is deleted (INVALID_MODE).
-  # Enforcing again needs the owner's approval (T-775).
-  # T-1357 (owner, 22 Oct 2026 ~15:00, docs/DECISIONS.md): "Yes: families whose backtest expectancy after costs is
-  # negative are held from sound and To decide, shown in a visible 'Held by backtest' section with the numbers;
-  # everything else unchanged. Keep improving those families with replay-tested fixes."
-  # T-2261 (owner, 29 Oct 2026 ~16:30 IST, docs/DECISIONS.md D-011): "flip the switch today", ALL FAMILIES: the
-  # backtest is advisory for every family. Supersedes T-1357 / T-1358 / T-2077 holding and the 28 Oct UI-rethink rule
-  # A1 "backtest not negative" for Ready to take. Cards held before the switch keep their stored status (history).
-  # D-013 (owner 12 Nov 2026 ~19:00 IST, docs/DECISIONS.md): "going forward i dont want any alerts to be blocked now
-  # since we have data for backtesting". The Desk no longer reads this mode (a backtest result never blocks Ready) and
-  # an unreadable risk.yaml holds nothing here; the holding modes are retired (their code awaits deletion).
+  # off:      no verdict is computed or stored.
+  # advisory: T-2261 / D-013: the verdict is computed nightly in the jobs container (backtest.core.live_verdict, T-3591),
+  #           read by the ideas service from the verdict file, stored and shown on every card; routing,
+  #           PENDING_APPROVAL, the T-198 risk gate and approvals are unchanged, nothing is ever HELD_BACKTEST, and the
+  #           Desk's Ready-to-take rule (ideas/ideas/desk_action.py) shows it as an advisory line, never a block.
+  #           Every other check (risk gate, liquidity, entry triggered, entry window, loss filters, honest data) still
+  #           gates Ready.
+  # The mode changes no cell and no verdict, so it is not part of the gate config_version (gate_store._verdict_inputs
+  # hashes advisory as one fixed value). T-2351: the old shadow mode is deleted; T-3591: the holding modes enforce and
+  # enforce_negative (T-225 Batch 3, T-1357) and their allow_override switch are deleted (D-013, owner 12 Nov 2026
+  # ~19:00 IST, docs/DECISIONS.md: "going forward i dont want any alerts to be blocked now since we have data for
+  # backtesting"). Any other value is INVALID_MODE (a labelled "not available" verdict). Cards held before D-011 keep
+  # their stored HELD_BACKTEST status (history).
   mode: advisory
   applies_to: [EQUITY]   # option ideas come from the options alert lane, which no gate holds
-  allow_override: true                       # D3: holding modes only; true = a HELD_BACKTEST idea may be approved
-  #                                            with a written reason (idea_gate.min_override_chars), else 409.
-  #                                            T-1357 (owner, 22 Oct): true for the enforce_negative holds, as for
-  #                                            thin contracts; switching to mode enforce needs a fresh owner decision
   min_trades: 200                            # per cell; D-16 certification standard
   min_sessions: 40                           # distinct development/holdout sessions
   min_t_stat: 3                              # one observation per session, each session's mean trade R

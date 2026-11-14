@@ -27,9 +27,7 @@ def equity_count_limits(params: dict) -> bool:
 # told about, and never left without the stop move for one they were.
 
 
-def apply_notification_budget(ideas: list[Idea], params: dict, held_ideas: set[str] | None = None) -> None:
-    """``held_ideas`` (T-225 enforce only): ideas the backtest gate holds take no slot; they are routed (as
-    HELD_BACKTEST) when they qualify. None / empty = exactly as before."""
+def apply_notification_budget(ideas: list[Idea], params: dict) -> None:
     budget = params["notifications"]
     limits = fno_count_limits(params)
     equity_limits = equity_count_limits(params)
@@ -50,9 +48,6 @@ def apply_notification_budget(ideas: list[Idea], params: dict, held_ideas: set[s
                 key, cap = "OPTION", (budget["options_per_session"] if limits else float("inf"))
             else:
                 key, cap = idea.side, (budget["equity_per_side_per_session"] if equity_limits else float("inf"))
-            if held_ideas and idea.idea_id in held_ideas:
-                idea.notify = True
-                continue
             idea.notify = used[key] < cap
             if idea.notify:
                 used[key] += 1

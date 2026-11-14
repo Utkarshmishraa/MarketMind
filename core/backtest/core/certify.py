@@ -397,7 +397,7 @@ def track_record(trades: list[dict], bt_config: dict, gate: dict, library: dict,
     no S1 state; certification would be circular), so this measures the cell thresholds and regime eligibility only.
     Deterministic: the bootstrap is seeded per cell. T-2421: gate_cells and the tallied trades both judge the
     certified exit (stats.judged_rows)."""
-    from ideas.ideas.backtest_gate import evaluate, subject
+    from backtest.core.live_verdict import evaluate, subject
     lib = copy.deepcopy(library)
     for fam in (lib.get("families") or {}).values():
         fam.pop("direction_filter", None)

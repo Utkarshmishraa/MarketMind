@@ -384,7 +384,7 @@ def read_recent_inputs(trades_path: Path, rejected_path: Path, previous: str | N
 
 def previous_covered(reader: Any, latest: dict | None) -> str | None:
     """``covered_through`` (the gate's one rule) of the COMPLETE run before ``latest``; None when there is none."""
-    from ideas.ideas.backtest_gate import covered_through
+    from backtest.core.live_verdict import covered_through
     if not latest or not latest.get("started_at") or not hasattr(reader, "connect"):
         return None
     with reader.connect() as conn:
@@ -540,9 +540,9 @@ def _page_build() -> dict:
     built = attach_recent(summary, opened[0] if opened else None)
     # T-2432: what each idea still misses for certification, from the certification run's own report (one read)
     built["closest_to_certified"] = _closest(summary.get("config_version"))
-    # T-2447: the exit these figures judge (T-2421), in words from the one switch (backtest_gate.judged_exit_words), so
+    # T-2447: the exit these figures judge (T-2421), in words from the one switch (live_verdict.judged_exit_words), so
     # the page names it next to every figure; the setting is part of the rule version, so it is kept with the answer
-    from ideas.ideas.backtest_gate import judged_exit_words
+    from backtest.core.live_verdict import judged_exit_words
     built["judged_exit"] = judged_exit_words()
     return built
 

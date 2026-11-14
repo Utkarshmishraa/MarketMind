@@ -8,6 +8,7 @@ Decisions (documented in shared.session.day_state):
 Dates: NSE/FAOP/71777 (2026 holidays: 20 Oct 2026 Diwali Laxmi Pujan). Synthetic calendars; no Kite, no orders."""
 from __future__ import annotations
 
+from backtest.core import live_verdict
 import importlib.util
 import json
 import re
@@ -83,7 +84,7 @@ def test_every_session_count_agrees(cal, day, state, answer):
     assert ms.may_be_session(day, sched.closed_days()) is want
     assert option_facts.is_trading_day(day, sched.closed_days()) is want
     assert desk_day.is_trading_day(day, sched.closed_days()) is want
-    assert backtest_gate.trading_day(day, MarketSessionEngine(cal)) is want
+    assert live_verdict.trading_day(day, MarketSessionEngine(cal)) is want
     files = settings_overview.Files(MIA.parent, config_dir=cal.parent)
     assert settings_overview.is_trading_day(datetime(day.year, day.month, day.day, 10, tzinfo=IST), files) is want
 

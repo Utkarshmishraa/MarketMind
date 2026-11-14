@@ -99,6 +99,7 @@ def test_a_broken_switch_fails_loudly():
 
 
 def test_the_card_line_names_the_managed_exit():
-    from ideas.tests.test_t2261_backtest_advisory import losing_card
-    line = desk_action.backtest_advisory(losing_card())
+    from ideas.tests.test_t2111_desk_action import take_card
+    from ideas.tests.test_t2261_backtest_advisory import LOSING
+    line = desk_action.backtest_advisory(take_card(payload__backtest_gate={**LOSING, "judged_exit": "managed exit"}))
     assert line["text"].startswith("Backtest (managed exit): loses ₹186 / lot after costs"), line

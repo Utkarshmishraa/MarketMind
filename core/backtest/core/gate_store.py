@@ -35,8 +35,8 @@ CONFIG_DIR = Path(__file__).resolve().parents[2] / "config"
 CLOSURE_ROOTS = ("backtest.core.cli", "backtest.core.engine", "backtest.core.stats",
                  "backtest.core.incremental", "backtest.core.certify", "backtest.core.gate_rules")
 NOT_RESULT_INPUTS = (   # reached by an import, but no cell or certification depends on them (never traversed)
-    "ideas/ideas/backtest_gate.py",   # live verdict + routing; certify uses its evaluate for the report-only
-                                             # track record. The threshold rules are backtest/core/gate_rules.py
+    "backtest/core/live_verdict.py",   # the live verdict file (T-3591); certify uses its evaluate for the
+                                             # report-only track record. The threshold rules are backtest/core/gate_rules.py
     "ideas/ideas/risk_gate.py",       # certify reads risk.yaml through it; the backtest_gate block is hashed
     "backtest/core/lookup.py",         # the advisory stats lookup of `cli show`
     "backtest/kite_session.py",            # the Kite-session exit code of the fetch step
@@ -281,25 +281,20 @@ def family_status(library: dict, family: str | None) -> str:
     return status if status in STATUSES else "UNPROVEN"
 
 
-# The hash input of every routing mode: the Batch 2 mode name, kept as a literal (T-2351 deleted that mode) because
+# The hash input of the advisory mode: the Batch 2 mode name, kept as a literal (T-2351 deleted that mode) because
 # changing it would re-key every cached backtest version.
 HASHED_MODE = "shadow"
 
 
 def _verdict_inputs(block):
-    """The risk.yaml backtest_gate block as it enters the version hash. Routing policy changes no cell and no
-    verdict, so it must not invalidate the cache: every routing mode hashes
-    as ``HASHED_MODE`` (switching advisory <-> enforce keeps the nightly cache valid) and ``allow_override`` hashes
-    as false. Everything else is hashed as before, so the committed config keeps exactly the version it had in
-    Batch 2."""
+    """The risk.yaml backtest_gate block as it enters the version hash. The mode changes no cell and no verdict, so
+    advisory hashes as ``HASHED_MODE``. T-3591 (D-013): the holding modes and their allow_override switch are deleted,
+    which changed this version once."""
     if not isinstance(block, dict):
         return block
     out = dict(block)
-    # T-1357: enforce_negative is routing policy too; T-2261: so is advisory (it changes no cell and no verdict)
-    if out.get("mode") in ("advisory", "enforce", "enforce_negative"):
+    if out.get("mode") == "advisory":   # T-2261: advisory changes no cell and no verdict
         out["mode"] = HASHED_MODE
-    if "allow_override" in out:
-        out["allow_override"] = False
     return out
 
 

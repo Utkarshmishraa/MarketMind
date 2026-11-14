@@ -67,7 +67,7 @@ def _accept_tracker(store: IdeaStore, n: int, event_type: str, hhmm: str) -> Non
 def day(tmp_path, monkeypatch):
     live = tmp_path / "live"
     monkeypatch.setenv("ORCHESTRATOR_DB_PATH", str(live / "orchestrator.sqlite3"))
-    from ideas.tests.test_backtest_gate_enforce import committed_gate_mode
+    from ideas.tests.test_backtest_gate_advisory import committed_gate_mode
     committed_gate_mode(monkeypatch, "advisory")   # no gate cache here: T-2077 (its own tests) would hold every entry
     ideas = fixture_ideas()
     store = IdeaStore(tmp_path / "ideas_replay.sqlite3", "REPLAY")

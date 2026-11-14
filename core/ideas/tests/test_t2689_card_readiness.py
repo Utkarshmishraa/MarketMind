@@ -208,7 +208,7 @@ def test_a_34_min_late_successor_activation_is_missed(store, monkeypatch):  # no
     idea.emit("ACTIVATED", idea.events[0].at, 10.0, stop=8.0, targets=[11.0, 12.0, 13.0])
     assert all(MISSED_DETAIL_KEY not in e.detail for e in idea.events)    # as the successor path saved it
     day = idea.opened_session
-    store.save_ideas([idea], screen=None, detected_at=datetime.combine(day, time(12, 54), IST), live_session=day)
+    store.save_ideas([idea], verdicts=None, detected_at=datetime.combine(day, time(12, 54), IST), live_session=day)
     rows = _inbox(store, idea.idea_id)
     assert [s for _, s, _, _ in rows] == ["ALERT_ONLY"]                   # old: PENDING_APPROVAL entry cards
     etype, _, title, payload = rows[0]
