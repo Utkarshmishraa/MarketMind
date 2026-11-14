@@ -18,6 +18,19 @@ compared (HIST_BACKFILL bars are Kite's own candle). Per class (STOCK / INDEX / 
 
     python -m backtest.tools.bar_parity --data <volume copy replay-data/data> --from 2026-11-02 --to 2026-11-12
         --out parity.json
+
+T-3593, per live stock family, the family's OWN trigger code on both bar sets (the same common minutes):
+``S01_ORB`` strategy_lab's s01_orb (the research family the engine runs on its 5-minute bars: the first 5-minute close
+beyond the opening range) and ``SCANNER_ORB`` the scanner's ORB_UP / ORB_DOWN (collector.scanner.DayTracker: the first
+closed 5-minute bar beyond the first ``orb_minutes`` 1-minute bars; the tag the 44 EMA pullback's pre-filter reads).
+"fired live" = the trigger on the collector's tick bars, "fires on Kite bars" = on Kite's candles; the trigger only (the
+indicator rejections, ATR and volume, are not applied: both sides alike). Nightly (jobs ``bar_parity``):
+
+    python -m backtest.tools.bar_parity night --session YYYY-MM-DD
+
+writes the session's figures to ``<replay data>/backtest/bar_parity/sessions/<session>.json`` and the last
+``NIGHT_WINDOW`` sessions' per-family agreement to ``latest.json`` (Backtest > Results, the research card, reads it through
+``view``). RESEARCH: a measurement, nothing is changed; no Kite call.
 """
 from __future__ import annotations
 
@@ -25,7 +38,7 @@ import argparse
 import gzip
 import json
 from collections import defaultdict
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from statistics import median
 
@@ -100,15 +113,106 @@ def agreement(kite: set, live: set) -> dict:
             "precision": round(both / len(live), 3) if live else None}
 
 
-def compare_day(kite: dict[str, Bar], live: dict[str, Bar], session: str = "") -> dict:
-    """One instrument-session: price diffs and the trigger events on the minutes both hold."""
+def compare_day(kite: dict[str, Bar], live: dict[str, Bar], session: str = "", families: dict | None = None) -> dict:
+    """One instrument-session: price diffs and the trigger events on the minutes both hold; ``families``
+    (``family_triggers()``, a stock with a dated ``session``): also each live stock family's own trigger on both sets."""
     common = sorted(set(kite) & set(live))
     kb, lb = [kite[m] for m in common], [live[m] for m in common]
     ko, lo = orb60(kb), orb60(lb)
-    return {"session": session, "diffs": price_diffs(kite, live), "orb": (ko, lo),
-            "CLOSE_BREAK20": (break_events(kb, False), break_events(lb, False)),
-            "WICK_BREAK20": (break_events(kb, True), break_events(lb, True)),
-            "EMA44_CROSS": (ema_cross_events(kb), ema_cross_events(lb))}
+    out = {"session": session, "diffs": price_diffs(kite, live), "orb": (ko, lo),
+           "CLOSE_BREAK20": (break_events(kb, False), break_events(lb, False)),
+           "WICK_BREAK20": (break_events(kb, True), break_events(lb, True)),
+           "EMA44_CROSS": (ema_cross_events(kb), ema_cross_events(lb))}
+    if families and session:
+        day = date.fromisoformat(session)
+        out["families"] = {name: (fn(day, kb), fn(day, lb)) for name, fn in families.items()}
+    return out
+
+
+# -- T-3593: each live stock family's own trigger code --
+
+def _engine_1m(day: date, bars: list[Bar]) -> list:
+    """The bars as the engine's 1-minute ``collector.types.Bar`` (IST open times of ``day``)."""
+    from backtest.core.engine import IST
+    from collector.types import Bar as EngineBar
+    out = []
+    for m, o, h, l, c in bars:
+        hh, mm = m.split(":")
+        ts = datetime(day.year, day.month, day.day, int(hh), int(mm), tzinfo=IST)
+        out.append(EngineBar("PARITY", "1m", ts, o, h, l, c, 0, "HIST"))
+    return out
+
+
+def s01_orb_events(day: date, bars: list[Bar], spec) -> set[tuple[str, str]]:
+    """{(5m close "HH:MM", UP|DOWN)}: strategy_lab's s01_orb on each closed 5-minute bar of these 1-minute bars (its
+    trigger: a decision of either status; the indicator rejections do not change whether it fired)."""
+    from collector.bars import aggregate
+    from strategy_lab.strategies import Bar5, BarView, s01_orb
+    five = [Bar5(b.ts_open, b.o, b.h, b.l, b.c, b.v) for b in aggregate(_engine_1m(day, bars), "5m")]
+    out = set()
+    for i in range(len(five)):
+        close = five[i].ts_open + timedelta(minutes=5)
+        view = BarView(symbol="PARITY", kind="STOCK", bars=tuple(five[:i + 1]), atr=None, ema9=None, ema21=None,
+                       ema44=None, rsi=None, vol_mean=None, trend15=None)
+        d = s01_orb(spec, view, close)
+        if d is not None:
+            out.add((close.strftime("%H:%M"), "UP" if d.direction == "LONG" else "DOWN"))
+    return out
+
+
+def scanner_orb_events(day: date, bars: list[Bar], scfg) -> set[tuple[str, str]]:
+    """{(5m close "HH:MM", UP|DOWN)}: the minute the scanner's ORB_UP / ORB_DOWN flag (DayTracker, fed as the engine
+    feeds it: each closed 1-minute bar, then the 5-minute bar it closes) first turns on."""
+    from collector.bars import aggregate
+    from collector.scanner import DayTracker
+    one = _engine_1m(day, bars)
+    fives = {b.ts_open + timedelta(minutes=5): b for b in aggregate(one, "5m")}
+    tr, out = DayTracker(scfg, day), set()
+    for b in one:
+        tr.on_1m(b)
+        end = b.ts_open + timedelta(minutes=1)
+        if end in fives:
+            up, dn = tr.orb_up, tr.orb_dn
+            tr.on_5m(fives[end])
+            for was, now, side in ((up, tr.orb_up, "UP"), (dn, tr.orb_dn, "DOWN")):
+                if now and not was:
+                    out.add((end.strftime("%H:%M"), side))
+    return out
+
+
+def family_triggers(spec=None, scfg=None) -> dict:
+    """{family: trigger(day, bars)} with the live configs (config/research_strategies.yaml S01_ORB, the engine's scanner
+    block), read once."""
+    if spec is None:
+        from strategy_lab import load_specs
+        spec = load_specs()[0]["S01_ORB"]
+    if scfg is None:
+        from collector.config import DEFAULT_CONFIG, load_config
+        scfg = load_config(DEFAULT_CONFIG).scanner
+    return {"S01_ORB": lambda d, b: s01_orb_events(d, b, spec), "SCANNER_ORB": lambda d, b: scanner_orb_events(d, b, scfg)}
+
+
+FAMILY_WORDS = {"S01_ORB": "Opening-range breakout (S01_ORB, research family)",
+                "SCANNER_ORB": "Scanner opening-range tag (ORB_UP / ORB_DOWN, read by the 44 EMA pullback's pre-filter)"}
+COUNTS = ("fired_live", "fires_on_kite", "both")
+
+
+def _shares(title: str, live: int, kite: int, both: int) -> dict:
+    either = live + kite - both
+    return {"title": title, "fired_live": live, "fires_on_kite": kite, "both": both,
+            "agreement": round(both / either, 3) if either else None,
+            "kite_also_live": round(both / kite, 3) if kite else None,
+            "live_also_kite": round(both / live, 3) if live else None}
+
+
+def family_agreement(days: list[dict]) -> dict:
+    """Per family: fired live, fires on Kite bars, both (same minute and side) and the shares."""
+    out = {}
+    for name, title in FAMILY_WORDS.items():
+        k = {(i, e) for i, day in enumerate(days) if "families" in day for e in day["families"][name][0]}
+        l = {(i, e) for i, day in enumerate(days) if "families" in day for e in day["families"][name][1]}
+        out[name] = _shares(title, len(l), len(k), len(k & l))
+    return out
 
 
 def _pcts(values: list[float]) -> dict:
@@ -151,6 +255,8 @@ def summarize(days: list[dict]) -> dict:
         k = {(i, e) for i, day in enumerate(days) for e in day[name][0]}
         l = {(i, e) for i, day in enumerate(days) for e in day[name][1]}
         out[name] = agreement(k, l)
+    if any("families" in day for day in days):
+        out["families"] = family_agreement(days)
     return out
 
 
@@ -163,8 +269,11 @@ def _ist_minute(ts: str) -> tuple[str, str]:
 
 
 def kite_bars(path: Path, sessions: set[str]) -> dict[str, dict[str, Bar]]:
-    with gzip.open(path, "rt", encoding="utf-8") as handle:
-        body = json.load(handle)
+    if path.suffix == ".gz":
+        with gzip.open(path, "rt", encoding="utf-8") as handle:
+            body = json.load(handle)
+    else:
+        body = json.loads(path.read_text(encoding="utf-8"))
     out: dict[str, dict[str, Bar]] = defaultdict(dict)
     for row in body.get("candles") or []:
         day, m = _ist_minute(row[0])
@@ -188,8 +297,17 @@ def live_bars(folder: Path, day: str) -> dict[str, Bar]:
     return out
 
 
-def run(data: Path, first: date, last: date) -> dict:
-    bars_root = data / "market_minds" / "bars_1m"
+def _source(folder: Path, symbol: str) -> Path | None:
+    """The Kite candles file of ``symbol``: the archive writes ``<SYMBOL>.json``, a volume copy may hold it gzipped."""
+    for name in (f"{symbol}.json.gz", f"{symbol}.json"):
+        if (folder / name).exists():
+            return folder / name
+    return None
+
+
+def run(data: Path, first: date, last: date, store: Path | None = None, families: dict | None = None,
+        classes: tuple[str, ...] | None = None) -> dict:
+    bars_root = (store or data / "market_minds") / "bars_1m"
     hist, opts = data / "minute_history" / "minute", data / "backtest" / "options_minute"
     days_by_class: dict[str, list[dict]] = defaultdict(list)
     for folder in sorted(bars_root.iterdir()):
@@ -199,23 +317,110 @@ def run(data: Path, first: date, last: date) -> dict:
         if not sessions:
             continue
         option = symbol.endswith(("CE", "PE")) and any(c.isdigit() for c in symbol)
-        source = opts / f"{symbol}.json.gz" if option else hist / f"{symbol}.json.gz"
-        if not source.exists():
-            continue
         cls = "OPTION" if option else ("INDEX" if symbol.startswith("NIFTY") else "STOCK")
+        if classes is not None and cls not in classes:
+            continue
+        source = _source(opts if option else hist, symbol)
+        if source is None:
+            continue
         kite = kite_bars(source, sessions)
         for day in sorted(sessions):
             live = live_bars(folder, day)
             k = kite.get(day, {})
             if len(set(k) & set(live)) < 30:
                 continue
-            days_by_class[cls].append(compare_day(k, live, day))
+            days_by_class[cls].append(compare_day(k, live, day, families if cls == "STOCK" else None))
     return {"label": "RESEARCH: collector TICKS bars vs Kite historical candles (T-3371); nothing changed",
             "from": first.isoformat(), "to": last.isoformat(),
             "classes": {c: summarize(v) for c, v in sorted(days_by_class.items())}}
 
 
+# -- T-3593: the nightly run and the Backtest page's read --
+NIGHT_WINDOW = 10            # sessions in latest.json (UNCALIBRATED: about two weeks, the span T-3371 measured)
+OUT = Path("backtest") / "bar_parity"
+LABEL = ("RESEARCH: each live stock family's trigger on the collector's live tick bars vs on Kite's candles of the same "
+         "minutes (fired live vs fires on Kite bars); a measurement, nothing changed")
+
+
+def out_dir(root: Path | None = None) -> Path:
+    if root is None:
+        from backtest.tools.forward_paper_trial import default_root
+        root = default_root()
+    return Path(root) / OUT
+
+
+def night_body(session: str, report: dict) -> dict:
+    stock = (report.get("classes") or {}).get("STOCK") or {}
+    return {"session": session, "instrument_days": stock.get("instrument_days", 0),
+            "share_off_first_bar": stock.get("share_off_first_bar"), "share_off_later_bars": stock.get("share_off_later_bars"),
+            "families": stock.get("families") or {}}
+
+
+def window_totals(bodies: list[dict]) -> dict:
+    """latest.json from the newest NIGHT_WINDOW session bodies: per family the summed counts and the shares again."""
+    bodies = sorted(bodies, key=lambda b: b["session"])[-NIGHT_WINDOW:]
+    fams = {}
+    for name, title in FAMILY_WORDS.items():
+        rows = [b["families"][name] for b in bodies if name in (b.get("families") or {})]
+        fams[name] = _shares(title, *(sum(int(r.get(k) or 0) for r in rows) for k in COUNTS))
+    return {"label": LABEL, "status": "RESEARCH", "sessions": [b["session"] for b in bodies],
+            "instrument_days": sum(int(b.get("instrument_days") or 0) for b in bodies), "families": fams,
+            "first_bar_off": {b["session"]: b.get("share_off_first_bar") for b in bodies}}
+
+
+def _write(path: Path, body: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(body, indent=1, sort_keys=True), encoding="utf-8")
+    tmp.replace(path)
+
+
+def night(session: date, data: Path, store: Path, root: Path | None = None, families: dict | None = None) -> dict:
+    """One session's stock figures kept, then latest.json rolled up over the kept sessions."""
+    report = run(data, session, session, store=store, families=families or family_triggers(), classes=("STOCK",))
+    folder = out_dir(root)
+    _write(folder / "sessions" / f"{session.isoformat()}.json", night_body(session.isoformat(), report))
+    bodies = [json.loads(p.read_text(encoding="utf-8")) for p in sorted((folder / "sessions").glob("*.json"))]
+    latest = window_totals(bodies)
+    _write(folder / "latest.json", latest)
+    return latest
+
+
+def view(root: Path | None = None) -> dict:
+    """What the Backtest page shows (``live_vs_kite``): latest.json, or UNAVAILABLE with the reason. Read only."""
+    path = out_dir(root) / "latest.json"
+    try:
+        body = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {"state": "UNAVAILABLE", "label": LABEL,
+                "reason": "the live-vs-Kite bar check has not run yet (nightly job bar_parity)"}
+    return {"state": "OK", **body}
+
+
+def night_main(argv: list[str]) -> int:
+    import os
+    from backtest.tools.forward_paper_trial import default_root
+    parser = argparse.ArgumentParser(description="T-3593 nightly: live vs Kite bars, per live stock family")
+    parser.add_argument("--session", required=True, type=date.fromisoformat)
+    parser.add_argument("--data", default=None, help="replay data root (default MIA_BACKTEST_DATA_DIR)")
+    parser.add_argument("--store", default=None, help="collector store (default MIA_SIGNAL_DATA_DIR, else <data>/market_minds)")
+    args = parser.parse_args(argv)
+    data = Path(args.data) if args.data else default_root()
+    store = Path(args.store or os.getenv("MIA_SIGNAL_DATA_DIR") or data / "market_minds")
+    if not (store / "bars_1m").is_dir() or not (data / "minute_history" / "minute").is_dir():
+        print(f"no live bars under {store} or no minute history under {data}")
+        return 2
+    latest = night(args.session, data, store, data)
+    print(json.dumps({"sessions": len(latest["sessions"]),
+                      "agreement": {k: v["agreement"] for k, v in latest["families"].items()}}))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
+    import sys
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv[:1] == ["night"]:
+        return night_main(argv[1:])
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--data", required=True)
     parser.add_argument("--from", dest="first", type=date.fromisoformat, required=True)

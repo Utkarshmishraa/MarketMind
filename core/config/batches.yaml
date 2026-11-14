@@ -309,6 +309,20 @@ jobs:
     kite_heavy: false
     collector: true                           # T-2344: reads the collector's live 1-minute bars
 
+  - name: bar_parity
+    # T-3593: per live stock family (S01_ORB, the scanner's ORB tag) the trigger on the collector's live tick bars vs on
+    # Kite's candles of the same minutes ("fired live" vs "fires on Kite bars"), backtest.tools.bar_parity night; the last
+    # 10 sessions in <replay data>/backtest/bar_parity/latest.json (Backtest > Results, the research card). After
+    # live_reconcile (minute_history has the session by then). Reads only; no Kite call; RESEARCH, nothing changed.
+    module: backtest.tools.bar_parity
+    args: ["night", "--session", "{session}"]
+    schedule: {after_close_minutes: 30}      # the chain start (16:00 IST); runs in chain order, after live_reconcile
+    trading_days_only: true
+    catch_up: latest                          # older sessions have no live bars on a fresh machine
+    timeout_seconds: 900
+    max_retries: 1
+    kite_heavy: false                         # stored files only (live bars after the close): no running collector needed
+
   - name: capture_recover
     # T-3186 (owner 7 Nov 2026: data lost in session is always filled from Kite history): what live_reconcile's capture check found
     # missing goes into minute_history, which the replay reads first. No read on a day with nothing lost; at most 100 reads a run.

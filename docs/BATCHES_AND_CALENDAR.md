@@ -108,6 +108,7 @@ Configured jobs (the close is `market_close_ist` in batches.yaml settings; gener
 | `watch_band` | `backtest.tools.fetch_watch_band` | close + 30 min | trading days | each | 60 min | - |
 | `near_atm_band` | `backtest.tools.fetch_watch_band` | close + 30 min | trading days | each | 120 min | - |
 | `live_reconcile` | `data_quality.reconcile_day` | close + 30 min | trading days | latest | 15 min | - |
+| `bar_parity` | `backtest.tools.bar_parity` | close + 30 min | trading days | latest | 15 min | - |
 | `capture_recover` | `backtest.tools.capture_recover` | close + 30 min | trading days | each | 30 min | market-data |
 | `settle_reconcile` | `market_data.settle_reconcile` | close + 30 min | trading days | latest | 15 min | - |
 | `vix_history` | `backtest.tools.vix_history` | close + 30 min | trading days | each | 5 min | market-data |

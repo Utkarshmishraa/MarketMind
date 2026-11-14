@@ -28,6 +28,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 
+from . import first_bar
 from .bars import ONE_MIN, SEGMENT, minute_floor, session_window, to_ist
 from .store import INDEX_FUTURE_VOLUME, TRADED_VOLUME
 
@@ -160,5 +161,8 @@ def bars_view(engine, rt, since: datetime | None, now: datetime) -> dict:
             "volume_source": INDEX_FUTURE_VOLUME if getattr(rt, "kind", None) == "INDEX" else TRADED_VOLUME,
             "covers_from": _iso(covers) if covers is not None else None,
             "complete_through": _iso(through), "gap_open": _gap_open(engine, rt), "truncated": truncated,
+            # T-3593: a stock's first bar of today: Kite's settled candle, or provisional (live ticks) until it is read
+            **({"first_bar": first_bar.view(engine.first_bar_record(rt.symbol))}
+               if getattr(rt, "kind", None) == "STOCK" and hasattr(engine, "first_bar_record") else {}),
             "bars": [{"ts_open": _iso(b.ts_open), "o": float(b.o), "h": float(b.h), "l": float(b.l), "c": float(b.c),
                       "v": int(b.v)} for b in rows]}

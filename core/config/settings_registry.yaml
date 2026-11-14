@@ -5304,6 +5304,19 @@ settings:
     max_retries: 1
     kite_heavy: false
     collector: true
+  - name: bar_parity
+    module: backtest.tools.bar_parity
+    args:
+    - night
+    - --session
+    - '{session}'
+    schedule:
+      after_close_minutes: 30
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 900
+    max_retries: 1
+    kite_heavy: false
   - name: capture_recover
     module: backtest.tools.capture_recover
     depends_on:
@@ -10749,6 +10762,8 @@ code_constants:
      reason: "a mathematical constant or a unit conversion (minutes per bar interval)"}
   - {file: core/collector/bars_read.py, class: OPERATIONS, names: ["BARS_READ_MAX", "HOLES_KEPT", "IDLE_FINAL_MARGIN_S", "IDLE_MAX_TICK_AGE_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: core/collector/first_bar.py, class: OPERATIONS, names: ["ATTEMPTS", "RETRY_S"],
+     reason: "T-3593: how often and how far apart a stock's settled first candle is asked of Kite before it stays labelled provisional for the day (5 reads, 60 s apart; UNCALIBRATED read pacing). When the first bar is final is shared.session.first_bar_final_at (BAR_SETTLE_SECONDS); no trading value"}
   - {file: core/collector/collector.py, class: OPERATIONS, names: ["BACKOFF_FACTOR", "BAR_LEASE_MAX_DEFAULT", "BAR_LEASE_MAX_TTL_S", "BAR_LEASE_TTL_S", "BROKER_TEXT_PER_MINUTE", "CONNECT_TIMEOUT_S", "GAP_SAMPLE", "ORDER_UPDATES_KEPT", "RECOVER_BATCH", "STREAM_LEAD_S", "STREAM_REJECT_RECHECK_S", "WATCH_LEASE_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/collector/gateway.py, class: OPERATIONS, names: ["RETRY_BACKOFF_S"],
