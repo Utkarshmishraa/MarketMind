@@ -66,11 +66,9 @@ def _client(monkeypatch, legs, limit_value):
     from ideas import risk_budget_router as rbr
     from ideas.tests.test_risk_budget import _router_client
 
-    async def fake_legs(url):
-        return legs, None
     client: TestClient = _router_client(monkeypatch, {"opening_balance": 100000.0, "live_balance": 90000.0,
                                                       "collateral": 0.0, "fetched_at": "2026-10-31T09:05:00+05:30"})
-    monkeypatch.setattr(rbr, "fetch_legs", fake_legs)
+    monkeypatch.setattr(rbr, "legs_from_tracker", lambda body: (legs, None))
     monkeypatch.setattr(rt, "read_limit", lambda repo: {"value": limit_value, "set_at": None, "source": "System"})
     return client
 
