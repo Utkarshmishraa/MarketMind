@@ -56,3 +56,38 @@ function Get-MmDockerFootprint {
     $out['line'] = 'DOCKER: ' + ($parts -join '; ')
     return $out
 }
+
+function Get-MmWslVhdx([string]$Distro = 'Ubuntu-22.04') {
+    # T-3340: the distro's disk file: <BasePath>\ext4.vhdx from its Lxss registry entry (read-only), else Compact-Disks' path
+    $base = $null
+    try {
+        $base = (Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Lxss' -ErrorAction Stop |
+            ForEach-Object { Get-ItemProperty $_.PSPath } | Where-Object { $_.DistributionName -eq $Distro } |
+            Select-Object -First 1).BasePath
+    } catch { $base = $null }
+    if (-not $base) { $base = "D:\WSL\$Distro" }
+    $file = Join-Path ($base -replace '^\\\\\?\\', '') 'ext4.vhdx'
+    if (Test-Path -LiteralPath $file) { return Get-Item -LiteralPath $file }
+    return $null
+}
+
+function Get-MmWslDiskFootprint {
+    # T-3340: the WSL Ubuntu disk file (ext4.vhdx) against the data df counts inside it, recorded beside Docker's
+    # (cleanup.jsonl key "wsl"). Like Docker's file it never shrinks by itself; the gap comes back only with the weekly
+    # compact (Compact-Disks.ps1). Read-only: the file size and one df. -VhdxBytes / -UsedBytes are for the tests.
+    param($VhdxBytes = $null, $UsedBytes = $null, [string]$Distro = 'Ubuntu-22.04')
+    if ($null -eq $VhdxBytes) { $v = Get-MmWslVhdx $Distro; if ($v) { $VhdxBytes = $v.Length } }
+    if ($null -eq $UsedBytes -and $null -ne $VhdxBytes) {
+        $lines = @(& wsl.exe -d $Distro -u root -- df -B1 --output=used / 2>$null)
+        $num = $lines | Where-Object { "$_".Trim() -match '^\d+$' } | Select-Object -Last 1
+        if ($num) { $UsedBytes = [double]"$num".Trim() }
+    }
+    $vhdx = if ($null -ne $VhdxBytes) { [math]::Round([double]$VhdxBytes / 1e9, 2) } else { $null }
+    $held = if ($null -ne $UsedBytes) { [math]::Round([double]$UsedBytes / 1e9, 2) } else { $null }
+    $slack = if ($null -ne $vhdx -and $null -ne $held) { [math]::Round([math]::Max([double]0, $vhdx - $held), 2) } else { $null }
+    $out = [ordered]@{ vhdx_gb = $vhdx; held_gb = $held; vhdx_slack_gb = $slack }
+    $out['line'] = if ($null -eq $vhdx) { "WSL: no $Distro disk file found" }
+        elseif ($null -eq $held) { "WSL: disk file $vhdx GB; data not measured (distro did not answer)" }
+        else { "WSL: disk file $vhdx GB for $held GB of data ($slack GB the weekly compact gives back)" }
+    return $out
+}

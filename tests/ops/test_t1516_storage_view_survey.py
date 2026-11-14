@@ -299,3 +299,30 @@ def test_t3086_watchdog_writes_the_disk_files_into_storage_json(tmp_path):
     assert body["disk_files"]["files"][0]["file_gb"] == 61.9 and body["disk_files"]["files"][0]["slack_gb"] == 39.2
     assert body["disk_files"]["compact"]["last_ok_at"] == "2026-10-17T05:00:00+00:00"
     assert body["disk_files"]["compact"]["day"] == "Saturday" and body["disk_files"]["compact"]["last_attempt"] is None
+
+
+def test_t3340_wsl_disk_file_from_the_same_cleanup_record(tmp_path):
+    """T-3340: Ubuntu's ext4.vhdx against the data in it comes from the same cleanup.jsonl record (key "wsl"), newest
+    record that has it; a record without it never blanks the last measurement, and no record means no size."""
+    log = tmp_path / "cleanup.jsonl"
+    _jsonl(log, [{"at": "2026-11-12T23:30:00+05:30", "docker": {"vhdx_gb": 85.87, "held_gb": 57.66, "vhdx_slack_gb": 28.21},
+                  "wsl": {"vhdx_gb": 72.04, "held_gb": 16.31, "vhdx_slack_gb": 55.73}},
+                 {"at": "2026-11-13T07:51:00+05:30", "docker": {"vhdx_gb": 86.0, "held_gb": 58.0, "vhdx_slack_gb": 28.0}}])
+    docker, wsl = ss.disk_files(log, tmp_path / "no.txt", tmp_path / "no.log", None)["files"]
+    assert docker["measured_at"] == "2026-11-13T07:51:00+05:30" and docker["file_gb"] == 86.0
+    assert (wsl["id"], wsl["name"], wsl["state"], wsl["measured_at"], wsl["file_gb"], wsl["data_gb"], wsl["slack_gb"]) == \
+        ("wsl", "WSL Ubuntu disk file", "ok", "2026-11-12T23:30:00+05:30", 72.04, 16.31, 55.73)
+    none = ss.disk_files(tmp_path / "no.jsonl", tmp_path / "no.txt", tmp_path / "no.log", None)["files"][1]
+    assert none["state"] == "none" and none["file_gb"] is None and none["data_gb"] is None
+
+
+def test_t3340_the_cleanup_records_the_wsl_disk_file_read_only():
+    """T-3340: Daily-Cleanup.ps1 records Get-MmWslDiskFootprint under "wsl" in the one cleanup record, measured only:
+    the file size from the host, the used bytes from df inside the distro (no compaction, no shutdown)."""
+    script = (ROOT / "deploy" / "docker" / "Daily-Cleanup.ps1").read_text(encoding="utf-8-sig")
+    assert "$wsl = Get-MmWslDiskFootprint" in script and "wsl = $wsl;" in script
+    helper = (ROOT / "deploy" / "docker" / "DockerFootprint.ps1").read_text(encoding="utf-8-sig")
+    body = helper[helper.index("function Get-MmWslDiskFootprint"):]
+    assert "df -B1 --output=used /" in body
+    for forbidden in ("Optimize-VHD", "diskpart", "--shutdown", "--terminate", "fstrim", "Remove-Item"):
+        assert forbidden not in body, forbidden
