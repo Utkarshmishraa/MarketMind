@@ -105,6 +105,7 @@ class NewsEvidence(BaseModel):
     market_cap_bucket: str = "LARGE"
     india_impact: list[dict[str, str]] = Field(default_factory=list)
     rank_score: float = 0.0
+    topic: str | None = None   # T-3609: an official filing's topic from its subject line (aiad.news.taxonomy); None otherwise
     # T-3099, set on a read, never stored. detail: SOURCE_TEXT = `summary` is the feed's own text; HEADLINE_ONLY = the
     # feeds gave only the headline. published_at is the newest report's time, first_reported_at the oldest's.
     detail: Literal["SOURCE_TEXT", "HEADLINE_ONLY"] | None = None
@@ -139,6 +140,7 @@ class Ingestion(BaseModel):
     total_raw_fetched: int = 0
     errors: list[dict[str, str]] = Field(default_factory=list)
     dedupe_mode: str = "aiad-cluster+alias"
+    sources: list[dict] = Field(default_factory=list)   # T-3609: per-source health (aiad.news.health.view)
 
 
 class NewsPage(BaseModel):

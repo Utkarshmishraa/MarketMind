@@ -94,6 +94,7 @@ class Ingestion(BaseModel):
     activeSources: int = 0
     sourcesCompleted: int = 0
     refreshElapsedSeconds: float = 0
+    sources: List[Dict[str, Any]] = []   # T-3609: each official / publisher feed's health (news_reader.source_health)
 
 
 class NewsFreshness(BaseModel):

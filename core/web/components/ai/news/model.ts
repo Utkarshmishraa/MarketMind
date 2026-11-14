@@ -134,10 +134,31 @@ export interface FeedView {
   status: string;
   refreshing: boolean;
   errors: FailedSource[];
+  officialSources: SourceHealthView[];
   noSources: string;
 }
 
-type Body = NewsPageBody & {reportsTotal?: number; hiddenNotNews?: number; fetchedAt?: string; ingestion?: {refreshing?: boolean; sourceCount?: number; errors?: unknown[]}};
+type Body = NewsPageBody & {reportsTotal?: number; hiddenNotNews?: number; fetchedAt?: string; ingestion?: {refreshing?: boolean; sourceCount?: number; errors?: unknown[]; sources?: unknown[]}};
+
+export interface SourceHealthView { id: string; name: string; state: string; line: string; lastItemAt: string | null; lastOkAt: string | null }
+const HEALTH_WORD: Record<string, string> = {OK: 'answering', FAILING: 'failing', STALE: 'no fresh answer', NEVER_READ: 'not read yet',
+  DISABLED: 'switched off', DEGRADED: 'degraded', LICENSING_REVIEW: 'licence under review', DISCOVERED: 'not checked yet',
+  VERIFIED: 'checked, not on yet', APPROVED: 'approved, not on yet'};
+/**
+ * T-3609: each official feed (NSE filings, RBI, SEBI) with its own health from the AI news store: answering, failing
+ * (with its error), no fresh answer, or not read yet; never folded into "no news". Publisher feeds stay in the counts.
+ */
+export function officialSourceHealth(ingestion: {sources?: unknown[]} | null | undefined): SourceHealthView[] {
+  const list = Array.isArray(ingestion?.sources) ? ingestion!.sources! : [];
+  return list.filter((s) => s && typeof s === 'object' && (s as Record<string, unknown>).tier === 'OFFICIAL').map((s) => {
+    const o = s as Record<string, unknown>;
+    const state = String(o.health || 'NEVER_READ');
+    const error = state === 'FAILING' && typeof o.lastError === 'string' && o.lastError ? `: ${o.lastError}` : '';
+    return {id: String(o.sourceId || ''), name: String(o.name || o.sourceId || 'Official source'), state,
+      line: `${HEALTH_WORD[state] || state.toLowerCase()}${error}`,
+      lastItemAt: typeof o.lastItemAt === 'string' ? o.lastItemAt : null, lastOkAt: typeof o.lastOkAt === 'string' ? o.lastOkAt : null};
+  });
+}
 
 export interface FailedSource { source: string; error: string; at: string | null }
 const pick = (o: Record<string, unknown>, keys: string[]) => {
@@ -194,6 +215,7 @@ export function mapFeed(pages: ReadonlyArray<NewsPageBody | undefined>, {region 
         : 'Waiting for the first source response',
     refreshing,
     errors: failedSources(ingestion, first?.fetchedAt),
+    officialSources: officialSourceHealth(ingestion),
     noSources: ingestion?.sourceCount ? `${feedResponseText(ingestion)}, but no recent stories were returned.`
       : 'No configured news sources responded. Check the AI service logs, then try refreshing.',
   };

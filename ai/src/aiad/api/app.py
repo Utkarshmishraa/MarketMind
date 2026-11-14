@@ -568,6 +568,34 @@ def create_app(
             return {"symbols": {}, "window_hours": window_hours, "as_of": None, "status": "UNAVAILABLE",
                     "reason": f"the AI news store could not be read ({type(exc).__name__})"}
 
+    @app.get("/v1/news/known_before")
+    def news_known_before(at: str, lookback_hours: int = 72, source: str = "", limit: int = 500,
+                          client: str = Depends(client_guard)) -> dict:
+        """T-3609: the reports the store had first seen at or before ``at`` (ISO time), each as the version and topic
+        version available then, never a later correction (replays and backtests). Read-only."""
+        import sqlite3
+        from datetime import UTC, datetime
+
+        from aiad.news import history as news_history
+        from aiad.news import store as news_store
+
+        require_capability(client, "news/read")
+        try:
+            moment = datetime.fromisoformat(at.replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail="at must be an ISO date-time") from exc
+        moment = moment if moment.tzinfo else moment.replace(tzinfo=UTC)
+        ids = [s.strip() for s in source.split(",") if s.strip()] or None
+        try:
+            conn = news_store.connect()
+            try:
+                return news_history.known_before(conn, moment, lookback_hours=lookback_hours, source_ids=ids, limit=limit)
+            finally:
+                conn.close()
+        except sqlite3.Error as exc:
+            return {"schema_version": news_history.SCHEMA, "known_before": moment.isoformat(), "status": "UNAVAILABLE",
+                    "reason": f"the AI news store could not be read ({type(exc).__name__})", "items": [], "returned": 0}
+
     @app.get("/v1/news/items/{key}")
     def news_item(key: str, client: str = Depends(client_guard)) -> dict:
         from aiad.news import store as news_store
