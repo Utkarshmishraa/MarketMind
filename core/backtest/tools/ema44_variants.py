@@ -26,9 +26,9 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 import shared.session
+from shared.session import IST
 from backtest import research_rules as rr
 from backtest.core import ema44
-from ideas.ideas.series import IST
 from shared.contracts.setup_evaluator import held_exit
 
 KNOBS = ("skip_open_minutes", "target_r", "time_stop_minutes")
@@ -74,16 +74,12 @@ def _signals(symbol: str, intraday: dict) -> dict:
 
 
 def _day_bars(intraday: dict, day, bar_minutes: int) -> tuple[list, bool]:
-    """The day's bars up to the plan exit, and whether the day reached it (a complete day ends HORIZON, else the trade is OPEN)."""
-    from backtest.tools.my_strategy_rules import _route_params
-    from ideas.ideas.lifecycle import plan_exit_time
+    """The day's bars up to the plan exit (``my_strategy_rules.exit_series``, the one plan exit), and whether the day reached it: stored
+    bars past the plan exit mean the day is complete (a trade still held ends HORIZON); otherwise it stays OPEN."""
+    from backtest.tools.my_strategy_rules import _route_params, exit_series
     bars = intraday[day]
-    cut = plan_exit_time(_route_params(), day)
-    if cut is None:
-        return bars, True
-    end = datetime.combine(day, cut, IST)
-    kept = [b for b in bars if b.ts + timedelta(minutes=bar_minutes) <= end]
-    return kept, bool(kept) and kept[-1].ts + timedelta(minutes=bar_minutes) >= end
+    kept = exit_series("same_day", {day: bars}, _route_params(), bar_minutes)
+    return kept, len(kept) < len(bars)
 
 
 def trade(sig, side: int, knobs: dict, bars: list, complete: bool, bar_minutes: int) -> tuple[dict | None, float | None]:

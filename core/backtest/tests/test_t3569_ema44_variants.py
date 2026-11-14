@@ -13,7 +13,8 @@ import pytest
 import shared.session
 from backtest import research_rules as rr
 from backtest.tools import ema44_variants as ev
-from ideas.ideas.series import IST, Bar
+from ideas.ideas.series import Bar
+from shared.session import IST
 
 DAY = date(2024, 3, 5)
 
