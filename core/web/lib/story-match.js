@@ -30,11 +30,15 @@ export function storiesAbout(stories, symbols = null) {
 }
 
 /** The stories about one symbol (the News page's `?symbol=` filter): those that name it, and, because an index is rarely
- *  tagged, those whose headline names it (or `aliases`, e.g. "NIFTY 50") as a word. Story order kept; [] for no symbol. */
+ *  tagged, for an index (one given its `aliases`, e.g. "NIFTY 50") those whose headline names it as a word. A stock is
+ *  matched by its tags only: they come from the AI service's one name matcher (aiad.news.collector), which tells a
+ *  company from a word that only looks like it. T-3571 (live 14 Nov): the bare word BSE in "Live NSE/BSE Updates" put
+ *  an ICICI Bank story under BSE Ltd. Story order kept; [] for no symbol. */
 export function storiesOn(stories, symbol, aliases = []) {
   const sym = String(symbol || '').trim().toUpperCase();
   if (!SYMBOL.test(sym)) return [];
   const named = new Set(storiesAbout(stories, [sym]).get(sym) || []);
+  if (!aliases.length) return (stories || []).filter(s => named.has(s));
   const words = [sym, ...aliases.map(a => String(a).toUpperCase())].map(w => new RegExp(`(^|[^A-Z0-9&])${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^A-Z0-9&]|$)`));
   return (stories || []).filter(s => named.has(s) || words.some(re => re.test(String(s?.title || '').toUpperCase())));
 }

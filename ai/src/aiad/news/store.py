@@ -414,8 +414,11 @@ def story_group(conn: sqlite3.Connection, key: str, now: datetime | None = None)
 
 
 def _about(story: dict, terms: list[str]) -> bool:
-    """A story that names one of `terms`: by its stock tags, or (an index is rarely tagged) as a word of its headline."""
-    title = str(story.get("title") or "").upper()
+    """A story that names one of `terms`: by its stock tags, or (an index is rarely tagged) as a word of its headline.
+    T-3571: "NSE/BSE" in a headline names the exchange, not BSE Ltd (collector.mask_exchange_mentions)."""
+    from aiad.news import collector
+
+    title = collector.mask_exchange_mentions(str(story.get("title") or "")).upper()
     return any(t in (story.get("symbols") or []) or re.search(rf"(?<![A-Z0-9&]){re.escape(t)}(?![A-Z0-9&])", title)
                for t in terms)
 
