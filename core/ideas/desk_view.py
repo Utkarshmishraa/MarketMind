@@ -52,8 +52,7 @@ NEXT_UP_SHOWN = 3                      # names on the one Next up line (owner 12
 # type is not proven on paper (card_readiness ``unproven``, T-2688) is labelled, ranked below the proven rows of its band
 # and folded under one line on the page. It is still alerted, counted and one tap away: noise is ordered, never removed.
 UNPROVEN_FOLD = "Idea type not proven on paper"
-LOW_RR = 1.0                           # a reward:risk under this is labelled on the row (a label, never a gate)
-LOW_RR_CHIP = {"text": "R:R under 1", "tone": "act"}
+LOW_RR_CHIP = {"text": "R:R under 1", "tone": "act"}   # the reward to T1 is smaller than the risk to the stop: a label, never a gate
 
 _TICKET = re.compile(r"\s*\(?\b[TR]-\d+\b\)?")
 _CODE = re.compile(r"\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b")
@@ -213,7 +212,7 @@ def _fold_and_label(row: dict, item: dict, lv: dict) -> None:
     if now.get("unproven"):
         row["fold"] = UNPROVEN_FOLD
     rr = desk_view_facts.rr_value(lv, item)
-    if rr is not None and rr < LOW_RR:
+    if rr is not None and rr < 1:   # reward smaller than risk (arithmetic, not a tuned value)
         row["chips"] = [*row.get("chips", []), dict(LOW_RR_CHIP)]
 
 
