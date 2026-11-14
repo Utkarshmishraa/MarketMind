@@ -1099,6 +1099,62 @@ def fo_monthly_list(spec: dict | None) -> FoMonthlyList | None:
     return hit[1]
 
 
+LOT_EXACT, LOT_NEAREST = "NSE_FO_BHAVCOPY_LOT", "NSE_FO_BHAVCOPY_LOT_NEAREST_EXPIRY"
+
+
+class FoLots:
+    """T-3127: backtest/data/fo_lots.json (backtest.tools.fo_monthly_list --lots): the lot NSE printed for each stock
+    contract on each UDiFF F&O bhavcopy day (from 8 Jul 2024), as change points [expiry, first file day, lot]."""
+
+    def __init__(self, payload: dict) -> None:
+        self.first = date.fromisoformat(payload["first"]) if payload.get("first") else None
+        self.rows = {s: [(date.fromisoformat(e), date.fromisoformat(f), int(n)) for e, f, n in rows]
+                     for s, rows in (payload.get("lots") or {}).items()}
+
+    def lot(self, symbol: str, session: date, expiry: date) -> tuple[int, str] | None:
+        """(lot, basis) of ``symbol``'s contract expiring ``expiry``, as printed on the latest file day at or before
+        ``session`` (never a later one). No such contract printed: the lot of the live contract (listed by then, not
+        expired) whose expiry is nearest ``expiry``, labelled NEAREST_EXPIRY. None: no file printed one (before the
+        first UDiFF file, or a stock with no contract live then)."""
+        if self.first is None or session < self.first:
+            return None
+        live: dict[date, int] = {}
+        for e, f, n in self.rows.get(symbol) or ():
+            if f <= session <= e:
+                live[e] = n   # rows are in file-day order: a later revision of the same contract wins
+        if not live:
+            return None
+        if expiry in live:
+            return live[expiry], LOT_EXACT
+        near = min(live, key=lambda e: (abs((e - expiry).days), e))
+        return live[near], LOT_NEAREST
+
+    def inputs(self, symbol: str) -> list:
+        """The rows of ``symbol`` (an incremental unit's input: a revised lot recomputes that stock only)."""
+        return [[e.isoformat(), f.isoformat(), n] for e, f, n in self.rows.get(symbol) or ()]
+
+
+_FO_LOTS: dict[str, tuple[tuple, FoLots]] = {}
+
+
+def fo_lots(spec: dict | None) -> FoLots | None:
+    """The configured lots file (``fo_membership.lots.file``, under backtest/); None when not configured or unreadable,
+    so an exited stock's sessions stay NOT_EVALUATED (LOT_NOT_KNOWN)."""
+    rel = (spec or {}).get("file")
+    if not rel:
+        return None
+    path = Path(__file__).resolve().parents[1] / str(rel)
+    try:
+        st = path.stat()
+        hit = _FO_LOTS.get(str(path))
+        if hit is None or hit[0] != (st.st_mtime_ns, st.st_size):
+            hit = ((st.st_mtime_ns, st.st_size), FoLots(json.loads(path.read_text(encoding="utf-8"))))
+            _FO_LOTS[str(path)] = hit
+    except (OSError, ValueError, KeyError):
+        return None
+    return hit[1]
+
+
 _OPTION_HEADER_KEYS = ("symbol", "instrument_token", "underlying", "expiry", "strike", "option_type", "lot_size")
 
 

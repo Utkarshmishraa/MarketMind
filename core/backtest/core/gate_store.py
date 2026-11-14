@@ -79,6 +79,7 @@ IMPLEMENTATION_FILES = (
     "backtest/core/gate_store.py", "backtest/core/incremental.py", "backtest/core/stats.py",
     "backtest/core/stored_universe.py",   # T-2756: the one liquidity rule; the stored-bars universe it builds
     "backtest/data/fo_list_monthly.json",   # T-2756: the monthly NSE F&O lists fo_member reads
+    "backtest/data/fo_lots.json",   # T-3127: the dated NSE lots an exited F&O stock is scaled by
     "backtest/baseline.py",
     "backtest/outcomes.py", "backtest/selection/__init__.py", "backtest/selection/regime.py",
     "backtest/splits.py", "strategy_lab/stats.py",

@@ -399,15 +399,20 @@ def _bench_digest(before: date) -> str:
 def _modelled(underlying: str, interval: str) -> dict:
     from backtest.core import MODELLED, engine
     ctx, regime = _W["ctx"], _W["regime"]
+    from backtest.core.data import fo_lots
     catalogue = ctx.cache.contracts().get(underlying, [])
     lot = catalogue[0].lot_size if catalogue else None
+    # T-3127: an exited stock is scaled by the dated NSE lots of its contracts, so a revised lot recomputes it
+    lots = None if catalogue else fo_lots((ctx.model.get("fo_membership") or {}).get("lots"))
+    dated = lots.inputs(underlying) if lots is not None else None
 
     def compute(rejected, gaps, marks, spans, resume):
         return engine.modelled_trades(ctx, underlying, interval, regime, rejected, resume=resume, marks=marks,
                                       not_evaluated=gaps)
 
     return _incremental(_W["store"], _W["full"], MODELLED, interval, underlying, compute,
-                        lambda before: {"lot": lot, "bench": _bench_digest(before)})
+                        lambda before: {"lot": lot, "bench": _bench_digest(before),
+                                        **({"dated_lots": dated} if dated is not None else {})})
 
 
 def _equity(symbol: str) -> dict:
