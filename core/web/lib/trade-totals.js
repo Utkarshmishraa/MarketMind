@@ -15,13 +15,17 @@ export const TRADES_KPI_HELP = Object.freeze({
   today: "Kite's positions P&L after today's charges: trades closed today plus each open position from its own entry (a position bought on an earlier day counts its whole move, as Kite shows it). Red means a loss.",
   open: 'What your open positions make now, from the price shown on each. Red means they are below your entry in total.',
   week: 'Your trades closed since Monday, after charges, from your Kite fills; open positions are apart. Red means a loss this week.',
+  // T-3582: Kite's day / M2M view, apart from the figure above, never added to it
+  m2m: "Today's move before charges, as Kite's day view shows it: trades closed today plus each open position marked from the previous session's close, not from its entry. Red means a loss today.",
 });
 
 // Review 14 Nov 2026: "Net today" read like the day's move, but the figure sums the trades closed today and each open
-// position from its OWN entry, less today's charges; the tile now says exactly that. (Today's M2M from the previous
-// close is a different figure and is not shown here.)
+// position from its OWN entry, less today's charges; the tile now says exactly that. Today's M2M from the previous
+// close is a different figure: its own labelled tile (T-3582), never mixed into this one.
 export const TODAY_LABEL = "Positions P&L from entry, less today's charges";
 const dayLabel = label => `Positions P&L from entry, less charges · ${label}`;
+export const M2M_LABEL = "Today's M2M (before charges)";
+const m2mDayLabel = label => `M2M before charges · ${label || 'last session'}`;
 
 /** "3 trades · 2 won · 1 lost" (the counts the service sent). */
 export function tradesWords(t = {}) {
@@ -50,14 +54,19 @@ export function totalsKpis(part, {loading = false, builtAt = null} = {}) {
   return accountTiles(tile, part, '');
 }
 
-/** One account's three tiles (net today, open P&L, net this week); `scope` names the account under Both. */
+/** One account's tiles (net today, today's M2M when the service sends it, open P&L, net this week); `scope` names
+ * the account under Both. Off-market the day tiles name the session's date. */
 function accountTiles(tile, block, scope) {
   const {today = {}, week = {}} = block;
   const closed = today.is_today === false;
   const id = k => (scope ? `${k}-${block.account?.letter || block.account?.id}` : k);
+  const m2m = 'm2m' in today ? [tile(id('m2m'), (closed ? m2mDayLabel(today.label) : M2M_LABEL) + scope,
+    isNum(today.m2m) ? today.m2m : null, {help: TRADES_KPI_HELP.m2m, closed,
+      reason: isNum(today.m2m) ? undefined : today.m2m_reason || 'Not known yet.'})] : [];
   return [
     tile(id('today'), (closed ? dayLabel(today.label) : TODAY_LABEL) + scope, today.net, {help: TRADES_KPI_HELP.today,
       change: dayWords(today), stale: today.word === 'stale', closed, reason: isNum(today.net) ? undefined : today.help || 'Not known yet.'}),
+    ...m2m,
     tile(id('open'), `Open P&L${scope}`, today.open, {help: TRADES_KPI_HELP.open, closed,
       reason: isNum(today.open) ? undefined : 'A position has no price yet.'}),
     tile(id('week'), `Net this week${scope}`, week.net, {help: TRADES_KPI_HELP.week, change: tradesWords(week), closed,
