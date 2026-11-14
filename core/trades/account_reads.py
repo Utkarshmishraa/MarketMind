@@ -44,6 +44,26 @@ POSITIONS, GTTS, FILLS = "positions", "gtts", "fills"
 ALL_READS = frozenset((POSITIONS, GTTS, FILLS))
 CONFIG_PATH = Path(__file__).resolve().parents[1] / "config" / "tracker.yaml"
 
+# T-3600 (owner log 14 Nov 2026: after a WSL restart trades started before broker / the collector; a refused positions
+# read waited 900 s and the tick stream backed off to 300 s, so positions and prices were 5-15 min late once the peer
+# was up). A refused connection (the peer's port is not listening yet: it is starting) is retried along these waits
+# (seconds; the last repeats), never slower than the normal back-off. Nothing reaches Kite while the peer refuses, so a
+# fast retry costs one local connect attempt. A load control, not a market number.
+PEER_STARTING_BACKOFF_S = (2.0, 5.0, 10.0, 20.0, 30.0)
+PEER_STARTING_REASON = "peer starting (connection refused)"
+
+
+def peer_refused(exc: BaseException | None) -> bool:
+    """True when ``exc`` is a refused or timed-out connect to a local MarketMind peer (it is starting or down), not an
+    answer from it (an HTTP error, a logged-out Kite)."""
+    return isinstance(exc, (httpx.ConnectError, httpx.ConnectTimeout))
+
+
+def peer_starting_wait(refused_in_a_row: int) -> float:
+    """The wait before the next try after ``refused_in_a_row`` (>= 1) refused connects in a row."""
+    steps = PEER_STARTING_BACKOFF_S
+    return steps[min(max(refused_in_a_row, 1), len(steps)) - 1]
+
 
 @dataclass(frozen=True)
 class AccountReadsConfig:

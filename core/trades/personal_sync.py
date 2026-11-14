@@ -221,6 +221,7 @@ class SyncMixin:
             except Exception as exc:  # noqa: BLE001 - handled under the lock below
                 error = exc
             self.reads.note_read(account_reads.POSITIONS, error is None)
+            self._last_read_refused = account_reads.peer_refused(error)   # T-3600: the broker is starting
             if error is None:
                 body = await self._with_accounts(client, body, now)   # T-3313: further accounts, tracking only
             self._note_kite_read(body, error, now)
@@ -272,7 +273,9 @@ class SyncMixin:
                     # the first failure warns with what happens next; repeats are counted; the next good read logs
                     # personal_positions_unavailable_recovered with the count and the outage length
                     next_try = (max(self.cfg.poll_seconds, POLL_FLOOR_SECONDS) if price_alerts
-                                else self._offhours_wait(now, failures=self._offhours_failures + 1))
+                                else self._offhours_wait(now, failures=self._offhours_failures + 1,
+                                                         refused=self._refused_failures + 1
+                                                         if self._last_read_refused else 0))
                     self._read_incident.failed("", type(exc).__name__, next_try_s=f"{next_try:g}",
                                                kept="last_good_positions")
                     self._missing.clear()   # T-408: missing-position reads are counted afresh after a failed read

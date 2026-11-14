@@ -39,13 +39,14 @@ def test_off_market_a_failure_is_the_collector_resting_with_a_slow_back_off(capl
     feed = TickFeed("http://127.0.0.1:8005", resting=tracker_rule(PersonalConfig()), clock=lambda: ist(FRI, "22:00"))
     feed.set_tokens({1})
     with caplog.at_level(logging.INFO, logger=live_ticks.__name__):
-        delays = [feed.after_failure(httpx.ConnectError("All connection attempts failed")) for _ in range(6)]
+        # an answer from the collector (T-3600: a refused connect, the collector starting, retries in seconds instead)
+        delays = [feed.after_failure(RuntimeError("tick stream HTTP 503")) for _ in range(6)]
     assert delays == [30.0, 60.0, 120.0, 300.0, 300.0, 300.0] == list(RESTING_BACKOFF_S) + [300.0, 300.0]   # old: 2 s
     assert feed.state["stream"] == "resting" and feed.state["reason"] == RESTING_REASON and not feed.connected()
-    assert feed.state["error"] == "ConnectError"
+    assert feed.state["error"] == "RuntimeError"
     lines = [r for r in caplog.records if r.name == live_ticks.__name__]
     assert all(r.levelno == logging.INFO and "personal_tick_stream_resting" in r.getMessage() for r in lines)
-    assert "All connection attempts failed" in lines[0].getMessage()                    # the message is kept
+    assert "tick stream HTTP 503" in lines[0].getMessage()                    # the message is kept
     assert not any("personal_tick_stream_down" in r.getMessage() for r in lines)
     # 300 s at the slowest: 12 tries an hour instead of ~1,790
     assert 3600 / delays[-1] <= 12
