@@ -25,20 +25,57 @@ const STATE_LEVEL = {DONE: 'info', FAILED: 'watch', REFUSED: 'watch', NOT_RUN: '
  *  "more" (the rest open in place and in the drawer), as News does. The page keeps its one scroll area (T-2170). */
 export const DAYS_IN_CARD = 8;
 
-const dayRow = row => {
-  const word = String(row.state || 'unknown').replace('_', ' ');
-  return {key: row.id, label: istDateWeekday(row.session) || row.session, value: word.charAt(0) + word.slice(1).toLowerCase(), level: STATE_LEVEL[row.state], sentence: plainText(row.text),
-    action: row.canShow ? <a className="ui-btn" href={`/orchestrator?testRun=${encodeURIComponent(row.id)}`}>Show on the Desk</a> : null};
+// T-3578 (14 Nov app review: "finished" alone read as a complete day): a finished replay says how complete its evidence
+// was, from the report's own gap split (core/backtest/sandbox/report.py gap_summary: ASKED_TOO_EARLY, NEVER_STREAMED,
+// TICK_SIZE_MISSING, REAL_LOSS). Pure: every count is the server's; a run without the split says "Not stated".
+const count = v => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+
+/** {state: complete|partial|unknown, word, early, stream, tick, lost, sentence} of one run's summary (null summary: unknown). */
+export function evidenceCoverage(summary) {
+  const split = summary?.data_gaps?.split;
+  if (!split || typeof split !== 'object') {
+    return {state: 'unknown', word: 'Not stated', sentence: "Evidence coverage: not stated (this run's report has no gap counts)."};
+  }
+  const early = count(split.ASKED_TOO_EARLY), stream = count(split.NEVER_STREAMED), tick = count(split.TICK_SIZE_MISSING), lost = count(split.REAL_LOSS);
+  const complete = early + stream + tick + lost === 0;
+  const lostWords = lost ? `, ${lost} real data lost` : '';
+  return {state: complete ? 'complete' : 'partial', word: complete ? 'Complete' : 'Partial', early, stream, tick, lost,
+    sentence: `Evidence coverage: ${complete ? 'complete' : 'partial'}. ${early} asked before the first bar or quote, ${stream} never on the stream, `
+      + `${tick} tick sizes missing${lostWords}.`};
+}
+
+const dayRows = (row, summary) => {
+  const word = row.state === 'DONE' ? 'finished' : String(row.state || 'unknown').replace('_', ' ').toLowerCase();
+  const out = [{key: row.id, label: istDateWeekday(row.session) || row.session, value: word.charAt(0).toUpperCase() + word.slice(1), level: STATE_LEVEL[row.state], sentence: plainText(row.text),
+    action: row.canShow ? <a className="ui-btn" href={`/orchestrator?testRun=${encodeURIComponent(row.id)}`}>Show on the Desk</a> : null}];
+  if (row.state !== 'DONE') return out;
+  const c = evidenceCoverage(summary);
+  out.push({key: `${row.id}:coverage`, testId: 'test-day-coverage', label: 'Evidence coverage', value: c.word, level: c.state === 'complete' ? 'info' : 'watch', sentence: c.sentence});
+  if (c.state !== 'unknown') {
+    out.push({key: `${row.id}:gaps`, testId: 'test-day-gaps', label: 'Early · no stream · no tick', value: `${c.early} · ${c.stream} · ${c.tick}`,
+      level: c.lost ? 'watch' : undefined, sentence: c.sentence});
+  }
+  return out;
 };
 
-/** The Recorded days card: one glance row per day, the first days on its face, the others under "more". */
-export function recordedDaysCard(shown, provenance) {
-  const rows = shown.map(dayRow);
+/** run id -> its summary, from GET /test-day/runs (its `runs` and `daily` rows). */
+export function summariesOf(body) {
+  const out = {};
+  for (const r of [...(Array.isArray(body?.runs) ? body.runs : []), ...(Array.isArray(body?.daily) ? body.daily : [])]) {
+    if (r?.run_id && r.summary) out[r.run_id] = r.summary;
+  }
+  return out;
+}
+
+/** The Recorded days card: glance rows per day (a finished day also its evidence coverage and gap counts), the first days
+ *  on its face, the others under "more". `summaries`: run id -> its summary (summariesOf). */
+export function recordedDaysCard(shown, provenance, summaries = {}) {
+  const rows = shown.map(row => dayRows(row, summaries[row.id]));
   const list = (part, testId) => <GlanceRows scope="test-day-runs" label="Recorded days" testId={testId} rows={part} />;
   return {id: 'test-day-runs', title: 'Recorded days', urgency: 'info', count: shown.length, provenance,
     help: 'One row per recorded trading day: whether its replay ran and what it found; a finished day opens on the Desk.',
-    body: rows.length ? list(rows.slice(0, DAYS_IN_CARD), 'test-day-runs') : <p className={own.line} title={REVIEW.TEST_DAY_TEXT.none}>No day tested yet: each trading day is replayed by itself after the close and shows here.</p>,
-    full: rows.length > DAYS_IN_CARD ? list(rows.slice(DAYS_IN_CARD), 'test-day-runs-more') : undefined};
+    body: rows.length ? list(rows.slice(0, DAYS_IN_CARD).flat(), 'test-day-runs') : <p className={own.line} title={REVIEW.TEST_DAY_TEXT.none}>No day tested yet: each trading day is replayed by itself after the close and shows here.</p>,
+    full: rows.length > DAYS_IN_CARD ? list(rows.slice(DAYS_IN_CARD).flat(), 'test-day-runs-more') : undefined};
 }
 
 const ABOUT = 'Each trading day runs by itself after the close, and the button runs any recorded day: the real idea lanes in the jobs container (temporary stores, no Kite, no orders).';
@@ -109,7 +146,7 @@ export function useTestDayCards() {
     </section>},
     // T-2532: one glance row per run (day, state); what it found is the row's sentence; a finished run opens on the Desk.
     // T-3101: one row per recorded day; a day with no run says "Not run" and why
-    recordedDaysCard(shown, replayLabel),
+    recordedDaysCard(shown, replayLabel, summariesOf(runs.data)),
     optionLaneCard(lane, done ? {id: done.id, label: done.session} : null, replayLabel),
   ];
 }

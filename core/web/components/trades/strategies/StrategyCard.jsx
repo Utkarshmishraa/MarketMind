@@ -7,7 +7,7 @@
 // your legs. There is no order control here: nothing on this card places, modifies or cancels an order.
 import styles from './Strategies.module.css';
 import PayoffChart from './PayoffChart';
-import {breakevenWords, chargesWords, greekRows, inputLabels, legFacts, marginWords, netWords, movePct, pnlWords, points, moneyOrWord, stressTable,
+import {breakevenWords, chargesWords, closedGreeksWords, greekRows, inputLabels, legFacts, marginWords, netWords, movePct, pnlWords, points, moneyOrWord, stressTable,
   whyUnknown} from './strategy-words';
 
 const STRUCTURE = {LONG_CALL: 'long call', SHORT_CALL: 'short call', LONG_PUT: 'long put', SHORT_PUT: 'short put',
@@ -68,6 +68,7 @@ export function StrategyBody({strategy, kind = 'confirmed', onConfirm = null, on
   const charges = chargesWords(math.charges);
   const labels = inputLabels(math);
   const legs = Array.isArray(strategy?.legs) ? strategy.legs : [];
+  const closed = closedGreeksWords(math.mark);
   return <div className={styles.scope} data-testid="strategy-card" data-kind={kind}>
     <p className={styles.dim}>{structureWords(strategy?.structure)}{strategy?.underlying ? ` on ${strategy.underlying}` : ''}
       {strategy?.source && strategy.source !== 'PERSONAL' ? ` · ${strategy.source === 'IDEA' ? 'an idea' : 'paper'}, not your trade` : ''}</p>
@@ -92,8 +93,9 @@ export function StrategyBody({strategy, kind = 'confirmed', onConfirm = null, on
     </dl>
     {math.mark?.state === 'ok' && math.mark.quality === 'MISSING' ? <p className={styles.dim} data-testid="greeks-unknown">
       Greeks unknown: {whyUnknown(math.mark, math)}.</p> : null}
+    {closed ? <p className={styles.dim} data-testid="greeks-closed">{closed}</p> : null}
     <p className={styles.head}>Payoff at expiry</p>
-    <PayoffChart curve={math.curve} breakevens={exact ? payoff.breakevens : []} spot={math.mark?.underlying?.price ?? null} />
+    <PayoffChart curve={math.curve} breakevens={exact ? payoff.breakevens : []} spot={closed ? null : math.mark?.underlying?.price ?? null} />
     <Stress stress={math.stress} math={math} />
     <Ahead forward={strategy?.forward} />
     {onConfirm || onDissolve ? <div className={styles.actions}>

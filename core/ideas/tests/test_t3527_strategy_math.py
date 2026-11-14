@@ -195,6 +195,8 @@ def test_off_market_quote_is_last_good_not_stale():
     legs = [ce("BUY", 25000, 150, quote=Quote(160.0, FRIDAY)), ce("SELL", 25200, 70, quote=Quote(75.0, FRIDAY))]
     m = sm.mark(legs, Quote(25050.0, FRIDAY), saturday, rate=RATE, dividend_yield=Q, stale_after_seconds=120)
     assert m["quality"] == "OFF_MARKET" and m["greeks_label"] == "MODELLED"
+    # T-3578: the underlying's quote time travels with it, so the card can name the last close's day
+    assert m["underlying"]["quality"] == "OFF_MARKET" and m["underlying"]["at"] == FRIDAY.astimezone(IST).isoformat()
 
 
 def test_missing_iv_gives_no_partial_sum_and_a_given_iv_prices_the_leg():
