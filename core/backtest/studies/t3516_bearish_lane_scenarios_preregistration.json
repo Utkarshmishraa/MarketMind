@@ -1,0 +1,50 @@
+{
+  "id": "T-3516 bearish PE scenarios for the options lane in a NIFTY downtrend (the regime the live router vetoes)",
+  "ticket": "T-3516",
+  "written": "2026-11-15 IST, before any run of these lines",
+  "written_before_results": "Fixed before any figure of these lines existed. Known when written: the 10 Nov 2026 qualification matrix (local-data/reviews/2026-11-10-qualification-matrix-BASELINE.md, 13 recorded days, SIMULATED): 196 baseline triggers in a NIFTY downtrend, every baseline rule lost on the tuning days or had too few alerts out of sample ('take nothing'). That matrix judged the BASELINE CE/PE components, never the bearish scenarios S1 / S3; it chose WHICH regime is researched here, never a value below",
+  "why_vetoed": "config/ideas.yaml option_lane.qualification.by_regime downtrend: off (ideas.ideas.option_lane.qualify OFF_WORDS 'no tested rule makes money here') and option_lane.scenarios.baseline mapping downtrend: veto (the frozen baseline 225165d800cb). S1 and S3 exist in the scenario registry but are experimental and switched off with research_sample null: no replay evidence",
+  "owner": "Owner: improve, never switch off (18 Oct 2026); research first; T-3516 'research bearish hypotheses as backtest families; stay off live until out-of-sample evidence'",
+  "status": "RESEARCH, NOT CERTIFIED. One row of the nightly research rule library, development span and forward sessions only; the holdout is never read. The live veto and the S1 / S3 switches are unchanged; nothing here makes an idea, an alert or an order. A line that grades SMALL EDGE or better is a candidate for the owner, never a live change by itself",
+  "module": "backtest.tools.bearish_lane_scenarios (the live scenario code: ideas.ideas.option_lane.scenarios.evaluate.judge with rules S1 / S3 and their settings from the live registry, registry.load(config/ideas.yaml); a research view of closed 5-minute candles stands in for the lane's View)",
+  "regime": {
+    "what": "NIFTY's gate label at the last NIFTY 5-minute bar CLOSED by the signal candle's close, on exactly regime_bars closed bars (the options lane's router classifier, backtest.core.regime_report.RegimeAt; breadth INSUFFICIENT: a replay approximation). The same NIFTY regime gates both NIFTY and BANKNIFTY, as live",
+    "regime_bars": 260,
+    "wanted": "TREND_DOWN",
+    "unknown": "no entry (fails closed, as the router does)"
+  },
+  "view": {
+    "candles": "the session's 5-minute bars closed by the signal close (timeframe_minutes 5); a session whose first bar is not at its open (shared.session.fetch_start) is skipped",
+    "trend": "ADX, +DI / -DI (period adx_period 14, shared.contracts.indicators adx / dmi) and EMA ema_fast 9 minus ema_slow 20 on 15-minute candles (trend_minutes) built on each session's grid from its open, warm sessions then today, the last 15-minute candle closed by the signal close",
+    "vwap": "session VWAP on the 5-minute bars; an index bar has no volume, so VWAP is unavailable and recorded skipped (missing_vwap: skip, as live)",
+    "opening_range": "the bars before open + opening_range_minutes 15"
+  },
+  "lines": {
+    "S1_TREND_DAY": {"scenario": "S1", "variant": null, "trend": false, "confirm": false, "vix": false, "what": "the live S1 rule as configured (it already holds ADX 25 / -DI lead 10 / EMA gap down)"},
+    "S1_CONFIRM": {"scenario": "S1", "variant": null, "trend": false, "confirm": true, "vix": false, "what": "S1 then breakdown confirmation"},
+    "S3_DIRECT": {"scenario": "S3", "variant": "direct", "trend": false, "confirm": false, "vix": false, "what": "S3 direct breakdown of a tight base"},
+    "S3_RETEST": {"scenario": "S3", "variant": "retest", "trend": false, "confirm": false, "vix": false, "what": "S3 break, retest of the base low from below, close under the break"},
+    "S3_FAILED_UPSIDE": {"scenario": "S3", "variant": "failed_upside", "trend": false, "confirm": false, "vix": false, "what": "S3 failed poke above the base, close under its middle"},
+    "S3_TREND": {"scenario": "S3", "variant": null, "trend": true, "confirm": false, "vix": false, "what": "S3 (first variant that qualifies, as live) with the trend-down filter"},
+    "S3_CONFIRM": {"scenario": "S3", "variant": null, "trend": false, "confirm": true, "vix": false, "what": "S3 then breakdown confirmation"},
+    "S3_VIX": {"scenario": "S3", "variant": null, "trend": false, "confirm": false, "vix": true, "what": "S3 with the IV filter"}
+  },
+  "filters": {
+    "trend": {"adx_min": 25, "di_gap": 10, "ema_gap": "below 0", "note": "S1's own trend values (config/ideas.yaml S1 qualification, 15 Nov 2026), applied to S3"},
+    "confirm": "the next 5-minute candle closes under the signal candle's low; entry at that close; the stop stays the scenario's invalidation and must be above the entry",
+    "vix": {"what": "India VIX close of the session before the signal at or under the median of the 60 sessions before the signal (options bought cheaper, IV proxy: no intraday option IV is stored); fewer than 60 sessions or no close: no entry", "sessions": 60}
+  },
+  "trade": {
+    "entry": "short the underlying (a PE bought) at the signal candle's close (a confirm line: the confirming close)",
+    "stop": "the scenario's invalidation level; a bar whose high reaches it exits at it (at its open when it opened beyond the stop)",
+    "exit": "the earlier of the stop, the time exit (minutes from entry, exit at the first close at or after it) or the session's last bar close",
+    "risk": "at most 2 entries per line, symbol and session (scenario common risk max_alerts_per_session 2), no new entry while one is open",
+    "readings": {"primary": 60, "time_exit=30": 30, "time_exit=120": 120},
+    "note": "primary 60 = the scenario's common time_exit_minutes; the two neighbours are the exit only, every filter value stays fixed"
+  },
+  "universe": "NIFTY, BANKNIFTY (the lane's scenario instruments)",
+  "costs": "the library's traded-instrument cost: an index row is charged the modelled option round trip (research_rules.traded_cost_pct, theta over one session: an upper bound for an intraday hold)",
+  "tries": "8 lines x 3 readings = 24, each a try of the trial ledger (the whole-search correction, T-3446, discounts them)",
+  "success_bar": "the library's tier rule (research_rules.tier_of): PROVEN / SMALL EDGE / NO EDGE on the line's own net after costs, its neighbours, Benjamini-Hochberg over the library's tries, the forward record. The live veto stays until a line grades SMALL EDGE or better AND the owner approves switching that scenario on",
+  "never": "no value above changes after a run; a change is a new pre-registration and new tries. A change of the live S1 / S3 entry or the scenario rule code is a new rule version"
+}
