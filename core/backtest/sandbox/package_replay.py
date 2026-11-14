@@ -148,22 +148,19 @@ def _exit_reads(root: Path | None, read) -> dict:
             return None
         return {k: quotes_from_packets(list(read(root, k, start, end))) for k in keys}
 
-    def settle(underlying: str, day: date, exchange: str, index: bool) -> tuple[float, str] | None:
+    def settle(underlying: str, day: date, exchange: str) -> tuple[float, str] | None:
         import shared.session
-        from shared.contracts import fo_settlement
-        from shared.contracts.kite_names import INDEX_EXCHANGE, index_spot_name
+        from backtest.research.package_exit import settlement_of
         if root is None:
             return None
-        rule = fo_settlement.index_final_settlement(day, exchange) if index else "DELIVERY (valued at intrinsic)"
-        at = shared.session.option_expiry_at(day, index=index)
-        venue = INDEX_EXCHANGE.get(str(underlying).upper(), "NSE") if index else "NSE"
-        name = index_spot_name(underlying) if index else underlying
-        packets = list(read(root, f"{venue}:{name}", at - timedelta(minutes=30), at))
+        how = settlement_of(underlying, day, exchange)
+        at = shared.session.option_expiry_at(day, index=how["index"])
+        packets = list(read(root, how["spot"], at - timedelta(minutes=30), at))
         prices = [p.get("last_price") for p in packets if isinstance(p, dict) and p.get("last_price")]
         if not prices:
             return None
-        return float(prices[-1]), (f"STAND_IN: the last recorded {name} value before {at:%H:%M} IST, not the official "
-                                   f"closing value (dated rule {rule})")
+        return float(prices[-1]), (f"STAND_IN: the last recorded {how['spot']} value before {at:%H:%M} IST, not the "
+                                   f"official closing value (dated rule {how['rule']})")
     return {"books_at": books_at, "settle": settle, "closes": closes_to_expiry, "costs": _costs()}
 
 
@@ -177,13 +174,12 @@ def _costs():
 
 def _exit(p: dict, row: dict, cfg: dict, reads: dict) -> dict:
     from backtest.research import package_exit
-    from shared.contracts.kite_names import option_is_index
     from shared.session import IST
     info = p["leg_info"]
     underlying = str(info[0].get("underlying") or p.get("underlying") or "")
-    index = bool(option_is_index(underlying))
     exchange = "BSE" if p["legs"][0].key.startswith(("BFO:", "BSE:")) else "NSE"
     expiry = min(date.fromisoformat(i["expiry"]) for i in info)
+    index = package_exit.settlement_of(underlying, expiry, exchange)["index"]
     entry_at = datetime.fromisoformat(row["at"])
     entry_day = entry_at.astimezone(IST).date()
     keys = [leg.key for leg in p["legs"]]
@@ -191,7 +187,7 @@ def _exit(p: dict, row: dict, cfg: dict, reads: dict) -> dict:
         row, p["legs"], info, p.get("exits"), entry_day=entry_day, entry_at=entry_at,
         closes=reads["closes"](entry_day, expiry, index),
         books_at=lambda day, start, end: reads["books_at"](day, start, end, keys),
-        settle=lambda day: reads["settle"](underlying, day, exchange, index), costs=reads["costs"], cfg=cfg)
+        settle=lambda day: reads["settle"](underlying, day, exchange), costs=reads["costs"], cfg=cfg)
 
 
 def _exit_words(e: dict | None) -> str:

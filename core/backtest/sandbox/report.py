@@ -811,8 +811,8 @@ def main(argv=None) -> int:
     from backtest.research import package_exit, package_fill, scorecard  # noqa: F401 - the package block
     from backtest.core import engine  # noqa: F401 - the package legs' dated lots
     from backtest.sandbox import ports, run_day  # noqa: F401 - the day's option master, the store copy
-    from ideas.ideas.strategy_ideas import live as strategy_ideas_live  # noqa: F401 - the research templates' exits
-    from shared.contracts import fo_settlement, kite_names, strategy_math  # noqa: F401 - the package exit
+    from backtest.core import multileg  # noqa: F401 - the research templates' exits
+    from shared.contracts import strategy_math  # noqa: F401 - the package exit
     from backtest.tools import raw_ticks  # noqa: F401 - the package block's raw packet query
     from ideas import tomorrow_watchlist_read, tomorrow_watchlist_result  # noqa: F401
     tracker_db = Path(args.tracker_db).resolve() if args.tracker_db else day_snapshot.default_tracker_db()

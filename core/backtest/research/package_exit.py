@@ -26,11 +26,23 @@ from datetime import date, datetime, timedelta
 from typing import Callable
 
 from backtest.research import package_fill as pf
+from shared.contracts import fo_settlement
+from shared.contracts.kite_names import INDEX_EXCHANGE, index_spot_name, option_is_index
 
 TARGET, STOP, TIME, EXPIRY, OPEN = "TARGET", "STOP", "TIME", "EXPIRY", "OPEN"
 FLIP = {"BUY": "SELL", "SELL": "BUY"}
 SETTLE_NOTE = ("the settlement is charged as a sale at intrinsic value (UNVALIDATED approximation of exercise charges, "
                "as the multi-leg research)")
+
+
+def settlement_of(underlying: str, day: date, exchange: str) -> dict:
+    """What an option on ``underlying`` expiring ``day`` settles at: {index, rule (the dated rule in force, an index's
+    fo_settlement.index_final_settlement; a stock option settles by delivery), spot (the underlying's recorded
+    instrument id, "NSE:NIFTY 50")}."""
+    index = bool(option_is_index(underlying))
+    rule = fo_settlement.index_final_settlement(day, exchange) if index else "DELIVERY (valued at intrinsic)"
+    venue = INDEX_EXCHANGE.get(str(underlying).upper(), "NSE") if index else "NSE"
+    return {"index": index, "rule": rule, "spot": f"{venue}:{index_spot_name(underlying) if index else underlying}"}
 
 
 def _sm_legs(rows: list[dict], legs: list[pf.PackageLeg], info: dict, units: int):

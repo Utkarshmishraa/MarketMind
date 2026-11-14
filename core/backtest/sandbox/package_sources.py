@@ -187,8 +187,8 @@ def for_day(session: date, *, live_conn=None, tracker_conn=None, master_rows: li
 
 def load_templates() -> dict:
     """The research templates (config/multileg_research.yaml ``templates``): the exits ideas were researched with."""
-    from ideas.ideas.strategy_ideas.live import load_templates as read
-    return read()
+    from backtest.core import multileg
+    return dict(multileg.load_config().get("templates") or {})
 
 
 def read_day(session: date, data_dir: Path, live_db: Path | None, tracker_db: Path | None, work: Path) -> list[dict]:
