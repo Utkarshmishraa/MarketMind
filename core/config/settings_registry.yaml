@@ -9774,6 +9774,46 @@ settings:
   enforcement_evidence: 'Read by core/backtest/core/multileg.py research; research only.'
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: rules.package_fill_sync
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/package_fill.yaml
+    path: sync
+  default:
+    max_skew_ms: 1000
+    window_seconds: 60
+  label: Multi-leg package snapshot sync
+  meaning: 'T-3553. A multi-leg package replayed on a recorded day is priced at the first moment from its decision time up to window_seconds later when every leg has a recorded order book at or before it, the oldest at most max_skew_ms old; otherwise INCOMPLETE_LEG_DATA (never interpolated).'
+  unit: block
+  range: see keys
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'Read by core/backtest/research/package_fill.py synchronise; SIMULATED Test-a-day report rows only, nothing is gated or alerted.'
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'House replay convention; no exchange source sets it and no recorded multi-leg fills exist to measure it.'
+- id: rules.package_fill_fill
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/package_fill.yaml
+    path: fill
+  default:
+    limit_ticks: 2
+    leg_order: BUY_FIRST
+  label: Multi-leg package leg fills
+  meaning: 'T-3553. Each leg of a replayed package is a marketable limit at its touch plus or minus limit_ticks ticks, walking the recorded depth level by level in whole lots; legs in leg_order (BUY_FIRST: bought legs, then sold legs; or AS_GIVEN).'
+  unit: block
+  range: see keys
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'Read by core/backtest/research/package_fill.py fill_package; SIMULATED Test-a-day report rows only, nothing is gated or alerted.'
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'House replay convention; no exchange source sets it and no recorded multi-leg fills exist to measure it.'
 - id: rules.multileg_research_proposal
   group: rules
   source:

@@ -1,0 +1,12 @@
+# Multi-leg package fills in the sandbox replay (T-3553, owner 14 Nov 2026: the multi-leg strategy platform):
+# core/backtest/research/package_fill.py (the model) and core/backtest/sandbox/package_replay.py (the Test-a-day block).
+# SIMULATED, paper, decision support only: nothing here places, modifies or cancels an order.
+# Every value below is a house replay convention: UNCALIBRATED. No exchange source sets them and no recorded fills of
+# multi-leg packages exist to measure them (MarketMind keeps no order record of its own).
+schema_version: 1
+sync:
+  max_skew_ms: 1000          # the legs' snapshots must lie within this of the common moment, else INCOMPLETE_LEG_DATA
+  window_seconds: 60         # the first common moment is searched from the decision time up to this many seconds later
+fill:
+  limit_ticks: 2             # each leg is a marketable limit at its touch +/- this many ticks (buy: above the best offer)
+  leg_order: BUY_FIRST       # BUY_FIRST (the protective legs first, then the sold legs) or AS_GIVEN
