@@ -53,6 +53,6 @@ def names_for(data_dir: Path, day: date) -> tuple[list[str], str]:
     if body is None:
         return [], "missing"
     if body.get("target_session") != day.isoformat():
-        return [], f"stale (made for {body.get('target_session')}, today is {day.isoformat()})"
+        return [], f"stale (made for {body.get('target_session')}, wanted for {day.isoformat()})"
     names = [str(n["symbol"]) for n in body["names"] if isinstance(n, dict) and n.get("symbol")]
     return (names, "") if names else ([], "empty")

@@ -132,3 +132,40 @@ def test_t3028_a_day_with_an_external_drive_receipt_is_never_rewritten(tmp_path)
     shorter = kite_archive.write_day("2026-10-16", tmp_path, data={"bars_1m": bars, "ticks": None})
     assert shorter == fuller and (tmp_path / "date=2026-10-16" / "mirrored.json").exists()
     assert not list(tmp_path.glob(".tmp-*"))
+
+def _tick_day(market_minds, iso):
+    folder = market_minds / "ticks" / "symbol=RELIANCE" / f"date={iso}"
+    folder.mkdir(parents=True)
+    (folder / "part.parquet").write_bytes(b"x")
+
+
+def test_off_session_tick_days_are_archived_the_normal_way_once(tmp_path):
+    """Owner log Sat 14 Nov 2026: Sat 17 Oct and the 20 Oct holiday held recorded ticks, but the trading-day walk never
+    archived them, so the collector's tick prune kept them for good. Old code: no such day was ever archived."""
+    from datetime import date
+    mm, outbox = tmp_path / "market_minds", tmp_path / "outbox"
+    for iso in ("2026-10-16", "2026-10-17", "2026-10-20", "2026-11-08", "2026-11-14"):
+        _tick_day(mm, iso)                       # Fri session, Sat, holiday, Sun Muhurat session, Sat after ``until``
+    assert kite_archive.off_session_tick_days(mm, outbox, date(2026, 11, 13)) == ["2026-10-17", "2026-10-20"]
+    (outbox / "date=2026-10-17").mkdir(parents=True)
+    (outbox / "date=2026-10-17" / "manifest.json").write_text("{}", encoding="utf-8")
+    assert kite_archive.off_session_tick_days(mm, outbox, date(2026, 11, 13)) == ["2026-10-20"]   # once: then it has one
+    assert kite_archive.off_session_tick_days(tmp_path / "none", outbox, date(2026, 11, 13)) == []
+
+
+def test_the_nightly_run_adds_the_off_session_tick_days_to_its_sessions(tmp_path, monkeypatch):
+    import shared.contracts.batch_result as batch_result
+    _tick_day(tmp_path / "market_minds", "2026-10-17")
+    written = []
+    monkeypatch.setattr(kite_archive, "DATA", tmp_path)
+    monkeypatch.setattr(kite_archive, "trading_days", lambda since, until: ["2026-11-13"])
+    monkeypatch.setattr(kite_archive, "expiring_for_day", lambda day: ({}, None))
+    monkeypatch.setattr(kite_archive, "write_day", lambda day, outbox, **kw: written.append(day) or {
+        "files": [{"dataset": "ticks", "rows": 1}], "core_ok": True, "expiring_contracts": {"missing": []}})
+    monkeypatch.setattr(kite_archive, "reduced_pass", lambda outbox: {"added": {}, "retired": {}, "errors": []})
+    monkeypatch.setattr(batch_result, "report", lambda *a, **kw: None)
+    assert kite_archive.main(["--outbox", str(tmp_path / "outbox")]) == 0
+    assert written == ["2026-10-17", "2026-11-13"]
+    written.clear()
+    assert kite_archive.main(["--date", "2026-11-13", "--outbox", str(tmp_path / "outbox")]) == 0
+    assert written == ["2026-11-13"]                                     # one asked day stays exactly that day
