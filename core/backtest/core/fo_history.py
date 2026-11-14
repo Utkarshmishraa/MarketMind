@@ -438,7 +438,9 @@ def report(history: History, have_bars: set[str] | None = None, instrument: str 
                 continue
             got = history.ever(a, z, TRADABLE, instrument, sure=True)
             maybe = history.ever(a, z, TRADABLE, instrument) - got
-            years[y] = {"stocks": len(got), "uncertain_only": len(maybe), "source": kind, "complete": kind == BHAVCOPY, "from": _iso(a), "to": _iso(z)}
+            gaps = _year_gaps(history.months, a, z) if kind == BHAVCOPY else None
+            years[y] = {"stocks": len(got), "uncertain_only": len(maybe), "source": kind, "complete": gaps == {},
+                        "incomplete_months": gaps, "from": _iso(a), "to": _iso(z)}
     left = sorted(({"symbol": r["symbol"], "effective_to": r["effective_to"], "to_bracket": r["to_bracket"],
                     "last_tradable_expiry": r["last_tradable_expiry"], "reason": r["reason"]["out"],
                     "uncertain": bool(r["to_bracket"]), "source": r["source"]["kind"]}
@@ -449,6 +451,21 @@ def report(history: History, have_bars: set[str] | None = None, instrument: str 
             "uncertain_rows": sum(1 for r in history.rows if r["from_bracket"] or r["to_bracket"] or r["tradable_to_bracket"]),
             "missing_data": sorted(ever - have_bars) if have_bars is not None else None,
             "months": month_summary(history.months), "coverage": history.coverage, "sebi_2024": SEBI_2024}
+
+
+def _year_gaps(months: dict[str, dict], first: date, last: date) -> dict[str, str] | None:
+    """T-3577: the months of ``first``..``last`` whose bhavcopy status is not COMPLETE (month -> UNKNOWN / FILES_WITH_GAPS;
+    a month missing from the table is UNKNOWN). {} = every month complete; None = no month table, so never complete."""
+    if not months:
+        return None
+    out, (y, m) = {}, (first.year, first.month)
+    while (y, m) <= (last.year, last.month):
+        key = f"{y:04d}-{m:02d}"
+        status = (months.get(key) or {}).get("status", UNKNOWN)
+        if status != COMPLETE:
+            out[key] = status
+        y, m = (y + 1, 1) if m == 12 else (y, m + 1)
+    return out
 
 
 def month_summary(months: dict[str, dict]) -> dict:
