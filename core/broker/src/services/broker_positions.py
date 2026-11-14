@@ -546,7 +546,12 @@ def normalise_position(row: dict, instrument: dict | None) -> dict:
            "realised": _known(row.get("realised")), "multiplier": _known(row.get("multiplier")),
            # T-539: "Closing price of the instrument from the last trading day" (kite.trade/docs/connect/v3/portfolio,
            # read 9 Oct 2026): the Tracker marks a carried quantity from it for today's P&L (Kite's m2m basis)
-           "close_price": _known(row.get("close_price"))}
+           "close_price": _known(row.get("close_price")),
+           # T-3584: Kite's own m2m, "Mark to market returns (computed based on the last close and the last traded
+           # price)" (https://kite.trade/docs/connect/v3/portfolio/, retrieved 2026-11-14): today's move of the
+           # row, a carried quantity from the previous close. The Trades M2M tile prefers its sum; 0 is a real value
+           # here (a flat row), a missing field stays None.
+           "m2m": _known(row.get("m2m"))}
     if out["close_price"] == 0:   # 0 is Kite's "unknown", never a real close
         out["close_price"] = None
     if out["average_price"] == 0 and quantity:  # Kite sends 0 when the basis is unknown; never a real price
