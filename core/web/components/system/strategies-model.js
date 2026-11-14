@@ -49,6 +49,8 @@ export function strategyCards(body) {
     ...(col.coverage ? [{key: 'subscribed', label: 'Subscribed', value: `${n(col.coverage.subscribed)} of ${n(col.coverage.intended)}`,
       level: col.coverage.not_subscribed ? 'watch' : 'info', sentence: `${n(col.coverage.subscribed)} of ${n(col.coverage.intended)} intended F&O contracts subscribed (${col.coverage.pct ?? '—'}%)`},
     {key: 'received', label: 'Updated today', value: n(col.coverage.received), level: 'info'}] : []),
+    ...(col.coverage?.rotation ? [{key: 'rotation', label: 'Rotating today', value: `${n(col.coverage.rotation.today)} of ${n(col.coverage.rotation.pool)}`,
+      level: 'info', sentence: `${n(col.coverage.rotation.today)} of the ${n(col.coverage.rotation.pool)} contracts the plan cannot hold are captured today (${n(col.coverage.rotation.subscribed)} subscribed, ${n(col.coverage.rotation.seen)} updated); all of them take about ${n(col.coverage.rotation.cycle_sessions)} sessions`}] : []),
     ...(col.ws ? [{key: 'ws', label: 'Connection', value: col.ws, level: col.ws === 'connected' ? 'info' : 'watch',
       sentence: `Kite connection ${col.ws}; ${n(col.reconnects_today ?? 0)} reconnects today`}] : []),
     ...(col.gaps || []).map((g, i) => ({key: `gap-${i}`, label: 'Gap', value: n(g.count), level: 'watch', sentence: g.text})),

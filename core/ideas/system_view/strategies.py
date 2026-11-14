@@ -116,6 +116,11 @@ def collector_block(engine: dict | None, engine_error: str | None, phase: str, r
         coverage = {"intended": int(cov["intended"]), "subscribed": int(cov.get("subscribed") or 0),
                     "received": int(cov.get("received") or 0), "not_subscribed": int(cov.get("not_subscribed") or 0),
                     "pct": cov.get("subscribed_pct"), "gap_groups": int(cov.get("gap_groups") or 0)}
+        rot = cov.get("rotation") if isinstance(cov.get("rotation"), dict) else {}
+        if rot.get("today"):   # T-3579: the contracts the plan cannot hold, a window of them each session day
+            coverage["rotation"] = {k: int(rot.get(k) or 0) for k in ("today", "pool", "subscribed", "seen",
+                                                                       "never_rotated")}
+            coverage["rotation"]["cycle_sessions"] = rot.get("cycle_sessions")
     return {**out, "word": str(raw["word"]), "tone": tone, "text": str(raw.get("text") or ""),
             "checks": list(raw.get("checks") or []), "coverage": coverage, "gaps": gaps}
 

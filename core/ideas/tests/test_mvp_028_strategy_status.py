@@ -241,3 +241,15 @@ def test_the_strategies_part_is_a_local_part_of_its_own_view(store, monkeypatch)
     answer = asyncio.run(prepared.view("strategies"))
     assert answer["parts"]["strategies"]["status"] == "AVAILABLE"
     assert answer["parts"]["strategies"]["body"] == {"schema": st.SCHEMA, "store": True}
+
+
+def test_t3579_the_collector_block_carries_the_rotation_window_only_when_one_runs():
+    cov = {"intended": 5000, "subscribed": 4500, "received": 4300, "not_subscribed": 500, "subscribed_pct": 90.0,
+           "rotation": {"today": 435, "pool": 30000, "subscribed": 430, "seen": 400, "never_rotated": 29000,
+                        "cycle_sessions": 69, "slots": 435}}
+    engine = {"ws": {"state": "connected"}, "raw_capture": {"word": "Capturing", "level": "ok", "coverage": cov}}
+    block = st.collector_block(engine, None, "session", None)
+    assert block["coverage"]["rotation"] == {"today": 435, "pool": 30000, "subscribed": 430, "seen": 400,
+                                             "never_rotated": 29000, "cycle_sessions": 69}
+    cov["rotation"] = {"today": 0, "pool": 0}
+    assert "rotation" not in st.collector_block(engine, None, "session", None)["coverage"]
