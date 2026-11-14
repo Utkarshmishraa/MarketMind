@@ -4,8 +4,13 @@ market is closed.
 
     python -m backtest.core.stale_check            report: CURRENT / STALE (exit 0 / 3)
     python -m backtest.core.stale_check --rebuild  STALE and outside the live window: run the gate rebuild
+    python -m backtest.core.stale_check --request  STALE: queue a rebuild for the jobs scheduler (exit 3), start nothing
 
-The deploy (deploy/docker/Run-Docker.ps1 -Action up) runs it detached in the scheduler container after every deploy.
+T-3413: the deploy (deploy/docker/Run-Docker.ps1 -Action up) only queues the rebuild (``--request``: one request file,
+<data root>/backtest/rebuild_request.json); the jobs scheduler loop (jobs.loop) runs it as the backtest_stale_rebuild
+job through the jobs runner (one jobs lock, logged in the batch state, its timeout, resumable from the run checkpoint),
+outside the change freeze and never beside a batch pass or a Test-a-day / Test-a-setup run. Before (12 Nov) the deploy
+started a detached ``docker exec -d ... --rebuild`` that competed with the after-close chain for the run lock.
 T-1358 (live 23 Oct: in-session hotfixes left every gate verdict CONFIG_VERSION_MISMATCH until 02:00): the jobs
 scheduler also runs ``--rebuild --workers 1`` after each session's close (batches.yaml backtest_stale_rebuild); a
 CURRENT cache exits 0 at once, so on a day without a version change it costs one hash.
@@ -194,6 +199,50 @@ class ProgressWriter(io.TextIOBase):
 
 
 REBUILD_LOCK = "backtest/.rebuild.lock"
+REBUILD_REQUEST = "backtest/rebuild_request.json"   # T-3413: a deploy's queued rebuild, run by the jobs scheduler
+
+
+def request_path(root) -> Path:
+    return Path(root) / REBUILD_REQUEST
+
+
+def request_rebuild(root, s: dict, by: str = "deploy", clock=lambda: datetime.now(timezone.utc)) -> dict:
+    """T-3413: queue one rebuild for the jobs scheduler (written atomically; a later request replaces an earlier one,
+    so a second deploy never queues a second rebuild). Returns the request."""
+    body = {"requested_at": clock().isoformat(), "by": by, "version": s.get("version"), "built_for": s.get("built_for")}
+    path = request_path(root)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(body), encoding="utf-8")
+    os.replace(tmp, path)
+    return body
+
+
+def rebuild_request(root) -> dict | None:
+    """The queued rebuild request, or None (none, or an unreadable file: the scheduler never runs on a guess)."""
+    try:
+        body = json.loads(request_path(root).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return body if isinstance(body, dict) and body.get("requested_at") else None
+
+
+def clear_rebuild_request(root, requested_at: str | None) -> bool:
+    """Remove the request the scheduler ran (``requested_at`` matches); a newer one queued meanwhile stays."""
+    current = rebuild_request(root)
+    if current is None or current.get("requested_at") != requested_at:
+        return False
+    try:
+        request_path(root).unlink()
+    except OSError:
+        return False
+    return True
+
+
+def request_root():
+    """This container's data root for the request (jobs.loop), else None."""
+    from backtest.core import data_root, load_config
+    return data_root(load_config())
 
 
 def rebuild_lock(root, clock=lambda: datetime.now(timezone.utc)):
@@ -437,12 +486,22 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--rebuild", action="store_true", help="rebuild the gate cache when stale and the market is closed")
     parser.add_argument("--workers", type=int, default=None,
                         help="worker processes for the rebuild (cli run --workers; T-1358: the after-close job uses 1)")
+    parser.add_argument("--request", action="store_true",
+                        help="STALE: queue the rebuild for the jobs scheduler instead of running it (T-3413: the deploy)")
     args = parser.parse_args(argv)
     run_args = ["run", "--gate"] + (["--workers", str(args.workers)] if args.workers else [])
     s = status()
     print(f"backtest cache {s['state']}: {s['reason'] or 'built for ' + s['version']}")
     if s["state"] == "CURRENT":
         return 0
+    if args.request:
+        root = request_root()
+        if root is None:
+            print("no replay data root: nothing queued")
+            return 3
+        request_rebuild(root, s)
+        print("rebuild queued for the jobs scheduler (job backtest_stale_rebuild, outside the change freeze)")
+        return 3
     if not args.rebuild:
         return 3
     import logging
@@ -501,6 +560,10 @@ def _rebuild(root, s: dict, run_args: list[str], *, stop=_stop_own_group, watch_
         return 0
     writer = ProgressWriter(sys.stdout, root, s["version"], s.get("built_for"))
     if stop is _stop_own_group:
+        try:   # owner 20 Oct (jobs ~200% CPU after each deploy): the lowest priority, so the live services always win
+            os.nice(19 - os.nice(0))
+        except (OSError, AttributeError):
+            pass   # no nice on this platform
         try:
             os.setpgrp()   # its own process group (this rebuild + the workers it starts), never the scheduler's
         except OSError:

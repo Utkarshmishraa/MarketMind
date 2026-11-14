@@ -42,6 +42,12 @@ invalid schedule refuses startup). On any host (the Windows laptop and the Linux
   only here), outside the change freeze (shared.session.change_freeze), one run at a time;
 - T-3103 Test a setup: ``backtest.setup_runs work`` the same way: a waiting request, outside the change freeze, never beside
   a Test-a-day run (a Test-a-day request goes first);
+- T-3413 a deploy's backtest rebuild: the deploy only queues it (``backtest.core.stale_check --request``); while that
+  request waits, outside the change freeze, with no batch pass and no Test-a-day / Test-a-setup run going, the loop runs
+  ``jobs.cli run --job backtest_stale_rebuild --force-session <its newest due session>`` (the jobs runner: one jobs
+  lock, the batch state, its timeout; the rebuild resumes from its run checkpoint). The request is removed when that
+  run ends, unless the jobs lock was busy (tried again after REBUILD_RETRY_MINUTES) or a newer request came meanwhile;
+  a batch pass refused on the lock while it ran is started again once it ends;
 - T-3186 the day-close re-read: ``backtest.tools.day_close_reread`` inside ``shared.session.day_close_reread_due``, retried
   until it finishes for the session (it waits for the owner's Kite login; ideas does the same for its store by itself);
 - T-3190 the watchlist on the settled closes: ``ideas.tomorrow_watchlist morning`` inside the same window, retried until ideas'
@@ -102,6 +108,11 @@ WATCHLIST_SETTLED = ("watchlist_settled", [sys.executable, "-m", "ideas.tomorrow
 # Owner 11 Nov 2026: the provisional next-session list in session (loop.provisional_watchlist: the close minus N minutes)
 WATCHLIST_PROVISIONAL = ("watchlist_provisional", [sys.executable, "-m", "ideas.tomorrow_watchlist", "provisional"])
 CLOSE_REREAD_RETRY_MINUTES = 5   # no login yet (or market-data starting): asked again; a technical wait, no trading value
+# T-3413: a deploy's queued backtest rebuild, run as the after-close job of the same name through the jobs runner
+REBUILD_JOB = "backtest_stale_rebuild"
+STALE_REBUILD = ("stale_rebuild", [sys.executable, "-m", "jobs.cli", "run", "--job", REBUILD_JOB])
+REBUILD_RETRY_MINUTES = 5        # the jobs lock was busy (a pass started by hand): asked again; a technical wait
+EXIT_BUSY = 75                   # jobs.cli: another jobs run holds the lock
 
 
 # T-2162: the recorder appends a HEARTBEAT every poll (T-1103; its default --interval is 60 s, recorder_command passes
@@ -185,6 +196,11 @@ class LoopState:
     # owner 11 Nov 2026: the day the provisional list was built (exit 0) and its last try
     provisional_done: date | None = None
     provisional_at: datetime | None = None
+    # T-3413: the queued rebuild request being run (its requested_at), the last start, and a batch pass refused on the
+    # jobs lock while it ran (started again once it ends)
+    rebuild_claim: str | None = None
+    rebuild_at: datetime | None = None
+    batch_after_rebuild: bool = False
 
 
 def session_day(day: date) -> bool:
@@ -356,14 +372,18 @@ def day_held(now: datetime) -> bool:
 
 def due_actions(now: datetime, state: LoopState, retry=None,
                 login_ready: bool = False, test_day_waiting: bool = False,
-                setup_test_waiting: bool = False, batch_running: bool = False) -> list[str]:
+                setup_test_waiting: bool = False, batch_running: bool = False,
+                rebuild_waiting: bool = False, rebuild_running: bool = False) -> list[str]:
     """Names of the actions to start at ``now`` (IST-aware), and record them in ``state``. ``retry`` is the earliest
     back-off retry the runner would run (jobs.eligibility.RetryWake, from ``earliest_retry``): one pass when its time
     has come, once per RetryWake.key (kept across restarts). Why a batch pass starts is left in ``state.batch_cause``.
     ``login_ready``: a job waits for a Kite login AND market-data says the session is verified (T-3568): one pass,
     not while ``batch_running`` (kept for the next tick), at most once every LOGIN_WAKE_MINUTES, never in the day hold.
     ``test_day_waiting``: a Test-a-day request waits (T-1392); its worker starts outside the change freeze only.
-    ``setup_test_waiting``: a Test-a-setup request waits (T-3103): the same, and one heavy run at a time."""
+    ``setup_test_waiting``: a Test-a-setup request waits (T-3103): the same, and one heavy run at a time.
+    ``rebuild_waiting``: a deploy's rebuild request waits and no heavy run goes (T-3413): ``stale_rebuild`` outside the
+    change freeze, never with a batch pass (running or due now), at most once every REBUILD_RETRY_MINUTES.
+    ``rebuild_running``: that run goes; a batch pass refused meanwhile (``state.batch_after_rebuild``) waits for it."""
     now = now.astimezone(IST)
     today, clock = now.date(), now.time()
     times = SCHEDULE.on(today)
@@ -387,13 +407,18 @@ def due_actions(now: datetime, state: LoopState, retry=None,
                     or (now - state.login_wake_at).total_seconds() >= LOGIN_WAKE_MINUTES * 60))
     if relogin:
         state.login_wake_at = now
-    if batch_slots or on_start or retry_due or relogin:
+    after_rebuild = state.batch_after_rebuild and not rebuild_running and not batch_running
+    if after_rebuild:
+        state.batch_after_rebuild = False
+    if batch_slots or on_start or retry_due or relogin or after_rebuild:
         actions.append("batch")
         causes = [f"slot {slot:%H:%M}" for slot in batch_slots] + (["startup"] if on_start else [])
         if retry_due:
             causes.append(f"retry {retry.job}@{retry.session} (due {retry.at.isoformat()})")
         if relogin:
             causes.append("login")
+        if after_rebuild:
+            causes.append("after the deploy rebuild")
         state.batch_cause = "; ".join(causes)
         state.batch_on_start_done = True
         state.batch_slots_done.update((today, slot) for slot in batch_slots)
@@ -431,7 +456,55 @@ def due_actions(now: datetime, state: LoopState, retry=None,
             state.recorder_starts[today], state.recorder_running = starts + 1, True
     if (test_day_waiting or setup_test_waiting) and not shared.session.change_freeze(now)["held"]:
         actions.append("test_day" if test_day_waiting else "setup_test")
+    elif (rebuild_waiting and not rebuild_running and not batch_running and "batch" not in actions
+          and (state.rebuild_at is None or (now - state.rebuild_at).total_seconds() >= REBUILD_RETRY_MINUTES * 60)
+          and not shared.session.change_freeze(now)["held"]):
+        actions.append("stale_rebuild")   # T-3413 (a Test-a-day / Test-a-setup request goes first)
+        state.rebuild_at = now
     return actions
+
+
+def rebuild_session(planner, now: datetime) -> date:
+    """T-3413: the session a deploy's rebuild is recorded for: backtest_stale_rebuild's newest due session (the runner's
+    own planner), else the previous session (shared.session)."""
+    job = next((j for j in planner.settings.jobs if j.name == REBUILD_JOB), None) if planner is not None else None
+    due = planner.due_sessions(job, now) if job is not None else []
+    return due[-1] if due else shared.session.previous_session(now.astimezone(IST).date())
+
+
+def rebuild_command(session: date) -> list[str]:
+    return [*STALE_REBUILD[1], "--force-session", session.isoformat(), "--cause", "deploy rebuild"]
+
+
+def rebuild_waiting() -> dict | None:
+    """T-3413: the deploy's queued rebuild request (read-only; unreadable = none)."""
+    from backtest.core import stale_check
+    try:
+        root = stale_check.request_root()
+        return stale_check.rebuild_request(root) if root is not None else None
+    except OSError:
+        return None
+
+
+def rebuild_finished(state: LoopState, code: int) -> None:
+    """T-3413: the run ended. A busy jobs lock keeps the request (asked again later); any other end removes the request
+    it ran, never a newer one."""
+    claim, state.rebuild_claim = state.rebuild_claim, None
+    if code == EXIT_BUSY:
+        return
+    from backtest.core import stale_check
+    try:
+        root = stale_check.request_root()
+        if root is not None:
+            stale_check.clear_rebuild_request(root, claim)
+    except OSError:
+        pass   # the request stays; the next run finds the cache CURRENT and exits at once (one hash)
+
+
+def batch_finished(state: LoopState, code: int, rebuild_running: bool) -> None:
+    """T-3413: a batch pass refused on the jobs lock while the deploy's rebuild ran starts again once it ends."""
+    if code == EXIT_BUSY and rebuild_running:
+        state.batch_after_rebuild = True
 
 
 def close_reread_due(now: datetime, state: LoopState) -> bool:
@@ -577,6 +650,7 @@ def main() -> int:  # pragma: no cover - process supervision; due_actions carrie
 
 
 def tick(state: LoopState, running: dict, commands: dict, state_file, _emit) -> None:  # pragma: no cover
+    rebuild_was_running = "stale_rebuild" in running
     for name, proc in list(running.items()):
         code = proc.poll()
         if code is not None:
@@ -594,6 +668,10 @@ def tick(state: LoopState, running: dict, commands: dict, state_file, _emit) -> 
                 watchlist_settled_finished(state, code)
             if name == "watchlist_provisional":
                 provisional_finished(state, code)
+            if name == "stale_rebuild":
+                rebuild_finished(state, code)
+            if name == "batch":
+                batch_finished(state, code, rebuild_was_running)
             _emit("scheduler_action_finished", action=name, exit=code)
             if name == "recorder":
                 state.recorder_running = False   # restarted next tick while inside its window
@@ -602,10 +680,13 @@ def tick(state: LoopState, running: dict, commands: dict, state_file, _emit) -> 
     retry = earliest_retry(state_file, planner, now) if state_file else None
     # T-3568: market-data's Kite state is read only while a job waits for the login
     login_ready = bool(state_file) and login_waiting(state_file, now, planner) and login_verified() is True
-    heavy = "test_day" in running or "setup_test" in running   # T-3103: one heavy run at a time
+    # T-3103 / T-3413: one heavy run at a time (a Test-a-day, a Test-a-setup, or the deploy's rebuild)
+    heavy = "test_day" in running or "setup_test" in running or "stale_rebuild" in running
+    request = rebuild_waiting() if not heavy and "batch" not in running else None
     remembered = dict(state.retries_done)
     for name in due_actions(now, state, retry, login_ready, not heavy and test_day_waiting(),
-                            not heavy and setup_test_waiting(), batch_running="batch" in running):
+                            not heavy and setup_test_waiting(), batch_running="batch" in running,
+                            rebuild_waiting=request is not None, rebuild_running="stale_rebuild" in running):
         if name in running:                  # a long batch is still going: the next tick catches up
             _emit("scheduler_action_skipped", action=name, reason="still_running",
                   **({"cause": state.batch_cause} if name == "batch" else {}))
@@ -613,10 +694,15 @@ def tick(state: LoopState, running: dict, commands: dict, state_file, _emit) -> 
         command = (recorder_command(now.date()) if name == "recorder"
                    else gift_command(state.gift_running[0]) if name == "gift_nifty" and state.gift_running
                    else batch_command(commands[name], state.batch_cause) if name == "batch"
+                   else rebuild_command(rebuild_session(planner, now)) if name == "stale_rebuild"
                    else commands[name])
         if command is None:
             continue
-        _emit("scheduler_action_started", action=name, **({"cause": state.batch_cause} if name == "batch" else {}))
+        if name == "stale_rebuild":
+            state.rebuild_claim = request.get("requested_at")
+        _emit("scheduler_action_started", action=name, **({"cause": state.batch_cause} if name == "batch" else {}),
+              **({"requested_at": state.rebuild_claim, "version": request.get("version")}
+                 if name == "stale_rebuild" else {}))
         running[name] = subprocess.Popen(command)
     if state_file and dict(state.retries_done) != remembered:
         try:
