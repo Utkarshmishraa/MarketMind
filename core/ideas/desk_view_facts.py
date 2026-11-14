@@ -62,14 +62,20 @@ def expiry_chip(item: dict, group: str, as_of: Any) -> str | None:
     return f"Expires in {n} session{'' if n == 1 else 's'}"
 
 
-def rr(lv: dict, item: dict | None = None) -> str | None:
-    """The idea's reward:risk ('1.80'), from the one helper (T-1522, ideas/reward_risk.py): the card's own figure on its
-    configured basis when it carries one, else to T1; None without the levels."""
+def rr_value(lv: dict, item: dict | None = None) -> float | None:
+    """The idea's reward:risk, from the one helper (T-1522, ideas/reward_risk.py): the card's own figure on its configured
+    basis when it carries one, else to T1; None without the levels."""
     from ideas import reward_risk
     served = _num((item or {}).get("reward_risk"))
     if served is None:
         rs = reward_risk.per_target(lv.get("entry"), lv.get("stop"), [lv.get("t1")])
         served = _num(rs[0]) if rs else None
+    return served
+
+
+def rr(lv: dict, item: dict | None = None) -> str | None:
+    """The idea's reward:risk as shown ('1.80'); None without the levels."""
+    served = rr_value(lv, item)
     return f"{served:.2f}" if served is not None else None
 
 
