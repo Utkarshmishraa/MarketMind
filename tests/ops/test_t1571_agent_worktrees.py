@@ -17,7 +17,7 @@ def _code(text: str) -> str:
 
 
 def test_the_daily_cleanup_runs_it_from_windows_powershell():
-    step = CLEANUP[CLEANUP.index("# 6. T-1571"):CLEANUP.index("$after = @{")]
+    step = CLEANUP[CLEANUP.index("# 6. T-1571"):CLEANUP.index("# 7. T-1083")]   # step 6 only (step 7 reads the WSL disk size, T-3340; no git there)
     assert "Remove-MmAgentWorktrees -Repo $repo -Base develop -IdleHours 2 -DryRun:$DryRun" in step
     assert "wsl" not in _code(step).lower()
 
