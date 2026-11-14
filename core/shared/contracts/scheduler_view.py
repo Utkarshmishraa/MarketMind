@@ -20,14 +20,13 @@ from datetime import date, datetime, time, timedelta
 from hashlib import sha256
 from pathlib import Path
 from typing import Any
-from zoneinfo import ZoneInfo
 
 from config_cache import load_yaml, memo_by_stat
 from shared.data_dirs import MIA_ROOT
+from shared.session import IST
 
 SCHEMA = 1
 FILE_NAME = "scheduler-view.json"
-IST = ZoneInfo("Asia/Kolkata")
 TEXT = {
     "NO_VIEW": "no scheduler view file (the jobs container writes it)",
     "VIEW_UNREADABLE": "the scheduler view file could not be read",
