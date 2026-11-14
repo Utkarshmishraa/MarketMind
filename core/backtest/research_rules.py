@@ -292,6 +292,7 @@ class Data:
         self.fo_history = None
         self.fo_counts: dict[str, int] = defaultdict(int)
         self.fo_missing_bars: list[str] = []
+        self.bars_memo: dict[str, dict] = {}   # T-3367: series -> {source file stats, development bars digest} (night's dev/BARS_MEMO)
 
     def market_type(self, day: date) -> str | None:
         """T-3249: the backtest's own regime label of ``day`` (``backtest.core.engine.regime_labeller``: NIFTY's daily trend as of the
@@ -1038,9 +1039,125 @@ def forward_block(row: dict, data: Data, costs: dict, market: dict, session: dat
             "cost_basis": traded_basis(row)}, fired
 
 
-def _dev_key(row: dict, version: str, data: Data) -> str:
+# T-3367 (review 12 Nov, F10: the cached development figure was keyed on the rule version and the dev span only, so a costs.yaml change,
+# re-adjusted bars or an edited shared helper served a stale figure). The key also holds three input digests, each only of what that
+# rule's development run reads, so an unrelated change reruns nothing:
+#   costs: the cost the row's own model charges (futures: fee_pct of every development session; delivery: the equity_delivery block and
+#          equity_costs on fixed probes), so a cost edit of another instrument or a forward-only charge keeps the figure;
+#   bars:  the development bars themselves (sessions in the split only) of every symbol and bar size the row reads, plus NIFTY's day
+#          bars (market type). Never file mtimes as the key: a file's (size, mtime_ns) only says when its digest must be computed again
+#          (BARS_MEMO), so a rewrite with the same bars (another job's fetch, a later-year append) keeps the figure;
+#   code:  the detector module's import closure (backtest.core.closure) hashed by meaning (gate_store: comments and docstrings do not
+#          count), stopped at the library runner and the bar reader (CODE_STOP: their output is the bars digest).
+BARS_MEMO = "bars_digest.json"
+CODE_STOP = ("backtest.research_rules", "backtest.core", "backtest.core.data", "backtest.trial_ledger")
+EQUITY_PROBES = ((100.0, 102.0), (1000.0, 980.0), (5000.0, 5100.0))
+_CODE_DIGESTS: dict[str, str] = {}
+
+
+def code_digest(row: dict) -> str:
+    """sha256 (16 hex) of the meaning of every repository file the row's detector module imports (CODE_STOP not entered)."""
+    module = str(row["detector"]).split(":", 1)[0]
+    if module not in _CODE_DIGESTS:
+        from backtest.core import closure, gate_store
+        files = closure.import_closure((module,), stop=CODE_STOP, cut=gate_store.NOT_RESULT_INPUTS, root=closure.ROOT)
+        digest = hashlib.sha256(module.encode() + b"\n")
+        for rel in files:
+            digest.update(rel.encode() + b"\n")
+            digest.update(hashlib.sha256(gate_store._versioned_source(rel, (closure.ROOT / rel).read_bytes())).digest())
+        _CODE_DIGESTS[module] = digest.hexdigest()[:16]
+    return _CODE_DIGESTS[module]
+
+
+def costs_digest(row: dict, data: Data, costs: dict) -> str:
+    """sha256 (16 hex) of the cost the row's development run charges (``cost_pct``): only its own instrument's figures."""
+    if row["costs"] == "futures":
+        from backtest.tools.tomorrow_watchlist_stretch_study import fee_pct
+        body: Any = [[d, round(fee_pct(costs, date.fromisoformat(d)), 10)] for d in sorted(data.development)]
+    else:
+        from backtest.core.engine import equity_costs
+        block = costs["equity_delivery"]
+        probes = []
+        for entry, exit_price in EQUITY_PROBES:
+            qty = max(int(DELIVERY_NOTIONAL // entry), 1)
+            probes += [round(equity_costs(entry, exit_price, qty, side, block)["total"], 8) for side in ("BUY", "SELL")]
+        body = [block, probes]
+    return hashlib.sha256(json.dumps(body, sort_keys=True, default=str).encode()).hexdigest()[:16]
+
+
+def _source_stats(data: Data, kind: str, symbol: str) -> list | None:
+    """(path, size, mtime_ns) of the files the bar cache reads for (kind, symbol), without year partitions after the holdout start
+    (they hold no development bar); None when the data has no file cache (a test's bars)."""
+    paths = getattr(getattr(data, "cache", None), "_paths", None)
+    if paths is None:
+        return None
+    last_year = int(str(data.holdout_from)[:4]) if data.holdout_from else None
+    out = []
+    for path in paths(kind, symbol):
+        if last_year is not None and path.name.endswith(".json.gz") and path.name[:4].isdigit() and int(path.name[:4]) > last_year:
+            continue
+        try:
+            st = path.stat()
+        except OSError:
+            continue
+        out.append([path.as_posix(), st.st_size, st.st_mtime_ns])
+    return out
+
+
+def series_digest(data: Data, kind: str, symbol: str) -> str:
+    """sha256 (16 hex) of (kind, symbol)'s development bars (sessions in the split), memoised per night and, by its source files' stats,
+    across nights (``data.bars_memo``): stats that differ only mean the bars are read and hashed again."""
+    memo = data.__dict__.setdefault("_series_digests", {})
+    name = f"{kind}|{symbol}"
+    if name in memo:
+        return memo[name]
+    stats, stored = _source_stats(data, kind, symbol), getattr(data, "bars_memo", {}).get(name)
+    if stats is not None and stored and stored.get("stats") == stats:
+        memo[name] = stored["digest"]
+        return memo[name]
+    bars = data.daily(symbol) if kind == "day" else data.intraday(symbol, int(kind[:-len("minute")]))
+    digest = hashlib.sha256(name.encode() + b"\n")
+    for b in bars:
+        if b.session.isoformat() in data.development:
+            stamp = getattr(b, "ts", None)
+            digest.update(repr((stamp.isoformat() if stamp else b.session.isoformat(), b.open, b.high, b.low, b.close,
+                                getattr(b, "volume", None))).encode())
+    memo[name] = digest.hexdigest()[:16]
+    if stats is not None:
+        data.__dict__.setdefault("bars_memo", {})[name] = {"stats": stats, "digest": memo[name]}
+    return memo[name]
+
+
+def bars_digest(row: dict, data: Data) -> str:
+    """sha256 (16 hex) of every development series the row reads: day bars (and its bar size) of each symbol, NIFTY's day bars (market type)
+    and NIFTY's bars of the row's size when it reads them (``nifty_bars``)."""
+    from shared.contracts.kite_names import INDEX_SPOT_NAMES
+    minutes = TIMEFRAMES[row["timeframe"]]
+    nifty = INDEX_SPOT_NAMES["NIFTY"]
+    series = [("day", nifty)]
+    for symbol in rule_symbols(row, data):
+        series += [("day", symbol)] + ([(f"{minutes}minute", symbol)] if minutes else [])
+    if minutes and (row.get("params") or {}).get("nifty_bars"):
+        series.append((f"{minutes}minute", nifty))
+    parts = [[kind, symbol, series_digest(data, kind, symbol)] for kind, symbol in sorted(set(series))]
+    return hashlib.sha256(json.dumps(parts).encode()).hexdigest()[:16]
+
+
+def dev_inputs(row: dict, data: Data, costs: dict) -> dict[str, str]:
+    """T-3367: the three input digests of a row's development figure (costs, bars, code)."""
+    return {"costs": costs_digest(row, data, costs), "bars": bars_digest(row, data), "code": code_digest(row)}
+
+
+def _holdout_summary() -> list[dict]:
+    from backtest.core import holdout_once
+    return holdout_once.summary()
+
+
+def _dev_key(row: dict, version: str, data: Data, inputs: dict | None = None) -> str:
     dev = sorted(data.development)
     parts = [version, dev[:1], dev[-1:], len(dev), data.holdout_from]
+    if inputs is not None:
+        parts.append(sorted(inputs.items()))
     if getattr(data, "fo_membership", False):   # T-3448: kept events were cut to the members of that history
         history = data.fo_history
         parts.append(["fo_membership", history.coverage if history else None, len(history.rows) if history else 0])
@@ -1053,22 +1170,29 @@ def run_rule(row: dict, data: Data, costs: dict, session: date, out_dir: Path, d
     nifty = data.nifty_daily()
     dev_market = market_of([b for b in nifty if _iso(b) in data.development])
     fwd_market = market_of([b for b in nifty if b.session <= session])
-    key = _dev_key(row, version, data)
+    inputs = dev_inputs(row, data, costs)
+    key = _dev_key(row, version, data, inputs)
     cache_file = out_dir / "dev" / f"{row['name']}.json"
     cached = _read_json(cache_file)
+    rerun_because = None
     if cached and cached.get("key") == key:
         dev, reused = cached["development"], True
     else:
+        if cached:   # T-3367: which input made the cached figure stale, in the night's result
+            old = cached.get("inputs") or {}
+            rerun_because = ([k for k in sorted(inputs) if old.get(k) != inputs[k]] if old else ["inputs not recorded"]) \
+                + (["rule version"] if cached.get("version") != version else [])
         parts = out_dir / "dev" / row["name"]
         dev, reused = development_block(row, data, costs, dev_market, parts, key, deadline), False
-        _write_json(cache_file, {"key": key, "version": version, "development": dev})
+        _write_json(cache_file, {"key": key, "version": version, "inputs": inputs, "development": dev})
         for part in (parts.glob("*.json") if parts.is_dir() else ()):   # the whole figure is cached now: its per-symbol parts go
             part.unlink()
     fwd, fired = forward_block(row, data, costs, fwd_market, session)
     return {"name": row["name"], "title": row["title"], "ticket": row["ticket"], "source": row["source"], "preregistration": row["preregistration"],
             "detector": row["detector"], "universe": row["universe"], "timeframe": row["timeframe"], "sides": row["sides"], "costs": row["costs"],
             "registered": row["registered"].isoformat(), "nearest_class": row.get("nearest_class"), "status": STATUS, "version": version,
-            "state": "OK", "development": dev, "development_reused": reused, "forward": fwd, "fired": fired,
+            "state": "OK", "development": dev, "development_reused": reused, "development_rerun_because": rerun_because,
+            "development_inputs": inputs, "forward": fwd, "fired": fired,
             "cell_fields": cell_fields(row), "seconds": round(_time.monotonic() - started, 1)}
 
 
@@ -1290,6 +1414,7 @@ def night(session: date, data: Data, *, registry: dict, costs: dict, out: Path, 
     rows.sort(key=lambda r: (not live_alert_row(r), shard_of(r["name"]) != shard, (previous.get(r["name"]) or {}).get("ran_at") or "",
                              r["name"]))
     results, stopped = [], None
+    data.bars_memo = _read_json(out / "dev" / BARS_MEMO) or {}   # T-3367
     for row in rows:
         if row.get("unavailable"):   # T-3244: listed so the library is whole, never run: its live rule cannot be evaluated on stored bars
             results.append({"name": row["name"], "title": row["title"], "ticket": row["ticket"], "status": STATUS, "state": "UNAVAILABLE",
@@ -1322,6 +1447,7 @@ def night(session: date, data: Data, *, registry: dict, costs: dict, out: Path, 
             _log.warning("research_rule_failed rule=%s error=%s", row["name"], type(exc).__name__)
             results.append({"name": row["name"], "title": row["title"], "status": STATUS, "state": "FAILED",
                             "reason": f"{type(exc).__name__}: {exc}", "fired": []})
+    _write_json(out / "dev" / BARS_MEMO, data.bars_memo)
     counted = trial_ledger.one_try_count(runtime=ledger, **(try_sources if try_sources is not None else trial_ledger.default_sources()))
     library = counted["total"]
     keys = {r["name"]: control_key(r) for r in registry["rules"] if not r.get("unavailable")}
@@ -1345,7 +1471,9 @@ def night(session: date, data: Data, *, registry: dict, costs: dict, out: Path, 
             "minutes": round((_time.monotonic() - started) / 60, 2), "budget_minutes": budget, "tries_counted": library,
             "tries": {k: counted[k] for k in ("parts", "missing", "unit")}, "tier_basis": TIER_BASIS,
             "development": {"span": [min(data.development), max(data.development)] if data.development else None, "holdout_from": data.holdout_from,
-                            "holdout": "never read"},
+                            "holdout": "never read",
+                            # T-3366: what other analyses already read (holdout_once ledger): a rule designed after a read has no clean holdout
+                            "holdout_reads": _holdout_summary()},
             "rules": [{k: v for k, v in r.items() if k != "fired"} | {"fired_today": len(r.get("fired") or [])} for r in results],
             "fired": fired, "orders": "none: research rules never make an idea, an alert or an order",
             "market_cells": cells, "market_cells_basis": cells_basis(library, len(cells)), "coverage": coverage,
