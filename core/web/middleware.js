@@ -20,8 +20,8 @@ const NOT_AVAILABLE = '<!doctype html><html lang="en"><head><meta charset="utf-8
   + '<title>Not available · MarketMind</title></head><body style="font-family:system-ui,sans-serif;margin:2rem">'
   + '<h1>Not available on this screen</h1><p>This page is not part of the test view.</p><p><a href="/dashboard">Go to the Dashboard</a></p></body></html>';
 
-/** A tester's refused request (every write; a page outside the seven; the refused APIs), else null. Assets and the
- *  read APIs the seven pages use pass. */
+/** A tester's refused request (every write; a page outside the six; the refused APIs), else null. Assets and the
+ *  read APIs the six pages use pass. */
 function testerRefusal(method, pathname, search) {
   if (!SAFE_METHODS.has(String(method || 'GET').toUpperCase())) return refuse(403, 'View only from this device');
   if (TESTER_REFUSED_API.test(canonicalPath(pathname) ?? '/api/development')) return refuse(403, 'Not available on this screen');
@@ -45,7 +45,7 @@ export async function middleware(request) {
   // T-367: the proxied backend paths too, BEFORE the Origin rewrite below; otherwise a foreign Origin would be
   // replaced by the loopback one and the backend's own Origin check could no longer see it.
   if ((pathname.startsWith('/api/') || isProxiedPath(pathname)) && crossSite) return refuse(403, `Refused: ${crossSite}`);
-  // T-1917: a tester (a Tailscale login that is not the owner's) sees seven pages and writes nothing
+  // T-1917: a tester (a Tailscale login that is not the owner's) sees six pages (T-3383: no Desk) and writes nothing
   if (accessRole(request.headers) === 'tester') {
     const testerProblem = testerRefusal(request.method, pathname, request.nextUrl.search);
     if (testerProblem) return testerProblem;

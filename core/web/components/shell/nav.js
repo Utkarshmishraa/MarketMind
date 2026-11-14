@@ -63,8 +63,9 @@ const queryOf = (href) => { const i = String(href || '').indexOf('?'); return i 
 
 // T-1917 (owner 25 Oct): a tester (a Tailscale login that is not the owner's; lib/host-guard.mjs accessRole) sees seven
 // pages: Dashboard, Desk, Trades, Options, Charts, Backtest and AI (T-3409: its own page, /ai). Holdings and every other
-// page are refused by middleware.js; the header shows only these.
-const TESTER_PAGE_IDS = ['dashboard', 'desk', 'trades', 'options', 'charts', 'backtest', 'ai'];
+// page are refused by middleware.js; the header shows only these. T-3383 (owner 14 Nov 2026: "Remove Desk for testers"):
+// the Desk is trade ideas as a whole, so a tester has six pages and /orchestrator is refused like any other page.
+const TESTER_PAGE_IDS = ['dashboard', 'trades', 'options', 'charts', 'backtest', 'ai'];
 const TESTER_HIDDEN_ROUTES = ['/portfolio'];
 const TESTER_ROUTES = PAGES.filter((p) => TESTER_PAGE_IDS.includes(p.id)).flatMap((p) => p.match)
   .filter((r) => !TESTER_HIDDEN_ROUTES.includes(r));
@@ -79,7 +80,7 @@ export function testerPageAllowed(pathname, search = '') {
   return TESTER_ROUTES.some((r) => route === r || (r !== '/' && route.startsWith(`${r}/`)));
 }
 
-/** The header pages for a role: everything for the owner, the seven for a tester; the AI page is left out while the
+/** The header pages for a role: everything for the owner, the six for a tester; the AI page is left out while the
  *  owner's T-1082 demo switch hides AI (lib/ai-visibility.js). */
 export const pagesFor = (role, aiHidden = false) => (role === 'tester' ? PAGES.filter((p) => TESTER_PAGE_IDS.includes(p.id)) : PAGES)
   .filter((p) => !(aiHidden && p.id === 'ai'));
