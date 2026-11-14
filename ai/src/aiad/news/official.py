@@ -45,6 +45,14 @@ def is_official(source_id: str | None) -> bool:
     return str(source_id or "") in _IDS
 
 
+_FILINGS = frozenset(s["id"] for s in OFFICIAL_SOURCES if s.get("kind") == "EXCHANGE_FILING")
+
+
+def is_filing(source_id: str | None) -> bool:
+    """An exchange filing feed: its item's title names the company before the subject (aiad.news.entities)."""
+    return str(source_id or "") in _FILINGS
+
+
 def due(last_fetch: dict[str, str | None], now: datetime) -> list[dict]:
     """The ENABLED sources whose cadence has passed since their last fetch (never fetched = due)."""
     out = []

@@ -77,9 +77,8 @@ def traded_stocks(nfo_rows: list[dict]) -> set[str]:
     return names - INDEX_UNDERLYINGS
 
 
-def build_keyword_map(nfo_rows: list[dict], nse_rows: list[dict]) -> list[tuple[str, str]]:
-    """(name, symbol) pairs for the tagger: company names of every traded stock, its curated aliases, the asset names.
-    A name two traded companies share tags neither (untagged is better than wrong)."""
+def _owners(nfo_rows: list[dict], nse_rows: list[dict]) -> dict[str, set[str]]:
+    """Every company name and curated alias of a traded stock -> the stocks it names (asset names excluded)."""
     stocks = traded_stocks(nfo_rows)
     company = {str(r.get("tradingsymbol") or "").strip().upper(): str(r.get("name") or "")
                for r in nse_rows if str(r.get("instrument_type") or "EQ").upper() == "EQ"
@@ -88,14 +87,25 @@ def build_keyword_map(nfo_rows: list[dict], nse_rows: list[dict]) -> list[tuple[
     for symbol in sorted(stocks):
         for kw in company_names(company.get(symbol, "")):
             owners.setdefault(kw, set()).add(symbol)
-    assets = _asset_names()
-    asset_keys = {k for k, _ in assets}
+    asset_keys = {k for k, _ in _asset_names()}
     for kw, symbol in sources.STATIC_KEYWORD_MAP:
         if kw not in asset_keys and symbol in stocks:
             owners.setdefault(kw, set()).add(symbol)
-    pairs = [(kw, next(iter(syms))) for kw, syms in owners.items() if len(syms) == 1 and kw not in asset_keys]
-    pairs += assets
+    return {kw: syms for kw, syms in owners.items() if kw not in asset_keys}
+
+
+def build_keyword_map(nfo_rows: list[dict], nse_rows: list[dict]) -> list[tuple[str, str]]:
+    """(name, symbol) pairs for the tagger: company names of every traded stock, its curated aliases, the asset names.
+    A name two traded companies share tags neither (untagged is better than wrong)."""
+    pairs = [(kw, next(iter(syms))) for kw, syms in _owners(nfo_rows, nse_rows).items() if len(syms) == 1]
+    pairs += _asset_names()
     return sorted(pairs, key=lambda kv: (-len(kv[0]), kv[0]))
+
+
+def ambiguous_names(nfo_rows: list[dict], nse_rows: list[dict]) -> list[str]:
+    """T-3611: the names two or more traded companies share: the entity resolver (aiad.news.entities) leaves a story
+    that names only one of them unresolved (AMBIGUOUS), never picks one."""
+    return sorted(kw for kw, syms in _owners(nfo_rows, nse_rows).items() if len(syms) > 1)
 
 
 def path() -> Path:
@@ -145,6 +155,7 @@ def refresh(now: datetime | None = None, *, fetch: Fetch | None = None, force: b
         keyword_map = build_keyword_map(nfo, nse)
         payload = {"schema": SCHEMA, "built_at": now.isoformat(), "source": "Kite instrument list via market-data",
                    "traded_stocks": len(stocks), "keyword_ticker_map": [list(p) for p in keyword_map],
+                   "ambiguous_names": ambiguous_names(nfo, nse),
                    "india_feed_queries": list(sources.DEFAULT_INDIA_QUERIES)}
         target.parent.mkdir(parents=True, exist_ok=True)
         tmp = target.with_suffix(".tmp")

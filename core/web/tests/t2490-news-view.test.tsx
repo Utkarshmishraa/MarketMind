@@ -8,7 +8,7 @@ import {readFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {renderToStaticMarkup, renderToString} from 'react-dom/server';
 import {DrawerProvider} from '../components/ui/Drawer';
-import {mapStory, rowTime, storyAi} from '../components/ai/news/model';
+import {mapStory, rowTime} from '../components/ai/news/model';
 import {symbolKind, groupBySymbol, holdingSymbols, ideaSymbols, movesBySymbol, moveText, positionSymbols, symbolsNeedingPrice,
   underlyingOf, MOVE_UNAVAILABLE} from '../components/ai/news/priority';
 import {newsCardPlan, newsKpis, NEWS_STALE_AFTER_S} from '../components/ai/news/news-screens';
