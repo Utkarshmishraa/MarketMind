@@ -26,14 +26,14 @@ history. MIA's **Development** page reads this file.
 
 **IN REVIEW audit 13 Oct 2026:** 8 evidence-complete tickets moved to `docs/board-archive/2026-10.md`; 51 remain open for documented partial scope, required live/session checks, incomplete acceptance tests, or owner/reviewer decisions. Evidence and dispositions: `docs/reviews/2026-10/review-closure-2026-10-13.md`.
 <!-- status:start -->
-**Status at a glance** — generated 14 Nov 2026 11:50 IST (after `6c80dcf92`) by `python scripts/tasks.py`; do not edit by hand.
+**Status at a glance** — generated 14 Nov 2026 11:51 IST (after `a16aa147d`) by `python scripts/tasks.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
-| Claude | 21 | 181 |  | 136 | 2098 |
+| Claude | 21 | 181 |  | 135 | 2099 |
 | Codex |  |  |  |  | 395 |
 | User |  |  |  |  | 11 |
-| **All (2852)** | **21** | **181** | **0** | **136** | **2504** |
+| **All (2852)** | **21** | **181** | **0** | **135** | **2505** |
 
 **In Progress:** T-1023 (Claude), T-3004 (Claude), T-3094 (Claude), T-3190 (Claude), T-3193 (Claude), T-3202 (Claude), T-3205 (Claude), T-3206 (Claude), T-3212 (Claude), T-3299 (Claude), T-3353 (Claude), T-3411 (Claude), T-3412 (Claude), T-3421 (Claude), T-3422 (Claude), T-3436 (Claude), T-3440 (Claude), T-3459 (Claude), T-3479 (Claude), T-3553 (Claude), T-3559 (Claude)
 
@@ -1969,8 +1969,8 @@ history. MIA's **Development** page reads this file.
 | T-3369 | P1 Loss at stop is a best case: add the measured stop overrun (0.06 R avg, worst ~1.08 R), the real-fill extra (0.27% of premium per side) and a falling-market spread row | Claude | TODO | Board review 12 Nov (risk-costs): local-data/reviews/2026-11-12-board-review/risk-costs.md |
 | T-3370 | P2 Paper/backtest index charges below the owner's real fills; equity and option-sell paper rows lack after-cost results; expiry legs need settlement price + exercise STT; 4 copies of the equity/futures charge formula (one reads a missing rate as 0) | Claude | TODO | Board review 12 Nov (risk-costs): local-data/reviews/2026-11-12-board-review/risk-costs.md |
 | T-3371 | P1 Live bars from snapshot prices vs backtest on Kite all-trade candles (168-1,380 minutes/day differ): measure alert parity on Kite candles | Claude | TODO | Board review 12 Nov (market-data): local-data/reviews/2026-11-12-board-review/market-data.md |
-| T-3372 | P0 7 Dec 2026 session rules: 4 UNVALIDATED rows (close time, F&O close method, two windows); read the NSE implementing circular before 7 Dec (raise T-3198) | Claude | TODO | Board review 12 Nov (market-data): local-data/reviews/2026-11-12-board-review/market-data.md |
-| T-3373 | P0 2027 NSE holiday list needed before mid-Dec, else every day reads unknown from 1 Jan and alerts stop (T-766) | Claude | TODO | Board review 12 Nov (market-data): local-data/reviews/2026-11-12-board-review/market-data.md |
+| T-3372 | P0 7 Dec 2026 session rules: 4 UNVALIDATED rows (close time, F&O close method, two windows); read the NSE implementing circular before 7 Dec (raise T-3198) | Claude | DONE; done by T-3555 cb9200f0d: NSE/CMTR/77355, NSE/FAOP/77356, SEBI 15 Oct 2026 read 14 Nov, 4 rows VALIDATED in session_schedule.yaml; pre-open rows unchanged (not restated) | Board review 12 Nov (market-data): local-data/reviews/2026-11-12-board-review/market-data.md |
+| T-3373 | P0 2027 NSE holiday list needed before mid-Dec, else every day reads unknown from 1 Jan and alerts stop (T-766) | Claude | TODO; NSE 2027 list not published 14 Nov (2026 list came 12 Dec 2025); re-check after 12 Dec; session.py warns 30 days before and fails closed from 1 Jan | Board review 12 Nov (market-data): local-data/reviews/2026-11-12-board-review/market-data.md |
 | T-3374 | P2 False capture warnings: header says 30 Oct, 2-3 Nov missing though archived (data_collection.py:234 ignores the archive); DEGRADED all session for one illiquid stock (BAJAJHLDNG) | Claude | TODO | Board review 12 Nov (market-data): local-data/reviews/2026-11-12-board-review/market-data.md |
 | T-3375 | P2 Bars close 2 s after the minute by local clock but clock-skew alarm trips at 15 s; late_ticks counted but shown nowhere; stock option expiry time falls back to 15:30 | Claude | TODO | Board review 12 Nov (market-data): local-data/reviews/2026-11-12-board-review/market-data.md |
 | T-3376 | P1 Hotfix discipline: limit in-session hotfixes to P0/P1 with one commit; 12 Nov had 9 hotfixes (6 in the freeze) incl. cosmetic changes | Claude | TODO | Board review 12 Nov (architecture): local-data/reviews/2026-11-12-board-review/architecture.md |
@@ -4960,7 +4960,7 @@ Generated from the task database by `python scripts/tasks.py`; do not edit by ha
 | T-3369 | 2026-11-12 |  |  |  |
 | T-3370 | 2026-11-12 |  |  |  |
 | T-3371 | 2026-11-12 |  |  |  |
-| T-3372 | 2026-11-12 |  |  |  |
+| T-3372 | 2026-11-12 |  |  | 2026-11-14 |
 | T-3373 | 2026-11-12 |  |  |  |
 | T-3374 | 2026-11-12 |  |  |  |
 | T-3375 | 2026-11-12 |  |  |  |
