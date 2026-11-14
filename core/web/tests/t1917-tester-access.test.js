@@ -43,12 +43,12 @@ describe('accessRole', () => {
 });
 
 describe('tester pages', () => {
-  it('allows the seven pages (AI is its own page, T-3409) and refuses the rest', () => {
-    for (const path of ['/', '/dashboard', '/orchestrator', '/personal-trades', '/market-insight', '/insight', '/chart',
+  it('allows the six pages (AI is its own page, T-3409; no Desk, T-3383) and refuses the rest', () => {
+    for (const path of ['/', '/dashboard', '/personal-trades', '/market-insight', '/insight', '/chart',
       '/backtesting', '/paper-ledger', '/ai', '/system?tab=ai']) expect(testerPageAllowed(path), path).toBe(true);   // the old AI address redirects to /ai
-    for (const path of ['/system', '/system?view=setup', '/news', '/development', '/portfolio', '/kite-callback', '/ui-fixture'])
+    for (const path of ['/orchestrator', '/system', '/system?view=setup', '/news', '/development', '/portfolio', '/kite-callback', '/ui-fixture'])
       expect(testerPageAllowed(path), path).toBe(false);
-    expect(pagesFor('tester').map(p => p.label)).toEqual(['Dashboard', 'Desk', 'Trades', 'Options', 'Charts', 'Backtest', 'AI']);
+    expect(pagesFor('tester').map(p => p.label)).toEqual(['Dashboard', 'Trades', 'Options', 'Charts', 'Backtest', 'AI']);
   });
 });
 
@@ -68,15 +68,17 @@ describe('middleware for a tester', () => {
   afterEach(() => { delete process.env.MIA_OWNER_TAILSCALE_LOGINS; });
   const tester = { login: 'friend@example.com' };
 
-  it('refuses other pages with a plain page, serves the seven', async () => {
+  it('refuses other pages with a plain page, serves the six', async () => {
     process.env.MIA_OWNER_TAILSCALE_LOGINS = OWNER;
-    for (const path of ['/system', '/news', '/development', '/portfolio', '/system?view=setup']) {
+    for (const path of ['/orchestrator', '/system', '/news', '/development', '/portfolio', '/system?view=setup']) {
       const response = await middleware(request(path, tester));
       expect(response.status, path).toBe(403);
       expect(await response.text()).toContain('Not available on this screen');
     }
-    for (const path of ['/dashboard', '/orchestrator', '/ai', '/system?tab=ai', '/icon.svg', '/api/shell/machine',
-      '/api/ideas/inbox']) expect((await middleware(request(path, tester))).status, path).toBe(200);
+    for (const path of ['/dashboard', '/ai', '/system?tab=ai', '/icon.svg', '/api/shell/machine',
+      '/api/ideas/operations/board']) expect((await middleware(request(path, tester))).status, path).toBe(200);
+    // T-3383: the six pages open, but no trade idea, AI trade note or sizing read behind them
+    expect((await middleware(request('/api/ideas/inbox', tester))).status).toBe(403);
   });
 
   it('refuses every write (asking the AI too) and the Development board / Kite login APIs', async () => {

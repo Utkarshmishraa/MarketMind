@@ -71,7 +71,7 @@ const readPref = (key, fallback) => { try { return window.localStorage.getItem(k
 const writePref = (key, value) => { try { window.localStorage.setItem(key, value); } catch { /* preference only */ } };
 
 /** Pure: everything the page shows, from the raw endpoint bodies, the config and the clock. */
-export function buildView({config, now, insight, universe, catalogue, monitor, plan, news, ui}) {
+export function buildView({config, now, insight, universe, catalogue, monitor, plan, news, ui, ideasPrivate = false}) {
   const phase = phaseAt(config, now);
   const staleSeconds = config?.staleSeconds ?? null;
   const indexRows = (insight?.data?.indices || []).map(r => {
@@ -117,7 +117,8 @@ export function buildView({config, now, insight, universe, catalogue, monitor, p
   const breadth = breadthView(insight);
   const prevRanges = Object.fromEntries(['NIFTY', 'BANKNIFTY'].map(sym => [sym, prevDayRange(plan?.data, sym)]));
   const moverLists = movers(items, ui.moversBasis, 6, phase);
-  const planLoading = !plan?.data && !plan?.error;
+  // T-3383: a tester's screen reads no idea (the monitor and the plan are owner-only): their cards are left out, never loading
+  const planLoading = !ideasPrivate && !plan?.data && !plan?.error;
 
   return {
     phase, indexRows, indexFresh, nifty, bank, frozen, closed: CLOSED_PHASES.has(phase.id) || isAfterClose(phase.id),
@@ -125,10 +126,10 @@ export function buildView({config, now, insight, universe, catalogue, monitor, p
     staleSeconds, groups, choices, more, selectable, heatFresh, heatAsOf: heatStamp, heatError: universe?.error || '',
     sectors, breadth, desk: deskWaiting(monitor?.data),
     // which cards exist depends on the monitor (Ideas on the Desk) and the plan (phase card): place them once both answered
-    cardsPending: isLoading(monitor) || planLoading || universe?.status === 'LOADING',
+    cardsPending: (!ideasPrivate && isLoading(monitor)) || planLoading || universe?.status === 'LOADING', ideasPrivate,
     news: newsView(news, monitor?.data), gap: gapFor(nifty, phase), closedUntil: closedUntil(config, phase), prevRanges,
     events: eventsView(plan?.data, plan?.error, phase, phase.next || (isAfterClose(phase.id) ? nearestSession(config?.schedule, phase.date, 1) : null)), trend: marketTrend(plan?.data, now),
-    phaseCard: phaseCardView(phase, plan?.data || (plan?.error ? {} : null), insight?.data?.gift_nifty),
+    phaseCard: phaseCardView(phase, plan?.data || (plan?.error || ideasPrivate ? {} : null), insight?.data?.gift_nifty),
     plan: plan?.data, planError: plan?.error || '', planAsOf: plan?.data?.as_of || null, planLoading,
     dashboardAsOf: heatStamp, moverLists,
     readFailures: {
@@ -219,10 +220,12 @@ export function dashboardCards({view, ui, set, universe, sparks = {}, cols = nul
         rows={row ? [{label: 'Source', value: 'Kite index quote (market-data service)'}, {label: 'Day range', value: 'Day high minus day low'}] : []} />};
   };
   // T-2555 (owner 1 Nov): Ideas on the Desk and the NIFTY plan are always on the page, in their final places
-  const cards = [deskCard(view)];
+  const cards = view.ideasPrivate ? [] : [deskCard(view)];
   cards.push(
     indexCard('n50', view.nifty, 'NIFTY 50 today', 'NIFTY'),
     indexCard('bank', view.bank, 'Bank NIFTY today', 'BANKNIFTY'),
+  );
+  if (!view.ideasPrivate) cards.push(
     {id: 'events', title: 'Events', urgency: 'watch', ...(view.planAsOf ? {asOf: view.planAsOf, staleAfterS: 24 * 3600} : {}),
       ...(view.plan || !view.planError ? {} : {state: 'na', reason: `pre-market plan: ${view.planError}`}),
       body: view.planLoading || !view.events ? <Loading label="Loading the events" lines={2} /> : <EventsBody events={view.events} />},
@@ -239,7 +242,7 @@ export function dashboardCards({view, ui, set, universe, sparks = {}, cols = nul
   if (view.phaseCard) cards.push({id: 'phase', title: view.phaseCard.title, urgency: 'info',
     ...(view.phaseCard.asOf ? {asOf: view.phaseCard.asOf, staleAfterS: 24 * 3600} : {}), body: <PhaseCard view={view.phaseCard} />});
   // T-2771 / T-3098: Tomorrow's watchlist (RESEARCH) and how the last list did
-  cards.push(...watchlistCards(view, set.focus));
+  if (!view.ideasPrivate) cards.push(...watchlistCards(view, set.focus));
   // T-3397 (owner 12 Nov 2026): the owner's own Kite alerts, a compact list (read only; the trades service's read)
   if (view.ownerKite) cards.push({id: 'kite-alerts', title: 'Your Kite alerts', urgency: 'info', body: <KiteAlerts now={now} />});
   return finish(cards, true);
@@ -327,6 +330,8 @@ function DashboardLive({config}) {
   const catalogue = useIndexCatalogue();
   const universe = useIndexUniverse(selected, intervals.companies);
   const [lastCloseCache, setLastCloseCache] = useState(readLastCloseCache);
+  const access = useOwnerTradesAccess();
+  const ideasPrivate = access === 'private';   // T-3383: ideas are the owner's alone
   const monitor = useMonitor();
   const plan = usePremarketPlan(true);
   const watchlistLive = useWatchlistLive(plan.data?.tomorrow_watchlist, intervals.companies);
@@ -372,8 +377,8 @@ function DashboardLive({config}) {
     items: closeSnapshot.items.map(item => ({...item, quoteStatus: 'LAST_CLOSE'})),
     closeDate: closeSnapshot.date,
   } : universe;
-  const ownerKite = useOwnerTradesAccess() === 'owner';   // T-3397: Your Kite alerts is the owner's card alone
-  const view = {...buildView({config, now, insight, universe: displayUniverse, catalogue, monitor, plan, news, ui}), watchlistLive, ownerKite,
+  const ownerKite = access === 'owner';   // T-3397: Your Kite alerts is the owner's card alone
+  const view = {...buildView({config, now, insight, universe: displayUniverse, catalogue, monitor, plan, news, ui, ideasPrivate}), watchlistLive, ownerKite,
     sectorOf: sym => sectorMap.get(sym) || universe.items.find(i => i.symbol === sym)?.sector || ''};
   if (showLastClose) view.heatFresh = {...view.heatFresh, stale: false, closed: true,
     text: `last close · ${dayLabel(closeSnapshot.date)}`, title: `Company values from the last session close · ${dayLabel(closeSnapshot.date)}`};

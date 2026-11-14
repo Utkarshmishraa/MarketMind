@@ -10,7 +10,7 @@ import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
 import {DeskCase, DeskScreen} from '../components/desk/DeskView';
 import SideSection from '../components/ui/SideSection';
 import {ageText, deskSections, focusRow, kpiLine, numbersLine, partLines, screenStrings} from '../components/desk/desk-view-model';
-import {stripPrivate} from '../lib/owner-private.mjs';
+import {ownerOnlyRefused} from '../lib/owner-private.mjs';
 
 const ROOT = path.resolve(__dirname, '..');
 const NOW = Date.parse('2026-11-09T10:40:00+05:30');
@@ -79,9 +79,7 @@ describe('the Desk page', () => {
     expect(t).toContain('Ready 2 · Alerts today 51 · Not alerted 2');
     expect(html).not.toContain('data-testid="desk-index"');
     expect(kpiLine(BODY).map(k => k.key)).toEqual(['ready', 'alerts', 'not_alerted']);
-    const viewer = stripPrivate({...BODY, rows: [...BODY.rows, row('idea:M1', 'act', 'stock_option', 'Buy X', 'Ready', {my_strategy: true})]});
-    expect(viewer.rows.map(r => r.key)).not.toContain('idea:M1');   // the owner's own setup is his alone
-    expect(text(page({body: viewer}))).toContain('Ready 2 · Alerts today 51 · Not alerted 2');
+    expect(ownerOnlyRefused('/api/ideas/desk/view')).toBe(true);   // T-3383: a viewer never reads the Desk's ideas at all
   });
   it('says it is reading, or that the Desk could not be read with Retry, never an empty Desk', () => {
     expect(text(page({body: null}))).toContain('Reading the Desk…');

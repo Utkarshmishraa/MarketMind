@@ -193,7 +193,7 @@ def idea_row(item: dict, lane: str, as_of: Any = None, priority: dict | None = N
            **desk_view_facts.extras(item, group, ready, as_of, plain)}
     _fold_and_label(row, item, lv)
     if detail.get("my_strategy") or item.get("my_strategy"):
-        row["my_strategy"] = True   # the owner's own setup: lib/owner-private.mjs strips it for anyone else
+        row["my_strategy"] = True   # the owner's own setup: the front door refuses this read to anyone else (T-3383)
         row["edge_rank"] = my_strategies.edge_rank(desk_view_facts.my_grade(item))   # T-3358: orders rows, never hides
     from ideas.ideas.priority_list import entry_for
     if (listed := entry_for(item, priority)):
@@ -250,7 +250,7 @@ def waiting_row(link: dict, choices: list[dict] | None = None) -> dict:
             "at": link.get("approved_at"), "idea_id": link.get("idea_id"), "kind": "waiting",
             "link_id": link.get("link_id") or link.get("key"), "choices": choices or [],
             "case": desk_view_case.waiting_case(link, plain),
-            "source": "PERSONAL"}   # your approval and positions: lib/owner-private.mjs strips it for anyone else
+            "source": "PERSONAL"}   # your approval and positions: the front door refuses this read to anyone else (T-3383)
 
 
 def link_choices(active: Any) -> list[dict]:

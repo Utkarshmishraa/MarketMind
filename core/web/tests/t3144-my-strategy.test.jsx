@@ -1,11 +1,11 @@
 // @vitest-environment node
 // T-3144 (owner decision 6 Nov 2026): a My strategy row names its setup on the Desk and states the owner's plain line; a filter keeps
-// only them; a viewer's stripped reads hold none of them. Fails on the old code: no such name, no filter, and a viewer read them.
+// only them; a viewer reads none of them (T-3383: the idea reads are owner-only). Fails on the old code: no such name, no filter, and a viewer read them.
 // SIMULATED data, fixed clock; behaviour only, no pixels.
 import {createRequire} from 'node:module';
 import {describe, expect, it, vi} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
-import {stripPrivate} from '../lib/owner-private.mjs';
+import {ownerOnlyRefused} from '../lib/owner-private.mjs';
 import {dayLines, strategyLines} from '../components/backtesting/MyStrategyCards.jsx';
 
 vi.mock('next/navigation', () => ({usePathname: () => '/orchestrator', useRouter: () => ({push: () => {}}), useSearchParams: () => new URLSearchParams()}));
@@ -22,15 +22,10 @@ const OTHER = card('O1');
 const src = {session: {mode: 'LIVE', calendar_verified: true}, limits: {}, monitor: {config: {}, active: [], waiting: [], alerts: [], queue: {items: [MINE, OTHER], blocked: [], hard_to_exit: []}}};
 
 describe('a viewer', () => {
-  it('gets no row of a My strategy from a stripped read', () => {
-    const body = {alerts: [{event_id: 'a', my_strategy: 'X'}, {event_id: 'b'}],
-      queue: {items: [{event_id: 'c', payload: {detail: {my_strategy: {name: 'X'}}}}, {event_id: 'd', payload: {detail: {}}}]},
-      ideas: [{idea_id: 'e', family: 'MY_UP_EMA920_45'}, {idea_id: 'f', family: 'STAGED_BREAKOUT'}]};
-    const out = stripPrivate(body);
-    expect(out.alerts.map(a => a.event_id)).toEqual(['b']);
-    expect(out.queue.items.map(a => a.event_id)).toEqual(['d']);
-    expect(out.ideas.map(a => a.idea_id)).toEqual(['f']);
-    expect(JSON.stringify(out)).not.toContain('MY_');
+  it('gets no row of a My strategy: every read that carries one is refused whole (T-3383)', () => {
+    for (const path of ['/api/ideas/monitor', '/api/ideas/alerts', '/api/ideas/inbox', '/api/ideas/desk/view', '/api/ideas/list']) {
+      expect(ownerOnlyRefused(path), path).toBe(true);
+    }
   });
 });
 
