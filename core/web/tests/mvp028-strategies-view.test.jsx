@@ -108,4 +108,17 @@ describe('MVP 028 System › Strategies', () => {
     expect(r.sentence).toContain('430 subscribed, 400 updated');
     expect(r.sentence).toContain('about 69 sessions');
   });
+
+  it('the collector card shows late ticks: the total and the top symbols in one short line', () => {
+    const row = body => strategyCards(body).find(c => c.id === 'collector').rows.find(r => r.key === 'late');
+    expect(row(BODY)).toBeUndefined();   // an older collector does not report them: no row
+    const top = Array.from({length: 10}, (_, i) => ({symbol: `BAJAJFINSV${i}`, count: 1200 - i}));
+    const r = row({...BODY, collector: {...BODY.collector, late_ticks: {total: 15000, top}}});
+    expect([r.label, r.value]).toEqual(['Late ticks', '15,000']);
+    expect(r.sentence.startsWith('After the bar closed: BAJAJFINSV0 1,200, BAJAJFINSV1 1,199')).toBe(true);
+    expect(r.sentence.length).toBeLessThan(100);
+    expect(r.sentence).toMatch(/\+\d more$/);
+    const none = row({...BODY, collector: {...BODY.collector, late_ticks: {total: 0, top: []}}});
+    expect([none.value, none.sentence]).toEqual(['0', 'No tick came after its bar closed']);
+  });
 });

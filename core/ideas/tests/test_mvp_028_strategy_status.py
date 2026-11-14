@@ -253,3 +253,13 @@ def test_t3579_the_collector_block_carries_the_rotation_window_only_when_one_run
                                              "never_rotated": 29000, "cycle_sessions": 69}
     cov["rotation"] = {"today": 0, "pool": 0}
     assert "rotation" not in st.collector_block(engine, None, "session", None)["coverage"]
+
+
+def test_t3596_the_collector_block_carries_late_ticks_when_the_collector_reports_them():
+    engine = {"ws": {"state": "connected"}, "market_data_state": "MARKET_DATA_LIVE"}
+    assert st.collector_block(engine, None, "session", None)["late_ticks"] is None   # an older collector: none
+    top = [{"symbol": f"S{i}", "count": 20 - i} for i in range(12)]
+    engine["late_ticks"] = {"total": 300, "top": top}
+    block = st.collector_block(engine, None, "session", None)
+    assert block["late_ticks"]["total"] == 300 and len(block["late_ticks"]["top"]) == 10
+    assert block["late_ticks"]["top"][0] == {"symbol": "S0", "count": 20}

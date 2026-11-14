@@ -281,6 +281,25 @@ def core_instruments(cfg, insight_cache: Optional[Path], tokens: Dict[str, int],
     return core
 
 
+def _drop_left_fno(tokens: Dict[str, int], kinds: Dict[str, str], paths: Dict[str, Path],
+                   insight_cache: Optional[Path], day: date) -> None:
+    """T-3596: ``fno_all`` means today's F&O stocks (``master_fno_underlyings`` of the newest cached NFO master), not
+    every STOCK file in minute_history: a stock that left F&O keeps its file (BAJAJHLDNG, out from 28 Oct 2026, NSE F&O
+    bhavcopy; core/backtest/data/fo_list_monthly.json) and was warmed, scanned and health-counted as a universe stock, so
+    a thinly traded one read STALE and the engine DEGRADED all session. Such a name may still reach the stream-only tier
+    (bars only; a quiet one never degrades health). No master, or one with no stock options: nothing dropped on a guess."""
+    path = _latest_master(insight_cache, "NFO")
+    fno = master_fno_underlyings(path, day) if path is not None else frozenset()
+    if not fno:
+        return
+    gone = sorted(s for s, k in kinds.items() if k == "STOCK" and s not in fno)
+    for sym in gone:
+        for d in (tokens, kinds, paths):
+            d.pop(sym, None)
+    if gone:
+        _emit("universe_not_fno", dropped=len(gone), symbols=gone[:10])
+
+
 def load_universe(cfg, mia_root: Path, insight_cache: Optional[Path] = None, history_dir: Optional[Path] = None,
                   today: Optional[date] = None) -> Universe:
     """Subscription list without any Kite call (D6). Raises ``NoUniverse``."""
@@ -314,6 +333,8 @@ def load_universe(cfg, mia_root: Path, insight_cache: Optional[Path] = None, his
             tokens[sym] = tok
             kinds[sym] = kind
             paths[sym] = f
+    if want_stocks:
+        _drop_left_fno(tokens, kinds, paths, insight_cache, today or datetime.now(IST).date())
     if not tokens:
         raise NoUniverse("NO_UNIVERSE (run marketmind data bootstrap)")
     # indices first, then stocks alphabetically, cap at max_symbols (indices always kept)
