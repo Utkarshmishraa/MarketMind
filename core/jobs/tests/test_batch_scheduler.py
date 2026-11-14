@@ -41,9 +41,10 @@ def at(day, hhmm="16:05"):
     return datetime.combine(day, time(h, m), IST)
 
 
-def runner(settings, executor, now, module_check=lambda m: (True, None), events=None):
+def runner(settings, executor, now, module_check=lambda m: (True, None), events=None, login_probe=lambda: None):
     return Runner(settings, executor=executor, module_check=module_check, sleep=lambda s: None,
-                  clock=lambda: now, emit=(lambda e, **f: events.append((e, f))) if events is not None else (lambda e, **f: None))
+                  clock=lambda: now, emit=(lambda e, **f: events.append((e, f))) if events is not None else (lambda e, **f: None),
+                  login_probe=login_probe)
 
 
 def test_due_time_and_trading_days(tmp_path):

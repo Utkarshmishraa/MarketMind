@@ -25,6 +25,12 @@ T-1659 (owner, 24 Oct 2026: "Backtest Fetch: failed with exit code 1" at 02:46 w
 T-1746 (24 Oct: Fri 23 Oct's night fetch would only have run again on Tue 27 Oct): a LOGIN_NEEDED failure (exit 77,
 dead Kite login) uses no back-off pass and records no ``next_attempt_at`` (no timer); every later batch pass inside the
 job's window (``retry_until``; a night job until the next market-day hold, so a whole weekend) runs it again.
+
+T-3568 (14 Nov 2026: near_atm_band for 5 sessions reached 3 attempts each before the owner's login, then needed manual
+reruns): a LOGIN_NEEDED record is HELD while the Kite session is not verified (``login_verified``: market-data's
+/health ``kite_token_state``, the one Kite state read; no Kite call of its own): the pass does not run it and counts no
+attempt. An exit 77 counts no attempt either. The loop starts a pass once the session IS verified (not on a file
+change, which came before the verification and was spent while a long pass still ran).
 """
 from __future__ import annotations
 
@@ -144,6 +150,36 @@ def probe(service: str, env: Mapping[str, str] | None = None, timeout: float = 3
         return False
 
 
+LOGIN_READ_TIMEOUT_S = 3.0     # one market-data /health read (technical bound)
+
+
+def login_verified(timeout: float = LOGIN_READ_TIMEOUT_S, transport=None) -> bool | None:
+    """T-3568: is the Kite session verified now? market-data's /health ``kite_token_state`` (VALID = Kite accepted the
+    token since today's 06:00 IST reset; market-data checks a new token with one read-only call, at most once a day).
+    True / False; None when market-data cannot be read (the caller then lets the job decide, as before). Never reads a
+    credential."""
+    import httpx
+
+    from shared.contracts import market_data_client
+    try:
+        with httpx.Client(transport=transport, timeout=httpx.Timeout(timeout, connect=timeout)) as client:
+            response = client.get(f"{market_data_client.base_url()}/health",
+                                  headers={"X-MarketMind-Caller": "jobs-login-wait"})
+        body = response.json() if response.status_code == 200 else None
+    except (httpx.HTTPError, ValueError):
+        return None
+    if not isinstance(body, dict) or not body.get("kite_token_state"):
+        return None
+    return body.get("kite_token_state") == "VALID"
+
+
+def login_hold_text(window_end: datetime | None) -> str:
+    """T-3568: the Operations line of a LOGIN_NEEDED record held (not run) because the Kite session is not verified."""
+    window = f" (its window lasts until about {ist_hhmm(window_end)})" if window_end else ""
+    return ("waits for the Kite login: not run and not counted against the job; it runs once the login is verified"
+            f"{window}")
+
+
 def classify(exit_code: int | None, stderr_tail: str | None, config_error_exit_codes: tuple[int, ...] = (),
              depends_on: tuple[str, ...] = (), env: Mapping[str, str] | None = None) -> tuple[str, str | None]:
     """(PERMANENT|DEPENDENCY_DOWN|TRANSIENT, plain-language reason of that class or None for TRANSIENT)."""
@@ -184,8 +220,8 @@ def stop_text(attempts: int, failure_class: str, permanent_why: str | None, retr
     if failure_class == LOGIN_NEEDED:
         window = f" (its window lasts until about {ist_hhmm(window_end)})" if window_end else ""
         if window_end is not None:
-            return (f"attempt {attempts}: the Kite login is not valid; not counted against the job, it runs again at the "
-                    f"next batch pass after you log in{window}")
+            return (f"the Kite login is not valid; not counted against the job ({attempts} counted attempt(s)), it runs "
+                    f"again once the login is verified{window}")
         return (f"stopped after {attempts} attempt(s): no valid Kite login before the job's window ended; "
                 "will try again next session")
     if failure_class == DEPENDENCY_DOWN:
