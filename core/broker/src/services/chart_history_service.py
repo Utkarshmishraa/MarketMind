@@ -276,8 +276,10 @@ def resolve_token(symbol: str, exchange_hint: str = "") -> int | None:
 #  - https://kite.trade/docs/connect/v3/historical/ : GET /instruments/historical/:instrument_token/:interval works
 #    for any listed instrument token, F&O included. Limits that matter here: the instrument master only lists ACTIVE
 #    contracts, so an expired contract has no token (history for it is not retrievable through the API; we say so
-#    and serve any cached candles); ``continuous=1`` is for NFO/MCX futures day candles only (not used here);
-#    ``oi=1`` adds a 7th column (open interest) - not requested, and parse_rows ignores extra columns.
+#    and serve any cached candles); ``continuous=1`` is for NFO/MCX futures day candles only (not used here; the
+#    backtest stores it); ``oi=1`` adds a 7th column (open interest) - not requested here (T-3250, docs re-read
+#    2026-11-14: the chart has no per-bar OI place, and an oi=1 read would bypass market-data's stream tail and hold
+#    separate day pieces), and parse_rows ignores extra columns.
 DERIVATIVE_EXCHANGES: tuple[str, ...] = ("NFO", "BFO")
 _BSE_ROOTS = ("SENSEX", "BANKEX", "SENSEX50")
 _deriv_index_lock = threading.Lock()

@@ -846,9 +846,12 @@ def coverage_end(now: datetime, kind: str, provisional: date | None = None) -> d
 
 async def _historical(client, base: str, headers: dict, pacer: Pacer, token: int, interval: str,
                       start: datetime, end: datetime, chunk_days: int, config: dict,
-                      continuous: bool = False) -> list[list]:
+                      continuous: bool = False, oi: bool = False) -> list[list]:
     """Kite candles of one token through market-data, in ``chunk_days`` requests. T-3393 ``continuous``: Kite's
-    continuous futures day series (market-data answers it labelled KITE_CONTINUOUS; anything else is refused)."""
+    continuous futures day series (market-data answers it labelled KITE_CONTINUOUS; anything else is refused).
+    T-3250 ``oi``: Kite's ``oi=1`` (https://kite.trade/docs/connect/v3/historical/, retrieved 2026-11-14: "Pass 1 to get
+    OI data"; each record then carries a 7th value, the open interest), asked for F&O contracts only; the store keeps
+    the 7th column per bar as Kite sent it (rows are Kite lists; readers take the first six)."""
     fetch = config.get("fetch") or {}
     rows, cursor = [], start
     while cursor < end:
@@ -859,7 +862,8 @@ async def _historical(client, base: str, headers: dict, pacer: Pacer, token: int
             response = await _get(client, f"{base_url()}/api/market/historical/{token}/{interval}",
                                   params={"from": cursor.astimezone(IST).strftime("%Y-%m-%d %H:%M:%S"),
                                           "to": chunk_end.astimezone(IST).strftime("%Y-%m-%d %H:%M:%S"),
-                                          **({"continuous": "true"} if continuous else {})},
+                                          **({"continuous": "true"} if continuous else {}),
+                                          **({"oi": "true"} if oi else {})},
                                   headers={"X-MarketMind-Caller": "backtest"})   # T-1313 caller tag
             if response.status_code != 200:
                 check_answer(response)   # T-1739: a dead login stops the run at once, never retried per symbol
@@ -1777,7 +1781,7 @@ async def fetch(config: dict | None = None, root: Path | None = None, symbols: l
                         try:
                             rows = await _historical(client, base, headers, pacer, contract.instrument_token,
                                                      opts.get("interval", "minute"), start, end,
-                                                     int(opts.get("chunk_days", 55)), config)
+                                                     int(opts.get("chunk_days", 55)), config, oi=True)
                         except (httpx.HTTPError, ValueError, KeyError) as exc:
                             failed += 1
                             log.warning("backtest_fetch_failed", extra={"log_event": "backtest_fetch_failed",
