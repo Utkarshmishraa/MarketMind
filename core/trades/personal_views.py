@@ -71,6 +71,12 @@ from urllib.parse import quote
 # (shared_positions). Technical, no trading value: about two build-window turns of PERSONAL_POSITIONS_SHARED_SECONDS (3 s);
 # the decisions service already keeps the same body 30 s for its advisory reads (risk_budget_router POSITIONS_SERVE_STALE_S).
 SHARED_SERVE_STALE_S = 10.0
+# T-3428 (slow list 14 Nov 2026, Saturday 16:18 IST: service reads p50 29 ms, p95 491 ms, 52 in 15 min, callers all
+# "service"): the services' reads of one filter come ~15-35 s apart, so off-market most came after SHARED_SERVE_STALE_S
+# and waited for a whole build on the 1-CPU trades container, though nothing could have changed. Off-market (the session
+# owner's market_open) a kept body is answered at once up to this age while one build replaces it, as long as no
+# pass or plan announced a change since it was built (``changed``). Technical, no trading value; its as_of says when.
+SHARED_SERVE_STALE_OFF_MARKET_S = 120.0
 
 
 def _in_book(pos: dict) -> bool:
@@ -196,15 +202,23 @@ class ViewsMixin:
         # about every other read came after the window and waited for a whole build (~300-500 ms of pure Python). A body
         # up to SHARED_SERVE_STALE_S old is now answered at once while that ONE build replaces it (its as_of says when it
         # was built); an older or missing body, or one a plan change dropped (set_plan clears it), still waits.
-        if age is not None and age < SHARED_SERVE_STALE_S:
+        if age is not None and (age < SHARED_SERVE_STALE_S or (
+                age < SHARED_SERVE_STALE_OFF_MARKET_S and kept[2] == self._change_seq
+                and not self._shared_market_open())):
             return kept[1]
         return await asyncio.shield(running)
 
+    def _shared_market_open(self) -> bool:
+        """T-3428: in session (the session owner's answer on the Tracker's calendar; an unknown day counts as open, so
+        the shorter in-session window holds)."""
+        open_, why = market_open(datetime.now(timezone.utc), self.cfg)
+        return open_ or why in ("CALENDAR_UNAVAILABLE", "CALENDAR_UNVERIFIED", "SCHEDULE_UNVERIFIED")
+
     async def _build_shared(self, status: str) -> bytes:
-        started = self._monotonic()
+        started, seq = self._monotonic(), self._change_seq
         body = await asyncio.to_thread(self.positions, None, status)
         raw = json_bytes(body)
-        self._shared_positions[status] = (started, raw)
+        self._shared_positions[status] = (started, raw, seq)
         return raw
 
     def _at_price(self, pos: dict, now: datetime) -> tuple[dict, dict]:

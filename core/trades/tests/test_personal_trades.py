@@ -1032,6 +1032,7 @@ def test_t2258_other_services_share_one_positions_build_per_window(setup):
     clock = [1000.0]
     tracker._monotonic = lambda: clock[0]
     tracker.cfg.positions_shared_seconds = 3
+    tracker._shared_market_open = lambda: True   # in session (T-3428: off-market keeps an unchanged body longer)
     calls = _counting_positions(tracker)
     app = FastAPI()
     app.include_router(personal_router(tracker))
@@ -1096,6 +1097,56 @@ def test_t3261_a_service_read_after_the_window_is_answered_at_once_while_one_bui
     first, served = run(reads())
     assert all(body == first for body in served)  # answered at once with the kept body (its as_of says when)
     assert calls == ["all", "all"]               # one build at start, ONE behind four reads
+
+
+def test_t3428_off_market_an_unchanged_body_answers_at_once_past_the_in_session_window(setup):
+    """T-3428 (slow list 14 Nov 2026, Saturday 16:18 IST: service reads p50 29 ms, p95 491 ms). Old code: off-market a
+    service read more than SHARED_SERVE_STALE_S after the last build waited for a whole build, though nothing changed.
+    Counting: reads that waited for a (held) build. In session, or after an announced change, a read still waits."""
+    from trades.personal_views import SHARED_SERVE_STALE_OFF_MARKET_S, SHARED_SERVE_STALE_S
+    tracker, upstream, _ = setup
+    run(sync(upstream, tracker))
+    clock, market = [1000.0], [False]
+    tracker._monotonic = lambda: clock[0]
+    tracker._shared_market_open = lambda: market[0]
+    tracker.cfg.positions_shared_seconds = 3
+    calls = _counting_positions(tracker)
+    gate = threading.Event()
+    real = tracker.positions
+
+    def held(now=None, status="open"):
+        if len(calls) > 1:
+            gate.wait(10)                        # every build after the first is slow, held until released
+        return real(now, status)
+    tracker.positions = held
+
+    async def answered_at_once(step: float) -> bool:
+        clock[0] += step
+        try:
+            await asyncio.wait_for(tracker.shared_positions("all"), 1)
+            return True
+        except asyncio.TimeoutError:
+            return False
+
+    async def reads():
+        await tracker.shared_positions("all")
+        off = await answered_at_once(SHARED_SERVE_STALE_S + 5)                 # old code: waited (False)
+        await tracker._shared_builds["all"]                                     # the one background build (unheld)
+        tracker.changed("sync")                                                 # a pass announced a change
+        changed = await answered_at_once(SHARED_SERVE_STALE_S + 5)
+        gate.set()
+        await tracker._shared_builds["all"]
+        gate.clear()
+        market[0] = True
+        in_session = await answered_at_once(SHARED_SERVE_STALE_S + 5)
+        gate.set()
+        await tracker._shared_builds["all"]
+        gate.clear()
+        market[0] = False
+        too_old = await answered_at_once(SHARED_SERVE_STALE_OFF_MARKET_S + 1)
+        gate.set()
+        return off, changed, in_session, too_old
+    assert run(reads()) == (True, False, False, False)
 
 
 def test_t2258_concurrent_service_reads_wait_for_one_build(setup):

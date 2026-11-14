@@ -108,6 +108,29 @@ def test_the_routes_read_market_data_once_a_minute_and_say_your_alerts_plainly()
     assert md.paths == [kite_calcs.CHARGES_PATH, kite_calcs.ALERTS_PATH, f"{kite_calcs.ALERTS_PATH}/{uuid}/history"]
 
 
+def test_t3605_a_history_is_read_again_only_when_the_alert_triggered_again():
+    """T-3605 (slow list 14 Nov 2026: p50 259 ms, p95 347 ms, budget 300). Old code: every read past the 60 s keep asked
+    market-data (Kite) for each triggered alert's history again, one call after the other. Counting calls per read."""
+    import copy
+    uuid = ALERTS["data"][0]["uuid"]
+    history = f"{kite_calcs.ALERTS_PATH}/{uuid}/history"
+    now = [0.0]
+    md = MarketData({kite_calcs.ALERTS_PATH: (200, ALERTS), history: (200, HISTORY)})
+    app = FastAPI()
+    app.include_router(kite_calcs_router(clock=lambda: now[0], transport=httpx.MockTransport(md)))
+    http = TestClient(app)
+    for _ in range(3):                                  # three reads, each past the keep
+        assert http.get(kite_calcs.ALERTS_ROUTE).json()["rows"][0]["last_triggered"] == "2026-11-12 09:31:44"
+        now[0] += kite_calcs.CACHE_SECONDS
+    assert md.paths.count(kite_calcs.ALERTS_PATH) == 3
+    assert md.paths.count(history) == 1                 # old code: 3 (one per read)
+    again = copy.deepcopy(ALERTS)
+    again["data"][0]["alert_count"] = 3                 # it triggered again: its history is read once more
+    md.answers[kite_calcs.ALERTS_PATH] = (200, again)
+    http.get(kite_calcs.ALERTS_ROUTE)
+    assert md.paths.count(history) == 2
+
+
 def test_a_kite_that_cannot_answer_is_said_not_read_with_the_reason_in_plain_words():
     http, _ = _client({kite_calcs.CHARGES_PATH: (503, {"detail": "SESSION_INVALID"}),
                        kite_calcs.ALERTS_PATH: (503, {"detail": "kite down"})})
