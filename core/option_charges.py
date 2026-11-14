@@ -518,9 +518,6 @@ def _slippage_basis(price: float, spread, costs: dict | None, symbol, at) -> dic
 
 
 # -- T-3369 (board review 12 Nov 2026, risk-costs F2): what an exit AT A STOP costs, measured ----------------------------
-STOP_KINDS = ("STOP_HIT", "TRAILING_STOP_HIT")
-
-
 def execution_excess_pct(is_index: bool, table: dict | None = None) -> float:
     """The friction table's measured excess of the owner's real orders over the quoted half-spread, % of premium per
     side (``execution_excess``: index MARKET orders, stock LIMIT orders), only for a group the table says it ``charged``
@@ -588,7 +585,7 @@ def costs_for(entry: float, exit: float, lot_size: int, lots: int, costs_cfg: di
     ``spread`` is the quoted bid-ask spread in premium points: a number (same at both sides), a dict
     ``{"entry": x, "exit": y}``, or ``None`` (the measured table or the config's fallback). A side the table does not
     measure gives ``total`` None too: unmeasured is never priced as nothing. ``at_entry`` and ``at_exit`` narrow the table's
-    cell by time of day; ``slippage_sides`` says what each side read. T-3369: ``stop_exit`` (a STOP_KINDS name) says the
+    cell by time of day; ``slippage_sides`` says what each side read. T-3369: ``stop_exit`` (STOP_HIT or TRAILING_STOP_HIT, shared.contracts.event_kinds) says the
     exit is a stop; when the config's slippage block says ``stop_exit`` (paper cost base paper_costs/4 on, the backtest)
     and the exit side is unquoted, that side is :func:`stop_exit_per_unit` on ``risk`` (premium per unit to the initial
     stop); unknown is UNAVAILABLE (``total`` None).
