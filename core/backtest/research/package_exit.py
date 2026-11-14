@@ -1,0 +1,142 @@
+"""T-3553 slice 2: the EXIT of a filled multi-leg package over recorded order books. SIMULATED, paper, decision support
+only: MarketMind never places, modifies or cancels an order, and nothing here builds one.
+
+The exit rule is the package's own (``exits``: the research template's, config/multileg_research.yaml, checked at each
+session close: ``target_pct`` of ``target_of`` MAX_PROFIT or DEBIT, ``stop_pct`` of the max loss, ``time_stop_sessions``;
+all None = held to expiry), as backtest.core.multileg checks a research unit:
+
+* at each session close from the entry day (the contract's own close, shared.session ``contract_close_time``), the
+  package is LIQUIDATED on that close's recorded books with the entry's rules: the first synchronised snapshot of every
+  leg within ``sync.max_skew_ms`` in the ``sync.window_seconds`` before the close (package_fill.synchronise), each leg
+  flipped (a bought leg sold into the bids, a sold leg bought from the offers) walking the depth left
+  (package_fill.fill_package). A close whose books do not synchronise is INCOMPLETE_LEG_DATA (never interpolated); a
+  close the liquidation cannot fill in full is held to the next close (said in ``notes``); the record ending first
+  leaves the package OPEN;
+* on the expiry day the package settles at its payoff (strategy_math.value_at_expiry) at the settlement value of the
+  dated rule in force (shared.contracts.fo_settlement.index_final_settlement: INDEX_CLOSE for an index option; a stock
+  option settles by delivery, valued here at intrinsic), from ``settle``; a value the record cannot give is
+  INCOMPLETE_LEG_DATA;
+* a liquidation that would lose more than the payoff's max loss is held to expiry instead (``held_past_bound``);
+* net = gross - charges (option_charges.round_trip per leg on the dated schedule, the STT at the sale's date; the
+  settlement is charged as a sale at intrinsic, the research's UNVALIDATED exercise approximation).
+"""
+from __future__ import annotations
+
+from datetime import date, datetime, timedelta
+from typing import Callable
+
+from backtest.research import package_fill as pf
+
+TARGET, STOP, TIME, EXPIRY, OPEN = "TARGET", "STOP", "TIME", "EXPIRY", "OPEN"
+FLIP = {"BUY": "SELL", "SELL": "BUY"}
+SETTLE_NOTE = ("the settlement is charged as a sale at intrinsic value (UNVALIDATED approximation of exercise charges, "
+               "as the multi-leg research)")
+
+
+def _sm_legs(rows: list[dict], legs: list[pf.PackageLeg], info: dict, units: int):
+    from shared.contracts import strategy_math as sm
+    out = []
+    for leg, row in zip(legs, rows):
+        meta = info[leg.key]
+        out.append(sm.Leg(meta["type"], leg.side, float(row["avg_price"]), int(leg.lot_size), float(leg.ratio * units),
+                          float(meta["strike"]), date.fromisoformat(meta["expiry"])))
+    return out
+
+
+def _charges(legs, entry_rows, exit_prices, entry_day: date, exit_day: date, costs, info: dict, keys) -> float | None:
+    from option_charges import round_trip, schedule_for_trade
+    total = 0.0
+    for leg, row, x, key in zip(legs, entry_rows, exit_prices, keys):
+        buy, sell = (row["avg_price"], x) if leg.side == "BUY" else (x, row["avg_price"])
+        sched, _ = schedule_for_trade(costs, entry_day, exit_day if leg.side == "BUY" else entry_day)
+        part = round_trip(buy, sell, leg.quantity, sched, key.split(":", 1)[0], info[key].get("underlying"))
+        if part is None:
+            return None
+        total += part
+    return round(total, 2)
+
+
+def exit_package(entry: dict, legs: list[pf.PackageLeg], leg_info: list[dict], exits: dict | None, *, entry_day: date,
+                 entry_at: datetime, closes: list[tuple[date, datetime]], books_at: Callable, settle: Callable,
+                 costs: dict | None, cfg: dict) -> dict:
+    """The exit of one entered package (module docstring). ``entry``: package_fill.fill_package's answer (FILLED or
+    PARTIALLY_FILLED with ``units_filled`` >= 1); ``closes``: (session, close instant) from the entry day on, the expiry
+    day last at most; ``books_at(session, start, end)`` -> {key: [Quote]} or None when the record holds no capture that
+    day; ``settle(session)`` -> (value, basis words) or None."""
+    from shared.contracts import strategy_math as sm
+    units = int(entry["units_filled"])
+    info = {i["key"]: i for i in leg_info}
+    order = pf.ordered(legs, cfg)
+    rows = entry["legs"]                      # fill order, one row per leg of ``order``
+    sm_legs = _sm_legs(rows, order, info, units)
+    pay = sm.payoff(sm_legs)
+    max_profit, max_loss = pay.get("max_profit"), pay.get("max_loss")
+    exits = exits or {}
+    debit = max(float(pay.get("net_premium") or 0.0), 0.0)
+    base_of = max_profit if exits.get("target_of") == "MAX_PROFIT" else debit
+    target = (float(exits["target_pct"]) / 100 * base_of
+              if exits.get("target_pct") is not None and isinstance(base_of, (int, float)) and base_of > 0 else None)
+    stop = (float(exits["stop_pct"]) / 100 * max_loss
+            if exits.get("stop_pct") is not None and isinstance(max_loss, (int, float)) else None)
+    time_stop = exits.get("time_stop_sessions")
+    expiry = min(date.fromisoformat(info[leg.key]["expiry"]) for leg in order)
+    head = {"rule": "HOLD_TO_EXPIRY" if target is None and stop is None and time_stop is None else "TEMPLATE_EXITS",
+            "units": units, "max_profit": max_profit if isinstance(max_profit, str) else round(max_profit, 2),
+            "max_loss": max_loss if isinstance(max_loss, str) else round(max_loss, 2), "expiry": expiry.isoformat()}
+    window = timedelta(seconds=float(cfg["sync"]["window_seconds"]))
+    skew = timedelta(milliseconds=float(cfg["sync"]["max_skew_ms"]))
+    flipped = [pf.PackageLeg(leg.key, FLIP[leg.side], leg.ratio, leg.lot_size, leg.tick) for leg in order]
+    notes, held_past_bound = [], 0
+    for i, (day, close) in enumerate(closes):
+        if day == expiry:
+            got = settle(day)
+            if got is None:
+                return {**head, "outcome": pf.INCOMPLETE, "reason": f"no settlement value recorded for {day}"}
+            spot, basis = got
+            gross = sm.value_at_expiry(sm_legs, float(spot))
+            prices = [max(float(spot) - float(info[leg.key]["strike"]), 0.0) if info[leg.key]["type"] == "CE"
+                      else max(float(info[leg.key]["strike"]) - float(spot), 0.0) for leg in order]
+            return _closed(head, EXPIRY, day, close, i, gross, sm_legs, rows, prices, entry_day, costs, info, order,
+                           notes, held_past_bound, settlement={"value": round(float(spot), 2), "basis": basis,
+                                                                "note": SETTLE_NOTE})
+        start = max(close - window, entry_at)
+        if start >= close:
+            continue
+        books = books_at(day, start - skew, close)
+        if books is None:
+            return {**head, "outcome": OPEN, "reason": f"the record holds no order books after {closes[i - 1][0] if i else entry_day}",
+                    "notes": notes, "held_past_bound": held_past_bound}
+        snap = pf.synchronise(flipped, books, start, {**cfg, "sync": {**cfg["sync"],
+                                                                      "window_seconds": (close - start).total_seconds()}})
+        if snap.get("state") == pf.INCOMPLETE:
+            return {**head, "outcome": pf.INCOMPLETE, "reason": f"{day} close: {snap['reason']}", "notes": notes}
+        out = pf.fill_package(flipped, snap, units, cfg)
+        if out["state"] != pf.FILLED:
+            notes.append(f"{day} close: the liquidation was {out['state'].replace('_', ' ').lower()}; held")
+            continue
+        gross = -(float(entry["net_per_unit"]) + float(out["net_per_unit"])) * units
+        reason = (TARGET if target is not None and gross >= target else STOP if stop is not None and gross <= -stop
+                  else TIME if time_stop is not None and i + 1 >= int(time_stop) else None)
+        if reason is None:
+            continue
+        if isinstance(max_loss, (int, float)) and gross < -max_loss:
+            held_past_bound += 1   # liquidating would lose more than the payoff can: held to expiry (cash settled)
+            continue
+        by_key = {(r["key"], r["side"]): r["avg_price"] for r in out["legs"]}
+        prices = [by_key[(leg.key, FLIP[leg.side])] for leg in order]
+        return _closed(head, reason, day, snap["at"], i, gross, sm_legs, rows, prices, entry_day, costs, info, order,
+                       notes, held_past_bound, skew_ms=snap["skew_ms"])
+    return {**head, "outcome": OPEN, "reason": "no exit rule met by the last recorded close", "notes": notes,
+            "held_past_bound": held_past_bound}
+
+
+def _closed(head, outcome, day, at, i, gross, sm_legs, rows, prices, entry_day, costs, info, order, notes,
+            held_past_bound, **extra) -> dict:
+    charges = _charges(sm_legs, rows, prices, entry_day, day, costs, info, [leg.key for leg in order])
+    out = {**head, "outcome": outcome, "exit_day": day.isoformat(), "exit_at": at.isoformat(), "sessions_held": i + 1,
+           "gross": round(gross, 2), "charges": charges, "net": None if charges is None else round(gross - charges, 2),
+           "exit_prices": {leg.key: round(p, 4) for leg, p in zip(order, prices)}, "notes": notes,
+           "held_past_bound": held_past_bound, **extra}
+    if charges is None:
+        out["net_reason"] = "CHARGES_UNAVAILABLE: the dated fee schedule could not price a leg"
+    return out
