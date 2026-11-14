@@ -277,18 +277,21 @@ jobs:
     # contract, so every evening the 1-minute bars of the near-the-money options of EVERY F&O underlying (the two
     # nearest expiries; strikes inside the day's low-high plus 3 listed strikes each side; CE and PE) are fetched from
     # Kite history while they are unexpired (read-only, the shared limiter: Kite's historical limit is 3 requests/s,
-    # core/config/kite_limits.yaml target 2.5). Indices first, then stocks by traded value; at most 6000 contracts (40
-    # minutes at 2.5/s); the rest are named in one System warning. Contracts watch_band stored are skipped. After
-    # watch_band, before kite_archive. No order API.
+    # core/config/kite_limits.yaml target 2.0). Indices first, then stocks by traded value; the rest are named in one
+    # System warning. Contracts watch_band stored are skipped. After watch_band, before kite_archive. No order API.
+    # Owner decision D2 (14 Nov 2026, "use both keys and make it 2x faster"): 4 contracts asked at once and market-data
+    # spreads these bulk history reads across every logged-in Kite key, each key within its own 2.0/s target, so the
+    # cap doubled with the two keys: at most 12000 contracts (was 6000; ~50 min at 2 x 2.0/s). With one key logged in a
+    # full cap takes ~100 min at 2.0/s, so the timeout is 2 h. The job's last line says how many keys served it.
     module: backtest.tools.fetch_watch_band
-    args: ["--session", "{session}", "--scope", "fno", "--expiries", "2", "--max-requests", "6000"]
+    args: ["--session", "{session}", "--scope", "fno", "--expiries", "2", "--max-requests", "12000", "--workers", "4"]
     schedule: {after_close_minutes: 30}      # the chain start (16:00 IST); runs in chain order, after watch_band
     trading_days_only: true
     catch_up: each
     # T-3244: its older missed sessions (~40 min each) run after the rest of the plan, so a backlog never holds the newest
     # session's night jobs (backtest_run, research_rules); the newest session keeps its place after watch_band
     backlog_last: true
-    timeout_seconds: 3600
+    timeout_seconds: 7200
     max_retries: 1
     kite_heavy: true
     require_output: true

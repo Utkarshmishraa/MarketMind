@@ -60,17 +60,18 @@ GAP_PREFIX = "bars:1m:"                                                 # backte
 
 
 async def fetch(client, settings, headers, limiter, token: int, interval: str, start: datetime, end: datetime,
-                sleep=asyncio.sleep) -> list:
+                sleep=asyncio.sleep, served: list | None = None) -> list:
     """Chunked history. DF-3 (the old loop never retried): a rate limit, server error or network failure is retried
     with exponential backoff up to ATTEMPTS; an invalid Kite session stops at once (KiteSessionInvalid); any other
-    HTTP error is raised for this symbol."""
+    HTTP error is raised for this symbol. ``served`` (owner decision D2): gets the account ids of the keys that served."""
     rows, cursor = [], start
     step = timedelta(days=CHUNK_DAYS if interval == "minute" else 1900)
+    extra = {} if served is None else {"served": served}
     while cursor < end:
         chunk_end = min(cursor + step, end)
         for attempt in range(ATTEMPTS):
             try:
-                rows.extend(await historical(client, token, interval, cursor, chunk_end))
+                rows.extend(await historical(client, token, interval, cursor, chunk_end, **extra))
                 break
             except httpx.HTTPStatusError as exc:
                 raise_if_session_invalid(exc.response)

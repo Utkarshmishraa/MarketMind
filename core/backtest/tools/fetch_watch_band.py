@@ -254,30 +254,39 @@ def _params() -> dict:
     return load_params()
 
 
-async def fetch_all(todo: dict[str, dict], out: Path, *, settings=None, client_factory=None, limiter=None) -> dict:
-    """One read-only history request span per contract (first to last of its sessions), merged into ``<out>/<name>.json``."""
+async def fetch_all(todo: dict[str, dict], out: Path, *, settings=None, client_factory=None, limiter=None,
+                    workers: int = 1, served: list | None = None) -> dict:
+    """One read-only history request span per contract (first to last of its sessions), merged into ``<out>/<name>.json``.
+    Owner decision D2 (14 Nov 2026): ``workers`` contracts are asked at once, so market-data can spread the bulk history
+    reads across every logged-in Kite key (each key paced by its own budget there; this job spends no budget of its own);
+    ``served`` gets the account ids of the keys that served."""
     from backtest.tools.fetch_minute_history import fetch, merge_candles
     from ideas.clock import IST
     tally = {"written": 0, "empty": 0, "failed": 0}
     factory = client_factory or (lambda: httpx.AsyncClient(timeout=90))
+    names = iter(sorted(todo))
     async with factory() as client:
-        for name in sorted(todo):
+        async def worker():
+            for name in names:
+                await one(name)
+
+        async def one(name: str) -> None:
             item, path = todo[name], Path(out) / f"{name}.json"
             days = sorted(date.fromisoformat(d) for d in item["sessions"])
             start = datetime.combine(days[0], datetime.min.time(), IST)
             end = datetime.combine(days[-1], datetime.min.time(), IST) + timedelta(hours=16)
             try:
                 rows = await fetch(client, settings, None, limiter, int(item["contract"]["instrument_token"]), "minute",
-                                   start, end)
+                                   start, end, **({} if served is None else {"served": served}))
             except KiteSessionInvalid:
                 raise
             except (httpx.HTTPError, KeyError, ValueError, TypeError) as exc:
                 tally["failed"] += 1
                 print(f"{name}: {type(exc).__name__}", flush=True)
-                continue
+                return
             if not rows:
                 tally["empty"] += 1
-                continue
+                return
             old = {}
             if path.exists():
                 try:
@@ -293,7 +302,24 @@ async def fetch_all(todo: dict[str, dict], out: Path, *, settings=None, client_f
                                        "candles": merge_candles(old.get("candles") or [], rows)}), encoding="utf-8")
             tmp.replace(path)
             tally["written"] += 1
+
+        tasks = [asyncio.ensure_future(worker()) for _ in range(max(1, workers))]
+        try:
+            await asyncio.gather(*tasks)
+        finally:                      # a stopped run (KiteSessionInvalid) leaves no worker asking behind it
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
     return tally
+
+
+def keys_served(served: list[str]) -> str:
+    """Owner decision D2: how many Kite keys served the run's reads, with the read count per key (account ids only)."""
+    counts = {a: served.count(a) for a in sorted(set(served))}
+    if not counts:
+        return "served by 0 Kite keys (no Kite read)"
+    return (f"served by {len(counts)} Kite key{'s' if len(counts) != 1 else ''} ("
+            + ", ".join(f"{a} {n}" for a, n in counts.items()) + ")")
 
 
 def still_missing(todo: dict[str, dict], out: Path) -> list[str]:
@@ -326,6 +352,8 @@ def run(argv: list[str] | None = None) -> int:
                         help="lane: what the options lane watched; fno (T-3303): every F&O underlying, near expiries")
     parser.add_argument("--expiries", type=int, default=FNO_EXPIRIES, help="--scope fno: nearest listed expiries")
     parser.add_argument("--max-requests", type=int, default=None, help="at most this many contracts (priority order)")
+    parser.add_argument("--workers", type=int, default=1,
+                        help="contracts asked at once (owner decision D2: lets market-data spread them over its keys)")
     args = parser.parse_args(argv)
     if args.session:
         sessions = [date.fromisoformat(args.session)]
@@ -349,8 +377,10 @@ def run(argv: list[str] | None = None) -> int:
         for note in planned["notes"][:50]:
             print(f"  {note}")
         return 0
+    served: list[str] = []
     try:
-        tally = asyncio.run(fetch_all(planned["todo"], OUT)) if planned["todo"] else {"written": 0, "empty": 0, "failed": 0}
+        tally = (asyncio.run(fetch_all(planned["todo"], OUT, workers=args.workers, served=served)) if planned["todo"]
+                 else {"written": 0, "empty": 0, "failed": 0})
     except KiteSessionInvalid as exc:
         exit_session_invalid(exc)
     left = still_missing(planned["todo"], OUT)
@@ -358,7 +388,7 @@ def run(argv: list[str] | None = None) -> int:
         fsc.warn_missing(session, [n for n in left if session.isoformat() in planned["todo"][n]["sessions"]]
                          + (planned["over_cap"] if session == sessions[-1] else []), what)
     message = (f"{line}; {tally['written']} written, {tally['empty']} empty, {tally['failed']} failed, "
-               f"{len(left)} still missing")
+               f"{len(left)} still missing; {keys_served(served)}")
     asked = tally["written"] + tally["empty"] + tally["failed"]
     code = 1 if asked and tally["failed"] / asked > MAX_FAILED_SHARE else 0
     from shared.contracts.batch_result import report
