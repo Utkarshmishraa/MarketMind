@@ -83,7 +83,7 @@ describe('T-1953 before the role arrives', () => {
     const h = header(render(<Shell>content</Shell>));
     const held = [...h.matchAll(/<span ([^>]*data-held="role"[^>]*)>([\s\S]*?)<\/span>(?=<(?:a|span) |<\/nav>|<\/div>)/g)];
     const pages = held.filter(m => !/class="ui-tab"/.test(m[1])), tabs = held.filter(m => /class="ui-tab"/.test(m[1]));
-    expect(pages.map(m => textOf(m[2]))).toEqual(['News', 'System']);
+    expect(pages.map(m => textOf(m[2]))).toEqual(['Desk', 'News', 'System']);   // T-3383 (owner 14 Nov): the Desk is owner-only, held too
     expect(tabs.map(m => textOf(m[2]))).toEqual(['Strategies', 'Holdings']);
     for (const [, attrs] of held) {
       expect(attrs).toContain('aria-hidden="true"');   // not announced, not a link (no href)
