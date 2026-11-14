@@ -187,8 +187,14 @@ def load_registry(path: Path = REGISTRY, strategies: Path = STRATEGIES) -> dict:
     if body.get("schema") != SCHEMA:
         raise RegistryError(f"{path}: schema must be {SCHEMA}")
     classes = set(((_parse_yaml(strategies).get("classes")) or {}).keys()) if strategies and Path(strategies).is_file() else None
+    listed = list(body.get("rules") or [])
+    for part in body.get("parts") or []:   # T-3442: a block of rows kept in its own file beside this one (studies/<part>), same fields
+        extra = _parse_yaml(Path(path).parent / str(part))
+        if extra.get("schema") != SCHEMA:
+            raise RegistryError(f"{part}: schema must be {SCHEMA}")
+        listed += list(extra.get("rules") or [])
     seen, rows = set(), []
-    for i, row in enumerate(body.get("rules") or []):
+    for i, row in enumerate(listed):
         name = (row or {}).get("name") or f"row {i + 1}"
         missing = [k for k in REQUIRED if k not in (row or {})]
         if missing:
@@ -975,7 +981,7 @@ def development_block(row: dict, data: Data, costs: dict, market: dict, parts: P
             events += kept["events"]
             continue
         if deadline is not None and _time.monotonic() >= deadline:
-            raise DevelopmentUnfinished(f"development {done}/{len(symbols)} symbols done when tonight's budget ran out: it carries on next night")
+            raise DevelopmentUnfinished(f"development {done}/{len(symbols)} symbols done when its share of tonight's budget ran out: the symbols done are kept and it carries on")
         got = _members(data, s, run_events(row, [development_input(row, data, s)]))
         if part is not None:
             _write_json(part, {"key": key, "events": got})
@@ -1020,7 +1026,7 @@ def _development_aggregated(row: dict, data: Data, costs: dict, market: dict, pa
             signals += int(kept.get("signals") or 0)
             continue
         if deadline is not None and _time.monotonic() >= deadline:
-            raise DevelopmentUnfinished(f"development {done}/{len(symbols)} symbols done when tonight's budget ran out: it carries on next night")
+            raise DevelopmentUnfinished(f"development {done}/{len(symbols)} symbols done when its share of tonight's budget ran out: the symbols done are kept and it carries on")
         got = _members(data, s, run_events(row, [development_input(row, data, s)]))
         folded =fold_trades(priced(row, got, costs), half_cut, market)
         if part is not None:
@@ -1509,40 +1515,65 @@ def night(session: date, data: Data, *, registry: dict, costs: dict, out: Path, 
     # rule runs first at least once a week); then the rest least recently run
     rows.sort(key=lambda r: (not live_alert_row(r), shard_of(r["name"]) != shard, (previous.get(r["name"]) or {}).get("ran_at") or "",
                              r["name"]))
-    results, stopped = [], None
     data.bars_memo = _read_json(out / "dev" / BARS_MEMO) or {}   # T-3367
-    for row in rows:
-        if row.get("unavailable"):   # T-3244: listed so the library is whole, never run: its live rule cannot be evaluated on stored bars
-            results.append({"name": row["name"], "title": row["title"], "ticket": row["ticket"], "status": STATUS, "state": "UNAVAILABLE",
-                            "reason": row["unavailable"], "universe": row["universe"], "timeframe": row["timeframe"], "costs": row["costs"],
-                            "registered": row["registered"].isoformat(), "fired": []})
-            continue
-        if stopped is None and results and (_time.monotonic() - started) / 60 >= budget:
-            stopped = f"tonight's {budget:g}-minute budget is spent: this rule runs first next night"
-        if stopped:
-            kept = previous.get(row["name"]) or {"name": row["name"], "title": row["title"], "status": STATUS}
-            results.append({**kept, "state": "WAITING_BUDGET", "reason": stopped, "fired": []})
-            continue
+    night_end = started + budget * 60
+    # T-3442 root cause (live 8-13 Nov: 119 of 123 rules WAITING_BUDGET, 31 of 1,335 lines scored after five nights): the first heavy row
+    # (a stock row's 5-minute development, 30-90 min) took the whole night, and its DevelopmentUnfinished stopped every row after it. Its
+    # per-symbol parts are keyed on its detector's code, so a release in between restarted it from symbol 0, and nothing behind it ever
+    # ran. Now each row gets at most ``row_max_minutes`` of the night in a first pass (progress kept per symbol, the next row runs); the
+    # time left then goes to the rows still unfinished, one at a time, so a heavy row finishes within a night or two and never blocks.
+    share = float(registry["night"].get("row_max_minutes") or budget)
+    slots: dict[str, dict] = {}
+    deferred: list[dict] = []
+
+    def waiting(row: dict, reason: str) -> dict:
+        kept = previous.get(row["name"]) or {"name": row["name"], "title": row["title"], "status": STATUS}
+        return {**kept, "state": "WAITING_BUDGET", "reason": reason, "fired": []}
+
+    def attempt(row: dict, deadline: float) -> bool:
+        """Runs the row; False when its development is unfinished at ``deadline`` (its symbols done are kept)."""
         try:
-            got = run_rule(row, data, costs, session, out, started + budget * 60)
-            got["ran_at"] = clock().isoformat(timespec="seconds")
-            if _is_control(row["name"]):   # T-3256: a control is no rule: never a try, never fired, never graded
-                got.update({"state": CONTROL, "fired": [], "params": row["params"]})
-            else:
-                trial_ledger.register(trial_rows(row, got["version"], session.isoformat()), ledger)
-            results.append(got)
-            print(f"{row['name']}: {got['seconds']} s, development {'reused' if got['development_reused'] else 'run'}, "
-                  f"{len(got['fired'])} fired on {session}", flush=True)
+            got = run_rule(row, data, costs, session, out, deadline)
         except HoldoutReadError:
             raise
-        except DevelopmentUnfinished as exc:   # T-3244: the rest of the library waits too; this rule carries on first next night
-            stopped = f"tonight's {budget:g}-minute budget is spent: this rule runs first next night"
-            kept = previous.get(row["name"]) or {"name": row["name"], "title": row["title"], "status": STATUS}
-            results.append({**kept, "state": "WAITING_BUDGET", "reason": str(exc), "fired": []})
+        except DevelopmentUnfinished as exc:
+            slots[row["name"]] = waiting(row, str(exc))
+            return False
         except Exception as exc:  # noqa: BLE001 - one broken rule is recorded and the library goes on; the job still exits 1
             _log.warning("research_rule_failed rule=%s error=%s", row["name"], type(exc).__name__)
-            results.append({"name": row["name"], "title": row["title"], "status": STATUS, "state": "FAILED",
-                            "reason": f"{type(exc).__name__}: {exc}", "fired": []})
+            slots[row["name"]] = {"name": row["name"], "title": row["title"], "status": STATUS, "state": "FAILED",
+                                  "reason": f"{type(exc).__name__}: {exc}", "fired": []}
+            return True
+        got["ran_at"] = clock().isoformat(timespec="seconds")
+        if _is_control(row["name"]):   # T-3256: a control is no rule: never a try, never fired, never graded
+            got.update({"state": CONTROL, "fired": [], "params": row["params"]})
+        else:
+            trial_ledger.register(trial_rows(row, got["version"], session.isoformat()), ledger)
+        slots[row["name"]] = got
+        print(f"{row['name']}: {got['seconds']} s, development {'reused' if got['development_reused'] else 'run'}, "
+              f"{len(got['fired'])} fired on {session}", flush=True)
+        return True
+
+    stopped, ran = None, False
+    for row in rows:
+        if row.get("unavailable"):   # T-3244: listed so the library is whole, never run: its live rule cannot be evaluated on stored bars
+            slots[row["name"]] = {"name": row["name"], "title": row["title"], "ticket": row["ticket"], "status": STATUS,
+                                  "state": "UNAVAILABLE", "reason": row["unavailable"], "universe": row["universe"],
+                                  "timeframe": row["timeframe"], "costs": row["costs"], "registered": row["registered"].isoformat(), "fired": []}
+            continue
+        if stopped is None and ran and _time.monotonic() >= night_end:
+            stopped = f"tonight's {budget:g}-minute budget is spent: this rule runs first next night"
+        if stopped:
+            slots[row["name"]] = waiting(row, stopped)
+            continue
+        ran = True
+        if not attempt(row, min(night_end, _time.monotonic() + share * 60)):
+            deferred.append(row)
+    for row in deferred:   # the night's time left, to the unfinished rows one at a time (their symbols done are read back)
+        if _time.monotonic() >= night_end:
+            break
+        attempt(row, night_end)
+    results = [slots[r["name"]] for r in rows]
     _write_json(out / "dev" / BARS_MEMO, data.bars_memo)
     counted = trial_ledger.one_try_count(runtime=ledger, **(try_sources if try_sources is not None else trial_ledger.default_sources()))
     library = counted["total"]

@@ -39,6 +39,11 @@ night:
   # development run over 220 symbols takes 30-90 min, cached after), about two weeks of 45-minute nights. Operations value
   # (machine time off-market), not a market fact; the job's timeout (config/batches.yaml research_rules) is this plus one rule's overrun.
   max_minutes: 90
+  # T-3442 (13 Nov live check: 119 of 123 rules waiting): one row's share of the night in the first pass; a row unfinished then keeps its
+  # symbols done and the next row runs; the night's time left goes to the unfinished rows after. Operations value, not a market fact.
+  row_max_minutes: 15
+# T-3442: blocks of rows kept in their own file (same fields and validation), so parallel work never edits one list
+parts: [research_rules_t3442_retune.yaml]
 rules:
   - name: ORB_GROWW_NIFTY
     title: NIFTY opening range (5/15/30/60 min) first breakout, retest and reversal, and Groww's three filters
