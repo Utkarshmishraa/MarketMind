@@ -98,4 +98,14 @@ describe('MVP 028 System › Strategies', () => {
     expect(b1.sentence).toContain('top reasons: setup did not qualify 2');
     expect(strategyKpis(null, {loading: true}).every(k => k.loading)).toBe(true);
   });
+
+  it('T-3579: the collector card shows today’s rotating window only when one runs', () => {
+    const row = body => strategyCards(body).find(c => c.id === 'collector').rows.find(r => r.key === 'rotation');
+    expect(row(BODY)).toBeUndefined();
+    const rotation = {today: 435, pool: 30000, subscribed: 430, seen: 400, never_rotated: 29000, cycle_sessions: 69};
+    const r = row({...BODY, collector: {...BODY.collector, coverage: {...BODY.collector.coverage, rotation}}});
+    expect(r.label).toBe('Rotating today');
+    expect(r.sentence).toContain('430 subscribed, 400 updated');
+    expect(r.sentence).toContain('about 69 sessions');
+  });
 });

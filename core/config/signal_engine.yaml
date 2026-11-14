@@ -100,6 +100,11 @@ capture:                      # MVP-004..008 (owner 11 Nov 2026): every Kite Web
   index_wing_strikes: 30
   stock_wing_strikes: 10
   evaluating_max: 1000
+  # T-3579: this share of all capture slots (both keys) rotates, one window per session day, through the contracts
+  # the plan cannot hold, least recently captured first (ledger capture/rotation.json). Classes 1-3 (positions,
+  # evaluated contracts, near the money) are pinned: the slots come off the end of the plan (wings, futures, the rest).
+  # 0 = no rotation. At 0.05 of 8,700 slots: ~435 a day. Load control, UNCALIBRATED
+  rotation_share: 0.05
   # T-3515 (owner 14 Nov 2026): BSE F&O (instrument list exchange BFO) of these underlyings is intended too, ranked as
   # index underlyings (near the money first). BSE session hours are not in shared.session, so BFO contracts are never
   # judged quiet or missing (fail closed). bfo: false leaves BFO out of the plan.

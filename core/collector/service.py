@@ -367,9 +367,9 @@ class Engine:
         T-3531: the order starts with every leg of every open position (``_position_tokens``) and the contracts the
         strategy engine published as under evaluation (``read_evaluating``); T-3515: BFO (SENSEX, BANKEX) is intended
         when ``capture.bfo`` is on, from the day's BFO list."""
-        from .capture_pool import read_evaluating
-        from .instruments import (IdentityBook, PlanRules, bands, intended_universe, resolve_ids, split, tier_tokens,
-                                  tiers)
+        from .capture_pool import read_evaluating, read_rotation, write_rotation
+        from .instruments import (KITE_INSTRUMENTS_PER_CONNECTION, IdentityBook, PlanRules, bands, intended_universe,
+                                  resolve_ids, rotate, split, tier_tokens, tiers)
         c = self.cfg.capture
         exchanges = ("NFO", "BFO") if c.bfo else ("NFO",)
         book = IdentityBook.for_day(self.insight_cache, day, exchanges)
@@ -383,16 +383,24 @@ class Engine:
         positions = self._position_tokens(raw, day, universe)
         evaluating = resolve_ids(universe, read_evaluating(raw.root)[: c.evaluating_max])
         ranked = tiers(universe, held, rules, spot, traded_value, positions, evaluating)
+        # T-3579: a share of the slots rotates through what the plan cannot hold (classes 1-3 pinned), once per day
+        slots = (raw.extra_connections + raw.other_key_connections) * min(raw.per_connection,
+                                                                          KITE_INSTRUMENTS_PER_CONNECTION)
+        order, rotation, ledger = rotate(ranked, slots, c.rotation_share, read_rotation(raw.root), day)
+        if universe:
+            write_rotation(raw.root, day.isoformat(), ledger)
         # T-3408: the engine key's extras first, the rest of the same order on the second key (no contract on both)
-        lists, other = split(ranked, raw.extra_connections, raw.other_key_connections, raw.per_connection)
+        lists, other = split(order, raw.extra_connections, raw.other_key_connections, raw.per_connection)
         lists_of = ", ".join(f"{x} list {book.source[x]}" for x in exchanges if x in book.source)
         note = (f"no NFO instrument list for {day.isoformat()}: nothing extra subscribed" if not universe
                 else f"{lists_of}; {len(positions)} position legs and {len(evaluating)} evaluated contracts first; "
-                     "near the money from the previous close")
+                     "near the money from the previous close"
+                     + (f"; {rotation['today']:,} of {rotation['pool']:,} unplanned contracts rotated in today"
+                        if rotation["today"] else ""))
         if c.bfo and "BFO" in book.missing:
             note += f"; no BFO instrument list for {day.isoformat()}: BSE contracts not planned"
         raw.set_plan(day, universe, lists, note, tier_map=tier_tokens(ranked), other_lists=other,
-                     band_map=bands(universe, rules, spot))
+                     band_map=bands(universe, rules, spot), rotation=rotation)
 
     def _position_tokens(self, raw, day: date, universe) -> set:
         """T-3531 class 1: the tokens of every leg of every open personal position. The trades service leases each

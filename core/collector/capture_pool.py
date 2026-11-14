@@ -29,7 +29,7 @@ import time
 from collections import deque
 from datetime import date, datetime, timezone
 from pathlib import Path
-from typing import Callable, Dict, List, Optional, Sequence, Set
+from typing import Callable, Dict, List, Mapping, Optional, Sequence, Set
 
 from shared.contracts.capture_coverage import coverage_path
 from shared.contracts.kite_names import is_index
@@ -55,6 +55,34 @@ ACTIVE_MAIN_STATES = ("connected", "connecting", "disconnected", "stale", "norec
 def evaluating_path(root: Path) -> Path:
     """T-3531 class 2: the contracts the strategy engine published as under evaluation (POST /capture/evaluating)."""
     return Path(root) / "capture" / "evaluating.json"
+
+
+def rotation_path(root: Path) -> Path:
+    """T-3579: the rotation ledger, canonical id -> the last session day the contract was rotated into capture."""
+    return Path(root) / "capture" / "rotation.json"
+
+
+def read_rotation(root: Path) -> Dict[str, str]:
+    try:
+        body = json.loads(rotation_path(root).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    rows = body.get("last") if isinstance(body, dict) else None
+    return {str(k): str(v) for k, v in rows.items() if isinstance(v, str)} if isinstance(rows, dict) else {}
+
+
+def write_rotation(root: Path, day: str, last: Mapping[str, str]) -> Optional[Path]:
+    """Replace the ledger (atomic). The collector's morning plan is its one writer."""
+    path = rotation_path(root)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps({"schema": "mm.capture_rotation.v1", "day": day, "last": dict(sorted(last.items()))}),
+                       encoding="utf-8")
+        os.replace(tmp, path)
+        return path
+    except OSError:
+        return None
 
 
 def read_evaluating(root: Path) -> List[str]:
@@ -160,6 +188,7 @@ class RawCapture:
         self._budget_at = -1e18
         self._keep_flushed_at = -1e18
         self.band_map: Dict[int, str] = {}
+        self.rotation: Optional[dict] = None
         self.unjudged: Set[int] = set()       # T-3515: BFO contracts; T-3543: judged only inside a verified BSE session
         self.coverage_every_s = float(coverage_every_s)
         self._coverage_at = -1e18
@@ -167,8 +196,8 @@ class RawCapture:
     # -- the plan ----------------------------------------------------------------------------------------------------
     def set_plan(self, day: date, universe: Sequence[Instrument], lists: Sequence[Sequence[Instrument]],
                  note: str = "", tier_map: Optional[Dict[str, List[int]]] = None,
-                 other_lists: Sequence[Sequence[Instrument]] = (), band_map: Optional[Dict[int, str]] = None
-                 ) -> None:
+                 other_lists: Sequence[Sequence[Instrument]] = (), band_map: Optional[Dict[int, str]] = None,
+                 rotation: Optional[dict] = None) -> None:
         """Install the day's intended universe and per-connection lists (and ``tier_map``, tier -> candidate tokens in
         plan order, for the coverage record). T-3408: ``other_lists`` are the second key's connections. A running pool
         restarts on the new lists. A contract on two lists is refused (never on two keys), and so is a list above Kite's
@@ -183,6 +212,7 @@ class RawCapture:
         self.stop_pool()
         self.universe = list(universe)
         self.band_map = dict(band_map or {})
+        self.rotation = dict(rotation) if rotation else None   # T-3579: today's rotating window (instruments.rotate)
         self.unjudged = {i.token for i in self.universe if i.exchange in UNJUDGED}
         self.conns = [_Conn(n + 1, [i.token for i in rows], key) for n, (key, rows) in
                       enumerate([("engine", r) for r in lists] + [("other", r) for r in other])]
@@ -442,6 +472,7 @@ class RawCapture:
             seen_at = dict(self.health.last_recv) if self.health.day == day.isoformat() else {}
         return coverage(self.universe, self.subscribed(), set(seen_at), day, self.planned, tier_map=self.tier_map,
                         planned_tokens=self.planned_tokens, band_map=self.band_map, last_seen=seen_at, full=full,
+                        rotation=self.rotation,
                         limits={"per_connection": self.per_connection, "extra_connections": self.extra_connections,
                                 "other_key_connections": self.other_key_connections,
                                 "kite_per_connection": KITE_INSTRUMENTS_PER_CONNECTION, "kite_connections_per_key": 3,
