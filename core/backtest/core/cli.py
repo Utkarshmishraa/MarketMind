@@ -163,13 +163,14 @@ def gate_report(result: dict, regime_rows: list[dict], version: str, library: di
     for c in cells:
         by_scope[c["scope"]] = by_scope.get(c["scope"], 0) + 1
     lines.append("  cells by scope: " + ", ".join(f"{k} {v}" for k, v in sorted(by_scope.items())))
-    families = library.get("families") or {}
-    lines.append("  universe cells (development, rupees per trade after costs; status from config/strategies.yaml):")
+    from backtest.core.gate_store import family_status
+    lines.append("  universe cells (development, rupees per trade after costs; status from config/strategies.yaml, "
+                 "UNPROVEN for a family it does not list):")
     for c in (c for c in cells if c["scope"] == "UNIVERSE"):
         ci = (f"CI [{c['ci_low']:,.0f}, {c['ci_high']:,.0f}] p {c['p_value']:.2f}" if c.get("ci_low") is not None
               else "CI -")
         wf = f"wf+ {c['wf_positive_share']:.2f}/{c['wf_folds']}" if c.get("wf_folds") else "wf -"
-        status = (families.get(c["family"]) or {}).get("status", "UNMAPPED")
+        status = family_status(library, c["family"])
         lines.append(f"    {c['family']:<19} {c['side']:<4} {c['layer']:<18} {c['regime_key']:<33} n={c['n']:<5} "
                      f"exp {c.get('expectancy', 0):>9,.0f}  {ci}  {wf}  [{status}]")
     return "\n".join(lines)
