@@ -244,8 +244,10 @@ def record(store, d: Decision) -> dict:
         payload = {"idea_id": idea.idea_id, "event_type": first.type, "price": first.price, "detail": first.detail,
                    "mode": "ALERT", "kind": "OPTION", "symbol": t.root, "side": "BUY", "contract": contract,
                    PAYLOAD_KEY: facts, IDEA_LINES_KEY: lines}
+        # T-3358: a My strategy alert names its evidence grade in its title (the alert box and the browser notification)
+        graded = f"{SOURCE_WORDS[MY_STRATEGY]} · {t.grade} · " if t.source == MY_STRATEGY else ""
         item = store.inbox.accept_in(conn, event_id=first.event_id, source="IDEAS", category="OPTION_IDEA",
-                                     title=f"{row_label} · {d.words}",
+                                     title=f"{graded}{row_label} · {d.words}",
                                      message="\n".join([row_label, *lines, d.words, DECISION_SUPPORT]),
                                      payload=payload, symbol=t.root, event_at=t.bar_close_at.isoformat())
         _log(conn, store.mode, d, idea_id=idea.idea_id, event_id=first.event_id)

@@ -31,7 +31,7 @@ from datetime import datetime
 from typing import Any
 
 from ideas.alerts import lifecycle
-from ideas.ideas import desk_action
+from ideas.ideas import desk_action, my_strategies
 from ideas.ideas.series import IST
 from shared.contracts.numeric import finite_number as _num
 
@@ -188,6 +188,7 @@ def idea_row(item: dict, lane: str, as_of: Any = None, priority: dict | None = N
            **desk_view_facts.extras(item, group, ready, as_of, plain)}
     if detail.get("my_strategy") or item.get("my_strategy"):
         row["my_strategy"] = True   # the owner's own setup: lib/owner-private.mjs strips it for anyone else
+        row["edge_rank"] = my_strategies.edge_rank(desk_view_facts.my_grade(item))   # T-3358: orders rows, never hides
     from ideas.ideas.priority_list import entry_for
     if (listed := entry_for(item, priority)):
         evidence = plain(listed["evidence"], 400)
@@ -443,9 +444,11 @@ def _alerts(result: dict, listed: set) -> list[dict]:
 
 def rank(rows: list[dict]) -> list[dict]:
     """Act now, then watch, then info; inside a band a setup on the paper priority list first (owner 12 Nov 2026), then
-    by group (index options first), newest first."""
+    by group (index options first), then by evidence grade (T-3358: a My strategy row graded Proven, then Small edge, then
+    any row with no grade, then No edge yet; every row stays), newest first."""
     newest = sorted(rows, key=lambda r: r.get("at") or "", reverse=True)
-    return sorted(newest, key=lambda r: (BANDS.index(r["band"]), "priority" not in r, GROUPS.index(r["group"])))
+    return sorted(newest, key=lambda r: (BANDS.index(r["band"]), "priority" not in r, GROUPS.index(r["group"]),
+                                         r.get("edge_rank", my_strategies.edge_rank(None))))
 
 
 def build(result: dict | None, meta: dict | None = None, error: str | None = None, watch: dict | None = None,

@@ -293,6 +293,7 @@ class LevelsMixin:
         already_hit = any(e in STOP_HIT_KINDS for e in pos.get("events_seen", []))
         read = await self._read_stop(client, pos, stop, sign, now) if not already_hit else stop_read.Read()
         deeper = await self._read_deeper(client, pos, sign, now) if already_hit else None
+        still = await self._still_past(client, pos, stop, sign, now) if already_hit and not deeper else None
         warned = bool(near and not already_hit and (near.get("broken") or near.get("touched") or near.get("near")))
         line = await self._at_line(client, pos, now) if read.hit or warned or deeper else None
         line_extra = {"at_the_line": line} if line else {}
@@ -303,6 +304,13 @@ class LevelsMixin:
             nonlocal levels, targets
             with self.repo.connect() as conn:
                 stop_hit = already_hit
+                if still:   # T-3382: a new session, the leg still through its stop: the stop alert again, escalated
+                    self._emit(conn, pos, still["kind"], self._plan_key(pos, f"PAST|{still['day']}"), ltp, now,
+                               f"{name} traded {ltp}: still {still['words']}, read on {still['basis']}."
+                               f"{self._loss_text(pos, stop)} No SL-M on options: exit with a limit order.",
+                               {"level": stop, "stop_source": force["source"], "past_stop": {
+                                   k: still[k] for k in ("points", "pct", "stop", "since", "session")}})
+                    position_state.settle_deeper(pos, sign, position_state.load_config(), still["day"])
                 if deeper:
                     self._emit(conn, pos, deeper["kind"], self._plan_key(pos, f"DEEPER|{deeper['level']}"), ltp, now,
                                f"{name} traded {ltp}, further past the stop {deeper['level']} already reported today, read on "
@@ -474,6 +482,33 @@ class LevelsMixin:
             return None
         kinds = [e for e in pos.get("events_seen") or [] if e in STOP_HIT_KINDS]
         return {"kind": kinds[-1] if kinds else "STOP_HIT", "level": found[1], "basis": read.basis}
+
+    async def _still_past(self, client, pos: dict, stop, sign: int, now: datetime) -> dict | None:
+        """T-3382 (12 Nov review: a put 41% past its stop read "At stop" for 3 sessions, one alert on the hit day): a leg
+        whose stop hit is from an EARLIER session and whose believable price is still through the stop in force, before
+        today's first stop alert: {kind, day, basis, points, pct, stop, since, session, words} for one escalated stop
+        alert this session (event key PAST|day). None otherwise."""
+        day = position_state.day_of(now)
+        memory = pos.get("alert_memory") if isinstance(pos.get("alert_memory"), dict) else {}
+        if memory.get("day") == day and memory.get("stops"):
+            return None   # today's stop alert was already made: the deeper rule takes over
+        if position_state.distance_past(pos.get("ltp"), stop, pos.get("side")) is None:
+            return None
+        with self.repo.connect() as conn:
+            events = [{"type": r["type"], "at": r["at"]} for r in
+                      conn.execute("SELECT type, at FROM personal_events WHERE position_id=?", (pos["id"],))]
+        since = position_state.breach_since(events)
+        hit_at = _parse(since["at"]) if since else None
+        if hit_at is None or position_state.day_of(hit_at) >= day:
+            return None
+        read = await self._read_stop(client, pos, stop, sign, now)
+        if not read.hit:
+            return None
+        past = position_state.past_stop(pos.get("ltp"), stop, pos.get("side"), since, now)
+        if past is None:
+            return None
+        kinds = [e for e in pos.get("events_seen") or [] if e in STOP_HIT_KINDS]
+        return {**past, "kind": kinds[-1] if kinds else str(since["type"]), "day": day, "basis": read.basis}
 
     async def _at_line(self, client, pos: dict, now: datetime) -> dict | None:
         """T-3194: the at-the-line fact of a stop event (trades/at_line.py), or None. Closed bars of the underlying from
