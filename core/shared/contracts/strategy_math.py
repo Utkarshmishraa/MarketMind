@@ -347,6 +347,12 @@ def quote_quality(quote: Quote | None, now: datetime, *, stale_after_seconds: fl
     return "STALE" if (now - quote.at).total_seconds() > stale_after_seconds else "LIVE"
 
 
+def _quote_at(quote: Quote | None) -> str | None:
+    """When the quote was read (IST, ISO), None when it carries no time: off-market it names the last close's day."""
+    at = getattr(quote, "at", None)
+    return at.astimezone(IST).isoformat() if at is not None else None
+
+
 def _worst(labels) -> str:
     labels = [label for label in labels if label in QUALITY_ORDER]
     return max(labels, key=QUALITY_ORDER.index) if labels else "MISSING"
@@ -430,7 +436,7 @@ def mark(legs, underlying: Quote, now: datetime, *, underlying_kind: str = "SPOT
                                   segment="FO" if underlying_kind == "FUTURE" else "CM_CAS")
     out: dict[str, Any] = {"information_only": True, "at": now.astimezone(IST).isoformat(), "legs": [],
                            "underlying": {"price": getattr(underlying, "price", None), "quality": under_quality,
-                                          "kind": underlying_kind},
+                                          "kind": underlying_kind, "at": _quote_at(underlying)},
                            "inputs": {"rate": model["rate"], "rate_label": model["rate_label"],
                                       "dividend_yield": model["div_yield"],
                                       "dividend_yield_label": model["div_yield_label"],

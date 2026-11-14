@@ -78,7 +78,12 @@ function mainFailure(ai: OpsBoardAi | undefined | null) {
   return top ? {code: top[0], words: plainCode(top[0])} : null;
 }
 
-/** the AI page KPIs (spec 6.9): AI, Answer time, Slowest answers, Errors 24 h, Answers with sources (T-2507 8.3), GPU memory free. */
+/** the AI page KPIs (spec 6.9). T-3578 (14 Nov app review: history read as current): the tiles of now first (AI, GPU memory
+ * free), then the past ones, each label naming its period (Answer time and Slowest answers 24 h, Errors 24 h, Answers with
+ * sources 7 days: T-2507 8.3). */
+const NOW_FIRST = ['ai', 'gpu', 'p50', 'p95', 'errors', 'pass'];
+const nowFirst = (k: AiKpi[]) => NOW_FIRST.map((id) => k.find((x) => x.id === id)!).filter(Boolean);
+const ERRORS_HELP = 'Share of AI requests that failed in the last 24 h (answers withheld for their wording are counted in it: the 24 h figure is not split)';
 export function systemAiKpis(ai: OpsBoardAi | undefined | null, model: ModelCheck | null = null): AiKpi[] {
   const on = aiIsOn(ai);
   const at = str(ai?.fetched_at);
@@ -90,24 +95,24 @@ export function systemAiKpis(ai: OpsBoardAi | undefined | null, model: ModelChec
     const m = modelKnown(model) ? model! : null;
     const activityWhy = m ? 'the activity report is not available; the model status comes from its own check' : null;
     const aiKpi: AiKpi = m
-      ? {id: 'ai', label: 'AI', value: MODEL_WORD[m.state!] || m.state!, change: m.state === 'loaded' ? shortModel(m.models?.[0]?.name || null) || 'model loaded'
+      ? {id: 'ai', label: 'AI now', value: MODEL_WORD[m.state!] || m.state!, change: m.state === 'loaded' ? shortModel(m.models?.[0]?.name || null) || 'model loaded'
         : m.state === 'idle' ? 'start on need' : undefined, state: m.state === 'loaded' ? 'ok' : 'info',
         help: 'Is the local AI ready (its own model check). Trading never waits on it.', source: 'GET /ai/model state', asOf: null}
       : model?.state === 'unavailable'   // T-1329: neither the activity report nor the model check answered: not "Off"
-        ? {id: 'ai', label: 'AI', value: null, reason: 'the AI status check did not answer', state: 'info',
+        ? {id: 'ai', label: 'AI now', value: null, reason: 'the AI status check did not answer', state: 'info',
           help: 'Is the local AI ready. Trading never waits on it.', source: 'GET /ai/model state', asOf: null}
-        : {id: 'ai', label: 'AI', value: ai ? 'Off' : null, change: ai ? 'on demand' : undefined, state: 'info', loading: !ai,
+        : {id: 'ai', label: 'AI now', value: ai ? 'Off' : null, change: ai ? 'on demand' : undefined, state: 'info', loading: !ai,
           help: 'Is the local AI ready. Trading never waits on it.', source: 'ai.runtime.state', asOf: null};
     const off = (id: string, label: string, help: string, source: string): AiKpi =>
       ({...offKpi(id, label, help, source, ai), ...(activityWhy ? {reason: activityWhy, loading: false} : {})});
-    return [
+    return nowFirst([
       aiKpi,
-      off('p50', 'Answer time', 'How long a typical answer takes', 'ai.latency.p50_seconds'),
-      off('p95', 'Slowest answers', 'The slowest 1 in 20 answers', 'ai.latency.p95_seconds'),
-      off('errors', 'Errors, 24 h', 'Share of AI requests that failed in the last 24 h', 'ai.errors.error_rate'),
-      off('pass', 'Answers with sources', 'Share of checked answers whose numbers match their evidence, 7 days', 'ai.usefulness.validation.pass_rate'),
-      off('gpu', 'GPU memory free', 'Free graphics memory for the model', 'ai.runtime.gpus[0].vram_free'),
-    ];
+      off('p50', 'Answer time, 24 h', 'How long a typical answer took in the last 24 h', 'ai.latency.p50_seconds'),
+      off('p95', 'Slowest answers, 24 h', 'The slowest 1 in 20 answers in the last 24 h', 'ai.latency.p95_seconds'),
+      off('errors', 'Errors, 24 h', ERRORS_HELP, 'ai.errors.error_rate'),
+      off('pass', 'Answers with sources, 7 days', 'Share of checked answers whose numbers match their evidence, 7 days', 'ai.usefulness.validation.pass_rate'),
+      off('gpu', 'GPU memory free now', 'Free graphics memory for the model now', 'ai.runtime.gpus[0].vram_free'),
+    ]);
   }
   const state = str(runtime.state);
   const errRate = num(errors.error_rate);
@@ -117,27 +122,27 @@ export function systemAiKpis(ai: OpsBoardAi | undefined | null, model: ModelChec
   const offWords = aiOff > 0 ? `${fmtCount(aiOff)} more were asked while the AI was off.` : '';
   const pass = num(validation.pass_rate);
   const total = fmtBytes(gpu.vram_total);
-  return [
-    {id: 'ai', label: 'AI', value: (state && RUNTIME_WORD[state]) || state || 'Unknown', change: shortModel(loadedModel(ai)) || 'no model',
+  return nowFirst([
+    {id: 'ai', label: 'AI now', value: (state && RUNTIME_WORD[state]) || state || 'Unknown', change: shortModel(loadedModel(ai)) || 'no model',
       state: state === 'READY' ? 'ok' : 'act', help: 'Is the local AI ready. Trading never waits on it.', source: 'ai.runtime.state', ...base},
-    {id: 'p50', label: 'Answer time', value: secs(latency.p50_seconds), unit: 's', change: 'typical', help: 'How long a typical answer takes',
+    {id: 'p50', label: 'Answer time, 24 h', value: secs(latency.p50_seconds), unit: 's', change: 'typical', help: 'How long a typical answer took in the last 24 h',
       source: 'ai.latency.p50_seconds', ...base, ...answerTime(latency.p50_seconds)},
-    {id: 'p95', label: 'Slowest answers', value: secs(latency.p95_seconds), unit: 's', change: '1 in 20', numeric: num(latency.p95_seconds),
-      rules: [{op: '>', value: 20, state: 'act'}], help: 'The slowest 1 in 20 answers', source: 'ai.latency.p95_seconds', ...base, ...answerTime(latency.p95_seconds)},
+    {id: 'p95', label: 'Slowest answers, 24 h', value: secs(latency.p95_seconds), unit: 's', change: '1 in 20', numeric: num(latency.p95_seconds),
+      rules: [{op: '>', value: 20, state: 'act'}], help: 'The slowest 1 in 20 answers in the last 24 h', source: 'ai.latency.p95_seconds', ...base, ...answerTime(latency.p95_seconds)},
     {id: 'errors', label: 'Errors, 24 h', value: errRate === null ? null : (errRate * 100).toFixed(1), unit: '%',
       change: (failure ? CAUSE_TILE[failure.code] : undefined) ?? errCount,
       numeric: errRate === null ? null : errRate * 100, rules: [{op: '>', value: 5, state: 'act'}],
       reason: errRate === null ? (offWords || 'the activity report has no error rate')
         : [failure ? `${errCount} failed in 24 h. Main cause in the 7-day record: ${failure.words}.` : '', offWords].filter(Boolean).join(' ') || undefined,
-      help: 'Share of AI requests that failed in the last 24 h', source: 'ai.errors.error_rate', ...base},
-    {id: 'pass', label: 'Answers with sources', value: pass === null ? null : fixed(pass * 100, 0), unit: '%', change: '7 days', numeric: pass === null ? null : pass * 100,
+      help: ERRORS_HELP, source: 'ai.errors.error_rate', ...base},
+    {id: 'pass', label: 'Answers with sources, 7 days', value: pass === null ? null : fixed(pass * 100, 0), unit: '%', change: '7 days', numeric: pass === null ? null : pass * 100,
       rules: [{op: '<', value: 50, state: 'crit'}, {op: '<', value: 70, state: 'act'}],
       reason: pass === null ? 'no answer was checked in 7 days' : undefined,
       help: 'Share of checked answers whose numbers match their evidence, 7 days', source: 'ai.usefulness.validation.pass_rate', ...base},
-    {id: 'gpu', label: 'GPU memory free', value: fmtBytes(gpu.vram_free)?.replace(/ (GB|MB)$/, '') ?? null,
+    {id: 'gpu', label: 'GPU memory free now', value: fmtBytes(gpu.vram_free)?.replace(/ (GB|MB)$/, '') ?? null,
       unit: fmtBytes(gpu.vram_free) ? (/MB$/.test(fmtBytes(gpu.vram_free) || '') ? 'MB' : 'GB') : undefined, change: total ? `of ${total}` : undefined,
-      reason: gpu.vram_free === undefined ? 'no GPU reported' : undefined, help: 'Free graphics memory for the model', source: 'ai.runtime.gpus[0].vram_free', ...base},
-  ];
+      reason: gpu.vram_free === undefined ? 'no GPU reported' : undefined, help: 'Free graphics memory for the model now', source: 'ai.runtime.gpus[0].vram_free', ...base},
+  ]);
 }
 
 const byTaskRows = (rows: unknown[], value: (r: Rec) => string, tone?: (r: Rec) => Row['tone']): Row[] =>
@@ -166,13 +171,69 @@ function reasonWords(byReason: unknown): string {
   const rest = parts.slice(SHOWN_REASONS).reduce((s, [, n]) => s + n, 0);
   return ` — ${[...shown, ...(rest ? [`${fmtCount(rest)} other`] : [])].join(', ')}`;
 }
+/** T-3578: answers withheld for their wording (the output rules stopped them: reason answer_withheld) are not errors
+ * (timeouts, the model unavailable, a service error). Split only where the record gives reasons; else null. */
+export const WITHHELD_REASONS = new Set(['answer_withheld']);
+function withheldOf(byReason: unknown): number | null {
+  const reasons = Object.entries(rec(byReason));
+  if (!reasons.length) return null;
+  return reasons.reduce((n, [code, c]) => n + (WITHHELD_REASONS.has(code) ? (num(c) ?? 0) : 0), 0);
+}
+const failedOf = (r: Rec) => Object.entries(rec(r.by_status)).reduce((n, [s, c]) => n + (FAILED_STATUSES.has(s) ? (num(c) ?? 0) : 0), 0);
 function taskRows(ai: OpsBoardAi | undefined | null): Row[] {
   return list(rec(ai?.requests).by_task).map(rec).map((r) => {
-    const failed = Object.entries(rec(r.by_status)).reduce((n, [s, c]) => n + (FAILED_STATUSES.has(s) ? (num(c) ?? 0) : 0), 0);
+    const failed = failedOf(r);
     const why = failed ? reasonWords(r.by_reason) : '';
-    const value = `${fmtCount(r.count) ?? 0} calls · ${fmtCount(failed) ?? 0} failed`;
+    const withheld = failed ? withheldOf(r.by_reason) : null;
+    const value = withheld === null ? `${fmtCount(r.count) ?? 0} calls · ${fmtCount(failed) ?? 0} failed`
+      : `${fmtCount(r.count) ?? 0} calls · ${fmtCount(withheld) ?? 0} withheld · ${fmtCount(failed - withheld) ?? 0} errors`;
     return {label: plainTask(String(r.task ?? '')), value, ...(why ? {sentence: `${plainTask(String(r.task ?? ''))}: ${value}${why}`} : {})};
   });
+}
+
+/** T-3578: the AI's past record in one card, apart from what is true now: calls and errors 24 h, answers withheld and
+ * errors 7 days (split only where the record gives reasons), answer time 24 h, answers with sources 7 days. */
+export function pastCard(ai: OpsBoardAi | undefined | null): AiCardSpec {
+  const errors = rec(ai?.errors), latency = rec(ai?.latency), req = rec(ai?.requests);
+  const days = num(req.window_days) ?? 7;
+  const tasks = list(req.by_task).map(rec);
+  const calls = tasks.reduce((n, r) => n + (num(r.count) ?? 0), 0);
+  const failed = tasks.reduce((n, r) => n + failedOf(r), 0);
+  const split = tasks.filter((r) => failedOf(r) > 0).map((r) => withheldOf(r.by_reason));
+  const known = split.every((w) => w !== null);
+  const withheld = known ? split.reduce((n: number, w) => n + (w ?? 0), 0) : null;
+  const rate = num(errors.error_rate), pass = num(rec(rec(ai?.usefulness).validation).pass_rate);
+  const p50 = secs(latency.p50_seconds), p95 = secs(latency.p95_seconds);
+  const rows: Row[] = [
+    {label: 'Calls, 24 h', value: fmtCount(errors.requests) ?? '—'},
+    {label: 'Errors, 24 h', value: num(errors.errors) === null ? '—' : `${fmtCount(errors.errors)}${rate === null ? '' : ` · ${(rate * 100).toFixed(1)} %`}`,
+      sentence: 'Errors in the last 24 h. Answers withheld for their wording are counted in it: the AI service does not split the 24 h figure.'},
+    {label: 'Answer time, 24 h', value: (num(latency.p50_seconds) ?? 0) < 0.05 ? 'No answers' : `${p50} s · slowest ${p95 ?? '—'} s`,
+      sentence: `Typical answer ${p50 ?? '—'} s, the slowest 1 in 20 ${p95 ?? '—'} s, over the last 24 h.`},
+    {label: `Calls, ${days} days`, value: fmtCount(calls) ?? '0'},
+    ...(withheld === null
+      ? [{label: `No answer, ${days} days`, value: fmtCount(failed) ?? '0',
+        sentence: `${fmtCount(failed) ?? 0} calls got no answer in ${days} days. This record does not say which were withheld for their wording and which were errors.`}]
+      : [{label: `Withheld, ${days} days`, value: fmtCount(withheld) ?? '0',
+        sentence: `${fmtCount(withheld) ?? 0} answers withheld in ${days} days: the output rules stopped their wording. Not errors.`},
+      {label: `Errors, ${days} days`, value: fmtCount(failed - withheld) ?? '0',
+        sentence: `${fmtCount(failed - withheld) ?? 0} calls failed in ${days} days: timeouts, the model unavailable or busy, a service error.`}]),
+    {label: `Answers with sources, ${days} days`, value: pass === null ? '—' : `${fixed(pass * 100, 0)} %`},
+  ];
+  return {id: 'past', title: 'Past 24 h and 7 days', rows, footer: 'History, not the state now'};
+}
+
+/** T-3578: what is true now: the runtime on or off, the model loaded, each GPU, and when this was last checked. */
+function nowCard(ai: OpsBoardAi | undefined | null): AiCardSpec {
+  const runtime = rec(ai?.runtime), state = str(runtime.state);
+  const gpus = list(runtime.gpus).map(rec);
+  return {id: 'model', title: 'Now: model and GPU', rows: [
+    {label: 'Runtime', value: (state && RUNTIME_WORD[state]) || state || 'Unknown'},
+    {label: 'Loaded', value: list(runtime.loaded).map(String).join(', ') || 'none'},
+    ...gpus.flatMap((g, i) => [{label: `${gpuName(g.name) || `GPU ${i}`} free`, value: `${fmtBytes(g.vram_free) ?? '—'}${fmtBytes(g.vram_total) ? ` of ${fmtBytes(g.vram_total)}` : ''}`},
+      {label: `${gpuName(g.name) || `GPU ${i}`} busy`, value: num(g.utilization_percent) === null ? '—' : `${g.utilization_percent} %`}]),
+    {label: 'Last check', value: when(ai?.fetched_at) || '—'},
+  ]};
 }
 
 /** T-2143 (owner 29 Oct: "RAG is not visible"): the knowledge index the AI searches: documents, the newest document's
@@ -233,18 +294,14 @@ export function systemAiCards(ai: OpsBoardAi | undefined | null, model: ModelChe
   }
   const runtime = rec(ai?.runtime), queue = rec(ai?.queue), errors = rec(ai?.errors);
   const validation = rec(rec(ai?.usefulness).validation);
-  const gpus = list(runtime.gpus).map(rec);
   return [
-    {id: 'model', title: 'Model and GPU', rows: [
-      {label: 'Loaded', value: list(runtime.loaded).map(String).join(', ') || 'none'},
-      ...gpus.flatMap((g, i) => [{label: `${gpuName(g.name) || `GPU ${i}`} free`, value: `${fmtBytes(g.vram_free) ?? '—'}${fmtBytes(g.vram_total) ? ` of ${fmtBytes(g.vram_total)}` : ''}`},
-        {label: `${gpuName(g.name) || `GPU ${i}`} busy`, value: num(g.utilization_percent) === null ? '—' : `${g.utilization_percent} %`}]),
-    ]},
-    {id: 'queue', title: 'Queue', rows: [
+    nowCard(ai),
+    {id: 'queue', title: 'Now: queue', rows: [
       {label: 'Waiting', value: fmtCount(queue.queued) ?? '—'}, {label: 'Running', value: fmtCount(queue.running) ?? '—'},
       {label: 'Timed out, last hour', value: fmtCount(errors.timeouts_expired_jobs) ?? '—'},
     ]},
-    {id: 'tasks', title: 'What it does', rows: taskRows(ai),
+    pastCard(ai),
+    {id: 'tasks', title: 'What it did, by task', rows: taskRows(ai),
       footer: `Last ${num(rec(ai?.requests).window_days) ?? 7} days · AI's own record`},
     libraryCard(ai), readCard(ai), sourcesCard(ai),
     {id: 'checked', title: 'Checked answers by task', rows: byTaskRows(list(validation.by_task), (r) => (num(r.pass_rate) === null ? '—' : `${percentOf(r.pass_rate)} pass`),
