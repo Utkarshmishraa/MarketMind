@@ -30,10 +30,19 @@ def _bars(closes: list[float]) -> list[Bar]:
 BARS = _bars(LEAD + TURN + RISE)
 
 
-def test_turned_today_only_on_the_turn_candle():
-    assert d.turned_today(BARS[:TURN_AT + 1])
-    assert not d.turned_today(BARS[:TURN_AT]) and not d.turned_today(BARS[:TURN_AT + 2])
-    assert not d.turned_today(BARS[:d.MIN_BARS - 1]), "fewer candles than the look-back: no reading"
+def _primary(bars: list) -> list[dict]:
+    return d.research_rule(rr.RuleInput("RELIANCE", bars, first_signal=bars[0].session, readings=rr.PRIMARY))
+
+
+def test_todays_turn_is_an_open_event_the_nights_fired_list_names():
+    today = _primary(BARS[:TURN_AT + 1])
+    assert [(e["signal_day"], e["outcome"], e["gross_pct"], e["entry_day"]) for e in today] == [
+        (BARS[TURN_AT].session.isoformat(), "OPEN", None, None)], "the turn on the last candle: open, entered at the next open"
+    assert today[0]["level"] == round(BARS[TURN_AT].close, 4) and today[0]["stop"] < today[0]["level"]
+    held = _primary(BARS[:TURN_AT + 5])
+    assert [(e["outcome"], e["entry_day"]) for e in held] == [("OPEN", BARS[TURN_AT + 1].session.isoformat())], "hold not over yet"
+    assert _primary(BARS[:TURN_AT]) == [] and _primary(BARS[:d.MIN_BARS - 1]) == [], "no turn yet; too few candles: no reading"
+    assert rr.priced({"costs": "futures"}, today, {}) == [], "an open event is never scored"
 
 
 def test_one_long_trade_per_reading_from_the_next_open_scored_sessions_only():
@@ -48,7 +57,7 @@ def test_one_long_trade_per_reading_from_the_next_open_scored_sessions_only():
     assert {e["reading"] for e in events} <= set(sw.readings_for("day"))
     late = rr.RuleInput("RELIANCE", BARS, first_signal=BARS[TURN_AT + 1].session)
     assert d.research_rule(late) == [], "a signal before the first scored session is not scored"
-    assert [e["reading"] for e in d.research_rule(rr.RuleInput("RELIANCE", BARS, first_signal=BARS[0].session, readings=rr.PRIMARY))] == [rr.PRIMARY]
+    assert [e["reading"] for e in _primary(BARS)] == [rr.PRIMARY]
 
 
 def test_the_tries_are_the_preregistered_daily_readings():

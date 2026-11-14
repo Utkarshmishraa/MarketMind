@@ -28,17 +28,10 @@ def readings() -> dict[str, sw.Reading]:
     return sw.readings_for(TIMEFRAME)
 
 
-def turned_today(bars: list) -> bool:
-    """The last day candle of ``bars`` (objects with open/high/low/close/session, oldest first) is a Dow turn (buy) signal on the primary
-    reading: what the watchlist labels. Fewer than ``MIN_BARS`` candles: no reading (False)."""
-    if len(bars) < MIN_BARS:
-        return False
-    sig = sw.signals(dt.daily_series(list(bars)), sw.PRIMARY, SETUP)
-    return bool(len(sig)) and int(sig[-1]) == len(bars) - 1
-
-
 def research_rule(inp: rr.RuleInput) -> list[dict]:
-    """Every Dow turn (buy) trade of each reading on the symbol's day candles, signals on scored sessions only."""
+    """Every Dow turn (buy) trade of each reading on the symbol's day candles, signals on scored sessions only; a signal whose hold has
+    not ended yet (the last candles: today's turn among them) is an OPEN event, so the night's "fired" list names it (what the tomorrow
+    watchlist labels) and nothing scores it until it closes."""
     bars = list(inp.daily or [])
     if len(bars) < MIN_BARS:
         return []
@@ -47,7 +40,8 @@ def research_rule(inp: rr.RuleInput) -> list[dict]:
     for name, reading in readings().items():
         if not inp.wants(name):
             continue
-        rows, _ = sw.trades(series, reading, SETUP)
+        st = sw.swing_structure(series.h, series.l, reading.k, reading.lookback)
+        rows, _ = sw.trades(series, reading, SETUP, st)
         for t in rows:
             day = bars[t["signal"]].session
             if not inp.scored(day):
@@ -55,6 +49,26 @@ def research_rule(inp: rr.RuleInput) -> list[dict]:
             gross = (t["exit"] / t["entry"] - 1) * 100
             out.append(rr.event(LINE, name, 1, day, bars[t["entry_i"]].session, t["entry"], t["stop"], None, gross, t["outcome"],
                                 t["entry"], t["exit"]))
+        out += _still_open(inp, bars, series, reading, name, st, max((t["exit_i"] for t in rows), default=-1))
+    return out
+
+
+def _still_open(inp: rr.RuleInput, bars: list, series, reading: sw.Reading, name: str, st: dict, busy: int) -> list[dict]:
+    """The reading's signals after the last trade's exit that cannot be scored yet: the hold runs past the data, or the signal is on the
+    last candle (its entry is the next open)."""
+    out = []
+    for t in sw.signals(series, reading, SETUP, st):
+        t = int(t)
+        if t + 1 <= busy or not inp.scored(bars[t].session):
+            continue
+        stop = float(st["last_low"][t] - reading.stop_atr * series.atr[t])
+        last = t == len(bars) - 1
+        if not last and sw.plan(series, reading, t, stop)[2] != "runs past the data":
+            continue
+        entry_day = None if last else bars[t + 1].session
+        level = float(series.c[t]) if last else float(series.o[t + 1])
+        out.append(rr.event(LINE, name, 1, bars[t].session, entry_day, level, stop, None, None, "OPEN", level, None))
+        busy = len(bars)
     return out
 
 
