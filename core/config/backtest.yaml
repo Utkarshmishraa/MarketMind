@@ -432,6 +432,27 @@ modelled_premium_benchmark:
   trades: 1191                           # REAL_OPTION trades relabelled on recorded and on modelled premiums
   model_gain_rs_per_trade: 180           # model minus recorded, net rupees a trade after the same costs
   ci95_rs_per_trade: [94, 261]           # session-bootstrap 95 % interval of that difference
+  # T-3365 (15 Nov 2026, backtest.tools.haircut_split, off-market on read-only copies: the 9/12/13 Nov after-close
+  # volume copies' trades plus the live replay volume, deduplicated, sessions 28 Sep - 4 Nov 2026 only (--until
+  # 2026-11-04: no T-3011 / T-3017 holdout session read); local-data/reviews/2026-11-15-haircut-split.json). 822
+  # REAL_OPTION trades, 25 sessions, none skipped; pooled gap there Rs +147 (69 .. 223), so the pooled 180 above stays
+  # (a haircut is never lowered on an in-sample split). Only rows with >= 100 trades and >= 10 sessions AND a gap above
+  # the pooled 180 are written; every other row is cut by the pooled 180 (POOLED_UNCALIBRATED): INTRADAY_BREAKOUT|CE
+  # 238 trades +157 (lower than pooled), INTRADAY_44EMA_PULLBACK CE 93 / PE 68, STAGED_BREAKDOWN|PE 74, trial index rows
+  # 1-2 (THIN). In-sample measurement of the VIX_PATH model, UNCALIBRATED: the T-3017 pre-registered fit replaces it.
+  by_row:
+    STAGED_BREAKOUT|CE:
+      model_gain_rs_per_trade: 262       # mean model - recorded net a trade (262.26)
+      ci95_rs_per_trade: [119, 462]      # session-bootstrap 95 % interval (118.92 .. 461.94)
+      trades: 180
+      sessions: 12
+      basis: MEASURED
+    INTRADAY_BREAKDOWN|PE:
+      model_gain_rs_per_trade: 217       # 216.96
+      ci95_rs_per_trade: [-31, 466]      # (-31.13 .. 466.12): the interval spans 0; still above pooled, so it cuts harder
+      trades: 163
+      sessions: 23
+      basis: MEASURED
 
 # T-3317 (12 Nov 2026): the ONE development/holdout boundary of the research tools over the stored NIFTY history
 # (backtest/tools/index_study_common.py research_split: study_windows, development_windows, research_rules, every
