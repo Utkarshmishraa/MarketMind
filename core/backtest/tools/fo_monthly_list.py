@@ -42,8 +42,9 @@ METHOD = ("Symbols with an STF or STO row on the file's trade date, as NSE print
           "day's stocks were known at its open; no price or volume of the file is kept or read.")
 LABEL = ("A list per NSE F&O bhavcopy file day whose stocks changed (daily files from 1 Jan 2018, T-3524), so a join or "
          "exit is dated to the file day; a day without a file uses the latest earlier list, and a month with no file is "
-         "UNKNOWN in history.months. A stock on a list but no longer in today's NFO catalogue is not replayed (counted "
-         "NOT_EVALUATED).")
+         "UNKNOWN in history.months. Every F&O stock is replayed on the lot NSE printed for each contract on or before "
+         "the session (fo_lots.json, from 8 Jul 2024); before that a current member uses today's lot (labelled "
+         "CURRENT_CATALOGUE) and a stock no longer in today's NFO catalogue is NOT_EVALUATED (LOT_NOT_KNOWN).")
 # T-3524: the month table starts at the research development start (study_windows' first NIFTY 5-minute session, June
 # 2016), so the months the files do not reach show as UNKNOWN instead of being left out
 MONTHS_FROM = "2016-06"
@@ -166,7 +167,13 @@ def write(payload: dict, path: Path) -> None:
 
 # T-3127: the dated lot of every stock contract, from the files that print it (UDiFF NewBrdLotQty, from 8 Jul 2024). The
 # legacy fo<DD><MON><YYYY>bhav.csv files have no lot column (INSTRUMENT .. TIMESTAMP, checked on fo31OCT2023bhav.csv.zip
-# 14 Nov 2026), so a contract before the first UDiFF file has no lot here and its session stays NOT_EVALUATED.
+# 14 Nov 2026), so a contract before the first UDiFF file has no lot here: an exited stock's session stays
+# NOT_EVALUATED, a current member's uses today's lot labelled (T-3607). No machine-readable dated source exists before
+# it (T-3607, read 14 Nov 2026): NSE publishes each lot change as a separate PDF circular, a half-yearly review plus
+# chained corporate-action updates (e.g. https://archives.nseindia.com/content/circulars/FAOP52040.pdf, NSE/FAOP/52040
+# "Revision in Market Lot of Derivative Contracts on Individual Stock - Update", modifying NSE/FAOP/51841 of 31 Mar 2022
+# and citing NSE/FAOP/51884), and a new stock's first lot sits in its inclusion circular, so a list rebuilt from them
+# could silently miss a revision; those lots stay UNKNOWN.
 DEFAULT_LOTS_OUT = Path(__file__).resolve().parents[1] / "data" / "fo_lots.json"
 LOT_BASIS = "NSE_FO_BHAVCOPY_LOT"
 LOTS_METHOD = ("Per stock contract (STF / STO rows; symbol under today's name, RENAMES), the NewBrdLotQty NSE printed for "

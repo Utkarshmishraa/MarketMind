@@ -162,6 +162,10 @@ engine:
     # printed for each of its contracts (NewBrdLotQty of the UDiFF F&O bhavcopy, 8 Jul 2024 on, the URL above, retrieved
     # 2026-11-13; the legacy fo*bhav.csv files have no lot column), labelled NSE_FO_BHAVCOPY_LOT; a session before that
     # is LOT_NOT_KNOWN and one without bars FO_MEMBER_NO_BARS (NOT_EVALUATED); today's lot is never used for it.
+    # T-3607 (14 Nov 2026): a CURRENT member is replayed on the same dated lots (exact contract, else the nearest live
+    # expiry labelled NSE_FO_BHAVCOPY_LOT_NEAREST_EXPIRY); today's lot only where no file printed one (before 8 Jul
+    # 2024), labelled CURRENT_CATALOGUE. No machine-readable dated lot source exists before that (per-revision PDF
+    # circulars, see backtest.tools.fo_monthly_list), so those lots stay UNKNOWN.
     # T-3448: the same file also holds the point-in-time membership HISTORY (backtest.core.fo_history: member = NSE still
     # issued new contracts, tradable = any live contract, removed stocks trade to their last expiry; dates the files cannot
     # pin are bracketed, never invented). research_rules: true = the research rules' FNO_STOCKS take the stocks in F&O on
@@ -184,6 +188,7 @@ engine:
         FINNIFTY: {from: "2021-01-11", status: VALIDATED, source: {url: "https://nsearchives.nseindia.com/content/circulars/FAOP46924.pdf", title: "NSE/FAOP/46924 (6 Jan 2021): F&O on Nifty Financial Services Index (NSE/FAOP/46603, 10 Dec 2020) w.e.f. January 11, 2021, symbol FINNIFTY", retrieved: "2026-11-05"}}
         MIDCPNIFTY: {from: "2022-01-24", status: VALIDATED, source: {url: "https://nsearchives.nseindia.com/content/circulars/FAOP50968.pdf", title: "NSE/FAOP/50968 (10 Jan 2022): Introduction of F&O contracts on Nifty Midcap Select Index w.e.f. January 24, 2022", retrieved: "2026-11-05"}}
         NIFTYNXT50: {from: "2024-04-24", status: VALIDATED, source: {url: "https://nsearchives.nseindia.com/content/circulars/FAOP61629.pdf", title: "NSE/FAOP/61629 (18 Apr 2024): Introduction of F&O contracts on Nifty Next 50 Index w.e.f. April 24, 2024", retrieved: "2026-11-05"}}
+        NIFTYFPI: {from: "2026-08-12", status: VALIDATED, source: {url: "https://nsearchives.nseindia.com/content/circulars/FAOP75239.pdf", title: "NSE/FAOP/75239 (16 Jul 2026): Introduction of Futures and Options Contracts on Nifty India FPI 150 Index w.e.f. August 12, 2026, symbol NIFTYFPI, lot 1100", retrieved: "2026-11-14"}}
     # Modelled contract calendar (weekday 0 = Monday). The default rule for every underlying without its own
     # expiry_calendar row (NIFTY and every stock): Thursday, Tuesday for contracts expiring on or after 1 Sep 2025
     # (NSE/FAOP/68747, 25 Jun 2025, read in the NSE PDF 30 Oct 2026, T-2496). The rule is chosen by the contract's

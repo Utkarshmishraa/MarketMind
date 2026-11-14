@@ -48,7 +48,7 @@ from ideas.ideas.simulate import contract_payload
 from backtest.core import (FO_LIST_MONTHLY, MODELLED, REAL_OPTION, STORED_DAILY_SURVIVORS, data_root, ema44,
                           history_from, load_config, premium_basis)
 from backtest.core import stored_universe as stored_universe_build
-from backtest.core.data import (INTERVAL_MINUTES, Cache, Sessions, by_session, fo_lots, fo_monthly_list,
+from backtest.core.data import (INTERVAL_MINUTES, Cache, FoLots, Sessions, by_session, fo_lots, fo_monthly_list,
                                 intraday_bars,
                                 liquidity_universe, nse_symbol, resample, stored_universe, total_market_symbols)
 from backtest.core.data import strike_step as catalogue_strike_step
@@ -194,6 +194,19 @@ def dated_lot(underlying: str, expiry: date, model: dict, current: int) -> tuple
     return int(row["lot"]), _basis(row, "DATED_LOT")
 
 
+def session_lot(underlying: str, session: date, expiry: date, model: dict, current: int | None,
+                lots: FoLots | None) -> tuple[int, str] | None:
+    """(lot, basis) of ``underlying``'s contract expiring ``expiry`` as known at ``session``'s open. T-3607: every stock,
+    current F&O member or exited, takes the lot NSE printed for that contract on or before the session
+    (``FoLots.lot``: exact, or the nearest live expiry, labelled). Where no file printed one (before 8 Jul 2024, an
+    index): a current member falls to ``dated_lot`` (an index's dated row, else today's lot labelled CURRENT_CATALOGUE);
+    an exited stock (``current`` None) has no lot: None."""
+    found = lots.lot(underlying, session, expiry) if lots is not None else None
+    if found is not None or current is None:
+        return found
+    return dated_lot(underlying, expiry, model, current)
+
+
 def modelled_token(name: str, session: date) -> int:
     """T-971: a stable synthetic instrument token for a modelled contract. It was ``hash((name, session))``, which
     Python salts per process, so the rejected-candidate file differed between runs and between worker processes."""
@@ -212,8 +225,8 @@ def modelled_name(underlying: str, expiry: date, strike: float | str, side: str)
 
 def modelled_contracts(underlying: str, session: date, spot: float, step: float, lot: int | None, model: dict,
                        lot_of: Callable[[date], tuple[int, str] | None] | None = None) -> list[Contract]:
-    """The synthetic chain of ``session``. ``lot_of`` (T-3127, a stock no longer in today's catalogue): the dated NSE
-    lot of the contract expiring on a date (``FoLots.lot``); an expiry it has no lot for gets no contracts."""
+    """The synthetic chain of ``session``. ``lot_of`` (T-3127 / T-3607, ``session_lot``): the lot of the contract
+    expiring on a date as known that session; an expiry it has no lot for gets no contracts."""
     centre = atm_strike(spot, step)   # T-967: the one ATM rule (an exact midpoint goes to the higher strike)
     k = int(model.get("strikes_each_side", 15))
     out = []
@@ -869,11 +882,11 @@ def modelled_trades(ctx: Context, underlying: str, interval: str, regime: Callab
             continue
         # MODELLED is a synthetic premium estimate from the underlying bars. It does not
         # claim that these exact contracts were listed at the historical date, so it must
-        # not require a point-in-time NFO catalogue. Use today's lot only for the explicitly
-        # labelled rupee scale; the synthetic strike grid comes from the configured proxy.
+        # not require a point-in-time NFO catalogue. Today's lot is only the labelled rupee scale
+        # where no dated lot exists (T-3607); the synthetic strike grid comes from the configured proxy.
         catalogue = cache.contracts().get(underlying, [])
-        # T-3127: a stock that has left today's catalogue is replayed on the lots NSE printed for its contracts then
-        lots = None if catalogue else fo_lots(((model.get("fo_membership") or {}).get("lots")))
+        # T-3127 / T-3607: every stock is replayed on the lots NSE printed for its contracts then (an exited stock only so)
+        lots = fo_lots(((model.get("fo_membership") or {}).get("lots")))
         if not catalogue and lots is None:
             raise ValueError(f"No current NFO catalogue entry for {underlying} and no dated lots file; cannot scale "
                              "modelled rupee results")
@@ -884,14 +897,12 @@ def modelled_trades(ctx: Context, underlying: str, interval: str, regime: Callab
                 _record_not_evaluated(not_evaluated, MODELLED, underlying, session,
                                       NOT_LISTED_AT_SESSION if member is False else NO_POINT_IN_TIME_FO_LIST)
             continue
-        if lots is not None:
-            lot, lot_of = None, (lambda expiry, day=session: lots.lot(underlying, day, expiry))
-            if lot_of(session) is None:   # no NSE file printed a lot of this stock's contracts by this session
-                if not_evaluated is not None:
-                    _record_not_evaluated(not_evaluated, MODELLED, underlying, session, LOT_NOT_KNOWN)
-                continue
-        else:
-            lot, lot_of = catalogue[0].lot_size, None
+        lot = catalogue[0].lot_size if catalogue else None
+        lot_of = (lambda expiry, day=session: session_lot(underlying, day, expiry, model, lot, lots))   # T-3607
+        if lot is None and lot_of(session) is None:   # exited: no NSE file printed a lot of its contracts by then
+            if not_evaluated is not None:
+                _record_not_evaluated(not_evaluated, MODELLED, underlying, session, LOT_NOT_KNOWN)
+            continue
         ref_spot = daily_before[-1].close
         found = modelled_iv(daily_before, *iv_inputs(ctx, session), model)   # T-2735: VIX level + spot path
         if found is None or prev.atr is None or prev.atr <= 0:   # T-369: ATR None = fewer than 14 sessions
@@ -902,8 +913,7 @@ def modelled_trades(ctx: Context, underlying: str, interval: str, regime: Callab
         step, strike_basis = strike_step(underlying, session, ref_spot, spot0, model,   # T-2496: NSE interval
                                          lambda: listed_at_open(ctx, underlying, session))   # T-2903
         contracts = modelled_contracts(underlying, session, spot0, step, lot, model, lot_of)
-        lot_basis = ((lambda c: dated_lot(underlying, c.expiry, model, lot)[1]) if lot_of is None   # T-2496
-                     else (lambda c, of=lot_of: of(c.expiry)[1]))                                    # T-3127
+        lot_basis = (lambda c, of=lot_of: of(c.expiry)[1])   # T-2496 / T-3127 / T-3607
         memo: dict[str, list[Bar]] = {}
 
         def session_premium(contract: Contract) -> list[Bar]:
