@@ -97,11 +97,11 @@ def decomposition(inp: rr.RuleInput, p: dict, reading: str) -> list[dict]:
         conds = [x for x in conds if x]
         gap = _pct(o1, c)
         for cond in conds:
-            ev = ses._event(inp, f"overnight|{cond}", reading, 1, b.session, b.session, c, o1, "OPEN_NEXT")
+            ev = ses._event(inp, f"overnight|{cond}", reading, 1, b.session, b.session, c, o1, "OPEN_NEXT", exit_day=nxt.session)
             out += [ev] if ev else []
         intraday_conds = conds + (["gap_up"] if gap >= g else ["gap_down"] if gap <= -g else [])
         for cond in intraday_conds:
-            ev = ses._event(inp, f"intraday|{cond}", reading, 1, nxt.session, nxt.session, o1, c1, "CLOSE")
+            ev = ses._event(inp, f"intraday|{cond}", reading, 1, nxt.session, nxt.session, o1, c1, "CLOSE", exit_day=nxt.session)
             out += [ev] if ev else []
     return out
 

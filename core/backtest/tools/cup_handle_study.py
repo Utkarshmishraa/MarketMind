@@ -786,7 +786,7 @@ def research_rule(inp) -> list[dict]:
                     out.append(event(word, name, side, sessions[t], entry_day, level, stop, None, None, "OPEN"))
                 else:
                     out.append(event(word, name, side, sessions[t], entry_day, level, stop, None, side_move(side, o[t + 1], c[t + hold]), "TIME",
-                                     float(o[t + 1]), float(c[t + hold])))
+                                     float(o[t + 1]), float(c[t + hold]), exit_day=sessions[t + hold]))
     return out
 
 

@@ -48,7 +48,7 @@ def research_rule(inp: rr.RuleInput) -> list[dict]:
                 continue
             gross = (t["exit"] / t["entry"] - 1) * 100
             out.append(rr.event(LINE, name, 1, day, bars[t["entry_i"]].session, t["entry"], t["stop"], None, gross, t["outcome"],
-                                t["entry"], t["exit"]))
+                                t["entry"], t["exit"], exit_day=bars[t["exit_i"]].session))
         out += _still_open(inp, bars, series, reading, name, st, max((t["exit_i"] for t in rows), default=-1))
     return out
 

@@ -165,6 +165,8 @@ python -m backtest.tools.fo_bhavcopy load; python -m backtest.tools.fo_iv
 # 3. MODELLED premium vs REAL closes, 2025 onward, by moneyness / days to expiry / VIX (reads the backtest daily cache):
 python -m backtest.tools.fo_model_check --out ..\local-data\reviews\fo-model-check.json
 # Tests (WSL, from core): pytest backtest/tests/test_t3449_fo_real_prices.py
+# T-3454: research rows on day candles with costs futures price their development trades on these dated futures day bars
+# (FUTURES_DAILY_BARS, backtest.research.futures_bars). Tests: pytest backtest/tests/test_t3454_futures_daily_bars.py
 # 4. T-3524: the dated F&O stock list + membership history from every inbox file (about 18 min, ~300 MB; WSL, from core),
 #    then its report (stocks per year, months UNKNOWN / COMPLETE, names that left):
 python -m backtest.tools.fo_monthly_list --dir ../local-data/bhavcopy-inbox/fo; python -m backtest.tools.fo_monthly_list --report

@@ -799,9 +799,9 @@ def research_rule(inp) -> list[dict]:
                 got = walk_trade(so, sh, sl, sc, k + 1, k + hold_n, stop, target)
                 if got is None:
                     continue
-                price, _, outcome = got
+                price, exit_i, outcome = got
                 out.append(event(word, name, side, daily[k].session, entry_day, side * f["flag_high"], side * stop, side * target,
-                                 side * (price / so[k + 1] - 1) * 100, outcome, float(op[k + 1]), abs(price)))
+                                 side * (price / so[k + 1] - 1) * 100, outcome, float(op[k + 1]), abs(price), exit_day=daily[exit_i].session))
     return out
 
 

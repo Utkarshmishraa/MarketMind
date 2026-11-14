@@ -97,11 +97,12 @@ def _index(bars) -> dict:
 
 
 def _event(inp, line: str, reading: str, side: int, signal_day, entry_day, entry: float, exit_price: float | None, outcome: str,
-           stop=None, target=None) -> dict | None:
+           stop=None, target=None, exit_day=None) -> dict | None:
     if not inp.scored(signal_day):
         return None
     gross = None if exit_price is None else side * (exit_price / entry - 1) * 100
-    return rr.event(line, reading, side, signal_day, entry_day, entry, stop, target, gross, outcome, entry, exit_price)
+    return rr.event(line, reading, side, signal_day, entry_day, entry, stop, target, gross, outcome, entry, exit_price,
+                    exit_day=exit_day if exit_price is not None else None)
 
 
 # ------------------------------------------------------------------------------------------------- day rules
@@ -124,7 +125,7 @@ def turn_of_month(inp: rr.RuleInput, p: dict, reading: str) -> list[dict]:
                 ev = _event(inp, "day|long", reading, 1, d, d, float(b.close), None, "OPEN")
                 out += [ev] if ev else []
             continue
-        ev = _event(inp, "day|long", reading, 1, d, d, float(b.close), float(bars[at[exit_day]].close), "TIME")
+        ev = _event(inp, "day|long", reading, 1, d, d, float(b.close), float(bars[at[exit_day]].close), "TIME", exit_day=exit_day)
         out += [ev] if ev else []
     return out
 
@@ -152,7 +153,7 @@ def pre_holiday(inp: rr.RuleInput, p: dict, reading: str) -> list[dict]:
                 ev = _event(inp, "day|long", reading, 1, before, before, entry, None, "OPEN")
                 out += [ev] if ev else []
             continue
-        ev = _event(inp, "day|long", reading, 1, before, before, entry, float(bars[at[exit_day]].close), "TIME")
+        ev = _event(inp, "day|long", reading, 1, before, before, entry, float(bars[at[exit_day]].close), "TIME", exit_day=exit_day)
         out += [ev] if ev else []
     return out
 
@@ -169,11 +170,12 @@ def overnight(inp: rr.RuleInput, p: dict, reading: str) -> list[dict]:
             if (p["after"] == "up") != up:
                 continue
         if i + 1 < len(bars) and _step_session(sch, d, 1) == bars[i + 1].session:
-            ev = _event(inp, "day|overnight", reading, 1, d, d, float(b.close), float(bars[i + 1].open), "OPEN_NEXT")
+            ev = _event(inp, "day|overnight", reading, 1, d, d, float(b.close), float(bars[i + 1].open), "OPEN_NEXT",
+                        exit_day=bars[i + 1].session)
             out += [ev] if ev else []
         if p["after"] == "any" or prev_ok:
             if _known(sch, d):
-                ev = _event(inp, "day|intraday", reading, 1, d, d, float(b.open), float(b.close), "CLOSE")
+                ev = _event(inp, "day|intraday", reading, 1, d, d, float(b.open), float(b.close), "CLOSE", exit_day=d)
                 out += [ev] if ev else []
     return out
 
@@ -191,7 +193,7 @@ def gap_fade(inp: rr.RuleInput, p: dict, reading: str) -> list[dict]:
         side = -1 if gap > 0 else 1
         reached = float(b.low) <= pc if side < 0 else float(b.high) >= pc
         ev = _event(inp, f"day|{pub.SIDES[side]}", reading, side, b.session, b.session, o, pc if reached else float(b.close),
-                    "TARGET" if reached else "CLOSE", target=pc)
+                    "TARGET" if reached else "CLOSE", target=pc, exit_day=b.session)
         out += [ev] if ev else []
     return out
 
