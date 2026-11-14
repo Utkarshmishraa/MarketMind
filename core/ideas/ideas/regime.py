@@ -4,9 +4,10 @@ import hashlib
 import math
 import os
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime
 from pathlib import Path
 
+from ideas import clock as clk
 from ideas.contracts import MarketRegime
 
 # T-875 (industry-standard audit 16 Oct 2026). RSI 70 / 30 are Wilder's overbought / oversold levels (J. Welles Wilder,
@@ -115,7 +116,7 @@ def classify_regime(
     prior_regime: MarketRegime | None = None,
     timestamp: datetime | None = None,
 ) -> RegimeEvidence:
-    ts = timestamp or datetime.now(tz=timezone.utc)
+    ts = timestamp or clk.now()   # T-3377: the engine path (the lane regime window) reads time through the clock seam
     pol = policy()
     trend_score = 0
     reasons: list[str] = []
