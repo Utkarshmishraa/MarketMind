@@ -55,11 +55,12 @@
 - T-3028 P1 (todo): Data diet (owner 6 Nov): raw ticks / quote tapes / chain snapshots stay 5 trading days in the live stores, ol…
 - … and 90 more (Development page)
 
-**Waits on the owner** (4; the Development page's Needs you rule):
+**Waits on the owner** (5; the Development page's Needs you rule):
 
 - D-38 (todo): Owner: GitHub branch rules for main and develop (PR required, no force push or delete)
 - T-3299 (in progress): MVP program (owner 11 Nov): incident fixes + lost Desk/Trades info + MVP backlog MM-MVP-001..031 (scenario fr…
 - T-3380 (in progress): 52 web tests regex-match source/CSS instead of behaviour; T-3331 repeated T-3148 without the RECURRING tag
+- T-3457 (todo): 13 Nov open: Market data Historical p95 2.9 s (server-chart 29 reads p95 3.4 s, signal-engine p95 1.0 s) afte…
 - T-3524 (in review): deeper F&O membership history so research grades can use the dated list (follow-up T-3500)
 
 **In-session checks pending** (22; open tickets whose notes say Monday or in session):
