@@ -8,25 +8,25 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `987fd0c6` | 13 Nov 23:25 IST | deploy/gate of 987fd0c6, check passed |
-| broker | `987fd0c6` | 13 Nov 23:25 IST | deploy/gate of 987fd0c6, check passed |
-| collector | `987fd0c6` | 13 Nov 23:26 IST | deploy collector 987fd0c6, check passed |
-| ideas | `987fd0c6` | 13 Nov 23:25 IST | deploy/gate of 987fd0c6, check passed |
-| jobs | `987fd0c6` | 13 Nov 23:25 IST | deploy/gate of 987fd0c6, check passed |
-| market-data | `987fd0c6` | 13 Nov 23:25 IST | deploy/gate of 987fd0c6, check passed |
-| trades | `987fd0c6` | 13 Nov 23:25 IST | deploy/gate of 987fd0c6, check passed |
-| web | `987fd0c6` | 13 Nov 23:25 IST | deploy/gate of 987fd0c6, check passed |
+| ai | `df5c5069` | 14 Nov 08:05 IST | deploy/gate of df5c5069, check passed |
+| broker | `df5c5069` | 14 Nov 08:05 IST | deploy/gate of df5c5069, check passed |
+| collector | `df5c5069` | 14 Nov 08:06 IST | deploy collector df5c5069, check passed |
+| ideas | `df5c5069` | 14 Nov 08:05 IST | deploy/gate of df5c5069, check passed |
+| jobs | `df5c5069` | 14 Nov 08:05 IST | deploy/gate of df5c5069, check passed |
+| market-data | `df5c5069` | 14 Nov 08:05 IST | deploy/gate of df5c5069, check passed |
+| trades | `df5c5069` | 14 Nov 08:05 IST | deploy/gate of df5c5069, check passed |
+| web | `df5c5069` | 14 Nov 08:05 IST | deploy/gate of df5c5069, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 14 Nov 08:06 IST · `df5c5069` · collector deployed, check passed · collector at df5c5069; no ticket names this commit
+- 14 Nov 08:05 IST · `df5c5069` · deployed, check passed · T-3475, T-3476, T-3477, T-3483, T-3484, T-3485, T-3488, T-3495, T-3496, T-3500, T-3501, T-3502, T-3503, T-3506, T-3509, T-3512, T-3513, T-3514, T-3515, T-3518, T-3519, T-3520, T-3523, T-3524, T-3525, T-3526, T-3527, T-3528, T-3529, T-3531, T-3534, T-3535, T-3536, T-3537, T-3538, T-3539, T-3540, T-3541, T-3542, T-3543, T-3544, T-3545, T-3546, T-3547, T-3548, T-3549, T-3550, T-3551, T-3552, T-3554, T-3555, T-3556, T-3557, T-3558, T-3560, T-3561
 - 13 Nov 23:26 IST · `987fd0c6` · collector deployed, check passed · collector at 987fd0c6; no ticket names this commit
-- 13 Nov 23:25 IST · `987fd0c6` · deployed, check passed · T-3480, T-3481, T-3482, T-3484, T-3486, T-3487, T-3489, T-3490, T-3491, T-3492, T-3493, T-3494, T-3497, T-3498, T-3499, T-3505, T-3508, T-3510, T-3511, T-3522
+- 13 Nov 23:25 IST · `987fd0c6` · deployed, check passed · T-3481, T-3482, T-3486, T-3487, T-3489, T-3490, T-3491, T-3492, T-3493, T-3494, T-3497, T-3498, T-3499, T-3505, T-3508, T-3510, T-3511, T-3522
 - 13 Nov 23:21 IST · `985219c3` · rolled back to 985219c3 after 987fd0c6 · every service at 985219c3; no ticket names this commit
-- 13 Nov 23:20 IST · `987fd0c6` · not deployed: the deploy stopped · every service at 987fd0c6; no ticket names this commit
-- 13 Nov 20:24 IST · `985219c3` · collector deployed, check passed · collector at 985219c3; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (115):
+**Open P0/P1 tickets** (113):
 
 - T-3094 P0 (in progress): Deep review of the idea-to-notification system: every limit with source and evidence, past patches, root caus…
 - T-3114 P0 (in review): Notification review fixes before a session: a late idea silent after its window's notice, 'Ready' shown on an…
@@ -45,7 +45,6 @@
 - T-3443 P0 (in review): Night rest stopped the whole stack at 07:59 IST on a trading day (13 Nov): rest for session 12 Nov ran when t…
 - T-3474 P0 (in review): certify crashed on 60 T-3229 study rows that stored a date span as development
 - T-3489 P0 (in review): an options-lane row stays Ready to take on its firing-time facts for up to 30 min; re-check the live price ea…
-- T-3512 P0 (in review): web treats any caller as the owner when its Host header says localhost (spoofable from inside Docker)
 - T-3560 P0 (in review): Release gate fd98dd2e: five stale tests after tonight's merges (lane OI/volume fixtures, config-context fixtu…
 - T-3561 P0 (in review): a failed Kite holdings read with an MCP fallback can overwrite holdings_snapshot.json with an empty list
 - T-2642 P1 (todo): Wed 4 Nov night: MarketMind complete system refinement mandate (owner 1 Nov) - findings to work
@@ -53,7 +52,8 @@
 - T-2755 P1 (todo): Wire approved research-loop candidates into live cards (effective_config in the card builder), owner go-ahead…
 - T-2892 P1 (todo): Option bars still fall back to Kite history in session (~520 option history reads 09:30-10:30, historical bus…
 - T-3026 P1 (todo): Disk build-up slows the PC (owner 6 Nov: D: 62 GB free): web package cache 53 GB (keyed by work-copy name, ne…
-- … and 90 more (Development page)
+- T-3028 P1 (todo): Data diet (owner 6 Nov): raw ticks / quote tapes / chain snapshots stay 5 trading days in the live stores, ol…
+- … and 88 more (Development page)
 
 **Waits on the owner** (2; the Development page's Needs you rule):
 
