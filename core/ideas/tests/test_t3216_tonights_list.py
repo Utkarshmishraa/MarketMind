@@ -14,7 +14,7 @@ from datetime import date, datetime
 import shared.session
 from ideas import tomorrow_watchlist as tw, tomorrow_watchlist_read as twr, tomorrow_watchlist_result as result
 from ideas.ideas.lifecycle import open_idea
-from ideas.ideas.series import Bar
+from shared.contracts.bar import Bar
 from ideas.ideas.store import IdeaStore
 from ideas.paper_ledger import PaperLedger, ledger_path
 from ideas.tests.fake_kite import at_ist

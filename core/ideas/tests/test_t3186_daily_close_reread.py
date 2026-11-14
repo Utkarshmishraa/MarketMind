@@ -9,7 +9,8 @@ import asyncio
 from datetime import date, datetime
 
 from ideas import clock as clk
-from ideas.ideas.series import IST, Bar
+from shared.session import IST
+from shared.contracts.bar import Bar
 from ideas.tests.test_t498_corporate_action import bars, service_with
 
 SESSION = date(2026, 11, 6)

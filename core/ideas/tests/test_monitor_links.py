@@ -14,7 +14,7 @@ from ideas import clock as clk
 from ideas.api import create_app
 from ideas.ideas import monitor
 from ideas.ideas.lifecycle import Idea
-from ideas.ideas.series import IST
+from shared.session import IST
 from ideas.ideas.store import IdeaStore
 from ideas.tests.test_runtime import make_settings
 

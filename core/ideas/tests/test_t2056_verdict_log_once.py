@@ -7,7 +7,7 @@ import logging
 from datetime import datetime, timedelta
 
 from ideas.ideas import backtest_gate
-from ideas.ideas.series import IST
+from shared.session import IST
 
 T0 = datetime(2026, 10, 26, 9, 15, tzinfo=IST)
 

@@ -6,7 +6,7 @@ from __future__ import annotations
 import asyncio
 from datetime import datetime
 
-from ideas.ideas.series import IST
+from shared.session import IST
 from ideas.tests.test_picks import SCANNER, make_service
 
 

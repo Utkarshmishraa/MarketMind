@@ -10,7 +10,8 @@ from datetime import date, datetime, timedelta
 from backtest import research_rules as rr
 from backtest.tools import dow_turn_rule as d
 from backtest.tools import swing_structure_study as sw
-from ideas.ideas.series import IST, Bar
+from shared.session import IST
+from shared.contracts.bar import Bar
 
 LEAD = [130 - i * 1.0 + (1.5 if i % 2 else 0.0) for i in range(26)]
 TURN = [102, 99, 97, 100, 98, 95, 97, 96, 93, 95.5, 94, 91, 93, 94.5, 93, 92, 93.5, 95]

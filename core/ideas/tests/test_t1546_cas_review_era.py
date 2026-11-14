@@ -17,8 +17,8 @@ import pytest
 import yaml
 
 import shared.session as ms
-from ideas.ideas.options import Contract
-from ideas.ideas.series import Bar
+from shared.contracts.option_contract import Contract
+from shared.contracts.bar import Bar
 from ideas.ideas.simulate import fo_close_at
 from ideas.session import MarketSessionEngine
 

@@ -6,7 +6,8 @@ from __future__ import annotations
 import asyncio
 from datetime import date, datetime, timedelta
 
-from ideas.ideas.series import IST, Bar
+from shared.session import IST
+from shared.contracts.bar import Bar
 from ideas.ideas.service import IdeasService
 
 

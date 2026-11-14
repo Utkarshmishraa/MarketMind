@@ -4,7 +4,7 @@ T-2040 could not be checked live): GET /api/ideas/list/index-near-misses?session
 from datetime import date, datetime
 
 from ideas.ideas import journal
-from ideas.ideas.series import IST
+from shared.session import IST
 from ideas.tests.test_monitor_links import client  # noqa: F401  (fixture)
 
 DAY = date(2026, 11, 2)

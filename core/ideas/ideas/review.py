@@ -10,7 +10,8 @@ from math import isfinite
 
 import shared.session
 from shared.contracts.event_kinds import STOP_HIT_KINDS, closes_idea
-from ideas.ideas.series import IST, Bar
+from shared.session import IST
+from shared.contracts.bar import Bar
 
 
 

@@ -158,7 +158,8 @@ class FakeReader:
 def test_the_writer_evaluates_every_family_side_and_symbol_and_isolates_a_failure():
     from ideas.tests.test_backtest_gate import good_cell
     from ideas.tests.verdict_file import Bars
-    from ideas.ideas.series import IST, Bar
+    from shared.session import IST
+    from shared.contracts.bar import Bar
     vix = [Bar(b.ts.astimezone(IST), 12.0, 12.5, 11.5, 30.0 - n * 0.06, 0) for n, b in enumerate(daily(100, 0))]
     cache = Bars(None, {"NIFTY 50": daily(26000, -15), "INDIA VIX": vix, "X": daily(2600, -2), "BAD": None})
     run = {"run_id": "r1", "config_version": "v1", "finished_at": "2026-09-30T13:00:00+00:00"}

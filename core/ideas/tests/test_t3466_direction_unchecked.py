@@ -13,7 +13,8 @@ import asyncio
 from datetime import date, datetime, time, timedelta
 
 from ideas.ideas import confirmation as cf, desk_action
-from ideas.ideas.series import IST, Bar
+from shared.session import IST
+from shared.contracts.bar import Bar
 from ideas.tests.test_t2111_desk_action import take_card
 
 SIGNAL = datetime(2026, 11, 13, 9, 45, tzinfo=IST)

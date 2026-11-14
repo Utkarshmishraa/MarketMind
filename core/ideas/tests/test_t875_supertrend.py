@@ -10,7 +10,7 @@ from types import SimpleNamespace
 
 from ideas.candles import Candle
 from shared.contracts import indicators as MI
-from ideas.ideas.series import Bar
+from shared.contracts.bar import Bar
 from backtest.tools import user_conditions_study as ref
 
 

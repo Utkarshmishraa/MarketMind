@@ -28,7 +28,7 @@ import yaml
 
 import shared.session
 from shared.contracts import broker_mis
-from ideas.ideas.series import IST
+from shared.session import IST
 
 SELL_NOT_OFFERED = "SELL_NOT_OFFERED"
 

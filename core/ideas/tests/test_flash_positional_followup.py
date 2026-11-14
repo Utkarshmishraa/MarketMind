@@ -13,7 +13,8 @@ from ideas.ideas.lifecycle import (FOLLOWUP_FAMILY, close_session_equity, open_i
 from ideas.ideas.messages import render
 from ideas.ideas.params import load_params
 from ideas.ideas.policy import apply_notification_budget
-from ideas.ideas.series import IST, Bar
+from shared.session import IST
+from shared.contracts.bar import Bar
 from ideas.ideas.simulate import simulate_equity
 
 PARAMS = load_params()

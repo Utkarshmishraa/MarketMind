@@ -1,7 +1,7 @@
 """Time-of-day volume slots (T-876): the volume at the SAME TIME OF DAY averaged over earlier sessions, because intraday
 volume is U-shaped (heavy at the open and close). The setup evaluator (shared.contracts.setup_evaluator) builds its
 usual-volume profile with it. Unknown is None, never the session mean. A bar is anything with ``ts`` (aware), ``volume``
-and ``session`` (ideas.ideas.series.Bar). T-3503: moved here from ideas.ideas.rvol with the evaluator (pure, no service
+and ``session`` (shared.contracts.bar.Bar). T-3503: moved here from ideas.ideas.rvol with the evaluator (pure, no service
 package).
 """
 from __future__ import annotations
@@ -16,7 +16,7 @@ from typing import Any
 from shared.contracts.engine_bars import CLOCK, bucket_open
 from shared.session import IST
 
-Bar = Any   # ideas.ideas.series.Bar or any bar with ts / volume / session
+Bar = Any   # shared.contracts.bar.Bar or any bar with ts / volume / session
 
 
 @dataclass(frozen=True)

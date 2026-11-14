@@ -19,7 +19,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from backtest.sandbox import day_runs
-from ideas.clock import IST   # the Test-a-day sandbox's one IST zone
+from shared.session import IST   # the Test-a-day sandbox's one IST zone
 
 SESSION = "2026-10-23"   # a past, verified session day; the run is a made-up sample of it, not a replay of its data
 RUN_ID = f"{SESSION}_20261023T120000Z"

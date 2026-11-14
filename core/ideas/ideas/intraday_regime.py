@@ -113,7 +113,7 @@ def label(kind: str | None, side: str | None, contract: dict | None, regime: dic
 
 
 def _ist():
-    from ideas.ideas.series import IST
+    from shared.session import IST
     return IST
 
 

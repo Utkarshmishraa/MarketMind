@@ -26,7 +26,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from backtest.sandbox.words import hm as _hm
-from ideas.clock import IST
+from shared.session import IST
 
 CHECK_FILE = "lane_check.json"
 FINAL = ("ALERTED", "REFUSED", "NO_CONTRACT", "NO_LEVELS", "MISSED", "SAME_SIDE")

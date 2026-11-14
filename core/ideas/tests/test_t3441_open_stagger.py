@@ -15,7 +15,7 @@ from ideas import clock as clk
 from ideas.ideas import barcache
 from ideas.ideas.bar_reads import BarReads
 from ideas.ideas.barcache import BarCache, open_stagger
-from ideas.ideas.series import IST
+from shared.session import IST
 
 DAY = datetime(2026, 10, 22).date()          # a Thursday session (config/market_calendar.json)
 HOLIDAY = datetime(2026, 10, 20).date()      # Dussehra: no session

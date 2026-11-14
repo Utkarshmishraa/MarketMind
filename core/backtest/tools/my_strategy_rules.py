@@ -36,7 +36,7 @@ from backtest import research_rules as rr
 from shared.contracts.setup_evaluator import held_exit
 from backtest.core.data import resample
 from ideas.ideas import my_strategies as my
-from ideas.ideas.series import IST
+from shared.session import IST
 from shared.contracts.kite_names import index_root
 
 LINE = "signal"

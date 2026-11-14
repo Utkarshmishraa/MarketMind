@@ -7,7 +7,7 @@ from ideas import clock as clk
 from ideas.contract_validity import (EXPIRED, INVALID_CONTRACT, UNVERIFIED, VALID, contract_check,
                                             contract_state)
 from ideas.ideas.lifecycle import Idea
-from ideas.ideas.series import IST
+from shared.session import IST
 from ideas.ideas.store import IdeaStore
 
 TODAY = date(2026, 10, 5)

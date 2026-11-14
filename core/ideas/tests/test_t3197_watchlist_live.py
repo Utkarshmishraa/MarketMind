@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 
 import shared.session
 from ideas import premarket_plan_router as prr, tomorrow_watchlist_read as twr, tomorrow_watchlist_result as res
-from ideas.ideas.series import Bar
+from shared.contracts.bar import Bar
 
 IST = shared.session.IST
 WED, THU = "2026-11-04", "2026-11-05"

@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 import shared.session
-from ideas.ideas.series import IST
+from shared.session import IST
 from backtest.core import cli, engine, incremental as inc, load_config
 
 FO = ["AAA", "BBB"]

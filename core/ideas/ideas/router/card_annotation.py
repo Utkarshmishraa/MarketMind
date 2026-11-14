@@ -18,7 +18,7 @@ from ideas.ideas.read_views import (FULL_STATUSES, HELD_PREFIX, HELD_WINDOW, _AN
                                            actionable_row, held_override_reason)
 from ideas.ideas.display_errors import mark_display_error
 from ideas.ideas.router import shared
-from ideas.ideas.series import IST
+from shared.session import IST
 from ideas.ideas.store import IdeaStore
 from ideas.inbox import HELD_BACKTEST
 

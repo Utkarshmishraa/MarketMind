@@ -10,7 +10,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from ideas import inbox as inbox_module
 from ideas.ideas.lifecycle import Idea
 from ideas.ideas.pacing import PassTuning
-from ideas.ideas.series import IST
+from shared.session import IST
 from ideas.ideas.store import IdeaStore
 
 UTC = timezone.utc

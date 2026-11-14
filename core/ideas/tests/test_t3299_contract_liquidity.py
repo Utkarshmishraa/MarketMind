@@ -12,7 +12,8 @@ import pytest
 
 from ideas.clock import IST
 from ideas.ideas.option_lane import check, execution
-from ideas.ideas.options import Contract, choose_contract, choose_contract_detailed
+from ideas.ideas.options import choose_contract, choose_contract_detailed
+from shared.contracts.option_contract import Contract
 from ideas.ideas.params import load_params
 
 DAY = date(2026, 11, 6)

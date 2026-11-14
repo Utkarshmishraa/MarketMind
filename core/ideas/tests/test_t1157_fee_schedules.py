@@ -10,7 +10,8 @@ from datetime import date, datetime, timedelta
 import pytest
 
 import option_charges
-from ideas.ideas.series import IST, Bar
+from shared.session import IST
+from shared.contracts.bar import Bar
 from backtest.outcomes import label_option_trade
 from option_charges import costs_for
 from option_charges import load_costs

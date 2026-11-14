@@ -4,7 +4,7 @@ T-3503 (13 Nov 2026): moved here from backtest.alert_filter so the live readers 
 market regime, the options lane's qualification) and research (the Backtest page's job, ``backtest.tools.alert_filter_lab``,
 the studies) import the ONE evaluator from a shared contract through its public names (``KnownBars``, ``hlc``,
 ``who_matches``, ``evaluate_idea`` ...), never a private name of a research module. Bars are any bar with ``ts``
-(aware), open / high / low / close / volume and ``session`` (ideas.ideas.series.Bar); candles are built as that same type.
+(aware), open / high / low / close / volume and ``session`` (shared.contracts.bar.Bar); candles are built as that same type.
 
 One recorded idea plus the underlying's bars go in; one verdict per condition comes out: pass, fail or no data, with the
 value. Pure: no file, no clock, no network, so the Backtest page's job, the command line tool
@@ -73,7 +73,7 @@ from shared.contracts import indicators as ind
 from shared.contracts.nifty_day import LOOKBACK_MINUTES, with_day
 from shared.contracts.slot_volume import build_slot_profile, slot_of
 
-Bar = Any   # ideas.ideas.series.Bar or any bar with ts / open / high / low / close / volume / session
+Bar = Any   # shared.contracts.bar.Bar or any bar with ts / open / high / low / close / volume / session
 
 PASS, FAIL, NO_DATA = "pass", "fail", "no data"
 QUALIFIES, FAILS, UNKNOWN = "QUALIFIES", "FAILS", "NO_DATA"

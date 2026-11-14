@@ -17,8 +17,9 @@ from ideas.ideas.evidence import entry_evidence
 from ideas.ideas.lifecycle import (Idea, close_session_equity, intraday_square_off, open_idea,
                                           positional_followup, positional_followup_at_time_limit, stable_id,
                                           step_equity)
-from ideas.ideas.options import Contract
-from ideas.ideas.series import IST, Bar
+from shared.contracts.option_contract import Contract
+from shared.session import IST
+from shared.contracts.bar import Bar
 
 import shared.session
 

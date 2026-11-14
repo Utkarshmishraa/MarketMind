@@ -22,7 +22,7 @@ from fastapi.testclient import TestClient
 
 from ideas.api import create_app
 from ideas.ideas import desk_action, liquidity, monitor
-from ideas.ideas.series import IST
+from shared.session import IST
 from ideas.ideas.stream_leases import lease_targets
 from ideas.tests.test_backtest_gate import gate_root, live_store  # noqa: F401
 from ideas.tests.test_backtest_gate_advisory import set_mode

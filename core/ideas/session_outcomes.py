@@ -37,7 +37,7 @@ from ideas.ideas.evidence import (COUNTERFACTUAL_T1_LABEL, OTHER_EXIT_TYPES, com
                                          entry_event, exit_reason)
 from ideas.ideas.level_check import levels_issue
 from ideas.ideas.lifecycle import STAGED_FAMILIES
-from ideas.ideas.series import IST
+from shared.session import IST
 from ideas import clock as clk
 
 _log = logging.getLogger(__name__)

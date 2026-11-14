@@ -10,7 +10,7 @@ from datetime import datetime
 from ideas import regime_vocab
 from ideas import session_outcomes as so
 from ideas.ideas import personal_match
-from ideas.ideas.series import IST
+from shared.session import IST
 from ideas.tests.test_t236_session_outcomes import ACT, DAY, STOP, T1, at, by_id, make, store
 from option_charges import load_costs
 

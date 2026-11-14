@@ -8,8 +8,10 @@ from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
-from ideas.ideas.options import Contract, choose_contract
-from ideas.ideas.series import IST, Bar
+from ideas.ideas.options import choose_contract
+from shared.contracts.option_contract import Contract
+from shared.session import IST
+from shared.contracts.bar import Bar
 from backtest.core import data, engine
 from backtest.tests.test_nightly_reports_and_catalogue_gaps import with_previous_sessions
 from backtest.tools import cm_bhavcopy as cm

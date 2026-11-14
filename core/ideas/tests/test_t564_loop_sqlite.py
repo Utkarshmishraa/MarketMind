@@ -155,7 +155,8 @@ def test_daily_refresh_store_calls_never_freeze_the_loop(tmp_path, monkeypatch):
 
 # ------------------------------------------------------------------------------- card facts, levels, universe
 def _store_with_daily(tmp_path, symbols=("NIFTY_50",), sessions=120):
-    from ideas.ideas.series import IST, Bar
+    from shared.session import IST
+    from shared.contracts.bar import Bar
     from ideas.ideas.store import IdeaStore
     store = IdeaStore(tmp_path / "ideas.sqlite3", "LIVE")
     store.initialize()
@@ -190,7 +191,8 @@ def test_card_facts_daily_series_never_freezes_the_loop(tmp_path, monkeypatch):
 def test_levels_gather_store_calls_never_freeze_the_loop(tmp_path):
     """POST /levels: levels.gather -> last_daily_session / upsert_daily_bars / daily_bars."""
     from ideas.ideas import levels as lv
-    from ideas.ideas.series import IST, Bar
+    from shared.session import IST
+    from shared.contracts.bar import Bar
     store = _store_with_daily(tmp_path, ("APLAPOLLO",))
     opened = datetime(2026, 10, 1, 10, 50, tzinfo=IST)
 

@@ -18,7 +18,8 @@ import pytest
 
 from ideas import outcome_records
 from ideas.ideas import confirmation as cf, desk_action
-from ideas.ideas.series import IST, Bar
+from shared.session import IST
+from shared.contracts.bar import Bar
 from ideas.tests.test_monitor_links import DAY, at, make_idea
 from ideas.tests.test_t2014_side_cap_and_direction import _config, _save, store  # noqa: F401
 from ideas.tests.test_t2111_desk_action import take_card

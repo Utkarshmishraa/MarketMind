@@ -15,8 +15,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from ideas.ideas.options import Contract
-from ideas.ideas.series import IST, Bar
+from shared.contracts.option_contract import Contract
+from shared.session import IST
+from shared.contracts.bar import Bar
 from backtest import paths
 from backtest.core import engine
 from shared.data_dirs import BACKTEST_REPORTS_DIR

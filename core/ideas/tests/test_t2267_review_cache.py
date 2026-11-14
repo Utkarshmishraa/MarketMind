@@ -12,7 +12,8 @@ import pytest
 from ideas import clock as clk
 from ideas.ideas.barcache import completed_end
 from ideas.ideas.lifecycle import Idea
-from ideas.ideas.series import IST, Bar
+from shared.session import IST
+from shared.contracts.bar import Bar
 from ideas.tests.test_t236_session_outcomes import CONTRACT, DAY
 from ideas.tests.test_t566_inbox_diet import client  # noqa: F401  (fixture)
 

@@ -28,7 +28,7 @@ from typing import Any
 
 from config_cache import memo_by_stat
 from ideas import clock as clk
-from ideas.ideas.series import IST
+from shared.session import IST
 from shared.contracts import backtest_verdict as bv
 from shared.contracts.backtest_verdict import (DATA_FAULT, DATA_FAULT_CODES, ELIGIBLE, FIGURE, HOLD, MODES,  # noqa: F401
                                                NO_EVIDENCE, NOT_APPLICABLE, TEXT, error_verdict, evidence_state,

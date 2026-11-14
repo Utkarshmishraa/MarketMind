@@ -10,7 +10,7 @@ from datetime import date, datetime
 
 from ideas import alert_budget
 from ideas.ideas import risk_gate
-from ideas.ideas.series import IST
+from shared.session import IST
 
 CONFIG = risk_gate.load_config()[0]
 

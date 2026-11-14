@@ -15,7 +15,7 @@ import shared.session
 from ideas import bar_source
 from ideas.candles import IST, UTC, Candle
 from ideas.ideas import confirmation, market_now, paper_trials
-from ideas.ideas.series import Bar
+from shared.contracts.bar import Bar
 from shared.contracts import ema_pullback
 from shared.contracts.engine_bars import MinuteRow
 

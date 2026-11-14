@@ -15,7 +15,7 @@ from pathlib import Path
 from ideas.ideas import backtest_gate, risk_gate
 from ideas.ideas.params import load_params
 from ideas.ideas.policy import apply_notification_budget
-from ideas.ideas.series import IST
+from shared.session import IST
 from ideas.tests.test_backtest_gate import (BT, GATE, LAYER, PROMOTING_RISK, RISK,  # noqa: F401
                                                    daily, gate_root, idea, live_store, published_families)
 from backtest.core import gate_store

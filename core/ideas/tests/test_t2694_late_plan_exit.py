@@ -8,7 +8,8 @@ from ideas.ideas import paper_trials
 from ideas.ideas.lifecycle import PLAN_EXIT_REASON, TRACKING_ENDED, Idea
 from ideas.ideas.messages import render
 from ideas.ideas.params import load_params
-from ideas.ideas.series import IST, Bar
+from shared.session import IST
+from shared.contracts.bar import Bar
 from ideas.ideas.untracked import PLAN_EXIT_LATE_REASON, ended_untracked_ideas
 from ideas.ideas.store import IdeaStore
 

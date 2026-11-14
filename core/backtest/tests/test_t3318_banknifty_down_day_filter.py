@@ -16,7 +16,8 @@ from backtest import research_rules as rr
 from backtest.tools import banknifty_down_day_filter as dd
 from ideas.ideas.lifecycle import plan_exit_time
 from backtest.tools import my_strategy_rules as msr
-from ideas.ideas.series import IST, Bar
+from shared.session import IST
+from shared.contracts.bar import Bar
 
 NAME = "BANKNIFTY_DOWN_DAY_FILTER"
 

@@ -28,7 +28,7 @@ import yaml
 
 from config_cache import load_yaml
 from ideas.ideas import ban_gate
-from ideas.ideas.series import IST
+from shared.session import IST
 from ideas import clock as clk
 from ideas import reward_risk
 

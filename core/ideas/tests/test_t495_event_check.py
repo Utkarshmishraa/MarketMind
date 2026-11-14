@@ -222,7 +222,8 @@ def test_card_facts_carries_the_india_vix_context(tmp_path, monkeypatch):
     from types import SimpleNamespace
 
     from ideas.ideas import vix_context as vc
-    from ideas.ideas.series import IST, Bar
+    from shared.session import IST
+    from shared.contracts.bar import Bar
     monkeypatch.setenv("MARKET_EVENTS_DIR", str(tmp_path))
 
     async def no_engine(symbol, timeout=3.0):

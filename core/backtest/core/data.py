@@ -33,8 +33,9 @@ import shared.session
 from shared.contracts import engine_bars
 from shared.contracts.kite_session import LoginBackoff
 from shared.contracts.kite_history import CONTINUOUS_SOURCE, READJUST_OVERLAP_DAYS, continuous_label, moved_closes
-from ideas.ideas.options import Contract
-from ideas.ideas.series import IST, Bar, bars_from_kite
+from shared.contracts.option_contract import Contract
+from shared.session import IST
+from shared.contracts.bar import Bar, bars_from_kite
 from backtest.core import data_root, file_name, load_config
 from backtest.kite_session import MESSAGE as KITE_SESSION_MESSAGE, KiteSessionInvalid, raise_if_session_invalid
 

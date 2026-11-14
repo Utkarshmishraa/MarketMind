@@ -15,7 +15,8 @@ import pytest
 
 from ideas.ideas import barcache as bc
 from ideas.ideas.barcache import BarCache
-from ideas.ideas.series import IST, Bar
+from shared.session import IST
+from shared.contracts.bar import Bar
 
 FIRST = date(2026, 10, 1)
 

@@ -14,7 +14,7 @@ import pytest
 from backtest.core import engine, holdout_once
 from backtest.tests.test_t2998_premium_model_study import CALLS, DAY, NEXT, SIGMA, _ctx, _market, _row
 from backtest.tools import iv_benchmark as ib
-from ideas.ideas.series import IST
+from shared.session import IST
 
 STUDIES = Path(ib.__file__).resolve().parents[1] / "studies"
 DIGEST = "test"

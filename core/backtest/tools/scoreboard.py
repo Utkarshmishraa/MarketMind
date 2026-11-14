@@ -26,7 +26,8 @@ from typing import Any, Iterable
 
 import yaml
 
-from ideas.ideas.series import IST, Bar, bars_from_kite
+from shared.session import IST
+from shared.contracts.bar import Bar, bars_from_kite
 from backtest import baseline
 from backtest.outcomes import label_option_trade
 from option_charges import load_costs

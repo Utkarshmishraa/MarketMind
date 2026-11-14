@@ -22,7 +22,7 @@ from ideas.ideas.index_targets import NIFTY as NIFTY_TARGET, index_spots
 from ideas.ideas.lifecycle import STAGED_FAMILIES, Idea, IdeaEvent
 from ideas.ideas.params import QuoteAgeNotConfigured, quote_max_age_seconds
 from ideas.ideas.policy import apply_notification_budget
-from ideas.ideas.series import IST
+from shared.session import IST
 from ideas.ideas.store import WITHDRAWN
 
 _log = logging.getLogger(__name__)

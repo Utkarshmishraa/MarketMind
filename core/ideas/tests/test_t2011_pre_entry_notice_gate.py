@@ -12,7 +12,7 @@ orders.
 from datetime import datetime
 
 from ideas.ideas import backtest_gate
-from ideas.ideas.series import IST
+from shared.session import IST
 from ideas.tests.test_backtest_gate import gate_root, idea, live_store  # noqa: F401
 from ideas.tests.test_backtest_gate_advisory import set_mode
 from ideas.tests.gate_scenarios import by_key, cells, negative_store  # noqa: F401

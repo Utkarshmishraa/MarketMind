@@ -9,7 +9,8 @@ from ideas.ideas import lifecycle
 from ideas.ideas.lifecycle import PLAN_EXIT_REASON, step_option
 from ideas.ideas.messages import render
 from ideas.ideas.params import load_params, plan_exit_spec
-from ideas.ideas.series import IST, Bar
+from shared.session import IST
+from shared.contracts.bar import Bar
 from ideas.tests.test_ideas_engine import option_idea
 
 PARAMS = load_params()

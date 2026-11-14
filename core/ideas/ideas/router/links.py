@@ -11,7 +11,7 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
-from ideas.ideas.series import IST
+from shared.session import IST
 
 
 class LinkEnter(BaseModel):

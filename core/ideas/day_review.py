@@ -39,7 +39,7 @@ from typing import Any, Iterator
 
 from shared.observability.sqlite_pool import pooled_connection
 from ideas import clock as clk
-from ideas.ideas.series import IST
+from shared.session import IST
 
 _log = logging.getLogger(__name__)
 

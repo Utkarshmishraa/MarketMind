@@ -13,7 +13,7 @@ import pytest
 from ideas.alerts import feed, service
 from ideas.alerts.kinds import spec_kind_of
 from ideas import desk_view
-from ideas.ideas.options import Contract
+from shared.contracts.option_contract import Contract
 from ideas.ideas.store import IdeaStore
 from ideas.ideas.strategy_ideas import card as card_mod, live, post, propose as pp
 from shared.contracts import strategy_math as sm

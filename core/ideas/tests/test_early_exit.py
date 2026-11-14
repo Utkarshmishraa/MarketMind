@@ -15,7 +15,7 @@ import yaml
 from ideas import alert_budget
 from ideas.ideas import early_exit as ee
 from ideas.ideas import monitor
-from ideas.ideas.series import Bar
+from shared.contracts.bar import Bar
 from ideas.tests.test_monitor_links import DAY, _no_gate, at, build, env, position  # noqa: F401
 
 CFG = ee.load_config()

@@ -13,7 +13,8 @@ import yaml
 
 from ideas.ideas import card_readiness, my_strategies as my
 from ideas.ideas.lifecycle import HOLD_TO_NEXT_OPEN
-from ideas.ideas.series import IST, Bar
+from shared.session import IST
+from shared.contracts.bar import Bar
 from ideas.signal_router import SignalIn
 from ideas.tests.test_signal_router import Harness, cfg_file, no_gate_block  # noqa: F401 - fixtures
 

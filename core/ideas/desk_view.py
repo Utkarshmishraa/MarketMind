@@ -32,7 +32,7 @@ from typing import Any
 
 from ideas.alerts import lifecycle
 from ideas.ideas import desk_action, my_strategies
-from ideas.ideas.series import IST
+from shared.session import IST
 from ideas.ideas.strategy_ideas.card import LINE_MAX
 from shared.contracts.alert_types import STRATEGY_IDEA
 from shared.contracts.numeric import finite_number as _num

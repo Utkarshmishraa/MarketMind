@@ -18,7 +18,8 @@ from ideas.http_perf import IDEAS_CHANGE_TYPES, READ_REVALIDATE_SECONDS, json_bo
 from ideas.ideas.barcache import read_closed
 from ideas.ideas.ranking import idea_segment, top_view
 from ideas.ideas.router import shared
-from ideas.ideas.series import IST, Bar
+from shared.session import IST
+from shared.contracts.bar import Bar
 from ideas.ideas.store import CARRY_ENDED, LATEST_SESSION, IdeaStore, ended_in_session
 from ideas.inbox import SEGMENTS
 from ideas.read_flights import KeptAnswers, ReadFlights

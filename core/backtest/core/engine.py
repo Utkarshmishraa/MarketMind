@@ -38,10 +38,12 @@ from shared.contracts.kite_names import format_strike
 from ideas.ideas.equity import DailyContext, daily_contexts
 from ideas.ideas.lifecycle import fills_next_open, time_limit_sessions
 from shared.contracts.option_facts import bs_price
-from ideas.ideas.options import Contract, choose_contract, premium_levels, same_day_exit_due
+from ideas.ideas.options import choose_contract, premium_levels, same_day_exit_due
+from shared.contracts.option_contract import Contract
 from ideas.ideas.params import load_params
 from shared.contracts.indicators import ema
-from ideas.ideas.series import IST, Bar
+from shared.session import IST
+from shared.contracts.bar import Bar
 from ideas.ideas.simulate import fo_close_at, simulate_equity
 from ideas.ideas import cash_short, paper_trials
 from ideas.ideas.simulate import contract_payload

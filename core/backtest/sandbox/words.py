@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from ideas.clock import IST
+from shared.session import IST
 
 
 def hm(value) -> str:

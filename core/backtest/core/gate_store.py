@@ -67,7 +67,7 @@ IMPLEMENTATION_FILES = (
     "ideas/ideas/evidence.py", "ideas/ideas/lifecycle.py",
     "ideas/ideas/options.py", "ideas/ideas/params.py",
     "ideas/ideas/series.py", "ideas/ideas/simulate.py",
-    "ideas/clock.py",   # T-2164: ideas/series.py reads clock.IST (the backtest's session times)
+    "shared/contracts/bar.py", "shared/contracts/option_contract.py",   # T-3022: the Bar and Contract types (moved from ideas)
     "shared/contracts/numeric.py", "ideas/reward_risk.py",   # T-1522: the backtest now calls the one parser / R:R helper
     "shared/contracts/money.py",   # T-2823: the one money formatter the loss filters / messages text through
     "backtest/core/__init__.py", "backtest/core/certify.py", "backtest/core/cli.py",

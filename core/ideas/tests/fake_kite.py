@@ -14,7 +14,8 @@ from datetime import date, datetime, timedelta, timezone
 from types import SimpleNamespace
 
 from ideas.candles import Candle
-from ideas.ideas.series import IST, Bar
+from shared.session import IST
+from shared.contracts.bar import Bar
 from ideas.ideas.store import IdeaStore
 
 SESSION = date(2026, 10, 6)
@@ -193,7 +194,7 @@ def build_service(tmp_path, *, symbols: int = 60, watch: int = 12, scale: float 
     """(service, kite, names). ``monkeypatch`` patches the network functions."""
     from ideas.ideas import service as service_module
     from ideas.ideas import pacing as pacing_module
-    from ideas.ideas.series import Bar as _Bar
+    from shared.contracts.bar import Bar as _Bar
 
     names = [f"S{i:03d}" for i in range(symbols)]
     store = IdeaStore(tmp_path / "ideas.sqlite3", "LIVE")

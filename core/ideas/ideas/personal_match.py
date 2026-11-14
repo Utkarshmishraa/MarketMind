@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from datetime import date, datetime
 
-from ideas.ideas.series import IST
+from shared.session import IST
 
 BASIS = "SESSION_MATCH (derived from Trade Tracker positions, not a recorded link)"
 ALERT_EVENTS = ("IDEA", "NEW_IDEA", "ACTIVATED")

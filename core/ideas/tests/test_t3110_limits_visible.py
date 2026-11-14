@@ -17,7 +17,7 @@ from ideas.ideas.lifecycle import Idea
 from ideas.ideas.messages import MISSED_DETAIL_KEY
 from ideas.ideas.params import load_params
 from ideas.ideas.policy import apply_notification_budget
-from ideas.ideas.series import IST
+from shared.session import IST
 from ideas.ideas.store import IdeaStore
 from ideas.tests.test_monitor_links import DAY, at, contract, make_idea
 from ideas.tests.test_t1315_contract_owner import _eligible, _pass, _staged_and_intraday

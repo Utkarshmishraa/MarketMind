@@ -11,7 +11,7 @@ import shared.session
 from shared.contracts.kite_history import close_moved
 from ideas import clock as clk
 from ideas.candles import KiteHistoryError
-from ideas.ideas.series import Bar
+from shared.contracts.bar import Bar
 from ideas.ideas.simulate import session_close_at
 
 _log = logging.getLogger(__name__)

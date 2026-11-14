@@ -3,7 +3,7 @@ and the options lane's index and stock ideas, which walk their own stored levels
 from datetime import date, datetime
 
 from ideas.ideas.lifecycle import TRACKING_ENDED, Idea
-from ideas.ideas.series import IST
+from shared.session import IST
 from ideas.ideas.simulate import session_close_at
 from ideas.ideas.store import IdeaStore
 from ideas.ideas.untracked import UNTRACKED_SWEEP_S, ended_untracked_ideas

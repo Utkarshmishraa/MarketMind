@@ -16,7 +16,7 @@ from ideas.alerts import lifecycle, news_context, service
 from ideas.clock import IST
 from ideas.ideas import desk_action
 from ideas.ideas.option_lane import check, fire, record
-from ideas.ideas.options import Contract
+from shared.contracts.option_contract import Contract
 from ideas.ideas.store import IdeaStore
 
 SESSION = "2026-11-16"

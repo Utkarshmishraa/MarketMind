@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from ideas import clock as clk
-from ideas.ideas.series import IST
+from shared.session import IST
 from shared.contracts import engine_bars
 
 

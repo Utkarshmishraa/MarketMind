@@ -12,7 +12,7 @@ import shared.session
 from ideas import bar_source
 from ideas.candles import IST, Candle
 from ideas.ideas import levels
-from ideas.ideas.series import Bar
+from shared.contracts.bar import Bar
 
 UTC = timezone.utc
 TODAY = date(2026, 11, 4)           # verified session days of config/session_schedule.yaml

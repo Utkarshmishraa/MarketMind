@@ -10,7 +10,8 @@ from bisect import bisect_left
 from datetime import date
 
 from shared.contracts.indicators import adx, ema
-from ideas.ideas.series import Bar, atr
+from ideas.ideas.series import atr
+from shared.contracts.bar import Bar
 
 UNAVAILABLE = "UNAVAILABLE"
 

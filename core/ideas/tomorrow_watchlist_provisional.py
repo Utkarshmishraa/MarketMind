@@ -35,7 +35,7 @@ import yaml
 
 import shared.session
 from ideas.clock import IST
-from ideas.ideas.series import Bar
+from shared.contracts.bar import Bar
 from ideas.tomorrow_watchlist_read import (KEY_TO_ROOT, PROVISIONAL_LABEL, PROVISIONAL_TABLE, read_provisional)
 
 _log = logging.getLogger(__name__)   # routed to the central Operations collector by shared.observability

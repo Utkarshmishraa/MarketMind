@@ -6,7 +6,7 @@ from __future__ import annotations
 from datetime import datetime, time
 
 from ideas import session_outcomes as so
-from ideas.ideas.series import IST
+from shared.session import IST
 from ideas.tests.test_t236_session_outcomes import DAY, LEVELS, at, by_id, make, store
 from option_charges import load_costs
 

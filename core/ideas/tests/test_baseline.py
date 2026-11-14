@@ -137,7 +137,7 @@ def test_picks_backtest_block_always_carries_a_baseline(tmp_path):
 def test_daily_contexts_survive_a_zero_close_bar_in_the_history():
     # 6 Oct 2026: backtest_run crashed with ZeroDivisionError on a bar whose close was 0 twenty sessions earlier.
     from ideas.ideas.equity import daily_contexts
-    from ideas.ideas.series import Bar
+    from shared.contracts.bar import Bar
     from datetime import datetime
     bars = [Bar(datetime(2026, 1, 1 + i % 28, 9, 15), 100, 101, 99, 0.0 if i == 0 else 100.0, 1000) for i in range(30)]
     contexts = daily_contexts("TEST", bars)

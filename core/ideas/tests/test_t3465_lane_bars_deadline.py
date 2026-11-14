@@ -18,7 +18,7 @@ import pytest
 from ideas import clock as clk
 from ideas.ideas.option_lane import live, runner
 from ideas.ideas.pacing import LimiterDeadline, RateLimiter
-from ideas.ideas.series import IST
+from shared.session import IST
 
 
 def test_an_urgent_read_with_a_deadline_gives_up_instead_of_queueing_behind_a_long_urgent_line():

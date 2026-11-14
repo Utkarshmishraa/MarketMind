@@ -12,7 +12,8 @@ from types import SimpleNamespace
 
 from ideas.ideas import confirmation as cf
 from ideas.ideas.barcache import BarCache
-from ideas.ideas.series import IST, Bar
+from shared.session import IST
+from shared.contracts.bar import Bar
 from ideas.ideas.service import IdeasService
 
 DAY = date(2026, 11, 12)

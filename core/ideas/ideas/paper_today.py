@@ -16,7 +16,7 @@ from datetime import datetime
 from typing import Any
 
 from ideas.ideas import liquidity
-from ideas.ideas.series import IST
+from shared.session import IST
 from ideas.paper_ledger import (EQUITY_SIZE_BASIS, LANE_ASK, QUOTED_ENTRY, QUOTED_EXIT, equity_net, equity_product,
                                 equity_quantity, lane_ask_entry, net_of)
 

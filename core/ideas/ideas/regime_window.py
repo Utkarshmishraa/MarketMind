@@ -59,7 +59,7 @@ def classify(window: list) -> tuple[str, dict] | None:
     for VWAP): (MarketRegime value, the inputs it read), None when no snapshot can be made. Reads nothing after it."""
     from ideas.indicators import compute_snapshot
     from ideas.ideas.regime import classify_regime
-    from ideas.ideas.series import IST
+    from shared.session import IST
     candle = window[-1]
     day = candle.open_time.astimezone(IST).date()
     session = [c for c in window if c.open_time.astimezone(IST).date() == day]

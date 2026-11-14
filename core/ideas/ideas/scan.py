@@ -7,7 +7,8 @@ from typing import Callable
 import shared.session
 from ideas.ideas.equity import DailyContext, find_setups, flash_levels
 from ideas.ideas.lifecycle import HORIZONS
-from ideas.ideas.options import Contract, choose_contract
+from ideas.ideas.options import choose_contract
+from shared.contracts.option_contract import Contract
 from ideas.ideas.simulate import contract_payload
 
 

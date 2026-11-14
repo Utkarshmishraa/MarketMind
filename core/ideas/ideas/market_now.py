@@ -38,7 +38,8 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from typing import Iterable
 
-from ideas.ideas.series import IST, Bar
+from shared.session import IST
+from shared.contracts.bar import Bar
 from shared.contracts.engine_bars import resample
 from shared.contracts.kite_names import INDEX_SPOT_NAMES, index_root
 from shared.contracts.nifty_day import LOOKBACK_MINUTES as WITH_DAY_LOOKBACK_MINUTES

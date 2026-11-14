@@ -5,7 +5,7 @@ from shared.contracts.event_kinds import closes_idea
 from shared.contracts.money import rupee_price
 from ideas import reward_risk
 from ideas.ideas.lifecycle import HORIZONS, INTRADAY_EXIT_LINE, PLAN_EXIT_REASON, TRACKING_ENDED, Idea, IdeaEvent
-from ideas.ideas.series import IST
+from shared.session import IST
 
 TEST_LABEL = "🧪 TEST / HISTORICAL REPLAY — not a live recommendation"
 # T-1249: an entry the ideas pass detected more than PassTuning.latency_target_s after its bar CLOSED (the T-267

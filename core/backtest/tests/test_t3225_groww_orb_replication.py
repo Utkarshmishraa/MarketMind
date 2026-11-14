@@ -9,7 +9,8 @@ from datetime import date, datetime, timedelta
 import pytest
 
 from backtest.tools import groww_orb_replication as g
-from ideas.ideas.series import IST, Bar
+from shared.session import IST
+from shared.contracts.bar import Bar
 
 DAY = date(2025, 3, 4)
 OPEN = datetime(2025, 3, 4, 9, 15, tzinfo=IST)

@@ -49,8 +49,9 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from ideas.ideas.lifecycle import PLAN_EXIT_REASON, Idea, open_idea, plan_exit_time, stable_id
-from ideas.ideas.options import Contract
-from ideas.ideas.series import IST, Bar
+from shared.contracts.option_contract import Contract
+from shared.session import IST
+from shared.contracts.bar import Bar
 from shared.contracts import engine_bars
 
 STUDIES = Path(__file__).resolve().parents[2] / "backtest" / "studies"

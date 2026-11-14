@@ -9,8 +9,9 @@ from types import SimpleNamespace
 import pytest
 
 from ideas.ideas import risk_gate
-from ideas.ideas.options import Contract
-from ideas.ideas.series import IST, Bar
+from shared.contracts.option_contract import Contract
+from shared.session import IST
+from shared.contracts.bar import Bar
 from backtest.core import load_config
 from backtest.core import data as bt_data
 from backtest.core import engine, lookup, stats

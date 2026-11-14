@@ -7,8 +7,8 @@ import sqlite3
 from datetime import date, datetime, time
 
 from ideas.ideas.lifecycle import Idea
-from ideas.ideas.options import Contract
-from ideas.ideas.series import IST
+from shared.contracts.option_contract import Contract
+from shared.session import IST
 from ideas.ideas.simulate import contract_payload
 from ideas.ideas.store import IdeaStore, with_display_name
 

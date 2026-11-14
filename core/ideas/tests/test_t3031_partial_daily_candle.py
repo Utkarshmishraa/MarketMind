@@ -5,7 +5,8 @@ from __future__ import annotations
 
 from datetime import date, datetime
 
-from ideas.ideas.series import IST, Bar
+from shared.session import IST
+from shared.contracts.bar import Bar
 from ideas.premarket_plan import backdrop_index, previous_session_levels
 
 TODAY = date(2026, 11, 4)

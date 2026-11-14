@@ -199,7 +199,7 @@ def test_the_sunday_check_says_which_grid_kite_is_on():
 
 def test_t3162_confirmation_buckets_from_the_real_open():
     from ideas.ideas import confirmation
-    from ideas.ideas.series import Bar
+    from shared.contracts.bar import Bar
 
     def ones(day, hh, mm, n):
         return [Bar(at(day, hh, mm) + timedelta(minutes=i), 100.0, 101.0, 99.0, 100.0, 1.0) for i in range(n)]
@@ -210,6 +210,6 @@ def test_t3162_confirmation_buckets_from_the_real_open():
 
 def test_t3162_confirmation_has_no_bars_on_a_day_of_unknown_times(pending_day):
     from ideas.ideas import confirmation
-    from ideas.ideas.series import Bar
+    from shared.contracts.bar import Bar
     bars = [Bar(at(PENDING, 10, i), 100.0, 101.0, 99.0, 100.0, 1.0) for i in range(10)]
     assert confirmation.bucket_bars(bars, at(PENDING, 11, 0), 5) == []

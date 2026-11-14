@@ -27,7 +27,8 @@ from backtest.core.data import resample
 from backtest.sandbox import lane_matrix, regime_live_check as rlc
 from ideas.ideas.option_lane import qualify, qualify_read
 from ideas.ideas.params import load_params
-from ideas.ideas.series import IST, Bar
+from shared.session import IST
+from shared.contracts.bar import Bar
 from ideas.ideas.store import IdeaStore
 
 MIA = Path(__file__).resolve().parents[2]

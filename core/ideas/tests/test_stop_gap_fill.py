@@ -3,7 +3,7 @@ stop. Same policy as backtest/outcomes.py (``min(stop, bar.open)``). Targets sti
 from datetime import date, datetime
 
 from ideas.ideas.lifecycle import open_idea, step_equity, step_option, stop_fill
-from ideas.ideas.series import IST
+from shared.session import IST
 from ideas.tests.test_ideas_engine import PARAMS, bar, ctx, equity_idea, option_idea
 
 PREV = ctx(close=342.75, ema20=329.5, ema50=310.1, ema200=251.7, ll20=301.1, hh50=350.95, hh252=350.95, atr=13.85)
