@@ -299,7 +299,7 @@ def premium_bars(underlying: list[Bar], contract: Contract, vol: float | IvPath,
     """Black-Scholes premium bars from underlying bars (CE high from the underlying high, PE high from its low).
     Time to expiry is measured at each bar's close; volume is the underlying's (activity proxy). ``vol``: a constant
     IV, or (T-2735) an ``IvPath`` priced at each price's own IV."""
-    expiry = shared.session.option_expiry_at(contract.expiry).astimezone(IST)   # T-492: schedule (15:30, XD-007)
+    expiry = contract.expiry_at().astimezone(IST)   # T-492 / T-3595: the schedule's index or stock option instant
     ce = contract.option_type == "CE"
     sigma = vol if callable(vol) else (lambda s: vol)
     out = []

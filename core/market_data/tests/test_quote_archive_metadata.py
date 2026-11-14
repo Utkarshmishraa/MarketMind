@@ -38,7 +38,7 @@ def test_option_side_marks_iv_as_modelled():
     from market_data.options import option_side
     result = option_side({'last_price': 10, '_tradingsymbol': 'SYNTHETIC_CE', '_instrument_token': 123},
                          strike=100, expiry=date(2026, 10, 27), spot=100,
-                         now=datetime(2026, 10, 5, 10, 0, tzinfo=IST), call=True)
+                         now=datetime(2026, 10, 5, 10, 0, tzinfo=IST), call=True, index=True)
     assert result['instrument_token'] == 123
     assert result['impliedVolatility'] is not None
     assert result['iv_source'] == 'MODELLED_FROM_QUOTE'

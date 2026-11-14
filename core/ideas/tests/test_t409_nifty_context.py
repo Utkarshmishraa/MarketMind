@@ -118,7 +118,7 @@ def test_atr_levels_use_the_config_rate_and_the_schedule_expiry_instant():
 
 
 def test_atr_levels_fail_closed_without_a_schedule_row(monkeypatch):
-    def boom(expiry, schedule=None):
+    def boom(expiry, schedule=None, **_k):
         raise shared.session.ScheduleError("no row")
     monkeypatch.setattr(shared.session, "option_expiry_at", boom)
     contract = Contract("X", 0, "NIFTY", date(2026, 10, 13), 25100.0, "CE", 65)

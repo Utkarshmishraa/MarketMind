@@ -40,7 +40,7 @@ def price_facts(spot: float | None, contract, entry: float, stop: float, at: dat
     out = {"risk_rs_per_lot": round((entry - stop) * lot, 2) if lot else None, "iv_pct": None,
            "theta_rs_per_lot_day": None}
     try:
-        years = (shared.session.option_expiry_at(contract.expiry) - at).total_seconds() / (365 * 86400)
+        years = (contract.expiry_at() - at).total_seconds() / (365 * 86400)
         rate = float(params["options"]["risk_free_rate"])
         vol = implied_vol(entry, float(spot), float(contract.strike), years, rate, contract.option_type) \
             if spot and years > 0 else None

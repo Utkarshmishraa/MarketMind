@@ -35,7 +35,13 @@ eras:
       - "https://nsearchives.nseindia.com/content/circulars/CMTR74466.zip"
       - "https://nsearchives.nseindia.com/content/circulars/FAOP74467.zip"
     notes: "Schedule before the Closing Auction Session: all equity and derivatives continuous 09:15-15:30; close = VWAP of the last 30 minutes (the change circulars describe this as the existing method)."
+    unvalidated:
+      - "stock_option_expiry_instant 15:30: the stock option final settlement on the underlying's closing price is not cited in this era (14 Nov 2026, T-3595)"
     index_option_expiry_instant: "15:30"
+    # T-3595 (14 Nov 2026): a STOCK option settles on its underlying's close, the VWAP of the last 30 minutes to 15:30 (the
+    # close_method above, NSE/CMTR/74466 'existing method'), so its variance clock also ends at 15:30. The link 'stock
+    # option final settlement = the underlying's close' is not stated by a source cited in this era: UNVALIDATED (above).
+    stock_option_expiry_instant: "15:30"
     segments:
       CM_CAS:
         preopen: ["09:00", "09:15"]
@@ -70,6 +76,10 @@ eras:
     # 15:28-15:30, matched 15:30-15:35). Options keep trading to 15:40 at intrinsic: the variance clock ends at
     # 15:30, NOT 15:40 (derivatives cross-exam XD-007 reverses RULES-VERIFICATION RV-007).
     index_option_expiry_instant: "15:30"
+    # T-3595 (14 Nov 2026): a STOCK option settles on its underlying's CAS closing price (SEBI circular 16 Jan 2026 para
+    # 4.9.1, expiry settlement on the closing prices of the CAS; https://www.sebi.gov.in/sebi_data/attachdocs/jan-2026/1768576287344.pdf),
+    # the same closing prices the index row above reads, so by the same XD-007 argument its variance clock ends at 15:30.
+    stock_option_expiry_instant: "15:30"
     segments:
       CM_CAS:
         preopen: ["09:00", "09:15"]
@@ -140,6 +150,9 @@ eras:
     # 15:28-15:30, matched 15:30-15:35). Options keep trading to 15:40 at intrinsic: the variance clock ends at
     # 15:30, NOT 15:40 (derivatives cross-exam XD-007 reverses RULES-VERIFICATION RV-007).
     index_option_expiry_instant: "15:30"
+    # T-3595 (14 Nov 2026): a STOCK option settles on its underlying's CAS closing price (SEBI circular 16 Jan 2026 para
+    # 4.9.1, https://www.sebi.gov.in/sebi_data/attachdocs/jan-2026/1768576287344.pdf), as in era NSE-CAS-2026-08: 15:30.
+    stock_option_expiry_instant: "15:30"
     segments:
       CM_CAS:
         preopen: ["09:00", "09:15"]
@@ -277,6 +290,11 @@ eras:
       - "FO preopen_phases matching 09:10-09:12 and buffer 09:12-09:15: carried from NSE/FAOP/74970, not restated by NSE/FAOP/77356 (14 Nov 2026)"
       - "CM_CAS / CM_NONCAS preopen 09:00-09:15: carried from NSE-CAS-2026-09, not restated by NSE/CMTR/77355 (14 Nov 2026)"
     index_option_expiry_instant: "15:30"
+    # T-3595 (14 Nov 2026): a STOCK option settles on the underlying's VWAP over the last 30 minutes of CTS (SEBI 15 Oct
+    # 2026 para 4.9.1 / Master Circular para 3.1.2.7, cited above) and CTS of F&O stocks ends 15:30 (para 4.2.1), so its
+    # variance clock ends at 15:30, while the contract itself trades to 15:45 on expiry day (para 4.2.5, NSE/FAOP/77356
+    # sec. 1; Schedule.contract_close_time index=False).
+    stock_option_expiry_instant: "15:30"
     segments:
       CM_CAS:
         preopen: ["09:00", "09:15"]
