@@ -260,12 +260,27 @@ def _event_rows(events: list[dict], day: date) -> list[dict]:
             for e in events if e.get("date") == day]
 
 
+def _next_listed(after: date, events: list[dict]) -> dict | None:
+    """The first listed event (not a holiday) after ``after``, or None."""
+    later = [e for e in events if isinstance(e.get("date"), date) and e["date"] > after and e.get("kind") != "HOLIDAY"]
+    return min(later, key=lambda e: e["date"]) if later else None
+
+
+def next_listed_event(after: date, events: list[dict]) -> dict | None:
+    """The one structured "next listed event" after ``after`` ({date, kind, label, symbols, source}), the same event
+    the empty-day words name, so the Dashboard's Next event tile and its Events card read one field."""
+    nxt = _next_listed(after, events)
+    if nxt is None:
+        return None
+    return {"date": nxt["date"].isoformat(), "kind": nxt.get("kind"), "label": nxt["label"], "symbols": nxt.get("symbols") or [],
+            "source": nxt.get("source") or "config/event_calendar.yaml"}
+
+
 def no_events_reason(after: date, events: list[dict], store_reason: str | None = None) -> str:
     """T-2684: why a day lists no event, with the next listed one ('no scheduled event today; next: NIFTY weekly
     options expiry Mon 9 Nov'). Says which sources could not be read, so an empty day is never read as 'all clear'."""
-    later = [e for e in events if isinstance(e.get("date"), date) and e["date"] > after and e.get("kind") != "HOLIDAY"]
-    if later:
-        nxt = min(later, key=lambda e: e["date"])
+    nxt = _next_listed(after, events)
+    if nxt:
         text = f"next: {nxt['label']} {nxt['date']:%a} {nxt['date'].day} {nxt['date']:%b} ({nxt.get('source') or 'config/event_calendar.yaml'})"
     else:
         text = f"none listed in the next {EVENTS_LOOKAHEAD_DAYS} days"
@@ -307,6 +322,7 @@ def calendar_block(today: date, events: list[dict], banned: list[str] | None, ba
     nexts = _event_rows(events, next_session) if next_session is not None else []
     out = {"events_today": todays,
            "events_reason": f"no scheduled event today; {no_events_reason(today, events, store_reason)}" if not todays else None,
+           "next_listed": next_listed_event(today, events),
            "fno_ban": banned, "holiday_adjacent": adjacent,
            # user 9 Oct 2026: set when today's list is missing and the previous trading day's list is used
            "fno_ban_label": ban_label if banned is not None else None,

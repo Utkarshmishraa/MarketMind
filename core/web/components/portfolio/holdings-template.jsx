@@ -5,6 +5,7 @@ import {kpiMoney, signedNumber} from '@/lib/ui-core/money.js';
 import {NEEDS_A_LOOK_RULE} from './holdings-view';
 import {mapKiteHoldings} from './model';
 import {beforeOpenLine} from '@/lib/ui-core/empty-words.js';
+import {dayLabel as isoDayLabel} from '@/lib/market-calendar.js';
 
 const isNum = v => typeof v === 'number' && Number.isFinite(v);
 const HIDDEN = 'Rupee figures are hidden on this host (shown on the trusted PC only)';
@@ -44,13 +45,21 @@ export function holdingsAge(kiteAt, closed) {
   return {asOf: kiteAt || undefined, staleAfterS: 300, closed: closed === true};
 }
 
-export function holdingsKpis({kite, kiteAt, kiteReason, broker, needsLook = null, showRupees, closed, session = null, scope = null}) {
+export function holdingsKpis({kite, kiteAt, kiteReason, broker, needsLook = null, showRupees, closed, session = null, scope = null, lastSession = null}) {
   // T-3396: two Kite accounts: the tiles are ONE account's (the book's when read), named; one account: no name, as before
-  const tiles = holdingsKpiTiles({kite, kiteAt, kiteReason, broker, needsLook, showRupees, closed, session});
+  const tiles = holdingsKpiTiles({kite, kiteAt, kiteReason, broker, needsLook, showRupees, closed, session, lastSession});
   return scope ? tiles.map(t => ({...t, label: `${t.label} · ${scope}`})) : tiles;
 }
 
-function holdingsKpiTiles({kite, kiteAt, kiteReason, broker, needsLook, showRupees, closed, session}) {
+/** The day-change tile's name: 'Today' in session; off-market the move is the last session's, so it is named with its day
+ *  ("Last session · Fri 13 Nov", the served schedule's day: lib/trading-window marketSession lastSession). */
+export function dayMoveLabel(closed, lastSession) {
+  if (!closed) return 'Today';
+  const day = isoDayLabel(lastSession);
+  return day ? `Last session · ${day}` : 'Last session';
+}
+
+function holdingsKpiTiles({kite, kiteAt, kiteReason, broker, needsLook, showRupees, closed, session, lastSession}) {
   const base = holdingsAge(kiteAt, closed);
   // T-2856: before today's open Kite's day change is no move of today (a bare ₹0): the shared before-the-open words instead
   // (live 12 Nov 09:08: with no Kite holdings read yet the tile said only 'Not available': the words no longer wait for it)
@@ -64,7 +73,7 @@ function holdingsKpiTiles({kite, kiteAt, kiteReason, broker, needsLook, showRupe
     {id: 'value', label: 'Holdings value', ...base, loading, value: shown(k.total), reason: why || (k.total === null && kite ? 'Kite sent no last price for any holding' : undefined),
       change: count, help: HOLDINGS_KPI_HELP.value, source: 'Your Kite holdings: quantity times last price, added up',
       detail: <>{broker ? <p>{broker.title}: {broker.detail}</p> : null}{k.excluded ? <p>{k.excluded} holding(s) left out: Kite sent no value for them.</p> : null}</>},
-    {id: 'today', label: 'Today', ...base, loading: loading && !preOpen, value: preOpen ? null : shown(k.dayRs, {sign: true}) ?? (showRupees === false && isNum(k.dayPct) ? percentWords(k.dayPct) : null),
+    {id: 'today', label: preOpen ? 'Today' : dayMoveLabel(closed, lastSession), ...base, loading: loading && !preOpen, value: preOpen ? null : shown(k.dayRs, {sign: true}) ?? (showRupees === false && isNum(k.dayPct) ? percentWords(k.dayPct) : null),
       reason: preOpen || (kite && k.dayPct === null ? 'Kite sent no day change for these holdings' : why || undefined),
       change: preOpen ? '' : percentWords(k.dayPct), changeValue: preOpen ? undefined : k.dayPct ?? undefined, changeKind: 'price',
       help: HOLDINGS_KPI_HELP.today, source: 'Your Kite holdings: each one’s change today, weighted by what it is worth'},

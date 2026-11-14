@@ -3,7 +3,7 @@
 // primitives show. Formatting only: every state (health, DEGRADING, freshness over budget, AI UNAVAILABLE) is decided
 // by the server and passed through; nothing here compares, sums or thresholds a number.
 import type {ChipState} from '@/components/ui';
-import {istClockLabel} from '@/lib/ist-format';
+import {istClockLabel, istDateWeekday} from '@/lib/ist-format';
 import {durationOrNull} from '@/lib/ui-core/age.js';
 import {percentOf} from '@/lib/ui-core/money.js';
 
@@ -127,13 +127,30 @@ export interface SystemCardView {
   stats: Stat[];
   sparkline: Array<number | null>;
   sparklineLabel: string;
-  freshness: {state: ChipState; detail: string; age: string | null} | null;
+  freshness: {state: ChipState; detail: string; age: string | null; closed?: boolean; glance?: string} | null;
   footer: string;
 }
 
-export function mapSystemCard(card: OpsSystemCard): SystemCardView {
+/** System 14 Nov ("market data 18 h · late" against a 5 min budget on a Saturday): the data age only counts against its
+ *  budget while the market trades. Off-market (the server's `market_trading` false, from the session owner) the card says
+ *  when the market last updated it ("Last market update Fri 13 Nov · market closed"), never late. `computedAt`: the
+ *  board's computed_at, the instant the age is counted back from. */
+function cardFreshness(fresh: OpsSystemCard['freshness'], computedAt?: string | null): SystemCardView['freshness'] {
+  if (!fresh) return null;
+  const freshAge = durationOrNull(fresh.age_seconds);
+  if (fresh.market_trading === false && !fresh.over_budget) {
+    const at = computedAt && num(fresh.age_seconds) !== null ? Date.parse(computedAt) - fresh.age_seconds! * 1000 : NaN;
+    const day = Number.isFinite(at) ? istDateWeekday(at) : '';
+    const when = day || (freshAge ? `${freshAge} ago` : 'not known');
+    return {state: 'OFF', detail: `Last market update ${when} · market closed`, glance: `${when} · closed`, age: freshAge, closed: true};
+  }
+  return {state: fresh.over_budget || (num(fresh.age_seconds) !== null && num(fresh.budget_seconds) !== null
+      && fresh.age_seconds! > fresh.budget_seconds!) ? 'STALE' : freshAge === null ? 'UNAVAILABLE' : 'LIVE',
+    detail: freshAge === null ? 'no data age' : `data ${freshAge} old${num(fresh.budget_seconds) !== null ? ` (budget ${durationOrNull(fresh.budget_seconds)})` : ''}`, age: freshAge};
+}
+
+export function mapSystemCard(card: OpsSystemCard, computedAt: string | null = null): SystemCardView {
   const fresh = card.freshness;
-  const freshAge = fresh ? durationOrNull(fresh.age_seconds) : null;
   const ai = card.id === 'ai';
   const stats: Stat[] = [
     // T-2507 L (design 8.3: p95 -> "Slow replies"): plain labels where the card shows them ("more"); the keys keep the terms
@@ -162,11 +179,7 @@ export function mapSystemCard(card: OpsSystemCard): SystemCardView {
     stats,
     sparkline: list(card.sparkline).map((v) => num(v)),
     sparklineLabel: `${card.label || card.id}: ${str(card.sparkline_metric) || 'mean latency per hour, last 24 h'}`,
-    freshness: fresh
-      ? {state: fresh.over_budget || (num(fresh.age_seconds) !== null && num(fresh.budget_seconds) !== null
-          && fresh.age_seconds! > fresh.budget_seconds!) ? 'STALE' : freshAge === null ? 'UNAVAILABLE' : 'LIVE',
-        detail: freshAge === null ? 'no data age' : `data ${freshAge} old${num(fresh.budget_seconds) !== null ? ` (budget ${durationOrNull(fresh.budget_seconds)})` : ''}`, age: freshAge}
-      : null,
+    freshness: cardFreshness(fresh, computedAt),
     footer: [card.window || 'last hour', card.baseline_comparable === false && !ai ? 'too few requests to compare with the 7-day baseline' : null]
       .filter(Boolean).join(' · '),
   };
@@ -180,7 +193,7 @@ export interface BoardView {
 }
 
 export function mapBoard(board: OpsBoard): BoardView {
-  const cards = list(board.cards).map((c) => mapSystemCard(c as OpsSystemCard));
+  const cards = list(board.cards).map((c) => mapSystemCard(c as OpsSystemCard, board.computed_at || null));
   const labels = Object.fromEntries(cards.map((c) => [c.id, c.title]));
   return {header: mapHeader(board.header, board.computed_at, labels), cards};   // T-1403: the AI figures are the AI page (./ai-screens)
 }
