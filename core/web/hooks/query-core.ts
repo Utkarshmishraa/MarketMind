@@ -46,6 +46,7 @@ export const QUERY_KEYS = {
   portfolioKiteHoldings: ['portfolio-kite-holdings'] as const,
   portfolioAtOpen: ['portfolio-at-open'] as const,
   portfolioHoldingsReview: ['portfolio-holdings-review'] as const,   // T-3427: the after-close holding review (ideas)   // T-2959: the holdings at the GIFT NIFTY implied open (trades)
+  portfolioMutualFunds: ['portfolio-mutual-funds'] as const,   // T-3584: Kite mutual funds and SIPs per account
   portfolioLivePrices: (symbols: readonly string[]) => ['portfolio-live-prices', symbols] as const,
   // T-3410: every registered Kite account's login (the header's one Kite chip; never a key or token)
   kiteAccounts: ['broker', '/api/broker/kite/accounts'] as const,

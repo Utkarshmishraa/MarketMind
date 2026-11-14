@@ -38,6 +38,7 @@ const REFUSED = [
   '/api/broker/orders',
   '/api/broker/zerodha/positions',
   '/api/broker/zerodha/holdings',
+  '/api/broker/zerodha/holdings/mutual-funds',   // T-3584: Kite mutual funds and SIPs per account
   '/api/broker/zerodha/portfolio-analysis',
   // T-2508 R2: the broker's own personal Kite reads and the finance reads (found by tests/ops/test_t2508_front_door_privacy.py)
   '/api/broker/kite/positions',

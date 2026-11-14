@@ -16,7 +16,10 @@ ACCOUNT_PATHS = {"holdings": "/portfolio/holdings", "trades": "/trades", "orders
                  # T-3393 (Kite Connect v3, retrieved 2026-11-12): held stocks in a running exchange auction
                  # (https://kite.trade/docs/connect/v3/portfolio/) and the owner's own Kite alerts, read only
                  # (https://kite.trade/docs/connect/v3/alerts/; creating, changing or deleting one is never called)
-                 "auctions": "/portfolio/holdings/auctions", "alerts": "/alerts"}
+                 "auctions": "/portfolio/holdings/auctions", "alerts": "/alerts",
+                 # T-3584: mutual fund units and SIPs per account, read only (Kite Connect v3 mutual funds,
+                 # https://kite.trade/docs/connect/v3/mutual-funds/, retrieved 2026-11-14; fund orders never called)
+                 "mf_holdings": "/mf/holdings", "mf_sips": "/mf/sips"}
 
 
 def on(env=None) -> bool:

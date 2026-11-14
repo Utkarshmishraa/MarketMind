@@ -1,6 +1,6 @@
 """T-1554 / T-1555: the account reads and the Kite permission probe, served by the one Kite caller (market-data).
 
-GET /api/account/{name} (holdings, trades, orders, profile, margins, auctions, alerts:
+GET /api/account/{name} (holdings, trades, orders, profile, margins, auctions, alerts, mf_holdings, mf_sips:
 shared.contracts.gateway_reads.ACCOUNT_PATHS), GET /api/account/alerts/{uuid}/history (T-3393: one Kite alert's trigger
 history, read only) and
 GET /api/diagnostics/kite go through this process's Kite client, so they share its endpoint-class queues, the shared
