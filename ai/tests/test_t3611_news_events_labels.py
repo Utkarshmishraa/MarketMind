@@ -131,18 +131,28 @@ def test_labels_are_rule_based_and_deterministic():
     assert mixed["sentiment"] == "MIXED"
     assert _label("Banks rally as bond yields ease")["scope"] == "SECTOR"
     assert _label("Infosys wins a large deal", aggregator=True)["credibility"] == "UNVERIFIED"
-    assert labels.classifier_version().startswith("news-labels.v1+filing-topics.")
+    assert labels.classifier_version().startswith("news-labels.v2+filing-topics.")
 
 
 def test_the_classification_version_available_at_the_moment_is_returned(conn, monkeypatch):
-    _run(conn, {"direct-test": _wire("Infosys wins large deal", "", "https://wire.test/a")}, [WIRE], T0)
-    monkeypatch.setattr(labels, "classifier_version", lambda: "news-labels.v2+filing-topics.v1")
+    current = labels.classifier_version()                        # news-labels.v2 (step 5)
+    with monkeypatch.context() as m:                             # a row classified before the v2 rules: it stays v1
+        m.setattr(labels, "classifier_version", lambda: "news-labels.v1+filing-topics.v1")
+        _run(conn, {"direct-test": _wire("Infosys wins large deal", "", "https://wire.test/a")}, [WIRE], T0)
     later = T0 + timedelta(hours=1)
     _run(conn, {"direct-test": _wire("Infosys wins large deal", "", "https://wire.test/a")}, [WIRE], later)
     old, new = (history.known_before(conn, at)["items"][0]["classification"] for at in (T0, later))
     assert (old["version"], old["classifier_version"]) == (1, "news-labels.v1+filing-topics.v1")
-    assert (new["version"], new["classifier_version"], new["available_at"]) == (2, "news-labels.v2+filing-topics.v1",
-                                                                              history.stamp(later))
+    assert (new["version"], new["classifier_version"], new["available_at"]) == (2, current, history.stamp(later))
+    assert current.startswith("news-labels.v2+")
+
+
+@pytest.mark.parametrize("headline", ["US crude inventories fall 3 million barrels: EIA",
+                                      "EIA: crude oil inventory rises for a second week",
+                                      "Crude stocks drop more than expected"])
+def test_v2_crude_inventory_reports_are_macro_data(headline):
+    # v1's 'crude inventor' never matched a whole word ('inventories', 'inventory'): these were UNKNOWN
+    assert "MACRO_DATA" in _label(headline)["event_types"]
 
 
 def test_a_step_one_store_gains_the_label_columns(tmp_path):
