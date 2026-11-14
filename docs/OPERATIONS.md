@@ -859,8 +859,8 @@ the next watchdog run).
 Owner: "make the heavy processes lighter going forward so they do not break our system at run time". At 23:30 on 11 Nov
 the Docker engine answered 500s and had to be restarted: the jobs container sat at its 6 GB limit running a backtest
 with about 10 workers, the VM had about 1 GB free and 3 of 4 GB swap in use, and agents ran full Vitest and Playwright
-copies in `/dev/shm` (RAM) at the same time. One VM holds everything: `%USERPROFILE%\.wslconfig` memory=12GB (about
-11.7 GB visible), swap 4 GB; Docker and every Ubuntu test run share it.
+copies in `/dev/shm` (RAM) at the same time. One VM holds everything: `%USERPROFILE%\.wslconfig` memory=22GB (owner 14 Nov 2026; 20GB from
+12 Nov 21:45, 12GB before), swap 4 GB; Docker and every Ubuntu test run share it.
 
 | Container | Limit (compose) | Measured peak, MB (watchdog `memory.jsonl`, 28 Oct - 11 Nov, hourly) |
 |---|---|---|
@@ -872,10 +872,16 @@ copies in `/dev/shm` (RAM) at the same time. One VM holds everything: `%USERPROF
 | trades | 352m | 188 |
 | web | 512m | 182 |
 | **live services** | 8.5 GB of limits | **4722** |
-| jobs (backtests) | **12g (owner 12 Nov 21:45; was 4608m)**, no swap, 6 workers (~1.5 GB a worker), 18 CPUs off-market; WSL 20 GB | at its limit during a backtest |
+| jobs (backtests) | **12g (owner 12 Nov 21:45; was 4608m)**, no swap, 12 workers (768 MB a worker, T-3480), 18 CPUs off-market; WSL 22 GB (owner 14 Nov) | 12 workers measured 10 of 12 GB (T-3480) |
 | Docker engine, kernel, page cache | - | ~1024 reserved (UNCALIBRATED) |
 | test runs (gate, guards, Vitest) | - | 1536 headroom while a backtest runs; ~6 GB when none does |
-| **total** | | 4722 + 4608 + 1024 + 1536 = **11890 of 12288 MB** |
+| **total of peaks** | | 4722 + 12288 + 1024 + 1536 = **19570 of 22528 MB** |
+| **total of limits (T-3379)** | 8672 + 12288 = 20960 | + 1024 Docker = **21984 of 22528 MB** |
+
+T-3379 (board review 12 Nov: the limits summed above the VM): every container's limit plus the Docker reserve must fit
+the VM; the owner chose a bigger VM over a lower jobs limit (14 Nov). The VM size and the reserve are `deploy/ops.conf` WSL_VM_MEMORY_MB / VM_DOCKER_RESERVE_MB (mirror the owner's
+`.wslconfig` when it changes), the limits are compose.yaml; `tests/ops/test_memory_budget.py` fails when they do not fit, and the watchdog warns
+(`heavy-work.json` `vm.size_warning`) while the live VM is smaller than WSL_VM_MEMORY_MB.
 
 The live services keep their limits (none is lowered: a session must never be starved); the budget counts their
 measured peaks. Only jobs is lowered, and it cannot overlap the tests: the shared heavy-work lock (`scripts/heavy-run.sh`

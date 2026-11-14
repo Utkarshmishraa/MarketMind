@@ -62,6 +62,19 @@ function Read-MmPassedGateLog {
     return @{ Sha = $sha; Tree = $tree }
 }
 
+function Test-MmOwnGateFailed {
+    # T-3378: $true when $Log holds a verdict for exactly this commit that is not a pass ("RELEASE GATE FAILED for <sha>",
+    # or "RELEASE GATE PASSED for <sha>" without EXIT=0); $false when the log is missing or names no verdict for it
+    param([Parameter(Mandatory)] [string]$Log, [Parameter(Mandatory)] [string]$FullSha)
+    if (-not (Test-Path -LiteralPath $Log)) { return $false }
+    foreach ($l in @(Get-Content -LiteralPath $Log | ForEach-Object { "$_".TrimEnd() })) {
+        if ($l -match '^RELEASE GATE (PASSED|FAILED) for ([0-9a-f]{7,40})\b' -and (Test-MmShaPrefix $Matches[2] $FullSha)) {
+            return -not (Read-MmPassedGateLog -Log $Log)
+        }
+    }
+    return $false
+}
+
 function Get-MmGateEvidence {
     # the gate log that passed this commit, or '' (run-gate.sh keeps the last 5 change-impact runs and 3 full-suite runs: an older pass needs a new gate).
     # T-1707 (architect rec 4): the gate tests a commit's TREE, so a commit with the same tree is the same release: the
@@ -73,6 +86,9 @@ function Get-MmGateEvidence {
     $own = Join-Path $LocalData "gate-logs\$sha8\gate-$sha8.log"
     $gate = Read-MmPassedGateLog -Log $own
     if ($gate -and (Test-MmShaPrefix $gate.Sha $FullSha)) { return $own }
+    # T-3378: this exact commit's own change-impact gate ran and did not pass (a FAILED line for it, or its PASSED line
+    # with a non-zero EXIT): that verdict stands; a passed log of another commit with the same tree never overrides it
+    if (Test-MmOwnGateFailed -Log $own -FullSha $FullSha) { return '' }
     if (-not $Repo) { return '' }
     $tree = Resolve-MmTree -Repo $Repo -Ref $FullSha
     if (-not $tree) { return '' }
