@@ -6,7 +6,7 @@
 schema: research_rules/1
 rules:
   - name: SIDEWAYS_MY_EMA_9_20_30_BREAKOUT
-    title: "Sideways-day filter: EMA 9/20 cross, 30 min breakout (live My strategy): all signals / no entry in NIFTY's intraday sideways regime / no entry from 14:30 / both"
+    title: "Sideways-day filter: EMA 9/20 cross, 30 min breakout (live My strategy): all signals / no entry in NIFTY's intraday sideways regime / no entry from 315 minutes after the open / both"
     ticket: T-3388
     source: "core/config/my_strategies.yaml id ema-9-20-30-breakout; 12 Nov 2026 paper 0/3 on a sideways day; classifier: the options lane's live regime router"
     preregistration: t3388_sideways_day_filter_preregistration.json
@@ -20,7 +20,7 @@ rules:
     params: {my_strategy: ema-9-20-30-breakout, nifty_bars: true}
     status: NOT CERTIFIED
   - name: SIDEWAYS_MY_EMA_9_20_45_BREAKOUT
-    title: "Sideways-day filter: EMA 9/20 cross, 45 min breakout (live My strategy): all signals / no entry in NIFTY's intraday sideways regime / no entry from 14:30 / both"
+    title: "Sideways-day filter: EMA 9/20 cross, 45 min breakout (live My strategy): all signals / no entry in NIFTY's intraday sideways regime / no entry from 315 minutes after the open / both"
     ticket: T-3388
     source: "core/config/my_strategies.yaml id ema-9-20-45-breakout; 12 Nov 2026 paper 0/1 on a sideways day; classifier: the options lane's live regime router"
     preregistration: t3388_sideways_day_filter_preregistration.json
@@ -34,9 +34,9 @@ rules:
     params: {my_strategy: ema-9-20-45-breakout, nifty_bars: true}
     status: NOT CERTIFIED
   - name: SIDEWAYS_MY_DEMA_10_20_15_BREAKDOWN
-    title: "Sideways-day filter: DEMA 10/20 cross, 15 min breakdown (live My strategy): all signals / no entry in NIFTY's intraday sideways regime / no entry from 14:30 / both"
+    title: "Sideways-day filter: DEMA 10/20 cross, 15 min breakdown (live My strategy): all signals / no entry in NIFTY's intraday sideways regime / no entry from 315 minutes after the open / both"
     ticket: T-3388
-    source: "core/config/my_strategies.yaml id dema-10-20-15-breakdown; 12 Nov 2026 paper 0/2 on a sideways day, one entry at 15:00; classifier: the options lane's live regime router"
+    source: "core/config/my_strategies.yaml id dema-10-20-15-breakdown; 12 Nov 2026 paper 0/2 on a sideways day, one entry late in the session; classifier: the options lane's live regime router"
     preregistration: t3388_sideways_day_filter_preregistration.json
     detector: backtest.tools.sideways_day_filter:research_rule
     universe: [FNO_STOCKS, NIFTY, BANKNIFTY]
