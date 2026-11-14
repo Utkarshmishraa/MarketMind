@@ -88,7 +88,7 @@
 - T-3604 (in review): Option research rows: option-buyer costs (not a futures round trip); forward option_cost_pct counts theta twi…
 - T-3614 (in review): Delete broker recommendation and signal-feedback reads of the dead ticker alert table
 - T-3616 (in review): test_t2901_intraday_backtest_rows::test_a_recent_only fails on develop; ideas test_backtest pacer test flaky…
-- T-568 (todo): Reduce equity-scan latency with a measured fast lane
+- T-568 (in review): Reduce equity-scan latency with a measured fast lane
 <!-- status:end -->
 
 Last checked 29 Oct 2026 against develop `667dc2f3`. Commands and runtime procedures are in
