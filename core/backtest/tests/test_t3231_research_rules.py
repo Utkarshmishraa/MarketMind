@@ -144,7 +144,7 @@ def test_a_registry_row_runs_is_stored_and_the_read_model_shows_it(tmp_path, dat
     assert rule["state"] == "OK" and rule["status"] == "NOT CERTIFIED" and rule["development"]["symbols"] == 3
     primary = rule["development"]["lines"]["up"]["primary"]
     assert primary["all"]["n"] > 30 and set(primary["halves"]) >= {"first", "second"} and primary["years"] and primary["market"]
-    assert set(primary["market"]) <= {"up", "down", "sideways", "unknown"}
+    assert set(primary["market"]) <= {"TREND_UP", "RANGE", "TREND_DOWN", "unknown"}
     view = rr.view(tmp_path / "root")
     assert view["state"] == "OK" and view["session"] == SESSION.isoformat() and view["status"] == "NOT CERTIFIED"
     t = view["rules"][0]["tiers"]["up"]

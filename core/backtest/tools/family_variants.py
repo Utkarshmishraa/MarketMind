@@ -18,7 +18,12 @@ case, its ``family`` given by the variant or the file; the knobs and neighbours 
 * ``skip_open_minutes``  entry filter: no signal in the first N minutes after the session's open (shared.session.fetch_start);
 * ``target_r``           exit: the target in R (R = |entry - stop|); null = no R target;
 * ``target_scale``       exit: the family's own first target, its distance from the entry times this; null = not used;
-* ``time_stop_minutes``  exit: flat at the close of the last bar inside N minutes from the entry when neither stop nor target was hit.
+* ``time_stop_minutes``  exit: flat at the close of the last bar inside N minutes from the entry when neither stop nor target was hit;
+* ``trail`` (T-3389)     exit: a trailing stop (``trail_walk``): "r" (``trail_step_r`` / ``trail_lock_r`` / ``trail_max``, the live option
+                         trail's shape on the underlying) or "atr" (``trail_atr`` x ATR(14) of the bars closed by the signal, from the best
+                         price; ``trail_atr_range`` when NIFTY's intraday regime at the signal on ``regime_bars`` closed 5-minute bars is RANGE:
+                         regime_report.RegimeAt, the lane's live classifier; such a row reads NIFTY, params nifty_bars); ``trail_after_minutes``:
+                         no move before N minutes from the entry. null = no trail (held_exit, unchanged).
 
 A row is scored on the instrument its registry row's ``costs`` charges (futures: the stock future, the contract-choice variant against the
 family's own instrument; delivery: cash, the family's own cost, as the like-for-like baseline). Entry at the open of the bar after the
@@ -29,7 +34,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from bisect import bisect_left
+from bisect import bisect_left, bisect_right
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -40,10 +45,11 @@ from backtest import research_rules as rr
 from backtest.core import ema44
 from shared.contracts.setup_evaluator import held_exit
 
-KNOBS = ("skip_open_minutes", "target_r", "target_scale", "time_stop_minutes")
+KNOBS = ("skip_open_minutes", "target_r", "target_scale", "time_stop_minutes",
+         "trail", "trail_step_r", "trail_lock_r", "trail_max", "trail_atr", "trail_atr_range", "trail_after_minutes", "regime_bars")
 NO_ADDS = {"enabled": False, "max_adds": 0, "after_atr": 0.0}
 STUDIES = Path(__file__).resolve().parents[1] / "studies"
-PREREGS = ("t3569_ema44_variants_preregistration.json", "t3587_family_variants_preregistration.json")
+PREREGS = ("t3569_ema44_variants_preregistration.json", "t3587_family_variants_preregistration.json", "t3389_ema44_trail_preregistration.json")
 
 
 @dataclass(frozen=True)
@@ -101,6 +107,8 @@ def check_row(row: dict) -> None:
         raise ValueError(f"detector must be backtest.tools.family_variants:{name.lower()}")
     if row.get("preregistration") != VARIANTS[name]["prereg"]:
         raise ValueError(f"preregistration must be {VARIANTS[name]['prereg']}")
+    if VARIANTS[name]["knobs"].get("trail_atr_range") and not (row.get("params") or {}).get("nifty_bars"):
+        raise ValueError("a chop-aware trail reads NIFTY's 5-minute bars: params nifty_bars: true")
 
 
 # ------------------------------------------------------------------------------------------------- the family's own signals
@@ -179,10 +187,46 @@ def _window(intraday: dict, day: date, sessions: int, bar_minutes: int) -> tuple
     return [b for d in days for b in intraday[d]], len(days) == sessions
 
 
-def trade(sig: Signal, knobs: dict, bars: list, complete: bool, bar_minutes: int) -> tuple[dict | None, float | None, float | None]:
+def trail_walk(entry: float, side: int, stop: float, target: float | None, walk: list, knobs: dict, risk: float, atr: float | None,
+               chop: str | None, bar_minutes: int) -> dict | None:
+    """T-3389: the walk of a trailed trade over ``walk`` (from the entry bar): {price, reason, exit_at} at the stop (an open through it at
+    the open; reason TRAIL_STOP once the stop has moved) or the target; None when the bars run out first. Fills as held_exit (stop first in
+    a bar that reaches both); the trail moves at a bar's close, only tighter, so it is in force from the next bar."""
+    initial, best, level, moves = stop, entry, entry, 0
+    after = walk[0].ts + timedelta(minutes=knobs["trail_after_minutes"]) if knobs["trail_after_minutes"] else None
+    k = knobs["trail_atr_range"] if chop == "RANGE" and knobs["trail_atr_range"] else knobs["trail_atr"]
+    for bar in walk:
+        word = "TRAIL_STOP" if stop != initial else "STOP"
+        if side * (bar.open - stop) <= 0:
+            return {"price": bar.open, "reason": f"{word}_GAP", "exit_at": bar.ts}
+        if target is not None and side * (bar.open - target) >= 0:
+            return {"price": bar.open, "reason": "TARGET_GAP", "exit_at": bar.ts}
+        worst, extreme = (bar.low, bar.high) if side > 0 else (bar.high, bar.low)
+        if side * (worst - stop) <= 0:
+            return {"price": stop, "reason": word, "exit_at": bar.ts}
+        if target is not None and side * (extreme - target) >= 0:
+            return {"price": target, "reason": "TARGET", "exit_at": bar.ts}
+        peak = side * (extreme - best) >= 0
+        best = extreme if peak else best
+        if after is not None and bar.ts + timedelta(minutes=bar_minutes) < after:
+            continue
+        new = None
+        if knobs["trail"] == "r":
+            if peak and moves < int(knobs["trail_max"]) and side * (best - level) >= knobs["trail_step_r"] * risk:
+                new, level, moves = best - side * knobs["trail_lock_r"] * risk, best, moves + 1
+        elif knobs["trail"] == "atr" and atr:
+            new = best - side * k * atr
+        if new is not None and side * (new - stop) > 0:
+            stop = new
+    return None
+
+
+def trade(sig: Signal, knobs: dict, bars: list, complete: bool, bar_minutes: int, atr: float | None = None,
+          chop: str | None = None) -> tuple[dict | None, float | None, float | None]:
     """One signal under ``knobs`` on its window ``bars``: (the exit {price, reason, exit_at}, reason OPEN while the window is not
     complete; the entry price; the target), or (None, None, None) when it is skipped (no bar after the signal, or the entry open already
-    through the stop)."""
+    through the stop). A trailed reading (``trail``) walks :func:`trail_walk` with ``atr`` (ATR at the signal) and ``chop`` (the regime
+    label at the signal)."""
     k = bisect_left(bars, sig.at, key=lambda b: b.ts)
     if k >= len(bars):
         return None, None, None
@@ -203,11 +247,16 @@ def trade(sig: Signal, knobs: dict, bars: list, complete: bool, bar_minutes: int
         timed, walk = len(cut) < len(walk), cut
     if not walk:
         return None, None, None
-    hold = {"horizon": "same_day" if sig.sessions <= 1 else "sessions", "sessions": max(sig.sessions - 1, 0), "stop_atr": 1.0,
-            "target_atr": target_r, "add_on_strength": NO_ADDS}
-    done = held_exit(entry, side, risk, entry_bar.ts, walk, hold, None)
-    if done["complete"]:
-        return done, entry, target
+    if knobs.get("trail"):
+        got = trail_walk(entry, side, sig.stop, target, walk, knobs, risk, atr, chop, bar_minutes)
+        if got is not None:
+            return got, entry, target
+    else:
+        hold = {"horizon": "same_day" if sig.sessions <= 1 else "sessions", "sessions": max(sig.sessions - 1, 0), "stop_atr": 1.0,
+                "target_atr": target_r, "add_on_strength": NO_ADDS}
+        done = held_exit(entry, side, risk, entry_bar.ts, walk, hold, None)
+        if done["complete"]:
+            return done, entry, target
     last = walk[-1]
     if timed:
         return {"price": last.close, "reason": "TIME_STOP", "exit_at": last.ts}, entry, target
@@ -223,6 +272,11 @@ def run(inp: rr.RuleInput, variant: str) -> list[dict]:
     family = VARIANTS[variant]["family"]
     lines = lines_of(variant)
     signals, walk_bars, minutes = _signals(family, inp.symbol, inp.intraday, inp.daily)
+    atr_at = _atr_at(walk_bars, minutes) if any(k.get("trail") == "atr" for _, k in readings(variant)) else None
+    chop_of = None
+    if any(k.get("trail_atr_range") for _, k in readings(variant)):
+        from backtest.tools.sideways_day_filter import regime_of
+        chop_of = regime_of(inp.nifty)
     out = []
     for reading, knobs in readings(variant):
         if not inp.wants(reading):
@@ -240,7 +294,10 @@ def run(inp: rr.RuleInput, variant: str) -> list[dict]:
                 if busy_until is not None and sig.at <= busy_until:
                     continue
                 bars, complete = _window(walk_bars, day, sig.sessions, minutes)
-                done, entry, target = trade(sig, knobs, bars, complete, minutes)
+                chop = None
+                if knobs["trail_atr_range"]:
+                    chop = chop_of(sig.at, knobs["regime_bars"]) if chop_of is not None else "unknown"
+                done, entry, target = trade(sig, knobs, bars, complete, minutes, atr_at(sig.at) if atr_at else None, chop)
                 if done is None:
                     continue
                 if done["reason"] == "OPEN":
@@ -252,6 +309,19 @@ def run(inp: rr.RuleInput, variant: str) -> list[dict]:
                                     float(done["price"])))
                 busy_until = done["exit_at"]
     return out
+
+
+def _atr_at(walk_bars: dict, minutes: int):
+    """at -> ATR(14) of the bars CLOSED by ``at`` (the one ATR, shared.contracts.indicators); None while it warms up."""
+    from shared.contracts import indicators as ind
+    bars = [b for d in sorted(walk_bars) for b in walk_bars[d]]
+    series = ind.atr([b.high for b in bars], [b.low for b in bars], [b.close for b in bars], 14)
+    closes = [b.ts + timedelta(minutes=minutes) for b in bars]
+
+    def at(when: datetime) -> float | None:
+        i = bisect_right(closes, when) - 1
+        return series[i] if i >= 0 else None
+    return at
 
 
 def _detector(variant: str):

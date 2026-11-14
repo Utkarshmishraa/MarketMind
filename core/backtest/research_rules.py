@@ -20,7 +20,7 @@ Per row, every night (``night``):
 
 Every figure is net after costs (``costs``: one futures round trip, ``tomorrow_watchlist_stretch_study.fee_pct``; or equity delivery through
 ``option_charges.tariff_round_trip`` on Rs 1,00,000), as % of entry: n, win rate, mean, median, day-clustered t (``flag_pole_study.line``), both halves of
-development, by year and by market type (NIFTY's ``cup_handle_study.market_types`` on its own day closes).
+development, by year and by market type (``market_of``: the one backtest regime label, NIFTY's daily trend as of the previous close).
 
 The tier (owner 8 Nov 2026: "we should not target 100 % accuracy from these results but should look for an edge that can help us"), per line on
 development, re-read every night. T-3433 (owner 13 Nov 2026, method audit section C, docs/DECISIONS.md) grades the way sound practice does;
@@ -533,12 +533,27 @@ def forward_input(row: dict, data: Data, symbol: str, session: date) -> RuleInpu
                      getattr(data, "market_type", None), vix, fo)
 
 
+_MARKET: dict = {}
+
+
 def market_of(nifty: list) -> dict[str, str]:
-    """NIFTY's market type per session from its own day closes up to that day (``cup_handle_study.market_types``)."""
-    from backtest.tools.cup_handle_study import market_types
-    words = {1: "up", -1: "down", 0: "sideways"}
-    kinds = market_types([b.close for b in nifty]) if nifty else []
-    return {b.session.isoformat(): words[int(k)] for b, k in zip(nifty, kinds)}
+    """NIFTY's market type per session of ``nifty`` (its day bars): THE backtest regime label (T-3346 / T-3388: one market-type classifier,
+    ``backtest.selection.regime.trend`` as of the previous close, the gate cells' and ``Data.market_type``'s TREND_UP / RANGE / TREND_DOWN;
+    "unknown" while it is UNAVAILABLE). Reads only bars before each session. Memoised per process on the bars given."""
+    if not nifty:
+        return {}
+    key = (len(nifty), nifty[0].session, nifty[-1].session)
+    if _MARKET.get("key") != key:
+        from backtest.selection import load_config as selection_config
+        from backtest.selection.regime import UNAVAILABLE, trend
+        config = selection_config()
+        out = {}
+        for i, b in enumerate(nifty):
+            label = trend(nifty[:i], config)["trend"]
+            out[b.session.isoformat()] = "unknown" if label == UNAVAILABLE else label
+        _MARKET.clear()
+        _MARKET.update(key=key, value=out)
+    return dict(_MARKET["value"])
 
 
 # ------------------------------------------------------------------------------------------------- costs and scoring
@@ -1281,7 +1296,9 @@ def _holdout_summary() -> list[dict]:
 
 # T-3446: the development cache's format. "series/1" adds every try's daily net series (the whole-search correction reads it); a figure
 # cached before it has no series, so its key differs and it reruns once ("cache format" in development_rerun_because).
-DEV_FORMAT = "series/1"
+# "series/2" (T-3346 / T-3388): the market-type split reads the one regime label (market_of), not the cup-and-handle study's average
+# rule, so every cached figure reruns once (the planned recompute; the per-row night share spreads it over nights).
+DEV_FORMAT = "series/2"
 
 
 def _dev_key(row: dict, version: str, data: Data, inputs: dict | None = None) -> str:

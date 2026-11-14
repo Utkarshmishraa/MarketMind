@@ -47,7 +47,7 @@ night:
   # symbols done and the next row runs; the night's time left goes to the unfinished rows after. Operations value, not a market fact.
   row_max_minutes: 15
 # T-3442: blocks of rows kept in their own file (same fields and validation), so parallel work never edits one list
-parts: [research_rules_t3442_retune.yaml]
+parts: [research_rules_t3442_retune.yaml, research_rules_t3388_t3389.yaml]
 rules:
   - name: ORB_GROWW_NIFTY
     title: NIFTY opening range (5/15/30/60 min) first breakout, retest and reversal, and Groww's three filters
