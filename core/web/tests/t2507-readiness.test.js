@@ -87,7 +87,7 @@ describe('T-2514 the restored server items on Health', () => {
     expect(areas.automation).toEqual(expect.arrayContaining(['rec']));
     const shown = Object.fromEntries(healthAreas(healthSummary({board: board(servedReadiness())})).map(a => [a.id, a.items.map(x => x.id)]));
     expect(shown.trading).toEqual(['kite', 'ban', 'cal', 'data', 'market', 'cash']);
-    expect(shown.automation).toEqual(['jobs', 'services', 'rec']);
+    expect(shown.automation).toEqual(['jobs', 'services', 'rec', 'machine']);
   });
   it.each([
     ['cash', 'Not read yet today: Kite cash and lots not available on idea cards', 'Not read', {kind: 'login', label: 'Log in on Kite'}, /Log in to Kite/],

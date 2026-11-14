@@ -4005,6 +4005,23 @@ settings:
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: Development tooling; it never stops a live service.
+- id: ops.windows_free_floor_mb
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: WINDOWS_FREE_FLOOR_MB
+  default: 6144
+  label: Windows free memory below which test runs wait
+  meaning: Below this many MB free on Windows no new test run starts (it waits, then refuses with one line), and System > Health shows a Memory high row.
+  unit: MB
+  range: 0-16000
+  risk_class: OPERATIONS
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  decided_by: USER
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'UNCALIBRATED (T-3202, owner 7 Nov 2026: "keep 6 GB free"); the watchdog heavy-work.json windows_free_mb series calibrates it.'
 - id: ops.vm_free_hold_mb
   group: ops
   source:

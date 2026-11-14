@@ -669,6 +669,15 @@ def windows_free_pct() -> float | None:
     return round(100.0 * info.PhysicalAvailable / info.PhysicalTotal, 1)
 
 
+def windows_memory_mb() -> tuple[float | None, float | None]:
+    """T-3202: Windows (available MB, total MB) of physical memory; Nones off Windows."""
+    info = _perf_info()
+    if info is None or not info.PhysicalTotal:
+        return None, None
+    page_mb = info.PageSize / (1024 * 1024)
+    return info.PhysicalAvailable * page_mb, info.PhysicalTotal * page_mb
+
+
 def windows_kernel(find_top: bool = False) -> tuple[int | None, int | None, dict | None]:
     """(paged pool bytes, total handles, {name, pid, handles} of the biggest holder when asked); Nones off Windows."""
     info = _perf_info()
@@ -2222,6 +2231,36 @@ def vm_memory_state(free_mb: float | None, total_mb: float | None, conf: dict) -
     return state
 
 
+def machine_memory(windows_free_mb: float | None, windows_total_mb: float | None, vm: dict, conf: dict) -> dict:
+    """T-3202 (owner 7 Nov 2026: "PC at 80-90 % memory and heating ... keep 6 GB free"): the System > Health row.
+    {level ok | high | unknown, line, windows_free_mb?, windows_used_pct?}: high while Windows uses more than
+    JOBS_HEAVY_WINDOWS_RAM_MAX_PCT of its RAM, has less than WINDOWS_FREE_FLOOR_MB free, or the WSL VM (``vm``, the
+    vm_memory_state read) has less than VM_FREE_HOLD_MB free. A warning row only: never a hold or an incident. Pure."""
+    ceiling, floor = _conf_number(conf, "JOBS_HEAVY_WINDOWS_RAM_MAX_PCT"), _conf_number(conf, "WINDOWS_FREE_FLOOR_MB")
+    vm_floor, vm_free = _conf_number(conf, "VM_FREE_HOLD_MB"), (vm or {}).get("free_mb")
+    out: dict = {}
+    reasons: list[str] = []
+    seen: list[str] = []
+    if windows_free_mb is not None and windows_total_mb:
+        used = round(100.0 * (1 - windows_free_mb / windows_total_mb), 1)
+        out.update(windows_free_mb=round(windows_free_mb), windows_used_pct=used)
+        seen.append(f"Windows {windows_free_mb / 1024:.1f} GB free ({used:.0f}% used)")
+        if ceiling is not None and used > ceiling:
+            reasons.append(f"Windows uses {used:.0f}% of its RAM (above {ceiling:g}%)")
+        if floor is not None and windows_free_mb < floor:
+            reasons.append(f"Windows has {windows_free_mb / 1024:.1f} GB free (keep {floor / 1024:g} GB)")
+    if isinstance(vm_free, (int, float)):
+        seen.append(f"WSL VM {vm_free} MB free")
+        if vm_floor is not None and vm_free < vm_floor:
+            reasons.append(f"the WSL VM has {vm_free} MB free (below {vm_floor:g} MB)")
+    if not seen:
+        return {"level": "unknown", "line": "Machine memory: not measured on this machine."}
+    if reasons:
+        return {**out, "level": "high", "line": "Memory high: " + "; ".join(reasons)
+                + ". New test runs wait and heavy jobs stay small until it recovers."}
+    return {**out, "level": "ok", "line": "Machine memory fine: " + ", ".join(seen) + "."}
+
+
 # T-3379: the kernel shows a little less than .wslconfig memory= (12 GB showed ~11.7 GB); below the budget by more than
 # this the owner's .wslconfig step was missed or undone
 VM_SIZE_SLACK_MB = 1024
@@ -2250,9 +2289,11 @@ def read_vm_meminfo(timeout: float = 15) -> str | None:   # pragma: no cover - a
 
 
 def heavy_work_step(inspect: list[dict] | None, conf: dict, now: float, *, dry_run: bool, state_dir: Path,
-                    docker=None, meminfo_fn=None) -> dict:
+                    docker=None, meminfo_fn=None, windows_fn=None) -> dict:
     """One run: the body of <state>/heavy-work.json (written unless dry_run) plus the VM memory level. ``docker`` /
-    ``meminfo_fn`` None (tests, off Windows) = nothing is called: no backtest seen, memory unknown."""
+    ``meminfo_fn`` / ``windows_fn`` None (tests, off Windows) = nothing is called: no backtest seen, memory unknown.
+    T-3202: ``windows_free_mb`` (scripts/heavy-run.sh holds test runs below WINDOWS_FREE_FLOOR_MB) and ``machine``
+    (the System > Health memory row, machine_memory)."""
     procs: list[str] = []
     row = jobs_container(inspect)
     if docker is not None and row is not None and (row.get("State") or {}).get("Status") == "running":
@@ -2267,8 +2308,14 @@ def heavy_work_step(inspect: list[dict] | None, conf: dict, now: float, *, dry_r
     except (OSError, subprocess.SubprocessError):
         text = None
     vm = vm_memory_state(*meminfo_mb(text), conf)
+    try:
+        win_free, win_total = windows_fn() if windows_fn is not None else (None, None)
+    except OSError:
+        win_free, win_total = None, None
     body = {"at": datetime.fromtimestamp(now, timezone.utc).isoformat(), "at_epoch": int(now),
-            "backtest": bool(procs), "why": ", ".join(procs)[:200], "vm": vm}
+            "backtest": bool(procs), "why": ", ".join(procs)[:200], "vm": vm,
+            "windows_free_mb": round(win_free) if win_free is not None else None,
+            "machine": machine_memory(win_free, win_total, vm, conf)}
     if not dry_run:
         _write_atomic(Path(state_dir) / HEAVY_WORK_FILE, body)
     return body
@@ -2465,7 +2512,8 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
         real = os.name == "nt" and data_root == DATA_ROOT
         heavy_work = heavy_work_step(raw, conf, now, dry_run=dry_run, state_dir=state_dir,
                                      docker=_docker if real and not stalled else None,
-                                     meminfo_fn=read_vm_meminfo if real else None)
+                                     meminfo_fn=read_vm_meminfo if real else None,
+                                     windows_fn=windows_memory_mb if real else None)
     except Exception as exc:   # noqa: BLE001
         heavy_work = {"error": f"{type(exc).__name__}: {exc}"[:200], "vm": {"level": "unknown"}}
     if resting or stalled or data_root != DATA_ROOT:   # tests: another data root, never Docker or a real rest
@@ -2554,6 +2602,7 @@ def status_body(report: dict, *, interval_seconds: int) -> dict:
             "disk": (report.get("disk") or {}).get("level"),
             "resting": bool(report.get("resting")),   # T-2063: the stack is down for the night on purpose
             "memory": (report.get("memory") or {}).get("line"),   # T-1665: one plain line for System > Health
+            "machine_memory": (report.get("heavy_work") or {}).get("machine"),   # T-3202: the Health memory row
             # T-2603: the UNCALIBRATED warn limits of the memory series (ideas holds no ops.conf)
             "memory_series_limits": report.get("memory_series_limits") or {}}
 

@@ -32,7 +32,7 @@ const calm = () => ({board: calmBoard(), batch: {chain: chainOk}, storage: stora
 describe('T-2445 health summary', () => {
   it('says everything is fine in plain words when every read is fine; nothing is act or watch', () => {
     const s = healthSummary(calm());
-    expect([s.act, s.watch, s.fine, s.tone]).toEqual([0, 0, 11, 'ok']);   // T-2514: + market data, cash read, recorder; T-3409: AI is its own page
+    expect([s.act, s.watch, s.fine, s.tone]).toEqual([0, 0, 12, 'ok']);   // T-2514: + market data, cash read, recorder; T-3202: + machine memory; T-3409: AI is its own page
     expect(s.items.map(x => x.id)).toEqual(HEALTH_ITEMS.filter(id => id !== 'readiness'));
     expect(s.items.every(x => x.urgency === 'info' && !x.todo && !x.action)).toBe(true);
     const all = byId(s.items);
@@ -53,7 +53,7 @@ describe('T-2445 health summary', () => {
     const s = healthSummary(r);
     expect(s.items.map(x => [x.id, x.urgency])).toEqual([
       ['kite', 'act'], ['backups', 'act'], ['ban', 'info'], ['cal', 'info'], ['data', 'info'],
-      ['market', 'info'], ['cash', 'info'], ['jobs', 'info'], ['services', 'info'], ['rec', 'info'], ['incidents', 'info']]);
+      ['market', 'info'], ['cash', 'info'], ['jobs', 'info'], ['services', 'info'], ['rec', 'info'], ['machine', 'info'], ['incidents', 'info']]);
     expect([s.act, s.watch]).toEqual([2, 0]);
     for (const x of s.items.filter(i => i.urgency !== 'info')) {
       expect(x.todo, x.id).toMatch(/\w/);

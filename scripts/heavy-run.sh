@@ -12,7 +12,8 @@
 #   heavy_work_why                      owner, 11 Nov 2026 ("make the heavy processes lighter ... so they do not break our
 #                                       system at run time"): the shared heavy-work lock. 0 and one reason while the jobs
 #                                       container runs a backtest (the host watchdog's HEAVY_WORK_FILE, fresh within
-#                                       HOLD_MAX_MIN) or the WSL VM has less than VM_FREE_HOLD_MB free; else 1
+#                                       HOLD_MAX_MIN), Windows has less than WINDOWS_FREE_FLOOR_MB free (T-3202, the
+#                                       same file) or the WSL VM has less than VM_FREE_HOLD_MB free; else 1
 #   heavy_run_held                      0 while the guard is on and a memory hold is active (never waits): a periodic
 #                                       run that must not queue (the perf probe) skips instead
 #   heavy_pw_workers [default]          Playwright workers sized from free memory: one per PW_GB_PER_WORKER GB of
@@ -142,8 +143,18 @@ heavy__say() {   # print a waiting line at most once a minute
 }
 
 heavy_work_why() {   # -> 0 + one reason while a test run must not start (see the header), else 1
-  local f at now max why floor free bt_floor
+  local f at now max why floor free bt_floor win
   f="${MM_HEAVY_WORK_FILE:-$(heavy__conf HEAVY_WORK_FILE "")}"
+  # T-3202 (owner 7 Nov 2026: "keep 6 GB free"): the watchdog's Windows free memory (fresh within HOLD_MAX_MIN)
+  if [ -n "$f" ] && [ -f "$f" ]; then
+    at="$(sed -n 's/.*"at_epoch": *\([0-9][0-9]*\).*/\1/p' "$f" | head -1)"; now="$(date +%s)"
+    win="$(sed -n 's/.*"windows_free_mb": *\([0-9][0-9]*\).*/\1/p' "$f" | head -1)"
+    floor="$(heavy__conf WINDOWS_FREE_FLOOR_MB 0)"
+    if [ -n "$at" ] && [ -n "$win" ] && [ $(( now - at )) -le $(( 60 * $(heavy__conf HOLD_MAX_MIN 15) )) ] \
+       && [ "${floor:-0}" -gt 0 ] 2>/dev/null && [ "$win" -lt "$floor" ]; then
+      echo "Windows has ${win} MB free, below WINDOWS_FREE_FLOOR_MB ${floor} MB (deploy/ops.conf)"; return 0
+    fi
+  fi
   if [ -n "$f" ] && [ -f "$f" ] && grep -q '"backtest": *true' "$f" 2>/dev/null; then
     at="$(sed -n 's/.*"at_epoch": *\([0-9][0-9]*\).*/\1/p' "$f" | head -1)"; now="$(date +%s)"
     max=$(( 60 * $(heavy__conf HOLD_MAX_MIN 15) ))
