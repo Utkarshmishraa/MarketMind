@@ -3,7 +3,7 @@ beside Kite's, so modelled vs Kite can be compared over time (Kite's ``/trades``
 recorded on its own day cannot be checked later).
 
 What is stored: each order row of market-data's ``GET /api/kite/charges/today`` (market_data/kite_charges.py: Kite's
-charges calculation ``POST /charges/orders`` of the day's executed orders, a calculation, against THE modelled charges of
+charges calculation of the day's executed orders (its virtual contract note), against THE modelled charges of
 option_charges) that Kite priced: status OK (both sides) or UNMODELLED (Kite only). One row per distinct observation of
 an order (its day, its order reference, quantity, average price and Kite total): a re-read of the same answer adds
 nothing; an order that filled further during the day adds a new row and the report reads the latest. Never updated or
@@ -25,6 +25,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from shared.observability.sqlite_pool import pooled_connection
+from trades.personal_rules import _fmt_rupees   # the one money formatter
 
 ENV = "KITE_CHARGES_LOG_DB"
 FILE = "kite-charges-checks.sqlite3"
@@ -156,10 +157,6 @@ def summary(rows: list[dict]) -> dict:
             "all": done(every), "basis": "model - Kite, latest observation of each order; UNMODELLED rows left out of the sums"}
 
 
-def _rupees(value) -> str:
-    return "-" if value is None else f"Rs {value:,.2f}"
-
-
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="T-3370: modelled charges vs Kite's charges on recorded real fills.")
     parser.add_argument("--since", default=None, help="first day YYYY-MM-DD (default: everything recorded)")
@@ -174,12 +171,12 @@ def main(argv=None) -> int:
         print("No Kite charges check recorded yet.")
         return 0
     for name, b in [*out["days"].items(), ("ALL", out["all"])]:
-        print(f"{name}: {b['orders']} orders, Kite {_rupees(b['kite_total'])}, model {_rupees(b['model_total'])}, "
-              f"model - Kite {_rupees(b['diff'])} ({b['diff_pct'] if b['diff_pct'] is not None else '-'} %)"
+        print(f"{name}: {b['orders']} orders, Kite {_fmt_rupees(b['kite_total'], signed=False)}, model {_fmt_rupees(b['model_total'], signed=False)}, "
+              f"model - Kite {_fmt_rupees(b['diff'])} ({b['diff_pct'] if b['diff_pct'] is not None else '-'} %)"
               + (f", {b['unmodelled']} not modelled" if b["unmodelled"] else ""))
     for name, b in out["segments"].items():
         parts = ", ".join(f"{k} {v:+.2f}" for k, v in b["parts_diff"].items() if v)
-        print(f"  {name}: {b['orders']} orders, model - Kite {_rupees(b['diff'])}" + (f" ({parts})" if parts else ""))
+        print(f"  {name}: {b['orders']} orders, model - Kite {_fmt_rupees(b['diff'])}" + (f" ({parts})" if parts else ""))
     return 0
 
 

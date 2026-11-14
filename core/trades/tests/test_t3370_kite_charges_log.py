@@ -76,7 +76,7 @@ def test_the_report_compares_model_and_kite_per_day_segment_and_part(tmp_path, c
     assert kl.summary(kl.latest(db, since="2026-11-13"))["all"]["orders"] == 1
     assert kl.main(["--db", str(db)]) == 0
     printed = capsys.readouterr().out
-    assert "ALL: 2 orders, Kite Rs 130.00, model Rs 129.00, model - Kite Rs -1.00 (-0.77 %), 1 not modelled" in printed
+    assert "ALL: 2 orders, Kite ₹130.00, model ₹129.00, model - Kite −₹1.00 (-0.77 %), 1 not modelled" in printed
 
 
 def test_reading_the_charges_check_records_it(tmp_path, monkeypatch):
