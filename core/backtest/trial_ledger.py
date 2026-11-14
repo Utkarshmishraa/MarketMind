@@ -230,6 +230,7 @@ def study_evidence(trials: list[dict], spent: list[dict], per_family_year: int |
     study register), its yearly budget (``budget`` per family and year, plus each year's total against the budget of
     the families tried that year) and the holdouts already read (``holdout_once`` ledger rows). Warning only: never a
     gate. Pure."""
+    from backtest.core import holdout_once
     per = budget(trials, per_family_year)
     years: dict[str, dict] = {}
     for cell in per.get("families") or []:
@@ -244,9 +245,12 @@ def study_evidence(trials: list[dict], spent: list[dict], per_family_year: int |
     return {"attempted_trials": tries["total"] if tries else len(trials), "tries_unit": (tries or {}).get("unit"),
             "tries_parts": (tries or {}).get("parts"), "by_source": dict(sorted(sources.items())), "budget": per,
             "years": [years[y] for y in sorted(years)],
-            "holdouts_spent": len(spent), "holdouts": [{k: r.get(k) for k in ("spent_at", "prereg_file", "digest")}
-                                                       | {"ticket": (r.get("detail") or {}).get("ticket")}
+            "holdouts_spent": len(spent), "holdouts": [{k: r.get(k) for k in ("spent_at", "prereg_file", "digest", "window",
+                                                                              "holdout_from", "reader", "read_on", "approval_ref")}
+                                                       | {"ticket": (r.get("detail") or {}).get("ticket"),
+                                                          "words": holdout_once.spent_words([r])}
                                                        for r in spent],
+            "holdout_windows": holdout_once.summary(spent),   # T-3366: "holdout spent on <date> by <what>" per window
             "basis": "every attempted variant of every study and certification attempt counts (T-1585), every search by its "
                      "real number of combinations (T-3363, the count the research library's bar reads); the yearly "
                      "budget is validation.yaml backtest_gate.trial_budget_per_family_year per family; a holdout is "

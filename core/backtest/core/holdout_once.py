@@ -15,9 +15,17 @@ computing and then refused every rerun): the ledger is written first, and one th
 T-3503 (review 13 Nov 2026): a digest alone let a holdout be read again by editing one byte of the pre-registration. A
 spent holdout now also matches by the pre-registration's file name and by its study id (the JSON ``id``, else ``ticket``),
 which every new ledger row records; a changed study is a new file with a new id, registered before its holdout is read.
+
+T-3366 (review 12 Nov, F7): a holdout is spent once ANY analysis reads it, with or without a pre-registration. ``record_read``
+appends a READ event (window, its first session, reader, date, approval reference) to the same append-only ledger, and a
+window with a READ event stays spent whatever later happens to a pre-registration file (``window_spent``; a ``Marker``
+given its ``window`` answers spent too). Every spend row carries ``approval_ref`` (None = no recorded approval, said in its
+words). ``spent_words`` / ``summary`` are the one "holdout spent on <date> by <what>" text every holdout printout shows.
+Nothing in this module rewrites or deletes a ledger row.
 """
 from __future__ import annotations
 
+import argparse
 import hashlib
 import json
 from datetime import datetime, timezone
@@ -63,12 +71,81 @@ def ledger_rows(ledger: Path | None = None) -> list[dict]:
     return rows
 
 
+BACKTEST_HOLDOUT = "BACKTEST_HOLDOUT"   # the nightly backtest's family holdout (stats.json HOLDOUT, backtest.splits)
+READ = "READ"
+
+
+def _approval(detail: dict) -> str | None:
+    value = detail.get("approval_ref") or detail.get("owner")
+    return str(value).strip() or None if value else None
+
+
+def record_read(window: str, holdout_from: str, reader: str, read_on: str, approval_ref: str | None, what: str,
+                ledger: Path | None = None) -> dict:
+    """Append one READ event: ``reader`` (a ticket and its analysis) read ``window``'s holdout (first session ``holdout_from``)
+    on ``read_on``. ``approval_ref`` must be passed (None is recorded as no approval). Raises LedgerNotWritable."""
+    if not (window and holdout_from and reader and read_on and what):
+        raise ValueError("a holdout read needs its window, first holdout session, reader, date and what was read")
+    ledger = ledger or LEDGER
+    row = {"event": READ, "window": window, "holdout_from": holdout_from, "reader": reader, "read_on": read_on,
+           "approval_ref": approval_ref, "what": what,
+           "spent_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+    try:
+        with ledger.open("a", encoding="utf-8", newline="\n") as fh:
+            fh.write(json.dumps(row, sort_keys=True) + "\n")
+    except OSError as exc:
+        raise LedgerNotWritable(f"the holdout ledger {ledger} cannot be written here ({type(exc).__name__})") from exc
+    return row
+
+
+def window_reads(window: str, holdout_from: str | None = None, ledger: Path | None = None) -> list[dict]:
+    """The READ events of ``window`` (of its first session ``holdout_from`` when given), oldest first."""
+    return [r for r in ledger_rows(ledger) if r.get("event") == READ and r.get("window") == window
+            and (holdout_from is None or r.get("holdout_from") == holdout_from)]
+
+
+def window_spent(window: str, holdout_from: str | None = None, ledger: Path | None = None) -> bool:
+    return bool(window_reads(window, holdout_from, ledger))
+
+
+def _row_date(row: dict) -> str:
+    return str(row.get("read_on") or row.get("spent_at") or "?")[:10]
+
+
+def _row_reader(row: dict) -> str:
+    if row.get("event") == READ:
+        return str(row.get("reader"))
+    detail = row.get("detail") or {}
+    return str(detail.get("ticket") or row.get("study_id") or row.get("prereg_file") or "a study")
+
+
+def spent_words(rows: list[dict]) -> str | None:
+    """"holdout spent on <date> by <reader>[; ...]" for spend rows (one window or study), oldest first; None when unspent."""
+    if not rows:
+        return None
+    rows = sorted(rows, key=_row_date)
+    by = "; ".join(f"{_row_date(r)} by {_row_reader(r)}" + ("" if r.get("approval_ref") or _approval(r.get("detail") or {})
+                                                            else " (no recorded approval)") for r in rows)
+    return f"holdout spent on {by}" + (f" ({len(rows)} reads)" if len(rows) > 1 else "")
+
+
+def summary(rows: list[dict] | None = None, ledger: Path | None = None) -> list[dict]:
+    """One row per analysis-read window (window, first session, reads, words) plus one for the pre-registered studies, of
+    ``rows`` (default: the ledger's)."""
+    groups: dict[tuple, list[dict]] = {}
+    for row in ledger_rows(ledger) if rows is None else rows:
+        key = (row["window"], row.get("holdout_from")) if row.get("event") == READ else ("PREREGISTERED_STUDIES", None)
+        groups.setdefault(key, []).append(row)
+    return [{"window": w, "holdout_from": f, "reads": len(g), "words": spent_words(g)} for (w, f), g in groups.items()]
+
+
 class Marker:
     """The spent marker of one pre-registration: ``exists()`` / ``is_file()`` / ``read_text()`` / ``write_text()``, so a
     study's own marker code keeps its shape."""
 
-    def __init__(self, prereg: Path | str, out: Path | str, ledger: Path | None = None):
+    def __init__(self, prereg: Path | str, out: Path | str, ledger: Path | None = None, window: tuple[str, str] | None = None):
         self.prereg, self.out, self.ledger = Path(prereg), Path(out), ledger or LEDGER   # read at call time (tests)
+        self.window = window   # T-3366: (window, first holdout session): spent once any analysis read it
         self.key, self.old_key = digest(prereg), raw_digest(prereg)
         self.study = study_id(prereg)
         self.path = self.out / f"holdout_spent_{self.key}.json"
@@ -85,6 +162,8 @@ class Marker:
                 return row
             if self.study and row.get("study_id") == self.study:     # T-3503: the same study under another file
                 return row
+            if self.window and row.get("event") == READ and (row.get("window"), row.get("holdout_from")) == tuple(self.window):
+                return row                                           # T-3366: an analysis already read this window
         return None
 
     def exists(self) -> bool:
@@ -115,7 +194,7 @@ class Marker:
         except ValueError:
             detail = {"note": text[:200]}
         row = {"digest": self.key, "raw_digest": self.old_key, "prereg_file": self.prereg.name, "study_id": self.study,
-               "out": str(self.out), "spent_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+               "out": str(self.out), "approval_ref": _approval(detail if isinstance(detail, dict) else {}),   # T-3366 "spent_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
                "detail": detail}
         try:
             with self.ledger.open("a", encoding="utf-8", newline="\n") as fh:
@@ -126,5 +205,27 @@ class Marker:
         self.path.write_text(text, encoding=encoding)
 
 
-def marker(prereg: Path | str, out: Path | str, ledger: Path | None = None) -> Marker:
-    return Marker(prereg, out, ledger)
+def marker(prereg: Path | str, out: Path | str, ledger: Path | None = None, window: tuple[str, str] | None = None) -> Marker:
+    return Marker(prereg, out, ledger, window)
+
+
+def main(argv: list[str] | None = None) -> int:  # pragma: no cover - process entry; record_read / summary carry the logic
+    """``read``: record an analysis read of a holdout window; ``show``: the spent words of every window."""
+    parser = argparse.ArgumentParser(prog="python -m backtest.core.holdout_once")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    read = sub.add_parser("read")
+    for name in ("--window", "--holdout-from", "--reader", "--read-on", "--what"):
+        read.add_argument(name, required=True)
+    read.add_argument("--approval-ref", default=None)
+    sub.add_parser("show")
+    args = parser.parse_args(argv)
+    if args.cmd == "read":
+        print(json.dumps(record_read(args.window, args.holdout_from, args.reader, args.read_on, args.approval_ref, args.what)))
+    else:
+        for row in summary():
+            print(f"{row['window']} {row['holdout_from'] or ''}: {row['words']}")
+    return 0
+
+
+if __name__ == "__main__":  # pragma: no cover
+    raise SystemExit(main())

@@ -181,6 +181,12 @@ docker exec marketmind-prod-jobs sh -c "cd /opt/mia && nice -n 10 python -m back
 docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m backtest.multileg_research check"      # config, rows, controls (no data read)
 docker exec marketmind-prod-jobs sh -c "cd /opt/mia && nice -n 10 python -m backtest.multileg_research run --signal FLAG_POLE"
 # Tests (WSL, from core): pytest backtest/tests/test_t3529_multileg_research.py backtest/tests/test_t3481_family_fingerprint.py
+# T-3367: a library rule's cached development figure reruns only when its own cost, development bars or detector code changes; the night's
+# latest.json says why per rule (development_rerun_because). Tests (WSL, from core): pytest backtest/tests/test_t3367_research_cache_key.py
+# T-3366: ANY analysis that reads a holdout records it first (append-only core/backtest/holdout_spent.jsonl; commit the new row), from a checkout
+# where the ledger is writable (Windows, from core):
+python -m backtest.core.holdout_once read --window BACKTEST_HOLDOUT --holdout-from <first holdout session> --reader "<ticket> (<analysis>)" --read-on <YYYY-MM-DD> --what "<file and rows read>" --approval-ref "<owner approval or omit>"
+python -m backtest.core.holdout_once show      # "holdout spent on <date> by <what>" per window. Tests: pytest backtest/tests/test_t3366_holdout_reads.py
 ```
 
 ## Backfill never-recorded 1-minute bars from Kite history (T-3187)
