@@ -45,15 +45,22 @@ export function storiesOn(stories, symbol, aliases = []) {
 
 /** The trader's symbols on the Desk monitor: the underlyings of the open trades and of the ideas waiting. */
 export function monitorSymbols(monitor) {
-  const out = new Set();
+  const {trades, ideas} = monitorSymbolSets(monitor);
+  return [...new Set([...trades, ...ideas])];
+}
+
+/** The monitor's symbols kept apart: open trades (`active`) and waiting Desk ideas (`queue`), each upper-case, once. */
+export function monitorSymbolSets(monitor) {
   const under = v => String(v || '').toUpperCase().match(/^[A-Z&-]+/)?.[0] || '';
+  const trades = new Set();
+  const ideas = new Set();
   for (const row of monitor?.active || []) {
     const s = row.underlying || row.symbol || under(row.tradingsymbol);
-    if (s) out.add(String(s).toUpperCase());
+    if (s) trades.add(String(s).toUpperCase());
   }
   for (const item of monitor?.queue?.items || []) {
     const s = item.symbol || item.payload?.contract?.underlying || under(item.payload?.contract?.tradingsymbol);
-    if (s) out.add(String(s).toUpperCase());
+    if (s) ideas.add(String(s).toUpperCase());
   }
-  return [...out];
+  return {trades: [...trades], ideas: [...ideas]};
 }

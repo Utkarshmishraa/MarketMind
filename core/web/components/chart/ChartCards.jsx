@@ -82,8 +82,8 @@ export function IdeasCard({ideas, loading = false, problem = ''}) {
 }
 
 /** Your leg on this chart: contract, side, quantity, its price word, and whether its fills could be read. */
-export function TradeCard({trade: t, nowMs, fills = [], journalProblem = ''}) {
-  if (!t) return null;
+export function TradeCard({trade: t, nowMs, fills = [], journalProblem = '', samePositions = null, onSelect = null}) {
+  if (!t) return samePositions ? <NoPositionCard rows={samePositions} onSelect={onSelect} /> : null;
   const price = t.status === 'OPEN' && t.price && Number.isFinite(Number(t.price.ltp)) ? positionPriceStatus(t, null, Number.isFinite(nowMs) ? nowMs : Date.now()) : null;
   return (
     <section className={styles.card} aria-labelledby="live-chart-on" data-testid="live-chart-your-trade">
@@ -93,6 +93,22 @@ export function TradeCard({trade: t, nowMs, fills = [], journalProblem = ''}) {
       {journalProblem ? <ReadProblem text={journalProblem} testid="live-chart-journal-problem" />
         : <p className={styles.dim} data-testid="live-chart-fills">Fills {fills.length}</p>}
       <p><a href="/personal-trades">Trades ›</a></p>
+    </section>
+  );
+}
+
+/** No leg is linked to the chart shown: said plainly, with your open legs on the same underlying (a click opens that
+ *  contract's chart). Shown once the positions answered (`rows` an array). */
+function NoPositionCard({rows, onSelect}) {
+  return (
+    <section className={styles.card} aria-labelledby="live-chart-none" data-testid="live-chart-no-position">
+      <h2 id="live-chart-none" className={styles.cardHead}>Your trade</h2>
+      <p className={styles.strong}>No position linked to this chart</p>
+      {rows.length ? <>
+        <p className={styles.dim}>Open on the same underlying:</p>
+        <ul className={styles.fillList} data-testid="live-chart-same-underlying">{rows.map(r => <li key={r.key}>
+          <button type="button" className="ui-chip" onClick={() => onSelect?.(r)} data-key={r.key}>{r.label}</button> <span className={styles.dim}>{r.sub}</span></li>)}</ul>
+      </> : <p className={styles.dim}>No open position on the same underlying</p>}
     </section>
   );
 }

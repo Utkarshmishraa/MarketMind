@@ -30,6 +30,26 @@ export function HoldingsAtOpen({block, showRupees}) {
     {line.text} <span className="ui-chip" data-tone="info">RESEARCH</span></p>;
 }
 
+/** Facts beside Needs a look, never advice: the largest share of the account's holdings value and the largest loss
+ *  since bought (rupees hidden on a viewer host: the percent from cost instead). */
+export function holdingsFactsLines(view, {showRupees = false} = {}) {
+  const lines = [];
+  const top = view.concentration?.largest;
+  if (top) lines.push({id: 'largest', text: `Largest holding: ${top.symbol} · ${share(top.pct)} of your holdings value`});
+  const loss = view.largestLoss;
+  if (loss) {
+    const amount = showRupees ? exactMoney(loss.pnl, {sign: true}) : typeof loss.pnlPct === 'number' ? `down ${fixed(Math.abs(loss.pnlPct), 1)}% from cost` : 'below your buy price';
+    lines.push({id: 'loss', text: `Largest loss since bought: ${loss.symbol} · ${amount}`});
+  } else if (view.holdings?.some((h) => typeof h.pnl === 'number')) lines.push({id: 'loss', text: 'No holding is below your buy price'});
+  return lines;
+}
+
+/** "Sector known for 7 of 9 holdings" (the official NSE industry list; the rest are counted, never guessed). */
+export function sectorCoverageText(view) {
+  const c = view.sectorCoverage;
+  return c && c.total ? `Sector known for ${c.known} of ${c.total} ${c.total === 1 ? 'holding' : 'holdings'}` : '';
+}
+
 function HoldingLine({h, showRupees}) {
   return <li data-testid="holding-line" data-symbol={h.symbol}>
     <b>{h.symbol}</b> · {h.dayChangeText} today
@@ -46,6 +66,9 @@ export function holdingsViewCards(view, {showRupees, kiteAt, closed = false, new
     chip: <span className="ui-chip" data-tone="act">{view.actNow.length}</span>,
     body: <><p className="ui-state" data-testid="holdings-rule">{NEEDS_A_LOOK_RULE}</p>
       <ul className="ui-state" data-testid="holdings-act-now">{view.actNow.map((h) => <HoldingLine key={h.symbol} h={h} showRupees={showRupees} />)}</ul></>});
+  const facts = holdingsFactsLines(view, {showRupees});
+  if (facts.length) cards.push({id: 'hold-facts', title: 'Largest holding and loss', ...base,
+    body: <ul className="ui-state" data-testid="holdings-facts">{facts.map((f) => <li key={f.id} data-fact={f.id}>{f.text}</li>)}</ul>});
   if (view.watch.length) cards.push({id: 'watch', title: 'Keep an eye on', ...base,
     body: <ul className="ui-state" data-testid="holdings-watch">{view.watch.map((h) => <HoldingLine key={h.symbol} h={h} showRupees={showRupees} />)}</ul>});
   // T-2560: the news read failed with nothing to show: say so with a Retry of the news read only (never "no news")
@@ -63,6 +86,7 @@ export function holdingsViewCards(view, {showRupees, kiteAt, closed = false, new
       {largest ? <p className="ui-state">Largest: {largest.symbol}, {share(largest.pct)} of the portfolio · top three {share(topThreePct)}</p>
         : <EmptyState state="waiting" what="Kite last prices" reason="Each holding's share of the portfolio needs its last price from Kite." />}
       <ul className="ui-state">{perStock.slice(0, 8).map((s) => <li key={s.symbol}>{s.symbol} {share(s.pct)}</li>)}</ul>
+      {sectorCoverageText(view) ? <p className="ui-state" data-testid="holdings-sector-coverage">{sectorCoverageText(view)}</p> : null}
       {view.sectorsKnown ? <ul className="ui-state" data-testid="holdings-sectors">{view.sectors.map((s) => <li key={s.sector}>{s.sector} {share(s.pct)}</li>)}</ul> : null}
       {view.sectorNote ? <p className="ui-state" data-testid="holdings-sector-note">{view.sectorNote}</p> : null}
       {view.sectorSources?.length ? <p className="ui-state" data-testid="holdings-sector-source">Sectors: {view.sectorSources.join('; ')}</p> : null}

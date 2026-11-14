@@ -555,7 +555,7 @@ describe('T-2507 the Dashboard KPI strip (design 8.2)', () => {
     const news = { data: { fetchedAt: `${D}T11:40:00+05:30`, items: [{ id: 1, title: 'x', tickers: ['RELIANCE'] }, { id: 2, title: 'y', tickers: ['ITC'] }] }, error: '' };
     const mine = { ...monitor, active: [], queue: { items: [{ event_id: 'r1', symbol: 'RELIANCE' }] } };
     const view = buildView(inputs(ist(D, '11:00:00'), { news, monitor: { data: mine, error: '' } }));
-    expect(dashboardKpis(view).find(k => k.id === 'news')).toMatchObject({ value: '1', unit: 'story', change: 'RELIANCE' });
+    expect(dashboardKpis(view).find(k => k.id === 'news')).toMatchObject({ value: '1', unit: 'story', change: 'RELIANCE · 0 on open trades, 1 on Desk ideas' });
     const html = renderToStaticMarkup(<DashboardView view={view} ui={ui} set={set} universe={universe} now={ist(D, '11:00:00')} />);
     expect(html).not.toMatch(/data-testid="dash-news"|Market news/);
   });

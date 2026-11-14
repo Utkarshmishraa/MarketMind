@@ -31,7 +31,7 @@ import WaitingActions from './WaitingActions';
 import {isTrustedAppHostname} from '@/lib/backend-transport';
 import {ageText, caseView, dayBanner, defaultRow, deskMode, deskRead, deskSections, focusRow, kpiLine, myStrategyCount,
   needsYouCount, onlyMine, partLines, replaySteps, rowsAt, scannerLine, toneOf, INSTRUMENTS, SIDES, segmentSections,
-  segmentButtonCounts} from './desk-view-model';
+  segmentButtonCounts, segmentCountWords} from './desk-view-model';
 import {baseTitle, setPageTitle} from '@/components/alerts-global/tab-title';
 import styles from './DeskView.module.css';
 
@@ -203,8 +203,10 @@ export function DeskScreen({body, error = '', updatedAt = null, onRetry = null, 
       {[['inst', INSTRUMENTS, inst, 'Instrument'], ['side', SIDES, side, 'Side']].map(([id, opts, cur, name]) =>
         <div key={id} role="group" aria-label={name} className={styles.segRow}>
           {opts.map(([k, label]) => <button key={k} type="button" className="ui-btn" aria-pressed={cur === k} data-segment={`${id}:${k}`}
+            title={id === 'inst' ? segmentCountWords(k, side, counts.inst[k]) : segmentCountWords(inst, k, counts.side[k])}
             onClick={() => choose({[id]: k})}>{label} {counts[id][k]}</button>)}
         </div>)}
+      <p className={styles.dim} data-testid="desk-segment-count">{segmentCountWords(inst, side, counts.inst[inst])}</p>
     </div>
     {mineCount || mine ? <button type="button" className="ui-btn" aria-pressed={mine} data-testid="my-strategy-filter" onClick={() => setMine(on => !on)}>
       {mine ? 'Show all ideas' : `My strategy only (${mineCount})`}</button> : null}
