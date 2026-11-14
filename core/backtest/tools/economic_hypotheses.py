@@ -256,7 +256,8 @@ def _sessions_after(sch, day: date, n: int) -> date | None:
 def iv_percentile(inp: rr.RuleInput, p: dict, reading: str) -> list[dict]:
     if underlying_of(inp.symbol) is None or not inp.fo_eod:
         return []
-    sch, rate, hold, out = inp.schedule, _rate(), int(p["hold_sessions"]), []
+    from backtest.core.engine import dated_lot
+    sch, rate, hold, out, model = inp.schedule, _rate(), int(p["hold_sessions"]), [], _model()
     days = sorted(inp.fo_eod)
     last = days[-1]
     history: list[tuple[date, float]] = []
@@ -272,17 +273,20 @@ def iv_percentile(inp: rr.RuleInput, p: dict, reading: str) -> list[dict]:
             continue
         kind = "low" if 100.0 * sum(v < iv for v in window) / len(window) < float(p["pctl"]) else "other"
         later = {(r.expiry, float(r.strike), r.option_type): r for r in (inp.fo_eod.get(exit_day) or [])}
+        lot = dated_lot(underlying_of(inp.symbol), date.fromisoformat(expiry), model, 0)[0] or None   # T-3604: the contract's NSE lot
         for side in ("CE", "PE"):
             entry = float(legs[side].close)
             if exit_day > last:
-                gross, outcome = None, "OPEN"
+                gross, outcome, premium_exit = None, "OPEN", None
             else:
                 r = later.get((expiry, strike, side))
                 if r is None or not r.contracts or not r.close:
                     continue                                  # no trade printed on the exit day: no exit price, no trade
-                gross, outcome = (float(r.close) - entry) / fwd * 100, "CLOSE"
+                premium_exit = float(r.close)
+                gross, outcome = (premium_exit - entry) / fwd * 100, "CLOSE"
             ev = rr.event(f"{kind}|{side}", reading, 1, day, day, fwd, None, None, gross, outcome, fwd, None)
-            ev["held_sessions"] = hold
+            # T-3604: the option's own fills, so the row is charged as the option bought (research_rules costs "option")
+            ev.update(held_sessions=hold, premium_entry=entry, premium_exit=premium_exit, lot=lot, exit_day=exit_day.isoformat())
             out.append(ev)
     return out
 

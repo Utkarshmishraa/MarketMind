@@ -20,6 +20,8 @@
 #   timeframe        day | 5minute (the bars read; a detector may resample the 5-minute bars to longer candles by the one resampler, T-3249)
 #   sides            both | long | short (what the detector reads; its variants say it per event)
 #   costs            futures (one futures round trip, costs.yaml) | delivery (equity delivery on Rs 1,00,000, costs.yaml)
+#                    | option (T-3604: the option bought, on the detector's real premiums: option_charges.trade_net, STT at the sale date,
+#                    stamp on the buy, the measured spread and execution excess; theta is in the premium, never charged again)
 #   registered       the day the rule was fixed: FORWARD sessions are the ones after it
 #   warmup_sessions  how many sessions before the first forward session the forward run reads as look-back for the pattern (no outcome is ever
 #                    computed for a signal before the first forward session); "all" when the definition needs the whole history (a life high)
@@ -2122,7 +2124,7 @@ rules:
     universe: [NIFTY, BANKNIFTY]
     timeframe: day
     sides: long
-    costs: futures
+    costs: option
     registered: 2026-11-14
     warmup_sessions: 260
     status: NOT CERTIFIED

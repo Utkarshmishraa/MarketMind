@@ -60,7 +60,7 @@
       "primary": {"pctl": 30, "lookback_days": 365, "min_history": 200, "hold_sessions": 3},
       "neighbours": {"20th": {"pctl": 20}, "40th": {"pctl": 40}},
       "completed": "2026-11-14 IST (T-3603), before any figure of this rule existed (the store was never read for it): the 14 Nov values (1-year window, 30th percentile, neighbours 20th and 40th) are unchanged; what 14 Nov did not state is fixed here: both option types as lines, the monthly futures-listed contract, the ATM strike rule, hold_sessions 3 (the owner's hold rule 7 Nov 2026, a monthly option 2-3 sessions: config/tomorrow_watchlist.yaml, T-3165), min_history 200 (UNCALIBRATED house value)",
-      "note": "development starts at the store's first file (NSE F&O bhavcopy from 2018-01-01, T-3449 / T-3524) and the first trade waits for min_history IVs (about late 2018). Costs as the row registered (futures round trip, % of the underlying), an option buyer's real charges and spread are higher: the forward record is charged as the option alerted"
+      "note": "development starts at the store's first file (NSE F&O bhavcopy from 2018-01-01, T-3449 / T-3524) and the first trade waits for min_history IVs (about late 2018). Costs (T-3604, 14 Nov 2026, before any figure: the store had not been read): the option buyer's own round trip on the real premiums (research_rules costs option: option_charges.trade_net, 1 lot of the contract's dated NSE lot, STT at the sale date, the measured spread and execution excess), as % of the future at entry, in development and forward alike; theta is in the premium change, not charged again"
     }
   },
   "unavailable": {
