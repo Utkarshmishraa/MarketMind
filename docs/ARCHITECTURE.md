@@ -1,8 +1,11 @@
-# Architecture (updated 29 Oct 2026, develop `667dc2f3`)
+# Architecture (updated 14 Nov 2026)
 
-This file describes the code as it is on `develop`. **Live** today is build `e2d17931` (27 Oct, read from the running
-containers' `MARKETMIND_BUILD_SHA`); everything marked *merged, not yet live* below is on `develop` and reaches the
-live app with the next release. The target is the owner's architecture of 21 Oct (`docs/architecture/target-2026-10/`)
+This file describes the code as it is on `develop`.
+- **Latest reviewed source commit:** develop `049f1e2ab` (14 Nov 2026).
+- **Latest verified live build:** `df5c5069c` for the app and the collector (read from the running containers'
+  `MARKETMIND_BUILD_SHA`); `main` is `8f55260d2`.
+
+Everything marked *merged, not yet live* below is on `develop` and reaches the live app with the next release. The target is the owner's architecture of 21 Oct (`docs/architecture/target-2026-10/`)
 and the 26 Oct review (`543472879:docs/reviews/2026-10-26-architecture-review.md`, Option C: protected collector project plus the
 hardened Python app). Generated pictures of the running system (every box read from its source file):
 `docs/architecture/diagrams/` (`python scripts/architecture_diagrams.py`). Section 2 is generated; never edit it by hand.
