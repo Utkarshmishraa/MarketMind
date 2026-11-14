@@ -325,7 +325,9 @@ async def _qualify(deps: LaneDeps, triggers: list, day: date, qcfg: dict, book=N
                                                       {**routed, "agree": 0, "passed": False,
                                                        "refusal": "the underlying's bars could not be read"})
             continue
-        out[t.trigger_id] = qualify.judge(t, bars, rule, market, routed)
+        tok = token_of[t.trigger_id]   # T-3594: an opening range on a provisional first bar says so
+        fb = deps.first_bar(tok, day) if deps.first_bar is not None and tok is not None else None
+        out[t.trigger_id] = qualify.judge(t, bars, rule, market, routed, first_bar=fb)
     return out
 
 

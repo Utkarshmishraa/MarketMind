@@ -357,6 +357,12 @@ SETTING_UP = the intake NEW_IDEA of T-3092.
   writes `paper_ledger_revisions` (append-only, old and new value) for every stored figure it changes (a settling OPEN
   row is not a revision; a dropped row is) and the session read labels the row ("Revised 17 Nov: net R was +1.20 R,
   now +0.95 R").
+- *T-3594 first-bar note (built)*: when the signal engine replaces a stock's tick-built first bar with Kite's settled
+  candle (T-3593) after an alert of that stock went out, the alert gets ONE `alert_updates` row `FIRST_BAR_CORRECTED`
+  ("First bar corrected at 09:21, after this alert was sent: ... high 805.00 -> 806.50. This alert keeps the levels it
+  was sent with"), read from GET /bars' `first_bar` block (`bar_source.first_bars`); it is a note, never the alert's
+  state (`service.NOTES`). Until settled, the decisions' opening-range text (confirmation, the lane's qualification and
+  scenarios) says "opening range provisional (live ticks)".
 - *Closing*: a closing fact first writes the CLOSED update; the entry alerts move to history only when the closing fact
   itself reached the user above INFO (a new alert of the same idea); a silent close keeps them open with the update
   until their TTL or the user's dismissal. ACTIVATED still replaces NEW_IDEA as the idea's next stage (both rang).

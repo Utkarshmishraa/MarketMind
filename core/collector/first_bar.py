@@ -28,9 +28,11 @@ import dataclasses
 from datetime import datetime, timedelta
 from typing import Optional
 
+from shared.contracts.engine_bars import FIRST_BAR_PROVISIONAL
+
 from .types import Bar, Condition, Signal
 
-PROVISIONAL = "provisional (live ticks)"
+PROVISIONAL = FIRST_BAR_PROVISIONAL   # the words of the /bars contract (shared.contracts.engine_bars)
 SETTLED = "Kite settled first candle"
 FIRST_BAR_CALLER = "signal-engine-first-bar"   # kite_limits.yaml lanes: an unlisted tag is the normal lane
 ATTEMPTS = 5          # UNCALIBRATED: reads per stock and day before the first bar stays provisional (said on the row)
@@ -88,6 +90,18 @@ def view(record: Optional[dict]) -> dict:
     """The block a reader shows beside an opening-range or day high / low level (scanner row, GET /bars)."""
     r = record or pending()
     return {"basis": basis(r), "state": r.get("state", "PROVISIONAL"), "note": r.get("note")}
+
+
+def read_view(record: Optional[dict]) -> dict:
+    """GET /bars' block (T-3594): ``view`` plus, once settled, when (``at``) and the first bar's high / low the settled
+    candle moved ({"high": [tick-built, settled]}): what the ideas service writes into a sent alert's updates."""
+    out = view(record)
+    r = record or {}
+    if r.get("state") == "SETTLED" and r.get("at"):
+        live, kite, moved = r.get("provisional") or {}, r.get("settled") or {}, r.get("moved") or []
+        out.update(at=r["at"], moved={w: [live[k], kite[k]] for k, w in (("h", "high"), ("l", "low"))
+                                      if k in moved and k in live and k in kite})
+    return out
 
 
 def label_signal(sig: Signal, record: Optional[dict]) -> Signal:

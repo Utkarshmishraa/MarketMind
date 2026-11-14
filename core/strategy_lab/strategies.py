@@ -12,12 +12,13 @@ from dataclasses import dataclass, field
 from datetime import datetime, time
 from typing import Callable, Optional
 
+import shared.session
 from strategy_lab.spec import StrategySpec
 
 
 @dataclass(frozen=True)
 class Bar5:
-    ts_open: datetime            # IST, 09:15-anchored
+    ts_open: datetime            # IST, anchored on the day's session open (shared.session.grid_open)
     o: float
     h: float
     l: float
@@ -115,11 +116,21 @@ def _decide(spec: StrategySpec, view: BarView, direction: str, close_at: datetim
                                   "bars": len(view.bars)})
 
 
+def _starts_at_open(bar: Bar5) -> bool:
+    """T-3594: the first bar opens at the day's session open from the one session owner (shared.session.grid_open: the
+    era's open, a special session's own, e.g. Muhurat 8 Nov 2026 at 14:20), never a hard-coded 09:15. No schedule at all
+    fails closed (no opening range)."""
+    try:
+        return bar.ts_open.time() == shared.session.grid_open(bar.ts_open.date())
+    except ValueError:
+        return False
+
+
 def s01_orb(spec: StrategySpec, view: BarView, close_at: datetime) -> Optional[Decision]:
     p = spec.params
     n = int(p["or_minutes"]) // 5
     bars = view.bars
-    if len(bars) <= n or bars[0].ts_open.time() != time(9, 15):
+    if len(bars) <= n or not _starts_at_open(bars[0]):
         return None                                       # range still forming, or session start missing
     rng = bars[:n]
     orh, orl = max(b.h for b in rng), min(b.l for b in rng)

@@ -20,7 +20,7 @@ from __future__ import annotations
 import json
 import logging
 import sqlite3
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Iterable
 
 from ideas.alerts import config as service_config, signal_groups
@@ -1280,7 +1280,8 @@ def _last_updates(conn: sqlite3.Connection, alert_ids: Iterable[str]) -> dict[st
     for start in range(0, len(ids), 400):
         chunk = ids[start:start + 400]
         for r in _dicts(conn.execute(f"SELECT alert_id, at, state, words FROM alert_updates WHERE alert_id IN"
-                                     f" ({','.join('?' * len(chunk))}) ORDER BY id", chunk)):
+                                     f" ({','.join('?' * len(chunk))}) AND state NOT IN ({','.join('?' * len(NOTES))})"
+                                     f" ORDER BY id", (*chunk, *NOTES))):
             out[str(r["alert_id"])] = {"state": r["state"], "words": r["words"], "since": r["at"]}
     return out
 
@@ -1344,6 +1345,58 @@ def _save_track(conn: sqlite3.Connection, track: dict, now: datetime) -> None:
     conn.execute(f"INSERT INTO alert_lifecycle ({','.join(cols)}) VALUES ({','.join('?' * len(cols))}) ON CONFLICT"
                  f" (session, idea_id) DO UPDATE SET {','.join(f'{c}=excluded.{c}' for c in cols if c not in ('session', 'idea_id'))}",
                  tuple(values[c] for c in cols))
+
+
+# T-3594: an update row that is a NOTE on a sent alert, never its lifecycle state (the alert's own last state skips it)
+FIRST_BAR_CORRECTED = "FIRST_BAR_CORRECTED"
+NOTES = (FIRST_BAR_CORRECTED,)
+
+
+def _num(x: float) -> str:
+    return f"{x:,.2f}"
+
+
+def first_bar_words(block: dict | None, sent_at: str | None) -> str | None:
+    """The correction note of one sent alert, or None: Kite's settled first candle (a GET /bars first_bar block,
+    shared.contracts.engine_bars.first_bar_block) moved the first bar's high or low AFTER the alert was sent. The
+    alert is never changed (T-3549 / T-3554): the note says old -> new and that the alert keeps the levels it was sent with."""
+    if not block or block.get("state") != "SETTLED" or not block.get("moved") or block.get("at") is None:
+        return None
+    sent = parse_time(sent_at) if sent_at else None
+    if sent is None or sent >= block["at"]:
+        return None
+    changes = "; ".join(f"{name} {_num(old)} -> {_num(new)}" for name, (old, new) in block["moved"].items())
+    from ideas.clock import ist_hhmm
+    return (f"First bar corrected at {ist_hhmm(block['at'])}, after this alert was sent: Kite's settled first candle"
+            f" moved the first-bar {changes}. This alert keeps the levels it was sent with.")
+
+
+def first_bar_notes(conn: sqlite3.Connection, session: str, now: datetime,
+                    blocks: dict[str, dict] | None = None) -> int:
+    """T-3594: every alert of ``session`` sent before its stock's first bar was corrected gets ONE append-only update
+    (FIRST_BAR_CORRECTED) naming the old and the new first-bar high / low. ``blocks``: {symbol: first_bar block}
+    (default: what the signal engine's GET /bars last said, ideas.bar_source.first_bars). Returns the notes written."""
+    if blocks is None:
+        from ideas import bar_source
+        blocks = bar_source.first_bars(date.fromisoformat(session))
+    moved = {s.upper(): b for s, b in blocks.items() if b.get("state") == "SETTLED" and b.get("moved") and b.get("at")}
+    if not moved or not has_lifecycle(conn) or not has_sent_messages(conn):
+        return 0
+    latest = _iso(max(b["at"] for b in moved.values()))
+    rows = conn.execute("SELECT m.alert_id, m.idea_id, m.episode, m.sent_at, json_extract(m.message_json, '$.symbol')"
+                        " FROM alert_sent_messages m WHERE m.session=? AND m.sent_at < ? AND NOT EXISTS (SELECT 1 FROM"
+                        " alert_updates u WHERE u.alert_id=m.alert_id AND u.state=?) ORDER BY m.id",
+                        (session, latest, FIRST_BAR_CORRECTED)).fetchall()
+    written = 0
+    for alert_id, idea_id, episode, sent_at, symbol in rows:
+        words = first_bar_words(moved.get(str(symbol or "").upper()), sent_at)
+        if words is None:
+            continue
+        track = {"session": session, "idea_id": idea_id, "alert_id": alert_id, "episode": episode}
+        _write_update(conn, track, {"state": FIRST_BAR_CORRECTED, "at": _iso(now), "reason": "first bar corrected",
+                                    "group": None, "words": words}, LIFECYCLE)
+        written += 1
+    return written
 
 
 def _write_update(conn: sqlite3.Connection, track: dict, move: dict, producer: str) -> None:
@@ -1527,6 +1580,8 @@ def lifecycle_in(conn: sqlite3.Connection, seen: list[tuple[dict, str | None]], 
             _write_update(conn, track, move, LIFECYCLE)
             counts[move["state"]] = counts.get(move["state"], 0) + 1
         _save_track(conn, track, now)
+    if (noted := first_bar_notes(conn, session, now)):   # T-3594: a corrected first bar is a note, never a change
+        counts[FIRST_BAR_CORRECTED] = noted
     return counts
 
 

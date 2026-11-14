@@ -312,7 +312,7 @@ def _baseline(store, params: dict, five: list[Bar], judge_all: bool = False):
 @pytest.fixture
 def judged(monkeypatch):
     """qualify.judge recording the rule it was given and passing: the decisions then hinge on the router and checks."""
-    def judge(trigger, bars, cfg, market=None, routed=None):
+    def judge(trigger, bars, cfg, market=None, routed=None, first_bar=None):
         return qualify.Qualification(True, 4.0, "Qualified: test", {**(routed or {}), "agree": 4, "passed": True})
     monkeypatch.setattr(qualify, "judge", judge)
 

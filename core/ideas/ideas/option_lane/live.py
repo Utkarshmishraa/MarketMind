@@ -14,6 +14,7 @@ import logging
 from datetime import date, datetime, timedelta
 
 import shared.session
+from ideas import bar_source
 from ideas import clock as clk
 from ideas.clock import IST
 from ideas.ideas import ban_gate, liquidity, my_strategies
@@ -137,7 +138,8 @@ class LiveLane:
                         clock=svc.clock, monotonic=clk.monotonic, recorder=record.StoreRecorder(svc.store),
                         schedule=self._schedule(), pending=self.pending, follow=self.follow,
                         scanner=getattr(getattr(svc, "next_up", None), "lane_rows", None),
-                        ban=lambda day: ban_gate.status(getattr(svc, "ban_list", None), day))
+                        ban=lambda day: ban_gate.status(getattr(svc, "ban_list", None), day),
+                        first_bar=lambda token, day: bar_source.first_bar(token=token, day=day))
 
     def _schedule(self):
         """The service's loaded session schedule (None: shared.session loads it): no file stat on the event loop."""

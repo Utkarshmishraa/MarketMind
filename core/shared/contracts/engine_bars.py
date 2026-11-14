@@ -64,6 +64,40 @@ def parse_bars_body(payload) -> tuple[list[MinuteRow], datetime | None, datetime
     return out, covers, through
 
 
+# T-3593 / T-3594: a stock's first 1-minute bar of today on the /bars body (``first_bar``, collector/first_bar.py
+# read_view): Kite's settled candle (state SETTLED) or the tick-built one until it is read (PROVISIONAL / GAVE_UP). The
+# words every reader shows beside an opening-range level while it rests on the tick-built bar.
+FIRST_BAR_PROVISIONAL = "provisional (live ticks)"
+FIRST_BAR_SETTLED = "SETTLED"
+
+
+def first_bar_block(payload) -> dict | None:
+    """The /bars body's ``first_bar`` block ({basis, state, note[, at, moved]}), None when absent or malformed. ``moved``:
+    {"high" | "low": (tick-built value, Kite's settled value)} of the levels the settled candle changed."""
+    block = payload.get("first_bar") if isinstance(payload, dict) else None
+    if not isinstance(block, dict) or not isinstance(block.get("state"), str):
+        return None
+    out = {"basis": block.get("basis"), "state": block["state"], "note": block.get("note")}
+    at = _ts(block.get("at"))
+    moved = block.get("moved")
+    if block["state"] == FIRST_BAR_SETTLED and at is not None and isinstance(moved, dict):
+        levels = {}
+        for name in ("high", "low"):
+            pair = moved.get(name)
+            if isinstance(pair, (list, tuple)) and len(pair) == 2:
+                try:
+                    levels[name] = (float(pair[0]), float(pair[1]))
+                except (TypeError, ValueError):
+                    return None
+        out.update(at=at, moved=levels)
+    return out
+
+
+def first_bar_provisional(block: dict | None) -> bool:
+    """True when a first_bar block says the first bar is not Kite's settled candle yet (no block: nothing to say)."""
+    return block is not None and block.get("state") != FIRST_BAR_SETTLED
+
+
 # ----------------------------------------------------------------------------- the one 1m -> N-minute resampler (T-2988)
 # The anchor of the bucket grid, named by every caller. Each former copy had its own (6 Nov service audit F4); each is
 # kept as it was, so no bar moves: golden tests per former copy (ideas/backtest/broker tests test_t2988_*).
