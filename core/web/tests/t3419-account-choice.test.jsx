@@ -10,7 +10,7 @@ import {renderToStaticMarkup} from 'react-dom/server';
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
 import {DEFAULT_ACCOUNT, ACCOUNT_KEY, readAccountChoice, saveAccountChoice, withAccount} from '../lib/account-choice.js';
 import AccountSelector from '../components/ui/AccountSelector.jsx';
-import {totalsKpis} from '../lib/trade-totals.js';
+import {totalsKpis, TODAY_LABEL} from '../lib/trade-totals.js';
 import {getTradesView, mergeView, viewScope} from '../lib/trades-view.js';
 import {extraKpis} from '../components/trades/trades-extras.js';
 import Results from '../components/trades/Results.jsx';
@@ -68,10 +68,10 @@ describe('T-3419 the one account selector', () => {
 describe('T-3419 Trades honours the choice', () => {
   const one = (net, open) => ({today: {net, open, is_today: true, trades: 1, won: 1, lost: 0}, week: {net: net * 2, trades: 2}});
   it('A or B: one account\'s three tiles; Both: each account\'s own tiles, named, never one total', () => {
-    expect(totalsKpis({state: 'ok', ...one(300, 100)}).map(t => t.label)).toEqual(['Net today', 'Open P&L', 'Net this week']);
+    expect(totalsKpis({state: 'ok', ...one(300, 100)}).map(t => t.label)).toEqual([TODAY_LABEL, 'Open P&L', 'Net this week']);
     const both = totalsKpis({state: 'ok', accounts: [{account: CHOICES[0], ...one(-700, 9000)}, {account: CHOICES[1], ...one(3400, 1500)}]});
-    expect(both.map(t => t.label)).toEqual(['Net today · Account A', 'Open P&L · Account A', 'Net this week · Account A',
-      'Net today · Account B (main)', 'Open P&L · Account B (main)', 'Net this week · Account B (main)']);
+    expect(both.map(t => t.label)).toEqual([`${TODAY_LABEL} · Account A`, 'Open P&L · Account A', 'Net this week · Account A',
+      `${TODAY_LABEL} · Account B (main)`, 'Open P&L · Account B (main)', 'Net this week · Account B (main)']);
     expect(both.map(t => t.numeric)).toEqual([-700, 9000, -1400, 3400, 1500, 6800]);   // the server's figures, none added
     expect(new Set(both.map(t => t.id)).size).toBe(6);
   });

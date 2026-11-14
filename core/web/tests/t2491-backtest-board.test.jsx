@@ -95,7 +95,10 @@ describe('Paper: one row per family, numbers first', () => {
     expect(Object.keys(k)).toEqual(['paper', 'net', 'hit', 'replay']);
     expect(k.hit.label).toBe('Target 1 first');   // T-3406: short (the long label was cut off on a narrow tile)
     expect(k.paper).toMatchObject({asOf: '2026-10-30T10:53:22Z', stale: false});
-    expect(k.paper).toMatchObject({value: '78', unit: 'trades'});
+    expect(k.paper).toMatchObject({value: '120', unit: 'ideas', change: '78 scored observations · minimum 30 to judge'});
+    // a body without live_rows: the sum is shown, called what it is (scored observations), never trades
+    const bare = Object.fromEntries(paperKpis({live: {...LIVE, live_rows: undefined}, replay: null}).map(x => [x.id, x]));
+    expect(bare.paper).toMatchObject({value: '78', unit: 'scored observations', change: 'minimum 30 to judge'});
     expect(k.net).toMatchObject({value: '−₹1.27 L', change: '4 wk · 1 lot', changeKind: 'money'});
     expect(k.hit).toMatchObject({value: '45%', change: 'break-even 64%'});
     expect(k.replay).toMatchObject({value: '2', change: 'REPLAY / SIMULATED'});

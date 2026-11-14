@@ -17,6 +17,12 @@ export const TRADES_KPI_HELP = Object.freeze({
   week: 'Your trades closed since Monday, after charges, from your Kite fills; open positions are apart. Red means a loss this week.',
 });
 
+// Review 14 Nov 2026: "Net today" read like the day's move, but the figure sums the trades closed today and each open
+// position from its OWN entry, less today's charges; the tile now says exactly that. (Today's M2M from the previous
+// close is a different figure and is not shown here.)
+export const TODAY_LABEL = "Positions P&L from entry, less today's charges";
+const dayLabel = label => `Positions P&L from entry, less charges · ${label}`;
+
 /** "3 trades · 2 won · 1 lost" (the counts the service sent). */
 export function tradesWords(t = {}) {
   if (!isNum(t.trades)) return '';
@@ -36,7 +42,7 @@ export function totalsKpis(part, {loading = false, builtAt = null} = {}) {
     numeric: isNum(value) ? value : null, changeKind: 'money', rules: MONEY_RULES, asOf: builtAt, ...extra});
   if (!part || part.state === 'unreadable') {
     const reason = part?.reason || (loading ? undefined : 'Not read yet.');
-    return [tile('today', 'Net today', null, {loading, reason}), tile('open', 'Open P&L', null, {loading, reason}),
+    return [tile('today', TODAY_LABEL, null, {loading, reason}), tile('open', 'Open P&L', null, {loading, reason}),
       tile('week', 'Net this week', null, {loading, reason})];
   }
   // T-3419 (owner 12 Nov 2026): Both = each Kite account's own three tiles, side by side, named; never one mixed total
@@ -50,7 +56,7 @@ function accountTiles(tile, block, scope) {
   const closed = today.is_today === false;
   const id = k => (scope ? `${k}-${block.account?.letter || block.account?.id}` : k);
   return [
-    tile(id('today'), (closed ? `Net · ${today.label}` : 'Net today') + scope, today.net, {help: TRADES_KPI_HELP.today,
+    tile(id('today'), (closed ? dayLabel(today.label) : TODAY_LABEL) + scope, today.net, {help: TRADES_KPI_HELP.today,
       change: dayWords(today), stale: today.word === 'stale', closed, reason: isNum(today.net) ? undefined : today.help || 'Not known yet.'}),
     tile(id('open'), `Open P&L${scope}`, today.open, {help: TRADES_KPI_HELP.open, closed,
       reason: isNum(today.open) ? undefined : 'A position has no price yet.'}),

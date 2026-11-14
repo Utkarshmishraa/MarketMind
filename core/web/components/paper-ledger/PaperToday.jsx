@@ -21,7 +21,8 @@ export function RowDetail({row}) {
       {key: 'rupees', label: trade ? 'Open, not booked' : 'Result', value: row.rupees, foot: row.costs || 'after costs', tone: row.tone},
       {key: 'r', label: 'R', value: row.r, foot: 'risk units'},
       {key: 'entry', label: 'Entry', value: row.entryPrice, foot: row.entry},
-      {key: 'exit', label: trade ? 'Now' : 'Exit', value: row.exitPrice, foot: trade ? row.priceBasis || 'no price' : row.exit},
+      {key: 'exit', label: trade ? row.priceLabel : 'Exit', value: trade ? row.priceValue : row.exitPrice,
+        foot: trade ? [row.priceBasis || 'no price', row.priceDay].filter(Boolean).join(' · ') : row.exit},
     ]}
     why={<><Chip tone="dec">{row.paper}</Chip> {row.status}</>}
     rows={[{label: 'Type', value: row.type}, {label: 'Side', value: row.side}, {label: 'Size', value: row.lot}, {label: 'Opened', value: row.carried},

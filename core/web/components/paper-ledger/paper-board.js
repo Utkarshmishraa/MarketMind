@@ -16,19 +16,23 @@ const STALE_AFTER_S = 36 * 3600;   // the paper scores are built once a session:
 const SPLIT = {development: 'Development', holdout: 'Holdout', embargo: 'Embargo'};
 export const splitWord = s => SPLIT[s] || (s ? String(s).replace(/_/g, ' ') : 'Split not recorded');
 
-/** Paper results: total scored LIVE trades; the minimum is a sample requirement, never a denominator. */
+/** Paper results: the distinct LIVE paper ideas (the server's live_rows: one ledger row per idea); the cells' n summed is
+ *  "scored observations", never called trades or ideas. The minimum is a sample requirement, never a denominator. */
 export function paperKpi(paper, errors = {}) {
-  const help = 'Live paper trades scored by the server, against the minimum sample before a result means anything.';
-  const source = 'paper-ledger cells[].n vs min_n';
+  const help = 'Live paper ideas scored by the server, against the minimum sample before a result means anything.';
+  const source = 'paper-ledger live_rows; cells[].n summed as scored observations vs min_n';
   if (paper === undefined && !errors.paper) return {id: 'paper', label: 'Paper results', value: null, loading: true, help, source};
   if (!paper || paper.status === 'UNAVAILABLE') return {id: 'paper', label: 'Paper results', value: null, reason: paper?.reason || 'the paper ledger did not answer', help, source};
   const cells = list(paper.cells);
-  const n = cells.reduce((s, c) => s + (num(c.n) || 0), 0);
+  const observed = cells.reduce((s, c) => s + (num(c.n) || 0), 0);
+  const ideas = num(paper.live_rows);
   const min = num(paper.min_n);
   const enough = cells.filter(c => c.status !== 'INSUFFICIENT_SAMPLE').length;
   const built = list(paper.runs).at(-1)?.built_at || null;
-  return {id: 'paper', label: 'Paper results', value: String(n), unit: 'trades',
-    change: min === null ? 'minimum not reported' : `minimum ${min} to judge`, state: enough ? 'info' : 'act',
+  const minText = min === null ? 'minimum not reported' : `minimum ${min} to judge`;
+  const head = ideas === null ? {value: String(observed), unit: 'scored observations', change: minText}
+    : {value: String(ideas), unit: ideas === 1 ? 'idea' : 'ideas', change: `${observed} scored observations · ${minText}`};
+  return {id: 'paper', label: 'Paper results', ...head, state: enough ? 'info' : 'act',
     asOf: built, staleAfterS: STALE_AFTER_S, stale: Boolean(paper.freshness?.stale),   // T-2507: the old Scores built tile's "last scores kept"
     help: `${help} ${enough} of ${cells.length} idea types have enough (per type).${enough ? '' : ' Too few to judge.'}`, source};
 }

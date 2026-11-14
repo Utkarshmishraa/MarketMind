@@ -11,7 +11,7 @@ import {describe, expect, it, vi} from 'vitest';
 import {renderWithQuery} from './support/render-query.jsx';
 import {CAPS_CODE, CAPS_OK} from './support/plain-words-guard';
 import {mergeView, hasOpen, rowsOf} from '../lib/trades-view.js';
-import {totalsKpis, tradesWords, TRADES_KPI_HELP} from '../lib/trade-totals.js';
+import {totalsKpis, tradesWords, TRADES_KPI_HELP, TODAY_LABEL} from '../lib/trade-totals.js';
 import {changeType, OPEN_PERIOD_MS} from '../hooks/useTradesView';
 
 vi.mock('next/navigation', () => ({usePathname: () => '/personal-trades', useRouter: () => ({push: () => {}}),
@@ -68,12 +68,13 @@ describe('the Trades page draws the service view', () => {
   });
   it('the totals strip reads the one totals module: net today, open P&L, net this week, and the counts', () => {
     const k = totalsKpis(VIEW.parts.totals);
-    expect(k.map(x => [x.id, x.label, x.value])).toEqual([['today', 'Net today', '+₹3,400'], ['open', 'Open P&L', '+₹1,500'], ['week', 'Net this week', '+₹1,750']]);
+    expect(k.map(x => [x.id, x.label, x.value])).toEqual([['today', TODAY_LABEL, '+₹3,400'], ['open', 'Open P&L', '+₹1,500'], ['week', 'Net this week', '+₹1,750']]);
     expect(k.map(x => x.help)).toEqual([TRADES_KPI_HELP.today, TRADES_KPI_HELP.open, TRADES_KPI_HELP.week]);
     expect(tradesWords(VIEW.parts.totals.week)).toBe('4 trades · 2 won · 1 lost');
     const off = totalsKpis({...VIEW.parts.totals, today: {...VIEW.parts.totals.today, is_today: false, label: 'Thu 5 Nov', net: null, help: 'no read yet'}});
-    expect(off[0]).toMatchObject({label: 'Net · Thu 5 Nov', value: null, reason: 'no read yet', closed: true});
-    expect(text(page())).toContain('Net today');
+    expect(off[0]).toMatchObject({label: 'Positions P&L from entry, less charges · Thu 5 Nov', value: null, reason: 'no read yet', closed: true});
+    expect(text(page())).toContain('Positions P&L from entry');
+    expect(text(page())).not.toContain('Net today');
   });
   it('the first open position is the selected file until you pick one; a closed trade opens its trade file', () => {
     expect(selectable(VIEW).map(s => [s.kind, s.row.id])).toEqual([['open', 'o1'], ['closed', 'c1']]);
