@@ -1697,7 +1697,9 @@ def run(config: dict | None = None, root: Path | None = None, symbols: list[str]
             if found or j % 50 == 0 or j == len(stocks):
                 progress(f"equity {j}/{len(stocks)} {task[1]}: {len(found)} trades")
 
-    inc.compute_units(config, root, tasks, workers, store, full, merge, checkpoint=checkpoint)
+    inc.compute_units(config, root, tasks, workers, store, full, merge, checkpoint=checkpoint, progress=progress)
+    if checkpoint is not None and checkpoint.reset_reason:
+        counts["checkpoint_reset"] = checkpoint.reset_reason
     if checkpoint is not None:
         checkpoint.clear()   # every unit is merged: the next run starts fresh (and resumes from the store as before)
     if stocks and not symbols:

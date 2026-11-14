@@ -263,6 +263,20 @@ def load_strategies(path: Path | None = None) -> dict[str, Any]:
     return library
 
 
+def family_status(library: dict, family: str | None) -> str:
+    """T-3567 (owner 14 Nov 2026, "why unmapped"): THE status of one replayed family, for every reader (the gate
+    printout, certify, the family ladder). config/strategies.yaml ``families.<F>.status`` when the library lists it;
+    a family it does not list (the paper trials of ideas/ideas/paper_trials.py and the signal engine's
+    INTRADAY_44EMA_PULLBACK, whose status lives in their pre-registrations and the display-only family evidence file) is UNPROVEN, the
+    library's own rule for a family no published class maps (header of strategies.yaml). Never PUBLISHED_PRIOR without
+    a library row, so such a family can never become eligible (fail closed). Deliberately not in VERSIONED_HERE and no
+    strategies.yaml rows were added: it changes no cell, and a strategies.yaml row would start a new rule version
+    (ideas/rule_version.py) and a new paper sample for INTRADAY_44EMA_PULLBACK."""
+    row = ((library or {}).get("families") or {}).get(family or "")
+    status = row.get("status") if isinstance(row, dict) else None
+    return status if status in STATUSES else "UNPROVEN"
+
+
 # The hash input of every routing mode: the Batch 2 mode name, kept as a literal (T-2351 deleted that mode) because
 # changing it would re-key every cached backtest version.
 HASHED_MODE = "shadow"

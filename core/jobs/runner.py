@@ -28,6 +28,9 @@ Rules:
   no timer; every later batch pass until its window ends (``retry_until``: a night job until the next market-day hold,
   so weekend night passes too) runs it again, so it succeeds at the first pass after the owner logs in. It stays an
   INCIDENT (the owner has to log in).
+- T-3568: such a record is HELD (not run, no attempt counted) while market-data says the Kite session is not verified
+  (``login_probe``, retry_policy.login_verified); an exit 77 counts no attempt either. The loop starts a pass once the
+  session is verified.
 - T-3407 (12 Nov 2026: kite_archive exit -9 x4 while a deploy's stale-cache rebuild filled the jobs container's 4.5 GB):
   one heavy job at a time. A ``memory_heavy`` job does not start while a backtest run computes in the container
   (``backtest_busy``); any job killed by SIGKILL (exit -9 / 137) while one computes was the memory cap, not its own fault.
@@ -280,7 +283,8 @@ class Runner:
                  clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
                  emit: Callable[..., None] | None = None,
                  dependency_probe: Callable[[str], bool | None] = retry_policy.probe,
-                 heavy_probe: Callable[[], str | None] = backtest_busy):
+                 heavy_probe: Callable[[], str | None] = backtest_busy,
+                 login_probe: Callable[[], bool | None] = retry_policy.login_verified):
         self.settings = settings
         self.calendar = ExchangeCalendar(settings.calendar_file)
         self.schedule = self.calendar.schedule   # the same schedule + calendar the trading-day answer uses
@@ -290,6 +294,7 @@ class Runner:
         self.emit = emit or _log_event
         self.dependency_probe = dependency_probe
         self.heavy_probe = heavy_probe
+        self.login_probe = login_probe
 
     # ------------------------------------------------------------------ planning
     # Owner incident brief 10 Nov 2026 (P0): the plan is jobs.eligibility.Planner, the same read-only rule the
@@ -439,11 +444,20 @@ class Runner:
                                **{**keep, "failure_class": retry_policy.HEAVY_BUSY},
                                next_attempt_at=retry_at.isoformat(),
                                retry_status=retry_policy.heavy_busy_text(retry_at))
+        if carry and prev.get("failure_class") == retry_policy.LOGIN_NEEDED and self.login_probe() is False:
+            # T-3568: the Kite session is still not verified: hold the record as waiting for the login (not run, no
+            # attempt counted, no pass used); the loop starts a pass once market-data says the session is verified
+            window_end = self.window_end(job, started)
+            return Outcome(job.name, session.isoformat(), FAILED, prior_attempts, prev.get("exit_code"),
+                           prev.get("reason") or KITE_SESSION_MESSAGE, started.isoformat(), self.clock().isoformat(),
+                           passes=passes_before, round_session=round_session, failure_class=retry_policy.LOGIN_NEEDED,
+                           retry_status=retry_policy.login_hold_text(window_end), next_attempt_at=None,
+                           stopped=window_end is None, retry_until=window_end.isoformat() if window_end else None)
         ok, reason = self.module_check(job.module)
         if not ok:
             return Outcome(job.name, session.isoformat(), SKIPPED, prior_attempts, None, reason,
                            started.isoformat(), self.clock().isoformat(), **keep)
-        status, code, attempts, detail = FAILED, None, 0, None
+        status, code, attempts, detail, login_attempts = FAILED, None, 0, None, 0
         failure_class, permanent_why, stderr_tail = retry_policy.TRANSIENT, None, None
         result_file = self.state.path.parent / "results" / f"{job.name}_{session.isoformat()}.json"
         # The first pass of a round keeps the in-run retries; a later (back-off) pass is a single attempt.
@@ -509,6 +523,7 @@ class Runner:
                 # Session study 2026-10-05: an invalid Kite token (logged in on the other machine) is one clear
                 # reason, and a retry cannot fix it, so the job is not retried in this run (no Kite hammering).
                 status, reason, failure_class = FAILED, KITE_SESSION_MESSAGE, retry_policy.LOGIN_NEEDED
+                login_attempts += 1          # T-3568: a dead Kite login is not counted against the job
                 local = self.clock().astimezone(IST)
                 if (local.hour, local.minute) >= KITE_TOKEN_EXPIRY_IST and local.date() > session:
                     # T-978: a job caught up the next morning: the evening's token expired at 06:00 IST.
@@ -539,7 +554,7 @@ class Runner:
                     self.emit("batch_dependency_back", job=job.name, session=session.isoformat(), service=service)
                     continue
                 break                          # still down: later passes try again while the window is open
-        total = prior_attempts + attempts
+        total = prior_attempts + attempts - login_attempts
         finished = self.clock()
         passes = passes_before + (1 if attempts else 0)
         retry = {"passes": passes, "round_session": round_session}

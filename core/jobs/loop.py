@@ -18,8 +18,11 @@ invalid schedule refuses startup). On any host (the Windows laptop and the Linux
   time on the Operations page is real. Not on a session day between retry_hold_start_ist and the first slot. Owner
   brief 10 Nov 2026: only for a record the runner would run (jobs.eligibility, the runner's own planner), once per
   (job, session, retry time), remembered across restarts in ``loop-memory.json`` beside the batch state;
-- G8 (audit item 4): a job waiting for a Kite login (LOGIN_NEEDED, inside its window) runs again at once when the
-  login file changes (its modification time only; the file is never read), not only at the next fixed slot;
+- G8 (audit item 4) / T-3568: a job waiting for a Kite login (LOGIN_NEEDED, inside its window) runs again as soon as
+  market-data says the Kite session is verified (jobs.retry_policy.login_verified, read only while a job waits), not
+  only at the next fixed slot; never while a batch pass still runs (that wake is kept, not spent), at most once every
+  LOGIN_WAKE_MINUTES. Before (14 Nov 2026): the login file's change woke one pass, spent while the start-up pass was
+  still running, and before market-data had verified the token;
 - ban list: ``market_events.cli download --source nse_fo_ban --scheduled-retry`` at the ban-list slots (session days);
   slots missed while the container was down run once on start;
 - combined OI (T-2284): ``market_events.combined_oi --previous-session`` at the morning combined-OI slots (session
@@ -68,6 +71,7 @@ from zoneinfo import ZoneInfo
 
 import shared.session
 from jobs.jobs import load_loop_schedule
+from jobs.retry_policy import login_verified
 
 IST = ZoneInfo("Asia/Kolkata")
 # T-1162: config/batches.yaml `loop:` is the only schedule (ConfigError here = the container refuses to start).
@@ -77,9 +81,9 @@ BAN_SLOTS = SCHEDULE.ban_slots                    # session days
 RECORDER_MAX_STARTS = SCHEDULE.recorder_max_starts
 HEARTBEAT = Path(os.getenv("SCHEDULER_HEARTBEAT", "/tmp/scheduler-heartbeat"))
 ORCHESTRATOR_URL = os.getenv("SCHEDULER_ORCHESTRATOR_URL", "http://ideas:8001")
-# G8 item 4: the Kite login file shared with market-data (compose SERVER_KITE_ENV_FILE). Only its modification time is
-# read (os.stat); the content is a secret and is never opened here.
-LOGIN_FILE = os.getenv("SERVER_KITE_ENV_FILE", "").strip()
+# T-3568: a verified login wakes at most one pass this often while a job still waits for it (a job that fails on the
+# login again although market-data says it is verified). A technical bound, no trading value.
+LOGIN_WAKE_MINUTES = 15
 
 BATCH = ("batch", [sys.executable, "-m", "jobs.cli", "run"])
 BAN = ("ban_list", [sys.executable, "-m", "market_events.cli", "download", "--source", "nse_fo_ban",
@@ -160,7 +164,7 @@ class LoopState:
     # 10 Nov (P0): kept in LOOP_MEMORY across restarts, so a restart never starts a second pass for the same retry, and a
     # record whose retry time changed is a new key (it runs again).
     retries_done: dict[str, str] = field(default_factory=dict)
-    login_stamp: int | None = None                          # G8: the login file's mtime when last seen (kept too)
+    login_wake_at: datetime | None = None                   # T-3568: the last pass started for a verified login
     batch_cause: str | None = None                          # P1: why due_actions started the last batch pass
     aiad_intake_at: datetime | None = None                  # T-1206: the last intake request started
     aiad_off: bool = False                                  # T-1206: the last intake found AI off (logged once)
@@ -192,23 +196,6 @@ def session_day(day: date) -> bool:
 def recording_day(day: date) -> bool:
     """The recorder (G8 #20): only a verified trading day (a holiday or UNKNOWN day records no fake session log)."""
     return shared.session.load().is_trading_day(day) is True
-
-
-def login_stamp(path: str = LOGIN_FILE) -> int | None:
-    """The login file's modification time (ns), or None when unset / missing. Never reads the file. T-3391: the newest
-    of every registered account's file (another account's sits beside the primary one): a login on either key counts,
-    since the app runs on whichever key is logged in."""
-    if not path:
-        return None
-    from shared.contracts.kite_session import PRIMARY_ACCOUNT, account_ids, sibling_session_file
-    stamps = []
-    for account in account_ids():
-        try:
-            stamps.append(os.stat(path if account == PRIMARY_ACCOUNT
-                                  else sibling_session_file(Path(path), account)).st_mtime_ns)
-        except OSError:
-            continue
-    return max(stamps) if stamps else None
 
 
 def read_batch_state(state_file: Path) -> dict | None:
@@ -247,9 +234,10 @@ def earliest_retry(state_file: Path, planner, now: datetime):
         return None
 
 
-# Owner brief 10 Nov (P0): the loop's retry dedup and login baseline survive a container restart. One small JSON file
-# beside the batch state (atomic: temp file + rename); a missing or malformed file is an empty memory (one WARNING
-# event), never a crash. Only these two facts are kept; slots, recorder starts and the rest start fresh by design.
+# Owner brief 10 Nov (P0): the loop's retry dedup survives a container restart. One small JSON file beside the batch
+# state (atomic: temp file + rename); a missing or malformed file is an empty memory (one WARNING event), never a crash.
+# Only this is kept; slots, recorder starts and the rest start fresh by design (T-3568: a verified login is read again
+# after a restart, so a job still waiting for it wakes one pass then).
 LOOP_MEMORY = "loop-memory.json"
 MEMORY_KEEP_DAYS = 14        # a handled retry older than this is forgotten (its record moved on long ago)
 
@@ -271,13 +259,9 @@ def load_memory(path: Path, state: LoopState) -> str | None:
         retries = data.get("retries_done") if isinstance(data, dict) else None
         if not isinstance(retries, dict):
             raise ValueError("retries_done is not a mapping")
-        stamp = data.get("login_stamp")
-        if stamp is not None and (isinstance(stamp, bool) or not isinstance(stamp, int)):
-            raise ValueError("login_stamp is not an integer")
     except (ValueError, AttributeError) as exc:
         return f"malformed: {exc}"[:200]
     state.retries_done = {str(k): str(v) for k, v in retries.items() if isinstance(k, str)}
-    state.login_stamp = stamp
     return None
 
 
@@ -291,7 +275,7 @@ def save_memory(path: Path, state: LoopState, now: datetime) -> None:
         except ValueError:
             return False
     state.retries_done = {k: v for k, v in state.retries_done.items() if fresh(v)}
-    body = {"version": 1, "retries_done": state.retries_done, "login_stamp": state.login_stamp}
+    body = {"version": 1, "retries_done": state.retries_done}
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
@@ -371,13 +355,13 @@ def day_held(now: datetime) -> bool:
 
 
 def due_actions(now: datetime, state: LoopState, retry=None,
-                login: tuple[int | None, bool] = (None, False), test_day_waiting: bool = False,
-                setup_test_waiting: bool = False) -> list[str]:
+                login_ready: bool = False, test_day_waiting: bool = False,
+                setup_test_waiting: bool = False, batch_running: bool = False) -> list[str]:
     """Names of the actions to start at ``now`` (IST-aware), and record them in ``state``. ``retry`` is the earliest
     back-off retry the runner would run (jobs.eligibility.RetryWake, from ``earliest_retry``): one pass when its time
     has come, once per RetryWake.key (kept across restarts). Why a batch pass starts is left in ``state.batch_cause``.
-    ``login`` = (login file stamp, a job waits for a login):
-    a changed stamp while a job waits starts one pass (G8 item 4); the first stamp seen is only the baseline.
+    ``login_ready``: a job waits for a Kite login AND market-data says the session is verified (T-3568): one pass,
+    not while ``batch_running`` (kept for the next tick), at most once every LOGIN_WAKE_MINUTES, never in the day hold.
     ``test_day_waiting``: a Test-a-day request waits (T-1392); its worker starts outside the change freeze only.
     ``setup_test_waiting``: a Test-a-setup request waits (T-3103): the same, and one heavy run at a time."""
     now = now.astimezone(IST)
@@ -398,11 +382,11 @@ def due_actions(now: datetime, state: LoopState, retry=None,
     retry_due = (retry is not None and retry.at <= now and not held and retry.key not in state.retries_done)
     if retry_due:
         state.retries_done[retry.key] = now.isoformat()
-    stamp, waiting = login
-    relogin = False
-    if stamp is not None and stamp != state.login_stamp:
-        relogin = state.login_stamp is not None and waiting and not day_held(now)
-        state.login_stamp = stamp
+    relogin = (login_ready and not batch_running and not day_held(now)
+               and (state.login_wake_at is None
+                    or (now - state.login_wake_at).total_seconds() >= LOGIN_WAKE_MINUTES * 60))
+    if relogin:
+        state.login_wake_at = now
     if batch_slots or on_start or retry_due or relogin:
         actions.append("batch")
         causes = [f"slot {slot:%H:%M}" for slot in batch_slots] + (["startup"] if on_start else [])
@@ -554,7 +538,7 @@ def main() -> int:  # pragma: no cover - process supervision; due_actions carrie
         state_file = load_settings().state_file
     except Exception:  # noqa: BLE001 - bad config: the batch run itself reports it; slots still run
         state_file = None
-    if state_file is not None:   # owner brief 10 Nov (P0): the retry dedup and login baseline of the last run
+    if state_file is not None:   # owner brief 10 Nov (P0): the retry dedup of the last run
         problem = load_memory(memory_path(state_file), state)
         if problem:
             _emit("scheduler_memory_ignored", level="WARNING", path=str(memory_path(state_file)), reason=problem)
@@ -616,10 +600,12 @@ def tick(state: LoopState, running: dict, commands: dict, state_file, _emit) -> 
     now = datetime.now(IST)
     planner = make_planner() if state_file else None
     retry = earliest_retry(state_file, planner, now) if state_file else None
-    login = (login_stamp(), login_waiting(state_file, now, planner) if state_file else False)
+    # T-3568: market-data's Kite state is read only while a job waits for the login
+    login_ready = bool(state_file) and login_waiting(state_file, now, planner) and login_verified() is True
     heavy = "test_day" in running or "setup_test" in running   # T-3103: one heavy run at a time
-    remembered = (dict(state.retries_done), state.login_stamp)
-    for name in due_actions(now, state, retry, login, not heavy and test_day_waiting(), not heavy and setup_test_waiting()):
+    remembered = dict(state.retries_done)
+    for name in due_actions(now, state, retry, login_ready, not heavy and test_day_waiting(),
+                            not heavy and setup_test_waiting(), batch_running="batch" in running):
         if name in running:                  # a long batch is still going: the next tick catches up
             _emit("scheduler_action_skipped", action=name, reason="still_running",
                   **({"cause": state.batch_cause} if name == "batch" else {}))
@@ -632,7 +618,7 @@ def tick(state: LoopState, running: dict, commands: dict, state_file, _emit) -> 
             continue
         _emit("scheduler_action_started", action=name, **({"cause": state.batch_cause} if name == "batch" else {}))
         running[name] = subprocess.Popen(command)
-    if state_file and (dict(state.retries_done), state.login_stamp) != remembered:
+    if state_file and dict(state.retries_done) != remembered:
         try:
             save_memory(memory_path(state_file), state, now)
         except OSError as exc:   # the dedup still holds in memory; a restart may repeat one pass (the old behaviour)

@@ -6,8 +6,9 @@ FAILED, next_attempt_at 2026-11-09T04:22Z, catch_up latest, max_retries 0, while
 SUCCESS. The old ``earliest_retry`` returned that time (any failed record not stopped) although the Runner never runs
 an older session of a latest-policy job, and ``LoopState.retries_done`` was empty after every restart, so each start of
 the jobs container started one batch pass for nothing. On the old code tests 1, 4, 5, 7 and 12 fail (the obsolete,
-stopped or expired record wakes the loop; a restart repeats the pass; a login made while the loop was down is the new
-baseline) and the rest fail on the old signatures. Fixed clocks, a test calendar, fake executors; no Kite, no Docker.
+stopped or expired record wakes the loop; a restart repeats the pass; a login made while the loop was down did not
+wake it) and the rest fail on the old signatures. T-3568: the login wake is market-data's verified login, read again
+after a restart (no login baseline kept). Fixed clocks, a test calendar, fake executors; no Kite, no Docker.
 """
 from __future__ import annotations
 
@@ -150,11 +151,12 @@ def test_9_a_malformed_or_missing_memory_or_state_never_crashes(tmp_path):
     path = loop.memory_path(tmp_path / "state.json")
     st = loop.LoopState()
     assert loop.load_memory(path, st) is None and st.retries_done == {}          # no file yet: a fresh start
-    for body in ("{not json", json.dumps([1, 2]), json.dumps({"retries_done": "x"}),
-                 json.dumps({"retries_done": {}, "login_stamp": "abc"})):
+    for body in ("{not json", json.dumps([1, 2]), json.dumps({"retries_done": "x"})):
         path.write_text(body)
         st = loop.LoopState()
-        assert loop.load_memory(path, st) is not None and st.retries_done == {} and st.login_stamp is None
+        assert loop.load_memory(path, st) is not None and st.retries_done == {}
+    path.write_text(json.dumps({"retries_done": {}, "login_stamp": 5}))           # an older memory file still loads
+    assert loop.load_memory(path, loop.LoopState()) is None
     loop.save_memory(path, st, at(TUE, "18:00"))                                  # the next write repairs it
     assert json.loads(path.read_text())["retries_done"] == {}
     s = settings_for(tmp_path, [rebuild_job()])
@@ -198,15 +200,15 @@ def test_11_the_start_delay_holds_the_startup_pass_then_starts_it():
 def test_12_a_login_while_the_loop_was_down_starts_a_pass_after_the_restart(tmp_path):
     path = loop.memory_path(tmp_path / "state.json")
     before = running_loop(TUE)
-    loop.due_actions(at(TUE, "18:00"), before, login=(100, True))     # the baseline stamp
+    loop.due_actions(at(TUE, "18:00"), before, login_ready=False)     # a job waits, no verified login yet
     loop.save_memory(path, before, at(TUE, "18:00"))
     restarted = loop.LoopState()
     loop.load_memory(path, restarted)
-    acts = loop.due_actions(at(TUE, "18:30"), restarted, login=(200, True))   # the owner logged in at 18:20
+    acts = loop.due_actions(at(TUE, "18:30"), restarted, login_ready=True)   # the owner logged in at 18:20
     assert "batch" in acts and restarted.batch_cause == "login"
     nobody = loop.LoopState()
     loop.load_memory(path, nobody)
-    assert "batch" not in loop.due_actions(at(TUE, "18:30"), nobody, login=(200, False))   # nobody waits for it
+    assert "batch" not in loop.due_actions(at(TUE, "18:30"), nobody, login_ready=False)   # nobody waits for it
 
 
 def test_the_batch_command_carries_its_cause_and_the_runner_logs_it(tmp_path):

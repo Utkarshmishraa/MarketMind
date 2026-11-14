@@ -125,12 +125,16 @@ def test_muhurat_moves_the_hold_and_the_recorder_window_with_its_era():
 # ── item 4: a login re-runs a LOGIN_NEEDED job at once ────────────────────────────────────────────────────────────
 
 def test_a_login_while_a_job_waits_for_it_starts_one_pass():
+    """T-3568: the wake is a VERIFIED login while a job waits (old: the login file's change), once per
+    LOGIN_WAKE_MINUTES."""
     state = loop.LoopState(started_at=ist(TUE, 17, 0), batch_on_start_done=True)
     state.batch_slots_done.update((TUE, slot) for slot in loop.SCHEDULE.on(TUE).batch_slots)
-    assert "batch" not in loop.due_actions(ist(TUE, 20, 5), state, login=(1, True))   # first stamp = baseline
-    assert "batch" in loop.due_actions(ist(TUE, 20, 6), state, login=(2, True))   # old: waited for 01:30
-    assert "batch" not in loop.due_actions(ist(TUE, 20, 7), state, login=(2, True))
-    assert "batch" not in loop.due_actions(ist(TUE, 20, 8), state, login=(3, False))   # nobody waits
+    assert "batch" not in loop.due_actions(ist(TUE, 20, 5), state, login_ready=False)   # waits, not verified yet
+    assert "batch" in loop.due_actions(ist(TUE, 20, 6), state, login_ready=True)   # old: waited for 01:30
+    assert state.batch_cause == "login"
+    assert "batch" not in loop.due_actions(ist(TUE, 20, 7), state, login_ready=True)
+    later = ist(TUE, 20, 6) + timedelta(minutes=loop.LOGIN_WAKE_MINUTES)
+    assert "batch" in loop.due_actions(later, state, login_ready=True)   # still waiting after its pass: once more
 
 
 def test_login_waiting_reads_open_login_needed_rounds(tmp_path):

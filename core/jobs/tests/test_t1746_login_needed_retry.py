@@ -41,7 +41,7 @@ def test_a_dead_login_is_login_needed_with_no_timer_and_a_window(tmp_path):
     assert o.next_attempt_at is None and not o.stopped                      # no timer, not stopped
     # the window of Friday's night job runs to the next market-day hold: Mon 19 Oct 08:45 IST
     assert datetime.fromisoformat(o.retry_until) == at(MON, "08:45")
-    assert "after you log in" in o.retry_status and o.passes == 0          # no back-off pass used
+    assert "once the login is verified" in o.retry_status and o.passes == 0   # no back-off pass used
     assert earliest_retry(tmp_path / "state.json", Planner(s), at(SAT, "01:35")) is None   # no extra pass for it
 
 
