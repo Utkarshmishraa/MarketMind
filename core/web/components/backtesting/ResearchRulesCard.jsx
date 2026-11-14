@@ -36,7 +36,7 @@ export function CellTable({rows}) {
 export function researchFaceRows(v, body) {
   const waiting = waitingCount(body);
   const cells = marketCellRows(body);
-  return [v.night,
+  return [v.night, v.decay,
     ...(waiting ? [{key: 'rr-waiting', testId: 'research-rules-waiting', label: 'Waiting', value: `${waiting} rule${waiting === 1 ? '' : 's'}`, level: 'info',
       sentence: `${waiting} rule${waiting === 1 ? '' : 's'} did not fit tonight's time budget: they run first next night and keep their last result.`}] : []),
     ...v.firedFace,

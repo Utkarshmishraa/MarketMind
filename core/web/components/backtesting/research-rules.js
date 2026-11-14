@@ -74,6 +74,28 @@ export function controlWords(t) {
 /** T-3433: the gross edge against the cost a trade, the server's plain words ("gross +0.031 % a trade, cost 0.060 % ..."). */
 export const costWords = t => (t?.cost_words ? ` ${t.cost_words.charAt(0).toUpperCase()}${t.cost_words.slice(1)}.` : '');
 
+/** T-3451: the nightly CUSUM decay monitor's words for a line (forward signal minus control against development); a warning only. */
+export const DECAY = 'DECAY WARNING';
+export function decayWords(d) {
+  if (d?.state !== DECAY && d?.state !== 'RECOVERED') return '';
+  const head = d.state === DECAY ? 'Decay warning' : 'Decay warning cleared';
+  return ` ${head}: its live edge over the control has fallen below its development record since ${d.breach_on} (CUSUM ${fixed(d.s, 1)} `
+    + `against a limit of ${fixed(d.h, 1)}, ${d.days} days, ${d.masked} event days left out). A warning only: it still runs and still alerts.`;
+}
+
+/** T-3451: the decay monitor's face row: lines warned tonight and the index rules together (portfolio CUSUM). */
+export function decayRow(b, rows) {
+  const warned = rows.filter(r => r.decay === DECAY).length;
+  const p = b?.decay?.portfolio;
+  const base = {key: 'rr-decay', testId: 'research-rules-decay', label: 'Decay check'};
+  if (!b?.decay) return {...base, value: 'Not run yet', level: 'info', sentence: 'The nightly decay check has not run yet.'};
+  const port = p?.state === DECAY ? `the index rules together show a decay warning since ${p.breach_on}`
+    : p?.lines ? `the index rules together (${p.lines} lines): ${String(p.state || '').toLowerCase()}` : 'no index rule line to combine yet';
+  return {...base, value: warned || p?.state === DECAY ? `${warned} line${warned === 1 ? '' : 's'} warned` : 'No decay', level: warned || p?.state === DECAY ? 'watch' : 'info',
+    sentence: `${b.decay.session}: ${warned} rule line${warned === 1 ? '' : 's'} with a decay warning; ${port}. ${b.decay.masked_days} RBI, Budget and expiry days `
+      + `left out. Page's CUSUM (1954), thresholds not calibrated: a warning only, nothing is switched off and no alert is held.`};
+}
+
 /** One rule x line -> its glance row. */
 export function tierRow(rule, line, t) {
   const [word, level] = tierWords(t.tier);
@@ -83,9 +105,10 @@ export function tierRow(rule, line, t) {
   }
   const f = t.forward || {};
   const reasons = (t.reasons || []).length ? ` Why not higher: ${t.reasons.join('; ')}.` : '';
-  return {key: `rr-${rule.name}-${line}`, testId: 'research-rule-line', label: lineLabel(line), value: word, level,
-    tier: t.tier, sentence: `${rule.title} — ${lineWords(line)}: ${word.toLowerCase()} on development (${figures(t.primary)}; neighbour readings positive `
-      + `${t.neighbours_positive}).${costWords(t)}${controlWords(t)} Forward since ${rule.registered}: ${figures(f)}.${reasons}`};
+  const decay = t.decay?.state || null;
+  return {key: `rr-${rule.name}-${line}`, testId: 'research-rule-line', label: lineLabel(line), value: decay === DECAY ? `${word} · decay warning` : word, level,
+    tier: t.tier, decay, sentence: `${rule.title} — ${lineWords(line)}: ${word.toLowerCase()} on development (${figures(t.primary)}; neighbour readings positive `
+      + `${t.neighbours_positive}).${costWords(t)}${controlWords(t)} Forward since ${rule.registered}: ${figures(f)}.${reasons}${decayWords(t.decay)}`};
 }
 
 /** One fired signal -> its row (RESEARCH, never an idea). */
@@ -121,6 +144,6 @@ export function researchRulesModel(body, isError = false) {
       + `${b.coverage?.words || ''} ${b.tier_basis || ''}`.replace(/\s+/g, ' ').trim()};
   const none = {key: 'rr-none-fired', testId: 'research-rules-none-fired', label: 'Fired today', value: 'None', level: 'info',
     sentence: `No research rule fired on ${b.session}.`};
-  return {state: 'ok', night, rows, fired, firedFace: fired.length ? fired : [none], label: b.label, session: b.session, basis: b.tier_basis,
+  return {state: 'ok', night, decay: decayRow(b, rows), rows, fired, firedFace: fired.length ? fired : [none], label: b.label, session: b.session, basis: b.tier_basis,
     tries: b.tries_counted, edge};
 }

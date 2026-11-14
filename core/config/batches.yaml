@@ -966,6 +966,21 @@ jobs:
     config_error_exit_codes: [2]   # no replay data root found
     require_output: false
 
+  - name: decay_monitor
+    # T-3451 (owner's 13 Nov 2026 outside review): the CUSUM decay monitor (backtest.research.decay) on each research rule's forward
+    # signal-minus-control series against its development baseline (per India VIX bucket, RBI / Budget / expiry days masked), plus one
+    # portfolio CUSUM over the index rules; writes decay.json beside research_rules/latest.json. A breach is a labelled warning on the
+    # rule's Backtest row and one Operations warning line: never a pause or a switch-off, never an alert block (D-013). After the paper
+    # scoring (lane_scorecard) and research_rules (it reads tonight's forward series). Reads only; seconds; no Kite, never an order.
+    module: backtest.research.decay
+    args: ["--session", "{session}"]
+    schedule: {after_close_minutes: 30}      # the chain start (16:00 IST); runs in chain order, after research_rules
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 300
+    max_retries: 0
+    config_error_exit_codes: [2]   # validation.yaml decay_monitor missing or invalid: not retried
+
   - name: alert_confidence
     # T-3200 (owner 7 Nov 2026): the confidence label's figures: the seed plus the forward record, session by session (ideas/alert_confidence_job.py), into alert_confidence.json beside the paper ledger. Listed after paper_ledger, before
     # chain_summary. Local data only, no Kite call, never a rule or an order.
