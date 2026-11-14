@@ -32,11 +32,23 @@ describe('T-2492 / T-2507 Health areas and Needs fixing', () => {
   it('groups every item into exactly one area, each fact once, in the design order', () => {
     const areas = healthAreas(healthSummary(calm()));
     expect(areas.map(a => [a.id, a.items.map(x => x.id)])).toEqual([
-      ['trading', ['kite', 'ban', 'cal', 'data', 'market', 'cash']], ['automation', ['jobs', 'services', 'rec']],
+      ['trading', ['kite', 'ban', 'cal', 'data', 'market', 'cash']], ['automation', ['jobs', 'services', 'rec', 'machine']],
       ['safety', ['backups', 'incidents']]]);   // T-3409: the AI is its own page
     const all = areas.flatMap(a => a.items.map(x => x.id));
     expect(new Set(all).size).toBe(all.length);
     expect(areas.every(a => a.level === 'info' && a.fine === a.items.length && !a.needs.length && !a.moved)).toBe(true);
+  });
+
+  it('T-3202: high machine memory is a watch row of Automation with its line, never Needs fixing', () => {
+    const r = calm();
+    const line = 'Memory high: Windows has 2.0 GB free (keep 6 GB). New test runs wait and heavy jobs stay small until it recovers.';
+    r.board.header.readiness = servedReadiness({machine: {level: 'watch', words: line, glance: 'Memory high'}});
+    const s = healthSummary(r);
+    expect(needsFixing(s).map(x => x.id)).toEqual([]);
+    const auto = areaOf(healthAreas(s), 'automation');
+    expect(auto.level).toBe('watch');
+    const row = auto.items.find(x => x.id === 'machine');
+    expect([row.state, row.text, row.short, Boolean(row.todo)]).toEqual(['Memory high', line, 'Memory', true]);
   });
 
   it('an act-now item moves to Needs fixing (its area says so); watch items lead their area with what to do', () => {
