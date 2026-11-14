@@ -356,7 +356,7 @@ def night_body(session: str, report: dict) -> dict:
             "families": stock.get("families") or {}}
 
 
-def roll_up(bodies: list[dict]) -> dict:
+def window_totals(bodies: list[dict]) -> dict:
     """latest.json from the newest NIGHT_WINDOW session bodies: per family the summed counts and the shares again."""
     bodies = sorted(bodies, key=lambda b: b["session"])[-NIGHT_WINDOW:]
     fams = {}
@@ -381,7 +381,7 @@ def night(session: date, data: Path, store: Path, root: Path | None = None, fami
     folder = out_dir(root)
     _write(folder / "sessions" / f"{session.isoformat()}.json", night_body(session.isoformat(), report))
     bodies = [json.loads(p.read_text(encoding="utf-8")) for p in sorted((folder / "sessions").glob("*.json"))]
-    latest = roll_up(bodies)
+    latest = window_totals(bodies)
     _write(folder / "latest.json", latest)
     return latest
 

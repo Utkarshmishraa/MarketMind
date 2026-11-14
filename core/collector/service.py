@@ -574,7 +574,8 @@ class Engine:
             await self._maybe_rewarm(today, minute, past_idle)
         if getattr(self, "_refill_due", None) and self.auto_backfill and self.warmup["state"] == "done":
             self._run_due_refills(now)          # T-2494: retries and settled gap ends (never during the start-up replay)
-        if self.session_day == today and self.auto_backfill and self.warmup["state"] == "done":
+        if getattr(self, "first_bar", None) is not None and self.session_day == today and self.auto_backfill \
+                and self.warmup["state"] == "done":
             self._first_bar_due(now)            # T-3593: the stocks' first bar from Kite's settled candle
         if self.session_day == today and time.monotonic() - self.last_flush >= self.cfg.data.bars_flush_minutes * 60:
             self.last_flush = time.monotonic()

@@ -68,9 +68,9 @@ def test_the_night_run_keeps_the_session_and_the_backtest_read_shows_it(tmp_path
     assert (tmp_path / "backtest" / "bar_parity" / "sessions" / f"{DAY.isoformat()}.json").is_file()
 
 
-def test_the_roll_up_keeps_the_newest_window_of_sessions():
+def test_the_window_totals_keep_the_newest_window_of_sessions():
     body = {"instrument_days": 1, "families": {n: {"fired_live": 1, "fires_on_kite": 1, "both": 1} for n in P.FAMILY_WORDS}}
     bodies = [{**body, "session": f"2026-10-{d:02d}"} for d in range(1, P.NIGHT_WINDOW + 4)]
-    got = P.roll_up(bodies)
+    got = P.window_totals(bodies)
     assert len(got["sessions"]) == P.NIGHT_WINDOW and got["sessions"][0] == "2026-10-04"
     assert got["families"]["S01_ORB"]["agreement"] == 1.0 and got["instrument_days"] == P.NIGHT_WINDOW
