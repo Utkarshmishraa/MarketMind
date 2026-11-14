@@ -775,8 +775,8 @@ try {
             Write-Host "Tailnet URL: run tailscale serve --bg $($StackEnv.url), then tailscale serve status." -ForegroundColor Cyan
         }
         # T-1063 (found live 19 Oct): a deploy can change the backtest gate version; the cache is then stale until it is
-        # rebuilt. Check it now and, outside 08:15-15:45 IST on trading days, start the rebuild in the jobs service (detached;
-        # log in the replay data folder). Inside that window the nightly backtest_run rebuilds it.
+        # rebuilt. Check it now and queue the rebuild for the jobs scheduler (T-3413), which runs it outside the change
+        # freeze. Inside that window the nightly backtest_run rebuilds it.
         # T-1468: @(...)[0], never "| Select-Object -First 1" on a native command: that stops docker mid-pipe and leaves
         # $LASTEXITCODE = -1, which a caller's "exit $LASTEXITCODE" turned into exit 127 in Git Bash after a good deploy
         $scheduler = @(& docker ps --filter "label=com.docker.compose.project=$Project" --filter 'label=com.docker.compose.service=jobs' --format '{{.Names}}')[0]
@@ -797,11 +797,11 @@ try {
         Write-Host (Format-MmBacktestLine -Covered $btCovered -HasJobs ([bool]$scheduler) -CheckLine "$check" -CheckExit $checkExit) -ForegroundColor Cyan
         if ($scheduler -and $btCovered) {
             if ($checkExit -eq 3) {
-                # owner 20 Oct (jobs ~200% CPU after each deploy): lowest priority, so the live services always win. Owner 10 Nov:
-                # workers by the one rule (incremental.worker_count; the jobs CPU limit follows market time), and stale_check
-                # starts nothing while another run holds the run lock (a second deploy's rebuild)
-                & docker exec -d $scheduler sh -c 'cd /opt/mia && nice -n 19 python -m backtest.core.stale_check --rebuild >> /opt/mia/replay_lab/data/reports/backtest_rebuild.log 2>&1'
-                Write-Host 'Backtest rebuild started if the market is closed (log: replay-data/reports/backtest_rebuild.log).' -ForegroundColor Cyan
+                # T-3413: the deploy only queues the rebuild; the jobs scheduler runs it as backtest_stale_rebuild through
+                # the jobs runner (one jobs lock, logged, its timeout, resumable), outside the change freeze, never beside
+                # a batch pass. Before, a detached docker exec here competed with the after-close chain for the run lock.
+                $queued = (& docker exec $scheduler sh -c 'cd /opt/mia && python -m backtest.core.stale_check --request' 2>&1 | Select-Object -Last 1)
+                Write-Host "Backtest: $queued (docker logs of the jobs service)." -ForegroundColor Cyan
             }
         }
         if (-not $env:MARKETMIND_KITE_REDIRECT_URL) {

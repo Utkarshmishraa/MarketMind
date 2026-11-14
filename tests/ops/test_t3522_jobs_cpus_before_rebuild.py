@@ -89,7 +89,7 @@ def test_the_cli_flag_runs_only_this_step(monkeypatch, capsys):
 def test_run_docker_sets_the_target_before_the_rebuild_starts():
     text = (ROOT / "deploy" / "docker" / "Run-Docker.ps1").read_text(encoding="utf-8")
     at = text.index("Write-MmJobsCpuTarget -RepoRoot")
-    assert at < text.index("python -m backtest.core.stale_check --rebuild")
+    assert at < text.index("python -m backtest.core.stale_check --request")
     assert at < text.index("python -m backtest.core.stale_check'")   # old code: no call; the pool read compose's 8
     logcopy = (ROOT / "deploy" / "docker" / "LogCopy.ps1").read_text(encoding="utf-8")
     assert "-Flag '--jobs-cpus'" in logcopy
