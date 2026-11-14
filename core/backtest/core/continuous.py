@@ -213,7 +213,8 @@ def adjust(underlying: str, fut, cash, model: dict, holidays: dict | None = None
     links = {date.fromisoformat(g["resume"]) for g in found_gaps if g["hole"]}
     expiries = [e for e in monthly_expiries(underlying, fut[0].session, fut[-1].session, model, holidays) if e < fut[-1].session]
     modelled = [d for d in roll_days([b.session for b in fut], expiries) if d not in links]   # a hole link carries its roll
-    actions = corporate_actions(fut, cash, links)
+    from backtest.core import nse_adjustments
+    actions, checks = nse_adjustments.check(underlying, corporate_actions(fut, cash, links))   # T-3429: NSE's record
     rolls, missed = step_days(steps, modelled, links | set(actions))
     linked = sorted(d for d in links if d in ratios)
     split_links = [d for d in linked if abs(steps[d]) > CORPORATE_ACTION_STEP_PCT]   # a split while out of F&O
@@ -222,6 +223,7 @@ def adjust(underlying: str, fut, cash, model: dict, holidays: dict | None = None
     report = {"roll_steps": len(rolls), "modelled_rolls": len(modelled), "rolls_unmeasured": unmeasured,
               "roll_steps_removed_pct": round(sum(steps[d] for d in rolls), 3),
               "corporate_actions": [{"day": d.isoformat(), "ratio": round(ratios[d], 5)} for d in actions],
+              "corporate_action_checks": checks,
               "hole_links": [d.isoformat() for d in linked],
               "holes_unlinked": sorted(d.isoformat() for d in links - set(linked)),
               "heuristics": {"roll_window_sessions": ROLL_WINDOW_SESSIONS,
