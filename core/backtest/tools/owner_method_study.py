@@ -401,7 +401,7 @@ def outcome_tables(symbol_days: list[date], entry: np.ndarray, day_open: np.ndar
                     else:
                         at_out_used = at_out
                     t_in, t_out = years_between(expiry_at, at_in), years_between(expiry_at, at_out_used)
-                    lot = lot_of(expiry)
+                    lot = lot_of(day, expiry)
                     for sd, (_, cp) in enumerate(SIDES):
                         p_in = bs_price(float(spot), strike, t_in, sigma_in, rate, cp)
                         if p_in < MIN_ENTRY_PREMIUM:
@@ -433,7 +433,8 @@ def model_inputs(ctx, cache, root_name: str, group: int, symbol_days: list[date]
         expiries.append(engine.modelled_expiries(root_name, day, ctx.model) if member else [])
         steps.append(engine.strike_step(root_name, day, before[-1].close, float(day_open[k]), ctx.model)[0] if member and before else None)
     pricing = Pricing(root_name, ctx.model, ctx.rate, ctx.costs, oc.load_friction(), current_lot)
-    return ivs, expiries, steps, pricing, lambda expiry: engine.dated_lot(root_name, expiry, ctx.model, current_lot)[0]
+    lots = engine.model_lots(ctx.model)   # T-3607: the lot known that day, read once (this runs per day, slot and horizon)
+    return ivs, expiries, steps, pricing, lambda day, expiry: engine.session_lot(root_name, day, expiry, ctx.model, current_lot, lots)[0]
 
 
 def build_symbol(symbol: str, root_name: str, group: int, ctx, cache, windows: dict, target: Path, full: bool) -> None:
@@ -748,6 +749,7 @@ def run_plans(data_dir: Path, work: Path, symbols: list[str], cases: list[dict])
         daily_days = [b.session for b in daily]
         from bisect import bisect_left
         lot0 = cache.contracts()[root_name][0].lot_size
+        lots = engine.model_lots(ctx.model)
         pricing = Pricing(root_name, ctx.model, ctx.rate, ctx.costs, oc.load_friction(), lot0)
         iv_memo: dict[date, object] = {}
 
@@ -788,7 +790,7 @@ def run_plans(data_dir: Path, work: Path, symbols: list[str], cases: list[dict])
                     if not done["complete"]:
                         continue
                     step = engine.strike_step(root_name, day, float(data["day_close"][max(di - 1, 0)]), float(data["day_open"][di]), ctx.model)[0]
-                    lot = engine.dated_lot(root_name, expiry_day, ctx.model, lot0)[0]
+                    lot = engine.session_lot(root_name, day, expiry_day, ctx.model, lot0, lots)[0]   # T-3607
                     expiry_at = root_expiry_at(expiry_day, root_name)
                     exit_at = min(done["exit_at"].astimezone(IST) + timedelta(minutes=5) if done["reason"] == "HORIZON" and horizon != "next_open" else done["exit_at"].astimezone(IST), expiry_at)
                     exit_iv = iv_of(done["exit_at"].astimezone(IST).date())
@@ -1056,7 +1058,7 @@ def price_index_plans(days: list[date], entry: np.ndarray, day_open: np.ndarray,
                     p_in = bs_price(float(spot), strike, t_in, sigma_in, pricing.rate, cp)
                     if p_in < MIN_ENTRY_PREMIUM:
                         continue
-                    got = pricing.net(p_in, bs_price(float(out_spot), strike, t_out, sigma_out, pricing.rate, cp), day, at_in, at_out, strike, float(spot), float(out_spot), cp, lot_of(expiry))
+                    got = pricing.net(p_in, bs_price(float(out_spot), strike, t_out, sigma_out, pricing.rate, cp), day, at_in, at_out, strike, float(spot), float(out_spot), cp, lot_of(day, expiry))
                     if got is not None:
                         rows[sd, di] = (got[0], got[1], got[2], got[3], xi)
             tables[(clock, horizon, which)] = rows

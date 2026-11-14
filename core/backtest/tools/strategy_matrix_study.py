@@ -771,12 +771,16 @@ class Pricer:
     def contract(self, session: date, spot: float, side: str, vehicle: str, min_days: int):
         from shared.contracts.strikes import atm_strike
         found, ref = self.vol(session)
-        if found is None or self.current_lot is None:
+        if found is None:
             return None
         expiry = next((x for x in self.e.modelled_expiries(self.u, session, self.ctx.model)
                        if (x - session).days >= min_days), None)
         if expiry is None:
             return None
+        known = self.e.lot_reader(self.u, session, self.ctx.model, self.current_lot)(expiry)   # T-3607
+        if known is None:
+            return None
+        lot, lot_basis = known
         step = self.e.strike_step(self.u, session, ref, spot, self.ctx.model)[0]
         sign = 1 if side == "CE" else -1
         if vehicle[:3] in ("ITM", "OTM"):                       # ITM05 / OTM05 / ITM10: tenths of a percent of spot
@@ -786,7 +790,6 @@ class Pricer:
             strike = math.floor(spot / step) * step if side == "CE" else math.ceil(spot / step) * step
         else:
             strike = atm_strike(spot, step)
-        lot, lot_basis = self.e.dated_lot(self.u, expiry, self.ctx.model, self.current_lot)
         c = self.e.Contract(f"{self.e.modelled_name(self.u, expiry, strike, side)}~MODEL", 1, self.u, expiry, strike, side, lot)
         return c, found[1], lot_basis
 

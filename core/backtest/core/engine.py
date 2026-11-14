@@ -207,6 +207,19 @@ def session_lot(underlying: str, session: date, expiry: date, model: dict, curre
     return dated_lot(underlying, expiry, model, current)
 
 
+def model_lots(model: dict) -> FoLots | None:
+    """The dated lots file the model configures (``fo_membership.lots``); None when none is configured or readable."""
+    return fo_lots((model.get("fo_membership") or {}).get("lots"))
+
+
+def lot_reader(underlying: str, session: date, model: dict, current: int | None
+               ) -> Callable[[date], tuple[int, str] | None]:
+    """expiry -> ``session_lot`` of ``underlying`` as known at ``session``'s open (T-3607): the one lot rule of the
+    MODELLED layer and every study tool; ``current`` is today's catalogue lot, None for a stock that has left it."""
+    lots = model_lots(model)
+    return lambda expiry: session_lot(underlying, session, expiry, model, current, lots)
+
+
 def modelled_token(name: str, session: date) -> int:
     """T-971: a stable synthetic instrument token for a modelled contract. It was ``hash((name, session))``, which
     Python salts per process, so the rejected-candidate file differed between runs and between worker processes."""
@@ -223,21 +236,18 @@ def modelled_name(underlying: str, expiry: date, strike: float | str, side: str)
     return f"{underlying} {expiry:%d%b%y} {shown} {side}".upper()
 
 
-def modelled_contracts(underlying: str, session: date, spot: float, step: float, lot: int | None, model: dict,
-                       lot_of: Callable[[date], tuple[int, str] | None] | None = None) -> list[Contract]:
-    """The synthetic chain of ``session``. ``lot_of`` (T-3127 / T-3607, ``session_lot``): the lot of the contract
+def modelled_contracts(underlying: str, session: date, spot: float, step: float, model: dict,
+                       lot_of: Callable[[date], tuple[int, str] | None]) -> list[Contract]:
+    """The synthetic chain of ``session``. ``lot_of`` (T-3127 / T-3607, ``lot_reader``): the lot of the contract
     expiring on a date as known that session; an expiry it has no lot for gets no contracts."""
     centre = atm_strike(spot, step)   # T-967: the one ATM rule (an exact midpoint goes to the higher strike)
     k = int(model.get("strikes_each_side", 15))
     out = []
     for expiry in modelled_expiries(underlying, session, model):
-        if lot_of is not None:
-            found = lot_of(expiry)
-            if found is None:
-                continue
-            size = found[0]
-        else:
-            size = dated_lot(underlying, expiry, model, lot)[0]   # T-2496: the lot of that contract, not today's
+        found = lot_of(expiry)
+        if found is None:
+            continue
+        size = found[0]
         for i in range(-k, k + 1):
             strike = round(centre + i * step, 2)
             if strike <= 0:
@@ -886,8 +896,7 @@ def modelled_trades(ctx: Context, underlying: str, interval: str, regime: Callab
         # where no dated lot exists (T-3607); the synthetic strike grid comes from the configured proxy.
         catalogue = cache.contracts().get(underlying, [])
         # T-3127 / T-3607: every stock is replayed on the lots NSE printed for its contracts then (an exited stock only so)
-        lots = fo_lots(((model.get("fo_membership") or {}).get("lots")))
-        if not catalogue and lots is None:
+        if not catalogue and model_lots(model) is None:
             raise ValueError(f"No current NFO catalogue entry for {underlying} and no dated lots file; cannot scale "
                              "modelled rupee results")
         # T-2735 point 5: only sessions on which the underlying was derivatives-eligible, point in time
@@ -898,7 +907,7 @@ def modelled_trades(ctx: Context, underlying: str, interval: str, regime: Callab
                                       NOT_LISTED_AT_SESSION if member is False else NO_POINT_IN_TIME_FO_LIST)
             continue
         lot = catalogue[0].lot_size if catalogue else None
-        lot_of = (lambda expiry, day=session: session_lot(underlying, day, expiry, model, lot, lots))   # T-3607
+        lot_of = lot_reader(underlying, session, model, lot)   # T-3607
         if lot is None and lot_of(session) is None:   # exited: no NSE file printed a lot of its contracts by then
             if not_evaluated is not None:
                 _record_not_evaluated(not_evaluated, MODELLED, underlying, session, LOT_NOT_KNOWN)
@@ -912,7 +921,7 @@ def modelled_trades(ctx: Context, underlying: str, interval: str, regime: Callab
         spot0 = bars[0].open
         step, strike_basis = strike_step(underlying, session, ref_spot, spot0, model,   # T-2496: NSE interval
                                          lambda: listed_at_open(ctx, underlying, session))   # T-2903
-        contracts = modelled_contracts(underlying, session, spot0, step, lot, model, lot_of)
+        contracts = modelled_contracts(underlying, session, spot0, step, model, lot_of)
         lot_basis = (lambda c, of=lot_of: of(c.expiry)[1])   # T-2496 / T-3127 / T-3607
         memo: dict[str, list[Bar]] = {}
 
@@ -1324,7 +1333,7 @@ def exited_fo_members(ctx: "Context") -> list[str]:
 def replayable_exited(ctx: "Context", intervals: Iterable[str]) -> list[str]:
     """T-3127: the exited F&O members the MODELLED layer replays: a dated lots file is configured and the stock has
     daily and ``intervals`` bars cached (sessions without bars are counted FO_MEMBER_NO_BARS by the replay)."""
-    if fo_lots((ctx.model.get("fo_membership") or {}).get("lots")) is None:
+    if model_lots(ctx.model) is None:
         return []
     cache = ctx.cache
     return [s for s in exited_fo_members(ctx) if _has_daily(cache, s)
@@ -1346,7 +1355,7 @@ def record_unreplayed_fo_members(ctx: "Context", replayed: list[str], sink: dict
     the run did not replay is NOT_EVALUATED on each of its sessions, never dropped: FO_MEMBER_NO_BARS (no bars held), or
     LOT_NOT_KNOWN when it has bars but no dated lots file is configured."""
     have = set(replayed)
-    no_lots = fo_lots((ctx.model.get("fo_membership") or {}).get("lots")) is None
+    no_lots = model_lots(ctx.model) is None
     for symbol in exited_fo_members(ctx):
         if symbol in have:
             continue

@@ -91,8 +91,9 @@ class World:
         spot = daily[k - 1].close
         step, _ = engine.strike_step(underlying, session, spot, spot, self.ctx.model, listed=[])
         today = (self.cache.contracts() or {}).get(underlying) or []
-        lot = today[0].lot_size if today else 1
-        return engine.modelled_contracts(underlying, session, spot, step, lot, self.ctx.model)
+        lot = today[0].lot_size if today else None   # T-3607: None = left the catalogue; only a dated lot then
+        return engine.modelled_contracts(underlying, session, spot, step, self.ctx.model,
+                                         engine.lot_reader(underlying, session, self.ctx.model, lot))
 
     def real_bars(self, contract) -> list:
         return self.cache.option_minutes(contract.tradingsymbol)

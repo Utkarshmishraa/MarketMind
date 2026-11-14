@@ -65,7 +65,7 @@ Contract = namedtuple("Contract", "tradingsymbol qty underlying expiry strike si
 
 def _pricer(day):
     e = SimpleNamespace(modelled_expiries=lambda u, s, m: [s + timedelta(days=7)],
-                        strike_step=lambda u, s, ref, spot, m: (50,), dated_lot=lambda u, x, m, cur: (75, "TEST"),
+                        strike_step=lambda u, s, ref, spot, m: (50,), lot_reader=lambda u, s, m, cur: lambda x: (75, "TEST"),
                         Contract=Contract, modelled_name=lambda u, x, k, side: f"N{k}{side}")
     pr = object.__new__(sm.Pricer)
     pr.e, pr.ctx, pr.u, pr.current_lot = e, SimpleNamespace(model=None), "NIFTY", 75

@@ -177,7 +177,7 @@ def test_t601_same_month_weeklies_have_distinct_names_and_expiry_pricing():
                 if expiry.year == 2026 and expiry.month == 10][:2]
     assert weeklies == [date(2026, 10, 6), date(2026, 10, 13)]
 
-    contracts = engine.modelled_contracts("NIFTY", session, 25000, 50, 25, model)
+    contracts = engine.modelled_contracts("NIFTY", session, 25000, 50, model, engine.lot_reader("NIFTY", session, model, 25))
     pair = [contract for contract in contracts if contract.expiry in weeklies and contract.strike == 25000
             and contract.option_type == "CE"]
     assert len(pair) == 2
