@@ -60,6 +60,7 @@ from pathlib import Path
 import yaml
 
 from quote_tape import first_side_quote
+from shared.contracts.event_kinds import STOP_HIT_KINDS
 from shared.observability.sqlite_pool import pooled_connection
 from ideas import clock as clk
 
@@ -293,12 +294,15 @@ def option_costs(fill: float, exit_fill: float, lot: float, costs_cfg: dict, spr
 
 def net_of(fill: float, exit_fill: float, lot: float, costs_cfg: dict, base: dict | None, entry_quoted: bool,
            exit_quoted: bool, symbol: str | None, risk: float | None = None, at_entry=None, at_exit=None,
-           exchange: str | None = None) -> dict:
+           exchange: str | None = None, stop_exit: str | None = None) -> dict:
     """T-3132 (finding 5): the net of one paper trade on its session's base: option_charges.trade_net, the one function.
-    Ledger, session outcomes, the day's paper card and the research re-cost all come through here."""
+    Ledger, session outcomes, the day's paper card and the research re-cost all come through here. T-3369:
+    ``stop_exit`` = the exit's stop kind (STOP_HIT / TRAILING_STOP_HIT), so an unquoted stop exit pays the measured
+    overrun from paper_costs/4 on (earlier sessions keep their stored basis)."""
     from option_charges import costs_on_base, trade_net
     return trade_net(fill, exit_fill, int(lot), costs_on_base(costs_cfg, base), risk=risk, entry_quoted=entry_quoted,
-                     exit_quoted=exit_quoted, exchange=exchange, symbol=symbol, at_entry=at_entry, at_exit=at_exit)
+                     exit_quoted=exit_quoted, exchange=exchange, symbol=symbol, at_entry=at_entry, at_exit=at_exit,
+                     stop_exit=stop_exit)
 
 
 # T-3390 (live 12 Nov: 13 BREAKOUT / PULLBACK stock rows closed at target and 56 open with no rupee figure): a paper
@@ -397,7 +401,8 @@ def paper_row(row: dict, session: str, costs_cfg: dict | None, tape, alert_quote
                 quoted_in = fill_basis in QUOTED_ENTRY
                 money = net_of(fill, exit_fill, lot, costs_cfg, base, quoted_in, exit_basis in QUOTED_EXIT,
                                row.get("tradingsymbol") or row.get("symbol"), risk,   # T-955: BSE fee for SENSEX
-                               row.get("entry_at"), row.get("exit_at"))
+                               row.get("entry_at"), row.get("exit_at"),
+                               stop_exit=row.get("exit_type") if row.get("exit_type") in STOP_HIT_KINDS else None)
                 if money["net_rupees"] is None:
                     raise ValueError("a rate or a measured cell is missing")
                 costs, gross, net, net_r = money["costs_rupees"], money["gross_rupees"], money["net_rupees"], money["net_r"]

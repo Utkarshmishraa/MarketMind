@@ -203,8 +203,11 @@ def label_option_trade(entry: float, stop: float, targets: list[float], lot_size
     # T-1157: price the trade with the fee schedule valid on its IST trade date (or a labelled current-fee scenario);
     # T-3145: the sale's STT at the rate of the sale's own date
     dated, schedule = option_charges.schedule_for_trade(costs, ist_today(entry_at), ist_today(at or window[-1].ts))
+    # T-3369: a stop filled AT its level pays the measured overrun beyond it (a gap through it already fills at the open)
+    at_level = "STOP_HIT" if first == "stop" and exit_price == stop else None
     cost = costs_for(entry, exit_price, lot_size, lots, dated, (rules or {}).get("spread"),
-                     (rules or {}).get("exchange"), (rules or {}).get("symbol"), at_entry=entry_at, at_exit=at)
+                     (rules or {}).get("exchange"), (rules or {}).get("symbol"), at_entry=entry_at, at_exit=at,
+                     stop_exit=at_level, risk=risk)
     cost["fee_schedule"] = schedule
     net = gross - cost["total"] if cost["total"] is not None else None   # T-955: unknown charges stay unknown
     minutes = round((at - entry_at).total_seconds() / 60.0, 1) if first == "t1" else None
@@ -234,7 +237,8 @@ def label_walked_exit(entry: float, stop: float, t1: float | None, exit_price: f
     qty = int(lot_size) * int(lots)
     dated, schedule = option_charges.schedule_for_trade(costs, ist_today(entry_at), ist_today(exit_at))   # T-3145
     cost = costs_for(entry, exit_price, lot_size, lots, dated, (rules or {}).get("spread"),
-                     (rules or {}).get("exchange"), (rules or {}).get("symbol"), at_entry=entry_at, at_exit=exit_at)
+                     (rules or {}).get("exchange"), (rules or {}).get("symbol"), at_entry=entry_at, at_exit=exit_at,
+                     stop_exit="STOP_HIT" if exit_reason == "STOP" else None, risk=risk)   # T-3369
     cost["fee_schedule"] = schedule
     gross = (exit_price - entry) * qty
     net = gross - cost["total"] if cost["total"] is not None else None

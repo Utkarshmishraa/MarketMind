@@ -221,6 +221,21 @@ slippage:
   # contract carries one (0.01 for those stock options), else this value.
   min_rupees_per_unit_per_side: 0.05
 
+# T-3369 (board review 12 Nov 2026, risk-costs F2): an exit AT A STOP is a market order sent once the level trades, so it
+# fills beyond the level. MEASURED, UNCALIBRATED (one rising market, Kite quotes, not independent; no falling or panic
+# market in the sample): the T-3132 cost audit of 6 Nov 2026 (local-data/reviews/2026-11-06-alert-review/cost-audit.txt,
+# "first recorded bid at or below the level, overrun in R"), the paper ledger's option stop exits, overrun beyond the
+# level in R of the trade's initial risk. The mean is charged (option_charges.stop_exit_per_unit: the larger of it and the
+# side's half-spread, plus the friction table's measured index market-order excess); max and n are shown beside it.
+# Read by the card's loss at stop (risk_budget), Room today and open risk (shared.contracts.daily_budget) always, and by
+# the paper ledger and the backtest on an unquoted stop exit from paper cost base paper_costs/4 (config/paper_ledger.yaml).
+stop_exit:
+  status: UNCALIBRATED
+  source: "T-3132 cost audit 6 Nov 2026: paper ledger option stop exits priced at the first recorded bid at or below the level"
+  overrun_r:
+    STOP_HIT: {mean: 0.042, max: 0.73, n: 182}            # initial stops: 11 over 0.25 R, 1 over 0.5 R
+    TRAILING_STOP_HIT: {mean: 0.068, max: 1.08, n: 335}   # trailing stops: 33 over 0.25 R, 10 over 0.5 R, 1 over 1 R
+
 rounding:
   # Contract notes round each statutory charge to 2 decimals (STT to the rupee on the contract note);
   # the labeller keeps paise precision — the difference is < Rs 1 per trade.

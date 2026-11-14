@@ -43,7 +43,7 @@ def test_backtest_labels_with_the_paper_ledger_slippage(tmp_path):
     newest = option_charges.paper_cost_bases()[-1]
     got = option_charges.backtest_costs(COSTS)
     assert newest["friction_table"] is True and got["slippage"]["friction_table"] is True   # T-3132: the measured table
-    assert "paper_costs/3" in got["slippage_source"] and "Kite quotes" in got["slippage_source"]
+    assert newest["version"] in got["slippage_source"] and "Kite quotes" in got["slippage_source"]
     # a later base in the paper ledger moves the backtest with it (one value)
     other = tmp_path / "paper_ledger.yaml"
     other.write_text("cost_bases:\n  - {version: paper_costs/2, from_session: '2026-10-26', fallback_pct_of_premium_per_side: 0.9}\n"

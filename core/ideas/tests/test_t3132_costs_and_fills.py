@@ -278,6 +278,7 @@ def test_the_daily_budget_exit_slippage_reads_the_class_of_the_leg():
     from shared.contracts import daily_budget
     def leg(symbol):
         return daily_budget.leg_at_stop({"name": symbol, "kind": "OPTION", "side": "BUY", "exchange": "NFO", "tradingsymbol": symbol,
-                                         "current_stop": 200.0, "avg_entry": 250.0, "open_quantity": 100, "entry_charges": 50.0}, COSTS)
+                                         "current_stop": 200.0, "avg_entry": 250.0, "open_quantity": 100, "entry_charges": 50.0}, COSTS,
+                                        settled=True)   # T-3369: the half-spread alone (a stop adds its overrun)
     assert leg("NIFTY26N1724500CE")["exit_slippage"] < leg("ICICIBANK26NOV1530CE")["exit_slippage"]   # was 0.5 % on both
     assert leg("NIFTY26N1724500CE")["exit_slippage"] == round(200.0 * oc.friction_for("NIFTY26N1724500CE", 200.0)["pct"] / 100 * 100, 2)

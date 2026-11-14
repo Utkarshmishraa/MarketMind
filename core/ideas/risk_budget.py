@@ -185,6 +185,29 @@ def slippage(entry: float, exit_price: float, quantity: int, costs: dict,
     return None if None in sides else round(sum(sides) * quantity, 2)
 
 
+def _stop_side(entry: float, stop: float, costs: dict, spread, tick, symbol) -> dict | None:
+    """T-3369: the stop side of a long option's loss at stop (option_charges.stop_exit_per_unit on the half-spread the
+    stop would pay, the card's risk entry - stop as R)."""
+    half = option_charges.slippage_per_unit(stop, spread, costs, tick, symbol)
+    return None if half is None else option_charges.stop_exit_per_unit(stop, half, entry - stop, costs, symbol)
+
+
+def stop_slippage(entry: float, stop: float, quantity: int, costs: dict, spread: float | None = None,
+                  tick: float | None = None, symbol: str | None = None) -> float | None:
+    """T-3369 (board review 12 Nov 2026: "loss at stop is a best case"): the slippage of a round trip that exits AT THE
+    STOP: the entry side as :func:`slippage`, the stop side the measured stop exit (the larger of its half-spread and the
+    mean overrun beyond the level, plus the index market-order excess; costs.yaml stop_exit). None when either is unknown."""
+    entry_side = option_charges.slippage_per_unit(entry, spread, costs, tick, symbol)
+    at_stop = _stop_side(entry, stop, costs, spread, tick, symbol)
+    return None if entry_side is None or at_stop is None else round((entry_side + at_stop["per_unit"]) * quantity, 2)
+
+
+def stop_exit_basis(entry: float, stop: float, costs: dict, spread=None, tick=None, symbol=None) -> str | None:
+    """The stop side's basis in words (option_charges.stop_exit_per_unit), None when it is unknown."""
+    at_stop = _stop_side(entry, stop, costs, spread, tick, symbol)
+    return None if at_stop is None else at_stop["basis"]
+
+
 def wilson_lower(p: float, n: int, z: float) -> float | None:
     if not (0 <= p <= 1) or n <= 0:
         return None
@@ -253,15 +276,17 @@ def idea_sizing(budget: dict, cfg: dict, *, entry: float | None, stop: float | N
     all_in = None
     if kind == "OPTION":
         c = round_trip_costs(entry, stop, lot, costs, exchange, symbol) if allow.get("include_costs", True) else 0.0
-        s = slippage(entry, stop, lot, costs, spread, tick, symbol) if allow.get("include_slippage", True) else 0.0
+        s = stop_slippage(entry, stop, lot, costs, spread, tick, symbol) if allow.get("include_slippage", True) else 0.0
         out["costs_per_lot"], out["slippage_per_lot"] = c, s
-        out["slippage_basis"] = ("half the live spread per side" if _num(spread) is not None
-                                 else "costs.yaml fallback 0.5 % per side (UNCALIBRATED)")
+        # T-3369 (board review 12 Nov): the stop side is the measured stop exit (stop_exit_basis), never the best case
+        out["slippage_basis"] = ("entry: half the live spread" if _num(spread) is not None
+                                 else "entry: the measured friction table (config/friction_table.json, UNCALIBRATED)")
+        out["stop_exit_basis"] = stop_exit_basis(entry, stop, costs, spread, tick, symbol)
         if c is None:
             unavailable["costs"] = ("charges unknown (costs.yaml unreadable or incomplete, or no modelled rate for "
                                     "the contract exchange)")
         if s is None:
-            unavailable["slippage"] = "slippage allowance unknown (costs.yaml slippage block)"
+            unavailable["slippage"] = "slippage allowance unknown (costs.yaml slippage or stop_exit block)"
         if c is not None and s is not None:
             all_in = round(gross + c + s, 2)
     else:
