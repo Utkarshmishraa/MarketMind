@@ -134,7 +134,7 @@ def test_expiry_instant_is_1530_in_the_new_era():
     # para 4.2.4 (trading stops 15:30) and 4.9.1 (settlement on the VWAP of the last 30 minutes of CTS, ending 15:30)
     s = ms.load()
     assert s.index_option_expiry_instant(NEW_TUE) == time(15, 30)
-    assert ms.option_expiry_at(NEW_TUE) == datetime(2026, 12, 8, 15, 30, tzinfo=IST)
+    assert ms.option_expiry_at(NEW_TUE, index=True) == datetime(2026, 12, 8, 15, 30, tzinfo=IST)
 
 
 def test_unconfirmed_values_are_shown_as_unvalidated():

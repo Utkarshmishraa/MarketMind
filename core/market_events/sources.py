@@ -22,10 +22,11 @@ import shared.session
 from market_events.store import IST
 
 
-def _expiry_hhmm(day: str) -> str:
-    """Expiry instant shown on the calendar, from config/session_schedule.yaml (T-360); '' when no era covers it."""
+def _expiry_hhmm(day: str, *, index: bool) -> str:
+    """Expiry instant shown on the calendar, from config/session_schedule.yaml (T-360): the index or the stock option
+    one (T-3597); '' when no era covers it or states it."""
     try:
-        t = shared.session.load().index_option_expiry_instant(date.fromisoformat(day))
+        t = shared.session.load().option_expiry_instant(date.fromisoformat(day), index=index)
     except ValueError:
         return ""
     return t.strftime("%H:%M") if t else ""
@@ -440,7 +441,7 @@ def kite_expiry_events(catalogue: dict, underlyings: Iterable[str], *, source_ur
     """Distinct option expiries per underlying straight from Kite's NFO catalogue rows (never inferred).
     T-2684 ``stocks``: also one market-wide event per distinct expiry of the stock options in the same catalogue
     (every row whose name is not an index), so the Events card can show the stock F&O expiry day."""
-    from shared.contracts.kite_names import INDEX_ALIASES
+    from shared.contracts.kite_names import INDEX_ALIASES, is_index
     wanted = {u.upper() for u in underlyings}
     try:
         known = datetime.fromisoformat(catalogue["fetched_at"])
@@ -458,7 +459,7 @@ def kite_expiry_events(catalogue: dict, underlyings: Iterable[str], *, source_ur
             stock_days.add(str(row["expiry"])[:10])
     common = {"event_type": "EXPIRY", "source_url": source_url, "known_at": known.isoformat(),
               "fetched_at": fetched_at.isoformat(), "source": "kite_expiries"}
-    out = [{**common, "symbol": name, "date": day, "time": _expiry_hhmm(day), "title": f"{name} options expiry",
+    out = [{**common, "symbol": name, "date": day, "time": _expiry_hhmm(day, index=is_index(name)), "title": f"{name} options expiry",
             "details": {"segment": "NFO-OPT"}}
            for name, day in sorted(seen, key=lambda item: (item[1], item[0]))]
     out += [{**common, "symbol": None, "date": day, "time": None, "title": "Stock options expiry (F&O stocks)",

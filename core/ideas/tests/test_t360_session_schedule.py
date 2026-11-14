@@ -94,7 +94,7 @@ def test_index_option_expiry_instant_stays_1530_in_both_eras():
     # Derivatives cross-exam XD-007: the index close is fixed by the auction (~15:30); 15:40 would add fictitious variance.
     s = ms.load()
     assert s.index_option_expiry_instant(PRE) == time(15, 30) == s.index_option_expiry_instant(CAS)
-    assert ms.option_expiry_at(date(2026, 10, 13)) == datetime(2026, 10, 13, 15, 30, tzinfo=IST)
+    assert ms.option_expiry_at(date(2026, 10, 13), index=True) == datetime(2026, 10, 13, 15, 30, tzinfo=IST)
 
 
 # --- verification / fail closed --------------------------------------------------------------------------------

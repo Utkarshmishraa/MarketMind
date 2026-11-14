@@ -477,7 +477,7 @@ class Market:
 
 def _years(expiry: date, at: datetime) -> float:
     from backtest.tools.target_exit_study import _expiry_at
-    end = _expiry_at(expiry)
+    end = _expiry_at(expiry, True)   # T-3597: NIFTY options (this study's one underlying): the index instant
     return max((end - at).total_seconds() / (365 * 86400), 1e-6) if end else 1e-6
 
 

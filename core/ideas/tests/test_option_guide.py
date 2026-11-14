@@ -83,7 +83,7 @@ def row(g, position):
 # ── Black-Scholes against the hand calculation ───────────────────────────────
 def test_delta_and_theta_match_the_hand_calculation():
     T = 7 / 365
-    assert option_facts.years_between(NOW, date(2026, 10, 13)) == pytest.approx(T, rel=1e-12)
+    assert option_facts.years_between(NOW, date(2026, 10, 13), index=True) == pytest.approx(T, rel=1e-12)
     assert option_facts.bs_delta(22550, 22550, T, 0.14, 0.065, "CE") == pytest.approx(0.52949, abs=2e-5)
     assert option_facts.bs_delta(22550, 22550, T, 0.14, 0.065, "PE") == pytest.approx(-0.47051, abs=2e-5)
     assert option_facts.bs_theta_per_day(22550, 22550, T, 0.14, 0.065, "CE") == pytest.approx(-14.517, abs=2e-3)
@@ -181,10 +181,10 @@ def test_m4_trading_clock_decay_is_about_five_times_the_calendar_clock_on_a_6_dt
     (85 + 3 x 375 + 375); 70 of them are 4.4 % of the remaining variance against 0.8 % on the calendar clock."""
     c = cfg()
     now = datetime(2026, 10, 7, 14, 5, tzinfo=og.IST)
-    end = og.shared.session.option_expiry_at(date(2026, 10, 13))
-    assert option_facts.trading_minutes(now, end, c["holidays"]) == 1585
+    end = og.shared.session.option_expiry_at(date(2026, 10, 13), index=True)
+    assert option_facts.trading_minutes(now, end, c["holidays"], index=True) == 1585
     facts = option_facts.time_facts(expiry=date(2026, 10, 13), now=now, cfg=c, product="MIS", strike=25000, side="CE",
-                          spot=25000, iv_pct=12, lot=65, one_r=3000)
+                          spot=25000, iv_pct=12, lot=65, one_r=3000, underlying="NIFTY")
     cal, trd = facts["theta_to_plan_exit_rupees_per_lot_calendar"], facts["theta_to_plan_exit_rupees_per_lot"]
     assert 4.5 <= trd / cal <= 6.5
     # T-2100: the same contract held NRML is a carried plan: no plan exit, so no theta to it either
@@ -202,7 +202,7 @@ def test_example_6_theta_on_expiry_day_and_the_times_at_14_05():
     c["model"] = {**c["model"], "risk_free_rate": 0.052}
     now = datetime(2026, 10, 13, 14, 5, tzinfo=og.IST)
     f = option_facts.time_facts(expiry=date(2026, 10, 13), now=now, cfg=c, product="MIS", strike=25000, side="CE", spot=25000,
-                      iv_pct=12, lot=65, one_r=3000)
+                      iv_pct=12, lot=65, one_r=3000, underlying="NIFTY")
     assert f["model_premium_now"] == 15.33 and f["expires_today"] is True and "EXPIRES TODAY" in f["expiry_note"]
     assert f["theta_to_plan_exit_rupees_per_lot"] == 579.35 and f["theta_to_plan_exit_rupees_per_lot_calendar"] == 579.35
     assert f["theta_to_plan_exit_r"] == 0.19
@@ -210,7 +210,8 @@ def test_example_6_theta_on_expiry_day_and_the_times_at_14_05():
     assert f["mis_applies"] is True and f["auto_square_off_charge"] == {"rupees_per_order": 50, "gst_pct": 18}
     # should-fix 10: the 6-day case on the same option_expiry_at convention is Rs 46.04 on the calendar clock
     f6 = option_facts.time_facts(expiry=date(2026, 10, 13), now=datetime(2026, 10, 7, 14, 5, tzinfo=og.IST), cfg=c,
-                       product="MIS", strike=25000, side="CE", spot=25000, iv_pct=12, lot=65, one_r=3000)
+                       product="MIS", strike=25000, side="CE", spot=25000, iv_pct=12, lot=65, one_r=3000,
+                       underlying="NIFTY")
     assert f6["theta_to_plan_exit_rupees_per_lot_calendar"] == 46.04
     assert f6["theta_per_day_points"] < 0 and "calendar-day" in f6["theta_per_day_label"]
 

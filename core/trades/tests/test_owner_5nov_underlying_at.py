@@ -26,7 +26,7 @@ def leg(**kw):
 
 
 def test_spot_for_price_inverts_bs_price_for_calls_and_puts():
-    years = option_facts.years_between(NOW, datetime(2026, 11, 23).date())
+    years = option_facts.years_between(NOW, datetime(2026, 11, 23).date(), index=True)
     for side in ("CE", "PE"):
         price = option_facts.bs_price(23700.0, 23450.0, years, 0.1442, RATE, side)
         assert option_facts.spot_for_price(price, 23450.0, years, 0.1442, RATE, side) == pytest.approx(23700.0, abs=0.01)
@@ -50,7 +50,7 @@ def test_each_level_of_the_table_gets_its_underlying_level():
     assert iv != 0.1442 and out["inputs"]["iv_source"] == "IV from last option price"
     levels = [by[p] for p in sorted(by)]
     assert levels == sorted(levels)                              # a call: a higher premium needs a higher NIFTY
-    years = option_facts.years_between(NOW, datetime(2026, 11, 23).date())
+    years = option_facts.years_between(NOW, datetime(2026, 11, 23).date(), index=True)
     for premium, spot in by.items():
         # within 10 paise: the spot is rounded to 2 decimals and the solver stops at its bisection tolerance
         assert option_facts.bs_price(spot, 23450.0, years, iv, RATE, "CE") == pytest.approx(premium, abs=0.1)

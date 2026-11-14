@@ -37,6 +37,7 @@ from fastapi import APIRouter, Body, HTTPException
 
 import shared.session
 from shared.contracts import strategy_legs as sl
+from shared.contracts.kite_names import option_is_index
 from shared.session import SYSTEM_CLOCK
 from trades import hedges
 from trades.at_open import underlying_name
@@ -168,13 +169,15 @@ def legs_state(payloads: list[dict | None]) -> str:
 
 
 def expiry_instant(legs: list[dict], schedule=None) -> datetime | None:
-    """The instant the whole strategy has expired: the last expiry of its legs (shared.session.option_expiry_at), or
-    None when a leg never expires (a share) or an expiry is unreadable or outside the calendar."""
+    """The instant the whole strategy has expired: the last expiry instant of its legs (shared.session.option_expiry_at,
+    each leg's index or stock option instant from its underlying, T-3597), or None when a leg never expires (a share),
+    an expiry is unreadable or outside the calendar, or a leg's underlying is unknown."""
     if not legs or any(leg["instrument_type"] == "EQUITY" for leg in legs):
         return None
     try:
-        last = max(date.fromisoformat(str(leg.get("expiry") or "")) for leg in legs)
-        return shared.session.option_expiry_at(last, schedule)
+        return max(shared.session.option_expiry_at(
+            date.fromisoformat(str(leg.get("expiry") or "")), schedule,
+            index=option_is_index(leg.get("underlying"), leg.get("tradingsymbol"))) for leg in legs)
     except ValueError:   # an unreadable expiry, or a day the session calendar cannot state (ScheduleError)
         return None
 
@@ -403,7 +406,8 @@ class StrategyBook:
             sched = schedule or shared.session.load()
             for parent in live:
                 have = {e["type"] for e in parent["events"]}
-                due = [(t, at) for t, at in life_of(parent["legs"], payloads, now, sched) if t not in have]
+                due = [(t, at) for t, at in life_of(_rows_of(parent, parent["legs"]), payloads, now, sched)
+                       if t not in have]
                 for type_, at in due:
                     event_id = hashlib.sha256(f"{parent['strategy_id']}|{type_}".encode()).hexdigest()[:24]
                     detail = {"by": "legs", "legs": [leg["leg_key"] for leg in parent["legs"]]}

@@ -382,7 +382,7 @@ def price_trade(row: dict, s: Series, px: Prices, side: int) -> dict:
     expiry = om.expiry_choice(px.expiries[di], day, exit_day, "near" if s.intraday else "monthly")
     if expiry is None:
         return out
-    expiry_at = shared.session.option_expiry_at(expiry).astimezone(om.IST)
+    expiry_at = px.pricing.expiry_at(expiry)   # T-3597: the index or the stock option instant
     at_in, at_out = bar_time(s, row["entry_i"], True), min(bar_time(s, row["exit_i"], row["exit_at_open"]), expiry_at)
     cp = "CE" if side == 1 else "PE"
     strike = atm_strike(spot_in, px.steps[di])

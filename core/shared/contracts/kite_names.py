@@ -90,6 +90,15 @@ def is_index(name: str | None) -> bool:
     return index_root(name) is not None
 
 
+def option_is_index(underlying: str | None = None, tradingsymbol: str | None = None) -> bool | None:
+    """T-3597: True for an index option, False for a stock option, from the contract's underlying (else the underlying
+    its Kite tradingsymbol names); None when neither says (the expiry instant is then unknown: callers fail closed)."""
+    name = (underlying or "").strip()
+    if not name and tradingsymbol:
+        name = ((parse_tradingsymbol(tradingsymbol) or {}).get("underlying") or "").strip()
+    return is_index(name) if name else None
+
+
 def index_daily_key(name: str | None) -> str | None:
     """IdeaStore daily-bar key of an index in any alias form ("NIFTY 50" -> "NIFTY_50", "NIFTY BANK" -> "BANKNIFTY");
     None for a stock."""

@@ -110,7 +110,7 @@ def test_atr_levels_use_the_config_rate_and_the_schedule_expiry_instant():
     contract = Contract("NIFTY26O1325100CE", 0, "NIFTY", date(2026, 10, 13), 25100.0, "CE", 65)
     at = datetime(2026, 10, 8, 10, 30, tzinfo=IST)
     stop, targets, vol, invalidation = atr_levels(120.0, 25050.0, contract, at, 30.0, params)
-    expiry_at = shared.session.option_expiry_at(contract.expiry)
+    expiry_at = contract.expiry_at()
     years = (expiry_at - at).total_seconds() / (365 * 86400)
     assert vol == round(implied_vol(120.0, 25050.0, 25100.0, years, 0.0552, "CE"), 4)     # old: 0.065
     old_stop, old_vol = _old_atr_levels(120.0, 25050.0, contract, at, 30.0, params)

@@ -106,7 +106,7 @@ def kind_of(underlying: str, config: dict) -> str:
 
 def _years(contract: Contract, ts: datetime) -> float:
     """premium_bars' own clock: time to the expiry instant at the bar's close (1-minute bars)."""
-    expiry = shared.session.option_expiry_at(contract.expiry).astimezone(IST)
+    expiry = contract.expiry_at().astimezone(IST)   # T-3597: the index or the stock option instant
     return max((expiry - (ts + timedelta(minutes=1))).total_seconds() / (365 * 86400), 1e-6)
 
 

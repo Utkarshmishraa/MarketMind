@@ -209,11 +209,15 @@ def quote_fields(quote: dict | None) -> dict[str, Any]:
             "label": stream.get("label"), "expiry": q.get("expiry"), "lot_size": q.get("lot_size")}
 
 
-def greeks(*, spot: Any, strike: Any, side: Any, last: Any, expiry: date | None, now: datetime, cfg: dict) -> dict[str, Any]:
-    """IV, delta and theta from the one Black-Scholes; {} when any input is missing or the price has no solution."""
-    if not (_real(spot) and spot > 0 and _real(strike) and _real(last) and last > 0 and side in ("CE", "PE") and expiry):
+def greeks(*, spot: Any, strike: Any, side: Any, last: Any, expiry: date | None, now: datetime, cfg: dict,
+           underlying: str | None) -> dict[str, Any]:
+    """IV, delta and theta from the one Black-Scholes; {} when any input is missing or the price has no solution.
+    ``underlying`` (T-3597): the contract's underlying, for the index or the stock option expiry instant."""
+    index = kite_names.option_is_index(underlying)
+    if not (_real(spot) and spot > 0 and _real(strike) and _real(last) and last > 0 and side in ("CE", "PE") and expiry
+            and index is not None):
         return {}
-    years = option_facts.years_between(now, expiry)
+    years = option_facts.years_between(now, expiry, index=index)
     rate = cfg["model"]["risk_free_rate"]
     vol = option_facts.implied_vol(float(last), float(spot), float(strike), years, rate, side) if years > 0 else None
     if vol is None or not cfg["model"]["iv_min_pct"] <= vol * 100 <= cfg["model"]["iv_max_pct"]:

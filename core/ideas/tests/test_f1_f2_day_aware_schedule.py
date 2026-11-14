@@ -64,7 +64,7 @@ def test_era_times_are_explicit(sched, day):
     assert shared.session.session_open_at(day, any_day=True) == datetime.combine(day, time(9, 15), IST)
     assert shared.session.fetch_start(day) == datetime.combine(day, time(9, 15), IST)
     assert shared.session.resolve_time("CM_CAS.open", day, sched) == time(9, 15)   # a config time: era
-    assert shared.session.option_expiry_at(day, sched).time() == sched.era_of(day).index_option_expiry_instant
+    assert shared.session.option_expiry_at(day, sched, index=True).time() == sched.era_of(day).index_option_expiry_instant
 
 
 def test_day_state_is_unchanged_by_the_day_aware_lookups(sched):

@@ -134,7 +134,7 @@ def test_closed_legs_write_closed_once(book):
 
 def test_expiry_writes_expired_then_settled_from_the_session_calendar(book):
     made = _bull_call(book)
-    ends = shared.session.option_expiry_at(datetime.fromisoformat(EXPIRY).date())
+    ends = shared.session.option_expiry_at(datetime.fromisoformat(EXPIRY).date(), index=True)   # NIFTY
     assert book.settle(ends - timedelta(minutes=1)) == []                             # before the expiry instant
     [expired] = book.settle(ends + timedelta(minutes=1))
     assert expired["type"] == "EXPIRED" and expired["at"] == strategies._iso(ends)
@@ -151,7 +151,7 @@ def test_expiry_writes_expired_then_settled_from_the_session_calendar(book):
 def test_an_idea_strategy_can_only_expire(book):
     made = book.confirm({"source": "IDEA", "legs": [_idea_leg("i:1")]}, NOW)
     assert book.settle(NOW) == []
-    ends = shared.session.option_expiry_at(datetime.fromisoformat(EXPIRY).date())
+    ends = shared.session.option_expiry_at(datetime.fromisoformat(EXPIRY).date(), index=True)   # NIFTY
     assert [w["type"] for w in book.settle(ends + timedelta(hours=1))] == ["EXPIRED"]
     assert book.one(made["strategy_id"])["status"] == "EXPIRED"
 

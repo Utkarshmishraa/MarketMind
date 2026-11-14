@@ -408,7 +408,8 @@ def build_router(idea_store, ban_list_store, *, repo=None, nifty_fn=None, contex
         spot = (items.get("price") or {}).get("last")
         spot = spot if spot is not None else (row or {}).get("underlying_ltp")   # the trades service's own read of it
         model = ask_contract.greeks(spot=spot, strike=contract.get("strike"), side=contract.get("option_type"), last=last,
-                                    expiry=expiry, now=at, cfg=cfg) if contract["kind"] == "OPTION" else {}
+                                    expiry=expiry, now=at, cfg=cfg, underlying=contract.get("underlying")
+                                    ) if contract["kind"] == "OPTION" else {}
         (ranked, _), (check, ev_err) = await asyncio.gather(
             _part(lambda: iv_history(contract["underlying"], day.isoformat(), model.get("iv_pct")), part_timeout,
                   "the volatility history"),

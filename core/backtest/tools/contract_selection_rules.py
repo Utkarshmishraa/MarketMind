@@ -17,6 +17,7 @@ from datetime import date, datetime
 
 import shared.session
 from shared.contracts import option_facts
+from shared.contracts.kite_names import is_index
 
 FILTERS = ("delta", "dte", "premium", "liquidity", "iv")
 UNAVAILABLE = ("needs a per-strike option history (premium, quote, open interest and IV per strike and session); the "
@@ -41,15 +42,15 @@ def research_rule(inp) -> list[dict]:
 research_rule.tries = (("contract_filter", "primary"),)
 
 
-def _years(now: datetime, expiry: date) -> float | None:
+def _years(now: datetime, expiry: date, index: bool) -> float | None:
     try:
-        return option_facts.years_between(now, expiry)
+        return option_facts.years_between(now, expiry, index=index)
     except ValueError:   # shared.session.ScheduleError: no schedule row covers the expiry
         return None
 
 
 def _reason(row: dict, spot: float, now: datetime, day: date, params: dict, atm_iv: float | None,
-            rate: float) -> str | None:
+            rate: float, index: bool) -> str | None:
     """Why ``row`` fails the filters in ``params`` (None: it passes every one given)."""
     ltp, iv, expiry = row.get("ltp"), row.get("iv"), row.get("expiry")
     if "dte" in params:
@@ -80,7 +81,7 @@ def _reason(row: dict, spot: float, now: datetime, day: date, params: dict, atm_
         if iv / atm_iv > params["iv"]["max_vs_atm"]:
             return f"iv: {iv / atm_iv:.2f} x the ATM IV above {params['iv']['max_vs_atm']}"
     if "delta" in params:
-        years = _years(now, expiry) if isinstance(expiry, date) else None
+        years = _years(now, expiry, index) if isinstance(expiry, date) else None
         if not years or not isinstance(iv, (int, float)) or iv <= 0:
             return "delta: expiry, time or IV unknown"
         delta = abs(option_facts.bs_delta(spot, float(row["strike"]), years, float(iv), rate, row["option_type"]))
@@ -90,9 +91,10 @@ def _reason(row: dict, spot: float, now: datetime, day: date, params: dict, atm_
     return None
 
 
-def select(chain: list[dict], *, spot: float, option_type: str, now: datetime, params: dict,
+def select(chain: list[dict], *, underlying: str, spot: float, option_type: str, now: datetime, params: dict,
            rate: float | None = None) -> dict:
-    """Filter one chain side (``option_type`` CE | PE) by every filter named in ``params`` (keys from ``FILTERS``).
+    """Filter one chain side (``option_type`` CE | PE) of ``underlying`` (T-3597: its index or stock option expiry
+    instant) by every filter named in ``params`` (keys from ``FILTERS``).
     Chain rows: {strike, option_type, expiry (date), ltp, bid, ask, oi, lot_size, iv (a fraction)}. Returns
     {kept (nearest the spot first), dropped [{strike, expiry, reason}], atm_iv}. RESEARCH: no live pick reads it."""
     side = [r for r in chain if str(r.get("option_type") or "").upper() == option_type.upper()]
@@ -102,7 +104,7 @@ def select(chain: list[dict], *, spot: float, option_type: str, now: datetime, p
     rate = option_facts.load_config()["model"]["risk_free_rate"] if rate is None else rate
     kept, dropped = [], []
     for row in side:
-        reason = _reason(row, spot, now, day, params, atm_iv, rate)
+        reason = _reason(row, spot, now, day, params, atm_iv, rate, is_index(underlying))
         if reason is None:
             kept.append(row)
         else:

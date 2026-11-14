@@ -35,7 +35,7 @@ from shared.contracts import ema_pullback as rule
 from shared.contracts import option_facts
 from shared.contracts.aiad_client import client_token
 from shared.contracts.engine_bars import SESSION_GRID, bucket_open, parse_bars_body
-from shared.contracts.kite_names import is_index
+from shared.contracts.kite_names import is_index, option_is_index
 from shared.contracts.market_data_client import recorded_url
 from shared.contracts.session_date import IST
 
@@ -228,12 +228,13 @@ def _expiry(pos: dict[str, Any]) -> date | None:
 def _option_model(pos: dict[str, Any], spot: float, now: datetime) -> dict[str, float] | None:
     """Years, rate and implied vol of an option leg at this price; None for anything else or an unsolvable price."""
     expiry, strike, ltp = _expiry(pos), _n(pos.get("strike")), _n(pos.get("ltp"))
-    if pos.get("kind") != "OPTION" or expiry is None or not strike or not ltp or not spot:
+    index = option_is_index(pos.get("underlying"), pos.get("tradingsymbol"))   # T-3597
+    if pos.get("kind") != "OPTION" or expiry is None or not strike or not ltp or not spot or index is None:
         return None
-    years = option_facts.years_between(now, expiry)
+    years = option_facts.years_between(now, expiry, index=index)
     rate = float(option_facts.load_config()["model"]["risk_free_rate"])
     vol = option_facts.implied_vol(ltp, spot, strike, years, rate, str(pos.get("option_type"))) if years > 0 else None
-    return None if vol is None else {"years": years, "rate": rate, "vol": vol, "strike": strike}
+    return None if vol is None else {"years": years, "rate": rate, "vol": vol, "strike": strike, "index": index}
 
 
 def premium_split(pos: dict[str, Any], spot: float, now: datetime) -> dict[str, Any]:
@@ -248,7 +249,7 @@ def premium_split(pos: dict[str, Any], spot: float, now: datetime) -> dict[str, 
     if model is None or not entry_spot or not entry_iv or not avg or opened is None:
         return not_available("entry spot or IV not held")
     expiry, strike, side, rate = _expiry(pos), model["strike"], str(pos.get("option_type")), model["rate"]
-    then = option_facts.years_between(opened, expiry)
+    then = option_facts.years_between(opened, expiry, index=model["index"])
     at_entry = option_facts.bs_price(entry_spot, strike, then, entry_iv, rate, side)
     moved = option_facts.bs_price(spot, strike, then, entry_iv, rate, side)
     aged = option_facts.bs_price(spot, strike, model["years"], entry_iv, rate, side)

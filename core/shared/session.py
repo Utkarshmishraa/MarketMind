@@ -970,10 +970,14 @@ def fetch_end(day: date, schedule: Schedule | None = None) -> datetime:
     return datetime.combine(day, window[1] if window else time(23, 59), IST)
 
 
-def option_expiry_at(expiry: date, schedule: Schedule | None = None, *, index: bool = True) -> datetime:
+def option_expiry_at(expiry: date, schedule: Schedule | None = None, *, index: bool | None) -> datetime:
     """Pricing instant of an option expiring on ``expiry`` (variance clock end; settlement value fixed by the close).
-    ``index``: False for a stock option (T-3595: the era's stock_option_expiry_instant). Raises ScheduleError when the
-    schedule does not state it (fail closed, never a guessed time)."""
+    ``index``: True for an index option, False for a stock option (T-3595: the era's stock_option_expiry_instant);
+    T-3597: no default, every caller states which (shared.contracts.kite_names.option_is_index), and None (the
+    contract's underlying is unknown) raises. Raises ScheduleError when the schedule does not state it (fail closed,
+    never a guessed time)."""
+    if index is None:
+        raise ScheduleError(f"index or stock option unknown for the expiry {expiry.isoformat()}: no expiry instant")
     t = (schedule or load()).option_expiry_instant(expiry, index=index)
     if t is None:
         kind = "index" if index else "stock"

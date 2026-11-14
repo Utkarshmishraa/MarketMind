@@ -405,7 +405,7 @@ def nested_walk(sums: np.ndarray, counts: np.ndarray, years: np.ndarray, splits=
 
 def price_one(net_row, pricing: o.Pricing, spot: float, out_spot: float, at_in, at_out, expiry: date, step: float, iv_in, iv_out, lot: int) -> None:
     """Both sides of one plan into ``net_row(side, net, rupees, money, stress)``."""
-    expiry_at = o.shared.session.option_expiry_at(expiry).astimezone(o.IST)
+    expiry_at = pricing.expiry_at(expiry)   # T-3597: the index or the stock option instant
     at_end = min(at_out, expiry_at)
     t_in, t_out = o.years_between(expiry_at, at_in), o.years_between(expiry_at, at_end)
     strike = atm_strike(spot, step)

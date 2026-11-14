@@ -31,6 +31,7 @@ from fastapi import APIRouter
 import shared.session
 from shared.contracts import strategy_legs as sl
 from shared.contracts import strategy_math as sm
+from shared.contracts.kite_names import option_is_index
 from trades.kite_calcs import MARGIN_SECONDS
 from trades.personal_rules import _num
 from trades.strategies import PERSONAL, StrategyBook, _iso, _when, leg_of
@@ -129,11 +130,20 @@ def unavailable(reason: str) -> dict:
     return {"state": "unavailable", "reason": reason}
 
 
+def index_of(legs: list[dict], payloads: dict[str, dict], underlying: str | None = None) -> bool | None:
+    """T-3597: True when the strategy's options are index options, False for stock options (each leg's own underlying,
+    else its tracker row's, else the strategy's); None when a leg's is unknown or the legs disagree."""
+    kinds = {option_is_index(leg.get("underlying") or (payloads.get(leg.get("leg_ref")) or {}).get("underlying")
+                             or underlying, leg.get("tradingsymbol")) for leg in legs}
+    return kinds.pop() if len(kinds) == 1 else None
+
+
 def strategy_math(legs: list[dict], payloads: dict[str, dict], now: datetime, *, cfg: dict, schedule,
                   margin: Callable[[list[sm.Leg]], dict] | None, margin_reason: str | None = None,
-                  charges: Callable[[list[sm.Leg]], dict] | None = None) -> dict:
+                  charges: Callable[[list[sm.Leg]], dict] | None = None, underlying: str | None = None) -> dict:
     """The payoff, mark, stress, margin and charges of one strategy's legs. Each part is its engine's answer or
-    {state: unavailable, reason}; a leg the engine cannot take makes every part unavailable with that leg named."""
+    {state: unavailable, reason}; a leg the engine cannot take makes every part unavailable with that leg named.
+    ``underlying``: the strategy's own (its legs' expiry instant, index or stock option: ``index_of``)."""
     built = [math_leg(leg, payloads.get(leg["leg_ref"]) if leg["ref_kind"] == PERSONAL else None) for leg in legs]
     problems = [reason for _, reason in built if reason]
     if not legs or problems:
@@ -157,7 +167,8 @@ def strategy_math(legs: list[dict], payloads: dict[str, dict], now: datetime, *,
         out["payoff"], out["curve"] = unavailable(str(exc)), []
     for name, fn in (("mark", sm.mark), ("stress", sm.stress)):
         try:
-            out[name] = {"state": "ok", **fn(mlegs, under, now, schedule=schedule, cfg=cfg)}
+            out[name] = {"state": "ok", **fn(mlegs, under, now, index=index_of(legs, payloads, underlying),
+                                             schedule=schedule, cfg=cfg)}
         except ValueError as exc:   # a day the session calendar cannot state, an input the model refuses
             out[name] = unavailable(str(exc))
     if out["stress"].get("unavailable"):
@@ -192,7 +203,8 @@ class Workbench:
 
         def joined(s: dict) -> dict:
             return {**s, "math": strategy_math(s["legs"], payloads, now, cfg=cfg, schedule=schedule,
-                                               margin=self.kite.margin, charges=self.kite.charges)}
+                                               margin=self.kite.margin, charges=self.kite.charges,
+                                               underlying=s.get("underlying"))}
 
         strategies = [joined(s) for s in view["strategies"]]
         single_legs = [joined(s) for s in view["single_legs"]]
@@ -209,7 +221,8 @@ class Workbench:
             structure = " + ".join(sl.exposure(leg) for leg in legs) if ok else None
             suggestions.append({**s, "legs": legs, "structure": structure,
                                 "math": strategy_math(legs, payloads, now, cfg=cfg, schedule=schedule, margin=None,
-                                                      margin_reason=SUGGESTION_MARGIN) if ok else
+                                                      margin_reason=SUGGESTION_MARGIN,
+                                                      underlying=s.get("underlying")) if ok else
                                 unavailable("a leg of this grouping cannot be read")})
         return {"as_of": _iso(now), "contract": sl.CONTRACT, "label": LABEL, "information_only": True,
                 "margin_note": sm.MARGIN_NOTE, "strategies": strategies, "single_legs": single_legs,

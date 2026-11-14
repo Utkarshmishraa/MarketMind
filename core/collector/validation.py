@@ -49,6 +49,7 @@ from typing import Iterable, Optional, Sequence
 import yaml
 
 import shared.session
+from shared.contracts.kite_names import is_index
 from shared.contracts.money import rupees   # T-2979: the one server money formatter (was 'Rs' text here)
 from shared.contracts.option_facts import bs_price   # T-2979 / T-2788: the one Black-Scholes copy
 from shared.contracts.strikes import atm_strike   # T-967 / T-1250: the one ATM rule (was a mirror copy here)
@@ -199,7 +200,8 @@ class OptionModel:
         step = nice_step(entry * self.step_pct / 100.0)
         strike = atm_strike(entry, step)   # T-967: the one ATM rule (an exact midpoint goes to the higher strike)
         opt = "CE" if side == "CE" else "PE"
-        close = shared.session.option_expiry_at(expiries[0])     # T-360: schedule (15:30, XD-007)
+        close = shared.session.option_expiry_at(                  # T-360 / T-3597: the index or stock option instant
+            expiries[0], index=is_index(self.underlying_name(symbol)))
         t0 = max((close - entry_ts).total_seconds() / (365 * 86400), 1e-6)
         t1 = max((close - (entry_ts + timedelta(minutes=minutes))).total_seconds() / (365 * 86400), 1e-6)
         p0 = bs_price(entry, strike, t0, vol, self.rate, opt)
