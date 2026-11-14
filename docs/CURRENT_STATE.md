@@ -61,7 +61,7 @@
 - T-3299 (in progress): MVP program (owner 11 Nov): incident fixes + lost Desk/Trades info + MVP backlog MM-MVP-001..031 (scenario fr…
 - T-3524 (in review): deeper F&O membership history so research grades can use the dated list (follow-up T-3500)
 
-**In-session checks pending** (21; open tickets whose notes say Monday or in session):
+**In-session checks pending** (22; open tickets whose notes say Monday or in session):
 
 - T-1350 (in review): Pending idea whose premium closes at/below its stop before entry stays alive and can re-arm (DRREDDY, PNBHOUS…
 - T-1830 (todo): Switch on MIA_KITE_GATEWAY_READS after a full-session shadow comparison; delete the direct reads and kite_gat…
@@ -83,6 +83,7 @@
 - T-3509 (in review): morning readiness view: process / dependencies / Kite auth / data / warm / market-ready, not one healthy flag
 - T-3519 (in review): System page shows each startup warm read (status, attempts, last error, retrying / gave up)
 - T-3586 (in review): Check Monday's capture coverage: do futures get any slot at 8,700, and rotate inside the session?
+- T-3600 (todo): Trades waits 15 min to re-read positions after a start-up ConnectError; tick stream backs off to 300 s
 - T-568 (todo): Reduce equity-scan latency with a measured fast lane
 <!-- status:end -->
 
