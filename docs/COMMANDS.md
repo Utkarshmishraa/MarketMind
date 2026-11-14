@@ -196,6 +196,12 @@ docker exec marketmind-prod-jobs sh -c "cd /opt/mia && nice -n 10 python -m back
 docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m backtest.multileg_research check"      # config, rows, controls (no data read)
 docker exec marketmind-prod-jobs sh -c "cd /opt/mia && nice -n 10 python -m backtest.multileg_research run --signal FLAG_POLE"
 # Tests (WSL, from core): pytest backtest/tests/test_t3529_multileg_research.py backtest/tests/test_t3481_family_fingerprint.py
+# T-3611 step 7 news and macro event studies (pre-registered in backtest/studies/t3611_event_studies_preregistration.json; availability-based:
+# visible at the news store's first sight, never published_at; forward sessions after 15 Nov only; thin tries INSUFFICIENT; output
+# backtest/event_studies/latest.json, known-before reads cached in snapshots.jsonl beside it). Off-market only:
+docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m backtest.event_studies check"      # pre-registration and tries (no data read)
+docker exec marketmind-prod-jobs sh -c "cd /opt/mia && nice -n 10 python -m backtest.event_studies run"
+# Tests (WSL, from core): pytest backtest/tests/test_t3611_event_studies.py
 # T-3367: a library rule's cached development figure reruns only when its own cost, development bars or detector code changes; the night's
 # latest.json says why per rule (development_rerun_because). Tests (WSL, from core): pytest backtest/tests/test_t3367_research_cache_key.py
 # T-3446: the same night also runs the whole-search check (Hansen SPA / White Reality Check over every try's daily series, one synchronized
