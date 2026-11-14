@@ -5,7 +5,7 @@
 For every options-lane trigger of the session that the regime router judged (option_lane_log rows whose facts carry the
 regime: the trigger's FIRST decision, the regime at its own candle close), the regime is computed again through the
 replay path: the backtest's stored NIFTY 50 1-minute bars (backtest.core.data.Cache, the matrix's data) resampled to 5
-minutes, the one preparation and classifier (backtest.core.regime_report.regime_at) on the lane's own window
+minutes, the one preparation and classifier (ideas.ideas.regime_window.regime_at) on the lane's own window
 (regime_report.lane_regime_bars, config/ideas.yaml). It is compared with what live logged: the label and the classifier
 inputs (closed-bar count, last bar close, close, EMA 20 / 50 / 200). A mismatch is ONE System warning per trigger
 (shared.observability: a WARNING line reaches Operations) naming the trigger and what differed.
@@ -31,7 +31,7 @@ from pathlib import Path
 _log = logging.getLogger(__name__)   # routed to the central Operations collector by shared.observability
 
 COMPARED = ("candles", "bar_close", "close", "ema_20", "ema_50", "ema_200")   # the classifier inputs compared
-TOLERANCE = 0.01   # the inputs are logged rounded to 2 decimals (regime_report._classify): one rounding step
+TOLERANCE = 0.01   # the inputs are logged rounded to 2 decimals (ideas.ideas.regime_window.classify): one rounding step
 
 
 def judged(store, session: str) -> list[dict]:
@@ -97,7 +97,7 @@ def scenario_differences(live: dict, replay_state: str, book) -> list[str]:
 
 def replayed(five_minute: list, at: datetime, bars: int) -> tuple[str, dict]:
     """The regime at ``at`` through the replay path, in the lane's words (qualify.REGIME_WORDS)."""
-    from backtest.core.regime_report import regime_at
+    from ideas.ideas.regime_window import regime_at
     from ideas.ideas.option_lane.qualify import REGIME_WORDS
     label, inputs = regime_at(five_minute, at, bars)
     return REGIME_WORDS.get(label, "unknown"), {**inputs, "label": label}

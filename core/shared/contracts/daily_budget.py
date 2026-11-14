@@ -54,6 +54,25 @@ def fallback_slippage(price: float, quantity: float, costs: dict | None, spread:
     return None if per_unit is None else round(per_unit * quantity, 2)
 
 
+NO_OVERRUN_IN_PROFIT = "; a stop in profit adds no overrun (the leg's initial risk is not known here)"
+
+
+def option_stop_slippage(stop: float, avg: float, side: int, quantity: float, costs: dict | None,
+                         symbol: str | None) -> tuple[float | None, str | None]:
+    """T-3369 (board review 12 Nov 2026: "loss at stop is a best case"): (exit slippage, its basis) of an option leg
+    closed at its stop: option_charges.stop_exit_per_unit, the larger of the stop's half-spread and the measured mean
+    overrun (costs.yaml stop_exit, STOP_HIT, R = average entry to the stop) plus the index market-order excess. A stop
+    on the profit side has no initial risk on the leg, so only the half-spread and the excess count (said in the basis).
+    (None, None) when the half-spread or the overrun is unknown (UNAVAILABLE, never 0)."""
+    half = option_charges.slippage_per_unit(stop, None, costs, None, symbol)
+    loss_side = side * (stop - avg) < 0
+    at_stop = (None if half is None else
+               option_charges.stop_exit_per_unit(stop, half, abs(stop - avg) if loss_side else 0.0, costs, symbol))
+    if at_stop is None or _num(quantity) is None:
+        return None, None
+    return round(at_stop["per_unit"] * quantity, 2), at_stop["basis"] + ("" if loss_side else NO_OVERRUN_IN_PROFIT)
+
+
 # T-3357 (live 12 Nov: Room today "unknown" while NIFTY and BANKNIFTY JAN FUT were open): futures and cash-equity exits
 # at the stop, priced with the one futures / equity tariff (option_charges.tariff_charges, the same formula as the fills)
 FUTURE_SLIPPAGE_BASIS = ("UNCALIBRATED: one tick per unit (the least a stop fill can slip); futures stop overrun is not "
@@ -82,7 +101,7 @@ def _tariff_exit(leg: dict, stop: float, qty: float, costs: dict | None, exit_si
     return (None if ch is None else ch["total"]), slip, EQUITY_SLIPPAGE_BASIS
 
 
-def leg_at_stop(leg: dict, costs: dict | None) -> dict:
+def leg_at_stop(leg: dict, costs: dict | None, settled: bool = False) -> dict:
     """{pnl_at_stop, gross_at_stop, exit_charges, exit_slippage, entry_charges, reason} for one OPEN leg (see the module
     formula). T-2050 (live 29 Oct, RELIANCE NOV 1200 CE: "If the price falls to MIA rule stop 38.15, the loss is not
     known" while its ladder showed +6,000 there): ``gross_at_stop`` = side x (stop - avg_entry) x open_qty, before
@@ -112,7 +131,11 @@ def leg_at_stop(leg: dict, costs: dict | None) -> dict:
     symbol = leg.get("tradingsymbol") or leg.get("name")
     if kind == "OPTION":
         out["exit_charges"] = side_charges(stop, qty, costs, exit_side, leg.get("exchange"), symbol)
-        out["exit_slippage"] = fallback_slippage(stop, qty, costs, symbol=leg.get("tradingsymbol") or name)
+        if settled:   # T-3400 settlement at the settle price: no order, so no stop overrun (the half-spread as before)
+            out["exit_slippage"] = fallback_slippage(stop, qty, costs, symbol=leg.get("tradingsymbol") or name)
+        else:         # T-3369: an exit at the stop is the measured stop exit
+            out["exit_slippage"], out["exit_slippage_basis"] = option_stop_slippage(
+                stop, avg, side, qty, costs, leg.get("tradingsymbol") or name)
     else:
         out["exit_charges"], out["exit_slippage"], out["exit_slippage_basis"] = _tariff_exit(
             leg, stop, qty, costs, exit_side, symbol)
@@ -143,7 +166,9 @@ def day_facts(legs: list[dict] | None, costs: dict | None, legs_reason: str | No
                            "used": None, "legs": [], "unavailable": {},
                            "method": "review M1: open legs from the average entry to the current stop, all charges; "
                                      "a leg's locked profit is not counted as risk (each open leg clipped at 0)",
-                           "slippage_basis": "options: option_charges.slippage_per_unit (measured friction table); "
+                           "slippage_basis": "options: the measured stop exit (option_charges.stop_exit_per_unit: "
+                                             "half-spread or the mean stop overrun, plus the index market-order "
+                                             "excess; UNCALIBRATED); "
                                              "futures and equity: UNCALIBRATED (each leg's exit_slippage_basis)"}
     if legs is None:
         out["unavailable"]["used"] = legs_reason or "your tracked trades could not be read"
@@ -184,7 +209,7 @@ def day_facts(legs: list[dict] | None, costs: dict | None, legs_reason: str | No
             # T-3400: a contract whose expiry day has ended (the Tracker's T-3398 `expired`) is settled at its last
             # price: no stop and no open risk (it is not listed among the open legs); the worst-case day counts its
             # loss at that settle price
-            settled = leg_at_stop({**leg, "current_stop": leg.get("settle_price")}, costs)
+            settled = leg_at_stop({**leg, "current_stop": leg.get("settle_price")}, costs, settled=True)
             if settled["pnl_at_stop"] is None:
                 stop_problems.append(settled["reason"])
             else:

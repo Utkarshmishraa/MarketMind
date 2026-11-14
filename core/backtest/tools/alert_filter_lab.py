@@ -53,7 +53,8 @@ from ideas.ideas.lifecycle import Idea, step_option
 from ideas.ideas.params import load_params
 from ideas.ideas.series import IST, Bar, bars_from_kite
 from jobs.store_move import _read_only
-from option_charges import backtest_costs, costs_for, friction_for, load_costs, load_friction, trade_net
+from option_charges import (backtest_costs, costs_for, execution_excess_pct, friction_for, load_costs,
+                            trade_net)
 from shared.contracts.event_kinds import STOP_HIT_KINDS
 from shared.contracts.kite_names import INDEX_SPOT_NAMES
 
@@ -316,14 +317,6 @@ def _side_extra(symbol: str | None, price: float, at, quoted: bool) -> float:
         return 0.0
     cell = friction_for(symbol, price, at)
     return price * (cell["p90"] - cell["pct"]) / 100 if cell else 0.0
-
-
-def execution_excess_pct(is_index: bool) -> float:
-    """The table's measured excess of real orders, % of premium per side, only where the table charges it."""
-    table = load_friction() or {}
-    excess = table.get("execution_excess") or {}
-    group = "INDEX|MARKET" if is_index else "STOCK|LIMIT"
-    return max(((excess.get("groups") or {}).get(group) or {}).get("excess_mean", 0.0), 0.0) if group in (excess.get("charged") or ()) else 0.0
 
 
 def _stressed(row: dict, p: dict, slip_r: float) -> dict:

@@ -24,3 +24,10 @@ cost_bases:
   - version: paper_costs/3
     from_session: "2026-11-08"
     friction_table: true
+  # paper_costs/4 (T-3369, board review 12 Nov 2026): an unquoted stop exit (a candle stop, no recorded bid) pays the
+  # measured stop overrun of costs.yaml stop_exit (the larger of it and the half-spread) plus the index market-order
+  # excess; a stop priced from a recorded quote already holds its overrun. From the first session after the release.
+  - version: paper_costs/4
+    from_session: "2026-11-16"
+    friction_table: true
+    stop_exit: true

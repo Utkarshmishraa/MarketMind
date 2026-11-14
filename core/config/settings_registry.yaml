@@ -1929,6 +1929,29 @@ settings:
     retrieved: '2026-10-24'
   note: 'T-1614 (24 Oct 2026): the floor is one tick of the contract (option_charges.slippage_floor): the contract''s own Kite tick_size when known, else min_rupees_per_unit_per_side 0.05 (index options and stock options at Rs 250 or above, per the circular). The fallback percent stays UNCALIBRATED. T-2735 (2 Nov 2026): the backtest no longer labels with this fallback; it uses the paper ledger''s newest cost base (rules.paper_cost_bases, 0.9 %). This 0.5 % remains for live planning (risk budget, option guide) and paper sessions before 26 Oct 2026.'
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: rules.costs_stop_exit
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/costs.yaml
+    path: stop_exit
+  default:
+    status: UNCALIBRATED
+    source: 'T-3132 cost audit 6 Nov 2026: paper ledger option stop exits priced at the first recorded bid at or below the level'
+    overrun_r:
+      STOP_HIT: {mean: 0.042, max: 0.73, n: 182}
+      TRAILING_STOP_HIT: {mean: 0.068, max: 1.08, n: 335}
+  label: Fill beyond the stop (measured overrun)
+  meaning: 'A stop exit is a market order sent once the level trades, so it fills beyond the stop. The loss at stop on a card, the open risk and Room today, and (from paper cost base paper_costs/4) the paper ledger and the backtest on an unquoted stop exit charge the larger of the half-spread and this mean overrun (R of the initial risk), plus the friction table''s measured index market-order excess (option_charges.stop_exit_per_unit). The worst case and the sample size are shown beside the mean.'
+  unit: R of the initial risk
+  range: measured mean, max and n per stop kind
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'Priced into displayed loss-at-stop, open risk, paper and backtest figures only (ideas/risk_budget.py stop_slippage, shared/contracts/daily_budget.py option_stop_slippage, option_charges.costs_for stop_exit); nothing is approved, sized away, blocked or placed by it (D-006, D-013).'
+  decided_by: ARCHITECT
+  how_to_change: 'Re-measure on a newer ledger (first recorded bid at or below the level, per stop kind) and commit: it changes the gate version.'
+  note: 'T-3369 (board review 12 Nov 2026, risk-costs F2: loss at stop was a best case). MEASURED from recorded local data, not a primary source, so UNCALIBRATED: Kite quotes, one rising market, no falling or panic market in the sample (stops fill worst in those). Evidence: local-data/reviews/2026-11-06-alert-review/cost-audit.txt (initial stops n 182, 11 over 0.25 R, 1 over 0.5 R; trailing stops n 335, 33 over 0.25 R, 10 over 0.5 R, 1 over 1 R). A falling-market spread row is not measured yet.'
 - id: rules.friction_table
   group: rules
   source:
@@ -1959,8 +1982,12 @@ settings:
   - version: paper_costs/3
     from_session: '2026-11-08'
     friction_table: true
+  - version: paper_costs/4
+    from_session: '2026-11-16'
+    friction_table: true
+    stop_exit: true
   label: 'Paper trades: spread on an unquoted side, by session'
-  meaning: 'The slippage a paper trade pays on a side with no recorded quote (card-entry fill or candle exit), as % of the premium, chosen by the trade''s session. From 26 Oct 2026 (paper_costs/2) it is the measured half-spread of stock-option entry cards, 0.9 % per side; earlier sessions keep costs.yaml''s 0.5 % (paper_costs/1), so past paper P&L is not rewritten. Each paper row names its version in cost_basis. T-2735 (owner 2 Nov 2026, "increase the slippage"): the backtest labels every replayed trade with the NEWEST base here (one shared value, option_charges.backtest_costs; trade rows and stats name it in slippage_source), so the backtest and the paper ledger charge the same 0.9 %.'
+  meaning: 'The slippage a paper trade pays on a side with no recorded quote (card-entry fill or candle exit), as % of the premium, chosen by the trade''s session. From 26 Oct 2026 (paper_costs/2) it is the measured half-spread of stock-option entry cards, 0.9 % per side; earlier sessions keep costs.yaml''s 0.5 % (paper_costs/1), so past paper P&L is not rewritten. Each paper row names its version in cost_basis. T-3369 (paper_costs/4, from 16 Nov 2026): an unquoted stop exit also pays the measured stop exit (rules.costs_stop_exit); a stop priced from a recorded quote already holds its overrun. T-2735 (owner 2 Nov 2026, "increase the slippage"): the backtest labels every replayed trade with the NEWEST base here (one shared value, option_charges.backtest_costs; trade rows and stats name it in slippage_source), so the backtest and the paper ledger charge the same 0.9 %.'
   unit: list
   range: 'percent of premium per side, 0.1-3'
   risk_class: TRADING_RULE
@@ -10456,8 +10483,8 @@ code_constants:
      reason: "T-2341: the recent tested-session windows the Backtest page shows next to the long run (owner 29 Oct: last 20 / 60 sessions); evidence for reading, no trading value, the gate never reads them"}
   - {file: core/backtest/core/coverage.py, class: DISPLAY, names: ["RECENT_SESSIONS"],
      reason: "T-2124: sessions per layer the data coverage record keeps (the 20-session gap window plus one); no trading value"}
-  - {file: core/backtest/core/regime_report.py, class: DISPLAY, names: ["LOOKBACK_DAYS"],
-     reason: "T-2246: calendar days before a session the read-only regime report looks back for the last NIFTY 5-minute regime of an entry before 09:20 (covers weekends and holidays); report only, no trading value"}
+  - {file: core/ideas/ideas/regime_window.py, class: DISPLAY, names: ["LOOKBACK_DAYS"],
+     reason: "T-2246 (moved from backtest.core.regime_report, T-3377): calendar days before a session the regime window looks back for the last closed NIFTY 5-minute bar (covers weekends and holidays); older is unknown, no trading value"}
   - {file: core/ideas/backtest_version_watch.py, class: OPERATIONS, names: ["_CACHE_SECONDS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/ban_list.py, class: OPERATIONS, names: ["MAX_SYMBOLS"],

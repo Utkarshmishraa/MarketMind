@@ -245,7 +245,7 @@ class Pricing:
     def __post_init__(self) -> None:
         self._side: dict = {}
         self._schedule: dict = {}
-        self.excess = max(oc.load_friction() and (self.table.get("execution_excess", {}).get("groups", {}).get("INDEX|MARKET", {}).get("excess_mean", 0.0)) or 0.0, 0.0)
+        self.excess = oc.execution_excess_pct(True, self.table)   # T-3369: the one reader of the measured excess
 
     def side_cost(self, premium: float, at: datetime, strike: float, spot: float, kind: str) -> tuple[float, float] | None:
         """(mean, p90) % of premium one side pays, from the measured table."""

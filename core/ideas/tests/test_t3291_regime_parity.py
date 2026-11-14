@@ -23,6 +23,7 @@ import pytest
 
 import shared.session
 from backtest.core import regime_report as rr
+from ideas.ideas import regime_window as rw
 from backtest.core.data import resample
 from ideas.ideas.bar_reads import five_minute_start
 from ideas.ideas.option_lane import config_hash, qualify, runner
@@ -58,8 +59,8 @@ def _replay(minute: list[Bar], at: datetime) -> tuple[str, dict | None]:
     five = resample(minute, 5)
     labels = rr.intraday_regimes([at.astimezone(IST).date()], five_minute=five, warmup=N)
     label = rr.IntradayRegime(pair for series in labels.values() for pair in series)({"entry_at": at.isoformat()})
-    window, _ = rr.classifier_window(rr.prepare(five), at, N)
-    return label, (rr._classify(window)[1] if window else None)
+    window, _ = rw.classifier_window(rw.prepare(five), at, N)
+    return label, (rw.classify(window)[1] if window else None)
 
 
 def _live(minute: list[Bar], at: datetime) -> tuple[str, dict, list[datetime]]:
