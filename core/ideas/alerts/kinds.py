@@ -54,6 +54,10 @@ SPEC_7_6 = {
                      "producer": "reconcile/capture-<session>.json -> alerts/ops_facts.report_capture_in (monitor worker)"},
     # T-3110 (owner 6 Nov 2026): not a MASTER-SPEC 7.6 row; an event a data-safety rule keeps from being an entry says why
     "not_offered": {"kinds": ("NOT_OFFERED",), "producer": "IdeaStore._not_offered -> inbox -> facts.from_inbox (INFO, no sound)"},
+    # T-3612 (owner 14 Nov 2026): not a MASTER-SPEC 7.6 row; one INFO alert per index, template and session: a ready
+    # multi-leg setup in plain words, labelled with its research grade (NOT CERTIFIED); never takeable, never an order
+    "strategy_idea": {"kinds": ("STRATEGY_IDEA",),
+                      "producer": "option lane close (ideas/ideas/strategy_ideas/live.py) -> strategy_ideas.post.report_in"},
     "plan_exit_overdue": {"kinds": ("PLAN_EXIT_OVERDUE",),
                           "producer": "monitor worker pass (ideas/monitor.report_overdue) -> service.report_plan_exit_overdue_in"},
 }

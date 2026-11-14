@@ -101,6 +101,7 @@ IMPLEMENTATION_FILES = (
     # T-3529: the multi-leg research unit, its friction model, the one payoff formula and their settings
     "backtest/core/multileg.py", "backtest/research/execution.py",
     "shared/contracts/strategy_math.py", "config/multileg_research.yaml", "config/strategy_math.yaml",
+    "shared/contracts/strike_rules.py",   # T-3612: the multi-leg strike chooser, shared with the Desk's Strategy ideas
     # T-3550: the dated final settlement price the multi-leg unit settles at expiry on; the Kite calculation leg bound
     # strategy_math reads since T-3551
     "shared/contracts/fo_settlement.py", "shared/contracts/kite_api_catalogue.py", "config/derivatives_settlement.yaml",
@@ -137,7 +138,7 @@ FAMILY_PARTS = {
         "families": ("MULTILEG_RESEARCH",), "roots": ("backtest.core.multileg",),
         "files": ("backtest/core/multileg.py", "backtest/research/execution.py",
                   "shared/contracts/strategy_math.py", "config/multileg_research.yaml", "config/strategy_math.yaml",
-                  "shared/contracts/fo_settlement.py", "shared/contracts/kite_api_catalogue.py",
+                  "shared/contracts/strike_rules.py", "shared/contracts/fo_settlement.py", "shared/contracts/kite_api_catalogue.py",
                   "config/derivatives_settlement.yaml", "config/kite_api_catalogue.yaml"),
         "layers": (), "trial_roots": False},
 }

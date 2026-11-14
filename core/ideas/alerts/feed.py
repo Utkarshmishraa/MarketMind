@@ -15,7 +15,7 @@ from __future__ import annotations
 from datetime import datetime
 
 from ideas.alerts import service
-from shared.contracts.alert_types import CAPTURE_LOSS
+from shared.contracts.alert_types import CAPTURE_LOSS, STRATEGY_PRODUCER
 
 FEED_FIELDS = ("alert_id", "alert_key", "fire_no", "fired_at", "data_as_of", "data_age_s", "data_source", "expires_at",
                "acked", "reports", "severity")
@@ -55,7 +55,8 @@ def annotate(conn, alerts: list[dict], now: datetime) -> list[dict]:
 # lost live data, producer capture_check, with its compact ``capture`` block and never a ``service`` one, so no Restart).
 # Read-only; firing is unchanged.
 # T-3092: an idea's notification has its row here too: its inbox card (pending or held) is a queue row, not a feed row.
-SERVICE_ONLY_PRODUCERS = (service.MONITOR, "LIQUIDITY_WATCH", service.LINKS, "watchdog", "capture_check")
+# T-3612: a Strategy idea (producer strategy_ideas) has no inbox row either; its card rides in alert_detail
+SERVICE_ONLY_PRODUCERS = (service.MONITOR, "LIQUIDITY_WATCH", service.LINKS, "watchdog", "capture_check", STRATEGY_PRODUCER)
 SERVICE_ONLY_KINDS = (service.READY_TO_TAKE, *service.ENTRY_KINDS)
 SERVICE_ONLY_READ = 500   # T-3092: every open alert of a busy day, not capped to hide ideas (the service's own bound)
 

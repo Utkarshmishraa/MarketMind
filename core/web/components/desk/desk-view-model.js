@@ -55,7 +55,9 @@ export function caseView(row, {take = false} = {}) {
   // an idea opens at its alert time with its levels; a level or a pick (no time) opens its symbol (parseChartLink)
   const plainHref = s => `/chart?${new URLSearchParams({symbol: String(s)}).toString()}`;
   const href = take || !chart ? null : (chart.at ? alertChartHref({...chart, what: 'alert'}) : null) || plainHref(chart.symbol);
-  return {whyTitle: row.kind === 'idea' ? 'Why it fired' : 'What fires it', why, levels, chartHref: href};
+  // T-3612: a Strategy idea's case is what could go wrong (its shape's risk, an event before expiry, fills)
+  const whyTitle = row.kind === 'idea' ? 'Why it fired' : row.kind === 'strategy' ? 'What could go wrong' : 'What fires it';
+  return {whyTitle, why, levels, chartHref: href};
 }
 
 /** The row the case column opens with until you pick one (the old Desk's default selection): the first Act now idea,
@@ -190,7 +192,8 @@ export function screenStrings(body, now) {
 /** Owner 13 Nov 2026 (Desk segment buttons, two rows): which instrument a row is ('index' | 'stock_option' | 'stock';
  *  null = a row with no instrument of its own: shown only under All) and which side ('buy' | 'sell' | null), from the
  *  row's served group and its label's first word ("Buy RADICO NOV 4650 CE"). Pure. */
-const INSTRUMENT_OF = {index_option: 'index', index_level: 'index', stock_option: 'stock_option', stock: 'stock'};
+// T-3612: a Strategy idea (group strategy) is a multi-leg index option setup: under Index options
+const INSTRUMENT_OF = {index_option: 'index', index_level: 'index', strategy: 'index', stock_option: 'stock_option', stock: 'stock'};
 export const INSTRUMENTS = Object.freeze([['all', 'All'], ['index', 'Index options'], ['stock_option', 'Stock options'], ['stock', 'Stocks']]);
 export const SIDES = Object.freeze([['all', 'All'], ['buy', 'Buy'], ['sell', 'Sell']]);
 export const rowInstrument = row => INSTRUMENT_OF[row?.group] || null;

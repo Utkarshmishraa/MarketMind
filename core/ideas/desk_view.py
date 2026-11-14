@@ -33,12 +33,14 @@ from typing import Any
 from ideas.alerts import lifecycle
 from ideas.ideas import desk_action, my_strategies
 from ideas.ideas.series import IST
+from ideas.ideas.strategy_ideas.card import LINE_MAX
+from shared.contracts.alert_types import STRATEGY_IDEA
 from shared.contracts.numeric import finite_number as _num
 
 ACT, WATCH, INFO = "act", "watch", "info"
 BANDS = (ACT, WATCH, INFO)
 # the Desk's group order inside a band (owner 8 Nov: option alerts first, index then stock)
-GROUPS = ("index_option", "stock_option", "stock", "index_level", "pick", "alert", "other")
+GROUPS = ("index_option", "stock_option", "stock", "index_level", "strategy", "pick", "alert", "other")
 _LANE_GROUP = {desk_action.INDEX_OPTION: "index_option", desk_action.STOCK_OPTION: "stock_option",
                desk_action.STOCK: "stock", desk_action.OTHER: "other"}
 # the queue lane of a row -> (status word, band) when the desk action does not make it Ready
@@ -278,6 +280,9 @@ def alert_row(alert: dict, as_of: Any = None) -> dict:
     kind = plain(str(alert.get("kind") or alert.get("event_type") or "alert")).capitalize()
     name = alert.get("name") or alert.get("tradingsymbol") or alert.get("symbol") or ""
     personal = bool(alert.get("position_id")) or str(alert.get("category") or "").upper() == "PERSONAL_TRADE"
+    detail = alert.get("alert_detail") if isinstance(alert.get("alert_detail"), dict) else {}
+    if str(alert.get("kind") or alert.get("event_type") or "").upper() == STRATEGY_IDEA and isinstance(detail.get("card"), dict):
+        return strategy_row(alert, detail["card"], seen)
     urgent, why = tier in ALERT_TIERS, None
     capture = alert.get("capture") or alert.get("alert_detail")
     if str(alert.get("kind") or alert.get("event_type") or "").upper() == "CAPTURE_LOSS" and isinstance(capture, dict):
@@ -292,6 +297,27 @@ def alert_row(alert: dict, as_of: Any = None) -> dict:
     if personal:
         row["source"] = "PERSONAL"   # an alert on the owner's own trade: stripped for anyone else
     return row
+
+
+def strategy_row(alert: dict, card: dict, seen: bool) -> dict:
+    """T-3612: a Strategy idea (a ready multi-leg setup, ideas/ideas/strategy_ideas): Watch while unseen, never Act now
+    (not takeable: no multi-leg setup is verified); its lines say the legs, cost, max loss and profit, breakevens,
+    margin, budget fit and evidence; its case says what could go wrong and marks the breakevens. Never an order."""
+    lines = [plain(x, LINE_MAX) for x in card.get("lines") or [] if isinstance(x, str)]
+    breakevens = [_num(x) for x in card.get("breakevens") or [] if _num(x) is not None]
+    levels = [{"key": f"be{i + 1}", "name": "Breakeven", "value": price(x), "sub": "at expiry"}
+              for i, x in enumerate(breakevens)]
+    symbol = alert.get("symbol")
+    return {"key": f"alert:{alert.get('alert_id') or alert.get('event_id')}", "band": INFO if seen else WATCH,
+            "group": "strategy", "label": plain(card.get("label")) or "Strategy idea",
+            "status": plain(card.get("status")) or "Not certified",
+            "numbers": [{"name": plain(n.get("name")), "value": plain(n.get("value"))} for n in card.get("numbers") or []
+                        if isinstance(n, dict) and n.get("value")],
+            "why": None, "at": alert.get("fired_at") or alert.get("event_at"), "kind": "strategy",
+            "lines": [x for x in lines if x],
+            "chips": [{"text": "Strategy idea", "tone": "info"}, {"text": "Not takeable", "tone": "mute"}],
+            "case": {"why": [plain(x, LINE_MAX) for x in card.get("risks") or [] if isinstance(x, str)],
+                     "levels": levels, "chart": {"symbol": symbol} if symbol else None}}
 
 
 def index_level_row(root: str, high: float, low: float, waits: str | None = None) -> dict:
@@ -458,8 +484,10 @@ def _alerts(result: dict, listed: set) -> list[dict]:
             if isinstance(a, dict) and not (a.get("idea_id") and a["idea_id"] in listed)]
     rows = [r for r in rows if r.get("source") != "PERSONAL"]
     acts = [r for r in rows if r["band"] == ACT]
-    rest = sorted((r for r in rows if r["band"] != ACT), key=lambda r: r["at"] or "", reverse=True)
-    return acts + rest[:INFO_ALERTS_MAX]
+    ideas = [r for r in rows if r["band"] != ACT and r["kind"] == "strategy"]   # T-3612: never cut by the info cap
+    rest = sorted((r for r in rows if r["band"] != ACT and r["kind"] != "strategy"), key=lambda r: r["at"] or "",
+                  reverse=True)
+    return acts + ideas + rest[:INFO_ALERTS_MAX]
 
 
 def rank(rows: list[dict]) -> list[dict]:

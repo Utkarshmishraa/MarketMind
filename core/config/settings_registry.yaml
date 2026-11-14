@@ -10193,11 +10193,39 @@ settings:
   risk_class: TRADING_RULE
   status: UNCALIBRATED
   enforcement: ADVISORY
-  enforcement_evidence: 'Read by core/backtest/core/multileg.py; research only, nothing is gated or alerted.'
+  enforcement_evidence: 'Read by core/backtest/core/multileg.py (research) and core/ideas/ideas/strategy_ideas/live.py (T-3612: the Desk Strategy ideas choose their strikes with the same rules through shared/contracts/strike_rules.py; INFO alerts labelled NOT CERTIFIED, never takeable, nothing is gated).'
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'House research choices fixed before any result was read (backtest/studies/t3529_multileg_preregistration.json); no exchange source sets them.'
+- id: rules.strategy_ideas
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/strategy_ideas.yaml
+    path: proposer
+  default:
+    enabled: true
+    underlyings: [NIFTY, BANKNIFTY, SENSEX]
+    every_minutes: 15
+    min_days_to_expiry: 4
+    templates: [IRON_CONDOR, LONG_STRADDLE, BULL_CALL_DEBIT, BEAR_PUT_DEBIT, BULL_PUT_CREDIT, BEAR_CALL_CREDIT]
+    lots: 1
+    max_loss_share_of_room: 1.0
+  label: Strategy ideas on the Desk
+  meaning: 'T-3612 (owner 14 Nov 2026). Ready multi-leg setups proposed on the live index option chains at the bar closes on the every_minutes grid: which underlyings, which research templates (neutral ones always, directional ones on the NIFTY trend side), the nearest expiry at least min_days_to_expiry days away, lots per leg, and the advisory fits-budget share of today''s Room. Posted as INFO "Strategy idea" alerts labelled NOT CERTIFIED; never takeable, never an order.'
+  unit: block
+  range: see keys
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'Read by core/ideas/ideas/strategy_ideas/live.py; INFO alerts and Desk labels only (D-006, D-013): nothing is gated, sized or ordered.'
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'House choices; no exchange source sets them.'
 ignored:
+- file: core/config/strategy_ideas.yaml
+  pattern: schema_version
+  reason: The file's format number; not a setting.
 - file: core/config/multileg_research.yaml
   pattern: schema_version
   reason: The file's format number; not a setting.
@@ -10832,6 +10860,8 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/ideas/desk_snapshot.py, class: OPERATIONS, names: ["PUSH_COALESCE_SECONDS", "QUIET_REBUILD_SECONDS", "REFRESH_LEAD_SECONDS", "VIEWER_LEASE_SECONDS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: core/ideas/ideas/strategy_ideas/card.py, class: DISPLAY, names: ["LINE_MAX"],
+     reason: "T-3612: the owner's line length of a Strategy idea's Desk card (under 100 characters): presentation, no trading value"}
   - {file: core/ideas/desk_view.py, class: OPERATIONS, names: ["INFO_ALERTS_MAX", "WHY_MAX"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/desk_view_days.py, class: OPERATIONS, names: ["DAYS_KEPT", "REVIEW_TODAY_SECONDS"],

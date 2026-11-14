@@ -22,6 +22,7 @@ from ideas.ideas.index_targets import index_targets
 from ideas.ideas.option_lane import record, runner
 from ideas.ideas.option_lane.fire import listed_roots
 from ideas.ideas.option_lane.types import LaneDeps
+from ideas.ideas.strategy_ideas.live import LiveStrategyIdeas
 from shared.contracts.kite_names import INDEX_DAILY_KEYS, INDEX_SPOT_NAMES
 
 _log = logging.getLogger(__name__)   # routed to the central Operations collector by shared.observability
@@ -81,6 +82,7 @@ class LiveLane:
         self._warmed_day: date | None = None
         self.followed: dict = {}           # T-3291 capture: (day, tradingsymbol) -> contract payload, taped all session
         self.tape_task: asyncio.Future | None = None
+        self.strategy_ideas = LiveStrategyIdeas(service)   # T-3612: the Desk's multi-leg Strategy ideas
 
     def follow(self, contracts: list[dict]) -> None:
         """T-3291 (owner 10 Nov 2026: "never miss storing those details"): remember every contract the lane picked or
@@ -118,7 +120,9 @@ class LiveLane:
 
         async def run() -> None:
             try:
-                results = await runner.run_bar_close(at, await self.deps())
+                deps = await self.deps()
+                self.strategy_ideas.start(at, deps)   # T-3612: its own task, on its own grid closes only
+                results = await runner.run_bar_close(at, deps)
                 self.service.state["option_lane"] = runner.summary(at, results)
             except Exception as exc:   # noqa: BLE001 - this close does nothing, the next close carries on
                 self.service.state["option_lane"] = {"at": at.isoformat(),
