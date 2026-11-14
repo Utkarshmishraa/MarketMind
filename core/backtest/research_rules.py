@@ -139,7 +139,8 @@ class RuleInput:
     this day (the forward run's look-back is detection input only). ``readings``: "all" (development: the primary and its neighbours) or
     "primary" (forward). ``schedule``: shared.session's loaded schedule (intraday rules). ``nifty``: {session: NIFTY's bars} of the same span and
     bar length, only for a row whose params say ``nifty_bars: true`` (a rule that reads NIFTY beside its own symbol, T-3244). ``market_type``:
-    day -> the backtest's regime label of that session (TREND_UP / RANGE / TREND_DOWN, None while unknown; ``Data.market_type``, T-3249)."""
+    day -> the backtest's regime label of that session (TREND_UP / RANGE / TREND_DOWN, None while unknown; ``Data.market_type``, T-3249).
+    ``vix``: {session: India VIX day close} of the same sessions, only for a row whose params say ``vix_bars: true`` (T-3450)."""
     symbol: str
     daily: list
     intraday: dict | None = None
@@ -150,6 +151,7 @@ class RuleInput:
     schedule: Any = None
     nifty: dict | None = None
     market_type: Callable[[date], str | None] | None = None
+    vix: dict | None = None
 
     def wants(self, reading: str) -> bool:
         return self.readings == "all" or reading == PRIMARY
@@ -430,7 +432,10 @@ def development_input(row: dict, data: Data, symbol: str) -> RuleInput | None:
     elif len(daily) < MIN_DEV_BARS:
         return None
     nifty = _nifty(row, data, minutes, lambda d: d.isoformat() in data.development)
-    return RuleInput(symbol, daily, intraday, minutes, None, "all", row["params"], data.schedule, nifty, getattr(data, "market_type", None))
+    vix = _vix(row, data, lambda d: d.isoformat() in data.development)
+    if vix and data.holdout_from and any(d.isoformat() >= data.holdout_from for d in vix):
+        raise HoldoutReadError(f"{symbol}: a VIX bar at or past the holdout start reached the development run")
+    return RuleInput(symbol, daily, intraday, minutes, None, "all", row["params"], data.schedule, nifty, getattr(data, "market_type", None), vix)
 
 
 def _nifty(row: dict, data: Data, minutes: int | None, keep: Callable[[date], bool]) -> dict | None:
@@ -441,6 +446,16 @@ def _nifty(row: dict, data: Data, minutes: int | None, keep: Callable[[date], bo
     from backtest.core.data import by_session
     from shared.contracts.kite_names import INDEX_SPOT_NAMES
     return {d: rows for d, rows in by_session(data.intraday(INDEX_SPOT_NAMES["NIFTY"], minutes)).items() if keep(d)}
+
+
+VIX_SYMBOL = "INDIA VIX"
+
+
+def _vix(row: dict, data: Data, keep: Callable[[date], bool]) -> dict | None:
+    """T-3450: India VIX day closes of the sessions ``keep`` allows, for a row whose params say ``vix_bars: true``; None otherwise."""
+    if not row["params"].get("vix_bars"):
+        return None
+    return {b.session: float(b.close) for b in data.daily(VIX_SYMBOL) if keep(b.session)}
 
 
 def forward_input(row: dict, data: Data, symbol: str, session: date) -> RuleInput | None:
@@ -461,7 +476,9 @@ def forward_input(row: dict, data: Data, symbol: str, session: date) -> RuleInpu
         if not any(d > reg for d in intraday):
             return None
     nifty = _nifty(row, data, minutes, lambda d: since <= d <= session)
-    return RuleInput(symbol, bars[start:], intraday, minutes, bars[first].session, PRIMARY, row["params"], data.schedule, nifty, getattr(data, "market_type", None))
+    vix = _vix(row, data, lambda d: since <= d <= session)
+    return RuleInput(symbol, bars[start:], intraday, minutes, bars[first].session, PRIMARY, row["params"], data.schedule, nifty,
+                     getattr(data, "market_type", None), vix)
 
 
 def market_of(nifty: list) -> dict[str, str]:
@@ -1144,7 +1161,7 @@ def series_digest(data: Data, kind: str, symbol: str) -> str:
 
 def bars_digest(row: dict, data: Data) -> str:
     """sha256 (16 hex) of every development series the row reads: day bars (and its bar size) of each symbol, NIFTY's day bars (market type)
-    and NIFTY's bars of the row's size when it reads them (``nifty_bars``)."""
+    and NIFTY's bars of the row's size when it reads them (``nifty_bars``), India VIX's day bars when it reads them (``vix_bars``)."""
     from shared.contracts.kite_names import INDEX_SPOT_NAMES
     minutes = TIMEFRAMES[row["timeframe"]]
     nifty = INDEX_SPOT_NAMES["NIFTY"]
@@ -1153,6 +1170,8 @@ def bars_digest(row: dict, data: Data) -> str:
         series += [("day", symbol)] + ([(f"{minutes}minute", symbol)] if minutes else [])
     if minutes and (row.get("params") or {}).get("nifty_bars"):
         series.append((f"{minutes}minute", nifty))
+    if (row.get("params") or {}).get("vix_bars"):
+        series.append(("day", VIX_SYMBOL))
     parts = [[kind, symbol, series_digest(data, kind, symbol)] for kind, symbol in sorted(set(series))]
     return hashlib.sha256(json.dumps(parts).encode()).hexdigest()[:16]
 
