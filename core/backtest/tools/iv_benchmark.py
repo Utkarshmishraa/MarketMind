@@ -62,6 +62,7 @@ from statistics import median
 import shared.session
 from backtest.core import data_root, engine, load_config
 from backtest.core.data import Cache, by_session, nse_symbol
+from backtest.outcomes import MARKET, STOP
 from backtest.tools.study_common import _paired_bootstrap
 from shared.contracts.option_facts import implied_vol
 
@@ -277,7 +278,7 @@ def benchmark(rows: list[dict], cache: Cache, config: dict) -> dict:
 def _orders(row: dict) -> tuple[str, ...]:
     """The entry orders a row may have been labelled with: intraday ORB = MARKET; staged = STOP or MARKET (the plan's
     condition is not in the row, so the one that reproduces the row's own net is used)."""
-    return (engine.MARKET,) if row["family"].startswith("INTRADAY") else (engine.STOP, engine.MARKET)
+    return (MARKET,) if row["family"].startswith("INTRADAY") else (STOP, MARKET)
 
 
 def _label(ctx, row: dict, contract: Contract, bars: list, scale: float, order: str) -> dict:

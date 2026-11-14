@@ -20,6 +20,7 @@ from typing import Any, Iterable
 log = logging.getLogger(__name__)   # routed through shared.observability by the service setup
 
 UPPER_BOUND = "UPPER_BOUND"
+MEASURED, THIN = "MEASURED", "THIN"   # T-3365: a by_row split with / without the sample (haircut_split.MIN_*)
 LABEL = "Modelled option prices: an upper bound"
 
 
@@ -43,13 +44,41 @@ def benchmark(config: dict | None = None) -> dict | None:
         ci = [_number(v) for v in (block.get("ci95_rs_per_trade") or [])]
         if gain is None:
             return None
+        by_row = {}
+        for key, cell in (block.get("by_row") or {}).items():
+            value = _number((cell or {}).get("model_gain_rs_per_trade"))
+            if value is None:
+                continue   # an unreadable split falls back to the pooled figure (never below it)
+            by_row[str(key)] = {"model_gain_rs_per_trade": value, "trades": cell.get("trades"),
+                                "sessions": cell.get("sessions"), "basis": str(cell.get("basis") or THIN),
+                                "ci95_rs_per_trade": cell.get("ci95_rs_per_trade")}
         return {"measured_on": str(block.get("measured_on") or "") or None,
                 "trades": int(block["trades"]) if _number(block.get("trades")) is not None else None,
                 "model_gain_rs_per_trade": gain,
-                "ci95_rs_per_trade": ci if len(ci) == 2 and None not in ci else None}
+                "ci95_rs_per_trade": ci if len(ci) == 2 and None not in ci else None, "by_row": by_row}
     except Exception as exc:  # noqa: BLE001 - display only: the label stays, the figure is stated unknown
         log.warning("modelled_benchmark_unreadable error=%s", type(exc).__name__)
         return None
+
+
+def row_haircut(bench: dict | None, family: str | None, side: str | None) -> dict | None:
+    """T-3365: the haircut of one backtest row (FAMILY|SIDE) as {rs_per_trade, basis, key, trades}, None when the
+    benchmark cannot be read (the proof rule then fails closed). A MEASURED split (enough trades and sessions,
+    backtest.tools.haircut_split) larger than the pooled figure is the row's figure; a THIN, missing or smaller split
+    keeps the pooled figure (a haircut never loosens the proof rule on an in-sample split), named UNCALIBRATED when
+    the row has no measured split of its own."""
+    if not bench:
+        return None
+    pooled = _number(bench.get("model_gain_rs_per_trade"))
+    if pooled is None or pooled < 0:
+        return None
+    key = f"{family}|{side}"
+    cell = (bench.get("by_row") or {}).get(key)
+    if cell and cell.get("basis") == MEASURED and cell["model_gain_rs_per_trade"] > pooled:
+        return {"rs_per_trade": cell["model_gain_rs_per_trade"], "basis": MEASURED, "key": key,
+                "trades": cell.get("trades")}
+    return {"rs_per_trade": pooled, "key": key, "trades": (cell or {}).get("trades"),
+            "basis": "POOLED" if cell and cell.get("basis") == MEASURED else "POOLED_UNCALIBRATED"}
 
 
 def text_of(bench: dict | None) -> str:

@@ -40,7 +40,7 @@ def _horizon(family, side):
 
 def test_the_figure_is_one_config_value_and_the_words_are_plain():
     """The committed backtest.yaml block is the benchmark (and the settings registry's documented default)."""
-    assert model_bound.benchmark() == BENCH
+    assert {k: v for k, v in model_bound.benchmark().items() if k != "by_row"} == BENCH   # T-3365 rows: own test
     assert model_bound.text_of(BENCH) == WORDS
     other = model_bound.benchmark({"modelled_premium_benchmark": {"model_gain_rs_per_trade": 250,
                                                                   "ci95_rs_per_trade": [100, 400]}})
