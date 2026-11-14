@@ -397,6 +397,13 @@ class TickerPort(Protocol):
     def stop(self) -> None: ...
 
 
+# T-3585: pykiteconnect ``KiteTicker._parse_text_message`` calls ``_on_error(self, 0, data)`` for every text frame
+# {"type": "error"} (websocket code 0 = "Custom error", the socket stays open) and ``_on_error`` logs ERROR
+# "Connection error: 0 - <text>". A real socket error comes from ``onClose`` with the close code, followed by on_close.
+_TEXT_ERROR_CODE = 0
+_TEXT_ERROR_LINE = f"Connection error: {_TEXT_ERROR_CODE} - "
+
+
 class _OwnCloseFilter(logging.Filter):
     """T-2065 (live 26 Oct 15:40 IST): pykiteconnect's ``KiteTicker._on_close`` always logs ERROR "Connection closed:
     <code> - <reason>", so our own close at the market-quiet stop reached Operations as the day's only live-signals
@@ -416,6 +423,8 @@ class _OwnCloseFilter(logging.Filter):
         self._armed.clear()
 
     def filter(self, record: logging.LogRecord) -> bool:
+        if str(record.msg).startswith(_TEXT_ERROR_LINE):
+            return False   # T-3585: a Kite text "error" frame; ``kite_ws_error_message`` already logs it, redacted
         if self._armed.is_set() and str(record.msg).startswith("Connection closed"):
             self._armed.clear()
             return False
@@ -623,6 +632,8 @@ class KiteTickerAdapter:
             text = redact(reason)
             if "403" in text or "TokenException" in text:
                 session_ended(f"{code} {text}")
+            elif code == _TEXT_ERROR_CODE and not isinstance(code, bool):
+                return   # T-3585: a text "error" frame on an open socket (logged by ``_broker_text``), not a lost link
             else:
                 on_state("error", f"{code} {text}")
 
