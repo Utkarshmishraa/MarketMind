@@ -160,9 +160,16 @@ class DeskView:
         monitor build, the idea's record or the index levels change. T-2938: ``steps`` names where a slow read waited
         (monitor build, case-file record, watch inputs, cards) as Server-Timing, so the next slow click names its step."""
         steps = steps if steps is not None else StepTimer()
-        result, meta = await self.latest(KEY)
-        steps.lap("monitor")
+        # T-3461 (in-app timing 13 Nov: 531 ms against 500 ms, in the session): the click waited for the whole monitor
+        # build (1-5 s in the session) whenever one was due, although the Desk it was clicked on shows the kept build.
+        # Like the Desk view's GET (T-3314) it is served the kept build at once (a write since still waits); only an idea
+        # the kept build does not have waits for the newest build before it is answered "no longer on the Desk".
+        result, meta = await self.latest(KEY, wait=False)
         row, lane = idea_detail.find(result, event_id)
+        if row is None:
+            result, meta = await self.latest(KEY)
+            row, lane = idea_detail.find(result, event_id)
+        steps.lap("monitor")
         if row is None:
             raise HTTPException(404, "This idea is no longer on the Desk")
         full = row
