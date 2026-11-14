@@ -418,7 +418,9 @@ class KiteClient:
         limit = kite_limiter.max_wait(lane)
         try:
             async with self._gates.setdefault(self._gate_key(family, account), kite_limiter.LaneGate()).slot(lane, limit):
-                with kite_limiter.wait_limit(max(0.0, limit - (time.perf_counter() - asked))):
+                # T-3507: the lane also orders this caller against every other process's waiters for the shared slot
+                left = max(0.0, limit - (time.perf_counter() - asked))
+                with kite_limiter.wait_limit(left), kite_limiter.in_lane(lane):
                     await (kite_limiter.acquire(family) if account == PRIMARY_ACCOUNT
                            else kite_limiter.acquire(family, account=account))
                 self.queue_granted[family] = self.queue_granted.get(family, 0) + 1

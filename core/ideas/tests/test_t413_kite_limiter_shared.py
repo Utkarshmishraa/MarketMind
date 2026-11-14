@@ -27,7 +27,8 @@ def _claim_waiting(queue, family, count, shared_clock):
     and every wait the limiter asked for."""
     # T-994 RECURRING (19 Oct gate: gaps [..., 0.0918, 0.0083]) and T-1541: on the wall clock the OS can pause a process
     # anywhere, so the measured spacing depended on gate load. The clock is injected instead: one shared fake time that
-    # moves only when the limiter sleeps (under the family lock, so only the lock holder moves it).
+    # moves only when a caller sleeps. T-3507: the callers sleep outside the family lock (the lock only decides), so both
+    # may sleep at once; a sleep moves the shared time to the later of now and its own wake, as the wall clock would.
     waits = []
 
     def now():
@@ -35,7 +36,8 @@ def _claim_waiting(queue, family, count, shared_clock):
 
     def sleep(seconds):
         waits.append(seconds)
-        shared_clock.value += seconds
+        with shared_clock.get_lock():
+            shared_clock.value = max(shared_clock.value, now() + seconds)
     queue.put(([kite_limiter.acquire_sync(family, now=now, sleep=sleep) for _ in range(count)], waits))
 
 
@@ -80,10 +82,11 @@ def test_two_processes_really_wait_for_the_shared_quote_budget(tmp_path, clean_e
     waits = [w for _, process_waits in results for w in process_waits]
     assert len(went) == 6 and went[0] == CLOCK                  # the first call goes at once
     gaps = [b - a for a, b in zip(went, went[1:])]
-    assert gaps == pytest.approx([0.05] * 5, abs=1e-9)          # each later grant exactly one interval after the last
-    # the limiter waited for every slot (no grant without its wait): 5 waits, one interval each
-    assert sorted(waits) == pytest.approx([0.05] * 5, abs=1e-9)
-    assert shared_clock.value == pytest.approx(CLOCK + 0.25, abs=1e-9)
+    # whichever process asked, each later grant at least one interval after the last (the combined rate stays under the
+    # limit), and no slot is lost: a grant comes within one interval of its due time (a caller wakes at the slot, or
+    # kite_limiter.YIELD_S after a free slot it leaves to an earlier caller)
+    assert min(gaps) >= 0.05 - 1e-9 and max(gaps) < 2 * 0.05
+    assert waits and all(w > 0 for w in waits)                  # every wait was a real sleep, never a busy spin
 
 
 def test_separate_dirs_are_separate_budgets_which_was_the_bug(tmp_path, clean_env):
