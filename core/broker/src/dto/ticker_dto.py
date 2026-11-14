@@ -44,45 +44,6 @@ class TickerUniverseResponseDTO(BaseModel):
     limit: int
 
 
-class TickerAlertDTO(BaseModel):
-    id: int
-    symbol: str
-    sector: str = "Others"
-    alertType: str
-    severity: str
-    signal: str
-    confidence: float
-    message: str
-    eventAt: str | None = None
-    createdAt: str
-    companyName: str = ""
-    exchange: str = ""
-    isTracked: bool = False
-    inWatchlist: bool = False
-    currentPrice: float | None = None
-    dayHigh: float | None = None
-    dayLow: float | None = None
-    dayChangePct: float | None = None
-    high52w: float | None = None
-    low52w: float | None = None
-    support: float | None = None
-    resistance: float | None = None
-    lastAnalyzedAt: str | None = None
-    currentSignal: str = ""
-    currentConfidence: float = 0.0
-    currentGateStatus: str = ""
-    isInvalidated: bool = False
-    backtestSupport: dict | None = None
-    liquidityStars: int | None = None
-    tradabilityClass: str | None = None
-    liquidityScore: float | None = None
-
-
-class TickerAlertsResponseDTO(BaseModel):
-    items: list[TickerAlertDTO]
-    count: int
-
-
 class TickerScanRunDTO(BaseModel):
     startedAt: str
     finishedAt: str
@@ -134,23 +95,3 @@ class TickerUniverseSyncResponseDTO(BaseModel):
     total: int
     source: str
 
-
-class TickerWatchlistItemDTO(BaseModel):
-    symbol: str
-    companyName: str
-    exchange: str = ""
-    source: str = "manual"
-    createdAt: str
-    updatedAt: str
-    trackedByPortfolio: bool = False
-
-
-class TickerWatchlistResponseDTO(BaseModel):
-    items: list[TickerWatchlistItemDTO]
-    count: int
-
-
-class TickerWatchlistMutationResponseDTO(TickerWatchlistResponseDTO):
-    symbol: str
-    added: bool = False
-    removed: bool = False

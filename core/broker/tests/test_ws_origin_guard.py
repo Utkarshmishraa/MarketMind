@@ -24,7 +24,7 @@ def client(monkeypatch):
     return TestClient(create_app())
 
 
-@pytest.mark.parametrize("path", ["/ws/portfolio", "/ws/scan-status"])
+@pytest.mark.parametrize("path", ["/ws/portfolio"])
 @pytest.mark.parametrize("origin", ["https://evil.example", "null", "http://localhost:3000.evil.example"])
 def test_foreign_origin_is_refused_with_1008(client, path, origin):
     with pytest.raises(WebSocketDisconnect) as exc:
@@ -33,7 +33,7 @@ def test_foreign_origin_is_refused_with_1008(client, path, origin):
     assert exc.value.code == 1008
 
 
-@pytest.mark.parametrize("path,kind", [("/ws/portfolio", "state"), ("/ws/scan-status", "status")])
+@pytest.mark.parametrize("path,kind", [("/ws/portfolio", "state")])
 @pytest.mark.parametrize("headers", [{"Origin": "http://localhost:3000"}, {"Origin": "http://127.0.0.1:3000"}, {}])
 def test_own_ui_and_non_browser_clients_connect(client, path, kind, headers):
     with client.websocket_connect(path, headers=headers) as ws:

@@ -30,6 +30,8 @@ ROUTES = {
     "/v1/news/items/{key}/briefing": "news/read",   # T-3109: a story's briefing for the News drawer
     "/v1/news/briefings/watch": "knowledge/intake",   # T-3109: the symbols whose stories are briefed ahead, the run grant
     "/v1/news/releases": "news/read",   # T-3611: actual release times for market_events release_actuals
+    "/v1/news/events/{event_id}": "news/read",   # T-3611 step 8: one event view (the News page, the quick view)
+    "/v1/news/exposure": "news/read",   # T-3611 step 8: one instrument's exposure links (the quick view)
     "/v1/news/context": "news/read",   # T-3611 step 5: an alert's news context at its sent time (ideas/alerts/news_context.py)
     "/v1/news/known_before": "news/read",   # T-3611 step 7: the event studies' known-before snapshots (backtest/event_studies.py)
     "/v1/news/symbols": "news/read",   # T-2778: the Desk's advisory "stock in play" counts (ideas/news_in_play.py)

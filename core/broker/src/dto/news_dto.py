@@ -65,6 +65,8 @@ class NewsItem(BaseModel):
     firstReportedAt: str | None = None
     reportCount: int = 1
     reports: List[NewsReport] = []
+    # T-3611 step 8: the story's marks from AIAD (None: from the old server store, or AIAD gave none)
+    marks: Dict[str, Any] | None = None
 
 
 class NewsPage(BaseModel):

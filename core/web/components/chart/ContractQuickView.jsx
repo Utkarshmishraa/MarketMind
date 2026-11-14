@@ -18,6 +18,7 @@ import {useContractQuickView} from './quick-view-context';
 import PairedChart from './PairedChart';
 import {paneLevels, resolvePair} from './pairing';
 import EmptyState from '@/components/ui/EmptyState';
+import {InstrumentNews} from '@/components/ai/news/NewsIntel';
 import styles from './ContractQuickView.module.css';
 
 // the underlying pane of the quick view draws the market levels a trader reads first (previous day, opening range)
@@ -96,6 +97,8 @@ export function ContractQuickView({contract}) {
       {/* T-2458: ask about this contract's company or index (an option or future: its underlying) */}
       <p className={styles.dim}><AskAbout symbol={contract.underlying || contract.symbol} /></p>
       <Levels levels={view.levels} />
+      {/* T-3611 step 8: this instrument's news, events, exposure links and graded event studies */}
+      <InstrumentNews symbol={contract.underlying || contract.symbol} />
       {view.facts.length ? (
         <dl className={styles.facts} data-testid="quick-view-facts">
           {view.facts.map(f => <div key={f.id} data-fact={f.id}><dt>{f.label}</dt><dd>{f.value}</dd></div>)}

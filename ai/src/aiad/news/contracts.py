@@ -85,6 +85,22 @@ class StoryReport(BaseModel):
     summary: str = ""
 
 
+class StoryMarks(BaseModel):
+    """T-3611 step 8 (aiad.news.marks), set on a read: the story's event category and type, highest severity, source mark,
+    sentiment (UNKNOWN is never NEUTRAL), classification state and its event (status, corrections linked)."""
+    model_config = ConfigDict(extra="forbid")
+    category: str = "UNKNOWN"
+    event_type: str = "UNKNOWN"
+    severity: str = "UNKNOWN"
+    credibility: str = "UNKNOWN"
+    official: bool = False
+    sentiment: str = "UNKNOWN"
+    classified: Literal["CLASSIFIED", "PENDING"] = "PENDING"
+    event_id: str | None = None
+    event_status: str | None = None
+    corrections: int = 0
+
+
 class NewsEvidence(BaseModel):
     model_config = ConfigDict(extra="forbid")
     schema_version: Literal["aiad.news.v1"] = SCHEMA_VERSION
@@ -112,6 +128,7 @@ class NewsEvidence(BaseModel):
     first_reported_at: str | None = None
     reports: list[StoryReport] = Field(default_factory=list)
     report_count: int = 1
+    marks: StoryMarks | None = None
 
 
 class PageInfo(BaseModel):

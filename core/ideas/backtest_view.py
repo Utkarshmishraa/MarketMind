@@ -338,6 +338,14 @@ def build_router(trading_db: "str | Path", live=None, view: BacktestView | None 
     prepared = view or BacktestView(trading_db, live)
     router.backtest_view = prepared   # tests and diagnosis: the kept parts
 
+    @router.get("/api/ideas/backtest/event-studies")   # T-3611 step 8: an instrument's side card (RESEARCH, read only)
+    async def backtest_event_studies():
+        from backtest import event_studies
+        try:
+            return await asyncio.to_thread(event_studies.view)
+        except Exception as exc:  # noqa: BLE001 - stated, never an empty card
+            return {"state": "UNAVAILABLE", "reason": f"the event studies could not be read ({type(exc).__name__})"}
+
     @router.get("/api/ideas/backtest/view/{tab}")   # VIEW_PATH/<tab>; my-strategies is refused to a viewer at the front door
     @off_loop_json   # T-2677: the body is encoded off the event loop
     async def backtest_view(request: Request, tab: str):

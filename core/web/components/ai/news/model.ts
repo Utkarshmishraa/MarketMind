@@ -8,6 +8,7 @@ import {istClock, istDate, istDateKey, istDateTime, timestampAge} from '@/lib/is
 import {safeHttpUrl} from '@/lib/safe-url';
 import {storySymbols} from '@/lib/story-match';
 import type {NewsPageBody, NewsStory} from '@/hooks/useNews';
+import {markView, timesLine, type MarkView} from './intel';
 
 export const NEWS_PAGE_SIZE = 60;   // one "Load more" page
 /** T-3268: the page opens with ONE read of two pages' worth of its tab's stories (a full screen of cards; the server
@@ -61,6 +62,10 @@ export interface StoryView {
   outletCount: number;
   context: Array<{key: string; label: string; text: string}>;
   india: boolean;
+  /** T-3611 step 8: the AI news store's marks (null: an old stored headline, which has none) */
+  marks: MarkView | null;
+  /** "Published 14:05 IST · first seen 14:50 IST" */
+  times: string;
 }
 
 type Item = NewsStory & {region?: string; publishedAt?: string; description?: string; tickers?: unknown[];
@@ -118,6 +123,8 @@ export function mapStory(raw: NewsStory, now = Date.now()): StoryView {
     outletCount: Math.max(0, Math.floor(Number(item.verification?.sourceCount) || 0)),
     context: (item.indiaImpact || []).map((c, i) => ({key: `${c.channel}-${i}`, label: indiaImpactLabel(c), text: c.interpretation || ''})),
     india: Boolean(item.indiaImpact?.length),
+    marks: markView(item.marks),
+    times: timesLine(item.publishedAt, item.ingestedAt),
   };
 }
 

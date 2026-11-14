@@ -260,6 +260,20 @@ def _event_rows(events: list[dict], day: date) -> list[dict]:
             for e in events if e.get("date") == day]
 
 
+UPCOMING_KINDS = ("RESULTS", "BOARD_MEETING", "RBI_POLICY", "OTHER")   # T-3611 step 8: results dates and scheduled releases
+UPCOMING_MAX = 12                                                     # rows on the card (display only, not a market value)
+
+
+def upcoming_events(events: list[dict], today: date, next_session: date | None) -> list[dict]:
+    """T-3611 step 8: the Events card's Coming up group: results and board-meeting dates and scheduled releases (with the
+    scheduled time and, once the issuer's announcement was seen, the actual) after today and the next shown session, in
+    the plan's lookahead, nearest first."""
+    shown = {today, next_session}
+    later = sorted((e for e in events if isinstance(e.get("date"), date) and e["date"] > today and e["date"] not in shown
+                    and e.get("kind") in UPCOMING_KINDS), key=lambda e: (e["date"], e.get("kind") or "", e.get("label") or ""))
+    return [{"date": e["date"].isoformat(), **_event_rows([e], e["date"])[0]} for e in later[:UPCOMING_MAX]]
+
+
 def _next_listed(after: date, events: list[dict]) -> dict | None:
     """The first listed event (not a holiday) after ``after``, or None."""
     later = [e for e in events if isinstance(e.get("date"), date) and e["date"] > after and e.get("kind") != "HOLIDAY"]
@@ -330,6 +344,7 @@ def calendar_block(today: date, events: list[dict], banned: list[str] | None, ba
            "events_next": {"session": next_session.isoformat(), "items": nexts,
                            "reason": None if nexts else f"no scheduled event that session; {no_events_reason(next_session, events, store_reason)}"}
            if next_session is not None else None,
+           "events_upcoming": upcoming_events(events, today, next_session),
            "events_sources": "official calendar (config/event_calendar.yaml), market event downloads (Kite instrument "
                              "list, NSE event calendar), NSE exchange calendar"}
     out["reasons"] = {k: v for k, v in {"fno_ban": (ban_note or "F&O ban list not available") if banned is None else None, "holiday_adjacent": reason}.items() if v}

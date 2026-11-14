@@ -10,6 +10,7 @@
 // reports its count, critical count, newest critical and the one-shot announcement up (onSummary) so the icon, the critical
 // notice and the screen-reader announcement work while the rail is closed. The phone's bottom bar and sheet are retired.
 import Link from 'next/link';
+import {safeHttpUrl} from '@/lib/safe-url';
 import {istClock as hm, timestampAge} from '@/lib/ist-format';   // R11-26: the one IST clock (24-hour HH:MM)
 import {lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {sameData} from '@/lib/ui-core/same-data.js';
@@ -79,7 +80,7 @@ function ItemView({item, now, readOnly, onSeen, onSnooze, onDismiss, choices = [
       <div className={styles.line}>{item.line}</div>
       {item.levels ? <div className={styles.line} data-testid="alert-levels">{item.levels}</div> : null}
       {item.news ? <div className={styles.line} data-testid="alert-news" data-kind="news-warning" data-tone={item.news.tone}>
-        News warning: {item.news.text}{item.news.links.map((l) => <span key={l.url}> · <a href={l.url} target="_blank" rel="noopener noreferrer">{l.title}</a></span>)}
+        News warning: {item.news.text}{item.news.links.map((l) => <span key={l.url}> · {safeHttpUrl(l.url) ? <a href={safeHttpUrl(l.url)} target="_blank" rel="noopener noreferrer">{l.title}</a> : l.title}</span>)}
         {item.news.later ? <div>{item.news.later}</div> : null}</div> : null}
       {item.what ? <div className={styles.line} data-testid="alert-service-what">{item.what}</div> : null}
       {item.service ? <ServiceRestartControl service={item.service} readOnly={readOnly} /> : null}

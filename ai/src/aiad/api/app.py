@@ -528,7 +528,8 @@ def create_app(
     @app.get("/v1/news")
     def news_page(region: str = "IN", large_only: bool = False, include_us_macro: bool = True, min_sources: int = 1,
                   offset: int = 0, limit: int = 18, window_hours: int = 72, linked_only: bool = False,
-                  about: str = "", client: str = Depends(client_guard)) -> dict:
+                  about: str = "", category: str = "", severity: str = "", official_only: bool = False,
+                  source: str = "", sector: str = "", client: str = Depends(client_guard)) -> dict:
         """A page of stored stories (contract aiad.news.v1). Never fetches feeds itself: the news job is the writer."""
         import sqlite3
 
@@ -542,7 +543,9 @@ def create_app(
             try:
                 body = news_store.page(conn, region=region, large_only=large_only, include_us_macro=include_us_macro,
                                        min_sources=max(1, min(100, min_sources)), offset=offset, limit=limit,
-                                       window_hours=window_hours, linked_only=linked_only, about=about)
+                                       window_hours=window_hours, linked_only=linked_only, about=about,
+                                       category=category[:40], severity=severity[:10], official_only=official_only,
+                                       source=source[:80], sector=sector[:80])
             finally:
                 conn.close()
         except sqlite3.Error as exc:
@@ -653,6 +656,54 @@ def create_app(
             return {"status": "UNAVAILABLE", "reason": f"the AI news store could not be read ({type(exc).__name__})",
                     "items": []}
         return {"status": "OK", "since": moment.isoformat(), "items": items}
+
+    @app.get("/v1/news/events/{event_id}")
+    def news_event(event_id: str, client: str = Depends(client_guard)) -> dict:
+        """T-3611 step 8: one event as known now (aiad.news.marks.event_view): its status, every linked article version
+        with its role (corrections and denials are rows of their own), published vs first-seen times, what it reaches."""
+        import sqlite3
+        from datetime import UTC, datetime
+
+        from aiad.news import marks as news_marks
+        from aiad.news import store as news_store
+
+        require_capability(client, "news/read")
+        if not re.fullmatch(r"ev_[0-9a-f]{24}", event_id):
+            raise HTTPException(status_code=404, detail="news event not found")
+        try:
+            conn = news_store.connect()
+            try:
+                body = news_marks.event_view(conn, event_id, datetime.now(UTC))
+            finally:
+                conn.close()
+        except sqlite3.Error as exc:
+            return {"store_status": "UNAVAILABLE", "reason": f"the AI news store could not be read ({type(exc).__name__})"}
+        if body is None:
+            raise HTTPException(status_code=404, detail="news event not found")
+        return {"store_status": "OK", **body}
+
+    @app.get("/v1/news/exposure")
+    def news_exposure(symbol: str, client: str = Depends(client_guard)) -> dict:
+        """T-3611 step 8: one instrument's modelled exposure links (aiad.news.marks.exposure_of): DIRECT drivers and its
+        sector's drivers (INDIRECT). UNCALIBRATED; information only."""
+        import sqlite3
+        from datetime import UTC, datetime
+
+        from aiad.news import marks as news_marks
+        from aiad.news import store as news_store
+
+        require_capability(client, "news/read")
+        if not re.fullmatch(r"[A-Z0-9&\-]{1,30}", symbol.strip().upper()):
+            raise HTTPException(status_code=422, detail="symbol must be an NSE symbol")
+        try:
+            conn = news_store.connect()
+            try:
+                return {"store_status": "OK", **news_marks.exposure_of(conn, symbol, datetime.now(UTC))}
+            finally:
+                conn.close()
+        except sqlite3.Error as exc:
+            return {"store_status": "UNAVAILABLE", "symbol": symbol.upper(), "links": [],
+                    "reason": f"the AI news store could not be read ({type(exc).__name__})"}
 
     @app.get("/v1/news/items/{key}")
     def news_item(key: str, client: str = Depends(client_guard)) -> dict:

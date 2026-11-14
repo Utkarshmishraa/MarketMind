@@ -20,7 +20,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from src.core.logging_config import get_logger
-from src.services import ai_gateway, knowledge_repository, news_reader, sentiment_collector
+from src.services import ai_gateway, knowledge_repository, news_reader
 
 _log = get_logger("broker.news_events", component="NEWS")   # shared.observability transport
 
@@ -48,10 +48,6 @@ def project_now() -> dict:
         snapshot = {"items": page.get("items") or [], "fetched_at": fresh.get("asOf")}
         # AIAD indexes its own stories into its knowledge store; publishing them back would index them twice
         out = knowledge_repository.project_market_knowledge_from_snapshot(snapshot, index_knowledge=False)
-        # T-1259 (live 26 Oct: /wealth/sentiment/latest answered {"items": []}): the sentiment feed reads
-        # sentiment_events, which nothing ever wrote (POST /wealth/sentiment/analyse has no caller). Each projection
-        # scores the projected headlines it has not scored before, so the feed follows the AI app's stories.
-        sentiment_collector.score_recent_headlines()
         stale = fresh.get("status") != "OK"
         result = {"status": "STALE" if stale else "OK",
                   "reason": f"AI news is stale: {fresh.get('reason')}" if stale else None,
