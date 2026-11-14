@@ -18,7 +18,7 @@ import json
 import sqlite3
 from datetime import UTC, datetime, timedelta
 
-from aiad.news import collector, entities, events, labels, official
+from aiad.news import collector, entities, events, exposure, labels, official
 from aiad.news.contracts import STALE_AFTER_SECONDS
 
 SCHEMA = "aiad.news.known_before.v1"
@@ -50,6 +50,7 @@ def ensure(conn: sqlite3.Connection) -> None:
         if name not in have:
             conn.execute(f"ALTER TABLE news_classifications ADD COLUMN {name} {kind}")
     events.ensure(conn)
+    exposure.ensure(conn)
 
 
 def stamp(moment: datetime) -> str:
@@ -76,6 +77,7 @@ def record(conn: sqlite3.Connection, reports: list[dict], now: datetime, *,
     at = stamp(now)
     counts = {"new_articles": 0, "new_versions": 0, "unchanged": 0, "classified": 0}
     with conn:
+        exposure.sync(conn, now)   # T-3611 step 4: the relation table follows its files (a new version per change)
         for raw in reports:
             article, digest = article_key(raw), content_hash(raw)
             last = conn.execute("SELECT revision, content_hash, first_seen_at FROM news_observations WHERE article_id = ? "
@@ -195,6 +197,7 @@ def known_before(conn: sqlite3.Connection, before: datetime, *, lookback_hours: 
                                 "labels": json.loads(topic[9] or "{}")} if topic else None),
             "classification_status": "CLASSIFIED" if topic else "PENDING",
             "event": events.state(conn, link[0], upto) if link else None,
+            "exposure": exposure.affected(conn, link[0], upto) if link else None,
         })
     runs = [t for t in _ok_runs(conn) if t <= before]
     last_ok = max(runs) if runs else None
