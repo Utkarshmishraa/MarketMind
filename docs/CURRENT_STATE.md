@@ -62,7 +62,7 @@
 - T-3380 (in progress): 52 web tests regex-match source/CSS instead of behaviour; T-3331 repeated T-3148 without the RECURRING tag
 - T-3524 (in review): deeper F&O membership history so research grades can use the dated list (follow-up T-3500)
 
-**In-session checks pending** (23; open tickets whose notes say Monday or in session):
+**In-session checks pending** (22; open tickets whose notes say Monday or in session):
 
 - T-1350 (in review): Pending idea whose premium closes at/below its stop before entry stays alive and can re-arm (DRREDDY, PNBHOUS…
 - T-1830 (todo): Switch on MIA_KITE_GATEWAY_READS after a full-session shadow comparison; delete the direct reads and kite_gat…
@@ -80,7 +80,6 @@
 - T-3399 (in review): [perf] api broker /zerodha/holdings over budget
 - T-3420 (in review): Shadow GTT plan for Account A: after each entry the system computes the GTTs it would place (stop and target…
 - T-3426 (in review): Priority lane: alerts from strategies and rules that are switched on AND have a backtest edge go first (Desk…
-- T-3428 (todo): [perf] api trades /api/trades/personal/positions over budget
 - T-3509 (in review): morning readiness view: process / dependencies / Kite auth / data / warm / market-ready, not one healthy flag
 - T-3519 (in review): System page shows each startup warm read (status, attempts, last error, retrying / gave up)
 - T-3586 (in review): Check Monday's capture coverage: do futures get any slot at 8,700, and rotate inside the session?
