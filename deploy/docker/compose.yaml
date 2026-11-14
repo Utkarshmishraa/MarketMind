@@ -908,6 +908,8 @@ services:
         COPY --from=core shared/__init__.py /opt/aiad-shared/shared/__init__.py
         COPY --from=core shared/observability /opt/aiad-shared/shared/observability
         COPY --from=core config/logging.yaml /opt/aiad-shared/config/logging.yaml
+        # T-3611 step 4: the official NIFTY 50 list (NSE industry column) gives the news exposure table company -> sector
+        COPY --from=core config/nifty50_constituents.json /opt/aiad-shared/config/nifty50_constituents.json
         RUN rm -rf /opt/aiad-shared/shared/observability/tests
         ENV PYTHONPATH=/opt/aiad-shared
         USER 10001:10001
