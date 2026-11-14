@@ -314,8 +314,8 @@ describe('context band and questions', () => {
     const t = text(html);
     // T-895 / T-1402: the band became the KPIs (+ their drawers); T-2507: "OI share" and the Max pain card are gone (max
     // pain is the ladder's ◇ marker, explained in its drawer), the near-the-money counts are plain-word signals
-    for (const part of ['Nearest strike', 'Expiry Tue 13 Oct', 'Most put positions at', 'Most call positions at', 'Puts vs calls · near price',
-      'Expected move by expiry', 'Positions by strike', 'Change in positions today', 'Near-price signals', 'What this means', 'Volatility by strike', 'Find a contract',
+    for (const part of ['Nearest strike', 'Expiry Tue 13 Oct', 'Most put positions at', 'Most call positions at', 'Puts vs calls · all recorded strikes',
+      'Straddle premium · nearest strike', 'Positions by strike', 'Change in positions today', 'Near-price signals', 'What this means', 'Volatility by strike', 'Find a contract',
       '1.13 puts per call over the nearest strike and 2 strikes on each side; 1.12 over the nearest strike and the 20 strikes on each side that are recorded', 'Put 24900', 'Call 25200', 'weak',
       'Max pain 24950', 'descriptive', 'since 09:15 today', 'Kite-derived']) expect(t).toContain(part);
     for (const gone of ['OI share', 'ATM straddle', 'At the money', 'Rules · Reference', 'Liquidity and cost', 'Near-the-money signals'])

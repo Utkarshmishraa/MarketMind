@@ -122,8 +122,8 @@ describe('what the quick view shows', () => {
 
 describe('the openers hand over a contract', () => {
   it('an option chain leg carries its Kite symbol and its snapshot facts', () => {
-    const c = quickContract(chainLegContract({symbol: 'NIFTY', expiry: '2026-10-27', timestamp: '2026-10-23T06:30:00Z'}, 25000,
-      {tradingsymbol: 'NIFTY26O2725000CE', lastPrice: 120.5, openInterest: 7900000, impliedVolatility: 11.8, bidprice: 120.4, askPrice: 120.6}, 'CE'));
+    const c = quickContract(chainLegContract({symbol: 'NIFTY', expiry: '2026-10-27', timestamp: '2026-10-23T06:31:00Z'}, 25000,
+      {tradingsymbol: 'NIFTY26O2725000CE', timestamp: '2026-10-23T06:30:00Z', lastPrice: 120.5, openInterest: 7900000, impliedVolatility: 11.8, bidprice: 120.4, askPrice: 120.6}, 'CE'));
     expect(c).toMatchObject({symbol: 'NIFTY26O2725000CE', exchange: 'NFO', optionType: 'CE', strike: 25000, expiry: '2026-10-27'});
     expect(c.facts).toMatchObject({ltp: 120.5, ltpSource: 'option chain snapshot', ltpAt: Date.parse('2026-10-23T06:30:00Z')});
     expect(quickContract(chainLegContract({symbol: 'NIFTY'}, 25000, {lastPrice: 1}, 'PE'))).toBeNull();   // no Kite symbol: not openable

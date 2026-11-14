@@ -17,6 +17,10 @@ export const METER_INDICES = SYMBOLS;
 /** Always on the card: the scale has no measured edge. */
 export const METER_NOTE = `Information only: ${CODES.UNCALIBRATED}. A strong reading is not shown to predict the next move.`;
 
+/** The 0-100 direction score in words, always with "untested" beside it (no replay or live record backs it). */
+export const SCORE_UNTESTED = 'Untested';
+export const scoreWords = (score, time = '') => `score ${score} of 100 (50 = neutral)${time ? ` at ${time}` : ''}, untested`;
+
 /** the service's direction word -> the meter's word and tone */
 const WORD = Object.freeze({
   BULLISH: {word: 'Leans up', tone: 'bull', lean: 'up'},
