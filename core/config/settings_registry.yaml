@@ -6822,6 +6822,8 @@ settings:
       monthly_list:
         file: data/fo_list_monthly.json
         until: '2026-10-13'
+      lots:
+        file: data/fo_lots.json
       index_since:
         NIFTY:
           from: '2001-06-04'
@@ -6865,7 +6867,9 @@ settings:
     point-in-time list are not evaluated). T-2756: a list from NSE F&O bhavcopy files, labelled FO_LIST_MONTHLY; T-3524:
     from every daily file since 1 Jan 2018, so a join or an exit is dated to the file day. T-3448: the same file holds the
     point-in-time membership history (member vs tradable, uncertain spans bracketed); research_rules true = the research
-    rules pick F&O stocks from it per signal day instead of today''s list. T-2758: MIDCPNIFTY weeklies
+    rules pick F&O stocks from it per signal day instead of today''s list. T-3127: lots = the dated lot NSE printed for
+    each stock contract (UDiFF bhavcopies from 8 Jul 2024), so a stock that has left today''s catalogue is replayed;
+    a session before that file is LOT_NOT_KNOWN, one without bars FO_MEMBER_NO_BARS. T-2758: MIDCPNIFTY weeklies
     from its 24 Jan 2022 launch (NSE/FAOP/50968, NSE/FAOP/54335).'
   evidence:
   - url: https://archives.nseindia.com/content/circulars/FAOP64506.pdf

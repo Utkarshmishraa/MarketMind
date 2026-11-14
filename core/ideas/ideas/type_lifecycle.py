@@ -34,7 +34,7 @@ RECENT_ONLY = "RECENT_ONLY"
 FO_LIST_MONTHLY, STORED_DAILY_SURVIVORS = "FO_LIST_MONTHLY", "STORED_DAILY_SURVIVORS"   # T-2756: trade labels (backtest.core)
 CURRENT_LIST_SURVIVORSHIP = "CURRENT_LIST_SURVIVORSHIP"   # backtest.core.engine.FO_CURRENT: today's F&O list for a past day
 # T-3128: the bases whose stocks are only the ones still listed today (backtest.core.engine: a monthly-list stock that
-# has left today's NFO catalogue is not replayed, FO_MEMBER_NOT_REPLAYED; the stored-daily universe and today's list are
+# has left today's NFO catalogue replays only where bars and a dated lot exist, T-3127; the stored-daily universe and today's list are
 # blind to delisted stocks), so a figure on them is a survivors-only figure
 SURVIVOR_BASES = (FO_LIST_MONTHLY, STORED_DAILY_SURVIVORS, CURRENT_LIST_SURVIVORSHIP)
 LADDER = (RESEARCH, BACKTESTED, PAPER_TESTING, PROVEN, READY)

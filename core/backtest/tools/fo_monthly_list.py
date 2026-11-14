@@ -15,6 +15,7 @@ list is kept only for a file day whose stocks differ from the day before (the sa
 
     python -m backtest.tools.fo_monthly_list --dir <folder of F&O bhavcopy files> [--out <file>]
     python -m backtest.tools.fo_monthly_list --report [--out <file>]     # stocks per year, names that left
+    python -m backtest.tools.fo_monthly_list --dir <folder> --lots [<file>]   # T-3127: dated contract lots (fo_lots.json)
 """
 from __future__ import annotations
 
@@ -163,6 +164,60 @@ def write(payload: dict, path: Path) -> None:
     path.write_text(text + "\n}\n", encoding="utf-8", newline="\n")
 
 
+# T-3127: the dated lot of every stock contract, from the files that print it (UDiFF NewBrdLotQty, from 8 Jul 2024). The
+# legacy fo<DD><MON><YYYY>bhav.csv files have no lot column (INSTRUMENT .. TIMESTAMP, checked on fo31OCT2023bhav.csv.zip
+# 14 Nov 2026), so a contract before the first UDiFF file has no lot here and its session stays NOT_EVALUATED.
+DEFAULT_LOTS_OUT = Path(__file__).resolve().parents[1] / "data" / "fo_lots.json"
+LOT_BASIS = "NSE_FO_BHAVCOPY_LOT"
+LOTS_METHOD = ("Per stock contract (STF / STO rows; symbol under today's name, RENAMES), the NewBrdLotQty NSE printed for "
+               "it on each UDiFF file day; a row is kept when a contract first appears or its lot changes ([expiry, "
+               "first file day, lot]). The lot of file day D is in force from D's open (NSE issues the contract file before "
+               "trading). A lot is never carried to a day before its first file day or to a legacy file day.")
+
+
+def build_lots(files: list[Path]) -> dict:
+    """{symbol: [[expiry, from, lot], ...]} of the UDiFF files in ``files`` (legacy files are skipped: no lot column).
+    One contract with two lots in one file refuses the file."""
+    renamed = {r["old"]: r["new"] for r in RENAMES}
+    last: dict[tuple[str, str], int] = {}
+    out: dict[str, list[list]] = {}
+    days: list[str] = []
+    for path in sorted((p for p in files if p.name.startswith("BhavCopy_NSE_FO_")), key=_file_day):
+        seen: dict[tuple[str, str], int] = {}
+        day = None
+        for raw in read_rows(path):
+            inst = fo_history.UDIFF.get(str(raw.get("FinInstrmTp") or "").strip())
+            sym, exp = str(raw.get("TckrSymb") or "").strip(), str(raw.get("XpryDt") or "").strip()[:10]
+            day = day or str(raw.get("TradDt") or "").strip()[:10]
+            lot = str(raw.get("NewBrdLotQty") or "").strip()
+            if not inst or not sym or not exp or not lot:
+                continue
+            if not SYMBOL.fullmatch(sym):
+                raise ValueError(f"{path.name}: not an NSE symbol {sym!r}")
+            key, size = (renamed.get(sym, sym), exp), int(float(lot))
+            if seen.setdefault(key, size) != size:
+                raise ValueError(f"{path.name}: {key} printed with two lots {seen[key]} and {size}")
+        if day is None:
+            continue
+        days.append(day)
+        for key, size in sorted(seen.items()):
+            if last.get(key) != size:
+                last[key] = size
+                out.setdefault(key[0], []).append([key[1], day, size])
+    return {"schema": 1, "basis": LOT_BASIS, "source": SOURCE, "method": LOTS_METHOD,
+            "first": min(days) if days else None, "last": max(days) if days else None, "files": len(days),
+            "lots": dict(sorted(out.items()))}
+
+
+def write_lots(payload: dict, path: Path) -> None:
+    """One stock per line: a lot revision shows as a few lines in a diff."""
+    head = {k: v for k, v in payload.items() if k != "lots"}
+    lines = json.dumps(head, indent=1, ensure_ascii=True)[:-2].rstrip()
+    body = ",\n".join(f"  {json.dumps(s)}: {json.dumps(rows, separators=(',', ':'))}" for s, rows in payload["lots"].items())
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f'{lines},\n "lots": {{\n{body}\n }}\n}}\n', encoding="utf-8", newline="\n")
+
+
 # T-3448: an exclusion leaves the far contract trading up to three monthly expiries; a continuous series' last bar is
 # its last tradable day, so the last day NSE still issued new contracts is up to this many days before it (bracketed)
 WINDUP_DAYS = 92
@@ -210,7 +265,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--continuous", action="store_true",
                         help="also read the backtest's Kite continuous futures store (data root) for the dates before the first "
                              "file: SURVIVORS ONLY (today's F&O stocks), labelled so")
+    parser.add_argument("--lots", nargs="?", const=str(DEFAULT_LOTS_OUT),
+                        help="T-3127: build only the dated contract lots from --dir's UDiFF files (default: the committed fo_lots.json)")
     args = parser.parse_args(argv)
+    if args.lots:
+        if not args.dir:
+            parser.error("--dir is required with --lots")
+        payload = build_lots(sorted(Path(args.dir).glob("BhavCopy_NSE_FO_*")))
+        write_lots(payload, Path(args.lots))
+        print(json.dumps({k: payload[k] for k in ("first", "last", "files")} | {"stocks": len(payload["lots"]), "out": args.lots}))
+        return 0
     if args.report:
         payload = json.loads(Path(args.out).read_text(encoding="utf-8"))
         if not payload.get("history"):
