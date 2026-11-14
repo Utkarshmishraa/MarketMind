@@ -74,6 +74,8 @@ ORDER_UPDATE_FIELDS = ("order_id", "exchange_order_id", "parent_order_id", "stat
                        "average_price", "filled_quantity", "pending_quantity", "cancelled_quantity", "market_protection",
                        "tag", "tags")
 ORDER_UPDATES_KEPT = 500
+# T-3584: Kite's text "message" / "error" lines logged per minute at most (a load bound, no trading value; UNCALIBRATED)
+BROKER_TEXT_PER_MINUTE = 20
 # T-2067: restart recovery reads the spool off the event loop in batches of this many ticks and applies each batch on the
 # loop between yields (a few microseconds per tick: tens of ms per batch), so HTTP reads and the live drain keep running.
 RECOVER_BATCH = 5000
@@ -525,6 +527,36 @@ class KiteTickerAdapter:
         self._core: Set[int] = set()     # T-1314: the universe passed to start(); the watch never unsubscribes it
         self._connected = False
         self._on_order: Optional[Callable[[dict], None]] = None   # T-1552: order updates of the connected user
+        self._text_window: List[float] = [0.0, 0]   # T-3584: [window start (monotonic), lines in it]
+        self._text_dropped = 0
+
+    def _broker_text(self, payload) -> None:
+        """T-3584: Kite's own text messages on the stream into the operations log (shared.observability, through
+        ``_emit`` / the logger's handlers). Kite Connect v3 WebSocket (https://kite.trade/docs/connect/v3/websocket/,
+        retrieved 2026-11-14): text messages are JSON ``{"type": ..., "data": ...}``; ``message`` = "Messages and alerts
+        from the broker" and ``error`` = "Error responses", each with the text in ``data``; ``order`` is the order
+        postback (kept by ``_on_order_update``, never logged: account data). The text is redacted and cut to 300
+        characters; at most BROKER_TEXT_PER_MINUTE lines a minute, the rest counted on the next line."""
+        try:
+            body = json.loads(payload.decode("utf-8") if isinstance(payload, (bytes, bytearray)) else payload)
+        except (ValueError, TypeError, AttributeError):
+            return
+        kind = body.get("type") if isinstance(body, dict) else None
+        if kind not in ("message", "error"):
+            return
+        now = time.monotonic()
+        if now - self._text_window[0] >= 60.0:
+            self._text_window = [now, 0]
+        self._text_window[1] += 1
+        if self._text_window[1] > BROKER_TEXT_PER_MINUTE:
+            self._text_dropped += 1
+            return
+        dropped, self._text_dropped = self._text_dropped, 0
+        fields = {"kind": kind, "account": self.account, "text": redact(body.get("data")), "dropped_before": dropped}
+        if kind == "error":
+            log.warning("kite_ws_error_message", extra={"log_event": "kite_ws_error_message", "log_fields": fields})
+        else:
+            _emit("kite_ws_message", **fields)
 
     def set_order_listener(self, listener: Optional[Callable[[dict], None]]) -> None:
         """Receive KiteTicker order updates (read-only; this port never sends anything about orders)."""
@@ -603,8 +635,13 @@ class KiteTickerAdapter:
             if mine():
                 on_state("noreconnect", "connection failed")
 
+        def on_message(_ws, payload, is_binary):
+            if not is_binary and mine():   # market data is binary: a tick costs one bool test here
+                self._broker_text(payload)
+
         kt.on_ticks, kt.on_connect, kt.on_close, kt.on_error = on_ticks, on_connect, on_close, on_error
         kt.on_order_update = on_order_update
+        kt.on_message = on_message
         kt.on_noreconnect = on_noreconnect   # a failed connect (no socket opened, so no on_close) ends here
         self._kt = kt
         self._connect(kt)

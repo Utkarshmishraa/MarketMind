@@ -247,6 +247,18 @@ def candle_integrity_report(sample: int = Query(default=20, ge=1, le=200)) -> di
     return integrity_report(sample_limit=sample)
 
 
+@router.get("/zerodha/holdings/mutual-funds")
+def zerodha_mutual_funds(account: str | None = Query(default=None, max_length=16)) -> dict:
+    """T-3584: Kite's mutual fund units and SIPs per account (GET /mf/holdings + /mf/sips, read only), each account on
+    its own read, never added together. ``account``: a, b, both or a registered id; none = every account. Owner only at
+    the front door (the /zerodha/holdings/ prefix)."""
+    from src.services.mutual_funds_service import mutual_funds
+    try:
+        return mutual_funds(account)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
 @router.post("/zerodha/holdings/sync")
 def holdings_sync(account_id: str | None = Query(default=None)) -> dict:
     return _facade().sync_holdings(account_id)

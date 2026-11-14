@@ -10,6 +10,7 @@ import {holdingsAge, holdingsKpis, kiteFigures} from './holdings-template';
 import {buildHoldingsView} from './holdings-view';
 import {HoldingsAtOpen, holdingsViewCards} from './holdings-cards.jsx';
 import {holdingReviewCards} from './holding-review.jsx';
+import {mutualFundsCards} from './mutual-funds.jsx';
 import {useNews} from '@/hooks/useNews';
 import {mapStory} from '@/components/ai/news/model';
 import { brokerHoldingsState } from '@/lib/portfolio-broker';
@@ -134,7 +135,10 @@ export default function PortfolioPage() {
     scope: headline ? accountName(headline) : null, lastSession});
   // T-3427: the holding review cards (owner only: shown where rupee values are shown), after the act-now / watch cards
   const reviewCards = showRupees ? holdingReviewCards(portfolio.review?.data) : [];
-  const cards = [...viewCards, ...reviewCards, ...kiteCards];   // act now / watch first (T-1473), the review, then the Kite holdings table(s)
+  // T-3584: Kite's mutual funds and SIPs, one card per account for the same account choice, after the stock holdings
+  const fundCards = mutualFundsCards(portfolio.mutualFunds?.data, {showRupees, choice: account,
+    pending: !portfolio.mutualFunds || portfolio.mutualFunds.isPending});
+  const cards = [...viewCards, ...reviewCards, ...kiteCards, ...fundCards];   // act now / watch first (T-1473), the review, the Kite holdings table(s), then the funds
   // T-1648 (smoke of 387f5b60: Holdings CLS 0.347): the cards follow the Kite holdings (a card per holding goes first).
   // Until the Kite read has answered once (data or error), one loading card holds the grid; the cards are then drawn
   // once, at their settled places.

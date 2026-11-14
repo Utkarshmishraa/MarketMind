@@ -271,8 +271,9 @@ endpoints:
   - {id: ws_message,
      inputs: "(sent by Kite)",
      fields: "type error or message; data: the text",
-     group: websocket, method: WS, path: "", rate: websocket, status: helpful,
-     returns: "Broker messages and errors over the live stream", where: [], note: "Could feed the operations log"}
+     group: websocket, method: WS, path: "", rate: websocket, status: used,
+     returns: "Broker messages and errors over the live stream", where: [core/collector/collector.py],
+     note: "T-3584 (docs re-read 2026-11-14): logged to the operations log (kite_ws_message / kite_ws_error_message)"}
   # ── Postbacks ──
   - {id: postback,
      inputs: "postback_url registered on the Kite app",
@@ -303,13 +304,17 @@ endpoints:
   - {id: mf_holdings,
      inputs: "none (headers only)",
      fields: "folio, average_price, last_price, last_price_date, pledged_quantity, fund, tradingsymbol, pnl, quantity",
-     group: mf, method: GET, path: /mf/holdings, rate: other, status: helpful,
-     returns: "Mutual fund units held", where: [], note: "The full wealth picture on Portfolio"}
+     group: mf, method: GET, path: /mf/holdings, rate: other, status: used,
+     returns: "Mutual fund units held",
+     where: [core/broker/src/services/mutual_funds_service.py, core/shared/contracts/gateway_reads.py],
+     note: "T-3584 (docs re-read 2026-11-14): the Mutual funds card on Trades > Holdings, per account; Kite's own pnl and NAV"}
   - {id: mf_sips,
      inputs: "none (headers only)",
      fields: "sip_id, status, fund, tradingsymbol, instalment_amount, frequency, instalments, completed_instalments, pending_instalments, next_instalment, last_instalment, instalment_day, sip_type, step_up, ...",
-     group: mf, method: GET, path: /mf/sips, rate: other, status: helpful,
-     returns: "Active and paused SIPs", where: [], note: "Monthly committed cash"}
+     group: mf, method: GET, path: /mf/sips, rate: other, status: used,
+     returns: "Active and paused SIPs",
+     where: [core/broker/src/services/mutual_funds_service.py, core/shared/contracts/gateway_reads.py],
+     note: "T-3584 (docs re-read 2026-11-14): active SIPs and their commitment per frequency on the Mutual funds card"}
   - {id: mf_orders,
      inputs: "order_id (path, one order)",
      fields: "order_id, status, fund, tradingsymbol, transaction_type, amount, quantity, average_price, folio, order_timestamp, exchange_timestamp, ...",
