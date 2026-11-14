@@ -439,6 +439,10 @@ class IdeaStore:
                 -- quiet) scanned every idea; the newest-first /ideas page sorted every idea
                 CREATE INDEX IF NOT EXISTS ideas_session_symbol ON ideas(opened_session, symbol);
                 CREATE INDEX IF NOT EXISTS ideas_entry ON ideas(entry_at);
+                -- T-3341: the signal plan read (latest_signal_plan, the Tracker's recheck of every held leg) walked the
+                -- whole ideas table newest first by entry_at, reading each row, to find the few open ideas. Led by
+                -- status, so the per-session reads (mode + session, no status) keep ideas_session_symbol
+                CREATE INDEX IF NOT EXISTS ideas_status_mode_side ON ideas(status, mode, side, entry_at);
                 CREATE TABLE IF NOT EXISTS idea_events (event_id TEXT PRIMARY KEY, idea_id TEXT NOT NULL,
                     mode TEXT NOT NULL, type TEXT NOT NULL, at TEXT NOT NULL, price REAL, detail_json TEXT NOT NULL,
                     message TEXT NOT NULL);

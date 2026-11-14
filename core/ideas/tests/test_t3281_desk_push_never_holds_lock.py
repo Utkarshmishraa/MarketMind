@@ -6,6 +6,10 @@ the kept build. Now the pushed build is served the kept monitor build too, and t
 from __future__ import annotations
 
 import asyncio
+import json
+
+import pytest
+from fastapi import HTTPException
 
 from ideas import desk_view_router
 from ideas.ideas import desk_snapshot
@@ -40,3 +44,37 @@ def test_a_change_hint_never_makes_desk_gets_wait_for_the_monitor_build(monkeypa
     assert len(builds) == 2                            # one build at start, ONE for the hint
     assert view.entry["inputs"][0] == "m2"             # the hint's monitor build reached the Desk view by push
     assert view.stats["builds"] == 2                   # monitor_changed -> one new view (same rows: same version)
+
+
+def test_t3461_an_idea_click_never_waits_for_the_monitor_build(monkeypatch):
+    """T-3461 (in-app timing 13 Nov: GET /api/ideas/desk/idea/{event_id} 531 ms against 500 ms, in the session): the
+    selected idea's case read asked the monitor snapshot to wait for a due build (1-5 s in the session), although the
+    Desk it was clicked on shows the kept build. Now it is served the kept build at once; an idea the kept build does
+    not have waits for the newest build before it is answered 404."""
+    clock = Clock()
+    monkeypatch.setattr(desk_snapshot, "monotonic", clock)
+    monkeypatch.setattr(desk_view_router, "monotonic", clock)
+    monkeypatch.setattr(desk_snapshot, "PUSH_COALESCE_SECONDS", 0.0)
+    builds: list = []
+
+    async def run():
+        gate, bus, writes = asyncio.Event(), FakeBus(), {"generation": 0, "active": 0}
+        snap = _snapshot(builds, gate, bus, writes)
+        view = desk_view_router.DeskView(snap.latest, bus)
+        await view.serve()
+        bus.change("idea_state", ["I-1"])              # a change hint (every few seconds in the session): a build is due
+        await asyncio.sleep(desk_view_router.COALESCE_SECONDS * 3)   # its build started and is held
+        try:   # old code: the click waited for the held monitor build (timed out here)
+            raw = await asyncio.wait_for(view.idea("O1"), 2)
+            gone = asyncio.ensure_future(view.idea("NOPE"))
+            await asyncio.sleep(0.05)
+            waiting = not gone.done()                   # an unknown idea waits for the newest build
+        finally:
+            gate.set()
+        with pytest.raises(HTTPException) as missing:
+            await gone
+        await asyncio.gather(*[f.task for f in snap.flights.values()])
+        return raw, waiting, missing.value.status_code
+    raw, waiting, status = asyncio.run(run())
+    assert json.loads(raw)["idea"]["idea_id"] == "I-O1"
+    assert (waiting, status, len(builds)) == (True, 404, 2)
