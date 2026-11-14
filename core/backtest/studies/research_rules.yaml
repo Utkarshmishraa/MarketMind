@@ -1280,6 +1280,21 @@ rules:
     warmup_sessions: 30
     params: {nifty_bars: true}
     status: NOT CERTIFIED
+  # T-3344 (14 Nov 2026): the stock day Dow turn (buy) of T-3232, graded by this library so the tomorrow watchlist's labelled tilt shows the
+  # library's grade (T-3588), never the study's. Its development was read by T-3232 (8 Nov): development describes it; forward from 14 Nov.
+  - name: SWING_TURN_STOCKS_DAY
+    title: "Dow turn (buy): after a down structure, a higher low and a close above the last swing high (k 1, 36 day candles); in at the next open, stop under the last swing low, out on a close under the latest swing low or after 20 sessions; F&O stocks, day candles"
+    ticket: T-3344
+    source: "Dow theory swing structure, StockCharts ChartSchool (retrieved 2026-11-08), as fixed in the T-3232 pre-registration; study backtest.tools.swing_structure_study (report local-data/reviews/2026-11-08-swing-structure.txt)"
+    preregistration: t3232_swing_structure_preregistration.json
+    detector: backtest.tools.dow_turn_rule:research_rule
+    universe: [FNO_STOCKS]
+    timeframe: day
+    sides: long
+    costs: futures
+    registered: 2026-11-14
+    warmup_sessions: 60
+    status: NOT CERTIFIED
   # ---- T-3231 published rules (owner 13 Nov 2026 00:40: "find out more timeframe/strategies/rules/indicators/oscillators from web and other
   # sources that claim to have worked or is working ... include all those in these testing as well"). One pre-registration per rule
   # (t3231_pub_<rule>_preregistration.json: sources with URL and retrieved date, evidence quality, primary values and neighbours fixed

@@ -268,6 +268,12 @@ def declared_tries(row: dict) -> list[tuple[str, str]]:
     return [tuple(x) for x in getattr(detector(row), "tries")]
 
 
+def comparison_lines(row: dict) -> list[tuple[str, str]]:
+    """T-3351: (line, reading) pairs a detector scores BESIDE its rule on development (its ``comparisons``, e.g. the same clock on every
+    session): scored and reported, never a try, never graded (no primary reading), never in the whole-search series."""
+    return [tuple(x) for x in getattr(detector(row), "comparisons", ())]
+
+
 def _lf(raw: bytes) -> bytes:
     return raw.replace(b"\r\n", b"\n")
 
@@ -967,7 +973,8 @@ def family_trials(result: dict, library_tries: int) -> dict:
     from backtest.research.grading import sharpe_variance
     dev = result.get("development") or {}
     lines = dev.get("lines") or {}
-    srs = {_key(line, reading): _sr((b or {}).get("all") or {}) for line, readings in lines.items() for reading, b in readings.items()}
+    srs = {_key(line, reading): _sr((b or {}).get("all") or {}) for line, readings in lines.items() if PRIMARY in readings
+           for reading, b in readings.items()}   # T-3351: a comparison line (no primary reading) is no trial
     fam = dev.get("family") or {}
     clusters = fam.get("clusters") or []
     if clusters:
@@ -1103,7 +1110,7 @@ def development_block(row: dict, data: Data, costs: dict, market: dict, parts: P
     for t in trades:
         groups[(t["line"], t["reading"])].append(t)
     lines: dict = {}
-    for line, reading in declared_tries(row):
+    for line, reading in declared_tries(row) + comparison_lines(row):
         lines.setdefault(line, {})[reading] = score(groups.get((line, reading), []), half_cut, market)
     series = {_key(line, reading): _per_day([t["net_pct"] for t in groups.get((line, reading), [])],
                                             [t["signal_day"] for t in groups.get((line, reading), [])]) for line, reading in declared_tries(row)}
@@ -1146,7 +1153,7 @@ def _development_aggregated(row: dict, data: Data, costs: dict, market: dict, pa
         merge_folds(total, folded)
         signals += len(got)
     lines: dict = {}
-    for line, reading in declared_tries(row):
+    for line, reading in declared_tries(row) + comparison_lines(row):
         lines.setdefault(line, {})[reading] = score_fold(total.get(_key(line, reading)), half_cut, market)
     series = {_key(line, reading): {d: v[1] / v[0] for d, v in ((total.get(_key(line, reading)) or {}).get("days") or {}).items() if v[0]}
               for line, reading in declared_tries(row)}
@@ -1338,7 +1345,8 @@ def run_rule(row: dict, data: Data, costs: dict, session: date, out_dir: Path, d
         for part in (parts.glob("*.json") if parts.is_dir() else ()):   # the whole figure is cached now: its per-symbol parts go
             part.unlink()
     fwd, fired = forward_block(row, data, costs, fwd_market, session)
-    return {"name": row["name"], "title": row["title"], "ticket": row["ticket"], "source": row["source"], "preregistration": row["preregistration"],
+    pass_rule = getattr(detector(row), "pass_rule", None)   # T-3351: a pre-registration's development pass rule, a label
+    return {"pass_rule": pass_rule(dev) if pass_rule else None,"name": row["name"], "title": row["title"], "ticket": row["ticket"], "source": row["source"], "preregistration": row["preregistration"],
             "detector": row["detector"], "universe": row["universe"], "timeframe": row["timeframe"], "sides": row["sides"], "costs": row["costs"],
             "registered": row["registered"].isoformat(), "nearest_class": row.get("nearest_class"), "status": STATUS, "version": version,
             "state": "OK", "development": dev, "development_reused": reused, "development_rerun_because": rerun_because,
