@@ -145,6 +145,7 @@ def _mark(legs, under=None, **kw):
     kw.setdefault("rate", RATE)
     kw.setdefault("dividend_yield", Q)
     kw.setdefault("stale_after_seconds", 120)
+    kw.setdefault("index", True)
     return sm.mark(legs, under or _fresh(25050.0), FRIDAY, **kw)
 
 
@@ -168,17 +169,18 @@ def test_theta_counts_one_session_friday_to_monday():
     sched = shared.session.load()
     later = sm.one_session_later(FRIDAY, sched)
     assert later == datetime(2026, 11, 16, 11, 0, tzinfo=IST)
-    assert of.trading_minutes(FRIDAY, later, sched.closed_days(), sched) == 375   # Fri 11:00-15:30 + Mon 09:15-11:00
-    years, clock = sm.years_after_one_session(FRIDAY, EXPIRY, sched)
-    assert clock == "TRADING_MINUTES" and years < sm.years_left(FRIDAY, EXPIRY, sched)
+    assert of.trading_minutes(FRIDAY, later, sched.closed_days(), sched, index=True) == 375   # Fri 11:00-15:30 + Mon 09:15-11:00
+    years, clock = sm.years_after_one_session(FRIDAY, EXPIRY, sched, index=True)
+    assert clock == "TRADING_MINUTES" and years < sm.years_left(FRIDAY, EXPIRY, sched, index=True)
     thursday = FRIDAY - timedelta(days=1)
-    assert of.trading_minutes(thursday, sm.one_session_later(thursday, sched), sched.closed_days(), sched) == 375
+    assert of.trading_minutes(thursday, sm.one_session_later(thursday, sched), sched.closed_days(), sched,
+                              index=True) == 375
     row = _mark(_bull_call())["legs"][0]
     expected = 75 * (sm.bsm_price(25050, 25000, row["years_after_session"], row["iv"], RATE, Q, "CE")
                      - sm.bsm_price(25050, 25000, row["years"], row["iv"], RATE, Q, "CE"))
     assert row["theta_session"] == pytest.approx(expected, abs=1e-9)
     # the calendar clock would charge three days of decay for the weekend; the session clock charges one session
-    calendar = of.years_between(later, EXPIRY, sched)
+    calendar = of.years_between(later, EXPIRY, sched, index=True)
     assert row["years_after_session"] > calendar
 
 
@@ -193,7 +195,7 @@ def test_stale_quote_labels_the_greeks_stale():
 def test_off_market_quote_is_last_good_not_stale():
     saturday = datetime(2026, 11, 14, 11, 0, tzinfo=IST)
     legs = [ce("BUY", 25000, 150, quote=Quote(160.0, FRIDAY)), ce("SELL", 25200, 70, quote=Quote(75.0, FRIDAY))]
-    m = sm.mark(legs, Quote(25050.0, FRIDAY), saturday, rate=RATE, dividend_yield=Q, stale_after_seconds=120)
+    m = sm.mark(legs, Quote(25050.0, FRIDAY), saturday, index=True, rate=RATE, dividend_yield=Q, stale_after_seconds=120)
     assert m["quality"] == "OFF_MARKET" and m["greeks_label"] == "MODELLED"
     # T-3578: the underlying's quote time travels with it, so the card can name the last close's day
     assert m["underlying"]["quality"] == "OFF_MARKET" and m["underlying"]["at"] == FRIDAY.astimezone(IST).isoformat()
@@ -221,7 +223,7 @@ def test_future_leg_is_delta_one():
 
 # ── stress ───────────────────────────────────────────────────────────────────────────────────────────────────────
 def test_stress_grid_decay_and_gap():
-    s = sm.stress(_bull_call(), _fresh(25050.0), FRIDAY, rate=RATE, dividend_yield=Q, stale_after_seconds=120,
+    s = sm.stress(_bull_call(), _fresh(25050.0), FRIDAY, index=True, rate=RATE, dividend_yield=Q, stale_after_seconds=120,
                   moves_pct=[-1.0, 1.0], iv_shifts_points=[-5.0, 5.0], gaps_pct=[-3.0])
     assert len(s["grid"]) == 9 and s["grid"][0] == {"move_pct": 0.0, "iv_shift_points": 0.0, "change": 0.0}
     by = {(g["move_pct"], g["iv_shift_points"]): g["change"] for g in s["grid"]}
@@ -233,13 +235,13 @@ def test_stress_grid_decay_and_gap():
 
 def test_stress_of_a_future_moves_one_for_one():
     s = sm.stress([Leg("FUT", "SELL", 25000, expiry=EXPIRY, lot_size=75, quote=_fresh(25000.0))], _fresh(25000.0),
-                  FRIDAY, rate=RATE, dividend_yield=Q, stale_after_seconds=120, moves_pct=[2.0], iv_shifts_points=[],
+                  FRIDAY, index=True, rate=RATE, dividend_yield=Q, stale_after_seconds=120, moves_pct=[2.0], iv_shifts_points=[],
                   gaps_pct=[])
     assert {g["move_pct"]: g["change"] for g in s["grid"]}[2.0] == -75 * 500
 
 
 def test_stress_without_iv_is_unavailable():
-    s = sm.stress([ce("BUY", 25000, 150)], _fresh(25050.0), FRIDAY, rate=RATE, dividend_yield=Q,
+    s = sm.stress([ce("BUY", 25000, 150)], _fresh(25050.0), FRIDAY, index=True, rate=RATE, dividend_yield=Q,
                   stale_after_seconds=120)
     assert "stress" in s["unavailable"] and s["grid"] == []
 

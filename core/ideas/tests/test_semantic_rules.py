@@ -106,7 +106,7 @@ def test_og03_reprice_risk_starts_from_the_ask_not_the_bid():
     row, g = _atm_row()
     cfg = og_cfg()
     exit_at = OG_NOW + timedelta(minutes=int(cfg["plan"]["default_exit_minutes"]))
-    years_exit = option_facts.years_between(exit_at, datetime(2026, 10, 13).date())
+    years_exit = option_facts.years_between(exit_at, datetime(2026, 10, 13).date(), index=True)
     at_stop = option_facts.bs_price(22450.0, 22550.0, years_exit, 0.14, cfg["model"]["risk_free_rate"], "CE")
     expected = round(max(0.0, 189.5 - at_stop) * 65, 0)            # ask 189.5; the bid 188.5 would give 65 rupees less
     assert row["risk_parts"]["bs_reprice_at_exit_time"] == expected

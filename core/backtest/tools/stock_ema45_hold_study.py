@@ -219,7 +219,7 @@ def build_stock(symbol: str, root: str, ctx, cache, windows: dict, calendar: lis
                 out_spot = day_close[xi]
                 if not np.isfinite(out_spot) or ivs[xi] is None:
                     continue
-                expiry_at = o.shared.session.option_expiry_at(expiry).astimezone(o.IST)
+                expiry_at = pricing.expiry_at(expiry)   # T-3597: the stock option instant
                 at_out = min(o.at_clock(days[xi], o.session_minutes(days[xi])), expiry_at)
                 strike = first_otm(float(spot), steps[di]) if name.endswith("OTM") else atm_strike(float(spot), steps[di])
                 p_in = bs_price(float(spot), strike, o.years_between(expiry_at, at_in), o.sigma_at(ivs[di], float(spot)), pricing.rate, "CE")

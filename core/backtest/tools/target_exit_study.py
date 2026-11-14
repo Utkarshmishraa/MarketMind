@@ -181,12 +181,12 @@ def minutes_left(at: datetime, until: time) -> float:
 
 
 @functools.lru_cache(maxsize=None)
-def _expiry_at(expiry: date) -> datetime | None:
-    """shared.session.option_expiry_at, cached: the live helper re-reads the schedule file on every call (fine live,
-    far too slow for 1 million replay pricings)."""
+def _expiry_at(expiry: date, index: bool) -> datetime | None:
+    """shared.session.option_expiry_at (``index``: an index or a stock option, T-3597), cached: the live helper re-reads
+    the schedule file on every call (fine live, far too slow for 1 million replay pricings)."""
     import shared.session
     try:
-        return shared.session.option_expiry_at(expiry)
+        return shared.session.option_expiry_at(expiry, index=index)
     except shared.session.ScheduleError:
         return None
 
@@ -203,7 +203,8 @@ def levels_at(entry: float, spot: float, contract: Contract, at: datetime, atr: 
     ``decay_minutes`` later (theta) and with ATR multiples scaled by ``target_scale`` (R-multiple targets, T-2736:
     the multiples scaled, no theta). None = no valid ladder."""
     from ideas.ideas.options import round_premium
-    expiry_at = _expiry_at(contract.expiry)
+    from shared.contracts.kite_names import is_index
+    expiry_at = _expiry_at(contract.expiry, is_index(contract.underlying))
     if expiry_at is None:
         return None
     rate = params.get("risk_free_rate")

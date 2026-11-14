@@ -21,6 +21,7 @@ from config_cache import load_yaml
 import market_rates
 import shared.session
 from shared.contracts import broker_mis
+from shared.contracts.kite_names import option_is_index
 import option_charges
 from shared.session import IST   # the one IST zone
 
@@ -228,8 +229,10 @@ def _round(value: float | None, digits: int = 2) -> float | None:
     return None if value is None else round(value, digits)
 
 
-def years_between(now: datetime, expiry: date, schedule=None) -> float:
-    close = shared.session.option_expiry_at(expiry, schedule)      # T-360: schedule-driven (15:30, XD-007)
+def years_between(now: datetime, expiry: date, schedule=None, *, index: bool | None) -> float:
+    """Calendar years from ``now`` to the expiry instant of an index (``index`` True) or a stock option (False);
+    T-3597: the caller states which (kite_names.option_is_index); None raises ScheduleError (unknown, fail closed)."""
+    close = shared.session.option_expiry_at(expiry, schedule, index=index)   # T-360 / T-3595: the schedule's instant
     return max(0.0, (close - now.astimezone(IST)).total_seconds() / 86400.0 / DAYS_PER_YEAR)
 
 
@@ -281,10 +284,14 @@ def _break_even_premium(buy: float, qty: float, costs: dict, symbol: str | None 
 
 
 # ── trading-time clock (review M4) ───────────────────────────────────────────
-def trading_minutes(start: datetime, end: datetime, holiday_set: set[str], schedule=None) -> float | None:
+def trading_minutes(start: datetime, end: datetime, holiday_set: set[str], schedule=None, *,
+                    index: bool | None) -> float | None:
     """Minutes of the option variance clock between two instants: on each trading day, the F&O continuous open to the
-    index-option expiry instant (config/session_schedule.yaml; 09:15-15:30 in the CAS era). None when a day in the span
-    has no schedule row (callers fall back to the calendar clock and say so)."""
+    option expiry instant of the contract's kind (``index``: index or stock option, T-3597; config/session_schedule.yaml;
+    09:15-15:30 in the CAS era). None when a day in the span has no schedule row or the kind is unknown (callers fall
+    back to the calendar clock and say so)."""
+    if index is None:
+        return None
     sched = schedule or shared.session.load()
     s, e = start.astimezone(IST), end.astimezone(IST)
     if e <= s:
@@ -292,7 +299,7 @@ def trading_minutes(start: datetime, end: datetime, holiday_set: set[str], sched
     total, day = 0.0, s.date()
     while day <= e.date():
         if is_trading_day(day, holiday_set):
-            opens, ends = sched.open_time(day, "FO", any_day=True), sched.index_option_expiry_instant(day)
+            opens, ends = sched.open_time(day, "FO", any_day=True), sched.option_expiry_instant(day, index=index)
             if opens is None or ends is None:
                 return None
             lo = max(s, datetime.combine(day, opens, IST))
@@ -304,15 +311,15 @@ def trading_minutes(start: datetime, end: datetime, holiday_set: set[str], sched
 
 
 def trading_clock_years_at(now: datetime, later: datetime, expiry: date, holiday_set: set[str],
-                           schedule=None) -> float | None:
+                           schedule=None, *, index: bool | None) -> float | None:
     """Remaining calendar-convention years at ``later`` if variance is consumed only in trading minutes: the total
     variance time of the chain IV convention (R-17, calendar, UNVERIFIED) is kept and the passage of time from ``now``
     uses up the trading-minute share of it. None when the schedule cannot measure the span. MODELLED estimate."""
-    years_now = years_between(now, expiry, schedule)
     try:
-        end = shared.session.option_expiry_at(expiry, schedule)
-        left_now = trading_minutes(now, end, holiday_set, schedule)
-        left_later = trading_minutes(later, end, holiday_set, schedule)
+        years_now = years_between(now, expiry, schedule, index=index)
+        end = shared.session.option_expiry_at(expiry, schedule, index=index)
+        left_now = trading_minutes(now, end, holiday_set, schedule, index=index)
+        left_later = trading_minutes(later, end, holiday_set, schedule, index=index)
     except Exception:  # noqa: BLE001 - no schedule row: the trading clock is unknown, never guessed
         return None
     if left_now is None or left_later is None or left_now <= 0:
@@ -387,6 +394,7 @@ def time_facts(*, expiry: date | None, now: datetime, cfg: dict, product: str | 
     local = now.astimezone(IST)
     today = local.date()
     holiday_set = cfg.get("holidays") or set()
+    index = option_is_index(underlying, tradingsymbol)   # T-3597: the index or the stock option expiry instant
     out: dict[str, Any] = {"information_only": True, "label": "FACT", "unavailable": {},
                            "dte_calendar": None, "dte_trading": None, "expires_today": None,
                            "plan_exit_at": None, "minutes_to_plan_exit": None, "minutes_to_mis_square_off": None,
@@ -478,7 +486,12 @@ def time_facts(*, expiry: date | None, now: datetime, cfg: dict, product: str | 
         if carry is not None:
             carry["unavailable"]["holding_cost"] = out["unavailable"]["theta"]
         return out
-    years = years_between(now, expiry, schedule)
+    if index is None:
+        out["unavailable"]["theta"] = "underlying unknown (index or stock option): expiry instant not known"
+        if carry is not None:
+            carry["unavailable"]["holding_cost"] = out["unavailable"]["theta"]
+        return out
+    years = years_between(now, expiry, schedule, index=index)
     if years <= 0:
         out["unavailable"]["theta"] = "contract already past its expiry instant"
         if carry is not None:
@@ -501,8 +514,8 @@ def time_facts(*, expiry: date | None, now: datetime, cfg: dict, product: str | 
             return bs_price(spot, strike, y, vol, rate, side)
         return max(0.0, spot - strike) if side == "CE" else max(0.0, strike - spot)
 
-    cal = value(years_between(plan_exit, expiry, schedule))
-    trd = value(trading_clock_years_at(now, plan_exit, expiry, holiday_set, schedule))
+    cal = value(years_between(plan_exit, expiry, schedule, index=index))
+    trd = value(trading_clock_years_at(now, plan_exit, expiry, holiday_set, schedule, index=index))
     out["theta_to_plan_exit_rupees_per_lot_calendar"] = round((now_price - cal) * lot, 2)
     shown = trd if trd is not None else cal
     if trd is None:
@@ -542,8 +555,9 @@ def profit_steps(*, avg: float | None, lot: float | None, ltp: float | None, tar
     step = tick if _num(tick) and tick > 0 else 0.05   # NSE option tick (the fallback the rule levels use, T-876)
     delta = None
     vol_ok = _num(iv_pct) is not None and cfg["model"]["iv_min_pct"] <= iv_pct <= cfg["model"]["iv_max_pct"]
-    if isinstance(expiry, date) and vol_ok and _num(spot) and _num(strike) and _num(ltp):
-        years = years_between(now, expiry, schedule)
+    index = option_is_index(symbol)   # T-3597: ``symbol`` is the leg's underlying
+    if isinstance(expiry, date) and vol_ok and _num(spot) and _num(strike) and _num(ltp) and index is not None:
+        years = years_between(now, expiry, schedule, index=index)
         if years > 0:
             delta = bs_delta(spot, strike, years, iv_pct / 100.0, cfg["model"]["risk_free_rate"], option_type)
     if delta is None or abs(delta) < 0.01:

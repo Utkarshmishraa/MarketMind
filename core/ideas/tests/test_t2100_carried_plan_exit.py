@@ -71,7 +71,7 @@ def test_carried_monthly_option_has_no_plan_exit_and_its_holding_cost_is_theta_t
     assert carry["expiry"] == "2026-11-24" and carry["expiry_kind"] == "MONTHLY"
     assert carry["sessions_left"] == shared.session.sessions_between(DAY, date(2026, 11, 24), option_facts.holidays()) > 0
     cfg = option_facts.load_config()
-    years = option_facts.years_between(datetime.combine(DAY, time(14, 55), og.IST), date(2026, 11, 24))
+    years = option_facts.years_between(datetime.combine(DAY, time(14, 55), og.IST), date(2026, 11, 24), index=True)
     theta = option_facts.bs_theta_per_day(25010.0, 25000.0, years, 0.13, cfg["model"]["risk_free_rate"], "CE")
     assert theta < 0
     assert abs(carry["holding_cost_rupees_per_lot_day"] - (-theta * 65.0)) <= 0.5   # within rounding

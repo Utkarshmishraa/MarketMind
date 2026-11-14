@@ -189,7 +189,8 @@ def test_what_must_happen_is_labelled_arithmetic():
     assert sums["break_even_move"] == round(79.48 - 75.93, 2)
     assert sums["underlying_now"] < sums["stop_underlying_level"] < sums["entry_underlying_level"]
     deal = items["contract"]
-    model = ask_contract.greeks(spot=75.93, strike=77.0, side="CE", last=1.57, expiry=date(2026, 11, 23), now=IN_SESSION, cfg=CFG)
+    model = ask_contract.greeks(spot=75.93, strike=77.0, side="CE", last=1.57, expiry=date(2026, 11, 23), now=IN_SESSION, cfg=CFG,
+                                underlying="SIMSTOCK")
     back = option_facts.bs_price(sums["entry_underlying_level"], 77.0, model["years"], model["vol"], model["rate"], "CE")
     assert back == pytest.approx(2.48, abs=0.01) and deal["iv_pct"] == model["iv_pct"]
 

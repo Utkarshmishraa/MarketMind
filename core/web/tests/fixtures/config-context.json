@@ -26,7 +26,11 @@
      "https://nsearchives.nseindia.com/content/circulars/FAOP74467.zip"
     ],
     "notes": "Schedule before the Closing Auction Session: all equity and derivatives continuous 09:15-15:30; close = VWAP of the last 30 minutes (the change circulars describe this as the existing method).",
+    "unvalidated": [
+     "stock_option_expiry_instant 15:30: the stock option final settlement on the underlying's closing price is not cited in this era (14 Nov 2026, T-3595)"
+    ],
     "index_option_expiry_instant": "15:30",
+    "stock_option_expiry_instant": "15:30",
     "segments": {
      "CM_CAS": {
       "preopen": [
@@ -88,6 +92,7 @@
     ],
     "notes": "Closing Auction Session (CAS) for stocks with derivatives, live from 3 Aug 2026. F&O futures pre-open of this era: order entry 09:00-09:08 (NSE/FAOP/73928 consolidated circular of 28 Apr 2026, sec. 1.1). T-1543 (23 Oct 2026): the modified pre-open from 7 Sep 2026 is era NSE-CAS-2026-09 below.",
     "index_option_expiry_instant": "15:30",
+    "stock_option_expiry_instant": "15:30",
     "segments": {
      "CM_CAS": {
       "preopen": [
@@ -187,6 +192,7 @@
     ],
     "notes": "Modified pre-open call auction from 7 Sep 2026 (NSE/FAOP/74970); everything else as era NSE-CAS-2026-08. F&O futures pre-open: 09:00-09:05 limit and market orders, 09:05-09:10 limit orders only, order entry closes at a random time 09:08-09:10, matching to 09:12, buffer 09:12-09:15. Options have no pre-open (they open at 09:15).",
     "index_option_expiry_instant": "15:30",
+    "stock_option_expiry_instant": "15:30",
     "segments": {
      "CM_CAS": {
       "preopen": [
@@ -319,6 +325,7 @@
      "CM_CAS / CM_NONCAS preopen 09:00-09:15: carried from NSE-CAS-2026-09, not restated by NSE/CMTR/77355 (14 Nov 2026)"
     ],
     "index_option_expiry_instant": "15:30",
+    "stock_option_expiry_instant": "15:30",
     "segments": {
      "CM_CAS": {
       "preopen": [

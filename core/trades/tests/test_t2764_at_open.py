@@ -19,12 +19,12 @@ EST = {"status": "OK", "label": "RESEARCH", "implied_gap_pct": 0.6, "range_pct":
 
 def option(**kw):
     return {"id": "o1", "status": "OPEN", "kind": "OPTION", "side": "BUY", "quantity": 75, "ltp": 120.0,
-            "underlying_ltp": 25000.0, "strike": 25000.0, "option_type": "CE", "expiry": "2026-11-10", **kw}
+            "underlying_ltp": 25000.0, "strike": 25000.0, "option_type": "CE", "expiry": "2026-11-10", "underlying": "NIFTY", **kw}
 
 
 def test_option_leg_uses_delta_and_gamma_at_the_last_close():
     rate = option_facts.load_config()["model"]["risk_free_rate"]
-    years = option_facts.years_between(NOW, datetime(2026, 11, 10).date())
+    years = option_facts.years_between(NOW, datetime(2026, 11, 10).date(), index=True)
     delta = option_facts.bs_delta(25000, 25000, years, 0.12, rate, "CE")
     gamma = option_facts.bs_gamma(25000, 25000, years, 0.12, rate)
     move = 25000 * 0.006
@@ -120,7 +120,7 @@ def market_data(indices=None, quotes=None, pending=()):
 
 def test_iv_solver_lives_in_option_facts_and_round_trips():
     rate = option_facts.load_config()["model"]["risk_free_rate"]
-    years = option_facts.years_between(OFF, datetime(2026, 11, 24).date())
+    years = option_facts.years_between(OFF, datetime(2026, 11, 24).date(), index=True)
     price = option_facts.bs_price(23700, 23450, years, 0.14, rate, "CE")
     assert abs(option_facts.implied_vol(price, 23700, 23450, years, rate, "CE") - 0.14) < 1e-6
     assert option_facts.implied_vol(1.0, 23700, 23450, years, rate, "CE") is None   # below intrinsic: no IV

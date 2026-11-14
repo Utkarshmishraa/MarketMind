@@ -24,6 +24,7 @@ from ideas.clock import IST
 from shared.contracts import option_facts as of
 from shared.contracts import strategy_math
 from shared.contracts.option_facts import _num, _real, _round
+from shared.contracts.kite_names import option_is_index
 
 DISCLAIMER = "Information only, not a recommendation. Modelled figures are not quotes; closed-market data is not a live quote."
 MODEL_NOTE = ("Black-Scholes, European exercise (index options and all NSE stock options are European; no dividends), "
@@ -98,7 +99,10 @@ def _modelled(strike: float, side: str, leg: dict, spot: float, entry: float, st
              "risk_reprice": None, "exit_slippage_lot": None, "costs_lot": None, "theta_to_exit_rupees": None,
              "theta_to_exit_pct_of_premium": None, "modelled_exit_premium": None,
              "round_trip_cost_points_at_stop": None, "break_even_premium": None}
-    years, years_exit = of.years_between(now, expiry), of.years_between(exit_at, expiry)
+    index = option_is_index(symbol)   # T-3597: the index or the stock option expiry instant
+    if index is None:
+        return empty
+    years, years_exit = of.years_between(now, expiry, index=index), of.years_between(exit_at, expiry, index=index)
     if not leg["iv_ok"] or not leg["two_sided"] or years <= 0 or lot <= 0:
         return empty
     rate, vol = cfg["model"]["risk_free_rate"], leg["iv_pct"] / 100.0
@@ -117,7 +121,7 @@ def _modelled(strike: float, side: str, leg: dict, spot: float, entry: float, st
     # Reprice at the stop level AT the planned exit time: includes gamma and the time already lost. The larger of the
     # two estimates is used so a fit is never claimed on the optimistic one. Review M4: the exit time is measured on
     # BOTH clocks (calendar and trading-time); the reprice that loses more is used (conservative). IV held at entry.
-    years_trading = of.trading_clock_years_at(now, exit_at, expiry, cfg.get("holidays") or set())
+    years_trading = of.trading_clock_years_at(now, exit_at, expiry, cfg.get("holidays") or set(), index=index)
     at_stop = min(value(stop, y) for y in (years_exit, years_trading) if y is not None)
     now_price = of.bs_price(spot, strike, years, vol, rate, side)
     theta_cal = (now_price - value(spot, years_exit)) * lot
@@ -297,7 +301,10 @@ def _debit_spread(by_strike: dict, side: str, atm: float, step: float, lot: floa
         return [{**base, "available": False, "reason": "DTE_TOO_LOW"}]
     if not (long_leg["two_sided"] and short_leg["two_sided"] and long_leg["iv_ok"] and short_leg["iv_ok"]):
         return [{**base, "available": False, "reason": "LEG_QUOTE_OR_IV_UNUSABLE"}]
-    years, years_exit = of.years_between(now, expiry), of.years_between(exit_at, expiry)
+    index = option_is_index(symbol)   # T-3597
+    if index is None:
+        return [{**base, "available": False, "reason": "UNDERLYING_UNKNOWN"}]
+    years, years_exit = of.years_between(now, expiry, index=index), of.years_between(exit_at, expiry, index=index)
     if years <= 0 or years_exit <= 0:
         return [{**base, "available": False, "reason": "EXPIRED_OR_EXPIRES_BEFORE_EXIT"}]
     rate = cfg["model"]["risk_free_rate"]

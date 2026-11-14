@@ -456,7 +456,11 @@ def _option_facts(b: _Bars, inp: Inputs) -> dict | None:
     if kind not in ("CE", "PE"):
         return None
     import shared.session
-    close_at = shared.session.option_expiry_at(expiry)   # the schedule's expiry close (T-360)
+    from shared.contracts.kite_names import option_is_index
+    index = option_is_index(c.get("underlying") or c.get("name"), c.get("tradingsymbol"))
+    if index is None:   # T-3597: index or stock option unknown -> no expiry instant, no derivatives read
+        return None
+    close_at = shared.session.option_expiry_at(expiry, index=index)   # the schedule's expiry close (T-360 / T-3595)
     years = max((close_at - inp.at).total_seconds(), 0) / (365 * 86400)
     q = inp.quote or {}
     premium = q.get("ltp") if isinstance(q.get("ltp"), (int, float)) and q.get("ltp") > 0 else None

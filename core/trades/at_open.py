@@ -28,7 +28,7 @@ import httpx
 
 from shared.contracts import option_facts
 from shared.contracts import market_data_client
-from shared.contracts.kite_names import index_root
+from shared.contracts.kite_names import index_root, option_is_index
 
 PATH = "/api/market/gift-nifty"
 INDICES_PATH = "/api/market/indices"
@@ -262,7 +262,10 @@ def leg_change(view: dict, gap_pct: float, now: datetime, rate: float,
         return None, "underlying price, strike or expiry unknown"
     if not vol or vol <= 0:
         return None, "no implied volatility for this leg (entry IV unknown): delta not modelled"
-    years = option_facts.years_between(now, expiry)
+    index = option_is_index(view.get("underlying"), view.get("tradingsymbol"))   # T-3597
+    if index is None:
+        return None, "underlying unknown (index or stock option): expiry instant not known"
+    years = option_facts.years_between(now, expiry, index=index)
     if years <= 0:
         return None, "the contract expires before the next open"
     delta = option_facts.bs_delta(spot, strike, years, vol, rate, side)
@@ -296,7 +299,8 @@ def option_inputs(item: dict, entry_vol, spots: dict, now: datetime, rate: float
     else:
         price, strike, expiry = _num(item.get("ltp")), _num(item.get("strike")), _expiry(item.get("expiry"))
         side = item.get("option_type")
-        years = option_facts.years_between(now, expiry) if expiry else 0.0
+        index = option_is_index(item.get("underlying"), item.get("tradingsymbol"))   # T-3597
+        years = option_facts.years_between(now, expiry, index=index) if expiry and index is not None else 0.0
         solved = (option_facts.implied_vol(price, spot, strike, years, rate, side)
                   if price and price > 0 and spot and strike and side in ("CE", "PE") and years > 0 else None)
         if solved:
@@ -381,7 +385,9 @@ def attach_underlying_at(items: list[dict], now: datetime, vols: dict | None = N
         name = str(item.get("underlying") or "underlying")
         _, inputs = option_inputs(item, (vols or {}).get(item.get("id")), spots or {}, now, rate)
         strike, side, expiry = _num(item.get("strike")), item.get("option_type"), _expiry(item.get("expiry"))
-        vol, years = _num(inputs.get("iv")), option_facts.years_between(now, expiry) if expiry else 0.0
+        index = option_is_index(item.get("underlying"), item.get("tradingsymbol"))   # T-3597
+        vol = _num(inputs.get("iv"))
+        years = option_facts.years_between(now, expiry, index=index) if expiry and index is not None else 0.0
         why = (inputs.get("spot_reason") if not inputs.get("spot") else inputs.get("iv_reason") if not vol
                else "strike, option type or expiry unknown" if not (strike and side in ("CE", "PE") and years > 0)
                else None)
