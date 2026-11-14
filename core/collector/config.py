@@ -106,6 +106,7 @@ SCHEMA: dict[str, Any] = {
         # T-3531: class 4, spread wings and hedges: listed strikes each side beyond near the money
         "index_wing_strikes": _leaf("int", lambda x: 0 <= x <= 200),
         "stock_wing_strikes": _leaf("int", lambda x: 0 <= x <= 200),
+        "future_months": _leaf("int", lambda x: 0 <= x <= 3),       # T-3586: nearest futures expiries pinned in class 3
         "evaluating_max": _leaf("int", lambda x: 0 <= x <= 9000),   # class 2: contracts the strategy engine may publish
         "rotation_share": _leaf("float", lambda x: 0 <= x <= 0.5),   # T-3579: share of the slots rotating each day
         "bfo": _leaf("bool"),                     # T-3515: BSE F&O (BFO) of bfo_underlyings in the intended universe

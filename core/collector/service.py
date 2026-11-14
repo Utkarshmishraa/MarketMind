@@ -378,7 +378,7 @@ class Engine:
         rules = PlanRules(index_expiries=c.index_expiries, index_strikes=c.index_strikes,
                           stock_underlyings=c.stock_underlyings, stock_expiries=c.stock_expiries,
                           stock_strikes=c.stock_strikes, index_wing_strikes=c.index_wing_strikes,
-                          stock_wing_strikes=c.stock_wing_strikes)
+                          stock_wing_strikes=c.stock_wing_strikes, future_months=c.future_months)
         spot, traded_value = self._previous_session(universe, day)
         positions = self._position_tokens(raw, day, universe)
         evaluating = resolve_ids(universe, read_evaluating(raw.root)[: c.evaluating_max])
