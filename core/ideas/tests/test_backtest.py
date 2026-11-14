@@ -55,13 +55,25 @@ def test_blackout_window(moment, blocked):
     assert bt_data.in_blackout(moment, CONFIG) is blocked
 
 
-def test_pacer_refuses_inside_blackout():
+FREEZE_ANCHORS = ("CM_CAS.open-60m", "FO.close+5m")   # deploy/ops.conf FREEZE_START / FREEZE_END
+
+
+@pytest.fixture
+def freeze_anchors(monkeypatch):
+    # T-3482: the change-freeze window comes from ops.conf only when the checkout has scripts/ + deploy/; a core-only
+    # copy (or a container without MIA_FREEZE_*) holds the whole trading day (fail safe), so the pacer tests pin the
+    # anchors the deploy passes instead of depending on which files the test checkout holds
+    monkeypatch.setenv("MIA_FREEZE_START", FREEZE_ANCHORS[0])
+    monkeypatch.setenv("MIA_FREEZE_END", FREEZE_ANCHORS[1])
+
+
+def test_pacer_refuses_inside_blackout(freeze_anchors):
     pacer = bt_data.Pacer(CONFIG, now=lambda: ist(2026, 10, 5, 9, 0))
     with pytest.raises(bt_data.BlackoutReached):
         asyncio.run(pacer.wait())
 
 
-def test_pacer_spaces_requests_by_the_configured_rate():
+def test_pacer_spaces_requests_by_the_configured_rate(freeze_anchors):
     config = {**CONFIG, "fetch": {**CONFIG["fetch"], "rate_limit_per_second": 20}}
     pacer = bt_data.Pacer(config, now=lambda: ist(2026, 10, 5, 3, 0))
 

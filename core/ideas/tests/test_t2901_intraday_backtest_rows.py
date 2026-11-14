@@ -8,6 +8,7 @@ proof rule judges it against the certification minimum (fails closed below it).
 SIMULATED trades and records on a fixed calendar; no clock, no Kite, no network, no orders."""
 from __future__ import annotations
 
+import copy
 import json
 from datetime import date, timedelta
 
@@ -114,7 +115,15 @@ def test_t2756_a_recent_only_row_counts_its_labelled_trades_apart(cfg):  # noqa:
     assert proof["proven"] is True and "100 on a monthly F&O list" in proof["line"]
 
 
-def test_a_recent_only_backtest_that_reaches_the_minimum_proves_the_type(cfg):  # noqa: F811
+# the 6 Nov pooled option-pricing benchmark, pinned: the live backtest.yaml figures are re-measured (T-3365 added a
+# per-row INTRADAY_BREAKDOWN|PE split of Rs 217 on 15 Nov), and this test checks the recent-only proof, not the figure
+POOLED_BENCH = {"measured_on": "2026-11-06", "trades": 1191, "model_gain_rs_per_trade": 180.0,
+                "ci95_rs_per_trade": [94.0, 261.0], "by_row": {}}
+
+
+def test_a_recent_only_backtest_that_reaches_the_minimum_proves_the_type(cfg, monkeypatch):  # noqa: F811
+    from backtest import model_bound
+    monkeypatch.setattr(model_bound, "benchmark", lambda config=None: copy.deepcopy(POOLED_BENCH))
     trades, days = _book(45)
     families = _row(trades, days)
     assert families[0]["enough"] is True and families[0]["sessions"] == 45
