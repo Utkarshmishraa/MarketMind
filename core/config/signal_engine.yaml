@@ -25,8 +25,9 @@ universe:
   # ws.watch_max, never unsubscribed. Names outside the universe above are quote-only (latest packet, no bars / scanner);
   # tokens come from market-data's cached Kite instrument master (instruments-NSE / -NFO), never a Kite call.
   # owner 13 Nov 2026: every index with listed options is pinned (NIFTYNXT50 from the NSE master; SENSEX and BANKEX from
-  # the cached BSE master, whose options trade on BFO): live quotes only, outside the bar universe above
-  core_indices: ["NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "NIFTYNXT50", "SENSEX", "BANKEX", "NIFTYFPI", "INDIA VIX"]   # F&O root (shared.contracts.kite_names) or NSE index name
+  # the cached BSE master, whose options trade on BFO; T-3349: SENSEX50 = BSE spot SNSX50, token 286729, cached master
+  # instruments-BSE 8 Nov 2026): live quotes only, outside the bar universe above
+  core_indices: ["NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "NIFTYNXT50", "SENSEX", "BANKEX", "SENSEX50", "NIFTYFPI", "INDIA VIX"]   # F&O root (shared.contracts.kite_names) or NSE index name
   core_fno_underlyings: true  # every stock with NFO options in the cached master (the ideas option lane's candidates)
   # T-3050 (owner 6 Nov 2026): the stocks with no options that ideas' daily scan watches, on the socket for tick tape and 1m
   # bars only (no warm-up, rules or scanner): 172-311 of them a day and 439 different ones in 10 scans, so the whole list

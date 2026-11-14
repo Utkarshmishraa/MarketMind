@@ -11,6 +11,7 @@
 // Writes only what the owner presses (save the key, log in, disconnect, the account forms); places no order. The API key
 // is shown masked; the secret is never shown.
 import {useEffect, useState} from 'react';
+import {accountTitle} from '@/lib/account-choice';
 import {PageLayout, Chip} from '@/components/ui';
 import {useQuery} from '@tanstack/react-query';
 import {completeKiteWithSavedSecret, readKiteAccounts} from '@/lib/api-client';
@@ -66,7 +67,7 @@ function useKiteAccounts(enabled) {
 export function furtherAccountCards({dev, query, onChanged}) {
   const got = furtherKiteAccounts({dev, query});
   const cards = got.rows.map(r => ({
-    id: `kite-account-${r.account}`, title: `Kite ${r.label} (tracking)`, urgency: r.connected ? 'info' : 'watch',
+    id: `kite-account-${r.account}`, title: `Kite ${accountTitle(r)}`, urgency: r.connected ? 'info' : 'watch',
     chip: <Chip tone={r.connected ? 'ok' : 'act'}>{r.connected ? 'LOGGED IN' : 'NOT LOGGED IN'}</Chip>,
     body: <FurtherKiteAccount row={r} onChanged={onChanged} dev={dev} />}));
   if (got.state === 'off' || got.state === 'available') return cards;

@@ -2720,6 +2720,7 @@ settings:
     - NIFTYNXT50
     - SENSEX
     - BANKEX
+    - SENSEX50
     - NIFTYFPI
     - INDIA VIX
     core_fno_underlyings: true

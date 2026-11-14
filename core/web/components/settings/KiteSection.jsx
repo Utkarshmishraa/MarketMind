@@ -8,6 +8,7 @@
 import {useState} from 'react';
 import {KITE_LOGIN_PATH, disconnectKite, getKiteDiagnostics, saveKiteAppCredentials} from '@/lib/api-client';
 import {copyPlainText} from '@/lib/clipboard';
+import {accountTitle} from '@/lib/account-choice';
 import {PROBE_LABEL, keyHintText, probeCause} from './model';
 import {KITE_TOKEN} from '@/lib/kite-state';
 import {Banner, Tag, Why} from './parts';
@@ -201,7 +202,7 @@ export function FurtherKiteAccount({row, onChanged, dev = false}) {
   };
   return (
     <div className={styles.stack} data-testid="kite-further-account" data-account={id}>
-      <p className={styles.mu}>{row.label}{row.role === 'book' ? ' (main book)' : ''}: {row.connected
+      <p className={styles.mu}>{accountTitle(row)}: {row.connected
         ? (row.role === 'book' ? 'logged in · its trades are the main book; market data can run on its key'
           : 'logged in · its trades and positions are tracked')
         : row.setUp === false ? 'not set up on this machine yet (deploy with it registered)' : 'not logged in today'}</p>
