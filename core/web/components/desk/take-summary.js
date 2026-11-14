@@ -5,6 +5,38 @@
 // `setting`), the idea's case read (core/ideas/idea_detail.py: the Decision verdict and notes, the Trade levels rows) and
 // the Size card's view (lib/desk-logic/size-view.js sizeView). This file only picks and orders them. It states limits
 // only and never suggests a size; nothing here approves, sizes or orders anything. Pure: no DOM, fetch or clock.
+// T-3590: your own record on the row's idea type, from the trades service's results part (by_type, core/trades/
+// view_results.py) joined on the row's served `family`: the same trades, won and net the Trades page's row says.
+import {familyName} from '@/components/backtesting/model.js';
+import {amount} from '@/components/trades/trades-words';
+
+export const NO_RECORD = 'No trades of yours on this type yet';
+
+const daysOf = part => {
+  const from = Date.parse(part?.row?.from), to = Date.parse(part?.row?.to);
+  return Number.isFinite(from) && Number.isFinite(to) && to >= from ? Math.round((to - from) / 86_400_000) : null;
+};
+
+/** One account's line: "Your record on 44 EMA pullback: 12 trades, 7 won, net +₹8,400 (last 30 days)". */
+function oneRecord(family, part, prefix = '') {
+  const r = (Array.isArray(part?.by_type) ? part.by_type : []).find(t => t && t.kind === 'IDEA' && t.family === family);
+  if (!r || !r.trades) return `${prefix}${NO_RECORD}`;
+  const days = daysOf(part);
+  const net = typeof r.net === 'number' && Number.isFinite(r.net) ? `net ${amount(r.net)}` : 'net not known yet';
+  return `${prefix}Your record on ${familyName(family)}: ${r.trades} trades, ${r.won ?? 0} won, ${net}`
+    + (days ? ` (last ${days} days)` : '');
+}
+
+/** The record lines of `family` in the served results part (null: not read, or not readable -> no line). An unknown
+ *  family or no matched trade -> NO_RECORD. Both accounts: one named line each (never one mixed figure). */
+export function recordLines(family, results) {
+  if (!results || results.state !== 'ok') return [];
+  if (!family) return [NO_RECORD];
+  if (Array.isArray(results.accounts)) {
+    return results.accounts.map(b => oneRecord(family, b, b.account?.label ? `${b.account.label}: ` : ''));
+  }
+  return [oneRecord(family, results)];
+}
 
 const num = (row, name) => (Array.isArray(row?.numbers) ? row.numbers.find(n => n && n.name === name)?.value ?? null : null);
 const card = (idea, id) => (Array.isArray(idea?.cards) ? idea.cards.find(c => c && c.id === id) || null : null);
@@ -37,7 +69,7 @@ export function traceLine(row) {
  * row: the Desk row; idea: the case read's idea (null while it loads); size: sizeView's {rows} (null when the idea has
  * no sizing). -> {answer, facts: [{key, label, value, tone}], why, warn, setting, trace, experimental}
  */
-export function takeSummary({row, idea = null, size = null}) {
+export function takeSummary({row, idea = null, size = null, results = null}) {
   const decision = card(idea, 'decision');
   const entry = num(row, 'Entry'), now = num(row, 'Now');
   const stop = levelRow(idea, 'stop'), t1 = levelRow(idea, 't1');
@@ -53,10 +85,10 @@ export function takeSummary({row, idea = null, size = null}) {
   const chase = (decision?.notes || []).find(n => n && n.tone === 'act')?.text || '';
   const setting = settingLine(row);
   return {answer: takeAnswer(row), facts, why: decision?.verdict?.text || row?.why || '', warn: chase, setting,
-    trace: traceLine(row), experimental: Boolean(row?.setting?.maturity)};
+    trace: traceLine(row), experimental: Boolean(row?.setting?.maturity), record: recordLines(row?.family || null, results)};
 }
 
 /** Every word the summary draws (the screen-words test). */
 export function takeStrings(summary) {
-  return [summary.answer.word, ...summary.facts.flatMap(f => [f.label, f.value]), summary.why, summary.warn, summary.setting, summary.trace].filter(Boolean);
+  return [summary.answer.word, ...summary.facts.flatMap(f => [f.label, f.value]), summary.why, summary.warn, summary.setting, summary.trace, ...(summary.record || [])].filter(Boolean);
 }

@@ -195,7 +195,9 @@ def idea_row(item: dict, lane: str, as_of: Any = None, priority: dict | None = N
     if detail.get("my_strategy") or item.get("my_strategy"):
         row["my_strategy"] = True   # the owner's own setup: the front door refuses this read to anyone else (T-3383)
         row["edge_rank"] = my_strategies.edge_rank(desk_view_facts.my_grade(item))   # T-3358: orders rows, never hides
-    from ideas.ideas.priority_list import entry_for
+    from ideas.ideas.priority_list import entry_for, family_of
+    # T-3590: the idea's family code, the key the Desk joins to your Trades results by idea type (never shown as a code)
+    row["family"] = family_of(item) or None
     if (listed := entry_for(item, priority)):
         evidence = plain(listed["evidence"], 400)
         row["priority"] = {"label": plain(listed["label"]), "evidence": evidence}
