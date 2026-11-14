@@ -28,14 +28,14 @@ triggers for the session's short list (runner: ``max_alerts_per_session``). Ever
 proves it (settings registry). Pure: bars in, a verdict out; nothing here reads a file or a clock.
 
 Regime router (T-3291, owner 10 Nov 2026: "the system knows when to trade, which rule to use, and when to stay out"):
-with ``by_regime`` the rule is chosen by NIFTY's regime at the trigger close, from the backtest's own live classifier
-(backtest.core.regime_report.regime_at: ideas.ideas.regime.classify_regime on NIFTY's CLOSED 5-minute bars, the
-classifier the qualification matrix split its 13 recorded days by). Each regime block overrides the rule keys of the
+with ``by_regime`` the rule is chosen by NIFTY's regime at the trigger close, from the live classifier
+(ideas.ideas.regime_window.regime_at: ideas.ideas.regime.classify_regime on NIFTY's CLOSED 5-minute bars, the
+classifier the qualification matrix split its 13 recorded days by; T-3377: owned by ideas, the replay imports it). Each regime block overrides the rule keys of the
 base (``RULE_KEYS``); ``off`` = no lane alert in that regime (REFUSED, check ``regime``); an unknown regime (no closed
 bars, no snapshot, a label with no trend meaning) fails closed the same way. Without ``by_regime`` the single rule runs
 as before. Parity (owner 10 Nov 2026: "the same 260 closed 5-minute NIFTY bars as replay"): the classifier reads exactly
 the last ``regime_bars`` CLOSED NIFTY 5-minute bars at the trigger close through the replay's own preparation
-(backtest.core.regime_report.prepare + classifier_window); fewer is unknown, refused "fewer than N closed NIFTY 5-minute
+(ideas.ideas.regime_window.prepare + classifier_window); fewer is unknown, refused "fewer than N closed NIFTY 5-minute
 bars". The runner asks for the bars by count (runner.nifty_regime_bars). Evidence: local-data/reviews/2026-11-10-qualification-matrix-BASELINE.md (SIMULATED, UNCALIBRATED).
 """
 from __future__ import annotations
@@ -147,8 +147,8 @@ def rule_words(cfg: dict) -> str:
 def regime_of(five_minute: Sequence, at: datetime, bars: int) -> tuple[str, dict]:
     """NIFTY's regime at ``at`` in the owner's words (uptrend / downtrend / sideways / unknown) and the classifier's
     inputs, from exactly the last ``bars`` (``regime_bars``) NIFTY 5-minute bars CLOSED by ``at``
-    (backtest.core.regime_report.regime_at: the replay's own preparation and classifier); fewer is unknown."""
-    from backtest.core.regime_report import regime_at
+    (ideas.ideas.regime_window.regime_at: the replay's own preparation and classifier); fewer is unknown."""
+    from ideas.ideas.regime_window import regime_at
     if not five_minute:
         return "unknown", {"why": "no NIFTY 5-minute bars"}
     label, inputs = regime_at(list(five_minute), at, bars)
@@ -157,7 +157,7 @@ def regime_of(five_minute: Sequence, at: datetime, bars: int) -> tuple[str, dict
 
 def closed_bars(five_minute: Sequence, at: datetime) -> int:
     """How many of ``five_minute`` (one bar per open) are CLOSED by ``at``: the runner's count while it walks back."""
-    from backtest.core.regime_report import prepare
+    from ideas.ideas.regime_window import prepare
     return sum(1 for c in prepare(list(five_minute)) if c.close_time <= at)
 
 

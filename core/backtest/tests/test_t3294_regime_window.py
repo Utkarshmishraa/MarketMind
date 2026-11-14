@@ -22,6 +22,7 @@ from types import SimpleNamespace
 import pytest
 
 from backtest.core import regime_report as rr
+from ideas.ideas import regime_window as rw
 from backtest.core.data import resample
 from backtest.sandbox import lane_matrix, regime_live_check as rlc
 from ideas.ideas.option_lane import qualify, runner
@@ -67,7 +68,7 @@ def test_the_lane_and_the_matrix_resolve_one_regime_window(monkeypatch):
 
 def test_the_standalone_default_is_named_apart_and_the_lane_path_has_none():
     assert rr.STANDALONE_REGIME_BARS == 260 and not hasattr(rr, "REGIME_BARS")
-    assert inspect.signature(rr.regime_at).parameters["warmup"].default is inspect.Parameter.empty
+    assert inspect.signature(rw.regime_at).parameters["warmup"].default is inspect.Parameter.empty
     assert "lane_regime_bars" in inspect.getsource(lane_matrix.regime_bars)
 
 
@@ -90,14 +91,14 @@ def _close(bar: Bar) -> datetime:
 
 def test_259_closed_bars_are_unknown():
     bars = _bars(259)
-    label, why = rr.regime_at(bars, _close(bars[-1]), 260)
+    label, why = rw.regime_at(bars, _close(bars[-1]), 260)
     assert label == "unknown"
     assert why == {"why": "fewer than 260 closed NIFTY 5-minute bars", "closed_bars": 259, "needed": 260}
 
 
 def test_260_closed_bars_are_classified_on_exactly_them():
     bars = _bars(260)
-    label, inputs = rr.regime_at(bars, _close(bars[-1]), 260)
+    label, inputs = rw.regime_at(bars, _close(bars[-1]), 260)
     assert label in ("TREND_UP", "RANGE", "TREND_DOWN", "unknown") and "classifier" in inputs
     assert inputs["candles"] == 260
     assert inputs["bar_close"] == _close(bars[-1]).astimezone(IST).isoformat()
@@ -108,33 +109,33 @@ def test_duplicates_that_leave_fewer_than_260_unique_bars_are_unknown():
     again = [Bar(b.ts, b.open, b.high, b.low, b.close + 1.0, b.volume) for b in unique[-5:]]   # 5 opens read twice
     records = unique + again
     assert len(records) == 260
-    prepared = rr.prepare(records)
+    prepared = rw.prepare(records)
     assert len(prepared) == 255
     assert prepared[-1].close == again[-1].close   # a repeated open keeps the last read
-    label, why = rr.regime_at(records, _close(unique[-1]), 260)
+    label, why = rw.regime_at(records, _close(unique[-1]), 260)
     assert label == "unknown" and why["closed_bars"] == 255
 
 
 def test_gaps_are_not_filled():
     bars = _bars(260, skip=frozenset({100, 101, 102}))
-    prepared = rr.prepare(bars)
+    prepared = rw.prepare(bars)
     assert len(prepared) == 260
     opens = [c.open_time for c in prepared]
     missing = [T0 + timedelta(minutes=5 * k) for k in (100, 101, 102)]
     assert not any(m.astimezone(timezone.utc) in opens for m in missing)
     assert opens[100] - opens[99] == timedelta(minutes=20)
-    window, _ = rr.classifier_window(prepared, _close(bars[-1]), 260)
+    window, _ = rw.classifier_window(prepared, _close(bars[-1]), 260)
     assert len(window) == 260 and window[0].open_time == T0.astimezone(timezone.utc)   # reaches back, nothing invented
 
 
 def test_a_forming_261st_bar_is_excluded():
     bars = _bars(261)
     at = _close(bars[-2]) + timedelta(minutes=2)   # bar 261 opened and is still forming
-    window, _ = rr.classifier_window(rr.prepare(bars), at, 260)
+    window, _ = rw.classifier_window(rw.prepare(bars), at, 260)
     assert len(window) == 260
     assert window[-1].close_time == _close(bars[-2]).astimezone(timezone.utc)
     assert window[0].open_time == bars[0].ts.astimezone(timezone.utc)
-    label, inputs = rr.regime_at(bars, at, 260)
+    label, inputs = rw.regime_at(bars, at, 260)
     assert inputs["bar_close"] == _close(bars[-2]).astimezone(IST).isoformat()
     assert inputs["close"] == round(bars[-2].close, 2)
 

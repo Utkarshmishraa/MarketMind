@@ -10456,8 +10456,8 @@ code_constants:
      reason: "T-2341: the recent tested-session windows the Backtest page shows next to the long run (owner 29 Oct: last 20 / 60 sessions); evidence for reading, no trading value, the gate never reads them"}
   - {file: core/backtest/core/coverage.py, class: DISPLAY, names: ["RECENT_SESSIONS"],
      reason: "T-2124: sessions per layer the data coverage record keeps (the 20-session gap window plus one); no trading value"}
-  - {file: core/backtest/core/regime_report.py, class: DISPLAY, names: ["LOOKBACK_DAYS"],
-     reason: "T-2246: calendar days before a session the read-only regime report looks back for the last NIFTY 5-minute regime of an entry before 09:20 (covers weekends and holidays); report only, no trading value"}
+  - {file: core/ideas/ideas/regime_window.py, class: DISPLAY, names: ["LOOKBACK_DAYS"],
+     reason: "T-2246 (moved from backtest.core.regime_report, T-3377): calendar days before a session the regime window looks back for the last closed NIFTY 5-minute bar (covers weekends and holidays); older is unknown, no trading value"}
   - {file: core/ideas/backtest_version_watch.py, class: OPERATIONS, names: ["_CACHE_SECONDS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/ban_list.py, class: OPERATIONS, names: ["MAX_SYMBOLS"],
