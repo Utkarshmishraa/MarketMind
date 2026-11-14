@@ -1328,8 +1328,31 @@ def _market_open(now: datetime, kind: str | None) -> bool | None:
         return None
 
 
+def _seconds_since_open(now: datetime, kind: str | None) -> float | None:
+    """Seconds since this instrument segment's first continuous window of today opened (shared.session); None when
+    unknown or before it."""
+    try:
+        import shared.session
+        local = now.astimezone(IST)
+        windows = shared.session.load().continuous_windows(local.date(), "FO" if kind == "OPTION" else "CM_CAS")
+        if not windows:
+            return None
+        since = (local - datetime.combine(local.date(), windows[0][0], IST)).total_seconds()
+        return since if since >= 0 else None
+    except Exception:  # noqa: BLE001 - unknown stays unknown (stale logic unchanged)
+        return None
+
+
+AWAITING_OPEN = "AWAITING_OPEN"
+
+
 def _quote_state(position: dict, age, cfg: dict, now: datetime, cache: dict) -> dict:
-    """``quote_stale`` + ``quote_state`` (FRESH | STALE | MARKET_CLOSED) for one monitor row."""
+    """``quote_stale`` + ``quote_state`` (FRESH | STALE | MARKET_CLOSED | AWAITING_OPEN) for one monitor row.
+    T-3458 (live 13 Nov 09:15:12: six QUOTE_STALE alerts, 543 s old, 12 s after the open): a quote taken before today's
+    continuous open (the 09:06 sync read: the previous session's price) was judged against the age limit as if the
+    market had been open for 9 minutes. While the session has been open for less than the limit, a quote older than
+    the open is AWAITING_OPEN: still never trusted (quote_stale stays True, no approach logic on it), but no stale
+    alarm; once the session has been open longer than the limit without a newer quote it is STALE as before."""
     # code review 23 Oct #1: the Tracker's own price block says stale (a stored tick the stream no longer vouches for)
     old = age is None or age > cfg["quote_stale_seconds"] or (position.get("price") or {}).get("stale") is True
     tracker = str(((position.get("quote") or {}).get("state")) or "").upper()
@@ -1342,6 +1365,13 @@ def _quote_state(position: dict, age, cfg: dict, now: datetime, cache: dict) -> 
         closed = cache[kind] is False
     if old and closed:
         return {"quote_stale": False, "quote_state": "MARKET_CLOSED"}
+    if old and age is not None:
+        key = ("since_open", position.get("kind"))
+        if key not in cache:
+            cache[key] = _seconds_since_open(now, position.get("kind"))
+        since = cache[key]
+        if since is not None and since <= cfg["quote_stale_seconds"] and age > since:
+            return {"quote_stale": True, "quote_state": AWAITING_OPEN}
     return {"quote_stale": old, "quote_state": "STALE" if old else "FRESH"}
 
 
