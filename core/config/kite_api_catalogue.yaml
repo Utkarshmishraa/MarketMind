@@ -244,14 +244,16 @@ endpoints:
      fields: "candles: timestamp, open, high, low, close, volume (+ oi with oi=1)",
      group: historical, method: GET, path: "/instruments/historical/{token}/{interval}", rate: historical,
      status: used, returns: "Candles from minute to day; open interest with oi=1",
-     where: [core/market_data/kite.py, core/market_data/account_api.py]}
+     where: [core/market_data/kite.py, core/market_data/account_api.py, core/backtest/core/data.py],
+     note: "T-3250 (docs re-read 2026-11-14): oi=1 on the backtest's option minute fetch (open interest kept per bar) and the continuous futures series; the server chart asks oi=0 (the chart has no per-bar open-interest place; its option-chain lines come from the quote chain)"}
   - {id: continuous,
      inputs: "instrument_token (a live future), interval day (path); from, to, continuous=1, oi",
      fields: "candles: timestamp, open, high, low, close, volume, oi",
      group: historical, method: GET, path: "/instruments/historical/{token}/day?continuous=1", rate: historical,
      status: used, switch: true, test: true,
      returns: "Day candles stitched across expired futures contracts",
-     where: [core/market_data/kite.py, core/market_data/api.py], note: "Futures day history for the backtest"}
+     where: [core/market_data/kite.py, core/market_data/api.py, core/backtest/core/data.py],
+     note: "Futures day history for the backtest (with oi=1; NFO and MCX futures, day candles only: docs re-read 2026-11-14, T-3250)"}
   # ── WebSocket ──
   - {id: ws_full, always_on: true,
      inputs: "wss://ws.kite.trade with api_key and access_token; subscribe and mode messages",
