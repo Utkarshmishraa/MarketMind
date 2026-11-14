@@ -62,7 +62,7 @@
 - T-3380 (in progress): 52 web tests regex-match source/CSS instead of behaviour; T-3331 repeated T-3148 without the RECURRING tag
 - T-3524 (in review): deeper F&O membership history so research grades can use the dated list (follow-up T-3500)
 
-**In-session checks pending** (22; open tickets whose notes say Monday or in session):
+**In-session checks pending** (23; open tickets whose notes say Monday or in session):
 
 - T-1350 (in review): Pending idea whose premium closes at/below its stop before entry stays alive and can re-arm (DRREDDY, PNBHOUS…
 - T-1830 (todo): Switch on MIA_KITE_GATEWAY_READS after a full-session shadow comparison; delete the direct reads and kite_gat…
@@ -85,6 +85,7 @@
 - T-3519 (in review): System page shows each startup warm read (status, attempts, last error, retrying / gave up)
 - T-3586 (in review): Check Monday's capture coverage: do futures get any slot at 8,700, and rotate inside the session?
 - T-3600 (in review): Trades waits 15 min to re-read positions after a start-up ConnectError; tick stream backs off to 300 s
+- T-3604 (todo): Option research rows: option-buyer costs (not a futures round trip); forward option_cost_pct counts theta twi…
 - T-568 (todo): Reduce equity-scan latency with a measured fast lane
 <!-- status:end -->
 
