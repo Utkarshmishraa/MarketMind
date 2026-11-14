@@ -301,8 +301,9 @@ def _drop_left_fno(tokens: Dict[str, int], kinds: Dict[str, str], paths: Dict[st
 
 
 def load_universe(cfg, mia_root: Path, insight_cache: Optional[Path] = None, history_dir: Optional[Path] = None,
-                  today: Optional[date] = None) -> Universe:
-    """Subscription list without any Kite call (D6). Raises ``NoUniverse``."""
+                  today: Optional[date] = None, now: Optional[datetime] = None) -> Universe:
+    """Subscription list without any Kite call (D6). Raises ``NoUniverse``. ``now``: the start instant (default: the
+    start of ``today``, else the wall clock); it picks the session the evening stream list must be made for."""
     replay = shared.data_dirs.under(mia_root, shared.data_dirs.BACKTEST_DATA_DIR)
     hist = Path(history_dir) if history_dir else replay / "minute_history" / "minute"
     files = sorted(hist.glob("*.json")) if hist.is_dir() else []
@@ -360,7 +361,8 @@ def load_universe(cfg, mia_root: Path, insight_cache: Optional[Path] = None, his
     volume_token = {s: futs[_INDEX_FUT_NAME[s]] for s in idx if _INDEX_FUT_NAME.get(s) in futs}
     core = core_instruments(cfg, insight_cache, tokens, day)
     pinned = set(tokens.values()) | set(volume_token.values()) | set(core.values())
-    extra, wanted, chosen_by = (stream_stocks(cfg, replay, insight_cache, pinned, tokens, core, day)
+    at = now or (datetime(day.year, day.month, day.day, tzinfo=IST) if today else datetime.now(IST))
+    extra, wanted, chosen_by = (stream_stocks(cfg, replay, insight_cache, pinned, tokens, core, day, at)
                                 if want_stocks else ({}, 0, {}))
     return Universe(tokens, volume_token, kinds, core, extra, wanted, chosen_by)
 
@@ -373,11 +375,15 @@ def stream_stock_room(cfg, pinned: int) -> int:
 
 
 def stream_stocks(cfg, replay: Path, insight_cache: Optional[Path], pinned: set, tokens: Dict[str, int],
-                  core: Dict[str, int], day: date) -> Tuple[Dict[str, int], int, Dict[str, object]]:
+                  core: Dict[str, int], day: date, at: Optional[datetime] = None
+                  ) -> Tuple[Dict[str, int], int, Dict[str, object]]:
     """T-3050: ({symbol: token} of the stream-only stocks, how many were wanted, which list chose them). No Kite call: the
     evening list or daily bars on the data volume, tokens from the cached master. Any failure leaves the tier empty with a
     WARN: the core stream never depends on it. Owner, 7 Nov 2026: the list the evening job wrote for exactly today when
-    there is one (what ideas will watch today); the turnover ranking when it is missing, broken or stale."""
+    there is one (what ideas will watch today); the turnover ranking when it is missing, broken or stale. The list is
+    compared with the session the stream serves (``shared.session.current_or_next_session`` of ``at``): on a weekend,
+    a holiday or after a close that is the NEXT session, the one the evening job made the list for (owner log Sat 14
+    Nov 2026: the list made for Mon 16 Nov read as stale on Sat 14 Nov, a false fallback)."""
     ucfg = getattr(cfg.universe, "stream_stocks", None)
     if ucfg is None or not ucfg.enabled:
         return {}, 0, {}
@@ -386,15 +392,18 @@ def stream_stocks(cfg, replay: Path, insight_cache: Optional[Path], pinned: set,
         listed = {name: tok for (segment, name), tok in _nse_master_tokens(insight_cache).items()
                   if segment == "NSE" and tok not in pinned}
         skip = set(tokens) | set(core)
-        evening, why_not = (evening_stream_list.names_for(replay, day) if getattr(ucfg, "evening_list", False)
+        list_day = shared.session.current_or_next_session(at, current_schedule()) if at else None
+        list_day = list_day or day
+        evening, why_not = (evening_stream_list.names_for(replay, list_day) if getattr(ucfg, "evening_list", False)
                             else ([], "switched off"))
         names = [s for s in evening if s in listed and s not in skip][:int(ucfg.max_stocks)]
-        chosen_by: Dict[str, object] = {"source": "evening", "for_day": day.isoformat(), "listed": len(evening)}
+        chosen_by: Dict[str, object] = {"source": "evening", "for_day": list_day.isoformat(), "listed": len(evening)}
         ranked = {"pool": len(evening), "ranked": len(names), "unreadable": 0, "version": None}
         if not names:
             ranked = stream_stock_ranking(replay / "universe" / "day", listed, skip, ucfg, day)
             names = [r["symbol"] for r in ranked["selected"]]
-            chosen_by = {"source": "turnover", "for_day": day.isoformat(), "evening_list": why_not or "no stock of it is listed"}
+            chosen_by = {"source": "turnover", "for_day": list_day.isoformat(),
+                         "evening_list": why_not or "no stock of it is listed"}
             if getattr(ucfg, "evening_list", False):
                 log.warning("stream_list_fallback", extra={"log_event": "stream_list_fallback", "log_fields": chosen_by})
     except (OSError, ValueError, csv.Error) as exc:

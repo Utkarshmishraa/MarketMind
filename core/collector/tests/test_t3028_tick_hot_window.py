@@ -98,3 +98,23 @@ def test_the_engine_runs_the_tick_rule_after_the_spool_clean_up():
     src = inspect.getsource(service.Engine.clean_spool)
     assert src.index("clean_spool") < src.index("prune_ticks_archived") and "ticks_keep_sessions" in src
     assert config.load_config().data.ticks_keep_sessions == 5
+
+def test_an_unarchived_weekend_or_holiday_is_kept_said_as_such_and_never_blocks_a_later_day(tmp_path):
+    """Owner log Sat 14 Nov 2026: Sat 17 Oct (and the 20 Oct holiday) held ticks with no archive day. Each day is judged
+    on its own: the archived 19 and 21 Oct leave, the off-session days stay (never deleted unarchived) with a reason
+    that names them, until the nightly archive copies them (kite_archive.off_session_tick_days)."""
+    store, outbox = ParquetStore(tmp_path / "mm"), tmp_path / "outbox"
+    for d in (17, 19, 20, 21):
+        ticks_day(store, date(2026, 10, d))
+    for d in (19, 21):
+        mirrored(outbox, date(2026, 10, d), ticks=8)
+    rec = store.prune_ticks_archived(date(2026, 10, 30), 5, outbox, now=lambda: NOW)
+    assert rec["oldest_kept"] == "2026-10-23" and rec["removed"] == ["2026-10-19", "2026-10-21"]
+    assert set(rec["kept"]) == {"2026-10-17", "2026-10-20"}
+    assert rec["kept"]["2026-10-17"].startswith("not a session (Sat 2026-10-17): 8 ticks recorded off-session")
+    assert rec["kept"]["2026-10-20"].startswith("not a session (Tue 2026-10-20)")   # old code: only "no archive of ..."
+    assert "no archive of date=2026-10-17 on D:" in rec["kept"]["2026-10-17"]
+    assert days_on_disk(tmp_path / "mm") == ["2026-10-17", "2026-10-20"]
+    # once the nightly archive has copied it and E: has the receipt, it leaves like any other day
+    mirrored(outbox, date(2026, 10, 17), ticks=8)
+    assert store.prune_ticks_archived(date(2026, 10, 30), 5, outbox, now=lambda: NOW)["removed"] == ["2026-10-17"]

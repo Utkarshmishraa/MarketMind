@@ -1252,6 +1252,26 @@ def no_bar_since(now: datetime, schedule: Schedule | None = None) -> datetime | 
     return quiet_since(datetime.combine(ist.date(), time.min, IST), sched)
 
 
+def current_or_next_session(now: datetime, schedule: Schedule | None = None) -> date | None:
+    """The session a process starting at ``now`` serves: today on an OPEN day until its latest trading end (every
+    segment, ``session_span``), else the next session (``next_session``): a weekend, a holiday or a trading day after
+    its close serve the coming session (the evening stream list is made for it, ideas/evening_stream_list.py). None
+    when today is not verified (UNKNOWN, SPECIAL_PENDING) or has no schedule row: the caller keeps its own answer."""
+    sched = schedule or load()
+    ist = now.astimezone(IST) if now.tzinfo else now.replace(tzinfo=IST)
+    today, t = ist.date(), ist.time().replace(tzinfo=None)
+    state = sched.day_state(today)
+    if state == OPEN:
+        era = sched.era_for(today)
+        if era is None:
+            return None
+        if t < session_span(era.segments)[1]:
+            return today
+    elif state not in (WEEKEND, HOLIDAY):
+        return None
+    return next_session(today, schedule=sched)
+
+
 def session_of(at: datetime, schedule: Schedule | None = None) -> date | None:
     """T-2158: the trading session an instant belongs to: the last session that had begun on or before ``at`` (its
     earliest pre-open over every segment, so segment-generic). A fill at 10:54 IST belongs to that day's session; an

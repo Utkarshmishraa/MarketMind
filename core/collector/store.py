@@ -314,6 +314,12 @@ class ParquetStore:
             rows, folders = self.day_rows("ticks", day)
             reason = external_copy_blocker(day, {"ticks": rows}, outbox)
             if reason:
+                # owner log Sat 14 Nov 2026: a weekend or holiday holding ticks (Kite's snapshot on subscribe, from
+                # before the stream kept to market time) is said as such: the nightly archive copies it like a session
+                # (kite_archive.off_session_tick_days), then it leaves like any other day. Never deleted unarchived.
+                if not shared.session.may_be_session(day):
+                    reason = (f"not a session ({day.strftime('%a')} {iso}): {rows} ticks recorded off-session, kept "
+                              f"until the nightly archive copies the day to E: ({reason})")
                 kept[iso] = reason
                 continue
             for d in folders:
