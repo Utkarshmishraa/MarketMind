@@ -26,7 +26,7 @@
 - 13 Nov 23:26 IST · `987fd0c6` · collector deployed, check passed · collector at 987fd0c6; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (116):
+**Open P0/P1 tickets** (117):
 
 - T-3094 P0 (in progress): Deep review of the idea-to-notification system: every limit with source and evidence, past patches, root caus…
 - T-3114 P0 (in review): Notification review fixes before a session: a late idea silent after its window's notice, 'Ready' shown on an…
@@ -53,7 +53,7 @@
 - T-2892 P1 (todo): Option bars still fall back to Kite history in session (~520 option history reads 09:30-10:30, historical bus…
 - T-3026 P1 (todo): Disk build-up slows the PC (owner 6 Nov: D: 62 GB free): web package cache 53 GB (keyed by work-copy name, ne…
 - T-3028 P1 (todo): Data diet (owner 6 Nov): raw ticks / quote tapes / chain snapshots stay 5 trading days in the live stores, ol…
-- … and 91 more (Development page)
+- … and 92 more (Development page)
 
 **Waits on the owner** (5; the Development page's Needs you rule):
 
