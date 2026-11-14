@@ -25,11 +25,13 @@ from pathlib import Path
 from shared.contracts.event_kinds import STOP_HIT_KINDS, target_number
 from shared.contracts.money import rupees
 from shared.contracts.session_date import IST
-from trades.personal_rules import _num, stop_in_force
+from shared import session as market_session
+from trades.personal_rules import _fmt_price, _hit_time, _num, _parse, stop_in_force
 from trades.stop_read import STOP_PRICE_DOUBT
 
 FOLDED = 3   # personal_events.delivered: kept in History, never sent to the alert service (0 pending, 1 sent, 2 rejected)
 STATE_DETAILS = ("TRAIL_MOVED", "TARGETS_EXTENDED", "PLAN_RESTARTED")
+STOP_CHANGES = frozenset({"TRAIL_MOVED", "STOP_TRAILED", "STOP_TO_COST", "USER_STOP_MOVED", "PLAN_RESTARTED"})
 CONFIG_PATH = Path(__file__).resolve().parents[1] / "config" / "ideas.yaml"
 log = logging.getLogger(__name__)
 
@@ -116,6 +118,15 @@ def deeper_level(pos: dict, sign: int, cfg: dict | None, day: str) -> tuple[floa
     return level - sign * cfg["deeper_r"] * abs(entry - initial), level
 
 
+def settle_deeper(pos: dict, sign: int, cfg: dict | None, day: str) -> None:
+    """T-3382: after a session's escalated stop alert, a price already beyond today's 'deeper' level needs no second alert
+    for the same fall: that level counts as said (the escalated alert carried the distance)."""
+    found = deeper_level(pos, sign, cfg, day)
+    ltp = _num(pos.get("ltp"))
+    if found is not None and ltp is not None and sign * (ltp - found[0]) <= 0:
+        pos["alert_memory"]["deeper"] = [*(pos["alert_memory"].get("deeper") or []), _key(found[1])]
+
+
 def through_stop(pos: dict) -> bool:
     """Committee review 13 Nov 2026 (action 7, live: NIFTY 25500 CE at 102.60 under its stop 113.20 read ON PLAN): the live
     price is at or through the stop in force (personal_rules.stop_in_force: own plan > broker GTT > rule), by the side: a
@@ -124,6 +135,58 @@ def through_stop(pos: dict) -> bool:
     if price is None or stop is None:
         return False
     return price <= stop if str(pos.get("side") or "BUY").upper() == "BUY" else price >= stop
+
+
+def distance_past(price, stop, side) -> dict | None:
+    """T-3382: how far ``price`` is through ``stop``, by the side (a bought leg under it, a sold leg over it): {points,
+    pct} with pct = points / stop x 100. None when either is unknown or the price is on the safe side of the stop."""
+    price, stop = _num(price), _num(stop)
+    if price is None or stop is None or stop == 0:
+        return None
+    points = (stop - price) if str(side or "BUY").upper() == "BUY" else (price - stop)
+    if points < 0:
+        return None
+    return {"points": round(points, 2), "pct": round(points / abs(stop) * 100, 1)}
+
+
+def breach_since(events) -> dict | None:
+    """T-3382: the stop hit that started the leg's current time past its stop: the FIRST stop hit after the latest stop
+    change (a trail move, a plan restart, your own stop moved), so a re-hit or a session reminder never restarts the
+    count. ``events``: [{type, at, ...}] in any order. None without a stop hit since the latest change."""
+    rows = sorted((e for e in events or [] if isinstance(e, dict) and e.get("at")), key=lambda e: str(e["at"]))
+    since = None
+    for e in rows:
+        kind = str(e.get("type") or "").upper()
+        if kind in STOP_CHANGES:
+            since = None
+        elif kind in STOP_HIT_KINDS and since is None:
+            since = e
+    return since
+
+
+def _ordinal(n: int) -> str:
+    return f"{n}{'th' if 10 <= n % 100 <= 20 else {1: 'st', 2: 'nd', 3: 'rd'}.get(n % 10, 'th')}"
+
+
+def past_stop(price, stop, side, since: dict | None, now: datetime, schedule=None) -> dict | None:
+    """T-3382 (12 Nov review: a protective put 41% past its stop read a static "At stop" for 3 sessions): the live facts
+    of a leg through its stop in force: {points, pct, stop, since, session, words}. ``session`` = 1 on the session of the
+    hit that started it (``breach_since``), counted in trading sessions (shared.session) so it grows every session the
+    leg stays through; ``words`` = "589.55 (40.9%) past the stop 1,441.55 · 3rd session past it (hit Mon 10:17)" and
+    ``session_words`` its session part.
+    None when the price is on the safe side or a value is unknown. Pure."""
+    gap = distance_past(price, stop, side)
+    if gap is None:
+        return None
+    at = _parse(since.get("at")) if since and since.get("at") else None
+    n = None
+    if at is not None:
+        n = market_session.sessions_between(at.astimezone(IST).date(), now.astimezone(IST).date(),
+                                            schedule=schedule) + 1
+    when = f"{_ordinal(n)} session past it (hit {_hit_time(since.get('at'))})" if n is not None else ""
+    words = f"{_fmt_price(gap['points'])} ({gap['pct']:g}%) past the stop {_fmt_price(_num(stop))}"
+    return {**gap, "stop": _num(stop), "since": since.get("at") if since else None, "session": n,
+            "session_words": when, "words": f"{words} · {when}" if when else words}
 
 
 def word_of(pos: dict) -> str:

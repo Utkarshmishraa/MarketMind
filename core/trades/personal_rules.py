@@ -233,8 +233,13 @@ def _verdict(p: dict) -> dict | None:
     kind = (("the trailing stop" if trail is not None and active == trail else "the stop") if source == "MIA_RULE"
             else STOP_SOURCE_LABEL.get(source, "the stop"))
     if s * (ltp - active) <= 0:
-        return {"action": "EXIT", "tone": "bad", "stop": active, "advised_stop": None, "reason": "STOP",
-                "headline": f"Exit — LTP {_fmt_price(ltp)} is at or through {kind} {_fmt_price(active)}"}
+        # T-3382: the live distance past the stop, never a static "at stop" (a put 41% under it read the same for days)
+        points = round(s * (active - ltp), 2)
+        past = {"points": points, "pct": round(points / abs(active) * 100, 1) if active else None}
+        where = (f"{_fmt_price(points)} ({past['pct']:g}%) past" if points > 0 and past["pct"] is not None
+                 else "at")
+        return {"action": "EXIT", "tone": "bad", "stop": active, "advised_stop": None, "reason": "STOP", "past": past,
+                "headline": f"Exit — LTP {_fmt_price(ltp)} is {where} {kind} {_fmt_price(active)}"}
     hits = recorded_hits(p.get("events"))
     hit = hits["stop"]
     if hit and _num(hit.get("level")) is not None and abs(_num(hit["level"]) - active) < 1e-6:

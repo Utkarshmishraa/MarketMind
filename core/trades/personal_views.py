@@ -688,6 +688,12 @@ class ViewsMixin:
         # R-083: ONE verdict (HOLD / BOOK / EXIT) from the technical stop, trail and targets only; the clients
         # render it. Sizing (risk at the rule stop, facts only, T-887) is separate information, never a stop.
         view["verdict"] = verdict_for({**view, "levels": view["levels"]}) if is_open else None
+        if view["verdict"] is not None and view["verdict"].get("reason") == "STOP":   # T-3382: escalates per session
+            past = position_state.past_stop(view.get("ltp"), view["verdict"]["stop"], pos.get("side"),
+                                            position_state.breach_since(view["events"]), now or datetime.now(timezone.utc))
+            if past is not None and past["session"]:
+                view["verdict"] = {**view["verdict"], "past": past,
+                                   "headline": f"{view['verdict']['headline']} · {past['session_words']}"}
         view["sizing"] = sizing_for(view) if is_open else None
         view["state_line"] = position_state.state_line({**pos, **{k: view[k] for k in ("unrealised", "realised") if k in view}}) if is_open else None   # T-3194
         if view["verdict"] is not None:
