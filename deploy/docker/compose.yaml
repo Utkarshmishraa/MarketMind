@@ -817,12 +817,13 @@ services:
         read_only: true
         volume:
           nocopy: true
-      # T-3604: the NSE F&O bhavcopy inbox (local-data/bhavcopy-inbox/fo, beside the Docker data root), READ-ONLY: fo_eod_load
-      # loads it into the replay volume's F&O end-of-day store before research_rules
+      # T-3604: the NSE F&O bhavcopy inbox (local-data/bhavcopy-inbox/fo, beside the Docker data root): fo_eod_load loads it into the
+      # replay volume's F&O end-of-day store before research_rules. T-3606: READ-WRITE for jobs only (its one writer): the after-close
+      # fo_bhavcopy_fetch adds the session's NSE file (exclusive create: a file there is never replaced); no other service mounts it
       - type: bind
         source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/../bhavcopy-inbox/fo
         target: /var/lib/mia/bhavcopy-inbox/fo
-        read_only: true
+        read_only: false
         bind:
           create_host_path: true
       # T-1066: finished archive days wait here until Mirror-Archive.ps1 has copied and verified them on the external drive

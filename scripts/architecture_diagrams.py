@@ -117,6 +117,7 @@ JOB_WORDS = {
     "backtest_stale_rebuild": "after-close gate cache rebuild when the code changed it",
     "user_strategies_replay": "your own strategies, research only",
     "lab_strategies_replay": "the research strategies S01-S03 on development sessions, research only",
+    "fo_bhavcopy_fetch": "fetches the session's NSE F&O end-of-day file into the inbox if NSE has published it, else the next night (never waits)",
     "fo_eod_load": "loads the NSE F&O end-of-day files from the inbox into the F&O store the option research rows read",
     "research_rules": "the research rule library: each pre-registered rule on development and forward sessions, its tier and where it fired today",
     "alert_confidence": "the confidence label's figures from the forward record",

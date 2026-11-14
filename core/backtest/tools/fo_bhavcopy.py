@@ -24,6 +24,7 @@ NSE symbol shape and nothing in them is run. Read-only on the inbox. Research on
 
     python -m backtest.tools.fo_bhavcopy load  [--dir <inbox>] [--db <store>]
     python -m backtest.tools.fo_bhavcopy fetch --from 2016-01-01 --to 2026-11-12 [--dir <inbox>] [--pause 3]
+    python -m backtest.tools.fo_bhavcopy nightly --session 2026-11-13 [--dir <inbox>]
 
 ``fetch`` (the lead runs it after market hours; no Kite, NSE public files): one request per session day, at least
 ``--pause`` seconds apart (default ``PAUSE_SECONDS``), a browser User-Agent, files already in the inbox skipped, a 404
@@ -31,8 +32,10 @@ recorded as "no file" (a holiday the calendar did not know), and it stops at the
 ``MAX_FAILURES`` errors in a row, so NSE is never hammered. In market hours (``market_hours``: the day's trading window by
 shared.session, T-3604) it waits ``SESSION_PAUSE_SECONDS`` between files (owner 13 Nov 2026 allowed downloads in market hours;
 nothing here touches Kite or the live stack). ``load`` with no bhavcopy file in the inbox exits 2 and creates no store (T-3604:
-the night job ``fo_eod_load`` in config/batches.yaml runs it before ``research_rules``; the jobs container reads the inbox
-read-only at MM_FO_BHAVCOPY_INBOX).
+the night job ``fo_eod_load`` in config/batches.yaml runs it before ``research_rules``). T-3606: ``nightly`` (the after-close job
+``fo_bhavcopy_fetch``, the chain's last step before chain_summary, never waiting for NSE) fetches the session's file into the
+inbox at MM_FO_BHAVCOPY_INBOX, the only writer (jobs mounts it read-write); a file already there is never requested again nor
+replaced. ``load`` only reads it (the night after).
 """
 from __future__ import annotations
 
@@ -40,8 +43,10 @@ import argparse
 import csv
 import io
 import json
+import logging
 import os
 import re
+import sys
 import time
 import zipfile
 from datetime import date, datetime, timedelta, timezone
@@ -49,6 +54,7 @@ from hashlib import sha256
 from pathlib import Path
 from typing import Callable, Iterable, NamedTuple
 
+_log = logging.getLogger(__name__)   # routed to the central Operations collector by shared.observability
 RETRIEVED = "2026-11-13"
 SOURCES = {
     "page": {"title": "NSE All Reports - Derivatives (daily F&O bhavcopy)",
@@ -366,10 +372,11 @@ def fetch(first: date, last: date, inbox: Path, *, get: Callable[[str], tuple[in
                 except OSError as exc:
                     status, body = -1, str(exc).encode()
                 if status == 200 and body[:2] == b"PK":
-                    tmp = inbox / (name + ".part")
-                    tmp.write_bytes(body)
-                    tmp.replace(inbox / name)
-                    got, failures = got + 1, 0
+                    if _write_new(inbox / name, body):
+                        got += 1
+                    else:
+                        have += 1   # T-3606: a file that appeared meanwhile is kept, never overwritten
+                    failures = 0
                 elif status == 404:
                     missing.append(day.isoformat())
                     failures = 0
@@ -383,6 +390,78 @@ def fetch(first: date, last: date, inbox: Path, *, get: Callable[[str], tuple[in
                                 "fetched": got, "already": have, "no_file": missing}
         day += timedelta(days=1)
     return {"status": "DONE", "fetched": got, "already": have, "no_file": missing}
+
+
+def _write_new(path: Path, body: bytes) -> bool:
+    """T-3606: ``body`` into ``path`` only when no file of that name exists (exclusive create, so a file already in the inbox,
+    loaded or not, is never replaced); a write that fails half-way leaves nothing behind. False when the file was there."""
+    try:
+        with open(path, "xb") as handle:
+            try:
+                handle.write(body)
+                handle.flush()
+                os.fsync(handle.fileno())
+            except BaseException:
+                handle.close()
+                path.unlink(missing_ok=True)
+                raise
+    except FileExistsError:
+        return False
+    return True
+
+
+# ── nightly (T-3606: the after-close job fo_bhavcopy_fetch, the chain's last step before chain_summary) ─────────────
+# When NSE puts a session's UDiFF F&O file in its archive. NSE states no time; measured as the archive file's Last-Modified
+# (HEAD of https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_<YYYYMMDD>_F_0000.csv.zip, read 14 Nov 2026):
+# 5 Nov 18:44, 6 Nov 18:54, 9 Nov 18:59, 11 Nov 18:56, 12 Nov 19:49, 13 Nov 19:50 IST (FO.close 15:40). UNCALIBRATED: six days.
+PUBLISH_FROM = "FO.close+180m"    # no request for the day's file before this (18:40 on a regular day; earliest seen 18:44)
+GAP_SESSIONS = 5                  # earlier verified sessions whose missing file the night fetches too (a missed night)
+
+
+def nightly(session: date, inbox: Path, *, get: Callable[[str], tuple[int, bytes]] = _http_get,
+            sleep: Callable[[float], None] = time.sleep, now: Callable[[], datetime] | None = None, schedule=None) -> dict:
+    """The F&O bhavcopy of ``session`` and the missing files of up to ``GAP_SESSIONS`` earlier sessions into ``inbox``
+    (``fetch``: polite pacing by ``market_hours``, one request per file, a file in the inbox never requested or replaced).
+    It never waits for NSE: the night rest starts when the chain ends (deploy/docker/rest_cycle.py after chain_summary;
+    deploy/ops.conf gives it no clock time), so the wait is capped at now: the day's file gets ONE request, none before
+    ``PUBLISH_FROM``; not there = PENDING (exit 0) and the next night's earlier-sessions step fetches it (fo_eod_load loads
+    it then; research reads development data, a day late is fine). Not a session = SKIPPED; a day shared.session cannot
+    verify, or an NSE refusal, = FAILED with an ``incident`` line. Status FETCHED / ALREADY / PENDING / SKIPPED / FAILED."""
+    import shared.session
+    sched = schedule or shared.session.load()
+    clock = now or shared.session.SYSTEM_CLOCK.now
+    name, url = file_url(session)
+    out = {"session": session.isoformat(), "file": name, "url": url, "label": "NSE public archive (no Kite)"}
+
+    def failed(reason: str) -> dict:
+        return {**out, "status": "FAILED", "incident": f"F&O bhavcopy {name} not fetched: {reason}"}
+
+    state = sched.day_state(session)
+    if state in (shared.session.WEEKEND, shared.session.HOLIDAY, shared.session.SPECIAL_PENDING):
+        return {**out, "status": "SKIPPED", "reason": f"{session} is not a session ({state})"}
+    if state != shared.session.OPEN:
+        return failed(f"{session} is not a verified session ({state}): nothing fetched")
+    start = shared.session.resolve_time(PUBLISH_FROM, session, sched)
+    if start is None:
+        return failed(f"no schedule era covers {session} ({PUBLISH_FROM})")
+    start = datetime.combine(session, start, shared.session.IST)
+    had = (inbox / name).is_file()
+    first = session
+    for _ in range(GAP_SESSIONS):
+        first = shared.session.previous_session(first, schedule=sched)
+    asked_today = clock() >= start          # before NSE publishes, the day's file is not asked for at all
+    last = session if asked_today else session - timedelta(days=1)
+    result = fetch(first, last, inbox, get=get, sleep=sleep, now=clock(),
+                   may_be_session=lambda d: d == session or sched.is_trading_day(d) is True)
+    got_today = not had and (inbox / name).is_file()
+    out["earlier"] = {"fetched": result["fetched"] - got_today,
+                      "no_file": [d for d in result["no_file"] if d != session.isoformat()]}
+    if result["status"] != "DONE":
+        return failed(result["reason"])
+    if had or got_today:
+        return {**out, "status": "ALREADY" if had else "FETCHED"}
+    when = "NSE had not published it yet" if asked_today else f"not asked before {start:%H:%M} IST (NSE publishes after it)"
+    return {**out, "status": "PENDING", "reason": f"{when}; the next night fetches it (earlier sessions)"}
 
 
 def default_paths() -> tuple[Path, Path]:
@@ -404,9 +483,20 @@ def main(argv: list[str] | None = None) -> int:
     ft.add_argument("--to", dest="last", required=True)
     ft.add_argument("--dir", default=None)
     ft.add_argument("--pause", type=float, default=PAUSE_SECONDS)
+    nt = sub.add_parser("nightly", help="T-3606: the session's file once NSE publishes it (the after-close job)")
+    nt.add_argument("--session", required=True)
+    nt.add_argument("--dir", default=None)
     args = parser.parse_args(argv)
     inbox, db = default_paths()
     inbox = Path(args.dir) if args.dir else inbox
+    if args.cmd == "nightly":
+        out = nightly(date.fromisoformat(args.session), inbox)
+        print(json.dumps(out))
+        if out["status"] == "FAILED":
+            _log.warning("fo_bhavcopy_fetch_failed", extra={"log_event": "fo_bhavcopy_fetch_failed", "log_fields": out})
+            print(f"INCIDENT: {out['incident']}", file=sys.stderr)
+            return 1
+        return 0
     if args.cmd == "fetch":
         out = fetch(date.fromisoformat(args.first), date.fromisoformat(args.last), inbox, pause=max(args.pause, 1.0))
         print(json.dumps(out))
