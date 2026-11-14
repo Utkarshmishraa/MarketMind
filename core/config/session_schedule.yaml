@@ -332,6 +332,9 @@ eras:
 #   recognised Stock Exchanges"): BSE's two notices for it, 20261016-14 (Equity) and 20261016-23 (BSE Clearing), read
 #   14 Nov 2026, only enclose the SEBI circular, and BSE published no derivatives timing notice of its own (BSE notices
 #   searched by subject "Closing Auction", "Timing", "Derivatives" and "Session", 16 Oct-14 Nov 2026).
+#   T-3559 (14 Nov 2026, later): re-checked; still no BSE derivatives timing notice for 7 Dec 2026 and no BSE 2027
+#   holiday list found (web search of bseindia.com; https://www.bseindia.com/static/markets/marketinfo/listholi.aspx and
+#   the notices page refused the automated read, HTTP 403). Carried rows stay UNVALIDATED; 2027 stays UNKNOWN.
 bse_derivatives:
   exchange: "BSE"
   holiday_years:

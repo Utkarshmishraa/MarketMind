@@ -8,8 +8,8 @@
   // three-entry map missed 'NIFTY FIN SERVICE' (the engine's FINNIFTY name since T-896), 'NIFTY MID SELECT', 'NIFTY_BANK'.
   const INDEX_SPOT_NAMES = Object.freeze({NIFTY: 'NIFTY 50', BANKNIFTY: 'NIFTY BANK', FINNIFTY: 'NIFTY FIN SERVICE',
     MIDCPNIFTY: 'NIFTY MID SELECT', NIFTYNXT50: 'NIFTY NEXT 50', SENSEX: 'SENSEX', BANKEX: 'BANKEX',
-    NIFTYFPI: 'NIFTY FPI 150'});
-  const INDEX_EXCHANGE = Object.freeze({SENSEX: 'BSE', BANKEX: 'BSE'});
+    NIFTYFPI: 'NIFTY FPI 150', SENSEX50: 'SNSX50'});
+  const INDEX_EXCHANGE = Object.freeze({SENSEX: 'BSE', BANKEX: 'BSE', SENSEX50: 'BSE'});
   const UNDERLYING_ALIAS = Object.freeze(Object.fromEntries(Object.entries(INDEX_SPOT_NAMES).flatMap(([r, spot]) => {
     const ex = INDEX_EXCHANGE[r] || 'NSE';
     return [r, spot, spot.replace(/ /g, '_'), r.replace(/ /g, '_'), `${ex}:${r}`, `${ex}:${spot}`].map(f => [f, r]);
