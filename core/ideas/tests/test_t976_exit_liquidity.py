@@ -82,9 +82,9 @@ def test_websocket_and_insight_quotes_carry_the_last_trade_time():
     from datetime import date
     from market_data.options import option_side
     leg = option_side({"last_price": 2.05, "last_trade_time": "2026-10-16 11:56:12", "timestamp": "2026-10-16 12:06:30"},
-                      strike=107, expiry=date(2026, 10, 27), spot=None, now=None, call=False)
+                      strike=107, expiry=date(2026, 10, 27), spot=None, now=None, call=False, index=False)
     assert leg["lastTradeTime"] == "2026-10-16T11:56:12+05:30"
-    assert option_side({}, strike=107, expiry=date(2026, 10, 27), spot=None, now=None, call=False)["lastTradeTime"] is None
+    assert option_side({}, strike=107, expiry=date(2026, 10, 27), spot=None, now=None, call=False, index=False)["lastTradeTime"] is None
 
 
 def test_held_off_chain_contract_uses_cached_catalogue_token_for_websocket_quote(monkeypatch):

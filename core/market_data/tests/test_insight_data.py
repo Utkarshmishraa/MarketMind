@@ -22,12 +22,12 @@ def test_implied_volatility_round_trips_black_scholes():
 
 
 def test_option_side_never_guesses_missing_values():
-    side = option_side({}, strike=22400, expiry=date(2026, 10, 6), spot=22421.95, now=NOW, call=True)
+    side = option_side({}, strike=22400, expiry=date(2026, 10, 6), spot=22421.95, now=NOW, call=True, index=True)
     assert all(side[k] is None for k in ("lastPrice", "change", "openInterest", "changeinOpenInterest",
                                          "bidprice", "askPrice", "impliedVolatility", "buildup"))
     q = {"last_price": 150.0, "ohlc": {"close": 120.0, "open": 125.0}, "oi": 1000, "volume": 50,
          "depth": {"buy": [{"price": 0, "quantity": 0}, {"price": 149.5, "quantity": 65}], "sell": [{"price": 150.5, "quantity": 65}]}}
-    side = option_side(q, strike=22400, expiry=date(2026, 10, 6), spot=22421.95, now=NOW, call=True, prev_oi=800)
+    side = option_side(q, strike=22400, expiry=date(2026, 10, 6), spot=22421.95, now=NOW, call=True, index=True, prev_oi=800)
     assert (side["change"], side["pChange"], side["changeinOpenInterest"]) == (30.0, 25.0, 200)
     assert (side["bidprice"], side["askPrice"], side["buildup"]) == (149.5, 150.5, "LONG_BUILDUP")
 

@@ -293,9 +293,15 @@ class Era:
     name: str = ""
     span: tuple[time, time] | None = None          # special session only: earliest pre-open .. latest trading end
     unvalidated: tuple[str, ...] = ()              # T-1546: dated notes on values the primary source does not state
+    # T-3595: the pricing instant of a STOCK option expiring on a day of the era (its settlement price is the
+    # underlying's, not the index's); None: the era does not state it, so a stock option's expiry fails closed
+    stock_option_expiry_instant: time | None = None
 
     def covers(self, day: date) -> bool:
         return self.valid_from <= day and (self.valid_to is None or day <= self.valid_to)
+
+    def option_expiry_instant(self, *, index: bool) -> time | None:
+        return self.index_option_expiry_instant if index else self.stock_option_expiry_instant
 
 
 @dataclass(frozen=True)
@@ -356,7 +362,9 @@ def _parse_era(raw: dict) -> Era:
               verified_on=raw.get("verified_on"), sources=tuple(raw.get("sources") or ()),
               circulars=tuple(raw.get("circulars") or ()),
               index_option_expiry_instant=_hm(raw.get("index_option_expiry_instant")), segments=parsed,
-              unvalidated=tuple(str(u) for u in raw.get("unvalidated") or ()))
+              unvalidated=tuple(str(u) for u in raw.get("unvalidated") or ()),
+              stock_option_expiry_instant=_hm(raw["stock_option_expiry_instant"])
+              if raw.get("stock_option_expiry_instant") is not None else None)
     if not era.id:
         raise ScheduleError("era without id")
     if era.valid_to is not None and era.valid_to < era.valid_from:
@@ -439,6 +447,14 @@ def _parse_special(raw: dict, eras: tuple[Era, ...]) -> Era:
         expiry_instant = base.index_option_expiry_instant
     else:
         raise ScheduleError(f"special session {sid}: index_option_expiry_instant is required (index close differs)")
+    # T-3595: a stock option's instant is stated in the row, else the era's when the F&O-stock close is the era's; else
+    # None (no option expires on a special session, shared.session.expiry_day; a stock expiry there fails closed)
+    if raw.get("stock_option_expiry_instant") is not None:
+        stock_instant = _hm(raw["stock_option_expiry_instant"])
+    elif segments["CM_CAS"].get("official_close_known_at") == base.segments["CM_CAS"].get("official_close_known_at"):
+        stock_instant = base.stock_option_expiry_instant
+    else:
+        stock_instant = None
     span = session_span(segments)
     declared = _window(raw.get("session_span"))
     if declared != span:
@@ -447,7 +463,7 @@ def _parse_special(raw: dict, eras: tuple[Era, ...]) -> Era:
     return Era(id=sid, valid_from=day, valid_to=day, verified_on=str(raw["verified_on"]),
                sources=tuple(str(e["url"]) for e in evidence), circulars=tuple(raw.get("circulars") or ()),
                index_option_expiry_instant=expiry_instant, segments=segments, special=True,
-               name=str(raw.get("name") or sid), span=span)
+               name=str(raw.get("name") or sid), span=span, stock_option_expiry_instant=stock_instant)
 
 
 def _parse_specials(rows: list, eras: tuple[Era, ...]) -> tuple[dict, dict]:
@@ -704,6 +720,13 @@ class Schedule:
         era = self.era_of(day)
         return era.index_option_expiry_instant if era else None
 
+    def option_expiry_instant(self, day: date, *, index: bool) -> time | None:
+        """T-3595: the pricing instant of an option expiring on ``day``: the index one for an index option, the era's
+        stock one for a stock option (``index_option_expiry_instant`` alone gave every stock option the index time).
+        None when no era covers the day or the era does not state the stock instant (the caller fails closed)."""
+        era = self.era_of(day)
+        return era.option_expiry_instant(index=index) if era else None
+
     def at(self, day: date, t: time | None) -> datetime | None:
         return datetime.combine(day, t, IST) if t is not None else None
 
@@ -947,11 +970,14 @@ def fetch_end(day: date, schedule: Schedule | None = None) -> datetime:
     return datetime.combine(day, window[1] if window else time(23, 59), IST)
 
 
-def option_expiry_at(expiry: date, schedule: Schedule | None = None) -> datetime:
-    """Pricing instant of an option expiring on ``expiry`` (variance clock end; settlement value fixed by the close)."""
-    t = (schedule or load()).index_option_expiry_instant(expiry)
+def option_expiry_at(expiry: date, schedule: Schedule | None = None, *, index: bool = True) -> datetime:
+    """Pricing instant of an option expiring on ``expiry`` (variance clock end; settlement value fixed by the close).
+    ``index``: False for a stock option (T-3595: the era's stock_option_expiry_instant). Raises ScheduleError when the
+    schedule does not state it (fail closed, never a guessed time)."""
+    t = (schedule or load()).option_expiry_instant(expiry, index=index)
     if t is None:
-        raise ScheduleError(f"no session schedule row covers {expiry.isoformat()}")
+        kind = "index" if index else "stock"
+        raise ScheduleError(f"no session schedule row states the {kind} option expiry instant of {expiry.isoformat()}")
     return datetime.combine(expiry, t, IST)
 
 

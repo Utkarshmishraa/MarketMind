@@ -8,7 +8,7 @@ evidence/insight-reference (T-143), not copied from it.
 from __future__ import annotations
 
 import math
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import market_rates
 import shared.session
@@ -77,11 +77,14 @@ def parity_spot(pairs, years: float, spot=None):
     return round(value, 2) if value > 0 else None
 
 
-def years_to_expiry(expiry: date, now: datetime) -> float:
-    # T-360: the settlement instant from the session schedule (15:30 in both eras: the index close is set by the
-    # closing auction, options trade on at intrinsic to 15:40; XD-007). No schedule row -> 15:30 (unchanged value).
-    instant = shared.session.load().index_option_expiry_instant(expiry) or time(15, 30)
-    close = datetime.combine(expiry, instant, tzinfo=IST)
+def years_to_expiry(expiry: date, now: datetime, *, index: bool) -> float | None:
+    """Calendar years to the expiry instant of the session owner (shared.session.option_expiry_at: the index or the
+    stock option instant of the expiry's era, T-360 / T-3595). None when the schedule does not state it (fail closed:
+    no IV, never a guessed 15:30)."""
+    try:
+        close = shared.session.option_expiry_at(expiry, index=index)
+    except shared.session.ScheduleError:
+        return None
     return max((close - now).total_seconds(), 60.0) / (365.0 * 24 * 3600)
 
 
@@ -107,9 +110,10 @@ def buildup(price_change, oi_change, price_pct=None, oi_pct=None, min_price_pct=
     return "SHORT_COVERING" if price_change > 0 else "LONG_UNWINDING"
 
 
-def option_side(quote: dict | None, *, strike: float, expiry: date, spot, now: datetime | None, call: bool, prev_oi=None,
-                iv_spot=None) -> dict:
-    """One CE or PE entry in the Insight option-chain shape, built from one Kite quote."""
+def option_side(quote: dict | None, *, strike: float, expiry: date, spot, now: datetime | None, call: bool, index: bool,
+                prev_oi=None, iv_spot=None) -> dict:
+    """One CE or PE entry in the Insight option-chain shape, built from one Kite quote. ``index``: an index option (else a
+    stock option; its expiry instant is the schedule's stock one)."""
     q = quote or {}
     ltp = _num(q.get("last_price"))
     prev_close = _num((q.get("ohlc") or {}).get("close"))
@@ -118,7 +122,8 @@ def option_side(quote: dict | None, *, strike: float, expiry: date, spot, now: d
     oi_change = int(oi - prev_oi) if oi is not None and _num(prev_oi) is not None else None
     bid, ask = best((q.get("depth") or {}).get("buy")), best((q.get("depth") or {}).get("sell"))
     basis = iv_spot or spot   # T-2956: the parity-implied spot of this expiry when the chain has one
-    iv = chain_iv(ltp, basis, strike, years_to_expiry(expiry, now), call) if ltp and basis and now is not None else None
+    iv = chain_iv(ltp, basis, strike, years_to_expiry(expiry, now, index=index), call) \
+        if ltp and basis and now is not None else None
     return {
         "strikePrice": strike, "expiryDate": expiry.isoformat(),
         "lastPrice": ltp, "change": change,
