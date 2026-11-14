@@ -87,7 +87,9 @@ IDEA_ID_EXPR = "(CASE WHEN json_valid(payload_json) THEN json_extract(payload_js
 # withdrawals, level corrections) are left out of the summary; they still carry the field.
 LATENCY_SKIP_EVENTS = frozenset({"TRACKING_ENDED", "IDEA_EXPIRED", "IDEA_WITHDRAWN", "LEVELS_CORRECTED"})
 LATENCY_ENTRY_EVENTS = frozenset({"IDEA", "ACTIVATED", "NEW_IDEA"})
-LATENCY_NOTICE_EVENTS = frozenset({"WATCHLIST", "APPROACHING", "ENTRY_MISSED", "IDEA_CANCELLED"})
+# T-3617: NOT_OFFERED (an information row: a trigger the lane did not offer, never an exit) is a notice; counted as an
+# exit it made the 13 Nov 'exit' p90 1087 s out of the options lane's 'Missed: seen 18 min after' rows
+LATENCY_NOTICE_EVENTS = frozenset({"WATCHLIST", "APPROACHING", "ENTRY_MISSED", "IDEA_CANCELLED", "NOT_OFFERED"})
 LATENCY_IDEA_CATEGORIES = ("OPTION_IDEA", "STOCK_IDEA", "WATCHLIST")
 
 

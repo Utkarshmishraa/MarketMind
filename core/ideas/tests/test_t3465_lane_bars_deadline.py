@@ -21,7 +21,8 @@ from ideas.ideas.pacing import LimiterDeadline, RateLimiter
 from shared.session import IST
 
 
-def test_an_urgent_read_with_a_deadline_gives_up_instead_of_queueing_behind_a_long_urgent_line():
+def test_an_urgent_read_with_a_deadline_never_queues_behind_a_long_urgent_line():
+    # T-3617: it no longer gives up behind the line either: it takes the next free slot ahead of it
     async def main():
         limiter = RateLimiter(1000.0)
         await limiter.lock.acquire()          # the line ahead: urgent reads holding the limiter for minutes
@@ -29,14 +30,14 @@ def test_an_urgent_read_with_a_deadline_gives_up_instead_of_queueing_behind_a_lo
         try:
             await asyncio.wait_for(limiter.wait(urgent=True, deadline=clk.monotonic() + 0.05), 2.0)
         except LimiterDeadline:
-            return clk.monotonic() - began, limiter.granted
+            return "gave up", limiter.granted
         except asyncio.TimeoutError:          # old code: still waiting for the lock long past its 0.05 s budget
             return None, limiter.granted
         finally:
             limiter.lock.release()
-        return "granted", limiter.granted
+        return clk.monotonic() - began, limiter.granted
     waited, granted = asyncio.run(main())
-    assert waited is not None and waited != "granted" and waited < 1.0 and granted == 0
+    assert isinstance(waited, float) and waited < 1.0 and granted == 1
 
 
 def test_an_urgent_read_without_a_deadline_and_one_in_time_are_granted_as_before():

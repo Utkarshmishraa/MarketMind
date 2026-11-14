@@ -8,14 +8,13 @@ import {useQuery} from '@tanstack/react-query';
 import {getJson} from '@/lib/get-json';
 import {trackerBaseUrl} from '@/lib/backend-transport';
 import {sessionPeriod} from '@/lib/poll-cadence';
-import {exactMoney} from '@/lib/ui-core/money.js';
+import {exactMoney, signedNumber} from '@/lib/ui-core/money.js';
 import {amount} from './trades-words';
 import styles from './Trades.module.css';
 
 export const PORTFOLIO_RISK_PATH = '/api/trades/personal/portfolio-risk';
 const TONE = {act: 'act', watch: 'watch', info: 'info'};
 const WORD = {act: 'Act now', watch: 'Watch', info: 'Info'};
-const pct = (v, unit = ' %') => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v)}${unit}`;
 const unknown = v => (typeof v === 'number' ? amount(v) : 'unknown');
 
 /** The card's body for one answer (pure: tests render it with a fixed answer). */
@@ -42,9 +41,9 @@ export function PortfolioRiskBody({data, error = ''}) {
           <span>IV +1 pt <b className={styles.num}>{unknown(u.vega)}</b></span>
         </span></li>))}</ul>
     {moves.length ? <ul className={styles.list} aria-label="If the index moves, all open positions together" data-testid="portfolio-risk-moves">{moves.map(r => (
-      <li key={r.move_pct}><b className={styles.name}>Index {pct(r.move_pct)}</b>
+      <li key={r.move_pct}><b className={styles.name}>Index {signedNumber(r.move_pct, Number.isInteger(r.move_pct) ? 0 : 1, ' %')}</b>
         <span className={styles.facts}><span>together <b className={styles.num}>{unknown(r.change)}</b></span>
-          {(r.iv || []).map(v => <span key={v.iv_shift_points}>IV {pct(v.iv_shift_points, ' pts')} <b className={styles.num}>{unknown(v.change)}</b></span>)}
+          {(r.iv || []).map(v => <span key={v.iv_shift_points}>IV {signedNumber(v.iv_shift_points, Number.isInteger(v.iv_shift_points) ? 0 : 1, ' pts')} <b className={styles.num}>{unknown(v.change)}</b></span>)}
         </span></li>))}</ul> : null}
     {losing.length ? <p className={styles.dim} data-testid="portfolio-risk-drivers">Worst case comes from: {losing.map(d => `${d.name} ${amount(d.change)}`).join('; ')}</p> : null}
     {after ? <p className={styles.dim} data-testid="portfolio-risk-margin-after">After the worst move: {typeof after.funds_needed === 'number'
