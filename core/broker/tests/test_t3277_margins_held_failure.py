@@ -59,7 +59,12 @@ def test_a_held_failure_past_ten_seconds_never_makes_readers_wait_for_kite(monke
 
 
 def test_a_slow_kite_never_blocks_a_reader_of_a_held_failure(monkeypatch):
-    monkeypatch.setattr(ms, "_spawn", lambda fn: threading.Thread(target=fn, daemon=True).start())
+    spawned = []
+
+    def spawn(fn):
+        spawned.append(threading.Thread(target=fn, daemon=True))
+        spawned[-1].start()
+    monkeypatch.setattr(ms, "_spawn", spawn)
     calls, clock, gate = [], [0.0], threading.Event()
     with pytest.raises(ms.MarginsError):
         ms.margins(kite(calls, status=403), now=lambda: clock[0])
@@ -82,6 +87,11 @@ def test_a_slow_kite_never_blocks_a_reader_of_a_held_failure(monkeypatch):
     for t in threads:
         t.join(5)
     assert answered == 4            # every reader answered while Kite still hung
+    # gate 14 Nov (eca443db): the background retry is the in-flight Kite read of token-a (broker_positions single
+    # flight); left running, the next test's first token-a read joined it as a follower and never reached its own Kite
+    for t in spawned:
+        t.join(5)
+    assert spawned and not any(t.is_alive() for t in spawned)
 
 
 def test_a_login_drops_the_held_failure_at_once(isolated, monkeypatch):
