@@ -10,6 +10,8 @@ Where the facts come from (read-only; nothing here writes, fetches or calls Kite
     ``market_minds/ticks|bars_1m/symbol=X/date=D`` (collector/store.py) plus the day spool not yet compacted
     (``market_minds/spool/D``), and the option-quote tape ``<MIA_QUOTE_TAPE_DIR>/D`` (quote_tape.py). Directory names
     only: the sessions held are exact;
+  * T-3374: the Kite archive days on D: (``MIA_ARCHIVE_OUTBOX/date=D/manifest.json``, backtest.tools.kite_archive): a
+    session the tick keep rule (T-3028) moved off the live volume is stored there, so it is never a gap;
   * the Kite history layers from the backtest data-coverage record (backtest/core/coverage.py, written by the
     nightly gate run, read through ideas.backtest_freshness.coverage_record): each layer's newest 21 sessions
     with how many series hold them and its first session. Its session count is the trading sessions from the first to
@@ -97,10 +99,47 @@ def day_folders(base: Path | None) -> dict[str, int] | None:
     return out
 
 
-def read_live(root: Path | None, tape_root: Path | None) -> dict[str, dict]:
-    """The live datasets' sessions from the data volume: {id: {"held": {session: n} | None, "error": str | None}}."""
+# T-3374: the Kite archive's dataset name of each live dataset (backtest.tools.kite_archive manifest.json)
+ARCHIVE_DATASET = {"ticks": "ticks", "bars_1m": "bars_1m", "quote_tape": "quotes_tape"}
+
+
+def archived_sessions(outbox: Path | None) -> dict[str, dict[str, bool]]:
+    """T-3374 (board review 12 Nov: "missing Fri 30 Oct, Mon 2 Nov, Tue 3 Nov" while those days were captured and archived):
+    {live dataset: {session: has the external-drive receipt}} of the Kite archive days on D: (``<outbox>/date=D/
+    manifest.json``, the dataset listed with rows). Read-only and cheap: the manifests and the receipt's presence only (the
+    checksums are verified by the keep rule before a day leaves a live store, shared.contracts.archive_copy)."""
+    out: dict[str, dict[str, bool]] = {k: {} for k in ARCHIVE_DATASET}
+    if outbox is None or not outbox.is_dir():
+        return out
+    import json
+    from shared.contracts.archive_copy import RECEIPT
+    with os.scandir(outbox) as entries:
+        for entry in entries:
+            day = entry.name.removeprefix("date=")
+            if not (entry.is_dir() and entry.name.startswith("date=") and _is_day(day)):
+                continue
+            folder = Path(entry.path)
+            try:
+                manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue   # no readable manifest: not archived (an unfinished or broken day)
+            rows: dict[str, int] = {}
+            for f in manifest.get("files") or []:
+                if isinstance(f, dict) and not f.get("missing"):
+                    rows[str(f.get("dataset"))] = rows.get(str(f.get("dataset")), 0) + int(f.get("rows") or 0)
+            receipted = (folder / RECEIPT).is_file()
+            for key, name in ARCHIVE_DATASET.items():
+                if rows.get(name, 0) > 0:
+                    out[key][day] = receipted
+    return out
+
+
+def read_live(root: Path | None, tape_root: Path | None, outbox: Path | None = None) -> dict[str, dict]:
+    """The live datasets' sessions from the data volume: {id: {"held": {session: n} | None, "error": str | None,
+    "archived": {session: receipted}}}. T-3374: a session the keep rule moved to the Kite archive is stored, not missing."""
+    archived = archived_sessions(outbox)
     if root is None:
-        return {k: {"held": None, "error": "no data folder on this machine"} for k in LIVE}
+        return {k: {"held": None, "error": "no data folder on this machine", "archived": archived[k]} for k in LIVE}
     store = root / "market_minds"
     ticks, spool = hive_sessions(store / "ticks"), day_folders(store / "spool")
     # T-3186: a day still in the spool counts one symbol until it is compacted: not yet a partial day
@@ -114,10 +153,12 @@ def read_live(root: Path | None, tape_root: Path | None) -> dict[str, dict]:
     bars = hive_sessions(store / "bars_1m")
     tape = day_folders(tape_root)
     missing = "nothing recorded on this machine yet"
-    return {"ticks": {"held": ticks, "error": None if ticks is not None else missing, "uncompacted": in_spool},
-            "bars_1m": {"held": bars, "error": None if bars is not None else missing},
+    return {"ticks": {"held": ticks, "error": None if ticks is not None else missing, "uncompacted": in_spool,
+                      "archived": archived["ticks"]},
+            "bars_1m": {"held": bars, "error": None if bars is not None else missing, "archived": archived["bars_1m"]},
             "quote_tape": {"held": tape, "error": None if tape is not None else
-                           ("the quote tape is off (MIA_QUOTE_TAPE_DIR not set)" if tape_root is None else missing)}}
+                           ("the quote tape is off (MIA_QUOTE_TAPE_DIR not set)" if tape_root is None else missing),
+                           "archived": archived["quote_tape"]}}
 
 
 def _day_text(iso: str | None) -> str | None:
@@ -226,7 +267,10 @@ def read_backfill(root: Path | None) -> dict | None:
 def live_row(key: str, entry: dict, window: list[str], phase: str, collecting: bool | None,
              capture: dict | None = None) -> dict:
     label, what = LIVE[key]
-    held = entry.get("held") or {}
+    live_held = entry.get("held") or {}
+    # T-3374: a session only in the Kite archive (moved off the live volume by the keep rule) is stored, never a gap
+    archived = {d: r for d, r in (entry.get("archived") or {}).items() if d not in live_held}
+    held = {**{d: 0 for d in archived}, **live_held}
     days = sorted(held)
     first, newest = (days[0], days[-1]) if days else (None, None)
     complete = [d for d in days if not window or d <= window[-1]]   # today's partial session is not a "newest held"
@@ -239,7 +283,14 @@ def live_row(key: str, entry: dict, window: list[str], phase: str, collecting: b
     if key in NO_KITE_HISTORY and tone == "check" and gaps and not set(gaps) & set(window[-RECENT_GAP_SESSIONS:]):
         # owner 10 Nov 2026: old gaps of a tape Kite keeps no history of cannot be filled: information, the count only
         word, tone, text = _plural(len(gaps), "old gap"), "ok", "older sessions; not recoverable"
-    partial = partial_sessions(held, window, entry.get("uncompacted") or ()) if key in PER_SYMBOL else []
+    skip = set(entry.get("uncompacted") or ()) | set(archived)   # an archived day's symbol count is not on the volume
+    partial = partial_sessions(held, window, skip) if key in PER_SYMBOL else []
+    in_window = [d for d in window if d in archived]
+    if in_window and word == "Healthy":
+        unmirrored = [d for d in in_window if not archived[d]]
+        text += (f"; {_plural(len(in_window), 'older session')} kept in the archive on D:"
+                 + (" and the external drive" if not unmirrored else
+                    f" ({_plural(len(unmirrored), 'session')} not yet copied to the external drive)"))
     if partial and tone == "ok":
         word, tone = f"{_plural(len(partial), 'partial session')}", "check"
         text = f"held, but far fewer symbols than usual on {', '.join(_day_text(d) for d in partial[-3:])}"
@@ -253,6 +304,7 @@ def live_row(key: str, entry: dict, window: list[str], phase: str, collecting: b
             word, tone, text = "Partial", "check", str(capture.get("plain"))
     return {"id": key, "label": label, "what": what, "kind": "live", "sessions": len(days) or None,
             "count_basis": "held", "first_session": first, "newest_session": newest, "gaps": gaps, "partial": partial,
+            "archived": sorted(archived),
             "word": word, "tone": tone, "text": text}
 
 
@@ -440,7 +492,9 @@ def collect(now: datetime) -> dict:
                             if collector_state.resting(now, reader="ideas.data_collection", schedule=schedule)
                             else _engine_health())
     rest = ops_board.collector_resting(now, schedule=schedule) if engine is None else None
-    return build_view(now, schedule=schedule, live=read_live(root, quote_tape.tape_dir()),
+    from shared.contracts.archive_copy import OUTBOX_ENV, outbox
+    archive = outbox() if os.getenv(OUTBOX_ENV) else None   # T-3374: the Kite archive days, mounted read-only
+    return build_view(now, schedule=schedule, live=read_live(root, quote_tape.tape_dir(), archive),
                       record=record, record_error=record_error, engine=engine, engine_error=engine_error,
                       night=backtest_freshness.night_session(now), collector_rest=rest, capture=read_capture(root), backfill=read_backfill(root))
 
