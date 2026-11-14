@@ -11,7 +11,7 @@ engine replaces that one bar in its series, as a gap refill does (service._merge
 * When: the first bar counts as final at Kite at ``shared.session.first_bar_final_at`` (its end + BAR_SETTLE_SECONDS, the one
   bar-finality bound); the read waits for it.
 * How: ONE read of that minute per stock through market-data (its one Kite history gateway and limiter), caller tag
-  ``FIRST_BAR_CALLER``: not in config/kite_limits.yaml's urgent or bulk list, so the NORMAL lane (behind the urgent gap
+  ``FIRST_BAR_CALLER``: not in market-data's Kite limiter urgent or bulk caller list, so the NORMAL lane (behind the urgent gap
   refills, ahead of the bulk back-fills). A stock Kite has no candle for yet, or a failed read, is asked again after
   ``RETRY_S`` up to ``ATTEMPTS`` times; then it stays provisional, said.
 * Until then the level is labelled ``PROVISIONAL`` ("provisional (live ticks)"): on the scanner row's opening range, on
@@ -34,7 +34,7 @@ from .types import Bar, Condition, Signal
 
 PROVISIONAL = FIRST_BAR_PROVISIONAL   # the words of the /bars contract (shared.contracts.engine_bars)
 SETTLED = "Kite settled first candle"
-FIRST_BAR_CALLER = "signal-engine-first-bar"   # kite_limits.yaml lanes: an unlisted tag is the normal lane
+FIRST_BAR_CALLER = "signal-engine-first-bar"   # the Kite limiter's lanes: an unlisted tag is the normal lane
 ATTEMPTS = 5          # UNCALIBRATED: reads per stock and day before the first bar stays provisional (said on the row)
 RETRY_S = 60.0        # UNCALIBRATED: the wait before a stock without a Kite candle yet is asked again
 STOCK = "STOCK"
