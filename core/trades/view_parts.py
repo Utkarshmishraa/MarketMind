@@ -158,13 +158,13 @@ def totals(positions: dict, closed: list[dict], account: str | None = None) -> d
     if account == book_account().id:
         today = {**base, "net": _num(net.get("value")), "charges": _num(net.get("charges")),
                  "trades": _num(day.get("trades")), "won": _num(day.get("wins")), "lost": _num(day.get("losses")),
-                 "word": _day_word(net), "help": net.get("reason") or net.get("label")}
+                 "word": _day_word(net), "help": net.get("reason") or net.get("label"), **_m2m(net)}
     else:
         own = next((a for a in net.get("tracked") or [] if isinstance(a, dict) and a.get("account") == account), {})
         t = tally([r for r in mine if session and r.get("day") == session])
         today = {**base, "net": _num(own.get("value")), "charges": None, "trades": t["trades"], "won": t["won"],
                  "lost": t["lost"], "word": _day_word(own),
-                 "help": own.get("words") or "This account's own trades today, after charges."}
+                 "help": own.get("words") or "This account's own trades today, after charges.", **_m2m(own)}
     who = {"account": account_meta(account)} if len(kite_session.ACCOUNTS) > 1 else {}
     if not session:
         return {**who, "today": today, "week": {"state": "unreadable", "word": "could not be read",
@@ -177,6 +177,15 @@ def totals(positions: dict, closed: list[dict], account: str | None = None) -> d
                      "no net yet (fills not read)." if t["unknown"] else
                      "Closed this week, after charges. Open P&L is apart.")}
     return {**who, "today": today, "week": week}
+
+
+def _m2m(net: dict) -> dict:
+    """T-3582: today's move from the previous close, before charges (fills_basis.day_net ``m2m.gross``), apart from the
+    day net; when it is not a number its reason goes with it, never a 0 in its place."""
+    m2m = net.get("m2m") if isinstance(net.get("m2m"), dict) else {}
+    value = _num(m2m.get("gross"))
+    return {"m2m": value, "m2m_reason": None if value is not None else
+            m2m.get("reason") or "Today's move from the previous close is not known for this account yet."}
 
 
 def _money_word(value: float | None) -> str:
