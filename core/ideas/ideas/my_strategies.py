@@ -55,8 +55,18 @@ NAME_LINE = "Strategy: "
 WEIGHT_LINE = "Weight: "   # quant review 7 Nov: how much the evidence carries, in plain words; never a rank
 # T-3233 (owner 8 Nov 2026: look for an edge, not 100 % accuracy): every row's grade is one of the research library's tiers, the app's one
 # grader (backtest.research_rules tier_of / TIER_BASIS, T-3231): never a second definition here. A modelled premium is an upper bound and
-# never makes an edge by itself. A label on the alert, the Desk and the card: it never ranks, sizes, gates or orders anything.
+# never makes an edge by itself. A label on the alert, the Desk and the card: it never sizes, gates or orders anything.
+# T-3358 (12 Nov review: 94 of 116 lane alerts were My strategy rows, most NO EDGE): it orders only the Desk's rows inside
+# one band and group (edge_rank): a NO EDGE row is still alerted, labelled and kept, below the Proven / Small edge ones.
 GRADES = {rr.PROVEN: "Proven", rr.SMALL_EDGE: "Small edge", rr.NO_EDGE: "No edge yet"}
+NOT_GRADED = "Not graded"
+NO_EDGE_WORD = GRADES[rr.NO_EDGE]
+_EDGE_RANK = {GRADES[rr.PROVEN]: 0, GRADES[rr.SMALL_EDGE]: 1, NOT_GRADED: 2, GRADES[rr.NO_EDGE]: 3}
+
+
+def edge_rank(word) -> int:
+    """T-3358: a grade word's place on the Desk (0 Proven, 1 Small edge, 2 Not graded or unknown, 3 No edge yet). Pure."""
+    return _EDGE_RANK.get(str(word or "").strip(), _EDGE_RANK[NOT_GRADED])
 ATR_PERIOD = 14
 ONE_MINUTE = timedelta(minutes=1)
 SIDES = {1: "CE", -1: "PE"}

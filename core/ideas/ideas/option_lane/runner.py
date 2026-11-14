@@ -62,7 +62,7 @@ def _mine_windows(settings, params: dict, day: date) -> tuple[dict, dict]:
     windows, grades = {}, {}
     for s in settings.live():
         windows[s.family] = my_strategies.entry_window(settings, params, day, s)
-        grades[s.family] = my_strategies.GRADES.get(s.grade) or "Not graded"
+        grades[s.family] = my_strategies.GRADES.get(s.grade) or my_strategies.NOT_GRADED
     return windows, grades
 
 
