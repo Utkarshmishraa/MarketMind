@@ -1475,6 +1475,20 @@ def equity_trades(ctx: "Context", symbol: str, regime: Callable[[date], str | No
     return trades
 
 
+def equity_signals(symbol: str, daily: list[Bar], bars: list[Bar], minutes: int, params: dict | None = None) -> list[dict]:
+    """T-3587: the EQUITY layer's own ideas on one stock (``simulate_equity`` with SELL kept, as ``equity_trades``) as plain
+    signals for a research row that re-walks them on another instrument: family, side (+1 BUY / -1 SELL), ``entry_at``
+    (the card's time: the next bar opens the trade), the card's stop and first target, and the idea's own time limit in
+    sessions (``time_limit_sessions``: a FLASH buy 10, an intraday cash short 1). ``bars``: the stock's ``minutes`` bars
+    (the layer's 15-minute interval); every session of them is tried, the universe is the caller's."""
+    params = params or load_params()
+    sessions = sorted({b.session for b in bars})
+    ideas = simulate_equity(symbol, daily, bars, minutes, sessions, params, allow_sell=True)
+    return [{"family": i.family, "side": 1 if i.side == "BUY" else -1, "session": i.opened_session, "entry_at": i.entry_at,
+             "stop": float(i.stop), "target": float(i.targets[0]), "sessions": time_limit_sessions(i.horizon, params)}
+            for i in ideas if i.targets]
+
+
 # ── regime cells (T-225) ──────────────────────────────────────────────────────────────────────────────────────
 
 class RegimeContext:
