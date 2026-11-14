@@ -1124,6 +1124,13 @@ def instrument_list_day(now: datetime, schedule: Schedule | None = None) -> date
 BAR_SETTLE_SECONDS = 300.0
 
 
+def first_bar_final_at(opened: datetime) -> datetime:
+    """T-3593: when a session's FIRST 1-minute candle (opening at ``opened``, the schedule's open) counts as final at
+    Kite: its end plus BAR_SETTLE_SECONDS (the one bar-finality bound above). The collector reads Kite's settled first
+    candle of every stock from then on, in place of its tick-built one."""
+    return opened + timedelta(minutes=1, seconds=BAR_SETTLE_SECONDS)
+
+
 def quiet_since(now: datetime, schedule: Schedule | None = None) -> datetime | None:
     """THE quiet-market rule (T-1690 / T-1716, one function for market_data and the server): the F&O close (IST) that
     began the current quiet spell, i.e. no price can move between it and ``now``. None while prices can move: from the

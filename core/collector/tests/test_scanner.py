@@ -392,7 +392,8 @@ def test_row_shape_matches_the_contract():
     assert list(row) == list(S.ROW_KEYS)
     assert row["instrument_token"] == 123 and row["change_abs"] == pytest.approx(3.5) and row["change_pct"] == pytest.approx(3.57)
     assert row["strong"] is True and row["gap_pct"] == pytest.approx(1.22) and row["pdh"] == 99.5
-    assert set(row["orb"]) == {"formed", "high", "low"} and row["prefilter"] == {"ce": True, "pe": False}
+    assert set(row["orb"]) == {"formed", "high", "low", "first_bar"} and row["prefilter"] == {"ce": True, "pe": False}
+    assert row["orb"]["first_bar"]["basis"] == "provisional (live ticks)"   # T-3593: until Kite's settled first candle
     assert row["tick_age_s"] == pytest.approx(1.0)
     assert "GAP_UP" in row["tags"]
 

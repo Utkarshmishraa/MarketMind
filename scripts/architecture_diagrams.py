@@ -74,6 +74,7 @@ JOB_WORDS = {
     "pullback_outcomes": "what happened after each AI pullback read",
     "minute_history": "the day's 1-minute candles (F&O universe)",
     "live_reconcile": "live bars compared with Kite's candles; the day's capture check",
+    "bar_parity": "per live stock family: fired on live tick bars vs fires on Kite's candles",
     "capture_recover": "what the capture check found missing, filled from Kite history",
     "settle_reconcile": "held minute bars compared with Kite's later candles (settle check)",
     "vix_history": "India VIX day + 5-minute bars",
