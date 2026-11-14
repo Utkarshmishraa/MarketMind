@@ -7,6 +7,8 @@ import json
 import sqlite3
 from datetime import datetime, timedelta, timezone
 
+import pytest
+
 import option_charges as oc
 from backtest.tools import alert_filter_lab as lab
 from backtest.tools import friction_table as ft
@@ -119,12 +121,19 @@ def test_stress_charges_the_stop_overrun_only_when_the_stop_has_no_quote():
     assert tape["st_rs"] == 0.0 and candle["st_rs"] < -0.05 * 10.0 * 100 + 0.001
 
 
-def test_index_stress_adds_the_measured_excess_of_real_market_orders():
+def test_index_net_holds_the_measured_market_order_excess_and_the_stress_never_adds_it_again():
+    """T-3370: the excess of real index market orders is in the net itself (backtest costs = paper_costs/4), so the stress
+    on two quoted fills adds nothing more (old code: the stress added it on top of a net without it)."""
     index = {**ROW, "is_index": True, "tradingsymbol": "NIFTY26N1724500CE"}
     got = lab._stressed(index, {"net_rs": 0.0, "exit": 110.0, "exit_basis": "TAPE", "exit_type": "TIME_EXIT", "exit_at": AT}, 0.0)
-    excess = lab.execution_excess_pct(True)
-    assert excess > 0 and lab.execution_excess_pct(False) == 0.0     # stock limit figures are favourably selected: not charged
-    assert got["st_rs"] == round(-(100.0 + 110.0) * excess / 100 * 100, 2)
+    assert got["st_rs"] == 0.0
+    excess = oc.execution_excess_pct(True)
+    costs = oc.backtest_costs(oc.load_costs())
+    led = {"entry_fill": 100.0, "exit_fill": 110.0, "lot_size": 100, "risk_points": 10.0, "entry_fill_basis": "TAPE",
+           "exit_fill_basis": "TAPE", "tradingsymbol": "NIFTY26N1724500CE", "entry_at": AT.isoformat(), "exit_at": AT.isoformat()}
+    without = {**costs, "slippage": {**costs["slippage"], "execution_excess": False}}
+    assert excess > 0 and lab.recost(led, without)["net_rs"] - lab.recost(led, costs)["net_rs"] == \
+        pytest.approx((100.0 + 110.0) * excess / 100 * 100, abs=0.02)
 
 
 def test_the_stop_stress_is_the_mean_of_all_stops_not_the_median_of_initial_ones():

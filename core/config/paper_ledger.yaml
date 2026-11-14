@@ -27,7 +27,11 @@ cost_bases:
   # paper_costs/4 (T-3369, board review 12 Nov 2026): an unquoted stop exit (a candle stop, no recorded bid) pays the
   # measured stop overrun of costs.yaml stop_exit (the larger of it and the half-spread) plus the index market-order
   # excess; a stop priced from a recorded quote already holds its overrun. From the first session after the release.
+  # T-3370 (14 Nov 2026, before any session was priced on this base): every index market-order side also pays the
+  # owner's measured excess over the quoted half-spread (costs.yaml slippage.execution_excess, friction_table.json:
+  # +0.27 % of premium per side, n 134, UNCALIBRATED); stock options are not charged it.
   - version: paper_costs/4
     from_session: "2026-11-16"
     friction_table: true
     stop_exit: true
+    execution_excess: true

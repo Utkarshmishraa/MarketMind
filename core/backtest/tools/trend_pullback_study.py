@@ -11,7 +11,7 @@ below repeats them and its digest is the config_version of every recorded try.
 * Base: a hammer / pin bar, bullish engulfing or bullish harami, then no new daily low for 5 sessions.
 * Entry: the first close above the base's high, bought at the next open. Stop: base low minus 1 daily ATR 14.
 * Exit: Chandelier (highest high since entry minus 3 ATR), or fixed holds of 5, 10, 20, 60 sessions with the stop.
-* Costs: equity delivery (costs.yaml through ``engine.equity_costs``) on Rs 1,00,000; a MODELLED at-the-money monthly call for 2 and 3 sessions, an UPPER BOUND.
+* Costs: equity delivery (costs.yaml through ``option_charges.tariff_round_trip``) on Rs 1,00,000; a MODELLED at-the-money monthly call for 2 and 3 sessions, an UPPER BOUND.
 
     python -m backtest.tools.trend_pullback_study --data <after-close copy> --out <json> --txt <txt> [--record]
 """
@@ -219,9 +219,9 @@ def simulate(o: np.ndarray, h: np.ndarray, l: np.ndarray, c: np.ndarray, atr: np
 
 def net_of(entry: float, exit_price: float, stop: float, block: dict, notional: float = NOTIONAL) -> dict:
     """Delivery result of one long on ``notional`` rupees: net %, net R (move less cost per share, over entry minus stop), rupees and cost."""
-    from backtest.core.engine import equity_costs
+    from option_charges import tariff_round_trip
     qty = max(int(notional // entry), 1)
-    cost = equity_costs(entry, exit_price, qty, "BUY", block)["total"]
+    cost = tariff_round_trip(entry, exit_price, qty, "BUY", block, "equity_delivery")["total"]   # T-3385: the one formula
     rupees = (exit_price - entry) * qty - cost
     return {"net_pct": rupees / (entry * qty) * 100, "net_r": (exit_price - entry - cost / qty) / (entry - stop), "net_rs": rupees, "cost_rs": cost,
             "gross_r": (exit_price - entry) / (entry - stop)}

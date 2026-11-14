@@ -80,7 +80,9 @@ def test_paper_cost_base_4_charges_an_unquoted_stop_exit_and_older_sessions_keep
     old = oc.trade_net(100.0, 50.0, 75, oc.costs_on_base(COSTS, cost_base("2026-11-13")), **kw)
     half = oc.slippage_per_unit(50.0, None, oc.costs_on_base(COSTS, cost_base("2026-11-13")), None,
                                 "NIFTY26N2525000PE", at)
-    assert new["slippage"] - old["slippage"] == pytest.approx((max(half, 2.10) + 50 * EXCESS / 100 - half) * 75, abs=0.02)
+    # T-3370: paper_costs/4 also charges the entry (an index market order) the measured excess; the stop side holds it once
+    assert new["slippage"] - old["slippage"] == pytest.approx(
+        (max(half, 2.10) + 50 * EXCESS / 100 - half + 100 * EXCESS / 100) * 75, abs=0.02)
     quoted = oc.trade_net(100.0, 50.0, 75, oc.costs_on_base(COSTS, cost_base("2026-11-16")), exit_quoted=True, **kw)
     plain = oc.trade_net(100.0, 50.0, 75, oc.costs_on_base(COSTS, cost_base("2026-11-16")), exit_quoted=True,
                          **{**kw, "stop_exit": None})

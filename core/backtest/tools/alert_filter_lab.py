@@ -18,9 +18,9 @@ No premium here is modelled. Entry fill basis FALLBACK = the card price plus the
 T-3132 (finding 6): AS RECORDED is re-costed on one basis here (``recost``, the newest cost base, the measured friction
 table), so old and new sessions pool; the stored row keeps its own session's basis.
 Stress = measured, never assumed (T-3132, config/friction_table.json, ``stressed``): on a side with no quote, the cell's p90
-half-spread instead of its mean; a side with a quote already paid its spread and pays no more of it; the measured
-execution excess of real index market orders on each side of an index trade (stock not charged: its sample is
-favourably selected, the table says so); and the MEAN overrun of the stops priced from quotes, only on a stop exit
+half-spread instead of its mean; a side with a quote already paid its spread and pays no more of it (the measured
+execution excess of real index market orders is in the net itself from paper cost base paper_costs/4, T-3370, so the
+stress no longer adds it again); and the MEAN overrun of the stops priced from quotes, only on a stop exit
 that has no quote of its own. Label: Kite quotes, not independent, one rising market.
 
     python -m backtest.tools.alert_filter_lab --data <copy dir> --from 2026-11-06 --to 2026-11-06 --out result.json
@@ -53,7 +53,7 @@ from ideas.ideas.lifecycle import Idea, step_option
 from ideas.ideas.params import load_params
 from ideas.ideas.series import IST, Bar, bars_from_kite
 from jobs.store_move import _read_only
-from option_charges import (backtest_costs, costs_for, execution_excess_pct, friction_for, load_costs,
+from option_charges import (backtest_costs, costs_for, friction_for, load_costs,
                             trade_net)
 from shared.contracts.event_kinds import STOP_HIT_KINDS
 from shared.contracts.kite_names import INDEX_SPOT_NAMES
@@ -331,7 +331,6 @@ def _stressed(row: dict, p: dict, slip_r: float) -> dict:
     out_quoted = p.get("exit_basis") in QUOTED_EXIT
     extra = _side_extra(row["tradingsymbol"], entry, row["entry_at"], in_quoted) \
         + _side_extra(row["tradingsymbol"], exit_price, p.get("exit_at"), out_quoted)
-    extra += (entry + exit_price) * execution_excess_pct(row["is_index"]) / 100
     slip = slip_r * risk * lot if p["exit_type"] in STOP_HIT_KINDS and not out_quoted else 0
     stressed = p["net_rs"] - extra * lot - slip
     return {**p, "st_r": round(stressed / (risk * lot), 4), "st_rs": round(stressed, 2)}

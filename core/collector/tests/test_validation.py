@@ -18,13 +18,13 @@ def sig(session="2026-10-01", side="CE", entry=100.0, r=1.0, g1=1.0, g15=1.5, ou
                 "1.5": {"outcome": out15, "r": g15, "minutes": 30.0, "ambiguous": False}}}}
 
 
-def test_cost_mirror_matches_the_backtest_engine():
-    from backtest.core import engine as eng
+def test_t3385_intraday_cost_is_the_one_formula_and_a_missing_rate_is_never_0():
+    import option_charges
     for side in ("BUY", "SELL"):
-        ours = v.equity_costs(2500.0, 2512.0, 40, side, BLOCK)
-        theirs = eng.equity_costs(2500.0, 2512.0, 40, side, BLOCK)
-        assert ours["total"] == pytest.approx(theirs["total"], abs=0.05)
-        assert ours["stt"] == pytest.approx(theirs["stt"], abs=0.01)
+        one = option_charges.tariff_round_trip(2500.0, 2512.0, 40, side, BLOCK, "equity_intraday")
+        assert v.intraday_cost(2500.0, 2512.0, 40, side, BLOCK) == one["total"]
+    with pytest.raises(ValueError):
+        v.intraday_cost(2500.0, 2512.0, 40, "BUY", {k: x for k, x in BLOCK.items() if k != "gst_pct"})
 
 
 def test_cost_in_r_is_positive_and_scales_inversely_with_r():

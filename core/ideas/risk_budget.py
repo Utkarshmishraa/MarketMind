@@ -418,13 +418,12 @@ def _backtest_rate(backtest: Any) -> tuple[float | None, int | None]:
 
 
 def entry_facts(out: dict, budget: dict, *, kind: str, side: str, entry: float | None, stop: float | None,
-                lot: int | None, costs: dict | None = None, equity_charges: Any = None) -> dict:
+                lot: int | None, costs: dict | None = None) -> dict:
     """T-1120 (owner 23 Oct 23:10): the account FACTS of one entry card for sizing, never a recommendation (D-006, T-882):
     what one lot (option) or one share (stock) costs, its loss at the stop, the Kite cash and how many lots / shares it
     covers, the modelled charges and the worst case. Every missing fact is in ``unknown`` with its reason; ``text`` is
     the one plain line the Desk shows. Nothing here suggests a size or gates anything.
-    ``equity_charges`` is the backtest's cash-equity formula (backtest.core.engine.equity_costs), passed in by the
-    caller that may import backtest (ideas/router.py), so a stock card uses the one equity charges formula."""
+    A stock card's charges are the one cash-equity formula (option_charges.tariff_round_trip, T-3385)."""
     option = kind == "OPTION"
     unit = "lot" if option else "share"
     buy = side == "BUY"
@@ -461,19 +460,17 @@ def entry_facts(out: dict, budget: dict, *, kind: str, side: str, entry: float |
         else:
             # a stock card: one share, charges on the intraday (MIS) basis of config/costs.yaml (equity_intraday)
             block = (costs if costs is not None else load_costs()).get("equity_intraday")
-            if equity_charges is None:
-                unknown["charges_per_lot"] = "equity charges unknown (no cash-equity charges formula given)"
-            elif not isinstance(block, dict):
+            to_stop = option_charges.tariff_round_trip(entry, stop, 1, side, block, "equity_intraday")
+            if not isinstance(block, dict):
                 unknown["charges_per_lot"] = "equity charges unknown (config/costs.yaml has no equity_intraday block)"
+            elif to_stop is None:
+                unknown["charges_per_lot"] = "equity charges unknown (config/costs.yaml equity_intraday misses a rate)"
             else:
-                try:
-                    facts["charges_per_lot"] = equity_charges(entry, stop, 1, side, block)["statutory_and_broker"]
-                    facts["charges_basis"] = "round trip, entry to stop, intraday (MIS) basis (config/costs.yaml)"
-                    if buy:
-                        facts["worst_case_per_lot"] = round(
-                            entry + equity_charges(entry, 0.0, 1, "BUY", block)["statutory_and_broker"], 2)
-                except Exception as exc:  # noqa: BLE001 - an unknown charge is shown as unknown, never 0
-                    unknown["charges_per_lot"] = f"equity charges unknown ({type(exc).__name__})"
+                facts["charges_per_lot"] = to_stop["statutory_and_broker"]
+                facts["charges_basis"] = "round trip, entry to stop, intraday (MIS) basis (config/costs.yaml)"
+                buy_only = option_charges.tariff_round_trip(entry, 0.0, 1, "BUY", block, "equity_intraday") if buy else None
+                if buy_only is not None:
+                    facts["worst_case_per_lot"] = round(entry + buy_only["statutory_and_broker"], 2)
             if not buy:
                 unknown["worst_case_per_lot"] = "a short stock has no price ceiling"
             elif facts["worst_case_per_lot"] is None:
@@ -512,8 +509,7 @@ def entry_facts(out: dict, budget: dict, *, kind: str, side: str, entry: float |
 
 
 def item_sizing(budget: dict, cfg: dict, subject: dict, backtest: Any = None, daily: dict | None = None,
-                rr_basis: str = "t1", spread: float | None = None, costs: dict | None = None,
-                equity_charges: Any = None) -> dict:
+                rr_basis: str = "t1", spread: float | None = None, costs: dict | None = None) -> dict:
     """Additive, information-only `sizing` block for a pending entry card. Never raises: unknown inputs give
     UNAVAILABLE plus a reason. Option cards size in lots of the contract; equity cards in shares (lot size 1).
     T-927: ``costs`` (load_costs(), read once by a list annotation) saves the per-card costs.yaml parse."""
@@ -548,8 +544,7 @@ def item_sizing(budget: dict, cfg: dict, subject: dict, backtest: Any = None, da
     out["unit"] = "lots" if kind == "OPTION" else "shares"
     try:   # T-1120: the one plain facts line (never a size; information only)
         out["entry_facts"] = entry_facts(out, budget, kind=kind, side=side, entry=_num(subject.get("entry")),
-                                         stop=_num(subject.get("stop")), lot=int(lot) if lot else None, costs=costs,
-                                         equity_charges=equity_charges)
+                                         stop=_num(subject.get("stop")), lot=int(lot) if lot else None, costs=costs)
     except Exception as exc:  # noqa: BLE001 - a display block must never break the inbox
         out["entry_facts"] = {"text": f"sizing facts unknown: not computed ({type(exc).__name__})",
                               "unknown": {"facts": type(exc).__name__}, "information_only": True}

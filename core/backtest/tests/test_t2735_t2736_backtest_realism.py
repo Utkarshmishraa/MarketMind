@@ -52,7 +52,8 @@ def test_backtest_labels_with_the_paper_ledger_slippage(tmp_path):
     assert option_charges.backtest_costs(COSTS, other)["slippage"]["fallback_pct_of_premium_per_side"] == 1.2
     # 100 -> 110, 65 units of NIFTY: the table's cell of each side, per side
     cost = option_charges.costs_for(100.0, 110.0, 65, 1, got, symbol="NIFTY26NOV24000CE")
-    pct = option_charges.friction_for("NIFTY26NOV24000CE", 100.0)["pct"]
+    # T-3370: plus the measured excess of the owner's real index market orders (paper_costs/4 on)
+    pct = option_charges.friction_for("NIFTY26NOV24000CE", 100.0)["pct"] + option_charges.execution_excess_pct(True)
     assert cost["slippage"] == round((100.0 + 110.0) * pct / 100 * 65, 2) and cost["slippage_basis"] == "friction_table"
 
 
