@@ -10959,6 +10959,8 @@ code_constants:
      reason: "Off-market measuring tool only: candles of history behind each line in the replay, long past what an EMA50 remembers of its seed; no trading value."}
   - {file: core/trades/live_ticks.py, class: OPERATIONS, names: ["RESTING_BACKOFF_S"],
      reason: "T-3305: the off-market retry waits of the trades tick feed while the collector rests (shared.session quiet spell): retry/backoff pacing, no trading value"}
+  - {file: core/trades/account_reads.py, class: OPERATIONS, names: ["PEER_STARTING_BACKOFF_S"],
+     reason: "T-3600: retry waits while a local peer (broker, collector) refuses the connection because it is starting: retry/backoff pacing, no trading value"}
   - {file: core/trades/at_open.py, class: OPERATIONS, names: ["CACHE_SECONDS"],
      reason: "T-2764: how long the GIFT NIFTY estimate read from market-data is kept (it changes at most every 5 min): a cache, no trading value"}
   - {file: core/trades/kite_calcs.py, class: OPERATIONS, names: ["CACHE_SECONDS", "MARGIN_SECONDS", "HISTORY_READS"],
