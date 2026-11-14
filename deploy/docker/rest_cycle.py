@@ -810,6 +810,60 @@ def start_step(state: dict, new_state: dict, now: float, *, window: dict | None,
     return decision
 
 
+def feed_ref(smoke_dir: Path = SMOKE_DIR) -> str:
+    """T-2442: the collector's commit from its own desired record (desired-collector.json), else
+    last-good-collector.txt; '' when neither is known."""
+    return next(iter(desired_stack(smoke_dir, DESIRED_COLLECTOR_FILE, services=tuple(FEED),
+                                   fallback=last_good(name="last-good-collector.txt")).values()), "")
+
+
+def vm_restart_feed_step(state: dict, new_state: dict, now: float, *, down_at: float | None, resting: bool,
+                         maintenance: bool, deploying: str, morning_start: bool, dry_run: bool, launch,
+                         state_dir: Path = STATE_DIR, smoke_dir: Path = SMOKE_DIR) -> dict:
+    """T-3598 (14 Nov 2026 14:59: `wsl --shutdown`; Docker started the app containers again (unless-stopped), the
+    collector (restart "no", its own project) stayed down until `mm start -NoWait` by hand): a Docker / WSL restart is
+    treated like a PC restart. ``down_at``: watchdog.collector_down_with_docker, the FinishedAt of a collector container
+    that is STOPPED because Docker restarted under it (never a removed one: a rest or a deploy; never a crash: that
+    stays an incident; never a running one). It is started ONCE per stopped container from its existing image
+    (`Run-Docker feed-up -StartOnly`: no build, no recreate of a running collector), on any day and at any time, never
+    while the stack rests for the night, never inside a deploy, never when the morning start of this run starts the
+    stack anyway (``morning_start``). One rest-log line per start. {"action": "start-collector"|"none", "reason"}."""
+    mine = dict(state.get("vm_feed") or {})
+    new_state["vm_feed"] = mine
+    when = datetime.fromtimestamp(now, timezone.utc)
+
+    def no(why: str) -> dict:
+        return {"action": "none", "reason": why}
+    if down_at is None:
+        return no("no collector stopped by a Docker restart")
+    if resting:
+        return no("the stack rests for the night: scripts\\mm.ps1 start starts it")
+    if maintenance:
+        return no("a deploy is running (maintenance flag)")
+    if deploying:
+        return no(f"a deploy holds the deploy lock ({deploying})")
+    if morning_start:
+        return no("the morning start of this run starts the whole stack")
+    if mine.get("down_at") == down_at:
+        return no(f"already started once after this Docker restart (at {mine.get('at')}): a collector that does not "
+                  "stay up is an incident (scripts\\mm.ps1 start)")
+    sha = feed_ref(smoke_dir)
+    if not sha:
+        return no("no collector record (desired-collector.json, last-good-collector.txt): scripts\\mm.ps1 start")
+    stopped = datetime.fromtimestamp(down_at, timezone.utc).isoformat()
+    decision = {"action": "start-collector", "sha": sha,
+                "reason": f"the collector stopped at {stopped} when Docker / WSL restarted (the app containers came "
+                          f"back, it has restart \"no\"): started from its existing image {sha[:8]} (no build)"}
+    if dry_run:
+        return decision
+    mine.update(down_at=down_at, at=when.isoformat())
+    log_row(state_dir, {"at": when.isoformat(), "event": "vm_restart_collector_start", "sha": sha[:8],
+                        "stopped_at": stopped, "reason": decision["reason"]})
+    launch(run_docker("feed-up", "-Ref", sha, "-StartOnly"))
+    decision["result"] = "collector start launched"
+    return decision
+
+
 AI_START_RETRY_S = 10 * 60   # T-2883: a local AI that did not answer after a start is tried again 10 min later
 AI_START_MAX = 3             # then given up for the day (one rest-log line), never a start every minute
 
@@ -1782,9 +1836,7 @@ def do_start(host, *, state_dir: Path = STATE_DIR, wait_login: bool = True, logi
         return 1
     # T-2123: the collector's own project, started from its existing image (-StartOnly: never a build, never a
     # recreate of a running collector, so allowed at any time); it joins the app network started just above
-    feed_sha = (next(iter(desired_stack(smoke_dir, DESIRED_COLLECTOR_FILE, services=tuple(FEED),
-                                        fallback=last_good(name="last-good-collector.txt")).values()), "")
-                or sha)   # T-2442: the collector's own record
+    feed_sha = feed_ref(smoke_dir) or sha   # T-2442: the collector's own record
     # 4 Nov 08:38 IST: `mm start` printed "collector start FAILED (Run-Docker exit 1)" while the collector ran healthy on
     # its recorded image (the morning start had started it at 08:00; feed-up refused in the change freeze because a
     # collector was running) and skipped every readiness step after it. A running collector is never started again.
