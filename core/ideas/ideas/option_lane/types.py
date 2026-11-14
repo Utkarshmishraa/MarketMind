@@ -73,6 +73,9 @@ class LaneDeps:
     # T-3362: the session's F&O ban status (ideas.ideas.ban_gate.status on the service's ban list store; called on a
     # worker thread). None: no ban store (a replay, a test): the ban check is not judged, as ban_gate says
     ban: Callable[[date], dict | None] | None = None
+    # T-3594: (instrument token, session) -> the underlying's GET /bars first_bar block (ideas.bar_source.first_bar). None:
+    # not known (a replay, a test): no opening range is labelled provisional
+    first_bar: Callable[[int, date], dict | None] | None = None
 
 
 @dataclass(frozen=True)

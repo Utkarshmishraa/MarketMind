@@ -433,7 +433,36 @@ class EngineBars:
         if parsed is None:
             self._back_off(ENDPOINT_BACKOFF_S, "malformed")
             return None
+        remember_first_bar(token, body, parsed[2])
         return parsed
+
+
+# T-3594: the newest first_bar block of each stock's GET /bars answer (collector/first_bar.py read_view), by token and by
+# symbol, with its IST day: what the decisions' opening-range text and the alert lifecycle's correction note read. Only
+# what the engine already sent (no request of its own); a token the engine never answered for has none (nothing said).
+_FIRST_BAR: dict[tuple[str, object], tuple[object, dict]] = {}
+
+
+def remember_first_bar(token: int, body, through: datetime) -> None:
+    block = engine_bars.first_bar_block(body)
+    if block is None:
+        return
+    day = through.astimezone(IST).date()
+    _FIRST_BAR[("token", int(token))] = (day, block)
+    if isinstance(body.get("symbol"), str) and body["symbol"]:
+        _FIRST_BAR[("symbol", body["symbol"].upper())] = (day, block)
+
+
+def first_bar(*, day, token: int | None = None, symbol: str | None = None) -> dict | None:
+    """The first_bar block the engine last sent for ``token`` (or ``symbol``) on ``day``; None: not known."""
+    key = ("token", int(token)) if token is not None else ("symbol", str(symbol or "").upper())
+    got = _FIRST_BAR.get(key)
+    return got[1] if got is not None and got[0] == day else None
+
+
+def first_bars(day) -> dict[str, dict]:
+    """{symbol: first_bar block} of every stock the engine answered for on ``day``."""
+    return {k[1]: v[1] for k, v in list(_FIRST_BAR.items()) if k[0] == "symbol" and v[0] == day}
 
 
 _DEFAULT: list[EngineBars] = []

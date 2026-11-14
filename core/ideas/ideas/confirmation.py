@@ -32,7 +32,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterable
 
 from shared.contracts import indicators as mi
-from shared.contracts.engine_bars import KNOWN_SESSION, resample
+from shared.contracts.engine_bars import FIRST_BAR_PROVISIONAL, KNOWN_SESSION, first_bar_provisional, resample
 from shared.observability.percentile import percent_rank
 from ideas.clock import ist_hhmm
 from ideas.ideas.series import IST, Bar
@@ -187,6 +187,13 @@ class Inputs:
     breadth: dict | None = None            # {vote, text}: no breadth is recorded at signal time today
     rate: float | None = None              # the risk-free rate (ideas.yaml options.risk_free_rate)
     sessions_to_expiry: Callable[[date, date], int] | None = None
+    # T-3594: the underlying's first_bar block of GET /bars (bar_source.first_bar), None = not known (said nothing)
+    first_bar: dict | None = None
+
+
+def _or_note(inp: Inputs) -> str:
+    """T-3594: " (opening range provisional (live ticks))" while the session's first bar is the tick-built one."""
+    return f" (opening range {FIRST_BAR_PROVISIONAL})" if first_bar_provisional(inp.first_bar) else ""
 
 
 class _Bars:
@@ -236,7 +243,7 @@ def _orb(b: _Bars, inp: Inputs, t: dict) -> dict:
     side = 1 if close > hi else -1 if close < lo else 0
     where = (f"above the opening-range high {_fmt(hi)}" if side > 0 else f"below the opening-range low {_fmt(lo)}"
              if side < 0 else f"inside the opening range {_fmt(lo)}-{_fmt(hi)}")
-    return _read(side * inp.direction, f"close {_fmt(close)} {where}", round(close, 2))
+    return _read(side * inp.direction, f"close {_fmt(close)} {where}{_or_note(inp)}", round(close, 2))
 
 
 def _prev_levels(b: _Bars, inp: Inputs, t: dict) -> dict:
@@ -291,6 +298,7 @@ def _retest(b: _Bars, inp: Inputs, t: dict) -> dict:
     if not broken:
         return _read(0, "no level broken in the card's direction yet")
     name, level = min(broken, key=lambda x: abs(close - x[1]))   # the nearest broken level
+    note = _or_note(inp) if name.startswith("opening-range") else ""
     tol = t["retest_atr_fraction"] * atr
     crossed = False
     for bar in b.session:
@@ -300,8 +308,8 @@ def _retest(b: _Bars, inp: Inputs, t: dict) -> dict:
         touch = bar.low <= level + tol if d > 0 else bar.high >= level - tol
         if touch and d * (bar.close - level) > 0:
             when = ist_hhmm(bar.ts + timedelta(minutes=b.minutes))
-            return _read(1, f"retested the {name} {_fmt(level)} at {when} and held", round(level, 2))
-    return _read(0, f"broke the {name} {_fmt(level)}, no retest yet", round(level, 2))
+            return _read(1, f"retested the {name} {_fmt(level)} at {when} and held{note}", round(level, 2))
+    return _read(0, f"broke the {name} {_fmt(level)}, no retest yet{note}", round(level, 2))
 
 
 # trend -------------------------------------------------------------------------------------------------------------

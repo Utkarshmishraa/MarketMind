@@ -94,8 +94,10 @@ async def views(deps, roots: list[str], day: date, at: datetime, win, qcfg: dict
         elif not minutes[tok]:
             out[root] = f"no {root} 1-minute bars today"
         else:
+            fb = getattr(deps, "first_bar", None)
             out[root] = View(root, at, day, win.opened, minutes[tok], series[tok],
-                             series.get(nifty) if nifty is not None else None, qcfg)
+                             series.get(nifty) if nifty is not None else None, qcfg,
+                             first_bar=fb(tok, day) if fb is not None else None)
     return out
 
 

@@ -39,7 +39,7 @@ def _parts(adx=True, ema=True, market=False, level=True) -> dict:
 @pytest.fixture
 def judged(monkeypatch):
     def run(parts, cfg=None):
-        monkeypatch.setattr(qualify, "components", lambda trigger, bars, cfg, market=None: parts)
+        monkeypatch.setattr(qualify, "components", lambda trigger, bars, cfg, market=None, first_bar=None: parts)
         return qualify.judge(SimpleNamespace(level=1500.0, side="CE", bar_close_at=AT), [], cfg or _cfg())
     return run
 
