@@ -10,7 +10,7 @@ compared (HIST_BACKFILL bars are Kite's own candle). Per class (STOCK / INDEX / 
   a high that live missed shows as > 0, a low as < 0), share over ``CLOSE_BP`` / ``RANGE_BP`` (the 7 Nov capture
   audit's thresholds), median and p90 of the absolute difference.
 - triggers, each computed on both bar sets with the same code (pure functions below, the same minutes only):
-  ``ORB60`` the 09:15-10:14 opening range and the first later close beyond it (same side and same minute?);
+  ``ORB60`` the opening range of the first 60 bars and the first later close beyond it (same side and same minute?);
   ``CLOSE_BREAK20`` a close above the highest high (or below the lowest low) of the prior 20 bars;
   ``WICK_BREAK20`` the same with the bar's high / low (a wick trigger, as a staged breakdown's level touch);
   ``EMA44_CROSS`` the close crossing its 44-bar EMA. Agreement = events on both at the same minute / events on
@@ -25,14 +25,13 @@ import argparse
 import gzip
 import json
 from collections import defaultdict
-from datetime import date, datetime, timezone, timedelta
+from datetime import date, datetime
 from pathlib import Path
 from statistics import median
 
-IST = timezone(timedelta(hours=5, minutes=30))
 CLOSE_BP = 5.0      # 7 Nov capture audit: a close more than 5 bp from Kite's
 RANGE_BP = 20.0     # and an open / high / low more than 20 bp
-ORB_END = "10:15"   # the opening range is the bars opening before this minute (09:15 session open)
+ORB_BARS = 60       # the opening range: the session's first 60 one-minute bars both sets hold
 LOOKBACK = 20
 EMA_N = 44
 
@@ -44,22 +43,23 @@ def _bp(kite: float, live: float, ref: float) -> float:
 
 
 def price_diffs(kite: dict[str, Bar], live: dict[str, Bar]) -> list[tuple[float, float, float, float]]:
-    """(open, high, low, close, minute) differences in bp of the Kite close, on the minutes both hold."""
+    """(open, high, low, close, first) differences in bp of the Kite close on the minutes both hold; ``first``: the
+    session's first common bar (the opening print)."""
     out = []
-    for m in sorted(set(kite) & set(live)):
+    for n, m in enumerate(sorted(set(kite) & set(live))):
         k, l = kite[m], live[m]
-        out.append((*(_bp(k[i], l[i], k[4]) for i in (1, 2, 3, 4)), m))
+        out.append((*(_bp(k[i], l[i], k[4]) for i in (1, 2, 3, 4)), n == 0))
     return out
 
 
 def orb60(bars: list[Bar]) -> tuple | None:
     """(range high, range low, first break minute, side) or None without a range; side None when no break."""
-    rng = [b for b in bars if b[0] < ORB_END]
+    rng = bars[:ORB_BARS]
     if not rng:
         return None
     hi, lo = max(b[2] for b in rng), min(b[3] for b in rng)
-    for b in bars:
-        if b[0] >= ORB_END and (b[4] > hi or b[4] < lo):
+    for b in bars[ORB_BARS:]:
+        if b[4] > hi or b[4] < lo:
             return hi, lo, b[0], "UP" if b[4] > hi else "DOWN"
     return hi, lo, None, None
 
@@ -132,10 +132,10 @@ def summarize(days: list[dict]) -> dict:
     def off(d):   # any field beyond its threshold
         return abs(d[3]) > CLOSE_BP or max(abs(d[0]), abs(d[1]), abs(d[2])) > RANGE_BP
 
-    first = [d for d in diffs if d[4] == "09:15"]
-    rest = [d for d in diffs if d[4] != "09:15"]
-    out["share_off_at_0915"] = round(sum(map(off, first)) / len(first), 4) if first else None
-    out["share_off_after_0915"] = round(sum(map(off, rest)) / len(rest), 4) if rest else None
+    first = [d for d in diffs if d[4]]
+    rest = [d for d in diffs if not d[4]]
+    out["share_off_first_bar"] = round(sum(map(off, first)) / len(first), 4) if first else None
+    out["share_off_later_bars"] = round(sum(map(off, rest)) / len(rest), 4) if rest else None
     by_session: dict[str, list] = defaultdict(list)
     for day in days:
         by_session[day["session"]].extend(day["diffs"])
@@ -157,8 +157,8 @@ def summarize(days: list[dict]) -> dict:
 # ── IO: the stored data of a volume copy ──
 
 def _ist_minute(ts: str) -> tuple[str, str]:
-    t = datetime.fromisoformat(ts.replace("+0530", "+05:30"))
-    t = t.astimezone(IST)
+    from backtest.core.engine import IST
+    t = datetime.fromisoformat(ts.replace("+0530", "+05:30")).astimezone(IST)
     return t.date().isoformat(), t.strftime("%H:%M")
 
 
@@ -173,8 +173,9 @@ def kite_bars(path: Path, sessions: set[str]) -> dict[str, dict[str, Bar]]:
     return out
 
 
-def live_bars(folder: Path, day: str, until: str) -> dict[str, Bar]:
+def live_bars(folder: Path, day: str) -> dict[str, Bar]:
     import pyarrow.parquet as pq
+    from backtest.core.engine import IST
     path = folder / f"date={day}" / "part.parquet"
     if not path.exists():
         return {}
@@ -183,8 +184,7 @@ def live_bars(folder: Path, day: str, until: str) -> dict[str, Bar]:
         if r.get("source") != "TICKS":
             continue
         m = r["ts_open"].astimezone(IST).strftime("%H:%M")
-        if "09:15" <= m < until:
-            out[m] = (m, float(r["o"]), float(r["h"]), float(r["l"]), float(r["c"]))
+        out[m] = (m, float(r["o"]), float(r["h"]), float(r["l"]), float(r["c"]))
     return out
 
 
@@ -203,11 +203,10 @@ def run(data: Path, first: date, last: date) -> dict:
         if not source.exists():
             continue
         cls = "OPTION" if option else ("INDEX" if symbol.startswith("NIFTY") else "STOCK")
-        until = "15:30" if option else "15:15"   # stocks / indices compared over the CAS-era 09:15-15:15 window
         kite = kite_bars(source, sessions)
         for day in sorted(sessions):
-            live = live_bars(folder, day, until)
-            k = {m: b for m, b in kite.get(day, {}).items() if "09:15" <= m < until}
+            live = live_bars(folder, day)
+            k = kite.get(day, {})
             if len(set(k) & set(live)) < 30:
                 continue
             days_by_class[cls].append(compare_day(k, live, day))

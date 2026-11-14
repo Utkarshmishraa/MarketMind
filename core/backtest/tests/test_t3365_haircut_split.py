@@ -3,6 +3,7 @@ in each driver group; a group under the minimum sample is THIN, never MEASURED. 
 from __future__ import annotations
 
 from backtest import model_bound
+from ideas.ideas.type_lifecycle import row_haircut
 from backtest.tools import haircut_split as H
 
 
@@ -38,7 +39,7 @@ def test_a_small_group_is_thin_and_a_large_one_measured():
     assert got["ci95_rs"][0] < got["mean_gap_rs"] < got["ci95_rs"][1]
 
 
-# ── the proof rule's per-row haircut (backtest.model_bound.row_haircut -> ideas type_lifecycle._haircut) ──
+# ── the proof rule's per-row haircut (backtest.row_haircut -> ideas type_lifecycle._haircut) ──
 
 BENCH = {"measured_on": "2026-11-14", "model_gain_rs_per_trade": 180.0,
          "by_row": {"BIG|CE": {"model_gain_rs_per_trade": 300.0, "trades": 150, "sessions": 20, "basis": "MEASURED"},
@@ -47,17 +48,17 @@ BENCH = {"measured_on": "2026-11-14", "model_gain_rs_per_trade": 180.0,
 
 
 def test_a_measured_row_above_the_pool_is_cut_by_its_own_figure():
-    assert model_bound.row_haircut(BENCH, "BIG", "CE") == {"rs_per_trade": 300.0, "basis": "MEASURED",
+    assert row_haircut(BENCH, "BIG", "CE") == {"rs_per_trade": 300.0, "basis": "MEASURED",
                                                           "key": "BIG|CE", "trades": 150}
 
 
 def test_a_lower_thin_or_missing_row_keeps_the_pooled_figure():
     # old code: one pooled figure for every row; a lower in-sample split never loosens the proof rule
-    assert model_bound.row_haircut(BENCH, "SMALL", "CE")["rs_per_trade"] == 180.0
-    thin = model_bound.row_haircut(BENCH, "THINROW", "PE")
+    assert row_haircut(BENCH, "SMALL", "CE")["rs_per_trade"] == 180.0
+    thin = row_haircut(BENCH, "THINROW", "PE")
     assert thin["rs_per_trade"] == 180.0 and thin["basis"] == "POOLED_UNCALIBRATED"
-    assert model_bound.row_haircut(BENCH, "NEW", "CE")["basis"] == "POOLED_UNCALIBRATED"
-    assert model_bound.row_haircut(None, "BIG", "CE") is None
+    assert row_haircut(BENCH, "NEW", "CE")["basis"] == "POOLED_UNCALIBRATED"
+    assert row_haircut(None, "BIG", "CE") is None
 
 
 def test_the_committed_block_reads_with_its_rows():

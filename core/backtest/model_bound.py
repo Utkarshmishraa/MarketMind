@@ -61,26 +61,6 @@ def benchmark(config: dict | None = None) -> dict | None:
         return None
 
 
-def row_haircut(bench: dict | None, family: str | None, side: str | None) -> dict | None:
-    """T-3365: the haircut of one backtest row (FAMILY|SIDE) as {rs_per_trade, basis, key, trades}, None when the
-    benchmark cannot be read (the proof rule then fails closed). A MEASURED split (enough trades and sessions,
-    backtest.tools.haircut_split) larger than the pooled figure is the row's figure; a THIN, missing or smaller split
-    keeps the pooled figure (a haircut never loosens the proof rule on an in-sample split), named UNCALIBRATED when
-    the row has no measured split of its own."""
-    if not bench:
-        return None
-    pooled = _number(bench.get("model_gain_rs_per_trade"))
-    if pooled is None or pooled < 0:
-        return None
-    key = f"{family}|{side}"
-    cell = (bench.get("by_row") or {}).get(key)
-    if cell and cell.get("basis") == MEASURED and cell["model_gain_rs_per_trade"] > pooled:
-        return {"rs_per_trade": cell["model_gain_rs_per_trade"], "basis": MEASURED, "key": key,
-                "trades": cell.get("trades")}
-    return {"rs_per_trade": pooled, "key": key, "trades": (cell or {}).get("trades"),
-            "basis": "POOLED" if cell and cell.get("basis") == MEASURED else "POOLED_UNCALIBRATED"}
-
-
 def text_of(bench: dict | None) -> str:
     """'Modelled option prices: an upper bound (recorded prices lost ₹180 more per trade)', in plain words."""
     from shared.contracts.money import rupees

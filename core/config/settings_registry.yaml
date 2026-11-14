@@ -6868,7 +6868,7 @@ settings:
   risk_class: TRADING_RULE
   status: UNCALIBRATED
   enforcement: ENFORCED
-  enforcement_evidence: 'ideas/ideas/type_lifecycle.py _haircut (from each MODELLED row''s upper_bound.benchmark, backtest/model_bound.py row_haircut: T-3365 an optional by_row FAMILY|SIDE block from backtest.tools.haircut_split; a MEASURED row above the pooled figure is cut by its own, a THIN, missing or lower row keeps the pooled one) -> ideas/ideas/card_readiness.py type_proof'
+  enforcement_evidence: 'ideas/ideas/type_lifecycle.py _haircut (from each MODELLED row''s upper_bound.benchmark, backtest/model_bound.py; T-3365 row_haircut here: an optional by_row FAMILY|SIDE block from backtest.tools.haircut_split; a MEASURED row above the pooled figure is cut by its own, a THIN, missing or lower row keeps the pooled one) -> ideas/ideas/card_readiness.py type_proof'
   decided_by: ARCHITECT
   how_to_change: 'Replace the figures when the benchmark (backtest.tools.iv_benchmark) is run again: ask your developer or assistant.'
   note: 'UNCALIBRATED, not VALIDATED_BY_FIT: the 6 Nov benchmark (local-data/reviews/2026-11-06-option-pricing-benchmark.txt, 1,191 REAL_OPTION trades 28 Sep-4 Nov 2026, session-bootstrap interval Rs +94 .. +261) is a measurement with its method written before the numbers, but it has no committed pre-registration file and no holdout_spent.jsonl row, so it does not meet the fit evidence. One pooled figure: the per-group bias differs (index Rs +375, STAGED_BREAKOUT Rs +251, INTRADAY_BREAKOUT Rs +59 a trade).'

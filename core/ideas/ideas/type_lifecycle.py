@@ -53,19 +53,42 @@ def type_of_backtest_row(row: dict) -> tuple[str, str, str] | None:
     return None
 
 
+MEASURED = "MEASURED"   # T-3365: a by_row split with the sample (backtest.model_bound / haircut_split)
+
+
+def row_haircut(bench: dict | None, family: str | None, side: str | None) -> dict | None:
+    """T-3365: the haircut of one backtest row (FAMILY|SIDE) as {rs_per_trade, basis, key, trades}, None when the
+    benchmark cannot be read (the proof rule then fails closed). A MEASURED split (enough trades and sessions,
+    backtest.tools.haircut_split, parsed by backtest.model_bound.benchmark) larger than the pooled figure is the row's figure; a THIN, missing or smaller split
+    keeps the pooled figure (a haircut never loosens the proof rule on an in-sample split), named UNCALIBRATED when
+    the row has no measured split of its own."""
+    if not bench:
+        return None
+    pooled = bench.get("model_gain_rs_per_trade")
+    if not isinstance(pooled, (int, float)) or isinstance(pooled, bool) or not pooled >= 0:
+        return None
+    pooled = float(pooled)
+    key = f"{family}|{side}"
+    cell = (bench.get("by_row") or {}).get(key)
+    if cell and cell.get("basis") == MEASURED and float(cell["model_gain_rs_per_trade"]) > pooled:
+        return {"rs_per_trade": float(cell["model_gain_rs_per_trade"]), "basis": MEASURED, "key": key,
+                "trades": cell.get("trades")}
+    return {"rs_per_trade": pooled, "key": key, "trades": (cell or {}).get("trades"),
+            "basis": "POOLED" if cell and cell.get("basis") == MEASURED else "POOLED_UNCALIBRATED"}
+
+
 def _haircut(priced: list[dict], weight: int) -> dict:
     """T-3009 (owner decision 6 Nov 2026 05:30 IST): a backtest figure from MODELLED option prices counts for the proof
     only after a haircut of the measured modelled-price bias per modelled trade (the 6 Nov option-pricing benchmark:
     the model gave Rs 180 a trade more than the recorded premiums; ONE config value, backtest.yaml
     modelled_premium_benchmark.model_gain_rs_per_trade, which every MODELLED row carries in ``upper_bound.benchmark``).
     A row's modelled trades are its ``modelled_trades`` (all its trades when it has an upper bound and no count).
-    T-3365: each row is cut by its own figure (``model_bound.row_haircut``: the row's measured FAMILY|SIDE gap when
+    T-3365: each row is cut by its own figure (``row_haircut``: the row's measured FAMILY|SIDE gap when
     that split has the sample and is larger than the pooled one, else the pooled figure, never below it).
     -> {modelled_trades, haircut_rs_per_trade (the modelled-trade-weighted cut), haircut_basis (one per modelled
     row), expectancy_after_haircut_rs}: the trade-weighted net per trade with every modelled trade cut by its row's
     haircut; with no modelled trade the figure is unchanged (recorded prices); with modelled trades and no readable
     benchmark it is None (fails closed)."""
-    from backtest.model_bound import row_haircut
     modelled, cut_total, stamps, bases = 0, 0.0, set(), []
     total = 0.0
     for f in priced:
