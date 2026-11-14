@@ -21,7 +21,7 @@ from collections import Counter
 from datetime import date, datetime, time, timedelta
 from hashlib import sha256
 from pathlib import Path
-from shared.data_dirs import BACKTEST_DATA_DIR, IDEAS_DATA_DIR   # T-2508: the data keeps its folder
+from shared.data_dirs import BACKTEST_DATA_DIR   # T-2508: the data keeps its folder
 from typing import Any, Iterable
 
 import yaml
@@ -493,7 +493,7 @@ def main() -> None:
     parser.add_argument("--mode", choices=["replay", "live"], default="replay")
     parser.add_argument("--data-dir", default=str(BACKTEST_DATA_DIR), help="backtest data (bar caches, catalogue)")
     parser.add_argument("--ideas-db", default=None,
-                        help="replay: required (a Test-a-day run's sandbox database); live: orchestrator/data/orchestrator.sqlite3")
+                        help="replay: required (a Test-a-day run's sandbox database); live: the ideas store (its owner's path)")
     parser.add_argument("--reference", default=None,
                         help="reference alerts JSON (default: $MIA_REFERENCE_ALERTS; none = comparison skipped, T-3505)")
     parser.add_argument("--out", default=str(reports_dir()), help="default: backtest.paths.reports_dir()")
@@ -502,7 +502,8 @@ def main() -> None:
     data = Path(args.data_dir)
     if args.mode == "replay" and not args.ideas_db:
         parser.error("--mode replay needs --ideas-db (the shared replay.sqlite3 is retired, T-1851/T-1857)")
-    db = Path(args.ideas_db) if args.ideas_db else IDEAS_DATA_DIR / "orchestrator.sqlite3"
+    from ideas.config import trading_db_path   # T-3023: the ideas store's one place, from its owner
+    db = Path(args.ideas_db) if args.ideas_db else trading_db_path()
     cfg = load_configs()
     catalogue_path = data / "catalogue" / "nfo_options.json"
     catalogue = json.loads(catalogue_path.read_text(encoding="utf-8"))["rows"] if catalogue_path.exists() else []

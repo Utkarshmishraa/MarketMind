@@ -19,7 +19,7 @@ from pathlib import Path
 
 import numpy as np
 
-from ideas.ideas.series import IST
+from shared.session import IST
 from backtest.selection.model import auc, brier, fit, log_loss, reliability, score_rows
 from backtest.splits import calibration_sessions, embargo_sessions, embargoed_split, load_validation, walk_forward
 

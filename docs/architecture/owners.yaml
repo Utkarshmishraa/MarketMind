@@ -215,8 +215,6 @@ domains:
           - {path: core/backtest/sandbox/run_day.py, store: orchestrator.sqlite3, reason: "Test a day: copies an after-close backup of the ideas store into the run folder (read-only source) and runs the live store on that copy", ticket: T-1390}
           - {path: core/backtest/sandbox/day_runs.py, store: orchestrator.sqlite3, reason: "Test a day: reads a finished run's sandbox copy of the ideas store (read-only, in the run folder) for the Desk TEST time slider; never the live store", ticket: T-1392}
           - {path: core/backtest/sandbox/sample_run.py, store: orchestrator.sqlite3, reason: "local copy only: writes the SIMULATED sample run's sandbox inbox in its run folder of the dev stack (never the live store)", ticket: T-2585}
-          - {path: core/backtest/tools/fetch_session_options.py, store: orchestrator.sqlite3, reason: *RESEARCH_READER, ticket: T-2994}
-          - {path: core/backtest/tools/scoreboard.py, store: orchestrator.sqlite3, reason: *RESEARCH_READER, ticket: T-2994}
           - {path: scripts/runtime_state.py, store: orchestrator.sqlite3, reason: *OPS_READER, ticket: T-2994}
 
   - id: alerts
@@ -515,7 +513,6 @@ import_boundaries:   # (importing file, imported service package) pairs allowed 
     - {path: core/backtest/tools/cm_bhavcopy.py, imports: ideas, reason: *JO, ticket: T-1582}
     - {path: core/backtest/core/gate_store.py, imports: ideas, reason: *JO, ticket: T-2994}
     - {path: core/backtest/core/incremental.py, imports: ideas, reason: *JO, ticket: T-2994}
-    - {path: core/backtest/core/stale_check.py, imports: ideas, reason: *JO, ticket: T-2994}
     - {path: core/backtest/replay_ideas.py, imports: ideas, reason: *JO, ticket: T-2994}
     - {path: core/backtest/core/regime_report.py, imports: ideas, reason: "the regime report replays the live regime classifier (ideas.ideas.regime on ideas.indicators) on the backtest cache, the one classifier; it moved here from the deleted staged replay, which held the same exception", ticket: T-3266}
     - {path: core/backtest/core/ema44.py, imports: ideas, reason: *JO, ticket: T-3021}
@@ -538,7 +535,6 @@ import_boundaries:   # (importing file, imported service package) pairs allowed 
     - {path: core/backtest/selection/dataset.py, imports: ideas, reason: *JO, ticket: T-2994}
     - {path: core/backtest/selection/features.py, imports: ideas, reason: *JO, ticket: T-2994}
     - {path: core/backtest/selection/regime.py, imports: ideas, reason: *JO, ticket: T-2994}
-    - {path: core/backtest/selection/walkforward.py, imports: ideas, reason: *JO, ticket: T-2994}
     - {path: core/backtest/tools/catalogue.py, imports: ideas, reason: *JO, ticket: T-2994}
     - {path: core/backtest/tools/fetch_session_options.py, imports: ideas, reason: *JO, ticket: T-2994}
     - {path: core/backtest/tools/fetch_signal_contracts.py, imports: ideas, reason: "after-close job reads the session's engine signals and ideas through the owner's own readers (ideas.signal_router.session_signal_contracts, IdeaStore.ideas), SELECT only, never a copy of their schema", ticket: T-3252}
