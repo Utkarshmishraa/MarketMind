@@ -220,7 +220,8 @@ def compute_line(summary: dict) -> str:
             f"units; {summary.get('computed_sessions')} of {summary.get('sessions')} sub-unit sessions computed "
             f"({'incremental store' if summary.get('incremental') else 'no store'}"
             f"{', full requested' if summary.get('full_requested') else ''}): {parts or '-'}"
-            f"{'; ' + str(summary['checkpoint_units']) + ' units from the restarted run checkpoint' if summary.get('checkpoint_units') else ''}")
+            f"{'; ' + str(summary['checkpoint_units']) + ' units from the restarted run checkpoint' if summary.get('checkpoint_units') else ''}"
+            f"{'; run checkpoint of the stopped run: ' + summary['checkpoint_reset'] if summary.get('checkpoint_reset') else ''}")
 
 
 def _report_fetch(summary: dict, config: dict, args) -> int:
