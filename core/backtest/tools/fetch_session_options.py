@@ -16,16 +16,17 @@ import json
 import sys
 from datetime import date, datetime, timedelta
 from pathlib import Path
-from shared.data_dirs import BACKTEST_DATA_DIR, IDEAS_DATA_DIR   # T-2508: the data keeps its folder
+from shared.data_dirs import BACKTEST_DATA_DIR   # T-2508: the data keeps its folder
 
 import httpx
 
 from backtest.kite_session import KiteSessionInvalid, exit_session_invalid
 from backtest.tools.fetch_minute_history import fetch, merge_candles
 from backtest.tools.fetch_universe import IST
+from ideas.config import trading_db_path
 
 OUT = BACKTEST_DATA_DIR / "universe" / "options_minute"
-LIVE_DB = IDEAS_DATA_DIR / "orchestrator.sqlite3"
+LIVE_DB = trading_db_path()   # T-3023: the ideas store's one place, from its owner (ideas.config)
 MAX_FAILED_SHARE = 0.5
 INSIGHT_STATE = Path(__import__("os").getenv("MIA_INSIGHT_STATE_DIR") or "/var/lib/mia/insight-data")
 AFTER_SESSION = "FETCHED_AFTER_SESSION"   # T-3252: Kite history read after the close, not recorded live

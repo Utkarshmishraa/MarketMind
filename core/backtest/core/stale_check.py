@@ -51,7 +51,6 @@ import sys
 from datetime import datetime, time, timedelta, timezone
 from pathlib import Path
 
-IST_OPEN_GUARD = (time(8, 15), time(15, 45))   # the change-freeze window (docs/PROCESS.md): no heavy jobs inside it
 PROGRESS_FILE = "backtest/rebuild_progress.json"
 # a RUNNING progress file not updated for this long belongs to a rebuild that was killed (one symbol takes minutes)
 PROGRESS_STALE_MINUTES = 45
@@ -460,25 +459,21 @@ def _stop_own_group() -> None:   # pragma: no cover - ends this process and its 
 
 
 def in_live_window(now: datetime | None = None) -> bool:
-    from ideas.ideas.ban_gate import trading_day
-    from ideas.ideas.series import IST
-    local = (now or datetime.now(IST)).astimezone(IST)
-    if not IST_OPEN_GUARD[0] <= local.time() < IST_OPEN_GUARD[1]:
-        return False
-    answer, _ = trading_day(local.date())
-    return answer is not False   # unknown calendar counts as a trading day (fail closed: no heavy job)
+    """Inside the change freeze (shared.session.change_freeze: the one hold rule over deploy/ops.conf FREEZE_START /
+    FREEZE_END; an unverified or unreadable calendar day holds, fail closed: no heavy job)."""
+    import shared.session
+    return bool(shared.session.change_freeze(now or datetime.now(shared.session.IST))["held"])
 
 
 def seconds_until_live_window(now: datetime | None = None) -> float | None:
-    """Seconds until today's 08:15 IST guard starts on a trading day, or None (later today, or not a trading day)."""
-    from ideas.ideas.ban_gate import trading_day
-    from ideas.ideas.series import IST
-    local = (now or datetime.now(IST)).astimezone(IST)
-    start = local.replace(hour=IST_OPEN_GUARD[0].hour, minute=IST_OPEN_GUARD[0].minute, second=0, microsecond=0)
-    if local >= start:
+    """Seconds until today's change freeze starts on a (possible) trading day, or None (it started, or no session)."""
+    import shared.session
+    local = (now or datetime.now(shared.session.IST)).astimezone(shared.session.IST)
+    hold = shared.session.change_freeze(local)
+    if not hold["session"] or hold["start"] is None:
         return None
-    answer, _ = trading_day(local.date())
-    return None if answer is False else (start - local).total_seconds()
+    start = datetime.combine(local.date(), time.fromisoformat(hold["start"]), shared.session.IST)
+    return (start - local).total_seconds() if local < start else None
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -523,7 +518,7 @@ def _main_rebuild(run_args: list[str], s: dict) -> int:
     root = data_root(load_config())
     if root is None:   # no replay data root: cli reports it (exit 2); nothing to own or recover
         if in_live_window():
-            print("inside 08:15-15:45 IST on a trading day: not rebuilding now; the nightly backtest_run rebuilds it")
+            print("inside the change freeze on a trading day: not rebuilding now; the nightly backtest_run rebuilds it")
             return 3
         from backtest.core import cli
         return run_wait.run(run_args, None, run_wait.budget_seconds(), main=cli.main)
@@ -550,7 +545,7 @@ def _rebuild(root, s: dict, run_args: list[str], *, stop=_stop_own_group, watch_
         _log_event("backtest_rebuild_interrupted_found", started_at=old.get("started_at"),
                    updated_at=old.get("updated_at"), version=old.get("version"))
     if in_live_window():
-        print("inside 08:15-15:45 IST on a trading day: not rebuilding now; the nightly backtest_run rebuilds it")
+        print("inside the change freeze on a trading day: not rebuilding now; the nightly backtest_run rebuilds it")
         return 3
     # owner 10 Nov 2026 (9 Nov: two deploys each started a rebuild; the second, and the chain's own, failed on the lock):
     # a run already holding the run lock (another rebuild, or the chain's backtest_run) writes the same cache, so this
