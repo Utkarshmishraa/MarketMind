@@ -22,9 +22,4 @@ for (const [module, selector] of [
     });
   });
 }
-
-describe('shared coarse-pointer target floor', () => {
-  it('applies the shared touch token to every interactive control', () => {
-    expect(sharedUi).toMatch(/@media \(pointer:\s*coarse\)[\s\S]*:where\([\s\S]*button[\s\S]*\)[\s\S]*min-height:\s*var\(--tap-min\)\s*!important;\s*min-width:\s*var\(--tap-min\)\s*!important;/);
-  });
-});
+// T-3380: the shared coarse-pointer floor is checked once, in tests/t1951-touch-floor.test.js

@@ -65,8 +65,9 @@ describe('T-2580 the index row has one shared data age', () => {
     expect(html.match(/data-testid="market-indices"/g)).toHaveLength(1);
     expect(html).not.toMatch(/data-copy|data-ticker/);
     expect(tokens).toContain(`--ticker-age-w: ${LAYOUT.ticker.cellCh.age}ch;`);
-    expect(css).toMatch(/\.mktTable, \.mktTable tbody \{ display: flex; flex-wrap: wrap; gap: 2px var\(--ticker-index-gap\); \}/);
-    expect(css).toMatch(/\.mktTable td\.age \{ min-width: var\(--ticker-age-w\); \}/);
+    // T-3380: the stylesheet reads the two tokens (not one exact rule text); the wrap is measured by t1170-shell-fit
+    expect(css).toMatch(/\.mktTable, \.mktTable tbody \{[^}]*var\(--ticker-index-gap\)/);
+    expect(css).toMatch(/\.mktTable td\.age \{[^}]*min-width: var\(--ticker-age-w\)/);
   });
 });
 

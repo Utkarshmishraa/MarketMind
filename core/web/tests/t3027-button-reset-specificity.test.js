@@ -5,7 +5,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {createElement} from 'react';
+import {renderToStaticMarkup} from 'react-dom/server';
 import {describe, expect, it} from 'vitest';
+import {KiteConnection} from '../components/settings/KiteSection.jsx';
+import {kiteTabView} from '../components/settings/model.js';
 
 const web = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const files = dir => fs.readdirSync(dir, {withFileTypes: true}).flatMap(e => e.isDirectory()
@@ -26,18 +30,27 @@ describe('T-3027 a scoped element reset never outranks a button class', () => {
     }
     expect(bad).toEqual([]);
   });
-  it('the Kite card primary button keeps its own text colour', () => {
-    const css = fs.readFileSync(path.join(web, 'components/settings/Settings.module.css'), 'utf8');
-    expect(css).toMatch(/:where\(\.root\) button/);
-    expect(css).toMatch(/\.pri \{[^}]*color: var\(--onpri\)/);
-  });
+  // T-3380: the Kite card's own rules (an exact copy of its reset and accent colour) went; the scan above is the rule that
+  // fixed it for every module, the Kite card included
 });
 
+// T-3380: on the rendered card (it was a regex over the model and the JSX)
 describe('Kite step 2 when connected (owner 6 Nov: "after login it ask me to login again")', () => {
-  it('says it is done and labels the re-login as only for a logout', () => {
-    const model = fs.readFileSync(path.join(web, 'components/settings/model.js'), 'utf8');
-    const section = fs.readFileSync(path.join(web, 'components/settings/KiteSection.jsx'), 'utf8');
-    expect(model).toMatch(/code: 'CONNECTED'.*login: 'Log in again if logged out'/);
-    expect(section).toMatch(/connected \? <p[^>]*data-testid="kite-step2-done">Done · valid until/);
+  const NOW = Date.parse('2026-11-06T10:00:00+05:30');
+  const STATUS = {connected: true, hasApiKey: true, hasAccessToken: true, tokenExpired: false};
+  const draw = (state, status) => renderToStaticMarkup(createElement(KiteConnection, {state, status, redirect: {url: 'http://localhost:3000/kite-callback'}}));
+
+  it('says it is done until the expiry and labels the re-login as only for a logout, quietly', () => {
+    const state = kiteTabView({item: {state: 'connected'}, status: STATUS, now: NOW});
+    expect(state).toMatchObject({code: 'CONNECTED', login: 'Log in again if logged out', primary: false});
+    const html = draw(state, STATUS);
+    expect(html).toMatch(new RegExp(`data-testid="kite-step2-done">Done · valid until ${state.validUntil}<`));
+    expect(html).toMatch(/<a [^>]*data-emphasis="secondary" href="\/api\/kite\/login"[^>]*>Log in again if logged out<\/a>/);
+  });
+  it('a session that has ended is not called done: the login is the primary action', () => {
+    const ended = {...STATUS, connected: false, hasAccessToken: false, tokenExpired: true};
+    const html = draw(kiteTabView({item: {state: 'expired'}, status: ended, now: NOW}), ended);
+    expect(html).not.toContain('data-testid="kite-step2-done"');
+    expect(html).toMatch(/<a [^>]*data-emphasis="primary" href="\/api\/kite\/login"/);
   });
 });

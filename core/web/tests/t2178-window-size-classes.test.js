@@ -19,12 +19,12 @@ describe('window size classes', () => {
   it('a phone held sideways (800 x 384) stays a phone', () => {
     expect(breakpointFor(800, LAYOUT, 384)).toBe('phone');
   });
-  it('up to the phone landscape bound (phones and medium screens) the KPI tiles wrap at their minimum width, label and age wrap', () => {
+  // T-3380: a media query cannot read a token, so the stylesheet's bound is held equal to the layout config here; how the
+  // tiles wrap and that their words are never cut are measured by the browser specs (t1081-phone-overflow,
+  // live-23oct-clipped-text), not by the rule's text
+  it('the KPI wrap block applies up to the phone landscape bound of layout.json, once', () => {
     const css = fs.readFileSync(path.join(__dirname, '..', 'lib/ui-core/ui.css'), 'utf8');
-    const m = css.match(/@media \(max-width: (\d+)px\) \{\s*\.ui-kpis \{ grid-template-columns: repeat\(auto-fit, minmax\(min\(var\(--kpi-w\)[\s\S]*?\n\}/);
-    expect(m).not.toBeNull();
-    expect(Number(m[1])).toBe(LAYOUT.bp.phone.landscapeMaxWidth);
-    expect(m[0]).toMatch(/\.ui-kpi-label, \.ui-kpi-age \{ overflow: visible; text-overflow: clip; \}/);
-    expect(css.match(/\.ui-kpis \{ grid-template-columns: repeat\(auto-fit/g)).toHaveLength(1);   // one copy
+    const bounds = [...css.matchAll(/@media \(max-width: (\d+)px\) \{\s*\.ui-kpis \{/g)].map(m => Number(m[1]));
+    expect(bounds).toEqual([LAYOUT.bp.phone.landscapeMaxWidth]);
   });
 });

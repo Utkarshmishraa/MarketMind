@@ -1,15 +1,14 @@
 // T-2507 C: the evening notes moved from System > Checks to Trades > History > Journal and evening notes (anchor
 // #evening-notes). The note body and words, the screenshot payload, and the card the Journal renders.
-import {readFileSync} from 'node:fs';
-import path from 'node:path';
-import {fileURLToPath} from 'node:url';
-import {describe, expect, it} from 'vitest';
+import {describe, expect, it, vi} from 'vitest';
 import {renderWithQuery as render} from './support/render-query';
-import {EveningNotesView} from '../components/trades/EveningNotes.jsx';
-import {EVENING_NOTES_HREF, NOTE_CATEGORIES, noteBody, notesOf, saveNoteFlow, screenshotPayload, screenshotSaved} from '../components/trades/evening-notes.js';
+import {EveningNotesView, SaveNoteButton} from '../components/trades/EveningNotes.jsx';
+import {journalCards} from '../components/trades/history/history-cards';
+import {EVENING_KEYS, noteSave} from '../hooks/useEveningNotes.ts';
+import * as api from '@/lib/api-client';
+import {EVENING_NOTES_HREF, NOTE_CATEGORIES, atEveningNotes, noteBody, notesOf, saveNoteFlow, screenshotPayload, screenshotSaved} from '../components/trades/evening-notes.js';
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const read = f => readFileSync(path.join(here, f), 'utf8');
+vi.mock('@/lib/api-client', async (orig) => ({...(await orig()), addSessionNote: vi.fn(async () => ({ok: true}))}));
 
 describe('evening notes model', () => {
   it('saves "rule / mistake" as the server category other, with its prefix and the symbol', () => {
@@ -50,11 +49,12 @@ describe('Evening notes card (Trades > History > Journal and evening notes)', ()
   });
   it('is a card of Trades; the Dashboard link opens it (owner 8 Nov 2026: the one Trades page)', () => {
     expect(EVENING_NOTES_HREF).toBe('/personal-trades?tab=history#evening-notes');
-    const page = read('../components/trades/TradesPage.jsx');
     // owner 10 Nov 2026: the notes are the first card of History's Journal and evening notes view, which the link opens
-    expect(page).toMatch(/journalCards\(\{schedule, notes: <EveningNotes \/>/);
-    expect(page).toMatch(/hash === `#\$\{EVENING_NOTES_ANCHOR\}`\) setHistoryView\('journal'\)/);
-    expect(page).toMatch(/getElementById\(EVENING_NOTES_ANCHOR\)/);
+    expect(atEveningNotes(new URL(EVENING_NOTES_HREF, 'http://x').hash)).toBe(true);
+    expect(atEveningNotes('')).toBe(false);
+    expect(atEveningNotes('#journal')).toBe(false);
+    const cards = journalCards({schedule: null, notes: 'NOTES', importer: null});
+    expect(cards[0]).toMatchObject({id: 'notes', title: 'Evening notes', body: 'NOTES'});
   });
 });
 
@@ -86,12 +86,17 @@ describe('Evening notes save (the form rule, saveNoteFlow)', () => {
     expect(await saveNoteFlow({text: 'again', saving: true}, () => { sent += 1; }, ui())).toBe(false);
     expect(sent).toBe(0);
   });
-  it('the button follows the saving state; a saved note re-reads the day\'s notes', () => {
-    const view = read('../components/trades/EveningNotes.jsx');
-    expect(view).toMatch(/<button type="submit" className=\{styles\.pill\} disabled=\{saving\}>\{saving \? 'Saving…' : 'Save note'\}<\/button>/);
-    expect(view).toMatch(/saveNoteFlow\(\{text, saving\}, \(\) => onSaveNote\(category, symbol, text\), \{setSaving, setText, setMessage\}\)/);
+  it('the button follows the saving state; a saved note re-reads the day\'s notes', async () => {
+    // T-3380: on the drawn button and the save's own steps (they were regexes over the JSX and the hook)
+    expect(render(<SaveNoteButton saving />)).toMatch(/<button type="submit"[^>]*disabled=""[^>]*>Saving…<\/button>/);
+    expect(render(<SaveNoteButton saving={false} />)).toMatch(/<button type="submit"[^>]*>Save note<\/button>/);
+    expect(render(<SaveNoteButton saving={false} />)).not.toContain('disabled');
     expect(render(<EveningNotesView notes={[]} onSaveNote={() => {}} onSaveShot={() => {}} />)).toMatch(/<button type="submit"[^>]*>Save note<\/button>/);
-    const hook = read('../hooks/useEveningNotes.ts');
-    expect(hook).toMatch(/addSessionNote\(text, category\),\s*onSuccess: \(\) => client\.invalidateQueries\(\{queryKey: EVENING_KEYS\.notes\}\)/);
+    const invalidated = [];
+    const save = noteSave({invalidateQueries: (q) => { invalidated.push(q.queryKey); }});
+    await save.mutationFn({text: 'gap held', category: 'observation'});
+    expect(api.addSessionNote).toHaveBeenCalledWith('gap held', 'observation');
+    save.onSuccess();
+    expect(invalidated).toEqual([EVENING_KEYS.notes]);
   });
 });

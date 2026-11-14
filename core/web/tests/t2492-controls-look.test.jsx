@@ -14,7 +14,6 @@ const {default: BanListPanel} = await import('../components/BanListPanel.jsx');
 
 const WEB = path.join(__dirname, '..');
 const read = (rel) => readFileSync(path.join(WEB, rel), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
-const rule = (css, sel) => css.match(new RegExp(`(?:^|\\})\\s*${sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\{([^}]*)\\}`))?.[1] ?? '';
 
 describe('T-2492 every text control has the app look', () => {
   it('one zero-specificity rule for text boxes, dates, numbers, selects and textareas (not check boxes)', () => {
@@ -27,6 +26,8 @@ describe('T-2492 every text control has the app look', () => {
     expect(m[2]).toMatch(/color:\s*var\(--text\)/);
     expect(m[2]).toMatch(/font-size:\s*var\(--f12\)/);
     expect(css).toMatch(/:where\(input\[type='checkbox'\], input\[type='radio'\]\)\s*\{[^}]*accent-color/);
+    // owner 30 Oct: "few buttons have white background": every button and input button has the app's face too
+    expect(css).toMatch(/:where\(button, input\[type='button'\], input\[type='submit'\], input\[type='reset'\]\)\s*\{[^}]*background:\s*var\(--panel2\)/);
   });
   it('the F&O ban list draws no inline colour or browser default: its own module classes and the shared button', () => {
     const html = renderToStaticMarkup(<BanListPanel missing open />);
@@ -34,16 +35,6 @@ describe('T-2492 every text control has the app look', () => {
     expect(html).toContain('data-missing="true"');
     expect(html).toMatch(/<button type="submit" class="ui-btn"/);
   });
-  it('System and Checks buttons are the .ui-btn size (12 px text, no 32 px box)', () => {
-    const sys = read('components/system/SystemScreens.module.css');
-    for (const sel of ['.btn', '.btnDanger']) {
-      const body = rule(sys, sel);
-      expect(body, sel).toMatch(/font-size:\s*var\(--f12\)/);
-      expect(body, sel).toMatch(/line-height:\s*18px/);
-      expect(body, sel).not.toMatch(/padding:\s*[3-9]px/);
-    }
-    const scans = rule(read('components/system/ResearchOperations.module.css'), '.btn');   // T-2507: was System › Checks
-    expect(scans).toMatch(/font-size:\s*var\(--f12\)/);
-    expect(scans).not.toMatch(/min-height:\s*32px/);
-  });
+  // T-3380: the System / Checks button size (12 px text, no 32 px box) is the one control size config: no stylesheet keeps
+  // its own control height (tests/t2971-control-size-config.test.js) and the browser spec t2971-control-size measures it.
 });

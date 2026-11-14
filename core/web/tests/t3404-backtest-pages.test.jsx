@@ -112,16 +112,11 @@ describe('Backtest › Test: Test a day and Test a setup on one page', () => {
 // Live 12 Nov 2026 20:41: the stacked tables shared the class `.stack` with the 12 px proportion bar (display:flex,
 // height 12px, overflow hidden), so My strategies, Idea types, Named setups and Research cells drew as one clipped line.
 describe('T-3404 stacked tables never share the 12 px bar class', () => {
-  it('the backtest tables use .stackTable and the bar keeps .stack', async () => {
+  // T-3380: the drawn tables are checked in tests/t3273-backtest-page.test.jsx (their class, on the rendered page); this
+  // keeps the stylesheet rule that a table cell never inherits the bar's look
+  it('no table rule hangs off the bar class', async () => {
     const {readFileSync} = await import('node:fs');
     const css = readFileSync(new URL('../components/backtesting/BacktestScreens.module.css', import.meta.url), 'utf8');
-    expect(css).toMatch(/\.stack \{ display: flex; height: 12px/);
     expect(css).not.toMatch(/\.stack th|\.stack td|\.stack tr|\.stack thead/);
-    expect(css).toMatch(/\.stackTable thead \{ display: none; \}/);
-    for (const f of ['FamiliesTab.jsx', 'MyStrategyCards.jsx', 'NamedSetups.jsx', 'ResearchRulesCard.jsx']) {
-      const src = readFileSync(new URL(`../components/backtesting/${f}`, import.meta.url), 'utf8');
-      expect(src, f).toMatch(/\.stackTable\}/);
-      expect(src, f).not.toMatch(/\.stack\}/);
-    }
   });
 });

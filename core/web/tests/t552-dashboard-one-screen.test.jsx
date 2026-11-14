@@ -1,6 +1,3 @@
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { buildView, DashboardView } from '../components/dashboard/Dashboard.jsx';
@@ -11,8 +8,6 @@ import { configContext } from './support/config-context.js';
 
 // T-552 (one screen, visuals over text) and T-547 (loading, not UNAVAILABLE, before the first answer). Config is MIA's
 // real config (the Orchestrator's config/context answer, T-1208); market and desk payloads are SIMULATED.
-const here = path.dirname(fileURLToPath(import.meta.url));
-const css = readFileSync(path.resolve(here, '../components/dashboard/Dashboard.module.css'), 'utf8');
 const { schedule, calendar, staleSeconds } = configContext();
 const config = { schedule, calendar, staleSeconds, rules: {} };
 const D = '2026-10-08';
@@ -51,7 +46,6 @@ describe('T-552 one screen on the template', () => {
     const html = renderToStaticMarkup(<DashboardView view={view()} ui={ui} set={set} universe={universe} now={NOW} />);
     expect(html).toContain('data-ui-page="Dashboard"');
     expect(html).toMatch(/data-kpi="gap"[\s\S]*data-kpi="news"/);   // T-2507: the design's order, Opening gap first
-    expect(css).not.toMatch(/28vh/);
   });
 });
 

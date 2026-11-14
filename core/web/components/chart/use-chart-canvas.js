@@ -49,6 +49,14 @@ function focusPriceScale(chart, level) {
 }
 
 /** The paint signature: a repaint only when what is drawn changes (never on the clock). Pure. */
+/** Every marker the candle series draws, in time order: the trade fills, the trend breaks, the session dividers and
+ *  (Part 9) the alert link's mark on the candle that holds the alert time. */
+export function chartMarkers(d, show, timeframe, replayLink = null) {
+  const mark = replayLink ? alertMarker(replayLink, d.closed) : null;
+  return [...drawnMarkers(d.markers, show), ...trendBreakMarkers(d.trend, show), ...sessionDividers(d.closed, istDate, show, timeframe),
+    ...(mark ? [mark] : [])].sort((x, y) => x.time - y.time);
+}
+
 export function paintSignature({key, alignSig, d, indOn, show, groupsOn}) {
   const trend = (d.trend?.lines || []).map(l => `${l.id}:${l.points.map(p => `${p.time}=${p.value}`).join(',')}`).join(';');
   return [key, alignSig, d.closed.length, d.closed.at(-1)?.time, d.closed.at(-1)?.close, d.zones.length, d.zones.at(-1)?.officialKnown,
@@ -178,9 +186,7 @@ export function useChartCanvas({decided, timeSync, d, drawnLive, pairAlign, alig
     paneStretch(chart, on, other);
     for (const id of Object.keys(TREND_LINE_STYLE)) s[id]?.setData((d.trend?.lines || []).find(l => l.id === id)?.points || []);
     linesRef.current = paintPriceLines(s.candle, linesRef.current, d.lines, show, d.closed.at(-1)?.close);
-    const mark = replayLink ? alertMarker(replayLink, d.closed) : null;
-    markersRef.current?.setMarkers([...drawnMarkers(d.markers, show), ...trendBreakMarkers(d.trend, show), ...sessionDividers(d.closed, istDate, show, timeframe),
-      ...(mark ? [mark] : [])].sort((x, y) => x.time - y.time));
+    markersRef.current?.setMarkers(chartMarkers(d, show, timeframe, replayLink));
     if (d.closed.length && paintedKey !== viewKey) requestAnimationFrame(() => requestAnimationFrame(() => setPaintedKey(viewKey)));
     if (fitKey.current !== viewKey && d.closed.length) { chart.timeScale().fitContent(); fitKey.current = viewKey; }
     else if (pairAlign && alignFit.current !== viewKey && d.closed.length) { chart.timeScale().fitContent(); alignFit.current = viewKey; }
