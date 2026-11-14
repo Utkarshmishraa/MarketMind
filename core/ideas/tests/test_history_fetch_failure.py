@@ -53,6 +53,22 @@ def test_strict_fetch_raises_and_default_still_returns_empty(status):
     asyncio.run(run())
 
 
+def test_t3589_a_timeout_with_no_text_still_names_its_error(caplog):
+    """Old code (owner log 14 Nov): 'Kite candle fetch error for token 3419905 interval 1m:' and nothing after it, since
+    an httpx timeout's text is empty. Now the line names the error."""
+    def handler(request):
+        raise httpx.ReadTimeout("", request=request)
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            return await fetch_zerodha_candles(client=client, instrument_token=TOKEN, interval="1m",
+                                               from_dt=NOW - timedelta(hours=1), to_dt=NOW)
+    with caplog.at_level(logging.WARNING):
+        assert asyncio.run(run()) == []
+    lines = [r.getMessage() for r in caplog.records if "Kite candle fetch error" in r.getMessage()]
+    assert lines and lines[0].endswith(": ReadTimeout")
+
+
 @pytest.mark.parametrize("earlier_start", [False, True])   # incremental window / full replace window
 def test_failed_history_keeps_the_cache_and_skips_the_symbol(caplog, earlier_start):
     async def run():

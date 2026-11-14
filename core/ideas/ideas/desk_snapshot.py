@@ -28,6 +28,9 @@ clock) a snapshot whose build STARTED inside the current quiet spell and that on
 write in progress, no change hint since) is served at once, with its true ``built_at`` / ``age_seconds``, while one
 background build replaces it (announced as ``monitor_changed`` when its version differs). A write or a change hint still
 makes the read wait; in the session, without a bus, or when the calendar cannot say (None), nothing changes.
+T-3589 (owner log 14 Nov, a Saturday: 'Desk refresh took 3.5-5.8 s' all day while a jobs batch loaded the PC): that
+background build ran after every 30 s idle window although the list cannot change off-market, so a screen kept the
+build running on a timer. A kept build younger than QUIET_REBUILD_SECONDS is now served with no build at all.
 
 T-3114: a hidden tab's safety read (``hidden``: the tab that owns sound, about once a minute) is served the kept snapshot at
 once while one background build replaces it, as an off-market read is, in the session too and after a change hint: it never
@@ -72,6 +75,9 @@ QUIET_HINTS = frozenset({"alert_acked", "monitor_changed", "desk_view_changed"})
 VIEWER_LEASE_SECONDS = 45.0          # a key read within this is "on a screen" (3 desk polls at monitoring.poll_seconds)
 PUSH_COALESCE_SECONDS = 0.25         # a burst of change hints becomes one build
 REFRESH_LEAD_SECONDS = 1.0           # a price refresh starts this much (plus the last build time) before the window ends
+# T-3589: off-market a kept build of this quiet spell is served with NO background build until it is this old (technical
+# bound, no trading value): only clock-driven checks (alert expiry, lapses) can change it, and they show at most this late
+QUIET_REBUILD_SECONDS = 900.0
 
 
 def aged_active(rows: Any, elapsed: int, stale_limit: Any, states: dict | None = None) -> Any:
@@ -130,7 +136,7 @@ class MonitorSnapshot:
         self.changes = 0                     # relevant change hints seen (the bus seq also counts our own pushes)
         self.loop: asyncio.AbstractEventLoop | None = None
         self.stats = {"builds": 0, "served": 0, "joined": 0, "pushed": 0, "push_builds": 0, "refresh_builds": 0,
-                      "quiet_kept": 0, "hidden_kept": 0, "pushed_kept": 0, "aged_kept": 0}
+                      "quiet_kept": 0, "quiet_skipped": 0, "hidden_kept": 0, "pushed_kept": 0, "aged_kept": 0}
         self._lock = threading.Lock()
         self._push_handle = None
         self._timers: dict[Any, Any] = {}
@@ -303,6 +309,9 @@ class MonitorSnapshot:
             entry = self.quiet_kept(key)
             if entry is not None:
                 self.stats["quiet_kept"] += 1
+                if monotonic() - entry["built_mono"] < QUIET_REBUILD_SECONDS:   # T-3589: no timer build off-market
+                    self.stats["quiet_skipped"] += 1
+                    return entry, "kept"
             elif hidden and (entry := self.entries.get(key)) is not None:
                 self.stats["hidden_kept"] += 1
             elif pushed and (entry := self.write_kept(key)) is not None:
