@@ -133,7 +133,8 @@ async def main(session: date, db: Path = LIVE_DB, *, settings=None, client_facto
         factory = client_factory or (lambda: httpx.AsyncClient(timeout=90))
         async with factory() as client:
             await fetch_session_options.archive_contracts(client, [(n, c, out, "OPTION") for n, c in todo], session,
-                                                          tally, settings=settings, limiter=limiter, capture=CAPTURE)
+                                                          tally, settings=settings, limiter=limiter, capture=CAPTURE,
+                                                          label="signal contracts")
         summary.update(written=tally["written"], empty=tally["empty"], failed=tally["failed"])
         summary["already"] += tally["already"]
     summary["missing"] = missing(session, named, out, expiries, today or clk.today())

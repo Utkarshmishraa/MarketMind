@@ -1799,6 +1799,8 @@ def main(argv: list[str] | None = None) -> int:  # pragma: no cover - process en
         return 2
     study.lower_priority()
     membership = None if args.fo_membership is None else args.fo_membership == "on"
+    from shared.observability.progress import Progress
+    Progress("research rules").start(f"session {args.session}, loading the replay data; one line per rule follows")
     body = night(args.session, Data.load(root, membership), registry=registry, costs=load_costs(), out=out_dir(root), ledger=trial_ledger.ledger_path(root),
                  max_minutes=args.max_minutes, only=args.rule)
     print(f"research rules: {len(body['rules'])} rules in {body['minutes']} min, {len(body['fired'])} fired on {body['session']}, "
