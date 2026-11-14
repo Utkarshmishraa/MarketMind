@@ -371,12 +371,36 @@ def score_day(key: str, bars: list, ctxs: list, i: int, stretch: dict, *, nifty_
             "types": candidate_types(key, today, prev, setups, ways)}
 
 
+TURN_ROW = "SWING_TURN_STOCKS_DAY"   # T-3344: the research library row of the stock day Dow turn (buy)
+
+
+def mark_dow_turn(pick: dict, bars: list, nightly: dict) -> None:
+    """T-3344 (owner 8 Nov 2026: small edges as labelled tilts): a STOCK whose last day candle is a Dow turn (buy)
+    (backtest.tools.dow_turn_rule, the T-3232 rule on its day candles) gets ``dow_turn`` {label, grade, line, tilt} and a
+    reason with the research library's grade and sample (T-3588: the library's grade is the only one; "not graded yet"
+    until it scores the row). ``tilt`` 1 only while that grade is SMALL EDGE or PROVEN: an equal-score tie-break, never
+    a gate, never a score, never hides a pick."""
+    from backtest import research_rules as rr
+    from backtest.tools.dow_turn_rule import turned_today
+    from ideas.ideas import my_strategies as my
+    if pick.get("segment") != "STOCK" or not turned_today(bars):
+        return
+    graded = my.library_grade(nightly, None)
+    line = graded["label"] or f"not graded yet ({nightly.get('reason') or 'the research library has not scored it'})"
+    tilt = 1 if graded["grade"] in (rr.SMALL_EDGE, rr.PROVEN) else 0
+    pick["dow_turn"] = {"label": "Dow turn (buy)", "grade": graded["word"] or my.NOT_GRADED, "line": line, "tilt": tilt,
+                        "basis": "a labelled tilt: an equal-score tie-break while the library grades it an edge; never a gate"}
+    pick["reasons"].append(f"Dow turn (buy) today: higher low and a close above the last swing high; {line}")
+
+
 def rank(bars_by_key: Mapping[str, list], session: date, *, events_by_name: Mapping[str, list[dict]], params: dict,
          cfg: Settings, nifty_key: str = "NIFTY_50", prefer: str | None = SIDE_PREFER,
-         market_mode: str | None = MARKET_MODE) -> dict:
+         market_mode: str | None = MARKET_MODE, turn_grade: dict | None = None) -> dict:
     """{picks, universe, skipped, nifty_change_pct, market}: every name whose last stored bar is ``session`` is ranked;
     ties by symbol so the same bars give the same list. T-3215: the market's side is weighed (market_order) before the
-    top ``top_n`` are kept, and a kept pick against it says so."""
+    top ``top_n`` are kept, and a kept pick against it says so. T-3344: with ``turn_grade`` (the research library's
+    figure of SWING_TURN_STOCKS_DAY, my_strategies.nightly_of) a stock whose day candle made a Dow turn (buy) says so
+    with that grade and sample (mark_dow_turn), and on an equal score it goes first only while the grade is an edge."""
     def closed(bars):
         return [b for b in bars if b.session <= session]
 
@@ -396,8 +420,10 @@ def rank(bars_by_key: Mapping[str, list], session: date, *, events_by_name: Mapp
         pick = score_close(key, bars, nifty_change=nifty_change, params=params, cfg=cfg,
                            events=events_by_name.get(display_name(key).upper()) or [], next_session=after, prefer=prefer)
         if pick is not None:
+            if turn_grade is not None:
+                mark_dow_turn(pick, bars, turn_grade)
             picks.append(pick)
-    picks.sort(key=lambda p: (-p["score"], p["symbol"]))
+    picks.sort(key=lambda p: (-p["score"], -int((p.get("dow_turn") or {}).get("tilt") or 0), p["symbol"]))
     market = market_way(nifty_change) if market_mode else None
     kept = market_order(picks, market, market_mode)[:cfg.top_n]
     mark_stretched(kept, cfg.stretched_flag_from_ema20_pct)
@@ -525,7 +551,8 @@ def build(store, session: date, *, now: datetime, cfg: Settings, params: dict, f
     target = shared.session.next_session(session)
     keys = universe(_stored_keys(store, session), fno)
     bars = {k: store.daily_bars(k) for k in keys}
-    ranked = rank(bars, session, events_by_name=events[0], params=params, cfg=cfg)
+    from ideas.ideas.my_strategies import nightly_of
+    ranked = rank(bars, session, events_by_name=events[0], params=params, cfg=cfg, turn_grade=nightly_of(TURN_ROW))
     attach_evidence(ranked["picks"], *evidence_inputs)
     notes = [ADVISORY, "Scores and cut-offs are UNCALIBRATED (config/tomorrow_watchlist.yaml); each list is scored "
                        "against the next session (which picks became ideas and how they ended)."]
