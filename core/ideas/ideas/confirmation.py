@@ -670,6 +670,17 @@ def build(inp: Inputs, cfg: dict, trigger: str = "") -> dict:
         if g and g["verdict"] == CONTRADICTS:
             out["watch"] = f"{WATCH_PREFIX.format(group=g['label'].lower())}: {g['text']}"
             break
+    else:
+        # T-3466 (live 13 Nov: 13 of 20 stock ideas confirmed with an empty Direction group, "the last bar closed 15:30,
+        # 1095 min before the signal" / "no completed bar of the underlying"): a card whose underlying's bars are
+        # missing or not today's has had no direction check, so it never counts as checked: held as Not ready with
+        # the reason (fails closed, as for unreadable rules); stated on the card and its alert, never a silence
+        for name in cfg["watch_on_contradiction"]:
+            g = groups.get(name)
+            if g and b.why_missing is not None and g["verdict"] in (NO_DATA, STALE):
+                out["unchecked"] = f"{g['label']}: {b.why_missing}"
+                out["watch"] = f"Not ready: the {g['label'].lower()} check could not be done ({b.why_missing})"
+                break
     return out
 
 
