@@ -311,6 +311,7 @@ class SyncMixin:
 
     def changed(self, reason: str) -> None:
         """Owner 8 Nov 2026: tell each listener that what the Trades view shows may have changed (a pass, a tick, a plan)."""
+        self._change_seq += 1   # T-3428: an off-market kept positions body is not served past its window any more
         for fn in list(self.on_change):
             try:
                 fn(reason)

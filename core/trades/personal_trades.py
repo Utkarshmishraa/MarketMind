@@ -81,8 +81,9 @@ class PersonalTracker(SyncMixin, LegsMixin, LevelsMixin, ViewsMixin, ClosedMixin
         self._ready = False
         self._closed_wire: dict[tuple, tuple] = {}   # T-2241: (from, to) -> (change marker, bytes, ETag)
         # T-2258: the positions answer shared by other services' reads: filter -> (built at, bytes) / the build running
-        self._shared_positions: dict[str, tuple[float, bytes]] = {}
+        self._shared_positions: dict[str, tuple[float, bytes, int]] = {}   # (built at, bytes, change count at build)
         self._shared_builds: dict[str, asyncio.Future] = {}
+        self._change_seq = 0   # T-3428: changes announced (``changed``); an off-market kept body serves while unchanged
         self._monotonic = _monotonic
         # T-2389: (contract key, quantity sold from holdings) -> (monotonic at, holding carry) of the holdings read
         self._holding_carry_cache: dict[tuple[str, int], tuple[float, dict]] = {}
