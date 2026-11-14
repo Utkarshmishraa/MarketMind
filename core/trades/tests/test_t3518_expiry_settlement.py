@@ -52,6 +52,21 @@ def test_an_exercised_itm_index_option_settles_in_cash_at_intrinsic_with_exercis
     assert short["settlement_value"] == -15000.0 and short["exercise_stt"] is None and short["charges"] == 0.0
 
 
+def test_t3467_a_sensex_leg_settles_at_the_bse_index_close_before_7_dec_2026():
+    """T-3467 (old code: no BSE rule before 7 Dec 2026, so a SENSEX leg held into its 3 Dec 2026 expiry was CASH_UNKNOWN
+    and the personal view kept its last price). SEBI master circular 30 Dec 2024 ch. 5 cl. 1.1.9 / 2.1.9."""
+    leg = _leg(exchange="BFO", tradingsymbol="SENSEX26D0380000CE", underlying="SENSEX", strike=80000.0,
+               expiry="2026-12-03", quantity=20, lot_size=20, position_key="BFO|SENSEX26D0380000CE|NRML",
+               underlying_quote={"ltp": 80150.0, "as_of": "2026-12-03T16:05:00+05:30"})
+    rec = es.settlement_record(leg, day_end=datetime(2026, 12, 3, 16, 0, tzinfo=IST), costs=COSTS)
+    assert rec["state"] == es.CASH_EXERCISED and rec["final_price_basis"] == "BSE INDEX_CLOSE"
+    assert rec["intrinsic"] == 150.0 and rec["settlement_value"] == 3000.0          # 150 x 20 received
+    late = es.settlement_record({**leg, "expiry": "2026-12-10", "underlying_quote": {
+        "ltp": 80150.0, "as_of": "2026-12-10T16:05:00+05:30"}}, day_end=datetime(2026, 12, 10, 16, 0, tzinfo=IST),
+        costs=COSTS)
+    assert late["state"] == es.CASH_UNKNOWN and late["final_price"] is None    # 7 Dec 2026: constituent VWAP basis
+
+
 def test_an_otm_index_option_expires_worthless_with_no_stt():
     rec = es.settlement_record(_leg(strike=25600.0), day_end=DAY_END, costs=COSTS)
     assert rec["state"] == es.EXPIRED_WORTHLESS and rec["settlement_value"] == 0.0
@@ -63,10 +78,10 @@ def test_an_unknown_final_settlement_price_stays_unknown_never_zero():
     rec = es.settlement_record(early, day_end=DAY_END, costs=COSTS)
     assert rec["state"] == es.CASH_UNKNOWN and rec["charges"] is None and rec["settlement_value"] is None
     assert es.net_after_settlement(1000.0, rec) == (None, rec["reason"])
-    # BSE before a dated final-settlement rule was read (12 Nov 2026): unknown with the reason
-    sensex = _leg(exchange="BFO", tradingsymbol="SENSEX26N1282600CE", underlying="SENSEX", strike=82600.0,
-                  expiry="2026-11-12", underlying_quote={"ltp": 84000.0, "as_of": "2026-11-12T16:05:00+05:30"})
-    bse = es.settlement_record(sensex, day_end=datetime(2026, 11, 12, 16, 0, tzinfo=IST), costs=COSTS)
+    # BSE before its first dated final-settlement rule (30 Dec 2024, T-3467): unknown with the reason
+    sensex = _leg(exchange="BFO", tradingsymbol="SENSEX24D2782600CE", underlying="SENSEX", strike=82600.0,
+                  expiry="2024-12-27", underlying_quote={"ltp": 84000.0, "as_of": "2024-12-27T16:05:00+05:30"})
+    bse = es.settlement_record(sensex, day_end=datetime(2024, 12, 27, 16, 0, tzinfo=IST), costs=COSTS)
     assert bse["state"] == es.CASH_UNKNOWN and bse["charges"] is None and "no dated final settlement" in bse["reason"]
 
 

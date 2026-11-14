@@ -62,7 +62,7 @@ def test_an_expiring_bse_index_contract_stops_at_1530():
 
 
 def test_index_final_settlement_is_dated_for_both_exchanges():
-    assert fs.index_final_settlement(date(2026, 12, 6), "BSE") == fs.UNKNOWN    # no BSE source before 7 Dec 2026
+    assert fs.index_final_settlement(date(2026, 12, 6), "BSE") == fs.INDEX_CLOSE   # T-3467: SEBI ch. 5 cl. 1.1.9
     assert fs.index_final_settlement(date(2026, 12, 7), "BSE") == NEW_BASIS
     assert fs.index_final_settlement(date(2026, 12, 7), "NSE") == NEW_BASIS
     assert fs.index_final_settlement(date(2026, 12, 4), "NSE") == fs.INDEX_CLOSE

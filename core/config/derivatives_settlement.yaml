@@ -87,9 +87,12 @@ calendar_spread_no_benefit_on_expiry_day:
 #     basis with its window "from 03:00 pm to 03:30 pm".
 # Before 1 Jan 2020 no source was read: UNKNOWN. URLs, titles and retrieved dates: settings registry
 # rules.fo_index_final_settlement.
-# BSE (SENSEX, BANKEX, SENSEX50): T-3555, from 7 Dec 2026 the same SEBI para 4.9.1 (the circular is addressed to all
-# recognised stock exchanges and clearing corporations); the joint SOP (BSE Clearing 20261030-51 Annexure A sec. 2.2.2)
-# takes the index value the exchange provides. Before 7 Dec 2026 no BSE source was read: UNKNOWN.
+# BSE (SENSEX, BANKEX, SENSEX50): T-3467, INDEX_CLOSE from 30 Dec 2024: SEBI Master Circular for Stock Exchanges and
+# Clearing Corporations SEBI/HO/MRD-PoD2/CIR/P/2024/00181 (30 Dec 2024, to all recognised stock exchanges and clearing
+# corporations, in force from its issue), ch. 5 cl. 1.1.9 "the closing price of the underlying index on the day of
+# expiry" (based on the last half hour VWAP of its constituents), cl. 2.1.9: index options the same. T-3555, from
+# 7 Dec 2026 the same SEBI para 4.9.1 that modifies cl. 1.1.9; the joint SOP (BSE Clearing 20261030-51 Annexure A
+# sec. 2.2.2) takes the index value the exchange provides. Before 30 Dec 2024 no source was read: UNKNOWN.
 index_final_settlement:
   NSE:
     - effective_from: "2020-01-01"
@@ -97,5 +100,7 @@ index_final_settlement:
     - effective_from: "2026-12-07"
       basis: INDEX_FROM_CONSTITUENT_VWAP_LAST_30_MIN_CTS
   BSE:
+    - effective_from: "2024-12-30"
+      basis: INDEX_CLOSE
     - effective_from: "2026-12-07"
       basis: INDEX_FROM_CONSTITUENT_VWAP_LAST_30_MIN_CTS

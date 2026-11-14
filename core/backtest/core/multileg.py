@@ -82,7 +82,7 @@ LABEL = ("RESEARCH · NOT CERTIFIED · paper, not advice. Multi-leg units on dev
 # sources): the underlying index's closing value on the last trading day (INDEX_CLOSE) until 6 Dec 2026.
 CLOSE, STAND_IN = "INDEX_CLOSE", "STAND_IN"
 SETTLED_AT_CLOSE = ("settled at the final settlement price: the underlying index's closing value of the expiry session "
-                    "(NSE Clearing, settings registry rules.fo_index_final_settlement), read from the stored day close")
+                    "(settings registry rules.fo_index_final_settlement), read from the stored day close")
 SETTLED_STAND_IN = ("settled at the expiry session's last stored 5-minute close, a stand-in for the final settlement price "
                     "(UNVALIDATED): {why}")
 STAND_IN_WHY = {
