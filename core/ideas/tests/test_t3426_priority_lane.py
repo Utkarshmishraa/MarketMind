@@ -216,7 +216,7 @@ def _live(*ids: str) -> SimpleNamespace:
 def test_a_yaml_grade_the_library_does_not_confirm_gives_no_priority():
     settings = _live("banknifty-breakdown-dema-15")
     (s,) = settings.strategies
-    assert s.grade == "SMALL EDGE"                                          # the hand-typed grade in the setups file
+    assert not hasattr(s, "grade")                                          # T-3588: the setups file types no grade
     grades = priority_list.library_grades(settings, [], _library({s.family: "NO EDGE"}))
     assert grades[s.family]["grade"] == "NO EDGE"
     assert priority_list.backtest_listed(settings, grades) == {}

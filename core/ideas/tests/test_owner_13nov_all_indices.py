@@ -35,11 +35,13 @@ def test_every_index_with_options_is_on_the_lane_the_followed_list_and_my_strate
     mine = my_strategies.load()
     assert set(ALL) <= set(mine.index_roots)
     by = {s.id: s for s in mine.strategies}
-    # the other indexes' setup was switched off by an empty list; it now watches them, its grade says where it is unmeasured
+    # the other indexes' setup was switched off by an empty list; it now watches them, its alert note says where it is
+    # unmeasured (T-3588: the live note; the setups file carries no grade line)
+    unmeasured = "not measured on niftynxt50, sensex or bankex"
     assert {"FINNIFTY", "SENSEX", "BANKEX", "NIFTYNXT50"} <= by["other-index-breakdown-dema-45"].watchlist
-    assert "not measured on NIFTYNXT50, SENSEX or BANKEX" in by["other-index-breakdown-dema-45"].grade_line
+    assert unmeasured in by["other-index-breakdown-dema-45"].live_note.lower()
     for key in ("index-ema-9-20-45-breakout", "index-ema-9-20-45-breakdown"):   # whole index group: the new roots too
-        assert by[key].watchlist is None and "not measured on NIFTYNXT50, SENSEX or BANKEX" in by[key].grade_line
+        assert by[key].watchlist is None and unmeasured in by[key].live_note.lower()
 
 
 def test_index_targets_resolve_the_bse_spots_and_the_new_rows():

@@ -54,12 +54,15 @@ FAMILY = re.compile(r"^MY_[A-Z0-9_]{1,40}$")
 NAME_LINE = "Strategy: "
 WEIGHT_LINE = "Weight: "   # quant review 7 Nov: how much the evidence carries, in plain words; never a rank
 # T-3233 (owner 8 Nov 2026: look for an edge, not 100 % accuracy): every row's grade is one of the research library's tiers, the app's one
-# grader (backtest.research_rules tier_of / TIER_BASIS, T-3231): never a second definition here. A modelled premium is an upper bound and
+# grader (backtest.research_rules tier_of / TIER_BASIS, T-3231): never a second definition here. T-3588: the grade is the library's own
+# night tier (library_grade), the one the priority list ranks on; the setups file carries no grade (a row that still does is refused).
+# A modelled premium is an upper bound and
 # never makes an edge by itself. A label on the alert, the Desk and the card: it never sizes, gates or orders anything.
 # T-3358 (12 Nov review: 94 of 116 lane alerts were My strategy rows, most NO EDGE): it orders only the Desk's rows inside
 # one band and group (edge_rank): a NO EDGE row is still alerted, labelled and kept, below the Proven / Small edge ones.
 GRADES = {rr.PROVEN: "Proven", rr.SMALL_EDGE: "Small edge", rr.NO_EDGE: "No edge yet"}
 NOT_GRADED = "Not graded"
+RETIRED_KEYS = frozenset({"grade", "grade_line"})   # T-3588: the hand-typed grade of the setups file, retired
 NO_EDGE_WORD = GRADES[rr.NO_EDGE]
 _EDGE_RANK = {GRADES[rr.PROVEN]: 0, GRADES[rr.SMALL_EDGE]: 1, NOT_GRADED: 2, GRADES[rr.NO_EDGE]: 3}
 
@@ -92,8 +95,6 @@ class Strategy:
     min_days_to_expiry: int | None = None   # T-3168: its contract expires at least this many calendar days after entry; None: the route's
     contract: str | None = None   # T-3165: "monthly"; None: the route's nearest eligible expiry
     weight: str = ""              # a few plain words on how much the evidence carries, on its alerts and card; no ranking reads it
-    grade: str = ""               # T-3233: PROVEN / SMALL EDGE / NO EDGE (research_rules tiers) from the backtest evidence; "" not graded
-    grade_line: str = ""          # T-3233: the plain record behind the grade (n, mean after costs, t, halves, neighbours, tries)
 
     @property
     def holds_to_next_open(self) -> bool:
@@ -218,11 +219,8 @@ def _strategy(raw: dict) -> Strategy:
         raise ValueError(f"a live setup holds {' or '.join(map(str, LIVE_HOLD_SESSIONS))} sessions, not {config['hold']['sessions']}")
     if raw.get("contract") not in (None, MONTHLY):
         raise ValueError(f"contract: {MONTHLY} or absent")
-    grade, grade_line = str(raw.get("grade") or ""), str(raw.get("grade_line") or "").strip()
-    if grade and grade not in GRADES:
-        raise ValueError(f"grade: one of {', '.join(GRADES)}, or absent")
-    if bool(grade) != bool(grade_line):
-        raise ValueError("grade and grade_line come together: the grade with the plain record behind it")
+    if (typed := sorted(RETIRED_KEYS & set(raw))):   # T-3588: one grade source, the research library's night
+        raise ValueError(f"{', '.join(typed)}: the research library grades each setup each night; the setups file carries no grade")
     plan = raw.get("exit_plan") or {}
     for name in ("stop_atr", "target_atr"):
         if plan.get(name) is not None and not (isinstance(plan[name], (int, float)) and 0.1 <= plan[name] <= 20):
@@ -232,8 +230,7 @@ def _strategy(raw: dict) -> Strategy:
                     config, str(raw.get("live_note") or ""),
                     # any index name the alias owner knows (NIFTY BANK, BANKNIFTY) is its option root
                     None if raw.get("watchlist") is None else frozenset(index_root(r) or str(r).upper() for r in raw["watchlist"]),
-                    plan.get("stop_atr"), plan.get("target_atr"), _min_days(raw), raw.get("contract"), str(raw.get("weight") or ""),
-                    grade, grade_line)
+                    plan.get("stop_atr"), plan.get("target_atr"), _min_days(raw), raw.get("contract"), str(raw.get("weight") or ""))
 
 
 def _parse(raw: dict) -> Settings:
@@ -438,10 +435,12 @@ def _facts(row: Row, strategy: Strategy, at: datetime):
 
 
 # ── what an idea carries ─────────────────────────────────────────────────────────────────────────────────────────
-def detail_of(strategy: Strategy, line: str) -> dict:
-    """Stamped on the idea's first event: the card, the alert and the ledger's reader name it from here."""
+def detail_of(strategy: Strategy, line: str, graded: dict | None = None) -> dict:
+    """Stamped on the idea's first event: the card, the alert and the ledger's reader name it from here. ``graded``: the setup's
+    library_grade now (T-3588: the one grade, the priority list's); None or empty: not graded."""
+    g = graded or {}
     return {"id": strategy.id, "family": strategy.family, "name": strategy.name, "line": line, "note": strategy.live_note, "weight": strategy.weight,
-            "grade": strategy.grade, "grade_word": GRADES.get(strategy.grade, ""), "grade_line": strategy.grade_line}
+            "grade": g.get("grade") or "", "grade_word": g.get("word") or "", "grade_line": g.get("line") or ""}
 
 
 def grade_label(word: str | None, line: str | None) -> str:
@@ -619,17 +618,6 @@ def market_tilt(forward: dict | None, nightly: dict | None) -> dict:
             "line": f"By market type ({TILT_LABEL}, a label): " + "; ".join(parts) + "."}
 
 
-def grade_now(strategy: Strategy, forward: dict | None) -> dict:
-    """T-3233: the row's grade now: its backtest grade joined to its forward record (paper trades with a recorded quote, after costs),
-    read on every card read and stored each night by the after-close job (ideas.my_strategies_day). The join is the research library's
-    walk-forward rule (backtest.research_rules.tier_of, the one grader): a forward record of rr.MIN_N or more trades with a mean at or
-    below zero lowers the grade one tier; the forward record alone never raises it (a raise needs the library's own tests). Under
-    rr.MIN_N trades the backtest grade stands and the line says how many are needed. A label: it never switches a row off, ranks,
-    sizes or gates anything. {grade, word, label, forward, moved}: ``label`` the grade with its backtest record, ``forward`` one plain
-    line on the forward record."""
-    return _joined(strategy.grade, strategy.grade_line, forward)
-
-
 def library_view() -> dict:
     """The research rule library's latest night (backtest.research_rules.view: parsed once per file state), the one grader
     ``nightly_of`` and ``library_grade`` read."""
@@ -637,22 +625,25 @@ def library_view() -> dict:
 
 
 def library_grade(nightly: dict | None, forward: dict | None) -> dict:
-    """Committee review 13 Nov 2026, action 1: the grade the priority lane ranks on. The research library's own tier for the row
-    (``nightly_of``: the one grader, backtest.research_rules) joined to the forward record by grade_now's join; never the grade typed in
-    the setups file. A row the library has not scored has no grade (""), never an assumed one. grade_now's dict plus ``t`` (the library's
-    t, which orders two setups on one bet)."""
+    """Committee review 13 Nov 2026, action 1, and T-3588: THE grade of a setup, on its alert, the Desk, the card, the night's record
+    and the priority lane. The research library's own tier for the row (``nightly_of``: the one grader, backtest.research_rules) joined
+    to the forward record (paper trades with a recorded quote, after costs) by the library's walk-forward rule (_joined): a forward
+    record of rr.MIN_N or more trades with a mean at or below zero lowers it one tier; the forward record alone never raises it. A row
+    the library has not scored has no grade (""), never an assumed one. A label: it never switches a row off, sizes or gates anything.
+    {grade, word, label, forward, moved, line, t}: ``label`` "<word>: <line>", ``line`` the library's record, ``t`` the library's t
+    (it orders two setups on one bet)."""
     n = nightly or {}
     tier = n.get("tier") if n.get("state") in ("OK", "WAITING_BUDGET") else None
     if tier not in GRADES:
-        return {"grade": "", "word": "", "label": "", "forward": "", "moved": False, "t": None}
+        return {"grade": "", "word": "", "label": "", "forward": "", "moved": False, "line": "", "t": None}
     mean, t = n.get("mean_net_pct"), n.get("t")
     line = (f"research library ({n.get('session') or 'last night'}): {n.get('n') or 0} signals, "
             f"{'mean not known' if mean is None else f'{mean:+.3f} % a trade'} after costs, t {'not known' if t is None else f'{t:.1f}'}")
-    return {**_joined(tier, line, forward), "t": t}
+    return {**_joined(tier, line, forward), "line": line, "t": t}
 
 
 def _joined(base: str, grade_line: str, forward: dict | None) -> dict:
-    """The one join of a backtest grade and its forward record (grade_now's rule). Pure."""
+    """The one join of the library's tier and its forward record (library_grade's rule). Pure."""
     out = {"grade": base, "word": GRADES.get(base, ""), "label": grade_label(GRADES.get(base), grade_line), "forward": "", "moved": False}
     if not base:
         return out

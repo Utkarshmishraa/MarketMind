@@ -35,9 +35,9 @@ BODY = {"target_session": DAY.isoformat(), "picks": [
         {"family": "INTRADAY_BREAKOUT", "side": "BUY", "kind": "OPTION", "level": 1500.0}]}]}
 STRATEGY = my_strategies.Strategy(
     id="trend", name="Running trend", family="MY_TREND", enabled=True, direction=1, universe="all", evidence="none",
-    backtest={}, config={"hold": {"horizon": "same_day"}, "timeframe_minutes": 1}, grade="SMALL EDGE",
-    grade_line="a record")
+    backtest={}, config={"hold": {"horizon": "same_day"}, "timeframe_minutes": 1})
 MINE = my_strategies.Settings(enabled=True, line="My strategy", strategies=(STRATEGY,))
+GRADES = {"MY_TREND": {"grade": "SMALL EDGE", "word": "Small edge", "line": "a record"}}   # T-3588: the library's grade
 
 
 @pytest.fixture
@@ -71,7 +71,7 @@ def _deps(store, at, ages, *, rows=True, signals=(), lag_s=3.0) -> LaneDeps:
                     bars=bars, quote_reader=quotes, watchlist=lambda day: BODY if rows else None,
                     prev_levels=lambda day, roots: {}, signals=mine, clock=lambda: now,
                     monotonic=lambda: next(ticks) * 0.01, recorder=record.StoreRecorder(store), pending=PENDING,
-                    mine=MINE if signals else my_strategies.Settings())
+                    mine=MINE if signals else my_strategies.Settings(), grades=GRADES)
 
 
 PENDING: dict = {}

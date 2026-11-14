@@ -58,11 +58,11 @@ def _strategies(deps: LaneDeps):
     return deps.mine if deps.mine is not None else my_strategies.load()
 
 
-def _mine_windows(settings, params: dict, day: date) -> tuple[dict, dict]:
+def _mine_windows(settings, params: dict, day: date, graded: dict | None) -> tuple[dict, dict]:
     windows, grades = {}, {}
-    for s in settings.live():
+    for s in settings.live():   # T-3588: the grade word is LaneDeps.grades' (the priority list's), else Not graded
         windows[s.family] = my_strategies.entry_window(settings, params, day, s)
-        grades[s.family] = my_strategies.GRADES.get(s.grade) or my_strategies.NOT_GRADED
+        grades[s.family] = ((graded or {}).get(s.family) or {}).get("word") or my_strategies.NOT_GRADED
     return windows, grades
 
 
@@ -121,7 +121,7 @@ async def _baseline_pass(at: datetime, deps: LaneDeps, day: date, win, cfg: dict
         rows = watch.with_scanner(rows, deps.scanner(day))
     bars_of = await _bars_of(deps, sorted({r.token for r in rows}), win.opened) if rows else {}
     settings = _strategies(deps)
-    windows, grades = await asyncio.to_thread(_mine_windows, settings, deps.params, day)   # schedule reads
+    windows, grades = await asyncio.to_thread(_mine_windows, settings, deps.params, day, deps.grades)   # schedule reads
     triggers = fire.row_triggers(rows, bars_of, at, win, int(cfg["pick_candle_minutes"]), day)
     listed = fire.listed_roots(deps.contracts, day)   # a My strategy signal on an underlying with no contract: nothing
     signals = [s for s in (await deps.signals(at) if settings.live() else []) if str(s.get("symbol")) in listed]
@@ -160,7 +160,7 @@ async def _baseline_pass(at: datetime, deps: LaneDeps, day: date, win, cfg: dict
     decisions = []
     for trigger in fresh.values():
         contract, strategy = chosen[trigger.trigger_id]
-        detail = my_strategies.detail_of(strategy, settings.line) if strategy is not None else None
+        detail = my_strategies.detail_of(strategy, settings.line, (deps.grades or {}).get(strategy.family)) if strategy else None
         now = deps.clock()
         q = graded.get(trigger.trigger_id)
         if q is not None and not q.passed:
