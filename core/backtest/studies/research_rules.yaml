@@ -1862,3 +1862,75 @@ rules:
     params: {filter: iv, iv: {max_vs_atm: 1.15}}
     status: NOT CERTIFIED
     unavailable: "needs a per-strike option history (premium, quote, open interest and IV per strike and session); the library stores underlying bars only"
+  # ---- T-3569 (14 Nov 2026; owner: improve, never switch off): the 44 EMA pullback family's live signals under pre-registered entry
+  # filter / exit variants, on the stock future (contract choice vs the family's OTM monthly option). The live family is unchanged ----
+  - name: EMA44_PB_FUT_BASE
+    title: "44 EMA pullback, live signals, on the stock future: target 1 R, stop at the invalidation, plan exit"
+    ticket: T-3569
+    source: "core/config/signal_engine.yaml (the live INTRADAY_44EMA_PULLBACK rule, backtest.core.ema44); variants from the 14 Nov 2026 development-span loss breakdown"
+    preregistration: t3569_ema44_variants_preregistration.json
+    detector: backtest.tools.ema44_variants:ema44_pb_fut_base
+    universe: [FNO_STOCKS]
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-14
+    warmup_sessions: 30
+    aggregate_first: true
+    status: NOT CERTIFIED
+  - name: EMA44_PB_FUT_AFTER_OPEN_45
+    title: "44 EMA pullback on the stock future, no signal in the first 45 minutes of the session; target 1 R"
+    ticket: T-3569
+    source: "core/config/signal_engine.yaml (the live INTRADAY_44EMA_PULLBACK rule, backtest.core.ema44); variants from the 14 Nov 2026 development-span loss breakdown"
+    preregistration: t3569_ema44_variants_preregistration.json
+    detector: backtest.tools.ema44_variants:ema44_pb_fut_after_open_45
+    universe: [FNO_STOCKS]
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-14
+    warmup_sessions: 30
+    aggregate_first: true
+    status: NOT CERTIFIED
+  - name: EMA44_PB_FUT_TARGET_2R
+    title: "44 EMA pullback on the stock future, target 2 R"
+    ticket: T-3569
+    source: "core/config/signal_engine.yaml (the live INTRADAY_44EMA_PULLBACK rule, backtest.core.ema44); variants from the 14 Nov 2026 development-span loss breakdown"
+    preregistration: t3569_ema44_variants_preregistration.json
+    detector: backtest.tools.ema44_variants:ema44_pb_fut_target_2r
+    universe: [FNO_STOCKS]
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-14
+    warmup_sessions: 30
+    aggregate_first: true
+    status: NOT CERTIFIED
+  - name: EMA44_PB_FUT_NO_TARGET
+    title: "44 EMA pullback on the stock future, no target: stop or plan exit only"
+    ticket: T-3569
+    source: "core/config/signal_engine.yaml (the live INTRADAY_44EMA_PULLBACK rule, backtest.core.ema44); variants from the 14 Nov 2026 development-span loss breakdown"
+    preregistration: t3569_ema44_variants_preregistration.json
+    detector: backtest.tools.ema44_variants:ema44_pb_fut_no_target
+    universe: [FNO_STOCKS]
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-14
+    warmup_sessions: 30
+    aggregate_first: true
+    status: NOT CERTIFIED
+  - name: EMA44_PB_FUT_TIME_STOP_60
+    title: "44 EMA pullback on the stock future, target 1 R, flat after 60 minutes when neither level is hit"
+    ticket: T-3569
+    source: "core/config/signal_engine.yaml (the live INTRADAY_44EMA_PULLBACK rule, backtest.core.ema44); variants from the 14 Nov 2026 development-span loss breakdown"
+    preregistration: t3569_ema44_variants_preregistration.json
+    detector: backtest.tools.ema44_variants:ema44_pb_fut_time_stop_60
+    universe: [FNO_STOCKS]
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-14
+    warmup_sessions: 30
+    aggregate_first: true
+    status: NOT CERTIFIED
