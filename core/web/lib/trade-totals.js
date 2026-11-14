@@ -40,6 +40,20 @@ export function dayWords(t = {}) {
   return tradesWords(t);
 }
 
+/** T-3584: where the M2M figure comes from, said on the tile: Kite's own m2m (preferred), else worked out from your
+ *  fills (the fallback); no figure, no source. */
+export function m2mSource(t = {}) {
+  if (!isNum(t.m2m)) return undefined;
+  return t.m2m_source === 'kite' ? 'from Kite' : 'worked out from your fills (Kite m2m not read)';
+}
+
+/** T-3584: the M2M tile's (?) text; when Kite's figure and ours are both known and more than a rupee apart, the gap. */
+export function m2mHelp(t = {}) {
+  const gap = t.m2m_difference;
+  if (!isNum(gap) || !isNum(t.m2m_worked_out)) return TRADES_KPI_HELP.m2m;
+  return `${TRADES_KPI_HELP.m2m} Kite's figure differs from the one worked out from your fills (${kpiMoney(t.m2m_worked_out, {sign: true})}) by ${kpiMoney(gap, {sign: true})}.`;
+}
+
 /** The totals part as KPI items (components/ui/KpiStrip). `part` = view.parts.totals; null while it is read. */
 export function totalsKpis(part, {loading = false, builtAt = null} = {}) {
   const tile = (id, label, value, extra = {}) => ({id, label, help: TRADES_KPI_HELP[id], value: isNum(value) ? kpiMoney(value, {sign: true}) : null,
@@ -61,7 +75,7 @@ function accountTiles(tile, block, scope) {
   const closed = today.is_today === false;
   const id = k => (scope ? `${k}-${block.account?.letter || block.account?.id}` : k);
   const m2m = 'm2m' in today ? [tile(id('m2m'), (closed ? m2mDayLabel(today.label) : M2M_LABEL) + scope,
-    isNum(today.m2m) ? today.m2m : null, {help: TRADES_KPI_HELP.m2m, closed,
+    isNum(today.m2m) ? today.m2m : null, {help: m2mHelp(today), closed, change: m2mSource(today),
       reason: isNum(today.m2m) ? undefined : today.m2m_reason || 'Not known yet.'})] : [];
   return [
     tile(id('today'), (closed ? dayLabel(today.label) : TODAY_LABEL) + scope, today.net, {help: TRADES_KPI_HELP.today,

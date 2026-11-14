@@ -112,7 +112,8 @@ class TradesView:
                     raise RuntimeError("positions not read")
                 closed = new["closed"]["rows"] if new["closed"].get("state") == "ok" else []
                 # T-3419: each account's own totals, kept apart; the served read picks A, B or both side by side
-                new["totals"] = {"state": "ok", "by_account": {a: view_parts.totals(positions, closed, a)
+                new["totals"] = {"state": "ok", "by_account": {a: view_parts.totals(positions, closed, a,
+                                                                                    self.tracker.kite_read)
                                                                for a in kite_session.account_ids()}}
             except Exception as exc:  # noqa: BLE001
                 log.warning("trades_view_part_failed part=totals", exc_info=True)

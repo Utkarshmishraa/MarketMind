@@ -299,7 +299,9 @@ class SyncMixin:
         """Owner 8 Nov 2026: the last Kite positions read as the check against Kite compares it (the last good rows,
         when they were read, and the latest failure). Kept in memory only, never stored or logged."""
         if error is None and body is not None:
-            self.kite_read = {"body": {k: body.get(k) for k in ("net", "as_of", "book_current", "book_session")},
+            # T-3584: + which accounts this read covers (an account not read has no Kite m2m, never 0)
+            self.kite_read = {"body": {k: body.get(k) for k in ("net", "as_of", "book_current", "book_session",
+                                                                "accounts_read")},
                               "at": _iso(now), "error": None}
         else:
             self.kite_read = {**(self.kite_read or {}), "error": str(error)[:200] if error else "no answer"}

@@ -10797,6 +10797,8 @@ code_constants:
      reason: "owner 8 Nov 2026 (Trades rebuild): how often the Trades view is rebuilt (at most once a second) and when a served view asks for a rebuild: plumbing with no trading value"}
   - {file: core/trades/view_file.py, class: DISPLAY, names: ["EVENTS_KEPT", "NEAR_EXPIRY_SESSIONS"],
      reason: "owner 11 Nov 2026: how many events an open trade file lists and from how many sessions before expiry its card shows an expiry chip (the old card's rule): display only, no trading value"}
+  - {file: core/trades/view_parts.py, class: DISPLAY, names: ["M2M_DIFF_RUPEES"],
+     reason: "T-3584: a gap between Kite's own m2m and the one worked out from the fills above rupee rounding is named in the M2M tile's help: display only, never a gate or a trading value"}
   - {file: core/trades/view_parts.py, class: DISPLAY, names: ["CLOSED_DAYS"],
      reason: "how many calendar days of closed trades the Trades list shows (30, as the page did): no trading value"}
   - {file: core/trades/analytics_router.py, class: OPERATIONS, names: ["REFRESH_SECONDS"],

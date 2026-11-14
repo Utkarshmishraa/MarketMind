@@ -86,7 +86,8 @@ endpoints:
      inputs: "none (headers only)",
      fields: "net, day (each position: tradingsymbol, exchange, instrument_token, product, quantity, overnight_quantity, multiplier, average_price, close_price, last_price, value, pnl, m2m, unrealised, realised, buy_quantity, buy_price, buy_value, sell_quantity, sell_price, sell_value, day_buy_*, day_sell_*)",
      group: portfolio, method: GET, path: /portfolio/positions, rate: other, status: used,
-     returns: "Net and day positions with P&L", where: [core/broker/src/services/broker_positions.py]}
+     returns: "Net and day positions with P&L", where: [core/broker/src/services/broker_positions.py],
+     note: "T-3584 (docs re-read 2026-11-14): Kite's own m2m per row is the Today's M2M tile's first source (core/trades/view_parts.py)"}
   - {id: auctions,
      inputs: "none (headers only)",
      fields: "auction_number (with the holding's fields)",
@@ -126,7 +127,8 @@ endpoints:
      inputs: "order_id (path)",
      fields: "the trade fields of GET /trades",
      group: orders, method: GET, path: "/orders/{order_id}/trades", rate: other, status: helpful,
-     returns: "The fills of one order", where: [], note: "Small gain: today the fills are joined to orders by order id"}
+     returns: "The fills of one order", where: [],
+     note: "Not used (T-3584, 2026-11-14): GET /trades already gives every fill of the day with its order_id; one call per order would add calls, not facts"}
   - {id: order_place,
      inputs: "variety (path); tradingsymbol, exchange, transaction_type, order_type, quantity, product, price, trigger_price, disclosed_quantity, validity, validity_ttl, iceberg_legs, iceberg_quantity, auction_number, market_protection, autoslice, tag",
      fields: "order_id",
@@ -152,7 +154,8 @@ endpoints:
      inputs: "id (path)",
      fields: "the fields of one GTT in GET /gtt/triggers",
      group: gtt, method: GET, path: "/gtt/triggers/{id}", rate: other, status: helpful,
-     returns: "One GTT at any age or status", where: [], note: "Would show what became of a GTT older than 7 days"}
+     returns: "One GTT at any age or status", where: [],
+     note: "Not used (T-3584, 2026-11-14): the app keeps no GTT ids; GET /gtt/triggers lists every active GTT at any age, so no screen points at an older one"}
   - {id: gtt_create,
      inputs: "type, condition (exchange, tradingsymbol, trigger_values, last_price), orders (exchange, tradingsymbol, transaction_type, quantity, order_type, product, price)",
      fields: "trigger_id",
