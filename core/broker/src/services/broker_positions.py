@@ -10,6 +10,7 @@ Unknown numbers stay ``None`` (T-154), never 0. A Kite 403 means this machine's 
 """
 from __future__ import annotations
 
+import contextlib
 import csv
 import hashlib
 import io
@@ -30,8 +31,16 @@ from shared.contracts import market_data_client
 try:  # T-374: shared per-key Kite budget; absent in a standalone checkout = no extra spacing
     import kite_limiter as _kite_limiter
     _kite_wait = _kite_limiter.acquire_sync
+    _in_lane = _kite_limiter.in_lane
+    from shared.contracts.kite_history import lane_for as _lane_for
 except ImportError:  # pragma: no cover
     def _kite_wait(family, account=None):
+        return None
+
+    def _in_lane(lane):
+        return contextlib.nullcontext()
+
+    def _lane_for(caller):
         return None
 
 from src.services import kite_auth_service, trade_journal
@@ -191,11 +200,14 @@ def _get(client: httpx.Client, path: str, headers: dict, account: str | None = N
 
 def _get_once(client: httpx.Client, path: str, headers: dict, account: str | None = None) -> httpx.Response:
     family = _family(path)
+    # T-3507: the open-positions read waits in the urgent lane against every process's waiters (kite_limits.yaml lanes)
+    lane = _lane_for("server-positions") if path.startswith("/portfolio/positions") else None
     try:
-        if account and account != kite_auth_service.PRIMARY_ACCOUNT:
-            _kite_wait(family, account=account)   # T-3313: that account's own API key budget
-        else:
-            _kite_wait(family)   # T-374: the shared per-key budget (core/kite_limiter.py); a caller waits, never refused
+        with _in_lane(lane):
+            if account and account != kite_auth_service.PRIMARY_ACCOUNT:
+                _kite_wait(family, account=account)   # T-3313: that account's own API key budget
+            else:
+                _kite_wait(family)   # T-374: the shared per-key budget (core/kite_limiter.py); a caller waits, never refused
         with _flight_lock:
             READS["kite_calls"] += 1
             READS["by_family"][family] = READS["by_family"].get(family, 0) + 1

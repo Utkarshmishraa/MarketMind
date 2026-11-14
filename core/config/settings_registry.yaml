@@ -9528,16 +9528,16 @@ settings:
     file: core/config/kite_limits.yaml
     path: lanes
   default:
-    urgent: [signal-engine, insight-recorder, orchestrator]
+    urgent: [signal-engine, insight-recorder, orchestrator, server-positions]
     bulk: [orchestrator-candles, backtest, replay-lab, jobs, insight-last-session, insight-signal-warm, insight-chain-warm]
   label: Kite request priority lanes
-  meaning: 'Which callers (X-MarketMind-Caller tags) take the next Kite slot first when several wait in market-data for the same endpoint class: urgent (capture warm-up and gap refills, the chain recorder, open-position quotes) before normal (every other tag) before bulk (candle refreshes, backfills, research, warm-ups). The per-class budget (data.kite_limits) is unchanged; only the order of waiting callers changes (T-1976).'
+  meaning: 'Which callers (X-MarketMind-Caller tags) take the next Kite slot first when several wait for the same endpoint class, in market-data or in any other process (T-3507: the shared slot files list every process''s waiters): urgent (capture warm-up and gap refills, the chain recorder, open-position quotes) before normal (every other tag) before bulk (candle refreshes, backfills, research, warm-ups). The per-class budget (data.kite_limits) is unchanged; only the order of waiting callers changes (T-1976).'
   unit: caller tags per lane
   range: urgent or bulk; a tag in one lane only
   risk_class: OPERATIONS
   status: NOT_APPLICABLE
   enforcement: ENFORCED
-  enforcement_evidence: 'core/kite_limiter.py lane_for / LaneGate (a malformed block is an import error); market_data/kite.py KiteClient._send queues each Kite call in its family gate by lane; market_data/tests/test_t1976_limiter_lanes.py.'
+  enforcement_evidence: 'core/kite_limiter.py lane_for / LaneGate (a malformed block is an import error); market_data/kite.py KiteClient._send queues each Kite call in its family gate by lane; kite_limiter._grant_in orders the waiters of every process by lane (T-3507); market_data/tests/test_t1976_limiter_lanes.py, market_data/tests/test_t3507_cross_process_lanes.py.'
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: data.kite_limiter_queue
