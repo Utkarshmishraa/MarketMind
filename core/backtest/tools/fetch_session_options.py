@@ -114,45 +114,55 @@ async def main(session: date, db: Path = LIVE_DB, *, settings=None, client_facto
 
 
 async def archive_contracts(client, jobs: list[tuple[str, dict, Path, str]], session: date, summary: dict, *,
-                            settings=None, limiter=None, capture: str = AFTER_SESSION) -> None:
+                            settings=None, limiter=None, capture: str = AFTER_SESSION,
+                            label: str = "session options") -> None:
     """Fetch and merge one session's 1-minute bars per (name, contract, folder, kind) into ``<folder>/<name>.json``;
     counts written / already / empty / failed in ``summary``. Shared with the traded-contracts job (T-1454).
-    Raises KiteSessionInvalid on the first 401/403."""
+    Raises KiteSessionInvalid on the first 401/403. A rate-limited ``label: contract n of N`` line goes to the jobs log
+    (``shared.observability.progress``)."""
+    from shared.observability.progress import Progress
+    progress = Progress(label, len(jobs), unit="contract")
+    progress.start(f"session {session.isoformat()}")
     start = datetime.combine(session, datetime.min.time(), IST)
     end = start + timedelta(hours=16)
-    for name, contract, folder, kind in jobs:
-        path = folder / f"{name}.json"
-        if covers(path, session):
-            summary["already"] += 1
-            continue
+    for n, (name, contract, folder, kind) in enumerate(jobs, 1):
         try:
-            rows = await fetch(client, settings, None, limiter, int(contract["instrument_token"]), "minute",
-                               start, end)
-        except KiteSessionInvalid:
-            raise
-        except (httpx.HTTPError, KeyError, ValueError, TypeError) as exc:
-            summary["failed"] += 1
-            print(f"{name}: {type(exc).__name__}", flush=True)
-            continue
-        if not rows:
-            summary["empty"] += 1
-            continue
-        old = {}
-        if path.exists():
+            path = folder / f"{name}.json"
+            if covers(path, session):
+                summary["already"] += 1
+                continue
             try:
-                old = json.loads(path.read_text(encoding="utf-8"))
-            except (OSError, ValueError):
-                old = {}
-        merged = merge_candles(old.get("candles") or [], rows)
-        folder.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_suffix(".json.tmp")
-        tmp.write_text(json.dumps({"symbol": name, "kind": kind, "instrument_token": contract["instrument_token"],
-                                   "interval": "minute", "source": "KITE_HISTORICAL", "capture": capture,
-                                   "from": min(old.get("from") or session.isoformat(), session.isoformat()),
-                                   "to": max(old.get("to") or session.isoformat(), session.isoformat()),
-                                   "candles": merged}), encoding="utf-8")
-        tmp.replace(path)
-        summary["written"] += 1
+                rows = await fetch(client, settings, None, limiter, int(contract["instrument_token"]), "minute",
+                                   start, end)
+            except KiteSessionInvalid:
+                raise
+            except (httpx.HTTPError, KeyError, ValueError, TypeError) as exc:
+                summary["failed"] += 1
+                print(f"{name}: {type(exc).__name__}", flush=True)
+                continue
+            if not rows:
+                summary["empty"] += 1
+                continue
+            old = {}
+            if path.exists():
+                try:
+                    old = json.loads(path.read_text(encoding="utf-8"))
+                except (OSError, ValueError):
+                    old = {}
+            merged = merge_candles(old.get("candles") or [], rows)
+            folder.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_suffix(".json.tmp")
+            tmp.write_text(json.dumps({"symbol": name, "kind": kind, "instrument_token": contract["instrument_token"],
+                                       "interval": "minute", "source": "KITE_HISTORICAL", "capture": capture,
+                                       "from": min(old.get("from") or session.isoformat(), session.isoformat()),
+                                       "to": max(old.get("to") or session.isoformat(), session.isoformat()),
+                                       "candles": merged}), encoding="utf-8")
+            tmp.replace(path)
+            summary["written"] += 1
+        finally:
+            progress.step(n, name, [f"{summary['written']} written, {summary['already']} already there, "
+                                    f"{summary['failed']} failed"])
+    progress.finish(f"{summary['written']} written, {summary['failed']} failed")
 
 
 def verdict(summary: dict) -> tuple[int, str]:

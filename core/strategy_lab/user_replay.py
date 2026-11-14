@@ -259,7 +259,12 @@ def run_night(night: str, store: UserStrategyStore | None = None, *, clock: Call
     loader = loader or (lambda symbol, tf: load_bars(history_dir() / f"{symbol.replace(' ', '_')}.json", tf))
     ledger = ledger or trial_ledger.ledger_path()
     began, runs = _time.monotonic(), []
-    for item in store.active()[: bounds.max_active]:
+    from shared.observability.progress import Progress
+    active = store.active()[: bounds.max_active]
+    progress = Progress("user strategies replay", len(active), unit="strategy")
+    progress.start(f"night {night}")
+    for item in active:
+        progress.step(len(runs))
         sid, latest = item["strategy_id"], item["latest"]
         if store.has_run(sid, night):
             runs.append({"strategy_id": sid, "status": "ALREADY_RUN"})
@@ -290,6 +295,7 @@ def run_night(night: str, store: UserStrategyStore | None = None, *, clock: Call
                                   "market_regime": "ALL", "status": status,
                                   "development": {k: result.get(k) for k in ("trades", "sessions", "mean_r")}})
         runs.append({"strategy_id": sid, "version": latest["version"], "status": status})
+    progress.finish(f"{len(runs)} strategies")
     return {"night": night, "status": "OK", "runs": runs}
 
 

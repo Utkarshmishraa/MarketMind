@@ -195,11 +195,16 @@ def run_night(night: date, *, paths: list[Path] | None = None, out_dir: Path | N
     trades, rejections = [], defaultdict(int)
     if dev:
         first, last, kept = date.fromisoformat(dev[0]), date.fromisoformat(dev[-1]), set(dev)
-        for path in paths:
+        from shared.observability.progress import Progress
+        progress = Progress("lab strategies replay", len(paths), unit="symbol")
+        progress.start(f"{len(specs)} strategies, sessions {dev[0]} to {dev[-1]}")
+        for n, path in enumerate(paths, 1):
             t, rej = replay_symbol(path, specs, first, last)
             trades += [x for x in t if x.session in kept]
             for k, v in rej.items():
                 rejections[k] += v
+            progress.step(n, path.stem, [f"{len(trades):,} trades"])
+        progress.finish(f"{len(trades):,} trades")
     results = summarise(trades)
     report = {"label": LABEL, "night": night.isoformat(), "status": "OK" if dev else "NO_DATA",
               "split": split_info, "symbols": len(paths), "specs": {sid: s.version for sid, s in specs.items()},

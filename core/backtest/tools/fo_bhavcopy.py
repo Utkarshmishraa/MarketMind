@@ -288,14 +288,28 @@ class Store:
         return [r[0] for r in rows]
 
 
-def load_folder(folder: Path, store: Store) -> list[dict]:
-    """Every bhavcopy file of the inbox into the store (CM files are refused by ``layout`` and reported, not loaded)."""
-    out = []
-    for path in bhavcopy_files(folder):
+def load_folder(folder: Path, store: Store, *, progress=None) -> list[dict]:
+    """Every bhavcopy file of the inbox into the store (CM files are refused by ``layout`` and reported, not loaded).
+    Writes a start line and a rate-limited progress line (``shared.observability.progress``) to the jobs log."""
+    from shared.observability.progress import Progress, count_words, size_words
+    files = bhavcopy_files(folder)
+    progress = progress or Progress("fo_eod load", len(files), unit="file", every_n=100)
+    progress.start(f"store {store.path.name}")
+    out, rows = [], 0
+
+    def extras():
+        size = store.path.stat().st_size if store.path.exists() else 0
+        return [f"rows {count_words(rows)}", f"store {size_words(size)}"]
+
+    for n, path in enumerate(files, 1):
         try:
             out.append(store.load(path))
         except (ValueError, KeyError, zipfile.BadZipFile, StopIteration) as exc:
             out.append({"file": path.name, "status": "REFUSED", "reason": str(exc) or type(exc).__name__})
+        rows += out[-1].get("rows") or 0
+        progress.step(n, out[-1].get("trade_date") or path.name, extras)
+    refused = sum(1 for r in out if r["status"] == "REFUSED")
+    progress.finish(f"{len(out):,} files, rows {count_words(rows)}" + (f", {refused} refused" if refused else ""))
     return out
 
 
