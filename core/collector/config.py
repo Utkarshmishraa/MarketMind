@@ -136,7 +136,7 @@ SCHEMA: dict[str, Any] = {
         "tolerance_pct": _leaf("float", _nonneg),
         "volume_tolerance_pct": _leaf("float", _nonneg),
     },
-    "clock": {"max_skew_s": _leaf("float", _pos)},
+    "clock": {"max_slow_s": _leaf("float", _pos)},   # T-3375: the fast side is sessions.close_grace_seconds
     "gateway": {
         "mode": _leaf("str", choices=("observe", "submit")),
         "url": _leaf("str"),

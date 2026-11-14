@@ -386,6 +386,7 @@ services:
       BATCH_SCHEDULER_STATE: *batch-state-file
       MARKET_EVENTS_DIR: *market-events-dir
       MIA_SCORECARD_DIR: *scorecard-dir   # owner 12 Nov 2026: GET /api/ideas/paper-scorecard reads the nightly files
+      MIA_ARCHIVE_OUTBOX: /var/lib/mia/archive-outbox   # T-3374: Data collection counts archived days as stored, read-only
       SIGNAL_ENGINE_URL: http://collector:8005
       SERVER_KITE_ENV_FILE: /var/lib/mia/insight-session/session.env
       AIAD_URL: http://ai:8766
@@ -516,6 +517,14 @@ services:
         read_only: true
         volume:
           nocopy: true
+      # T-3374: the Kite archive days (manifests + external-drive receipts), read-only: a tick day the keep rule moved
+      # off the live volume is stored, never a "Capture gap" (ideas.data_collection.archived_sessions)
+      - type: bind
+        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/archive-outbox
+        target: /var/lib/mia/archive-outbox
+        read_only: true
+        bind:
+          create_host_path: true
     depends_on:
       broker: {condition: service_healthy}
       market-data: {condition: service_healthy}

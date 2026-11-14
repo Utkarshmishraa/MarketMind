@@ -144,8 +144,9 @@ warmup:
 reconcile:
   tolerance_pct: 0.05
   volume_tolerance_pct: 2.0
-clock:
-  max_skew_s: 15
+clock:                        # T-3375: skew = median of local receive time minus Kite exchange time (collector.health.clock_skew_alarm)
+  max_slow_s: 15              # local clock behind the exchange by more: bars close that late, alarm. The fast side alarms above
+                              # sessions.close_grace_seconds (the minute's last ticks would arrive after its bar closed)
 gateway:
   mode: observe               # observe = record + show only, NO inbox item | submit = approvable ideas (user decision)
   url: http://ideas:8001/api/ideas/signals/intraday
