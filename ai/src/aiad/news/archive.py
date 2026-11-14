@@ -120,7 +120,8 @@ def _store_capture(conn: sqlite3.Connection, row: dict, payload: dict, sha: str)
     if old:
         previous = json.loads(old[0])
         newer = rep >= (old[1], old[2])
-        story = store.merge_stories(previous, fresh) if newer else store.merge_stories(fresh, previous)
+        story = (store.merge_stories(previous, fresh, keep_first=False) if newer
+                 else store.merge_stories(fresh, previous, keep_first=False))
         story = {**story, "dedup_key": key, "ingested_at": min(previous["ingested_at"], captured_at),
                  "last_seen_at": max(previous["last_seen_at"], captured_at)}
         rep = rep if newer else (old[1], old[2])

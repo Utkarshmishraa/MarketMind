@@ -302,6 +302,8 @@ export default function NewsBoard({tab = 'india', symbol = ''}: {tab?: 'india' |
       {aiBusy ? <p className={own.text}>{aiBusy}: AI busy · status read slow · stories still arrive</p> : null}
       {feed.errors.length ? <><p className={own.text}>{feed.errors.length} source{feed.errors.length === 1 ? '' : 's'} failed in the last read:</p>
         <ul data-testid="news-failed-sources">{feed.errors.map((e, i) => <li key={`${e.source}-${i}`} data-failed-source={e.source}><strong>{e.source}</strong>: <span title={plain(e.error).title}>{plainText(e.error)}</span>{e.at ? <> · <span>{istDateTime(e.at)} IST</span></> : null}</li>)}</ul></> : <p className={own.text}>No source failed.</p>}
+      {feed.officialSources.length ? <><p className={own.text}>Official sources (exchange and regulators):</p>
+        <ul data-testid="news-official-sources">{feed.officialSources.map((s) => <li key={s.id} data-source-state={s.state}><strong>{s.name}</strong>: {s.line}{s.lastItemAt ? <> · newest item {istDateTime(s.lastItemAt)} IST</> : null}{s.lastOkAt ? <> · last answer {istDateTime(s.lastOkAt)} IST</> : null}</li>)}</ul></> : null}
     </div>;
   }
 

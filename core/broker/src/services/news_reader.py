@@ -82,6 +82,16 @@ def source_preview(counted: list[str]) -> dict:
         "Informational coverage; possible India effects require confirmation from market data."]}
 
 
+def source_health(row: dict) -> dict:
+    """T-3609: one feed's health from AIAD (aiad.news.health.view) in the page's camelCase shape."""
+    return {"sourceId": str(row.get("source_id") or ""), "name": str(row.get("name") or row.get("source_id") or ""),
+            "tier": row.get("tier") or "PUBLISHER", "kind": row.get("kind") or "", "state": row.get("state") or "",
+            "health": row.get("health") or "NEVER_READ", "licence": row.get("licence") or "", "content": row.get("content") or "",
+            "lastFetchAt": row.get("last_fetch_at"), "lastOkAt": row.get("last_ok_at"), "lastItemAt": row.get("last_item_at"),
+            "lastError": row.get("last_error"), "lastErrorAt": row.get("last_error_at"),
+            "consecutiveErrors": int(row.get("consecutive_errors") or 0), "itemsLast": int(row.get("items_last") or 0)}
+
+
 def to_legacy_page(body: dict) -> dict:
     """An AIAD page as the legacy /news payload (NewsListResponse) plus `freshness`."""
     ingestion = body.get("ingestion") or {}
@@ -98,7 +108,8 @@ def to_legacy_page(body: dict) -> dict:
                       "sourcesCompleted": int(ingestion.get("source_total_count") or 0),
                       "totalRawFetched": int(ingestion.get("total_raw_fetched") or 0),
                       "dedupeMode": ingestion.get("dedupe_mode") or "aiad-cluster+alias",
-                      "errors": list(ingestion.get("errors") or []), "refreshing": False},
+                      "errors": list(ingestion.get("errors") or []), "refreshing": False,
+                      "sources": [source_health(s) for s in ingestion.get("sources") or [] if isinstance(s, dict)]},
         "fetchedAt": body.get("fetched_at"),
         "freshness": {"status": body.get("status"), "source": "aiad", "reason": body.get("reason"),
                       "asOf": body.get("fetched_at"), "contract": body.get("schema_version")},
