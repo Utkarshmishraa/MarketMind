@@ -16,13 +16,6 @@ const {OpenFile} = await import('../components/trades/TradeFile.jsx');
 const lib = await import('../lib/personal-trades.js');
 
 const read = rel => fs.readFileSync(path.resolve(__dirname, rel), 'utf8');
-const nocomment = css => css.replace(/\/\*[\s\S]*?\*\//g, '');
-const ui = nocomment(read('../lib/ui-core/ui.css'));
-/** the declarations of the first rule whose selector list names `selector` (outside media queries first) */
-const ruleOf = (css, selector) => {
-  for (const [, sel, body] of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) if (sel.split(',').map(x => x.trim()).includes(selector)) return body;
-  return '';
-};
 
 describe('T-3401 the side menu scrolls on its own; the detail stays in view', () => {
   it('PageLayout puts the side menu in the shared scrolling pane beside the detail column', () => {
@@ -30,29 +23,9 @@ describe('T-3401 the side menu scrolls on its own; the detail stays in view', ()
     expect(html).toMatch(/<div class="ui-content" data-list="side"><div class="ui-list ui-side-scroll" role="region" aria-label="Trades: list"><nav class="ui-side"/);
     expect(html).toMatch(/<div class="ui-main"><p>detail<\/p><\/div>/);
   });
-  it('the pane and the detail each scroll inside the visible page, sticky at its top; the shell never undoes it', () => {
-    for (const sel of ['.ui-side-scroll', '.ui-content[data-list] > .ui-main']) {
-      const body = ruleOf(ui, sel);
-      expect(body, sel).toMatch(/position:\s*sticky/);
-      expect(body, sel).toMatch(/top:\s*0/);
-      expect(body, sel).toMatch(/max-height:\s*var\(--ui-scroller-h/);
-      expect(body, sel).toMatch(/overflow-y:\s*auto/);
-      expect(body, sel).toMatch(/min-height:\s*0/);
-    }
-    // fails on the old CSS: the shell made the list column grow with its rows, so the page (not the list) scrolled
-    expect(nocomment(read('../components/shell/Shell.module.css'))).not.toMatch(/\.ui-list\)?\s*\{[^}]*overflow:\s*visible/);
-    // the Desk's banner and KPI line sit above a template that fills the rest of the page
-    const desk = nocomment(read('../components/desk/DeskView.module.css'));
-    expect(desk).toMatch(/\.root \{[^}]*height:\s*100%[^}]*grid-template-rows:\s*auto auto minmax\(0, 1fr\)/);
-    expect(desk).toMatch(/\.root > :global\(\.ui-page\) \{\s*grid-row:\s*3/);
-    // one column (phone) keeps the natural page flow
-    const phone = ui.slice(ui.indexOf('@media (max-width: 599px)'));
-    expect(phone).toMatch(/\.ui-side-scroll, \.ui-content\[data-list\] > \.ui-main \{[^}]*position:\s*static[^}]*overflow:\s*visible/);
-  });
-  it('a side-menu card keeps its words inside: rows shrink to the menu and state lines wrap', () => {
-    expect(ruleOf(ui, '.ui-side-item')).toMatch(/min-width:\s*0[^}]*max-width:\s*100%[^}]*overflow-wrap:\s*break-word/);
-    expect(ruleOf(ui, '.ui-side .ui-state')).toMatch(/white-space:\s*normal/);
-  });
+  // T-3380: how the pane and the detail scroll and that a side card keeps its words inside are browser checks (specs
+  // t2086-page-scroll: a row below the fold reveals its case; live-23oct-clipped-text: words are never cut), not
+  // stylesheet text; the shared class above is what puts every side menu in that pane.
 });
 
 describe('T-3401 the trade file has no My stop / Targets / Exit at form', () => {

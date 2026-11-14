@@ -104,9 +104,22 @@ describe('T-3099 more stories', () => {
     expect(FIRST_OFFSETS).toEqual([0]);
     expect([pageLimit(0), pageLimit(FIRST_PAGE_SIZE)]).toEqual([2 * NEWS_PAGE_SIZE, NEWS_PAGE_SIZE]);
     expect(ROWS_IN_CARD).toBeGreaterThan(6);
-    const source = readFileSync(join(__dirname, '../components/ai/news/NewsBoard.tsx'), 'utf8');
-    expect(source).toContain('useState(false);\n');
-    expect(source).not.toContain("useState(tab === 'india' && !focus)");
+  });
+  it('the page opens on every story on both tabs: the linked-only box starts clear and the first read asks for all', async () => {
+    // T-3380: on the drawn board and its first read (it was a text match over NewsBoard's useState line)
+    const {default: NewsBoard} = await import('../components/ai/news/NewsBoard');
+    const {QueryClient, QueryClientProvider} = await import('@tanstack/react-query');
+    for (const tab of ['india', 'world'] as const) {
+      const client = new QueryClient({defaultOptions: {queries: {retry: false, enabled: false}}});
+      const html = renderToStaticMarkup(<QueryClientProvider client={client}><DrawerProvider><NewsBoard tab={tab} /></DrawerProvider></QueryClientProvider>);
+      const box = html.match(/<input type="checkbox" aria-label="Only stories linked to Indian stocks"[^>]*>/)?.[0];
+      expect(box, tab).toBeTruthy();
+      expect(box, tab).not.toContain('checked');
+      const keys = client.getQueryCache().getAll().map(q => q.queryKey).filter(k => k[0] === 'news');
+      expect(keys.length, tab).toBeGreaterThan(0);
+      for (const k of keys) expect(JSON.stringify(k), tab).not.toContain('"linkedOnly":true');
+      client.clear();
+    }
   });
   it('the count says what is drawn of what exists, the reports behind it and what was left out', () => {
     expect(countLine({matching: 120, loaded: 120, total: 1604, reportsTotal: 1816, hiddenNotNews: 150}))

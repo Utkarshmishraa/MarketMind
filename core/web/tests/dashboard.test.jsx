@@ -25,6 +25,8 @@ import {dashboardPollIntervals} from '../components/dashboard/useDashboardData.j
 import {EventsBody, GlossaryBody, HeatBody, IndexToday} from '../components/dashboard/parts.jsx';
 import { phaseCardView } from '../components/dashboard/PhaseCard.jsx';
 import { configContext } from './support/config-context.js';
+import CardGrid from '../components/ui/CardGrid';
+import { DrawerProvider } from '../components/ui/Drawer';
 
 // T-395 Dashboard. Config is the Orchestrator's config/context answer over MIA's REAL config files (schedule, calendar,
 // risk.yaml, ideas.yaml; tests/support/config-context.js, T-1208), so a schedule change moves these phases with it. Market payloads below are SIMULATED.
@@ -374,8 +376,11 @@ describe('from the desk', () => {
     const desk = count => dashboardCards({ view: { ...view, desk: { count, asOf: monitor.as_of } }, ui, set, universe, cols: 2 }).find(c => c.id === 'desk');
     expect(desk(5)).toMatchObject({ urgency: 'act', calm: false });   // the card reads "Act now"
     expect(desk(0)).toMatchObject({ urgency: 'act', calm: true });    // same place, no "Act now" word (CardGrid)
-    const grid = readFileSync(fileURLToPath(new URL('../components/ui/CardGrid.tsx', import.meta.url)), 'utf8');
-    expect(grid).toMatch(/const urgencyWord = c\.urgency && !c\.calm \?/);
+    // T-3380: on the drawn card grid (it was a regex over CardGrid's source)
+    const drawn = card => renderToStaticMarkup(<DrawerProvider><CardGrid label="Cards" cards={[{ ...card, title: 'Desk', body: 'x' }]} /></DrawerProvider>);
+    expect(drawn(desk(5))).toMatch(/data-urgency-word="">Act now</);
+    expect(drawn(desk(0))).not.toContain('data-urgency-word');
+    expect(drawn(desk(0))).toContain('data-urgency="act"');   // same place in the order (act first), no word
   });
 });
 

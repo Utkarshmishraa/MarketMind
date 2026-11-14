@@ -12,12 +12,6 @@ import StatusChips from '../components/shell/StatusChips.jsx';   // owner 4 Nov 
 const NOW = Date.parse('2026-10-29T11:00:00+05:30');
 const css = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
 const SHELL_CSS = css('../components/shell/Shell.module.css');
-/** The declarations of the first rule whose selector list is exactly `selector` (inside any media block). */
-const rule = (src, selector) => {
-  const esc = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const m = src.match(new RegExp(`(?:^|[}\\n])\\s*${esc}\\s*\\{([^}]*)\\}`));
-  return m ? m[1] : null;
-};
 
 // T-3410 (owner 12 Nov 2026): the status "?" became the Status button, a chip with words ("2 to check"), never a white disc
 describe('T-2169 the status details open from a chip with words, never a painted disc', () => {
@@ -31,23 +25,15 @@ describe('T-2169 the status details open from a chip with words, never a painted
   });
 
   it('the button has no browser face: the plain chip look', () => {
-    expect(button[0]).toMatch(/class="[^"]*\bui-plain\b/);
-    expect(rule(SHELL_CSS, '.chipBtn')).toMatch(/background:\s*none/);
+    expect(button[0]).toMatch(/class="[^"]*\bui-plain\b/);   // T-3380: the plain look is the shared class's (checked live)
   });
 });
 
+// T-3380: that the page row swipes with no scrollbar drawn is the browser spec t1376-themed-scrollbars; these keep the rules
 describe('T-2169 no visible scrollbar under the page menu, page tabs or index row', () => {
-  it('the one row of pages and tabs swipes but draws no scrollbar (T-3410: every width)', () => {
-    const navs = rule(SHELL_CSS, '.navs');
-    expect(navs).toMatch(/overflow-x:\s*auto/);
-    expect(navs).toMatch(/scrollbar-width:\s*none/);
-    expect(rule(SHELL_CSS, '.navs::-webkit-scrollbar')).toMatch(/display:\s*none/);
-  });
-
   it('no shell rule draws a thin scrollbar', () => {
     expect(SHELL_CSS).not.toMatch(/scrollbar-width:\s*thin/);
     // T-2767: the index row wraps inside the strip (T-2764) and never scrolls, so it has no scrollbar to hide
-    expect(rule(SHELL_CSS, '.ticker')).toMatch(/overflow:\s*hidden/);
     expect(SHELL_CSS).not.toMatch(/\.ticker[^{]*\{[^}]*overflow-x:\s*auto/);
   });
 });

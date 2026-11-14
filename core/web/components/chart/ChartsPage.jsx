@@ -14,7 +14,7 @@ import {CHART_DEFAULT, rangeForTimeframe, timeframeForRange} from '@/lib/chart-h
 import {chartLinkTimeframe, drawnLines, parseChartLink, replayLines, replayNote} from './display';
 import {parseAlertChartLink} from '@/lib/alert-chart-link';
 import {chartToggleDefaults, flipToggle, readChartToggles, writeChartToggles} from './toolbar-model';
-import {oiOverlay, oiSymbol} from './oi-levels';
+import {oiAsked, oiOverlay, oiSymbol} from './oi-levels';
 import {useChartConfig} from './chart-config';
 import {chartNow, deriveChart} from './derive';
 import {chartAriaLabel, istDate, resolveView} from './model';
@@ -108,8 +108,8 @@ export default function ChartsPage({config: given = null}) {
     return own?.mode === 'pair' ? {...own, main: 'contract', source: selection?.kind === 'trade' ? 'trade' : 'symbol'} : null;
   }, [view, selection?.kind]);
   const oiSym = oiSymbol(view, pair);
-  const oiWanted = Boolean(oiSym && Object.values(oiOn || {}).some(Boolean));
-  const read = useChartView({view, pair, timeframe, range, oi: oiWanted ? oiSym : '', mine: selection?.kind === 'trade', enabled: Boolean(selection)});
+  const oiWanted = Boolean(oiAsked(oiSym, oiOn));
+  const read = useChartView({view, pair, timeframe, range, oi: oiAsked(oiSym, oiOn), mine: selection?.kind === 'trade', enabled: Boolean(selection)});
   const historyRef = useRef([]);
   historyRef.current = read.chart?.candles || [];
   const live = useLiveTick({symbol: view.chartSymbol, exchange: view.exchange, timeframe, staleSeconds: config?.staleSeconds, historyRef, enabled: Boolean(selection)});

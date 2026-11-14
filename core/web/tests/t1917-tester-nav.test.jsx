@@ -79,12 +79,23 @@ describe('T-1953 before the role arrives', () => {
     expect(tabsOf(html)).toEqual([['Today', false], ['History', false], ['Strategies', true], ['Holdings', true]]);   // T-3527: Strategies is owner-only
   });
   it('a held entry keeps its box: the same element class and content, hidden by visibility (never display: none)', () => {
+    // T-3380: the held entries are checked on the drawn header (they were regexes over Strip.jsx and PageBar.tsx)
+    const h = header(render(<Shell>content</Shell>));
+    const held = [...h.matchAll(/<span ([^>]*data-held="role"[^>]*)>([\s\S]*?)<\/span>(?=<(?:a|span) |<\/nav>|<\/div>)/g)];
+    const pages = held.filter(m => !/class="ui-tab"/.test(m[1])), tabs = held.filter(m => /class="ui-tab"/.test(m[1]));
+    expect(pages.map(m => textOf(m[2]))).toEqual(['News', 'System']);
+    expect(tabs.map(m => textOf(m[2]))).toEqual(['Strategies', 'Holdings']);
+    for (const [, attrs] of held) {
+      expect(attrs).toContain('aria-hidden="true"');   // not announced, not a link (no href)
+      expect(attrs).not.toMatch(/href=|hidden=""|style="[^"]*display/);
+    }
+    // the page link's own class and the tab's own class, so the box is the same size as the link it becomes
+    const link = h.match(/<a [^>]*class="([^"]*)"[^>]*href="\/dashboard"/)?.[1];
+    expect(pages.every(m => m[1].includes(`class="${link}"`))).toBe(true);
+    // hidden by visibility in the shared stylesheet, never display: none (the box keeps its room)
     const css = readFileSync(path.join(here, '../lib/ui-core/ui.css'), 'utf8');
-    expect(css).toMatch(/\[data-held="role"\] \{ visibility: hidden; pointer-events: none; \}/);
-    const strip = readFileSync(path.join(here, '../components/shell/Strip.jsx'), 'utf8');
-    expect(strip).toMatch(/<span key=\{p\.href\} className=\{styles\.link\} data-held="role" aria-hidden="true"/);
-    const bar = readFileSync(path.join(here, '../components/ui/PageBar.tsx'), 'utf8');
-    expect(bar).toMatch(/<span key=\{tab\.href\} className="ui-tab" data-held="role" aria-hidden="true"/);
+    expect(css).toMatch(/\[data-held="role"\] \{[^}]*visibility: hidden/);
+    expect(css).not.toMatch(/\[data-held="role"\] \{[^}]*display: none/);
   });
 });
 

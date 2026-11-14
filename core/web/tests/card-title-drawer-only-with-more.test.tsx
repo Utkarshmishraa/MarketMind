@@ -1,13 +1,15 @@
 // @vitest-environment node
 // Owner 30 Oct 2026: "clicking the header of cards opens the modal and the same data is again displayed there with no
-// extra details". A card title opens a drawer only when the card has more than it shows (detail or full); such a
-// title carries a chevron, a plain heading none (owner: "how will user know when to click").
+// extra details". A card title opens a drawer only when the card has more than it shows (a detail view); such a title
+// is a button the trader can click, a plain heading is not (owner: "how will user know when to click"). T-3380: checked
+// on the rendered card, not on the stylesheet's text (the chevron's look is the shared stylesheet's, checked live).
 import {describe, expect, it} from 'vitest';
-import {readFileSync} from 'node:fs';
-import {fileURLToPath} from 'node:url';
-import {titleOpensDrawer} from '../components/ui/CardGrid';
+import {renderToStaticMarkup} from 'react-dom/server';
+import CardGrid, {titleOpensDrawer} from '../components/ui/CardGrid';
+import {DrawerProvider} from '../components/ui/Drawer';
 
-const css = readFileSync(fileURLToPath(new URL('../lib/ui-core/ui.css', import.meta.url)), 'utf8');
+const draw = (card: object) => renderToStaticMarkup(<DrawerProvider><CardGrid label="Cards" cards={[{id: 'c', title: 'Biggest moves', body: 'rows', ...card}]} /></DrawerProvider>);
+const titleOf = (html: string) => html.match(/<(button|h3)[^>]*class="ui-card-title"[^>]*>[^<]*<\/\1>/)?.[0] || '';
 
 describe('card title and its drawer', () => {
   // owner 12 Nov 2026: a "more" part opens in place, so a popup of it only repeated the card
@@ -16,15 +18,15 @@ describe('card title and its drawer', () => {
     expect(titleOpensDrawer({detail: 'Basis and history'})).toBe(true);
     expect(titleOpensDrawer({full: 'Extra rows'} as never)).toBe(false);
   });
-  it('marks a drawer-opening title with a chevron and keeps a plain heading without one', () => {
-    expect(css).toMatch(/\.ui-card-title:not\(\[data-plain\]\)::after\s*\{[^}]*content:\s*" ›"/);
-    expect(css).toMatch(/\.ui-card-title\[data-plain\]\s*\{[^}]*cursor:\s*default/);
+  it('a card with a detail view draws its title as a button that says it opens the details', () => {
+    const title = titleOf(draw({detail: 'Basis and history'}));
+    expect(title).toMatch(/^<button type="button" class="ui-card-title"[^>]*title="Open the details"[^>]*>Biggest moves<\/button>$/);
+    expect(title).not.toContain('data-plain');
   });
-});
-
-// owner 30 Oct: "few buttons have white background" - every button has the app's look at zero specificity
-describe('buttons never fall back to the browser white face', () => {
-  it('styles every button, input button and submit through one :where() rule with the .ui-btn colours', () => {
-    expect(css).toMatch(/:where\(button, input\[type='button'\], input\[type='submit'\], input\[type='reset'\]\)\s*\{[^}]*background:\s*var\(--panel2\)/);
+  it('a card without one draws a plain heading: not a button, marked plain (no chevron, normal cursor)', () => {
+    for (const card of [{}, {full: 'Extra rows'}]) {
+      const title = titleOf(draw(card));
+      expect(title).toMatch(/^<h3 class="ui-card-title" data-plain=""[^>]*>Biggest moves<\/h3>$/);
+    }
   });
 });

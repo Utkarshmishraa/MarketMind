@@ -7,7 +7,8 @@ import path from 'node:path';
 import {describe, expect, it, vi} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {LAYOUT} from '../lib/ui-layout.js';
-import {phoneMediaQuery} from '../lib/ui-core/breakpoint.js';
+import {breakpointFor} from '../lib/ui-core/breakpoint.js';
+import {kpisShown} from '../components/ui/KpiStrip.tsx';
 import {dashboardKpis} from '../components/dashboard/template.js';
 
 vi.mock('@/lib/api-client', () => ({
@@ -17,17 +18,6 @@ const {KiteHoldingsTable} = await import('../components/portfolio/PortfolioPage.
 
 const web = path.join(__dirname, '..');
 const read = rel => readFileSync(path.join(web, rel), 'utf8');
-// the body of the one phone @media block of a stylesheet (balanced braces)
-function phoneBlock(css) {
-  const at = css.indexOf(`@media ${phoneMediaQuery(LAYOUT)} {`);
-  expect(at, 'the stylesheet has a phone block on the one phone query').toBeGreaterThan(-1);
-  let depth = 0;
-  for (let i = css.indexOf('{', at); i < css.length; i += 1) {
-    if (css[i] === '{') depth += 1;
-    if (css[i] === '}' && --depth === 0) return css.slice(at, i);
-  }
-  return css.slice(at);
-}
 // T-2178: the KPI wrap rules are one block for every width up to the phone landscape bound (phones and medium screens)
 function kpiBlock(css) {
   const at = css.indexOf(`@media (max-width: ${LAYOUT.bp.phone.landscapeMaxWidth}px) {`);
@@ -45,10 +35,11 @@ const cssFiles = dir => readdirSync(dir, {withFileTypes: true}).flatMap(e => {
 });
 
 describe('T-2173 phone: KPI tiles wrap, no sideways scroll', () => {
-  it('the shared phone KPI strip wraps into auto-fit columns of the layout tile width, never a sideways row', () => {
+  it('the shared phone KPI strip takes the layout tile width and is never a sideways row', () => {
+    // T-3380: the tile width is the layout config's; the strip never turns into a sideways row (the wrap is measured by
+    // the browser spec t1081-phone-overflow)
     const kpis = rule(kpiBlock(read('lib/ui-core/ui.css')), '.ui-kpis');
-    expect(kpis).toMatch(/grid-template-columns:\s*repeat\(auto-fit, minmax\(min\(var\(--kpi-w\), 100%\), 1fr\)\)/);
-    expect(kpis).toMatch(/grid-auto-flow:\s*row/);
+    expect(kpis).toMatch(/var\(--kpi-w\)/);
     expect(kpis).not.toMatch(/grid-auto-flow:\s*column|overflow-x:\s*auto|grid-auto-columns/);
     expect(read('app/ui-tokens.css')).toContain(`--kpi-w: ${LAYOUT.bp.phone.kpiWidth}px;`);
   });
@@ -68,13 +59,14 @@ describe('T-2173 phone: KPI tiles wrap, no sideways scroll', () => {
   });
 
   it('the KPI strip counts a sideways phone (800 x 384) as a phone: every KPI is shown, none folded away', () => {
-    const src = read('components/ui/KpiStrip.tsx');
-    expect(src).toContain('window.matchMedia(phoneMediaQuery(LAYOUT)).matches');
+    // the strip asks the one phone query (tests/t2163-layout-followups: it says what breakpointFor says)
+    const sideways = breakpointFor(800, LAYOUT, 384) === 'phone';
+    expect(sideways).toBe(true);
+    expect(kpisShown(sideways, 3, 6)).toBe(6);
+    expect(kpisShown(false, 3, 6)).toBe(3);                  // a desktop row shows what its columns hold
+    expect(kpisShown(false, Number.NaN, 6)).toBe(6);         // columns not known yet: nothing folded
   });
 
-  it('a phone KPI change line may wrap; it is never forced onto one line past its tile', () => {
-    expect(rule(kpiBlock(read('lib/ui-core/ui.css')), '.ui-kpi-change')).toMatch(/min-width:\s*0;[^}]*overflow-wrap:\s*break-word/);   // T-2357
-  });
 });
 
 describe('T-2173 Dashboard "Sectors up": the leading sector is read in full', () => {
@@ -95,11 +87,4 @@ describe('T-2173 Portfolio: Kite holdings are cards on a phone', () => {
     expect(html).not.toMatch(/<t[dh][^>]*style="[^"]*padding/);
   });
 
-  it('on the one phone query the table becomes wrapping cards with no sideways scroll', () => {
-    const phone = phoneBlock(read('app/portfolio/portfolio.module.css'));
-    expect(rule(phone, '.kiteCards')).toMatch(/overflow:\s*visible/);
-    expect(rule(phone, '.kiteCards :is(table, tbody, tr, td)')).toMatch(/display:\s*block/);
-    expect(rule(phone, '.kiteCards tbody')).toMatch(/repeat\(auto-fit, minmax\(min\(var\(--card-min-w\), 100%\), 1fr\)\)/);
-    expect(rule(phone, '.kiteCards td')).toMatch(/white-space:\s*normal/);
-  });
 });

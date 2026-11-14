@@ -5,7 +5,9 @@
 // SIMULATED fixture reads in the services' shapes, fixed times.
 // Fails on the old code: the model built price, key levels, options picture and news sections (copies of other homes) and
 // titled the ideas "Our past ideas".
-import {describe, expect, it} from 'vitest';
+import {describe, expect, it, vi} from 'vitest';
+import {createElement} from 'react';
+import {renderToStaticMarkup} from 'react-dom/server';
 import {readFileSync} from 'node:fs';
 import path from 'node:path';
 import {
@@ -13,6 +15,12 @@ import {
   chartHref, contractChartHref, looksLikeContract, newsHref,
 } from '../components/market-insight/research-model.js';
 import {pageOrder} from '../lib/urgency.js';
+
+vi.mock('next/navigation', () => ({useSearchParams: () => new URLSearchParams('')}));
+vi.mock('next/link', async () => {
+  const {createElement: h} = await import('react');
+  return {default: ({href, children, scroll: _s, prefetch: _p, ...rest}) => h('a', {href, ...rest}, children)};
+});
 
 const ok = data => ({data, loading: false, error: ''});
 const IDEAS = [
@@ -39,14 +47,17 @@ describe('T-2507 Options research cards: one home per fact', () => {
     expect(ids(researchPageModel({symbol: 'NIFTY', reads: READS, phase: 'closed'}))).toEqual(['ideas', 'ask']);
   });
 
-  it('no price, key levels, options picture or news copy: the page links to Charts and News instead', () => {
+  it('no price, key levels, options picture or news copy: the page links to Charts and News instead', async () => {
     for (const id of ['price', 'levels', 'options', 'news']) expect(section(model, id), id).toBeUndefined();
     expect(chartHref('NIFTY')).toBe('/chart?symbol=NIFTY');
     expect(newsHref('NIFTY')).toBe('/news?symbol=NIFTY');
     const page = readFileSync(path.join(web, 'components/market-insight/ResearchPage.jsx'), 'utf8');
     expect(page).not.toMatch(/useNews|useMarketIndices|storiesAbout|mapStory/);   // the News page and the header own them
-    expect(page).toContain('News on {subject.label} ›');
-    expect(page).toContain('Open {subject.label} in Charts ›');
+    // T-3380: the two links on the drawn picker (they were text matches over the JSX)
+    const {IndexRow} = await import('../components/market-insight/ResearchPage.jsx');
+    const html = renderToStaticMarkup(createElement(IndexRow, {subject: {symbol: 'BANKNIFTY', label: 'BANK NIFTY'}}));
+    expect(html).toMatch(/<a class="ui-btn" href="\/chart\?symbol=BANKNIFTY" data-testid="research-open-chart">Open BANK NIFTY in Charts ›<\/a>/);
+    expect(html).toMatch(/<a class="ui-btn" href="\/news\?symbol=BANKNIFTY" data-testid="research-news-link">News on BANK NIFTY ›<\/a>/);
   });
 
   it('"Past ideas on <symbol>" with how each ended (paper, not your trade)', () => {

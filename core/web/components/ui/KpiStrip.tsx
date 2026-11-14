@@ -166,6 +166,10 @@ export default function KpiStrip({kpis, label = 'Key figures'}: {kpis: Kpi[]; la
   );
 }
 
+/** How many KPI tiles are shown: on the phone (portrait or held sideways: the one phone query) every tile, wrapped;
+ *  otherwise the strip's grid columns at this width, the rest folded behind the last tile. */
+export const kpisShown = (phone: boolean, cols: number, n: number) => (!phone && Number.isFinite(cols) && cols > 0 ? Math.min(cols, n) : n);
+
 function useVisibleCount(ref: RefObject<HTMLDivElement | null>, n: number) {
   const [count, setCount] = useState(n);
   useEffect(() => {
@@ -173,8 +177,7 @@ function useVisibleCount(ref: RefObject<HTMLDivElement | null>, n: number) {
     if (!el) return undefined;
     const read = () => {
       const cols = parseInt(getComputedStyle(el).getPropertyValue('--kpis'), 10);
-      const phone = window.matchMedia(phoneMediaQuery(LAYOUT)).matches;
-      setCount(!phone && Number.isFinite(cols) && cols > 0 ? Math.min(cols, n) : n);
+      setCount(kpisShown(window.matchMedia(phoneMediaQuery(LAYOUT)).matches, cols, n));
     };
     read();
     window.addEventListener('resize', read);

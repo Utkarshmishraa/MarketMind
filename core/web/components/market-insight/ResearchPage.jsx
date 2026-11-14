@@ -54,7 +54,7 @@ function StockDay({subject}) {
 }
 
 /** The option indices as buttons, with the links to this symbol's chart and news (one home each: Charts, News). */
-function IndexRow({subject}) {
+export function IndexRow({subject}) {
   const picks = symbolPicks({});
   return (
     <div className={s.picker} data-testid="research-picker">

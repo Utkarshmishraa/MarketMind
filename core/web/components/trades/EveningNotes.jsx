@@ -18,6 +18,9 @@ const readImage = file => new Promise((resolve, reject) => {
 
 /** Pure view (tests render it with simulated answers). `onSaveNote(category, symbol, text)` and `onSaveShot(file, fields)`
  *  resolve to the line to show (or throw with the server's reason). */
+/** The note's save button: disabled and "Saving…" while its save is pending (saveNoteFlow sets `saving`). */
+export const SaveNoteButton = ({saving}) => <button type="submit" className={styles.pill} disabled={saving}>{saving ? 'Saving…' : 'Save note'}</button>;
+
 export function EveningNotesView({notes = [], notesError = '', notesAt = null, onRetryNotes, screenshots = null, onSaveNote, onSaveShot}) {
   const [category, setCategory] = useState('observation');
   const [symbol, setSymbol] = useState('');
@@ -45,7 +48,7 @@ export function EveningNotesView({notes = [], notesError = '', notesAt = null, o
       <select aria-label="Category" value={category} onChange={e => setCategory(e.target.value)}>{NOTE_CATEGORIES.map(c => <option key={c}>{c}</option>)}</select>
       <input aria-label="Symbol (optional)" placeholder="symbol" maxLength={40} value={symbol} onChange={e => setSymbol(e.target.value)} />
       <input aria-label="What did you see?" placeholder="What did you see?" maxLength={1900} value={text} onChange={e => setText(e.target.value)} className={styles.grow} />
-      <button type="submit" className={styles.pill} disabled={saving}>{saving ? 'Saving…' : 'Save note'}</button>
+      <SaveNoteButton saving={saving} />
     </form>
     {message ? <p className={styles.dim} role="status" data-testid="evening-notes-message">{message}</p> : null}
     <ul className={styles.noteList} data-testid="evening-notes-list">{notes.map((n, i) => <li key={i}><span className={styles.num}>{n.time || '—'}</span> · {n.category} · {n.text}</li>)}</ul>
