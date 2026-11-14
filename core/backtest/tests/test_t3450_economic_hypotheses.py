@@ -120,7 +120,7 @@ def test_the_registry_rows_are_the_pre_registration():
     body = json.loads(eh.PREREG.read_text(encoding="utf-8"))
     rows = {r["name"]: r for r in rr.load_registry()["rules"] if r["ticket"] == "T-3450"}
     assert set(rows) == {"ECON_DECOMP_INDEX", "ECON_DECOMP_STOCKS", "ECON_FIRST_MINUTES_INDEX", "ECON_GAP_FADE_INDEX", "ECON_GAP_FADE_STOCKS",
-                         "ECON_EXPIRY_FADE_INDEX", *body["unavailable"]}
+                         "ECON_EXPIRY_FADE_INDEX", "ECON_IV_PCTL_OPTION_BUY", *body["unavailable"]}
     for name, row in rows.items():
         rr.check_row(row)
         assert row["status"] == "NOT CERTIFIED" and row["preregistration"] == eh.PREREG.name and str(row["registered"]) == "2026-11-14"

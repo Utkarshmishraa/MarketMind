@@ -45,7 +45,7 @@ import zipfile
 from datetime import date, datetime, timedelta, timezone
 from hashlib import sha256
 from pathlib import Path
-from typing import Callable, Iterable
+from typing import Callable, Iterable, NamedTuple
 
 RETRIEVED = "2026-11-13"
 SOURCES = {
@@ -97,6 +97,18 @@ SESSION_PAUSE_SECONDS = 6.0     # UNCALIBRATED house value: half the request rat
 PAUSE_SECONDS = 3.0     # polite gap between two NSE requests
 MAX_FAILURES = 5        # errors in a row before fetch stops
 USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36"
+
+
+class ChainRow(NamedTuple):
+    """One row of ``Store.chain``: a futures row (option_type XX, strike 0) or an option, with its expiry's future close."""
+    expiry: str
+    strike: float
+    option_type: str
+    close: float
+    settle: float | None
+    contracts: int
+    open_interest: int | None
+    future: float
 
 
 def dead(row: dict) -> bool:
@@ -233,6 +245,27 @@ class Store:
             sql, args = sql + " AND symbol = ?", args + [symbol]
         with self.connect() as conn:
             return [dict(r) for r in conn.execute(sql + " ORDER BY symbol, expiry, option_type, strike", args)]
+
+    def chain(self, symbol: str, before: str | None, band: float) -> dict[date, list[ChainRow]]:
+        """T-3603: {trade date: [ChainRow]} of ``symbol`` on trade dates before ``before`` (the cut is in the query, so a later
+        row is never read): every futures row (option type XX) and every option of an expiry that has a same-expiry future
+        (monthly contracts), with a strike within ``band`` of that future's close. Weekly-only expiries are not in it."""
+        sql = ("SELECT o.trade_date, o.expiry, o.strike, o.option_type, o.close, o.settle, o.contracts, o.open_interest, f.close "
+               "FROM fo_eod o JOIN fo_eod f ON f.trade_date = o.trade_date AND f.symbol = o.symbol AND f.expiry = o.expiry "
+               "AND f.option_type = ? WHERE o.symbol = ? AND o.trade_date < ? "
+               "AND (o.option_type = ? OR (f.close > 0 AND abs(o.strike / f.close - 1) <= ?)) "
+               "ORDER BY o.trade_date, o.expiry, o.option_type, o.strike")
+        out: dict[date, list[ChainRow]] = {}
+        with self.connect() as conn:
+            for r in conn.execute(sql, (FUTURE_TYPE, symbol, before or "9999-99-99", FUTURE_TYPE, float(band))):
+                out.setdefault(date.fromisoformat(r[0]), []).append(ChainRow(*r[1:]))
+        return out
+
+    def files(self, before: str | None) -> list[tuple[str, str, str]]:
+        """(trade date, file sha256, layout) of every loaded file before ``before``: what a reader's input digest is built on."""
+        with self.connect() as conn:
+            return [tuple(r) for r in conn.execute("SELECT trade_date, sha256, source_format FROM fo_files WHERE trade_date < ? "
+                                                   "ORDER BY trade_date", (before or "9999-99-99",))]
 
     def dates(self, first: str | None = None, last: str | None = None) -> list[str]:
         with self.connect() as conn:

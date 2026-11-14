@@ -52,10 +52,18 @@
       "lines": ["expiry|pre2025", "expiry|post2025", "other|pre2025", "other|post2025"],
       "primary": {"minutes": 30},
       "neighbours": {"first 15 min": {"minutes": 15}, "first 60 min": {"minutes": 60}}
+    },
+    "H5_iv_percentile": {
+      "rows": ["ECON_IV_PCTL_OPTION_BUY (NIFTY, BANKNIFTY options, day closes)"],
+      "rule": "each session, buy the index's ATM call and ATM put at the day's close on REAL NSE F&O bhavcopy closes (T-3449 store, research_rules RuleInput.fo_eod): the contract is the nearest futures-listed (monthly) expiry after the exit session, the strike is the one nearest that expiry's future close where both the call and the put traded at least fo_iv.MIN_CONTRACTS contracts above the tick; its IV is the mean of the call's and the put's Black-76 IV off that future (backtest.tools.fo_iv.row_iv, unflagged points only). The IV's percentile is the share of this index's IVs of the sessions in the `lookback_days` before the day that are below it (at least `min_history` of them, else no trade). Out at the same contract's close `hold_sessions` sessions later (shared.session); no trade printed that day = no exit price, no trade. Line low when the percentile is under `pctl`, other otherwise (the within-row comparison), by option type. Gross = premium out - premium in as % of the future at entry (the library's % of entry on the underlying)",
+      "lines": ["low|CE", "low|PE", "other|CE", "other|PE"],
+      "primary": {"pctl": 30, "lookback_days": 365, "min_history": 200, "hold_sessions": 3},
+      "neighbours": {"20th": {"pctl": 20}, "40th": {"pctl": 40}},
+      "completed": "2026-11-14 IST (T-3603), before any figure of this rule existed (the store was never read for it): the 14 Nov values (1-year window, 30th percentile, neighbours 20th and 40th) are unchanged; what 14 Nov did not state is fixed here: both option types as lines, the monthly futures-listed contract, the ATM strike rule, hold_sessions 3 (the owner's hold rule 7 Nov 2026, a monthly option 2-3 sessions: config/tomorrow_watchlist.yaml, T-3165), min_history 200 (UNCALIBRATED house value)",
+      "note": "development starts at the store's first file (NSE F&O bhavcopy from 2018-01-01, T-3449 / T-3524) and the first trade waits for min_history IVs (about late 2018). Costs as the row registered (futures round trip, % of the underlying), an option buyer's real charges and spread are higher: the forward record is charged as the option alerted"
     }
   },
   "unavailable": {
-    "ECON_IV_PCTL_OPTION_BUY": "IV-percentile filter for option buying (buy an index ATM option only while its IV is under its 1-year 30th percentile; neighbours 20th, 40th). The option buyer's P&L needs a per-strike option premium history; the research library replays underlying bars only and does not read the T-3449 F&O end-of-day store; India VIX alone cannot price the option",
     "ECON_PARTICIPANT_OI_LAG": "FII / participant-wise open interest (NSE fao_participant_oi) as a lagged feature: the library holds no participant OI history",
     "ECON_RESULTS_DRIFT": "drift after quarterly results with announcement timestamps: the library holds no history of results announcements with their time of day",
     "ECON_INDEX_REBALANCE": "index rebalancing (stocks added to / removed from NIFTY indices between announcement and effective date): the library holds no dated history of index constituent changes"

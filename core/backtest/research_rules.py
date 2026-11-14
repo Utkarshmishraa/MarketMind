@@ -140,7 +140,10 @@ class RuleInput:
     "primary" (forward). ``schedule``: shared.session's loaded schedule (intraday rules). ``nifty``: {session: NIFTY's bars} of the same span and
     bar length, only for a row whose params say ``nifty_bars: true`` (a rule that reads NIFTY beside its own symbol, T-3244). ``market_type``:
     day -> the backtest's regime label of that session (TREND_UP / RANGE / TREND_DOWN, None while unknown; ``Data.market_type``, T-3249).
-    ``vix``: {session: India VIX day close} of the same sessions, only for a row whose params say ``vix_bars: true`` (T-3450)."""
+    ``vix``: {session: India VIX day close} of the same sessions, only for a row whose params say ``vix_bars: true`` (T-3450).
+    ``fo_eod``: {session: [fo_bhavcopy.ChainRow]} of the symbol's REAL NSE F&O end-of-day closes (T-3449 store: futures and the options of
+    each futures-listed expiry within ``FO_EOD_BAND`` of that future) on the same sessions, only for a row whose params say
+    ``fo_eod: true`` (T-3603)."""
     symbol: str
     daily: list
     intraday: dict | None = None
@@ -152,6 +155,7 @@ class RuleInput:
     nifty: dict | None = None
     market_type: Callable[[date], str | None] | None = None
     vix: dict | None = None
+    fo_eod: dict | None = None
 
     def wants(self, reading: str) -> bool:
         return self.readings == "all" or reading == PRIMARY
@@ -412,6 +416,25 @@ class Data:
     def intraday(self, symbol: str, minutes: int) -> list:
         return self.cache.bars(f"{minutes}minute", symbol)
 
+    def fo_eod(self, name: str, before: str | None) -> dict:
+        """T-3603: ``name``'s chain from the T-3449 F&O end-of-day store (``fo_bhavcopy.Store.chain``) on trade dates before ``before``;
+        memoised per night. No store: FileNotFoundError (the row FAILS with the reason), never an empty chain in its place."""
+        memo = self.__dict__.setdefault("_fo_eod", {})
+        if (name, before) not in memo:
+            memo[(name, before)] = self._fo_store().chain(name, before, FO_EOD_BAND)
+        return memo[(name, before)]
+
+    def fo_eod_files(self, before: str | None) -> list[tuple[str, str, str]]:
+        """(trade date, file sha256, layout) of the store's loaded files before ``before`` (the input digest of a fo_eod row)."""
+        return self._fo_store().files(before)
+
+    def _fo_store(self):
+        from backtest.tools.fo_bhavcopy import Store
+        path = Path(self.root) / FO_EOD_STORE
+        if not path.is_file():
+            raise FileNotFoundError(f"the F&O end-of-day store {path} is missing (python -m backtest.tools.fo_bhavcopy load)")
+        return Store(path)
+
     def nifty_daily(self) -> list:
         from shared.contracts.kite_names import INDEX_SPOT_NAMES
         return self.daily(INDEX_SPOT_NAMES["NIFTY"])
@@ -441,7 +464,11 @@ def development_input(row: dict, data: Data, symbol: str) -> RuleInput | None:
     vix = _vix(row, data, lambda d: d.isoformat() in data.development)
     if vix and data.holdout_from and any(d.isoformat() >= data.holdout_from for d in vix):
         raise HoldoutReadError(f"{symbol}: a VIX bar at or past the holdout start reached the development run")
-    return RuleInput(symbol, daily, intraday, minutes, None, "all", row["params"], data.schedule, nifty, getattr(data, "market_type", None), vix)
+    fo = _fo_eod(row, data, symbol, data.holdout_from, lambda d: d.isoformat() in data.development)
+    if fo and data.holdout_from and any(d.isoformat() >= data.holdout_from for d in fo):
+        raise HoldoutReadError(f"{symbol}: an F&O end-of-day row at or past the holdout start reached the development run")
+    return RuleInput(symbol, daily, intraday, minutes, None, "all", row["params"], data.schedule, nifty, getattr(data, "market_type", None), vix,
+                     fo)
 
 
 def _nifty(row: dict, data: Data, minutes: int | None, keep: Callable[[date], bool]) -> dict | None:
@@ -464,6 +491,24 @@ def _vix(row: dict, data: Data, keep: Callable[[date], bool]) -> dict | None:
     return {b.session: float(b.close) for b in data.daily(VIX_SYMBOL) if keep(b.session)}
 
 
+FO_EOD_STORE = Path("fo_eod") / "fo_eod.sqlite3"   # under the data root, as fo_bhavcopy.default_paths writes it
+FO_EOD_BAND = 0.10   # UNCALIBRATED house value (T-3603): option strikes kept within 10 % of their expiry's future close (reach, not a rule)
+
+
+def fo_name(symbol: str) -> str:
+    """The F&O store's symbol of a library symbol: NIFTY for "NIFTY 50", BANKNIFTY for "NIFTY BANK"; a stock is its own name."""
+    from shared.contracts.kite_names import INDEX_SPOT_NAMES
+    return next((u for u, spot in INDEX_SPOT_NAMES.items() if spot == symbol), symbol)
+
+
+def _fo_eod(row: dict, data: Data, symbol: str, before: str | None, keep: Callable[[date], bool]) -> dict | None:
+    """T-3603: the symbol's F&O end-of-day chain on the sessions ``keep`` allows, read only before ``before`` (development: the holdout
+    start), for a row whose params say ``fo_eod: true``; None otherwise."""
+    if not row["params"].get("fo_eod"):
+        return None
+    return {d: rows for d, rows in data.fo_eod(fo_name(symbol), before).items() if keep(d)}
+
+
 def forward_input(row: dict, data: Data, symbol: str, session: date) -> RuleInput | None:
     """The primary reading on the sessions after ``registered`` up to ``session``, with ``warmup_sessions`` of look-back before them."""
     reg = row["registered"]
@@ -483,8 +528,9 @@ def forward_input(row: dict, data: Data, symbol: str, session: date) -> RuleInpu
             return None
     nifty = _nifty(row, data, minutes, lambda d: since <= d <= session)
     vix = _vix(row, data, lambda d: since <= d <= session)
+    fo = _fo_eod(row, data, symbol, date.fromordinal(session.toordinal() + 1).isoformat(), lambda d: since <= d <= session)
     return RuleInput(symbol, bars[start:], intraday, minutes, bars[first].session, PRIMARY, row["params"], data.schedule, nifty,
-                     getattr(data, "market_type", None), vix)
+                     getattr(data, "market_type", None), vix, fo)
 
 
 def market_of(nifty: list) -> dict[str, str]:
@@ -1167,7 +1213,8 @@ def series_digest(data: Data, kind: str, symbol: str) -> str:
 
 def bars_digest(row: dict, data: Data) -> str:
     """sha256 (16 hex) of every development series the row reads: day bars (and its bar size) of each symbol, NIFTY's day bars (market type)
-    and NIFTY's bars of the row's size when it reads them (``nifty_bars``), India VIX's day bars when it reads them (``vix_bars``)."""
+    and NIFTY's bars of the row's size when it reads them (``nifty_bars``), India VIX's day bars when it reads them (``vix_bars``), and the
+    F&O end-of-day store's development files (each day's file sha256 and layout, and the strike band) when it reads them (``fo_eod``)."""
     from shared.contracts.kite_names import INDEX_SPOT_NAMES
     minutes = TIMEFRAMES[row["timeframe"]]
     nifty = INDEX_SPOT_NAMES["NIFTY"]
@@ -1179,6 +1226,9 @@ def bars_digest(row: dict, data: Data) -> str:
     if (row.get("params") or {}).get("vix_bars"):
         series.append(("day", VIX_SYMBOL))
     parts = [[kind, symbol, series_digest(data, kind, symbol)] for kind, symbol in sorted(set(series))]
+    if (row.get("params") or {}).get("fo_eod"):
+        files = [f for f in data.fo_eod_files(data.holdout_from) if f[0] in data.development]
+        parts.append(["fo_eod", FO_EOD_BAND, hashlib.sha256(json.dumps(files).encode()).hexdigest()[:16]])
     return hashlib.sha256(json.dumps(parts).encode()).hexdigest()[:16]
 
 
