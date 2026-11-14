@@ -105,10 +105,11 @@ def test_the_switch_and_an_on_demand_ai_give_the_full_rest(tmp_path, conf, ai_on
 
 
 def test_the_switch_is_on_by_default_and_an_unreadable_schedule_is_a_full_rest():
-    assert rc.keep_ai_tonight(FRI.isoformat(), {}, SCHEDULE, ai_on=True)["keep"] is True
-    assert rc.keep_ai_tonight(FRI.isoformat(), {}, None, ai_on=True)["keep"] is False
-    assert rc.keep_ai_tonight("not-a-day", {}, SCHEDULE, ai_on=True)["keep"] is False
-    assert rc.POLICY.load_conf().get("REST_KEEP_AI_OFF_DAYS") == "1"          # owner: on
+    night = at(FRI, 18, 30)
+    assert rc.keep_ai_tonight(FRI.isoformat(), CONF, SCHEDULE, ai_on=True, now=night)["keep"] is True
+    assert rc.keep_ai_tonight(FRI.isoformat(), CONF, None, ai_on=True, now=night)["keep"] is False
+    assert rc.keep_ai_tonight("not-a-day", CONF, SCHEDULE, ai_on=True, now=night)["keep"] is False
+    assert rc.POLICY.load_conf().get("REST_KEEP_AI_OFF_DAYS") == "0"          # owner 13 Nov 2026: ai rests with the stack
 
 
 def test_run_docker_down_with_services_stops_only_those():

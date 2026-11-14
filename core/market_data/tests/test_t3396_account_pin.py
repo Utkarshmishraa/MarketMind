@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 import kite_limiter
 from market_data import kite as kite_module
 from market_data.kite import KiteClient
+from market_data.tests.test_t1554_account_reads import sim_service_token
 from shared.contracts import kite_session
 from shared.contracts.kite_session import KiteAccount
 
@@ -50,7 +51,7 @@ def app(monkeypatch, tmp_path):
     kite = Kite()
     client = KiteClient(tmp_path, client=kite)
     http = TestClient(insight_api.create_app(data=InsightData(client, ttl=0), store=SnapshotStore(tmp_path / "s.db"),
-                                             record=False))
+                                             record=False), headers=sim_service_token(monkeypatch, tmp_path))   # T-3497
     return http, kite, held
 
 

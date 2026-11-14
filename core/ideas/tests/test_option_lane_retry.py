@@ -49,7 +49,7 @@ def store(tmp_path):
 
 def _quote(contract, now, age_s):
     return ({"source": "KITE_WS_LIVE", "timestamp": (now - timedelta(seconds=age_s)).isoformat(),
-             "leg": {"bidprice": 24.9, "askPrice": 25.2, "openInterest": 60000}}, None)
+             "leg": {"bidprice": 24.9, "askPrice": 25.2, "openInterest": 150000, "bidQty": 100000, "askQty": 100000, "totalTradedVolume": 60000}}, None)
 
 
 def _deps(store, at, ages, *, rows=True, signals=(), lag_s=3.0) -> LaneDeps:
@@ -230,7 +230,8 @@ def test_the_retry_limit_reads_the_config():
 
 def test_minutes_left_are_floored_and_the_shown_number_is_the_compared_one():
     now = OPENED + timedelta(hours=1)
-    cfg = {"quote_max_age_s": 15, "max_half_spread_pct": 1.5, "min_oi_lots": 100, "min_minutes_left": 15}
+    cfg = {"quote_max_age_s": 15, "max_half_spread_pct": 1.5, "min_oi_lots": 100, "min_minutes_left": 15, "order_lots": 1,
+           "min_volume_lots": 100}
     contract = {"tradingsymbol": "RELIANCE26NOV1520CE", "lot_size": 500}
     answer = _quote(contract, now, 1.0)
     short = check.judge(answer, contract, now, now + timedelta(minutes=14, seconds=36), cfg)

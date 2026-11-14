@@ -54,6 +54,29 @@ export function visibleRows(items, max, expanded = false) {
 /** Every alert a (possibly folded) row stands for. */
 export const membersOf = (rows) => (rows || []).flatMap((r) => (Array.isArray(r.members) && r.members.length ? r.members : [r]));
 
+/** Owner 13 Nov 2026 ("mostly for stocks and there is no separation now for stock and options"): which list an alert
+ *  belongs to. 'options': an F&O contract (an option ending CE / PE, a future ending FUT) or an index underlying;
+ *  'stocks': a stock idea or trade without a derivative contract; 'other': data, service and group rows (shown under
+ *  every choice). Pure. */
+const INDEX_UNDERLYINGS = new Set(['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY', 'NIFTYNXT50', 'SENSEX', 'BANKEX']);
+export function alertSegment({tradingsymbol = '', symbol = '', category = ''} = {}) {
+  const ts = str(tradingsymbol).trim().toUpperCase(), sym = str(symbol).trim().toUpperCase();
+  if (!ts && !sym) return 'other';
+  if (/\d(CE|PE)$/.test(ts) || /FUT$/.test(ts) || INDEX_UNDERLYINGS.has(sym) || INDEX_UNDERLYINGS.has(ts)) return 'options';
+  if (/OPTION|INDEX/i.test(str(category))) return 'options';
+  return 'stocks';
+}
+export const SEGMENTS = Object.freeze([['all', 'All'], ['options', 'Options'], ['stocks', 'Stocks']]);
+/** The rows of one choice: 'all' keeps every row; a segment keeps its own rows plus 'other' and every critical row. */
+export const inSegment = (items, seg) => (seg === 'all' ? items || []
+  : (items || []).filter((i) => i.segment === seg || i.segment === 'other' || !i.segment || i.tier === 'crit'));
+/** Count per segment of the rows that need you (Seen and Information are not counted). */
+export function segmentCounts(items) {
+  const c = {all: 0, options: 0, stocks: 0};
+  for (const i of items || []) { c.all += 1; if (i.segment === 'options' || i.segment === 'stocks') c[i.segment] += 1; }
+  return c;
+}
+
 /** The contract of a queue item (the compact view keeps contract.tradingsymbol, payload.contract, tradingsymbol). */
 const ideaContract = (i) => str(i?.contract?.tradingsymbol || i?.payload?.contract?.tradingsymbol || i?.tradingsymbol || i?.symbol || i?.payload?.symbol);
 
@@ -83,7 +106,7 @@ export function alertBox({monitor, error = '', feedAt = null, isAcked = () => fa
     if (isDismissed(item.id)) return;   // T-2037: cleared here; the server keeps it in history and the next read drops it
     if (!firstSeen.has(item.id)) firstSeen.set(item.id, Number.isFinite(item.at) ? item.at : now);
     const at = Number.isFinite(item.at) ? item.at : firstSeen.get(item.id);
-    const full = {...item, at};
+    const full = {...item, at, segment: item.segment || 'other'};
     const until = item.severity === 'critical' ? null : snoozedUntil(item.id);   // a CRITICAL alert is never snoozed
     if (Number.isFinite(until) && until > now) snoozed.push({...full, snoozedUntil: until});
     else if (item.tier === 'info') info.push(full);
@@ -118,14 +141,14 @@ export function alertBox({monitor, error = '', feedAt = null, isAcked = () => fa
         const card = cards.get(str(e.ideaId));
         // T-3114: word and tier follow the verification now, never the event alone
         put({id: e.id, tier: e.verified ? 'dec' : e.lapsed ? 'act' : TIER[e.severity], word: e.lapsed ? 'NO LONGER READY' : e.verified ? WORD.READY_VERIFIED : WORD[e.event], event: e.event, severity: e.severity, source: e.source,
-          symbol: e.symbol, contract: str(e.symbol || e.tradingsymbol), quick: {symbol: str(e.tradingsymbol || e.symbol)},
+          segment: alertSegment({tradingsymbol: e.tradingsymbol, symbol: e.symbol, category: e.category || e.alert?.category}), symbol: e.symbol, contract: str(e.symbol || e.tradingsymbol), quick: {symbol: str(e.tradingsymbol || e.symbol)},
           line: `${[str(plans.get(str(e.ideaId))).replace(/\.$/, ''), str(e.detail) || str(e.label), str(e.exposure).replace(/\.$/, ''), str(e.orderNote)].filter(Boolean).join('. ')}. ${DECIDE}${str(e.parts?.late)}`, levels: card ? ideaLevelsLine(card) : '',
           at: Number.isFinite(e.at) ? e.at : null, desk: true, focus: str(card?.event_id || e.id)});
         continue;
       }
       const trade = tradeLinkOf(e);   // T-2507: your trade's alert opens it on Trades; any other opens on the Desk
       put({id: e.id, tier: TIER[e.severity] || 'info', word: WORD[e.event] || str(e.label).toUpperCase().slice(0, 14),
-        event: e.event, severity: e.severity, source: e.source, symbol: e.symbol, contract: str(e.tradingsymbol || e.symbol),
+        event: e.event, severity: e.severity, source: e.source, symbol: e.symbol, contract: str(e.tradingsymbol || e.symbol), segment: alertSegment({tradingsymbol: e.tradingsymbol, symbol: e.symbol, category: e.category || e.alert?.category}),
         quick: {symbol: str(e.tradingsymbol || e.symbol), positionId: e.positionId ?? null},   // T-1475: the contract's quick view
         line: str(e.parts?.message || e.label) + str(e.parts?.late), at: Number.isFinite(e.at) ? e.at : null, trade, desk: !trade});
     }

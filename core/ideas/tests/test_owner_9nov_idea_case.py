@@ -21,8 +21,10 @@ LEVELS = {"NIFTY": (25100.0, 24900.0), "BANKNIFTY": (52000.0, 51500.0)}
 def _strings(value):
     if isinstance(value, dict):
         for k, v in value.items():
+            # T-3525: "strategy" is a machine subject like size / strike (the shared strategy contract's codes for the
+            # page's later strategy workbench to word), never shown as it is
             if k not in ("chart", "size", "strike", "event_id", "idea_id", "lane", "at", "id", "key", "symbol",
-                         "exchange", "tier", "tone", "state", "side", "chart_instrument", "provenance"):
+                         "exchange", "tier", "tone", "state", "side", "chart_instrument", "provenance", "strategy"):
                 yield from _strings(v)
     elif isinstance(value, list):
         for v in value:

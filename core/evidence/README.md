@@ -10,7 +10,9 @@ forwarded as a recommendation.
 
 ## External reference app screenshots — received 2 Oct 2026 by Claude
 
-Folder: `evidence/external_app/2026-10-02/`. Transcription: `replay_lab/reference_alerts.json`. Analysis:
+Folder: `evidence/external_app/2026-10-02/`. Transcription: kept outside Git on the PC,
+`local-data/reference/reference_alerts.json`, read through `MIA_REFERENCE_ALERTS` (T-3505: the repository is public).
+Analysis:
 `docs/SIGNAL_REVERSE_ENGINEERING.md` (batches 1–3).
 
 | File | SHA-256 (16) | Content |
@@ -43,7 +45,7 @@ transcribed in `reference_alerts.json` → `alerts`).
 
 All eleven original attachments copied without alteration to `external_app/2026-10-02/codex/`.
 Full hashes, original attachment IDs, duplicate identity, provenance and analysis-output hashes are in
-`external_app/2026-10-02/codex/manifest.json`. Capture times remain unknown; visible recommendation dates are
+`local-data/non-public/core/evidence/external_app/2026-10-02/codex/manifest.json` (kept on the PC, not in Git). Capture times remain unknown; visible recommendation dates are
 not image-capture dates. These images remain locally retained and git-ignored; the manifest is versioned.
 Analysis: `docs/LIQUIDE_EQUITY_REFERENCE_REVIEW.md`. C-2 is IN REVIEW pending peer verification.
 
@@ -72,7 +74,7 @@ WSL resume verification: `reviews/2026-10-03-wsl-ui-verification.md` records the
 | Evidence | Where | Owner |
 |---|---|---|
 | Replay validation and reference comparison | `replay_lab/reports/*.json` (git-ignored, regenerable) | Claude |
-| Staged calibration and reference events | `replay_lab/reference_alerts.json`, `config/ideas.yaml → staged` | Claude |
+| Staged calibration and reference events | `local-data/reference/reference_alerts.json` (on the PC, outside Git, T-3505), `config/ideas.yaml → staged` | Claude |
 | RAG retrieval benchmark, equity reference check | `docs/evaluation/*.json` | Codex |
 | Kite history used for checks | `replay_lab/data/` (git-ignored, regenerable with the replay_lab tools) | Claude |
 

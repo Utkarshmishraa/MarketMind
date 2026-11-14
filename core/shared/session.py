@@ -315,30 +315,33 @@ class DayStatus:
                 "reasons": list(self.reasons), "era": self.era_id, "sources": list(self.sources)}
 
 
+def _parse_segment(body: dict, label: str) -> dict:
+    """One segment's windows and close facts (an NSE segment of an era, or a BSE derivatives era, T-3543)."""
+    body = body or {}
+    seg = {"continuous": _window(body.get("continuous"))}
+    if body.get("breaks") is not None:   # T-2808: no trading in these windows (two-window sessions)
+        seg["breaks"] = _breaks(body["breaks"], seg["continuous"], label)
+    for key in ("preopen", "auction", "postclose", "frozen"):
+        if body.get(key) is not None:
+            seg[key] = _window(body[key])
+    # T-1546: expiring_index_continuous_end = trading end of an EXPIRING index derivative on its expiry day
+    # (FO, from 7 Dec 2026, SEBI CAS review para 4.2.4); absent in older eras (the FO continuous end applies)
+    for key in ("official_close_known_at", "trade_modification_end", "expiring_index_continuous_end"):
+        if body.get(key) is not None:
+            seg[key] = _hm(body[key])
+    seg["close_method"] = body.get("close_method")
+    seg["auction_phases"] = {k: _window(v) for k, v in (body.get("auction_phases") or {}).items()}
+    # T-1543: the F&O futures pre-open call auction phases (order entry, limit only, random close, matching,
+    # buffer) from 7 Sep 2026 (NSE/FAOP/74970); absent in older eras
+    seg["preopen_phases"] = {k: _window(v) for k, v in (body.get("preopen_phases") or {}).items()}
+    return seg
+
+
 def _parse_segments(segs: dict, label: str) -> dict:
     unknown = set(segs) - set(SEGMENTS)
     if unknown:
         raise ScheduleError(f"{label}: unknown segments {sorted(unknown)}")
-    parsed: dict = {}
-    for name, body in segs.items():
-        body = body or {}
-        seg = {"continuous": _window(body.get("continuous"))}
-        if body.get("breaks") is not None:   # T-2808: no trading in these windows (two-window sessions)
-            seg["breaks"] = _breaks(body["breaks"], seg["continuous"], f"{label} {name}")
-        for key in ("preopen", "auction", "postclose", "frozen"):
-            if body.get(key) is not None:
-                seg[key] = _window(body[key])
-        # T-1546: expiring_index_continuous_end = trading end of an EXPIRING index derivative on its expiry day
-        # (FO, from 7 Dec 2026, SEBI CAS review para 4.2.4); absent in older eras (the FO continuous end applies)
-        for key in ("official_close_known_at", "trade_modification_end", "expiring_index_continuous_end"):
-            if body.get(key) is not None:
-                seg[key] = _hm(body[key])
-        seg["close_method"] = body.get("close_method")
-        seg["auction_phases"] = {k: _window(v) for k, v in (body.get("auction_phases") or {}).items()}
-        # T-1543: the F&O futures pre-open call auction phases (order entry, limit only, random close, matching,
-        # buffer) from 7 Sep 2026 (NSE/FAOP/74970); absent in older eras
-        seg["preopen_phases"] = {k: _window(v) for k, v in (body.get("preopen_phases") or {}).items()}
-        parsed[name] = seg
+    parsed = {name: _parse_segment(body, f"{label} {name}") for name, body in segs.items()}
     missing = set(SEGMENTS) - set(parsed)
     if missing:
         raise ScheduleError(f"{label}: missing segments {sorted(missing)}")
@@ -464,6 +467,70 @@ def _parse_specials(rows: list, eras: tuple[Era, ...]) -> tuple[dict, dict]:
     return served, problems
 
 
+# ---- BSE equity derivatives (BFO), T-3543 -------------------------------------------------------------------------
+@dataclass(frozen=True)
+class BseEra:
+    """One dated BSE derivatives schedule (session_schedule.yaml bse_derivatives.eras): its one segment's windows."""
+    id: str
+    valid_from: date
+    valid_to: date
+    verified_on: str
+    circulars: tuple[str, ...]
+    sources: tuple[str, ...]
+    segment: dict
+    unvalidated: tuple[str, ...] = ()              # T-3555: dated notes on values the BSE sources do not restate
+
+    def covers(self, day: date) -> bool:
+        return self.valid_from <= day <= self.valid_to
+
+
+def _evidence(rows: Any, label: str) -> tuple[str, ...]:
+    if not rows or any(not (isinstance(e, dict) and str(e.get("url") or "").startswith("https://")
+                            and e.get("title") and e.get("retrieved")) for e in rows):
+        raise ScheduleError(f"{label}: every evidence row needs an https url, a title and a retrieved date")
+    return tuple(str(e["url"]) for e in rows)
+
+
+def _parse_bse(raw: Any) -> tuple[tuple[BseEra, ...], dict]:
+    """(BSE eras, year -> BSE holiday ISO dates) of the ``bse_derivatives`` block; ((), {}) when absent. ScheduleError
+    when a row lacks its source or dates, eras overlap, or an era reaches a year without a verified BSE holiday list."""
+    if not raw:
+        return (), {}
+    if not isinstance(raw, dict) or raw.get("exchange") != "BSE":
+        raise ScheduleError("bse_derivatives: a mapping with exchange BSE")
+    holidays: dict = {}
+    for row in raw.get("holiday_years") or []:
+        year = row.get("year") if isinstance(row, dict) else None
+        if not isinstance(year, int) or year in holidays or not row.get("verified_on"):
+            raise ScheduleError("bse_derivatives.holiday_years: one row per year, with verified_on")
+        _evidence(row.get("evidence"), f"bse_derivatives holidays {year}")
+        days = {_day(d).isoformat() for d in row.get("holidays") or []}
+        if any(not d.startswith(f"{year}-") for d in days):
+            raise ScheduleError(f"bse_derivatives holidays {year}: a date of another year")
+        holidays[year] = frozenset(days)
+    eras = []
+    for row in raw.get("eras") or []:
+        eid = str((row or {}).get("id") or "")
+        if not eid or not row.get("verified_on") or not row.get("circulars") or row.get("valid_to") is None:
+            raise ScheduleError(f"bse_derivatives era {eid or '?'}: id, valid_to, verified_on and circulars required")
+        era = BseEra(id=eid, valid_from=_day(row.get("valid_from")), valid_to=_day(row["valid_to"]),
+                     verified_on=str(row["verified_on"]), circulars=tuple(row["circulars"]),
+                     sources=_evidence(row.get("evidence"), f"bse_derivatives era {eid}"),
+                     segment=_parse_segment(row, f"bse_derivatives era {eid}"),
+                     unvalidated=tuple(str(u) for u in row.get("unvalidated") or ()))
+        if era.valid_to < era.valid_from:
+            raise ScheduleError(f"bse_derivatives era {eid}: valid_to before valid_from")
+        missing = [y for y in range(era.valid_from.year, era.valid_to.year + 1) if y not in holidays]
+        if missing:
+            raise ScheduleError(f"bse_derivatives era {eid}: no verified BSE holiday list for {missing}")
+        eras.append(era)
+    eras.sort(key=lambda e: e.valid_from)
+    for a, b in zip(eras, eras[1:]):
+        if a.valid_to >= b.valid_from:
+            raise ScheduleError(f"bse_derivatives eras {a.id} and {b.id} overlap")
+    return tuple(eras), holidays
+
+
 @dataclass
 class Schedule:
     eras: tuple[Era, ...] = ()
@@ -474,6 +541,35 @@ class Schedule:
     path: str = ""
     special: dict = field(default_factory=dict)            # T-1613: ISO date -> served special session (Era)
     special_problems: dict = field(default_factory=dict)   # ISO date -> why a listed special session is not served
+    bse_eras: tuple = ()                                   # T-3543: BSE derivatives eras (bse_derivatives.eras)
+    bse_holidays: dict = field(default_factory=dict)       # T-3543: year -> BSE holiday ISO dates (verified years)
+    bse_problems: tuple[str, ...] = ()                     # T-3543: why the bse_derivatives block is not served
+
+    # ---- BSE equity derivatives (T-3543) ----
+    def bse_fo_day_state(self, day: date) -> str:
+        """OPEN / WEEKEND / HOLIDAY of the BSE derivatives segment on ``day``, or UNKNOWN: a year without a verified
+        BSE holiday list, or a day with an NSE special session (served or pending; no BSE special session is
+        modelled, so such a day is never assumed open or closed at BSE)."""
+        iso = day.isoformat()
+        if iso in self.special or iso in self.pending_special or iso in self.special_problems:
+            return UNKNOWN
+        if day.weekday() >= 5:
+            return WEEKEND
+        if day.year not in self.bse_holidays:
+            return UNKNOWN
+        return HOLIDAY if iso in self.bse_holidays[day.year] else OPEN
+
+    def bse_fo_era(self, day: date) -> BseEra | None:
+        """The BSE derivatives era covering ``day`` whether or not it trades (None: no BSE source read for it)."""
+        return next((e for e in self.bse_eras if e.covers(day)), None)
+
+    def bse_fo_window(self, day: date, phase: str = "continuous") -> tuple[time, time] | None:
+        """[start, end) of a phase of the BSE derivatives session of ``day``; None when the day is not an OPEN BSE day,
+        no BSE era covers it, or the era does not state the phase."""
+        era = self.bse_fo_era(day)
+        if era is None or self.bse_fo_day_state(day) != OPEN:
+            return None
+        return era.segment.get(phase)
 
     # ---- lookups ----
     def coverage(self, today: date, warn_days: int = 30) -> dict:
@@ -1071,6 +1167,40 @@ def options_quiet_since(now: datetime, schedule: Schedule | None = None) -> date
     return quiet_since(datetime.combine(ist.date(), time.min, IST), sched)
 
 
+def bse_fo_in_session(now: datetime, schedule: Schedule | None = None) -> bool | None:
+    """T-3543: is the BSE derivatives segment (BFO) in continuous trading at ``now``? True inside the BSE continuous
+    window of a verified OPEN BSE day; False on a BSE weekend or holiday or outside that window; None when no BSE
+    session is known for the day (no BSE era, no verified BSE holiday list, an NSE special-session day): a caller
+    never judges BSE prices quiet or missing on such a day."""
+    sched = schedule or load()
+    ist = now.astimezone(IST) if now.tzinfo else now.replace(tzinfo=IST)
+    day, t = ist.date(), ist.time().replace(tzinfo=None)
+    state = sched.bse_fo_day_state(day)
+    if state in (WEEKEND, HOLIDAY):
+        return False
+    window = sched.bse_fo_window(day)
+    if window is None:
+        return None
+    return window[0] <= t < window[1]
+
+
+def bse_fo_contract_trading(now: datetime, expiry: date | None, *, index: bool,
+                            schedule: Schedule | None = None) -> bool | None:
+    """T-3555: is ONE BSE derivative contract in continuous trading at ``now``? ``bse_fo_in_session``, except that an
+    EXPIRING index contract (``index`` and ``expiry`` == today) stops at its era's expiring_index_continuous_end (from
+    7 Dec 2026, SEBI CAS review para 4.2.4: 15:30) while the rest of the segment trades on. None as bse_fo_in_session."""
+    sched = schedule or load()
+    live = bse_fo_in_session(now, sched)
+    if live is not True or not index or expiry is None:
+        return live
+    ist = now.astimezone(IST) if now.tzinfo else now.replace(tzinfo=IST)
+    era = sched.bse_fo_era(ist.date())
+    end = era.segment.get("expiring_index_continuous_end") if era else None
+    if expiry == ist.date() and end is not None and ist.time().replace(tzinfo=None) >= end:
+        return False
+    return True
+
+
 def no_bar_since(now: datetime, schedule: Schedule | None = None) -> datetime | None:
     """T-3033: THE "no candle can open" rule: the F&O close (IST) after which no history bar has opened up to ``now``.
     ``quiet_since``, carried on through the pre-open until the day's first continuous open over every segment (a special
@@ -1310,9 +1440,14 @@ def parse_schedule(text: str, calendar_path: Path | None = None, path: str = "")
     cal_name = raw.get("holiday_calendar") or "market_calendar.json"
     cal_path = calendar_path or (Path(path).parent / cal_name if path else DEFAULT_PATH.parent / cal_name)
     years, pending, cal_sources, errors = _read_calendar(cal_path)
+    try:   # T-3543: a broken BSE block leaves BSE unknown and the NSE schedule served
+        bse_eras, bse_holidays, bse_problems = (*_parse_bse(raw.get("bse_derivatives")), ())
+    except (ScheduleError, ValueError, KeyError, TypeError, AttributeError) as exc:
+        bse_eras, bse_holidays, bse_problems = (), {}, (f"bse_derivatives invalid: {exc}",)
     return Schedule(eras=eras, holidays=years, pending_special=_pending(pending, special, problems),
                     holiday_sources=tuple(raw.get("holiday_sources") or ()) or cal_sources,
-                    errors=tuple(errors), path=path, special=special, special_problems=problems)
+                    errors=tuple(errors), path=path, special=special, special_problems=problems,
+                    bse_eras=bse_eras, bse_holidays=bse_holidays, bse_problems=bse_problems)
 
 
 def _calendar_only(error: str, calendar_path: Path | None, path: str) -> Schedule:

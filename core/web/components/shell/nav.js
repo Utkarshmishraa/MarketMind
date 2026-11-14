@@ -36,7 +36,9 @@ export const PAGES = Object.freeze([
 export const PAGE_TABS = Object.freeze({
   // T-1402 (spec 6.3 / 6.4): Trades Today · History · Holdings.
   // owner 10 Nov 2026 (the old page's places): History holds Performance and the journal again
+  // T-3527 (owner 14 Nov 2026): Strategies, your legs grouped with their payoff, Greeks, stress and margin
   trades: [{href: '/personal-trades', label: 'Today'}, {href: '/personal-trades?tab=history', label: 'History', title: 'Performance, journal and import'},
+    {href: '/personal-trades?tab=strategies', label: 'Strategies', title: 'Your legs grouped as strategies: payoff at expiry, Greeks, stress and margin'},
     {href: '/portfolio', label: 'Holdings'}],
   // T-3404 (owner 12 Nov 2026: "consolidate similar details into one"): three Backtest pages, not six. Results (what wins,
   // your setups, idea types, research rules), Test (run a recorded day, test a setup, the named setups) and Paper (its
@@ -72,6 +74,8 @@ const TESTER_ROUTES = PAGES.filter((p) => TESTER_PAGE_IDS.includes(p.id)).flatMa
 export function testerPageAllowed(pathname, search = '') {
   const route = routeOf(pathname) || '/';
   if (route === '/system') return new URLSearchParams(String(search || queryOf(pathname)).replace(/^\?/, '')).get('tab') === 'ai';
+  // T-3527: Trades > Strategies reads the owner's own legs (owner-only reads): never a tester's tab
+  if (route === '/personal-trades' && new URLSearchParams(String(search || queryOf(pathname)).replace(/^\?/, '')).get('tab') === 'strategies') return false;
   return TESTER_ROUTES.some((r) => route === r || (r !== '/' && route.startsWith(`${r}/`)));
 }
 

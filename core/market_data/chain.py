@@ -80,6 +80,9 @@ SOURCE_LIVE, SOURCE_CLOSED, SOURCE_STALE = "KITE_LIVE", "KITE_CLOSED", "KITE_STA
 LAST_SESSION_HELD_SOURCE = "KITE_DAILY_CANDLES_HELD"   # the same closes read from this service's candle cache (no Kite)
 SOURCE_LAST_SESSION = "KITE_LAST_SESSION"   # T-1086: an off-market answer built from the last completed session, not live
 LAST_SESSION_LOOKBACK_DAYS = 14   # calendar days of daily candles read: covers the longest NSE holiday run
+# T-3510: the previous-session OI is held for this many session days (the newest ones asked); older days are dropped,
+# so a long-running process does not keep every past day's contracts. Technical bound, no trading value.
+PREV_OI_DAYS_HELD = 2
 LAST_SESSION_WAIT = 2.0   # longest an index request waits for the once-a-day load (technical bound, no trading value)
 LAST_SESSION_RETRY = 300.0   # a failed symbol is retried after this many seconds, never on every request
 # KITE_STALE (T-1175): the market is open but the rows that matter are older than LIVE_MAX_AGE_SECONDS, or the chain
@@ -217,6 +220,7 @@ class InsightData:
         self._read_at: dict[str, float] = {}                    # T-1954: chain key -> monotonic time of its last read
         self._prev_oi: dict[tuple[str, str], int | None] = {}   # (session_date, token) -> previous session's closing OI
         self._prev_oi_tasks: dict[str, asyncio.Task] = {}
+        self._engine_client: httpx.AsyncClient | None = None   # T-3510: ONE engine client, closed by aclose()
         # T-526 / T-1967: the Kite option-quote fetches in flight (single_flight: a reader joins the ones covering its
         # misses and starts ONE for the rest; a fetch takes later readers' misses until it picks its batch)
         self._optquote_flights = SingleFlight(OPTION_QUOTE_FETCH_MAX)
@@ -796,10 +800,36 @@ class InsightData:
         return (await self.kite.quote([name])).get(name) or {}
 
     def _ensure_prev_oi(self, session_day: str, tokens: list[str], day: date) -> None:
+        self._evict_prev_oi(session_day)
         missing = [t for t in tokens if (session_day, t) not in self._prev_oi]
         if not missing or (session_day in self._prev_oi_tasks and not self._prev_oi_tasks[session_day].done()):
             return
-        self._prev_oi_tasks[session_day] = asyncio.create_task(self._load_prev_oi(session_day, missing, day))
+        task = asyncio.create_task(self._load_prev_oi(session_day, missing, day))
+        task.add_done_callback(lambda done, d=session_day: self._prev_oi_done(d, done))
+        self._prev_oi_tasks[session_day] = task
+
+    def _evict_prev_oi(self, session_day: str) -> None:
+        """T-3510: keep only the PREV_OI_DAYS_HELD newest session days (with ``session_day``); drop older days' OI and
+        their finished loads (a load still running keeps its day until it ends)."""
+        days = sorted({d for d, _ in self._prev_oi} | set(self._prev_oi_tasks) | {session_day}, reverse=True)
+        old = set(days[PREV_OI_DAYS_HELD:]) - {session_day}
+        if not old:
+            return
+        for key in [k for k in self._prev_oi if k[0] in old]:
+            del self._prev_oi[key]
+        for d in [d for d in old if d in self._prev_oi_tasks and self._prev_oi_tasks[d].done()]:
+            del self._prev_oi_tasks[d]
+
+    def _prev_oi_done(self, session_day: str, task: asyncio.Task) -> None:
+        """T-3510: a previous-OI load that failed is logged (shared.observability's JSON log); the next chain read asks
+        again. A cancelled load (shutdown) is not a failure."""
+        if task.cancelled():
+            return
+        exc = task.exception()
+        if exc is not None:
+            log.warning("insight prev_oi load failed for %s (%s)", session_day, type(exc).__name__,
+                        extra={"log_event": "insight_prev_oi_failed",
+                               "log_fields": {"session_day": session_day, "error": type(exc).__name__}})
 
     async def _load_prev_oi(self, session_day: str, tokens: list[str], day: date) -> None:
         """Previous session's closing OI per contract from Kite daily candles (one call per contract, cached).
@@ -935,12 +965,19 @@ class InsightData:
         base = engine_base()
         if base is None:
             raise OSError("no acceptable SIGNAL_ENGINE_URL")
-        async with httpx.AsyncClient(timeout=ENGINE_TICK_TIMEOUT) as client:
-            response = await client.post(f"{base}/ticks/latest", headers=service_headers(),
-                                         params={"tokens": ",".join(str(t) for t in tokens), "tier": tier})
+        if self._engine_client is None or self._engine_client.is_closed:   # T-3510: one client, not one per read
+            self._engine_client = httpx.AsyncClient(timeout=ENGINE_TICK_TIMEOUT)
+        response = await self._engine_client.post(f"{base}/ticks/latest", headers=service_headers(),
+                                                  params={"tokens": ",".join(str(t) for t in tokens), "tier": tier})
         response.raise_for_status()
         body = response.json()
         return body if isinstance(body, dict) else {}
+
+    async def aclose(self) -> None:
+        """T-3510: close the one engine client (the app's lifespan calls this at shutdown)."""
+        client, self._engine_client = self._engine_client, None
+        if client is not None:
+            await client.aclose()
 
     async def _stream_view(self, tokens: list[int], tier: str = "C") -> dict | None:
         """T-1148: THE engine read of both quote routes (/option-quotes and /quotes): one ``/ticks/latest`` call, as a
@@ -985,6 +1022,13 @@ class InsightData:
                 continue
             body = self._option_quote_body(symbol, valid[symbol], q)
             body["feed"] = FEED_WS
+            # T-3514: the tick's real best-level quantities (collector full mode) for the options lane's depth check;
+            # tick_quote's one-level book carries a placeholder quantity, so only the tick's own numbers are served
+            tick = ticks.get(str(tok)) or {}
+            for key, src in (("bidQty", "bid_qty"), ("askQty", "ask_qty")):
+                qty = tick.get(src)
+                if isinstance(qty, (int, float)) and not isinstance(qty, bool) and 0 < qty < float("inf"):
+                    body["leg"][key] = qty
             out[symbol] = body
             tape = getattr(self, "tape", None)
             if tape is not None:

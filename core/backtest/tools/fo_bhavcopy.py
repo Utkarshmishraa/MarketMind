@@ -1,0 +1,361 @@
+"""T-3449 (extends T-3238): real NSE F&O daily prices, 2016 onward, from NSE's daily F&O bhavcopy files into one
+backtest store, so option research can stand on REAL_PRICES instead of MODELLED Black-Scholes premiums.
+
+Primary source: NSE "All Reports - Derivatives" (https://www.nseindia.com/all-reports-derivatives), the daily F&O
+bhavcopy in two layouts (``SOURCES`` below, with URL and retrieved date):
+
+- LEGACY ``fo<DD><MON><YYYY>bhav.csv.zip`` (to 5 Jul 2024): INSTRUMENT, SYMBOL, EXPIRY_DT, STRIKE_PR, OPTION_TYP, OPEN,
+  HIGH, LOW, CLOSE, SETTLE_PR, CONTRACTS, VAL_INLAKH, OPEN_INT, CHG_IN_OI, TIMESTAMP. No underlying price column.
+- UDIFF ``BhavCopy_NSE_FO_0_0_0_<YYYYMMDD>_F_0000.csv.zip`` (from 8 Jul 2024): TradDt, FinInstrmTp (IDO / STO / IDF /
+  STF), TckrSymb, XpryDt, StrkPric, OptnTp, OpnPric, HghPric, LwPric, ClsPric, UndrlygPric, SttlmPric, OpnIntrst,
+  ChngInOpnIntrst, TtlTradgVol, NewBrdLotQty. Checked 13 Nov 2026 on a real NSE file in the owner's inbox
+  (BhavCopy_NSE_FO_0_0_0_20251001_F_0000.csv): TtlTradgVol is the number of CONTRACTS (TtlTrfVal = (strike + premium)
+  x lot x TtlTradgVol), OpnIntrst is in units (shares), like the legacy OPEN_INT.
+
+``UNVERIFIED``: the legacy column names and the 8 Jul 2024 switch date are as NSE published them and as recalled; no
+legacy file has been read yet. Check the first fetched legacy file before trusting a build (``load`` refuses a file
+whose header is neither layout, so a wrong guess fails loudly, never silently).
+
+The store (``<data root>/fo_eod/fo_eod.sqlite3``, ``SCHEMA``): one row per (trade date, symbol, instrument, expiry,
+strike, option type); futures carry strike 0 and option type XX (NSE's own legacy code). A DEAD row (no contract
+traded and no open interest: about half of a 2026 file, a listed strike nobody holds) is counted, not stored; the file
+in the inbox keeps it. A file already loaded with the same bytes is skipped; a changed file replaces its day. The files are data: every symbol is checked against the
+NSE symbol shape and nothing in them is run. Read-only on the inbox. Research only: no Kite, no order, no alert.
+
+    python -m backtest.tools.fo_bhavcopy load  [--dir <inbox>] [--db <store>]
+    python -m backtest.tools.fo_bhavcopy fetch --from 2016-01-01 --to 2026-11-12 [--dir <inbox>] [--pause 3]
+
+``fetch`` (the lead runs it after market hours; no Kite, NSE public files): one request per session day, at least
+``--pause`` seconds apart (default ``PAUSE_SECONDS``), a browser User-Agent, files already in the inbox skipped, a 404
+recorded as "no file" (a holiday the calendar did not know), and it stops at the first refusal (HTTP 403 / 429) or after
+``MAX_FAILURES`` errors in a row, so NSE is never hammered. Inside the change freeze (08:15-15:45 IST on trading days,
+``shared.session.change_freeze``) it waits ``SESSION_PAUSE_SECONDS`` between files (owner 13 Nov 2026 allowed downloads
+in market hours; nothing here touches Kite or the live stack).
+"""
+from __future__ import annotations
+
+import argparse
+import csv
+import io
+import json
+import os
+import re
+import time
+import zipfile
+from datetime import date, datetime, timedelta, timezone
+from hashlib import sha256
+from pathlib import Path
+from typing import Callable, Iterable
+
+RETRIEVED = "2026-11-13"
+SOURCES = {
+    "page": {"title": "NSE All Reports - Derivatives (daily F&O bhavcopy)",
+             "url": "https://www.nseindia.com/all-reports-derivatives", "retrieved": RETRIEVED},
+    "UDIFF": {"title": "NSE UDiFF F&O bhavcopy, BhavCopy_NSE_FO_0_0_0_<YYYYMMDD>_F_0000.csv.zip (layout checked on a real "
+                       "file of 1 Oct 2025)",
+              "url": "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_{ymd}_F_0000.csv.zip",
+              "retrieved": RETRIEVED},
+    "LEGACY": {"title": "NSE legacy F&O bhavcopy, fo<DD><MON><YYYY>bhav.csv.zip (layout read on the real fo01FEB2018bhav.csv.zip, "
+                        "14 Nov 2026, T-3524)",
+               "url": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/{yyyy}/{mon}/fo{dd}{mon}{yyyy}bhav.csv.zip",
+               "retrieved": RETRIEVED},
+}
+UNVERIFIED = ("legacy F&O bhavcopy column names read on fo01FEB2018bhav.csv.zip (14 Nov 2026); the UDiFF switch date "
+              "(8 Jul 2024) matches the fetched archive (last legacy file 5 Jul 2024, first UDiFF file 8 Jul 2024) but no "
+              "NSE circular for it was read")
+UDIFF_FROM = date(2024, 7, 8)
+FUTURE_TYPE = "XX"      # option type of a futures row (NSE's legacy code)
+INSTRUMENTS = ("OPTIDX", "OPTSTK", "FUTIDX", "FUTSTK")
+UDIFF_TYPES = {"IDO": "OPTIDX", "STO": "OPTSTK", "IDF": "FUTIDX", "STF": "FUTSTK"}
+SYMBOL = re.compile(r"[A-Z0-9&-]{1,30}")
+FORMATS = {
+    "UDIFF": {"date": "TradDt", "instrument": "FinInstrmTp", "symbol": "TckrSymb", "expiry": "XpryDt",
+              "strike": "StrkPric", "type": "OptnTp", "open": "OpnPric", "high": "HghPric", "low": "LwPric",
+              "close": "ClsPric", "settle": "SttlmPric", "contracts": "TtlTradgVol", "oi": "OpnIntrst",
+              "chg_oi": "ChngInOpnIntrst", "underlying": "UndrlygPric", "lot": "NewBrdLotQty"},
+    "LEGACY": {"date": "TIMESTAMP", "instrument": "INSTRUMENT", "symbol": "SYMBOL", "expiry": "EXPIRY_DT",
+               "strike": "STRIKE_PR", "type": "OPTION_TYP", "open": "OPEN", "high": "HIGH", "low": "LOW",
+               "close": "CLOSE", "settle": "SETTLE_PR", "contracts": "CONTRACTS", "oi": "OPEN_INT",
+               "chg_oi": "CHG_IN_OI", "underlying": None, "lot": None},
+}
+REQUIRED = ("date", "instrument", "symbol", "expiry", "strike", "type", "close", "contracts")
+COLUMNS = ("trade_date", "symbol", "instrument", "expiry", "strike", "option_type", "open", "high", "low", "close",
+           "settle", "contracts", "open_interest", "change_in_oi", "underlying", "lot_size", "source_format")
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS fo_eod (
+    trade_date TEXT NOT NULL, symbol TEXT NOT NULL, instrument TEXT NOT NULL, expiry TEXT NOT NULL,
+    strike REAL NOT NULL, option_type TEXT NOT NULL,
+    open REAL, high REAL, low REAL, close REAL, settle REAL, contracts INTEGER, open_interest INTEGER,
+    change_in_oi INTEGER, underlying REAL, lot_size INTEGER, source_format TEXT NOT NULL,
+    PRIMARY KEY (trade_date, symbol, instrument, expiry, strike, option_type)) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS fo_eod_symbol ON fo_eod (symbol, trade_date);
+CREATE TABLE IF NOT EXISTS fo_files (
+    trade_date TEXT PRIMARY KEY, file TEXT NOT NULL, sha256 TEXT NOT NULL, source_format TEXT NOT NULL,
+    rows INTEGER NOT NULL, skipped INTEGER NOT NULL, dead INTEGER NOT NULL, loaded_at TEXT NOT NULL);
+"""
+SESSION_PAUSE_SECONDS = 6.0     # UNCALIBRATED house value: half the request rate while the market is open
+PAUSE_SECONDS = 3.0     # polite gap between two NSE requests
+MAX_FAILURES = 5        # errors in a row before fetch stops
+USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36"
+
+
+def dead(row: dict) -> bool:
+    """No contract traded and no open interest: a listed contract with no information."""
+    return not row.get("contracts") and not row.get("open_interest")
+
+
+def read_rows(path: Path) -> list[dict]:
+    """Rows of one bhavcopy file (.csv or a .zip holding one .csv), header-keyed. The one reader of NSE bhavcopy files
+    (CM and F&O tools share it)."""
+    path = Path(path)
+    if path.suffix.lower() == ".zip":
+        with zipfile.ZipFile(path) as zf:
+            name = next(n for n in zf.namelist() if n.lower().endswith(".csv"))
+            text = zf.read(name).decode("utf-8-sig")
+    else:
+        text = path.read_text(encoding="utf-8-sig")
+    return list(csv.DictReader(io.StringIO(text)))
+
+
+def bhavcopy_files(folder: Path) -> list[Path]:
+    """The bhavcopy files of a folder (.csv, .csv.zip, .zip), sorted by name."""
+    folder = Path(folder)
+    return sorted(p for p in folder.glob("*") if p.is_file() and p.name.lower().endswith((".csv", ".csv.zip", ".zip")))
+
+
+def trade_day(text: str) -> date:
+    """A bhavcopy date: UDiFF 2024-07-08 (or with a time), legacy 01-JAN-2016 / 28-Jan-2016."""
+    text = str(text).strip()
+    for fmt, part in (("%Y-%m-%d", text[:10]), ("%d-%b-%Y", text)):
+        try:
+            return datetime.strptime(part, fmt).date()
+        except ValueError:
+            continue
+    raise ValueError(f"unreadable bhavcopy date {text!r}")
+
+
+def number(value) -> float | None:
+    """A bhavcopy number (thousands commas allowed); None for blank, text or NaN."""
+    try:
+        out = float(str(value).strip().replace(",", ""))
+    except (TypeError, ValueError):
+        return None
+    return out if out == out else None
+
+
+def layout(rows: list[dict]) -> str:
+    """UDIFF or LEGACY, told by the header; ValueError for anything else."""
+    keys = {str(k).strip() for k in (rows[0] if rows else {}) if k}
+    for name, cols in FORMATS.items():
+        if {cols[k] for k in REQUIRED} <= keys:
+            return name
+    raise ValueError(f"not an NSE F&O bhavcopy (header {sorted(keys)[:8]}...)")
+
+
+def _int(value) -> int | None:
+    out = number(value)
+    return None if out is None else int(round(out))
+
+
+def normalise(rows: list[dict]) -> tuple[str, list[dict], int]:
+    """(layout, store rows, rows skipped) of one day's file. Skipped: an instrument outside ``INSTRUMENTS``, a symbol
+    that is not a plain NSE symbol, an option without CE / PE, or no close."""
+    if not rows:
+        return "UNKNOWN", [], 0
+    fmt_name = layout(rows)
+    fmt = FORMATS[fmt_name]
+    out, skipped = [], 0
+    for raw in rows:
+        row = {str(k).strip(): (str(v).strip() if v is not None else "") for k, v in raw.items() if k}
+        kind = row.get(fmt["instrument"], "").upper()
+        kind = UDIFF_TYPES.get(kind, kind) if fmt_name == "UDIFF" else kind
+        symbol = row.get(fmt["symbol"], "").upper()
+        close = number(row.get(fmt["close"]))
+        option = kind.startswith("OPT")
+        side = row.get(fmt["type"], "").upper() if option else FUTURE_TYPE
+        if kind not in INSTRUMENTS or not SYMBOL.fullmatch(symbol) or close is None or (option and side not in ("CE", "PE")):
+            skipped += 1
+            continue
+        out.append({"trade_date": trade_day(row[fmt["date"]]).isoformat(), "symbol": symbol, "instrument": kind,
+                    "expiry": trade_day(row[fmt["expiry"]]).isoformat(),
+                    "strike": (number(row.get(fmt["strike"])) or 0.0) if option else 0.0, "option_type": side,
+                    "open": number(row.get(fmt["open"])), "high": number(row.get(fmt["high"])),
+                    "low": number(row.get(fmt["low"])), "close": close, "settle": number(row.get(fmt["settle"])),
+                    "contracts": _int(row.get(fmt["contracts"])) or 0, "open_interest": _int(row.get(fmt["oi"])),
+                    "change_in_oi": _int(row.get(fmt["chg_oi"])),
+                    "underlying": number(row.get(fmt["underlying"])) if fmt["underlying"] else None,
+                    "lot_size": _int(row.get(fmt["lot"])) if fmt["lot"] else None, "source_format": fmt_name})
+    days = {r["trade_date"] for r in out}
+    if len(days) > 1:
+        raise ValueError(f"expected one trade date in a bhavcopy file, found {sorted(days)[:3]}")
+    return fmt_name, out, skipped
+
+
+class Store:
+    """The F&O end-of-day store. Every connection through ``shared.observability.sqlite_pool`` (WAL + busy_timeout)."""
+
+    def __init__(self, path: Path) -> None:
+        self.path = Path(path)
+        with self.connect() as conn:
+            conn.executescript(SCHEMA)
+
+    def connect(self):
+        from shared.observability.sqlite_pool import pooled_connection
+        return pooled_connection(self.path)
+
+    def load(self, path: Path) -> dict:
+        """One file into the store: {file, trade_date, format, rows, skipped, dead, status LOADED / UNCHANGED / EMPTY}."""
+        path = Path(path)
+        digest = sha256(path.read_bytes()).hexdigest()
+        fmt, rows, skipped = normalise(read_rows(path))
+        kept = [r for r in rows if not dead(r)]
+        if not rows:
+            return {"file": path.name, "trade_date": None, "format": fmt, "rows": 0, "skipped": skipped, "status": "EMPTY"}
+        day = rows[0]["trade_date"]
+        with self.connect() as conn:
+            seen = conn.execute("SELECT sha256 FROM fo_files WHERE trade_date = ?", (day,)).fetchone()
+            if seen is not None and seen[0] == digest:
+                return {"file": path.name, "trade_date": day, "format": fmt, "rows": len(kept), "skipped": skipped,
+                        "dead": len(rows) - len(kept), "status": "UNCHANGED"}
+            conn.execute("DELETE FROM fo_eod WHERE trade_date = ?", (day,))
+            conn.executemany(f"INSERT OR REPLACE INTO fo_eod ({', '.join(COLUMNS)}) VALUES "
+                             f"({', '.join('?' for _ in COLUMNS)})", [tuple(r[c] for c in COLUMNS) for r in kept])
+            conn.execute("INSERT OR REPLACE INTO fo_files VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                         (day, path.name, digest, fmt, len(kept), skipped, len(rows) - len(kept),
+                          datetime.now(timezone.utc).isoformat(timespec="seconds")))
+        return {"file": path.name, "trade_date": day, "format": fmt, "rows": len(kept), "skipped": skipped,
+                "dead": len(rows) - len(kept), "status": "LOADED"}
+
+    def day(self, trade_date: str, symbol: str | None = None) -> list[dict]:
+        """Every row of a trade date (one symbol when named), as dicts."""
+        sql, args = "SELECT * FROM fo_eod WHERE trade_date = ?", [trade_date]
+        if symbol:
+            sql, args = sql + " AND symbol = ?", args + [symbol]
+        with self.connect() as conn:
+            return [dict(r) for r in conn.execute(sql + " ORDER BY symbol, expiry, option_type, strike", args)]
+
+    def dates(self, first: str | None = None, last: str | None = None) -> list[str]:
+        with self.connect() as conn:
+            rows = conn.execute("SELECT trade_date FROM fo_files WHERE trade_date BETWEEN ? AND ? ORDER BY trade_date",
+                                (first or "0000-00-00", last or "9999-99-99")).fetchall()
+        return [r[0] for r in rows]
+
+
+def load_folder(folder: Path, store: Store) -> list[dict]:
+    """Every bhavcopy file of the inbox into the store (CM files are refused by ``layout`` and reported, not loaded)."""
+    out = []
+    for path in bhavcopy_files(folder):
+        try:
+            out.append(store.load(path))
+        except (ValueError, KeyError, zipfile.BadZipFile, StopIteration) as exc:
+            out.append({"file": path.name, "status": "REFUSED", "reason": str(exc) or type(exc).__name__})
+    return out
+
+
+# ── fetch (the lead, after market hours) ────────────────────────────────────────────────────────────────────────
+
+def file_url(day: date) -> tuple[str, str]:
+    """(file name, NSE URL) of a session day's F&O bhavcopy: LEGACY before ``UDIFF_FROM``, UDIFF from it."""
+    if day >= UDIFF_FROM:
+        ymd = day.strftime("%Y%m%d")
+        return f"BhavCopy_NSE_FO_0_0_0_{ymd}_F_0000.csv.zip", SOURCES["UDIFF"]["url"].format(ymd=ymd)
+    mon = day.strftime("%b").upper()
+    name = f"fo{day:%d}{mon}{day:%Y}bhav.csv.zip"
+    return name, SOURCES["LEGACY"]["url"].format(yyyy=f"{day:%Y}", mon=mon, dd=f"{day:%d}")
+
+
+def _http_get(url: str, timeout: float = 30.0) -> tuple[int, bytes]:
+    """One GET (status, body). The only network call of this module."""
+    from urllib.error import HTTPError
+    from urllib.request import Request, urlopen
+    request = Request(url, headers={"User-Agent": USER_AGENT, "Accept": "*/*", "Referer": SOURCES["page"]["url"]})
+    try:
+        with urlopen(request, timeout=timeout) as response:   # noqa: S310 - fixed https NSE archive URL
+            return response.status, response.read()
+    except HTTPError as exc:
+        return exc.code, b""
+
+
+def fetch(first: date, last: date, inbox: Path, *, get: Callable[[str], tuple[int, bytes]] = _http_get,
+          pause: float = PAUSE_SECONDS, sleep: Callable[[float], None] = time.sleep,
+          may_be_session: Callable[[date], bool] | None = None, now: datetime | None = None) -> dict:
+    """Download the missing files of [first, last] into ``inbox``, politely (see the module text). Refuses inside the
+    change freeze it runs slower (SESSION_PAUSE_SECONDS). Returns counts and the days with no file."""
+    import shared.session
+    freeze = shared.session.change_freeze(now or datetime.now(timezone.utc))
+    if freeze["held"]:                 # owner 13 Nov 2026: downloads allowed in market hours, just slower (no Kite involved)
+        pause = max(pause, SESSION_PAUSE_SECONDS)
+    may_be_session = may_be_session or shared.session.may_be_session
+    inbox.mkdir(parents=True, exist_ok=True)
+    got, have, missing, failures, asked = 0, 0, [], 0, False
+    day = first
+    while day <= last:
+        if may_be_session(day):
+            name, url = file_url(day)
+            if (inbox / name).is_file():
+                have += 1
+            else:
+                if asked:
+                    sleep(pause)
+                asked = True
+                try:
+                    status, body = get(url)
+                except OSError as exc:
+                    status, body = -1, str(exc).encode()
+                if status == 200 and body[:2] == b"PK":
+                    tmp = inbox / (name + ".part")
+                    tmp.write_bytes(body)
+                    tmp.replace(inbox / name)
+                    got, failures = got + 1, 0
+                elif status == 404:
+                    missing.append(day.isoformat())
+                    failures = 0
+                elif status in (403, 429):
+                    return {"status": "STOPPED", "reason": f"NSE refused ({status}) at {day}: wait, then run again",
+                            "fetched": got, "already": have, "no_file": missing}
+                else:
+                    failures += 1
+                    if failures >= MAX_FAILURES:
+                        return {"status": "STOPPED", "reason": f"{failures} errors in a row (last {status}) at {day}",
+                                "fetched": got, "already": have, "no_file": missing}
+        day += timedelta(days=1)
+    return {"status": "DONE", "fetched": got, "already": have, "no_file": missing}
+
+
+def default_paths() -> tuple[Path, Path]:
+    """(inbox, store): the repository's local-data/bhavcopy-inbox/fo and <data root>/fo_eod/fo_eod.sqlite3."""
+    from backtest.core import MIA_ROOT, data_root, load_config
+    inbox = Path(os.getenv("MM_FO_BHAVCOPY_INBOX", "").strip() or MIA_ROOT.parent / "local-data" / "bhavcopy-inbox" / "fo")
+    root = data_root(load_config()) or MIA_ROOT.parent / "local-data"
+    return inbox, Path(root) / "fo_eod" / "fo_eod.sqlite3"
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    ld = sub.add_parser("load", help="load the inbox files into the store")
+    ld.add_argument("--dir", default=None)
+    ld.add_argument("--db", default=None)
+    ft = sub.add_parser("fetch", help="download missing NSE F&O bhavcopy files (after market hours)")
+    ft.add_argument("--from", dest="first", required=True)
+    ft.add_argument("--to", dest="last", required=True)
+    ft.add_argument("--dir", default=None)
+    ft.add_argument("--pause", type=float, default=PAUSE_SECONDS)
+    args = parser.parse_args(argv)
+    inbox, db = default_paths()
+    inbox = Path(args.dir) if args.dir else inbox
+    if args.cmd == "fetch":
+        out = fetch(date.fromisoformat(args.first), date.fromisoformat(args.last), inbox, pause=max(args.pause, 1.0))
+        print(json.dumps(out))
+        return 0 if out["status"] == "DONE" else 1
+    results = load_folder(inbox, Store(Path(args.db) if args.db else db))
+    counts: dict[str, int] = {}
+    for r in results:
+        counts[r["status"]] = counts.get(r["status"], 0) + 1
+    print(json.dumps({"files": len(results), "by_status": counts, "refused": [r for r in results if r["status"] == "REFUSED"],
+                      "db": str(Path(args.db) if args.db else db)}))
+    return 0 if results and not counts.get("REFUSED") else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

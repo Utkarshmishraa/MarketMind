@@ -173,6 +173,8 @@ def test_the_personal_reads_are_private_at_their_new_addresses():
                    "/api/trades/personal/day", "/api/trades/personal/prices",
                    "/api/trades/personal/view",   # T-3271: the Trades page's one prepared read (analytics went with the old page)
                    "/api/trades/manual-trades",
+                   "/api/trades/personal/strategies", "/api/trades/personal/strategies/{strategy_id}",   # T-3525
+                   "/api/trades/personal/strategy-workbench",   # T-3527: your strategies' payoff, Greeks, stress, margin
                    "/api/trades/risk-day", "/api/ideas/risk-day", "/api/ideas/risk-budget",
                    "/api/ideas/backtest/go-live/presses",   # T-2873: the owner go-live button's press record
                    "/api/ideas/alerts/delivery",   # T-3102: which of the owner's alerts reached his Chrome

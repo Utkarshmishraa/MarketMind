@@ -1,5 +1,6 @@
 'use client';
-// System › Health: the readiness cards. "Needs fixing" (every item that blocks trading, each with its fix) and one card
+// System › Health: the readiness cards. "Needs fixing" (every item that blocks trading, each with its fix), "Ready for
+// the session" (T-3509: the server's staged readiness, the same view the morning go / no-go reads) and one card
 // per area (Trading readiness, Automation, Safety). Each item is a glance row: dot, name, short state; the row opens
 // its full sentence, what to do and its fix in the drawer. The items are the server's (health-summary.js).
 // Writes only what the owner presses (the Kite login link, Retry NSE fetch, the ban-list load). Places no order.
@@ -11,6 +12,7 @@ import {istClock} from '@/lib/ist-format';
 import BanListPanel from '@/components/BanListPanel';
 import GlanceRows, {GlanceDot, LinkChips} from '@/components/ui/GlanceRows';
 import {loginNotice, needsFixing} from './health-summary';
+import {optionalRows, overallWords, serviceLines, stageRows, stagesUrgency, warmReads} from './readiness-stages';
 import styles from './SystemScreens.module.css';
 
 /** The ban-list fixes: one NSE fetch (refused within a minute of the last try), or paste NSE's list. */
@@ -89,10 +91,61 @@ export function useKiteNotice() {
   return notice;
 }
 
+/** T-3509 / T-3519: a stage's drawer: its sentence and its evidence lines. */
+function StageDetail({row}) {
+  return <div className={styles.detail} data-testid={`stage-detail-${row.key}`}>
+    <p className={styles.line}>{row.sentence}</p>
+    {row.lines.length ? <ul className={styles.causes}>{row.lines.map(l => <li key={l}>{l}</li>)}</ul> : null}
+  </div>;
+}
+
+/** The whole staged view in the card's drawer: each stage, each service, the start-up reads, the optional sources. */
+function StagesDetail({body}) {
+  const reads = warmReads(body);
+  return <div className={styles.detail} data-testid="health-stages-detail">
+    {stageRows(body).map(r => <section key={r.key}>
+      <h3 className={styles.sub}><GlanceDot level={r.level} />{r.label} · {r.value}</h3>
+      <p className={styles.line}>{r.sentence}</p>
+      {r.lines.length ? <ul className={styles.causes}>{r.lines.map(l => <li key={l}>{l}</li>)}</ul> : null}
+    </section>)}
+    <h3 className={styles.sub}>Each service</h3>
+    <ul className={styles.causes}>{serviceLines(body).map(s => <li key={s.key}><GlanceDot level={s.level} />{s.text}</li>)}</ul>
+    {reads.length ? <><h3 className={styles.sub}>Start-up reads not done</h3>
+      <ul className={styles.causes} data-testid="health-warm-reads">{reads.map(r => <li key={r.key}><GlanceDot level={r.level} />{r.text}</li>)}</ul></> : null}
+  </div>;
+}
+
+/** T-3509: "Ready for the session": one row per stage (act now / watch / fine), the start-up reads that are not done
+ * (T-3519) and the optional sources apart; null when the part is not in the answer. A part that could not be read
+ * says so with its reason (fail closed: act now). */
+export function stagesCard(part) {
+  if (!part || part.loading) return null;
+  if (!part.body) {
+    if (part.reason === 'not part of this answer') return null;
+    return {id: 'health-stages', title: 'Ready for the session', urgency: 'act', count: 0,
+      body: <p className="ui-state" role="alert" data-testid="health-stages-failed">Readiness could not be read: {part.reason}</p>};
+  }
+  const body = part.body;
+  const rows = stageRows(body).map(r => ({key: r.key, testId: `stage-${r.key}`, level: r.level, label: r.label, value: r.value,
+    sentence: r.sentence, title: r.label, detail: <StageDetail row={r} />}));
+  const reads = warmReads(body).filter(r => r.level !== 'info');
+  const optional = optionalRows(body).map(o => ({...o, testId: `optional-${o.key}`}));
+  return {id: 'health-stages', title: 'Ready for the session', urgency: stagesUrgency(body), count: rows.length,
+    chip: <span className="ui-chip" data-testid="health-stages-word">{overallWords(body)}</span>,
+    body: <>
+      <GlanceRows scope="health-stages" label="Ready for the session" rows={rows} testId="health-stages-rows" />
+      {reads.length ? <ul className={styles.causes} data-testid="health-warm-reads-face">
+        {reads.slice(0, 3).map(r => <li key={r.key}><GlanceDot level={r.level} />{r.text}</li>)}</ul> : null}
+      {optional.length ? <GlanceRows scope="health-optional" label="Optional: never blocks" rows={optional} testId="health-optional-rows" /> : null}
+    </>,
+    detail: <StagesDetail body={body} />};
+}
+
 const AREA_URGENCY = {trading: 'watch', automation: 'watch', safety: 'info'};
 
-/** The readiness cards: Needs fixing (only when something does), then one card per area in its fixed order. */
-export function readinessCards({summary, areas, board, onBan}) {
+/** The readiness cards: Needs fixing (only when something does), Ready for the session (the staged view: ``stages`` =
+ * the `readiness` part), then one card per area in its fixed order. */
+export function readinessCards({summary, areas, board, onBan, stages}) {
   const incidents = (board?.header?.incidents_today?.latest || []).map(l => ({...l, at: istClock(l.at)}));
   const fix = needsFixing(summary);
   const rows = (id, title, items) => <GlanceRows scope={`health-${id}`} label={title} rows={items.map(x => itemRow(x, onBan))} testId={`health-area-${id}`} />;
@@ -100,6 +153,7 @@ export function readinessCards({summary, areas, board, onBan}) {
     ...(fix.length ? [{id: 'health-fix', title: 'Needs fixing', urgency: 'act', count: fix.length,
       body: rows('fix', 'Needs fixing', fix),
       detail: <AreaDetail id="fix" items={fix} incidents={incidents} />}] : []),
+    ...[stagesCard(stages)].filter(Boolean),
     ...areas.map(area => ({
       id: `health-${area.id}`, title: area.title, urgency: area.needs.length ? 'watch' : AREA_URGENCY[area.id], count: area.all.length,
       body: <>{rows(area.id, area.title, area.items)}

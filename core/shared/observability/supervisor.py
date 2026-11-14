@@ -21,6 +21,8 @@ no default: a caller always names its clock.
 
 Environment (all optional, documented defaults):
   WORKER_BACKOFF_INITIAL_SECONDS (1), WORKER_BACKOFF_MAX_SECONDS (60),
+  WORKER_BACKOFF_JITTER (0.2: T-3510, each restart wait is the back-off times a random factor in (1 - jitter, 1], so
+  workers that failed together do not restart in step; never longer than the back-off, seedable via ``rng``),
   WORKER_FAILED_AFTER (5 consecutive failures flip the state to `failed`; restarts continue at the max back-off),
   WORKER_HEALTHY_AFTER_SECONDS (120 s of uninterrupted running resets the failure count).
 
@@ -48,6 +50,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import random
 import traceback
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -91,6 +94,7 @@ def _env_float(name: str, default: float, minimum: float = 0.0) -> float:
 class SupervisorConfig:
     backoff_initial: float = 1.0
     backoff_max: float = 60.0
+    backoff_jitter: float = 0.2           # T-3510: fraction of the back-off taken off at random (0 = exact waits)
     failed_after: int = 5
     healthy_after: float = 120.0
     incident_after: int = 10              # T-1002: consecutive failed passes that raise one incident
@@ -100,6 +104,7 @@ class SupervisorConfig:
     def from_env(cls) -> "SupervisorConfig":
         return cls(backoff_initial=_env_float("WORKER_BACKOFF_INITIAL_SECONDS", 1.0),
                    backoff_max=_env_float("WORKER_BACKOFF_MAX_SECONDS", 60.0),
+                   backoff_jitter=min(1.0, _env_float("WORKER_BACKOFF_JITTER", 0.2, minimum=-1.0)),
                    failed_after=max(1, int(_env_float("WORKER_FAILED_AFTER", 5))),
                    healthy_after=_env_float("WORKER_HEALTHY_AFTER_SECONDS", 120.0),
                    incident_after=max(2, int(_env_float("WORKER_INCIDENT_AFTER", 10))),
@@ -136,8 +141,10 @@ class Worker:
 
 class Supervisor:
     def __init__(self, record: Callable[[str, dict], None] | None = None, config: SupervisorConfig | None = None,
-                 sleep: Callable[[float], Awaitable[None]] | None = None, *, clock: SupervisorClock):
+                 sleep: Callable[[float], Awaitable[None]] | None = None, *, clock: SupervisorClock,
+                 rng: random.Random | None = None):
         self.record, self.config = record, config or SupervisorConfig.from_env()
+        self._rng = rng or random.Random()   # T-3510: the back-off jitter (a seeded Random in tests)
         self.clock = clock
         self._sleep = sleep or clock.sleep   # the restart back-off wait
         self.workers: dict[str, Worker] = {}
@@ -319,13 +326,19 @@ class Supervisor:
                                            "state": worker.state, "required": worker.required, "traceback": tb})
             self._fail(worker.name, crash, error, source="crash")   # T-1002: one incident per streak
             try:
-                await self._sleep(backoff)
+                await self._sleep(self.jittered(backoff))
             except asyncio.CancelledError:
                 if self._stopping:
                     worker.state = STOPPED
                     raise
             backoff = min(self.config.backoff_max, backoff * 2)
         worker.state = STOPPED
+
+    def jittered(self, backoff: float) -> float:
+        """T-3510: the restart wait: ``backoff`` times a random factor in (1 - jitter, 1] (bounded: never longer than
+        the back-off, never negative)."""
+        jitter = max(0.0, min(1.0, self.config.backoff_jitter))
+        return max(0.0, backoff * (1.0 - jitter * self._rng.random()))
 
     def _record(self, event: str, data: dict) -> None:
         if not self.record:

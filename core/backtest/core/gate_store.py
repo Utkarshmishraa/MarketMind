@@ -7,7 +7,8 @@ routes an idea, and nothing places orders. SQLite rule: WAL + ``busy_timeout = 3
 
 The gate config version is the hash of everything that changes a cell or a verdict: ideas.yaml, strategies.yaml,
 costs.yaml, validation.yaml, the ``backtest_gate`` block of risk.yaml (design section 3.5), plus backtest.yaml's
-``engine`` and ``gate_cache`` blocks (the replay model and the cell statistics themselves), plus the code the backtest
+``engine`` and ``gate_cache`` blocks (the replay model and the cell statistics themselves) and its ``history_from`` (the
+first tested session, owner 13 Nov 2026), plus the code the backtest
 and the certification load and the other config files it reads (``IMPLEMENTATION_FILES``, T-1358).
 """
 from __future__ import annotations
@@ -70,7 +71,8 @@ IMPLEMENTATION_FILES = (
     "shared/contracts/numeric.py", "ideas/reward_risk.py",   # T-1522: the backtest now calls the one parser / R:R helper
     "shared/contracts/money.py",   # T-2823: the one money formatter the loss filters / messages text through
     "backtest/core/__init__.py", "backtest/core/certify.py", "backtest/core/cli.py",
-    "backtest/core/data.py", "backtest/core/engine.py", "backtest/core/gate_rules.py",
+    "backtest/core/data.py", "backtest/core/engine.py", "backtest/core/fo_history.py",   # T-3448: data.py reads the F&O membership history
+    "backtest/core/gate_rules.py",
     "backtest/core/continuous.py",   # T-3423: Cache.continuous_futures reads the adjusted futures series through it
                                      # (roll / split back-adjustment changes every bar a futures rule reads)
     "data_quality/__init__.py", "data_quality/validate.py",   # T-2799: the one candle check the data read runs
@@ -93,7 +95,48 @@ IMPLEMENTATION_FILES = (
     "config/signal_engine.yaml",
     "ideas/ideas/paper_trials.py",   # T-3021: the trials' own rule code (their pre-registrations are sha256-pinned in it)
     "shared/contracts/nifty_day.py",   # T-3021: the T-2952 with-the-day rule the ORB trial reads
+    # T-3529: the multi-leg research unit, its friction model, the one payoff formula and their settings
+    "backtest/core/multileg.py", "backtest/research/execution.py",
+    "shared/contracts/strategy_math.py", "config/multileg_research.yaml", "config/strategy_math.yaml",
+    # T-3550: the dated final settlement price the multi-leg unit settles at expiry on; the Kite calculation leg bound
+    # strategy_math reads since T-3551
+    "shared/contracts/fo_settlement.py", "shared/contracts/kite_api_catalogue.py", "config/derivatives_settlement.yaml",
+    "config/kite_api_catalogue.yaml",
 )
+# T-3481 (owner 13 Nov 2026, "optimisation required": a deploy that touched one family's rule reran every family for
+# hours): the stored replay of each symbol (incremental.UnitStore) is keyed by a SHARED part plus the parts of the
+# families that symbol's replay runs. Each part below owns its families' own rule code (the import closure of its
+# ``roots``, without anything the shared code also imports), its own config files and its families' own config
+# sections (strategies.yaml families.<F>, validation.yaml labelling.family_horizon.<F>, whether backtest.yaml
+# engine.families selects <F>). Everything else in IMPLEMENTATION_FILES / VERSIONED_CONFIG is shared: a change there
+# reruns every family, as before. ``layers``: the replay layers that run the part's families; ``trial_roots``: only the
+# underlyings a trial of the part trades (paper_trials.TRIALS). backtest/tests/test_t3481_family_fingerprint.py fails
+# when a part's files differ from the computed closure, or a file is in two parts.
+FAMILY_PARTS = {
+    "44 EMA pullback": {
+        "families": ("INTRADAY_44EMA_PULLBACK",), "roots": ("backtest.core.ema44",),
+        "files": ("backtest/core/ema44.py", "collector/__init__.py", "collector/bars.py", "collector/config.py",
+                  "collector/indicators.py", "collector/replay_walk.py", "collector/rules.py", "collector/scanner.py",
+                  "collector/state.py", "collector/telemetry.py", "collector/types.py", "shared/data_dirs.py",
+                  "signal_mode.py", "config/signal_engine.yaml"),
+        "layers": ("MODELLED", "REAL_OPTION"), "trial_roots": False},
+    "paper trials": {
+        "families": ("TRIAL_NIFTY_ORB60", "TRIAL_NIFTY_GAPDOWN_GO", "TRIAL_BANKNIFTY_ST30"),
+        "roots": ("ideas.ideas.paper_trials",),
+        "files": ("ideas/ideas/paper_trials.py", "shared/contracts/nifty_day.py"),
+        "layers": ("MODELLED", "REAL_OPTION"), "trial_roots": True},
+    "stock families": {
+        "families": ("BREAKOUT", "PULLBACK"), "roots": (), "files": (), "layers": ("EQUITY",), "trial_roots": False},
+    # T-3529: the multi-leg strategy research (NOT CERTIFIED research rows, no replay layer of its own): a change to
+    # its code or config reruns no stored replay sub-unit
+    "multi-leg research": {
+        "families": ("MULTILEG_RESEARCH",), "roots": ("backtest.core.multileg",),
+        "files": ("backtest/core/multileg.py", "backtest/research/execution.py",
+                  "shared/contracts/strategy_math.py", "config/multileg_research.yaml", "config/strategy_math.yaml",
+                  "shared/contracts/fo_settlement.py", "shared/contracts/kite_api_catalogue.py",
+                  "config/derivatives_settlement.yaml", "config/kite_api_catalogue.yaml"),
+        "layers": (), "trial_roots": False},
+}
 VERSIONED_CONFIG = ("ideas.yaml", "strategies.yaml", "costs.yaml", "validation.yaml", "risk.yaml", "backtest.yaml")
 STATUSES = ("PUBLISHED_PRIOR", "UNPROVEN", "DISABLED")
 # T-1063 (found live 19 Oct: adding the sample_trades table here changed the version, so every stored result read as
@@ -173,7 +216,8 @@ CREATE TRIGGER IF NOT EXISTS go_live_presses_no_delete BEFORE DELETE ON go_live_
 SAMPLE_KEYS = ("layer", "interval", "symbol", "session", "entry_at", "entry", "stop", "t1", "contract", "strike", "expiry",
                "lot_size", "quantity", "outcome", "exit_reason", "first_touch_at", "time_to_t1_minutes", "net_rupees",
                "gross_rupees", "cost_rupees", "regime_key",
-               "lot_size_basis")   # T-2869: the example's lot basis (CONTRACT / DATED_LOT / CURRENT_CATALOGUE) on the page
+               "lot_size_basis",   # T-2869: the example's lot basis (CONTRACT / DATED_LOT / CURRENT_CATALOGUE) on the page
+               "premium_basis")    # T-3449: REAL_PRICES or MODELLED premiums
 
 
 def pick_samples(trades: list[dict], per_kind: int = 5) -> list[dict]:
@@ -195,7 +239,7 @@ def pick_samples(trades: list[dict], per_kind: int = 5) -> list[dict]:
     return out
 
 
-# ── config ────────────────────────────────────────────────────────────────────────────────────────────────────
+# â”€â”€ config â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 def load_strategies(path: Path | None = None) -> dict[str, Any]:
     """config/strategies.yaml, validated: every class carries evidence and a known status; every family maps to a
@@ -361,7 +405,8 @@ def gate_config_version(config_dir: Path | None = None, source_root: Path | None
         digest.update(_config_source(name, folder / name))
     risk, backtest = _blocks_source(folder)
     blocks = {"risk.backtest_gate": _verdict_inputs(risk.get("backtest_gate")), "backtest.engine": backtest.get("engine"),
-              "backtest.gate_cache": backtest.get("gate_cache")}
+              "backtest.gate_cache": backtest.get("gate_cache"),
+              "backtest.history_from": backtest.get("history_from")}   # owner 13 Nov 2026: the first tested session
     digest.update(json.dumps(blocks, sort_keys=True, default=str).encode())
     digest.update(b"\nimplementation:" + implementation_version(source_root).encode())
     return digest.hexdigest()[:12]
@@ -379,8 +424,9 @@ def version_inputs(config_dir: Path | None = None, source_root: Path | None = No
     risk, backtest = _blocks_source(folder)
     out["config/risk.yaml (backtest_gate)"] = short(json.dumps(_verdict_inputs(risk.get("backtest_gate")),
                                                                sort_keys=True, default=str).encode())
-    out["config/backtest.yaml (engine, gate_cache)"] = short(json.dumps(
-        {"engine": backtest.get("engine"), "gate_cache": backtest.get("gate_cache")}, sort_keys=True, default=str).encode())
+    out["config/backtest.yaml (engine, gate_cache, history_from)"] = short(json.dumps(
+        {"engine": backtest.get("engine"), "gate_cache": backtest.get("gate_cache"),
+         "history_from": backtest.get("history_from")}, sort_keys=True, default=str).encode())
     for name in IMPLEMENTATION_FILES:
         raw = (root / name).read_bytes()
         out[name] = short(_versioned_source(name, raw))
@@ -415,7 +461,131 @@ def current_inputs(config_dir: Path | None = None, source_root: Path | None = No
                              _input_paths(config_dir, source_root), lambda: compute(config_dir, source_root)))
 
 
-# ── store ─────────────────────────────────────────────────────────────────────────────────────────────────────
+# â”€â”€ T-3481: per-family parts of the stored replay â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+
+# the version_inputs entries that section_inputs splits into a shared section and per-family sections; for the
+# per-family rerun they are read through their sections, never as a whole
+SPLIT_WHOLE = ("config/strategies.yaml", "config/validation.yaml", "config/backtest.yaml (engine, gate_cache, history_from)")
+SHARED_SECTIONS = ("config/strategies.yaml without the families of FAMILY_PARTS",
+                   "config/validation.yaml without the families of FAMILY_PARTS",
+                   "config/backtest.yaml (engine without the selection of the families of FAMILY_PARTS, gate_cache, "
+                   "history_from)")
+
+
+def family_section_names(family: str) -> tuple[str, str, str]:
+    """The three config sections one family owns, as section_inputs names them."""
+    return (f"config/strategies.yaml families.{family}", f"config/validation.yaml labelling.family_horizon.{family}",
+            f"config/backtest.yaml engine.families selects {family}")
+
+
+def _part_families() -> dict[str, str]:
+    return {family: part for part, spec in FAMILY_PARTS.items() for family in spec["families"]}
+
+
+def section_inputs(config_dir: Path | None = None) -> dict[str, str]:
+    """The SPLIT_WHOLE inputs in parts: per family of FAMILY_PARTS its own sections (family_section_names), and the
+    rest of each file (SHARED_SECTIONS). Short hashes like version_inputs; not part of the gate version."""
+    folder = Path(config_dir or CONFIG_DIR)
+    short = lambda value: sha256(_canonical_json(value)).hexdigest()[:12]  # noqa: E731
+    owned = _part_families()
+    out: dict[str, str] = {}
+    for (name, path), shared_name, section in zip(
+            (("strategies.yaml", ("families",)), ("validation.yaml", ("labelling", "family_horizon"))),
+            SHARED_SECTIONS, (0, 1)):
+        raw = _config_source(name, folder / name)
+        data = None if raw == b"<missing>" else json.loads(raw)
+        holder = data
+        for key in path:
+            holder = holder.get(key) if isinstance(holder, dict) else None
+        for family in owned:
+            out[family_section_names(family)[section]] = short(holder.pop(family, None) if isinstance(holder, dict)
+                                                              else None)
+        out[shared_name] = short(data)
+    _, backtest = _blocks_source(folder)
+    engine = backtest.get("engine")
+    selected = list((engine.get("families") or ()) if isinstance(engine, dict) else ())
+    if isinstance(engine, dict):
+        engine = {**engine, "families": [f for f in selected if f not in owned]}
+    out[SHARED_SECTIONS[2]] = short({"engine": engine, "gate_cache": backtest.get("gate_cache"),
+                                     "history_from": backtest.get("history_from")})
+    for family in owned:
+        out[family_section_names(family)[2]] = short(family in selected)
+    return out
+
+
+def run_inputs(config_dir: Path | None = None, source_root: Path | None = None) -> dict[str, str]:
+    """What a run records (runs.inputs_json): version_inputs plus section_inputs."""
+    return {**version_inputs(config_dir, source_root), **section_inputs(config_dir)}
+
+
+def input_part(name: str) -> str | None:
+    """The FAMILY_PARTS part that owns one run_inputs entry, or None when it is shared."""
+    for part, spec in FAMILY_PARTS.items():
+        if name in spec["files"] or any(name in family_section_names(f) for f in spec["families"]):
+            return part
+    return None
+
+
+def part_digests(inputs: dict[str, str]) -> dict:
+    """{"shared": hash, "parts": {part: hash}} of run_inputs: the shared hash covers every entry no part owns (the
+    SPLIT_WHOLE entries through their sections) and FAMILY_PARTS itself; a part's hash only its own entries."""
+    def digest(value) -> str:
+        return sha256(_canonical_json(value)).hexdigest()[:16]
+    shared = sorted((k, v) for k, v in inputs.items() if k not in SPLIT_WHOLE and input_part(k) is None)
+    return {"shared": digest([shared, FAMILY_PARTS]),
+            "parts": {part: digest(sorted((k, v) for k, v in inputs.items() if input_part(k) == part))
+                      for part in FAMILY_PARTS}}
+
+
+def part_symbols() -> dict[str, list[str] | None]:
+    """Per part, the only underlyings its families trade (``trial_roots``: paper_trials.TRIALS), or None (every
+    symbol of its layers)."""
+    out: dict[str, list[str] | None] = {}
+    for part, spec in FAMILY_PARTS.items():
+        if spec["trial_roots"]:
+            from ideas.ideas.paper_trials import TRIALS
+            out[part] = sorted({t.root for t in TRIALS if t.family in spec["families"]})
+        else:
+            out[part] = None
+    return out
+
+
+def rerun_plan(stored: dict | None, current: dict[str, str]) -> dict:
+    """T-3481: which families' stored replays a rebuild recomputes, and why, in plain words. ``stored``: the stored
+    run's run_inputs (None / empty when it has no record), ``current``: run_inputs of this code. A changed shared
+    entry recomputes every family; a changed part entry only that part's families; the cells and certifications are
+    rebuilt from the replays either way."""
+    changed = changed_inputs(stored, current)
+    if changed is None:
+        return {"all": True, "parts": sorted(FAMILY_PARTS), "families": [], "inputs": None,
+                "why": "every family's stored replay is recomputed: the stored run has no record of its inputs"}
+    sections_known = all(name in stored for name in SHARED_SECTIONS)
+    shared, by_part = [], {}
+    for name in changed:
+        if name in SPLIT_WHOLE and sections_known:
+            continue   # its sections say which part changed
+        part = input_part(name)
+        if part is None:
+            shared.append(name)
+        else:
+            by_part.setdefault(part, []).append(name)
+
+    def listed(names: list[str]) -> str:
+        return ", ".join(names[:6]) + (f" and {len(names) - 6} more" if len(names) > 6 else "")
+    if shared:
+        return {"all": True, "parts": sorted(FAMILY_PARTS), "families": [], "inputs": shared,
+                "why": f"every family's stored replay is recomputed: shared backtest inputs changed ({listed(shared)})"}
+    if not by_part:
+        return {"all": False, "parts": [], "families": [], "inputs": [],
+                "why": "no family's stored replay is recomputed; the results are rebuilt from the stored replays"}
+    parts = sorted(by_part)
+    families = [f for p in parts for f in FAMILY_PARTS[p]["families"]]
+    said = "; ".join(f"{p} ({', '.join(FAMILY_PARTS[p]['families'])}): {listed(by_part[p])} changed" for p in parts)
+    return {"all": False, "parts": parts, "families": families, "inputs": [n for p in parts for n in by_part[p]],
+            "why": f"only these families' stored replays are recomputed, every other family's are reused: {said}"}
+
+
+# â”€â”€ store â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 class GateStore:
     def __init__(self, path: Path, read_only: bool = False) -> None:
@@ -470,10 +640,10 @@ class GateStore:
                     "busy_timeout": conn.execute("PRAGMA busy_timeout").fetchone()[0]}
 
     def begin_run(self, config_version: str, as_of: str | None = None, inputs: dict | None = None) -> str:
-        """``inputs``: the per-input hashes of ``config_version`` (default: version_inputs() of this code), so a
-        later version change names the files that changed (T-1659)."""
+        """``inputs``: the per-input hashes of ``config_version`` (default: run_inputs() of this code), so a
+        later version change names the files that changed (T-1659) and the families whose replays rerun (T-3481)."""
         run_id = uuid.uuid4().hex
-        inputs = version_inputs() if inputs is None else inputs
+        inputs = run_inputs() if inputs is None else inputs
         with self.connect() as conn:
             conn.execute("INSERT INTO runs (run_id, started_at, config_version, as_of, status, inputs_json) "
                          "VALUES (?, ?, ?, ?, ?, ?)", (run_id, datetime.now(timezone.utc).isoformat(), config_version,

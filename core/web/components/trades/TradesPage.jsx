@@ -29,9 +29,12 @@ import {useDataset, useServedSchedule} from '@/hooks/query-core';
 import {extraKpis} from './trades-extras';
 import TradebookImport from './TradebookImport';
 import PullbackRead from './PullbackRead';
+import PortfolioRisk from './PortfolioRisk';
 import EveningNotes from './EveningNotes';
+import {TradeAlerts} from './history/DayAndAlerts';
 import {EVENING_NOTES_ANCHOR} from './evening-notes';
 import styles from './Trades.module.css';
+import StrategiesView from './strategies/StrategiesView';   // T-3527: Trades > Strategies
 
 /** The rows the page can select, open first (the first open row is selected until you pick one). */
 export function selectable(view) {
@@ -63,7 +66,11 @@ export function tradesCards({view, selected, now, canTrack = false, history = nu
   // owner 7 Nov 2026: the Pullback read of the selected open position, labelled AI (the service's stored read only)
   const pullback = selected?.kind === 'open' ? [{id: 'pullback', title: 'Pullback read', chip: <span className="ui-chip" data-tone="info">AI</span>,
     body: <PullbackRead positionId={selected.row.id} />}] : [];
-  return [file, ...pullback];
+  // owner 13 Nov 2026: Alerts on your trades sits right below the Pullback read (was at the foot of the list)
+  const alerts = {id: 'alerts', title: 'Alerts on your trades', body: <div data-testid="list-alerts"><TradeAlerts now={now} /></div>};
+  // T-3528: the whole book's risk (net Greeks, stress, margin, hedge effect), information only, under the alerts
+  const risk = {id: 'portfolio-risk', title: 'Portfolio risk', body: <PortfolioRisk />};
+  return [file, ...pullback, alerts, risk];
 }
 
 export const HISTORY_VIEWS = Object.freeze([['performance', 'Performance'], ['journal', 'Journal and evening notes']]);
@@ -164,7 +171,9 @@ function useReviewSeen(session) {
 
 export default function TradesPage() {
   const access = useOwnerTradesAccess();
-  if (access === 'owner') return <OwnerTrades />;
+  const params = useSearchParams();
+  // T-3527 (owner 14 Nov 2026): ?tab=strategies is the Strategies view (its own read; the Trades view is not read there)
+  if (access === 'owner') return params?.get('tab') === 'strategies' ? <StrategiesView /> : <OwnerTrades />;
   return <main className={styles.scope} data-testid="personal-trades-private">
     {access === 'pending' ? <Loading label="Loading Trades" /> : <p className="ui-state" data-testid="owner-trades-private">{PRIVATE_LINE}</p>}
   </main>;

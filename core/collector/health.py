@@ -5,7 +5,8 @@ no collector or the ticker down beyond the grace): then 503, so the Docker healt
 Status rules (the body says why):
 * DISABLED: config off, a required package missing, no universe, invalid config. Nothing is collected or emitted.
 * DEGRADED: the engine runs but must not be trusted for signals right now (session invalid, WebSocket down or
-  silent in session, queue overflow, disk low, clock skew, GPU evidence, warm-up/back-fill in progress).
+  silent in session, queue overflow, disk low, ticks the spool refused for a nearly full disk (T-3536), clock skew,
+  GPU evidence, warm-up/back-fill in progress).
 * READY: everything needed for correct signals is in place. No secret ever appears here.
 """
 from __future__ import annotations
@@ -81,6 +82,8 @@ def build_health(*, cfg, packages: dict, universe_error: str | None, config_erro
             reasons.append("CPU_GUARD_NOT_OK")
         if disk.get("low"):
             reasons.append("DISK")
+        if disk.get("spool_refusing"):   # T-3536: the tick spool refused ticks for a nearly full disk in the last 10 min
+            reasons.append(f"SPOOL_DISK_REFUSED: {disk['spool_refused_ticks']} ticks")
         if store_error:
             reasons.append(f"STORE: {store_error}")
         if clock_skew_s is not None and abs(clock_skew_s) > float(cfg.clock.max_skew_s):

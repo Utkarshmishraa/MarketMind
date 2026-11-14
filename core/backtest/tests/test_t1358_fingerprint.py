@@ -34,16 +34,17 @@ def _docstring_only(tree: ast.Module) -> bool:
     return all(isinstance(n, ast.Expr) and isinstance(n.value, ast.Constant) for n in body)
 
 
-def import_closure() -> list[str]:
-    """Every repository module the CLOSURE_ROOTS import (module and function level, transitively), without the
-    NOT_RESULT_INPUTS and without package __init__ files that hold only a docstring."""
+def import_closure(roots: tuple[str, ...] = gate_store.CLOSURE_ROOTS, stop: tuple[str, ...] = ()) -> list[str]:
+    """Every repository module the ``roots`` (default CLOSURE_ROOTS) import (module and function level, transitively),
+    without the NOT_RESULT_INPUTS and without package __init__ files that hold only a docstring. T-3481: a module in
+    ``stop`` (a family part's root) is not entered unless it is one of the ``roots``."""
     found: set[str] = set()
-    todo = list(gate_store.CLOSURE_ROOTS)
+    todo = list(roots)
     visited: set[str] = set()
     while todo:
         module = todo.pop()
         path = _module_file(module)
-        if path is None:
+        if path is None or (module in stop and module not in roots):
             continue
         rel = path.relative_to(MIA).as_posix()
         if rel in visited or _cut(rel):

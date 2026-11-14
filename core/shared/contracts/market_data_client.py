@@ -80,3 +80,34 @@ async def historical(client: Any, instrument_token: int, interval: str, start: d
     if not isinstance(payload, dict) or payload.get("provider") != "KITE" or not isinstance(payload.get("candles"), list):
         raise ValueError("Insight data returned an invalid historical response")
     return payload["candles"]
+
+
+# T-3527: the one leg format and URL of market-data's basket margin CALCULATION (GET /api/kite/basket-margin,
+# market_data/basket_margin.py: Kite basket margin calculation, https://kite.trade/docs/connect/v3/margins/, retrieved
+# 2026-11-14). The trades hedge pairs and the strategy engine (shared.contracts.strategy_math) both build their legs here.
+BASKET_MARGIN_PATH = "/api/kite/basket-margin"
+# T-3551: the leg bound of both reads is shared.contracts.kite_api_catalogue.CALCULATION_LEGS.
+# T-3551: market-data's charges CALCULATION of hypothetical legs (GET /api/kite/charges/legs, market_data/kite_charges.py:
+# Kite's virtual contract note calculation, whose order_id "can be any random string to calculate charges for an
+# imaginary order", https://kite.trade/docs/connect/v3/margins/, retrieved 2026-11-14), same leg format with a PRICE.
+CHARGES_LEGS_PATH = "/api/kite/charges/legs"
+
+
+def basket_margin_url() -> str:
+    return f"{base_url()}{BASKET_MARGIN_PATH}"
+
+
+def charges_legs_url() -> str:
+    return f"{base_url()}{CHARGES_LEGS_PATH}"
+
+
+def basket_leg_spec(exchange: str, tradingsymbol: str, side: str, quantity: int, product: str,
+                    price: float | None = None) -> str:
+    """One basket-margin leg ``EXCHANGE:SYMBOL:SIDE:QUANTITY:PRODUCT[:PRICE]`` (the route checks each value). ValueError
+    when a part is empty, the quantity is not a positive whole number or the symbol holds ':'."""
+    parts = [str(exchange or "").upper(), str(tradingsymbol or ""), str(side or "").upper(), quantity,
+             str(product or "").upper()]
+    if (not all(parts[i] for i in (0, 1, 2, 4)) or ":" in parts[1] or isinstance(quantity, bool)
+            or not isinstance(quantity, int) or quantity <= 0):
+        raise ValueError("a leg needs an exchange, a symbol without ':', a side, a positive whole quantity and a product")
+    return ":".join(str(p) for p in parts) + (f":{price:g}" if price is not None else "")

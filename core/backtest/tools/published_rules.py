@@ -24,7 +24,8 @@ oscillator_rules._intraday) and day candles, the series running across sessions 
 F&O stocks on day candles. A day-only rule (``day_only``) reads day candles in both rows. Lines are ``<timeframe>|<side>``; costs are the
 registry's (one futures round trip). No CONTROL row matches these exits, so each line is graded on its raw after-cost mean ("no control").
 
-Development windows used tonight (index_study_common.development_windows): selection up to 2021-12-31, out-of-sample 2022-01-01 to the end of
+Development windows used tonight (index_study_common.development_windows): selection from backtest.yaml history_from (2018-01-01,
+owner 13 Nov 2026) up to 2021-12-31, out-of-sample 2022-01-01 to the end of
 development; the library's development figure covers both (its halves split at the middle) and the research holdout is never read.
 """
 from __future__ import annotations
@@ -32,7 +33,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 
-from backtest import alert_filter as af
+from shared.contracts import setup_evaluator as af
 from backtest import research_rules as rr
 from backtest.tools import oscillator_rules as osc
 from shared.contracts import indicators as ind
@@ -148,7 +149,7 @@ def _shift(values: list, k: int = 1) -> list:
 
 
 def _cross(side: int, a: list, b: list, i: int) -> bool:
-    """a crosses b on candle i in ``side``'s direction (alert_filter.crossed: the one cross rule)."""
+    """a crosses b on candle i in ``side``'s direction (setup_evaluator.crossed: the one cross rule)."""
     if i < 1 or None in (a[i - 1], b[i - 1], a[i], b[i]):
         return False
     return bool(af.crossed(side, a[i - 1] - b[i - 1], a[i] - b[i]))

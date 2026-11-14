@@ -165,7 +165,7 @@ describe('T-083 server-side credentials route', () => {
     vi.stubGlobal('fetch', fetchMock);
 
     const request = new Request('http://localhost:3000/api/kite/credentials', {
-      method: 'POST', headers: { 'content-type': 'application/json', host: 'localhost:3000' },
+      method: 'POST', headers: { 'content-type': 'application/json', host: 'localhost:3000', 'x-marketmind-peer': 'local' },
       body: JSON.stringify({ api_key: FAKE_KEY, api_secret: 'fixture-secret' }),
     });
     const res = await saveCredentialsRoute(request);
@@ -189,7 +189,7 @@ describe('owner-only writes on every /api route', () => {
   const TS = 'utkarsh-1.tailfa041a.ts.net';
   const OWNER = 'owner@example.com';
   const post = (path, { host = TS, login, body } = {}) => {
-    const headers = new Headers({ host, 'sec-fetch-site': 'same-origin', origin: `https://${host}`, 'content-type': 'application/json' });
+    const headers = new Headers({ host, 'sec-fetch-site': 'same-origin', origin: `https://${host}`, 'content-type': 'application/json', 'x-marketmind-peer': 'local' });   // T-3512: the web server's stamp for a connection from this PC
     if (login) headers.set('tailscale-user-login', login);
     return new NextRequest(new URL(path, `https://${host}`), { method: 'POST', headers, body: body ?? '{}' });
   };

@@ -6,7 +6,7 @@ Fixed clock, SIMULATED values only; no Kite, no network, no orders."""
 from __future__ import annotations
 
 import copy
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -140,9 +140,13 @@ def test_the_take_transition_sounds_once_and_ready_since_is_its_first_firing(sto
     assert lanes["items"][0]["desk_action"] == "TAKE" and lanes["items"][0]["ready_since"] is None
     with store.connect() as conn:
         assert service.ready_alerts(conn, "2026-10-28") == {}
-    monitor._desk_actions(store, lanes, T0, writes=True)   # the worker pass reports it
+    monitor._desk_actions(store, lanes, T0, writes=True)   # T-3549: the first passing pass only starts confirming
+    assert lanes["items"][0]["ready_since"] is None and lanes["items"][0]["lifecycle"]["state"] == "CONFIRMING"
+    confirmed = T0 + timedelta(seconds=15)
+    lanes = _lanes(take_card())
+    monitor._desk_actions(store, lanes, confirmed, writes=True)   # the second, 15 s later: confirmed, it sounds
     first = lanes["items"][0]
-    assert first["ready_since"] == T0.isoformat() and first["ready_alert_key"]
+    assert first["ready_since"] == confirmed.isoformat() and first["ready_alert_key"]
     later = T0.replace(minute=7)
     monitor._desk_actions(store, _lanes(take_card()), later, writes=True)   # a repeat pass: the same alert
     with store.connect() as conn:
@@ -152,7 +156,7 @@ def test_the_take_transition_sounds_once_and_ready_since_is_its_first_firing(sto
     assert fired == 1 and row["fire_no"] == 1 and row["kind"] == "READY_TO_TAKE"
     again = _lanes(take_card())
     monitor._desk_actions(store, again, later, writes=False)
-    assert again["items"][0]["ready_since"] == T0.isoformat()
+    assert again["items"][0]["ready_since"] == confirmed.isoformat()
 
 
 def test_a_watch_card_never_reports_an_alert(store):

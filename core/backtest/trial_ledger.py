@@ -132,6 +132,32 @@ def challenger_tries(folder: Path) -> int:
     return total
 
 
+# T-3496 (review 13 Nov 2026): every run of the options lane tuning loop (a manual backtest.research.tuning run or the
+# nightly challenger) is one row of the runtime ledger with its candidates and the running total, and the holdout read
+# it made (once per candidate set: backtest.research.tuning).
+LANE_SOURCE = "LANE_TUNING"
+
+
+def lane_rows(rows: list[dict]) -> list[dict]:
+    return [r for r in rows if r.get("source") == LANE_SOURCE]
+
+
+def lane_tries(rows: list[dict]) -> int:
+    """The lane tuning's running try count: every recorded run's candidates."""
+    return sum(_tries_value("candidates", r.get("candidates")) for r in lane_rows(rows))
+
+
+def record_lane_run(path: Path, row: dict) -> dict:
+    """Append one lane tuning run (``candidates`` required) with ``lane_tries_total`` (this run included) and the next
+    trial number; returns the row written. A ledger that cannot be written raises: the run is then not reported."""
+    candidates = _tries_value("candidates", row.get("candidates"))
+    rows = read_rows(path)
+    out = {**row, "source": LANE_SOURCE, "scope": "RESEARCH", "candidates": candidates,
+           "lane_tries_total": lane_tries(rows) + candidates, "trial_number": len(rows) + 1}
+    append_jsonl(path, [out])
+    return out
+
+
 def default_sources() -> dict[str, Path | None]:
     """Where the runtime parts live on this machine: the setups' tries file (backtest.setup_runs, MIA_SETUP_TEST_RUNS_DIR) and the lane
     challenger's nights (MIA_SCORECARD_DIR/challengers); None when this machine has no such folder."""
@@ -147,9 +173,13 @@ def one_try_count(*, runtime: Path | None, searches: Path | None = None, registe
     the runtime ledger (certification attempts, user strategies, every nightly research-rule try); Test-a-setup tries; the lane
     challenger's candidates. A part this machine cannot see is listed in ``missing`` (the count is then a floor, said so)."""
     by_ticket = ticket_tries(read_rows(searches or SEARCHES), read_rows(register or STUDY_REGISTER))
-    parts = {"studies": sum(by_ticket.values()), "runtime_ledger": len(read_rows(runtime)) if runtime is not None else 0,
+    ledger = read_rows(runtime) if runtime is not None else []
+    nights = challenger_tries(challengers) if challengers is not None and Path(challengers).is_dir() else 0
+    # T-3496: a lane tuning row counts its candidates in the lane part (never also as one runtime try); the challenger's
+    # night files and the ledger's lane rows describe the same runs, so the larger is the count, never their sum
+    parts = {"studies": sum(by_ticket.values()), "runtime_ledger": len(ledger) - len(lane_rows(ledger)),
              "setup_tests": len(read_rows(setup_tries)) if setup_tries is not None else 0,
-             "lane_challenger": challenger_tries(challengers) if challengers is not None and Path(challengers).is_dir() else 0}
+             "lane_challenger": max(nights, lane_tries(ledger))}
     missing = [k for k, p in (("runtime_ledger", runtime), ("setup_tests", setup_tries), ("lane_challenger", challengers)) if p is None]
     return {"total": sum(parts.values()), "parts": parts, "by_ticket": by_ticket, "missing": missing, "unit": TRY_UNIT}
 

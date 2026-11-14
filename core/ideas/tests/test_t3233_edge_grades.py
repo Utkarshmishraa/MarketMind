@@ -139,10 +139,13 @@ def test_every_live_row_of_the_file_and_no_research_row_is_graded():
     assert all(("grade" in r) == (r["status"] == "live") for r in data["strategies"])
 
 
-def test_strong_running_trend_alerts_only_where_its_edge_was_measured():
-    """Owner 8 Nov 2026: its small edge was measured on NIFTY and BANKNIFTY only, so the row watches only those."""
+def test_strong_running_trend_watches_every_index_and_says_where_its_edge_was_measured():
+    """Owner 8 Nov 2026: its small edge was measured on NIFTY and BANKNIFTY only. Owner 13 Nov 2026 (T-3471): it watches
+    every index, and the note says where the edge was not measured."""
     import yaml
     from pathlib import Path
     rows = yaml.safe_load((Path(__file__).resolve().parents[2] / "config" / "my_strategies.yaml").read_text(encoding="utf-8"))
     row = next(r for r in rows["strategies"] if r["id"] == "strong-running-trend")
-    assert sorted(row["watchlist"]) == ["BANKNIFTY", "NIFTY"] and row["grade"] == "SMALL EDGE"
+    assert sorted(row["watchlist"]) == sorted(["NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "NIFTYNXT50", "SENSEX", "BANKEX"])
+    assert row["grade"] == "SMALL EDGE"
+    assert "FINNIFTY and MIDCPNIFTY lost" in row["live_note"] and "not tested" in row["live_note"]

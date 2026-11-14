@@ -86,7 +86,7 @@ def _env(state: str):
 def _good(c, now, age_s=1.0):
     return ({"tradingsymbol": c["tradingsymbol"], "source": "KITE_WS_LIVE",
              "timestamp": (now - timedelta(seconds=age_s)).isoformat(),
-             "leg": {"bidprice": 99.5, "askPrice": 100.0, "openInterest": 60000, "totalTradedVolume": 5000}}, None)
+             "leg": {"bidprice": 99.5, "askPrice": 100.0, "openInterest": 150000, "bidQty": 100000, "askQty": 100000, "totalTradedVolume": 60000}}, None)
 
 
 class Lane:
@@ -150,7 +150,7 @@ def test_an_enabled_experimental_scenario_alerts_labelled_with_its_full_audit(st
     names = {c["name"]: c["passed"] for c in audit["inputs"]["conditions"]["trigger"] + audit["inputs"]["conditions"]["filters"]}
     assert names == {"close_above": True, "consolidation": True, "volume": "skip"}
     assert audit["contract"]["chosen"]["tradingsymbol"] == "NIFTY26NOV24100CE" and audit["contract"]["rejected"]
-    assert audit["quote"]["spread_rs"] == 0.5 and audit["quote"]["volume"] == 5000.0
+    assert audit["quote"]["spread_rs"] == 0.5 and audit["quote"]["volume"] == 60000.0   # T-3558: the fixture trades 800 lots (the lane's floor is 100)
     assert audit["quote"]["extra_limits"] == {"spread_rs": 2, "volume": 1000}
     assert audit["execution"] == {**audit["execution"], "entry_basis": "ask", "exit_basis": "bid",
                                   "entry_fill_estimate": 100.0, "exit_fill_estimate_now": 99.5, "est_cost_per_lot": 37.5}
@@ -292,7 +292,7 @@ def _baseline(store, params: dict, five: list[Bar], judge_all: bool = False):
         now = at + timedelta(seconds=3)
         return {c["tradingsymbol"]: ({"tradingsymbol": c["tradingsymbol"], "source": "KITE_WS_LIVE",
                                       "timestamp": (now - timedelta(seconds=1)).isoformat(),
-                                      "leg": {"bidprice": 24.9, "askPrice": 25.2, "openInterest": 60000}}, None)
+                                      "leg": {"bidprice": 24.9, "askPrice": 25.2, "openInterest": 150000, "bidQty": 100000, "askQty": 100000, "totalTradedVolume": 60000}}, None)
                 for c in contracts}
 
     async def signals(_at):

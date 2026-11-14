@@ -10,7 +10,7 @@ import { POST as saveCredentialsRoute } from '../app/api/kite/credentials/route.
 const REFUSAL = 'Kite login is blocked on this machine: it is a development PC (MARKETMIND_ROLE). Log in on the live machine only.';
 
 const request = (pathname, { method = 'GET', host = '127.0.0.1:3300', origin, site } = {}) => {
-  const headers = new Headers({ host });
+  const headers = new Headers({ host, 'x-marketmind-peer': 'local' });   // T-3512: the web server's stamp for a connection from this PC
   if (site) headers.set('sec-fetch-site', site);
   if (origin) headers.set('origin', origin);
   return new NextRequest(new URL(pathname, `http://${host}`), { method, headers });
@@ -77,7 +77,7 @@ describe("the server's live-machine refusal reaches the user in plain words", ()
   it('save credentials shows the reason instead of "check both values"', async () => {
     vi.stubGlobal('fetch', refused());
     const res = await saveCredentialsRoute(new Request('http://127.0.0.1:3300/api/kite/credentials', {
-      method: 'POST', headers: { 'content-type': 'application/json', host: '127.0.0.1:3300' },   // the owner (this PC)
+      method: 'POST', headers: { 'content-type': 'application/json', host: '127.0.0.1:3300', 'x-marketmind-peer': 'local' },   // the owner (this PC)
       body: JSON.stringify({ api_key: 'fixturekey123456', api_secret: 'fixture-secret' }),
     }));
     expect(res.status).toBe(403);

@@ -1,6 +1,6 @@
 """T-3121 EMA cross on six timeframes, on fixed bars (no file, no network). Pins: 45 is a validated timeframe anchored on the
 session open; every timeframe validates with the higher-timeframe extra off; no value at a candle changes when later bars
-change; the walk reads only bars after the signal and takes the stop first; the usual-volume arrays equal ideas.ideas.rvol;
+change; the walk reads only bars after the signal and takes the stop first; the usual-volume arrays equal shared.contracts.slot_volume;
 the holdout guard cuts before any candle and refuses a bar past it; nothing marks a holdout spent; session clustering; the
 verdict rule; the cut thresholds; every combination is registered."""
 import json
@@ -10,12 +10,12 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from backtest import alert_filter as af
+from shared.contracts import setup_evaluator as af
 from backtest import ema_cross_cuts as ec
 from backtest.core import holdout_once
 from backtest.core.data import resample
 from backtest.tools import ema_cross_timeframes_study as study
-from ideas.ideas.rvol import build_slot_profile, slot_of
+from shared.contracts.slot_volume import build_slot_profile, slot_of
 from ideas.ideas.series import IST, Bar
 from shared.contracts import indicators as ind
 

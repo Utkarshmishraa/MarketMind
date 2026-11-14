@@ -74,7 +74,7 @@ def test_stamps_heartbeats_and_back_off_follow_the_passed_clock():
 
 def test_the_crash_back_off_waits_on_the_passed_clock():
     clock = FakeClock()
-    sv = Supervisor(clock=clock, config=SupervisorConfig(backoff_initial=5.0, backoff_max=5.0))
+    sv = Supervisor(clock=clock, config=SupervisorConfig(backoff_initial=5.0, backoff_max=5.0, backoff_jitter=0.0))
 
     async def run():
         async def crash():
@@ -111,3 +111,36 @@ def test_trades_imports_no_decisions_code_and_the_old_module_is_gone():
     assert not (MIA / "ideas" / "supervisor.py").exists()
     from ideas import shutdown
     assert not hasattr(shutdown, "stop_tasks")
+
+
+def test_t3510_crash_back_off_waits_carry_a_bounded_seeded_jitter():
+    """T-3510: old code waited exactly 1, 2, 4 ... s, so workers that failed together restarted in step. Each wait is
+    now the back-off times a random factor in (1 - jitter, 1]: never longer than the back-off, and repeatable with a
+    seeded Random."""
+    import random
+
+    def waits(seed):
+        clock = FakeClock()
+        sv = Supervisor(clock=clock, rng=random.Random(seed),
+                        config=SupervisorConfig(backoff_initial=4.0, backoff_max=16.0, backoff_jitter=0.25,
+                                                failed_after=99))
+
+        async def run():
+            async def crash():
+                raise RuntimeError("boom")
+
+            sv.spawn("w", crash)
+            for _ in range(200):
+                await asyncio.sleep(0)
+                if len(clock.slept) >= 4:
+                    break
+            await sv.stop(timeout=1.0)
+        asyncio.run(run())
+        return clock.slept[:4]
+
+    first = waits(7)
+    assert len(first) == 4 and first == waits(7)                       # seedable: same seed, same waits
+    for wait, backoff in zip(first, (4.0, 8.0, 16.0, 16.0)):
+        assert 0.75 * backoff < wait <= backoff                         # bounded by the back-off and the jitter
+    assert first != [4.0, 8.0, 16.0, 16.0]                              # old code: exact, in step
+    assert SupervisorConfig().backoff_jitter == 0.2

@@ -44,12 +44,32 @@ def test_no_fire_on_a_forming_candle():
     assert fire.row_trigger(_row(), later, opened + timedelta(minutes=10, seconds=2), win, 5, FRIDAY) is not None
 
 
-def test_a_closed_candle_missing_its_last_minute_waits_a_minute_then_counts():
+def test_a_scanner_candle_missing_its_last_minute_waits_a_minute_then_counts():
+    """A scanner row (not a liquid list / index underlying) keeps the old rule; T-3491 changed it for the others."""
     opened = shared.session.session_open_at(FRIDAY)
     win = fire.window(FRIDAY, CFG)
     bars = _bars(opened, [101, 101, 101, 101])   # 09:15-09:18 traded, 09:19 did not
-    assert fire.row_trigger(_row(), bars, opened + timedelta(minutes=5, seconds=2), win, 5, FRIDAY) is None
-    assert fire.row_trigger(_row(), bars, opened + timedelta(minutes=6, seconds=2), win, 5, FRIDAY) is not None
+    scanner = watch.Row("RELIANCE", 1, "CE", "INTRADAY_BREAKOUT", 100.0, "Not tested yet", watch.SCANNER)
+    assert fire.row_trigger(scanner, bars, opened + timedelta(minutes=5, seconds=2), win, 5, FRIDAY) is None
+    assert fire.row_trigger(scanner, bars, opened + timedelta(minutes=6, seconds=2), win, 5, FRIDAY) is not None
+
+
+def test_t3491_a_list_or_index_candle_with_missing_minutes_never_fires_and_is_recorded(caplog):
+    """T-3491: 1-minute bars 09:20-09:22 only (09:23 and 09:24 missing): at 09:26:05 the 09:20-09:25 candle is not a
+    candle (the collector drops it), so no trigger, and 'candle incomplete' is recorded once."""
+    opened = shared.session.session_open_at(FRIDAY)
+    win = fire.window(FRIDAY, CFG)
+    bars = _bars(opened, [99] * 5) + _bars(opened + timedelta(minutes=5), [101, 101, 101])
+    at = opened + timedelta(minutes=11, seconds=5)   # 09:26:05
+    fire._INCOMPLETE_SEEN.clear()
+    with caplog.at_level("WARNING", logger=fire.__name__):
+        for row in (_row(), watch.Row("NIFTY", 2, "CE", "STAGED_BREAKOUT", 100.0, "Not graded", watch.INDEX)):
+            assert fire.row_trigger(row, bars, at, win, 5, FRIDAY) is None
+            assert fire.row_trigger(row, bars, at + timedelta(minutes=1), win, 5, FRIDAY) is None
+    noted = [r.getMessage() for r in caplog.records if "option_lane_candle_incomplete" in r.getMessage()]
+    assert len(noted) == 2 and "minutes_held=3 of 5" in noted[0]
+    whole = bars + _bars(opened + timedelta(minutes=8), [101, 101])   # the same candle with every minute
+    assert fire.row_trigger(_row(), whole, at, win, 5, FRIDAY) is not None
 
 
 def test_the_window_comes_from_the_schedule_and_a_late_first_crossing_never_fires():
@@ -100,3 +120,17 @@ def test_a_my_strategy_signal_fires_only_inside_its_own_window():
     assert len(inside) == 1 and inside[0].bar_close_at == opened + timedelta(minutes=15) and inside[0].grade == "Small edge"
     assert fire.strategy_triggers([signal], {}, {"MY_X": (opened + timedelta(hours=1), opened + timedelta(hours=5))}) == []
     assert fire.strategy_triggers([signal], {}, {"MY_X": None}) == []
+
+
+def test_t3494_a_naive_signal_time_is_skipped_and_logged_never_aborting_the_close(caplog):
+    """T-3494: one signal with a naive ts_open raised TypeError at the window comparison, outside the try, and every
+    lane alert of that close was lost; now that signal alone is skipped (logged) and the others still fire."""
+    opened = shared.session.session_open_at(FRIDAY)
+    good = {"signal_id": "s1", "session": "2026-11-06", "family": "MY_X", "symbol": "NIFTY", "side": "CE",
+            "trigger_bar": {"tf": "15m", "ts_open": opened.isoformat()}, "trigger_close": 25100.0,
+            "invalidation": 25000.0}
+    naive = {**good, "signal_id": "s2", "trigger_bar": {"tf": "15m", "ts_open": opened.replace(tzinfo=None).isoformat()}}
+    with caplog.at_level("WARNING", logger=fire.__name__):
+        got = fire.strategy_triggers([naive, good], {}, {"MY_X": (opened, opened + timedelta(hours=5))})
+    assert [t.signal["signal_id"] for t in got] == ["s1"]
+    assert any("option_lane_signal_naive_time" in r.getMessage() for r in caplog.records)

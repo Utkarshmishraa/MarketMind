@@ -21,6 +21,7 @@ from shared.contracts import risk_config
 from shared.contracts import daily_budget, kite_session
 from ideas.loopback_url import is_internal_service_url as _loopback, service_client, within
 from ideas.read_flights import KeptAnswers
+from shared.observability.service_token import service_headers
 
 log = logging.getLogger(__name__)
 _SERVER_REASONS = {"SESSION_INVALID": "Kite session not valid on this machine today",
@@ -92,7 +93,8 @@ async def fetch_order_margin(cfg: dict, *, exchange: str | None, tradingsymbol: 
     async def call(timeout: float):
         async with service_client(timeout) as client:
             return await client.get(f"{base}{ORDER_MARGIN_PATH}", params=params,
-                                    headers={"X-MarketMind-Caller": "orchestrator"})   # T-1313: who used the Kite budget
+                                    headers={**service_headers(),   # T-3511: market-data asks the token
+                                             "X-MarketMind-Caller": "orchestrator"})   # T-1313: who used the Kite budget
     try:
         timeout = rb._num((cfg.get("equity") or {}).get("timeout_seconds")) or 3.0
         response = await within(call(timeout), timeout)

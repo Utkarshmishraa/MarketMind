@@ -27,8 +27,8 @@ def test_values_come_from_the_config_file(tmp_path):
 
 # ---- role ---------------------------------------------------------------------------------------------
 def test_machine_role(tmp_path):
-    (tmp_path / "deploy").mkdir()
-    (tmp_path / "deploy" / "live-machines.txt").write_text("# c\nLAPTOP-LIVE\n")
+    (tmp_path / "local-data").mkdir()
+    (tmp_path / "local-data" / "live-machines.txt").write_text("# c\nLAPTOP-LIVE\n")
     kw = dict(root=tmp_path, conf=mm_policy.load_conf(root=tmp_path), mia_conf=tmp_path / "none")
     assert REAL_ROLE(hostname="laptop-live", env={}, **kw) == "live"
     assert REAL_ROLE(hostname="other", env={}, **kw) == "dev"
@@ -50,6 +50,18 @@ GOOD_BATCH = {"ban_list": {"trading_day": True, "loaded": True, "session": "2026
                                    "data_coverage": {"newest_session": "2026-10-05",
                                                      "layers": {"index_5m": {"sources": {"backtest": "2026-10-05"}}}}}}
 
+STAGE_IDS = ("PROCESS_STARTED", "DEPENDENCIES_READY", "AUTH_READY", "DATA_READY", "WARM_COMPLETE", "MARKET_READY")
+
+
+def readiness_view(**changes):
+    """T-3509: the ideas service's readiness view as the web front door serves it (every stage ready unless changed)."""
+    stages = [{"id": s, "title": s.replace("_", " ").title(), "ok": True, "level": "info", "words": "fine", "lines": []}
+              for s in STAGE_IDS]
+    for stage in stages:
+        stage.update(changes.get(stage["id"], {}))
+    body = {"stages": stages, "optional": changes.get("optional", [])}
+    return {"view": "readiness", "parts": {"readiness": {"status": "AVAILABLE", "body": body}}}
+
 
 def row(service, status="running", health="healthy"):
     return {"name": f"marketmind-prod-{service}", "service": service, "status": status, "health": health}
@@ -61,7 +73,7 @@ class FakeEnv(go_no_go.Env):
         self.routes = {
             "/dashboard": (200, None),
             "/api/ideas/health": (200, {**GOOD_HEALTH, "version": {"commit": deployed[:8]}}),
-            "/api/trades/status": (200, {}),
+            "/api/ideas/view/system/readiness": (200, readiness_view()),
             "/api/ideas/contract-facts": (200, {"symbols": {"NIFTY": {"state": "FRESH"}}}),
             "/api/ideas/batch-health": (200, GOOD_BATCH),
             "/api/ideas/test-mode": (200, {"active": False}), "/api/ideas/status": (200, {"service": "market-orchestrator"}),
@@ -180,24 +192,41 @@ def test_web_origin_unreachable_is_no_go_fail_closed(capsys):
     env.routes = {}
     code, out = verdict(env, capsys)
     assert code == 1
-    for needle in ("/dashboard HTTP no answer", "version unreadable", "ideas /health HTTP no answer",
-                   "Kite session", "batch-health HTTP no answer"):
+    for needle in ("/dashboard HTTP no answer", "version unreadable", "readiness view could not be read",
+                   "batch-health HTTP no answer"):
         assert needle in out, needle
 
 
-def test_not_ready_decisions_is_no_go_even_with_http_200(capsys):
-    bad = dict(GOOD_HEALTH, ready=False, ready_detail={"failed_workers": ["ideas"]})
-    code, out = verdict(FakeEnv({"/api/ideas/health": (200, bad)}), capsys)
-    assert code == 1 and "NOT READY" in out and "ideas" in out
-    old = {k: v for k, v in GOOD_HEALTH.items() if k not in ("ready", "ready_detail")}
-    code, out = verdict(FakeEnv({"/api/ideas/health": (200, old)}), capsys)
-    assert code == 1    # fail closed: no readiness evidence is not a PASS
+def test_t3509_a_stage_not_ready_is_no_go_with_its_words_and_watch_only_warns(capsys):
+    bad = readiness_view(WARM_COMPLETE={"ok": False, "level": "act", "words": "Ideas: not done: desk_ideas",
+                                        "lines": ["Ideas: desk_ideas gave up after 21 tries (HTTP 500)"]})
+    code, out = verdict(FakeEnv({"/api/ideas/view/system/readiness": (200, bad)}), capsys)
+    assert code == 1 and "[FAIL] Warm Complete" in out and "desk_ideas gave up" in out and "NO-GO because" in out
+    watch = readiness_view(PROCESS_STARTED={"ok": False, "level": "watch", "words": "Trades is starting"})
+    code, out = verdict(FakeEnv({"/api/ideas/view/system/readiness": (200, watch)}), capsys)
+    assert code == 0 and "[WARN] Process Started" in out
 
 
-@pytest.mark.parametrize("state", ["expired", "unverified", "unconfigured", None])
-def test_kite_not_connected_is_no_go(capsys, state):
-    code, out = verdict(FakeEnv({"/api/ideas/health": (200, dict(GOOD_HEALTH, zerodha=state))}), capsys)
-    assert code == 1 and "Kite session" in out and "NO-GO because" in out
+@pytest.mark.parametrize("answer", [(503, None), (200, {"parts": {"readiness": {"status": "NOT_BUILT", "body": None}}}),
+                                    (200, {"parts": {}})])
+def test_t3509_readiness_view_unread_is_no_go_fail_closed(capsys, answer):
+    code, out = verdict(FakeEnv({"/api/ideas/view/system/readiness": answer}), capsys)
+    assert code == 1 and "Session readiness" in out and "NO-GO because" in out
+
+
+def test_t3509_kite_token_not_verified_is_no_go(capsys):
+    view = readiness_view(AUTH_READY={"ok": False, "level": "act", "title": "Kite login verified",
+                                      "words": "A Kite token is stored but no Kite call has confirmed it yet"})
+    code, out = verdict(FakeEnv({"/api/ideas/view/system/readiness": (200, view)}), capsys)
+    assert code == 1 and "Kite login verified" in out and "no Kite call has confirmed" in out
+
+
+def test_t3509_optional_second_account_is_advisory_never_no_go(capsys):
+    view = readiness_view(optional=[{"id": "ai", "title": "AI", "level": "watch", "words": "AI off"},
+                                    {"id": "account_b", "title": "Second Kite account (B)", "level": "watch",
+                                     "words": "B is not logged in"}])
+    code, out = verdict(FakeEnv({"/api/ideas/view/system/readiness": (200, view)}), capsys)
+    assert code == 0 and "[WARN] Second Kite account (B) (advisory)" in out
 
 
 def test_stale_contract_facts_and_mixed_commits_are_no_go(capsys):

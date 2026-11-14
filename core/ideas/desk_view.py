@@ -5,7 +5,7 @@ ideas service hands it the rows already worked out, ranked act now / watch / inf
 
 * act now: idea alerts that are Ready (index options first, then stock options, then stocks) and new critical / action
   alerts that are not about your own position;
-* watch: the NIFTY / BANKNIFTY levels and today's picks before they fire (T-3287), ideas that are not ready yet (with
+* watch: the index levels the options lane fires on and today's picks before they fire (T-3287), ideas that are not ready yet (with
   the one reason), approved ideas waiting for your entry;
 * info: picks whose levels have all been crossed and alerts already seen (the quiet lifecycle rows).
 
@@ -30,6 +30,7 @@ import re
 from datetime import datetime
 from typing import Any
 
+from ideas.alerts import lifecycle
 from ideas.ideas import desk_action
 from ideas.ideas.series import IST
 from shared.contracts.numeric import finite_number as _num
@@ -38,7 +39,6 @@ ACT, WATCH, INFO = "act", "watch", "info"
 BANDS = (ACT, WATCH, INFO)
 # the Desk's group order inside a band (owner 8 Nov: option alerts first, index then stock)
 GROUPS = ("index_option", "stock_option", "stock", "index_level", "pick", "alert", "other")
-WATCH_ROOTS = ("NIFTY", "BANKNIFTY")   # T-3287: the index levels on the Watch band (the lane's index rows)
 _LANE_GROUP = {desk_action.INDEX_OPTION: "index_option", desk_action.STOCK_OPTION: "stock_option",
                desk_action.STOCK: "stock", desk_action.OTHER: "other"}
 # the queue lane of a row -> (status word, band) when the desk action does not make it Ready
@@ -163,6 +163,24 @@ def idea_row(item: dict, lane: str, as_of: Any = None, priority: dict | None = N
                        ("Spread", f"{spread:.1f}%" if option and spread is not None else None))
     why = _first(item.get("why_take"), 2) if ready else _first(item.get("watch_reason")
                                                                 or (item.get("paper_only") or {}).get("reason"))
+    # T-3549: the lifecycle of the idea's alert: Ready only once its alert was sent after the confirmation step; a sent
+    # alert that no longer holds keeps its row with the update in plain words ("Was ready at 10:02. No longer ...")
+    life = item.get("lifecycle") if isinstance(item.get("lifecycle"), dict) else {}
+    state = life.get("state")
+    if lane != "held" and state == "CONFIRMING" and ready:
+        status, band, why = "Confirming", WATCH, plain(life.get("words"), WHY_MAX) or why
+        ready = False   # not yet sent: never shown as Ready before its alert
+    elif lane != "held" and ready and state in lifecycle.REOPENS + (lifecycle.DATA_UNAVAILABLE,):
+        # T-3554: takeable again on this pass, but its new (or data-back) alert waits for the confirmation step
+        status, band, why = "Confirming", WATCH, plain(f"Confirming again. {life.get('words') or ''}", WHY_MAX) or why
+        ready = False
+    elif lane != "held" and not ready and state in ("NO_LONGER_TAKEABLE", "NOT_CONFIRMED", "DATA_UNAVAILABLE"):
+        status, why = lifecycle.STATUS_WORD[state], plain(life.get("words"), WHY_MAX) or why
+    elif ready and state == "STILL_VALID":
+        status = lifecycle.STATUS_WORD[state]
+    elif ready and state == "READY" and int(life.get("episode") or 1) > 1:
+        # T-3554: a new episode, linked: "Ready again, verified at 10:30: second time today, first at 10:02"
+        status, why = lifecycle.READY_AGAIN, plain(life.get("words"), WHY_MAX) or why
     detail = pay.get("detail") if isinstance(pay.get("detail"), dict) else {}
     row = {"key": f"idea:{item.get('event_id')}", "band": band, "group": group, "label": idea_label(item),
            "status": status, "numbers": numbers, "why": why or None, "at": _time(item),
@@ -177,6 +195,28 @@ def idea_row(item: dict, lane: str, as_of: Any = None, priority: dict | None = N
         row["chips"] = [{"text": row["priority"]["label"], "tone": "ok", "title": evidence}, *row.get("chips", [])]
         row["lines"] = [plain(listed["evidence"], 120), *row.get("lines", [])][:desk_view_facts.LINES_MAX]
     return row
+
+
+def lane_row(entry: dict) -> dict:
+    """T-3472 (owner 13 Nov 2026: "index and stock options shows 0 since long time"): an options lane setup of today with
+    no queue row (alerted and ended, missed, not alerted) as an info row under its option button, with the lane's words."""
+    symbol = str(entry.get("symbol") or "")
+    group = _LANE_GROUP.get(desk_action.asset_lane({"category": "OPTION_IDEA", "symbol": symbol}), "stock_option")
+    name = entry.get("tradingsymbol") or " ".join(x for x in (symbol, str(entry.get("side") or "")) if x)
+    return {"key": f"lane:{entry.get('trigger_id')}", "band": INFO, "group": group, "label": plain(f"Buy {name}"),
+            "status": plain(entry.get("status")) or "Not alerted", "numbers": [], "why": plain(entry.get("words"), WHY_MAX) or None,
+            "at": entry.get("at"), "idea_id": entry.get("idea_id"), "kind": "setup"}   # its idea's alert row is not repeated
+
+
+def lifecycle_row(entry: dict) -> dict:
+    """T-3549 (owner 14 Nov 2026: an alert is never removed after the user was told): an idea whose alert was sent this
+    session and whose queue row has left (approved, lapsed, ended) as an info row with its last state and line."""
+    state = str(entry.get("state") or "")
+    band = WATCH if state in ("READY", "STILL_VALID") else INFO
+    return {"key": f"life:{entry.get('idea_id')}", "band": band, "group": "other",
+            "label": plain(entry.get("label")) or "Idea", "status": plain(entry.get("status")) or "Ended", "numbers": [],
+            "why": plain(entry.get("words"), WHY_MAX) or None, "at": entry.get("since"), "idea_id": entry.get("idea_id"),
+            "kind": "setup"}
 
 
 def waiting_row(link: dict, choices: list[dict] | None = None) -> dict:
@@ -243,6 +283,14 @@ def index_level_row(root: str, high: float, low: float, waits: str | None = None
             "at": None, "kind": "level", "case": desk_view_case.level_case(root, high, low)}
 
 
+def levels_missing_row(root: str) -> dict:
+    """T-3494 (review 13 Nov): an index the options lane watches but has no last-session high / low for (no stored day
+    bar): the lane cannot alert on it today, said on the Desk instead of the row vanishing."""
+    return {"key": f"level:{root}", "band": WATCH, "group": "index_level", "label": root, "status": "Levels missing",
+            "numbers": [], "why": "No last-session high or low is stored for this index, so no option alert can fire on "
+                                  "it until the day's levels are loaded.", "at": None, "kind": "level"}
+
+
 def waits_word(target: Any) -> str | None:
     """'Waits for Wed 11 Nov open' for the next session's ISO date; None when it is not a date."""
     try:
@@ -286,8 +334,9 @@ def pick_row(symbol: str, live: dict) -> dict:
 
 
 def _watch(watch: dict | None) -> list[dict]:
-    """T-3287 (owner 9 Nov 2026): the Watch band: the NIFTY / BANKNIFTY levels and today's picks, before they fire.
-    ``watch``: {"levels": {root: (high, low)}, "live": the watchlist-live answer} (desk_view_router builds it)."""
+    """T-3287 (owner 9 Nov 2026): the Watch band: the options lane's index levels and today's picks, before they fire.
+    ``watch``: {"levels": {root: (high, low)} in the lane's index order, "live": the watchlist-live answer}
+    (desk_view_router builds it; owner 13 Nov 2026: every index the lane watches, not NIFTY / BANKNIFTY only)."""
     if watch is None:
         raise LookupError("the watch list was not read")
     if watch.get("error"):
@@ -299,7 +348,8 @@ def _watch(watch: dict | None) -> list[dict]:
     waits = waits_word(live.get("target_session")) if live.get("state") == "WAITING" else None
     if waits is None and watch.get("off_session"):
         waits = waits_word(watch.get("session"))
-    rows = [index_level_row(root, *levels[root], waits=waits) for root in WATCH_ROOTS if root in levels]
+    rows = [index_level_row(str(root), *pair, waits=waits) for root, pair in levels.items()]
+    rows += [levels_missing_row(str(root)) for root in watch.get("levels_missing") or [] if root not in levels]
     if live.get("session_today") is True:   # the list made for the session in hand
         rows += [pick_row(sym, p) for sym, p in picks]
     elif live.get("state") == "WAITING" and waits:   # the list made for the next session, before it opens
@@ -368,6 +418,14 @@ def _ideas(result: dict, priority: dict | None = None) -> list[dict]:
     # T-3287 (owner 9 Nov 2026): the Desk shows the ideas still to take; an idea you hold ("held") is on Trades
     rows = [idea_row(i, lane, result.get("as_of"), priority) for lane in desk_action.LANES if lane != "held" for i in queue.get(lane) or []
             if isinstance(i, dict)]
+    why = queue.get("why_none") if isinstance(queue.get("why_none"), dict) else {}
+    # T-3549: an idea whose alert was sent and whose row left the queue stays on the Desk with its last state
+    ended = {str(e["idea_id"]): e for e in why.get("lifecycle_rows") or [] if isinstance(e, dict) and e.get("idea_id")}
+    lanes = [e for e in why.get("lane_rows") or [] if isinstance(e, dict)]
+    rows += [lane_row({**e, "status": ended[str(e["idea_id"])]["status"], "words": ended[str(e["idea_id"])]["words"]}
+                      if str(e.get("idea_id") or "") in ended else e) for e in lanes]   # T-3472
+    in_lane = {str(e.get("idea_id")) for e in lanes if e.get("idea_id")}
+    rows += [lifecycle_row(e) for idea_id, e in ended.items() if idea_id not in in_lane]
     choices = link_choices(result.get("active"))
     rows += [waiting_row(w, choices) for w in result.get("waiting") or [] if isinstance(w, dict)]
     return rows

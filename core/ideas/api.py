@@ -146,7 +146,7 @@ def create_app(
     from ideas import startup_warm
     from shared import startup_warm as shared_warm   # T-3020: the one warm runner (broker and trades use it too)
     warm = shared_warm.StartupWarm(getattr(config, "startup_warm_seconds", 20.0), startup_warm.WARM_READS,
-                                   on=shared_warm.enabled(), service="ideas")
+                                   on=shared_warm.enabled(), service="ideas", optional=startup_warm.OPTIONAL_READS)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
@@ -472,6 +472,8 @@ def create_app(
     from ideas.ban_list_router import build_router as build_ban_list_router   # T-396 state + Retry NSE fetch
     app.include_router(ban_list_router := build_ban_list_router(ban_list_store))
     app.state.ban_state = ban_list_router.ban_state   # T-2509: the board header's ban-list item (the same state read)
+    from ideas.forward_events_router import build_router as build_forward_events_router
+    app.include_router(build_forward_events_router(ban_list_store))   # T-3552: the trades forward view's event feed
 
     # T-216: after-close batch failures, UNAVAILABLE event sources and a missing F&O ban list, read-only.
     from ideas.batch_health import build_router as build_batch_health_router
@@ -479,7 +481,8 @@ def create_app(
     # the System page's prepared views: each part built when its data changes (worker in lifespan), served from memory
     from ideas.system_view.parts import system_parts
     from ideas.system_view.router import build_router as build_system_view_router
-    app.state.system_views = system_parts(app, operations=operations, ban_store=ban_list_store, idea_store=idea_store)
+    app.state.system_views = system_parts(app, operations=operations, ban_store=ban_list_store, idea_store=idea_store,
+                                          tracker_url=config.trade_tracker_url)
     app.include_router(build_system_view_router(app.state.system_views))
     from ideas.storage_view import build_router as build_storage_router   # T-1516 System > Storage, read-only
     app.include_router(build_storage_router())
@@ -615,6 +618,7 @@ def create_app(
         return RedirectResponse(web_desk_url(request), status_code=302)
 
     health_probe_cache: dict[str, Any] = {}   # T-374 (M-008): outbound probe results shared for a few seconds
+    ready_db_read: dict[str, Any] = {}        # T-3510: the one /health/ready database read in flight
 
     # T-2681: the front door forwards /api/ideas/<route> unchanged to this service, so the browser and the post-deploy
     # check (deploy/docker/services.json health_reads) read the probe at /api/ideas/health/*; Docker and the watchdog
@@ -637,12 +641,18 @@ def create_app(
         outside the session but keep beating), so there is no warm-up or off-session exemption to apply here."""
         import asyncio as _asyncio
         detail = supervisor.readiness()
+        # T-3510: ONE database read in flight at a time: a probe that times out leaves its thread running (a thread
+        # cannot be cancelled), so the next probe joins that read instead of starting another thread behind it.
+        # repo.readable itself is bounded by its SQLite timeout / busy_timeout (0.5 s).
+        task = ready_db_read.get("task")
+        if task is None or task.done():
+            task = ready_db_read["task"] = _asyncio.ensure_future(_asyncio.to_thread(repo.readable))
         try:
-            db_ok, db_error = await _asyncio.wait_for(_asyncio.to_thread(repo.readable), 2.0)
+            db_ok, db_error = await _asyncio.wait_for(_asyncio.shield(task), 2.0)
         except (TimeoutError, _asyncio.TimeoutError):
             db_ok, db_error = False, "database read did not answer within 2 s"
         config_ok, config_error = _config_check(config)
-        # T-2198: not ready until the start-up warm of the Desk's reads answered or its bound passed
+        # T-2198 / T-3508: not ready until the start-up warm settled AND the Desk's reads (required) succeeded
         checks = {"workers": bool(detail["ready"]), "database": db_ok, "config": config_ok, "warm": warm.ready()}
         ready = all(checks.values())
         body = {"ready": ready, "service": "orchestrator", "checks": checks,
@@ -1101,18 +1111,6 @@ def create_app(
         compact["source"] = {k: source[k] for k in ("state", "keys") if k in source}
         compact["view"] = "compact"
         return {**decision, "nifty_context": compact}
-
-    @app.get("/api/ideas/history/latest")
-    async def history_latest(after: str | None = Query(default=None, max_length=80),
-                             limit: int = Query(default=20, ge=1, le=50)) -> dict[str, Any]:
-        """T-250 V1: the alarm's cheap poll. Entry-alert decisions newer than `after` (a decision id) only; an
-        unchanged state is a ~100-byte response. `poll_seconds` is the interval the client should use."""
-        latest_id, items = await asyncio.to_thread(repo.decisions_after, after, limit)
-        try:
-            poll = max(10.0, float(os.getenv("ALARM_POLL_SECONDS", "") or 30))
-        except ValueError:
-            poll = 30.0
-        return {"latest_id": latest_id, "items": items, "poll_seconds": poll}
 
     @app.get('/api/ideas/evidence/{decision_id}/image')
     async def frozen_evidence_image(decision_id:str):

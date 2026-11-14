@@ -20,4 +20,4 @@ def kite_login_refusal(**kwargs) -> str:
                 "so a login here would log the live machine out.")
     return ("Kite login is blocked on this machine: its role is not set, so it is treated as a development PC. "
             "On the live machine, start MarketMind with its Docker runner (it sets MARKETMIND_ROLE=live for the "
-            "machines in deploy/live-machines.txt).")
+            "machines in local-data/live-machines.txt).")

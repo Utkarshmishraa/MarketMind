@@ -6,7 +6,7 @@ from pathlib import Path
 
 import yaml
 
-from market_data import kite as kite_mod
+import kite_limiter
 
 LIMITS = Path(__file__).resolve().parents[2] / "config" / "kite_limits.yaml"
 
@@ -19,4 +19,4 @@ def test_every_family_target_leaves_thirty_percent_headroom():
 
 
 def test_a_429_rests_the_key_long_enough_to_clear_the_burst():
-    assert kite_mod.RATE_LIMIT_COOL_S >= 3.0
+    assert kite_limiter.RATE_LIMIT_COOL_S >= 3.0          # T-3441: the one 429 rest, every process's

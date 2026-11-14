@@ -8,7 +8,8 @@ design, never a fix).
 Role order, the same as `scripts/mm_policy.py machine_role` and the web server's `components/system/server-config.js`:
   1. `MARKETMIND_ROLE` (live | dev) in the environment (the Docker runners set it on the host, T-917);
   2. `MIA_ROLE=` in /etc/mia/mia.conf (only that line is read; nothing secret);
-  3. this host name listed in deploy/live-machines.txt (WSL's host name is the Windows computer name).
+  3. this host name listed in local-data/live-machines.txt (WSL's host name is the Windows computer name; T-3505:
+     kept on the machine, outside the public repository).
 Nothing found is None ("not set"). Kite login is allowed only for "live": unknown fails closed.
 """
 from __future__ import annotations
@@ -21,7 +22,7 @@ from pathlib import Path
 ROLES = ("live", "dev")
 MIA_CONF = Path("/etc/mia/mia.conf")
 # core/shared/machine_role.py -> repository root (absent inside the Docker images: then the environment decides).
-LIVE_MACHINES = Path(__file__).resolve().parents[2] / "deploy" / "live-machines.txt"
+LIVE_MACHINES = Path(__file__).resolve().parents[2] / "local-data" / "live-machines.txt"
 _CONF_ROLE = re.compile(r"^\s*MIA_ROLE=(\w+)", re.M)
 
 
@@ -47,5 +48,5 @@ def machine_role(env=None, mia_conf: Path | None = None, live_machines: Path | N
         listed = set()
     host = (hostname if hostname is not None else socket.gethostname()).strip().upper()
     if host and host in listed:
-        return "live", "host name in deploy/live-machines.txt"
+        return "live", "host name in local-data/live-machines.txt"
     return None, "not set"

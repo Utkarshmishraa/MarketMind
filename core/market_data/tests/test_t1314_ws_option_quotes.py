@@ -56,7 +56,14 @@ def test_a_fresh_tick_answers_without_a_kite_rest_call(monkeypatch):
     assert (leg["bidprice"], leg["askPrice"], leg["lastPrice"]) == (21.5, 21.6, 21.55)
     assert (leg["totalTradedVolume"], leg["openInterest"], leg["change"]) == (3_500_000, 1_260_000, 1.55)
     assert leg["lastTradeTime"] == "2026-10-05T10:59:58+05:30"
+    assert "bidQty" not in leg and "askQty" not in leg   # T-3514: the tick carries none: never tick_quote's placeholder
     assert result["pending"] == [] and result["missing"] == []
+
+
+def test_t3514_the_ticks_best_level_quantities_reach_the_leg(monkeypatch):
+    data, _, _ = setup(monkeypatch, {"1": tick(bid_qty=1500, ask_qty=750)})
+    leg = asyncio.run(data.option_quotes([SYMBOL]))["quotes"][SYMBOL]["leg"]
+    assert (leg["bidQty"], leg["askQty"]) == (1500, 750)
 
 
 def test_a_stale_tick_falls_back_to_kite_rest(monkeypatch):

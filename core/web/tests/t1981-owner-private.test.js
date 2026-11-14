@@ -10,7 +10,7 @@ import { GET as privateRead } from '../app/api/private-read/[...path]/route.js';
 const TS = 'utkarsh-1.tailfa041a.ts.net';
 const OWNER = 'owner@example.com';
 const request = (path, { host = TS, login } = {}) => {
-  const h = new Headers({ host, 'sec-fetch-site': 'same-origin' });
+  const h = new Headers({ host, 'sec-fetch-site': 'same-origin', 'x-marketmind-peer': 'local' });   // T-3512: the web server's stamp for a connection from this PC
   if (login) h.set('tailscale-user-login', login);
   return new NextRequest(new URL(path, `https://${host}`), { method: 'GET', headers: h });
 };

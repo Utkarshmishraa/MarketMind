@@ -1,0 +1,66 @@
+# Multi-leg strategy research (T-3529, owner 14 Nov 2026: the multi-leg strategy platform): core/backtest/core/multileg.py,
+# run by core/backtest/multileg_research.py. RESEARCH ONLY: every row is NOT CERTIFIED, paper, not advice; nothing here
+# alerts, approves, sizes or orders. MarketMind never places, modifies or cancels an order.
+# Lot sizes, strikes and expiries are never set here: they come from the dated instrument catalogue of the entry session
+# (the NFO snapshot in force at that open, else the backtest's MODELLED contract grid: engine.modelled_contracts).
+# Every value below is a house research choice: UNCALIBRATED, no exchange source sets it.
+schema_version: 1
+unit:
+  lots: 1                     # lots per leg of one unit (ratios come from each leg's own lots)
+  friction_model: base        # backtest.research.execution.MODELS: the measured half-spread statistic and slippage ticks per marketable side
+  min_days_to_expiry: 4       # calendar days from entry to the expiry chosen (the nearest listed expiry at least this far)
+  underlyings: [NIFTY, BANKNIFTY]   # index options only: stock options in the money at expiry settle physically (strategy_math.yaml market_facts)
+signals:                      # the entry signal: a research library row (backtest/studies/research_rules.yaml), its primary reading only
+  rows: [FLAG_POLE, CUP_HANDLE, DOUBLE_TOP_BOTTOM]
+control:
+  draws_per_unit: 5           # matched control units per signal unit: same template, underlying, side, split, exits and costs on random sessions
+  seed: 3529                  # the control's fixed random seed (reproducible draws)
+proposal:
+  min_units: 30               # a REAL_OPTION row needs this many closed units before it may be proposed to the owner (never automatic)
+# Templates. A leg: side BUY / SELL, type CE / PE, lots (ratio), strike rule:
+#   {rule: ATM, n: k}         the listed strike closest to the entry price, then k listed strikes higher (k < 0: lower)
+#   {rule: DELTA, target: d}  the listed strike whose modelled |delta| (strategy_math.bsm_greeks) is closest to d, out of the money
+#   {rule: FROM_LEG, leg: i, n: k}  k listed strikes from leg i's strike (k > 0 higher, k < 0 lower)
+# direction: bull (long signals), bear (short signals), any (every signal).
+# exits (checked at each session close at the liquidation price: longs at the bid, shorts at the ask):
+#   target_pct of target_of (MAX_PROFIT or DEBIT), stop_pct of the max loss, time_stop_sessions (null = to expiry);
+#   at expiry the unit settles at its payoff (strategy_math.value_at_expiry).
+templates:
+  BULL_CALL_DEBIT:
+    direction: bull
+    legs:
+      - {side: BUY, type: CE, lots: 1, strike: {rule: ATM, n: 0}}
+      - {side: SELL, type: CE, lots: 1, strike: {rule: FROM_LEG, leg: 0, n: 4}}
+    exits: {target_pct: 50.0, target_of: MAX_PROFIT, stop_pct: 50.0, time_stop_sessions: 5}
+  BEAR_PUT_DEBIT:
+    direction: bear
+    legs:
+      - {side: BUY, type: PE, lots: 1, strike: {rule: ATM, n: 0}}
+      - {side: SELL, type: PE, lots: 1, strike: {rule: FROM_LEG, leg: 0, n: -4}}
+    exits: {target_pct: 50.0, target_of: MAX_PROFIT, stop_pct: 50.0, time_stop_sessions: 5}
+  BULL_PUT_CREDIT:
+    direction: bull
+    legs:
+      - {side: SELL, type: PE, lots: 1, strike: {rule: DELTA, target: 0.30}}
+      - {side: BUY, type: PE, lots: 1, strike: {rule: FROM_LEG, leg: 0, n: -4}}
+    exits: {target_pct: 50.0, target_of: MAX_PROFIT, stop_pct: 50.0, time_stop_sessions: 5}
+  BEAR_CALL_CREDIT:
+    direction: bear
+    legs:
+      - {side: SELL, type: CE, lots: 1, strike: {rule: DELTA, target: 0.30}}
+      - {side: BUY, type: CE, lots: 1, strike: {rule: FROM_LEG, leg: 0, n: 4}}
+    exits: {target_pct: 50.0, target_of: MAX_PROFIT, stop_pct: 50.0, time_stop_sessions: 5}
+  LONG_STRADDLE:
+    direction: any
+    legs:
+      - {side: BUY, type: CE, lots: 1, strike: {rule: ATM, n: 0}}
+      - {side: BUY, type: PE, lots: 1, strike: {rule: FROM_LEG, leg: 0, n: 0}}
+    exits: {target_pct: 50.0, target_of: DEBIT, stop_pct: 40.0, time_stop_sessions: 3}
+  IRON_CONDOR:
+    direction: any
+    legs:
+      - {side: SELL, type: PE, lots: 1, strike: {rule: DELTA, target: 0.20}}
+      - {side: BUY, type: PE, lots: 1, strike: {rule: FROM_LEG, leg: 0, n: -4}}
+      - {side: SELL, type: CE, lots: 1, strike: {rule: DELTA, target: 0.20}}
+      - {side: BUY, type: CE, lots: 1, strike: {rule: FROM_LEG, leg: 2, n: 4}}
+    exits: {target_pct: 50.0, target_of: MAX_PROFIT, stop_pct: 50.0, time_stop_sessions: null}

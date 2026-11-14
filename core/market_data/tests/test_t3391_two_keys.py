@@ -58,6 +58,7 @@ class Kite:
 @pytest.fixture
 def keys(monkeypatch, tmp_path):
     monkeypatch.setattr(kite_session, "ACCOUNTS", ROLES)
+    monkeypatch.setenv("MIA_KITE_LIMITER_DIR", str(tmp_path / "kite-limiter"))   # T-3441: the key rests live here
     held = {"primary": ("keyO", "tokO"), "second": ("keyM", "tokM")}
 
     def creds(account=None):
@@ -185,15 +186,17 @@ def test_review_a_429_rests_the_key_and_fails_labelled_never_moves(keys, monkeyp
     with pytest.raises(KiteError) as resting:                               # 30 s rest: refused at once, no Kite call
         read(client, "/quote")
     assert resting.value.status == "RATE_LIMITED" and kite.seen == ["tokM"] and slept == []
-    rest = ("quote", "second")
-    client._cool_until[rest] = time.monotonic() - 1                         # the rest is over: the key is asked again
-    asked = time.monotonic()
+    slot = kite_limiter._state_file("quote", "second")                     # T-3441: the key's shared rest
+    assert float(slot.read_text()) >= time.time() + 25
+    slot.write_text(repr(time.time() - 1))                                  # the rest is over: the key is asked again
+    asked = time.time()
     with pytest.raises(KiteError) as second:
-        read(client, "/quote")                                              # a second 429, no Retry-After: 1 s rest
-    assert second.value.retry_after == kite_mod.RATE_LIMIT_COOL_S and client._cool_until[rest] >= asked + 1.0
-    client._cool_until[rest] = time.monotonic() + 0.5
+        read(client, "/quote")                                              # a second 429, no Retry-After: 3 s rest
+    assert second.value.retry_after == kite_limiter.RATE_LIMIT_COOL_S
+    assert float(slot.read_text()) >= asked + kite_limiter.RATE_LIMIT_COOL_S
+    slot.write_text(repr(time.time() + 4.0))                                # a short rest (within RATE_LIMIT_WAIT_MAX_S)
     assert read(client, "/quote") == {"ok": True}                           # waits the short rest, on the same key
-    assert len(slept) == 1 and 0 < slept[0] <= 0.5 and kite.seen == ["tokM", "tokM", "tokM"]
+    assert len(slept) == 1 and 3.0 < slept[0] <= 4.0 and kite.seen == ["tokM", "tokM", "tokM"]
     assert "tokO" not in kite.seen and client.spills == {"session_ended": 0}
 
 

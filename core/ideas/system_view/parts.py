@@ -7,7 +7,9 @@ second copy of any rule. The fingerprints are what tells a part its data changed
   storage   the host's storage survey file (sizes every 6 h; copies and free space every minute)
   others    their own max age (the board's services and Kite login, the slow list, data collection, reliability)
 The broker's job list (news, fill capture) is read from the broker inside the stack. A LOCAL part has no route of its
-own: ``strategies`` (System > Strategies) is built in process from its sources (system_view.strategies).
+own: ``strategies`` (System > Strategies) is built in process from its sources (system_view.strategies), and
+``readiness`` (T-3509, System > Health and the morning go / no-go) from the board, the data-collection stream facts and
+the services' /health/ready bodies (system_view.readiness).
 """
 from __future__ import annotations
 
@@ -24,7 +26,8 @@ from shared.observability.client import STARTUP_WARM_CALLER as BUILD_CALLER
 
 # the views and their parts (the page reads one view per tab)
 VIEWS: dict[str, tuple[str, ...]] = {
-    "health": ("board", "collection", "reliability", "restarts", "jobs", "storage"),
+    "health": ("board", "collection", "reliability", "restarts", "jobs", "storage", "readiness"),
+    "readiness": ("readiness",),   # T-3509: the staged readiness alone (the morning go / no-go reads it)
     "jobs": ("jobs", "server_jobs"),
     "storage": ("storage",),
     "kite": ("board",),
@@ -34,6 +37,7 @@ VIEWS: dict[str, tuple[str, ...]] = {
 # parts built in process from their own reads (no route): part -> max age in seconds
 LOCAL: dict[str, float] = {
     "strategies": 30.0,   # the options lane's strategies (system_view.strategies): collector, lane log, registries
+    "readiness": 15.0,    # T-3509: the staged readiness (system_view.readiness): board, stream, /health/ready bodies
 }
 
 # part -> (in-process path, max age in seconds); "server:" paths are the broker's
@@ -101,14 +105,15 @@ def storage_fingerprint(state_dir: str | None = None) -> Callable[[], Any]:
     return lambda: mtime(path)
 
 
-def system_parts(app: Any, *, operations: Any = None, ban_store: Any = None, idea_store: Any = None) -> Prepared:
+def system_parts(app: Any, *, operations: Any = None, ban_store: Any = None, idea_store: Any = None,
+                 tracker_url: str | None = None) -> Prepared:
     """The prepared System views of this service (wired in api.py)."""
-    from ideas.system_view import strategies
+    from ideas.system_view import readiness, strategies
     marks = {"jobs": jobs_fingerprint(operations, ban_store), "storage": storage_fingerprint()}
     parts = []
     for name, (path, max_age) in ROUTES.items():
         build = server_json(path.removeprefix("server:")) if path.startswith("server:") else loopback_json(app, path)
         parts.append(Part(name, build, max_age, marks.get(name)))
-    local = {"strategies": strategies.reader(idea_store)}
+    local = {"strategies": strategies.reader(idea_store), "readiness": readiness.reader(app, tracker_url=tracker_url)}
     parts += [Part(name, local[name], max_age) for name, max_age in LOCAL.items()]
     return Prepared(parts, VIEWS, rebuildable=REBUILDABLE)

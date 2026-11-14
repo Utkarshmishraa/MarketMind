@@ -40,8 +40,8 @@ def test_the_era_changes_on_7_dec_2026_and_cites_the_sebi_circular():
     assert s.era_for(NEW_MON).id == "NSE-CAS-2026-12" == s.era_for(NEW_TUE).id
     assert s.status(NEW_MON).state == ms.OPEN and s.status(NEW_TUE).state == ms.OPEN
     raw = next(e for e in yaml.safe_load(REAL.read_text(encoding="utf-8"))["eras"] if e["id"] == "NSE-CAS-2026-12")
-    assert SEBI in raw["sources"] and raw["valid_from"] == "2026-12-07" and raw["verified_on"] == "2026-10-29"
-    assert raw["unvalidated"] and all("29 Oct 2026" in u for u in raw["unvalidated"])     # dated notes
+    assert SEBI in raw["sources"] and raw["valid_from"] == "2026-12-07" and raw["verified_on"] == "2026-11-14"
+    assert raw["unvalidated"] and all("14 Nov 2026" in u for u in raw["unvalidated"])     # dated notes (T-3555)
 
 
 @pytest.mark.parametrize("hhmm,old,new", [
@@ -66,10 +66,12 @@ def test_new_era_windows_from_the_circular():
     s = ms.load()
     d = NEW_TUE
     assert s.window(d, "CM_CAS") == (time(9, 15), time(15, 30))                 # CTS ends when the CAS starts
-    assert s.window(d, "CM_CAS", "auction") == (time(15, 30), time(15, 40))     # para 4.2.1
+    # para 4.2.1; T-3555: NSE/CMTR/77355 sec. 2 adds order matching and trade confirmation 15:40-15:45
+    assert s.window(d, "CM_CAS", "auction") == (time(15, 30), time(15, 45))
     phases = s.era_for(d).segments["CM_CAS"]["auction_phases"]
     assert phases == {"reference_price": (time(15, 30), time(15, 31)), "order_entry": (time(15, 31), time(15, 36)),
-                      "limit_only": (time(15, 36), time(15, 40)), "random_close": (time(15, 38), time(15, 40))}
+                      "limit_only": (time(15, 36), time(15, 40)), "random_close": (time(15, 38), time(15, 40)),
+                      "matching": (time(15, 40), time(15, 45))}
     assert s.window(d, "CM_CAS", "postclose") == (time(15, 50), time(16, 0))    # para 4.2.6
     assert s.window(d, "CM_NONCAS") == (time(9, 15), time(15, 30))
     assert s.window(d, "FO") == (time(9, 15), time(15, 45)) and s.session_minutes(d, "FO") == 390
@@ -138,9 +140,8 @@ def test_expiry_instant_is_1530_in_the_new_era():
 def test_unconfirmed_values_are_shown_as_unvalidated():
     s = ms.load()
     health = s.health(at(NEW_TUE, 10, 0))
-    assert health["era"] == "NSE-CAS-2026-12" and any("official_close_known_at" in u for u in health["unvalidated"])
+    # T-3555: only the pre-open rows NSE did not restate stay unvalidated (the close facts are NSE's own now)
+    assert health["era"] == "NSE-CAS-2026-12" and any("preopen" in u for u in health["unvalidated"])
+    assert not any("official_close_known_at" in u or "close_method" in u for u in health["unvalidated"])
     assert s.health(at(OLD, 10, 0))["unvalidated"] == []
     assert ms.era_json(s.era_of(NEW_TUE))["unvalidated"] == list(s.era_of(NEW_TUE).unvalidated)
-    # the F&O daily close method is not stated by SEBI: left out, not guessed
-    assert s.era_of(NEW_TUE).segments["FO"]["close_method"] is None
-    assert s.official_close_known_at(NEW_TUE, "FO") is None

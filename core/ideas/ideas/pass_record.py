@@ -21,6 +21,8 @@ import tracemalloc
 from datetime import date
 from pathlib import Path
 
+from shared.observability.suppressed import log_suppressed
+
 PASS_TIMINGS_DIR = "pass-timings"
 KEEP_DAYS = 10          # technical retention of the per-pass lines (no trading value)
 
@@ -51,7 +53,8 @@ def _lru_rates(fn) -> dict:
 def heap_gauge(service) -> dict:
     """The sizes of what an ideas process keeps between passes. len() / counters only (no walk of the heap)."""
     from ideas import memory_policy
-    from ideas.ideas import equity, liquidity, rvol
+    from ideas.ideas import equity, liquidity
+    from shared.contracts import slot_volume   # T-3503: the usual-volume slots moved here from ideas.ideas.rvol
     from shared import memory_trim
     cache = service.cache.stats()
     store = service.store
@@ -63,7 +66,7 @@ def heap_gauge(service) -> dict:
         "prev_contexts": len(service._prev), "latencies": len(service._latencies),
         "events_memo": len(getattr(store, "_events_memo", ()) or ()),
         "liquidity_cache": len(liquidity.CACHE), "liquidity_chains": liquidity.chains_held(),
-        "contexts_lru": _lru_size(equity._contexts), "session_slots_lru": _lru_size(rvol._session_slots),
+        "contexts_lru": _lru_size(equity._contexts), "session_slots_lru": _lru_size(slot_volume._session_slots),
         "gc_counts": list(gc.get_count()),
         "gc_frozen": gc.get_freeze_count(),   # T-2677 freezes: frozen cyclic garbage is never reclaimed
         # T-2943 / T-3062: which memory it is. Process: anonymous vs file-backed, threads. Allocators: glibc's used /
@@ -77,6 +80,16 @@ def heap_gauge(service) -> dict:
         current, peak = tracemalloc.get_traced_memory()
         gauge.update(traced_mb=round(current / 1e6, 1), traced_peak_mb=round(peak / 1e6, 1))
     return gauge
+
+
+def heap_or_marker(service) -> dict:
+    """The heap gauge, or (T-3542) when it fails ``{"gauge_error": <error type>}`` on the pass line plus one logged
+    ``idea_pass_heap_gauge_failed`` (shared.observability). 14 Nov 2026 an ImportError of a moved module left every
+    pass line without its gauge and logged nothing. Measurement never fails a pass."""
+    try:
+        return heap_gauge(service)
+    except Exception as exc:  # noqa: BLE001 - measurement never fails a pass; logged and marked
+        return {"gauge_error": log_suppressed("idea_pass_heap_gauge_failed", exc)}
 
 
 def append(folder: Path, session: date, row: dict) -> None:

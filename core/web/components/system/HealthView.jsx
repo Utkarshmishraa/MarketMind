@@ -2,7 +2,7 @@
 // System › Health, "is the machine fine, and can I trade?": two prepared reads (GET /api/ideas/view/system/health and,
 // since the Jobs tab joined it (T-3409, owner 12 Nov 2026), /api/ideas/view/system/jobs: ./JobsCards.jsx).
 //   KPI strip   Ready to trade · Kite (good until) · Services (n of m up) · Tonight's jobs · Backups · Overall
-//   cards       act now first: Needs fixing, Trading readiness (Kite login and expiry, ban list, calendar, today's data),
+//   cards       act now first: Needs fixing, Ready for the session (T-3509: the staged readiness), Trading readiness (Kite login and expiry, ban list, calendar, today's data),
 //               each service (state, slow replies, memory, data age, Restart…), data collection, slow pages, Automation,
 //               the jobs (Needs a look, After-close jobs, Through the day, F&O ban list), daily reliability, Safety
 //               (backups, incidents), Chrome notifications. The AI is its own page (/ai).
@@ -45,6 +45,7 @@ export default function HealthView() {
   const schedule = useServedSchedule();
   const session = useShellSession();
   const [board, jobs, storage] = ['board', 'jobs', 'storage'].map(view.part);
+  const stages = view.part('readiness');   // T-3509: the staged readiness (the go / no-go reads the same view)
   const summary = healthSummary({board: board.body, batch: jobs.body, storage: storage.body,
     failed: {board: board.failed && !board.body, storage: storage.failed && !storage.body}, session, schedule});
   const placed = !view.isPending;
@@ -60,7 +61,7 @@ export default function HealthView() {
   const onBan = () => view.rebuild(['board']).catch(() => view.refetch());
   const slow = slowCard(board.body);
   const cards = placed ? [
-    ...readinessCards({summary, areas: healthAreas(summary), board: board.body, onBan}),
+    ...readinessCards({summary, areas: healthAreas(summary), board: board.body, onBan, stages}),
     ...(slow ? [{...slow, urgency: slow.urgent ? 'act' : 'info'}] : []),
     ...serviceSectionCards({board, restarts: view.part('restarts'), collection: view.part('collection'), reliability: view.part('reliability')}),
     ...jobsPart.cards,
@@ -70,7 +71,7 @@ export default function HealthView() {
   useCardAnchor(ordered.length);   // an old Jobs address lands on #jobs-chain once that card is drawn
   const top = !placed ? <p className="ui-state" role="status" data-testid="health-loading">Checking every part of MarketMind…</p>
     : view.isError ? <p className="ui-state" role="alert" data-testid="health-failed">{board.reason}</p>
-      : <>{notice ? <p className="ui-state" role="status" data-testid="health-kite-notice">{notice}</p> : null}<SafeToTrade verdict={safeVerdict(summary)} /></>;
+      : <>{notice ? <p className="ui-state" role="status" data-testid="health-kite-notice">{notice}</p> : null}<SafeToTrade verdict={safeVerdict(summary, stages.body)} /></>;
   return (
     <main className={styles.screen} data-page="system-health" data-system-page>
       <h1 className="ui-sr">System · Health</h1>

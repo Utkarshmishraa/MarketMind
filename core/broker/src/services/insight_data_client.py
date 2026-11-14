@@ -7,6 +7,7 @@ from typing import Any
 import httpx
 
 from shared.contracts.market_data_client import base_url, historical_url   # T-2643: the one market-data URL rule
+from shared.observability.service_token import service_headers   # T-3497: the account reads need the service token
 
 
 # T-963: the instrument dump has one reader and one cache policy, broker_positions.instrument_catalogue
@@ -42,7 +43,7 @@ class GatewayReadError(RuntimeError):
 
 def _gateway_get(path: str, client: Any = None, timeout: float = 15) -> dict:
     try:
-        response = (client or httpx).get(f"{base_url()}{path}", headers={"X-MarketMind-Caller": "server"},
+        response = (client or httpx).get(f"{base_url()}{path}", headers={**service_headers(), "X-MarketMind-Caller": "server"},
                                          timeout=timeout)
     except httpx.HTTPError as exc:
         raise GatewayReadError(f"market-data unreachable ({type(exc).__name__})", "DISCONNECTED") from exc

@@ -12,12 +12,21 @@ $global:Listing = @()     # docker images --format rows for the cleanup
 $global:Refs = @{}        # T-1550: image ref (tag or index id) -> @{ Id = OCI index id; Platform = platform manifest id }
 $global:Ctrs = @{}        # T-1550: container name -> @{ Image = index id; Running = bool; Label = com.docker.compose.image }
 $global:NoPlatform = $false   # the classic image store: no --platform inspect
+$global:ComposeCpus = @{}     # T-3521: service -> the cpus compose.yaml gives it (none = no limit)
+$global:ComposeJsonFails = $false
 function docker {
     $global:Calls.Add(($args -join ' '))
     $global:LASTEXITCODE = 0
     $last = "$($args[-1])"
     if ($args[0] -eq 'version') { return 'linux/amd64' }
     if ($args[0] -eq 'compose') {   # T-1707: `compose ... config --hash a,b` -> "<svc> <hash>" with this run's build stamp
+        $f = [array]::IndexOf([string[]]$args, '--format')
+        if ($f -ge 0) {   # T-3521: `compose ... config --format json a b` -> services with the cpus of $global:ComposeCpus
+            if ($global:ComposeJsonFails) { Write-Error 'compose: config failed'; $global:LASTEXITCODE = 1; return }
+            $svcs = @{}
+            foreach ($s in @($args | Select-Object -Skip ($f + 2))) { $svcs["$s"] = if ($global:ComposeCpus.ContainsKey("$s")) { @{ cpus = $global:ComposeCpus["$s"] } } else { @{ image = "marketmind/${s}:prod" } } }
+            return (@{ name = 'marketmind-prod'; services = $svcs } | ConvertTo-Json -Depth 5)
+        }
         $i = [array]::IndexOf([string[]]$args, '--hash')
         # like compose: an unset MARKETMIND_BUILD_SHA is "required variable ... missing" on stderr (a terminating error
         # under -ErrorAction Stop in Windows PowerShell 5.1, which is how the 24 Oct deploy of 14f9eebe stopped)
@@ -26,7 +35,8 @@ function docker {
         return
     }
     if ($args[0] -eq 'image' -and $args[1] -eq 'inspect') {
-        $r = $global:Refs[$last]; if (-not $r) { $global:LASTEXITCODE = 1; return }
+        $r = $global:Refs[$last]
+        if (-not $r) { $global:LASTEXITCODE = 1; if ($global:InspectMissingIsError) { Write-Error "Error: No such image: $last" }; return }
         if ("$($args[3])" -match 'Config\.Env') { return $r.Env }
         if ($args -contains '--platform') { if ($global:NoPlatform) { $global:LASTEXITCODE = 1; return }; return $r.Platform }
         return $r.Id
@@ -42,7 +52,7 @@ function docker {
         if ("$($args[2])" -match 'index \.Config\.Labels') { $global:LASTEXITCODE = 1; return }   # PowerShell 5.1 drops its quotes
         if ("$($args[2])" -match 'json \.Config\.Labels') { return (@{ 'com.docker.compose.image' = $c.Label; 'com.docker.compose.config-hash' = $c.Hash } | ConvertTo-Json -Compress) }
         if ("$($args[2])" -match 'Config\.Env') { return $c.Env }
-    }
+        if ("$($args[2])" -match 'NanoCpus') { if ($c.NanoCpus) { return "$($c.NanoCpus)" }; return '0' }    }
     if ($args[0] -eq 'ps' -and $args[1] -eq '-q') {
         $svc = ("$($args -join ' ')" -replace '.*com\.docker\.compose\.service=(\S+).*', '$1')
         if ($global:Ctrs["marketmind-prod-$svc"] -and $global:Ctrs["marketmind-prod-$svc"].Running) { return "cid-$svc" }; return
@@ -276,7 +286,57 @@ Check "removed container after mm rest: restart plan recreates it as 'not runnin
 $m = @(); $mErr = ''
 try { $m = @(Get-MmShaMismatch -Sha8 'aaaa1111' -Prefix $prodName -Services @('ideas')) } catch { $mErr = "$_" }
 Check "removed container: the deploy check names it not running ($mErr)" (-not $mErr -and $m.Count -eq 1 -and $m[0] -match 'is not running')
+# 8c. T-3521 (13 Nov 23:20: `mm deploy 987fd0c69` while the stack rested: NOT DEPLOYED, every service "not running", then
+# rolled back): Run-Docker reads each service's running commit (Get-MmContainerBuildSha) before the build to reuse its
+# image; on a removed container that read threw under ErrorAction Stop, so the up never ran. Every docker read the up
+# path makes on a container or image that does not exist answers empty, under the caller's Stop, and leaves it Stop.
+$readErr = ''
+try {
+    $stamp = Get-MmContainerBuildSha 'marketmind-prod-ideas'
+    $labelRead = Get-MmContainerLabel 'marketmind-prod-ideas' 'com.docker.compose.config-hash'
+    $kept = Test-MmKeptRunning -Name 'marketmind-prod-ideas' -Since (Get-Date)
+    $img = Get-MmImageContentId 'marketmind/ideas:nosuch1'
+} catch { $readErr = "$_" }
+Check "resting stack: reads of a removed container or a missing image answer empty, never throw ($readErr)" (-not $readErr -and $stamp -eq '' -and $labelRead -eq '' -and $kept -eq $false -and $img -eq '')
+Check 'resting stack: the caller keeps its ErrorAction Stop' ($ErrorActionPreference -eq 'Stop')
 $ErrorActionPreference = $savedEap; $global:InspectMissingIsError = $false
+# the up path's own read of the running commits: in Run-Docker it runs before any build or start (the place it threw)
+$rdUp = Get-Content -LiteralPath (Join-Path $dockerDir 'Run-Docker.ps1') -Raw
+Check 'Run-Docker: the running-commit read is the one hardened helper (no unguarded docker inspect of its own)' ($rdUp.Contains('(Get-MmContainerBuildSha "$Project-$svc")') -and $rdUp.IndexOf('(Get-MmContainerBuildSha "$Project-$svc")') -lt $rdUp.IndexOf('Get-MmRestartPlan -Services'))
+# every DeployImages.ps1 function that reads docker inspect / image inspect output without its own try sets Continue
+$diText = Get-Content -LiteralPath (Join-Path $dockerDir 'DeployImages.ps1') -Raw
+$unguarded = @()
+foreach ($fm in [regex]::Matches($diText, '(?ms)^function (\S+) \{(.*?)^\}')) {
+    $body = $fm.Groups[2].Value
+    if ($body -match '& docker (image )?inspect' -and $body -notmatch "\`$ErrorActionPreference = 'Continue'" -and $body -notmatch 'try \{ "\$\(& docker inspect') { $unguarded += $fm.Groups[1].Value }
+}
+Check "every docker inspect read in DeployImages.ps1 is safe under Stop ($($unguarded -join ', '))" ($unguarded.Count -eq 0)
+
+# 8d. T-3521: services stopped by hand (docker stop) are recreated as not running; a running one whose CPU limit was set
+# by hand (docker update --cpus 1) keeps no hand limit after a deploy (no config hash sees it); jobs' limit is the
+# watchdog's (market time, T-3522), so never a reason; compose that cannot say = recreate (never keep on doubt).
+$global:Refs = @{}; $global:Ctrs = @{}
+foreach ($s in @('web', 'ideas', 'jobs', 'ai')) {
+    $global:Refs["marketmind/${s}:prod"] = @{ Id = "idx-$s"; Platform = "plat-$s" }
+    $global:Refs["idx-$s"] = @{ Id = "idx-$s"; Platform = "plat-$s" }
+    $global:Ctrs["marketmind-prod-$s"] = @{ Image = "idx-$s"; Running = $true; Env = @('MARKETMIND_BUILD_SHA=dddd4444'); Hash = "h-$s"; NanoCpus = 0 }
+}
+$global:Hashes = @{ 'web@dddd4444' = 'h-web'; 'ideas@dddd4444' = 'h-ideas'; 'jobs@dddd4444' = 'h-jobs'; 'ai@dddd4444' = 'h-ai' }
+$global:ComposeCpus = @{ web = 1; ideas = 4; jobs = 8 }
+$global:Ctrs['marketmind-prod-web'].NanoCpus = 1000000000
+$global:Ctrs['marketmind-prod-ideas'].NanoCpus = 1000000000    # 1 CPU by hand; compose says 4
+$global:Ctrs['marketmind-prod-jobs'].NanoCpus = 18000000000    # the watchdog's off-market limit
+$global:Ctrs['marketmind-prod-ai'].Running = $false            # docker stop by hand
+$savedEap = $ErrorActionPreference; $ErrorActionPreference = 'Stop'
+$plan = $null; $planErr = ''
+try { $plan = Get-MmRestartPlan -Services @('web', 'ideas', 'jobs', 'ai') -Prefix $prodName -Tag 'prod' -ComposeArgs @('compose') } catch { $planErr = "$_" }
+$ErrorActionPreference = $savedEap
+Check "hand-stopped and hand-limited: recreate ideas (1 CPU by hand) and ai (stopped); keep web and jobs ($planErr $(@($plan.Recreate) -join ','))" (-not $planErr -and (@($plan.Recreate) -join ',') -eq 'ideas,ai' -and (@($plan.Keep) -join ',') -eq 'web,jobs' -and $plan.Why['ideas'] -like 'CPU limit 1 set by hand, compose says 4' -and $plan.Why['ai'] -eq 'not running')
+$global:ComposeJsonFails = $true
+$plan = Get-MmRestartPlan -Services @('web', 'jobs') -Prefix $prodName -Tag 'prod' -ComposeArgs @('compose')
+Check 'compose cannot give the CPU limits: recreate (never keep on doubt); jobs still kept' ((@($plan.Recreate) -join ',') -eq 'web' -and $plan.Why['web'] -eq 'CPU limit not comparable' -and (@($plan.Keep) -join ',') -eq 'jobs')
+$global:ComposeJsonFails = $false; $global:ComposeCpus = @{}
+$global:Refs = @{}; $global:Ctrs = @{}; $global:Hashes = @{}
 
 # 9. T-1707: the one backtest line of the deploy summary
 Check 'backtest line: ideas/jobs not restarted = no' ((Format-MmBacktestLine -Covered $false) -eq 'backtest fingerprint changes: no (neither ideas nor jobs was restarted)')

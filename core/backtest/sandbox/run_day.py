@@ -108,7 +108,6 @@ REWIND = [
     ("picks_rows", "session", "day"),
     ("picks_sessions", "session", "day"),
     ("early_exit_warnings", "fired_at", "ts"),
-    ("decisions", "created_at", "ts"),
     ("ai_validations", "requested_at", "ts"),
     ("regime_snapshots", "captured_at", "ts"),
     ("capital_snapshots", "first_read_at", "ts"),
@@ -633,7 +632,7 @@ def run(args) -> dict:
     from ideas.ideas.service import IdeasService
     from ideas.ideas.store import IdeaStore
     from ideas.ideas import my_strategies  # noqa: F401 - the lane's My strategies scan, loaded before the fence
-    from backtest import alert_filter  # noqa: F401 - the My strategies evaluator
+    from shared.contracts import setup_evaluator  # noqa: F401 - the My strategies evaluator
     from ideas.watch_market import WatchMarket
     from quote_tape import TapeReplay
     from backtest.sandbox import guard
@@ -687,6 +686,7 @@ def run(args) -> dict:
 
     store = IdeaStore(db, "LIVE")          # the live store, on the sandbox copy
     store.data_source = "SANDBOX_REPLAY"   # every event it writes says where its bars came from
+    store.desk_confirms = False   # T-3558: no Desk pass here, so a lane alert is decided at intake (option_lane/record.py)
     store.initialize()
     store.regime_source = regime_source(db)
     ban = BanListStore(db)

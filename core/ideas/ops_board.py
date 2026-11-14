@@ -30,6 +30,7 @@ import httpx
 from fastapi import APIRouter, Request   # module level: with postponed annotations FastAPI resolves 'Request' from these globals
 
 import ai_state
+from shared import collector_state   # T-3475: the one reader of the rest cycle's record
 from shared.observability.ops_minutes import counts_as_server_error, minute_stats, request_weight
 from shared.observability.percentile import nearest_rank
 from shared.observability.redact import redact_text
@@ -513,41 +514,7 @@ def build_card(card: str, label: str, service: str, probe_name: str | None, *, s
 
 COLLECTOR_CARD = "collector"
 COLLECTOR_REST_MESSAGE = "Resting until the morning start (it stops on purpose after its after-close work)"
-REST_STATE_FILE = "state.json"   # the host watchdog's state (deploy/docker/watchdog.py), in the read-only watchdog folder
 
-
-def _state_dir() -> Path:
-    """The read-only watchdog folder decisions already mounts (MARKETMIND_STATE_DIR: status.json, restarts.json)."""
-    return Path(os.getenv("MARKETMIND_STATE_DIR", "/var/lib/marketmind"))
-
-
-def night_rest(now: datetime, *, state_dir: Path | None = None, schedule: Any = None) -> dict[str, Any]:
-    """T-2474 (live 30 Oct 21:17: System > Health 'Act now · Down: Live signals' while the collector rested on purpose,
-    and 'AI Ready' while the night rest had stopped Ollama). Is the collector / the whole stack resting by the rest
-    cycle now? The rest cycle (deploy/docker/rest_cycle.py) records in the watchdog state the session whose rest has
-    run: ``rest.collector_rested_session`` (the collector alone, after its own after-close work) and
-    ``rest.rested_session`` (the whole night rest: both projects and the local model runtime). Time only through
-    shared.session: from the earliest pre-open to the F&O close, or on a day the calendar does not verify
-    (``quiet_since`` None), everything should run, so nothing reads as resting (fail closed: a down collector stays
-    act now). Off-market, a marker for the session ``now`` belongs to (``session_of``) or later means resting until
-    the morning start. A missing or unreadable state file is not resting."""
-    import shared.session
-    base = {"collector": False, "stack": False, "session": None, "should_run": True}
-    sched = schedule or shared.session.load()
-    session = shared.session.session_of(now, sched)
-    if session is None or shared.session.quiet_since(now, sched) is None:
-        return base
-    day = session.isoformat()
-    base.update(session=day, should_run=False)
-    try:
-        body = json.loads(((state_dir or _state_dir()) / REST_STATE_FILE).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return base
-    rest = body.get("rest") if isinstance(body, dict) else None
-    rest = rest if isinstance(rest, dict) else {}
-    on_or_after = lambda key: isinstance(rest.get(key), str) and rest[key] >= day   # noqa: E731 - ISO dates
-    stack = on_or_after("rested_session")
-    return {**base, "stack": stack, "collector": stack or on_or_after("collector_rested_session")}
 
 
 COLLECTOR_CLOSED_MESSAGE = "Collector not answering while the market is closed (nothing to capture until the next session)"
@@ -558,13 +525,13 @@ def collector_resting(now: datetime, *, state_dir: Path | None = None, schedule:
     stopped it). The plain words for a collector that does not answer off-market, or None while it must answer. Time
     only through shared.session: in session, in the pre-open or on a day the calendar does not verify (``quiet_since``
     None) a collector that does not answer stays an error (fail closed). Off-market the rest cycle's marker
-    (``night_rest``) says it rests until the morning start; without the marker it is still off-market, nothing to
-    capture, said as such (information, never an error)."""
+    (``shared.collector_state.night_rest``) says it rests until the morning start; without the marker it is still
+    off-market, nothing to capture, said as such (information, never an error)."""
     import shared.session
     sched = schedule or shared.session.load()
     if shared.session.quiet_since(now, sched) is None:
         return None
-    if night_rest(now, state_dir=state_dir, schedule=sched)["collector"]:
+    if collector_state.night_rest(now, state_dir=state_dir, schedule=sched)["collector"]:
         return "Collector resting until the morning start"
     return COLLECTOR_CLOSED_MESSAGE
 
@@ -598,7 +565,7 @@ def restart_signal(now: datetime, *, state_dir: Path | None = None, process_star
         from shared.observability.version import build_info
         process_started = build_info("ideas")["started_at"]
     signals = [(at, "this service started") for at in [_parse_iso(process_started)] if at]
-    folder = state_dir or _state_dir()
+    folder = state_dir or collector_state.watchdog_dir()
     for name in DEPLOY_MARKS:
         path = folder / name
         if path.is_file():   # no mark = no deploy signal
@@ -735,7 +702,7 @@ class OpsBoard:
                  ttl: float | None = None, monotonic: Callable[[], float] = time.monotonic,
                  now: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
                  jobs: Callable[[datetime], dict] = jobs_state, slow: Callable[[], dict] | None = None,
-                 rest: Callable[[datetime], dict] = night_rest,
+                 rest: Callable[[datetime], dict] = collector_state.night_rest,
                  collection: Callable[[], Awaitable[dict]] | None = None, ban: Callable[[], dict] | None = None,
                  schedule: Callable[[], Any] | None = None, quote_stale: Callable[[], float] | None = None,
                  machine: Callable[[], str | None] | None = None, cash: Callable[[datetime], dict] | None = None,

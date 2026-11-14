@@ -45,4 +45,5 @@ def test_the_session_inputs_are_warmed_at_service_start(monkeypatch):
     monkeypatch.setattr(sc._inputs, "warm", lambda key=None, spawn=None: calls.append(key) or True)
     assert sc.warm_inputs() is True and calls == [None]
     lifespan = (Path(__file__).resolve().parents[1] / "src" / "app_factory.py").read_text(encoding="utf-8")
-    assert "warm_inputs()" in lifespan.split("async def lifespan", 1)[1].split("yield", 1)[0]
+    # T-3510: still warmed at start, now off the event loop (warm_session_inputs runs it in a thread)
+    assert "warm_session_inputs(session_controller.warm_inputs)" in lifespan.split("async def lifespan", 1)[1].split("yield", 1)[0]

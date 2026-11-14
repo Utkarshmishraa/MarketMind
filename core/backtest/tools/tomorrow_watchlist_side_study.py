@@ -16,7 +16,7 @@ Fixed before any outcome was computed (PREREG, its digest is the config version 
 * Control: today's list (prefer None: the option side follows the day, a setup keeps its own side; the market not weighed).
 * Variants: PREFERS (setup, day, or none) x MARKETS (none, or trend / nifty_day x downrank / drop) minus the control: 14 tries.
 * The market's side for session d's list: NIFTY 50's closed day and week EMA 9/20 read for the next session (trend: the owner's
-  index rule, config/my_strategies.yaml nifty-trend-* extras.day_week_trend, through backtest.alert_filter.closed_day_week_trend),
+  index rule, config/my_strategies.yaml nifty-trend-* extras.day_week_trend, through shared.contracts.setup_evaluator.closed_day_week_trend),
   or the sign of NIFTY's day move of at least 0.5 % (nifty_day: ideas.tomorrow_watchlist.market_way).
 * A variant passes only with ALL of: H1 mean difference against the control > 0 and t >= MIN_T, > 0 under the stress cost, > 0
   in each half of development, > 0 in at least MIN_YEARS_POSITIVE of its years, and, for a drop variant, against the placebo
@@ -40,7 +40,7 @@ from pathlib import Path
 from statistics import mean
 from typing import Mapping
 
-from backtest.alert_filter import closed_day_week_trend   # the owner's index rule (T-3165), the one reading of it
+from shared.contracts.setup_evaluator import closed_day_week_trend   # the owner's index rule (T-3165), the one reading of it
 from backtest.tools import study_resources
 from backtest.tools import tomorrow_watchlist_stretch_study as base
 

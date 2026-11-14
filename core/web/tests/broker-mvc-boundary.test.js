@@ -45,7 +45,7 @@ describe('broker API MVC boundary', () => {
 
   it('redacts exception details from the browser when saving Kite credentials fails', async () => {
     vi.spyOn(brokerService, 'saveKiteCredentials').mockRejectedValue(new Error('api_secret=fixture-secret; /srv/mia/private.env'));
-    const response = await brokerController.saveKiteCredentials({ headers: new Headers({ host: '127.0.0.1:4000' }), json: async () => ({ api_key: 'k', api_secret: 's' }) });
+    const response = await brokerController.saveKiteCredentials({ headers: new Headers({ host: '127.0.0.1:4000', 'x-marketmind-peer': 'local' }), json: async () => ({ api_key: 'k', api_secret: 's' }) });
 
     expect(response.status).toBe(503);
     expect(await response.json()).toEqual({ detail: 'Kite credentials could not be saved because the MarketMind server is unavailable.' });

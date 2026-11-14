@@ -134,7 +134,7 @@ def _equity_ctx(monkeypatch, universe, sessions):
     monkeypatch.setattr(engine, "liquidity_universe", lambda root, config: universe)
     monkeypatch.setattr(engine, "simulate_equity",
                         lambda *a, eligible_sessions, allow_sell: eligible.append(eligible_sessions) or [])
-    ctx = SimpleNamespace(cache=Cache(), config={}, horizon=1, params={}, families=set(), members_memo={},
+    ctx = SimpleNamespace(history_from=date(2018, 1, 1), cache=Cache(), config={}, horizon=1, params={}, families=set(), members_memo={},
                           equity={"source_interval": "15minute", "bar_minutes": 1, "universe": "total_market",
                                   "notional_rupees": 100000, "min_daily_sessions": 60})
     return ctx, eligible
@@ -165,7 +165,7 @@ def test_members_without_replay_bars_are_counted_not_dropped(monkeypatch, tmp_pa
     universe = _build(folder)
     monkeypatch.setattr(engine, "liquidity_universe", lambda root, config: universe)
     monkeypatch.setattr(engine, "total_market_symbols", lambda root, config, as_of: [])
-    ctx = SimpleNamespace(cache=SimpleNamespace(root=Path(".")), config={}, members_memo={})
+    ctx = SimpleNamespace(history_from=date(2018, 1, 1), cache=SimpleNamespace(root=Path(".")), config={}, members_memo={})
     gaps: dict = {}
     engine.record_unreplayed_members(ctx, ["LIQUID", "NEWNAME"], gaps)       # GONE has no replay bars (delisted)
     assert [(r["symbol"], r["reason_code"], r["sessions"]) for r in gaps.values()] == [("GONE", "NO_REPLAY_BARS", 6)]
@@ -248,7 +248,7 @@ def _real_option_ctx(monkeypatch, captured, pick):
     monkeypatch.setattr(engine, "daily_contexts", lambda symbol, bars: [SimpleNamespace(session=b.session) for b in bars])
     monkeypatch.setattr(engine, "_has_file", lambda cache, tradingsymbol: tradingsymbol in premium)
     monkeypatch.setattr(engine, "trial_day_ideas", probe)                     # an option family's per-session call
-    ctx = SimpleNamespace(cache=Cache(), config={}, families=set(), horizon=1, params={}, model={})
+    ctx = SimpleNamespace(history_from=date(2018, 1, 1), cache=Cache(), config={}, families=set(), horizon=1, params={}, model={})
     return ctx, seen
 
 

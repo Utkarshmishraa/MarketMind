@@ -308,6 +308,37 @@ def parse_board_meetings(payload, *, fetched_at: datetime, source_url: str,
     return events
 
 
+def parse_corporate_actions(payload, *, fetched_at: datetime, source_url: str,
+                            universe: set[str] | None = None) -> list[dict]:
+    """T-3552: NSE /api/corporates-corporateActions?index=equities rows (read 14 Nov 2026 in a browser: a JSON list of
+    {symbol, comp, series, subject, exDate '16-Nov-2026', recDate, bcStartDate, bcEndDate, faceVal, isin,
+    caBroadcastDate}). One CORP_ACTION event per equity row on its ex-date (the day NSE's F&O adjustment takes effect);
+    no publication time is given (caBroadcastDate is null), so known_at = first seen (merge keeps the earliest).
+    Rows of other series (bonds, InvITs) and rows without a readable ex-date are skipped."""
+    events = []
+    for row in _rows(payload):
+        symbol = str(row.get("symbol") or "").strip().upper()
+        if not symbol or str(row.get("series") or "").strip().upper() != "EQ" or not _in_universe(symbol, universe):
+            continue
+        try:
+            day = _nse_date(str(row.get("exDate") or ""))
+        except ValueError:
+            continue
+        try:
+            record_day = _nse_date(str(row.get("recDate") or "")).isoformat()
+        except ValueError:
+            record_day = None
+        subject = re.sub(r"\s+", " ", str(row.get("subject") or "")).strip()[:300]
+        broadcast = _nse_timestamp(row.get("caBroadcastDate"))
+        events.append({"event_type": "CORP_ACTION", "symbol": symbol, "date": day.isoformat(), "time": None,
+                       "title": subject or "Corporate action", "source_url": source_url,
+                       "known_at": min(broadcast or fetched_at, fetched_at).isoformat(),
+                       "fetched_at": fetched_at.isoformat(), "source": "nse_corporate_actions",
+                       "details": {"company": str(row.get("comp") or "")[:120], "subject": subject,
+                                   "record_date": record_day, "face_value": str(row.get("faceVal") or "")[:12] or None}})
+    return events
+
+
 def parse_fo_ban(text: str, *, fetched_at: datetime, source_url: str) -> tuple[date, list[str], list[dict]]:
     """fo_secban.csv: 'Securities in Ban For Trade Date 05-OCT-2026:' then '1,SYMBOL' lines.
     An empty list (no securities in ban) is valid and returned as zero events for that date."""

@@ -113,12 +113,21 @@ def _read_meta(path: Path) -> dict:
                                                                   "last": (payload.get("candles") or [[None]])[-1][0]}
 
 
-def _group_contracts(rows: list[dict]) -> dict[str, list[Contract]]:
+def _group_contracts(rows: list[dict], pool: dict | None = None) -> dict[str, list[Contract]]:
+    """Contracts by underlying. ``pool`` (T-3480): one Contract object per distinct contract across every catalogue
+    snapshot a Cache groups (a daily snapshot repeats almost all of the day before's ~90k contracts; each snapshot kept
+    its own copies, so a worker grew by tens of MB with every snapshot it touched). Equal values, so equal results."""
     grouped: dict[str, list[Contract]] = {}
     for r in rows:
-        grouped.setdefault(r["name"], []).append(Contract(
-            r["tradingsymbol"], int(r["instrument_token"]), r["name"], date.fromisoformat(r["expiry"]),
-            float(r["strike"]), r["option_type"], int(r["lot_size"])))
+        fields = (r["tradingsymbol"], int(r["instrument_token"]), r["name"], date.fromisoformat(r["expiry"]),
+                  float(r["strike"]), r["option_type"], int(r["lot_size"]))
+        if pool is None:
+            contract = Contract(*fields)
+        else:
+            contract = pool.get(fields)
+            if contract is None:
+                contract = pool[fields] = Contract(*fields)
+        grouped.setdefault(r["name"], []).append(contract)
     return grouped
 
 
@@ -193,11 +202,46 @@ def _snapshot_payload(path: Path) -> dict:
 
 def merge_candles(*sources: list[list]) -> list[list]:
     """Union by candle timestamp (later sources win); sorted by time."""
-    merged: dict[str, list] = {}
+    merged = CandleMerge()
     for rows in sources:
-        for row in rows or []:
-            merged[str(row[0])] = row
-    return [merged[key] for key in sorted(merged)]
+        merged.add(rows)
+    return merged.rows()
+
+
+class CandleMerge:
+    """``merge_candles`` over sources added one at a time (T-3480). While every row so far has a later timestamp than
+    the one before (yearly partitions in order: the common case) the sources are only chained, with no timestamp dict;
+    from the first repeated or earlier timestamp on, a dict keyed by timestamp (later sources win), whose overwritten
+    rows are freed as soon as their source is. Same rows in the same order as one dict over all sources."""
+
+    def __init__(self) -> None:
+        self.parts: list[list] = []
+        self.last: str | None = None
+        self.by_ts: dict[str, list] | None = None
+
+    def add(self, rows: list[list] | None) -> None:
+        if not rows:
+            return
+        if self.by_ts is None:
+            last = self.last
+            for row in rows:
+                key = str(row[0])
+                if last is not None and not key > last:
+                    break
+                last = key
+            else:
+                self.parts.append(rows)
+                self.last = last
+                return
+            self.by_ts = {str(row[0]): row for part in self.parts for row in part}
+            self.parts = []
+        for row in rows:
+            self.by_ts[str(row[0])] = row
+
+    def rows(self) -> list[list]:
+        if self.by_ts is None:
+            return [row for part in self.parts for row in part]
+        return [self.by_ts[key] for key in sorted(self.by_ts)]
 
 
 def by_session(bars) -> dict[date, list[Bar]]:
@@ -361,6 +405,7 @@ class Cache:
         self.filled: dict[tuple[str, str], dict[date, str]] = {}    # (kind, symbol) -> {session: fill source}
         self.refused: dict[tuple[str, str], dict] = {}             # T-2799: (kind, symbol) -> what the check dropped
         self._bands: dict[str, dict[str, tuple[float, float]]] = {}  # T-2811: symbol -> daily (low, high) per session
+        self._contract_pool: dict[tuple, Contract] = {}             # T-3480: one object per contract, every snapshot
 
     def _paths(self, kind: str, symbol: str) -> list[Path]:
         own = self.own / kind / f"{file_name(symbol)}.json"
@@ -393,15 +438,18 @@ class Cache:
     def payloads(self, kind: str, symbol: str) -> list[tuple[Path, dict]]:
         """(path, parsed file) of every readable cache file of one series, in merge order (``_paths``). T-2645: the
         coverage report reads each file once and passes them to ``candles``."""
-        out = []
+        return list(self._each_payload(kind, symbol))
+
+    def _each_payload(self, kind: str, symbol: str):
+        """``payloads`` one file at a time (T-3480: ``candles`` merges each before the next is read)."""
         for p in self._paths(kind, symbol):
             if not p.is_file():
                 continue
             try:
-                out.append((p, _read_json(p)))
+                payload = _read_json(p)
             except (OSError, ValueError, EOFError):
                 continue
-        return out
+            yield p, payload
 
     def candles(self, kind: str, symbol: str, payloads: list[tuple[Path, dict]] | None = None) -> list[list]:
         # T-820: when Kite re-adjusted this symbol (corporate action), the refetched archive file carries a 'readjusted'
@@ -409,21 +457,31 @@ class Cache:
         # on duplicate timestamps (pre-split prices beside adjusted ones), so they are not merged in. Each file is read once.
         # T-2798: the backtest's own yearly store refetched whole after a re-adjustment (its meta.json 'readjusted'
         # header) is such a consistent series too; the evening caches and older copies then never override it.
+        # T-3480: files are read one at a time and merged as they come (CandleMerge), so a series never holds every
+        # file's parsed rows plus a timestamp dict of them at once.
         existing = set(self.existing_paths(kind, symbol))
         partitions = self.partition_dir(kind, symbol)
         own_readjusted = (self.own_meta(kind, symbol).get("readjusted") if (partitions / "meta.json").is_file()
                           else None)
-        series, adjusted = [], []
-        for p, payload in (self.payloads(kind, symbol) if payloads is None else payloads):
+        series: CandleMerge | None = CandleMerge()
+        adjusted: CandleMerge | None = None   # once a re-adjusted file is seen, only re-adjusted files count
+        source = self._each_payload(kind, symbol) if payloads is None else payloads
+        for p, payload in source:
             rows = payload.get("candles") or []
             if p in existing and payload.get("readjusted"):
-                adjusted.append(rows)
+                adjusted, series = adjusted or CandleMerge(), None
+                adjusted.add(rows)
                 self.readjusted_symbols[(kind, symbol)] = str((payload["readjusted"] or {}).get("detected_at", ""))
             elif own_readjusted and p.parent == partitions:
-                adjusted.append(rows)
+                adjusted, series = adjusted or CandleMerge(), None
+                adjusted.add(rows)
                 self.readjusted_symbols[(kind, symbol)] = str(own_readjusted.get("detected_at", ""))
-            series.append(rows)
-        return self._checked(kind, symbol, self._vix_fill(kind, symbol, merge_candles(*(adjusted or series))))
+            elif series is not None:
+                series.add(rows)
+            del payload, rows
+        merged = (adjusted if adjusted is not None else series).rows()
+        del source, series, adjusted
+        return self._checked(kind, symbol, self._vix_fill(kind, symbol, merged))
 
     def _checked(self, kind: str, symbol: str, rows: list[list]) -> list[list]:
         """T-2799: the merged series without invalid bars (``valid_candles``) and without the bars from before the
@@ -487,7 +545,7 @@ class Cache:
         return merge_candles(rows, extra) if extra else rows
 
     def bars(self, kind: str, symbol: str) -> list[Bar]:
-        return bars_from_kite(self.candles(kind, symbol))
+        return bars_from_kite(self.candles(kind, symbol), release=True)   # T-3480: the rows are this call's own
 
     def evening_bars(self, interval: str, symbol: str) -> list[Bar]:
         """T-1741: the evening Kite bars of ``interval`` for ``symbol`` (``evening_fill.stock_<interval>``, e.g. the
@@ -551,7 +609,7 @@ class Cache:
                 file_key = str(path) if path is not None else "NONE"
                 if file_key not in self._by_file:
                     payload = _read_json_or_empty(path) if path is not None else {}
-                    self._by_file[file_key] = _group_contracts(payload.get("rows") or [])
+                    self._by_file[file_key] = _group_contracts(payload.get("rows") or [], self._contract_pool)
                 self._contracts[key] = self._by_file[file_key]
             else:
                 path = self.root / "catalogue" / "nfo_options.json"
@@ -559,7 +617,7 @@ class Cache:
                     rows = json.loads(path.read_text(encoding="utf-8")).get("rows") or []
                 except (OSError, ValueError):
                     rows = []
-                self._contracts[key] = _group_contracts(rows)
+                self._contracts[key] = _group_contracts(rows, self._contract_pool)
         return self._contracts[key]
 
     def underlyings(self) -> list[str]:
@@ -582,6 +640,35 @@ class Cache:
                 grouped.setdefault(contract.underlying, []).append(contract)
             self._captured = grouped
         return self._captured
+
+
+def _minute_bars_besides(cache, symbol: str, have: set[date]) -> list[Bar]:
+    """The 1-minute bars of ``symbol`` on sessions outside ``have``: what ``intraday_bars`` reads of the archive.
+
+    T-3480: on a Cache the archive's files are first only scanned for their sessions, one file at a time; when every one
+    is in ``have`` (the 5-minute series is complete: the usual night) nothing more is read, since the check of the
+    archive only ever drops rows. Otherwise the archive is read and checked whole as before and only the rows outside
+    ``have`` become Bars (the whole archive was turned into ~1 M Bars to use a few sessions). A row stamped in IST names
+    its session in its first 10 characters; any other stamp is parsed as a Bar would be."""
+    if not isinstance(cache, Cache) or type(cache).bars is not Cache.bars:
+        return cache.bars("minute", symbol)
+    held = {d.isoformat() for d in have}
+
+    def session_of(stamp) -> str:
+        text = str(stamp)
+        if len(text) >= 16 and text[10] == "T" and (text.endswith("+0530") or text.endswith("+05:30")):
+            return text[:10]
+        try:
+            return bars_from_kite([[stamp, 0, 0, 0, 0, 0]])[0].session.isoformat()
+        except (TypeError, ValueError):
+            return "?"   # unreadable: never in ``have``, so the full read below decides
+    if all(session_of(row[0]) in held for _, payload in cache._each_payload("minute", symbol)
+           for row in payload.get("candles") or []):
+        return []
+    rows = cache.candles("minute", symbol)
+    wanted = [row for row in rows if session_of(row[0]) not in held]
+    del rows
+    return bars_from_kite(wanted, release=True)
 
 
 def intraday_bars(cache, interval: str, symbol: str, *,
@@ -611,7 +698,7 @@ def intraday_bars(cache, interval: str, symbol: str, *,
         return bars is not None and covered >= bars * minutes
 
     extra: list[Bar] = []
-    for session, rows in by_session(cache.bars("minute", symbol)).items():
+    for session, rows in by_session(_minute_bars_besides(cache, symbol, have)).items():
         if session in have:
             continue
         if newest is not None and session > newest:
@@ -976,6 +1063,10 @@ class FoMonthlyList:
         rows = sorted((payload.get("lists") or {}).items())
         self.days = [date.fromisoformat(day) for day, _ in rows]
         self.lists = [frozenset(renamed.get(s, s) for s in symbols) for _, symbols in rows]
+        # T-3448: the point-in-time membership history built from the same files (backtest.core.fo_history); None when
+        # the file has none, and research then has no point-in-time stock list (it fails closed)
+        from backtest.core.fo_history import History
+        self.history = History(payload["history"]) if payload.get("history") else None
 
     def in_force(self, session: date) -> frozenset | None:
         """The latest list dated at or before ``session`` (never a later one); None before the first."""

@@ -6,7 +6,7 @@ import {createRequire} from 'node:module';
 import {describe, expect, it} from 'vitest';
 import {alertBox} from '../components/alerts-global/alert-box';
 import {evaluate, handledIds, isAlertRaised, nextRings, shellPollMs, soundsToPlay} from '../components/alerts-global/model';
-import {ideaNotice} from '../lib/ui-core/rail.js';
+import {criticalNotice} from '../lib/ui-core/rail.js';
 
 const require = createRequire(import.meta.url);
 const FX = require('../lib/desk-logic/alerts-fx.js');
@@ -99,11 +99,9 @@ describe('T-3092 flow: how loudly, never whether', () => {
     expect(soundsToPlay(effects)).toEqual([]);
     expect(effects.filter(e => e.event === 'NEW_IDEA')).toHaveLength(20);
   });
-  it('the rail closed: one banner line with the newest idea and the notice', () => {
-    const n = ideaNotice({critical: 0, idea: {word: 'NEW IDEA', contract: 'S1', line: 'x', count: 20, more: '+17 more bullish ideas'}}, false);
-    expect(n.text).toBe('NEW IDEA · S1 · +17 more bullish ideas');
-    expect(ideaNotice({critical: 1, idea: {word: 'NEW IDEA'}}, false)).toBeNull();
-    expect(ideaNotice({critical: 0, idea: {word: 'NEW IDEA'}}, true)).toBeNull();
+  it('owner 13 Nov: an idea never shows a banner over the Market strip; only a critical alert does', () => {
+    expect(criticalNotice({critical: 0, idea: {word: 'NEW IDEA', contract: 'S1'}}, false)).toBeNull();
+    expect(criticalNotice({critical: 1, top: {word: 'YOUR STOP', contract: 'X'}}, false).text).toBe('Critical alert: YOUR STOP · X');
   });
 });
 

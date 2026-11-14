@@ -35,8 +35,9 @@ CLOCK = datetime(2026, 10, 5, 10, 35, tzinfo=IST)
 
 
 def _chain(leg: dict) -> dict:
-    return {"symbol": "X", "source": "KITE_LIVE", "timestamp": (CLOCK - timedelta(seconds=10)).isoformat(),
-            "lot_size": None, "strikes": [{"strikePrice": 100.0, "CE": leg, "PE": {}}]}
+    at = (CLOCK - timedelta(seconds=10)).isoformat()   # T-3490: the leg's own quote stamp is the one aged
+    return {"symbol": "X", "source": "KITE_LIVE", "timestamp": at,
+            "lot_size": None, "strikes": [{"strikePrice": 100.0, "CE": {"timestamp": at, **leg}, "PE": {}}]}
 
 
 @pytest.fixture

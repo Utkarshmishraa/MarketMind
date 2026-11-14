@@ -252,6 +252,13 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
     app.include_router(pullback_router(_personal))  # owner 7 Nov: the Pullback read panel, stored reads only
     from trades.at_open import holdings_router
     app.include_router(holdings_router(_personal))  # T-2959: the holdings at the GIFT NIFTY implied open (RESEARCH)
+    from trades.strategies import StrategyBook, ideas_feed, strategies_router
+    _strategies = StrategyBook(_repo, feed=ideas_feed)   # T-3552: the forward view reads the ideas event feed
+    app.include_router(strategies_router(_strategies))  # T-3525: strategies (parent + legs); the owner confirms groupings
+    from trades.strategy_workbench import Workbench, workbench_router
+    app.include_router(workbench_router(Workbench(_strategies)))  # T-3527: payoff, Greeks, stress, margin (read only)
+    from trades.portfolio_risk import PortfolioRisk, portfolio_risk_router
+    app.include_router(portfolio_risk_router(PortfolioRisk(_personal, _strategies)))  # T-3528: portfolio risk, information only
     from trades.kite_calcs import kite_calcs_router
     app.include_router(kite_calcs_router())  # T-3397: the charges check and your Kite alerts (market-data reads, read only)
 

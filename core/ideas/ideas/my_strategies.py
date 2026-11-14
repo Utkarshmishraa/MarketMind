@@ -6,7 +6,7 @@ family here is Ready, verified unless the one proof rule says so (card_readiness
 stays RESEARCH until the owner's rule moves it).
 
 Detection: a pass in the ideas service on bars it already holds (why not the collector: docs/DECISIONS.md). The rule is the
-research evaluator itself (backtest.alert_filter, the same ``crossed``, Supertrend floor, volume-off-for-an-index and session-open
+research evaluator itself (shared.contracts.setup_evaluator, the same ``crossed``, Supertrend floor, volume-off-for-an-index and session-open
 anchor), so a setup runs live as it was tested. This module is pure given the bars and the clock; ``IdeasService`` reads the bars.
 
 * Closed candles only. Today's candles come from 1-minute bars, anchored on the session's real open (shared.session.fetch_start):
@@ -74,7 +74,7 @@ class Strategy:
     universe: str
     evidence: str
     backtest: dict
-    config: dict                  # settings with live_settings over them, checked by alert_filter.validate_config
+    config: dict                  # settings with live_settings over them, checked by setup_evaluator.validate_config
     live_note: str = ""           # what differs from the setup as tested, stated on its alerts
     watchlist: frozenset | None = None   # option roots watched; None: its whole group; empty: fires nothing
     stop_atr: float | None = None        # its own stop in ATR; None: the file's
@@ -144,9 +144,9 @@ class Row:
 
 
 def _af():
-    """The research evaluator, imported when a setup is read or judged: the store and the route's label reads stay light."""
-    from backtest import alert_filter
-    return alert_filter
+    """The setup evaluator (shared.contracts.setup_evaluator), imported when a setup is read or judged: the store and the route's label reads stay light."""
+    from shared.contracts import setup_evaluator
+    return setup_evaluator
 
 
 def is_mine(family: str | None) -> bool:
@@ -350,10 +350,10 @@ def _signal(strategy: Strategy, row: Row, at_close: datetime, verdict: dict, mem
     """The route's signal of a candle that qualified, None when it has no ATR to place the stop."""
     af = _af()
     minutes = strategy.minutes
-    view = af._Known(row.symbol, row.bars, at_close, memo)
+    view = af.KnownBars(row.symbol, row.bars, at_close, memo)
     candles = view.candles(minutes)
     last = candles[-1]
-    atr = ind.atr(*af._hlc(candles), ATR_PERIOD)[-1]
+    atr = ind.atr(*af.hlc(candles), ATR_PERIOD)[-1]
     if atr is None or atr <= 0:
         return None
     side = SIDES[strategy.direction]
@@ -395,7 +395,7 @@ def scan(settings: Settings, rows: Iterable[Row], nifty: Sequence[Bar] | None, a
         known_to = min(at, row.bars[-1].ts + ONE_MINUTE)   # a series that lags judges only what it has closed
         memo: dict = {}
         for strategy in live:
-            if strategy.universe != "all" and not af._who_matches(strategy.universe, _facts(row, strategy, known_to)):
+            if strategy.universe != "all" and not af.who_matches(strategy.universe, _facts(row, strategy, known_to)):
                 continue
             if strategy.watchlist is not None and row.symbol.upper() not in strategy.watchlist:
                 continue
@@ -529,7 +529,8 @@ def nightly_of(family: str, view: dict | None = None) -> dict:
     rule = next((r for r in body.get("rules") or [] if r.get("name") == family), None)
     if rule is None:
         return {"state": "UNAVAILABLE", "reason": f"{family} is not in the research rule library yet"}
-    out = {"state": rule.get("state"), "session": body.get("session"), "built_at": body.get("built_at"), "reason": rule.get("reason")}
+    out = {"state": rule.get("state"), "session": body.get("session"), "built_at": body.get("built_at"), "reason": rule.get("reason"),
+           "survivorship": survivorship_of(rule, body)}
     key, line = next(iter((rule.get("tiers") or {}).items()), (None, None))
     if rule.get("state") in ("OK", "WAITING_BUDGET") and line:
         p, f = line.get("primary") or {}, line.get("forward") or {}
@@ -556,6 +557,22 @@ TILT_BASIS = (f"By market type, {TILT_LABEL}: a label, never a gate. Backtest: t
               f"{rr.MIN_N} or more and a mean at or below zero, otherwise not clear (no multiple-test adjustment: hence uncalibrated). "
               f"Live: paper trades with a recorded quote, by the market type stored at entry; {rr.MIN_N} or more with a mean at or below "
               "zero lower the tilt one step; the live record alone never raises it.")
+
+
+# T-3500 (review 13 Nov 2026): the research library grades a stock rule on TODAY's F&O list for every past date while
+# backtest.yaml fo_membership.research_rules is off (the dated history covers Jan 2018 onward, T-3524; development starts June 2016, so it is not on yet):
+# stocks that left F&O are missing and the ones that joined late are read back in time. Every tilt of such a row says so.
+SURVIVORSHIP_WORDS = ("Stocks: graded on today's F&O list for every past date (survivorship: stocks that left F&O are missing), "
+                      "so a stock figure may read better than it was.")
+POINT_IN_TIME = "POINT_IN_TIME_FO_MEMBERSHIP"   # backtest.research_rules Data.fo_basis()["basis"] when the switch is on
+
+
+def survivorship_of(rule: dict, body: dict) -> bool:
+    """True when ``rule`` reads F&O stocks and the night's stock universe was not the dated F&O membership (T-3448)."""
+    if "FNO_STOCKS" not in (rule.get("universe") or ()):
+        return False
+    basis = body.get("fo_stock_universe")
+    return not (isinstance(basis, dict) and basis.get("basis") == POINT_IN_TIME)
 
 
 def market_of_label(label: str | None) -> str:
@@ -587,7 +604,8 @@ def market_tilt(forward: dict | None, nightly: dict | None) -> dict:
                    if bt and bt.get("n") and bt.get("mean_net_pct") is not None else "backtest none")
         live_said = (f"live {live['mean_net_r']:+.3f} R on {live['trades']}" if live and live.get("trades") else "live none yet")
         parts.append(f"{m}: {tilt} ({bt_said}; {live_said})")
-    return {"label": TILT_LABEL, "basis": TILT_BASIS, "cells": cells,
+    basis = TILT_BASIS + (" " + SURVIVORSHIP_WORDS if (nightly or {}).get("survivorship") else "")
+    return {"label": TILT_LABEL, "basis": basis, "cells": cells,
             "line": f"By market type ({TILT_LABEL}, a label): " + "; ".join(parts) + "."}
 
 

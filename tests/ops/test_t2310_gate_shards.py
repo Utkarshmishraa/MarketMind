@@ -172,6 +172,21 @@ def test_failure_detail_keeps_the_assertion_text_before_the_tail():
     assert "... 120 more failure lines" in gs.failure_detail(many)
 
 
+def test_failure_detail_names_a_failed_windows_script_test_and_why():
+    """Old behaviour (gate 384818ec, 14 Nov): the Windows script tests' verdict showed only the last 15 lines of the
+    runner's log, another test's passing output; the failed test's name and its FAIL: line were cut."""
+    log = ("  Test-NightlyCompact.ps1 failed\n"
+           "FAIL: dry run lacks '--network none': {\"ok\": true, \"action\": \"skip\"}\n"
+           + "".join(f"ok   case {i}\n" for i in range(40))
+           + "[FAIL] Windows script tests — 1 of 14 scripts failed: Test-NightlyCompact.ps1\n"
+           + "".join(f"ok   tail {i}\n" for i in range(20)))
+    detail = gs.failure_detail(log)
+    assert "  Test-NightlyCompact.ps1 failed" in detail
+    assert "FAIL: dry run lacks '--network none'" in detail
+    assert detail.index("FAIL: dry run lacks") < detail.index("--- end of the log:")
+    assert "ok   case 3\n" not in detail
+
+
 def test_the_impact_gate_verdict_prints_why_a_guard_shard_failed(tmp_path):
     """Old behaviour (31 Oct, dff9958e): the verdict printed the FAILED lines and the last 15 log lines, sorted with
     the other verdicts, so the guard's assertion text was lost."""

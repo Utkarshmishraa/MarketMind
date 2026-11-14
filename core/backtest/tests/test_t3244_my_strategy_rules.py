@@ -59,6 +59,9 @@ def test_an_unavailable_row_is_listed_with_its_reason_and_never_run(tmp_path):
         development = {"2024-01-01"}
         holdout_from = None
 
+        def fo_basis(self):   # T-3448: the report names its F&O list basis; that is a label, not a data read
+            return None
+
         def __getattr__(self, name):
             raise AssertionError("an UNAVAILABLE row reads no data")
 

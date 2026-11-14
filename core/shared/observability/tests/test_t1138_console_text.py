@@ -16,6 +16,9 @@ def test_known_events_read_as_sentences_and_unknown_ones_as_words():
     assert sentence('kite_session_invalid', 'kite_session_invalid').startswith('Kite session is not valid')
     assert sentence('schema_migrated table=ideas rows=3') == 'Schema migrated: table ideas, rows 3'
     assert sentence('Connection error: 1006 - closed') == 'Connection error: 1006 - closed'   # plain text stays
+    # T-3476: the ai service's state line per news turn
+    assert sentence('news_state run=OK new=3 stored=40 sources=22/24 briefing=OK next_in_s=900') == (
+        'News: run OK, 3 new of 40 stories, 22/24 feeds answered, briefing OK, next run in 900 s')
 
 
 def test_text_line_is_the_level_and_one_sentence_docker_shows_time_and_container():

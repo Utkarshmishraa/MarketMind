@@ -1,0 +1,17 @@
+{
+  "ticket": "T-3529",
+  "program": "T-3527 multi-leg strategy platform (owner 14 Nov 2026), research lane",
+  "registered": "2026-11-14",
+  "status": "NOT CERTIFIED",
+  "hypothesis": "A research library row's entry signal adds value to a defined-risk option structure: the structure entered on the signal's sessions earns a higher return on its maximum risk, after spreads and charges, than the same structure entered on random sessions of the same split.",
+  "signals": {"source": "backtest/studies/research_rules.yaml", "rows": ["FLAG_POLE", "CUP_HANDLE", "DOUBLE_TOP_BOTTOM"], "reading": "primary", "underlyings": ["NIFTY", "BANKNIFTY"], "why_index_only": "stock options in the money at expiry settle physically (core/config/strategy_math.yaml market_facts, Zerodha physical settlement policy, retrieved 2026-11-14)"},
+  "templates": ["BULL_CALL_DEBIT", "BEAR_PUT_DEBIT", "BULL_PUT_CREDIT", "BEAR_CALL_CREDIT", "LONG_STRADDLE", "IRON_CONDOR"],
+  "template_values": "core/config/multileg_research.yaml (legs, strike rules, exits; all UNCALIBRATED house choices fixed before any result is read)",
+  "rows": "one research row per template x signal (ML_<TEMPLATE>_<SIGNAL>), each with its matched control row CONTROL_ML_<TEMPLATE>_<SIGNAL>; directional templates take the signals of their side only",
+  "splits": {"development": "research split selection window (index_study_common SELECTION_END)", "confirmation": "research split out-of-sample window (OOS_FROM), inside research development", "holdout": "never read; embargo sessions never read"},
+  "control": "the same template, underlying, side, split, exits and costs entered on control.draws_per_unit random sessions per signal unit (seeded), excluding the row's signal sessions; controls are no tries",
+  "pricing": "REAL legs on stored option candles; otherwise the backtest's MODELLED Black-Scholes premium path; any MODELLED leg makes the unit MODELLED: screen only, never certifiable",
+  "metrics": ["n", "max loss after costs", "return on max risk", "win rate", "expectancy in rupees with a session-bootstrap 95 % interval of the return on max risk", "max drawdown", "share of units REAL vs MODELLED", "coverage of contracts used", "incremental return on max risk over the control with a Welch 95 % interval"],
+  "decision_rule": "a row may be proposed to the owner only when its layer is REAL_OPTION, each split holds at least proposal.min_units closed units and the confirmation incremental interval is above 0; certification and approval stay with the owner",
+  "trials": "one try per research row per research version in backtest.trial_ledger (source MULTILEG_RESEARCH)"
+}

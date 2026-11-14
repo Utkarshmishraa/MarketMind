@@ -1,5 +1,4 @@
 """Bounded asynchronous telemetry. No network call runs on a request thread."""
-import contextvars
 import hashlib
 import asyncio
 import json
@@ -18,11 +17,11 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 from shared.observability.redact import redact_text
+from shared.observability.request_context import correlation_id, request_id   # T-3502: forwarded by service_headers
 from shared.observability.service_token import telemetry_headers   # T-1190; T-3415: or the telemetry token
 from shared.observability.step_timing import parse_server_timing   # T-1928
 from shared.observability.settings import get as get_setting
 
-request_id = contextvars.ContextVar('telemetry_request_id', default=None)
 SENSITIVE = re.compile(r'token|secret|password|authorization|cookie|credential|api.?key|account|email|phone|chat.?id', re.I)
 
 
@@ -318,6 +317,7 @@ class RequestTelemetry:
         supplied_correlation = headers.get(b'x-correlation-id', b'').decode('ascii', errors='ignore')
         correlation = supplied_correlation if re.fullmatch(r'[A-Za-z0-9_-]{1,80}', supplied_correlation) else identifier
         token = request_id.set(identifier)
+        correlation_token = correlation_id.set(correlation)   # T-3502: service_headers() forwards it downstream
         sample = bytearray()
         response_sample = bytearray()
         # T-2508 R2: trades' tracked-setup routes only (/api/trades, /active, /<id>/observations), as before the rename; the
@@ -374,6 +374,7 @@ class RequestTelemetry:
                     streaming=streaming, **_route_and_caller(scope, headers),
                     request=decoded(sample, received), response=decoded(response_sample, sent),
                     dropped_events=self.client.dropped)
+            correlation_id.reset(correlation_token)
             request_id.reset(token)
 
 

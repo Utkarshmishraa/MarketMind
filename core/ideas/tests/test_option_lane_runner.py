@@ -82,10 +82,10 @@ class Lane:
                         pending=self.pending, mine=my_strategies.Settings())
 
 
-def _good(contract, now, bid=24.9, ask=25.2, oi=60000, age_s=1.0):
+def _good(contract, now, bid=24.9, ask=25.2, oi=150000, age_s=1.0):   # T-3558: 300 lots of 500, volume 120 lots
     return ({"tradingsymbol": contract["tradingsymbol"], "source": "KITE_WS_LIVE",
              "timestamp": (now - timedelta(seconds=age_s)).isoformat(),
-             "leg": {"bidprice": bid, "askPrice": ask, "openInterest": oi}}, None)
+             "leg": {"bidprice": bid, "askPrice": ask, "openInterest": oi, "bidQty": 100000, "askQty": 100000, "totalTradedVolume": 60000}}, None)
 
 
 def _run(lane: Lane, minute: int, lag_s: float = 3.0) -> list[LaneResult]:
@@ -115,19 +115,22 @@ def test_a_trigger_becomes_one_alert_through_the_alert_service_with_its_delay(st
     assert result.state == "ALERTED" and result.delay_s == 5.0   # 09:25:00 close, written 09:25:05
     assert result.check == {"passed": True, "failed_check": None, "words": "Alert sent"}
     assert (result.symbol, result.side, result.family, result.source) == ("RELIANCE", "CE", "INTRADAY_BREAKOUT", "watchlist")
-    assert result.contract == "RELIANCE26NOV1520CE" and result.quote["oi_lots"] == 120.0 and result.idea_id
+    assert result.contract == "RELIANCE26NOV1520CE" and result.quote["oi_lots"] == 300.0 and result.idea_id
     inbox = _rows(store, "SELECT * FROM notification_inbox WHERE category='OPTION_IDEA'")
     assert len(inbox) == 1 and inbox[0]["status"] == "PENDING_APPROVAL"
     assert inbox[0]["title"].startswith("RELIANCE 1520 CE · entry 25.2 · stop ") and inbox[0]["title"].endswith("· Alert sent")
-    assert "OI 120 lots" in inbox[0]["title"] and "spread 0.6%" in inbox[0]["title"] and "· 5 s" in inbox[0]["title"]
-    alerts = _rows(store, "SELECT * FROM alerts")
-    assert len(alerts) == 1 and alerts[0]["kind"] == "NEW_IDEA" and alerts[0]["state"] == "FIRING"
+    assert "OI 300 lots" in inbox[0]["title"] and "spread 0.6%" in inbox[0]["title"] and "· 5 s" in inbox[0]["title"]
+    # T-3549: on the live store the alert waits for the Desk's confirmation step (no sound yet, nothing to take back);
+    # its NEW_IDEA is held as one CONFIRMING track naming the Desk row (test_t3549_alert_lifecycle drives the send)
+    assert _rows(store, "SELECT * FROM alerts") == []
+    held = _rows(store, "SELECT state, alert_kind, held_ref FROM alert_lifecycle")
+    assert held == [{"state": "CONFIRMING", "alert_kind": "NEW_IDEA", "held_ref": inbox[0]["event_id"]}]
     idea = _rows(store, "SELECT * FROM ideas")
     assert len(idea) == 1 and idea[0]["family"] == "INTRADAY_BREAKOUT" and idea[0]["status"] == "ACTIVE"
     log = _rows(store, "SELECT * FROM option_lane_log")
     assert [(r["state"], r["delay_s"], r["tradingsymbol"]) for r in log] == [("ALERTED", 5.0, "RELIANCE26NOV1520CE")]
     assert log[0]["bar_close_at"] == (OPENED + timedelta(minutes=10)).isoformat()
-    assert json.loads(log[0]["quote_json"])["oi_lots"] == 120.0
+    assert json.loads(log[0]["quote_json"])["oi_lots"] == 300.0
     assert store.own_levels_open(before=DAY)[0]["idea_id"] == idea[0]["idea_id"]   # its exits walk its stored levels
 
 
@@ -136,7 +139,8 @@ def test_the_same_trigger_on_later_closes_is_never_a_second_alert(store):
     _run(lane, 10)
     for minute in (11, 12, 13):
         assert _run(lane, minute) == []
-    assert len(_rows(store, "SELECT * FROM alerts")) == 1 and len(_rows(store, "SELECT * FROM option_lane_log")) == 1
+    # T-3549: one held alert (sent by the Desk's confirmation step), one lane decision
+    assert len(_rows(store, "SELECT * FROM alert_lifecycle")) == 1 and len(_rows(store, "SELECT * FROM option_lane_log")) == 1
     assert lane.quote_reads == 1
 
 
@@ -159,7 +163,7 @@ def test_a_refusal_is_one_not_alerted_row_with_its_quote_and_never_a_sound(store
     assert refused.state == "REFUSED" and refused.check["failed_check"] == "spread" and refused.quote["ask"] == 26.0
     rows = _rows(store, "SELECT * FROM notification_inbox")
     assert len(rows) == 1 and rows[0]["status"] == "ALERT_ONLY"
-    assert rows[0]["title"].endswith("Not alerted: spread 4% (max 1.5%)") and "ask 26" in rows[0]["title"]
+    assert rows[0]["title"].endswith("Not alerted: spread 4% (max 1%)") and "ask 26" in rows[0]["title"]
     assert not _rows(store, "SELECT * FROM ideas")
     assert all(a["severity"] == "info" for a in _rows(store, "SELECT * FROM alerts"))
     _run(lane, 11)
@@ -198,17 +202,57 @@ def _desk_row(store) -> dict:
     return store.inbox.select(statuses=["PENDING_APPROVAL", "ALERT_ONLY"], categories=["OPTION_IDEA"])[0]
 
 
+def _live(item: dict, price: float | None, verdict: str = "OK", chase: str | None = "PASS") -> dict:
+    """This Desk pass's live read of a lane row as card_annotation stamps it: item["liquidity"] (the fresh quote) and
+    the gate's premium_chase check on that quote (SIMULATED prices)."""
+    out = {**item}
+    if price is not None:
+        out["liquidity"] = {"verdict": verdict, "bid": price - 0.1, "ask": price + 0.1, "ltp": price, "spread_pct": 0.8}
+    if chase is not None:
+        out["risk_gate"] = {"verdict": "PASS", "checks": [{"name": "premium_chase", "status": chase, "value": 12.0,
+                                                           "limit": 10.0, "reason": "chase"}]}
+    return out
+
+
 def test_a_lane_row_is_ready_while_its_check_passed_and_the_window_is_open(store):
     from ideas.ideas import desk_action
     _run(Lane(store, _good), 10)
     item = _desk_row(store)
     facts = item["payload"]["option_lane"]
     end = datetime.fromisoformat(facts["window_end"])
-    ready, group = desk_action.lane_verdict(item, facts, item["status"], now=end - timedelta(minutes=1))
+    lv = desk_action.levels_of(item)
+    inside = round((lv["stop"] + lv["t1"]) / 2, 2)
+    ready, group = desk_action.lane_verdict(_live(item, inside), facts, item["status"], now=end - timedelta(minutes=1))
     assert ready["desk_action"] == desk_action.TAKE and group == "take" and ready["why_take"].startswith("Alert sent")
-    late, group = desk_action.lane_verdict(item, facts, item["status"], now=end)
+    late, group = desk_action.lane_verdict(_live(item, inside), facts, item["status"], now=end)
     assert late["desk_action"] == desk_action.WATCH and group == "too_late"
     assert desk_action.verdict(item, "items")["desk_action"] == desk_action.WATCH   # the real clock is past that window
+
+
+def test_t3489_a_passed_lane_row_is_watch_once_the_live_quote_fails_its_price_checks(store):
+    """T-3489: 8 minutes after firing (10:08 on the fixed clock) the row is judged on THIS pass's live quote, never its
+    firing-time facts: a premium through the stop, at T1, past the chase limit, or no fresh OK quote is WATCH."""
+    from ideas.ideas import desk_action
+    _run(Lane(store, _good), 10)
+    item = _desk_row(store)
+    facts = item["payload"]["option_lane"]
+    at = datetime.fromisoformat(facts["fired_at"]) + timedelta(minutes=8)
+    assert at < datetime.fromisoformat(facts["window_end"])
+    lv = desk_action.levels_of(item)
+    inside = round((lv["stop"] + lv["t1"]) / 2, 2)
+
+    def judge(row):
+        return desk_action.lane_verdict(row, facts, item["status"], now=at)
+    below, group = judge(_live(item, round(lv["stop"] - 1, 2)))
+    assert below["desk_action"] == desk_action.WATCH and group == "stopped" and "through the stop" in below["watch_reason"]
+    assert judge(_live(item, lv["t1"]))[1] == "target_hit"
+    assert judge(_live(item, inside, chase="FAIL")) [1] == "chased"
+    assert judge(_live(item, inside, chase=None))[1] == "no_price"            # the chase was not judged: fails closed
+    assert judge(_live(item, inside, chase="UNAVAILABLE"))[1] == "no_price"   # a stale / future quote at the gate
+    assert judge(_live(item, inside, verdict="THIN"))[1] == "liquidity"
+    assert judge(_live(item, inside, verdict="NO_QUOTE"))[1] == "no_price"
+    assert judge(_live(item, None, chase=None))[0]["desk_action"] == desk_action.WATCH   # no live read at all
+    assert judge(_live(item, inside))[0]["desk_action"] == desk_action.TAKE
 
 
 def test_a_refused_lane_row_stays_watch_with_its_words(store):
@@ -217,5 +261,5 @@ def test_a_refused_lane_row_stays_watch_with_its_words(store):
     item = _desk_row(store)
     out, group = desk_action.lane_verdict(item, item["payload"]["option_lane"], item["status"],
                                           now=OPENED + timedelta(minutes=11))
-    assert out == {"desk_action": desk_action.WATCH, "watch_reason": "Not alerted: spread 4% (max 1.5%)"}
+    assert out == {"desk_action": desk_action.WATCH, "watch_reason": "Not alerted: spread 4% (max 1%)"}
     assert group == "liquidity"

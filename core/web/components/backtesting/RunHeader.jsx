@@ -3,7 +3,7 @@
 // parts the server could not read with their reason, and the one Details drawer (./DetailsDrawer, loaded when opened).
 import dynamic from 'next/dynamic';
 import {Chip, useDrawer} from '@/components/ui';
-import {runLine, unreadable} from './view-model';
+import {partNotes, runLine} from './view-model';
 import {useBacktestView} from './use-backtest-view';
 import own from './BacktestScreens.module.css';
 
@@ -13,11 +13,11 @@ const DetailsBody = dynamic(() => import('./DetailsDrawer'), {loading: function 
 export function RunHeader({view, error}) {
   const drawer = useDrawer();
   const line = error ? {word: 'Check', tone: 'act', text: `Could not be read: ${error}`, title: ''} : runLine(view?.run);
-  const bad = unreadable(view?.parts);
+  const notes = partNotes(view?.parts);
   return <div className={own.runBar} data-testid="backtest-run">
     <span className={own.runWord}><Chip tone={line.tone}>{line.word}</Chip></span>
     <span className={own.runText} title={line.title || undefined} data-testid="backtest-run-line">{line.text}</span>
-    {bad.map(p => <span key={p.key} className={own.unread} data-testid="backtest-unreadable" title={p.reason}>{p.label}: could not be read ({p.reason})</span>)}
+    {notes.map(p => <span key={p.key} className={own.unread} data-testid="backtest-unreadable" data-state={p.state} title={p.reason || undefined}>{p.label}: {p.text}</span>)}
     <button type="button" className="ui-btn" data-testid="backtest-details" aria-haspopup="dialog"
       onClick={() => drawer.open({id: 'backtest-details', title: 'Backtest details', size: 'wide', body: <DetailsBody />})}>Details</button>
   </div>;

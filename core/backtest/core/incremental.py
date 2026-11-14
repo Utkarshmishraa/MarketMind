@@ -14,8 +14,9 @@ Two things make the nightly ``run --gate`` fast without changing a single number
    idea of the simulator is still open across R, and so no busy window or open position carries into R. The next
    night recomputes only sessions >= R when the digest of the current inputs before R is unchanged, and keeps the
    stored outputs before R; otherwise (backfill, rewritten history, lot change, new code or settings) that
-   sub-unit is recomputed in full. The store key covers gate_config_version (code + gate settings) plus every other
-   setting that enters a trade, so a code or config change recomputes everything (in parallel). REAL_OPTION is
+   sub-unit is recomputed in full. The store key covers the code and every setting that enters a trade, in parts
+   (T-3481, ``store_key`` / ``unit_key``): a change to the shared part recomputes everything (in parallel), a change
+   to one family's own rule code or config sections only the sub-units that replay that family. REAL_OPTION is
    always recomputed (its option files and catalogue grow every day; it is a few sessions). A missing, corrupt or
    foreign record is a full recompute of that sub-unit, never an error.
 """
@@ -119,31 +120,62 @@ def worker_count(config: dict, now: datetime | None = None, cpus: int | None = N
 # ── store key ─────────────────────────────────────────────────────────────────────────────────────────────────
 
 def store_key(config: dict) -> dict:
-    """Version of everything that enters a stored output: gate_config_version (ideas / strategies / costs /
-    validation / risk.backtest_gate / backtest engine + gate_cache blocks + implementation files, this module
-    included) plus selection.yaml (regime labels), market_rates.yaml and the backtest.yaml keys that choose the
-    inputs (caches, index symbols, universe catalogue, stats regime)."""
+    """Version of everything that enters a stored output, in parts (T-3481). ``shared``: the shared part of the
+    backtest inputs (gate_store.part_digests of gate_store.run_inputs: engine, data, stats, this module, the shared
+    contracts, every setting no family owns) plus selection.yaml (regime labels), market_rates.yaml and the
+    backtest.yaml keys that choose the inputs (caches, index symbols, universe catalogue, stats regime; the engine
+    block without the families' own selection). ``parts``: each family part's own rule code and config sections
+    (gate_store.FAMILY_PARTS). A sub-unit's record is keyed by ``unit_key`` (the shared part plus the parts whose
+    families its layer and symbol replay), so a change to one family's rule recomputes only that family's sub-units.
+    ``key`` covers every part (the run checkpoint)."""
     from backtest.core import gate_store
     version = gate_store.gate_config_version()
-    digest = sha256(f"marketmind-backtest-store-v{STORE_SCHEMA}\n{version}\n".encode())
+    parts = gate_store.part_digests(gate_store.run_inputs())
+    digest = sha256(f"marketmind-backtest-store-v{STORE_SCHEMA}\n{parts['shared']}\n".encode())
     for name in ("selection.yaml", "market_rates.yaml"):
         path = gate_store.CONFIG_DIR / name
         digest.update(name.encode() + b"\n" + (path.read_bytes() if path.is_file() else b"<missing>"))
+    owned = {f for spec in gate_store.FAMILY_PARTS.values() for f in spec["families"]}
+    engine = config.get("engine")
+    if isinstance(engine, dict):   # each family's own selection is in its part
+        engine = {**engine, "families": [f for f in (engine.get("families") or ()) if f not in owned]}
     data, fetch = config.get("data") or {}, config.get("fetch") or {}
-    blocks = {"engine": config.get("engine"), "stats": config.get("stats"), "gate_cache": config.get("gate_cache"),
+    blocks = {"engine": engine, "stats": config.get("stats"), "gate_cache": config.get("gate_cache"),
               "data.existing": data.get("existing"), "data.cache_dir": data.get("cache_dir"),
               "data.storage": data.get("storage"), "fetch.index_symbols": fetch.get("index_symbols"),
               "fetch.total_market_catalogue": fetch.get("total_market_catalogue"),
               "fetch.vix_symbol": fetch.get("vix_symbol")}
     digest.update(json.dumps(blocks, sort_keys=True, default=str).encode())
-    return {"gate_config_version": version, "key": digest.hexdigest()[:16]}
+    shared = digest.hexdigest()[:16]
+    selected = set((config.get("engine") or {}).get("families") or ())   # the run's own selection, per part
+    own = {p: sha256(json.dumps([h, sorted(selected & set(gate_store.FAMILY_PARTS[p]["families"]))]).encode())
+           .hexdigest()[:16] for p, h in parts["parts"].items()}
+    whole = sha256(json.dumps([shared, own], sort_keys=True).encode()).hexdigest()[:16]
+    return {"gate_config_version": version, "key": whole, "shared": shared, "parts": own,
+            "part_layers": {p: list(spec["layers"]) for p, spec in gate_store.FAMILY_PARTS.items()},
+            "part_symbols": gate_store.part_symbols()}
+
+
+def unit_parts(key: dict, layer: str, symbol: str) -> list[str]:
+    """The family parts one sub-unit replays: those whose layers include ``layer`` and, when a part names its
+    symbols, whose symbols include ``symbol``."""
+    return sorted(p for p, layers in key["part_layers"].items()
+                  if layer in layers and (key["part_symbols"].get(p) is None or symbol in key["part_symbols"][p]))
+
+
+def unit_key(key: dict, layer: str, symbol: str) -> str:
+    """The store key of one sub-unit: the shared part plus its own family parts (unit_parts)."""
+    raw = json.dumps([key["shared"], [[p, key["parts"][p]] for p in unit_parts(key, layer, symbol)]],
+                     separators=(",", ":"))
+    return sha256(raw.encode()).hexdigest()[:16]
 
 
 # ── store ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
 class UnitStore:
     """Per sub-unit records ``<dir>/v<schema>/<LAYER>_<interval>/<SYMBOL>.json.gz``, each written atomically by the
-    worker that computed it. A record of another key (code / settings changed) is ignored, never deleted."""
+    worker that computed it. A record of another key (the code or settings of the shared part or of one of its own
+    family parts changed, unit_key) is ignored, never deleted."""
 
     def __init__(self, directory: Path, key: dict) -> None:
         self.directory = Path(directory) / f"v{STORE_SCHEMA}"
@@ -163,7 +195,7 @@ class UnitStore:
                 record = json.load(handle)
             if not isinstance(record, dict) or record.get("schema") != STORE_SCHEMA:
                 return None, "CORRUPT"
-            if record.get("key") != self.key["key"]:
+            if record.get("key") != unit_key(self.key, layer, symbol):
                 return None, "VERSION_CHANGED"
             if record.get("unit") != [layer, interval, symbol]:
                 return None, "CORRUPT"
@@ -182,7 +214,7 @@ class UnitStore:
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
         with gzip.open(tmp, "wt", encoding="utf-8", compresslevel=3) as handle:
-            json.dump({"schema": STORE_SCHEMA, "key": self.key["key"],
+            json.dump({"schema": STORE_SCHEMA, "key": unit_key(self.key, layer, symbol),
                        "gate_config_version": self.key["gate_config_version"], "unit": [layer, interval, symbol],
                        **record}, handle, separators=(",", ":"), default=str)
         os.replace(tmp, path)
@@ -422,6 +454,19 @@ def _real_option(underlying: str) -> dict:
             "layer": REAL_OPTION}
 
 
+def _release_unit_memos() -> None:
+    """T-3480: drop what one unit memoised for its own symbol, so a worker does not grow with every symbol it computes:
+    the daily (low, high) bands of the unit's symbol (Cache._bands) and NIFTY 50's whole intraday series that the
+    BANKNIFTY trial reads (engine._nifty_session; ~1 M minute bars). Both are rebuilt when a later unit needs them."""
+    ctx = _W.get("ctx")
+    if ctx is None:
+        return
+    ctx.__dict__.pop("trial_nifty_memo", None)
+    bands = getattr(ctx.cache, "_bands", None)
+    if bands is not None:
+        bands.clear()
+
+
 def run_unit(task: tuple) -> dict:
     """One unit: ("FO", underlying, intervals, layers) or ("EQ", symbol). Outputs in the serial order."""
     from backtest.core import MODELLED, REAL_OPTION
@@ -435,6 +480,7 @@ def run_unit(task: tuple) -> dict:
             parts.append(_real_option(underlying))
     else:
         parts.append(_equity(task[1]))
+    _release_unit_memos()
     return {"task": task, "trades": [t for p in parts for t in p["trades"]],
             "rejected": [r for p in parts for r in p["rejected"]], "gaps": [g for p in parts for g in p["gaps"]],
             "parts": [{k: p.get(k) for k in ("mode", "reason", "sessions", "computed_sessions")} for p in parts],

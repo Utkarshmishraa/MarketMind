@@ -42,7 +42,7 @@ from collections import Counter
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from backtest.sandbox import lane_check
+from backtest.sandbox import lane_check, lifecycle_replay
 from backtest.sandbox.words import hm as _hm
 from backtest.sandbox.run_day import IST, SANDBOX_DB, copy_database, epoch
 
@@ -603,6 +603,9 @@ def build(run_dir: Path, live_db: Path | None = None, snapshot: Path | None = No
         quiet = quiet_windows(live_path, run["events"], start, end)
 
     lane = lane_block(run_dir)
+    # T-3549: the day's alert lifecycle replayed with the live rule over its recorded Desk verdicts (RECONSTRUCTED)
+    life = (lifecycle_replay.block(live_path, session) if live_path is not None
+            else {"state": "UNAVAILABLE", "reason": "no live record of the day", "label": lifecycle_replay.LABEL})
     sim_counts = Counter(e["stream"] for e in run["events"])
     far = far_from_live(sum(1 for i in sim["ideas"] if i["entered"]),
                         sum(1 for i in live["ideas"] if i["entered"]) if live_path is not None else None)
@@ -618,6 +621,7 @@ def build(run_dir: Path, live_db: Path | None = None, snapshot: Path | None = No
                 "warnings": [*(manifest.get("warnings") or []), *([far] if far else [])]},
         "data_gaps": gap_summary(manifest.get("data_gaps") or []),
         "option_lane": lane,
+        "alert_lifecycle": life,
         "sim": {"basis": SIM_BASIS, "alerts": [i for i in sim["ideas"] if i["entered"]],
                 "watch_only": [i for i in sim["ideas"] if not i["entered"]],
                 "rule_check": {k: v for k, v in checks.items() if k != "by_idea"},
@@ -698,6 +702,8 @@ def markdown(report: dict) -> str:
            f"## Data gaps ({gaps['state']}: {gaps['total']}{'; ' + gaps['plain'] if gaps.get('plain') else ''})", ""]
     out += [f"- {k}: {v}" for k, v in gaps["by_kind"].items()] or ["- none"]
     out += ["", *lane_check.lines(report["option_lane"])]
+    if report.get("alert_lifecycle"):
+        out += ["", *lifecycle_replay.lines(report["alert_lifecycle"])]
     out += ["", f"## Trades, stops and targets (SIMULATED, paper)", "",
             f"{t['ideas']} ideas, {t['entered']} entered: **{t['hit_t1']} hit T1 first, {t['hit_stop']} hit the stop "
             f"first, {t['neither']} neither** (other exit), {t['open']} still open. Net after costs "

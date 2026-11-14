@@ -97,7 +97,7 @@ def test_the_file_is_valid_and_the_owner_five_come_first_each_saying_it_did_not_
     assert by["stock-breakout-ema-45"].live_note == "Without the expiry filter"
     assert by["stock-breakdown-ema-30"].stop_atr == 0.75 and by["stock-breakdown-ema-30"].target_atr == 3.0
     assert by["stock-breakout-ema-45"].target_atr is None and by["banknifty-breakdown-dema-15"].watchlist == frozenset({"BANKNIFTY"})
-    assert "KOTAKBANK" in by["stock-breakout-ema-45"].watchlist and by["other-index-breakdown-dema-45"].watchlist == frozenset()
+    assert "KOTAKBANK" in by["stock-breakout-ema-45"].watchlist and "SENSEX" in by["other-index-breakdown-dema-45"].watchlist   # owner 13 Nov 2026
     two = by["stock-breakdown-ema-30"].config
     assert two["ema"]["slow"] == 17 and two["extras"]["adx"]["rising"] and two["extras"]["gap"]["side"] == "with"
     assert by["banknifty-breakdown-dema-15"].universe == "BANKNIFTY"
@@ -248,7 +248,7 @@ def test_a_series_without_bars_today_is_counted_and_never_read_as_today(tmp_path
 
 
 def test_a_failed_evaluation_never_blocks_the_pass_and_is_logged(tmp_path, monkeypatch, caplog):
-    from backtest import alert_filter as af
+    from shared.contracts import setup_evaluator as af
     real = af.evaluate_idea
 
     def flaky(idea, *a, **k):

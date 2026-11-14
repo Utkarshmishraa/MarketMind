@@ -208,6 +208,7 @@ class Engine:
         self.loop_lag = LoopLag(active=lambda: session_open(self.now(), self.calendar),
                                 on_high=lambda summary: emit("collector_loop_lag_high", **summary))
         self.delivery_tasks: set = set()
+        self.delivery_failures = 0   # T-3510: signal deliveries / contract-bar writes whose task raised (was lost silently)
         self.session_day: date | None = None
         self.eod_done: date | None = None
         self.spool_cleaned: date | None = None   # T-1551: the day clean_spool last ran
@@ -261,7 +262,9 @@ class Engine:
         # research init used to `return` before the collector was built, so capture silently never started.
         try:   # T-2457: the day's ticks and closed 1-minute bars per minute, kept in the spool's day folder
             self.minute_counts = spool.MinuteCounts(root)
-            self.spool = spool.SpoolWriter(root, counts=self.minute_counts)
+            # T-3536: the tick spool refuses writes below the engine's disk floor (data.disk.min_free_mb), counted
+            self.spool = spool.SpoolWriter(root, counts=self.minute_counts,
+                                           min_free_mb=self.cfg.data.disk.min_free_mb)
         except Exception as exc:
             self.spool = None
             self._storage_failed(exc)
@@ -347,7 +350,8 @@ class Engine:
                              reconnect=(self.cfg.ws.reconnect_interval_s, self.cfg.ws.reconnect_max_s,
                                         self.cfg.ws.reconnect_jitter), threaded=True,
                              budget={"keep_raw_sessions": ccfg.keep_raw_sessions, "warn_days": ccfg.budget_warn_days,
-                                     "act_days": ccfg.budget_act_days, "outbox": archive_outbox()})
+                                     "act_days": ccfg.budget_act_days, "outbox": archive_outbox()},
+                             coverage_every_s=ccfg.coverage_every_s)
             if keys is not None:   # committee review 13 Nov 2026: the capture leaves a key before the engine moves onto it
                 keys.on_engine_move = raw.release_key
             return raw                                  # planned off the loop in start() (plan_raw_capture_now)
@@ -359,22 +363,66 @@ class Engine:
         """The day's intended F&O universe and the extra connections' lists (instruments.plan: index options near the
         money, then the most traded stocks' options near the money, then futures), from market-data's cached instrument
         list of the day and the previous session's close (no Kite call). Planned once per day (start / start_session),
-        so the set never moves in the session. No list: nothing extra is subscribed and the coverage record says so."""
-        from .instruments import IdentityBook, PlanRules, intended_universe, split, tier_tokens, tiers
-        book = IdentityBook.for_day(self.insight_cache, day, ("NFO",))
-        universe = intended_universe(book.by_token.values(), day)
-        held = set(self.universe.subscribe_tokens()) if getattr(self, "universe", None) is not None else set()
+        so the set never moves in the session. No list: nothing extra is subscribed and the coverage record says so.
+        T-3531: the order starts with every leg of every open position (``_position_tokens``) and the contracts the
+        strategy engine published as under evaluation (``read_evaluating``); T-3515: BFO (SENSEX, BANKEX) is intended
+        when ``capture.bfo`` is on, from the day's BFO list."""
+        from .capture_pool import read_evaluating
+        from .instruments import (IdentityBook, PlanRules, bands, intended_universe, resolve_ids, split, tier_tokens,
+                                  tiers)
         c = self.cfg.capture
+        exchanges = ("NFO", "BFO") if c.bfo else ("NFO",)
+        book = IdentityBook.for_day(self.insight_cache, day, exchanges)
+        universe = intended_universe(book.by_token.values(), day, c.bfo_underlyings if c.bfo else ())
+        held = set(self.universe.subscribe_tokens()) if getattr(self, "universe", None) is not None else set()
         rules = PlanRules(index_expiries=c.index_expiries, index_strikes=c.index_strikes,
                           stock_underlyings=c.stock_underlyings, stock_expiries=c.stock_expiries,
-                          stock_strikes=c.stock_strikes)
+                          stock_strikes=c.stock_strikes, index_wing_strikes=c.index_wing_strikes,
+                          stock_wing_strikes=c.stock_wing_strikes)
         spot, traded_value = self._previous_session(universe, day)
-        ranked = tiers(universe, held, rules, spot, traded_value)
+        positions = self._position_tokens(raw, day, universe)
+        evaluating = resolve_ids(universe, read_evaluating(raw.root)[: c.evaluating_max])
+        ranked = tiers(universe, held, rules, spot, traded_value, positions, evaluating)
         # T-3408: the engine key's extras first, the rest of the same order on the second key (no contract on both)
         lists, other = split(ranked, raw.extra_connections, raw.other_key_connections, raw.per_connection)
+        lists_of = ", ".join(f"{x} list {book.source[x]}" for x in exchanges if x in book.source)
         note = (f"no NFO instrument list for {day.isoformat()}: nothing extra subscribed" if not universe
-                else f"NFO list {book.source.get('NFO')}; near the money from the previous close")
-        raw.set_plan(day, universe, lists, note, tier_map=tier_tokens(ranked), other_lists=other)
+                else f"{lists_of}; {len(positions)} position legs and {len(evaluating)} evaluated contracts first; "
+                     "near the money from the previous close")
+        if c.bfo and "BFO" in book.missing:
+            note += f"; no BFO instrument list for {day.isoformat()}: BSE contracts not planned"
+        raw.set_plan(day, universe, lists, note, tier_map=tier_tokens(ranked), other_lists=other,
+                     band_map=bands(universe, rules, spot))
+
+    def _position_tokens(self, raw, day: date, universe) -> set:
+        """T-3531 class 1: the tokens of every leg of every open personal position. The trades service leases each
+        held contract on the engine's connection as tier D (trades.live_ticks, the existing internal read; no new call),
+        so the legs are: today's tier-D watch and bar leases, today's keep ledger D entries, and the newest earlier
+        keep ledger's D entries (a carried position before the trades service re-leases it), the latter resolved by
+        canonical id through that day's own instrument lists (a token can be reused after an expiry)."""
+        from .instruments import IdentityBook, resolve_ids
+        from .raw_retention import keep_path, load_keep
+        tokens: set = set()
+        c = getattr(self, "collector", None)
+        try:
+            tokens |= {int(t) for t, v in dict(getattr(c, "_watch_tier", None) or {}).items() if v and v[0] == "D"}
+            tokens |= {int(t) for t, v in dict(getattr(c, "_bar_lease", None) or {}).items()
+                       if isinstance(v, dict) and v.get("tier") == "D"}
+        except (TypeError, ValueError, IndexError):
+            pass
+        tokens |= raw.keep.tokens(day, "D")
+        today = keep_path(raw.root, day).name
+        earlier = sorted(p for p in (raw.root / "capture").glob("keep-*.json") if p.name < today) \
+            if (raw.root / "capture").is_dir() else []
+        if earlier:
+            before = date.fromisoformat(earlier[-1].name[len("keep-"):-len(".json")])
+            held, _why = load_keep(raw.root, before)
+            legs = [t for t, tiers in (held or {}).items() if "D" in tiers]
+            if legs:
+                book = IdentityBook.for_day(self.insight_cache, before, ("NFO", "BFO"))
+                tokens |= set(resolve_ids(universe, [book.get(t).instrument_id for t in legs if book.get(t)]))
+        intended = {i.token for i in universe}
+        return {t for t in tokens if t in intended}
 
     def _previous_session(self, universe, day: date) -> tuple:
         """(underlying -> close, underlying -> traded value close x volume) of the last daily bar BEFORE ``day`` from
@@ -1082,9 +1130,7 @@ class Engine:
         except RuntimeError:                   # no loop (tests calling the collector directly): write inline
             self._write_contract_bars(rt, day)
             return
-        task = loop.create_task(asyncio.to_thread(self._write_contract_bars, rt, day))
-        self.delivery_tasks.add(task)
-        task.add_done_callback(self.delivery_tasks.discard)
+        self._track_delivery(loop.create_task(asyncio.to_thread(self._write_contract_bars, rt, day)), "contract_bars")
 
     def _write_contract_bars(self, rt, day: date) -> None:
         bars = [b for b in rt.stack.series("1m") if b.ts_open.astimezone(IST).date() == day]
@@ -1331,9 +1377,7 @@ class Engine:
             research_signals = self.research.on_5m(ctx, rt.kind, rt.token, rt.ind5.snapshots(12), s15[-1] if s15 else None,
                                                    close, self._emit_allowed(rt, close))
             for rsig in research_signals:
-                task = asyncio.get_running_loop().create_task(self._deliver(rsig))
-                self.delivery_tasks.add(task)
-                task.add_done_callback(self.delivery_tasks.discard)
+                self._track_delivery(asyncio.get_running_loop().create_task(self._deliver(rsig)), "research_signal")
         if not self.cfg.rules.enabled:
             # T-634: keep live collection and descriptive indicators, but never evaluate the unvalidated EMA44 family.
             rt.state = SymbolState(rt.symbol, session=close.date().isoformat(), reason="UNVALIDATED_STRATEGY_DISABLED")
@@ -1347,10 +1391,22 @@ class Engine:
         except Exception as exc:
             self.store_error = type(exc).__name__
         if sig is not None and not self.state_store.has_signal(sig.signal_id):
-            task = asyncio.get_running_loop().create_task(self._deliver(sig))
-            self.delivery_tasks.add(task)
-            task.add_done_callback(self.delivery_tasks.discard)
+            self._track_delivery(asyncio.get_running_loop().create_task(self._deliver(sig)), "signal")
         self._finish_single_bar_gap(rt, bar5)
+
+    def _track_delivery(self, task: asyncio.Task, what: str) -> None:
+        """T-3510: hold a delivery / bar-write task until it ends; one that raised is counted (health consumer_errors
+        delivery) and logged through the one telemetry path. A cancelled task (shutdown) is not a failure."""
+        self.delivery_tasks.add(task)
+        task.add_done_callback(lambda done: self._delivery_done(done, what))
+
+    def _delivery_done(self, task: asyncio.Task, what: str) -> None:
+        self.delivery_tasks.discard(task)
+        if task.cancelled() or task.exception() is None:
+            return
+        self.delivery_failures += 1
+        log.error("delivery_task_failed", extra={"log_event": "delivery_task_failed", "log_fields": {
+            "what": what, "error": type(task.exception()).__name__, "count": self.delivery_failures}})
 
     async def _deliver(self, sig: Signal) -> None:
         result = await self.gateway.deliver(sig)
@@ -1446,7 +1502,10 @@ class Engine:
             cfg=self.cfg, packages=self.packages, universe_error=self.universe_error, config_error=None,
             session_open=in_session, collector=stats,
             signals=count_signals(self.signals_today()), cpu_guard=gpu_evidence(self.cfg.cpu.threads),
-            warmup=dict(self.warmup), disk={**self.disk, "spool_mb": self._spool_mb()}, clock_skew_s=skew,
+            warmup=dict(self.warmup), disk={**self.disk, "spool_mb": self._spool_mb(),
+                                            "spool_refused_ticks": getattr(self.spool, "refused_disk", 0) or 0,
+                                            "spool_refusing": bool(getattr(self.spool, "refusing", lambda: False)())},
+            clock_skew_s=skew,
             indicator_backend=self.indicator_backend, store_error=self.store_error,
             gateway=getattr(self.gateway, "stats", None),
             scanner=self.scanner.stats() if self.scanner is not None else None)
@@ -1459,7 +1518,7 @@ class Engine:
         out["research"] = {"enabled": self.research is not None, "error": self.research_error}
         # review 26 Oct #2: consumer bugs are counted here; they never reach the WebSocket
         out["consumer_errors"] = {"ticks": self.collector.consumer_errors if self.collector else 0,
-                                  "tick_loop": self.tick_loop_errors}
+                                  "tick_loop": self.tick_loop_errors, "delivery": self.delivery_failures}
         out["loop_lag"] = self.loop_lag.summary()                                                # T-2992
         out["capture"] = capture_state(self.cfg, in_session, stats)
         out["readiness"] = readiness(stats, out["capture"])   # Kite auth / ticks flowing, apart from /health/live
@@ -1644,6 +1703,54 @@ def create_app(engine: "Engine | None", config_error: str | None = None):
         minutes = await asyncio.to_thread(spool_mod.read_minutes, root, _date.fromisoformat(date)) if root else {}
         return {"day": date, "minutes": minutes, "kept": bool(minutes),
                 "source": "the collector's day spool (minutes.json: ticks by receive minute, bars by bar minute)"}
+
+    @app.get("/capture/coverage")
+    async def capture_coverage(day: str | None = Query(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")):
+        """T-3515, read-only: one session's coverage facts (intended, planned, subscribed, seen and last seen per
+        exchange / underlying / expiry / strike band; the contracts subscribed and seen). Today's are counted now from
+        the running capture; another day's come from its stored record (capture/coverage-<day>.json, the collector's
+        own single-writer file). Never a claim of complete capture."""
+        import shared.session
+        from fastapi.responses import JSONResponse
+        from shared.contracts.capture_coverage import read_coverage
+        raw =getattr(engine, "raw_capture", None) if engine is not None else None
+        if raw is None:
+            return JSONResponse(status_code=503, content={"error": "CAPTURE_UNAVAILABLE"})
+        now = raw._clock()
+        today = datetime.fromtimestamp(now, shared.session.IST).date().isoformat()
+        if day in (None, today) and raw.plan_day == today:
+            return {**await asyncio.to_thread(raw.coverage, now, True), "stored": False}
+        body = await asyncio.to_thread(read_coverage, raw.root, day or today)
+        if body is None:
+            return JSONResponse(status_code=404, content={"error": "NO_COVERAGE_RECORD", "day": day or today})
+        return {**body, "stored": True}
+
+    @app.get("/capture/evaluating")
+    async def capture_evaluating_get():
+        from .capture_pool import read_evaluating
+        raw = getattr(engine, "raw_capture", None) if engine is not None else None
+        rows = await asyncio.to_thread(read_evaluating, raw.root) if raw is not None else []
+        return {"contracts": rows, "count": len(rows),
+                "applies": "at the next morning plan (the day's set never moves in the session)"}
+
+    @app.post("/capture/evaluating")
+    async def capture_evaluating_post(body: dict = Body(...)):
+        """T-3531 class 2, the strategy engine's hook (ideas service, service token): ``{"contracts": ["NFO:SYM", ...]}``
+        replaces the list of contracts under evaluation (at most capture.evaluating_max; NFO / BFO ids only). It ranks
+        right after the open positions' legs at the next morning plan. Market identities only, never account data."""
+        from fastapi.responses import JSONResponse
+        from .capture_pool import write_evaluating
+        raw = getattr(engine, "raw_capture", None) if engine is not None else None
+        rows = body.get("contracts") if isinstance(body, dict) else None
+        cap = int(engine.cfg.capture.evaluating_max) if engine is not None else 0
+        if not isinstance(rows, list) or len(rows) > cap or not all(
+                isinstance(x, str) and re.fullmatch(r"(NFO|BFO):[A-Z0-9&\-]{1,40}", x) for x in rows):
+            return JSONResponse(status_code=422, content={"error": "INVALID_EVALUATING", "max": cap})
+        if raw is None:
+            return JSONResponse(status_code=503, content={"error": "CAPTURE_UNAVAILABLE"})
+        ids = list(dict.fromkeys(rows))
+        await asyncio.to_thread(write_evaluating, raw.root, ids, raw._clock())
+        return {"accepted": len(ids), "applies": "at the next morning plan"}
 
     @app.get("/state")
     async def state():

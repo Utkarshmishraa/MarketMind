@@ -689,7 +689,38 @@ def lane_verdict(item: dict, facts: dict, status: str, now: datetime | None = No
         return {"desk_action": WATCH, "watch_reason": "Entry window could not be read"}, "too_late"
     if (now or clk.now()) >= end:
         return {"desk_action": WATCH, "watch_reason": f"Entry window closed {_hhmm(end.isoformat())}"}, "too_late"
+    if (live := _lane_live(item)) is not None:   # T-3489: the four checks judged again on this pass's live quote
+        return {"desk_action": WATCH, "watch_reason": live[0]}, live[1]
     return {"desk_action": TAKE, "why_take": " · ".join(p for p in (words, label) if p)}, "take"
+
+
+def _lane_live(item: dict) -> tuple[str, str] | None:
+    """T-3489 (review 13 Nov: a lane row stayed TAKE on its firing-time quote for up to 30 min): (reason, why group) when
+    THIS Desk pass's live quote no longer passes the lane's own price checks, else None. TAKE needs a fresh OK quote
+    (card_annotation re-reads item["liquidity"] every pass; only liquidity.OK passes), the live premium strictly between
+    the stop and T1, and the gate's premium_chase PASS on that quote (its age rule refuses a stale or future quote).
+    Anything missing fails closed."""
+    q = item.get("liquidity") if isinstance(item.get("liquidity"), dict) else None
+    if not q or q.get("verdict") != "OK":
+        ok, why = liquidity_check(item)
+        return (why if not ok else "No live quote this pass"), ("no_price" if not q or q.get("verdict") == "NO_QUOTE"
+                                                                 else "liquidity")
+    lv, sign = levels_of(item), sign_of(item)
+    bid, ask, ltp = _num(q.get("bid")), _num(q.get("ask")), _num(q.get("ltp"))
+    price = ltp if ltp else (round((bid + ask) / 2, 2) if bid and ask else None)
+    if price is None or lv.get("stop") is None or lv.get("t1") is None:
+        return "Live price or the alert's stop / T1 missing: not checked", "no_price"
+    if sign * (price - lv["stop"]) <= 0:
+        return f"Premium {_price(price)} is through the stop {_price(lv['stop'])}", "stopped"
+    if sign * (price - lv["t1"]) >= 0:
+        return f"Premium {_price(price)} already reached T1 {_price(lv['t1'])}", "target_hit"
+    chase = _check(item, "premium_chase")
+    if not chase or chase.get("status") != "PASS":
+        if chase and chase.get("status") == "FAIL":
+            return chase_reason(item, lv) or "Premium already ran", "chased"
+        why = (chase or {}).get("reason") or "not judged on this pass"
+        return f"Chase check not passed: {why}", "no_price"
+    return None
 
 
 def _day_words(day: dict) -> dict:
@@ -712,7 +743,7 @@ def stamp(lanes: dict[str, list[dict]], ready: dict[str, dict] | None = None,
                 continue
             for key in ("desk_action", "watch_reason", "why_take", "risk_1_lot", "ready_since", "ready_alert_key", "paper",
                         "backtest_advisory", "not_actionable", "levels_age", "nifty_day", "backtest_support",
-                        "asset_lane", "idea_lines", "idea_cost"):
+                        "asset_lane", "idea_lines", "idea_cost", "lifecycle"):
                 item.pop(key, None)
             out, group = _judge(item, lane, costs)
             item.update(out)
@@ -741,16 +772,22 @@ CHECKS_UNREADABLE = "the live checks could not be read"
 VERIFIED_ALERT_KINDS = ("IDEA", "NEW_IDEA", "ACTIVATED", READY_KIND)
 
 
+SETTING_UP_WORDS = "Setting up, not ready yet"   # T-3549: the intake alert says it is not a "take it" alert
+
+
 def intake_verification(item: dict) -> dict:
-    """{ready, text} of a new entry row before its live checks ran (monitor pass): a reason stamped on the row, else
-    that the checks have not finished. Never Ready: only the Desk's rule (READY_TO_TAKE) says that."""
+    """{ready, text, lifecycle} of a new entry row before its live checks ran (monitor pass): a reason stamped on the
+    row, else that the checks have not finished. Never Ready: only the Desk's rule (READY_TO_TAKE) says that.
+    T-3549: owner decision T-3092 stands (every new entry alerts at intake); its words say plainly that it is setting
+    up and not ready (lifecycle SETTING_UP), so a later "not takeable" is never a reversal of a "take it"."""
     pay = _pay(item)
     late = readiness_reason(item)
     reason = ((late[0] if late else "")
               or ("held by the backtest" if pay.get("backtest_hold") is not None else "")
               or CHECKS_RUNNING)
     lines = idea_lines(item)
-    return {"ready": False, "text": _with_lines(f"{NOT_VERIFIED}{reason}", lines), **({"lines": lines} if lines else {})}
+    return {"ready": False, "text": _with_lines(f"{NOT_VERIFIED}{reason.rstrip('.')}. {SETTING_UP_WORDS}", lines),
+            "lifecycle": "SETTING_UP", **({"lines": lines} if lines else {})}
 
 
 def _with_lines(status: str, lines: list[str]) -> str:
@@ -774,8 +811,23 @@ def alert_verification(kind: str, row: dict | None, stored: dict | None) -> dict
     return {"ready": False, "text": _with_lines(f"{NO_LONGER_READY if kind == READY_KIND else NOT_VERIFIED}{reason}", lines)}
 
 
+def lifecycle_verification(life: dict | None, stored: dict | None) -> dict | None:
+    """T-3549: {ready, text} of an idea alert whose idea's alert was sent or has ended: the lifecycle's own line ("Was
+    ready at 10:02. No longer takeable since 10:08: ...", "Ended 10:40: the stop was hit"), the alert's plain lines
+    first. None while the idea is still confirming or setting up (the Desk row then speaks, as before)."""
+    from ideas.alerts import lifecycle
+    if not isinstance(life, dict) or life.get("state") not in (*lifecycle.SENT, *lifecycle.TERMINAL) or not life.get("words"):
+        return None
+    lines = list(stored.get("lines") or []) if isinstance(stored, dict) else []
+    out = {"ready": life["state"] in lifecycle.TAKEABLE, "text": _with_lines(str(life["words"]), lines),
+           "lifecycle": life["state"]}
+    return {**out, "lines": lines} if lines else out
+
+
 def stamp_alert_verification(alerts: list[dict], lanes: dict[str, list[dict]]) -> None:
-    """T-3092: every idea alert of the feed says its idea's verification status now, from the Desk row just judged."""
+    """T-3092: every idea alert of the feed says its idea's verification status now, from the Desk row just judged.
+    T-3549: once the idea's alert was sent (or the idea ended) the lifecycle's line is the status: an update on the
+    alert the user already has, never a silent change of its words."""
     rows = {str(_pay(item).get("idea_id")): item for lane in LANES for item in lanes.get(lane) or []
             if isinstance(item, dict) and _pay(item).get("idea_id")}
     from ideas.ideas import my_strategies
@@ -783,7 +835,11 @@ def stamp_alert_verification(alerts: list[dict], lanes: dict[str, list[dict]]) -
         kind = str(alert.get("event_type") or "").upper()
         if kind in VERIFIED_ALERT_KINDS and alert.get("idea_id"):
             stored = (alert.get("alert_detail") or {}).get("verification")
-            said = alert_verification(kind, rows.get(str(alert["idea_id"])), stored)
+            said = lifecycle_verification(alert.get("lifecycle"), stored)
+            row = rows.get(str(alert["idea_id"]))
+            if said is not None and said["ready"] and (row is None or row.get("desk_action") != TAKE):
+                said = None   # Ready is only ever said from a Desk row judged now (T-3114, fails closed)
+            said = said or alert_verification(kind, row, stored)
             if said is not None:
                 alert["verification"] = said
                 name = my_strategies.name_in_lines(said.get("lines") or (stored or {}).get("lines"))
@@ -873,21 +929,90 @@ def _fired_stamp(item: dict, now: datetime) -> dict:
     return fired_detail(item, item.get("event_at") or now, "action", flow, verified=True)
 
 
-def fact_of(item: dict, now: datetime):
-    """The one alert service fact of a TAKE row: READY_TO_TAKE, one per idea and IST session (its producer_ref is per
-    idea and session, so a repeat report is a DUPLICATE and the transition sounds once)."""
+def fact_of(item: dict, now: datetime, track: dict | None = None):
+    """The one alert service fact of a TAKE row: READY_TO_TAKE, one per idea, IST session and lifecycle episode (its
+    producer_ref is per idea and session, so a repeat report is a DUPLICATE and the transition sounds once).
+    T-3554: a later episode (``track`` episode >= 2: the setup qualified again after its alert stopped holding) is a NEW
+    alert of its own (its own subject and ref), linked to the previous one and saying so: never the old alert revived."""
+    from ideas.alerts import lifecycle
     from ideas.alerts.model import Fact
     pay = _pay(item)
     contract = pay.get("contract") if isinstance(pay.get("contract"), dict) else {}
     idea_id = str(pay.get("idea_id"))
     session = now.astimezone(IST).date().isoformat()
     name = contract.get("display_name") or contract.get("label") or contract.get("tradingsymbol") or pay.get("symbol") or item.get("symbol")
-    return Fact(kind=READY_KIND, subject=f"idea:{idea_id}", severity="action", producer=PRODUCER,
-                producer_ref=f"ready:{idea_id}:{session}", at=now, symbol=pay.get("symbol") or item.get("symbol"),
-                title=f"Ready to take: {name}", category=item.get("category"), idea_id=idea_id,
-                tradingsymbol=contract.get("tradingsymbol"),
-                detail={"why_take": item.get("why_take"), "event_id": item.get("event_id"), "label": name,
-                        "verification": {"ready": True, "text": READY_WORDS}, "fired": _fired_stamp(item, now)})
+    episode = int((track or {}).get("episode") or 1)
+    detail = {"why_take": item.get("why_take"), "event_id": item.get("event_id"), "label": name,
+              "verification": {"ready": True, "text": READY_WORDS}, "fired": _fired_stamp(item, now)}
+    subject, ref, title = f"idea:{idea_id}", f"ready:{idea_id}:{session}", f"Ready to take: {name}"
+    if episode > 1:
+        again = lifecycle.again_words(track)
+        subject, ref = f"{subject}:episode:{episode}", f"{ref}:{episode}"
+        title = f"{lifecycle.READY_AGAIN}: {name} ({again})"
+        detail["episode"] = {"number": episode, "previous_alert_id": track.get("prev_alert_id"),
+                             "first_at": track.get("first_sent_at"), "words": f"{lifecycle.READY_AGAIN}: {again}"}
+    return Fact(kind=READY_KIND, subject=subject, severity="action", producer=PRODUCER, producer_ref=ref, at=now,
+                symbol=pay.get("symbol") or item.get("symbol"), title=title, category=item.get("category"),
+                idea_id=idea_id, tradingsymbol=contract.get("tradingsymbol"), detail=detail)
+
+
+# T-3554: a failing Desk pass whose check could not run on its data (no live quote, an unjudged or stale quote, the
+# readiness rules unreadable) is DATA_UNAVAILABLE in the alert lifecycle, never NO_LONGER_TAKEABLE
+DATA_GROUPS = ("no_price", "unreadable")
+
+
+def data_fault(item: dict, group: str | None) -> bool:
+    """True when this WATCH row's reason is missing or unusable data, not the setup: its why group is a data group, or
+    its liquidity step failed for want of a quote (NO_QUOTE, a missing or unknown verdict; a cash row with no live
+    price). A THIN quote is the market's answer, so it is a setup failure."""
+    if group in DATA_GROUPS:
+        return True
+    if group != "liquidity":
+        return False
+    if kind_of(item) not in QUOTED_KINDS:
+        eq = item.get("equity_quote") if isinstance(item.get("equity_quote"), dict) else {}
+        return not _num(eq.get("ltp"))
+    q = item.get("liquidity") if isinstance(item.get("liquidity"), dict) else None
+    return not q or q.get("verdict") not in ("OK", "THIN")
+
+
+def sent_evidence(item: dict, track: dict, now: datetime, cfg: dict) -> dict:
+    """T-3554: what the user was told a READY alert rests on, stored once with the alert (alert_sent_messages): the
+    checks that passed, the judged quote and its time, the contract (and legs), the strategy and rule version, the
+    confirmation it held through and how long it is valid. Read from the stamped Desk row; nothing is computed anew."""
+    pay = _pay(item)
+    contract = pay.get("contract") if isinstance(pay.get("contract"), dict) else {}
+    detail = pay.get("detail") if isinstance(pay.get("detail"), dict) else {}
+    lane = pay.get(LANE_KEY) if isinstance(pay.get(LANE_KEY), dict) else {}
+    q = item.get("liquidity") if isinstance(item.get("liquidity"), dict) else {}
+    gate = item.get("risk_gate") if isinstance(item.get("risk_gate"), dict) else {}
+    checks = [{"name": str(c.get("name")), "status": c.get("status"), "reason": c.get("reason")}
+              for c in gate.get("checks") or [] if isinstance(c, dict) and c.get("status") == "PASS"]
+    lv = levels_of(item)
+    keys = ("tradingsymbol", "display_name", "instrument_token", "exchange", "expiry", "strike", "option_type",
+            "lot_size", "tick_size")
+    return {
+        "why_take": [p for p in str(item.get("why_take") or "").split(" · ") if p],
+        "checks_passed": checks,
+        "quote": {k: q.get(k) for k in ("verdict", "bid", "ask", "ltp", "spread_pct", "oi_lots", "volume_lots",
+                                        "as_of", "source") if q.get(k) is not None},
+        "equity_quote": ({k: v for k, v in item["equity_quote"].items() if k in ("ltp", "as_of", "source")}
+                         if isinstance(item.get("equity_quote"), dict) else None),
+        "levels": {"entry": lv["entry"], "stop": lv["stop"], "targets": detail.get("targets") or [],
+                   "t1": lv["t1"]},
+        "contract": {k: contract.get(k) for k in keys if contract.get(k) is not None},
+        "legs": pay.get("legs") if isinstance(pay.get("legs"), list) else None,
+        "strategy": {"family": pay.get("family") or item.get("family"),
+                     "rule_version": item.get("rule_version") or pay.get("rule_version"),
+                     "source": lane.get("source"), "my_strategy": detail.get("my_strategy") or None,
+                     "lines": item.get("idea_lines") or pay.get("idea_lines") or None},
+        "confirmation": {"passes": track.get("passes"), "ok_since": track.get("ok_since"), "confirmed_at": now.isoformat(),
+                         "confirm_passes": cfg.get("confirm_passes"), "confirm_seconds": cfg.get("confirm_seconds")},
+        "valid_until": lane.get("window_end") or detail.get("valid_until") or None,
+        "valid_until_basis": "entry window" if lane.get("window_end") else (
+            "idea" if detail.get("valid_until") else None),
+        "decision_support": "Decision support only: no order was or will be placed, modified or cancelled.",
+    }
 
 
 # T-2431 (owner 30 Oct 2026): why no card is Ready to take, counted by the step of the one rule above that stopped each
@@ -921,8 +1046,25 @@ def lane_setups(triggers: list | None, seen: list) -> list:
             continue
         group = LANE_STATE_GROUP.get(str(t.get("state"))) or LANE_GROUP.get(str(t.get("failed_check")), "liquidity")
         out.append(({"category": "OPTION_IDEA", "symbol": t.get("symbol"), "event_at": t.get("bar_close_at"),
-                     "event_id": t.get("event_id")}, group))
+                     "event_id": t.get("event_id"), LANE_ROW_KEY: _lane_row(t)}, group))
     return out
+
+
+LANE_ROW_KEY = "lane_row"
+LANE_STATE_WORD = {"ALERTED": "Ended", "MISSED": "Missed", "REFUSED": "Not alerted", "NO_CONTRACT": "Not alerted",
+                   "NO_LEVELS": "Not alerted"}
+
+
+def _lane_row(t: dict) -> dict:
+    """T-3472 (owner 13 Nov 2026: "index and stock options shows 0 since long time"): the facts the Desk shows for a lane
+    trigger that has no queue row (an alert whose idea ended, a missed or refused one): what, when, and its own words."""
+    state = str(t.get("state") or "")
+    words = str(t.get("words") or "")
+    if state == "ALERTED":
+        words = f"Alerted; the idea has ended. {words}".strip()
+    return {"trigger_id": t.get("trigger_id"), "symbol": t.get("symbol"), "tradingsymbol": t.get("tradingsymbol"),
+            "side": t.get("side"), "status": LANE_STATE_WORD.get(state, "Not alerted"), "words": words,
+            "at": t.get("bar_close_at"), "idea_id": t.get("idea_id")}
 
 
 def _row_day(item: dict):
@@ -953,6 +1095,10 @@ def why_none(seen: list, now: datetime, lane: list | None = None) -> dict:
         if rows:
             lanes[lane] = {**_why_none_of(rows), "label": ASSET_LANE_WORDS[lane]}
     out["by_lane"] = lanes
+    # T-3472: today's lane setups with no queue row, for the Desk's info rows under the option buttons
+    rows = [item[LANE_ROW_KEY] for item, _group in todays if isinstance(item.get(LANE_ROW_KEY), dict)]
+    if rows:
+        out["lane_rows"] = sorted(rows, key=lambda r: str(r.get("at") or ""), reverse=True)   # newest first; a session has a few dozen
     return out
 
 

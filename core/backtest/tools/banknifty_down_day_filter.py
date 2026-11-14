@@ -3,15 +3,15 @@ backtest/research_rules.py). RESEARCH ONLY, paper, not advice: no Kite call, nev
 rule, card or setting. The rule is its pre-registration, backtest/studies/t3318_banknifty_down_day_filter_preregistration.json (written
 12 Nov 2026 before any figure of it existed); this module only reads it out, through the live checks themselves, never a copy:
 
-* NIFTY day: ``backtest.alert_filter`` nifty_day (``_nifty_condition`` through ``shared.contracts.nifty_day.with_day``), direction -1,
+* NIFTY day: ``shared.contracts.setup_evaluator`` nifty_day (``_nifty_condition`` through ``shared.contracts.nifty_day.with_day``), direction -1,
   since_open_pct 0.3, m60_against_max_pct 20.0, side "with", on NIFTY's 5-minute bars closed by the candle's close;
-* both Supertrends down: ``alert_filter._supertrend_conditions`` with settings [[7, 3], [10, 3]], require_green true, require_flip false, on
+* both Supertrends down: ``setup_evaluator.supertrend_conditions`` with settings [[7, 3], [10, 3]], require_green true, require_flip false, on
   the 15-minute candles (``supertrend_timeframe``), the series read as the live row reads it (``my_strategy_rules.live_series``: earlier
   sessions' closed 15-minute candles over the live file's ``warm_days``, then the day's bars);
-* time: ``extras.time_window`` 0 to 225 minutes after the session's own open, as ``alert_filter._extra_conditions`` applies it.
+* time: ``extras.time_window`` 0 to 225 minutes after the session's own open, as ``setup_evaluator.extra_conditions`` applies it.
 
 No EMA or DEMA cross, no volume, gap, trend or expiry rule. Entry: the close of the FIRST 15-minute candle of the session where all three
-pass; one trade a session; short only. Exit: ``alert_filter.held_exit`` with the live row's plan (same day, stop 0.75 x ATR(14) of the
+pass; one trade a session; short only. Exit: ``setup_evaluator.held_exit`` with the live row's plan (same day, stop 0.75 x ATR(14) of the
 15-minute candles above the entry, target 3.0 x ATR under it, stop first on a bar touching both), the bars cut at the session's plan exit
 (``my_strategy_rules.exit_series``, ``lifecycle.plan_exit_time``). Costs are the registry row's (one futures round trip).
 
@@ -24,7 +24,7 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta
 
 import shared.session
-from backtest import alert_filter as af
+from shared.contracts import setup_evaluator as af
 from backtest import research_rules as rr
 from backtest.tools import my_strategy_rules as msr
 from shared.contracts import indicators as ind
@@ -56,12 +56,12 @@ def wants_symbol(row: dict, symbol: str) -> bool:
 def holds(symbol: str, bars: list, nifty: list | None, at: datetime, memo: dict) -> bool:
     """All three conditions pass on the candle closing at ``at`` (any NO_DATA or FAIL is not a pass: the checks fail closed)."""
     idea = af.IdeaFacts(f"t3318|{at.isoformat()}", symbol, SIDE, at, is_index=True)
-    view = af._Known(symbol, bars, at, memo)
-    if af._todays_candles_missing(view, at, MINUTES):
+    view = af.KnownBars(symbol, bars, at, memo)
+    if af.todays_candles_missing(view, at, MINUTES):
         return False
     st_tf = af.supertrend_timeframe(MINUTES, CONFIG["supertrend"]["min_timeframe_minutes"])
-    conditions = af._supertrend_conditions(view, st_tf, SIDE, CONFIG["supertrend"])
-    conditions += af._extra_conditions(view, idea, MINUTES, CONFIG["extras"], nifty, memo)
+    conditions = af.supertrend_conditions(view, st_tf, SIDE, CONFIG["supertrend"])
+    conditions += af.extra_conditions(view, idea, MINUTES, CONFIG["extras"], nifty, memo)
     return len(conditions) == 4 and all(c["state"] == af.PASS for c in conditions)   # two Supertrends, the time window, the NIFTY day
 
 
@@ -73,8 +73,8 @@ def candle_closes(day: date) -> list[datetime]:
 
 
 def _trade(symbol: str, bars: list, at: datetime, exits: list, day: date, memo: dict) -> dict | None:
-    candles = af._Known(symbol, bars, at, memo).candles(MINUTES)
-    atr = ind.atr(*af._hlc(candles), msr.ATR_PERIOD)[-1]
+    candles = af.KnownBars(symbol, bars, at, memo).candles(MINUTES)
+    atr = ind.atr(*af.hlc(candles), msr.ATR_PERIOD)[-1]
     if atr is None or atr <= 0:
         return None
     hold = CONFIG["hold"]

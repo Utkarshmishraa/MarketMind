@@ -22,6 +22,9 @@ PHRASES = {
     'schema_bootstrap_started': 'Database: checking tables',
     'schema_bootstrap_completed': 'Database: tables ready',
     'ticker_scanner_starting': 'Scanner: starting', 'ticker_scanner_started': 'Scanner: running',
+    # T-3476: the ai service's one state line per news turn (aiad.news.job.tick)
+    'news_state': 'News: run {run}, {new} new of {stored} stories, {sources} feeds answered, briefing {briefing},'
+                  ' next run in {next_in_s} s',
     'news_scheduler_starting': 'News: starting', 'news_scheduler_started': 'News: running',
     # T-1467: the error says which (a ConnectError / ReadTimeout is the network or the server, not the Kite login)
     'personal_positions_unavailable': 'Your Kite positions could not be read ({error})',

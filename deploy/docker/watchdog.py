@@ -8,7 +8,8 @@ container gets the Docker socket. Each run:
    ``unhealthy`` for READY_FAIL_LIMIT consecutive runs is restarted, at most RESTART_BUDGET times per container per
    rolling hour; past the budget it is handed to a human (incident, no restart). Docker itself restarts a container
    that CRASHED (restart: unless-stopped), so the watchdog only reports those; one that stays exited under that policy
-   was stopped on purpose (``stopped``: shown as not running, never an incident row; not_running_action).
+   was stopped on purpose (``stopped``: shown as not running, never an incident row; not_running_action). T-3484: the
+   collector has restart "no": its crash is an incident, never restarted inside the change freeze (collector_crashed).
 2. Before restarting the Orchestrator it sends SIGUSR1 (all-thread stack dump, T-793) and saves the last minutes of
    its log to diagnostics/, so a hang's cause survives the restart that ends it.
 3. Checks free space on the drive that holds the Docker data root (DISK_WARN_GB / DISK_FAIL_GB, deploy/ops.conf).
@@ -33,8 +34,11 @@ container gets the Docker socket. Each run:
    running container of both projects into <state>/memory.jsonl (14 days), for System > Services' memory line.
 10. T-2685: the live checks. Every LIVE_CHECKS_EVERY_MINUTES inside LIVE_CHECKS_START-END of a verified session day it
    starts `scripts/live_checks.py run --record` (read-only GETs; closes deployed PASS tickets); never while resting.
+11. T-3477: the whole-day logs. Every run copies each container's new docker-log lines (both projects) into
+   <data root>/logs/<IST date>/<service>/<IST hour>.log (deploy/docker/log_copy.py; `--copy-logs` alone is what
+   Run-Docker.ps1 runs before it recreates or removes containers); date folders past LOG_COPY_KEEP_DAYS are deleted.
 
-Never deletes data, never touches Kite, orders, credentials or trading rules. A maintenance flag
+Never deletes data (its own whole-day log copies past their kept days aside), never touches Kite, orders, credentials or trading rules. A maintenance flag
 (<state>/maintenance, written by a deploy, expires after 2 hours) pauses healing.
 
   python deploy/docker/watchdog.py               # one run (heals)
@@ -118,15 +122,16 @@ def _load_policy(path: Path = POLICY_MODULE):
 POLICY = _load_policy()
 
 
-def _load_rest(path: Path = ROOT / "deploy" / "docker" / "rest_cycle.py"):
+def _load_rest(path: Path = ROOT / "deploy" / "docker" / "rest_cycle.py", name: str = "mm_rest_cycle_watchdog"):
     """T-2063: the night rest / morning start rules (deploy/docker/rest_cycle.py), loaded by file like the policy."""
-    spec = importlib.util.spec_from_file_location("mm_rest_cycle_watchdog", path)
+    spec = importlib.util.spec_from_file_location(name, path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
 
 
 REST = _load_rest()
+LOGCOPY = _load_rest(ROOT / "deploy" / "docker" / "log_copy.py", "mm_log_copy_watchdog")   # T-3477: whole-day logs
 RESTING_ACTION = "resting"   # T-2063: the stack is down for the night on purpose (never an incident row)
 
 
@@ -185,12 +190,16 @@ def _load_redactor(path: Path = REDACT_MODULE):
 _REDACTOR: list = []   # T-1532: [redact_text or None] after the first load; loaded once per process, not per call
 
 
+def shared_redactor():
+    """The ONE redaction's redact_text (loaded once per process), or None when it cannot load."""
+    if not _REDACTOR:
+        _REDACTOR.append(_load_redactor())
+    return _REDACTOR[0]
+
+
 def redact(text: str, redactor=None) -> str:
     """Credential redaction for anything this watchdog writes to disk (incident rows, diagnostics logs)."""
-    if redactor is None:
-        if not _REDACTOR:
-            _REDACTOR.append(_load_redactor())
-        redactor = _REDACTOR[0]
+    redactor = redactor or shared_redactor()
     return WITHHELD if redactor is None else redactor(text)
 
 
@@ -224,7 +233,8 @@ def containers(inspect: list[dict]) -> list[dict]:
 
 # 24 Oct live check (23 Oct 19:28Z - 24 Oct 00:26Z: 299 runs of "container exited (Docker restarts it)" for web, trades,
 # collector, broker, market-data and ai while the owner had stopped them on purpose; Docker restarted none of them).
-# Every service runs with restart: unless-stopped (compose.yaml), so a CRASHED container is restarted by Docker itself
+# Every app service runs with restart: unless-stopped (compose.yaml; T-3484: the collector has "no", its exit is always
+# reported), so a CRASHED container is restarted by Docker itself
 # (status "restarting", or running again with a higher RestartCount: lifecycle_actions). One that stays "exited" under
 # that policy was stopped (docker stop / compose stop / Docker Desktop): an intended state, not an incident.
 SELF_RESTART_POLICIES = ("unless-stopped", "always")
@@ -267,6 +277,28 @@ def not_running_action(svc: str, row: dict) -> dict:
     policy = row.get("restart_policy") or "unknown"
     return {"service": svc, "action": "report",
             "reason": f"container {status} ({exit_text}) and Docker will not restart it (restart policy {policy})"}
+
+
+def collector_crashed(inspect: list[dict] | None) -> bool:
+    """T-3484 (pure): the collector's own container stopped while Docker kept running, i.e. it crashed (or was stopped
+    by hand) rather than going down with the PC or Docker. Its restart policy is "no", so after a PC or Docker restart
+    it is the one container still exited while the app containers (unless-stopped) were started again by Docker: their
+    oldest StartedAt is after its FinishedAt. A crash in session finishes after the app containers started. No running
+    app container (the stack is down: a rest, a reboot before Docker started them) is never a crash."""
+    feed_finished, app_started = None, []
+    for c in inspect or []:
+        labels = (c.get("Config") or {}).get("Labels") or {}
+        if str(labels.get("com.docker.compose.oneoff", "")).lower() == "true":
+            continue
+        svc, state = labels.get("com.docker.compose.service", ""), c.get("State") or {}
+        if svc in FEED and str(c.get("Name", "")).lstrip("/") == f"{PROJECT}-{svc}":
+            if state.get("Status") in ("exited", "dead"):
+                feed_finished = _docker_epoch(state.get("FinishedAt", ""))
+        elif svc and svc not in FEED and state.get("Status") == "running":
+            started = _docker_epoch(state.get("StartedAt", ""))
+            if started is not None:
+                app_started.append(started)
+    return feed_finished is not None and bool(app_started) and feed_finished >= min(app_started)
 
 
 def decide(rows: list[dict], state: dict, now: float, *, fail_limit: int = 3, budget: int = 3,
@@ -664,14 +696,40 @@ def port_open(port: int, host: str = "127.0.0.1", timeout: float = 3.0) -> bool:
         return False
 
 
-def port_actions(rows: list[dict], probe=port_open) -> list[dict]:
-    """A running, healthy container whose published port refuses from Windows: restart it (re-registers the port)."""
+def port_actions(rows: list[dict], state: dict, now: float, probe=port_open, *, fail_limit: int = 3,
+                 budget: int = 3) -> list[dict]:
+    """A running, healthy container whose published port refuses from Windows: restart it (re-registers the port).
+    T-3499 (review 13 Nov 2026: one failed 3 s probe restarted web every run, in session too, dropping the Desk): the
+    same rule as an unhealthy container (decide): ``fail_limit`` refusing runs in a row before a restart, at most
+    ``budget`` restarts of the container per hour (the one ``restarts`` list decide keeps, so health and port restarts
+    share it), then a handover. Mutates ``state`` (decide's new state): its counter is ``fails['<service>:port']``."""
     out = []
+    fails = state.setdefault("fails", {})
+    restarts = state.setdefault("restarts", {})
     for row in rows:
-        port = PUBLISHED.get(row.get("service", ""))
-        if port and row.get("status") == "running" and row.get("health") == "healthy" and not probe(port):
-            out.append({"name": row["name"], "service": row["service"], "action": "restart", "diagnose": False,
-                        "reason": f"published port {port} refuses connections from Windows while the container is healthy"})
+        svc = row.get("service", "")
+        port = PUBLISHED.get(svc)
+        if not (port and row.get("status") == "running" and row.get("health") == "healthy"):
+            continue
+        key = f"{svc}:port"
+        if probe(port):
+            fails.pop(key, None)
+            continue
+        fails[key] = fails.get(key, 0) + 1
+        why = f"published port {port} refuses connections from Windows while the container is healthy"
+        if fails[key] < fail_limit:
+            out.append({"name": row["name"], "service": svc, "action": "wait", "fails": fails[key],
+                        "reason": f"{why} ({fails[key]}/{fail_limit})"})
+            continue
+        recent = [t for t in restarts.get(svc, []) if now - t < HOUR]
+        if len(recent) >= budget:
+            out.append({"name": row["name"], "service": svc, "action": "handover",
+                        "reason": f"{why}, and {budget} restarts in the last hour: a human must look"})
+            continue
+        restarts[svc] = recent + [now]
+        fails[key] = 0
+        out.append({"name": row["name"], "service": svc, "action": "restart", "diagnose": False,
+                    "reason": f"{why} for {fail_limit} runs"})
     return out
 
 
@@ -908,6 +966,47 @@ def _write_atomic(path: Path, body: dict) -> None:
     tmp = path.with_name(path.name + ".tmp")
     tmp.write_text(json.dumps(body), encoding="utf-8")
     os.replace(tmp, path)
+
+
+# T-3498 (review 13 Nov 2026): state.json was written in place (the task has a 5-minute kill) and a parse error silently
+# became {}: the restart budgets, the failure counters and the rest / start / nightly records reset with no trace.
+STATE_SERVICE = "watchdog-state"
+
+
+def state_backup(state_file: Path) -> Path:
+    return state_file.with_name(state_file.name + ".bak")
+
+
+def load_state(state_file: Path) -> tuple[dict, dict | None]:
+    """(state, incident action or None). A missing file is the first run ({}); an unreadable or torn one falls back to
+    the last good copy (<state>.bak) and is one ``report`` action naming what happened."""
+    try:
+        state = json.loads(state_file.read_text(encoding="utf-8"))
+        if not isinstance(state, dict):
+            raise ValueError(f"not a JSON object ({type(state).__name__})")
+        return state, None
+    except FileNotFoundError:
+        return {}, None
+    except (OSError, ValueError) as exc:
+        why = f"{type(exc).__name__}: {exc}"[:160]
+    bak = state_backup(state_file)
+    try:
+        state = json.loads(bak.read_text(encoding="utf-8"))
+        if not isinstance(state, dict):
+            raise ValueError("not a JSON object")
+    except (OSError, ValueError):
+        return {}, {"service": STATE_SERVICE, "action": "report",
+                    "reason": f"{state_file.name} unreadable ({why}) and no readable {bak.name}: restart budgets and "
+                              "rest / start / nightly records start empty"}
+    return state, {"service": STATE_SERVICE, "action": "report",
+                   "reason": f"{state_file.name} unreadable ({why}): the last good copy {bak.name} is used"}
+
+
+def save_state(state_file: Path, body: dict, *, previous: dict | None) -> None:
+    """Whole file or none (tmp + os.replace); the state this run started from, when it was good, is kept as .bak."""
+    if previous:
+        _write_atomic(state_backup(state_file), previous)
+    _write_atomic(state_file, body)
 
 
 def owner_restart_step(rows: list[dict], actions: list[dict], conf: dict, now: float, *, dry_run: bool, blocked: str,
@@ -1443,9 +1542,22 @@ def run_survey(image: str, keys: list[str], docker=None) -> tuple[dict | None, s
     return body, None
 
 
+def log_copy_step(inspect: list[dict] | None, data_root: Path, conf: dict, now: float, *, dry_run: bool,
+                  docker=None) -> dict:
+    """T-3477: every container's new docker-log lines into <data root>/logs (deploy/docker/log_copy.py). Tests (another
+    data root) only decide unless they hand in their own ``docker``."""
+    real = docker is not None or data_root == DATA_ROOT
+    return LOGCOPY.copy_step(inspect, data_root / "watchdog", data_root / LOGCOPY.LOGS_DIRNAME, now,
+                             docker=docker or _docker, redactor=shared_redactor(), tz=IST,
+                             keep=LOGCOPY.keep_days(conf), dry_run=dry_run or not real,
+                             budget=LOGCOPY.max_bytes(conf))
+
+
 def storage_step(data_root: Path, conf: dict, now: datetime, *, dry_run: bool, allow_survey: bool = True, docker=None,
-                 survey_mod=None, schedule_fn=_load_schedule, volumes_file: Path = VOLUMES_FILE) -> dict:
-    """Refresh <state>/storage.json: the backups and backup drive every run, the volume survey when due."""
+                 survey_mod=None, schedule_fn=_load_schedule, volumes_file: Path = VOLUMES_FILE,
+                 day_logs: dict | None = None) -> dict:
+    """Refresh <state>/storage.json: the backups and backup drive every run, the volume survey when due.
+    T-3477: ``day_logs`` (log_copy.storage_body) is the whole-day log copy's time and size."""
     docker = docker or _docker
     mod = survey_mod or _load_survey()
     path = data_root / "watchdog" / "storage.json"
@@ -1484,6 +1596,10 @@ def storage_step(data_root: Path, conf: dict, now: datetime, *, dry_run: bool, a
     disk_file_rows = mod.disk_files(local / "cleanup" / "cleanup.jsonl", local / "compact-disks-last.txt",
                                     local / "compact-disks.log", volumes.get("compact"))
     body = mod.host_body(previous, survey_body, error, rows, host_disk, policy, now, disk_file_rows)
+    if day_logs is not None:
+        body["day_logs"] = day_logs
+    elif isinstance(previous.get("day_logs"), dict):   # a run that did not copy keeps the last copy's figures
+        body["day_logs"] = previous["day_logs"]
     if not dry_run:
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_name("storage.json.tmp")   # whole file or none: the reader never sees half a write
@@ -1800,6 +1916,23 @@ def jobs_cpu_step(inspect: list[dict] | None, state: dict, new_state: dict, conf
                         "the container keeps running as it is"}])
 
 
+def jobs_cpus_now(now: float, *, inspect_fn=None, conf: dict | None = None, state_dir: Path = STATE_DIR, docker=None,
+                  schedule_fn=_load_schedule) -> tuple[int, str]:
+    """T-3522 (14 Nov 00:2x: a rebuild started right after an off-market deploy sized its pool on the in-session 8 CPUs
+    compose gives a recreated jobs container: 7 workers, not 17): the watchdog's jobs CPU step, run once and at once by
+    Run-Docker.ps1 after an up that recreated jobs and before it starts the stale-cache rebuild, which reads the limit
+    when its pool starts. The same target and the same `docker update` as every watchdog run (jobs_cpu_target: the one
+    hold rule), never blocked by the maintenance flag or the resting mark (the deploy itself calls it).
+    Returns (exit, line): 0 when the limit is the target now, 1 when it could not be set (the caller says so)."""
+    rows = (inspect_fn or inspect_project)()
+    note, _ = jobs_cpu_step(rows, {}, {}, conf if conf is not None else POLICY.load_conf(), now, blocked="",
+                            dry_run=False, state_dir=state_dir, docker=docker, schedule_fn=schedule_fn)
+    reason = note.get("reason", note.get("error", ""))
+    done = note.get("result") == "changed" or (note.get("action") == "none" and str(reason).startswith("already"))
+    line = f"Jobs CPU: {reason}" + (f" -> {note['result']}" if note.get("result") else "")
+    return (0 if done else 1), line
+
+
 # ── owner, 11 Nov 2026: the shared heavy-work lock and the VM memory incident ─────────────────────────────────────────
 # ("make the heavy processes lighter going forward so they do not break our system at run time"; 23:30 that night the
 # Docker engine answered 500s: jobs at its limit with a ~10-worker backtest, ~1 GB free in the 12 GB WSL VM, swap 3 of
@@ -1895,10 +2028,7 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
     freeze_held = bool(freeze_now(datetime.now(timezone.utc), conf)["held"])   # in session (G9): one answer per run
     state_dir = data_root / "watchdog"
     state_file = state_dir / "state.json"
-    try:
-        state = json.loads(state_file.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        state = {}
+    state, state_problem = load_state(state_file)   # T-3498: a torn file falls back to the .bak with an incident row
     # T-2442: a deploy / rollback / hotfix holds the one deploy lock for its whole run (also after its compose up, while
     # its post-deploy check runs): no morning start and no rest decides against it. Review 30 Oct: a lock whose process
     # is gone or that is older than DEPLOY_LOCK_MAX_MINUTES (deploy/ops.conf) is stale: not waited for, one incident row
@@ -1934,7 +2064,9 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
                     a.update(action="deploying", reason=a["reason"].split(" (", 1)[0] + " during a deploy (maintenance flag)")
         if os.name == "nt":   # the forwarded ports are only seen from the Windows side
             already = {a.get("name") for a in actions}
-            actions += [a for a in port_actions(rows) if a["name"] not in already]
+            actions += [a for a in port_actions(rows, new_state, now, fail_limit=_int(conf, "READY_FAIL_LIMIT", 3),
+                                                budget=_int(conf, "RESTART_BUDGET", 3))
+                        if a["name"] not in already]
         ids = container_ids(raw)
         # P4: degraded loops become an incident row; T-1532: probed at most every READY_PROBE_EVERY_S while healthy
         actions += ready_actions(rows, cached_ready_reader(state, new_state, ids, now, ready_reader or read_ready))
@@ -1951,7 +2083,13 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
                                                state_dir=state_dir, dry_run=dry_run or bool(paused) or data_root != DATA_ROOT)
         except Exception as exc:   # noqa: BLE001
             memory_series = {"error": f"{type(exc).__name__}: {exc}"[:200]}
+    try:   # T-3477: never breaks a watchdog run; also while resting or deploying (the copy only reads docker logs)
+        day_logs = log_copy_step(None if stalled else raw, data_root, conf, now, dry_run=dry_run)
+    except Exception as exc:   # noqa: BLE001
+        day_logs = {"error": f"{type(exc).__name__}: {exc}"[:200]}
     actions += stale_lock_actions(lock)
+    if state_problem:
+        actions.append(state_problem)
     if left_over:
         actions.append({"service": "maintenance-flag", "action": "report", "reason": left_over})
     # T-2099 / T-2123 (owner 29 Oct 2026): the automatic morning start of both projects and the local AI, from the day's
@@ -1965,7 +2103,8 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
                                      maintenance=bool(paused), dry_run=dry_run or data_root != DATA_ROOT,
                                      launch=REST.launch_hidden, state_dir=state_dir,
                                      collector_rested=(state.get("rest") or {}).get("collector_rested_session"),
-                                     engine_down=bool(stalled), deploying=deploying)
+                                     engine_down=bool(stalled), deploying=deploying,
+                                     crashed_feed=freeze_held and collector_crashed(raw))
         actions += start_note.get("actions") or []
     except Exception as exc:   # noqa: BLE001 - never breaks a watchdog run
         start_note = {"action": "none", "error": f"{type(exc).__name__}: {exc}"[:200]}
@@ -2025,7 +2164,9 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
         memory = {"line": "Memory guard could not run this time.", "error": f"{type(exc).__name__}: {exc}"[:200]}
     try:   # T-1516: the storage file never breaks a watchdog run; a deploy (paused) or a Docker stall skips the survey
         storage_note = storage_step(data_root, conf, datetime.now(timezone.utc), dry_run=dry_run,
-                                    allow_survey=not (paused or stalled or resting) and data_root == DATA_ROOT)
+                                    allow_survey=not (paused or stalled or resting) and data_root == DATA_ROOT,
+                                    day_logs=None if day_logs.get("skipped") or day_logs.get("error")
+                                    else LOGCOPY.storage_body(day_logs))
     except Exception as exc:   # noqa: BLE001
         storage_note = {"surveyed": False, "error": f"{type(exc).__name__}: {exc}"[:200]}
     try:   # T-1661: never breaks a watchdog run; tests (another data_root) only decide, nothing starts or is written
@@ -2075,6 +2216,19 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
                     schedule=_load_schedule(), docker=_docker, launch=REST.launch_hidden, state_dir=state_dir)
         except Exception as exc:   # noqa: BLE001
             rest_note = {"action": "none", "error": f"{type(exc).__name__}: {exc}"[:200]}
+    if stalled:
+        ai_demand = {"action": "none", "reason": "docker not answering"}
+    else:
+        try:   # T-3495: ai and Ollama start on use / for a news run while resting, stop when idle; never breaks a run
+            ai_demand = REST.ai_demand_step(
+                state, new_state, conf, now, ai_running=any(r.get("service") == "ai" and r.get("status") == "running"
+                                                            for r in rows),
+                resting=resting, freeze_held=freeze_held, maintenance=bool(paused or deploying),
+                manual_off=manual_off_day(data_root) == datetime.fromtimestamp(now, IST).date().isoformat(),
+                launch=REST.launch_hidden, dry_run=dry_run or data_root != DATA_ROOT, state_dir=state_dir,
+                ai_on=ai_host["mode"] == "always")
+        except Exception as exc:   # noqa: BLE001
+            ai_demand = {"action": "none", "error": f"{type(exc).__name__}: {exc}"[:200]}
     # T-3304: a rest that went ahead after its bounded wait on stuck jobs is one incident row naming them
     rest_incidents = rest_incident_actions(rest_note)
     if data_root != DATA_ROOT:   # tests: another data root, nothing starts
@@ -2085,6 +2239,8 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
                                              launch=REST.launch_hidden, state_dir=state_dir)
         except Exception as exc:   # noqa: BLE001
             nightly_note = {"action": "none", "error": f"{type(exc).__name__}: {exc}"[:200]}
+    if nightly_note.get("incident"):   # T-3486: a nightly launch that failed is its own incident row
+        rest_incidents.append(nightly_note["incident"])
     report = {"at": stamp, "dry_run": dry_run, "perf": perf_note, "live_checks": live_checks_note, "jobs_cpu": jobs_cpu_note, "maintenance": paused, "containers": len(rows), "ai": ai_state(rows),
               "resting": bool(resting), "rest": rest_note, "nightly": nightly_note, "start": start_note,
               "deploying": deploying,
@@ -2092,11 +2248,12 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
               "ai_warm": model_load, "actions": actions,
               "disk": disk, "storage": storage, "kernel": kernel, "storage_survey": storage_note,
               "memory": memory, "memory_series": memory_series, "heavy_work": heavy_work,
+              "day_logs": {k: v for k, v in day_logs.items() if k != "services"}, "ai_demand": ai_demand,
               "memory_series_limits": {k: v for k, v in memory_series_conf(conf).items() if k != "keep_days"}}
     if not dry_run:
         state_dir.mkdir(parents=True, exist_ok=True)
         if not paused:
-            state_file.write_text(json.dumps(new_state), encoding="utf-8")
+            save_state(state_file, new_state, previous=state)   # T-3498: whole file or none, the last good kept as .bak
         # T-1276: every real run, paused or not, so the Watchdog card can tell a running watchdog from a missing one
         interval = 60 * max(1, _int(conf, "WIN_WATCHDOG_INTERVAL_MINUTES", 2))
         tmp = state_dir / "status.json.tmp"   # whole file or none: the reader never sees half a write
@@ -2145,7 +2302,24 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--json", action="store_true")
+    ap.add_argument("--copy-logs", action="store_true",
+                    help="T-3477: only copy every container's new log lines (Run-Docker.ps1 runs it before it recreates "
+                         "or removes containers); exit 1 when a container could not be copied or the copy was skipped "
+                         "(T-3537: the caller tries once more, then says so loudly)")
+    ap.add_argument("--jobs-cpus", action="store_true",
+                    help="T-3522: only set the jobs container's CPU limit to the market-time target now (Run-Docker.ps1 "
+                         "runs it after recreating jobs, before the backtest rebuild); exit 1 when it could not be set")
     args = ap.parse_args(argv)
+    if args.jobs_cpus:
+        code, line = jobs_cpus_now(time.time())
+        print(line)
+        return code
+    if args.copy_logs:
+        note = log_copy_step(inspect_project(), DATA_ROOT, POLICY.load_conf(), time.time(), dry_run=args.dry_run)
+        print(f"Whole-day logs: {note.get('skipped') or str(note.get('lines', 0)) + ' new lines copied'}"
+              + (f"; not copied: {', '.join(note['errors'])}" if note.get("errors") else ""))
+        failed = bool(note.get("errors")) or (bool(note.get("skipped")) and note.get("skipped") != "dry run")
+        return 1 if failed else 0
     report = run(dry_run=args.dry_run)
     if args.json:
         print(json.dumps(report, indent=2))

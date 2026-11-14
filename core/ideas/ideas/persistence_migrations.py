@@ -141,7 +141,84 @@ _MIGRATIONS = [Migration(1, "journal and alert history", sql=(
         """CREATE TRIGGER IF NOT EXISTS option_lane_log_no_update BEFORE UPDATE ON option_lane_log
           BEGIN SELECT RAISE(ABORT, 'option_lane_log is append-only'); END""",
     )),
+    # T-3503 (review 13 Nov 2026): a retried acknowledge (the same click sent twice: a network retry, a double tap) wrote
+    # a second ACKED / SNOOZED row. The client's own reference of one click makes it one row: unique per
+    # (alert_id, action, client_ref); rows without a reference (every producer event, older clients) are unchanged.
+    Migration(11, "alert events: idempotency key of a client action (T-3503)", apply=lambda conn: _alert_events_client_ref(conn)),
+    # T-3549 (owner 14 Nov 2026: never alert and then remove the alert): the lifecycle of an idea's "take it" alert
+    # (ideas/alerts/lifecycle.py). alert_lifecycle is one row per idea and IST session (its current state, written only
+    # by ideas/alerts/service.py); alert_updates is the append-only list of every change after the confirmation step
+    # (READY sent, NO_LONGER_TAKEABLE, STILL_VALID, CLOSED, EXPIRED, NOT_CONFIRMED), each linked to its alert.
+    Migration(12, "alert lifecycle and append-only updates (T-3549)", sql=(
+        """CREATE TABLE IF NOT EXISTS alert_lifecycle (
+          session TEXT NOT NULL, idea_id TEXT NOT NULL, state TEXT NOT NULL CHECK (state IN ('CONFIRMING','SETTING_UP',
+          'READY','NO_LONGER_TAKEABLE','STILL_VALID','CLOSED','EXPIRED','NOT_CONFIRMED')), alert_kind TEXT NOT NULL,
+          alert_id TEXT, held_ref TEXT, ok_since TEXT, passes INTEGER NOT NULL DEFAULT 0, sent_at TEXT, since TEXT,
+          reason TEXT NOT NULL DEFAULT '', grp TEXT, label TEXT NOT NULL DEFAULT '', words TEXT NOT NULL DEFAULT '',
+          updated_at TEXT NOT NULL, PRIMARY KEY (session, idea_id))""",
+        "CREATE INDEX IF NOT EXISTS alert_lifecycle_alert ON alert_lifecycle(alert_id)",
+        "CREATE INDEX IF NOT EXISTS alert_lifecycle_held ON alert_lifecycle(held_ref)",
+        """CREATE TABLE IF NOT EXISTS alert_updates (
+          id INTEGER PRIMARY KEY AUTOINCREMENT, session TEXT NOT NULL, idea_id TEXT NOT NULL, alert_id TEXT,
+          at TEXT NOT NULL, state TEXT NOT NULL, reason TEXT NOT NULL DEFAULT '', grp TEXT, words TEXT NOT NULL,
+          producer TEXT NOT NULL)""",
+        "CREATE INDEX IF NOT EXISTS alert_updates_idea ON alert_updates(session, idea_id, id)",
+        "CREATE INDEX IF NOT EXISTS alert_updates_alert ON alert_updates(alert_id, id)",
+        """CREATE TRIGGER IF NOT EXISTS alert_updates_no_update BEFORE UPDATE ON alert_updates
+          BEGIN SELECT RAISE(ABORT, 'alert_updates is append-only (T-3549)'); END""",
+        """CREATE TRIGGER IF NOT EXISTS alert_updates_no_delete BEFORE DELETE ON alert_updates
+          BEGIN SELECT RAISE(ABORT, 'alert_updates is append-only (T-3549)'); END""",
+    )),
+    # T-3554: the lifecycle state DATA_UNAVAILABLE (a data failure is never worded as the setup failing), the episode
+    # of an idea's READY in its session (a later qualifying setup is a new, linked READY alert) and the full message as
+    # sent with each READY (alert_sent_messages: append-only, one row per sent alert, written only by the alert service)
+    Migration(13, "alert lifecycle episodes, DATA_UNAVAILABLE and the sent message (T-3554)",
+              apply=lambda conn: _lifecycle_episodes(conn)),
 ]
+
+_LIFECYCLE_V13 = """CREATE TABLE alert_lifecycle_v13 (
+  session TEXT NOT NULL, idea_id TEXT NOT NULL, state TEXT NOT NULL CHECK (state IN ('CONFIRMING','SETTING_UP',
+  'READY','NO_LONGER_TAKEABLE','DATA_UNAVAILABLE','STILL_VALID','CLOSED','EXPIRED','NOT_CONFIRMED')),
+  alert_kind TEXT NOT NULL, alert_id TEXT, held_ref TEXT, ok_since TEXT, passes INTEGER NOT NULL DEFAULT 0, sent_at TEXT,
+  since TEXT, reason TEXT NOT NULL DEFAULT '', grp TEXT, label TEXT NOT NULL DEFAULT '', words TEXT NOT NULL DEFAULT '',
+  updated_at TEXT NOT NULL, episode INTEGER NOT NULL DEFAULT 1, prev_alert_id TEXT, first_sent_at TEXT,
+  PRIMARY KEY (session, idea_id))"""
+_LIFECYCLE_V12_COLUMNS = ("session, idea_id, state, alert_kind, alert_id, held_ref, ok_since, passes, sent_at, since,"
+                          " reason, grp, label, words, updated_at")
+
+
+def _lifecycle_episodes(conn) -> None:
+    """Rebuild alert_lifecycle with the new state and the episode columns (SQLite cannot change a CHECK in place; its
+    rows are copied as they are, episode 1), add alert_updates.episode, and create alert_sent_messages."""
+    conn.execute(_LIFECYCLE_V13)
+    conn.execute(f"INSERT INTO alert_lifecycle_v13 ({_LIFECYCLE_V12_COLUMNS}) SELECT {_LIFECYCLE_V12_COLUMNS}"
+                 " FROM alert_lifecycle")
+    conn.execute("DROP TABLE alert_lifecycle")
+    conn.execute("ALTER TABLE alert_lifecycle_v13 RENAME TO alert_lifecycle")
+    conn.execute("CREATE INDEX IF NOT EXISTS alert_lifecycle_alert ON alert_lifecycle(alert_id)")
+    conn.execute("CREATE INDEX IF NOT EXISTS alert_lifecycle_held ON alert_lifecycle(held_ref)")
+    if "episode" not in {r[1] for r in conn.execute("PRAGMA table_info(alert_updates)")}:
+        conn.execute("ALTER TABLE alert_updates ADD COLUMN episode INTEGER NOT NULL DEFAULT 1")
+    conn.execute("""CREATE TABLE IF NOT EXISTS alert_sent_messages (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, alert_id TEXT NOT NULL UNIQUE, session TEXT NOT NULL, idea_id TEXT NOT NULL,
+      episode INTEGER NOT NULL DEFAULT 1, prev_alert_id TEXT, sent_at TEXT NOT NULL, kind TEXT NOT NULL,
+      severity TEXT, title TEXT, message_json TEXT NOT NULL, evidence_json TEXT NOT NULL, producer TEXT NOT NULL)""")
+    conn.execute("CREATE INDEX IF NOT EXISTS alert_sent_messages_idea ON alert_sent_messages(session, idea_id, id)")
+    conn.execute("""CREATE TRIGGER IF NOT EXISTS alert_sent_messages_no_update BEFORE UPDATE ON alert_sent_messages
+      BEGIN SELECT RAISE(ABORT, 'alert_sent_messages is append-only (T-3554)'); END""")
+    conn.execute("""CREATE TRIGGER IF NOT EXISTS alert_sent_messages_no_delete BEFORE DELETE ON alert_sent_messages
+      BEGIN SELECT RAISE(ABORT, 'alert_sent_messages is append-only (T-3554)'); END""")
+
+
+def _alert_events_client_ref(conn) -> None:
+    """Add alert_events.client_ref and its partial unique index (a database without the table is left alone)."""
+    columns = {r[1] for r in conn.execute("PRAGMA table_info(alert_events)")}
+    if not columns:
+        return
+    if "client_ref" not in columns:
+        conn.execute("ALTER TABLE alert_events ADD COLUMN client_ref TEXT")
+    conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS alert_events_client_once ON alert_events(alert_id, action, client_ref)"
+                 " WHERE client_ref IS NOT NULL")
 
 
 def _links_close_kind(conn) -> None:

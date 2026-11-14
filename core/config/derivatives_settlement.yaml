@@ -1,0 +1,101 @@
+# T-3526 (owner 14 Nov 2026, multi-leg strategy platform, Phase 1): dated exchange and broker facts on equity
+# derivatives expiry and settlement, read by core/shared/contracts/fo_settlement.py. INFORMATION ONLY: no gate, size,
+# approval or order reads them. D-004: every row is from a primary source; the URL, title and retrieved date of each
+# are on the settings registry rows rules.fo_expiry_days, rules.fo_physical_settlement, rules.fo_calendar_spread_expiry_day and rules.fo_index_final_settlement.
+# Each row has effective_from: a day before the earliest row of a list has NO known rule (UNKNOWN), never today's rule
+# back-dated. STT on an exercised option is costs.yaml stt.exercised_pct_of_intrinsic (dated schedules there).
+# Kept out of instruments.yaml / broker_rules.yaml on purpose: both are backtest gate inputs
+# (backtest/core/gate_store.py) and these facts change no backtest cell (T-3481: an edit there reruns every family).
+# T-3550: this file is an input of the multi-leg research part only (gate_store FAMILY_PARTS "multi-leg research",
+# index_final_settlement), which reruns no stored replay sub-unit.
+schema_version: 1
+verified_on: "2026-11-14"
+
+# The exchange's scheduled expiry day per product. A held contract's expiry is still its own Kite contract fact
+# (instruments.yaml: never inferred from a weekday); these rows name the scheduled day, which moves to the previous
+# regular session on a holiday (shared.session.expiry_day).
+expiry_days:
+  NSE:
+    # NSE/FAOP/68747 (25 Jun 2025): contracts expiring on or after 1 Sep 2025; NIFTY weekly Tuesday, every monthly
+    # (index and stock) the last Tuesday of the month. Existing contracts expiring on/before 31 Aug 2025 unchanged.
+    - effective_from: "2025-09-01"
+      index_weekly: TUESDAY
+      index_monthly: LAST_TUESDAY
+      stock_monthly: LAST_TUESDAY
+  BSE:
+    # BSE notice 20250623-59 (23 Jun 2025): contracts expiring after 1 Sep 2025; SENSEX weekly Thursday, SENSEX /
+    # BANKEX / SENSEX50 monthly and stock monthly the last Thursday (stocks were the 2nd Thursday).
+    - effective_from: "2025-09-01"
+      index_weekly: THURSDAY
+      index_monthly: LAST_THURSDAY
+      stock_monthly: LAST_THURSDAY
+
+# Stock F&O settle by delivery, index F&O in cash (Zerodha policy on physical settlement, read 14 Nov 2026). The
+# exchange delivery margin is NSE Clearing 009/2020 (NCL/CMPT/43262, 17 Jan 2020, re-read 14 Nov 2026): from Expiry-4
+# EOD a percentage of the delivery margin computed, by trading sessions left (shared.session.trading_sessions_to_expiry:
+# E-4 = 4). T-3544: effective_from is the day the circular applies these percentages ("applicable in delivery margins
+# levied from January 24, 2020", contracts expiring 30 Jan 2020), not its issue date (17 Jan 2020).
+physical_settlement:
+  - effective_from: "2020-01-24"
+    stock_derivatives: PHYSICAL
+    index_derivatives: CASH
+    window_sessions: 4
+    exchange_pct_of_delivery_margin:
+      - {sessions_left: 4, pct: 10}
+      - {sessions_left: 3, pct: 25}
+      - {sessions_left: 2, pct: 45}
+      - {sessions_left: 1, pct: 70}
+
+# Zerodha's own margin on positions that may end in delivery (policy on physical settlement). The page states no date:
+# effective_from is the first day it was read with these values (24 Oct 2026, settings registry rules.option_levels_*).
+broker_delivery_margin:
+  - effective_from: "2026-10-24"
+    long_itm:   # blocked at the start of each day once the long option is in the money
+      - {sessions_left: 4, pct: 10, base: VAR_ELM_ADHOC}
+      - {sessions_left: 3, pct: 25, base: VAR_ELM_ADHOC}
+      - {sessions_left: 2, pct: 45, base: VAR_ELM_ADHOC}
+      - {sessions_left: 1, pct: 25, base: CONTRACT_VALUE}
+      - {sessions_left: 0, pct: 50, base: CONTRACT_VALUE}
+    long_otm_expiry_day: {pct: 25, base: CONTRACT_VALUE}   # OTM strikes close to the spot price, expiry day only
+    futures_and_short_expiry_day: {pct: 50, base: CONTRACT_VALUE, or_nrml_multiple: 1.5, take: LOWER}
+    fresh_otm_long_blocked_sessions_left: [1, 0]   # current-month stock options: E-1 and expiry day
+
+# SEBI calendar spread treatment on expiry day: no offset across expiries on the expiry day for the contract expiring
+# that day; spreads between two non-expiring contracts keep the benefit. T-3544 (14 Nov 2026): the start dates are the
+# NSE Clearing implementation circulars (the day the margin system applies the rule), both read 14 Nov 2026:
+#   index: NCL/CMPT/65314 (circular 146/2024, 29 Nov 2024, for SEBI/HO/MRD/TPD-1/P/CIR/2024/132 of 1 Oct 2024 point 5.2,
+#          since master circular 30 Dec 2024 ch. 5 cl. 1.2.7): "shall come into effect from February 01, 2025".
+#   stock: NCL/CMPT/72906 (circular 023/2026, 20 Feb 2026, for SEBI HO/47/15/11(2)2025-MRD-TPD1/I/4226/2026 of
+#          5 Feb 2026): "shall come into effect from May 04, 2026" (was encoded 5 May 2026, three months counted from
+#          5 Feb 2026). These are NSE Clearing's dates; BSE Clearing's implementation circular was not read.
+calendar_spread_no_benefit_on_expiry_day:
+  index: {effective_from: "2025-02-01"}
+  stock: {effective_from: "2026-05-04"}
+
+# T-3550: the FINAL SETTLEMENT PRICE of an expiring NSE INDEX derivative (an index option settles in cash on it), dated.
+#   INDEX_CLOSE: the underlying index's closing value on the last trading day. NSE Clearing consolidated circular
+#     001/2020 (NCL/CMPT/43079, 1 Jan 2020) Part B 4.4.1: the "last 30 minutes volume weighted average price of the
+#     relevant underlying security/index across Exchanges, on the last trading day of the options contract"; NSE
+#     Clearing "Settlement Price" page (updated 7 May 2024): "close price of the relevant underlying index in the
+#     Exchange on the last trading day". From 3 Aug 2026 the constituents' closes come from the closing auction (SEBI
+#     circular 16 Jan 2026 para 4.9.1): still the index's close.
+#   INDEX_FROM_CONSTITUENT_VWAP_LAST_30_MIN_CTS: from 7 Dec 2026 the index value computed from the constituents' VWAP
+#     over the last 30 minutes of continuous trading (15:00-15:30), no longer the index close (SEBI circular
+#     HO/47/11/11(3)2025-MRD-POD2/I/23843/2026 of 15 Oct 2026, para 4.9.1 modifying master circular ch. 5 para 1.1.9;
+#     para 6.1: from 7 Dec 2026).
+#     T-3555: NSE's implementing circular NSE/FAOP/77356 (6 Nov 2026, sec. 5.1, effective 7 Dec 2026) states the same
+#     basis with its window "from 03:00 pm to 03:30 pm".
+# Before 1 Jan 2020 no source was read: UNKNOWN. URLs, titles and retrieved dates: settings registry
+# rules.fo_index_final_settlement.
+# BSE (SENSEX, BANKEX, SENSEX50): T-3555, from 7 Dec 2026 the same SEBI para 4.9.1 (the circular is addressed to all
+# recognised stock exchanges and clearing corporations); the joint SOP (BSE Clearing 20261030-51 Annexure A sec. 2.2.2)
+# takes the index value the exchange provides. Before 7 Dec 2026 no BSE source was read: UNKNOWN.
+index_final_settlement:
+  NSE:
+    - effective_from: "2020-01-01"
+      basis: INDEX_CLOSE
+    - effective_from: "2026-12-07"
+      basis: INDEX_FROM_CONSTITUENT_VWAP_LAST_30_MIN_CTS
+  BSE:
+    - effective_from: "2026-12-07"
+      basis: INDEX_FROM_CONSTITUENT_VWAP_LAST_30_MIN_CTS

@@ -26,9 +26,9 @@ from ideas.ideas.simulate import Note, by_session, prior_context, simulate_equit
 from ideas.ideas.store import IdeaStore
 from ideas.test_mode import LABEL
 from backtest.paths import reports_dir
+from backtest.reference import SKIPPED as REFERENCE_SKIPPED, load_reference
 from backtest.tools.catalogue import _snapshot_as_of, load_contracts, option_underlyings
 
-ROOT = Path(__file__).resolve().parent
 DATA = BACKTEST_DATA_DIR
 UNIVERSE = DATA / "universe"
 REPORTS = reports_dir()   # writable data location, never the read-only code tree (backtest.paths)
@@ -95,8 +95,13 @@ def validate(ideas, notes: list[Note], intraday: dict[str, dict[date, list[Bar]]
             "missed_triggers": missed, "missed_trigger_reasons": dict(Counter(m["reason"] for m in missed))}
 
 
-def compare_reference(ideas) -> list[dict]:
-    reference = json.loads((ROOT / "reference_alerts.json").read_text(encoding="utf-8"))["alerts"]
+def compare_reference(ideas, reference: dict | None = None) -> list[dict] | dict:
+    """Each external reference alert and whether the replay reproduced it; ``{"skipped": ...}`` in plain words when
+    the reference file is not on this machine (T-3505: it is kept outside the public repository)."""
+    document = load_reference() if reference is None else reference
+    if document is None:
+        return {"skipped": REFERENCE_SKIPPED}
+    reference = document.get("alerts") or []
     rows = []
     for alert in reference:
         session = date.fromisoformat(alert["session"])

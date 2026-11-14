@@ -147,7 +147,9 @@ services:
         COPY --from=build --chown=node:node /opt/mia/config /opt/mia/config
         RUN mkdir -p /opt/mia/web/.next/cache && chown -R node:node /opt/mia/web/.next
         USER node
-        CMD ["node", "node_modules/next/dist/bin/next", "start", "--hostname", "0.0.0.0", "--port", "3000"]
+        # T-3512: server.mjs serves the build like `next start` and stamps who is the owner from the connection
+        # (lib/peer-trust.mjs), never from the Host header alone
+        CMD ["node", "server.mjs", "--hostname", "0.0.0.0", "--port", "3000"]
       args:
         SERVER_INTERNAL_URL: http://broker:8000
         ORCHESTRATOR_INTERNAL_URL: http://ideas:8001
@@ -400,6 +402,9 @@ services:
       # T-1276: the host watchdog (deploy/docker/watchdog.py) writes local-data/docker/watchdog/status.json every run;
       # the Watchdog card (orchestrator system_status) reads it here, read-only. The AI card words follow this host's AI mode.
       MARKETMIND_STATE_DIR: /var/lib/mia/watchdog
+      # T-3477: the watchdog's whole-day copy of every container's docker log (deploy/docker/log_copy.py), read-only,
+      # for System > Logs > Whole day (ideas.operations_logs day_read)
+      MARKETMIND_DAY_LOGS_DIR: /var/lib/mia/day-logs
       MARKETMIND_RESTART_REQUESTS_DIR: /var/lib/mia/restart-requests   # T-1519: the one file ideas writes for the watchdog
       MARKETMIND_AI_MODE: ${MARKETMIND_AI_MODE:-on-demand}
       MARKETMIND_WEB_PORT: ${MARKETMIND_WEB_PORT:-4000}   # T-1603: the published web port, for the Desk redirect (api.py web_desk_url)
@@ -484,6 +489,13 @@ services:
         read_only: true
         bind:
           create_host_path: true
+      # T-3477: the whole-day logs the host watchdog copies (redacted when written); ideas only reads them
+      - type: bind
+        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/logs
+        target: /var/lib/mia/day-logs
+        read_only: true
+        bind:
+          create_host_path: true
       # T-1519: System > Health's Restart button. ideas writes ONE request file here (pending.json) and nothing else;
       # the host watchdog reads it as untrusted data and runs the allow-listed `docker restart` itself. No container
       # gets the Docker socket; the outcome comes back through the read-only watchdog folder above (restarts.json).
@@ -544,7 +556,16 @@ services:
       AIAD_URL: http://ai:8766   # owner 7 Nov: the pullback read (trades/pullback_read.py)
       AIAD_CLIENT_TOKEN_FILE: /run/aiad/client-token
       INSIGHT_DATA_BASE_URL: http://market-data:8004   # T-2764: the GIFT NIFTY estimate read (expected value at the open)
+      # T-3475: the host watchdog's state (read-only): the tick stream makes no request while the collector rests
+      MARKETMIND_STATE_DIR: /var/lib/mia/watchdog
     volumes:
+      # T-3475: the watchdog folder, read-only (shared.collector_state reads state.json and the awake marker only)
+      - type: bind
+        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/watchdog
+        target: /var/lib/mia/watchdog
+        read_only: true
+        bind:
+          create_host_path: true
       # owner 7 Nov: the AIAD client token (read-only), for the pullback read only
       - type: bind
         source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/aiad-client

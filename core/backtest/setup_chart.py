@@ -2,7 +2,7 @@
 before our system detected"): one idea's chart of a Test a setup run. RESEARCH ONLY.
 
 A run (the jobs worker, ``backtest.setup_runs.compute``) saves one small file per idea its page lists, from the same recorded bars
-and through the evaluator's own view (``alert_filter.chart_lines``): only candles closed by the idea's time, so the chart cannot
+and through the evaluator's own view (``setup_evaluator.chart_lines``): only candles closed by the idea's time, so the chart cannot
 show a bar the idea could not know. The read serves that file: no bars, no store and no Kite on a read.
 
 The gap stated is from the crossing candle's close to an idea the system already had. It is not how fast a live version of the
@@ -17,7 +17,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 import shared.session
-from backtest import alert_filter as af
+from shared.contracts import setup_evaluator as af
 from backtest import setup_view
 
 FOLDER = "charts"

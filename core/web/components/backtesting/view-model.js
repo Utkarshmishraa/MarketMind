@@ -4,6 +4,7 @@
 // a row's "?" or its detail. A part the server could not read is said so, with its reason, never shown as empty.
 import {backtestStatus} from '@/lib/ui-core/backtest-status.js';
 import {fixed, percentOf, sentenceMoney} from '@/lib/ui-core/money.js';
+import {durationText} from '@/lib/ui-core/age.js';
 import {istClock, istDate} from '@/lib/ist-format';
 import {registerView} from '@/lib/strategy-register';
 import {familyName} from './model';
@@ -32,10 +33,18 @@ export function runLine(run, now = Date.now()) {
     title: [status.text, rr.state !== 'OK' ? rr.reason : ''].filter(Boolean).join('. ')};
 }
 
-/** Every part the server could not read: [{key, label, reason}] ("could not be read" with the reason). */
-export function unreadable(parts) {
-  return Object.entries(parts || {}).filter(([, p]) => p && p.state === 'UNAVAILABLE')
-    .map(([key, p]) => ({key, label: PART_NAMES[key] || key, reason: p.reason || 'no reason given'}));
+const retryWords = p => (num(p.retry_in_s) === null ? '' : `; tried again in ${durationText(p.retry_in_s)}`);
+const PART_WORDS = {
+  UNAVAILABLE: p => `could not be read (${p.reason || 'no reason given'}${retryWords(p)})`,
+  STALE: p => `last good build${num(p.age_s) === null ? '' : `, ${durationText(p.age_s)} old`}; the newer build failed (${p.reason || 'no reason given'}${retryWords(p)})`,
+  RETRYING: p => `trying again now${num(p.age_s) === null ? '' : ` (showing the last good build, ${durationText(p.age_s)} old)`}`,
+};
+
+/** T-3545: every part that is not current, in plain words: [{key, label, state, text, reason}]. UNAVAILABLE "could not
+ *  be read" with the reason and when it is tried again; STALE the last good build with its age; RETRYING "trying again". */
+export function partNotes(parts) {
+  return Object.entries(parts || {}).filter(([, p]) => p && PART_WORDS[p.state])
+    .map(([key, p]) => ({key, label: PART_NAMES[key] || key, state: p.state, text: PART_WORDS[p.state](p), reason: p.reason || ''}));
 }
 
 /** One table row per family and side (long run, then recent only), then the families with no backtest: grade first,
@@ -47,12 +56,15 @@ export function familyRows(families, runFinished = null) {
     const grade = r.grade || {};
     return {key: r.key, family: r.family, side: r.side, name: `${familyName(r.family)} · ${r.side}`, kind: r.kind,
       grade: grade.grade || null, badge: gradeBadge(grade.grade), why: grade.basis || '', missing: grade.missing || [],
+      // T-3547: the layer whose holdout earned the grade, and whether the row's figures include modelled (estimate) trades
+      earned: grade.layer ? {layer: grade.layer, text: `certified on the ${grade.layer_words || 'recorded'} holdout`} : null,
+      estimate: (num(r.modelled_trades) ?? 0) > 0 || r.upper_bound?.state === 'UPPER_BOUND',
       trades: count(r.trades), win: num(r.t1_rate) === null ? '—' : percentOf(r.t1_rate), net,
       result: net === null ? '—' : sentenceMoney(net, {sign: true}), tone: net === null ? 'none' : net > 0 ? 'gain' : net < 0 ? 'loss' : 'none',
       lastRun: (runFinished && istDate(runFinished)) || '—', raw: r};
   }).sort((a, b) => (GRADE_RANK[a.grade] ?? 3) - (GRADE_RANK[b.grade] ?? 3) || (b.net ?? -Infinity) - (a.net ?? -Infinity) || a.name.localeCompare(b.name));
   const untested = (families.untested || []).map(f => ({key: `${f.family}-untested`, family: f.family, side: null, name: familyName(f.family),
-    kind: 'UNTESTED', grade: null, badge: gradeBadge(null), why: f.test_status?.why || '', missing: [], trades: '—', win: '—', net: null,
+    kind: 'UNTESTED', grade: null, badge: gradeBadge(null), why: f.test_status?.why || '', missing: [], earned: null, estimate: false, trades: '—', win: '—', net: null,
     result: '—', tone: 'none', lastRun: '—', raw: {register: f}}));
   return [...rows, ...untested];
 }
@@ -60,7 +72,7 @@ export function familyRows(families, runFinished = null) {
 /** The equity curve of one row: cumulative after-cost rupees by month, with its words. */
 export function curveOf(curve, state) {
   if (!Array.isArray(curve) || !curve.length) {
-    return {points: [], text: state === 'BUILDING' ? 'Being built' : state === 'UNAVAILABLE' ? 'Could not be read' : 'No trades'};
+    return {points: [], text: state === 'BUILDING' ? 'Being built' : state === 'RETRYING' ? 'Trying again' : state === 'UNAVAILABLE' ? 'Could not be read' : 'No trades'};
   }
   let total = 0;
   const points = curve.map(m => (total += num(m.net_rupees) ?? 0));

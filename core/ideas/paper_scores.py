@@ -396,14 +396,22 @@ def session_view(ledger: PaperLedger, session: str) -> dict:
     """GET body: the ledger rows of one session (LIVE and non-LIVE, each with its provenance). Read only."""
     if not ledger.exists():
         return unavailable("the paper ledger has not been built yet (nightly batch job paper_ledger)")
+    from ideas.paper_ledger import REMOVED, revision_note, session_revisions
     with ledger.read() as conn:
         rows = _rows(conn, session)
         run = conn.execute("SELECT session, built_at, rows, live_rows, open_rows FROM paper_ledger_runs WHERE session=?",
                            (session,)).fetchone()
+        revised = session_revisions(conn, session)
     if run is None:
         return _envelope(status="UNAVAILABLE", session=session, reason="no paper ledger run for this session", items=[])
     import json
     for r in rows:
         r["targets"] = json.loads(r.pop("targets_json") or "[]")
         r["levels_valid"] = bool(r["levels_valid"])
-    return _envelope(status="OK", session=session, run=dict(run), items=rows)
+        if (revs := [x for x in revised.get(str(r["idea_id"]), []) if x["field"] != REMOVED]):
+            # T-3554: a figure an earlier run stored and the rebuild changed is labelled with its old value
+            r["revisions"], r["revision_note"] = revs, revision_note(revs)
+    shown = {str(r["idea_id"]) for r in rows}
+    removed = [{"idea_id": idea_id, "revisions": revs, "revision_note": revision_note(revs)}
+               for idea_id, revs in revised.items() if idea_id not in shown and any(x["field"] == REMOVED for x in revs)]
+    return _envelope(status="OK", session=session, run=dict(run), items=rows, **({"removed": removed} if removed else {}))

@@ -263,7 +263,7 @@ def test_index_44_ema_cells_are_reported_not_testable_instead_of_zero_rows(monke
     monkeypatch.setattr(engine, "daily_contexts", lambda symbol, rows: [SimpleNamespace(session=daily[-1].session,
                                                                                          atr=100)])
     monkeypatch.setattr(engine, "realised_vol", lambda rows, model: 0.25)
-    ctx = SimpleNamespace(cache=Cache(), model=MODEL, config={}, families={engine.ema44.FAMILY}, horizon=1,
+    ctx = SimpleNamespace(history_from=date(2018, 1, 1), cache=Cache(), model=MODEL, config={}, families={engine.ema44.FAMILY}, horizon=1,
                           costs={}, labelling={}, lots=1, rate=0.065, params={})
     sink: list = []
     assert engine.modelled_trades(ctx, "NIFTY", "5minute", lambda _: None, not_evaluated=sink) == []

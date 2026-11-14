@@ -215,6 +215,15 @@ def quiet_since(now: datetime, cfg: PersonalConfig) -> datetime | None:
     return shared.session.quiet_since(now, sched) if sched is not None else None
 
 
+def collector_resting(now: datetime, cfg: PersonalConfig, reader: str = "trades.live_ticks") -> bool:
+    """T-3475: shared.collector_state.resting on the Tracker's calendar: the rest cycle has stopped the collector for
+    the night, so no reader here calls it. False when the calendar cannot be read (fail toward trying, as before).
+    T-3520: ``reader`` names the caller (the tick stream, the order-update stream, the underlying /indicators read)."""
+    from shared import collector_state
+    sched = tracker_schedule(cfg)
+    return sched is not None and collector_state.resting(now, reader=reader, schedule=sched)
+
+
 def quote_quiet_since(now: datetime, cfg: PersonalConfig) -> datetime | None:
     """T-2665 (live 2 Nov: 451 HTTP 503 from ideas, 09:00-09:15 IST): the quote monitor's hold. quiet_since, and also
     the pre-open of a trading day (before the CM continuous open, shared.session.session_open_at): the ideas quote routes
@@ -341,9 +350,14 @@ def contract_expired(pos: dict, now: datetime, cfg: PersonalConfig) -> dict | No
     ended_at = datetime.combine(expiry, ends, IST) if ends is not None else None
     if expiry == today and (ended_at is None or now < ended_at):
         return None
+    try:   # T-3518: the end of the expiry day's last trading phase (the underlying's close is final from then)
+        day_end = sched.day_bar_end(expiry, any_day=True) if sched is not None else None
+    except Exception:  # noqa: BLE001 - no era covers the day: the close time is unknown
+        day_end = None
     price = _num(pos.get("ltp"))
     settled = f"settled at {price:,.2f}" if price is not None else "settled at the exchange's price (no last price read)"
     return {"expiry": expiry.isoformat(), "ended_at": ended_at.isoformat() if ended_at else None,
+            "day_end": datetime.combine(expiry, day_end, IST).isoformat() if day_end is not None else None,
             "settle_price": price, "text": f"Expired {expiry.day} {expiry:%b}: {settled}; P&L final, no stop or target"}
 
 

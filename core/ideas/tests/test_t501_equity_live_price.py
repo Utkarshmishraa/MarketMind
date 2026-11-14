@@ -17,12 +17,13 @@ def stock(store, eid):
 
 
 def price(monkeypatch, ltp, age_s=5):
-    async def quote(symbol, client_factory=None):
-        assert symbol == "XYZ"
+    async def quotes(symbols, client_factory=None):
+        assert list(symbols) == ["XYZ"]
         if ltp is None:
-            return None, "no live price was returned for it"
-        return {"ltp": ltp, "as_of": (NOW["t"] - timedelta(seconds=age_s)).isoformat(), "source": "TEST"}, None
-    monkeypatch.setattr(liquidity, "equity_quote", quote)
+            return {"XYZ": (None, "no live price was returned for it")}
+        return {"XYZ": ({"ltp": ltp, "as_of": (NOW["t"] - timedelta(seconds=age_s)).isoformat(), "source": "TEST"},
+                        None)}
+    monkeypatch.setattr(liquidity, "equity_quotes", quotes)
 
 
 def test_a_stock_card_with_a_fresh_price_inside_its_levels_passes_the_price_check(app, monkeypatch):

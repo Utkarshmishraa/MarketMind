@@ -13,7 +13,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from backtest import alert_filter as af
+from shared.contracts import setup_evaluator as af
 from backtest import setup_chart, setup_runs, setup_view
 from backtest.tools import alert_filter_lab as lab
 from ideas import ask_contract, setup_test_router

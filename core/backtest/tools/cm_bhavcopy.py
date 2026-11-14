@@ -34,7 +34,7 @@ from pathlib import Path
 from typing import Iterable
 
 from backtest.core.stored_universe import TURNOVER_SESSIONS, liquidity_runs
-from backtest.tools.fo_bhavcopy_iv import read_rows
+from backtest.tools.fo_bhavcopy import bhavcopy_files, number as _num, read_rows, trade_day as _day
 
 SOURCE = "NSE CM bhavcopy (every security traded that day, delisted ones included; prices as traded, unadjusted)"
 UNVERIFIED = ("CM bhavcopy column names (UDiFF TradDt/TckrSymb/SctySrs/ClsPric/TtlTrfVal/ISIN, legacy TIMESTAMP/SYMBOL/"
@@ -46,24 +46,6 @@ FORMATS = {
     "legacy": {"date": "TIMESTAMP", "symbol": "SYMBOL", "series": "SERIES", "close": "CLOSE", "value": "TOTTRDVAL",
                "isin": "ISIN"},
 }
-
-
-def _day(text: str) -> date:
-    text = str(text).strip()
-    for fmt, part in (("%Y-%m-%d", text[:10]), ("%d-%b-%Y", text)):   # UDiFF 2024-07-08, legacy 01-JAN-2016
-        try:
-            return datetime.strptime(part, fmt).date()
-        except ValueError:
-            continue
-    raise ValueError(f"unreadable bhavcopy trade date {text!r}")
-
-
-def _num(value) -> float | None:
-    try:
-        out = float(str(value).strip().replace(",", ""))
-    except (TypeError, ValueError):
-        return None
-    return out if out == out else None
 
 
 def normalise(rows: list[dict]) -> list[dict]:
@@ -84,11 +66,6 @@ def normalise(rows: list[dict]) -> list[dict]:
                     "series": row.get(fmt["series"], ""), "close": close, "value": value,
                     "isin": row.get(fmt["isin"]) or None})
     return out
-
-
-def bhavcopy_files(folder: Path) -> list[Path]:
-    folder = Path(folder)
-    return sorted(p for p in folder.glob("*") if p.is_file() and p.name.lower().endswith((".csv", ".csv.zip", ".zip")))
 
 
 def build(days_rows: Iterable[list[dict]], min_price: float, min_avg_turnover_cr: float,

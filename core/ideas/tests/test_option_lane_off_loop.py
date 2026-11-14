@@ -92,7 +92,7 @@ def _deps(store, threads, at, schedule, params):
     async def quotes(contracts):
         now = at + timedelta(seconds=1)
         return {c["tradingsymbol"]: ({"source": "KITE_WS_LIVE", "timestamp": now.isoformat(),
-                                      "leg": {"bidprice": 61.0, "askPrice": 61.5, "openInterest": 750000}}, None)
+                                      "leg": {"bidprice": 61.0, "askPrice": 61.5, "openInterest": 750000, "bidQty": 100000, "askQty": 100000, "totalTradedVolume": 600000}}, None)
                 for c in contracts}
 
     async def signals(_at):
@@ -208,7 +208,7 @@ def test_the_fast_pass_stop_watch_reads_its_schedule_and_quote_age_off_the_loop_
             "contract": {"tradingsymbol": "AAA26OCT100CE"}}
 
     async def quotes(contracts):
-        leg = {"tradingsymbol": "AAA26OCT100CE", "lastPrice": 9.5, "bidprice": 9.45, "askPrice": 9.55,
+        leg = {"tradingsymbol": "AAA26OCT100CE", "lastPrice": 9.5, "bidprice": 9.45, "askPrice": 9.55, "bidQty": 100000, "askQty": 100000,
                "lastTradeTime": (now - timedelta(seconds=1)).isoformat()}
         return {"AAA26OCT100CE": ({"tradingsymbol": "AAA26OCT100CE", "source": "KITE_LIVE",
                                    "timestamp": (now - timedelta(seconds=1)).isoformat(), "leg": leg}, None)}

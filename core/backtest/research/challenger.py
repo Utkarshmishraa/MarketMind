@@ -7,7 +7,8 @@ One after-close step (config/batches.yaml ``lane_challenger``, after ``lane_scor
   ``<scorecard folder>/matrix`` (or ``--csv``); none there = nothing to challenge tonight (said, exit 0);
 * backtest.research.tuning runs on it unchanged: the live option_lane rule (the regime router read from config/ideas.yaml
   by lane_matrix.router, read-only) against every candidate of the grid, chosen on the development days and judged on
-  the ``--holdout`` newest days (held out of every choice);
+  the FIXED dated holdout window (config/validation.yaml lane_tuning; T-3496: never development, read once per candidate
+  set and only when complete), each run a backtest.trial_ledger row with the running try count;
 * the challenger is the tuning run's first proposal (a development leader that stays positive under base AND stress on
   the held-out days); with none, the best development leader is recorded as the night's challenger that did not beat
   the live rule;
@@ -23,7 +24,7 @@ guard's limits (backtest.core.stale_check). A yield is recorded in the night's f
 (never DEFERRED: a deferred job would hold the night rest). The night hold is the runner's (``hold: night``).
 
     python -m backtest.research.challenger --session YYYY-MM-DD [--csv MATRIX.csv] [--data-dir R] [--out DIR]
-        [--holdout 3] [--register]
+        [--register]
 
 Decision support only: no Kite call, no order, no setting written, nothing read by a live gate.
 """
@@ -43,7 +44,7 @@ import yaml
 
 SCHEMA = "lane_challenger/1"
 LABEL = ("SIMULATED: the options lane tuning loop (backtest.research.tuning) on recorded days; the live rule against "
-         "the grid, chosen on development days, judged on held-out days; nothing applied")
+         "the grid, chosen on development days, judged once on a fixed dated holdout window; nothing applied")
 OUT_DIR = "challengers"
 MATRIX_DIR = "matrix"
 BEATS, HOLDS, NO_INPUT, YIELDED = "BEATS_LIVE", "LIVE_HOLDS", "NO_INPUT", "YIELDED"
@@ -102,12 +103,14 @@ def challenge(results: dict, session: str, live_hash: str | None) -> dict:
     live = results["live"]
     proposals, leaders = results.get("proposals") or [], results.get("leaders") or []
     pick = proposals[0] if proposals else (leaders[0] if leaders else None)
-    beats = bool(proposals) and pick["holdout"]["stress"] > live["holdout"]["stress"]
+    beats = bool(proposals) and bool(live["holdout"]) and pick["holdout"]["stress"] > live["holdout"]["stress"]
     return {"schema": SCHEMA, "label": LABEL, "session": session, "verdict": BEATS if beats else HOLDS,
            "decision": ("waits for the owner's approval; nothing applied" if beats
                         else "the live rule stays; nothing applied"),
            "live_rule_hash": live_hash, "days": results["days"], "development": results["dev"],
            "held_out": results["holdout"], "walk_forward": results.get("walk_forward"),
+           "window": results.get("window"), "holdout_state": results.get("holdout_state"),
+           "holdout_read_at": results.get("holdout_read_at"), "trials": results.get("trials"),
            "candidates": results.get("candidates"),
            "live": {k: live[k] for k in ("words", "dev", "holdout")},
            "challenger": {k: pick[k] for k in ("key", "words", "dev", "holdout", "passes")} if pick else None}
@@ -123,11 +126,20 @@ def plain(body: dict) -> str:
     if body["verdict"] in (NO_INPUT, YIELDED):
         return f"lane challenger not run: {body['reason']}"
     c, live = body.get("challenger"), body["live"]["holdout"]
-    days = f"{len(body['held_out'])} held-out day(s) to {body['held_out'][-1]}" if body["held_out"] else "no held-out day"
+    t = body.get("trials") or {}
+    label = f"; lane settings UNCALIBRATED after {t['running_total']:,} tries" if t.get("running_total") is not None else ""
+    window = body.get("window") or [None, None]
+    days = (f"the holdout window {window[0]} to {window[1]} ({len(body['held_out'])} day(s))" if body["held_out"]
+            else f"no day of the holdout window {window[0]} to {window[1]} yet")
     if body["verdict"] == BEATS:
         return (f"lane challenger beats the live rule on {days}: stress {rupees(c['holdout']['stress'])} vs "
-                f"{rupees(live['stress'])} ({c['words']}); waits for your approval")
-    return f"no lane challenger beat the live rule on {days} (live stress {rupees(live['stress'])})"
+                f"{rupees(live['stress'])} ({c['words']}); waits for your approval{label}")
+    if not live:
+        state = body.get("holdout_state")
+        why = "not complete yet, so not read" if state == "WINDOW_OPEN" else "not read"
+        return f"no lane challenger can beat the live rule tonight: {days} is {why}{label}"
+    seen = f" (judged on {body['holdout_read_at']}, not read again)" if body.get("holdout_state") == "SPENT" else ""
+    return f"no lane challenger beat the live rule on {days}{seen} (live stress {rupees(live['stress'])}){label}"
 
 
 def write(body: dict, out_dir: Path, md: str | None = None) -> Path:
@@ -203,7 +215,6 @@ def main(argv=None, *, tune: Callable | None = None, yielding: Callable[..., str
     parser.add_argument("--csv", help="a lane_matrix table (default: the newest in <out>/matrix)")
     parser.add_argument("--data-dir", help="the replay data root (default MIA_BACKTEST_DATA_DIR)")
     parser.add_argument("--out", help="the scorecard folder (default $MIA_SCORECARD_DIR)")
-    parser.add_argument("--holdout", type=int, default=3, help="the newest N days, held out of every choice")
     parser.add_argument("--register", action="store_true", help="add the night's rows to the research registry")
     args = parser.parse_args(argv)
     from shared.contracts import batch_result as job_result
@@ -241,7 +252,7 @@ def main(argv=None, *, tune: Callable | None = None, yielding: Callable[..., str
         return 0
     try:
         from backtest.research import tuning
-        md, out = (tune or tuning.run)(SimpleNamespace(csv=str(matrix), data_dir=str(data_dir), holdout=args.holdout))
+        md, out = (tune or tuning.run)(SimpleNamespace(csv=str(matrix), data_dir=str(data_dir), session=args.session))
     finally:
         if held is not None and hasattr(held, "close"):
             held.close()

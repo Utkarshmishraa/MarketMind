@@ -40,7 +40,7 @@ def test_the_calendar_days_used_here_are_what_the_tests_assume():
 
 
 def test_off_market_in_the_night_rest_the_capture_engine_line_is_resting_with_what_the_session_captured(tmp_path):
-    d = folder(tmp_path, {"rested_session": "2026-11-05", "collector_rested_session": "2026-11-05"})
+    d = folder(tmp_path, {"rested_session": "2026-11-05", "collector_rested_session": "2026-11-05", "collector_rest_confirmed": "2026-11-05"})
     expected, _ = rd.session_minutes(DAY, NIGHT, SCHEDULE)
     out = rd.capture(status(expected), None, DAY, NIGHT, SCHEDULE, DOWN, d)
     assert out["engine"]["status"] == "resting" and out["engine"]["level"] == "info"   # old: status "error"
@@ -56,7 +56,7 @@ def test_off_market_without_the_rest_marker_it_is_still_not_an_error(tmp_path):
 
 
 def test_an_older_day_read_off_market_names_that_session(tmp_path):
-    d = folder(tmp_path, {"collector_rested_session": "2026-11-05"})
+    d = folder(tmp_path, {"collector_rested_session": "2026-11-05", "collector_rest_confirmed": "2026-11-05"})
     older = date(2026, 11, 4)
     expected, _ = rd.session_minutes(older, NIGHT, SCHEDULE)
     out = rd.capture(status(expected), None, older, NIGHT, SCHEDULE, DOWN, d)
@@ -64,14 +64,14 @@ def test_an_older_day_read_off_market_names_that_session(tmp_path):
 
 
 def test_in_session_a_collector_timeout_stays_an_error(tmp_path):
-    d = folder(tmp_path, {"rested_session": "2026-11-04", "collector_rested_session": "2026-11-05"})
+    d = folder(tmp_path, {"rested_session": "2026-11-04", "collector_rested_session": "2026-11-05", "collector_rest_confirmed": "2026-11-05"})
     out = rd.capture(status(100), None, DAY, IN_SESSION, SCHEDULE, DOWN, d)
     assert out["engine"] == {"status": "error", "why": "the collector did not answer (ConnectTimeout)"}
     assert ops_board.collector_resting(IN_SESSION, state_dir=d, schedule=SCHEDULE) is None
 
 
 def test_market_data_down_off_market_still_rests_the_engine_line(tmp_path):
-    d = folder(tmp_path, {"collector_rested_session": "2026-11-05"})
+    d = folder(tmp_path, {"collector_rested_session": "2026-11-05", "collector_rest_confirmed": "2026-11-05"})
     out = rd.capture(None, "ConnectError", DAY, NIGHT, SCHEDULE, DOWN, d)
     assert out["status"] == "error" and out["engine"]["status"] == "resting"
     assert out["engine"]["why"] == "Collector resting until the morning start"

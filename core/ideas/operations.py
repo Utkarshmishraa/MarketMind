@@ -274,6 +274,11 @@ class Operations:
         self.migration = None          # None = not finished (or not started); dict = the migration report
         self._migration_thread = None
 
+    def collector_resting(self) -> bool:
+        """T-3475: the collector rests for the night (shared.collector_state); tests replace it."""
+        from shared import collector_state
+        return collector_state.resting(datetime.now(timezone.utc), reader='ideas.operations_probe')
+
     def accept(self, event):
         if event.get('service') not in SERVICES:
             raise ValueError('Unknown telemetry service')
@@ -501,6 +506,10 @@ class Operations:
                     return build if isinstance(build, str) and build else None
                 async def one(name, target):
                     url, headers, build_url = (target, None, None) if isinstance(target, str) else (*target, None)[:3]
+                    if name == 'SIGNAL_ENGINE' and self.collector_resting():
+                        # T-3475: the collector rests for the night (shared.collector_state): recorded, not asked
+                        return {'service': name, 'status': 'UNAVAILABLE', 'error_type': 'CollectorResting',
+                                'resting': True, 'probe_ms': 0.0}
                     started = time.perf_counter()
                     try:
                         response = await within(client.get(url, timeout=3, headers=headers), 3)
@@ -659,10 +668,25 @@ class Operations:
             """T-3414: every service's logs in one read (ideas.operations_logs; owner-only at the front door). Reads
             only: the queued rows are not flushed (at most one writer flush late)."""
             from ideas import operations_logs
-            from ideas.ops_board import _state_dir
+            from shared.collector_state import watchdog_dir   # T-3475: the one reader of the watchdog folder
             try:
-                return await asyncio.to_thread(operations_logs.read, self.store.connect, _state_dir(), service=service,
+                return await asyncio.to_thread(operations_logs.read, self.store.connect, watchdog_dir(), service=service,
                                                level=level, since=since, until=until, q=q, limit=limit)
+            except ValueError as exc:
+                raise HTTPException(422, str(exc)) from exc
+        @router.get('/logs/day')
+        async def logs_day(day: str | None = Query(default=None, max_length=10),
+                           service: str | None = Query(default=None, max_length=40),
+                           hour: str | None = Query(default=None, max_length=2),
+                           before: int | None = Query(default=None, ge=0),
+                           q: str | None = Query(default=None, max_length=200),
+                           limit: int = Query(default=500, ge=1, le=2000)):
+            """T-3477: one service's whole-day docker log, one hour part a page at a time (ideas.operations_logs
+            day_read over the watchdog's read-only copy; owner-only at the front door like /logs)."""
+            from ideas import operations_logs
+            try:
+                return await asyncio.to_thread(operations_logs.day_read, operations_logs.day_logs_dir(), day=day,
+                                               service=service, hour=hour, before=before, q=q, limit=limit)
             except ValueError as exc:
                 raise HTTPException(422, str(exc)) from exc
         @router.get('/slow')

@@ -24,6 +24,8 @@
 .facts dt { color: var(--muted); }
 .facts dd { margin: 0; color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }   /* anywhere: a field value can be a path or an id */
 .trace { margin: 6px 0 0; padding: 6px; background: var(--panel2); border-radius: var(--r-control); font-family: var(--font-mono); font-size: var(--f12); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 20em; overflow: auto; }   /* anywhere: a trace carries long paths */
+/* T-3477 Whole day: one service's docker log, one hour a page at a time */
+.dayLines { margin: 6px 0 0; padding: 6px; background: var(--panel2); border-radius: var(--r-control); font-family: var(--font-mono); font-size: var(--f12); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 40em; overflow: auto; }   /* anywhere: a log line carries paths and ids */
 .empty, .more { margin: 0; font-size: var(--f12); color: var(--muted); }
 .counts { width: 100%; border-collapse: collapse; font-size: var(--f12); }
 .counts th { text-align: left; color: var(--muted); font-weight: normal; }

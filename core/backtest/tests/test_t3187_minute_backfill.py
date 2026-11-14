@@ -10,6 +10,7 @@ from pathlib import Path
 import httpx
 import pytest
 
+import shared.session
 from backtest.kite_session import KiteSessionInvalid
 from backtest.sandbox.ports import RecordedBars
 from backtest.tools import backfill_coverage as bc
@@ -162,7 +163,14 @@ def test_a_re_adjusted_history_still_replaces_the_span(data):
     assert body["readjusted"] and {row[4] for row in body["candles"]} == {50.0}
 
 
-def test_refused_in_the_change_freeze_with_no_read_and_stopped_when_it_is_reached(data):
+ANCHORS = ("CM_CAS.open-60m", "FO.close+5m")   # deploy/ops.conf FREEZE_START / FREEZE_END
+
+
+def test_refused_in_the_change_freeze_with_no_read_and_stopped_when_it_is_reached(data, monkeypatch):
+    # T-3482: the window comes from ops.conf only when the checkout has scripts/ + deploy/; a core-only copy (or a
+    # container without MIA_FREEZE_*) holds the whole day (fail safe), so the test pins the anchors the deploy passes
+    monkeypatch.setenv("MIA_FREEZE_START", ANCHORS[0])
+    monkeypatch.setenv("MIA_FREEZE_END", ANCHORS[1])
     fake = FakeMarketData(nse={"AAVAS": 1, "ABLBL": 2}, candles={1: full_stock(), 2: full_stock()})
     summary = run(data, fake, clock=lambda: IN_FREEZE)
     assert summary["stopped"].startswith("refused: change freeze") and summary["read"] == 0
@@ -174,6 +182,15 @@ def test_refused_in_the_change_freeze_with_no_read_and_stopped_when_it_is_reache
     assert stopped["read"] == 1 and stopped["stopped"] and len(fake.reads) == 1
     resumed = FakeMarketData(nse={"AAVAS": 1, "ABLBL": 2}, candles={2: full_stock()})
     assert run(data, resumed)["read"] == 1 and [t for t, _ in resumed.reads] == [2]
+
+
+def test_unknown_freeze_anchors_hold_the_whole_trading_day(data, monkeypatch):
+    """T-3482: no MIA_FREEZE_* and no ops.conf -> the whole session day is held (hold more, never less)."""
+    monkeypatch.setattr(shared.session, "freeze_anchors", lambda env=None: (None, None))
+    fake = FakeMarketData(nse={"AAVAS": 1}, candles={1: full_stock()})
+    summary = run(data, fake, clock=lambda: datetime(2026, 11, 3, 8, 14, tzinfo=fmh.IST))
+    assert summary["stopped"].startswith("refused: change freeze 00:00-23:59") and fake.reads == []
+    assert run(data, fake, only={"AAVAS"})["read"] == 1 and len(fake.reads) == 1   # a Saturday evening: not held
 
 
 def test_resume_reads_nothing_again_except_what_failed(data):
@@ -264,13 +281,16 @@ def test_dry_run_reads_nothing_writes_nothing_and_counts(data, tmp_path):
     plan = fmh.backfill_plan(data, "both", FIRST, LAST, runs=runs)
     text = fmh.dry_run_text(plan, data)
     assert sorted(p for p in data.rglob("*")) == before
-    assert "Reads: 3 (one per symbol)" in text and "0.0 minutes" in text and "2.5 per second" in text
+    assert "Reads: 3 (one per symbol)" in text and "0.0 minutes" in text and f"{history_reads_per_second():g} per second" in text
     assert "AAVAS, ABLBL" in text and "RELIANCE26NOV1500CE" in text
     assert "Not asked, 1 contracts" in text and "NIFTY26N0425000PE" in text
 
 
 def test_the_read_rate_is_the_limiter_budget_of_kite_limits():
-    assert history_reads_per_second() == pytest.approx(2.5)
+    import yaml
+    from pathlib import Path
+    limits = yaml.safe_load((Path(__file__).resolve().parents[2] / "config" / "kite_limits.yaml").read_text(encoding="utf-8"))
+    assert history_reads_per_second() == pytest.approx(limits["families"]["historical"]["target_per_second"])
 
 
 def test_coverage_report_says_how_much_came_back_and_what_cannot(data):

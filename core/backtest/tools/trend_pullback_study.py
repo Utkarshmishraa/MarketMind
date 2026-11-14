@@ -562,7 +562,7 @@ def record(out: dict, evaluated_at: str) -> None:
         "note": (f"A trader's trend pullback method (Trading with Groww video, 6 Aug 2026) on development day bars of today's F&O stocks: monthly life-high trend filter, weekly RSI oversold, "
                  f"daily base candle, break of the base, stop under the base by 1 ATR, Chandelier or fixed holds; {'PASSED' if v['passes'] else 'did not pass'} the bar "
                  f"(primary Chandelier: {p.get('n')} trades, mean net R {p.get('mean_net_r')}, t {p.get('t')}); any rule promoted later carries this total; on top of the earlier totals")}])
-    rows = [{"config_version": out["config_version"], "development": out["windows"]["range"], "evaluated_at": evaluated_at, "family": "TREND_PULLBACK_T3229",
+    rows = [{"config_version": out["config_version"], "development": None, "development_span": out["windows"]["range"], "evaluated_at": evaluated_at, "family": "TREND_PULLBACK_T3229",
              "layer": "UNDERLYING_REPLAY", "scope": "RESEARCH", "source": "STUDY", "status": "STUDY_VARIANT", "study": STUDY, "ticket": TICKET, "variant": f"{name}|{plan}"}
             for name in READINGS for plan in PLANS]
     rows += [{**rows[0], "layer": "MODELLED", "variant": f"primary|premium {h} sessions"} for h in PREMIUM_HOLDS]

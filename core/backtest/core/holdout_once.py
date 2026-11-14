@@ -11,6 +11,10 @@ under the normalised or the raw digest, or the ledger names either; writing it r
 T-3189 (live 7 Nov: the ledger is read-only in the jobs image and the marker was written first, so a holdout crashed after
 computing and then refused every rerun): the ledger is written first, and one that cannot be written raises
 ``LedgerNotWritable`` with no marker left behind. ``ensure_writable`` lets a study refuse before it reads the holdout.
+
+T-3503 (review 13 Nov 2026): a digest alone let a holdout be read again by editing one byte of the pre-registration. A
+spent holdout now also matches by the pre-registration's file name and by its study id (the JSON ``id``, else ``ticket``),
+which every new ledger row records; a changed study is a new file with a new id, registered before its holdout is read.
 """
 from __future__ import annotations
 
@@ -36,6 +40,18 @@ def raw_digest(path: Path | str) -> str:
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()[:16]
 
 
+def study_id(path: Path | str) -> str | None:
+    """The pre-registration's study id: its JSON ``id`` (else ``ticket``), stripped; None when unreadable or absent."""
+    try:
+        body = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(body, dict):
+        return None
+    value = body.get("id") or body.get("ticket")
+    return str(value).strip() or None if value else None
+
+
 def ledger_rows(ledger: Path | None = None) -> list[dict]:
     ledger = ledger or LEDGER
     if not ledger.is_file():
@@ -54,6 +70,7 @@ class Marker:
     def __init__(self, prereg: Path | str, out: Path | str, ledger: Path | None = None):
         self.prereg, self.out, self.ledger = Path(prereg), Path(out), ledger or LEDGER   # read at call time (tests)
         self.key, self.old_key = digest(prereg), raw_digest(prereg)
+        self.study = study_id(prereg)
         self.path = self.out / f"holdout_spent_{self.key}.json"
 
     def _found(self) -> dict | None:
@@ -63,6 +80,10 @@ class Marker:
                 return json.loads(local.read_text(encoding="utf-8") or "{}")
         for row in ledger_rows(self.ledger):
             if row.get("digest") in (self.key, self.old_key) or row.get("raw_digest") in (self.key, self.old_key):
+                return row
+            if row.get("prereg_file") == self.prereg.name:          # T-3503: an edited copy of a spent file
+                return row
+            if self.study and row.get("study_id") == self.study:     # T-3503: the same study under another file
                 return row
         return None
 
@@ -93,7 +114,7 @@ class Marker:
             detail = json.loads(text)
         except ValueError:
             detail = {"note": text[:200]}
-        row = {"digest": self.key, "raw_digest": self.old_key, "prereg_file": self.prereg.name,
+        row = {"digest": self.key, "raw_digest": self.old_key, "prereg_file": self.prereg.name, "study_id": self.study,
                "out": str(self.out), "spent_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
                "detail": detail}
         try:

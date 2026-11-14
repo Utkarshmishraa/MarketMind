@@ -5,7 +5,7 @@ from datetime import date, timedelta
 
 import numpy as np
 
-from backtest import alert_filter as af
+from shared.contracts import setup_evaluator as af
 from backtest.tools import momentum_continuation_study as m
 
 START = date(2024, 1, 1)

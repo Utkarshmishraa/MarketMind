@@ -141,6 +141,13 @@ def bs_gamma(spot: float, strike: float, years: float, vol: float, rate: float) 
     return _pdf(d1) / (spot * vol * math.sqrt(years))
 
 
+def bs_vega(spot: float, strike: float, years: float, vol: float, rate: float) -> float:
+    """Black-Scholes vega: change of the price per 1.00 of volatility (divide by 100 for one vol point); the same for a
+    call and a put (T-3527, the strategy engine's Greeks)."""
+    d1, _ = _d1_d2(spot, strike, years, vol, rate)
+    return spot * _pdf(d1) * math.sqrt(years)
+
+
 IV_BAND = (0.01, 3.0)   # the default solver band (a fraction: 1 % to 300 %)
 
 
@@ -161,6 +168,21 @@ def implied_vol(price: float, spot: float, strike: float, years: float, rate: fl
         else:
             high = mid
     return (low + high) / 2
+
+
+def black76_price(forward: float, strike: float, years: float, vol: float, rate: float, side: str) -> float:
+    """Black-76 price of a European option on a forward / future (T-3449: NSE options priced off the same-expiry future):
+    e^(-rT) x the Black-Scholes price with the forward as the spot and no carry. The same one formula (bs_price)."""
+    return math.exp(-rate * max(years, 0.0)) * bs_price(forward, strike, years, vol, 0.0, side)
+
+
+def black76_implied_vol(price: float, forward: float, strike: float, years: float, rate: float, side: str, *,
+                        band: tuple[float, float] = IV_BAND) -> float | None:
+    """Black-76 implied volatility (a fraction) through the one solver (implied_vol on the undiscounted price, rate 0);
+    None outside ``band`` (a price below the discounted intrinsic value, or one no volatility in the band explains)."""
+    if years <= 0 or forward <= 0 or strike <= 0 or price <= 0:
+        return None
+    return implied_vol(price * math.exp(rate * years), forward, strike, years, 0.0, side, band=band)
 
 
 def spot_for_price(price: float, strike: float, years: float, vol: float, rate: float, side: str) -> float | None:

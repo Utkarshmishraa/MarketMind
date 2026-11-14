@@ -239,27 +239,65 @@ async def fetch_chain(symbol: str, expiry: str | None, client_factory=None) -> d
 
 
 EQUITY_QUOTE_TIMEOUT_S = 3.0   # T-501: the approval's one equity quote read (the option batch's client cap)
+EQUITY_QUOTES_PER_CALL = 50    # market-data /api/market/quotes accepts at most 50 NSE instruments per call
+
+
+def equity_symbol(symbol: str | None) -> str:
+    """The NSE symbol key of a stock card (upper case, trimmed): the key of equity_quotes' answer."""
+    return str(symbol or "").strip().upper()
 
 
 async def equity_quote(symbol: str | None, client_factory=None) -> tuple[dict | None, str | None]:
     """T-501 (audit K4: "equity cards approvable with no live price"): the live NSE price of a stock idea at approval,
     from Insight's shared quote route (/api/market/quotes: the Kite WebSocket book, else Kite REST), as
     ({"ltp", "as_of", "source"}, None), or (None, a plain reason). ``as_of`` is Kite's own quote time (IST), so the gate's
-    quote age limit applies to the price, not to our read. Never raises; nothing is fetched while the market is quiet."""
-    sym = str(symbol or "").strip().upper()
-    if not re.fullmatch(r"[A-Z0-9&._-]{1,60}", sym):
-        return None, "the card names no NSE stock"
+    quote age limit applies to the price, not to our read. Never raises; nothing is fetched while the market is quiet.
+    One symbol's read of equity_quotes (the one parser)."""
+    return (await equity_quotes([symbol], client_factory))[equity_symbol(symbol)]
+
+
+async def equity_quotes(symbols, client_factory=None) -> dict[str, tuple[dict | None, str | None]]:
+    """13 Nov (live: monitor_build_slow annotate.row.equity_quote=21.9 s cumulative, one quotes call per stock row, each
+    queued behind Kite REST pacing): the live NSE price of every stock card of one read in ONE /api/market/quotes call
+    per EQUITY_QUOTES_PER_CALL symbols. Returns {equity_symbol(s): (quote, None) or (None, plain reason)} for every
+    given symbol, with exactly equity_quote's per-symbol answers. Never raises."""
+    out: dict[str, tuple[dict | None, str | None]] = {}
+    valid: list[str] = []
+    for symbol in symbols:
+        sym = equity_symbol(symbol)
+        if sym in out or sym in valid:
+            continue
+        if re.fullmatch(r"[A-Z0-9&._-]{1,60}", sym):
+            valid.append(sym)
+        else:
+            out[sym] = (None, "the card names no NSE stock")
+    if not valid:
+        return out
     if quiet_since(clk.now()) is not None:
-        return None, "the market is closed, so there is no live price"
-    try:
-        status, body = await _get_json(client_factory or _client, EQUITY_QUOTE_TIMEOUT_S,
-                                       f"{_base()}/api/market/quotes?symbols={_url_quote('NSE:' + sym, safe='')}")
-    except Exception as exc:   # noqa: BLE001 - fail closed: no quote, with the reason
-        return None, f"the live price could not be read ({type(exc).__name__})"
+        return {**out, **{sym: (None, "the market is closed, so there is no live price") for sym in valid}}
+
+    async def chunk(names: list[str]) -> None:
+        query = "&".join(f"symbols={_url_quote('NSE:' + sym, safe='')}" for sym in names)
+        try:
+            status, body = await _get_json(client_factory or _client, EQUITY_QUOTE_TIMEOUT_S,
+                                           f"{_base()}/api/market/quotes?{query}")
+        except Exception as exc:   # noqa: BLE001 - fail closed: no quote, with the reason
+            out.update({sym: (None, f"the live price could not be read ({type(exc).__name__})") for sym in names})
+            return
+        for sym in names:
+            out[sym] = _equity_answer(sym, status, body)
+    await asyncio.gather(*(chunk(valid[i:i + EQUITY_QUOTES_PER_CALL])
+                           for i in range(0, len(valid), EQUITY_QUOTES_PER_CALL)))
+    return out
+
+
+def _equity_answer(sym: str, status: int, body) -> tuple[dict | None, str | None]:
+    """One symbol's answer from a /api/market/quotes body (equity_quotes)."""
     row = ((body or {}).get("quotes") or {}).get(f"NSE:{sym}") if status == 200 and isinstance(body, dict) else None
     if not isinstance(row, dict):
-        return None, "the live price is still being fetched" if sym in str((body or {}).get("pending") or "") \
-            else "no live price was returned for it"
+        pending = (body or {}).get("pending") if isinstance(body, dict) else None
+        coming = f"NSE:{sym}" in pending if isinstance(pending, list) else sym in str(pending or "")
+        return None, "the live price is still being fetched" if coming else "no live price was returned for it"
     ltp, stamp = _num(row.get("last_price")), str(row.get("timestamp") or row.get("last_trade_time") or "")
     try:
         at = datetime.fromisoformat(stamp.replace(" ", "T"))
@@ -849,8 +887,10 @@ STRIKE_LIQUIDITY_DEFAULTS = {"enabled": True, "max_strikes": 3, "min_oi_lots": 5
 def chain_from_contract_quote(quote: dict, underlying: str) -> dict:
     """A one-row chain from a single-contract quote, so build_quote runs every check unchanged on real numbers."""
     side = str(quote.get("option_type") or "").upper()
+    # T-3490: build_quote ages the contract's own leg stamp; a one-contract quote's stamp is that contract's own
+    leg = {**quote["leg"], "timestamp": quote["leg"].get("timestamp") or quote.get("timestamp")}
     return {"source": quote.get("source"), "timestamp": quote.get("timestamp"), "symbol": underlying,
-            "lot_size": quote.get("lot_size"), "strikes": [{"strikePrice": quote.get("strike"), side: quote["leg"]}]}
+            "lot_size": quote.get("lot_size"), "strikes": [{"strikePrice": quote.get("strike"), side: leg}]}
 
 
 def _row_for(chain: dict, contract: dict) -> dict | None:
@@ -935,28 +975,35 @@ def _judge(chain: dict | None, contract: dict | None, limits: dict, now: datetim
         return no("the idea has no contract to quote")
     if not isinstance(chain, dict):
         return no("live option quote unavailable (Insight chain not reachable)")
-    out["source"], out["as_of"] = chain.get("source"), chain.get("timestamp")
+    out["source"] = chain.get("source")
     if chain.get("source") not in _LIVE:
         return no(f"option chain is not a live feed (source {chain.get('source')})")
+    leg = _row_for(chain, contract)
+    if leg is None:
+        return no("contract not found in the live option chain")
+    # T-3490 (review 13 Nov): the age is the contract's OWN quote stamp (its leg's Kite "timestamp", "the exchange
+    # timestamp of the quote packet", https://kite.trade/docs/connect/v3/market-quotes/, retrieved 13 Nov 2026), never
+    # the chain's, which is the newest of all its legs: a far strike quoted minutes ago inside a fresh chain is stale.
+    # A leg with no valid stamp of its own is NO_QUOTE (fails closed).
     now = now or clk.now()
-    try:
-        age = (now - datetime.fromisoformat(str(chain.get("timestamp")).replace("Z", "+00:00"))).total_seconds()
-    except (ValueError, TypeError):
-        return no("option chain has no valid timestamp")
+    leg_at = _stamp(leg.get("timestamp"))
+    if leg_at is None:
+        return no("the contract's own quote has no valid timestamp")
+    out["as_of"] = leg_at.isoformat()
+    age = (now - leg_at).total_seconds()
     try:
         limit = quote_max_age_seconds()
     except QuoteAgeNotConfigured as exc:   # T-2500: fails closed, never a silent 60 s
         return no(f"live option quote unavailable ({exc})")
     if age > limit:
-        return no(f"option chain is stale ({age:.0f}s old)")
-    leg = _row_for(chain, contract)
-    if leg is None:
-        return no("contract not found in the live option chain")
+        return no(f"the contract's own quote is stale ({age:.0f}s old)")
+    if age < -5:   # T-3535: the gate's one rule (risk_gate._quote, I-008; option_lane.check): a future stamp is not fresh
+        return no(f"the contract's own quote is stamped {-age:.0f}s in the future")
     bid, ask, ltp = _num(leg.get("bidprice")), _num(leg.get("askPrice")), _num(leg.get("lastPrice"))
     units_v, units_oi = _num(leg.get("totalTradedVolume")), _num(leg.get("openInterest"))
     lot = _num(contract.get("lot_size")) or _num(chain.get("lot_size"))
     out.update(bid=bid, ask=ask, ltp=ltp, volume_units=units_v, oi_units=units_oi, lot_size=int(lot) if lot else None)
-    traded, quoted = _stamp(leg.get("lastTradeTime")), _stamp(chain.get("timestamp"))
+    traded, quoted = _stamp(leg.get("lastTradeTime")), leg_at
     if traded is not None and quoted is not None:   # T-976: measured at the quote's own time (its as-of)
         out["last_trade_at"] = traded.isoformat()
         out["minutes_since_last_trade"] = round(max(0.0, (quoted - traded).total_seconds()) / 60, 1)

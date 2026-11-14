@@ -6,12 +6,16 @@
 //               owner only: KiteApiCard.jsx)
 // The Kite reading and the API use are the prepared view (GET /api/ideas/view/system/kite: the operations board's
 // readiness Kite item and its limiter counts); the login card's key status is the shell's Kite status read (never read
-// on a development PC) and the accounts are their own read (the account forms write to it).
+// on a development PC), the broker accounts are their own read (the account forms write to it) and the further Kite
+// accounts share the header's read (T-3546: loading / available / unavailable with a retry / none, once a minute).
 // Writes only what the owner presses (save the key, log in, disconnect, the account forms); places no order. The API key
 // is shown masked; the secret is never shown.
 import {useEffect, useState} from 'react';
 import {PageLayout, Chip} from '@/components/ui';
-import {completeKiteWithSavedSecret, getKiteAccounts} from '@/lib/api-client';
+import {useQuery} from '@tanstack/react-query';
+import {completeKiteWithSavedSecret, readKiteAccounts} from '@/lib/api-client';
+import {QUERY_KEYS} from '@/hooks/query-core';
+import {KITE_ACCOUNTS_MS} from '@/lib/use-shell-status';
 import {phaseOf} from '@/lib/session-phase';
 import {kiteItem} from '@/lib/readiness';
 import {useSystemView} from '@/hooks/useSystemView';
@@ -24,7 +28,7 @@ import AccountsCard from './accounts/AccountsCard';
 import KiteApiCard from './KiteApiCard';
 import {useKiteApi} from '@/hooks/useKiteApi';
 import {ownerOnlyRefusal} from './kite-api-model';
-import {kiteAccountsKpis} from './kite-accounts-model';
+import {furtherKiteAccounts, kiteAccountsKpis} from './kite-accounts-model';
 import {kiteUsageRows, kiteUsageSummary} from './kite-usage';
 import styles from './SystemScreens.module.css';
 
@@ -50,12 +54,25 @@ function useTokenNotice(onChanged) {
   return notice;
 }
 
-/** T-3313: every registered Kite account's login (id, label, connected); null until read or when unreadable. */
+/** T-3313: every registered Kite account's login (id, label, connected). T-3546: the header's one read of it (the same
+ *  query key and pace, lib/use-shell-status.js), so a failed read is an error with its reason, never a missing card. */
 function useKiteAccounts(enabled) {
-  const [rows, setRows] = useState(null);
-  const read = () => { if (enabled) getKiteAccounts().then(setRows); };   // never read on a development PC
-  useEffect(read, []);
-  return [rows, read];
+  return useQuery({queryKey: QUERY_KEYS.kiteAccounts, queryFn: readKiteAccounts, enabled, retry: false,   // never read on a development PC
+    staleTime: KITE_ACCOUNTS_MS / 2, refetchInterval: enabled ? KITE_ACCOUNTS_MS : false});
+}
+
+/** T-3546: one card per further Kite account, or one card that says the accounts are loading, unavailable (with a retry)
+ *  or that there is none; nothing on a development PC. */
+export function furtherAccountCards({dev, query, onChanged}) {
+  const got = furtherKiteAccounts({dev, query});
+  const cards = got.rows.map(r => ({
+    id: `kite-account-${r.account}`, title: `Kite ${r.label} (tracking)`, urgency: r.connected ? 'info' : 'watch',
+    chip: <Chip tone={r.connected ? 'ok' : 'act'}>{r.connected ? 'LOGGED IN' : 'NOT LOGGED IN'}</Chip>,
+    body: <FurtherKiteAccount row={r} onChanged={onChanged} dev={dev} />}));
+  if (got.state === 'off' || got.state === 'available') return cards;
+  return [...cards, {id: 'kite-accounts-state', title: 'Further Kite accounts', urgency: got.state === 'unavailable' ? 'watch' : 'info',
+    body: <div data-testid="kite-accounts-state" data-state={got.state}><p className="ui-state" role="status">{got.text}</p>
+      {got.state === 'unavailable' ? <button type="button" className="ui-btn" onClick={() => query.refetch()}>Try again</button> : null}</div>}];
 }
 
 export default function KiteView({config}) {
@@ -65,8 +82,8 @@ export default function KiteView({config}) {
   const board = view.part('board');
   const accounts = useBrokerAccounts();
   const kiteApi = useKiteApi();   // T-3418: owner only (403 for anyone else: no card)
-  const [kiteAccounts, readKiteAccounts] = useKiteAccounts(!dev);
-  const refetch = () => { kite.refetch(); readKiteAccounts(); view.rebuild(['board']).catch(() => view.refetch()); };
+  const kiteAccounts = useKiteAccounts(!dev);
+  const refetch = () => { kite.refetch(); if (!dev) kiteAccounts.refetch(); view.rebuild(['board']).catch(() => view.refetch()); };
   const notice = useTokenNotice(refetch);
   const now = Date.now();
   const header = board.body?.header;
@@ -83,11 +100,8 @@ export default function KiteView({config}) {
       chip: state ? <Chip tone={TONE[state.tone] || 'info'}>{state.tag}</Chip> : null, detail: <KiteHelp redirect={config?.kiteRedirect} />,
       body: state ? <KiteConnection state={state} status={kite.isError ? null : kite.data} redirect={config?.kiteRedirect} onChanged={refetch} />
         : <p className="ui-state" role="status">Reading the Kite status…</p>},
-    // T-3313: each further registered Kite account (tracking only) has its own login card; none with one account
-    ...(kiteAccounts?.multiple ? kiteAccounts.accounts.filter(r => !r.primary).map(r => ({
-      id: `kite-account-${r.account}`, title: `Kite ${r.label} (tracking)`, urgency: r.connected ? 'info' : 'watch',
-      chip: <Chip tone={r.connected ? 'ok' : 'act'}>{r.connected ? 'LOGGED IN' : 'NOT LOGGED IN'}</Chip>,
-      body: <FurtherKiteAccount row={r} onChanged={refetch} dev={dev} />})) : []),
+    // T-3313: each further registered Kite account (tracking only) has its own login card; T-3546: else its read's state
+    ...furtherAccountCards({dev, query: kiteAccounts, onChanged: refetch}),
     {id: 'kite-use', title: 'Kite API use', urgency: summary.tone === 'critical' ? 'act' : summary.tone === 'action' && usage ? 'watch' : 'info',
       ...(board.body?.computed_at ? {asOf: board.body.computed_at, staleAfterS: 120} : {}),
       body: <div data-testid="kite-usage" data-status={usage?.status || (boardFailed ? 'UNAVAILABLE' : 'LOADING')}>

@@ -11,10 +11,10 @@ Shape (every value in the file, none in code):
 
 An entry is one of three engines: ``baseline`` (B1, R: the live router's rule for one regime, ``regime``), ``rule`` (a
 scenario of rules.py, judged on closed bars) or ``policy`` (T1, the transition policy). A rule entry's effective
-settings are ``common`` deep-merged with the entry, plus what the lane already decides once: the four checks' limits
-(option_lane quote_max_age_s, max_half_spread_pct, min_oi_lots), the expiry floor (options.min_sessions_to_expiry)
-and the targets (options.targets_r) unless the entry sets its own. Its config hash is a short sha256 of exactly those
-settings, so a changed value anywhere it reads is a new hash. Every entry's hash (rule, baseline or policy) is its
+settings are ``common`` deep-merged with the entry, plus what the lane already decides once: the checks' limits
+(option_lane quote_max_age_s, max_half_spread_pct, min_oi_lots, min_volume_lots), the expiry floor
+(options.min_sessions_to_expiry) and the targets (options.targets_r) unless the entry sets its own. Its config hash is
+a short sha256 of exactly those settings, so a changed value anywhere it reads is a new hash. Every entry's hash (rule, baseline or policy) is its
 content only: the switch (``enabled``) and the ``maturity`` are recorded apart and never change it (MVP 029).
 
 Failure isolation (MM-MVP-015): an invalid ENTRY makes only that scenario unavailable (``problem`` says why; recorded,
@@ -42,7 +42,7 @@ VETO = "veto"
 CONFIRMATIONS = ("vwap_side", "ema_side", "di_side", "candle_body", "market_side")
 RECORDED_APART = ("enabled", "maturity")   # the owner's switch and the stage: never part of a config hash
 MERGED = ("contract", "liquidity", "exits", "risk", "qualification")   # deep-merged from common
-LANE_LIQUIDITY = ("quote_max_age_s", "max_half_spread_pct", "min_oi_lots")   # inherited from option_lane
+LANE_LIQUIDITY = ("quote_max_age_s", "max_half_spread_pct", "min_oi_lots", "min_volume_lots")   # from option_lane
 ENTRY_KEYS = frozenset({"name", "engine", "regime", "enabled", "maturity", "version", "instruments", "regimes", "sides",
                         "timeframe_minutes", "trend_minutes", "adx_period", "ema_fast", "ema_slow", "trigger",
                         "qualification", "confirmations", "min_confirmations", "min_body_pct", "missing_vwap",
@@ -279,10 +279,11 @@ def _check_rule(sid: str, s: dict) -> None:
         _need(_num(c.get("target_delta"), 0.05, 0.95), "contract target_delta: 0.05-0.95 (research option)")
     q = s.get("liquidity")
     _need(isinstance(q, dict) and _num(q.get("quote_max_age_s"), 1, 120) and _num(q.get("max_half_spread_pct"), 0.05, 10)
-          and _num(q.get("min_oi_lots"), 0, 100000) and _num(q.get("max_spread_rs", 0), 0, 1000)
+          and _num(q.get("min_oi_lots"), 0, 100000) and _num(q.get("min_volume_lots"), 0, 100000)
+          and _num(q.get("max_spread_rs", 0), 0, 1000)
           and _num(q.get("min_volume", 0), 0, 1e9) and _num(q.get("min_depth_qty", 0), 0, 1e7),
-          "liquidity: quote_max_age_s 1-120, max_half_spread_pct 0.05-10, min_oi_lots, max_spread_rs, min_volume, "
-          "min_depth_qty (0 = not judged)")
+          "liquidity: quote_max_age_s 1-120, max_half_spread_pct 0.05-10, min_oi_lots, min_volume_lots, max_spread_rs, "
+          "min_volume, min_depth_qty (0 = not judged)")
     e = s.get("exits")
     targets = e.get("targets_r") if isinstance(e, dict) else None
     _need(isinstance(targets, list) and targets and all(_num(t, 0.1, 20) for t in targets)

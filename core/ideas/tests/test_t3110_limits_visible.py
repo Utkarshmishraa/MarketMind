@@ -72,7 +72,9 @@ def test_against_the_market_now_is_a_normal_card_with_the_line_and_never_ready(s
     verdict = _verdict(row)
     assert verdict["desk_action"] == desk_action.WATCH and verdict["watch_reason"] == fact["label"]
     alert = facts.from_inbox(row, _acfg())
-    assert alert.detail["verification"] == {"ready": False, "lines": [PLAN], "text": f"{PLAN} Not verified: {fact['label']}"}   # the status stays last
+    # the status stays last; T-3549: the intake alert says plainly it is setting up, not ready
+    assert alert.detail["verification"] == {"ready": False, "lines": [PLAN], "lifecycle": "SETTING_UP",
+                                            "text": f"{PLAN} Not verified: {fact['label'].rstrip('.')}. Setting up, not ready yet"}
     assert ("MARKET UNKNOWN" if fact is UNKNOWN else "AGAINST MARKET NOW") in row["title"]
 
 

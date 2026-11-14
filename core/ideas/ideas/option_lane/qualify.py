@@ -2,7 +2,7 @@
 short and only qualified alerts reach the desk").
 
 Before a trigger is priced, it is scored on its underlying's bars at the trigger candle's close: closed candles only, no
-bar opened at or after that close is read (``alert_filter._Known`` cuts the series there). Each component agrees with the
+bar opened at or after that close is read (``setup_evaluator.KnownBars`` cuts the series there). Each component agrees with the
 trigger's side (CE up, PE down), disagrees, or has no data (counted as not agreeing):
 
 * ``adx``: Wilder ADX(``adx_period``) on the qualification candles at least ``adx_min``, with +DI over -DI for a CE (under
@@ -10,16 +10,20 @@ trigger's side (CE up, PE down), disagrees, or has no data (counted as not agree
 * ``supertrend``: Supertrend(``supertrend_period``, ``supertrend_multiplier``) direction on the trigger's side;
 * ``breakout``: the trigger candle's close beyond the previous session's high (CE) / low (PE) or beyond the opening range
   (the first ``opening_range_minutes`` of the session); a list or index row's level IS the previous day's level, so its
-  trigger agrees by construction (the lane's watch level, reused);
-* ``ema``: the fast average (``ema_average`` EMA or DEMA, the My strategies' own line, backtest.alert_filter.average_line)
+  trigger agrees by construction (the lane's watch level, reused). T-3513: that reading restates the trigger, so it is
+  marked ``independent: False`` and ``judge`` does not count it as a confirmation (see the rule below);
+* ``ema``: the fast average (``ema_average`` EMA or DEMA, the My strategies' own line, shared.contracts.setup_evaluator.average_line)
   over the slow one on the trigger's side, on the qualification candles;
 * ``fisher``: Ehlers' Fisher transform(``fisher_period``) rising (CE) / falling (PE) on the last closed candle;
 * ``edge``: the trigger's own grade is Proven or Small edge (the research library's one grader, backtest.research_rules);
 * ``market``: NIFTY's move since the session's first bar, up to the trigger candle's close, on the trigger's side (the
-  alert filter's "NIFTY since the open with the idea" reading, backtest.alert_filter extras.nifty).
+  alert filter's "NIFTY since the open with the idea" reading, shared.contracts.setup_evaluator extras.nifty).
 
 Rule (config/ideas.yaml ``option_lane.qualification``): at least ``min_agree`` of the ``components`` counted agree, and every
-component in ``required`` agrees. The score is the number agreeing (ADX the tie-break) and ranks one close's qualified
+component in ``required`` agrees. T-3513: a reading that is the trigger itself (a list / index row's breakout) is no
+independent confirmation: it is left out of the count and the bar drops by one, so "3 of [adx, breakout, ema, market]"
+reads, for a level row, "2 of 3 independent (ADX, average, NIFTY); the breakout is the trigger itself" - the same rows
+pass as before (no replay evidence picks a replacement measure yet), the card no longer claims three confirmations. The score is the number agreeing (ADX the tie-break) and ranks one close's qualified
 triggers for the session's short list (runner: ``max_alerts_per_session``). Every value is UNCALIBRATED until a replay
 proves it (settings registry). Pure: bars in, a verdict out; nothing here reads a file or a clock.
 
@@ -216,11 +220,11 @@ def trend_strength(highs: Sequence[float], lows: Sequence[float], closes: Sequen
 def components(trigger, bars: Sequence, cfg: dict, market: Sequence | None = None) -> dict[str, dict]:
     """Every component's reading of ``trigger`` on ``bars`` (the underlying's closed 15-minute history then today's
     1-minute bars, my_strategies.series_of), cut at the trigger candle's close."""
-    from backtest import alert_filter as af
+    from shared.contracts import setup_evaluator as af
     from shared.contracts import indicators as ind
     d = 1 if trigger.side == "CE" else -1
     at = trigger.bar_close_at
-    view = af._Known(trigger.root, list(bars), at, {})
+    view = af.KnownBars(trigger.root, list(bars), at, {})
     candles = view.candles(int(cfg["timeframe_minutes"]))
     out: dict[str, dict] = {}
     highs, lows, closes = _hlc(candles)
@@ -255,7 +259,8 @@ def components(trigger, bars: Sequence, cfg: dict, market: Sequence | None = Non
 
 def _breakout(trigger, bars: Sequence, at: datetime, d: int, cfg: dict) -> dict:
     if trigger.level is not None:   # a list / index row: its level is the previous day's high or low (watch.py)
-        return _part(True, trigger.level, "beyond the watch level")
+        # T-3513: true by construction (the trigger IS the level crossing): not an independent confirmation
+        return {**_part(True, trigger.level, "beyond the watch level"), "independent": False}
     from ideas.clock import IST
     rows = [b for b in bars if b.ts < at]
     if not rows:
@@ -294,20 +299,28 @@ def judge(trigger, bars: Sequence, cfg: dict, market: Sequence | None = None, ro
     """The rule on ``trigger``'s components: at least ``min_agree`` of ``components`` agree and every ``required`` one.
     ``routed``: the router's facts (regime, classifier inputs, rule name, version), kept in the verdict's facts."""
     parts = components(trigger, bars, cfg, market)
-    counted = cfg["components"]
+    # T-3513: a reading that is the trigger itself (a list / index row's breakout) is not counted as a confirmation; the
+    # bar drops by the votes it would have given, so the same rows pass and the words count only independent checks
+    itself = [c for c in cfg["components"] if parts[c].get("independent") is False]
+    counted = [c for c in cfg["components"] if c not in itself]
     agree = [c for c in counted if parts[c]["agree"] is True]
+    given = sum(1 for c in itself if parts[c]["agree"] is True)
+    need = max(int(cfg["min_agree"]) - given, 0)
     missing = [c for c in cfg["required"] if parts[c]["agree"] is not True]
     adx = parts["adx"]["value"] or 0.0
-    score = len(agree) + min(float(adx), 99.0) / 1000.0
-    passed = len(agree) >= cfg["min_agree"] and not missing
+    score = len(agree) + given + min(float(adx), 99.0) / 1000.0   # the ranking is unchanged (T-3513: words only)
+    passed = len(agree) >= need and not missing
     named = ", ".join(f"ADX {parts['adx']['value']:g}" if c == "adx" else WORDS[c] for c in agree) or "none"
-    facts = {"rule": f"{int(cfg['min_agree'])} of {len(counted)}" + (f", {', '.join(cfg['required'])} required"
-                                                                      if cfg["required"] else ""),
+    kind = " independent" if itself else ""
+    note = "; " + ", ".join(f"the {WORDS[c]} is the trigger itself" for c in itself) if itself else ""
+    facts = {"rule": f"{need} of {len(counted)}{kind}" + (f", {', '.join(cfg['required'])} required"
+                                                          if cfg["required"] else ""),
              "agree": len(agree), "counted": list(counted), "score": round(score, 3), "parts": parts,
-             **(routed or {}), "passed": passed}
+             **({"not_counted": itself} if itself else {}), **(routed or {}), "passed": passed}
     where = f" (NIFTY {routed['regime']})" if routed and cfg.get("name") else ""
     if passed:
-        return Qualification(True, score, f"Qualified{where}: {len(agree)} of {len(counted)} agree ({named})", facts)
+        return Qualification(True, score, f"Qualified{where}: {len(agree)} of {len(counted)}{kind} agree ({named}){note}",
+                             facts)
     why = "; ".join(f"{WORDS[c]} {parts[c]['why'] or 'no'}" for c in counted if parts[c]["agree"] is not True)
-    words = f"Not alerted{where}: {len(agree)} of {len(counted)} agree (min {int(cfg['min_agree'])}): {why}"
+    words = f"Not alerted{where}: {len(agree)} of {len(counted)}{kind} agree (min {need}): {why}{note}"
     return Qualification(False, score, words, {**facts, "refusal": why})

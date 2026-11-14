@@ -21,6 +21,12 @@ FEED_FIELDS = ("alert_id", "alert_key", "fire_no", "fired_at", "data_as_of", "da
                "acked", "reports", "severity")
 
 
+def _life(view: dict) -> dict:
+    """T-3549: the idea's lifecycle {state, words, since, sent_at} when it has one (desk_action.lifecycle_verification
+    reads it before the feed is trimmed); nothing otherwise, so a row without one costs no bytes."""
+    return {"lifecycle": view["lifecycle"]} if view.get("lifecycle") else {}
+
+
 def annotate(conn, alerts: list[dict], now: datetime) -> list[dict]:
     found = service.by_refs(conn, (a.get("event_id") for a in alerts), now)
     out, seen = [], {}
@@ -35,7 +41,7 @@ def annotate(conn, alerts: list[dict], now: datetime) -> list[dict]:
         if view["alert_id"] in seen:
             continue            # one row per alert: the newest evidence is listed first
         row = {**alert, **{k: view.get(k) for k in FEED_FIELDS}, "alert_state": view["state"],
-               "kind": view["kind"], "alert_detail": view.get("detail") or {}}
+               "kind": view["kind"], "alert_detail": view.get("detail") or {}, **_life(view)}
         seen[view["alert_id"]] = row
         out.append(row)
     out.extend(service_only(conn, now, skip=set(seen)))
@@ -66,7 +72,7 @@ def service_only(conn, now: datetime, skip: set[str] | None = None) -> list[dict
                      "position_id": view.get("position_id"), "idea_id": view.get("idea_id"),
                      "tradingsymbol": view.get("tradingsymbol"), "name": (view.get("detail") or {}).get("label"),
                      **{k: view.get(k) for k in FEED_FIELDS}, "alert_state": view["state"], "kind": view["kind"],
-                     "alert_detail": view.get("detail") or {}})
+                     "alert_detail": view.get("detail") or {}, **_life(view)})
         if view.get("producer") == "watchdog":   # T-2126: what failed, restarted or not, the Restart button offer
             from ideas.alerts import ops_facts
             rows[-1]["service"] = ops_facts.feed_view(view.get("detail") or {})
@@ -109,7 +115,8 @@ def _idea_row(row: dict) -> dict:
     if out.get("severity") == out.get("tier"):
         out.pop("severity", None)
     if isinstance(out.get("verification"), dict):   # its text already states its lines (desk_action._with_lines)
-        out["verification"] = {k: v for k, v in out["verification"].items() if k != "lines"}
+        # the lifecycle stage is in its text too ("Setting up, not ready yet", "No longer takeable since ...")
+        out["verification"] = {k: v for k, v in out["verification"].items() if k not in ("lines", "lifecycle")}
     return out
 
 

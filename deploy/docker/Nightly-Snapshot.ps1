@@ -42,6 +42,7 @@ param(
     [string]$MirrorScript = '',
     [string]$CompactScript = '',  # T-1649: Nightly-Compact.ps1 (tests pass a stub)
     [string]$CopyScript = '',     # T-3028: Copy-BackupToDrive.ps1 (tests pass a stub)
+    [string]$DrillCommand = '',   # T-3541: the external restore drill's program (tests pass a stub script)
     [string]$EngineProbe = '',    # T-2147: a script that exits 0 when the Docker engine answers (tests pass a stub)
     [ValidateRange(0, 60)] [int]$EngineWaitMinutes = 10
 )
@@ -91,6 +92,24 @@ function Invoke-SnapshotAttempt {
         $ErrorActionPreference = $eap
     }
     return $r
+}
+function Invoke-NightlyChild {
+    # T-3556 (the restore-drill fix 4fe692398, T-1073's pattern, for every after-snapshot step): a child program run with
+    # 2>&1 under 'Stop' turned its first stderr line (a warning, a log line, cmd.exe's UNC-folder notice) into a
+    # terminating error, so the step was cut off and logged with no exit code. The child runs under 'Continue' (restored
+    # in finally); its output is recorded and its EXIT CODE judges it. Fills $Row.exit and $Row.detail (the last line).
+    param([Parameter(Mandatory)] $Row, [Parameter(Mandatory)] [string]$Exe, [string[]]$Arguments = @())
+    $eap = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $out = @(& $Exe @Arguments 2>&1 | ForEach-Object { "$_" })
+        $Row.exit = $LASTEXITCODE
+        $Row.detail = (@($out) | Select-Object -Last 1) -join ''
+    } catch {
+        $Row.detail = $_.Exception.Message
+    } finally {
+        $ErrorActionPreference = $eap
+    }
 }
 function Test-EngineAnswers {
     $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
@@ -147,13 +166,7 @@ Add-Content -LiteralPath $log -Value ($entry | ConvertTo-Json -Compress) -Encodi
 if (-not $CompactScript -and -not $SnapshotRoot) { $CompactScript = Join-Path $PSScriptRoot 'Nightly-Compact.ps1' }
 if ($CompactScript -and $entry.ok) {
     $compact = [ordered]@{ at = (Get-Date).ToUniversalTime().ToString('o'); event = 'compact'; exit = $null; detail = '' }
-    try {
-        $cout = & powershell -NoProfile -ExecutionPolicy Bypass -File $CompactScript 2>&1 | ForEach-Object { "$_" }
-        $compact.exit = $LASTEXITCODE
-        $compact.detail = (@($cout) | Select-Object -Last 1) -join ''
-    } catch {
-        $compact.detail = $_.Exception.Message
-    }
+    Invoke-NightlyChild -Row $compact -Exe 'powershell' -Arguments @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $CompactScript)
     Add-Content -LiteralPath $log -Value ($compact | ConvertTo-Json -Compress) -Encoding utf8
 }
 
@@ -164,28 +177,47 @@ if ($CopyScript -and $entry.ok) {
     . (Join-Path $PSScriptRoot 'DataVolumes.ps1')
     $external = [string](Get-MmVolumeSettings).AfterClose.external_copy
     $copy = [ordered]@{ at = (Get-Date).ToUniversalTime().ToString('o'); event = 'external_copy'; exit = $null; target = $external; detail = '' }
-    try {
-        $localData = Split-Path -Parent $snapRoot
-        $cpout = & powershell -NoProfile -ExecutionPolicy Bypass -File $CopyScript -Target $external -Kind snapshot -LocalData $localData 2>&1 | ForEach-Object { "$_" }
-        $copy.exit = $LASTEXITCODE
-        $copy.detail = (@($cpout) | Select-Object -Last 1) -join ''
-    } catch {
-        $copy.detail = $_.Exception.Message
-    }
+    $localData = Split-Path -Parent $snapRoot
+    Invoke-NightlyChild -Row $copy -Exe 'powershell' -Arguments @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $CopyScript,
+        '-Target', $external, '-Kind', 'snapshot', '-LocalData', $localData)
     Add-Content -LiteralPath $log -Value ($copy | ConvertTo-Json -Compress) -Encoding utf8
+}
+
+# ── T-3541: the restore drill of the newest copy ON the external drive (data_backup.snapshot external-drill: off-market
+# only by shared.session, every EXTERNAL_DRILL_EVERY_DAYS after a passed one, its own receipt on that drive; never
+# touches live data; never fails the snapshot). Runs after the copy step, for the real snapshot root or a test stub. ──
+if (-not $DrillCommand -and -not $SnapshotRoot) {
+    $DrillCommand = Join-Path $root '.venv-win\Scripts\python.exe'
+    if (-not (Test-Path -LiteralPath $DrillCommand)) { $DrillCommand = 'python' }
+}
+if ($DrillCommand -and $CopyScript) {
+    . (Join-Path $PSScriptRoot 'DataVolumes.ps1')
+    $external = [string](Get-MmVolumeSettings).AfterClose.external_copy
+    $every = 7
+    $opsConf = Join-Path $root 'deploy\ops.conf'
+    if (Test-Path -LiteralPath $opsConf) {
+        $row = Select-String -LiteralPath $opsConf -Pattern '^EXTERNAL_DRILL_EVERY_DAYS=(\d+)\s*$' | Select-Object -First 1
+        if ($row) { $every = [int]$row.Matches[0].Groups[1].Value }
+    }
+    $drillRow = [ordered]@{ at = (Get-Date).ToUniversalTime().ToString('o'); event = 'external_drill'; exit = $null; target = $external; detail = '' }
+    $savedPath = $env:PYTHONPATH
+    # 14 Nov 2026 (gate 384818ec): under 'Stop' the drill's first stderr line (a Python warning or log line; cmd.exe's
+    # UNC-folder notice when started from a \\wsl.localhost folder) cut the drill off; Invoke-NightlyChild judges it by
+    # its exit code (T-3556: the same for every step here)
+    try {
+        $env:PYTHONPATH = Join-Path $root 'core'
+        Invoke-NightlyChild -Row $drillRow -Exe $DrillCommand -Arguments @('-m', 'data_backup.snapshot', 'external-drill', '--target', $external, '--every-days', "$every")
+    } finally {
+        $env:PYTHONPATH = $savedPath
+    }
+    Add-Content -LiteralPath $log -Value ($drillRow | ConvertTo-Json -Compress) -Encoding utf8
 }
 
 # ── T-1066: copy the market-data archive to the external drive (never fails the snapshot) ──
 if (-not $MirrorScript -and -not $SnapshotRoot) { $MirrorScript = Join-Path $PSScriptRoot 'Mirror-Archive.ps1' }
 if ($MirrorScript) {
     $mirror = [ordered]@{ at = (Get-Date).ToUniversalTime().ToString('o'); event = 'mirror'; exit = $null; detail = '' }
-    try {
-        $mout = & powershell -NoProfile -ExecutionPolicy Bypass -File $MirrorScript 2>&1 | ForEach-Object { "$_" }
-        $mirror.exit = $LASTEXITCODE
-        $mirror.detail = (@($mout) | Select-Object -Last 1) -join ''
-    } catch {
-        $mirror.detail = $_.Exception.Message
-    }
+    Invoke-NightlyChild -Row $mirror -Exe 'powershell' -Arguments @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $MirrorScript)
     Add-Content -LiteralPath $log -Value ($mirror | ConvertTo-Json -Compress) -Encoding utf8
 }
 if (-not $entry.ok) { exit 1 }

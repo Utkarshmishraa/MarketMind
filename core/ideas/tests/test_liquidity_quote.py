@@ -25,8 +25,43 @@ def leg(bid=9.9, ask=10.0, volume=200_000, oi=900_000, symbol="X26OCT100CE"):
 
 
 def chain(ce=None, source="KITE_LIVE", ts="2026-10-06T04:59:30+00:00", lot=None):
+    """T-3490: the leg carries its own Kite quote stamp (market_data.options.option_side), ``ts`` unless it has one."""
+    ce = ce if ce is not None else leg()
     return {"symbol": "X", "source": source, "timestamp": ts, "lot_size": lot,
-            "strikes": [{"strikePrice": 100.0, "CE": ce if ce is not None else leg(), "PE": {}}]}
+            "strikes": [{"strikePrice": 100.0, "CE": {"timestamp": ts, **ce} if ce else ce, "PE": {}}]}
+
+
+def test_t3490_the_age_is_the_contracts_own_leg_stamp_never_the_chains_newest():
+    """T-3490: the chain's stamp is the newest of all its legs (market_data/chain.py max()); a far strike quoted 300 s
+    ago inside a chain stamped 2 s ago is stale, and a leg with no stamp of its own is never fresh."""
+    from datetime import timedelta
+    fresh, old = (NOW - timedelta(seconds=2)).isoformat(), (NOW - timedelta(seconds=300)).isoformat()
+    stale = liquidity.build_quote(chain(ce={**leg(), "timestamp": old}, ts=fresh), CONTRACT, LIMITS, NOW)
+    assert stale["verdict"] == "NO_QUOTE" and "own quote is stale (300s old)" in stale["reasons"][0]
+    unstamped = {"symbol": "X", "source": "KITE_LIVE", "timestamp": fresh, "lot_size": None,
+                 "strikes": [{"strikePrice": 100.0, "CE": leg(), "PE": {}}]}
+    blank = liquidity.build_quote(unstamped, CONTRACT, LIMITS, NOW)
+    assert blank["verdict"] == "NO_QUOTE" and "no valid timestamp" in blank["reasons"][0]
+    ok = liquidity.build_quote(chain(ce={**leg(), "timestamp": fresh}, ts=fresh), CONTRACT, LIMITS, NOW)
+    assert ok["verdict"] == "OK" and ok["as_of"] == datetime.fromisoformat(fresh).isoformat()
+    # a single-contract quote (no chain): its own stamp is the contract's, so it is judged as before
+    one = liquidity.chain_from_contract_quote({"source": "KITE_LIVE", "timestamp": fresh, "strike": 100.0,
+                                               "option_type": "CE", "lot_size": 1000, "leg": leg()}, "X")
+    assert liquidity.build_quote(one, CONTRACT, LIMITS, NOW)["verdict"] == "OK"
+
+
+def test_t3535_a_future_stamped_contract_quote_is_no_quote_like_the_gate():
+    """T-3535: risk_gate._quote and option_lane.check refuse a quote stamped more than 5 s ahead (I-008); the
+    liquidity check must too, or a clock-skewed leg reads as a fresh OK quote."""
+    from datetime import timedelta
+    ahead = (NOW + timedelta(seconds=30)).isoformat()
+    q = liquidity.build_quote(chain(ce={**leg(), "timestamp": ahead}, ts=ahead), CONTRACT, LIMITS, NOW)
+    assert q["verdict"] == "NO_QUOTE" and "stamped 30s in the future" in q["reasons"][0]
+    assert liquidity.block_reason(q).startswith("Liquidity NO_QUOTE")
+    # inside the 5 s tolerance the quote is still judged (a small skew is not a refusal)
+    near = (NOW + timedelta(seconds=3)).isoformat()
+    skewed = liquidity.build_quote(chain(ce={**leg(), "timestamp": near}, ts=near), CONTRACT, LIMITS, NOW)
+    assert skewed["verdict"] == "OK"
 
 
 def test_units_are_converted_to_lots_before_comparing():
@@ -512,6 +547,10 @@ def test_to_quote_needs_a_complete_fresh_book():
         assert ws_quotes.to_quote("RELIANCE26OCT1400CE", STOCK, tick, max_age=10) is None, key
     assert ws_quotes.to_quote("RELIANCE26OCT1400CE", STOCK, ws_tick(fresh, age=10.5), max_age=10) is None
     assert ws_quotes.to_quote("RELIANCE26OCT1400CE", STOCK, None, max_age=10) is None
+    # T-3514: the tick's best-level quantities reach the leg (the options lane's depth check); never invented
+    deep = ws_quotes.to_quote("RELIANCE26OCT1400CE", STOCK, {**ws_tick(fresh), "bid_qty": 1500, "ask_qty": 0},
+                              max_age=10)
+    assert deep["leg"]["bidQty"] == 1500 and "askQty" not in deep["leg"]
 
 
 def test_websocket_book_answers_and_only_the_rest_goes_to_insight(monkeypatch):

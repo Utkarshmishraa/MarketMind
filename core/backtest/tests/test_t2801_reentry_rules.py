@@ -81,7 +81,7 @@ def stub_option_rules(monkeypatch, signals: dict, touches: dict) -> list:
 
 
 def option_ctx(cache):
-    return SimpleNamespace(cache=cache, model={}, config={}, families={engine.ema44.FAMILY},
+    return SimpleNamespace(history_from=date(2018, 1, 1), cache=cache, model={}, config={}, families={engine.ema44.FAMILY},
                            horizon=2, params={}, costs={}, labelling={}, lots=1, rate=0.0)
 
 

@@ -186,3 +186,25 @@ export function screenStrings(body, now) {
   if (body?.day?.text) out.push(body.day.text);
   return out.filter(Boolean);
 }
+
+/** Owner 13 Nov 2026 (Desk segment buttons, two rows): which instrument a row is ('index' | 'stock_option' | 'stock';
+ *  null = a row with no instrument of its own: shown only under All) and which side ('buy' | 'sell' | null), from the
+ *  row's served group and its label's first word ("Buy RADICO NOV 4650 CE"). Pure. */
+const INSTRUMENT_OF = {index_option: 'index', index_level: 'index', stock_option: 'stock_option', stock: 'stock'};
+export const INSTRUMENTS = Object.freeze([['all', 'All'], ['index', 'Index options'], ['stock_option', 'Stock options'], ['stock', 'Stocks']]);
+export const SIDES = Object.freeze([['all', 'All'], ['buy', 'Buy'], ['sell', 'Sell']]);
+export const rowInstrument = row => INSTRUMENT_OF[row?.group] || null;
+export function rowSide(row) {
+  const w = String(row?.label || '').trim().split(/\s+/)[0].toLowerCase();
+  return w === 'buy' ? 'buy' : w === 'sell' ? 'sell' : null;
+}
+const keep = (row, inst, side) => (inst === 'all' || rowInstrument(row) === inst) && (side === 'all' || rowSide(row) === side);
+/** The sections with only the chosen instrument and side; the bands stay, each with its own count. */
+export const segmentSections = (sections, inst = 'all', side = 'all') => (sections || [])
+  .map(s => ({...s, rows: s.rows.filter(r => keep(r, inst, side))}));
+/** Row counts per button: an instrument button counts under the chosen side, a side button under the chosen instrument. */
+export function segmentButtonCounts(sections, inst = 'all', side = 'all') {
+  const rows = (sections || []).flatMap(s => s.rows);
+  return {inst: Object.fromEntries(INSTRUMENTS.map(([k]) => [k, rows.filter(r => keep(r, k, side)).length])),
+    side: Object.fromEntries(SIDES.map(([k]) => [k, rows.filter(r => keep(r, inst, k)).length]))};
+}

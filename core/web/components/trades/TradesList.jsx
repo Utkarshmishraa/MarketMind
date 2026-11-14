@@ -10,7 +10,6 @@ import {newestTime} from '@/lib/ui-core/viewer-prefs.js';
 import {rowsOf} from '@/lib/trades-view';
 import {Word} from './Help';
 import KiteCheck from './KiteCheck';
-import {TradeAlerts} from './history/DayAndAlerts';
 import {eventName} from '@/lib/personal-trades';
 import {DASH, amount, changePct, heldText, keepText, price, qtyText, tone, whenText, wordTone} from './trades-words';
 import {DayNotes, RedChips} from './ListExtras';
@@ -185,10 +184,6 @@ export default function TradesList({view, error = '', now, selectedId, onSelect,
       {parts.closed?.state === 'ok' && !closed.length ? <p className="ui-state" data-testid="no-closed">No trade closed in 30 days</p> : null}
     </Fold>
     {today ? <>
-      <section className={styles.listBlock} aria-label="Alerts on your trades" data-testid="list-alerts">
-        <h3 className={styles.subHead}>Alerts on your trades</h3>
-        <TradeAlerts now={now} />
-      </section>
       <p className={styles.syncLine}><a className={styles.pill} href="/personal-trades?tab=history" data-testid="history-link">Results and journal: History ›</a></p>
       <details className={styles.listBlock} data-testid="list-kite-check">
         <summary>Check against Kite{parts.kite?.word ? ` · ${parts.kite.word}` : ''}</summary>

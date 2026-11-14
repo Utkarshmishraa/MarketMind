@@ -27,6 +27,12 @@ BOARD_MEETINGS = [
     {"bm_symbol": "TCS", "bm_date": "09-Oct-2026", "bm_purpose": "Board Meeting Intimation",
      "bm_desc": "Buyback proposal", "bm_timestamp": "garbage"},
 ]
+CORPORATE_ACTIONS = [   # T-3552: the shape NSE served on 14 Nov 2026
+    {"symbol": "RELIANCE", "comp": "Reliance Industries Limited", "series": "EQ", "subject": "Bonus 1:1",
+     "exDate": "28-Oct-2026", "recDate": "28-Oct-2026", "caBroadcastDate": None, "faceVal": "10"},
+    {"symbol": "771GS2066", "comp": "Government of India", "series": "GS", "subject": "Interest Payment",
+     "exDate": "17-Oct-2026", "recDate": "17-Oct-2026", "caBroadcastDate": None},
+]
 BAN_CSV = "Securities in Ban For Trade Date 05-OCT-2026:\n1,AMBUJACEM\n2,BANDHANBNK\n3,SAIL\n"
 UNIVERSE = {"RELIANCE", "TCS", "SOUTHBANK", "AMBUJACEM", "NIFTY"}
 
@@ -41,6 +47,8 @@ def config(tmp_path, **overrides):
                                    "handshake_url": "https://www.nseindia.com/", "page_url": "https://nse/page"},
             "nse_board_meetings": {"enabled": True, "url": "https://www.nseindia.com/api/corporate-board-meetings?index=equities",
                                    "handshake_url": "https://www.nseindia.com/"},
+            "nse_corporate_actions": {"enabled": True, "handshake_url": "https://www.nseindia.com/",
+                                      "url": "https://www.nseindia.com/api/corporates-corporateActions?index=equities"},
             "nse_fo_ban": {"enabled": True, "url": "https://nsearchives.nseindia.com/content/fo/fo_secban.csv",
                            "push_url": "http://127.0.0.1:8001/api/ideas/ban-list"},
             "rbi_mpc": {"enabled": True, "source_url": "https://rbi/press", "published_on": "2026-03-23",
@@ -74,7 +82,8 @@ class Nse:
         if request.url.path.startswith("/api/"):
             if self.block_api or "nsit=abc" not in request.headers.get("cookie", ""):
                 return httpx.Response(403, text="Access Denied")
-            data = EVENT_CALENDAR if "event-calendar" in request.url.path else BOARD_MEETINGS
+            data = (EVENT_CALENDAR if "event-calendar" in request.url.path else
+                    CORPORATE_ACTIONS if "corporateActions" in request.url.path else BOARD_MEETINGS)
             return httpx.Response(200, json=data)
         if request.url.path.endswith("fo_secban.csv"):
             return httpx.Response(200, text=BAN_CSV)

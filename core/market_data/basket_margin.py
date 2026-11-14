@@ -8,7 +8,9 @@ margin with the spread benefit, ``orders`` one row per order. Kept: initial and 
 (initial - final) and each leg's total. A calculation: nothing is ordered and nothing on the account changes.
 
 GET /api/kite/basket-margin?leg=EXCHANGE:SYMBOL:SIDE:QUANTITY:PRODUCT[:PRICE]&leg=...&consider_positions=true
-(2 to 4 legs: a hedge or a spread, each checked like the one-order read, ``order_margin.order_of``). Fixed outcome
+(kite_api_catalogue.CALCULATION_LEGS legs, each checked like the one-order read, ``order_margin.order_of``; T-3551: one
+leg for a single-leg strategy up to an account's open book for the portfolio risk read, no longer only a 2-to-4-leg hedge;
+Kite's page states no limit on a basket). Fixed outcome
 codes, no Kite body or exception text in the answer or the log; the order-margin read's short cache window."""
 from __future__ import annotations
 
@@ -16,7 +18,7 @@ import logging
 import time
 from datetime import datetime
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.responses import JSONResponse
 
 from market_data import kite_switches
@@ -25,6 +27,8 @@ from market_data.kite_calculations import MARGIN_BASKET, calculate
 from market_data.order_margin import (_CODES, CACHE_MAX, CACHE_SECONDS, OK, SESSION_INVALID, UNCONFIGURED, _finite,
                                       order_of)
 from shared.contracts.kite_session import kite_login_headers
+from shared.contracts.kite_api_catalogue import CALCULATION_LEGS
+from shared.observability.service_token import require_service_token
 
 log = logging.getLogger(__name__)
 
@@ -43,8 +47,9 @@ class BasketMarginError(Exception):
 
 def legs_of(specs: list[str]) -> list[dict]:
     """``EXCHANGE:SYMBOL:SIDE:QUANTITY:PRODUCT[:PRICE]`` per leg -> Kite's order-shaped objects. ValueError otherwise."""
-    if not 2 <= len(specs) <= 4:          # a hedge or spread basket, not a portfolio
-        raise ValueError("a basket has 2 to 4 legs")
+    low, high = CALCULATION_LEGS
+    if not low <= len(specs) <= high:
+        raise ValueError(f"a basket has {low} to {high} legs")
     out = []
     for spec in specs:
         parts = str(spec).split(":")
@@ -107,10 +112,11 @@ async def basket_margin(kite, legs: list[dict], consider_positions: bool = True,
 
 
 def install(app: FastAPI, data) -> None:
-    @app.get(ROUTE)
-    async def kite_basket_margin(leg: list[str] = Query(min_length=2, max_length=4),
+    @app.get(ROUTE, dependencies=[Depends(require_service_token())])   # T-3511: the stack's services only
+    async def kite_basket_margin(leg: list[str] = Query(min_length=CALCULATION_LEGS[0],
+                                                                  max_length=CALCULATION_LEGS[1]),
                                  consider_positions: bool = True):
-        """The margin of a hedge / spread basket (initial, final, benefit, per leg); 503 with a fixed code when Kite
+        """The margin of a basket of legs (initial, final, benefit, per leg); 503 with a fixed code when Kite
         cannot answer. No order is placed, modified or cancelled."""
         no_store = {"Cache-Control": "no-store"}
         try:

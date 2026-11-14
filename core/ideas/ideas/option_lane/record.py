@@ -233,6 +233,14 @@ def record(store, d: Decision) -> dict:
             from ideas.ideas.option_lane.fire_context import lines as context_lines
             lines += context_lines(d.context)
         store.record_lane_idea(conn, idea, d.fired_at)
+        if getattr(store, "mode", "LIVE") == "LIVE" and getattr(store, "desk_confirms", True):
+            # T-3549 (owner 14 Nov 2026): on the live store the alert waits for the Desk's confirmation step (two passing
+            # re-checks on a fresh quote, alerts.yaml lifecycle) before it sounds; the replay sandbox has no Desk pass,
+            # so its alert is decided here as before (backtest/sandbox/lifecycle_replay.py replays the step itself).
+            # T-3558: the sandbox runs the LIVE store on a copy, so mode alone never told them apart: run_day sets
+            # desk_confirms False on its store (an unmarked store still holds: the live default fails closed)
+            from ideas.alerts import lifecycle
+            facts["confirm_first"] = bool(lifecycle.load()["confirm_lane"])
         payload = {"idea_id": idea.idea_id, "event_type": first.type, "price": first.price, "detail": first.detail,
                    "mode": "ALERT", "kind": "OPTION", "symbol": t.root, "side": "BUY", "contract": contract,
                    PAYLOAD_KEY: facts, IDEA_LINES_KEY: lines}
@@ -272,11 +280,13 @@ def alerts_of(store, session: str) -> list[dict]:
 
 def session_setups(store, session: str) -> list[dict]:
     """T-3405: the session's lane triggers the Desk counts as setups, one per trigger (its final decision):
-    {trigger_id, state, failed_check, symbol, event_id, bar_close_at}. An alert, or one not alerted for a trading
-    check; a trigger that did not qualify (LOG_ONLY_CHECKS) or joined a same-side alert is the lane log's alone."""
+    {trigger_id, state, failed_check, symbol, event_id, bar_close_at, words, family, side, tradingsymbol, fired_at, idea_id}. An
+    alert, or one not alerted for a trading check; a trigger that did not qualify (LOG_ONLY_CHECKS) or joined a same-side
+    alert is the lane log's alone."""
     marks = ",".join("?" * len(FINAL_STATES))
     with store.connect() as conn:
-        rows = conn.execute(f"SELECT trigger_id, state, failed_check, symbol, event_id, bar_close_at FROM option_lane_log"
+        rows = conn.execute(f"SELECT trigger_id, state, failed_check, symbol, event_id, bar_close_at, words, family, side,"
+                            f" tradingsymbol, fired_at, idea_id FROM option_lane_log"
                             f" WHERE mode=? AND session=? AND state IN ({marks}) ORDER BY id",
                             (store.mode, session, *FINAL_STATES)).fetchall()
     last = {r["trigger_id"]: dict(r) for r in rows}

@@ -4,6 +4,7 @@ from __future__ import annotations
 import math
 
 from ideas import exposure as ex
+from shared.contracts import correlation as corr
 
 
 def series(n, seed=1.0, step=0.01):
@@ -28,7 +29,7 @@ def test_nifty_ce_held_and_a_banknifty_pe_card_is_opposite_with_rho_from_the_fix
                       card_loss_per_lot=1692.90, open_risk_by_name={"NIFTY 13 OCT 25000 CE": 1653.89})
     row = out["related"][0]
     assert row["same_direction"] is False and row["same_underlying"] is False
-    expected = ex.correlation(ex.log_returns(bank), ex.log_returns(nifty))
+    expected = corr.correlation(corr.log_returns(bank), corr.log_returns(nifty))
     assert row["rho"] == expected and row["rho"] is not None
     assert out["combined_open_risk_r"] == round((1653.89 + 1692.90) / 3000.0, 2)
     assert "60 completed sessions" in out["method"]
@@ -36,8 +37,8 @@ def test_nifty_ce_held_and_a_banknifty_pe_card_is_opposite_with_rho_from_the_fix
 
 def test_identical_series_give_rho_one_and_short_history_is_unavailable():
     s = series(61, 0.7)
-    assert ex.rho(s, list(s), 60)[0] == 1.0
-    value, why = ex.rho(s[:30], s[:30], 60)
+    assert corr.rho(s, list(s), 60)[0] == 1.0
+    value, why = corr.rho(s[:30], s[:30], 60)
     assert value is None and "fewer than 60" in why
 
 

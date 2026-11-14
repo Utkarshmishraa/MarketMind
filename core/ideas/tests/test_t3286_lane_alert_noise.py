@@ -77,13 +77,15 @@ def test_d_a_second_my_strategy_signal_on_the_same_stock_and_side_joins_the_firs
 
 def test_a_an_options_lane_idea_is_not_alerted_again_as_ready_to_take(store):
     now = CLOSE + timedelta(seconds=40)
-    lane_row = {"event_id": "ev-lane", "payload": {"idea_id": "I-LANE", "option_lane": {"state": "ALERTED"}}}
-    other_row = {"event_id": "ev-other", "payload": {"idea_id": "I-OTHER"}}
-    with store.connect() as conn:
-        counts = service.report_ready_in(conn, [lane_row, other_row], now)
+    lane_row = {"event_id": "ev-lane", "payload": {"idea_id": "I-LANE", "option_lane": {"state": "ALERTED"}},
+                "desk_action": "TAKE"}
+    other_row = {"event_id": "ev-other", "payload": {"idea_id": "I-OTHER"}, "desk_action": "TAKE"}
+    one_pass = {"confirm_passes": 1, "confirm_seconds": 0.0, "confirm_lane": True, "error": None}
+    with store.connect() as conn:   # T-3549: the Desk's lifecycle pass sends the READY alerts (one pass here)
+        counts = service.lifecycle_in(conn, [(lane_row, "take"), (other_row, "take")], now, cfg=one_pass)
         ready = service.ready_alerts(conn, DAY.isoformat())
     assert set(ready) == {"I-OTHER"}, "old code: a READY_TO_TAKE for the lane idea too"
-    assert counts.get("LANE_ALERTED") == 1
+    assert counts == {"READY": 1}
 
 
 def test_d_the_lane_check_counts_a_joined_signal_apart_never_as_a_miss():

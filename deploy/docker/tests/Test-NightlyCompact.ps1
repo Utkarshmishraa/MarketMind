@@ -27,7 +27,10 @@ Set-Content -LiteralPath (Join-Path `$dir 'manifest.json') -Value '{"files": [{"
 exit 0
 "@
     $marker = Join-Path $Dir 'compact-ran'
+    # T-3556: the compaction and the external copy also write a stderr line first (as the drill stub below): under the old
+    # 'Stop' + 2>&1 the step was cut off and logged with no exit code; now it runs on and its exit code judges it
     Set-Content -LiteralPath (Join-Path $Dir 'compact.ps1') -Encoding utf8 -Value @"
+[Console]::Error.WriteLine('a warning on stderr')
 Set-Content -LiteralPath '$marker' -Value 'ran'
 Write-Output '{"ok": true, "action": "skip", "reason": "stub"}'
 exit 0
@@ -35,15 +38,22 @@ exit 0
     # T-3028: the external-drive copy of the snapshot (Copy-BackupToDrive.ps1 stub): records its arguments
     $copyMarker = Join-Path $Dir 'copy-args'
     Set-Content -LiteralPath (Join-Path $Dir 'copy.ps1') -Encoding utf8 -Value @"
+[Console]::Error.WriteLine('a warning on stderr')
 Set-Content -LiteralPath '$copyMarker' -Value (`$args -join ' ')
 Write-Output 'Copied and verified (stub)'
 exit 0
 "@
+    # T-3541: the external restore drill's program (python stub): records its arguments, answers a receipt line.
+    # 14 Nov 2026: it first writes a line to stderr, as Python's warnings and log lines do (and cmd.exe's UNC-folder
+    # notice did in the gate): the drill must still run and be judged by its exit code, never stopped by that line
+    $drillMarker = Join-Path $Dir 'drill-args'
+    Set-Content -LiteralPath (Join-Path $Dir 'drill.cmd') -Encoding ascii -Value "@echo off`r`necho a warning on stderr 1>&2`r`necho %* > `"$drillMarker`"`r`necho {`"ok`": true, `"copy`": `"stub`"}`r`nexit /b 0"
     return $snap
 }
 function Invoke-Nightly([string]$Dir, [string]$Snap) {
     $null = & powershell -NoProfile -ExecutionPolicy Bypass -File $nightly -Now $weekend -SnapshotRoot $Snap -CalendarFile $calendar `
-        -RunDockerScript (Join-Path $Dir 'rd.ps1') -CompactScript (Join-Path $Dir 'compact.ps1') -CopyScript (Join-Path $Dir 'copy.ps1') 2>&1
+        -RunDockerScript (Join-Path $Dir 'rd.ps1') -CompactScript (Join-Path $Dir 'compact.ps1') -CopyScript (Join-Path $Dir 'copy.ps1') `
+        -DrillCommand (Join-Path $Dir 'drill.cmd') 2>&1
     @(Get-Content -LiteralPath (Join-Path $Snap 'nightly.jsonl') | ForEach-Object { $_ | ConvertFrom-Json })
 }
 
@@ -53,12 +63,22 @@ try {
     $lines = Invoke-Nightly $d $s
     $c = @($lines | Where-Object { $_.event -eq 'compact' })
     Check (Test-Path -LiteralPath (Join-Path $d 'compact-ran')) 'verified snapshot: the compaction did not run'
+    # T-3556: one place runs every after-snapshot child (Invoke-NightlyChild: 'Continue', restored in finally); no step
+    # captures a child's 2>&1 on its own
+    $ns = Get-Content -LiteralPath $nightly -Raw
+    Check (([regex]::Matches($ns, 'Invoke-NightlyChild -Row')).Count -eq 4 -and ([regex]::Matches($ns, '2>&1 \|')).Count -eq 2) 'Nightly-Snapshot: a step captures a child''s 2>&1 outside Invoke-NightlyChild'
     Check ($c.Count -eq 1 -and $c[0].exit -eq 0 -and $c[0].detail -match '"action": "skip"') "compact line: $($c | ConvertTo-Json -Compress)"
     # T-3028: a verified snapshot is copied to the external drive (-Kind snapshot) and the run logs it
     $x = @($lines | Where-Object { $_.event -eq 'external_copy' })
     $copyArgs = if (Test-Path -LiteralPath (Join-Path $d 'copy-args')) { Get-Content -LiteralPath (Join-Path $d 'copy-args') -Raw } else { '' }
     Check ($copyArgs -match '-Kind snapshot' -and $copyArgs -match '-Target') "external copy args: $copyArgs"
     Check ($x.Count -eq 1 -and $x[0].exit -eq 0) "external_copy line: $($x | ConvertTo-Json -Compress)"
+    # T-3541: then the restore drill of the copy on the external drive, every EXTERNAL_DRILL_EVERY_DAYS (ops.conf), logged
+    $dr = @($lines | Where-Object { $_.event -eq 'external_drill' })
+    $drillArgs = if (Test-Path -LiteralPath (Join-Path $d 'drill-args')) { Get-Content -LiteralPath (Join-Path $d 'drill-args') -Raw } else { '' }
+    $every = ((Get-Content -LiteralPath (Join-Path $root 'deploy\ops.conf')) -match '^EXTERNAL_DRILL_EVERY_DAYS=') -replace '^EXTERNAL_DRILL_EVERY_DAYS=', ''
+    Check ($drillArgs -match '-m data_backup.snapshot external-drill --target \S+ --every-days (\d+)' -and $Matches[1] -eq "$every") "external drill args: $drillArgs (every $every)"
+    Check ($dr.Count -eq 1 -and $dr[0].exit -eq 0 -and $dr[0].detail -match '"ok": true') "external_drill line: $($dr | ConvertTo-Json -Compress)"
 
     # 2. no DRILL_OK (snapshot not verified) -> no compaction: never rewrite the file without a fresh verified copy
     $d = Join-Path $base 'undrilled'; $s = New-Stubs $d $false

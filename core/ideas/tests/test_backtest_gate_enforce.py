@@ -100,7 +100,8 @@ def test_gate_config_version_is_unchanged_by_routing_policy(tmp_path):
             digest.update(gate_store._config_source(name, folder / name))
         backtest = yaml.safe_load((folder / "backtest.yaml").read_bytes())
         digest.update(json.dumps({"risk.backtest_gate": block, "backtest.engine": backtest.get("engine"),
-                                  "backtest.gate_cache": backtest.get("gate_cache")}, sort_keys=True).encode())
+                                  "backtest.gate_cache": backtest.get("gate_cache"),
+                                  "backtest.history_from": backtest.get("history_from")}, sort_keys=True).encode())
         digest.update(b"\nimplementation:" + gate_store.implementation_version().encode())
         return digest.hexdigest()[:12]
 

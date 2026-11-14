@@ -215,7 +215,8 @@ def test_the_plan_takes_index_options_near_the_money_then_the_most_traded_stocks
     """Owner 12 Nov 2026: near the money first. Old behaviour: every future first, then options by expiry."""
     uni = _near_money_universe()
     ranked = ins.tiers(uni, held={9100}, rules=RULES, spot=SPOT, traded_value=VALUE)
-    idx, stk, futs, rest = (ranked[t] for t in ins.TIERS)
+    idx, stk, futs, rest = (ranked[t] for t in ("index_near_atm", "stock_near_atm", "futures", "other_options"))
+    assert ranked["positions"] == ranked["evaluating"] == ranked["wings"] == []   # T-3531: none given, no wing strikes
     # tier 1: 2 roots x 2 nearest expiries x 5 strikes (ATM +-2 listed) x CE/PE; the 3rd expiry is not in it
     assert len(idx) == 2 * 2 * 5 * 2 and {i.expiry for i in idx} == {"2026-11-17", "2026-11-24"}
     assert {i.strike for i in idx if i.underlying == "NIFTY"} == {23900.0, 23950.0, 24000.0, 24050.0, 24100.0}
@@ -276,7 +277,7 @@ def test_coverage_counts_only_what_a_connected_port_holds_and_names_the_gap():
     cov = ins.coverage(uni, subscribed={uni[0].token, uni[5].token, 424242}, received={uni[0].token}, day=DAY, planned=40)
     assert (cov["intended"], cov["planned"], cov["subscribed"], cov["received"]) == (91, 40, 2, 1)
     assert cov["not_subscribed"] == 89 and cov["gaps"][0]["not_subscribed"] == 22
-    assert "BFO" in cov["out_of_scope"]
+    assert cov["exchanges"] == ["NFO"] and cov["unjudged"] == {}         # T-3515: BFO is intended when configured
 
 
 # --- the extra connections -------------------------------------------------------------------------------------------
@@ -563,7 +564,8 @@ def test_the_capture_block_is_validated_and_staged_for_the_first_session(tmp_pat
     from collector.config import ConfigError, DEFAULT_CONFIG, load_config
     import yaml
     cfg = load_config(DEFAULT_CONFIG)
-    assert cfg.capture.raw is True and cfg.capture.extra_connections == 1 and cfg.capture.per_connection == 1000
+    # owner 14 Nov 2026: medium capture (1 extra on the engine key, 2900 each)
+    assert cfg.capture.raw is True and cfg.capture.extra_connections == 1 and cfg.capture.per_connection == 2900
     body = yaml.safe_load(DEFAULT_CONFIG.read_text(encoding="utf-8"))
     body["capture"]["extra_connections"] = 3                 # Kite: 3 connections per key, the engine holds one
     path = tmp_path / "signal_engine.yaml"

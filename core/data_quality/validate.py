@@ -4,6 +4,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 from datetime import datetime, time, timedelta
+from itertools import islice
 from typing import Iterable, Optional, Sequence
 
 QUALITY_STATES = ("VALID", "DELAYED", "INCOMPLETE", "SUSPECT", "UNAVAILABLE")
@@ -138,6 +139,23 @@ def _stray_print(row, prev_close, next_open, pct: float) -> Optional[str]:
     return None
 
 
+def _by_time(candles: Sequence[Sequence]):
+    """The rows by their timestamp key, a repeated key keeping its last row (a re-fetch replaces). T-3480: rows already
+    in strictly rising key order (every merged cache series) are walked as they are, with no dict of a 10-year series
+    beside them; any other order goes through the dict, exactly as before."""
+    try:
+        rising = isinstance(candles, list) and all(
+            a[0] < b[0] for a, b in zip(candles, islice(candles, 1, None)))
+    except TypeError:
+        rising = False
+    if rising:
+        return candles
+    by_ts: dict = {}
+    for row in candles:
+        by_ts[row[0]] = row
+    return [by_ts[key] for key in sorted(by_ts)]
+
+
 def split_valid(candles: Sequence[Sequence], *, kind: str = "STOCK", interval_minutes: int = 1,
                 parse=None, max_jump_pct: float = MAX_JUMP_PCT,
                 confirm_bars: int = CONFIRM_BARS) -> tuple[list, list[dict]]:
@@ -146,14 +164,10 @@ def split_valid(candles: Sequence[Sequence], *, kind: str = "STOCK", interval_mi
     Intraday bars are also judged against their neighbours (T-2806, the comment above): a stray open/high/low print
     and an unconfirmed close jump are refused alone; a confirmed level shift is kept from the shift on."""
     parse = parse or parse_kite_ts
-    by_ts: dict = {}
-    for row in candles:
-        by_ts[row[0]] = row
     rejected: list[dict] = []
-    sound: list[tuple] = []                           # (day, row): bars that pass every check of their own
+    sound: list = []                                  # bars that pass every check of their own
     windows: dict = {}                               # T-2799: one schedule lookup per day, not per bar
-    for key in sorted(by_ts):
-        row = by_ts[key]
+    for row in _by_time(candles):
         try:
             ts = parse(row[0])
             o, h, l, c, v = (row[1], row[2], row[3], row[4], row[5])
@@ -166,18 +180,18 @@ def split_valid(candles: Sequence[Sequence], *, kind: str = "STOCK", interval_mi
         q = candle_quality(ts, o, h, l, c, v, interval_minutes=interval_minutes, kind=kind,
                            session_window=windows.get(day))
         if q.state == "VALID":
-            sound.append((day, row))
+            sound.append(row)
         else:
             rejected.append({"row": list(row)[:7], "reasons": list(q.reasons)})
     if interval_minutes >= 1440:
-        return [row for _, row in sound], rejected    # one bar per session: a gap between sessions is not judged
+        return sound, rejected                        # one bar per session: a gap between sessions is not judged
     kept: list = []
     prev_close = None                                 # the last kept close (the previous session's at a day's start)
-    for i, (_, row) in enumerate(sound):
-        nxt = sound[i + 1][1] if i + 1 < len(sound) else None
+    for i, row in enumerate(sound):
+        nxt = sound[i + 1] if i + 1 < len(sound) else None
         reason = _stray_print(row, prev_close, nxt[1] if nxt is not None else None, max_jump_pct)
         if reason is None and prev_close is not None and _far(row[4], prev_close, max_jump_pct):
-            ahead = [r for _, r in sound[i + 1:i + 1 + confirm_bars]]
+            ahead = sound[i + 1:i + 1 + confirm_bars]
             if len(ahead) < confirm_bars or any(_far(r[4], row[4], max_jump_pct) for r in ahead):
                 reason = (f"close moved {abs(row[4] / prev_close - 1) * 100:.1f}% from the previous close and the "
                           f"next {confirm_bars} bars do not confirm the new level")

@@ -274,6 +274,10 @@ class HoldoutReadError(RuntimeError):
     """A bar at or past the holdout start reached a development run."""
 
 
+class FoMembershipMissing(RuntimeError):
+    """T-3448: the point-in-time F&O list is switched on but not built; a stock rule fails rather than read today's list."""
+
+
 class Data:
     """The read-only view a night runs on: the backtest cache, the development split, the session's schedule."""
 
@@ -283,6 +287,11 @@ class Data:
         self.development = set(windows["development"])
         self.holdout_from = windows["holdout_from"]
         self._regime: Callable[[date], str | None] | None = None
+        # T-3448: the point-in-time F&O stock list (backtest.core.fo_history via the one fo_list_monthly.json); off = today's list
+        self.fo_membership = False
+        self.fo_history = None
+        self.fo_counts: dict[str, int] = defaultdict(int)
+        self.fo_missing_bars: list[str] = []
 
     def market_type(self, day: date) -> str | None:
         """T-3249: the backtest's own regime label of ``day`` (``backtest.core.engine.regime_labeller``: NIFTY's daily trend as of the
@@ -295,7 +304,7 @@ class Data:
         return self._regime(day)
 
     @classmethod
-    def load(cls, root: Path) -> "Data":
+    def load(cls, root: Path, fo_membership: bool | None = None) -> "Data":
         import shared.session
         from backtest.core import load_config
         from backtest.core.data import Cache
@@ -303,14 +312,83 @@ class Data:
         from shared.contracts.kite_names import INDEX_SPOT_NAMES
         config = load_config()
         cache = Cache(root, config)
-        return cls(cache, study.study_windows(cache.bars("5minute", INDEX_SPOT_NAMES["NIFTY"])), shared.session.load(), root, config)
+        data = cls(cache, study.study_windows(cache.bars("5minute", INDEX_SPOT_NAMES["NIFTY"])), shared.session.load(), root, config)
+        data.use_fo_membership(fo_membership)
+        return data
+
+    def use_fo_membership(self, on: bool | None = None) -> None:
+        """T-3448 switch: ``on`` (the night's --fo-membership), else backtest.yaml engine.modelled.fo_membership.research_rules.
+        On: FNO_STOCKS are the stocks in F&O on each signal day (``keep_members``), read from the history in the one F&O list
+        file; no history = every FNO_STOCKS rule FAILS (fails closed), never today's list in its place."""
+        from backtest.core.data import fo_monthly_list
+        from backtest.core.engine import modelled_settings
+        spec = modelled_settings(self.config).get("fo_membership") or {}
+        self.fo_membership = bool(spec.get("research_rules", False) if on is None else on)
+        if self.fo_membership:
+            fo_list = fo_monthly_list(spec.get("monthly_list"))
+            self.fo_history = fo_list.history if fo_list is not None else None
 
     def symbols(self, universe: str) -> list[str]:
         from shared.contracts.kite_names import INDEX_SPOT_NAMES
         if universe in INDEX_SPOT_NAMES:
             return [INDEX_SPOT_NAMES[universe]]
         from backtest.tools import ema_cross_timeframes_study as study
-        return [s for s, _, group in study.universe(self.cache, self.root) if group == 1]
+        if not self.fo_membership:
+            return [s for s, _, group in study.universe(self.cache, self.root) if group == 1]
+        return self._fo_symbols()
+
+    def _fo_symbols(self) -> list[str]:
+        """Every stock in F&O on some development or forward day (point in time) whose 5-minute bars are held; the others
+        are listed in ``fo_missing_bars`` (left F&O and never fetched: the report names them)."""
+        if self.fo_history is None:
+            raise FoMembershipMissing("point-in-time F&O membership is switched on but the F&O list file has no history "
+                                      "(build it: python -m backtest.tools.fo_monthly_list --dir <daily F&O bhavcopy files>)")
+        from backtest.core import file_name
+        from shared.contracts.kite_names import INDEX_SPOT_NAMES
+        dev = sorted(self.development)
+        names = self.fo_history.ever(date.fromisoformat(dev[0]), date.max) if dev else set()
+        names |= {n for n in self.cache.contracts() if n not in INDEX_SPOT_NAMES}   # forward days after the last file: today's list
+        held = {p.name for p in (self.root / "backtest" / "5minute").iterdir()}
+        self.fo_missing_bars = sorted(n for n in names if file_name(n) not in held)
+        return sorted(n for n in names if file_name(n) in held)
+
+    def keep_members(self, symbol: str, events: list[dict]) -> list[dict]:
+        """T-3448: only the events whose signal day had ``symbol`` in F&O (a live stock future that day). A day inside an
+        uncertain span, or before the first file, is dropped and counted, never guessed; a day after the last file reads
+        today's list (the live app's list). Off: every event."""
+        if not self.fo_membership:
+            return events
+        from shared.contracts.kite_names import INDEX_SPOT_NAMES
+        if symbol in INDEX_SPOT_NAMES.values():
+            return events
+        last = max((c.get("last") or "" for c in self.fo_history.coverage.values()), default="")
+        out = []
+        for ev in events:
+            day = date.fromisoformat(str(ev["signal_day"])[:10])
+            sure = self.fo_history.members_on(day)
+            if sure is None:
+                if day.isoformat() <= last:
+                    from backtest.core.fo_history import BHAVCOPY
+                    first = (self.fo_history.coverage.get(BHAVCOPY) or {}).get("first") or ""
+                    # T-3524: a month of the files' span with no file is UNKNOWN: dropped and counted, never bridged
+                    why = "no_file_month" if day.isoformat() >= first else "before_first_file"
+                else:
+                    why = "after_files_todays_list" if symbol in self.cache.contracts() else "after_files_not_listed"
+            elif symbol in sure:
+                why = "member"
+            else:
+                why = "uncertain" if symbol in self.fo_history.uncertain_on(day) else "not_member"
+            self.fo_counts[why] += 1
+            if why in ("member", "after_files_todays_list"):
+                out.append(ev)
+        return out
+
+    def fo_basis(self) -> dict | None:
+        """What the FNO_STOCKS universe was, for the night's result: None when the switch is off (today's list)."""
+        if not self.fo_membership:
+            return None
+        return {"basis": "POINT_IN_TIME_FO_MEMBERSHIP", "coverage": self.fo_history.coverage if self.fo_history else None,
+                "events": dict(self.fo_counts), "members_without_bars": self.fo_missing_bars}
 
     def daily(self, symbol: str) -> list:
         return self.cache.daily(symbol)
@@ -467,10 +545,32 @@ def _line(values: list[float], days: list[str]) -> dict:
     from backtest.tools.flag_pole_study import line
     out = line(values, days)
     if out.get("n"):
+        per = _per_day(values, days)
         out["se"] = clustered_se(values, days)
         out["day_mean"] = day_mean(values, days)
-        out.update(moments(list(_per_day(values, days).values())))
+        out.update(moments(list(per.values())))
+        out.update(_daily_t([per[d] for d in sorted(per)], values))
     return out
+
+
+def _counts_t(counts: dict) -> float | None:
+    """The per-trade t (diagnostic) from a block's value counts (net rounded to MEDIAN_DECIMALS); None without counts."""
+    n = sum(counts.values())
+    if n < 2:
+        return None
+    mu = sum(float(v) * c for v, c in counts.items()) / n
+    var = sum(c * (float(v) - mu) ** 2 for v, c in counts.items()) / (n - 1)
+    return round(mu / math.sqrt(var / n), 4) if var > 0 else None
+
+
+def _daily_t(series: list[float], values: list[float] | None) -> dict:
+    """T-3445: ``t`` (the one graded) on the DAILY net series (per-day means in day order) with a Newey-West HAC standard error
+    (``grading``'s companion ``research.inference.newey_west``; lag 0 is the old day-clustered t, kept as ``t_cluster``); ``se`` is that HAC
+    standard error, ``lags`` its lag, and ``t_trade`` the per-trade t (every trade independent), a diagnostic only."""
+    from backtest.research.inference import newey_west, per_trade_t
+    nw, cl = newey_west(series), newey_west(series, lags=0)
+    return {"t": None if nw["t"] is None else round(nw["t"], 2), "se": None if nw["se"] is None else round(nw["se"], 6), "lags": nw["lags"],
+            "t_cluster": None if cl["t"] is None else round(cl["t"], 2), "t_trade": None if values is None else per_trade_t(values)}
 
 
 def _per_day(values: list[float], days: list[str]) -> dict:
@@ -623,6 +723,9 @@ def _agg_line(days: dict, counts: dict | None) -> dict:
     out = {"n": int(n), "days": k, "mean": round(total / n, 3), "median": None if median is None else round(median, 3),
            "win_pct": round(wins / n * 100, 1), "t": t, "se": None if sd is None else round(sd / math.sqrt(k), 6),
            "day_mean": round(sum(means) / k, 6), **moments(means)}
+    if n >= 2:
+        out.update(_daily_t([days[d][1] / days[d][0] for d in sorted(days) if days[d][0]], None))
+        out["t_trade"] = _counts_t(counts or {})
     if all(len(v) >= 6 for v in days.values()):   # T-3433 C5 (a fold written before it has no cost sums)
         out.update({"gross_mean": round(sum(v[3] for v in days.values()) / n, 4), "cost_mean": round(sum(v[4] for v in days.values()) / n, 4),
                     "traded_cost_mean": round(sum(v[5] for v in days.values()) / n, 4)})
@@ -825,6 +928,12 @@ def run_events(row: dict, inputs) -> list[dict]:
     return out
 
 
+def _members(data: Data, symbol: str, events: list[dict]) -> list[dict]:
+    """T-3448: the events of days ``symbol`` was in F&O (``Data.keep_members``); a stand-in Data without it keeps them all."""
+    keep = getattr(data, "keep_members", None)
+    return keep(symbol, events) if keep is not None else events
+
+
 def rule_symbols(row: dict, data: Data) -> list[str]:
     """The row's universe; a detector module's ``wants_symbol(row, symbol)`` (T-3244: a watchlist) skips the others before any bar is read."""
     module = importlib.import_module(str(row["detector"]).split(":", 1)[0])
@@ -859,7 +968,7 @@ def development_block(row: dict, data: Data, costs: dict, market: dict, parts: P
             continue
         if deadline is not None and _time.monotonic() >= deadline:
             raise DevelopmentUnfinished(f"development {done}/{len(symbols)} symbols done when tonight's budget ran out: it carries on next night")
-        got = run_events(row, [development_input(row, data, s)])
+        got = _members(data, s, run_events(row, [development_input(row, data, s)]))
         if part is not None:
             _write_json(part, {"key": key, "events": got})
         events += got
@@ -898,8 +1007,8 @@ def _development_aggregated(row: dict, data: Data, costs: dict, market: dict, pa
             continue
         if deadline is not None and _time.monotonic() >= deadline:
             raise DevelopmentUnfinished(f"development {done}/{len(symbols)} symbols done when tonight's budget ran out: it carries on next night")
-        got = run_events(row, [development_input(row, data, s)])
-        folded = fold_trades(priced(row, got, costs), half_cut, market)
+        got = _members(data, s, run_events(row, [development_input(row, data, s)]))
+        folded =fold_trades(priced(row, got, costs), half_cut, market)
         if part is not None:
             _write_json(part, {"key": key, "signals": len(got), "aggregate": folded})
         merge_folds(total, folded)
@@ -917,7 +1026,7 @@ def _development_aggregated(row: dict, data: Data, costs: dict, market: dict, pa
 def forward_block(row: dict, data: Data, costs: dict, market: dict, session: date) -> tuple[dict, list[dict]]:
     """The primary reading after ``registered``, scored, and the session's signals."""
     symbols = rule_symbols(row, data)
-    events = run_events(row, (forward_input(row, data, s, session) for s in symbols))
+    events = [ev for s in symbols for ev in _members(data, s, run_events(row, [forward_input(row, data, s, session)]))]
     trades = priced(row, events, costs, charge="traded")   # T-3433 C4: charged as the instrument alerted
     lines = {}
     for line, reading in declared_tries(row):
@@ -931,7 +1040,11 @@ def forward_block(row: dict, data: Data, costs: dict, market: dict, session: dat
 
 def _dev_key(row: dict, version: str, data: Data) -> str:
     dev = sorted(data.development)
-    return hashlib.sha256(json.dumps([version, dev[:1], dev[-1:], len(dev), data.holdout_from], default=str).encode()).hexdigest()[:16]
+    parts = [version, dev[:1], dev[-1:], len(dev), data.holdout_from]
+    if getattr(data, "fo_membership", False):   # T-3448: kept events were cut to the members of that history
+        history = data.fo_history
+        parts.append(["fo_membership", history.coverage if history else None, len(history.rows) if history else 0])
+    return hashlib.sha256(json.dumps(parts, default=str).encode()).hexdigest()[:16]
 
 
 def run_rule(row: dict, data: Data, costs: dict, session: date, out_dir: Path, deadline: float | None = None) -> dict:
@@ -1076,7 +1189,11 @@ def tiers(results: list[dict], library_tries: int, controls: dict[str, dict] | N
             got["forward"] = (fwd or {}).get("all")
             e = (edge or {}).get("all") or {}
             a = readings[PRIMARY].get("all") or {}
-            got.update({"graded_on": "raw net", "control": control_name, "basis": basis,
+            matched = ((r.get("matched_control") or {}).get(line))   # T-3444: the MAIN baseline (research run), a label like the rest
+            got.update({"graded_on": "raw net", "control": control_name, "basis": basis, "matched_control": matched,
+                        "baseline": "matched random-entry control" if matched else ("every-Nth-candle control (diagnostic)" if control_name else None),
+                        "t_basis": "daily net series, Newey-West HAC (T-3445)", "t_trade": a.get("t_trade"), "t_cluster": a.get("t_cluster"),
+                        "trades": a.get("n"), "sessions": a.get("days"),
                         "control_mean_net_pct": e.get("control_mean"), "edge_over_control_pct": e.get("mean"), "edge_t": e.get("t"),
                         "family_q": hb.get("family_q"), "family_selected": hb.get("selected"), "bh_families": hb.get("families"),
                         **proof, "gross_mean_pct": a.get("gross_mean"), "cost_mean_pct": a.get("cost_mean"),
@@ -1232,6 +1349,8 @@ def night(session: date, data: Data, *, registry: dict, costs: dict, out: Path, 
             "rules": [{k: v for k, v in r.items() if k != "fired"} | {"fired_today": len(r.get("fired") or [])} for r in results],
             "fired": fired, "orders": "none: research rules never make an idea, an alert or an order",
             "market_cells": cells, "market_cells_basis": cells_basis(library, len(cells)), "coverage": coverage,
+            "fo_stock_universe": (data.fo_basis() if hasattr(data, "fo_basis") else None)
+                                 or "TODAY'S F&O LIST for every date (survivorship: T-3448 switch off)",
             "controls": [{"name": r["name"], "key": k, "state": r.get("state"), "every": (r.get("params") or {}).get("every")}
                          for k, r in sorted(controls.items())]}
     _write_json(out / "latest.json", body)
@@ -1268,7 +1387,7 @@ def _view_of(body: dict | None) -> dict:
     return {"state": "OK", **{k: body.get(k) for k in ("label", "status", "session", "built_at", "minutes", "budget_minutes", "tries_counted",
                                                         "tries", "tier_basis", "development", "fired", "orders")}, "rules": rules,
             "market_cells": body.get("market_cells") or [], "market_cells_basis": body.get("market_cells_basis"),
-            "controls": body.get("controls") or [], "coverage": body.get("coverage")}
+            "controls": body.get("controls") or [], "coverage": body.get("coverage"), "fo_stock_universe": body.get("fo_stock_universe")}
 
 
 # ------------------------------------------------------------------------------------------------- entry
@@ -1280,6 +1399,8 @@ def main(argv: list[str] | None = None) -> int:  # pragma: no cover - process en
     n.add_argument("--session", required=True, type=date.fromisoformat)
     n.add_argument("--max-minutes", type=float)
     n.add_argument("--rule")
+    n.add_argument("--fo-membership", choices=("on", "off"),
+                   help="T-3448: FNO_STOCKS point in time (on) or today's list (off); default backtest.yaml fo_membership.research_rules")
     sub.add_parser("check")
     args = parser.parse_args(argv)
     registry = load_registry()
@@ -1297,7 +1418,8 @@ def main(argv: list[str] | None = None) -> int:  # pragma: no cover - process en
         print("no replay data root found", file=sys.stderr)
         return 2
     study.lower_priority()
-    body = night(args.session, Data.load(root), registry=registry, costs=load_costs(), out=out_dir(root), ledger=trial_ledger.ledger_path(root),
+    membership = None if args.fo_membership is None else args.fo_membership == "on"
+    body = night(args.session, Data.load(root, membership), registry=registry, costs=load_costs(), out=out_dir(root), ledger=trial_ledger.ledger_path(root),
                  max_minutes=args.max_minutes, only=args.rule)
     print(f"research rules: {len(body['rules'])} rules in {body['minutes']} min, {len(body['fired'])} fired on {body['session']}, "
           f"{body['tries_counted']} tries counted", flush=True)

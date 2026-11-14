@@ -181,6 +181,14 @@ domains:
           - {path: core/backtest/tools/kite_archive.py, store: snapshots.db, reason: "nightly archive copies the Insight snapshot store", ticket: T-2994}
           - {path: core/backtest/tools/friction_table.py, store: snapshots.db, reason: "research tool measures FINNIFTY and MIDCPNIFTY spreads on a read-only after-close copy (mode=ro), never the live store", ticket: T-3132}
 
+  - id: option_math
+    domain: "Option pricing and strategy math (Black-Scholes, IV, Greeks, payoff, stress)"
+    owner: {service: shared, label: "`core/shared/contracts/option_facts.py` + `strategy_math.py`", modules: [core/shared/contracts/option_facts.py, core/shared/contracts/strategy_math.py]}
+    store: "none (pure functions)"
+    writers: []
+    readers: "ideas, trades, market-data, collector, jobs (backtest)"
+    gap: "-"
+
   - id: signals
     domain: "Signals"
     owner: {service: collector, label: "collector (observe-only)", modules: [core/collector/service.py]}
@@ -244,6 +252,17 @@ domains:
     writers: [core/trades/]
     readers: "Desk"
     gap: "written by ideas (idea_position_links) and trades (personal_idea_link_events, idea_match): T-1044 (blocked)"
+
+  # T-3525 (owner 14 Nov 2026, multi-leg strategies Phase 0): one store for every strategy (idea, personal, paper), in
+  # the Tracker database; a leg references its idea / personal leg / paper row and is never a copy. The vocabulary and
+  # the one P&L combination are shared.contracts.strategy_legs (ideas derives an idea's one-leg strategy on read).
+  - id: strategies
+    domain: "Strategies (one parent, its legs, its events; the owner confirms groupings)"
+    owner: {service: trades, label: "trades (`trades/strategies.py`)", modules: [core/trades/strategies.py]}
+    store: "tracker SQLite (strategy_instances, strategy_legs, strategy_events)"
+    writers: [core/trades/strategies.py]
+    readers: "web (owner-only), ideas (later phases)"
+    gap: "-"
 
   - id: research
     domain: "Strategy configs, research, certification"
@@ -469,7 +488,7 @@ import_boundaries:   # (importing file, imported service package) pairs allowed 
     - {path: core/ideas/ideas/backtest_gate.py, imports: backtest, reason: *RL, ticket: T-3004}
     - {path: core/ideas/ideas/router/links.py, imports: backtest, reason: *RL, ticket: T-3004}   # owner 9 Nov 2026: back with "Track with this plan"
     - {path: core/ideas/ideas/event_check.py, imports: market_events, reason: *ME, ticket: T-2994}
-    - {path: core/ideas/ideas/my_strategies.py, imports: backtest, reason: "the owner's named setups run live on the research evaluator itself (backtest.alert_filter), so each runs as it was tested: one cross rule, one Supertrend floor (owner decision 6 Nov 2026)", ticket: T-3144}
+    - {path: core/ideas/ideas/my_strategies.py, imports: backtest, reason: "the evidence tier of each live setup comes from the one research tier grader (backtest.research_rules, standard library only at import); the setup rule itself is shared.contracts.setup_evaluator since T-3503", ticket: T-3233}
     - {path: core/ideas/ideas/picks.py, imports: backtest, reason: *RL, ticket: T-3004}
     - {path: core/ideas/ideas/router/card_annotation.py, imports: backtest, reason: *RL, ticket: T-3004}
     - {path: core/ideas/ideas/stock_profile.py, imports: backtest, reason: *RL, ticket: T-3004}
@@ -486,10 +505,8 @@ import_boundaries:   # (importing file, imported service package) pairs allowed 
     - {path: core/ideas/settings_overview.py, imports: backtest, reason: *RL, ticket: T-3004}
     - {path: core/ideas/user_strategies_router.py, imports: strategy_lab, reason: *SL, ticket: T-2994}
     - {path: core/backtest/alert_check.py, imports: ideas, reason: *JO, ticket: T-2994}
-    - {path: core/backtest/alert_filter.py, imports: ideas, reason: *JO, ticket: T-3103}
     - {path: core/backtest/tools/alert_filter_lab.py, imports: ideas, reason: *JO, ticket: T-3103}
     - {path: core/backtest/tools/my_strategy_rules.py, imports: ideas, reason: "the nightly research rule of each live My strategy runs the live pass itself (ideas.ideas.my_strategies.scan), so its backtest is the rule that alerts (owner 8 Nov 2026)", ticket: T-3244}
-    - {path: core/ideas/ideas/market_regime.py, imports: backtest, reason: "the morning market regime word reads NIFTY's closed day and week trend through the one research rule (backtest.alert_filter.closed_day_week_trend), as my_strategies does; it moved here from the deleted live alert filter, which held the same exception", ticket: T-3266}
     - {path: core/backtest/core/certify.py, imports: ideas, reason: *JO, ticket: T-2994}
     - {path: core/backtest/core/cli.py, imports: ideas, reason: *JO, ticket: T-2994}
     - {path: core/backtest/core/data.py, imports: ideas, reason: *JO, ticket: T-2994}
@@ -514,6 +531,7 @@ import_boundaries:   # (importing file, imported service package) pairs allowed 
     - {path: core/backtest/sandbox/lane_pass.py, imports: ideas, reason: "Test a day: the replay runs the options alert lane's own code (ideas.ideas.option_lane runner and the service's LaneDeps) at every close on the simulated clock; only the quote read is the recorded tape", ticket: T-3266}
     - {path: core/backtest/sandbox/lane_expected.py, imports: ideas, reason: "Test a day: the expected triggers read the evening list's own sides (tomorrow_watchlist_result) and judge My strategies with their research evaluator (my_strategies.scan), never a copy of either", ticket: T-3266}
     - {path: core/backtest/sandbox/words.py, imports: ideas, reason: "Test a day: the report's and the lane check's one time-of-day text helper; IST from ideas.clock like the rest of the sandbox", ticket: T-3266}
+    - {path: core/backtest/sandbox/lifecycle_replay.py, imports: ideas, reason: "Test a day: a recorded day's alert lifecycle is replayed with the live rule itself (ideas.alerts.lifecycle.step) over its Desk verdict log, never a copy of the rule", ticket: T-3549}
     - {path: core/backtest/sandbox/lane_check.py, imports: ideas, reason: "Test a day: the lane check reads the run's evening list copy with its owner's reader (tomorrow_watchlist_read, paper_ledger.ledger_path) and the lane settings with ideas.ideas.params", ticket: T-3266}
     - {path: core/backtest/selection/dataset.py, imports: ideas, reason: *JO, ticket: T-2994}
     - {path: core/backtest/selection/features.py, imports: ideas, reason: *JO, ticket: T-2994}
@@ -527,8 +545,7 @@ import_boundaries:   # (importing file, imported service package) pairs allowed 
     - {path: core/backtest/sandbox/regime_live_check.py, imports: ideas, reason: "the after-close regime check reads the lane's logged decisions with the store's owner (ideas.ideas.store.IdeaStore, read-only) and words a replayed label with the lane's own vocabulary (option_lane.qualify.REGIME_WORDS), never a copy", ticket: T-3294}
     - {path: core/backtest/sandbox/lane_matrix.py, imports: ideas, reason: "Test a day: the qualification matrix reads the stored evening lists with their owner's reader (tomorrow_watchlist_read, paper_ledger) and the lane params / store for the evening part (ideas.ideas.params, IdeaStore on a copy); research only, never the live store", ticket: T-3291}
     - {path: core/backtest/sandbox/lane_evening.py, imports: ideas, reason: "Test a day: the evening-list analysis rebuilds the ranking with its owner's own ranker (ideas.tomorrow_watchlist.rank, universe, settings), never a copy of it; research only", ticket: T-3291}
-    - {path: core/ideas/ideas/option_lane/qualify.py, imports: backtest, reason: "the lane's qualification reads the same evaluator the My strategies run live on (backtest.alert_filter candles and average line), so a setup is judged as it was tested", ticket: T-3291}
-    - {path: core/backtest/tools/fo_bhavcopy_iv.py, imports: market_data, reason: *JI, ticket: T-2994}
+    - {path: core/ideas/ideas/option_lane/qualify.py, imports: backtest, reason: "the lane's regime component reads the one regime report (backtest.core.regime_report.regime_at / prepare); the candles and average line are shared.contracts.setup_evaluator since T-3503", ticket: T-3291}
     - {path: core/backtest/tools/kite_archive.py, imports: ideas, reason: *JO, ticket: T-2994}
     - {path: core/backtest/tools/option_bar_shadow.py, imports: market_data, reason: "option bar shadow: reads market-data's held Kite day pieces with the store's own read-only reader (market_data.history_days.read_day_pieces), never a copy of its format", ticket: T-2204}
     - {path: core/backtest/tools/option_bar_shadow.py, imports: ideas, reason: "option bar shadow: builds 5m from stream 1m with the ONE resampler and compares with the ONE bar comparison of ideas' bar path (ideas.bar_source.resample / price_diff)", ticket: T-2204}
@@ -557,15 +574,26 @@ kite_gateway:
   owner: [core/market_data/, core/kite_limiter.py]
   exceptions:
     - {path: core/ideas/operations.py, ticket: T-1554, reason: "reads the shared limiter's per-minute usage counts for the System 'Kite API use' card; makes no Kite call", replacement: "market-data /health kite_limiter_usage, built behind MIA_KITE_GATEWAY_READS (default off); delete the limiter read once switched"}
-    - {path: core/broker/src/controllers/broker_controller.py, ticket: T-1554, reason: "user-run Kite permission probe (/kite/diagnostics: profile, margins, quote, ltp, historical)", replacement: "market-data /api/diagnostics/kite (gateway queues), built behind MIA_KITE_GATEWAY_READS (default off); delete the direct probe once switched"}
+    - {path: core/broker/src/controllers/broker_controller.py, ticket: T-1554, reason: "user-run Kite permission probe (/kite/diagnostics: profile, margins, quote, ltp, historical), each probe through the shared limiter (T-3408)", replacement: "market-data /api/diagnostics/kite (gateway queues), built behind MIA_KITE_GATEWAY_READS (default off); delete the direct probe once switched"}
     - {path: core/broker/src/services/broker_config_service.py, ticket: T-1554, reason: "names the Kite MCP endpoint of a broker account (MCP holdings / candle fallback)", replacement: "removed with the MCP fallbacks (history and holdings come from the gateway)"}
     - {path: core/broker/src/services/candle_sync.py, ticket: T-1554, reason: "Kite MCP get_historical_data day-candle fallback after the market-data history read (kept 25 Oct: use unproven, each use now logs kite_mcp_fallback_used)", replacement: "market-data history only (day pieces); delete the MCP branch when no use is logged for 7 days"}
     - {path: core/broker/src/services/mcp_sse_client.py, ticket: T-1554, reason: "Kite MCP SSE transport (read-only tool allowlist) used by the candle and holdings fallbacks", replacement: "deleted with the MCP fallbacks"}
     - {path: core/broker/src/services/holdings_sync_service.py, ticket: T-1554, reason: "holdings: Kite MCP fallback (kept 25 Oct: its use in the last 7 days is unproven, each use now logs kite_mcp_fallback_used)", replacement: "market-data /api/account/holdings behind MIA_KITE_GATEWAY_READS (default off); delete the MCP branch when no use is logged for 7 days"}
     - {path: core/broker/src/services/broker_positions.py, ticket: T-1520, reason: "the server's Kite REST reader: positions, orders, order history, GTTs, profile, holdings, margins (other class, shared limiter, single flight)", replacement: "market-data account reads (positions / orders / GTTs / margins) kept fresh by the gateway; tracker and Desk read them. LAST to move: positions and orders drive the stop alerts"}
     - {path: core/broker/src/services/trade_journal.py, ticket: T-1520, reason: "fill capture: GET /trades, /orders, /user/profile through the shared limiter", replacement: "market-data account reads (trades / orders), same refresh as positions"}
-    - {path: core/broker/src/services/kite_auth_service.py, ticket: T-1520, reason: "Kite login and session token (POST /session/token, profile check at login). STAYS with the server (owner 23 Oct): the gateway reads the session file it writes", replacement: "none (stays); the gateway is its only user"}
+    - {path: core/broker/src/services/kite_auth_service.py, ticket: T-1520, reason: "Kite login and session token (POST /session/token, profile check at login), both through the shared limiter (T-3488). STAYS with the server (owner 23 Oct): the gateway reads the session file it writes", replacement: "none (stays); the gateway is its only user"}
     - {path: core/collector/collector.py, ticket: T-1520, reason: "the one Kite WebSocket (KiteTicker): live ticks for the engine, option quotes and the server price stream", replacement: "the gateway holds the stream and publishes ticks / bars (the engine leases tokens from it); see the stage-3 design"}
+  # T-3488: every Kite caller (the definition above, gateway files included) spends the shared per-key budget
+  # core/kite_limiter.py: it loads kite_limiter itself, or a module that does (market_data.kite, broker_positions'
+  # _kite_wait). A Kite MCP path (mcp.kite.trade / its get_historical_data tool) never counts as budgeted. Every other
+  # caller is named here with its reason. Guard: tests/ops/architecture/test_t3488_kite_limiter.py. SHRINK-ONLY: an
+  # entry whose file now takes the budget, or no longer calls Kite, fails (delete it).
+  limiter_exceptions:
+    - {path: core/collector/collector.py, ticket: T-3488, reason: "the one Kite WebSocket (KiteTicker): Kite limits WebSocket connections and instruments per API key, not a request rate (https://kite.trade/docs/connect/v3/exceptions/, retrieved 2026-11-12); the collector holds one connection and spaces its own reconnects"}
+    - {path: core/broker/src/services/mcp_sse_client.py, ticket: T-3488, reason: "Kite MCP transport (read-only tool allowlist): Zerodha's hosted MCP server calls Kite on its own login and key, never this machine's API key budget"}
+    - {path: core/broker/src/services/broker_config_service.py, ticket: T-3488, reason: "names the Kite MCP host of a broker account (its allowlist); makes no call"}
+    - {path: core/broker/src/services/candle_sync.py, ticket: T-3488, reason: "Kite MCP day-candle fallback after the market-data history read (which is budgeted in market-data); kept while the MCP allowlist stands (T-1830 retires the MCP branches)"}
+    - {path: core/broker/src/services/holdings_sync_service.py, ticket: T-3488, reason: "Kite MCP holdings fallback after the budgeted REST read (broker_positions._get_json); kept while the MCP allowlist stands (T-1830 retires the MCP branches)"}
 
 # T-1567 (data-architecture review 24 Oct 2026, step 12 "own your own store"): each Docker state volume and each data
 # bind folder of deploy/docker/compose.yaml has ONE owner service, the only one that may mount it read-write. Another
@@ -594,6 +622,7 @@ store_mounts:
     server-candles/tickers: broker
     orchestrator-state/morning-check: ops   # written by the host morning check
     watchdog: ops                  # written by the host Docker watchdog
+    logs: ops                      # T-3477: the host watchdog's whole-day docker-log copy, read-only in ideas
     restart-requests: ideas    # ideas files a restart request, the host watchdog acts on it
     archive-outbox: jobs           # kite_archive writes it, Mirror-Archive.ps1 copies it out
     jobs-state: jobs               # T-1640: paper ledger, batch state, market events, budget reports, market-data archive

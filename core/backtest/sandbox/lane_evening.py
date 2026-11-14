@@ -27,7 +27,7 @@ _MINUTES: dict = {}   # one read of each name's 1-minute bars per run
 
 def series_parts(highs: list, lows: list, closes: list, d: int) -> dict:
     """The lane's components on one bar series (oldest first, closed bars only) for a side ``d`` (+1 CE, -1 PE)."""
-    from backtest import alert_filter as af
+    from shared.contracts import setup_evaluator as af
     from shared.contracts import indicators as ind
 
     def last(values):

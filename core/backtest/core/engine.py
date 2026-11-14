@@ -46,7 +46,7 @@ from ideas.ideas.simulate import fo_close_at, simulate_equity
 from ideas.ideas import cash_short, paper_trials
 from ideas.ideas.simulate import contract_payload
 from backtest.core import (FO_LIST_MONTHLY, MODELLED, REAL_OPTION, STORED_DAILY_SURVIVORS, data_root, ema44,
-                          load_config)
+                          history_from, load_config, premium_basis)
 from backtest.core import stored_universe as stored_universe_build
 from backtest.core.data import (INTERVAL_MINUTES, Cache, Sessions, by_session, fo_monthly_list, intraday_bars,
                                 liquidity_universe, nse_symbol, resample, stored_universe, total_market_symbols)
@@ -356,7 +356,8 @@ def _walked_trade(layer: str, interval: str, symbol: str, session: date, idea, c
             "slippage_rupees": (label["costs"] or {}).get("slippage"),
             "risk_rupees": round((idea.entry - stop) * qty, 2),
             "reward_rupees": round((targets[0] - idea.entry) * qty, 2),
-            "layer": layer, "interval": interval, "symbol": symbol, "family": idea.family, "side": side,
+            "layer": layer, "premium_basis": premium_basis(layer), "interval": interval, "symbol": symbol,
+            "family": idea.family, "side": side,
             "session": session.isoformat(), "entry_at": idea.entry_at.isoformat(), "entry": idea.entry,
             "planned_entry": idea.entry, "fill_basis": label["fill_basis"], "stop": stop, "t1": targets[0],
             "lot_size": contract.lot_size, "contract": contract.tradingsymbol, "expiry": contract.expiry.isoformat(),
@@ -433,7 +434,8 @@ def _trade(layer: str, interval: str, symbol: str, family: str, side: str, sessi
               "slippage_rupees": (label.get("costs") or {}).get("slippage"),
               "risk_rupees": round((fill - stop) * qty, 2) if fill is not None and stop is not None else None,
               "reward_rupees": round((t1 - fill) * qty, 2) if t1 is not None and fill is not None else None}
-    return {**sizing, "layer": layer, "interval": interval, "symbol": symbol, "family": family, "side": side,
+    return {**sizing, "layer": layer, "premium_basis": premium_basis(layer), "interval": interval, "symbol": symbol,
+            "family": family, "side": side,
             "session": session.isoformat(), "entry_at": entry_at.isoformat(), "entry": fill, "planned_entry": entry,
             "fill_basis": label.get("fill_basis"), "stop": stop,
             "t1": targets[0] if targets else None, "lot_size": contract.lot_size,
@@ -562,6 +564,8 @@ class Context:
         self.families = set(engine.get("families") or ())
         self.rate = float(self.model.get("risk_free_rate", market_rates.risk_free_rate()))   # T-377: dated config value
         self.members_memo: dict = {}   # T-971: point-in-time universe per session cutoff (shared by every stock)
+        # owner 13 Nov 2026: the first session tested (backtest.yaml history_from); earlier bars are warm-up only
+        self.history_from = history_from(config)
 
 
 def iv_inputs(ctx, session: date) -> tuple[list[Bar], list[Bar]]:
@@ -823,7 +827,9 @@ def modelled_trades(ctx: Context, underlying: str, interval: str, regime: Callab
     ema_busy: datetime | None = None   # T-3021: the 44 EMA family's own busy time
     ema_signals: dict | None = None    # computed once, when the first session is computed (the whole series warms it up)
     for session in sessions:
-        if since is not None and session < since:
+        # owner 13 Nov 2026: no session before history_from is tested; its bars still warm up the daily contexts,
+        # the IV inputs and the 44 EMA series (computed on the whole stored series below)
+        if session < ctx.history_from or (since is not None and session < since):
             continue
         _mark(marks, session, trades, rejected_candidates)
         if ordered:   # T-971: bisect == the list filters below on sorted inputs (was O(n) per session)
@@ -1288,7 +1294,7 @@ def record_unreplayed_fo_members(ctx: "Context", replayed: list[str], sink: dict
         return
     have = set(replayed)
     until = date.fromisoformat(str(monthly["until"]))
-    for session in Sessions().between(fo_list.days[0], until):
+    for session in Sessions().between(max(fo_list.days[0], ctx.history_from), until):   # owner 13 Nov: tested span
         for symbol in sorted(fo_list.in_force(session) - have):
             _record_not_evaluated(sink, MODELLED, symbol, session, FO_MEMBER_NOT_REPLAYED)
 
@@ -1308,7 +1314,7 @@ def record_unreplayed_members(ctx: "Context", stocks: list[str], sink: dict) -> 
             continue
         for a, b in spans:
             for k in range(a, b + 1):
-                if k in used_set:
+                if k in used_set and liquid.days[k] >= ctx.history_from:   # owner 13 Nov: tested span only
                     _record_not_evaluated(sink, EQUITY, symbol, liquid.days[k], NO_REPLAY_BARS)
 
 
@@ -1364,14 +1370,16 @@ def equity_trades(ctx: "Context", symbol: str, regime: Callable[[date], str | No
     survivors = stored_universe(root, ctx.config) if root and eq.get("universe", "total_market") == "total_market" else None
     if not raw or len(daily) < int(eq.get("min_daily_sessions", 60)):
         if not raw:   # T-2756: a stored-universe member without replay bars is counted, never dropped
-            _record_no_replay_bars(ctx, survivors, symbol, set(), None, not_evaluated)
+            _record_no_replay_bars(ctx, survivors, symbol, set(), ctx.history_from, not_evaluated)
         return []
     bars = resample(raw, minutes)
     grouped = by_session(bars)
     sessions = sorted(grouped)
     since = resume({"series": bars, "daily": daily, "sessions": sessions}) if resume is not None else None
-    run_sessions = sessions if since is None else [s for s in sessions if s >= since]
-    _record_no_replay_bars(ctx, survivors, symbol, set(sessions), since, not_evaluated)
+    # owner 13 Nov 2026: ideas open only on sessions from history_from; the daily contexts read every stored bar (warm-up)
+    first = ctx.history_from if since is None else max(since, ctx.history_from)
+    run_sessions = [s for s in sessions if s >= first]
+    _record_no_replay_bars(ctx, survivors, symbol, set(sessions), first, not_evaluated)
     eligible_sessions = None
     universe_basis: dict[date, str] = {}
     if eq.get("universe", "total_market") == "total_market":

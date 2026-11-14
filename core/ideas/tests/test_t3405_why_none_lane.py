@@ -62,3 +62,19 @@ def test_the_monitor_reads_the_lane_log_and_survives_a_store_without_it(store):
     _log(store, 0, "ALERTED", event_id="e0")
     assert [t["trigger_id"] for t in monitor._lane_setups(store, SESSION)] == ["t0"]
     assert monitor._lane_setups(object(), SESSION) == []    # unreadable: the queue rows are still counted
+
+
+def test_t3472_todays_lane_setups_with_no_queue_row_are_desk_info_rows_under_their_option_button(store):
+    """Owner 13 Nov 2026: "index and stock options shows 0 since long time": 35 stock-option setups had fired, but a
+    missed, refused or ended one has no queue row, so the Desk had no option row at all. Old code: no lane_rows, no rows."""
+    from ideas import desk_view
+    _log(store, 1, "MISSED")
+    _log(store, 2, "ALERTED", event_id="e2", symbol="NIFTY")
+    _log(store, 3, "REFUSED", "spread", event_id="e3")
+    why = desk_action.why_none([], NOW, record.session_setups(store, SESSION))
+    assert [r["status"] for r in why["lane_rows"]] == ["Not alerted", "Ended", "Missed"]   # newest first
+    result = {"queue": {"why_none": why}, "as_of": NOW.isoformat()}
+    rows = {r["key"]: r for r in desk_view.build(result)["rows"]}
+    assert rows["lane:t1"]["group"] == "stock_option" and rows["lane:t2"]["group"] == "index_option"
+    assert rows["lane:t1"]["label"] == "Buy SIMSTOCK CE" and rows["lane:t1"]["band"] == "info"
+    assert rows["lane:t2"]["why"].startswith("Alerted; the idea has ended")

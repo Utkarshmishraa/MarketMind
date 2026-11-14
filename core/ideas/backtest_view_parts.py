@@ -132,8 +132,12 @@ def family_grade(row: dict, recent_ok: bool, research: dict | None = None, peers
         return {"grade": rr.NO_EDGE, "basis": NO_CONTROL, "missing": ["recent sessions only: no long-run figure"],
                 "source": "own"}
     if row.get("certification") == "CERTIFIED":
-        return {"grade": rr.PROVEN, "basis": f"{NO_CONTROL}; passed every test including the holdout",
-                "missing": [], "source": "own"}
+        # T-3547: the grade names the layer whose holdout earned it, never the row's mixed trade-weighted figures
+        from ideas.ideas.idea_status import basis_of
+        layer = str(row.get("certified_layer") or "").split("|", 1)[0] or None
+        on = f"certified on the {basis_of({'layer': layer})} holdout" if layer else "certified on the holdout (its price basis was not recorded)"
+        return {"grade": rr.PROVEN, "basis": f"{NO_CONTROL}; {on}: passed every test including it",
+                "missing": [], "source": "own", "layer": layer, "layer_words": basis_of({"layer": layer}) if layer else None}
     own = own_figures(row)
     q = None
     if peers:

@@ -1002,9 +1002,12 @@ class PicksService:
             end = session_end_on(cfg, local.date())
             after_end = local.time() >= end
             notes: list[str] = []
-            scanner_reply = await self.fetch("/scanner")
+            from shared import collector_state
+            # T-3520: while the collector rests for the night it is not asked (the board says so, nothing changes)
+            rests = collector_state.resting(now, reader="ideas.picks")
+            scanner_reply = None if rests else await self.fetch("/scanner")
             scanner = scanner_reply[1] if scanner_reply and scanner_reply[0] == 200 and isinstance(scanner_reply[1], dict) else None
-            engine = "UNREACHABLE" if scanner is None else ("STALE" if scanner.get("stale") else "OK")
+            engine = "RESTING" if rests else "UNREACHABLE" if scanner is None else ("STALE" if scanner.get("stale") else "OK")
             session_open = bool(scanner.get("session_open")) if scanner and engine == "OK" else (
                 weekday and (session_open_on(local.date()) or dtime.max) <= local.time() < end)
             sources: dict = {}
@@ -1033,6 +1036,10 @@ class PicksService:
             elif engine == "UNREACHABLE":
                 notes.append("data collector is unreachable: live price, relative volume, tags and tick age are unavailable; "
                              "picks use the daily-scan fields only and no state changes from live prices.")
+                live = {}
+            elif engine == "RESTING":
+                notes.append("data collector resting until the morning start: picks use the daily-scan fields only and "
+                             "no state changes from live prices.")
                 live = {}
             index = index_context(scanner, cfg) if engine == "OK" else None
             # an unusable live price makes a candidate "extended"/"invalid" before it is ever listed

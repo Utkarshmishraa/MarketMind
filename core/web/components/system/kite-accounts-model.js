@@ -39,6 +39,23 @@ export function kiteUseFigure(usage) {
 
 const USE_STATE = {OK: 'ok', NEAR_LIMIT: 'act', AT_LIMIT: 'crit'};
 
+/**
+ * T-3546: the further Kite accounts from their read (GET /api/broker/kite/accounts, a React Query result): {state, text,
+ * rows}. state 'off' (a development PC never reads Kite), 'loading', 'unavailable' (the read failed: said with its reason,
+ * the last read's rows kept), 'empty' (only the main account) or 'available'. A failed read never looks like no account.
+ */
+export function furtherKiteAccounts({dev = false, query} = {}) {
+  if (dev) return {state: 'off', text: '', rows: []};
+  const body = query?.data;
+  const rows = Array.isArray(body?.accounts) ? body.accounts.filter(r => !r.primary) : [];
+  if (query?.isError) {
+    return {state: 'unavailable', rows, text: `Account status unavailable: ${query.error?.message || 'no reason given'}${rows.length ? '; showing the last read' : ''}.`};
+  }
+  if (!body) return {state: 'loading', rows: [], text: 'Reading the account status…'};
+  if (!rows.length) return {state: 'empty', rows: [], text: 'No further Kite account is registered.'};
+  return {state: 'available', rows, text: ''};
+}
+
 /** The strip: Kite login · Kite API use · Broker accounts. */
 export function kiteAccountsKpis({state, usage, boardFailed = false, accounts, accountsFailed = false}) {
   const login = state ? {id: 'login', label: 'Kite login', value: LOGIN_WORDS[state.code] || 'Not known', state: STATE[state.tone] || 'info',

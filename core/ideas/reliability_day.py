@@ -623,8 +623,14 @@ async def _snapshot_status(base: str, day: str) -> tuple[dict | None, str | None
 
 
 async def read_engine_minutes(day: str) -> tuple[dict | None, str | None]:
-    """T-2457: the collector's GET /capture/minutes for ``day`` (SIGNAL_ENGINE_URL), bounded like the snapshot read."""
+    """T-2457: the collector's GET /capture/minutes for ``day`` (SIGNAL_ENGINE_URL), bounded like the snapshot read.
+    T-3520: while the collector rests for the night (shared.collector_state) nothing is asked: the engine line then reads
+    "resting" (engine_resting), never "did not answer"."""
+    from ideas import clock as clk
     from ideas.loopback_url import caller_headers, require_loopback, service_client, within
+    from shared import collector_state
+    if collector_state.resting(clk.now(), reader="ideas.reliability_day"):
+        return None, "collector resting"
     base = require_loopback(os.environ.get("SIGNAL_ENGINE_URL"), "http://127.0.0.1:8005", "SIGNAL_ENGINE_URL")
 
     async def call():

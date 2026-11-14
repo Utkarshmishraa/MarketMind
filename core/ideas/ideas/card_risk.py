@@ -17,6 +17,7 @@ from typing import Any
 
 from ideas import exposure
 from shared.contracts import option_facts
+from shared.contracts.correlation import aligned_closes
 from shared.contracts import stop_check
 from ideas.ideas import event_check
 
@@ -101,6 +102,10 @@ async def indicators(symbol: str | None, timeout: float = 3.0) -> dict | None:
     from ideas.loopback_url import is_internal_service_url
     if not is_internal_service_url(base):      # exact loopback or approved Compose service origin
         return None
+    from ideas import clock as clk
+    from shared import collector_state
+    if collector_state.resting(clk.now(), reader="ideas.card_risk"):
+        return None   # T-3520: the collector rests for the night: unknown, nothing asked
     from ideas.loopback_url import service_client, within
 
     async def call():   # T-1381: shared TLS context (no CA-bundle load on the loop) + a total deadline
@@ -155,14 +160,6 @@ async def _once(shared: dict, key: tuple, factory):
         task = memo[key] = asyncio.ensure_future(factory())
         task.add_done_callback(lambda t: t.cancelled() or t.exception())   # never "exception not retrieved"
     return await asyncio.shield(task)
-
-
-def aligned_closes(series: dict[str, list[tuple[date, float]]]) -> dict[str, list[float]]:
-    """Closes of each underlying on the sessions they all share (oldest first)."""
-    if not series:
-        return {}
-    common = set.intersection(*(set(d for d, _ in s) for s in series.values())) if series else set()
-    return {k: [c for d, c in sorted(s) if d in common] for k, s in series.items()}
 
 
 # T-2422 (T-1964 rule 'a failed indicator read is never kept', with the kept inbox list of the 30 Oct read sweep): a

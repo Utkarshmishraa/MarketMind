@@ -12,7 +12,15 @@ Mapping (Kite field -> modelled part): transaction_tax -> stt, exchange_turnover
 keeps IPFT apart; Kite's docs list no IPFT field), sebi_turnover_charge -> sebi, brokerage -> brokerage, stamp_duty ->
 stamp_duty, gst.total -> gst, total -> total (the model's DP charge on a delivery sale is in its total only).
 Fixed outcome codes, no Kite body or exception text in an answer or the log; the fills are the owner's own account
-data inside the stack and are never logged."""
+data inside the stack and are never logged.
+
+T-3551 (owner 14 Nov 2026: "utilise kite api ... margin calculation and all those"): ``GET /api/kite/charges/legs``
+prices HYPOTHETICAL legs (a strategy's legs at their entry prices) with the same calculation. Kite Connect v3 "Margin
+calculation" (https://kite.trade/docs/connect/v3/margins/, retrieved 2026-11-14): ``order_id`` "can be any random string
+to calculate charges for an imaginary order" and ``average_price`` "should be non-zero". Each leg is priced ONCE (the
+entry side; the exit is charged again when it happens). The modelled charges (option_charges) are always beside Kite's;
+when Kite cannot answer (switched off, not logged in, refused) the answer says so with its fixed code and the costs are
+the MODELLED ones, labelled; a leg neither can price is UNMODELLED, never a 0."""
 from __future__ import annotations
 
 import logging
@@ -20,7 +28,7 @@ import math
 import time
 from datetime import date, datetime
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.responses import JSONResponse
 
 import option_charges
@@ -28,13 +36,17 @@ from market_data import kite_switches
 from market_data.kite import IST, KiteError
 from market_data.kite_calculations import CHARGES_ORDERS, calculate
 # one outcome vocabulary and one cache window for the account calculations (order_margin's)
-from market_data.order_margin import _CODES, CACHE_SECONDS, OK, SESSION_INVALID, UNCONFIGURED
+from market_data.order_margin import _CODES, CACHE_MAX, CACHE_SECONDS, OK, SESSION_INVALID, UNCONFIGURED, order_of
+from shared.contracts.kite_api_catalogue import CALCULATION_LEGS, SWITCHED_OFF
 from shared.contracts.kite_session import kite_login_headers
+from shared.observability.service_token import require_service_token
 
 log = logging.getLogger(__name__)
 
 ROUTE = "/api/kite/charges/today"
+LEGS_ROUTE = "/api/kite/charges/legs"   # T-3551 (its callers: market_data_client.CHARGES_LEGS_PATH)
 SOURCE = "KITE_CHARGES_CALCULATION"
+MODEL_SOURCE = "MODELLED_CHARGES"
 UNAVAILABLE = "KITE_CHARGES_UNAVAILABLE"
 PART_MAP = (("stt", ("transaction_tax",)), ("exchange", ("exchange_turnover_charge",)),
             ("sebi", ("sebi_turnover_charge",)), ("brokerage", ("brokerage",)), ("stamp_duty", ("stamp_duty",)),
@@ -113,6 +125,13 @@ def _kite_part(charges: dict, path: tuple[str, ...]) -> float | None:
     return _number(value)
 
 
+def _parts(model: dict) -> dict:
+    """The model's charges in Kite's parts (IPFT folded into the exchange charge, as Kite's docs list no IPFT field)."""
+    return {"stt": model.get("stt"), "exchange": round((model.get("exchange") or 0) + (model.get("ipft") or 0), 2),
+            "sebi": model.get("sebi"), "brokerage": model.get("brokerage"), "stamp_duty": model.get("stamp_duty"),
+            "gst": model.get("gst"), "total": model.get("total")}
+
+
 def compare(orders: list[dict], kite_rows: list, costs: dict) -> dict:
     """Per order: Kite's parts, the modelled parts and the difference (model - Kite); the summary over priced rows.
     Kite's answer rows are matched to the orders by position and checked by symbol, side and quantity."""
@@ -134,9 +153,7 @@ def compare(orders: list[dict], kite_rows: list, costs: dict) -> dict:
             unmodelled += 1
             rows.append({**head, "status": UNMODELLED, "kite": kite})
             continue
-        ours = {"stt": model.get("stt"), "exchange": round((model.get("exchange") or 0) + (model.get("ipft") or 0), 2),
-                "sebi": model.get("sebi"), "brokerage": model.get("brokerage"), "stamp_duty": model.get("stamp_duty"),
-                "gst": model.get("gst"), "total": model.get("total")}
+        ours = _parts(model)
         diff = {k: (round(ours[k] - kite[k], 2) if ours[k] is not None and kite[k] is not None else None)
                 for k in ours}
         kite_total += kite["total"]
@@ -168,6 +185,7 @@ _cache: dict[str, dict] = {}
 
 def clear_cache() -> None:
     _cache.clear()
+    _legs_cache.clear()
 
 
 async def today_report(kite, now=time.monotonic) -> dict:
@@ -196,8 +214,86 @@ async def today_report(kite, now=time.monotonic) -> dict:
     return dict(value)
 
 
+def legs_of(specs: list[str], day: date) -> list[dict]:
+    """``EXCHANGE:SYMBOL:SIDE:QUANTITY:PRODUCT:PRICE`` per leg -> Kite's charges body rows (an imaginary order id per
+    leg, ``average_price`` = the leg's price). ValueError on a bad leg (the route answers 422): the PRICE is required
+    and positive (Kite: "should be non-zero"); every other part is checked like the margin reads (order_of)."""
+    low, high = CALCULATION_LEGS
+    if not low <= len(specs) <= high:
+        raise ValueError(f"a charges read has {low} to {high} legs")
+    out = []
+    for i, spec in enumerate(specs):
+        parts = str(spec).split(":")
+        if len(parts) != 6 or not parts[3].isdigit():
+            raise ValueError("a leg is EXCHANGE:SYMBOL:SIDE:QUANTITY:PRODUCT:PRICE")
+        try:
+            price = float(parts[5])
+        except ValueError as error:
+            raise ValueError("price must be a number") from error
+        if not math.isfinite(price) or price <= 0:
+            raise ValueError("price must be positive")
+        order = order_of(parts[0], parts[1], parts[2], int(parts[3]), parts[4], price)
+        out.append({"order_id": f"mm-calc-{i + 1}", "exchange": order["exchange"],
+                    "tradingsymbol": order["tradingsymbol"], "transaction_type": order["transaction_type"],
+                    "variety": "regular", "product": order["product"], "order_type": "MARKET",
+                    "quantity": order["quantity"], "average_price": price, "_day": day.isoformat()})
+    return out
+
+
+def modelled_only(orders: list[dict], costs: dict) -> dict:
+    """The model's charges of each order (no Kite): MODELLED rows, UNMODELLED where the model cannot price one."""
+    rows, total, unmodelled = [], 0.0, 0
+    for order in orders:
+        head = {k: order[k] for k in ("exchange", "tradingsymbol", "transaction_type", "product", "quantity",
+                                      "average_price")}
+        model = modelled(order, costs)
+        if model is None:
+            unmodelled += 1
+            rows.append({**head, "status": UNMODELLED})
+            continue
+        ours = _parts(model)
+        total += ours["total"]
+        rows.append({**head, "status": "MODELLED", "model": ours})
+    return {"orders": rows, "summary": {"priced": 0, "unmodelled": unmodelled, "unmatched": 0, "kite_total": None,
+                                        "model_total": round(total, 2) if len(rows) > unmodelled else None,
+                                        "diff": None, "diff_pct": None}}
+
+
+_legs_cache: dict[tuple, dict] = {}
+
+
+async def legs_report(kite, orders: list[dict], *, switched_off: bool = False, now=time.monotonic) -> dict:
+    """Hypothetical legs priced by Kite's charges calculation and by the model. Never raises for a Kite failure: the
+    answer's ``kite_state`` is OK or the fixed code, and ``source`` names whose numbers lead (Kite's, else MODELLED).
+    One Kite call per leg set per CACHE_SECONDS (a failure is kept as long)."""
+    key = tuple(tuple(sorted((k, v) for k, v in o.items() if k != "order_id")) for o in orders)
+    costs = option_charges.load_costs()
+    hit = _legs_cache.get(key)
+    if switched_off:   # T-3418: the owner switched the charges reader off; Kite is not called
+        kite_rows, state = None, SWITCHED_OFF
+    elif hit and now() - hit["at"] < CACHE_SECONDS:
+        kite_rows, state = hit["rows"], hit["state"]
+    else:
+        try:
+            kite_rows, state = await contract_note(kite, orders), OK
+        except ChargesError as error:
+            kite_rows, state = None, error.code
+        if len(_legs_cache) >= CACHE_MAX:   # bounded: a handful of strategies are asked at a time
+            _legs_cache.clear()
+        _legs_cache[key] = {"at": now(), "rows": kite_rows, "state": state}
+        (log.info if state == OK else log.warning)("kite_charges_legs status=%s", state)
+    entry = "each leg once at its price (the entry side; the exit is charged again when it happens)"
+    if kite_rows is not None:
+        value = {**compare(orders, kite_rows, costs), "source": SOURCE,
+                 "basis": f"Kite's charges calculation (virtual contract note) of {entry}; the model beside it"}
+    else:
+        value = {**modelled_only(orders, costs), "source": MODEL_SOURCE,
+                 "basis": f"MODELLED charges (MarketMind's cost model) of {entry}: Kite's calculation was not read"}
+    return {**value, "kite_state": state, "fetched_at": datetime.now(IST).isoformat()}
+
+
 def install(app: FastAPI, data) -> None:
-    @app.get(ROUTE)
+    @app.get(ROUTE, dependencies=[Depends(require_service_token())])   # T-3511: the stack's services only
     async def kite_charges_today():
         """The day's fills: Kite's contract-note charges against the modelled ones; 503 with a fixed code when Kite
         cannot answer. No order is placed, modified or cancelled."""
@@ -209,3 +305,15 @@ def install(app: FastAPI, data) -> None:
         except ChargesError as error:
             login = kite_login_headers() if error.code in (SESSION_INVALID, UNCONFIGURED) else {}
             return JSONResponse({"detail": error.code}, status_code=503, headers={**no_store, **login})
+
+    @app.get(LEGS_ROUTE, dependencies=[Depends(require_service_token())])   # the stack's services only (T-3511)
+    async def kite_charges_legs(leg: list[str] = Query(min_length=CALCULATION_LEGS[0],
+                                                       max_length=CALCULATION_LEGS[1])):
+        """T-3551: the charges of hypothetical legs (a strategy at its entry prices): Kite's virtual contract note where
+        it answers, else the MODELLED charges labelled with Kite's fixed code. Nothing is ordered."""
+        try:
+            orders = legs_of(leg, datetime.now(IST).date())
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from error
+        body = await legs_report(data.kite, orders, switched_off=await kite_switches.off("charges"))
+        return JSONResponse(body, headers={"Cache-Control": "no-store"})

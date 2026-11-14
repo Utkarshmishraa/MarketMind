@@ -73,12 +73,22 @@ describe the retired WSL layout and are kept as history until each section is re
   services up (a running ai is left as it is). Before a trading next day the rest is full, as before. The rest-log row
   says which (`keep_ai`). Off: `REST_KEEP_AI_OFF_DAYS=0` in `deploy/ops.conf` (default 1).
   Log: `local-data\docker\watchdog\rest-log.jsonl`. Code: `deploy/docker/rest_cycle.py`.
+- **AI only when used (T-3495, owner 13 Nov 2026: "ai should go down with stack; only up when required or used").**
+  `REST_KEEP_AI_OFF_DAYS=0`: every rest stops ai and Ollama. The watchdog (`rest_cycle.ai_demand_step`) starts them
+  again (`rest_cycle.py ai-up`: Ollama, then `Run-Docker.ps1 -Action ai-on`, ai added to the resting marker's `kept`)
+  when the ideas service asked the AI for something while they were off (`core/ideas/ai_demand.py` writes
+  `local-data\docker\restart-requests\ai-demand.json`) and, while the stack rests, for one news run every
+  `AI_NEWS_EVERY_MINUTES` (180); ai it started stops again (`ai-down`; Ollama too while resting) after
+  `AI_IDLE_STOP_MINUTES` (20) without a use, never inside the freeze. With the stack up an always machine's ai stays
+  with the stack. Rest-log rows `ai_start` / `ai_up` / `ai_stop` / `ai_down`. Off: `AI_ON_USE=0`. The collector is never touched.
 - **The rest waits for a running backtest rebuild (T-3085).** Before it stops the stack the watchdog reads the rebuild's own
   state over HTTP (`GET /api/ideas/batch-health` on the web front door, `backtest_version.rebuild`: the rebuild's progress
   file; one that wrote no progress for 45 min counts as killed, not running). While it runs, or the state cannot be read,
   the rest waits: one `rest_held` row saying so; then `rest_wait_ended` and the normal rest. Hard limit: `NIGHTLY_RUN_MINUTES`
-  before the next `MORNING_START` (`deploy/ops.conf`), so the night's full suite still fits; past it the rest goes ahead
-  with one `rest_wait_over` row. `scripts\mm.ps1 rest` by hand does not wait. `start_failed` now means an attempt that never
+  before the next `MORNING_START` (`deploy/ops.conf`), so the night's full suite still fits. T-3443 (13 Nov 2026: a chain
+  that ended at 07:55 stopped the stack at 07:59 on a trading day): from that limit on, and on a session day from
+  `MORNING_START` to `FREEZE_END`, the watchdog never starts a rest; a chain that ends that late only records done (one
+  `rest_skipped` row) and the stack stays up. `scripts\mm.ps1 rest` by hand does not wait. `start_failed` now means an attempt that never
   brought the stack up (not a stack that came up and then rested or was being deployed).
 - **The collector rests first (T-2344).** The collector does not wait for the whole chain (backtests until ~18:30-19:00):
   on today's verified trading day after the close, once its own end of day is done (the day's tick tape compacted:
@@ -149,7 +159,7 @@ describe the retired WSL layout and are kept as history until each section is re
 | Backtest stale / version mismatch on System > Health, cards say "Backtest not available" | A deploy changed an input of the backtest fingerprint (`gate_config_version`, `core/backtest/core/gate_store.py`; the status names the input). Advisory only since D-011: cards still reach Ready to take. `backtest_stale_rebuild` runs after each close; off-market run `backtest_run` now with the `jobs.cli run --job ... --force-session` pattern of section 7 (about 20 minutes, never in market hours) |
 | The stack is still up late (`rest_held` / `collector_rest_held` in `rest-log.jsonl`) | Read the chain summary (System > Jobs): usually a `critical: true` job failed or waits for a retry. Re-run it off-market with `--force-session`, or rest anyway with `mm rest <session>`; the next morning start catches the session up |
 | Disk or memory high | Disk: the watchdog warns at 20 GB free and fails at 10 GB (System > Storage); free space with `mm cleanup [-DryRun]` and the gate's `--cleanup`, never by deleting a volume. Memory: `docker stats --no-stream`; free the AI's memory with `ollama stop <model>`, not `mm ai off` (COMMANDS known problem 15); leftover test processes: `scripts/agent-scratch-cleanup.sh --processes`. Never `wsl --shutdown` inside the freeze |
-| Collector (live-signals) stream down in session | An alert, not an automatic restart: ticks lost in the gap are lost for good; its card says what a restart costs. Never deploy it in session. One dated exception (owner, 7 Nov 2026: "exception this sunday"): on Muhurat Sun 8 Nov 2026 only, `deploy/ops.conf` `COLLECTOR_SESSION_DEPLOY_ON` lets `scripts\mm.ps1 deploy collector <sha>` run inside the freeze (13:20-15:50) so a stream problem can be fixed that day. It costs the ticks until the collector is back and a back-fill, and the command prints and logs that. The gate is refused inside the freeze, so have the fix gated before 13:20 or pass `-NoGate '<reason>'`. Owner restart, rest and every other date stay refused. Emptied 12 Nov 2026 (T-3159): no collector change in the freeze on any date now |
+| Collector (live-signals) stream down in session | An alert, not an automatic restart: ticks lost in the gap are lost for good; its card says what a restart costs. T-3484: Docker never restarts the collector either (restart "no"): a crash in session stays an incident until the owner acts (`scripts\mm.ps1 start` starts it from its image); after a PC or Docker restart the watchdog's start step starts it by itself. Never deploy it in session. One dated exception (owner, 7 Nov 2026: "exception this sunday"): on Muhurat Sun 8 Nov 2026 only, `deploy/ops.conf` `COLLECTOR_SESSION_DEPLOY_ON` lets `scripts\mm.ps1 deploy collector <sha>` run inside the freeze (13:20-15:50) so a stream problem can be fixed that day. It costs the ticks until the collector is back and a back-fill, and the command prints and logs that. The gate is refused inside the freeze, so have the fix gated before 13:20 or pass `-NoGate '<reason>'`. Owner restart, rest and every other date stay refused. Emptied 12 Nov 2026 (T-3159): no collector change in the freeze on any date now |
 | Git says `Unable to create '...\.git\index.lock': File exists` | Another Git is running or one crashed. `Get-Process git -ErrorAction SilentlyContinue` must print nothing (wait, or restart the PC); then `Remove-Item .git\index.lock` in the MarketMind folder and repeat the command |
 
 ## 4. A deploy broke something — roll back
@@ -222,6 +232,13 @@ tree that verifies and restores file by file (the restore drill decompresses and
 the 5 Nov copy: the full tree 12.8 GB is 5.4 GB compressed, and a day changes about 5.4 GB raw = about 1.3 GB written.
 The nightly snapshot is copied to the external drive right after it verified, and older snapshots on D: are deleted
 only once that copy exists (`Snapshot-Retention.ps1`).
+T-3541: the nightly snapshot then runs the restore drill of the newest copy ON the external drive itself
+(`python -m data_backup.snapshot external-drill --target E:\MarketMind-Backups`, from `core`): it restores that copy into
+a new `restore-drill-<time>` folder on the drive, re-checks every file, database integrity and row counts and that every
+manifest is finished, and writes its own receipt `restore-drill.json` (history `restore-drill.jsonl`) next to the copies;
+the copy and the live data are never changed. Off-market only (shared.session), at most every
+`deploy/ops.conf` `EXTERNAL_DRILL_EVERY_DAYS` (7) days after a passed drill; a failed one is tried again the next night and
+its scratch folder is kept for inspection (one `external_drill` line in `local-data/snapshots/nightly.jsonl`).
 The live checkout is `D:\MarketMind`, so the host data root is `D:\MarketMind\local-data` (git-ignored). Disk: the volumes grow inside the Docker Desktop disk (C: unless
 its data root was moved): check with `docker system df -v`. Commands, rollback and restore: `docs/COMMANDS.md`, Data volumes.
 The WSL paths (`/opt/mia/...`, `/var/lib/mia/...`) and the WSL permission tooling (`marketmind perms`, runtime-perms and
@@ -346,7 +363,8 @@ bars, `GET /api/market/recorded`, no Kite call) and what it touches. Code: `ai/s
 
 T-3220 (owner 7 Nov 2026): the news clock (`ai/src/aiad/news/job.py`) runs whenever the ai container runs, at one cadence
 at every hour (AIAD_NEWS_INTERVAL_SECONDS, default 900, never under 300), weekends and holidays included; it reads no
-session rule and calls no broker (public RSS only). Only the night rest pauses it (the whole stack stops). Every item goes
+session rule and calls no broker (public RSS only). Only the night rest pauses it (the whole stack stops); T-3495: while
+the stack rests the watchdog starts ai for one news run every `AI_NEWS_EVERY_MINUTES` (above). Every item goes
 through the one sanitiser, `ai/src/aiad/knowledge/sanitize.py` (markup and scripts, unicode, tracking links, instructions
 to an AI, e-mail and phone numbers, length), in the collector and in `knowledge.store.ingest_document`; a run's
 `dropped` counts what it refused. The news store finds a story by its link or its content hash (`news_fingerprints`).
@@ -532,7 +550,7 @@ live stack, and why a dev **build** waits for 15:45 on a trading day all the sam
 only morning go/no-go. T-1211: it reads Docker (`docker inspect`, the watchdog's reader) and the services through the
 published web origin only, fails closed, and is scheduled Mon-Fri 08:30 IST by `deploy/docker/Install-MorningCheck.ps1`.
 
-**Machine role.** Live machines are the names in `deploy/live-machines.txt`; override with `MARKETMIND_ROLE=live|dev`.
+**Machine role.** Live machines are the names in `local-data/live-machines.txt` (kept on the machine, outside Git: the repository is public); override with `MARKETMIND_ROLE=live|dev`.
 
 **Self-healing.** `deploy/docker/watchdog.py` restarts a container that stays `unhealthy` for `READY_FAIL_LIMIT` runs,
 at most `RESTART_BUDGET` times an hour (`deploy/ops.conf`). The WSL watchdog and the systemd fault drills are retired

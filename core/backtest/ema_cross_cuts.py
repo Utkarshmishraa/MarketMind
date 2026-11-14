@@ -4,7 +4,7 @@ file, no clock, no network. ``backtest.tools.ema_cross_timeframes_study`` runs i
 and over the replay bars (underlying only); the two samples are never blended.
 
 Candles come from the repo's resampler (``backtest.core.data.resample``, anchored on the session open of shared.session),
-indicators from ``shared.contracts.indicators``, as in ``backtest.alert_filter``. Every value at a candle uses that candle
+indicators from ``shared.contracts.indicators``, as in ``shared.contracts.setup_evaluator``. Every value at a candle uses that candle
 and earlier ones only; a test poisons later bars and gets the same values. A candle counts as closed at open + minutes.
 
 The walk (the T-2759 rule, on 5-minute bars): the signal candle closes, entry at the open of the first bar after it in the
@@ -22,7 +22,7 @@ from statistics import NormalDist
 import numpy as np
 
 import shared.session
-from backtest.alert_filter import crossed, supertrend_timeframe
+from shared.contracts.setup_evaluator import crossed, supertrend_timeframe
 from backtest.core.data import resample
 from shared.contracts import indicators as ind
 
@@ -81,7 +81,7 @@ def clock(minutes: np.ndarray) -> np.ndarray:
 
 def slot_ratios(day: np.ndarray, minute: np.ndarray, volume: np.ndarray, tf: int, sessions: int = SLOT_SESSIONS,
                 least: int = SLOT_MIN_SESSIONS) -> np.ndarray:
-    """Each candle's volume over its usual at that time of day: ``ideas.ideas.rvol`` read as arrays (the same slot over
+    """Each candle's volume over its usual at that time of day: ``shared.contracts.slot_volume`` read as arrays (the same slot over
     the last ``sessions`` earlier sessions that traded at all, at least ``least`` of them holding the slot; a test pins
     the two equal). NaN when unknown."""
     out = np.full(len(day), np.nan)
@@ -219,7 +219,7 @@ class Reference:
 
 
 def crosses(fr: Frame) -> tuple[np.ndarray, np.ndarray]:
-    """Candle indexes of (bullish, bearish) crosses: ``alert_filter.crossed``, the one definition, on closed candles."""
+    """Candle indexes of (bullish, bearish) crosses: ``setup_evaluator.crossed``, the one definition, on closed candles."""
     d = fr.fast - fr.slow
     before, now = d[:-1], d[1:]
     with np.errstate(invalid="ignore"):

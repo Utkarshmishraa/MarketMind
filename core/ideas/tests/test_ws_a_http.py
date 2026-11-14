@@ -100,29 +100,12 @@ def test_the_real_app_compresses_history_but_never_the_event_stream(app_repo):
         stack = app.middleware_stack
         assert stack is not None
 
-# ---- cheap alarm poll ------------------------------------------------------------------------------------
+# ---- recorded decisions (T-2144 archive rows; T-3501: the alarm poll /history/latest is retired) -----------
 def _alert(repo, decision_id, at, decision="ALERT_CE"):
     with repo.connect() as conn:
         conn.execute("INSERT INTO decisions (id, created_at, instrument, decision, conflict, data_confidence, payload_json)"
                      " VALUES (?,?,?,?,?,?,?)",
                      (decision_id, at, "NIFTY", decision, 0, "HIGH", json.dumps({"decision_id": decision_id, "decision": decision})))
-
-def test_history_latest_returns_only_new_alerts_after_a_cursor(app_repo):
-    app, repo = app_repo
-    base = datetime.now(timezone.utc) + timedelta(minutes=1)   # newer than the start-up decision
-    with TestClient(app) as client:
-        for i in range(5):
-            _alert(repo, f"n{i}", (base + timedelta(minutes=i)).isoformat(), "NO_TRADE")
-        _alert(repo, "a1", (base + timedelta(minutes=10)).isoformat())
-        _alert(repo, "a2", (base + timedelta(minutes=20)).isoformat(), "ALERT_PE")
-        first = client.get("/api/ideas/history/latest").json()
-        assert [i["decision_id"] for i in first["items"]] == ["a2", "a1"] and first["latest_id"] == "a2"
-        assert first["poll_seconds"] >= 10
-        assert client.get("/api/ideas/history/latest?after=a2").json()["items"] == []
-        after_a1 = client.get("/api/ideas/history/latest?after=a1").json()
-        assert [i["decision_id"] for i in after_a1["items"]] == ["a2"]
-        unchanged = client.get("/api/ideas/history/latest?after=a2")
-        assert len(unchanged.content) < 200          # a tiny response, not 530 KB
 
 # ---- chart cache -----------------------------------------------------------------------------------------
 def test_chart_ttl_follows_the_bar_boundary():

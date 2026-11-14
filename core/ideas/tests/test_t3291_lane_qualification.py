@@ -105,7 +105,8 @@ def test_a_list_rows_level_is_its_breakout_and_the_edge_reads_the_grade():
     bars, at = _trend(-2.0), OPENED + timedelta(minutes=60)
     parts = qualify.components(_trigger("CE", bars, at, level=1500.0, grade="Small edge"), bars,
                                _cfg(components=list(qualify.COMPONENTS)))
-    assert parts["breakout"] == {"agree": True, "value": 1500.0, "why": "beyond the watch level"}
+    # T-3513: true by construction, so marked as no independent confirmation (judge does not count it)
+    assert parts["breakout"] == {"agree": True, "value": 1500.0, "why": "beyond the watch level", "independent": False}
     assert parts["edge"]["agree"] is True and parts["market"]["agree"] is None   # no NIFTY bars: no data, not agreeing
 
 
@@ -184,7 +185,7 @@ class Lane:
             now = at + timedelta(seconds=3)
             return {c["tradingsymbol"]: ({"tradingsymbol": c["tradingsymbol"], "source": "KITE_WS_LIVE",
                                           "timestamp": (now - timedelta(seconds=1)).isoformat(),
-                                          "leg": {"bidprice": 24.9, "askPrice": 25.2, "openInterest": 60000}}, None)
+                                          "leg": {"bidprice": 24.9, "askPrice": 25.2, "openInterest": 150000, "bidQty": 100000, "askQty": 100000, "totalTradedVolume": 60000}}, None)
                     for c in contracts}
 
         async def signals(_at):

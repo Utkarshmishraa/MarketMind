@@ -159,7 +159,16 @@ engine:
     # contracts till expiry, none from 31 Dec 2025; both read 6 Nov 2026, https://archives.nseindia.com/content/circulars/
     # FAOP76899.pdf and FAOP70954.pdf), so a join or an exit can be up to about a month off, and a stock that has left
     # today's NFO catalogue is not replayed (FO_MEMBER_NOT_REPLAYED). Renames from NSE's circulars are in the file.
+    # T-3448: the same file also holds the point-in-time membership HISTORY (backtest.core.fo_history: member = NSE still
+    # issued new contracts, tradable = any live contract, removed stocks trade to their last expiry; dates the files cannot
+    # pin are bracketed, never invented). research_rules: true = the research rules' FNO_STOCKS take the stocks in F&O on
+    # each signal day from it (python -m backtest.research_rules night --fo-membership on|off overrides for one night).
+    # T-3524 (14 Nov 2026): rebuilt from every daily NSE F&O bhavcopy file 1 Jan 2018 - 6 Nov 2026 (legacy fo*bhav.csv.zip
+    # to 5 Jul 2024, UDiFF after), so the lists are dated to the file day; history.months runs from June 2016 (the research
+    # development start) and a month with no file is UNKNOWN (no answer, never bridged): June 2016 - Dec 2017 are UNKNOWN
+    # (no files in the inbox), so research_rules stays false until the owner decides.
     fo_membership:
+      research_rules: false
       missing_history: exclude
       monthly_list: {file: data/fo_list_monthly.json, until: "2026-10-13"}   # the day before the first NFO snapshot
       index_since:
@@ -372,9 +381,22 @@ gate_cache:
 # workers (~3 GB) plus the parent's merge; 3 would reach the rebuild's 92 % memory stop. vm_free_min_mb (UNCALIBRATED,
 # first value from that incident): the rebuild stops itself cleanly (and resumes on its next run) when the WSL VM, which
 # Docker and every test run share, has less than this many MB free on two heartbeats in a row.
+# T-3480 (owner 13 Nov 2026, "optimisation required": 6 workers used ~7 of 18 CPUs): a worker's peak is MEASURED, not
+# read off a log. `python -m backtest.tools.worker_memory --root <scratch dir>` (from core/, Linux) builds a synthetic
+# 10-year data root (1-minute, 5-minute and daily bars of NIFTY 50 and one F&O stock, 20 NFO snapshots of ~90k contracts)
+# and runs one worker's units (F&O NIFTY and the stock at 5minute + minute, then the stock's EQUITY unit), printing the
+# peak RSS. 13 Nov 2026, WSL, same fixture, identical result digest: 1,651 MB before (the ~1.5 GB of the 8 Nov log), 656
+# MB after (each catalogue snapshot no longer keeps its own ~90k Contract copies; the 1-minute archive is not turned into
+# Bars for a complete 5-minute series; cache files merged one at a time; the 44 EMA 1-minute walk one day at a time).
+# worker_memory_mb = that 656 MB + ~17 % margin for real files (overlapping caches, gaps). max_workers 12: 12 x 768 MB +
+# the parent's 1,024 MB = 10,240 MB of the 12,288 MB jobs limit (83 %, under the rebuild's 92 % stop); memory_worker_cap
+# would allow 14, the 92 % stop 13. Off-market 18 CPUs give 12 workers (CPUs - 1 = 17); in market hours half the CPUs.
+# Measure again (the tool) before raising it; the rebuild heartbeat still records the real peak.
 parallel:
   workers: 0
-  max_workers: 6                        # owner 12 Nov 2026 21:45: jobs 12 GB -> 6 x ~1.5 GB + parent under the 92 % stop
+  max_workers: 12                       # T-3480: 12 x 768 MB + parent 1,024 MB = 83 % of the 12 GB jobs limit
+  worker_memory_mb: 768                 # MEASURED 656 MB peak a worker (backtest.tools.worker_memory, 13 Nov 2026) + margin
+  memory_headroom_mb: 1024              # the parent's merge and the rejected-candidate stream
   vm_free_min_mb: 768
   max_tasks_per_worker: 200             # a worker process is replaced after this many symbols (bounds memory growth)
   incremental: true                     # compute only sessions after each symbol's stored resume point; `run --full` ignores it
@@ -413,3 +435,11 @@ modelled_premium_benchmark:
 # and this block is outside the backtest version (backtest/core/gate_store.py hashes only engine and gate_cache here).
 research_split:
   holdout_from: "2024-04-30"
+# Owner 13 Nov 2026 ("to cut short our time we should backtest only from 2018-2026"): the first session any backtest or
+# research run TESTS. The nightly rebuild (backtest/core/engine.py modelled_trades / equity_trades) simulates and scores
+# trades only on sessions on or after it; indicators, daily contexts and the 44 EMA series still warm up on the stored
+# bars before it, so the first 2018 signals are the ones the full history gives. Every research tool's development
+# window starts here (index_study_common.research_split; setup_search / pullback_model_bench years follow it). Fetch
+# windows (fetch.intervals days) and the stored data are NOT cut by it. Inside the backtest version
+# (gate_store.gate_config_version), so changing it rebuilds the stored results. An owner choice, not a market fact.
+history_from: "2018-01-01"

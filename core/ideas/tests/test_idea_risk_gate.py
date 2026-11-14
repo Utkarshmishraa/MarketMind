@@ -212,6 +212,31 @@ def test_inbox_items_carry_the_verdict_and_config_exposes_the_limits(tmp_path: P
         assert response.json()["items"][0]["risk_gate"]["verdict"] == "UNAVAILABLE"
 
 
+def test_t3493_an_essential_check_listed_as_non_blocking_still_blocks():
+    """T-3493: a config that lists fo_ban (or any non-overridable check) in non_blocking_checks never makes it
+    display-only: a banned stock is still BLOCK and a hard failure."""
+    banned = {"date": "2026-10-01", "loaded": True, "symbols": {"SWIGGY"}}
+    for listed in (["fo_ban"], ["fo_ban", "quote_vs_levels", "expiry", "market_session"]):
+        cfg = copy.deepcopy(CONFIG)
+        cfg["idea_gate"]["non_blocking_checks"] = listed
+        result = risk_gate.evaluate(item(price=10.0, stop=9.0, targets=(12.0,)), ctx(ban=banned), cfg)
+        assert result["verdict"] == "BLOCK" and "fo_ban" in result["hard_failures"], result
+        assert not by_name(result)["fo_ban"].get("non_blocking")
+    # the defaults stay essential even when a config narrows non_overridable_checks
+    cfg = copy.deepcopy(CONFIG)
+    cfg["idea_gate"].update(non_blocking_checks=["fo_ban"], non_overridable_checks=["expiry"])
+    assert risk_gate.evaluate(item(price=10.0, stop=9.0, targets=(12.0,)), ctx(ban=banned), cfg)["verdict"] == "BLOCK"
+
+
+def test_t3493_shipped_config_never_lists_an_essential_check_as_non_blocking():
+    """T-3493 config guard: risk.yaml's non_blocking_checks and the essential checks never overlap, and the shipped
+    non-overridable list keeps every default."""
+    gate = CONFIG["idea_gate"]
+    essential = set(gate["non_overridable_checks"]) | set(risk_gate.DEFAULT_NON_OVERRIDABLE)
+    assert not essential & set(gate.get("non_blocking_checks") or [])
+    assert set(risk_gate.DEFAULT_NON_OVERRIDABLE) <= set(gate["non_overridable_checks"])
+
+
 def test_fo_ban_check_unknown_when_list_not_loaded_and_fails_for_a_banned_stock(tmp_path):
     """Committee 5 Oct: an empty ban list must not read as 'nothing banned'."""
     from datetime import date

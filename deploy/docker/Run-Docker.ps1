@@ -98,6 +98,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'DeployEvidence.ps1')   # T-1487/T-1488: the in-session lane rule and the deploy record
 . (Join-Path $PSScriptRoot 'DesiredStack.ps1')     # T-2442: Get-MmMissingImages, the one image pre-flight
 . (Join-Path $PSScriptRoot 'ReleaseSteps.ps1')     # owner 12 Nov 2026: Test-MmReleaseFast (RELEASE_FAST_UNTIL)
+. (Join-Path $PSScriptRoot 'LogCopy.ps1')          # T-3477: Write-MmLogCopy, the last lines before a recreate; T-3522 Write-MmJobsCpuTarget
 $LocalData = Join-Path $PSScriptRoot '..\..\local-data'
 $DeployLane = 'run-docker'; $DeployEvidence = ''
 if ($DryRun) {
@@ -303,9 +304,10 @@ function Get-MmKiteAccountsOverride {
     return $null
 }
 # T-917 (owner 17 Oct: Settings showed "Machine role not set" on the live PC): a container's hostname is its id, so the
-# client cannot match deploy/live-machines.txt itself, and a deploy without -MachineRole passed an empty role. The role
+# client cannot match local-data/live-machines.txt itself, and a deploy without -MachineRole passed an empty role. The role
 # is resolved HERE, on the host, and handed to Compose: -MachineRole (saved under local-data like the Kite redirect URL,
-# outside Git) > the saved role > this computer's name listed in deploy/live-machines.txt (live) > not set.
+# outside Git) > the saved role > this computer's name listed in local-data/live-machines.txt (live; T-3505: on the
+# machine, outside Git) > not set.
 $roleFile = Join-Path $dataRoot 'machine-role'
 if ($MachineRole) { Set-Content -LiteralPath $roleFile -Value $MachineRole -NoNewline }
 $resolvedRole = $MachineRole
@@ -313,7 +315,7 @@ if (-not $resolvedRole -and (Test-Path -LiteralPath $roleFile)) {
     $savedRole = (Get-Content -LiteralPath $roleFile -Raw).Trim().ToLowerInvariant()
     if ($savedRole -in @('live', 'dev')) { $resolvedRole = $savedRole }
 }
-$liveMachinesFile = Join-Path $repoRoot 'deploy\live-machines.txt'
+$liveMachinesFile = Join-Path $repoRoot 'local-data\live-machines.txt'
 if (-not $resolvedRole -and (Test-Path -LiteralPath $liveMachinesFile)) {
     $listed = @(Get-Content -LiteralPath $liveMachinesFile | ForEach-Object { $_.Trim().ToUpperInvariant() } |
         Where-Object { $_ -and -not $_.StartsWith('#') })
@@ -353,7 +355,8 @@ if ($Stack -eq 'dev') {
 # the named volumes of deploy/docker/data-volumes.json, prepared by Initialize-MmDataVolumes before 'up'.
 $requiredDataDirs = @(
     'server-state', 'server-candles\config', 'server-candles\tickers', 'insight-session', 'orchestrator-state\morning-check',
-    'aiad-client', 'archive-outbox', 'secrets', 'telemetry', 'watchdog', 'restart-requests'
+    'aiad-client', 'archive-outbox', 'secrets', 'telemetry', 'watchdog', 'restart-requests',
+    'logs'   # T-3477: the whole-day docker logs: log_copy.py writes them on the host, ideas reads them read-only
 )
 . (Join-Path $PSScriptRoot 'DataVolumes.ps1')
 foreach ($name in $requiredDataDirs) {
@@ -439,11 +442,15 @@ try {
     $AiServices = @('ai')
     $aiProfile = @('--profile', 'ai')
     $aiRunning = $Stack -eq 'prod' -and (Test-MmAiRunning -Project $Project -AiServices $AiServices)
+    $aiContainerUp = $aiRunning
     if ($aiAlways) { $aiRunning = $true }
     $aiNamed = @($Service | Where-Object { $_ -in $AiServices }).Count -gt 0
     if ($Action -in @('ai-on', 'ai-off')) {
         if ($Stack -ne 'prod') { throw 'T-1172: the dev stack has no AI services' }
-        if ($aiAlways) {
+        # T-3495: on an always host the container rests with the stack; ai-on / ai-off start / stop it then (AiMode.ps1)
+        $stackResting = Test-Path -LiteralPath (Join-Path $dataRoot 'watchdog\resting')
+        $aiSwitch = Get-MmAiSwitch -Action $Action -AiAlways $aiAlways -ContainerUp $aiContainerUp -StackResting $stackResting
+        if ($aiSwitch -eq 'model') {
             # T-1258: the container owns news ingestion here and stays up; on/off only loads or unloads the model in
             # Ollama (ai-router warm, T-1169's bounded keep-alive), never stops the container
             $warmArgs = @('warm'); if ($Action -eq 'ai-off') { $warmArgs += '--unload' }
@@ -462,6 +469,8 @@ try {
             if ($LASTEXITCODE -ne 0) { throw 'docker compose up of the AI services failed' }
             Write-Host 'AI is on: the ai service (its screens are the AI tab of the web app). Stop it with scripts\mm.ps1 ai off.' -ForegroundColor Green
         } else {
+            # T-3477: its docker log goes with the container: the whole-day copy takes the last lines first
+            Write-MmLogCopy -RepoRoot $repoRoot   # T-3537: one retry, then a loud line; the step goes on
             & docker @dockerArgs @aiProfile rm --stop --force @AiServices
             if ($LASTEXITCODE -ne 0) { throw 'docker compose rm of the AI services failed' }
             Write-Host 'AI is off: the ai service stopped; trading services untouched. Start it with scripts\mm.ps1 ai on.' -ForegroundColor Green
@@ -747,6 +756,10 @@ try {
         'logs' { $dockerArgs += $aiProfile + @('logs', '--follow') }
     }
     $composeExit = 0
+    # T-3477: the containers this step recreates or removes take their docker log with them: copy its new lines first
+    if ($Stack -eq 'prod' -and -not $skipCompose -and $Action -in @('up', 'down', 'feed-up', 'feed-down')) {
+        Write-MmLogCopy -RepoRoot $repoRoot   # T-3537: one retry, then a loud line; the step goes on
+    }
     if (-not $skipCompose) { & docker @dockerArgs; $composeExit = $LASTEXITCODE }
     if ($Action -in @('up', 'feed-up') -and $maintenance) {
         # T-1883: the watchdog's mark of this finished deploy (watchdog.py DEPLOY_MARK): a container started inside it is
@@ -772,6 +785,9 @@ try {
         # T-1707: and only when ideas or jobs was really recreated (a full up keeps unchanged services running)
         $touched = if ($null -ne $RestartedServices) { @($RestartedServices) } elseif ($Service.Count -gt 0) { @($Service) } else { @($AllServices) }
         $btCovered = @($touched | Where-Object { $_ -in @('ideas', 'jobs') }).Count -gt 0
+        # T-3522: a recreated jobs container starts at compose's in-session CPUs; the market-time target first, so a
+        # rebuild started below sizes its pool on it (a started pool never resizes)
+        if ($Stack -eq 'prod' -and $scheduler -and $touched -contains 'jobs') { Write-MmJobsCpuTarget -RepoRoot $repoRoot }
         $checkExit = 0; $check = ''
         if ($scheduler -and $btCovered) {
             $check = (& docker exec $scheduler sh -c 'cd /opt/mia && python -m backtest.core.stale_check' 2>&1 | Select-Object -Last 1)

@@ -297,6 +297,9 @@ async def read_entry_quote(contract: dict) -> None:
     await liquidity.prefetch_contract_quotes([contract], background=True)
 
 
+RESTING = ("RESTING", None)   # T-3520: engine_get's answer while the collector rests (nothing was asked)
+
+
 def build_router(config, service, live, *, now: Callable[[], datetime] | None = None,
                  catalogue: Callable | None = None, premium: Callable | None = None,
                  settings_path: Path | None = None, engine_url: str | None = None,
@@ -661,19 +664,30 @@ def build_router(config, service, live, *, now: Callable[[], datetime] | None = 
                 reply = await client.get(f"{base}/health")
                 reply.raise_for_status()
                 return reply.json()
-        try:
-            health = await within(call(), 2.0)
-        except (httpx.HTTPError, ValueError, asyncio.TimeoutError):
-            health = {"status": "DISABLED", "reason": "ENGINE_UNREACHABLE"}
+        if resting():   # T-3520: the collector rests for the night: not asked, said plainly
+            health = {"status": "RESTING", "reason": "COLLECTOR_RESTING", "detail": "collector resting"}
+        else:
+            try:
+                health = await within(call(), 2.0)
+            except (httpx.HTTPError, ValueError, asyncio.TimeoutError):
+                health = {"status": "DISABLED", "reason": "ENGINE_UNREACHABLE"}
         listing = await get_signals(session)
         return {"health": health, "signals": listing}
 
     def engine_base() -> str:
         return (engine_url or os.environ.get(ENGINE_URL_ENV) or "http://127.0.0.1:8005").rstrip("/")
 
+    def resting() -> bool:
+        """T-3520: the collector rests for the night (shared.collector_state, on this router's clock)."""
+        from shared.collector_state import resting as rests   # (the no-collector-import guard reads this module)
+        return rests(clock(), reader="ideas.signal_router")
+
     async def engine_get(path: str):
-        """Loopback GET to the engine (R-088 scanner / indicators). -> (status, json) or None when :8005 is down or unreadable."""
+        """Loopback GET to the engine (R-088 scanner / indicators). -> (status, json) or None when :8005 is down or
+        unreadable; RESTING (T-3520) while the collector rests for the night (nothing asked)."""
         from ideas.loopback_url import service_client, within
+        if resting():
+            return RESTING
 
         async def call():   # T-1381: shared TLS context (no CA-bundle load on the loop) + a total deadline
             async with service_client(3.0) as client:
@@ -688,9 +702,10 @@ def build_router(config, service, live, *, now: Callable[[], datetime] | None = 
     async def scanner_proxy():
         """Display-only scanner lists from the engine. Engine down -> 200 with a stale-shaped body and engine: UNREACHABLE."""
         got = await engine_get("/scanner")
-        if got is None or got[0] != 200 or not isinstance(got[1], dict):
+        if got is None or got is RESTING or got[0] != 200 or not isinstance(got[1], dict):
+            down = "RESTING" if got is RESTING else "UNREACHABLE"   # T-3520: a resting collector is said plainly
             return JSONResponse(status_code=200, content={
-                "engine": "UNREACHABLE", "stale": True, "reason": "ENGINE_UNREACHABLE", "mode": "observe",
+                "engine": down, "stale": True, "reason": f"ENGINE_{down}", "mode": "observe",
                 "session_open": False, "as_of": clock().astimezone(IST).replace(microsecond=0).isoformat(),
                 "thresholds": {}, "universe": 0, "ticking": 0, "context": [],
                 "counts": {"rising": 0, "falling": 0, "flat": 0, "breakout": 0, "breakdown": 0},
@@ -703,6 +718,9 @@ def build_router(config, service, live, *, now: Callable[[], datetime] | None = 
         if not _SYMBOL.fullmatch(sym):
             return JSONResponse(status_code=422, content={"error": "INVALID_SYMBOL", "detail": "symbol must match [A-Z0-9&-]{1,40}"})
         got = await engine_get(f"/indicators/{quote(sym, safe='')}")
+        if got is RESTING:   # T-3520: plain words, not a gateway error
+            return JSONResponse(status_code=503, content={"engine": "RESTING", "symbol": sym,
+                                                          "reason": "ENGINE_RESTING", "detail": "collector resting"})
         if got is None or not isinstance(got[1], dict):
             return JSONResponse(status_code=502, content={"engine": "UNREACHABLE", "symbol": sym, "reason": "ENGINE_UNREACHABLE"})
         return JSONResponse(status_code=got[0] if got[0] in (200, 404, 422) else 502, content=got[1])

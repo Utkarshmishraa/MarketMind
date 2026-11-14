@@ -5,6 +5,7 @@ Moved out of personal_trades.py unchanged (owner 9 Nov 2026, Trades rebuild: no 
 modifies or cancels an order."""
 from __future__ import annotations
 
+import asyncio
 import copy
 import httpx
 import json
@@ -19,6 +20,7 @@ from trades.personal_config import (
     _monotonic,
     _signal_engine_symbol,
     broker_gtt_for,
+    collector_resting,
     log,
     market_open,
     POLL_FLOOR_SECONDS,
@@ -107,6 +109,9 @@ class SyncMixin:
 
         if not symbol:
             return unavailable("underlying symbol is unavailable")
+        # T-3520: the collector rests for the night (shared.collector_state): no request, no failure, a plain reason
+        if collector_resting(now, self.cfg, reader="trades.personal_sync"):
+            return unavailable("collector resting")
         try:
             _local(self.cfg.signal_engine_base)
             signal_symbol = _signal_engine_symbol(symbol)
@@ -237,7 +242,8 @@ class SyncMixin:
                 for row in body.get("open", []):
                     row["broker_gtt"] = broker_gtt_for(row, snapshot)
                 body["holding_carries"] = await self._holding_carries(client, body)   # T-2389
-                journal_day = self._journal_day(body, now)   # T-2809: the broker session, not the calendar day
+                # T-2809: the broker session, not the calendar day (T-3485: read on a worker thread)
+                journal_day = await asyncio.to_thread(self._journal_day, body, now)
                 if account_reads.FILLS in reads or self._last_fills is None or journal_day != self._last_fills_day:
                     fills = await self._fetch_fills(client, journal_day, now)
                     self.reads.note_read(account_reads.FILLS, fills is not None)
@@ -271,7 +277,7 @@ class SyncMixin:
                                                kept="last_good_positions")
                     self._missing.clear()   # T-408: missing-position reads are counted afresh after a failed read
                     if self._watch_lost_due(now):
-                        self._watch_lost(now, exc)
+                        await asyncio.to_thread(self._watch_lost, now, exc)   # T-3485
                     await self.deliver_pending()
                     self.changed("sync")
                     return dict(self.state)
@@ -360,12 +366,7 @@ class SyncMixin:
         longer listed after settlement, the fills do not match) is marked ``holdings_sale_repair`` NOT_REPAIRABLE with
         the reason (the manual path, python -m trades.holdings_sale_repair, takes the owner's average). A failed
         read is retried at the next read. Returns the number converted."""
-        floor = (now.astimezone(IST).date() - timedelta(days=self.STORED_SALE_LOOKBACK_DAYS)).isoformat()
-        with self.repo.connect() as conn:
-            rows = conn.execute("SELECT payload FROM personal_positions WHERE status='CLOSED' AND closed_at >= ?",
-                                (floor,)).fetchall()
-            found = [p for p in trade_advice.hydrate(conn, [json.loads(r["payload"]) for r in rows])
-                     if holdings_sale_repair.not_a_stored_sale(p) is None and not p.get("holdings_sale_repair")]
+        found = await asyncio.to_thread(self._stored_sale_candidates, now)   # T-3485: off the event loop
         if not found:
             return 0
         holdings, error = await self._read_holdings(client)
@@ -391,13 +392,22 @@ class SyncMixin:
             if leg is None:
                 pos["holdings_sale_repair"] = {"at": _iso(now), "status": "NOT_REPAIRABLE", "reason": reason,
                                                "ticket": "T-2389"}
-                with self.repo.connect() as conn:
-                    self._save(conn, pos, now)
+                await asyncio.to_thread(self._save_one, pos, now)
                 continue
-            self._as_holdings_sale(pos, leg, now, "a delivery (CNC) sale from holdings was stored as a short and "
-                                                  "closed before T-2389")
+            await asyncio.to_thread(self._as_holdings_sale, pos, leg, now, "a delivery (CNC) sale from holdings was "
+                                    "stored as a short and closed before T-2389")
             converted += 1
         return converted
+
+    def _stored_sale_candidates(self, now: datetime) -> list[dict]:
+        """The closed records of the last STORED_SALE_LOOKBACK_DAYS that are a stored delivery "short" not yet repaired
+        (read and hydrated on a worker thread, T-3485)."""
+        floor = (now.astimezone(IST).date() - timedelta(days=self.STORED_SALE_LOOKBACK_DAYS)).isoformat()
+        with self.repo.connect() as conn:
+            rows = conn.execute("SELECT payload FROM personal_positions WHERE status='CLOSED' AND closed_at >= ?",
+                                (floor,)).fetchall()
+            return [p for p in trade_advice.hydrate(conn, [json.loads(r["payload"]) for r in rows])
+                    if holdings_sale_repair.not_a_stored_sale(p) is None and not p.get("holdings_sale_repair")]
 
     async def _stored_fills(self, client: httpx.AsyncClient, session: str,
                             account: str | None = None) -> list[dict | None] | None:

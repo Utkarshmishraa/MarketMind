@@ -13,8 +13,11 @@ One repeatable job re-scores candidate rules on every recorded day with the rese
   required components, the regime rules, plus the live router), the quality filters (minimum premium, maximum tick
   as % of premium, maximum half-spread, minimum open interest in lots; ``quality_ok``), the exit (plan or hold to the
   close) and an optional cap of alerts a day (the first N of the day in time order: what a trader would see).
-* **Validation**: days in time order; the newest ``holdout`` days are held out and scored once at the end. On the
-  development days, walk-forward folds (expanding window, one test day each): each fold picks the best candidate on
+* **Validation** (T-3496, review 13 Nov 2026): one FIXED dated holdout window (config/validation.yaml lane_tuning,
+  backtest.splits.fixed_window_split): its sessions are never development on any night, it is read only once the window
+  is complete and once per candidate set (the live rule and the development leaders; the same set again shows its stored
+  figures), and every run is a backtest.trial_ledger row with the running try count. Before 13 Nov the newest 3 days
+  were held out, so every day became holdout once and development after. On the development days, walk-forward folds (expanding window, one test day each): each fold picks the best candidate on
   the days before it (STRESS result after costs, at least ``min_a_day`` alerts a day, at most ``max_a_day``) and scores
   it on the next day, so the walk-forward line is out-of-sample by construction. Then every candidate is ranked on all
   development days and the leaders are scored on the holdout (base and stress, day-clustered bootstrap, 3- and
@@ -26,7 +29,7 @@ One repeatable job re-scores candidate rules on every recorded day with the rese
   (backtest.research.registry). Why not one JSON row per candidate: System > Strategies reads every experiment file on
   each request (ideas.system_view.strategies.read_registry); 10 000 files would make that page slow.
 
-    python -m backtest.research.tuning --csv MATRIX.csv --data-dir DIR --md OUT.md [--json OUT.json] [--holdout 3]
+    python -m backtest.research.tuning --csv MATRIX.csv --data-dir DIR --md OUT.md [--json OUT.json] [--session D]
         [--register]
 
 Decision support only: nothing here changes a setting, places an order or is read by a live gate.
@@ -43,7 +46,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 LABEL = ("SIMULATED: execution-aware replay of the recorded days (ask in, bid out, measured spread, slippage ticks "
-         "UNCALIBRATED); 1 lot each; same-day judge; walk-forward folds and a holdout of the newest days")
+         "UNCALIBRATED); 1 lot each; same-day judge; walk-forward folds and a fixed dated holdout window read once per candidate set")
 MODELS = ("base", "stress")
 EXITS = ("plan", "close")
 PREMIUMS = (0, 10, 20, 30, 50)          # minimum premium, Rs
@@ -253,46 +256,123 @@ def enrich(rows: list[dict], data_dir: Path) -> list[dict]:
 
 
 def run(args) -> tuple[str, dict]:
-    from backtest.research import metrics, portfolio, rerun
-    from backtest.research import costs as research_costs
+    """The loop on a lane_matrix CSV: ``args.csv``, ``args.data_dir`` (the replay data root, also the runtime trial
+    ledger's root), optional ``args.window`` (else validation.yaml lane_tuning) and ``args.session``."""
+    from backtest.research import rerun
     from backtest.sandbox import lane_matrix
+    from backtest.splits import lane_holdout_window
+    from backtest.trial_ledger import ledger_path
     rows = enrich(rerun.read_table(Path(args.csv)), Path(args.data_dir))
     days = sorted({r["session"] for r in rows})
-    hold = days[-int(args.holdout):]
-    dev = days[:-int(args.holdout)]
     prepared = prepare(rows, Path(args.data_dir))
-    book = Book(prepared, days)
     rules = [lane_matrix.router()] + [r for r in lane_matrix.grid() if r.adx_min <= MAX_ADX]
+    window = tuple(getattr(args, "window", None) or lane_holdout_window())
+    out = tune(prepared, days, rules, window, ledger_path(Path(args.data_dir)), getattr(args, "session", None))
+    md = report(days, prepared, out)
+    return md, {"results": out["results"], "scored": out["scored"]}
+
+
+HOLDOUT_READ, HOLDOUT_SPENT, HOLDOUT_OPEN, HOLDOUT_EMPTY = "READ", "SPENT", "WINDOW_OPEN", "NO_DAYS"
+
+
+def holdout_set(window: tuple[str, str], keys: list[str]) -> str:
+    """The candidate set judged on the holdout (the live rule and the leaders) with its window: 16 hex."""
+    return hashlib.sha256(json.dumps([list(window), sorted(keys)]).encode()).hexdigest()[:16]
+
+
+def _spent_read(ledger: Path, set_key: str) -> dict | None:
+    from backtest.trial_ledger import lane_rows, read_rows
+    for row in lane_rows(read_rows(ledger)):
+        h = row.get("holdout") or {}
+        if h.get("set") == set_key and h.get("state") == HOLDOUT_READ:
+            return row
+    return None
+
+
+def tune(prepared: list[dict], days: list[str], rules: list, window: tuple[str, str], ledger: Path,
+         session: str | None = None, extras: bool = True) -> dict:
+    """T-3496: choose on development days, judge on the FIXED holdout window once per candidate set, record the run.
+
+    * the split is backtest.splits.fixed_window_split: a window session is never development on any night;
+    * the holdout is read only when the window is complete (a later session is held) and only for the live rule and the
+      development leaders; the same set read before is not read again: its stored figures are shown (SPENT);
+    * every run is one backtest.trial_ledger row (candidates, the running total, the holdout state and figures): the
+      try count stated next to the UNCALIBRATED lane settings."""
+    from backtest.splits import fixed_window_split
+    from backtest.trial_ledger import TRY_UNIT, record_lane_run
+    split = fixed_window_split(days, *window)
+    dev, hold = split["development"], split["holdout"]
+    book = Book(prepared, days)
     cands = grid(rules)
     cache = {c.key: book.per_day(c) for c in cands}
-    di = list(range(len(dev)))
-    hi = list(range(len(dev), len(days)))
+    at = {d: i for i, d in enumerate(days)}
+    di, hi = [at[d] for d in dev], [at[d] for d in hold]
     folds = walk_forward(book, cands, cache, di)
     scored = []
     for c in cands:
-        d, h = figures(cache[c.key], di), figures(cache[c.key], hi)
-        scored.append({"key": c.key, "candidate": c, "words": c.words(), "dev": d, "holdout": h,
-                       "eligible": eligible(d), "passes": eligible(d) and passes(h)})
+        d = figures(cache[c.key], di)
+        scored.append({"key": c.key, "candidate": c, "words": c.words(), "dev": d, "holdout": None,
+                       "eligible": eligible(d), "passes": False})
     ranked, seen = [], set()
     for s in sorted((s for s in scored if s["eligible"]), key=lambda s: -s["dev"]["stress"]):
-        same = (s["dev"]["alerts"], s["dev"]["stress"], s["dev"]["base"], s["holdout"]["alerts"], s["holdout"]["stress"])
+        same = (s["dev"]["alerts"], s["dev"]["stress"], s["dev"]["base"])
         if same not in seen:   # a filter that removed nothing repeats its parent: the simplest (first in the grid) is kept
             seen.add(same)
             ranked.append(s)
     leaders = ranked[:LEADERS]
     for i, s in enumerate(ranked):
         s["rank"] = i + 1
-    # a proposal is a LEADER on the development days that also passes the holdout; a candidate found by looking at the
-    # holdout itself (any rank) is listed for information only: picked from thousands, its holdout is not independent
-    proposals = [s for s in leaders if s["passes"]]
-    snooped = [s for s in ranked[LEADERS:] if s["passes"]][:10]
     live = next(s for s in scored if s["candidate"].rule is rules[0] and s["candidate"].quality == Quality()
                 and s["candidate"].exit == "plan" and s["candidate"].day_cap is None)
+    judged = [live] + [s for s in leaders if s is not live]
+    set_key = holdout_set(window, [s["key"] for s in judged])
+    spent = _spent_read(ledger, set_key)
+    state = (HOLDOUT_SPENT if spent else HOLDOUT_EMPTY if not hold else HOLDOUT_READ if split["complete"] else HOLDOUT_OPEN)
+    stored = ((spent or {}).get("holdout") or {}).get("figures") or {}
+    for s in judged:
+        s["holdout"] = figures(cache[s["key"]], hi) if state == HOLDOUT_READ else stored.get(s["key"])
+        s["passes"] = bool(s["holdout"]) and s["eligible"] and passes(s["holdout"])
+    proposals = [s for s in leaders if s["passes"]]
+    extra = holdout_extra(book, [live] + leaders[:5], hold) if extras and state == HOLDOUT_READ else {}
+    every = next((s for s in scored if s["candidate"].rule.name.startswith("no qualification")
+                  and s["candidate"].quality == Quality() and s["candidate"].exit == "plan"
+                  and s["candidate"].day_cap is None), None)
+    picks = proposals[:1] or leaders[:1]
+    shown = [i for i, d in enumerate(days) if d in set(dev) or state == HOLDOUT_READ]   # a spent or open window: dev only
+    daily = {name: [{"day": days[i], **figures(cache[s["key"]], [i])} for i in shown]
+             for name, s in (("before: every trigger", every), ("router (live)", live),
+                             *((f"proposal: {p['words']}", p) for p in picks)) if s is not None}
+    wf_test = [f["test"] for f in folds if f["test"]]
+    wf = {m: round(sum(t[m] for t in wf_test), 2) for m in MODELS}
+    wf["alerts"] = sum(t["alerts"] for t in wf_test)
+    wf["days"] = len(wf_test)
+    row = record_lane_run(ledger, {
+        "ticket": "T-3496", "family": "OPTION_LANE", "status": "LANE_TUNING", "evaluated_at": session or (days[-1] if days else None),
+        "candidates": len(cands), "development": [dev[0], dev[-1]] if dev else None, "development_days": len(dev),
+        "holdout": {"window": list(window), "days": hold, "state": state, "set": set_key,
+                    "read_at": (spent.get("evaluated_at") if spent else
+                                (session or days[-1]) if state == HOLDOUT_READ else None),
+                    "figures": {s["key"]: s["holdout"] for s in judged} if state == HOLDOUT_READ else None}})
+    trials = {"this_run": len(cands), "running_total": row["lane_tries_total"], "trial_number": row["trial_number"],
+              "unit": TRY_UNIT}
+    results = {"days": days, "dev": dev, "holdout": hold, "window": list(window), "holdout_state": state,
+               "holdout_read_at": row["holdout"]["read_at"] if state in (HOLDOUT_READ, HOLDOUT_SPENT) else None,
+               "walk_forward": wf, "folds": folds, "live": _plain(live), "leaders": [_plain(s) for s in leaders],
+               "proposals": [_plain(s) for s in proposals], "extra": extra, "candidates": len(cands),
+               "alerts": len(prepared), "daily": daily, "trials": trials}
+    return {"results": results, "scored": scored, "ranked": ranked, "live": live, "proposals": proposals,
+            "extra": extra, "folds": folds, "wf": wf, "daily": daily}
+
+
+def holdout_extra(book: Book, judged: list[dict], hold: list[str]) -> dict:
+    """Day-clustered bootstrap and 3- / 5-position portfolios of the judged candidates on the holdout (read once)."""
+    from backtest.research import costs as research_costs
+    from backtest.research import metrics, portfolio
 
     def costs_of(day):
         return research_costs.dated(day, research_costs.load())[0]
     extra = {}
-    for s in [live] + leaders[:5]:
+    for s in judged:
         c = s["candidate"]
         extra[s["key"]] = {
             "boot_stress": metrics.bootstrap(book.trades(c, "stress", hold), hold),
@@ -301,23 +381,7 @@ def run(args) -> tuple[str, dict]:
             "cap5_stress": _port(portfolio, book.trades(c, "stress", hold), hold, 5, costs_of),
             "cap3_base": _port(portfolio, book.trades(c, "base", hold), hold, 3, costs_of),
             "cap5_base": _port(portfolio, book.trades(c, "base", hold), hold, 5, costs_of)}
-    every = next(s for s in scored if s["candidate"].rule.name.startswith("no qualification")
-                 and s["candidate"].quality == Quality() and s["candidate"].exit == "plan" and s["candidate"].day_cap is None)
-    picks = proposals[:1] or leaders[:1]
-    daily = {name: [{"day": d, **figures(cache[s["key"]], [i])} for i, d in enumerate(days)]
-             for name, s in (("before: every trigger", every), ("router (live)", live),
-                             *((f"proposal: {p['words']}", p) for p in picks))}
-    wf_test = [f["test"] for f in folds if f["test"]]
-    wf = {m: round(sum(t[m] for t in wf_test), 2) for m in MODELS}
-    wf["alerts"] = sum(t["alerts"] for t in wf_test)
-    wf["days"] = len(wf_test)
-    md = report(args, days, dev, hold, prepared, scored, ranked, live, extra, folds, wf, daily, proposals, snooped)
-    results = {"days": days, "dev": dev, "holdout": hold, "walk_forward": wf, "folds": folds,
-               "live": _plain(live), "leaders": [_plain(s) for s in leaders],
-               "proposals": [_plain(s) for s in proposals], "holdout_found": [_plain(s) for s in snooped],
-               "extra": extra,
-               "candidates": len(cands), "alerts": len(prepared), "daily": daily}
-    return md, {"results": results, "scored": scored}
+    return extra
 
 
 def _port(portfolio, trades, days, cap, costs_of) -> dict:
@@ -347,71 +411,96 @@ def line(name: str, f: dict) -> str:
             f"{_pct(f['base_win'])} / {_pct(f['stress_win'])} | {f['stress_pos_days']}/{f['days']} |")
 
 
-def report(args, days, dev, hold, prepared, scored, ranked, live, extra, folds, wf, daily, proposals=(),
-           snooped=()) -> str:
+def holdout_words(res: dict) -> str:
+    """The holdout's state in plain words (T-3496: a fixed window, read once per candidate set)."""
+    a, b = res["window"]
+    state = res["holdout_state"]
+    if state == HOLDOUT_READ:
+        return f"the fixed window {a} to {b} ({len(res['holdout'])} sessions), read now for this candidate set"
+    if state == HOLDOUT_SPENT:
+        return (f"the fixed window {a} to {b}: this candidate set was judged on it on {res['holdout_read_at']}; "
+                "its figures are shown, the window is not read again")
+    if state == HOLDOUT_OPEN:
+        return f"the fixed window {a} to {b} is not complete yet: not read; no proposal can pass before it is"
+    return f"the fixed window {a} to {b} holds no recorded session: not read"
+
+
+def trial_words(res: dict) -> str:
+    """The live lane settings' label with the running try count (T-3496)."""
+    t = res["trials"]
+    return (f"UNCALIBRATED: lane tuning tries so far {t['running_total']:,} (this run {t['this_run']:,}; "
+            "one try = one grid candidate scored)")
+
+
+def report(days, prepared, out) -> str:
+    res, scored, ranked, live = out["results"], out["scored"], out["ranked"], out["live"]
+    dev, hold, folds, wf, daily, extra = res["dev"], res["holdout"], out["folds"], out["wf"], out["daily"], out["extra"]
+    proposals = out["proposals"]
     ticks = {}
     for r in prepared:
         ticks[r["tick_basis"]] = ticks.get(r["tick_basis"], 0) + 1
-    out = ["# Options lane tuning loop", "", f"Label: {LABEL}.", "",
-           f"Days: {', '.join(days)} ({len(days)}). Development: {len(dev)} days ({dev[0]} to {dev[-1]}); holdout (the "
-           f"newest, scored once at the end): {', '.join(hold)}.", "",
-           f"Alerts simulated: {len(prepared)} (scoring-only replays: every trigger that passed the four live checks). "
-           f"Candidates: {len(scored)} (qualification rules x quality filters x exit x alerts-a-day cap). Ticks: "
-           + "; ".join(f"{k}: {v}" for k, v in ticks.items()) + ".", "",
-           "## Walk-forward (out-of-sample by construction)", "",
-           f"Each fold picks the best STRESS result on the days before it (at least {MIN_A_DAY:g} and at most "
-           f"{MAX_A_DAY:g} alerts a day) and scores it on the next day. Sum over {wf['days']} test days: base "
-           f"₹{wf['base']:,.0f}, stress ₹{wf['stress']:,.0f}, {wf['alerts']} alerts.", "",
-           "| Test day | Pick (chosen on the days before) | Alerts | ₹ base | ₹ stress |", "|---|---|---|---|---|"]
+    dev_span = f"{dev[0]} to {dev[-1]}" if dev else "none"
+    out_lines = ["# Options lane tuning loop", "", f"Label: {LABEL}.", "", f"Live lane settings: {trial_words(res)}.", "",
+                 f"Days: {', '.join(days)} ({len(days)}). Development: {len(dev)} days ({dev_span}), never a day of the "
+                 f"holdout window. Holdout: {holdout_words(res)}.", "",
+                 f"Alerts simulated: {len(prepared)} (scoring-only replays: every trigger that passed the four live checks). "
+                 f"Candidates: {len(scored)} (qualification rules x quality filters x exit x alerts-a-day cap). Ticks: "
+                 + "; ".join(f"{k}: {v}" for k, v in ticks.items()) + ".", "",
+                 "## Walk-forward (out-of-sample by construction)", "",
+                 f"Each fold picks the best STRESS result on the days before it (at least {MIN_A_DAY:g} and at most "
+                 f"{MAX_A_DAY:g} alerts a day) and scores it on the next day. Sum over {wf['days']} test days: base "
+                 f"₹{wf['base']:,.0f}, stress ₹{wf['stress']:,.0f}, {wf['alerts']} alerts.", "",
+                 "| Test day | Pick (chosen on the days before) | Alerts | ₹ base | ₹ stress |", "|---|---|---|---|---|"]
     for f in folds:
         t = f["test"]
-        out.append(f"| {f['test_day']} | {f['pick'] or 'none eligible'} | {t['alerts'] if t else '-'} | "
-                   f"{_rs(t['base']) if t else '-'} | {_rs(t['stress']) if t else '-'} |")
-    out += ["", "## The live router (plan exit, no quality filter)", "", HEAD,
-            line("development days", live["dev"]), line("holdout", live["holdout"]), "",
-            "## Leaders on the development days (ranked by stress), then their holdout", "", HEAD]
+        out_lines.append(f"| {f['test_day']} | {f['pick'] or 'none eligible'} | {t['alerts'] if t else '-'} | "
+                         f"{_rs(t['base']) if t else '-'} | {_rs(t['stress']) if t else '-'} |")
+    out_lines += ["", "## The live router (plan exit, no quality filter)", "", HEAD, line("development days", live["dev"])]
+    out_lines += [line("holdout", live["holdout"])] if live["holdout"] else []
+    out_lines += ["", "## Leaders on the development days (ranked by stress), then their holdout", "", HEAD]
     for s in ranked[:LEADERS]:
-        out.append(line(s["words"] + " — dev", s["dev"]))
-        out.append(line("↳ holdout", s["holdout"]))
-    out += ["", f"## Proposals (a top-{LEADERS} leader on the development days that is also positive under base and "
-                 f"stress on the holdout, about {MAX_A_DAY:g} alerts a day or fewer): UNCALIBRATED until the owner "
-                 "approves", ""]
-    out += ([HEAD] + [line(s["words"], s["holdout"]) for s in proposals]) if proposals else \
-        [f"None: no top-{LEADERS} candidate of the development days stayed positive under both models on the holdout."]
-    out += ["", "For information only (NOT evidence): candidates outside the leaders that are positive on the holdout. "
-                "They were found by looking at the holdout among thousands of candidates, so their holdout result is "
-                "selected, not independent; each needs fresh days before it means anything.", ""]
-    out += ([HEAD.replace("| Candidate |", "| Candidate (rank on the development days) |")]
-            + [line(f"{s['words']} (#{s['rank']})", s["holdout"]) for s in snooped]) if snooped else ["None."]
-    out += ["", "## Confidence and portfolios on the holdout", "",
-            "| Candidate | Stress: total (95 % interval), resamples > 0 | Base: same | Cap 3 base / stress | Cap 5 base / "
-            "stress |", "|---|---|---|---|---|"]
-    names = {s["key"]: s["words"] for s in scored}
-    for key, e in extra.items():
-        bs, bb = e["boot_stress"], e["boot_base"]
-        out.append(f"| {names[key]} | {_rs(bs['total'])} ({_rs(bs['total_lo'])} to {_rs(bs['total_hi'])}), "
-                   f"{_pct(bs['p_positive'])} | {_rs(bb['total'])} ({_rs(bb['total_lo'])} to {_rs(bb['total_hi'])}), "
-                   f"{_pct(bb['p_positive'])} | {_rs(e['cap3_base']['total'])} / {_rs(e['cap3_stress']['total'])} | "
-                   f"{_rs(e['cap5_base']['total'])} / {_rs(e['cap5_stress']['total'])} |")
-    out += ["", "## Per day: before (every trigger), the live router, the proposal", "",
-            "| Day | " + " | ".join(f"{n}: alerts, win base / stress, ₹ base / stress" for n in daily) + " |",
-            "|---|" + "---|" * len(daily)]
-    for i, d in enumerate(days):
+        out_lines.append(line(s["words"] + " — dev", s["dev"]))
+        if s["holdout"]:
+            out_lines.append(line("↳ holdout", s["holdout"]))
+    out_lines += ["", f"## Proposals (a top-{LEADERS} leader on the development days that is also positive under base and "
+                      f"stress on the holdout, about {MAX_A_DAY:g} alerts a day or fewer): UNCALIBRATED until the owner "
+                      "approves", ""]
+    out_lines += ([HEAD] + [line(s["words"], s["holdout"]) for s in proposals]) if proposals else \
+        [f"None: no top-{LEADERS} candidate of the development days stayed positive under both models on the holdout "
+         f"({res['holdout_state']})."]
+    if extra:
+        out_lines += ["", "## Confidence and portfolios on the holdout", "",
+                      "| Candidate | Stress: total (95 % interval), resamples > 0 | Base: same | Cap 3 base / stress | Cap 5 "
+                      "base / stress |", "|---|---|---|---|---|"]
+        names = {s["key"]: s["words"] for s in scored}
+        for key, e in extra.items():
+            bs, bb = e["boot_stress"], e["boot_base"]
+            out_lines.append(f"| {names[key]} | {_rs(bs['total'])} ({_rs(bs['total_lo'])} to {_rs(bs['total_hi'])}), "
+                             f"{_pct(bs['p_positive'])} | {_rs(bb['total'])} ({_rs(bb['total_lo'])} to {_rs(bb['total_hi'])}), "
+                             f"{_pct(bb['p_positive'])} | {_rs(e['cap3_base']['total'])} / {_rs(e['cap3_stress']['total'])} | "
+                             f"{_rs(e['cap5_base']['total'])} / {_rs(e['cap5_stress']['total'])} |")
+    out_lines += ["", "## Per day: before (every trigger), the live router, the proposal", "",
+                  "| Day | " + " | ".join(f"{n}: alerts, win base / stress, ₹ base / stress" for n in daily) + " |",
+                  "|---|" + "---|" * len(daily)]
+    shown = [f["day"] for f in next(iter(daily.values()), [])]
+    for i, d in enumerate(shown):
         cells = []
         for rows in daily.values():
             f = rows[i]
             cells.append(f"{f['alerts']}, {_pct(f['base_win'])} / {_pct(f['stress_win'])}, {_rs(f['base'])} / "
                          f"{_rs(f['stress'])}")
-        out.append(f"| {d}{' (holdout)' if d in hold else ''} | " + " | ".join(cells) + " |")
-    out += ["", "## Limits", "",
-            f"- {len(hold)} holdout days and {len(dev)} development days: a day-level bootstrap on so few sessions is "
-            "wide, and these weeks do not contain every regime.",
-            "- The quote facts (spread, open interest) exist only where the day's tape held the contract; a replay "
-            "priced from a bar passes a spread or OI filter (the live check judges only what it reads, too).",
-            "- Ticks: the replay's instrument snapshot has no tick size; a stock option strike under ₹250 is read as "
-            "tick 0.01 (NSE/FAOP/70382), labelled ESTIMATED.",
-            "- Slippage ticks, the stress multiplier and the near-flat band are UNCALIBRATED conventions.", ""]
-    return "\n".join(out)
+        out_lines.append(f"| {d}{' (holdout)' if d in hold else ''} | " + " | ".join(cells) + " |")
+    out_lines += ["", "## Limits", "",
+                  f"- {len(hold)} holdout days and {len(dev)} development days: a day-level bootstrap on so few sessions is "
+                  "wide, and these weeks do not contain every regime.",
+                  f"- {res['trials']['running_total']:,} grid candidates have been scored by this loop so far: the best of "
+                  "many is expected to look good by chance; no multiple-testing adjustment is applied (UNCALIBRATED).",
+                  "- The quote facts (spread, open interest) exist only where the day's tape held the contract; a replay "
+                  "priced from a bar passes a spread or OI filter (the live check judges only what it reads, too).",
+                  "- Ticks: the replay's instrument snapshot has no tick size; a stock option strike under ₹250 is read as "
+                  "tick 0.01 (NSE/FAOP/70382), labelled ESTIMATED.",
+                  "- Slippage ticks, the stress multiplier and the near-flat band are UNCALIBRATED conventions.", ""]
+    return "\n".join(out_lines)
 
 
 def write_candidates(scored: list[dict], path: Path) -> Path:
@@ -438,7 +527,8 @@ def register(args, out: dict, md_path: Path) -> list[Path]:
         "baseline": "the live regime router, plan exit, no quality filter", "candidate": f"{res['candidates']} candidates",
         "changes": ["qualification grid", "quality filters", "exit plan / close", "alerts a day cap"],
         "results": {"report": str(md_path), "walk_forward": res["walk_forward"], "live": res["live"],
-                    "leaders": res["leaders"][:5], "proposals": [p["words"] for p in res["proposals"]]},
+                    "leaders": res["leaders"][:5], "proposals": [p["words"] for p in res["proposals"]],
+                    "trials": res["trials"], "holdout_state": res["holdout_state"], "window": res["window"]},
         "decision": "proposals only; nothing switched on", "reason": "owner 12 Nov 2026 tuning loop", "status": "OK",
         "judged_on": res["holdout"]})]
     for p in res["proposals"][:3]:
@@ -457,7 +547,7 @@ def main(argv=None) -> int:
     parser.add_argument("--data-dir", required=True)
     parser.add_argument("--md", required=True)
     parser.add_argument("--json")
-    parser.add_argument("--holdout", type=int, default=3, help="the newest N days, scored once at the end")
+    parser.add_argument("--session", help="the run's session (ISO date) for the trial ledger row; default the newest day")
     parser.add_argument("--register", action="store_true")
     args = parser.parse_args(argv)
     md, out = run(args)

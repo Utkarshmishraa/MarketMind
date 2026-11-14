@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date, datetime
+from itertools import islice
 
 from ideas.clock import IST
 
@@ -60,15 +61,26 @@ def untrack(bars) -> None:
             fn(b)
 
 
-def bars_from_kite(rows: list[list]) -> list[Bar]:
+def bars_from_kite(rows: list[list], *, release: bool = False) -> list[Bar]:
+    """Kite candle rows -> Bars sorted by time. ``release`` (T-3480, the backtest's 10-year series): the caller hands
+    ``rows`` over; each row is dropped from the list once converted and equal numbers share one float object, so the
+    peak is about the larger of rows and bars, not their sum. Values and order are the same either way."""
     import re as _re
     bars = []
-    for row in rows:
+    floats: dict[float, float] | None = {} if release else None
+    for i, row in enumerate(rows):
         ts_str = _re.sub(r'([+-])(\d{2})(\d{2})$', r'\1\2:\3', str(row[0]))
         ts = datetime.fromisoformat(ts_str)
         if ts.tzinfo is None:
             ts = ts.replace(tzinfo=IST)
-        bars.append(Bar(ts, float(row[1]), float(row[2]), float(row[3]), float(row[4]), float(row[5])))
+        values = (float(row[1]), float(row[2]), float(row[3]), float(row[4]), float(row[5]))
+        if floats is not None:
+            rows[i] = None
+            # a zero is never shared: 0.0 and -0.0 are equal dict keys but print differently
+            values = [floats.setdefault(v, v) if v else v for v in values]
+        bars.append(Bar(ts, *values))
+    if all(a.ts <= b.ts for a, b in zip(bars, islice(bars, 1, None))):
+        return bars   # already in time order: sorted() would return the same order (it is stable)
     return sorted(bars, key=lambda bar: bar.ts)
 
 

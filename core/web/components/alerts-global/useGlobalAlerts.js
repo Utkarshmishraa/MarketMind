@@ -27,7 +27,7 @@ import {deskInPage, onDeskInPage} from './desk-presence';
 import {tradeLinkOf} from './alert-count';
 import {ACK_PATH, ACKED_KEY, ACKS_PATH, ALERTS_POLL_MS, alertsPollMs, DISMISS_PATH, drainSounds, handledIds, isAlertRaised, pruneSoundQueue, rollSoundQueues, shellPollMs, FIRED_KEY, PREFS_KEY,
   SNOOZE_PATH, ackBody, activeSnoozes, bannerItems, bannerLine, clearAllPlan, criticalAlertKeys, dismissBody, evaluate,
-  isServerAlert, readDaySet, readPrefs, readReceipts, snoozeBody, soundsToPlay, stampReceipts, writeDaySet, writePrefs} from './model';
+  isServerAlert, newClientRef, postClick, readDaySet, readPrefs, readReceipts, snoozeBody, soundsToPlay, stampReceipts, writeDaySet, writePrefs} from './model';
 import {isSoundToggleEvent, soundToggle} from './sound-toggle';
 import {LAYOUT} from '@/lib/ui-layout';
 import {phoneMediaQuery} from '@/lib/ui-core/breakpoint';
@@ -243,8 +243,9 @@ export function useGlobalAlerts(pathname, readOnly) {
     s.repeats.delete(item.id); s.pending.delete(item.id);
     show(s.items.filter((i) => i.id !== item.id));
     if (item.source === 'alert') {
-      fetch(`${orchestratorBaseUrl()}${ACK_PATH}`, {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify(ackBody(item))})
-        .then((res) => { if (res && res.ok) s.serverAcked.add(item.id); }).catch(() => {});
+      // T-3523: one reference per click; a retry sends the same body, so the server writes the ack once
+      postClick(fetch, `${orchestratorBaseUrl()}${ACK_PATH}`, ackBody(item, newClientRef()))
+        .then((res) => { if (res && res.ok) s.serverAcked.add(item.id); });
     }
   }, [s, show]);
 
@@ -253,8 +254,7 @@ export function useGlobalAlerts(pathname, readOnly) {
   const snooze = useCallback(async (item, minutes) => {
     if (readOnly !== false || !isServerAlert(item)) return false;
     try {
-      const res = await fetch(`${orchestratorBaseUrl()}${SNOOZE_PATH}`, {method: 'POST', headers: {'content-type': 'application/json'},
-        body: JSON.stringify(snoozeBody(item, minutes))});
+      const res = await postClick(fetch, `${orchestratorBaseUrl()}${SNOOZE_PATH}`, snoozeBody(item, minutes, newClientRef()));
       const until = Date.parse((res && res.ok ? await res.json() : null)?.ack?.snooze_until || '');
       if (!Number.isFinite(until)) return false;
       s.snoozes.set(item.id, until); s.repeats.delete(item.id); s.pending.delete(item.id);

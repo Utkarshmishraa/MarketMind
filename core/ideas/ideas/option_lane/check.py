@@ -3,13 +3,20 @@
 
 (a) price: a readable live price: a live feed, bid and ask both there (ask >= bid > 0), quote age <= quote_max_age_s;
 (b) spread: half the bid-ask spread, as % of the middle, <= max_half_spread_pct;
-(c) open interest: open interest in lots >= min_oi_lots;
+(c) open interest in lots >= min_oi_lots, then (T-3558) the day's traded volume in lots >= min_volume_lots (none: final);
 (d) time: minutes left in the session (the F&O close) >= min_minutes_left.
 
-A failed (d) is final. A failed (a) is retried on the next close, never sticky, while the trigger candle is at most
-``max_retry_closes`` one-minute closes old (``retry_over``). (b) and (c) are final for that trigger.
-Pure: no I/O, no clock of its own. Every word the trader sees is a label and its numbers (no codes).
+T-3514 (review 13 Nov 2026): after (c), depth: the best bid AND best ask quantity each hold the order size
+(``order_lots`` x the contract's lot size from the instrument master), since the alert is priced as bought at the ask
+and sold at the bid (execution.py). A quote with no best-level quantity is a failed (a), retried, never a pass; too
+little is final (DEPTH). (b) and (c) are never looser than the approval's risk.yaml option_quality limits (the FULL spread
+max_bid_ask_spread_percent >= 2 x max_half_spread_pct; T-3558: min_option_oi, min_option_volume, lots), because the Desk
+shows a lane row Ready to take only on the approval's OK quote (desk_action._lane_live): a looser limit sent alerts that
+could never be taken.
 
+A failed (d) is final. A failed (a) is retried on the next close, never sticky, while the trigger candle is at most
+``max_retry_closes`` one-minute closes old (``retry_over``). (b) and (c) are final for that trigger. Pure: no I/O, no
+clock of its own. Every word the trader sees is a label and its numbers (no codes).
 MM-MVP-017 (owner 11 Nov 2026): every evaluated contract stores its liquidity facts: quote age, bid and ask, the spread
 in rupees and %, open interest, volume and the best-level depth where the quote supplies them. The spread formulas:
 
@@ -20,8 +27,8 @@ in rupees and %, open interest, volume and the best-level depth where the quote 
 half_spread is what one side of the trade pays against the middle: buying at the ask costs half_spread_rs over the
 middle, selling at the bid the same again. A scenario (option_lane.scenarios) adds limits beyond the four tests
 (``EXTRA_LIMITS``: spread in rupees, traded volume, best-level depth; 0 = not judged): for a scenario OI alone is not
-enough. Volume and depth are judged only where the quote supplies them (recorded "not supplied" otherwise). The lane's
-baseline judges the four tests only, exactly as before.
+enough. Volume is judged only where the quote supplies it (recorded "not supplied" otherwise); a scenario's depth limit
+is judged after the lane's own depth check (T-3514), so the quantities are always there.
 
 Quality filters (owner 12 Nov 2026: "keep tuning and fixing the alert lane so the user is not overwhelmed";
 config/ideas.yaml ``option_lane.quality``, ``enabled: false`` by default): after the four tests, an alert can also need
@@ -60,8 +67,9 @@ LIVE_SOURCES = frozenset({"KITE_LIVE", "NSE_LIVE", "FYERS_LIVE", "KITE_WS_LIVE"}
 REPLAY_BARS = "replay_bars"   # the replay's bar-priced quote (see the module docstring); never on a live quote
 NOT_RECORDED = "not recorded"
 _NUMBERS = {"quote_max_age_s": (1, 120), "max_half_spread_pct": (0.05, 10), "min_oi_lots": (0, 100000),
-            "min_minutes_left": (0, 120), "max_retry_closes": (1, 10), "pick_candle_minutes": (1, 60),
-            "target_delay_s": (1, 60), "hard_delay_s": (1, 120)}
+            "min_volume_lots": (0, 100000), "min_minutes_left": (0, 120), "max_retry_closes": (1, 10),
+            "pick_candle_minutes": (1, 60), "target_delay_s": (1, 60), "hard_delay_s": (1, 120)}
+ORDER_LOTS_RANGE = (1, 100)   # T-3514: the allowed range of option_lane.order_lots (a config check)
 
 
 class LaneConfigError(ValueError):
@@ -84,6 +92,11 @@ def settings(params: dict) -> dict:
     if not isinstance(roots, list) or not all(isinstance(r, str) and r.strip() for r in roots):
         raise LaneConfigError("option_lane index_roots: a list of option roots")
     out["index_roots"] = tuple(dict.fromkeys(r.strip().upper() for r in roots))
+    lots_wanted = block.get("order_lots")
+    low, high = ORDER_LOTS_RANGE
+    if isinstance(lots_wanted, bool) or not isinstance(lots_wanted, int) or not low <= lots_wanted <= high:
+        raise LaneConfigError(f"option_lane order_lots: a whole number from {low} to {high}")
+    out["order_lots"] = lots_wanted
     # owner 12 Nov 2026 (experimental): the scanner's Next up shortlist rows join the watched rows; absent = off
     feed = block.get("scanner_feed", False)
     if not isinstance(feed, bool):
@@ -174,10 +187,9 @@ def judge(answer, contract: dict, now: datetime, close_at: datetime | None, cfg:
     the session's F&O close (None: the day cannot say, the time test fails closed). ``cfg`` may carry a scenario's
     ``EXTRA_LIMITS`` (judged after the four, only when above 0)."""
     quote, why = answer if isinstance(answer, tuple) and len(answer) == 2 else (None, "no quote came back")
-    facts: dict = {"bid": None, "ask": None, "mid": None, "half_spread_pct": None, "oi_lots": None,
-                   "quote_age_s": None, "minutes_left": None, "source": None, "quote_at": None,
-                   "spread_rs": None, "spread_pct": None, "half_spread_rs": None, "volume": None, "bid_qty": None,
-                   "ask_qty": None, "lot_size": _num(contract.get("lot_size"))}
+    facts: dict = dict.fromkeys(("bid", "ask", "mid", "half_spread_pct", "oi_lots", "quote_age_s", "minutes_left", "source",
+                                 "quote_at", "spread_rs", "spread_pct", "half_spread_rs", "volume", "bid_qty", "ask_qty",
+                                 "volume_lots"), None) | {"lot_size": _num(contract.get("lot_size"))}
     # whole minutes left, floored: the number compared is the number shown ("14 min left (min 15)", never "15 ... (min 15)")
     left = None if close_at is None else max(0, math.floor((close_at - now).total_seconds() / 60))
     facts["minutes_left"] = left
@@ -196,12 +208,16 @@ def judge(answer, contract: dict, now: datetime, close_at: datetime | None, cfg:
     lot = _num(contract.get("lot_size")) or _num(quote.get("lot_size"))
     stamp = _stamp(quote.get("timestamp"))
     facts.update(bid=bid, ask=ask, source=quote.get("source"), quote_at=stamp.isoformat() if stamp else None)
-    if stamp is not None:
-        facts["quote_age_s"] = round(max(0.0, (now - stamp).total_seconds()), 1)
+    age = (now - stamp).total_seconds() if stamp is not None else None
+    if age is not None:
+        facts["quote_age_s"] = round(max(0.0, age), 1)
     if quote.get("source") not in LIVE_SOURCES:
         return Verdict(False, PRICE, False, f"Price could not be read: not a live feed ({quote.get('source')})", facts)
     if stamp is None:
         return Verdict(False, PRICE, False, "Price could not be read: the quote has no time", facts)
+    if age < -5:   # T-3492: the gate's one rule (risk_gate._quote, I-008): a quote stamped in the future is not fresh
+        facts["quote_age_s"] = round(age, 1)
+        return Verdict(False, PRICE, False, f"Price could not be read: quote stamped {-age:.0f} s in the future", facts)
     if facts["quote_age_s"] > cfg["quote_max_age_s"]:
         return Verdict(False, PRICE, False, f"Price could not be read: quote {facts['quote_age_s']:.0f} s old "
                                             f"(max {cfg['quote_max_age_s']:g} s)", facts)
@@ -211,8 +227,8 @@ def judge(answer, contract: dict, now: datetime, close_at: datetime | None, cfg:
     half = round((ask - bid) / 2 / mid * 100, 2)
     facts.update(mid=round(mid, 2), half_spread_pct=half, spread_rs=round(ask - bid, 2),
                  spread_pct=round((ask - bid) / mid * 100, 2), half_spread_rs=round((ask - bid) / 2, 3),
-                 volume=_num(leg.get("totalTradedVolume")), bid_qty=_num(leg.get("bidQty")),
-                 ask_qty=_num(leg.get("askQty")))
+                 volume=_num(leg.get("totalTradedVolume")))
+    facts["bid_qty"], facts["ask_qty"] = best_quantities(quote)
     oi = oi_units / lot if lot and oi_units is not None else None
     facts["oi_lots"] = None if oi is None else round(oi, 1)
     if half > cfg["max_half_spread_pct"]:
@@ -222,6 +238,14 @@ def judge(answer, contract: dict, now: datetime, close_at: datetime | None, cfg:
     if oi < cfg["min_oi_lots"]:
         return Verdict(False, OI, True, f"Not alerted: OI {lots(facts['oi_lots'])} lots (min {lots(cfg['min_oi_lots'])})",
                        facts)
+    volume = facts["volume"] / lot if facts["volume"] is not None else None   # T-3558: in lots, as the approval
+    facts["volume_lots"] = None if volume is None else round(volume, 1)
+    if volume is None or volume < cfg["min_volume_lots"]:
+        return Verdict(False, VOLUME, True, "Not alerted: traded volume could not be read" if volume is None else
+                       f"Not alerted: volume {lots(facts['volume_lots'])} lots (min {lots(cfg['min_volume_lots'])})", facts)
+    thin = _depth(facts, lot, cfg["order_lots"])
+    if thin is not None:
+        return thin
     extra = _extra_limits(facts, cfg)
     if extra is not None:
         return extra
@@ -271,9 +295,50 @@ def quality(facts: dict, premium: float | None, tick: float | None, limits: dict
     return None
 
 
+def best_quantities(quote: dict) -> tuple[float | None, float | None]:
+    """T-3514: (best bid quantity, best ask quantity) of a live quote: the leg's ``bidQty`` / ``askQty`` (the engine
+    stream's full-mode top of book, ws_quotes) else the body's own market depth (Kite REST five-level ``depth``
+    {"buy": [{"price", "quantity"}, ...]}, or the quote tape's compact [[price, quantity, orders], ...]). The first level
+    with a positive price and quantity counts; None when the quote supplies none (never guessed)."""
+    leg = quote.get("leg") if isinstance(quote.get("leg"), dict) else {}
+    bid, ask = _num(leg.get("bidQty")), _num(leg.get("askQty"))
+    depth = quote.get("depth") if isinstance(quote.get("depth"), dict) else {}
+
+    def top(levels) -> float | None:
+        for level in levels if isinstance(levels, list) else []:
+            price, qty = ((_num(level.get("price")), _num(level.get("quantity"))) if isinstance(level, dict) else
+                          (_num(level[0]), _num(level[1])) if isinstance(level, (list, tuple)) and len(level) >= 2
+                          else (None, None))
+            if price is not None and qty is not None and price > 0 and qty > 0:
+                return qty
+        return None
+    bid = bid if bid is not None and bid > 0 else top(depth.get("buy"))
+    ask = ask if ask is not None and ask > 0 else top(depth.get("sell"))
+    return bid, ask
+
+
+def _depth(facts: dict, lot: float | None, order_lots: int) -> Verdict | None:
+    """T-3514: the best levels must hold the order size (``option_lane.order_lots`` x the contract's lot size): the
+    entry is bought at the ask (best ask quantity) and the exit priced at the bid (best bid quantity), so both sides
+    are judged. No depth in the quote is a price read that failed (retried, never a pass); too little is final."""
+    need = order_lots * lot if lot else None
+    facts["order_qty"] = need
+    if need is None:
+        return Verdict(False, PRICE, False, "Price could not be read: no lot size for the order size", facts)
+    if facts["bid_qty"] is None or facts["ask_qty"] is None:
+        return Verdict(False, PRICE, False, "Price could not be read: no best bid and ask quantity", facts)
+    have = min(facts["bid_qty"], facts["ask_qty"])
+    if have < need:
+        side = "bid" if facts["bid_qty"] < facts["ask_qty"] else "ask"
+        return Verdict(False, DEPTH, True, f"Not alerted: best {side} holds {have:g} (needs {need:g}: "
+                                           f"{order_lots} lot{'s' if order_lots > 1 else ''} of {lot:g})", facts)
+    return None
+
+
 def _extra_limits(facts: dict, cfg: dict) -> Verdict | None:
-    """A scenario's liquidity limits beyond the four tests (EXTRA_LIMITS); None when every one set passes. Volume and
-    depth are judged where the quote supplies them; a limit on a value the quote does not supply is recorded so."""
+    """A scenario's liquidity limits beyond the four tests (EXTRA_LIMITS); None when every one set passes. Volume is
+    judged where the quote supplies it (a limit on a volume the quote does not supply is recorded so); depth always is
+    (the lane's depth check refused a quote without it)."""
     judged: dict = {}
     limit = cfg.get("max_spread_rs") or 0
     if limit > 0:
@@ -290,10 +355,8 @@ def _extra_limits(facts: dict, cfg: dict) -> Verdict | None:
         else:
             judged["volume"] = limit
     limit = cfg.get("min_depth_qty") or 0
-    if limit > 0:
-        if facts["ask_qty"] is None or facts["bid_qty"] is None:
-            judged["depth"] = NOT_SUPPLIED
-        elif min(facts["ask_qty"], facts["bid_qty"]) < limit:
+    if limit > 0:   # both quantities are there: the lane's depth check (_depth) ran first
+        if min(facts["ask_qty"], facts["bid_qty"]) < limit:
             return Verdict(False, DEPTH, True, f"Not alerted: best-level depth "
                                                f"{min(facts['ask_qty'], facts['bid_qty']):g} (min {limit:g})", facts)
         else:

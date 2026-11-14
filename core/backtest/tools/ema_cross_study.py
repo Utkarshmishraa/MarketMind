@@ -18,7 +18,8 @@ PE). Every variant is a trial (``VARIANTS`` for backtest.trial_ledger register).
 
 Windows (pre-registered in backtest/studies/ema_cross_preregistration.json): the S2 holdout and its embargo
 (index_study_common.research_split, from the pinned research holdout start, T-3317) are dropped BEFORE any indicator is computed and are
-never read. Inside development: SELECTION window 2016-10-18..2021-12-31 (walk-forward by calendar year), and an
+never read. Inside development: SELECTION window history_from (backtest.yaml, 2018-01-01 from 13 Nov 2026; the 4 Nov run read
+from 2016-10-18)..2021-12-31 (walk-forward by calendar year), and an
 OUT-OF-SAMPLE window 2022-01-01..end of development, never examined before for these families.
 
     python -m backtest.tools.ema_cross_study --out <dir>      (MIA_BACKTEST_DATA_DIR = the backtest data root)

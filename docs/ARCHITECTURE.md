@@ -75,7 +75,10 @@ flowchart LR
   (`market_data/chain.py`) and the ideas liquidity prefetch (`ideas/ideas/liquidity.py`) both use it; the
   strike probe no longer waits for a quote (a pending quote is QUOTE_PENDING, still fail closed).
 - **Morning check** (T-1211): `scripts/go_no_go.py`, 08:30 IST on trading days, writes GO / NO-GO to
-  `local-data/docker/orchestrator-state/morning-check/`.
+  `local-data/docker/orchestrator-state/morning-check/`. T-3509: its service, Kite and data lines are the stages of the
+  one readiness view (`core/ideas/system_view/readiness.py`: services started, services ready, Kite login verified,
+  market data stream, start-up reads, ready for the session; optional sources never block), the same view System >
+  Health draws (`GET /api/ideas/view/system/readiness`).
 - **Secrets** stay in the machine env files and the service-token file; containers get them by mount, never in images
   or logs.
 
@@ -118,11 +121,13 @@ The table is generated from `docs/architecture/owners.yaml` (the one ownership f
 | Candles | target: collector bars + one market-data history endpoint | Parquet `bars_1m`, `minute_history` | all | fetch: one path (T-1176 DONE); 1m -> N-min maths: one resampler shared.contracts.engine_bars.resample with a named anchor (T-2988), except the collector's own bar builder (collector lane, guard test_t2988_one_resampler PENDING); the server chart's today comes from collector /bars when the contract is on the stream, never stored (T-3051) |
 | Indicators | target: one module per language (T-958) | - | all | remaining copies are the listed exceptions below (T-958 DONE); guard T-1180 stops new ones |
 | Option chain, OI, PCR, walls, max pain | market-data | snapshots.db | ideas, web | - |
+| Option pricing and strategy math (Black-Scholes, IV, Greeks, payoff, stress) | `core/shared/contracts/option_facts.py` + `strategy_math.py` | none (pure functions) | ideas, trades, market-data, collector, jobs (backtest) | - |
 | Signals | collector (observe-only) | `engine.sqlite3` | collector only (delivery log: dedupe, cooldown restore, /health counts, shadow outcomes); the record of a delivered signal is ideas `engine_signals` | GAP: rows stored before T-2837 still hold both copies (their removal is a migration of live data, an owner decision); outcomes computed twice (collector signal_outcomes, read by nothing; ideas observed_signal_outcomes): T-2989 |
 | Decisions, ideas, risk and alert gates, approval inbox | ideas (`ideas/`) | orchestrator SQLite | web, Desk, trades | - |
 | Alerts, acks, in-app notifications | ideas (T-911 alert service) | orchestrator SQLite | Desk, web | - |
 | Personal trades (actual fills, P&L) | trades (`trades/fills_basis.py`) | tracker SQLite | Desk (read-only evidence), web | GAP: link stored 3 ways (T-1044, blocked); notes in server `trade_journal.py` |
 | Desk-to-trade association | target: trades, INFERRED/CONFIRMED | tracker SQLite | Desk | written by ideas (idea_position_links) and trades (personal_idea_link_events, idea_match): T-1044 (blocked) |
+| Strategies (one parent, its legs, its events; the owner confirms groupings) | trades (`trades/strategies.py`) | tracker SQLite (strategy_instances, strategy_legs, strategy_events) | web (owner-only), ideas (later phases) | - |
 | Strategy configs, research, certification | jobs (`backtest`, `strategy_lab`) + `core/config` | trial and certification ledgers | ideas (backtest gate) | no single registry; CERTIFIED cell needs owner approval: T-1152 |
 | Settings and risk policy | `core/config/*.yaml` + `settings_registry.yaml` | git | all | client parses YAML itself (T-1161); code constants outside the registry: T-1192 |
 | Market calendar and session schedule | `core/shared/session.py` + `config/session_schedule.yaml` | git | all | read in 15+ client files (T-904) |
@@ -206,6 +211,11 @@ Volumes are listed in `deploy/docker/data-volumes.json`, stores in `core/config/
   lifecycle / outbox (migration 4) and first_seen / closed_at (migration 5), snapshot day reads range `captured_at`
   instead of `LIKE 'day%'`, alert acks read the last two sessions on an `acked_at` index, journal idea-id expression
   index. Before/after in the T-2125 / T-2130 index audit docs.
+- **NSE F&O end-of-day prices** (T-3449, research only): `<data root>/fo_eod/fo_eod.sqlite3`, written only by the
+  backtest tools run by hand or by the night jobs: `fo_bhavcopy.py` (tables `fo_eod`, `fo_files`, from NSE's published
+  F&O bhavcopy files) and `fo_iv.py` (`fo_iv`, `fo_term`: Black-76 implied volatility from those prices). Read by the
+  backtest (REAL_PRICES label) and `fo_model_check.py`; no live service reads or writes it. The older
+  `fo_bhavcopy_iv.py` and its market-data import exception are deleted.
 - **Copies:** hourly safety copy 09:00-16:00 into `marketmind-prod-safety` (keep 3), after-close copy into
   `local-data/volume-backup/<date>` (keep 2), nightly snapshot reads the volumes. Secrets, the Kite env file,
   morning-check, watchdog and archive outbox stay bind mounts. Migration and rollback: `docs/COMMANDS.md` "Data volumes".
@@ -266,7 +276,7 @@ Budgets in `core/config/ui/perf-budget.json` are enforced by the gate. Tests che
   `universe/evening_stream_list.json` on the shared data volume (`shared/contracts/evening_stream_list.py`). The
   collector reads it at start for its stream-only stocks; a missing or stale file falls back to the turnover ranking, and
   health `capacity.stream_list` says which is in use. Tomorrow's watchlist shows the list.
-- **Test a setup** (T-3103): Backtest > Test a setup edits every parameter of the alert filter (`backtest/alert_filter.py`) and
+- **Test a setup** (T-3103): Backtest > Test a setup edits every parameter of the alert filter (`shared/contracts/setup_evaluator.py`, moved from backtest/alert_filter.py by T-3503) and
   reruns it over the recorded ideas as a job: ideas writes one request (`setup_test_router`, owner only), the jobs loop runs
   `backtest.setup_runs` outside the change freeze, one heavy run at a time, read-only over the stores (`alert_filter_lab`, no Kite).
   Each new setup adds trial rows (`trial_ledger`) and the result page (`setup_view`) reads the one proof verdict. It changes no alert.
@@ -283,6 +293,110 @@ Budgets in `core/config/ui/perf-budget.json` are enforced by the gate. Tests che
 - **Automatic tuning with one-click approval** (T-1346): nightly candidate search, holdout scored once, forward paper
   track; only proven winners reach the owner, whose click is the only switch.
 - **Option alerts** are on (`OPTION_PAPER_ONLY` default OFF, owner 27 Oct, live).
+
+## 9a. Alert lifecycle: never alerted and then untold; looking forward (T-3549, owner 14 Nov 2026)
+Owner rule: the user is never alerted and then has the alert removed; an alert sounds only after its checks held, and
+once sent it is history: every later change is an update linked to it. The system also looks forward (holds over
+several sessions, expiry and settlement windows, rolls, events ahead).
+
+**Retraction paths found (develop `d0323ec58`, before this change).** What the user saw, what changed later, and how:
+1. Options lane alert, `ideas/ideas/option_lane/record.py:239` (inbox `accept_in` -> alert service at the candle close,
+   sound). The Desk re-judges the row on every build: `desk_action.py:675 lane_verdict` / `:697 _lane_live` (T-3489) flip
+   TAKE -> WATCH on the next quote. The row stays but its status flips (and can flip back) with no time or record; the
+   alert's words change in place (`:792 alert_verification`, `:808 stamp_alert_verification`: "Not verified: ...").
+2. `READY_TO_TAKE`, `alerts/service.py:1178 report_ready_in` on the FIRST Desk pass that said TAKE (no confirmation);
+   a later WATCH re-words it in place to "No longer ready: ..." (`desk_action.py:798/805`); not recorded anywhere.
+3. Entry alerts of an idea that ended, `alerts/service.py:236 _resolve_idea_entries` (T-1315) and the generic
+   supersede loop `:181`: RESOLVED / SUPERSEDED at once, even when the closing fact was silent (an INFO expiry or
+   withdrawal note, a closer in its cooldown). The alert left the open feed (`read(open_only)` `:696`,
+   `alerts/feed.py:33`) with no word to the user: a silent disappearance.
+4. Desk row removal: the queue is PENDING rows only (`ideas/monitor.py:1960`); a due lapse leaves at once on a GET
+   (`project_lapses` `:350`, `:1963`) and in the sweep (`_sweep` `:318`); approved / rejected rows leave too. Lane
+   alerts came back as "Ended" info rows (T-3472, `desk_view.py:392`); every other idea whose alert sounded vanished.
+5. Intake `NEW_IDEA` (owner decision T-3092: every new entry alerts, `alerts/facts.py:25`, `:76`): sounds labelled
+   "Not verified"; then case 3 removed it when the idea ended. Kept by decision; the words did not say "not ready".
+6. Shown as history, not retraction: `expire_due` (TTL, `service.py:301`), the user's own dismiss (`:490`),
+   `resolve_position_closed` (`:271`, the user closed the trade). Paper ledger: a nightly rebuild replaces a session's
+   paper rows (`ideas/paper_ledger.py:448`): a derived read, not an alert (a changed paper figure is a separate ticket).
+
+**Lifecycle (implemented).** One rule, `ideas/alerts/lifecycle.py` (`step`, pure); one writer, `alerts/service.py`
+(`lifecycle_in`, `close_track`); store = migration 12 (`alert_lifecycle`: one row per idea and IST session, its
+current state; `alert_updates`: append-only, triggers refuse UPDATE / DELETE, each row linked to the alert). States:
+CONFIRMING (Desk says TAKE, not yet confirmed, silent) -> READY (the one sound) -> NO_LONGER_TAKEABLE(reason, time) /
+STILL_VALID (silent updates) -> CLOSED / EXPIRED; NOT_CONFIRMED = ended while still confirming (never sent);
+SETTING_UP = the intake NEW_IDEA of T-3092.
+- *Confirmation before the first sound*: the Desk's one rule must pass on `confirm_passes` consecutive Desk worker
+  passes spanning `confirm_seconds` (config/alerts.yaml `lifecycle`, UNCALIBRATED 2 / 10 s, registry
+  `alerts.lifecycle`); every pass re-reads a fresh judged quote (liquidity OK, stop / T1 bounds, chase check: the
+  T-3489 rule), so "bar closed + fresh OK quote + two passing re-checks" holds. A failing pass restarts the count and
+  says nothing. An options lane alert is held at intake on the live store (`confirm_lane`, payload `confirm_first`,
+  `service._hold_for_confirmation`): its NEW_IDEA is sent by the Desk pass once confirmed, stated "Ready, verified".
+  The gate fails closed: an invalid block uses the committed values; nothing makes an idea Ready, it only delays and
+  records the sound. Trade-off: about 10-20 s later than the lane's 10 s target (`option_lane.target_delay_s`
+  measures the lane's decision, unchanged); bought: no 13 Nov style flip within seconds of the sound.
+- *A sent alert is immutable*: later changes are `alert_updates` rows ("Was ready at 10:02. No longer takeable since
+  10:08: Premium 7.50 is through the stop 8.00"; "Ended 10:40: the stop was hit"); the alert row is never changed by an
+  update (its audit gets `UPDATE_<STATE>` events); `read()` attaches `lifecycle`; the feed's verification text is that
+  line (`desk_action.lifecycle_verification`); Ready is still only said from a Desk row judged TAKE now (T-3114).
+  Failing is immediate (safety is never confirmed first); takeable again needs the same confirmation (no flapping sound).
+- *T-3554 follow-ups (built)*: (1) each READY's full message as sent (the alert row's title and detail at that moment)
+  and its evidence (checks passed, the judged quote with its own time, contract and legs, strategy and rule version,
+  the confirmation it held through, valid until) is stored once in `alert_sent_messages` (migration 13, append-only,
+  written only by `service._write_sent_message`; `service.sent_messages`, and `read(ids=...)` carries it);
+  (2) DATA_UNAVAILABLE: a failing pass whose check could not run on its data (`desk_action.data_fault`: no quote, an
+  unjudged quote, `no_price` / `unreadable` groups; a THIN quote is a setup failure) is its own update ("Data unavailable
+  since 10:05: ... The setup itself was not re-checked"), never NO_LONGER_TAKEABLE; data back through the confirmation
+  is STILL_VALID ("Still ready") on the same alert; (3) after NO_LONGER_TAKEABLE / CLOSED / EXPIRED / NOT_CONFIRMED a
+  later setup that holds through the confirmation opens a NEW episode: a new READY_TO_TAKE alert that sounds (its own
+  subject `idea:<id>:episode:<n>` and ref), linked (`detail.episode`: previous alert, first time), "Ready again,
+  verified at 10:30: second time today, first at 10:02"; the Desk says "Confirming" until it sounds, then "Ready again";
+  the earlier alert keeps its own last update; `alert_updates.episode` numbers them; (7) the paper-ledger rebuild
+  writes `paper_ledger_revisions` (append-only, old and new value) for every stored figure it changes (a settling OPEN
+  row is not a revision; a dropped row is) and the session read labels the row ("Revised 17 Nov: net R was +1.20 R,
+  now +0.95 R").
+- *Closing*: a closing fact first writes the CLOSED update; the entry alerts move to history only when the closing fact
+  itself reached the user above INFO (a new alert of the same idea); a silent close keeps them open with the update
+  until their TTL or the user's dismissal. ACTIVATED still replaces NEW_IDEA as the idea's next stage (both rang).
+- *Desk*: rows carry `lifecycle` (status "Confirming" / "No longer takeable" / "Ready again" with the line,
+  `desk_view.idea_row`); an idea whose alert was sent and whose row left the queue stays as an info / watch row with
+  its last state (`queue.why_none.lifecycle_rows`, `desk_view.lifecycle_row`; lane "Ended" rows take its words).
+- *Intake (T-3092 kept)*: the NEW_IDEA text ends "Setting up, not ready yet" (`verification.lifecycle` SETTING_UP), so a
+  later "not takeable" is never a reversal of a "take it".
+- *Replay*: `backtest/sandbox/lifecycle_replay.py` runs the same `step` over a recorded day's Desk verdict log
+  (`card_verdict_log`, now in the day snapshot with `alert_lifecycle` / `alert_updates`) and the Test-a-day report
+  carries `alert_lifecycle` (RECONSTRUCTED: a change log has no pass count; a verdict still holding the confirmation time
+  later is observed once more). It compares replayed sends with the live `alert_updates` when present.
+- *Multi-leg (design, not yet built)*: a strategy alerts as ONE unit (one lifecycle track per strategy id, the legs'
+  quotes judged together: `trades/strategies.py` + `shared/contracts/strategy_math`); any leg stale or illiquid after
+  the sound is an update of the package (NO_LONGER_TAKEABLE with LEG_STALE / LEG_ILLIQUID in the words), never a
+  per-leg alert; protective long legs are listed before shorts; a roll is two linked events (close old, open new).
+  Today every alert is single-leg, so the idea id is the track key; the package key waits for package alerts.
+
+**Forward view (first slice, implemented).** `shared/contracts/forward_view.py` (pure, information only) over
+`shared.session` (trading sessions to each expiry with its counting basis, exchange holidays ahead),
+`shared/contracts/fo_settlement` (the dated stock-option delivery-margin window: "enters the 4-session window on Tue
+17 Nov") and `config/event_calendar.yaml` (official URL and read date per row; UNVERIFIED rows say so). The trades
+strategies read serves `forward` on every open strategy and single leg (`trades/strategies.forward_of`, carried through
+the workbench read) and Trades > Strategies shows it as "Ahead". The F&O ban list is said only when the caller passes
+NSE's list (else "not read for this view", never "not banned").
+
+**Forward event calendar (T-3552, implemented).** One feed, `shared/contracts/forward_events.py` (contract
+`forward_events/1`: each event has `event_id`, `kind`, `symbol`, `effective_at`, `source_url`, `published_at`,
+`retrieved_at`, `verified`, `version`, `revisions`; each source a row KNOWN / UNKNOWN with its reason / NOT_COVERED),
+built by `ideas/ideas/event_check.forward_feed` and served by ideas `GET /api/ideas/forward-events`
+(`ideas/forward_events_router.py`). Trades reads it once per strategies read (`trades/strategies.ideas_feed`,
+`forward_inputs`; 4 s timeout, a good answer reused 60 s; a failed read = every source UNKNOWN). Sources: expiries from
+the daily instrument master (the cached Kite NFO list, never a weekday rule; stale after the previous session's close =
+UNKNOWN), the NSE F&O ban list and NSE Clearing's MWPL levels (ban entry above 95%, normal trading again at 80% or
+below: NSE Clearing Position Limits), results and board meetings (the NSE event-calendar / board-meeting downloads),
+corporate actions (new `market_events` source `nse_corporate_actions`, NSE `/api/corporates-corporateActions`), the RBI
+MPC schedule and `config/event_calendar.yaml` (the Budget only once announced). The store revises an upcoming
+corporate action or result that moved (version + 1, the old date in `revisions`). The horizon is the longest open
+strategy's remaining life and at least the next listed expiry (`forward_events.horizon_end`); the premarket plan's
+21-day Events card stays a display. Act-now lines: a corporate action NSE adjusts contracts for (bonus, split, rights,
+merger / de-merger, extraordinary dividend at 2% or more: NSE "Adjustments in case of Corporate Actions") on an open
+leg's stock before the leg's expiry, and a leg whose strike or lot in the instrument master no longer matches.
+**Not covered:** index rebalances (no NSE Indices reader) and the Union Budget date until announced.
 
 ## 10. Open gaps (29 Oct)
 Closed since 22 Oct: per-row chain freshness (T-1175), the server's second F&O gate (T-1177), one indicator module
@@ -385,6 +499,15 @@ Folded from the retired contract docs (T-2529, 31 Oct 2026; old text in git hist
   Answer: `items` newest first, `pinned.errors` / `pinned.incidents`, `counts` per service x level over the whole
   window, `truncated` past 20,000 rows, `not_collected` (ai, the web server's own console, batch programs' plain output).
   No new storage: retention is the store's archive-before-prune.
+  **Whole day** (T-3477): every container's full docker log, both compose projects, copied by the host watchdog every
+  run and by `Run-Docker.ps1` right before a recreate or removal (`deploy/docker/log_copy.py`: per-container cursor in
+  `<state>/log-copy.json`: last time + the identities of its lines, a journal so a crash never copies a line twice,
+  T-3537; credentials, e-mails, phone numbers and id values redacted when written) into
+  `local-data/docker/logs/<IST date>/<service>/<IST hour>.log`, kept `deploy/ops.conf` `LOG_COPY_KEEP_DAYS` (14) days and
+  under `LOG_COPY_MAX_MB` (older hours cut to their error lines first); a failed pre-recreate copy is tried once more,
+  then printed as a red WARNING; the copy time and size in `storage.json` `day_logs`. ideas reads it
+  read-only (`MARKETMIND_DAY_LOGS_DIR`): `GET /api/ideas/operations/logs/day?day=&service=&hour=&before=&q=&limit=` (one
+  hour part a page at a time, newest lines last, at most 2,000 lines and 4 MB read per answer; owner-only like `/logs`).
 - **Slow pages and APIs** (T-1661, `shared/observability/page_timing.py`): `GET /api/ideas/operations/slow`, schema
   `mm.operations_slow.v1`, cached 30 s. Items: `page` (settled time from the web beacon `core/web/lib/page-timing.js`),
   `read` (a browser `/api/*` read), `api` (a service route from `http_request` rows); streams are never items. Over
@@ -423,6 +546,61 @@ Folded from the retired contract docs (T-2529, 31 Oct 2026; old text in git hist
   returns only today's orders; older history comes from the daily `trade_journal` capture and a Console tradebook CSV
   import. Costs (`config/costs.yaml`) cover bought options only; other kinds report gross. Tracker settings are
   environment variables read in `trades/personal_trades.py` (defaults there).
+- **Strategies: one parent, its legs** (T-3525, owner 14 Nov 2026, multi-leg platform Phase 0). Any trade is a
+  strategy of one leg or several, with one combined P&L. Owner: trades (`trades/strategies.py`, store = the Tracker
+  database, migration 14; `owners.yaml` `strategies`); the vocabulary and the one combination rule are
+  `shared.contracts.strategy_legs` (pure), so ideas and trades say a leg the same way.
+  `strategy_instances` (strategy_id, source IDEA / PERSONAL / PAPER + source_ref, thesis, underlying, direction
+  BULLISH / BEARISH / NEUTRAL, horizon, family, status = last event, account_id, origin, suggestion_id);
+  `strategy_legs` (leg_key `<ref kind>:<id>` UNIQUE, so a leg is in one strategy only; ref_kind PERSONAL_LEG /
+  IDEA / PAPER + leg_ref: a reference to the personal_positions row, idea or paper row, never a copy of its fills;
+  transaction_side BUY / SELL, position_effect OPEN / CLOSE, instrument_type EQUITY / FUTURE / OPTION, option_right
+  CE / PE (required with the strike for an option, CHECK), role SINGLE / BASE / PROTECTION / LONG_WING / SHORT_WING /
+  UNDERLYING / OTHER, quantity_ratio, lot_size, expiry, strike, exchange, tradingsymbol, instrument_token);
+  `strategy_events` (PROPOSED, QUALIFIED, PAPER, ENTERED, ADJUSTED, CLOSED, EXPIRED, SETTLED). Rules: a side contrary
+  to the quantity's sign is refused (a short put is SELL + PE, never a long put); the strategy P&L is its legs'
+  realised + open P&L added once each (`combine`; a leg listed twice is refused), and one unknown leg figure makes
+  it unknown with the leg named; it is a view of the legs, never added to a day total beside them. A single leg is
+  its one-leg strategy derived on read (IMPLICIT; personal legs in the strategies read, ideas in the idea case read's
+  `strategy` subject): nothing is stored or migrated for it. Groupings the system finds are SUGGESTED, never stored:
+  each protective hedge (`trades.hedges` groups carry `strategy`, family PROTECTIVE_HEDGE; their monitoring is
+  unchanged) and open legs of one account and underlying opened within `SUGGEST_WINDOW_MINUTES`; the owner confirms
+  one with `POST /api/trades/personal/strategies` (the web write proxy + service token; one account, one
+  underlying), read at `GET /api/trades/personal/strategies[/{id}]` (owner-only, under `/api/trades/personal`).
+  Later phases, named and served as unknown until built (`LATER_PHASES`): stored per-leg marks, Greeks and margin
+  snapshots, research runs. No order code: nothing here places, modifies or cancels an order.
+  **Phase 2 workbench** (T-3527): the same POST stores an idea's or paper strategy (`source` IDEA / PAPER, legs stated
+  in full and checked like a personal leg; migration 15 keeps their quantity, entry price and underlying, NULL for
+  personal legs, and allows DISSOLVED). `StrategyBook.settle` (run before each read) writes CLOSED (every leg closed
+  before the last expiry instant), EXPIRED (`shared.session.option_expiry_at` passed) and SETTLED (expired, every leg
+  closed), each once. The owner ungroups with `POST /api/trades/personal/strategies/{id}/dissolve` (a DISSOLVED event
+  keeps the legs; the legs are free again). `GET /api/trades/personal/strategy-workbench` (`trades/strategy_workbench.py`,
+  read only) joins every stored strategy, single leg and suggestion with `shared.contracts.strategy_math`: payoff (net
+  debit / credit, max profit / loss, `UNLIMITED` in words, breakevens, curve; EXACT), mark (quotes labelled LIVE / STALE
+  / OFF_MARKET / MISSING, Greeks MODELLED), stress, Kite's basket margin calculation through market-data for every
+  stored strategy and open single leg (T-3551: 1 to `kite_api_catalogue.CALCULATION_LEGS` legs; kept
+  `kite_calcs.MARGIN_SECONDS`; never shown as the max loss) and the legs' charges at their entry prices from Kite's
+  charges calculation (`strategy_math.read_charges`, market-data `GET /api/kite/charges/legs`; the modelled charges in
+  its place, labelled MODELLED, when Kite cannot answer; entry side only). A part it cannot state is
+  unknown with the reason. Page: Trades › Strategies (`/personal-trades?tab=strategies`,
+  `components/trades/strategies/`): vertical cards, payoff chart, stress table, confirm / ungroup for the owner, no
+  order controls.
+- **Portfolio risk** (T-3528, owner 14 Nov 2026, multi-leg platform Phase 3; supersedes T-3517). INFORMATION ONLY
+  (D-006): `trades/portfolio_risk.py` at `GET /api/trades/personal/portfolio-risk` (owner-only) reads the open
+  personal legs grouped as the strategy store groups them and serves: net Greeks per underlying and in total
+  (`strategy_math.mark`; rupees for a 1 % move, theta per session, vega per vol point; a leg without a price or IV
+  makes every sum it is in unknown with the leg named, never 0); concentration by underlying and sector (share of the
+  book's rupee delta; sector from the NIFTY 500 list, `pullback_read.sector_fact`); one combined stress
+  (`strategy_math.stress` once per underlying so its legs net first; every underlying together, a correlated move by
+  each underlying's 60-session daily beta to NIFTY from market-data's recorded daily bars, IV shifts, one session of
+  decay, a correlated gap by the measured gap beta, `at_open.leg_beta`); the margin now per account (Kite's basket
+  margin calculation via `kite_calcs.BasketMargins` of all the account's open legs, one leg or many; unavailable stays
+  unavailable); each protective hedge's stressed
+  loss with and without the protection and its cost. The correlation (and beta) is the one shared rule
+  `shared.contracts.correlation` (moved out of `ideas/exposure.py`, which uses it). The stress is a modelled change,
+  not a drawdown: certification `max_dd_r` (R, entry order) and research rupee drawdown (exit minute) are different
+  measures and the read shows neither. No gate imports it (test `trades/tests/test_t3528_portfolio_risk.py`); the
+  Trades page shows it as the "Portfolio risk" card.
 - **Spreads, fills and one net** (T-3132, 6 Nov): an unquoted side reads the measured table `config/friction_table.json`
   (`option_charges.friction_for`; built by `backtest.tools.friction_table` from recorded Kite quotes: not independent, one
   rising market). A quoted side pays no spread on top of its fill. An entry fills at the first quote at or after its trigger,
@@ -459,6 +637,53 @@ Folded from the retired contract docs (T-2529, 31 Oct 2026; old text in git hist
   1-minute bars from the stream with one back-fill per lease; decisions read option bars by
   `ideas.option_bars_source` (`kite_history` default, `stream`, `measure`) until a recorded day passes the comparison
   harness (`core/backtest/tools/stage3_compare.py`).
+- **Kite Connect v3 API audit** (T-3551, owner 14 Nov 2026: "make sure we utilise kite api for whatever use its
+  available ... margin calculation and all those"). Source: the Kite Connect v3 docs, https://kite.trade/docs/connect/v3/
+  and its pages user, orders, gtt, alerts, portfolio, market-quotes, historical, margins, mutual-funds, exceptions,
+  retrieved 2026-11-14. Rate families (exceptions page): quote 1 req/s, historical 3 req/s, order placement 10 req/s,
+  all other 10 req/s; MarketMind spaces each at 70 % (`core/config/kite_limits.yaml`, `core/kite_limiter.py`). The
+  owner's screen list with switches is `core/config/kite_api_catalogue.yaml` (System > Kite and accounts). USED = a
+  caller exists; NOT USED = read-only, no caller; FORBIDDEN = a write (CLAUDE.md: no order, GTT, alert or position
+  write, guard `tests/ops/test_t2498_no_order_path.py`). The three calculation POSTs are the only Kite POSTs, each named
+  with its source in `core/market_data/kite_calculations.py` CALCULATIONS (each calculates; nothing is ordered).
+
+  | Endpoint | Method | Purpose | Status (where) | Family | Value for MarketMind |
+  |---|---|---|---|---|---|
+  | /session/token | POST | the day's access token | USED `broker/src/services/kite_auth_service.py:24` (live machine login only) | other | the session |
+  | /session/token | DELETE | API log out | NOT USED (would log the live machine out) | other | none |
+  | /user/profile | GET | user, exchanges, products | USED `broker/src/services/broker_positions.py:833`, `market_data/account_api.py:36` | other | which segments are on |
+  | /user/margins | GET | funds of both segments | USED `market_data/account_api.py:36` (permission probe) | other | probe |
+  | /user/margins/:segment | GET | funds of one segment (equity, commodity) | USED equity `broker/src/services/margins_service.py:37`; commodity NOT USED | other | opening / live balance; commodity: no MCX trading |
+  | /portfolio/holdings | GET | delivery holdings | USED `broker/src/services/holdings_sync_service.py:90` | other | Portfolio |
+  | /portfolio/positions | GET | net and day positions | USED `broker/src/services/broker_positions.py:792` | other | Trades tracker |
+  | /portfolio/holdings/auctions | GET | held stocks in an auction | USED `shared/contracts/gateway_reads.py:19` | other | auction warning |
+  | /portfolio/positions | PUT | convert a position's product | FORBIDDEN | other | - |
+  | /portfolio/holdings/authorise | POST | demat (TPIN) authorisation | FORBIDDEN | other | - |
+  | /orders | GET | the day's order book | USED `broker/src/services/broker_positions.py:679` | other | journal, order states |
+  | /orders/:order_id | GET | one order's states | USED `broker/src/services/broker_positions.py:693` | other | rejection reasons |
+  | /trades | GET | the day's fills | USED `market_data/kite_charges.py:201`, `shared/contracts/gateway_reads.py:14` | other | FIFO entries, charges check |
+  | /orders/:order_id/trades | GET | one order's fills | NOT USED | other | small: /trades already joins by order id |
+  | /orders/:variety, /orders/:variety/:order_id | POST / PUT / DELETE | place / modify / cancel | FORBIDDEN | order | - |
+  | /gtt/triggers | GET | active and 7-day GTTs | USED `broker/src/services/broker_positions.py:599` | other | stop / target shown |
+  | /gtt/triggers/:id | GET | one GTT at any age | NOT USED | other | small: an old GTT's fate |
+  | /gtt/triggers, /gtt/triggers/:id | POST / PUT / DELETE | create / modify / delete a GTT | FORBIDDEN | other | - |
+  | /alerts | GET | your Kite alerts | USED `shared/contracts/gateway_reads.py:19` | other | Dashboard "Your Kite alerts" |
+  | /alerts/:uuid/history | GET | when an alert triggered | USED `market_data/account_api.py:66` | other | trigger time + market data |
+  | /alerts/:uuid | GET | one alert | NOT USED | other | none: the list carries each |
+  | /alerts, /alerts/:uuid | POST / PUT / DELETE | create / modify / delete alerts (ATO places orders) | FORBIDDEN | other | - |
+  | /quote | GET | full snapshot, depth, OI, circuits (500 names) | USED `market_data/kite.py:598` | quote | quotes, chains |
+  | /quote/ltp | GET | last price (1,000 names) | USED `market_data/account_api.py:37` (probe) | quote | probe |
+  | /quote/ohlc | GET | OHLC + last price (1,000 names) | NOT USED | quote | small: /quote covers it |
+  | /instruments/:exchange | GET | one exchange's instrument CSV | USED `market_data/kite.py:644` (NSE, NFO, BSE, BFO, NSEIX) | other | the instrument master |
+  | /instruments | GET | every exchange's CSV | NOT USED | other | small: MCX / CDS not traded |
+  | /instruments/historical/:token/:interval (oi=1) | GET | candles; OI with oi=1 | USED `market_data/kite.py:738`; option OI history `market_data/chain.py:842`, `backtest/tools/fetch_history.py:79` | historical | charts, backtest, option OI research |
+  | same with continuous=1 | GET | futures day candles across expiries | USED `market_data/kite.py:723` | historical | futures backtest history |
+  | /margins/orders | POST (calculation) | each order's margin with positions | USED `market_data/order_margin.py:105` (Desk one-lot margin) | other | one contract's margin |
+  | /margins/basket (consider_positions, mode=compact) | POST (calculation) | a basket's margin with the spread benefit | USED `market_data/basket_margin.py:98`: hedged pairs `trades/kite_calcs.py:303`, strategy workbench `shared/contracts/strategy_math.py:548` (T-3551: single legs too), portfolio margin per account `trades/portfolio_risk.py:520` (T-3551: any leg count) | other | every strategy / book margin; never the max loss |
+  | /charges/orders | POST (calculation) | virtual contract note per order | USED `market_data/kite_charges.py:176`: today's fills check, and T-3551 a strategy's legs at entry prices (`GET /api/kite/charges/legs`, `strategy_math.read_charges:573`, workbench `trades/strategy_workbench.py:124`) | other | Kite's own costs; the model (`option_charges`) stays the backtest cost and the labelled fallback |
+  | /mf/holdings, /mf/sips, /mf/orders, /mf/orders/:id, /mf/instruments | GET | fund units, SIPs, fund orders, fund list | NOT USED | other | outside F&O decision support; a wealth view if the owner asks |
+  | WebSocket full mode + order updates | WS | ticks, depth, OI; order messages | USED `collector/collector.py` (KiteTicker) | 3 connections / key | the live stream |
+  | Postbacks, Publisher | push / JS | order postbacks; offsite order basket | NOT USED (postback needs a public URL) / FORBIDDEN (places orders) | - | - |
 
 ## 12. Code layout (MVC layers) and the route inventory
 Folded from the modular-architecture note and the MVC migration ledger (T-2529). Guards:
@@ -505,9 +730,9 @@ inventory test):
 | Web Next.js pages | 17 | — | web client views |
 | Web Next.js API | 0 pages | 12 across 9 route modules | same-origin controllers |
 | Server FastAPI | — | 117 declarations | Server |
-| Orchestrator FastAPI | — | 175 declarations | Orchestrator |
-| Trade Tracker FastAPI | — | 33 declarations | Tracker |
-| Insight Data FastAPI | — | 47 declarations | Insight Data |
+| Orchestrator FastAPI | — | 176 declarations | Orchestrator |
+| Trade Tracker FastAPI | — | 39 declarations | Tracker |
+| Insight Data FastAPI | — | 48 declarations | Insight Data |
 
 Waves: 1, the Settings credential save: Complete as part of the broker feature extraction.
 2, broker and account routes: All 10 route modules delegate to a shared controller and server service with response

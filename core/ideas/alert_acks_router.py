@@ -21,6 +21,7 @@ class AckBody(BaseModel):
     tier: str | None = Field(default=None, max_length=32)
     by: str = Field(default="", max_length=200)
     source: str = Field(default="", max_length=200)
+    client_ref: str | None = Field(default=None, max_length=120)   # T-3503: one click's own reference; a retry sends it again
 
 
 class SnoozeBody(AckBody):

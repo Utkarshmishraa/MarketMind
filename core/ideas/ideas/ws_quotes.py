@@ -69,6 +69,9 @@ def to_quote(tradingsymbol: str, contract: dict, tick: dict, max_age: float) -> 
             "option_type": contract.get("option_type"),
             "leg": {"tradingsymbol": tradingsymbol, "bidprice": bid, "askPrice": ask, "lastPrice": ltp,
                     "totalTradedVolume": volume, "openInterest": oi,
+                    # T-3514: the best level's quantities when the engine's tick carries them (absent otherwise)
+                    **{k: q for k, src in (("bidQty", "bid_qty"), ("askQty", "ask_qty"))
+                       if (q := _num(tick.get(src))) is not None and q > 0},
                     # T-976: the engine's last-trade stamp when its tick carries one (collector collector); absent
                     # otherwise, and the card then says the WebSocket quote has no last-trade time (never invented)
                     **({"lastTradeTime": tick["last_trade_ts"]} if tick.get("last_trade_ts") else {})}}
@@ -108,6 +111,9 @@ async def fetch(contracts: dict[str, dict], client_factory=None, timeout: float 
     LAST_FAILURE.set(None)
     if not by_token:
         return {}
+    from shared import collector_state
+    if collector_state.resting(clk.now(), reader="ideas.ws_quotes"):
+        return {}   # T-3520: the collector rests for the night: not asked, not a failure; the REST batch answers
     from ideas.loopback_url import service_client, within
 
     async def call():

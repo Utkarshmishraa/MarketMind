@@ -29,9 +29,12 @@ export function FamiliesTable({rows, view}) {
     <thead><tr>{FAMILY_COLUMNS.map(c => <th key={c} scope="col">{c}</th>)}</tr></thead>
     <tbody>{rows.map(r => <tr key={r.key} data-testid="family-row" data-family-key={r.key} data-grade={r.grade || 'NONE'}>
       <th scope="row" data-label={FAMILY_COLUMNS[0]}><button type="button" className={own.open} data-testid="backtest-family-row" aria-haspopup="dialog" onClick={() => openFamily(drawer, r, view)}>{r.name}</button></th>
-      <td data-label={FAMILY_COLUMNS[1]}><span className="ui-chip" data-tone={r.badge.tone} title={[r.why, ...r.missing.map(m => `missing: ${m}`)].filter(Boolean).join('; ') || undefined}>{r.badge.word}</span></td>
+      <td data-label={FAMILY_COLUMNS[1]}><span className="ui-chip" data-tone={r.badge.tone} title={[r.why, ...r.missing.map(m => `missing: ${m}`)].filter(Boolean).join('; ') || undefined}>{r.badge.word}</span>
+        {r.earned ? <> <small data-testid="family-grade-layer" data-layer={r.earned.layer}>{r.earned.text}</small></> : null}</td>
       <td data-label={FAMILY_COLUMNS[2]}>{r.trades}</td><td data-label={FAMILY_COLUMNS[3]}>{r.win}</td>
-      <td data-label={FAMILY_COLUMNS[4]}><span className={own.fig} data-tone={r.tone}>{r.result}</span></td><td data-label={FAMILY_COLUMNS[5]}>{r.lastRun}</td>
+      {/* T-3547: a result that counts modelled trades is an estimate, its upper-bound warning beside it */}
+      <td data-label={FAMILY_COLUMNS[4]}><span className={own.fig} data-tone={r.tone}>{r.result}</span>
+        {r.estimate && r.result !== '—' ? <> <small data-testid="family-estimate" title={r.raw?.upper_bound?.text || undefined}>estimate, an upper bound</small></> : null}</td><td data-label={FAMILY_COLUMNS[5]}>{r.lastRun}</td>
     </tr>)}</tbody>
   </table></div>;
 }

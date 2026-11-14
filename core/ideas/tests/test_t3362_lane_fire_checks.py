@@ -40,8 +40,22 @@ def test_a_banned_stock_is_refused_at_fire_time_and_an_unknown_list_fails_closed
     assert unknown[1].state == record.ALERTED                       # an index is never in a ban period
 
 
-def test_without_a_ban_store_the_check_is_not_judged(monkeypatch):
+def test_without_a_ban_reader_a_replay_is_not_judged(monkeypatch):
     assert run([decision("ABB")], None, monkeypatch=monkeypatch, event={"events": []})[0].state == record.ALERTED
+
+
+def test_t3494_a_live_lane_whose_ban_reader_has_no_store_refuses_a_stock(monkeypatch):
+    """T-3494: in LIVE a ban reader with no store behind it (ban_gate.status -> None) is unknown, never 'not judged':
+    the stock is REFUSED fo_ban (fails closed); an index is never in a ban period. A REPLAY store keeps not judged."""
+    monkeypatch.setattr(fc, "event_check_for", lambda *a: {"events": []})
+
+    def go(mode):
+        deps = SimpleNamespace(ban=lambda day: None, recorder=SimpleNamespace(store=SimpleNamespace(mode=mode)))
+        return asyncio.run(fc.check_all([decision("ABB"), decision("NIFTY")], deps, DAY, AT, None))
+    stock, index = go("LIVE")
+    assert stock.state == record.REFUSED and stock.verdict.failed == fc.FO_BAN and "not loaded" in stock.words
+    assert index.state == record.ALERTED
+    assert [d.state for d in go("REPLAY")] == [record.ALERTED, record.ALERTED]
 
 
 def test_results_before_expiry_and_a_put_in_an_uptrend_are_said_never_blocked(monkeypatch):

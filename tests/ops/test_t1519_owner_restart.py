@@ -236,7 +236,7 @@ def test_run_writes_restarts_json_and_one_audit_row(tmp_path, monkeypatch):
     monkeypatch.setattr(wd, "read_ready", lambda name: {"ready": True, "degraded": []})
     monkeypatch.setattr(wd, "storage_budget", lambda samples, free: {"state": "ok", "samples": 0})
     monkeypatch.setattr(wd, "warm_step", lambda *a, **k: {"action": "none", "reason": "not under test"})
-    monkeypatch.setattr(wd, "port_actions", lambda rows: [])
+    monkeypatch.setattr(wd, "port_actions", lambda rows, *a, **k: [])
     docker = FakeDocker()
     monkeypatch.setattr(wd, "_docker", docker)
     monkeypatch.setattr(wd.time, "time", lambda: EVENING.timestamp())

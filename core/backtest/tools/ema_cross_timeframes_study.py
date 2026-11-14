@@ -3,7 +3,7 @@ RESEARCH ONLY, EXPLORATORY: nothing here changes a live rule, card or setting; n
 
 Two samples, never blended (pre-registered in backtest/studies/t3121_ema_cross_timeframes_preregistration.json):
 
-* Layer A: the recorded ideas with real premiums (``backtest.tools.alert_filter_lab``, ``backtest.alert_filter``). The named
+* Layer A: the recorded ideas with real premiums (``backtest.tools.alert_filter_lab``, ``shared.contracts.setup_evaluator``). The named
   group "the 91" is 15 minutes, within 1 candle, the cross alone. The sessions sit inside the calendar span of the S2 holdout;
   they are live recordings, not replay, so this is not a holdout read, but they have now been looked at.
 * Layer B: the cross itself on the underlying's replay bars (``backtest.ema_cross_cuts``), development sessions only. The S2
@@ -30,7 +30,7 @@ from pathlib import Path
 
 import numpy as np
 
-from backtest import alert_filter as af
+from shared.contracts import setup_evaluator as af
 from backtest import alert_filter_report as rep
 from backtest import ema_cross_cuts as ec
 from backtest.tools.index_study_common import OOS_FROM, ROOTS, SELECTION_END, development_windows, plan_window

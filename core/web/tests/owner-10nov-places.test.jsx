@@ -54,7 +54,7 @@ describe('Trades: each thing at its old place', () => {
   const history = {period: 'month', setPeriod() {}, data: null, error: '', at: null, retry() {}};
   it('Today: the selected trade only with its own facts (the check against Kite is the list\'s folded footer)', () => {
     const ids = tradesCards({view, selected: open, now: NOW, history, tab: 'today'}).map(c => c.id);
-    expect(ids).toEqual(['trade', 'pullback']);
+    expect(ids).toEqual(['trade', 'pullback', 'alerts', 'portfolio-risk']);   // owner 13 Nov 2026: Alerts on your trades right below the Pullback read; T-3528: Portfolio risk under them
   });
   it('History: one view at a time, Performance (the default) or the journal, as the old page', () => {
     const perf = tradesCards({view, selected: open, now: NOW, history, tab: 'history'}).map(c => c.id);
@@ -64,6 +64,6 @@ describe('Trades: each thing at its old place', () => {
     expect(journal).toEqual(['notes', 'journal', 'import']);
   });
   it('the header has the History tab again', () => {
-    expect(PAGE_TABS.trades.map(t => t.label)).toEqual(['Today', 'History', 'Holdings']);
+    expect(PAGE_TABS.trades.map(t => t.label)).toEqual(['Today', 'History', 'Strategies', 'Holdings']);   // T-3527: + Strategies
   });
 });

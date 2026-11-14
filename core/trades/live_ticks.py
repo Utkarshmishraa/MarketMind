@@ -159,14 +159,19 @@ class TickFeed:
 
     ``resting(now)``: True while no price can move (the Tracker passes shared.session's quiet spell on its calendar,
     personal_config.quiet_since): a failed read then backs off along RESTING_BACKOFF_S with the state "resting"
-    instead of "down", and the wait ends early once the quiet spell ends. None (or False) = the in-session retry."""
+    instead of "down", and the wait ends early once the quiet spell ends. None (or False) = the in-session retry.
+
+    ``rested(now)`` (T-3475): True while the collector rests for the night by the rest cycle (shared.collector_state):
+    no stream is opened at all and nothing is logged as a failure; the state is "resting" until it ends (the morning
+    start or the pre-open), re-checked every retry_s."""
 
     def __init__(self, base: str, transport: httpx.AsyncBaseTransport | None = None, heartbeat_s: float = 2.0,
                  retry_s: float = 2.0, resting: Callable[[datetime], bool] | None = None,
-                 clock: Callable[[], datetime] | None = None, resting_backoff_s: tuple[float, ...] = RESTING_BACKOFF_S):
+                 clock: Callable[[], datetime] | None = None, resting_backoff_s: tuple[float, ...] = RESTING_BACKOFF_S,
+                 rested: Callable[[datetime], bool] | None = None):
         self.base, self.transport = base.rstrip("/"), transport
         self.heartbeat_s, self.retry_s = heartbeat_s, retry_s
-        self.resting, self.clock = resting, clock or (lambda: datetime.now(UTC))
+        self.resting, self.clock, self.rested = resting, clock or (lambda: datetime.now(UTC)), rested
         self.resting_backoff_s, self._resting_failures = tuple(resting_backoff_s), 0
         self.tokens: frozenset[int] = frozenset()
         self.latest: dict[int, LiveTick] = {}
@@ -244,6 +249,11 @@ class TickFeed:
                 except asyncio.TimeoutError:
                     pass
                 continue
+            if self._collector_rested():
+                self._mark("resting")
+                self.state["reason"] = RESTING_REASON
+                await self._rested_wait()
+                continue
             reader = asyncio.create_task(self._read(tokens, on_ticks))
             changed = asyncio.create_task(self._changed.wait())
             done, _ = await asyncio.wait({reader, changed}, return_when=asyncio.FIRST_COMPLETED)
@@ -294,6 +304,18 @@ class TickFeed:
                 pass
             if not (self.resting is not None and self.resting(self.clock())):
                 return
+
+    def _collector_rested(self) -> bool:
+        return self.rested is not None and self.rested(self.clock())
+
+    async def _rested_wait(self) -> None:
+        """T-3475: wait, without a request, until the collector's rest ends, the token set changes or the feed stops."""
+        while not self._stopping and self._collector_rested():
+            try:
+                await asyncio.wait_for(self._changed.wait(), timeout=self.retry_s)
+                return
+            except asyncio.TimeoutError:
+                pass
 
     def stop(self) -> None:
         self._stopping = True
@@ -471,10 +493,12 @@ class LivePriceMixin:
         """Run the feed and a coalescing evaluator; keep the leased tokens = open positions' contracts."""
         beat = getattr(self, "tick_beat", None) or (lambda: None)
         if self.feed is None:
-            from trades.personal_config import quiet_since
-            # T-3305: off market (shared.session's quiet spell on the Tracker's calendar) the collector rests
+            from trades.personal_config import collector_resting, quiet_since
+            # T-3305: off market (shared.session's quiet spell on the Tracker's calendar) the collector rests;
+            # T-3475: once the rest cycle has stopped it (its record), no request at all until the morning start
             self.feed = TickFeed(self.cfg.signal_engine_base,
-                                 resting=lambda now: quiet_since(now, self.cfg) is not None)
+                                 resting=lambda now: quiet_since(now, self.cfg) is not None,
+                                 rested=lambda now: collector_resting(now, self.cfg))
         feed, dirty, wake = self.feed, {}, asyncio.Event()
 
         async def collect(fresh: dict[int, LiveTick]) -> None:

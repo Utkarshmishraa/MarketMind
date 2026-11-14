@@ -24,7 +24,7 @@ Every outcome is held per day and clock slot, so a setup is a list of (day, slot
     python -m backtest.tools.owner_method_study --work <dir> --report --out <json> --txt <txt> [--summary <txt>] [--record]
 
 T-3165 (owner 7 Nov 2026): the owner's index rule. NIFTY and BANKNIFTY, calls when the closed day and closed week trends are both up, puts when both
-down, otherwise nothing (``alert_filter.closed_day_week_trend``, the one rule live reads too); a weekly for a day, the true monthly for 2-3 days, a new
+down, otherwise nothing (``setup_evaluator.closed_day_week_trend``, the one rule live reads too); a weekly for a day, the true monthly for 2-3 days, a new
 contract if the trend still agrees after the exit. Same sessions, model and friction as above; one position at a time per index:
 
     python -m backtest.tools.owner_method_study --data <copy> --work <dir> --index-rule --out <json> --txt <txt> [--existing <owner-method-test.json>] [--record] [--shuffles 200]
@@ -46,7 +46,7 @@ import numpy as np
 
 import option_charges as oc
 import shared.session
-from backtest import alert_filter as af
+from shared.contracts import setup_evaluator as af
 from backtest import ema_cross_cuts as ec
 from backtest import model_bound
 from backtest.tools import ema_cross_timeframes_study as study
@@ -92,7 +92,7 @@ PRESETS = {
 
 def signed_age(fast: np.ndarray, slow: np.ndarray) -> np.ndarray:
     """Per candle: +(a + 1) when the fast average has been above the slow for a candles before this one, -(a + 1) below, 0 unknown or level.
-    The array form of ``alert_filter.trend_age``: age = abs(value) - 1."""
+    The array form of ``setup_evaluator.trend_age``: age = abs(value) - 1."""
     with np.errstate(invalid="ignore"):
         sign = np.sign(fast - slow)
     sign[np.isnan(sign)] = 0
@@ -723,7 +723,7 @@ PLANS = {"held only": {}, "add once at +1 candle ATR": {"add_on_strength": {"ena
 
 
 def run_plans(data_dir: Path, work: Path, symbols: list[str], cases: list[dict]) -> None:
-    """Each plan through ``alert_filter.held_exit``, priced with the same premium model, on the given setups. Adds are their own lots at their own price."""
+    """Each plan through ``setup_evaluator.held_exit``, priced with the same premium model, on the given setups. Adds are their own lots at their own price."""
     from backtest.core import engine, file_name
     ctx, cache, windows, root = load_context(data_dir)
     names = {file_name(n[0]): n for n in study.universe(cache, root)}

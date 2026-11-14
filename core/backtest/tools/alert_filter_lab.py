@@ -1,7 +1,7 @@
 """T-3103: run a setup over the recorded ideas of a date range and write the result. RESEARCH ONLY: nothing here changes a
 live rule, card or setting; no Kite; every database opens read-only (mode=ro) on an after-close copy.
 
-The setup and its readings are ``backtest.alert_filter``; the tables ``backtest.alert_filter_report``. This file only
+The setup and its readings are ``shared.contracts.setup_evaluator``; the tables ``backtest.alert_filter_report``. This file only
 finds the data and prices the outcomes.
 
 Underlying bars: the Kite 5-minute cache (RESEARCH_FROM on, bars only, for indicators and the usual volume), then for a
@@ -45,7 +45,7 @@ from itertools import product
 from pathlib import Path
 from statistics import mean
 
-from backtest import alert_filter as af
+from shared.contracts import setup_evaluator as af
 from backtest import alert_filter_report as rep
 from backtest.core import file_name
 from backtest.core.recorded import KITE, RECORDED_LIVE

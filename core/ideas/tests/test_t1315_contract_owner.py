@@ -72,12 +72,26 @@ def _closing(kind, ref, subject="idea:I-SIM-1", idea_id="I-SIM-1", severity="inf
 
 @pytest.mark.parametrize("kind", ["IDEA_WITHDRAWN", "IDEA_CANCELLED", "SIGNAL_INVALIDATED", "IDEA_EXPIRED", "STOP_HIT",
                                   "TRAILING_STOP_HIT", "TARGET_1_HIT", "TIME_EXIT", "EXPIRY_EXIT"])
-def test_a_closing_event_resolves_the_ideas_open_entry_alert(store, kind):
+def test_a_closing_event_that_reached_the_user_moves_the_ideas_entry_alert_to_history(store, kind):
+    with store.connect() as conn:
+        entry = service.report_in(conn, _entry(), T0, cfg=CFG)
+        service.report_in(conn, _closing(kind, "c1", severity="action"), T0 + timedelta(minutes=5), cfg=CFG)
+        row = service.get(conn, entry["alert_id"])
+        said = service.updates(conn, "2026-10-19", "I-SIM-1")
+    assert row["state"] == "RESOLVED" and row["resolve_reason"] == "SUPERSEDED"   # old: FIRING until its TTL
+    assert [u["state"] for u in said] == ["CLOSED"], "T-3549: the end is an update first, never a silent removal"
+
+
+@pytest.mark.parametrize("kind", ["IDEA_WITHDRAWN", "IDEA_EXPIRED", "STOP_HIT"])
+def test_a_silent_closing_event_keeps_the_entry_alert_open_with_its_ended_update(store, kind):
+    """T-3549 (owner 14 Nov 2026): an INFO close (no sound, no banner) never takes the alert the user has away."""
     with store.connect() as conn:
         entry = service.report_in(conn, _entry(), T0, cfg=CFG)
         service.report_in(conn, _closing(kind, "c1"), T0 + timedelta(minutes=5), cfg=CFG)
         row = service.get(conn, entry["alert_id"])
-    assert row["state"] == "RESOLVED" and row["resolve_reason"] == "SUPERSEDED"   # old: FIRING until its TTL
+        said = service.updates(conn, "2026-10-19", "I-SIM-1")
+    assert row["state"] == "FIRING"
+    assert [u["state"] for u in said] == ["CLOSED"] and said[0]["words"].startswith("Ended ")
 
 
 def test_a_linked_trades_stop_resolves_the_ideas_entry_alert_and_nothing_else(store):
@@ -90,7 +104,7 @@ def test_a_linked_trades_stop_resolves_the_ideas_entry_alert_and_nothing_else(st
         assert service.get(conn, other["alert_id"])["state"] == "FIRING"
 
 
-def test_a_closing_fact_in_its_own_cooldown_still_resolves_the_entry(store):
+def test_a_closing_fact_in_its_own_cooldown_still_ends_the_entry_as_an_update(store):
     with store.connect() as conn:
         service.report_in(conn, _closing("IDEA_CANCELLED", "c3", at=T0), T0, cfg=CFG)      # an earlier cycle's notice
         service._resolve(conn, _closing("IDEA_CANCELLED", "x", at=T0).alert_id, T0, "TEST", "test")
@@ -98,7 +112,10 @@ def test_a_closing_fact_in_its_own_cooldown_still_resolves_the_entry(store):
         out = service.report_in(conn, _closing("IDEA_CANCELLED", "c4", at=T0 + timedelta(seconds=20)),
                                 T0 + timedelta(seconds=20), cfg=CFG)
         assert out["decision"] == "SUPPRESSED"
-        assert service.get(conn, entry["alert_id"])["state"] == "RESOLVED"
+        # T-3549: the cancellation reached nobody (cooldown), so the entry alert stays, saying it ended
+        assert service.get(conn, entry["alert_id"])["state"] == "FIRING"
+        assert [u["words"] for u in service.updates(conn, "2026-10-19", "I-SIM-1")] == [
+            "Ended 09:30: the idea was cancelled"]
 
 
 def test_committed_alerts_yaml_names_the_entry_closers_and_the_code_default_matches():
@@ -122,4 +139,12 @@ def test_withdrawing_a_stored_idea_resolves_its_entry_alert_end_to_end(store):
         assert store._withdraw(conn, "w-1", "SIMULATED older side withdrawn", at("10:20"))
     with store.connect() as conn:
         after = [dict(r) for r in conn.execute("SELECT state, resolve_reason FROM alerts WHERE idea_id='w-1' AND entry=1")]
-    assert after == [{"state": "RESOLVED", "resolve_reason": "SUPERSEDED"}]
+        said = [u["words"] for u in service.updates(conn, after_day, "w-1")] if (after_day := _session_of(conn, "w-1")) else []
+    # T-3549: a withdrawal is a silent note: the entry alert stays, with the update saying it was withdrawn
+    assert after == [{"state": "FIRING", "resolve_reason": None}]
+    assert len(said) == 1 and said[0].endswith("the idea was withdrawn")
+
+
+def _session_of(conn, idea_id):
+    got = conn.execute("SELECT session FROM alert_updates WHERE idea_id=? LIMIT 1", (idea_id,)).fetchone()
+    return got[0] if got else None

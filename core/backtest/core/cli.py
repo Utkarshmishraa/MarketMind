@@ -323,7 +323,15 @@ def main(argv: list[str] | None = None) -> int:
     q.add_argument("symbol")
     q.add_argument("family")
     q.add_argument("side", choices=["CE", "PE"])
+    sub.add_parser("multileg-check", help="T-3529: validate the multi-leg research templates and list the registered "
+                                          "rows and their controls (no data read; the run is backtest.multileg_research)")
     args = parser.parse_args(argv)
+    if args.command == "multileg-check":
+        from backtest.core import multileg
+        cfg = multileg.load_config()
+        for row in multileg.registered_rows(cfg):
+            print(f"{row['name']} (control {row['control']}): {row['status']}")
+        return 0
     from shared.observability.container_stream import mirror_to_container
     mirror_to_container()   # T-3417: a run started by hand (docker exec) also shows in `docker logs`
     config = load_config()

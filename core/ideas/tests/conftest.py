@@ -98,10 +98,10 @@ def liquid_quote_unless_testing_liquidity(request, monkeypatch):
         return {"verdict": "OK", "reasons": [], "source": "TEST", "spread_pct": 1.0, "volume_lots": 1000, "oi_lots": 5000}
     monkeypatch.setattr(liquidity, "option_quote", liquid)
 
-    async def stock_price(symbol, client_factory=None):   # T-501: the stock card's quote, stubbed like the option one
-        return {"ltp": None, "as_of": None, "source": "TEST"}, None
-    if not request.module.__name__.endswith("test_t501_equity_live_price"):   # it runs (and stubs) the real read
-        monkeypatch.setattr(liquidity, "equity_quote", stock_price)
+    async def stock_prices(symbols, client_factory=None):   # T-501: the stock cards' quotes, stubbed like the option one
+        return {liquidity.equity_symbol(s): ({"ltp": None, "as_of": None, "source": "TEST"}, None) for s in symbols}
+    if not request.module.__name__.endswith(("test_t501_equity_live_price", "test_equity_quotes_batch")):
+        monkeypatch.setattr(liquidity, "equity_quotes", stock_prices)   # equity_quote reads it too
 
     async def no_prefetch(tradingsymbols, client_factory=None, **_kw):   # T-526: no real Insight read from other tests
         return None

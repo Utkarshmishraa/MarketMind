@@ -55,7 +55,7 @@ describe('T-1917 the header by role', () => {
     const html = render(<Shell>content</Shell>, {role: 'live', access: 'owner', readOnly: false});
     expect(navOf(html).map(n => n[0])).toEqual(OWNER);
     expect(navOf(html).some(n => n[1])).toBe(false);
-    expect(tabsOf(html)).toEqual([['Today', false], ['History', false], ['Holdings', false]]);
+    expect(tabsOf(html)).toEqual([['Today', false], ['History', false], ['Strategies', false], ['Holdings', false]]);
   });
   // T-3409: AI is a page of its own, so the owner's demo switch (T-1082) takes it out of the owner's menu too
   it('the owner menu has no AI page while AI is hidden for a demo', () => {
@@ -76,7 +76,7 @@ describe('T-1953 before the role arrives', () => {
     // the page menu and page tabs (the status chips' Ready chip links System › Health for every viewer: not a page link)
     const h = header(html), menus = h.slice(h.indexOf('aria-label="Pages"'), h.indexOf('data-testid="status-chips"'));
     expect(menus).not.toMatch(/<a [^>]*href="\/(news|system|portfolio)"/);
-    expect(tabsOf(html)).toEqual([['Today', false], ['History', false], ['Holdings', true]]);
+    expect(tabsOf(html)).toEqual([['Today', false], ['History', false], ['Strategies', true], ['Holdings', true]]);   // T-3527: Strategies is owner-only
   });
   it('a held entry keeps its box: the same element class and content, hidden by visibility (never display: none)', () => {
     const css = readFileSync(path.join(here, '../lib/ui-core/ui.css'), 'utf8');

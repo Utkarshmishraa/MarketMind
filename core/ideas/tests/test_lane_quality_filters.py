@@ -13,14 +13,15 @@ from ideas.ideas.params import load_params
 UTC = timezone.utc
 NOW = datetime(2026, 11, 6, 5, 0, tzinfo=UTC)   # 10:30 IST
 CLOSE = NOW + timedelta(hours=5)
-BASE = {"quote_max_age_s": 15, "max_half_spread_pct": 1.5, "min_oi_lots": 100, "min_minutes_left": 15}
+BASE = {"quote_max_age_s": 15, "max_half_spread_pct": 1.5, "min_oi_lots": 100, "min_minutes_left": 15, "order_lots": 1,
+        "min_volume_lots": 100}
 CONTRACT = {"tradingsymbol": "IDEA26NOV10CE", "lot_size": 1000, "tick_size": 0.05}
 
 
-def _quote(bid=2.98, ask=3.0, oi=500000, volume=None):
+def _quote(bid=2.98, ask=3.0, oi=500000, volume=200000):   # T-3558: the lane judges volume (200 lots of 1000)
     return ({"tradingsymbol": CONTRACT["tradingsymbol"], "source": "KITE_WS_LIVE",
              "timestamp": (NOW - timedelta(seconds=2)).isoformat(),
-             "leg": {"bidprice": bid, "askPrice": ask, "openInterest": oi, "totalTradedVolume": volume}}, None)
+             "leg": {"bidprice": bid, "askPrice": ask, "openInterest": oi, "bidQty": 100000, "askQty": 100000, "totalTradedVolume": volume}}, None)
 
 
 def cfg(**quality):
