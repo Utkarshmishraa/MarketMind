@@ -48,6 +48,15 @@ queue:
     urgent: 30
     normal: 60
     bulk: 600
+# Bulk history spread (owner decision D2, 14 Nov 2026: "use both keys and make it 2x faster"; docs/DECISIONS.md): bulk-lane
+# /instruments/historical reads go round-robin across every logged-in key, each key through its OWN historical budget
+# above (the two keys are two separate Zerodha accounts, each with its own documented 3 req/s), so no key exceeds its
+# target. enabled: false = the fixed bulk routing of before (the tracked key first). bench_seconds_after_429: a key that
+# answers HTTP 429 leaves the bulk rotation this long (its read still fails RATE_LIMITED, never re-sent on another key).
+# UNCALIBRATED: an ARCHITECT cool-down (5 minutes, far above Kite's own rest kite_limiter.RATE_LIMIT_REST_MAX_S), not tuned.
+bulk_spread:
+  enabled: true
+  bench_seconds_after_429: 300
 # Historical candles: the most calendar days asked of Kite in ONE request, by interval (T-1548, 24 Oct 2026). The one
 # place this cap lives: read through shared/contracts/kite_history.py by the server's live-chart pager
 # (chart_history_service) and backtest/tools/fetch_history.py; the other fetchers keep smaller chunk sizes of their

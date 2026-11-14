@@ -68,7 +68,9 @@ def recorded_url() -> str:
 
 
 async def historical(client: Any, instrument_token: int, interval: str, start: datetime, end: datetime,
-                     *, oi: bool = False, close_reread: bool = False) -> list[list]:
+                     *, oi: bool = False, close_reread: bool = False, served: list | None = None) -> list[list]:
+    """Candles of one history read. ``served`` (owner decision D2) gets the account ids of the Kite keys market-data
+    sent the read on (the body's ``kite_accounts``; none when held days answered it)."""
     response = await client.get(
         historical_url(instrument_token, interval),
         params={"from": start.strftime("%Y-%m-%d %H:%M:%S"), "to": end.strftime("%Y-%m-%d %H:%M:%S"),
@@ -79,6 +81,8 @@ async def historical(client: Any, instrument_token: int, interval: str, start: d
     payload = response.json()
     if not isinstance(payload, dict) or payload.get("provider") != "KITE" or not isinstance(payload.get("candles"), list):
         raise ValueError("Insight data returned an invalid historical response")
+    if served is not None and isinstance(payload.get("kite_accounts"), list):
+        served.extend(str(a) for a in payload["kite_accounts"])
     return payload["candles"]
 
 

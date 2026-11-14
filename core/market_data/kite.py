@@ -16,6 +16,7 @@ import gzip
 import hashlib
 import io
 import json
+import logging
 import os
 import re
 import time
@@ -67,6 +68,16 @@ REFUSED = "REFUSED"
 # call. Only a key whose session ended (403 TokenException) hands its reads to another logged-in key. Account reads
 # (profile, margins, portfolio) never move between keys: the book's key while it is logged in, else the one logged-in
 # key (as before T-3391). ARCHITECT choices (spacing margins, not Kite rules).
+# Owner decision D2 (14 Nov 2026, in chat, told the Kite docs do not say whether the limit is per API key or per account
+# and told the terms clause above): "use both keys and make it 2x faster". The two keys are two separate Zerodha
+# accounts (A and B), each its own Kite Connect app with its own documented "Historical candle 3req/second"
+# (https://kite.trade/docs/connect/v3/exceptions/, retrieved 2026-11-14), so a key that spends only its own budget
+# exceeds no limit. So BULK-lane history reads (/instruments/historical only) are spread round-robin across every
+# logged-in key, each through its own limiter budget (kite_limiter ``<account>.historical``, unchanged): two keys = up to
+# twice the bulk history rate, no key ever above its own target. Still: a read is never re-sent on another key after a
+# 429; the key that answered 429 leaves the bulk rotation for kite_limits.yaml ``bulk_spread.bench_seconds_after_429``
+# (logged once); a 403 TokenException hands the read on as before; one key logged in = exactly as before; urgent and
+# normal reads keep the fixed routing above. ``bulk_spread.enabled`` (default on, owner) turns the spreading off.
 RATE_LIMIT_WAIT_MAX_S = 5.0
 RATE_LIMITED = "RATE_LIMITED"
 # T-3506: market-data's own queue for a Kite slot was full or waited past the caller lane's limit (kite_limits.yaml
@@ -84,8 +95,29 @@ LANE: contextvars.ContextVar[str | None] = contextvars.ContextVar("marketmind_ki
 # T-1976: the read in progress's upstream call record (outcome, queue wait); a Kite call made for it adds its slot wait.
 # A shared call (a coalesced history fetch, a quote batch) runs in the context of the read that started it.
 UPSTREAM: contextvars.ContextVar[dict | None] = contextvars.ContextVar("marketmind_upstream_record", default=None)
-MAX_WAIT_CALLERS = 32           # distinct caller tags counted separately per family in queue_waits (the rest: "other")
+# Owner decision D2: set by the history route, gets the account id (never a key or token) of every key whose Kite call
+# backed the read; empty when held days answered it or it shared another read's call.
+SERVED: contextvars.ContextVar[list | None] = contextvars.ContextVar("marketmind_kite_served", default=None)
+MAX_WAIT_CALLERS = 32          # distinct caller tags counted separately per family in queue_waits (the rest: "other")
 _CALLER_RE = re.compile(r"[a-z0-9][a-z0-9._-]{0,39}")
+
+
+def load_bulk_spread(path: Path | None = None) -> dict:
+    """Owner decision D2 (module note at RATE_LIMIT_WAIT_MAX_S): kite_limits.yaml ``bulk_spread``: ``enabled`` (true /
+    false) and ``bench_seconds_after_429`` (a number in (0, 3600]). A missing or malformed block is an error."""
+    import yaml
+    import kite_limiter
+    path = path or kite_limiter.LIMITS_FILE
+    block = (yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {}).get("bulk_spread")
+    if not isinstance(block, dict) or not isinstance(block.get("enabled"), bool):
+        raise ValueError(f"{path}: bulk_spread needs enabled: true|false and bench_seconds_after_429")
+    bench = block.get("bench_seconds_after_429")
+    if isinstance(bench, bool) or not isinstance(bench, (int, float)) or not 0 < bench <= 3600:
+        raise ValueError(f"{path}: bulk_spread.bench_seconds_after_429 must be a number in (0, 3600]")
+    return {"enabled": block["enabled"], "bench_seconds_after_429": float(bench)}
+
+
+log = logging.getLogger(__name__)
 
 
 def _newest_bar_age(candles: list) -> float | None:
@@ -204,6 +236,12 @@ class KiteClient:
         self.spills_by_account: dict[str, dict[str, int]] = {}
         self.rate_limited_by_account: dict[str, int] = {}
         self.last_account: str | None = None
+        # owner decision D2: bulk history reads round-robin across the logged-in keys; account -> monotonic time a key
+        # benched after a 429 rejoins the rotation; per account, the bulk history reads it was handed
+        self.bulk_spread = load_bulk_spread()
+        self._bulk_turn = 0
+        self._bulk_benched: dict[str, float] = {}
+        self.bulk_spread_by_account: dict[str, int] = {}
         from market_data.history_days import HistoryDays
         # T-1520: history held by (token, interval, day): completed days kept on disk, today's completed bars only,
         # one Kite call per missing range, identical misses in flight share it.
@@ -384,6 +422,10 @@ class KiteClient:
         if not keys:
             raise KiteError("Kite is not logged in (log in from Settings)" if account is None
                             else "This Kite account is not logged in (log in from Settings)", "UNCONFIGURED")
+        spread = (account is None and lane == "bulk" and family == "historical" and send is None
+                  and self.bulk_spread["enabled"] and len(keys) > 1)
+        if spread:
+            keys = self._bulk_rotation(keys)
         while True:
             account, api_key, token, fingerprint = self._pick(keys)
             await self._rest(family, account)
@@ -392,6 +434,8 @@ class KiteClient:
             if r.status_code == 429:                     # T-3408: every 429 counted on its key
                 self.rate_limited_by_account[account] = self.rate_limited_by_account.get(account, 0) + 1
                 self._note("http_429", account)
+                if spread:
+                    self._bench(account)
                 # committee review 13 Nov 2026: the key rests; the read is answered RATE_LIMITED, never re-sent elsewhere.
                 # T-3441: the rest goes in the key's shared slot, so every process waits it out on this key
                 self._rest_key(family, account, r)
@@ -402,6 +446,31 @@ class KiteClient:
                 keys = others
                 continue
             return r, fingerprint
+
+    def _bulk_rotation(self, keys: list[tuple[str, str, str]]) -> list[tuple[str, str, str]]:
+        """Owner decision D2: the keys of one bulk history read, the next key in the round-robin first. A key benched
+        after a 429 is left out of the turn (kept last, for the 403 hand-on only); every key benched = the lane's order
+        (today's routing: the first key rests or fails labelled)."""
+        now = time.monotonic()
+        for account in [a for a, until in self._bulk_benched.items() if until <= now]:
+            del self._bulk_benched[account]
+            log.info("kite_bulk_spread key=%s rejoins the bulk history rotation", account)
+        active = [k for k in keys if k[0] not in self._bulk_benched]
+        if not active:
+            return keys
+        turn = self._bulk_turn % len(active)
+        self._bulk_turn += 1
+        first = active[turn][0]
+        self.bulk_spread_by_account[first] = self.bulk_spread_by_account.get(first, 0) + 1
+        return active[turn:] + active[:turn] + [k for k in keys if k not in active]
+
+    def _bench(self, account: str) -> None:
+        """Owner decision D2: a key that answered 429 leaves the bulk history rotation for the configured cool-down;
+        logged once per bench (a further 429 while benched only extends it)."""
+        if account not in self._bulk_benched:
+            log.warning("kite_bulk_spread key=%s answered HTTP 429: out of the bulk history rotation for %.0f s",
+                        account, self.bulk_spread["bench_seconds_after_429"])
+        self._bulk_benched[account] = time.monotonic() + self.bulk_spread["bench_seconds_after_429"]
 
     async def _send_on(self, account: str, api_key: str, token: str, fingerprint: str, path: str, params, family: str,
                        lane: str, send) -> httpx.Response:
@@ -440,6 +509,8 @@ class KiteClient:
         self._count_wait(family, *queued)
         if (record := UPSTREAM.get()) is not None:
             record["queue_wait_ms"] = record.get("queue_wait_ms", 0.0) + queued[1]
+        if (served := SERVED.get()) is not None:
+            served.append(account)          # owner decision D2: which key served the read (an id, never a key)
         url, headers = f"{KITE_BASE}{path}", {"X-Kite-Version": "3", "Authorization": f"token {api_key}:{token}"}
         try:
             r = await (self.client.get(url, params=params, headers=headers) if send is None

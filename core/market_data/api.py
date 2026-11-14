@@ -365,6 +365,9 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
         contracts stitched by Kite), never from or into the held days; the body is labelled KITE_CONTINUOUS with the
         roll basis and the docs source (shared.contracts.kite_history.continuous_label)."""
         from datetime import datetime
+        from market_data.kite import SERVED
+        served: list[str] = []
+        SERVED.set(served)      # owner decision D2: the account ids whose keys made this read's Kite calls
         if interval not in {"minute", "3minute", "5minute", "10minute", "15minute", "30minute", "60minute", "day"}:
             raise KiteError("Unsupported historical interval", "INVALID")
         try:
@@ -392,6 +395,8 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
         # jsonable_encoder on the event loop before encoding it (375 bars ~1.1 ms, 7,500 bars ~24 ms; json.dumps
         # ~5x less). Candles are Kite JSON values (str / number), so they are encoded directly, same body.
         body.update(provider="KITE", mode="MONITOR_ONLY")
+        if served:
+            body["kite_accounts"] = sorted(set(served))
         return Response(json.dumps(body,
                                    separators=(",", ":")), media_type="application/json")
 
@@ -651,8 +656,13 @@ def kite_keys_status(kite, usage: dict | None = None) -> dict:
              "note": None if a.id in logged else
              (f"{a.label} is not logged in: its share of the Kite request budget is missing"
               + (", every read runs on the other key" if logged else ""))} for a in ACCOUNTS]
+    spread = getattr(kite, "bulk_spread", None) or {}
     return {"accounts": rows, "running_on": next((r["label"] for r in rows if order and r["account"] == order[0]), None),
-            "moved_reads": dict(getattr(kite, "spills", {}) or {})}
+            "moved_reads": dict(getattr(kite, "spills", {}) or {}),
+            # owner decision D2: bulk history reads handed to each key in turn, and the keys out of the turn after a 429
+            "bulk_history_spread": {"enabled": bool(spread.get("enabled")),
+                                    "reads_by_account": dict(getattr(kite, "bulk_spread_by_account", {}) or {}),
+                                    "benched": sorted(getattr(kite, "_bulk_benched", {}) or {})}}
 
 
 def kite_reset_day(now=None) -> str:

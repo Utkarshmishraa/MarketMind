@@ -868,7 +868,7 @@
    "when": "evening",
    "kite_heavy": true,
    "catch_up": "each",
-   "timeout_minutes": 60
+   "timeout_minutes": 120
   },
   {
    "order": 10,

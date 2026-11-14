@@ -5277,13 +5277,15 @@ settings:
     - --expiries
     - '2'
     - --max-requests
-    - '6000'
+    - '12000'
+    - --workers
+    - '4'
     schedule:
       after_close_minutes: 30
     trading_days_only: true
     catch_up: each
     backlog_last: true
-    timeout_seconds: 3600
+    timeout_seconds: 7200
     max_retries: 1
     kite_heavy: true
     require_output: true
@@ -9606,6 +9608,30 @@ settings:
   enforcement_evidence: 'shared/contracts/kite_session.py load_accounts (a malformed block, or any field other than id, label and role, is an import error); core/trades/tests/test_t3311_second_kite_account.py; core/market_data/tests/test_t3391_two_keys.py.'
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change. A second account also needs its own Kite Connect app, its session file and a daily login (local-data/reviews/2026-11-12-second-kite-account.md).'
+- id: data.kite_bulk_spread
+  group: data
+  source:
+    kind: yaml
+    file: core/config/kite_limits.yaml
+    path: bulk_spread
+  default:
+    enabled: true
+    bench_seconds_after_429: 300
+  label: Bulk history on both Kite keys
+  meaning: 'Owner decision D2 (14 Nov 2026, "use both keys and make it 2x faster"): bulk-lane history reads (backfills, the after-close band fetches, backtest fetches; /instruments/historical only) go round-robin across every logged-in Kite key, each through its own historical budget (data.kite_limits, per key), so two keys read bulk history up to twice as fast and no key exceeds its own target. Urgent and normal reads keep their fixed key. enabled false = the fixed bulk routing of before. bench_seconds_after_429: a key that answers HTTP 429 leaves the bulk rotation this long (the read fails RATE_LIMITED, never re-sent on another key); a 403 session end hands the read on as before; one key logged in = as before.'
+  unit: switch; seconds
+  range: enabled true or false; 0 < bench_seconds_after_429 <= 3600
+  risk_class: OPERATIONS
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  enforcement_evidence: 'market_data/kite.py load_bulk_spread (a missing or malformed block is an error at start), KiteClient._send / _bulk_rotation / _bench; core/market_data/tests/test_d2_bulk_history_spread.py.'
+  decided_by: USER
+  evidence:
+  - url: https://kite.trade/docs/connect/v3/exceptions/
+    title: 'Kite Connect 3 / API documentation: Exceptions and errors, API rate limit (Historical candle 3req/second; 429 Too many requests)'
+    retrieved: '2026-11-14'
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'The switch is the owner''s (default on). The 300 s cool-down is an ARCHITECT value, not tuned: tune from /health kite_keys.bulk_history_spread and each key''s http_429.'
 - id: data.kite_history_max_days
   group: data
   source:
