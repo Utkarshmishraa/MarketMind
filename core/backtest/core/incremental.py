@@ -747,8 +747,15 @@ def _compute(config: dict, root: Path, indexed: list[tuple[int, tuple]], workers
         except (ValueError, RuntimeError):
             pass
     with stop_on_term():
-        with mp.Pool(workers, initializer=_init_pool_worker, initargs=(os.getpid(), config, str(root), store, full),
-                     maxtasksperchild=int(par.get("max_tasks_per_worker", 200))) as pool:
+        held = block_stop_signals()   # T-3437: the pool's helper threads start with the stop signals blocked
+        try:
+            pool = mp.Pool(workers, initializer=_init_pool_worker, initargs=(os.getpid(), config, str(root), store, full),
+                           maxtasksperchild=int(par.get("max_tasks_per_worker", 200)))
+        except BaseException:
+            restore_signal_mask(held)
+            raise
+        with pool:
+            restore_signal_mask(held)   # a signal held during the start arrives here, inside the with (terminate runs)
             for (i, _), result in zip(indexed, pool.imap(run_unit, tasks, chunksize=1)):
                 on_result(i, result)
             pool.close()   # a finished run lets its workers leave on their own: the with's terminate() would signal them
@@ -765,6 +772,35 @@ def _compute(config: dict, root: Path, indexed: list[tuple[int, tuple]], workers
 # whose parent is gone (kill -9) gets SIGTERM from the kernel (Linux parent-death signal) and stops too.
 
 STOP_SIGNALS = ("SIGTERM", "SIGHUP")
+
+# T-3437 (13 Nov nightly, under load: "the run did not stop" in 15 s): the kernel hands a signal sent to a process to
+# any thread that does not block it. Python runs its handler only in the main thread, and a main thread waiting in a
+# lock (the parent in pool.imap, a worker in a long C call) is not woken when the signal lands on another thread (the
+# Pool's task / result / worker handlers, a worker's orphan watch): the stop then waited until the next result. The
+# helper threads now start with the stop signals blocked, so the kernel can only deliver them to the main thread.
+
+
+def block_stop_signals():
+    """Block SIGTERM / SIGHUP in this thread (threads started meanwhile inherit the block); the old mask, or None where
+    signal masks do not exist (Windows) or off the main thread."""
+    import signal
+    import threading
+    if not hasattr(signal, "pthread_sigmask") or threading.current_thread() is not threading.main_thread():
+        return None
+    sigs = {getattr(signal, n) for n in STOP_SIGNALS if hasattr(signal, n)}
+    return signal.pthread_sigmask(signal.SIG_BLOCK, sigs)
+
+
+def restore_signal_mask(held) -> None:
+    import signal
+    if held is not None:
+        signal.pthread_sigmask(signal.SIG_SETMASK, held)
+
+
+def unblock_stop_signals() -> None:
+    import signal
+    if hasattr(signal, "pthread_sigmask"):
+        signal.pthread_sigmask(signal.SIG_UNBLOCK, {getattr(signal, n) for n in STOP_SIGNALS if hasattr(signal, n)})
 
 
 class RunStopped(SystemExit):
@@ -839,5 +875,9 @@ def _init_pool_worker(parent: int, config: dict, root: str, store: dict | None, 
         sig = getattr(signal, name, None)
         if sig is not None:
             signal.signal(sig, handler)
+    # T-3437: the orphan watch starts with the stop signals blocked, so they reach this main thread; then unblock
+    # here (a worker is forked from a parent thread that blocks them; one held since the fork arrives now).
+    block_stop_signals()
     _exit_when_orphaned()
+    unblock_stop_signals()
     init_worker(config, root, store, full)
