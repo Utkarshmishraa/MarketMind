@@ -596,6 +596,33 @@ def create_app(
             return {"schema_version": news_history.SCHEMA, "known_before": moment.isoformat(), "status": "UNAVAILABLE",
                     "reason": f"the AI news store could not be read ({type(exc).__name__})", "items": [], "returned": 0}
 
+    @app.get("/v1/news/releases")
+    def news_releases(since: str, limit: int = 200, client: str = Depends(client_guard)) -> dict:
+        """T-3611: scheduled releases' own announcements as first seen (aiad.news.releases), for core market_events to
+        pair with the scheduled time. Read-only."""
+        import sqlite3
+        from datetime import UTC, datetime
+
+        from aiad.news import releases as news_releases_store
+        from aiad.news import store as news_store
+
+        require_capability(client, "news/read")
+        try:
+            moment = datetime.fromisoformat(since.replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail="since must be an ISO date-time") from exc
+        moment = moment if moment.tzinfo else moment.replace(tzinfo=UTC)
+        try:
+            conn = news_store.connect()
+            try:
+                items = news_releases_store.since(conn, moment, limit)
+            finally:
+                conn.close()
+        except sqlite3.Error as exc:
+            return {"status": "UNAVAILABLE", "reason": f"the AI news store could not be read ({type(exc).__name__})",
+                    "items": []}
+        return {"status": "OK", "since": moment.isoformat(), "items": items}
+
     @app.get("/v1/news/items/{key}")
     def news_item(key: str, client: str = Depends(client_guard)) -> dict:
         from aiad.news import store as news_store

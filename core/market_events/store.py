@@ -76,11 +76,16 @@ def to_datetime(value: datetime | date | str) -> datetime:
     return datetime.combine(value, time.min, IST)
 
 
+RELEASE_TYPES = ("MACRO_RELEASE", "RELEASE_PUBLISHED")   # T-3611: market_events.releases
+
+
 def _key(event: dict) -> tuple:
     # T-3552: one stock can have several corporate actions on one ex-date (a dividend and a bonus), so the subject is
     # part of their key
     if event["event_type"] == "CORP_ACTION":
         return event["event_type"], event.get("symbol") or "", event["date"], event.get("title") or ""
+    if event["event_type"] in RELEASE_TYPES:   # T-3611: two releases (US CPI and NFP) can share a day
+        return event["event_type"], (event.get("details") or {}).get("release") or "", event["date"]
     return event["event_type"], event.get("symbol") or "", event["date"]
 
 

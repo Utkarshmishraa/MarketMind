@@ -140,7 +140,21 @@ export interface FeedView {
 
 type Body = NewsPageBody & {reportsTotal?: number; hiddenNotNews?: number; fetchedAt?: string; ingestion?: {refreshing?: boolean; sourceCount?: number; errors?: unknown[]; sources?: unknown[]}};
 
-export interface SourceHealthView { id: string; name: string; state: string; line: string; lastItemAt: string | null; lastOkAt: string | null }
+export interface SourceHealthView { id: string; name: string; state: string; line: string; lastItemAt: string | null; lastOkAt: string | null;
+  about: string; errors: string[] }
+const CLASS_WORD: Record<string, string> = {OFFICIAL: 'official issuer', SECONDARY: 'publisher', AGGREGATOR: 'aggregator'};
+/** T-3611: a registry source's facts in one plain line: kind of source, how often read, how long kept, reuse, credit. */
+function aboutLine(o: Record<string, unknown>): string {
+  const parts: string[] = [];
+  if (typeof o.classification === 'string' && o.classification) parts.push(CLASS_WORD[o.classification] || o.classification.toLowerCase());
+  const poll = Number(o.pollingSeconds);
+  if (poll > 0) parts.push(`read at most every ${Math.round(poll / 60)} min`);
+  const days = Number(o.retentionDays);
+  if (days > 0) parts.push(`kept ${days} days`);
+  if (typeof o.redistribution === 'string' && o.redistribution.startsWith('NONE')) parts.push('shown to you only, never republished');
+  if (typeof o.attribution === 'string' && o.attribution) parts.push(o.attribution);
+  return parts.join(' · ');
+}
 const HEALTH_WORD: Record<string, string> = {OK: 'answering', FAILING: 'failing', STALE: 'no fresh answer', NEVER_READ: 'not read yet',
   DISABLED: 'switched off', DEGRADED: 'degraded', LICENSING_REVIEW: 'licence under review', DISCOVERED: 'not checked yet',
   VERIFIED: 'checked, not on yet', APPROVED: 'approved, not on yet'};
@@ -150,13 +164,17 @@ const HEALTH_WORD: Record<string, string> = {OK: 'answering', FAILING: 'failing'
  */
 export function officialSourceHealth(ingestion: {sources?: unknown[]} | null | undefined): SourceHealthView[] {
   const list = Array.isArray(ingestion?.sources) ? ingestion!.sources! : [];
-  return list.filter((s) => s && typeof s === 'object' && (s as Record<string, unknown>).tier === 'OFFICIAL').map((s) => {
+  return list.filter((s) => s && typeof s === 'object' && ['OFFICIAL', 'AGGREGATOR'].includes(String((s as Record<string, unknown>).tier))).map((s) => {
     const o = s as Record<string, unknown>;
     const state = String(o.health || 'NEVER_READ');
     const error = state === 'FAILING' && typeof o.lastError === 'string' && o.lastError ? `: ${o.lastError}` : '';
+    const history = Array.isArray(o.errorHistory) ? o.errorHistory : [];
     return {id: String(o.sourceId || ''), name: String(o.name || o.sourceId || 'Official source'), state,
       line: `${HEALTH_WORD[state] || state.toLowerCase()}${error}`,
-      lastItemAt: typeof o.lastItemAt === 'string' ? o.lastItemAt : null, lastOkAt: typeof o.lastOkAt === 'string' ? o.lastOkAt : null};
+      lastItemAt: typeof o.lastItemAt === 'string' ? o.lastItemAt : null, lastOkAt: typeof o.lastOkAt === 'string' ? o.lastOkAt : null,
+      about: aboutLine(o),
+      errors: history.flatMap((e) => (e && typeof e === 'object' && typeof (e as Record<string, unknown>).error === 'string'
+        ? [String((e as Record<string, unknown>).error)] : []))};
   });
 }
 

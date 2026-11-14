@@ -22,12 +22,13 @@ import httpx
 from shared.observability.service_token import service_headers   # T-1190
 
 import index_constituents
+from market_events import releases as rel
 from market_events import sources as src
 from market_events.store import EventStore, cache_dir, data_dir, events_between, load_config, resolve
 
 log = logging.getLogger("market_events")
 SOURCE_ORDER = ("nse_fo_ban", "nse_board_meetings", "nse_event_calendar", "nse_corporate_actions", "rbi_mpc",
-                "kite_expiries", "nifty50_constituents")
+                "kite_expiries", "nifty50_constituents", *rel.RELEASE_SOURCES)
 NSE_JSON_PARSERS = {"nse_event_calendar": src.parse_event_calendar, "nse_board_meetings": src.parse_board_meetings,
                     "nse_corporate_actions": src.parse_corporate_actions}   # T-3552: the cookie-handshake JSON sources
 
@@ -215,6 +216,9 @@ def download(config: dict, *, only: list[str] | None = None, http: src.PoliteHtt
                                                     source_url=cfg.get("source_url") or "",
                                                     stocks=bool(cfg.get("stock_expiries")))
                     meta = {"catalogue_fetched_at": catalogue.get("fetched_at")}
+                elif name in rel.RELEASE_SOURCES:   # T-3611: scheduled macro releases and their actual times
+                    events, url = _release_events(name, cfg, http, attempted, use_cache)
+                    meta = {"kind": "REVIEWED_DATA" if name == "eia_wpsr" else "DOWNLOAD"}
                 else:  # pragma: no cover - SOURCE_ORDER is closed
                     continue
                 stored = None
@@ -267,7 +271,23 @@ def age_days(last_success_at: str | None, now: datetime) -> int | None:
 
 
 ADVISORY_SOURCES = ("nse_fo_ban", "nse_board_meetings", "nse_event_calendar", "nse_corporate_actions",
-                    "nifty50_constituents")   # the NSE downloads that stall (T-216)
+                    "nifty50_constituents",   # the NSE downloads that stall (T-216)
+                    *rel.RELEASE_SOURCES)     # T-3611: context only; the AI service may be off
+
+
+def _release_events(name: str, cfg: dict, http: src.PoliteHttp, now: datetime, use_cache: bool) -> tuple[list[dict], str]:
+    """T-3611: one release source's events (market_events.releases); its errors become SourceUnavailable (last good
+    events kept, one source never stops the others)."""
+    try:
+        if name == "eia_wpsr":
+            return rel.wpsr_events(cfg, fetched_at=now), cfg["source_url"]
+        if name == "release_actuals":
+            payload, url = rel.fetch_actuals(cfg, now=now)
+            return rel.actual_events(payload, fetched_at=now, source_url=url), url
+        body, fetched = http.get(cfg["url"], use_cache=use_cache)
+        return rel.parse_ics(body.decode("utf-8", "replace"), cfg, source=name, fetched_at=fetched), cfg["url"]
+    except rel.ReleaseSourceError as exc:
+        raise src.SourceUnavailable(str(exc)) from exc
 
 
 def is_advisory() -> bool:

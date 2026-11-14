@@ -23,6 +23,21 @@ describe('official news source health', () => {
     expect(mapFeed([{items: [], ingestion: {sources}} as never]).officialSources).toHaveLength(3);
     expect(mapFeed([{items: []} as never]).officialSources).toEqual([]);
     expect(officialSourceHealth({sources: [null, 'x', {tier: 'OFFICIAL'}] as unknown[]})).toEqual([
-      {id: '', name: 'Official source', state: 'NEVER_READ', line: 'not read yet', lastItemAt: null, lastOkAt: null}]);
+      {id: '', name: 'Official source', state: 'NEVER_READ', line: 'not read yet', lastItemAt: null, lastOkAt: null, about: '', errors: []}]);
+  });
+
+  // T-3611: the registry fields (kind of source, polling, retention, reuse, credit) and the error history are shown;
+  // an aggregator is listed beside the official sources; a publisher feed still is not.
+  it('shows each registry source with its facts and recent failures', () => {
+    const rows = officialSourceHealth({sources: [
+      {sourceId: 'fed-press-all', name: 'Federal Reserve press releases', tier: 'OFFICIAL', health: 'FAILING', lastError: 'timed out',
+        classification: 'OFFICIAL', pollingSeconds: 1800, retentionDays: 90, redistribution: 'NONE: owner-only display',
+        attribution: 'Source: Federal Reserve', errorHistory: [{at: '2026-11-14T18:00:00+00:00', error: 'timed out'}, {at: 'x', error: 'HTTP 503'}]},
+      {sourceId: 'gdelt-doc', name: 'GDELT', tier: 'AGGREGATOR', health: 'DISCOVERED', classification: 'AGGREGATOR'},
+      {sourceId: 'et-markets', tier: 'PUBLISHER', health: 'OK'}]});
+    expect(rows.map((r) => r.id)).toEqual(['fed-press-all', 'gdelt-doc']);
+    expect(rows[0].about).toBe('official issuer · read at most every 30 min · kept 90 days · shown to you only, never republished · Source: Federal Reserve');
+    expect(rows[0].errors).toEqual(['timed out', 'HTTP 503']);
+    expect([rows[1].line, rows[1].about]).toEqual(['not checked yet', 'aggregator']);
   });
 });

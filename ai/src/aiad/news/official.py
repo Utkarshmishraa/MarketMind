@@ -1,4 +1,5 @@
-"""T-3609: official feeds (NSE filings, RBI, SEBI) in the one news collector: which are due, and how an item is read.
+"""T-3609: official feeds (NSE filings, RBI, SEBI; T-3611: Fed, ECB, EIA) in the one news collector: which are due, and
+how an item is read. T-3611: the GDELT article list (an AGGREGATOR) has its own reader, parse_gdelt.
 
 The list and its licence status are `aiad.news.source_list`; only ENABLED sources are fetched, each at most once per its
 cadence (polite polling, from the per-source health table). An item is read as metadata and link (title, filing subject,
@@ -9,13 +10,15 @@ into another report's story (collector.collect, grouping.same_story).
 """
 from __future__ import annotations
 
+import json
 import re
 import xml.etree.ElementTree as ET
 from datetime import UTC, datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
+from urllib.parse import urljoin
 
 from aiad.knowledge import sanitize as clean
-from aiad.news import taxonomy
+from aiad.news import releases, taxonomy
 from aiad.news.contracts import dedup_key
 from aiad.news.source_list import OFFICIAL_SOURCES
 
@@ -30,7 +33,12 @@ def enabled() -> list[dict]:
     return [s for s in OFFICIAL_SOURCES if s.get("state") == "ENABLED"]
 
 
-_IDS = frozenset(s["id"] for s in OFFICIAL_SOURCES)
+_IDS = frozenset(s["id"] for s in OFFICIAL_SOURCES if s.get("classification", "OFFICIAL") == "OFFICIAL")
+
+
+def reader_for(source: dict):
+    """The registry source's reader: GDELT's JSON article list, else the RSS reader."""
+    return parse_gdelt if source.get("reader") == "gdelt" else parse_feed
 
 
 def is_official(source_id: str | None) -> bool:
@@ -106,6 +114,8 @@ def parse_feed(source: dict, content: bytes, keyword_map: list[tuple[str, str]],
     out = []
     for entry in entries:
         name, description, link = _text(entry, "title"), _text(entry, "description"), _text(entry, "link")
+        if link.startswith("/") and source.get("link_base"):   # T-3611: EIA's feed links are site-relative
+            link = urljoin(source["link_base"], link)
         found = _SUBJECT.search(description) if filing else None
         subject = found.group(1).strip() if found else ""
         if filing:
@@ -129,10 +139,60 @@ def parse_feed(source: dict, content: bytes, keyword_map: list[tuple[str, str]],
             "region": source.get("region", "IN"), "tickers": tickers, "symbolEvidence": evidence, "macroFactors": [],
             "marketCapBucket": "LARGE", "official": True, "subject": subject, "topic": topic,
             "publishedRaw": raw_time[:60], "timePrecision": precision,
+            "release": releases.match(source["id"], item.title),   # T-3611: a scheduled release's own announcement
             "licence": (source.get("licence") or {}).get("content", "METADATA_AND_LINK"),
             # the article's one key, stable across its corrections: its link, or (a link shared by several items: NSE
             # results all link one page) the company and filing text; a re-dated or corrected item is a new VERSION
             "articleKey": (dedup_key(link, name) if link and links.count(link) == 1
                            else dedup_key(None, f"{name}|{description}", source["id"])),
+        })
+    return out
+
+
+_GDELT_SEEN = "%Y%m%dT%H%M%SZ"
+
+
+def parse_gdelt(source: dict, content: bytes, keyword_map: list[tuple[str, str]], dropped: dict | None = None) -> list[dict]:
+    """T-3611: GDELT DOC 2.0 `mode=artlist&format=json`: {"articles": [{url, title, seendate, domain, language,
+    sourcecountry, ...}]}. An AGGREGATOR: each article is its publisher's (the domain), kept as title, domain, seen time
+    and link only, and clusters with the publishers' own reports (never official). GDELT's seen time is when GDELT saw
+    it, not a publish time (precision SEEN). Tone and themes are kept only when the answer carries them: absent means
+    unknown, never neutral."""
+    from aiad.news import collector
+
+    try:
+        payload = json.loads(content)
+    except ValueError as exc:
+        raise ValueError("GDELT returned no JSON (possibly a rate-limit page)") from exc
+    articles = payload.get("articles") if isinstance(payload, dict) else None
+    if not isinstance(articles, list):
+        raise ValueError("GDELT answer has no articles list")
+    out = []
+    for a in articles[: int(source.get("max_items") or 75)]:
+        if not isinstance(a, dict):
+            continue
+        domain = re.sub(r"[^a-z0-9.-]", "", str(a.get("domain") or "").lower())[:80] or "unknown publisher"
+        item = clean.sanitize(str(a.get("title") or ""), "", str(a.get("url") or ""), max_title=260, keep_urls=False)
+        if item.dropped or not item.url:
+            if dropped is not None:
+                key = item.dropped or "no_link"
+                dropped[key] = dropped.get(key, 0) + 1
+            continue
+        try:
+            seen = datetime.strptime(str(a.get("seendate") or ""), _GDELT_SEEN).replace(tzinfo=UTC).isoformat()
+        except ValueError:
+            seen = ""
+        tone, themes = a.get("tone"), a.get("themes")
+        tickers, evidence = collector.tag_story(False, item.title, "", keyword_map)
+        out.append({
+            "title": item.title, "description": "No summary provided by source.", "link": item.url,
+            "source": domain, "publisher": domain, "supportingSources": [domain], "sourceEvidence": [domain],
+            "sourceId": source["id"], "publishedAt": seen, "region": str(a.get("sourcecountry") or "")[:40] or "GLOBAL",
+            "tickers": tickers, "symbolEvidence": evidence, "macroFactors": [], "marketCapBucket": "LARGE",
+            "official": False, "aggregator": source["name"], "timePrecision": "SEEN" if seen else "MISSING",
+            "language": str(a.get("language") or "")[:40],
+            "tone": float(tone) if isinstance(tone, (int, float)) and not isinstance(tone, bool) else None,
+            "themes": [str(t)[:60] for t in themes][:20] if isinstance(themes, list) else None,
+            "licence": "METADATA_AND_LINK", "articleKey": dedup_key(item.url, item.title),
         })
     return out

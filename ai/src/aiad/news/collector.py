@@ -378,7 +378,7 @@ def collect(active_sources: list[dict], *, fetch: Fetch = _http_fetch, workers: 
         try:
             for future in as_completed(futures, timeout=overall):
                 source = futures[future]
-                reader = official.parse_feed if source.get("tier") == "OFFICIAL" else parse_feed
+                reader = official.reader_for(source) if source.get("tier") in ("OFFICIAL", "AGGREGATOR") else parse_feed
                 try:
                     items = reader(source, future.result(timeout=timeout + 1), keyword_map, dropped)
                     raw.extend(items)
