@@ -91,6 +91,7 @@ IMPLEMENTATION_FILES = (
     "config/event_calendar.yaml", "config/option_guide.yaml",   # 5 Nov: read by shared/contracts/option_facts.py
     # T-3021: the 44 EMA family runs the live rule's own code, so the rule and its settings are backtest inputs
     "backtest/core/ema44.py", "collector/__init__.py", "collector/bars.py", "collector/config.py",
+    "collector/first_bar.py",   # T-3593: the scanner's first-bar view (collector/scanner.py imports it)
     "collector/indicators.py", "collector/replay_walk.py", "collector/rules.py", "collector/scanner.py",
     "collector/state.py", "collector/telemetry.py", "collector/types.py", "signal_mode.py", "shared/data_dirs.py",
     "config/signal_engine.yaml",
@@ -117,7 +118,8 @@ FAMILY_PARTS = {
     "44 EMA pullback": {
         "families": ("INTRADAY_44EMA_PULLBACK",), "roots": ("backtest.core.ema44",),
         "files": ("backtest/core/ema44.py", "collector/__init__.py", "collector/bars.py", "collector/config.py",
-                  "collector/indicators.py", "collector/replay_walk.py", "collector/rules.py", "collector/scanner.py",
+                  "collector/first_bar.py", "collector/indicators.py", "collector/replay_walk.py", "collector/rules.py",
+                  "collector/scanner.py",
                   "collector/state.py", "collector/telemetry.py", "collector/types.py", "shared/data_dirs.py",
                   "signal_mode.py", "config/signal_engine.yaml"),
         "layers": ("MODELLED", "REAL_OPTION"), "trial_roots": False},
