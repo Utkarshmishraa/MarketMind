@@ -59,7 +59,7 @@ export const GLOSSARY = Object.freeze([
     text: 'The ask minus the bid: what a round trip costs before any move. Shown in rupees, per lot and as a percent, against the option quality limit.'},
   // T-3403 (owner 12 Nov: the Options page was not understood): the words of its "What to check now" card. `short` (here
   // and above) is the one plain line the page prints the first time a term is on a card face (market-insight/page-words.js).
-  {id: 'straddle', term: 'Expected move (straddle)', pages: ['options'], seen: ['Expected move'],
+  {id: 'straddle', term: 'Straddle premium', pages: ['options'], seen: ['Straddle premium', 'Expected move'],
     short: 'Expected move: call + put price at the strike closest to the index, the move priced in by expiry.',
     text: 'The nearest strike’s call price plus its put price: the move in points that option prices assume by expiry. A buyer of both gains at expiry only if the index ends further than that from the strike.'},
   {id: 'written', term: 'Written (option writers)', pages: ['options'], seen: ['being written'],

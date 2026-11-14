@@ -6,7 +6,7 @@ const pages={
 '/orchestrator':['Act now','Watch','Info','price now','NIFTY and BANK NIFTY'],
 '/personal-trades':['Your trades','Last 30 days','Evening notes','Check against Kite'],   // T-3271: the rebuilt Trades cards
 '/portfolio':['Needs a look','Keep an eye on','Concentration'],
-'/market-insight':['Positions by strike','Near-price signals','Find a contract','Expected move by expiry'],
+'/market-insight':['Positions by strike','Near-price signals','Find a contract','Straddle premium · nearest strike'],
 '/chart':['Trade levels','Chart high-low','Past ideas on this symbol','Open in Trades'],
 '/news':['Your trades and holdings','Today’s ideas','Market-wide','Other stocks'],
 '/system':['Needs fixing','Trading readiness','Automation','Data collection'],
