@@ -457,18 +457,16 @@ def nightly(session: date, inbox: Path, *, get: Callable[[str], tuple[int, bytes
     if clock() < start:
         sleep((start - clock()).total_seconds())
     tries = 0
-    while True:
+    while tries == 0 or clock() < by:   # a bounded retry of one file (ends at PUBLISH_BY), not a schedule
+        if tries:
+            sleep(min(RETRY_MINUTES[min(tries, len(RETRY_MINUTES)) - 1] * 60.0, (by - clock()).total_seconds()))
         result = fetch(session, session, inbox, get=get, sleep=sleep, may_be_session=lambda d: True, now=clock())
         tries += 1
         if result["status"] != "DONE":
             return {**failed(result["reason"]), "tries": tries}
         if (inbox / name).is_file():
             return {**out, "status": "FETCHED" if result["fetched"] else "ALREADY", "tries": tries}
-        left = (by - clock()).total_seconds()
-        if left <= 0:
-            return {**failed(f"NSE had not published it by {by:%H:%M} IST ({tries} tries); the next night fetches it"),
-                    "tries": tries}
-        sleep(min(RETRY_MINUTES[min(tries, len(RETRY_MINUTES)) - 1] * 60.0, left))
+    return {**failed(f"NSE had not published it by {by:%H:%M} IST ({tries} tries); the next night fetches it"), "tries": tries}
 
 
 def default_paths() -> tuple[Path, Path]:
