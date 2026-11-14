@@ -12,8 +12,8 @@ import {furtherKiteAccounts} from '../components/system/kite-accounts-model.js';
 afterEach(() => vi.unstubAllGlobals());
 
 const answer = (status, body) => vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(body), {status, headers: {'Content-Type': 'application/json'}})));
-const TWO = {multiple: true, accounts: [{account: 'primary', label: 'A', primary: true, connected: true},
-  {account: 'second', label: 'B', primary: false, connected: false}]};
+const TWO = {multiple: true, accounts: [{account: 'primary', label: 'Account A', primary: true, role: 'tracked', connected: true},
+  {account: 'second', label: 'Account B (main)', primary: false, role: 'book', connected: false}]};
 const failed = message => ({isError: true, error: new Error(message), data: undefined, refetch: vi.fn()});
 const text = html => html.replace(/<[^>]+>/g, ' ').replace(/&#x27;/g, "'").replace(/\s+/g, ' ');
 
@@ -52,7 +52,7 @@ describe('T-3546 the further accounts are never silently missing', () => {
       .toMatchObject({state: 'empty', text: 'No further Kite account is registered.'});
     const ok = await cardsHtml({query: {isError: false, data: TWO}});
     expect(ok.cards.map(c => c.id)).toEqual(['kite-account-second']);
-    expect(text(ok.html)).toContain('Kite B (tracking)');
+    expect(text(ok.html)).toContain('Kite Account B (main)');
     const kept = await cardsHtml({query: {...failed('HTTP 502'), data: TWO}});
     expect(kept.cards.map(c => c.id)).toEqual(['kite-account-second', 'kite-accounts-state']);
     expect(text(kept.html)).toContain('Account status unavailable: HTTP 502; showing the last read.');

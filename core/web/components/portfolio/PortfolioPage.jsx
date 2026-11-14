@@ -21,7 +21,7 @@ import QuoteAge, {NoQuoteTimeNote} from './QuoteAge';
 import { mapKiteHoldings, holdingValue } from './model';
 import {PageLayout} from '@/components/ui';
 import AccountSelector from '@/components/ui/AccountSelector';
-import {useAccountChoice} from '@/lib/account-choice';
+import {accountTitle, useAccountChoice} from '@/lib/account-choice';
 import EmptyState from '@/components/ui/EmptyState';
 import ErrorState from '@/components/ui/ErrorState';
 import {ContractLink} from '@/components/chart/quick-view-context';
@@ -132,7 +132,7 @@ export default function PortfolioPage() {
   // T-2507 C (design 8.2): Holdings value, Today, Total P&L, Needs a look; cash is the Desk's Size card
   const shellSession = useShellSession();   // T-2856: the shell's one session answer (before-the-open words)
   const kpis = holdingsKpis({kite, kiteAt, kiteReason, broker, needsLook: kite ? holdingsView.actNow.length : null, showRupees, closed, session: shellSession,
-    scope: headline ? accountName(headline) : null, lastSession});
+    scope: headline ? accountTitle(headline) : null, lastSession});
   // T-3427: the holding review cards (owner only: shown where rupee values are shown), after the act-now / watch cards
   const reviewCards = showRupees ? holdingReviewCards(portfolio.review?.data) : [];
   // T-3584: Kite's mutual funds and SIPs, one card per account for the same account choice, after the stock holdings
@@ -163,16 +163,11 @@ export function chosenHoldings(data, choice) {
   return one ? {...one, groups: [one]} : data;
 }
 
-/** T-3396: an account's name on screen: its label, "(tracked)" when it is not the main book. */
-export function accountName(group) {
-  return `${group?.label || group?.account || 'Kite account'}${group?.role === 'tracked' ? ' (tracked)' : ''}`;
-}
-
 /** T-3396: one Kite holdings card per account, in the order served (the book first). Each card draws only its own
  *  account's rows and figures; an account not logged in says so and shows nothing else. */
 export function accountHoldingsCards(groups, {showRupees = false, closed = false, atOpen = null, headline = null} = {}) {
   return groups.map((g, i) => {
-    const name = accountName(g);
+    const name = accountTitle(g);
     const notLoggedIn = g.loggedIn === false;
     const kite = g.ok ? kiteFigures(g.rows || []) : null;
     const broker = notLoggedIn
