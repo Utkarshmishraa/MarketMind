@@ -155,8 +155,8 @@ def my_view(ledger, today_counts: dict[str, int] | None = None) -> dict:
     forward = my.forward_results(day_store.ledger_rows(ledger))
     rows = []
     for s in settings.strategies:
-        graded = my.grade_now(s, forward.get(s.family))
         nightly = my.nightly_of(s.family)
+        graded = my.library_grade(nightly, forward.get(s.family))   # T-3588: the one grade, the research library's
         rows.append({"id": s.id, "name": s.name, "family": s.family, "enabled": s.enabled and settings.enabled,
                      "grade": graded["grade"], "grade_word": graded["word"], "grade_label": graded["label"], "grade_forward": graded["forward"],
                      "direction": "breakout" if s.direction > 0 else "breakdown", "universe": s.universe,

@@ -61,6 +61,9 @@ class LaneDeps:
     schedule: object = None                         # shared.session.Schedule (None: the loaded one)
     pending: dict = field(default_factory=dict)     # trigger_id -> Trigger whose price read failed (kept across closes)
     mine: object = None                             # my_strategies.Settings (None: read config/my_strategies.yaml)
+    # T-3588: {family: my_strategies.library_grade} of the setups (priority_list.setup_grades, the priority list's one grade
+    # source). None: no setup is graded (a replay, a test): its alerts say Not graded, never an assumed grade
+    grades: dict | None = None
     # T-3291 capture: called each close with every contract the lane picked (contract payloads); the live lane keeps
     # their quotes taped for the rest of the session. None: nothing followed (a replay, a test)
     follow: Callable[[list[dict]], None] | None = None
