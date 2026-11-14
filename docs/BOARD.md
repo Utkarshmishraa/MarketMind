@@ -26,14 +26,14 @@ history. MIA's **Development** page reads this file.
 
 **IN REVIEW audit 13 Oct 2026:** 8 evidence-complete tickets moved to `docs/board-archive/2026-10.md`; 51 remain open for documented partial scope, required live/session checks, incomplete acceptance tests, or owner/reviewer decisions. Evidence and dispositions: `docs/reviews/2026-10/review-closure-2026-10-13.md`.
 <!-- status:start -->
-**Status at a glance** — generated 14 Nov 2026 08:07 IST (after `df5c5069c`) by `python scripts/tasks.py`; do not edit by hand.
+**Status at a glance** — generated 14 Nov 2026 08:25 IST (after `17a35dae1`) by `python scripts/tasks.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
-| Claude | 19 | 156 |  | 142 | 2097 |
+| Claude | 19 | 156 |  | 144 | 2097 |
 | Codex |  |  |  |  | 395 |
 | User |  |  |  |  | 11 |
-| **All (2830)** | **19** | **156** | **0** | **142** | **2503** |
+| **All (2832)** | **19** | **156** | **0** | **144** | **2503** |
 
 **In Progress:** T-1023 (Claude), T-3004 (Claude), T-3094 (Claude), T-3190 (Claude), T-3193 (Claude), T-3202 (Claude), T-3205 (Claude), T-3206 (Claude), T-3212 (Claude), T-3299 (Claude), T-3353 (Claude), T-3411 (Claude), T-3412 (Claude), T-3421 (Claude), T-3422 (Claude), T-3436 (Claude), T-3440 (Claude), T-3459 (Claude), T-3479 (Claude)
 
@@ -2162,6 +2162,8 @@ history. MIA's **Development** page reads this file.
 | T-3562 | P3: S3 · confirm 14 F&O symbol renames from NSE circulars (CADILAHC->ZYDUSLIFE ... ZOMATO->ETERNAL) and fetch 2016-06..2017-12 bhavcopies (owner go-ahead) before switching research to dated membership | Claude | TODO | T-3524 agent: rename candidates listed in fo_history report (UNCONFIRMED, not applied); add each to RENAMES with its NSE circular (D-004). Fetching 2016-17 files (~300 MB, NSE archives) needs the owner's go-ahead; then switch fo_membership.research_rules (owner-visible). Test: `backtest fo history tests`. |
 | T-3563 | P2 · [perf] read risk-day over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: data read risk-day 578 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 14 Nov 05:55 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Still over budget 14 Nov 07:56 IST: 682 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). |
 | T-3564 | P2 · [perf] api ideas /api/ideas/risk-day over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: API read ideas /api/ideas/risk-day 649.904 ms against its budget 500.0 ms (in-app timing, over budget for 16 min, 14 Nov 07:57 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. |
+| T-3565 | P2: S3 · readiness DATA_READY refuses a newer instrument list on a non-session day (holds 14 Nov, expects Fri 13 Nov) | Claude | TODO | Live 14 Nov 08:12 IST (Saturday): readiness says 'Not ready: the NSE F&O instrument list of Fri 13 Nov is not loaded (the collector holds 2026-11-14's)'. A list at or after the expected list day is fine; off-session the stage should be info. Fix core/ideas/system_view/readiness.py list-day comparison; test with fixed weekend clock. Test: `pytest ideas/tests/test_t3509_readiness_stages.py`. |
+| T-3566 | P3: S3 · a restarted backtest rebuild recomputed from symbol 1 (run checkpoint not reused after a clean SIGTERM stop) | Claude | TODO | Live 14 Nov 08:10-08:15: rebuild stopped by SIGTERM after 20 of 224 symbols ('finished units stay in the run checkpoint'); the restarted stale_check --rebuild printed 1/224 360ONE again. Check RunCheckpoint key (T-1549) vs the restart: version identical (c605b45d287b). Fix so finished units are reused; test. Test: `pytest backtest/tests/test_t1549_rebuild_resume.py`. |
 | T-2479 | P2 · [perf] read today over budget | Claude | DONE | Auto-created by the host watchdog's dev perf capture: data read today 4067.0 ms against its budget 500.0 ms (in-app timing, over budget for 16 min, 30 Oct 22:26 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Recovered: within budget for 24 h (last over budget 31 Oct 03:00 IST); not closed automatically, the lead closes after a live check. Live 1 Nov ~11:00 IST, off-market (10 curl reads 20 s apart + 24 h slow list with start-up reads excluded): live 8-33 ms (median 12); within budget. The old over-budget readings were the 30 Oct browser stall behind /api/shell/stream and start-up windows. Session-time regressions are caught by the slow list. |
 | T-2480 | P2 · [perf] read watchlist over budget | Claude | DONE; not on the live weighted slow list, 24 h window read 7 Nov 03:08 IST covering the 6 Nov session | Auto-created by the host watchdog's dev perf capture: data read watchlist 3358 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 30 Oct 22:28 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Still over budget 31 Oct 01:29 IST: 3312 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). Still over budget 31 Oct 17:36 IST: 700 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). 1 Nov: live 9-18 ms; rare 900 ms spikes, cause not proven (positions read from trades or the instrument list); check in session. Recovered: within budget for 24 h (last over budget 31 Oct 17:36 IST); not closed automatically, the lead closes after a live check. Over budget again 04 Nov 12:58 IST: 780 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). Recovered: within budget for 24 h (last over budget 04 Nov 12:58 IST); not closed automatically, the lead closes after a live check. 5 Nov: merged duplicates T-2743 (desk watch read); fixes today: rows_at_once, kept answers, market-data chain/quote fixes; check the in-session p95 on 6 Nov |
 | T-2481 | P2 · [perf] read status over budget | Claude | DONE | Auto-created by the host watchdog's dev perf capture: data read status 3483 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 30 Oct 22:28 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Recovered: within budget for 24 h (last over budget 30 Oct 23:59 IST); not closed automatically, the lead closes after a live check. Live 1 Nov ~11:00 IST, off-market (10 curl reads 20 s apart + 24 h slow list with start-up reads excluded): live 19-28 ms; within budget. The old over-budget readings were the 30 Oct browser stall behind /api/shell/stream and start-up windows. Session-time regressions are caught by the slow list. |
@@ -5130,6 +5132,8 @@ Generated from the task database by `python scripts/tasks.py`; do not edit by ha
 | T-3562 | 2026-11-14 |  |  |  |
 | T-3563 | 2026-11-14 |  |  |  |
 | T-3564 | 2026-11-14 |  |  |  |
+| T-3565 | 2026-11-14 |  |  |  |
+| T-3566 | 2026-11-14 |  |  |  |
 | T-2479 | 2026-10-30 |  |  | 2026-11-01 |
 | T-2480 | 2026-10-30 |  |  | 2026-11-07 |
 | T-2481 | 2026-10-30 |  |  | 2026-11-01 |
