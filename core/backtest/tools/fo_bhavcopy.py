@@ -119,6 +119,14 @@ class ChainRow(NamedTuple):
     future: float
 
 
+class FutureBar(NamedTuple):
+    """One futures contract's NSE day bar (``Store.future_bars``)."""
+    open: float
+    high: float
+    low: float
+    close: float
+
+
 def dead(row: dict) -> bool:
     """No contract traded and no open interest: a listed contract with no information."""
     return not row.get("contracts") and not row.get("open_interest")
@@ -282,6 +290,19 @@ class Store:
             for d, expiry, close in conn.execute("SELECT trade_date, expiry, close FROM fo_eod WHERE symbol = ? AND option_type = ? "
                                                  "AND trade_date < ? ORDER BY trade_date, expiry", (symbol, FUTURE_TYPE, before or "9999-99-99")):
                 out.setdefault(date.fromisoformat(d), {})[expiry] = float(close)
+        return out
+
+    def future_bars(self, symbol: str, before: str | None) -> dict[date, dict[date, "FutureBar"]]:
+        """T-3454: {expiry: {trade date: FutureBar}} of ``symbol``'s futures contracts on trade dates before ``before`` (cut in the query):
+        each contract's own NSE day bar. A row where no contract traded or a price is missing is no bar (never a stale close as a fill)."""
+        out: dict[date, dict[date, FutureBar]] = {}
+        with self.connect() as conn:
+            for d, expiry, o, h, lo, c, n in conn.execute(
+                    "SELECT trade_date, expiry, open, high, low, close, contracts FROM fo_eod WHERE symbol = ? AND option_type = ? "
+                    "AND trade_date < ? ORDER BY expiry, trade_date", (symbol, FUTURE_TYPE, before or "9999-99-99")):
+                if not n or not all(v and v > 0 for v in (o, h, lo, c)):
+                    continue
+                out.setdefault(date.fromisoformat(expiry), {})[date.fromisoformat(d)] = FutureBar(float(o), float(h), float(lo), float(c))
         return out
 
     def files(self, before: str | None) -> list[tuple[str, str, str]]:

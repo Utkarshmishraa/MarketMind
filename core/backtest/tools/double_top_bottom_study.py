@@ -644,7 +644,8 @@ def research_rule(inp) -> list[dict]:
             rows, _ = trades(s, r, "confirmed", side, found)
             for row in rows:
                 out.append(event(word, name, side, daily[row["signal"]].session, daily[row["entry_i"]].session, side * row["neck"], side * row["stop"],
-                                 side * row["target"], row["points"] / abs(row["entry"]) * 100, row["outcome"], abs(row["entry"]), abs(row["exit"])))
+                                 side * row["target"], row["points"] / abs(row["entry"]) * 100, row["outcome"], abs(row["entry"]), abs(row["exit"]),
+                                 exit_day=daily[row["exit_i"]].session))
             for p in found:
                 t = p["confirmed"]
                 if t + r.hold >= n:
