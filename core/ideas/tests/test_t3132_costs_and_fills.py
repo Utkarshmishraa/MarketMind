@@ -271,7 +271,8 @@ def test_the_close_message_is_the_one_helper_at_card_prices_and_says_so():
 def test_every_after_costs_caller_reaches_the_one_net():
     import inspect
     assert "net_of" in inspect.getsource(so._rupees) and "net_of" in inspect.getsource(paper_today.price_result)
-    assert "net_of" in inspect.getsource(pl.paper_row) and "trade_net" in inspect.getsource(net_result)
+    assert "_option_money" in inspect.getsource(pl.paper_row) and "net_of" in inspect.getsource(pl._option_money)   # T-3370
+    assert "trade_net" in inspect.getsource(net_result)
 
 
 def test_the_daily_budget_exit_slippage_reads_the_class_of_the_leg():

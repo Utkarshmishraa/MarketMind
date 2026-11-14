@@ -629,6 +629,14 @@ docker exec marketmind-prod-trades python -m trades.repair_t2980 --db /var/lib/m
 docker exec marketmind-prod-trades python -m trades.repair_t2980 --db /var/lib/mia/tracker/tracker.sqlite3 --out /var/lib/mia/tracker/repairs --apply --plan /var/lib/mia/tracker/repairs/<t2980-plan-...json>
 ```
 
+T-3370 (a): modelled charges vs Kite's charges calculation on the owner's real fills, over every day recorded (the trades
+service appends each charges check it reads to `kite-charges-checks.sqlite3` beside the tracker database, or
+`KITE_CHARGES_LOG_DB`; append-only). Read only. Test: `core/trades/tests/test_t3370_kite_charges_log.py`
+
+```powershell
+docker exec marketmind-prod-trades python -m trades.kite_charges_log [--since YYYY-MM-DD] [--json]
+```
+
 ## Release (owner merges)
 
 1. Commit by explicit path. `git push origin develop` from **PowerShell** (runs the syntax-only dev gate).

@@ -23,6 +23,7 @@ when Kite cannot answer (switched off, not logged in, refused) the answer says s
 the MODELLED ones, labelled; a leg neither can price is UNMODELLED, never a 0."""
 from __future__ import annotations
 
+import hashlib
 import logging
 import math
 import time
@@ -132,14 +133,28 @@ def _parts(model: dict) -> dict:
             "gst": model.get("gst"), "total": model.get("total")}
 
 
+CALC_PREFIX = "mm-calc-"   # legs_of: an imaginary order of a hypothetical leg (no real order behind it)
+
+
+def order_ref(order: dict) -> str | None:
+    """T-3370 (a): a one-way reference of a REAL executed order (the first 16 hex of the SHA-256 of Kite's order id), so
+    the trades service can record each order's check over time without holding the id; None for a hypothetical leg."""
+    key = str(order.get("order_id") or "")
+    if not key or key.startswith(CALC_PREFIX):
+        return None
+    return hashlib.sha256(key.encode("utf-8")).hexdigest()[:16]
+
+
 def compare(orders: list[dict], kite_rows: list, costs: dict) -> dict:
     """Per order: Kite's parts, the modelled parts and the difference (model - Kite); the summary over priced rows.
-    Kite's answer rows are matched to the orders by position and checked by symbol, side and quantity."""
+    Kite's answer rows are matched to the orders by position and checked by symbol, side and quantity. T-3370: each row
+    also carries its trade ``day`` and ``order_ref`` (None for a hypothetical leg)."""
     rows, kite_total, model_total, unmodelled, unmatched = [], 0.0, 0.0, 0, 0
     for i, order in enumerate(orders):
         answer = kite_rows[i] if isinstance(kite_rows, list) and i < len(kite_rows) else None
-        head = {k: order[k] for k in ("exchange", "tradingsymbol", "transaction_type", "product", "quantity",
-                                      "average_price")}
+        head = {**{k: order[k] for k in ("exchange", "tradingsymbol", "transaction_type", "product", "quantity",
+                                         "average_price")},
+                "day": order.get("_day") or None, "order_ref": order_ref(order)}
         if (not isinstance(answer, dict) or str(answer.get("tradingsymbol", "")).upper() != order["tradingsymbol"]
                 or str(answer.get("transaction_type", "")).upper() != order["transaction_type"]
                 or _number(answer.get("quantity")) != order["quantity"]
@@ -233,7 +248,7 @@ def legs_of(specs: list[str], day: date) -> list[dict]:
         if not math.isfinite(price) or price <= 0:
             raise ValueError("price must be positive")
         order = order_of(parts[0], parts[1], parts[2], int(parts[3]), parts[4], price)
-        out.append({"order_id": f"mm-calc-{i + 1}", "exchange": order["exchange"],
+        out.append({"order_id": f"{CALC_PREFIX}{i + 1}", "exchange": order["exchange"],
                     "tradingsymbol": order["tradingsymbol"], "transaction_type": order["transaction_type"],
                     "variety": "regular", "product": order["product"], "order_type": "MARKET",
                     "quantity": order["quantity"], "average_price": price, "_day": day.isoformat()})

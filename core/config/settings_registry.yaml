@@ -1795,8 +1795,11 @@ settings:
   - url: https://support.zerodha.com/category/trading-and-markets/trading-faqs/articles/if-i-let-my-option-positions-get-exercised-are-there-extra-charges
     title: 'Zerodha, if I let my option positions get exercised: bought options that get exercised pay STT at 0.15 % of the option''s intrinsic value (the base of exercised_pct_of_intrinsic; T-3526 re-read NSE/FATAX/73524 on 14 Nov 2026: (b) sale of an option where exercised 0.15 % from 1 Apr 2026)'
     retrieved: '2026-11-14'
+  - url: https://archives.nseindia.com/content/circulars/FATAX41919.pdf
+    title: 'NSE/FATAX/41919 (20 Aug 2019), Changes in relation to Securities Transaction Tax: from 1 Sep 2019 STT on an exercised option is levied on the intrinsic value (settlement price minus strike) instead of the settlement price (Finance (No.2) Act 2019; T-3370 paper expiry settlement)'
+    retrieved: '2026-11-14'
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: 'Finance Act 2026 rate, eff. 1 Apr 2026 (NSE circular NSE/FATAX/73524, verified 9 Oct 2026, T-295). T-1240 (22 Oct 2026): every value in this row re-read from the evidence sources and found equal.'
+  note: 'Finance Act 2026 rate, eff. 1 Apr 2026 (NSE circular NSE/FATAX/73524, verified 9 Oct 2026, T-295; T-3370 re-read the PDF 14 Nov 2026: 4(b) sale of an option where option is exercised 0.15 %, payable by the purchaser). T-1240 (22 Oct 2026): every value in this row re-read from the evidence sources and found equal.'
 - id: rules.costs_exchange
   group: rules
   source:
