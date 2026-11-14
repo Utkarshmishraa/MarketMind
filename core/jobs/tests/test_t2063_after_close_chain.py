@@ -73,6 +73,8 @@ def test_the_chain_order_runs_evidence_first_then_the_heavy_jobs_then_the_summar
     assert names.index("backtest_fetch") < names.index("session_backfill") < names.index("data_coverage")
     assert names.index("backtest_run") < names.index("backtest_stale_rebuild")   # the run rebuilds; the check is then a no-op
     assert names[-1] == chain.SUMMARY_JOB
+    # T-3606: the NSE F&O fetch is the last job before the summary (the rest never waits on NSE); the load reads the inbox before research
+    assert names[-2] == "fo_bhavcopy_fetch" and names.index("fo_eod_load") < names.index("research_rules")
 
 
 def test_one_pass_runs_the_whole_real_chain_in_order_each_job_after_the_one_before(tmp_path):

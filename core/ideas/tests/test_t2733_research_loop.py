@@ -224,7 +224,7 @@ def test_the_job_sits_after_the_backtest_and_outcomes_and_before_the_chain_summa
     jobs = yaml.safe_load((CONFIG_DIR / "batches.yaml").read_text(encoding="utf-8"))["jobs"]
     names = [j["name"] for j in jobs]
     i = names.index("research_loop")
-    assert i == names.index("chain_summary") - 1
+    assert names[i + 1:names.index("chain_summary")] == ["fo_bhavcopy_fetch"]   # T-3606: the NSE fetch that never waits goes last
     assert all(names.index(n) < i for n in ("backtest_run", "backtest_certify", "outcome_records", "paper_replay"))
     job = jobs[i]
     assert job["module"] == "ideas.research_loop" and job["schedule"]["hold"] == "night" and job["kite_heavy"]

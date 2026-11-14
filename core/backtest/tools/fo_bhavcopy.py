@@ -33,8 +33,9 @@ recorded as "no file" (a holiday the calendar did not know), and it stops at the
 shared.session, T-3604) it waits ``SESSION_PAUSE_SECONDS`` between files (owner 13 Nov 2026 allowed downloads in market hours;
 nothing here touches Kite or the live stack). ``load`` with no bhavcopy file in the inbox exits 2 and creates no store (T-3604:
 the night job ``fo_eod_load`` in config/batches.yaml runs it before ``research_rules``). T-3606: ``nightly`` (the after-close job
-``fo_bhavcopy_fetch``, right before ``fo_eod_load``) fetches the session's file into the inbox at MM_FO_BHAVCOPY_INBOX, the only
-writer (jobs mounts it read-write); a file already there is never requested again nor replaced. ``load`` only reads it.
+``fo_bhavcopy_fetch``, the chain's last step before chain_summary, never waiting for NSE) fetches the session's file into the
+inbox at MM_FO_BHAVCOPY_INBOX, the only writer (jobs mounts it read-write); a file already there is never requested again nor
+replaced. ``load`` only reads it (the night after).
 """
 from __future__ import annotations
 
@@ -409,23 +410,23 @@ def _write_new(path: Path, body: bytes) -> bool:
     return True
 
 
-# ── nightly (T-3606: the after-close job fo_bhavcopy_fetch, before fo_eod_load) ─────────────────────────────────────
+# ── nightly (T-3606: the after-close job fo_bhavcopy_fetch, the chain's last step before chain_summary) ─────────────
 # When NSE puts a session's UDiFF F&O file in its archive. NSE states no time; measured as the archive file's Last-Modified
 # (HEAD of https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_<YYYYMMDD>_F_0000.csv.zip, read 14 Nov 2026):
 # 5 Nov 18:44, 6 Nov 18:54, 9 Nov 18:59, 11 Nov 18:56, 12 Nov 19:49, 13 Nov 19:50 IST (FO.close 15:40). UNCALIBRATED: six days.
-PUBLISH_FROM = "FO.close+180m"    # first request for the day's file not before (18:40 on a regular day; earliest seen 18:44)
-PUBLISH_BY = "FO.close+300m"      # still no file then: FAILED (20:40; latest seen 19:50, plus 50 min)
-RETRY_MINUTES = (5, 10, 20, 30)   # back-off between tries of the day's file; the last one repeats (UNCALIBRATED)
+PUBLISH_FROM = "FO.close+180m"    # no request for the day's file before this (18:40 on a regular day; earliest seen 18:44)
 GAP_SESSIONS = 5                  # earlier verified sessions whose missing file the night fetches too (a missed night)
 
 
 def nightly(session: date, inbox: Path, *, get: Callable[[str], tuple[int, bytes]] = _http_get,
             sleep: Callable[[float], None] = time.sleep, now: Callable[[], datetime] | None = None, schedule=None) -> dict:
-    """The new session's F&O bhavcopy into ``inbox``, once (``fetch``: polite pacing by ``market_hours``, one request per
-    file, a file in the inbox never requested or replaced). A day that is not a session is SKIPPED; a day shared.session
-    cannot verify FAILS closed. The day's file is first asked for at ``PUBLISH_FROM`` and again with ``RETRY_MINUTES``
-    back-off until ``PUBLISH_BY``; then, or on an NSE refusal, FAILED with an ``incident`` line. Up to ``GAP_SESSIONS``
-    earlier missing files are fetched first. Status FETCHED / ALREADY / SKIPPED / FAILED."""
+    """The F&O bhavcopy of ``session`` and the missing files of up to ``GAP_SESSIONS`` earlier sessions into ``inbox``
+    (``fetch``: polite pacing by ``market_hours``, one request per file, a file in the inbox never requested or replaced).
+    It never waits for NSE: the night rest starts when the chain ends (deploy/docker/rest_cycle.py after chain_summary;
+    deploy/ops.conf gives it no clock time), so the wait is capped at now: the day's file gets ONE request, none before
+    ``PUBLISH_FROM``; not there = PENDING (exit 0) and the next night's earlier-sessions step fetches it (fo_eod_load loads
+    it then; research reads development data, a day late is fine). Not a session = SKIPPED; a day shared.session cannot
+    verify, or an NSE refusal, = FAILED with an ``incident`` line. Status FETCHED / ALREADY / PENDING / SKIPPED / FAILED."""
     import shared.session
     sched = schedule or shared.session.load()
     clock = now or shared.session.SYSTEM_CLOCK.now
@@ -440,33 +441,27 @@ def nightly(session: date, inbox: Path, *, get: Callable[[str], tuple[int, bytes
         return {**out, "status": "SKIPPED", "reason": f"{session} is not a session ({state})"}
     if state != shared.session.OPEN:
         return failed(f"{session} is not a verified session ({state}): nothing fetched")
-    start, by = (shared.session.resolve_time(v, session, sched) for v in (PUBLISH_FROM, PUBLISH_BY))
-    if start is None or by is None:
-        return failed(f"no schedule era covers {session} ({PUBLISH_FROM} / {PUBLISH_BY})")
-    start, by = (datetime.combine(session, t, shared.session.IST) for t in (start, by))
+    start = shared.session.resolve_time(PUBLISH_FROM, session, sched)
+    if start is None:
+        return failed(f"no schedule era covers {session} ({PUBLISH_FROM})")
+    start = datetime.combine(session, start, shared.session.IST)
+    had = (inbox / name).is_file()
     first = session
     for _ in range(GAP_SESSIONS):
         first = shared.session.previous_session(first, schedule=sched)
-    gap = fetch(first, session - timedelta(days=1), inbox, get=get, sleep=sleep,
-                may_be_session=lambda d: sched.is_trading_day(d) is True, now=clock())
-    out["earlier"] = {k: gap[k] for k in ("fetched", "already", "no_file")}
-    if gap["status"] != "DONE":
-        return failed(gap["reason"])
-    if (inbox / name).is_file():
-        return {**out, "status": "ALREADY", "tries": 0}
-    if clock() < start:
-        sleep((start - clock()).total_seconds())
-    tries = 0
-    while tries == 0 or clock() < by:   # a bounded retry of one file (ends at PUBLISH_BY), not a schedule
-        if tries:
-            sleep(min(RETRY_MINUTES[min(tries, len(RETRY_MINUTES)) - 1] * 60.0, (by - clock()).total_seconds()))
-        result = fetch(session, session, inbox, get=get, sleep=sleep, may_be_session=lambda d: True, now=clock())
-        tries += 1
-        if result["status"] != "DONE":
-            return {**failed(result["reason"]), "tries": tries}
-        if (inbox / name).is_file():
-            return {**out, "status": "FETCHED" if result["fetched"] else "ALREADY", "tries": tries}
-    return {**failed(f"NSE had not published it by {by:%H:%M} IST ({tries} tries); the next night fetches it"), "tries": tries}
+    asked_today = clock() >= start          # before NSE publishes, the day's file is not asked for at all
+    last = session if asked_today else session - timedelta(days=1)
+    result = fetch(first, last, inbox, get=get, sleep=sleep, now=clock(),
+                   may_be_session=lambda d: d == session or sched.is_trading_day(d) is True)
+    got_today = not had and (inbox / name).is_file()
+    out["earlier"] = {"fetched": result["fetched"] - got_today,
+                      "no_file": [d for d in result["no_file"] if d != session.isoformat()]}
+    if result["status"] != "DONE":
+        return failed(result["reason"])
+    if had or got_today:
+        return {**out, "status": "ALREADY" if had else "FETCHED"}
+    when = "NSE had not published it yet" if asked_today else f"not asked before {start:%H:%M} IST (NSE publishes after it)"
+    return {**out, "status": "PENDING", "reason": f"{when}; the next night fetches it (earlier sessions)"}
 
 
 def default_paths() -> tuple[Path, Path]:

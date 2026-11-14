@@ -254,35 +254,35 @@
 <text class="mm-t mm-small mm-crit-text" x="588" y="1048" text-anchor="end" font-size="12" fill="currentColor">Kite</text>
 <text class="mm-t mm-small mm-muted" x="14" y="1066" text-anchor="start" font-size="12" fill="currentColor">48</text>
 <text class="mm-t mm-small" x="34" y="1066" text-anchor="start" font-size="12" fill="currentColor">16:00</text>
-<text class="mm-t mm-small mm-strong" x="76" y="1066" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">fo_bhavcopy_fetch</text>
-<text class="mm-t mm-small mm-muted" x="252" y="1066" text-anchor="start" font-size="12" fill="currentColor">fetches the session&#x27;s NSE F&amp;O end-of-day file into the inbox once NSE publishes it</text>
+<text class="mm-t mm-small mm-strong" x="76" y="1066" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">fo_eod_load</text>
+<text class="mm-t mm-small mm-muted" x="252" y="1066" text-anchor="start" font-size="12" fill="currentColor">loads the NSE F&amp;O end-of-day files from the inbox into the F&amp;O store the option research rows read</text>
+<text class="mm-t mm-small mm-muted" x="548" y="1066" text-anchor="end" font-size="12" fill="currentColor">heavy</text>
+<text class="mm-t mm-small mm-crit-text" x="588" y="1066" text-anchor="end" font-size="12" fill="currentColor">Kite</text>
 <text class="mm-t mm-small mm-muted" x="14" y="1084" text-anchor="start" font-size="12" fill="currentColor">49</text>
 <text class="mm-t mm-small" x="34" y="1084" text-anchor="start" font-size="12" fill="currentColor">16:00</text>
-<text class="mm-t mm-small mm-strong" x="76" y="1084" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">fo_eod_load</text>
-<text class="mm-t mm-small mm-muted" x="252" y="1084" text-anchor="start" font-size="12" fill="currentColor">loads the NSE F&amp;O end-of-day files from the inbox into the F&amp;O store the option research rows read</text>
+<text class="mm-t mm-small mm-strong" x="76" y="1084" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">research_rules</text>
+<text class="mm-t mm-small mm-muted" x="252" y="1084" text-anchor="start" font-size="12" fill="currentColor">the research rule library: each pre-registered rule on development and forward sessions, its tier and where it fired today</text>
 <text class="mm-t mm-small mm-muted" x="548" y="1084" text-anchor="end" font-size="12" fill="currentColor">heavy</text>
 <text class="mm-t mm-small mm-crit-text" x="588" y="1084" text-anchor="end" font-size="12" fill="currentColor">Kite</text>
 <text class="mm-t mm-small mm-muted" x="14" y="1102" text-anchor="start" font-size="12" fill="currentColor">50</text>
 <text class="mm-t mm-small" x="34" y="1102" text-anchor="start" font-size="12" fill="currentColor">16:00</text>
-<text class="mm-t mm-small mm-strong" x="76" y="1102" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">research_rules</text>
-<text class="mm-t mm-small mm-muted" x="252" y="1102" text-anchor="start" font-size="12" fill="currentColor">the research rule library: each pre-registered rule on development and forward sessions, its tier and where it fired today</text>
-<text class="mm-t mm-small mm-muted" x="548" y="1102" text-anchor="end" font-size="12" fill="currentColor">heavy</text>
-<text class="mm-t mm-small mm-crit-text" x="588" y="1102" text-anchor="end" font-size="12" fill="currentColor">Kite</text>
+<text class="mm-t mm-small mm-strong" x="76" y="1102" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">alert_confidence</text>
+<text class="mm-t mm-small mm-muted" x="252" y="1102" text-anchor="start" font-size="12" fill="currentColor">the confidence label&#x27;s figures from the forward record</text>
 <text class="mm-t mm-small mm-muted" x="14" y="1120" text-anchor="start" font-size="12" fill="currentColor">51</text>
 <text class="mm-t mm-small" x="34" y="1120" text-anchor="start" font-size="12" fill="currentColor">16:00</text>
-<text class="mm-t mm-small mm-strong" x="76" y="1120" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">alert_confidence</text>
-<text class="mm-t mm-small mm-muted" x="252" y="1120" text-anchor="start" font-size="12" fill="currentColor">the confidence label&#x27;s figures from the forward record</text>
+<text class="mm-t mm-small mm-strong" x="76" y="1120" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">pullback_outcomes</text>
+<text class="mm-t mm-small mm-muted" x="252" y="1120" text-anchor="start" font-size="12" fill="currentColor">what happened after each AI pullback read</text>
+<text class="mm-t mm-small mm-crit-text" x="588" y="1120" text-anchor="end" font-size="12" fill="currentColor">Kite</text>
 <text class="mm-t mm-small mm-muted" x="14" y="1138" text-anchor="start" font-size="12" fill="currentColor">52</text>
 <text class="mm-t mm-small" x="34" y="1138" text-anchor="start" font-size="12" fill="currentColor">16:00</text>
-<text class="mm-t mm-small mm-strong" x="76" y="1138" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">pullback_outcomes</text>
-<text class="mm-t mm-small mm-muted" x="252" y="1138" text-anchor="start" font-size="12" fill="currentColor">what happened after each AI pullback read</text>
+<text class="mm-t mm-small mm-strong" x="76" y="1138" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">research_loop</text>
+<text class="mm-t mm-small mm-muted" x="252" y="1138" text-anchor="start" font-size="12" fill="currentColor">bounded search, live-vs-backtest drift, morning research report, candidates for approval</text>
+<text class="mm-t mm-small mm-muted" x="548" y="1138" text-anchor="end" font-size="12" fill="currentColor">heavy</text>
 <text class="mm-t mm-small mm-crit-text" x="588" y="1138" text-anchor="end" font-size="12" fill="currentColor">Kite</text>
 <text class="mm-t mm-small mm-muted" x="14" y="1156" text-anchor="start" font-size="12" fill="currentColor">53</text>
 <text class="mm-t mm-small" x="34" y="1156" text-anchor="start" font-size="12" fill="currentColor">16:00</text>
-<text class="mm-t mm-small mm-strong" x="76" y="1156" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">research_loop</text>
-<text class="mm-t mm-small mm-muted" x="252" y="1156" text-anchor="start" font-size="12" fill="currentColor">bounded search, live-vs-backtest drift, morning research report, candidates for approval</text>
-<text class="mm-t mm-small mm-muted" x="548" y="1156" text-anchor="end" font-size="12" fill="currentColor">heavy</text>
-<text class="mm-t mm-small mm-crit-text" x="588" y="1156" text-anchor="end" font-size="12" fill="currentColor">Kite</text>
+<text class="mm-t mm-small mm-strong" x="76" y="1156" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">fo_bhavcopy_fetch</text>
+<text class="mm-t mm-small mm-muted" x="252" y="1156" text-anchor="start" font-size="12" fill="currentColor">fetches the session&#x27;s NSE F&amp;O end-of-day file into the inbox if NSE has published it, else the next night (never waits)</text>
 <text class="mm-t mm-small mm-muted" x="14" y="1174" text-anchor="start" font-size="12" fill="currentColor">54</text>
 <text class="mm-t mm-small" x="34" y="1174" text-anchor="start" font-size="12" fill="currentColor">16:00</text>
 <text class="mm-t mm-small mm-strong" x="76" y="1174" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">chain_summary</text>

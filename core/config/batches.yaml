@@ -931,26 +931,9 @@ jobs:
     max_retries: 0          # the next night runs it again
     kite_heavy: true        # CPU work beside the live stack: also deferred inside the live window
 
-  - name: fo_bhavcopy_fetch
-    # T-3606: the session's NSE UDiFF F&O bhavcopy (public archive, no Kite) into the inbox (local-data/bhavcopy-inbox/fo at
-    # MM_FO_BHAVCOPY_INBOX; jobs is its one writer), right before fo_eod_load. Not a session: SKIPPED; a day shared.session cannot
-    # verify: FAILED (fail closed). NSE publishes after the close (Last-Modified 18:44-19:50 IST, 5-13 Nov 2026), so the first request
-    # waits for fo_bhavcopy.PUBLISH_FROM (FO.close+180m) and retries with back-off until PUBLISH_BY (FO.close+300m), then FAILED with an
-    # INCIDENT line; the chain's later jobs wait with it (UNCALIBRATED). One request per file, polite pace (market_hours); a file in
-    # the inbox is never requested again nor replaced. Up to 5 earlier missing session files come too (a missed night).
-    module: backtest.tools.fo_bhavcopy
-    args: ["nightly", "--session", "{session}"]
-    schedule: {after_close_minutes: 30}      # T-2063: the chain start (16:00 IST); runs in chain order
-    trading_days_only: true
-    catch_up: latest
-    timeout_seconds: 21600    # the chain start (16:00) to PUBLISH_BY (20:40) plus the earlier files
-    max_retries: 0            # the next night fetches a missed file (earlier sessions)
-    config_error_exit_codes: [2]
-    require_output: false
-
   - name: fo_eod_load
     # T-3604: the T-3449 F&O end-of-day store (<data root>/fo_eod/fo_eod.sqlite3) from the NSE F&O bhavcopy inbox (local-data/bhavcopy-inbox/fo,
-    # at MM_FO_BHAVCOPY_INBOX; fo_bhavcopy_fetch fills it just before), listed right before research_rules, which reads the store for the option rows
+    # at MM_FO_BHAVCOPY_INBOX: what is already in it; T-3606 fo_bhavcopy_fetch adds files at the chain's end, loaded the night after), listed right before research_rules, which reads the store for the option rows
     # (fo_eod: true; a missing store fails such a row). Files already in with the same bytes are skipped unparsed; a changed file replaces
     # its day. No file in the inbox exits 2 (config error) and creates no store. Local files only: no Kite call, no NSE request.
     module: backtest.tools.fo_bhavcopy
@@ -1034,6 +1017,25 @@ jobs:
     kite_heavy: true        # CPU beside the live stack: under the live-window guard
     config_error_exit_codes: [2]   # idea database not found
     require_output: false          # a night with nothing new to search is a normal result
+
+  - name: fo_bhavcopy_fetch
+    # T-3606: the session's NSE UDiFF F&O bhavcopy (public archive, no Kite) into the inbox (local-data/bhavcopy-inbox/fo at
+    # MM_FO_BHAVCOPY_INBOX; jobs is its one writer). Lead 14 Nov 2026: the chain never waits on NSE, so it is the LAST job before
+    # chain_summary and the night rest (which starts when the chain ends; deploy/ops.conf gives the rest no clock time, so the
+    # wait is capped at now): ONE request for the day's file, none before fo_bhavcopy.PUBLISH_FROM (FO.close+180m: NSE's archive
+    # Last-Modified was 18:44-19:50 IST on 5-13 Nov 2026, UNCALIBRATED); not there = PENDING (exit 0), fetched the next night with
+    # up to 5 earlier missing session files (a missed night), loaded by that night's fo_eod_load (research reads development
+    # data, a day late is fine). Not a session: SKIPPED; a day shared.session cannot verify, or an NSE refusal: FAILED with an
+    # INCIDENT line. Polite pace (market_hours, one request per file); a file in the inbox is never requested again nor replaced.
+    module: backtest.tools.fo_bhavcopy
+    args: ["nightly", "--session", "{session}"]
+    schedule: {after_close_minutes: 30}      # in the chain; listed before chain_summary, after every other job
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 600      # at most six files (30 s each at worst) and their polite gaps; never a wait for NSE
+    max_retries: 0            # the next night fetches a missed file (earlier sessions)
+    config_error_exit_codes: [2]
+    require_output: false
 
   - name: chain_summary
     # T-2063 (owner 26 Oct): the chain's LAST job. Checks every job's recorded result for the session, writes ONE

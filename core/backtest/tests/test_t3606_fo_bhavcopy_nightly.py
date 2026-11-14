@@ -1,12 +1,13 @@
-"""T-3606: the after-close job fo_bhavcopy_fetch fetches the session's NSE UDiFF F&O bhavcopy into the inbox before fo_eod_load:
-not a session = SKIPPED, an unverified day fails closed, the first request waits for NSE's publication (PUBLISH_FROM) and retries
-with back-off until PUBLISH_BY, then FAILED with an incident line; a file already in the inbox is never requested nor replaced; jobs
-is the inbox's one writer. Mocked HTTP and a fixed clock. Fails on the old code: ``nightly`` and the job did not exist, the inbox
-was read-only in jobs and owned by ops, and a fetched file replaced one that appeared meanwhile.
+"""T-3606: the after-close job fo_bhavcopy_fetch fetches the session's NSE UDiFF F&O bhavcopy into the inbox as the chain's last job
+before chain_summary, never waiting for NSE (the night rest starts when the chain ends): one request for the day's file, none before
+PUBLISH_FROM; not there = PENDING, fetched the next night with up to GAP_SESSIONS earlier missing files. Not a session = SKIPPED, an
+unverified day or an NSE refusal = FAILED with an incident line; a file in the inbox is never requested nor replaced; jobs is the
+inbox's one writer. Mocked HTTP and a fixed clock. Fails on the old code: ``nightly`` and the job did not exist, the inbox was
+read-only in jobs and owned by ops, and a fetched file replaced one that appeared meanwhile.
 """
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -35,25 +36,30 @@ class Clock:
 
 
 class Nse:
-    """Mocked NSE archive: the session's file is published at ``published`` (IST); every request is recorded with its time."""
+    """Mocked NSE archive: every URL in ``published`` answers 200 (or ``status``), any other 404; requests recorded."""
 
-    def __init__(self, clock: Clock, published: datetime | None, status: int = 200) -> None:
-        self.clock, self.published, self.status, self.asked = clock, published, status, []
+    def __init__(self, published: set[str], status: int = 200) -> None:
+        self.published, self.status, self.asked = published, status, []
 
     def __call__(self, url: str) -> tuple[int, bytes]:
-        self.asked.append((url, self.clock.now()))
-        if self.published is None or self.clock.now() < self.published:
+        self.asked.append(url)
+        if url not in self.published:
             return 404, b""
         return self.status, (ZIP if self.status == 200 else b"")
 
 
+def earlier(n: int = fb.GAP_SESSIONS) -> list[date]:
+    sched, day, out = shared.session.load(), FRI, []
+    for _ in range(n):
+        day = shared.session.previous_session(day, schedule=sched)
+        out.append(day)
+    return out
+
+
 @pytest.fixture()
 def inbox(tmp_path):
-    """The inbox with the five earlier sessions' files already in (so only the session's file is asked for)."""
-    sched = shared.session.load()
-    day = FRI
-    for _ in range(fb.GAP_SESSIONS):
-        day = shared.session.previous_session(day, schedule=sched)
+    """The inbox with the earlier sessions' files already in (so only the session's file is asked for)."""
+    for day in earlier():
         (tmp_path / fb.file_url(day)[0]).write_bytes(b"PK earlier")
     return tmp_path
 
@@ -66,39 +72,42 @@ def at(hh, mm, day=FRI):
     return datetime(day.year, day.month, day.day, hh, mm, tzinfo=IST)
 
 
-def test_waits_for_publication_then_backs_off_until_the_file_is_there(inbox):
-    clock = Clock(at(16, 5).astimezone(timezone.utc))            # the chain reaches the job at 16:05 IST
-    nse = Nse(clock, published=at(18, 56))
+def test_after_publication_the_file_is_fetched_with_one_request(inbox):
+    clock, nse = Clock(at(19, 55)), Nse({fb.file_url(FRI)[1]})
     out = run(inbox, clock, nse)
-    name = fb.file_url(FRI)[0]
-    assert out["status"] == "FETCHED" and (inbox / name).read_bytes() == ZIP
-    assert [u for u, _ in nse.asked] == [fb.file_url(FRI)[1]] * 4    # one file, four tries
-    times = [t.astimezone(IST).strftime("%H:%M") for _, t in nse.asked]
-    assert times == ["18:40", "18:45", "18:55", "19:15"]             # PUBLISH_FROM, then 5 / 10 / 20 min back-off
-    assert out["tries"] == 4 and "incident" not in out
+    assert out["status"] == "FETCHED" and (inbox / fb.file_url(FRI)[0]).read_bytes() == ZIP
+    assert nse.asked == [fb.file_url(FRI)[1]] and clock.sleeps == [] and "incident" not in out
 
 
-def test_not_published_by_the_deadline_fails_closed_with_an_incident(inbox):
-    clock = Clock(at(16, 5))
-    nse = Nse(clock, published=None)
+def test_the_chain_never_waits_for_nse(inbox):
+    clock, nse = Clock(at(17, 30)), Nse(set())                       # before PUBLISH_FROM (18:40): no request, no wait
     out = run(inbox, clock, nse)
-    assert out["status"] == "FAILED" and "20:40" in out["incident"] and fb.file_url(FRI)[0] in out["incident"]
-    assert nse.asked[-1][1].astimezone(IST) == at(20, 40)            # the last try at PUBLISH_BY, none after it
-    assert len(nse.asked) == 7 and not (inbox / fb.file_url(FRI)[0]).exists()
-    gaps = [b[1] - a[1] for a, b in zip(nse.asked, nse.asked[1:])]
-    assert all(g >= timedelta(minutes=5) for g in gaps)              # never faster than the first back-off
+    assert out["status"] == "PENDING" and "18:40" in out["reason"] and nse.asked == [] and clock.sleeps == []
+    clock = Clock(at(19, 0))                                          # after it but NSE late: one request, no retry, no wait
+    out = run(inbox, clock, nse)
+    assert out["status"] == "PENDING" and nse.asked == [fb.file_url(FRI)[1]] and clock.sleeps == []
+    assert not (inbox / fb.file_url(FRI)[0]).exists()
 
 
-def test_an_nse_refusal_stops_at_once(inbox):
-    clock = Clock(at(19, 0))
-    nse = Nse(clock, published=at(18, 0), status=403)
+def test_a_missed_night_is_picked_up_the_next_night(tmp_path):
+    days = earlier(2)
+    for day in earlier()[2:]:
+        (tmp_path / fb.file_url(day)[0]).write_bytes(b"PK earlier")
+    clock, nse = Clock(at(17, 30)), Nse({fb.file_url(d)[1] for d in days})
+    out = run(tmp_path, clock, nse)
+    assert out["status"] == "PENDING" and out["earlier"]["fetched"] == 2
+    assert all((tmp_path / fb.file_url(d)[0]).read_bytes() == ZIP for d in days)
+    assert clock.sleeps == [fb.PAUSE_SECONDS]                         # polite gap between the two NSE requests
+
+
+def test_an_nse_refusal_fails_with_an_incident(inbox):
+    clock, nse = Clock(at(19, 55)), Nse({fb.file_url(FRI)[1]}, status=403)
     out = run(inbox, clock, nse)
     assert out["status"] == "FAILED" and "403" in out["incident"] and len(nse.asked) == 1
 
 
 def test_not_a_session_is_skipped_and_an_unverified_day_fails_closed(inbox):
-    clock = Clock(at(19, 0, date(2026, 11, 14)))
-    nse = Nse(clock, published=at(18, 0))
+    clock, nse = Clock(at(19, 55, date(2026, 11, 14))), Nse(set())
     assert run(inbox, clock, nse, session=date(2026, 11, 14))["status"] == "SKIPPED"        # Saturday
     unknown = date(2031, 1, 6)                                                                # a Monday no calendar covers
     assert shared.session.load().day_state(unknown) == shared.session.UNKNOWN
@@ -110,8 +119,7 @@ def test_not_a_session_is_skipped_and_an_unverified_day_fails_closed(inbox):
 def test_a_file_in_the_inbox_is_never_requested_nor_replaced(inbox):
     name = fb.file_url(FRI)[0]
     (inbox / name).write_bytes(b"PK loaded")
-    clock = Clock(at(19, 30))
-    nse = Nse(clock, published=at(18, 0))
+    clock, nse = Clock(at(19, 55)), Nse({fb.file_url(FRI)[1]})
     assert run(inbox, clock, nse)["status"] == "ALREADY"
     assert nse.asked == [] and (inbox / name).read_bytes() == b"PK loaded"
 
@@ -128,20 +136,23 @@ def test_a_file_that_appears_while_downloading_is_kept(tmp_path):
     assert sorted(p.name for p in tmp_path.iterdir()) == [name]
 
 
-def test_the_cli_exits_1_with_an_incident_line(tmp_path, capsys, monkeypatch):
+def test_the_cli_exits_1_with_an_incident_line_and_0_when_pending(tmp_path, capsys, monkeypatch):
     monkeypatch.setattr(fb, "nightly", lambda session, inbox: {"status": "FAILED", "incident": "F&O bhavcopy X not fetched: y"})
     assert fb.main(["nightly", "--session", "2026-11-13", "--dir", str(tmp_path)]) == 1
     assert "INCIDENT: F&O bhavcopy X not fetched: y" in capsys.readouterr().err
+    monkeypatch.setattr(fb, "nightly", lambda session, inbox: {"status": "PENDING", "reason": "later"})
+    assert fb.main(["nightly", "--session", "2026-11-13", "--dir", str(tmp_path)]) == 0
 
 
-def test_the_job_fetches_before_the_load_and_jobs_is_the_inbox_one_writer():
+def test_the_fetch_is_the_chain_last_job_and_jobs_is_the_inbox_one_writer():
     import yaml
     jobs = yaml.safe_load((REPO / "core" / "config" / "batches.yaml").read_text(encoding="utf-8"))["jobs"]
     names = [j["name"] for j in jobs]
     job = jobs[names.index("fo_bhavcopy_fetch")]
-    assert names.index("fo_bhavcopy_fetch") + 1 == names.index("fo_eod_load")
+    assert names[-2:] == ["fo_bhavcopy_fetch", "chain_summary"]
+    assert names.index("fo_eod_load") < names.index("research_rules")
     assert job["module"] == "backtest.tools.fo_bhavcopy" and job["args"] == ["nightly", "--session", "{session}"]
-    assert job["trading_days_only"] is True and not job.get("kite_heavy")
+    assert job["trading_days_only"] is True and not job.get("kite_heavy") and job["timeout_seconds"] <= 600
     compose = yaml.safe_load((REPO / "deploy" / "docker" / "compose.yaml").read_text(encoding="utf-8"))["services"]
     target = compose["jobs"]["environment"]["MM_FO_BHAVCOPY_INBOX"]
     mounts = {(svc, m["target"]): m for svc, spec in compose.items() for m in spec.get("volumes") or []
