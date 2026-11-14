@@ -398,7 +398,9 @@ def services_item(cards: list[dict]) -> dict[str, Any]:
 def jobs_item(cards: list[dict]) -> dict[str, Any]:
     card = next((c for c in cards if c.get("id") == "jobs"), None) or {}
     if card.get("health") == "WARN":
-        return _item("jobs", WATCH, card.get("message") or "A nightly job failed", glance="A job failed")
+        # T-3468: a job whose latest run failed, or only an earlier run in the last 24 h (the latest ran again)
+        glance = "A job failed" if card.get("jobs_state") == "FAILED" or not card.get("jobs_state") else "A run failed"
+        return _item("jobs", WATCH, card.get("message") or "A nightly job failed", glance=glance)
     if card.get("health") in (None, "UNAVAILABLE"):
         return _item("jobs", WATCH, card.get("message") or "Nightly job state not known", glance="Not known")
     return _item("jobs", INFO, "Nightly jobs fine", glance="Fine")
