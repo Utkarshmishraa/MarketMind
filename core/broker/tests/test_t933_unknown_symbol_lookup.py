@@ -79,46 +79,6 @@ def isolated_providers(monkeypatch, tmp_path):
     return calls
 
 
-def test_first_unknown_lookup_probes_each_provider_once(isolated_providers):
-    calls = isolated_providers
-
-    result = tis.scan_single_ticker("NOSUCHSYM")
-
-    assert result.get("error") == "insufficient_data"
-    assert result["attemptedExchanges"] == ["NSE", "BSE"]
-    # One dump per exchange, one Yahoo probe per candidate suffix, one Stooq fetch; no duplicate yfinance probe.
-    assert calls == Counter({
-        "instruments:NSE": 1,
-        "instruments:BSE": 1,
-        "yfinance:NOSUCHSYM.NS": 1,
-        "yfinance:NOSUCHSYM.BO": 1,
-        "yfinance:NOSUCHSYM": 1,
-        "http:stooq.com": 1,
-    })
-
-
-def test_repeat_unknown_lookup_after_memory_cache_expiry_makes_no_provider_call(isolated_providers, monkeypatch):
-    calls = isolated_providers
-    tis.scan_single_ticker("NOSUCHSYM")
-    calls.clear()
-    monkeypatch.setattr(market_data_service, "_CACHE", _empty_cache())  # the 5-minute in-memory cache has expired
-
-    result = tis.scan_single_ticker("NOSUCHSYM")
-
-    assert result.get("error") == "insufficient_data"
-    assert sum(calls.values()) == 0, calls
-
-
-def test_instrument_dump_is_downloaded_once_for_several_unknown_symbols(isolated_providers):
-    calls = isolated_providers
-
-    for symbol in ("NOSUCHA", "NOSUCHB", "NOSUCHC"):
-        tis.scan_single_ticker(symbol)
-
-    assert calls["instruments:NSE"] == 1
-    assert calls["instruments:BSE"] == 1
-
-
 def test_short_history_still_falls_back_to_yfinance(isolated_providers, monkeypatch):
     """The direct yfinance fallback stays for a symbol that is not known-missing (short cached history)."""
     calls = isolated_providers

@@ -356,24 +356,6 @@ export async function triggerTickerScan(payload = {}) {
   return response.json();
 }
 
-export async function getTickerAnalysis(symbol, exchange = '', force = false) {
-  const params = new URLSearchParams();
-  if (exchange) params.set('exchange', exchange);
-  if (force) params.set('force', 'true');
-  const query = params.toString();
-  const response = await tracedFetch(`/api/broker/tickers/${encodeURIComponent(symbol)}/analysis${query ? `?${query}` : ''}`, { cache: 'no-store' });
-  if (!response.ok) {
-    let message = `Failed to fetch analysis for ${symbol}`;
-    try {
-      const body = await response.json();
-      if (body?.detail) message = body.detail;
-      else if (body?.message) message = body.message;
-    } catch {}
-    throw new Error(message);
-  }
-  return response.json();
-}
-
 // ── Broker account management ─────────────────────────────────────────────────
 export async function getBrokerAccounts() {
   const res = await tracedFetch('/api/broker/accounts', { cache: 'no-store' });

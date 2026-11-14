@@ -352,7 +352,7 @@ domains:
           - {path: core/backtest/tools/live_session_recorder.py, reason: "session recorder started by the jobs loop (batches.yaml loop.recorder); stops itself at the stop time", ticket: T-1162}
           - {path: core/broker/src/controllers/news_controller.py, reason: "WebSocket push loop per connected client", ticket: T-1162}
           - {path: core/broker/src/controllers/ticker_controller.py, reason: "SSE stream loop per connected client", ticket: T-1162}
-          - {path: core/broker/src/services/ticker_intelligence_service.py, reason: "reviewed T-1252, stays: the ticker scanner refreshes the server's in-memory scan state (every TICKER_SCAN_INTERVAL_SECONDS in session, once after the close) that its SSE stream and routes serve; a batches.yaml subprocess cannot feed that stream", ticket: T-1252}
+          - {path: core/broker/src/services/ticker_intelligence_service.py, reason: "reviewed T-1252, stays: the ticker scanner refreshes the server's scan state (every TICKER_SCAN_INTERVAL_SECONDS in session, once after the close) that the scan status and instrument list routes serve (T-3610: its alert stream, alerts, crossovers, watchlist and analysis reads are deleted)", ticket: T-1252}
           - {path: core/collector/service.py, reason: *WORKER, ticket: T-1162}
           - {path: core/collector/loop_lag.py, reason: "the collector's event-loop lag probe: it sleeps and measures how late it woke, inside the collector process (a batches.yaml job is a subprocess and cannot see that loop)", ticket: T-2992}
           - {path: core/trades/api.py, reason: *WORKER, ticket: T-1162}
