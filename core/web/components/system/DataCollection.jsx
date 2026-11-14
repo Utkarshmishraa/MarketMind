@@ -15,7 +15,14 @@ export default function DataCollectionBody({card}) {
     ...(card.backfill ? [{key: 'backfill', label: card.backfill.label, value: card.backfill.value, level: card.backfill.level, sentence: card.backfill.text, testId: 'data-collection-backfill'}] : [])];
   return <div data-testid="system-data-collection" data-state={card.state}>
     {rows.length ? <GlanceRows scope="data" label="Datasets" rows={rows} /> : <p className="ui-state" title={card.lines.join(' ')}>{card.word || 'Reading'}</p>}
+    <NewsSourcesLink />
   </div>;
+}
+
+/** T-3611 step 8: each news feed's health lives on the News page's Feed tile (one place, never a copy here). */
+export const NEWS_SOURCES_HREF = '/news';
+export function NewsSourcesLink() {
+  return <p className={styles.line}><a href={NEWS_SOURCES_HREF} data-testid="system-news-sources-link" title="Each news feed's health is on the News page, Feed tile">News source health</a></p>;
 }
 
 /** The card's drawer: the phase, the headline, the gap window, then every dataset's and the ticks' sentence. */

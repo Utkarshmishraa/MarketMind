@@ -739,8 +739,8 @@ inventory test):
 | --- | ---: | ---: | --- |
 | Web Next.js pages | 17 | — | web client views |
 | Web Next.js API | 0 pages | 11 across 8 route modules | same-origin controllers |
-| Server FastAPI | — | 108 declarations | Server |
-| Orchestrator FastAPI | — | 177 declarations | Orchestrator |
+| Server FastAPI | — | 110 declarations | Server |
+| Orchestrator FastAPI | — | 178 declarations | Orchestrator |
 | Trade Tracker FastAPI | — | 39 declarations | Tracker |
 | Insight Data FastAPI | — | 48 declarations | Insight Data |
 

@@ -202,6 +202,12 @@ docker exec marketmind-prod-jobs sh -c "cd /opt/mia && nice -n 10 python -m back
 docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m backtest.event_studies check"      # pre-registration and tries (no data read)
 docker exec marketmind-prod-jobs sh -c "cd /opt/mia && nice -n 10 python -m backtest.event_studies run"
 # Tests (WSL, from core): pytest backtest/tests/test_t3611_event_studies.py
+# T-3611 step 8 market intelligence on the existing pages (News filters, marks, the five news states, the event view; the quick
+# view's instrument news, exposure links and graded event studies; the Dashboard Events card's Coming up; System's link to the
+# News feed's source health). Tests (WSL): ai: pytest tests/test_t3611_news_page_marks.py; core: pytest
+# broker/tests/test_t3611_news_marks_relay.py backtest/tests/test_t3611_event_studies_view.py ideas/tests/test_t3611_event_studies_route.py
+# ideas/tests/test_t3611_events_upcoming.py; web Vitest file tests/t3611-news-intel.test.tsx
+# T-3610 / step 9 (broker VADER sentiment and the unread ticker reads deleted): core/broker pytest tests/test_t3610_retired_vader_and_ticker_reads.py
 # T-3367: a library rule's cached development figure reruns only when its own cost, development bars or detector code changes; the night's
 # latest.json says why per rule (development_rerun_because). Tests (WSL, from core): pytest backtest/tests/test_t3367_research_cache_key.py
 # T-3446: the same night also runs the whole-search check (Hansen SPA / White Reality Check over every try's daily series, one synchronized

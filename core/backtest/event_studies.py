@@ -136,6 +136,30 @@ def run(root: Path) -> dict:
     return body
 
 
+def view(root: Path | None = None) -> dict:
+    """T-3611 step 8: what an instrument's side card shows of the last run (``latest.json``): per group its units and, per
+    window, the grade row (INSUFFICIENT with its sample size, or the graded mean excess, t and grade). Read only;
+    UNAVAILABLE with the reason when the night has not run. Information only, RESEARCH, NOT CERTIFIED."""
+    if root is None:
+        from backtest.core import data_root, load_config
+        root = data_root(load_config())
+    path = Path(root) / OUT / "latest.json" if root is not None else None
+    try:
+        body = json.loads(path.read_text(encoding="utf-8")) if path is not None else None
+    except (OSError, ValueError):
+        body = None
+    if not isinstance(body, dict) or not isinstance(body.get("groups"), dict):
+        return {"state": "UNAVAILABLE", "reason": "the event studies have not run yet (nightly job event_studies)"}
+    keep = ("grade", "n", "sessions", "mean_excess", "t", "why")
+    groups = {g: {"kind": row.get("kind"), "units": row.get("units"),
+                  "windows": {w: {k: (cell.get("grade") or {}).get(k) for k in keep}
+                              for w, cell in (row.get("windows") or {}).items()}}
+              for g, row in body["groups"].items()}
+    return {"state": "OK", "label": body.get("label"), "status": body.get("status"), "version": body.get("version"),
+            "evaluated_at": body.get("evaluated_at"), "first_session": body.get("first_session"),
+            "last_session": body.get("last_session"), "units": (body.get("counts") or {}).get("units"), "groups": groups}
+
+
 def main(argv: list[str] | None = None) -> int:  # pragma: no cover - process entry; run() and event_study carry the logic
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="cmd", required=True)

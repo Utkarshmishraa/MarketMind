@@ -85,7 +85,8 @@ async function aiFetch(path) {
 
 // T-3099: region, linkedOnly and about are filtered by the server before it cuts the page (the page of a tab is a page of
 // that tab's stories, not of everything); the News page's India tab asks for Indian stories only.
-export async function getMarketNews({ offset = 0, limit = 60, refresh = false, windowHours = 72, region = 'ALL', linkedOnly = false, about = '', signal } = {}) {
+export async function getMarketNews({ offset = 0, limit = 60, refresh = false, windowHours = 72, region = 'ALL', linkedOnly = false, about = '',
+  category = '', severity = '', officialOnly = false, source = '', sector = '', signal } = {}) {
   const params = new URLSearchParams({
     window_hours: String(windowHours),
     region,
@@ -93,6 +94,12 @@ export async function getMarketNews({ offset = 0, limit = 60, refresh = false, w
     include_us_macro: String(region !== 'IN'),
     ...(linkedOnly ? {linked_only: 'true'} : {}),
     ...(about ? {about} : {}),
+    // T-3611 step 8: the AI news store's marks filter the page before it is cut (each sent only when set)
+    ...(category ? {category} : {}),
+    ...(severity ? {severity} : {}),
+    ...(officialOnly ? {official_only: 'true'} : {}),
+    ...(source ? {source} : {}),
+    ...(sector ? {sector} : {}),
     min_sources: '1',
     offset: String(Math.max(0, Number(offset) || 0)),
     // a read about named symbols (the News card of your positions and holdings) may hold more than one page of the feed;
@@ -106,6 +113,29 @@ export async function getMarketNews({ offset = 0, limit = 60, refresh = false, w
     throw new Error(data?.detail || data?.message || 'Failed to fetch market news');
   }
   return data;
+}
+
+async function readJson(url, what) {
+  const response = await tracedFetch(url, { cache: 'no-store' });
+  let data = null;
+  try { data = await response.json(); } catch { /* no body */ }
+  if (!response.ok) throw new Error(data?.detail || `Could not read ${what} (HTTP ${response.status})`);
+  return data;
+}
+
+/** T-3611 step 8: one news event (its articles, corrections apart, published vs first-seen, what it reaches). */
+export function getNewsEvent(eventId) {
+  return readJson(`/api/broker/news/events/${encodeURIComponent(eventId)}`, 'the news event');
+}
+
+/** T-3611 step 8: one instrument's modelled exposure links (DIRECT drivers, its sector's drivers INDIRECT). */
+export function getNewsExposure(symbol) {
+  return readJson(`/api/broker/news/exposure/${encodeURIComponent(symbol)}`, 'the exposure links');
+}
+
+/** T-3611 step 8: the news and macro event studies' last run (RESEARCH, NOT CERTIFIED). */
+export function getEventStudies() {
+  return readJson(`${orchestratorBaseUrl()}/api/ideas/backtest/event-studies`, 'the event studies');
 }
 
 // T-3273: the Backtest page's one prepared read per tab (ideas/backtest_view.py); My strategies is the owner's only.

@@ -444,12 +444,14 @@ def _about(story: dict, terms: list[str]) -> bool:
 
 def page(conn: sqlite3.Connection, *, region: str = "IN", large_only: bool = False, include_us_macro: bool = True,
          min_sources: int = 1, offset: int = 0, limit: int = 18, window_hours: int = 72, linked_only: bool = False,
-         about: str = "", now: datetime | None = None) -> dict:
+         about: str = "", now: datetime | None = None, category: str = "", severity: str = "", official_only: bool = False,
+         source: str = "", sector: str = "") -> dict:
     """A page of stories, newest publication first (undated last), with the server's list_news filters. T-3099: a story
     is every report of it (aiad.news.grouping), and the filters run here, before the page is cut: the web asked for the
     newest 60 of everything and filtered those, so News > India drew 21 of 2,786 stories. region WORLD = outside India;
-    linked_only = names a stock; about = comma-separated symbols or names."""
-    from aiad.news import grouping
+    linked_only = names a stock; about = comma-separated symbols or names. T-3611 step 8: category, severity, official_only,
+    source and sector (aiad.news.marks) filter the same way, and every story on the page carries its marks."""
+    from aiad.news import grouping, marks
 
     now = now or datetime.now(UTC)
     window = _window_groups(conn, max(24, min(720, window_hours)), now)
@@ -476,8 +478,11 @@ def page(conn: sqlite3.Connection, *, region: str = "IN", large_only: bool = Fal
     terms = [t.strip().upper() for t in str(about or "").split(",") if t.strip()]
     if terms:
         candidates = [g for g in candidates if _about(g[0], terms)]
+    candidates = marks.apply_filters(conn, candidates, now, category=category, severity=severity,
+                                     official_only=official_only, source=source, sector=sector)
     # the tags of each report are re-checked here (verified_tags: only the page, it is the slow part), then joined
-    paged = [grouping.merged_story(verified_tags(g[1])) for g in candidates[offset: offset + limit]]
+    cut = candidates[offset: offset + limit]
+    paged = [{**grouping.merged_story(verified_tags(g[1])), "marks": m} for g, m in zip(cut, marks.marks_for(conn, cut, now))]
     has_more = offset + limit < len(candidates)
     merged = [g[0] for g in candidates]
     info = ingestion(conn)

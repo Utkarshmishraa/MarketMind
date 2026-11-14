@@ -10,6 +10,7 @@
 // fired, the levels to watch and its chart (the row's served `case`, desk-view-model caseView).
 // Decision support only: nothing here orders, approves or records anything.
 import {useEffect, useMemo, useRef, useState} from 'react';
+import {safeHttpUrl} from '@/lib/safe-url';
 import {caseRevealDelta} from '@/lib/case-reveal';
 import PageLayout from '@/components/ui/PageLayout';
 import ReadError from '@/components/ui/ReadError';
@@ -112,7 +113,7 @@ export function NewsBox({news}) {
     <h3 className={styles.caseSub}>News at the alert</h3>
     <p className={styles.why} data-testid="desk-news-text">{news.text}</p>
     {news.links.length ? <ul className={styles.whyList} data-testid="desk-news-links">{news.links.map(l =>
-      <li key={l.url}><a href={l.url} target="_blank" rel="noopener noreferrer">{l.title}</a>{l.official ? ' (official)' : ''}</li>)}</ul> : null}
+      <li key={l.url}>{safeHttpUrl(l.url) ? <a href={safeHttpUrl(l.url)} target="_blank" rel="noopener noreferrer">{l.title}</a> : l.title}{l.official ? ' (official)' : ''}</li>)}</ul> : null}
     {news.later.map(w => <p key={w} className={styles.why} data-testid="desk-news-later">{w}</p>)}
     {news.note ? <p className={styles.dim}>{news.note}</p> : null}
   </div>;

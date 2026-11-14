@@ -46,6 +46,8 @@ import {storiesOn} from '@/lib/story-match';
 import {INDICES} from '@/components/chart/quick-contract';
 import own from './News.module.css';
 import {useAiHidden, withoutAiSummaries} from '@/lib/ai-visibility';
+import {filtersOn, MarkChips, NewsFilters, NO_FILTERS, StoryMarks, type FilterValues} from './NewsIntel';
+import {newsState} from './intel';
 
 const selectAi = (board: OpsBoard) => board.ai;
 const placeOf = (story: StoryView) => (story.india ? 'India effect' : story.region === 'IN' ? 'India' : story.region);
@@ -67,6 +69,8 @@ export function StoryFull({story, briefing = null}: {story: StoryView; briefing?
   return <section className={own.full} data-story-full={story.key}>
     <p className={own.fullHead}>{story.url ? <a href={story.url} target="_blank" rel="noopener noreferrer">{story.title}</a> : story.title}</p>
     <p className={own.meta}><span title={story.publishedTitle}>{story.published}</span> · {story.attribution} · {placeOf(story)}</p>
+    {/* T-3611 step 8: published vs first seen, the official / reported mark, category, impact, tone, its event */}
+    <StoryMarks times={story.times} marks={story.marks} />
     {story.symbols.length ? <p className={own.meta}>{story.symbols.map((sym) => <ContractLink key={sym} contract={{symbol: sym, exchange: 'NSE', kind: 'EQUITY'}} className="ui-chip"
       data-testid="news-symbol-chip" title={`${sym}: quick view (chart, price, levels)`}>{sym}</ContractLink>)}</p> : null}
     {story.summary ? <p className={own.text}><span className={own.label}>From the source:</span> {story.summary}</p>
@@ -122,6 +126,7 @@ export function SymbolRows({rows, now}: {rows: SymbolRow[]; now: number}) {
             <Move pct={row.move.pct} session={row.move.session} reason={row.move.reason} />
             {row.tie !== 'other' ? <span className="ui-chip" data-tone={row.tie === 'position' || row.tie === 'holding' ? 'act' : 'dec'}>{TIE_WORD[row.tie]}</span> : null}
             {row.india ? <span className="ui-chip" data-tone="info">India effect</span> : null}
+            {top ? <MarkChips marks={top.marks} /> : null}
             <span className={own.count}>{row.stories.length > 1 ? `${row.stories.length} stories` : ''}</span>
             {top ? <time className={own.time} dateTime={row.newestAt || undefined} title={top.publishedTitle}>{rowTime(row.newestAt, now)}</time> : null}
           </span>
@@ -144,6 +149,7 @@ export function StoryRows({stories, now}: {stories: StoryView[]; now: number}) {
           <time className={own.timeLead} dateTime={s.publishedAt || undefined} title={s.publishedTitle}>{rowTime(s.publishedAt, now)}</time>
           <span className={own.src}>{s.outlet}</span>
           {s.outletCount > 1 ? <span className="ui-chip" data-tone={widelyReported(s) ? 'act' : 'info'} data-testid="news-outlets" title={s.outlets}>{s.outletCount} outlets</span> : null}
+          <MarkChips marks={s.marks} />
         </span>
         {s.summary ? <span className={own.lede} data-testid="news-lede">{s.summary}</span> : null}
       </button>
@@ -225,6 +231,7 @@ export default function NewsBoard({tab = 'india', symbol = ''}: {tab?: 'india' |
   const [search, setSearch] = useState('');
   const [refreshing, setRefreshing] = useState(false);
   const [refreshError, setRefreshError] = useState('');
+  const [filters, setFilters] = useState<FilterValues>(NO_FILTERS);
 
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 15_000);
@@ -235,7 +242,9 @@ export default function NewsBoard({tab = 'india', symbol = ''}: {tab?: 'india' |
   const region = tab === 'india' ? 'IN' as const : 'WORLD' as const;
   const aliases = INDICES.filter((i) => i.symbol === focus).map((i) => i.label);
   const about = focus ? [focus, ...aliases].join(',') : '';
-  const pages = useQueries({queries: offsets.map((offset) => newsQuery({windowHours, offset, limit: pageLimit(offset), region, linkedOnly, about}))});
+  const marked = {category: filters.category, severity: filters.severity, officialOnly: filters.officialOnly,
+    source: filters.source.trim(), sector: filters.sector.trim()};
+  const pages = useQueries({queries: offsets.map((offset) => newsQuery({windowHours, offset, limit: pageLimit(offset), region, linkedOnly, about, ...marked}))});
   const shellPhase = layoutPhase(useShellSession());
   const closed = shellPhase === 'closed';
   const ai = useOpsBoard(selectAi);
@@ -257,7 +266,7 @@ export default function NewsBoard({tab = 'india', symbol = ''}: {tab?: 'india' |
   const refresh = async () => {
     setRefreshing(true); setRefreshError('');
     try {
-      await getMarketNews({windowHours, offset: 0, limit: FIRST_PAGE_SIZE, region, linkedOnly, about, refresh: true});   // asks the server to re-read its feeds
+      await getMarketNews({windowHours, offset: 0, limit: FIRST_PAGE_SIZE, region, linkedOnly, about, ...marked, refresh: true});   // asks the server to re-read its feeds
       await client.invalidateQueries({queryKey: QUERY_KEYS.news({}).slice(0, 1)});
     } catch (error) {
       setRefreshError(error instanceof Error ? error.message : 'Refresh failed');
@@ -333,11 +342,19 @@ export default function NewsBoard({tab = 'india', symbol = ''}: {tab?: 'india' |
     ...(priceRead.isError && plan.rows?.some(row => need.includes(row.symbol)) ? [failedRead('prices', 'stock prices', priceRead)] : []),
     ...(heldRead.isError && plan.id === 'mine' ? [failedRead('held-news', 'the stories on your stocks', heldRead)] : []),
   ];
+  // T-3611 step 8: the one news state (no news found / available, source unavailable, stale, labels pending)
+  const firstBody = bodies[0] as (NewsPageBody & {freshness?: {status?: string; source?: string; reason?: string; asOf?: string}}) | undefined;
+  const state = newsState({error: first.isError ? (first.error instanceof Error ? first.error.message : 'read failed') : '',
+    total: Number(firstBody?.total || 0), matching: feed.matching, items: bodies.flatMap((b) => (b?.items || []) as Array<{marks?: unknown}>),
+    freshness: firstBody?.freshness || null, filtersOn: filtersOn(filters) || Boolean(search.trim()) || Boolean(focus)});
+  const filterRow = <NewsFilters value={filters} onChange={(v) => { setFilters(v); setOffsets([...FIRST_OFFSETS]); }}
+    state={first.isPending ? {id: 'ok', text: ''} : state} />;
+  const top = <>{toolbar}{filterRow}</>;
   const label = tab === 'india' ? 'News · India' : 'News · World';
   return (
     <main className={own.screen} data-page="news" data-tab={tab}>
       <h1 className="ui-sr">{label}</h1>
-      <PageLayout label={label} kpis={kpis} top={toolbar} fill cards={plans.map((p) => toCard(p, now, failuresFor(p)))} />
+      <PageLayout label={label} kpis={kpis} top={top} fill cards={plans.map((p) => toCard(p, now, failuresFor(p)))} />
     </main>
   );
 }
