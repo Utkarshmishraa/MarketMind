@@ -13,6 +13,7 @@ from types import SimpleNamespace
 import pytest
 
 from backtest.core import data, engine
+from backtest.tests.test_t2756_monthly_list_and_stored_universe import list_without_history
 from backtest.tools import fo_monthly_list as tool
 from shared.contracts.session_date import IST
 
@@ -54,6 +55,7 @@ def files(tmp_path, monkeypatch):
     _udiff(lots_dir, "2024-07-10", [("STF", "GONE", "2024-07-25", 600), ("STF", "GONE", "2024-08-29", 600)])
     listed, lots = tmp_path / "fo_list_monthly.json", tmp_path / "fo_lots.json"
     assert tool.main(["--dir", str(inbox), "--out", str(listed)]) == 0
+    list_without_history(listed)   # T-3455: the dated-list path (these sparse files bracket every change in the history)
     assert tool.main(["--dir", str(lots_dir), "--lots", str(lots)]) == 0
     monkeypatch.setattr(data, "_FO_LISTS", {})
     monkeypatch.setattr(data, "_FO_LOTS", {})

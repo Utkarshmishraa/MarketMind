@@ -275,6 +275,15 @@ class Store:
                 out.setdefault(date.fromisoformat(r[0]), []).append(ChainRow(*r[1:]))
         return out
 
+    def futures(self, symbol: str, before: str | None) -> dict[date, dict[str, float]]:
+        """T-3454: {trade date: {expiry: future close}} of ``symbol``'s futures rows on trade dates before ``before`` (cut in the query)."""
+        out: dict[date, dict[str, float]] = {}
+        with self.connect() as conn:
+            for d, expiry, close in conn.execute("SELECT trade_date, expiry, close FROM fo_eod WHERE symbol = ? AND option_type = ? "
+                                                 "AND trade_date < ? ORDER BY trade_date, expiry", (symbol, FUTURE_TYPE, before or "9999-99-99")):
+                out.setdefault(date.fromisoformat(d), {})[expiry] = float(close)
+        return out
+
     def files(self, before: str | None) -> list[tuple[str, str, str]]:
         """(trade date, file sha256, layout) of every loaded file before ``before``: what a reader's input digest is built on."""
         with self.connect() as conn:

@@ -616,6 +616,7 @@ def iv_inputs(ctx, session: date) -> tuple[list[Bar], list[Bar]]:
 NO_POINT_IN_TIME_FO_LIST = "NO_POINT_IN_TIME_FO_LIST"
 FO_SNAPSHOT, FO_INDEX, FO_CURRENT = "NFO_CATALOGUE_SNAPSHOT", "INDEX_FO_SINCE", "CURRENT_LIST_SURVIVORSHIP"
 FO_MONTHLY = FO_LIST_MONTHLY
+FO_HISTORY = "FO_HISTORY_DAILY"   # T-3455: the dated F&O history of fo_list_monthly.json (backtest.core.fo_history), file-day exact
 
 
 def fo_member(ctx, underlying: str, session: date) -> tuple[bool | None, str | None]:
@@ -625,7 +626,9 @@ def fo_member(ctx, underlying: str, session: date) -> tuple[bool | None, str | N
     - an index with an ``index_since`` row: a member from that date (INDEX_FO_SINCE);
     - otherwise the NFO catalogue snapshot in force at the open (``Cache.contracts(as_of)``; NFO_CATALOGUE_SNAPSHOT);
     - T-2756: no snapshot, and the session is in ``monthly_list``'s range: the latest monthly NSE list at or before the
-      session (FO_LIST_MONTHLY: a join or an exit can be up to about a month off);
+      session (FO_LIST_MONTHLY: a join or an exit can be up to about a month off); T-3455: when the file carries the dated
+      history, that history instead (FO_HISTORY_DAILY: dated to the file day; an uncertain day or a month without a file
+      -> (None, None));
     - no snapshot that early and no list: ``missing_history`` exclude -> (None, None), the session is NOT_EVALUATED
       (NO_POINT_IN_TIME_FO_LIST); current_list -> today's list, labelled CURRENT_LIST_SURVIVORSHIP (a sensitivity
       run only, never the default). No membership block = the old behaviour (today's list, labelled)."""
@@ -645,6 +648,13 @@ def fo_member(ctx, underlying: str, session: date) -> tuple[bool | None, str | N
     monthly = spec.get("monthly_list") or {}
     if monthly and session <= date.fromisoformat(str(monthly["until"])):
         fo_list = fo_monthly_list(monthly)
+        if fo_list is not None and fo_list.history is not None:
+            # T-3455: the dated history (the research library's one point-in-time list): an uncertain day or an uncovered month
+            # is NOT_EVALUATED, never the latest earlier list in its place
+            got = fo_list.history_on(session)
+            if got is None or underlying in got[1]:
+                return None, None
+            return underlying in got[0], FO_HISTORY
         members = fo_list.in_force(session) if fo_list is not None else None
         if members is not None:
             return underlying in members, FO_MONTHLY

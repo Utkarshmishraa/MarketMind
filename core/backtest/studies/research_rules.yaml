@@ -24,7 +24,8 @@
 #                    stamp on the buy, the measured spread and execution excess; theta is in the premium, never charged again)
 #   registered       the day the rule was fixed: FORWARD sessions are the ones after it
 #   warmup_sessions  how many sessions before the first forward session the forward run reads as look-back for the pattern (no outcome is ever
-#                    computed for a signal before the first forward session); "all" when the definition needs the whole history (a life high)
+#                    computed for a signal before the first forward session); "all" when the definition needs the whole history (a life high).
+#                    T-3456: the development run reads the same number of sessions before history_from as warm-up (never scored)
 #   params           optional, passed to the detector unchanged (nifty_bars: true also hands an intraday detector NIFTY's bars of the same span;
 #                    vix_bars: true hands any detector India VIX's day closes of the same sessions, T-3450; fo_eod: true hands it the
 #                    symbol's real NSE F&O end-of-day chain of the same sessions from the T-3449 store, RuleInput.fo_eod, T-3603)

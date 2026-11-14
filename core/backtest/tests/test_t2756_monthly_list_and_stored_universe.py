@@ -27,6 +27,15 @@ def _bhavcopy(folder: Path, day: str, stocks: list[str], index: str = "NIFTY") -
     return path
 
 
+def list_without_history(path: Path) -> Path:
+    """T-3455: the list file without its dated history, so engine.fo_member reads the dated lists (the path of a file built before the
+    history existed). These sparse monthly fixture files leave every join and exit bracketed in the history (no answer there)."""
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    payload.pop("history", None)
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    return path
+
+
 @pytest.fixture
 def listed(tmp_path, monkeypatch):
     """Three monthly files through the real tool: JOINER joins with the Nov list, EXITED leaves with the Dec list."""
@@ -38,7 +47,7 @@ def listed(tmp_path, monkeypatch):
     out = tmp_path / "fo_list_monthly.json"
     assert tool.main(["--dir", str(folder), "--out", str(out)]) == 0
     monkeypatch.setattr(data, "_FO_LISTS", {})
-    return out
+    return list_without_history(out)
 
 
 def _ctx(out: Path | None, snapshots=None, until="2026-10-13", missing="exclude"):

@@ -1063,7 +1063,7 @@ class FoMonthlyList:
     every symbol under the name it carries today (the file's ``renames``, each from NSE's circular)."""
 
     def __init__(self, payload: dict) -> None:
-        renamed = {r["old"]: r["new"] for r in payload.get("renames") or []}
+        renamed = self.renamed = {r["old"]: r["new"] for r in payload.get("renames") or []}
         rows = sorted((payload.get("lists") or {}).items())
         self.days = [date.fromisoformat(day) for day, _ in rows]
         self.lists = [frozenset(renamed.get(s, s) for s in symbols) for _, symbols in rows]
@@ -1076,6 +1076,18 @@ class FoMonthlyList:
         """The latest list dated at or before ``session`` (never a later one); None before the first."""
         k = bisect_right(self.days, session) - 1
         return self.lists[k] if k >= 0 else None
+
+    def history_on(self, session: date) -> tuple[frozenset, frozenset] | None:
+        """T-3455: (stocks surely in F&O, stocks inside an uncertain bracket) on ``session`` from the dated history (``fo_history.History``,
+        tradable basis: an excluded stock's open contracts trade to their last expiry), under today's names (``renames``); None when the
+        file has no history or no file covers the day (a month with no file is UNKNOWN, never bridged)."""
+        if self.history is None:
+            return None
+        sure = self.history.members_on(session)
+        if sure is None:
+            return None
+        maybe = self.history.uncertain_on(session) or frozenset()
+        return (frozenset(self.renamed.get(s, s) for s in sure), frozenset(self.renamed.get(s, s) for s in maybe))
 
 
 _FO_LISTS: dict[str, tuple[tuple, FoMonthlyList]] = {}

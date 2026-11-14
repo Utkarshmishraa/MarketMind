@@ -450,30 +450,45 @@ def _iso(b) -> str:
     return b.session.isoformat()
 
 
+def warmup_days(row: dict, data: Data, symbol: str) -> set[str]:
+    """T-3456: the sessions before the first development session (backtest.yaml history_from) the row reads as indicator warm-up only: the
+    last ``warmup_sessions`` of the symbol's day bars before it ("all": every one; 0 or no field: none). No signal on them is scored
+    (``first_signal``); they lie before the development span, so never in the embargo or holdout."""
+    warm = row.get("warmup_sessions", 0)
+    if not warm or not data.development:
+        return set()
+    first = min(data.development)
+    before = [_iso(b) for b in data.daily(symbol) if _iso(b) < first]
+    return set(before if warm == "all" else before[-int(warm):])
+
+
 def development_input(row: dict, data: Data, symbol: str) -> RuleInput | None:
-    """The symbol's development bars only, cut before the detector sees any; a bar at or past the holdout start is refused."""
-    daily = [b for b in data.daily(symbol) if _iso(b) in data.development]
+    """The symbol's development bars, cut before the detector sees any, with the row's warm-up sessions before them (T-3456: indicators start
+    warm on the first development session, as they do live; a warm-up signal is never scored); a bar at or past the holdout start is refused."""
+    keep = data.development | warmup_days(row, data, symbol)
+    daily = [b for b in data.daily(symbol) if _iso(b) in keep]
     if data.holdout_from and any(_iso(b) >= data.holdout_from for b in daily):
         raise HoldoutReadError(f"{symbol}: a day bar at or past the holdout start {data.holdout_from} reached the development run")
     minutes = TIMEFRAMES[row["timeframe"]]
     intraday = None
     if minutes:
         from backtest.core.data import by_session
-        intraday = {d: rows for d, rows in by_session(data.intraday(symbol, minutes)).items() if d.isoformat() in data.development}
+        intraday = {d: rows for d, rows in by_session(data.intraday(symbol, minutes)).items() if d.isoformat() in keep}
         if data.holdout_from and any(d.isoformat() >= data.holdout_from for d in intraday):
             raise HoldoutReadError(f"{symbol}: an intraday bar at or past the holdout start reached the development run")
-        if not intraday:
+        if not any(d.isoformat() in data.development for d in intraday):
             return None
-    elif len(daily) < MIN_DEV_BARS:
+    elif sum(1 for b in daily if _iso(b) in data.development) < MIN_DEV_BARS:
         return None
-    nifty = _nifty(row, data, minutes, lambda d: d.isoformat() in data.development)
-    vix = _vix(row, data, lambda d: d.isoformat() in data.development)
+    nifty = _nifty(row, data, minutes, lambda d: d.isoformat() in keep)
+    vix = _vix(row, data, lambda d: d.isoformat() in keep)
     if vix and data.holdout_from and any(d.isoformat() >= data.holdout_from for d in vix):
         raise HoldoutReadError(f"{symbol}: a VIX bar at or past the holdout start reached the development run")
-    fo = _fo_eod(row, data, symbol, data.holdout_from, lambda d: d.isoformat() in data.development)
+    fo = _fo_eod(row, data, symbol, data.holdout_from, lambda d: d.isoformat() in keep)
     if fo and data.holdout_from and any(d.isoformat() >= data.holdout_from for d in fo):
         raise HoldoutReadError(f"{symbol}: an F&O end-of-day row at or past the holdout start reached the development run")
-    return RuleInput(symbol, daily, intraday, minutes, None, "all", row["params"], data.schedule, nifty, getattr(data, "market_type", None), vix,
+    first = date.fromisoformat(min(data.development)) if keep - data.development else None   # T-3456: warm-up signals unscored
+    return RuleInput(symbol, daily, intraday, minutes, first, "all", row["params"], data.schedule, nifty, getattr(data, "market_type", None), vix,
                      fo)
 
 
@@ -646,7 +661,7 @@ def traded_basis(row: dict) -> str:
     hold = "theta over one session, open to close (an upper bound for an intraday rule)" if TIMEFRAMES.get(row["timeframe"]) else \
         "theta over one session (at least: the record holds no hold length)"
     alerted = "index symbols and every live My strategy row" if not live_alert_row(row) else "every symbol (a live My strategy row)"
-    return f"{OPTION_BASIS}; {hold}; option on {alerted}, futures round trip on a stock research row (nothing alerted)"
+    return f"{OPTION_BASIS}; {hold}; option on {alerted}, futures round trip on cash bars (a futures proxy) on a stock research row (nothing alerted)"
 
 
 OPTION_TRADE_BASIS = ("the option bought, on its real premiums (1 lot of the contract's NSE lot): option_charges.trade_net on the backtest's "
@@ -1057,7 +1072,8 @@ def run_events(row: dict, inputs) -> list[dict]:
         if inp is None:
             continue
         for ev in fn(inp):
-            out.append({**ev, "symbol": inp.symbol})
+            if inp.scored(date.fromisoformat(str(ev["signal_day"])[:10])):   # T-3456: a look-back (warm-up) signal is never an event
+                out.append({**ev, "symbol": inp.symbol})
     return out
 
 
@@ -1247,7 +1263,7 @@ def _source_stats(data: Data, kind: str, symbol: str) -> list | None:
 
 
 def series_digest(data: Data, kind: str, symbol: str) -> str:
-    """sha256 (16 hex) of (kind, symbol)'s development bars (sessions in the split), memoised per night and, by its source files' stats,
+    """sha256 (16 hex) of (kind, symbol)'s development bars (sessions in the split, and the warm-up span before it), memoised per night and, by its source files' stats,
     across nights (``data.bars_memo``): stats that differ only mean the bars are read and hashed again."""
     memo = data.__dict__.setdefault("_series_digests", {})
     name = f"{kind}|{symbol}"
@@ -1259,8 +1275,9 @@ def series_digest(data: Data, kind: str, symbol: str) -> str:
         return memo[name]
     bars = data.daily(symbol) if kind == "day" else data.intraday(symbol, int(kind[:-len("minute")]))
     digest = hashlib.sha256(name.encode() + b"\n")
-    for b in bars:
-        if b.session.isoformat() in data.development:
+    first = min(data.development) if data.development else ""
+    for b in bars:   # T-3456: the bars before the development span too (a row's warm-up reads the last of them)
+        if b.session.isoformat() in data.development or b.session.isoformat() < first:
             stamp = getattr(b, "ts", None)
             digest.update(repr((stamp.isoformat() if stamp else b.session.isoformat(), b.open, b.high, b.low, b.close,
                                 getattr(b, "volume", None))).encode())
@@ -1305,7 +1322,9 @@ def _holdout_summary() -> list[dict]:
 # cached before it has no series, so its key differs and it reruns once ("cache format" in development_rerun_because).
 # "series/2" (T-3346 / T-3388): the market-type split reads the one regime label (market_of), not the cup-and-handle study's average
 # rule, so every cached figure reruns once (the planned recompute; the per-row night share spreads it over nights).
-DEV_FORMAT = "series/2"
+# "series/3" (T-3456): a development run reads the row's warmup_sessions before the development span as indicator warm-up (signals on them
+# never scored), so every cached figure reruns once.
+DEV_FORMAT = "series/3"
 
 
 def _dev_key(row: dict, version: str, data: Data, inputs: dict | None = None) -> str:
@@ -1350,8 +1369,16 @@ def run_rule(row: dict, data: Data, costs: dict, session: date, out_dir: Path, d
             "detector": row["detector"], "universe": row["universe"], "timeframe": row["timeframe"], "sides": row["sides"], "costs": row["costs"],
             "registered": row["registered"].isoformat(), "nearest_class": row.get("nearest_class"), "status": STATUS, "version": version,
             "state": "OK", "development": dev, "development_reused": reused, "development_rerun_because": rerun_because,
-            "development_inputs": inputs, "forward": fwd, "fired": fired,
+            "development_inputs": inputs, "forward": fwd, "fired": fired, "futures_proxy": _futures_proxy(row, data),
             "cell_fields": cell_fields(row), "seconds": round(_time.monotonic() - started, 1)}
+
+
+def _futures_proxy(row: dict, data: Data) -> dict | None:
+    """T-3454: a futures-cost row is scored on cash / index bars: its label and the measured basis drift (backtest.research.futures_proxy)."""
+    if row["costs"] != FUTURES:
+        return None
+    from backtest.research.futures_proxy import measured
+    return measured(data, rule_symbols(row, data), fo_name)
 
 
 def cell_fields(row: dict) -> list[str] | None:
