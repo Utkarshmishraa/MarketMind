@@ -150,17 +150,18 @@ def test_t3550_the_settlement_basis_is_dated(day, settle, source, why):
     assert note == (ml.SETTLED_AT_CLOSE if why is None else ml.SETTLED_STAND_IN.format(why=ml.STAND_IN_WHY[why]))
 
 
-@pytest.mark.parametrize("day, why", [
-    (date(2026, 12, 3), "UNKNOWN"),           # no BSE source before 7 Dec 2026 (never NSE's rule borrowed)
-    (date(2026, 12, 10), "OTHER_BASIS"),      # SEBI para 4.9.1 from 7 Dec 2026: constituents' 15:00-15:30 VWAP
+@pytest.mark.parametrize("day, expected", [
+    (date(2024, 12, 26), (80300.0, ml.STAND_IN, ml.SETTLED_STAND_IN.format(why=ml.STAND_IN_WHY["UNKNOWN"]))),
+    (date(2026, 12, 3), (80120.0, ml.CLOSE, ml.SETTLED_AT_CLOSE)),   # T-3467: SEBI master circular ch. 5 cl. 1.1.9
+    (date(2026, 12, 10), (80300.0, ml.STAND_IN, ml.SETTLED_STAND_IN.format(why=ml.STAND_IN_WHY["OTHER_BASIS"]))),
 ])
-def test_t3555_a_sensex_unit_settles_by_the_bse_rule(day, why):
-    """T-3555 (old code: every unit settled by the NSE row, so a SENSEX expiry on 3 Dec 2026 read NSE's INDEX_CLOSE)."""
+def test_t3555_a_sensex_unit_settles_by_the_bse_rule(day, expected):
+    """T-3555 / T-3467: a SENSEX unit reads the BSE rows: no rule before 30 Dec 2024 (never NSE's borrowed), the index
+    close until 6 Dec 2026 (old code: UNKNOWN, a stand-in), SEBI para 4.9.1's constituent VWAP from 7 Dec 2026."""
     sensex = Contract("SENSEX26D1080000CE", 1, "SENSEX", day, 80000.0, "CE", 20, 0.05)
     assert ml.settlement_exchange(sensex) == "BSE" and ml.settlement_exchange(_contract(day, 25000, "CE")) == "NSE"
     mark = ml.Mark(day, _bar(day, 9, 15, 80000, 80000), _bar(day, 15, 25, 80300, 80300), 80120.0)
-    price, got, note = ml.settlement_spot(mark, ml.settlement_exchange(sensex))
-    assert (price, got, note) == (80300.0, ml.STAND_IN, ml.SETTLED_STAND_IN.format(why=ml.STAND_IN_WHY[why]))
+    assert ml.settlement_spot(mark, ml.settlement_exchange(sensex)) == expected
 
 
 # â”€â”€ 2. a credit spread never loses more than its max loss after costs â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€

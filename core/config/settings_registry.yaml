@@ -8778,6 +8778,8 @@ settings:
     - effective_from: '2026-12-07'
       basis: INDEX_FROM_CONSTITUENT_VWAP_LAST_30_MIN_CTS
     BSE:
+    - effective_from: '2024-12-30'
+      basis: INDEX_CLOSE
     - effective_from: '2026-12-07'
       basis: INDEX_FROM_CONSTITUENT_VWAP_LAST_30_MIN_CTS
   label: NSE / BSE index derivative final settlement price
@@ -8802,8 +8804,11 @@ settings:
   - url: https://www.bseindia.com/downloads/UploadDocs/Notices/20261030-51/20261030-51.pdf
     title: 'BSE Clearing notice 20261030-51 (30 Oct 2026), Updated SOP for Settlement Price Computation in view of CAS (joint SOP of the exchanges and clearing corporations, Annexure A sec. 2.2.2): the final settlement price of index derivatives is the price the stock exchange provides for the index (BSE row from 7 Dec 2026 rests on SEBI para 4.9.1, addressed to all recognised stock exchanges)'
     retrieved: '2026-11-14'
+  - url: https://www.sebi.gov.in/sebi_data/commondocs/dec-2024/RE_Chapter%205%20-%20Exchange%20Traded%20Derivatives%20FINAL_1_p.pdf
+    title: 'SEBI Master Circular for Stock Exchanges and Clearing Corporations SEBI/HO/MRD-PoD2/CIR/P/2024/00181 (30 Dec 2024, to all recognised stock exchanges and clearing corporations, in force from its issue; cover https://www.sebi.gov.in/sebi_data/attachdocs/jan-2025/1736760771912.pdf), Chapter 5 Exchange Traded Derivatives cl. 1.1.9: the settlement price shall be the closing price of the underlying index on the day of expiry, based on the last half an hour VWAP of its constituents; cl. 2.1.9: index options the same (BSE row INDEX_CLOSE from 30 Dec 2024, T-3467)'
+    retrieved: '2026-11-14'
   how_to_change: 'Only from a new SEBI or NSE Clearing circular: add a dated row (effective_from, basis) with its source; never edit a past row.'
-  note: 'T-3550 (14 Nov 2026). Also read 14 Nov 2026 (NSE Clearing''s own site, nseclearing.in, not on the citation allow-list): the page Clearing & Settlement > Equity Derivatives > Settlement Price (updated 7 May 2024) gives the final settlement price of index futures and options as the close price of the relevant underlying index in the Exchange on the last trading day, and of stock futures and options as the last 30 minutes VWAP of the underlying across Exchanges. The 2020 wording (VWAP of the underlying index) and the 2024 wording (close price of the underlying index) are read as the same value: the index computed from its constituents'' closing prices. BSE index derivatives (SENSEX, BANKEX): a row only from 7 Dec 2026 (T-3555, SEBI para 4.9.1); before it UNKNOWN. Exercise charges: STT on an exercised option is costs.yaml stt.exercised_pct_of_intrinsic (NSE/FATAX/73524, 0.15 % of intrinsic from 1 Apr 2026).'
+  note: 'T-3550 (14 Nov 2026). Also read 14 Nov 2026 (NSE Clearing''s own site, nseclearing.in, not on the citation allow-list): the page Clearing & Settlement > Equity Derivatives > Settlement Price (updated 7 May 2024) gives the final settlement price of index futures and options as the close price of the relevant underlying index in the Exchange on the last trading day, and of stock futures and options as the last 30 minutes VWAP of the underlying across Exchanges. The 2020 wording (VWAP of the underlying index) and the 2024 wording (close price of the underlying index) are read as the same value: the index computed from its constituents'' closing prices. BSE index derivatives (SENSEX, BANKEX, SENSEX50): INDEX_CLOSE from 30 Dec 2024 (T-3467, SEBI master circular ch. 5 cl. 1.1.9 / 2.1.9, addressed to all recognised exchanges; bseindia.com refused automated reads, so no BSE notice was read for this era), the constituent VWAP from 7 Dec 2026 (T-3555, SEBI para 4.9.1); before 30 Dec 2024 UNKNOWN. Exercise charges: STT on an exercised option is costs.yaml stt.exercised_pct_of_intrinsic (NSE/FATAX/73524, 0.15 % of intrinsic from 1 Apr 2026).'
 - id: rules.equity_tenure
   group: rules
   source:
