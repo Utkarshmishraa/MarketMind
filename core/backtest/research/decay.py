@@ -41,7 +41,6 @@ FILE_NAME = "decay.json"
 CORE = Path(__file__).resolve().parents[2]
 VALIDATION_YAML = CORE / "config" / "validation.yaml"
 EVENT_CALENDAR = CORE / "config" / "event_calendar.yaml"
-INDEX_UNIVERSES = {"NIFTY", "BANKNIFTY"}
 DECAY, OK, RECOVERED = "DECAY WARNING", "OK", "RECOVERED"
 NO_BASELINE, NO_FORWARD, NO_CONTROL = "NO BASELINE", "NO FORWARD DAYS", "NO CONTROL"
 CITATION = {"title": "E. S. Page (1954), Continuous Inspection Schemes, Biometrika 41(1/2) 100-115",
@@ -168,11 +167,14 @@ def masked_days(start: str, end: str, cfg: dict, *, events_dir: Path | None = No
         counts["market_events"] = len({e["date"] for e in got})
     except (OSError, ValueError, KeyError) as exc:
         counts["market_events"] = f"unreadable ({type(exc).__name__})"
-    from ideas.ideas.event_check import read_calendar
-    rows, reason = read_calendar(calendar or EVENT_CALENDAR)
-    cal = {r["date"].isoformat() for r in rows or [] if r["kind"] in types and not r["symbols"] and start <= r["date"].isoformat() <= end}
-    days |= cal
-    counts["event_calendar"] = reason or len(cal)
+    try:   # config/event_calendar.yaml: the dated, sourced market-wide entries (schema in the file's header)
+        rows = (yaml.safe_load(Path(calendar or EVENT_CALENDAR).read_text(encoding="utf-8")) or {}).get("events") or []
+        cal = {str(r.get("date")) for r in rows if isinstance(r, dict) and str(r.get("kind") or "").upper() in types
+               and not r.get("symbols") and start <= str(r.get("date")) <= end}
+        days |= cal
+        counts["event_calendar"] = len(cal)
+    except (OSError, yaml.YAMLError, AttributeError) as exc:
+        counts["event_calendar"] = f"unreadable ({type(exc).__name__})"
     from shared import session
     special = {d for d, era in (session.load().special or {}).items()
                if "BUDGET" in types and "budget" in str(getattr(era, "name", "")).lower() and start <= d <= end}
@@ -192,6 +194,7 @@ def _read(path: Path) -> dict | None:
 def run(session: str, out: Path, cfg: dict, vix_closes: dict, masked: set, mask_counts: dict) -> dict:
     """Every rule line with a control: its monitor; the index lines' portfolio monitor. ``out``: the research_rules folder."""
     from backtest.research_rules import PRIMARY
+    from shared.contracts.kite_names import is_index
     def key(line: str) -> str:   # research_rules' development cache key of a try: line TAB reading
         return f"{line}\t{PRIMARY}"
 
@@ -229,7 +232,7 @@ def run(session: str, out: Path, cfg: dict, vix_closes: dict, masked: set, mask_
         got["control"] = r["tiers"][line]["control"]
         result.setdefault(r["name"], {})[line] = got
         universe = set(r.get("universe") or ())
-        if universe and universe <= INDEX_UNIVERSES and got.get("baseline"):
+        if universe and all(is_index(u) for u in universe) and got.get("baseline"):
             keep = {d: v for d, v in dev.items() if not (holdout and d >= holdout)}
             members.append((keep, fwd, got["baseline"]["sd"] ** 2))
     if members:
