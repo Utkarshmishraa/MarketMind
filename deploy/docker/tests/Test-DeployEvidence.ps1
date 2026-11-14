@@ -151,6 +151,18 @@ try {
     Check 'TREE= line of a commit not in the repository: matched by tree' ((Get-MmGateEvidence -LocalData $tl -FullSha $merge -Repo $fx) -like "*gate-$d8.log")
     Set-Content -LiteralPath (Join-Path $tl "gate-logs\$d8\gate-$d8.log") -Value @("TREE=$(Resolve-MmTree -Repo $fx -Ref $x)", "RELEASE GATE PASSED for $d8 - safe to push develop and main.", 'EXIT=0') -Encoding ascii
     Check 'a TREE= line that contradicts the repository: the repository wins' ((Get-MmGateEvidence -LocalData $tl -FullSha $merge -Repo $fx) -like "*gate-$d8.log" -and -not (Get-MmGateEvidence -LocalData $tl -FullSha $x -Repo $fx))
+    # T-3378: X's own gate FAILED; X2 (same tree as X) passed. X stays refused (its own verdict stands), X2 is allowed.
+    $x2 = (& git @g commit-tree "$x^{tree}" -p $x -m 'same tree as x' | Out-String).Trim()
+    $x8 = $x.Substring(0, 8); $x28 = $x2.Substring(0, 8)
+    foreach ($s8 in @($x8, $x28)) { New-Item -ItemType Directory -Force -Path (Join-Path $tl "gate-logs\$s8") | Out-Null }
+    Set-Content -LiteralPath (Join-Path $tl "gate-logs\$x28\gate-$x28.log") -Value @("RELEASE GATE PASSED for $x28 - safe to push develop and main.", 'EXIT=0') -Encoding ascii
+    Check 'T-3378: no own log, a passed log of the same tree: allowed (T-1707 unchanged)' ((Get-MmDeployEvidence -LocalData $tl -FullSha $x -Repo $fx).Allowed)
+    Set-Content -LiteralPath (Join-Path $tl "gate-logs\$x8\gate-$x8.log") -Value @("RELEASE GATE FAILED for ${x8}: ops policy - do not push.", 'EXIT=1') -Encoding ascii
+    $e = Get-MmDeployEvidence -LocalData $tl -FullSha $x -Repo $fx
+    Check 'T-3378: its own gate FAILED: refused although a same-tree commit passed' (-not $e.Allowed -and $e.Message -like "*no passed gate*")
+    Set-Content -LiteralPath (Join-Path $tl "gate-logs\$x8\gate-$x8.log") -Value @("RELEASE GATE PASSED for $x8 - safe to push develop and main.", 'EXIT=1') -Encoding ascii
+    Check 'T-3378: its own PASSED line with a non-zero EXIT: refused' (-not (Get-MmDeployEvidence -LocalData $tl -FullSha $x -Repo $fx).Allowed)
+    Check 'T-3378: the same-tree commit with its own pass: allowed' ((Get-MmDeployEvidence -LocalData $tl -FullSha $x2 -Repo $fx).Allowed)
 
     # T-1493: the post-deploy ideas watch. Stubbed samples, no HTTP, no Docker, no sleeping.
     function S([int]$http = 200, [string]$health = 'healthy', [int]$ff = 0, [string]$err = '', [string]$pass = '') { @{ Http = $http; Health = $health; FastFailures = $ff; Error = $err; LastPass = $pass } }
