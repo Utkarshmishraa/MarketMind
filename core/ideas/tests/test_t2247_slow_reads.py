@@ -10,7 +10,8 @@ from datetime import date, datetime, timedelta, timezone
 import pytest
 
 from ideas import session_outcomes as so
-from ideas.ideas.series import IST, Bar
+from shared.session import IST
+from shared.contracts.bar import Bar
 from ideas.ideas.lifecycle import Idea
 from ideas.tests.test_t236_session_outcomes import ACT, CONTRACT, DAY, STOP, T1, make
 from ideas.tests.test_t566_inbox_diet import client  # noqa: F401  (fixture)

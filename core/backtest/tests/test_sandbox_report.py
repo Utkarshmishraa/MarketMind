@@ -24,7 +24,7 @@ import pytest
 
 from ideas import clock as clk
 from ideas.ideas.lifecycle import Idea
-from ideas.ideas.series import IST
+from shared.session import IST
 from ideas.ideas.store import IdeaStore
 from backtest.sandbox import report as rp
 from backtest.sandbox import run_day

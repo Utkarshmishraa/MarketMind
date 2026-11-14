@@ -114,7 +114,7 @@ def test_backtest_studies(sched):
 
 def test_selection_features_iv_reads_the_stock_instant(sched):
     from backtest.selection.features import Signal, option_features
-    from ideas.ideas.series import Bar
+    from shared.contracts.bar import Bar
     bar = Bar(NOW, 40.0, 40.0, 40.0, 40.0, 0.0)
 
     def iv(symbol):

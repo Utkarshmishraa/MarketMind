@@ -18,7 +18,8 @@ import pytest
 
 from backtest import research_rules as rr
 from backtest.tools import oscillator_rules as orl
-from ideas.ideas.series import IST, Bar
+from shared.session import IST
+from shared.contracts.bar import Bar
 from shared.contracts import indicators as ind
 
 # ------------------------------------------------------------------------------------------------- indicator values, worked by hand

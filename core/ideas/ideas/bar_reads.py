@@ -15,7 +15,8 @@ from ideas import clock as clk
 from ideas.candles import KiteHistoryError
 from ideas.ideas import barcache, ports
 from ideas.ideas.pacing import LimiterDeadline
-from ideas.ideas.series import IST, Bar
+from shared.session import IST
+from shared.contracts.bar import Bar
 
 _log = logging.getLogger(__name__)
 

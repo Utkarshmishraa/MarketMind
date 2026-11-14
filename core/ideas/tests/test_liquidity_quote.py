@@ -174,7 +174,7 @@ def test_card_liquidity_without_a_quote_thin_and_ok(tmp_path, monkeypatch):
     from ideas.tests.test_t1775_essential_unavailable import essentials_verified
     essentials_verified(monkeypatch)   # T-1775: this test isolates the liquidity rule; the essentials are verified
     from ideas.ideas import monitor
-    from ideas.ideas.series import IST
+    from shared.session import IST
     monkeypatch.setattr(monitor, "clock", lambda: datetime(2026, 10, 5, 10, 35, tzinfo=IST))
     settings = make_settings(tmp_path / "orchestrator.sqlite3", insight=False)
     store = IdeaStore(settings.database_path, "LIVE")
@@ -333,7 +333,7 @@ def test_the_card_path_never_calls_insight_a_miss_is_no_quote():
 def test_forty_five_pending_stock_ideas_cost_one_batch_request_per_inbox_read(tmp_path, monkeypatch):
     """The reverted deploy sent ~50 one-symbol batches per inbox read; now one request covers every card."""
     from ideas.ideas import monitor
-    from ideas.ideas.series import IST
+    from shared.session import IST
     monkeypatch.setattr(monitor, "clock", lambda: datetime(2026, 10, 5, 10, 35, tzinfo=IST))
     settings = make_settings(tmp_path / "orchestrator.sqlite3", insight=False)
     store = IdeaStore(settings.database_path, "LIVE")

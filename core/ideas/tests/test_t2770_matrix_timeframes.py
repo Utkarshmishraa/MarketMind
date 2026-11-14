@@ -12,7 +12,8 @@ from pathlib import Path
 from backtest import trial_ledger
 from backtest.tools import strategy_matrix_study as sm
 from ideas import research_loop as rl
-from ideas.ideas.series import IST, Bar
+from shared.session import IST
+from shared.contracts.bar import Bar
 
 NOW = datetime(2026, 11, 4, 20, 0, tzinfo=timezone(timedelta(hours=5, minutes=30)))
 

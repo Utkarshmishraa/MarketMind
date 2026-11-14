@@ -10,7 +10,7 @@ import logging
 from datetime import date, datetime
 
 from ideas.ideas import pass_record
-from ideas.ideas.series import IST
+from shared.session import IST
 from ideas.tests.test_t3013_slow_pass_growth import _service
 from shared import memory_trim
 

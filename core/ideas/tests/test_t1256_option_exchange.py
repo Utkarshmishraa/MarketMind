@@ -11,7 +11,7 @@ from pathlib import Path
 import yaml
 
 import option_charges
-from ideas.ideas.options import Contract
+from shared.contracts.option_contract import Contract
 from ideas.ideas.simulate import contract_payload
 from ideas.watch_market import parse_instruments
 

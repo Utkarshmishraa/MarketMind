@@ -13,7 +13,8 @@ from backtest.setup_runs import my_strategies
 from backtest.setup_view import WORDS, form_fields
 from backtest.tools import ema_cross_timeframes_study as study
 from backtest.tools import owner_method_study as o
-from ideas.ideas.series import IST, Bar
+from shared.session import IST
+from shared.contracts.bar import Bar
 from shared.contracts.option_facts import bs_price
 
 MONDAY = date(2023, 1, 2)

@@ -12,7 +12,8 @@ import pytest
 
 from ideas.ideas import equity
 from shared.contracts import slot_volume as rvol   # T-3503: moved here from ideas.ideas.rvol
-from ideas.ideas.series import IST, Bar
+from shared.session import IST
+from shared.contracts.bar import Bar
 
 
 def _five_minute(days: int = 8) -> list[Bar]:

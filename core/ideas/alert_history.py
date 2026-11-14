@@ -31,7 +31,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from ideas import clock as clk
-from ideas.ideas.series import IST
+from shared.session import IST
 from ideas.alerts.model import RANK
 from ideas.sqlite_rows import rows_at_once
 

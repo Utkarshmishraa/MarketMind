@@ -32,7 +32,7 @@ from ideas.ideas import my_strategies
 from ideas.ideas.option_lane import qualify, qualify_read, record, runner
 from ideas.ideas.option_lane.scenarios import regime_state, registry
 from ideas.ideas.option_lane.types import LaneDeps
-from ideas.ideas.series import Bar
+from shared.contracts.bar import Bar
 from ideas.ideas.store import IdeaStore
 from ideas.tests.test_t3299_scenario_lane import CHAINS, _good, _params
 

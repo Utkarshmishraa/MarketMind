@@ -18,7 +18,8 @@ if __name__ == "__main__":   # script use from core/: the same import roots pyte
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from ideas.ideas.barcache import BarCache, BarCacheStore
-from ideas.ideas.series import IST, Bar
+from shared.session import IST
+from shared.contracts.bar import Bar
 
 DAY = date(2026, 11, 5)
 OPEN = datetime(2026, 11, 5, 9, 15, tzinfo=IST)

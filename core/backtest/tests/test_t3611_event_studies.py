@@ -12,7 +12,8 @@ from datetime import date, datetime, timedelta
 from backtest import event_studies as runner
 from backtest import trial_ledger
 from backtest.research import event_study as es
-from ideas.ideas.series import IST, Bar
+from shared.session import IST
+from shared.contracts.bar import Bar
 
 PREREG = es.load_preregistration()
 DAYS = [date(2026, 11, 16) + timedelta(days=k) for k in range(40) if (date(2026, 11, 16) + timedelta(days=k)).weekday() < 5]

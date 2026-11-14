@@ -76,7 +76,7 @@ from backtest.outcomes import runner_exit as _runner   # T-2346: the one runner 
 
 def resimulate(rows: list[dict], root: Path, config: dict, costs: dict) -> dict[int, dict]:
     """{id(row): {"B": net, "H3a": net|None, "H3b": net, "H3c": net|None, + slippage per variant}} per MODELLED|5minute row."""
-    from ideas.ideas.options import Contract
+    from shared.contracts.option_contract import Contract
     from backtest.core.data import Cache, by_session, intraday_bars, nse_symbol
     from backtest.core.engine import expiry_week_cut, premium_bars
     from backtest.outcomes import label_option_trade

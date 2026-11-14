@@ -31,7 +31,7 @@ import sys
 from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 
-from ideas.clock import IST   # T-1852: the one IST (no fixed-offset copy here)
+from shared.session import IST   # T-1852: the one IST (no fixed-offset copy here)
 from backtest.core.recorded import LIVE_DIRS, partition_coverage
 SCHEMA = "day_snapshot/1"
 LABEL = "LIVE RECORD (read-only copy of the live stores)"

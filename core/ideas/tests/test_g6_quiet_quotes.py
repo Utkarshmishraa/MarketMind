@@ -13,7 +13,7 @@ import pytest
 
 from ideas import clock as clk
 from ideas.ideas import liquidity
-from ideas.ideas.series import IST
+from shared.session import IST
 from quote_tape import DESK_TAPE_FILE, QuoteTape
 
 CLOSE_QUOTE = datetime(2026, 10, 23, 15, 39, 50, tzinfo=IST)   # Fri, 10 s before the 15:40 F&O close

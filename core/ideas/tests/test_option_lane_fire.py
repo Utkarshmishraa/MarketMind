@@ -8,7 +8,7 @@ from datetime import date, datetime, timedelta
 import shared.session
 from ideas.clock import IST
 from ideas.ideas.option_lane import fire, watch
-from ideas.ideas.series import Bar
+from shared.contracts.bar import Bar
 
 CFG = {"pick_candle_minutes": 5, "min_minutes_left": 15}
 MUHURAT, FRIDAY = date(2026, 11, 8), date(2026, 11, 6)

@@ -14,8 +14,9 @@ from backtest import trial_ledger
 from backtest.core import MODELLED, REAL_OPTION
 from backtest.core import multileg as ml
 from backtest.core.gate_rules import screen_only
-from ideas.ideas.options import Contract
-from ideas.ideas.series import IST, Bar
+from shared.contracts.option_contract import Contract
+from shared.session import IST
+from shared.contracts.bar import Bar
 from option_charges import backtest_costs, load_costs, round_trip, schedule_for_trade
 
 CFG = ml.load_config()

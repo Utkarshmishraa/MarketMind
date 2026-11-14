@@ -18,7 +18,7 @@ from ideas import session_outcomes as so
 from ideas.ideas import paper_today, trade_costs
 from ideas.ideas.lifecycle import Idea, IdeaEvent
 from ideas.ideas.messages import net_result, result_line
-from ideas.ideas.series import IST
+from shared.session import IST
 from quote_tape import DESK_TAPE_FILE, QuoteTape, TapeReplay
 
 COSTS = oc.load_costs()

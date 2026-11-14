@@ -16,7 +16,7 @@ Synthetic bars and cells only (SIMULATED test data); nothing reaches Kite or any
 """
 from backtest.core import live_verdict
 from ideas.ideas import backtest_gate
-from ideas.ideas.series import Bar
+from shared.contracts.bar import Bar
 from ideas.tests import verdict_file
 from ideas.tests.test_backtest_gate import (DECISION, bundle, daily, gate_root, good_cell,  # noqa: F401
                                                    idea, live_store, published_families, regime, verdict)

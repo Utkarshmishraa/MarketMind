@@ -23,7 +23,8 @@ from ideas.ideas.messages import (IDEA_LINES_KEY, LATE_DETAIL_KEY, MISSED_DETAIL
 from shared.contracts.money import rupee_price
 from ideas.ideas import my_strategies, paper_trials
 from shared.contracts.kite_names import index_root
-from ideas.ideas.series import IST, Bar
+from shared.session import IST
+from shared.contracts.bar import Bar
 from ideas.inbox import ALERT_ONLY, Inbox
 from ideas.tomorrow_watchlist_read import ON_LIST_KEY, annotate_on_list
 from ideas.sqlite_rows import SchemaCache, rows_at_once
@@ -345,7 +346,7 @@ def with_display_name(idea: dict) -> dict:
     if not isinstance(contract, dict) or contract.get("display_name") or not contract.get("tradingsymbol"):
         return idea
     try:
-        from ideas.ideas.options import Contract
+        from shared.contracts.option_contract import Contract
         name = Contract(str(contract["tradingsymbol"]), int(contract.get("instrument_token") or 0),
                         str(contract["underlying"]), date.fromisoformat(str(contract["expiry"])[:10]),
                         float(contract["strike"]), str(contract["option_type"]),

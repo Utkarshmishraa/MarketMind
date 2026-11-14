@@ -21,7 +21,7 @@ import pytest
 from ideas import events as change_events
 from ideas.events import DecisionEvents
 from ideas.ideas.lifecycle import Idea
-from ideas.ideas.series import IST
+from shared.session import IST
 
 pytestmark = pytest.mark.timing   # T-1709: asserts wall-clock time; the release gate runs it in the serial phase
 

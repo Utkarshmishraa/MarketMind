@@ -25,7 +25,7 @@ from ideas.ideas.params import quote_stale_seconds
 from ideas.ideas import trade_evidence_log
 from ideas.ideas.trade_attribution import evidence_state, execution_comparison, link_association
 from ideas.contract_validity import NOT_LIVE, UNVERIFIED, contract_check
-from ideas.ideas.series import IST
+from shared.session import IST
 from ideas.inbox import ALERT_ONLY, HELD_BACKTEST, LAPSED, lifecycle_note
 from ideas import clock as clk
 from ideas.read_flights import ReadFlights

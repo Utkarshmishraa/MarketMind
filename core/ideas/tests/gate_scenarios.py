@@ -16,7 +16,7 @@ from datetime import datetime
 import pytest
 
 from ideas.ideas.backtest_gate import NEGATIVE_EXPECTANCY_HOLD
-from ideas.ideas.series import IST
+from shared.session import IST
 from ideas.inbox import HELD_BACKTEST
 from ideas.tests.test_backtest_gate import DECISION, VIX, daily, good_cell, idea, live_store
 from ideas.tests.verdict_file import publish

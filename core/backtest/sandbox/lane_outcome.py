@@ -29,7 +29,7 @@ import sys
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from ideas.clock import IST
+from shared.session import IST
 
 OUTCOME_FILE = "lane_outcomes.json"
 T1, STOP, TIME, NO_BARS = "T1", "STOP", "TIME", "NO_BARS"

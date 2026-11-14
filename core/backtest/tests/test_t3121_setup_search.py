@@ -14,7 +14,8 @@ from shared.contracts import setup_evaluator as af
 from backtest import ema_cross_cuts as ec
 from backtest.tools import setup_search as ss
 from backtest.tools import ema_cross_timeframes_study as study
-from ideas.ideas.series import IST, Bar
+from shared.session import IST
+from shared.contracts.bar import Bar
 
 
 def random_rows(n=3000, seed=1):

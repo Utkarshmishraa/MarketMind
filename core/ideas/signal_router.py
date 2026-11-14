@@ -49,7 +49,7 @@ from shared.contracts.kite_names import INDEX_ROOT_ALIASES, INDEX_SPOT_NAMES, in
 from ideas.ideas import ban_gate, my_strategies, paper_trials
 from ideas.ideas.lifecycle import open_idea, stable_id
 from ideas.ideas.options import choose_contract, premium_levels
-from ideas.ideas.series import IST
+from shared.session import IST
 from ideas.ideas.simulate import contract_payload
 from ideas.http_perf import off_loop_json
 

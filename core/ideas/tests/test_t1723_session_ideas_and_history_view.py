@@ -16,7 +16,7 @@ from fastapi.testclient import TestClient
 from ideas import clock as clk
 from ideas.api import create_app
 from ideas.ideas import read_views
-from ideas.ideas.series import IST
+from shared.session import IST
 from ideas.ideas.store import IdeaStore
 from ideas.tests.test_runtime import make_settings
 from ideas.tests.test_t566_inbox_diet import INBOX, client, seed  # noqa: F401 (fixture)

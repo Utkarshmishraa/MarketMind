@@ -137,7 +137,8 @@ def test_t772_recurring_index_levels_come_from_the_closed_daily_candle_without_t
     day, so before that (and on weekends / after a restart) PDH / PDL were null. Yesterday's high and low are fixed after
     the close: they come from the stored closed daily candle (Kite daily, idea_daily_bars), as the chart does. Today's
     (unfinished) bar is never used."""
-    from ideas.ideas.series import IST, Bar
+    from shared.session import IST
+    from shared.contracts.bar import Bar
     day = lambda d, o, h, l, c: Bar(datetime(2026, 10, d, tzinfo=IST), o, h, l, c, 0)
     daily = {"NIFTY": [day(2, 22500, 22650, 22480, 22600), day(3, 22600, 22721.95, 22610.4, 22700), day(6, 22700, 22800, 22690, 22790)],
              "BANKNIFTY": [day(3, 55100, 55420, 55010, 55300)]}
@@ -150,7 +151,8 @@ def test_t772_recurring_index_levels_come_from_the_closed_daily_candle_without_t
 
 
 def test_t772_daily_candle_wins_over_the_scanner_and_absence_is_explained():
-    from ideas.ideas.series import IST, Bar
+    from shared.session import IST
+    from shared.contracts.bar import Bar
     daily = {"NIFTY": [Bar(datetime(2026, 10, 5, tzinfo=IST), 1, 22721.95, 22610.4, 22700, 0)]}
     scanner = {"mode": "LIVE", "stale": False, "context": [{"symbol": "NIFTY 50", "pdh": 22720.0, "pdl": 22611.0, "pdc": 22699.0}]}
     nifty = pp.build_plan({"scanner": scanner, "daily": daily}, NOW)["backdrop"]["indices"]["NIFTY"]
@@ -220,7 +222,8 @@ def test_t1218_morning_brief_uses_existing_levels_and_marks_missing_data():
 
 
 def test_t1218_brief_levels_are_existing_values_with_source_and_stale_state():
-    from ideas.ideas.series import Bar, IST
+    from shared.contracts.bar import Bar
+    from shared.session import IST
     ctx = {"available": True, "spot": 101, "previous_close": 100, "source": "Insight", "as_of": "2026-10-06T09:00:00+05:30",
            "stale": True, "pcr": {"value": 1.2}, "max_pain": {"strike": 105},
            "walls": {"support": {"strike": 95}, "resistance": {"strike": 110}}}

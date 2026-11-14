@@ -249,7 +249,7 @@ def watch_day(now: datetime):
     the last session's high and low (owner 10 Nov 2026: the old rule took the last session itself off-session, so a
     holiday showed the levels of the session before it)."""
     import shared.session
-    from ideas.ideas.series import IST
+    from shared.session import IST
     current = shared.session.session_of(now)
     if current is not None and shared.session.quiet_since(now) is None:
         return current, False

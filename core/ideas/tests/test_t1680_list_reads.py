@@ -19,7 +19,7 @@ from fastapi.testclient import TestClient
 
 from ideas.api import create_app
 from ideas.ideas.router import shared as router_shared
-from ideas.ideas.series import IST
+from shared.session import IST
 from ideas.ideas.store import IdeaStore
 from ideas.inbox import Inbox
 from ideas.tests import test_t927_ideas_desk_list as t927

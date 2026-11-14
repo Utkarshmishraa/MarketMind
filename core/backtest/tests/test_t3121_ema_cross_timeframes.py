@@ -16,7 +16,8 @@ from backtest.core import holdout_once
 from backtest.core.data import resample
 from backtest.tools import ema_cross_timeframes_study as study
 from shared.contracts.slot_volume import build_slot_profile, slot_of
-from ideas.ideas.series import IST, Bar
+from shared.session import IST
+from shared.contracts.bar import Bar
 from shared.contracts import indicators as ind
 
 DAY = date(2026, 11, 2)

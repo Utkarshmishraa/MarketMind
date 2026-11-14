@@ -13,7 +13,8 @@ from pathlib import Path
 import pytest
 import yaml
 
-from ideas.ideas.series import IST, Bar
+from shared.session import IST
+from shared.contracts.bar import Bar
 from backtest.core import load_config
 from backtest.core import data as bt_data
 from backtest.core import engine, gate_store, stats

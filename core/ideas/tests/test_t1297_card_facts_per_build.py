@@ -21,7 +21,7 @@ from types import SimpleNamespace
 
 from ideas.ideas import card_risk
 from ideas.ideas.router.card_annotation import ANNOTATE_CONCURRENCY
-from ideas.ideas.series import IST
+from shared.session import IST
 
 UNDERLYINGS = ("NIFTY", "BANKNIFTY", "RELIANCE")
 CARDS = 60

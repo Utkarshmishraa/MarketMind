@@ -29,7 +29,7 @@ from fastapi.testclient import TestClient
 from ideas import capital_snapshot, contract_validity, risk_budget_router
 from ideas.api import create_app
 from ideas.ideas import monitor
-from ideas.ideas.series import IST
+from shared.session import IST
 from ideas.ideas.store import IdeaStore
 from ideas.tests.test_runtime import make_settings
 from ideas.watch_market import WatchMarket
@@ -110,7 +110,7 @@ OBSERVED_DAY = "2026-10-14"
 def seed_observed(store: IdeaStore, ideas_service, monkeypatch) -> None:
     """T-953: one observed engine signal of a closed session, and SIMULATED flat 1m bars of its underlying served by
     the app's ideas service (the Kite history read the board's bar walk uses)."""
-    from ideas.ideas.series import Bar
+    from shared.contracts.bar import Bar
     day = date.fromisoformat(OBSERVED_DAY)
     bar_open = datetime.combine(day, time(10, 20), IST)
     payload = {"trigger_close": 100.0, "invalidation": 99.0, "token": 256265, "underlying_label": "NIFTY 50",

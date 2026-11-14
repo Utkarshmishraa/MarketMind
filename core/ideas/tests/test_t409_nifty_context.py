@@ -10,7 +10,7 @@ import pytest
 import shared.session
 from ideas import data_integrity as di
 from ideas import nifty_context as nc
-from ideas.ideas.options import Contract
+from shared.contracts.option_contract import Contract
 from shared.contracts.option_facts import bs_price
 from shared.contracts.option_facts import implied_vol
 from ideas.ideas.params import load_params

@@ -19,7 +19,7 @@ from backtest import research_rules as rr
 from backtest.tools import family_variants as fv
 from backtest.tools import my_strategy_rules as msr
 from backtest.tools import sideways_day_filter as sdf
-from ideas.ideas.series import Bar
+from shared.contracts.bar import Bar
 from shared.session import IST
 
 DAY = date(2024, 3, 5)

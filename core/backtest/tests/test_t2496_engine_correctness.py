@@ -20,8 +20,9 @@ import pytest
 
 import shared.session
 import option_charges
-from ideas.ideas.options import Contract
-from ideas.ideas.series import IST, Bar
+from shared.contracts.option_contract import Contract
+from shared.session import IST
+from shared.contracts.bar import Bar
 from backtest.core import engine, load_config
 from backtest.outcomes import label_managed_exit, label_option_trade
 from option_charges import load_costs

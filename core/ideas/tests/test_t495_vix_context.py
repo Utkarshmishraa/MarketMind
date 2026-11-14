@@ -4,7 +4,8 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta
 
 from ideas.ideas import vix_context as vc
-from ideas.ideas.series import IST, Bar
+from shared.session import IST
+from shared.contracts.bar import Bar
 
 
 def series(closes, last=date(2026, 10, 14)):

@@ -21,7 +21,7 @@ from ideas import guardrails
 from ideas.api import create_app
 from ideas.ban_list import BanListStore
 from ideas.ideas import liquidity, monitor, risk_gate
-from ideas.ideas.series import IST
+from shared.session import IST
 from ideas.ideas.store import IdeaStore
 from ideas.tests.test_runtime import make_settings
 
@@ -60,7 +60,7 @@ def app(tmp_path, monkeypatch):
     STATE["legs"] = {}
     # These tests isolate live quote/risk hazards, using explicit synthetic
     # historical inputs. Certification failure is exercised separately.
-    from backtest.core import lookup
+    from shared.contracts import backtest_lookup as lookup
     minimum = risk_gate.load_config()[0]['idea_gate']['min_backtest_trades']
     monkeypatch.setattr(lookup, 'backtest_for', lambda *a, **k: {
         'status': 'OK', 'source': 'SIMULATED_TEST_FIXTURE', 'primary': 'REAL_OPTION|minute',

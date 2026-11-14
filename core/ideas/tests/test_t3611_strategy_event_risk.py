@@ -17,7 +17,7 @@ from datetime import date, datetime, timedelta, timezone
 import pytest
 
 from ideas.ideas import event_risk_read as rd
-from ideas.ideas.series import Bar
+from shared.contracts.bar import Bar
 from ideas.ideas.strategy_ideas import card as card_mod, live
 from shared.contracts import event_risk as er
 from shared.contracts import strategy_math as sm

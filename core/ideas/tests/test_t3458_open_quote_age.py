@@ -8,7 +8,7 @@ from datetime import datetime, timedelta
 
 from ideas.alerts import facts
 from ideas.ideas import monitor
-from ideas.ideas.series import IST
+from shared.session import IST
 
 CFG = {"quote_stale_seconds": 60}
 APPROACH = {"approach": {"stop_fraction": 0.25, "target_fraction": 0.15, "min_denominator_pct": 0.03,

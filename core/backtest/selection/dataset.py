@@ -16,7 +16,8 @@ from typing import Callable
 
 from shared.contracts.kite_names import INDEX_SPOT_NAMES, index_root
 from ideas.ideas.equity import daily_contexts
-from ideas.ideas.series import IST, Bar, bars_from_kite
+from shared.session import IST
+from shared.contracts.bar import Bar, bars_from_kite
 from backtest.selection import data_root
 from backtest.selection.features import (Signal, UniverseSession, idea_features, known_bars, option_features,
                                            prev_context, price_features, relative_strength)

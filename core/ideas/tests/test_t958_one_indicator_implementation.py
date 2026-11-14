@@ -177,6 +177,7 @@ def test_signal_engine_python_path_and_streaming_equal_the_shared_module():
 
 def test_ideas_engine_reads_the_shared_module():
     from ideas.ideas import early_exit, equity, series
+    from shared.contracts.bar import Bar
     from backtest.core import engine
     from backtest.selection import regime
     assert equity.ema is MI.ema and equity.rsi is MI.rsi and equity.macd is MI.macd
@@ -185,7 +186,7 @@ def test_ideas_engine_reads_the_shared_module():
         assert not hasattr(series, gone), f"ideas.series.{gone} is a retired copy (T-958)"
     rows = walk(400)
     h, l, c, v = cols(rows)
-    bars = [series.Bar(T0 + timedelta(minutes=5 * i), r[0], r[1], r[2], r[3], r[4]) for i, r in enumerate(rows)]
+    bars = [Bar(T0 + timedelta(minutes=5 * i), r[0], r[1], r[2], r[3], r[4]) for i, r in enumerate(rows)]
     assert series.atr(bars, 14) == MI.atr(h, l, c, 14)
     assert series.session_vwap(bars) == MI.session_vwap(h, l, c, v, [b.session for b in bars])
 

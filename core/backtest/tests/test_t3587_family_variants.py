@@ -15,7 +15,7 @@ import pytest
 import shared.session
 from backtest import research_rules as rr
 from backtest.tools import family_variants as fv
-from ideas.ideas.series import Bar
+from shared.contracts.bar import Bar
 from shared.session import IST
 
 DAY = date(2024, 3, 5)

@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 
 from ideas.api import create_app
 from ideas.ideas import monitor
-from ideas.ideas.series import IST
+from shared.session import IST
 from ideas.ideas.store import PREMATURE_EXPIRY, IdeaStore
 from ideas.inbox import PERSONAL_NOTE
 from ideas.tests.test_runtime import make_settings

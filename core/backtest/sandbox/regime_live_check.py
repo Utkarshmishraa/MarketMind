@@ -167,7 +167,7 @@ def run(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     from backtest.core.regime_report import lane_regime_bars
     from backtest.tools.fetch_session_options import LIVE_DB
-    from ideas.ideas.series import IST
+    from shared.session import IST
     from ideas.ideas.store import IdeaStore
     from shared.contracts.batch_result import report
     from ideas.ideas.option_lane.scenarios import registry

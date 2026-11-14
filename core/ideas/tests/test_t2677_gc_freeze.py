@@ -62,7 +62,7 @@ def test_a_thaw_reclaims_a_cycle_that_died_while_frozen_and_freezing_resumes():
 
 
 @dataclass(frozen=True, slots=True)
-class _Row:   # the shape of ideas.ideas.series.Bar: a tracked object holding plain values
+class _Row:   # the shape of shared.contracts.bar.Bar: a tracked object holding plain values
     ts: datetime
     close: float
 

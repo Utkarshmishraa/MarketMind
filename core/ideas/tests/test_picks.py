@@ -11,7 +11,7 @@ import pytest
 import yaml
 
 from ideas.ideas import picks
-from ideas.ideas.series import IST
+from shared.session import IST
 from ideas.ideas.store import IdeaStore
 
 CONFIG = Path(__file__).resolve().parents[2] / "config"
@@ -146,7 +146,7 @@ def test_unknown_components_contribute_zero_and_are_null_in_score_parts():
 
 
 def test_compression_and_liquidity_come_from_stored_bars_only_when_enough_exist():
-    from ideas.ideas.series import Bar
+    from shared.contracts.bar import Bar
     cfg = make_cfg()
     day = lambda i, rng: Bar(at(9, 15).replace(day=1 + i % 28), 100, 100 + rng, 100, 100 + rng / 2, 1_000_000)
     bars = [day(i, 10 if i < 15 else 5) for i in range(20)]

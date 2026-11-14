@@ -13,7 +13,8 @@ import httpx
 import pytest
 
 from ideas.candles import KiteHistoryError, fetch_zerodha_candles
-from ideas.ideas.series import IST, Bar
+from shared.session import IST
+from shared.contracts.bar import Bar
 from ideas.ideas.service import IdeasService
 
 TOKEN = 408065

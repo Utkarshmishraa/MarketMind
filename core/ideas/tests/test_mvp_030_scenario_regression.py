@@ -19,7 +19,7 @@ from datetime import date
 from pathlib import Path
 
 from ideas.ideas.option_lane.scenarios import regime_state, rules
-from ideas.ideas.options import Contract
+from shared.contracts.option_contract import Contract
 from ideas.tests import test_t3299_scenario_lane as lane_tests
 from ideas.tests.test_t3299_scenario_lane import Lane, _env, _inbox, _log, _params, store  # noqa: F401 - fixture
 

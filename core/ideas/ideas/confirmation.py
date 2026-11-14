@@ -35,7 +35,8 @@ from shared.contracts import indicators as mi
 from shared.contracts.engine_bars import FIRST_BAR_PROVISIONAL, KNOWN_SESSION, first_bar_provisional, resample
 from shared.observability.percentile import percent_rank
 from ideas.clock import ist_hhmm
-from ideas.ideas.series import IST, Bar
+from shared.session import IST
+from shared.contracts.bar import Bar
 
 KEY = "confirmation"
 VERSION = "confirmation/1"

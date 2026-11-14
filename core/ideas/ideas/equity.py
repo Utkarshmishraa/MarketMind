@@ -7,7 +7,9 @@ from datetime import date, time as dtime, timedelta
 from functools import lru_cache
 
 from shared.contracts.indicators import ema, macd, rsi
-from ideas.ideas.series import IST, Bar, atr
+from ideas.ideas.series import atr
+from shared.session import IST
+from shared.contracts.bar import Bar
 
 
 @dataclass(frozen=True)

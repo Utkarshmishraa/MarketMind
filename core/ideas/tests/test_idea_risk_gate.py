@@ -189,7 +189,7 @@ def test_a_broken_check_reports_unavailable():
 def test_inbox_items_carry_the_verdict_and_config_exposes_the_limits(tmp_path: Path, monkeypatch):
     from datetime import datetime
     from ideas.ideas import monitor
-    from ideas.ideas.series import IST
+    from shared.session import IST
     monkeypatch.setattr(monitor, "clock", lambda: datetime(2026, 10, 5, 10, 35, tzinfo=IST))
     settings = make_settings(tmp_path / "orchestrator.sqlite3", insight=False)
     store = IdeaStore(settings.database_path, "LIVE")

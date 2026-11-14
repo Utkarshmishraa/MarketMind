@@ -5,7 +5,8 @@ import pytest
 
 import option_charges
 
-from ideas.ideas.series import IST, Bar
+from shared.session import IST
+from shared.contracts.bar import Bar
 from backtest import outcomes as oc
 from backtest.splits import chronological_split, embargoed_split, load_validation, walk_forward
 from backtest.tools import promote as pr

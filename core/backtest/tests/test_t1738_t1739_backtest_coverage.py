@@ -21,7 +21,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from ideas.ideas.series import IST
+from shared.session import IST
 from backtest.core import coverage, load_config
 from backtest.core import data as bt_data
 

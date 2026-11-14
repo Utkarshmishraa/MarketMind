@@ -20,7 +20,7 @@ from fastapi.testclient import TestClient
 from ideas import held_track
 from ideas.api import create_app
 from ideas.ideas.read_views import HELD_PREFIX
-from ideas.ideas.series import IST
+from shared.session import IST
 from ideas.tests.test_backtest_gate import daily, gate_root, good_cell, idea, live_store  # noqa: F401
 from ideas.tests.test_backtest_gate_advisory import set_mode
 from ideas.tests.test_runtime import make_settings

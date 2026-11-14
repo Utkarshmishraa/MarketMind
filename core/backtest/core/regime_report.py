@@ -158,7 +158,7 @@ def intraday_regimes(sessions: list[date], five_minute: list,
     ending there (:func:`classifier_window`, the live lane's own preparation; fewer = None, read as unknown).
     {session: [(bar close time, MarketRegime value | None)]}. Breadth is not recorded in the cache, so it is
     INSUFFICIENT here (the live snapshot also used breadth): a REPLAY approximation."""
-    from ideas.ideas.series import IST
+    from shared.session import IST
     candles = prepare(five_minute)
     closes = [c.close_time for c in candles]
     wanted = {d.isoformat() for d in sessions}

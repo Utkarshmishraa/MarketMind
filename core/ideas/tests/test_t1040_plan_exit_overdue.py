@@ -12,7 +12,7 @@ from ideas.alerts import service
 from ideas.alerts import config as service_config
 from ideas.alerts.kinds import spec_kind_of
 from ideas.ideas import monitor
-from ideas.ideas.series import IST
+from shared.session import IST
 from ideas.ideas.store import IdeaStore
 
 DAY = date(2026, 10, 5)

@@ -17,7 +17,7 @@ from datetime import date, datetime
 from pathlib import Path
 
 from ideas.ideas.lifecycle import HOLD_TO_NEXT_OPEN, HOLD_UNTIL, plan_exit_time
-from ideas.ideas.series import IST
+from shared.session import IST
 
 
 def _last_event(row: dict) -> tuple[str, datetime | None]:

@@ -11,7 +11,7 @@ from datetime import datetime
 
 from ideas import reward_risk
 from ideas.ideas import plain_facts
-from ideas.ideas.series import IST
+from shared.session import IST
 
 NOW = datetime(2026, 10, 23, 10, 40, tzinfo=IST)
 LIM = {"min_rr": 1.5, "chase_pct": 10.0, "quote_age_s": 60.0, "min_bt_trades": 30.0, "min_bt_exp": 0.0}

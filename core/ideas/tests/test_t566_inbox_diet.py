@@ -43,7 +43,7 @@ def _stats(n: int, exp: float) -> dict:
 
 
 def backtest_block(symbol="X", family="STAGED_BREAKOUT", side="CE", *_args, **_kwargs) -> dict:
-    """A SIMULATED block with the shape of backtest.core.lookup.backtest_for (three layers, ~9 KB)."""
+    """A SIMULATED block with the shape of shared.contracts.backtest_lookup.backtest_for (three layers, ~9 KB)."""
     layers = {}
     for key, n in (("REAL_OPTION|minute", 3), ("MODELLED|5minute", 12), ("MODELLED|minute", 4)):
         layer, interval = key.split("|")
@@ -114,7 +114,7 @@ def client(tmp_path, monkeypatch):
     async def no_quote(symbol, contract_, limits, client_factory=None):   # NO_QUOTE (fail closed), no network
         return liquidity.build_quote(None, contract_, limits)
     monkeypatch.setattr(liquidity, "option_quote", no_quote)
-    import backtest.core.lookup as lookup
+    import shared.contracts.backtest_lookup as lookup
     monkeypatch.setattr(lookup, "backtest_for", backtest_block)
     from ideas import risk_budget_router
 

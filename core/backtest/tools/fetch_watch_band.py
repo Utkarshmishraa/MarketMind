@@ -135,7 +135,7 @@ def day_range(data_root: Path, session: date, root: str) -> tuple[float, float] 
 def day_stats(data_root: Path, session: date, root: str) -> tuple[float, float, float] | None:
     """(low, high, traded value = sum of close x volume) of the underlying's recorded 1-minute bars of ``session``."""
     from backtest.sandbox.ports import RecordedBars
-    from ideas.clock import IST
+    from shared.session import IST
     from shared.contracts.kite_names import INDEX_SPOT_NAMES
     bars = [c for c in RecordedBars(data_root, session, lookback_days=0).minute(INDEX_SPOT_NAMES.get(root, root))
             if c.open_time.astimezone(IST).date() == session]
@@ -176,7 +176,8 @@ def band(chain: list[Listed], low: float, high: float, width: int) -> list[Liste
 def expiries(root: str, chain: list[Listed], session: date, params: dict, why: set[str]) -> set[date]:
     """The expiries the lane's chooser (and, for a My strategy root, its own rule) takes on ``session``."""
     from ideas.ideas import my_strategies as mine
-    from ideas.ideas.options import Contract, session_eligible
+    from ideas.ideas.options import session_eligible
+    from shared.contracts.option_contract import Contract
     contracts = [Contract(c.tradingsymbol, c.instrument_token, c.underlying, c.expiry, c.strike, c.option_type, c.lot_size)
                  for c in chain]
     out = set()
@@ -262,7 +263,7 @@ async def fetch_all(todo: dict[str, dict], out: Path, *, settings=None, client_f
     ``served`` gets the account ids of the keys that served. A rate-limited ``label: contract n of N`` line goes to the
     jobs log (``shared.observability.progress``)."""
     from backtest.tools.fetch_minute_history import fetch, merge_candles
-    from ideas.clock import IST
+    from shared.session import IST
     from shared.observability.progress import Progress
     tally = {"written": 0, "empty": 0, "failed": 0}
     progress, done = Progress(label, len(todo), unit="contract"), [0]

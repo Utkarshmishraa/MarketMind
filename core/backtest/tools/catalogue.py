@@ -18,7 +18,7 @@ from shared.data_dirs import BACKTEST_DATA_DIR   # T-2508: the data keeps its fo
 
 import httpx
 
-from ideas.ideas.options import Contract
+from shared.contracts.option_contract import Contract
 from shared.contracts.market_data_client import instruments
 from shared.contracts.minute_universe import fno_underlyings, fno_underlyings_of
 from shared.contracts.session_date import ist_today

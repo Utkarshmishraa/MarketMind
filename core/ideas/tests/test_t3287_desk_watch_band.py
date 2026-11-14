@@ -48,7 +48,7 @@ def test_t3494_an_index_with_no_stored_day_bar_says_levels_missing(tmp_path):
     import shared.session
     from ideas.clock import IST
     from ideas.ideas.option_lane import live
-    from ideas.ideas.series import Bar
+    from shared.contracts.bar import Bar
     from ideas.ideas.store import IdeaStore
     from shared.contracts.kite_names import INDEX_DAILY_KEYS
     store = IdeaStore(tmp_path / "orchestrator.sqlite3", "LIVE")

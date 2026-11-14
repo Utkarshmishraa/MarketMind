@@ -8,7 +8,7 @@ from datetime import date, datetime, time
 import pytest
 
 import shared.session
-from ideas.ideas.options import Contract
+from shared.contracts.option_contract import Contract
 from market_data.options import IST, option_side, years_to_expiry
 
 TODAY_ERA_EXPIRY = date(2026, 11, 24)    # a Tuesday in NSE-CAS-2026-09 (NIFTY weekly; stock monthly is the last Tuesday)

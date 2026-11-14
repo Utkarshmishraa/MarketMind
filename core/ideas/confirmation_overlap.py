@@ -24,7 +24,8 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from ideas.ideas import confirmation as cf
-from ideas.ideas.series import IST, Bar
+from shared.session import IST
+from shared.contracts.bar import Bar
 
 VERDICT_SCORE = {cf.CONFIRMS: 1, cf.CONTRADICTS: -1, cf.MIXED: 0}
 

@@ -15,7 +15,8 @@ import shared.session
 
 from ideas import candles as ideas_candles
 from ideas import clock as clk
-from ideas.ideas.series import IST, Bar
+from shared.session import IST
+from shared.contracts.bar import Bar
 from ideas.tests.test_t498_corporate_action import bars
 
 FRIDAY = datetime(2026, 10, 30, 16, 0, tzinfo=IST)

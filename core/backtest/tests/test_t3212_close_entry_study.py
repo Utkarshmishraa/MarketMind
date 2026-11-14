@@ -14,7 +14,7 @@ from backtest.tools import close_entry_pullback_study as s
 from backtest.tools import index_study_common as common
 from backtest.tools import momentum_continuation_study as mc
 from backtest.tools import owner_method_study as o
-from ideas.ideas.series import Bar
+from shared.contracts.bar import Bar
 
 IST = shared.session.IST
 NORMAL = date(2024, 5, 21)          # a Tuesday, no special session

@@ -43,7 +43,7 @@ from datetime import date, datetime
 
 from ideas import clock as clk
 from ideas.clock import ist_hhmm
-from ideas.ideas.series import IST
+from shared.session import IST
 from shared.contracts.money import rupees
 from shared.contracts.numeric import finite_number as _num
 

@@ -13,7 +13,6 @@ Every row and quote is SIMULATED; no Kite, no network, no orders."""
 from __future__ import annotations
 
 import json
-from pathlib import Path
 
 import shared.session
 from ideas import risk_budget
@@ -108,26 +107,19 @@ def test_the_once_per_build_reads_give_the_same_rows_as_per_row_reads(realistic,
 
 
 def test_backtest_lookup_resolves_its_shared_inputs_once_for_many_rows(tmp_path, monkeypatch):
-    from backtest.core import lookup, stats as stats_module
-    path = tmp_path / "stats.json"
-    path.write_text(json.dumps({"generated_at": "2026-10-16T10:00:00+00:00", "symbols": {}, "universe": {
-        "STAGED_BREAKOUT|CE": {"MODELLED|5minute": {"development": {"n": 5, "t1_rate": 0.4}}}}}), encoding="utf-8")
-    lookup.reset_cache()
-    roots = Counter(monkeypatch, lookup, "_stats_path")
-    prints = Counter(monkeypatch, stats_module, "current_fingerprint")
-    monkeypatch.setattr(lookup, "_stats_path", _fixed(lookup._stats_path, path))
-    shared = lookup.shared_inputs({"lookup": {}})
+    """T-3004: the jobs-written lookup view is read once per list read; the rows only answer from it."""
+    from shared.contracts import backtest_lookup as lookup
+    view = {"schema": lookup.SCHEMA, "inputs_sha256": lookup.inputs_digest(), "config_version": None,
+            "expected_fingerprint": "fp", "lookup": {}, "stats": {
+                "generated_at": "2026-10-16T10:00:00+00:00", "evidence_fingerprint": "fp", "symbols": {}, "universe": {
+                    "STAGED_BREAKOUT|CE": {"MODELLED|5minute": {"development": {"n": 5, "t1_rate": 0.4}}}}}}
+    lookup.view_path(tmp_path).parent.mkdir(parents=True)
+    lookup.view_path(tmp_path).write_text(json.dumps(view), encoding="utf-8")
+    monkeypatch.setenv("MIA_BACKTEST_DATA_DIR", str(tmp_path))
+    reads = Counter(monkeypatch, lookup, "read")
+    shared = lookup.shared_inputs()
     with_shared = [lookup.backtest_for(s, "STAGED_BREAKOUT", "CE", "OPTION", shared=shared) for s in ("A", "B", "C", "D")]
-    assert roots.n == 1 and prints.n == 1, (roots.n, prints.n)
-    lookup.reset_cache()
-    alone = [lookup.backtest_for(s, "STAGED_BREAKOUT", "CE", "OPTION", config={"lookup": {}}) for s in ("A", "B", "C", "D")]
-    assert roots.n == 5 and prints.n == 5                                   # per row without it (the old path)
+    assert reads.n == 1, reads.n
+    alone = [lookup.backtest_for(s, "STAGED_BREAKOUT", "CE", "OPTION") for s in ("A", "B", "C", "D")]
+    assert reads.n == 5                                                     # per row without it
     assert with_shared == alone and with_shared[0]["status"] in {"OK", "STALE"}
-    lookup.reset_cache()
-
-
-def _fixed(counted, path: Path):
-    def stats_path(config):
-        counted(config)
-        return path
-    return stats_path

@@ -12,9 +12,11 @@ from ideas.ideas import equity as eq
 from shared.contracts import slot_volume as rvol
 from ideas.ideas.option_levels import levels_from_inputs
 from ideas.ideas.equity import DailyContext, EquitySetup, daily_contexts, find_setups, find_trigger, flash_levels
-from ideas.ideas.options import Contract, premium_levels, round_premium
+from ideas.ideas.options import premium_levels, round_premium
+from shared.contracts.option_contract import Contract
 from ideas.ideas.params import DEFAULT_PATH, load_params
-from ideas.ideas.series import IST, Bar
+from shared.session import IST
+from shared.contracts.bar import Bar
 from ideas.watch_market import parse_instruments
 
 PARAMS = load_params()

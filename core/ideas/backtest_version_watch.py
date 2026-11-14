@@ -61,7 +61,7 @@ def todays_share(verdicts: Iterable[dict]) -> dict:
 def todays_verdicts(connect: Callable, session: date) -> list[dict]:
     """The backtest_gate verdicts frozen into the detail of ``session``'s (IST) idea events. ``connect`` is the idea
     store's own ``connect`` (WAL + busy_timeout); only SELECTs are run."""
-    from ideas.ideas.series import IST
+    from shared.session import IST
     floor = (session - timedelta(days=1)).isoformat()   # a broad text bound; the IST day is checked per row below
     out: list[dict] = []
     with connect() as conn:
@@ -91,7 +91,7 @@ def gate_mode() -> str | None:
 
 
 def _ist_clock(value) -> str | None:
-    from ideas.ideas.series import IST
+    from shared.session import IST
     try:
         moment = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
     except (TypeError, ValueError):
@@ -167,7 +167,7 @@ def assess(*, session: date, version: dict | None, counts: dict | None, mode: st
 
 def current(connect: Callable | None, now: datetime | None = None) -> dict:
     """Live assessment; never raises (an unreadable input is UNKNOWN with the reason)."""
-    from ideas.ideas.series import IST
+    from shared.session import IST
     now = now or datetime.now(timezone.utc)
     session = now.astimezone(IST).date()
     version = counts = mode = None

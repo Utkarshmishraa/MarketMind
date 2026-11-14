@@ -19,7 +19,8 @@ from ideas.api import create_app
 from ideas.ideas import backtest_gate, risk_gate
 from ideas.ideas.lifecycle import open_idea
 from ideas.ideas.risk_gate import load_config as risk_config
-from ideas.ideas.series import IST, Bar
+from shared.session import IST
+from shared.contracts.bar import Bar
 from ideas.ideas.store import IdeaStore
 from ideas.tests.test_runtime import make_settings
 from backtest.core import gate_store

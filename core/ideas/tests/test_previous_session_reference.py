@@ -4,7 +4,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from ideas.ideas.series import Bar, IST
+from shared.contracts.bar import Bar
+from shared.session import IST
 from ideas.ideas.service import IdeasService
 
 

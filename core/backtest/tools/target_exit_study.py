@@ -43,9 +43,10 @@ from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
 from ideas.ideas.lifecycle import Idea, step_option
-from ideas.ideas.options import Contract
+from shared.contracts.option_contract import Contract
 from shared.contracts.option_facts import bs_price, implied_vol
-from ideas.ideas.series import IST, Bar
+from shared.session import IST
+from shared.contracts.bar import Bar
 
 SESSION_EXIT = time(15, 15)          # config/early_exit.yaml last_exit_ist (repo value)
 

@@ -17,7 +17,8 @@ import yaml
 
 import shared.session
 from ideas.ideas.option_levels import expiry_floor
-from ideas.ideas.options import EXPIRY_WEEK_SESSIONS, Contract, expiry_week_notice, session_eligible, sessions_to_expiry
+from ideas.ideas.options import EXPIRY_WEEK_SESSIONS, expiry_week_notice, session_eligible, sessions_to_expiry
+from shared.contracts.option_contract import Contract
 from ideas.ideas.params import load_params
 
 OCT, NOV = date(2026, 10, 27), date(2026, 11, 23)

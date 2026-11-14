@@ -9,7 +9,8 @@ import pytest
 from shared.contracts import setup_evaluator as af
 from backtest import alert_filter_report as rep
 from backtest.tools import alert_filter_lab as lab
-from ideas.ideas.series import IST, Bar
+from shared.session import IST
+from shared.contracts.bar import Bar
 from shared.contracts import indicators as ind
 
 DAY = date(2026, 11, 2)   # a Monday

@@ -14,7 +14,7 @@ import pytest
 
 from ideas.ideas import card_readiness, desk_action
 from ideas.ideas.params import load_params
-from ideas.ideas.series import IST
+from shared.session import IST
 from ideas.paper_ledger import COLUMNS, PaperLedger, ledger_path
 from ideas.paper_scores import type_records, type_records_of
 from ideas.tests.proof_fixtures import figures, with_days

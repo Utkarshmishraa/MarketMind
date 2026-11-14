@@ -16,7 +16,7 @@ import copy
 import json
 from datetime import date, datetime
 
-from ideas.ideas.series import IST
+from shared.session import IST
 from backtest.core import load_config
 from backtest.core import data as bt_data
 from shared.contracts import kite_history

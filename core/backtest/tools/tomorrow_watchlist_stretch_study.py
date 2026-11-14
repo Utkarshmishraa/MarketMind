@@ -225,8 +225,8 @@ def analyse(by_session: Mapping[str, list[dict]], top_n: int) -> dict:
 
 # ── reading the day candles, one worker per name ─────────────────────────────────────────────────────────────────────
 def load_bars(folder: Path) -> list:
-    from ideas.clock import IST
-    from ideas.ideas.series import Bar
+    from shared.session import IST
+    from shared.contracts.bar import Bar
     rows = []
     for part in sorted(folder.glob("*.json.gz")):
         with gzip.open(part, "rt", encoding="utf-8") as handle:

@@ -8,7 +8,7 @@ import pytest
 
 from ideas.ideas import desk_action, monitor
 from ideas.ideas.option_lane import record
-from ideas.ideas.series import IST
+from shared.session import IST
 from ideas.ideas.store import IdeaStore
 
 NOW = datetime(2026, 11, 12, 14, 30, tzinfo=IST)

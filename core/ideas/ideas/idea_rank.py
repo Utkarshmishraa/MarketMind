@@ -29,7 +29,7 @@ def rank_of(inputs: dict, weights: dict) -> float:
 def _late(at, shown_last_from: str) -> bool:
     """Whether ``at`` (ISO or datetime) is at or after the configured time, IST, on the session owner's clock; unknown: no."""
     import shared.session
-    from ideas.ideas.series import IST
+    from shared.session import IST
     try:
         when = at if isinstance(at, datetime) else datetime.fromisoformat(str(at).replace("Z", "+00:00"))
         local = when.astimezone(IST)

@@ -27,7 +27,9 @@ from pathlib import Path
 from typing import Any, Callable
 
 from shared.contracts.indicators import ema
-from ideas.ideas.series import IST, Bar, session_vwap
+from ideas.ideas.series import session_vwap
+from shared.session import IST
+from shared.contracts.bar import Bar
 from ideas import clock as clk
 
 _log = logging.getLogger(__name__)   # routed to the central Operations collector by shared.observability

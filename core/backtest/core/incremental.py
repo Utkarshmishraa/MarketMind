@@ -227,7 +227,7 @@ def store_dir(root: Path, config: dict) -> Path:
 # ── digests and resume points ─────────────────────────────────────────────────────────────────────────────────
 
 def _start(day: date) -> datetime:
-    from ideas.ideas.series import IST
+    from shared.session import IST
     return datetime.combine(day, time(0, 0), IST)
 
 

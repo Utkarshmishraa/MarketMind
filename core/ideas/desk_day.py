@@ -27,7 +27,7 @@ from fastapi import APIRouter
 
 import shared.session
 
-from ideas.ideas.series import IST
+from shared.session import IST
 
 log = logging.getLogger(__name__)
 CONFIG_DIR = Path(__file__).resolve().parents[1] / "config"

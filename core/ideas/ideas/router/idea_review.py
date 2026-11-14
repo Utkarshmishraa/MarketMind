@@ -12,7 +12,8 @@ from shared.observability.step_timing import SERVER_TIMING, StepTimer
 
 from ideas import clock as clk
 from ideas.candles import Candle
-from ideas.ideas.series import IST, Bar
+from shared.session import IST
+from shared.contracts.bar import Bar
 from ideas.option_charts import chart_projection
 
 

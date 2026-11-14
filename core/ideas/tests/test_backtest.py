@@ -9,8 +9,9 @@ from types import SimpleNamespace
 import pytest
 
 from ideas.ideas import risk_gate
-from ideas.ideas.options import Contract
-from ideas.ideas.series import IST, Bar
+from shared.contracts.option_contract import Contract
+from shared.session import IST
+from shared.contracts.bar import Bar
 from backtest.core import load_config
 from backtest.core import data as bt_data
 from backtest.core import engine, lookup, stats
@@ -292,7 +293,6 @@ def test_build_keeps_layers_apart_and_splits_holdout():
 # ── lookup ───────────────────────────────────────────────────────────────────────────────────────────────────
 
 def test_lookup_unavailable_and_ok(tmp_path):
-    lookup.reset_cache()
     path = tmp_path / "stats.json"
     missing = lookup.backtest_for("AAA", "STAGED_BREAKOUT", "CE", "OPTION", config=CONFIG, stats_path=path)
     assert missing["status"] == "UNAVAILABLE" and "no backtest statistics" in missing["reason"]
@@ -300,14 +300,12 @@ def test_lookup_unavailable_and_ok(tmp_path):
     rows = [trade(f"2026-11-{d:02d}", 10 * d) for d in range(1, 9)] + [trade("2026-11-02", 5, layer="REAL_OPTION",
                                                                               interval="minute", symbol="BBB")]
     stats.write(stats.build(rows, CONFIG, holdout_fraction=0.25), path)
-    lookup.reset_cache()
     got = lookup.backtest_for("AAA", "STAGED_BREAKOUT", "CE", "OPTION", config=CONFIG, stats_path=path)
     assert got["status"] == "OK" and got["primary"] == "MODELLED|5minute"
     assert got["layers"]["MODELLED|5minute"]["symbol"]["development"]["n"] == 4
     assert got["layers"]["REAL_OPTION|minute"]["symbol"]["development"] is None   # AAA has no real-option trades
     assert got["layers"]["REAL_OPTION|minute"]["universe"]["development"]["n"] == 1
     path.write_text("{not json", encoding="utf-8")
-    lookup.reset_cache()
     broken = lookup.backtest_for("AAA", "STAGED_BREAKOUT", "CE", "OPTION", config=CONFIG, stats_path=path)
     assert broken["status"] == "UNAVAILABLE"                                       # never raises
 
@@ -394,7 +392,7 @@ def test_inbox_items_carry_the_backtest(tmp_path, monkeypatch):
     rows = [dict(trade(f"2026-11-{d:02d}", 10 * d, symbol="X"), family="F", side="PE") for d in range(1, 9)]
     stats.write(stats.build(rows, CONFIG, holdout_fraction=0.25), root / "backtest" / "stats.json")
     monkeypatch.setenv("MIA_BACKTEST_DATA_DIR", str(root))
-    lookup.reset_cache()
+    lookup.write_view()                               # T-3004: the jobs loop writes the view the ideas service reads
     settings = make_settings(tmp_path / "orchestrator.sqlite3", insight=False)
     store = IdeaStore(settings.database_path, "LIVE")
     store.initialize()
@@ -414,10 +412,9 @@ def test_inbox_items_carry_the_backtest(tmp_path, monkeypatch):
 
         def broken(*_, **__):
             raise RuntimeError("boom")
-        monkeypatch.setattr(lookup, "_load", broken)
-        lookup.reset_cache()
+        from shared.contracts import backtest_lookup
+        monkeypatch.setattr(backtest_lookup, "read", broken)
         from ideas.ideas.router import shared as router_shared
         monkeypatch.setattr(router_shared, "kept_clock", lambda: float("inf"))   # past the kept-list window
         response = client.get("/api/ideas/inbox", params={"view": "full"})
         assert response.status_code == 200 and response.json()["items"][0]["backtest"]["status"] == "UNAVAILABLE"
-    lookup.reset_cache()

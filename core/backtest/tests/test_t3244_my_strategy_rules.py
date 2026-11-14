@@ -18,7 +18,8 @@ from backtest import research_rules as rr
 from backtest.tools import my_strategy_rules as msr
 from ideas.ideas import my_strategies as my
 from ideas.ideas.lifecycle import plan_exit_time
-from ideas.ideas.series import IST, Bar
+from shared.session import IST
+from shared.contracts.bar import Bar
 
 DETECTOR = "backtest.tools.my_strategy_rules:research_rule"
 

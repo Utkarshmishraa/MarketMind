@@ -9,7 +9,7 @@ import pytest
 
 from ideas import outcome_records as orc
 from ideas import paper_ledger as pl
-from ideas.ideas.series import IST
+from shared.session import IST
 from ideas.tests.test_t236_session_outcomes import ACT, DAY, LEVELS, STOP, T1, WATCH, make, store
 from option_charges import load_costs
 from shared.contracts.provenance import record_label

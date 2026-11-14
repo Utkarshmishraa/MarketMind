@@ -20,7 +20,8 @@ from ideas.ideas.equity import DailyContext
 from ideas.ideas.lifecycle import HORIZONS, close_session_equity, open_idea, positional_followup
 from ideas.ideas.messages import render
 from ideas.ideas.params import load_params
-from ideas.ideas.series import IST, Bar
+from shared.session import IST
+from shared.contracts.bar import Bar
 from ideas.ideas.ranking import top_view
 
 # T-871: the live Equity section offers no SELL (ideas.yaml equity.allow_sell false); the cash-short rules below still

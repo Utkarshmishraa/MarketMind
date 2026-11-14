@@ -7,7 +7,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from ideas import paper_replay as pr
-from ideas.ideas.series import IST
+from shared.session import IST
 
 MIA = Path(__file__).resolve().parents[2]
 T0 = datetime(2026, 10, 16, 9, 44, tzinfo=IST)

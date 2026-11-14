@@ -10,7 +10,7 @@ from ideas.api import create_app
 from ideas.ideas.lifecycle import open_idea, step_equity
 from ideas.ideas.messages import render
 from ideas.ideas.ranking import top_view
-from ideas.ideas.series import IST
+from shared.session import IST
 from ideas.ideas.store import IdeaStore
 from ideas.inbox import Inbox, segment_of
 from ideas.tests.test_ideas_engine import PARAMS, bar, ctx, equity_idea, option_idea

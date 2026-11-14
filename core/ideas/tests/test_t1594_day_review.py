@@ -16,7 +16,7 @@ from ideas import alert_review, day_review as dr
 from ideas import paper_ledger as pl
 from ideas.api import create_app
 from ideas.day_review_router import build_router
-from ideas.ideas.series import IST
+from shared.session import IST
 from ideas.inbox import HELD_BACKTEST, Inbox
 from ideas.tests.test_runtime import make_settings
 from ideas.tests.test_t236_session_outcomes import ACT, DAY, STOP, T1, WATCH, make, store

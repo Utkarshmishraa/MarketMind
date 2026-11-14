@@ -11,7 +11,7 @@ import shared.session
 from ideas import tomorrow_watchlist as tw, tomorrow_watchlist_read as twr
 from ideas.ideas.equity import daily_contexts
 from ideas.ideas.params import load_params
-from ideas.ideas.series import Bar
+from shared.contracts.bar import Bar
 
 IST = shared.session.IST
 PARAMS = load_params()
