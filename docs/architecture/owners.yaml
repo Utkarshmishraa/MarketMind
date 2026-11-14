@@ -626,7 +626,7 @@ store_mounts:
     logs: ops                      # T-3477: the host watchdog's whole-day docker-log copy, read-only in ideas
     restart-requests: ideas    # ideas files a restart request, the host watchdog acts on it
     archive-outbox: jobs           # kite_archive writes it, Mirror-Archive.ps1 copies it out
-    ../bhavcopy-inbox/fo: ops      # T-3604: the host's NSE F&O bhavcopy files (fo_bhavcopy fetch), read-only in jobs (fo_eod_load)
+    ../bhavcopy-inbox/fo: jobs     # T-3606: the NSE F&O bhavcopy files: jobs writes them (fo_bhavcopy_fetch) and loads them (fo_eod_load)
     jobs-state: jobs               # T-1640: paper ledger, batch state, market events, budget reports, market-data archive
   shared:
     - {store: kite-limiter, reason: "the shared Kite request budget (core/kite_limiter.py): every Kite user takes its flock slot (T-374)"}

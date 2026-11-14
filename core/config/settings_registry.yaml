@@ -5913,6 +5913,21 @@ settings:
     timeout_seconds: 2400
     max_retries: 0
     kite_heavy: true
+  - name: fo_bhavcopy_fetch
+    module: backtest.tools.fo_bhavcopy
+    args:
+    - nightly
+    - --session
+    - '{session}'
+    schedule:
+      after_close_minutes: 30
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 21600
+    max_retries: 0
+    config_error_exit_codes:
+    - 2
+    require_output: false
   - name: fo_eod_load
     module: backtest.tools.fo_bhavcopy
     args:

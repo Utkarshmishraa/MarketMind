@@ -114,7 +114,7 @@ def test_an_unchanged_file_is_not_parsed_again(tmp_path, monkeypatch):
     assert store.load(src)["status"] == "UNCHANGED"
 
 
-def test_the_night_loads_the_store_before_research_rules_and_jobs_reads_the_inbox_read_only():
+def test_the_night_loads_the_store_before_research_rules_from_the_jobs_inbox():
     from config_cache import parse_yaml
     jobs = parse_yaml((REPO / "core" / "config" / "batches.yaml").read_bytes(), "batches.yaml")["jobs"]
     names = [j["name"] for j in jobs]
@@ -124,7 +124,7 @@ def test_the_night_loads_the_store_before_research_rules_and_jobs_reads_the_inbo
     compose = parse_yaml((REPO / "deploy" / "docker" / "compose.yaml").read_bytes(), "compose.yaml")["services"]["jobs"]
     target = compose["environment"]["MM_FO_BHAVCOPY_INBOX"]
     mount = next(m for m in compose["volumes"] if m["target"] == target)
-    assert mount["type"] == "bind" and mount["read_only"] is True and mount["source"].endswith("/../bhavcopy-inbox/fo")
+    assert mount["type"] == "bind" and mount["source"].endswith("/../bhavcopy-inbox/fo")   # T-3606: jobs writes it (test_t3606)
 
 
 AFTER_CLOSE = datetime(2026, 11, 13, 14, 0, tzinfo=timezone.utc)      # Fri 13 Nov 2026 19:30 IST: off-market

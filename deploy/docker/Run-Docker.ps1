@@ -357,7 +357,7 @@ $requiredDataDirs = @(
     'server-state', 'server-candles\config', 'server-candles\tickers', 'insight-session', 'orchestrator-state\morning-check',
     'aiad-client', 'archive-outbox', 'secrets', 'telemetry', 'watchdog', 'restart-requests',
     'logs',   # T-3477: the whole-day docker logs: log_copy.py writes them on the host, ideas reads them read-only
-    '..\bhavcopy-inbox\fo'   # T-3604: the NSE F&O bhavcopy inbox (fetched on the host), read-only in jobs for fo_eod_load
+    '..\bhavcopy-inbox\fo'   # T-3604/T-3606: the NSE F&O bhavcopy inbox: jobs fetches into it (fo_bhavcopy_fetch) and loads it (fo_eod_load)
 )
 . (Join-Path $PSScriptRoot 'DataVolumes.ps1')
 foreach ($name in $requiredDataDirs) {
