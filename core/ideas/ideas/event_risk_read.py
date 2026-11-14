@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Callable
 
 import shared.session
+from ideas.clock import ist_hhmm
 from shared.contracts import event_risk as er
 from shared.contracts.kite_names import INDEX_ALIASES, index_spot_name
 from shared.session import IST
@@ -155,8 +156,7 @@ def inputs(symbols: list[str], until: date, since: datetime, now: datetime, *, d
         for n in news_part["events"]:
             seen = er.moment(n.get("first_seen_at"))
             if seen is not None:
-                n["close_before"], _ = _close_before(bars, seen.astimezone(IST).date(),
-                                                     seen.astimezone(IST).strftime("%H:%M"), close_of)
+                n["close_before"], _ = _close_before(bars, seen.astimezone(IST).date(), ist_hhmm(seen), close_of)
         why = unread + ([f"day bars: {bars_why}"] if bars_why else [])
         out[sym] = {"state": "PARTIAL" if why else "OK", "reason": None, "unread": why, "scheduled": scheduled,
                     "happened": happened, "history": history, "news": news_part}
