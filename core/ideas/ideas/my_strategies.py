@@ -546,15 +546,15 @@ def nightly_of(family: str, view: dict | None = None) -> dict:
         market = ((rule.get("lines") or {}).get(key) or {}).get("market") or {}
         out.update({"tier": line.get("tier"), "n": p.get("n"), "win_pct": p.get("win_pct"), "mean_net_pct": p.get("mean"), "t": p.get("t"),
                     "forward_n": f.get("n"), "span": (rule.get("development") or {}).get("span"),
-                    "by_market": {k: {"n": m.get("n"), "mean_net_pct": m.get("mean"), "t": m.get("t"), "win_pct": m.get("win_pct")}
+                    "by_market": {market_of_label(k): {"n": m.get("n"), "mean_net_pct": m.get("mean"), "t": m.get("t"), "win_pct": m.get("win_pct")}
                                   for k, m in sorted(market.items()) if isinstance(m, dict)}})
     return out
 
 
 # ── T-3205 (owner 7 Nov 2026: "perform similar in uptrend, downtrend and sideways"): each setup's record split by market type ─────────
 # A labelled tilt, UNCALIBRATED: it never switches a setup off, ranks, sizes, gates or changes which alerts fire. The backtest cell is the
-# research library's own split of the row's primary line (backtest.research_rules.score ``market``: NIFTY's daily trend on its own day closes
-# up to the signal day); the live cell is the paper ledger's regime_label, the canonical regime stored on the entry event (the vocabulary the
+# research library's own split of the row's primary line (backtest.research_rules.score ``market``: the one backtest regime label, NIFTY's
+# daily trend as of the previous close, T-3346, in these words through market_of_label); the live cell is the paper ledger's regime_label, the canonical regime stored on the entry event (the vocabulary the
 # options lane router reads, qualify.REGIME_WORDS). The two are different readings of the market and are said apart, never mixed.
 MARKETS = ("up", "sideways", "down")
 MARKET_OF_LABEL = {"TREND_UP": "up", "TREND_DOWN": "down", "RANGE": "sideways"}

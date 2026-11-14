@@ -118,6 +118,26 @@ class IntradayRegime:
         return live_canonical(self.values[i])
 
 
+class RegimeAt:
+    """T-3388 / T-3389: the live lane's classifier (:func:`classifier_window` + :func:`classify`, one preparation) asked lazily at any
+    moment of a research rule: ``self(at, warmup)`` is the gate label (TREND_UP / RANGE / TREND_DOWN / unknown) at the last NIFTY 5-minute
+    bar CLOSED by ``at`` on exactly ``warmup`` closed bars, as :func:`ideas.ideas.regime_window.regime_at`, with the bars prepared once
+    and each (at, warmup) classified once (many symbols ask the same candle close). Breadth INSUFFICIENT: a REPLAY approximation."""
+
+    def __init__(self, five_minute: list) -> None:
+        self.candles = prepare(five_minute)
+        self.closes = [c.close_time for c in self.candles]
+        self.memo: dict[tuple[datetime, int], str] = {}
+
+    def __call__(self, at: datetime, warmup: int) -> str:
+        key = (at, int(warmup))
+        if key not in self.memo:
+            window, _ = classifier_window(self.candles, at, int(warmup), self.closes)
+            got = classify(window) if window else None
+            self.memo[key] = live_canonical(got[0]) if got else "unknown"
+        return self.memo[key]
+
+
 def intraday_regime(rows: Iterable[dict], five_minute: list) -> IntradayRegime:
     """The live classifier's labels on ``five_minute`` (NIFTY 5-minute bars) for every session of ``rows`` (and the
     days before, for entries before 09:20)."""

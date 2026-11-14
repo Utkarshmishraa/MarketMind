@@ -143,23 +143,21 @@ def _trade(strategy: my.Strategy, settings: my.Settings, signal: dict, at: datet
         "_exit_at": done["exit_at"]}
 
 
-def research_rule(inp: rr.RuleInput) -> list[dict]:
-    """The live My strategy ``params.my_strategy`` over the input's sessions: one event per live signal, scored on the row's own plan."""
-    settings, strategy = strategy_of(inp.params["my_strategy"])
-    if not inp.intraday or not inp.bar_minutes:
-        return []
+def live_signals(inp: rr.RuleInput, settings: my.Settings, strategy: my.Strategy, exits: list):
+    """Every live signal of ``strategy`` over the input's scored sessions, in time order: (day, candle close, signal, its trade event on the
+    row's own plan over ``exits``). One per cross and session (the live ``signal_id``); a plan held overnight takes no new signal on its
+    symbol while it holds (the route's HELD check). T-3388's sideways-day filter reads the same signals."""
     root = root_of(inp.symbol)
     is_index = index_root(inp.symbol) is not None
-    if strategy.watchlist is not None and root not in strategy.watchlist:
-        return []
+    if not inp.intraday or not inp.bar_minutes or (strategy.watchlist is not None and root not in strategy.watchlist):
+        return
     params = _route_params()
     one = dataclasses.replace(settings, enabled=True, strategies=(strategy,))
     sessions = sorted(inp.intraday)
     history: dict = {}
     closes = [(b.session, float(b.close)) for b in inp.daily]
-    exits = exit_series(strategy.config["hold"]["horizon"], inp.intraday, params, inp.bar_minutes)
     warm = timedelta(days=settings.warm_days)
-    held_until, said, out = None, set(), []
+    held_until, said = None, set()
     for i, day in enumerate(sessions):
         if not inp.scored(day):
             continue
@@ -180,8 +178,16 @@ def research_rule(inp: rr.RuleInput) -> list[dict]:
                 exit_at = ev.pop("_exit_at")
                 if strategy.holds_overnight:
                     held_until = exit_at if exit_at is not None else datetime.max.replace(tzinfo=IST)
-                out.append(ev)
-    return out
+                yield day, at, signal, ev
+
+
+def research_rule(inp: rr.RuleInput) -> list[dict]:
+    """The live My strategy ``params.my_strategy`` over the input's sessions: one event per live signal, scored on the row's own plan."""
+    settings, strategy = strategy_of(inp.params["my_strategy"])
+    if not inp.intraday or not inp.bar_minutes:
+        return []
+    exits = exit_series(strategy.config["hold"]["horizon"], inp.intraday, _route_params(), inp.bar_minutes)
+    return [ev for _, _, _, ev in live_signals(inp, settings, strategy, exits)]
 
 
 research_rule.tries = [(LINE, rr.PRIMARY)]

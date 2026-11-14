@@ -27,7 +27,7 @@ def _rows(ticket: str) -> list[dict]:
 
 
 def test_every_registered_variant_is_one_row_with_its_own_detector_and_tries():
-    rows = {r["name"]: r for t in ("T-3569", "T-3587") for r in _rows(t)}
+    rows = {r["name"]: r for t in ("T-3569", "T-3587", "T-3389") for r in _rows(t)}
     assert sorted(rows) == sorted(fv.VARIANTS), "the pre-registrations and the registry are one list"
     for name, row in rows.items():
         spec = fv.VARIANTS[name]

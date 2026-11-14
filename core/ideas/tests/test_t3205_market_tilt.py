@@ -33,7 +33,7 @@ def test_the_forward_record_is_split_by_the_market_type_stored_at_entry():
 
 
 def test_the_nightly_figure_carries_the_backtest_split_of_its_primary_line():
-    view = _view({"up": _bt(95, 0.159, 2.54), "sideways": _bt(45, 0.141, 1.65), "down": _bt(41, -0.135, -0.73)})
+    view = _view({"TREND_UP": _bt(95, 0.159, 2.54), "RANGE": _bt(45, 0.141, 1.65), "TREND_DOWN": _bt(41, -0.135, -0.73)})   # T-3346: the library's regime labels
     got = my.nightly_of("MY_TEST", view)["by_market"]
     assert got["up"] == {"n": 95, "mean_net_pct": 0.159, "t": 2.54, "win_pct": 50.0}
     assert set(got) == {"up", "sideways", "down"}
@@ -53,7 +53,7 @@ def test_the_tilt_reads_each_market_type_by_the_library_thresholds():
 
 def test_t3500_a_stock_row_graded_on_todays_fo_list_says_survivorship():
     """Review 13 Nov 2026: the tilt basis never said a stock row was graded on today's F&O list for every past date."""
-    market = {"up": _bt(95, 0.159, 2.54)}
+    market = {"TREND_UP": _bt(95, 0.159, 2.54)}
     stock = _view(market)
     stock["rules"][0]["universe"] = ["FNO_STOCKS"]
     stock["fo_stock_universe"] = "TODAY'S F&O LIST for every date (survivorship: T-3448 switch off)"   # rr.run's words when off
