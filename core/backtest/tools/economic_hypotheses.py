@@ -13,7 +13,10 @@ modelled contract calendar (``backtest.core.engine.modelled_expiries`` on config
   gap_fade        H3: fade an opening gap to the previous close (else the close), lines by gap size and by the stock's liquidity bucket
                   (median close x volume of the sessions before the day, Rs crore).
   expiry_fade     H4: fade the first N minutes to the close; lines by expiry day vs other day and by era (split 2025-01-01).
-  unavailable     IV percentile for option buying, participant OI, results drift, index rebalancing: rows listed UNAVAILABLE, never run.
+  iv_percentile   H5 (T-3603): buy the index's ATM monthly call and put at the close on REAL NSE F&O closes (``RuleInput.fo_eod``, row param
+                  ``fo_eod``, the T-3449 store), out at the same contract's close a few sessions later; lines by whether the ATM IV
+                  (Black-76, backtest.tools.fo_iv) is under its 1-year percentile and by option type.
+  unavailable     participant OI, results drift, index rebalancing: rows listed UNAVAILABLE, never run.
 
 Time-aware (CLAUDE.md): sessions, their length and holidays come only from ``RuleInput.schedule`` (shared.session); an unknown day gives
 no signal (fail closed).
@@ -29,6 +32,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from backtest import research_rules as rr
+from backtest.tools import fo_iv
 from backtest.tools import published_rules as pub
 from backtest.tools import published_session_rules as ses
 
@@ -204,12 +208,92 @@ def expiry_fade(inp: rr.RuleInput, p: dict, reading: str) -> list[dict]:
     return out
 
 
+# ------------------------------------------------------------------------------------------------- H5 IV percentile (day, real option closes)
+
+def _atm(inp: rr.RuleInput, day: date, after: date, rate: float) -> tuple | None:
+    """(expiry, strike, future, {CE: row, PE: row}, iv) of the day's ATM option: the nearest futures-listed expiry after ``after``, the strike
+    nearest its future close with both legs liquid (fo_iv's rule), its IV the mean of the two legs' unflagged Black-76 IVs; None otherwise."""
+    rows = (inp.fo_eod or {}).get(day) or []
+    futures = {r.expiry: r.close for r in rows if r.option_type == "XX" and r.close and r.close > 0}
+    expiry = min((e for e in futures if date.fromisoformat(e) > after), default=None)
+    if expiry is None:
+        return None
+    fwd = float(futures[expiry])
+    legs: dict[float, dict] = {}
+    for r in rows:
+        if r.expiry == expiry and r.option_type in ("CE", "PE") and (r.contracts or 0) >= fo_iv.MIN_CONTRACTS and (r.close or 0) > fo_iv.TICK:
+            legs.setdefault(float(r.strike), {})[r.option_type] = r
+    both = [k for k, v in legs.items() if len(v) == 2]
+    if not both:
+        return None
+    strike = min(both, key=lambda k: (abs(k - fwd), k))
+    ivs = []
+    for side, r in legs[strike].items():
+        point = fo_iv.row_iv({"trade_date": day.isoformat(), "symbol": inp.symbol, "expiry": expiry, "strike": strike, "option_type": side,
+                              "close": float(r.close), "contracts": r.contracts}, (fwd, fo_iv.FUTURE), rate)
+        if point["flags"] or point["iv"] is None:
+            return None
+        ivs.append(point["iv"])
+    return expiry, strike, fwd, legs[strike], sum(ivs) / len(ivs)
+
+
+def _rate() -> float:
+    import market_rates
+    return float(market_rates.risk_free_rate())
+
+
+def _sessions_after(sch, day: date, n: int) -> date | None:
+    """The ``n``-th session after ``day`` by shared.session; None when ``day`` or a day on the way is unknown (fail closed)."""
+    if not ses._known(sch, day):
+        return None
+    for _ in range(n):
+        day = ses._step_session(sch, day, 1)
+        if day is None:
+            return None
+    return day
+
+
+def iv_percentile(inp: rr.RuleInput, p: dict, reading: str) -> list[dict]:
+    if underlying_of(inp.symbol) is None or not inp.fo_eod:
+        return []
+    sch, rate, hold, out = inp.schedule, _rate(), int(p["hold_sessions"]), []
+    days = sorted(inp.fo_eod)
+    last = days[-1]
+    history: list[tuple[date, float]] = []
+    for day in days:
+        exit_day = _sessions_after(sch, day, hold)
+        atm = _atm(inp, day, exit_day, rate) if exit_day else None
+        if atm is None:
+            continue
+        expiry, strike, fwd, legs, iv = atm
+        window = [v for d, v in history if (day - d).days <= int(p["lookback_days"])]
+        history.append((day, iv))
+        if len(window) < int(p["min_history"]) or not inp.scored(day):
+            continue
+        kind = "low" if 100.0 * sum(v < iv for v in window) / len(window) < float(p["pctl"]) else "other"
+        later = {(r.expiry, float(r.strike), r.option_type): r for r in (inp.fo_eod.get(exit_day) or [])}
+        for side in ("CE", "PE"):
+            entry = float(legs[side].close)
+            if exit_day > last:
+                gross, outcome = None, "OPEN"
+            else:
+                r = later.get((expiry, strike, side))
+                if r is None or not r.contracts or not r.close:
+                    continue                                  # no trade printed on the exit day: no exit price, no trade
+                gross, outcome = (float(r.close) - entry) / fwd * 100, "CLOSE"
+            ev = rr.event(f"{kind}|{side}", reading, 1, day, day, fwd, None, None, gross, outcome, fwd, None)
+            ev["held_sessions"] = hold
+            out.append(ev)
+    return out
+
+
 # ------------------------------------------------------------------------------------------------- the registry's detectors
 
 def _rules() -> dict:
     h = _prereg()["hypotheses"]
     spec = (("decomposition", "H1_decomposition", decomposition, False), ("first_minutes", "H2_first_minutes", first_minutes, True),
-            ("gap_fade", "H3_gap_fade", gap_fade, False), ("expiry_fade", "H4_expiry_fade", expiry_fade, True))
+            ("gap_fade", "H3_gap_fade", gap_fade, False), ("expiry_fade", "H4_expiry_fade", expiry_fade, True),
+            ("iv_percentile", "H5_iv_percentile", iv_percentile, False))
     return {name: Rule(name, h[key]["primary"], h[key]["neighbours"], tuple(h[key]["lines"]), fn, intraday)
             for name, key, fn, intraday in spec}
 
@@ -254,5 +338,6 @@ DETECTORS = {
     "rule_gap_fade_index": _detector(RULES["gap_fade"], tuple(x for x in _GAP if x.endswith("|index"))),
     "rule_gap_fade_stocks": _detector(RULES["gap_fade"], tuple(x for x in _GAP if not x.endswith("|index"))),
     "rule_expiry_fade": _detector(RULES["expiry_fade"]),
+    "rule_iv_percentile": _detector(RULES["iv_percentile"]),
 }
 globals().update(DETECTORS)

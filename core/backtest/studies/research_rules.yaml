@@ -24,7 +24,8 @@
 #   warmup_sessions  how many sessions before the first forward session the forward run reads as look-back for the pattern (no outcome is ever
 #                    computed for a signal before the first forward session); "all" when the definition needs the whole history (a life high)
 #   params           optional, passed to the detector unchanged (nifty_bars: true also hands an intraday detector NIFTY's bars of the same span;
-#                    vix_bars: true hands any detector India VIX's day closes of the same sessions, T-3450)
+#                    vix_bars: true hands any detector India VIX's day closes of the same sessions, T-3450; fo_eod: true hands it the
+#                    symbol's real NSE F&O end-of-day chain of the same sessions from the T-3449 store, RuleInput.fo_eod, T-3603)
 #   unavailable      optional, the plain reason the rule cannot be evaluated on stored bars: the row is listed UNAVAILABLE with it, never run (T-3244)
 #   aggregate_first  optional, true: development keeps no events, each symbol's trades fold into per-day sums at once (T-3253: a big
 #                    universe on intraday timeframes; the median is read at 4-decimal net values, every other figure exact)
@@ -2113,19 +2114,19 @@ rules:
     warmup_sessions: 5
     status: NOT CERTIFIED
   - name: ECON_IV_PCTL_OPTION_BUY
-    title: "IV-percentile filter for option buying: buy the index ATM option only while its IV is under its 1-year 30th percentile"
+    title: "IV-percentile filter for option buying: the index's ATM monthly call and put bought at the close on real NSE F&O closes, held 3 sessions, split by whether the ATM IV is under its 1-year 30th percentile"
     ticket: T-3450
-    source: "T-3450 owner's 13 Nov 2026 external review; pre-registered 2026-11-14"
+    source: "T-3450 owner's 13 Nov 2026 external review; pre-registered 2026-11-14, completed 2026-11-14 (T-3603) before any figure; REAL_PRICES from the NSE F&O bhavcopy (https://www.nseindia.com/all-reports-derivatives, retrieved 2026-11-13, T-3449), IV DERIVED by Black-76 (backtest.tools.fo_iv)"
     preregistration: t3450_economic_hypotheses_preregistration.json
-    detector: backtest.tools.economic_hypotheses:unavailable
-    universe: []
+    detector: backtest.tools.economic_hypotheses:rule_iv_percentile
+    universe: [NIFTY, BANKNIFTY]
     timeframe: day
     sides: long
     costs: futures
     registered: 2026-11-14
-    warmup_sessions: 0
+    warmup_sessions: 260
     status: NOT CERTIFIED
-    unavailable: "the option buyer's result needs a per-strike option premium history; the library replays underlying bars only and does not read the F&O end-of-day store (T-3449), and India VIX alone cannot price the option"
+    params: {fo_eod: true}
   - name: ECON_PARTICIPANT_OI_LAG
     title: "FII / participant-wise open interest as a lagged feature for the next session's index direction"
     ticket: T-3450
