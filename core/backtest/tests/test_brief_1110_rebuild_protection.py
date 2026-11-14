@@ -221,11 +221,12 @@ def test_the_jobs_container_has_no_swap_and_the_workers_fit_its_memory(monkeypat
     root = CORE.parent
     compose = yaml.safe_load((root / "deploy" / "docker" / "compose.yaml").read_text(encoding="utf-8"))
     jobs = compose["services"]["jobs"]
-    assert jobs["memswap_limit"] == jobs["mem_limit"] and str(jobs["mem_limit"]).endswith("g")   # size: tests/ops/test_memory_budget.py (T-3379)
-    limit_mb = float(str(jobs["mem_limit"])[:-1]) * 1024
+    assert jobs["memswap_limit"] == jobs["mem_limit"] and str(jobs["mem_limit"])[-1] in "mg"   # size: tests/ops/test_memory_budget.py (T-3379)
+    limit_mb = float(str(jobs["mem_limit"])[:-1]) * (1024 if str(jobs["mem_limit"]).endswith("g") else 1)
     parallel = yaml.safe_load((CORE / "config" / "backtest.yaml").read_text(encoding="utf-8"))["parallel"]
     # T-3480 (13 Nov 2026): a worker measured at ~656 MB (backtest.tools.worker_memory), budgeted at worker_memory_mb;
     # the workers plus the parent's merge must stay under the rebuild's 92 % memory stop of the jobs limit
-    workers = incremental.worker_count({"parallel": parallel}, now=T0, cpus=16)
+    # owner 14 Nov 2026 night: the limit is dynamic, so the pool reads it (here the compose start size)
+    workers = incremental.worker_count({"parallel": parallel}, now=T0, cpus=16, memory_limit_mb=limit_mb)
     assert workers * parallel["worker_memory_mb"] + parallel["memory_headroom_mb"] <= 0.92 * limit_mb
     assert parallel["worker_memory_mb"] >= 656   # never budgeted below the measured peak
