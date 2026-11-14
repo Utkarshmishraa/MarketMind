@@ -32,7 +32,8 @@ def _paired_fakes(monkeypatch):
         await meet("positions", "margins")
         return [], None
 
-    async def positions(url):
+    async def positions(url):   # T-3563: risk-day reads the positions once (legs and pattern); option guide via legs
+        await meet("positions", "margins")
         return {"items": [], "day": {}}, None
     monkeypatch.setattr(rbr, "current_budget", budget)
     monkeypatch.setattr(rbr, "fetch_legs", legs)

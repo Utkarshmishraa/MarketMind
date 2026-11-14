@@ -132,9 +132,9 @@ def _router_client(monkeypatch, margins):
         return (margins, None) if margins else (None, "Kite margins unavailable: Kite session not valid on this machine today")
     monkeypatch.setattr(rbr, "fetch_margins", fake)
 
-    async def legs(url):
-        return [], None
-    monkeypatch.setattr(rbr, "fetch_legs", legs)
+    async def positions(url):
+        return {"items": []}, None
+    monkeypatch.setattr(rbr, "fetch_positions", positions)
     app = FastAPI()
     app.include_router(rbr.build_router())
     return TestClient(app)

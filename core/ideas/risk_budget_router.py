@@ -278,13 +278,6 @@ async def fetch_legs(tracker_url: str | None) -> tuple[list[dict] | None, str | 
     return (None, reason) if reason else legs_from_tracker(body)
 
 
-async def loss_pattern(tracker_url: str | None, now: datetime | None = None) -> dict:
-    """T-1320 / T-1321: today's ADVISORY loss pattern from the user's own trades (never blocks, D-006)."""
-    from ideas import guardrails
-    body, reason = await fetch_positions(tracker_url)
-    return guardrails.day_pattern(guardrails.load(), body, now or clk.now(), reason)
-
-
 async def fetch_closed_trade_nets(tracker_url: str | None, day: str) -> tuple[list[dict] | None, str | None]:
     """Read the Tracker's exact closed-trade net for one session; never estimate a carried leg's old charges."""
     if not tracker_url:
@@ -364,8 +357,15 @@ def build_router(repository=None, tracker_url: str | None = None, market_data_ur
 
     @router.get("/api/ideas/risk-day")
     async def risk_day():
-        _, budget, legs, reason = await budget_and_legs(_state["tracker_url"])
-        day, pattern = day_block(budget, legs, reason), await loss_pattern(_state["tracker_url"])
+        # T-3563 / T-3564 (perf probe 14 Nov 05:55-07:56 IST: risk-day 0.6-2.4 s, 7.9 s on 13 Nov, while the other reads
+        # of the same pages took under 200 ms): the legs and the loss pattern each read the Tracker positions, and a
+        # failed read is never kept, so while the Tracker did not answer one risk-day read waited for it twice in turn.
+        # One positions read now feeds both (the margins read still runs beside it, T-1684).
+        (_, budget), (body, why) = await asyncio.gather(current_budget(), fetch_positions(_state["tracker_url"]))
+        legs, reason = (None, why) if why else legs_from_tracker(body)
+        from ideas import guardrails   # T-1320 / T-1321: today's ADVISORY loss pattern (never blocks, D-006)
+        pattern = guardrails.day_pattern(guardrails.load(), body, clk.now(), why)
+        day = day_block(budget, legs, reason)
         # T-2509: today's loss against your own daily-loss limit; advisory only (D-006), it never blocks anything
         limit = await asyncio.to_thread(room_today.read_limit, _state["repository"])
         return {**day, "account": account_view(budget), "pattern": pattern, **day_scope(),
