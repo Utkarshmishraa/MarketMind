@@ -2,7 +2,9 @@
 
 ``card(idea)`` -> {label, status, numbers, lines, risks}: the Desk row's label and status word, its few numbers, its
 lines (legs, cost, max loss, max profit, breakevens, margin, fits budget, evidence; each under ``LINE_MAX`` characters)
-and "what could go wrong" (the shape's own risk, a scheduled event before expiry, fills). No codes, no ticket numbers.
+and "what could go wrong" (the shape's own risk, a scheduled event before expiry, fills). T-3611 step 6: with an event
+risk (shared.contracts.event_risk) its lines replace the plain event lines: each scheduled event with a modelled gap,
+past same-type moves, linked news and what the market already moved. No codes, no ticket numbers.
 Never an order: the last line says so.
 """
 from __future__ import annotations
@@ -65,6 +67,9 @@ def margin_line(margin: dict) -> str:
 
 
 def event_lines(idea: dict) -> list[str]:
+    risk = idea.get("event_risk") or {}
+    if risk.get("state") == "ok":
+        return [_cut(line) for line in risk.get("lines") or []]
     ev = idea.get("events") or {}
     if ev.get("state") == "EVENT_IN_WINDOW":
         return [_cut(f"Event before expiry: {e.get('label') or e.get('kind')} on {_day(e.get('date'))}; "

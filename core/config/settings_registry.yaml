@@ -10051,6 +10051,28 @@ settings:
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'A house grid (the outside review asked for +-1/2/3 %, IV up/down, a day of decay and a gap); no exchange source sets stress sizes.'
+- id: rules.strategy_event_risk
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/strategy_math.yaml
+    path: event_risk
+  default:
+    scenario_gap_pct: 1.5
+    min_sample: 4
+    history_days: 730
+    max_lines: 4
+  label: Strategy event risk scenarios
+  meaning: 'T-3611 step 6. The event risk lines of a multi-leg strategy (shared.contracts.event_risk): a scheduled event before expiry gets the modelled change for a gap of the median size measured on past same-type events (at least min_sample of them, from the stored day bars of the last history_days) or else scenario_gap_pct, up and down; max_lines lines per kind. Information only: never a gate.'
+  unit: block
+  range: see keys
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'Read by core/shared/contracts/event_risk.py context through strategy_math.load_config; lines shown beside the strategy, nothing is gated.'
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'A house gap size; no exchange source sets a scenario size. Replaced by the measured median once enough past events are measured.'
 - id: rules.multileg_research_unit
   group: rules
   source:
@@ -11164,8 +11186,8 @@ code_constants:
      meaning: "T-3204: the pullback read states the future's open-interest and price change over this many minutes (a fact shown beside the read, never a gate or an order); the lead's starting value, no exchange source or replay behind it"}
   - {file: core/trades/strategies.py, class: OPERATIONS, names: ["FEED_TIMEOUT_S", "FEED_REUSE_S"],
      reason: "T-3552: how long the strategies read waits for the ideas forward event feed (then every source is said UNKNOWN) and how long one good answer is reused by the strategies, workbench and portfolio reads; request plumbing, no trading value"}
-  - {file: core/ideas/forward_events_router.py, class: OPERATIONS, names: ["MAX_SYMBOLS"],
-     reason: "T-3552: the most underlyings and contracts one forward-events request may name (a request bound, no trading value)"}
+  - {file: core/ideas/forward_events_router.py, class: OPERATIONS, names: ["MAX_SYMBOLS", "IV_READ_TIMEOUT_S"],
+     reason: "T-3552: the most underlyings and contracts one forward-events request may name (a request bound, no trading value); T-3611 step 6: how long one ATM IV history read of the event risk waits (plumbing)"}
   - {file: core/trades/strategies.py, name: SUGGEST_WINDOW_MINUTES, class: TRADING_VALUE, value: 15, status: UNCALIBRATED,
      meaning: "T-3525: open legs of one account and underlying opened within this many minutes of the group's first leg are SUGGESTED as one strategy (the owner confirms; never a gate, never stored without the owner); the lead's starting value, no exchange source or measured leg timing behind it"}
   - {file: core/trades/portfolio_risk.py, class: OPERATIONS, names: ["CLOSES_CALENDAR_DAYS"],
