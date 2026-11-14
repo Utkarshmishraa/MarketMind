@@ -3,6 +3,7 @@
 // service's one name matcher); an index, rarely tagged, still by its names. SIMULATED stories; fails on the old code.
 import {describe, expect, it} from 'vitest';
 import {storiesOn} from '../lib/story-match.js';
+import {mapStory} from '../components/ai/news/model';
 
 const story = (key, title, symbols) => ({key, title, symbols});
 const STORIES = [
@@ -20,5 +21,11 @@ describe('T-3571 a stock is matched by its tags, never by a word of the headline
   });
   it('an index is still found by its name in the headline', () => {
     expect(storiesOn(STORIES, 'NIFTY', ['NIFTY 50']).map((s) => s.key)).toEqual(['nifty']);
+  });
+});
+describe('T-3583 the News page card uses the same story-symbol rule', () => {
+  it('a story card lists the tags the shared matcher reads, {ticker} tags included', () => {
+    const view = mapStory({title: 'Infosys wins deal', tickers: [{ticker: 'INFY'}, 'tcs', {symbol: 'INFY'}, 'not a symbol']});
+    expect(view.symbols).toEqual(['INFY', 'TCS']);
   });
 });

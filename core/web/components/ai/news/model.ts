@@ -6,6 +6,7 @@ import {
 } from '@/lib/market-display';
 import {istClock, istDate, istDateKey, istDateTime, timestampAge} from '@/lib/ist-format';
 import {safeHttpUrl} from '@/lib/safe-url';
+import {storySymbols} from '@/lib/story-match';
 import type {NewsPageBody, NewsStory} from '@/hooks/useNews';
 
 export const NEWS_PAGE_SIZE = 60;   // one "Load more" page
@@ -105,9 +106,8 @@ export function mapStory(raw: NewsStory, now = Date.now()): StoryView {
     published: formatPublishedAt(item.publishedAt, now),
     publishedTitle: timestampAge(item.publishedAt, now).title || 'Publication time, not time fetched. Older context is not a live update.',
     outlets: reportedOutletsText(item),
-    symbols: [...new Set((Array.isArray(item.tickers) ? item.tickers : [])
-      .map((t) => String(typeof t === 'string' ? t : (t as {symbol?: string})?.symbol || '').trim().toUpperCase())
-      .filter((s) => /^[A-Z0-9&_.-]{1,30}$/.test(s)))].slice(0, 4),
+    symbols: storySymbols({tickers: item.tickers}).slice(0, 4),   // T-3583: the one story-symbol rule
+
     summary,
     headlineOnly: !summary,
     captured: capturedText(item.ingestedAt, item.firstReportedAt || item.publishedAt),
