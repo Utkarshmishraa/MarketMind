@@ -31,7 +31,8 @@ import shared.data_dirs   # T-2519: the one list of the data folders
 from .config import MIA_ROOT, Config, ConfigError, load_config
 from .guard import apply_cpu_guard, gpu_evidence
 from .loop_lag import LoopLag
-from .health import build_health, capture_state, count_signals, disabled_config_health, disk_free_mb, readiness
+from .health import (build_health, capture_state, clock_skew_alarm, count_signals, disabled_config_health, disk_free_mb,
+                     late_ticks_view, readiness)
 from .types import Bar, MarketContext, Signal, SymbolState
 from .telemetry import emitter
 
@@ -1442,7 +1443,7 @@ class Engine:
         # send anything older than gateway.max_signal_age_min and stores it as STALE (evidence of the missed signal, never delivered).
         fresh = age_min <= self.cfg.gateway.max_signal_age_min or self.recovering
         return (not self.disabled and self.warmup["state"] == "done" or self.recovering) and not self.disk["low"] \
-            and not gap and not (skew is not None and abs(skew) > self.cfg.clock.max_skew_s) \
+            and not gap and not clock_skew_alarm(skew, self.cfg) \
             and fresh and rt.warm
 
     def _finish_single_bar_gap(self, rt: SymbolRuntime, bar5: Bar) -> None:
@@ -1600,6 +1601,14 @@ class Engine:
             return []
         return self.state_store.signals(self._today().isoformat())
 
+    def _builders(self):
+        """T-3375: every live 1-minute bar builder (universe symbols and their futures, leased contracts, stream stocks)."""
+        for rt in self.runtimes.values():
+            yield getattr(rt, "builder", None)
+            yield getattr(rt, "fut_builder", None)
+        for rt in (*self.contracts.values(), *self.stream_stocks.values()):
+            yield getattr(rt, "builder", None)
+
     def health(self) -> dict:
         now = self.now()
         skew = round(statistics.median(self.skews), 3) if len(self.skews) >= 20 else None
@@ -1628,6 +1637,7 @@ class Engine:
         out["consumer_errors"] = {"ticks": self.collector.consumer_errors if self.collector else 0,
                                   "tick_loop": self.tick_loop_errors, "delivery": self.delivery_failures}
         out["loop_lag"] = self.loop_lag.summary()                                                # T-2992
+        out["late_ticks"] = late_ticks_view(self._builders())                                    # T-3375
         out["capture"] = capture_state(self.cfg, in_session, stats)
         out["readiness"] = readiness(stats, out["capture"])   # Kite auth / ticks flowing, apart from /health/live
         return out

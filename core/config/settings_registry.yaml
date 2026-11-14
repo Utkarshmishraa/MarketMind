@@ -7750,6 +7750,25 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: engine.clock_max_slow
+  group: engine
+  source:
+    kind: yaml
+    file: core/config/signal_engine.yaml
+    path: clock.max_slow_s
+  default: 15
+  label: Engine clock behind limit
+  meaning: 'T-3375. The engine clock check compares like with like: the median of local receive time minus Kite exchange
+    time, the same two clocks a quiet minute closes on. Ahead by more than sessions.close_grace_seconds (2 s), the minute''s
+    last ticks arrive after its bar closed: CLOCK_SKEW, signals held. Behind by more than this, bars close that late:
+    CLOCK_SKEW. Healthy measured 6, 11, 12, 13 Nov 2026 (archived tick tapes): median 0.37-0.77 s, 99th percentile 1.18-1.31 s.'
+  unit: seconds
+  range: 1-60
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: engine.ws
   group: engine
   source:
@@ -10138,9 +10157,6 @@ ignored:
 - file: core/config/signal_engine.yaml
   pattern: warmup.*
   reason: Engine warm-up history (plumbing).
-- file: core/config/signal_engine.yaml
-  pattern: clock.*
-  reason: Engine clock-skew tolerance (plumbing).
 - file: core/config/signal_engine.yaml
   pattern: gateway.url
   reason: Orchestrator address the engine posts to (loopback, plumbing).
