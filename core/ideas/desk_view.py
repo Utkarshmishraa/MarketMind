@@ -194,6 +194,7 @@ def idea_row(item: dict, lane: str, as_of: Any = None, priority: dict | None = N
            "idea_id": pay.get("idea_id"), "kind": "idea", "case": desk_view_case.idea_case(item, plain),
            **desk_view_facts.extras(item, group, ready, as_of, plain)}
     _fold_and_label(row, item, lv)
+    news_row(row, item.get("news_context"))
     if detail.get("my_strategy") or item.get("my_strategy"):
         row["my_strategy"] = True   # the owner's own setup: the front door refuses this read to anyone else (T-3383)
         row["edge_rank"] = my_strategies.edge_rank(desk_view_facts.my_grade(item))   # T-3358: orders rows, never hides
@@ -220,6 +221,23 @@ def _fold_and_label(row: dict, item: dict, lv: dict) -> None:
         row["chips"] = [*row.get("chips", []), dict(LOW_RR_CHIP)]
 
 
+def news_row(row: dict, news: Any) -> None:
+    """T-3611 step 5: a sent alert's news context on its row: one chip (worded apart from the status: a news warning,
+    never a change to the setup), its line, and ``news`` (labels and evidence links) for the case. Never the status."""
+    from ideas import desk_view_facts
+    if not isinstance(news, dict) or not news.get("text"):
+        return
+    row["news"] = {"label": news.get("label"), "labels": list(news.get("labels") or []), "text": plain(news["text"], 160),
+                   "tone": news.get("tone") or "mute", "note": plain(news.get("note"), 200),
+                   "links": [{"title": plain(x.get("title"), 160) or "Report", "url": x.get("url"),
+                              "official": bool(x.get("official"))} for x in news.get("links") or [] if x.get("url")],
+                   "later": [plain(x.get("words"), 200) for x in news.get("later") or [] if x.get("words")]}
+    row["chips"] = [*row.get("chips", []), {"text": plain(news["text"].split(" (")[0], 48), "tone": row["news"]["tone"],
+                                            "title": row["news"]["note"]}]
+    if row["news"]["later"]:
+        row["lines"] = [*row.get("lines", []), row["news"]["later"][-1]][:desk_view_facts.LINES_MAX]
+
+
 def lane_row(entry: dict) -> dict:
     """T-3472 (owner 13 Nov 2026: "index and stock options shows 0 since long time"): an options lane setup of today with
     no queue row (alerted and ended, missed, not alerted) as an info row under its option button, with the lane's words."""
@@ -236,10 +254,12 @@ def lifecycle_row(entry: dict) -> dict:
     session and whose queue row has left (approved, lapsed, ended) as an info row with its last state and line."""
     state = str(entry.get("state") or "")
     band = WATCH if state in ("READY", "STILL_VALID") else INFO
-    return {"key": f"life:{entry.get('idea_id')}", "band": band, "group": "other",
-            "label": plain(entry.get("label")) or "Idea", "status": plain(entry.get("status")) or "Ended", "numbers": [],
-            "why": plain(entry.get("words"), WHY_MAX) or None, "at": entry.get("since"), "idea_id": entry.get("idea_id"),
-            "kind": "setup"}
+    row = {"key": f"life:{entry.get('idea_id')}", "band": band, "group": "other",
+           "label": plain(entry.get("label")) or "Idea", "status": plain(entry.get("status")) or "Ended", "numbers": [],
+           "why": plain(entry.get("words"), WHY_MAX) or None, "at": entry.get("since"), "idea_id": entry.get("idea_id"),
+           "kind": "setup"}
+    news_row(row, entry.get("news_context"))
+    return row
 
 
 def waiting_row(link: dict, choices: list[dict] | None = None) -> dict:

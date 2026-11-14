@@ -24,7 +24,11 @@ FEED_FIELDS = ("alert_id", "alert_key", "fire_no", "fired_at", "data_as_of", "da
 def _life(view: dict) -> dict:
     """T-3549: the idea's lifecycle {state, words, since, sent_at} when it has one (desk_action.lifecycle_verification
     reads it before the feed is trimmed); nothing otherwise, so a row without one costs no bytes."""
-    return {"lifecycle": view["lifecycle"]} if view.get("lifecycle") else {}
+    out = {"lifecycle": view["lifecycle"]} if view.get("lifecycle") else {}
+    if view.get("news"):   # T-3611 step 5: the sent alert's news context, its small form (alert-box.js reads it)
+        from ideas.alerts import news_context
+        out["news"] = news_context.compact(view["news"])
+    return out
 
 
 def annotate(conn, alerts: list[dict], now: datetime) -> list[dict]:
@@ -97,7 +101,7 @@ def service_only(conn, now: datetime, skip: set[str] | None = None) -> list[dict
 # /api/ideas/alerts and the alert history. category is only read to ask "is it your trade?", so it stays on such a row.
 IDEA_ROW_KEYS = ("event_id", "event_type", "category", "event_at", "symbol", "idea_id", "tradingsymbol", "name",
                  "alert_key", "severity", "tier", "reports", "verification", "direction", "direction_exposure", "rank",
-                 "order_note", "idea_cost", "card", "my_strategy", "signal_group",
+                 "order_note", "idea_cost", "card", "my_strategy", "signal_group", "news",   # T-3611: news context
                  "priority")   # owner 12 Nov 2026: {label, evidence} of a setup on the paper priority list (alerts-fx classify)   # T-3144: the setup's name, a short string; its group of one stock and side
 OWN_TRADE_CATEGORIES = ("PERSONAL_TRADE", "TRADE")
 

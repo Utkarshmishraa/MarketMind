@@ -1,6 +1,6 @@
 {
-  "version": "news-labels.v1",
-  "note": "T-3611 step 3: rule-based labels of one article version (aiad.news.labels). Words are lower-case regular expressions matched on whole words of the headline and lede. Every value here is UNCALIBRATED (no evaluation set yet): a changed file is a new classifier version, kept beside the old one.",
+  "version": "news-labels.v2",
+  "note": "T-3611 step 3: rule-based labels of one article version (aiad.news.labels). Words are lower-case regular expressions matched on whole words of the headline and lede. Every value here is UNCALIBRATED (no evaluation set yet): a changed file is a new classifier version, kept beside the old one. v2 (T-3611 step 5): MACRO_DATA matches crude inventory / inventories (v1's 'crude inventor' never matched a whole word).",
   "calibration": "UNCALIBRATED",
   "event_keywords": [
     ["RESULTS", "q[1-4] (results|profit|earnings)|quarterly (results|profit)|net (profit|loss)|earnings (beat|miss)|financial results|revenue (rises|falls|jumps|drops)"],
@@ -15,7 +15,7 @@
     ["LITIGATION", "penalty|lawsuit|court|tribunal|\\bnclt\\b|probe|raid|show cause"],
     ["REGULATOR_ACTION", "\\bsebi\\b (bars|orders|fines|penal)|regulator (bars|fines)"],
     ["MONETARY_POLICY", "repo rate|monetary policy|rate (cut|hike)|\\bmpc\\b|policy rate|interest rates?"],
-    ["MACRO_DATA", "\\bcpi\\b|inflation|\\bgdp\\b|\\biip\\b|\\bpmi\\b|payrolls|jobless|trade deficit|crude inventor"],
+    ["MACRO_DATA", "\\bcpi\\b|inflation|\\bgdp\\b|\\biip\\b|\\bpmi\\b|payrolls|jobless|trade deficit|crude (oil )?(inventory|inventories|stocks|stockpiles?)"],
     ["GUIDANCE", "guidance|outlook (raised|cut|lowered)"]
   ],
   "event_types": {

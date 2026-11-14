@@ -728,6 +728,12 @@ def read(conn: sqlite3.Connection, *, open_only: bool = True, day: str | None = 
     for a in out:
         if (got := states.get((a["session"], str(a.get("idea_id") or "")))) is not None:
             a["lifecycle"] = own.get(a["alert_id"]) or got
+    # T-3611 step 5: a sent alert carries its news context (a labelled warning beside it, never its state)
+    from ideas.alerts import news_context
+    news = news_context.views(conn, [a["alert_id"] for a in out if a.get("lifecycle")])
+    for a in out:
+        if a["alert_id"] in news:
+            a["news"] = news[a["alert_id"]]
     if ids is not None or refs is not None:   # T-3554: one alert's own view carries the message as it was sent
         sent = {m["alert_id"]: m for m in sent_messages(conn, alert_ids=[a["alert_id"] for a in out])}
         for a in out:
@@ -1349,7 +1355,8 @@ def _save_track(conn: sqlite3.Connection, track: dict, now: datetime) -> None:
 
 # T-3594: an update row that is a NOTE on a sent alert, never its lifecycle state (the alert's own last state skips it)
 FIRST_BAR_CORRECTED = "FIRST_BAR_CORRECTED"
-NOTES = (FIRST_BAR_CORRECTED,)
+NEWS_UPDATE = "NEWS_UPDATE"   # T-3611 step 5: later material news on a sent alert (ideas/alerts/news_context.py), a NOTE
+NOTES = (FIRST_BAR_CORRECTED, NEWS_UPDATE)
 
 
 def _num(x: float) -> str:
