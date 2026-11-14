@@ -1183,14 +1183,17 @@ def forward_block(row: dict, data: Data, costs: dict, market: dict, session: dat
     symbols = rule_symbols(row, data)
     events = [ev for s in symbols for ev in _members(data, s, run_events(row, [forward_input(row, data, s, session)]))]
     trades = priced(row, events, costs, charge="traded")   # T-3433 C4: charged as the instrument alerted
-    lines = {}
+    lines, series = {}, {}
     for line, reading in declared_tries(row):
         if reading == PRIMARY:
-            lines[line] = score([t for t in trades if t["line"] == line], None, market)
+            mine = [t for t in trades if t["line"] == line]
+            lines[line] = score(mine, None, market)
+            # T-3451: the primary line's daily forward net series, read by the decay monitor (backtest.research.decay)
+            series[line] = {d: round(v, 6) for d, v in sorted(_per_day([t["net_pct"] for t in mine], [t["signal_day"] for t in mine]).items())}
     fired = [ev for ev in events if ev["signal_day"] == session.isoformat()]
     still_open = sum(1 for ev in events if ev["gross_pct"] is None)
     return {"from": (row["registered"]).isoformat(), "to": session.isoformat(), "signals": len(events), "open": still_open, "lines": lines,
-            "cost_basis": traded_basis(row)}, fired
+            "series": series, "cost_basis": traded_basis(row)}, fired
 
 
 # T-3367 (review 12 Nov, F10: the cached development figure was keyed on the rule version and the dev span only, so a costs.yaml change,
@@ -1780,10 +1783,17 @@ def view(root: Path | None = None) -> dict:
     (config_cache.memo_by_stat); callers never change the result."""
     from config_cache import memo_by_stat
     path = out_dir(root) / "latest.json"
-    return memo_by_stat(("t3231_research_rules_view", str(path)), [path], lambda: _view_of(_read_json(path)))
+    decay = out_dir(root) / "decay.json"   # T-3451: the CUSUM decay monitor's night (backtest.research.decay), a label on each line
+    return memo_by_stat(("t3231_research_rules_view", str(path)), [path, decay], lambda: _view_of(_read_json(path), _read_json(decay)))
 
 
-def _view_of(body: dict | None) -> dict:
+def _decay_of(decay: dict | None, name: str | None, line: str) -> dict | None:
+    """T-3451: one line's decay monitor figures (state, CUSUM, threshold, breach day, days), None when the monitor has not judged it."""
+    got = (((decay or {}).get("rules") or {}).get(name) or {}).get(line)
+    return {k: got.get(k) for k in ("state", "s", "h", "breach_on", "days", "masked", "control")} if got else None
+
+
+def _view_of(body: dict | None, decay: dict | None = None) -> dict:
     if not body or body.get("schema") != SCHEMA:
         return {"state": "UNAVAILABLE", "label": LABEL, "reason": "the research rules have not run yet (nightly job research_rules)"}
     rules = []
@@ -1794,7 +1804,7 @@ def _view_of(body: dict | None) -> dict:
                       "registered": r.get("registered"), "nearest_class": r.get("nearest_class"), "seconds": r.get("seconds"),
                       "development": {k: dev.get(k) for k in ("span", "sessions", "symbols", "signals")},
                       "forward": {k: (r.get("forward") or {}).get(k) for k in ("from", "to", "signals", "open")},
-                      "tiers": r.get("tiers") or {}, "lines": {line: {"years": (x.get(PRIMARY) or {}).get("years"), "market": (x.get(PRIMARY) or {}).get("market"),
+                      "tiers": {line: {**t, "decay": _decay_of(decay, r.get("name"), line)} for line, t in (r.get("tiers") or {}).items()}, "lines": {line: {"years": (x.get(PRIMARY) or {}).get("years"), "market": (x.get(PRIMARY) or {}).get("market"),
                                                                        "halves": (x.get(PRIMARY) or {}).get("halves")}
                                                                 for line, x in (dev.get("lines") or {}).items()},
                       "fired_today": r.get("fired_today", 0)})
@@ -1802,7 +1812,8 @@ def _view_of(body: dict | None) -> dict:
                                                         "tries", "tier_basis", "development", "fired", "orders")}, "rules": rules,
             "market_cells": body.get("market_cells") or [], "market_cells_basis": body.get("market_cells_basis"),
             "controls": body.get("controls") or [], "coverage": body.get("coverage"), "fo_stock_universe": body.get("fo_stock_universe"),
-            "search_correction": body.get("search_correction")}
+            "search_correction": body.get("search_correction"),
+            "decay": ({k: decay.get(k) for k in ("session", "label", "citation", "masked_days", "mask_sources", "portfolio")} if decay else None)}
 
 
 # ------------------------------------------------------------------------------------------------- entry
