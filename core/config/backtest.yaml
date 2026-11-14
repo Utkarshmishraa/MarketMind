@@ -395,9 +395,12 @@ gate_cache:
 # the parent's 1,024 MB = 10,240 MB of the 12,288 MB jobs limit (83 %, under the rebuild's 92 % stop); memory_worker_cap
 # would allow 14, the 92 % stop 13. Off-market 18 CPUs give 12 workers (CPUs - 1 = 17); in market hours half the CPUs.
 # Measure again (the tool) before raising it; the rebuild heartbeat still records the real peak.
+# T-3379 (14 Nov 2026, board review 12 Nov: the container limits summed above the 20 GB WSL VM): the jobs limit is 10 GB
+# (deploy/docker/compose.yaml, tests/ops/test_memory_budget.py), so 10 workers: 10 x 768 MB + 1,024 MB = 8,704 MB (85 %,
+# under the 92 % stop; the measured 12-worker peak of T-3480 was 10 of 12 GB). The live 14 Nov rebuild took 47 min.
 parallel:
   workers: 0
-  max_workers: 12                       # T-3480: 12 x 768 MB + parent 1,024 MB = 83 % of the 12 GB jobs limit
+  max_workers: 10                       # T-3379: 10 x 768 MB + parent 1,024 MB = 85 % of the 10 GB jobs limit
   worker_memory_mb: 768                 # MEASURED 656 MB peak a worker (backtest.tools.worker_memory, 13 Nov 2026) + margin
   memory_headroom_mb: 1024              # the parent's merge and the rejected-candidate stream
   vm_free_min_mb: 768
