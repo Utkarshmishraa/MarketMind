@@ -26,14 +26,14 @@ history. MIA's **Development** page reads this file.
 
 **IN REVIEW audit 13 Oct 2026:** 8 evidence-complete tickets moved to `docs/board-archive/2026-10.md`; 51 remain open for documented partial scope, required live/session checks, incomplete acceptance tests, or owner/reviewer decisions. Evidence and dispositions: `docs/reviews/2026-10/review-closure-2026-10-13.md`.
 <!-- status:start -->
-**Status at a glance** — generated 14 Nov 2026 15:18 IST (after `e7632ea63`) by `python scripts/tasks.py`; do not edit by hand.
+**Status at a glance** — generated 14 Nov 2026 15:20 IST (after `5be592344`) by `python scripts/tasks.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
-| Claude | 23 | 209 |  | 117 | 2098 |
+| Claude | 23 | 209 |  | 118 | 2098 |
 | Codex |  |  |  |  | 395 |
 | User |  |  |  |  | 11 |
-| **All (2863)** | **23** | **209** | **0** | **117** | **2504** |
+| **All (2864)** | **23** | **209** | **0** | **118** | **2504** |
 
 **In Progress:** T-1023 (Claude), T-3004 (Claude), T-3094 (Claude), T-3190 (Claude), T-3193 (Claude), T-3202 (Claude), T-3205 (Claude), T-3206 (Claude), T-3212 (Claude), T-3299 (Claude), T-3353 (Claude), T-3365 (Claude), T-3377 (Claude), T-3411 (Claude), T-3412 (Claude), T-3421 (Claude), T-3422 (Claude), T-3436 (Claude), T-3440 (Claude), T-3459 (Claude), T-3479 (Claude), T-3553 (Claude), T-3559 (Claude)
 
@@ -2195,6 +2195,7 @@ history. MIA's **Development** page reads this file.
 | T-3596 | P3: S3 · BAJAJHLDNG DEGRADED all session in collector health; late_ticks on a page | Claude | IN REVIEW; merged 5dcdaddbe (GUARDS PASSED f19e4ffb); cause: universe built from history files, BAJAJHLDNG left F&O 27 Oct; collector + app deploy | From T-3374/T-3375: probably an F&O-universe name going STALE in collector/health.py; find why. /health late_ticks (total + top 10) not shown anywhere yet. Test: `pytest core/collector -k health`. |
 | T-3597 | P3: S3 · Remaining expiry-time callers default to the index instant (option_facts, strategy_math, trades strategies, confirmation, multileg, collector validation, studies) | Claude | TODO | From T-3595: these have no underlying in hand and use index=True; same value as stock today (15:30), must pass the underlying before the eras diverge. Test: `pytest -k expiry`. |
 | T-3598 | P2: S2 · After a WSL/Docker restart (not a PC restart) the collector stays down until someone runs mm start | Claude | TODO | 14 Nov 14:59: wsl --shutdown for the 22 GB change; app containers came back (restart policy), collector (RestartPolicy no) stayed down; SERVICE_DOWN alert 15:00; Desk/charts 'Engine bars unavailable'; started by hand with mm start -NoWait 15:2x. Watchdog should treat a Docker/WSL restart like a PC restart (start from existing image, never a build, never inside a deploy, logged). Test: `pytest deploy/docker tests watchdog`. |
+| T-3599 | P3: S3 · Web proxy logs a full error block per refused call while ideas starts; mm start recreated ideas at 15:18 | Claude | TODO | Owner log 14 Nov: 'Failed to proxy http://ideas:8001/... ECONNREFUSED' with a 10-line object twice per call at 14:59, 15:00 and 15:18 (each an ideas start). Log one plain line (route, peer, 'starting'), counted. Also: mm start -NoWait at 15:18 recreated the healthy ideas container (RestartCount 0, started 09:48 UTC): find why start-desired recreated it. Test: `vitest proxy + tests/ops start-desired`. |
 | T-2479 | P2 · [perf] read today over budget | Claude | DONE | Auto-created by the host watchdog's dev perf capture: data read today 4067.0 ms against its budget 500.0 ms (in-app timing, over budget for 16 min, 30 Oct 22:26 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Recovered: within budget for 24 h (last over budget 31 Oct 03:00 IST); not closed automatically, the lead closes after a live check. Live 1 Nov ~11:00 IST, off-market (10 curl reads 20 s apart + 24 h slow list with start-up reads excluded): live 8-33 ms (median 12); within budget. The old over-budget readings were the 30 Oct browser stall behind /api/shell/stream and start-up windows. Session-time regressions are caught by the slow list. |
 | T-2480 | P2 · [perf] read watchlist over budget | Claude | DONE; not on the live weighted slow list, 24 h window read 7 Nov 03:08 IST covering the 6 Nov session | Auto-created by the host watchdog's dev perf capture: data read watchlist 3358 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 30 Oct 22:28 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Still over budget 31 Oct 01:29 IST: 3312 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). Still over budget 31 Oct 17:36 IST: 700 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). 1 Nov: live 9-18 ms; rare 900 ms spikes, cause not proven (positions read from trades or the instrument list); check in session. Recovered: within budget for 24 h (last over budget 31 Oct 17:36 IST); not closed automatically, the lead closes after a live check. Over budget again 04 Nov 12:58 IST: 780 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). Recovered: within budget for 24 h (last over budget 04 Nov 12:58 IST); not closed automatically, the lead closes after a live check. 5 Nov: merged duplicates T-2743 (desk watch read); fixes today: rows_at_once, kept answers, market-data chain/quote fixes; check the in-session p95 on 6 Nov |
 | T-2481 | P2 · [perf] read status over budget | Claude | DONE | Auto-created by the host watchdog's dev perf capture: data read status 3483 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 30 Oct 22:28 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Recovered: within budget for 24 h (last over budget 30 Oct 23:59 IST); not closed automatically, the lead closes after a live check. Live 1 Nov ~11:00 IST, off-market (10 curl reads 20 s apart + 24 h slow list with start-up reads excluded): live 19-28 ms; within budget. The old over-budget readings were the 30 Oct browser stall behind /api/shell/stream and start-up windows. Session-time regressions are caught by the slow list. |
@@ -5197,6 +5198,7 @@ Generated from the task database by `python scripts/tasks.py`; do not edit by ha
 | T-3596 | 2026-11-14 |  | 2026-11-14 |  |
 | T-3597 | 2026-11-14 |  |  |  |
 | T-3598 | 2026-11-14 |  |  |  |
+| T-3599 | 2026-11-14 |  |  |  |
 | T-2479 | 2026-10-30 |  |  | 2026-11-01 |
 | T-2480 | 2026-10-30 |  |  | 2026-11-07 |
 | T-2481 | 2026-10-30 |  |  | 2026-11-01 |
