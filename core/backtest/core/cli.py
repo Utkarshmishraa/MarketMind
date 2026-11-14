@@ -101,19 +101,32 @@ def horizon_text(stats: dict) -> str:
     return text
 
 
+def _development_text(stats: dict, period: dict) -> str:
+    """T-3569: a layer whose sessions all fall after the one calendar holdout start (backtest.splits global_calendar)
+    has no development span; the line said "development None..None (0 sessions)" and its trades looked like holdout
+    trades with a missing development period. It now says why: the layer's first session is after the holdout start."""
+    dev = period["development"]
+    if dev.get("sessions"):
+        return f"development {dev['from']}..{dev['to']} ({dev['sessions']} sessions)"
+    start = ((stats.get("split") or {}).get("holdout") or {}).get("from")
+    return (f"no development span (the layer's first session {period['holdout']['from']} is after the holdout start "
+            f"{start or '?'}: every trade is holdout, nothing to tune on)")
+
+
 def report(stats: dict, symbol: str | None = None) -> str:
     lines = [f"backtest stats generated {stats.get('generated_at')} (config {stats.get('config_version')}, "
              f"costs {stats.get('costs_version')}, {horizon_text(stats)}, "
              f"{stats.get('lots')} lot, holdout {stats.get('holdout_fraction')})"]
-    for key, period in (stats.get("layers") or {}).items():
-        lines.append(f"  layer {key}: {period['trades']} trades; development {period['development']['from']}.."
-                     f"{period['development']['to']} ({period['development']['sessions']} sessions), holdout "
+    layers = stats.get("layers") or {}
+    for key, period in layers.items():
+        lines.append(f"  layer {key}: {period['trades']} trades; {_development_text(stats, period)}, holdout "
                      f"{period['holdout']['from']}..{period['holdout']['to']} ({period['holdout']['sessions']})")
     source = ((stats.get("symbols") or {}).get(symbol) or {}) if symbol else stats.get("universe") or {}
     lines.append(f"\n{'symbol ' + symbol if symbol else 'universe'} (rupees per 1 lot after costs):")
     for group in sorted(source):
         for key, split in sorted(source[group].items()):
-            lines.append(f"  {group:<26} {key:<20} DEV  {_fmt(split.get('development'))}")
+            none = "" if (layers.get(key) or {}).get("development", {}).get("sessions", 1) else "  (no development span: holdout only)"
+            lines.append(f"  {group:<26} {key:<20} DEV  {_fmt(split.get('development'))}{none}")
             lines.append(f"  {'':<26} {'':<20} HOLD {_fmt(split.get('holdout'))}")
     if not symbol:
         lines.append("\nby NIFTY daily trend (development):")
