@@ -235,9 +235,12 @@ class ObservedSignals:
         return await asyncio.to_thread(self.window_end)
 
     async def _bar_outcomes(self, session: str, recs: list[dict], exit_at: datetime, now: datetime,
-                            stored: dict[str, dict]) -> list[dict]:
+                            stored: dict[str, dict], missed: dict[str, int] | None = None) -> list[dict]:
         """Walk the 1m bars of each signal's underlying after the time exit: the final rows not stored yet. A signal
-        whose bars are missing, unreadable or incomplete is left for the next pass, never a guessed outcome."""
+        whose bars are missing, unreadable or incomplete is left for the next pass, never a guessed outcome.
+        T-3438: a failed read is counted in ``missed`` (error name -> instruments; the pass logs one line); after a
+        PermissionError (Kite not logged in) no further read is tried: each would fail the same way."""
+        missed = {} if missed is None else missed
         todo = [r for r in recs if (stored.get(r["row"]["signal_id"]) or {}).get("status") not in FINAL_OUTCOME]
         if not todo or now < exit_at + OUTCOME_SETTLE or self.bars_fetch is None:
             return []
@@ -250,10 +253,15 @@ class ObservedSignals:
             if not isinstance(token, int) or isinstance(token, bool):
                 continue
             if token not in bars_by_token:
+                if missed.get(PermissionError.__name__):   # logged out: counted, not read
+                    missed[PermissionError.__name__] += 1
+                    bars_by_token[token] = None
+                    continue
                 try:
                     bars_by_token[token] = list(await self.bars_fetch(token, start, exit_at))
                 except Exception as exc:  # noqa: BLE001 - Kite down / not logged in: retried on the next pass
-                    _log.warning("observed_outcome_bars_unavailable token=%s error=%s", token, type(exc).__name__)
+                    name = type(exc).__name__
+                    missed[name] = missed.get(name, 0) + 1
                     bars_by_token[token] = None
             bars = bars_by_token[token]
             if bars is None:
@@ -271,17 +279,21 @@ class ObservedSignals:
         now = self.clock()
         sessions = [session] if session else await asyncio.to_thread(self._pending_sessions)
         saved = 0
+        missed: dict[str, int] = {}
         for day in sessions:
             recs = self._recs(await asyncio.to_thread(self._rows, day))
             if not recs:
                 continue
             stored = {o["signal_id"]: o for o in await asyncio.to_thread(self._outcomes, day)}
             rows = await self._bar_outcomes(day, recs, _hhmm_on(date.fromisoformat(day), await self._exit_time()), now,
-                                            stored)
+                                            stored, missed)
             await asyncio.to_thread(self._save_outcomes, rows)
             if rows:
                 _log.info("observed_outcomes_recorded session=%s count=%s", day, len(rows))
             saved += len(rows)
+        if missed:   # T-3438: one line per pass with the count (no instrument named), retried on the next pass
+            _log.warning("observed_outcome_bars_unavailable instruments=%s error=%s", sum(missed.values()),
+                         ",".join(sorted(missed)))
         return saved
 
     async def worker(self, sleep=None, bars_source: Callable[[], BarsFetch | None] | None = None) -> None:
