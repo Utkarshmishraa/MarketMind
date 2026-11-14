@@ -21,9 +21,14 @@ from shared.observability.incidents import IncidentLog
 log = logging.getLogger(__name__)
 SYMBOLS = ("NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY")
 BADGE = {1: "badge-bull", -1: "badge-bear", 0: "badge-neutral"}
-# T-2904: how long a read of an answer past the stale limit waits for its refresh (live 6 Nov: the refresh took 0.2 s;
-# 1 s stays under the 3 x 500 ms that fails a deploy). UNCALIBRATED, a load control; changes no reading.
-STALE_READ_WAIT_S = 1.0
+# T-2904: how long a read of an answer past the stale limit waits for its refresh (live 6 Nov: the refresh took 0.2 s).
+# T-3354 (perf probe 12-13 Nov in session: the Options page's atm-signals read 1,057-1,353 ms against its 500 ms read
+# budget while the route answered a quiet read in 13-35 ms): the 1 s wait WAS the read. A refresh of the four index
+# models takes up to ~2.2 s (market-data's warm-up log), so a 1 s wait mostly ran out and served the old answer anyway.
+# 0.25 s still gets a fast refresh's new answer and keeps the read inside the 500 ms budget
+# (core/config/ui/perf-budget.json defaults.readMs); a slower refresh serves the last answer labelled (as_of,
+# age_seconds, refreshing). UNCALIBRATED, a load control; changes no reading.
+STALE_READ_WAIT_S = 0.25
 
 
 def spot_adx(bars, period: int) -> float | None:
