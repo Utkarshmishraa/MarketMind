@@ -145,7 +145,7 @@ def test_a_correction_never_overwrites_the_first_report_and_the_past_read_sees_o
     later = T0 + timedelta(minutes=30)
     got = _run(conn, {"direct-test": _wire("Infosys wins USD 1.5 bn deal", "Corrected: the deal is USD 1.5 bn.",
                                            "https://wire.test/a", "Sat, 14 Nov 2026 16:20:00 GMT")}, [WIRE], later)
-    assert got["counts"] == {"new_articles": 0, "new_versions": 1, "unchanged": 0, "classified": 0}
+    assert got["counts"] == {"new_articles": 0, "new_versions": 1, "unchanged": 0, "classified": 1}   # T-3611: every version is labelled
     [story] = store.page(conn, now=later)["items"]
     assert story["title"] == first[0] and story["published_at"] == "2026-11-14T15:50:00+00:00"   # the original
     then = history.known_before(conn, T0 + timedelta(minutes=10))
@@ -186,7 +186,9 @@ def test_one_event_from_two_sources_stays_two_articles(conn):
     _run(conn, {"nse-announcements": _nse(FILING), "direct-test": wire}, [NSE, WIRE], T0)
     items = history.known_before(conn, T0)["items"]
     assert len({i["article_id"] for i in items}) == 2 and len({i["story_id"] for i in items}) == 2
-    assert {i["classification_status"] for i in items} == {"CLASSIFIED", "NOT_APPLICABLE"}
+    assert {i["classification_status"] for i in items} == {"CLASSIFIED"}
+    # T-3611 step 3: two articles, two stories, ONE event (same company, same type, in its window), led by the filing
+    assert len({i["event"]["event_id"] for i in items}) == 1 and items[0]["event"]["status"] == "CONFIRMED"
     a, b = (store.get(conn, i["story_id"]) for i in items)
     assert not grouping.same_story(a, b)
 

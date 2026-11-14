@@ -146,8 +146,8 @@ FACTOR_RULES: list[tuple[str, list[str]]] = [
 _cache: dict[str, tuple] = {}
 
 
-def _universe() -> tuple[list[tuple[str, str]], list[str]]:
-    """The keyword map and India queries: the traded-universe file (T-2775, aiad.news.universe: AIAD_NEWS_UNIVERSE_FILE,
+def _universe() -> tuple[list[tuple[str, str]], list[str], list[str]]:
+    """The keyword map, India queries and the names traded companies share (T-3611): the traded-universe file (T-2775, aiad.news.universe: AIAD_NEWS_UNIVERSE_FILE,
     else <AIAD data dir>/news_universe.json) when present and valid, else the static lists. Re-read only when the file
     changes (every news read re-checks its tags)."""
     from aiad.news import universe
@@ -162,16 +162,22 @@ def _universe() -> tuple[list[tuple[str, str]], list[str]]:
         keywords = [(str(k).strip().lower(), str(v).strip()) for k, v in data["keyword_ticker_map"]
                     if str(k).strip() and str(v).strip()]
         queries = [str(q) for q in data["india_feed_queries"] if str(q).strip()]
+        shared = [str(k).strip().lower() for k in data.get("ambiguous_names") or [] if str(k).strip()]
         if keywords and queries:
-            _cache.update(stamp=stamp, value=(keywords, queries))
-            return keywords, queries
+            _cache.update(stamp=stamp, value=(keywords, queries, shared))
+            return keywords, queries, shared
     except (OSError, ValueError, KeyError, TypeError):
         pass
-    return list(STATIC_KEYWORD_MAP), list(DEFAULT_INDIA_QUERIES)
+    return list(STATIC_KEYWORD_MAP), list(DEFAULT_INDIA_QUERIES), []
 
 
 def keyword_ticker_map() -> list[tuple[str, str]]:
     return _universe()[0]
+
+
+def ambiguous_names() -> list[str]:
+    """T-3611: names two or more traded companies share (the universe file); none with the static list."""
+    return _universe()[2]
 
 
 def build_sources() -> list[dict]:
