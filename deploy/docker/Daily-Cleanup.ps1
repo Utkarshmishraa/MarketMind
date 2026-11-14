@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
   T-1135 (owner, 20 Oct 2026: "perform system cleanup everyday so nothing piles up"): one daily cleanup after the close.
 
@@ -149,15 +149,18 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
 
 # 7. T-1083: Docker's numbers after the cleanup (read-only), so the 23:30 run records the morning's starting point
 $docker = $null
+. (Join-Path $PSScriptRoot 'DockerFootprint.ps1')
 if (Get-Command docker -ErrorAction SilentlyContinue) {
-    . (Join-Path $PSScriptRoot 'DockerFootprint.ps1')
     $docker = Get-MmDockerFootprint -Image 'marketmind/ideas:prod'
     Write-Output $docker.line
 }
+# T-3340: the WSL Ubuntu disk file (ext4.vhdx) against its data, beside Docker's, in the same record (read-only)
+$wsl = Get-MmWslDiskFootprint
+Write-Output $wsl.line
 
 $after = @{C = FreeGB 'C'; D = FreeGB 'D'}
 $record = [ordered]@{at = $ist.ToString('yyyy-MM-ddTHH:mm:ss+05:30'); dry_run = [bool]$DryRun; removed = $removed.Count;
-    free_gb_before = $before; free_gb_after = $after; docker = $docker; items = @($removed | Select-Object -First 50)}
+    free_gb_before = $before; free_gb_after = $after; docker = $docker; wsl = $wsl; items = @($removed | Select-Object -First 50)}
 $logDir = Join-Path $repo 'local-data\cleanup'
 if (-not $DryRun) {
     New-Item -ItemType Directory -Path $logDir -Force | Out-Null

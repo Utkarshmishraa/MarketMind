@@ -296,7 +296,7 @@ def test_t3086_disk_file_against_its_data_and_a_compact_never_done_is_check():
     file_row, compact = view["disk_files"]
     assert (file_row["id"], file_row["level"], file_row["file_gb"], file_row["data_gb"], file_row["slack_gb"]) == \
         ("docker_file", "ok", 74.16, 56.98, 17.18)
-    assert file_row["why"].startswith("74.2 GB on the drive for 57.0 GB of data; 17.2 GB comes back only with a compact")
+    assert file_row["why"].startswith("74.2 GB on the drive for 57.0 GB of data; 17.2 GB a compact gives back (23 Oct 07:51)")
     assert compact["level"] == "check" and "no compact has succeeded yet (every 7 days from Saturday 10:00 IST)" in compact["why"]
     assert "last try 23 Oct 11:00: Refused: 8 container(s) still run." in compact["why"]
     assert view["level"] == "check" and "Disk file compact: no compact has succeeded yet" in view["headline"]
@@ -309,7 +309,7 @@ def test_t3086_recent_compact_is_ok_old_one_and_old_measurement_are_check():
     old = sv.build_view(body(disk_files=disk_files(measured_at="2026-10-21T07:51:36+05:30",
                                                    last_ok_at="2026-10-15T05:00:00+00:00")), NOW)
     file_row, compact = old["disk_files"]
-    assert file_row["level"] == "check" and "measured 63 h ago" in file_row["why"]
+    assert file_row["level"] == "check" and "(63 h old, 21 Oct 07:51)" in file_row["why"]
     assert compact["level"] == "check" and compact["why"].startswith("the last compact was 8 days ago (15 Oct 10:30)")
 
 
@@ -319,3 +319,18 @@ def test_t3086_not_measured_is_check_and_an_older_storage_file_shows_nothing():
     view = sv.build_view(body(disk_files=raw), NOW)
     assert view["disk_files"][0]["level"] == "check" and view["disk_files"][0]["why"].startswith("not measured yet")
     assert sv.build_view(body(), NOW)["disk_files"] == []
+
+
+# ── T-3340: the WSL Ubuntu disk file (ext4.vhdx) beside Docker's, every line under 100 characters ──────────────────
+def test_t3340_wsl_disk_file_shows_size_data_and_reclaimable_gap_in_short_lines():
+    raw = disk_files()
+    raw["files"].append({"id": "wsl", "name": "WSL Ubuntu disk file", "state": "ok", "measured_at": "2026-10-23T07:51:36+05:30",
+                         "file_gb": 72.04, "data_gb": 16.31, "slack_gb": 55.73})
+    view = sv.build_view(body(disk_files=raw), NOW)
+    wsl = next(r for r in view["disk_files"] if r["id"] == "wsl_file")
+    assert (wsl["name"], wsl["level"], wsl["file_gb"], wsl["data_gb"], wsl["slack_gb"]) == \
+        ("WSL Ubuntu disk file", "ok", 72.04, 16.31, 55.73)
+    assert wsl["why"] == "72.0 GB on the drive for 16.3 GB of data; 55.7 GB a compact gives back (23 Oct 07:51)"
+    old = sv.build_view(body(disk_files=disk_files(measured_at="2026-10-11T07:51:36+05:30")), NOW)
+    for row in (r for r in view["disk_files"] + old["disk_files"] if r["id"].endswith("_file")):
+        assert len(row["why"]) < 100, row["why"]

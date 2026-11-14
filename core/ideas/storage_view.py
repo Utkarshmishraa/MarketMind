@@ -322,13 +322,13 @@ def _disk_file_rows(raw: dict | None, now: datetime, th: dict) -> list[dict]:
             rows.append({**row, "level": "check", "why": "not measured yet: the daily clean-up records it"})
             continue
         text = f"{size:.1f} GB on the drive for {data:.1f} GB of data" if data is not None else f"{size:.1f} GB on the drive"
-        if slack is not None:
-            text += f"; {slack:.1f} GB comes back only with a compact"
+        if slack is not None:   # T-3340: the reclaimable gap; every line stays under 100 characters
+            text += f"; {slack:.1f} GB a compact gives back"
         age = _hours(now, at)
         if age is not None and age > th["disk_file_old_hours"]:
-            rows.append({**row, "level": "check", "why": f"{text} (measured {age:.0f} h ago, {_ist_text(at)})"})
+            rows.append({**row, "level": "check", "why": f"{text} ({age:.0f} h old, {_ist_text(at)})"})
             continue
-        rows.append({**row, "level": "ok", "why": f"{text} (measured {_ist_text(at)})"})
+        rows.append({**row, "level": "ok", "why": f"{text} ({_ist_text(at)})"})
     compact = raw.get("compact") if isinstance(raw.get("compact"), dict) else {}
     every = compact.get("every_days")
     when = " ".join(x for x in (f"every {every} days" if every else None,

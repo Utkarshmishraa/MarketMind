@@ -415,6 +415,10 @@ def _tail_text(path: Path, limit: int = 4096) -> str | None:
     return raw.decode("utf-8", errors="replace")
 
 
+# the disk files the daily clean-up record measures: (cleanup.jsonl key, plain name)
+DISK_FILES = (("docker", "Docker disk file"), ("wsl", "WSL Ubuntu disk file"))
+
+
 def disk_files(cleanup_log: Path, compact_last: Path, compact_log: Path, compact_spec: dict | None) -> dict:
     """T-3086: Docker's disk file (docker_data.vhdx) against the data it holds, and the weekly compact that gives the
     gap back to the drive. Read on the HOST from what the existing jobs already write, nothing measured here:
@@ -424,14 +428,20 @@ def disk_files(cleanup_log: Path, compact_last: Path, compact_log: Path, compact
     * local-data/compact-disks-last.txt (Compact-Disks.ps1 writes it only after a compact that succeeded);
     * the last line of local-data/compact-disks.log (the scheduled task's output: a refusal says why) and its time;
     * data-volumes.json ``compact`` (the weekly day, time and repeat).
-    A part that is not there stays None (never a guessed size)."""
-    record = next((r for r in reversed(_jsonl(cleanup_log, limit=60))
-                   if isinstance(r.get("docker"), dict) and r["docker"].get("vhdx_gb") is not None), None)
-    docker = (record or {}).get("docker") or {}
-    files = [{"id": "docker", "name": "Docker disk file", "state": "ok" if record else "none",
-              "measured_at": (record or {}).get("at"), "file_gb": docker.get("vhdx_gb"), "data_gb": docker.get("held_gb"),
-              "slack_gb": docker.get("vhdx_slack_gb"), "build_cache_gb": docker.get("build_cache_gb"),
-              "images_gb": docker.get("images_gb"), "volumes_gb": docker.get("volumes_gb")}]
+    A part that is not there stays None (never a guessed size).
+    T-3340: the same record's ``wsl`` key (DockerFootprint.ps1 Get-MmWslDiskFootprint) gives the second file, the WSL
+    Ubuntu distro's ext4.vhdx against the data df counts inside it; read the same way, newest record that has it."""
+    records = _jsonl(cleanup_log, limit=60)
+    files = []
+    for key, name in DISK_FILES:
+        record = next((r for r in reversed(records)
+                       if isinstance(r.get(key), dict) and r[key].get("vhdx_gb") is not None), None)
+        part = (record or {}).get(key) or {}
+        files.append({"id": key, "name": name, "state": "ok" if record else "none",
+                      "measured_at": (record or {}).get("at"), "file_gb": part.get("vhdx_gb"),
+                      "data_gb": part.get("held_gb"), "slack_gb": part.get("vhdx_slack_gb"),
+                      "build_cache_gb": part.get("build_cache_gb"), "images_gb": part.get("images_gb"),
+                      "volumes_gb": part.get("volumes_gb")})
     last_ok = None
     try:
         text = compact_last.read_text(encoding="utf-8-sig").strip()
