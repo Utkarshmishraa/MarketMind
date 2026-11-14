@@ -80,7 +80,7 @@ export function overallKpi({board, failed = false}) {
  *  replies are and the data age. */
 export function serviceCards(board) {
   return list(board?.cards).filter(c => c?.id !== 'ai').map(c => {
-    const v = mapSystemCard(c);
+    const v = mapSystemCard(c, board?.computed_at || null);
     const word = v.health === 'OK' ? 'Running' : v.health === 'WARN' ? 'Check' : v.health === 'FAULT' ? 'Fault' : 'Unavailable';
     const p95 = v.stats.find(s => s.key === 'p95')?.value;
     // the foot keeps the window ("last hour"); the baseline note is a sentence for the drawer

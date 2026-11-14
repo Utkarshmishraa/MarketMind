@@ -154,13 +154,22 @@ export function eventsView(plan, error = '', phase = null, nextDay = phase?.next
       items: Array.isArray(next?.items) ? next.items : [],
       empty: next ? (next.reason || 'No market events listed for the next session') : `${NOT_AVAILABLE} · the plan lists today's events only`});
   }
-  return {detail, groups};
+  return {detail, groups, nextListed: nextListedEvent(groups, cal.next_listed)};
 }
 
-/** The first event to come: today's first while today is a session, else the next session's. null when none is listed. */
-export function nextEvent(events) {
-  for (const g of events?.groups || []) if (g.items.length) return {when: g.when, text: eventText(g.items[0]), more: g.items.length - 1};
+/** Dashboard 14 Nov (the Next event tile said "None listed" while the Events card named Tue's expiry): the ONE next listed
+ *  event both the tile and the Events card read: the first event of the shown groups (today's in session, else the
+ *  next session's), else the plan's `calendar.next_listed` (the first listed event after today, named with its day).
+ *  {when, text, more, later} (later: true when it is beyond the shown groups), or null when none is listed. */
+export function nextListedEvent(groups, served) {
+  for (const g of groups || []) if (g.items.length) return {when: g.when, text: eventText(g.items[0]), more: g.items.length - 1, later: false};
+  if (served?.label && dayLabel(served.date)) return {when: dayLabel(served.date), text: eventText(served), more: 0, later: true, source: served.source || null};
   return null;
+}
+
+/** The first event to come (eventsView nextListed). null when none is listed. */
+export function nextEvent(events) {
+  return events?.nextListed || null;
 }
 
 /** The market trend (the regime owner's word, design 8.3 "Market trend") from the morning brief's bias, in plain words;

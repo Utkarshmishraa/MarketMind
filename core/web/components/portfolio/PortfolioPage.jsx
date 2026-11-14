@@ -93,6 +93,7 @@ export default function PortfolioPage() {
   const showRupees = useTrustedAppAccess();
   // T-913: the session schedule + holiday calendar (undefined while loading, null when unreadable)
   const marketOpen = isIndiaMarketOpen(portfolio.session.data);
+  const lastSession = marketSession(portfolio.session.data).lastSession || null;   // the day the off-market prices are from
   // T-3419: the viewer's Kite account choice (A, B, Both; default B): A or B is that account's holdings alone (its card,
   // its tiles); Both is each account's own card side by side
   const [account] = useAccountChoice();
@@ -130,7 +131,7 @@ export default function PortfolioPage() {
   // T-2507 C (design 8.2): Holdings value, Today, Total P&L, Needs a look; cash is the Desk's Size card
   const shellSession = useShellSession();   // T-2856: the shell's one session answer (before-the-open words)
   const kpis = holdingsKpis({kite, kiteAt, kiteReason, broker, needsLook: kite ? holdingsView.actNow.length : null, showRupees, closed, session: shellSession,
-    scope: headline ? accountName(headline) : null});
+    scope: headline ? accountName(headline) : null, lastSession});
   // T-3427: the holding review cards (owner only: shown where rupee values are shown), after the act-now / watch cards
   const reviewCards = showRupees ? holdingReviewCards(portfolio.review?.data) : [];
   const cards = [...viewCards, ...reviewCards, ...kiteCards];   // act now / watch first (T-1473), the review, then the Kite holdings table(s)
