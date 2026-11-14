@@ -1,0 +1,608 @@
+# T-3442 (owner 13 Nov 2026: "we should not drop the one which is not working... they should be tuned and tried again with another
+# parameter and timeframes"): retune, never drop. One row per pre-registered search of backtest/studies/t3442_retune_preregistration.json
+# (written 14 Nov 2026 before any figure of it existed): the losing or flat rules of the 13 Nov full research run and the runs that did
+# not finish there (stock 5-60 minute crossovers, the research-status My strategy rows, the watchlist rows' grids, the owner's 5-session
+# rows). Detector: backtest/tools/retune_search.py (the grids are the pre-registration's). The library grades each row on the SELECTION
+# span only (development signals up to 2021-12-31); the 2022-24 confirmation is read ONCE per rule for its pre-registered picks
+# (python -m backtest.tools.retune_search confirm, recorded in core/backtest/holdout_spent.jsonl first); the holdout is never read.
+# NOT CERTIFIED, every row; the live rules stay ON and unchanged. Kept in this file (research_rules.yaml parts) so parallel work never
+# edits one list; same fields and validation as research_rules.yaml.
+schema: research_rules/1
+rules:
+  - name: RETUNE_XO_EMA_9_20_INDEX
+    title: "Retune: EMA 9/20 cross; NIFTY and BANKNIFTY; 5-60 min and day candles x stop none / 1 / 2 ATR x hold 5 / 10 / 20 candles, by market type"
+    ticket: T-3442
+    source: "13 Nov 2026 full research run (local-data/reviews/2026-11-13-full-research-run.md): lost, was flat or did not finish; owner 13 Nov 07:58: retune, never drop"
+    preregistration: t3442_retune_preregistration.json
+    detector: backtest.tools.retune_search:retune_xo_ema_9_20_index
+    universe: [NIFTY, BANKNIFTY]
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-14
+    warmup_sessions: 250
+    params: {"signal": "cross", "fast": "ema:9", "slow": "ema:20"}
+    status: NOT CERTIFIED
+  - name: RETUNE_XO_EMA_12_26_INDEX
+    title: "Retune: EMA 12/26 cross; NIFTY and BANKNIFTY; 5-60 min and day candles x stop none / 1 / 2 ATR x hold 5 / 10 / 20 candles, by market type"
+    ticket: T-3442
+    source: "13 Nov 2026 full research run (local-data/reviews/2026-11-13-full-research-run.md): lost, was flat or did not finish; owner 13 Nov 07:58: retune, never drop"
+    preregistration: t3442_retune_preregistration.json
+    detector: backtest.tools.retune_search:retune_xo_ema_12_26_index
+    universe: [NIFTY, BANKNIFTY]
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-14
+    warmup_sessions: 250
+    params: {"signal": "cross", "fast": "ema:12", "slow": "ema:26"}
+    status: NOT CERTIFIED
+  - name: RETUNE_XO_DEMA_10_20_INDEX
+    title: "Retune: DEMA 10/20 cross; NIFTY and BANKNIFTY; 5-60 min and day candles x stop none / 1 / 2 ATR x hold 5 / 10 / 20 candles, by market type"
+    ticket: T-3442
+    source: "13 Nov 2026 full research run (local-data/reviews/2026-11-13-full-research-run.md): lost, was flat or did not finish; owner 13 Nov 07:58: retune, never drop"
+    preregistration: t3442_retune_preregistration.json
+    detector: backtest.tools.retune_search:retune_xo_dema_10_20_index
+    universe: [NIFTY, BANKNIFTY]
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-14
+    warmup_sessions: 250
+    params: {"signal": "cross", "fast": "dema:10", "slow": "dema:20"}
+    status: NOT CERTIFIED
+  - name: RETUNE_XO_DEMA_9_20_INDEX
+    title: "Retune: DEMA 9/20 cross; NIFTY and BANKNIFTY; 5-60 min and day candles x stop none / 1 / 2 ATR x hold 5 / 10 / 20 candles, by market type"
+    ticket: T-3442
+    source: "13 Nov 2026 full research run (local-data/reviews/2026-11-13-full-research-run.md): lost, was flat or did not finish; owner 13 Nov 07:58: retune, never drop"
+    preregistration: t3442_retune_preregistration.json
+    detector: backtest.tools.retune_search:retune_xo_dema_9_20_index
+    universe: [NIFTY, BANKNIFTY]
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-14
+    warmup_sessions: 250
+    params: {"signal": "cross", "fast": "dema:9", "slow": "dema:20"}
+    status: NOT CERTIFIED
+  - name: RETUNE_OSC_RSI9_50_INDEX
+    title: "Retune: RSI(9) through 50; NIFTY and BANKNIFTY; 5-60 min and day candles x stop none / 1 / 2 ATR x hold 5 / 10 / 20 candles, by market type"
+    ticket: T-3442
+    source: "13 Nov 2026 full research run (local-data/reviews/2026-11-13-full-research-run.md): lost, was flat or did not finish; owner 13 Nov 07:58: retune, never drop"
+    preregistration: t3442_retune_preregistration.json
+    detector: backtest.tools.retune_search:retune_osc_rsi9_50_index
+    universe: [NIFTY, BANKNIFTY]
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-14
+    warmup_sessions: 250
+    params: {"signal": "level", "series": "rsi:9", "long_up": 50, "short_down": 50}
+    status: NOT CERTIFIED
+  - name: RETUNE_OSC_RSI_30_70_INDEX
+    title: "Retune: RSI(14) re-cross 30 / 70; NIFTY and BANKNIFTY; 5-60 min and day candles x stop none / 1 / 2 ATR x hold 5 / 10 / 20 candles, by market type"
+    ticket: T-3442
+    source: "13 Nov 2026 full research run (local-data/reviews/2026-11-13-full-research-run.md): lost, was flat or did not finish; owner 13 Nov 07:58: retune, never drop"
+    preregistration: t3442_retune_preregistration.json
+    detector: backtest.tools.retune_search:retune_osc_rsi_30_70_index
+    universe: [NIFTY, BANKNIFTY]
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-14
+    warmup_sessions: 250
+    params: {"signal": "level", "series": "rsi:14", "long_up": 30, "short_down": 70}
+    status: NOT CERTIFIED
+  - name: RETUNE_OSC_MACD_SIGNAL_INDEX
+    title: "Retune: MACD(12,26,9) signal cross; NIFTY and BANKNIFTY; 5-60 min and day candles x stop none / 1 / 2 ATR x hold 5 / 10 / 20 candles, by market type"
+    ticket: T-3442
+    source: "13 Nov 2026 full research run (local-data/reviews/2026-11-13-full-research-run.md): lost, was flat or did not finish; owner 13 Nov 07:58: retune, never drop"
+    preregistration: t3442_retune_preregistration.json
+    detector: backtest.tools.retune_search:retune_osc_macd_signal_index
+    universe: [NIFTY, BANKNIFTY]
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-14
+    warmup_sessions: 250
+    params: {"signal": "cross", "fast": "macd_line:12,26,9", "slow": "macd_signal:12,26,9"}
+    status: NOT CERTIFIED
+  - name: RETUNE_OSC_STOCH_20_80_INDEX
+    title: "Retune: Stochastic(14,3,3) cross out of 20 / 80; NIFTY and BANKNIFTY; 5-60 min and day candles x stop none / 1 / 2 ATR x hold 5 / 10 / 20 candles, by market type"
+    ticket: T-3442
+    source: "13 Nov 2026 full research run (local-data/reviews/2026-11-13-full-research-run.md): lost, was flat or did not finish; owner 13 Nov 07:58: retune, never drop"
+    preregistration: t3442_retune_preregistration.json
+    detector: backtest.tools.retune_search:retune_osc_stoch_20_80_index
+    universe: [NIFTY, BANKNIFTY]
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-14
+    warmup_sessions: 250
+    params: {"signal": "cross", "fast": "stoch_k:14,3,3", "slow": "stoch_d:14,3,3", "long_below": 20, "short_above": 80}
+    status: NOT CERTIFIED
+  - name: CONTROL_RETUNE_INDEX
+    title: "Retune: CONTROL, no signal: an entry every 3rd candle, both sides; NIFTY and BANKNIFTY; 5-60 min and day candles x stop none / 1 / 2 ATR x hold 5 / 10 / 20 candles, by market type"
+    ticket: T-3442
+    source: "13 Nov 2026 full research run (local-data/reviews/2026-11-13-full-research-run.md): lost, was flat or did not finish; owner 13 Nov 07:58: retune, never drop"
+    preregistration: t3442_retune_preregistration.json
+    detector: backtest.tools.retune_search:control_retune_index
+    universe: [NIFTY, BANKNIFTY]
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-14
+    warmup_sessions: 250
+    params: {"signal": "control", "every": 3}
+    status: NOT CERTIFIED
+  - name: RETUNE_XO_EMA_9_20_STOCKS
+    title: "Retune: EMA 9/20 cross; F&O stocks, sample 1 in 4 F&O stocks; 5-60 min and day candles x stop none / 1 / 2 ATR x hold 5 / 10 / 20 candles, by market type"
+    ticket: T-3442
+    source: "13 Nov 2026 full research run (local-data/reviews/2026-11-13-full-research-run.md): lost, was flat or did not finish; owner 13 Nov 07:58: retune, never drop"
+    preregistration: t3442_retune_preregistration.json
+    detector: backtest.tools.retune_search:retune_xo_ema_9_20_stocks
+    universe: [FNO_STOCKS]
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-14
+    warmup_sessions: 250
+    params: {"signal": "cross", "fast": "ema:9", "slow": "ema:20"}
+    aggregate_first: true
+    status: NOT CERTIFIED
+  - name: RETUNE_XO_EMA_12_26_STOCKS
+    title: "Retune: EMA 12/26 cross; F&O stocks, sample 1 in 4 F&O stocks; 5-60 min and day candles x stop none / 1 / 2 ATR x hold 5 / 10 / 20 candles, by market type"
+    ticket: T-3442
+    source: "13 Nov 2026 full research run (local-data/reviews/2026-11-13-full-research-run.md): lost, was flat or did not finish; owner 13 Nov 07:58: retune, never drop"
+    preregistration: t3442_retune_preregistration.json
+    detector: backtest.tools.retune_search:retune_xo_ema_12_26_stocks
+    universe: [FNO_STOCKS]
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-14
+    warmup_sessions: 250
+    params: {"signal": "cross", "fast": "ema:12", "slow": "ema:26"}
+    aggregate_first: true
+    status: NOT CERTIFIED
+  - name: RETUNE_XO_DEMA_10_20_STOCKS
+    title: "Retune: DEMA 10/20 cross; F&O stocks, sample 1 in 4 F&O stocks; 5-60 min and day candles x stop none / 1 / 2 ATR x hold 5 / 10 / 20 candles, by market type"
+    ticket: T-3442
+    source: "13 Nov 2026 full research run (local-data/reviews/2026-11-13-full-research-run.md): lost, was flat or did not finish; owner 13 Nov 07:58: retune, never drop"
+    preregistration: t3442_retune_preregistration.json
+    detector: backtest.tools.retune_search:retune_xo_dema_10_20_stocks
+    universe: [FNO_STOCKS]
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-14
+    warmup_sessions: 250
+    params: {"signal": "cross", "fast": "dema:10", "slow": "dema:20"}
+    aggregate_first: true
+    status: NOT CERTIFIED
+  - name: RETUNE_XO_DEMA_9_20_STOCKS
+    title: "Retune: DEMA 9/20 cross; F&O stocks, sample 1 in 4 F&O stocks; 5-60 min and day candles x stop none / 1 / 2 ATR x hold 5 / 10 / 20 candles, by market type"
+    ticket: T-3442
+    source: "13 Nov 2026 full research run (local-data/reviews/2026-11-13-full-research-run.md): lost, was flat or did not finish; owner 13 Nov 07:58: retune, never drop"
+    preregistration: t3442_retune_preregistration.json
+    detector: backtest.tools.retune_search:retune_xo_dema_9_20_stocks
+    universe: [FNO_STOCKS]
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-14
+    warmup_sessions: 250
+    params: {"signal": "cross", "fast": "dema:9", "slow": "dema:20"}
+    aggregate_first: true
+    status: NOT CERTIFIED
+  - name: RETUNE_OSC_RSI9_50_STOCKS
+    title: "Retune: RSI(9) through 50; F&O stocks, sample 1 in 4 F&O stocks; 5-60 min and day candles x stop none / 1 / 2 ATR x hold 5 / 10 / 20 candles, by market type"
+    ticket: T-3442
+    source: "13 Nov 2026 full research run (local-data/reviews/2026-11-13-full-research-run.md): lost, was flat or did not finish; owner 13 Nov 07:58: retune, never drop"
+    preregistration: t3442_retune_preregistration.json
+    detector: backtest.tools.retune_search:retune_osc_rsi9_50_stocks
+    universe: [FNO_STOCKS]
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-14
+    warmup_sessions: 250
+    params: {"signal": "level", "series": "rsi:9", "long_up": 50, "short_down": 50}
+    aggregate_first: true
+    status: NOT CERTIFIED
+  - name: RETUNE_OSC_RSI_30_70_STOCKS
+    title: "Retune: RSI(14) re-cross 30 / 70; F&O stocks, sample 1 in 4 F&O stocks; 5-60 min and day candles x stop none / 1 / 2 ATR x hold 5 / 10 / 20 candles, by market type"
+    ticket: T-3442
+    source: "13 Nov 2026 full research run (local-data/reviews/2026-11-13-full-research-run.md): lost, was flat or did not finish; owner 13 Nov 07:58: retune, never drop"
+    preregistration: t3442_retune_preregistration.json
+    detector: backtest.tools.retune_search:retune_osc_rsi_30_70_stocks
+    universe: [FNO_STOCKS]
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-14
+    warmup_sessions: 250
+    params: {"signal": "level", "series": "rsi:14", "long_up": 30, "short_down": 70}
+    aggregate_first: true
+    status: NOT CERTIFIED
+  - name: RETUNE_OSC_MACD_SIGNAL_STOCKS
+    title: "Retune: MACD(12,26,9) signal cross; F&O stocks, sample 1 in 4 F&O stocks; 5-60 min and day candles x stop none / 1 / 2 ATR x hold 5 / 10 / 20 candles, by market type"
+    ticket: T-3442
+    source: "13 Nov 2026 full research run (local-data/reviews/2026-11-13-full-research-run.md): lost, was flat or did not finish; owner 13 Nov 07:58: retune, never drop"
+    preregistration: t3442_retune_preregistration.json
+    detector: backtest.tools.retune_search:retune_osc_macd_signal_stocks
+    universe: [FNO_STOCKS]
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-14
+    warmup_sessions: 250
+    params: {"signal": "cross", "fast": "macd_line:12,26,9", "slow": "macd_signal:12,26,9"}
+    aggregate_first: true
+    status: NOT CERTIFIED
+  - name: RETUNE_OSC_STOCH_20_80_STOCKS
+    title: "Retune: Stochastic(14,3,3) cross out of 20 / 80; F&O stocks, sample 1 in 4 F&O stocks; 5-60 min and day candles x stop none / 1 / 2 ATR x hold 5 / 10 / 20 candles, by market type"
+    ticket: T-3442
+    source: "13 Nov 2026 full research run (local-data/reviews/2026-11-13-full-research-run.md): lost, was flat or did not finish; owner 13 Nov 07:58: retune, never drop"
+    preregistration: t3442_retune_preregistration.json
+    detector: backtest.tools.retune_search:retune_osc_stoch_20_80_stocks
+    universe: [FNO_STOCKS]
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-14
+    warmup_sessions: 250
+    params: {"signal": "cross", "fast": "stoch_k:14,3,3", "slow": "stoch_d:14,3,3", "long_below": 20, "short_above": 80}
+    aggregate_first: true
+    status: NOT CERTIFIED
+  - name: CONTROL_RETUNE_STOCKS
+    title: "Retune: CONTROL, no signal: an entry every 3rd candle, both sides; F&O stocks, sample 1 in 4 F&O stocks; 5-60 min and day candles x stop none / 1 / 2 ATR x hold 5 / 10 / 20 candles, by market type"
+    ticket: T-3442
+    source: "13 Nov 2026 full research run (local-data/reviews/2026-11-13-full-research-run.md): lost, was flat or did not finish; owner 13 Nov 07:58: retune, never drop"
+    preregistration: t3442_retune_preregistration.json
+    detector: backtest.tools.retune_search:control_retune_stocks
+    universe: [FNO_STOCKS]
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-14
+    warmup_sessions: 250
+    params: {"signal": "control", "every": 3}
+    aggregate_first: true
+    status: NOT CERTIFIED
+  - name: RETUNE_MY_EMA_9_20_45_BREAKOUT
+    title: "Retune (live My strategy ema-9-20-45-breakout): its own candle length x MA base / 6-14 / 12-26 x stop 0.67 / 1 / 1.5 ATR x hold same day / next open / 2 sessions, by market type, sample 1 in 32 F&O stocks"
+    ticket: T-3442
+    source: "13 Nov 2026 full research run (local-data/reviews/2026-11-13-full-research-run.md): lost, was flat or did not finish; owner 13 Nov 07:58: retune, never drop"
+    preregistration: t3442_retune_preregistration.json
+    detector: backtest.tools.retune_search:retune_my_ema_9_20_45_breakout
+    universe: [FNO_STOCKS, NIFTY, BANKNIFTY]
+    timeframe: 5minute
+    sides: long
+    costs: futures
+    registered: 2026-11-14
+    warmup_sessions: 150
+    aggregate_first: true
+    status: NOT CERTIFIED
+  - name: RETUNE_MY_EMA_9_20_30_BREAKOUT
+    title: "Retune (live My strategy ema-9-20-30-breakout): its own candle length x MA base / 6-14 / 12-26 x stop 0.67 / 1 / 1.5 ATR x hold same day / next open / 2 sessions, by market type, sample 1 in 32 F&O stocks"
+    ticket: T-3442
+    source: "13 Nov 2026 full research run (local-data/reviews/2026-11-13-full-research-run.md): lost, was flat or did not finish; owner 13 Nov 07:58: retune, never drop"
+    preregistration: t3442_retune_preregistration.json
+    detector: backtest.tools.retune_search:retune_my_ema_9_20_30_breakout
+    universe: [FNO_STOCKS, NIFTY, BANKNIFTY]
+    timeframe: 5minute
+    sides: long
+    costs: futures
+    registered: 2026-11-14
+    warmup_sessions: 150
+    aggregate_first: true
+    status: NOT CERTIFIED
+  - name: RETUNE_MY_DEMA_10_20_15_BREAKDOWN
+    title: "Retune (live My strategy dema-10-20-15-breakdown): its own candle length x MA base / 6-14 / 12-26 x stop 0.67 / 1 / 1.5 ATR x hold same day / next open / 2 sessions, by market type, sample 1 in 32 F&O stocks"
+    ticket: T-3442
+    source: "13 Nov 2026 full research run (local-data/reviews/2026-11-13-full-research-run.md): lost, was flat or did not finish; owner 13 Nov 07:58: retune, never drop"
+    preregistration: t3442_retune_preregistration.json
+    detector: backtest.tools.retune_search:retune_my_dema_10_20_15_breakdown
+    universe: [FNO_STOCKS, NIFTY, BANKNIFTY]
+    timeframe: 5minute
+    sides: short
+    costs: futures
+    registered: 2026-11-14
+    warmup_sessions: 150
+    aggregate_first: true
+    status: NOT CERTIFIED
+  - name: RETUNE_MY_NIFTY_TREND_CALLS_SAME_DAY
+    title: "Retune (live My strategy nifty-trend-calls-same-day): its own candle length x MA base / 6-14 / 12-26 x stop 0.67 / 1 / 1.5 ATR x hold same day / next open / 2 sessions, by market type; its live watchlist (chosen after its results: selection bias)"
+    ticket: T-3442
+    source: "13 Nov 2026 full research run (local-data/reviews/2026-11-13-full-research-run.md): lost, was flat or did not finish; owner 13 Nov 07:58: retune, never drop"
+    preregistration: t3442_retune_preregistration.json
+    detector: backtest.tools.retune_search:retune_my_nifty_trend_calls_same_day
+    universe: [NIFTY]
+    timeframe: 5minute
+    sides: long
+    costs: futures
+    registered: 2026-11-14
+    warmup_sessions: 150
+    status: NOT CERTIFIED
+  - name: RETUNE_MY_NIFTY_TREND_PUTS_SAME_DAY
+    title: "Retune (live My strategy nifty-trend-puts-same-day): its own candle length x MA base / 6-14 / 12-26 x stop 0.67 / 1 / 1.5 ATR x hold same day / next open / 2 sessions, by market type; its live watchlist (chosen after its results: selection bias)"
+    ticket: T-3442
+    source: "13 Nov 2026 full research run (local-data/reviews/2026-11-13-full-research-run.md): lost, was flat or did not finish; owner 13 Nov 07:58: retune, never drop"
+    preregistration: t3442_retune_preregistration.json
+    detector: backtest.tools.retune_search:retune_my_nifty_trend_puts_same_day
+    universe: [NIFTY]
+    timeframe: 5minute
+    sides: short
+    costs: futures
+    registered: 2026-11-14
+    warmup_sessions: 150
+    status: NOT CERTIFIED
+  - name: RETUNE_MY_BANKNIFTY_TREND_CALLS_SAME_DAY
+    title: "Retune (live My strategy banknifty-trend-calls-same-day): its own candle length x MA base / 6-14 / 12-26 x stop 0.67 / 1 / 1.5 ATR x hold same day / next open / 2 sessions, by market type; its live watchlist (chosen after its results: selection bias)"
+    ticket: T-3442
+    source: "13 Nov 2026 full research run (local-data/reviews/2026-11-13-full-research-run.md): lost, was flat or did not finish; owner 13 Nov 07:58: retune, never drop"
+    preregistration: t3442_retune_preregistration.json
+    detector: backtest.tools.retune_search:retune_my_banknifty_trend_calls_same_day
+    universe: [BANKNIFTY]
+    timeframe: 5minute
+    sides: long
+    costs: futures
+    registered: 2026-11-14
+    warmup_sessions: 150
+    status: NOT CERTIFIED
+  - name: RETUNE_MY_BANKNIFTY_TREND_PUTS_SAME_DAY
+    title: "Retune (live My strategy banknifty-trend-puts-same-day): its own candle length x MA base / 6-14 / 12-26 x stop 0.67 / 1 / 1.5 ATR x hold same day / next open / 2 sessions, by market type; its live watchlist (chosen after its results: selection bias)"
+    ticket: T-3442
+    source: "13 Nov 2026 full research run (local-data/reviews/2026-11-13-full-research-run.md): lost, was flat or did not finish; owner 13 Nov 07:58: retune, never drop"
+    preregistration: t3442_retune_preregistration.json
+    detector: backtest.tools.retune_search:retune_my_banknifty_trend_puts_same_day
+    universe: [BANKNIFTY]
+    timeframe: 5minute
+    sides: short
+    costs: futures
+    registered: 2026-11-14
+    warmup_sessions: 150
+    status: NOT CERTIFIED
+  - name: RETUNE_MY_NIFTY_TREND_PUTS_2_SESSIONS
+    title: "Retune (live My strategy nifty-trend-puts-2-sessions): its own candle length x MA base / 6-14 / 12-26 x stop 0.67 / 1 / 1.5 ATR x hold 2 sessions / same day / 3 sessions, by market type; its live watchlist (chosen after its results: selection bias)"
+    ticket: T-3442
+    source: "13 Nov 2026 full research run (local-data/reviews/2026-11-13-full-research-run.md): lost, was flat or did not finish; owner 13 Nov 07:58: retune, never drop"
+    preregistration: t3442_retune_preregistration.json
+    detector: backtest.tools.retune_search:retune_my_nifty_trend_puts_2_sessions
+    universe: [NIFTY]
+    timeframe: 5minute
+    sides: short
+    costs: futures
+    registered: 2026-11-14
+    warmup_sessions: 150
+    status: NOT CERTIFIED
+  - name: RETUNE_MY_BANKNIFTY_TREND_PUTS_2_SESSIONS
+    title: "Retune (live My strategy banknifty-trend-puts-2-sessions): its own candle length x MA base / 6-14 / 12-26 x stop 0.67 / 1 / 1.5 ATR x hold 2 sessions / same day / 3 sessions, by market type; its live watchlist (chosen after its results: selection bias)"
+    ticket: T-3442
+    source: "13 Nov 2026 full research run (local-data/reviews/2026-11-13-full-research-run.md): lost, was flat or did not finish; owner 13 Nov 07:58: retune, never drop"
+    preregistration: t3442_retune_preregistration.json
+    detector: backtest.tools.retune_search:retune_my_banknifty_trend_puts_2_sessions
+    universe: [BANKNIFTY]
+    timeframe: 5minute
+    sides: short
+    costs: futures
+    registered: 2026-11-14
+    warmup_sessions: 150
+    status: NOT CERTIFIED
+  - name: RETUNE_MY_STOCK_BREAKOUT_EMA_45
+    title: "Retune (live My strategy stock-breakout-ema-45): its own candle length x MA base / 6-14 / 12-26 x stop 0.67 / 1 / 1.5 ATR x hold same day / next open / 2 sessions, by market type, sample 1 in 2 watchlist stocks; its live watchlist (chosen after its results: selection bias)"
+    ticket: T-3442
+    source: "13 Nov 2026 full research run (local-data/reviews/2026-11-13-full-research-run.md): lost, was flat or did not finish; owner 13 Nov 07:58: retune, never drop"
+    preregistration: t3442_retune_preregistration.json
+    detector: backtest.tools.retune_search:retune_my_stock_breakout_ema_45
+    universe: [FNO_STOCKS]
+    timeframe: 5minute
+    sides: long
+    costs: futures
+    registered: 2026-11-14
+    warmup_sessions: 150
+    aggregate_first: true
+    status: NOT CERTIFIED
+  - name: RETUNE_MY_STOCK_BREAKDOWN_EMA_30
+    title: "Retune (live My strategy stock-breakdown-ema-30): its own candle length x MA base / 6-14 / 12-26 x stop 0.67 / 1 / 1.5 ATR x hold same day / next open / 2 sessions, by market type, sample 1 in 2 watchlist stocks; its live watchlist (chosen after its results: selection bias)"
+    ticket: T-3442
+    source: "13 Nov 2026 full research run (local-data/reviews/2026-11-13-full-research-run.md): lost, was flat or did not finish; owner 13 Nov 07:58: retune, never drop"
+    preregistration: t3442_retune_preregistration.json
+    detector: backtest.tools.retune_search:retune_my_stock_breakdown_ema_30
+    universe: [FNO_STOCKS]
+    timeframe: 5minute
+    sides: short
+    costs: futures
+    registered: 2026-11-14
+    warmup_sessions: 150
+    aggregate_first: true
+    status: NOT CERTIFIED
+  - name: RETUNE_MY_DEMA_10_20_60_BREAKOUT
+    title: "Retune (research-status My strategy dema-10-20-60-breakout): its own candle length x MA base / 6-14 / 12-26 x stop 0.67 / 1 / 1.5 ATR x hold same day / next open / 2 sessions, by market type, sample 1 in 32 F&O stocks"
+    ticket: T-3442
+    source: "13 Nov 2026 full research run (local-data/reviews/2026-11-13-full-research-run.md): lost, was flat or did not finish; owner 13 Nov 07:58: retune, never drop"
+    preregistration: t3442_retune_preregistration.json
+    detector: backtest.tools.retune_search:retune_my_dema_10_20_60_breakout
+    universe: [FNO_STOCKS, NIFTY, BANKNIFTY]
+    timeframe: 5minute
+    sides: long
+    costs: futures
+    registered: 2026-11-14
+    warmup_sessions: 150
+    aggregate_first: true
+    status: NOT CERTIFIED
+  - name: RETUNE_MY_EMA_9_20_SUPERTREND_UP
+    title: "Retune (research-status My strategy ema-9-20-supertrend, breakout): its own candle length x MA base / 6-14 / 12-26 x stop 0.67 / 1 / 1.5 ATR x hold same day / next open / 2 sessions, by market type, sample 1 in 32 F&O stocks"
+    ticket: T-3442
+    source: "13 Nov 2026 full research run (local-data/reviews/2026-11-13-full-research-run.md): lost, was flat or did not finish; owner 13 Nov 07:58: retune, never drop"
+    preregistration: t3442_retune_preregistration.json
+    detector: backtest.tools.retune_search:retune_my_ema_9_20_supertrend_up
+    universe: [FNO_STOCKS, NIFTY, BANKNIFTY]
+    timeframe: 5minute
+    sides: long
+    costs: futures
+    registered: 2026-11-14
+    warmup_sessions: 150
+    aggregate_first: true
+    status: NOT CERTIFIED
+  - name: RETUNE_MY_EMA_9_20_SUPERTREND_DOWN
+    title: "Retune (research-status My strategy ema-9-20-supertrend, breakdown): its own candle length x MA base / 6-14 / 12-26 x stop 0.67 / 1 / 1.5 ATR x hold same day / next open / 2 sessions, by market type, sample 1 in 32 F&O stocks"
+    ticket: T-3442
+    source: "13 Nov 2026 full research run (local-data/reviews/2026-11-13-full-research-run.md): lost, was flat or did not finish; owner 13 Nov 07:58: retune, never drop"
+    preregistration: t3442_retune_preregistration.json
+    detector: backtest.tools.retune_search:retune_my_ema_9_20_supertrend_down
+    universe: [FNO_STOCKS, NIFTY, BANKNIFTY]
+    timeframe: 5minute
+    sides: short
+    costs: futures
+    registered: 2026-11-14
+    warmup_sessions: 150
+    aggregate_first: true
+    status: NOT CERTIFIED
+  - name: RETUNE_MY_DEMA_10_20_SUPERTREND_UP
+    title: "Retune (research-status My strategy dema-10-20-supertrend, breakout): its own candle length x MA base / 6-14 / 12-26 x stop 0.67 / 1 / 1.5 ATR x hold same day / next open / 2 sessions, by market type, sample 1 in 32 F&O stocks"
+    ticket: T-3442
+    source: "13 Nov 2026 full research run (local-data/reviews/2026-11-13-full-research-run.md): lost, was flat or did not finish; owner 13 Nov 07:58: retune, never drop"
+    preregistration: t3442_retune_preregistration.json
+    detector: backtest.tools.retune_search:retune_my_dema_10_20_supertrend_up
+    universe: [FNO_STOCKS, NIFTY, BANKNIFTY]
+    timeframe: 5minute
+    sides: long
+    costs: futures
+    registered: 2026-11-14
+    warmup_sessions: 150
+    aggregate_first: true
+    status: NOT CERTIFIED
+  - name: RETUNE_MY_DEMA_10_20_SUPERTREND_DOWN
+    title: "Retune (research-status My strategy dema-10-20-supertrend, breakdown): its own candle length x MA base / 6-14 / 12-26 x stop 0.67 / 1 / 1.5 ATR x hold same day / next open / 2 sessions, by market type, sample 1 in 32 F&O stocks"
+    ticket: T-3442
+    source: "13 Nov 2026 full research run (local-data/reviews/2026-11-13-full-research-run.md): lost, was flat or did not finish; owner 13 Nov 07:58: retune, never drop"
+    preregistration: t3442_retune_preregistration.json
+    detector: backtest.tools.retune_search:retune_my_dema_10_20_supertrend_down
+    universe: [FNO_STOCKS, NIFTY, BANKNIFTY]
+    timeframe: 5minute
+    sides: short
+    costs: futures
+    registered: 2026-11-14
+    warmup_sessions: 150
+    aggregate_first: true
+    status: NOT CERTIFIED
+  - name: RETUNE_MY_OWNER_P1_INDEX_CALLS_LATE
+    title: "Retune (research-status My strategy owner-p1-index-calls-late): its own candle length x MA base / 6-14 / 12-26 x stop 0.67 / 1 / 1.5 ATR x hold next open / same day / 2 sessions, by market type"
+    ticket: T-3442
+    source: "13 Nov 2026 full research run (local-data/reviews/2026-11-13-full-research-run.md): lost, was flat or did not finish; owner 13 Nov 07:58: retune, never drop"
+    preregistration: t3442_retune_preregistration.json
+    detector: backtest.tools.retune_search:retune_my_owner_p1_index_calls_late
+    universe: [NIFTY, BANKNIFTY]
+    timeframe: 5minute
+    sides: long
+    costs: futures
+    registered: 2026-11-14
+    warmup_sessions: 150
+    status: NOT CERTIFIED
+  - name: RETUNE_MY_OWNER_P2_STRONG_RUNNING_TREND
+    title: "Retune (research-status My strategy owner-p2-strong-running-trend): its own candle length x MA base / 6-14 / 12-26 x stop 0.67 / 1 / 1.5 ATR x hold next open / same day / 2 sessions, by market type"
+    ticket: T-3442
+    source: "13 Nov 2026 full research run (local-data/reviews/2026-11-13-full-research-run.md): lost, was flat or did not finish; owner 13 Nov 07:58: retune, never drop"
+    preregistration: t3442_retune_preregistration.json
+    detector: backtest.tools.retune_search:retune_my_owner_p2_strong_running_trend
+    universe: [NIFTY, BANKNIFTY]
+    timeframe: 5minute
+    sides: long
+    costs: futures
+    registered: 2026-11-14
+    warmup_sessions: 150
+    status: NOT CERTIFIED
+  - name: RETUNE_MY_OWNER_P3_SLOWER_CLOCK
+    title: "Retune (research-status My strategy owner-p3-slower-clock): its own candle length x MA base / 6-14 / 12-26 x stop 0.67 / 1 / 1.5 ATR x hold next open / same day / 2 sessions, by market type"
+    ticket: T-3442
+    source: "13 Nov 2026 full research run (local-data/reviews/2026-11-13-full-research-run.md): lost, was flat or did not finish; owner 13 Nov 07:58: retune, never drop"
+    preregistration: t3442_retune_preregistration.json
+    detector: backtest.tools.retune_search:retune_my_owner_p3_slower_clock
+    universe: [NIFTY, BANKNIFTY]
+    timeframe: 5minute
+    sides: long
+    costs: futures
+    registered: 2026-11-14
+    warmup_sessions: 150
+    status: NOT CERTIFIED
+  - name: RETUNE_MY_OWNER_TUNED_NIFTY_CALLS
+    title: "Retune (research-status My strategy owner-tuned-nifty-calls): its own candle length x MA base / 6-14 / 12-26 x stop 0.67 / 1 / 1.5 ATR x hold 5 sessions / 3 sessions / next open, by market type"
+    ticket: T-3442
+    source: "13 Nov 2026 full research run (local-data/reviews/2026-11-13-full-research-run.md): lost, was flat or did not finish; owner 13 Nov 07:58: retune, never drop"
+    preregistration: t3442_retune_preregistration.json
+    detector: backtest.tools.retune_search:retune_my_owner_tuned_nifty_calls
+    universe: [NIFTY]
+    timeframe: 5minute
+    sides: long
+    costs: futures
+    registered: 2026-11-14
+    warmup_sessions: 150
+    status: NOT CERTIFIED
+  - name: RETUNE_MY_OWNER_TUNED_BANKNIFTY_CALLS
+    title: "Retune (research-status My strategy owner-tuned-banknifty-calls): its own candle length x MA base / 6-14 / 12-26 x stop 0.67 / 1 / 1.5 ATR x hold 5 sessions / 3 sessions / next open, by market type"
+    ticket: T-3442
+    source: "13 Nov 2026 full research run (local-data/reviews/2026-11-13-full-research-run.md): lost, was flat or did not finish; owner 13 Nov 07:58: retune, never drop"
+    preregistration: t3442_retune_preregistration.json
+    detector: backtest.tools.retune_search:retune_my_owner_tuned_banknifty_calls
+    universe: [BANKNIFTY]
+    timeframe: 5minute
+    sides: long
+    costs: futures
+    registered: 2026-11-14
+    warmup_sessions: 150
+    status: NOT CERTIFIED
+  - name: RETUNE_FLAG_POLE
+    title: "Retune: Flag pole's own signals, next open in, stop none / 1 / 2 ATR x out at the 3rd / 5th / 10th close, by market type"
+    ticket: T-3442
+    source: "13 Nov 2026 full research run (local-data/reviews/2026-11-13-full-research-run.md): lost, was flat or did not finish; owner 13 Nov 07:58: retune, never drop"
+    preregistration: t3442_retune_preregistration.json
+    detector: backtest.tools.retune_search:retune_flag_pole
+    universe: [FNO_STOCKS, NIFTY, BANKNIFTY]
+    timeframe: day
+    sides: both
+    costs: futures
+    registered: 2026-11-14
+    warmup_sessions: 60
+    status: NOT CERTIFIED
+  - name: RETUNE_CUP_HANDLE
+    title: "Retune: Cup and handle's own signals, next open in, stop none / 1 / 2 ATR x out at the 3rd / 5th / 10th close, by market type"
+    ticket: T-3442
+    source: "13 Nov 2026 full research run (local-data/reviews/2026-11-13-full-research-run.md): lost, was flat or did not finish; owner 13 Nov 07:58: retune, never drop"
+    preregistration: t3442_retune_preregistration.json
+    detector: backtest.tools.retune_search:retune_cup_handle
+    universe: [FNO_STOCKS, NIFTY, BANKNIFTY]
+    timeframe: day
+    sides: both
+    costs: futures
+    registered: 2026-11-14
+    warmup_sessions: 480
+    status: NOT CERTIFIED
+  - name: RETUNE_TREND_PULLBACK
+    title: "Retune: Trend pullback's own signals, next open in, stop none / 1 / 2 ATR x out at the 3rd / 5th / 10th close, by market type"
+    ticket: T-3442
+    source: "13 Nov 2026 full research run (local-data/reviews/2026-11-13-full-research-run.md): lost, was flat or did not finish; owner 13 Nov 07:58: retune, never drop"
+    preregistration: t3442_retune_preregistration.json
+    detector: backtest.tools.retune_search:retune_trend_pullback
+    universe: [FNO_STOCKS]
+    timeframe: day
+    sides: long
+    costs: delivery
+    registered: 2026-11-14
+    warmup_sessions: all
+    status: NOT CERTIFIED
+  - name: RETUNE_BANKNIFTY_DOWN_DAY
+    title: "Retune: BANKNIFTY down-day filter's own entries, stop 0.5 / 0.75 / 1 ATR x same day / next open / 2 sessions, by market type"
+    ticket: T-3442
+    source: "13 Nov 2026 full research run (local-data/reviews/2026-11-13-full-research-run.md): lost, was flat or did not finish; owner 13 Nov 07:58: retune, never drop"
+    preregistration: t3442_retune_preregistration.json
+    detector: backtest.tools.retune_search:retune_banknifty_down_day
+    universe: [BANKNIFTY]
+    timeframe: 5minute
+    sides: short
+    costs: futures
+    registered: 2026-11-14
+    warmup_sessions: 30
+    params: {"nifty_bars": true}
+    status: NOT CERTIFIED

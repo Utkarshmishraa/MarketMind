@@ -1,0 +1,100 @@
+{
+  "id": "T-3442-retune",
+  "ticket": "T-3442",
+  "written": "2026-11-14",
+  "written_before_results": "Fixed on 14 Nov 2026 before any figure of these grids existed; the only figures seen are the 13 Nov full research run's (local-data/reviews/2026-11-13-full-research-run.md), which chose WHICH rules are retuned, never a value below.",
+  "owner": "Owner 13 Nov 2026 07:58: 'we should not drop the one which is not working... they should be tuned and tried again with another parameter and timeframes... keep verifying and find any possible edge anywhere'",
+  "status": "RESEARCH, NOT CERTIFIED. Live rules stay ON and unchanged; nothing here makes an idea, an alert or an order.",
+  "windows": {
+    "selection": "the research library's development sessions (backtest.tools.index_study_common.research_split: from history_from, owner 13 Nov 2026 2018-01-01) up to SELECTION_END 2021-12-31; the library grades the grid on these only",
+    "confirmation": "the development sessions from OOS_FROM 2022-01-01 to the embargo before the research holdout; read ONCE per rule, only for its picks, by `python -m backtest.tools.retune_search confirm`, recorded first as a READ event in core/backtest/holdout_spent.jsonl (window T3442_CONFIRM|<rule>)",
+    "holdout": "never read"
+  },
+  "pick": {
+    "rule": "per rule, the lines whose PRIMARY reading on selection has n >= 30, a net mean > 0 and both neighbour readings' means > 0, ranked by the daily-net t (the library's t); the top 3 are confirmed",
+    "top": 3,
+    "min_n": 30,
+    "confirmed_when": "confirmation n >= 30, net mean > 0 and t >= 2 (same sign); a label beside the library grade, never a gate"
+  },
+  "costs": "the library's own (research_rules.priced): one futures round trip from costs.yaml, or equity delivery charges (option_charges.tariff_round_trip); point-in-time F&O stock list (backtest.yaml fo_membership.research_rules)",
+  "stock_sample": "a stock is in a row's sample when int(sha256(symbol)[:8], 16) % sample == 0 (stable whatever the F&O list holds); NIFTY 50 and NIFTY BANK always; a watchlist row reads its live watchlist (chosen after its results were seen: selection bias, said on its title)",
+  "market_types": ["TREND_UP", "RANGE", "TREND_DOWN"],
+  "grids": {
+    "candles": {
+      "what": "crossover, oscillator and no-signal control rows (signals: backtest.tools.oscillator_rules.signals, the one cross rule)",
+      "timeframes": ["5m", "15m", "30m", "45m", "60m", "day"],
+      "stops_atr": [null, 1.0, 2.0],
+      "atr_period": 14,
+      "holds": {"primary": 10, "hold 5": 5, "hold 20": 20},
+      "trade": "known at the signal candle's close, in at the next candle's open, a stop of k x ATR(14) of that timeframe's candles at the signal (an open through it fills at the open), else out at the close of the hold-th candle counted from the entry candle; overnight held; every signal a trade",
+      "lines": "<timeframe>|stop <k or none>|<side>|<market type>"
+    },
+    "my": {
+      "what": "a My strategy's live pass (ideas.ideas.my_strategies.scan) with its settings and live_settings, on its own candle length, the MA pair replaced",
+      "timeframes": "the row's own candle length only: the live pass costs about 5 ms a candle (measured 14 Nov 2026, WSL, profile of this grid), so a 5-60 minute sweep of every row would take days of nights; the 5-60 minute and day sweep of the same MA pairs is the candles grid (RETUNE_XO_*)",
+      "pairs": {"base": null, "6/14": [6, 14], "12/26": [12, 26]},
+      "stops_atr": [0.67, 1.0, 1.5],
+      "trade": "entry at the signal candle's close, setup_evaluator.held_exit with the row's own target (exit_plan.target_atr) and the stop and hold of the line and reading; one signal per cross and session; overlapping trades allowed",
+      "lines": "<pair>|stop <k>|<market type>"
+    },
+    "pattern": {
+      "what": "a day-candle pattern rule's own PRIMARY signals re-exited",
+      "stops_atr": [null, 1.0, 2.0],
+      "holds": {"primary": 5, "hold 3": 3, "hold 10": 10},
+      "trade": "in at the next session's open, a stop of k x ATR(14) of the day candles at the signal, else out at the hold-th session's close",
+      "lines": "<pattern line>|stop <k or none>|<market type>"
+    },
+    "down_day": {
+      "what": "the BANKNIFTY down-day filter's own entries (backtest.tools.banknifty_down_day_filter.holds, first passing 15-minute close)",
+      "stops_atr": [0.5, 0.75, 1.0],
+      "holds": {"primary": "same_day", "next open": "next_open", "2 sessions": 2},
+      "trade": "entry at that candle's close, target 3.0 ATR (the pre-registered T-3318 value), setup_evaluator.held_exit",
+      "lines": "stop <k>|<market type>"
+    }
+  },
+  "rules": [
+    {"name": "RETUNE_XO_EMA_9_20_INDEX", "grid": "candles", "signal": {"signal": "cross", "fast": "ema:9", "slow": "ema:20"}, "universe": ["NIFTY", "BANKNIFTY"]},
+    {"name": "RETUNE_XO_EMA_12_26_INDEX", "grid": "candles", "signal": {"signal": "cross", "fast": "ema:12", "slow": "ema:26"}, "universe": ["NIFTY", "BANKNIFTY"]},
+    {"name": "RETUNE_XO_DEMA_10_20_INDEX", "grid": "candles", "signal": {"signal": "cross", "fast": "dema:10", "slow": "dema:20"}, "universe": ["NIFTY", "BANKNIFTY"]},
+    {"name": "RETUNE_XO_DEMA_9_20_INDEX", "grid": "candles", "signal": {"signal": "cross", "fast": "dema:9", "slow": "dema:20"}, "universe": ["NIFTY", "BANKNIFTY"]},
+    {"name": "RETUNE_OSC_RSI9_50_INDEX", "grid": "candles", "signal": {"signal": "level", "series": "rsi:9", "long_up": 50, "short_down": 50}, "universe": ["NIFTY", "BANKNIFTY"]},
+    {"name": "RETUNE_OSC_RSI_30_70_INDEX", "grid": "candles", "signal": {"signal": "level", "series": "rsi:14", "long_up": 30, "short_down": 70}, "universe": ["NIFTY", "BANKNIFTY"]},
+    {"name": "RETUNE_OSC_MACD_SIGNAL_INDEX", "grid": "candles", "signal": {"signal": "cross", "fast": "macd_line:12,26,9", "slow": "macd_signal:12,26,9"}, "universe": ["NIFTY", "BANKNIFTY"]},
+    {"name": "RETUNE_OSC_STOCH_20_80_INDEX", "grid": "candles", "signal": {"signal": "cross", "fast": "stoch_k:14,3,3", "slow": "stoch_d:14,3,3", "long_below": 20, "short_above": 80}, "universe": ["NIFTY", "BANKNIFTY"]},
+    {"name": "CONTROL_RETUNE_INDEX", "grid": "candles", "signal": {"signal": "control", "every": 3}, "universe": ["NIFTY", "BANKNIFTY"]},
+    {"name": "RETUNE_XO_EMA_9_20_STOCKS", "grid": "candles", "signal": {"signal": "cross", "fast": "ema:9", "slow": "ema:20"}, "universe": ["FNO_STOCKS"], "sample": 4},
+    {"name": "RETUNE_XO_EMA_12_26_STOCKS", "grid": "candles", "signal": {"signal": "cross", "fast": "ema:12", "slow": "ema:26"}, "universe": ["FNO_STOCKS"], "sample": 4},
+    {"name": "RETUNE_XO_DEMA_10_20_STOCKS", "grid": "candles", "signal": {"signal": "cross", "fast": "dema:10", "slow": "dema:20"}, "universe": ["FNO_STOCKS"], "sample": 4},
+    {"name": "RETUNE_XO_DEMA_9_20_STOCKS", "grid": "candles", "signal": {"signal": "cross", "fast": "dema:9", "slow": "dema:20"}, "universe": ["FNO_STOCKS"], "sample": 4},
+    {"name": "RETUNE_OSC_RSI9_50_STOCKS", "grid": "candles", "signal": {"signal": "level", "series": "rsi:9", "long_up": 50, "short_down": 50}, "universe": ["FNO_STOCKS"], "sample": 4},
+    {"name": "RETUNE_OSC_RSI_30_70_STOCKS", "grid": "candles", "signal": {"signal": "level", "series": "rsi:14", "long_up": 30, "short_down": 70}, "universe": ["FNO_STOCKS"], "sample": 4},
+    {"name": "RETUNE_OSC_MACD_SIGNAL_STOCKS", "grid": "candles", "signal": {"signal": "cross", "fast": "macd_line:12,26,9", "slow": "macd_signal:12,26,9"}, "universe": ["FNO_STOCKS"], "sample": 4},
+    {"name": "RETUNE_OSC_STOCH_20_80_STOCKS", "grid": "candles", "signal": {"signal": "cross", "fast": "stoch_k:14,3,3", "slow": "stoch_d:14,3,3", "long_below": 20, "short_above": 80}, "universe": ["FNO_STOCKS"], "sample": 4},
+    {"name": "CONTROL_RETUNE_STOCKS", "grid": "candles", "signal": {"signal": "control", "every": 3}, "universe": ["FNO_STOCKS"], "sample": 4},
+    {"name": "RETUNE_MY_EMA_9_20_45_BREAKOUT", "grid": "my", "my_strategy": "ema-9-20-45-breakout", "universe": ["FNO_STOCKS", "NIFTY", "BANKNIFTY"], "sample": 32, "holds": {"primary": "same_day", "next open": "next_open", "2 sessions": 2}},
+    {"name": "RETUNE_MY_EMA_9_20_30_BREAKOUT", "grid": "my", "my_strategy": "ema-9-20-30-breakout", "universe": ["FNO_STOCKS", "NIFTY", "BANKNIFTY"], "sample": 32, "holds": {"primary": "same_day", "next open": "next_open", "2 sessions": 2}},
+    {"name": "RETUNE_MY_DEMA_10_20_15_BREAKDOWN", "grid": "my", "my_strategy": "dema-10-20-15-breakdown", "universe": ["FNO_STOCKS", "NIFTY", "BANKNIFTY"], "sample": 32, "holds": {"primary": "same_day", "next open": "next_open", "2 sessions": 2}},
+    {"name": "RETUNE_MY_NIFTY_TREND_CALLS_SAME_DAY", "grid": "my", "my_strategy": "nifty-trend-calls-same-day", "universe": ["NIFTY"], "holds": {"primary": "same_day", "next open": "next_open", "2 sessions": 2}},
+    {"name": "RETUNE_MY_NIFTY_TREND_PUTS_SAME_DAY", "grid": "my", "my_strategy": "nifty-trend-puts-same-day", "universe": ["NIFTY"], "holds": {"primary": "same_day", "next open": "next_open", "2 sessions": 2}},
+    {"name": "RETUNE_MY_BANKNIFTY_TREND_CALLS_SAME_DAY", "grid": "my", "my_strategy": "banknifty-trend-calls-same-day", "universe": ["BANKNIFTY"], "holds": {"primary": "same_day", "next open": "next_open", "2 sessions": 2}},
+    {"name": "RETUNE_MY_BANKNIFTY_TREND_PUTS_SAME_DAY", "grid": "my", "my_strategy": "banknifty-trend-puts-same-day", "universe": ["BANKNIFTY"], "holds": {"primary": "same_day", "next open": "next_open", "2 sessions": 2}},
+    {"name": "RETUNE_MY_NIFTY_TREND_PUTS_2_SESSIONS", "grid": "my", "my_strategy": "nifty-trend-puts-2-sessions", "universe": ["NIFTY"], "holds": {"primary": 2, "same day": "same_day", "3 sessions": 3}},
+    {"name": "RETUNE_MY_BANKNIFTY_TREND_PUTS_2_SESSIONS", "grid": "my", "my_strategy": "banknifty-trend-puts-2-sessions", "universe": ["BANKNIFTY"], "holds": {"primary": 2, "same day": "same_day", "3 sessions": 3}},
+    {"name": "RETUNE_MY_STOCK_BREAKOUT_EMA_45", "grid": "my", "my_strategy": "stock-breakout-ema-45", "universe": ["FNO_STOCKS"], "sample": 2, "holds": {"primary": "same_day", "next open": "next_open", "2 sessions": 2}},
+    {"name": "RETUNE_MY_STOCK_BREAKDOWN_EMA_30", "grid": "my", "my_strategy": "stock-breakdown-ema-30", "universe": ["FNO_STOCKS"], "sample": 2, "holds": {"primary": "same_day", "next open": "next_open", "2 sessions": 2}},
+    {"name": "RETUNE_MY_DEMA_10_20_60_BREAKOUT", "grid": "my", "my_strategy": "dema-10-20-60-breakout", "universe": ["FNO_STOCKS", "NIFTY", "BANKNIFTY"], "sample": 32, "holds": {"primary": "same_day", "next open": "next_open", "2 sessions": 2}},
+    {"name": "RETUNE_MY_EMA_9_20_SUPERTREND_UP", "grid": "my", "my_strategy": "ema-9-20-supertrend", "side": "breakout", "universe": ["FNO_STOCKS", "NIFTY", "BANKNIFTY"], "sample": 32, "holds": {"primary": "same_day", "next open": "next_open", "2 sessions": 2}},
+    {"name": "RETUNE_MY_EMA_9_20_SUPERTREND_DOWN", "grid": "my", "my_strategy": "ema-9-20-supertrend", "side": "breakdown", "universe": ["FNO_STOCKS", "NIFTY", "BANKNIFTY"], "sample": 32, "holds": {"primary": "same_day", "next open": "next_open", "2 sessions": 2}},
+    {"name": "RETUNE_MY_DEMA_10_20_SUPERTREND_UP", "grid": "my", "my_strategy": "dema-10-20-supertrend", "side": "breakout", "universe": ["FNO_STOCKS", "NIFTY", "BANKNIFTY"], "sample": 32, "holds": {"primary": "same_day", "next open": "next_open", "2 sessions": 2}},
+    {"name": "RETUNE_MY_DEMA_10_20_SUPERTREND_DOWN", "grid": "my", "my_strategy": "dema-10-20-supertrend", "side": "breakdown", "universe": ["FNO_STOCKS", "NIFTY", "BANKNIFTY"], "sample": 32, "holds": {"primary": "same_day", "next open": "next_open", "2 sessions": 2}},
+    {"name": "RETUNE_MY_OWNER_P1_INDEX_CALLS_LATE", "grid": "my", "my_strategy": "owner-p1-index-calls-late", "universe": ["NIFTY", "BANKNIFTY"], "holds": {"primary": "next_open", "same day": "same_day", "2 sessions": 2}},
+    {"name": "RETUNE_MY_OWNER_P2_STRONG_RUNNING_TREND", "grid": "my", "my_strategy": "owner-p2-strong-running-trend", "universe": ["NIFTY", "BANKNIFTY"], "holds": {"primary": "next_open", "same day": "same_day", "2 sessions": 2}},
+    {"name": "RETUNE_MY_OWNER_P3_SLOWER_CLOCK", "grid": "my", "my_strategy": "owner-p3-slower-clock", "universe": ["NIFTY", "BANKNIFTY"], "holds": {"primary": "next_open", "same day": "same_day", "2 sessions": 2}},
+    {"name": "RETUNE_MY_OWNER_TUNED_NIFTY_CALLS", "grid": "my", "my_strategy": "owner-tuned-nifty-calls", "universe": ["NIFTY"], "holds": {"primary": 5, "3 sessions": 3, "next open": "next_open"}},
+    {"name": "RETUNE_MY_OWNER_TUNED_BANKNIFTY_CALLS", "grid": "my", "my_strategy": "owner-tuned-banknifty-calls", "universe": ["BANKNIFTY"], "holds": {"primary": 5, "3 sessions": 3, "next open": "next_open"}},
+    {"name": "RETUNE_FLAG_POLE", "grid": "pattern", "base": "backtest.tools.flag_pole_study:research_rule", "base_params": {}, "pattern_lines": {"bull": 1, "bear": -1}, "universe": ["FNO_STOCKS", "NIFTY", "BANKNIFTY"]},
+    {"name": "RETUNE_CUP_HANDLE", "grid": "pattern", "base": "backtest.tools.cup_handle_study:research_rule", "base_params": {"hold": 3}, "pattern_lines": {"cup": 1, "inverted": -1}, "universe": ["FNO_STOCKS", "NIFTY", "BANKNIFTY"]},
+    {"name": "RETUNE_TREND_PULLBACK", "grid": "pattern", "base": "backtest.tools.trend_pullback_study:research_rule", "base_params": {}, "pattern_lines": {"pullback": 1}, "universe": ["FNO_STOCKS"]},
+    {"name": "RETUNE_BANKNIFTY_DOWN_DAY", "grid": "down_day", "universe": ["BANKNIFTY"]}
+  ]
+}

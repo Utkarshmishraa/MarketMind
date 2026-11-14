@@ -192,6 +192,12 @@ docker exec marketmind-prod-jobs sh -c "cd /opt/mia && nice -n 10 python -m back
 # where the ledger is writable (Windows, from core):
 python -m backtest.core.holdout_once read --window BACKTEST_HOLDOUT --holdout-from <first holdout session> --reader "<ticket> (<analysis>)" --read-on <YYYY-MM-DD> --what "<file and rows read>" --approval-ref "<owner approval or omit>"
 python -m backtest.core.holdout_once show      # "holdout spent on <date> by <what>" per window. Tests: pytest backtest/tests/test_t3366_holdout_reads.py
+# T-3442 retune search (owner: never drop, retune): 43 rows in core/backtest/studies/research_rules_t3442_retune.yaml (a registry part,
+# pre-registration t3442_retune_preregistration.json), graded nightly on selection signals up to 2021-12-31 only; 9,519 tries. The night gives
+# each row at most night.row_max_minutes (15) first, then the time left to the unfinished rows. Once a row is scored, its 2022-24 confirmation,
+# ONCE per rule (the READ is written to holdout_spent.jsonl first; commit it), from a checkout where that ledger is writable, off-market:
+python -m backtest.tools.retune_search confirm --rule RETUNE_XO_EMA_9_20_INDEX --session <YYYY-MM-DD>   # writes research_rules/retune_confirm/<rule>.json
+python -m backtest.tools.retune_search tries   # tries the rows declare. Tests (WSL, from core): pytest backtest/tests/test_t3442_retune_search.py
 ```
 
 ## Backfill never-recorded 1-minute bars from Kite history (T-3187)
