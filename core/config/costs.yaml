@@ -174,9 +174,10 @@ stt:
   # Union Budget 2026-27, effective 1 Apr 2026: options STT 0.10 % -> 0.15 % of premium, SELL side only.
   # Source: zerodha.com/charges ("0.15% on sell side (on premium)"); ICICI Direct / Outlook Money budget notes.
   sell_side_pct_of_premium: 0.15
-  # Paid by the buyer on intrinsic value if a long option is EXERCISED (held to expiry ITM). MIA exits
-  # before expiry (an intraday option idea exits at the F&O close from E-4, T-1610 options.same_day_exit_due), so
-  # the labeller does not apply it.
+  # Paid by the PURCHASER on the intrinsic value (settlement price minus strike, NSE/FATAX/41919, from 1 Sep 2019)
+  # x quantity when a long option is EXERCISED (held to expiry in the money); 0.15 % from 1 Apr 2026 (NSE/FATAX/73524
+  # 4(b), re-read 14 Nov 2026). Charged by shared.contracts.fo_settlement.exercise_stt: a real leg held into expiry
+  # (T-3518) and, from paper_costs/4, a paper index option held into expiry (T-3370, ideas/paper_ledger.py).
   exercised_pct_of_intrinsic: 0.15
 
 exchange:

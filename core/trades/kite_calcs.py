@@ -31,6 +31,7 @@ from shared.contracts import market_data_client
 from shared.contracts.kite_api_catalogue import CALCULATION_LEGS
 from shared.contracts.strategy_math import MARGIN_NOTE
 from shared.observability.service_token import service_headers
+from trades import kite_charges_log
 from trades.personal_rules import _fmt_price, _fmt_rupees, _num
 
 log = logging.getLogger(__name__)
@@ -209,6 +210,11 @@ async def read_charges(client: httpx.AsyncClient) -> dict:
     status, body = await _get(client, CHARGES_PATH)
     if status != 200 or not isinstance(body, dict):
         return not_read(why_not(status, body))
+    try:   # T-3370 (a): every check is kept (append-only) so modelled vs Kite can be compared over time
+        added = await asyncio.to_thread(kite_charges_log.record, body)
+        log.info("kite_charges_log_recorded rows=%d", added)
+    except Exception as exc:   # noqa: BLE001 - logged; the check is still answered (recording is a side record)
+        log.warning("kite_charges_log_failed error=%s", type(exc).__name__)
     return charges_check(body)
 
 
