@@ -31,6 +31,10 @@ LIST_TTL_S = 120.0
 BARS_S = 4.0
 
 
+class BarsLate(Exception):
+    """T-3465: a lane row's 1-minute read was not done within BARS_S (the row waits for the next close)."""
+
+
 def _configs(svc) -> tuple[dict, object, dict | None]:
     """The close's config reads (a worker thread): ideas.yaml, the setups file and, T-3588, each setup's research library
     grade (priority_list.setup_grades, the priority list's own). A grade that cannot be read is logged and every My
@@ -146,8 +150,13 @@ class LiveLane:
         return getattr(getattr(self.service, "sessions", None), "schedule", None)
 
     async def bars(self, token: int, interval: str, since: datetime) -> list:
+        """The series' closed bars once this close's read is in (at most BARS_S, T-3465: the limiter now keeps that
+        bound for this urgent read too). A read not done in time raises BarsLate: the runner skips that row this close
+        with a warning (runner._bars_of) instead of judging it on the bars held before, and the next close reads again."""
         svc = self.service
-        await svc._prefetch([(token, interval, since)], svc.clock(), True, clk.monotonic() + BARS_S)
+        done = await svc._prefetch([(token, interval, since)], svc.clock(), True, clk.monotonic() + BARS_S)
+        if not all(done):
+            raise BarsLate(f"bars not read within {BARS_S:g} s (limiter busy or read failed)")
         return svc.cache.bars(token, interval, since)
 
     def watchlist(self, day: date) -> dict | None:
