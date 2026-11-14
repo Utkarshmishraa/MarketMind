@@ -72,6 +72,9 @@ export function buildHoldingsView({rows = [], stories = [], closed = false} = {}
   // T-2454: where the sectors come from (the server names its NSE list per row), each source once
   const sectorSources = [...new Set(holdings.map((h) => h.sectorSource).filter(Boolean))];
   const sectors = [...sectorTotals].map(([sector, pct]) => ({sector, pct})).sort((a, b) => b.pct - a.pct);
+  // facts beside Needs a look (never advice): the biggest share of the holdings value and the biggest loss since bought
+  const losses = holdings.filter((h) => isNum(h.pnl) && h.pnl < 0).sort((a, b) => a.pnl - b.pnl);
+  const largestLoss = losses[0] ? {symbol: losses[0].symbol, pnl: losses[0].pnl, pnlPct: losses[0].pnlPct} : null;
   return {
     holdings, excluded: valued.length - held.filter((h) => h.marketValue !== null).length,
     actNow: holdings.filter((h) => h.tier === 'act'),
@@ -80,7 +83,9 @@ export function buildHoldingsView({rows = [], stories = [], closed = false} = {}
     withNews: holdings.filter((h) => h.news.length),
     concentration: {largest: byValue[0] ? {symbol: byValue[0].symbol, pct: byValue[0].weightPct} : null, topThreePct: byValue.length ? topThreePct : null,
       perStock: byValue.map((h) => ({symbol: h.symbol, pct: h.weightPct}))},
+    largestLoss,
     sectors, sectorsKnown: sectors.length > 0, sectorSources,
+    sectorCoverage: {known: holdings.filter((h) => h.sector).length, total: holdings.length},
     // T-2454: every holding without an official sector is counted, never folded into another sector
     sectorNote: unknownCount ? `${SECTOR_UNAVAILABLE}: ${unknownCount} holding${unknownCount === 1 ? '' : 's'}, ${unknownPct.toFixed(1)}% of the portfolio` : '',
   };

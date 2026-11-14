@@ -97,7 +97,10 @@ export function breadthView(insight) {
   if (!b || !isNum(b.advances) || !isNum(b.declines)) return {main: NOT_AVAILABLE, sub: 'breadth not in the index feed'};
   const quoted = isNum(b.constituents_quoted) ? `${b.constituents_quoted} quoted` : 'quoted count not supplied';
   return {main: `${b.advances} ▲ · ${b.declines} ▼`, sub: `NIFTY 50 · ${quoted}${isNum(b.ratio) ? ` · A/D ${fixed(n(b.ratio), 2)}` : ''}`,
-    advances: n(b.advances), declines: n(b.declines), quoted: isNum(b.constituents_quoted) ? n(b.constituents_quoted) : null};
+    advances: n(b.advances), declines: n(b.declines), quoted: isNum(b.constituents_quoted) ? n(b.constituents_quoted) : null,
+    // the rest of the quoted count, so up + down + the rest add to the total; `unchanged` only when the feed sends it
+    unchanged: isNum(b.unchanged) ? n(b.unchanged) : null,
+    rest: isNum(b.constituents_quoted) ? Math.max(0, n(b.constituents_quoted) - n(b.advances) - n(b.declines) - (isNum(b.unchanged) ? n(b.unchanged) : 0)) : null};
 }
 
 /**

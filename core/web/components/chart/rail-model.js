@@ -31,6 +31,25 @@ export function myTradesSection(positions, {loading = false, error = ''} = {}) {
   return {id: MY_TRADES_ID, title: 'My trades', open: true, items: open.map(tradeRow), empty, error: Boolean(error), loading};
 }
 
+const leadLetters = v => String(v || '').toUpperCase().match(/^[A-Z&-]+/)?.[0] || '';
+
+/** The underlying a chart is about: a stock or index chart its symbol; a contract chart (an F&O exchange) the letters its
+ *  trading symbol starts with (NIFTY26N1125600CE -> NIFTY). */
+export function chartUnderlying(view) {
+  const sym = String(view?.underlying || view?.chartSymbol || '').toUpperCase();
+  return view?.exchange && view.exchange !== 'NSE' && view.exchange !== 'BSE' ? leadLetters(sym) || sym : sym;
+}
+
+/** A chart with no position linked to it: your open legs on the same underlying, as menu rows (a click opens that
+ *  contract's chart, the same as a My trades row). */
+export function positionsOnUnderlying(view, positions) {
+  const under = chartUnderlying(view);
+  if (!under) return [];
+  const legOf = p => String(p.underlying || '').toUpperCase() || (p.kind === 'EQUITY' ? String(p.tradingsymbol || '').toUpperCase() : leadLetters(p.tradingsymbol));
+  return (Array.isArray(positions) ? positions : []).filter(p => p.status === 'OPEN' && legOf(p) === under)
+    .sort((a, b) => time(b.opened_at) - time(a.opened_at)).map(tradeRow);
+}
+
 /** The legs closed today (the positions read lists them), folded at the end of the menu so their arrival moves nothing. */
 export function closedTodaySection(positions, {today = null} = {}) {
   const legs = Array.isArray(positions) ? positions : [];

@@ -6,7 +6,7 @@
 import {SideNav, sideActive} from '@/components/ui/SideNav';
 import SideSection from '@/components/ui/SideSection';
 import {useFold} from '@/components/ui/use-viewer-prefs';
-import {newSince, numbersLine, rowChips, rowLines, toneOf} from './desk-view-model';
+import {groupByReason, newSince, numbersLine, rowChips, rowLines, toneOf} from './desk-view-model';
 import styles from './DeskView.module.css';
 
 export function DeskRow({row, now, selected, onSelect}) {
@@ -36,7 +36,10 @@ function Band({band, now, selected, onSelect, since}) {
     extra={fresh ? <span className="ui-side-count" data-testid="band-new-since">{fresh}</span> : null}
     testid={`desk-band-${band.id}`} rowsId={`desk-band-${band.id}-rows`} data-band={band.id}>
     {band.rows.length ? <ul className={styles.rows}>
-      {band.rows.map(r => <DeskRow key={r.key} row={r} now={now} selected={selected === r.key} onSelect={onSelect} />)}
+      {groupByReason(band.rows).map(g => (g.reason
+        ? <li key={`why:${g.reason}`} data-testid="desk-reason-group"><p className={styles.dim}>{g.rows.length} waiting · {g.reason}</p>
+          <ul className={styles.rows}>{g.rows.map(r => <DeskRow key={r.key} row={r} now={now} selected={selected === r.key} onSelect={onSelect} />)}</ul></li>
+        : <DeskRow key={g.rows[0].key} row={g.rows[0]} now={now} selected={selected === g.rows[0].key} onSelect={onSelect} />))}
     </ul> : <p className={styles.dim}>{band.id === 'act' ? 'Nothing to act on now.' : 'None.'}</p>}
   </SideSection>;
 }
