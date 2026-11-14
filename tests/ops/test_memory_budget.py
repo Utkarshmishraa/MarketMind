@@ -72,13 +72,18 @@ def _conf(key: str) -> str:
 # T-3379 (board review 12 Nov 2026: the limits summed ~13 GB in a 12 GB VM): the VM size and Docker's reserve live in
 # deploy/ops.conf only (one config); the limits live in compose.yaml only
 VM_MB = int(_conf("WSL_VM_MEMORY_MB"))
+# owner 14 Nov 2026 night ("make power dynamic instead of fixed"): compose.yaml holds the small start size and the
+# watchdog raises jobs to JOBS_MEMORY_HEAVY_MB for a heavy job; the budget is checked at that ceiling
+JOBS_HEAVY_MB = float(_conf("JOBS_MEMORY_HEAVY_MB"))
 DOCKER_RESERVE_MB = int(_conf("VM_DOCKER_RESERVE_MB"))
 
 
 def test_the_live_peaks_jobs_docker_and_test_headroom_fit_the_vm():
     svc = stack_services()
-    jobs = _mb(svc["jobs"]["mem_limit"])
-    assert _mb(svc["jobs"]["memswap_limit"]) == jobs, "no swap for jobs (owner incident brief 10 Nov)"
+    small = _mb(svc["jobs"]["mem_limit"])
+    assert _mb(svc["jobs"]["memswap_limit"]) == small, "no swap for jobs (owner incident brief 10 Nov)"
+    assert small == float(_conf("JOBS_MEMORY_MB")) and small <= JOBS_HEAVY_MB
+    jobs = JOBS_HEAVY_MB
     assert set(LIVE_PEAKS_MB) == set(svc) - {"jobs"}, "a new service needs its measured peak in the budget"
     assert sum(LIVE_PEAKS_MB.values()) + jobs + DOCKER_RESERVE_MB + TEST_HEADROOM_MB <= VM_MB
 
@@ -92,6 +97,7 @@ def test_t3379_every_container_limit_together_fits_the_vm_with_the_docker_reserv
     svc = stack_services()
     limits = {name: _mb(s["mem_limit"]) for name, s in svc.items()}
     assert set(limits) == set(LIVE_PEAKS_MB) | {"jobs"}, "every container (both compose projects) has a limit"
+    limits["jobs"] = max(limits["jobs"], JOBS_HEAVY_MB)   # the dynamic heavy ceiling, not the compose start size
     over = _limits_over_budget(limits, VM_MB, DOCKER_RESERVE_MB)
     assert over == 0, f"container limits {sum(limits.values()):.0f} MB + Docker {DOCKER_RESERVE_MB} MB exceed the {VM_MB} MB VM by {over} MB"
     # the rule itself: the 12 Nov board-review stacks (jobs 12g in the 20 GB VM; 4.5g in the 12 GB VM) fail
@@ -100,8 +106,9 @@ def test_t3379_every_container_limit_together_fits_the_vm_with_the_docker_reserv
 
 
 def test_t3379_the_jobs_limit_holds_the_rebuild_measured_peak_below_its_stop():
-    # owner 14 Nov 2026: raise the VM, keep jobs 12g and 12 workers (T-3480 measured 10 of 12 GB)
-    jobs = _mb(stack_services()["jobs"]["mem_limit"])
+    # owner 14 Nov 2026: raise the VM, keep jobs 12 GB and 12 workers (T-3480 measured 10 of 12 GB); night: 12 GB is the
+    # heavy profile the watchdog sets live, the compose start size is smaller
+    jobs = JOBS_HEAVY_MB
     parallel = yaml.safe_load((ROOT / "core" / "config" / "backtest.yaml").read_text(encoding="utf-8"))["parallel"]
     peak = parallel["max_workers"] * parallel["worker_memory_mb"] + parallel["memory_headroom_mb"]
     assert jobs == 12288 and parallel["max_workers"] == 12
@@ -125,7 +132,7 @@ def test_no_live_service_limit_is_lowered():
 
 
 def test_the_backtest_workers_fit_the_jobs_limit_below_the_rebuild_stop():
-    jobs = _mb(stack_services()["jobs"]["mem_limit"])
+    jobs = JOBS_HEAVY_MB   # the full pool runs only in the heavy profile; smaller limits cap it (worker_count)
     parallel = yaml.safe_load((ROOT / "core" / "config" / "backtest.yaml").read_text(encoding="utf-8"))["parallel"]
     assert parallel["worker_memory_mb"] >= MEASURED_WORKER_MB   # never budgeted below the measured peak
     assert parallel["max_workers"] * parallel["worker_memory_mb"] + parallel["memory_headroom_mb"] <= STOP_RATIO * jobs, parallel["max_workers"]

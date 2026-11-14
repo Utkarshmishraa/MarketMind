@@ -557,15 +557,23 @@ at most `RESTART_BUDGET` times an hour (`deploy/ops.conf`). The WSL watchdog and
 (T-1204).
 
 **The jobs service's CPU limit follows market time (T-3134, owner 6 Nov 2026).** `deploy/ops.conf` `JOBS_CPUS_SESSION`
-(14) inside the FREEZE window of a session day and all day on a day the calendar cannot verify, `JOBS_CPUS_OFF_MARKET`
-(16) otherwise; memory stays at 6 GB. Each watchdog run compares the running limit with that value and, only when they
+(4) inside the FREEZE window of a session day and all day on a day the calendar cannot verify, `JOBS_CPUS_OFF_MARKET`
+(4) otherwise. **Owner 14 Nov 2026 night: power is dynamic, CPUs and memory together, three profiles** (all in
+`deploy/ops.conf`): SESSION 4 CPUs / `JOBS_MEMORY_MB` 4608 MB (compose.yaml starts here); OFF_IDLE (off-market, nothing
+heavy) 4 CPUs / 4608 MB; OFF_HEAVY (off-market and a `JOBS_HEAVY_JOBS` job, backtest_run, backtest_stale_rebuild,
+research_rules or fo_eod_load, runs in the container (`docker top`) or is still due in the after-close chain (scheduler
+state)) `JOBS_CPUS_HEAVY` 18 / `JOBS_MEMORY_HEAVY_MB` 12288 MB, the 14 Nov rebuild's config, never while Windows uses more
+than `JOBS_HEAVY_WINDOWS_RAM_MAX_PCT` (85 %, UNCALIBRATED) of its RAM (one `jobs_heavy_held` rest-log row per streak).
+Memory and swap are set equal (no swap) and memory is lowered only once the container uses less than the new limit. The
+deploy's `--jobs-cpus` step gives the stale-cache rebuild the heavy profile off-market. The WSL VM (22 GB / 22 CPUs) is
+only the ceiling. Each watchdog run compares the running limit with that value and, only when they
 differ, runs `docker update --cpus` on `marketmind-prod-jobs`: no restart, never the collector's project, never a one-off
 `docker run` of the jobs image, not while the stack rests or a deploy runs. Each change is one `jobs_cpus` row in
 `local-data\docker\watchdog\rest-log.jsonl`. A failed update is one row per failing streak and a `CPU limit not changed`
 incident line on System (retried every run); the container is otherwise left alone. `compose.yaml` starts at the session
 value, so a recreated container is safe and the watchdog corrects it within a minute. Backtest workers come from the limit:
-min(`parallel.max_workers`, CPUs - 1), at most half the CPUs in the fetch blackout: 10 off-market, 7 in session. A worker
-pool keeps the size it started with. `max_workers` is set by memory, not CPUs: 10 is the most observed under 6 GB
+min(`parallel.max_workers`, CPUs - 1, what the live memory limit holds), at most half the CPUs in the fetch blackout: 12 heavy, 3 idle, 2 in session. A worker
+pool keeps the size it started with. `max_workers` is set by memory, not CPUs: 12 fit the 12 GB heavy limit below the 92 % stop
 (`core/config/backtest.yaml` has the numbers). Editing `backtest.yaml` leaves the gate version alone unless `engine` or
 `gate_cache` change, but its whole-file `config_version` moves, so the per-symbol statistics read STALE until the next run.
 
@@ -872,14 +880,15 @@ copies in `/dev/shm` (RAM) at the same time. One VM holds everything: `%USERPROF
 | trades | 352m | 188 |
 | web | 512m | 182 |
 | **live services** | 8.5 GB of limits | **4722** |
-| jobs (backtests) | **12g (owner 12 Nov 21:45; was 4608m)**, no swap, 12 workers (768 MB a worker, T-3480), 18 CPUs off-market; WSL 22 GB (owner 14 Nov) | 12 workers measured 10 of 12 GB (T-3480) |
+| jobs (backtests) | **dynamic (owner 14 Nov night)**: 4608m session / idle (compose), 12 GB + 18 CPUs set live for a heavy job; no swap, 12 workers (768 MB a worker, T-3480); WSL 22 GB ceiling | 12 workers measured 10 of 12 GB (T-3480) |
 | Docker engine, kernel, page cache | - | ~1024 reserved (UNCALIBRATED) |
 | test runs (gate, guards, Vitest) | - | 1536 headroom while a backtest runs; ~6 GB when none does |
 | **total of peaks** | | 4722 + 12288 + 1024 + 1536 = **19570 of 22528 MB** |
 | **total of limits (T-3379)** | 8672 + 12288 = 20960 | + 1024 Docker = **21984 of 22528 MB** |
 
 T-3379 (board review 12 Nov: the limits summed above the VM): every container's limit plus the Docker reserve must fit
-the VM; the owner chose a bigger VM over a lower jobs limit (14 Nov). The VM size and the reserve are `deploy/ops.conf` WSL_VM_MEMORY_MB / VM_DOCKER_RESERVE_MB (mirror the owner's
+the VM; the owner chose a bigger VM over a lower jobs limit (14 Nov). The jobs row is budgeted at its heavy ceiling
+(`JOBS_MEMORY_HEAVY_MB`), since the watchdog raises it live. The VM size and the reserve are `deploy/ops.conf` WSL_VM_MEMORY_MB / VM_DOCKER_RESERVE_MB (mirror the owner's
 `.wslconfig` when it changes), the limits are compose.yaml; `tests/ops/test_memory_budget.py` fails when they do not fit, and the watchdog warns
 (`heavy-work.json` `vm.size_warning`) while the live VM is smaller than WSL_VM_MEMORY_MB.
 

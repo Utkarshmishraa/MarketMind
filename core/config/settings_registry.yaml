@@ -4950,7 +4950,7 @@ settings:
     kind: conf
     file: deploy/ops.conf
     key: JOBS_CPUS_SESSION
-  default: '14'
+  default: '4'
   label: Jobs service CPUs in market hours
   meaning: T-3134. The jobs container's CPU limit inside the change-freeze window of a session day and on any day the calendar cannot verify. compose.yaml starts at this value; backtest workers use at most half of it.
   unit: CPUs
@@ -4967,9 +4967,9 @@ settings:
     kind: conf
     file: deploy/ops.conf
     key: JOBS_CPUS_OFF_MARKET
-  default: '16'
-  label: Jobs service CPUs off-market
-  meaning: T-3134. The jobs container's CPU limit outside market hours. The host watchdog applies it with docker update, without a restart; memory stays at 6 GB.
+  default: '4'
+  label: Jobs service CPUs off-market when no heavy job runs
+  meaning: T-3134. The jobs container's CPU limit outside market hours. The host watchdog applies it with docker update, without a restart (the OFF_IDLE profile; a heavy job gets JOBS_CPUS_HEAVY).
   unit: CPUs
   range: 1-22
   risk_class: OPERATIONS
@@ -4978,6 +4978,92 @@ settings:
   enforcement_evidence: deploy/docker/watchdog.py jobs_cpu_step; tests/ops/test_t3134_jobs_cpu_by_market_time.py
   decided_by: USER
   how_to_change: Edit deploy/ops.conf; the watchdog applies it on its next pass.
+- id: ops.jobs_memory_mb
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: JOBS_MEMORY_MB
+  default: '4608'
+  label: Jobs service memory in market hours and when idle
+  meaning: 'Owner 14 Nov 2026 night (dynamic power). The jobs container''s memory limit in the SESSION and OFF_IDLE profiles; compose.yaml mem_limit equals it, so a recreated container starts small.'
+  unit: MB
+  range: 1024-12288
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  enforcement_evidence: deploy/docker/watchdog.py jobs_cpu_step; tests/ops/test_jobs_dynamic_profile.py
+  decided_by: USER
+  how_to_change: Edit deploy/ops.conf; the watchdog applies it on its next pass.
+- id: ops.jobs_cpus_heavy
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: JOBS_CPUS_HEAVY
+  default: '18'
+  label: Jobs service CPUs while a heavy job runs off-market
+  meaning: 'Owner 14 Nov 2026 night (the config of the 14 Nov rebuild). The OFF_HEAVY profile''s CPU limit, set by the host watchdog while a JOBS_HEAVY_JOBS job runs or is due off-market.'
+  unit: CPUs
+  range: 1-22
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  enforcement_evidence: deploy/docker/watchdog.py jobs_cpu_step; tests/ops/test_jobs_dynamic_profile.py
+  decided_by: USER
+  how_to_change: Edit deploy/ops.conf; the watchdog applies it on its next pass.
+- id: ops.jobs_memory_heavy_mb
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: JOBS_MEMORY_HEAVY_MB
+  default: '12288'
+  label: Jobs service memory while a heavy job runs off-market
+  meaning: 'Owner 14 Nov 2026 night. The OFF_HEAVY profile''s memory limit (no swap); 12 backtest workers fit it below the rebuild''s 92 % stop, and it plus the live limits and the Docker reserve fit WSL_VM_MEMORY_MB (tests/ops/test_memory_budget.py).'
+  unit: MB
+  range: 1024-16384
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  enforcement_evidence: deploy/docker/watchdog.py jobs_cpu_step; tests/ops/test_jobs_dynamic_profile.py
+  decided_by: USER
+  how_to_change: Edit deploy/ops.conf; the watchdog applies it on its next pass.
+- id: ops.jobs_heavy_jobs
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: JOBS_HEAVY_JOBS
+  default: 'backtest_run,backtest_stale_rebuild,research_rules,fo_eod_load'
+  label: Jobs that need the heavy profile
+  meaning: 'Owner 14 Nov 2026 night. config/batches.yaml job names: while one runs in the jobs container or is still due in the after-close chain, the watchdog gives jobs the OFF_HEAVY profile (off-market only).'
+  unit: job names
+  range: batches.yaml job names
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  enforcement_evidence: deploy/docker/watchdog.py jobs_cpu_step; tests/ops/test_jobs_dynamic_profile.py
+  decided_by: USER
+  how_to_change: Edit deploy/ops.conf; the watchdog applies it on its next pass.
+- id: ops.jobs_heavy_windows_ram_max_pct
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: JOBS_HEAVY_WINDOWS_RAM_MAX_PCT
+  default: '85'
+  label: Windows RAM use above which jobs never goes heavy
+  meaning: 'Owner 14 Nov 2026 night ("so the PC has bandwidth"). Above this Windows physical memory use (or when it is unknown) the jobs container stays OFF_IDLE with one rest-log line.'
+  unit: percent
+  range: 50-99
+  risk_class: OPERATIONS
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  enforcement_evidence: deploy/docker/watchdog.py jobs_cpu_step; tests/ops/test_jobs_dynamic_profile.py
+  decided_by: ARCHITECT
+  how_to_change: Edit deploy/ops.conf; the watchdog applies it on its next pass.
+  note: 'UNCALIBRATED (14 Nov 2026): first value from the owner brief (e.g. 85 %); the watchdog rest-log jobs_heavy_held rows calibrate it.'
 - id: ops.perf_probe_keep
   group: ops
   source:

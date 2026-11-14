@@ -30,7 +30,10 @@ def _load(name: str, rel: str):
 
 
 wd = _load("watchdog_t3134", "deploy/docker/watchdog.py")
-CONF = wd.POLICY.load_conf()
+LIVE = wd.POLICY.load_conf()
+# Owner 14 Nov 2026 night: the live session and idle values are equal (4 and 4; a heavy job gets JOBS_CPUS_HEAVY,
+# tests/ops/test_jobs_dynamic_profile.py). The update mechanics need two different values: a fixed idle value here.
+CONF = {**LIVE, "JOBS_CPUS_OFF_MARKET": str(float(LIVE["JOBS_CPUS_SESSION"]) + 2)}
 SESSION, OFF = float(CONF["JOBS_CPUS_SESSION"]), float(CONF["JOBS_CPUS_OFF_MARKET"])
 JOBS = f"{wd.PROJECT}-jobs"
 
@@ -196,13 +199,15 @@ def test_no_usable_value_in_ops_conf_keeps_the_limit(tmp_path, value):
 def test_the_watchdog_holds_no_copy_of_the_numbers():
     source = (ROOT / "deploy" / "docker" / "watchdog.py").read_text(encoding="utf-8")
     block = source.split("# ── T-3134", 1)[1].split("\ndef run(", 1)[0]
-    for literal in (f"{SESSION:g}", f"{OFF:g}"):
+    for literal in {f"{float(LIVE[k]):g}" for k in ("JOBS_CPUS_SESSION", "JOBS_CPUS_OFF_MARKET", "JOBS_CPUS_HEAVY",
+                                                    "JOBS_MEMORY_MB", "JOBS_MEMORY_HEAVY_MB")} | {f"{OFF:g}"}:
         assert f" {literal}\n" not in block and f"={literal}" not in block and f"({literal}" not in block
 
 
 def test_compose_starts_at_the_session_value_with_memory_capped_and_no_worker_override():
     jobs = yaml.safe_load((ROOT / "deploy" / "docker" / "compose.yaml").read_text(encoding="utf-8"))["services"]["jobs"]
     assert float(jobs["cpus"]) == SESSION
+    assert jobs["mem_limit"] == f"{LIVE['JOBS_MEMORY_MB']}m"   # owner 14 Nov night: a recreated container starts small
     assert jobs["mem_limit"] == jobs["memswap_limit"]   # the size itself: the VM memory budget (tests/ops/test_memory_budget.py, T-3379)
     assert "MIA_BACKTEST_WORKERS" not in jobs["environment"]
 
@@ -216,16 +221,21 @@ def test_the_workers_rule_fits_the_measured_memory_off_market_and_in_session(mon
     from backtest.core import incremental as inc
     monkeypatch.delenv(inc.WORKERS_ENV, raising=False)
     config = yaml.safe_load((ROOT / "core" / "config" / "backtest.yaml").read_text(encoding="utf-8"))
-    off = inc.worker_count(config, WEEKEND.astimezone(timezone.utc), cpus=int(OFF))
-    in_session = inc.worker_count(config, SESSION_DAY.astimezone(timezone.utc), cpus=int(SESSION))
-    assert in_session == min(off, int(SESSION) // 2) and off >= 2   # half the CPUs in session, never above off-market
+    # owner 14 Nov 2026 night: the pool sizes on the live limits of the profile it starts under (dynamic power)
+    small, heavy = float(LIVE["JOBS_MEMORY_MB"]), float(LIVE["JOBS_MEMORY_HEAVY_MB"])
+    off = inc.worker_count(config, WEEKEND.astimezone(timezone.utc), cpus=int(float(LIVE["JOBS_CPUS_HEAVY"])),
+                           memory_limit_mb=heavy)
+    idle = inc.worker_count(config, WEEKEND.astimezone(timezone.utc), cpus=int(float(LIVE["JOBS_CPUS_OFF_MARKET"])),
+                            memory_limit_mb=small)
+    in_session = inc.worker_count(config, SESSION_DAY.astimezone(timezone.utc), cpus=int(SESSION), memory_limit_mb=small)
+    assert in_session == min(idle, int(SESSION) // 2) and off >= 2   # half the CPUs in session, never above off-market
+    assert off == config["parallel"]["max_workers"]   # the heavy profile runs the full pool (12, the 14 Nov rebuild)
     # T-3480 (13 Nov 2026): a worker measured at ~656 MB (backtest.tools.worker_memory), budgeted at worker_memory_mb, plus
     # the parent's merge, below the rebuild's 92 % stop of the jobs limit (compose.yaml, T-3379)
     par = config["parallel"]
     assert par["worker_memory_mb"] >= 656
-    limit = yaml.safe_load((ROOT / "deploy" / "docker" / "compose.yaml").read_text(encoding="utf-8"))["services"]["jobs"]["mem_limit"]
-    assert str(limit).endswith("g")
-    assert off * par["worker_memory_mb"] + par["memory_headroom_mb"] <= 0.92 * float(str(limit)[:-1]) * 1024
+    assert off * par["worker_memory_mb"] + par["memory_headroom_mb"] <= 0.92 * heavy
+    assert idle * par["worker_memory_mb"] + par["memory_headroom_mb"] <= 0.92 * small
 
 
 def test_raising_max_workers_does_not_move_the_gate_version(tmp_path, monkeypatch):
