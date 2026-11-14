@@ -220,6 +220,14 @@ def _page(params: dict) -> tuple[dict | None, str]:
 LOCAL_COPY_NEWS = "Stored news, not refreshed on the local copy"
 
 
+def _tags(item: dict) -> set[str]:
+    """The stocks a stored story is tagged with (strings or {symbol | ticker}), upper case. T-3583: the one story-symbol
+    rule (web lib/story-match.js, aiad.news.collector): a stock is matched by its tags, never by a word of the headline,
+    so the exchange in "Live NSE/BSE Updates" is not BSE Ltd."""
+    return {str(t if isinstance(t, str) else (t or {}).get("symbol") or (t or {}).get("ticker") or "").strip().upper()
+            for t in item.get("tickers") or []} - {""}
+
+
 def _stored_page(region: str, linked_only: bool, about: str, offset: int, limit: int, **kw: Any) -> dict:
     """A page of the old store with T-3099's filters, which it does not know: filtered first, then cut, as AIAD does."""
     if not linked_only and not about and (region or "").upper() != "WORLD":
@@ -229,7 +237,7 @@ def _stored_page(region: str, linked_only: bool, about: str, offset: int, limit:
     terms = [t.strip().upper() for t in about.split(",") if t.strip()]
     rows = [item for item in payload.get("items") or []
             if (region != "WORLD" or item.get("region") != "IN") and (not linked_only or item.get("tickers"))
-            and (not terms or any(t in (item.get("tickers") or []) or t in str(item.get("title") or "").upper() for t in terms))]
+            and (not terms or not set(terms).isdisjoint(_tags(item)))]
     more = offset + limit < len(rows)
     paged = rows[offset: offset + limit]
     return {**payload, "items": paged, "total": len(rows), "page": {
