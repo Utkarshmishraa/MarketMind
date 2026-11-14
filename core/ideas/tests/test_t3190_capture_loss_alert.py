@@ -36,7 +36,7 @@ def _open(conn, now):
 
 def test_the_contract_names_the_kind_and_the_data_tier_holds_it():
     assert alert_types.CAPTURE_LOSS == "CAPTURE_LOSS"
-    assert alert_types.data_alert_types() == frozenset({"CAPTURE_LOSS"})
+    assert alert_types.data_alert_types() == frozenset({"CAPTURE_LOSS", "BACKUP_DRIVE_MISSING"})   # T-3353 joined the data tier
     assert "CAPTURE_LOSS" not in alert_types.retired_alert_types()
     assert spec_kind_of("CAPTURE_LOSS") == "capture_loss" and spec_kind_of("SERVICE_DOWN") == "service_failure"
     cfg = alert_budget.load_config()

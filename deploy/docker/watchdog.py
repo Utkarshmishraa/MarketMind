@@ -58,7 +58,7 @@ import subprocess
 import sys
 import time
 from datetime import datetime, timezone
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 ROOT = Path(__file__).resolve().parents[2]
 # T-1575: production's compose project and published web port from the one list of environments
@@ -1559,6 +1559,23 @@ def run_survey(image: str, keys: list[str], docker=None) -> tuple[dict | None, s
     return body, None
 
 
+def external_drive_state(target: str | None, previous: dict | None, now: datetime, exists=os.path.isdir) -> dict | None:
+    """T-3353 (owner 12 Nov 2026: "E: drive must hold a backup at all times"): is the external backup drive attached?
+    ``target`` = data-volumes.json after_close.external_copy (E:/MarketMind-Backups); its drive root is checked, never
+    the folder (a fresh drive has none yet). ``missing_since`` stays from the first run that missed it, so the alert
+    service raises ONE alert per outage (its subject); an attached drive clears it. None without a configured target."""
+    if not target:
+        return None
+    drive = PureWindowsPath(str(target)).drive
+    if not drive:
+        return None
+    at = now.astimezone(timezone.utc).isoformat()
+    attached = bool(exists(drive + "\\"))
+    prev = previous if isinstance(previous, dict) and previous.get("drive") == drive else {}
+    since = None if attached else (prev.get("missing_since") if prev.get("attached") is False else None) or at
+    return {"target": str(target), "drive": drive, "attached": attached, "missing_since": since, "checked_at": at}
+
+
 def log_copy_step(inspect: list[dict] | None, data_root: Path, conf: dict, now: float, *, dry_run: bool,
                   docker=None) -> dict:
     """T-3477: every container's new docker-log lines into <data root>/logs (deploy/docker/log_copy.py). Tests (another
@@ -1572,9 +1589,10 @@ def log_copy_step(inspect: list[dict] | None, data_root: Path, conf: dict, now: 
 
 def storage_step(data_root: Path, conf: dict, now: datetime, *, dry_run: bool, allow_survey: bool = True, docker=None,
                  survey_mod=None, schedule_fn=_load_schedule, volumes_file: Path = VOLUMES_FILE,
-                 day_logs: dict | None = None) -> dict:
+                 day_logs: dict | None = None, drive_exists=None) -> dict:
     """Refresh <state>/storage.json: the backups and backup drive every run, the volume survey when due.
-    T-3477: ``day_logs`` (log_copy.storage_body) is the whole-day log copy's time and size."""
+    T-3477: ``day_logs`` (log_copy.storage_body) is the whole-day log copy's time and size. T-3353: ``external_drive``
+    (external_drive_state; ``drive_exists`` replaces the drive check in tests)."""
     docker = docker or _docker
     mod = survey_mod or _load_survey()
     path = data_root / "watchdog" / "storage.json"
@@ -1613,6 +1631,10 @@ def storage_step(data_root: Path, conf: dict, now: datetime, *, dry_run: bool, a
     disk_file_rows = mod.disk_files(local / "cleanup" / "cleanup.jsonl", local / "compact-disks-last.txt",
                                     local / "compact-disks.log", volumes.get("compact"))
     body = mod.host_body(previous, survey_body, error, rows, host_disk, policy, now, disk_file_rows)
+    drive = external_drive_state((volumes.get("after_close") or {}).get("external_copy"), previous.get("external_drive"),
+                                 now, exists=drive_exists or os.path.isdir)
+    if drive is not None:
+        body["external_drive"] = drive
     if day_logs is not None:
         body["day_logs"] = day_logs
     elif isinstance(previous.get("day_logs"), dict):   # a run that did not copy keeps the last copy's figures

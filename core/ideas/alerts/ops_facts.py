@@ -369,6 +369,9 @@ def report_from_watchdog(store, now: datetime, state_dir: Path | None = None) ->
             raw = os.getenv("MIA_BACKTEST_DATA_DIR", "").strip()
             out["capture"] = report_capture_in(conn, read_capture(Path(raw) if raw else None), now,
                                                getattr(store, "change_bus", None), read_deploying(state_dir))
+            from ideas.alerts import backup_drive   # T-3353: the external backup drive, from the same watchdog folder
+            out["drive"] = backup_drive.report_drive_in(conn, backup_drive.read_drive(state_dir), now,
+                                                        getattr(store, "change_bus", None))
         if out.get("fired") or out.get("resolved"):
             _log.info("service_alerts fired=%s restaged=%s resolved=%s", out["fired"], out["restaged"], out["resolved"])
         return out

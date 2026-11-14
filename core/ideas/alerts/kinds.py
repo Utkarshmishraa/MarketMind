@@ -53,6 +53,9 @@ SPEC_7_6 = {
     "capture_loss": {"kinds": ("CAPTURE_LOSS",),
                      "producer": "reconcile/capture-<session>.json -> alerts/ops_facts.report_capture_in (monitor worker)"},
     # T-3110 (owner 6 Nov 2026): not a MASTER-SPEC 7.6 row; an event a data-safety rule keeps from being an entry says why
+    # T-3353: not a MASTER-SPEC 7.6 row; one ACTION alert per outage of the external backup drive
+    "backup_drive": {"kinds": ("BACKUP_DRIVE_MISSING",),
+                     "producer": "host watchdog storage.json external_drive -> alerts/backup_drive.report_drive_in (monitor worker)"},
     "not_offered": {"kinds": ("NOT_OFFERED",), "producer": "IdeaStore._not_offered -> inbox -> facts.from_inbox (INFO, no sound)"},
     # T-3612 (owner 14 Nov 2026): not a MASTER-SPEC 7.6 row; one INFO alert per index, template and session: a ready
     # multi-leg setup in plain words, labelled with its research grade (NOT CERTIFIED); never takeable, never an order
