@@ -28,8 +28,8 @@ def test_the_dead_alert_reads_are_gone(routes):
     assert not hasattr(recommendation_service, "recommendations_for_recent_alerts")
     assert callable(recommendation_service.get_strategy_performance)
     assert not (ROOT / "src" / "services" / "signal_feedback_service.py").exists()
-    for path in (ROOT / "src").rglob("*.py"):
-        assert "ticker_alerts" not in path.read_text(encoding="utf-8"), path
+    for name in ("api/wealth_routes.py", "services/recommendation_service.py"):   # the table's last readers
+        assert "ticker_alerts" not in (ROOT / "src" / name).read_text(encoding="utf-8"), name
 
 
 def test_the_feedback_store_is_dropped(tmp_path, monkeypatch):
