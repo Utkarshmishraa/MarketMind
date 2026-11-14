@@ -35,6 +35,16 @@ export function strategyKpis(body, {failed = false, reason = '', loading = false
 
 const reasonRows = (reasons, key) => (reasons || []).map((r, i) => ({key: `${key}-${i}`, label: r.text, value: n(r.count), level: 'info', sentence: `${r.text}: ${n(r.count)}`}));
 
+/** Ticks that came after their minute's bar closed (dropped from the bar), this collector run: total + top symbols. */
+function lateRow(late) {
+  if (!late.total) return {key: 'late', label: 'Late ticks', value: '0', level: 'info', sentence: 'No tick came after its bar closed'};
+  const parts = (late.top || []).map(t => `${t.symbol} ${n(t.count)}`);
+  let shown = parts.length;   // the top 10 symbols, as many as fit in one short line (under 100 characters)
+  const line = k => `After the bar closed: ${parts.slice(0, k).join(', ')}${k < parts.length ? `, +${parts.length - k} more` : ''}`;
+  while (shown > 1 && line(shown).length >= 100) shown -= 1;
+  return {key: 'late', label: 'Late ticks', value: n(late.total), level: 'info', sentence: line(shown)};
+}
+
 /** The cards: what the lane says now, then the data, regime, scenarios, maturity, capacity and research. */
 export function strategyCards(body) {
   const v = body.verdict || {};
@@ -53,6 +63,7 @@ export function strategyCards(body) {
       level: 'info', sentence: `${n(col.coverage.rotation.today)} of the ${n(col.coverage.rotation.pool)} contracts the plan cannot hold are captured today (${n(col.coverage.rotation.subscribed)} subscribed, ${n(col.coverage.rotation.seen)} updated); all of them take about ${n(col.coverage.rotation.cycle_sessions)} sessions`}] : []),
     ...(col.ws ? [{key: 'ws', label: 'Connection', value: col.ws, level: col.ws === 'connected' ? 'info' : 'watch',
       sentence: `Kite connection ${col.ws}; ${n(col.reconnects_today ?? 0)} reconnects today`}] : []),
+    ...(col.late_ticks ? [lateRow(col.late_ticks)] : []),
     ...(col.gaps || []).map((g, i) => ({key: `gap-${i}`, label: 'Gap', value: n(g.count), level: 'watch', sentence: g.text})),
   ]} : failedCard('collector', 'Collector and coverage', col));
   const fr = body.freshness;

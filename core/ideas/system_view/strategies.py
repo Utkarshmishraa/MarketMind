@@ -93,6 +93,16 @@ def _unread(what: str, why: str) -> dict:
 
 
 # ------------------------------------------------------------------------------------------------ collector + freshness
+def late_ticks(block: Any) -> dict | None:
+    """T-3596: the collector's /health ``late_ticks`` (T-3375: ticks dropped because their minute's bar had already
+    closed, this run): the total and up to 10 symbols with most. None when the collector does not report it."""
+    if not isinstance(block, dict) or block.get("total") is None:
+        return None
+    top = [{"symbol": str(r.get("symbol")), "count": int(r.get("count") or 0)}
+           for r in (block.get("top") or [])[:10] if isinstance(r, dict) and r.get("symbol")]
+    return {"total": int(block.get("total") or 0), "top": top}
+
+
 def collector_block(engine: dict | None, engine_error: str | None, phase: str, resting: str | None) -> dict:
     """The collector's health and coverage (raw capture's own verdict, the coverage record's gaps)."""
     if engine is None:
@@ -102,7 +112,8 @@ def collector_block(engine: dict | None, engine_error: str | None, phase: str, r
     ws = engine.get("ws") or {}
     raw = engine.get("raw_capture")
     out = {"status": "ok", "ws": ws.get("state"), "reconnects_today": ws.get("reconnects_today"),
-           "market_data": MARKET_WORDS.get(str(engine.get("market_data_state")), engine.get("market_data_state"))}
+           "market_data": MARKET_WORDS.get(str(engine.get("market_data_state")), engine.get("market_data_state")),
+           "late_ticks": late_ticks(engine.get("late_ticks"))}
     if not isinstance(raw, dict) or not raw.get("word"):
         return {**out, "word": "Not reporting", "tone": "watch", "coverage": None, "gaps": [],
                 "text": "the collector reports no raw capture (switched off, or an older collector)"}
