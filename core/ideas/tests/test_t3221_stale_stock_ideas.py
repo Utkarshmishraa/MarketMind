@@ -31,7 +31,7 @@ def _quiet_bars(days: list[date]) -> list:
 
 
 def _store_on_its_day(store, idea) -> None:
-    store.save_ideas([idea], screen=_screen(idea), detected_at=idea.entry_at, live_session=idea.opened_session)
+    store.save_ideas([idea], verdicts=_screen(idea), detected_at=idea.entry_at, live_session=idea.opened_session)
 
 
 def test_an_old_stock_idea_no_pass_re_derives_ends_at_its_own_flash_time_limit(tmp_path, monkeypatch):

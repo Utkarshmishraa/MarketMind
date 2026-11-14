@@ -76,7 +76,7 @@ def test_a_late_early_notice_says_how_late(tmp_path, monkeypatch):
         idea.emit("WATCHLIST", at2(hm), None, level=100.0, spot=100.6, reasons=["above previous-day high (SIMULATED)"])
         return idea
     late, fresh = watch("LATE", "09:45"), watch("FRESH", "12:30")
-    store.save_ideas([late, fresh], screen=None, detected_at=at2("12:31"), live_session=DAY)
+    store.save_ideas([late, fresh], verdicts=None, detected_at=at2("12:31"), live_session=DAY)
     rows = {r["payload"]["idea_id"]: r for r in store.inbox.items(limit=50)}
     assert "LATE 166 min" in rows["LATE"]["title"]                     # old: shown like a fresh heads-up
     assert rows["LATE"]["payload"]["late_notice"]["minutes"] == 166.0

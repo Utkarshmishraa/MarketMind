@@ -3,6 +3,7 @@ removed personal daily budget (T-882), and enforce_mode fails closed on an unrea
 
 Synthetic cells and trades only (SIMULATED test data). Nothing reaches Kite or any network, nothing places orders.
 """
+from backtest.core import live_verdict
 import logging
 import sqlite3
 
@@ -26,7 +27,7 @@ def committed_gate() -> dict:
 def test_committed_drawdown_threshold_is_nine_r_and_never_threshold_missing():
     gate = committed_gate()
     assert gate["max_drawdown_r"] == 9 and "max_drawdown_daily_budgets" not in gate
-    assert "max_drawdown_r" in backtest_gate.REQUIRED and "max_drawdown_daily_budgets" not in backtest_gate.REQUIRED
+    assert "max_drawdown_r" in live_verdict.REQUIRED and "max_drawdown_daily_budgets" not in live_verdict.REQUIRED
     over = gate_rules.threshold_reasons(good_cell(max_dd_r=12.0), gate, 30)
     assert ("DRAWDOWN_EXCEEDED", "max_dd_r 12.00 > 9.00") in over
     assert not [c for c, d in over if c == "THRESHOLD_MISSING"], over
@@ -44,9 +45,9 @@ def judged(**gate) -> dict:
 
 def test_verdict_uses_max_dd_r_against_the_committed_threshold():
     config = judged(max_drawdown_r=committed_gate()["max_drawdown_r"])
-    held = backtest_gate.evaluate(subject(), EVENT, regime(), bundle(own=good_cell(max_dd_r=12.0)), config)
+    held = live_verdict.evaluate(subject(), EVENT, regime(), bundle(own=good_cell(max_dd_r=12.0)), config)
     assert held["verdict"] == "HOLD" and codes(held) == {"DRAWDOWN_EXCEEDED"} and held["max_dd_r"] == 12.0
-    ok = backtest_gate.evaluate(subject(), EVENT, regime(), bundle(own=good_cell(max_dd_r=5.0)), config)
+    ok = live_verdict.evaluate(subject(), EVENT, regime(), bundle(own=good_cell(max_dd_r=5.0)), config)
     assert ok["verdict"] == "ELIGIBLE", ok["reasons"]
     assert ok["cell"]["own"]["max_dd_r"] == 5.0          # shown with the cell (_cell_view)
 
@@ -56,7 +57,7 @@ def test_verdict_uses_max_dd_r_against_the_committed_threshold():
 def test_cell_without_max_dd_r_holds_missing_stat():
     row = good_cell()
     row.pop("max_dd_r")
-    result = backtest_gate.evaluate(subject(), EVENT, regime(), bundle(own=row), judged())
+    result = live_verdict.evaluate(subject(), EVENT, regime(), bundle(own=row), judged())
     assert result["verdict"] == "HOLD" and "MISSING_STAT" in codes(result)
     assert any(r["detail"] == "max_dd_r missing" for r in result["reasons"])
 
@@ -109,7 +110,7 @@ def test_old_schema_cache_gains_max_dd_r_without_losing_rows(tmp_path):
         assert "max_dd_r" in {r[1] for r in c.execute("PRAGMA table_info(cells)")}
     row = gate_store.GateStore(path, read_only=True).cell("X", "F", "PE", "K", "L", "v1")
     assert row["n"] == 220 and row["max_dd"] == 1500.0 and row["max_dd_r"] is None
-    view = backtest_gate._cell_view(row)
+    view = live_verdict._cell_view(row)
     assert "max_dd_r" not in view and view["n"] == 220   # a NULL statistic is shown as absent, then MISSING_STAT
 
 
@@ -124,36 +125,18 @@ def test_finish_run_stores_max_dd_r(tmp_path):
 
 # ── (e) D-013 (owner 12 Nov 2026): an unreadable risk.yaml holds nothing for backtest reasons ──────────────────
 
-@pytest.fixture
-def fresh_mode(monkeypatch):
-    monkeypatch.setattr(backtest_gate, "_last_mode", None, raising=False)
-
-
-def _settings(mode):
-    return lambda: {"gate": {"mode": mode}, "entry_events": []}
-
-
 def _unreadable():
     raise OSError("SIMULATED unreadable risk.yaml")
 
 
-@pytest.mark.parametrize("last_mode", [None, "enforce", "advisory"])
-def test_enforce_mode_unreadable_is_false_and_logged(fresh_mode, monkeypatch, caplog, last_mode):
-    if last_mode is not None:
-        monkeypatch.setattr(backtest_gate, "load_settings", _settings(last_mode))
-        backtest_gate.enforce_mode()
+def test_unreadable_config_records_no_verdict_and_saving_does_not_crash(tmp_path, monkeypatch, caplog):
+    """risk.yaml unreadable: nothing raises, no verdict is invented and (D-013, owner 12 Nov 2026; was the T-889
+    fail-closed hold) nothing is held for backtest reasons: the card is saved as always, without a verdict."""
+    store = live_store(tmp_path / "live.sqlite3", verdicts=False)
     monkeypatch.setattr(backtest_gate, "load_settings", _unreadable)
-    with caplog.at_level(logging.WARNING, logger=backtest_gate.__name__):
-        assert backtest_gate.enforce_mode() is False
-    assert any("backtest_gate_config_unreadable" in r.getMessage() for r in caplog.records)
-
-
-def test_unreadable_config_records_no_verdict_and_the_store_screen_does_not_crash(fresh_mode, tmp_path, monkeypatch):
-    """store.backtest_screen with risk.yaml unreadable: nothing raises, no verdict is invented and, D-013 (owner 12 Nov
-    2026; was the T-889 fail-closed hold), nothing is held for backtest reasons."""
-    monkeypatch.setattr(backtest_gate, "load_settings", _unreadable)
-    store = live_store(tmp_path / "live.sqlite3")
     item = idea()
-    screen = store.backtest_screen([item])
-    assert screen.enforce is False and not screen.held_ideas and not screen.holds
-    assert not screen.verdicts
+    with caplog.at_level(logging.WARNING, logger=backtest_gate.__name__):
+        assert backtest_gate.verdicts_for(store, [(item, item.events[0])]) == {}
+    assert any("backtest_gate_config_unreadable" in r.getMessage() for r in caplog.records)
+    created = store.save_ideas([item])
+    assert created and "backtest_gate" not in created[0]["payload"] and created[0]["status"] == "PENDING_APPROVAL"

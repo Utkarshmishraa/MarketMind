@@ -853,6 +853,23 @@ jobs:
     config_error_exit_codes: [2]              # no replay data root found
     require_output: false                     # nothing to rebuild is the normal day
 
+  - name: backtest_verdicts
+    # T-3591 (T-3377: the ideas process runs no backtest code): the NEXT session's live backtest verdict of every
+    # family x side x symbol (backtest.core.live_verdict), written as the verdict file the ideas service reads
+    # (shared.contracts.backtest_verdict, under the backtest data root). Listed after backtest_run, backtest_certify and
+    # backtest_stale_rebuild, so it reads the night's cells and certifications. Local data only, no Kite call, never an
+    # order; a missing or stale file reads "Backtest not available" on the cards, never a pass and never a block (D-013).
+    module: backtest.core.live_verdict
+    args: ["--session", "{session}"]
+    schedule: {after_close_minutes: 30, hold: night}   # in the after-close chain, before the next pre-open
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 1800
+    max_retries: 1
+    kite_heavy: true                          # CPU beside the live stack: under the live-window guard
+    config_error_exit_codes: [2]              # no replay data root, or an unreadable / invalid backtest_gate block
+    require_output: true
+
   - name: forward_paper_trial
     # T-1922: record the session's FORWARD paper trials of the pre-registered variants (PAPER TRIAL / SIMULATED,
     # backtest.tools.forward_paper_trial nightly): one ledger row per trial x layer x variant, recorded once. A night-hold job listed after

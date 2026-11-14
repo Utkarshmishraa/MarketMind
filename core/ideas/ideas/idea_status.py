@@ -1,6 +1,6 @@
 """T-1586 (quant review 24 Oct 2026 #6): one status word per idea, SKIP by default, with three facts. DISPLAY ONLY.
 
-The word comes from the backtest gate's frozen verdict on the card (``payload.backtest_gate``, backtest_gate.evaluate),
+The word comes from the backtest gate's frozen verdict on the card (``payload.backtest_gate``, from the nightly file),
 never from a score of its own, and it changes nothing: no gate, routing, approval, alert or sound reads it (D-006,
 D-008, D-009). The Desk list rows carry the word and reason (for_list, /monitor?view=desk); the case file's detail
 read carries the full block with the three facts.

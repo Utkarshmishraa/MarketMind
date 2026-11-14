@@ -298,7 +298,7 @@ domains:
           - {path: core/shared/contracts/option_facts.py, reason: *T904, ticket: T-904}   # T-2145: moved from ideas/option_guide.py
           - {path: core/ideas/alert_budget.py, reason: *T904, ticket: T-904}
           - {path: core/ideas/desk_day.py, reason: *T904, ticket: T-904}
-          - {path: core/ideas/ideas/backtest_gate.py, reason: *T904, ticket: T-904}
+          - {path: core/backtest/core/live_verdict.py, reason: *T904, ticket: T-904}
           - {path: core/ideas/ideas/ban_gate.py, reason: *T904, ticket: T-904}
           - {path: core/ideas/ideas/event_check.py, reason: *T904, ticket: T-904}
           - {path: core/ideas/ideas/monitor.py, reason: *T904, ticket: T-904}
@@ -483,14 +483,13 @@ import_boundaries:   # (importing file, imported service package) pairs allowed 
     - {path: core/ideas/ban_list_router.py, imports: market_events, reason: *ME, ticket: T-2994}
     - {path: core/ideas/batch_health.py, imports: jobs, reason: *BS, ticket: T-3004}
     - {path: core/ideas/batch_health.py, imports: market_events, reason: *ME, ticket: T-2994}
-    - {path: core/ideas/ideas/backtest_gate.py, imports: backtest, reason: *RL, ticket: T-3004}
     - {path: core/ideas/ideas/router/links.py, imports: backtest, reason: *RL, ticket: T-3004}   # owner 9 Nov 2026: back with "Track with this plan"
     - {path: core/ideas/ideas/event_check.py, imports: market_events, reason: *ME, ticket: T-2994}
     - {path: core/ideas/ideas/my_strategies.py, imports: backtest, reason: "the evidence tier of each live setup comes from the one research tier grader (backtest.research_rules, standard library only at import); the setup rule itself is shared.contracts.setup_evaluator since T-3503", ticket: T-3233}
     - {path: core/ideas/ideas/picks.py, imports: backtest, reason: *RL, ticket: T-3004}
     - {path: core/ideas/ideas/router/card_annotation.py, imports: backtest, reason: *RL, ticket: T-3004}
     - {path: core/ideas/ideas/stock_profile.py, imports: backtest, reason: *RL, ticket: T-3004}
-    - {path: core/ideas/family_ladder.py, imports: backtest, reason: "the family ladder reads certifications and appends demotions in the gate cache by its one owner (backtest.core.gate_store), as backtest_gate.py does", ticket: T-1589}
+    - {path: core/ideas/family_ladder.py, imports: backtest, reason: "the family ladder reads certifications and appends demotions in the gate cache by its one owner (backtest.core.gate_store)", ticket: T-1589}
     - {path: core/ideas/paper_scores.py, imports: backtest, reason: *RL, ticket: T-3004}
     - {path: core/ideas/research_loop.py, imports: backtest, reason: "the nightly research loop runs the one bounded search (backtest.tools.param_search: split, folds, trial ledger, report) and its multiple-testing helpers (backtest.core.certify, backtest.splits)", ticket: T-2733}
     - {path: core/ideas/performance.py, imports: backtest, reason: "the performance matrix uses the one reporting baseline (backtest.baseline: Wilson, after-costs break-even, session bootstrap, validation.yaml min_n), exactly as paper_scores.py does", ticket: T-2642}

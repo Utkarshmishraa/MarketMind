@@ -1,16 +1,15 @@
-"""T-225 Batch 3: the backtest gate ENFORCE path used by the committed live config.
-
-In enforce, non-eligible entries are held and eligible evidence may be released. The committed config is advisory.
+"""T-2261 / D-013: the backtest gate in its one showing mode, advisory: the verdict is stored and shown, routing is
+exactly as with the gate off. T-3591 deleted the holding modes enforce / enforce_negative (T-225 Batch 3, T-1357)
+and their allow_override switch; set_mode / committed_gate_mode patch risk.yaml for the other gate tests.
 The patched configs below list OPTION in applies_to so the routing is exercised on option ideas too.
 
 Synthetic bars, cells and ideas only (SIMULATED test data). Nothing reaches Kite or any network, Telegram
 forwarding stays off and nothing places orders.
 """
 import copy
-import dataclasses
 import json
 import sqlite3
-from datetime import datetime, timedelta
+from datetime import datetime
 from pathlib import Path
 
 from ideas.ideas import backtest_gate, risk_gate
@@ -36,7 +35,8 @@ def scenario_ideas(i, held_stop: bool = True):
 
 def set_mode(monkeypatch, mode: str, **over):
     """Patch risk.yaml as every reader sees it (risk_gate.load_config is looked up at call time everywhere). Based on
-    PROMOTING_RISK: OPTION decides on the real-option layer, since a MODELLED layer can only hold (T-497)."""
+    PROMOTING_RISK: OPTION decides on the real-option layer, since a MODELLED layer can only hold (T-497). Call it
+    before live_store, which publishes the night's verdict file with the patched block (T-3591)."""
     risk = copy.deepcopy(PROMOTING_RISK)
     risk["backtest_gate"].update(mode=mode, applies_to=["OPTION", "EQUITY"], **over)
     monkeypatch.setattr(risk_gate, "load_config", lambda *_a, **_k: (risk, "test"))
@@ -45,7 +45,7 @@ def set_mode(monkeypatch, mode: str, **over):
 
 def committed_gate_mode(monkeypatch, mode: str = "advisory"):
     """The committed risk.yaml with only backtest_gate.mode changed, for tests of OTHER rules that save entry cards
-    without a gate cache: in the committed enforce_negative such a card has no figure and is held (T-2077)."""
+    without a gate cache (such a card carries a "not available" verdict, never a hold: D-013)."""
     configured, version = risk_gate.load_config()
     risk = copy.deepcopy(configured)
     risk["backtest_gate"]["mode"] = mode
@@ -72,15 +72,15 @@ def without_gate(text: str) -> dict:
     return body
 
 
-# ── committed enforcement and explicit annotate mode ─────────────────────────────────────────────────────────
+# ── the committed advisory mode ─────────────────────────────────────────────────────────
 
-def test_committed_config_is_advisory_and_keeps_the_enforce_settings_ready():
+def test_committed_config_is_advisory_and_the_holding_modes_are_gone():
     """T-2261 (owner, 29 Oct 2026, D-011; replaces the T-1357 enforce_negative of 22 Oct): advisory holds nothing and
-    never blocks Ready to take."""
+    never blocks Ready to take. T-3591 (D-013): enforce, enforce_negative and allow_override are deleted."""
     from ideas.tests.test_backtest_gate import RISK
     gate = RISK["backtest_gate"]
-    assert gate["mode"] == "advisory" and gate["allow_override"] is True and "index_plan" not in gate
-    assert backtest_gate.enforce_mode() is False
+    assert gate["mode"] == "advisory" and "allow_override" not in gate and "index_plan" not in gate
+    assert backtest_gate.MODES == ("off", "advisory") and not hasattr(backtest_gate, "enforce_mode")
     assert not hasattr(backtest_gate, "index_plan_policy")   # the NIFTY index plan is deleted with the old option lanes
     assert not hasattr(backtest_gate, "pipeline_release_gate")   # T-2122: the NIFTY ALERT release gate is deleted
 
@@ -106,8 +106,7 @@ def test_gate_config_version_is_unchanged_by_routing_policy(tmp_path):
         return digest.hexdigest()[:12]
 
     block = dict(RISK["backtest_gate"])   # the file, not the resolved gate
-    block["mode"] = "shadow"   # the Batch 2 hash input every routing mode maps to (gate_store.HASHED_MODE): the key stays
-    block["allow_override"] = False   # routing-only too (T-1357 set it true for the enforce_negative holds)
+    block["mode"] = "shadow"   # the Batch 2 hash input advisory maps to (gate_store.HASHED_MODE): the key stays
     assert gate_store.gate_config_version() == batch2_version(block)
     for name in ("ideas.yaml", "strategies.yaml", "costs.yaml", "validation.yaml", "backtest.yaml"):
         (tmp_path / name).write_bytes((folder / name).read_bytes())
@@ -119,9 +118,7 @@ def test_gate_config_version_is_unchanged_by_routing_policy(tmp_path):
         (tmp_path / "risk.yaml").write_text(yaml.safe_dump(risk), encoding="utf-8")
         return gate_store.gate_config_version(tmp_path)
 
-    assert version_with() == base
-    assert version_with(mode="enforce", allow_override=True) == base
-    assert version_with(mode="enforce_negative", allow_override=False) == base == version_with(mode="advisory")   # T-1357
+    assert version_with() == base == version_with(mode="advisory")
     assert version_with(min_trades=31) != base
 
 
@@ -163,88 +160,24 @@ def test_explicit_advisory_rows_equal_mode_off_byte_for_byte(tmp_path, gate_root
 
 
 def test_advisory_budget_and_silencing_ignore_the_gate():
-    """The policy functions with no held set behave exactly as before (same notify / silenced events)."""
+    """The budget never reads a verdict: the same ideas get the same notify flags (T-3591: no held set any more)."""
     def build():
         out = scenario_ideas(1) + scenario_ideas(2)
         return out
     plain, explicit = build(), build()
     apply_notification_budget(plain, {"notifications": {**PARAMS["notifications"], "options_per_session": 1, "fno_count_limits": True}})
-    apply_notification_budget(explicit, {"notifications": {**PARAMS["notifications"], "options_per_session": 1, "fno_count_limits": True}}, None)
+    apply_notification_budget(explicit, {"notifications": {**PARAMS["notifications"], "options_per_session": 1, "fno_count_limits": True}})
     assert [i.notify for i in plain] == [i.notify for i in explicit] == [True, False, False, False]
-
-
-# ── Part 2: mode enforce (patched config, tests only) ─────────────────────────────────────────────────────────
-
-def test_enforce_holds_a_hold_verdict_and_releases_an_eligible_one(tmp_path, gate_root, monkeypatch):
-    set_mode(monkeypatch, "enforce")
-    store = live_store(tmp_path / "live.sqlite3")
-    created = {c["payload"]["idea_id"] + ":" + c["payload"]["event_type"]: c for c in store.save_ideas(scenario_ideas(1))}
-    good, held, stop = created["good1:NEW_IDEA"], created["bad1:NEW_IDEA"], created["bad1:STOP_HIT"]
-    assert good["status"] == "PENDING_APPROVAL" and good["payload"]["backtest_gate"]["routing"] == "RELEASED"
-    assert held["status"] == "HELD_BACKTEST" and held["payload"]["backtest_gate"]["routing"] == "HELD_BACKTEST"
-    assert held["payload"]["backtest_hold"]["code"] == "UNPROVEN_FAMILY"
-    assert stop["status"] == "HELD_BACKTEST"                                   # lifecycle of a held idea is held
-    assert stop["payload"]["backtest_hold"]["held_by_event_id"] == held["event_id"]
-    assert store.inbox.counts() == {"PENDING_APPROVAL": 1, "HELD_BACKTEST": 2}
-    assert store.inbox.pending_by_segment() == {"STOCK": 0, "FNO": 1}
-    assert [i["event_id"] for i in store.inbox.items("PENDING_APPROVAL")] == [good["event_id"]]
-    events = {e["type"]: e["detail"] for e in [i for i in store.ideas() if i["idea_id"] == "bad1"][0]["events"]}
-    assert events["NEW_IDEA"]["backtest_hold"]["code"] == "UNPROVEN_FAMILY"
-
-
-def test_enforce_later_events_follow_the_stored_routing(tmp_path, gate_root, monkeypatch):
-    """A held entry keeps the idea held on later passes; an entry saved PENDING (e.g. in advisory, before the switch)
-    keeps sending its lifecycle events for approval: the user always gets the stop of a trade they were offered."""
-    store = live_store(tmp_path / "live.sqlite3")
-    set_mode(monkeypatch, "advisory")
-    store.save_ideas(scenario_ideas(1, held_stop=False))           # explicit advisory: both entries PENDING
-    set_mode(monkeypatch, "enforce")
-    store.save_ideas(scenario_ideas(1, held_stop=True))            # enforce: the stop of the (advisory-offered) idea
-    stop = [i for i in store.inbox.items() if i["payload"]["event_type"] == "STOP_HIT"][0]
-    assert stop["status"] == "PENDING_APPROVAL"
-    other = live_store(tmp_path / "other.sqlite3")
-    other.save_ideas(scenario_ideas(2, held_stop=False))           # enforce from the start: entry held
-    other.save_ideas(scenario_ideas(2, held_stop=True))
-    stop = [i for i in other.inbox.items() if i["payload"]["event_type"] == "STOP_HIT"][0]
-    assert stop["status"] == "HELD_BACKTEST"
-
-
-def test_enforce_fails_closed_without_a_verdict(tmp_path, gate_root, monkeypatch):
-    set_mode(monkeypatch, "enforce")
-    store = live_store(tmp_path / "live.sqlite3")
-    monkeypatch.setattr(store, "_backtest_verdicts", lambda ideas: {})
-    created = store.save_ideas([idea()])                           # would be ELIGIBLE with a verdict
-    assert created[0]["status"] == "HELD_BACKTEST"
-    assert created[0]["payload"]["backtest_gate"]["code"] == "EVALUATION_ERROR"
-
-
-def test_enforce_budget_skips_held_ideas(tmp_path, gate_root, monkeypatch):
-    """Point in time: the held idea (earlier) takes no slot, so the later eligible one is notified."""
-    set_mode(monkeypatch, "enforce")
-    store = live_store(tmp_path / "live.sqlite3")
-    bad = idea("STAGED_BREAKDOWN", "PE", idea_id="bad1")
-    good = idea("INTRADAY_BREAKDOWN", "PE", idea_id="good1", symbol="X")
-    good.entry_at = bad.entry_at + timedelta(minutes=5)
-    params = {"notifications": {**PARAMS["notifications"], "options_per_session": 1, "fno_count_limits": True}}
-    plain = [copy.deepcopy(bad), copy.deepcopy(good)]
-    apply_notification_budget(plain, params)
-    assert [i.notify for i in plain] == [True, False]
-    screen = store.backtest_screen([bad, good])
-    assert screen.enforce and screen.held_ideas == {"bad1"}
-    apply_notification_budget([bad, good], params, screen.held_ideas)
-    assert [bad.notify, good.notify] == [True, True]
-    created = store.save_ideas([bad, good], screen=screen)
-    assert sorted(c["status"] for c in created) == ["HELD_BACKTEST", "PENDING_APPROVAL"]
 
 
 def test_no_order_calls_in_the_changed_files():
     changed = ["ideas/inbox.py", "ideas/ideas/store.py", "ideas/ideas/service.py",
                "ideas/ideas/policy.py", "ideas/ideas/backtest_gate.py",
-               "ideas/release.py", "backtest/core/gate_store.py",
-               "config/risk.yaml"]
+               "ideas/release.py", "backtest/core/gate_store.py", "backtest/core/live_verdict.py",
+               "shared/contracts/backtest_verdict.py", "config/risk.yaml"]
     # T-2146: the ideas router is the ideas/ideas/router package (every module of it)
     changed += sorted(str(p.relative_to(MIA)) for p in (MIA / "ideas/ideas/router").glob("*.py"))
-    assert len(changed) > 8 + 10, changed
+    assert len(changed) > 10 + 10, changed
     for rel in changed:
         text = (MIA / rel).read_text(encoding="utf-8")
         for name in ("place_order", "modify_order", "cancel_order"):

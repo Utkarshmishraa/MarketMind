@@ -78,7 +78,7 @@ def cusum_breach(series: list[float], drift_r: float, h: float, min_sessions: in
 
 def step_of(family_status: str | None, cert: dict | None, demotion: dict | None) -> str:
     """The ladder step of one family x side from its library status, its live certification and latest demotion."""
-    from ideas.ideas.backtest_gate import demoted_after
+    from backtest.core.live_verdict import demoted_after
     if family_status != "PUBLISHED_PRIOR":
         return RESEARCH
     if not cert or cert.get("verdict") != "CERTIFIED" or not str(cert.get("approval_ref") or "").strip():

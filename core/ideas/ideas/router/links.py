@@ -135,8 +135,7 @@ def register(router: APIRouter, ctx: SimpleNamespace) -> None:
             import logging
             logging.getLogger(__name__).warning("approval_gate_version_failed error=%s", type(exc).__name__)
             live_gate_version = None
-        verdict = approval_decision(annotated[0], gate, mode, risk_version is not None,
-                                    risk.get("backtest_gate"), live_gate_version)
+        verdict = approval_decision(annotated[0], gate, mode, risk_version is not None)
         if verdict["never"]:
             raise HTTPException(409, "Not approvable: " + "; ".join(verdict["never"]) + ".")
         if verdict["override"]:

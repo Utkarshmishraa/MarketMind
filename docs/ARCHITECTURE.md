@@ -256,9 +256,10 @@ values come from `core/config/ui/` (generated `ui-tokens.css`, `ui-layout.js`); 
 Budgets in `core/config/ui/perf-budget.json` are enforced by the gate. Tests check behaviour, never pixels.
 
 ## 9. Alert quality loop
-- **Backtest gate:** `risk.yaml backtest_gate.mode: enforce_negative`: an entry is held only when its family's
-  expectancy after costs is negative; on a version mismatch the last complete negative figure still holds. Held cards
-  are approvable with a written reason (`backtest/core/gate_store.py`, `gate_rules.py`).
+- **Backtest gate:** `risk.yaml backtest_gate.mode: advisory` (D-013: a label, never a hold; the holding modes are
+  deleted). The jobs step `backtest_verdicts` (`backtest/core/live_verdict.py`) writes the next session's verdict of
+  every family x side x symbol; the ideas service only reads that file (`ideas/ideas/backtest_gate.py`, contract
+  `shared/contracts/backtest_verdict.py`): missing, stale or other-settings reads "Backtest not available" (T-3591).
 - **Chrome notifications** (T-3102): the owner's tab that owns sound (`components/alerts-global/chrome-notify.js`, one call in
   `useGlobalAlerts` ingest) shows what the sound step says rings; no service worker and no server send. The record is the alert's
   own log (`alerts/service.py` `record_delivery`, `delivery_read`; `/api/ideas/alerts/delivery`, owner only).

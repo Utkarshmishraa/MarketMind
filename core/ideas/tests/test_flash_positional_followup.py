@@ -3,6 +3,7 @@ loss recorded; a positional follow-up is a SEPARATE new idea (own id, entry, sto
 ideas.yaml equity.positional_followup_on_flash_stop (default false). convert_on_flash_stop stays false.
 
 Synthetic bars and contexts only (SIMULATED test data); nothing reaches Kite or places orders."""
+from backtest.core import live_verdict
 from datetime import date, datetime, time, timedelta
 
 from ideas.ideas import backtest_gate, risk_gate
@@ -138,9 +139,9 @@ def test_followup_goes_through_gates_independently():
     # backtest gate: the follow-up family is not mapped in strategies.yaml (untested rule) -> HOLD on its own reason
     from backtest.core import gate_store
     gate_cfg = {"gate": backtest_gate.load_settings()["gate"], "library": gate_store.load_strategies()}
-    follow_v = backtest_gate.evaluate(backtest_gate._idea_dict(follow), backtest_gate._event_dict(follow.events[0]),
+    follow_v = live_verdict.evaluate(backtest_gate._idea_dict(follow), backtest_gate._event_dict(follow.events[0]),
                                       {}, {}, gate_cfg)
-    flash_v = backtest_gate.evaluate(backtest_gate._idea_dict(idea), backtest_gate._event_dict(idea.events[0]),
+    flash_v = live_verdict.evaluate(backtest_gate._idea_dict(idea), backtest_gate._event_dict(idea.events[0]),
                                      {}, {}, gate_cfg)
     assert "UNMAPPED_FAMILY" in {r["code"] for r in follow_v["reasons"]} and follow_v["verdict"] != "ELIGIBLE"
     assert "UNMAPPED_FAMILY" not in {r["code"] for r in flash_v["reasons"]}

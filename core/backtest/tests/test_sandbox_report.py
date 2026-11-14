@@ -137,7 +137,7 @@ def made(tmp_path_factory):
     """One CLI run (its own process: the report installs the sandbox guard on the run folder)."""
     with pytest.MonkeyPatch.context() as mp:
         mp.setenv("OPTION_PAPER_ONLY", "false")   # the fixture's option alerts: the T-2018 switch (its own tests) is off
-        from ideas.tests.test_backtest_gate_enforce import committed_gate_mode
+        from ideas.tests.test_backtest_gate_advisory import committed_gate_mode
         committed_gate_mode(mp, "advisory")         # no gate cache here: T-2077 (its own tests) would hold every entry
         from ideas.alerts import service as alert_service
         tiers = alert_service.inbox_tiers()          # T-3200's alert filter (its own tests) is off: this compares the fixture's counts

@@ -387,7 +387,7 @@ def test_inbox_items_carry_the_backtest(tmp_path, monkeypatch):
     from ideas.ideas.store import IdeaStore
     from ideas.tests.test_ideas_engine import option_idea
     from ideas.tests.test_runtime import make_settings
-    from ideas.tests.test_backtest_gate_enforce import committed_gate_mode
+    from ideas.tests.test_backtest_gate_advisory import committed_gate_mode
 
     committed_gate_mode(monkeypatch, "advisory")   # T-2077: no gate cache; enforce_negative would hold the card
     root = tmp_path / "data"

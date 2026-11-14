@@ -9,7 +9,7 @@ as current:
   market-day hold after backtest_run's due time (08:45 IST the next session morning; T-2063: the chain's length
   varies, the morning is the deadline that matters), or its due time plus its time limit when no hold is near;
 - ``covered_through``: the last session the newest COMPLETE gate run can include
-  (ideas.ideas.backtest_gate.covered_through, the same rule the gate verdict uses);
+  (backtest.core.live_verdict.covered_through, the same rule the gate verdict uses);
 - state CURRENT (covered_through >= expected_session), STALE (older, with the plain sentence "Backtest results are
   from <date>; the after-close run did not finish") or UNAVAILABLE (no gate cache / unreadable: never shown as current).
 
@@ -146,7 +146,7 @@ def assess(*, now: datetime, expected: date | None, latest_complete: dict | None
            state: dict | None = None, cache_error: str | None = None, coverage: dict | None = None) -> dict:
     """Pure verdict from the gate cache's newest runs, the data coverage record of the newest complete run (T-1738)
     and the scheduler state."""
-    from ideas.ideas.backtest_gate import covered_through
+    from backtest.core.live_verdict import covered_through
     covered = covered_through(latest_complete) if latest_complete else None
     record = coverage_for(latest_complete, coverage)
     data_newest = (record or {}).get("newest_session")

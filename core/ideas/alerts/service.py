@@ -1087,7 +1087,7 @@ def _held_hold(conn: sqlite3.Connection, idea_id: str | None) -> dict | None:
             hold = payload.get("backtest_hold")
             return hold if isinstance(hold, dict) and hold else {"code": "HELD_BACKTEST",
                                                                   "reason": "held by the backtest check"}
-    from ideas.ideas.backtest_gate import HOLD, hold_figures
+    from shared.contracts.backtest_verdict import HOLD, hold_figures
     for _status, payload in payloads:
         verdict = payload.get("backtest_gate")
         if isinstance(verdict, dict) and verdict.get("verdict") == HOLD:

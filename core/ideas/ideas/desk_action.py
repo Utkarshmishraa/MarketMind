@@ -282,7 +282,7 @@ def backtest_advisory(item: dict) -> dict:
     if exp is None:   # T-2121: a data fault is "not available", never worded like a strategy result
         text = unavailable_text(gate, hold) or f"Backtest: no past evidence ({_no_evidence_why(gate)})"
         return {"text": f"{text} — advisory, not a block", "tone": "warn", **chip}
-    head = f"Backtest ({judged_exit_words()})"
+    head = f"Backtest ({gate.get('judged_exit') or judged_exit_words()})"   # T-3591: the exit the night judged
     if exp > 0:
         return {"text": f"{head}: makes {rupees(exp, signed=True)} / lot after costs{detail} — advisory", "tone": "good",
                 **chip}

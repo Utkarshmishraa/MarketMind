@@ -25,9 +25,9 @@ from ideas.ideas import desk_action, liquidity, monitor
 from ideas.ideas.series import IST
 from ideas.ideas.stream_leases import lease_targets
 from ideas.tests.test_backtest_gate import gate_root, live_store  # noqa: F401
-from ideas.tests.test_backtest_gate_enforce import set_mode
+from ideas.tests.test_backtest_gate_advisory import set_mode
 from ideas.tests.test_runtime import make_settings
-from ideas.tests.test_t1357_negative_expectancy_hold import by_key, cells, negative_store, scenario  # noqa: F401
+from ideas.tests.gate_scenarios import save_held, by_key, cells, negative_store, scenario  # noqa: F401
 from ideas.tests.test_t2111_desk_action import take_card
 
 NOW = datetime(2026, 10, 1, 10, 55, tzinfo=IST)
@@ -36,9 +36,9 @@ LANES = ("items", "blocked", "hard_to_exit", "held", "notices", "watch")
 
 def _store(tmp_path, monkeypatch):
     monkeypatch.setattr(monitor, "clock", lambda: NOW)
-    set_mode(monkeypatch, "enforce_negative", allow_override=True)
+    set_mode(monkeypatch, "advisory")
     store = negative_store(tmp_path / "live.sqlite3")
-    created = by_key(store.save_ideas(scenario()))
+    created = by_key(save_held(store, scenario()))
     held = {c["event_id"]: c for c in created.values() if c["status"] == "HELD_BACKTEST"}
     assert held and any(c["status"] == "PENDING_APPROVAL" for c in created.values())   # more than one lane fills
     return held
