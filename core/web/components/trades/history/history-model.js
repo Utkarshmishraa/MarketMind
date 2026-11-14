@@ -15,12 +15,19 @@ export const ANALYTICS_PATH = (period, account = DEFAULT_ACCOUNT) => withAccount
 const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const obj = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : null);
 
-/** Equity by day: day net, cumulative and drawdown in rupees (old model.js equityByDay). */
+/** A day's net in words when the service sent none: its trades without a net said, never a bare dash (review 14 Nov). */
+export function dayNetMissing(cell) {
+  const n = num(cell?.n_unknown);
+  return n ? `Unavailable · ${n} trade${n === 1 ? '' : 's'} without net` : null;
+}
+
+/** Equity by day: day net, cumulative and drawdown in rupees (old model.js equityByDay); `missing` says why a net is absent. */
 export function equityByDay(points = [], cells = []) {
   const lastOfDay = {};
   for (const p of Array.isArray(points) ? points : []) if (p?.date) lastOfDay[p.date] = p;
   const net = Object.fromEntries((Array.isArray(cells) ? cells : []).map(c => [c.date, c]));
   return Object.keys(lastOfDay).sort().map(d => ({date: d, net: net[d]?.net_pnl ?? null, n: net[d]?.n_trades ?? null,
+    missing: num(net[d]?.net_pnl) === null ? dayNetMissing(net[d]) : null,
     cumulative: lastOfDay[d].equity, drawdown: lastOfDay[d].drawdown}));
 }
 

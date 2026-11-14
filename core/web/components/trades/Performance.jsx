@@ -111,7 +111,7 @@ export default function Performance({perf, initialOpen}) {
     {open ? <EquityChart points={perf.equity} /> : null}
     {days.length ? <details className={styles.noteShots}><summary>Daily figures ({days.length})</summary><div className={styles.scroll}><table className={styles.table} data-testid="equity-table">
       <thead><tr><th scope="col">Date</th><th scope="col" className={styles.num}>Net</th><th scope="col" className={styles.num}>Cumulative</th><th scope="col" className={styles.num}>Drawdown ₹</th></tr></thead>
-      <tbody>{days.map(d => <tr key={d.date}><td>{d.date}</td><td className={styles.num} data-tone={tone(d.net)}>{exactMoney(d.net, {sign: true})}</td>
+      <tbody>{days.map(d => <tr key={d.date}><td>{d.date}</td><td className={styles.num} data-tone={tone(d.net)}>{d.missing || exactMoney(d.net, {sign: true})}</td>
         <td className={styles.num} data-tone={tone(d.cumulative)}>{exactMoney(d.cumulative, {sign: true})}</td><td className={styles.num}>{exactMoney(d.drawdown, {sign: true})}</td></tr>)}</tbody>
     </table></div></details> : null}
   </div>;

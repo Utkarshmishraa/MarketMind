@@ -4,7 +4,7 @@
 // scores' minimum sample (paper-ledger min_n), the one bar an average is judged by. PAPER: every row says so and never
 // reads like the owner's real position.
 import {exactMoney, sentenceMoney} from '../../lib/ui-core/money.js';
-import {istClock, istDate} from '../../lib/ist-format.js';
+import {istClock, istDate, istDateWeekday} from '../../lib/ist-format.js';
 import rFormat from '../../lib/r-format.js';
 import {familyName} from '../backtesting/model.js';
 
@@ -38,8 +38,19 @@ export const NO_PRICE_WHY = 'price could not be read: no quote or bar close stor
 const NO_RESULT = 'No result: price could not be read';
 
 // T-3390: the server says why a row has no price (price_reason) or no net (the result's reason); shown as sent.
+const noPriceText = (inSession, why) => (why ? `price could not be read: ${why}` : inSession ? 'No price yet' : NO_PRICE_WHY);
+
+/** An open row's one price label, by the session: in session "Now ₹x"; closed "Last close ₹x · Fri 13 Nov" (the price's
+ *  own day, else the session's); no price: the reason. The table cell and the detail popup both read it. */
+export function priceTag(p, inSession, why, session) {
+  if (!p) return {label: inSession ? 'Now' : 'Last close', value: null, text: noPriceText(inSession, why)};
+  const label = inSession ? 'Now' : 'Last close';
+  const day = inSession ? '' : istDateWeekday(p.at || session);
+  return {label, value: price(p.value), day, text: `${label} ${price(p.value)}${day ? ` · ${day}` : ''}`};
+}
+
 function nowText(p, inSession, why) {
-  if (!p) return why ? `price could not be read: ${why}` : inSession ? 'No price yet' : NO_PRICE_WHY;
+  if (!p) return noPriceText(inSession, why);
   if (!inSession) return p.at ? `${price(p.value)} · close ${istDate(p.at)} ${istClock(p.at)}` : `${price(p.value)} · last close`;
   const base = `${price(p.value)} at ${clockOf(p.at)}`;
   return p.stale ? `${base}, old price` : base;
@@ -67,7 +78,7 @@ function cells(res) {
     net: after ? res.net_rupees : null};
 }
 
-function rowView(row, inSession, names = {}) {
+function rowView(row, inSession, names = {}, session = null) {
   const base = {key: row.idea_id, id: row.idea_id, state: row.state, paper: PAPER_NOTE, name: row.label || row.symbol || 'Contract not recorded',
     family: String(row.family || ''), entryPrice: price(row.entry),
     type: names[row.family] || familyName(row.family), side: SIDE[row.side] || 'Side not recorded', carried: row.carried ? `Opened ${istDate(row.opened_session)}` : null,
@@ -81,7 +92,8 @@ function rowView(row, inSession, names = {}) {
   }
   const open = resultText(row.open);
   const next = isNum(row.next_target) ? price(row.next_target) : row.targets?.length ? 'All reached' : 'No target';
-  return {...base, ...(row.price ? cells(row.open) : cells(null)), net: null, exitPrice: row.price ? `now ${price(row.price.value)}` : '—',
+  const tag = priceTag(row.price, inSession, row.price_reason, session);
+  return {...base, ...(row.price ? cells(row.open) : cells(null)), net: null, exitPrice: tag.text, priceLabel: tag.label, priceValue: tag.value || tag.text, priceDay: tag.day || null,
     stop: price(row.stop), next, now: nowText(row.price, inSession, row.price_reason), stale: Boolean(row.price?.stale), noPrice: !row.price,
     priceBasis: row.price ? PRICE_WORD[row.price.basis] || 'last price' : null,
     result: row.price ? open.text : NO_RESULT, tone: row.price ? open.tone : 'none', costs: row.price ? open.costs : null,
@@ -160,8 +172,8 @@ export function paperTodayView(body, {minN = null} = {}) {
   const counts = body?.counts || {};
   // T-3406: a My strategy setup by its own name (the server's family_names), never its register id
   const names = body?.family_names && typeof body.family_names === 'object' ? body.family_names : {};
-  const inTrade = rows.filter(r => r.state === 'in_trade').map(r => rowView(r, inSession, names));
-  const closed = rows.filter(r => r.state === 'closed').map(r => rowView(r, inSession, names));
+  const inTrade = rows.filter(r => r.state === 'in_trade').map(r => rowView(r, inSession, names, body?.session));
+  const closed = rows.filter(r => r.state === 'closed').map(r => rowView(r, inSession, names, body?.session));
   const waiting = counts.waiting || 0, notTraded = counts.not_traded || 0;
   const date = body?.session ? istDate(body.session) : '';
   return {state: rows.length ? 'rows' : 'empty', live, paper: PAPER_NOTE,

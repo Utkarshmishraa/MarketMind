@@ -6,7 +6,7 @@
 import {describe, expect, it, vi} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {AuctionWarning} from '../components/portfolio/PortfolioPage.jsx';
-import {TRADES_KPI_HELP, dayWords, totalsKpis} from '../lib/trade-totals.js';
+import {TRADES_KPI_HELP, TODAY_LABEL, dayWords, totalsKpis} from '../lib/trade-totals.js';
 
 vi.mock('next/navigation', () => ({usePathname: () => '/personal-trades', useRouter: () => ({push: () => {}}),
   useSearchParams: () => new URLSearchParams('')}));
@@ -46,6 +46,6 @@ describe("T-3400 'Net today' says what it counts", () => {
     expect(dayWords({trades: 2, won: 1, lost: 1, open: -100})).toBe('2 trades · 1 won · 1 lost');
     expect(dayWords({trades: 0, won: 0, lost: 0, open: 0})).toBe('0 trades · 0 won · 0 lost');
     const [today] = totalsKpis({state: 'ok', today: {net: -80707, open: -80621, trades: 0, won: 0, lost: 0, is_today: true}, week: {net: 0, trades: 0}});
-    expect(today).toMatchObject({label: 'Net today', change: 'No trade closed · open positions from entry'});
+    expect(today).toMatchObject({label: TODAY_LABEL, change: 'No trade closed · open positions from entry'});
   });
 });

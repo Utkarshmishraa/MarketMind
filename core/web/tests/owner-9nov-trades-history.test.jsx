@@ -60,6 +60,16 @@ describe('Trades history (owner 9 Nov: restored)', () => {
     expect(coverageLine(DATA)).toContain('1 without a stop (trade R unknown)');
   });
 
+  it('a day with a trade without a net says so in the daily figures, never a bare dash (review 14 Nov)', () => {
+    const data = {...DATA, calendar: [{date: '2026-11-03', net_pnl: null, n_trades: 2, n_unknown: 1}, DATA.calendar[1]]};
+    expect(periodPerf(data).days.map(d => d.missing)).toEqual(['Unavailable · 1 trade without net', null]);
+    const html = renderWithQuery(<TradesView tab="history" view={VIEW} loading={false} error="" now={NOW} selectedId={null} onSelect={() => {}}
+      onSync={() => {}} syncing={false} syncMsg="" canTrack history={history({data})} schedule={SCHEDULE} />);
+    const row = text(html.match(/<tr><td>2026-11-03<\/td>[\s\S]*?<\/tr>/)[0]);
+    expect(row).toContain('Unavailable · 1 trade without net');
+    expect(row).not.toMatch(/2026-11-03 — /);
+  });
+
   it('draws the calendar (booked day, month total, weekend, special session), R buckets, adherence, fixes and gave back', () => {
     const cal = text(renderWithQuery(<TradingCalendar period={DATA.period} schedule={SCHEDULE} calendar={DATA.booked_calendar} />));
     expect(cal).toContain('booked after charges +₹200.00');
