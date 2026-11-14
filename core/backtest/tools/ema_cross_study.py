@@ -108,15 +108,18 @@ class OptionLeg:
         session = date.fromisoformat(trade.session)
         before = self.daily[:bisect_left(self.days, session)]
         found = e.modelled_iv(before, *e.iv_inputs(self.ctx, session), model) if len(before) > 30 else None
-        if found is None or self.current_lot is None:
+        if found is None:
             return None
         vol = found[0]
         expiry = next((x for x in e.modelled_expiries(self.u, session, model) if (x - session).days >= MIN_DAYS_TO_EXPIRY),
                       None)
         if expiry is None:
             return None
+        known = e.lot_reader(self.u, session, model, self.current_lot)(expiry)   # T-3607: as known that session
+        if known is None:
+            return None
+        lot, lot_basis = known
         step = e.strike_step(self.u, session, before[-1].close, trade.entry, model)[0]
-        lot, lot_basis = e.dated_lot(self.u, expiry, model, self.current_lot)
         contract = e.Contract(f"{e.modelled_name(self.u, expiry, 'ATM', side)}~MODEL", 1, self.u, expiry,
                               atm_strike(trade.entry, step), side, lot)
         t0, t1 = datetime.fromisoformat(trade.entry_at), datetime.fromisoformat(trade.exit_at)

@@ -256,7 +256,7 @@ def _sessions_after(sch, day: date, n: int) -> date | None:
 def iv_percentile(inp: rr.RuleInput, p: dict, reading: str) -> list[dict]:
     if underlying_of(inp.symbol) is None or not inp.fo_eod:
         return []
-    from backtest.core.engine import dated_lot
+    from backtest.core.engine import lot_reader
     sch, rate, hold, out, model = inp.schedule, _rate(), int(p["hold_sessions"]), [], _model()
     days = sorted(inp.fo_eod)
     last = days[-1]
@@ -273,7 +273,7 @@ def iv_percentile(inp: rr.RuleInput, p: dict, reading: str) -> list[dict]:
             continue
         kind = "low" if 100.0 * sum(v < iv for v in window) / len(window) < float(p["pctl"]) else "other"
         later = {(r.expiry, float(r.strike), r.option_type): r for r in (inp.fo_eod.get(exit_day) or [])}
-        lot = dated_lot(underlying_of(inp.symbol), date.fromisoformat(expiry), model, 0)[0] or None   # T-3604: the contract's NSE lot
+        lot = lot_reader(underlying_of(inp.symbol), day, model, 0)(date.fromisoformat(expiry))[0] or None   # T-3604/T-3607: NSE lot known that day
         for side in ("CE", "PE"):
             entry = float(legs[side].close)
             if exit_day > last:
