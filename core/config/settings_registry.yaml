@@ -4045,7 +4045,7 @@ settings:
     kind: conf
     file: deploy/ops.conf
     key: WSL_VM_MEMORY_MB
-  default: 20480
+  default: 22528
   label: WSL VM memory the container limits must fit
   meaning: The WSL VM size (the owner's .wslconfig memory=); every container's memory limit plus the Docker reserve must fit it (tests/ops/test_memory_budget.py).
   unit: MB
@@ -4055,7 +4055,7 @@ settings:
   enforcement: ENFORCED
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: 'T-3379 (14 Nov 2026): mirrors .wslconfig memory=20GB (owner 12 Nov 2026 21:45); change it and the limits together.'
+  note: 'T-3379 (owner 14 Nov 2026): raise .wslconfig memory=22GB (owner step), mirrors it; the watchdog warns while the live VM is smaller.'
 - id: ops.vm_docker_reserve_mb
   group: ops
   source:

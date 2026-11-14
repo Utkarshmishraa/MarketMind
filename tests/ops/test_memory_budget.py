@@ -94,17 +94,28 @@ def test_t3379_every_container_limit_together_fits_the_vm_with_the_docker_reserv
     assert set(limits) == set(LIVE_PEAKS_MB) | {"jobs"}, "every container (both compose projects) has a limit"
     over = _limits_over_budget(limits, VM_MB, DOCKER_RESERVE_MB)
     assert over == 0, f"container limits {sum(limits.values()):.0f} MB + Docker {DOCKER_RESERVE_MB} MB exceed the {VM_MB} MB VM by {over} MB"
-    # the rule itself: the 12 Nov board-review stack (jobs 12g in a 20 GB VM; 4.5g in the 12 GB VM before it) fails
+    # the rule itself: the 12 Nov board-review stacks (jobs 12g in the 20 GB VM; 4.5g in the 12 GB VM) fail
     assert _limits_over_budget({**limits, "jobs": 12288.0}, 20480, 1024) > 0
     assert _limits_over_budget({**limits, "jobs": 4608.0}, 12288, 1024) > 0
 
 
 def test_t3379_the_jobs_limit_holds_the_rebuild_measured_peak_below_its_stop():
+    # owner 14 Nov 2026: raise the VM, keep jobs 12g and 12 workers (T-3480 measured 10 of 12 GB)
     jobs = _mb(stack_services()["jobs"]["mem_limit"])
     parallel = yaml.safe_load((ROOT / "core" / "config" / "backtest.yaml").read_text(encoding="utf-8"))["parallel"]
     peak = parallel["max_workers"] * parallel["worker_memory_mb"] + parallel["memory_headroom_mb"]
-    assert parallel["max_workers"] >= 8, "the rebuild keeps most of its T-3480 throughput (12 workers measured 10 of 12 GB)"
+    assert jobs == 12288 and parallel["max_workers"] == 12
     assert peak <= STOP_RATIO * jobs
+
+
+def test_t3379_the_watchdog_warns_when_the_live_vm_is_smaller_than_the_budget():
+    conf = {"WSL_VM_MEMORY_MB": str(VM_MB), "VM_FREE_INCIDENT_MB": "1024"}
+    small = WD.vm_memory_state(8000.0, 20480 * 0.975, conf)   # .wslconfig still 20GB: the owner step was missed
+    assert small["level"] == "ok" and "WSL_VM_MEMORY_MB=22528" in small["size_warning"]
+    assert not WD.vm_low({"heavy_work": {"vm": small}}), "a warning, never an incident"
+    assert "size_warning" not in WD.vm_memory_state(8000.0, VM_MB * 0.975, conf)   # the kernel shows a little less
+    assert "size_warning" not in WD.vm_memory_state(8000.0, None, conf)
+    assert "size_warning" not in WD.vm_memory_state(8000.0, 1000.0, {})          # no budget set: nothing to say
 
 
 def test_no_live_service_limit_is_lowered():

@@ -1982,8 +1982,30 @@ def vm_memory_state(free_mb: float | None, total_mb: float | None, conf: dict) -
         floor = 1024.0
     if free_mb is None:
         return {"level": "unknown", "incident_mb": floor}
-    return {"level": "low" if free_mb < floor else "ok", "free_mb": round(free_mb), "incident_mb": floor,
-            "total_mb": round(total_mb) if total_mb is not None else None}
+    state = {"level": "low" if free_mb < floor else "ok", "free_mb": round(free_mb), "incident_mb": floor,
+             "total_mb": round(total_mb) if total_mb is not None else None}
+    warning = vm_size_warning(total_mb, conf)
+    if warning:
+        state["size_warning"] = warning   # a warning only: never the level, never an incident or a hold
+    return state
+
+
+# T-3379: the kernel shows a little less than .wslconfig memory= (12 GB showed ~11.7 GB); below the budget by more than
+# this the owner's .wslconfig step was missed or undone
+VM_SIZE_SLACK_MB = 1024
+
+
+def vm_size_warning(total_mb: float | None, conf: dict) -> str:
+    """T-3379 (owner 14 Nov 2026: the VM is raised instead of the jobs limit): '' when the VM holds the size the container
+    limits are budgeted for (ops.conf WSL_VM_MEMORY_MB), else one warning line. Unknown or unset = ''. Pure."""
+    try:
+        budget = float(str(conf.get("WSL_VM_MEMORY_MB", "")).strip())
+    except ValueError:
+        return ""
+    if total_mb is None or budget <= 0 or total_mb >= budget - VM_SIZE_SLACK_MB:
+        return ""
+    return (f"WSL VM has {round(total_mb)} MB, the container limits are budgeted for WSL_VM_MEMORY_MB={round(budget)}: "
+            f"set .wslconfig memory= to match (owner step), then wsl --shutdown off-market")
 
 
 def read_vm_meminfo(timeout: float = 15) -> str | None:   # pragma: no cover - a wsl.exe call on Windows
