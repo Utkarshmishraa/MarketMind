@@ -7,6 +7,7 @@ schedule is config/batches.yaml only (the loop has no clock literals).
 from __future__ import annotations
 
 import json
+import posixpath
 import re
 from pathlib import Path
 
@@ -92,7 +93,10 @@ def test_data_folders_keep_their_names_so_no_data_moves():
             if mount["source"] in ("${MARKETMIND_BOARD_DIR:?Run Run-Docker.ps1 first}", "${MARKETMIND_DEPLOY_LOG_DIR:?Run Run-Docker.ps1 first}",
                                    "${MARKETMIND_RESEARCH_REGISTRY_DIR:?Run Run-Docker.ps1 first}"):
                 continue   # T-2358 / T-2589 / MVP 028: the docs, deploy log and research registry folders (read-only), not data folders
-            sources.add(mount["source"].split("}/", 1)[1].split("/", 1)[0])   # the top host folder (T-1200: server-candles/<sub>)
+            parts = posixpath.normpath(mount["source"].split("}/", 1)[1]).split("/")
+            # the top host folder (T-1200: server-candles/<sub>); a folder BESIDE the data root keeps its "../" so it is
+            # never mistaken for (or hidden as) a data-root folder
+            sources.add("/".join(parts[:2]) if parts[0] == ".." else parts[0])
     assert sources == {"aiad-client", "server-state", "server-candles", "insight-session",
                        "orchestrator-state",   # T-946: only its host-written morning-check
                        "archive-outbox",
@@ -100,7 +104,8 @@ def test_data_folders_keep_their_names_so_no_data_moves():
                        "telemetry",   # T-3415: the telemetry token folder (ai's log rows on ideas' intake only)
                        "watchdog",   # T-1276: the host watchdog's status.json, read-only into ideas
                        "logs",   # T-3477: the host-written whole-day docker logs, read-only into ideas
-                       "restart-requests"}   # T-1519: ideas' owner restart request file for the host watchdog
+                       "restart-requests",   # T-1519: ideas' owner restart request file for the host watchdog
+                       "../bhavcopy-inbox"}   # T-3604/T-3606: the NSE F&O bhavcopy inbox beside the data root (jobs only)
 
 
 def test_the_deploy_scripts_carry_no_one_time_rename_migration():
