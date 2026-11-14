@@ -95,7 +95,7 @@ STATUS = "NOT CERTIFIED"
 UNIVERSES = ("FNO_STOCKS", "NIFTY", "BANKNIFTY")
 FNO_STOCKS = UNIVERSES[0]
 TIMEFRAMES = {"day": None, "5minute": 5}
-COSTS = ("futures", "delivery")
+COSTS = ("futures", "delivery", "option")   # T-3604: "option" = the option bought, charged on its own premiums
 SIDES = ("both", "long", "short")
 REQUIRED = ("name", "title", "ticket", "source", "preregistration", "detector", "universe", "timeframe", "sides", "costs", "registered",
             "warmup_sessions", "status")
@@ -546,6 +546,8 @@ def market_of(nifty: list) -> dict[str, str]:
 def cost_pct(row: dict, ev: dict, costs: dict, memo: dict) -> float:
     """The rule's cost of one trade, % of entry."""
     day = date.fromisoformat(ev["entry_day"] or ev["signal_day"])
+    if row["costs"] == "option":
+        return option_trade_cost_pct(ev, costs, memo)
     if row["costs"] == "futures":
         if day not in memo:
             from backtest.tools.tomorrow_watchlist_stretch_study import fee_pct
@@ -560,6 +562,28 @@ def cost_pct(row: dict, ev: dict, costs: dict, memo: dict) -> float:
     return float("nan") if out is None else out["total"] / (entry * qty) * 100   # a missing rate: no figure, never a free trade
 
 
+def option_trade_cost_pct(ev: dict, costs: dict, memo: dict) -> float:
+    """T-3604: one option BOUGHT at ``premium_entry`` and sold at ``premium_exit`` (1 lot of ``lot``), as % of the underlying at entry
+    (``level``, the unit of the row's gross): ``option_charges.trade_net`` (the one net of an option trade) on the backtest's cost basis
+    (``option_charges.backtest_costs``: the measured friction table and, where its base says so, the T-3370 execution excess), the entry
+    date's fee schedule with the STT of the sale date (``schedule_for_trade``: STT on the sell side, stamp duty on the buy). The premiums
+    are real, so theta is in the gross already and is not charged. A missing fill, lot or rate gives nan (the trade is left out, never
+    priced as free)."""
+    from option_charges import backtest_costs, schedule_for_trade, trade_net
+    entry, exit_price, lot, spot = ev.get("premium_entry"), ev.get("premium_exit"), ev.get("lot"), ev.get("level")
+    if not entry or not exit_price or not lot or not spot:
+        return float("nan")
+    base = memo.get("option_base")
+    if base is None:
+        base = memo["option_base"] = backtest_costs(costs)
+    d0 = date.fromisoformat(ev["entry_day"] or ev["signal_day"])
+    d1 = date.fromisoformat(ev["exit_day"]) if ev.get("exit_day") else None
+    out = trade_net(float(entry), float(exit_price), int(lot), schedule_for_trade(base, d0, d1)[0], symbol=str(ev.get("symbol") or ""))
+    if out["costs_rupees"] is None:
+        return float("nan")
+    return float(out["costs_rupees"]) / int(lot) / float(spot) * 100
+
+
 OPTION, FUTURES, DELIVERY = "option", "futures", "delivery"
 
 
@@ -569,6 +593,8 @@ def traded_instrument(row: dict, symbol: str | None) -> str:
     research row (research only: nothing is alerted on it)."""
     if row["costs"] == "delivery":
         return DELIVERY
+    if row["costs"] == "option":
+        return OPTION
     from backtest.research.grading import option_class
     return OPTION if live_alert_row(row) or option_class(str(symbol or "")) in ("NIFTY", "BANKNIFTY") else FUTURES
 
@@ -576,8 +602,9 @@ def traded_instrument(row: dict, symbol: str | None) -> str:
 def traded_cost_pct(row: dict, ev: dict, costs: dict, memo: dict) -> float:
     """T-3433 C4: one round trip of the instrument alerted (``traded_instrument``), % of the underlying's entry. An option's hold for theta:
     the event's ``held_sessions`` when its detector gives it, else one session (an intraday rule: an upper bound, open to close; a day rule:
-    at least one session)."""
-    if traded_instrument(row, ev.get("symbol")) != OPTION:
+    at least one session). T-3604: a row that trades the option itself (``costs: option``) is charged its own option round trip, never
+    theta on top: its gross is the real premium change, which already holds the decay (no double count)."""
+    if row["costs"] == "option" or traded_instrument(row, ev.get("symbol")) != OPTION:
         return cost_pct(row, ev, costs, memo)
     from backtest.research.grading import option_cost_pct
     spot = ev.get("entry_price") or ev.get("level")
@@ -593,10 +620,17 @@ def traded_basis(row: dict) -> str:
     from backtest.research.grading import OPTION_BASIS
     if row["costs"] == "delivery":
         return "equity delivery on Rs 1,00,000 (costs.yaml), as charged"
+    if row["costs"] == "option":
+        return OPTION_TRADE_BASIS
     hold = "theta over one session, open to close (an upper bound for an intraday rule)" if TIMEFRAMES.get(row["timeframe"]) else \
         "theta over one session (at least: the record holds no hold length)"
     alerted = "index symbols and every live My strategy row" if not live_alert_row(row) else "every symbol (a live My strategy row)"
     return f"{OPTION_BASIS}; {hold}; option on {alerted}, futures round trip on a stock research row (nothing alerted)"
+
+
+OPTION_TRADE_BASIS = ("the option bought, on its real premiums (1 lot of the contract's NSE lot): option_charges.trade_net on the backtest's "
+                      "cost basis (charges on the trade date's schedule, STT at the sale date, stamp duty on the buy; the measured spread and "
+                      "the execution excess where the friction table charges it); theta is in the premium itself, not charged again")
 
 
 def priced(row: dict, events: list[dict], costs: dict, charge: str = "registered") -> list[dict]:
@@ -1153,9 +1187,12 @@ def code_digest(row: dict) -> str:
 
 def costs_digest(row: dict, data: Data, costs: dict) -> str:
     """sha256 (16 hex) of the cost the row's development run charges (``cost_pct``): only its own instrument's figures."""
-    if row["costs"] == "futures":
+    if row["costs"] == "option":
+        from option_charges import backtest_costs, load_friction
+        body: Any = [backtest_costs(costs), load_friction()]   # every rate and the measured spread table the option charge reads
+    elif row["costs"] == "futures":
         from backtest.tools.tomorrow_watchlist_stretch_study import fee_pct
-        body: Any = [[d, round(fee_pct(costs, date.fromisoformat(d)), 10)] for d in sorted(data.development)]
+        body = [[d, round(fee_pct(costs, date.fromisoformat(d)), 10)] for d in sorted(data.development)]
     else:
         from option_charges import tariff_round_trip
         block = costs["equity_delivery"]

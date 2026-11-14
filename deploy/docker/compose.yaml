@@ -728,6 +728,7 @@ services:
       INSIGHT_DATA_BASE_URL: http://market-data:8004
       INSIGHT_DATA_CACHE: /var/lib/mia/insight-data
       MIA_BACKTEST_DATA_DIR: /opt/mia/replay_lab/data
+      MM_FO_BHAVCOPY_INBOX: /var/lib/mia/bhavcopy-inbox/fo   # T-3604: the night's fo_eod_load reads the NSE F&O bhavcopy files here
       # T-831: the nightly paper ledger, its REPLAY and the alert review read the recorded quote tape (without this every
       # fill was FALLBACK and every tape check UNAVAILABLE)
       MIA_QUOTE_TAPE_DIR: *quote-tape-dir
@@ -816,6 +817,14 @@ services:
         read_only: true
         volume:
           nocopy: true
+      # T-3604: the NSE F&O bhavcopy inbox (local-data/bhavcopy-inbox/fo, beside the Docker data root), READ-ONLY: fo_eod_load
+      # loads it into the replay volume's F&O end-of-day store before research_rules
+      - type: bind
+        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/../bhavcopy-inbox/fo
+        target: /var/lib/mia/bhavcopy-inbox/fo
+        read_only: true
+        bind:
+          create_host_path: true
       # T-1066: finished archive days wait here until Mirror-Archive.ps1 has copied and verified them on the external drive
       - type: bind
         source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/archive-outbox

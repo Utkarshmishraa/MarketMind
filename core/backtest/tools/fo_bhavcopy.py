@@ -28,9 +28,11 @@ NSE symbol shape and nothing in them is run. Read-only on the inbox. Research on
 ``fetch`` (the lead runs it after market hours; no Kite, NSE public files): one request per session day, at least
 ``--pause`` seconds apart (default ``PAUSE_SECONDS``), a browser User-Agent, files already in the inbox skipped, a 404
 recorded as "no file" (a holiday the calendar did not know), and it stops at the first refusal (HTTP 403 / 429) or after
-``MAX_FAILURES`` errors in a row, so NSE is never hammered. Inside the change freeze (08:15-15:45 IST on trading days,
-``shared.session.change_freeze``) it waits ``SESSION_PAUSE_SECONDS`` between files (owner 13 Nov 2026 allowed downloads
-in market hours; nothing here touches Kite or the live stack).
+``MAX_FAILURES`` errors in a row, so NSE is never hammered. In market hours (``market_hours``: the day's trading window by
+shared.session, T-3604) it waits ``SESSION_PAUSE_SECONDS`` between files (owner 13 Nov 2026 allowed downloads in market hours;
+nothing here touches Kite or the live stack). ``load`` with no bhavcopy file in the inbox exits 2 and creates no store (T-3604:
+the night job ``fo_eod_load`` in config/batches.yaml runs it before ``research_rules``; the jobs container reads the inbox
+read-only at MM_FO_BHAVCOPY_INBOX).
 """
 from __future__ import annotations
 
@@ -219,6 +221,12 @@ class Store:
         """One file into the store: {file, trade_date, format, rows, skipped, dead, status LOADED / UNCHANGED / EMPTY}."""
         path = Path(path)
         digest = sha256(path.read_bytes()).hexdigest()
+        with self.connect() as conn:   # T-3604: the nightly load re-reads the inbox; a file already in with the same bytes is not parsed again
+            seen = conn.execute("SELECT trade_date, source_format, rows, skipped, dead FROM fo_files WHERE file = ? AND sha256 = ?",
+                                (path.name, digest)).fetchone()
+        if seen is not None:
+            return {"file": path.name, "trade_date": seen[0], "format": seen[1], "rows": seen[2], "skipped": seen[3], "dead": seen[4],
+                    "status": "UNCHANGED"}
         fmt, rows, skipped = normalise(read_rows(path))
         kept = [r for r in rows if not dead(r)]
         if not rows:
@@ -309,14 +317,36 @@ def _http_get(url: str, timeout: float = 30.0) -> tuple[int, bytes]:
         return exc.code, b""
 
 
+def market_hours(now: datetime, schedule=None) -> bool:
+    """T-3604: ``now`` is inside the day's trading window (shared.session ``trading_window``: the earliest continuous open to the latest
+    close or closing auction of the day's era). It was the change freeze (``change_freeze``), whose window ends come from the deploy's
+    FREEZE_START / FREEZE_END: a checkout without deploy/ops.conf and without the env (a core-only copy, a container started by hand) has
+    no anchors, so the freeze holds the WHOLE trading day and 19:30 IST read as in session. A day that may be a session but is not
+    verified (UNKNOWN) uses its era's window; a special session with timings pending is held all day (slower, never faster)."""
+    import shared.session
+    sched = schedule or shared.session.load()
+    ist = now.astimezone(shared.session.IST)
+    day = ist.date()
+    window = sched.trading_window(day)
+    if window is None:
+        state = sched.day_state(day)
+        if state == shared.session.SPECIAL_PENDING:
+            return True
+        if state != shared.session.UNKNOWN or not sched.may_be_session(day):
+            return False
+        window = sched.trading_window(day, any_day=True)
+        if window is None:
+            return True
+    return window[0] <= ist.time() < window[1]
+
+
 def fetch(first: date, last: date, inbox: Path, *, get: Callable[[str], tuple[int, bytes]] = _http_get,
           pause: float = PAUSE_SECONDS, sleep: Callable[[float], None] = time.sleep,
           may_be_session: Callable[[date], bool] | None = None, now: datetime | None = None) -> dict:
     """Download the missing files of [first, last] into ``inbox``, politely (see the module text). Refuses inside the
     change freeze it runs slower (SESSION_PAUSE_SECONDS). Returns counts and the days with no file."""
     import shared.session
-    freeze = shared.session.change_freeze(now or datetime.now(timezone.utc))
-    if freeze["held"]:                 # owner 13 Nov 2026: downloads allowed in market hours, just slower (no Kite involved)
+    if market_hours(now or datetime.now(timezone.utc)):   # owner 13 Nov 2026: downloads allowed in market hours, just slower
         pause = max(pause, SESSION_PAUSE_SECONDS)
     may_be_session = may_be_session or shared.session.may_be_session
     inbox.mkdir(parents=True, exist_ok=True)
@@ -381,6 +411,9 @@ def main(argv: list[str] | None = None) -> int:
         out = fetch(date.fromisoformat(args.first), date.fromisoformat(args.last), inbox, pause=max(args.pause, 1.0))
         print(json.dumps(out))
         return 0 if out["status"] == "DONE" else 1
+    if not bhavcopy_files(inbox):   # T-3604: no inbox (or an empty one) is a configuration error, never an empty store
+        print(json.dumps({"files": 0, "status": "NO_INBOX", "reason": f"no bhavcopy file in {inbox} (MM_FO_BHAVCOPY_INBOX)"}))
+        return 2
     results = load_folder(inbox, Store(Path(args.db) if args.db else db))
     counts: dict[str, int] = {}
     for r in results:

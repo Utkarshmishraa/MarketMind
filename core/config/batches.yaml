@@ -931,6 +931,22 @@ jobs:
     max_retries: 0          # the next night runs it again
     kite_heavy: true        # CPU work beside the live stack: also deferred inside the live window
 
+  - name: fo_eod_load
+    # T-3604: the T-3449 F&O end-of-day store (<data root>/fo_eod/fo_eod.sqlite3) from the NSE F&O bhavcopy inbox (local-data/bhavcopy-inbox/fo,
+    # read-only in the container at MM_FO_BHAVCOPY_INBOX), listed right before research_rules, which reads the store for the option rows
+    # (fo_eod: true; a missing store fails such a row). Files already in with the same bytes are skipped unparsed; a changed file replaces
+    # its day. No file in the inbox exits 2 (config error) and creates no store. Local files only: no Kite call, no NSE request.
+    module: backtest.tools.fo_bhavcopy
+    args: ["load"]
+    schedule: {after_close_minutes: 30, hold: night}   # in the after-close chain; never inside the market-day hold
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 5400     # UNCALIBRATED: the first load parses every file of the inbox (about 2,200); later nights only new ones
+    max_retries: 0            # the next night runs it again
+    kite_heavy: true          # CPU and disk beside the live stack: under the live-window guard
+    config_error_exit_codes: [2]   # no bhavcopy file in the inbox
+    require_output: false
+
   - name: research_rules
     # T-3231 (owner 8 Nov 2026: every rule discussed must scan the stocks daily in the backtest, and more rules keep being added): each row of
     # backtest/studies/research_rules.yaml (a pre-registered rule naming its study's own detector) over its universe on the DEVELOPMENT sessions
