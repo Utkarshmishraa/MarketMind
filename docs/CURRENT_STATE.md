@@ -84,7 +84,7 @@
 - T-3519 (in review): System page shows each startup warm read (status, attempts, last error, retrying / gave up)
 - T-3586 (in review): Check Monday's capture coverage: do futures get any slot at 8,700, and rotate inside the session?
 - T-3600 (in review): Trades waits 15 min to re-read positions after a start-up ConnectError; tick stream backs off to 300 s
-- T-3604 (todo): Option research rows: option-buyer costs (not a futures round trip); forward option_cost_pct counts theta twi…
+- T-3604 (in review): Option research rows: option-buyer costs (not a futures round trip); forward option_cost_pct counts theta twi…
 - T-568 (todo): Reduce equity-scan latency with a measured fast lane
 <!-- status:end -->
 
