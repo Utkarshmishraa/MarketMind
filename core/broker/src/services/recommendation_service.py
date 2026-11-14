@@ -1,7 +1,7 @@
 """
 Recommendation Service.
 
-Converts an active ticker alert into a FACTUAL level sheet:
+Converts one signal (POST /wealth/recommendations/single) into a FACTUAL level sheet:
   - Entry reference (current close)
   - ATR-based stop-loss and take-profit reference levels
   - Reward-to-risk of the reference levels
@@ -17,7 +17,6 @@ risk and sizing authority, so this sheet carries levels only and says where sizi
 from __future__ import annotations
 
 import logging
-import sqlite3
 from datetime import datetime, timezone
 
 from src.services.wealth_db import connect_db, ensure_wealth_schema
@@ -142,41 +141,18 @@ def generate_recommendation(
     }
 
 
-def recommendations_for_recent_alerts(
-    hours: int = 24,
-    limit: int = 20,
-) -> list[dict]:
-    """Return recommendations for the most recent high-quality alerts."""
+def get_strategy_performance() -> list[dict]:
+    """The measured strategy_performance table (GET /wealth/signals/performance)."""
     ensure_wealth_schema()
-    cutoff = datetime.now(timezone.utc)
-    from datetime import timedelta
-    cutoff_iso = (cutoff - timedelta(hours=hours)).isoformat()
-
-    try:
-        with connect_db() as conn:
-            rows = conn.execute(
-                """
-                SELECT symbol, signal, confidence
-                FROM ticker_alerts
-                WHERE created_at >= ? AND severity IN ('critical','high')
-                  AND signal IN ('BUY','SELL','BREAKOUT','BREAKDOWN','SUPPORT REACHED',
-                                 'BUY WATCH','BOOK PROFIT WATCH')
-                ORDER BY confidence DESC, created_at DESC
-                LIMIT ?
-                """,
-                (cutoff_iso, limit),
-            ).fetchall()
-    except Exception:
-        return []
-
-    results = []
-    seen = set()
-    for sym, sig, conf in rows:
-        key = (sym, sig)
-        if key in seen:
-            continue
-        seen.add(key)
-        rec = generate_recommendation(sym, sig, float(conf))
-        if "error" not in rec:
-            results.append(rec)
-    return results
+    with connect_db() as conn:
+        rows = conn.execute(
+            "SELECT strategy_name, total_trades, winning_trades, win_rate, "
+            "avg_win_pct, avg_loss_pct, avg_win_loss, sharpe, updated_at "
+            "FROM strategy_performance ORDER BY win_rate DESC"
+        ).fetchall()
+    return [
+        {"strategy": r[0], "totalTrades": r[1], "winningTrades": r[2],
+         "winRate": r[3], "avgWinPct": r[4], "avgLossPct": r[5],
+         "avgWinLoss": r[6], "sharpe": r[7], "updatedAt": r[8]}
+        for r in rows
+    ]

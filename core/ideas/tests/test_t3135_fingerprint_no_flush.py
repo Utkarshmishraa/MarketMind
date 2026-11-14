@@ -27,10 +27,18 @@ def _ops(tmp_path):
     return ops, calls
 
 
+def _view(monkeypatch, tmp_path, state):
+    """T-3004: the fingerprint finds the state file through the jobs-written scheduler view."""
+    from shared.contracts import scheduler_view
+    view = scheduler_view.View(jobs=(), advisory=frozenset(), days={}, backtest_ready=None, state_file=state,
+                               chain_file=tmp_path / "chain" / "latest.json")
+    monkeypatch.setattr(scheduler_view, "read", lambda _now: view)
+
+
 def test_the_jobs_fingerprint_never_flushes_the_telemetry_queue(tmp_path, monkeypatch):
     state = tmp_path / "state.json"
     state.write_text("{}")
-    monkeypatch.setattr("jobs.jobs.load_settings", lambda: SimpleNamespace(state_file=state))
+    _view(monkeypatch, tmp_path, state)
     ops, calls = _ops(tmp_path)
     batch_health.state_fingerprint(ops, SimpleNamespace(loaded=lambda day: True))
     assert calls["flush"] == 0
@@ -40,7 +48,7 @@ def test_the_fingerprint_does_not_wait_while_the_writer_holds_its_flush_lock(tmp
     """The live stall: the writer thread was mid-write; the loop's flush waited for its lock."""
     state = tmp_path / "state.json"
     state.write_text("{}")
-    monkeypatch.setattr("jobs.jobs.load_settings", lambda: SimpleNamespace(state_file=state))
+    _view(monkeypatch, tmp_path, state)
     ops = Operations(Repository(tmp_path / "ops.db"), {})
     done = threading.Event()
     with ops.writer._flush_lock:   # the writer thread's write in progress

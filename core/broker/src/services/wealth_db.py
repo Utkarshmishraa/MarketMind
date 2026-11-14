@@ -152,4 +152,7 @@ _WEALTH_MIGRATIONS = (
         "DROP TABLE IF EXISTS manual_holdings",
         "DROP TABLE IF EXISTS manual_holdings_meta",
     )),
+    # T-3614 (15 Nov 2026): the signal feedback store is deleted with its routes: it keyed on the ticker alerts the
+    # retired scanner wrote (T-3610) and no page sent or read feedback.
+    Migration(4, "drop signal feedback", sql=("DROP TABLE IF EXISTS signal_feedback",)),
 )

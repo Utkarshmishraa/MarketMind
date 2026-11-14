@@ -64,8 +64,7 @@ def register(router: APIRouter, ctx: SimpleNamespace) -> None:
     @router.post("/api/ideas/links/adopt")
     async def link_adopt(body: LinkAdopt, mode: str = "live"):
         """Approve a matching idea after the user's fill and start its audited lifecycle at ENTERED."""
-        from ideas.ideas import monitor, risk_gate
-        from backtest.core.gate_store import gate_config_version
+        from ideas.ideas import backtest_gate, monitor, risk_gate
         if mode != "live":
             raise HTTPException(409, "Personal trade adoption is live-only")
 
@@ -129,12 +128,13 @@ def register(router: APIRouter, ctx: SimpleNamespace) -> None:
 
         annotated = [dict(item)]
         await annotate_gate(live, annotated, mode, full=lambda _item: True, use_cache=False)
-        try:
-            live_gate_version = await asyncio.to_thread(gate_config_version)
-        except Exception as exc:
+        # T-3004: the gate version the card's verdicts were judged with, from the jobs-written verdict manifest
+        # (shared.contracts.backtest_verdict); no manifest = None recorded, never a version this process computes
+        manifest, fault, detail = await asyncio.to_thread(backtest_gate.read_manifest, backtest_gate.verdict_root())
+        if fault:
             import logging
-            logging.getLogger(__name__).warning("approval_gate_version_failed error=%s", type(exc).__name__)
-            live_gate_version = None
+            logging.getLogger(__name__).warning("approval_gate_version_failed code=%s detail=%s", fault, detail)
+        live_gate_version = (manifest or {}).get("config_version")
         verdict = approval_decision(annotated[0], gate, mode, risk_version is not None)
         if verdict["never"]:
             raise HTTPException(409, "Not approvable: " + "; ".join(verdict["never"]) + ".")

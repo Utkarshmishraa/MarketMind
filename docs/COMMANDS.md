@@ -814,6 +814,8 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=
 ```powershell
 # What the one-time copy at the first jobs start did (sources, sizes, verified); it never deletes the old files
 docker exec marketmind-prod-jobs sh -c "cat /var/lib/mia/jobs/moved-T-1640.json"
+# T-3004: the scheduler view the ideas batch reads use (jobs loop writes it every tick; missing / other config = "could not be read")
+docker exec marketmind-prod-jobs sh -c "head -c 600 /var/lib/mia/jobs/batch_scheduler/scheduler-view.json"
 # Run the same copy by hand (idempotent: copies only what is missing, never overwrites, exit 1 = a copy failed)
 docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m jobs.store_move"
 # Tests (WSL)

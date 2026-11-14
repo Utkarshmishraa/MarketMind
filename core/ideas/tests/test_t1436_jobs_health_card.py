@@ -47,14 +47,17 @@ def test_t1436_operations_health_jobs_holiday_is_not_called_market_hours():
     assert ops_board.jobs_view(rows(), IN_SESSION, HOLD, trading_day=False)["state"] == "DONE"
 
 
-def test_t1436_operations_health_jobs_unreadable_state_says_so(monkeypatch):
-    import jobs.jobs as jobs
-    monkeypatch.setattr(jobs, "load_settings", lambda *a, **k: (_ for _ in ()).throw(OSError("gone")))
+def test_t1436_operations_health_jobs_unreadable_state_says_so(monkeypatch, tmp_path):
+    # T-3004: no scheduler view (the jobs container writes it) is said, never a healthy card
+    monkeypatch.setenv("BATCH_SCHEDULER_STATE", str(tmp_path / "state.json"))
     view = ops_board.jobs_state(IN_SESSION)
-    assert view["health"] == "UNAVAILABLE" and "could not be read (OSError)" in view["message"]
+    assert view["health"] == "UNAVAILABLE" and "could not be read (SchedulerViewError)" in view["message"]
 
 
-def test_t1436_operations_health_jobs_state_reads_the_deployed_config():
+def test_t1436_operations_health_jobs_state_reads_the_deployed_config(monkeypatch, tmp_path):
+    from jobs import scheduler_view
+    monkeypatch.setenv("BATCH_SCHEDULER_STATE", str(tmp_path / "state.json"))
+    scheduler_view.write(IN_SESSION)   # the repo config, as the jobs loop writes it
     view = ops_board.jobs_state(IN_SESSION)                            # repo config + whatever state file exists
     assert view["health"] in ("OK", "WARN") and view["message"]
 

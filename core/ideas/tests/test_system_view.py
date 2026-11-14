@@ -135,7 +135,10 @@ def test_the_owners_change_rebuilds_only_a_quick_part_of_that_view():
 def test_the_jobs_fingerprint_changes_when_a_job_writes_its_state(tmp_path, monkeypatch):
     state = tmp_path / "state.json"
     state.write_text("{}")
-    monkeypatch.setattr("jobs.jobs.load_settings", lambda: SimpleNamespace(state_file=state))
+    from shared.contracts import scheduler_view   # T-3004: the state file is found through the jobs-written view
+    view = scheduler_view.View(jobs=(), advisory=frozenset(), days={}, backtest_ready=None, state_file=state,
+                               chain_file=tmp_path / "chain" / "latest.json")
+    monkeypatch.setattr(scheduler_view, "read", lambda _now: view)
     ops = SimpleNamespace(events=lambda names, limit, flush=True: [{"timestamp": "2026-11-09T10:00:00Z"}])
     ban = SimpleNamespace(loaded=lambda day: True)
     mark = parts_mod.jobs_fingerprint(ops, ban)

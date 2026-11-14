@@ -40,7 +40,7 @@ def test_migration_3_drops_the_manual_holdings_tables(tmp_path, monkeypatch):
 
     conn = wealth_db.connect_db(str(database))
     try:
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 3
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 4   # T-3614: migration 4 drops signal_feedback
         tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     finally:
         conn.close()
@@ -55,7 +55,7 @@ def test_a_new_database_ends_without_the_manual_holdings_tables(tmp_path, monkey
 
     conn = wealth_db.connect_db(str(database))
     try:
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 3
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 4   # T-3614: migration 4 drops signal_feedback
         tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     finally:
         conn.close()

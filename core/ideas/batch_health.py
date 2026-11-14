@@ -1,7 +1,8 @@
 """After-close batch health for the Batch page and the Operations tab (T-216).
 
 Read-only view joined from three places that already exist:
-- the batch scheduler's per-job, per-session state (`jobs`, config/batches.yaml),
+- the batch scheduler's per-job, per-session state and the scheduler view the jobs container writes beside it
+  (shared.contracts.scheduler_view, T-3004: this service never imports the jobs package),
 - the market-event source files (`market_events`, config/market_events.yaml): OK / UNAVAILABLE per source,
 - the F&O ban-list store (`ideas/ban_list.py`): was a list loaded for today's session?
 
@@ -14,7 +15,7 @@ from __future__ import annotations
 import asyncio
 import os
 import re
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Callable
 from urllib.parse import urlparse
@@ -24,6 +25,7 @@ from fastapi import APIRouter
 from ideas.clock import IST
 from shared.data_dirs import BACKTEST_DATA_DIR   # T-2519: the one list of the data folders
 from ideas.http_perf import json_off_loop, off_loop_json
+from shared.contracts import scheduler_view
 
 INCIDENT, WARNING = "INCIDENT", "WARNING"
 FAILED_STATES = ("FAILED", "TIMEOUT")
@@ -244,7 +246,8 @@ def build_snapshot(*, settings, state: dict, events_config: dict, source_status:
                    ban_fallback: Callable[[date], dict | None] | None = None,
                    backtest_results: dict | None = None, worker_events: list[dict] | None = None,
                    backtest_version: dict | None = None) -> dict:
-    from jobs.runner import advisory_jobs
+    """``settings``: anything with ``jobs`` (name, module, max_retries, timeout_seconds) and ``advisory`` (the
+    scheduler view, shared.contracts.scheduler_view.View)."""
     jobs = _jobs(settings, state)
     sources = _sources(events_config, source_status)
     unavailable = [s for s in sources if s.get("status") != "OK"]
@@ -252,7 +255,7 @@ def build_snapshot(*, settings, state: dict, events_config: dict, source_status:
     for row in jobs:
         if row["status"] not in FAILED_STATES:
             continue
-        advisory = row["job"] in advisory_jobs()
+        advisory = row["job"] in settings.advisory
         # T-1659: a service that was not running is a WARNING while the job can still run in its window (the scheduler
         # retries it); once the window is missed the round is stopped and it is an INCIDENT.
         waiting = (row["failure_class"] == "DEPENDENCY_DOWN" and not row["retry_stopped"]) or login_waiting(row, observed_at)
@@ -335,18 +338,16 @@ def build_snapshot(*, settings, state: dict, events_config: dict, source_status:
 
 
 def scheduler_jobs(now: datetime) -> dict:
-    """T-1436: what the System > Health jobs card needs from the deployed batch config and state file, read-only (the
+    """T-1436: what the System > Health jobs card needs from the scheduler view and the state file, read-only (the
     state file is never moved): the job rows (as the Batch page), the scheduler's weekday day hold (loop
-    day_hold_start_ist, first batch slot), whether ``now`` is a trading day, and the advisory jobs. Raises when the
-    config or calendar cannot be read (the card then says so)."""
-    from jobs.jobs import ExchangeCalendar, load_loop_schedule, load_settings
-    from jobs.runner import StateStore, advisory_jobs
-    settings = load_settings()
-    day = load_loop_schedule().on(now.astimezone(IST).date())   # G8: the hold resolved in that day's era
-    return {"rows": _jobs(settings, StateStore(settings.state_file).load(quarantine=False)), "now": now,
-            "hold": (day.day_hold_start, day.batch_slots[0]) if day.batch_slots else None,
-            "trading_day": ExchangeCalendar(settings.calendar_file).is_trading_day(now.astimezone(IST).date()),   # None = UNKNOWN
-            "advisory": advisory_jobs()}
+    day_hold_start_ist, first batch slot, resolved in that day's era), whether ``now`` is a trading day, and the
+    advisory jobs. Raises when the view cannot be read (shared.contracts.scheduler_view fails closed; the card then
+    says so)."""
+    view = scheduler_view.read(now)
+    today = now.astimezone(IST).date()
+    return {"rows": _jobs(view, scheduler_view.load_state(view.state_file)), "now": now, "hold": view.hold(today),
+            "trading_day": view.day_state(today),   # None = UNKNOWN
+            "advisory": set(view.advisory)}
 
 
 def ban_list_loaded(ban_store, day: date) -> bool:
@@ -373,14 +374,11 @@ def ban_fallback(ban_store, day: date) -> dict | None:
 def snapshot(ban_store, operations=None, *, now: datetime | None = None, idea_connect=None, steps=None) -> dict:
     """Live snapshot from the deployed config and state files. ``steps`` (a StepTimer) times each input (T-2693)."""
     lap = steps.lap if steps is not None else (lambda _name: None)
-    from jobs.jobs import ExchangeCalendar, load_settings
-    from jobs.runner import StateStore
     from market_events.store import EventStore, data_dir, load_config
 
     now = now or datetime.now(timezone.utc)
-    settings = load_settings()
+    view = scheduler_view.read(now)   # T-3004: fail closed: the route then says the batch state could not be read
     events_config = load_config()
-    calendar = ExchangeCalendar(settings.calendar_file)
     session_today = now.astimezone(IST).date()
     lap("config")
     incidents, worker_events = [], []
@@ -391,17 +389,16 @@ def snapshot(ban_store, operations=None, *, now: datetime | None = None, idea_co
         incidents = operations.events(BATCH_ALERT_EVENTS, limit=20, flush=False)
         worker_events = operations.events(WORKER_INCIDENT_EVENTS, limit=100, flush=False)   # T-1002
     lap("incidents")
-    previous_sessions = calendar.recent_days(session_today - timedelta(days=1), 1, trading_only=True)
-    history = minute_history_coverage(previous_sessions[-1]) if previous_sessions else {
+    previous_session = view.last_session_before(session_today)
+    history = minute_history_coverage(previous_session) if previous_session else {
         "session": None, "state": "UNAVAILABLE", "files_with_session": 0, "files_total": 0,
         "source": "Windows-backed minute_history archive"}
     lap("minute_history")
-    state = StateStore(settings.state_file).load()
+    state = scheduler_view.load_state(view.state_file)
     lap("state")
     try:
         from ideas import backtest_freshness
-        backtest_results = backtest_freshness.current(now, settings=settings, state=state,
-                                                      is_trading_day=calendar.is_trading_day)
+        backtest_results = backtest_freshness.current(now, view=view, state=state)
     except Exception as exc:  # noqa: BLE001 - unknown is stated, never "current"
         backtest_results = {"state": "UNAVAILABLE", "stale": True, "observed_at": now.isoformat(),
                             "message": f"Backtest results freshness unknown ({type(exc).__name__}); treat them as not current."}
@@ -411,9 +408,9 @@ def snapshot(ban_store, operations=None, *, now: datetime | None = None, idea_co
         from ideas import backtest_version_watch
         backtest_version = backtest_version_watch.current_cached(idea_connect)
     lap("version")
-    result = build_snapshot(settings=settings, state=state,
+    result = build_snapshot(settings=view, state=state,
                           events_config=events_config, source_status=EventStore(data_dir(events_config)).status(),
-                          ban_loaded=lambda d: ban_list_loaded(ban_store, d), is_trading_day=calendar.is_trading_day,
+                          ban_loaded=lambda d: ban_list_loaded(ban_store, d), is_trading_day=view.day_state,
                           today=session_today, observed_at=now, incidents=incidents,
                           ban_fallback=lambda d: ban_fallback(ban_store, d), backtest_results=backtest_results,
                           worker_events=worker_events, backtest_version=backtest_version)
@@ -421,8 +418,7 @@ def snapshot(ban_store, operations=None, *, now: datetime | None = None, idea_co
     result["minute_history_data"] = history
     # T-2063: the after-close chain's own summary (its last job writes it next to the scheduler state, read-only here):
     # each job's result, when the chain ended and "the machine can close at ~HH:MM" from measured run times
-    from jobs import chain
-    result["chain"] = chain.read_latest(settings)
+    result["chain"] = scheduler_view.read_chain(view)
     lap("chain")
     return result
 
@@ -442,17 +438,17 @@ def state_fingerprint(operations=None, ban_store=None, *, now: datetime | None =
     views' worker): this runs on the event loop, so it reads the incident log without flushing the queued telemetry
     (that write waited on the writer thread and the SQLite write lock and froze every read of the service, monitor,
     batch-health and status alike). A new incident row is seen after the writer's next flush (flush_seconds)."""
-    from jobs import chain
-    from jobs.jobs import load_settings
-    settings = load_settings()
-    day = (now or datetime.now(timezone.utc)).astimezone(IST).date()
+    now = now or datetime.now(timezone.utc)
+    view = scheduler_view.read(now)
+    day = now.astimezone(IST).date()
     newest = None
     if operations is not None:
         from ideas.operations import BATCH_ALERT_EVENTS
         rows = operations.events((*BATCH_ALERT_EVENTS, *WORKER_INCIDENT_EVENTS), limit=1, flush=False)
         newest = rows[0].get("timestamp") if rows else None
     ban = bool(ban_store.loaded(day)) if ban_store is not None else None
-    return (day.isoformat(), _mtime(settings.state_file), _mtime(chain.chain_dir(settings) / "latest.json"), newest, ban)
+    return (day.isoformat(), _mtime(view.state_file), _mtime(view.chain_file), _mtime(scheduler_view.view_path(view.state_file)),
+            newest, ban)
 
 
 def build_router(ban_store, operations=None, idea_store=None) -> APIRouter:
