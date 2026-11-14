@@ -55,6 +55,11 @@ T-3249 market-type cells: a detector may label each signal with the backtest's o
 cells (its ``cell_fields``, e.g. timeframe | side | market type). Each cell is then a line with its own tier under the same rules, and
 latest.json lists them flat as ``market_cells`` with ``market_cells_basis`` (Holm over every try counted: a big search, said in the label).
 
+T-3446 whole-search correction (``backtest.research.search_correction``, labels only: the grade above and D-014's PROVEN are unchanged and
+nothing blocks an alert): Hansen SPA and White's Reality Check max-t over every try whose daily development series is cached, one
+synchronized seeded stationary block bootstrap, Benjamini-Yekutieli across the rule families, and an evidence tier per line (RESEARCH,
+CONFIRMED, HOLDOUT-PASSED, PAPER-VALIDATED, ROBUST) with the first rung it misses in words.
+
 Every rule x line x reading x layer (development, forward) is a try in the runtime trial ledger (``trial_ledger.register``: once per rule
 version, so the nightly re-read of the same rule adds no try; a changed rule is a new version and new tries).
 
@@ -985,7 +990,13 @@ def development_block(row: dict, data: Data, costs: dict, market: dict, parts: P
     series = {_key(line, reading): _per_day([t["net_pct"] for t in groups.get((line, reading), [])],
                                             [t["signal_day"] for t in groups.get((line, reading), [])]) for line, reading in declared_tries(row)}
     return {"span": [dev[0], dev[-1]] if dev else None, "sessions": len(dev), "holdout_from": data.holdout_from, "symbols": len(symbols),
-            "signals": len(events), "lines": lines, "family": family_of(series)}
+            "signals": len(events), "lines": lines, "family": family_of(series), "series": _series_rounded(series)}
+
+
+def _series_rounded(series: dict) -> dict:
+    """T-3446: every try's daily net development series, kept in the rule's development cache (never in latest.json) for the whole-search
+    correction (``backtest.research.search_correction``)."""
+    return {k: {d: round(float(v), 6) for d, v in sorted(days.items())} for k, days in series.items()}
 
 
 def family_of(series: dict) -> dict:
@@ -1022,7 +1033,7 @@ def _development_aggregated(row: dict, data: Data, costs: dict, market: dict, pa
     series = {_key(line, reading): {d: v[1] / v[0] for d, v in ((total.get(_key(line, reading)) or {}).get("days") or {}).items() if v[0]}
               for line, reading in declared_tries(row)}
     return {"span": [dev[0], dev[-1]] if dev else None, "sessions": len(dev), "holdout_from": data.holdout_from, "symbols": len(symbols),
-            "signals": signals, "lines": lines, "family": family_of(series), "scored": "aggregate-first (T-3253): exact n, mean, win %, t; median at "
+            "signals": signals, "lines": lines, "family": family_of(series), "series": _series_rounded(series), "scored": "aggregate-first (T-3253): exact n, mean, win %, t; median at "
                                                          f"{MEDIAN_DECIMALS}-decimal net values"}
 
 
@@ -1156,9 +1167,14 @@ def _holdout_summary() -> list[dict]:
     return holdout_once.summary()
 
 
+# T-3446: the development cache's format. "series/1" adds every try's daily net series (the whole-search correction reads it); a figure
+# cached before it has no series, so its key differs and it reruns once ("cache format" in development_rerun_because).
+DEV_FORMAT = "series/1"
+
+
 def _dev_key(row: dict, version: str, data: Data, inputs: dict | None = None) -> str:
     dev = sorted(data.development)
-    parts = [version, dev[:1], dev[-1:], len(dev), data.holdout_from]
+    parts = [version, dev[:1], dev[-1:], len(dev), data.holdout_from, DEV_FORMAT]
     if inputs is not None:
         parts.append(sorted(inputs.items()))
     if getattr(data, "fo_membership", False):   # T-3448: kept events were cut to the members of that history
@@ -1184,10 +1200,12 @@ def run_rule(row: dict, data: Data, costs: dict, session: date, out_dir: Path, d
         if cached:   # T-3367: which input made the cached figure stale, in the night's result
             old = cached.get("inputs") or {}
             rerun_because = ([k for k in sorted(inputs) if old.get(k) != inputs[k]] if old else ["inputs not recorded"]) \
-                + (["rule version"] if cached.get("version") != version else [])
+                + (["rule version"] if cached.get("version") != version else []) \
+                + (["cache format"] if cached.get("format") != DEV_FORMAT else [])
         parts = out_dir / "dev" / row["name"]
         dev, reused = development_block(row, data, costs, dev_market, parts, key, deadline), False
-        _write_json(cache_file, {"key": key, "version": version, "inputs": inputs, "development": dev})
+        series = dev.pop("series", None)
+        _write_json(cache_file, {"key": key, "version": version, "inputs": inputs, "format": DEV_FORMAT, "development": dev, "series": series})
         for part in (parts.glob("*.json") if parts.is_dir() else ()):   # the whole figure is cached now: its per-symbol parts go
             part.unlink()
     fwd, fired = forward_block(row, data, costs, fwd_market, session)
@@ -1338,6 +1356,75 @@ def tiers(results: list[dict], library_tries: int, controls: dict[str, dict] | N
                                     "basis": "not scored yet: never graded until scored"}
 
 
+SEARCH_CACHE = "search_correction.json"
+SEARCH_KEEP = ("state", "reason", "trials", "sessions", "reps_asked", "reps_done", "seed", "mean_block", "block_rule", "alpha", "max_t", "best",
+               "best_naive_t", "max_naive_t", "spa_p", "spa_lower_p", "spa_upper_p", "white_rc_p", "critical_t", "significant", "threshold",
+               "seconds", "reused", "basis", "sources")
+
+
+def whole_search(results: list[dict], out: Path, library_tries: int, lines_registered: int, cfg: dict | None = None,
+                 deadline: float | None = None) -> dict:
+    """T-3446: the whole-search correction over every scored rule's tries, added to each line's tier as labels (``evidence_tier``,
+    ``by_q``, ``spa_t``, ``beats_search``); the grade itself (``tier``, D-014's PROVEN) is never touched. Reads each rule's daily series
+    from its development cache (``dev/<rule>.json``), so a rule not run tonight still counts; the bootstrap is reused when no rule's
+    development key changed (``search_correction.run_cached``) and is cut to the night's remaining budget. Returns the summary for
+    latest.json (the per-try table stays in ``search_correction.json``)."""
+    from backtest.core import holdout_once
+    from backtest.research import search_correction as sc
+    from backtest.research.grading import COST_MULTIPLE
+    cfg = sc.settings() if cfg is None else {**sc.DEFAULTS, **cfg}
+    series, parts, missing = {}, [], []
+    for r in results:
+        cached = _read_json(out / "dev" / f"{r['name']}.json") or {}
+        got = cached.get("series") if cached.get("format") == DEV_FORMAT else None
+        if not got:
+            missing.append(r["name"])
+            continue
+        parts.append([r["name"], cached.get("key")])
+        for k, days in got.items():
+            series[f"{r['name']}\t{k}"] = days
+    if deadline is not None:   # never past the night's research budget (at least one chunk runs; a short run is PARTIAL)
+        cfg = {**cfg, "max_seconds": min(float(cfg["max_seconds"]), max(0.0, deadline - _time.monotonic()))}
+    got = sc.run_cached(series, sorted(parts), cfg, out / SEARCH_CACHE) if series else \
+        {"state": "UNAVAILABLE", "reason": "no rule has a daily series on file yet"}
+    primary_p = {(r["name"], line): one_sided_p((t.get("primary") or {}).get("t")) for r in results
+                 for line, t in (r.get("tiers") or {}).items() if t.get("tier") != NOT_SCORED}
+    by = sc.benjamini_yekutieli(primary_p, m=lines_registered)
+    holdouts = holdout_once.ledger_rows()
+    per = got.get("per_try") or {}
+    for r in results:
+        dev_lines = ((r.get("development") or {}).get("lines") or {})
+        for line, t in (r.get("tiers") or {}).items():
+            if t.get("tier") == NOT_SCORED:
+                continue
+            readings = dev_lines.get(line) or {}
+            a = (readings.get(PRIMARY) or {}).get("all") or {}
+            neighbours = [(v.get("all") or {}) for k, v in readings.items() if k != PRIMARY]
+            halves = (readings.get(PRIMARY) or {}).get("halves") or {}
+            traded = a.get("traded_cost_mean")
+            try_key = f"{r['name']}\t{_key(line, PRIMARY)}"
+            t.update(sc.evidence_tier(search=got, line_try=try_key, by_q=by.get((r["name"], line)), fdr_q=float(cfg["fdr_q"]),
+                                      holdout=sc.holdout_result(r["name"], line, holdouts), forward=t.get("forward"),
+                                      halves_positive=_positive(halves.get("first")) and _positive(halves.get("second")),
+                                      neighbours_positive=all((n.get("mean") or 0) > 0 for n in neighbours),
+                                      cost_ok=traded is not None and a.get("mean") is not None
+                                      and float(a["mean"]) >= COST_MULTIPLE * float(traded), min_n=MIN_N, t_min=EDGE_T))
+            t.update({"by_q": by.get((r["name"], line)), "spa_t": (per.get(try_key) or {}).get("t"),
+                      "beats_search": (per.get(try_key) or {}).get("beats_search")})
+    q = float(cfg["fdr_q"])
+    summary = {k: got.get(k) for k in SEARCH_KEEP if k in got}
+    words = (f"best try t {got.get('max_t')} (read alone t {got.get('best_naive_t')}), SPA p {got.get('spa_p')}, Reality Check p "
+             f"{got.get('white_rc_p')}" if got.get("state") in ("OK", "PARTIAL") else str(got.get("reason") or got.get("state")))
+    summary.update({"tries_counted": library_tries, "tries_in_bootstrap": len(series), "tries_without_series": max(0, library_tries - len(series)),
+                    "rules_waiting_for_series": sorted(missing),
+                    "fdr": {"method": "Benjamini-Yekutieli across rule families", "q": q, "lines": len(primary_p),
+                            "m": max(len(primary_p), lines_registered), "passed": sum(1 for v in by.values() if v <= q)},
+                    "tiers": list(sc.LADDER), "status": "UNCALIBRATED settings (validation.yaml search_correction); labels only",
+                    "words": (f"Whole-search check over {len(series)} tries with a daily series ({library_tries} tries counted in all; tries "
+                              f"with no stored daily results are not in the bootstrap): {words}.")})
+    return summary
+
+
 def coverage_of(results: list[dict], registered: list[tuple[str, str]], shard: int) -> dict:
     """T-3433 C2: how much of the library is scored: registered primary lines, how many carry a grade, how many wait (NOT SCORED YET), the
     oldest run and tonight's shard, in plain words."""
@@ -1403,7 +1490,8 @@ def live_alert_row(row: dict) -> bool:
 
 
 def night(session: date, data: Data, *, registry: dict, costs: dict, out: Path, ledger: Path, max_minutes: float | None = None,
-          only: str | None = None, now: Callable[[], datetime] | None = None, try_sources: dict | None = None) -> dict:
+          only: str | None = None, now: Callable[[], datetime] | None = None, try_sources: dict | None = None,
+          search_settings: dict | None = None) -> dict:
     """Every registry row inside ``max_minutes``: the live-alert My strategy rows first (T-3244), then the research rows, each group least
     recently run first; a rule left over keeps its last result (WAITING_BUDGET); a failed rule is recorded FAILED with its reason and the next
     one still runs. Writes latest.json and fired/<session>.json; registers the tries.
@@ -1472,6 +1560,7 @@ def night(session: date, data: Data, *, registry: dict, costs: dict, out: Path, 
         r["control_missing"] = registered.get(r["control_key"]) if r["control_key"] not in controls else None
     lines_registered = registered_primary_lines(registry)
     tiers(scored, library, controls, lines_registered, survivors=(data.fo_basis() if hasattr(data, "fo_basis") else None) is None)
+    search = whole_search(scored, out, library, len(lines_registered), search_settings, deadline=started + budget * 60)
     fired = fired_rows([r for r in results if r.get("state") == "OK"])
     coverage = coverage_of(results, lines_registered, shard)
     cells = market_cells(scored)
@@ -1484,7 +1573,7 @@ def night(session: date, data: Data, *, registry: dict, costs: dict, out: Path, 
                             "holdout_reads": _holdout_summary()},
             "rules": [{k: v for k, v in r.items() if k != "fired"} | {"fired_today": len(r.get("fired") or [])} for r in results],
             "fired": fired, "orders": "none: research rules never make an idea, an alert or an order",
-            "market_cells": cells, "market_cells_basis": cells_basis(library, len(cells)), "coverage": coverage,
+            "market_cells": cells, "market_cells_basis": cells_basis(library, len(cells)), "coverage": coverage, "search_correction": search,
             "fo_stock_universe": (data.fo_basis() if hasattr(data, "fo_basis") else None)
                                  or "TODAY'S F&O LIST for every date (survivorship: T-3448 switch off)",
             "controls": [{"name": r["name"], "key": k, "state": r.get("state"), "every": (r.get("params") or {}).get("every")}
@@ -1523,7 +1612,8 @@ def _view_of(body: dict | None) -> dict:
     return {"state": "OK", **{k: body.get(k) for k in ("label", "status", "session", "built_at", "minutes", "budget_minutes", "tries_counted",
                                                         "tries", "tier_basis", "development", "fired", "orders")}, "rules": rules,
             "market_cells": body.get("market_cells") or [], "market_cells_basis": body.get("market_cells_basis"),
-            "controls": body.get("controls") or [], "coverage": body.get("coverage"), "fo_stock_universe": body.get("fo_stock_universe")}
+            "controls": body.get("controls") or [], "coverage": body.get("coverage"), "fo_stock_universe": body.get("fo_stock_universe"),
+            "search_correction": body.get("search_correction")}
 
 
 # ------------------------------------------------------------------------------------------------- entry

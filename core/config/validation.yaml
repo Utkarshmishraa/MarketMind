@@ -118,6 +118,21 @@ backtest_gate:
     min_sessions: 20
     alpha: 0.05
 
+# T-3446 whole-search correction of the research library (backtest/research/search_correction.py): Hansen SPA and White's
+# Reality Check max-t over every try with a daily series, one synchronized stationary block bootstrap (seeded), and
+# Benjamini-Yekutieli FDR across rule families; evidence tiers beside the grade. Labels only: never PROVEN (D-014), never
+# an alert block (D-013). mean_block auto = max(hold, round(n^(1/3))) (Politis and White 2004 rate). Chosen values:
+# UNCALIBRATED (settings registry ops.search_correction).
+search_correction:
+  bootstrap_reps: 1000
+  seed: 20261114
+  mean_block: auto
+  alpha: 0.05
+  fdr_q: 0.10
+  max_seconds: 300
+  min_reps: 200
+  min_sessions: 30
+
 # T-293 reporting baseline (backtest/baseline.py). Reporting only: nothing here changes how ideas are generated
 # or gated. Every T1 / hit rate shown to a user carries n, the no-skill baseline and an interval; below min_n the
 # rate is replaced by "n too small". UNCALIBRATED (n >= 30 is the usual rule of thumb).

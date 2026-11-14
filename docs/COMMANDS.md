@@ -183,6 +183,11 @@ docker exec marketmind-prod-jobs sh -c "cd /opt/mia && nice -n 10 python -m back
 # Tests (WSL, from core): pytest backtest/tests/test_t3529_multileg_research.py backtest/tests/test_t3481_family_fingerprint.py
 # T-3367: a library rule's cached development figure reruns only when its own cost, development bars or detector code changes; the night's
 # latest.json says why per rule (development_rerun_because). Tests (WSL, from core): pytest backtest/tests/test_t3367_research_cache_key.py
+# T-3446: the same night also runs the whole-search check (Hansen SPA / White Reality Check over every try's daily series, one synchronized
+# seeded block bootstrap; Benjamini-Yekutieli across families; evidence tier labels beside each grade, never the grade): latest.json
+# search_correction, per try in research_rules/search_correction.json, settings validation.yaml search_correction. Its cache format (series/1)
+# is in the development key, so every rule reruns its development once ("cache format"). Measured 14 Nov (WSL, nice 19): 3,000 tries x 1,500
+# sessions x 1,000 replicates 1.1 s. Tests (WSL, from core): pytest backtest/tests/test_t3446_search_correction.py
 # T-3366: ANY analysis that reads a holdout records it first (append-only core/backtest/holdout_spent.jsonl; commit the new row), from a checkout
 # where the ledger is writable (Windows, from core):
 python -m backtest.core.holdout_once read --window BACKTEST_HOLDOUT --holdout-from <first holdout session> --reader "<ticket> (<analysis>)" --read-on <YYYY-MM-DD> --what "<file and rows read>" --approval-ref "<owner approval or omit>"
