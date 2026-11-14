@@ -1869,7 +1869,7 @@ rules:
     ticket: T-3569
     source: "core/config/signal_engine.yaml (the live INTRADAY_44EMA_PULLBACK rule, backtest.core.ema44); variants from the 14 Nov 2026 development-span loss breakdown"
     preregistration: t3569_ema44_variants_preregistration.json
-    detector: backtest.tools.ema44_variants:ema44_pb_fut_base
+    detector: backtest.tools.family_variants:ema44_pb_fut_base
     universe: [FNO_STOCKS]
     timeframe: 5minute
     sides: both
@@ -1883,7 +1883,7 @@ rules:
     ticket: T-3569
     source: "core/config/signal_engine.yaml (the live INTRADAY_44EMA_PULLBACK rule, backtest.core.ema44); variants from the 14 Nov 2026 development-span loss breakdown"
     preregistration: t3569_ema44_variants_preregistration.json
-    detector: backtest.tools.ema44_variants:ema44_pb_fut_after_open_45
+    detector: backtest.tools.family_variants:ema44_pb_fut_after_open_45
     universe: [FNO_STOCKS]
     timeframe: 5minute
     sides: both
@@ -1897,7 +1897,7 @@ rules:
     ticket: T-3569
     source: "core/config/signal_engine.yaml (the live INTRADAY_44EMA_PULLBACK rule, backtest.core.ema44); variants from the 14 Nov 2026 development-span loss breakdown"
     preregistration: t3569_ema44_variants_preregistration.json
-    detector: backtest.tools.ema44_variants:ema44_pb_fut_target_2r
+    detector: backtest.tools.family_variants:ema44_pb_fut_target_2r
     universe: [FNO_STOCKS]
     timeframe: 5minute
     sides: both
@@ -1911,7 +1911,7 @@ rules:
     ticket: T-3569
     source: "core/config/signal_engine.yaml (the live INTRADAY_44EMA_PULLBACK rule, backtest.core.ema44); variants from the 14 Nov 2026 development-span loss breakdown"
     preregistration: t3569_ema44_variants_preregistration.json
-    detector: backtest.tools.ema44_variants:ema44_pb_fut_no_target
+    detector: backtest.tools.family_variants:ema44_pb_fut_no_target
     universe: [FNO_STOCKS]
     timeframe: 5minute
     sides: both
@@ -1925,7 +1925,7 @@ rules:
     ticket: T-3569
     source: "core/config/signal_engine.yaml (the live INTRADAY_44EMA_PULLBACK rule, backtest.core.ema44); variants from the 14 Nov 2026 development-span loss breakdown"
     preregistration: t3569_ema44_variants_preregistration.json
-    detector: backtest.tools.ema44_variants:ema44_pb_fut_time_stop_60
+    detector: backtest.tools.family_variants:ema44_pb_fut_time_stop_60
     universe: [FNO_STOCKS]
     timeframe: 5minute
     sides: both
@@ -1934,3 +1934,92 @@ rules:
     warmup_sessions: 30
     aggregate_first: true
     status: NOT CERTIFIED
+  # ---- T-3587 (14 Nov 2026; owner: research every losing family, improve, never switch off): the equity families' live signals on the
+  # stock future (contract choice) against the same signals as cash (their own cost), one tool for every family
+  # (backtest/tools/family_variants.py). The live families are unchanged ----
+  - name: BREAKOUT_FUT
+    title: "Equity breakout, live signals, on the stock future: the card's stop and first target, its own hold"
+    ticket: T-3587
+    source: "config/ideas.yaml equity rules (the live EQUITY layer, backtest.core.engine.equity_signals); variant from the 14 Nov 2026 holdout loss ranking (costs 238 vs gross +47 a trade)"
+    preregistration: t3587_family_variants_preregistration.json
+    detector: backtest.tools.family_variants:breakout_fut
+    universe: [FNO_STOCKS]
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-14
+    warmup_sessions: 250
+    aggregate_first: true
+    status: NOT CERTIFIED
+  - name: BREAKOUT_CASH
+    title: "Equity breakout, live signals, cash delivery buy (the family's own cost): baseline for BREAKOUT_FUT"
+    ticket: T-3587
+    source: "config/ideas.yaml equity rules (the live EQUITY layer, backtest.core.engine.equity_signals); baseline of the 14 Nov 2026 contract-choice variant"
+    preregistration: t3587_family_variants_preregistration.json
+    detector: backtest.tools.family_variants:breakout_cash
+    universe: [FNO_STOCKS]
+    timeframe: 5minute
+    sides: long
+    costs: delivery
+    registered: 2026-11-14
+    warmup_sessions: 250
+    aggregate_first: true
+    status: NOT CERTIFIED
+  - name: PULLBACK_FUT
+    title: "Equity pullback, live signals, on the stock future: the card's stop and first target, its own hold"
+    ticket: T-3587
+    source: "config/ideas.yaml equity rules (the live EQUITY layer, backtest.core.engine.equity_signals); variant from the 14 Nov 2026 holdout loss ranking (costs 244 vs gross -75 a trade)"
+    preregistration: t3587_family_variants_preregistration.json
+    detector: backtest.tools.family_variants:pullback_fut
+    universe: [FNO_STOCKS]
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-14
+    warmup_sessions: 250
+    aggregate_first: true
+    status: NOT CERTIFIED
+  - name: PULLBACK_CASH
+    title: "Equity pullback, live signals, cash delivery buy (the family's own cost): baseline for PULLBACK_FUT"
+    ticket: T-3587
+    source: "config/ideas.yaml equity rules (the live EQUITY layer, backtest.core.engine.equity_signals); baseline of the 14 Nov 2026 contract-choice variant"
+    preregistration: t3587_family_variants_preregistration.json
+    detector: backtest.tools.family_variants:pullback_cash
+    universe: [FNO_STOCKS]
+    timeframe: 5minute
+    sides: long
+    costs: delivery
+    registered: 2026-11-14
+    warmup_sessions: 250
+    aggregate_first: true
+    status: NOT CERTIFIED
+  - name: EMA44_PB_OPT_NEAR_DTE
+    title: "44 EMA pullback on its monthly option only while the expiry is 3-10 trading sessions away (nearer expiry, lower cost)"
+    ticket: T-3587
+    source: "14 Nov 2026 holdout: 44 EMA cost a trade 311 at 0-7 days to expiry vs 542 at 24 days or more, gross about the same; bounds UNCALIBRATED"
+    preregistration: t3587_family_variants_preregistration.json
+    detector: backtest.tools.contract_selection_rules:research_rule
+    universe: []
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-14
+    warmup_sessions: 0
+    params: {filter: dte, dte: {min_sessions: 3, max_sessions: 10}, family: INTRADAY_44EMA_PULLBACK, neighbours: [{max_sessions: 7}, {max_sessions: 15}]}
+    status: NOT CERTIFIED
+    unavailable: "needs a per-strike option history (premium, quote, open interest and IV per strike and session); the library stores underlying bars only"
+  - name: EMA44_PB_OPT_ATM
+    title: "44 EMA pullback on the at-the-money option (absolute delta nearest 0.50) instead of the first OTM strike (higher premium)"
+    ticket: T-3587
+    source: "14 Nov 2026 holdout: modelled cost grows with the premium (179 a trade under Rs 5k a lot, 933 above Rs 30k), so expected to cost more; registered to be tested, not assumed; bounds UNCALIBRATED"
+    preregistration: t3587_family_variants_preregistration.json
+    detector: backtest.tools.contract_selection_rules:research_rule
+    universe: []
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-14
+    warmup_sessions: 0
+    params: {filter: delta, delta: {min: 0.45, max: 0.55}, family: INTRADAY_44EMA_PULLBACK, neighbours: [{delta: {min: 0.35, max: 0.45}}, {delta: {min: 0.55, max: 0.65}}]}
+    status: NOT CERTIFIED
+    unavailable: "needs a per-strike option history (premium, quote, open interest and IV per strike and session); the library stores underlying bars only"
