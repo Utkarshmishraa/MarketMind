@@ -179,7 +179,7 @@ function StartDesired([string[]]$Except = @(), [string]$Why = 'mm start-desired:
             '-ReuseImages', '-NoBuild', '-AllowInSession', '-Reason', $Why)
         if ($groups.Count -gt 1 -or $Except) { $a += @('-Service', ($g.Services -join ',')) }
         $env:MM_SMOKE_BY_CALLER = '1'   # the caller checks health (mm start waits for every service; a deploy runs its own check)
-        & powershell.exe @a 2>&1 | ForEach-Object { "$_" } | Where-Object { $_ -match 'Started|Healthy|Error|error:|refus|Could not|FAIL|Exception|T-1416|T-1707|T-2442' } | ForEach-Object { Write-Host "  $_" }
+        & powershell.exe @a 2>&1 | ForEach-Object { "$_" } | Where-Object { $_ -match 'Started|Healthy|Error|error:|refus|Could not|FAIL|Exception|T-1416|T-1707|T-2442|Recreating only' } | ForEach-Object { Write-Host "  $_" }
         if ($LASTEXITCODE -ne 0) { Say "start of $($g.Sha8) ($($g.Services -join ', ')) FAILED (Run-Docker exit $LASTEXITCODE)"; return 1 }
     }
     return 0

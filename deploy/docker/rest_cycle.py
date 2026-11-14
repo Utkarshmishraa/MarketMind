@@ -810,6 +810,14 @@ def start_step(state: dict, new_state: dict, now: float, *, window: dict | None,
     return decision
 
 
+def recreate_lines(out: str) -> list[str]:
+    """T-3599 (14 Nov 2026 15:18: `mm start -NoWait` recreated the running, healthy ideas container and nothing recorded
+    why): start-desired prints Run-Docker's restart plan (DeployImages.ps1 Format-MmRestartLine, "T-1707: recreate ...";
+    "Recreating only: ..." for a mixed-commit start); do_start kept only failures. These lines, as printed."""
+    return [s.strip() for s in str(out or "").splitlines()
+            if s.strip().startswith(("T-1707: recreate", "Recreating only:"))]
+
+
 def feed_ref(smoke_dir: Path = SMOKE_DIR) -> str:
     """T-2442: the collector's commit from its own desired record (desired-collector.json), else
     last-good-collector.txt; '' when neither is known."""
@@ -1834,6 +1842,8 @@ def do_start(host, *, state_dir: Path = STATE_DIR, wait_login: bool = True, logi
     if code != 0:
         host.say(f"stack start FAILED (Run-Docker exit {code}): {error_line(out)}")
         return 1
+    for line in recreate_lines(out):   # T-3599: which containers the start recreated and why, kept in mm-start.log
+        host.say(f"start-desired: {line}")
     # T-2123: the collector's own project, started from its existing image (-StartOnly: never a build, never a
     # recreate of a running collector, so allowed at any time); it joins the app network started just above
     feed_sha = feed_ref(smoke_dir) or sha   # T-2442: the collector's own record

@@ -92,6 +92,53 @@ function writeFailed(service, error) {
   {status: timedOut ? 504 : 502, headers: answerHeaders()});
 }
 
+// T-3599 (owner log 14 Nov 2026 14:59, 15:00, 15:18: each ideas start): Next's rewrite proxy logs every refused call
+// twice as a ten-line error object (proxy-request.js `console.error('Failed to proxy <target>', err)`, then the router's
+// `console.error(err)` of the same rejection). A connection error is now ONE plain line per call, counted per peer
+// for the outage (a gap of OUTAGE_GAP_MS without a refused call starts a new count); both Next lines are dropped for
+// that error only (marked), every other console.error is untouched. The path is logged without its query.
+const OUTAGE_GAP_MS = 60 * 1000;
+const PROXY_LOGGED = Symbol.for('marketmind.proxyUnavailableLogged');
+const outages = new Map();   // peer -> {count, since, last}
+
+function peerOf(target, err) {
+  try {
+    const url = new URL(String(target && (target.href || target)));
+    if (url.host) return url.host;
+  } catch { /* fall back to the socket error's address */ }
+  return err && err.address ? `${err.address}:${err.port}` : 'unknown';
+}
+
+/** The one plain line for a proxied call that reached nobody; `now` (ms) and `log` are injectable for tests. */
+function proxyUnavailableLine(err, req, target, {now = Date.now(), log = (line) => console.warn(line)} = {}) {
+  const peer = peerOf(target, err);
+  const prev = outages.get(peer);
+  const run = prev && now - prev.last <= OUTAGE_GAP_MS ? prev : {count: 0, since: now};
+  run.count += 1;
+  run.last = now;
+  outages.set(peer, run);
+  const route = String((req && req.url) || '').split('?')[0];
+  const why = errorCode(err) === 'ECONNREFUSED' ? 'starting' : 'not answering';
+  const line = `web proxy: ${serviceLabel(serviceOfPath(route))} ${why} (${errorCode(err) || err.name}) `
+    + `${(req && req.method) || 'GET'} ${route} -> ${peer}; refused call ${run.count} since `
+    + `${new Date(run.since).toISOString()}`;
+  log(line);
+  return line;
+}
+
+/** Drops console.error calls that carry an error proxyUnavailableLine already logged (Next's two lines). Idempotent. */
+function installProxyLogFilter(target = console) {
+  if (target.error && target.error.__mmProxyFilter) return false;
+  const error = target.error;
+  const filtered = function proxyFilteredError(...args) {
+    if (args.some((a) => a && typeof a === 'object' && a[PROXY_LOGGED])) return undefined;
+    return error.apply(this, args);
+  };
+  Object.defineProperty(filtered, '__mmProxyFilter', {value: true});
+  target.error = filtered;
+  return true;
+}
+
 /**
  * Wraps the error listeners of Next's rewrite proxy (next/dist/compiled/http-proxy, the only user is proxyRequest):
  * for a connection error on an HTTP response not yet started, the 500 "Internal Server Error" Next writes becomes the
@@ -105,6 +152,10 @@ function installProxyUnavailable(HttpProxy = require('next/dist/compiled/http-pr
   proto.on = function patchedOn(event, listener, ...rest) {
     if (event !== 'error' || typeof listener !== 'function') return on.call(this, event, listener, ...rest);
     return on.call(this, event, function proxyError(err, req, res, ...more) {
+      if (isUnreachable(err) && err && typeof err === 'object' && !err[PROXY_LOGGED]) {   // T-3599: one plain line
+        proxyUnavailableLine(err, req, this && this.options && this.options.target);
+        Object.defineProperty(err, PROXY_LOGGED, {value: true});
+      }
       if (isUnreachable(err) && res && typeof res.setHeader === 'function' && !res.headersSent && !res.writableEnded) {
         const end = res.end;
         const body = JSON.stringify(unavailableBody(serviceOfPath(req && req.url)));
@@ -119,8 +170,9 @@ function installProxyUnavailable(HttpProxy = require('next/dist/compiled/http-pr
     }, ...rest);
   };
   Object.defineProperty(proto, '__mmUnavailable', {value: true});
+  installProxyLogFilter();
   return true;
 }
 
 module.exports = {RETRY_AFTER_S, serviceLabel, serviceOfPath, unavailableBody, backendUnavailable, isUnreachable, neverConnected,
-  writeFailed, installProxyUnavailable};
+  writeFailed, installProxyUnavailable, installProxyLogFilter, proxyUnavailableLine, OUTAGE_GAP_MS};
