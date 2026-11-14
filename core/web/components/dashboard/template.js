@@ -15,7 +15,7 @@ export const DASHBOARD_KPI_HELP = Object.freeze({
   stocks: 'NIFTY 50 companies up and down now, from the exchange. Amber: more falling than rising.',
   sectors: 'Sectors up on average and the leader, from company prices. Amber: fewer than half up.',
   event: 'Next results day, policy decision or expiry, from the exchange calendar. Never red or amber.',
-  news: 'Stories naming your open trades or Desk ideas, from the news feed; held stocks are counted on Trades › Holdings. Never red or amber.',
+  news: 'Trade and Desk idea news, from the feed; held stocks are counted on Trades › Holdings. Never red.',
 });
 
 const n = v => Number(v);
@@ -45,13 +45,13 @@ export function newsCountWords(news) {
 }
 
 /** Up / down / the rest add to the total quoted: "unchanged" only when the feed sends that count, otherwise the rest is
- *  "unchanged or unread" (no move read against yesterday's close). */
+ *  "unchanged or unread" (no move read against yesterday's close); nothing left over says only "of <quoted>". */
 export function breadthRestWords(b) {
   if (!isNum(b?.quoted)) return 'total not supplied';
   const parts = [];
   if (isNum(b.unchanged)) parts.push(`${b.unchanged} unchanged`);
-  if (b.rest > 0 || !parts.length) parts.push(`${b.rest} ${isNum(b.unchanged) ? 'unread' : 'unchanged or unread'}`);
-  return `${parts.join(', ')} · of ${b.quoted}`;
+  if (b.rest > 0) parts.push(`${b.rest} ${isNum(b.unchanged) ? 'unread' : 'unchanged or unread'}`);
+  return parts.length ? `${parts.join(', ')} · of ${b.quoted}` : `of ${b.quoted}`;
 }
 
 /** The phase-aware opening gap (design 8.2): the indicative pre-open price against the close before 09:15 (the

@@ -187,6 +187,24 @@ def test_failure_detail_names_a_failed_windows_script_test_and_why():
     assert "ok   case 3\n" not in detail
 
 
+def test_failure_detail_names_a_failed_vitest_test_and_its_error():
+    """Old behaviour (gate a584a9fd, 14 Nov): a Vitest job's verdict showed only its last 15 lines (one code frame and
+    the counts); the FAIL line naming each failed test and its AssertionError were cut."""
+    log = (" FAIL  tests/t552-dashboard-one-screen.test.jsx > T-552 visuals > breadth is the KPI only\n"
+           "AssertionError: expected { id: 'stocks' } to match object { change: 'of 49' }\n"
+           + "".join(f"     {i}|   code frame line\n" for i in range(40))
+           + " FAIL  tests/t3268-short-screen-text.test.jsx > T-3268 short on-screen text > Options\n"
+           "Error: ENOENT: no such file or directory\n"
+           + "".join(f" ok tests/ok{i}.test.js (3 tests)\n" for i in range(20))
+           + " Test Files  2 failed | 158 passed (160)\n")
+    detail = gs.failure_detail(log)
+    assert " FAIL  tests/t552-dashboard-one-screen.test.jsx > T-552 visuals > breadth is the KPI only" in detail
+    assert "AssertionError: expected { id: 'stocks' }" in detail and "Error: ENOENT" in detail
+    assert " FAIL  tests/t3268-short-screen-text.test.jsx > T-3268 short on-screen text > Options" in detail
+    assert detail.index("AssertionError") < detail.index("--- end of the log:")
+    assert "code frame line" not in detail
+
+
 def test_the_impact_gate_verdict_prints_why_a_guard_shard_failed(tmp_path):
     """Old behaviour (31 Oct, dff9958e): the verdict printed the FAILED lines and the last 15 log lines, sorted with
     the other verdicts, so the guard's assertion text was lost."""

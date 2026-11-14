@@ -38,8 +38,8 @@ export const OPTIONS_KPI_HELP = Object.freeze({
   atm: 'Strike nearest the index, from Kite’s option chain. Amber: expiry day, prices move fast.',
   puts: 'Strike with the most open puts, from Kite’s option chain: crowding, not a floor. Never red.',
   calls: 'Strike with the most open calls, from Kite’s option chain. Amber: small lead, a weak marker.',
-  pcr: 'Open puts ÷ open calls over all recorded strikes, and over the nearest ±5 strikes when read, from Kite’s option chain. Never red; no level is a signal.',
-  straddle: 'Call + put price at the nearest strike, from the chain: approximate breakeven distance at expiry before costs. Never red: a price, not a forecast.',
+  pcr: 'Open puts ÷ open calls from Kite’s chain: all recorded strikes, nearest ±5 when read. Never red.',
+  straddle: 'Call + put, nearest strike, from the chain: rough breakeven at expiry before costs. Never red.',
 });
 
 /** The windows of the puts-vs-calls figures (options.py analytics(): pcr = ALL_RECORDED, the quoted ATM ±20 strikes;
@@ -86,7 +86,7 @@ export function optionsKpis({ symbol, oiQuery, staleAfter = null, closed = false
       change: [isNum(oi?.pcr_atm_5) ? `${PCR_ATM5_WORDS}: ${fixed(oi.pcr_atm_5, 2)}` : '', pcrWords(oi?.pcr)].filter(Boolean).join(' · '), state: 'info',
       help: OPTIONS_KPI_HELP.pcr,
       detail: `${PCR_ALL_WORDS}: ${isNum(oi?.pcr) ? fixed(oi.pcr, 2) : 'not reported'} · ${PCR_ATM5_WORDS}: ${isNum(oi?.pcr_atm_5) ? fixed(oi.pcr_atm_5, 2) : 'not reported'}`,
-      source: src('open put positions divided by open call positions over all recorded strikes, and over the nearest strike and 5 strikes on each side when read') }),
+      source: src('open puts divided by open calls over all recorded strikes, and the nearest ±5 strikes when read') }),
     kpi('straddle', STRADDLE_LABEL, isNum(st.combined_premium) ? fixed(st.combined_premium, 1) : null, {
       unit: 'pts', change: isNum(st.decay_pct) ? `down ${fixed(st.decay_pct, 1)}% today` : word(st.status), state: 'info',
       help: OPTIONS_KPI_HELP.straddle,
