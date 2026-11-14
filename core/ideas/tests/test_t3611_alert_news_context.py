@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import sqlite3
 import threading
-import time
 from datetime import date, datetime, timedelta
 
 import pytest
@@ -142,21 +141,18 @@ def test_ai_down_is_news_unavailable_once_and_the_answer_comes_later_without_tou
 
 def test_the_desk_pass_never_waits_for_the_ai_service(store, monkeypatch):
     _ready(store)
-    release = threading.Event()
+    release, finished = threading.Event(), threading.Event()
 
     def hangs(*args):
         release.wait(5)
+        finished.set()
         return None
-    started = time.monotonic()
     assert news_context.kick(store, at("10:02:30"), fetch=hangs) is True
-    assert time.monotonic() - started < 0.5                          # returned at once
+    assert not finished.is_set()                                     # returned while the AI read still hangs
     assert news_context.kick(store, at("10:02:31"), fetch=hangs) is False   # one run at a time
     release.set()
-    for _ in range(100):
-        if news_context._run_lock.acquire(blocking=False):
-            news_context._run_lock.release()
-            break
-        time.sleep(0.02)
+    assert news_context._run_lock.acquire(timeout=5)                 # the background run ends and lets go
+    news_context._run_lock.release()
     monkeypatch.setattr(news_context, "configured", lambda: False)
     assert news_context.kick(store, at("10:02:32"), fetch=hangs) is False   # no AI client here: nothing is asked
     with store.connect() as conn:

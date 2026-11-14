@@ -25,7 +25,6 @@ import logging
 import os
 import sqlite3
 import threading
-import time
 from datetime import datetime
 from typing import Callable, Iterable
 
@@ -172,7 +171,8 @@ def attach_in(conn: sqlite3.Connection, session: str, now: datetime, *, fetch: C
     counts = {"at_send": 0, "unavailable": 0, "later": 0, "reads": 0}
     if not has_table(conn) or not service.has_sent_messages(conn):
         return counts
-    mono = time.monotonic() if mono is None else mono
+    from ideas import clock
+    mono = clock.monotonic() if mono is None else mono
     sent = service.sent_messages(conn, session=session)
     have = rows_of(conn, [m["alert_id"] for m in sent])
     states = {k[1]: v for k, v in service.lifecycle_of(conn, [(session, m["idea_id"]) for m in sent]).items()}
