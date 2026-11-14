@@ -29,7 +29,7 @@ import ReplaySlider from './ReplaySlider';
 import TakeThis from './TakeThis';
 import WaitingActions from './WaitingActions';
 import {isTrustedAppHostname} from '@/lib/backend-transport';
-import {ageText, caseView, dayBanner, defaultRow, deskMode, deskRead, deskSections, focusRow, kpiLine, myStrategyCount,
+import {ageText, caseView, newsView, dayBanner, defaultRow, deskMode, deskRead, deskSections, focusRow, kpiLine, myStrategyCount,
   needsYouCount, onlyMine, partLines, replaySteps, rowsAt, scannerLine, toneOf, INSTRUMENTS, SIDES, segmentSections,
   segmentButtonCounts, segmentCountWords} from './desk-view-model';
 import {baseTitle, setPageTitle} from '@/components/alerts-global/tab-title';
@@ -105,6 +105,19 @@ export function RowCase({view}) {
   </div>;
 }
 
+/** T-3611 step 5: the alert's news context, drawn apart from the setup's own status: a warning, never an invalidation. */
+export function NewsBox({news}) {
+  if (!news) return null;
+  return <div className={styles.rowCase} data-testid="desk-case-news" data-kind="news-warning" data-tone={news.tone}>
+    <h3 className={styles.caseSub}>News at the alert</h3>
+    <p className={styles.why} data-testid="desk-news-text">{news.text}</p>
+    {news.links.length ? <ul className={styles.whyList} data-testid="desk-news-links">{news.links.map(l =>
+      <li key={l.url}><a href={l.url} target="_blank" rel="noopener noreferrer">{l.title}</a>{l.official ? ' (official)' : ''}</li>)}</ul> : null}
+    {news.later.map(w => <p key={w} className={styles.why} data-testid="desk-news-later">{w}</p>)}
+    {news.note ? <p className={styles.dim}>{news.note}</p> : null}
+  </div>;
+}
+
 /** `take`: owner 12 Nov 2026, a live idea's "Take this?" summary (./TakeThis.jsx); it carries the row's entry, stop,
  *  T1 and verdict, so the plain numbers and why line are drawn only for any other row, and the served case (RowCase)
  *  adds why it fired and the further levels. A row with a case shows it in place of its numbers (the list has them). */
@@ -121,6 +134,7 @@ export function DeskCase({row, now, actions = null, take = null}) {
     {age ? <p className={styles.dim}>{`${age} ago`}</p> : null}
     {!take && row.why && !view?.why.length ? <p className={styles.why} data-testid="desk-case-why">{row.why}</p> : null}
     <RowCase view={view} />
+    <NewsBox news={newsView(row)} />
     {row.href ? <a className="ui-btn" href={row.href}>Open on Trades ›</a> : null}
     {actions}
   </section>;

@@ -596,6 +596,37 @@ def create_app(
             return {"schema_version": news_history.SCHEMA, "known_before": moment.isoformat(), "status": "UNAVAILABLE",
                     "reason": f"the AI news store could not be read ({type(exc).__name__})", "items": [], "returned": 0}
 
+    @app.get("/v1/news/context")
+    def news_context(at: str, symbol: str, side: str = "", lookback_hours: int = 24,
+                     client: str = Depends(client_guard)) -> dict:
+        """T-3611 step 5: one alert's news context as the store knew it at ``at`` (aiad.news.context): the events
+        linked to ``symbol`` and their known effect against ``side`` (BULLISH / BEARISH). Information only. Read-only."""
+        import sqlite3
+        from datetime import UTC, datetime
+
+        from aiad.news import context as news_context_read
+        from aiad.news import store as news_store
+
+        require_capability(client, "news/read")
+        try:
+            moment = datetime.fromisoformat(at.replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail="at must be an ISO date-time") from exc
+        if not symbol.strip():
+            raise HTTPException(status_code=422, detail="symbol is required")
+        moment = moment if moment.tzinfo else moment.replace(tzinfo=UTC)
+        try:
+            conn = news_store.connect()
+            try:
+                return news_context_read.read(conn, moment, symbol, side,
+                                              lookback_hours=max(1, min(72, lookback_hours)))
+            finally:
+                conn.close()
+        except sqlite3.Error as exc:
+            return news_context_read.build({"status": "UNAVAILABLE", "items": [],
+                                            "reason": f"the AI news store could not be read ({type(exc).__name__})"},
+                                           symbol, side, moment)
+
     @app.get("/v1/news/releases")
     def news_releases(since: str, limit: int = 200, client: str = Depends(client_guard)) -> dict:
         """T-3611: scheduled releases' own announcements as first seen (aiad.news.releases), for core market_events to

@@ -1012,7 +1012,32 @@ def sent_evidence(item: dict, track: dict, now: datetime, cfg: dict) -> dict:
         "valid_until_basis": "entry window" if lane.get("window_end") else (
             "idea" if detail.get("valid_until") else None),
         "decision_support": "Decision support only: no order was or will be placed, modified or cancelled.",
+        # T-3611 step 5: what the alert's news context reads (ideas/alerts/news_context.py): its instrument, its side and
+        # core's event window as the card had it when sent (a scheduled event before expiry / within the hold)
+        "underlying": pay.get("symbol") or contract.get("underlying") or item.get("symbol"),
+        "direction": _direction_of(pay, contract),
+        "event_window": _event_window(item),
     }
+
+
+def _direction_of(pay: dict, contract: dict) -> int | None:
+    """+1 bullish / -1 bearish / None of the idea (direction_arbiter.direction; an option idea without a side is a
+    bought option, as the level check reads it). A multi-leg idea has no one side: None."""
+    from ideas.ideas.direction_arbiter import direction
+    if isinstance(pay.get("legs"), list) and pay["legs"]:
+        return None
+    kind = "OPTION" if contract.get("option_type") else str(pay.get("kind") or "").upper() or None
+    side = str(pay.get("side") or "").upper()
+    side = side if side in ("BUY", "SELL") else "BUY" if kind == "OPTION" else None
+    return direction(kind, side, contract)
+
+
+def _event_window(item: dict) -> dict | None:
+    """The card's event annotation as it was when sent (event_check.for_card's state, detail and window)."""
+    check = item.get("event_check") if isinstance(item.get("event_check"), dict) else None
+    if check is None:
+        return None
+    return {k: check.get(k) for k in ("state", "flag", "detail", "window") if check.get(k) is not None}
 
 
 # T-2431 (owner 30 Oct 2026): why no card is Ready to take, counted by the step of the one rule above that stopped each

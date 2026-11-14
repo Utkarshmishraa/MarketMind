@@ -158,6 +158,17 @@ export const rowChips = row => (Array.isArray(row?.chips) ? row.chips.filter(c =
 /** The row's short lines as served (risk and Ready since, backtest advice, paper, alert vs now, levels age, own lines). */
 export const rowLines = row => (Array.isArray(row?.lines) ? row.lines.filter(l => typeof l === 'string' && l) : []);
 
+/** T-3611 step 5: a sent alert's news context as served (desk_view.news_row): its words, tone, the note that news is a
+ *  warning and never a change to the setup, its evidence links (http(s) only) and later news lines; null without one. */
+export function newsView(row) {
+  const n = row?.news && typeof row.news === 'object' ? row.news : null;
+  if (!n || typeof n.text !== 'string' || !n.text) return null;
+  const links = (Array.isArray(n.links) ? n.links : []).filter(l => l && typeof l.url === 'string' && /^https?:\/\//.test(l.url))
+    .map(l => ({title: String(l.title || 'Report'), url: l.url, official: Boolean(l.official)}));
+  const later = (Array.isArray(n.later) ? n.later : []).filter(x => typeof x === 'string' && x);
+  return {text: n.text, tone: n.tone || 'mute', note: String(n.note || ''), links, later};
+}
+
 /** How many idea rows are the owner's own setups (the My strategy filter's count). */
 export const myStrategyCount = sections => (sections || []).reduce((n, s) => n + s.rows.filter(r => r.my_strategy).length, 0);
 /** The sections with only the owner's own setups (the filter on); the bands stay, each with its own count. */
@@ -184,6 +195,8 @@ export function screenStrings(body, now) {
     out.push(r.label, r.status, r.why || '', numbersLine(r, now), ...rowChips(r).map(c => c.text), ...rowLines(r), settingLine(r));
     const c = caseView(r);
     if (c) out.push(c.whyTitle, ...c.why, ...c.levels.flatMap(l => [l.name, l.value, l.sub || '']));
+    const n = newsView(r);
+    if (n) out.push(n.text, n.note, ...n.links.map(l => l.title), ...n.later);
   }
   if (body?.day?.text) out.push(body.day.text);
   return out.filter(Boolean);
