@@ -1,8 +1,7 @@
 """
 Shared DB helper used by all wealth-enhancement services.
 
-Reads DB_PATH from the environment (same default as knowledge_repository.py
-and ticker_intelligence_service.py) and runs the 001_add_wealth_features.sql
+Reads DB_PATH from the environment (same default as knowledge_repository.py) and runs the 001_add_wealth_features.sql
 migration once on first import.
 """
 

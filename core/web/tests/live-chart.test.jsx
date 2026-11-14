@@ -139,7 +139,7 @@ describe('T-1919 Charts stock search in the pick bar', () => {
     const chart = readFileSync(path.join(here, '../components/chart/ChartsPage.jsx'), 'utf8');
     expect(chart).toMatch(/onStockPick=\{sym => \{ setStock\(''\); choose\(\{kind: 'stock', symbol: sym\}\); \}\}/);
     expect(chart).toMatch(/stockChoices=\{tickers\.data\?\.items \|\| \[\]\}/);
-    expect(chart).toMatch(/useDataset\('tickerUniverse'\)/);
+    expect(chart).toMatch(/useDataset\('stockList'\)/);
   });
 });
 

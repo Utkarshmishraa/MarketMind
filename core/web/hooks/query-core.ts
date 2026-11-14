@@ -101,9 +101,9 @@ export const DATASETS = {
   // T-1510: the session's ideas list (News "mine" reads it; the start-up warm builds it). T-2877 (owner 5 Nov: every idea
   // is listed): every idea of the session, not only the notified ones (an idea kept silent is Being tested on paper)
   deskIdeas: {base: 'orchestrator', path: '/api/ideas/list?mode=live&limit=400&session=latest&carry=true', intervalMs: 60_000},
-  // T-1919: Charts reuses the server's read-only ticker universe; no stock catalogue endpoint of its own. T-1941: the
-  // server route is /tickers/universe (no /api prefix, like /session/today); /api/... 404s through /api/broker.
-  tickerUniverse: {base: 'server', path: '/tickers/universe', intervalMs: 300_000},
+  // T-1919 / T-3610: the Charts and Market insight stock search: the NSE stocks of market-data's Kite instrument list
+  // (GET /api/market/stocks through its allow-list relay; was the broker's ticker scanner universe). No quotes.
+  stockList: {base: 'next', path: '/api/market-data/market/stocks', intervalMs: 300_000},
   topIdeas: {base: 'orchestrator', path: '/api/ideas/list/top?n=10', intervalMs: 60_000},
   // T-2449: Market insight's "our past ideas" on a symbol: the newest notified ideas of every session (no events), filtered
   // on the page; the same ideas list the Desk reads, without its session filter

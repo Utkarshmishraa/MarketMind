@@ -10,8 +10,6 @@ once the 5-minute in-memory cache expired. Each yfinance probe of an unknown tic
 
 from __future__ import annotations
 
-import contextlib
-import sqlite3
 import sys
 import urllib.error
 import urllib.request
@@ -29,7 +27,6 @@ for candidate in (AI_APP_ROOT,):
 import yfinance  # noqa: E402
 
 from src.services import broker_positions, data_fetcher, insight_data_client, market_data_service  # noqa: E402
-import src.services.ticker_intelligence_service as tis  # noqa: E402
 
 
 class _EmptyTicker:
@@ -45,15 +42,6 @@ class _EmptyTicker:
 @pytest.fixture
 def isolated_providers(monkeypatch, tmp_path):
     calls: Counter = Counter()
-
-    def _db():
-        db = sqlite3.connect(":memory:")
-        db.execute("CREATE TABLE ticker_universe (symbol TEXT, last_snapshot TEXT, last_analyzed_at TEXT, exchange TEXT)")
-        return contextlib.closing(db)
-
-    monkeypatch.setattr(tis, "_db_initialized", True)
-    monkeypatch.setattr(tis, "connect_db", lambda _path, timeout=5: _db())
-    monkeypatch.setattr(tis, "_db_path", lambda: ":memory:")
 
     monkeypatch.setattr(data_fetcher, "_CANDLE_DIR", tmp_path)
     monkeypatch.setattr(data_fetcher, "_has_kite_credentials", lambda: True)

@@ -1,12 +1,6 @@
 from fastapi import APIRouter, Body, WebSocket, WebSocketDisconnect
 import asyncio
 from src.services.system_health import get_liveness_status, get_readiness_status
-from src.services.ticker_intelligence_service import (
-    get_ticker_scan_status,
-    trigger_ticker_scan,
-    sync_ticker_universe,
-    list_ticker_universe,
-)
 from src.services import offline_data_store
 from src.services.zerodha_service import get_holdings_readonly, get_portfolio_analysis
 from src.services.candle_sync import sync_symbol

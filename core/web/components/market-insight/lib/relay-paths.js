@@ -22,6 +22,8 @@ const ALLOWED = [
   /^provider\/status$/,
   // T-2456 part 2: ONE stock's day change on Options (market-data's bounded NSE quote batch, stream first; read only)
   /^market\/quotes$/,
+  // T-3610: the NSE stock list (symbol + company name) of the Charts and Market insight search
+  /^market\/stocks$/,
 ];
 
 // Query strings are rebuilt from known keys with simple values only (no free text reaches the service).

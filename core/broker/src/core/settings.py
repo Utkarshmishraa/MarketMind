@@ -87,8 +87,6 @@ class ServerSettings:
     request_log_query_string: bool
     request_log_headers: bool
 
-    scanner_enabled: bool
-
     chroma_path: Path
     chroma_collection: str
     embedding_model: str
@@ -149,11 +147,6 @@ def load_settings() -> ServerSettings:
         request_log_headers=_env_bool(
             "SERVER_REQUEST_LOG_HEADERS",
             False,
-        ),
-
-        scanner_enabled=_env_bool(
-            "ENABLE_TICKER_SCANNER",
-            True,
         ),
 
         chroma_path=chroma_path,

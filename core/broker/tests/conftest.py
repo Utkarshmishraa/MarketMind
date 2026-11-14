@@ -22,7 +22,6 @@ from pathlib import Path
 import pytest
 
 # Must run before test modules are imported (collection), so module-level create_app() calls cannot start them.
-os.environ["ENABLE_TICKER_SCANNER"] = "0"
 os.environ["STARTUP_WARM_ENABLED"] = "false"   # T-3020: no start-up self-reads (test_t3020_startup_warm.py runs it)
 
 

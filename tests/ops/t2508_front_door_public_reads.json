@@ -40,8 +40,6 @@
   "/api/broker/settings",
   "/api/broker/sources",
   "/api/broker/system/links",
-  "/api/broker/tickers/scan/status",
-  "/api/broker/tickers/universe",
   "/api/broker/wealth/macro/latest",
   "/api/broker/wealth/regime/current",
   "/api/broker/zerodha/candles/history",

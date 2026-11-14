@@ -1,14 +1,14 @@
 import {describe, expect, it} from 'vitest';
 import {stockChoices} from '../components/chart/stock-search.js';
 import {DATASETS, datasetUrl} from '../hooks/query-core';
+import {insightRelayPath} from '../components/market-insight/lib/relay-paths.js';
 
 describe('Charts stock search', () => {
-  it('uses the existing read-only server universe read', () => {
-    expect(DATASETS.tickerUniverse).toMatchObject({base: 'server', path: '/tickers/universe'});
-  });
-  it('T-1941: reads the server route /tickers/universe (server ticker_controller; the /api prefix 404s through /api/broker)', () => {
-    expect(datasetUrl('tickerUniverse')).toMatch(/\/tickers\/universe$/);
-    expect(datasetUrl('tickerUniverse')).not.toContain('/api/');
+  it('T-3610: reads the stock list of market-data (its allow-list relay), not the retired broker ticker universe', () => {
+    expect(DATASETS.stockList).toMatchObject({base: 'next', path: '/api/market-data/market/stocks'});
+    expect(datasetUrl('stockList')).toBe('/api/market-data/market/stocks');
+    expect(insightRelayPath(['market', 'stocks'])).toBe('/api/market/stocks');
+    expect(datasetUrl('stockList')).not.toContain('tickers');
   });
   const body = {items: [
     {symbol: 'TCS', companyName: 'Tata Consultancy Services'},

@@ -387,35 +387,5 @@ def test_retired_calibration_routes_are_gone_and_signal_params_are_fixed():
                           ("get", "/wealth/backtest/calibration/profiles"), ("get", "/wealth/backtest/calibration/history")):
         assert getattr(client, method)(route).status_code in (404, 405), route
     from src.services.signal_params import SIGNAL_PARAMS
-    assert SIGNAL_PARAMS["buy_score_threshold"] == 0.75 and SIGNAL_PARAMS["actionable_confidence_floor"] == 0.80
-    assert len(SIGNAL_PARAMS) == 64
-
-
-def test_ticker_scan_run_endpoint_triggers_background_scan(monkeypatch):
-    from src.controllers import news_controller
-
-    monkeypatch.setattr(
-        news_controller,
-        "trigger_ticker_scan",
-        lambda force_universe_refresh=False, max_symbols=None: {
-            "accepted": True,
-            "running": True,
-            "message": "Ticker scan started.",
-            "symbolsScanned": 0,
-            "alertsCreated": 0,
-            "durationMs": 0,
-            "source": "manual_trigger",
-        },
-    )
-
-    app = create_app()
-    client = TestClient(app)
-
-    response = client.post("/tickers/scan/run?force_universe_refresh=true&max_symbols=25")
-
-    assert response.status_code == 200
-    body = response.json()
-    assert body["accepted"] is True
-    assert body["running"] is True
-    assert body["source"] == "manual_trigger"
-
+    assert SIGNAL_PARAMS["buy_score_threshold"] == 0.75 and "actionable_confidence_floor" not in SIGNAL_PARAMS
+    assert len(SIGNAL_PARAMS) == 55

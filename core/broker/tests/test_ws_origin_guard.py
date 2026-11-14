@@ -18,7 +18,6 @@ from src.controllers import news_controller  # noqa: E402
 @pytest.fixture
 def client(monkeypatch):
     # SIMULATED data only: no broker or scan access.
-    monkeypatch.setattr(news_controller, "get_ticker_scan_status", lambda: {"state": "SIMULATED"})
     monkeypatch.setattr(news_controller, "get_holdings_readonly", lambda _p: ([{"symbol": "SIMULATED"}], "snapshot", False))
     monkeypatch.setattr(news_controller, "get_live_prices", lambda _s=None: {"source": "none", "prices": []})
     return TestClient(create_app())

@@ -74,7 +74,7 @@ export function IndexRow({subject}) {
 /** Find a stock or an option contract: stocks of the loaded ticker universe, and contracts from the one in-memory search. */
 function ContractSearch() {
   const [query, setQuery] = useState('');
-  const universe = useDataset('tickerUniverse');
+  const universe = useDataset('stockList');
   const picks = useMemo(() => symbolPicks({universe: universe.data, query}), [universe.data, query]);
   // owner 30 Oct 23:30: "nifty nov 23000 ce" finds the option contracts too (the in-memory contract search of the
   // Kite instrument list, GET /api/ideas/watch/search; no Kite call per keystroke); a contract opens on Charts
