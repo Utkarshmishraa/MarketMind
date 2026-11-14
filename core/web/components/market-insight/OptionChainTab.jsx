@@ -9,11 +9,13 @@ import { fixed } from '@/lib/ui-core/money.js';
 import { MODEL_IV_LABEL, OI_ANALYTICS_PCR5_WINDOW, OI_ANALYTICS_PCR_WINDOW, modelIvNote } from './lib/labels';
 import { ContractLink } from '@/components/chart/quick-view-context';
 
-/** T-1475: one chain leg as the Contract quick view's contract (the chain's own snapshot facts: price, OI, IV, bid / ask). */
+/** T-1475: one chain leg as the Contract quick view's contract (the chain's own snapshot facts: price, OI, IV, bid / ask).
+ *  The price's time is the leg's own quote time (options.py: timestamp, else lastTradeTime), never the chain's snapshot
+ *  time, which stays separate as snapshotAt; a leg with neither has no time (the quick view says "Time unknown"). */
 export function chainLegContract(c, k, leg, side) {
   return { symbol: leg?.tradingsymbol, exchange: 'NFO', kind: 'OPTION', underlying: c?.symbol, strike: k, optionType: side, expiry: c?.expiry,
     label: `${c?.symbol || ''} ${fmtStrike(k)} ${side}${c?.expiry ? ` · exp ${c.expiry}` : ''}`.trim(),
-    facts: { ltp: leg?.lastPrice, ltpAt: c?.timestamp, ltpSource: 'option chain snapshot', oi: leg?.openInterest, iv: leg?.impliedVolatility,
+    facts: { ltp: leg?.lastPrice, ltpAt: leg?.timestamp || leg?.lastTradeTime || null, snapshotAt: c?.timestamp || null, ltpSource: 'option chain snapshot', oi: leg?.openInterest, iv: leg?.impliedVolatility,
       bid: leg?.bidprice, ask: leg?.askPrice, volume: leg?.totalTradedVolume } };
 }
 

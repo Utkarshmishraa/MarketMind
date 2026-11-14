@@ -4,7 +4,7 @@
 // matter, and what do options cost to buy now. Pure: no fetch, no React. Every figure is one the page already serves:
 // - the lean and its strength: the market-data service's rule decision for this index (direction-meter.js: its score,
 //   its word and its input votes) and the near-price position changes (options-model nearPriceLead);
-// - puts vs calls, the most crowded put and call strikes, max pain, the expected move: the oi/analytics read;
+// - puts vs calls, the most crowded put and call strikes, max pain, the straddle premium at the nearest strike: the oi/analytics read;
 // - the expiry: lib/market-calendar expiryInfo; the volatility: the option chain's model value (lib/charts ivCardFact).
 // No new market rule: no threshold here turns a number into "buy" or "avoid" (nothing is tested on past data yet, and
 // D-004 asks for a primary source for any rule). The buying sentence states option arithmetic only: a call and a put
@@ -14,7 +14,8 @@ import { chainWalls } from '@/lib/option-context';
 import { expiryWords } from '@/lib/market-calendar';
 import { fixed } from '@/lib/ui-core/money.js';
 import { numberText } from '@/lib/ui-core/fact-format.js';
-import { pcrWords } from './options-model';
+import { PCR_ALL_WORDS, STRADDLE_DETAIL, pcrWords } from './options-model';
+import { scoreWords } from './direction-meter';
 
 const isNum = v => typeof v === 'number' && Number.isFinite(v);
 const ptsAway = v => `${numberText(Math.abs(Math.round(v)))} pts`;
@@ -26,7 +27,7 @@ export const CHECK_NOTE = 'Plain reading of the figures below. The direction sco
 function leanLine(name, meter, near) {
   if (meter && meter.score !== null && meter.lean) {
     const head = meter.lean === 'neutral' ? `${name} has no clear lean` : `${name} leans ${meter.lean}`;
-    return { lean: meter.lean, text: `${head}: direction score ${meter.score} of 100 (50 = neutral); its inputs vote ${meter.agreement}.` };
+    return { lean: meter.lean, text: `${head}: direction ${scoreWords(meter.score)}; its inputs vote ${meter.agreement}.` };
   }
   if (near?.lean) {
     const lean = near.lean === 'mixed' ? 'neutral' : near.lean;
@@ -36,7 +37,7 @@ function leanLine(name, meter, near) {
   return { lean: null, text: `${name}: no direction reading yet (the direction score and the near-price positions are not read).` };
 }
 
-/** The strength sentence: do the near-price position changes agree with the lean, and puts vs calls near the price. */
+/** The strength sentence: do the near-price position changes agree with the lean, and puts vs calls (all recorded strikes). */
 function strengthLine(lean, meter, near, pcr) {
   const parts = [];
   const scored = meter && meter.score !== null && meter.lean;
@@ -47,7 +48,7 @@ function strengthLine(lean, meter, near, pcr) {
     else if (lean === 'neutral') parts.push(`New positions near the price lean ${nearLean}`);
     else parts.push(`New positions near the price lean ${nearLean}, against the score`);
   } else if (!near?.lean) parts.push('Near-price positions not read yet');
-  if (isNum(pcr)) parts.push(`puts vs calls ${fixed(pcr, 2)} (${pcrWords(pcr) === 'even' ? 'even' : `${pcrWords(pcr)} open`})`);
+  if (isNum(pcr)) parts.push(`puts vs calls ${fixed(pcr, 2)} over ${PCR_ALL_WORDS} (${pcrWords(pcr) === 'even' ? 'even' : `${pcrWords(pcr)} open`})`);
   if (!parts.length) return null;
   const text = parts.join('; ');
   return `${text[0].toUpperCase()}${text.slice(1)}.`;
@@ -66,16 +67,16 @@ function levelsLine(oi, spot) {
   return `${text[0].toUpperCase()}${text.slice(1)}. Crowded strikes, not proven price barriers.`;
 }
 
-/** The buying sentence: the expiry, the expected move by then and the volatility (arithmetic, no verdict). */
+/** The buying sentence: the expiry, the straddle premium at the nearest strike (call + put price at the nearest strike, so the approximate
+ *  breakeven distance at expiry before costs, not a forecast move) and the volatility (arithmetic, no verdict). */
 function buyingLine(oi, expiry, iv) {
   const st = oi?.straddle || {};
   const vol = iv ? ` (volatility ${iv})` : '';
   const when = expiry?.isExpiryDay ? 'Expiry today: option prices and volatility are unstable with under 1 day left'
     : expiryWords(expiry) || 'Expiry not read yet';
-  if (!isNum(st.combined_premium)) return `${when}; the expected move is not in this read yet.`;
-  const move = `±${fixed(st.combined_premium, 1)} pts`;
+  if (!isNum(st.combined_premium)) return `${when}; the straddle premium at the nearest strike is not in this read yet.`;
   const at = isNum(st.atm_strike) ? ` at ${numberText(st.atm_strike)}` : '';
-  return `${when}. Expected move ${move} by expiry${vol}: a call and a put bought${at} together gain at expiry only beyond that.`;
+  return `${when}. Straddle premium at the nearest strike · ${fixed(st.combined_premium, 1)} pts${vol}: ${STRADDLE_DETAIL}; a call and a put bought${at} together gain at expiry only beyond that.`;
 }
 
 /**

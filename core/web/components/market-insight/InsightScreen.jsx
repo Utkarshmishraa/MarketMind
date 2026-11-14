@@ -46,7 +46,7 @@ const ChainView = dynamic(() => import('./OptionChainTab').then(m => m.ChainView
 
 // T-1402 (T-1394 spec 6.4), T-2507 (design 8.2, "Where are option positions building?"): Options on the one-layout
 // template: a KPI strip from ONE read of oi/analytics (Nearest strike with its expiry, Most put / call positions at, Puts vs
-// calls · near price, Expected move by expiry), the cards in urgency order (watch: Positions by strike with max pain and the
+// calls · all recorded strikes, Straddle premium · nearest strike), the cards in urgency order (watch: Positions by strike with max pain and the
 // spot marked, Change in positions today, Near-price signals; info: What this means, Easy to trade?, Find a contract) and
 // the drawers (the chart and table drawers, Rules and reference). The index's day is the Dashboard's and its price the
 // header's: not here. The research page's index picker and ?index= pick the index; deep links ?q=&strike=&view=pvo&date=&at=

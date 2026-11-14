@@ -64,7 +64,7 @@ export const FACE_TERMS = Object.freeze([
   { id: 'wall', rx: /\bmost (?:calls|puts|call positions|put positions|open)\b/i },
   { id: 'maxpain', rx: /\bmax pain\b/i },
   { id: 'atm', rx: /\bnearest strike\b/i },
-  { id: 'straddle', rx: /\bexpected move\b/i },
+  { id: 'straddle', rx: /\bstraddle premium\b|\bexpected move\b/i },
   { id: 'iv', rx: /\bvolatility\b/i },
   { id: 'written', rx: /\bwritten\b|\bwriters?\b/i },
   { id: 'lot', rx: /\blots?\b/i },
