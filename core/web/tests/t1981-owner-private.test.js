@@ -1,11 +1,10 @@
 // T-1981 (owner 26 Oct 2026): testers must not see the owner's trades or P&L anywhere. The front door (middleware.js +
-// lib/owner-private.mjs) refuses every personal read and strips every mixed ideas read for anyone who is not the
-// owner (tester, viewer: fail closed); the owner is unchanged.
+// lib/owner-private.mjs) refuses every personal read and (T-3383) every trade idea, AI trade note and sizing read for
+// anyone who is not the owner (tester, viewer: fail closed); the owner is unchanged.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 import { middleware } from '../middleware.js';
-import { PRIVATE_LINE, privateReadRefused, privateStripPath, stripPrivate } from '../lib/owner-private.mjs';
-import { GET as privateRead } from '../app/api/private-read/[...path]/route.js';
+import { OWNER_ONLY_LINE, PRIVATE_LINE, ownerOnlyRefused, privateReadRefused } from '../lib/owner-private.mjs';
 
 const TS = 'utkarsh-1.tailfa041a.ts.net';
 const OWNER = 'owner@example.com';
@@ -51,20 +50,60 @@ const REFUSED = [
   '/api/broker/finance/transactions',
   '/api/broker/ws/portfolio',
 ];
-const STRIPPED = {
-  '/api/ideas/monitor?mode=live&view=desk': '/api/private-read/monitor',
-  '/api/ideas/monitor?mode=live&view=alerts': '/api/private-read/monitor',
-  '/api/ideas/inbox': '/api/private-read/inbox',
-  '/api/ideas/inbox/ev-1?mode=live': '/api/private-read/inbox/ev-1',
-  '/api/ideas/alerts': '/api/private-read/alerts',
-  '/api/ideas/alerts/history?date=2026-10-26': '/api/private-read/alerts/history',
-  '/api/ideas/desk/view': '/api/private-read/desk/view',   // T-3266: the Desk's one read (session outcomes went with the old Desk)
-  '/api/ideas/day-review': '/api/private-read/day-review',
-  '/api/ideas/desk/idea/E1': '/api/private-read/desk/idea/E1',   // owner 9 Nov: the selected idea's case cards
-};
 const rewriteOf = (response) => {
   const to = response.headers.get('x-middleware-rewrite');
   return to ? new URL(to).pathname : null;
+};
+
+// T-3383 (compliance: owner 30 Oct no public broadcast; SEBI RA review 12 Nov): trade ideas with levels, AI trade notes
+// and sizing, owner only. The T-1981 mixed reads (served stripped before) are refused whole since: each is an idea read.
+const OWNER_ONLY = [
+  '/api/ideas/monitor?mode=live&view=desk',
+  '/api/ideas/monitor?mode=live&view=alerts',
+  '/api/ideas/inbox',
+  '/api/ideas/inbox/ev-1?mode=live',
+  '/api/ideas/alerts',
+  '/api/ideas/alerts/history?date=2026-10-26',
+  '/api/ideas/desk/view',   // T-3266: the Desk's one read
+  '/api/ideas/desk/view?testRun=run-1',
+  '/api/ideas/day-review',
+  '/api/ideas/desk/idea/E1',   // owner 9 Nov: the selected idea's case cards (levels, plan, size)
+  '/api/ideas/list?mode=live&limit=400&session=latest&carry=true',
+  '/api/ideas/list/top',
+  '/api/ideas/list/index-near-misses',
+  '/api/ideas/list/I1/chart',
+  '/api/ideas/list/I1/review',
+  '/api/ideas/next-up',
+  '/api/ideas/premarket-plan',
+  '/api/ideas/premarket-plan/watchlist-live',
+  '/api/ideas/signals',
+  '/api/ideas/signal-engine',
+  '/api/ideas/scanner',
+  '/api/ideas/events',
+  '/api/ideas/evidence/D1',
+  '/api/ideas/history',
+  '/api/ideas/paper-trades',
+  '/api/ideas/paper-today',
+  '/api/ideas/paper-ledger/sessions/2026-11-13',
+  '/api/ideas/performance/records',
+  '/api/ideas/desk/ai/explain?event_id=E1',   // AI trade notes
+  '/api/ideas/ai-validations',
+  '/api/ideas/ask/evidence?symbol=NIFTY',
+  '/api/ideas/option-guide?symbol=NIFTY&side=BUY&stop=100',   // sizing: the strike and its fit to the day budget
+  '/api/trades/active',
+  '/api/trades/paper-log',
+  '/api/broker/wealth/recommendations',
+  '/api/broker/wealth/recommendations/INFY',
+  '/api/broker/tickers/alerts',
+  '/api/broker/tickers/crossovers',
+  '/api/broker/tickers/INFY/analysis',
+];
+// the AI asks a viewer could send before (lib/service-write-routes.js VIEW_ONLY_ALLOWED), at both of their addresses
+const OWNER_ONLY_ASKS = ['/api/ideas/desk/ai/ask', '/api/ideas/ask', '/api/ideas/ask/stream',
+  '/api/service-write/ideas/desk/ai/ask', '/api/service-write/ideas/ask/stream'];
+const post = (path, who) => {
+  const r = request(path, who);
+  return new NextRequest(r.url, { method: 'POST', headers: r.headers, body: '{}' });
 };
 
 describe('the front door keeps the owner trades private', () => {
@@ -81,26 +120,41 @@ describe('the front door keeps the owner trades private', () => {
     }
   });
 
-  it('serves every mixed ideas read stripped for a tester', async () => {
+  it('T-3383: refuses every trade idea, AI trade note and sizing read for a tester and a viewer', async () => {
     process.env.MIA_OWNER_TAILSCALE_LOGINS = OWNER;
-    for (const [path, to] of Object.entries(STRIPPED)) {
-      const response = await middleware(request(path, TESTER));
-      expect(rewriteOf(response), path).toBe(to);
+    for (const who of [TESTER, VIEWER]) {
+      for (const path of OWNER_ONLY) {
+        const response = await middleware(request(path, who));
+        expect(response.status, path).toBe(403);
+        expect(rewriteOf(response), path).toBe(null);
+        expect(await response.json(), path).toEqual({ detail: OWNER_ONLY_LINE, private: true });
+      }
+    }
+  });
+
+  it('T-3383: refuses a viewer\'s AI ask at both addresses (it was a view-only write before)', async () => {
+    process.env.MIA_OWNER_TAILSCALE_LOGINS = OWNER;
+    for (const path of OWNER_ONLY_ASKS) {
+      const response = await middleware(post(path, VIEWER));
+      expect(response.status, path).toBe(403);
+      expect(await response.json(), path).toEqual({ detail: OWNER_ONLY_LINE, private: true });
+      expect(ownerOnlyRefused(path), path).toBe(true);
     }
   });
 
   it('leaves the owner (listed login and this PC) unchanged', async () => {
     process.env.MIA_OWNER_TAILSCALE_LOGINS = OWNER;
     for (const who of [{ login: OWNER }, { host: '127.0.0.1:4000' }]) {
-      for (const path of [...REFUSED, ...Object.keys(STRIPPED)]) {
+      for (const path of [...REFUSED, ...OWNER_ONLY]) {
         const response = await middleware(request(path, who));
         expect(response.status, path).toBe(200);
         expect(rewriteOf(response), path).toBe(null);
+        expect(response.headers.get('x-middleware-request-x-marketmind-owner-read'), path).toBe('1');
       }
     }
   });
 
-  it('T-2498: refuses or strips any spelling of a private read (percent-encoded, repeated or trailing slashes)', async () => {
+  it('T-2498: refuses any spelling of a private read (percent-encoded, repeated or trailing slashes)', async () => {
     process.env.MIA_OWNER_TAILSCALE_LOGINS = OWNER;
     const ENCODED = [
       '/api/ideas/%70ersonal/summary',
@@ -121,76 +175,26 @@ describe('the front door keeps the owner trades private', () => {
         expect(await response.json(), path).toEqual({ detail: PRIVATE_LINE, private: true });
       }
       expect((await middleware(request(MALFORMED, who))).status).toBe(403);
-      for (const [path, to] of [['/api/ideas/%6Donitor?mode=live&view=desk', '/api/private-read/monitor'],
-        ['/api/ideas/alerts%2Fhistory?date=2026-10-30', '/api/private-read/alerts/history'],
-        ['/api/ideas/monitor/', '/api/private-read/monitor']]) {
-        expect(rewriteOf(await middleware(request(path, who)))?.replace(/\/$/, ''), path).toBe(to);   // Next keeps a trailing slash
+      // T-3383: the once-stripped reads, in any spelling, are refused whole
+      for (const path of ['/api/ideas/%6Donitor?mode=live&view=desk', '/api/ideas/alerts%2Fhistory?date=2026-10-30',
+        '/api/ideas/monitor/', '/api/ideas//desk/%76iew', '/api/%69deas/list/top']) {
+        const response = await middleware(request(path, who));
+        expect(response.status, path).toBe(403);
+        expect(await response.json(), path).toEqual({ detail: OWNER_ONLY_LINE, private: true });
       }
     }
   });
 
-  it('passes the shared market reads a tester page needs', async () => {
+  it('passes the ops and market data reads a tester page needs', async () => {
     process.env.MIA_OWNER_TAILSCALE_LOGINS = OWNER;
-    for (const path of ['/api/ideas/list', '/api/ideas/backtest/families',
-      '/api/broker/zerodha/prices/stream', '/api/market-data/status']) {
+    for (const path of ['/api/ideas/list/status', '/api/ideas/list/stock-profiles', '/api/ideas/list/why-quiet',
+      '/api/ideas/backtest/view/families', '/api/ideas/operations/board', '/api/ideas/market/indices',
+      '/api/broker/zerodha/chart/view', '/api/broker/zerodha/prices/stream', '/api/broker/news', '/api/market-data/status']) {
       expect(privateReadRefused(new URL(path, 'https://x').pathname), path).toBe(false);
-      expect(privateStripPath(new URL(path, 'https://x').pathname), path).toBe(null);
+      expect(ownerOnlyRefused(new URL(path, 'https://x').pathname), path).toBe(false);
+      const response = await middleware(request(path, TESTER));
+      expect(response.status, path).toBe(200);
+      expect(response.headers.get('x-middleware-request-x-marketmind-owner-read'), path).toBe(null);   // no owner mark
     }
-  });
-});
-
-const MONITOR = {
-  mode: 'LIVE',
-  active: [{ key: 'pos-1', name: 'NIFTY 22700 CE', avg_price: 120, ltp: 131, pnl: 715 }],
-  closed_today: { count: 24, gross_pnl: 2186, items: [{ key: 'pos-0', pnl: 2186 }] },
-  waiting: [{ link_id: 'l1', idea_id: 'i1' }],
-  queue: { items: [{ event_id: 'e1', category: 'IDEA', title: 'NIFTY breakout' }], held: [] },
-  alerts: [{ event_id: 'a1', category: 'IDEA', title: 'new idea' },
-    { event_id: 'a2', category: 'PERSONAL_TRADE', title: 'your stop is near' },
-    { event_id: 'a3', category: 'TRADE', position_id: 'pos-1', title: 'target 1' }],
-  alerts_derived: [{ alert_key: 'd1', kind: 'STOP_NEAR', position_id: 'pos-1' }, { alert_key: 'd2', kind: 'FEED' }],
-  counts: { active: 1, waiting: 1 },
-  items: [{ idea_id: 'i9', journal: { taken: true, link: { position_id: 'pos-1' }, personal_match: { taken: true } } }],
-  summary: { taken: { hits: 3 }, not_taken: { hits: 1 }, ideas: 4 },
-  personal_match_basis: { status: 'OK', positions: 2 },
-};
-
-describe('stripPrivate', () => {
-  it('drops the owner positions, personal alerts, P&L and taken-trade links; keeps the ideas', () => {
-    const out = stripPrivate(MONITOR);
-    expect(out.active).toEqual([]);
-    expect(out.closed_today).toBeUndefined();
-    expect(out.alerts.map((a) => a.event_id)).toEqual(['a1']);
-    expect(out.alerts_derived.map((a) => a.alert_key)).toEqual(['d2']);
-    expect(out.counts).toEqual({ active: null, waiting: 1 });
-    expect(out.items[0]).toEqual({ idea_id: 'i9', journal: { link: null } });
-    expect(out.summary).toEqual({ ideas: 4 });
-    expect(out.personal_match_basis).toBeUndefined();
-    expect(out.queue.items).toEqual(MONITOR.queue.items);
-    expect(out.waiting).toEqual(MONITOR.waiting);
-    expect(JSON.stringify(out)).not.toMatch(/2186|715|pos-1|pos-0/);
-  });
-});
-
-describe('the strip handler', () => {
-  afterEach(() => { vi.unstubAllGlobals(); delete process.env.ORCHESTRATOR_INTERNAL_URL; });
-  const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
-
-  it('serves the decisions body stripped, and refuses a personal event or a body it cannot strip', async () => {
-    process.env.ORCHESTRATOR_INTERNAL_URL = 'http://decisions:8001';
-    const fetch = vi.fn(async () => json(MONITOR));
-    vi.stubGlobal('fetch', fetch);
-    const response = await privateRead(new Request('https://x/api/private-read/monitor?mode=live&view=desk'), { params: { path: ['monitor'] } });
-    expect(fetch.mock.calls[0][0]).toBe('http://decisions:8001/api/ideas/monitor?mode=live&view=desk');
-    const body = await response.json();
-    expect(body.active).toEqual([]);
-    expect(body.private_to_owner).toBe(PRIVATE_LINE);
-    expect(JSON.stringify(body)).not.toMatch(/2186|pos-1/);
-
-    vi.stubGlobal('fetch', vi.fn(async () => json({ item: { event_id: 'e', category: 'PERSONAL_TRADE' } })));
-    expect((await privateRead(new Request('https://x/api/private-read/inbox/e'), { params: { path: ['inbox', 'e'] } })).status).toBe(403);
-    vi.stubGlobal('fetch', vi.fn(async () => new Response('a,b\n', { headers: { 'content-type': 'text/csv' } })));
-    expect((await privateRead(new Request('https://x/api/private-read/alerts/history.csv'), { params: { path: ['alerts', 'history.csv'] } })).status).toBe(403);
-    expect((await privateRead(new Request('https://x/api/private-read/personal/positions'), { params: { path: ['personal', 'positions'] } })).status).toBe(403);
   });
 });

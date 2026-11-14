@@ -5,7 +5,7 @@ import { testerPageAllowed } from './components/shell/nav';
 import { serviceWritePath, viewOnlyRefused } from './lib/service-write-routes';
 // T-1575: the proxied paths come from the one route table (lib/front-door-routes.json)
 import { isProxiedPath } from './lib/front-door.cjs';
-import { OWNER_READ_HEADER, PRIVATE_LINE, canonicalPath, privateReadRefused, privateStripPath, seesOwnerTrades } from './lib/owner-private.mjs';
+import { OWNER_ONLY_LINE, OWNER_READ_HEADER, PRIVATE_LINE, canonicalPath, ownerOnlyRefused, privateReadRefused, seesOwnerTrades } from './lib/owner-private.mjs';
 
 const LOOPBACK_ORIGIN = 'http://127.0.0.1:3000';
 
@@ -51,25 +51,19 @@ export async function middleware(request) {
     if (testerProblem) return testerProblem;
   }
   // T-1981 (owner 26 Oct): the owner's trades and P&L only for the owner (an unknown role is not the owner: fail closed);
-  // a personal read is refused, a mixed decisions read is served stripped (lib/owner-private.mjs)
-  if (!seesOwnerTrades(accessRole(request.headers)) && SAFE_METHODS.has(String(request.method || 'GET').toUpperCase())) {
-    if (privateReadRefused(pathname)) {
-      return NextResponse.json({ detail: PRIVATE_LINE, private: true }, { status: 403, headers: { 'Cache-Control': 'no-store' } });
-    }
-    const stripPath = privateStripPath(pathname);
-    if (stripPath) {
-      const target = request.nextUrl.clone();
-      target.pathname = stripPath;
-      const headers = new Headers(request.headers);
-      headers.delete(LOOPBACK_WRITE_HEADER);
-      headers.delete('x-marketmind-service-token');
-      headers.delete(OWNER_READ_HEADER);
-      return NextResponse.rewrite(target, { request: { headers } });
-    }
+  // a personal read is refused (lib/owner-private.mjs)
+  const owner = seesOwnerTrades(accessRole(request.headers));
+  if (!owner && SAFE_METHODS.has(String(request.method || 'GET').toUpperCase()) && privateReadRefused(pathname)) {
+    return NextResponse.json({ detail: PRIVATE_LINE, private: true }, { status: 403, headers: { 'Cache-Control': 'no-store' } });
   }
   // T-1768: only the owner writes; any other screen is view only (the Desk's read-only rule, server-side)
   if (viewOnlyRefused(request.method, pathname) && !trustedWriter(request.headers)) {
     return refuse(403, 'View only from this device');
+  }
+  // T-3383 (compliance: owner 30 Oct no public broadcast; SEBI RA review 12 Nov): trade ideas with levels, AI trade notes
+  // and sizing only for the owner: every read of one and the view-only AI asks (fail closed, as above)
+  if (!owner && ownerOnlyRefused(pathname)) {
+    return NextResponse.json({ detail: OWNER_ONLY_LINE, private: true }, { status: 403, headers: { 'Cache-Control': 'no-store' } });
   }
 
   // Backends only accept loopback origins. The browser request has already passed the same-origin check;
@@ -83,7 +77,7 @@ export async function middleware(request) {
   if (isProxiedPath(pathname)) {
     if (headers.get('origin')) headers.set('origin', LOOPBACK_ORIGIN);
     headers.delete('x-marketmind-service-token');   // T-1190: only the Next.js server sets it, never the browser
-    if (seesOwnerTrades(accessRole(request.headers))) headers.set(OWNER_READ_HEADER, '1');
+    if (owner) headers.set(OWNER_READ_HEADER, '1');
     // T-1190: a write goes to the Node route that attaches the service token server-side (lib/service-write-routes.js)
     const writePath = serviceWritePath(request.method, pathname);
     if (writePath) {

@@ -76,7 +76,9 @@ describe('middleware for a tester', () => {
       expect(await response.text()).toContain('Not available on this screen');
     }
     for (const path of ['/dashboard', '/orchestrator', '/ai', '/system?tab=ai', '/icon.svg', '/api/shell/machine',
-      '/api/ideas/inbox']) expect((await middleware(request(path, tester))).status, path).toBe(200);
+      '/api/ideas/operations/board']) expect((await middleware(request(path, tester))).status, path).toBe(200);
+    // T-3383: the seven pages open, but no trade idea, AI trade note or sizing read behind them
+    expect((await middleware(request('/api/ideas/inbox', tester))).status).toBe(403);
   });
 
   it('refuses every write (asking the AI too) and the Development board / Kite login APIs', async () => {

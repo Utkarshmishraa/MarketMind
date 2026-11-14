@@ -50,6 +50,12 @@ through the write proxy (service token attached).
   PC); a `*.ts.net` `Host` with a login in `MIA_OWNER_TAILSCALE_LOGINS` = **owner**, another login = **tester**, no login =
   **viewer** (Tailscale Serve on the PC proxies to `127.0.0.1:4000`, so the tailnet arrives through the published port and
   Serve sets the login header itself).
+- **Owner-only ideas (T-3383, compliance: owner 30 Oct no public broadcast; SEBI RA review 12 Nov).** Anyone who is not
+  the owner gets 403 "Trade ideas, AI notes and sizing are for the account owner only." for every trade idea with its
+  levels, AI trade note and sizing read or ask (the route table's `private.owner_only`, any method, any spelling,
+  `middleware.js`); the Charts view keeps its candles and data but withholds its ideas part unless the owner-read mark
+  is set. A tester or viewer sees ops and data, never ideas. Guards: `core/web/tests/t1981-owner-private.test.js`,
+  `tests/ops/test_t2508_front_door_privacy.py`.
 - **Every server runs `server.mjs`:** the image's CMD, `scripts/client-e2e.sh` and
   `scripts/collaboration-targeted-playwright.sh`. A plain `next start` sets no stamp: nobody is the owner there.
   Guard and tests: `core/web/tests/t3512-peer-owner.test.js`.
@@ -123,14 +129,14 @@ Every browser address names the service it reaches, by its compose name, **once*
 
 The old addresses are removed, not aliased. The access rules moved with them, endpoint for endpoint:
 `tests/ops/test_t2681_one_service_name.py` maps every route of broker, ideas and trades back to its old address and
-checks its class is unchanged (refused to anyone but the owner, served stripped, or open; for a write, whether a viewer
+checks its class is unchanged (refused to anyone but the owner, or open; T-3383 refuses the once-stripped mixed reads whole; for a write, whether a viewer
 may send it), and that no address has `api` or its service name as a segment after `/api/<service>`, at any depth.
 
 **No clash with the web's own handlers.** The first segment after `/api/` is either a service name (`broker`, `ideas`,
 `trades`, `market-data`, `collector`) or a web handler, never both: `/api/broker/*`, `/api/ideas/*` and `/api/trades/*`
 are whole-service proxies; `/api/market-data/*` is market-data's front door as an allow-list handler (no whole-service
 proxy); `collector` has no browser route (its state comes through `/api/shell/stream`). Every other handler lives under
-a segment that is not a service name (`service-write`, `private-read`, `kite`, `development`, `shell`). The web's two Kite
+a segment that is not a service name (`service-write`, `kite`, `development`, `shell`). The web's two Kite
 handlers are `/api/kite/{credentials,login}` (`/api/broker/*` is the broker's proxy; since T-2681
 `/api/broker/kite/login` is the broker's own read of its login URL, as `/api/broker/broker/kite/login` was), and the
 broker's `/api/<domain>` shortcut (`server_api`, T-1598) is deleted: the browser calls `/api/broker/<domain>/*`. Guards:
@@ -178,7 +184,6 @@ renamed private read can never become public) and `tests/ops/test_t2681_one_serv
 | `/api/market-insight/context`, `/api/shell/context` | none (core/config) | DUPLICATE of the Orchestrator's config readers, **removed** (T-1208): every page reads ideas' `GET /api/ideas/config-context` through `/api/ideas` (server-rendered pages through the internal origin); the web parses no core/config file |
 | `/api/shell/machine` | none (this web server's environment) | NEEDED: the status bar's machine role (live / dev) and read-only flag; the role is the environment (`MARKETMIND_ROLE`, `/etc/mia/mia.conf`, `local-data/live-machines.txt`), not core/config, so it stays in the web |
 | `/api/shell/health` (GET) | ideas :8001 | NEEDED (T-1697): the System pill's lean view of `/api/ideas/operations/board` (overall, incidents today, computed at) on every page; System and News read the full board |
-| `/api/private-read/[...path]` (GET) | ideas :8001 | NEEDED (T-1981, owner 26 Oct: testers never see the owner's trades or P&L): middleware.js refuses every personal read (403 "Your trades are private to the account owner.") and sends the mixed ideas reads (monitor, inbox, alerts, outcomes, day review) of anyone who is not the owner here, served with the owner's positions, personal alerts and P&L stripped (`core/web/lib/owner-private.mjs`; the patterns are the route table's `private` section) |
 | `/api/shell/stream` | collector :8005 | NEEDED: the status bar's WS state (the collector has no proxy prefix) |
 | `/api/zerodha/prices/stream` | broker | DUPLICATE of the `/api/broker` rewrite, **removed** (T-1209): the browser opens `/api/broker/zerodha/prices/stream`; the server answers `Cache-Control: no-transform`, so each message passes as sent |
 | Same-origin API: `/api/orchestrator/*`, `/api/operations/*`, `/api/market/*`, `/api/providers/*` without a service prefix (the old route table `same_origin_api`) | ideas | LEGACY, **removed** (T-1757): T-1645 (owner 24 Oct 2026) deleted the framed Desk (`/orchestrator-ui/*`, its 35 root files, `/ui-core/:file`) and the React Desk reads and writes through `/api/ideas` (guard `core/web/tests/t1645-react-desk-proxy.test.js`); the Paper ledger's reads were the last bare caller and now use the proxy prefix too |

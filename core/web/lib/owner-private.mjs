@@ -1,9 +1,10 @@
 // T-1981 (owner 26 Oct 2026: "testers must NOT see the owner's trades or P&L anywhere"): the ONE front-door rule for the
 // owner's personal trading data. Anyone whose accessRole (lib/host-guard.mjs) is not 'owner' (tester, viewer, or a role
 // this code does not know: fail closed) gets, on a browser read,
-//   - 403 { detail: PRIVATE_LINE, private: true } for a read that is personal as a whole (PRIVATE_READS), or
-//   - the read through the strip handler (app/api/private-read) for a mixed read (STRIPPED_READS): the backend body with
-//     every personal row, position, P&L block and taken-trade link removed (stripPrivate).
+//   - 403 { detail: PRIVATE_LINE, private: true } for a read that is personal as a whole (PRIVATE_READS), and
+//   - T-3383: 403 { detail: OWNER_ONLY_LINE, private: true } for a trade idea, an AI trade note or sizing, any method
+//     (OWNER_ONLY_READS). The T-1981 strip handler (app/api/private-read) went with it: every read it stripped is an
+//     idea read, so it is refused whole.
 // Applied in middleware.js only, never per page. Checks: tests/t1981-owner-private.test.js and
 // tests/ops/test_t2508_front_door_privacy.py (every proxied read is private or classified public).
 import { ROUTES } from './front-door.cjs';
@@ -17,16 +18,17 @@ export const OWNER_READ_HEADER = 'x-marketmind-owner-read';
 // T-2508 R2: the patterns live in the one route table (front-door-routes.json "private"), beside the proxy prefixes they
 // name, so tests/ops/test_t2508_front_door_privacy.py can check every proxied service read against the same list.
 const PRIVATE = ROUTES.private;
-const escapeRe = (text) => String(text).replace(/[.*+?^${}()|[\]\\/-]/g, '\\$&');
 
 /** Reads that are the owner's own trading data as a whole: refused for anyone but the owner (trades: personal
  *  positions / trades / prices / day KPIs, the journal, analytics, the account's day risk; ideas: the personal reads,
  *  day risk and budget, the desk AI's debrief; broker: holdings, orders and the Kite account reads). */
 export const PRIVATE_READS = PRIVATE.refused.map(({pattern}) => new RegExp(pattern));
 
-/** Mixed ideas reads (ideas AND the owner's positions / personal alerts / taken-trade links): served stripped. */
-export const STRIPPED_READS = [...PRIVATE.stripped];
-const STRIPPED = new RegExp(`^${escapeRe(PRIVATE.stripped_base)}/((?:${STRIPPED_READS.map(escapeRe).join('|')})(?:/[^/]+)?)$`);
+/** T-3383 (compliance: owner 30 Oct no public broadcast; SEBI RA review 12 Nov): trade ideas with levels, AI trade notes
+ *  and position sizing, refused for anyone but the owner (front-door-routes.json private.owner_only). */
+export const OWNER_ONLY_READS = PRIVATE.owner_only.map(({pattern}) => new RegExp(pattern));
+export const OWNER_ONLY_LINE = 'Trade ideas, AI notes and sizing are for the account owner only.';
+const SERVICE_WRITE = /^\/api\/service-write\/(broker|ideas|trades)(\/.*)?$/;
 
 /** The role that may see personal data; anything else (tester, viewer, unknown) may not. */
 export const seesOwnerTrades = (role) => role === 'owner';
@@ -52,39 +54,12 @@ export function privateReadRefused(pathname) {
   return path === null || PRIVATE_READS.some((re) => re.test(path));
 }
 
-/** The strip handler path for a mixed read ('/api/private-read/monitor'), else null. */
-export function privateStripPath(pathname) {
-  const m = STRIPPED.exec(canonicalPath(pathname) ?? '');
-  return m ? `/api/private-read/${m[1]}` : null;
-}
-
-// keys that carry the owner's positions, P&L or which ideas the owner took
-const PRIVATE_ARRAYS = new Set(['active', 'positions', 'personal_positions', 'my_trades']);
-const PRIVATE_DROP = new Set(['closed_today', 'personal_match', 'personal_match_basis', 'personal', 'taken', 'not_taken',
-  'open_risk', 'your_trade',
-  'held_overnight',   // T-3167: the owner's My strategy ideas held overnight
-  'direction_exposure',   // T-3114: "you hold 2 bullish positions" on an idea row
-  'exposure']);   // T-3114: the correlated-exposure block names held contracts (card_risk)
-
-/** A row about the owner's own position: a PERSONAL_TRADE event, one naming a position or a held link. */
-export function isPersonalRow(row) {
-  if (!row || typeof row !== 'object' || Array.isArray(row)) return false;
-  return String(row.category || '').toUpperCase() === 'PERSONAL_TRADE' || String(row.source || '').toUpperCase() === 'PERSONAL'
-    || Boolean(row.position_id) || Boolean(row.held_link_id)
-    // T-3144: the owner's own setups, as Test a setup: an idea or alert of a My strategy is his alone
-    || Boolean(row.my_strategy) || String(row.family || '').startsWith('MY_') || Boolean(row.payload?.detail?.my_strategy);
-}
-
-/** The body without anything personal (a new value; the input is not changed). */
-export function stripPrivate(value) {
-  if (Array.isArray(value)) return value.filter((v) => !isPersonalRow(v)).map(stripPrivate);
-  if (!value || typeof value !== 'object') return value;
-  const out = {};
-  for (const [key, v] of Object.entries(value)) {
-    if (PRIVATE_ARRAYS.has(key)) { out[key] = Array.isArray(v) ? [] : null; continue; }
-    if (PRIVATE_DROP.has(key)) continue;
-    if (isPersonalRow(v)) { out[key] = null; continue; }
-    out[key] = stripPrivate(v);
-  }
-  return out;
+/** An idea, AI note or sizing request (any method, any spelling: percent-encoded, doubled slashes, or the write proxy's
+ *  /api/service-write/<service>/... address of the same route); an undecodable path is refused too (fail closed). */
+export function ownerOnlyRefused(pathname) {
+  const path = canonicalPath(pathname);
+  if (path === null) return true;
+  const write = SERVICE_WRITE.exec(path);
+  const address = write ? `/api/${write[1]}${write[2] || ''}` : path;
+  return OWNER_ONLY_READS.some((re) => re.test(address));
 }

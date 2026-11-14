@@ -267,7 +267,7 @@ def build(item: dict, lane: str, *, alerts: list[dict] | None = None, levels: di
             "cards": cards, "size": size_subject(item), "strike": strike_subject(item),
             "chart_instrument": _contract(item).get("instrument_token"), "strategy": strategy_subject(item)}
     if _detail(item).get("my_strategy") or item.get("my_strategy"):
-        idea["my_strategy"] = True   # the owner's own setup: lib/owner-private.mjs strips the whole idea for anyone else
+        idea["my_strategy"] = True   # the owner's own setup: the front door refuses this read to anyone else (T-3383)
     return {"view": "desk-idea", "idea": idea, "disclaimer": "Decision support only. Nothing here places an order."}
 
 
