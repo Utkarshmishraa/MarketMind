@@ -118,23 +118,7 @@ class FactCheckDTO(BaseModel):
     checks:   list[dict[str, Any]]
 
 
-# ─── Phase 7 – Feedback ──────────────────────────────────────────────────────
-
-class FeedbackRequest(BaseModel):
-    signal_id:    int
-    action_taken: str          # ACTED | IGNORED | SIMULATED
-    outcome_pct:  float | None = None
-    notes:        str = ""
-
-
-class FeedbackResponse(BaseModel):
-    signalId:   int
-    symbol:     str
-    signalType: str
-    action:     str
-    outcomePct: float | None = None
-    recordedAt: str
-
+# ─── Phase 7 – Strategy performance ──────────────────────────────────────────────────────
 
 class StrategyPerfDTO(BaseModel):
     strategy:      str

@@ -92,8 +92,7 @@ const OWNER_ONLY = [
   '/api/ideas/option-guide?symbol=NIFTY&side=BUY&stop=100',   // sizing: the strike and its fit to the day budget
   '/api/trades/active',
   '/api/trades/paper-log',
-  '/api/broker/wealth/recommendations',
-  '/api/broker/wealth/recommendations/INFY',
+  '/api/broker/wealth/signals/performance',
 ];
 // the AI asks a viewer could send before (lib/service-write-routes.js VIEW_ONLY_ALLOWED), at both of their addresses
 const OWNER_ONLY_ASKS = ['/api/ideas/desk/ai/ask', '/api/ideas/ask', '/api/ideas/ask/stream',
