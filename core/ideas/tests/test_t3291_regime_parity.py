@@ -6,7 +6,7 @@ calendar (shared.session); fixed instants, no clock.
 The replay path: the backtest cache's way (backtest.core.data.resample of the 1-minute bars, the WHOLE history, later
 bars included) -> regime_report.intraday_regimes + IntradayRegime at the decision time (lane_matrix.label_regimes).
 The live path: Kite-like 5-minute bars served only from the ``since`` the lane asks for, with the candle still forming
-at the decision time, through runner.nifty_regime_bars (asked by count) and qualify.regime_of.
+at the decision time, through qualify_read.nifty_regime_bars (asked by count) and qualify.regime_of.
 
 Fails on the code before the fix: the live lane read NIFTY 5-minute bars from 7 calendar days back
 (bar_reads.five_minute_start), which in the Good Friday week of 2026 holds 231 closed bars, so its EMA 200 and label came
@@ -26,7 +26,7 @@ from backtest.core import regime_report as rr
 from ideas.ideas import regime_window as rw
 from backtest.core.data import resample
 from ideas.ideas.bar_reads import five_minute_start
-from ideas.ideas.option_lane import config_hash, qualify, runner
+from ideas.ideas.option_lane import config_hash, qualify, qualify_read
 from ideas.ideas.params import load_params
 from ideas.ideas.series import IST, Bar
 
@@ -75,7 +75,7 @@ def _live(minute: list[Bar], at: datetime) -> tuple[str, dict, list[datetime]]:
         asked.append(since)
         return [b for b in traded if b.ts >= since]
     day = at.astimezone(IST).date()
-    got = asyncio.run(runner.nifty_regime_bars(SimpleNamespace(bars=bars), NIFTY, day, at, N))
+    got = asyncio.run(qualify_read.nifty_regime_bars(SimpleNamespace(bars=bars), NIFTY, day, at, N))
     words, inputs = qualify.regime_of(got, at, N)
     return inputs.get("label", "unknown"), inputs, asked
 
@@ -126,7 +126,7 @@ def test_too_few_bars_refuse_in_both_paths_and_count_them():
     assert live_inputs["why"] == "fewer than 260 closed NIFTY 5-minute bars"
     # the walk back stopped at the bound: the oldest since asked is 30 sessions back
     assert min(asked) == shared.session.fetch_start(
-        shared.session.oldest_kept_session(date(2026, 11, 11), runner.REGIME_MAX_SESSIONS))
+        shared.session.oldest_kept_session(date(2026, 11, 11), qualify_read.REGIME_MAX_SESSIONS))
     cfg = qualify.settings(load_params())
     rule, facts = qualify.route(cfg, "unknown", live_inputs)
     verdict = qualify.refused_by_regime("unknown", facts)

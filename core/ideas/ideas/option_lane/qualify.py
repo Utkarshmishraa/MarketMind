@@ -36,7 +36,7 @@ bars, no snapshot, a label with no trend meaning) fails closed the same way. Wit
 as before. Parity (owner 10 Nov 2026: "the same 260 closed 5-minute NIFTY bars as replay"): the classifier reads exactly
 the last ``regime_bars`` CLOSED NIFTY 5-minute bars at the trigger close through the replay's own preparation
 (ideas.ideas.regime_window.prepare + classifier_window); fewer is unknown, refused "fewer than N closed NIFTY 5-minute
-bars". The runner asks for the bars by count (runner.nifty_regime_bars). Evidence: local-data/reviews/2026-11-10-qualification-matrix-BASELINE.md (SIMULATED, UNCALIBRATED).
+bars". The runner asks for the bars by count (qualify_read.nifty_regime_bars). Evidence: local-data/reviews/2026-11-10-qualification-matrix-BASELINE.md (SIMULATED, UNCALIBRATED).
 """
 from __future__ import annotations
 
