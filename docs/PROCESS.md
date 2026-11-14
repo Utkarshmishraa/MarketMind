@@ -83,7 +83,7 @@ or the hotfix lane inside the freeze). A failed post-deploy check already rolls 
 |---|---|---|---|
 | Release gate | `scripts/mm.ps1 gate [sha]` (`scripts/run-gate.sh --impact` -> `scripts/impact-gate.sh`) | the change-impact gate (section 5b): guards, syntax, the tests the change reaches since what runs live; measured 26 s (web-only), 65 s (a decisions module), 40 s (a config file) on utkarsh-1 | any time (in the change freeze at low priority, few processes); before every deploy |
 | Develop gate | pre-push hook (`scripts/dev-gate.sh`) | the architecture lane + syntax of the changed files (`DEV_GATE_TESTS=1`: the change-impact gate) | any push to `develop` |
-| Hotfix lane | `scripts/mm.ps1 hotfix <sha> <service>` | the reduced gate of `scripts/hotfix-check.sh` (target under 90 s), then one service and its post-deploy check | any time, also in market hours |
+| Hotfix lane | `scripts/mm.ps1 hotfix <sha> <service>` | the reduced gate of `scripts/hotfix-check.sh` (target under 90 s), then one service and its post-deploy check; in session (T-3376) only ONE commit since the last good deploy that names a P0/P1 ticket and touches that one service | any time, also in market hours |
 | Nightly full suite | `scripts/mm.ps1 nightly` (started by the night rest, `deploy/docker/rest_cycle.py`) | every suite (`scripts/release-gate.sh`, Playwright included) on develop; a **report, never a release blocker**: each failed suite becomes or updates one `[nightly] <suite> failed` ticket (`scripts/nightly_report.py`) | off-market only |
 
 A hotfix (T-1253, rules in `scripts/hotfix_plan.py`, tests in `tests/ops/test_t1253_hotfix_lane.py`):
