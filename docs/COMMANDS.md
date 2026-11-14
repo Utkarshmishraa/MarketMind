@@ -139,6 +139,17 @@ docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m backtest.core.c
 # Tests: core/backtest/tests/test_t3225_minute_span_fetch.py, core/backtest/tests/test_t2797_t2798_night_fetch.py
 ```
 
+A session the store asked but holds short (T-3434: 21 Oct 2026, a regular session, held 16 bars from 15:14) is never asked
+again by itself. Take it out of "asked" for the short stores only, then fetch (same rules as above: off-market, Kite login,
+not beside `backtest_run`):
+
+```powershell
+docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m backtest.tools.reask_session --session 2026-10-21"          # dry run: the short stores
+docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m backtest.tools.reask_session --session 2026-10-21 --apply"
+docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m backtest.core.cli fetch --only minute --from 2026-10-21"
+# Test: core/backtest/tests/test_t3434_reask_session.py
+```
+
 ## Real NSE F&O daily prices 2016 onward (T-3449)
 
 NSE's public daily F&O bhavcopy (no Kite, no login) into the inbox `local-data/bhavcopy-inbox/fo`, then into the store
@@ -158,6 +169,10 @@ python -m backtest.tools.fo_model_check --out ..\local-data\reviews\fo-model-che
 #    then its report (stocks per year, months UNKNOWN / COMPLETE, names that left):
 python -m backtest.tools.fo_monthly_list --dir ../local-data/bhavcopy-inbox/fo; python -m backtest.tools.fo_monthly_list --report
 # Tests (WSL, from core): pytest backtest/tests/test_t3524_fo_history_months.py backtest/tests/test_t3448_fo_membership_history.py backtest/tests/test_t2756_monthly_list_and_stored_universe.py
+# 5. T-3429: NSE's corporate-action adjustment days per stock (strike ladder replaced on the ex-date) into the committed record the
+#    continuous futures check their detected split / bonus days against (CONFIRMED / NOT_A_CORPORATE_ACTION / UNKNOWN); ~25 min:
+python -m backtest.tools.fo_adjustment_days --dir ../local-data/bhavcopy-inbox/fo --out config/fo_adjustment_days.json
+# Tests (WSL, from core): pytest backtest/tests/test_t3429_nse_adjustment_days.py
 ```
 
 ## Research rules: run, check, add one (T-3231)

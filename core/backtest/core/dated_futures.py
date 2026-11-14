@@ -55,7 +55,8 @@ def book_from_continuous(underlying: str, raw, cash, model: dict, holidays: dict
     ratios = c.step_ratios(raw, cash)
     steps = {d: (r - 1) * 100 for d, r in ratios.items()}
     links = {date.fromisoformat(g["resume"]) for g in c.gaps(raw, cash) if g["hole"]}
-    actions = c.corporate_actions(raw, cash, links)
+    from backtest.core import nse_adjustments
+    actions, _ = nse_adjustments.check(underlying, c.corporate_actions(raw, cash, links))   # T-3429: NSE's record
     excluded = links | set(actions)
     expiries = c.monthly_expiries(underlying, days[0], days[-1] + timedelta(days=40), model, holidays)
     # (end of contract k exclusive, start of contract k + 1) per expiry
