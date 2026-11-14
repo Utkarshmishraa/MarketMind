@@ -46,6 +46,7 @@ from pathlib import Path
 
 from backtest import research_rules as rr
 from backtest.tools import oscillator_rules as osc
+from shared.contracts import indicators as ind
 
 PREREG_FILE = "t3442_retune_preregistration.json"
 PREREG = json.loads((rr.STUDIES / PREREG_FILE).read_text(encoding="utf-8"))
@@ -127,18 +128,12 @@ def walk(bars, i: int, side: int, k, hold: int, atr: list):
     return side * (float(bars[last].close) / entry - 1) * 100, "TIME", entry
 
 
-def _atr(bars, period: int) -> list:
-    from shared.contracts import indicators as ind
-    hi, lo, cl = osc._cols(bars)
-    return [None if v is None else float(v) for v in ind.atr(hi, lo, cl, period)]
-
-
 def candle_trades(inp: rr.RuleInput, spec: dict, timeframe: str, bars) -> list[dict]:
     grid = PREREG["grids"]["candles"]
     holds = _readings(inp, grid["holds"] if spec["signal"]["signal"] != "control" else {rr.PRIMARY: grid["holds"][rr.PRIMARY]})
     if not bars or not holds:
         return []
-    atr = _atr(bars, grid["atr_period"])
+    atr = ind.atr(*osc._cols(bars), grid["atr_period"])   # the one ATR (shared.contracts.indicators)
     out = []
     for i, side in osc.signals(spec["signal"], bars):
         day = bars[i].session
@@ -299,7 +294,7 @@ def pattern_rule(spec: dict):
                      if ev["reading"] == rr.PRIMARY and ev["line"] in spec["pattern_lines"]]
         daily = inp.daily
         at = {b.session.isoformat(): i for i, b in enumerate(daily)}
-        atr = _atr(daily, 14)
+        atr = ind.atr(*osc._cols(daily), PREREG["grids"]["candles"]["atr_period"])
         holds = _readings(inp, grid["holds"])
         out = []
         for ev in primaries:
