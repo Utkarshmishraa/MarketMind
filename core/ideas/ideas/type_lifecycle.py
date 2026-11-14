@@ -53,16 +53,43 @@ def type_of_backtest_row(row: dict) -> tuple[str, str, str] | None:
     return None
 
 
+MEASURED = "MEASURED"   # T-3365: a by_row split with the sample (backtest.model_bound / haircut_split)
+
+
+def row_haircut(bench: dict | None, family: str | None, side: str | None) -> dict | None:
+    """T-3365: the haircut of one backtest row (FAMILY|SIDE) as {rs_per_trade, basis, key, trades}, None when the
+    benchmark cannot be read (the proof rule then fails closed). A MEASURED split (enough trades and sessions,
+    backtest.tools.haircut_split, parsed by backtest.model_bound.benchmark) larger than the pooled figure is the row's figure; a THIN, missing or smaller split
+    keeps the pooled figure (a haircut never loosens the proof rule on an in-sample split), named UNCALIBRATED when
+    the row has no measured split of its own."""
+    if not bench:
+        return None
+    pooled = bench.get("model_gain_rs_per_trade")
+    if not isinstance(pooled, (int, float)) or isinstance(pooled, bool) or not pooled >= 0:
+        return None
+    pooled = float(pooled)
+    key = f"{family}|{side}"
+    cell = (bench.get("by_row") or {}).get(key)
+    if cell and cell.get("basis") == MEASURED and float(cell["model_gain_rs_per_trade"]) > pooled:
+        return {"rs_per_trade": float(cell["model_gain_rs_per_trade"]), "basis": MEASURED, "key": key,
+                "trades": cell.get("trades")}
+    return {"rs_per_trade": pooled, "key": key, "trades": (cell or {}).get("trades"),
+            "basis": "POOLED" if cell and cell.get("basis") == MEASURED else "POOLED_UNCALIBRATED"}
+
+
 def _haircut(priced: list[dict], weight: int) -> dict:
     """T-3009 (owner decision 6 Nov 2026 05:30 IST): a backtest figure from MODELLED option prices counts for the proof
     only after a haircut of the measured modelled-price bias per modelled trade (the 6 Nov option-pricing benchmark:
     the model gave Rs 180 a trade more than the recorded premiums; ONE config value, backtest.yaml
     modelled_premium_benchmark.model_gain_rs_per_trade, which every MODELLED row carries in ``upper_bound.benchmark``).
     A row's modelled trades are its ``modelled_trades`` (all its trades when it has an upper bound and no count).
-    -> {modelled_trades, haircut_rs_per_trade, expectancy_after_haircut_rs}: the trade-weighted net per trade with
-    every modelled trade cut by the haircut; with no modelled trade the figure is unchanged (recorded prices); with
-    modelled trades and no readable benchmark it is None (fails closed)."""
-    modelled, gains = 0, set()
+    T-3365: each row is cut by its own figure (``row_haircut``: the row's measured FAMILY|SIDE gap when
+    that split has the sample and is larger than the pooled one, else the pooled figure, never below it).
+    -> {modelled_trades, haircut_rs_per_trade (the modelled-trade-weighted cut), haircut_basis (one per modelled
+    row), expectancy_after_haircut_rs}: the trade-weighted net per trade with every modelled trade cut by its row's
+    haircut; with no modelled trade the figure is unchanged (recorded prices); with modelled trades and no readable
+    benchmark it is None (fails closed)."""
+    modelled, cut_total, stamps, bases = 0, 0.0, set(), []
     total = 0.0
     for f in priced:
         trades = int(f["trades"])
@@ -73,18 +100,21 @@ def _haircut(priced: list[dict], weight: int) -> dict:
         if mine <= 0:
             continue
         modelled += mine
-        gain = ((bound or {}).get("benchmark") or {}).get("model_gain_rs_per_trade")
-        gains.add(float(gain) if isinstance(gain, (int, float)) and not isinstance(gain, bool) and gain >= 0 else None)
+        bench = (bound or {}).get("benchmark")
+        got = row_haircut(bench, f.get("family"), f.get("side"))   # T-3365: the row's own measured figure
+        stamps.add((bench.get("measured_on"), bench.get("model_gain_rs_per_trade")) if got else None)
+        if got:
+            cut_total += got["rs_per_trade"] * mine
+            bases.append(got)
     if not weight:
         return {"modelled_trades": modelled, "haircut_rs_per_trade": None, "expectancy_after_haircut_rs": None}
     if not modelled:
         return {"modelled_trades": 0, "haircut_rs_per_trade": None,
                 "expectancy_after_haircut_rs": round(total / weight, 2)}
-    if None in gains or len(gains) != 1:   # unreadable, or rows built from two different benchmarks: fail closed
+    if None in stamps or len(stamps) != 1:   # unreadable, or rows built from two different benchmarks: fail closed
         return {"modelled_trades": modelled, "haircut_rs_per_trade": None, "expectancy_after_haircut_rs": None}
-    cut = gains.pop()
-    return {"modelled_trades": modelled, "haircut_rs_per_trade": cut,
-            "expectancy_after_haircut_rs": round((total - cut * modelled) / weight, 2)}
+    return {"modelled_trades": modelled, "haircut_rs_per_trade": round(cut_total / modelled, 2),
+            "haircut_basis": bases, "expectancy_after_haircut_rs": round((total - cut_total) / weight, 2)}
 
 
 def backtest_evidence(key: tuple, families: list[dict]) -> dict | None:
