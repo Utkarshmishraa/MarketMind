@@ -771,7 +771,6 @@ def build(ctx: SimpleNamespace) -> None:
                     # PENDING_APPROVAL rows only, so its Risk and size said "no server sizing". Facts only (D-006).
                     if entry_card and item.get("status") in FULL_STATUSES:
                         from ideas import risk_budget as _rb
-                        from backtest.core.engine import equity_costs   # the one cash-equity charges formula
                         t = time.monotonic()
                         sizing_budget = await once("sizing", sizing)   # T-323: display only, never decides
                         _lap("annotate.row.sizing", t)
@@ -784,7 +783,7 @@ def build(ctx: SimpleNamespace) -> None:
                                                              item.get("backtest"), daily=sizing_budget[2],
                                                              rr_basis=str((risk.get("entry") or {}).get("rr_basis")
                                                                           or "t1").lower(), spread=spread,
-                                                             costs=per_call["costs"], equity_charges=equity_costs)
+                                                             costs=per_call["costs"])
                             item["risk_day"] = sizing_budget[2]
                     # T-1586: Skip / Paper / Eligible with its three facts (display only, never decides), on the detail
                     # read only; a list row's word and reason come from desk_row (idea_status.for_list), T-566 budget

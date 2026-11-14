@@ -79,19 +79,19 @@ def test_missing_facts_say_unknown_with_the_reason():
 
 
 def test_a_stock_card_shows_the_same_facts_per_share():
-    from backtest.core.engine import equity_costs   # what ideas/router.py passes in
-    s = rb.item_sizing({"live_cash": 50000.0}, {}, {"kind": "EQUITY", "entry": 1000.0, "stop": 990.0, "side": "BUY"},
-                       equity_charges=equity_costs)
+    s = rb.item_sizing({"live_cash": 50000.0}, {}, {"kind": "EQUITY", "entry": 1000.0, "stop": 990.0, "side": "BUY"})
     f = s["entry_facts"]
     assert f["unit"] == "share" and f["one_lot_cost"] == 1000.0 and f["loss_at_stop_per_lot"] == 10.0
     assert f["charges_per_lot"] is not None and f["worst_case_per_lot"] > 1000.0
     assert f["lots_cash_covers"] == int(50000 // f["worst_case_per_lot"]) == 49
     assert re.match(r"^1 share costs ₹1,000 · loss at stop ₹10 per share · your Kite cash ₹50,000 covers 49 shares "
                     r"at full price · charges per share ₹[\d.]+ · worst case per share ₹1,000$", f["text"]), f["text"]
-    short = rb.item_sizing({"live_cash": 50000.0}, {}, {"kind": "EQUITY", "entry": 1000.0, "stop": 1010.0, "side": "SELL"},
-                           equity_charges=equity_costs)
-    bare = rb.item_sizing({"live_cash": 50000.0}, {}, {"kind": "EQUITY", "entry": 1000.0, "stop": 990.0, "side": "BUY"})
-    assert "charges per share unknown: equity charges unknown (no cash-equity charges formula given)" in bare["entry_facts"]["text"]
+    short = rb.item_sizing({"live_cash": 50000.0}, {}, {"kind": "EQUITY", "entry": 1000.0, "stop": 1010.0, "side": "SELL"})
+    costs = rb.load_costs()   # T-3385: a missing rate is unknown, never 0
+    gap = {**costs, "equity_intraday": {k: v for k, v in costs["equity_intraday"].items() if k != "stt_sell_pct"}}
+    bare = rb.item_sizing({"live_cash": 50000.0}, {}, {"kind": "EQUITY", "entry": 1000.0, "stop": 990.0, "side": "BUY"},
+                          costs=gap)
+    assert "charges per share unknown: equity charges unknown (config/costs.yaml equity_intraday misses a rate)" in bare["entry_facts"]["text"]
     # T-2509: a short's lots come from Kite's margin calculation, read for the selected idea only (never per card)
     assert "covers unknown: the margin one lot needs comes from Kite's margin calculation" in short["entry_facts"]["text"]
     assert "worst case per share unknown: a short stock has no price ceiling" in short["entry_facts"]["text"]

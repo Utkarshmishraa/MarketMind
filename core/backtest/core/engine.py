@@ -53,7 +53,7 @@ from backtest.core.data import (INTERVAL_MINUTES, Cache, Sessions, by_session, f
 from backtest.core.data import strike_step as catalogue_strike_step
 from backtest.outcomes import (MANAGED_EXIT, MARKET, label_managed_exit, label_walked_exit,
                                label_option_trade)
-from option_charges import backtest_costs, load_costs
+from option_charges import backtest_costs, load_costs, tariff_round_trip
 from backtest.splits import load_validation
 
 EQUITY_FAMILIES = ("BREAKOUT", "PULLBACK")
@@ -1189,35 +1189,6 @@ def _has_file(cache: Cache, tradingsymbol: str) -> bool:
 
 
 
-def equity_costs(entry: float, exit: float, quantity: int, side: str, block: dict) -> dict:
-    """Round-trip cash-equity costs (rupees) from one costs.yaml equity block (equity_intraday / equity_delivery).
-    ``side`` BUY buys at ``entry`` and sells at ``exit``; SELL sells first at ``entry`` and buys back at ``exit``."""
-    if side == "BUY":
-        buy_value, sell_value = entry * quantity, exit * quantity
-    else:
-        buy_value, sell_value = exit * quantity, entry * quantity
-    turnover = buy_value + sell_value
-    brk = block.get("brokerage") or {}
-    pct, cap = float(brk.get("pct_per_order", 0.0)), float(brk.get("cap_rupees_per_order", 0.0))
-
-    def per_order(value: float) -> float:
-        fee = value * pct / 100.0
-        return min(fee, cap) if cap > 0 else fee
-    brokerage = per_order(buy_value) + per_order(sell_value)
-    stt = (sell_value * float(block.get("stt_sell_pct", 0.0)) + buy_value * float(block.get("stt_buy_pct", 0.0))) / 100
-    exchange = turnover * float(block.get("nse_txn_pct", 0.0)) / 100.0
-    sebi = turnover * float(block.get("sebi_rupees_per_crore", 0.0)) / 1e7
-    stamp = buy_value * float(block.get("stamp_buy_pct", 0.0)) / 100.0
-    dp = float(block.get("dp_rupees_per_sell", 0.0))
-    gst = (brokerage + exchange + sebi) * float(block.get("gst_pct", 0.0)) / 100.0
-    slippage = turnover * float(block.get("slippage_pct_per_side", 0.0)) / 100.0
-    statutory = brokerage + stt + exchange + sebi + stamp + dp + gst
-    out = {"quantity": quantity, "buy_value": buy_value, "sell_value": sell_value, "brokerage": brokerage,
-           "stt": stt, "exchange": exchange, "sebi": sebi, "stamp_duty": stamp, "dp": dp, "gst": gst,
-           "slippage": slippage, "statutory_and_broker": statutory, "total": statutory + slippage}
-    return {k: round(v, 2) if isinstance(v, float) else v for k, v in out.items()}
-
-
 def mirror_bars(bars: list[Bar], pivot: float) -> list[Bar]:
     """Reflect prices around ``pivot`` (p -> 2*pivot - p) so a short trade can use the long-only labeller."""
     f = lambda p: 2 * pivot - p
@@ -1250,8 +1221,12 @@ def label_equity(side: str, entry: float, stop: float, target: float, quantity: 
         exit_at = max(b.ts for b in bars) if bars else entry_at
     overnight = exit_at.astimezone(IST).date() > entry_at.astimezone(IST).date()
     basis = "equity_delivery" if overnight else "equity_intraday"
-    cost = equity_costs(fill, exit_price, quantity, side, costs.get(basis) or {})
+    cost = tariff_round_trip(fill, exit_price, quantity, side, costs.get(basis), basis)   # T-3385: the one formula
     gross = float(label["gross_rupees"])
+    if cost is None:   # a missing rate: charges UNAVAILABLE, never 0
+        return {**label, "entry": fill, "planned_entry": entry, "exit_price": round(exit_price, 2), "stop": stop,
+                "t1": target, "cost_rupees": None, "costs": None, "net_rupees": None, "cost_basis": basis,
+                "slippage_rupees": None}
     return {**label, "entry": fill, "planned_entry": entry, "exit_price": round(exit_price, 2), "stop": stop,
             "t1": target, "cost_rupees": cost["total"],
             "costs": cost, "net_rupees": round(gross - cost["total"], 2), "cost_basis": basis,

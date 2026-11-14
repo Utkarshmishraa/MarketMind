@@ -1915,8 +1915,9 @@ settings:
       NIFTYNXT50: MIDCPNIFTY
     fallback_pct_of_premium_per_side: 0.5
     min_rupees_per_unit_per_side: 0.05
+    execution_excess: false
   label: Slippage on one side of a trade
-  meaning: 'Extra cost beyond the quoted price: half the spread when quoted, else the measured friction table (rules.friction_table), never less than one tick of the contract. The 0.5 % fallback is ASSUMED and prices only paper sessions before 26 Oct 2026 (paper_costs/1) so they stay as stored; nothing new reads it.'
+  meaning: 'Extra cost beyond the quoted price: half the spread when quoted, else the measured friction table (rules.friction_table), never less than one tick of the contract. The 0.5 % fallback is ASSUMED and prices only paper sessions before 26 Oct 2026 (paper_costs/1) so they stay as stored; nothing new reads it. execution_excess (T-3370): true adds the owner''s measured excess of real index MARKET orders over the quoted half-spread (friction table execution_excess: +0.27 % of premium per side, n 134 orders, 14 sessions, UNCALIBRATED) on every market-order side; off for live planning, on for the paper ledger and the backtest from paper cost base paper_costs/4.'
   unit: block
   range: percent / rupees
   risk_class: TRADING_RULE
@@ -1986,8 +1987,9 @@ settings:
     from_session: '2026-11-16'
     friction_table: true
     stop_exit: true
+    execution_excess: true
   label: 'Paper trades: spread on an unquoted side, by session'
-  meaning: 'The slippage a paper trade pays on a side with no recorded quote (card-entry fill or candle exit), as % of the premium, chosen by the trade''s session. From 26 Oct 2026 (paper_costs/2) it is the measured half-spread of stock-option entry cards, 0.9 % per side; earlier sessions keep costs.yaml''s 0.5 % (paper_costs/1), so past paper P&L is not rewritten. Each paper row names its version in cost_basis. T-3369 (paper_costs/4, from 16 Nov 2026): an unquoted stop exit also pays the measured stop exit (rules.costs_stop_exit); a stop priced from a recorded quote already holds its overrun. T-2735 (owner 2 Nov 2026, "increase the slippage"): the backtest labels every replayed trade with the NEWEST base here (one shared value, option_charges.backtest_costs; trade rows and stats name it in slippage_source), so the backtest and the paper ledger charge the same 0.9 %.'
+  meaning: 'The slippage a paper trade pays on a side with no recorded quote (card-entry fill or candle exit), as % of the premium, chosen by the trade''s session. From 26 Oct 2026 (paper_costs/2) it is the measured half-spread of stock-option entry cards, 0.9 % per side; earlier sessions keep costs.yaml''s 0.5 % (paper_costs/1), so past paper P&L is not rewritten. Each paper row names its version in cost_basis. T-3369 (paper_costs/4, from 16 Nov 2026): an unquoted stop exit also pays the measured stop exit (rules.costs_stop_exit); a stop priced from a recorded quote already holds its overrun; every index market-order side also pays the owner''s measured excess over the quoted half-spread (rules.costs_slippage execution_excess, T-3370). T-2735 (owner 2 Nov 2026, "increase the slippage"): the backtest labels every replayed trade with the NEWEST base here (one shared value, option_charges.backtest_costs; trade rows and stats name it in slippage_source), so the backtest and the paper ledger charge the same 0.9 %.'
   unit: list
   range: 'percent of premium per side, 0.1-3'
   risk_class: TRADING_RULE
@@ -6705,7 +6707,7 @@ settings:
       ratio_floor: 0.8
       ratio_cap: 2.5
     fo_membership:
-      research_rules: false
+      research_rules: true
       missing_history: exclude
       monthly_list:
         file: data/fo_list_monthly.json

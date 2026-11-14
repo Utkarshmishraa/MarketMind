@@ -19,7 +19,7 @@ Per row, every night (``night``):
   fired today  the forward events whose signal day is the session (symbol, side, level, stop, target, rule), labelled RESEARCH.
 
 Every figure is net after costs (``costs``: one futures round trip, ``tomorrow_watchlist_stretch_study.fee_pct``; or equity delivery through
-``engine.equity_costs`` on Rs 1,00,000), as % of entry: n, win rate, mean, median, day-clustered t (``flag_pole_study.line``), both halves of
+``option_charges.tariff_round_trip`` on Rs 1,00,000), as % of entry: n, win rate, mean, median, day-clustered t (``flag_pole_study.line``), both halves of
 development, by year and by market type (NIFTY's ``cup_handle_study.market_types`` on its own day closes).
 
 The tier (owner 8 Nov 2026: "we should not target 100 % accuracy from these results but should look for an edge that can help us"), per line on
@@ -88,6 +88,7 @@ OUT = Path("backtest") / "research_rules"
 SCHEMA = "research_rules/1"
 STATUS = "NOT CERTIFIED"
 UNIVERSES = ("FNO_STOCKS", "NIFTY", "BANKNIFTY")
+FNO_STOCKS = UNIVERSES[0]
 TIMEFRAMES = {"day": None, "5minute": 5}
 COSTS = ("futures", "delivery")
 SIDES = ("both", "long", "short")
@@ -105,7 +106,8 @@ NOT_SCORED = "NOT SCORED YET"   # T-3433 C2: a registered line with no developme
 CONTROL_PREFIX, CONTROL = "CONTROL_", "CONTROL"   # T-3256: a no-signal control row's name prefix and its result state
 TIERS = (NO_EDGE, SMALL_EDGE, PROVEN)
 LABEL = ("RESEARCH · NOT CERTIFIED · paper, not advice. Development sessions (holdout never read) and forward sessions after each rule was fixed. "
-         "Net after costs (costs.yaml) as % of entry, on the underlying. F&O stocks are today's list, so survivorship is in every stock figure. "
+         "Net after costs (costs.yaml) as % of entry, on the underlying. F&O stocks are the stocks in F&O on each signal day (point in time; a day the "
+         "NSE files cannot answer is left out and counted); with that switch off they are today's list and a stock line grades NO EDGE at most. "
          "No idea, alert or order comes from a research rule. Rows marked CONTROL are a no-signal baseline (an entry on every Nth candle, same "
          "stocks, exits and costs), never graded: where a rule has one, its edge over that control is shown beside the grade (the grade is on the rule's own net).")
 TIER_BASIS = (f"Every grade is on the line's own net after costs. PROVEN: n >= {MIN_N}, net mean > 0, t >= {PROVEN_T:g}, both halves > 0, every "
@@ -475,13 +477,13 @@ def cost_pct(row: dict, ev: dict, costs: dict, memo: dict) -> float:
             from backtest.tools.tomorrow_watchlist_stretch_study import fee_pct
             memo[day] = fee_pct(costs, day)
         return memo[day]
-    from backtest.core.engine import equity_costs
+    from option_charges import tariff_round_trip
     entry, exit_price = ev.get("entry_price"), ev.get("exit_price")
     if not entry or not exit_price:
         return float("nan")
     qty = max(int(DELIVERY_NOTIONAL // entry), 1)
-    total = equity_costs(entry, exit_price, qty, "BUY" if ev["side"] > 0 else "SELL", costs["equity_delivery"])["total"]
-    return total / (entry * qty) * 100
+    out = tariff_round_trip(entry, exit_price, qty, "BUY" if ev["side"] > 0 else "SELL", costs["equity_delivery"], "equity_delivery")
+    return float("nan") if out is None else out["total"] / (entry * qty) * 100   # a missing rate: no figure, never a free trade
 
 
 OPTION, FUTURES, DELIVERY = "option", "futures", "delivery"
@@ -1043,7 +1045,7 @@ def forward_block(row: dict, data: Data, costs: dict, market: dict, session: dat
 # re-adjusted bars or an edited shared helper served a stale figure). The key also holds three input digests, each only of what that
 # rule's development run reads, so an unrelated change reruns nothing:
 #   costs: the cost the row's own model charges (futures: fee_pct of every development session; delivery: the equity_delivery block and
-#          equity_costs on fixed probes), so a cost edit of another instrument or a forward-only charge keeps the figure;
+#          tariff_round_trip on fixed probes), so a cost edit of another instrument or a forward-only charge keeps the figure;
 #   bars:  the development bars themselves (sessions in the split only) of every symbol and bar size the row reads, plus NIFTY's day
 #          bars (market type). Never file mtimes as the key: a file's (size, mtime_ns) only says when its digest must be computed again
 #          (BARS_MEMO), so a rewrite with the same bars (another job's fetch, a later-year append) keeps the figure;
@@ -1075,12 +1077,13 @@ def costs_digest(row: dict, data: Data, costs: dict) -> str:
         from backtest.tools.tomorrow_watchlist_stretch_study import fee_pct
         body: Any = [[d, round(fee_pct(costs, date.fromisoformat(d)), 10)] for d in sorted(data.development)]
     else:
-        from backtest.core.engine import equity_costs
+        from option_charges import tariff_round_trip
         block = costs["equity_delivery"]
         probes = []
         for entry, exit_price in EQUITY_PROBES:
             qty = max(int(DELIVERY_NOTIONAL // entry), 1)
-            probes += [round(equity_costs(entry, exit_price, qty, side, block)["total"], 8) for side in ("BUY", "SELL")]
+            probes += [(lambda o: None if o is None else round(o["total"], 8))(tariff_round_trip(entry, exit_price, qty, side, block, "equity_delivery"))
+                       for side in ("BUY", "SELL")]
         body = [block, probes]
     return hashlib.sha256(json.dumps(body, sort_keys=True, default=str).encode()).hexdigest()[:16]
 
@@ -1255,7 +1258,7 @@ def registered_primary_lines(registry: dict) -> list[tuple[str, str]]:
 
 
 def tiers(results: list[dict], library_tries: int, controls: dict[str, dict] | None = None,
-          registered: list[tuple[str, str]] | None = None) -> None:
+          registered: list[tuple[str, str]] | None = None, survivors: bool = False) -> None:
     """Adds ``tiers`` to every rule result (T-3433, method audit 13 Nov 2026 section C):
     * graded on the line's RAW net after costs (C3: the owner trades the money); where a no-signal control matches, its edge over the control
       is shown beside as a label (``edge_over_control_pct``, ``edge_t``), never a check;
@@ -1263,7 +1266,9 @@ def tiers(results: list[dict], library_tries: int, controls: dict[str, dict] | N
       with no development result yet is NOT SCORED YET (never a p of 1, never a grade);
     * PROVEN adds the Deflated Sharpe over the family's effective trials, one untouched out-of-sample confirmation and net >= 1.5x the
       traded round trip (C1, ``proof_checks``); Holm over every try counted (``library_tries``) stays as a label (``holm_p``);
-    * every line carries its gross edge against its cost a trade (C5, ``cost_words``)."""
+    * every line carries its gross edge against its cost a trade (C5, ``cost_words``);
+    * T-3368: ``survivors`` (the F&O stocks are today's list for every date, point-in-time membership off) caps a FNO_STOCKS
+      line at NO EDGE ("survivors only"): stocks that left F&O are missing, so a stock figure is biased upward."""
     from backtest.baseline import holm
     from backtest.research.grading import hierarchical_bh
     controls = controls or {}
@@ -1309,6 +1314,9 @@ def tiers(results: list[dict], library_tries: int, controls: dict[str, dict] | N
             checks, proof = proof_checks(r, readings[PRIMARY], fwd, family)
             hb = q.get(key) or {}
             got = tier_of(readings[PRIMARY], neighbours, (adjusted.get(key) or (None,))[0], hb.get("q"), fwd, checks)
+            if survivors and FNO_STOCKS in (r.get("universe") or ()) and got["tier"] != NO_EDGE:
+                got["reasons"].append(f"survivors only: today's F&O list for every date, so at most {NO_EDGE} (was {got['tier']})")
+                got["tier"] = NO_EDGE
             got["primary"] = readings[PRIMARY].get("all")
             got["forward"] = (fwd or {}).get("all")
             e = (edge or {}).get("all") or {}
@@ -1463,7 +1471,7 @@ def night(session: date, data: Data, *, registry: dict, costs: dict, out: Path, 
         r["control_key"] = keys.get(r["name"])
         r["control_missing"] = registered.get(r["control_key"]) if r["control_key"] not in controls else None
     lines_registered = registered_primary_lines(registry)
-    tiers(scored, library, controls, lines_registered)
+    tiers(scored, library, controls, lines_registered, survivors=(data.fo_basis() if hasattr(data, "fo_basis") else None) is None)
     fired = fired_rows([r for r in results if r.get("state") == "OK"])
     coverage = coverage_of(results, lines_registered, shard)
     cells = market_cells(scored)
