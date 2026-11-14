@@ -470,8 +470,8 @@ def approval_state(cert: dict | None) -> str | None:
 
 def cell_report(store, version: str, gate: dict, library: dict) -> list[dict]:
     """UNIVERSE cells of the deciding layers with a threshold verdict and their certification status."""
+    from backtest.core import gate_store
     from backtest.core.gate_rules import layer_type, screen_only, threshold_reasons
-    families = library.get("families") or {}
     layers = set((gate.get("layers") or {}).values())
     out = []
     for c in store.cells(version):
@@ -484,7 +484,7 @@ def cell_report(store, version: str, gate: dict, library: dict) -> list[dict]:
         out.append({"family": c["family"], "side": c["side"], "regime_key": c["regime_key"], "layer": c["layer"],
                     "evidence": layer_type(c["layer"]),
                     "n": c["n"], "expectancy": c.get("expectancy"), "ci_low": c.get("ci_low"),
-                    "family_status": (families.get(c["family"]) or {}).get("status", "UNMAPPED"),
+                    "family_status": gate_store.family_status(library, c["family"]),   # T-3567
                     "thresholds": "PASS" if not reasons else "HOLD", "reasons": [r[0] for r in reasons],
                     "certification": cert["verdict"] if cert else None,
                     # T-1152: APPROVED / CERTIFIED_NOT_APPROVED (only a CERTIFIED cell can be approved)

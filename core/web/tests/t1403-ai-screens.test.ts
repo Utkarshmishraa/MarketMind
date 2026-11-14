@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import {readCard, loadedModel, plainTask, systemAiCards, systemAiKpis} from '../components/ai/ai-screens';
+import {pastCard, readCard, loadedModel, plainTask, systemAiCards, systemAiKpis} from '../components/ai/ai-screens';
 import {BOARD_AI_OFF, BOARD_AI_ON} from './e2e/support/ops-board-fixture';
 
 // T-1403 (T-1394 section 6.9): System › AI and News › Knowledge KPIs and cards from the board's AI slice. SIMULATED.
@@ -33,9 +33,12 @@ describe('System › AI', () => {
     const clean = byId(systemAiKpis({...on, errors: {requests: 40, errors: 0, error_rate: 0, ai_off_requests: 0}, ...task({})} as never));
     expect(clean.errors.reason).toBeUndefined();
   });
-  it('six KPIs in the spec order with values, units, ages and colour rules from real fields', () => {
+  // T-3578 (14 Nov app review: history read as current). Old code: 'AI', 'Answer time', ... 'GPU memory free', no period named.
+  it('six KPIs, the ones of now first, each label naming its period, with values, units, ages and colour rules from real fields', () => {
     const k = systemAiKpis(on);
-    expect(k.map((x) => x.label)).toEqual(['AI', 'Answer time', 'Slowest answers', 'Errors, 24 h', 'Answers with sources', 'GPU memory free']);
+    expect(k.map((x) => x.label)).toEqual(['AI now', 'GPU memory free now', 'Answer time, 24 h', 'Slowest answers, 24 h', 'Errors, 24 h',
+      'Answers with sources, 7 days']);
+    expect(systemAiKpis(off).map((x) => x.label)).toEqual(k.map((x) => x.label));   // AI off: the same tiles, same order
     const v = byId(k);
     expect(v.ai).toMatchObject({value: 'Ready', change: 'qwen2.5 7b', state: 'ok', asOf: on.fetched_at});
     expect(v.p50).toMatchObject({value: '2.1', unit: 's'});
@@ -62,10 +65,10 @@ describe('System › AI', () => {
   it('board not read yet: no number is invented', () => {
     expect(systemAiKpis(undefined).every((k) => k.value === null && k.loading === true)).toBe(true);
   });
-  it('cards: model and GPU, queue, what it does, checked answers, jobs, where each task runs (plain task words)', () => {
+  it('cards: now (model and GPU, queue), the past record, what it did, checked answers, jobs, where each task runs', () => {
     const c = byId(systemAiCards(on));
-    expect(Object.keys(c)).toEqual(['model', 'queue', 'tasks', 'library', 'read', 'sources', 'checked', 'jobs', 'admission']);
-    expect(c.model.rows[0]).toEqual({label: 'Loaded', value: 'qwen2.5:7b-instruct'});
+    expect(Object.keys(c)).toEqual(['model', 'queue', 'past', 'tasks', 'library', 'read', 'sources', 'checked', 'jobs', 'admission']);
+    expect(c.model.rows[1]).toEqual({label: 'Loaded', value: 'qwen2.5:7b-instruct'});
     // T-2142: from AIAD's own 7-day request record, never the server's in-memory usage (empty after a restart)
     expect(c.tasks.rows).toEqual([{label: 'Desk answers and explanations', value: '41 calls · 2 failed'},
       {label: 'Reading ideas evidence into the library', value: '12 calls · 0 failed'}]);
@@ -85,14 +88,44 @@ describe('System › AI', () => {
       {task: 'text/generate', count: 5, by_status: {ok: 4, error: 1}}]};     // an older AIAD without by_reason
     const rows = byId(systemAiCards({...on, requests})).tasks.rows;
     // T-2532: the row's value is the short count; the reasons are its sentence (tooltip and drawer)
+    // T-3578: withheld (the output rules stopped the wording) is counted apart from errors where the record gives reasons
     expect(rows).toEqual([
-      {label: 'Explaining a decision', value: '100 calls · 28 failed',
-        sentence: 'Explaining a decision: 100 calls · 28 failed — 17 answer withheld (it used trade words), 8 answer failed checks, 1 machine too busy for the model, 2 other'},
-      {label: 'Desk answers and explanations', value: '1,111 calls · 14 failed',
-        sentence: 'Desk answers and explanations: 1,111 calls · 14 failed — 14 machine too busy for the model'},
+      {label: 'Explaining a decision', value: '100 calls · 17 withheld · 11 errors',
+        sentence: 'Explaining a decision: 100 calls · 17 withheld · 11 errors — 17 answer withheld (it used trade words), 8 answer failed checks, 1 machine too busy for the model, 2 other'},
+      {label: 'Desk answers and explanations', value: '1,111 calls · 0 withheld · 14 errors',
+        sentence: 'Desk answers and explanations: 1,111 calls · 0 withheld · 14 errors — 14 machine too busy for the model'},
       {label: 'Reading ideas evidence into the library', value: '690 calls · 0 failed'},
       {label: 'Writing text', value: '5 calls · 1 failed'}]);
     for (const r of rows) expect(`${r.value} ${r.sentence || ''}`).not.toMatch(/\b[a-z]+_[a-z_]+\b/);   // no internal reason code
+  });
+  // T-3578 (14 Nov app review). Old code: no Now / Past split (the model card had no runtime or last check), withheld
+  // answers were "failed" like timeouts, and no card held the past figures apart from the state now.
+  it('T-3578: now (runtime, model, GPU, last check) stands apart from the past 24 h / 7 days record', () => {
+    const c = byId(systemAiCards(on));
+    expect(c.model.title).toMatch(/^Now/);
+    const now = Object.fromEntries(c.model.rows.map((r: any) => [r.label, r.value]));
+    expect(now.Runtime).toBe('Ready');
+    expect(now['Last check']).toMatch(/IST$/);
+    expect(c.model.rows.map((r: any) => r.label)).not.toEqual(expect.arrayContaining(['Calls, 24 h', 'Errors, 24 h']));
+    expect(c.past.title).toBe('Past 24 h and 7 days');
+    const past = Object.fromEntries(c.past.rows.map((r: any) => [r.label, r.value]));
+    expect(past).toMatchObject({'Calls, 24 h': '96', 'Errors, 24 h': '2 · 2.1 %', 'Answer time, 24 h': '2.1 s · slowest 6.4 s', 'Calls, 7 days': '53',
+      'Answers with sources, 7 days': '88 %'});
+    // the fixture's record has no reasons: it cannot split withheld from errors, and says so
+    expect(past['No answer, 7 days']).toBe('2');
+    expect(c.past.rows.find((r: any) => r.label === 'No answer, 7 days').sentence).toMatch(/does not say which were withheld/);
+  });
+  it('T-3578: withheld answers are counted apart from errors (timeouts, unavailable) when the record gives reasons', () => {
+    const requests = {window_days: 7, by_task: [
+      {task: 'market/explain_decision', count: 100, by_status: {ok: 72, unavailable: 28}, by_reason: {answer_withheld: 17, model_timeout: 6, model_down: 5}},
+      {task: 'market/answer_question', count: 50, by_status: {ok: 48, error: 2}, by_reason: {service_error: 2}}]};
+    const rows = pastCard({...on, requests} as never).rows!;
+    const by = Object.fromEntries(rows.map((r) => [r.label, r]));
+    expect(by['Withheld, 7 days'].value).toBe('17');
+    expect(by['Errors, 7 days'].value).toBe('13');
+    expect(by['Withheld, 7 days'].sentence).toMatch(/Not errors/);
+    expect(by['No answer, 7 days']).toBeUndefined();
+    expect(by['Errors, 24 h'].sentence).toMatch(/does not split the 24 h figure/);
   });
   it('T-2143: the knowledge index card shows documents, the newest document, the last refresh and the engine, with dates', () => {
     const c = byId(systemAiCards(on));

@@ -16,6 +16,11 @@ function titleBlocks() {
     .filter(([, sel]) => sel.split(',').some(s => /\.ui-card-title(\[[^\]]*\]|:not\([^)]*\))*\s*$/.test(s.trim())))
     .map(([, sel, body]) => ({sel: sel.trim(), body}));
 }
+/** T-2172 (live 29 Oct, Desk on a OnePlus Open: the Alert card's state chip read "ACKNOWL…"): every rule styling a
+ *  card head's state chip. T-3380: folded in from the old exact-rule test; the wrap itself is checked live. */
+const chipBlocks = () => [...css.matchAll(/([^{}]+)\{([^}]*)\}/g)]
+  .filter(([, sel]) => sel.split(',').some(s => /\.ui-card-right\s*>\s*\.ui-chip\s*$/.test(s.trim())))
+  .map(([, sel, body]) => ({sel: sel.trim(), body}));
 
 describe('card titles wrap, never cut', () => {
   it('finds the shared title rules', () => {
@@ -28,6 +33,10 @@ describe('card titles wrap, never cut', () => {
       expect(body, sel).not.toMatch(/white-space:\s*nowrap/);
       expect(body, sel).not.toMatch(/-webkit-line-clamp/);
     }
+  });
+  it('a card state chip is never cut with an ellipsis either (T-2172)', () => {
+    expect(chipBlocks().length).toBeGreaterThan(0);
+    for (const {sel, body} of chipBlocks()) expect(body, sel).not.toMatch(/text-overflow:\s*ellipsis/);
   });
   it('the title itself turns wrapping back on inside the one-row head', () => {
     const base = titleBlocks().find(b => b.sel === '.ui-card-title');

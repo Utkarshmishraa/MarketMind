@@ -125,14 +125,16 @@ def test_the_committed_list_is_the_config_files_list_with_its_citations():
 
 
 def test_a_list_member_that_left_the_catalogue_is_counted_not_dropped(listed, monkeypatch):
-    ctx = SimpleNamespace(history_from=date(2018, 1, 1), model=_ctx(listed, until="2025-11-04").model)
+    today = SimpleNamespace(contracts=lambda as_of=None: {} if as_of else {"STAYS": [], "TMPV": [], "JOINER": []},
+                            _paths=lambda kind, symbol: [])   # EXITED: no bars held (T-3127: its real reason)
+    ctx = SimpleNamespace(history_from=date(2018, 1, 1), model=_ctx(listed, until="2025-11-04").model, cache=today)
     monkeypatch.setattr(engine, "Sessions", lambda: SimpleNamespace(
         between=lambda a, b: [date(2025, 10, 1), date(2025, 11, 3), date(2025, 11, 4)]))
     gaps: dict = {}
     engine.record_unreplayed_fo_members(ctx, ["STAYS", "TMPV", "JOINER"], gaps)
     rows = {r["symbol"]: r for r in gaps.values()}
     assert set(rows) == {"EXITED"} and rows["EXITED"]["sessions"] == 3
-    assert rows["EXITED"]["reason_code"] == engine.FO_MEMBER_NOT_REPLAYED
+    assert rows["EXITED"]["reason_code"] == engine.FO_MEMBER_NO_BARS
 
 
 # ---- the stored-daily universe

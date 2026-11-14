@@ -42,7 +42,7 @@ def test_rupee_step_premium_is_the_first_tick_that_nets_the_step_after_charges(r
 
 def test_underlying_level_is_the_delta_approximation_and_labelled():
     out = option_facts.profit_steps(**LEG)
-    years = option_facts.years_between(NOW, date(2026, 11, 24))
+    years = option_facts.years_between(NOW, date(2026, 11, 24), index=True)
     delta = option_facts.bs_delta(25010.0, 25000.0, years, 0.13, CFG["model"]["risk_free_rate"], "CE")
     t1 = out["steps"][0]
     assert t1["underlying_approx"] == pytest.approx(25010.0 + (470.0 - 431.0) / delta, abs=0.1)

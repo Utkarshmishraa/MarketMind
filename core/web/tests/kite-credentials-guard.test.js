@@ -205,14 +205,19 @@ describe('owner-only writes on every /api route', () => {
     }
   });
 
-  it('middleware refuses a viewer write to any /api route handler, any spelling; asking the AI stays open', async () => {
+  it('middleware refuses a viewer write to any /api route handler, any spelling; asking the AI passes the view-only rule (T-3383: owner-only)', async () => {
     process.env.MIA_OWNER_TAILSCALE_LOGINS = OWNER;
     for (const path of ['/api/shell/machine', '/api/kite/login', '/api/development/board', '/api/market-data/x',
       '/api/new-handler', '/api//kite/credentials', '/%61pi/kite/credentials', '/api/kite/%63redentials']) {
       expect((await middleware(post(path))).status, path).toBe(403);
     }
-    for (const path of ['/api/ideas/ask', '/api/ideas/desk/ai/ask', '/api/broker/kite/complete'])
+    for (const path of ['/api/broker/kite/complete'])
       expect((await middleware(post(path))).status, path).not.toBe(403);
+    // T-3383 (compliance): the AI trade-note asks pass the view-only rule but are owner-only
+    for (const path of ['/api/ideas/ask', '/api/ideas/desk/ai/ask']) {
+      expect(viewOnlyRefused('POST', path), path).toBe(false);
+      expect((await middleware(post(path))).status, path).toBe(403);
+    }
     expect(viewOnlyRefused('POST', '/api/kite/credentials')).toBe(true);
     expect(viewOnlyRefused('GET', '/api/kite/credentials')).toBe(false);
   });

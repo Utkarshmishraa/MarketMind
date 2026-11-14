@@ -309,9 +309,10 @@ def solve_iv(price: float, spot: float, strike: float, years: float, rate: float
 
 
 # ── time ─────────────────────────────────────────────────────────────────────────────────────────────────────────
-def years_left(now: datetime, expiry: date, schedule=None) -> float:
-    """Calendar years from ``now`` to the contract's expiry instant (shared.session.option_expiry_at)."""
-    return of.years_between(now, expiry, schedule)
+def years_left(now: datetime, expiry: date, schedule=None, *, index: bool | None) -> float:
+    """Calendar years from ``now`` to the contract's expiry instant (shared.session.option_expiry_at): the index or the
+    stock option one (``index``, T-3597)."""
+    return of.years_between(now, expiry, schedule, index=index)
 
 
 def one_session_later(now: datetime, schedule=None) -> datetime:
@@ -321,16 +322,16 @@ def one_session_later(now: datetime, schedule=None) -> datetime:
     return datetime.combine(day, local.timetz().replace(tzinfo=None), IST)
 
 
-def years_after_one_session(now: datetime, expiry: date, schedule=None) -> tuple[float, str]:
+def years_after_one_session(now: datetime, expiry: date, schedule=None, *, index: bool | None) -> tuple[float, str]:
     """Years left after one session passes: the trading-minute variance clock (option_facts.trading_clock_years_at:
     time decays only in trading minutes, so a weekend costs nothing more than a weeknight), else the calendar clock
     (labelled). (years, clock)."""
     sched = schedule or shared.session.load()
     later = one_session_later(now, sched)
-    years = of.trading_clock_years_at(now, later, expiry, sched.closed_days(), sched)
+    years = of.trading_clock_years_at(now, later, expiry, sched.closed_days(), sched, index=index)
     if years is not None:
         return max(0.0, years), "TRADING_MINUTES"
-    return of.years_between(later, expiry, sched), "CALENDAR (trading clock unavailable)"
+    return of.years_between(later, expiry, sched, index=index), "CALENDAR (trading clock unavailable)"
 
 
 def quote_quality(quote: Quote | None, now: datetime, *, stale_after_seconds: float | None, segment: str = "FO",
@@ -345,6 +346,12 @@ def quote_quality(quote: Quote | None, now: datetime, *, stale_after_seconds: fl
     if quote.at is None or stale_after_seconds is None:
         return "STALE"
     return "STALE" if (now - quote.at).total_seconds() > stale_after_seconds else "LIVE"
+
+
+def _quote_at(quote: Quote | None) -> str | None:
+    """When the quote was read (IST, ISO), None when it carries no time: off-market it names the last close's day."""
+    at = getattr(quote, "at", None)
+    return at.astimezone(IST).isoformat() if at is not None else None
 
 
 def _worst(labels) -> str:
@@ -368,7 +375,8 @@ def _model(cfg: dict | None, rate: float | None, dividend_yield: float | None, u
             "div_yield": q, "div_yield_label": q_label, "underlying_kind": underlying_kind, "cfg": cfg}
 
 
-def _leg_state(leg: Leg, spot: float, now: datetime, model: dict, sched, stale_after: float | None) -> dict:
+def _leg_state(leg: Leg, spot: float, now: datetime, model: dict, sched, stale_after: float | None,
+               index: bool | None) -> dict:
     segment = "CM_CAS" if leg.kind == "EQ" else "FO"
     quality = quote_quality(leg.quote, now, stale_after_seconds=stale_after, segment=segment, schedule=sched)
     row: dict[str, Any] = {"kind": leg.kind, "side": leg.side, "strike": leg.strike, "quantity": leg.quantity,
@@ -385,8 +393,8 @@ def _leg_state(leg: Leg, spot: float, now: datetime, model: dict, sched, stale_a
         row.update(delta=float(leg.signed_quantity), gamma=0.0, vega=0.0, theta_session=0.0,
                    greeks_label="EXACT (a future or a share moves one for one; a future's basis is held)")
         return row
-    years = years_left(now, leg.expiry, sched)
-    later, clock = years_after_one_session(now, leg.expiry, sched)
+    years = years_left(now, leg.expiry, sched, index=index)
+    later, clock = years_after_one_session(now, leg.expiry, sched, index=index)
     row.update(years=years, years_after_session=later, clock=clock)
     r, q = model["rate"], model["div_yield"]
     if leg.iv is not None:
@@ -414,14 +422,16 @@ def _leg_state(leg: Leg, spot: float, now: datetime, model: dict, sched, stale_a
     return row
 
 
-def mark(legs, underlying: Quote, now: datetime, *, underlying_kind: str = "SPOT", rate: float | None = None,
-         dividend_yield: float | None = None, stale_after_seconds: float | None = None, schedule=None,
-         cfg: dict | None = None) -> dict:
+def mark(legs, underlying: Quote, now: datetime, *, index: bool | None, underlying_kind: str = "SPOT",
+         rate: float | None = None, dividend_yield: float | None = None, stale_after_seconds: float | None = None,
+         schedule=None, cfg: dict | None = None) -> dict:
     """Mark to market before expiry: per leg the price now (the quote, else the model), the IV (given, else solved
     from the quote), delta / gamma / vega / theta per session for the leg's signed quantity; the strategy's value
     (sum of signed quantity x price now), P&L against the entry prices and the summed Greeks. A sum is given only when
     every leg has its figure (never a partial sum); ``incomplete`` names the legs that lack one. ``quality`` is the
-    worst input (underlying and legs): STALE / MISSING inputs make every Greek built on them ``MODELLED, STALE INPUT``."""
+    worst input (underlying and legs): STALE / MISSING inputs make every Greek built on them ``MODELLED, STALE INPUT``.
+    ``index`` (T-3597): the strategy's underlying is an index (True) or a stock (False), for its options' expiry
+    instant (shared.contracts.kite_names.option_is_index; None = unknown: an option leg raises ScheduleError)."""
     legs = _check(legs)
     model = _model(cfg, rate, dividend_yield, underlying_kind)
     sched = schedule or shared.session.load()
@@ -430,7 +440,7 @@ def mark(legs, underlying: Quote, now: datetime, *, underlying_kind: str = "SPOT
                                   segment="FO" if underlying_kind == "FUTURE" else "CM_CAS")
     out: dict[str, Any] = {"information_only": True, "at": now.astimezone(IST).isoformat(), "legs": [],
                            "underlying": {"price": getattr(underlying, "price", None), "quality": under_quality,
-                                          "kind": underlying_kind},
+                                          "kind": underlying_kind, "at": _quote_at(underlying)},
                            "inputs": {"rate": model["rate"], "rate_label": model["rate_label"],
                                       "dividend_yield": model["div_yield"],
                                       "dividend_yield_label": model["div_yield_label"],
@@ -444,7 +454,7 @@ def mark(legs, underlying: Quote, now: datetime, *, underlying_kind: str = "SPOT
         return out
     spot = float(underlying.price)
     for i, leg in enumerate(legs):
-        row = _leg_state(leg, spot, now, model, sched, stale_after)
+        row = _leg_state(leg, spot, now, model, sched, stale_after, index)
         stale = "STALE" in (row["quote_quality"], under_quality) or (
             row["quote_quality"] == "MISSING" and leg.kind in OPTION_KINDS)
         if row["greeks_label"] and stale and row["greeks_label"] == "MODELLED":
@@ -469,8 +479,9 @@ def mark(legs, underlying: Quote, now: datetime, *, underlying_kind: str = "SPOT
 
 
 # ── stress ───────────────────────────────────────────────────────────────────────────────────────────────────────
-def stress(legs, underlying: Quote, now: datetime, *, underlying_kind: str = "SPOT", rate: float | None = None,
-           dividend_yield: float | None = None, moves_pct=None, iv_shifts_points=None, gaps_pct=None,
+def stress(legs, underlying: Quote, now: datetime, *, index: bool | None, underlying_kind: str = "SPOT",
+           rate: float | None = None, dividend_yield: float | None = None, moves_pct=None, iv_shifts_points=None,
+           gaps_pct=None,
            stale_after_seconds: float | None = None, schedule=None, cfg: dict | None = None) -> dict:
     """The change of the strategy's MODEL value (rupees) against its model value now, for: every underlying move x IV
     shift of the grid (0 included), one session of decay at the current price, and each overnight gap (the move after
@@ -483,8 +494,8 @@ def stress(legs, underlying: Quote, now: datetime, *, underlying_kind: str = "SP
     moves = [0.0] + [float(m) for m in (moves_pct if moves_pct is not None else grid["underlying_moves_pct"])]
     shifts = [0.0] + [float(s) for s in (iv_shifts_points if iv_shifts_points is not None else grid["iv_shift_points"])]
     gaps = [float(g) for g in (gaps_pct if gaps_pct is not None else grid["gap_pct"])]
-    marked = mark(legs, underlying, now, underlying_kind=underlying_kind, rate=rate, dividend_yield=dividend_yield,
-                  stale_after_seconds=stale_after_seconds, schedule=schedule, cfg=conf)
+    marked = mark(legs, underlying, now, index=index, underlying_kind=underlying_kind, rate=rate,
+                  dividend_yield=dividend_yield, stale_after_seconds=stale_after_seconds, schedule=schedule, cfg=conf)
     out: dict[str, Any] = {"information_only": True, "label": "MODELLED", "quality": marked["quality"],
                            "inputs": marked["inputs"], "grid": [], "decay": None, "gaps": [], "unavailable": {}}
     if marked["quality"] == "MISSING" and marked["underlying"]["quality"] == "MISSING":

@@ -28,7 +28,7 @@ Data: our NIFTY 50 1-minute series (backtest.core.data.Cache "minute": Kite hist
 before has only 5-minute bars, so the tool runs the SAME rules on 5-minute bars as a labelled PROXY_5M (a 5-minute
 opening range is one bar; a breakout is a 5-minute close) and measures what the coarser bar does to each number on the
 sessions where both exist (``calibration``). Costs: one NIFTY futures round trip by the trade date's schedule
-(config/costs.yaml ``futures`` through option_charges.schedule_for; engine.equity_costs; the dated NIFTY lot,
+(config/costs.yaml ``futures`` through option_charges.schedule_for; option_charges.tariff_round_trip; the dated NIFTY lot,
 engine.dated_lot, used as the futures lot by its session date) in index points; the bid/ask spread is NOT measured for
 futures and is shown only as a stated scenario (``SPREAD_SCENARIO_POINTS``).
 
@@ -341,7 +341,7 @@ def futures_cost(config: dict, costs: dict):
         day = date.fromisoformat(t.session)
         block = (option_charges.schedule_for(dict(costs), day)[0] or {})["futures"]
         lot = engine.dated_lot(ROOT, day, model, 75)[0]
-        rupees = engine.equity_costs(t.entry, t.exit, lot, "BUY" if t.side == "LONG" else "SELL", block)["total"]
+        rupees = option_charges.tariff_round_trip(t.entry, t.exit, lot, "BUY" if t.side == "LONG" else "SELL", block, "futures")["total"]
         return rupees / lot
     return cost_of
 

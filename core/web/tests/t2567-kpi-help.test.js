@@ -36,7 +36,7 @@ async function strips() {
   return {
     'T-2567 Dashboard': {help: DASHBOARD_KPI_HELP, tiles: [dashboardKpis({})]},
     'T-2569 Trades': {help: TRADES_KPI_HELP, tiles: [totalsKpis(null, {loading: true}),
-      totalsKpis({state: 'ok', today: {net: -1200, open: 300, trades: 2, won: 1, lost: 1, is_today: true}, week: {net: 900, trades: 5}})]},
+      totalsKpis({state: 'ok', today: {net: -1200, open: 300, m2m: 450, trades: 2, won: 1, lost: 1, is_today: true}, week: {net: 900, trades: 5}})]},
     'T-2569 Holdings': {help: HOLDINGS_KPI_HELP, tiles: [holdingsKpis({})]},
     'T-2570 Options': {help: OPTIONS_KPI_HELP, tiles: [optionsKpis({symbol: 'NIFTY', oiQuery: {}})]},
     'T-2571 Charts': {help: CHART_KPI_HELP, tiles: [chartKpis({d: {}, view: {}, staleSeconds: 60}), chartKpis({d: {}, view: {}, staleSeconds: 60, loading: true})]},

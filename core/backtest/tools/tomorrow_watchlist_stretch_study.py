@@ -88,17 +88,15 @@ def config_version() -> str:
 
 # ── pure ────────────────────────────────────────────────────────────────────────────────────────────────────────────
 def fee_pct(costs: Mapping, entry_day: date, notional: float = NOTIONAL_RUPEES) -> float:
-    """One futures round trip as % of the notional, by the schedule of the entry date (config/costs.yaml ``futures``)."""
-    from option_charges import schedule_for
-    rates = (schedule_for(dict(costs), entry_day)[0] or {})["futures"]
-    b = rates["brokerage"]
-    brokerage = min(b["cap_rupees_per_order"], notional * b["pct_per_order"] / 100.0) * b["orders_per_round_trip"]
-    turnover = 2 * notional
-    exchange = turnover * rates["nse_txn_pct"] / 100.0
-    sebi, ipft = turnover * rates["sebi_rupees_per_crore"] / 1e7, turnover * rates["ipft_rupees_per_crore"] / 1e7
-    gst = (brokerage + exchange + sebi + ipft) * rates["gst_pct"] / 100.0
-    stt, stamp = notional * rates["stt_sell_pct"] / 100.0, notional * rates["stamp_buy_pct"] / 100.0
-    return (brokerage + exchange + sebi + ipft + gst + stt + stamp) / notional * 100.0
+    """One NSE futures round trip as % of the notional, by the schedule of the entry date (config/costs.yaml ``futures``),
+    through the one charges formula (option_charges.tariff_round_trip, T-3385; contract-note rounding to paise). A
+    missing rate raises: a study never prices a trade as free."""
+    from option_charges import schedule_for, tariff_round_trip
+    rates = (schedule_for(dict(costs), entry_day)[0] or {}).get("futures")
+    out = tariff_round_trip(notional, notional, 1, "BUY", rates, "futures")
+    if out is None:
+        raise ValueError(f"costs.yaml futures has no complete schedule on {entry_day}")
+    return out["statutory_and_broker"] / notional * 100.0
 
 
 def trade_gross(way: str, level: float, next_bar, exit_close: float) -> float | None:

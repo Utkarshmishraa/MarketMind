@@ -17,6 +17,7 @@ import numpy as np
 
 import shared.session
 from ideas.ideas.equity import DailyContext
+from shared.contracts.kite_names import option_is_index
 from shared.contracts.option_facts import implied_vol
 from ideas.ideas.series import IST, Bar
 
@@ -110,11 +111,12 @@ def option_features(signal: Signal, option_known: list[Bar], spot: float | None,
     out["days_to_expiry"] = (expiry - signal.session).days
     if spot:
         out["moneyness_pct"] = signal.direction * (spot / strike - 1) * 100   # > 0 in the money
-    if option_known and spot:
+    index = option_is_index(contract.get("underlying") or signal.symbol, contract.get("tradingsymbol"))
+    if option_known and spot and index is not None:
         premium = option_known[-1].close
         out["premium"] = premium
-        # T-360/T-492: option expiry instant from the session schedule (15:30 in both eras, XD-007), not the cash close
-        years = (shared.session.option_expiry_at(expiry) - signal.at).total_seconds() / (365 * 86400)
+        # T-360/T-492/T-3597: the session schedule's index or stock option expiry instant, not the cash close
+        years = (shared.session.option_expiry_at(expiry, index=index) - signal.at).total_seconds() / (365 * 86400)
         out["option_iv"] = implied_vol(premium, spot, strike, years, config["features"]["risk_free_rate"],
                                        contract.get("option_type") or ("CE" if signal.direction > 0 else "PE"))
     return out

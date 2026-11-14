@@ -48,12 +48,13 @@ from ideas.ideas.simulate import contract_payload
 from backtest.core import (FO_LIST_MONTHLY, MODELLED, REAL_OPTION, STORED_DAILY_SURVIVORS, data_root, ema44,
                           history_from, load_config, premium_basis)
 from backtest.core import stored_universe as stored_universe_build
-from backtest.core.data import (INTERVAL_MINUTES, Cache, Sessions, by_session, fo_monthly_list, intraday_bars,
+from backtest.core.data import (INTERVAL_MINUTES, Cache, Sessions, by_session, fo_lots, fo_monthly_list,
+                                intraday_bars,
                                 liquidity_universe, nse_symbol, resample, stored_universe, total_market_symbols)
 from backtest.core.data import strike_step as catalogue_strike_step
 from backtest.outcomes import (MANAGED_EXIT, MARKET, label_managed_exit, label_walked_exit,
                                label_option_trade)
-from option_charges import backtest_costs, load_costs
+from option_charges import backtest_costs, load_costs, tariff_round_trip
 from backtest.splits import load_validation
 
 EQUITY_FAMILIES = ("BREAKOUT", "PULLBACK")
@@ -209,12 +210,21 @@ def modelled_name(underlying: str, expiry: date, strike: float | str, side: str)
     return f"{underlying} {expiry:%d%b%y} {shown} {side}".upper()
 
 
-def modelled_contracts(underlying: str, session: date, spot: float, step: float, lot: int, model: dict) -> list[Contract]:
+def modelled_contracts(underlying: str, session: date, spot: float, step: float, lot: int | None, model: dict,
+                       lot_of: Callable[[date], tuple[int, str] | None] | None = None) -> list[Contract]:
+    """The synthetic chain of ``session``. ``lot_of`` (T-3127, a stock no longer in today's catalogue): the dated NSE
+    lot of the contract expiring on a date (``FoLots.lot``); an expiry it has no lot for gets no contracts."""
     centre = atm_strike(spot, step)   # T-967: the one ATM rule (an exact midpoint goes to the higher strike)
     k = int(model.get("strikes_each_side", 15))
     out = []
     for expiry in modelled_expiries(underlying, session, model):
-        size = dated_lot(underlying, expiry, model, lot)[0]   # T-2496: the lot of that contract, not today's
+        if lot_of is not None:
+            found = lot_of(expiry)
+            if found is None:
+                continue
+            size = found[0]
+        else:
+            size = dated_lot(underlying, expiry, model, lot)[0]   # T-2496: the lot of that contract, not today's
         for i in range(-k, k + 1):
             strike = round(centre + i * step, 2)
             if strike <= 0:
@@ -299,7 +309,7 @@ def premium_bars(underlying: list[Bar], contract: Contract, vol: float | IvPath,
     """Black-Scholes premium bars from underlying bars (CE high from the underlying high, PE high from its low).
     Time to expiry is measured at each bar's close; volume is the underlying's (activity proxy). ``vol``: a constant
     IV, or (T-2735) an ``IvPath`` priced at each price's own IV."""
-    expiry = shared.session.option_expiry_at(contract.expiry).astimezone(IST)   # T-492: schedule (15:30, XD-007)
+    expiry = contract.expiry_at().astimezone(IST)   # T-492 / T-3595: the schedule's index or stock option instant
     ce = contract.option_type == "CE"
     sigma = vol if callable(vol) else (lambda s: vol)
     out = []
@@ -674,7 +684,8 @@ NOT_LISTED_AT_SESSION = "NOT_LISTED_AT_SESSION"
 NO_POINT_IN_TIME_UNIVERSE = "NO_POINT_IN_TIME_UNIVERSE"
 CONTRACT_NOT_CAPTURED = "CONTRACT_NOT_CAPTURED"
 NO_REPLAY_BARS = "NO_REPLAY_BARS"
-FO_MEMBER_NOT_REPLAYED = "FO_MEMBER_NOT_REPLAYED"
+FO_MEMBER_NO_BARS = "FO_MEMBER_NO_BARS"
+LOT_NOT_KNOWN = "LOT_NOT_KNOWN"
 NO_VOLUME_HISTORY = "NO_VOLUME_HISTORY"
 PREVIOUS_SESSION_MISSING = "PREVIOUS_SESSION_MISSING"
 NOT_EVALUATED_REASONS = {
@@ -696,8 +707,12 @@ NOT_EVALUATED_REASONS = {
     NO_POINT_IN_TIME_FO_LIST: "no point-in-time F&O list covers the session (NFO catalogue snapshots start 14 Oct 2026, "
                               "monthly NSE F&O lists 1 Oct 2025), so whether the stock was derivatives-eligible is "
                               "unknown; today's list is never used, so the session is not evaluated",
-    FO_MEMBER_NOT_REPLAYED: "on the monthly NSE F&O list that session, but no longer in today's NFO catalogue, so the "
-                            "modelled layer does not replay it (no current lot); counted so the sample's survivors show",
+    FO_MEMBER_NO_BARS: "on the NSE F&O list that session and no longer in today's NFO catalogue, but no replay bars "
+                       "(5-minute and daily) are held for it that session (delisted or never fetched); bars are never "
+                       "made up, so it is counted and the sample's survivors show",
+    LOT_NOT_KNOWN: "on the NSE F&O list that session and no longer in today's NFO catalogue, but no NSE file printed a "
+                   "lot for its contracts by then (UDiFF F&O bhavcopies print lots from 8 Jul 2024; the legacy files "
+                   "have no lot column), so its rupee results cannot be scaled; today's lot is never used",
 }
 
 
@@ -814,6 +829,8 @@ def modelled_trades(ctx: Context, underlying: str, interval: str, regime: Callab
     raw, filled = intraday_bars(cache, interval, symbol)
     daily = cache.daily(symbol)
     if not raw or len(daily) < 30:
+        if not cache.contracts().get(underlying) and not_evaluated is not None:   # T-3127: counted, never dropped
+            record_fo_member_sessions(ctx, underlying, set(), not_evaluated, None)
         return []
     contexts = daily_contexts(symbol, daily)
     ctx_by_session = {c.session: c for c in contexts}
@@ -823,6 +840,8 @@ def modelled_trades(ctx: Context, underlying: str, interval: str, regime: Callab
     daily_days = [b.session for b in daily]
     ordered = _non_decreasing(daily_sessions) and _non_decreasing(daily_days)
     since = resume({"series": raw, "daily": daily, "sessions": sessions}) if resume is not None else None
+    if not cache.contracts().get(underlying) and not_evaluated is not None:   # T-3127: an exited stock's bar holes
+        record_fo_member_sessions(ctx, underlying, set(sessions_bars), not_evaluated, since)
     trades: list[dict] = []
     ema_busy: datetime | None = None   # T-3021: the 44 EMA family's own busy time
     ema_signals: dict | None = None    # computed once, when the first session is computed (the whole series warms it up)
@@ -853,8 +872,11 @@ def modelled_trades(ctx: Context, underlying: str, interval: str, regime: Callab
         # not require a point-in-time NFO catalogue. Use today's lot only for the explicitly
         # labelled rupee scale; the synthetic strike grid comes from the configured proxy.
         catalogue = cache.contracts().get(underlying, [])
-        if not catalogue:
-            raise ValueError(f"No current NFO catalogue entry for {underlying}; cannot scale modelled rupee results")
+        # T-3127: a stock that has left today's catalogue is replayed on the lots NSE printed for its contracts then
+        lots = None if catalogue else fo_lots(((model.get("fo_membership") or {}).get("lots")))
+        if not catalogue and lots is None:
+            raise ValueError(f"No current NFO catalogue entry for {underlying} and no dated lots file; cannot scale "
+                             "modelled rupee results")
         # T-2735 point 5: only sessions on which the underlying was derivatives-eligible, point in time
         member, fo_basis = fo_member(ctx, underlying, session)
         if not member:
@@ -862,7 +884,14 @@ def modelled_trades(ctx: Context, underlying: str, interval: str, regime: Callab
                 _record_not_evaluated(not_evaluated, MODELLED, underlying, session,
                                       NOT_LISTED_AT_SESSION if member is False else NO_POINT_IN_TIME_FO_LIST)
             continue
-        lot = catalogue[0].lot_size
+        if lots is not None:
+            lot, lot_of = None, (lambda expiry, day=session: lots.lot(underlying, day, expiry))
+            if lot_of(session) is None:   # no NSE file printed a lot of this stock's contracts by this session
+                if not_evaluated is not None:
+                    _record_not_evaluated(not_evaluated, MODELLED, underlying, session, LOT_NOT_KNOWN)
+                continue
+        else:
+            lot, lot_of = catalogue[0].lot_size, None
         ref_spot = daily_before[-1].close
         found = modelled_iv(daily_before, *iv_inputs(ctx, session), model)   # T-2735: VIX level + spot path
         if found is None or prev.atr is None or prev.atr <= 0:   # T-369: ATR None = fewer than 14 sessions
@@ -872,8 +901,9 @@ def modelled_trades(ctx: Context, underlying: str, interval: str, regime: Callab
         spot0 = bars[0].open
         step, strike_basis = strike_step(underlying, session, ref_spot, spot0, model,   # T-2496: NSE interval
                                          lambda: listed_at_open(ctx, underlying, session))   # T-2903
-        contracts = modelled_contracts(underlying, session, spot0, step, lot, model)
-        lot_basis = lambda c: dated_lot(underlying, c.expiry, model, lot)[1]   # T-2496
+        contracts = modelled_contracts(underlying, session, spot0, step, lot, model, lot_of)
+        lot_basis = ((lambda c: dated_lot(underlying, c.expiry, model, lot)[1]) if lot_of is None   # T-2496
+                     else (lambda c, of=lot_of: of(c.expiry)[1]))                                    # T-3127
         memo: dict[str, list[Bar]] = {}
 
         def session_premium(contract: Contract) -> list[Bar]:
@@ -1189,35 +1219,6 @@ def _has_file(cache: Cache, tradingsymbol: str) -> bool:
 
 
 
-def equity_costs(entry: float, exit: float, quantity: int, side: str, block: dict) -> dict:
-    """Round-trip cash-equity costs (rupees) from one costs.yaml equity block (equity_intraday / equity_delivery).
-    ``side`` BUY buys at ``entry`` and sells at ``exit``; SELL sells first at ``entry`` and buys back at ``exit``."""
-    if side == "BUY":
-        buy_value, sell_value = entry * quantity, exit * quantity
-    else:
-        buy_value, sell_value = exit * quantity, entry * quantity
-    turnover = buy_value + sell_value
-    brk = block.get("brokerage") or {}
-    pct, cap = float(brk.get("pct_per_order", 0.0)), float(brk.get("cap_rupees_per_order", 0.0))
-
-    def per_order(value: float) -> float:
-        fee = value * pct / 100.0
-        return min(fee, cap) if cap > 0 else fee
-    brokerage = per_order(buy_value) + per_order(sell_value)
-    stt = (sell_value * float(block.get("stt_sell_pct", 0.0)) + buy_value * float(block.get("stt_buy_pct", 0.0))) / 100
-    exchange = turnover * float(block.get("nse_txn_pct", 0.0)) / 100.0
-    sebi = turnover * float(block.get("sebi_rupees_per_crore", 0.0)) / 1e7
-    stamp = buy_value * float(block.get("stamp_buy_pct", 0.0)) / 100.0
-    dp = float(block.get("dp_rupees_per_sell", 0.0))
-    gst = (brokerage + exchange + sebi) * float(block.get("gst_pct", 0.0)) / 100.0
-    slippage = turnover * float(block.get("slippage_pct_per_side", 0.0)) / 100.0
-    statutory = brokerage + stt + exchange + sebi + stamp + dp + gst
-    out = {"quantity": quantity, "buy_value": buy_value, "sell_value": sell_value, "brokerage": brokerage,
-           "stt": stt, "exchange": exchange, "sebi": sebi, "stamp_duty": stamp, "dp": dp, "gst": gst,
-           "slippage": slippage, "statutory_and_broker": statutory, "total": statutory + slippage}
-    return {k: round(v, 2) if isinstance(v, float) else v for k, v in out.items()}
-
-
 def mirror_bars(bars: list[Bar], pivot: float) -> list[Bar]:
     """Reflect prices around ``pivot`` (p -> 2*pivot - p) so a short trade can use the long-only labeller."""
     f = lambda p: 2 * pivot - p
@@ -1250,8 +1251,12 @@ def label_equity(side: str, entry: float, stop: float, target: float, quantity: 
         exit_at = max(b.ts for b in bars) if bars else entry_at
     overnight = exit_at.astimezone(IST).date() > entry_at.astimezone(IST).date()
     basis = "equity_delivery" if overnight else "equity_intraday"
-    cost = equity_costs(fill, exit_price, quantity, side, costs.get(basis) or {})
+    cost = tariff_round_trip(fill, exit_price, quantity, side, costs.get(basis), basis)   # T-3385: the one formula
     gross = float(label["gross_rupees"])
+    if cost is None:   # a missing rate: charges UNAVAILABLE, never 0
+        return {**label, "entry": fill, "planned_entry": entry, "exit_price": round(exit_price, 2), "stop": stop,
+                "t1": target, "cost_rupees": None, "costs": None, "net_rupees": None, "cost_basis": basis,
+                "slippage_rupees": None}
     return {**label, "entry": fill, "planned_entry": entry, "exit_price": round(exit_price, 2), "stop": stop,
             "t1": target, "cost_rupees": cost["total"],
             "costs": cost, "net_rupees": round(gross - cost["total"], 2), "cost_basis": basis,
@@ -1285,18 +1290,58 @@ def _stored_universe_stocks(ctx: "Context") -> list[str]:
     return sorted(s for s in names if _has_daily(ctx.cache, s))
 
 
-def record_unreplayed_fo_members(ctx: "Context", replayed: list[str], sink: dict) -> None:
-    """T-2756 survivorship: a stock on a monthly F&O list that has since left the NFO catalogue is not replayed by the
-    MODELLED layer; each such session is NOT_EVALUATED (FO_MEMBER_NOT_REPLAYED), never dropped."""
+def _fo_list_span(ctx: "Context"):
+    """(monthly F&O list, its tested sessions) or (None, []): owner 13 Nov, from history_from to ``until``."""
     monthly = (ctx.model.get("fo_membership") or {}).get("monthly_list") or {}
     fo_list = fo_monthly_list(monthly)
     if fo_list is None or not fo_list.days:
-        return
+        return None, []
+    return fo_list, Sessions().between(max(fo_list.days[0], ctx.history_from), date.fromisoformat(str(monthly["until"])))
+
+
+def exited_fo_members(ctx: "Context") -> list[str]:
+    """T-3127: the stocks on an NSE F&O list in force on a tested session that are no longer in today's NFO catalogue."""
+    fo_list, span = _fo_list_span(ctx)
+    if fo_list is None or not span:
+        return []
+    today = ctx.cache.contracts()
+    names: set[str] = set()
+    for members in {fo_list.in_force(s) for s in span} - {None}:
+        names |= members
+    return sorted(n for n in names if n not in today)
+
+
+def replayable_exited(ctx: "Context", intervals: Iterable[str]) -> list[str]:
+    """T-3127: the exited F&O members the MODELLED layer replays: a dated lots file is configured and the stock has
+    daily and ``intervals`` bars cached (sessions without bars are counted FO_MEMBER_NO_BARS by the replay)."""
+    if fo_lots((ctx.model.get("fo_membership") or {}).get("lots")) is None:
+        return []
+    cache = ctx.cache
+    return [s for s in exited_fo_members(ctx) if _has_daily(cache, s)
+            and any(p.is_file() for i in intervals for p in cache._paths(i, s))]
+
+
+def record_fo_member_sessions(ctx: "Context", symbol: str, have: set, sink, since: date | None,
+                              reason: str = FO_MEMBER_NO_BARS) -> None:
+    """T-3127: every tested session ``symbol`` was on the F&O list in force but ``have`` (its bar sessions) lacks, from
+    ``since`` (an incremental resume point) on, NOT_EVALUATED under ``reason``; never dropped, never given made-up bars."""
+    fo_list, span = _fo_list_span(ctx)
+    for session in span:
+        if (since is None or session >= since) and session not in have and symbol in (fo_list.in_force(session) or ()):
+            _record_not_evaluated(sink, MODELLED, symbol, session, reason)
+
+
+def record_unreplayed_fo_members(ctx: "Context", replayed: list[str], sink: dict) -> None:
+    """T-2756 survivorship, T-3127 real reasons: a stock on an F&O list that has since left the NFO catalogue and that
+    the run did not replay is NOT_EVALUATED on each of its sessions, never dropped: FO_MEMBER_NO_BARS (no bars held), or
+    LOT_NOT_KNOWN when it has bars but no dated lots file is configured."""
     have = set(replayed)
-    until = date.fromisoformat(str(monthly["until"]))
-    for session in Sessions().between(max(fo_list.days[0], ctx.history_from), until):   # owner 13 Nov: tested span
-        for symbol in sorted(fo_list.in_force(session) - have):
-            _record_not_evaluated(sink, MODELLED, symbol, session, FO_MEMBER_NOT_REPLAYED)
+    no_lots = fo_lots((ctx.model.get("fo_membership") or {}).get("lots")) is None
+    for symbol in exited_fo_members(ctx):
+        if symbol in have:
+            continue
+        reason = LOT_NOT_KNOWN if no_lots and _has_daily(ctx.cache, symbol) else FO_MEMBER_NO_BARS
+        record_fo_member_sessions(ctx, symbol, set(), sink, None, reason)
 
 
 def record_unreplayed_members(ctx: "Context", stocks: list[str], sink: dict) -> None:
@@ -1473,6 +1518,20 @@ def equity_trades(ctx: "Context", symbol: str, regime: Callable[[date], str | No
                        "universe_basis": universe_basis.get(session), **_horizon_fields(window, span),
                        **bar_fill(filled, window)})
     return trades
+
+
+def equity_signals(symbol: str, daily: list[Bar], bars: list[Bar], minutes: int, params: dict | None = None) -> list[dict]:
+    """T-3587: the EQUITY layer's own ideas on one stock (``simulate_equity`` with SELL kept, as ``equity_trades``) as plain
+    signals for a research row that re-walks them on another instrument: family, side (+1 BUY / -1 SELL), ``entry_at``
+    (the card's time: the next bar opens the trade), the card's stop and first target, and the idea's own time limit in
+    sessions (``time_limit_sessions``: a FLASH buy 10, an intraday cash short 1). ``bars``: the stock's ``minutes`` bars
+    (the layer's 15-minute interval); every session of them is tried, the universe is the caller's."""
+    params = params or load_params()
+    sessions = sorted({b.session for b in bars})
+    ideas = simulate_equity(symbol, daily, bars, minutes, sessions, params, allow_sell=True)
+    return [{"family": i.family, "side": 1 if i.side == "BUY" else -1, "session": i.opened_session, "entry_at": i.entry_at,
+             "stop": float(i.stop), "target": float(i.targets[0]), "sessions": time_limit_sessions(i.horizon, params)}
+            for i in ideas if i.targets]
 
 
 # ── regime cells (T-225) ──────────────────────────────────────────────────────────────────────────────────────
@@ -1655,6 +1714,10 @@ def run(config: dict | None = None, root: Path | None = None, symbols: list[str]
     tasks: list[tuple] = []
     if MODELLED in layers or REAL_OPTION in layers:
         tasks += [("FO", u, tuple(intervals), tuple(layers)) for u in universe]
+    exited: list[str] = []
+    if MODELLED in layers and not symbols:   # T-3127: exited F&O stocks, MODELLED only (no live contracts to replay)
+        exited = replayable_exited(ctx, intervals)
+        tasks += [("FO", u, tuple(intervals), (MODELLED,)) for u in exited]
     stocks: list[str] = []
     if EQUITY in layers and ctx.families & set(EQUITY_FAMILIES):
         if ctx.equity.get("universe", "total_market") == "total_market":   # T-2756: before the units and the checkpoint key
@@ -1697,13 +1760,15 @@ def run(config: dict | None = None, root: Path | None = None, symbols: list[str]
             if found or j % 50 == 0 or j == len(stocks):
                 progress(f"equity {j}/{len(stocks)} {task[1]}: {len(found)} trades")
 
-    inc.compute_units(config, root, tasks, workers, store, full, merge, checkpoint=checkpoint)
+    inc.compute_units(config, root, tasks, workers, store, full, merge, checkpoint=checkpoint, progress=progress)
+    if checkpoint is not None and checkpoint.reset_reason:
+        counts["checkpoint_reset"] = checkpoint.reset_reason
     if checkpoint is not None:
         checkpoint.clear()   # every unit is merged: the next run starts fresh (and resumes from the store as before)
     if stocks and not symbols:
         record_unreplayed_members(ctx, stocks, gaps)   # T-1582: liquidity members without replay bars are counted
     if MODELLED in layers and not symbols:
-        record_unreplayed_fo_members(ctx, universe, gaps)   # T-2756: left the F&O list since, so never replayed
+        record_unreplayed_fo_members(ctx, list(universe) + exited, gaps)   # T-2756 / T-3127: left, and not replayed
     import shared.session
     shared.session.pin()
     try:

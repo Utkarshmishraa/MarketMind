@@ -23,8 +23,10 @@ Fills (every price says where it came from):
   from the first recorded bid at or below its level; TAPE_BID_TOUCH for a target the recorded bid reached; TAPE_BID_AFTER
   for a target the quotes inside its bar never bid (the first bid after that bar); TOUCH_NO_QUOTE for a target with no quote
   in its bar (counted at the level on a candle touch, and labelled so); else CANDLE: the idea's own closing event price.
-Costs: option_charges.trade_net, the one net of a trade (long premium; option BUY ideas only, else null with cost_basis
-NOT_MODELLED). A quoted side already paid the spread, so only the per-unit floor is added there.
+Costs: option_charges.trade_net, the one net of a trade (option BUY ideas; from paper_costs/4 also written options, and
+cash stocks through option_charges.tariff_round_trip; anything else null with cost_basis NOT_MODELLED). A quoted side
+already paid the spread, so only the per-unit floor is added there. T-3370 (c): from paper_costs/4 an index option still
+open when its contract expired closes at its cash settlement (exit EXPIRY_SETTLEMENT, expiry_settlement()).
 T-1593 (owner 24 Oct): the fallback slippage of an unquoted side comes from the session's paper cost basis
 (config/paper_ledger.yaml cost_bases; from 26 Oct 2026 paper_costs/2 = the measured 0.9 % per side); a session before
 the first base keeps costs.yaml's 0.5 %, so past paper P&L is not rewritten, and the version is in cost_basis.
@@ -60,6 +62,7 @@ from pathlib import Path
 import yaml
 
 from quote_tape import first_side_quote
+from shared.contracts.event_kinds import STOP_HIT_KINDS
 from shared.observability.sqlite_pool import pooled_connection
 from ideas import clock as clk
 
@@ -293,12 +296,25 @@ def option_costs(fill: float, exit_fill: float, lot: float, costs_cfg: dict, spr
 
 def net_of(fill: float, exit_fill: float, lot: float, costs_cfg: dict, base: dict | None, entry_quoted: bool,
            exit_quoted: bool, symbol: str | None, risk: float | None = None, at_entry=None, at_exit=None,
-           exchange: str | None = None) -> dict:
+           exchange: str | None = None, stop_exit: str | None = None, side: str = "BUY") -> dict:
     """T-3132 (finding 5): the net of one paper trade on its session's base: option_charges.trade_net, the one function.
-    Ledger, session outcomes, the day's paper card and the research re-cost all come through here."""
+    Ledger, session outcomes, the day's paper card and the research re-cost all come through here. T-3369:
+    ``stop_exit`` = the exit's stop kind (STOP_HIT / TRAILING_STOP_HIT), so an unquoted stop exit pays the measured
+    overrun from paper_costs/4 on (earlier sessions keep their stored basis). T-3370: ``side`` SELL = a written option
+    (priced only on a base with ``option_sell``, :func:`priced_side`)."""
     from option_charges import costs_on_base, trade_net
     return trade_net(fill, exit_fill, int(lot), costs_on_base(costs_cfg, base), risk=risk, entry_quoted=entry_quoted,
-                     exit_quoted=exit_quoted, exchange=exchange, symbol=symbol, at_entry=at_entry, at_exit=at_exit)
+                     exit_quoted=exit_quoted, exchange=exchange, symbol=symbol, at_entry=at_entry, at_exit=at_exit,
+                     stop_exit=stop_exit, side=side)
+
+
+def priced_side(kind: str | None, side: str | None, base: dict | None) -> bool:
+    """T-3370 (b): whether a paper OPTION row of ``side`` is priced after costs on the session's ``base``: a bought
+    option always; a written one from the base that says ``option_sell`` (paper_costs/4, sessions from 16 Nov 2026), so
+    no stored session is rewritten."""
+    if kind != "OPTION":
+        return False
+    return str(side or "BUY").upper() == "BUY" or bool(base and base.get("option_sell"))
 
 
 # T-3390 (live 12 Nov: 13 BREAKOUT / PULLBACK stock rows closed at target and 56 open with no rupee figure): a paper
@@ -338,18 +354,16 @@ def equity_net(fill: float, exit_fill: float, quantity: int, side: str, costs_cf
     """The net of one paper cash-equity trade of ``quantity`` shares: gross, charges (option_charges.tariff_charges, the
     one cash tariff), slippage (costs.yaml ``slippage_pct_per_side`` of each side's value, UNCALIBRATED) and the net in
     rupees and R. A rate that is missing leaves costs and net None, never 0."""
-    from option_charges import decimals, tariff_block, tariff_charges
+    from option_charges import tariff_block, tariff_round_trip   # T-3370: the one cash round trip (T-3385)
     buy = str(side or "BUY").upper() == "BUY"
-    entry_value, exit_value = fill * quantity, exit_fill * quantity
-    buy_value, sell_value = (entry_value, exit_value) if buy else (exit_value, entry_value)
     gross = round((1 if buy else -1) * (exit_fill - fill) * quantity, 2)
     out = {"gross_rupees": gross, "costs_rupees": None, "net_rupees": None, "net_r": None, "product": product}
-    charges = tariff_charges("EQUITY", product, buy_value, sell_value, [entry_value, exit_value], costs_cfg, "NSE")
-    block = ((costs_cfg or {}).get(tariff_block("EQUITY", product)) or {})
-    pct = _num(block.get("slippage_pct_per_side"))
-    if charges is None or pct is None:
+    name = tariff_block("EQUITY", product)
+    trip = tariff_round_trip(fill, exit_fill, quantity, "BUY" if buy else "SELL", (costs_cfg or {}).get(name), name or "",
+                             exchange="NSE")
+    if trip is None or "slippage_pct_per_side" not in ((costs_cfg or {}).get(name) or {}):
         return out
-    costs = round(charges["total"] + (buy_value + sell_value) * pct / 100.0, decimals(costs_cfg))
+    costs = trip["total"]
     net = round(gross - costs, 2)
     out.update(costs_rupees=costs, net_rupees=net, net_r=(net / (risk * quantity) if risk else None))
     return out
@@ -372,8 +386,95 @@ def take_of(row: dict) -> dict:
             "position_id": link.get("position_id")}
 
 
-def paper_row(row: dict, session: str, costs_cfg: dict | None, tape, alert_quote: bool = True) -> dict:
-    """One ledger row from one session_outcomes item (an entered idea). ``alert_quote=False``: T-831 REPLAY fills."""
+SETTLED_EXIT = "EXPIRY_SETTLEMENT"            # T-3370 (c): exit_type of an option settled at its expiry
+SETTLED_BASIS = "FINAL_SETTLEMENT_PRICE"       # its exit_fill_basis: the intrinsic value at the final settlement price
+SHORT_STOP_NOTE = "short stop: the long-option stop overrun stands in (UNMEASURED for a bought-back stop)"
+
+
+def _expiry_of(row: dict) -> date | None:
+    try:
+        return date.fromisoformat(str(row.get("expiry") or "")[:10])
+    except ValueError:
+        return None
+
+
+def expiry_settlement(row: dict, run_day: date, day_close, costs_cfg: dict | None) -> dict | None:
+    """T-3370 (c): the cash settlement of an OPEN paper option row whose contract expired on or before ``run_day``, or
+    None when it does not settle here. Rules (primary sources on the settings registry rows rules.fo_*, read through
+    shared.contracts.fo_settlement): an INDEX option settles in cash (physical_settlement: index CASH, stock PHYSICAL);
+    its final settlement price is the underlying index's close of the expiry day while the dated basis is INDEX_CLOSE
+    (NSE until 6 Dec 2026), read by ``day_close(symbol, day)`` from the stored day candles; the option settles at its
+    intrinsic value (NSE/FATAX/41919: settlement price minus strike), 0 when out of the money. A bought option exercised
+    in the money pays the exercise STT of the expiry day (fo_settlement.exercise_stt; NSE/FATAX/73524: 0.15 % from
+    1 Apr 2026, payable by the purchaser); a written one pays none. A stock option (delivery), another basis, an unknown
+    close or contract stays OPEN: never settled on a guess.
+    {price (intrinsic), final_price, at, exercise_stt (rupees, 0.0, or None = rate unknown)}."""
+    from shared.contracts import fo_settlement
+    from shared.contracts.kite_names import parse_tradingsymbol
+    expiry = _expiry_of(row)
+    if row.get("kind") != "OPTION" or expiry is None or expiry > run_day:
+        return None
+    underlying = row.get("symbol")
+    if fo_settlement.settlement(underlying, expiry) != "CASH":
+        return None
+    symbol = str(row.get("tradingsymbol") or "")
+    parsed = parse_tradingsymbol(symbol) or {}
+    option_type = str(row.get("option_type") or parsed.get("option_type") or "").upper()
+    strike = _num(row.get("strike")) if _num(row.get("strike")) is not None else _num(parsed.get("strike"))
+    from option_charges import venue
+    if fo_settlement.index_final_settlement(expiry, venue(None, symbol) or "NSE") != fo_settlement.INDEX_CLOSE:
+        return None
+    close = _num(day_close(underlying, expiry)) if day_close is not None else None
+    money = fo_settlement.moneyness(option_type, strike, close)
+    lot = _num(row.get("lot_size"))
+    if money is None or not lot or lot <= 0:
+        return None
+    intrinsic = float(money["intrinsic"])
+    stt = 0.0
+    if str(row.get("side") or "BUY").upper() == "BUY" and intrinsic > 0:
+        got = fo_settlement.exercise_stt(intrinsic, int(lot), expiry, costs_cfg)
+        stt = got["rupees"] if got else None
+    from ideas.ideas.simulate import session_close_at
+    return {"price": round(intrinsic, 4), "final_price": close, "at": session_close_at(expiry).isoformat(),
+            "exercise_stt": stt}
+
+
+def _option_money(row, side, fill, exit_fill, exit_basis, fill_basis, lot, costs_cfg, base, risk, settled) -> tuple:
+    """(money, cost_basis) of a paper option row: the one net (net_of) or, for a settled row, the settlement net."""
+    from option_charges import costs_on_base, settlement_net
+    quoted_in = fill_basis in QUOTED_ENTRY
+    symbol = row.get("tradingsymbol") or row.get("symbol")   # T-955: BSE fee for SENSEX
+    if settled is not None:
+        money = settlement_net(fill, exit_fill, int(lot), costs_on_base(costs_cfg, base), side=side,
+                               exercise_stt=settled["exercise_stt"], risk=risk, entry_quoted=quoted_in, symbol=symbol,
+                               at_entry=row.get("entry_at"))
+        label = ("cash settled at the final settlement price (index close)"
+                 + ("; exercise STT on intrinsic" if settled["exercise_stt"] else ""))
+    else:
+        stop = row.get("exit_type") if row.get("exit_type") in STOP_HIT_KINDS else None
+        money = net_of(fill, exit_fill, lot, costs_cfg, base, quoted_in, exit_basis in QUOTED_EXIT, symbol, risk,
+                       row.get("entry_at"), row.get("exit_at"), stop_exit=stop, side=side)
+        label = "short" + (f"; {SHORT_STOP_NOTE}" if stop else "") if side == "SELL" else ""
+    text = "costs.yaml " + ("quoted entry" if quoted_in else "fallback slippage") + (f"; {label}" if label else "")
+    return money, basis_label(text, base)
+
+
+def _equity_money(row, side, fill, exit_fill, costs_cfg, risk) -> tuple:
+    """(money, cost_basis) of a paper cash-equity row: the backtest's cash size through the one cash round trip."""
+    qty = equity_quantity(fill, equity_notional())
+    if qty is None:
+        raise ValueError("the paper stock size is not configured")
+    product = equity_product(row.get("horizon"), row.get("entry_at"), row.get("exit_at"))
+    money = equity_net(fill, exit_fill, qty, side, costs_cfg, product, risk)
+    return money, f"costs.yaml {product} cash tariff; {qty} shares ({EQUITY_SIZE_BASIS})"
+
+
+def paper_row(row: dict, session: str, costs_cfg: dict | None, tape, alert_quote: bool = True,
+              day_close=None, run_day: date | None = None) -> dict:
+    """One ledger row from one session_outcomes item (an entered idea). ``alert_quote=False``: T-831 REPLAY fills.
+    T-3370: on a base with ``expiry_settlement`` an OPEN index option whose contract expired by ``run_day`` closes at
+    its settlement (:func:`expiry_settlement`, ``day_close`` reads the index close); on a base with ``option_sell`` /
+    ``equity`` written options and cash stocks are priced after costs too."""
     side = str(row.get("side") or "BUY").upper()
     sign = 1 if side == "BUY" else -1
     card_entry, stop = _num(row.get("entry")), _num(row.get("stop"))
@@ -383,7 +484,19 @@ def paper_row(row: dict, session: str, costs_cfg: dict | None, tape, alert_quote
     fill, fill_basis, quote_at = entry_fill(row, tape, alert_quote)
     status = "CLOSED" if row.get("exit_type") and row.get("outcome") != "OPEN" else "OPEN"
     exit_fill = exit_basis = None
-    if status == "CLOSED":
+    try:
+        base = cost_base(session)    # T-1593: the session's paper cost basis
+    except Exception as exc:   # an unreadable paper cost file: rows are COSTS_UNAVAILABLE, never priced on a guess
+        _log.warning("paper_ledger_cost_base_unavailable error=%s", type(exc).__name__)
+        base = False
+    settled = None
+    if (status == "OPEN" and base and base.get("expiry_settlement") and run_day is not None and fill is not None):
+        settled = expiry_settlement(row, run_day, day_close, costs_cfg)
+        if settled is not None:   # T-3370 (c): the contract ended; the row closes at its settlement
+            status = "CLOSED"
+            row = {**row, "outcome": "EXPIRED", "exit_type": SETTLED_EXIT, "exit_at": settled["at"]}
+            exit_fill, exit_basis = settled["price"], SETTLED_BASIS
+    if status == "CLOSED" and settled is None:
         resolved = row.get("exit_fill") or {}
         exit_fill, exit_basis = _num(resolved.get("price")), resolved.get("basis")
     gross_r = gross = costs = net = net_r = None
@@ -391,17 +504,19 @@ def paper_row(row: dict, session: str, costs_cfg: dict | None, tape, alert_quote
     lot = _num(row.get("lot_size"))
     if status == "CLOSED" and risk and fill is not None and exit_fill is not None:
         gross_r = round(sign * (exit_fill - fill) / risk, 4)
-        if row.get("kind") == "OPTION" and side == "BUY" and lot and lot > 0 and costs_cfg is not None:
+        kind = row.get("kind")
+        option = (kind == "OPTION" and lot and lot > 0 and (base is False or priced_side(kind, side, base or None)))
+        equity = kind == "EQUITY" and bool(base and base.get("equity"))
+        if (option or equity) and costs_cfg is not None:
             try:
-                base = cost_base(session)    # T-1593: the session's paper cost basis
-                quoted_in = fill_basis in QUOTED_ENTRY
-                money = net_of(fill, exit_fill, lot, costs_cfg, base, quoted_in, exit_basis in QUOTED_EXIT,
-                               row.get("tradingsymbol") or row.get("symbol"), risk,   # T-955: BSE fee for SENSEX
-                               row.get("entry_at"), row.get("exit_at"))
+                if base is False:
+                    raise ValueError("the paper cost base is unreadable")
+                money, cost_basis = (_option_money(row, side, fill, exit_fill, exit_basis, fill_basis, lot, costs_cfg,
+                                                   base, risk, settled) if option
+                                     else _equity_money(row, side, fill, exit_fill, costs_cfg, risk))
                 if money["net_rupees"] is None:
                     raise ValueError("a rate or a measured cell is missing")
                 costs, gross, net, net_r = money["costs_rupees"], money["gross_rupees"], money["net_rupees"], money["net_r"]
-                cost_basis = basis_label("costs.yaml " + ("quoted entry" if quoted_in else "fallback slippage"), base)
             except Exception as exc:   # a broken cost file never fakes a rupee figure
                 _log.warning("paper_ledger_costs_unavailable error=%s", type(exc).__name__)
                 costs = gross = net = net_r = None
@@ -439,9 +554,23 @@ def entered_items(store, session: date, costs_cfg: dict | None, tape_roots=None)
     return entered, tape, tape_basis
 
 
-def _build(store, session: date, costs_cfg: dict | None, tape_roots=None) -> tuple[list[dict], object, dict]:
+def store_day_close(store):
+    """T-3370 (c): ``(symbol, day) -> the index's stored day close`` (the ideas store's day candles, keyed by
+    kite_names.index_daily_key), None when that day is not stored. Read only."""
+    from shared.contracts.kite_names import index_daily_key
+
+    def close(symbol, day: date):
+        key = index_daily_key(str(symbol or "")) or symbol
+        bars = (store.daily_bars_since([key], day) or {}).get(key) or []
+        return next((b.close for b in bars if b.ts.astimezone(clk.IST).date() == day), None)
+    return close
+
+
+def _build(store, session: date, costs_cfg: dict | None, tape_roots=None,
+           run_day: date | None = None) -> tuple[list[dict], object, dict]:
     entered, tape, tape_basis = entered_items(store, session, costs_cfg, tape_roots)
-    rows = [paper_row(r, session.isoformat(), costs_cfg, tape) for r in entered]
+    day_close = store_day_close(store) if run_day is not None else None
+    rows = [paper_row(r, session.isoformat(), costs_cfg, tape, day_close=day_close, run_day=run_day) for r in entered]
     rows.sort(key=lambda r: (str(r["entry_at"] or ""), r["idea_id"]))
     return rows, tape, tape_basis
 
@@ -575,7 +704,7 @@ def run(store, ledger: PaperLedger, session: date, costs_cfg: dict | None, tape_
     out = []
     from ideas import held_track
     for iso in todo:
-        rows, tape, tape_basis = _build(store, date.fromisoformat(iso), costs_cfg, tape_roots)
+        rows, tape, tape_basis = _build(store, date.fromisoformat(iso), costs_cfg, tape_roots, run_day=session)
         out.append(write_session(ledger, iso, rows, run_costs_version(costs_cfg, iso), tape_basis.get("status")))
         # T-1588: the HELD counterfactual track of the same session from the same rows and tape. A failure is stated
         # in the run summary and the log (the LIVE ledger above is already stored), never hidden.

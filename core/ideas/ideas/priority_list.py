@@ -9,8 +9,9 @@ small edge on paper" / "Priority: proven on paper") and its evidence line. A mis
 T-3426 (owner 13 Nov 2026 00:00: "alerts fired by active strategies/rules with an edge in backtesting get the priority
 lane"): the ONE priority rule has a second way in, ``backtest_edge``: a live My strategy that is switched ON (the setups
 file with the owner's switch, my_strategies.load) and whose grade is PROVEN or SMALL EDGE, read through the one grade
-function (ideas.my_strategies_day.grades -> my_strategies.grade_now: the backtest grade joined to the forward record) and
-never re-computed here, gets "Priority · backtest edge" with its grade's record as the evidence.
+function (setup_grades -> my_strategies.library_grade) and never re-computed here, gets "Priority · backtest edge" with its
+grade's record as the evidence. T-3588: the options lane's My strategy alerts read the same setup_grades, so an alert and
+this list never disagree on a grade.
 Committee review 13 Nov 2026 (action 1): that grade is the research library's tier for the setup (my_strategies.library_grade on
 nightly_of, joined to the forward record), never the grade typed in config/my_strategies.yaml; and one bet (underlying, side, hold)
 has at most one priority entry, the stronger grade (then the larger library t, then the family name) keeping it. ``current`` is the union
@@ -133,8 +134,9 @@ def library_grades(settings, rows: list[dict], view: dict | None = None) -> dict
     return {s.family: my.library_grade(my.nightly_of(s.family, body), forward.get(s.family)) for s in settings.strategies}
 
 
-def _setup_grades(settings) -> dict[str, dict]:
-    """Each setup's library grade now, re-read only when the paper ledger or the library's night changed."""
+def setup_grades(settings) -> dict[str, dict]:
+    """Each setup's library grade now, re-read only when the paper ledger or the library's night changed: the one grade the
+    priority list, the options lane's alerts (LaneDeps.grades) and the Desk read."""
     from ideas import my_strategies_day as day_store
     from ideas.ideas import my_strategies as my
     from ideas.config import trading_db_path
@@ -158,7 +160,7 @@ def backtest_now() -> dict[str, dict]:
     from ideas.ideas import my_strategies as my
     try:
         settings = my.load()
-        return backtest_listed(settings, _setup_grades(settings))
+        return backtest_listed(settings, setup_grades(settings))
     except Exception:  # noqa: BLE001 - no backtest priority this pass, logged; every alert still alerts (D-013)
         _log.warning("priority_backtest_edge_unreadable", exc_info=True)
         return {}

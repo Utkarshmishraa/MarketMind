@@ -45,7 +45,8 @@ function ServiceBody({svc, memory}) {
     ...(svc.p95 ? [{key: 'p95', label: 'Slow replies', value: svc.p95}] : []),
     memory ? {key: 'memory', label: 'Memory', value: memory.value, ...(memory.level === 'watch' ? {level: 'watch'} : {}), sentence: memory.sentence}
       : {key: 'memory', label: 'Memory', value: '—', sentence: 'No memory sample of this service today yet (the watchdog samples every hour).'},
-    ...(svc.age ? [{key: 'age', label: 'Data age', value: `${svc.age}${svc.late ? ' · late' : ''}`, tone: svc.late ? 'act' : undefined,
+    ...(svc.freshness?.closed ? [{key: 'age', label: 'Last market update', value: svc.freshness.glance, sentence: svc.freshness.detail}]
+      : svc.age ? [{key: 'age', label: 'Data age', value: `${svc.age}${svc.late ? ' · late' : ''}`, tone: svc.late ? 'act' : undefined,
       sentence: svc.freshness?.detail}] : []),
     ...(svc.reasons.length ? [{key: 'why', label: 'Why it slows', value: String(svc.reasons.length), level: 'watch', title: `${svc.title}: why it slows`,
       detail: <ul className={styles.causes} aria-label="Why it is degrading">{svc.reasons.map(r => <li key={r}>{r}</li>)}</ul>}] : []),

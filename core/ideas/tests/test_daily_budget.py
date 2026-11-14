@@ -21,16 +21,16 @@ def test_example_3_with_the_m1_correction():
     d = db.compute(3000.0, 3, [A, B], COSTS)
     assert d["daily_budget"] == 9000.00
     assert d["realised_net"] == -2399.65
-    assert d["legs"][0]["pnl_at_stop"] == -1653.90               # 1560 + 27.11 + 35.59 + 31.20
-    assert d["open_risk"] == 1653.90
-    assert d["used"] == 4053.55 and d["remaining"] == 4946.45 and d["one_r_available"] == 3000.00
-    assert d["used_pct"] == 45.0
+    assert d["legs"][0]["pnl_at_stop"] == -1688.22               # 1560 + 27.11 + 35.59 + 65.52 (T-3369: 0.042 R x 24 x 65)
+    assert d["open_risk"] == 1688.22
+    assert d["used"] == 4087.87 and d["remaining"] == 4912.13 and d["one_r_available"] == 3000.00
+    assert d["used_pct"] == 45.4
 
 
 def test_m1_a_loss_already_taken_is_counted_even_when_ltp_is_near_the_stop():
     """The LTP-based formula would show only 326.78 for LTP 100; the loss at the stop from entry is 1,653.90."""
     d = db.compute(3000.0, 3, [B], COSTS)
-    assert d["open_risk"] == 1653.90
+    assert d["open_risk"] == 1688.22
 
 
 def test_m1_a_trailed_stop_above_entry_locks_profit_that_is_not_spent():
@@ -42,7 +42,7 @@ def test_m1_a_trailed_stop_above_entry_locks_profit_that_is_not_spent():
 def test_partial_exit_counts_in_realised_net_after_its_charges():
     leg = {**B, "realised_gross": 300.0, "partial_exit_charges": 33.0, "open_quantity": 65}
     d = db.compute(3000.0, 3, [leg], COSTS)
-    assert d["realised_net"] == 267.0 and d["used"] == round(1653.90 - 267.0, 2)
+    assert d["realised_net"] == 267.0 and d["used"] == round(1688.22 - 267.0, 2)
 
 
 def test_unknown_charges_give_unavailable_never_gross():

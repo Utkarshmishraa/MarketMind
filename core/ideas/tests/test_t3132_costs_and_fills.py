@@ -271,13 +271,15 @@ def test_the_close_message_is_the_one_helper_at_card_prices_and_says_so():
 def test_every_after_costs_caller_reaches_the_one_net():
     import inspect
     assert "net_of" in inspect.getsource(so._rupees) and "net_of" in inspect.getsource(paper_today.price_result)
-    assert "net_of" in inspect.getsource(pl.paper_row) and "trade_net" in inspect.getsource(net_result)
+    assert "_option_money" in inspect.getsource(pl.paper_row) and "net_of" in inspect.getsource(pl._option_money)   # T-3370
+    assert "trade_net" in inspect.getsource(net_result)
 
 
 def test_the_daily_budget_exit_slippage_reads_the_class_of_the_leg():
     from shared.contracts import daily_budget
     def leg(symbol):
         return daily_budget.leg_at_stop({"name": symbol, "kind": "OPTION", "side": "BUY", "exchange": "NFO", "tradingsymbol": symbol,
-                                         "current_stop": 200.0, "avg_entry": 250.0, "open_quantity": 100, "entry_charges": 50.0}, COSTS)
+                                         "current_stop": 200.0, "avg_entry": 250.0, "open_quantity": 100, "entry_charges": 50.0}, COSTS,
+                                        settled=True)   # T-3369: the half-spread alone (a stop adds its overrun)
     assert leg("NIFTY26N1724500CE")["exit_slippage"] < leg("ICICIBANK26NOV1530CE")["exit_slippage"]   # was 0.5 % on both
     assert leg("NIFTY26N1724500CE")["exit_slippage"] == round(200.0 * oc.friction_for("NIFTY26N1724500CE", 200.0)["pct"] / 100 * 100, 2)

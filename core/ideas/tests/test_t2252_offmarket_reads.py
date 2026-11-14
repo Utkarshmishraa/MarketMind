@@ -146,14 +146,14 @@ def test_t2252_kept_serve_counts_one_background_build_and_a_change_hint_still_wa
 
     async def scenario():
         await snap.serve(key, "alerts")
-        clock.offset = 600.0
+        clock.offset = desk_snapshot.QUIET_REBUILD_SECONDS + 60.0   # T-3589: younger kept builds start no build at all
         state["version"] = "v2"
         gate["event"] = asyncio.Event()
         read = asyncio.ensure_future(snap.serve(key, "alerts"))
         await _spin()
         assert read.done(), "an aged off-market snapshot made the read wait for a build"
         _body, _etag, how, meta = read.result()
-        assert how == "kept" and meta["version"] == "v1" and meta["age_seconds"] == 600
+        assert how == "kept" and meta["version"] == "v1" and meta["age_seconds"] == int(clock.offset)
         again = asyncio.ensure_future(snap.serve(key, "alerts"))   # a second read joins the same background build
         await _spin()
         assert again.done() and state["builds"] == 2

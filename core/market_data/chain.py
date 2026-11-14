@@ -24,6 +24,7 @@ from market_data.domain.chain_view import (ATM_BAND_STEPS, ENGINE_TICK_MAX_AGE, 
                                             active_strikes_from_chain, build_is_final, completed_days, equity_quote,
                                             kite_time, last_session_boundary, last_session_move,
                                             oi_analytics_from_chain, quiet_rows, serve_window, tick_quote)
+from shared.contracts.kite_names import is_index
 from shared.contracts.strikes import atm_strike
 from shared.observability.service_token import service_headers   # T-2528
 from quote_tape import QuoteTape
@@ -745,7 +746,7 @@ class InsightData:
         session_day = (as_of or datetime.now(IST)).date().isoformat()
         self._ensure_prev_oi(session_day, [r["instrument_token"] for r in by_key.values()], date.fromisoformat(session_day))
         prev_ready = all((session_day, r["instrument_token"]) in self._prev_oi for r in by_key.values())
-        years = years_to_expiry(chosen, as_of) if as_of is not None else None
+        years = years_to_expiry(chosen, as_of, index=is_index(symbol)) if as_of is not None else None
 
         def _ltp(strike, side):
             inst = by_key.get((strike, side))
@@ -762,8 +763,8 @@ class InsightData:
                     q["_tradingsymbol"] = inst["tradingsymbol"]
                     q["_instrument_token"] = inst["instrument_token"]
                 prev = self._prev_oi.get((session_day, inst["instrument_token"])) if inst else None
-                row[side] = option_side(q, strike=strike, expiry=chosen, spot=spot, now=as_of, call=side == "CE", prev_oi=prev,
-                                        iv_spot=iv_spot)
+                row[side] = option_side(q, strike=strike, expiry=chosen, spot=spot, now=as_of, call=side == "CE",
+                                        index=is_index(symbol), prev_oi=prev, iv_spot=iv_spot)
             chain_rows.append(row)
         stats = analytics(chain_rows, spot, atm, step)
         lot = next((int(r["lot_size"]) for r in contracts if r.get("lot_size")), None)
@@ -1299,7 +1300,7 @@ class InsightData:
         q["_tradingsymbol"] = symbol
         strike = float(inst["strike"])
         leg = option_side(q, strike=strike, expiry=expiry, spot=None, now=stamp or datetime.now(IST),
-                          call=inst["instrument_type"] == "CE")
+                          call=inst["instrument_type"] == "CE", index=is_index(inst.get("name")))
         return {"source": self._source([stamp]), "provider": "KITE", "timestamp": stamp.isoformat() if stamp else None,
                 "tradingsymbol": symbol, "underlying": inst.get("name"), "strike": strike,
                 "option_type": inst["instrument_type"], "expiry": expiry.isoformat(),

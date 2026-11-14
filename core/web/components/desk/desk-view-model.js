@@ -208,3 +208,44 @@ export function segmentButtonCounts(sections, inst = 'all', side = 'all') {
   return {inst: Object.fromEntries(INSTRUMENTS.map(([k]) => [k, rows.filter(r => keep(r, k, side)).length])),
     side: Object.fromEntries(SIDES.map(([k]) => [k, rows.filter(r => keep(r, inst, k)).length]))};
 }
+
+/** What a segment count counts, in words: "7 index-option ideas watched" (a side chosen: "4 buy index-option ideas
+ *  watched"); All counts every row on the Desk. */
+const COUNT_NOUN = {index: ['index-option idea', 'index-option ideas'], stock_option: ['stock-option idea', 'stock-option ideas'], stock: ['stock idea', 'stock ideas']};
+export function segmentCountWords(inst = 'all', side = 'all', n = 0) {
+  const pre = side === 'buy' || side === 'sell' ? `${side} ` : '';
+  if (!COUNT_NOUN[inst]) return `${n} ${pre}${n === 1 ? 'row' : 'rows'} on the Desk`;
+  return `${n} ${pre}${COUNT_NOUN[inst][n === 1 ? 0 : 1]} watched`;
+}
+
+/** The reason a row waits (never on an Act now row): the next open it waits for, else its own short reason. */
+export function waitReason(row) {
+  if (!row || row.band === 'act') return null;
+  const status = String(row.status || '');
+  if (/^Waits for /i.test(status)) return status;
+  return row.why ? String(row.why) : null;
+}
+
+/** T-3381: the served fold of a row (its idea type is not proven on paper), else null. Any band. */
+const foldOf = row => (row && typeof row.fold === 'string' && row.fold ? row.fold : null);
+
+/** A band's rows with the waiting rows that share one reason grouped under it (two or more), in the order the first
+ *  of each appears; every row stays whole (its own status and case keep its reason). T-3381: rows the server folds
+ *  (idea type not proven on paper, ranked last in the band) group under their fold, drawn closed, in any band.
+ *  -> [{reason|null, rows, folded}] */
+export function groupByReason(rows) {
+  const list = Array.isArray(rows) ? rows : [];
+  const why = r => foldOf(r) || waitReason(r);
+  const tally = new Map();
+  for (const r of list) { const w = why(r); if (w) tally.set(w, (tally.get(w) || 0) + 1); }
+  const out = [];
+  const at = new Map();
+  for (const r of list) {
+    const w = why(r);
+    if (w && tally.get(w) > 1) {
+      if (!at.has(w)) { at.set(w, out.length); out.push({reason: w, rows: [], folded: Boolean(foldOf(r))}); }
+      out[at.get(w)].rows.push(r);
+    } else out.push({reason: null, rows: [r], folded: false});
+  }
+  return out;
+}

@@ -28,7 +28,7 @@ const CARDS = {
   "/orchestrator":['Act now','Watch','Info','NIFTY and BANK NIFTY','Each row: price now (last close off-market), one status word, the reason'],
   "/personal-trades":['Your trades','Open','Last 30 days','Result by idea type','Evening notes','Check against Kite','Pullback read','Trade file'],
   "/portfolio":['Needs a look','Keep an eye on','News on what you hold','Concentration'],
-  "/market-insight":['Positions by strike','Change in positions today','Near-price signals','What this means','Easy to trade?','Find a contract','Past ideas','Expected move by expiry (strip)','Help'],
+  "/market-insight":['Positions by strike','Change in positions today','Near-price signals','What this means','Easy to trade?','Find a contract','Past ideas','Straddle premium · nearest strike (strip)','Help'],
   "/chart":['Trade levels','Chart high-low','Past ideas on this symbol','Open in Trades','Toolbar: Lines, Indicators, Options lines'],
   "/news":['Your trades and holdings','Today’s ideas','Market-wide','Other stocks'],
   "/system":['Needs fixing','Trading readiness','Services','Data collection','Slow pages','Automation','Daily reliability','Safety','AI','Jobs','Storage','Kite and accounts','Settings'],

@@ -52,5 +52,11 @@ export const withAccount = (path, choice) => `${path}${path.includes('?') ? '&' 
  *  only then is the selector drawn. */
 export const showsAccounts = choices => Array.isArray(choices) && choices.length > 1;
 
+/** T-3396 / T-3439: the ONE on-screen account title: its served label (the main book's already says "(main)"), plus
+ *  " (tracked)" when it is not the main book. Never a second role word on the book ("(main) (tracking)"). */
+export function accountTitle(account) {
+  return `${account?.label || account?.account || 'Kite account'}${account?.role === 'tracked' ? ' (tracked)' : ''}`;
+}
+
 /** The chip text of an account on a card shown under Both: its label (e.g. "Account B (main)"). */
 export const accountChip = account => (account?.label ? account.label : account?.letter ? `Account ${String(account.letter).toUpperCase()}` : '');

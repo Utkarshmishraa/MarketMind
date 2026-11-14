@@ -477,7 +477,7 @@ class Market:
 
 def _years(expiry: date, at: datetime) -> float:
     from backtest.tools.target_exit_study import _expiry_at
-    end = _expiry_at(expiry)
+    end = _expiry_at(expiry, True)   # T-3597: NIFTY options (this study's one underlying): the index instant
     return max((end - at).total_seconds() / (365 * 86400), 1e-6) if end else 1e-6
 
 
@@ -556,7 +556,7 @@ def context(fr: Frame, mk: Market, e: int, signal_at: datetime, info: dict) -> d
 
 
 def outcome_row(fr: Frame, mk: Market, e: int, signal_at: datetime, with_rw: bool = True) -> dict | None:
-    from backtest.core.engine import equity_costs
+    from option_charges import tariff_round_trip
     from backtest.tools.target_exit_study import no_skill_rate_timed
     day = fr.b5[e].session
     info = mk.day_info(day)
@@ -577,7 +577,7 @@ def outcome_row(fr: Frame, mk: Market, e: int, signal_at: datetime, with_rw: boo
     for m in TARGETS_ATR:
         reason, px, n = simulate(path, entry, entry - risk, entry + m * a15)
         gross = (px - entry) / risk
-        cost = equity_costs(entry, px, mk.lot, "BUY", mk.costs["futures"])["total"]
+        cost = tariff_round_trip(entry, px, mk.lot, "BUY", mk.costs["futures"], "futures")["total"]
         tag = f"t{m:g}"
         row[f"{tag}_reason"] = reason
         row[f"{tag}_hit"] = int(reason == "target")

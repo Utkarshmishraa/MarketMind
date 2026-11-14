@@ -42,7 +42,7 @@ from collections import Counter
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from backtest.sandbox import lane_check, lifecycle_replay
+from backtest.sandbox import lane_check, lifecycle_replay, package_replay
 from backtest.sandbox.words import hm as _hm
 from backtest.sandbox.run_day import IST, SANDBOX_DB, copy_database, epoch
 
@@ -561,7 +561,7 @@ def gap_summary(gaps: list[dict]) -> dict:
 
 
 def build(run_dir: Path, live_db: Path | None = None, snapshot: Path | None = None,
-          trades: list[dict] | None = None) -> dict:
+          trades: list[dict] | None = None, packages: list[dict] | None = None) -> dict:
     """Build report.json + REPORT.md in ``run_dir``; returns the report. Writes nothing outside ``run_dir``."""
     from ideas import alert_review
     from ideas.paper_scores import _settings
@@ -606,6 +606,8 @@ def build(run_dir: Path, live_db: Path | None = None, snapshot: Path | None = No
     # T-3549: the day's alert lifecycle replayed with the live rule over its recorded Desk verdicts (RECONSTRUCTED)
     life = (lifecycle_replay.block(live_path, session) if live_path is not None
             else {"state": "UNAVAILABLE", "reason": "no live record of the day", "label": lifecycle_replay.LABEL})
+    # T-3553: multi-leg package fills over the day's recorded order books (SIMULATED; INCOMPLETE_LEG_DATA never filled)
+    packs = package_replay.block(data_dir, packages)
     sim_counts = Counter(e["stream"] for e in run["events"])
     far = far_from_live(sum(1 for i in sim["ideas"] if i["entered"]),
                         sum(1 for i in live["ideas"] if i["entered"]) if live_path is not None else None)
@@ -622,6 +624,7 @@ def build(run_dir: Path, live_db: Path | None = None, snapshot: Path | None = No
         "data_gaps": gap_summary(manifest.get("data_gaps") or []),
         "option_lane": lane,
         "alert_lifecycle": life,
+        "packages": packs,
         "sim": {"basis": SIM_BASIS, "alerts": [i for i in sim["ideas"] if i["entered"]],
                 "watch_only": [i for i in sim["ideas"] if not i["entered"]],
                 "rule_check": {k: v for k, v in checks.items() if k != "by_idea"},
@@ -704,6 +707,8 @@ def markdown(report: dict) -> str:
     out += ["", *lane_check.lines(report["option_lane"])]
     if report.get("alert_lifecycle"):
         out += ["", *lifecycle_replay.lines(report["alert_lifecycle"])]
+    if report.get("packages"):
+        out += ["", *package_replay.lines(report["packages"])]
     out += ["", f"## Trades, stops and targets (SIMULATED, paper)", "",
             f"{t['ideas']} ideas, {t['entered']} entered: **{t['hit_t1']} hit T1 first, {t['hit_stop']} hit the stop "
             f"first, {t['neither']} neither** (other exit), {t['open']} still open. Net after costs "
@@ -777,9 +782,12 @@ def main(argv=None) -> int:
                                           "store the run was copied from")
     group_.add_argument("--snapshot", help="a backtest.sandbox.day_snapshot folder (live_day.sqlite3)")
     parser.add_argument("--trades-file", help="the owner's trades: a JSON list of Trade Tracker trade items")
+    parser.add_argument("--packages-file", help="multi-leg packages to fill on the day's recorded books: a JSON list "
+                                                "(backtest.sandbox.package_replay)")
     args = parser.parse_args(argv)
     run_dir = Path(args.run).resolve()
     trades = json.loads(Path(args.trades_file).read_text(encoding="utf-8")) if args.trades_file else None
+    packages = package_replay.load(Path(args.packages_file)) if args.packages_file else None
     manifest = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
     live_db = Path(args.live_db).resolve() if args.live_db else (
         None if args.snapshot else Path(manifest["inputs"]["orchestrator_db"]).resolve())
@@ -790,11 +798,13 @@ def main(argv=None) -> int:
     from ideas.ideas import level_check, my_strategies, store  # noqa: F401
     from backtest import alert_check, baseline, outcomes  # noqa: F401
     from backtest.sandbox import day_snapshot, guard, lane_expected, lane_pass  # noqa: F401 - the lane block
+    from backtest.research import package_fill  # noqa: F401 - the package block
+    from backtest.tools import raw_ticks  # noqa: F401 - the package block's raw packet query
     from ideas import tomorrow_watchlist_read, tomorrow_watchlist_result  # noqa: F401
     allowed = [p for p in (live_db, live_db and day_snapshot.ledger_path(live_db),
                            snapshot and snapshot / day_snapshot.SNAPSHOT_FILE) if p]
     guard.install(run_dir, allowed_ro_paths=allowed)
-    report = build(run_dir, live_db, snapshot, trades)
+    report = build(run_dir, live_db, snapshot, trades, packages)
     print(json.dumps({"label": report["label"], "alerts": len(report["sim"]["alerts"]),
                       "diff": (report["diff"] or {}).get("counts"), "report": str(run_dir / REPORT_MD)}))
     return 0

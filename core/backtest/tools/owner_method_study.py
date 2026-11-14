@@ -51,7 +51,7 @@ from backtest import ema_cross_cuts as ec
 from backtest import model_bound
 from backtest.tools import ema_cross_timeframes_study as study
 from backtest.tools.setup_search import SPLITS, line_view, wait_for_memory
-from shared.contracts.kite_names import INDEX_SPOT_NAMES
+from shared.contracts.kite_names import INDEX_SPOT_NAMES, is_index
 from shared.contracts.option_facts import bs_price
 from shared.contracts.strikes import atm_strike
 
@@ -232,6 +232,11 @@ def year_labels(years_return: dict[int, float]) -> dict[int, str]:
 
 # ------------------------------------------------------------------------------------------------- pricing
 
+def root_expiry_at(expiry: date, root: str) -> datetime:
+    """T-3597: the expiry instant (IST) of ``root``'s option: the index or the stock option one (shared.session)."""
+    return shared.session.option_expiry_at(expiry, index=is_index(root)).astimezone(IST)
+
+
 @dataclass
 class Pricing:
     """What pricing one symbol's option needs."""
@@ -245,7 +250,11 @@ class Pricing:
     def __post_init__(self) -> None:
         self._side: dict = {}
         self._schedule: dict = {}
-        self.excess = max(oc.load_friction() and (self.table.get("execution_excess", {}).get("groups", {}).get("INDEX|MARKET", {}).get("excess_mean", 0.0)) or 0.0, 0.0)
+        self.excess = oc.execution_excess_pct(True, self.table)   # T-3369: the one reader of the measured excess
+
+    def expiry_at(self, expiry: date) -> datetime:
+        """This symbol's option expiry instant (``root_expiry_at``, T-3597)."""
+        return root_expiry_at(expiry, self.root)
 
     def side_cost(self, premium: float, at: datetime, strike: float, spot: float, kind: str) -> tuple[float, float] | None:
         """(mean, p90) % of premium one side pays, from the measured table."""
@@ -296,8 +305,9 @@ def expiry_choice(expiries: list[date], day: date, exit_day: date, which: str) -
 
 @lru_cache(maxsize=None)
 def session_minutes(day: date) -> int:
-    """The session's length, from the session owner: its contracts' expiry moment is the close."""
-    return int((shared.session.option_expiry_at(day) - shared.session.fetch_start(day)).total_seconds() // 60)
+    """The session's length, from the session owner: its contracts' expiry moment is the close (T-3597: the index
+    option instant, one session clock for every symbol of a study)."""
+    return int((shared.session.option_expiry_at(day, index=True) - shared.session.fetch_start(day)).total_seconds() // 60)
 
 
 def session_open_minute(day: str) -> int:
@@ -385,7 +395,7 @@ def outcome_tables(symbol_days: list[date], entry: np.ndarray, day_open: np.ndar
                     expiry = expiry_choice(expiries[di], day, x_day, which)
                     if expiry is None:
                         continue
-                    expiry_at = shared.session.option_expiry_at(expiry).astimezone(IST)
+                    expiry_at = pricing.expiry_at(expiry)
                     if at_out > expiry_at:
                         at_out_used = expiry_at
                     else:
@@ -779,7 +789,7 @@ def run_plans(data_dir: Path, work: Path, symbols: list[str], cases: list[dict])
                         continue
                     step = engine.strike_step(root_name, day, float(data["day_close"][max(di - 1, 0)]), float(data["day_open"][di]), ctx.model)[0]
                     lot = engine.dated_lot(root_name, expiry_day, ctx.model, lot0)[0]
-                    expiry_at = shared.session.option_expiry_at(expiry_day).astimezone(IST)
+                    expiry_at = root_expiry_at(expiry_day, root_name)
                     exit_at = min(done["exit_at"].astimezone(IST) + timedelta(minutes=5) if done["reason"] == "HORIZON" and horizon != "next_open" else done["exit_at"].astimezone(IST), expiry_at)
                     exit_iv = iv_of(done["exit_at"].astimezone(IST).date())
                     if iv_of(day) is None or exit_iv is None:
@@ -1037,7 +1047,7 @@ def price_index_plans(days: list[date], entry: np.ndarray, day_open: np.ndarray,
                 expiry = expiry_choice(expiries[di], day, days[xi], which)
                 if not np.isfinite(out_spot) or expiry is None:
                     continue
-                expiry_at = shared.session.option_expiry_at(expiry).astimezone(IST)
+                expiry_at = pricing.expiry_at(expiry)
                 at_in, at_out = at_clock(day, minutes), min(at_clock(days[xi], 0 if kind == "open" else session_minutes(days[xi])), expiry_at)
                 strike = atm_strike(float(spot), steps[di])
                 t_in, t_out = years_between(expiry_at, at_in), years_between(expiry_at, at_out)

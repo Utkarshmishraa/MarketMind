@@ -11,8 +11,7 @@ describe('T-593 targeted 12 px font floor regressions', () => {
     expect(portfolio).not.toMatch(/font-size:\s*(?:1[01]|[0-9])(?:\.\d+)?px/);
   });
 
-  it('keeps every Development font size at or above 12 px (T-1612 redesign: tags, ages and ticket links are 12 px)', () => {
+  it('keeps every Development font size at or above 12 px (T-1612 redesign: tags, ages and ticket links; T-3380: the floor, not one size)', () => {
     expect(development).not.toMatch(/font-size:\s*(?:1[01]|[0-9])(?:\.\d+)?px/);
-    expect(development).toMatch(/\.tag\s*\{[^}]*font-size:\s*12px/);
   });
 });

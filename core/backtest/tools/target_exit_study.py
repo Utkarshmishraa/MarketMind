@@ -181,12 +181,12 @@ def minutes_left(at: datetime, until: time) -> float:
 
 
 @functools.lru_cache(maxsize=None)
-def _expiry_at(expiry: date) -> datetime | None:
-    """shared.session.option_expiry_at, cached: the live helper re-reads the schedule file on every call (fine live,
-    far too slow for 1 million replay pricings)."""
+def _expiry_at(expiry: date, index: bool) -> datetime | None:
+    """shared.session.option_expiry_at (``index``: an index or a stock option, T-3597), cached: the live helper re-reads
+    the schedule file on every call (fine live, far too slow for 1 million replay pricings)."""
     import shared.session
     try:
-        return shared.session.option_expiry_at(expiry)
+        return shared.session.option_expiry_at(expiry, index=index)
     except shared.session.ScheduleError:
         return None
 
@@ -203,7 +203,8 @@ def levels_at(entry: float, spot: float, contract: Contract, at: datetime, atr: 
     ``decay_minutes`` later (theta) and with ATR multiples scaled by ``target_scale`` (R-multiple targets, T-2736:
     the multiples scaled, no theta). None = no valid ladder."""
     from ideas.ideas.options import round_premium
-    expiry_at = _expiry_at(contract.expiry)
+    from shared.contracts.kite_names import is_index
+    expiry_at = _expiry_at(contract.expiry, is_index(contract.underlying))
     if expiry_at is None:
         return None
     rate = params.get("risk_free_rate")
@@ -419,7 +420,7 @@ def underlying_row(c: Candidate, entry: float, stop: float, targets: list[float]
                    costs_cfg: dict) -> dict:
     """Underlying-only outcome in R of the underlying risk; net R uses a cost proxy (costs.yaml futures for an index,
     equity_intraday for a stock; one lot of quantity; futures carry no slippage line in costs.yaml)."""
-    from backtest.core.engine import equity_costs
+    from option_charges import tariff_round_trip
     sign = 1 if c.contract.option_type == "CE" else -1
     long_bars = c.underlying if sign > 0 else _mirror(c.underlying, entry)
     view = replace(c, entry=entry, premium=long_bars)
@@ -427,12 +428,13 @@ def underlying_row(c: Candidate, entry: float, stop: float, targets: list[float]
     risk = entry - stop
     gross_r = sum(f * (p - entry) for f, p in sim["legs"]) / risk
     index = c.contract.underlying in INDEX_UNDERLYINGS
-    block = costs_cfg["futures" if index else "equity_intraday"]
+    name = "futures" if index else "equity_intraday"
+    block = costs_cfg[name]
     qty = int(c.contract.lot_size)
     cost = 0.0
     for f, p in sim["legs"]:
         real_exit = p if sign > 0 else 2 * entry - p
-        cost += equity_costs(entry, real_exit, max(1, round(qty * f)), "BUY" if sign > 0 else "SELL", block)["total"]
+        cost += tariff_round_trip(entry, real_exit, max(1, round(qty * f)), "BUY" if sign > 0 else "SELL", block, name)["total"]
     net_r = gross_r - cost / (risk * qty)
     return {"session": c.session.isoformat(), "activated_at": c.activated_at.isoformat(),
             "t1_r": round((targets[0] - entry) / risk, 3), "reason": sim["reason"], "t1_first": sim["t1_first"],

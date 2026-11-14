@@ -28,7 +28,7 @@ export function pcrWords(pcr) {
 
 /**
  * The five KPIs (design 8.2): Nearest strike (with its expiry), Most put positions at, Most call positions at, Puts vs
- * calls · near price, Expected move by expiry. `oiQuery` is {data, error, loading}; `closed` = the session is not open
+ * calls (all recorded strikes, and the nearest ±5 strikes when read), Straddle premium · nearest strike. `oiQuery` is {data, error, loading}; `closed` = the session is not open
  * (ages say "close"); `expiry` = lib/market-calendar expiryInfo of the chain's expiry; `withheld` = the demo rule withholds
  * the data (why).
  */
@@ -38,9 +38,17 @@ export const OPTIONS_KPI_HELP = Object.freeze({
   atm: 'Strike nearest the index, from Kite’s option chain. Amber: expiry day, prices move fast.',
   puts: 'Strike with the most open puts, from Kite’s option chain: crowding, not a floor. Never red.',
   calls: 'Strike with the most open calls, from Kite’s option chain. Amber: small lead, a weak marker.',
-  pcr: 'Open puts ÷ open calls near price, from Kite’s option chain. Never red; no level is a signal.',
-  straddle: 'Call + put price at the nearest strike, from the chain. Never red: a price, not a forecast.',
+  pcr: 'Open puts ÷ open calls from Kite’s chain: all recorded strikes, nearest ±5 when read. Never red.',
+  straddle: 'Call + put, nearest strike, from the chain: rough breakeven at expiry before costs. Never red.',
 });
+
+/** The windows of the puts-vs-calls figures (options.py analytics(): pcr = ALL_RECORDED, the quoted ATM ±20 strikes;
+ *  pcr_atm_5 = ATM ±5, said as the nearest ±5 strikes) and the straddle's plain meaning: one home for the words. KPI faces
+ *  and help carry no market codes (tests/support/plain-words-guard), so the tile says "nearest strike", not ATM. */
+export const STRADDLE_LABEL = 'Straddle premium · nearest strike';
+export const PCR_ALL_WORDS = 'all recorded strikes';
+export const PCR_ATM5_WORDS = 'nearest ±5 strikes';
+export const STRADDLE_DETAIL = 'approximate breakeven distance at expiry before costs';
 
 export function optionsKpis({ symbol, oiQuery, staleAfter = null, closed = false, expiry = null, withheld = '' }) {
   const oi = oiQuery?.data || null;
@@ -74,14 +82,15 @@ export function optionsKpis({ symbol, oiQuery, staleAfter = null, closed = false
       change: word(w.call?.strength), state: w.call?.weak ? 'act' : 'info',
       help: OPTIONS_KPI_HELP.calls,
       source: src('the strike with the most open call positions and how far it leads') }),
-    kpi('pcr', 'Puts vs calls · near price', isNum(oi?.pcr) ? fixed(oi.pcr, 2) : null, {
-      change: pcrWords(oi?.pcr), state: 'info',
+    kpi('pcr', `Puts vs calls · ${PCR_ALL_WORDS}`, isNum(oi?.pcr) ? fixed(oi.pcr, 2) : null, {
+      change: [isNum(oi?.pcr_atm_5) ? `${PCR_ATM5_WORDS}: ${fixed(oi.pcr_atm_5, 2)}` : '', pcrWords(oi?.pcr)].filter(Boolean).join(' · '), state: 'info',
       help: OPTIONS_KPI_HELP.pcr,
-      source: src('open put positions divided by open call positions on the strikes near the price') }),
-    kpi('straddle', 'Expected move by expiry', isNum(st.combined_premium) ? `±${fixed(st.combined_premium, 1)}` : null, {
+      detail: `${PCR_ALL_WORDS}: ${isNum(oi?.pcr) ? fixed(oi.pcr, 2) : 'not reported'} · ${PCR_ATM5_WORDS}: ${isNum(oi?.pcr_atm_5) ? fixed(oi.pcr_atm_5, 2) : 'not reported'}`,
+      source: src('open puts divided by open calls over all recorded strikes, and the nearest ±5 strikes when read') }),
+    kpi('straddle', STRADDLE_LABEL, isNum(st.combined_premium) ? fixed(st.combined_premium, 1) : null, {
       unit: 'pts', change: isNum(st.decay_pct) ? `down ${fixed(st.decay_pct, 1)}% today` : word(st.status), state: 'info',
       help: OPTIONS_KPI_HELP.straddle,
-      detail: `Strike ${isNum(st.atm_strike) ? fmtStrike(st.atm_strike) : 'not reported'} · change since the first snapshot · status ${word(st.status) || 'not reported'}`,
+      detail: `Approximate breakeven distance at expiry before costs · strike ${isNum(st.atm_strike) ? fmtStrike(st.atm_strike) : 'not reported'} · change since the first snapshot · status ${word(st.status) || 'not reported'}`,
       source: src('the call plus put price at the nearest strike and its fall since the first snapshot today') }),
   ];
 }
@@ -92,7 +101,7 @@ export function crowdingWords(oi) {
   const w = chainWalls(oi);
   if (!w.put || !w.call) return null;
   const gap = isNum(w.rangePts) ? w.rangePts : Math.abs(w.call.strike - w.put.strike);
-  const pcr = isNum(oi?.pcr) ? ` Puts vs calls ${fixed(oi.pcr, 2)}: ${pcrWords(oi.pcr)}.` : '';
+  const pcr = isNum(oi?.pcr) ? ` Puts vs calls over ${PCR_ALL_WORDS} ${fixed(oi.pcr, 2)}: ${pcrWords(oi.pcr)}.` : '';
   return {
     lead: `Most put and most call positions: ${numberText(gap)} pts apart.`,
     more: `Most put positions at ${numberText(w.put.strike)}, most call positions at ${numberText(w.call.strike)}.${pcr}`,

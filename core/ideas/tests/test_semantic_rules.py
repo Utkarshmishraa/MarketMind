@@ -106,7 +106,7 @@ def test_og03_reprice_risk_starts_from_the_ask_not_the_bid():
     row, g = _atm_row()
     cfg = og_cfg()
     exit_at = OG_NOW + timedelta(minutes=int(cfg["plan"]["default_exit_minutes"]))
-    years_exit = option_facts.years_between(exit_at, datetime(2026, 10, 13).date())
+    years_exit = option_facts.years_between(exit_at, datetime(2026, 10, 13).date(), index=True)
     at_stop = option_facts.bs_price(22450.0, 22550.0, years_exit, 0.14, cfg["model"]["risk_free_rate"], "CE")
     expected = round(max(0.0, 189.5 - at_stop) * 65, 0)            # ask 189.5; the bid 188.5 would give 65 rupees less
     assert row["risk_parts"]["bs_reprice_at_exit_time"] == expected
@@ -118,9 +118,9 @@ def test_og08_open_risk_reduces_the_remaining_daily_budget():
     open_leg = {"status": "OPEN", "name": "B", "side": "BUY", "kind": "OPTION", "realised_gross": 0.0,
                 "entry_charges": 27.11, "partial_exit_charges": 0.0, "avg_entry": 120.0, "open_quantity": 65,
                 "current_stop": 96.0}
-    day = daily_budget.compute(3000.0, 1, [open_leg], __import__('option_charges').costs_on_base(og_cfg()["costs"], None))      # budget 3,000; open risk 1,653.90 (T-955 parts to paise)
+    day = daily_budget.compute(3000.0, 1, [open_leg], __import__('option_charges').costs_on_base(og_cfg()["costs"], None))      # budget 3,000; open risk 1,688.22 (T-955 parts to paise; T-3369 stop exit)
     b = og.budget(day)
-    assert b["remaining"] == 1346.10 and b["effective"] == 1346.10
+    assert b["remaining"] == 1311.78 and b["effective"] == 1311.78   # T-3369: the stop side is the measured stop exit
 
 
 def test_og12_exit_slippage_is_half_the_ask_minus_bid():

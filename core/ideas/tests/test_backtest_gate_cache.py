@@ -403,8 +403,9 @@ def test_overnight_long_equity_pays_delivery_costs():
     out = engine.label_equity("BUY", 100.0, 98.0, 103.0, 10, bars, ist(2026, 3, 2, 15, 0), costs,
                               {"ambiguous_bar_rule": "stop_first"}, 15)
     assert out["outcome"] == "T1_BEFORE_STOP" and out["cost_basis"] == "equity_delivery"
-    delivery = engine.equity_costs(100.0, 103.0, 10, "BUY", costs["equity_delivery"])
-    intraday = engine.equity_costs(100.0, 103.0, 10, "BUY", costs["equity_intraday"])
+    from option_charges import tariff_round_trip
+    delivery = tariff_round_trip(100.0, 103.0, 10, "BUY", costs["equity_delivery"], "equity_delivery")
+    intraday = tariff_round_trip(100.0, 103.0, 10, "BUY", costs["equity_intraday"], "equity_intraday")
     assert delivery["stt"] > intraday["stt"] and delivery["dp"] > 0 and out["cost_rupees"] == delivery["total"]
 
 

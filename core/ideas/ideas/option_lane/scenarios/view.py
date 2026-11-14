@@ -20,6 +20,7 @@ from types import SimpleNamespace
 
 from ideas.ideas.option_lane import fire, qualify
 from shared.contracts import indicators as ind
+from shared.contracts.engine_bars import first_bar_provisional
 
 
 @dataclass
@@ -34,6 +35,7 @@ class View:
     base: dict | None = None      # the qualification block's settings (qualify.settings): the evaluator's other periods
     trend_override: dict | None = None
     memo: dict = field(default_factory=dict)
+    first_bar: dict | None = None  # T-3594: the root's GET /bars first_bar block (None: not known, nothing said)
 
     def __post_init__(self) -> None:
         self.minutes = sorted((b for b in self.minutes if b.ts + fire.ONE_MINUTE <= self.at and b.session == self.day),
@@ -72,6 +74,10 @@ class View:
         if self.at < cut or not rows:
             return None
         return max(b.high for b in rows), min(b.low for b in rows)
+
+    def opening_range_note(self) -> str:
+        """T-3594: " (opening range provisional (live ticks))" while today's first bar is the tick-built one."""
+        return f" ({qualify.OR_PROVISIONAL})" if first_bar_provisional(self.first_bar) else ""
 
     def trend(self, s: dict) -> dict:
         """{adx, plus_di, minus_di, ema_gap, market_move} on ``s['trend_minutes']`` candles; None values = too few."""

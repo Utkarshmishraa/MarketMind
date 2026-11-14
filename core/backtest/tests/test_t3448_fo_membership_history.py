@@ -118,7 +118,8 @@ def test_the_monthly_lists_stay_and_keep_only_days_that_changed(built):
 
 def test_report_counts_years_names_that_left_and_names_without_bars(built):
     got = fo_history.report(_history(built), have_bars={"KEEP", "NEWCO"})
-    assert got["per_year"][2017]["stocks"] == 2 and got["per_year"][2017]["complete"]
+    assert got["per_year"][2017]["stocks"] == 2 and got["per_year"][2017]["complete"] is False   # T-3577: months lack files
+    assert got["per_year"][2017]["incomplete_months"]["2017-06"] == fo_history.UNKNOWN
     assert [(x["symbol"], x["reason"], x["uncertain"]) for x in got["left"]] == [("OLDCO", "EXCLUDED", True)]
     assert got["missing_data"] == ["OLDCO"]
     assert got["sebi_2024"]["circular"] == "SEBI/HO/MRD/MRD-PoD-2/P/CIR/2024/116" and "never applied" in got["sebi_2024"]["use"]

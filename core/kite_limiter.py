@@ -19,8 +19,12 @@ PrivateTmp=true, so each service had its own budget. Directory, first that is us
 threads and scripts; `family_for_path(path)` maps a Kite URL path to its family.
 T-1976: callers of one family in one process queue in a `LaneGate` (urgent, normal, bulk lanes per caller tag from
 kite_limits.yaml `lanes`), so capture gap repair and open-position quotes take the next slot before bulk candle refreshes.
-Every historical and quote Kite call is made by market-data (T-1520 gateway), so its in-process order is the order those
-calls reach Kite; between processes the slots stay first come, first served (flock).
+T-3507: the lanes hold ACROSS processes too. A caller that must wait registers its lane and ask time in the family's
+shared ``<budget>.waiters`` file (beside ``<budget>.next``, under the same flock), with the time it looks next; a slot
+is granted only to the waiting caller first by (lane, ask time), so a bulk burst in one service (jobs and backtest reads
+through market-data, or the broker's own reads) yields the next slot to an urgent waiter in another. The lock is held
+only to decide, never while sleeping; a grant is made at the actual time, at or after the family's next slot, and the
+next slot is written from it, so the spacing (below Kite's per-second limits) is unchanged.
 """
 from __future__ import annotations
 
@@ -94,12 +98,24 @@ def _load_queue(path: Path = LIMITS_FILE) -> dict:
 
 QUEUE = _load_queue()
 _MAX_WAIT: contextvars.ContextVar[float | None] = contextvars.ContextVar("kite_limiter_max_wait", default=None)
+_LANE: contextvars.ContextVar[str | None] = contextvars.ContextVar("kite_limiter_lane", default=None)
 CANCEL_POLL_S = 0.05   # how often a worker waiting for an async caller's slot checks that the caller is still there
 
 
 def max_wait(lane: str | None) -> float:
     """T-3506: the longest a caller of ``lane`` waits for a Kite slot (kite_limits.yaml queue.max_wait_seconds)."""
     return QUEUE["max_wait_seconds"][lane if lane in LANES else DEFAULT_LANE]
+
+
+@contextlib.contextmanager
+def in_lane(lane: str | None):
+    """T-3507: within the block, ``acquire`` / ``acquire_sync`` wait for the shared slot as a caller of ``lane`` (None:
+    normal) against every process's waiters. A context value, like ``wait_limit``."""
+    token = _LANE.set(lane)
+    try:
+        yield
+    finally:
+        _LANE.reset(token)
 
 
 @contextlib.contextmanager
@@ -375,9 +391,9 @@ def rest_left(family: str, account: str | None = None, now=None) -> float:
 
 
 async def acquire(family: str, account: str | None = None) -> None:
-    # Grant in the worker while holding the shared lock. Scheduling a future
-    # reservation then sleeping outside the lock can compress grants after a
-    # delayed wakeup, despite correctly spaced reservation timestamps.
+    # The grant is decided under the shared lock at the actual time (never a reservation slept on outside the lock,
+    # which compressed grants after a delayed wakeup, T-994). The caller's lane (in_lane) reaches the worker through the
+    # copied context, as the wait limit does.
     # T-3506: a cancelled caller's worker would go on waiting and take a grant nobody uses; the event tells it to give
     # the slot up unwritten (checked every CANCEL_POLL_S while it waits). The wait limit (wait_limit) reaches the worker
     # through the copied context.
@@ -438,50 +454,110 @@ def _wait_for(next_at: float, asked: float, now, sleep, limit: float | None, aba
         sleep(delay if abandoned is None else min(delay, CANCEL_POLL_S))
 
 
-def _grant_in(path: Path, step: float, now=None, sleep=None, limit: float | None = None, abandoned=None) -> float:
+# T-3507: the cross-process waiting list of one family budget: waiter id -> [lane rank, ask time, next look]. A waiter
+# rewrites its row each time it looks; a row whose next look is more than WAITER_STALE_S past (its process died or was
+# killed) is ignored and dropped, so a dead waiter holds no one back longer than that. Every service runs on one host
+# and shares its wall clock. YIELD_S: how soon a caller that left a free slot to a better waiter looks again.
+# ARCHITECT choices (engineering margins, not Kite rules).
+WAITER_STALE_S = 3.0
+YIELD_S = 0.01
+
+
+def _rank(lane: str | None) -> int:
+    return LANES.index(lane if lane in LANES else DEFAULT_LANE)
+
+
+def _read_waiters(path: Path, current: float) -> dict:
+    try:
+        rows = json.loads(path.read_text(encoding="utf-8") or "{}")
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(rows, dict):
+        return {}
+    return {k: v for k, v in rows.items() if isinstance(v, list) and len(v) == 3 and current - v[2] <= WAITER_STALE_S}
+
+
+def _write_waiters(path: Path, rows: dict) -> None:
+    """Caller holds the family lock."""
+    tmp = path.with_suffix(".waiters.tmp")
+    tmp.write_text(json.dumps(rows), encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def _grant_in(path: Path, step: float, now=None, sleep=None, limit: float | None = None, abandoned=None,
+              lane: str | None = None) -> float:
+    """Wait for the family's next slot and take it; T-3507: only once no waiter of any process is ahead of this caller
+    by (lane, ask time). The lock is held to decide only; between looks the caller sleeps outside it (until the slot, or
+    YIELD_S when a better waiter is taking a free slot), its row saying when it looks next."""
     import fcntl
     now, sleep = now or time.time, sleep or time.sleep   # read at call time (T-1541: a default bound at import ignores a patched clock)
     path.parent.mkdir(parents=True, exist_ok=True)
+    waiters_path = path.with_suffix(".waiters")
     asked = now()
+    me = (_rank(lane), asked, f"{os.getpid()}.{threading.get_ident()}.{time.perf_counter_ns()}")
     with open(path, "a+") as handle:
-        fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
-        try:
-            handle.seek(0)
+        while True:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
             try:
-                next_at = float(handle.read().strip() or 0)
-            except ValueError:
-                next_at = 0.0
-            _wait_for(next_at, asked, now, sleep, limit, abandoned)
-            granted = now()
-            handle.seek(0)
-            handle.truncate()
-            handle.write(repr(granted + step))
-            handle.flush()
-            _record(path.with_suffix(".usage"), granted, max(0.0, granted - asked))
-        finally:
-            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
-    return granted   # T-994: the instant this grant was decided under the lock (what the spacing is measured from)
+                handle.seek(0)
+                try:
+                    next_at = float(handle.read().strip() or 0)
+                except ValueError:
+                    next_at = 0.0
+                current = now()
+                rows = _read_waiters(waiters_path, current)
+                ahead = any((row[0], row[1], key) < me for key, row in rows.items() if key != me[2])
+                refusal = None
+                if abandoned is not None and abandoned.is_set():
+                    refusal = _Abandoned("the caller is gone")
+                elif limit is not None and max(next_at, current) - asked > limit:
+                    refusal = KiteQueueTimeout(f"the next Kite slot is {max(next_at, current) - asked:.1f} s away "
+                                               f"(at most {limit:g} s)")
+                if refusal is not None or (not ahead and next_at <= current):
+                    if rows.pop(me[2], None) is not None:
+                        _write_waiters(waiters_path, rows)
+                    if refusal is not None:
+                        raise refusal                    # nothing written: the slot stays for the next caller
+                    handle.seek(0)
+                    handle.truncate()
+                    handle.write(repr(current + step))
+                    handle.flush()
+                    _record(path.with_suffix(".usage"), current, max(0.0, current - asked))
+                    return current   # T-994: the instant this grant was decided under the lock (what the spacing is measured from)
+                pause = next_at - current if next_at > current else YIELD_S   # else a better waiter takes this free slot
+                if abandoned is not None:
+                    pause = min(pause, CANCEL_POLL_S)
+                if limit is not None:
+                    pause = min(pause, max(YIELD_S, asked + limit - current))
+                rows[me[2]] = [me[0], me[1], current + pause]
+                _write_waiters(waiters_path, rows)
+            finally:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+            sleep(pause)
 
 
-def acquire_sync(family: str, now=None, sleep=None, account: str | None = None, *, abandoned=None) -> float:
+def acquire_sync(family: str, now=None, sleep=None, account: str | None = None, *, abandoned=None,
+                 lane: str | None = None) -> float:
     """Wait for this family's next slot; returns the grant time (T-994: a caller that reads the clock itself after this
     returns can be paused in between under load, so spacing is measured from the returned grant). ``now`` / ``sleep``
     are the clock (as for ``reserve``): tests pass a fixed one (T-1541), live uses the wall clock. ``account``
     (T-3311): whose API key the call spends; None = the primary account. T-3506: inside ``wait_limit(s)`` a slot more
     than ``s`` seconds away is refused (KiteQueueTimeout) without being taken; ``abandoned`` (set by ``acquire`` when its
-    caller is cancelled) gives the slot up unwritten (_Abandoned)."""
+    caller is cancelled) gives the slot up unwritten (_Abandoned). ``lane`` (T-3507; None = the ``in_lane`` value, else
+    normal): this caller's place against every process's waiters for the family and key (``_grant_in``)."""
     now, sleep = now or time.time, sleep or time.sleep
     limit = _MAX_WAIT.get()
+    lane = lane if lane is not None else _LANE.get()
     step, path = interval(family), _state_file(family, account)
     local_key = _budget_name(family, account)
     try:
         try:
-            return _grant_in(path, step, now, sleep, limit, abandoned)
+            return _grant_in(path, step, now, sleep, limit, abandoned, lane)
         except OSError:
             fallback = _fallback_dir() / path.name
             if fallback == path:
                 raise
-            return _grant_in(fallback, step, now, sleep, limit, abandoned)
+            return _grant_in(fallback, step, now, sleep, limit, abandoned, lane)
     except (ImportError, OSError):
         with _local:
             asked = now()

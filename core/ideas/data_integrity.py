@@ -187,7 +187,8 @@ def run_checks(*, now: datetime, spot_price: Any, spot_observed_at: Any, chain: 
     expiry, years = None, None
     try:
         expiry = date.fromisoformat(str((row or {}).get("expiryDate") or (chain or {}).get("expiry")))
-        years = (shared.session.option_expiry_at(expiry, sched) - now).total_seconds() / (365 * 86400)
+        # T-3597: these checks read the NIFTY chain only (nifty_context_source): an index option's expiry instant
+        years = (shared.session.option_expiry_at(expiry, sched, index=True) - now).total_seconds() / (365 * 86400)
     except (TypeError, ValueError, AttributeError, shared.session.ScheduleError):
         years = None
     spot_ok = index_open and _real(spot_price) and spot_price > 0

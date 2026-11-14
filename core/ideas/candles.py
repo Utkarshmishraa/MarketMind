@@ -303,8 +303,9 @@ async def fetch_zerodha_candles(
             raise KiteHistoryError(f"HTTP {exc.response.status_code} for token {instrument_token} {interval}") from exc
         return []
     except (httpx.HTTPError, KeyError, ValueError) as exc:
+        # T-3589: an httpx timeout's text is empty; the error's name always says what failed
         _log.warning("Kite candle fetch error for token %s interval %s: %s",
-                     instrument_token, interval, exc)
+                     instrument_token, interval, f"{type(exc).__name__}: {exc}" if str(exc) else type(exc).__name__)
         if strict:
             raise KiteHistoryError(f"{type(exc).__name__} for token {instrument_token} {interval}") from exc
         return []

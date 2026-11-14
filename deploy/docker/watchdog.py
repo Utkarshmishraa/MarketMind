@@ -279,12 +279,8 @@ def not_running_action(svc: str, row: dict) -> dict:
             "reason": f"container {status} ({exit_text}) and Docker will not restart it (restart policy {policy})"}
 
 
-def collector_crashed(inspect: list[dict] | None) -> bool:
-    """T-3484 (pure): the collector's own container stopped while Docker kept running, i.e. it crashed (or was stopped
-    by hand) rather than going down with the PC or Docker. Its restart policy is "no", so after a PC or Docker restart
-    it is the one container still exited while the app containers (unless-stopped) were started again by Docker: their
-    oldest StartedAt is after its FinishedAt. A crash in session finishes after the app containers started. No running
-    app container (the stack is down: a rest, a reboot before Docker started them) is never a crash."""
+def _feed_stop(inspect: list[dict] | None) -> tuple[float | None, list[float]]:
+    """(the stopped collector container's FinishedAt epoch or None, the running app containers' StartedAt epochs)."""
     feed_finished, app_started = None, []
     for c in inspect or []:
         labels = (c.get("Config") or {}).get("Labels") or {}
@@ -298,7 +294,28 @@ def collector_crashed(inspect: list[dict] | None) -> bool:
             started = _docker_epoch(state.get("StartedAt", ""))
             if started is not None:
                 app_started.append(started)
+    return feed_finished, app_started
+
+
+def collector_crashed(inspect: list[dict] | None) -> bool:
+    """T-3484 (pure): the collector's own container stopped while Docker kept running, i.e. it crashed (or was stopped
+    by hand) rather than going down with the PC or Docker. Its restart policy is "no", so after a PC or Docker restart
+    it is the one container still exited while the app containers (unless-stopped) were started again by Docker: their
+    oldest StartedAt is after its FinishedAt. A crash in session finishes after the app containers started. No running
+    app container (the stack is down: a rest, a reboot before Docker started them) is never a crash."""
+    feed_finished, app_started = _feed_stop(inspect)
     return feed_finished is not None and bool(app_started) and feed_finished >= min(app_started)
+
+
+def collector_down_with_docker(inspect: list[dict] | None) -> float | None:
+    """T-3598 (pure): the FinishedAt (epoch s) of a collector container that is STOPPED (exited, not removed) because
+    Docker or the WSL VM restarted under it: the app containers (unless-stopped) run again, every one started after
+    the collector finished. None otherwise: no collector container (a rest or a deploy removes it: ``compose down``),
+    a running one, a crash (it finished after the app started, ``collector_crashed``), or no app container running."""
+    feed_finished, app_started = _feed_stop(inspect)
+    if feed_finished is None or not app_started or feed_finished >= min(app_started):
+        return None
+    return feed_finished
 
 
 def decide(rows: list[dict], state: dict, now: float, *, fail_limit: int = 3, budget: int = 3,
@@ -1982,8 +1999,30 @@ def vm_memory_state(free_mb: float | None, total_mb: float | None, conf: dict) -
         floor = 1024.0
     if free_mb is None:
         return {"level": "unknown", "incident_mb": floor}
-    return {"level": "low" if free_mb < floor else "ok", "free_mb": round(free_mb), "incident_mb": floor,
-            "total_mb": round(total_mb) if total_mb is not None else None}
+    state = {"level": "low" if free_mb < floor else "ok", "free_mb": round(free_mb), "incident_mb": floor,
+             "total_mb": round(total_mb) if total_mb is not None else None}
+    warning = vm_size_warning(total_mb, conf)
+    if warning:
+        state["size_warning"] = warning   # a warning only: never the level, never an incident or a hold
+    return state
+
+
+# T-3379: the kernel shows a little less than .wslconfig memory= (12 GB showed ~11.7 GB); below the budget by more than
+# this the owner's .wslconfig step was missed or undone
+VM_SIZE_SLACK_MB = 1024
+
+
+def vm_size_warning(total_mb: float | None, conf: dict) -> str:
+    """T-3379 (owner 14 Nov 2026: the VM is raised instead of the jobs limit): '' when the VM holds the size the container
+    limits are budgeted for (ops.conf WSL_VM_MEMORY_MB), else one warning line. Unknown or unset = ''. Pure."""
+    try:
+        budget = float(str(conf.get("WSL_VM_MEMORY_MB", "")).strip())
+    except ValueError:
+        return ""
+    if total_mb is None or budget <= 0 or total_mb >= budget - VM_SIZE_SLACK_MB:
+        return ""
+    return (f"WSL VM has {round(total_mb)} MB, the container limits are budgeted for WSL_VM_MEMORY_MB={round(budget)}: "
+            f"set .wslconfig memory= to match (owner step), then wsl --shutdown off-market")
 
 
 def read_vm_meminfo(timeout: float = 15) -> str | None:   # pragma: no cover - a wsl.exe call on Windows
@@ -2108,6 +2147,16 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
         actions += start_note.get("actions") or []
     except Exception as exc:   # noqa: BLE001 - never breaks a watchdog run
         start_note = {"action": "none", "error": f"{type(exc).__name__}: {exc}"[:200]}
+    # T-3598: a collector left stopped by a Docker / WSL restart (not a PC restart) is started like after a PC restart:
+    # its existing image, once, never while resting or inside a deploy; a crash stays an incident (never started)
+    try:
+        start_note["vm_restart_collector"] = REST.vm_restart_feed_step(
+            state, new_state, now, down_at=None if (resting or stalled) else collector_down_with_docker(raw),
+            resting=bool(resting), maintenance=bool(paused), deploying=deploying,
+            morning_start=start_note.get("action") == "start", dry_run=dry_run or data_root != DATA_ROOT,
+            launch=REST.launch_hidden, state_dir=state_dir, smoke_dir=data_root.parent / "deploy-smoke")
+    except Exception as exc:   # noqa: BLE001 - never breaks a watchdog run
+        start_note["vm_restart_collector"] = {"action": "none", "error": f"{type(exc).__name__}: {exc}"[:200]}
     paged, handles, _ = windows_kernel()
     kernel = kernel_state(paged, handles)
     if kernel["level"] == "warn":   # only then look for the holder (it opens every process)

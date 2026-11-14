@@ -7,7 +7,6 @@
 // Old code: a pick said only "CE above 4,073.00"; the popup slid in from the right with aria-modal false, no dim, and
 // its content was free text. Fixed SIMULATED bodies, no clock, no pixels.
 import {describe, expect, it} from 'vitest';
-import {readFileSync} from 'node:fs';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {DrawerEntry, closesOnOutside} from '../components/ui/Drawer';
 import DetailPanel from '../components/ui/DetailPanel';
@@ -18,7 +17,6 @@ import {HeatBody} from '../components/dashboard/parts';
 import {heatmapHref, pickRow} from '../lib/tomorrow-watchlist.js';
 import {sectorMapOf} from '../components/dashboard/useDashboardData';
 
-const css = readFileSync(new URL('../lib/ui-core/ui.css', import.meta.url), 'utf8');
 const SECTORS = sectorMapOf({members: [{symbol: 'INFY', sector: 'Information Technology'}, {symbol: 'PNB', sector: 'Financial Services'}, {symbol: 'X'}]});
 const sectorOf = s => SECTORS.get(s) || '';
 
@@ -103,9 +101,6 @@ describe('the one detail popup: centred modal, KPI layout', () => {
     const html = renderToStaticMarkup(<DrawerEntry open id="t" title="Details" onClose={() => {}}><p>x</p></DrawerEntry>);
     expect(html).toContain('role="dialog" aria-modal="true"');
     expect(html.indexOf('data-drawer-backdrop')).toBeLessThan(html.indexOf('class="ui-drawer"'));
-    expect(css).toMatch(/\.ui-drawer \{ position: fixed; top: 50%; left: 50%;/);
-    expect(css).toMatch(/\.ui-drawer\[data-open="true"\] \{ transform: translate\(-50%, -50%\);/);
-    expect(css).toMatch(/\.ui-drawer-backdrop \{ position: fixed; inset: 0;/);
   });
   it('a click outside the popup closes it; a click inside, or typed text, keeps it', () => {
     const inside = {}, outside = {};

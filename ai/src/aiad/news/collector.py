@@ -64,14 +64,39 @@ def _infer_market_cap_bucket(region: str, tickers: list[str], body: str) -> str:
 # name followed by one of these words names a different company (a broker, insurer, fund house or group company), so
 # it tags nothing. A full name that already took those words ("adani power") is matched first and is not affected.
 # T-2493 (Desk 29 Oct: ITC got "ITC Hotels" stories): "ITC Hotels" is the demerged hotel company, not ITC.
+# T-3571 (live 14 Nov: "SBI Holdings Chairman Says He Still Trusts XRP" tagged SBIN): SBI Holdings is a Japanese
+# group, a different company that starts with the same short name; "holdings", "ventures" and "investments" name one.
 _OTHER_ENTITY = re.compile(r"\s+(securities|life|cards?|mutual funds?|mf|amc|general insurance|capital|power|"
-                           r"infrastructure|infra|home finance|asset management|caps|foundation|funds?|hotels?)"
+                           r"infrastructure|infra|home finance|asset management|caps|foundation|funds?|hotels?|"
+                           r"holdings?|ventures?|investments?)"
                            r"(?![a-z0-9])")
+
+# T-3571 (live 14 Nov: "ICICI Bank Share Price Today ... Live NSE/BSE Updates" tagged BSE): "BSE" is both a listed
+# company (BSE Ltd) and the exchange every Indian stock trades on. Written beside NSE, after "on/at/from" ("listed on
+# BSE"), or before an index, "-listed", a filing or a data word, it names the exchange, not the company, and tags
+# nothing. "BSE shares jump", "BSE Q2 profit" and "BSE Ltd" still name the company.
+_EXCHANGE_BEFORE = re.compile(r"(?<![a-z0-9])(nse\s*(/|&|,|-)\s*|nse (and|or) |(on|at|from|via)( the)? )$")
+_EXCHANGE_AFTER = re.compile(r"('s)?(\s*(/|&|,|-)\s*nse|\s+(and|or)\s+nse|\s+sensex|\s*-?\s*listed|\s+(filings?|"
+                             r"500|100|200|midcap|smallcap|largecap|small ?cap|mid ?cap|index|indices|data|website|"
+                             r"portal|notice|circular|platform|sme|star mf|bulk deal|block deal|closing)"
+                             r")(?![a-z0-9])")
+
+
+def mask_exchange_mentions(text: str) -> str:
+    """`text` with every "BSE" that names the exchange (not BSE Ltd) blanked out, case and length kept: the one rule
+    the tagger and the headline-word "about" search (aiad.news.store) both use."""
+    text = str(text or "")
+    low = text.lower()
+    out = text
+    for m in re.finditer(r"(?<![a-z0-9])bse(?![a-z0-9])", low):
+        if _EXCHANGE_BEFORE.search(low[:m.start()]) or _EXCHANGE_AFTER.match(low, m.end()):
+            out = out[:m.start()] + " " * (m.end() - m.start()) + out[m.end():]
+    return out
 
 
 def _matches(body: str, keyword_map: list[tuple[str, str]]) -> list[tuple[int, str, str]]:
     """(position, symbol, matched name) of every company or asset name in `body`, in reading order."""
-    n = _normalize(body)
+    n = _normalize(mask_exchange_mentions(body))
     taken: list[tuple[int, int]] = []
     found: list[tuple[int, str, str]] = []
     for needle, ticker in sorted(keyword_map, key=lambda kv: len(kv[0]), reverse=True):

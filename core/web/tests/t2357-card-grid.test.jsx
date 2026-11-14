@@ -6,6 +6,7 @@
 import {readFileSync, readdirSync, statSync} from 'node:fs';
 import path from 'node:path';
 import {describe, expect, it} from 'vitest';
+import {renderToStaticMarkup} from 'react-dom/server';
 import {sourceWords} from '../lib/ui-core/fact-format.js';
 
 const WEB = path.join(__dirname, '..');
@@ -51,9 +52,13 @@ describe('T-2357 card grids follow the card, not the screen', () => {
       expect(css, selector).not.toContain(selector);
     }
   });
-  it('the facts lists use the shared rule', () => {
-    expect(read('components/market-insight/parts.jsx')).toMatch(/s\.facts\} fit-grid/);
-    expect(read('components/chart/ChartCards.jsx')).toMatch(/styles\.kv\} fit-grid/);
+  it('the facts lists use the shared rule (T-3380: on the drawn lists, not their JSX)', async () => {
+    const {Facts} = await import('../components/market-insight/parts.jsx');
+    const {HighLowCard} = await import('../components/chart/ChartCards.jsx');
+    const facts = renderToStaticMarkup(<Facts items={[{label: 'PCR', value: '0.92'}, {label: 'Max pain', value: '25,000'}]} />);
+    expect(facts).toMatch(/<dl class="[^"]*\bfit-grid\b[^"]*" data-testid="mi-facts">/);
+    const highLow = renderToStaticMarkup(<HighLowCard facts={{high: 101, low: 99, range: 2}} timeframe="5minute" />);
+    expect(highLow).toMatch(/<dl class="[^"]*\bfit-grid\b[^"]*">/);
   });
 });
 

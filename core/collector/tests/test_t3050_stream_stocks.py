@@ -343,3 +343,37 @@ def test_capture_continuity_stream_stock_and_core_ticks_reach_spool_tape_and_bar
     counts = store.ParquetStore(tmp_path / "pq").compact_ticks(DAY, spool_root=tmp_path / "spool")
     assert counts == {SYM: 2, "AAA": 2}
 
+# --- owner log Sat 14 Nov 2026: the evening list is made for the NEXT session -----------------------------------------
+@pytest.mark.parametrize("now, served", [
+    (datetime(2026, 11, 14, 8, 6, tzinfo=IST), date(2026, 11, 16)),    # Saturday: Monday's session
+    (datetime(2026, 11, 14, 15, 18, tzinfo=IST), date(2026, 11, 16)),
+    (datetime(2026, 11, 10, 10, 0, tzinfo=IST), date(2026, 11, 11)),   # the 10 Nov holiday: the next day
+    (datetime(2026, 11, 7, 12, 0, tzinfo=IST), date(2026, 11, 8)),     # Saturday before the Muhurat session (Sun 8 Nov)
+    (datetime(2026, 11, 13, 8, 6, tzinfo=IST), date(2026, 11, 13)),    # a trading morning: today
+    (datetime(2026, 11, 13, 15, 0, tzinfo=IST), date(2026, 11, 13)),   # in session: today
+    (datetime(2026, 11, 13, 18, 0, tzinfo=IST), date(2026, 11, 16)),   # after the close: the coming session
+])
+def test_the_session_a_start_serves_is_the_coming_one_off_market(now, served):
+    import shared.session
+    assert shared.session.current_or_next_session(now) == served
+
+
+def test_on_a_weekend_the_list_made_for_the_next_session_is_used_with_no_fallback_warning(world, caplog):
+    tmp, hist, cache, _ = world
+    evening_file(tmp, ["THIN", "MIDDLE"], target=date(2026, 11, 16))
+    u = load_universe(cfg(evening_list=True), tmp, cache, history_dir=hist, today=date(2026, 11, 14),
+                      now=datetime(2026, 11, 14, 8, 6, tzinfo=IST))
+    # old code: "stale (made for 2026-11-16, today is 2026-11-14)", the turnover rank and a WARN
+    assert list(u.stream_stocks) == ["THIN", "MIDDLE"]
+    assert u.stream_list == {"source": "evening", "for_day": "2026-11-16", "listed": 2}
+    assert "stream_list_fallback" not in caplog.text
+
+
+def test_a_trading_morning_still_wants_the_list_made_for_today(world, caplog):
+    tmp, hist, cache, _ = world
+    evening_file(tmp, ["THIN"], target=date(2026, 10, 27))               # made for tomorrow: stale this morning
+    u = load_universe(cfg(evening_list=True), tmp, cache, history_dir=hist, today=DAY,
+                      now=datetime(2026, 10, 26, 8, 6, tzinfo=IST))
+    assert u.stream_list["source"] == "turnover"
+    assert u.stream_list["evening_list"] == "stale (made for 2026-10-27, wanted for 2026-10-26)"
+    assert "stream_list_fallback" in caplog.text

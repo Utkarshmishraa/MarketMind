@@ -42,7 +42,7 @@ def test_card_sizing_and_budget_slippage_use_the_contract_tick():
     base = {"lot_size": 1000, "exchange": "NFO", "tradingsymbol": "IDEA26NOV10CE"}
     small = sizing({**base, "tick_size": 0.01})
     old = sizing(base)
-    assert small["slippage_per_lot"] == round(2 * 0.01 * 1000, 2) == 20.0    # old code: 100.0 (2 x 0.05 x 1000)
+    assert small["slippage_per_lot"] == round((0.01 + 0.042) * 1000, 2) == 52.0    # entry tick; T-3369 stop side 0.042 R
     assert old["slippage_per_lot"] == 100.0                                   # no tick carried: the 0.05 floor
     assert daily_budget.fallback_slippage(1.0, 1000, COSTS, tick=0.01) == 10.0
     assert daily_budget.fallback_slippage(1.0, 1000, COSTS) == 50.0

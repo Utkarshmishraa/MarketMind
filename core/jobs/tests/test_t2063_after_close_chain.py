@@ -20,7 +20,7 @@ from jobs.tests.test_batch_scheduler import CALENDAR, Exec, at, job, runner, set
 FRI, SAT, MON, TUE = date(2026, 10, 16), date(2026, 10, 17), date(2026, 10, 19), date(2026, 10, 20)  # Tue: test holiday
 MUHURAT = date(2026, 11, 8)                     # Sun, served special session (F&O 14:20-15:40, post-close to 16:00)
 NIGHT_HOLD = {"backtest_fetch", "backtest_run", "backtest_certify", "forward_paper_trial",
-              "test_day_run", "user_strategies_replay", "lab_strategies_replay", "research_rules", "research_loop",
+              "test_day_run", "user_strategies_replay", "lab_strategies_replay", "fo_eod_load", "research_rules", "research_loop",
               "lane_challenger",
               "session_backfill"}
 DAY_BARS = {"vix_history", "gift_nifty_score", "replay_universe", "tomorrow_watchlist", "evening_stream_list", "session_backfill",
@@ -73,6 +73,8 @@ def test_the_chain_order_runs_evidence_first_then_the_heavy_jobs_then_the_summar
     assert names.index("backtest_fetch") < names.index("session_backfill") < names.index("data_coverage")
     assert names.index("backtest_run") < names.index("backtest_stale_rebuild")   # the run rebuilds; the check is then a no-op
     assert names[-1] == chain.SUMMARY_JOB
+    # T-3606: the NSE F&O fetch is the last job before the summary (the rest never waits on NSE); the load reads the inbox before research
+    assert names[-2] == "fo_bhavcopy_fetch" and names.index("fo_eod_load") < names.index("research_rules")
 
 
 def test_one_pass_runs_the_whole_real_chain_in_order_each_job_after_the_one_before(tmp_path):

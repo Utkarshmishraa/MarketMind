@@ -81,3 +81,17 @@ def test_outcomes_of_a_session_use_an_index(store, monkeypatch):
     outcome_plan = _plan(conn, outcomes[0])
     conn.close()
     assert "idea_outcomes_session" in outcome_plan and "TEMP B-TREE" not in outcome_plan, outcome_plan
+
+
+def test_t3341_the_signal_plan_reads_only_the_open_ideas_through_an_index(store, monkeypatch):
+    """T-3341 (in-app timing 12 Nov: GET /api/ideas/signal-plan 605 ms against 500 ms, in the session): the Tracker's
+    recheck of a held leg (store.latest_signal_plan) walked the whole ideas table newest first by entry_at and read
+    each row's payload to find the few open ideas; with no open idea on the contract (the usual answer) it read every
+    idea. Now it searches the open ideas of the mode and side by index."""
+    from ideas.ideas.picks import OPEN_STATUSES
+    read = _captured(monkeypatch, lambda: store.latest_signal_plan("NIFTY26NOV23450CE", "BUY", OPEN_STATUSES),
+                     "SELECT idea_id, status, entry_at, payload_json FROM ideas")
+    conn = sqlite3.connect(store.database_path)
+    plan = _plan(conn, read[0])
+    conn.close()
+    assert "SCAN ideas" not in plan and "ideas_status_mode_side" in plan, plan

@@ -363,3 +363,23 @@ recorded prices and costs, the owner's real fills, owner only).
 Owner, on "the project rule says AI never sizes a trade": "then it should change we are actively using ai to assist and this is major part where it can help predict things faster then human". So AI may read a live position, predict how a pullback will resolve, and suggest adding and how much.
 
 What stays: no order path, ever. No AI output reaches an order, a gate or an idea's approval; the owner decides. New: every read is labelled AI, states its measured record (none yet, until scored), and is stored with what happened next, so the record is real. Known against it at the time of the change: on 15 live sessions, adding a lot at the line had a worst day 86 % larger; 7.5 years of history showed a touch of the line no better than a random time. Those figures are shown with any add suggestion.
+
+## Bulk history reads use both Kite keys (owner, 14 Nov 2026, decision D2)
+
+Owner, in chat, after being told that Kite's docs do not say whether the rate limit is per API key or per account, and
+the Kite Connect terms clause (https://kite.trade/terms, retrieved 2026-11-13: use beyond the limits needs Zerodha's
+written consent, 2(b); a circumvention can end API access, 2(a)): "use both keys and make it 2x faster".
+
+Why it stays inside the limits: the two keys belong to the owner's TWO separate Zerodha accounts (A and B), each its own
+Kite Connect app, API key and daily login, so each has its own documented "Historical candle 3req/second"
+(https://kite.trade/docs/connect/v3/exceptions/, retrieved 2026-11-14). Each key spends only its own budget, paced to
+its own target (2.0/s, `core/config/kite_limits.yaml`); no key ever goes above it.
+
+What changes: bulk-lane history reads (`/instruments/historical` only: backfills, the after-close band fetches, backtest
+fetches) go round-robin across every logged-in key (`core/market_data/kite.py`), so two keys read bulk history up to twice
+as fast. The after-close near-the-money band job asks 4 contracts at once and its cap doubled (6000 to 12000); its last
+line says how many keys served it. What stays: urgent and normal reads keep their fixed key; a read is never re-sent on
+another key after a 429 (it fails labelled RATE_LIMITED, and that key leaves the bulk rotation for
+`bulk_spread.bench_seconds_after_429`, UNCALIBRATED, logged once); a key whose session ended hands its reads on as before;
+account reads never move; one key logged in = exactly as before. `bulk_spread.enabled` (default on, the owner's) turns it
+off.

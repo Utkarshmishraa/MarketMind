@@ -108,6 +108,33 @@ def test_workers_of_a_killed_parent_stop_instead_of_running_on_as_orphans(tmp_pa
     assert wait_gone(pids, 10) == []
 
 
+STOP_BITS = (1 << (signal.SIGTERM - 1)) | (1 << (signal.SIGHUP - 1))
+
+
+def blocked(pid: int, tid: int) -> bool:
+    for line in Path(f"/proc/{pid}/task/{tid}/status").read_text().splitlines():
+        if line.startswith("SigBlk:"):
+            return int(line.split()[1], 16) & STOP_BITS == STOP_BITS
+    raise AssertionError("no SigBlk line")
+
+
+def test_only_the_main_thread_takes_a_stop_signal_in_the_parent_and_in_every_worker(tmp_path):
+    # T-3437 (13 Nov nightly under load: "the run did not stop"): a SIGTERM the kernel gave to a Pool helper thread (or
+    # a worker's orphan watch) left the main thread asleep in its lock, so the run went on. Every thread but the main
+    # one must block the stop signals; each main thread must take them. Fails on the old pool (nothing blocked).
+    proc = start(tmp_path, seconds=60, units=6)
+    try:
+        pids = workers(tmp_path, 2)
+        for pid in [proc.pid, *pids]:
+            tids = sorted(int(t.name) for t in Path(f"/proc/{pid}/task").iterdir())
+            assert len(tids) > 1, f"{pid}: expected helper threads"
+            assert not blocked(pid, pid), f"{pid}: the main thread blocks the stop signals"
+            assert [t for t in tids if t != pid and not blocked(pid, t)] == [], f"{pid}: a helper thread takes them"
+    finally:
+        os.killpg(proc.pid, signal.SIGKILL)
+        proc.wait()
+
+
 def test_a_finished_run_ends_cleanly_with_every_unit_in_order(tmp_path):
     proc = start(tmp_path, seconds=0.05, units=8)
     code = finish(proc, 60)

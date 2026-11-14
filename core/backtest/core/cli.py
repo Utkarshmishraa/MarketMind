@@ -101,19 +101,32 @@ def horizon_text(stats: dict) -> str:
     return text
 
 
+def _development_text(stats: dict, period: dict) -> str:
+    """T-3569: a layer whose sessions all fall after the one calendar holdout start (backtest.splits global_calendar)
+    has no development span; the line said "development None..None (0 sessions)" and its trades looked like holdout
+    trades with a missing development period. It now says why: the layer's first session is after the holdout start."""
+    dev = period["development"]
+    if dev.get("sessions"):
+        return f"development {dev['from']}..{dev['to']} ({dev['sessions']} sessions)"
+    start = ((stats.get("split") or {}).get("holdout") or {}).get("from")
+    return (f"no development span (the layer's first session {period['holdout']['from']} is after the holdout start "
+            f"{start or '?'}: every trade is holdout, nothing to tune on)")
+
+
 def report(stats: dict, symbol: str | None = None) -> str:
     lines = [f"backtest stats generated {stats.get('generated_at')} (config {stats.get('config_version')}, "
              f"costs {stats.get('costs_version')}, {horizon_text(stats)}, "
              f"{stats.get('lots')} lot, holdout {stats.get('holdout_fraction')})"]
-    for key, period in (stats.get("layers") or {}).items():
-        lines.append(f"  layer {key}: {period['trades']} trades; development {period['development']['from']}.."
-                     f"{period['development']['to']} ({period['development']['sessions']} sessions), holdout "
+    layers = stats.get("layers") or {}
+    for key, period in layers.items():
+        lines.append(f"  layer {key}: {period['trades']} trades; {_development_text(stats, period)}, holdout "
                      f"{period['holdout']['from']}..{period['holdout']['to']} ({period['holdout']['sessions']})")
     source = ((stats.get("symbols") or {}).get(symbol) or {}) if symbol else stats.get("universe") or {}
     lines.append(f"\n{'symbol ' + symbol if symbol else 'universe'} (rupees per 1 lot after costs):")
     for group in sorted(source):
         for key, split in sorted(source[group].items()):
-            lines.append(f"  {group:<26} {key:<20} DEV  {_fmt(split.get('development'))}")
+            none = "" if (layers.get(key) or {}).get("development", {}).get("sessions", 1) else "  (no development span: holdout only)"
+            lines.append(f"  {group:<26} {key:<20} DEV  {_fmt(split.get('development'))}{none}")
             lines.append(f"  {'':<26} {'':<20} HOLD {_fmt(split.get('holdout'))}")
     if not symbol:
         lines.append("\nby NIFTY daily trend (development):")
@@ -163,13 +176,14 @@ def gate_report(result: dict, regime_rows: list[dict], version: str, library: di
     for c in cells:
         by_scope[c["scope"]] = by_scope.get(c["scope"], 0) + 1
     lines.append("  cells by scope: " + ", ".join(f"{k} {v}" for k, v in sorted(by_scope.items())))
-    families = library.get("families") or {}
-    lines.append("  universe cells (development, rupees per trade after costs; status from config/strategies.yaml):")
+    from backtest.core.gate_store import family_status
+    lines.append("  universe cells (development, rupees per trade after costs; status from config/strategies.yaml, "
+                 "UNPROVEN for a family it does not list):")
     for c in (c for c in cells if c["scope"] == "UNIVERSE"):
         ci = (f"CI [{c['ci_low']:,.0f}, {c['ci_high']:,.0f}] p {c['p_value']:.2f}" if c.get("ci_low") is not None
               else "CI -")
         wf = f"wf+ {c['wf_positive_share']:.2f}/{c['wf_folds']}" if c.get("wf_folds") else "wf -"
-        status = (families.get(c["family"]) or {}).get("status", "UNMAPPED")
+        status = family_status(library, c["family"])
         lines.append(f"    {c['family']:<19} {c['side']:<4} {c['layer']:<18} {c['regime_key']:<33} n={c['n']:<5} "
                      f"exp {c.get('expectancy', 0):>9,.0f}  {ci}  {wf}  [{status}]")
     return "\n".join(lines)
@@ -220,7 +234,8 @@ def compute_line(summary: dict) -> str:
             f"units; {summary.get('computed_sessions')} of {summary.get('sessions')} sub-unit sessions computed "
             f"({'incremental store' if summary.get('incremental') else 'no store'}"
             f"{', full requested' if summary.get('full_requested') else ''}): {parts or '-'}"
-            f"{'; ' + str(summary['checkpoint_units']) + ' units from the restarted run checkpoint' if summary.get('checkpoint_units') else ''}")
+            f"{'; ' + str(summary['checkpoint_units']) + ' units from the restarted run checkpoint' if summary.get('checkpoint_units') else ''}"
+            f"{'; run checkpoint of the stopped run: ' + summary['checkpoint_reset'] if summary.get('checkpoint_reset') else ''}")
 
 
 def _report_fetch(summary: dict, config: dict, args) -> int:

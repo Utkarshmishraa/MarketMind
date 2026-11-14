@@ -33,6 +33,7 @@ def test_an_expired_leg_is_not_an_open_leg_with_no_stop(monkeypatch):
     """Old code: the expired leg (no stop) made open_risk unknown ('n open · risk not known') and was listed."""
     monkeypatch.setattr(daily_budget, "side_charges", lambda *a, **k: 10.0)
     monkeypatch.setattr(daily_budget, "fallback_slippage", lambda *a, **k: 5.0)
+    monkeypatch.setattr(daily_budget, "option_stop_slippage", lambda *a, **k: (5.0, "stop exit"))   # T-3369
     expired = _leg("SENSEX 82600 CE (settled)", exchange="BFO", tradingsymbol="SENSEX26N1282600CE", avg_entry=15.4,
                    open_quantity=60, current_stop=None, expired=True, settle_price=0.05)
     out = daily_budget.day_facts([_leg("NIFTY 25300 CE"), expired], {})

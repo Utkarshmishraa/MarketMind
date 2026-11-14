@@ -8,6 +8,7 @@ from datetime import date, datetime
 from types import SimpleNamespace
 
 from ideas.ideas.option_lane import check, fire_context as fc, open_cap, record
+from ideas.ideas.options import Contract
 
 DAY = date(2026, 11, 13)
 AT = datetime.fromisoformat("2026-11-13T10:15:05+05:30")
@@ -71,8 +72,9 @@ def test_results_before_expiry_and_a_put_in_an_uptrend_are_said_never_blocked(mo
 
 
 def test_the_alert_says_its_risk_iv_and_decay_in_rupees():
-    contract = SimpleNamespace(lot_size=125, expiry=date(2026, 11, 25), strike=5000.0, option_type="CE",
-                               tradingsymbol="X26NOV5000CE")
+    # T-3595: the expiry instant is the contract's own (Contract.expiry_at, a stock option's by shared.session), so the
+    # test prices a real ideas Contract (a bare namespace has no expiry_at: every figure came back unknown)
+    contract = Contract("X26NOV5000CE", 1, "X", date(2026, 11, 25), 5000.0, "CE", 125)
     facts = fc.price_facts(4980.0, contract, 40.0, 33.0, AT, {"options": {"risk_free_rate": 0.065}})
     assert facts["risk_rs_per_lot"] == 875.0 and 5 < facts["iv_pct"] < 100
     assert facts["theta_rs_per_lot_day"] < 0

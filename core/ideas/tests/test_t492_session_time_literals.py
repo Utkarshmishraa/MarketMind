@@ -113,7 +113,6 @@ ALLOWED: dict[str, tuple[int, str]] = {
     # T-2607: newly seen by HM_PAIR (the guard got stricter, nothing new was written): a broker fact, not a session time
     "core/jobs/runner.py": (1, "KEEP: (hour, minute) >= KITE_TOKEN_EXPIRY_IST, Kite's daily token expiry at 06:00 IST (a broker fact, Kite Connect docs), not a session time"),
     "core/market_data/gift_nifty.py": (1, "KEEP: NSE IX weekday rule of GIFT NIFTY's own hours (config gift_nifty.yaml hours.weekdays, T-2786); NSE days still come from shared.session"),
-    "core/market_data/options.py": (1, "G3: time(15, 30) expiry fallback fails open (audit G3 item 6: return None)"),
     "core/market_events/ban_retry.py": (2, "G8: 16:00 evening cutoff (audit G8 item 7)"),
     "core/trades/analytics_behaviour.py": (1, "G5: late_day after 14:45 analytics bucket (policy literal, review with G5; owner 9 Nov 2026: back with What to fix)"),
     "core/ideas/ban_list.py": (3, "G8: ban-list evening cutoff 16:00 default (audit G8 item 7: anchor)"),
@@ -123,7 +122,6 @@ ALLOWED: dict[str, tuple[int, str]] = {
     "core/ideas/signal_router.py": (2, "G4: observe window 09:30-14:30 fallback of signal_engine.yaml rules.window (audit G4 item 2, coordinate with G7)"),
     "core/ideas/storage_view.py": (2, "G9: safety copy window 10:00-16:00 display default (audit consolidated list)"),
     "core/backtest/core/engine.py": (1, "KEEP: (T-2613) the MODELLED weekly expiry test day.weekday() == expiry_weekday(...) is an expiry-day rule of backtest.yaml, not a session time; SESSION_OPEN is gone (shared.session.grid_open)"),
-    "core/backtest/core/stale_check.py": (2, "G8: offline replay / study defaults (audit G8; backtest is research, review with G8)"),
     "core/backtest/replay_ideas.py": (3, "G8: replay cut-offs time(9, 15) (audit G8 item 5 / F5)"),
     "core/backtest/sandbox/run_day.py": (2, "G8: offline replay / study defaults (audit G8; backtest is research, review with G8)"),
     "core/backtest/tools/locate_alerts.py": (13, "KEEP: recorded reference alert times (30 Sep / 1 Oct 2026 data)"),
@@ -134,7 +132,6 @@ ALLOWED: dict[str, tuple[int, str]] = {
     "core/collector/replay_report.py": (5, "G4: fixed 09:15 anchor / 09:30 ORB / 14:30 window / (9, 16) rewarm / weekday expiry (audit #24, G4 items 2-3)"),
     "core/collector/validation.py": (1, "G4: fixed 09:15 anchor / 09:30 ORB / 14:30 window / (9, 16) rewarm / weekday expiry (audit #24, G4 items 2-3)"),
     "core/collector/variants.py": (1, "G4: fixed 09:15 anchor / 09:30 ORB / 14:30 window / (9, 16) rewarm / weekday expiry (audit #24, G4 items 2-3)"),
-    "core/strategy_lab/strategies.py": (1, "G8: first bar must be the 09:15 bar (F5 anchor)"),
     "core/web/app/ui-fixture/fixture.js": (2, "KEEP: fixed fixture data for the UI fixture page (not a rule)"),
     "core/web/components/backtesting/MyStrategies.jsx": (3, "G10: web clock literal or own day rule (audit #10 / G10 items 3-4)"),
     "core/web/components/trades/history/history-model.js": (1, "G10: web clock literal or own day rule (audit #10 / G10 items 3-4; T-1664: the calendar reads session_days; owner 9 Nov 2026: moved back from personal/model.js with the trading calendar, the grid column of the month's first day)"),

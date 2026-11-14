@@ -399,15 +399,20 @@ def _bench_digest(before: date) -> str:
 def _modelled(underlying: str, interval: str) -> dict:
     from backtest.core import MODELLED, engine
     ctx, regime = _W["ctx"], _W["regime"]
+    from backtest.core.data import fo_lots
     catalogue = ctx.cache.contracts().get(underlying, [])
     lot = catalogue[0].lot_size if catalogue else None
+    # T-3127: an exited stock is scaled by the dated NSE lots of its contracts, so a revised lot recomputes it
+    lots = None if catalogue else fo_lots((ctx.model.get("fo_membership") or {}).get("lots"))
+    dated = lots.inputs(underlying) if lots is not None else None
 
     def compute(rejected, gaps, marks, spans, resume):
         return engine.modelled_trades(ctx, underlying, interval, regime, rejected, resume=resume, marks=marks,
                                       not_evaluated=gaps)
 
     return _incremental(_W["store"], _W["full"], MODELLED, interval, underlying, compute,
-                        lambda before: {"lot": lot, "bench": _bench_digest(before)})
+                        lambda before: {"lot": lot, "bench": _bench_digest(before),
+                                        **({"dated_lots": dated} if dated is not None else {})})
 
 
 def _equity(symbol: str) -> dict:
@@ -510,6 +515,10 @@ def _pool_context():
 # the store key (gate_config_version = code + settings), the exact task list (symbols, intervals, layers, order), the
 # full flag and a fingerprint of every input file (path, size, mtime) under the folders the replay reads, so any new
 # code, setting or data (a fetch, a backfill) starts a fresh checkpoint. Deleted when the run's units are all merged.
+# T-3566 (14 Nov 2026: a rebuild stopped after 20 of 224 symbols restarted from symbol 1 with the same version, and the
+# log could not say why): in-flight temp files of a concurrent atomic write are not inputs, and each checkpoint keeps
+# its key parts (store key, unit list, full flag, input manifest), so a restart that cannot reuse it names the part
+# and the input files that changed (engine progress line + summary ``checkpoint_reset``).
 CHECKPOINT_DIR = "run-checkpoint"
 KINDS = ("day", "5minute", "minute", "options_minute")
 
@@ -534,25 +543,56 @@ def input_dirs(root: Path, config: dict) -> list[Path]:
     return sorted(dirs)
 
 
-def data_fingerprint(root: Path, config: dict) -> str:
-    """sha256 of (relative path, size, mtime_ns) of every file under ``input_dirs`` (a missing folder counts too)."""
+def in_flight(name: str) -> bool:
+    """T-3566: a temp file of an atomic write in progress (``x.json.tmp``, ``x.json.gz.<pid>.tmp``): never read by the
+    replay (it reads only the file the rename publishes), so it is not an input."""
+    return name.endswith(".tmp")
+
+
+def input_manifest(root: Path, config: dict) -> list[str]:
+    """One line per folder (``D <folder>``) and per input file (relative path, size, mtime_ns) under ``input_dirs``,
+    sorted inside each folder (a missing folder counts too); in-flight temp files are left out (T-3566)."""
     root = Path(root)
-    digest = sha256(b"marketmind-backtest-inputs-v1\n")
+    lines = []
     for folder in input_dirs(root, config):
-        digest.update(f"D {folder.relative_to(root).as_posix() if folder.is_relative_to(root) else folder}\n".encode())
+        lines.append(f"D {folder.relative_to(root).as_posix() if folder.is_relative_to(root) else folder}")
         entries = []
         for dirpath, dirnames, filenames in os.walk(folder):
             dirnames.sort()
             for name in filenames:
+                if in_flight(name):
+                    continue
                 path = Path(dirpath) / name
                 try:
                     st = path.stat()
                 except OSError:
                     continue
-                entries.append(f"{path.relative_to(root).as_posix()}\t{st.st_size}\t{st.st_mtime_ns}\n")
-        for line in sorted(entries):
-            digest.update(line.encode())
+                entries.append(f"{path.relative_to(root).as_posix()}\t{st.st_size}\t{st.st_mtime_ns}")
+        lines += sorted(entries)
+    return lines
+
+
+def manifest_fingerprint(lines: list[str]) -> str:
+    digest = sha256(b"marketmind-backtest-inputs-v1\n")
+    for line in lines:
+        digest.update(line.encode() + b"\n")
     return digest.hexdigest()
+
+
+def data_fingerprint(root: Path, config: dict) -> str:
+    """sha256 of (relative path, size, mtime_ns) of every input file under ``input_dirs`` (``input_manifest``)."""
+    return manifest_fingerprint(input_manifest(root, config))
+
+
+def manifest_changes(old: list[str], new: list[str], limit: int = 10) -> list[str]:
+    """T-3566: the input files that differ between two manifests, in words (at most ``limit``, then a count)."""
+    def table(lines):
+        return {line.split("\t", 1)[0]: line for line in lines if not line.startswith("D ")}
+    before, after = table(old), table(new)
+    rows = ([f"new {p}" for p in sorted(after.keys() - before.keys())]
+            + [f"gone {p}" for p in sorted(before.keys() - after.keys())]
+            + [f"changed {p}" for p in sorted(p for p in before.keys() & after.keys() if before[p] != after[p])])
+    return rows[:limit] + ([f"... and {len(rows) - limit} more"] if len(rows) > limit else [])
 
 
 class RunCheckpoint:
@@ -561,27 +601,69 @@ class RunCheckpoint:
     again (never an error). Checkpoints of any other key are deleted when a run starts (one run at a time per data
     root: cli.single_run_lock)."""
 
-    def __init__(self, directory: Path, key: str) -> None:
+    PARTS = "key-parts.gz"   # T-3566: what the key was made of, so a restart can say why it did not match
+
+    def __init__(self, directory: Path, key: str, parts: dict | None = None) -> None:
         self.base = Path(directory) / CHECKPOINT_DIR
         self.key = key
         self.directory = self.base / key
+        self.parts = parts
+        self.reset_reason: str | None = None
 
     @classmethod
     def for_run(cls, root: Path, config: dict, store_key: dict, tasks: list[tuple], full: bool) -> "RunCheckpoint":
+        manifest = input_manifest(root, config)
         payload = {"store": store_key.get("key"), "tasks": [list(t) for t in tasks], "full": bool(full),
-                   "inputs": data_fingerprint(root, config)}
+                   "inputs": manifest_fingerprint(manifest)}
         key = sha256(json.dumps(payload, sort_keys=True, default=str).encode()).hexdigest()[:20]
-        return cls(store_dir(root, config), key)
+        parts = {"store": payload["store"], "full": payload["full"], "inputs": payload["inputs"],
+                 "tasks": sha256(json.dumps(payload["tasks"], default=str).encode()).hexdigest()[:20],
+                 "units": len(tasks), "manifest": manifest}
+        return cls(store_dir(root, config), key, parts)
+
+    def _write_parts(self) -> None:
+        if self.parts is None or (self.directory / self.PARTS).is_file():
+            return
+        self.directory.mkdir(parents=True, exist_ok=True)
+        tmp = self.directory / f"{self.PARTS}.{os.getpid()}.tmp"
+        with gzip.open(tmp, "wt", encoding="utf-8", compresslevel=1) as handle:
+            json.dump(self.parts, handle, separators=(",", ":"))
+        os.replace(tmp, self.directory / self.PARTS)
+
+    def why_not(self, other: Path) -> str:
+        """T-3566: why an earlier run's checkpoint ``other`` does not match this run, in words."""
+        try:
+            with gzip.open(other / self.PARTS, "rt", encoding="utf-8") as handle:
+                old = json.load(handle)
+        except (OSError, ValueError, EOFError):
+            return "its key parts were not recorded (a checkpoint from before T-3566)"
+        new = self.parts or {}
+        why = []
+        if old.get("store") != new.get("store"):
+            why.append("code or settings changed (store key)")
+        if old.get("tasks") != new.get("tasks"):
+            why.append(f"the unit list changed ({old.get('units')} -> {new.get('units')} units)")
+        if old.get("full") != new.get("full"):
+            why.append("the full flag changed")
+        if old.get("inputs") != new.get("inputs"):
+            changes = manifest_changes(old.get("manifest") or [], new.get("manifest") or [])
+            why.append("input files changed: " + ("; ".join(changes) or "folders changed"))
+        return ", ".join(why) or "unknown"
 
     def path(self, index: int) -> Path:
         return self.directory / f"{index:05d}.json.gz"
 
     def prune_others(self) -> None:
+        """Delete every other key's checkpoint; one that held finished units leaves ``reset_reason`` (T-3566)."""
         import shutil
         if self.base.is_dir():
-            for child in self.base.iterdir():
+            for child in sorted(self.base.iterdir()):
                 if child.name != self.key:
+                    held = sum(1 for _ in child.glob("*.json.gz")) if child.is_dir() else 0
+                    if held and self.reset_reason is None:
+                        self.reset_reason = f"{held} finished unit(s) not reused: {self.why_not(child)}"
                     shutil.rmtree(child, ignore_errors=True)
+        self._write_parts()
 
     def load(self, index: int, task: tuple) -> dict | None:
         path = self.path(index)
@@ -614,12 +696,16 @@ class RunCheckpoint:
 
 
 def compute_units(config: dict, root: Path, tasks: list[tuple], workers: int, store: dict | None, full: bool,
-                  on_result: Callable[[int, dict], None], checkpoint: RunCheckpoint | None = None) -> None:
+                  on_result: Callable[[int, dict], None], checkpoint: RunCheckpoint | None = None,
+                  progress: Callable[[str], None] | None = None) -> None:
     """Compute ``tasks`` and hand each result to ``on_result`` strictly in task order (deterministic merge). With a
-    ``checkpoint`` (T-1549), units it holds are merged from it unchanged and every newly computed unit is saved to it."""
+    ``checkpoint`` (T-1549), units it holds are merged from it unchanged and every newly computed unit is saved to it.
+    An earlier run's checkpoint that does not match is deleted and ``progress`` says why (T-3566)."""
     done: dict[int, dict] = {}
     if checkpoint is not None:
         checkpoint.prune_others()
+        if checkpoint.reset_reason and progress:
+            progress(f"run checkpoint of the stopped run: {checkpoint.reset_reason}")
         for i, task in enumerate(tasks):
             hit = checkpoint.load(i, task)
             if hit is not None:
@@ -666,8 +752,15 @@ def _compute(config: dict, root: Path, indexed: list[tuple[int, tuple]], workers
         except (ValueError, RuntimeError):
             pass
     with stop_on_term():
-        with mp.Pool(workers, initializer=_init_pool_worker, initargs=(os.getpid(), config, str(root), store, full),
-                     maxtasksperchild=int(par.get("max_tasks_per_worker", 200))) as pool:
+        held = block_stop_signals()   # T-3437: the pool's helper threads start with the stop signals blocked
+        try:
+            pool = mp.Pool(workers, initializer=_init_pool_worker, initargs=(os.getpid(), config, str(root), store, full),
+                           maxtasksperchild=int(par.get("max_tasks_per_worker", 200)))
+        except BaseException:
+            restore_signal_mask(held)
+            raise
+        with pool:
+            restore_signal_mask(held)   # a signal held during the start arrives here, inside the with (terminate runs)
             for (i, _), result in zip(indexed, pool.imap(run_unit, tasks, chunksize=1)):
                 on_result(i, result)
             pool.close()   # a finished run lets its workers leave on their own: the with's terminate() would signal them
@@ -684,6 +777,35 @@ def _compute(config: dict, root: Path, indexed: list[tuple[int, tuple]], workers
 # whose parent is gone (kill -9) gets SIGTERM from the kernel (Linux parent-death signal) and stops too.
 
 STOP_SIGNALS = ("SIGTERM", "SIGHUP")
+
+# T-3437 (13 Nov nightly, under load: "the run did not stop" in 15 s): the kernel hands a signal sent to a process to
+# any thread that does not block it. Python runs its handler only in the main thread, and a main thread waiting in a
+# lock (the parent in pool.imap, a worker in a long C call) is not woken when the signal lands on another thread (the
+# Pool's task / result / worker handlers, a worker's orphan watch): the stop then waited until the next result. The
+# helper threads now start with the stop signals blocked, so the kernel can only deliver them to the main thread.
+
+
+def block_stop_signals():
+    """Block SIGTERM / SIGHUP in this thread (threads started meanwhile inherit the block); the old mask, or None where
+    signal masks do not exist (Windows) or off the main thread."""
+    import signal
+    import threading
+    if not hasattr(signal, "pthread_sigmask") or threading.current_thread() is not threading.main_thread():
+        return None
+    sigs = {getattr(signal, n) for n in STOP_SIGNALS if hasattr(signal, n)}
+    return signal.pthread_sigmask(signal.SIG_BLOCK, sigs)
+
+
+def restore_signal_mask(held) -> None:
+    import signal
+    if held is not None:
+        signal.pthread_sigmask(signal.SIG_SETMASK, held)
+
+
+def unblock_stop_signals() -> None:
+    import signal
+    if hasattr(signal, "pthread_sigmask"):
+        signal.pthread_sigmask(signal.SIG_UNBLOCK, {getattr(signal, n) for n in STOP_SIGNALS if hasattr(signal, n)})
 
 
 class RunStopped(SystemExit):
@@ -758,5 +880,9 @@ def _init_pool_worker(parent: int, config: dict, root: str, store: dict | None, 
         sig = getattr(signal, name, None)
         if sig is not None:
             signal.signal(sig, handler)
+    # T-3437: the orphan watch starts with the stop signals blocked, so they reach this main thread; then unblock
+    # here (a worker is forked from a parent thread that blocks them; one held since the fork arrives now).
+    block_stop_signals()
     _exit_when_orphaned()
+    unblock_stop_signals()
     init_worker(config, root, store, full)

@@ -20,6 +20,7 @@ from typing import Any, Iterable
 log = logging.getLogger(__name__)   # routed through shared.observability by the service setup
 
 UPPER_BOUND = "UPPER_BOUND"
+MEASURED, THIN = "MEASURED", "THIN"   # T-3365: a by_row split with / without the sample (haircut_split.MIN_*)
 LABEL = "Modelled option prices: an upper bound"
 
 
@@ -43,10 +44,18 @@ def benchmark(config: dict | None = None) -> dict | None:
         ci = [_number(v) for v in (block.get("ci95_rs_per_trade") or [])]
         if gain is None:
             return None
+        by_row = {}
+        for key, cell in (block.get("by_row") or {}).items():
+            value = _number((cell or {}).get("model_gain_rs_per_trade"))
+            if value is None:
+                continue   # an unreadable split falls back to the pooled figure (never below it)
+            by_row[str(key)] = {"model_gain_rs_per_trade": value, "trades": cell.get("trades"),
+                                "sessions": cell.get("sessions"), "basis": str(cell.get("basis") or THIN),
+                                "ci95_rs_per_trade": cell.get("ci95_rs_per_trade")}
         return {"measured_on": str(block.get("measured_on") or "") or None,
                 "trades": int(block["trades"]) if _number(block.get("trades")) is not None else None,
                 "model_gain_rs_per_trade": gain,
-                "ci95_rs_per_trade": ci if len(ci) == 2 and None not in ci else None}
+                "ci95_rs_per_trade": ci if len(ci) == 2 and None not in ci else None, "by_row": by_row}
     except Exception as exc:  # noqa: BLE001 - display only: the label stays, the figure is stated unknown
         log.warning("modelled_benchmark_unreadable error=%s", type(exc).__name__)
         return None

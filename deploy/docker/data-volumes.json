@@ -36,6 +36,7 @@
     {"host_dir": "watchdog", "why": "written on the HOST by deploy/docker/watchdog.py; ideas reads it read-only"},
     {"host_dir": "archive-outbox", "why": "read on the HOST by Mirror-Archive.ps1 (copies to the external drive)"},
     {"host_dir": "logs", "why": "T-3477: the whole-day docker logs written on the HOST by deploy/docker/log_copy.py (redacted); ideas reads them read-only"},
+    {"host_dir": "../bhavcopy-inbox/fo", "why": "T-3604: the NSE F&O bhavcopy files (local-data/bhavcopy-inbox/fo, beside the Docker data root), T-3606: written by jobs only (the after-close fo_bhavcopy_fetch adds each session's NSE file, never replacing one; the host's backtest.tools.fo_bhavcopy fetch for old spans), loaded by fo_eod_load into the replay volume's F&O store"},
     {"host_dir": "restart-requests", "why": "T-1519: ideas writes the owner's restart request file; the HOST watchdog reads it (one small file)"}
   ],
   "safety": {"volume": "safety", "keep": 1, "window_ist": ["09:00", "16:00"], "interval_minutes": 60},

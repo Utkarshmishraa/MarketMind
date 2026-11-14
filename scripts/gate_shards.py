@@ -200,7 +200,9 @@ def summarize(expected: int, codes: list[int], logs: list[str]) -> tuple[int, st
 # 14 Nov 2026: a Windows script test (deploy/docker/tests/Test-*.ps1) says why with "FAIL: ..." lines and the runner
 # (scripts/win-script-tests.sh) names it "  Test-X.ps1 failed"; without them the gate log showed only another test's tail
 _DETAIL = re.compile(r"^(FAILED|ERROR) |^E  |^\[FAIL\]|^FAIL: |^  Test-\S+\.ps1 (failed|timed out|missing)"
-                     r"|^Fatal Python error|BrokenProcessPool|✖|^not ok")
+                     r"|^Fatal Python error|BrokenProcessPool|✖|^not ok"
+                     # Vitest (14 Nov, gate a584a9fd: only its summary showed): " FAIL  file > test" and the error line
+                     r"|^ FAIL  |^(AssertionError|Error|TypeError|ReferenceError|SyntaxError)\b")
 
 
 def failure_detail(log: str, max_lines: int = 80, tail: int = 15) -> str:

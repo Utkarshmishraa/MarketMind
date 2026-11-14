@@ -10,6 +10,7 @@ import {holdingsAge, holdingsKpis, kiteFigures} from './holdings-template';
 import {buildHoldingsView} from './holdings-view';
 import {HoldingsAtOpen, holdingsViewCards} from './holdings-cards.jsx';
 import {holdingReviewCards} from './holding-review.jsx';
+import {mutualFundsCards} from './mutual-funds.jsx';
 import {useNews} from '@/hooks/useNews';
 import {mapStory} from '@/components/ai/news/model';
 import { brokerHoldingsState } from '@/lib/portfolio-broker';
@@ -20,7 +21,7 @@ import QuoteAge, {NoQuoteTimeNote} from './QuoteAge';
 import { mapKiteHoldings, holdingValue } from './model';
 import {PageLayout} from '@/components/ui';
 import AccountSelector from '@/components/ui/AccountSelector';
-import {useAccountChoice} from '@/lib/account-choice';
+import {accountTitle, useAccountChoice} from '@/lib/account-choice';
 import EmptyState from '@/components/ui/EmptyState';
 import ErrorState from '@/components/ui/ErrorState';
 import {ContractLink} from '@/components/chart/quick-view-context';
@@ -93,6 +94,7 @@ export default function PortfolioPage() {
   const showRupees = useTrustedAppAccess();
   // T-913: the session schedule + holiday calendar (undefined while loading, null when unreadable)
   const marketOpen = isIndiaMarketOpen(portfolio.session.data);
+  const lastSession = marketSession(portfolio.session.data).lastSession || null;   // the day the off-market prices are from
   // T-3419: the viewer's Kite account choice (A, B, Both; default B): A or B is that account's holdings alone (its card,
   // its tiles); Both is each account's own card side by side
   const [account] = useAccountChoice();
@@ -130,10 +132,13 @@ export default function PortfolioPage() {
   // T-2507 C (design 8.2): Holdings value, Today, Total P&L, Needs a look; cash is the Desk's Size card
   const shellSession = useShellSession();   // T-2856: the shell's one session answer (before-the-open words)
   const kpis = holdingsKpis({kite, kiteAt, kiteReason, broker, needsLook: kite ? holdingsView.actNow.length : null, showRupees, closed, session: shellSession,
-    scope: headline ? accountName(headline) : null});
+    scope: headline ? accountTitle(headline) : null, lastSession});
   // T-3427: the holding review cards (owner only: shown where rupee values are shown), after the act-now / watch cards
   const reviewCards = showRupees ? holdingReviewCards(portfolio.review?.data) : [];
-  const cards = [...viewCards, ...reviewCards, ...kiteCards];   // act now / watch first (T-1473), the review, then the Kite holdings table(s)
+  // T-3584: Kite's mutual funds and SIPs, one card per account for the same account choice, after the stock holdings
+  const fundCards = mutualFundsCards(portfolio.mutualFunds?.data, {showRupees, choice: account,
+    pending: !portfolio.mutualFunds || portfolio.mutualFunds.isPending});
+  const cards = [...viewCards, ...reviewCards, ...kiteCards, ...fundCards];   // act now / watch first (T-1473), the review, the Kite holdings table(s), then the funds
   // T-1648 (smoke of 387f5b60: Holdings CLS 0.347): the cards follow the Kite holdings (a card per holding goes first).
   // Until the Kite read has answered once (data or error), one loading card holds the grid; the cards are then drawn
   // once, at their settled places.
@@ -158,16 +163,11 @@ export function chosenHoldings(data, choice) {
   return one ? {...one, groups: [one]} : data;
 }
 
-/** T-3396: an account's name on screen: its label, "(tracked)" when it is not the main book. */
-export function accountName(group) {
-  return `${group?.label || group?.account || 'Kite account'}${group?.role === 'tracked' ? ' (tracked)' : ''}`;
-}
-
 /** T-3396: one Kite holdings card per account, in the order served (the book first). Each card draws only its own
  *  account's rows and figures; an account not logged in says so and shows nothing else. */
 export function accountHoldingsCards(groups, {showRupees = false, closed = false, atOpen = null, headline = null} = {}) {
   return groups.map((g, i) => {
-    const name = accountName(g);
+    const name = accountTitle(g);
     const notLoggedIn = g.loggedIn === false;
     const kite = g.ok ? kiteFigures(g.rows || []) : null;
     const broker = notLoggedIn

@@ -86,7 +86,8 @@ endpoints:
      inputs: "none (headers only)",
      fields: "net, day (each position: tradingsymbol, exchange, instrument_token, product, quantity, overnight_quantity, multiplier, average_price, close_price, last_price, value, pnl, m2m, unrealised, realised, buy_quantity, buy_price, buy_value, sell_quantity, sell_price, sell_value, day_buy_*, day_sell_*)",
      group: portfolio, method: GET, path: /portfolio/positions, rate: other, status: used,
-     returns: "Net and day positions with P&L", where: [core/broker/src/services/broker_positions.py]}
+     returns: "Net and day positions with P&L", where: [core/broker/src/services/broker_positions.py],
+     note: "T-3584 (docs re-read 2026-11-14): Kite's own m2m per row is the Today's M2M tile's first source (core/trades/view_parts.py)"}
   - {id: auctions,
      inputs: "none (headers only)",
      fields: "auction_number (with the holding's fields)",
@@ -126,7 +127,8 @@ endpoints:
      inputs: "order_id (path)",
      fields: "the trade fields of GET /trades",
      group: orders, method: GET, path: "/orders/{order_id}/trades", rate: other, status: helpful,
-     returns: "The fills of one order", where: [], note: "Small gain: today the fills are joined to orders by order id"}
+     returns: "The fills of one order", where: [],
+     note: "Not used (T-3584, 2026-11-14): GET /trades already gives every fill of the day with its order_id; one call per order would add calls, not facts"}
   - {id: order_place,
      inputs: "variety (path); tradingsymbol, exchange, transaction_type, order_type, quantity, product, price, trigger_price, disclosed_quantity, validity, validity_ttl, iceberg_legs, iceberg_quantity, auction_number, market_protection, autoslice, tag",
      fields: "order_id",
@@ -152,7 +154,8 @@ endpoints:
      inputs: "id (path)",
      fields: "the fields of one GTT in GET /gtt/triggers",
      group: gtt, method: GET, path: "/gtt/triggers/{id}", rate: other, status: helpful,
-     returns: "One GTT at any age or status", where: [], note: "Would show what became of a GTT older than 7 days"}
+     returns: "One GTT at any age or status", where: [],
+     note: "Not used (T-3584, 2026-11-14): the app keeps no GTT ids; GET /gtt/triggers lists every active GTT at any age, so no screen points at an older one"}
   - {id: gtt_create,
      inputs: "type, condition (exchange, tradingsymbol, trigger_values, last_price), orders (exchange, tradingsymbol, transaction_type, quantity, order_type, product, price)",
      fields: "trigger_id",
@@ -241,14 +244,16 @@ endpoints:
      fields: "candles: timestamp, open, high, low, close, volume (+ oi with oi=1)",
      group: historical, method: GET, path: "/instruments/historical/{token}/{interval}", rate: historical,
      status: used, returns: "Candles from minute to day; open interest with oi=1",
-     where: [core/market_data/kite.py, core/market_data/account_api.py]}
+     where: [core/market_data/kite.py, core/market_data/account_api.py, core/backtest/core/data.py],
+     note: "T-3250 (docs re-read 2026-11-14): oi=1 on the backtest's option minute fetch (open interest kept per bar) and the continuous futures series; the server chart asks oi=0 (the chart has no per-bar open-interest place; its option-chain lines come from the quote chain)"}
   - {id: continuous,
      inputs: "instrument_token (a live future), interval day (path); from, to, continuous=1, oi",
      fields: "candles: timestamp, open, high, low, close, volume, oi",
      group: historical, method: GET, path: "/instruments/historical/{token}/day?continuous=1", rate: historical,
      status: used, switch: true, test: true,
      returns: "Day candles stitched across expired futures contracts",
-     where: [core/market_data/kite.py, core/market_data/api.py], note: "Futures day history for the backtest"}
+     where: [core/market_data/kite.py, core/market_data/api.py, core/backtest/core/data.py],
+     note: "Futures day history for the backtest (with oi=1; NFO and MCX futures, day candles only: docs re-read 2026-11-14, T-3250)"}
   # ── WebSocket ──
   - {id: ws_full, always_on: true,
      inputs: "wss://ws.kite.trade with api_key and access_token; subscribe and mode messages",
@@ -268,8 +273,9 @@ endpoints:
   - {id: ws_message,
      inputs: "(sent by Kite)",
      fields: "type error or message; data: the text",
-     group: websocket, method: WS, path: "", rate: websocket, status: helpful,
-     returns: "Broker messages and errors over the live stream", where: [], note: "Could feed the operations log"}
+     group: websocket, method: WS, path: "", rate: websocket, status: used,
+     returns: "Broker messages and errors over the live stream", where: [core/collector/collector.py],
+     note: "T-3584 (docs re-read 2026-11-14): logged to the operations log (kite_ws_message / kite_ws_error_message)"}
   # ── Postbacks ──
   - {id: postback,
      inputs: "postback_url registered on the Kite app",
@@ -300,13 +306,17 @@ endpoints:
   - {id: mf_holdings,
      inputs: "none (headers only)",
      fields: "folio, average_price, last_price, last_price_date, pledged_quantity, fund, tradingsymbol, pnl, quantity",
-     group: mf, method: GET, path: /mf/holdings, rate: other, status: helpful,
-     returns: "Mutual fund units held", where: [], note: "The full wealth picture on Portfolio"}
+     group: mf, method: GET, path: /mf/holdings, rate: other, status: used,
+     returns: "Mutual fund units held",
+     where: [core/broker/src/services/mutual_funds_service.py, core/shared/contracts/gateway_reads.py],
+     note: "T-3584 (docs re-read 2026-11-14): the Mutual funds card on Trades > Holdings, per account; Kite's own pnl and NAV"}
   - {id: mf_sips,
      inputs: "none (headers only)",
      fields: "sip_id, status, fund, tradingsymbol, instalment_amount, frequency, instalments, completed_instalments, pending_instalments, next_instalment, last_instalment, instalment_day, sip_type, step_up, ...",
-     group: mf, method: GET, path: /mf/sips, rate: other, status: helpful,
-     returns: "Active and paused SIPs", where: [], note: "Monthly committed cash"}
+     group: mf, method: GET, path: /mf/sips, rate: other, status: used,
+     returns: "Active and paused SIPs",
+     where: [core/broker/src/services/mutual_funds_service.py, core/shared/contracts/gateway_reads.py],
+     note: "T-3584 (docs re-read 2026-11-14): active SIPs and their commitment per frequency on the Mutual funds card"}
   - {id: mf_orders,
      inputs: "order_id (path, one order)",
      fields: "order_id, status, fund, tradingsymbol, transaction_type, amount, quantity, average_price, folio, order_timestamp, exchange_timestamp, ...",

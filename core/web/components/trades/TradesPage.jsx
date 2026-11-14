@@ -32,7 +32,7 @@ import PullbackRead from './PullbackRead';
 import PortfolioRisk from './PortfolioRisk';
 import EveningNotes from './EveningNotes';
 import {TradeAlerts} from './history/DayAndAlerts';
-import {EVENING_NOTES_ANCHOR} from './evening-notes';
+import {EVENING_NOTES_ANCHOR, atEveningNotes} from './evening-notes';
 import styles from './Trades.module.css';
 import StrategiesView from './strategies/StrategiesView';   // T-3527: Trades > Strategies
 
@@ -125,10 +125,10 @@ function OwnerTrades() {
   const session = useShellSession();   // T-2856: the shell's one session answer (before-the-open words)
   useEffect(() => { const id = params?.get('trade'); if (id) setSelectedId(id); }, [params]);   // ?trade=<id> opens that trade
   useEffect(() => {   // the Dashboard's evening recap link (EVENING_NOTES_HREF): History's journal view, at the evening notes
-    if (tab === 'history' && window.location.hash === `#${EVENING_NOTES_ANCHOR}`) setHistoryView('journal');
+    if (tab === 'history' && atEveningNotes(window.location.hash)) setHistoryView('journal');
   }, [tab]);
   useEffect(() => {
-    if (view && window.location.hash === `#${EVENING_NOTES_ANCHOR}`) document.getElementById(EVENING_NOTES_ANCHOR)?.scrollIntoView?.();
+    if (view && atEveningNotes(window.location.hash)) document.getElementById(EVENING_NOTES_ANCHOR)?.scrollIntoView?.();
   }, [Boolean(view), tab, historyView]);   // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {   // the old page's F key: the selected trade's chart link (nothing is read here until it opens)
     const onKey = e => {

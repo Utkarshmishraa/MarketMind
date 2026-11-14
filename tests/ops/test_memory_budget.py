@@ -31,8 +31,6 @@ ROOT = Path(__file__).resolve().parents[2]
 HEAVY = ROOT / "scripts" / "heavy-run.sh"
 CONF = (ROOT / "deploy" / "ops.conf").read_text(encoding="utf-8")
 
-VM_MB = 20 * 1024              # %USERPROFILE%\.wslconfig memory=20GB (owner 12 Nov 2026 21:45)
-DOCKER_RESERVE_MB = 1024       # Docker engine, kernel, page cache (UNCALIBRATED)
 TEST_HEADROOM_MB = 1536        # a gate or guards run beside a backtest
 # watchdog memory.jsonl, 28 Oct - 11 Nov 2026, hourly (the highest sample per container)
 # (one service per line: the service list itself lives only in services.json / compose.yaml, T-1495)
@@ -71,12 +69,53 @@ def _conf(key: str) -> str:
 
 
 # ── 1. the budget ─────────────────────────────────────────────────────────────────────────────────────────────────
+# T-3379 (board review 12 Nov 2026: the limits summed ~13 GB in a 12 GB VM): the VM size and Docker's reserve live in
+# deploy/ops.conf only (one config); the limits live in compose.yaml only
+VM_MB = int(_conf("WSL_VM_MEMORY_MB"))
+DOCKER_RESERVE_MB = int(_conf("VM_DOCKER_RESERVE_MB"))
+
+
 def test_the_live_peaks_jobs_docker_and_test_headroom_fit_the_vm():
     svc = stack_services()
     jobs = _mb(svc["jobs"]["mem_limit"])
-    assert jobs == 12288 and _mb(svc["jobs"]["memswap_limit"]) == jobs, "12 GB and no swap (owner 12 Nov 21:45; was 4.5 GB)"
+    assert _mb(svc["jobs"]["memswap_limit"]) == jobs, "no swap for jobs (owner incident brief 10 Nov)"
     assert set(LIVE_PEAKS_MB) == set(svc) - {"jobs"}, "a new service needs its measured peak in the budget"
     assert sum(LIVE_PEAKS_MB.values()) + jobs + DOCKER_RESERVE_MB + TEST_HEADROOM_MB <= VM_MB
+
+
+def _limits_over_budget(limits_mb: dict, vm_mb: int, reserve_mb: int) -> int:
+    """MB by which the containers' limits plus the Docker reserve exceed the VM (0 = they fit)."""
+    return max(0, round(sum(limits_mb.values()) + reserve_mb - vm_mb))
+
+
+def test_t3379_every_container_limit_together_fits_the_vm_with_the_docker_reserve():
+    svc = stack_services()
+    limits = {name: _mb(s["mem_limit"]) for name, s in svc.items()}
+    assert set(limits) == set(LIVE_PEAKS_MB) | {"jobs"}, "every container (both compose projects) has a limit"
+    over = _limits_over_budget(limits, VM_MB, DOCKER_RESERVE_MB)
+    assert over == 0, f"container limits {sum(limits.values()):.0f} MB + Docker {DOCKER_RESERVE_MB} MB exceed the {VM_MB} MB VM by {over} MB"
+    # the rule itself: the 12 Nov board-review stacks (jobs 12g in the 20 GB VM; 4.5g in the 12 GB VM) fail
+    assert _limits_over_budget({**limits, "jobs": 12288.0}, 20480, 1024) > 0
+    assert _limits_over_budget({**limits, "jobs": 4608.0}, 12288, 1024) > 0
+
+
+def test_t3379_the_jobs_limit_holds_the_rebuild_measured_peak_below_its_stop():
+    # owner 14 Nov 2026: raise the VM, keep jobs 12g and 12 workers (T-3480 measured 10 of 12 GB)
+    jobs = _mb(stack_services()["jobs"]["mem_limit"])
+    parallel = yaml.safe_load((ROOT / "core" / "config" / "backtest.yaml").read_text(encoding="utf-8"))["parallel"]
+    peak = parallel["max_workers"] * parallel["worker_memory_mb"] + parallel["memory_headroom_mb"]
+    assert jobs == 12288 and parallel["max_workers"] == 12
+    assert peak <= STOP_RATIO * jobs
+
+
+def test_t3379_the_watchdog_warns_when_the_live_vm_is_smaller_than_the_budget():
+    conf = {"WSL_VM_MEMORY_MB": str(VM_MB), "VM_FREE_INCIDENT_MB": "1024"}
+    small = WD.vm_memory_state(8000.0, 20480 * 0.975, conf)   # .wslconfig still 20GB: the owner step was missed
+    assert small["level"] == "ok" and "WSL_VM_MEMORY_MB=22528" in small["size_warning"]
+    assert not WD.vm_low({"heavy_work": {"vm": small}}), "a warning, never an incident"
+    assert "size_warning" not in WD.vm_memory_state(8000.0, VM_MB * 0.975, conf)   # the kernel shows a little less
+    assert "size_warning" not in WD.vm_memory_state(8000.0, None, conf)
+    assert "size_warning" not in WD.vm_memory_state(8000.0, 1000.0, {})          # no budget set: nothing to say
 
 
 def test_no_live_service_limit_is_lowered():

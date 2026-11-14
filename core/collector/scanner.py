@@ -22,6 +22,7 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Any, Callable, Iterable, Optional, Sequence
 
 from .bars import aggregate, in_session, session_open_at, to_ist
+from .first_bar import view as first_bar_view
 from .types import Bar
 
 # The session open is the schedule's (bars.session_open_at; Muhurat 8 Nov 2026 opens at 14:20): opening range, minute
@@ -387,7 +388,7 @@ class SymbolScan:
     """Scanner state of one symbol. Updated by the engine: ticks (LTP), CLOSED 1m / 5m bars, warm-up installs."""
 
     __slots__ = ("symbol", "token", "kind", "tracker", "levels", "profile", "pdc", "ltp", "tick_at", "tick_epoch", "tick_high",
-                 "tick_low")
+                 "tick_low", "first_bar")
 
     def __init__(self, symbol: str, token: int, kind: str, scfg):
         self.symbol, self.token, self.kind = symbol, token, kind
@@ -395,6 +396,7 @@ class SymbolScan:
         self.levels: dict = {"date": None, "pdh": None, "pdl": None, "close": None, "stale": False}
         self.profile: Optional[RvolProfile] = None
         self.pdc: Optional[float] = None
+        self.first_bar: Optional[dict] = None    # T-3593: today's first-bar record (collector/first_bar.py); None = provisional
         self.reset_ticks()
 
     def reset_ticks(self) -> None:
@@ -408,6 +410,7 @@ class SymbolScan:
         self.tracker.reset(day)
         self.levels = {"date": None, "pdh": None, "pdl": None, "close": None, "stale": False}
         self.profile, self.pdc = None, None
+        self.first_bar = None
         self.reset_ticks()
 
     def install(self, day: date, levels: Optional[dict], profile: Optional[RvolProfile], pdc: Optional[float],
@@ -461,7 +464,8 @@ class SymbolScan:
             "ltp_at": self.tick_at.isoformat() if self.tick_at else None, "pdc": self.pdc,
             "change_pct": r2(chg), "change_abs": r2(None if chg is None else self.ltp - self.pdc, 4), "strong": bool(strong),
             "gap_pct": r2(gap), "pdh": pdh, "pdl": pdl, "day_high": self.day_high(), "day_low": self.day_low(),
-            "orb": {"formed": tr.orb_formed, "high": tr.orb_high, "low": tr.orb_low}, "rel_volume": r2(rv),
+            "orb": {"formed": tr.orb_formed, "high": tr.orb_high, "low": tr.orb_low,
+                    **({"first_bar": first_bar_view(self.first_bar)} if self.kind != "INDEX" else {})}, "rel_volume": r2(rv),
             "tag": tag, "tags": tags, "level_state": level_state(tags, self.ltp, pdh, pdl),
             "prefilter": {"ce": pf["ce"], "pe": pf["pe"]},
             "tick_age_s": None if self.tick_epoch is None else round(max(0.0, now_epoch - self.tick_epoch), 1),

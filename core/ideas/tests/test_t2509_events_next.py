@@ -38,3 +38,15 @@ def test_in_session_there_is_no_next_session_block():
 
 def test_an_unreadable_calendar_gives_no_invented_date():
     assert pp.next_session_after_close(datetime(2026, 10, 30, 16, 30, tzinfo=IST), None) is None
+
+
+def test_the_next_listed_event_is_one_structured_field():
+    """Dashboard 14 Nov: the Next event tile said 'None listed' while the Events card's words named the next expiry;
+    both now read calendar.next_listed (the first listed event after today; a holiday is not an event)."""
+    holidays = option_facts.holidays()
+    now = datetime(2026, 10, 31, 11, 0, tzinfo=IST)
+    cal = pp.calendar_block(now.date(), EVENTS, [], None, holidays, None, date(2026, 11, 2))
+    assert cal["next_listed"] == {"date": "2026-11-02", "kind": "RBI", "label": "SIMULATED Monday event", "symbols": [],
+                                  "source": "config/event_calendar.yaml"}
+    only_holiday = [{"date": date(2026, 11, 10), "kind": "HOLIDAY", "label": "SIMULATED holiday", "symbols": []}]
+    assert pp.calendar_block(now.date(), only_holiday, [], None, holidays)["next_listed"] is None

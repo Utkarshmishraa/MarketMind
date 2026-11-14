@@ -91,6 +91,8 @@ export function EventsBody({events}) {
           title={g.empty || 'No recorded events'}
           reason={g.empty?.startsWith(NOT_AVAILABLE) ? 'The event calendar could not supply this period. Check again after the next calendar refresh.' : 'Events appear here when the calendar records them for this period.'}
           today />}</dd></div>)}
+    {events.nextListed?.later ? <div key="next-listed" data-testid="dash-next-listed"><dt>Next listed · {events.nextListed.when}</dt>
+      <dd>{events.nextListed.text}{events.nextListed.source ? <small className={styles.dim}> · {events.nextListed.source}</small> : null}</dd></div> : null}
   </dl>;
 }
 

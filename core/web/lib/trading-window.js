@@ -56,6 +56,8 @@ export function marketSession(config, now = Date.now()) {
     : id === 'HOLIDAY' ? 'NSE holiday: no session today'
       : id === 'CLOSED' ? `F&O closed at ${t.foCont ? hmText(t.foCont[1]) : 'the close (time UNAVAILABLE)'} today`
         : `Before the open${t.open != null ? ` at ${hmText(t.open)}` : ''}`;
-  return {state: 'closed', closed: true, phase: id,
+  // the session whose prices are shown: today once it closed, else the previous session (phaseAt closeOf / last)
+  const lastSession = phase.closeOf || phase.last || null;
+  return {state: 'closed', closed: true, phase: id, lastSession,
     title: `${why}${next ? `; next session ${next}` : ''}. Nothing trades, so fills and prices are as of the last read, not stale (config/session_schedule.yaml, market_calendar.json).`};
 }

@@ -124,7 +124,7 @@ def test_the_idea_levels_follow_the_signal_and_equal_the_backtest_trade():
     entry = known[-1].close                                # the last closed premium bar at the signal time
     levels = premium_levels(entry, spot, invalidation, CONTRACT, at, PARAMS)
     opts = PARAMS["options"]
-    years = (shared.session.option_expiry_at(CONTRACT.expiry) - at).total_seconds() / (365 * 86400)
+    years = (CONTRACT.expiry_at() - at).total_seconds() / (365 * 86400)
     iv = implied_vol(entry, spot, CONTRACT.strike, years, opts["risk_free_rate"], "CE")
     mapped = bs_price(invalidation, CONTRACT.strike, years, iv, opts["risk_free_rate"], "CE")
     stop = math.floor(round(min(mapped, entry * (1 - opts["min_risk_pct"] / 100)) / 0.05, 6)) * 0.05

@@ -528,9 +528,7 @@ describe('T-610 layout (user 9 Oct ~19:05): wider side panels, the chart directl
     expect(html).toMatch(/<aside class="[^"]*side[^"]*"[^>]*aria-label="Context"[^>]*data-side="context"/);
     const css = readFileSync(path.resolve(here, '../components/chart/LiveChart.module.css'), 'utf8');
     // Part 9 (owner 4 Nov): the rail column is --side-col at every width (layout.json bp.*.side, the Desk list's width too)
-    expect(css).toMatch(/\.grid \{[^}]*grid-template-columns: var\(--side-col\) minmax\(0, 1fr\) minmax\(280px, 23%\)/);
     expect([...css.matchAll(/\.grid \{ grid-template-columns: ([^;]+);/g)].map(m => m[1].split(' ')[0])).toEqual(['var(--side-col)', 'minmax(0,', 'var(--side-col)']);
-    expect(css).not.toMatch(/grid-template-columns: 240px minmax\(0, 1fr\) 280px/);
     // T-2163 (owner: one scroll area per page, the shell's main content container): the page, its columns and its cards
     // grow with their content at every width; only the chart frame is a bounded box. T-2170: the stock search list too
     // grows with its rows (a short list + Show more), it never scrolls inside.

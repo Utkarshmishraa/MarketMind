@@ -1,0 +1,81 @@
+{
+  "id": "T-3450 economic hypothesis set (small, pre-registered): overnight vs intraday decomposition with conditions, first minutes vs the rest of the day, gap fade by gap size and liquidity bucket, expiry-day fade split at the 2025 expiry change; IV percentile for option buying, participant OI, results drift and index rebalancing listed UNAVAILABLE",
+  "written": "2026-11-14 IST, BEFORE any figure of these rules on MarketMind data existed (no run, no count, no outcome). The dev-span smoke on a few symbols ran after this file was committed to the worktree",
+  "owner_question": "owner's 13 Nov 2026 external AI review (3 independent answers agree): spend the search budget mostly on a small set of economic hypotheses, pre-registered, graded by the library",
+  "label": "RESEARCH ONLY, NOT CERTIFIED, paper, not advice. Rows of the nightly research rule library (backtest/studies/research_rules.yaml): development span (holdout never read; core/backtest/holdout_spent.jsonl not touched, no holdout_once spend) and forward sessions after 2026-11-14 only. Net after one futures round trip (research_rules costs futures: the one tariff formula, config/costs.yaml) as % of entry on the underlying. F&O stocks point in time (T-3368 / T-3448 fo_membership.research_rules: true)",
+  "module": "backtest.tools.economic_hypotheses (day rules reuse backtest.tools.published_session_rules' session walk and event; intraday trades are in at a candle close, out at the session's last close)",
+  "sources": [
+    {"url": "https://econpapers.repec.org/RePEc:eee:jfinec:v:134:y:2019:i:1:p:192-213", "title": "Lou, Polk and Skouras, A tug of war: overnight versus intraday expected returns, Journal of Financial Economics 134(1) 192-213 (2019)", "retrieved": "2026-11-13", "used_for": "H1 decomposition"},
+    {"url": "https://econpapers.repec.org/RePEc:eee:jfinec:v:129:y:2018:i:2:p:394-414", "title": "Gao, Han, Li and Zhou, Market intraday momentum, Journal of Financial Economics 129(2) 394-414 (2018)", "retrieved": "2026-11-13", "used_for": "H2 first minutes vs the rest of the day"},
+    {"url": "https://therighttrader.com/learn/trading-strategies/gap-fade-strategy", "title": "Gap fade strategy (The Right Trader): in at the open against the gap, target the previous close, else out at the close", "retrieved": "2026-11-13", "used_for": "H3 gap fade trade (practitioner)"},
+    {"url": "https://econpapers.repec.org/RePEc:eee:jfinec:v:78:y:2005:i:1:p:49-87", "title": "Ni, Pearson and Poteshman, Stock price clustering on option expiration dates, Journal of Financial Economics 78(1) 49-87 (2005)", "retrieved": "2026-11-14", "used_for": "H4 expiry-day pinning (option hedging pulls the underlying back on expiry day)"}
+  ],
+  "market_rules": {
+    "expiry_calendar": "which session is an index's expiry day comes from the one modelled contract calendar (config/backtest.yaml engine.modelled expiry_weekday / weekly_expiries and engine.contract_history expiry_calendar, read by backtest.core.engine.modelled_expiries), each row cited there; holiday shift by shared.session.expiry_day",
+    "split": "era pre2025 = sessions before 2025-01-01; era post2025 = from 2025-01-01",
+    "split_citations": [
+      {"url": "https://archives.nseindia.com/content/circulars/FAOP65336.pdf", "title": "NSE/FAOP/65336 (29 Nov 2024): BANKNIFTY / FINNIFTY / MIDCPNIFTY monthly expiry back to the last Thursday from 1 Jan 2025 EOD", "retrieved": "2026-10-30 (config/backtest.yaml)"},
+      {"url": "https://archives.nseindia.com/content/circulars/FAOP64506.pdf", "title": "NSE/FAOP/64506 (10 Oct 2024): last weeklies BANKNIFTY 13 Nov, MIDCPNIFTY 18 Nov, FINNIFTY 19 Nov 2024 (one weekly index per exchange)", "retrieved": "2026-10-30 (config/backtest.yaml)"},
+      {"url": "https://archives.nseindia.com/content/circulars/FAOP60011.pdf", "title": "NSE/FAOP/60011 (28 Dec 2023): BANKNIFTY monthly expiry Thursday -> Wednesday from 1 Mar 2024", "retrieved": "2026-10-30 (config/backtest.yaml)"},
+      {"url": "https://archives.nseindia.com/content/circulars/FAOP57540.pdf", "title": "NSE/FAOP/57540 (12 Jul 2023): BANKNIFTY weekly expiry Thursday -> Wednesday from 4 Sep 2023", "retrieved": "2026-10-30 (config/backtest.yaml)"},
+      {"url": "https://archives.nseindia.com/content/circulars/FAOP68747.pdf", "title": "NSE/FAOP/68747 (25 Jun 2025): Tuesday expiries for contracts expiring on or after 1 Sep 2025 (inside the post2025 era)", "retrieved": "2026-10-30 (config/backtest.yaml)"}
+    ],
+    "what_the_split_can_show": "the development span ends before the holdout (about 2024), so every post2025 line is empty on development (NOT SCORED YET); its record is the forward record after 2026-11-14, which is entirely under the Tuesday regime. The pre2025 lines are the development test"
+  },
+  "hypotheses": {
+    "H1_decomposition": {
+      "rows": ["ECON_DECOMP_INDEX (NIFTY, BANKNIFTY)", "ECON_DECOMP_STOCKS (F&O stocks)"],
+      "rule": "two long legs per session pair: overnight = close of t to open of t+1; intraday = open of t+1 to close of t+1, each kept only when its condition held at its entry (known before entry): close location of t, CLV = (C - L) / (H - L), in the top or bottom close_q; India VIX close of t at or over vix[1] (high) or under vix[0] (low); the t+1 opening gap (open / close of t - 1) at or over +gap (up) or at or under -gap (down; intraday lines only). Consecutive sessions by shared.session only",
+      "lines": ["overnight|close_top", "overnight|close_bottom", "intraday|close_top", "intraday|close_bottom", "overnight|vix_high", "overnight|vix_low", "intraday|vix_high", "intraday|vix_low", "intraday|gap_up", "intraday|gap_down"],
+      "primary": {"close_q": 0.25, "vix": [14.0, 20.0], "gap": 0.5},
+      "neighbours": {"tighter": {"close_q": 0.2, "vix": [13.0, 22.0], "gap": 0.75}, "looser": {"close_q": 0.33, "vix": [15.0, 18.0], "gap": 0.3}},
+      "note": "each line reads one knob, so each neighbour moves that line's own knob only. VIX 14 / 20 are backtest.tools.vix_history.vix_regime's documented placeholders, UNCALIBRATED. VIX is India VIX day closes from the backtest cache (2016 on)"
+    },
+    "H2_first_minutes": {
+      "rows": ["ECON_FIRST_MINUTES_INDEX (NIFTY, BANKNIFTY, 5-minute candles)"],
+      "rule": "full sessions only (shared.session minutes / 5 candles): the return from the session's open to the close of the first `minutes` sets the side; in at that candle's close, out at the session's last close",
+      "lines": ["rest|long", "rest|short"],
+      "primary": {"minutes": 30},
+      "neighbours": {"first 15 min": {"minutes": 15}, "first 45 min": {"minutes": 45}}
+    },
+    "H3_gap_fade": {
+      "rows": ["ECON_GAP_FADE_INDEX (NIFTY, BANKNIFTY)", "ECON_GAP_FADE_STOCKS (F&O stocks)"],
+      "rule": "a session opening at least edges[0] % away from the previous close: short a gap up, long a gap down at the open; out at the previous close if reached, else at the session close. Gap size bucket: small [edges0, edges1), mid [edges1, edges2), large >= edges2. Liquidity bucket (stocks): median traded value (close x volume, Rs crore) of the liq_days sessions before the day: low < liq_cr[0] <= mid < liq_cr[1] <= high; an index has no volume, its bucket is 'index'; fewer than liq_days sessions before: no trade",
+      "lines": ["gap_small|liq_low", "gap_small|liq_mid", "gap_small|liq_high", "gap_mid|liq_low", "gap_mid|liq_mid", "gap_mid|liq_high", "gap_large|liq_low", "gap_large|liq_mid", "gap_large|liq_high", "gap_small|index", "gap_mid|index", "gap_large|index"],
+      "primary": {"edges": [0.5, 1.0, 2.0], "liq_cr": [100.0, 500.0], "liq_days": 20},
+      "neighbours": {"edges x0.75": {"edges": [0.375, 0.75, 1.5]}, "edges x1.5": {"edges": [0.75, 1.5, 3.0]}},
+      "note": "liquidity cuts are research starting values in nominal rupees, UNCALIBRATED (turnover grew over 2016-2024, so a stock drifts up a bucket over time)"
+    },
+    "H4_expiry_fade": {
+      "rows": ["ECON_EXPIRY_FADE_INDEX (NIFTY, BANKNIFTY, 5-minute candles)"],
+      "rule": "full sessions only: fade the move from the open to the close of the first `minutes` (short after up, long after down), in at that candle's close, out at the session's last close; lines split by whether the session is that index's own modelled expiry day (weekly or monthly) and by era (split at 2025-01-01); the non-expiry lines are the within-row comparison",
+      "lines": ["expiry|pre2025", "expiry|post2025", "other|pre2025", "other|post2025"],
+      "primary": {"minutes": 30},
+      "neighbours": {"first 15 min": {"minutes": 15}, "first 60 min": {"minutes": 60}}
+    },
+    "H5_iv_percentile": {
+      "rows": ["ECON_IV_PCTL_OPTION_BUY (NIFTY, BANKNIFTY options, day closes)"],
+      "rule": "each session, buy the index's ATM call and ATM put at the day's close on REAL NSE F&O bhavcopy closes (T-3449 store, research_rules RuleInput.fo_eod): the contract is the nearest futures-listed (monthly) expiry after the exit session, the strike is the one nearest that expiry's future close where both the call and the put traded at least fo_iv.MIN_CONTRACTS contracts above the tick; its IV is the mean of the call's and the put's Black-76 IV off that future (backtest.tools.fo_iv.row_iv, unflagged points only). The IV's percentile is the share of this index's IVs of the sessions in the `lookback_days` before the day that are below it (at least `min_history` of them, else no trade). Out at the same contract's close `hold_sessions` sessions later (shared.session); no trade printed that day = no exit price, no trade. Line low when the percentile is under `pctl`, other otherwise (the within-row comparison), by option type. Gross = premium out - premium in as % of the future at entry (the library's % of entry on the underlying)",
+      "lines": ["low|CE", "low|PE", "other|CE", "other|PE"],
+      "primary": {"pctl": 30, "lookback_days": 365, "min_history": 200, "hold_sessions": 3},
+      "neighbours": {"20th": {"pctl": 20}, "40th": {"pctl": 40}},
+      "completed": "2026-11-14 IST (T-3603), before any figure of this rule existed (the store was never read for it): the 14 Nov values (1-year window, 30th percentile, neighbours 20th and 40th) are unchanged; what 14 Nov did not state is fixed here: both option types as lines, the monthly futures-listed contract, the ATM strike rule, hold_sessions 3 (the owner's hold rule 7 Nov 2026, a monthly option 2-3 sessions: config/tomorrow_watchlist.yaml, T-3165), min_history 200 (UNCALIBRATED house value)",
+      "note": "development starts at the store's first file (NSE F&O bhavcopy from 2018-01-01, T-3449 / T-3524) and the first trade waits for min_history IVs (about late 2018). Costs (T-3604, 14 Nov 2026, before any figure: the store had not been read): the option buyer's own round trip on the real premiums (research_rules costs option: option_charges.trade_net, 1 lot of the contract's dated NSE lot, STT at the sale date, the measured spread and execution excess), as % of the future at entry, in development and forward alike; theta is in the premium change, not charged again"
+    }
+  },
+  "unavailable": {
+    "ECON_PARTICIPANT_OI_LAG": "FII / participant-wise open interest (NSE fao_participant_oi) as a lagged feature: the library holds no participant OI history",
+    "ECON_RESULTS_DRIFT": "drift after quarterly results with announcement timestamps: the library holds no history of results announcements with their time of day",
+    "ECON_INDEX_REBALANCE": "index rebalancing (stocks added to / removed from NIFTY indices between announcement and effective date): the library holds no dated history of index constituent changes"
+  },
+  "windows": {
+    "tune (selection)": "none: no value above is tuned; development span only for any later tuning (backtest.splits via ema_cross_timeframes_study.study_windows)",
+    "research holdout": "never read (a bar at or past the holdout start raises HoldoutReadError)",
+    "library figure": "backtest/research_rules.py scores the whole development span with its two halves; the forward record starts after 2026-11-14"
+  },
+  "measures": "the library's: n, win %, after-cost mean and median, day-clustered t, both halves, by year and NIFTY market type; forward record",
+  "bar": "the library's tiers (research_rules.TIER_BASIS) and the T-3446 whole-search correction (Hansen SPA / White RC, Benjamini-Yekutieli across families) with its evidence tier; no CONTROL row matches these exits, so the raw after-cost mean is graded",
+  "trials": "every line x reading of each row is one try in the runtime trial ledger (backtest.trial_ledger through research_rules.trial_rows), whether it fires or not",
+  "if_one_passes": "report it on Backtest > Tuning; becoming an idea family needs certification and the owner's approval (CLAUDE.md); nothing live changes here",
+  "never": "no value above changes after a run; a change is a new pre-registration and new tries"
+}

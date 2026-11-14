@@ -24,13 +24,18 @@ NSE symbol shape and nothing in them is run. Read-only on the inbox. Research on
 
     python -m backtest.tools.fo_bhavcopy load  [--dir <inbox>] [--db <store>]
     python -m backtest.tools.fo_bhavcopy fetch --from 2016-01-01 --to 2026-11-12 [--dir <inbox>] [--pause 3]
+    python -m backtest.tools.fo_bhavcopy nightly --session 2026-11-13 [--dir <inbox>]
 
 ``fetch`` (the lead runs it after market hours; no Kite, NSE public files): one request per session day, at least
 ``--pause`` seconds apart (default ``PAUSE_SECONDS``), a browser User-Agent, files already in the inbox skipped, a 404
 recorded as "no file" (a holiday the calendar did not know), and it stops at the first refusal (HTTP 403 / 429) or after
-``MAX_FAILURES`` errors in a row, so NSE is never hammered. Inside the change freeze (08:15-15:45 IST on trading days,
-``shared.session.change_freeze``) it waits ``SESSION_PAUSE_SECONDS`` between files (owner 13 Nov 2026 allowed downloads
-in market hours; nothing here touches Kite or the live stack).
+``MAX_FAILURES`` errors in a row, so NSE is never hammered. In market hours (``market_hours``: the day's trading window by
+shared.session, T-3604) it waits ``SESSION_PAUSE_SECONDS`` between files (owner 13 Nov 2026 allowed downloads in market hours;
+nothing here touches Kite or the live stack). ``load`` with no bhavcopy file in the inbox exits 2 and creates no store (T-3604:
+the night job ``fo_eod_load`` in config/batches.yaml runs it before ``research_rules``). T-3606: ``nightly`` (the after-close job
+``fo_bhavcopy_fetch``, the chain's last step before chain_summary, never waiting for NSE) fetches the session's file into the
+inbox at MM_FO_BHAVCOPY_INBOX, the only writer (jobs mounts it read-write); a file already there is never requested again nor
+replaced. ``load`` only reads it (the night after).
 """
 from __future__ import annotations
 
@@ -38,15 +43,18 @@ import argparse
 import csv
 import io
 import json
+import logging
 import os
 import re
+import sys
 import time
 import zipfile
 from datetime import date, datetime, timedelta, timezone
 from hashlib import sha256
 from pathlib import Path
-from typing import Callable, Iterable
+from typing import Callable, Iterable, NamedTuple
 
+_log = logging.getLogger(__name__)   # routed to the central Operations collector by shared.observability
 RETRIEVED = "2026-11-13"
 SOURCES = {
     "page": {"title": "NSE All Reports - Derivatives (daily F&O bhavcopy)",
@@ -97,6 +105,18 @@ SESSION_PAUSE_SECONDS = 6.0     # UNCALIBRATED house value: half the request rat
 PAUSE_SECONDS = 3.0     # polite gap between two NSE requests
 MAX_FAILURES = 5        # errors in a row before fetch stops
 USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36"
+
+
+class ChainRow(NamedTuple):
+    """One row of ``Store.chain``: a futures row (option_type XX, strike 0) or an option, with its expiry's future close."""
+    expiry: str
+    strike: float
+    option_type: str
+    close: float
+    settle: float | None
+    contracts: int
+    open_interest: int | None
+    future: float
 
 
 def dead(row: dict) -> bool:
@@ -207,6 +227,12 @@ class Store:
         """One file into the store: {file, trade_date, format, rows, skipped, dead, status LOADED / UNCHANGED / EMPTY}."""
         path = Path(path)
         digest = sha256(path.read_bytes()).hexdigest()
+        with self.connect() as conn:   # T-3604: the nightly load re-reads the inbox; a file already in with the same bytes is not parsed again
+            seen = conn.execute("SELECT trade_date, source_format, rows, skipped, dead FROM fo_files WHERE file = ? AND sha256 = ?",
+                                (path.name, digest)).fetchone()
+        if seen is not None:
+            return {"file": path.name, "trade_date": seen[0], "format": seen[1], "rows": seen[2], "skipped": seen[3], "dead": seen[4],
+                    "status": "UNCHANGED"}
         fmt, rows, skipped = normalise(read_rows(path))
         kept = [r for r in rows if not dead(r)]
         if not rows:
@@ -233,6 +259,27 @@ class Store:
             sql, args = sql + " AND symbol = ?", args + [symbol]
         with self.connect() as conn:
             return [dict(r) for r in conn.execute(sql + " ORDER BY symbol, expiry, option_type, strike", args)]
+
+    def chain(self, symbol: str, before: str | None, band: float) -> dict[date, list[ChainRow]]:
+        """T-3603: {trade date: [ChainRow]} of ``symbol`` on trade dates before ``before`` (the cut is in the query, so a later
+        row is never read): every futures row (option type XX) and every option of an expiry that has a same-expiry future
+        (monthly contracts), with a strike within ``band`` of that future's close. Weekly-only expiries are not in it."""
+        sql = ("SELECT o.trade_date, o.expiry, o.strike, o.option_type, o.close, o.settle, o.contracts, o.open_interest, f.close "
+               "FROM fo_eod o JOIN fo_eod f ON f.trade_date = o.trade_date AND f.symbol = o.symbol AND f.expiry = o.expiry "
+               "AND f.option_type = ? WHERE o.symbol = ? AND o.trade_date < ? "
+               "AND (o.option_type = ? OR (f.close > 0 AND abs(o.strike / f.close - 1) <= ?)) "
+               "ORDER BY o.trade_date, o.expiry, o.option_type, o.strike")
+        out: dict[date, list[ChainRow]] = {}
+        with self.connect() as conn:
+            for r in conn.execute(sql, (FUTURE_TYPE, symbol, before or "9999-99-99", FUTURE_TYPE, float(band))):
+                out.setdefault(date.fromisoformat(r[0]), []).append(ChainRow(*r[1:]))
+        return out
+
+    def files(self, before: str | None) -> list[tuple[str, str, str]]:
+        """(trade date, file sha256, layout) of every loaded file before ``before``: what a reader's input digest is built on."""
+        with self.connect() as conn:
+            return [tuple(r) for r in conn.execute("SELECT trade_date, sha256, source_format FROM fo_files WHERE trade_date < ? "
+                                                   "ORDER BY trade_date", (before or "9999-99-99",))]
 
     def dates(self, first: str | None = None, last: str | None = None) -> list[str]:
         with self.connect() as conn:
@@ -276,14 +323,36 @@ def _http_get(url: str, timeout: float = 30.0) -> tuple[int, bytes]:
         return exc.code, b""
 
 
+def market_hours(now: datetime, schedule=None) -> bool:
+    """T-3604: ``now`` is inside the day's trading window (shared.session ``trading_window``: the earliest continuous open to the latest
+    close or closing auction of the day's era). It was the change freeze (``change_freeze``), whose window ends come from the deploy's
+    FREEZE_START / FREEZE_END: a checkout without deploy/ops.conf and without the env (a core-only copy, a container started by hand) has
+    no anchors, so the freeze holds the WHOLE trading day and 19:30 IST read as in session. A day that may be a session but is not
+    verified (UNKNOWN) uses its era's window; a special session with timings pending is held all day (slower, never faster)."""
+    import shared.session
+    sched = schedule or shared.session.load()
+    ist = now.astimezone(shared.session.IST)
+    day = ist.date()
+    window = sched.trading_window(day)
+    if window is None:
+        state = sched.day_state(day)
+        if state == shared.session.SPECIAL_PENDING:
+            return True
+        if state != shared.session.UNKNOWN or not sched.may_be_session(day):
+            return False
+        window = sched.trading_window(day, any_day=True)
+        if window is None:
+            return True
+    return window[0] <= ist.time() < window[1]
+
+
 def fetch(first: date, last: date, inbox: Path, *, get: Callable[[str], tuple[int, bytes]] = _http_get,
           pause: float = PAUSE_SECONDS, sleep: Callable[[float], None] = time.sleep,
           may_be_session: Callable[[date], bool] | None = None, now: datetime | None = None) -> dict:
     """Download the missing files of [first, last] into ``inbox``, politely (see the module text). Refuses inside the
     change freeze it runs slower (SESSION_PAUSE_SECONDS). Returns counts and the days with no file."""
     import shared.session
-    freeze = shared.session.change_freeze(now or datetime.now(timezone.utc))
-    if freeze["held"]:                 # owner 13 Nov 2026: downloads allowed in market hours, just slower (no Kite involved)
+    if market_hours(now or datetime.now(timezone.utc)):   # owner 13 Nov 2026: downloads allowed in market hours, just slower
         pause = max(pause, SESSION_PAUSE_SECONDS)
     may_be_session = may_be_session or shared.session.may_be_session
     inbox.mkdir(parents=True, exist_ok=True)
@@ -303,10 +372,11 @@ def fetch(first: date, last: date, inbox: Path, *, get: Callable[[str], tuple[in
                 except OSError as exc:
                     status, body = -1, str(exc).encode()
                 if status == 200 and body[:2] == b"PK":
-                    tmp = inbox / (name + ".part")
-                    tmp.write_bytes(body)
-                    tmp.replace(inbox / name)
-                    got, failures = got + 1, 0
+                    if _write_new(inbox / name, body):
+                        got += 1
+                    else:
+                        have += 1   # T-3606: a file that appeared meanwhile is kept, never overwritten
+                    failures = 0
                 elif status == 404:
                     missing.append(day.isoformat())
                     failures = 0
@@ -320,6 +390,78 @@ def fetch(first: date, last: date, inbox: Path, *, get: Callable[[str], tuple[in
                                 "fetched": got, "already": have, "no_file": missing}
         day += timedelta(days=1)
     return {"status": "DONE", "fetched": got, "already": have, "no_file": missing}
+
+
+def _write_new(path: Path, body: bytes) -> bool:
+    """T-3606: ``body`` into ``path`` only when no file of that name exists (exclusive create, so a file already in the inbox,
+    loaded or not, is never replaced); a write that fails half-way leaves nothing behind. False when the file was there."""
+    try:
+        with open(path, "xb") as handle:
+            try:
+                handle.write(body)
+                handle.flush()
+                os.fsync(handle.fileno())
+            except BaseException:
+                handle.close()
+                path.unlink(missing_ok=True)
+                raise
+    except FileExistsError:
+        return False
+    return True
+
+
+# ── nightly (T-3606: the after-close job fo_bhavcopy_fetch, the chain's last step before chain_summary) ─────────────
+# When NSE puts a session's UDiFF F&O file in its archive. NSE states no time; measured as the archive file's Last-Modified
+# (HEAD of https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_<YYYYMMDD>_F_0000.csv.zip, read 14 Nov 2026):
+# 5 Nov 18:44, 6 Nov 18:54, 9 Nov 18:59, 11 Nov 18:56, 12 Nov 19:49, 13 Nov 19:50 IST (FO.close 15:40). UNCALIBRATED: six days.
+PUBLISH_FROM = "FO.close+180m"    # no request for the day's file before this (18:40 on a regular day; earliest seen 18:44)
+GAP_SESSIONS = 5                  # earlier verified sessions whose missing file the night fetches too (a missed night)
+
+
+def nightly(session: date, inbox: Path, *, get: Callable[[str], tuple[int, bytes]] = _http_get,
+            sleep: Callable[[float], None] = time.sleep, now: Callable[[], datetime] | None = None, schedule=None) -> dict:
+    """The F&O bhavcopy of ``session`` and the missing files of up to ``GAP_SESSIONS`` earlier sessions into ``inbox``
+    (``fetch``: polite pacing by ``market_hours``, one request per file, a file in the inbox never requested or replaced).
+    It never waits for NSE: the night rest starts when the chain ends (deploy/docker/rest_cycle.py after chain_summary;
+    deploy/ops.conf gives it no clock time), so the wait is capped at now: the day's file gets ONE request, none before
+    ``PUBLISH_FROM``; not there = PENDING (exit 0) and the next night's earlier-sessions step fetches it (fo_eod_load loads
+    it then; research reads development data, a day late is fine). Not a session = SKIPPED; a day shared.session cannot
+    verify, or an NSE refusal, = FAILED with an ``incident`` line. Status FETCHED / ALREADY / PENDING / SKIPPED / FAILED."""
+    import shared.session
+    sched = schedule or shared.session.load()
+    clock = now or shared.session.SYSTEM_CLOCK.now
+    name, url = file_url(session)
+    out = {"session": session.isoformat(), "file": name, "url": url, "label": "NSE public archive (no Kite)"}
+
+    def failed(reason: str) -> dict:
+        return {**out, "status": "FAILED", "incident": f"F&O bhavcopy {name} not fetched: {reason}"}
+
+    state = sched.day_state(session)
+    if state in (shared.session.WEEKEND, shared.session.HOLIDAY, shared.session.SPECIAL_PENDING):
+        return {**out, "status": "SKIPPED", "reason": f"{session} is not a session ({state})"}
+    if state != shared.session.OPEN:
+        return failed(f"{session} is not a verified session ({state}): nothing fetched")
+    start = shared.session.resolve_time(PUBLISH_FROM, session, sched)
+    if start is None:
+        return failed(f"no schedule era covers {session} ({PUBLISH_FROM})")
+    start = datetime.combine(session, start, shared.session.IST)
+    had = (inbox / name).is_file()
+    first = session
+    for _ in range(GAP_SESSIONS):
+        first = shared.session.previous_session(first, schedule=sched)
+    asked_today = clock() >= start          # before NSE publishes, the day's file is not asked for at all
+    last = session if asked_today else session - timedelta(days=1)
+    result = fetch(first, last, inbox, get=get, sleep=sleep, now=clock(),
+                   may_be_session=lambda d: d == session or sched.is_trading_day(d) is True)
+    got_today = not had and (inbox / name).is_file()
+    out["earlier"] = {"fetched": result["fetched"] - got_today,
+                      "no_file": [d for d in result["no_file"] if d != session.isoformat()]}
+    if result["status"] != "DONE":
+        return failed(result["reason"])
+    if had or got_today:
+        return {**out, "status": "ALREADY" if had else "FETCHED"}
+    when = "NSE had not published it yet" if asked_today else f"not asked before {start:%H:%M} IST (NSE publishes after it)"
+    return {**out, "status": "PENDING", "reason": f"{when}; the next night fetches it (earlier sessions)"}
 
 
 def default_paths() -> tuple[Path, Path]:
@@ -341,13 +483,27 @@ def main(argv: list[str] | None = None) -> int:
     ft.add_argument("--to", dest="last", required=True)
     ft.add_argument("--dir", default=None)
     ft.add_argument("--pause", type=float, default=PAUSE_SECONDS)
+    nt = sub.add_parser("nightly", help="T-3606: the session's file once NSE publishes it (the after-close job)")
+    nt.add_argument("--session", required=True)
+    nt.add_argument("--dir", default=None)
     args = parser.parse_args(argv)
     inbox, db = default_paths()
     inbox = Path(args.dir) if args.dir else inbox
+    if args.cmd == "nightly":
+        out = nightly(date.fromisoformat(args.session), inbox)
+        print(json.dumps(out))
+        if out["status"] == "FAILED":
+            _log.warning("fo_bhavcopy_fetch_failed", extra={"log_event": "fo_bhavcopy_fetch_failed", "log_fields": out})
+            print(f"INCIDENT: {out['incident']}", file=sys.stderr)
+            return 1
+        return 0
     if args.cmd == "fetch":
         out = fetch(date.fromisoformat(args.first), date.fromisoformat(args.last), inbox, pause=max(args.pause, 1.0))
         print(json.dumps(out))
         return 0 if out["status"] == "DONE" else 1
+    if not bhavcopy_files(inbox):   # T-3604: no inbox (or an empty one) is a configuration error, never an empty store
+        print(json.dumps({"files": 0, "status": "NO_INBOX", "reason": f"no bhavcopy file in {inbox} (MM_FO_BHAVCOPY_INBOX)"}))
+        return 2
     results = load_folder(inbox, Store(Path(args.db) if args.db else db))
     counts: dict[str, int] = {}
     for r in results:

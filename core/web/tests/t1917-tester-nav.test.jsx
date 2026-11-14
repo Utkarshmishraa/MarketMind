@@ -15,12 +15,12 @@ vi.mock('../components/CardGuide', () => ({default: () => null, PageAbout: () =>
 
 import Shell from '../components/shell/Shell.jsx';
 import PersonalTrades from '../components/trades/TradesPage.jsx';
-import {QUERY_KEYS} from '../hooks/query-core';
+import {QUERY_KEYS, useOwnerReadOpen} from '../hooks/query-core';
 import {PRIVATE_LINE} from '../lib/owner-private.mjs';
 import {AI_HIDDEN_SWITCH, AI_SWITCH_KEY} from '../lib/ai-visibility.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const TESTER = ['Dashboard', 'Desk', 'Trades', 'Options', 'Charts', 'Backtest', 'AI'];
+const TESTER = ['Dashboard', 'Trades', 'Options', 'Charts', 'Backtest', 'AI'];   // T-3383 (owner 14 Nov): no Desk
 const OWNER = ['Dashboard', 'Desk', 'Trades', 'Options', 'Charts', 'News', 'Backtest', 'AI', 'System'];   // T-3409: AI is its own page
 
 function render(element, machine, aiHidden) {
@@ -43,7 +43,7 @@ const tabsOf = html => {
 };
 
 describe('T-1917 the header by role', () => {
-  it('a tester sees seven pages (AI is its own page, T-3409) and no Holdings tab', () => {
+  it('a tester sees six pages (AI is its own page, T-3409; no Desk, T-3383) and no Holdings tab', () => {
     const html = render(<Shell>content</Shell>, {role: 'live', access: 'tester', readOnly: true});
     const nav = navOf(html);
     expect(nav.map(n => n[0])).toEqual(TESTER);
@@ -66,25 +66,36 @@ describe('T-1917 the header by role', () => {
 });
 
 describe('T-1953 before the role arrives', () => {
-  it('no owner-only page or tab is a link: News, System and Holdings are held in place, the rest are links', () => {
+  it('no owner-only page or tab is a link: Desk, News, System and Holdings are held in place, the rest are links', () => {
     const html = render(<Shell>content</Shell>);
     const nav = navOf(html);
     expect(nav.map(n => n[0])).toEqual(OWNER);   // drawn in the owner's order, so nothing moves when the owner's answer lands
-    expect(nav.filter(n => n[1]).map(n => n[0])).toEqual(['News', 'System']);
-    expect(nav.filter(n => !n[1]).map(n => n[0])).toEqual(['Dashboard', 'Desk', 'Trades', 'Options', 'Charts', 'Backtest', 'AI']);
+    expect(nav.filter(n => n[1]).map(n => n[0])).toEqual(['Desk', 'News', 'System']);   // T-3383: the Desk is the owner's
+    expect(nav.filter(n => !n[1]).map(n => n[0])).toEqual(['Dashboard', 'Trades', 'Options', 'Charts', 'Backtest', 'AI']);
     expect(nav.filter(n => n[1]).every(n => n[2] === null)).toBe(true);   // a held entry has no href: nothing to click
     // the page menu and page tabs (the status chips' Ready chip links System › Health for every viewer: not a page link)
     const h = header(html), menus = h.slice(h.indexOf('aria-label="Pages"'), h.indexOf('data-testid="status-chips"'));
-    expect(menus).not.toMatch(/<a [^>]*href="\/(news|system|portfolio)"/);
+    expect(menus).not.toMatch(/<a [^>]*href="\/(orchestrator|news|system|portfolio)"/);
     expect(tabsOf(html)).toEqual([['Today', false], ['History', false], ['Strategies', true], ['Holdings', true]]);   // T-3527: Strategies is owner-only
   });
   it('a held entry keeps its box: the same element class and content, hidden by visibility (never display: none)', () => {
+    // T-3380: the held entries are checked on the drawn header (they were regexes over Strip.jsx and PageBar.tsx)
+    const h = header(render(<Shell>content</Shell>));
+    const held = [...h.matchAll(/<span ([^>]*data-held="role"[^>]*)>([\s\S]*?)<\/span>(?=<(?:a|span) |<\/nav>|<\/div>)/g)];
+    const pages = held.filter(m => !/class="ui-tab"/.test(m[1])), tabs = held.filter(m => /class="ui-tab"/.test(m[1]));
+    expect(pages.map(m => textOf(m[2]))).toEqual(['Desk', 'News', 'System']);   // T-3383 (owner 14 Nov): the Desk is owner-only, held too
+    expect(tabs.map(m => textOf(m[2]))).toEqual(['Strategies', 'Holdings']);
+    for (const [, attrs] of held) {
+      expect(attrs).toContain('aria-hidden="true"');   // not announced, not a link (no href)
+      expect(attrs).not.toMatch(/href=|hidden=""|style="[^"]*display/);
+    }
+    // the page link's own class and the tab's own class, so the box is the same size as the link it becomes
+    const link = h.match(/<a [^>]*class="([^"]*)"[^>]*href="\/dashboard"/)?.[1];
+    expect(pages.every(m => m[1].includes(`class="${link}"`))).toBe(true);
+    // hidden by visibility in the shared stylesheet, never display: none (the box keeps its room)
     const css = readFileSync(path.join(here, '../lib/ui-core/ui.css'), 'utf8');
-    expect(css).toMatch(/\[data-held="role"\] \{ visibility: hidden; pointer-events: none; \}/);
-    const strip = readFileSync(path.join(here, '../components/shell/Strip.jsx'), 'utf8');
-    expect(strip).toMatch(/<span key=\{p\.href\} className=\{styles\.link\} data-held="role" aria-hidden="true"/);
-    const bar = readFileSync(path.join(here, '../components/ui/PageBar.tsx'), 'utf8');
-    expect(bar).toMatch(/<span key=\{tab\.href\} className="ui-tab" data-held="role" aria-hidden="true"/);
+    expect(css).toMatch(/\[data-held="role"\] \{[^}]*visibility: hidden/);
+    expect(css).not.toMatch(/\[data-held="role"\] \{[^}]*display: none/);
   });
 });
 
@@ -100,5 +111,22 @@ describe('T-1981 the owner\'s trades are private', () => {
     const html = render(<PersonalTrades />);
     expect(html).not.toContain('data-testid="pt-page"');
     expect(html).not.toContain('owner-trades-private');
+  });
+});
+
+describe('T-3383 a tester screen asks no owner-only read', () => {
+  function Probe({url}) { return <i data-open={String(useOwnerReadOpen(url))} />; }
+  const openOf = (url, machine) => /data-open="true"/.test(render(<Probe url={url} />, machine));
+  it('the monitor, the idea list and Next up wait for the owner; market reads never wait', () => {
+    for (const url of ['/api/ideas/monitor?mode=live&view=alerts', '/api/ideas/list?mode=live', '/api/ideas/next-up', '/api/ideas/premarket-plan']) {
+      expect(openOf(url, {role: 'live', access: 'tester', readOnly: true}), url).toBe(false);
+      expect(openOf(url, {role: 'live', access: 'viewer', readOnly: true}), url).toBe(false);
+      expect(openOf(url, {role: 'live', access: 'owner', readOnly: false}), url).toBe(true);
+    }
+    expect(openOf('/api/ideas/market/indices', {role: 'live', access: 'tester', readOnly: true})).toBe(true);
+  });
+  it('the alert rail (it reads the monitor) is not mounted on a tester screen', () => {
+    expect(render(<Shell>content</Shell>, {role: 'live', access: 'tester', readOnly: true})).not.toContain('alert-box-pending');
+    expect(render(<Shell>content</Shell>, {role: 'live', access: 'owner', readOnly: false})).toContain('alert-box-pending');
   });
 });

@@ -32,7 +32,7 @@ def level_inputs(entry: float, spot: float, contract: Contract, at: datetime, at
     and year fraction, the dated rate, the ATR multiples and the min-risk floor), so the levels are reproducible from the
     stored inputs alone (``levels_from_inputs``). None when the expiry has no schedule row."""
     try:
-        expiry_at = shared.session.option_expiry_at(contract.expiry)
+        expiry_at = contract.expiry_at()
     except shared.session.ScheduleError:
         return None
     rate = params.get("risk_free_rate")

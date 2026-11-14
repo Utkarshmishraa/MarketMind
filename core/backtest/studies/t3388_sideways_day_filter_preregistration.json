@@ -1,0 +1,37 @@
+{
+  "id": "T-3388 sideways-day filter and late-entry cut-off for the intraday crossover My strategies (EMA 9/20 30 min, EMA 9/20 45 min, DEMA 10/20 15 min breakdown)",
+  "ticket": "T-3388",
+  "written": "2026-11-14 IST, before any run of these rows",
+  "written_before_results": "Fixed before any figure of these lines existed. Known when written: the 12 Nov 2026 paper session only (a sideways day: EMA 9/20 30 min 0/3, Rs -4,974; 45 min 0/1, Rs -5,319; DEMA 10/20 15 min breakdown 0/2, Rs -4,471, one entry at 15:00 time-exited with Rs 607 charges). One day chose WHICH rows are filtered, never a value below; one day is not evidence",
+  "owner": "Owner: improve, never switch off (18 Oct 2026); T-3388 'replay-test a trend/range filter and an entry cutoff on the full history'",
+  "status": "RESEARCH, NOT CERTIFIED. Rows of the nightly research rule library, development span and forward sessions after 2026-11-14 only; the holdout is never read. The live My strategy rows (config/my_strategies.yaml) are unchanged; nothing here makes an idea, an alert or an order",
+  "overlap": "T-3442 (research_rules_t3442_retune.yaml RETUNE_MY_EMA_9_20_30_BREAKOUT / _45_BREAKOUT / RETUNE_MY_DEMA_10_20_15_BREAKDOWN) already splits these rows by the DAILY market type as of the previous close (backtest.selection.regime, TREND_UP / RANGE / TREND_DOWN): that is the day-level sideways split and is not repeated here. These rows add only what T-3442 does not hold: (1) the INTRADAY regime at the signal candle's close, (2) a late-entry cut-off. The T-3360 cut-off is the options lane's alerts, not these rows",
+  "module": "backtest.tools.sideways_day_filter (signals and plan: backtest.tools.my_strategy_rules.live_signals, the live pass ideas.ideas.my_strategies.scan and the row's own exit plan; classifier: backtest.core.regime_report.RegimeAt = the options lane's live classifier ideas.ideas.regime_window classifier_window + classify on NIFTY's closed 5-minute bars, one preparation)",
+  "classifier": {
+    "what": "the gate label at the last NIFTY 5-minute bar CLOSED by the signal candle's close, on exactly regime_bars closed bars (the options lane's regime router, T-3291; breadth INSUFFICIENT: a replay approximation)",
+    "regime_bars": 260,
+    "sideways": "RANGE",
+    "unknown": "skipped from the filtered lines (fails closed, as the lane's router does)"
+  },
+  "cutoff": {
+    "clock": "minutes from the session's open (shared.session.fetch_start) to the signal candle's close; a signal at or after the cut-off takes no entry",
+    "minutes": 315,
+    "note": "315 = 14:30 on a 09:15 session; a special session keeps its own open"
+  },
+  "lines": {
+    "all": "every live signal (the T-3244 MY_* row's own result, the control); readings: primary only",
+    "skip_range": "no entry when the intraday regime at the signal is RANGE or unknown; readings: primary (260 bars), regime_bars=200, regime_bars=320",
+    "cutoff": "no entry at or after the cut-off; readings: primary (315 min), cutoff_minutes=285, cutoff_minutes=345",
+    "skip_range_cutoff": "both filters; readings: primary (260 bars, 315 min), cutoff_minutes=285, cutoff_minutes=345"
+  },
+  "rows": {
+    "SIDEWAYS_MY_EMA_9_20_30_BREAKOUT": {"my_strategy": "ema-9-20-30-breakout"},
+    "SIDEWAYS_MY_EMA_9_20_45_BREAKOUT": {"my_strategy": "ema-9-20-45-breakout"},
+    "SIDEWAYS_MY_DEMA_10_20_15_BREAKDOWN": {"my_strategy": "dema-10-20-15-breakdown"}
+  },
+  "trade": "unchanged from the T-3244 row: entry at the signal candle's close, the row's own stop / target / hold through shared.contracts.setup_evaluator.held_exit, scored on the underlying",
+  "costs": "the library's one tariff formula: one futures round trip per trade (research_rules.priced, costs futures: option_charges / costs.yaml)",
+  "tries": "1 + 3 + 3 + 3 = 10 per row, 30 in all, each a try of the trial ledger (the whole-search correction, T-3446, discounts them)",
+  "success_bar": "the library's tier rule (research_rules.tier_of): PROVEN / SMALL EDGE / NO EDGE on the line's own net after costs, its neighbours, Benjamini-Hochberg over the library's tries, the forward record. A filtered line is judged against its row's line 'all'; a filtered line better than 'all' with a SMALL EDGE or better is a candidate for a new pre-registered live-rule test, never a live change by itself",
+  "never": "no value above changes after a run; a change is a new pre-registration and new tries"
+}

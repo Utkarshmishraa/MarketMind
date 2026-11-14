@@ -74,6 +74,8 @@ ORDER_UPDATE_FIELDS = ("order_id", "exchange_order_id", "parent_order_id", "stat
                        "average_price", "filled_quantity", "pending_quantity", "cancelled_quantity", "market_protection",
                        "tag", "tags")
 ORDER_UPDATES_KEPT = 500
+# T-3584: Kite's text "message" / "error" lines logged per minute at most (a load bound, no trading value; UNCALIBRATED)
+BROKER_TEXT_PER_MINUTE = 20
 # T-2067: restart recovery reads the spool off the event loop in batches of this many ticks and applies each batch on the
 # loop between yields (a few microseconds per tick: tens of ms per batch), so HTTP reads and the live drain keep running.
 RECOVER_BATCH = 5000
@@ -279,9 +281,29 @@ def core_instruments(cfg, insight_cache: Optional[Path], tokens: Dict[str, int],
     return core
 
 
+def _drop_left_fno(tokens: Dict[str, int], kinds: Dict[str, str], paths: Dict[str, Path],
+                   insight_cache: Optional[Path], day: date) -> None:
+    """T-3596: ``fno_all`` means today's F&O stocks (``master_fno_underlyings`` of the newest cached NFO master), not
+    every STOCK file in minute_history: a stock that left F&O keeps its file (BAJAJHLDNG, out from 28 Oct 2026, NSE F&O
+    bhavcopy; core/backtest/data/fo_list_monthly.json) and was warmed, scanned and health-counted as a universe stock, so
+    a thinly traded one read STALE and the engine DEGRADED all session. Such a name may still reach the stream-only tier
+    (bars only; a quiet one never degrades health). No master, or one with no stock options: nothing dropped on a guess."""
+    path = _latest_master(insight_cache, "NFO")
+    fno = master_fno_underlyings(path, day) if path is not None else frozenset()
+    if not fno:
+        return
+    gone = sorted(s for s, k in kinds.items() if k == "STOCK" and s not in fno)
+    for sym in gone:
+        for d in (tokens, kinds, paths):
+            d.pop(sym, None)
+    if gone:
+        _emit("universe_not_fno", dropped=len(gone), symbols=gone[:10])
+
+
 def load_universe(cfg, mia_root: Path, insight_cache: Optional[Path] = None, history_dir: Optional[Path] = None,
-                  today: Optional[date] = None) -> Universe:
-    """Subscription list without any Kite call (D6). Raises ``NoUniverse``."""
+                  today: Optional[date] = None, now: Optional[datetime] = None) -> Universe:
+    """Subscription list without any Kite call (D6). Raises ``NoUniverse``. ``now``: the start instant (default: the
+    start of ``today``, else the wall clock); it picks the session the evening stream list must be made for."""
     replay = shared.data_dirs.under(mia_root, shared.data_dirs.BACKTEST_DATA_DIR)
     hist = Path(history_dir) if history_dir else replay / "minute_history" / "minute"
     files = sorted(hist.glob("*.json")) if hist.is_dir() else []
@@ -312,6 +334,8 @@ def load_universe(cfg, mia_root: Path, insight_cache: Optional[Path] = None, his
             tokens[sym] = tok
             kinds[sym] = kind
             paths[sym] = f
+    if want_stocks:
+        _drop_left_fno(tokens, kinds, paths, insight_cache, today or datetime.now(IST).date())
     if not tokens:
         raise NoUniverse("NO_UNIVERSE (run marketmind data bootstrap)")
     # indices first, then stocks alphabetically, cap at max_symbols (indices always kept)
@@ -337,7 +361,8 @@ def load_universe(cfg, mia_root: Path, insight_cache: Optional[Path] = None, his
     volume_token = {s: futs[_INDEX_FUT_NAME[s]] for s in idx if _INDEX_FUT_NAME.get(s) in futs}
     core = core_instruments(cfg, insight_cache, tokens, day)
     pinned = set(tokens.values()) | set(volume_token.values()) | set(core.values())
-    extra, wanted, chosen_by = (stream_stocks(cfg, replay, insight_cache, pinned, tokens, core, day)
+    at = now or (datetime(day.year, day.month, day.day, tzinfo=IST) if today else datetime.now(IST))
+    extra, wanted, chosen_by = (stream_stocks(cfg, replay, insight_cache, pinned, tokens, core, day, at)
                                 if want_stocks else ({}, 0, {}))
     return Universe(tokens, volume_token, kinds, core, extra, wanted, chosen_by)
 
@@ -350,11 +375,15 @@ def stream_stock_room(cfg, pinned: int) -> int:
 
 
 def stream_stocks(cfg, replay: Path, insight_cache: Optional[Path], pinned: set, tokens: Dict[str, int],
-                  core: Dict[str, int], day: date) -> Tuple[Dict[str, int], int, Dict[str, object]]:
+                  core: Dict[str, int], day: date, at: Optional[datetime] = None
+                  ) -> Tuple[Dict[str, int], int, Dict[str, object]]:
     """T-3050: ({symbol: token} of the stream-only stocks, how many were wanted, which list chose them). No Kite call: the
     evening list or daily bars on the data volume, tokens from the cached master. Any failure leaves the tier empty with a
     WARN: the core stream never depends on it. Owner, 7 Nov 2026: the list the evening job wrote for exactly today when
-    there is one (what ideas will watch today); the turnover ranking when it is missing, broken or stale."""
+    there is one (what ideas will watch today); the turnover ranking when it is missing, broken or stale. The list is
+    compared with the session the stream serves (``shared.session.current_or_next_session`` of ``at``): on a weekend,
+    a holiday or after a close that is the NEXT session, the one the evening job made the list for (owner log Sat 14
+    Nov 2026: the list made for Mon 16 Nov read as stale on Sat 14 Nov, a false fallback)."""
     ucfg = getattr(cfg.universe, "stream_stocks", None)
     if ucfg is None or not ucfg.enabled:
         return {}, 0, {}
@@ -363,15 +392,18 @@ def stream_stocks(cfg, replay: Path, insight_cache: Optional[Path], pinned: set,
         listed = {name: tok for (segment, name), tok in _nse_master_tokens(insight_cache).items()
                   if segment == "NSE" and tok not in pinned}
         skip = set(tokens) | set(core)
-        evening, why_not = (evening_stream_list.names_for(replay, day) if getattr(ucfg, "evening_list", False)
+        list_day = shared.session.current_or_next_session(at, current_schedule()) if at else None
+        list_day = list_day or day
+        evening, why_not = (evening_stream_list.names_for(replay, list_day) if getattr(ucfg, "evening_list", False)
                             else ([], "switched off"))
         names = [s for s in evening if s in listed and s not in skip][:int(ucfg.max_stocks)]
-        chosen_by: Dict[str, object] = {"source": "evening", "for_day": day.isoformat(), "listed": len(evening)}
+        chosen_by: Dict[str, object] = {"source": "evening", "for_day": list_day.isoformat(), "listed": len(evening)}
         ranked = {"pool": len(evening), "ranked": len(names), "unreadable": 0, "version": None}
         if not names:
             ranked = stream_stock_ranking(replay / "universe" / "day", listed, skip, ucfg, day)
             names = [r["symbol"] for r in ranked["selected"]]
-            chosen_by = {"source": "turnover", "for_day": day.isoformat(), "evening_list": why_not or "no stock of it is listed"}
+            chosen_by = {"source": "turnover", "for_day": list_day.isoformat(),
+                         "evening_list": why_not or "no stock of it is listed"}
             if getattr(ucfg, "evening_list", False):
                 log.warning("stream_list_fallback", extra={"log_event": "stream_list_fallback", "log_fields": chosen_by})
     except (OSError, ValueError, csv.Error) as exc:
@@ -395,6 +427,12 @@ class TickerPort(Protocol):
     def stop(self) -> None: ...
 
 
+# T-3585: pykiteconnect ``KiteTicker._parse_text_message`` calls ``_on_error(self, 0, data)`` for every text frame
+# {"type": "error"} (websocket code 0 = "Custom error", the socket stays open) and ``_on_error`` logs ERROR
+# "Connection error: 0 - <text>". A real socket error comes from ``onClose`` with the close code, followed by on_close.
+_TEXT_ERROR_LINE = "Connection error: 0 - "
+
+
 class _OwnCloseFilter(logging.Filter):
     """T-2065 (live 26 Oct 15:40 IST): pykiteconnect's ``KiteTicker._on_close`` always logs ERROR "Connection closed:
     <code> - <reason>", so our own close at the market-quiet stop reached Operations as the day's only live-signals
@@ -414,6 +452,8 @@ class _OwnCloseFilter(logging.Filter):
         self._armed.clear()
 
     def filter(self, record: logging.LogRecord) -> bool:
+        if str(record.msg).startswith(_TEXT_ERROR_LINE):
+            return False   # T-3585: a Kite text "error" frame; ``kite_ws_error_message`` already logs it, redacted
         if self._armed.is_set() and str(record.msg).startswith("Connection closed"):
             self._armed.clear()
             return False
@@ -525,6 +565,36 @@ class KiteTickerAdapter:
         self._core: Set[int] = set()     # T-1314: the universe passed to start(); the watch never unsubscribes it
         self._connected = False
         self._on_order: Optional[Callable[[dict], None]] = None   # T-1552: order updates of the connected user
+        self._text_window: List[float] = [0.0, 0]   # T-3584: [window start (monotonic), lines in it]
+        self._text_dropped = 0
+
+    def _broker_text(self, payload) -> None:
+        """T-3584: Kite's own text messages on the stream into the operations log (shared.observability, through
+        ``_emit`` / the logger's handlers). Kite Connect v3 WebSocket (https://kite.trade/docs/connect/v3/websocket/,
+        retrieved 2026-11-14): text messages are JSON ``{"type": ..., "data": ...}``; ``message`` = "Messages and alerts
+        from the broker" and ``error`` = "Error responses", each with the text in ``data``; ``order`` is the order
+        postback (kept by ``_on_order_update``, never logged: account data). The text is redacted and cut to 300
+        characters; at most BROKER_TEXT_PER_MINUTE lines a minute, the rest counted on the next line."""
+        try:
+            body = json.loads(payload.decode("utf-8") if isinstance(payload, (bytes, bytearray)) else payload)
+        except (ValueError, TypeError, AttributeError):
+            return
+        kind = body.get("type") if isinstance(body, dict) else None
+        if kind not in ("message", "error"):
+            return
+        now = time.monotonic()
+        if now - self._text_window[0] >= 60.0:
+            self._text_window = [now, 0]
+        self._text_window[1] += 1
+        if self._text_window[1] > BROKER_TEXT_PER_MINUTE:
+            self._text_dropped += 1
+            return
+        dropped, self._text_dropped = self._text_dropped, 0
+        fields = {"kind": kind, "account": self.account, "text": redact(body.get("data")), "dropped_before": dropped}
+        if kind == "error":
+            log.warning("kite_ws_error_message", extra={"log_event": "kite_ws_error_message", "log_fields": fields})
+        else:
+            _emit("kite_ws_message", **fields)
 
     def set_order_listener(self, listener: Optional[Callable[[dict], None]]) -> None:
         """Receive KiteTicker order updates (read-only; this port never sends anything about orders)."""
@@ -591,6 +661,8 @@ class KiteTickerAdapter:
             text = redact(reason)
             if "403" in text or "TokenException" in text:
                 session_ended(f"{code} {text}")
+            elif code == 0 and not isinstance(code, bool):   # the library's text-frame code (comment above)
+                return   # T-3585: a text "error" frame on an open socket (logged by ``_broker_text``), not a lost link
             else:
                 on_state("error", f"{code} {text}")
 
@@ -603,8 +675,13 @@ class KiteTickerAdapter:
             if mine():
                 on_state("noreconnect", "connection failed")
 
+        def on_message(_ws, payload, is_binary):
+            if not is_binary and mine():   # market data is binary: a tick costs one bool test here
+                self._broker_text(payload)
+
         kt.on_ticks, kt.on_connect, kt.on_close, kt.on_error = on_ticks, on_connect, on_close, on_error
         kt.on_order_update = on_order_update
+        kt.on_message = on_message
         kt.on_noreconnect = on_noreconnect   # a failed connect (no socket opened, so no on_close) ends here
         self._kt = kt
         self._connect(kt)

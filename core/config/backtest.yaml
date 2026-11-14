@@ -157,8 +157,11 @@ engine:
     # wins where it exists; before the first list stays NOT_EVALUATED. NSE changes the list on the dates its circulars
     # state, not monthly (joins NSE/FAOP/76899, 14 Oct 2026, w.e.f. 28 Oct 2026; exits NSE/FAOP/70954, 24 Oct 2025, last
     # contracts till expiry, none from 31 Dec 2025; both read 6 Nov 2026, https://archives.nseindia.com/content/circulars/
-    # FAOP76899.pdf and FAOP70954.pdf), so a join or an exit can be up to about a month off, and a stock that has left
-    # today's NFO catalogue is not replayed (FO_MEMBER_NOT_REPLAYED). Renames from NSE's circulars are in the file.
+    # FAOP76899.pdf and FAOP70954.pdf), so a join or an exit can be up to about a month off. Renames from NSE's circulars
+    # are in the file. T-3127 (14 Nov 2026): a stock that has left today's NFO catalogue is replayed on lots = the lot NSE
+    # printed for each of its contracts (NewBrdLotQty of the UDiFF F&O bhavcopy, 8 Jul 2024 on, the URL above, retrieved
+    # 2026-11-13; the legacy fo*bhav.csv files have no lot column), labelled NSE_FO_BHAVCOPY_LOT; a session before that
+    # is LOT_NOT_KNOWN and one without bars FO_MEMBER_NO_BARS (NOT_EVALUATED); today's lot is never used for it.
     # T-3448: the same file also holds the point-in-time membership HISTORY (backtest.core.fo_history: member = NSE still
     # issued new contracts, tradable = any live contract, removed stocks trade to their last expiry; dates the files cannot
     # pin are bracketed, never invented). research_rules: true = the research rules' FNO_STOCKS take the stocks in F&O on
@@ -166,11 +169,15 @@ engine:
     # T-3524 (14 Nov 2026): rebuilt from every daily NSE F&O bhavcopy file 1 Jan 2018 - 6 Nov 2026 (legacy fo*bhav.csv.zip
     # to 5 Jul 2024, UDiFF after), so the lists are dated to the file day; history.months runs from June 2016 (the research
     # development start) and a month with no file is UNKNOWN (no answer, never bridged): June 2016 - Dec 2017 are UNKNOWN
-    # (no files in the inbox), so research_rules stays false until the owner decides.
+    # (no files in the inbox). T-3368 (board review 12 Nov 2026, quant-backtest F8: survivorship in every research stock
+    # figure): research_rules true. A signal day in an UNKNOWN month (June 2016 - Dec 2017) or an uncertain span is
+    # dropped and counted in the night's fo_stock_universe (never today's list in its place); with the switch off a
+    # FNO_STOCKS line is graded NO EDGE at most ("survivors only").
     fo_membership:
-      research_rules: false
+      research_rules: true
       missing_history: exclude
       monthly_list: {file: data/fo_list_monthly.json, until: "2026-10-13"}   # the day before the first NFO snapshot
+      lots: {file: data/fo_lots.json}   # T-3127: dated NSE contract lots (backtest.tools.fo_monthly_list --lots)
       index_since:
         NIFTY: {from: "2001-06-04", status: UNVALIDATED}
         BANKNIFTY: {from: "2005-06-13", status: VALIDATED, source: {url: "https://nsearchives.nseindia.com/content/circulars/faop6245.htm", title: "NSE/F&O/120/2005 (10 Jun 2005): Introduction of futures and options contracts on BANKNIFTY, available for trading from June 13, 2005", retrieved: "2026-11-05"}}

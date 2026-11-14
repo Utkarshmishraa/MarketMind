@@ -49,6 +49,7 @@ from typing import Iterable, Optional, Sequence
 import yaml
 
 import shared.session
+from shared.contracts.kite_names import is_index
 from shared.contracts.money import rupees   # T-2979: the one server money formatter (was 'Rs' text here)
 from shared.contracts.option_facts import bs_price   # T-2979 / T-2788: the one Black-Scholes copy
 from shared.contracts.strikes import atm_strike   # T-967 / T-1250: the one ATM rule (was a mirror copy here)
@@ -68,27 +69,14 @@ INDEX_NAMES = {"NIFTY 50", "NIFTY BANK", "NIFTY FIN SERVICE", "NIFTY MID SELECT"
 CONFIG_DIR = MIA_ROOT / "config"
 
 
-# --- costs (mirror of the backtest engine's equity_costs; parity is unit-tested) -------------------------------------
-def equity_costs(entry: float, exit_price: float, quantity: int, side: str, block: dict) -> dict:
-    buy_value, sell_value = (entry * quantity, exit_price * quantity) if side == "BUY" else (exit_price * quantity, entry * quantity)
-    turnover = buy_value + sell_value
-    brk = block.get("brokerage") or {}
-    pct, cap = float(brk.get("pct_per_order", 0.0)), float(brk.get("cap_rupees_per_order", 0.0))
-
-    def per_order(value: float) -> float:
-        fee = value * pct / 100.0
-        return min(fee, cap) if cap > 0 else fee
-    brokerage = per_order(buy_value) + per_order(sell_value)
-    stt = (sell_value * float(block.get("stt_sell_pct", 0.0)) + buy_value * float(block.get("stt_buy_pct", 0.0))) / 100.0
-    exchange = turnover * float(block.get("nse_txn_pct", 0.0)) / 100.0
-    sebi = turnover * float(block.get("sebi_rupees_per_crore", 0.0)) / 1e7
-    stamp = buy_value * float(block.get("stamp_buy_pct", 0.0)) / 100.0
-    dp = float(block.get("dp_rupees_per_sell", 0.0))
-    gst = (brokerage + exchange + sebi) * float(block.get("gst_pct", 0.0)) / 100.0
-    slippage = turnover * float(block.get("slippage_pct_per_side", 0.0)) / 100.0
-    statutory = brokerage + stt + exchange + sebi + stamp + dp + gst
-    return {"brokerage": brokerage, "stt": stt, "exchange": exchange, "sebi": sebi, "stamp": stamp, "gst": gst,
-            "slippage": slippage, "statutory_and_broker": statutory, "total": statutory + slippage}
+# --- costs: the one futures / cash-equity formula (option_charges.tariff_round_trip, T-3385; the mirror copy is gone) -----
+def intraday_cost(entry: float, exit_price: float, quantity: int, side: str, block: dict) -> float:
+    """Rupees of one cash-equity intraday round trip (charges + the block's slippage). A missing rate raises: never 0."""
+    import option_charges
+    out = option_charges.tariff_round_trip(entry, exit_price, quantity, side, block, "equity_intraday")
+    if out is None:
+        raise ValueError("costs.yaml equity_intraday is missing a rate the charges formula needs")
+    return out["total"]
 
 
 def cost_in_r(entry: float, r_price: float, gross_r: float, side: str, block: dict, notional: float) -> tuple[float, float, int]:
@@ -96,7 +84,7 @@ def cost_in_r(entry: float, r_price: float, gross_r: float, side: str, block: di
     units = max(1, int(notional // entry))
     s = 1 if side == "CE" else -1
     exit_price = entry + s * gross_r * r_price
-    c = equity_costs(entry, exit_price, units, "BUY" if side == "CE" else "SELL", block)["total"]
+    c = intraday_cost(entry, exit_price, units, "BUY" if side == "CE" else "SELL", block)
     return c / (units * r_price), c, units
 
 
@@ -212,7 +200,8 @@ class OptionModel:
         step = nice_step(entry * self.step_pct / 100.0)
         strike = atm_strike(entry, step)   # T-967: the one ATM rule (an exact midpoint goes to the higher strike)
         opt = "CE" if side == "CE" else "PE"
-        close = shared.session.option_expiry_at(expiries[0])     # T-360: schedule (15:30, XD-007)
+        close = shared.session.option_expiry_at(                  # T-360 / T-3597: the index or stock option instant
+            expiries[0], index=is_index(self.underlying_name(symbol)))
         t0 = max((close - entry_ts).total_seconds() / (365 * 86400), 1e-6)
         t1 = max((close - (entry_ts + timedelta(minutes=minutes))).total_seconds() / (365 * 86400), 1e-6)
         p0 = bs_price(entry, strike, t0, vol, self.rate, opt)

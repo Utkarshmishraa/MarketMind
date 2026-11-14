@@ -174,15 +174,17 @@ def _fill_from_store(bars: List[Bar], store_root: Path, symbol: str, upto: date)
 
 
 async def fetch_today_minutes(client, base: str, auth: str, token: int, symbol: str, start: datetime,
-                              end: datetime, limiter: Optional[Limiter], segment: str = SEGMENT) -> List[Bar]:
+                              end: datetime, limiter: Optional[Limiter], segment: str = SEGMENT,
+                              caller: str = "signal-engine") -> List[Bar]:
     """GET ``{base}/api/market/historical/{token}/minute`` for ``[start, end]`` (source ``HIST``); bars outside the
     continuous session of ``segment`` are left out (T-1552: a leased option contract asks with ``FO``).
+    ``caller``: the X-MarketMind-Caller tag, i.e. the lane (config/kite_limits.yaml; T-3593's first-bar read is normal).
     Raises ``HistoricalFetchError`` (status 403 means the session is invalid; never retried here)."""
     fmt = "%Y-%m-%d %H:%M:%S"
     try:
         resp = await client.get(f"{base.rstrip('/')}/api/market/historical/{int(token)}/minute",
                                 params={"from": to_ist(start).strftime(fmt), "to": to_ist(end).strftime(fmt)},
-                                headers={"X-MarketMind-Caller": "signal-engine"})   # T-1313 caller tag
+                                headers={"X-MarketMind-Caller": caller})   # T-1313 caller tag
     except Exception as exc:                          # httpx.HTTPError and transport problems
         raise HistoricalFetchError(f"{symbol}: {type(exc).__name__}") from None
     if resp.status_code != 200:

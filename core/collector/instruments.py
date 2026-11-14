@@ -19,7 +19,7 @@ futures (``tiers``); the money is the previous session's close, so the set is fi
 T-3531 / T-3515 (owner 14 Nov 2026): capture priority for the strategy engine, five classes in this order: 1 every leg
 of every open personal position (``positions``), 2 the contracts the strategy engine is evaluating (``evaluating``, the
 hook list the ideas service publishes), 3 near the money of the shortlisted underlyings (``index_near_atm``,
-``stock_near_atm``), 4 wider strikes for spread wings and hedges (``wings``), 5 the rest by capacity (``futures``,
+``stock_near_atm``) and (T-3586) every underlying's current- and next-month futures (``near_futures``), 4 wider strikes for spread wings and hedges (``wings``), 5 the rest by capacity (``futures``,
 ``other_options``). BSE F&O (BFO) contracts of the configured underlyings (SENSEX, BANKEX) are part of the intended
 universe and rank as index underlyings (near the money first); their expiries, strikes and lots come only from the day's
 BFO instrument list. BSE session hours are NOT in the one session owner (shared.session has no BSE segment and no primary
@@ -186,13 +186,23 @@ class PlanRules:
     stock_strikes: int
     index_wing_strikes: int = 0       # T-3531 class 4: listed strikes each side kept for spread wings and hedges
     stock_wing_strikes: int = 0
+    future_months: int = 0            # T-3586: each underlying's nearest futures expiries pinned in class 3 (0 = none)
 
 
-TIERS = ("positions", "evaluating", "index_near_atm", "stock_near_atm", "wings", "futures", "other_options")
-# T-3531 (owner 14 Nov 2026): the five capture classes, in priority order, and the tiers each holds
-CLASSES = {"positions": 1, "evaluating": 2, "index_near_atm": 3, "stock_near_atm": 3, "wings": 4, "futures": 5,
-           "other_options": 5}
+TIERS = ("positions", "evaluating", "index_near_atm", "stock_near_atm", "near_futures", "wings", "futures",
+         "other_options")
+# T-3531 (owner 14 Nov 2026): the five capture classes, in priority order, and the tiers each holds. T-3586: the
+# current- and next-month futures (``near_futures``) sit in class 3 with near the money, ahead of the wings: at 8,700
+# slots near the money and the wings filled every slot and no future of any index or stock was captured.
+CLASSES = {"positions": 1, "evaluating": 2, "index_near_atm": 3, "stock_near_atm": 3, "near_futures": 3, "wings": 4,
+           "futures": 5, "other_options": 5}
 BANDS = ("near", "wings", "far", "future")
+# T-3579: the rotating share of the capture slots. Classes 1-3 (positions, evaluated contracts, near the money) are
+# pinned and never give up a slot; the rotating slots come off the end of the plan (classes 4-5) and go, each session
+# day, to the contracts of the remainder captured longest ago (never first), so every contract the slots cannot hold
+# is captured on some session days. Planned once each morning: the set never moves inside a session.
+ROTATION = "rotation"
+PINNED_TIERS = ("positions", "evaluating", "index_near_atm", "stock_near_atm", "near_futures")
 
 
 def _rings(universe: Sequence[Instrument], spot: Mapping[str, float]) -> Dict[tuple, Dict[float, int]]:
@@ -241,8 +251,10 @@ def tiers(universe: Sequence[Instrument], held: Set[int], rules: PlanRules,
     ...; CE and PE of a strike together), nearer expiry first, then the underlying's rank: indices in the one index-name
     order (shared.contracts.kite_names; BSE's SENSEX and BANKEX among them), stocks by the previous session's traded
     value (highest first; stocks without one after, by name). ``wings``: the same expiries and underlyings, the strikes
-    beyond near the money up to the wing strikes, ring by ring, indices first. Deterministic for the same day's list and
-    the same previous close."""
+    beyond near the money up to the wing strikes, ring by ring, indices first. T-3586 ``near_futures``: each
+    underlying's ``future_months`` nearest futures expiries (current month first), indices before stocks, stocks by
+    traded value; the later futures stay in ``futures``. Deterministic for the same day's list and the same previous
+    close."""
     spot, traded_value = dict(spot or {}), dict(traded_value or {})
     first = {int(t) for t in positions}
     second = {int(t) for t in evaluating} - first
@@ -252,9 +264,15 @@ def tiers(universe: Sequence[Instrument], held: Set[int], rules: PlanRules,
         if i.kind == "OPT":
             expiries.setdefault(i.underlying, set()).add(i.expiry)
     expiry_no = {u: {e: n for n, e in enumerate(sorted(es))} for u, es in expiries.items()}
-    stocks = sorted((u for u in expiries if u not in INDEX_SPOT_NAMES),
+    fut_expiries: Dict[str, Set[str]] = {}
+    for i in universe:
+        if i.kind == "FUT":
+            fut_expiries.setdefault(i.underlying, set()).add(i.expiry)
+    fut_no = {u: {e: n for n, e in enumerate(sorted(es))} for u, es in fut_expiries.items()}
+    stocks = sorted((u for u in set(expiries) | set(fut_expiries) if u not in INDEX_SPOT_NAMES),
                     key=lambda u: (traded_value.get(u) is None, -(traded_value.get(u) or 0.0), u))
     stock_rank = {u: n for n, u in enumerate(stocks[: max(0, int(rules.stock_underlyings))])}
+    every_stock = {u: n for n, u in enumerate(stocks)}
     rings = _rings(universe, spot)
     out: Dict[str, List[tuple]] = {t: [] for t in TIERS}
     for i in universe:
@@ -264,7 +282,12 @@ def tiers(universe: Sequence[Instrument], held: Set[int], rules: PlanRules,
             out["positions" if i.token in first else "evaluating"].append(((i.expiry, i.instrument_id), i))
             continue
         if i.kind == "FUT":
-            out["futures"].append(((i.expiry, i.underlying, i.tradingsymbol), i))
+            f = fut_no[i.underlying][i.expiry]
+            if f < rules.future_months:
+                rank = (0, index_roots.index(i.underlying)) if i.underlying in INDEX_SPOT_NAMES                     else (1, every_stock[i.underlying])
+                out["near_futures"].append(((f, *rank, i.tradingsymbol), i))
+            else:
+                out["futures"].append(((i.expiry, i.underlying, i.tradingsymbol), i))
             continue
         e = expiry_no[i.underlying][i.expiry]
         ring = rings[(i.underlying, i.expiry)][float(i.strike or 0.0)]
@@ -308,9 +331,45 @@ def split(ranked: Mapping[str, Sequence[Instrument]], engine_connections: int, o
     engine = max(0, min(int(engine_connections), KITE_CONNECTIONS_PER_KEY - 1))
     other = max(0, min(int(other_connections), KITE_CONNECTIONS_PER_KEY))
     per = max(0, min(int(per_connection), KITE_INSTRUMENTS_PER_CONNECTION))
-    todo = [i for t in TIERS for i in ranked.get(t, ())]
+    todo = [i for t in (*TIERS, ROTATION) for i in ranked.get(t, ())]
     lists = [todo[n * per:(n + 1) * per] for n in range(engine + other)]
     return [x for x in lists[:engine] if x], [x for x in lists[engine:] if x]
+
+
+def rotate(ranked: Mapping[str, Sequence[Instrument]], slots: int, share: float, last: Mapping[str, str],
+           day: date) -> Tuple[Dict[str, List[Instrument]], dict, Dict[str, str]]:
+    """T-3579: (the plan order with today's rotating window, the rotation facts, the updated ledger).
+
+    ``slots``: every capture slot of the extra connections (both keys). When the ranked contracts fit, nothing rotates.
+    Otherwise ``round(slots x share)`` slots (never a pinned class 1-3 slot: at most ``slots`` minus the pinned
+    contracts) leave the end of the plan and take the remainder's contracts least recently rotated in: never rotated
+    first, then by the oldest ``last`` day (instrument id -> ISO session day), then plan order. A contract already
+    rotated in on ``day`` comes first, so a restart in the session plans the same window. The ledger keeps only the
+    contracts still in the remainder today (an expired contract leaves it)."""
+    order = [i for t in TIERS for i in ranked.get(t, ())]
+    slots = max(0, int(slots))
+    pinned = sum(len(ranked.get(t, ())) for t in PINNED_TIERS)
+    iso = day.isoformat()
+    want = 0 if len(order) <= slots else min(int(round(slots * max(0.0, float(share)))), max(0, slots - pinned))
+    keep = order[: slots - want] if len(order) > slots else order
+    pool = order[len(keep):]
+    seen = {i.instrument_id: str(last.get(i.instrument_id) or "") for i in pool}
+    pos = {i.token: n for n, i in enumerate(pool)}
+    picked = sorted(pool, key=lambda i: (seen[i.instrument_id] != iso, seen[i.instrument_id] != "",
+                                         seen[i.instrument_id], pos[i.token]))[:want]
+    ledger = {k: v for k, v in seen.items() if v}
+    ledger.update({i.instrument_id: iso for i in picked})
+    chosen = {i.token for i in picked}
+    kept = {i.token for i in keep}
+    out: Dict[str, List[Instrument]] = {t: [i for i in ranked.get(t, ()) if i.token in kept] for t in TIERS}
+    out[ROTATION] = [i for i in pool if i.token in chosen]
+    rotated_before = sum(1 for i in pool if seen[i.instrument_id])
+    facts = {"day": iso, "share": float(share), "slots": want, "pool": len(pool), "today": len(out[ROTATION]),
+             "never_rotated": len(pool) - rotated_before - sum(1 for i in picked if not seen[i.instrument_id]),
+             "oldest_day": min((v for v in ledger.values()), default=None),
+             "cycle_sessions": -(-len(pool) // want) if want else None,
+             "tokens": [i.token for i in out[ROTATION]]}
+    return out, facts, ledger
 
 
 def classify(universe: Sequence[Instrument], held: Set[int], ranked: Mapping[str, Sequence[Instrument]],
@@ -360,7 +419,8 @@ def _tier_view(universe: Sequence[Instrument], tier_map: Mapping[str, Sequence[i
 def coverage(universe: Sequence[Instrument], subscribed: Set[int], received: Set[int], day: date,
              planned: int = 0, limits: Optional[dict] = None, tier_map: Optional[Mapping[str, Sequence[int]]] = None,
              planned_tokens: Optional[Set[int]] = None, band_map: Optional[Mapping[int, str]] = None,
-             last_seen: Optional[Mapping[int, float]] = None, full: bool = False) -> dict:
+             last_seen: Optional[Mapping[int, float]] = None, full: bool = False,
+             rotation: Optional[Mapping] = None) -> dict:
     """The subscribed-vs-intended record. ``subscribed``: tokens a CONNECTED port holds now (never the plan);
     ``received``: tokens with at least one packet today (``seen``). Gaps are named per (underlying, expiry), largest
     first. ``tier_map`` (tier -> candidate tokens): per tier the candidates, planned, subscribed and what was NOT planned
@@ -368,7 +428,8 @@ def coverage(universe: Sequence[Instrument], subscribed: Set[int], received: Set
     exchange and strike band: intended, planned, subscribed, seen) and ``by_exchange``; ``full`` (the stored record)
     adds ``groups`` per exchange / underlying / expiry / band with the last time a contract of it was seen
     (``last_seen``: token -> epoch) and the ``contracts`` subscribed and seen by canonical id. A count, never a claim
-    of complete capture."""
+    of complete capture. T-3579: ``rotation`` (``rotate``'s facts) adds ``rotation``: the rotating slots, the remainder
+    they rotate through, today's window and how much of it is subscribed and seen; ``full`` lists its contracts."""
     intended = {i.token: i for i in universe}
     sub = {t for t in subscribed if t in intended}
     got = {t for t in received if t in intended}
@@ -424,6 +485,12 @@ def coverage(universe: Sequence[Instrument], subscribed: Set[int], received: Set
                     "one packet today; intended = every NFO future and option of every live expiry and the BFO "
                     "futures and options of the configured BSE underlyings. A count of what was captured, never a "
                     "claim that the market was captured completely"}
+    if rotation:
+        window = [t for t in rotation.get("tokens") or () if t in intended]
+        out["rotation"] = {k: v for k, v in rotation.items() if k != "tokens"}
+        out["rotation"].update(subscribed=sum(t in sub for t in window), seen=sum(t in got for t in window),
+                               basis="pinned: positions, evaluated contracts, near the money; the rotating slots take "
+                                     "the rest, least recently captured first, one window per session day")
     if full:
         out["groups"] = [{"exchange": e, "underlying": u, "expiry": x, "band": b, **v,
                           "last_seen": (datetime.fromtimestamp(v["last_seen_epoch"], IST).isoformat(timespec="seconds")
@@ -433,6 +500,9 @@ def coverage(universe: Sequence[Instrument], subscribed: Set[int], received: Set
                                                                        BANDS.index(kv[0][3])))]
         out["contracts"] = {"subscribed": sorted(intended[t].instrument_id for t in sub),
                             "seen": sorted(intended[t].instrument_id for t in got)}
+        if rotation:
+            out["contracts"]["rotated"] = sorted(intended[t].instrument_id for t in rotation.get("tokens") or ()
+                                                 if t in intended)
     return out
 
 

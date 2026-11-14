@@ -1,0 +1,100 @@
+"""The options lane's qualification reads (split out of runner.py to keep each lane module small): NIFTY's 5-minute
+bars asked for by count for the regime router, and each trigger's qualification (qualify.judge) on its underlying's
+closed 15-minute history and today's 1-minute bars, read once per underlying. Bars that cannot be read fail closed."""
+from __future__ import annotations
+
+import asyncio
+import logging
+from datetime import date, datetime, timedelta
+
+import shared.session
+from ideas.ideas import my_strategies
+from ideas.ideas.option_lane import qualify
+from ideas.ideas.option_lane.types import LaneDeps
+
+_log = logging.getLogger(__name__)   # routed to the central Operations collector by shared.observability
+SCENARIO_OFF = "scenario_off"   # a baseline trigger whose scenario (B1 / R) the owner switched off (record.LOG_ONLY_CHECKS)
+
+
+REGIME_MAX_SESSIONS = 30    # the walk-back bound of the regime's bars (a read bound, not a trading value)
+SESSION_FIVE_MINUTE_BARS = 75   # a full CM session's 5-minute bars: only the first guess of how far back to ask
+
+
+async def nifty_regime_bars(deps: LaneDeps, nifty: int, day: date, at: datetime, bars: int) -> list:
+    """NIFTY's 5-minute bars asked for BY COUNT (owner 10 Nov 2026: "the same 260 closed 5-minute NIFTY bars as replay
+    ... request bars by count, exclude the forming candle"): from the open of the session ``k`` trading sessions before
+    ``day`` (shared.session: weekends, holidays and special sessions counted as the exchange does), ``k`` starting at
+    the sessions ``bars`` needs plus one and doubled until ``bars`` of them are CLOSED by ``at`` (the earliest trigger
+    close), at most REGIME_MAX_SESSIONS. The classifier then reads exactly the last ``bars`` closed ones
+    (qualify.regime_of); fewer after the bound = unknown, refused. A stable ``k`` keeps one cached series a day."""
+    k = -(-bars // SESSION_FIVE_MINUTE_BARS) + 1
+    schedule = getattr(deps, "schedule", None)   # the caller's loaded schedule (None: shared.session loads it)
+    while True:
+        got = await deps.bars(nifty, "5m", shared.session.fetch_start(
+            shared.session.oldest_kept_session(day, k, schedule=schedule), schedule=schedule))
+        if k >= REGIME_MAX_SESSIONS or qualify.closed_bars(got or [], at) >= bars:
+            return got or []
+        k = min(REGIME_MAX_SESSIONS, 2 * k)
+
+
+async def qualify_triggers(deps: LaneDeps, triggers: list, day: date, qcfg: dict, book=None) -> dict:
+    """{trigger id: qualify.Qualification} on each underlying's closed 15-minute history (``warm_days``) and today's
+    1-minute bars, read once per underlying. Bars that cannot be read fail closed (not qualified, said why)."""
+    token_of = {}
+    for t in triggers:
+        token = (t.signal or {}).get("token") or deps.index_tokens.get(t.root) or deps.tokens.get(t.root)
+        token_of[t.trigger_id] = int(token) if token is not None else None
+    nifty = deps.index_tokens.get("NIFTY")   # the market component's index and the router's classifier input
+    tokens = sorted({tok for tok in [*token_of.values(), nifty] if tok is not None})
+    warm_from = shared.session.fetch_start(day - timedelta(days=int(qcfg["warm_days"])), schedule=deps.schedule)
+    today = shared.session.fetch_start(day, schedule=deps.schedule)
+    routing = qcfg.get("by_regime") is not None and bool(triggers)
+    closes = {t.bar_close_at for t in triggers}   # a retried trigger keeps its first candle: its own close's regime
+    five = [nifty_regime_bars(deps, nifty, day, min(closes), int(qcfg["regime_bars"]))] \
+        if routing and nifty is not None else []
+    got = await asyncio.gather(*(deps.bars(tok, "15m", warm_from) for tok in tokens),
+                               *(deps.bars(tok, "1m", today) for tok in tokens), *five, return_exceptions=True)
+    series = {}
+    for i, tok in enumerate(tokens):
+        warm, minutes = got[i], got[len(tokens) + i]
+        if isinstance(warm, BaseException) or isinstance(minutes, BaseException):
+            _log.warning("option_lane_qualify_bars_unreadable token=%s", tok)
+            continue
+        series[tok] = my_strategies.series_of(warm or [], minutes or [], day, deps.schedule)
+    market = series.get(nifty) if nifty is not None else None
+    regimes: dict = {}
+    if routing:   # classified once per candle close, on NIFTY's 5-minute bars closed by that close
+        five_bars = got[-1] if five else None
+        if five_bars is None or isinstance(five_bars, BaseException):
+            _log.warning("option_lane_regime_bars_unreadable token=%s", nifty)
+            regimes = {c: ("unknown", {"why": "NIFTY 5-minute bars could not be read"}) for c in closes}
+        else:
+            regimes = {c: qualify.regime_of(five_bars, c, int(qcfg["regime_bars"])) for c in closes}
+            for c, (label, facts) in regimes.items():
+                if facts.get("closed_bars") is not None:
+                    _log.warning("option_lane_regime_too_few_bars close=%s closed_bars=%s needed=%s",
+                                 c.isoformat(), facts["closed_bars"], facts.get("needed"))
+    out = {}
+    for t in triggers:
+        r, i = regimes.get(t.bar_close_at, (None, None))
+        rule, routed = qualify.route(qcfg, r, i)
+        if rule is None:
+            out[t.trigger_id] = qualify.refused_by_regime(r, routed)
+            continue
+        entry = book.baseline_for(r) if book is not None else None
+        if entry is not None and not entry.enabled:   # the owner switched the baseline scenario (B1 / R) off
+            why = f"{entry.scenario_id} ({entry.name}) is switched off"
+            out[t.trigger_id] = qualify.Qualification(False, 0.0, f"Not alerted: {why}",
+                                                      {**routed, "agree": 0, "passed": False, "refusal": why,
+                                                       "scenario": entry.scenario_id}, SCENARIO_OFF)
+            continue
+        bars = series.get(token_of[t.trigger_id])
+        if not bars:
+            out[t.trigger_id] = qualify.Qualification(False, 0.0, "Not alerted: the underlying's bars could not be read",
+                                                      {**routed, "agree": 0, "passed": False,
+                                                       "refusal": "the underlying's bars could not be read"})
+            continue
+        tok = token_of[t.trigger_id]   # T-3594: an opening range on a provisional first bar says so
+        fb = deps.first_bar(tok, day) if deps.first_bar is not None and tok is not None else None
+        out[t.trigger_id] = qualify.judge(t, bars, rule, market, routed, first_bar=fb)
+    return out

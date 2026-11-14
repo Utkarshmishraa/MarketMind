@@ -31,7 +31,8 @@ import shared.data_dirs   # T-2519: the one list of the data folders
 from .config import MIA_ROOT, Config, ConfigError, load_config
 from .guard import apply_cpu_guard, gpu_evidence
 from .loop_lag import LoopLag
-from .health import build_health, capture_state, count_signals, disabled_config_health, disk_free_mb, readiness
+from .health import (build_health, capture_state, clock_skew_alarm, count_signals, disabled_config_health, disk_free_mb,
+                     late_ticks_view, readiness)
 from .types import Bar, MarketContext, Signal, SymbolState
 from .telemetry import emitter
 
@@ -232,6 +233,10 @@ class Engine:
         self._refill_locks: dict[str, asyncio.Lock] = {}
         self._gap_seq: dict[str, int] = {}
         self.refill_counts = {"deferred": 0, "due": 0, "retried": 0}
+        # T-3593: each stock's first bar from Kite's settled candle (collector/first_bar.py): the day, its records by
+        # symbol, the read in flight, and the stock signals sent today (the no-retract note counts them)
+        self.first_bar: dict = {"day": None, "by_symbol": {}, "running": False}
+        self._sent_today: dict[tuple[str, str], int] = {}   # (session, symbol) -> stock signals sent
 
     # -- lifecycle ------------------------------------------------------------------------------------------------
     async def start(self) -> None:
@@ -367,9 +372,9 @@ class Engine:
         T-3531: the order starts with every leg of every open position (``_position_tokens``) and the contracts the
         strategy engine published as under evaluation (``read_evaluating``); T-3515: BFO (SENSEX, BANKEX) is intended
         when ``capture.bfo`` is on, from the day's BFO list."""
-        from .capture_pool import read_evaluating
-        from .instruments import (IdentityBook, PlanRules, bands, intended_universe, resolve_ids, split, tier_tokens,
-                                  tiers)
+        from .capture_pool import read_evaluating, read_rotation, write_rotation
+        from .instruments import (KITE_INSTRUMENTS_PER_CONNECTION, IdentityBook, PlanRules, bands, intended_universe,
+                                  resolve_ids, rotate, split, tier_tokens, tiers)
         c = self.cfg.capture
         exchanges = ("NFO", "BFO") if c.bfo else ("NFO",)
         book = IdentityBook.for_day(self.insight_cache, day, exchanges)
@@ -378,21 +383,29 @@ class Engine:
         rules = PlanRules(index_expiries=c.index_expiries, index_strikes=c.index_strikes,
                           stock_underlyings=c.stock_underlyings, stock_expiries=c.stock_expiries,
                           stock_strikes=c.stock_strikes, index_wing_strikes=c.index_wing_strikes,
-                          stock_wing_strikes=c.stock_wing_strikes)
+                          stock_wing_strikes=c.stock_wing_strikes, future_months=c.future_months)
         spot, traded_value = self._previous_session(universe, day)
         positions = self._position_tokens(raw, day, universe)
         evaluating = resolve_ids(universe, read_evaluating(raw.root)[: c.evaluating_max])
         ranked = tiers(universe, held, rules, spot, traded_value, positions, evaluating)
+        # T-3579: a share of the slots rotates through what the plan cannot hold (classes 1-3 pinned), once per day
+        slots = (raw.extra_connections + raw.other_key_connections) * min(raw.per_connection,
+                                                                          KITE_INSTRUMENTS_PER_CONNECTION)
+        order, rotation, ledger = rotate(ranked, slots, c.rotation_share, read_rotation(raw.root), day)
+        if universe:
+            write_rotation(raw.root, day.isoformat(), ledger)
         # T-3408: the engine key's extras first, the rest of the same order on the second key (no contract on both)
-        lists, other = split(ranked, raw.extra_connections, raw.other_key_connections, raw.per_connection)
+        lists, other = split(order, raw.extra_connections, raw.other_key_connections, raw.per_connection)
         lists_of = ", ".join(f"{x} list {book.source[x]}" for x in exchanges if x in book.source)
         note = (f"no NFO instrument list for {day.isoformat()}: nothing extra subscribed" if not universe
                 else f"{lists_of}; {len(positions)} position legs and {len(evaluating)} evaluated contracts first; "
-                     "near the money from the previous close")
+                     "near the money from the previous close"
+                     + (f"; {rotation['today']:,} of {rotation['pool']:,} unplanned contracts rotated in today"
+                        if rotation["today"] else ""))
         if c.bfo and "BFO" in book.missing:
             note += f"; no BFO instrument list for {day.isoformat()}: BSE contracts not planned"
         raw.set_plan(day, universe, lists, note, tier_map=tier_tokens(ranked), other_lists=other,
-                     band_map=bands(universe, rules, spot))
+                     band_map=bands(universe, rules, spot), rotation=rotation)
 
     def _position_tokens(self, raw, day: date, universe) -> set:
         """T-3531 class 1: the tokens of every leg of every open personal position. The trades service leases each
@@ -562,6 +575,9 @@ class Engine:
             await self._maybe_rewarm(today, minute, past_idle)
         if getattr(self, "_refill_due", None) and self.auto_backfill and self.warmup["state"] == "done":
             self._run_due_refills(now)          # T-2494: retries and settled gap ends (never during the start-up replay)
+        if getattr(self, "first_bar", None) is not None and self.session_day == today and self.auto_backfill \
+                and self.warmup["state"] == "done":
+            self._first_bar_due(now)            # T-3593: the stocks' first bar from Kite's settled candle
         if self.session_day == today and time.monotonic() - self.last_flush >= self.cfg.data.bars_flush_minutes * 60:
             self.last_flush = time.monotonic()
             await self.flush_bars(today)
@@ -859,13 +875,15 @@ class Engine:
             emit("bars_flush_failed", error=type(exc).__name__)
 
     # -- REST back-fill (startup and gaps) -------------------------------------------------------------------------
-    async def _fetch(self, token: int, symbol: str, start: datetime, end: datetime, limiter) -> list[Bar]:
+    async def _fetch(self, token: int, symbol: str, start: datetime, end: datetime, limiter,
+                     caller: str | None = None) -> list[Bar]:
         if self.fetch is not None:
             return await self.fetch(token, symbol, start, end)
         import httpx
         base = os.environ.get(INSIGHT_DATA_BASE_ENV, INSIGHT_DATA_BASE_DEFAULT)
         async with httpx.AsyncClient(timeout=15.0) as client:
-            return await self._mods["warmup"].fetch_today_minutes(client, base, "", token, symbol, start, end, None)
+            return await self._mods["warmup"].fetch_today_minutes(client, base, "", token, symbol, start, end, None,
+                                                                  **({"caller": caller} if caller else {}))
 
     # -- T-2494: refills are held, serialised per symbol, retried, and wait for the gap's last minute to settle --------
     def _spawn_refill(self, coro) -> None:
@@ -992,20 +1010,7 @@ class Engine:
             self.warmup["rest_calls"] = getattr(limiter, "calls", 0)
             rec = m["bars"].reconcile(rt.today, hist, self.cfg.reconcile.tolerance_pct,
                                       self.cfg.reconcile.volume_tolerance_pct, upto=end + timedelta(minutes=1))
-            if rec.replace and self.parquet is not None:        # stored data is corrected; published signals are not
-                await asyncio.to_thread(self.parquet.replace_bars, sym, day, rec.replace)
-            history = await asyncio.to_thread(m["warmup"].load_minute_history, self._history_path(sym), day, sessions,
-                                              self.parquet.root if self.parquet is not None else None)
-            if rt.has_fut:
-                history = await self._overlay_index_volume(rt, history, day, limiter)
-            extra = await asyncio.to_thread(self._prev_extra, sym, history, day)
-            # T-2669: Kite's corrected minutes replace the partial live ones in memory too (later wins in the series).
-            # They used to reach only the stored file, and the next flush_bars rewrote that file from the in-memory
-            # partial bars: on 2 Nov every 11:03 / 11:04 bar stayed a partial TICKS bar (11:04: 2-5 ticks).
-            series = await asyncio.to_thread(self._build_series, sym, history,
-                                             [*rt.today, *rec.backfill, *rec.replace], day, rt.pdc, extra)
-            self._install(rt, series)
-            rt.hist_sessions = _session_count(history)
+            await self._merge_reconciled(rt, sym, day, rec, limiter, sessions)
             from . import bars_read
             bars_read.heal_holes(rt, start, end + timedelta(minutes=1))   # T-1176: this range now agrees with Kite
             if self._gap_seq.get(sym, 0) == seq and sym not in self._refill_due:   # T-2494: no newer gap waiting
@@ -1021,6 +1026,105 @@ class Engine:
                 emit("kite_session_invalid", where="backfill")
                 self._session_invalid = True
             return False
+
+    async def _merge_reconciled(self, rt: SymbolRuntime, sym: str, day: date, rec, limiter, sessions) -> None:
+        """Kite's minutes (``rec``: bars.reconcile) into the stored day and the in-memory series of ``sym``: the gap
+        refill's and the first bar's one path. Stored data and the series are corrected; published signals are not."""
+        m = self._mods
+        if rec.replace and self.parquet is not None:
+            await asyncio.to_thread(self.parquet.replace_bars, sym, day, rec.replace)
+        history = await asyncio.to_thread(m["warmup"].load_minute_history, self._history_path(sym), day, sessions,
+                                          self.parquet.root if self.parquet is not None else None)
+        if rt.has_fut:
+            history = await self._overlay_index_volume(rt, history, day, limiter)
+        extra = await asyncio.to_thread(self._prev_extra, sym, history, day)
+        # T-2669: Kite's corrected minutes replace the partial live ones in memory too (later wins in the series).
+        # They used to reach only the stored file, and the next flush_bars rewrote that file from the in-memory
+        # partial bars: on 2 Nov every 11:03 / 11:04 bar stayed a partial TICKS bar (11:04: 2-5 ticks).
+        series = await asyncio.to_thread(self._build_series, sym, history,
+                                         [*rt.today, *rec.backfill, *rec.replace], day, rt.pdc, extra)
+        self._install(rt, series)
+        rt.hist_sessions = _session_count(history)
+
+    # -- T-3593: every stock's first bar from Kite's settled candle (collector/first_bar.py) --------------------------
+    def _first_bar_due(self, now: datetime) -> None:
+        """Session loop: once today's first bar is final at Kite (shared.session.first_bar_final_at), read it for every
+        stock still provisional whose retry time has come; one pass in flight at a time."""
+        import shared.session
+        from . import first_bar
+        day = now.astimezone(IST).date()
+        fb = self.first_bar
+        if fb["day"] != day:
+            fb.update(day=day, by_symbol={}, running=False)
+            self._sent_today = {k: n for k, n in self._sent_today.items() if k[0] == day.isoformat()}
+        opened = _session_open_at(day)
+        if opened is None or fb["running"] or now < shared.session.first_bar_final_at(opened):
+            return
+        due = [sym for sym, rt in self.runtimes.items() if getattr(rt, "kind", None) == first_bar.STOCK
+               and hasattr(rt, "stack") and first_bar.wanted(fb["by_symbol"].get(sym), now)]
+        if due:
+            fb["running"] = True
+            self._spawn_refill(self._settle_first_bars(due, day, opened))
+
+    async def _settle_first_bars(self, symbols: list[str], day: date, opened: datetime) -> None:
+        settled = moved = failed = 0
+        try:
+            limiter = self._mods["warmup"].RateLimiter(self.cfg.warmup.rest_calls_per_second)
+            sessions = self._sessions_needed()
+            for sym in symbols:
+                if self.first_bar["day"] != day:
+                    return
+                ok = await self._settle_first_bar(sym, day, opened, limiter, sessions)
+                if ok:
+                    settled += 1
+                    moved += bool((self.first_bar["by_symbol"].get(sym) or {}).get("moved"))
+                else:
+                    failed += 1
+                    if self._session_invalid:
+                        break
+        finally:
+            self.first_bar["running"] = False
+            emit("first_bar_settled", symbols=len(symbols), settled=settled, moved=moved, failed=failed)
+
+    async def _settle_first_bar(self, sym: str, day: date, opened: datetime, limiter, sessions) -> bool:
+        """One stock: Kite's candle of the first minute in place of the tick-built one (in memory and stored), its
+        record kept. False: no candle yet or the read failed (asked again later, up to first_bar.ATTEMPTS)."""
+        from . import first_bar
+        from .bars import to_ist
+        lock = self._refill_locks.get(sym)
+        if lock is None:
+            lock = self._refill_locks[sym] = asyncio.Lock()
+        attempts = int((self.first_bar["by_symbol"].get(sym) or {}).get("attempts") or 0) + 1
+        async with lock:
+            rt = self.runtimes.get(sym)
+            if rt is None or not hasattr(rt, "stack"):
+                return False
+            self._session_invalid = False
+            try:
+                hist = await self._fetch(rt.token, sym, opened, opened, limiter, caller=first_bar.FIRST_BAR_CALLER)
+                kite = next((b for b in hist if to_ist(b.ts_open) == opened), None)
+                if kite is None:
+                    raise LookupError("no Kite candle for the first minute yet")
+                live = next((b for b in rt.today if to_ist(b.ts_open) == opened), None)
+                rec = self._mods["bars"].reconcile(rt.today, [kite], self.cfg.reconcile.tolerance_pct,
+                                                   self.cfg.reconcile.volume_tolerance_pct,
+                                                   upto=opened + timedelta(minutes=1))
+                if rec.replace or rec.backfill:
+                    await self._merge_reconciled(rt, sym, day, rec, limiter, sessions)
+                record, ok = first_bar.settle(live, kite, self.now(), self._sent_today.get((day.isoformat(), sym), 0)), True
+            except Exception as exc:                  # stays provisional, said; asked again after RETRY_S
+                if getattr(exc, "session_invalid", False):
+                    self._session_invalid = True
+                record, ok = first_bar.pending(attempts, type(exc).__name__, self.now()), False
+            self.first_bar["by_symbol"][sym] = record
+            if rt.scan is not None:
+                rt.scan.first_bar = record
+            return ok
+
+    def first_bar_record(self, sym: str) -> dict | None:
+        """Today's first-bar record of ``sym`` (None: not read yet today, provisional)."""
+        fb = self.first_bar
+        return fb["by_symbol"].get(sym) if fb.get("day") == self.now().astimezone(IST).date() else None
 
     def _on_gap(self, event) -> None:
         emit("gap_detected", symbols=len(event.symbols), minutes=len(event.minutes), seconds=round(event.seconds, 1),
@@ -1339,7 +1443,7 @@ class Engine:
         # send anything older than gateway.max_signal_age_min and stores it as STALE (evidence of the missed signal, never delivered).
         fresh = age_min <= self.cfg.gateway.max_signal_age_min or self.recovering
         return (not self.disabled and self.warmup["state"] == "done" or self.recovering) and not self.disk["low"] \
-            and not gap and not (skew is not None and abs(skew) > self.cfg.clock.max_skew_s) \
+            and not gap and not clock_skew_alarm(skew, self.cfg) \
             and fresh and rt.warm
 
     def _finish_single_bar_gap(self, rt: SymbolRuntime, bar5: Bar) -> None:
@@ -1409,6 +1513,11 @@ class Engine:
             "what": what, "error": type(task.exception()).__name__, "count": self.delivery_failures}})
 
     async def _deliver(self, sig: Signal) -> None:
+        if getattr(self.runtimes.get(sig.symbol), "kind", None) == "STOCK":   # T-3593: the first bar its levels rest on
+            from . import first_bar
+            sig = first_bar.label_signal(sig, self.first_bar_record(sig.symbol))
+            key = (sig.session, sig.symbol)
+            self._sent_today[key] = self._sent_today.get(key, 0) + 1
         result = await self.gateway.deliver(sig)
         emit("signal_delivered", symbol=sig.symbol, side=sig.side, delivery=result.get("delivery"))
 
@@ -1492,6 +1601,14 @@ class Engine:
             return []
         return self.state_store.signals(self._today().isoformat())
 
+    def _builders(self):
+        """T-3375: every live 1-minute bar builder (universe symbols and their futures, leased contracts, stream stocks)."""
+        for rt in self.runtimes.values():
+            yield getattr(rt, "builder", None)
+            yield getattr(rt, "fut_builder", None)
+        for rt in (*self.contracts.values(), *self.stream_stocks.values()):
+            yield getattr(rt, "builder", None)
+
     def health(self) -> dict:
         now = self.now()
         skew = round(statistics.median(self.skews), 3) if len(self.skews) >= 20 else None
@@ -1520,6 +1637,7 @@ class Engine:
         out["consumer_errors"] = {"ticks": self.collector.consumer_errors if self.collector else 0,
                                   "tick_loop": self.tick_loop_errors, "delivery": self.delivery_failures}
         out["loop_lag"] = self.loop_lag.summary()                                                # T-2992
+        out["late_ticks"] = late_ticks_view(self._builders())                                    # T-3375
         out["capture"] = capture_state(self.cfg, in_session, stats)
         out["readiness"] = readiness(stats, out["capture"])   # Kite auth / ticks flowing, apart from /health/live
         return out

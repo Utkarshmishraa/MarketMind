@@ -42,7 +42,8 @@ def test_a_bad_filter_row_is_refused():
 
 
 def test_dte_premium_liquidity_iv_and_delta_filters():
-    keep = lambda params: [(r["strike"], r["expiry"]) for r in cs.select(CHAIN, spot=1505, option_type="CE", now=NOW,
+    keep = lambda params: [(r["strike"], r["expiry"]) for r in cs.select(CHAIN, underlying="RELIANCE", spot=1505,
+                                                                          option_type="CE", now=NOW,
                                                                           params=params, rate=0.055)["kept"]]
     assert (1500, FAR) not in keep({"dte": {"min_sessions": 3, "max_sessions": 20}})
     assert keep({"premium": {"min": 5, "max": 35}}) == [(1500, NEAR), (1520, NEAR), (1480, NEAR)]
@@ -53,5 +54,5 @@ def test_dte_premium_liquidity_iv_and_delta_filters():
 
 
 def test_dropped_rows_say_why():
-    out = cs.select(CHAIN, spot=1505, option_type="CE", now=NOW, params={"premium": {"min": 5}}, rate=0.055)
+    out = cs.select(CHAIN, underlying="RELIANCE", spot=1505, option_type="CE", now=NOW, params={"premium": {"min": 5}}, rate=0.055)
     assert out["dropped"] == [{"strike": 1560, "expiry": NEAR, "reason": "premium: 2.0 outside {'min': 5}"}]

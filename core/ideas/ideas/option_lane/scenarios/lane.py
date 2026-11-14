@@ -25,7 +25,8 @@ from datetime import date, datetime, timedelta
 import shared.session
 from ideas.ideas import my_strategies
 from ideas.ideas.lifecycle import stable_id
-from ideas.ideas.option_lane import audit, check, contract as pick_contract, fire, fire_context, qualify, record
+from ideas.ideas.option_lane import audit, check, contract as pick_contract, fire, fire_context, qualify, qualify_read, \
+    record
 from ideas.ideas.option_lane.scenarios import evaluate, regime_state
 from ideas.ideas.option_lane.scenarios.view import View
 from ideas.ideas.simulate import contract_payload
@@ -94,8 +95,10 @@ async def views(deps, roots: list[str], day: date, at: datetime, win, qcfg: dict
         elif not minutes[tok]:
             out[root] = f"no {root} 1-minute bars today"
         else:
+            fb = getattr(deps, "first_bar", None)
             out[root] = View(root, at, day, win.opened, minutes[tok], series[tok],
-                             series.get(nifty) if nifty is not None else None, qcfg)
+                             series.get(nifty) if nifty is not None else None, qcfg,
+                             first_bar=fb(tok, day) if fb is not None else None)
     return out
 
 
@@ -130,7 +133,7 @@ async def run(at: datetime, deps, day: date, win, cfg: dict, xcfg: dict, book, b
         nifty = deps.index_tokens.get("NIFTY")
         needed = int(qcfg["regime_bars"]) + int(book.regime_states["lookback_bars"])
         try:
-            five = await runner.nifty_regime_bars(deps, nifty, day, at, needed) if nifty is not None else []
+            five = await qualify_read.nifty_regime_bars(deps, nifty, day, at, needed) if nifty is not None else []
         except Exception as exc:   # an unreadable series is an unknown regime: every scenario refuses with the reason
             _log.warning("option_lane_scenario_regime_bars_unreadable error=%s", type(exc).__name__)
             five = []

@@ -116,8 +116,15 @@ export function jobsFigure(batch) {
   const chain = rec(batch?.chain);
   const jobs = list(chain.jobs);
   if (!jobs.length) return batch ? {value: 'Not run', change: 'after close'} : null;
-  const ok = num(rec(chain.counts).ok) ?? jobs.filter(j => /^(SUCCESS|OK)/.test(up(j.status))).length;
-  return {value: `${ok} of ${jobs.length}`, change: dayWord(chain.session)};
+  const counts = rec(chain.counts);
+  const ok = num(counts.ok) ?? jobs.filter(j => /^(SUCCESS|OK)/.test(up(j.status))).length;
+  // System 14 Nov ("50 of 50" beside "51 done" and a failed job): a failed job is named, with succeeded / failed / done
+  const failedNames = jobs.filter(j => ['FAILED', 'TIMEOUT'].includes(up(j.status))).map(j => String(j.job || j.name || 'a job'));
+  const failed = num(counts.failed) ?? failedNames.length;
+  if (!failed) return {value: `${ok} of ${jobs.length}`, change: dayWord(chain.session)};
+  const done = jobs.length - (num(counts.not_run) ?? 0) - (num(counts.waiting) ?? 0);
+  return {value: `${failed} failed`, change: failedNames.length === 1 ? failedNames[0] : `${ok} succeeded`,
+    help: `${ok} succeeded · ${failed} failed${failedNames.length ? ` (${failedNames.join(', ')})` : ''} · ${done} of ${jobs.length} done · ${dayWord(chain.session)}`};
 }
 
 /**
@@ -259,9 +266,16 @@ export function healthKpis(summary, ready = true) {
   const verdict = readinessWords(rec(summary.board?.header).readiness);
   const byId = Object.fromEntries(summary.items.map(x => [x.id, x]));
   const worst = verdict.worst ? SHORT[verdict.worst.id] || verdict.worst.title : '';
+  // System 14 Nov ('Ready to trade' beside 'Market data stream not ready' on a weekend): off-market (the server's
+  // header.market_open false, from the session owner) a watch item is a check before the next session, named
+  const offMarket = rec(summary.board?.header).market_open === false;
+  const watchName = verdict.worst ? verdict.worst.title || worst : '';
+  const watchLine = offMarket
+    ? `${verdict.watch} ${verdict.watch === 1 ? 'check' : 'checks'} before the next session${watchName ? `: ${watchName}` : ''}`
+    : `${verdict.watch} to watch`;
   const readyKpi = {id: 'ready', label: 'Ready to trade', state: verdict.tone === 'info' ? 'info' : verdict.tone,
     value: verdict.state === 'fix' ? `${verdict.count} to fix` : verdict.state === 'ready' ? 'Ready' : 'Not checked',
-    change: verdict.state === 'fix' ? worst + (verdict.count > 1 ? ` +${verdict.count - 1}` : '') : verdict.state === 'ready' ? (verdict.watch ? `${verdict.watch} to watch` : 'all fine') : '',
+    change: verdict.state === 'fix' ? worst + (verdict.count > 1 ? ` +${verdict.count - 1}` : '') : verdict.state === 'ready' ? (verdict.watch ? watchLine : 'all fine') : '',
     help: verdict.title.replace(/ Opens System › Health\.$/, ''), source};
   const tile = (id, label) => {
     const x = byId[id];
@@ -269,7 +283,8 @@ export function healthKpis(summary, ready = true) {
     const fig = x.figure;
     const value = fig ? fig.value : x.word;
     const change = fig ? fig.change : '';
-    return {id, label, value, change: String(change || '').length <= 20 ? change : '', state: TONE[x.level] || 'info', help: x.text, source};
+    return {id, label, value, change: String(change || '').length <= 20 ? change : '', state: TONE[x.level] || 'info',
+      help: [x.text, fig?.help].filter(Boolean).join(' '), source};
   };
   return [readyKpi, tile('kite', 'Kite'), tile('services', 'Services'), tile('jobs', 'Tonight’s jobs'), tile('backups', 'Backups')];
 }

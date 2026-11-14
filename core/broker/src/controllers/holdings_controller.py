@@ -177,6 +177,17 @@ async def candle_history(
     return body
 
 
+# T-3383: the web front door's owner-read mark (core/web/lib/owner-private.mjs OWNER_READ_HEADER; a browser's own copy
+# is always removed there)
+OWNER_READ_HEADER = "x-marketmind-owner-read"
+OWNER_ONLY_LINE = "Trade ideas, AI notes and sizing are for the account owner only."
+
+
+def withhold_ideas(body: dict) -> dict:
+    """The chart view without its ideas part (a new dict; the prepared view is not changed)."""
+    return {**body, "alerts": {"status": "PRIVATE", "reason": OWNER_ONLY_LINE, "items": []}}
+
+
 _CHART_SYMBOL = r"^[A-Za-z0-9&\-_. ]+$"
 _CHART_EXCHANGE = r"^(NSE|BSE|NFO|BFO)?$"
 
@@ -205,13 +216,17 @@ async def chart_view_read(
     underlying_exchange: str = Query(default="", pattern=_CHART_EXCHANGE),
     oi: str = Query(default="", max_length=20, pattern=r"^[A-Za-z0-9 ]*$"),
     *,
+    request: Request,
     response: Response,
 ) -> dict:
     """Owner 8 Nov 2026 (Charts rebuild): the Charts page's ONE read per chart view (services/chart_view.py): candles,
     indicators and levels, the pair's underlying candles, the ideas priced on this chart, the OI figures when asked.
-    Prepared once per key and served from memory; a failed part names its reason."""
-    return await _chart_view(response, mine=False, symbol=symbol, interval=interval, range_key=range, exchange=exchange,
+    Prepared once per key and served from memory; a failed part names its reason. T-3383 (compliance): the ideas part
+    (entry, stop, targets) only on the owner's request (the web front door's owner-read mark, set for the owner alone);
+    anyone else gets the chart and its data with the ideas part withheld (fail closed: no mark, no ideas)."""
+    body = await _chart_view(response, mine=False, symbol=symbol, interval=interval, range_key=range, exchange=exchange,
                              underlying=underlying, underlying_exchange=underlying_exchange, oi=oi)
+    return body if request.headers.get(OWNER_READ_HEADER) == "1" else withhold_ideas(body)
 
 
 @router.get("/zerodha/chart/view/mine")
@@ -245,6 +260,18 @@ def candle_integrity_report(sample: int = Query(default=20, ge=1, le=200)) -> di
     from src.services.candle_sync import integrity_report
 
     return integrity_report(sample_limit=sample)
+
+
+@router.get("/zerodha/holdings/mutual-funds")
+def zerodha_mutual_funds(account: str | None = Query(default=None, max_length=16)) -> dict:
+    """T-3584: Kite's mutual fund units and SIPs per account (GET /mf/holdings + /mf/sips, read only), each account on
+    its own read, never added together. ``account``: a, b, both or a registered id; none = every account. Owner only at
+    the front door (the /zerodha/holdings/ prefix)."""
+    from src.services.mutual_funds_service import mutual_funds
+    try:
+        return mutual_funds(account)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
 @router.post("/zerodha/holdings/sync")

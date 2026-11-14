@@ -128,20 +128,26 @@ def entry_quote(quotes: list, start: datetime) -> Quote | None:
     return min((q for q in quotes if start <= q.at < start + QUOTE_WINDOW), key=lambda q: q.at, default=None)
 
 
-def fill_from_offers(asks: tuple, limit: float, lot: float, lots: int) -> tuple[int, float | None]:
-    """(whole lots filled, their average price) of a buy limit at ``limit`` for ``lots`` lots against the offers."""
-    usable = [(px, qty) for px, qty in sorted(asks) if px <= limit + 1e-9]
+def fill_from_book(levels: tuple, limit: float, lot: float, lots: int, side: str = "BUY") -> tuple[int, float | None, tuple]:
+    """(whole lots filled, their average price, the levels left) of a limit order for ``lots`` lots walking one side of
+    a recorded book: a BUY takes the offers priced at or below ``limit`` (cheapest first), a SELL the bids at or above it
+    (highest first). The one depth walk (single-leg entries here, multi-leg packages in backtest.research.package_fill):
+    the levels left are what a later leg on the same contract could still take."""
+    buy = side == "BUY"
+    book = sorted(levels, reverse=not buy)
+    usable = [(px, qty) for px, qty in book if (px <= limit + 1e-9 if buy else px >= limit - 1e-9)]
     filled = min(int(sum(qty for _px, qty in usable) // float(lot)), lots)
     if filled < 1:
-        return 0, None
+        return 0, None, tuple(book)
     left = want = filled * float(lot)
     cost = 0.0
-    for px, qty in usable:
-        take = min(float(qty), left)
+    rest = []
+    for px, qty in book:
+        take = min(float(qty), left) if (px, qty) in usable and left > 0 else 0.0
         cost, left = cost + take * px, left - take
-        if left <= 0:
-            break
-    return filled, cost / want
+        if qty - take > 0:
+            rest.append((px, int(qty - take)))
+    return filled, cost / want, tuple(rest)
 
 
 def exit_time(variant: str, start: datetime, plan_exit: datetime | None, close: datetime) -> datetime:
@@ -190,7 +196,7 @@ def simulate(*, ask: float, stop: float, target: float | None, bars: list, start
     entry = ask + slip
     q = entry_quote(quotes, start) if quotes is not None else None
     if q is not None:
-        filled, avg = fill_from_offers(q.asks, ask + slip, lot, lots)
+        filled, avg, _rest = fill_from_book(q.asks, ask + slip, lot, lots)
         base = {**base, "quote_source": SOURCE_RECORDED, "quote_missing": False, "filled_lots": filled,
                 "fill": NO_FILL if filled == 0 else PARTIAL if filled < lots else FULL}
         if filled == 0:

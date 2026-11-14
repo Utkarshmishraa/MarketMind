@@ -113,7 +113,10 @@ def test_chandelier_ratchets_up_and_never_down():
 
 
 def test_delivery_costs_come_off_in_rupees_percent_and_r():
-    block = {"stt_buy_pct": 0.1, "stt_sell_pct": 0.1}
+    # T-3385: a complete block (every rate the one formula needs; a missing rate is unknown, never 0), only STT non-zero
+    block = {"brokerage": {"pct_per_order": 0.0, "cap_rupees_per_order": 0}, "stt_buy_pct": 0.1, "stt_sell_pct": 0.1,
+             "nse_txn_pct": 0.0, "sebi_rupees_per_crore": 0, "stamp_buy_pct": 0.0, "dp_rupees_per_sell": 0, "gst_pct": 18,
+             "slippage_pct_per_side": 0.0}
     got = tp.net_of(100.0, 110.0, 95.0, block)
     # 1,000 shares; costs (1,00,000 + 1,10,000) x 0.1 % = 210; net 10,000 - 210 = 9,790
     assert got["cost_rs"] == pytest.approx(210)

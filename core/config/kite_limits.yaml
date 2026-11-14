@@ -31,8 +31,10 @@ families:
 # the signal engine's capture warm-up and gap refills, the minute chain recorder, and decisions' market provider (the
 # /api/market/quotes the server's portfolio live prices read for open positions). bulk: candle refreshes, history
 # backfills, research and start-up warm-ups. Every other tag is normal. An ARCHITECT choice, not a Kite rule.
+# T-3507: the lanes order the waiters of EVERY process for the shared slot (kite_limiter._grant_in), not only inside
+# market-data; server-positions is the broker's own /portfolio/positions read (broker_positions).
 lanes:
-  urgent: [signal-engine, insight-recorder, orchestrator]
+  urgent: [signal-engine, insight-recorder, orchestrator, server-positions]
   bulk: [orchestrator-candles, backtest, replay-lab, jobs, insight-last-session, insight-signal-warm, insight-chain-warm]
 # Bounded wait for a Kite slot (T-3506, 13 Nov 2026 review: the queue was unbounded and a read could wait forever).
 # max_waiters: callers waiting at once in ONE process's queue of one endpoint family and key (kite_limiter.LaneGate);
@@ -46,6 +48,15 @@ queue:
     urgent: 30
     normal: 60
     bulk: 600
+# Bulk history spread (owner decision D2, 14 Nov 2026: "use both keys and make it 2x faster"; docs/DECISIONS.md): bulk-lane
+# /instruments/historical reads go round-robin across every logged-in key, each key through its OWN historical budget
+# above (the two keys are two separate Zerodha accounts, each with its own documented 3 req/s), so no key exceeds its
+# target. enabled: false = the fixed bulk routing of before (the tracked key first). bench_seconds_after_429: a key that
+# answers HTTP 429 leaves the bulk rotation this long (its read still fails RATE_LIMITED, never re-sent on another key).
+# UNCALIBRATED: an ARCHITECT cool-down (5 minutes, far above Kite's own rest kite_limiter.RATE_LIMIT_REST_MAX_S), not tuned.
+bulk_spread:
+  enabled: true
+  bench_seconds_after_429: 300
 # Historical candles: the most calendar days asked of Kite in ONE request, by interval (T-1548, 24 Oct 2026). The one
 # place this cap lives: read through shared/contracts/kite_history.py by the server's live-chart pager
 # (chart_history_service) and backtest/tools/fetch_history.py; the other fetchers keep smaller chunk sizes of their

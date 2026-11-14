@@ -203,7 +203,7 @@ def scored(monkeypatch):
     """qualify.judge answering from each Lane's ``scores`` (root -> score; below 3 does not qualify)."""
     lanes: list = []
 
-    def judge(trigger, bars, cfg, market=None, routed=None):
+    def judge(trigger, bars, cfg, market=None, routed=None, first_bar=None):
         score = lanes[-1].scores[trigger.root]
         ok = score >= 3
         return qualify.Qualification(ok, score, "Qualified: test" if ok else "Not alerted: 1 of 4 agree (min 3): test",

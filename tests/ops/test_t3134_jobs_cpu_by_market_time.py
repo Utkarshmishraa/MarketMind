@@ -203,7 +203,7 @@ def test_the_watchdog_holds_no_copy_of_the_numbers():
 def test_compose_starts_at_the_session_value_with_memory_capped_and_no_worker_override():
     jobs = yaml.safe_load((ROOT / "deploy" / "docker" / "compose.yaml").read_text(encoding="utf-8"))["services"]["jobs"]
     assert float(jobs["cpus"]) == SESSION
-    assert jobs["mem_limit"] == "12g"   # owner 12 Nov 2026 21:45 (was 4608m): the VM memory budget (tests/ops/test_memory_budget.py)
+    assert jobs["mem_limit"] == jobs["memswap_limit"]   # the size itself: the VM memory budget (tests/ops/test_memory_budget.py, T-3379)
     assert "MIA_BACKTEST_WORKERS" not in jobs["environment"]
 
 
@@ -220,10 +220,12 @@ def test_the_workers_rule_fits_the_measured_memory_off_market_and_in_session(mon
     in_session = inc.worker_count(config, SESSION_DAY.astimezone(timezone.utc), cpus=int(SESSION))
     assert in_session == min(off, int(SESSION) // 2) and off >= 2   # half the CPUs in session, never above off-market
     # T-3480 (13 Nov 2026): a worker measured at ~656 MB (backtest.tools.worker_memory), budgeted at worker_memory_mb, plus
-    # the parent's merge, below the rebuild's 92 % stop of the 12 GB jobs limit
+    # the parent's merge, below the rebuild's 92 % stop of the jobs limit (compose.yaml, T-3379)
     par = config["parallel"]
     assert par["worker_memory_mb"] >= 656
-    assert off * par["worker_memory_mb"] + par["memory_headroom_mb"] <= 0.92 * 12288
+    limit = yaml.safe_load((ROOT / "deploy" / "docker" / "compose.yaml").read_text(encoding="utf-8"))["services"]["jobs"]["mem_limit"]
+    assert str(limit).endswith("g")
+    assert off * par["worker_memory_mb"] + par["memory_headroom_mb"] <= 0.92 * float(str(limit)[:-1]) * 1024
 
 
 def test_raising_max_workers_does_not_move_the_gate_version(tmp_path, monkeypatch):

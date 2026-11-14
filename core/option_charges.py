@@ -77,7 +77,12 @@ def _paper_base(raw: dict, date_type) -> dict:
     """One dated base: its fallback percent, or (T-3132) ``friction_table: true``, the measured table instead."""
     table = raw.get("friction_table") is True
     return {"version": str(raw["version"]), "from_session": date_type.fromisoformat(str(raw["from_session"])),
-            "friction_table": table,
+            "friction_table": table, "stop_exit": raw.get("stop_exit") is True,   # T-3369: the measured stop exit
+            "execution_excess": raw.get("execution_excess") is True,   # T-3370: the owner's measured market-order excess
+            # T-3370 (b, c): from paper_costs/4 the paper ledger also prices option-sell and cash-equity rows after costs
+            # and settles an index option held into its expiry at the final settlement price
+            "option_sell": raw.get("option_sell") is True, "equity": raw.get("equity") is True,
+            "expiry_settlement": raw.get("expiry_settlement") is True,
             "fallback_pct_of_premium_per_side": None if table else float(raw["fallback_pct_of_premium_per_side"])}
 
 
@@ -86,6 +91,8 @@ def costs_on_base(costs: dict, base: dict | None) -> dict:
     fallback percent. A percent base: that percent. A friction-table base: the measured table. The ONE place a base is
     applied, so a session keeps its stored basis whichever screen prices it (finding 6: old sessions are never rewritten)."""
     slip = dict((costs or {}).get("slippage") or {})
+    slip["stop_exit"] = bool(base is not None and base.get("stop_exit"))   # T-3369: from paper_costs/4 on
+    slip["execution_excess"] = bool(base is not None and base.get("execution_excess"))   # T-3370: from paper_costs/4 on
     if base is not None and base.get("friction_table"):
         slip["friction_table"] = True
     else:
@@ -346,6 +353,41 @@ def tariff_charges(kind: str | None, product: str | None, buy_value: float, sell
     return {"segment": segment, **rounded, "total": round(sum(rounded.values()), d)}
 
 
+# -- T-3385: THE round trip of a futures or cash-equity trade on one block (the backtest, research tools, the stock card) --
+BLOCK_TARIFF = {"futures": ("FUTURE", None), "equity_intraday": ("EQUITY", "MIS"), "equity_delivery": ("EQUITY", "CNC")}
+
+
+def tariff_round_trip(entry: float, exit_price: float, quantity: float, side: str, block: dict | None, name: str,
+                      *, exchange: str | None = None, symbol: str | None = None) -> dict | None:
+    """One round trip of ``quantity`` units on the costs.yaml block ``name`` (futures / equity_intraday /
+    equity_delivery) with the rates ``block`` (a dated block of :func:`schedule_for` where the rates are dated): BUY
+    buys at ``entry`` and sells at ``exit_price``, SELL sells first and buys back. The charges are :func:`tariff_charges`
+    (one brokerage per side's order); on top, the block's ``slippage_pct_per_side`` % of each side's value (cash equity,
+    an UNCALIBRATED fallback). The futures block has no slippage line: its slippage is 0, said in ``slippage_basis``.
+    None when a rate the formula needs is missing (UNAVAILABLE, never 0): the copies this replaced read it as 0."""
+    if name not in BLOCK_TARIFF or not isinstance(block, dict) or side not in ("BUY", "SELL") \
+            or not all(_real(v) for v in (entry, exit_price, quantity)):
+        return None
+    kind, product = BLOCK_TARIFF[name]
+    open_v, close_v = entry * quantity, exit_price * quantity
+    buy, sell = (open_v, close_v) if side == "BUY" else (close_v, open_v)
+    parts = tariff_charges(kind, product, buy, sell, [buy, sell], {name: block}, exchange, symbol)
+    if parts is None:
+        return None
+    if "slippage_pct_per_side" in block:
+        pct = _rate({"b": block}, "b", "slippage_pct_per_side")
+        if pct is None:
+            return None
+        slippage, basis = round((buy + sell) * pct / 100.0, 2), f"costs.yaml {name}.slippage_pct_per_side {pct:g} %"
+    elif kind == "FUTURE":
+        slippage, basis = 0.0, "none: costs.yaml futures has no slippage line"
+    else:
+        return None
+    return {**parts, "quantity": quantity, "buy_value": round(buy, 2), "sell_value": round(sell, 2),
+            "slippage": slippage, "slippage_basis": basis, "statutory_and_broker": parts["total"],
+            "total": round(parts["total"] + slippage, 2)}
+
+
 def slippage_floor(costs: dict | None, tick: float | None = None) -> float | None:
     """T-1614: the per-unit, per-side slippage floor: one tick of the contract. ``tick`` = the contract's own tick_size
     (Kite instrument master) when known and positive; else costs.yaml ``slippage.min_rupees_per_unit_per_side``
@@ -516,6 +558,52 @@ def _slippage_basis(price: float, spread, costs: dict | None, symbol, at) -> dic
     return {"basis": "FALLBACK_PCT"}
 
 
+# -- T-3369 (board review 12 Nov 2026, risk-costs F2): what an exit AT A STOP costs, measured ----------------------------
+def execution_excess_pct(is_index: bool, table: dict | None = None) -> float:
+    """The friction table's measured excess of the owner's real orders over the quoted half-spread, % of premium per
+    side (``execution_excess``: index MARKET orders, stock LIMIT orders), only for a group the table says it ``charged``
+    and never below 0. The one reader (the research tools read it here too)."""
+    table = table or load_friction() or {}
+    excess = table.get("execution_excess") or {}
+    group = "INDEX|MARKET" if is_index else "STOCK|LIMIT"
+    if group not in (excess.get("charged") or ()):
+        return 0.0
+    value = ((excess.get("groups") or {}).get(group) or {}).get("excess_mean")
+    return max(float(value), 0.0) if _real(value) else 0.0
+
+
+def stop_overrun(costs: dict | None, kind: str = "STOP_HIT") -> dict | None:
+    """costs.yaml ``stop_exit.overrun_r.<kind>`` (mean, max, n: R beyond the stop level, measured), with the block's
+    status and source; None (UNAVAILABLE) when the block, the kind or its mean is missing."""
+    block = (costs or {}).get("stop_exit")
+    row = ((block or {}).get("overrun_r") or {}).get(kind) if isinstance(block, dict) else None
+    if not isinstance(row, dict) or not _real(row.get("mean")) or row["mean"] < 0:
+        return None
+    return {**row, "kind": kind, "status": block.get("status"), "source": block.get("source")}
+
+
+def stop_exit_per_unit(price: float, half_spread: float | None, risk_per_unit: float | None, costs: dict | None,
+                       symbol: str | None = None, kind: str = "STOP_HIT") -> dict | None:
+    """The exit side of a stop, rupees per unit: the larger of the side's modelled half-spread (``half_spread``, from
+    :func:`slippage_per_unit`) and the measured mean overrun beyond the level (``stop_overrun`` R x ``risk_per_unit``,
+    the trade's initial risk in premium: the overrun was measured from the first recorded bid at or below the level,
+    so it already holds the spread; no double count), plus the measured execution excess of a real index market order
+    (an SL-M exit) on ``price``. {per_unit, overrun_per_unit, excess_per_unit, basis}; None when the overrun or a
+    needed input is unknown (UNAVAILABLE, never 0)."""
+    over = stop_overrun(costs, kind)
+    if over is None or not _real(price) or not _real(half_spread) or not _real(risk_per_unit):
+        return None
+    overrun = float(over["mean"]) * abs(float(risk_per_unit))
+    pct = execution_excess_pct(option_class(symbol) not in ("STOCK", UNMEASURED))
+    excess = float(price) * pct / 100.0
+    basis = (f"stop exit: the larger of the half-spread and the measured mean overrun {over['mean']:g} R "
+             f"({kind}, n {over.get('n')}, worst {over.get('max')} R; {over.get('status') or 'status unknown'})")
+    if excess:
+        basis += f", plus the measured index market-order excess {pct:g} % of premium"
+    return {"per_unit": max(float(half_spread), overrun) + excess, "overrun_per_unit": round(overrun, 4),
+            "excess_per_unit": round(excess, 4), "basis": basis}
+
+
 def _slippage_per_unit(price: float, spread: float | None, cfg: dict, tick: float | None = None, symbol=None,
                        at=None) -> float | None:
     """T-1614: the one helper slippage_per_unit (at least one tick of the contract). A costs config without a slippage
@@ -527,8 +615,20 @@ def _slippage_per_unit(price: float, spread: float | None, cfg: dict, tick: floa
     return 0.0 if per_unit is None else per_unit
 
 
+def _excess_pct(costs_cfg: dict | None, symbol: str | None) -> float:
+    """T-3370 (board review 12 Nov 2026, risk-costs F3): the owner's real index MARKET orders cost the measured excess
+    over the quoted half-spread (friction_table.json execution_excess) on top of the spread, on every side priced as a
+    market order, when the config's slippage block says ``execution_excess`` (paper_costs/4 on, the backtest); a stop
+    exit priced by stop_exit_per_unit already holds it (no double count). Stock LIMIT orders are not charged (the table
+    says so: unfilled limits are missing, a favourably selected figure). 0.0 when off."""
+    if not ((costs_cfg or {}).get("slippage") or {}).get("execution_excess"):
+        return 0.0
+    return execution_excess_pct(option_class(symbol) not in ("STOCK", UNMEASURED))
+
+
 def costs_for(entry: float, exit: float, lot_size: int, lots: int, costs_cfg: dict, spread=None,
-              exchange: str | None = None, symbol: str | None = None, *, at_entry=None, at_exit=None) -> dict:
+              exchange: str | None = None, symbol: str | None = None, *, at_entry=None, at_exit=None,
+              stop_exit: str | None = None, risk: float | None = None, side: str = "BUY") -> dict:
     """Round-trip cost breakdown (rupees) for buying ``lots`` lots at ``entry`` and selling at ``exit``.
 
     T-1250: moved here from backtest.outcomes. Charges come from the one formula :func:`charges` (T-955): exchange-aware (``exchange`` BFO, or a
@@ -537,10 +637,15 @@ def costs_for(entry: float, exit: float, lot_size: int, lots: int, costs_cfg: di
     ``spread`` is the quoted bid-ask spread in premium points: a number (same at both sides), a dict
     ``{"entry": x, "exit": y}``, or ``None`` (the measured table or the config's fallback). A side the table does not
     measure gives ``total`` None too: unmeasured is never priced as nothing. ``at_entry`` and ``at_exit`` narrow the table's
-    cell by time of day; ``slippage_sides`` says what each side read.
+    cell by time of day; ``slippage_sides`` says what each side read. T-3369: ``stop_exit`` (STOP_HIT or TRAILING_STOP_HIT, shared.contracts.event_kinds) says the
+    exit is a stop; when the config's slippage block says ``stop_exit`` (paper cost base paper_costs/4 on, the backtest)
+    and the exit side is unquoted, that side is :func:`stop_exit_per_unit` on ``risk`` (premium per unit to the initial
+    stop); unknown is UNAVAILABLE (``total`` None).
+    T-3370 (b): ``side`` SELL is an option WRITTEN at ``entry`` and bought back at ``exit``: the sale (STT) is the entry,
+    the purchase (stamp duty) the exit; the slippage arithmetic per side is the same.
     """
     qty = int(lot_size) * int(lots)
-    buy_value, sell_value = entry * qty, exit * qty
+    buy_value, sell_value = (exit * qty, entry * qty) if side == "SELL" else (entry * qty, exit * qty)
     orders = ((costs_cfg or {}).get("brokerage") or {}).get("orders_per_round_trip")
     parts = (charges(buy_value, sell_value, costs_cfg, int(orders), exchange, symbol)
              if isinstance(orders, (int, float)) and not isinstance(orders, bool) else None)
@@ -551,9 +656,23 @@ def costs_for(entry: float, exit: float, lot_size: int, lots: int, costs_cfg: di
     places = decimals(costs_cfg)
     sides = (_slippage_per_unit(entry, s_entry, costs_cfg, None, symbol, at_entry),
              _slippage_per_unit(exit, s_exit, costs_cfg, None, symbol, at_exit))
-    slippage = round(sum(side or 0.0 for side in sides) * qty, places)
     basis = {"entry": _slippage_basis(entry, s_entry, costs_cfg, symbol, at_entry),
              "exit": _slippage_basis(exit, s_exit, costs_cfg, symbol, at_exit)}
+    if stop_exit and s_exit is None and ((costs_cfg or {}).get("slippage") or {}).get("stop_exit"):
+        at_stop = (stop_exit_per_unit(exit, sides[1], risk, costs_cfg, symbol, stop_exit)
+                   if sides[1] is not None else None)
+        sides = (sides[0], None if at_stop is None else at_stop["per_unit"])
+        basis["exit"] = {**basis["exit"], "stop_exit": None if at_stop is None else at_stop["basis"]}
+    else:
+        at_stop = None
+    pct = _excess_pct(costs_cfg, symbol)
+    if pct:
+        add = (entry * pct / 100.0, 0.0 if at_stop is not None else exit * pct / 100.0)
+        sides = tuple(None if s is None else s + a for s, a in zip(sides, add))
+        for name, a in zip(("entry", "exit"), add):
+            if a:
+                basis[name] = {**basis[name], "execution_excess_pct": pct}
+    slippage = round(sum(side or 0.0 for side in sides) * qty, places)
     table_side = any(b["basis"] == "FRICTION_TABLE" for b in basis.values())
     out = {"quantity": qty, "buy_value": round(buy_value, places), "sell_value": round(sell_value, places),
            **{k: (parts or {}).get(k) for k in PARTS}, "slippage": slippage,
@@ -566,16 +685,18 @@ def costs_for(entry: float, exit: float, lot_size: int, lots: int, costs_cfg: di
 
 def trade_net(entry: float, exit_price: float, lot_size: int, costs: dict, *, risk: float | None = None,
               entry_quoted: bool = False, exit_quoted: bool = False, exchange: str | None = None,
-              symbol: str | None = None, at_entry=None, at_exit=None) -> dict:
-    """T-3132 (finding 5): THE net of one long-premium trade of 1 lot: every screen that shows an after-costs figure calls
+              symbol: str | None = None, at_entry=None, at_exit=None, stop_exit: str | None = None,
+              side: str = "BUY") -> dict:
+    """T-3132 (finding 5): THE net of one option trade of 1 lot (T-3370: ``side`` SELL = written, then bought back): every screen that shows an after-costs figure calls
     this, so one trade on the same fills shows one figure. ``entry_quoted`` / ``exit_quoted``: that fill already crossed
     a recorded quote, so only the per-unit floor is added (no double count of the spread); an unquoted side pays the
     slippage of ``costs``. ``risk``: premium per unit from entry to the initial stop, for ``net_r``. Figures that cannot
     be computed are None, never 0."""
     qty = int(lot_size)
-    gross = round((exit_price - entry) * qty, 2)
+    gross = round((-1 if side == "SELL" else 1) * (exit_price - entry) * qty, 2)
     spread = {"entry": 0.0 if entry_quoted else None, "exit": 0.0 if exit_quoted else None}
-    out = costs_for(entry, exit_price, qty, 1, costs, spread, exchange, symbol, at_entry=at_entry, at_exit=at_exit)
+    out = costs_for(entry, exit_price, qty, 1, costs, spread, exchange, symbol, at_entry=at_entry, at_exit=at_exit,
+                    stop_exit=stop_exit, risk=risk, side=side)   # T-3369: an unquoted stop exit pays its measured overrun
     total = out["total"]
     if total is None:
         return {"gross_rupees": gross, "charges": None, "slippage": None, "costs_rupees": None, "net_rupees": None,
@@ -584,3 +705,30 @@ def trade_net(entry: float, exit_price: float, lot_size: int, costs: dict, *, ri
     return {"gross_rupees": gross, "charges": out["statutory_and_broker"], "slippage": out["slippage"],
             "costs_rupees": round(float(total), 2), "net_rupees": net,
             "net_r": round(net / (risk * qty), 4) if risk and qty else None, "slippage_sides": out["slippage_sides"]}
+
+
+def settlement_net(entry: float, settle_price: float, lot_size: int, costs: dict, *, side: str = "BUY",
+                   exercise_stt: float | None = 0.0, risk: float | None = None, entry_quoted: bool = False,
+                   exchange: str | None = None, symbol: str | None = None, at_entry=None) -> dict:
+    """T-3370 (c): the net of 1 lot of an option HELD INTO its expiry and settled in cash at ``settle_price`` (its
+    intrinsic value at the final settlement price; 0 when it expires worthless). Only the entry was a traded order: its
+    charges (:func:`charges`, one order; a bought option pays stamp duty, a written one the sale STT) and its slippage
+    (the per-side arithmetic of :func:`costs_for`). The settlement is no order: no brokerage, exchange or SEBI charge
+    and no slippage; a bought option exercised in the money pays ``exercise_stt`` (fo_settlement.exercise_stt: costs.yaml
+    stt.exercised_pct_of_intrinsic of the expiry day on intrinsic x quantity; NSE/FATAX/73524 rate, payable by the
+    purchaser; NSE/FATAX/41919 value = settlement price minus strike). ``exercise_stt`` None (rate unknown) or a missing
+    rate gives ``net_rupees`` None, never 0."""
+    qty = int(lot_size)
+    gross = round((-1 if side == "SELL" else 1) * (settle_price - entry) * qty, 2)
+    value = entry * qty
+    parts = charges(0.0 if side == "SELL" else value, value if side == "SELL" else 0.0, costs, 1, exchange, symbol)
+    per_unit = _slippage_per_unit(entry, 0.0 if entry_quoted else None, costs, None, symbol, at_entry)
+    out = {"gross_rupees": gross, "charges": None, "slippage": None, "exercise_stt": exercise_stt,
+           "costs_rupees": None, "net_rupees": None, "net_r": None}
+    if parts is None or per_unit is None or exercise_stt is None:
+        return out
+    slippage = round((per_unit + entry * _excess_pct(costs, symbol) / 100.0) * qty, decimals(costs))
+    total = round(parts["total"] + slippage + float(exercise_stt), 2)
+    net = round(gross - total, 2)
+    return {**out, "charges": parts["total"], "slippage": slippage, "costs_rupees": total, "net_rupees": net,
+            "net_r": round(net / (risk * qty), 4) if risk and qty else None}

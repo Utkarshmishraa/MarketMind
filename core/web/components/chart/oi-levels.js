@@ -20,6 +20,10 @@ export const OI_TOGGLES = [
 export const OI_DEFAULT = Object.freeze(Object.fromEntries(OI_TOGGLES.map(t => [t.id, false])));
 
 /** The index whose option chain fits the chart: a pair's underlying, else the chart itself; null for anything else. */
+/** T-3272: the OI figures come in the one chart view only while an OI switch is on (an index chart, or an option's
+ *  index): the symbol to ask for, or '' (no OI read). */
+export const oiAsked = (sym, on) => (sym && Object.values(on || {}).some(Boolean) ? sym : '');
+
 export function oiSymbol(view, pair) {
   const s = String(pair ? pair.underlying?.symbol || '' : view?.indexSeries ? view.chartSymbol || '' : '').toUpperCase();
   return INDEX_SYMBOLS.includes(s) ? s : null;

@@ -167,11 +167,12 @@ def _rupees(kind, entry, exit_price, side, lot_size, costs_cfg, symbol=None, bas
     entry, exit_price, lot = _num(entry), _num(exit_price), _num(lot_size)
     if kind != "OPTION" or costs_cfg is None or entry is None or exit_price is None or not lot or lot <= 0:
         return dict(_NO_MONEY)
-    if str(side or "BUY").upper() != "BUY":   # the costs model is long premium
+    from ideas.paper_ledger import net_of, priced_side
+    if not priced_side(kind, side, base):   # T-3370: a written option from the base with option_sell (paper_costs/4)
         return dict(_NO_MONEY)
     try:
-        from ideas.paper_ledger import net_of
-        money = net_of(entry, exit_price, lot, costs_cfg, base, entry_quoted, exit_quoted, symbol, None, at_entry, at_exit)
+        money = net_of(entry, exit_price, lot, costs_cfg, base, entry_quoted, exit_quoted, symbol, None, at_entry, at_exit,
+                       side=str(side or "BUY").upper())
     except Exception as exc:   # a missing / broken cost file must not fake a rupee figure
         _log.warning("session_outcomes_costs_unavailable error=%s", type(exc).__name__)
         return dict(_NO_MONEY)
@@ -526,6 +527,7 @@ def build_row(idea: dict, outcome_row: dict | None, store_mode: str, costs_cfg: 
     return {
         "idea_id": idea.get("idea_id"), "symbol": idea.get("symbol"), "tradingsymbol": contract.get("tradingsymbol"),
         "strike": contract.get("strike"), "option_type": contract.get("option_type") or contract.get("instrument_type"),   # T-1062 links
+        "expiry": contract.get("expiry"),   # T-3370 (c): the paper ledger settles an index option held into it
         "kind": idea.get("kind"), "side": side, "family": idea.get("family"), "horizon": idea.get("horizon"),
         OVERNIGHT_GAP_ENTRY: gap_entry,
         "provenance": provenance(idea, store_mode, stored), "status": idea.get("status"),

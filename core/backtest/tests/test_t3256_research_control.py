@@ -123,7 +123,8 @@ def test_the_control_enters_both_sides_on_every_nth_candle_through_the_one_trade
 
 def test_every_graded_oscillator_row_has_its_control_and_controls_are_never_rules():
     keys = {rr.control_key(r): n for n, r in CONTROLS.items()}
-    assert set(CONTROLS) == {"CONTROL_EVERY3_INDEX", "CONTROL_EVERY3_STOCKS", "CONTROL_EVERY3_FAST_INDEX", "CONTROL_EVERY3_FAST_STOCKS"}
+    assert set(CONTROLS) == {"CONTROL_EVERY3_INDEX", "CONTROL_EVERY3_STOCKS", "CONTROL_EVERY3_FAST_INDEX", "CONTROL_EVERY3_FAST_STOCKS",
+                             "CONTROL_RETUNE_INDEX", "CONTROL_RETUNE_STOCKS"}   # T-3442: the retune search's own controls
     assert len(keys) == len(CONTROLS)
     for name, row in ROWS.items():
         if row["ticket"] == "T-3249":

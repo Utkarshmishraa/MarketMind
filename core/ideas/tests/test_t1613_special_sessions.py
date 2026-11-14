@@ -87,7 +87,7 @@ def test_budget_day_is_a_pre_cas_session_in_replays_and_counts():
     assert s.window(BUDGET, "FO") == (time(9, 15), time(15, 30))
     assert s.window(BUDGET, "CM_CAS") == (time(9, 15), time(15, 30))
     assert s.window(BUDGET, "FO", "preopen") == (time(9, 0), time(9, 8))
-    assert ms.option_expiry_at(BUDGET, s) == at(BUDGET, 15, 30)
+    assert ms.option_expiry_at(BUDGET, s, index=True) == at(BUDGET, 15, 30)
     engine = MarketSessionEngine()
     assert engine.current_session(at(BUDGET, 10, 0)) is MarketSession.ACTIVE
     assert engine.current_session(at(BUDGET, 15, 31)) is MarketSession.POST_MARKET

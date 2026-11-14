@@ -98,4 +98,27 @@ describe('MVP 028 System › Strategies', () => {
     expect(b1.sentence).toContain('top reasons: setup did not qualify 2');
     expect(strategyKpis(null, {loading: true}).every(k => k.loading)).toBe(true);
   });
+
+  it('T-3579: the collector card shows today’s rotating window only when one runs', () => {
+    const row = body => strategyCards(body).find(c => c.id === 'collector').rows.find(r => r.key === 'rotation');
+    expect(row(BODY)).toBeUndefined();
+    const rotation = {today: 435, pool: 30000, subscribed: 430, seen: 400, never_rotated: 29000, cycle_sessions: 69};
+    const r = row({...BODY, collector: {...BODY.collector, coverage: {...BODY.collector.coverage, rotation}}});
+    expect(r.label).toBe('Rotating today');
+    expect(r.sentence).toContain('430 subscribed, 400 updated');
+    expect(r.sentence).toContain('about 69 sessions');
+  });
+
+  it('the collector card shows late ticks: the total and the top symbols in one short line', () => {
+    const row = body => strategyCards(body).find(c => c.id === 'collector').rows.find(r => r.key === 'late');
+    expect(row(BODY)).toBeUndefined();   // an older collector does not report them: no row
+    const top = Array.from({length: 10}, (_, i) => ({symbol: `BAJAJFINSV${i}`, count: 1200 - i}));
+    const r = row({...BODY, collector: {...BODY.collector, late_ticks: {total: 15000, top}}});
+    expect([r.label, r.value]).toEqual(['Late ticks', '15,000']);
+    expect(r.sentence.startsWith('After the bar closed: BAJAJFINSV0 1,200, BAJAJFINSV1 1,199')).toBe(true);
+    expect(r.sentence.length).toBeLessThan(100);
+    expect(r.sentence).toMatch(/\+\d more$/);
+    const none = row({...BODY, collector: {...BODY.collector, late_ticks: {total: 0, top: []}}});
+    expect([none.value, none.sentence]).toEqual(['0', 'No tick came after its bar closed']);
+  });
 });

@@ -79,6 +79,7 @@ IMPLEMENTATION_FILES = (
     "backtest/core/gate_store.py", "backtest/core/incremental.py", "backtest/core/stats.py",
     "backtest/core/stored_universe.py",   # T-2756: the one liquidity rule; the stored-bars universe it builds
     "backtest/data/fo_list_monthly.json",   # T-2756: the monthly NSE F&O lists fo_member reads
+    "backtest/data/fo_lots.json",   # T-3127: the dated NSE lots an exited F&O stock is scaled by
     "backtest/baseline.py",
     "backtest/outcomes.py", "backtest/selection/__init__.py", "backtest/selection/regime.py",
     "backtest/splits.py", "strategy_lab/stats.py",
@@ -90,6 +91,7 @@ IMPLEMENTATION_FILES = (
     "config/event_calendar.yaml", "config/option_guide.yaml",   # 5 Nov: read by shared/contracts/option_facts.py
     # T-3021: the 44 EMA family runs the live rule's own code, so the rule and its settings are backtest inputs
     "backtest/core/ema44.py", "collector/__init__.py", "collector/bars.py", "collector/config.py",
+    "collector/first_bar.py",   # T-3593: the scanner's first-bar view (collector/scanner.py imports it)
     "collector/indicators.py", "collector/replay_walk.py", "collector/rules.py", "collector/scanner.py",
     "collector/state.py", "collector/telemetry.py", "collector/types.py", "signal_mode.py", "shared/data_dirs.py",
     "config/signal_engine.yaml",
@@ -116,7 +118,8 @@ FAMILY_PARTS = {
     "44 EMA pullback": {
         "families": ("INTRADAY_44EMA_PULLBACK",), "roots": ("backtest.core.ema44",),
         "files": ("backtest/core/ema44.py", "collector/__init__.py", "collector/bars.py", "collector/config.py",
-                  "collector/indicators.py", "collector/replay_walk.py", "collector/rules.py", "collector/scanner.py",
+                  "collector/first_bar.py", "collector/indicators.py", "collector/replay_walk.py", "collector/rules.py",
+                  "collector/scanner.py",
                   "collector/state.py", "collector/telemetry.py", "collector/types.py", "shared/data_dirs.py",
                   "signal_mode.py", "config/signal_engine.yaml"),
         "layers": ("MODELLED", "REAL_OPTION"), "trial_roots": False},
@@ -261,6 +264,20 @@ def load_strategies(path: Path | None = None) -> dict[str, Any]:
             raise ValueError(f"family {name}: maps to an UNPROVEN class but is marked {spec['status']}")
     library["config_version"] = sha256(raw).hexdigest()[:12]
     return library
+
+
+def family_status(library: dict, family: str | None) -> str:
+    """T-3567 (owner 14 Nov 2026, "why unmapped"): THE status of one replayed family, for every reader (the gate
+    printout, certify, the family ladder). config/strategies.yaml ``families.<F>.status`` when the library lists it;
+    a family it does not list (the paper trials of ideas/ideas/paper_trials.py and the signal engine's
+    INTRADAY_44EMA_PULLBACK, whose status lives in their pre-registrations and the display-only family evidence file) is UNPROVEN, the
+    library's own rule for a family no published class maps (header of strategies.yaml). Never PUBLISHED_PRIOR without
+    a library row, so such a family can never become eligible (fail closed). Deliberately not in VERSIONED_HERE and no
+    strategies.yaml rows were added: it changes no cell, and a strategies.yaml row would start a new rule version
+    (ideas/rule_version.py) and a new paper sample for INTRADAY_44EMA_PULLBACK."""
+    row = ((library or {}).get("families") or {}).get(family or "")
+    status = row.get("status") if isinstance(row, dict) else None
+    return status if status in STATUSES else "UNPROVEN"
 
 
 # The hash input of every routing mode: the Batch 2 mode name, kept as a literal (T-2351 deleted that mode) because

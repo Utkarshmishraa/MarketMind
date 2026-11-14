@@ -174,9 +174,10 @@ stt:
   # Union Budget 2026-27, effective 1 Apr 2026: options STT 0.10 % -> 0.15 % of premium, SELL side only.
   # Source: zerodha.com/charges ("0.15% on sell side (on premium)"); ICICI Direct / Outlook Money budget notes.
   sell_side_pct_of_premium: 0.15
-  # Paid by the buyer on intrinsic value if a long option is EXERCISED (held to expiry ITM). MIA exits
-  # before expiry (an intraday option idea exits at the F&O close from E-4, T-1610 options.same_day_exit_due), so
-  # the labeller does not apply it.
+  # Paid by the PURCHASER on the intrinsic value (settlement price minus strike, NSE/FATAX/41919, from 1 Sep 2019)
+  # x quantity when a long option is EXERCISED (held to expiry in the money); 0.15 % from 1 Apr 2026 (NSE/FATAX/73524
+  # 4(b), re-read 14 Nov 2026). Charged by shared.contracts.fo_settlement.exercise_stt: a real leg held into expiry
+  # (T-3518) and, from paper_costs/4, a paper index option held into expiry (T-3370, ideas/paper_ledger.py).
   exercised_pct_of_intrinsic: 0.15
 
 exchange:
@@ -220,6 +221,29 @@ slippage:
   # T-1614: the floor is one tick of THE CONTRACT (option_charges.slippage_floor): its own Kite tick_size when the
   # contract carries one (0.01 for those stock options), else this value.
   min_rupees_per_unit_per_side: 0.05
+  # T-3370 (board review 12 Nov 2026, risk-costs F3): the owner's real index MARKET orders cost more than the quoted
+  # half-spread. MEASURED, UNCALIBRATED: config/friction_table.json execution_excess (the one place the value lives,
+  # rebuilt by backtest.tools.friction_table): INDEX|MARKET real cost 0.399 % of premium per side against a quoted half
+  # 0.129 %, excess 0.27 %, n 134 orders over 14 sessions, one trader, one rising market, 30 s quotes; stock LIMIT orders
+  # are not charged (unfilled limits are missing). true charges that excess on every market-order side of
+  # option_charges.costs_for (a stop exit already holds it). Off here (live planning keeps the quoted spread); the paper
+  # ledger and the backtest turn it on from paper cost base paper_costs/4 (config/paper_ledger.yaml).
+  execution_excess: false
+
+# T-3369 (board review 12 Nov 2026, risk-costs F2): an exit AT A STOP is a market order sent once the level trades, so it
+# fills beyond the level. MEASURED, UNCALIBRATED (one rising market, Kite quotes, not independent; no falling or panic
+# market in the sample): the T-3132 cost audit of 6 Nov 2026 (local-data/reviews/2026-11-06-alert-review/cost-audit.txt,
+# "first recorded bid at or below the level, overrun in R"), the paper ledger's option stop exits, overrun beyond the
+# level in R of the trade's initial risk. The mean is charged (option_charges.stop_exit_per_unit: the larger of it and the
+# side's half-spread, plus the friction table's measured index market-order excess); max and n are shown beside it.
+# Read by the card's loss at stop (risk_budget), Room today and open risk (shared.contracts.daily_budget) always, and by
+# the paper ledger and the backtest on an unquoted stop exit from paper cost base paper_costs/4 (config/paper_ledger.yaml).
+stop_exit:
+  status: UNCALIBRATED
+  source: "T-3132 cost audit 6 Nov 2026: paper ledger option stop exits priced at the first recorded bid at or below the level"
+  overrun_r:
+    STOP_HIT: {mean: 0.042, max: 0.73, n: 182}            # initial stops: 11 over 0.25 R, 1 over 0.5 R
+    TRAILING_STOP_HIT: {mean: 0.068, max: 1.08, n: 335}   # trailing stops: 33 over 0.25 R, 10 over 0.5 R, 1 over 1 R
 
 rounding:
   # Contract notes round each statutory charge to 2 decimals (STT to the rupee on the contract note);

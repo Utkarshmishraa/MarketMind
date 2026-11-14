@@ -61,6 +61,9 @@ class LaneDeps:
     schedule: object = None                         # shared.session.Schedule (None: the loaded one)
     pending: dict = field(default_factory=dict)     # trigger_id -> Trigger whose price read failed (kept across closes)
     mine: object = None                             # my_strategies.Settings (None: read config/my_strategies.yaml)
+    # T-3588: {family: my_strategies.library_grade} of the setups (priority_list.setup_grades, the priority list's one grade
+    # source). None: no setup is graded (a replay, a test): its alerts say Not graded, never an assumed grade
+    grades: dict | None = None
     # T-3291 capture: called each close with every contract the lane picked (contract payloads); the live lane keeps
     # their quotes taped for the rest of the session. None: nothing followed (a replay, a test)
     follow: Callable[[list[dict]], None] | None = None
@@ -70,6 +73,9 @@ class LaneDeps:
     # T-3362: the session's F&O ban status (ideas.ideas.ban_gate.status on the service's ban list store; called on a
     # worker thread). None: no ban store (a replay, a test): the ban check is not judged, as ban_gate says
     ban: Callable[[date], dict | None] | None = None
+    # T-3594: (instrument token, session) -> the underlying's GET /bars first_bar block (ideas.bar_source.first_bar). None:
+    # not known (a replay, a test): no opening range is labelled provisional
+    first_bar: Callable[[int, date], dict | None] | None = None
 
 
 @dataclass(frozen=True)

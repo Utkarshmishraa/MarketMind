@@ -221,6 +221,7 @@ class SyncMixin:
             except Exception as exc:  # noqa: BLE001 - handled under the lock below
                 error = exc
             self.reads.note_read(account_reads.POSITIONS, error is None)
+            self._last_read_refused = account_reads.peer_refused(error)   # T-3600: the broker is starting
             if error is None:
                 body = await self._with_accounts(client, body, now)   # T-3313: further accounts, tracking only
             self._note_kite_read(body, error, now)
@@ -272,7 +273,9 @@ class SyncMixin:
                     # the first failure warns with what happens next; repeats are counted; the next good read logs
                     # personal_positions_unavailable_recovered with the count and the outage length
                     next_try = (max(self.cfg.poll_seconds, POLL_FLOOR_SECONDS) if price_alerts
-                                else self._offhours_wait(now, failures=self._offhours_failures + 1))
+                                else self._offhours_wait(now, failures=self._offhours_failures + 1,
+                                                         refused=self._refused_failures + 1
+                                                         if self._last_read_refused else 0))
                     self._read_incident.failed("", type(exc).__name__, next_try_s=f"{next_try:g}",
                                                kept="last_good_positions")
                     self._missing.clear()   # T-408: missing-position reads are counted afresh after a failed read
@@ -299,13 +302,16 @@ class SyncMixin:
         """Owner 8 Nov 2026: the last Kite positions read as the check against Kite compares it (the last good rows,
         when they were read, and the latest failure). Kept in memory only, never stored or logged."""
         if error is None and body is not None:
-            self.kite_read = {"body": {k: body.get(k) for k in ("net", "as_of", "book_current", "book_session")},
+            # T-3584: + which accounts this read covers (an account not read has no Kite m2m, never 0)
+            self.kite_read = {"body": {k: body.get(k) for k in ("net", "as_of", "book_current", "book_session",
+                                                                "accounts_read")},
                               "at": _iso(now), "error": None}
         else:
             self.kite_read = {**(self.kite_read or {}), "error": str(error)[:200] if error else "no answer"}
 
     def changed(self, reason: str) -> None:
         """Owner 8 Nov 2026: tell each listener that what the Trades view shows may have changed (a pass, a tick, a plan)."""
+        self._change_seq += 1   # T-3428: an off-market kept positions body is not served past its window any more
         for fn in list(self.on_change):
             try:
                 fn(reason)

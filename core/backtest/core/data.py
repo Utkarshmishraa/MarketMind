@@ -846,9 +846,12 @@ def coverage_end(now: datetime, kind: str, provisional: date | None = None) -> d
 
 async def _historical(client, base: str, headers: dict, pacer: Pacer, token: int, interval: str,
                       start: datetime, end: datetime, chunk_days: int, config: dict,
-                      continuous: bool = False) -> list[list]:
+                      continuous: bool = False, oi: bool = False) -> list[list]:
     """Kite candles of one token through market-data, in ``chunk_days`` requests. T-3393 ``continuous``: Kite's
-    continuous futures day series (market-data answers it labelled KITE_CONTINUOUS; anything else is refused)."""
+    continuous futures day series (market-data answers it labelled KITE_CONTINUOUS; anything else is refused).
+    T-3250 ``oi``: Kite's ``oi=1`` (https://kite.trade/docs/connect/v3/historical/, retrieved 2026-11-14: "Pass 1 to get
+    OI data"; each record then carries a 7th value, the open interest), asked for F&O contracts only; the store keeps
+    the 7th column per bar as Kite sent it (rows are Kite lists; readers take the first six)."""
     fetch = config.get("fetch") or {}
     rows, cursor = [], start
     while cursor < end:
@@ -859,7 +862,8 @@ async def _historical(client, base: str, headers: dict, pacer: Pacer, token: int
             response = await _get(client, f"{base_url()}/api/market/historical/{token}/{interval}",
                                   params={"from": cursor.astimezone(IST).strftime("%Y-%m-%d %H:%M:%S"),
                                           "to": chunk_end.astimezone(IST).strftime("%Y-%m-%d %H:%M:%S"),
-                                          **({"continuous": "true"} if continuous else {})},
+                                          **({"continuous": "true"} if continuous else {}),
+                                          **({"oi": "true"} if oi else {})},
                                   headers={"X-MarketMind-Caller": "backtest"})   # T-1313 caller tag
             if response.status_code != 200:
                 check_answer(response)   # T-1739: a dead login stops the run at once, never retried per symbol
@@ -1091,6 +1095,62 @@ def fo_monthly_list(spec: dict | None) -> FoMonthlyList | None:
             hit = ((st.st_mtime_ns, st.st_size), FoMonthlyList(json.loads(path.read_text(encoding="utf-8"))))
             _FO_LISTS[str(path)] = hit
     except (OSError, ValueError):
+        return None
+    return hit[1]
+
+
+LOT_EXACT, LOT_NEAREST = "NSE_FO_BHAVCOPY_LOT", "NSE_FO_BHAVCOPY_LOT_NEAREST_EXPIRY"
+
+
+class FoLots:
+    """T-3127: backtest/data/fo_lots.json (backtest.tools.fo_monthly_list --lots): the lot NSE printed for each stock
+    contract on each UDiFF F&O bhavcopy day (from 8 Jul 2024), as change points [expiry, first file day, lot]."""
+
+    def __init__(self, payload: dict) -> None:
+        self.first = date.fromisoformat(payload["first"]) if payload.get("first") else None
+        self.rows = {s: [(date.fromisoformat(e), date.fromisoformat(f), int(n)) for e, f, n in rows]
+                     for s, rows in (payload.get("lots") or {}).items()}
+
+    def lot(self, symbol: str, session: date, expiry: date) -> tuple[int, str] | None:
+        """(lot, basis) of ``symbol``'s contract expiring ``expiry``, as printed on the latest file day at or before
+        ``session`` (never a later one). No such contract printed: the lot of the live contract (listed by then, not
+        expired) whose expiry is nearest ``expiry``, labelled NEAREST_EXPIRY. None: no file printed one (before the
+        first UDiFF file, or a stock with no contract live then)."""
+        if self.first is None or session < self.first:
+            return None
+        live: dict[date, int] = {}
+        for e, f, n in self.rows.get(symbol) or ():
+            if f <= session <= e:
+                live[e] = n   # rows are in file-day order: a later revision of the same contract wins
+        if not live:
+            return None
+        if expiry in live:
+            return live[expiry], LOT_EXACT
+        near = min(live, key=lambda e: (abs((e - expiry).days), e))
+        return live[near], LOT_NEAREST
+
+    def inputs(self, symbol: str) -> list:
+        """The rows of ``symbol`` (an incremental unit's input: a revised lot recomputes that stock only)."""
+        return [[e.isoformat(), f.isoformat(), n] for e, f, n in self.rows.get(symbol) or ()]
+
+
+_FO_LOTS: dict[str, tuple[tuple, FoLots]] = {}
+
+
+def fo_lots(spec: dict | None) -> FoLots | None:
+    """The configured lots file (``fo_membership.lots.file``, under backtest/); None when not configured or unreadable,
+    so an exited stock's sessions stay NOT_EVALUATED (LOT_NOT_KNOWN)."""
+    rel = (spec or {}).get("file")
+    if not rel:
+        return None
+    path = Path(__file__).resolve().parents[1] / str(rel)
+    try:
+        st = path.stat()
+        hit = _FO_LOTS.get(str(path))
+        if hit is None or hit[0] != (st.st_mtime_ns, st.st_size):
+            hit = ((st.st_mtime_ns, st.st_size), FoLots(json.loads(path.read_text(encoding="utf-8"))))
+            _FO_LOTS[str(path)] = hit
+    except (OSError, ValueError, KeyError):
         return None
     return hit[1]
 
@@ -1777,7 +1837,7 @@ async def fetch(config: dict | None = None, root: Path | None = None, symbols: l
                         try:
                             rows = await _historical(client, base, headers, pacer, contract.instrument_token,
                                                      opts.get("interval", "minute"), start, end,
-                                                     int(opts.get("chunk_days", 55)), config)
+                                                     int(opts.get("chunk_days", 55)), config, oi=True)
                         except (httpx.HTTPError, ValueError, KeyError) as exc:
                             failed += 1
                             log.warning("backtest_fetch_failed", extra={"log_event": "backtest_fetch_failed",

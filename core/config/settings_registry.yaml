@@ -1184,7 +1184,9 @@ settings:
     stock_strikes: 5
     index_wing_strikes: 30
     stock_wing_strikes: 10
+    future_months: 2
     evaluating_max: 1000
+    rotation_share: 0.05
     bfo: true
     bfo_underlyings: [SENSEX, BANKEX]
     coverage_every_s: 300
@@ -1204,7 +1206,7 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: 'T-3408 (owner 12 Nov 2026 21:00, two Kite keys): other_key_connections run on the logged-in key the engine''s connection is NOT on, with the next contracts of the same order (collector.instruments.split: no contract on two keys); idle and shown as not captured while that key is not logged in; staged at 1 for 13 Nov; owner 14 Nov 2026: medium capture, 1 extra connection on the engine key + 2 on the second key, 2900 each (~8,700 contracts). Staged for the first session (12 Nov 2026): one extra connection of 1000 contracts; the full universe is extra_connections 2 and per_connection 2900 (the 9 Nov NFO list holds 41 220 contracts, so even 3 x 3000 cannot hold it all and the coverage record names the rest). Load controls, UNCALIBRATED, not market values. T-3302 (owner 12 Nov 2026: "keep only what is required, or discard after, the data that is not needed"): keep_raw_sessions trading sessions of whole raw days (owner example 10; 0 = keep all), then the raw ticks outside the keep-forever set (picked / watched / alerted contracts, positions, indices, index futures, index options within near_money_pct of the day''s range) are reduced to 1-minute bars and a per-minute bid/ask/OI summary; an original is deleted only after the reduced copy verified and the archive holds both on D: and on the external drive (collector/raw_retention.py, job raw_retention). budget_warn_days / budget_act_days: the System disk-budget lines. Retention and disk plumbing, UNCALIBRATED. T-3531 / T-3515 (owner 14 Nov 2026): the capture classes in priority order (collector.instruments.TIERS): 1 every leg of every open personal position (the trades service''s tier-D position leases and the keep ledger), 2 the contracts the strategy engine publishes as under evaluation (POST /capture/evaluating, at most evaluating_max, taken at the next morning plan), 3 near the money (the order above), 4 spread wings and hedges out to index_wing_strikes / stock_wing_strikes listed strikes each side, 5 the rest by capacity; bfo + bfo_underlyings add BSE F&O (instrument list exchange BFO; expiries, strikes and lots from that list) ranked as index underlyings, captured but never judged quiet because shared.session has no BSE session (fail closed); coverage_every_s rewrites the stored coverage record (capture/coverage-<day>.json: intended, planned, subscribed, seen and last seen per exchange / underlying / expiry / strike band). Load controls, UNCALIBRATED, not market values.'
+  note: 'T-3408 (owner 12 Nov 2026 21:00, two Kite keys): other_key_connections run on the logged-in key the engine''s connection is NOT on, with the next contracts of the same order (collector.instruments.split: no contract on two keys); idle and shown as not captured while that key is not logged in; staged at 1 for 13 Nov; owner 14 Nov 2026: medium capture, 1 extra connection on the engine key + 2 on the second key, 2900 each (~8,700 contracts). Staged for the first session (12 Nov 2026): one extra connection of 1000 contracts; the full universe is extra_connections 2 and per_connection 2900 (the 9 Nov NFO list holds 41 220 contracts, so even 3 x 3000 cannot hold it all and the coverage record names the rest). Load controls, UNCALIBRATED, not market values. T-3302 (owner 12 Nov 2026: "keep only what is required, or discard after, the data that is not needed"): keep_raw_sessions trading sessions of whole raw days (owner example 10; 0 = keep all), then the raw ticks outside the keep-forever set (picked / watched / alerted contracts, positions, indices, index futures, index options within near_money_pct of the day''s range) are reduced to 1-minute bars and a per-minute bid/ask/OI summary; an original is deleted only after the reduced copy verified and the archive holds both on D: and on the external drive (collector/raw_retention.py, job raw_retention). budget_warn_days / budget_act_days: the System disk-budget lines. Retention and disk plumbing, UNCALIBRATED. T-3531 / T-3515 (owner 14 Nov 2026): the capture classes in priority order (collector.instruments.TIERS): 1 every leg of every open personal position (the trades service''s tier-D position leases and the keep ledger), 2 the contracts the strategy engine publishes as under evaluation (POST /capture/evaluating, at most evaluating_max, taken at the next morning plan), 3 near the money (the order above), 4 spread wings and hedges out to index_wing_strikes / stock_wing_strikes listed strikes each side, 5 the rest by capacity; T-3586: future_months (0-3) of each underlying''s nearest futures expiries (current and next month) are pinned in class 3 ahead of the wings, because at 8,700 slots near the money and the wings left no slot for any future; bfo + bfo_underlyings add BSE F&O (instrument list exchange BFO; expiries, strikes and lots from that list) ranked as index underlyings, captured but never judged quiet because shared.session has no BSE session (fail closed); coverage_every_s rewrites the stored coverage record (capture/coverage-<day>.json: intended, planned, subscribed, seen and last seen per exchange / underlying / expiry / strike band). Load controls, UNCALIBRATED, not market values. T-3579: rotation_share of all capture slots (both keys; 0-0.5) rotates once per session day through the contracts the plan cannot hold, least recently rotated first (ledger capture/rotation.json, canonical id -> last day); classes 1-3 are pinned and never give up a slot, so the rotating slots come off the end of the plan (wings, futures, the rest); the coverage record''s rotation block counts the window, the remainder, its subscribed and seen contracts and the sessions one full cycle takes. Load control, UNCALIBRATED.'
   evidence:
   - url: https://kite.trade/docs/connect/v3/websocket/
     title: 'Kite Connect v3 WebSocket streaming, re-read for T-3531: "You can subscribe for up to 3000 instruments on a single WebSocket connection and receive live quotes for them"; "Single API key can have upto 3 websocket connections"'
@@ -1793,8 +1795,11 @@ settings:
   - url: https://support.zerodha.com/category/trading-and-markets/trading-faqs/articles/if-i-let-my-option-positions-get-exercised-are-there-extra-charges
     title: 'Zerodha, if I let my option positions get exercised: bought options that get exercised pay STT at 0.15 % of the option''s intrinsic value (the base of exercised_pct_of_intrinsic; T-3526 re-read NSE/FATAX/73524 on 14 Nov 2026: (b) sale of an option where exercised 0.15 % from 1 Apr 2026)'
     retrieved: '2026-11-14'
+  - url: https://archives.nseindia.com/content/circulars/FATAX41919.pdf
+    title: 'NSE/FATAX/41919 (20 Aug 2019), Changes in relation to Securities Transaction Tax: from 1 Sep 2019 STT on an exercised option is levied on the intrinsic value (settlement price minus strike) instead of the settlement price (Finance (No.2) Act 2019; T-3370 paper expiry settlement)'
+    retrieved: '2026-11-14'
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: 'Finance Act 2026 rate, eff. 1 Apr 2026 (NSE circular NSE/FATAX/73524, verified 9 Oct 2026, T-295). T-1240 (22 Oct 2026): every value in this row re-read from the evidence sources and found equal.'
+  note: 'Finance Act 2026 rate, eff. 1 Apr 2026 (NSE circular NSE/FATAX/73524, verified 9 Oct 2026, T-295; T-3370 re-read the PDF 14 Nov 2026: 4(b) sale of an option where option is exercised 0.15 %, payable by the purchaser). T-1240 (22 Oct 2026): every value in this row re-read from the evidence sources and found equal.'
 - id: rules.costs_exchange
   group: rules
   source:
@@ -1913,8 +1918,9 @@ settings:
       NIFTYNXT50: MIDCPNIFTY
     fallback_pct_of_premium_per_side: 0.5
     min_rupees_per_unit_per_side: 0.05
+    execution_excess: false
   label: Slippage on one side of a trade
-  meaning: 'Extra cost beyond the quoted price: half the spread when quoted, else the measured friction table (rules.friction_table), never less than one tick of the contract. The 0.5 % fallback is ASSUMED and prices only paper sessions before 26 Oct 2026 (paper_costs/1) so they stay as stored; nothing new reads it.'
+  meaning: 'Extra cost beyond the quoted price: half the spread when quoted, else the measured friction table (rules.friction_table), never less than one tick of the contract. The 0.5 % fallback is ASSUMED and prices only paper sessions before 26 Oct 2026 (paper_costs/1) so they stay as stored; nothing new reads it. execution_excess (T-3370): true adds the owner''s measured excess of real index MARKET orders over the quoted half-spread (friction table execution_excess: +0.27 % of premium per side, n 134 orders, 14 sessions, UNCALIBRATED) on every market-order side; off for live planning, on for the paper ledger and the backtest from paper cost base paper_costs/4.'
   unit: block
   range: percent / rupees
   risk_class: TRADING_RULE
@@ -1927,6 +1933,29 @@ settings:
     retrieved: '2026-10-24'
   note: 'T-1614 (24 Oct 2026): the floor is one tick of the contract (option_charges.slippage_floor): the contract''s own Kite tick_size when known, else min_rupees_per_unit_per_side 0.05 (index options and stock options at Rs 250 or above, per the circular). The fallback percent stays UNCALIBRATED. T-2735 (2 Nov 2026): the backtest no longer labels with this fallback; it uses the paper ledger''s newest cost base (rules.paper_cost_bases, 0.9 %). This 0.5 % remains for live planning (risk budget, option guide) and paper sessions before 26 Oct 2026.'
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: rules.costs_stop_exit
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/costs.yaml
+    path: stop_exit
+  default:
+    status: UNCALIBRATED
+    source: 'T-3132 cost audit 6 Nov 2026: paper ledger option stop exits priced at the first recorded bid at or below the level'
+    overrun_r:
+      STOP_HIT: {mean: 0.042, max: 0.73, n: 182}
+      TRAILING_STOP_HIT: {mean: 0.068, max: 1.08, n: 335}
+  label: Fill beyond the stop (measured overrun)
+  meaning: 'A stop exit is a market order sent once the level trades, so it fills beyond the stop. The loss at stop on a card, the open risk and Room today, and (from paper cost base paper_costs/4) the paper ledger and the backtest on an unquoted stop exit charge the larger of the half-spread and this mean overrun (R of the initial risk), plus the friction table''s measured index market-order excess (option_charges.stop_exit_per_unit). The worst case and the sample size are shown beside the mean.'
+  unit: R of the initial risk
+  range: measured mean, max and n per stop kind
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'Priced into displayed loss-at-stop, open risk, paper and backtest figures only (ideas/risk_budget.py stop_slippage, shared/contracts/daily_budget.py option_stop_slippage, option_charges.costs_for stop_exit); nothing is approved, sized away, blocked or placed by it (D-006, D-013).'
+  decided_by: ARCHITECT
+  how_to_change: 'Re-measure on a newer ledger (first recorded bid at or below the level, per stop kind) and commit: it changes the gate version.'
+  note: 'T-3369 (board review 12 Nov 2026, risk-costs F2: loss at stop was a best case). MEASURED from recorded local data, not a primary source, so UNCALIBRATED: Kite quotes, one rising market, no falling or panic market in the sample (stops fill worst in those). Evidence: local-data/reviews/2026-11-06-alert-review/cost-audit.txt (initial stops n 182, 11 over 0.25 R, 1 over 0.5 R; trailing stops n 335, 33 over 0.25 R, 10 over 0.5 R, 1 over 1 R). A falling-market spread row is not measured yet.'
 - id: rules.friction_table
   group: rules
   source:
@@ -1957,8 +1986,16 @@ settings:
   - version: paper_costs/3
     from_session: '2026-11-08'
     friction_table: true
+  - version: paper_costs/4
+    from_session: '2026-11-16'
+    friction_table: true
+    stop_exit: true
+    execution_excess: true
+    option_sell: true
+    equity: true
+    expiry_settlement: true
   label: 'Paper trades: spread on an unquoted side, by session'
-  meaning: 'The slippage a paper trade pays on a side with no recorded quote (card-entry fill or candle exit), as % of the premium, chosen by the trade''s session. From 26 Oct 2026 (paper_costs/2) it is the measured half-spread of stock-option entry cards, 0.9 % per side; earlier sessions keep costs.yaml''s 0.5 % (paper_costs/1), so past paper P&L is not rewritten. Each paper row names its version in cost_basis. T-2735 (owner 2 Nov 2026, "increase the slippage"): the backtest labels every replayed trade with the NEWEST base here (one shared value, option_charges.backtest_costs; trade rows and stats name it in slippage_source), so the backtest and the paper ledger charge the same 0.9 %.'
+  meaning: 'The slippage a paper trade pays on a side with no recorded quote (card-entry fill or candle exit), as % of the premium, chosen by the trade''s session. From 26 Oct 2026 (paper_costs/2) it is the measured half-spread of stock-option entry cards, 0.9 % per side; earlier sessions keep costs.yaml''s 0.5 % (paper_costs/1), so past paper P&L is not rewritten. Each paper row names its version in cost_basis. T-3369 (paper_costs/4, from 16 Nov 2026): an unquoted stop exit also pays the measured stop exit (rules.costs_stop_exit); a stop priced from a recorded quote already holds its overrun; every index market-order side also pays the owner''s measured excess over the quoted half-spread (rules.costs_slippage execution_excess, T-3370). T-3370 (same base, owner approved 14 Nov 2026 before any session was priced on it): written options (option_sell) and cash stocks (equity) are priced after costs, and an index option still open when its contract expired settles at the final settlement price with exercise STT on a bought option in the money (expiry_settlement; rules.fo_index_final_settlement, rules.costs_stt). T-2735 (owner 2 Nov 2026, "increase the slippage"): the backtest labels every replayed trade with the NEWEST base here (one shared value, option_charges.backtest_costs; trade rows and stats name it in slippage_source), so the backtest and the paper ledger charge the same 0.9 %.'
   unit: list
   range: 'percent of premium per side, 0.1-3'
   risk_class: TRADING_RULE
@@ -2683,6 +2720,7 @@ settings:
     - NIFTYNXT50
     - SENSEX
     - BANKEX
+    - SENSEX50
     - NIFTYFPI
     - INDIA VIX
     core_fno_underlyings: true
@@ -4002,6 +4040,40 @@ settings:
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'UNCALIBRATED (11 Nov 2026): first value from the 23:30 incident (about 1 GB free when the Docker engine failed); the watchdog heavy-work.json series calibrates it.'
+- id: ops.wsl_vm_memory_mb
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: WSL_VM_MEMORY_MB
+  default: 22528
+  label: WSL VM memory the container limits must fit
+  meaning: The WSL VM size (the owner's .wslconfig memory=); every container's memory limit plus the Docker reserve must fit it (tests/ops/test_memory_budget.py).
+  unit: MB
+  range: 4096-65536
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  decided_by: USER
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'T-3379 (owner 14 Nov 2026): raise .wslconfig memory=22GB (owner step), mirrors it; the watchdog warns while the live VM is smaller.'
+- id: ops.vm_docker_reserve_mb
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: VM_DOCKER_RESERVE_MB
+  default: 1024
+  label: VM memory kept for Docker, the kernel and page cache
+  meaning: Kept back from the WSL VM when the container memory limits are summed (tests/ops/test_memory_budget.py).
+  unit: MB
+  range: 512-4096
+  risk_class: OPERATIONS
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'UNCALIBRATED (14 Nov 2026): first value, kept from the 11 Nov memory budget.'
 - id: ops.vm_free_hold_mb_with_backtest
   group: ops
   source:
@@ -5248,13 +5320,15 @@ settings:
     - --expiries
     - '2'
     - --max-requests
-    - '6000'
+    - '12000'
+    - --workers
+    - '4'
     schedule:
       after_close_minutes: 30
     trading_days_only: true
     catch_up: each
     backlog_last: true
-    timeout_seconds: 3600
+    timeout_seconds: 7200
     max_retries: 1
     kite_heavy: true
     require_output: true
@@ -5271,6 +5345,19 @@ settings:
     max_retries: 1
     kite_heavy: false
     collector: true
+  - name: bar_parity
+    module: backtest.tools.bar_parity
+    args:
+    - night
+    - --session
+    - '{session}'
+    schedule:
+      after_close_minutes: 30
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 900
+    max_retries: 1
+    kite_heavy: false
   - name: capture_recover
     module: backtest.tools.capture_recover
     depends_on:
@@ -5826,6 +5913,21 @@ settings:
     timeout_seconds: 2400
     max_retries: 0
     kite_heavy: true
+  - name: fo_eod_load
+    module: backtest.tools.fo_bhavcopy
+    args:
+    - load
+    schedule:
+      after_close_minutes: 30
+      hold: night
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 5400
+    max_retries: 0
+    kite_heavy: true
+    config_error_exit_codes:
+    - 2
+    require_output: false
   - name: research_rules
     module: backtest.research_rules
     args:
@@ -5890,6 +5992,21 @@ settings:
     timeout_seconds: 9900
     max_retries: 0
     kite_heavy: true
+    config_error_exit_codes:
+    - 2
+    require_output: false
+  - name: fo_bhavcopy_fetch
+    module: backtest.tools.fo_bhavcopy
+    args:
+    - nightly
+    - --session
+    - '{session}'
+    schedule:
+      after_close_minutes: 30
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 600
+    max_retries: 0
     config_error_exit_codes:
     - 2
     require_output: false
@@ -6511,6 +6628,32 @@ settings:
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'T-1023 (18 Oct 2026): design or operations value, how a hit rate is reported (minimum sample, interval level, bootstrap size and seed), a reporting convention; no market data can be fitted to it, so it is not an uncalibrated market threshold. Status set to NOT_APPLICABLE (the existing "Operations setting: validation does not apply"). Classification and what was fitted: docs/reviews/2026-10/t1023-calibration-study.md.'
+- id: ops.search_correction
+  group: ops
+  source:
+    kind: yaml
+    file: core/config/validation.yaml
+    path: search_correction
+  default:
+    bootstrap_reps: 1000
+    seed: 20261114
+    mean_block: auto
+    alpha: 0.05
+    fdr_q: 0.10
+    max_seconds: 300
+    min_reps: 200
+    min_sessions: 30
+  label: Whole-search correction of the research library
+  meaning: 'T-3446: the research library''s whole-search check (backtest/research/search_correction.py, run by backtest.research_rules night): Hansen SPA (consistent) and White''s Reality Check, the studentized max-t over every try with a daily development series, from one synchronized stationary block bootstrap of the sessions (bootstrap_reps replicates, seeded by seed, mean block length mean_block: auto = max(hold, round(n^(1/3)))), at level alpha; Benjamini-Yekutieli FDR at fdr_q across the rule families. The bootstrap stops at max_seconds or the night''s research budget (below min_reps replicates the result is PARTIAL, no verdict); fewer than min_sessions sessions gives no result. Sets the evidence tier labels RESEARCH, CONFIRMED, HOLDOUT-PASSED, PAPER-VALIDATED, ROBUST beside the grade. Research setting: no need to change it for trading.'
+  unit: block
+  range: 'bootstrap_reps >= min_reps >= 1; seed any integer; mean_block auto or a number >= 1; 0 < alpha < 1; 0 < fdr_q < 1; max_seconds > 0; min_sessions >= 3'
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'core/backtest/research_rules.py whole_search -> each line''s evidence_tier, by_q, spa_t, beats_search labels and latest.json search_correction; never read by the grade (tier), an idea, a gate or an alert (D-013, D-014).'
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'UNCALIBRATED: chosen by the lead (T-3446, 14 Nov 2026), not measured. Method sources, retrieved 14 Nov 2026 (Crossref): White 2000, "A Reality Check for Data Snooping", Econometrica 68(5) 1097-1126, https://doi.org/10.1111/1468-0262.00152; Hansen 2005, "A Test for Superior Predictive Ability", JBES 23(4) 365-380, https://doi.org/10.1198/073500105000000063 (consistent re-centring threshold sqrt(2 log log n)); Politis and Romano 1994, "The Stationary Bootstrap", JASA 89(428) 1303-1313, https://doi.org/10.1080/01621459.1994.10476870 (they fix only the conditions: mean block -> infinity, mean block / n -> 0); Politis and White 2004, "Automatic Block-Length Selection for the Dependent Bootstrap", Econometric Reviews 23(1) 53-70, https://doi.org/10.1081/ETC-120028836 (the n^(1/3) rate); Benjamini and Yekutieli 2001, Annals of Statistics 29(4) 1165-1188, https://doi.org/10.1214/aos/1013699998. 1000 replicates, alpha 0.05 and q 0.10 (the library''s BH level) are conventions; the 300 s cap fits the night budget.'
 - id: ops.validation_promotion
   group: ops
   source:
@@ -6674,11 +6817,13 @@ settings:
       ratio_floor: 0.8
       ratio_cap: 2.5
     fo_membership:
-      research_rules: false
+      research_rules: true
       missing_history: exclude
       monthly_list:
         file: data/fo_list_monthly.json
         until: '2026-10-13'
+      lots:
+        file: data/fo_lots.json
       index_since:
         NIFTY:
           from: '2001-06-04'
@@ -6722,7 +6867,9 @@ settings:
     point-in-time list are not evaluated). T-2756: a list from NSE F&O bhavcopy files, labelled FO_LIST_MONTHLY; T-3524:
     from every daily file since 1 Jan 2018, so a join or an exit is dated to the file day. T-3448: the same file holds the
     point-in-time membership history (member vs tradable, uncertain spans bracketed); research_rules true = the research
-    rules pick F&O stocks from it per signal day instead of today''s list. T-2758: MIDCPNIFTY weeklies
+    rules pick F&O stocks from it per signal day instead of today''s list. T-3127: lots = the dated lot NSE printed for
+    each stock contract (UDiFF bhavcopies from 8 Jul 2024), so a stock that has left today''s catalogue is replayed;
+    a session before that file is LOT_NOT_KNOWN, one without bars FO_MEMBER_NO_BARS. T-2758: MIDCPNIFTY weeklies
     from its 24 Jan 2022 launch (NSE/FAOP/50968, NSE/FAOP/54335).'
   evidence:
   - url: https://archives.nseindia.com/content/circulars/FAOP64506.pdf
@@ -6839,7 +6986,7 @@ settings:
   risk_class: TRADING_RULE
   status: UNCALIBRATED
   enforcement: ENFORCED
-  enforcement_evidence: 'ideas/ideas/type_lifecycle.py _haircut (from each MODELLED row''s upper_bound.benchmark, backtest/model_bound.py) -> ideas/ideas/card_readiness.py type_proof'
+  enforcement_evidence: 'ideas/ideas/type_lifecycle.py _haircut (from each MODELLED row''s upper_bound.benchmark, backtest/model_bound.py; T-3365 row_haircut here: an optional by_row FAMILY|SIDE block from backtest.tools.haircut_split; a MEASURED row above the pooled figure is cut by its own, a THIN, missing or lower row keeps the pooled one) -> ideas/ideas/card_readiness.py type_proof'
   decided_by: ARCHITECT
   how_to_change: 'Replace the figures when the benchmark (backtest.tools.iv_benchmark) is run again: ask your developer or assistant.'
   note: 'UNCALIBRATED, not VALIDATED_BY_FIT: the 6 Nov benchmark (local-data/reviews/2026-11-06-option-pricing-benchmark.txt, 1,191 REAL_OPTION trades 28 Sep-4 Nov 2026, session-bootstrap interval Rs +94 .. +261) is a measurement with its method written before the numbers, but it has no committed pre-registration file and no holdout_spent.jsonl row, so it does not meet the fit evidence. One pooled figure: the per-group bias differs (index Rs +375, STAGED_BREAKOUT Rs +251, INTRADAY_BREAKOUT Rs +59 a trade).'
@@ -7693,6 +7840,25 @@ settings:
   meaning: When the engine starts watching and goes idle (IST).
   unit: block
   range: IST HH:MM
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: engine.clock_max_slow
+  group: engine
+  source:
+    kind: yaml
+    file: core/config/signal_engine.yaml
+    path: clock.max_slow_s
+  default: 15
+  label: Engine clock behind limit
+  meaning: 'T-3375. The engine clock check compares like with like: the median of local receive time minus Kite exchange
+    time, the same two clocks a quiet minute closes on. Ahead by more than sessions.close_grace_seconds (2 s), the minute''s
+    last ticks arrive after its bar closed: CLOCK_SKEW, signals held. Behind by more than this, bars close that late:
+    CLOCK_SKEW. Healthy measured 6, 11, 12, 13 Nov 2026 (archived tick tapes): median 0.37-0.77 s, 99th percentile 1.18-1.31 s.'
+  unit: seconds
+  range: 1-60
   risk_class: OPERATIONS
   status: NOT_APPLICABLE
   enforcement: ENFORCED
@@ -9526,16 +9692,16 @@ settings:
     file: core/config/kite_limits.yaml
     path: lanes
   default:
-    urgent: [signal-engine, insight-recorder, orchestrator]
+    urgent: [signal-engine, insight-recorder, orchestrator, server-positions]
     bulk: [orchestrator-candles, backtest, replay-lab, jobs, insight-last-session, insight-signal-warm, insight-chain-warm]
   label: Kite request priority lanes
-  meaning: 'Which callers (X-MarketMind-Caller tags) take the next Kite slot first when several wait in market-data for the same endpoint class: urgent (capture warm-up and gap refills, the chain recorder, open-position quotes) before normal (every other tag) before bulk (candle refreshes, backfills, research, warm-ups). The per-class budget (data.kite_limits) is unchanged; only the order of waiting callers changes (T-1976).'
+  meaning: 'Which callers (X-MarketMind-Caller tags) take the next Kite slot first when several wait for the same endpoint class, in market-data or in any other process (T-3507: the shared slot files list every process''s waiters): urgent (capture warm-up and gap refills, the chain recorder, open-position quotes) before normal (every other tag) before bulk (candle refreshes, backfills, research, warm-ups). The per-class budget (data.kite_limits) is unchanged; only the order of waiting callers changes (T-1976).'
   unit: caller tags per lane
   range: urgent or bulk; a tag in one lane only
   risk_class: OPERATIONS
   status: NOT_APPLICABLE
   enforcement: ENFORCED
-  enforcement_evidence: 'core/kite_limiter.py lane_for / LaneGate (a malformed block is an import error); market_data/kite.py KiteClient._send queues each Kite call in its family gate by lane; market_data/tests/test_t1976_limiter_lanes.py.'
+  enforcement_evidence: 'core/kite_limiter.py lane_for / LaneGate (a malformed block is an import error); market_data/kite.py KiteClient._send queues each Kite call in its family gate by lane; kite_limiter._grant_in orders the waiters of every process by lane (T-3507); market_data/tests/test_t1976_limiter_lanes.py, market_data/tests/test_t3507_cross_process_lanes.py.'
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: data.kite_limiter_queue
@@ -9577,6 +9743,30 @@ settings:
   enforcement_evidence: 'shared/contracts/kite_session.py load_accounts (a malformed block, or any field other than id, label and role, is an import error); core/trades/tests/test_t3311_second_kite_account.py; core/market_data/tests/test_t3391_two_keys.py.'
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change. A second account also needs its own Kite Connect app, its session file and a daily login (local-data/reviews/2026-11-12-second-kite-account.md).'
+- id: data.kite_bulk_spread
+  group: data
+  source:
+    kind: yaml
+    file: core/config/kite_limits.yaml
+    path: bulk_spread
+  default:
+    enabled: true
+    bench_seconds_after_429: 300
+  label: Bulk history on both Kite keys
+  meaning: 'Owner decision D2 (14 Nov 2026, "use both keys and make it 2x faster"): bulk-lane history reads (backfills, the after-close band fetches, backtest fetches; /instruments/historical only) go round-robin across every logged-in Kite key, each through its own historical budget (data.kite_limits, per key), so two keys read bulk history up to twice as fast and no key exceeds its own target. Urgent and normal reads keep their fixed key. enabled false = the fixed bulk routing of before. bench_seconds_after_429: a key that answers HTTP 429 leaves the bulk rotation this long (the read fails RATE_LIMITED, never re-sent on another key); a 403 session end hands the read on as before; one key logged in = as before.'
+  unit: switch; seconds
+  range: enabled true or false; 0 < bench_seconds_after_429 <= 3600
+  risk_class: OPERATIONS
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  enforcement_evidence: 'market_data/kite.py load_bulk_spread (a missing or malformed block is an error at start), KiteClient._send / _bulk_rotation / _bench; core/market_data/tests/test_d2_bulk_history_spread.py.'
+  decided_by: USER
+  evidence:
+  - url: https://kite.trade/docs/connect/v3/exceptions/
+    title: 'Kite Connect 3 / API documentation: Exceptions and errors, API rate limit (Historical candle 3req/second; 429 Too many requests)'
+    retrieved: '2026-11-14'
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'The switch is the owner''s (default on). The 300 s cool-down is an ARCHITECT value, not tuned: tune from /health kite_keys.bulk_history_spread and each key''s http_429.'
 - id: data.kite_history_max_days
   group: data
   source:
@@ -9772,6 +9962,46 @@ settings:
   enforcement_evidence: 'Read by core/backtest/core/multileg.py research; research only.'
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: rules.package_fill_sync
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/package_fill.yaml
+    path: sync
+  default:
+    max_skew_ms: 1000
+    window_seconds: 60
+  label: Multi-leg package snapshot sync
+  meaning: 'T-3553. A multi-leg package replayed on a recorded day is priced at the first moment from its decision time up to window_seconds later when every leg has a recorded order book at or before it, the oldest at most max_skew_ms old; otherwise INCOMPLETE_LEG_DATA (never interpolated).'
+  unit: block
+  range: see keys
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'Read by core/backtest/research/package_fill.py synchronise; SIMULATED Test-a-day report rows only, nothing is gated or alerted.'
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'House replay convention; no exchange source sets it and no recorded multi-leg fills exist to measure it.'
+- id: rules.package_fill_fill
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/package_fill.yaml
+    path: fill
+  default:
+    limit_ticks: 2
+    leg_order: BUY_FIRST
+  label: Multi-leg package leg fills
+  meaning: 'T-3553. Each leg of a replayed package is a marketable limit at its touch plus or minus limit_ticks ticks, walking the recorded depth level by level in whole lots; legs in leg_order (BUY_FIRST: bought legs, then sold legs; or AS_GIVEN).'
+  unit: block
+  range: see keys
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'Read by core/backtest/research/package_fill.py fill_package; SIMULATED Test-a-day report rows only, nothing is gated or alerted.'
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'House replay convention; no exchange source sets it and no recorded multi-leg fills exist to measure it.'
 - id: rules.multileg_research_proposal
   group: rules
   source:
@@ -10022,9 +10252,6 @@ ignored:
 - file: core/config/signal_engine.yaml
   pattern: warmup.*
   reason: Engine warm-up history (plumbing).
-- file: core/config/signal_engine.yaml
-  pattern: clock.*
-  reason: Engine clock-skew tolerance (plumbing).
 - file: core/config/signal_engine.yaml
   pattern: gateway.url
   reason: Orchestrator address the engine posts to (loopback, plumbing).
@@ -10414,8 +10641,8 @@ code_constants:
      reason: "T-2341: the recent tested-session windows the Backtest page shows next to the long run (owner 29 Oct: last 20 / 60 sessions); evidence for reading, no trading value, the gate never reads them"}
   - {file: core/backtest/core/coverage.py, class: DISPLAY, names: ["RECENT_SESSIONS"],
      reason: "T-2124: sessions per layer the data coverage record keeps (the 20-session gap window plus one); no trading value"}
-  - {file: core/backtest/core/regime_report.py, class: DISPLAY, names: ["LOOKBACK_DAYS"],
-     reason: "T-2246: calendar days before a session the read-only regime report looks back for the last NIFTY 5-minute regime of an entry before 09:20 (covers weekends and holidays); report only, no trading value"}
+  - {file: core/ideas/ideas/regime_window.py, class: DISPLAY, names: ["LOOKBACK_DAYS"],
+     reason: "T-2246 (moved from backtest.core.regime_report, T-3377): calendar days before a session the regime window looks back for the last closed NIFTY 5-minute bar (covers weekends and holidays); older is unknown, no trading value"}
   - {file: core/ideas/backtest_version_watch.py, class: OPERATIONS, names: ["_CACHE_SECONDS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/ban_list.py, class: OPERATIONS, names: ["MAX_SYMBOLS"],
@@ -10468,7 +10695,7 @@ code_constants:
      reason: "T-3441: the few seconds over which the open's and the first bar's history reads are spread per series (UNCALIBRATED request spacing against the Kite 429 burst): no trading value"}
   - {file: core/ideas/ideas/card_risk.py, class: OPERATIONS, names: ["DAILY_REUSE_SECONDS", "INDICATORS_FRESH_SECONDS", "INDICATORS_STALE_SECONDS", "_REUSE_MAX"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
-  - {file: core/ideas/ideas/desk_snapshot.py, class: OPERATIONS, names: ["PUSH_COALESCE_SECONDS", "REFRESH_LEAD_SECONDS", "VIEWER_LEASE_SECONDS"],
+  - {file: core/ideas/ideas/desk_snapshot.py, class: OPERATIONS, names: ["PUSH_COALESCE_SECONDS", "QUIET_REBUILD_SECONDS", "REFRESH_LEAD_SECONDS", "VIEWER_LEASE_SECONDS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/desk_view.py, class: OPERATIONS, names: ["INFO_ALERTS_MAX", "WHY_MAX"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
@@ -10652,7 +10879,9 @@ code_constants:
      reason: "a mathematical constant or a unit conversion (minutes per bar interval)"}
   - {file: core/collector/bars_read.py, class: OPERATIONS, names: ["BARS_READ_MAX", "HOLES_KEPT", "IDLE_FINAL_MARGIN_S", "IDLE_MAX_TICK_AGE_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
-  - {file: core/collector/collector.py, class: OPERATIONS, names: ["BACKOFF_FACTOR", "BAR_LEASE_MAX_DEFAULT", "BAR_LEASE_MAX_TTL_S", "BAR_LEASE_TTL_S", "CONNECT_TIMEOUT_S", "GAP_SAMPLE", "ORDER_UPDATES_KEPT", "RECOVER_BATCH", "STREAM_LEAD_S", "STREAM_REJECT_RECHECK_S", "WATCH_LEASE_S"],
+  - {file: core/collector/first_bar.py, class: OPERATIONS, names: ["ATTEMPTS", "RETRY_S"],
+     reason: "T-3593: how often and how far apart a stock's settled first candle is asked of Kite before it stays labelled provisional for the day (5 reads, 60 s apart; UNCALIBRATED read pacing). When the first bar is final is shared.session.first_bar_final_at (BAR_SETTLE_SECONDS); no trading value"}
+  - {file: core/collector/collector.py, class: OPERATIONS, names: ["BACKOFF_FACTOR", "BAR_LEASE_MAX_DEFAULT", "BAR_LEASE_MAX_TTL_S", "BAR_LEASE_TTL_S", "BROKER_TEXT_PER_MINUTE", "CONNECT_TIMEOUT_S", "GAP_SAMPLE", "ORDER_UPDATES_KEPT", "RECOVER_BATCH", "STREAM_LEAD_S", "STREAM_REJECT_RECHECK_S", "WATCH_LEASE_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/collector/gateway.py, class: OPERATIONS, names: ["RETRY_BACKOFF_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
@@ -10765,6 +10994,8 @@ code_constants:
      reason: "Off-market measuring tool only: candles of history behind each line in the replay, long past what an EMA50 remembers of its seed; no trading value."}
   - {file: core/trades/live_ticks.py, class: OPERATIONS, names: ["RESTING_BACKOFF_S"],
      reason: "T-3305: the off-market retry waits of the trades tick feed while the collector rests (shared.session quiet spell): retry/backoff pacing, no trading value"}
+  - {file: core/trades/account_reads.py, class: OPERATIONS, names: ["PEER_STARTING_BACKOFF_S"],
+     reason: "T-3600: retry waits while a local peer (broker, collector) refuses the connection because it is starting: retry/backoff pacing, no trading value"}
   - {file: core/trades/at_open.py, class: OPERATIONS, names: ["CACHE_SECONDS"],
      reason: "T-2764: how long the GIFT NIFTY estimate read from market-data is kept (it changes at most every 5 min): a cache, no trading value"}
   - {file: core/trades/kite_calcs.py, class: OPERATIONS, names: ["CACHE_SECONDS", "MARGIN_SECONDS", "HISTORY_READS"],
@@ -10785,8 +11016,8 @@ code_constants:
      reason: "a status value of personal_events.delivered (kept in History, not sent to the alert service): plumbing with no trading value"}
   - {file: core/trades/personal_rules.py, class: DISPLAY, names: ["OWN_PLAN_SOURCE_MAX"],
      reason: "how much is shown on screen (rows, characters): no trading value"}
-  - {file: core/trades/personal_views.py, class: OPERATIONS, names: ["SHARED_SERVE_STALE_S"],
-     reason: "T-3261: how old a shared positions body may answer a service read while one build replaces it: plumbing with no trading value"}
+  - {file: core/trades/personal_views.py, class: OPERATIONS, names: ["SHARED_SERVE_STALE_S", "SHARED_SERVE_STALE_OFF_MARKET_S"],
+     reason: "T-3261 / T-3428: how old a shared positions body may answer a service read while one build replaces it (off-market: unchanged since its build): plumbing with no trading value"}
   - {file: core/trades/personal_config.py, class: OPERATIONS, names: ["OFFHOURS_BACKOFF_MAX", "POLL_FLOOR_SECONDS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/trades/analytics_review.py, class: MATH, names: ["ADHERENCE_MIN_N"],
@@ -10797,6 +11028,8 @@ code_constants:
      reason: "owner 8 Nov 2026 (Trades rebuild): how often the Trades view is rebuilt (at most once a second) and when a served view asks for a rebuild: plumbing with no trading value"}
   - {file: core/trades/view_file.py, class: DISPLAY, names: ["EVENTS_KEPT", "NEAR_EXPIRY_SESSIONS"],
      reason: "owner 11 Nov 2026: how many events an open trade file lists and from how many sessions before expiry its card shows an expiry chip (the old card's rule): display only, no trading value"}
+  - {file: core/trades/view_parts.py, class: DISPLAY, names: ["M2M_DIFF_RUPEES"],
+     reason: "T-3584: a gap between Kite's own m2m and the one worked out from the fills above rupee rounding is named in the M2M tile's help: display only, never a gate or a trading value"}
   - {file: core/trades/view_parts.py, class: DISPLAY, names: ["CLOSED_DAYS"],
      reason: "how many calendar days of closed trades the Trades list shows (30, as the page did): no trading value"}
   - {file: core/trades/analytics_router.py, class: OPERATIONS, names: ["REFRESH_SECONDS"],
@@ -10811,5 +11044,5 @@ code_constants:
      reason: "owner 10 Nov 2026 (T-3291 parity, T-3294 named apart): the read-only STANDALONE regime report's default count of closed NIFTY 5-minute bars per classification (260, the T-1354 warm-up); the options lane and its matrix read lane_regime_bars() (config/ideas.yaml option_lane.qualification.regime_bars) instead, the one trading value"}
   - {file: core/backtest/sandbox/regime_live_check.py, class: OPERATIONS, names: ["TOLERANCE"],
      reason: "owner 10 Nov 2026 (T-3294): the after-close check compares classifier inputs that live logs rounded to 2 decimals; one rounding step of difference is the same value, a comparison bound with no trading value"}
-  - {file: core/ideas/ideas/option_lane/runner.py, class: OPERATIONS, names: ["REGIME_MAX_SESSIONS", "SESSION_FIVE_MINUTE_BARS"],
+  - {file: core/ideas/ideas/option_lane/qualify_read.py, class: OPERATIONS, names: ["REGIME_MAX_SESSIONS", "SESSION_FIVE_MINUTE_BARS"],
      reason: "owner 10 Nov 2026 (T-3291 parity): how far back the lane may ask for NIFTY 5-minute bars to reach regime_bars closed ones (30 sessions) and the first guess of a session's bar count (75) for the walk back; read bounds with no trading value (the count itself is regime_bars)"}

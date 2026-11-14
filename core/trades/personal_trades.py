@@ -81,8 +81,9 @@ class PersonalTracker(SyncMixin, LegsMixin, LevelsMixin, ViewsMixin, ClosedMixin
         self._ready = False
         self._closed_wire: dict[tuple, tuple] = {}   # T-2241: (from, to) -> (change marker, bytes, ETag)
         # T-2258: the positions answer shared by other services' reads: filter -> (built at, bytes) / the build running
-        self._shared_positions: dict[str, tuple[float, bytes]] = {}
+        self._shared_positions: dict[str, tuple[float, bytes, int]] = {}   # (built at, bytes, change count at build)
         self._shared_builds: dict[str, asyncio.Future] = {}
+        self._change_seq = 0   # T-3428: changes announced (``changed``); an off-market kept body serves while unchanged
         self._monotonic = _monotonic
         # T-2389: (contract key, quantity sold from holdings) -> (monotonic at, holding carry) of the holdings read
         self._holding_carry_cache: dict[tuple[str, int], tuple[float, dict]] = {}
@@ -103,6 +104,9 @@ class PersonalTracker(SyncMixin, LegsMixin, LevelsMixin, ViewsMixin, ClosedMixin
         self._read_incident = IncidentLog(log, "personal_positions_unavailable")
         # Time-awareness audit G5 #12: failed off-hours account reads in a row (the back-off while the market is quiet)
         self._offhours_failures = 0
+        # T-3600: refused positions reads in a row (broker starting): retried in seconds, not offhours_seconds
+        self._refused_failures = 0
+        self._last_read_refused = False
         self._missing: dict[str, int] = {}
         self._idea_days_failed: dict[str, float] = {}   # T-2512: IST day -> monotonic time its ideas read failed
         self.beat: Any = lambda: None   # T-261: the Tracker's supervisor heartbeat, called once per worker pass
@@ -491,13 +495,18 @@ class PersonalTracker(SyncMixin, LegsMixin, LevelsMixin, ViewsMixin, ClosedMixin
                                        else self.order_feed.state()}
         return result
 
-    def _offhours_wait(self, now: datetime, failures: int | None = None) -> float:
+    def _offhours_wait(self, now: datetime, failures: int | None = None, refused: int | None = None) -> float:
         """Seconds between off-hours reads: offhours_seconds; while the market is quiet each failed read in a row
-        doubles it (at most OFFHOURS_BACKOFF_MAX times), so a logged-out night is not a Kite call every 15 min."""
+        doubles it (at most OFFHOURS_BACKOFF_MAX times), so a logged-out night is not a Kite call every 15 min.
+        T-3600: while the broker refuses the connection (it is starting) the next try is
+        account_reads.peer_starting_wait (seconds, bounded), never later than the normal wait."""
         n = self._offhours_failures if failures is None else failures
         if n <= 0 or quiet_since(now, self.cfg) is None:
-            return float(self.cfg.offhours_seconds)
-        return float(self.cfg.offhours_seconds) * min(2 ** (n - 1), OFFHOURS_BACKOFF_MAX)
+            wait = float(self.cfg.offhours_seconds)
+        else:
+            wait = float(self.cfg.offhours_seconds) * min(2 ** (n - 1), OFFHOURS_BACKOFF_MAX)
+        r = self._refused_failures if refused is None else refused
+        return min(wait, account_reads.peer_starting_wait(r)) if r > 0 else wait
 
     def offhours_due(self, now: datetime, requested: bool = False) -> tuple[bool, str]:
         """Time-awareness audit G5 #12: whether an off-hours account read (positions, GTTs, fills) is due, and why.
@@ -522,6 +531,8 @@ class PersonalTracker(SyncMixin, LegsMixin, LevelsMixin, ViewsMixin, ClosedMixin
         wait = self._offhours_wait(now)
         if (now - last).total_seconds() >= wait:
             return True, f"off-hours read (every {wait:g} s)"
+        if self._refused_failures:
+            return False, f"waiting {wait:g} s: {account_reads.PEER_STARTING_REASON}"
         return False, f"waiting {wait:g} s between off-hours reads ({self._offhours_failures} failed in a row)"
 
     async def offhours_pass(self, now: datetime, requested: bool = False) -> bool:
@@ -533,7 +544,9 @@ class PersonalTracker(SyncMixin, LegsMixin, LevelsMixin, ViewsMixin, ClosedMixin
             await self.deliver_pending()
             return False
         result = await self.sync_once(now, price_alerts=False)
-        self._offhours_failures = 0 if result.get("last_sync_status") == "OK" else self._offhours_failures + 1
+        ok = result.get("last_sync_status") == "OK"
+        self._offhours_failures = 0 if ok else self._offhours_failures + 1
+        self._refused_failures = self._refused_failures + 1 if not ok and self._last_read_refused else 0
         return True
 
     async def worker(self) -> None:

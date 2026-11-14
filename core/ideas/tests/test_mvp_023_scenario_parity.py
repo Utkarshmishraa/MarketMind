@@ -29,7 +29,7 @@ import pytest
 import shared.session
 from backtest.core.data import resample
 from ideas.ideas import my_strategies
-from ideas.ideas.option_lane import qualify, record, runner
+from ideas.ideas.option_lane import qualify, qualify_read, record, runner
 from ideas.ideas.option_lane.scenarios import regime_state, registry
 from ideas.ideas.option_lane.types import LaneDeps
 from ideas.ideas.series import Bar
@@ -138,7 +138,7 @@ def environments(minute: list[Bar], replay: bool, at_minutes) -> list[str]:
     needed = int(qcfg["regime_bars"]) + int(book.regime_states["lookback_bars"])
     for m in at_minutes:
         at = OPENED + timedelta(minutes=m, seconds=2)
-        five = asyncio.run(runner.nifty_regime_bars(_Reader(bars_at(at)), NIFTY, DAY, at, needed))
+        five = asyncio.run(qualify_read.nifty_regime_bars(_Reader(bars_at(at)), NIFTY, DAY, at, needed))
         out.append(regime_state.environment(five, at, int(qcfg["regime_bars"]), book.regime_states).state)
     return out
 

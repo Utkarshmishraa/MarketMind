@@ -635,7 +635,7 @@ session, then remove; rollback = point units back. Prerequisite: a restore test 
 
 No daily owner downloads. From 14 Oct 2026 history builds from the app's own daily F&O and stock lists. Before that, back to 1 Oct 2025 (T-2756):
 
-- **F&O stocks:** `core/backtest/data/fo_list_monthly.json`, symbols only, from the owner's monthly NSE UDiFF F&O bhavcopy files (`local-data/bhavcopy-inbox/fo`; rebuild command in `docs/COMMANDS.md`; a new list changes the backtest fingerprint). Trades say `fo_membership_basis: FO_LIST_MONTHLY`. NSE changes the list on circular dates, so a join or exit can be up to about a month off. A stock that has left today's NFO catalogue is not replayed and counts `FO_MEMBER_NOT_REPLAYED`.
+- **F&O stocks:** `core/backtest/data/fo_list_monthly.json`, symbols only, from the owner's monthly NSE UDiFF F&O bhavcopy files (`local-data/bhavcopy-inbox/fo`; rebuild command in `docs/COMMANDS.md`; a new list changes the backtest fingerprint). Trades say `fo_membership_basis: FO_LIST_MONTHLY`. NSE changes the list on circular dates, so a join or exit can be up to about a month off. A stock that has left today's NFO catalogue is replayed on the lots NSE printed for its contracts (`core/backtest/data/fo_lots.json`, UDiFF files from 8 Jul 2024, `fo_monthly_list --lots`; T-3127); a session before that counts `LOT_NOT_KNOWN`, one without bars `FO_MEMBER_NO_BARS`.
 - **Cash stocks:** the house liquidity rule on the stored daily bars, built inside the backtest run (`catalogue/stored_daily_universe.json.gz`). Trades say `universe_basis: STORED_DAILY_SURVIVORS`. It cannot see delisted stocks, so these trades count as labelled evidence in the recent-only sample and never in a gate cell or a certification. `stats.json` `evidence_basis` counts each basis apart.
 
 Earlier sessions stay NOT_EVALUATED. All of these sessions fall in the holdout, so a family still has no development sessions and stays "recent sessions only". More NSE files are optional, for a later decision to look further back (T-1582).
@@ -859,8 +859,8 @@ the next watchdog run).
 Owner: "make the heavy processes lighter going forward so they do not break our system at run time". At 23:30 on 11 Nov
 the Docker engine answered 500s and had to be restarted: the jobs container sat at its 6 GB limit running a backtest
 with about 10 workers, the VM had about 1 GB free and 3 of 4 GB swap in use, and agents ran full Vitest and Playwright
-copies in `/dev/shm` (RAM) at the same time. One VM holds everything: `%USERPROFILE%\.wslconfig` memory=12GB (about
-11.7 GB visible), swap 4 GB; Docker and every Ubuntu test run share it.
+copies in `/dev/shm` (RAM) at the same time. One VM holds everything: `%USERPROFILE%\.wslconfig` memory=22GB (owner 14 Nov 2026; 20GB from
+12 Nov 21:45, 12GB before), swap 4 GB; Docker and every Ubuntu test run share it.
 
 | Container | Limit (compose) | Measured peak, MB (watchdog `memory.jsonl`, 28 Oct - 11 Nov, hourly) |
 |---|---|---|
@@ -872,10 +872,16 @@ copies in `/dev/shm` (RAM) at the same time. One VM holds everything: `%USERPROF
 | trades | 352m | 188 |
 | web | 512m | 182 |
 | **live services** | 8.5 GB of limits | **4722** |
-| jobs (backtests) | **12g (owner 12 Nov 21:45; was 4608m)**, no swap, 6 workers (~1.5 GB a worker), 18 CPUs off-market; WSL 20 GB | at its limit during a backtest |
+| jobs (backtests) | **12g (owner 12 Nov 21:45; was 4608m)**, no swap, 12 workers (768 MB a worker, T-3480), 18 CPUs off-market; WSL 22 GB (owner 14 Nov) | 12 workers measured 10 of 12 GB (T-3480) |
 | Docker engine, kernel, page cache | - | ~1024 reserved (UNCALIBRATED) |
 | test runs (gate, guards, Vitest) | - | 1536 headroom while a backtest runs; ~6 GB when none does |
-| **total** | | 4722 + 4608 + 1024 + 1536 = **11890 of 12288 MB** |
+| **total of peaks** | | 4722 + 12288 + 1024 + 1536 = **19570 of 22528 MB** |
+| **total of limits (T-3379)** | 8672 + 12288 = 20960 | + 1024 Docker = **21984 of 22528 MB** |
+
+T-3379 (board review 12 Nov: the limits summed above the VM): every container's limit plus the Docker reserve must fit
+the VM; the owner chose a bigger VM over a lower jobs limit (14 Nov). The VM size and the reserve are `deploy/ops.conf` WSL_VM_MEMORY_MB / VM_DOCKER_RESERVE_MB (mirror the owner's
+`.wslconfig` when it changes), the limits are compose.yaml; `tests/ops/test_memory_budget.py` fails when they do not fit, and the watchdog warns
+(`heavy-work.json` `vm.size_warning`) while the live VM is smaller than WSL_VM_MEMORY_MB.
 
 The live services keep their limits (none is lowered: a session must never be starved); the budget counts their
 measured peaks. Only jobs is lowered, and it cannot overlap the tests: the shared heavy-work lock (`scripts/heavy-run.sh`

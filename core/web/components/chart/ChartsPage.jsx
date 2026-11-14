@@ -14,7 +14,7 @@ import {CHART_DEFAULT, rangeForTimeframe, timeframeForRange} from '@/lib/chart-h
 import {chartLinkTimeframe, drawnLines, parseChartLink, replayLines, replayNote} from './display';
 import {parseAlertChartLink} from '@/lib/alert-chart-link';
 import {chartToggleDefaults, flipToggle, readChartToggles, writeChartToggles} from './toolbar-model';
-import {oiOverlay, oiSymbol} from './oi-levels';
+import {oiAsked, oiOverlay, oiSymbol} from './oi-levels';
 import {useChartConfig} from './chart-config';
 import {chartNow, deriveChart} from './derive';
 import {chartAriaLabel, istDate, resolveView} from './model';
@@ -22,7 +22,7 @@ import {pairForTrade, paneLevels, resolvePair, timesSignature} from './pairing';
 import {createTimeSync} from './time-sync';
 import {liveBar, liveCandleNote, liveIntervalSeconds, liveOhlcText} from './live-candle';
 import {addManualWatchItem, readManualWatch, removeManualWatchItem, writeManualWatch} from './manual-watch';
-import {indexPicks, railSections, railSelection, selectionKey} from './rail-model';
+import {indexPicks, positionsOnUnderlying, railSections, railSelection, selectionKey} from './rail-model';
 import {listLevelLines} from './evening-lists';
 import {useNextUp, useSectorMap, useWatchlistLive} from '@/components/dashboard/useDashboardData';
 import {partProblem, useChartView} from './use-chart-view';
@@ -108,8 +108,8 @@ export default function ChartsPage({config: given = null}) {
     return own?.mode === 'pair' ? {...own, main: 'contract', source: selection?.kind === 'trade' ? 'trade' : 'symbol'} : null;
   }, [view, selection?.kind]);
   const oiSym = oiSymbol(view, pair);
-  const oiWanted = Boolean(oiSym && Object.values(oiOn || {}).some(Boolean));
-  const read = useChartView({view, pair, timeframe, range, oi: oiWanted ? oiSym : '', mine: selection?.kind === 'trade', enabled: Boolean(selection)});
+  const oiWanted = Boolean(oiAsked(oiSym, oiOn));
+  const read = useChartView({view, pair, timeframe, range, oi: oiAsked(oiSym, oiOn), mine: selection?.kind === 'trade', enabled: Boolean(selection)});
   const historyRef = useRef([]);
   historyRef.current = read.chart?.candles || [];
   const live = useLiveTick({symbol: view.chartSymbol, exchange: view.exchange, timeframe, staleSeconds: config?.staleSeconds, historyRef, enabled: Boolean(selection)});
@@ -148,6 +148,8 @@ export default function ChartsPage({config: given = null}) {
     plan: planRead.data, planError: Boolean(planRead.error), loop: loopRead.data, loopError: Boolean(loopRead.error),
     live: listLive, sectorOf: sym => sectorMap.get(sym) || '', nextUp: nextUp.data, nextUpError: Boolean(nextUp.error)}),
   [positions, positionsRead.data, positionsRead.error, today, manualWatch, planRead.data, planRead.error, loopRead.data, loopRead.error, listLive, sectorMap, nextUp.data, nextUp.error]);
+  // no leg linked to this chart: once the positions answered, the open legs on the same underlying (null until then)
+  const samePositions = useMemo(() => (view.trade || !positionsRead.data ? null : positionsOnUnderlying(view, positions)), [view, positionsRead.data, positions]);
   const peerTrade = pair ? (view.trade || positions.find(p => p.status === 'OPEN' && String(p.tradingsymbol || '').toUpperCase() === pair.contract.symbol) || null) : null;
   const journalOk = journal?.status === 'AVAILABLE';
   const peerLevels = useMemo(() => (pair ? {underlying: [...paneLevels({role: 'underlying', symbol: pair.underlying.symbol, trade: peerTrade, fills: d.fills, journalOk,
@@ -180,7 +182,7 @@ export default function ChartsPage({config: given = null}) {
       loading={read.loading} painted={canvas.painted} readout={canvas.readout} showTable={showTable}
       note={[replayOn ? replayNote(replayOn) : '', read.olderNote, read.chart?.partial && read.chart?.error ? read.chart.error : '',
         read.refreshError ? `Refresh failed (${read.refreshError}); showing the last answer.` : '', liveCandleNote(selectedLive, liveIntervalSeconds(timeframe), session)].filter(Boolean).join(' · ')}
-      symbolIdeas={ideas} symbolIdeasLoading={!read.body && !read.error} ideasProblem={partProblem(read.alerts, 'Ideas')}
+      samePositions={samePositions} symbolIdeas={ideas} symbolIdeasLoading={!read.body && !read.error} ideasProblem={partProblem(read.alerts, 'Ideas')}
       journalProblem={partProblem(read.journal, 'Fills')} fills={d.fills} pair={pair} peerLevels={peerLevels} underlyingHistory={underlyingHistory}
       decided={selection !== null} onFocusLevel={canvas.focusLevel} timeSync={timeSync} onAligned={onAligned} historyStart={d.closed[0]?.time}
       nowMs={nowSec * 1000} marketClosed={marketShut} indices={indexPicks()} stockValue={stock} stockRef={stockRef}

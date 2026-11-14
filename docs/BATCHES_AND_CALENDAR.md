@@ -106,8 +106,9 @@ Configured jobs (the close is `market_close_ist` in batches.yaml settings; gener
 | `traded_contracts` | `backtest.tools.fetch_traded_contracts` | close + 30 min | trading days | each | 30 min | - |
 | `signal_contracts` | `backtest.tools.fetch_signal_contracts` | close + 30 min | trading days | each | 30 min | - |
 | `watch_band` | `backtest.tools.fetch_watch_band` | close + 30 min | trading days | each | 60 min | - |
-| `near_atm_band` | `backtest.tools.fetch_watch_band` | close + 30 min | trading days | each | 60 min | - |
+| `near_atm_band` | `backtest.tools.fetch_watch_band` | close + 30 min | trading days | each | 120 min | - |
 | `live_reconcile` | `data_quality.reconcile_day` | close + 30 min | trading days | latest | 15 min | - |
+| `bar_parity` | `backtest.tools.bar_parity` | close + 30 min | trading days | latest | 15 min | - |
 | `capture_recover` | `backtest.tools.capture_recover` | close + 30 min | trading days | each | 30 min | market-data |
 | `settle_reconcile` | `market_data.settle_reconcile` | close + 30 min | trading days | latest | 15 min | - |
 | `vix_history` | `backtest.tools.vix_history` | close + 30 min | trading days | each | 5 min | market-data |
@@ -144,10 +145,12 @@ Configured jobs (the close is `market_close_ist` in batches.yaml settings; gener
 | `run_retention` | `backtest.sandbox.run_retention` | close + 30 min | trading days | latest | 15 min | - |
 | `user_strategies_replay` | `strategy_lab.user_replay` | close + 30 min | trading days | latest | 40 min | - |
 | `lab_strategies_replay` | `strategy_lab.replay` | close + 30 min | trading days | latest | 40 min | - |
+| `fo_eod_load` | `backtest.tools.fo_bhavcopy` | close + 30 min | trading days | latest | 90 min | - |
 | `research_rules` | `backtest.research_rules` | close + 30 min | trading days | latest | 105 min | - |
 | `alert_confidence` | `ideas.alert_confidence_job` | close + 30 min | trading days | latest | 5 min | - |
 | `pullback_outcomes` | `jobs.pullback_outcomes` | close + 30 min | trading days | latest | 15 min | market-data |
 | `research_loop` | `ideas.research_loop` | close + 30 min | trading days | latest | 165 min | - |
+| `fo_bhavcopy_fetch` | `backtest.tools.fo_bhavcopy` | close + 30 min | trading days | latest | 10 min | - |
 | `chain_summary` | `jobs.chain` | close + 30 min | trading days | latest | 2 min | - |
 <!-- /batches-table -->
 

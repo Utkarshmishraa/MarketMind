@@ -93,3 +93,14 @@ def test_a_vanished_symbol_with_a_new_one_next_day_is_a_rename_candidate_not_app
     assert {(c["old"], c["new"], c["status"]) for c in got} == {("OLDNAME", "NEWNAME", "UNCONFIRMED")}
     h = _history(built)
     assert "OLDNAME" not in h.members_on(date(2018, 3, 1)) and "NEWNAME" not in h.members_on(date(2018, 1, 2))
+
+
+def test_a_year_with_a_missing_month_is_not_complete_and_names_the_month(built):
+    """T-3577: the year's "complete" came from the source kind alone (bhavcopy -> True) though February had no file."""
+    year = fo_history.report(_history(built))["per_year"][2018]
+    assert year["source"] == fo_history.BHAVCOPY and year["complete"] is False
+    assert year["incomplete_months"] == {"2018-02": fo_history.UNKNOWN}
+    whole = {"2018-01": {"status": "COMPLETE"}, "2018-02": {"status": "FILES_WITH_GAPS"}, "2018-03": {"status": "COMPLETE"}}
+    assert fo_history._year_gaps(whole, date(2018, 1, 2), date(2018, 3, 2)) == {"2018-02": fo_history.FILES_WITH_GAPS}
+    assert fo_history._year_gaps(whole, date(2018, 3, 1), date(2018, 3, 30)) == {}
+    assert fo_history._year_gaps({}, date(2018, 1, 2), date(2018, 3, 2)) is None   # no month table: never complete

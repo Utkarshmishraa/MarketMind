@@ -8,7 +8,7 @@ import {readFileSync} from 'node:fs';
 import path from 'node:path';
 import {describe, expect, it} from 'vitest';
 import {renderWithQuery as render} from './support/render-query';
-import {OI_DEFAULT, OI_TOGGLES, oiOverlay, oiSymbol} from '../components/chart/oi-levels.js';
+import {OI_DEFAULT, OI_TOGGLES, oiAsked, oiOverlay, oiSymbol} from '../components/chart/oi-levels.js';
 import {NOT_TESTED, OI_LEARN, OI_NO_CHAIN} from '../lib/option-context.js';   // T-2322: the one shared option-context module
 import {chartToggleDefaults, flipToggle, learnNotes, readChartToggles, toolbarButtons, writeChartToggles} from '../components/chart/toolbar-model.js';
 import {ChartsView} from '../components/chart/ChartsView.jsx';
@@ -155,8 +155,11 @@ describe('T-2320 the Option chain switches of the toolbar', () => {
       expect(html).toMatch(new RegExp(`data-toggle="oi:${t2.id}"[^>]*aria-pressed="true"`));
       expect(html).toMatch(new RegExp(`data-learn="oi:${t2.id}"`));
     }
-    const page = read('components/chart/ChartsPage.jsx');
-    expect(page).toMatch(/oi: oiWanted \? oiSym : ''/);   // T-3272: the OI figures come in the one chart view, only when a switch is on
-    expect(page).toMatch(/const oiWanted = Boolean\(oiSym && Object\.values\(oiOn/);
+    // T-3272: the OI figures come in the one chart view, only when a switch is on (T-3380: the rule, not the page's text)
+    expect(oiAsked('NIFTY', ALL_ON)).toBe('NIFTY');
+    expect(oiAsked('NIFTY', {...ALL_ON, [OI_TOGGLES[0].id]: false})).toBe('NIFTY');   // one switch is enough
+    expect(oiAsked('NIFTY', Object.fromEntries(OI_TOGGLES.map(t => [t.id, false])))).toBe('');
+    expect(oiAsked('NIFTY', chartToggleDefaults().oiOn)).toBe(Object.values(chartToggleDefaults().oiOn || {}).some(Boolean) ? 'NIFTY' : '');
+    expect(oiAsked(null, ALL_ON)).toBe('');   // a stock: no OI read
   });
 });

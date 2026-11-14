@@ -504,6 +504,29 @@ def trading_days(since: date, until: date) -> list[str]:
     return out
 
 
+def off_session_tick_days(market_minds: Path, outbox: Path, until: date) -> list[str]:
+    """Days up to ``until`` that are not a session (shared.session.may_be_session: a weekend or a holiday) yet hold
+    recorded ticks in the live store and have no archive day. Owner log Sat 14 Nov 2026: Sat 17 Oct and the 20 Oct
+    holiday held ticks from before the stream kept to market time (stream_due, 24 Oct: Kite sends a snapshot tick on
+    subscribe, filed under the calendar day), and the trading-day walk never archived them, so the collector's tick
+    prune kept them for good (no archive, no E: copy). Archived the normal way, Mirror-Archive.ps1 copies them to E:
+    and the prune may then remove them; nothing is deleted here."""
+    import shared.session
+    base = market_minds / "ticks"
+    held = sorted({p.name.split("=", 1)[1] for p in base.glob("symbol=*/date=*") if p.is_dir()}) if base.is_dir() else []
+    out = []
+    for iso in held:
+        try:
+            day = date.fromisoformat(iso)
+        except ValueError:
+            continue
+        if day > until or (outbox / f"date={iso}" / "manifest.json").is_file():
+            continue
+        if not shared.session.may_be_session(day):
+            out.append(iso)
+    return out
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--date", help="one IST session YYYY-MM-DD (default: the latest trading day up to today)")
@@ -522,6 +545,8 @@ def main(argv: list[str] | None = None) -> int:
         days = [date.fromisoformat(args.date).isoformat()]
     else:
         days = trading_days(today - timedelta(days=10), today)[-1:]
+    if not args.date:   # the off-session tick days the trading-day walk never reaches (each once: then it has a manifest)
+        days = sorted(set(days) | set(off_session_tick_days(DATA / "market_minds", args.outbox, today)))
     failed, lost, unavailable = [], [], []
     for day in days:
         # Batch 2 review: an unreadable idea database never stops the day's archive from being written

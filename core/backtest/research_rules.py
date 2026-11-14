@@ -19,8 +19,8 @@ Per row, every night (``night``):
   fired today  the forward events whose signal day is the session (symbol, side, level, stop, target, rule), labelled RESEARCH.
 
 Every figure is net after costs (``costs``: one futures round trip, ``tomorrow_watchlist_stretch_study.fee_pct``; or equity delivery through
-``engine.equity_costs`` on Rs 1,00,000), as % of entry: n, win rate, mean, median, day-clustered t (``flag_pole_study.line``), both halves of
-development, by year and by market type (NIFTY's ``cup_handle_study.market_types`` on its own day closes).
+``option_charges.tariff_round_trip`` on Rs 1,00,000), as % of entry: n, win rate, mean, median, day-clustered t (``flag_pole_study.line``), both halves of
+development, by year and by market type (``market_of``: the one backtest regime label, NIFTY's daily trend as of the previous close).
 
 The tier (owner 8 Nov 2026: "we should not target 100 % accuracy from these results but should look for an edge that can help us"), per line on
 development, re-read every night. T-3433 (owner 13 Nov 2026, method audit section C, docs/DECISIONS.md) grades the way sound practice does;
@@ -55,6 +55,11 @@ T-3249 market-type cells: a detector may label each signal with the backtest's o
 cells (its ``cell_fields``, e.g. timeframe | side | market type). Each cell is then a line with its own tier under the same rules, and
 latest.json lists them flat as ``market_cells`` with ``market_cells_basis`` (Holm over every try counted: a big search, said in the label).
 
+T-3446 whole-search correction (``backtest.research.search_correction``, labels only: the grade above and D-014's PROVEN are unchanged and
+nothing blocks an alert): Hansen SPA and White's Reality Check max-t over every try whose daily development series is cached, one
+synchronized seeded stationary block bootstrap, Benjamini-Yekutieli across the rule families, and an evidence tier per line (RESEARCH,
+CONFIRMED, HOLDOUT-PASSED, PAPER-VALIDATED, ROBUST) with the first rung it misses in words.
+
 Every rule x line x reading x layer (development, forward) is a try in the runtime trial ledger (``trial_ledger.register``: once per rule
 version, so the nightly re-read of the same rule adds no try; a changed rule is a new version and new tries).
 
@@ -88,8 +93,9 @@ OUT = Path("backtest") / "research_rules"
 SCHEMA = "research_rules/1"
 STATUS = "NOT CERTIFIED"
 UNIVERSES = ("FNO_STOCKS", "NIFTY", "BANKNIFTY")
+FNO_STOCKS = UNIVERSES[0]
 TIMEFRAMES = {"day": None, "5minute": 5}
-COSTS = ("futures", "delivery")
+COSTS = ("futures", "delivery", "option")   # T-3604: "option" = the option bought, charged on its own premiums
 SIDES = ("both", "long", "short")
 REQUIRED = ("name", "title", "ticket", "source", "preregistration", "detector", "universe", "timeframe", "sides", "costs", "registered",
             "warmup_sessions", "status")
@@ -105,7 +111,8 @@ NOT_SCORED = "NOT SCORED YET"   # T-3433 C2: a registered line with no developme
 CONTROL_PREFIX, CONTROL = "CONTROL_", "CONTROL"   # T-3256: a no-signal control row's name prefix and its result state
 TIERS = (NO_EDGE, SMALL_EDGE, PROVEN)
 LABEL = ("RESEARCH · NOT CERTIFIED · paper, not advice. Development sessions (holdout never read) and forward sessions after each rule was fixed. "
-         "Net after costs (costs.yaml) as % of entry, on the underlying. F&O stocks are today's list, so survivorship is in every stock figure. "
+         "Net after costs (costs.yaml) as % of entry, on the underlying. F&O stocks are the stocks in F&O on each signal day (point in time; a day the "
+         "NSE files cannot answer is left out and counted); with that switch off they are today's list and a stock line grades NO EDGE at most. "
          "No idea, alert or order comes from a research rule. Rows marked CONTROL are a no-signal baseline (an entry on every Nth candle, same "
          "stocks, exits and costs), never graded: where a rule has one, its edge over that control is shown beside the grade (the grade is on the rule's own net).")
 TIER_BASIS = (f"Every grade is on the line's own net after costs. PROVEN: n >= {MIN_N}, net mean > 0, t >= {PROVEN_T:g}, both halves > 0, every "
@@ -132,7 +139,11 @@ class RuleInput:
     this day (the forward run's look-back is detection input only). ``readings``: "all" (development: the primary and its neighbours) or
     "primary" (forward). ``schedule``: shared.session's loaded schedule (intraday rules). ``nifty``: {session: NIFTY's bars} of the same span and
     bar length, only for a row whose params say ``nifty_bars: true`` (a rule that reads NIFTY beside its own symbol, T-3244). ``market_type``:
-    day -> the backtest's regime label of that session (TREND_UP / RANGE / TREND_DOWN, None while unknown; ``Data.market_type``, T-3249)."""
+    day -> the backtest's regime label of that session (TREND_UP / RANGE / TREND_DOWN, None while unknown; ``Data.market_type``, T-3249).
+    ``vix``: {session: India VIX day close} of the same sessions, only for a row whose params say ``vix_bars: true`` (T-3450).
+    ``fo_eod``: {session: [fo_bhavcopy.ChainRow]} of the symbol's REAL NSE F&O end-of-day closes (T-3449 store: futures and the options of
+    each futures-listed expiry within ``FO_EOD_BAND`` of that future) on the same sessions, only for a row whose params say
+    ``fo_eod: true`` (T-3603)."""
     symbol: str
     daily: list
     intraday: dict | None = None
@@ -143,6 +154,8 @@ class RuleInput:
     schedule: Any = None
     nifty: dict | None = None
     market_type: Callable[[date], str | None] | None = None
+    vix: dict | None = None
+    fo_eod: dict | None = None
 
     def wants(self, reading: str) -> bool:
         return self.readings == "all" or reading == PRIMARY
@@ -180,8 +193,14 @@ def load_registry(path: Path = REGISTRY, strategies: Path = STRATEGIES) -> dict:
     if body.get("schema") != SCHEMA:
         raise RegistryError(f"{path}: schema must be {SCHEMA}")
     classes = set(((_parse_yaml(strategies).get("classes")) or {}).keys()) if strategies and Path(strategies).is_file() else None
+    listed = list(body.get("rules") or [])
+    for part in body.get("parts") or []:   # T-3442: a block of rows kept in its own file beside this one (studies/<part>), same fields
+        extra = _parse_yaml(Path(path).parent / str(part))
+        if extra.get("schema") != SCHEMA:
+            raise RegistryError(f"{part}: schema must be {SCHEMA}")
+        listed += list(extra.get("rules") or [])
     seen, rows = set(), []
-    for i, row in enumerate(body.get("rules") or []):
+    for i, row in enumerate(listed):
         name = (row or {}).get("name") or f"row {i + 1}"
         missing = [k for k in REQUIRED if k not in (row or {})]
         if missing:
@@ -292,6 +311,7 @@ class Data:
         self.fo_history = None
         self.fo_counts: dict[str, int] = defaultdict(int)
         self.fo_missing_bars: list[str] = []
+        self.bars_memo: dict[str, dict] = {}   # T-3367: series -> {source file stats, development bars digest} (night's dev/BARS_MEMO)
 
     def market_type(self, day: date) -> str | None:
         """T-3249: the backtest's own regime label of ``day`` (``backtest.core.engine.regime_labeller``: NIFTY's daily trend as of the
@@ -396,6 +416,25 @@ class Data:
     def intraday(self, symbol: str, minutes: int) -> list:
         return self.cache.bars(f"{minutes}minute", symbol)
 
+    def fo_eod(self, name: str, before: str | None) -> dict:
+        """T-3603: ``name``'s chain from the T-3449 F&O end-of-day store (``fo_bhavcopy.Store.chain``) on trade dates before ``before``;
+        memoised per night. No store: FileNotFoundError (the row FAILS with the reason), never an empty chain in its place."""
+        memo = self.__dict__.setdefault("_fo_eod", {})
+        if (name, before) not in memo:
+            memo[(name, before)] = self._fo_store().chain(name, before, FO_EOD_BAND)
+        return memo[(name, before)]
+
+    def fo_eod_files(self, before: str | None) -> list[tuple[str, str, str]]:
+        """(trade date, file sha256, layout) of the store's loaded files before ``before`` (the input digest of a fo_eod row)."""
+        return self._fo_store().files(before)
+
+    def _fo_store(self):
+        from backtest.tools.fo_bhavcopy import Store
+        path = Path(self.root) / FO_EOD_STORE
+        if not path.is_file():
+            raise FileNotFoundError(f"the F&O end-of-day store {path} is missing (python -m backtest.tools.fo_bhavcopy load)")
+        return Store(path)
+
     def nifty_daily(self) -> list:
         from shared.contracts.kite_names import INDEX_SPOT_NAMES
         return self.daily(INDEX_SPOT_NAMES["NIFTY"])
@@ -422,7 +461,14 @@ def development_input(row: dict, data: Data, symbol: str) -> RuleInput | None:
     elif len(daily) < MIN_DEV_BARS:
         return None
     nifty = _nifty(row, data, minutes, lambda d: d.isoformat() in data.development)
-    return RuleInput(symbol, daily, intraday, minutes, None, "all", row["params"], data.schedule, nifty, getattr(data, "market_type", None))
+    vix = _vix(row, data, lambda d: d.isoformat() in data.development)
+    if vix and data.holdout_from and any(d.isoformat() >= data.holdout_from for d in vix):
+        raise HoldoutReadError(f"{symbol}: a VIX bar at or past the holdout start reached the development run")
+    fo = _fo_eod(row, data, symbol, data.holdout_from, lambda d: d.isoformat() in data.development)
+    if fo and data.holdout_from and any(d.isoformat() >= data.holdout_from for d in fo):
+        raise HoldoutReadError(f"{symbol}: an F&O end-of-day row at or past the holdout start reached the development run")
+    return RuleInput(symbol, daily, intraday, minutes, None, "all", row["params"], data.schedule, nifty, getattr(data, "market_type", None), vix,
+                     fo)
 
 
 def _nifty(row: dict, data: Data, minutes: int | None, keep: Callable[[date], bool]) -> dict | None:
@@ -433,6 +479,34 @@ def _nifty(row: dict, data: Data, minutes: int | None, keep: Callable[[date], bo
     from backtest.core.data import by_session
     from shared.contracts.kite_names import INDEX_SPOT_NAMES
     return {d: rows for d, rows in by_session(data.intraday(INDEX_SPOT_NAMES["NIFTY"], minutes)).items() if keep(d)}
+
+
+VIX_SYMBOL = "INDIA VIX"
+
+
+def _vix(row: dict, data: Data, keep: Callable[[date], bool]) -> dict | None:
+    """T-3450: India VIX day closes of the sessions ``keep`` allows, for a row whose params say ``vix_bars: true``; None otherwise."""
+    if not row["params"].get("vix_bars"):
+        return None
+    return {b.session: float(b.close) for b in data.daily(VIX_SYMBOL) if keep(b.session)}
+
+
+FO_EOD_STORE = Path("fo_eod") / "fo_eod.sqlite3"   # under the data root, as fo_bhavcopy.default_paths writes it
+FO_EOD_BAND = 0.10   # UNCALIBRATED house value (T-3603): option strikes kept within 10 % of their expiry's future close (reach, not a rule)
+
+
+def fo_name(symbol: str) -> str:
+    """The F&O store's symbol of a library symbol: NIFTY for "NIFTY 50", BANKNIFTY for "NIFTY BANK"; a stock is its own name."""
+    from shared.contracts.kite_names import INDEX_SPOT_NAMES
+    return next((u for u, spot in INDEX_SPOT_NAMES.items() if spot == symbol), symbol)
+
+
+def _fo_eod(row: dict, data: Data, symbol: str, before: str | None, keep: Callable[[date], bool]) -> dict | None:
+    """T-3603: the symbol's F&O end-of-day chain on the sessions ``keep`` allows, read only before ``before`` (development: the holdout
+    start), for a row whose params say ``fo_eod: true``; None otherwise."""
+    if not row["params"].get("fo_eod"):
+        return None
+    return {d: rows for d, rows in data.fo_eod(fo_name(symbol), before).items() if keep(d)}
 
 
 def forward_input(row: dict, data: Data, symbol: str, session: date) -> RuleInput | None:
@@ -453,15 +527,33 @@ def forward_input(row: dict, data: Data, symbol: str, session: date) -> RuleInpu
         if not any(d > reg for d in intraday):
             return None
     nifty = _nifty(row, data, minutes, lambda d: since <= d <= session)
-    return RuleInput(symbol, bars[start:], intraday, minutes, bars[first].session, PRIMARY, row["params"], data.schedule, nifty, getattr(data, "market_type", None))
+    vix = _vix(row, data, lambda d: since <= d <= session)
+    fo = _fo_eod(row, data, symbol, date.fromordinal(session.toordinal() + 1).isoformat(), lambda d: since <= d <= session)
+    return RuleInput(symbol, bars[start:], intraday, minutes, bars[first].session, PRIMARY, row["params"], data.schedule, nifty,
+                     getattr(data, "market_type", None), vix, fo)
+
+
+_MARKET: dict = {}
 
 
 def market_of(nifty: list) -> dict[str, str]:
-    """NIFTY's market type per session from its own day closes up to that day (``cup_handle_study.market_types``)."""
-    from backtest.tools.cup_handle_study import market_types
-    words = {1: "up", -1: "down", 0: "sideways"}
-    kinds = market_types([b.close for b in nifty]) if nifty else []
-    return {b.session.isoformat(): words[int(k)] for b, k in zip(nifty, kinds)}
+    """NIFTY's market type per session of ``nifty`` (its day bars): THE backtest regime label (T-3346 / T-3388: one market-type classifier,
+    ``backtest.selection.regime.trend`` as of the previous close, the gate cells' and ``Data.market_type``'s TREND_UP / RANGE / TREND_DOWN;
+    "unknown" while it is UNAVAILABLE). Reads only bars before each session. Memoised per process on the bars given."""
+    if not nifty:
+        return {}
+    key = (len(nifty), nifty[0].session, nifty[-1].session)
+    if _MARKET.get("key") != key:
+        from backtest.selection import load_config as selection_config
+        from backtest.selection.regime import UNAVAILABLE, trend
+        config = selection_config()
+        out = {}
+        for i, b in enumerate(nifty):
+            label = trend(nifty[:i], config)["trend"]
+            out[b.session.isoformat()] = "unknown" if label == UNAVAILABLE else label
+        _MARKET.clear()
+        _MARKET.update(key=key, value=out)
+    return dict(_MARKET["value"])
 
 
 # ------------------------------------------------------------------------------------------------- costs and scoring
@@ -469,18 +561,42 @@ def market_of(nifty: list) -> dict[str, str]:
 def cost_pct(row: dict, ev: dict, costs: dict, memo: dict) -> float:
     """The rule's cost of one trade, % of entry."""
     day = date.fromisoformat(ev["entry_day"] or ev["signal_day"])
+    if row["costs"] == "option":
+        return option_trade_cost_pct(ev, costs, memo)
     if row["costs"] == "futures":
         if day not in memo:
             from backtest.tools.tomorrow_watchlist_stretch_study import fee_pct
             memo[day] = fee_pct(costs, day)
         return memo[day]
-    from backtest.core.engine import equity_costs
+    from option_charges import tariff_round_trip
     entry, exit_price = ev.get("entry_price"), ev.get("exit_price")
     if not entry or not exit_price:
         return float("nan")
     qty = max(int(DELIVERY_NOTIONAL // entry), 1)
-    total = equity_costs(entry, exit_price, qty, "BUY" if ev["side"] > 0 else "SELL", costs["equity_delivery"])["total"]
-    return total / (entry * qty) * 100
+    out = tariff_round_trip(entry, exit_price, qty, "BUY" if ev["side"] > 0 else "SELL", costs["equity_delivery"], "equity_delivery")
+    return float("nan") if out is None else out["total"] / (entry * qty) * 100   # a missing rate: no figure, never a free trade
+
+
+def option_trade_cost_pct(ev: dict, costs: dict, memo: dict) -> float:
+    """T-3604: one option BOUGHT at ``premium_entry`` and sold at ``premium_exit`` (1 lot of ``lot``), as % of the underlying at entry
+    (``level``, the unit of the row's gross): ``option_charges.trade_net`` (the one net of an option trade) on the backtest's cost basis
+    (``option_charges.backtest_costs``: the measured friction table and, where its base says so, the T-3370 execution excess), the entry
+    date's fee schedule with the STT of the sale date (``schedule_for_trade``: STT on the sell side, stamp duty on the buy). The premiums
+    are real, so theta is in the gross already and is not charged. A missing fill, lot or rate gives nan (the trade is left out, never
+    priced as free)."""
+    from option_charges import backtest_costs, schedule_for_trade, trade_net
+    entry, exit_price, lot, spot = ev.get("premium_entry"), ev.get("premium_exit"), ev.get("lot"), ev.get("level")
+    if not entry or not exit_price or not lot or not spot:
+        return float("nan")
+    base = memo.get("option_base")
+    if base is None:
+        base = memo["option_base"] = backtest_costs(costs)
+    d0 = date.fromisoformat(ev["entry_day"] or ev["signal_day"])
+    d1 = date.fromisoformat(ev["exit_day"]) if ev.get("exit_day") else None
+    out = trade_net(float(entry), float(exit_price), int(lot), schedule_for_trade(base, d0, d1)[0], symbol=str(ev.get("symbol") or ""))
+    if out["costs_rupees"] is None:
+        return float("nan")
+    return float(out["costs_rupees"]) / int(lot) / float(spot) * 100
 
 
 OPTION, FUTURES, DELIVERY = "option", "futures", "delivery"
@@ -492,6 +608,8 @@ def traded_instrument(row: dict, symbol: str | None) -> str:
     research row (research only: nothing is alerted on it)."""
     if row["costs"] == "delivery":
         return DELIVERY
+    if row["costs"] == "option":
+        return OPTION
     from backtest.research.grading import option_class
     return OPTION if live_alert_row(row) or option_class(str(symbol or "")) in ("NIFTY", "BANKNIFTY") else FUTURES
 
@@ -499,8 +617,9 @@ def traded_instrument(row: dict, symbol: str | None) -> str:
 def traded_cost_pct(row: dict, ev: dict, costs: dict, memo: dict) -> float:
     """T-3433 C4: one round trip of the instrument alerted (``traded_instrument``), % of the underlying's entry. An option's hold for theta:
     the event's ``held_sessions`` when its detector gives it, else one session (an intraday rule: an upper bound, open to close; a day rule:
-    at least one session)."""
-    if traded_instrument(row, ev.get("symbol")) != OPTION:
+    at least one session). T-3604: a row that trades the option itself (``costs: option``) is charged its own option round trip, never
+    theta on top: its gross is the real premium change, which already holds the decay (no double count)."""
+    if row["costs"] == "option" or traded_instrument(row, ev.get("symbol")) != OPTION:
         return cost_pct(row, ev, costs, memo)
     from backtest.research.grading import option_cost_pct
     spot = ev.get("entry_price") or ev.get("level")
@@ -516,10 +635,17 @@ def traded_basis(row: dict) -> str:
     from backtest.research.grading import OPTION_BASIS
     if row["costs"] == "delivery":
         return "equity delivery on Rs 1,00,000 (costs.yaml), as charged"
+    if row["costs"] == "option":
+        return OPTION_TRADE_BASIS
     hold = "theta over one session, open to close (an upper bound for an intraday rule)" if TIMEFRAMES.get(row["timeframe"]) else \
         "theta over one session (at least: the record holds no hold length)"
     alerted = "index symbols and every live My strategy row" if not live_alert_row(row) else "every symbol (a live My strategy row)"
     return f"{OPTION_BASIS}; {hold}; option on {alerted}, futures round trip on a stock research row (nothing alerted)"
+
+
+OPTION_TRADE_BASIS = ("the option bought, on its real premiums (1 lot of the contract's NSE lot): option_charges.trade_net on the backtest's "
+                      "cost basis (charges on the trade date's schedule, STT at the sale date, stamp duty on the buy; the measured spread and "
+                      "the execution excess where the friction table charges it); theta is in the premium itself, not charged again")
 
 
 def priced(row: dict, events: list[dict], costs: dict, charge: str = "registered") -> list[dict]:
@@ -967,7 +1093,7 @@ def development_block(row: dict, data: Data, costs: dict, market: dict, parts: P
             events += kept["events"]
             continue
         if deadline is not None and _time.monotonic() >= deadline:
-            raise DevelopmentUnfinished(f"development {done}/{len(symbols)} symbols done when tonight's budget ran out: it carries on next night")
+            raise DevelopmentUnfinished(f"development {done}/{len(symbols)} symbols done when its share of tonight's budget ran out: the symbols done are kept and it carries on")
         got = _members(data, s, run_events(row, [development_input(row, data, s)]))
         if part is not None:
             _write_json(part, {"key": key, "events": got})
@@ -982,7 +1108,13 @@ def development_block(row: dict, data: Data, costs: dict, market: dict, parts: P
     series = {_key(line, reading): _per_day([t["net_pct"] for t in groups.get((line, reading), [])],
                                             [t["signal_day"] for t in groups.get((line, reading), [])]) for line, reading in declared_tries(row)}
     return {"span": [dev[0], dev[-1]] if dev else None, "sessions": len(dev), "holdout_from": data.holdout_from, "symbols": len(symbols),
-            "signals": len(events), "lines": lines, "family": family_of(series)}
+            "signals": len(events), "lines": lines, "family": family_of(series), "series": _series_rounded(series)}
+
+
+def _series_rounded(series: dict) -> dict:
+    """T-3446: every try's daily net development series, kept in the rule's development cache (never in latest.json) for the whole-search
+    correction (``backtest.research.search_correction``)."""
+    return {k: {d: round(float(v), 6) for d, v in sorted(days.items())} for k, days in series.items()}
 
 
 def family_of(series: dict) -> dict:
@@ -1006,7 +1138,7 @@ def _development_aggregated(row: dict, data: Data, costs: dict, market: dict, pa
             signals += int(kept.get("signals") or 0)
             continue
         if deadline is not None and _time.monotonic() >= deadline:
-            raise DevelopmentUnfinished(f"development {done}/{len(symbols)} symbols done when tonight's budget ran out: it carries on next night")
+            raise DevelopmentUnfinished(f"development {done}/{len(symbols)} symbols done when its share of tonight's budget ran out: the symbols done are kept and it carries on")
         got = _members(data, s, run_events(row, [development_input(row, data, s)]))
         folded =fold_trades(priced(row, got, costs), half_cut, market)
         if part is not None:
@@ -1019,7 +1151,7 @@ def _development_aggregated(row: dict, data: Data, costs: dict, market: dict, pa
     series = {_key(line, reading): {d: v[1] / v[0] for d, v in ((total.get(_key(line, reading)) or {}).get("days") or {}).items() if v[0]}
               for line, reading in declared_tries(row)}
     return {"span": [dev[0], dev[-1]] if dev else None, "sessions": len(dev), "holdout_from": data.holdout_from, "symbols": len(symbols),
-            "signals": signals, "lines": lines, "family": family_of(series), "scored": "aggregate-first (T-3253): exact n, mean, win %, t; median at "
+            "signals": signals, "lines": lines, "family": family_of(series), "series": _series_rounded(series), "scored": "aggregate-first (T-3253): exact n, mean, win %, t; median at "
                                                          f"{MEDIAN_DECIMALS}-decimal net values"}
 
 
@@ -1038,9 +1170,142 @@ def forward_block(row: dict, data: Data, costs: dict, market: dict, session: dat
             "cost_basis": traded_basis(row)}, fired
 
 
-def _dev_key(row: dict, version: str, data: Data) -> str:
+# T-3367 (review 12 Nov, F10: the cached development figure was keyed on the rule version and the dev span only, so a costs.yaml change,
+# re-adjusted bars or an edited shared helper served a stale figure). The key also holds three input digests, each only of what that
+# rule's development run reads, so an unrelated change reruns nothing:
+#   costs: the cost the row's own model charges (futures: fee_pct of every development session; delivery: the equity_delivery block and
+#          tariff_round_trip on fixed probes), so a cost edit of another instrument or a forward-only charge keeps the figure;
+#   bars:  the development bars themselves (sessions in the split only) of every symbol and bar size the row reads, plus NIFTY's day
+#          bars (market type). Never file mtimes as the key: a file's (size, mtime_ns) only says when its digest must be computed again
+#          (BARS_MEMO), so a rewrite with the same bars (another job's fetch, a later-year append) keeps the figure;
+#   code:  the detector module's import closure (backtest.core.closure) hashed by meaning (gate_store: comments and docstrings do not
+#          count), stopped at the library runner and the bar reader (CODE_STOP: their output is the bars digest).
+BARS_MEMO = "bars_digest.json"
+CODE_STOP = ("backtest.research_rules", "backtest.core", "backtest.core.data", "backtest.trial_ledger")
+EQUITY_PROBES = ((100.0, 102.0), (1000.0, 980.0), (5000.0, 5100.0))
+_CODE_DIGESTS: dict[str, str] = {}
+
+
+def code_digest(row: dict) -> str:
+    """sha256 (16 hex) of the meaning of every repository file the row's detector module imports (CODE_STOP not entered)."""
+    module = str(row["detector"]).split(":", 1)[0]
+    if module not in _CODE_DIGESTS:
+        from backtest.core import closure, gate_store
+        files = closure.import_closure((module,), stop=CODE_STOP, cut=gate_store.NOT_RESULT_INPUTS, root=closure.ROOT)
+        digest = hashlib.sha256(module.encode() + b"\n")
+        for rel in files:
+            digest.update(rel.encode() + b"\n")
+            digest.update(hashlib.sha256(gate_store._versioned_source(rel, (closure.ROOT / rel).read_bytes())).digest())
+        _CODE_DIGESTS[module] = digest.hexdigest()[:16]
+    return _CODE_DIGESTS[module]
+
+
+def costs_digest(row: dict, data: Data, costs: dict) -> str:
+    """sha256 (16 hex) of the cost the row's development run charges (``cost_pct``): only its own instrument's figures."""
+    if row["costs"] == "option":
+        from option_charges import backtest_costs, load_friction
+        body: Any = [backtest_costs(costs), load_friction()]   # every rate and the measured spread table the option charge reads
+    elif row["costs"] == "futures":
+        from backtest.tools.tomorrow_watchlist_stretch_study import fee_pct
+        body = [[d, round(fee_pct(costs, date.fromisoformat(d)), 10)] for d in sorted(data.development)]
+    else:
+        from option_charges import tariff_round_trip
+        block = costs["equity_delivery"]
+        probes = []
+        for entry, exit_price in EQUITY_PROBES:
+            qty = max(int(DELIVERY_NOTIONAL // entry), 1)
+            probes += [(lambda o: None if o is None else round(o["total"], 8))(tariff_round_trip(entry, exit_price, qty, side, block, "equity_delivery"))
+                       for side in ("BUY", "SELL")]
+        body = [block, probes]
+    return hashlib.sha256(json.dumps(body, sort_keys=True, default=str).encode()).hexdigest()[:16]
+
+
+def _source_stats(data: Data, kind: str, symbol: str) -> list | None:
+    """(path, size, mtime_ns) of the files the bar cache reads for (kind, symbol), without year partitions after the holdout start
+    (they hold no development bar); None when the data has no file cache (a test's bars)."""
+    paths = getattr(getattr(data, "cache", None), "_paths", None)
+    if paths is None:
+        return None
+    last_year = int(str(data.holdout_from)[:4]) if data.holdout_from else None
+    out = []
+    for path in paths(kind, symbol):
+        if last_year is not None and path.name.endswith(".json.gz") and path.name[:4].isdigit() and int(path.name[:4]) > last_year:
+            continue
+        try:
+            st = path.stat()
+        except OSError:
+            continue
+        out.append([path.as_posix(), st.st_size, st.st_mtime_ns])
+    return out
+
+
+def series_digest(data: Data, kind: str, symbol: str) -> str:
+    """sha256 (16 hex) of (kind, symbol)'s development bars (sessions in the split), memoised per night and, by its source files' stats,
+    across nights (``data.bars_memo``): stats that differ only mean the bars are read and hashed again."""
+    memo = data.__dict__.setdefault("_series_digests", {})
+    name = f"{kind}|{symbol}"
+    if name in memo:
+        return memo[name]
+    stats, stored = _source_stats(data, kind, symbol), getattr(data, "bars_memo", {}).get(name)
+    if stats is not None and stored and stored.get("stats") == stats:
+        memo[name] = stored["digest"]
+        return memo[name]
+    bars = data.daily(symbol) if kind == "day" else data.intraday(symbol, int(kind[:-len("minute")]))
+    digest = hashlib.sha256(name.encode() + b"\n")
+    for b in bars:
+        if b.session.isoformat() in data.development:
+            stamp = getattr(b, "ts", None)
+            digest.update(repr((stamp.isoformat() if stamp else b.session.isoformat(), b.open, b.high, b.low, b.close,
+                                getattr(b, "volume", None))).encode())
+    memo[name] = digest.hexdigest()[:16]
+    if stats is not None:
+        data.__dict__.setdefault("bars_memo", {})[name] = {"stats": stats, "digest": memo[name]}
+    return memo[name]
+
+
+def bars_digest(row: dict, data: Data) -> str:
+    """sha256 (16 hex) of every development series the row reads: day bars (and its bar size) of each symbol, NIFTY's day bars (market type)
+    and NIFTY's bars of the row's size when it reads them (``nifty_bars``), India VIX's day bars when it reads them (``vix_bars``), and the
+    F&O end-of-day store's development files (each day's file sha256 and layout, and the strike band) when it reads them (``fo_eod``)."""
+    from shared.contracts.kite_names import INDEX_SPOT_NAMES
+    minutes = TIMEFRAMES[row["timeframe"]]
+    nifty = INDEX_SPOT_NAMES["NIFTY"]
+    series = [("day", nifty)]
+    for symbol in rule_symbols(row, data):
+        series += [("day", symbol)] + ([(f"{minutes}minute", symbol)] if minutes else [])
+    if minutes and (row.get("params") or {}).get("nifty_bars"):
+        series.append((f"{minutes}minute", nifty))
+    if (row.get("params") or {}).get("vix_bars"):
+        series.append(("day", VIX_SYMBOL))
+    parts = [[kind, symbol, series_digest(data, kind, symbol)] for kind, symbol in sorted(set(series))]
+    if (row.get("params") or {}).get("fo_eod"):
+        files = [f for f in data.fo_eod_files(data.holdout_from) if f[0] in data.development]
+        parts.append(["fo_eod", FO_EOD_BAND, hashlib.sha256(json.dumps(files).encode()).hexdigest()[:16]])
+    return hashlib.sha256(json.dumps(parts).encode()).hexdigest()[:16]
+
+
+def dev_inputs(row: dict, data: Data, costs: dict) -> dict[str, str]:
+    """T-3367: the three input digests of a row's development figure (costs, bars, code)."""
+    return {"costs": costs_digest(row, data, costs), "bars": bars_digest(row, data), "code": code_digest(row)}
+
+
+def _holdout_summary() -> list[dict]:
+    from backtest.core import holdout_once
+    return holdout_once.summary()
+
+
+# T-3446: the development cache's format. "series/1" adds every try's daily net series (the whole-search correction reads it); a figure
+# cached before it has no series, so its key differs and it reruns once ("cache format" in development_rerun_because).
+# "series/2" (T-3346 / T-3388): the market-type split reads the one regime label (market_of), not the cup-and-handle study's average
+# rule, so every cached figure reruns once (the planned recompute; the per-row night share spreads it over nights).
+DEV_FORMAT = "series/2"
+
+
+def _dev_key(row: dict, version: str, data: Data, inputs: dict | None = None) -> str:
     dev = sorted(data.development)
-    parts = [version, dev[:1], dev[-1:], len(dev), data.holdout_from]
+    parts = [version, dev[:1], dev[-1:], len(dev), data.holdout_from, DEV_FORMAT]
+    if inputs is not None:
+        parts.append(sorted(inputs.items()))
     if getattr(data, "fo_membership", False):   # T-3448: kept events were cut to the members of that history
         history = data.fo_history
         parts.append(["fo_membership", history.coverage if history else None, len(history.rows) if history else 0])
@@ -1053,22 +1318,31 @@ def run_rule(row: dict, data: Data, costs: dict, session: date, out_dir: Path, d
     nifty = data.nifty_daily()
     dev_market = market_of([b for b in nifty if _iso(b) in data.development])
     fwd_market = market_of([b for b in nifty if b.session <= session])
-    key = _dev_key(row, version, data)
+    inputs = dev_inputs(row, data, costs)
+    key = _dev_key(row, version, data, inputs)
     cache_file = out_dir / "dev" / f"{row['name']}.json"
     cached = _read_json(cache_file)
+    rerun_because = None
     if cached and cached.get("key") == key:
         dev, reused = cached["development"], True
     else:
+        if cached:   # T-3367: which input made the cached figure stale, in the night's result
+            old = cached.get("inputs") or {}
+            rerun_because = ([k for k in sorted(inputs) if old.get(k) != inputs[k]] if old else ["inputs not recorded"]) \
+                + (["rule version"] if cached.get("version") != version else []) \
+                + (["cache format"] if cached.get("format") != DEV_FORMAT else [])
         parts = out_dir / "dev" / row["name"]
         dev, reused = development_block(row, data, costs, dev_market, parts, key, deadline), False
-        _write_json(cache_file, {"key": key, "version": version, "development": dev})
+        series = dev.pop("series", None)
+        _write_json(cache_file, {"key": key, "version": version, "inputs": inputs, "format": DEV_FORMAT, "development": dev, "series": series})
         for part in (parts.glob("*.json") if parts.is_dir() else ()):   # the whole figure is cached now: its per-symbol parts go
             part.unlink()
     fwd, fired = forward_block(row, data, costs, fwd_market, session)
     return {"name": row["name"], "title": row["title"], "ticket": row["ticket"], "source": row["source"], "preregistration": row["preregistration"],
             "detector": row["detector"], "universe": row["universe"], "timeframe": row["timeframe"], "sides": row["sides"], "costs": row["costs"],
             "registered": row["registered"].isoformat(), "nearest_class": row.get("nearest_class"), "status": STATUS, "version": version,
-            "state": "OK", "development": dev, "development_reused": reused, "forward": fwd, "fired": fired,
+            "state": "OK", "development": dev, "development_reused": reused, "development_rerun_because": rerun_because,
+            "development_inputs": inputs, "forward": fwd, "fired": fired,
             "cell_fields": cell_fields(row), "seconds": round(_time.monotonic() - started, 1)}
 
 
@@ -1131,7 +1405,7 @@ def registered_primary_lines(registry: dict) -> list[tuple[str, str]]:
 
 
 def tiers(results: list[dict], library_tries: int, controls: dict[str, dict] | None = None,
-          registered: list[tuple[str, str]] | None = None) -> None:
+          registered: list[tuple[str, str]] | None = None, survivors: bool = False) -> None:
     """Adds ``tiers`` to every rule result (T-3433, method audit 13 Nov 2026 section C):
     * graded on the line's RAW net after costs (C3: the owner trades the money); where a no-signal control matches, its edge over the control
       is shown beside as a label (``edge_over_control_pct``, ``edge_t``), never a check;
@@ -1139,7 +1413,9 @@ def tiers(results: list[dict], library_tries: int, controls: dict[str, dict] | N
       with no development result yet is NOT SCORED YET (never a p of 1, never a grade);
     * PROVEN adds the Deflated Sharpe over the family's effective trials, one untouched out-of-sample confirmation and net >= 1.5x the
       traded round trip (C1, ``proof_checks``); Holm over every try counted (``library_tries``) stays as a label (``holm_p``);
-    * every line carries its gross edge against its cost a trade (C5, ``cost_words``)."""
+    * every line carries its gross edge against its cost a trade (C5, ``cost_words``);
+    * T-3368: ``survivors`` (the F&O stocks are today's list for every date, point-in-time membership off) caps a FNO_STOCKS
+      line at NO EDGE ("survivors only"): stocks that left F&O are missing, so a stock figure is biased upward."""
     from backtest.baseline import holm
     from backtest.research.grading import hierarchical_bh
     controls = controls or {}
@@ -1185,6 +1461,9 @@ def tiers(results: list[dict], library_tries: int, controls: dict[str, dict] | N
             checks, proof = proof_checks(r, readings[PRIMARY], fwd, family)
             hb = q.get(key) or {}
             got = tier_of(readings[PRIMARY], neighbours, (adjusted.get(key) or (None,))[0], hb.get("q"), fwd, checks)
+            if survivors and FNO_STOCKS in (r.get("universe") or ()) and got["tier"] != NO_EDGE:
+                got["reasons"].append(f"survivors only: today's F&O list for every date, so at most {NO_EDGE} (was {got['tier']})")
+                got["tier"] = NO_EDGE
             got["primary"] = readings[PRIMARY].get("all")
             got["forward"] = (fwd or {}).get("all")
             e = (edge or {}).get("all") or {}
@@ -1204,6 +1483,75 @@ def tiers(results: list[dict], library_tries: int, controls: dict[str, dict] | N
             if line and line not in r["tiers"]:
                 r["tiers"][line] = {"tier": NOT_SCORED, "reasons": ["not scored yet: its development run waits for a night's budget"],
                                     "basis": "not scored yet: never graded until scored"}
+
+
+SEARCH_CACHE = "search_correction.json"
+SEARCH_KEEP = ("state", "reason", "trials", "sessions", "reps_asked", "reps_done", "seed", "mean_block", "block_rule", "alpha", "max_t", "best",
+               "best_naive_t", "max_naive_t", "spa_p", "spa_lower_p", "spa_upper_p", "white_rc_p", "critical_t", "significant", "threshold",
+               "seconds", "reused", "basis", "sources")
+
+
+def whole_search(results: list[dict], out: Path, library_tries: int, lines_registered: int, cfg: dict | None = None,
+                 deadline: float | None = None) -> dict:
+    """T-3446: the whole-search correction over every scored rule's tries, added to each line's tier as labels (``evidence_tier``,
+    ``by_q``, ``spa_t``, ``beats_search``); the grade itself (``tier``, D-014's PROVEN) is never touched. Reads each rule's daily series
+    from its development cache (``dev/<rule>.json``), so a rule not run tonight still counts; the bootstrap is reused when no rule's
+    development key changed (``search_correction.run_cached``) and is cut to the night's remaining budget. Returns the summary for
+    latest.json (the per-try table stays in ``search_correction.json``)."""
+    from backtest.core import holdout_once
+    from backtest.research import search_correction as sc
+    from backtest.research.grading import COST_MULTIPLE
+    cfg = sc.settings() if cfg is None else {**sc.DEFAULTS, **cfg}
+    series, parts, missing = {}, [], []
+    for r in results:
+        cached = _read_json(out / "dev" / f"{r['name']}.json") or {}
+        got = cached.get("series") if cached.get("format") == DEV_FORMAT else None
+        if not got:
+            missing.append(r["name"])
+            continue
+        parts.append([r["name"], cached.get("key")])
+        for k, days in got.items():
+            series[f"{r['name']}\t{k}"] = days
+    if deadline is not None:   # never past the night's research budget (at least one chunk runs; a short run is PARTIAL)
+        cfg = {**cfg, "max_seconds": min(float(cfg["max_seconds"]), max(0.0, deadline - _time.monotonic()))}
+    got = sc.run_cached(series, sorted(parts), cfg, out / SEARCH_CACHE) if series else \
+        {"state": "UNAVAILABLE", "reason": "no rule has a daily series on file yet"}
+    primary_p = {(r["name"], line): one_sided_p((t.get("primary") or {}).get("t")) for r in results
+                 for line, t in (r.get("tiers") or {}).items() if t.get("tier") != NOT_SCORED}
+    by = sc.benjamini_yekutieli(primary_p, m=lines_registered)
+    holdouts = holdout_once.ledger_rows()
+    per = got.get("per_try") or {}
+    for r in results:
+        dev_lines = ((r.get("development") or {}).get("lines") or {})
+        for line, t in (r.get("tiers") or {}).items():
+            if t.get("tier") == NOT_SCORED:
+                continue
+            readings = dev_lines.get(line) or {}
+            a = (readings.get(PRIMARY) or {}).get("all") or {}
+            neighbours = [(v.get("all") or {}) for k, v in readings.items() if k != PRIMARY]
+            halves = (readings.get(PRIMARY) or {}).get("halves") or {}
+            traded = a.get("traded_cost_mean")
+            try_key = f"{r['name']}\t{_key(line, PRIMARY)}"
+            t.update(sc.evidence_tier(search=got, line_try=try_key, by_q=by.get((r["name"], line)), fdr_q=float(cfg["fdr_q"]),
+                                      holdout=sc.holdout_result(r["name"], line, holdouts), forward=t.get("forward"),
+                                      halves_positive=_positive(halves.get("first")) and _positive(halves.get("second")),
+                                      neighbours_positive=all((n.get("mean") or 0) > 0 for n in neighbours),
+                                      cost_ok=traded is not None and a.get("mean") is not None
+                                      and float(a["mean"]) >= COST_MULTIPLE * float(traded), min_n=MIN_N, t_min=EDGE_T))
+            t.update({"by_q": by.get((r["name"], line)), "spa_t": (per.get(try_key) or {}).get("t"),
+                      "beats_search": (per.get(try_key) or {}).get("beats_search")})
+    q = float(cfg["fdr_q"])
+    summary = {k: got.get(k) for k in SEARCH_KEEP if k in got}
+    words = (f"best try t {got.get('max_t')} (read alone t {got.get('best_naive_t')}), SPA p {got.get('spa_p')}, Reality Check p "
+             f"{got.get('white_rc_p')}" if got.get("state") in ("OK", "PARTIAL") else str(got.get("reason") or got.get("state")))
+    summary.update({"tries_counted": library_tries, "tries_in_bootstrap": len(series), "tries_without_series": max(0, library_tries - len(series)),
+                    "rules_waiting_for_series": sorted(missing),
+                    "fdr": {"method": "Benjamini-Yekutieli across rule families", "q": q, "lines": len(primary_p),
+                            "m": max(len(primary_p), lines_registered), "passed": sum(1 for v in by.values() if v <= q)},
+                    "tiers": list(sc.LADDER), "status": "UNCALIBRATED settings (validation.yaml search_correction); labels only",
+                    "words": (f"Whole-search check over {len(series)} tries with a daily series ({library_tries} tries counted in all; tries "
+                              f"with no stored daily results are not in the bootstrap): {words}.")})
+    return summary
 
 
 def coverage_of(results: list[dict], registered: list[tuple[str, str]], shard: int) -> dict:
@@ -1271,7 +1619,8 @@ def live_alert_row(row: dict) -> bool:
 
 
 def night(session: date, data: Data, *, registry: dict, costs: dict, out: Path, ledger: Path, max_minutes: float | None = None,
-          only: str | None = None, now: Callable[[], datetime] | None = None, try_sources: dict | None = None) -> dict:
+          only: str | None = None, now: Callable[[], datetime] | None = None, try_sources: dict | None = None,
+          search_settings: dict | None = None) -> dict:
     """Every registry row inside ``max_minutes``: the live-alert My strategy rows first (T-3244), then the research rows, each group least
     recently run first; a rule left over keeps its last result (WAITING_BUDGET); a failed rule is recorded FAILED with its reason and the next
     one still runs. Writes latest.json and fired/<session>.json; registers the tries.
@@ -1289,39 +1638,66 @@ def night(session: date, data: Data, *, registry: dict, costs: dict, out: Path, 
     # rule runs first at least once a week); then the rest least recently run
     rows.sort(key=lambda r: (not live_alert_row(r), shard_of(r["name"]) != shard, (previous.get(r["name"]) or {}).get("ran_at") or "",
                              r["name"]))
-    results, stopped = [], None
-    for row in rows:
-        if row.get("unavailable"):   # T-3244: listed so the library is whole, never run: its live rule cannot be evaluated on stored bars
-            results.append({"name": row["name"], "title": row["title"], "ticket": row["ticket"], "status": STATUS, "state": "UNAVAILABLE",
-                            "reason": row["unavailable"], "universe": row["universe"], "timeframe": row["timeframe"], "costs": row["costs"],
-                            "registered": row["registered"].isoformat(), "fired": []})
-            continue
-        if stopped is None and results and (_time.monotonic() - started) / 60 >= budget:
-            stopped = f"tonight's {budget:g}-minute budget is spent: this rule runs first next night"
-        if stopped:
-            kept = previous.get(row["name"]) or {"name": row["name"], "title": row["title"], "status": STATUS}
-            results.append({**kept, "state": "WAITING_BUDGET", "reason": stopped, "fired": []})
-            continue
+    data.bars_memo = _read_json(out / "dev" / BARS_MEMO) or {}   # T-3367
+    night_end = started + budget * 60
+    # T-3442 root cause (live 8-13 Nov: 119 of 123 rules WAITING_BUDGET, 31 of 1,335 lines scored after five nights): the first heavy row
+    # (a stock row's 5-minute development, 30-90 min) took the whole night, and its DevelopmentUnfinished stopped every row after it. Its
+    # per-symbol parts are keyed on its detector's code, so a release in between restarted it from symbol 0, and nothing behind it ever
+    # ran. Now each row gets at most ``row_max_minutes`` of the night in a first pass (progress kept per symbol, the next row runs); the
+    # time left then goes to the rows still unfinished, one at a time, so a heavy row finishes within a night or two and never blocks.
+    share = float(registry["night"].get("row_max_minutes") or budget)
+    slots: dict[str, dict] = {}
+    deferred: list[dict] = []
+
+    def waiting(row: dict, reason: str) -> dict:
+        kept = previous.get(row["name"]) or {"name": row["name"], "title": row["title"], "status": STATUS}
+        return {**kept, "state": "WAITING_BUDGET", "reason": reason, "fired": []}
+
+    def attempt(row: dict, deadline: float) -> bool:
+        """Runs the row; False when its development is unfinished at ``deadline`` (its symbols done are kept)."""
         try:
-            got = run_rule(row, data, costs, session, out, started + budget * 60)
-            got["ran_at"] = clock().isoformat(timespec="seconds")
-            if _is_control(row["name"]):   # T-3256: a control is no rule: never a try, never fired, never graded
-                got.update({"state": CONTROL, "fired": [], "params": row["params"]})
-            else:
-                trial_ledger.register(trial_rows(row, got["version"], session.isoformat()), ledger)
-            results.append(got)
-            print(f"{row['name']}: {got['seconds']} s, development {'reused' if got['development_reused'] else 'run'}, "
-                  f"{len(got['fired'])} fired on {session}", flush=True)
+            got = run_rule(row, data, costs, session, out, deadline)
         except HoldoutReadError:
             raise
-        except DevelopmentUnfinished as exc:   # T-3244: the rest of the library waits too; this rule carries on first next night
-            stopped = f"tonight's {budget:g}-minute budget is spent: this rule runs first next night"
-            kept = previous.get(row["name"]) or {"name": row["name"], "title": row["title"], "status": STATUS}
-            results.append({**kept, "state": "WAITING_BUDGET", "reason": str(exc), "fired": []})
+        except DevelopmentUnfinished as exc:
+            slots[row["name"]] = waiting(row, str(exc))
+            return False
         except Exception as exc:  # noqa: BLE001 - one broken rule is recorded and the library goes on; the job still exits 1
             _log.warning("research_rule_failed rule=%s error=%s", row["name"], type(exc).__name__)
-            results.append({"name": row["name"], "title": row["title"], "status": STATUS, "state": "FAILED",
-                            "reason": f"{type(exc).__name__}: {exc}", "fired": []})
+            slots[row["name"]] = {"name": row["name"], "title": row["title"], "status": STATUS, "state": "FAILED",
+                                  "reason": f"{type(exc).__name__}: {exc}", "fired": []}
+            return True
+        got["ran_at"] = clock().isoformat(timespec="seconds")
+        if _is_control(row["name"]):   # T-3256: a control is no rule: never a try, never fired, never graded
+            got.update({"state": CONTROL, "fired": [], "params": row["params"]})
+        else:
+            trial_ledger.register(trial_rows(row, got["version"], session.isoformat()), ledger)
+        slots[row["name"]] = got
+        print(f"{row['name']}: {got['seconds']} s, development {'reused' if got['development_reused'] else 'run'}, "
+              f"{len(got['fired'])} fired on {session}", flush=True)
+        return True
+
+    stopped, ran = None, False
+    for row in rows:
+        if row.get("unavailable"):   # T-3244: listed so the library is whole, never run: its live rule cannot be evaluated on stored bars
+            slots[row["name"]] = {"name": row["name"], "title": row["title"], "ticket": row["ticket"], "status": STATUS,
+                                  "state": "UNAVAILABLE", "reason": row["unavailable"], "universe": row["universe"],
+                                  "timeframe": row["timeframe"], "costs": row["costs"], "registered": row["registered"].isoformat(), "fired": []}
+            continue
+        if stopped is None and ran and _time.monotonic() >= night_end:
+            stopped = f"tonight's {budget:g}-minute budget is spent: this rule runs first next night"
+        if stopped:
+            slots[row["name"]] = waiting(row, stopped)
+            continue
+        ran = True
+        if not attempt(row, min(night_end, _time.monotonic() + share * 60)):
+            deferred.append(row)
+    for row in deferred:   # the night's time left, to the unfinished rows one at a time (their symbols done are read back)
+        if _time.monotonic() >= night_end:
+            break
+        attempt(row, night_end)
+    results = [slots[r["name"]] for r in rows]
+    _write_json(out / "dev" / BARS_MEMO, data.bars_memo)
     counted = trial_ledger.one_try_count(runtime=ledger, **(try_sources if try_sources is not None else trial_ledger.default_sources()))
     library = counted["total"]
     keys = {r["name"]: control_key(r) for r in registry["rules"] if not r.get("unavailable")}
@@ -1337,7 +1713,8 @@ def night(session: date, data: Data, *, registry: dict, costs: dict, out: Path, 
         r["control_key"] = keys.get(r["name"])
         r["control_missing"] = registered.get(r["control_key"]) if r["control_key"] not in controls else None
     lines_registered = registered_primary_lines(registry)
-    tiers(scored, library, controls, lines_registered)
+    tiers(scored, library, controls, lines_registered, survivors=(data.fo_basis() if hasattr(data, "fo_basis") else None) is None)
+    search = whole_search(scored, out, library, len(lines_registered), search_settings, deadline=started + budget * 60)
     fired = fired_rows([r for r in results if r.get("state") == "OK"])
     coverage = coverage_of(results, lines_registered, shard)
     cells = market_cells(scored)
@@ -1345,10 +1722,12 @@ def night(session: date, data: Data, *, registry: dict, costs: dict, out: Path, 
             "minutes": round((_time.monotonic() - started) / 60, 2), "budget_minutes": budget, "tries_counted": library,
             "tries": {k: counted[k] for k in ("parts", "missing", "unit")}, "tier_basis": TIER_BASIS,
             "development": {"span": [min(data.development), max(data.development)] if data.development else None, "holdout_from": data.holdout_from,
-                            "holdout": "never read"},
+                            "holdout": "never read",
+                            # T-3366: what other analyses already read (holdout_once ledger): a rule designed after a read has no clean holdout
+                            "holdout_reads": _holdout_summary()},
             "rules": [{k: v for k, v in r.items() if k != "fired"} | {"fired_today": len(r.get("fired") or [])} for r in results],
             "fired": fired, "orders": "none: research rules never make an idea, an alert or an order",
-            "market_cells": cells, "market_cells_basis": cells_basis(library, len(cells)), "coverage": coverage,
+            "market_cells": cells, "market_cells_basis": cells_basis(library, len(cells)), "coverage": coverage, "search_correction": search,
             "fo_stock_universe": (data.fo_basis() if hasattr(data, "fo_basis") else None)
                                  or "TODAY'S F&O LIST for every date (survivorship: T-3448 switch off)",
             "controls": [{"name": r["name"], "key": k, "state": r.get("state"), "every": (r.get("params") or {}).get("every")}
@@ -1387,7 +1766,8 @@ def _view_of(body: dict | None) -> dict:
     return {"state": "OK", **{k: body.get(k) for k in ("label", "status", "session", "built_at", "minutes", "budget_minutes", "tries_counted",
                                                         "tries", "tier_basis", "development", "fired", "orders")}, "rules": rules,
             "market_cells": body.get("market_cells") or [], "market_cells_basis": body.get("market_cells_basis"),
-            "controls": body.get("controls") or [], "coverage": body.get("coverage"), "fo_stock_universe": body.get("fo_stock_universe")}
+            "controls": body.get("controls") or [], "coverage": body.get("coverage"), "fo_stock_universe": body.get("fo_stock_universe"),
+            "search_correction": body.get("search_correction")}
 
 
 # ------------------------------------------------------------------------------------------------- entry

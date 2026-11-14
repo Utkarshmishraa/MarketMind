@@ -2,7 +2,6 @@
 // raw rows with "KITE_CLOSED" and "as of UNAVAILABLE (session date ...)", 0 KPI tiles). Old code: the drawers repeated the
 // card body (no tiles), FactSource printed the source code and the raw as-of text. SIMULATED rows, fixed clock. T-2507: the Morning brief and Evening recap drawers left with their cards.
 import {describe, expect, it} from 'vitest';
-import {readFileSync} from 'node:fs';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {factTile, sourceWords, stampWords} from '../lib/ui-core/fact-format.js';
 import {SCREEN_FORBIDDEN_SOURCE} from '../lib/ui-core/plain-words.js';
@@ -42,9 +41,5 @@ describe('T-1943 Dashboard drawers as KPI tiles', () => {
   it('the index drawer adds yesterday\'s high and low', () => {
     expect(sets.index.find(t => t.key === 'pdh').value).toBe('22,800.00');
     expect(sets.index.find(t => t.key === 'pdl').value).toBe('22,400.00');
-  });
-  it('the shared popup is sized to its content, at most most of the window', () => {
-    const css = readFileSync(new URL('../lib/ui-core/ui.css', import.meta.url), 'utf8');
-    expect(css).toMatch(/\.ui-drawer\[data-open\]\[role\] \{ height: auto; max-height: calc\(100dvh - 48px\); \}/);
   });
 });

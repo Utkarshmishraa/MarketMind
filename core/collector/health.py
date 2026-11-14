@@ -20,6 +20,30 @@ FAMILY_STATUS = "UNPROVEN"
 CAPTURE_DOWN_GRACE_S = 120.0        # review 26 Oct #3: a ticker down this long in session = capture off (HTTP 503)
 
 
+def clock_skew_alarm(skew_s: float | None, cfg) -> bool:
+    """T-3375 (board review 12 Nov: bars close 2 s after the minute by the local clock, but the alarm tripped only at
+    15 s): like with like. ``skew_s`` is the median of local receive time minus Kite exchange time, the same two clocks a
+    quiet minute closes on (local now >= minute end + ``sessions.close_grace_seconds``). A median above the close grace
+    means the minute's last ticks typically arrive after their bar closed (dropped as late ticks): alarm. Measured healthy
+    on 6, 11, 12 and 13 Nov 2026 (archived tick tapes): median 0.37-0.77 s, 99th percentile 1.18-1.31 s (Kite delivery
+    plus whole-second exchange stamps), under the 2 s grace. A local clock BEHIND the exchange loses no tick, it only
+    closes bars late: alarm beyond ``clock.max_slow_s``. None (too few samples) never alarms."""
+    if skew_s is None:
+        return False
+    return skew_s > float(cfg.sessions.close_grace_seconds) or skew_s < -float(cfg.clock.max_slow_s)
+
+
+def late_ticks_view(builders) -> dict:
+    """T-3375: ticks dropped because their minute's bar had already closed (``BarBuilder.late_ticks``), over the
+    engine's builders of this run: the total and the 10 symbols with most. ``builders``: iterable of BarBuilder."""
+    counts = {}
+    for b in builders:
+        if b is not None and getattr(b, "late_ticks", 0):
+            counts[b.symbol] = counts.get(b.symbol, 0) + int(b.late_ticks)
+    top = sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))[:10]
+    return {"total": sum(counts.values()), "top": [{"symbol": s, "count": n} for s, n in top]}
+
+
 def rss_mb() -> float | None:
     try:
         with open("/proc/self/status", encoding="utf-8") as handle:
@@ -86,7 +110,7 @@ def build_health(*, cfg, packages: dict, universe_error: str | None, config_erro
             reasons.append(f"SPOOL_DISK_REFUSED: {disk['spool_refused_ticks']} ticks")
         if store_error:
             reasons.append(f"STORE: {store_error}")
-        if clock_skew_s is not None and abs(clock_skew_s) > float(cfg.clock.max_skew_s):
+        if clock_skew_alarm(clock_skew_s, cfg):
             reasons.append("CLOCK_SKEW")
         if warmup.get("state") not in ("done", "idle"):
             reasons.append(f"WARMUP: {warmup.get('state')}")

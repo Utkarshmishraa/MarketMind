@@ -15,6 +15,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from shared.contracts import strategy_math as sm
+from shared.contracts.kite_names import is_index
 from trades import portfolio_risk as pr
 from trades.kite_calcs import BasketMargins
 
@@ -45,13 +46,13 @@ def run(positions, *, closes=None, groups=(), margins=None):
 
 
 # ── an independent model of each leg (the shared BSM formula, nothing from the module under test) ──
-def years():
-    return sm.years_left(NOW, date.fromisoformat(EXPIRY))
+def years(pos):
+    return sm.years_left(NOW, date.fromisoformat(EXPIRY), index=is_index(pos["underlying"]))
 
 
 def iv_of(pos):
     spot = pos["underlying_quote"]["ltp"]
-    return sm.solve_iv(pos["ltp"], spot, pos["strike"], years(), R, Q, pos["option_type"])["iv"]
+    return sm.solve_iv(pos["ltp"], spot, pos["strike"], years(pos), R, Q, pos["option_type"])["iv"]
 
 
 def value(pos, move_pct, shift=0.0):
@@ -60,7 +61,7 @@ def value(pos, move_pct, shift=0.0):
         return sign * qty * pos["ltp"] * (1 + move_pct / 100.0)
     spot = pos["underlying_quote"]["ltp"] * (1 + move_pct / 100.0)
     vol = iv_of(pos) + shift / 100.0
-    return sign * qty * sm.bsm_price(spot, pos["strike"], years(), vol, R, Q, pos["option_type"])
+    return sign * qty * sm.bsm_price(spot, pos["strike"], years(pos), vol, R, Q, pos["option_type"])
 
 
 def change(positions, move_pct, shift=0.0):
@@ -71,7 +72,7 @@ def delta(positions):
     total = 0.0
     for p in positions:
         sign, qty = (1 if p["side"] == "BUY" else -1), abs(p["quantity"])
-        g = sm.bsm_greeks(p["underlying_quote"]["ltp"], p["strike"], years(), iv_of(p), R, Q, p["option_type"])
+        g = sm.bsm_greeks(p["underlying_quote"]["ltp"], p["strike"], years(p), iv_of(p), R, Q, p["option_type"])
         total += sign * qty * g["delta"]
     return total
 

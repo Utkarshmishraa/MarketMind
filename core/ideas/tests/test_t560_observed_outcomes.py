@@ -93,6 +93,23 @@ def test_bars_unavailable_are_retried_on_the_next_pass_never_guessed(live):
     assert asyncio.run(service.record_outcomes()) == 1 and stored(live)["un000001"]["first_event"] == "TIME"
 
 
+def test_t3438_logged_out_pass_reads_once_and_logs_one_line_with_the_count(live, caplog):
+    """Old code (13-14 Nov before the Kite login): one warning per instrument, ~2 a second, each naming the token.
+    Now the first PermissionError stops the reads, and the pass logs ONE line with the count and no instrument."""
+    for i, token in enumerate((256265, 260105, 738561, 3419905)):
+        add(live, f"lo00000{i}")
+        with live.connect() as conn:
+            conn.execute("UPDATE engine_signals SET payload_json=replace(payload_json, '256265', ?) WHERE signal_id=?",
+                         (str(token), f"lo00000{i}"))
+    bars = Bars(error=PermissionError("Kite login needed"))
+    with caplog.at_level("WARNING", logger=ob.__name__):
+        assert asyncio.run(svc(live, AFTER, bars).record_outcomes()) == 0
+    assert len(bars.calls) == 1 and stored(live) == {}
+    lines = [r.getMessage() for r in caplog.records if "observed_outcome_bars_unavailable" in r.getMessage()]
+    assert lines == ["observed_outcome_bars_unavailable instruments=4 error=PermissionError"]
+    assert not any(str(t) in lines[0] for t in (256265, 260105, 738561, 3419905))
+
+
 def test_incomplete_bars_are_not_stored(live):
     add(live, "in000001")
     bars = Bars({256265: flat(30)})                               # bars stop at 10:55, long before the 14:30 exit

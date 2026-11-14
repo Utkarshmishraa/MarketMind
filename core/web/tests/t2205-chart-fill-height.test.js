@@ -108,8 +108,7 @@ describe('T-2205 the Charts chart area fills the page height (layout.json chartF
     }
   });
 
-  it('the old fixed 560 px desktop frame is gone and nothing scrolls inside the chart column', () => {
-    expect(chartCss).not.toMatch(/--chartH:\s*560px/);
+  it('nothing scrolls inside the chart column (T-3380: the old 560 px value check went; the fill rules above replace it)', () => {
     for (const r of RULES.filter(x => /chart-|100cqh/.test(x.body))) expect(r.body).not.toMatch(/overflow(-y)?:\s*(auto|scroll)/);
   });
 });

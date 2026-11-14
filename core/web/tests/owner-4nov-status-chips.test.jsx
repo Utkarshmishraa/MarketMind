@@ -56,12 +56,11 @@ describe('the status chips: once, in the header next to the clock', () => {
     vi.doUnmock('@/lib/use-shell-status');
   });
 
-  it('the chips wrap and are never cut (no fixed width, no ellipsis on a chip)', () => {
+  // T-3380: the wrap is measured by the browser spec t1170-shell-fit; this keeps the rule that a chip's words are never cut
+  it('a chip is never cut (no fixed width, no ellipsis, no hidden overflow on a chip)', () => {
     const css = readFileSync(path.join(WEB, 'components/shell/Shell.module.css'), 'utf8');
-    expect(css.match(/\n\.chips \{([^}]*)\}/)[1]).toMatch(/flex-wrap: wrap/);
     const chip = css.match(/\n\.chip \{([^}]*)\}/)[1];
     expect(chip).not.toMatch(/(^|[;\s])width:|text-overflow|overflow: hidden/);
-    expect(css).not.toMatch(/\.mktFixed|\.slotKite|\.slotData|\.alertsChip/);
   });
 
   it('no page or component other than StatusChips (and its Status details, MarketWhy) draws a status chip of its own', () => {

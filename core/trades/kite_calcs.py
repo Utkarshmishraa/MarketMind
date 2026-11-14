@@ -31,6 +31,7 @@ from shared.contracts import market_data_client
 from shared.contracts.kite_api_catalogue import CALCULATION_LEGS
 from shared.contracts.strategy_math import MARGIN_NOTE
 from shared.observability.service_token import service_headers
+from trades import kite_charges_log
 from trades.personal_rules import _fmt_price, _fmt_rupees, _num
 
 log = logging.getLogger(__name__)
@@ -209,10 +210,20 @@ async def read_charges(client: httpx.AsyncClient) -> dict:
     status, body = await _get(client, CHARGES_PATH)
     if status != 200 or not isinstance(body, dict):
         return not_read(why_not(status, body))
+    try:   # T-3370 (a): every check is kept (append-only) so modelled vs Kite can be compared over time
+        added = await asyncio.to_thread(kite_charges_log.record, body)
+        log.info("kite_charges_log_recorded rows=%d", added)
+    except Exception as exc:   # noqa: BLE001 - logged; the check is still answered (recording is a side record)
+        log.warning("kite_charges_log_failed error=%s", type(exc).__name__)
     return charges_check(body)
 
 
-async def read_alerts(client: httpx.AsyncClient) -> dict:
+async def read_alerts(client: httpx.AsyncClient, known: dict | None = None) -> dict:
+    """``known``: (alert id, trigger count) -> its last trigger time, kept across reads. T-3605 (slow list 14 Nov 2026:
+    p50 259 ms, p95 347 ms, budget 300): every read past the 60 s keep asked Kite for each triggered alert's history
+    again, one after the other, though a history only grows when the alert triggers, and then its count rises. A
+    history is now read only for a count not seen before; the Kite calls per read drop from 1 + triggered to 1."""
+    known = {} if known is None else known
     status, body = await _get(client, ALERTS_PATH)
     if status != 200 or not isinstance(body, dict) or not isinstance(body.get("data"), list):
         return not_read(why_not(status, body))
@@ -222,9 +233,13 @@ async def read_alerts(client: httpx.AsyncClient) -> dict:
                        key=lambda a: str(a.get("updated_at") or ""), reverse=True)[:HISTORY_READS]
     histories = {}
     for a in triggered:
-        h_status, h_body = await _get(client, f"{ALERTS_PATH}/{a['uuid']}/history")
-        if h_status == 200 and isinstance(h_body, dict):
-            histories[str(a["uuid"])] = last_triggered(h_body.get("data"))
+        key = (str(a["uuid"]), int(_num(a.get("alert_count")) or 0))
+        if key not in known:
+            h_status, h_body = await _get(client, f"{ALERTS_PATH}/{a['uuid']}/history")
+            if h_status != 200 or not isinstance(h_body, dict):
+                continue   # not kept: asked again on the next read
+            known[key] = last_triggered(h_body.get("data"))
+        histories[key[0]] = known[key]
     return {**alerts_list(alerts, histories), "as_of": body.get("as_of")}
 
 
@@ -232,6 +247,7 @@ def kite_calcs_router(clock: Callable[[], float] = time.monotonic, transport: ht
     """GET CHARGES_ROUTE and ALERTS_ROUTE: the charges check and your Kite alerts, each kept CACHE_SECONDS."""
     router = APIRouter()
     kept = _Kept(CACHE_SECONDS, clock)
+    known_triggers: dict[tuple[str, int], str | None] = {}   # T-3605: (alert id, trigger count) -> last triggered
 
     async def answer(key: str, read) -> dict:
         hit = kept.get(key)
@@ -249,7 +265,7 @@ def kite_calcs_router(clock: Callable[[], float] = time.monotonic, transport: ht
     @router.get(ALERTS_ROUTE)
     async def kite_alerts() -> dict:
         """Your Kite alerts: name, condition, on/off, last triggered (read only)."""
-        return await answer("alerts", read_alerts)
+        return await answer("alerts", lambda client: read_alerts(client, known_triggers))
 
     return router
 

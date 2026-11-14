@@ -29,6 +29,7 @@ import httpx
 
 from shared.contracts.session_date import IST
 from shared.observability.service_token import service_headers   # T-2528: the tick stream leases tokens
+from trades import account_reads
 from trades.personal_rules import _num
 from trades.price_freshness import tick_is_live
 
@@ -282,9 +283,17 @@ class TickFeed:
             steps = self.resting_backoff_s or (self.retry_s,)
             delay = steps[min(self._resting_failures, len(steps) - 1)]
             self._resting_failures += 1
+            reason = RESTING_REASON
+            if account_reads.peer_refused(exc):
+                # T-3600: the collector's port refuses (it is starting, e.g. after a WSL restart): retry in seconds
+                # (bounded), so the stream is back within ~30 s of the collector, not up to 300 s later
+                delay, reason = min(delay, account_reads.peer_starting_wait(self._resting_failures)),                     account_reads.PEER_STARTING_REASON
             self._mark("resting", error=name)
-            self.state["reason"] = RESTING_REASON
-            log.info("personal_tick_stream_resting error=%s detail=%s retry_s=%s", name, detail, delay)
+            self.state["reason"] = reason
+            # one INFO line per outage, repeats at DEBUG (a refused peer retries every <= 30 s)
+            log.log(logging.INFO if self._resting_failures == 1 or reason == RESTING_REASON else logging.DEBUG,
+                    "personal_tick_stream_resting error=%s detail=%s retry_s=%s tries=%s", name, detail, delay,
+                    self._resting_failures)
             return delay
         self._resting_failures = 0
         self._mark("down", error=name)

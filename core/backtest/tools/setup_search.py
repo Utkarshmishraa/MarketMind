@@ -372,8 +372,7 @@ def class_side_pct(cls: str, time_label: str, measured: dict, stat: str = "mean"
     import option_charges
     at = ec.shared.session.fetch_start(date(2026, 11, 2)) + timedelta(minutes=TIME_MIDDLES.get(time_label, TIME_MIDDLES["13:30-14:30"]))
     cell = option_charges.friction_for(cls, CLASS_PREMIUM[cls], at=at, table=measured)
-    excess = measured["execution_excess"]
-    extra = excess["groups"]["INDEX|MARKET"]["excess_mean"] if cls != "STOCK" and "INDEX|MARKET" in excess["charged"] else 0.0
+    extra = option_charges.execution_excess_pct(True, measured) if cls != "STOCK" else 0.0   # T-3369: the one reader
     return (cell["median"] if stat == "median" else cell["pct"]) + extra, cell["p90"] + extra
 
 

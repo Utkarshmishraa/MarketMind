@@ -30,10 +30,12 @@ _ROOT = r"(?P<root>[A-Z0-9&\-]+?)"
 # (NSE) and "SENSEX", "BANKEX" (BSE); the same NSE map is config/backtest.yaml index_symbols (not re-read from the dump
 # for this change: verify against the cached instruments CSV when adding a name). T-3348: NIFTYFPI (NFO FUT + CE/PE, lot
 # 1100) is the F&O root of the NSE index "NIFTY FPI 150" (segment INDICES, token 418825; cached Kite masters
-# instruments-NSE / -NFO 2-11 Nov 2026, read for T-3347); NSE lists no equity of that name.
+# instruments-NSE / -NFO 2-11 Nov 2026, read for T-3347); NSE lists no equity of that name. T-3559: SENSEX50 (BFO FUT +
+# CE/PE, ``name`` "SENSEX50", lot 75; cached Kite master instruments_BFO of Fri 13 Nov 2026) is the F&O root of the BSE
+# index "SNSX50" ("BSE INDEX SNSX50", segment INDICES, token 286729; cached Kite master instruments-BSE 8 Nov 2026).
 INDEX_SPOT_NAMES = {"NIFTY": "NIFTY 50", "BANKNIFTY": "NIFTY BANK", "FINNIFTY": "NIFTY FIN SERVICE",
                     "MIDCPNIFTY": "NIFTY MID SELECT", "NIFTYNXT50": "NIFTY NEXT 50", "SENSEX": "SENSEX",
-                    "BANKEX": "BANKEX", "NIFTYFPI": "NIFTY FPI 150"}
+                    "BANKEX": "BANKEX", "NIFTYFPI": "NIFTY FPI 150", "SENSEX50": "SNSX50"}
 
 
 def index_spot_name(underlying: str | None) -> str | None:
@@ -50,7 +52,7 @@ def index_spot_name(underlying: str | None) -> str | None:
 # guard (ideas/tests/test_t905_index_names.py) fails on a new hard-coded alias dict elsewhere. The signal engine
 # names indices by their spot tradingsymbol ("NIFTY FIN SERVICE", T-896), the ideas store by its daily key ("NIFTY_50"),
 # Kite quotes by "NSE:NIFTY 50": all of these resolve to the F&O root (FINNIFTY ...).
-INDEX_EXCHANGE = {"SENSEX": "BSE", "BANKEX": "BSE"}   # every other index is NSE
+INDEX_EXCHANGE = {"SENSEX": "BSE", "BANKEX": "BSE", "SENSEX50": "BSE"}   # every other index is NSE
 
 
 def _alias_forms(root: str, spot: str) -> set[str]:
@@ -86,6 +88,15 @@ def index_root(name: str | None) -> str | None:
 
 def is_index(name: str | None) -> bool:
     return index_root(name) is not None
+
+
+def option_is_index(underlying: str | None = None, tradingsymbol: str | None = None) -> bool | None:
+    """T-3597: True for an index option, False for a stock option, from the contract's underlying (else the underlying
+    its Kite tradingsymbol names); None when neither says (the expiry instant is then unknown: callers fail closed)."""
+    name = (underlying or "").strip()
+    if not name and tradingsymbol:
+        name = ((parse_tradingsymbol(tradingsymbol) or {}).get("underlying") or "").strip()
+    return is_index(name) if name else None
 
 
 def index_daily_key(name: str | None) -> str | None:

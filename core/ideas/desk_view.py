@@ -31,7 +31,7 @@ from datetime import datetime
 from typing import Any
 
 from ideas.alerts import lifecycle
-from ideas.ideas import desk_action
+from ideas.ideas import desk_action, my_strategies
 from ideas.ideas.series import IST
 from shared.contracts.numeric import finite_number as _num
 
@@ -48,6 +48,11 @@ ALERT_TIERS = ("critical", "action")   # an unseen alert of these tiers is act n
 INFO_ALERTS_MAX = 10                   # seen / info alerts shown (newest first); the rest stay in the alert history
 WHY_MAX = 140                          # one short line behind the ?
 NEXT_UP_SHOWN = 3                      # names on the one Next up line (owner 12 Nov 2026)
+# T-3381 (board review 12 Nov 2026: 20 unproven stock rows with R:R 0.5-0.8 among 37 at decision time): a row whose idea
+# type is not proven on paper (card_readiness ``unproven``, T-2688) is labelled, ranked below the proven rows of its band
+# and folded under one line on the page. It is still alerted, counted and one tap away: noise is ordered, never removed.
+UNPROVEN_FOLD = "Idea type not proven on paper"
+LOW_RR_CHIP = {"text": "R:R under 1", "tone": "act"}   # the reward to T1 is smaller than the risk to the stop: a label, never a gate
 
 _TICKET = re.compile(r"\s*\(?\b[TR]-\d+\b\)?")
 _CODE = re.compile(r"\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b")
@@ -186,8 +191,10 @@ def idea_row(item: dict, lane: str, as_of: Any = None, priority: dict | None = N
            "status": status, "numbers": numbers, "why": why or None, "at": _time(item),
            "idea_id": pay.get("idea_id"), "kind": "idea", "case": desk_view_case.idea_case(item, plain),
            **desk_view_facts.extras(item, group, ready, as_of, plain)}
+    _fold_and_label(row, item, lv)
     if detail.get("my_strategy") or item.get("my_strategy"):
-        row["my_strategy"] = True   # the owner's own setup: lib/owner-private.mjs strips it for anyone else
+        row["my_strategy"] = True   # the owner's own setup: the front door refuses this read to anyone else (T-3383)
+        row["edge_rank"] = my_strategies.edge_rank(desk_view_facts.my_grade(item))   # T-3358: orders rows, never hides
     from ideas.ideas.priority_list import entry_for
     if (listed := entry_for(item, priority)):
         evidence = plain(listed["evidence"], 400)
@@ -195,6 +202,18 @@ def idea_row(item: dict, lane: str, as_of: Any = None, priority: dict | None = N
         row["chips"] = [{"text": row["priority"]["label"], "tone": "ok", "title": evidence}, *row.get("chips", [])]
         row["lines"] = [plain(listed["evidence"], 120), *row.get("lines", [])][:desk_view_facts.LINES_MAX]
     return row
+
+
+def _fold_and_label(row: dict, item: dict, lv: dict) -> None:
+    """T-3381: ``fold`` on a row whose idea type is not proven on paper, and the R:R under 1 chip. Never a status."""
+    from ideas import desk_view_facts
+    from ideas.ideas.card_readiness import NOW_KEY
+    now = item.get(NOW_KEY) if isinstance(item.get(NOW_KEY), dict) else {}
+    if now.get("unproven"):
+        row["fold"] = UNPROVEN_FOLD
+    rr = desk_view_facts.rr_value(lv, item)
+    if rr is not None and rr < 1:   # reward smaller than risk (arithmetic, not a tuned value)
+        row["chips"] = [*row.get("chips", []), dict(LOW_RR_CHIP)]
 
 
 def lane_row(entry: dict) -> dict:
@@ -231,7 +250,7 @@ def waiting_row(link: dict, choices: list[dict] | None = None) -> dict:
             "at": link.get("approved_at"), "idea_id": link.get("idea_id"), "kind": "waiting",
             "link_id": link.get("link_id") or link.get("key"), "choices": choices or [],
             "case": desk_view_case.waiting_case(link, plain),
-            "source": "PERSONAL"}   # your approval and positions: lib/owner-private.mjs strips it for anyone else
+            "source": "PERSONAL"}   # your approval and positions: the front door refuses this read to anyone else (T-3383)
 
 
 def link_choices(active: Any) -> list[dict]:
@@ -443,9 +462,12 @@ def _alerts(result: dict, listed: set) -> list[dict]:
 
 def rank(rows: list[dict]) -> list[dict]:
     """Act now, then watch, then info; inside a band a setup on the paper priority list first (owner 12 Nov 2026), then
-    by group (index options first), newest first."""
+    a row whose idea type is not proven on paper below the rest (T-3381: the page folds them under one line), then by group
+    (index options first), then by evidence grade (T-3358: a My strategy row graded Proven, then Small edge, then any row
+    with no grade, then No edge yet; every row stays), newest first."""
     newest = sorted(rows, key=lambda r: r.get("at") or "", reverse=True)
-    return sorted(newest, key=lambda r: (BANDS.index(r["band"]), "priority" not in r, GROUPS.index(r["group"])))
+    return sorted(newest, key=lambda r: (BANDS.index(r["band"]), "priority" not in r, "fold" in r, GROUPS.index(r["group"]),
+                                         r.get("edge_rank", my_strategies.edge_rank(None))))
 
 
 def build(result: dict | None, meta: dict | None = None, error: str | None = None, watch: dict | None = None,

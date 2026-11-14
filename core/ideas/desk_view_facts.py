@@ -19,7 +19,7 @@ import re
 from datetime import date, datetime
 from typing import Any
 
-from ideas.ideas import desk_action
+from ideas.ideas import desk_action, my_strategies
 from ideas.ideas.series import IST
 from shared.contracts.numeric import finite_number as _num
 
@@ -62,14 +62,20 @@ def expiry_chip(item: dict, group: str, as_of: Any) -> str | None:
     return f"Expires in {n} session{'' if n == 1 else 's'}"
 
 
-def rr(lv: dict, item: dict | None = None) -> str | None:
-    """The idea's reward:risk ('1.80'), from the one helper (T-1522, ideas/reward_risk.py): the card's own figure on its
-    configured basis when it carries one, else to T1; None without the levels."""
+def rr_value(lv: dict, item: dict | None = None) -> float | None:
+    """The idea's reward:risk, from the one helper (T-1522, ideas/reward_risk.py): the card's own figure on its configured
+    basis when it carries one, else to T1; None without the levels."""
     from ideas import reward_risk
     served = _num((item or {}).get("reward_risk"))
     if served is None:
         rs = reward_risk.per_target(lv.get("entry"), lv.get("stop"), [lv.get("t1")])
         served = _num(rs[0]) if rs else None
+    return served
+
+
+def rr(lv: dict, item: dict | None = None) -> str | None:
+    """The idea's reward:risk as shown ('1.80'); None without the levels."""
+    served = rr_value(lv, item)
     return f"{served:.2f}" if served is not None else None
 
 
@@ -152,6 +158,15 @@ def trace(audit: dict) -> dict:
     return {k: v for k, v in out.items() if v}
 
 
+def my_grade(item: dict) -> str | None:
+    """T-3358: a My strategy row's grade word as the options lane recorded it on the alert (payload option_lane.grade:
+    "Proven" / "Small edge" / "No edge yet" / "Not graded"); None when the row carries none."""
+    pay = item.get("payload") if isinstance(item.get("payload"), dict) else {}
+    lane = pay.get("option_lane") if isinstance(pay.get("option_lane"), dict) else {}
+    grade = lane.get("grade")
+    return grade.strip() if isinstance(grade, str) and grade.strip() else None
+
+
 def extras(item: dict, group: str, ready: bool, as_of: Any, plain) -> dict:
     """{chips: [{text, tone}], lines: [str]} of one idea row (``plain``: desk_view.plain); ``setting`` (regime and
     scenario, see setting()) on an options-lane alert."""
@@ -161,7 +176,10 @@ def extras(item: dict, group: str, ready: bool, as_of: Any, plain) -> dict:
     pay = item.get("payload") if isinstance(item.get("payload"), dict) else {}
     detail = pay.get("detail") if isinstance(pay.get("detail"), dict) else {}
     if detail.get("my_strategy") or item.get("my_strategy"):
-        chips.append({"text": "My strategy", "tone": "info"})
+        # T-3358: the evidence grade on every My strategy row ("My strategy · No edge yet"), from the lane's facts
+        grade = my_grade(item)
+        chips.append({"text": f"My strategy · {grade}" if grade else "My strategy",
+                      "tone": "act" if grade == my_strategies.NO_EDGE_WORD else "info"})
     if isinstance(item.get("not_actionable"), str) and item["not_actionable"]:
         chips.append({"text": plain(item["not_actionable"]), "tone": "mute"})
     if (news := in_play(item)):

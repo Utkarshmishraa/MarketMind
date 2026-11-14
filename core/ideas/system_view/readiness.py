@@ -56,6 +56,13 @@ def _day(d: date) -> str:
     return d.strftime("%a %d %b")
 
 
+def _iso_day(value: Any) -> date | None:
+    try:
+        return date.fromisoformat(str(value)) if value else None
+    except ValueError:
+        return None
+
+
 def session_phase(now: datetime, schedule: Any) -> dict:
     """{day_state, phase, next_session}: phase unknown (not verified: fail closed) / no_session / pre_open / session /
     closed, from the one session owner (shared.session)."""
@@ -199,7 +206,9 @@ def auth_stage(kite: dict | None, stream: dict | None, phase: str) -> dict:
 def data_stage(stream: dict | None, collection_error: str | None, ph: dict, now: datetime, schedule: Any) -> dict:
     import shared.session
     sid, phase = "DATA_READY", ph["phase"]
-    level = ACT if _due(phase) else WATCH
+    # T-3565: off-session (no session today, or the session is over) the stage is information; an unverified day
+    # stays a watch (fails closed in MARKET_READY), the session's own hours act
+    level = ACT if _due(phase) else INFO if phase in ("no_session", "closed") else WATCH
     if not stream or not stream.get("answered"):
         why = collection_error or (stream or {}).get("error") or "no answer"
         return _stage(sid, False, level, "Not known", f"The collector's stream could not be read ({why})")
@@ -210,15 +219,18 @@ def data_stage(stream: dict | None, collection_error: str | None, ph: dict, now:
         want, bse = None, None
         _log.warning("readiness_list_day_unreadable error=%s", type(exc).__name__)
     lists = stream.get("lists") or {}
+    held = stream.get("plan_day")
+    held_day = _iso_day(held)
     lines, missing = [], []
     if want is None:
         missing.append("today's instrument list cannot be judged: the session calendar is not verified")
-    elif stream.get("plan_day") != want.isoformat() or not lists.get("NFO"):
-        held = stream.get("plan_day")
+    elif held_day is None or not want <= held_day <= ph["today"] or not lists.get("NFO"):
+        # T-3565: a list at or after the expected list day (up to today) is current: on a weekend the collector may
+        # hold Saturday's download while the newest session list is Friday's (contracts cannot change in between)
         missing.append(f"the NSE F&O instrument list of {_day(want)} is not loaded"
                        + (f" (the collector holds {held}'s)" if held and held != want.isoformat() else ""))
     else:
-        lines.append(f"Instrument list of {_day(want)}: {lists['NFO']:,} NSE F&O contracts")
+        lines.append(f"Instrument list of {_day(held_day)}: {lists['NFO']:,} NSE F&O contracts")
         if bse == "OPEN" and want == ph["today"]:
             if lists.get("BFO"):
                 lines.append(f"BSE F&O: {lists['BFO']:,} contracts")

@@ -24,3 +24,22 @@ cost_bases:
   - version: paper_costs/3
     from_session: "2026-11-08"
     friction_table: true
+  # paper_costs/4 (T-3369, board review 12 Nov 2026): an unquoted stop exit (a candle stop, no recorded bid) pays the
+  # measured stop overrun of costs.yaml stop_exit (the larger of it and the half-spread) plus the index market-order
+  # excess; a stop priced from a recorded quote already holds its overrun. From the first session after the release.
+  # T-3370 (14 Nov 2026, before any session was priced on this base): every index market-order side also pays the
+  # owner's measured excess over the quoted half-spread (costs.yaml slippage.execution_excess, friction_table.json:
+  # +0.27 % of premium per side, n 134, UNCALIBRATED); stock options are not charged it.
+  # T-3370 (b, c; 14 Nov 2026, still before any session was priced on this base): written options (option_sell: the one
+  # option formula with the sale first) and cash stocks (equity: the backtest's cash size through the one cash round
+  # trip, option_charges.tariff_round_trip) are priced after costs; an index option still open when its contract
+  # expired settles at the final settlement price (expiry_settlement: intrinsic at the index close, exercise STT on a
+  # bought option in the money, NSE/FATAX/41919 + NSE/FATAX/73524; rules from config/derivatives_settlement.yaml).
+  - version: paper_costs/4
+    from_session: "2026-11-16"
+    friction_table: true
+    stop_exit: true
+    execution_excess: true
+    option_sell: true
+    equity: true
+    expiry_settlement: true

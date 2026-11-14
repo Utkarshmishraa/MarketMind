@@ -156,7 +156,7 @@ def judged(monkeypatch):
     """qualify.judge passing with the rule it was given (recorded), so the test sees which rule the router chose."""
     seen: list = []
 
-    def judge(trigger, bars, cfg, market=None, routed=None):
+    def judge(trigger, bars, cfg, market=None, routed=None, first_bar=None):
         seen.append(cfg)
         return qualify.Qualification(True, 4.0, "Qualified: test", {**(routed or {}), "agree": 4, "passed": True})
     monkeypatch.setattr(qualify, "judge", judge)

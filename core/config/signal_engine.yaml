@@ -25,8 +25,9 @@ universe:
   # ws.watch_max, never unsubscribed. Names outside the universe above are quote-only (latest packet, no bars / scanner);
   # tokens come from market-data's cached Kite instrument master (instruments-NSE / -NFO), never a Kite call.
   # owner 13 Nov 2026: every index with listed options is pinned (NIFTYNXT50 from the NSE master; SENSEX and BANKEX from
-  # the cached BSE master, whose options trade on BFO): live quotes only, outside the bar universe above
-  core_indices: ["NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "NIFTYNXT50", "SENSEX", "BANKEX", "NIFTYFPI", "INDIA VIX"]   # F&O root (shared.contracts.kite_names) or NSE index name
+  # the cached BSE master, whose options trade on BFO; T-3349: SENSEX50 = BSE spot SNSX50, token 286729, cached master
+  # instruments-BSE 8 Nov 2026): live quotes only, outside the bar universe above
+  core_indices: ["NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "NIFTYNXT50", "SENSEX", "BANKEX", "SENSEX50", "NIFTYFPI", "INDIA VIX"]   # F&O root (shared.contracts.kite_names) or NSE index name
   core_fno_underlyings: true  # every stock with NFO options in the cached master (the ideas option lane's candidates)
   # T-3050 (owner 6 Nov 2026): the stocks with no options that ideas' daily scan watches, on the socket for tick tape and 1m
   # bars only (no warm-up, rules or scanner): 172-311 of them a day and 439 different ones in 10 scans, so the whole list
@@ -99,7 +100,17 @@ capture:                      # MVP-004..008 (owner 11 Nov 2026): every Kite Web
   # listed strikes each side, 5 the rest (futures, then the remaining options) by capacity. UNCALIBRATED
   index_wing_strikes: 30
   stock_wing_strikes: 10
+  # T-3586 (measured 14 Nov 2026 on the 13 Nov lists, 8,700 slots): near the money (5,368) and the wings filled every
+  # slot, so not one of the 666 index and stock futures was planned. Each underlying's future_months nearest futures
+  # expiries (current and next month, ~450 contracts) are pinned in class 3, ahead of the wings; the far month stays in
+  # class 5. 0 = no pinned futures. Load control, UNCALIBRATED
+  future_months: 2
   evaluating_max: 1000
+  # T-3579: this share of all capture slots (both keys) rotates, one window per session day, through the contracts
+  # the plan cannot hold, least recently captured first (ledger capture/rotation.json). Classes 1-3 (positions,
+  # evaluated contracts, near the money) are pinned: the slots come off the end of the plan (wings, futures, the rest).
+  # 0 = no rotation. At 0.05 of 8,700 slots: ~435 a day. Load control, UNCALIBRATED
+  rotation_share: 0.05
   # T-3515 (owner 14 Nov 2026): BSE F&O (instrument list exchange BFO) of these underlyings is intended too, ranked as
   # index underlyings (near the money first). BSE session hours are not in shared.session, so BFO contracts are never
   # judged quiet or missing (fail closed). bfo: false leaves BFO out of the plan.
@@ -134,8 +145,9 @@ warmup:
 reconcile:
   tolerance_pct: 0.05
   volume_tolerance_pct: 2.0
-clock:
-  max_skew_s: 15
+clock:                        # T-3375: skew = median of local receive time minus Kite exchange time (collector.health.clock_skew_alarm)
+  max_slow_s: 15              # local clock behind the exchange by more: bars close that late, alarm. The fast side alarms above
+                              # sessions.close_grace_seconds (the minute's last ticks would arrive after its bar closed)
 gateway:
   mode: observe               # observe = record + show only, NO inbox item | submit = approvable ideas (user decision)
   url: http://ideas:8001/api/ideas/signals/intraday

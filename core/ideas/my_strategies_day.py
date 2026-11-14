@@ -7,7 +7,8 @@ reports it, per his own quantity: never added to the paper figures. Owner only (
 
 Per setup: each signal, taken or missed (same contract traded by the owner that day), the entry and exit difference and the P&L of each.
 Then the owner's trades no setup signalled, and which side caught what the others missed. T-3233: each night also stores every live
-setup's grade, re-read from its whole forward record joined to its backtest grade (my_strategies.grade_now). An after-close job, after paper_ledger
+setup's grade, the research library's tier joined to its whole forward record (priority_list.library_grades, T-3588: the
+one grade source). An after-close job, after paper_ledger
 (batches.yaml my_strategies_day), writes into the paper-ledger file. Nothing here decides anything. No order path; no Kite call.
 """
 from __future__ import annotations
@@ -137,13 +138,6 @@ def ledger_rows(ledger: PaperLedger) -> list[dict]:
         return [dict(r) for r in conn.execute("SELECT * FROM paper_ledger WHERE family LIKE ?", (f"{my.FAMILY_PREFIX}%",))]
 
 
-def grades(settings: my.Settings, rows: list[dict]) -> dict[str, dict]:
-    """T-3233: each live setup's grade re-read from its whole forward record joined to its backtest grade, stored with the night's
-    comparison. Pure. {family: grade_now(...)}"""
-    forward = my.forward_results(rows)
-    return {s.family: my.grade_now(s, forward.get(s.family)) for s in settings.strategies}
-
-
 def _session_rows(ledger: PaperLedger, session: str) -> list[dict]:
     with ledger.read() as conn:
         return [dict(r) for r in conn.execute("SELECT * FROM paper_ledger WHERE session=?", (session,))]
@@ -168,7 +162,8 @@ def main(argv=None) -> int:
     settings = my.load()
     names = {s.family: s.name for s in settings.strategies}
     report = compare(session, _session_rows(ledger, session), owner, names, reason)
-    report["grades"] = grades(settings, ledger_rows(ledger))   # T-3233: the night's grade per setup, the dated record of it
+    from ideas.ideas.priority_list import library_grades
+    report["grades"] = library_grades(settings, ledger_rows(ledger))   # T-3233 / T-3588: the night's library grade per setup, dated
     write_day(ledger, session, report, clk.now())   # T-3426: on the engine path now (priority_list reads grades): the one clock
     n = sum(len(s["signals"]) for s in report["strategies"])
     detail = f"my strategies day {session}: {n} signals, {report['sides']['system']['trades']} system paper trades, " + (

@@ -28,15 +28,15 @@ triggers for the session's short list (runner: ``max_alerts_per_session``). Ever
 proves it (settings registry). Pure: bars in, a verdict out; nothing here reads a file or a clock.
 
 Regime router (T-3291, owner 10 Nov 2026: "the system knows when to trade, which rule to use, and when to stay out"):
-with ``by_regime`` the rule is chosen by NIFTY's regime at the trigger close, from the backtest's own live classifier
-(backtest.core.regime_report.regime_at: ideas.ideas.regime.classify_regime on NIFTY's CLOSED 5-minute bars, the
-classifier the qualification matrix split its 13 recorded days by). Each regime block overrides the rule keys of the
+with ``by_regime`` the rule is chosen by NIFTY's regime at the trigger close, from the live classifier
+(ideas.ideas.regime_window.regime_at: ideas.ideas.regime.classify_regime on NIFTY's CLOSED 5-minute bars, the
+classifier the qualification matrix split its 13 recorded days by; T-3377: owned by ideas, the replay imports it). Each regime block overrides the rule keys of the
 base (``RULE_KEYS``); ``off`` = no lane alert in that regime (REFUSED, check ``regime``); an unknown regime (no closed
 bars, no snapshot, a label with no trend meaning) fails closed the same way. Without ``by_regime`` the single rule runs
 as before. Parity (owner 10 Nov 2026: "the same 260 closed 5-minute NIFTY bars as replay"): the classifier reads exactly
 the last ``regime_bars`` CLOSED NIFTY 5-minute bars at the trigger close through the replay's own preparation
-(backtest.core.regime_report.prepare + classifier_window); fewer is unknown, refused "fewer than N closed NIFTY 5-minute
-bars". The runner asks for the bars by count (runner.nifty_regime_bars). Evidence: local-data/reviews/2026-11-10-qualification-matrix-BASELINE.md (SIMULATED, UNCALIBRATED).
+(ideas.ideas.regime_window.prepare + classifier_window); fewer is unknown, refused "fewer than N closed NIFTY 5-minute
+bars". The runner asks for the bars by count (qualify_read.nifty_regime_bars). Evidence: local-data/reviews/2026-11-10-qualification-matrix-BASELINE.md (SIMULATED, UNCALIBRATED).
 """
 from __future__ import annotations
 
@@ -47,6 +47,9 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Sequence
 
+from shared.contracts.engine_bars import FIRST_BAR_PROVISIONAL, first_bar_provisional
+
+OR_PROVISIONAL = f"opening range {FIRST_BAR_PROVISIONAL}"   # T-3594: beside a breakout read on a provisional first bar
 COMPONENTS = ("adx", "supertrend", "breakout", "ema", "fisher", "edge", "market")
 QUALIFICATION = "qualification"     # the lane log's failed_check of a trigger that did not qualify
 LIST_FULL = "daily_list_full"       # the lane log's failed_check of a qualified trigger past the session's short list
@@ -147,8 +150,8 @@ def rule_words(cfg: dict) -> str:
 def regime_of(five_minute: Sequence, at: datetime, bars: int) -> tuple[str, dict]:
     """NIFTY's regime at ``at`` in the owner's words (uptrend / downtrend / sideways / unknown) and the classifier's
     inputs, from exactly the last ``bars`` (``regime_bars``) NIFTY 5-minute bars CLOSED by ``at``
-    (backtest.core.regime_report.regime_at: the replay's own preparation and classifier); fewer is unknown."""
-    from backtest.core.regime_report import regime_at
+    (ideas.ideas.regime_window.regime_at: the replay's own preparation and classifier); fewer is unknown."""
+    from ideas.ideas.regime_window import regime_at
     if not five_minute:
         return "unknown", {"why": "no NIFTY 5-minute bars"}
     label, inputs = regime_at(list(five_minute), at, bars)
@@ -157,7 +160,7 @@ def regime_of(five_minute: Sequence, at: datetime, bars: int) -> tuple[str, dict
 
 def closed_bars(five_minute: Sequence, at: datetime) -> int:
     """How many of ``five_minute`` (one bar per open) are CLOSED by ``at``: the runner's count while it walks back."""
-    from backtest.core.regime_report import prepare
+    from ideas.ideas.regime_window import prepare
     return sum(1 for c in prepare(list(five_minute)) if c.close_time <= at)
 
 
@@ -217,9 +220,11 @@ def trend_strength(highs: Sequence[float], lows: Sequence[float], closes: Sequen
     return _last(ind.adx(highs, lows, closes, period)), _last(plus), _last(minus)
 
 
-def components(trigger, bars: Sequence, cfg: dict, market: Sequence | None = None) -> dict[str, dict]:
+def components(trigger, bars: Sequence, cfg: dict, market: Sequence | None = None,
+               first_bar: dict | None = None) -> dict[str, dict]:
     """Every component's reading of ``trigger`` on ``bars`` (the underlying's closed 15-minute history then today's
-    1-minute bars, my_strategies.series_of), cut at the trigger candle's close."""
+    1-minute bars, my_strategies.series_of), cut at the trigger candle's close. ``first_bar``: T-3594, the underlying's
+    GET /bars first_bar block (None: not known); an opening range on a provisional first bar says so."""
     from shared.contracts import setup_evaluator as af
     from shared.contracts import indicators as ind
     d = 1 if trigger.side == "CE" else -1
@@ -241,7 +246,7 @@ def components(trigger, bars: Sequence, cfg: dict, market: Sequence | None = Non
     way = _last(ind.supertrend(highs, lows, closes, int(cfg["supertrend_period"]), float(cfg["supertrend_multiplier"]))[1])
     out["supertrend"] = _part(None, None, "too few closed candles") if way is None else \
         _part(way == d, "up" if way == 1 else "down", "" if way == d else "against the side")
-    out["breakout"] = _breakout(trigger, view.bars, at, d, cfg)
+    out["breakout"] = _breakout(trigger, view.bars, at, d, cfg, first_bar)
     fast = _last(af.average_line(cfg["ema_average"], closes, int(cfg["ema_fast"])))
     slow = _last(af.average_line(cfg["ema_average"], closes, int(cfg["ema_slow"])))
     out["ema"] = _part(None, None, "too few closed candles") if fast is None or slow is None else \
@@ -257,7 +262,7 @@ def components(trigger, bars: Sequence, cfg: dict, market: Sequence | None = Non
     return out
 
 
-def _breakout(trigger, bars: Sequence, at: datetime, d: int, cfg: dict) -> dict:
+def _breakout(trigger, bars: Sequence, at: datetime, d: int, cfg: dict, first_bar: dict | None = None) -> dict:
     if trigger.level is not None:   # a list / index row: its level is the previous day's high or low (watch.py)
         # T-3513: true by construction (the trigger IS the level crossing): not an independent confirmation
         return {**_part(True, trigger.level, "beyond the watch level"), "independent": False}
@@ -281,7 +286,13 @@ def _breakout(trigger, bars: Sequence, at: datetime, d: int, cfg: dict) -> dict:
     if not levels:
         return _part(None, None, "no previous day or opening range yet")
     beyond = [name for name, level in levels if d * (trigger.spot - level) > 0]
-    return _part(bool(beyond), beyond[0] if beyond else None, "" if beyond else "inside the previous day and opening range")
+    out = _part(bool(beyond), beyond[0] if beyond else None, "" if beyond else "inside the previous day and opening range")
+    # T-3594: an opening range resting on the tick-built first bar (Kite's settled candle not read yet) says so
+    if "opening range" in (beyond or [name for name, _ in levels]) and first_bar_provisional(first_bar):
+        out["provisional"] = OR_PROVISIONAL
+        if out["why"]:
+            out["why"] += f" ({OR_PROVISIONAL})"
+    return out
 
 
 def _market(market: Sequence | None, at: datetime, d: int) -> dict:
@@ -295,10 +306,12 @@ def _market(market: Sequence | None, at: datetime, d: int) -> dict:
     return _part(d * move > 0, move, "" if d * move > 0 else "moving the other way")
 
 
-def judge(trigger, bars: Sequence, cfg: dict, market: Sequence | None = None, routed: dict | None = None) -> Qualification:
+def judge(trigger, bars: Sequence, cfg: dict, market: Sequence | None = None, routed: dict | None = None,
+          first_bar: dict | None = None) -> Qualification:
     """The rule on ``trigger``'s components: at least ``min_agree`` of ``components`` agree and every ``required`` one.
-    ``routed``: the router's facts (regime, classifier inputs, rule name, version), kept in the verdict's facts."""
-    parts = components(trigger, bars, cfg, market)
+    ``routed``: the router's facts (regime, classifier inputs, rule name, version), kept in the verdict's facts.
+    ``first_bar``: T-3594, the underlying's GET /bars first_bar block (components)."""
+    parts = components(trigger, bars, cfg, market, first_bar)
     # T-3513: a reading that is the trigger itself (a list / index row's breakout) is not counted as a confirmation; the
     # bar drops by the votes it would have given, so the same rows pass and the words count only independent checks
     itself = [c for c in cfg["components"] if parts[c].get("independent") is False]
@@ -310,7 +323,9 @@ def judge(trigger, bars: Sequence, cfg: dict, market: Sequence | None = None, ro
     adx = parts["adx"]["value"] or 0.0
     score = len(agree) + given + min(float(adx), 99.0) / 1000.0   # the ranking is unchanged (T-3513: words only)
     passed = len(agree) >= need and not missing
-    named = ", ".join(f"ADX {parts['adx']['value']:g}" if c == "adx" else WORDS[c] for c in agree) or "none"
+    named = ", ".join(f"ADX {parts['adx']['value']:g}" if c == "adx" else
+                      f"{WORDS[c]} ({parts[c]['provisional']})" if parts[c].get("provisional") else WORDS[c]
+                      for c in agree) or "none"
     kind = " independent" if itself else ""
     note = "; " + ", ".join(f"the {WORDS[c]} is the trigger itself" for c in itself) if itself else ""
     facts = {"rule": f"{need} of {len(counted)}{kind}" + (f", {', '.join(cfg['required'])} required"

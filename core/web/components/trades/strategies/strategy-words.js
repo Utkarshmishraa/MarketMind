@@ -78,9 +78,23 @@ export function pnlWords(strategy) {
 
 const GREEKS = [['delta', 'Delta', 2], ['gamma', 'Gamma', 4], ['vega', 'Vega', 2], ['theta_session', 'Theta / session', 2]];
 
-/** The summed Greeks [{key, label, value}] (Unknown with the reason when a leg has none). */
+export const NOT_LIVE = 'Not live';
+
+/** T-3578: off-market the underlying has no live price, only its last close: the Greeks are not live and the card names
+ * that close ("Live Greeks unavailable while the market is closed · last close 25,050 13 Nov 2026"). Null in session or
+ * when the mark is not read. The old close is named as the last close, never shown as a price now. */
+export function closedGreeksWords(mark) {
+  if (!mark || mark.state !== 'ok' || mark.underlying?.quality !== 'OFF_MARKET') return null;
+  const px = mark.underlying.price;
+  const close = isNum(px) ? px.toLocaleString('en-IN', {maximumFractionDigits: 2}) : UNKNOWN.toLowerCase();
+  const day = mark.underlying.at ? ` ${dayWords(mark.underlying.at)}` : '';
+  return `Live Greeks unavailable while the market is closed · last close ${close}${day}`;
+}
+
+/** The summed Greeks [{key, label, value}] (Unknown with the reason when a leg has none; Not live off-market). */
 export function greekRows(mark) {
   if (!mark || mark.state !== 'ok') return GREEKS.map(([key, label]) => ({key, label, value: UNKNOWN}));
+  if (closedGreeksWords(mark)) return GREEKS.map(([key, label]) => ({key, label, value: NOT_LIVE}));
   return GREEKS.map(([key, label, digits]) => {
     const v = mark.totals?.[key];
     return {key, label, value: isNum(v) ? v.toLocaleString('en-IN', {maximumFractionDigits: digits}) : UNKNOWN};

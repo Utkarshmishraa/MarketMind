@@ -20,10 +20,14 @@
 #   timeframe        day | 5minute (the bars read; a detector may resample the 5-minute bars to longer candles by the one resampler, T-3249)
 #   sides            both | long | short (what the detector reads; its variants say it per event)
 #   costs            futures (one futures round trip, costs.yaml) | delivery (equity delivery on Rs 1,00,000, costs.yaml)
+#                    | option (T-3604: the option bought, on the detector's real premiums: option_charges.trade_net, STT at the sale date,
+#                    stamp on the buy, the measured spread and execution excess; theta is in the premium, never charged again)
 #   registered       the day the rule was fixed: FORWARD sessions are the ones after it
 #   warmup_sessions  how many sessions before the first forward session the forward run reads as look-back for the pattern (no outcome is ever
 #                    computed for a signal before the first forward session); "all" when the definition needs the whole history (a life high)
-#   params           optional, passed to the detector unchanged (nifty_bars: true also hands an intraday detector NIFTY's bars of the same span)
+#   params           optional, passed to the detector unchanged (nifty_bars: true also hands an intraday detector NIFTY's bars of the same span;
+#                    vix_bars: true hands any detector India VIX's day closes of the same sessions, T-3450; fo_eod: true hands it the
+#                    symbol's real NSE F&O end-of-day chain of the same sessions from the T-3449 store, RuleInput.fo_eod, T-3603)
 #   unavailable      optional, the plain reason the rule cannot be evaluated on stored bars: the row is listed UNAVAILABLE with it, never run (T-3244)
 #   aggregate_first  optional, true: development keeps no events, each symbol's trades fold into per-day sums at once (T-3253: a big
 #                    universe on intraday timeframes; the median is read at 4-decimal net values, every other figure exact)
@@ -39,6 +43,11 @@ night:
   # development run over 220 symbols takes 30-90 min, cached after), about two weeks of 45-minute nights. Operations value
   # (machine time off-market), not a market fact; the job's timeout (config/batches.yaml research_rules) is this plus one rule's overrun.
   max_minutes: 90
+  # T-3442 (13 Nov live check: 119 of 123 rules waiting): one row's share of the night in the first pass; a row unfinished then keeps its
+  # symbols done and the next row runs; the night's time left goes to the unfinished rows after. Operations value, not a market fact.
+  row_max_minutes: 15
+# T-3442: blocks of rows kept in their own file (same fields and validation), so parallel work never edits one list
+parts: [research_rules_t3442_retune.yaml, research_rules_t3388_t3389.yaml]
 rules:
   - name: ORB_GROWW_NIFTY
     title: NIFTY opening range (5/15/30/60 min) first breakout, retest and reversal, and Groww's three filters
@@ -1862,3 +1871,303 @@ rules:
     params: {filter: iv, iv: {max_vs_atm: 1.15}}
     status: NOT CERTIFIED
     unavailable: "needs a per-strike option history (premium, quote, open interest and IV per strike and session); the library stores underlying bars only"
+  # ---- T-3569 (14 Nov 2026; owner: improve, never switch off): the 44 EMA pullback family's live signals under pre-registered entry
+  # filter / exit variants, on the stock future (contract choice vs the family's OTM monthly option). The live family is unchanged ----
+  - name: EMA44_PB_FUT_BASE
+    title: "44 EMA pullback, live signals, on the stock future: target 1 R, stop at the invalidation, plan exit"
+    ticket: T-3569
+    source: "core/config/signal_engine.yaml (the live INTRADAY_44EMA_PULLBACK rule, backtest.core.ema44); variants from the 14 Nov 2026 development-span loss breakdown"
+    preregistration: t3569_ema44_variants_preregistration.json
+    detector: backtest.tools.family_variants:ema44_pb_fut_base
+    universe: [FNO_STOCKS]
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-14
+    warmup_sessions: 30
+    aggregate_first: true
+    status: NOT CERTIFIED
+  - name: EMA44_PB_FUT_AFTER_OPEN_45
+    title: "44 EMA pullback on the stock future, no signal in the first 45 minutes of the session; target 1 R"
+    ticket: T-3569
+    source: "core/config/signal_engine.yaml (the live INTRADAY_44EMA_PULLBACK rule, backtest.core.ema44); variants from the 14 Nov 2026 development-span loss breakdown"
+    preregistration: t3569_ema44_variants_preregistration.json
+    detector: backtest.tools.family_variants:ema44_pb_fut_after_open_45
+    universe: [FNO_STOCKS]
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-14
+    warmup_sessions: 30
+    aggregate_first: true
+    status: NOT CERTIFIED
+  - name: EMA44_PB_FUT_TARGET_2R
+    title: "44 EMA pullback on the stock future, target 2 R"
+    ticket: T-3569
+    source: "core/config/signal_engine.yaml (the live INTRADAY_44EMA_PULLBACK rule, backtest.core.ema44); variants from the 14 Nov 2026 development-span loss breakdown"
+    preregistration: t3569_ema44_variants_preregistration.json
+    detector: backtest.tools.family_variants:ema44_pb_fut_target_2r
+    universe: [FNO_STOCKS]
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-14
+    warmup_sessions: 30
+    aggregate_first: true
+    status: NOT CERTIFIED
+  - name: EMA44_PB_FUT_NO_TARGET
+    title: "44 EMA pullback on the stock future, no target: stop or plan exit only"
+    ticket: T-3569
+    source: "core/config/signal_engine.yaml (the live INTRADAY_44EMA_PULLBACK rule, backtest.core.ema44); variants from the 14 Nov 2026 development-span loss breakdown"
+    preregistration: t3569_ema44_variants_preregistration.json
+    detector: backtest.tools.family_variants:ema44_pb_fut_no_target
+    universe: [FNO_STOCKS]
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-14
+    warmup_sessions: 30
+    aggregate_first: true
+    status: NOT CERTIFIED
+  - name: EMA44_PB_FUT_TIME_STOP_60
+    title: "44 EMA pullback on the stock future, target 1 R, flat after 60 minutes when neither level is hit"
+    ticket: T-3569
+    source: "core/config/signal_engine.yaml (the live INTRADAY_44EMA_PULLBACK rule, backtest.core.ema44); variants from the 14 Nov 2026 development-span loss breakdown"
+    preregistration: t3569_ema44_variants_preregistration.json
+    detector: backtest.tools.family_variants:ema44_pb_fut_time_stop_60
+    universe: [FNO_STOCKS]
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-14
+    warmup_sessions: 30
+    aggregate_first: true
+    status: NOT CERTIFIED
+  # ---- T-3587 (14 Nov 2026; owner: research every losing family, improve, never switch off): the equity families' live signals on the
+  # stock future (contract choice) against the same signals as cash (their own cost), one tool for every family
+  # (backtest/tools/family_variants.py). The live families are unchanged ----
+  - name: BREAKOUT_FUT
+    title: "Equity breakout, live signals, on the stock future: the card's stop and first target, its own hold"
+    ticket: T-3587
+    source: "config/ideas.yaml equity rules (the live EQUITY layer, backtest.core.engine.equity_signals); variant from the 14 Nov 2026 holdout loss ranking (costs 238 vs gross +47 a trade)"
+    preregistration: t3587_family_variants_preregistration.json
+    detector: backtest.tools.family_variants:breakout_fut
+    universe: [FNO_STOCKS]
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-14
+    warmup_sessions: 250
+    aggregate_first: true
+    status: NOT CERTIFIED
+  - name: BREAKOUT_CASH
+    title: "Equity breakout, live signals, cash delivery buy (the family's own cost): baseline for BREAKOUT_FUT"
+    ticket: T-3587
+    source: "config/ideas.yaml equity rules (the live EQUITY layer, backtest.core.engine.equity_signals); baseline of the 14 Nov 2026 contract-choice variant"
+    preregistration: t3587_family_variants_preregistration.json
+    detector: backtest.tools.family_variants:breakout_cash
+    universe: [FNO_STOCKS]
+    timeframe: 5minute
+    sides: long
+    costs: delivery
+    registered: 2026-11-14
+    warmup_sessions: 250
+    aggregate_first: true
+    status: NOT CERTIFIED
+  - name: PULLBACK_FUT
+    title: "Equity pullback, live signals, on the stock future: the card's stop and first target, its own hold"
+    ticket: T-3587
+    source: "config/ideas.yaml equity rules (the live EQUITY layer, backtest.core.engine.equity_signals); variant from the 14 Nov 2026 holdout loss ranking (costs 244 vs gross -75 a trade)"
+    preregistration: t3587_family_variants_preregistration.json
+    detector: backtest.tools.family_variants:pullback_fut
+    universe: [FNO_STOCKS]
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-14
+    warmup_sessions: 250
+    aggregate_first: true
+    status: NOT CERTIFIED
+  - name: PULLBACK_CASH
+    title: "Equity pullback, live signals, cash delivery buy (the family's own cost): baseline for PULLBACK_FUT"
+    ticket: T-3587
+    source: "config/ideas.yaml equity rules (the live EQUITY layer, backtest.core.engine.equity_signals); baseline of the 14 Nov 2026 contract-choice variant"
+    preregistration: t3587_family_variants_preregistration.json
+    detector: backtest.tools.family_variants:pullback_cash
+    universe: [FNO_STOCKS]
+    timeframe: 5minute
+    sides: long
+    costs: delivery
+    registered: 2026-11-14
+    warmup_sessions: 250
+    aggregate_first: true
+    status: NOT CERTIFIED
+  - name: EMA44_PB_OPT_NEAR_DTE
+    title: "44 EMA pullback on its monthly option only while the expiry is 3-10 trading sessions away (nearer expiry, lower cost)"
+    ticket: T-3587
+    source: "14 Nov 2026 holdout: 44 EMA cost a trade 311 at 0-7 days to expiry vs 542 at 24 days or more, gross about the same; bounds UNCALIBRATED"
+    preregistration: t3587_family_variants_preregistration.json
+    detector: backtest.tools.contract_selection_rules:research_rule
+    universe: []
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-14
+    warmup_sessions: 0
+    params: {filter: dte, dte: {min_sessions: 3, max_sessions: 10}, family: INTRADAY_44EMA_PULLBACK, neighbours: [{max_sessions: 7}, {max_sessions: 15}]}
+    status: NOT CERTIFIED
+    unavailable: "needs a per-strike option history (premium, quote, open interest and IV per strike and session); the library stores underlying bars only"
+  - name: EMA44_PB_OPT_ATM
+    title: "44 EMA pullback on the at-the-money option (absolute delta nearest 0.50) instead of the first OTM strike (higher premium)"
+    ticket: T-3587
+    source: "14 Nov 2026 holdout: modelled cost grows with the premium (179 a trade under Rs 5k a lot, 933 above Rs 30k), so expected to cost more; registered to be tested, not assumed; bounds UNCALIBRATED"
+    preregistration: t3587_family_variants_preregistration.json
+    detector: backtest.tools.contract_selection_rules:research_rule
+    universe: []
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-14
+    warmup_sessions: 0
+    params: {filter: delta, delta: {min: 0.45, max: 0.55}, family: INTRADAY_44EMA_PULLBACK, neighbours: [{delta: {min: 0.35, max: 0.45}}, {delta: {min: 0.55, max: 0.65}}]}
+    status: NOT CERTIFIED
+    unavailable: "needs a per-strike option history (premium, quote, open interest and IV per strike and session); the library stores underlying bars only"
+  # ---- T-3450 (owner's 13 Nov 2026 external review): a small pre-registered set of economic hypotheses, one detector module
+  # (backtest/tools/economic_hypotheses.py, its values read from t3450_economic_hypotheses_preregistration.json: one primary and two
+  # neighbours each). Rows that need data the library does not hold are UNAVAILABLE with the reason, never run ----
+  - name: ECON_DECOMP_INDEX
+    title: "Overnight vs intraday, by condition: close location, India VIX level, opening gap; NIFTY and BANKNIFTY, day candles"
+    ticket: T-3450
+    source: "https://econpapers.repec.org/RePEc:eee:jfinec:v:134:y:2019:i:1:p:192-213 (Lou, Polk and Skouras, A tug of war; retrieved 2026-11-13); conditions pre-registered 2026-11-14"
+    preregistration: t3450_economic_hypotheses_preregistration.json
+    detector: backtest.tools.economic_hypotheses:rule_decomposition
+    universe: [NIFTY, BANKNIFTY]
+    timeframe: day
+    sides: long
+    costs: futures
+    registered: 2026-11-14
+    warmup_sessions: 10
+    params: {vix_bars: true}
+    status: NOT CERTIFIED
+  - name: ECON_DECOMP_STOCKS
+    title: "Overnight vs intraday, by condition: close location, India VIX level, opening gap; F&O stocks, day candles"
+    ticket: T-3450
+    source: "https://econpapers.repec.org/RePEc:eee:jfinec:v:134:y:2019:i:1:p:192-213 (Lou, Polk and Skouras, A tug of war; retrieved 2026-11-13); conditions pre-registered 2026-11-14"
+    preregistration: t3450_economic_hypotheses_preregistration.json
+    detector: backtest.tools.economic_hypotheses:rule_decomposition
+    universe: [FNO_STOCKS]
+    timeframe: day
+    sides: long
+    costs: futures
+    registered: 2026-11-14
+    warmup_sessions: 10
+    params: {vix_bars: true}
+    status: NOT CERTIFIED
+  - name: ECON_FIRST_MINUTES_INDEX
+    title: "The first 30 minutes' direction held to the close (15 and 45 minutes the neighbours); NIFTY and BANKNIFTY, 5-min candles"
+    ticket: T-3450
+    source: "https://econpapers.repec.org/RePEc:eee:jfinec:v:129:y:2018:i:2:p:394-414 (Gao, Han, Li and Zhou, Market intraday momentum; retrieved 2026-11-13)"
+    preregistration: t3450_economic_hypotheses_preregistration.json
+    detector: backtest.tools.economic_hypotheses:rule_first_minutes
+    universe: [NIFTY, BANKNIFTY]
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-14
+    warmup_sessions: 5
+    status: NOT CERTIFIED
+  - name: ECON_GAP_FADE_INDEX
+    title: "Gap fade by gap size (0.5-1 %, 1-2 %, 2 %+); NIFTY and BANKNIFTY, day candles"
+    ticket: T-3450
+    source: "https://therighttrader.com/learn/trading-strategies/gap-fade-strategy (Gap fade strategy (The Right Trader); retrieved 2026-11-13); size buckets pre-registered 2026-11-14"
+    preregistration: t3450_economic_hypotheses_preregistration.json
+    detector: backtest.tools.economic_hypotheses:rule_gap_fade_index
+    universe: [NIFTY, BANKNIFTY]
+    timeframe: day
+    sides: both
+    costs: futures
+    registered: 2026-11-14
+    warmup_sessions: 10
+    status: NOT CERTIFIED
+  - name: ECON_GAP_FADE_STOCKS
+    title: "Gap fade by gap size (0.5-1 %, 1-2 %, 2 %+) and liquidity (20-day median traded value under Rs 100 cr, 100-500, 500+); F&O stocks, day candles"
+    ticket: T-3450
+    source: "https://therighttrader.com/learn/trading-strategies/gap-fade-strategy (Gap fade strategy (The Right Trader); retrieved 2026-11-13); size and liquidity buckets pre-registered 2026-11-14, UNCALIBRATED"
+    preregistration: t3450_economic_hypotheses_preregistration.json
+    detector: backtest.tools.economic_hypotheses:rule_gap_fade_stocks
+    universe: [FNO_STOCKS]
+    timeframe: day
+    sides: both
+    costs: futures
+    registered: 2026-11-14
+    warmup_sessions: 30
+    status: NOT CERTIFIED
+  - name: ECON_EXPIRY_FADE_INDEX
+    title: "Expiry-day fade: the first 30 minutes' move faded to the close, expiry days vs other days, before and from 2025 (NSE/FAOP/65336); NIFTY and BANKNIFTY, 5-min candles"
+    ticket: T-3450
+    source: "https://econpapers.repec.org/RePEc:eee:jfinec:v:78:y:2005:i:1:p:49-87 (Ni, Pearson and Poteshman, Stock price clustering on option expiration dates; retrieved 2026-11-14); era split https://archives.nseindia.com/content/circulars/FAOP65336.pdf (retrieved 2026-10-30)"
+    preregistration: t3450_economic_hypotheses_preregistration.json
+    detector: backtest.tools.economic_hypotheses:rule_expiry_fade
+    universe: [NIFTY, BANKNIFTY]
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-14
+    warmup_sessions: 5
+    status: NOT CERTIFIED
+  - name: ECON_IV_PCTL_OPTION_BUY
+    title: "IV-percentile filter for option buying: the index's ATM monthly call and put bought at the close on real NSE F&O closes, held 3 sessions, split by whether the ATM IV is under its 1-year 30th percentile"
+    ticket: T-3450
+    source: "T-3450 owner's 13 Nov 2026 external review; pre-registered 2026-11-14, completed 2026-11-14 (T-3603) before any figure; REAL_PRICES from the NSE F&O bhavcopy (https://www.nseindia.com/all-reports-derivatives, retrieved 2026-11-13, T-3449), IV DERIVED by Black-76 (backtest.tools.fo_iv)"
+    preregistration: t3450_economic_hypotheses_preregistration.json
+    detector: backtest.tools.economic_hypotheses:rule_iv_percentile
+    universe: [NIFTY, BANKNIFTY]
+    timeframe: day
+    sides: long
+    costs: option
+    registered: 2026-11-14
+    warmup_sessions: 260
+    status: NOT CERTIFIED
+    params: {fo_eod: true}
+  - name: ECON_PARTICIPANT_OI_LAG
+    title: "FII / participant-wise open interest as a lagged feature for the next session's index direction"
+    ticket: T-3450
+    source: "T-3450 owner's 13 Nov 2026 external review; pre-registered 2026-11-14"
+    preregistration: t3450_economic_hypotheses_preregistration.json
+    detector: backtest.tools.economic_hypotheses:unavailable
+    universe: []
+    timeframe: day
+    sides: both
+    costs: futures
+    registered: 2026-11-14
+    warmup_sessions: 0
+    status: NOT CERTIFIED
+    unavailable: "the library holds no participant-wise open interest history (NSE fao_participant_oi files)"
+  - name: ECON_RESULTS_DRIFT
+    title: "Drift after quarterly results, by the announcement's time of day"
+    ticket: T-3450
+    source: "T-3450 owner's 13 Nov 2026 external review; pre-registered 2026-11-14"
+    preregistration: t3450_economic_hypotheses_preregistration.json
+    detector: backtest.tools.economic_hypotheses:unavailable
+    universe: []
+    timeframe: day
+    sides: both
+    costs: futures
+    registered: 2026-11-14
+    warmup_sessions: 0
+    status: NOT CERTIFIED
+    unavailable: "the library holds no history of results announcements with their timestamps"
+  - name: ECON_INDEX_REBALANCE
+    title: "Index rebalancing: stocks added to or removed from NIFTY indices, announcement to effective date"
+    ticket: T-3450
+    source: "T-3450 owner's 13 Nov 2026 external review; pre-registered 2026-11-14"
+    preregistration: t3450_economic_hypotheses_preregistration.json
+    detector: backtest.tools.economic_hypotheses:unavailable
+    universe: []
+    timeframe: day
+    sides: both
+    costs: futures
+    registered: 2026-11-14
+    warmup_sessions: 0
+    status: NOT CERTIFIED
+    unavailable: "the library holds no dated history of index constituent changes (announcement and effective dates)"

@@ -7,7 +7,7 @@ import {alertBox} from '../components/alerts-global/alert-box';
 import {dayIdsToKeep, drainSounds, evaluate, handledIds, pruneSoundQueue, readDaySet, rollSoundQueues, soundsToPlay, writeDaySet} from '../components/alerts-global/model';
 import {HIDDEN_MONITOR_PATH, monitorPath} from '../components/alerts-global/monitor-paths';
 import {startSideReads} from '../components/alerts-global/useGlobalAlerts.js';
-import {stripPrivate} from '../lib/owner-private.mjs';
+import {ownerOnlyRefused} from '../lib/owner-private.mjs';
 
 const require = createRequire(import.meta.url);
 const FX = require('../lib/desk-logic/alerts-fx.js');
@@ -183,16 +183,11 @@ describe('T-3114 every open alert is looked up, however many', () => {
 
 describe('T-3114 a viewer never sees your held direction', () => {
   const words = '2nd bullish idea open now; you hold 2 bullish positions.';
-  it('stripPrivate removes the line from idea rows and alert rows', () => {
-    const body = stripPrivate({alerts: [{idea_id: 'i1', event_type: 'IDEA', direction_exposure: words, rank: 1}],
-      queue: {items: [{event_id: 'e', direction_exposure: words, payload: {idea_id: 'i1'}}]}});
-    expect(JSON.stringify(body)).not.toContain('you hold');          // old: read through /api/private-read/monitor
-    expect(body.alerts[0].rank).toBe(1);
-  });
-
-  it('stripPrivate removes the correlated-exposure block that names held contracts', () => {
-    const body = stripPrivate({queue: {items: [{event_id: 'e', exposure: {state: 'CORRELATED', text: 'you hold NIFTY 24500 CE'}}]}});
-    expect(JSON.stringify(body)).not.toContain('you hold');
+  it('reads no idea or alert row that carries it: the reads are refused whole (T-3383)', () => {
+    expect(words).toContain('you hold');
+    for (const path of ['/api/ideas/monitor', '/api/ideas/inbox', '/api/ideas/alerts', '/api/ideas/desk/idea/E1']) {
+      expect(ownerOnlyRefused(path), path).toBe(true);
+    }
   });
 });
 

@@ -29,7 +29,7 @@ def test_no_tighten_and_no_limit_exit_exist():
 def test_exits_at_the_stop_and_at_the_trailing_stop():
     assert verdict_for(at(105))["action"] == "EXIT"
     trailed = verdict_for(at(170, {"trailing_stop": 175}))
-    assert trailed["action"] == "EXIT" and trailed["headline"] == "Exit — LTP 170.00 is at or through the trailing stop 175.00"
+    assert trailed["action"] == "EXIT" and trailed["headline"] == "Exit — LTP 170.00 is 5.00 (2.9%) past the trailing stop 175.00"
 
 
 def test_t1_on_a_single_lot_is_never_book_part():
@@ -73,7 +73,7 @@ def test_t2225_the_verdict_names_the_stop_in_force_and_the_move_to_cost_as_advic
     mine = {**p, "ltp": 560.0, "level_sources": {"in_force": {"stop": 565.0, "source": "USER_PLAN", "label": "your plan stop"}}}
     out = verdict_for(mine)
     assert out["action"] == "EXIT" and out["stop"] == 565.0
-    assert out["headline"] == "Exit — LTP 560.00 is at or through your plan stop 565.00"
+    assert out["headline"] == "Exit — LTP 560.00 is 5.00 (0.9%) past your plan stop 565.00"
     # a short: the stop is above the price, cost below the stop
     short = {"avg_price": 100.0, "anchor_entry": 100.0, "quantity": -130, "lots": 2, "ltp": 85.0,
              "levels": {"stop": 120.0, "targets": [90.0, 80.0]},

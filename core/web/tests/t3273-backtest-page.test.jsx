@@ -110,6 +110,20 @@ describe('the families table: one row per family and side, graded, best grade fi
   });
 });
 
+// Live 12 Nov 2026 20:41 (T-3404): the stacked tables shared the class of the 12 px proportion bar (one line, overflow
+// hidden), so My strategies, Idea types and Research cells drew as one clipped line. T-3380: checked on the drawn tables.
+describe('T-3404 the stacked tables never take the 12 px bar class', () => {
+  it('every backtest table the Results page draws is a stacked table, none carries the bar class', async () => {
+    const html = await render();
+    const tables = [...html.matchAll(/<table class="([^"]*)" data-testid="([^"]+)"/g)].map(([, cls, id]) => [id, cls.split(/\s+/)]);
+    expect(tables.map(([id]) => id)).toEqual(expect.arrayContaining(['families-table', 'my-strategies-table', 'research-cells']));
+    for (const [id, cls] of tables) {
+      expect(cls.some(c => /stackTable/.test(c)), `${id}: ${cls}`).toBe(true);
+      expect(cls.some(c => /(^|_)stack(_|$)/.test(c)), `${id}: ${cls}`).toBe(false);
+    }
+  });
+});
+
 describe('a family\'s detail: rules, equity curve, live against backtest', () => {
   it('the curve is the cumulative after-cost rupees by month; the gap compares backtest and live paper', () => {
     const [top] = familyRows(FAMILIES.families);

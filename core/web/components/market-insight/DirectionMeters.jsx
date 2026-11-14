@@ -1,11 +1,11 @@
 // T-996: the "Direction by index" card of the Options page: one row per index, its word (leans up / neutral / leans down)
 // and a down-to-up scale with the service's score marked; the inputs that agree are the row's tooltip and the card's drawer.
 // Pure render of direction-meter.js; every value is the market-data service's rule decision. Read-only.
-import {METER_NOTE} from './direction-meter';
+import {METER_NOTE, SCORE_UNTESTED, scoreWords} from './direction-meter';
 import s from './InsightScreen.module.css';
 
 const tip = m => (m.score === null ? m.reason
-  : `Score ${m.score} of 100 (50 = neutral)${m.time ? ` at ${m.time}` : ''}. Inputs: ${m.inputs.map(i => `${i.label} ${i.vote}`).join('; ')}`);
+  : `S${scoreWords(m.score, m.time).slice(1)}. Inputs: ${m.inputs.map(i => `${i.label} ${i.vote}`).join('; ')}`);
 
 export function DirectionMeters({meters}) {
   return <div data-testid="direction-meters">
@@ -15,7 +15,7 @@ export function DirectionMeters({meters}) {
       <span className={s.meterScale} aria-hidden="true">
         {m.at !== null ? <b className={s.meterMark} data-tone={m.tone} style={{left: `${m.at}%`}} /> : null}
       </span>
-      <span className={s.meterAgree}>{m.score === null ? m.reason : m.agreement}</span>
+      <span className={s.meterAgree}>{m.score === null ? m.reason : <>{m.agreement} · <span data-untested>{SCORE_UNTESTED}</span></>}</span>
     </li>)}</ul>
     <p className={s.meterEnds} aria-hidden="true"><span>Down</span><span>Neutral</span><span>Up</span></p>
     <p className={s.cardNote} data-testid="direction-note">{METER_NOTE}</p>
@@ -26,7 +26,7 @@ export function DirectionMeters({meters}) {
 export function DirectionDetail({meters}) {
   return <div data-testid="direction-detail">
     {meters.map(m => <div key={m.symbol}>
-      <p><b>{m.name}</b>: {m.word}{m.score !== null ? `, score ${m.score} of 100 (50 = neutral)${m.time ? ` at ${m.time}` : ''}` : ` (${m.reason})`}
+      <p><b>{m.name}</b>: {m.word}{m.score !== null ? `, ${scoreWords(m.score, m.time)}` : ` (${m.reason})`}
         {m.cuts ? ` · leans up at ${m.cuts.up} or more, down at ${m.cuts.down} or less` : ''}</p>
       {m.inputs.length ? <ul>{m.inputs.map(i => <li key={i.id}>{i.label}: {i.vote}{i.reason ? ` (${i.reason})` : ''}</li>)}</ul> : null}
     </div>)}

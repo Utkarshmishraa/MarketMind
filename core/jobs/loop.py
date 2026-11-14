@@ -18,8 +18,11 @@ invalid schedule refuses startup). On any host (the Windows laptop and the Linux
   time on the Operations page is real. Not on a session day between retry_hold_start_ist and the first slot. Owner
   brief 10 Nov 2026: only for a record the runner would run (jobs.eligibility, the runner's own planner), once per
   (job, session, retry time), remembered across restarts in ``loop-memory.json`` beside the batch state;
-- G8 (audit item 4): a job waiting for a Kite login (LOGIN_NEEDED, inside its window) runs again at once when the
-  login file changes (its modification time only; the file is never read), not only at the next fixed slot;
+- G8 (audit item 4) / T-3568: a job waiting for a Kite login (LOGIN_NEEDED, inside its window) runs again as soon as
+  market-data says the Kite session is verified (jobs.retry_policy.login_verified, read only while a job waits), not
+  only at the next fixed slot; never while a batch pass still runs (that wake is kept, not spent), at most once every
+  LOGIN_WAKE_MINUTES. Before (14 Nov 2026): the login file's change woke one pass, spent while the start-up pass was
+  still running, and before market-data had verified the token;
 - ban list: ``market_events.cli download --source nse_fo_ban --scheduled-retry`` at the ban-list slots (session days);
   slots missed while the container was down run once on start;
 - combined OI (T-2284): ``market_events.combined_oi --previous-session`` at the morning combined-OI slots (session
@@ -39,6 +42,12 @@ invalid schedule refuses startup). On any host (the Windows laptop and the Linux
   only here), outside the change freeze (shared.session.change_freeze), one run at a time;
 - T-3103 Test a setup: ``backtest.setup_runs work`` the same way: a waiting request, outside the change freeze, never beside
   a Test-a-day run (a Test-a-day request goes first);
+- T-3413 a deploy's backtest rebuild: the deploy only queues it (``backtest.core.stale_check --request``); while that
+  request waits, outside the change freeze, with no batch pass and no Test-a-day / Test-a-setup run going, the loop runs
+  ``jobs.cli run --job backtest_stale_rebuild --force-session <its newest due session>`` (the jobs runner: one jobs
+  lock, the batch state, its timeout; the rebuild resumes from its run checkpoint). The request is removed when that
+  run ends, unless the jobs lock was busy (tried again after REBUILD_RETRY_MINUTES) or a newer request came meanwhile;
+  a batch pass refused on the lock while it ran is started again once it ends;
 - T-3186 the day-close re-read: ``backtest.tools.day_close_reread`` inside ``shared.session.day_close_reread_due``, retried
   until it finishes for the session (it waits for the owner's Kite login; ideas does the same for its store by itself);
 - T-3190 the watchlist on the settled closes: ``ideas.tomorrow_watchlist morning`` inside the same window, retried until ideas'
@@ -68,6 +77,7 @@ from zoneinfo import ZoneInfo
 
 import shared.session
 from jobs.jobs import load_loop_schedule
+from jobs.retry_policy import login_verified
 
 IST = ZoneInfo("Asia/Kolkata")
 # T-1162: config/batches.yaml `loop:` is the only schedule (ConfigError here = the container refuses to start).
@@ -77,9 +87,9 @@ BAN_SLOTS = SCHEDULE.ban_slots                    # session days
 RECORDER_MAX_STARTS = SCHEDULE.recorder_max_starts
 HEARTBEAT = Path(os.getenv("SCHEDULER_HEARTBEAT", "/tmp/scheduler-heartbeat"))
 ORCHESTRATOR_URL = os.getenv("SCHEDULER_ORCHESTRATOR_URL", "http://ideas:8001")
-# G8 item 4: the Kite login file shared with market-data (compose SERVER_KITE_ENV_FILE). Only its modification time is
-# read (os.stat); the content is a secret and is never opened here.
-LOGIN_FILE = os.getenv("SERVER_KITE_ENV_FILE", "").strip()
+# T-3568: a verified login wakes at most one pass this often while a job still waits for it (a job that fails on the
+# login again although market-data says it is verified). A technical bound, no trading value.
+LOGIN_WAKE_MINUTES = 15
 
 BATCH = ("batch", [sys.executable, "-m", "jobs.cli", "run"])
 BAN = ("ban_list", [sys.executable, "-m", "market_events.cli", "download", "--source", "nse_fo_ban",
@@ -98,6 +108,11 @@ WATCHLIST_SETTLED = ("watchlist_settled", [sys.executable, "-m", "ideas.tomorrow
 # Owner 11 Nov 2026: the provisional next-session list in session (loop.provisional_watchlist: the close minus N minutes)
 WATCHLIST_PROVISIONAL = ("watchlist_provisional", [sys.executable, "-m", "ideas.tomorrow_watchlist", "provisional"])
 CLOSE_REREAD_RETRY_MINUTES = 5   # no login yet (or market-data starting): asked again; a technical wait, no trading value
+# T-3413: a deploy's queued backtest rebuild, run as the after-close job of the same name through the jobs runner
+REBUILD_JOB = "backtest_stale_rebuild"
+STALE_REBUILD = ("stale_rebuild", [sys.executable, "-m", "jobs.cli", "run", "--job", REBUILD_JOB])
+REBUILD_RETRY_MINUTES = 5        # the jobs lock was busy (a pass started by hand): asked again; a technical wait
+EXIT_BUSY = 75                   # jobs.cli: another jobs run holds the lock
 
 
 # T-2162: the recorder appends a HEARTBEAT every poll (T-1103; its default --interval is 60 s, recorder_command passes
@@ -160,7 +175,7 @@ class LoopState:
     # 10 Nov (P0): kept in LOOP_MEMORY across restarts, so a restart never starts a second pass for the same retry, and a
     # record whose retry time changed is a new key (it runs again).
     retries_done: dict[str, str] = field(default_factory=dict)
-    login_stamp: int | None = None                          # G8: the login file's mtime when last seen (kept too)
+    login_wake_at: datetime | None = None                   # T-3568: the last pass started for a verified login
     batch_cause: str | None = None                          # P1: why due_actions started the last batch pass
     aiad_intake_at: datetime | None = None                  # T-1206: the last intake request started
     aiad_off: bool = False                                  # T-1206: the last intake found AI off (logged once)
@@ -181,6 +196,11 @@ class LoopState:
     # owner 11 Nov 2026: the day the provisional list was built (exit 0) and its last try
     provisional_done: date | None = None
     provisional_at: datetime | None = None
+    # T-3413: the queued rebuild request being run (its requested_at), the last start, and a batch pass refused on the
+    # jobs lock while it ran (started again once it ends)
+    rebuild_claim: str | None = None
+    rebuild_at: datetime | None = None
+    batch_after_rebuild: bool = False
 
 
 def session_day(day: date) -> bool:
@@ -192,23 +212,6 @@ def session_day(day: date) -> bool:
 def recording_day(day: date) -> bool:
     """The recorder (G8 #20): only a verified trading day (a holiday or UNKNOWN day records no fake session log)."""
     return shared.session.load().is_trading_day(day) is True
-
-
-def login_stamp(path: str = LOGIN_FILE) -> int | None:
-    """The login file's modification time (ns), or None when unset / missing. Never reads the file. T-3391: the newest
-    of every registered account's file (another account's sits beside the primary one): a login on either key counts,
-    since the app runs on whichever key is logged in."""
-    if not path:
-        return None
-    from shared.contracts.kite_session import PRIMARY_ACCOUNT, account_ids, sibling_session_file
-    stamps = []
-    for account in account_ids():
-        try:
-            stamps.append(os.stat(path if account == PRIMARY_ACCOUNT
-                                  else sibling_session_file(Path(path), account)).st_mtime_ns)
-        except OSError:
-            continue
-    return max(stamps) if stamps else None
 
 
 def read_batch_state(state_file: Path) -> dict | None:
@@ -247,9 +250,10 @@ def earliest_retry(state_file: Path, planner, now: datetime):
         return None
 
 
-# Owner brief 10 Nov (P0): the loop's retry dedup and login baseline survive a container restart. One small JSON file
-# beside the batch state (atomic: temp file + rename); a missing or malformed file is an empty memory (one WARNING
-# event), never a crash. Only these two facts are kept; slots, recorder starts and the rest start fresh by design.
+# Owner brief 10 Nov (P0): the loop's retry dedup survives a container restart. One small JSON file beside the batch
+# state (atomic: temp file + rename); a missing or malformed file is an empty memory (one WARNING event), never a crash.
+# Only this is kept; slots, recorder starts and the rest start fresh by design (T-3568: a verified login is read again
+# after a restart, so a job still waiting for it wakes one pass then).
 LOOP_MEMORY = "loop-memory.json"
 MEMORY_KEEP_DAYS = 14        # a handled retry older than this is forgotten (its record moved on long ago)
 
@@ -271,13 +275,9 @@ def load_memory(path: Path, state: LoopState) -> str | None:
         retries = data.get("retries_done") if isinstance(data, dict) else None
         if not isinstance(retries, dict):
             raise ValueError("retries_done is not a mapping")
-        stamp = data.get("login_stamp")
-        if stamp is not None and (isinstance(stamp, bool) or not isinstance(stamp, int)):
-            raise ValueError("login_stamp is not an integer")
     except (ValueError, AttributeError) as exc:
         return f"malformed: {exc}"[:200]
     state.retries_done = {str(k): str(v) for k, v in retries.items() if isinstance(k, str)}
-    state.login_stamp = stamp
     return None
 
 
@@ -291,7 +291,7 @@ def save_memory(path: Path, state: LoopState, now: datetime) -> None:
         except ValueError:
             return False
     state.retries_done = {k: v for k, v in state.retries_done.items() if fresh(v)}
-    body = {"version": 1, "retries_done": state.retries_done, "login_stamp": state.login_stamp}
+    body = {"version": 1, "retries_done": state.retries_done}
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
@@ -371,15 +371,19 @@ def day_held(now: datetime) -> bool:
 
 
 def due_actions(now: datetime, state: LoopState, retry=None,
-                login: tuple[int | None, bool] = (None, False), test_day_waiting: bool = False,
-                setup_test_waiting: bool = False) -> list[str]:
+                login_ready: bool = False, test_day_waiting: bool = False,
+                setup_test_waiting: bool = False, batch_running: bool = False,
+                rebuild_waiting: bool = False, rebuild_running: bool = False) -> list[str]:
     """Names of the actions to start at ``now`` (IST-aware), and record them in ``state``. ``retry`` is the earliest
     back-off retry the runner would run (jobs.eligibility.RetryWake, from ``earliest_retry``): one pass when its time
     has come, once per RetryWake.key (kept across restarts). Why a batch pass starts is left in ``state.batch_cause``.
-    ``login`` = (login file stamp, a job waits for a login):
-    a changed stamp while a job waits starts one pass (G8 item 4); the first stamp seen is only the baseline.
+    ``login_ready``: a job waits for a Kite login AND market-data says the session is verified (T-3568): one pass,
+    not while ``batch_running`` (kept for the next tick), at most once every LOGIN_WAKE_MINUTES, never in the day hold.
     ``test_day_waiting``: a Test-a-day request waits (T-1392); its worker starts outside the change freeze only.
-    ``setup_test_waiting``: a Test-a-setup request waits (T-3103): the same, and one heavy run at a time."""
+    ``setup_test_waiting``: a Test-a-setup request waits (T-3103): the same, and one heavy run at a time.
+    ``rebuild_waiting``: a deploy's rebuild request waits and no heavy run goes (T-3413): ``stale_rebuild`` outside the
+    change freeze, never with a batch pass (running or due now), at most once every REBUILD_RETRY_MINUTES.
+    ``rebuild_running``: that run goes; a batch pass refused meanwhile (``state.batch_after_rebuild``) waits for it."""
     now = now.astimezone(IST)
     today, clock = now.date(), now.time()
     times = SCHEDULE.on(today)
@@ -398,18 +402,23 @@ def due_actions(now: datetime, state: LoopState, retry=None,
     retry_due = (retry is not None and retry.at <= now and not held and retry.key not in state.retries_done)
     if retry_due:
         state.retries_done[retry.key] = now.isoformat()
-    stamp, waiting = login
-    relogin = False
-    if stamp is not None and stamp != state.login_stamp:
-        relogin = state.login_stamp is not None and waiting and not day_held(now)
-        state.login_stamp = stamp
-    if batch_slots or on_start or retry_due or relogin:
+    relogin = (login_ready and not batch_running and not day_held(now)
+               and (state.login_wake_at is None
+                    or (now - state.login_wake_at).total_seconds() >= LOGIN_WAKE_MINUTES * 60))
+    if relogin:
+        state.login_wake_at = now
+    after_rebuild = state.batch_after_rebuild and not rebuild_running and not batch_running
+    if after_rebuild:
+        state.batch_after_rebuild = False
+    if batch_slots or on_start or retry_due or relogin or after_rebuild:
         actions.append("batch")
         causes = [f"slot {slot:%H:%M}" for slot in batch_slots] + (["startup"] if on_start else [])
         if retry_due:
             causes.append(f"retry {retry.job}@{retry.session} (due {retry.at.isoformat()})")
         if relogin:
             causes.append("login")
+        if after_rebuild:
+            causes.append("after the deploy rebuild")
         state.batch_cause = "; ".join(causes)
         state.batch_on_start_done = True
         state.batch_slots_done.update((today, slot) for slot in batch_slots)
@@ -447,7 +456,55 @@ def due_actions(now: datetime, state: LoopState, retry=None,
             state.recorder_starts[today], state.recorder_running = starts + 1, True
     if (test_day_waiting or setup_test_waiting) and not shared.session.change_freeze(now)["held"]:
         actions.append("test_day" if test_day_waiting else "setup_test")
+    elif (rebuild_waiting and not rebuild_running and not batch_running and "batch" not in actions
+          and (state.rebuild_at is None or (now - state.rebuild_at).total_seconds() >= REBUILD_RETRY_MINUTES * 60)
+          and not shared.session.change_freeze(now)["held"]):
+        actions.append("stale_rebuild")   # T-3413 (a Test-a-day / Test-a-setup request goes first)
+        state.rebuild_at = now
     return actions
+
+
+def rebuild_session(planner, now: datetime) -> date:
+    """T-3413: the session a deploy's rebuild is recorded for: backtest_stale_rebuild's newest due session (the runner's
+    own planner), else the previous session (shared.session)."""
+    job = next((j for j in planner.settings.jobs if j.name == REBUILD_JOB), None) if planner is not None else None
+    due = planner.due_sessions(job, now) if job is not None else []
+    return due[-1] if due else shared.session.previous_session(now.astimezone(IST).date())
+
+
+def rebuild_command(session: date) -> list[str]:
+    return [*STALE_REBUILD[1], "--force-session", session.isoformat(), "--cause", "deploy rebuild"]
+
+
+def rebuild_waiting() -> dict | None:
+    """T-3413: the deploy's queued rebuild request (read-only; unreadable = none)."""
+    from backtest.core import stale_check
+    try:
+        root = stale_check.request_root()
+        return stale_check.rebuild_request(root) if root is not None else None
+    except OSError:
+        return None
+
+
+def rebuild_finished(state: LoopState, code: int) -> None:
+    """T-3413: the run ended. A busy jobs lock keeps the request (asked again later); any other end removes the request
+    it ran, never a newer one."""
+    claim, state.rebuild_claim = state.rebuild_claim, None
+    if code == EXIT_BUSY:
+        return
+    from backtest.core import stale_check
+    try:
+        root = stale_check.request_root()
+        if root is not None:
+            stale_check.clear_rebuild_request(root, claim)
+    except OSError:
+        pass   # the request stays; the next run finds the cache CURRENT and exits at once (one hash)
+
+
+def batch_finished(state: LoopState, code: int, rebuild_running: bool) -> None:
+    """T-3413: a batch pass refused on the jobs lock while the deploy's rebuild ran starts again once it ends."""
+    if code == EXIT_BUSY and rebuild_running:
+        state.batch_after_rebuild = True
 
 
 def close_reread_due(now: datetime, state: LoopState) -> bool:
@@ -554,7 +611,7 @@ def main() -> int:  # pragma: no cover - process supervision; due_actions carrie
         state_file = load_settings().state_file
     except Exception:  # noqa: BLE001 - bad config: the batch run itself reports it; slots still run
         state_file = None
-    if state_file is not None:   # owner brief 10 Nov (P0): the retry dedup and login baseline of the last run
+    if state_file is not None:   # owner brief 10 Nov (P0): the retry dedup of the last run
         problem = load_memory(memory_path(state_file), state)
         if problem:
             _emit("scheduler_memory_ignored", level="WARNING", path=str(memory_path(state_file)), reason=problem)
@@ -593,6 +650,7 @@ def main() -> int:  # pragma: no cover - process supervision; due_actions carrie
 
 
 def tick(state: LoopState, running: dict, commands: dict, state_file, _emit) -> None:  # pragma: no cover
+    rebuild_was_running = "stale_rebuild" in running
     for name, proc in list(running.items()):
         code = proc.poll()
         if code is not None:
@@ -610,16 +668,25 @@ def tick(state: LoopState, running: dict, commands: dict, state_file, _emit) -> 
                 watchlist_settled_finished(state, code)
             if name == "watchlist_provisional":
                 provisional_finished(state, code)
+            if name == "stale_rebuild":
+                rebuild_finished(state, code)
+            if name == "batch":
+                batch_finished(state, code, rebuild_was_running)
             _emit("scheduler_action_finished", action=name, exit=code)
             if name == "recorder":
                 state.recorder_running = False   # restarted next tick while inside its window
     now = datetime.now(IST)
     planner = make_planner() if state_file else None
     retry = earliest_retry(state_file, planner, now) if state_file else None
-    login = (login_stamp(), login_waiting(state_file, now, planner) if state_file else False)
-    heavy = "test_day" in running or "setup_test" in running   # T-3103: one heavy run at a time
-    remembered = (dict(state.retries_done), state.login_stamp)
-    for name in due_actions(now, state, retry, login, not heavy and test_day_waiting(), not heavy and setup_test_waiting()):
+    # T-3568: market-data's Kite state is read only while a job waits for the login
+    login_ready = bool(state_file) and login_waiting(state_file, now, planner) and login_verified() is True
+    # T-3103 / T-3413: one heavy run at a time (a Test-a-day, a Test-a-setup, or the deploy's rebuild)
+    heavy = "test_day" in running or "setup_test" in running or "stale_rebuild" in running
+    request = rebuild_waiting() if not heavy and "batch" not in running else None
+    remembered = dict(state.retries_done)
+    for name in due_actions(now, state, retry, login_ready, not heavy and test_day_waiting(),
+                            not heavy and setup_test_waiting(), batch_running="batch" in running,
+                            rebuild_waiting=request is not None, rebuild_running="stale_rebuild" in running):
         if name in running:                  # a long batch is still going: the next tick catches up
             _emit("scheduler_action_skipped", action=name, reason="still_running",
                   **({"cause": state.batch_cause} if name == "batch" else {}))
@@ -627,12 +694,17 @@ def tick(state: LoopState, running: dict, commands: dict, state_file, _emit) -> 
         command = (recorder_command(now.date()) if name == "recorder"
                    else gift_command(state.gift_running[0]) if name == "gift_nifty" and state.gift_running
                    else batch_command(commands[name], state.batch_cause) if name == "batch"
+                   else rebuild_command(rebuild_session(planner, now)) if name == "stale_rebuild"
                    else commands[name])
         if command is None:
             continue
-        _emit("scheduler_action_started", action=name, **({"cause": state.batch_cause} if name == "batch" else {}))
+        if name == "stale_rebuild":
+            state.rebuild_claim = request.get("requested_at")
+        _emit("scheduler_action_started", action=name, **({"cause": state.batch_cause} if name == "batch" else {}),
+              **({"requested_at": state.rebuild_claim, "version": request.get("version")}
+                 if name == "stale_rebuild" else {}))
         running[name] = subprocess.Popen(command)
-    if state_file and (dict(state.retries_done), state.login_stamp) != remembered:
+    if state_file and dict(state.retries_done) != remembered:
         try:
             save_memory(memory_path(state_file), state, now)
         except OSError as exc:   # the dedup still holds in memory; a restart may repeat one pass (the old behaviour)

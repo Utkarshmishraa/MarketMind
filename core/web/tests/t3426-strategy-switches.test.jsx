@@ -37,7 +37,7 @@ describe('T-3426 strategies and rules with their switches', () => {
   it('the card counts priority and on, and is act when a setup has priority', () => {
     const card = switchesCard({data: {switch_list: ROWS}});
     expect(card).toMatchObject({id: 'strategy-switches', count: 4, urgency: 'act'});
-    expect(html(card.chip)).toContain('1 priority · 2 on');
+    expect(html(card.chip)).toContain('1 priority · 2 monitoring');
     expect(switchesCard({isError: true, error: new Error('Only the owner\'s own browser can read My strategies.')}))
       .toMatchObject({state: 'na'});
   });

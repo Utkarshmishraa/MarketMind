@@ -14,6 +14,7 @@ import logging
 from datetime import date, datetime, timedelta
 
 import shared.session
+from ideas import bar_source
 from ideas import clock as clk
 from ideas.clock import IST
 from ideas.ideas import ban_gate, liquidity, my_strategies
@@ -28,6 +29,20 @@ _log = logging.getLogger(__name__)   # routed to the central Operations collecto
 # and how long one close's bar reads may take (inside the 10 s alert target)
 LIST_TTL_S = 120.0
 BARS_S = 4.0
+
+
+def _configs(svc) -> tuple[dict, object, dict | None]:
+    """The close's config reads (a worker thread): ideas.yaml, the setups file and, T-3588, each setup's research library
+    grade (priority_list.setup_grades, the priority list's own). A grade that cannot be read is logged and every My
+    strategy alert of this close says Not graded: an alert is never held for its label (owner 6 Nov: every idea notifies)."""
+    from ideas.ideas import priority_list
+    params, mine = svc.params(), my_strategies.load()
+    try:
+        grades = priority_list.setup_grades(mine)
+    except Exception:  # noqa: BLE001 - labelled Not graded this close, logged; the alert itself is never held
+        _log.warning("option_lane_grades_unreadable", exc_info=True)
+        grades = None
+    return params, mine, grades
 
 
 def previous_levels(store, day: date, roots, schedule=None) -> dict[str, tuple[float, float]]:
@@ -115,15 +130,16 @@ class LiveLane:
         targets, _skipped = index_targets({"index_targets": roots})
         # the config files (ideas.yaml, early_exit.yaml, my_strategies.yaml) are read on a worker thread, never on the
         # event loop; the same files and values as before, read once per close
-        params, mine = await asyncio.to_thread(lambda: (svc.params(), my_strategies.load()))
-        return LaneDeps(params=params, tokens=tokens, contracts=contracts, mine=mine,
+        params, mine, grades = await asyncio.to_thread(_configs, svc)
+        return LaneDeps(params=params, tokens=tokens, contracts=contracts, mine=mine, grades=grades,
                         index_tokens={t.root: t.token for t in targets}, bars=self.bars,
                         quote_reader=liquidity.prefetch_contract_quotes, watchlist=self.watchlist,
                         prev_levels=self.prev_levels, signals=lambda at: self.signals(at, tokens, contracts),
                         clock=svc.clock, monotonic=clk.monotonic, recorder=record.StoreRecorder(svc.store),
                         schedule=self._schedule(), pending=self.pending, follow=self.follow,
                         scanner=getattr(getattr(svc, "next_up", None), "lane_rows", None),
-                        ban=lambda day: ban_gate.status(getattr(svc, "ban_list", None), day))
+                        ban=lambda day: ban_gate.status(getattr(svc, "ban_list", None), day),
+                        first_bar=lambda token, day: bar_source.first_bar(token=token, day=day))
 
     def _schedule(self):
         """The service's loaded session schedule (None: shared.session loads it): no file stat on the event loop."""

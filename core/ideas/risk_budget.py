@@ -185,6 +185,29 @@ def slippage(entry: float, exit_price: float, quantity: int, costs: dict,
     return None if None in sides else round(sum(sides) * quantity, 2)
 
 
+def _stop_side(entry: float, stop: float, costs: dict, spread, tick, symbol) -> dict | None:
+    """T-3369: the stop side of a long option's loss at stop (option_charges.stop_exit_per_unit on the half-spread the
+    stop would pay, the card's risk entry - stop as R)."""
+    half = option_charges.slippage_per_unit(stop, spread, costs, tick, symbol)
+    return None if half is None else option_charges.stop_exit_per_unit(stop, half, entry - stop, costs, symbol)
+
+
+def stop_slippage(entry: float, stop: float, quantity: int, costs: dict, spread: float | None = None,
+                  tick: float | None = None, symbol: str | None = None) -> float | None:
+    """T-3369 (board review 12 Nov 2026: "loss at stop is a best case"): the slippage of a round trip that exits AT THE
+    STOP: the entry side as :func:`slippage`, the stop side the measured stop exit (the larger of its half-spread and the
+    mean overrun beyond the level, plus the index market-order excess; costs.yaml stop_exit). None when either is unknown."""
+    entry_side = option_charges.slippage_per_unit(entry, spread, costs, tick, symbol)
+    at_stop = _stop_side(entry, stop, costs, spread, tick, symbol)
+    return None if entry_side is None or at_stop is None else round((entry_side + at_stop["per_unit"]) * quantity, 2)
+
+
+def stop_exit_basis(entry: float, stop: float, costs: dict, spread=None, tick=None, symbol=None) -> str | None:
+    """The stop side's basis in words (option_charges.stop_exit_per_unit), None when it is unknown."""
+    at_stop = _stop_side(entry, stop, costs, spread, tick, symbol)
+    return None if at_stop is None else at_stop["basis"]
+
+
 def wilson_lower(p: float, n: int, z: float) -> float | None:
     if not (0 <= p <= 1) or n <= 0:
         return None
@@ -253,15 +276,17 @@ def idea_sizing(budget: dict, cfg: dict, *, entry: float | None, stop: float | N
     all_in = None
     if kind == "OPTION":
         c = round_trip_costs(entry, stop, lot, costs, exchange, symbol) if allow.get("include_costs", True) else 0.0
-        s = slippage(entry, stop, lot, costs, spread, tick, symbol) if allow.get("include_slippage", True) else 0.0
+        s = stop_slippage(entry, stop, lot, costs, spread, tick, symbol) if allow.get("include_slippage", True) else 0.0
         out["costs_per_lot"], out["slippage_per_lot"] = c, s
-        out["slippage_basis"] = ("half the live spread per side" if _num(spread) is not None
-                                 else "costs.yaml fallback 0.5 % per side (UNCALIBRATED)")
+        # T-3369 (board review 12 Nov): the stop side is the measured stop exit (stop_exit_basis), never the best case
+        out["slippage_basis"] = ("entry: half the live spread" if _num(spread) is not None
+                                 else "entry: the measured friction table (config/friction_table.json, UNCALIBRATED)")
+        out["stop_exit_basis"] = stop_exit_basis(entry, stop, costs, spread, tick, symbol)
         if c is None:
             unavailable["costs"] = ("charges unknown (costs.yaml unreadable or incomplete, or no modelled rate for "
                                     "the contract exchange)")
         if s is None:
-            unavailable["slippage"] = "slippage allowance unknown (costs.yaml slippage block)"
+            unavailable["slippage"] = "slippage allowance unknown (costs.yaml slippage or stop_exit block)"
         if c is not None and s is not None:
             all_in = round(gross + c + s, 2)
     else:
@@ -393,13 +418,12 @@ def _backtest_rate(backtest: Any) -> tuple[float | None, int | None]:
 
 
 def entry_facts(out: dict, budget: dict, *, kind: str, side: str, entry: float | None, stop: float | None,
-                lot: int | None, costs: dict | None = None, equity_charges: Any = None) -> dict:
+                lot: int | None, costs: dict | None = None) -> dict:
     """T-1120 (owner 23 Oct 23:10): the account FACTS of one entry card for sizing, never a recommendation (D-006, T-882):
     what one lot (option) or one share (stock) costs, its loss at the stop, the Kite cash and how many lots / shares it
     covers, the modelled charges and the worst case. Every missing fact is in ``unknown`` with its reason; ``text`` is
     the one plain line the Desk shows. Nothing here suggests a size or gates anything.
-    ``equity_charges`` is the backtest's cash-equity formula (backtest.core.engine.equity_costs), passed in by the
-    caller that may import backtest (ideas/router.py), so a stock card uses the one equity charges formula."""
+    A stock card's charges are the one cash-equity formula (option_charges.tariff_round_trip, T-3385)."""
     option = kind == "OPTION"
     unit = "lot" if option else "share"
     buy = side == "BUY"
@@ -436,19 +460,17 @@ def entry_facts(out: dict, budget: dict, *, kind: str, side: str, entry: float |
         else:
             # a stock card: one share, charges on the intraday (MIS) basis of config/costs.yaml (equity_intraday)
             block = (costs if costs is not None else load_costs()).get("equity_intraday")
-            if equity_charges is None:
-                unknown["charges_per_lot"] = "equity charges unknown (no cash-equity charges formula given)"
-            elif not isinstance(block, dict):
+            to_stop = option_charges.tariff_round_trip(entry, stop, 1, side, block, "equity_intraday")
+            if not isinstance(block, dict):
                 unknown["charges_per_lot"] = "equity charges unknown (config/costs.yaml has no equity_intraday block)"
+            elif to_stop is None:
+                unknown["charges_per_lot"] = "equity charges unknown (config/costs.yaml equity_intraday misses a rate)"
             else:
-                try:
-                    facts["charges_per_lot"] = equity_charges(entry, stop, 1, side, block)["statutory_and_broker"]
-                    facts["charges_basis"] = "round trip, entry to stop, intraday (MIS) basis (config/costs.yaml)"
-                    if buy:
-                        facts["worst_case_per_lot"] = round(
-                            entry + equity_charges(entry, 0.0, 1, "BUY", block)["statutory_and_broker"], 2)
-                except Exception as exc:  # noqa: BLE001 - an unknown charge is shown as unknown, never 0
-                    unknown["charges_per_lot"] = f"equity charges unknown ({type(exc).__name__})"
+                facts["charges_per_lot"] = to_stop["statutory_and_broker"]
+                facts["charges_basis"] = "round trip, entry to stop, intraday (MIS) basis (config/costs.yaml)"
+                buy_only = option_charges.tariff_round_trip(entry, 0.0, 1, "BUY", block, "equity_intraday") if buy else None
+                if buy_only is not None:
+                    facts["worst_case_per_lot"] = round(entry + buy_only["statutory_and_broker"], 2)
             if not buy:
                 unknown["worst_case_per_lot"] = "a short stock has no price ceiling"
             elif facts["worst_case_per_lot"] is None:
@@ -487,8 +509,7 @@ def entry_facts(out: dict, budget: dict, *, kind: str, side: str, entry: float |
 
 
 def item_sizing(budget: dict, cfg: dict, subject: dict, backtest: Any = None, daily: dict | None = None,
-                rr_basis: str = "t1", spread: float | None = None, costs: dict | None = None,
-                equity_charges: Any = None) -> dict:
+                rr_basis: str = "t1", spread: float | None = None, costs: dict | None = None) -> dict:
     """Additive, information-only `sizing` block for a pending entry card. Never raises: unknown inputs give
     UNAVAILABLE plus a reason. Option cards size in lots of the contract; equity cards in shares (lot size 1).
     T-927: ``costs`` (load_costs(), read once by a list annotation) saves the per-card costs.yaml parse."""
@@ -523,8 +544,7 @@ def item_sizing(budget: dict, cfg: dict, subject: dict, backtest: Any = None, da
     out["unit"] = "lots" if kind == "OPTION" else "shares"
     try:   # T-1120: the one plain facts line (never a size; information only)
         out["entry_facts"] = entry_facts(out, budget, kind=kind, side=side, entry=_num(subject.get("entry")),
-                                         stop=_num(subject.get("stop")), lot=int(lot) if lot else None, costs=costs,
-                                         equity_charges=equity_charges)
+                                         stop=_num(subject.get("stop")), lot=int(lot) if lot else None, costs=costs)
     except Exception as exc:  # noqa: BLE001 - a display block must never break the inbox
         out["entry_facts"] = {"text": f"sizing facts unknown: not computed ({type(exc).__name__})",
                               "unknown": {"facts": type(exc).__name__}, "information_only": True}

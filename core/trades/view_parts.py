@@ -139,7 +139,7 @@ def tally(rows: list[dict]) -> dict:
             "unknown": len(nets) - len(known)}
 
 
-def totals(positions: dict, closed: list[dict], account: str | None = None) -> dict:
+def totals(positions: dict, closed: list[dict], account: str | None = None, kite_read: dict | None = None) -> dict:
     """Today (the tracker's one day net of the figures' session) and this week (the legs closed since Monday, net of
     charges, plus what is open now) of ONE Kite ``account`` (T-3419; default the main book's). One computation, every
     screen shows these. T-3391: two accounts are never mixed: the book's day net is the tracker's headline; a tracked
@@ -155,16 +155,17 @@ def totals(positions: dict, closed: list[dict], account: str | None = None) -> d
                  and not i.get("expired")]   # committee review 13 Nov 2026: an expired leg is settled, booked, not open
     open_now = None if None in open_pnls else round(sum(open_pnls), 2)
     base = {"label": view.get("words") or "Today", "is_today": view.get("is_today", True), "open": open_now}
+    kite = kite_m2m(kite_read, account, session)   # T-3584: Kite's own m2m first, ours the fallback
     if account == book_account().id:
         today = {**base, "net": _num(net.get("value")), "charges": _num(net.get("charges")),
                  "trades": _num(day.get("trades")), "won": _num(day.get("wins")), "lost": _num(day.get("losses")),
-                 "word": _day_word(net), "help": net.get("reason") or net.get("label")}
+                 "word": _day_word(net), "help": net.get("reason") or net.get("label"), **_m2m(net, kite)}
     else:
         own = next((a for a in net.get("tracked") or [] if isinstance(a, dict) and a.get("account") == account), {})
         t = tally([r for r in mine if session and r.get("day") == session])
         today = {**base, "net": _num(own.get("value")), "charges": None, "trades": t["trades"], "won": t["won"],
                  "lost": t["lost"], "word": _day_word(own),
-                 "help": own.get("words") or "This account's own trades today, after charges."}
+                 "help": own.get("words") or "This account's own trades today, after charges.", **_m2m(own, kite)}
     who = {"account": account_meta(account)} if len(kite_session.ACCOUNTS) > 1 else {}
     if not session:
         return {**who, "today": today, "week": {"state": "unreadable", "word": "could not be read",
@@ -177,6 +178,54 @@ def totals(positions: dict, closed: list[dict], account: str | None = None) -> d
                      "no net yet (fills not read)." if t["unknown"] else
                      "Closed this week, after charges. Open P&L is apart.")}
     return {**who, "today": today, "week": week}
+
+
+M2M_FROM_KITE = "kite"
+M2M_WORKED_OUT = "fills"
+M2M_DIFF_RUPEES = 1.0   # T-3584: a gap above rupee rounding between Kite's m2m and ours is said in the tile's help
+
+
+def kite_m2m(kite_read: dict | None, account: str, session: str | None) -> dict:
+    """T-3584: Kite's own m2m of ONE account, the sum of its ``net`` rows' ``m2m`` from the last Kite positions read
+    (tracker.kite_read). Kite Connect v3 portfolio (https://kite.trade/docs/connect/v3/portfolio/, retrieved
+    2026-11-14): m2m = "Mark to market returns (computed based on the last close and the last traded price)"; ``net``
+    is "the actual, current net position portfolio" (a contract closed today stays a row with quantity 0). So a carried
+    quantity moves from the previous close and a same-day one from its buy, before charges: the figure T-3582's tile
+    shows. {"value", "as_of"} or {"value": None, "reason"}: a row without m2m, a book of another session (Kite's
+    morning reset not yet seen, ``book_current`` False) or no read is unknown, never 0."""
+    body = (kite_read or {}).get("body") or {}
+    net = body.get("net")
+    if not isinstance(net, list):
+        return {"value": None, "reason": "Kite positions not read yet."}
+    if (kite_read or {}).get("error"):
+        return {"value": None, "reason": "The latest Kite positions read failed."}
+    if body.get("book_current") is False or (session and body.get("book_session")
+                                             and body["book_session"] != session):
+        return {"value": None, "reason": f"Kite's book is the {body.get('book_session') or 'earlier'} session's."}
+    read = body.get("accounts_read")
+    if isinstance(read, list) and account not in read:
+        return {"value": None, "reason": "This account's Kite positions were not read in the last pass."}
+    rows = [r for r in net if isinstance(r, dict) and (r.get("account_id") or kite_session.PRIMARY_ACCOUNT) == account]
+    values = [_num(r.get("m2m")) for r in rows]
+    if None in values:
+        return {"value": None, "reason": "Kite sent a position without its m2m."}
+    return {"value": round(sum(values), 2), "as_of": body.get("as_of") or (kite_read or {}).get("at")}
+
+
+def _m2m(net: dict, kite: dict | None = None) -> dict:
+    """T-3582: today's move from the previous close, before charges, apart from the day net. T-3584: Kite's own m2m
+    (``kite_m2m``) when it is known, said so (``m2m_source`` kite); else ours (fills_basis.day_net ``m2m.gross``, source
+    fills); both known and more than M2M_DIFF_RUPEES apart: ``m2m_difference`` (Kite minus ours) for the help. When no
+    figure is a number its reason goes with it, never a 0 in its place."""
+    m2m = net.get("m2m") if isinstance(net.get("m2m"), dict) else {}
+    ours, theirs = _num(m2m.get("gross")), _num((kite or {}).get("value"))
+    value = theirs if theirs is not None else ours
+    gap = round(theirs - ours, 2) if theirs is not None and ours is not None else None
+    return {"m2m": value, "m2m_source": None if value is None else M2M_FROM_KITE if theirs is not None else M2M_WORKED_OUT,
+            "m2m_worked_out": ours, "m2m_difference": gap if gap is not None and abs(gap) > M2M_DIFF_RUPEES else None,
+            "m2m_kite_reason": None if theirs is not None else (kite or {}).get("reason"),
+            "m2m_reason": None if value is not None else
+            m2m.get("reason") or "Today's move from the previous close is not known for this account yet."}
 
 
 def _money_word(value: float | None) -> str:

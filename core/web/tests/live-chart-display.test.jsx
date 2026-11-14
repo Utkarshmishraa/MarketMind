@@ -7,6 +7,7 @@ import {
   SHOW_DEFAULT, SHOW_GROUPS, drawnLines, drawnMarkers, sessionDividers, dividerUnit, labelledLineIds, paintPriceLines, priceLineOptions,
 } from '../components/chart/display.js';
 import { fillMarkers } from '../components/chart/trade-marks.js';
+import { istDate as istDateOf } from '../components/chart/model.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const LINES = [
@@ -120,10 +121,27 @@ describe('T-521 price lines do not accumulate or double across repaints', () => 
   });
   it('the live chart creates price lines through paintPriceLines and combines trade markers with session dividers', () => {
     const src = readFileSync(path.join(here, '../components/chart/use-chart-canvas.js'), 'utf8');
+    // one owner of price lines: the canvas never creates one itself (paintPriceLines above is the only way)
     expect(src.match(/createPriceLine/g) || []).toHaveLength(0);
-    expect(src).toMatch(/linesRef\.current = paintPriceLines\(s\.candle, linesRef\.current, d\.lines, show, d\.closed\.at\(-1\)\?\.close\)/);
-    // Part 9: + the alert link's ALERT mark, in time order
-    expect(src).toMatch(/setMarkers\(\[\.\.\.drawnMarkers\(d\.markers, show\), \.\.\.trendBreakMarkers\(d\.trend, show\), \.\.\.sessionDividers\(d\.closed, istDate, show, timeframe\),\s*\.\.\.\(mark \? \[mark\] : \[\]\)\]\s*\.sort\(/);
+    expect(src).toMatch(/paintPriceLines\(/);
+  });
+  it('the markers are the fills, the trend breaks, the session dividers and (Part 9) the alert mark, in time order', async () => {
+    // T-3380: the marker list itself (it was a regex over the canvas hook's setMarkers call)
+    const { chartMarkers } = await import('../components/chart/use-chart-canvas.js');
+    const day1 = Date.parse('2026-11-04T09:15:00+05:30') / 1000, day2 = Date.parse('2026-11-05T09:15:00+05:30') / 1000;
+    const closed = [0, 1, 2].flatMap(i => [day1 + i * 300, day2 + i * 300]).sort((a, b) => a - b).map(time => ({ time, close: 100 }));
+    const d = { closed, markers: [{ time: day2 + 300, position: 'belowBar', shape: 'arrowUp', text: 'BUY 75' }],
+      trend: { lines: [{ id: 'trendUp', broken: day1 + 600, points: [{ time: day1, value: 99 }, { time: day1 + 600, value: 101 }] }] } };
+    const link = { at: day2 + 620, what: 'activated' };
+    const marks = chartMarkers(d, SHOW_DEFAULT, '5minute', link);
+    expect(marks.map(m => m.time)).toEqual([...marks.map(m => m.time)].sort((a, b) => a - b));
+    expect(marks.find(m => m.text === 'BUY 75')).toBeTruthy();
+    expect(marks.find(m => m.text === 'trend broke')?.time).toBe(day1 + 600);
+    expect(marks.find(m => /^ACTIVATED /.test(m.text))?.time).toBe(day2 + 600);   // the candle that holds the alert time
+    const dividers = sessionDividers(closed, istDateOf, SHOW_DEFAULT, '5minute');
+    expect(dividers.length).toBeGreaterThan(0);
+    for (const div of dividers) expect(marks).toContainEqual(div);
+    expect(chartMarkers(d, SHOW_DEFAULT, '5minute').some(m => /^ACTIVATED /.test(m.text))).toBe(false);   // no link: no alert mark
   });
 });
 

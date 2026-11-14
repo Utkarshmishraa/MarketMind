@@ -91,8 +91,8 @@ def evaluate(rows: list[dict], certs: list[dict], library: dict, demotions: dict
     """Pure ladder pass. ``certs``: first non-repeat certifications of the live config version; ``demotions``:
     (family, side) -> latest demotion. Returns {"families": step rows, "demote": new demotion rows to append}."""
     from backtest.core.gate_rules import ALL_MARKETS
+    from backtest.core import gate_store
     stamp = (now or datetime.now(timezone.utc)).isoformat()
-    families = library.get("families") or {}
     approved: dict[tuple, dict] = {}
     for c in certs:
         if c.get("market_regime") == ALL_MARKETS and not c.get("repeat"):
@@ -105,7 +105,7 @@ def evaluate(rows: list[dict], certs: list[dict], library: dict, demotions: dict
     out, demote = [], []
     for family, side in sorted(set(approved) | set(forward)):
         cert, last = approved.get((family, side)), demotions.get((family, side))
-        step = step_of((families.get(family) or {}).get("status"), cert, last)
+        step = step_of(gate_store.family_status(library, family), cert, last)   # T-3567: the one status reader
         entry = {"family": family, "side": side, "step": step, "approval_ref": (cert or {}).get("approval_ref"),
                  "demoted_at": (last or {}).get("demoted_at")}
         if step == ELIGIBLE:

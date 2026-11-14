@@ -277,18 +277,21 @@ jobs:
     # contract, so every evening the 1-minute bars of the near-the-money options of EVERY F&O underlying (the two
     # nearest expiries; strikes inside the day's low-high plus 3 listed strikes each side; CE and PE) are fetched from
     # Kite history while they are unexpired (read-only, the shared limiter: Kite's historical limit is 3 requests/s,
-    # core/config/kite_limits.yaml target 2.5). Indices first, then stocks by traded value; at most 6000 contracts (40
-    # minutes at 2.5/s); the rest are named in one System warning. Contracts watch_band stored are skipped. After
-    # watch_band, before kite_archive. No order API.
+    # core/config/kite_limits.yaml target 2.0). Indices first, then stocks by traded value; the rest are named in one
+    # System warning. Contracts watch_band stored are skipped. After watch_band, before kite_archive. No order API.
+    # Owner decision D2 (14 Nov 2026, "use both keys and make it 2x faster"): 4 contracts asked at once and market-data
+    # spreads these bulk history reads across every logged-in Kite key, each key within its own 2.0/s target, so the
+    # cap doubled with the two keys: at most 12000 contracts (was 6000; ~50 min at 2 x 2.0/s). With one key logged in a
+    # full cap takes ~100 min at 2.0/s, so the timeout is 2 h. The job's last line says how many keys served it.
     module: backtest.tools.fetch_watch_band
-    args: ["--session", "{session}", "--scope", "fno", "--expiries", "2", "--max-requests", "6000"]
+    args: ["--session", "{session}", "--scope", "fno", "--expiries", "2", "--max-requests", "12000", "--workers", "4"]
     schedule: {after_close_minutes: 30}      # the chain start (16:00 IST); runs in chain order, after watch_band
     trading_days_only: true
     catch_up: each
     # T-3244: its older missed sessions (~40 min each) run after the rest of the plan, so a backlog never holds the newest
     # session's night jobs (backtest_run, research_rules); the newest session keeps its place after watch_band
     backlog_last: true
-    timeout_seconds: 3600
+    timeout_seconds: 7200
     max_retries: 1
     kite_heavy: true
     require_output: true
@@ -305,6 +308,20 @@ jobs:
     max_retries: 1
     kite_heavy: false
     collector: true                           # T-2344: reads the collector's live 1-minute bars
+
+  - name: bar_parity
+    # T-3593: per live stock family (S01_ORB, the scanner's ORB tag) the trigger on the collector's live tick bars vs on
+    # Kite's candles of the same minutes ("fired live" vs "fires on Kite bars"), backtest.tools.bar_parity night; the last
+    # 10 sessions in <replay data>/backtest/bar_parity/latest.json (Backtest > Results, the research card). After
+    # live_reconcile (minute_history has the session by then). Reads only; no Kite call; RESEARCH, nothing changed.
+    module: backtest.tools.bar_parity
+    args: ["night", "--session", "{session}"]
+    schedule: {after_close_minutes: 30}      # the chain start (16:00 IST); runs in chain order, after live_reconcile
+    trading_days_only: true
+    catch_up: latest                          # older sessions have no live bars on a fresh machine
+    timeout_seconds: 900
+    max_retries: 1
+    kite_heavy: false                         # stored files only (live bars after the close): no running collector needed
 
   - name: capture_recover
     # T-3186 (owner 7 Nov 2026: data lost in session is always filled from Kite history): what live_reconcile's capture check found
@@ -914,6 +931,22 @@ jobs:
     max_retries: 0          # the next night runs it again
     kite_heavy: true        # CPU work beside the live stack: also deferred inside the live window
 
+  - name: fo_eod_load
+    # T-3604: the T-3449 F&O end-of-day store (<data root>/fo_eod/fo_eod.sqlite3) from the NSE F&O bhavcopy inbox (local-data/bhavcopy-inbox/fo,
+    # at MM_FO_BHAVCOPY_INBOX: what is already in it; T-3606 fo_bhavcopy_fetch adds files at the chain's end, loaded the night after), listed right before research_rules, which reads the store for the option rows
+    # (fo_eod: true; a missing store fails such a row). Files already in with the same bytes are skipped unparsed; a changed file replaces
+    # its day. No file in the inbox exits 2 (config error) and creates no store. Local files only: no Kite call, no NSE request.
+    module: backtest.tools.fo_bhavcopy
+    args: ["load"]
+    schedule: {after_close_minutes: 30, hold: night}   # in the after-close chain; never inside the market-day hold
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 5400     # UNCALIBRATED: the first load parses every file of the inbox (about 2,200); later nights only new ones
+    max_retries: 0            # the next night runs it again
+    kite_heavy: true          # CPU and disk beside the live stack: under the live-window guard
+    config_error_exit_codes: [2]   # no bhavcopy file in the inbox
+    require_output: false
+
   - name: research_rules
     # T-3231 (owner 8 Nov 2026: every rule discussed must scan the stocks daily in the backtest, and more rules keep being added): each row of
     # backtest/studies/research_rules.yaml (a pre-registered rule naming its study's own detector) over its universe on the DEVELOPMENT sessions
@@ -984,6 +1017,25 @@ jobs:
     kite_heavy: true        # CPU beside the live stack: under the live-window guard
     config_error_exit_codes: [2]   # idea database not found
     require_output: false          # a night with nothing new to search is a normal result
+
+  - name: fo_bhavcopy_fetch
+    # T-3606: the session's NSE UDiFF F&O bhavcopy (public archive, no Kite) into the inbox (local-data/bhavcopy-inbox/fo at
+    # MM_FO_BHAVCOPY_INBOX; jobs is its one writer). Lead 14 Nov 2026: the chain never waits on NSE, so it is the LAST job before
+    # chain_summary and the night rest (which starts when the chain ends; deploy/ops.conf gives the rest no clock time, so the
+    # wait is capped at now): ONE request for the day's file, none before fo_bhavcopy.PUBLISH_FROM (FO.close+180m: NSE's archive
+    # Last-Modified was 18:44-19:50 IST on 5-13 Nov 2026, UNCALIBRATED); not there = PENDING (exit 0), fetched the next night with
+    # up to 5 earlier missing session files (a missed night), loaded by that night's fo_eod_load (research reads development
+    # data, a day late is fine). Not a session: SKIPPED; a day shared.session cannot verify, or an NSE refusal: FAILED with an
+    # INCIDENT line. Polite pace (market_hours, one request per file); a file in the inbox is never requested again nor replaced.
+    module: backtest.tools.fo_bhavcopy
+    args: ["nightly", "--session", "{session}"]
+    schedule: {after_close_minutes: 30}      # in the chain; listed before chain_summary, after every other job
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 600      # at most six files (30 s each at worst) and their polite gaps; never a wait for NSE
+    max_retries: 0            # the next night fetches a missed file (earlier sessions)
+    config_error_exit_codes: [2]
+    require_output: false
 
   - name: chain_summary
     # T-2063 (owner 26 Oct): the chain's LAST job. Checks every job's recorded result for the session, writes ONE

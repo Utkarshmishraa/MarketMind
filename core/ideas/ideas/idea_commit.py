@@ -275,6 +275,7 @@ class IdeaCommit:
         last live quote (liquidity), India VIX's stored daily closes (one read per call) and risk.yaml option_quality.
         No Kite request here. An unreadable config/confirmation.yaml stamps every new entry as not checked: held (fails
         closed)."""
+        from ideas import bar_source
         from ideas.ideas import confirmation, direction_arbiter, options, vix_context
         try:
             cfg, why = confirmation.settings(), None
@@ -322,7 +323,8 @@ class IdeaCommit:
                 bars=card_bars(self.cache, tokens.get(spot), day, event.at, cfg),
                 prev=self._prev.get((spot, day)), kind=idea.kind, contract=idea.contract, quote=quote,
                 quote_state=state, quote_age_s=age, vix=vix, rate=rate if isinstance(rate, (int, float)) else None,
-                sessions_to_expiry=options.sessions_to_expiry)
+                sessions_to_expiry=options.sessions_to_expiry,
+                first_bar=bar_source.first_bar(token=tokens.get(spot), day=day) if tokens.get(spot) is not None else None)
         confirmation.stamp(fresh, known, cfg, inputs_for, why)
 
     def _live_price(self, idea: Idea) -> float | None:

@@ -84,6 +84,21 @@ describe('paperTodayView', () => {
     expect(words.filter(w => /No last price|^Not available$/.test(w))).toEqual([]);
   });
 
+  it('an open row\'s price cell and popup say the session: "Now" in session, "Last close · day" after it, the reason with no price', () => {
+    const [live] = paperTodayView(body([inTrade()])).inTrade;
+    expect(live.exitPrice).toBe('Now ₹74.35');
+    const off = {session: '2026-11-13', is_today: false, in_session: false};
+    const [shut, none] = paperTodayView(body([inTrade({price: {value: 1190.4, at: '2026-11-13T15:30:00+05:30', basis: 'LAST_TRADE', stale: false}}),
+      inTrade({idea_id: 'a2', price: null, open: null, price_reason: 'the stock price is still being fetched'})], off)).inTrade;
+    expect(shut.exitPrice).toBe('Last close ₹1,190.40 · Fri 13 Nov');
+    expect(none.exitPrice).toBe('price could not be read: the stock price is still being fetched');
+    for (const r of [live, shut, none]) expect(r.exitPrice).not.toMatch(/^now /);
+    const tile = row => renderToStaticMarkup(<RowDetail row={row} />).match(/data-tile="exit">([^<]*)</)[1];
+    expect(tile(live)).toBe('Now: ₹74.35');
+    expect(tile(shut)).toBe('Last close: ₹1,190.40');
+    expect(tile(none)).toBe('Last close: price could not be read: the stock price is still being fetched');
+  });
+
   it('T-3390: a stock row shows its shares, and a row without a price or a net shows the server reason', () => {
     const [stock] = paperTodayView(body([closed({lot_size: null, result: {...closed().result, quantity: 102}})])).closed;
     expect(stock.lot).toBe('102 shares');

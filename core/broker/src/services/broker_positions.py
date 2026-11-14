@@ -10,6 +10,7 @@ Unknown numbers stay ``None`` (T-154), never 0. A Kite 403 means this machine's 
 """
 from __future__ import annotations
 
+import contextlib
 import csv
 import hashlib
 import io
@@ -30,8 +31,16 @@ from shared.contracts import market_data_client
 try:  # T-374: shared per-key Kite budget; absent in a standalone checkout = no extra spacing
     import kite_limiter as _kite_limiter
     _kite_wait = _kite_limiter.acquire_sync
+    _in_lane = _kite_limiter.in_lane
+    from shared.contracts.kite_history import lane_for as _lane_for
 except ImportError:  # pragma: no cover
     def _kite_wait(family, account=None):
+        return None
+
+    def _in_lane(lane):
+        return contextlib.nullcontext()
+
+    def _lane_for(caller):
         return None
 
 from src.services import kite_auth_service, trade_journal
@@ -191,11 +200,14 @@ def _get(client: httpx.Client, path: str, headers: dict, account: str | None = N
 
 def _get_once(client: httpx.Client, path: str, headers: dict, account: str | None = None) -> httpx.Response:
     family = _family(path)
+    # T-3507: the open-positions read waits in the urgent lane against every process's waiters (kite_limits.yaml lanes)
+    lane = _lane_for("server-positions") if path.startswith("/portfolio/positions") else None
     try:
-        if account and account != kite_auth_service.PRIMARY_ACCOUNT:
-            _kite_wait(family, account=account)   # T-3313: that account's own API key budget
-        else:
-            _kite_wait(family)   # T-374: the shared per-key budget (core/kite_limiter.py); a caller waits, never refused
+        with _in_lane(lane):
+            if account and account != kite_auth_service.PRIMARY_ACCOUNT:
+                _kite_wait(family, account=account)   # T-3313: that account's own API key budget
+            else:
+                _kite_wait(family)   # T-374: the shared per-key budget (core/kite_limiter.py); a caller waits, never refused
         with _flight_lock:
             READS["kite_calls"] += 1
             READS["by_family"][family] = READS["by_family"].get(family, 0) + 1
@@ -546,7 +558,12 @@ def normalise_position(row: dict, instrument: dict | None) -> dict:
            "realised": _known(row.get("realised")), "multiplier": _known(row.get("multiplier")),
            # T-539: "Closing price of the instrument from the last trading day" (kite.trade/docs/connect/v3/portfolio,
            # read 9 Oct 2026): the Tracker marks a carried quantity from it for today's P&L (Kite's m2m basis)
-           "close_price": _known(row.get("close_price"))}
+           "close_price": _known(row.get("close_price")),
+           # T-3584: Kite's own m2m, "Mark to market returns (computed based on the last close and the last traded
+           # price)" (https://kite.trade/docs/connect/v3/portfolio/, retrieved 2026-11-14): today's move of the
+           # row, a carried quantity from the previous close. The Trades M2M tile prefers its sum; 0 is a real value
+           # here (a flat row), a missing field stays None.
+           "m2m": _known(row.get("m2m"))}
     if out["close_price"] == 0:   # 0 is Kite's "unknown", never a real close
         out["close_price"] = None
     if out["average_price"] == 0 and quantity:  # Kite sends 0 when the basis is unknown; never a real price

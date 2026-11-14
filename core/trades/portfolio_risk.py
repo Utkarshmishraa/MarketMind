@@ -46,6 +46,7 @@ from config_cache import load_yaml
 from shared.contracts import correlation
 from shared.contracts import market_data_client
 from shared.contracts import strategy_math as sm
+from shared.contracts.kite_names import is_index
 from shared.session import IST, SYSTEM_CLOCK
 from trades import hedges
 from trades.at_open import leg_beta, underlying_name
@@ -197,7 +198,7 @@ def assess(positions: list[dict], groups: list[dict], now: datetime, *, closes: 
             row["incomplete"] = [f"{n}: {source}" for n in names]
             row["stress_reason"] = source
             continue
-        marked = sm.mark(legs, quote, now, underlying_kind=kind, schedule=schedule, cfg=cfg)
+        marked = sm.mark(legs, quote, now, index=is_index(root), underlying_kind=kind, schedule=schedule, cfg=cfg)
         row["quality"] = marked["quality"]
         row["leg_rows"] = dict(zip(ids, marked["legs"]))
         for i, leg_row in zip(ids, marked["legs"]):
@@ -236,7 +237,8 @@ def assess(positions: list[dict], groups: list[dict], now: datetime, *, closes: 
         gbeta = betas[root]["gap"]["beta"]
         need = {_key(m) for m in moves} | ({_key(beta * m) for m in moves} if beta is not None else set())
         gap_need = {_key(g) for g in gaps} | ({_key(gbeta * g) for g in gaps} if gbeta is not None else set())
-        result = sm.stress(row["_legs"], row["_quote"], now, underlying_kind=row["_kind"], moves_pct=sorted(need),
+        result = sm.stress(row["_legs"], row["_quote"], now, index=is_index(root), underlying_kind=row["_kind"],
+                           moves_pct=sorted(need),
                            iv_shifts_points=shifts[1:], gaps_pct=sorted(gap_need), schedule=schedule, cfg=cfg)
         if result.get("unavailable"):
             no_iv = [by_id[i]["name"] for i, lr in row["leg_rows"].items()
@@ -389,7 +391,7 @@ def hedge_effect(positions: list[dict], now: datetime, moves: list[float], shift
             if quote is None or None in base or None in cover:
                 entry["reason"] = row.get("stress_reason") or "a leg of the pair cannot be valued"
                 continue
-            kw = dict(underlying_kind=row["_kind"], moves_pct=moves, iv_shifts_points=shifts[1:], gaps_pct=gaps,
+            kw = dict(index=is_index(found["underlying"]), underlying_kind=row["_kind"], moves_pct=moves, iv_shifts_points=shifts[1:], gaps_pct=gaps,
                       schedule=schedule, cfg=cfg)
             without, with_ = sm.stress(base, quote, now, **kw), sm.stress(base + cover, quote, now, **kw)
             if without.get("unavailable") or with_.get("unavailable"):
@@ -402,7 +404,8 @@ def hedge_effect(positions: list[dict], now: datetime, moves: list[float], shift
             entry["saves"] = round(entry["worst_with"] - entry["worst_without"], 2)
             entry["rows"] = [{"move_pct": m, "without": round(g0[(_key(m), 0.0)], 2), "with": round(g1[(_key(m), 0.0)], 2),
                               "saves": round(g1[(_key(m), 0.0)] - g0[(_key(m), 0.0)], 2)} for m in sorted(moves)]
-            cover_marked = sm.mark(cover, quote, now, underlying_kind=row["_kind"], schedule=schedule, cfg=cfg)
+            cover_marked = sm.mark(cover, quote, now, index=is_index(found["underlying"]), underlying_kind=row["_kind"],
+                                   schedule=schedule, cfg=cfg)
             entry["decay_session"] = cover_marked["totals"].get("theta_session")
             entry["cost_basis"] = ("premium paid for the protection, what it is worth now and what one session of "
                                    "time costs it (MODELLED)")

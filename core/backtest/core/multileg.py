@@ -54,7 +54,7 @@ from backtest.core import MODELLED, REAL_OPTION
 from backtest.core.gate_rules import screen_only
 from shared.contracts import fo_settlement
 from shared.contracts import strategy_math as sm
-from shared.contracts.kite_names import option_exchange
+from shared.contracts.kite_names import is_index, option_exchange
 from shared.contracts.strikes import atm_from_strikes
 
 CONFIG = Path(__file__).resolve().parents[2] / "config" / "multileg_research.yaml"
@@ -193,9 +193,11 @@ def settlement_spot(mark: Mark, exchange: str = "NSE", facts: dict | None = None
     return float(mark.last.close), STAND_IN, SETTLED_STAND_IN.format(why=STAND_IN_WHY[why])
 
 
-def _years(at: datetime, expiry: date) -> float:
-    """Calendar years from ``at`` to the expiry instant (shared.session.option_expiry_at), as engine.premium_bars."""
-    return max((shared.session.option_expiry_at(expiry) - at).total_seconds() / (365 * 86400), 1e-6)
+def _years(at: datetime, expiry: date, underlying: str) -> float:
+    """Calendar years from ``at`` to the expiry instant (shared.session.option_expiry_at: the index or the stock
+    option one of ``underlying``, T-3597), as engine.premium_bars."""
+    return max((shared.session.option_expiry_at(expiry, index=is_index(underlying)) - at).total_seconds()
+               / (365 * 86400), 1e-6)
 
 
 def choose_legs(template: dict, catalogue: list, underlying: str, session: date, at: datetime, spot: float, vol,
@@ -228,7 +230,7 @@ def choose_legs(template: dict, catalogue: list, underlying: str, session: date,
             if vol is None:
                 return None, "NO_MODELLED_IV"
             sigma = vol(spot) if callable(vol) else float(vol)
-            years = _years(at, expiry)
+            years = _years(at, expiry, underlying)
             otm = [k for k in listed if (k > spot if leg["type"] == "CE" else k < spot)]
             if not otm:
                 return None, "STRIKE_NOT_LISTED"

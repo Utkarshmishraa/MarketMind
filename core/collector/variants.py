@@ -48,7 +48,7 @@ from .config import MIA_ROOT, load_config
 from .replay_report import fingerprint, find_data_dir, run_symbol_variants, variant_configs, wilson
 from .types import Bar
 from .validation import (CONFIG_DIR, INDEX_NAMES, OptionModel, bootstrap_mean, bonferroni, chronological_split, calibration_sessions,
-                         equity_costs, holm, load_validation)
+                         holm, intraday_cost, load_validation)
 from .warmup import load_minute_history
 
 def strict_split(sessions: Sequence[str], validation: dict, n_hold: int) -> tuple[list, list]:
@@ -205,7 +205,7 @@ def cost_legs(entry: float, r_price: float, side: str, legs: Sequence[tuple], bl
         shares = [units]
     for q, (_f, px) in zip(shares, legs):
         if q > 0:
-            total += equity_costs(entry, px, q, "BUY" if side == "CE" else "SELL", block)["total"]
+            total += intraday_cost(entry, px, q, "BUY" if side == "CE" else "SELL", block)
     return total / (units * r_price), total, units
 
 

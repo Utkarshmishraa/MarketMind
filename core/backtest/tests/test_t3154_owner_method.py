@@ -260,7 +260,7 @@ def test_modelled_outcome_holds_decay_friction_and_stays_apart_from_the_underlyi
     assert np.isnan(got["net"][0, 0, 2, si, hi])               # nothing past the sessions held, and no entry on a day with no price
     assert np.isnan(got["net"][0, 0, 0, si, o.HORIZONS.index("5")])
     at_in, at_out = o.at_clock(days[0], 255), o.at_clock(days[1], 375)
-    expiry_at = __import__("shared.session").session.option_expiry_at(expiry).astimezone(o.IST)
+    expiry_at = __import__("shared.session").session.option_expiry_at(expiry, index=True).astimezone(o.IST)
     p_in = bs_price(20000.0, 20000.0, o.years_between(expiry_at, at_in), 0.15, 0.05, "CE")
     p_out = bs_price(20000.0, 20000.0, o.years_between(expiry_at, at_out), 0.15, 0.05, "CE")
     assert got["decay"][0, 0, 0, hi] == pytest.approx((p_out / p_in - 1) * 100, abs=1e-3)

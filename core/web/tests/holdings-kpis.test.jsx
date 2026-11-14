@@ -1,13 +1,15 @@
 // T-2507 C (design 8.2 Trades > Holdings): four tiles (Holdings value, Today, Total P&L, Needs a look); cash leaves the
 // page (the Desk's Size card owns it) and the imported list is its own card, not a tile. The Needs a look card writes its
 // rule on its face.
-import {readFileSync} from 'node:fs';
-import {describe, expect, it} from 'vitest';
+import {describe, expect, it, vi} from 'vitest';
 import QuoteAge from '../components/portfolio/QuoteAge';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {holdingsKpis, kiteFigures} from '../components/portfolio/holdings-template.jsx';
 import {buildHoldingsView, NEEDS_A_LOOK_RULE} from '../components/portfolio/holdings-view.js';
 import {holdingsViewCards} from '../components/portfolio/holdings-cards.jsx';
+
+vi.mock('@/lib/api-client', () => ({getKiteConnection: async () => ({}), getKiteHoldingsResult: async () => ({})}));
+const {KiteHoldingsTable} = await import('../components/portfolio/PortfolioPage.jsx');
 
 const ROWS = [
   {symbol: 'SHIPWAVES', exchange: 'BSE', quantity: 20000, avgPrice: 12, ltp: 3.1, pnl: -178000, dayChangePct: -2},
@@ -39,7 +41,10 @@ describe('Kite holding price basis', () => {
     expect(html).toMatch(/data-testid="quote-age"[^>]*>close 23 Oct, 15:59</);
   });
   it('the Kite holdings table gives each row its price basis and time', () => {
-    const page = readFileSync(new URL('../components/portfolio/PortfolioPage.jsx', import.meta.url), 'utf8');
-    expect(page).toMatch(/basis=\{row\.priceBasis \|\| row\.price_basis\} asOf=\{row\.priceAsOf \|\| row\.price_as_of\}/);
+    // T-3380: on the drawn table (it was a regex over the page's JSX); both field spellings the broker sends
+    for (const row of [{priceBasis: 'close', priceAsOf: '2026-10-23T10:29:00Z'}, {price_basis: 'close', price_as_of: '2026-10-23T10:29:00Z'}]) {
+      const html = renderToStaticMarkup(<KiteHoldingsTable rows={[{...ROWS[1], ...row}]} showRupees checkedAt="2026-10-23T11:00:00Z" closed />);
+      expect(html).toMatch(/data-testid="quote-age"[^>]*>close 23 Oct, 15:59</);
+    }
   });
 });

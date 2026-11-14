@@ -181,7 +181,7 @@ def s1(v, s: dict, side: str) -> RuleResult:
                cond("open_near_high", from_high <= q["open_near_high_pct"], _r(from_high), q["open_near_high_pct"],
                     "% from the open to the session high"),
                cond("below_opening_range", None if rng is None else last.close < rng[1], _r(rng[1] if rng else None),
-                    None, "under the opening range low"),
+                    None, "under the opening range low" + v.opening_range_note()),
                cond("falling_highs", all(b <= a for a, b in zip(highs, highs[1:])), [_r(h) for h in highs], None),
                _vwap_side(v, s, last.close, -1)]
     return RuleResult(trigger, filters, max(highs))
@@ -362,12 +362,16 @@ def r3(v, s: dict, side: str) -> RuleResult:
     for name, level in levels:
         if side == "CE":
             failed = [b for b in window if b.low < level <= b.close]
-            trigger = [cond("failed_breakdown", bool(failed), None, _r(level), f"pierced the {name} low, closed back over"),
+            note = v.opening_range_note() if name == "opening_range" else ""
+            trigger = [cond("failed_breakdown", bool(failed), None, _r(level),
+                            f"pierced the {name} low, closed back over{note}"),
                        cond("confirm_up", last.close > level and last.close > prev.high, _r(last.close), _r(prev.high))]
             stop = min(b.low for b in window)
         else:
             failed = [b for b in window if b.high > level >= b.close]
-            trigger = [cond("failed_breakout", bool(failed), None, _r(level), f"pierced the {name} high, closed back under"),
+            note = v.opening_range_note() if name == "opening_range" else ""
+            trigger = [cond("failed_breakout", bool(failed), None, _r(level),
+                            f"pierced the {name} high, closed back under{note}"),
                        cond("confirm_down", last.close < level and last.close < prev.low, _r(last.close), _r(prev.low))]
             stop = max(b.high for b in window)
         results.append(RuleResult(trigger, [], stop, name))

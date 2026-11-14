@@ -1,7 +1,7 @@
 'use client';
 
 import {useQuery} from '@tanstack/react-query';
-import {getHoldingsAtOpen, getHoldingsReview, getKiteConnection, getKiteHoldingsResult} from '@/lib/api-client';
+import {getHoldingsAtOpen, getHoldingsReview, getKiteConnection, getKiteHoldingsResult, getMutualFunds} from '@/lib/api-client';
 import {fetchConfigContext} from '@/lib/config-context';
 import {POLL_DEFAULTS, QUERY_KEYS} from './query-core';
 
@@ -40,6 +40,14 @@ export function usePortfolio() {
     refetchInterval: 10 * IDLE_POLL_MS,
     ...POLL_DEFAULTS,
   });
+  // T-3584: Kite's mutual funds and SIPs per account (NAVs move once a day): read, then every 10 minutes
+  const mutualFunds = useQuery({
+    queryKey: QUERY_KEYS.portfolioMutualFunds,
+    queryFn: () => getMutualFunds(),
+    staleTime: 10 * IDLE_POLL_MS,
+    refetchInterval: 10 * IDLE_POLL_MS,
+    ...POLL_DEFAULTS,
+  });
   const session = useQuery({
     queryKey: QUERY_KEYS.configContext,   // the shell's config/context read: one request for both (T-1208)
     queryFn: () => fetchConfigContext(),
@@ -47,5 +55,5 @@ export function usePortfolio() {
     ...POLL_DEFAULTS,
   });
 
-  return {kiteConnection, kiteHoldings, atOpen, review, session};
+  return {kiteConnection, kiteHoldings, atOpen, review, mutualFunds, session};
 }

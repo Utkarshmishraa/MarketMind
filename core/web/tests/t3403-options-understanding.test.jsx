@@ -3,7 +3,7 @@
 //  - a first card "What to check now" says, in four plain lines with their numbers, which way the index leans, how strong,
 //    which levels matter and what options cost now, built only from the facts the page already serves;
 //  - every card says what it means for you on one line under its title, its longer explanation behind its detail;
-//  - every option term (puts vs calls, positions, max pain, volatility, expected move, written ...) is explained in one
+//  - every option term (puts vs calls, positions, max pain, volatility, straddle premium, written ...) is explained in one
 //    short plain line on the first card that says it, in the page's reading order.
 // Fails on the old code: check-now.js and page-words.js did not exist, the page had no "check" card, no card had a
 // meaning line, and no face explained its terms. SIMULATED fixture payloads, fixed clock (F.NOW).
@@ -27,7 +27,7 @@ const blank = () => ({LONG_BUILDUP: [], SHORT_BUILDUP: [], SHORT_COVERING: [], L
 const near = (ce = {}, pe = {}) => nearPriceLead({strikes: 5, lines: [], counts: {ce: {...blank(), ...ce}, pe: {...blank(), ...pe}}});
 const EXPIRY = {known: true, isExpiryDay: false, sessionsLeft: 5, todayOpen: true, label: 'Tue 13 Oct'};
 const LEVELS = 'Most calls open at 25,200 (190 pts up), most puts at 24,900 (110 pts down), max pain 24,950. Crowded strikes, not proven price barriers.';
-const BUYING = 'Expires in 4 sessions · Tue 13 Oct. Expected move ±215.4 pts by expiry (volatility 10.0%): a call and a put bought at 25,000 together gain at expiry only beyond that.';
+const BUYING = 'Expires in 4 sessions · Tue 13 Oct. Straddle premium at the nearest strike · 215.4 pts (volatility 10.0%): approximate breakeven distance at expiry before costs; a call and a put bought at 25,000 together gain at expiry only beyond that.';
 const lineOf = (out, id) => out.lines.find(l => l.id === id)?.text;
 
 describe('T-3403 What to check now: four plain lines from the served facts', () => {
@@ -38,8 +38,8 @@ describe('T-3403 What to check now: four plain lines from the served facts', () 
     const out = checkNow({...base, meter, near: near({LONG_BUILDUP: [25050, 25100]})});
     expect(out.lean).toBe('up');
     expect(out.lines.map(l => l.label)).toEqual(['Lean', 'Strength', 'Levels', 'Buying options']);
-    expect(lineOf(out, 'lean')).toBe('NIFTY leans up: direction score 66 of 100 (50 = neutral); its inputs vote 2 up · 1 neutral.');
-    expect(lineOf(out, 'strength')).toBe('New positions near the price agree (they lean up); puts vs calls 1.12 (more puts open).');
+    expect(lineOf(out, 'lean')).toBe('NIFTY leans up: direction score 66 of 100 (50 = neutral), untested; its inputs vote 2 up · 1 neutral.');
+    expect(lineOf(out, 'strength')).toBe('New positions near the price agree (they lean up); puts vs calls 1.12 over all recorded strikes (more puts open).');
     expect(lineOf(out, 'levels')).toBe(LEVELS);
     expect(lineOf(out, 'buying')).toBe(BUYING);
     expect(out.note).toMatch(/untested\. Not advice\.$/);
@@ -49,8 +49,8 @@ describe('T-3403 What to check now: four plain lines from the served facts', () 
     const meter = directionMeter('NIFTY', decision('BEARISH', 31, [vote('pcr_oi', -1), vote('writer_pressure', -1), vote('underlying_alphatrend', 1)]));
     const out = checkNow({...base, meter, near: near({LONG_BUILDUP: [25050]})});
     expect(out.lean).toBe('down');
-    expect(lineOf(out, 'lean')).toBe('NIFTY leans down: direction score 31 of 100 (50 = neutral); its inputs vote 1 up · 2 down.');
-    expect(lineOf(out, 'strength')).toBe('New positions near the price lean up, against the score; puts vs calls 1.12 (more puts open).');
+    expect(lineOf(out, 'lean')).toBe('NIFTY leans down: direction score 31 of 100 (50 = neutral), untested; its inputs vote 1 up · 2 down.');
+    expect(lineOf(out, 'strength')).toBe('New positions near the price lean up, against the score; puts vs calls 1.12 over all recorded strikes (more puts open).');
   });
 
   it('neutral: no clear lean, mixed near-price positions; closed market and expiry day say so', () => {
@@ -59,9 +59,9 @@ describe('T-3403 What to check now: four plain lines from the served facts', () 
     expect(mixed.lean).toBe('mixed');
     const out = checkNow({...base, meter, near: mixed, closed: true, expiry: {...EXPIRY, isExpiryDay: true}});
     expect(out.lean).toBe('neutral');
-    expect(lineOf(out, 'lean')).toBe('NIFTY has no clear lean: direction score 50 of 100 (50 = neutral); its inputs vote 1 up · 1 down.');
+    expect(lineOf(out, 'lean')).toBe('NIFTY has no clear lean: direction score 50 of 100 (50 = neutral), untested; its inputs vote 1 up · 1 down.');
     expect(lineOf(out, 'strength')).toMatch(/^New positions near the price show no clear lean; /);
-    expect(lineOf(out, 'buying')).toMatch(/^Expiry today: option prices and volatility are unstable with under 1 day left\. Expected move ±215\.4 pts/);
+    expect(lineOf(out, 'buying')).toMatch(/^Expiry today: option prices and volatility are unstable with under 1 day left\. Straddle premium at the nearest strike · 215\.4 pts/);
     expect(out.note).toMatch(/^Market closed: the last session's readings\./);
   });
 
@@ -73,7 +73,7 @@ describe('T-3403 What to check now: four plain lines from the served facts', () 
     const none = checkNow({name: 'NIFTY'});
     expect(none.lean).toBeNull();
     expect(lineOf(none, 'levels')).toBe('The option positions are not read yet.');
-    expect(lineOf(none, 'buying')).toBe('Expiry not read yet; the expected move is not in this read yet.');
+    expect(lineOf(none, 'buying')).toBe('Expiry not read yet; the straddle premium at the nearest strike is not in this read yet.');
   });
 
   it('never says buy, sell, avoid, support or resistance', () => {
@@ -105,7 +105,7 @@ describe('T-3403 the page: summary first, a meaning line on every card, no term 
     const f = face(cards[0]);
     expect(f).toContain('NIFTY leans up: direction score 66 of 100');
     expect(f).toContain('Most calls open at 25,200 (190 pts up), most puts at 24,900 (110 pts down), max pain 24,950.');
-    expect(f).toMatch(/Expected move ±215\.4 pts by expiry/);
+    expect(f).toMatch(/Straddle premium at the nearest strike · 215\.4 pts/);
     expect(text(renderWithQuery(<>{cards[0].detail}</>))).toMatch(/not yet tested on past data/);
   });
 

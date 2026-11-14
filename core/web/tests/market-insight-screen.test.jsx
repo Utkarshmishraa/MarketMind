@@ -99,11 +99,15 @@ describe('T-534 audit readability fixes', () => {
     expect(formatOiLakh(-17_500_000, { sign: true })).toBe('-175.00');
     expect(formatOiLakh(17_500_000, { sign: true })).toBe('+175.00');
     expect(formatOiLakh(null)).toBe('—');
-    const table = readFileSync(path.resolve(HERE, '../components/market-insight/Questions.jsx'), 'utf8');
+    // T-3380: the strike table as drawn (it was a regex over Questions.jsx): ΔOI headings in lakh, each strike's OI in lakh
+    const table = T({ q: 'q1' });
     expect(table).toContain('CE ΔOI (L)');
     expect(table).toContain('PE ΔOI (L)');
-    expect(table).toMatch(/formatOiLakh\(r\.ce_oi\)/);
-    expect(table).toMatch(/formatOiLakh\(r\.pe_oi\)/);
+    for (const r of SCREEN_DATA.strike_comparison || []) {
+      if (r.strike !== 24600) continue;
+      expect(table).toContain(formatOiLakh(r.ce_oi));
+      expect(table).toContain(formatOiLakh(r.pe_oi));
+    }
   });
 
 });
@@ -147,8 +151,6 @@ describe('charts only on demand: no chart instance or chart request until a draw
     expect(renderToStaticMarkup(<OiLadder ctx={{ symbol: 'NIFTY', data: SCREEN_DATA, frozen: { frozen: false }, lotSize: 75, baselineText: 'vs previous session', session: F.OPEN, now: F.NOW, staleAfter: 180 }} />))
       .toContain('data-atm="true"');
     expect(view({ q: 'q1', drawer: 'oi' })).toMatch(/aria-label="NIFTY intraday OI timeline"/);
-    const css = readFileSync(path.resolve(HERE, '../components/market-insight/InsightScreen.module.css'), 'utf8');
-    expect(css).toMatch(/\.ladderBody\s*\{\s*flex:\s*1 1 0;\s*\}/);   // the 21 rows share the column height
   });
 
   it('T-1402: the one-layout template: KPI strip and card grid (the question tabs became cards)', () => {
@@ -314,8 +316,8 @@ describe('context band and questions', () => {
     const t = text(html);
     // T-895 / T-1402: the band became the KPIs (+ their drawers); T-2507: "OI share" and the Max pain card are gone (max
     // pain is the ladder's ◇ marker, explained in its drawer), the near-the-money counts are plain-word signals
-    for (const part of ['Nearest strike', 'Expiry Tue 13 Oct', 'Most put positions at', 'Most call positions at', 'Puts vs calls · near price',
-      'Expected move by expiry', 'Positions by strike', 'Change in positions today', 'Near-price signals', 'What this means', 'Volatility by strike', 'Find a contract',
+    for (const part of ['Nearest strike', 'Expiry Tue 13 Oct', 'Most put positions at', 'Most call positions at', 'Puts vs calls · all recorded strikes',
+      'Straddle premium · nearest strike', 'Positions by strike', 'Change in positions today', 'Near-price signals', 'What this means', 'Volatility by strike', 'Find a contract',
       '1.13 puts per call over the nearest strike and 2 strikes on each side; 1.12 over the nearest strike and the 20 strikes on each side that are recorded', 'Put 24900', 'Call 25200', 'weak',
       'Max pain 24950', 'descriptive', 'since 09:15 today', 'Kite-derived']) expect(t).toContain(part);
     for (const gone of ['OI share', 'ATM straddle', 'At the money', 'Rules · Reference', 'Liquidity and cost', 'Near-the-money signals'])

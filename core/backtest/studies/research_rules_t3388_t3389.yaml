@@ -1,0 +1,120 @@
+# T-3388 / T-3389 (12 Nov 2026 paper, a sideways day; owner: improve, never switch off). Pre-registered 14 Nov 2026 before any figure:
+# backtest/studies/t3388_sideways_day_filter_preregistration.json (sideways-day filter at the signal + late-entry cut-off on the intraday
+# crossover My strategies; T-3442 already holds their DAILY market-type split) and t3389_ema44_trail_preregistration.json (trail variants of
+# the 44 EMA pullback on the family_variants tool; T-3569 holds its fixed exits). Development span and forward sessions only; NOT CERTIFIED,
+# every row; the live rules stay ON and unchanged. Kept in this file (research_rules.yaml parts); same fields and validation.
+schema: research_rules/1
+rules:
+  - name: SIDEWAYS_MY_EMA_9_20_30_BREAKOUT
+    title: "Sideways-day filter: EMA 9/20 cross, 30 min breakout (live My strategy): all signals / no entry in NIFTY's intraday sideways regime / no entry from 315 minutes after the open / both"
+    ticket: T-3388
+    source: "core/config/my_strategies.yaml id ema-9-20-30-breakout; 12 Nov 2026 paper 0/3 on a sideways day; classifier: the options lane's live regime router"
+    preregistration: t3388_sideways_day_filter_preregistration.json
+    detector: backtest.tools.sideways_day_filter:research_rule
+    universe: [FNO_STOCKS, NIFTY, BANKNIFTY]
+    timeframe: 5minute
+    sides: long
+    costs: futures
+    registered: 2026-11-14
+    warmup_sessions: 150
+    params: {my_strategy: ema-9-20-30-breakout, nifty_bars: true}
+    status: NOT CERTIFIED
+  - name: SIDEWAYS_MY_EMA_9_20_45_BREAKOUT
+    title: "Sideways-day filter: EMA 9/20 cross, 45 min breakout (live My strategy): all signals / no entry in NIFTY's intraday sideways regime / no entry from 315 minutes after the open / both"
+    ticket: T-3388
+    source: "core/config/my_strategies.yaml id ema-9-20-45-breakout; 12 Nov 2026 paper 0/1 on a sideways day; classifier: the options lane's live regime router"
+    preregistration: t3388_sideways_day_filter_preregistration.json
+    detector: backtest.tools.sideways_day_filter:research_rule
+    universe: [FNO_STOCKS, NIFTY, BANKNIFTY]
+    timeframe: 5minute
+    sides: long
+    costs: futures
+    registered: 2026-11-14
+    warmup_sessions: 150
+    params: {my_strategy: ema-9-20-45-breakout, nifty_bars: true}
+    status: NOT CERTIFIED
+  - name: SIDEWAYS_MY_DEMA_10_20_15_BREAKDOWN
+    title: "Sideways-day filter: DEMA 10/20 cross, 15 min breakdown (live My strategy): all signals / no entry in NIFTY's intraday sideways regime / no entry from 315 minutes after the open / both"
+    ticket: T-3388
+    source: "core/config/my_strategies.yaml id dema-10-20-15-breakdown; 12 Nov 2026 paper 0/2 on a sideways day, one entry late in the session; classifier: the options lane's live regime router"
+    preregistration: t3388_sideways_day_filter_preregistration.json
+    detector: backtest.tools.sideways_day_filter:research_rule
+    universe: [FNO_STOCKS, NIFTY, BANKNIFTY]
+    timeframe: 5minute
+    sides: short
+    costs: futures
+    registered: 2026-11-14
+    warmup_sessions: 150
+    params: {my_strategy: dema-10-20-15-breakdown, nifty_bars: true}
+    status: NOT CERTIFIED
+  - name: EMA44_PB_FUT_TRAIL_LIVE
+    title: "44 EMA pullback on the stock future, the live trail's shape on the underlying: step 0.5 R, lock 0.75 R, 3 moves; no target"
+    ticket: T-3389
+    source: "core/config/signal_engine.yaml (the live INTRADAY_44EMA_PULLBACK rule, backtest.core.ema44); trail shape config/ideas.yaml exits.trailing; 12 Nov 2026 paper 2/10, 5 trailing stops"
+    preregistration: t3389_ema44_trail_preregistration.json
+    detector: backtest.tools.family_variants:ema44_pb_fut_trail_live
+    universe: [FNO_STOCKS]
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-14
+    warmup_sessions: 30
+    aggregate_first: true
+    status: NOT CERTIFIED
+  - name: EMA44_PB_FUT_TRAIL_WIDE_R
+    title: "44 EMA pullback on the stock future, a wider R trail: step 0.5 R, lock 1.5 R, 3 moves; no target"
+    ticket: T-3389
+    source: "core/config/signal_engine.yaml (the live INTRADAY_44EMA_PULLBACK rule, backtest.core.ema44); 12 Nov 2026 paper 2/10, 5 trailing stops"
+    preregistration: t3389_ema44_trail_preregistration.json
+    detector: backtest.tools.family_variants:ema44_pb_fut_trail_wide_r
+    universe: [FNO_STOCKS]
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-14
+    warmup_sessions: 30
+    aggregate_first: true
+    status: NOT CERTIFIED
+  - name: EMA44_PB_FUT_TRAIL_ATR
+    title: "44 EMA pullback on the stock future, an ATR trail: best price - 2 ATR(14, 5 min); no target"
+    ticket: T-3389
+    source: "core/config/signal_engine.yaml (the live INTRADAY_44EMA_PULLBACK rule, backtest.core.ema44); 12 Nov 2026 paper 2/10, 5 trailing stops"
+    preregistration: t3389_ema44_trail_preregistration.json
+    detector: backtest.tools.family_variants:ema44_pb_fut_trail_atr
+    universe: [FNO_STOCKS]
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-14
+    warmup_sessions: 30
+    aggregate_first: true
+    status: NOT CERTIFIED
+  - name: EMA44_PB_FUT_TRAIL_CHOP
+    title: "44 EMA pullback on the stock future, a chop-aware ATR trail: 2 ATR, 3 ATR when NIFTY's intraday regime at the signal is sideways; no target"
+    ticket: T-3389
+    source: "core/config/signal_engine.yaml (the live INTRADAY_44EMA_PULLBACK rule, backtest.core.ema44); chop label: the options lane's live regime router; 12 Nov 2026 paper 2/10, 5 trailing stops"
+    preregistration: t3389_ema44_trail_preregistration.json
+    detector: backtest.tools.family_variants:ema44_pb_fut_trail_chop
+    universe: [FNO_STOCKS]
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-14
+    warmup_sessions: 30
+    aggregate_first: true
+    params: {nifty_bars: true}
+    status: NOT CERTIFIED
+  - name: EMA44_PB_FUT_TRAIL_LATE
+    title: "44 EMA pullback on the stock future, the live trail's shape activated only 30 minutes after the entry; no target"
+    ticket: T-3389
+    source: "core/config/signal_engine.yaml (the live INTRADAY_44EMA_PULLBACK rule, backtest.core.ema44); 12 Nov 2026 paper 2/10, 5 trailing stops"
+    preregistration: t3389_ema44_trail_preregistration.json
+    detector: backtest.tools.family_variants:ema44_pb_fut_trail_late
+    universe: [FNO_STOCKS]
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-14
+    warmup_sessions: 30
+    aggregate_first: true
+    status: NOT CERTIFIED

@@ -8,7 +8,7 @@ from datetime import date, datetime
 
 import shared.session
 from shared.contracts.option_facts import bs_delta, bs_price, implied_vol   # T-2788: the one Black-Scholes copy
-from shared.contracts.kite_names import kite_display_name, option_exchange
+from shared.contracts.kite_names import is_index, kite_display_name, option_exchange
 
 
 # T-875: premiums are rounded to the exchange tick, never to a "published premium" ladder. NSE options trade in Rs 0.05
@@ -43,6 +43,11 @@ class Contract:
     def kite_exchange(self) -> str:
         """The instrument master's exchange when carried, else the underlying's F&O exchange (SENSEX/BANKEX: BFO)."""
         return str(self.exchange).upper() if self.exchange else option_exchange(self.underlying)
+
+    def expiry_at(self) -> datetime:
+        """T-3595: the session owner's expiry instant of this contract (shared.session.option_expiry_at), the index or the
+        stock option one by its underlying. Raises shared.session.ScheduleError when the schedule does not state it."""
+        return shared.session.option_expiry_at(self.expiry, index=is_index(self.underlying))
 
     @property
     def label(self) -> str:
@@ -168,7 +173,7 @@ def choose_contract_detailed(contracts: list[Contract], spot: float, side: str, 
         if implied_vol is None or implied_vol <= 0 or at is None:
             record["why"] = "delta strike choice is a research option: it needs an implied volatility and a time"
             return None, record
-        years = (shared.session.option_expiry_at(expiry) - at).total_seconds() / (365 * 86400)
+        years = (chain[0].expiry_at() - at).total_seconds() / (365 * 86400)
         if years <= 0:
             record["why"] = "the expiry has passed"
             return None, record
@@ -227,7 +232,7 @@ def premium_floor_levels(entry: float, contract: Contract, params: dict,
 def premium_at(level: float, contract: Contract, at: datetime, vol: float, params: dict) -> float | None:
     """T-3144: the premium when the underlying is at ``level``, at the entry's implied volatility: the same mapping as the stop
     in ``premium_levels``. Rounded to the contract's tick."""
-    years = (shared.session.option_expiry_at(contract.expiry) - at).total_seconds() / (365 * 86400)
+    years = (contract.expiry_at() - at).total_seconds() / (365 * 86400)
     if years <= 0 or vol <= 0:
         return None
     return round_premium(bs_price(level, contract.strike, years, vol, params["options"]["risk_free_rate"], contract.option_type),
@@ -240,7 +245,7 @@ def premium_levels(entry: float, spot: float, invalidation: float, contract: Con
     T-3199 / T-3286: ``far_backstop``: a row tested with no stop (its 20 ATR is only a far backstop, set by its My strategies row; the caller
     passes it) gets the rule's premium floor as its stop (never a refusal, never the one-tick stop T-3199 gave, whose 1 R target doubled the entry)."""
     opts = params["options"]
-    expiry_close = shared.session.option_expiry_at(contract.expiry)     # T-360: schedule (15:30, XD-007)
+    expiry_close = contract.expiry_at()     # T-360 / T-3595: the schedule's index or stock option instant
     years = (expiry_close - at).total_seconds() / (365 * 86400)
     rate = opts["risk_free_rate"]
     vol = implied_vol(entry, spot, contract.strike, years, rate, contract.option_type)

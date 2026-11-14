@@ -357,9 +357,10 @@ def backtest_inputs(read) -> set[str]:
     return out
 
 
-REBUILD_NOTE = ("the deploy starts the same-day rebuild when ideas or jobs restarts (python -m "
-                "backtest.core.stale_check --rebuild in the jobs service, deploy/docker/Run-Docker.ps1); otherwise "
-                "the after-close chain's backtest_stale_rebuild rebuilds it")
+REBUILD_NOTE = ("the deploy queues the same-day rebuild when ideas or jobs restarts (python -m "
+                "backtest.core.stale_check --request in the jobs service, deploy/docker/Run-Docker.ps1; the jobs "
+                "scheduler then runs stale_check --rebuild as backtest_stale_rebuild); otherwise the after-close "
+                "chain's backtest_stale_rebuild rebuilds it")
 
 
 def backtest_check(changed: list[str], read, held: bool) -> tuple[list[str], list[str]]:

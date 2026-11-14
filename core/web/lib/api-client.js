@@ -183,6 +183,16 @@ export async function getKiteHoldingsResult(portfolioId = 'utkarsh') {
   return { ...head, groups };
 }
 
+// T-3584: every Kite account's mutual funds and SIPs (Kite /mf/holdings + /mf/sips, read only), one entry per account,
+// never added together. Owner only at the front door. Never throws: null when it could not be read.
+export async function getMutualFunds() {
+  try {
+    const response = await tracedFetch('/api/broker/zerodha/holdings/mutual-funds', { cache: 'no-store' });
+    const body = response.ok ? await response.json().catch(() => null) : null;
+    return body && Array.isArray(body.accounts) ? body : null;
+  } catch { return null; }
+}
+
 // T-2959: the holdings' expected change at the GIFT NIFTY implied open (the Tracker's trades.at_open, RESEARCH). A failed
 // read is null (the Holdings page then shows no line): the estimate is information only and never blocks the page.
 // T-3427: the holding review per account (ideas' after-close answer: action, stop, targets, horizon, odds; RESEARCH,

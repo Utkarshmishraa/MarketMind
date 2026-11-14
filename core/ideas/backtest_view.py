@@ -155,8 +155,8 @@ def my_view(ledger, today_counts: dict[str, int] | None = None) -> dict:
     forward = my.forward_results(day_store.ledger_rows(ledger))
     rows = []
     for s in settings.strategies:
-        graded = my.grade_now(s, forward.get(s.family))
         nightly = my.nightly_of(s.family)
+        graded = my.library_grade(nightly, forward.get(s.family))   # T-3588: the one grade, the research library's
         rows.append({"id": s.id, "name": s.name, "family": s.family, "enabled": s.enabled and settings.enabled,
                      "grade": graded["grade"], "grade_word": graded["word"], "grade_label": graded["label"], "grade_forward": graded["forward"],
                      "direction": "breakout" if s.direction > 0 else "breakdown", "universe": s.universe,
@@ -198,7 +198,8 @@ class BacktestView:
     store, for My strategies' ideas today and the register's watched signals)."""
 
     def __init__(self, trading_db: "str | Path", live=None, *, summary: Callable[[], Any] | None = None,
-                 research: Callable[[], dict] | None = None, clock: Callable[[], float] = time.monotonic) -> None:
+                 research: Callable[[], dict] | None = None, clock: Callable[[], float] = time.monotonic,
+                 live_vs_kite: Callable[[], dict] | None = None) -> None:
         from ideas.paper_ledger import PaperLedger, ledger_path
         self.trading_db, self.live, self.clock = trading_db, live, clock
         self.ledger = PaperLedger(ledger_path(trading_db))
@@ -206,6 +207,7 @@ class BacktestView:
         self.summary_now: dict | None = None
         self._summary = summary
         self._research = research
+        self._live_vs_kite = live_vs_kite
         paced = {"clock": clock, "retry": retry_settings()}
         self.register = Part("register", self._register_stamp, self._register_build, **paced)
         self.curves = Part("curves", self._curves_stamp, self._curves_build, wait_first=False, **paced)
@@ -226,6 +228,16 @@ class BacktestView:
             return research_rules.view()
         except Exception as exc:  # noqa: BLE001 - stated, never an empty library
             return {"state": "UNAVAILABLE", "reason": f"the research rules could not be read ({type(exc).__name__})"}
+
+    def live_vs_kite(self) -> dict:
+        """T-3593: the nightly live-vs-Kite bar check per live stock family (backtest.tools.bar_parity night)."""
+        if self._live_vs_kite is not None:
+            return self._live_vs_kite()
+        try:
+            from backtest.tools import bar_parity
+            return bar_parity.view()
+        except Exception as exc:  # noqa: BLE001 - stated, never an empty block
+            return {"state": "UNAVAILABLE", "reason": f"the live-vs-Kite bar check could not be read ({type(exc).__name__})"}
 
     # ---- the register and the idea type stages: the kept backtest answer, the paper ledger, at most every 5 minutes
     def _register_stamp(self) -> tuple:
@@ -315,6 +327,7 @@ class BacktestView:
             body["switch_list"] = parts.switch_list(rows, research) if kept else None
         elif name == "research-rules":
             body["research_rules"] = parts.research_tab(research)
+            body["live_vs_kite"] = self.live_vs_kite()
         body["parts"] = said
         body["rebuilding"] = sorted(k for k, v in said.items() if v.get("rebuilding")) + (["backtest"] if summary and summary.get("rebuilding") else [])
         return body
