@@ -12,7 +12,8 @@ from shared.contracts import engine_bars
 
 
 class LimiterDeadline(Exception):
-    """A non-urgent history request was not granted before its pass deadline (not an error: retried next pass)."""
+    """A history request was not granted before its deadline (not an error: retried next pass). T-3465: an urgent
+    request with a deadline gives up too."""
 
 
 class RateLimiter:
@@ -37,6 +38,36 @@ class RateLimiter:
                     raise LimiterDeadline()
                 await clk.sleep(self.interval / 2)
         try:
+            # T-3465 (live 13 Nov: the options lane did not see the 09:45 candle from 09:46 to 10:03, one late batch at
+            # 10:03): an URGENT caller's ``deadline`` was ignored, so the lane's 1-minute reads (urgent, a 4 s budget)
+            # queued behind every other urgent read for ~17 minutes and the lane skipped every close while that run
+            # waited. A deadline now bounds the wait for the lock and the slot for urgent callers too (LimiterDeadline,
+            # the slot not taken); no deadline = as before
+            if deadline is not None:
+                # polled on the service clock (as the non-urgent wait above), so a virtual clock bounds it the same way
+                while self.lock.locked():
+                    if clk.monotonic() > deadline:
+                        raise LimiterDeadline()
+                    await clk.sleep(self.interval / 2)
+                left = deadline - clk.monotonic()
+                if left < 0:
+                    raise LimiterDeadline()
+                try:   # free now, but queued waiters go first: still never past the deadline
+                    await asyncio.wait_for(self.lock.acquire(), max(left, 0.001))
+                except asyncio.TimeoutError:
+                    raise LimiterDeadline() from None
+                try:
+                    now = clk.monotonic()
+                    if max(now, self.next_at) > deadline:
+                        raise LimiterDeadline()
+                    if now < self.next_at:
+                        await clk.sleep(self.next_at - now)
+                        now = clk.monotonic()
+                    self.next_at = now + self.interval
+                    self.granted += 1
+                finally:
+                    self.lock.release()
+                return
             async with self.lock:
                 now = clk.monotonic()
                 if now < self.next_at:

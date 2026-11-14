@@ -193,6 +193,8 @@ def derived(active: list[dict] | None, now: datetime, cfg: dict, open_ids=frozen
         age = _num(r.get("quote_age_seconds"))
         as_of = now - timedelta(seconds=age) if age is not None else None
         if r.get("quote_stale"):
+            if r.get("quote_state") == "AWAITING_OPEN":   # T-3458: a pre-open price in the open's first minute: no
+                continue                                  # stale alarm and no approach logic on it (monitor._quote_state)
             out.append(Fact(kind="QUOTE_STALE", severity="action", producer_ref="", data_as_of=as_of,
                             data_source="quote", detail={"quote_age_seconds": age}, **base))
             continue

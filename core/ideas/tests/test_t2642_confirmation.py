@@ -202,7 +202,10 @@ def test_old_bars_make_the_bar_groups_stale_never_judged(cfg):
     block = cf.build(inputs(1, at=late), cfg)
     assert block["groups"]["direction"]["verdict"] == cf.STALE
     assert any("the last bar closed 10:05, 30 min before the signal" in s for s in block["stale"])
-    assert "watch" not in block   # stale is information: only a contradicting direction holds
+    # T-3466 (was: "stale is information"): bars that are not today's leave the direction unchecked, so the card is held
+    assert block["watch"] == ("Not ready: the direction check could not be done (the last bar closed 10:05, 30 min "
+                              "before the signal (limit 10 min))")
+    assert block["unchecked"].startswith("Direction: the last bar closed 10:05")
 
 
 def test_a_stock_card_has_no_derivatives_data(cfg):

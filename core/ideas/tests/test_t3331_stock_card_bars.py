@@ -47,8 +47,8 @@ def make_fake() -> SimpleNamespace:
             raise OSError("no VIX table in this fake")
     fake = SimpleNamespace(cache=cache, store=Store(), _prev={}, _catalogue_memo=(None, ({"SIM": TOKEN}, {})),
                            _prefetch=prefetch, _earlier_read=set(), asked=asked, _card_reads_running={})
-    fake._warm_earlier_sessions = lambda tokens, today, deadline: IdeasService._warm_earlier_sessions(
-        fake, tokens, today, deadline)
+    fake._warm_earlier_sessions = lambda tokens, today, deadline, urgent=False: IdeasService._warm_earlier_sessions(
+        fake, tokens, today, deadline, urgent)
     fake._load_prev = lambda symbol, today: None   # no stored daily history (T-3333 tests give one)
     fake._warm_prev = lambda symbols, today: IdeasService._warm_prev(fake, symbols, today)
     fake._card_reads_needed = lambda fresh, now, params: IdeasService._card_reads_needed(fake, fresh, now, params)

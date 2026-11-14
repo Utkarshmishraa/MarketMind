@@ -263,7 +263,7 @@ class IdeaCommit:
     async def _card_reads(self, need: list[int], today: date, interval: str, now: datetime) -> None:
         """T-3331's reads of one commit (run as a task so the commit can stop waiting, F5)."""
         try:
-            await self._warm_earlier_sessions(need, today, None)
+            await self._warm_earlier_sessions(need, today, None, urgent=True)   # T-3466: an entry being saved now
             await self._prefetch([(t, interval, five_minute_start(today)) for t in need], now, True, None)
         except PermissionError as exc:   # a rejected Kite token: the save goes on, these cards say no data (never Ready)
             _log.warning("idea_card_bars_unread tokens=%d error=%s", len(need), type(exc).__name__)
