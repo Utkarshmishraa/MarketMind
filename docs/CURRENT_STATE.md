@@ -79,7 +79,7 @@
 - T-3426 (in review): Priority lane: alerts from strategies and rules that are switched on AND have a backtest edge go first (Desk…
 - T-3509 (in review): morning readiness view: process / dependencies / Kite auth / data / warm / market-ready, not one healthy flag
 - T-3519 (in review): System page shows each startup warm read (status, attempts, last error, retrying / gave up)
-- T-3586 (todo): Check Monday's capture coverage: do futures get any slot at 8,700, and rotate inside the session?
+- T-3586 (in review): Check Monday's capture coverage: do futures get any slot at 8,700, and rotate inside the session?
 - T-568 (todo): Reduce equity-scan latency with a measured fast lane
 <!-- status:end -->
 
