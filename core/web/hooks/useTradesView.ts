@@ -28,15 +28,30 @@ export function changeType(data: unknown): string | null {
 
 /** T-3419: `account` = the viewer's Kite account choice (a, b or both); each choice is its own held view, so a delta
  *  read never mixes two choices' parts. */
+function viewQueryFn(client: ReturnType<typeof useQueryClient>, key: readonly unknown[], account: string) {
+  return async () => {
+    const held = client.getQueryData<View | null>(key) || null;
+    return mergeView(held, await getTradesView(held?.rev || null, backendFetch, account));
+  };
+}
+
+/** T-3590: the Desk's "Take this?" reads only the view's results part, through the same held view (same key, so the
+ *  Trades page and the Desk share one read), without the Trades page's fast poll: re-read at most once a minute.
+ *  `enabled`: only once the shell said the owner (the front door refuses anyone else). */
+export function useTradesResults(account: string = DEFAULT_ACCOUNT, enabled = true) {
+  const client = useQueryClient();
+  const key = [...TRADES_VIEW_KEY, account];
+  const query = useQuery<View | null>({queryKey: key, queryFn: viewQueryFn(client, key, account), enabled,
+    staleTime: 60_000, refetchOnWindowFocus: false, retry: false});
+  return query.data?.parts?.results ?? null;
+}
+
 export function useTradesView(account: string = DEFAULT_ACCOUNT) {
   const client = useQueryClient();
   const key = [...TRADES_VIEW_KEY, account];
   const query = useQuery<View | null>({
     queryKey: key,
-    queryFn: async () => {
-      const held = client.getQueryData<View | null>(key) || null;
-      return mergeView(held, await getTradesView(held?.rev || null, backendFetch, account));
-    },
+    queryFn: viewQueryFn(client, key, account),
     refetchInterval: q => sessionPeriod(hasOpen(q.state.data) ? OPEN_PERIOD_MS : QUIET_PERIOD_MS),
     refetchIntervalInBackground: false, refetchOnWindowFocus: true, retry: false, staleTime: 0,
   });

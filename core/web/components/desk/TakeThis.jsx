@@ -6,6 +6,9 @@
 import {useIdeaCase} from './case/IdeaCase';
 import {useSizeView} from './case/SizeCard';
 import {takeSummary} from './take-summary';
+import {useTradesResults} from '@/hooks/useTradesView';
+import {useAccountChoice} from '@/lib/account-choice';
+import {useOwnerTradesAccess} from '@/lib/use-shell-status';
 import styles from './DeskView.module.css';
 
 /** The drawn summary (pure; tests render it with fixed data). */
@@ -21,6 +24,7 @@ export function TakeView({summary}) {
     {s.why ? <p className={styles.why} data-testid="take-why">{s.why}</p> : null}
     {s.setting ? <p className={styles.dim} data-testid="take-setting">{s.setting}</p> : null}
     {s.trace ? <p className={styles.dim} data-testid="take-trace">{s.trace}</p> : null}
+    {(s.record || []).map(line => <p key={line} className={styles.dim} data-testid="take-record">{line}</p>)}
     <p className={styles.dim}>You pick the size and place the order in Kite; the app never does.</p>
   </section>;
 }
@@ -30,5 +34,7 @@ export default function TakeThis({row, eventId, viewVersion = ''}) {
   const read = useIdeaCase(eventId, viewVersion);
   const idea = read.data?.idea || null;
   const {v} = useSizeView(idea?.size || null);
-  return <TakeView summary={takeSummary({row, idea, size: idea?.size ? v : null})} />;
+  const [account] = useAccountChoice();
+  const results = useTradesResults(account, useOwnerTradesAccess() === 'owner');   // T-3590: your record, owner only
+  return <TakeView summary={takeSummary({row, idea, size: idea?.size ? v : null, results})} />;
 }
