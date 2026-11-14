@@ -1,6 +1,7 @@
-"""T-3528 (owner 14 Nov 2026, multi-leg strategy platform Phase 3; supersedes T-3517): the portfolio risk read of the
-owner's open positions. INFORMATION ONLY (D-006): nothing here gates, approves, sizes, blocks or alerts, and nothing
-places, modifies or cancels an order. No gate imports this module (guard: trades/tests/test_t3528_portfolio_risk.py).
+"""T-3528 (owner 14 Nov 2026, multi-leg strategy platform Phase 3; T-3517's stress report parts are in
+trades.portfolio_stress): the portfolio risk read of the owner's open positions. INFORMATION ONLY (D-006): nothing here
+gates, approves, sizes, blocks or alerts, and nothing places, modifies or cancels an order. No gate imports this
+module (guard: trades/tests/test_t3528_portfolio_risk.py).
 
 Over every open personal leg (contracts whose expiry has ended are settled, so left out: personal_config.contract_expired),
 grouped as the strategy store groups them (trades.strategies.StrategyBook.view: confirmed strategies, else each leg as
@@ -48,7 +49,7 @@ from shared.contracts import market_data_client
 from shared.contracts import strategy_math as sm
 from shared.contracts.kite_names import is_index
 from shared.session import IST, SYSTEM_CLOCK
-from trades import hedges
+from trades import hedges, portfolio_stress
 from trades.at_open import leg_beta, underlying_name
 from trades.kite_calcs import BasketMargins
 from trades.personal_config import contract_expired, tracked_tag
@@ -157,10 +158,11 @@ def _sum(parts: list[float | None]) -> float | None:
 # ── the assessment (pure) ─────────────────────────────────────────────────────────────────────────────────────────────
 def assess(positions: list[dict], groups: list[dict], now: datetime, *, closes: dict[str, list[tuple[date, float]]],
            sectors: dict[str, dict], margins: dict[str, dict], sessions: int, cfg: dict | None = None,
-           schedule=None, gap_beta: Callable[[str], tuple] | None = None, reference: str = REFERENCE) -> dict:
+           schedule=None, gap_beta: Callable[[str], tuple] | None = None, reference: str = REFERENCE,
+           event_inputs: dict | None = None) -> dict:
     """The portfolio risk read. ``positions`` = the OPEN stored legs; ``groups`` = [{id, label, origin, leg_ids}] (a
     leg in none is its own); ``closes`` = {underlying: [(session, close)]}; ``sectors`` = {underlying: sector_fact};
-    ``margins`` = {account: margin block}. Pure: every input is passed in."""
+    ``margins`` = {account: margin block}; ``event_inputs`` = the ideas event read (None: not connected). Pure: every input is passed in."""
     cfg = cfg or sm.load_config()
     gap_beta = gap_beta or (lambda u: leg_beta({"kind": "OPTION", "underlying": u}))
     grid_cfg = cfg["stress"]
@@ -212,7 +214,7 @@ def assess(positions: list[dict], groups: list[dict], now: datetime, *, closes: 
             row["delta_rupees_1pct"] = round(totals["delta"] * quote.price / 100.0, 2)
         if totals.get("gamma") is not None:
             row["gamma_rupees_1pct"] = round(0.5 * totals["gamma"] * (quote.price / 100.0) ** 2, 2)
-        row["_quote"], row["_kind"], row["_legs"] = quote, kind, legs
+        row["_quote"], row["_kind"], row["_legs"], row["_marked"] = quote, kind, legs, marked
 
     # ── betas: the correlated move (60-session daily) and the correlated gap (measured gap beta) ──
     ref_closes = closes.get(reference)
@@ -287,6 +289,8 @@ def assess(positions: list[dict], groups: list[dict], now: datetime, *, closes: 
                           f"daily bars against {reference} (method choice, no Kite call)")
     out["hedges"] = hedge_effect(positions, now, moves, shifts, gaps, unders, cfg=cfg, schedule=schedule)
     out["margin"] = margins
+    out.update(portfolio_stress.report(out, unders, by_id, betas, now, moves=moves, shifts=shifts,
+                                       event_inputs=event_inputs, cfg=cfg, schedule=schedule))
     out["lines"] = lines(out)
     return out
 
@@ -360,12 +364,12 @@ def combined_stress(unders: dict[str, dict], betas: dict[str, dict], moves: list
         no_gap = [r for r in unders if betas[r]["gap"]["beta"] is None]
         change = None if no_gap else round(sum(unders[r]["stress"][1][_key(betas[r]["gap"]["beta"] * g)]
                                                for r in unders), 2)
-        out["gaps"].append({"gap_pct": g, "change": change, "what": f"{reference} gaps {g:+g} % after one session, "
+        out["gaps"].append({"kind": "gap", "gap_pct": g, "change": change, "what": f"{reference} gaps {g:+g} % after one session, "
                                                                    "the others by their gap beta"})
-    known = [(s["change"], s["what"]) for s in out["scenarios"] if s["change"] is not None] + \
-            [(g["change"], g["what"]) for g in out["gaps"] if g["change"] is not None]
-    worst = min(known, key=lambda k: k[0]) if known else None
-    out["worst"] = None if worst is None else {"change": worst[0], "what": worst[1], "loss": max(0.0, -worst[0])}
+    known = [s for s in out["scenarios"] + out["gaps"] if s["change"] is not None]
+    worst = min(known, key=lambda k: k["change"]) if known else None
+    out["worst"] = None if worst is None else {"change": worst["change"], "what": worst["what"],
+                                               "loss": max(0.0, -worst["change"]), "scenario": worst}
     return out
 
 
@@ -445,6 +449,7 @@ def lines(view: dict) -> list[dict]:
         if h["saves"] is not None and h["saves"] > 0:
             found.append({"rank": "info", "text": f"Protection on {h['underlying']} saves {_fmt_rupees(h['saves'])} "
                                                   f"in the worst scenario; cost {_fmt_rupees(h['premium_paid'], signed=False)}"})
+    found += portfolio_stress.lines(view)
     return sorted(found, key=lambda line: RANKS.index(line["rank"]))
 
 
@@ -476,8 +481,9 @@ class PortfolioRisk:
     the next read, never kept); the margin per account through kite_calcs.BasketMargins."""
 
     def __init__(self, tracker, book, clock=SYSTEM_CLOCK, transport: httpx.BaseTransport | None = None,
-                 margins: BasketMargins | None = None):
+                 margins: BasketMargins | None = None, events: Callable[..., dict] | None = None):
         self.tracker, self.book, self.clock, self.transport = tracker, book, clock, transport
+        self.events = events   # T-3517: trades.strategy_workbench.ideas_event_risk in the service (None: not connected)
         self.margins = margins or BasketMargins(transport=transport)
         self._closes: dict[tuple[str, date], list[tuple[date, float]]] = {}
         self._members: tuple[date, dict | None] | None = None
@@ -545,7 +551,17 @@ class PortfolioRisk:
         sectors = self.sectors_for(roots, today) if roots else {}
         margins = self.margins_for(positions) if positions else {}
         return assess(positions, groups, now, closes=closes, sectors=sectors, margins=margins,
-                      sessions=correlation_sessions())
+                      sessions=correlation_sessions(), event_inputs=self.event_inputs(positions, roots, now))
+
+    def event_inputs(self, positions: list[dict], roots: list[str], now: datetime) -> dict | None:
+        """T-3517: one event read for the open legs: their underlyings, to the last expiry, since the first entry."""
+        if self.events is None or not roots:
+            return None
+        expiries = [d for d in (_day(p.get("expiry")) for p in positions) if d is not None]
+        opened = [t for t in (_at(p.get("opened_at") or p.get("first_seen")) for p in positions) if t is not None]
+        if not expiries:
+            return {"symbols": {}, "reason": "no expiry on these legs"}
+        return self.events(roots, max(expiries), min(opened) if opened else now, now)
 
 
 def portfolio_risk_router(engine: PortfolioRisk) -> APIRouter:
