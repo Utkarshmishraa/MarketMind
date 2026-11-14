@@ -9,6 +9,7 @@
 import {Chip} from '@/components/ui';
 import GlanceRows from '@/components/ui/GlanceRows';
 import {provenanceLabel} from '@/lib/ui-core/provenance.js';
+import {percentOf} from '@/lib/ui-core/money.js';
 import {researchRulesModel} from './research-rules';
 import {marketCellRows, waitingCount} from './research-cells';
 import own from './BacktestScreens.module.css';
@@ -44,7 +45,6 @@ export function researchFaceRows(v, body) {
         : 'No rule split by market type has been scored yet: those rules wait for the nightly time budget and show here once a night\'s run scores them.'}];
 }
 
-const pct = x => (x == null ? 'n/a' : `${Math.round(x * 100)}%`);
 
 /** T-3593: the nightly live-vs-Kite bar check as one face row: per live stock family, the trigger on the live tick bars
  * ("fired live") against the same trigger on Kite's candles ("fires on Kite bars"). Research: nothing is changed by it. */
@@ -52,11 +52,11 @@ export function liveVsKiteRow(block) {
   const base = {key: 'rr-live-vs-kite', testId: 'research-live-vs-kite', label: 'Live vs Kite bars', level: 'info'};
   if (!block || block.state !== 'OK') return {...base, value: 'Not checked yet', sentence: block?.reason || 'The nightly live-vs-Kite bar check has not run yet.'};
   const fams = Object.values(block.families || {});
-  const parts = fams.map(f => `${f.title}: fired live ${f.fired_live}, fires on Kite bars ${f.fires_on_kite}, both ${f.both} (${pct(f.agreement)} agree)`);
+  const parts = fams.map(f => `${f.title}: fired live ${f.fired_live}, fires on Kite bars ${f.fires_on_kite}, both ${f.both} (${percentOf(f.agreement)} agree)`);
   const n = (block.sessions || []).length;
   const seen = fams.map(f => f.agreement).filter(a => a != null);
   const lowest = seen.length ? Math.min(...seen) : null;
-  return {...base, value: lowest == null ? 'No triggers yet' : `${pct(lowest)} lowest agreement`,
+  return {...base, value: lowest == null ? 'No triggers yet' : `${percentOf(lowest)} lowest agreement`,
     level: lowest != null && lowest < 0.8 ? 'watch' : 'info',
     sentence: `Research, last ${n} session${n === 1 ? '' : 's'}: ${parts.join('; ') || 'no family fired'}.`};
 }
