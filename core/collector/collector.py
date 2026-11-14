@@ -400,8 +400,7 @@ class TickerPort(Protocol):
 # T-3585: pykiteconnect ``KiteTicker._parse_text_message`` calls ``_on_error(self, 0, data)`` for every text frame
 # {"type": "error"} (websocket code 0 = "Custom error", the socket stays open) and ``_on_error`` logs ERROR
 # "Connection error: 0 - <text>". A real socket error comes from ``onClose`` with the close code, followed by on_close.
-_TEXT_ERROR_CODE = 0
-_TEXT_ERROR_LINE = f"Connection error: {_TEXT_ERROR_CODE} - "
+_TEXT_ERROR_LINE = "Connection error: 0 - "
 
 
 class _OwnCloseFilter(logging.Filter):
@@ -632,7 +631,7 @@ class KiteTickerAdapter:
             text = redact(reason)
             if "403" in text or "TokenException" in text:
                 session_ended(f"{code} {text}")
-            elif code == _TEXT_ERROR_CODE and not isinstance(code, bool):
+            elif code == 0 and not isinstance(code, bool):   # the library's text-frame code (comment above)
                 return   # T-3585: a text "error" frame on an open socket (logged by ``_broker_text``), not a lost link
             else:
                 on_state("error", f"{code} {text}")
