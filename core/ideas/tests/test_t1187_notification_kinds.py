@@ -93,6 +93,11 @@ def test_every_spec_kind_has_a_producer_and_every_produced_kind_is_mapped(store)
         strategy_post.report(conn, {"underlying": "NIFTY", "template": "IRON_CONDOR", "priced_at": None},
                              {"label": "Strategy idea · NIFTY iron condor"}, T0)
         served |= {a["kind"] for a in service.read(conn, now=T0) if a["kind"] == "STRATEGY_IDEA"}
+        # T-3353: the external backup drive not attached (ideas/alerts/backup_drive.py), its own data kind
+        from ideas.alerts import backup_drive
+        backup_drive.report_drive_in(conn, {"drive": "E:", "attached": False, "missing_since": T0.isoformat(),
+                                            "checked_at": T0.isoformat()}, T0)
+        served |= {a["kind"] for a in service.read(conn, now=T0) if a["producer"] == backup_drive.PRODUCER}
     produced = _inbox_kinds() | _derived_kinds() | {monitored, entered, overdue, ready} | _liquidity_kinds() | served
     covered = {spec_kind_of(k) for k in produced}
     missing = sorted(set(SPEC_7_6) - covered)

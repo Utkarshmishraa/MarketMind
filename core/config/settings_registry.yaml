@@ -7411,6 +7411,7 @@ settings:
     data:
       events:
       - CAPTURE_LOSS
+      - BACKUP_DRIVE_MISSING
     held:
       categories:
       - PERSONAL_TRADE
@@ -7598,6 +7599,7 @@ settings:
       TARGET_APPROACHING: 1800
       LIQUIDITY_WORSENED: 1800
       CAPTURE_LOSS: 259200
+      BACKUP_DRIVE_MISSING: 259200
     cooldown_seconds:
       default: 300
       by_kind:
