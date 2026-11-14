@@ -80,7 +80,6 @@ reasons:   # shared reason texts (YAML anchors), so one wording is used everywhe
   worker: &WORKER "in-service worker loop (polls, delivers, records or streams while the service runs); not a batch job"
   wait: &WAIT "bounded wait / retry / lock loop inside one call; not a schedule"
   RL: &RL "ideas imports research code (backtest) in-process: backtest / paper gates and summaries read its ledgers and helpers"
-  BS: &BS "ideas imports jobs in-process to read batch state / the session engine it shares"
   ME: &ME "ideas imports market_events in-process to read the ban list / event store"
   SL: &SL "ideas imports strategy_lab in-process for the user-strategy sandbox router (in progress 22 Oct)"
   JO: &JO "research / batch code imports the decision code (orchestrator) in-process to replay the same rules offline"
@@ -474,14 +473,11 @@ import_boundaries:   # (importing file, imported service package) pairs allowed 
     - {path: core/backtest/tools/raw_retention.py, imports: collector, reason: "the after-close job applies the raw capture retention policy where it lives (collector.raw_retention: the keep-forever set, the reduced copy and its checks); no second copy of the rule", ticket: T-3302}
     - {path: core/backtest/tools/raw_ticks.py, imports: collector, reason: "the replay query reads the raw capture day with its owner's own row rebuild (collector.raw_capture.to_packet, raw_day_files) and the reduced-day names (collector.raw_retention); read-only, no second copy of the schema", ticket: T-3299}
     - {path: core/backtest/tools/kite_archive.py, imports: collector, reason: "the archive adds a raw day's reduced copy and retires its D: originals with the retention module's own names and reader (collector.raw_retention)", ticket: T-3302}
-    - {path: core/ideas/backtest_freshness.py, imports: jobs, reason: *BS, ticket: T-3004}
     - {path: core/ideas/backtest_freshness.py, imports: backtest, reason: *RL, ticket: T-3004}
     - {path: core/ideas/backtest_summary.py, imports: backtest, reason: *RL, ticket: T-3004}
     - {path: core/ideas/ban_list.py, imports: market_events, reason: *ME, ticket: T-2994}
     - {path: core/ideas/ban_list_router.py, imports: market_events, reason: *ME, ticket: T-2994}
-    - {path: core/ideas/batch_health.py, imports: jobs, reason: *BS, ticket: T-3004}
     - {path: core/ideas/batch_health.py, imports: market_events, reason: *ME, ticket: T-2994}
-    - {path: core/ideas/ideas/router/links.py, imports: backtest, reason: *RL, ticket: T-3004}   # owner 9 Nov 2026: back with "Track with this plan"
     - {path: core/ideas/ideas/event_check.py, imports: market_events, reason: *ME, ticket: T-2994}
     - {path: core/ideas/ideas/event_risk_read.py, imports: market_events, reason: *ME, ticket: T-3611}   # step 6: the strategy event risk reads the event store
     - {path: core/ideas/ideas/my_strategies.py, imports: backtest, reason: "the evidence tier of each live setup comes from the one research tier grader (backtest.research_rules, standard library only at import); the setup rule itself is shared.contracts.setup_evaluator since T-3503", ticket: T-3233}

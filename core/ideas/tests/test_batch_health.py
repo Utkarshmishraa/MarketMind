@@ -11,7 +11,8 @@ import yaml
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from jobs.runner import FAILED, SUCCESS, Runner
+from jobs import scheduler_view as scheduler_view_writer
+from jobs.runner import FAILED, SUCCESS, Runner, advisory_jobs
 from market_events import cli as events_cli
 from market_events.store import EventStore
 from ideas import batch_health
@@ -114,7 +115,8 @@ SOURCES = [{"source": "nse_fo_ban", "status": "UNAVAILABLE", "error": "ReadTimeo
 
 def _snapshot(tmp_path, *, state=FAILED_STATE, loaded=False, today=MONDAY, sources=SOURCES):
     s = settings_for(tmp_path, [job("market_events", "market_events.cli", max_retries=2), job("scoreboard", "mod.s")])
-    return batch_health.build_snapshot(settings=s, state=state, events_config=EVENTS_CONFIG, source_status=sources,
+    view = scheduler_view_writer.view_of(s, today, advisory=advisory_jobs())   # T-3004: what the jobs loop writes
+    return batch_health.build_snapshot(settings=view, state=state, events_config=EVENTS_CONFIG, source_status=sources,
                                        ban_loaded=lambda d: loaded, is_trading_day=lambda d: d.weekday() < 5,
                                        today=today, observed_at=NOW)
 
@@ -181,30 +183,14 @@ def test_minute_history_scan_runs_again_only_when_an_archive_file_changes(monkey
 
 
 def test_snapshot_uses_the_current_ist_session_day_for_previous_history(monkeypatch, tmp_path):
-    """Regression: the archive health join previously referenced an undefined `today` local."""
-    from types import SimpleNamespace
-    from datetime import date
-    import jobs.jobs as jobs
-    import jobs.runner as runner_module
+    """Regression: the archive health join previously referenced an undefined `today` local. T-3004: the previous
+    session comes from the scheduler view's days (the jobs container writes them)."""
     import market_events.store as event_store
+    from shared.contracts import scheduler_view
 
-    class Calendar:
-        def __init__(self, _path):
-            pass
-
-        def recent_days(self, start, count, *, trading_only):
-            assert start == date(2026, 10, 12) and count == 1 and trading_only is True
-            return [date(2026, 10, 12)]
-
-        def is_trading_day(self, _day):   # tri-state (G0/G7: batch health shows UNKNOWN as unknown)
-            return True
-
-    class State:
-        def __init__(self, _path):
-            pass
-
-        def load(self):
-            return {}
+    days = {date(2026, 10, d): {"trading_day": date(2026, 10, d).weekday() < 5, "hold": None} for d in range(1, 20)}
+    view = scheduler_view.View(jobs=(), advisory=frozenset(), days=days, backtest_ready=None,
+                               state_file=tmp_path / "state", chain_file=tmp_path / "chain.json")
 
     class Events:
         def __init__(self, _path):
@@ -213,9 +199,7 @@ def test_snapshot_uses_the_current_ist_session_day_for_previous_history(monkeypa
         def status(self):
             return {}
 
-    monkeypatch.setattr(jobs, "load_settings", lambda: SimpleNamespace(calendar_file=tmp_path / "calendar", state_file=tmp_path / "state"))
-    monkeypatch.setattr(jobs, "ExchangeCalendar", Calendar)
-    monkeypatch.setattr(runner_module, "StateStore", State)
+    monkeypatch.setattr(scheduler_view, "read", lambda _now: view)
     monkeypatch.setattr(event_store, "load_config", lambda: {})
     monkeypatch.setattr(event_store, "data_dir", lambda _config: tmp_path)
     monkeypatch.setattr(event_store, "EventStore", Events)
@@ -280,6 +264,7 @@ def test_endpoint_reads_deployed_files_and_ban_store(tmp_path, monkeypatch):
     monkeypatch.setenv("MARKET_EVENTS_CONFIG", str(tmp_path / "events.yaml"))
     monkeypatch.delenv("BATCH_SCHEDULER_STATE", raising=False)
     monkeypatch.delenv("MARKET_EVENTS_DIR", raising=False)
+    scheduler_view_writer.write(NOW, cfg_path)   # T-3004: the jobs loop writes the view the snapshot reads
     store = BanListStore(tmp_path / "orch.sqlite3")
     store.initialize()
     ops = Operations(Repository(tmp_path / "ops.db"), {})
@@ -297,6 +282,7 @@ def test_endpoint_reads_deployed_files_and_ban_store(tmp_path, monkeypatch):
     assert snap["ban_list"]["loaded"] is True
     assert "FO_BAN_LIST_NOT_LOADED" not in {a["kind"] for a in snap["alerts"]}
 
+    scheduler_view_writer.write(None, cfg_path)   # the real clock's today
     app = FastAPI()
     app.include_router(batch_health.build_router(store, ops))
     reply = TestClient(app).get("/api/ideas/batch-health")  # real clock: shape only
@@ -358,3 +344,48 @@ def test_t1960_current_symbol_without_the_session_is_partial_and_named(monkeypat
     monkeypatch.setattr(batch_health, "_minute_history_universe", lambda: {"RELIANCE", "TCS"})
     coverage = batch_health.minute_history_coverage(date(2026, 10, 28), data_dir=tmp_path)
     assert coverage["state"] == "PARTIAL" and coverage["missing_symbols"] == ["TCS"]
+
+
+# ---------------------------------------------------------------- T-3004: the scheduler view, fail closed
+def test_the_view_fails_closed_and_batch_health_imports_no_jobs_code(tmp_path, monkeypatch):
+    """The ideas service reads the jobs container's scheduler view; a missing, other-config or old view is an
+    incident, never a healthy jobs card. Fails on the old code: batch_health imported jobs.jobs / jobs.runner / jobs.chain."""
+    import ast
+    from pathlib import Path
+
+    import pytest
+    from shared.contracts import scheduler_view
+
+    for module in ("batch_health.py", "backtest_freshness.py"):
+        tree = ast.parse((Path(batch_health.__file__).parent / module).read_text(encoding="utf-8"))
+        imported = [n.module for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and n.module] + \
+                   [a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names]
+        assert not [m for m in imported if m == "jobs" or m.startswith("jobs.")], module
+    s = settings_for(tmp_path, [job("market_events", "market_events.cli")])
+    cfg_path = tmp_path / "batches.yaml"
+    cfg_path.write_text(yaml.safe_dump({"settings": {"state_file": str(s.state_file), "calendar_file": str(s.calendar_file)},
+                                        "jobs": [job("market_events", "market_events.cli")]}))
+    monkeypatch.setenv("BATCH_SCHEDULER_CONFIG", str(cfg_path))
+    monkeypatch.delenv("BATCH_SCHEDULER_STATE", raising=False)
+    with pytest.raises(scheduler_view.SchedulerViewError) as missing:
+        scheduler_view.read(NOW)
+    assert missing.value.code == "NO_VIEW"
+    path = scheduler_view_writer.write(NOW, cfg_path)
+    view = scheduler_view.read(NOW)
+    assert [j.name for j in view.jobs] == ["market_events"] and view.day_state(MONDAY) is True
+    assert view.day_state(date(2020, 1, 1)) is None   # outside the window: UNKNOWN, never a holiday
+    with pytest.raises(scheduler_view.SchedulerViewError) as old:
+        scheduler_view.read(datetime(2026, 12, 1, 4, 0, tzinfo=timezone.utc))
+    assert old.value.code == "VIEW_STALE"
+    cfg_path.write_text(cfg_path.read_text() + "\n# edited\n")
+    with pytest.raises(scheduler_view.SchedulerViewError) as other:
+        scheduler_view.read(NOW)
+    assert other.value.code == "VIEW_VERSION_MISMATCH"
+    path.write_text("{not json")
+    scheduler_view_writer.write(NOW, cfg_path)
+    assert scheduler_view.read(NOW).jobs[0].name == "market_events"
+    app = FastAPI()
+    path.unlink()
+    app.include_router(batch_health.build_router(BanListStore(tmp_path / "o.sqlite3")))
+    body = TestClient(app).get("/api/ideas/batch-health").json()
+    assert body["alerts"][0]["kind"] == "BATCH_HEALTH_UNAVAILABLE"

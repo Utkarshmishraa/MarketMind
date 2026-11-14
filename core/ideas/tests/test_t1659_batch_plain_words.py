@@ -13,6 +13,7 @@ from datetime import date, datetime, timedelta, timezone
 
 from jobs import retry_policy
 from jobs.runner import FAILED, SUCCESS, Runner
+from jobs.scheduler_view import view_of
 from ideas import backtest_version_watch as watch
 from ideas import batch_health
 from jobs.tests.test_batch_scheduler import CALENDAR, at, job, settings_for
@@ -146,7 +147,7 @@ def test_missing_the_window_is_an_incident(tmp_path, monkeypatch):
 def snapshot(tmp_path, records, version=None):
     s = settings_for(tmp_path, [job(name, f"mod.{name}") for name in records])
     st = {"jobs": {name: {"2026-10-23": rec} for name, rec in records.items()}}
-    return batch_health.build_snapshot(settings=s, state=st, events_config={}, source_status=[],
+    return batch_health.build_snapshot(settings=view_of(s, SAT), state=st, events_config={}, source_status=[],
                                        ban_loaded=lambda d: True, is_trading_day=is_trading, today=SAT,
                                        observed_at=datetime(2026, 10, 24, 4, 0, tzinfo=timezone.utc),
                                        backtest_version=version)
