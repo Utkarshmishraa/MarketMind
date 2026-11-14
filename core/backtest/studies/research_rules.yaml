@@ -23,7 +23,8 @@
 #   registered       the day the rule was fixed: FORWARD sessions are the ones after it
 #   warmup_sessions  how many sessions before the first forward session the forward run reads as look-back for the pattern (no outcome is ever
 #                    computed for a signal before the first forward session); "all" when the definition needs the whole history (a life high)
-#   params           optional, passed to the detector unchanged (nifty_bars: true also hands an intraday detector NIFTY's bars of the same span)
+#   params           optional, passed to the detector unchanged (nifty_bars: true also hands an intraday detector NIFTY's bars of the same span;
+#                    vix_bars: true hands any detector India VIX's day closes of the same sessions, T-3450)
 #   unavailable      optional, the plain reason the rule cannot be evaluated on stored bars: the row is listed UNAVAILABLE with it, never run (T-3244)
 #   aggregate_first  optional, true: development keeps no events, each symbol's trades fold into per-day sums at once (T-3253: a big
 #                    universe on intraday timeframes; the median is read at 4-decimal net values, every other figure exact)
@@ -2023,3 +2024,142 @@ rules:
     params: {filter: delta, delta: {min: 0.45, max: 0.55}, family: INTRADAY_44EMA_PULLBACK, neighbours: [{delta: {min: 0.35, max: 0.45}}, {delta: {min: 0.55, max: 0.65}}]}
     status: NOT CERTIFIED
     unavailable: "needs a per-strike option history (premium, quote, open interest and IV per strike and session); the library stores underlying bars only"
+  # ---- T-3450 (owner's 13 Nov 2026 external review): a small pre-registered set of economic hypotheses, one detector module
+  # (backtest/tools/economic_hypotheses.py, its values read from t3450_economic_hypotheses_preregistration.json: one primary and two
+  # neighbours each). Rows that need data the library does not hold are UNAVAILABLE with the reason, never run ----
+  - name: ECON_DECOMP_INDEX
+    title: "Overnight vs intraday, by condition: close location, India VIX level, opening gap; NIFTY and BANKNIFTY, day candles"
+    ticket: T-3450
+    source: "https://econpapers.repec.org/RePEc:eee:jfinec:v:134:y:2019:i:1:p:192-213 (Lou, Polk and Skouras, A tug of war; retrieved 2026-11-13); conditions pre-registered 2026-11-14"
+    preregistration: t3450_economic_hypotheses_preregistration.json
+    detector: backtest.tools.economic_hypotheses:rule_decomposition
+    universe: [NIFTY, BANKNIFTY]
+    timeframe: day
+    sides: long
+    costs: futures
+    registered: 2026-11-14
+    warmup_sessions: 10
+    params: {vix_bars: true}
+    status: NOT CERTIFIED
+  - name: ECON_DECOMP_STOCKS
+    title: "Overnight vs intraday, by condition: close location, India VIX level, opening gap; F&O stocks, day candles"
+    ticket: T-3450
+    source: "https://econpapers.repec.org/RePEc:eee:jfinec:v:134:y:2019:i:1:p:192-213 (Lou, Polk and Skouras, A tug of war; retrieved 2026-11-13); conditions pre-registered 2026-11-14"
+    preregistration: t3450_economic_hypotheses_preregistration.json
+    detector: backtest.tools.economic_hypotheses:rule_decomposition
+    universe: [FNO_STOCKS]
+    timeframe: day
+    sides: long
+    costs: futures
+    registered: 2026-11-14
+    warmup_sessions: 10
+    params: {vix_bars: true}
+    status: NOT CERTIFIED
+  - name: ECON_FIRST_MINUTES_INDEX
+    title: "The first 30 minutes' direction held to the close (15 and 45 minutes the neighbours); NIFTY and BANKNIFTY, 5-min candles"
+    ticket: T-3450
+    source: "https://econpapers.repec.org/RePEc:eee:jfinec:v:129:y:2018:i:2:p:394-414 (Gao, Han, Li and Zhou, Market intraday momentum; retrieved 2026-11-13)"
+    preregistration: t3450_economic_hypotheses_preregistration.json
+    detector: backtest.tools.economic_hypotheses:rule_first_minutes
+    universe: [NIFTY, BANKNIFTY]
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-14
+    warmup_sessions: 5
+    status: NOT CERTIFIED
+  - name: ECON_GAP_FADE_INDEX
+    title: "Gap fade by gap size (0.5-1 %, 1-2 %, 2 %+); NIFTY and BANKNIFTY, day candles"
+    ticket: T-3450
+    source: "https://therighttrader.com/learn/trading-strategies/gap-fade-strategy (Gap fade strategy (The Right Trader); retrieved 2026-11-13); size buckets pre-registered 2026-11-14"
+    preregistration: t3450_economic_hypotheses_preregistration.json
+    detector: backtest.tools.economic_hypotheses:rule_gap_fade_index
+    universe: [NIFTY, BANKNIFTY]
+    timeframe: day
+    sides: both
+    costs: futures
+    registered: 2026-11-14
+    warmup_sessions: 10
+    status: NOT CERTIFIED
+  - name: ECON_GAP_FADE_STOCKS
+    title: "Gap fade by gap size (0.5-1 %, 1-2 %, 2 %+) and liquidity (20-day median traded value under Rs 100 cr, 100-500, 500+); F&O stocks, day candles"
+    ticket: T-3450
+    source: "https://therighttrader.com/learn/trading-strategies/gap-fade-strategy (Gap fade strategy (The Right Trader); retrieved 2026-11-13); size and liquidity buckets pre-registered 2026-11-14, UNCALIBRATED"
+    preregistration: t3450_economic_hypotheses_preregistration.json
+    detector: backtest.tools.economic_hypotheses:rule_gap_fade_stocks
+    universe: [FNO_STOCKS]
+    timeframe: day
+    sides: both
+    costs: futures
+    registered: 2026-11-14
+    warmup_sessions: 30
+    status: NOT CERTIFIED
+  - name: ECON_EXPIRY_FADE_INDEX
+    title: "Expiry-day fade: the first 30 minutes' move faded to the close, expiry days vs other days, before and from 2025 (NSE/FAOP/65336); NIFTY and BANKNIFTY, 5-min candles"
+    ticket: T-3450
+    source: "https://econpapers.repec.org/RePEc:eee:jfinec:v:78:y:2005:i:1:p:49-87 (Ni, Pearson and Poteshman, Stock price clustering on option expiration dates; retrieved 2026-11-14); era split https://archives.nseindia.com/content/circulars/FAOP65336.pdf (retrieved 2026-10-30)"
+    preregistration: t3450_economic_hypotheses_preregistration.json
+    detector: backtest.tools.economic_hypotheses:rule_expiry_fade
+    universe: [NIFTY, BANKNIFTY]
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-14
+    warmup_sessions: 5
+    status: NOT CERTIFIED
+  - name: ECON_IV_PCTL_OPTION_BUY
+    title: "IV-percentile filter for option buying: buy the index ATM option only while its IV is under its 1-year 30th percentile"
+    ticket: T-3450
+    source: "T-3450 owner's 13 Nov 2026 external review; pre-registered 2026-11-14"
+    preregistration: t3450_economic_hypotheses_preregistration.json
+    detector: backtest.tools.economic_hypotheses:unavailable
+    universe: []
+    timeframe: day
+    sides: long
+    costs: futures
+    registered: 2026-11-14
+    warmup_sessions: 0
+    status: NOT CERTIFIED
+    unavailable: "the option buyer's result needs a per-strike option premium history; the library replays underlying bars only and does not read the F&O end-of-day store (T-3449), and India VIX alone cannot price the option"
+  - name: ECON_PARTICIPANT_OI_LAG
+    title: "FII / participant-wise open interest as a lagged feature for the next session's index direction"
+    ticket: T-3450
+    source: "T-3450 owner's 13 Nov 2026 external review; pre-registered 2026-11-14"
+    preregistration: t3450_economic_hypotheses_preregistration.json
+    detector: backtest.tools.economic_hypotheses:unavailable
+    universe: []
+    timeframe: day
+    sides: both
+    costs: futures
+    registered: 2026-11-14
+    warmup_sessions: 0
+    status: NOT CERTIFIED
+    unavailable: "the library holds no participant-wise open interest history (NSE fao_participant_oi files)"
+  - name: ECON_RESULTS_DRIFT
+    title: "Drift after quarterly results, by the announcement's time of day"
+    ticket: T-3450
+    source: "T-3450 owner's 13 Nov 2026 external review; pre-registered 2026-11-14"
+    preregistration: t3450_economic_hypotheses_preregistration.json
+    detector: backtest.tools.economic_hypotheses:unavailable
+    universe: []
+    timeframe: day
+    sides: both
+    costs: futures
+    registered: 2026-11-14
+    warmup_sessions: 0
+    status: NOT CERTIFIED
+    unavailable: "the library holds no history of results announcements with their timestamps"
+  - name: ECON_INDEX_REBALANCE
+    title: "Index rebalancing: stocks added to or removed from NIFTY indices, announcement to effective date"
+    ticket: T-3450
+    source: "T-3450 owner's 13 Nov 2026 external review; pre-registered 2026-11-14"
+    preregistration: t3450_economic_hypotheses_preregistration.json
+    detector: backtest.tools.economic_hypotheses:unavailable
+    universe: []
+    timeframe: day
+    sides: both
+    costs: futures
+    registered: 2026-11-14
+    warmup_sessions: 0
+    status: NOT CERTIFIED
+    unavailable: "the library holds no dated history of index constituent changes (announcement and effective dates)"
