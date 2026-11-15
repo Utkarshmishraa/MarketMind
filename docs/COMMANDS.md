@@ -192,6 +192,8 @@ python -m backtest.tools.roll_bias_study --root /var/tmp/<copy> --out /var/tmp/<
 # 7. T-3238: REAL_OPTION_EOD: the MODELLED day-horizon option trades re-priced on these real NSE daily closes (entry at the close,
 #    exit next open / horizon close; development span only) and the per-family model-minus-real gap (WSL, a COPIED data root):
 python -m backtest.tools.fo_eod_layer --trades /var/tmp/<copy>/backtest/trades.jsonl --db /var/tmp/<copy>/fo_eod/fo_eod.sqlite3 --out /var/tmp/<copy>/fo_eod_layer.json
+#    The T-3212 close-entry trades instead: `close_entry_pullback_study --mode development ... --build` then `--report --record <scratch>`
+#    writes <work>/development/trades.jsonl in the layer's shape; pass it as --trades (HORIZON_CLOSE is its like-for-like exit).
 # Tests (WSL, from core): pytest backtest/tests/test_t3238_fo_eod_layer.py
 ```
 

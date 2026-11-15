@@ -194,6 +194,31 @@ def test_one_symbol_prices_the_call_at_the_1515_open_on_that_sessions_iv(tmp_pat
     assert seen[1][0] == 0.0 and seen[1][3] == ivs[26]      # next open beside it: the next session's first open, as development
 
 
+def test_one_symbol_writes_its_verdict_trades_in_the_eod_layer_shape(tmp_path, monkeypatch):
+    """T-3238 follow-up: a signal's 15:15 trade is written as the REAL_OPTION_EOD layer's input row (contract, lot, horizon end,
+    MODELLED net) and the report folder collects every symbol's rows into one trades.jsonl."""
+    from backtest.tools import fo_eod_layer as layer
+    days, day = [], date(2024, 1, 1)
+    while len(days) < 40:
+        if day.weekday() < 5 and shared.session.load().special_session(day) is None:
+            days.append(day)
+        day += timedelta(days=1)
+    bars = [b for d in days for b in day_bars(d)]
+    daily = [Bar(datetime(d.year, d.month, d.day, tzinfo=IST), 0.0, 74.5, -0.5, 74.25, 750.0) for d in days]
+    monkeypatch.setattr(o, "model_inputs", lambda *a: ([0.2] * len(days), [[date(2024, 6, 27)]] * len(days), [5.0] * len(days), None, lambda d, e: 250))
+    monkeypatch.setattr(s, "call_of", lambda *a: (1.0, 321.5, 1000.0, 0.5))
+    monkeypatch.setattr(mc, "rule_mask", lambda facts, conds: np.ones(len(next(iter(facts.values()))), dtype=bool))
+    monkeypatch.setattr(mc, "contract_of", lambda *a: date(2024, 6, 27))
+    folder = tmp_path / "development" / "t"
+    folder.mkdir(parents=True)
+    s.build_symbol("X", "X", None, None, bars, daily, {days[25].isoformat()}, days, shared.session.load(), folder / "X.npz")
+    rows = [json.loads(line) for line in s.collect_trades(folder).read_text(encoding="utf-8").splitlines()]
+    assert len(rows) == 1 and layer.day_horizon(rows[0])
+    r = rows[0]
+    assert (r["symbol"], r["session"], r["horizon_end"], r["expiry"]) == ("X", days[25].isoformat(), days[28].isoformat(), "2024-06-27")
+    assert (r["strike"], r["quantity"], r["net_rupees"], r["side"], r["horizon_sessions"]) == (70.0, 250, 321.5, "CE", s.HOLD)
+
+
 # ------------------------------------------------------------------------------------------------- the pass lines
 
 def test_the_three_lines_and_one_at_a_time():
