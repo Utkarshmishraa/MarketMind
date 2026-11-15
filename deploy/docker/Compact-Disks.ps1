@@ -31,6 +31,14 @@ if (-not $LastFile) { $LastFile = Join-Path $PSScriptRoot '..\..\local-data\comp
 
 function SizeGb([string]$path) { if (Test-Path -LiteralPath $path) { [math]::Round((Get-Item -LiteralPath $path).Length / 1GB, 1) } else { $null } }
 
+# T-3648 (15 Nov 2026: a compact whose diskpart step failed wrote no record, so -IfDue ran it every hour and each run shut
+# WSL down, killing a training run): a failed attempt is recorded beside the record and waits a day before the next try
+$AttemptFile = "$LastFile.attempt"
+if ($IfDue -and (Test-Path -LiteralPath $AttemptFile)) {
+    $tried = [datetime]::Parse((Get-Content -LiteralPath $AttemptFile -Raw).Trim(), [Globalization.CultureInfo]::InvariantCulture, 'RoundtripKind')
+    $at = if ($Now) { [datetimeoffset]::Parse($Now).UtcDateTime } else { [datetime]::UtcNow }
+    if (($at - $tried.ToUniversalTime()).TotalHours -lt 24) { exit 0 }   # tried within a day and failed: wait, never hourly
+}
 if ($IfDue -and (Test-Path -LiteralPath $LastFile)) {
     $every = [int](Get-Content -LiteralPath (Join-Path $PSScriptRoot 'data-volumes.json') -Raw | ConvertFrom-Json).compact.every_days
     $last = [datetime]::Parse((Get-Content -LiteralPath $LastFile -Raw).Trim(), [Globalization.CultureInfo]::InvariantCulture, 'RoundtripKind')
@@ -44,8 +52,8 @@ try { $externalLock = Enter-MmExternalCopyLock -Action 'Compact-Disks' -WaitMinu
 catch { Write-Host "Refused: a copy to the external drive is running. Try again when it finishes."; exit 2 }
 $running = @(& docker ps -q 2>$null)
 if ($running.Count) { Write-Host "Refused: $($running.Count) container(s) still run. Compact only at rest (scripts\mm.ps1 rest, or after the night rest)."; exit 2 }
-# A gate, the nightly suite or a study in WSL would die at the shutdown: skip this run instead.
-$busy = "$(& wsl.exe -d $Distro -u root -- bash -c "pgrep -fc '[r]un-gate.sh|[p]ytest|[v]itest|[p]laywright|[b]acktest.tools'" 2>$null)".Trim()
+# A gate, the nightly suite, a study or an AI training / scoring run (T-3648) in WSL would die at the shutdown: skip this run instead.
+$busy = "$(& wsl.exe -d $Distro -u root -- bash -c "pgrep -fc '[r]un-gate.sh|[p]ytest|[v]itest|[p]laywright|[b]acktest.tools|[l]ora-venv|[a]iad.intelligence'" 2>$null)".Trim()
 if ($busy -and $busy -ne '0') { Write-Host "Refused: $busy test or study process(es) run in WSL. Try again when they finish."; exit 2 }
 $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 $before = @{}; foreach ($d in $Disks) { $before[$d] = SizeGb $d; Write-Host "$d : $($before[$d]) GB" }
@@ -55,6 +63,8 @@ if (-not $admin) { Write-Host 'Refused: open PowerShell as administrator (diskpa
 
 # Trim first, so the free blocks inside ext4 are known to the disk file; a failed trim only compacts less.
 & wsl.exe -d $Distro -u root -- fstrim -a 2>&1 | Out-Host
+$attemptAt = if ($Now) { [datetimeoffset]::Parse($Now).UtcDateTime } else { [datetime]::UtcNow }
+Set-Content -LiteralPath $AttemptFile -Encoding ascii -Value ($attemptAt.ToString('o'))
 & wsl.exe --shutdown
 $failed = 0
 # Docker Desktop restarts itself after a WSL shutdown and then errors on its held disk ('no sd* disk ... wwid', 6 Nov):
@@ -75,5 +85,5 @@ foreach ($d in $Disks) {
 if ($LASTEXITCODE -ne 0) { Write-Host "Note: could not make $Distro's disk sparse (exit $LASTEXITCODE); compacting still worked." }
 & docker desktop start 2>&1 | Out-Host
 Write-Host "D: free $free GB -> $([math]::Round((Get-PSDrive D).Free / 1GB, 1)) GB. Start again with: scripts\mm.ps1 start"
-if (-not $failed) { Set-Content -LiteralPath $LastFile -Encoding ascii -Value ([datetime]::UtcNow.ToString('o')) }
+if (-not $failed) { Set-Content -LiteralPath $LastFile -Encoding ascii -Value ([datetime]::UtcNow.ToString('o')); Remove-Item -LiteralPath $AttemptFile -ErrorAction SilentlyContinue }
 exit $(if ($failed) { 1 } else { 0 })
