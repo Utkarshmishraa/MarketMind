@@ -33,7 +33,7 @@ def test_docker_probes_use_service_names_and_links_use_this_site(monkeypatch):
     assert "http://ai:8766/v1/health" in seen   # T-1128: host.docker.internal:8766 refused, so AIAD read DOWN while healthy
     assert "http://ideas:8001/health" in seen and "http://host.docker.internal:11434/api/version" in seen
     by = {i["name"]: i for i in items}
-    assert by["Dashboard"]["url"] == "/dashboard" and by["ideas service"]["url"] == "/orchestrator-ui/"
+    assert by["Home"]["url"] == "/home" and by["ideas service"]["url"] == "/orchestrator-ui/"
     assert by["MarketMind server API"]["url"] == "/api/broker/docs"
     assert "Project Insight" not in by   # T-1144: retired, no longer listed
     assert all(i["status"] == "UP" for i in items)

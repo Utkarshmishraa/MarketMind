@@ -248,7 +248,7 @@ export function pullbackCard(ai: OpsBoardAi | undefined | null): AiCardSpec {
           str(v.why) || null].filter(Boolean).join(' · ') || undefined};
     }),
   ];
-  return {id: 'pullback', title: 'Pullback read record', rows, footer: 'Same day, read by read · the verdict is by numbers, the AI explains'};
+  return {id: 'pullback', title: 'Pullback read record', rows, footer: 'Verdict by numbers; AI explains'};
 }
 
 /** T-3578: what is true now: the runtime on or off, the model loaded, each GPU, and when this was last checked. */

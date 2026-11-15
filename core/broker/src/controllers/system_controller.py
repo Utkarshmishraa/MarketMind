@@ -123,7 +123,7 @@ def ai_model_warm():
 # Every part of MarketMind with a link and a live check (board T-135). Checked from the server, so the page
 # works without cross-origin access to each service. 401/403 means "running, needs a token" (AIAD API).
 SYSTEM_LINKS = [
-    ("MarketMind", "Dashboard", "http://127.0.0.1:3000/home", "http://127.0.0.1:3000/home", "Market overview, heatmap, movers"),
+    ("MarketMind", "Home", "http://127.0.0.1:3000/home", "http://127.0.0.1:3000/home", "Market overview, heatmap, movers"),
     ("MarketMind", "ideas service", "http://127.0.0.1:8001/", "http://127.0.0.1:8001/health", "Decisions, ideas, approval inbox, charts, replay"),
     ("MarketMind", "Live chart", "http://127.0.0.1:3000/charts", "http://127.0.0.1:3000/charts", "NIFTY / Bank NIFTY / FINNIFTY candles"),
     ("Service APIs", "Insight data API (Kite)", "http://127.0.0.1:8004/docs", "http://127.0.0.1:8004/health", "Option chain, OI analytics, indices built from Kite"),
