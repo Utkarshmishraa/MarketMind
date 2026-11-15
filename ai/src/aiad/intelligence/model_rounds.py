@@ -78,6 +78,11 @@ def headline(doc: dict[str, Any]) -> dict[str, Any]:
     pick = lambda r, k: (o.get(r) or {}).get(k)  # noqa: E731
     tuned, numeric, fails = pick("tuned model", "accuracy"), pick("numeric reader", "accuracy"), pick("fails every time", "accuracy")
     beats = None if tuned is None or numeric is None or fails is None else bool(tuned > max(numeric, fails))
+    if doc.get("track") == "explainer":   # it keeps the numeric call by design: a better call is not its job
+        return {"id": doc["id"], "title": doc.get("title"), "track": "explainer", "accuracy": tuned, "brier": pick("tuned model", "brier"),
+                "base_accuracy": None, "numeric_accuracy": numeric, "fails_accuracy": fails,
+                "hallucinations": (doc.get("hallucinations") or {}).get("tuned model"), "beats_numeric_and_fails": None,
+                "words": (doc.get("gate") or {}).get("words") or "an explainer: it keeps the numeric reader's call"}
     return {"id": doc["id"], "title": doc.get("title"), "track": doc.get("track"), "accuracy": tuned,
             "brier": pick("tuned model", "brier"), "base_accuracy": pick("base model", "accuracy"), "numeric_accuracy": numeric,
             "fails_accuracy": fails, "hallucinations": (doc.get("hallucinations") or {}).get("tuned model"),
