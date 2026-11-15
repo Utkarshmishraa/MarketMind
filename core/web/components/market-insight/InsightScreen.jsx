@@ -12,6 +12,7 @@ import { fixed, signedNumber } from '@/lib/ui-core/money.js';
 import OiLadder from './OiLadder';
 import { ChartDrawer, DrawerLauncher, GlossaryCard, MeaningLine, Term, TermNotes } from './parts';
 import { checkNow } from './check-now';
+import { firstClause, leadBullets } from '@/lib/lead-bullets';
 import { CARD_MEANINGS, firstUses } from './page-words';
 import { ivCardFact } from './lib/charts';
 import { PICKER_LABELS } from './research-model';
@@ -174,6 +175,19 @@ export default function InsightScreen({ initial = {}, renderers = DEFAULT_RENDER
  * shared ctx of the question views, the five KPIs and the cards with their urgency. `find`: the contract search (the
  * research page's), drawn in the Find a contract card.
  */
+/** T-3637 (owner 15 Nov 2026: a text wall in a narrow column): the lean as the lead line, the next lines as at most a few
+ *  short bullets (each line's first clause), every full sentence and the card's note behind 'more'. */
+export function CheckNowFace({ check }) {
+  const { lead, bullets } = leadBullets(check.lines);
+  return <div data-testid="check-now" data-lean={check.lean || ''}>
+    {lead ? <p className={s.checkLead} data-check={lead.id}>{firstClause(lead.text)}</p> : null}
+    {bullets.length ? <ul className={s.checkLines}>{bullets.map(l => <li key={l.id} data-check={l.id}><b>{l.label}</b> {firstClause(l.text)}</li>)}</ul> : null}
+    <details data-testid="check-now-more"><summary>more</summary>
+      {check.lines.map(l => <p key={l.id} className={s.cardNote}><b>{l.label}:</b> {l.text}</p>)}
+      <p className={s.cardNote}>{check.note}</p></details>
+  </div>;
+}
+
 export function OptionReadError({read, what}) {
   const lastGood = read.data && read.at ? istDateTimeLong(read.at) : '';
   return <ErrorState title={`Could not read ${what}`}
@@ -278,10 +292,7 @@ export function optionsScreen({ symbol, symbols, pair, q, strike, ui, now, actio
     // T-3403: What to check now leads the page (act, but calm: it ranks first and asks for no action of its own)
     { id: 'check', title: 'What to check now', urgency: 'act', calm: true, ...age,
       face: check ? check.lines.map(l => `${l.label} ${l.text}`).join(' ') : '',
-      body: check
-        ? <><dl className={s.checkLines} data-testid="check-now" data-lean={check.lean || ''}>{check.lines.map(l => (
-            <div key={l.id} data-check={l.id}><dt>{l.label}</dt><dd>{l.text}</dd></div>))}</dl>
-          <p className={s.cardNote}>{check.note}</p></>
+      body: check ? <CheckNowFace check={check} />
         : leadBox('check', null, { loading: pending || data.oi?.loading ? 'Loading the option positions' : '',
           empty: <EmptyState state="waiting" what="the option positions read" reason="This card is drawn from the option positions, the direction score and the option chain." /> }),
       detail: check ? <div data-testid="check-now-detail">

@@ -320,10 +320,9 @@
 .cardMeaning { margin: 0 0 6px; font-size: 12px; line-height: 16px; color: var(--mu); overflow-wrap: break-word; }
 .termNotes { margin: 6px 0 0; padding: 0; list-style: none; display: grid; gap: 2px; font-size: 12px; line-height: 16px; color: var(--mu); }
 .termNotes li { overflow-wrap: break-word; }
-.checkLines { margin: 0; display: grid; gap: 6px; }
-.checkLines > div { display: grid; gap: 0; }
-.checkLines dt { font-size: 12px; line-height: 16px; color: var(--mu); }
-.checkLines dd { margin: 0; line-height: 20px; font-weight: 600; overflow-wrap: break-word; }
+/* T-3637: a lead line, a few short bullets, the full sentences behind 'more' */
+.checkLead { margin: 0 0 4px; line-height: 20px; font-weight: 600; overflow-wrap: break-word; }
+.checkLines { margin: 0 0 4px; padding-left: 16px; display: grid; gap: 2px; line-height: 18px; overflow-wrap: break-word; }
 .cardNote { margin: 0; font-size: 12px; line-height: 16px; color: var(--mu); white-space: normal; overflow-wrap: break-word; }
 /* T-996: Direction by index, one row per index: name, word, a down-to-up scale with the service's score, the inputs */
 .meters { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }

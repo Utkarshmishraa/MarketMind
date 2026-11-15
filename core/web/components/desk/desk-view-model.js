@@ -5,6 +5,7 @@
 import {coarseDuration} from '@/lib/ui-core/age.js';
 import {alertChartHref} from '@/lib/alert-chart-link';
 import {settingLine} from './take-summary';
+import {istDateWeekday} from '@/lib/ist-format';
 
 export const DESK_VIEW_PATH = '/api/ideas/desk/view';
 /** An approved idea's bookkeeping link: "I took this" (enter) or Skip (the write proxy carries the POST). */
@@ -39,6 +40,20 @@ export function deskSections(body) {
   return BANDS.map(b => ({...b, rows: rows.filter(r => r.band === b.id)}));
 }
 
+/** T-3637 (owner 15 Nov 2026: off-market Ideas was one small card and an empty page): with the market closed and nothing
+ *  to act on or watch, the list is what is set up for the next open (every live row, open) and the last session's ideas
+ *  with their outcomes (the server's review of the session in hand, `?review=today`), labelled 'Last session'. Its keys
+ *  are kept apart from the live rows'. In session, or with a row to act on or watch, the bands stay as they are. */
+export function offMarketSections(sections, review, closed) {
+  const live = sections || [];
+  if (!closed || live.some(s => (s.id === 'act' || s.id === 'watch') && s.rows.length)) return live;
+  const last = (Array.isArray(review?.rows) ? review.rows : []).filter(r => r && r.kind !== 'level' && r.kind !== 'pick')
+    .map(r => ({...r, key: `last:${r.key}`}));
+  const day = review?.session ? istDateWeekday(review.session) : '';
+  return [{id: 'next', title: 'Set for the next open', open: true, rows: live.flatMap(s => s.rows)},
+    {id: 'last', title: `Last session${day ? ` · ${day}` : ''}`, open: true, rows: last}];
+}
+
 // the levels the "Take this?" summary already shows (./take-summary.js): drawn once
 const TAKE_LEVELS = new Set(['entry', 'stop', 't1']);
 
@@ -64,7 +79,7 @@ export function caseView(row, {take = false} = {}) {
  *  else the first Watch row; null on an empty Desk (the case column then says "Select a row"). */
 export function defaultRow(sections) {
   const band = id => (sections || []).find(s => s.id === id)?.rows || [];
-  return band('act')[0] || band('watch')[0] || null;
+  return band('act')[0] || band('watch')[0] || band('last')[0] || null;   // T-3637: off-market, the last session's first idea
 }
 
 /** One line per part the server could not build: "Your positions could not be read: <reason>". A part a viewer may not

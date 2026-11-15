@@ -31,7 +31,7 @@ import TakeThis from './TakeThis';
 import WaitingActions from './WaitingActions';
 import {isTrustedAppHostname} from '@/lib/backend-transport';
 import {ageText, caseView, newsView, dayBanner, defaultRow, deskMode, deskRead, deskSections, focusRow, kpiLine, myStrategyCount,
-  needsYouCount, onlyMine, partLines, replaySteps, rowsAt, scannerLine, toneOf, INSTRUMENTS, SIDES, segmentSections,
+  needsYouCount, offMarketSections, onlyMine, partLines, replaySteps, rowsAt, scannerLine, toneOf, INSTRUMENTS, SIDES, segmentSections,
   segmentButtonCounts, segmentCountWords} from './desk-view-model';
 import {baseTitle, setPageTitle} from '@/components/alerts-global/tab-title';
 import styles from './DeskView.module.css';
@@ -39,10 +39,10 @@ import styles from './DeskView.module.css';
 /** The Desk view read (one cache entry; the data hub shares it between tabs and re-reads it on its change event).
  *  T-3293: `mode` another day (a Test a day run, a session's review) reads that day's prepared view instead; null = the
  *  page address is not read yet (nothing is read). */
-export function useDeskViewRead(mode = {kind: 'live'}) {
+export function useDeskViewRead(mode = {kind: 'live'}, on = true) {
   const r = deskRead(mode || {kind: 'live'});
   const url = `${ideasBaseUrl()}${r.path}`;
-  const read = useLiveQuery({key: r.key, url, intervalMs: r.pollMs, enabled: Boolean(mode)});
+  const read = useLiveQuery({key: r.key, url, intervalMs: r.pollMs, enabled: Boolean(mode) && on});
   // Retry asks the service now (a kept failed answer is not re-served), then the query takes that answer
   const retry = async () => { await getJson(url).catch(() => null); return read.refetch(); };
   return {...read, retry};
@@ -176,7 +176,7 @@ export function DayBanner({banner}) {
 
 const SEGMENT_KEY = 'mm.desk.segment';   // owner 13 Nov 2026: this browser's instrument / side choice
 
-export function DeskScreen({body, error = '', updatedAt = null, onRetry = null, now = null, mode = {kind: 'live'}}) {
+export function DeskScreen({body, error = '', updatedAt = null, onRetry = null, now = null, mode = {kind: 'live'}, closed = false, lastSession = null}) {
   const live = !mode || mode.kind === 'live';
   const [selected, setSelected] = useState(null);
   const [mine, setMine] = useState(false);   // T-3144 (restored): the My strategy filter, nothing hidden until asked
@@ -192,14 +192,15 @@ export function DeskScreen({body, error = '', updatedAt = null, onRetry = null, 
   const choose = (next) => { const v = {inst, side, ...next}; setInst(v.inst); setSide(v.side);
     try { window.localStorage.setItem(SEGMENT_KEY, JSON.stringify(v)); } catch { /* the choice lasts this visit */ } };
   const counts = segmentButtonCounts(mine && mineCount ? onlyMine(all) : all, inst, side);
-  const sections = segmentSections(mine && mineCount ? onlyMine(all) : all, inst, side);
+  const sections = offMarketSections(segmentSections(mine && mineCount ? onlyMine(all) : all, inst, side), lastSession, live && closed);
   const since = useLastLook(live);
   useTabCount(body, live);
   useFocus(body, setSelected, live);
   const rows = sections.flatMap(s => s.rows);
   const row = rows.find(r => r.key === selected) || defaultRow(sections);   // the old Desk: the first idea opens by itself
   const tools = useDeskTools(sections, rows, row?.key ?? null, setSelected);
-  const eventId = eventIdOf(row);
+  // T-3637: a last-session row (off-market) is a record: no Take this?, no buttons
+  const eventId = String(row?.key || '').startsWith('last:') ? null : eventIdOf(row);
   const rootRef = useRef(null);
   useEffect(() => {
     // T-2419: a row picked below the fold reveals its case; beside the list the case column is sticky and already in
@@ -240,17 +241,24 @@ export function DeskScreen({body, error = '', updatedAt = null, onRetry = null, 
       <p className={styles.kpis} data-testid="desk-kpis">{kpis.map((k, i) => <span key={k.key} data-kpi={k.key}>{i ? ' · ' : ''}{k.text}</span>)}</p>
     </div> : null}
     <PageLayout label="Ideas" list={list}>
-      <DeskCase row={row} now={now} actions={live ? <WaitingActions row={row} readOnly={readOnly} onDone={onRetry} /> : null}
+      <DeskCase row={row} now={now} actions={live && !String(row?.key || '').startsWith('last:') ? <WaitingActions row={row} readOnly={readOnly} onDone={onRetry} /> : null}
         take={eventId && live ? <TakeThis key={eventId} row={row} eventId={eventId} viewVersion={body?.version || ''} /> : null} />
       {eventId && live ? <IdeaCase key={eventId} eventId={eventId} viewVersion={body?.version || ''} now={now} /> : null}
     </PageLayout>
   </div>;
 }
 
+const LAST_SESSION = Object.freeze({kind: 'review', day: 'today'});
+
 export default function DeskView() {
   const [mode, setMode] = useState(null);   // the page address is read after mount (no server/client mismatch)
   useEffect(() => { setMode(deskMode(window.location.search)); }, []);
   const read = useDeskViewRead(mode);
   const now = useNow();
-  return <DeskScreen body={read.data} error={read.error} updatedAt={read.updatedAt} onRetry={read.retry} now={now} mode={mode || {kind: 'live'}} />;
+  // T-3637: off-market the live page also reads the last session's review (the server names the session in hand)
+  const closed = tourPhase(useShellSession()) === 'closed';
+  const lastOn = mode?.kind === 'live' && closed;
+  const last = useDeskViewRead(LAST_SESSION, lastOn);
+  return <DeskScreen body={read.data} error={read.error} updatedAt={read.updatedAt} onRetry={read.retry} now={now} mode={mode || {kind: 'live'}}
+    closed={closed} lastSession={lastOn ? last.data || null : null} />;
 }

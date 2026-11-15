@@ -202,12 +202,15 @@ export async function getKiteHoldingsResult(portfolioId = 'utkarsh') {
   const letterOf = a => String.fromCharCode(97 + accounts.indexOf(a));
   const groups = await Promise.all(ordered.map(async (a) => {
     const base = { account: a.account, letter: letterOf(a), label: a.label || a.account, role: a.role === 'book' ? 'book' : 'tracked' };
-    if (a.connected !== true && a.tokenUnverified !== true) {
-      return { ...base, ok: false, loggedIn: false, status: 0, rows: [],
-        detail: a.tokenExpired ? `${base.label}: Kite login expired, not logged in. Log in again from Settings.`
-          : `${base.label}: not logged in to Kite. Log in from Settings to read its holdings.` };
-    }
-    return { ...base, loggedIn: true, ...(await readKiteHoldings(portfolioId, a.account)) };
+    const connected = a.connected === true || a.tokenUnverified === true;
+    // T-3637 (owner 15 Nov 2026: News said "could not read your holdings" off-market, Kite logged out): an account not
+    // logged in is still asked; the server answers its last good copy (source snapshot, X-Holdings-Synced-At) where it
+    // keeps one and refuses the others (not-logged-in), so the page shows the last good holdings with their time.
+    const read = await readKiteHoldings(portfolioId, a.account);
+    if (connected) return { ...base, loggedIn: true, ...read };
+    const detail = a.tokenExpired ? `${base.label}: Kite login expired, not logged in. Log in again from Settings.`
+      : `${base.label}: not logged in to Kite. Log in from Settings to read its holdings.`;
+    return read.ok ? { ...base, ...read, loggedIn: false, detail } : { ...base, ok: false, loggedIn: false, status: 0, rows: [], detail };
   }));
   const head = groups.find(g => g.ok) || groups[0];
   return { ...head, groups };
