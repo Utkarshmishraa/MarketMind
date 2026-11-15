@@ -340,13 +340,17 @@ def strategy_row(alert: dict, card: dict, seen: bool) -> dict:
                      "levels": levels, "chart": {"symbol": symbol} if symbol else None}}
 
 
-def index_level_row(root: str, high: float, low: float, waits: str | None = None) -> dict:
+INDEX_LEVEL_WHY = "An option alert fires when a candle closes above the high or below the low of the last session."
+
+
+def index_level_row(root: str, high: float, low: float, waits: str | None = None, special: str | None = None) -> dict:
     """T-3287: an index's previous-session high and low, the levels its options alert on when a candle closes past them:
-    a CE setup above the high, a PE setup below the low. ``waits``: off-session, the status of the next session."""
+    a CE setup above the high, a PE setup below the low. ``waits``: off-session, the status of the next session.
+    ``special`` (T-3259): the special session's plain line (desk_view_router.special_note), said first."""
     from ideas import desk_view_case
     return {"key": f"level:{root}", "band": WATCH, "group": "index_level", "label": root, "status": waits or "Watch",
             "numbers": _numbers(("CE above", price(high)), ("PE below", price(low))),
-            "why": "An option alert fires when a candle closes above the high or below the low of the last session.",
+            "why": f"{plain(special)} {INDEX_LEVEL_WHY}" if special else INDEX_LEVEL_WHY,
             "at": None, "kind": "level", "case": desk_view_case.level_case(root, high, low)}
 
 
@@ -415,7 +419,8 @@ def _watch(watch: dict | None) -> list[dict]:
     waits = waits_word(live.get("target_session")) if live.get("state") == "WAITING" else None
     if waits is None and watch.get("off_session"):
         waits = waits_word(watch.get("session"))
-    rows = [index_level_row(str(root), *pair, waits=waits) for root, pair in levels.items()]
+    special = watch.get("special") if isinstance(watch.get("special"), str) else None
+    rows = [index_level_row(str(root), *pair, waits=waits, special=special) for root, pair in levels.items()]
     rows += [levels_missing_row(str(root)) for root in watch.get("levels_missing") or [] if root not in levels]
     if live.get("session_today") is True:   # the list made for the session in hand
         rows += [pick_row(sym, p) for sym, p in picks]
