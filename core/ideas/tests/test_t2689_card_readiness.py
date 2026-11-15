@@ -22,7 +22,7 @@ import pytest
 from ideas.ideas import card_readiness, desk_action, market_now, risk_gate
 from ideas.ideas.entries import label_late_entries, max_entry_age_s
 from ideas.ideas.messages import MISSED_DETAIL_KEY
-from ideas.ideas.params import load_params
+from shared.contracts.ideas_params import load_params
 from shared.session import IST
 from shared.contracts.bar import Bar
 from ideas.tests.test_t2014_side_cap_and_direction import _config, _inbox, _option, _save, store  # noqa: F401

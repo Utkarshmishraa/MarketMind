@@ -368,7 +368,7 @@ def build(ctx: SimpleNamespace) -> None:
         import sqlite3
 
         from ideas.ideas import card_readiness, monitor
-        from ideas.ideas.params import load_params
+        from shared.contracts.ideas_params import load_params
         for item in items:
             item.pop(card_readiness.NOW_KEY, None)
         entries = [i for i in items if str((i.get("payload") or {}).get("event_type") or "").upper()

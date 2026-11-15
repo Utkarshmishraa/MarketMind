@@ -18,7 +18,7 @@ from datetime import date, datetime, timedelta
 
 from ideas.ideas import picks
 from ideas.ideas.equity import DailyContext
-from ideas.ideas.params import load_params
+from shared.contracts.ideas_params import load_params
 from shared.session import IST
 from shared.contracts.bar import Bar
 from ideas.ideas.simulate import simulate_equity

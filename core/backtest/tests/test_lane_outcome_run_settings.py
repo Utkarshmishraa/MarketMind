@@ -21,7 +21,7 @@ from backtest.sandbox import lane_outcome as lo
 from backtest.sandbox import lane_pass, ports
 from backtest.sandbox.run_day import write_override_config
 from ideas.clock import IST
-from ideas.ideas import params as ideas_params
+from shared.contracts import ideas_params
 
 SESSION = date(2026, 11, 5)
 FIRED = datetime(2026, 11, 5, 10, 0, 5, tzinfo=IST)

@@ -260,7 +260,7 @@ def config_versions(config_dir: Path) -> dict[str, str | None]:
     except Exception:  # noqa: BLE001
         pass
     try:   # T-1669: the version only (no YAML parse of ideas.yaml)
-        from ideas.ideas.params import config_version
+        from shared.contracts.ideas_params import config_version
         out["idea_config_version"] = config_version((config_dir / "ideas.yaml").read_bytes())
     except Exception:  # noqa: BLE001
         pass

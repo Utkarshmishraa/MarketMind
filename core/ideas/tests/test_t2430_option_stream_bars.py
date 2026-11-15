@@ -8,7 +8,7 @@ from datetime import date, datetime, timedelta, timezone
 from ideas import bar_source
 from ideas.candles import Candle
 from ideas.ideas import ports
-from ideas.ideas.params import load_params
+from shared.contracts.ideas_params import load_params
 from ideas.ideas.service import IdeasService
 from ideas.ideas import stream_leases
 from ideas.ideas.stream_leases import StreamLeases

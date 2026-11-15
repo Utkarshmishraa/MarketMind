@@ -20,7 +20,7 @@ import pytest
 
 from ideas.alerts import facts
 from ideas.ideas import card_readiness, desk_action, market_now
-from ideas.ideas.params import load_params
+from shared.contracts.ideas_params import load_params
 from ideas.tests.test_t2014_side_cap_and_direction import _config, _option, _save, store  # noqa: F401
 from ideas.tests.proof_fixtures import with_days
 from ideas.tests.test_t2111_desk_action import take_card

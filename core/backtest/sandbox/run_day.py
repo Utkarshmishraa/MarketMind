@@ -642,7 +642,7 @@ def run(args) -> dict:
                                         TapeOptionBars)
     option_bars = getattr(args, "option_bars", None) or "kite_history"
     if overrides:   # T-1393: this process reads the run's own copy; config/ideas.yaml itself is never written
-        from ideas.ideas import params as ideas_params
+        from shared.contracts import ideas_params
         ideas_params.DEFAULT_PATH = write_override_config(ideas_params.DEFAULT_PATH, overrides, out)
     code_commit = provenance.code_commit()
 

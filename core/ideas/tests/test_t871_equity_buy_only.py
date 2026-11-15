@@ -7,7 +7,7 @@ Tracker handoff); the backtest keeps measuring bearish setups as research. SIMUL
 from __future__ import annotations
 
 from ideas.ideas import cash_short
-from ideas.ideas.params import load_params
+from shared.contracts.ideas_params import load_params
 from ideas.ideas.ranking import top_view
 from ideas.tests.test_t514_cash_short_intraday import (BuySetup, D1, D2, SellSetup, _row, quiet_session, run)
 

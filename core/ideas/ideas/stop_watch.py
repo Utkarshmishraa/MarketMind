@@ -14,7 +14,7 @@ from shared.observability.incidents import IncidentLog
 from ideas import clock as clk
 from ideas.ideas import liquidity
 from ideas.ideas.lifecycle import STAGED_FAMILIES
-from ideas.ideas.params import QuoteAgeNotConfigured, quote_max_age_seconds
+from shared.contracts.ideas_params import QuoteAgeNotConfigured, quote_max_age_seconds
 
 _log = logging.getLogger(__name__)
 

@@ -23,7 +23,7 @@ from collector.types import Bar as RuleBar
 from ideas.backtest_summary import summarize
 from ideas.ideas import card_readiness, paper_trials
 from shared.contracts.option_contract import Contract
-from ideas.ideas.params import load_params
+from shared.contracts.ideas_params import load_params
 from shared.session import IST
 from shared.contracts.bar import Bar
 from ideas.ideas.type_lifecycle import backtest_evidence, type_of_backtest_row

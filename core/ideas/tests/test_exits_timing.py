@@ -6,7 +6,7 @@ import pytest
 
 from ideas.ideas.lifecycle import step_equity, step_option
 from ideas.ideas.messages import render
-from ideas.ideas.params import load_params
+from shared.contracts.ideas_params import load_params
 from ideas.tests.test_ideas_engine import PARAMS, bar, ctx, equity_idea, option_idea
 
 

@@ -28,7 +28,7 @@ import yaml
 from config_cache import load_yaml, parse_yaml
 from ideas import reward_risk
 from shared.contracts.money import rupees
-from ideas.ideas.params import QuoteAgeNotConfigured, quote_max_age_seconds
+from shared.contracts.ideas_params import QuoteAgeNotConfigured, quote_max_age_seconds
 from shared.session import IST
 from ideas import clock as clk
 

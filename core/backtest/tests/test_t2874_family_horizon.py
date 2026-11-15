@@ -10,7 +10,7 @@ from backtest.splits import load_validation
 from backtest.tests.test_t1581_stock_horizon import _equity_ctx, _idea, _sessions
 from ideas import backtest_summary as bs
 from ideas.ideas.lifecycle import time_limit_sessions
-from ideas.ideas.params import load_params
+from shared.contracts.ideas_params import load_params
 
 PARAMS, LABELLING = load_params(), load_validation()["labelling"]
 FLASH, SHORT_TERM = time_limit_sessions("FLASH", PARAMS), time_limit_sessions("SHORT_TERM", PARAMS)

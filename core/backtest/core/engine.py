@@ -40,7 +40,7 @@ from ideas.ideas.lifecycle import fills_next_open, time_limit_sessions
 from shared.contracts.option_facts import bs_price
 from ideas.ideas.options import choose_contract, premium_levels, same_day_exit_due
 from shared.contracts.option_contract import Contract
-from ideas.ideas.params import load_params
+from shared.contracts.ideas_params import load_params
 from shared.contracts.indicators import ema
 from shared.session import IST
 from shared.contracts.bar import Bar

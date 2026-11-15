@@ -527,7 +527,7 @@ def main(argv=None) -> int:
     from ideas import clock as clk
     from ideas.clock import IST
     from ideas.config import trading_db_path
-    from ideas.ideas.params import load_params
+    from shared.contracts.ideas_params import load_params
     from ideas.ideas.store import IdeaStore
     from ideas.paper_ledger import PaperLedger, ledger_path, report_job
     from shared.contracts.kite_session import load_accounts

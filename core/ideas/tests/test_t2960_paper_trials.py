@@ -15,7 +15,7 @@ import pytest
 
 from ideas.ideas import paper_trials as pt
 from shared.contracts.option_contract import Contract
-from ideas.ideas.params import load_params
+from shared.contracts.ideas_params import load_params
 from ideas.ideas.policy import apply_notification_budget
 from shared.session import IST
 from shared.contracts.bar import Bar

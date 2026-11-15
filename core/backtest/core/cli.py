@@ -375,7 +375,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "run":
         from ideas.ideas.lifecycle import time_limit_sessions
-        from ideas.ideas.params import load_params
+        from shared.contracts.ideas_params import load_params
         from backtest.core import engine, stats
         from option_charges import backtest_costs, load_costs
         from backtest.splits import load_validation

@@ -53,7 +53,7 @@ from fastapi import APIRouter, Body, HTTPException, Request
 
 import shared.session
 from ideas import clock as clk
-from ideas.ideas.params import load_params
+from shared.contracts.ideas_params import load_params
 from shared.contracts import kite_api_catalogue
 
 PREF_PREFIX = "switch."

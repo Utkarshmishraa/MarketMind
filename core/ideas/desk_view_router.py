@@ -225,7 +225,7 @@ def watch_roots() -> tuple[str, ...]:
     index the lane fires on shows the level it fires at (owner 13 Nov 2026: SENSEX, FINNIFTY and the other indices too).
     An unreadable list raises (the Watch band then says it could not be read; never a guessed list)."""
     from ideas.ideas.option_lane import check
-    from ideas.ideas.params import load_params
+    from shared.contracts.ideas_params import load_params
     return check.settings(load_params())["index_roots"]
 
 

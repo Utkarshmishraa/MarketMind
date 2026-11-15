@@ -10,7 +10,7 @@ from datetime import timezone
 import pytest
 
 from ideas.ideas.index_targets import NIFTY, index_targets
-from ideas.ideas.params import load_params
+from shared.contracts.ideas_params import load_params
 from ideas.tests.fake_kite import build_service
 
 UTC = timezone.utc

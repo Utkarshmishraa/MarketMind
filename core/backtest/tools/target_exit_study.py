@@ -721,7 +721,7 @@ def d19_rows(per_layer: dict, group: str, part: str, names: list[str]) -> str:
 def study_config() -> tuple[dict, dict, str]:
     """(option level params with the exit rules, costs config, ideas config_version) as committed: the one loader of
     the option candidate studies (this tool, partial_booking_study, confirmed_break_study, payoff_shape_study)."""
-    from ideas.ideas.params import load_params
+    from shared.contracts.ideas_params import load_params
     from option_charges import load_costs
     loaded = load_params()
     shared = {k: loaded[k] for k in ("ambiguous_bar_rule", "exits", "plan_exit") if k in loaded}

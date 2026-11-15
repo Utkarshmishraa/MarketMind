@@ -85,7 +85,7 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
     from ideas import clock as clk
     from ideas.config import trading_db_path
-    from ideas.ideas.params import load_params
+    from shared.contracts.ideas_params import load_params
     from ideas.ideas.store import IdeaStore
     db = Path(args.db) if args.db else trading_db_path()
     if not db.is_file():

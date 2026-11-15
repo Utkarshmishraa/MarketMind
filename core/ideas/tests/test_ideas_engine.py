@@ -9,7 +9,7 @@ from ideas.ideas.messages import TEST_LABEL, render
 from ideas.ideas.options import choose_contract, premium_levels, round_premium, session_eligible
 from shared.contracts.option_contract import Contract
 from ideas.ideas.option_levels import expiry_floor
-from ideas.ideas.params import load_params
+from shared.contracts.ideas_params import load_params
 from shared.session import IST
 from shared.contracts.bar import Bar
 from ideas.inbox import Inbox

@@ -265,7 +265,7 @@ def block(run_dir: Path) -> dict:
     from backtest.sandbox.ports import RecordedBars, ReplayCatalogue
     from backtest.sandbox.run_day import OVERRIDE_FILE, SANDBOX_DB
     from ideas import tomorrow_watchlist_read as twr
-    from ideas.ideas.params import load_params
+    from shared.contracts.ideas_params import load_params
     from ideas.paper_ledger import PaperLedger, ledger_path
     run_dir = Path(run_dir)
     manifest = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))

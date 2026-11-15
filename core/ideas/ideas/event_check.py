@@ -299,7 +299,7 @@ def shared_inputs(*, events_dir: Path | None = None, calendar_path: Path | None 
         # T-1597: the one source of the live time limit (ideas.yaml equity.flash / equity.short_term max_sessions); the
         # old top-level params.get("flash") read found nothing, so every Flash / Short Term window shrank to today only
         from ideas.ideas.lifecycle import time_limit_sessions
-        from ideas.ideas.params import load_params
+        from shared.contracts.ideas_params import load_params
         params = load_params()
         horizon_sessions = {h: time_limit_sessions(h, params) for h in ("FLASH", "SHORT_TERM")}
     return {"sources": sources, "holidays": holiday_set, "horizon_sessions": horizon_sessions,

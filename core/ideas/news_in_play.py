@@ -40,7 +40,7 @@ def settings(params: dict | None = None) -> dict | None:
     label: an advisory that cannot be read is simply not shown)."""
     try:
         if params is None:
-            from ideas.ideas.params import load_params
+            from shared.contracts.ideas_params import load_params
             params = load_params()
         block = params[SETTINGS_KEY]
         hours, refresh = int(block["window_hours"]), int(block["refresh_seconds"])

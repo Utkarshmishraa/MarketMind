@@ -21,7 +21,7 @@ from typing import Any, Awaitable, Callable
 
 from ideas import alert_budget, pnl_contract, stage_timing
 from ideas.ideas import early_exit
-from ideas.ideas.params import quote_stale_seconds
+from shared.contracts.ideas_params import quote_stale_seconds
 from ideas.ideas import trade_evidence_log
 from ideas.ideas.trade_attribution import evidence_state, execution_comparison, link_association
 from ideas.contract_validity import NOT_LIVE, UNVERIFIED, contract_check
@@ -85,7 +85,7 @@ def close_on(cfg: dict, day: date) -> time:
 def load_monitoring(params: dict | None = None) -> dict:
     """The validated `monitoring:` block plus the option idea cut-off (approval_lapse.idea_expiry). Raises MonitoringConfigError."""
     if params is None:
-        from ideas.ideas.params import load_params
+        from shared.contracts.ideas_params import load_params
         try:
             params = load_params()
         except Exception as exc:  # noqa: BLE001 - T-1890: unreadable config fails closed with its reason
@@ -1657,7 +1657,7 @@ def _proven_types(store) -> dict:
     the page route kept). Unreadable rules or ledger: 'unknown', every card watch only (the card rule fails closed the
     same way)."""
     from ideas.ideas import card_readiness, type_lifecycle
-    from ideas.ideas.params import load_params
+    from shared.contracts.ideas_params import load_params
     try:
         cfg = card_readiness.settings(load_params())
     except Exception:  # noqa: BLE001 - unreadable rules: every entry card is held (card_annotation.mark_readiness)

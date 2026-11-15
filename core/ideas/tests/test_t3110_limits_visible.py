@@ -15,7 +15,7 @@ from ideas.ideas import card_readiness, desk_action, idea_rank, journal, market_
 from ideas.ideas.entries import label_late_entries, late_words
 from ideas.ideas.lifecycle import Idea
 from ideas.ideas.messages import MISSED_DETAIL_KEY
-from ideas.ideas.params import load_params
+from shared.contracts.ideas_params import load_params
 from ideas.ideas.policy import apply_notification_budget
 from shared.session import IST
 from ideas.ideas.store import IdeaStore

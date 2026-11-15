@@ -19,7 +19,7 @@ from ideas.ideas import simulate as sim
 from ideas.ideas.equity import DailyContext
 from ideas.ideas.lifecycle import HORIZONS, close_session_equity, open_idea, positional_followup
 from ideas.ideas.messages import render
-from ideas.ideas.params import load_params
+from shared.contracts.ideas_params import load_params
 from shared.session import IST
 from shared.contracts.bar import Bar
 from ideas.ideas.ranking import top_view

@@ -16,7 +16,7 @@ import shared.session
 from ideas.ideas.option_levels import expiry_floor
 from ideas.ideas.options import session_eligible
 from shared.contracts.option_contract import Contract
-from ideas.ideas.params import load_params
+from shared.contracts.ideas_params import load_params
 
 FRI_9_OCT = date(2026, 10, 9)
 NIFTY_EXPIRIES = (date(2026, 10, 13), date(2026, 10, 19), date(2026, 10, 27))

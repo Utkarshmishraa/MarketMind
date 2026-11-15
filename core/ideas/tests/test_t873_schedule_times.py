@@ -9,7 +9,7 @@ from datetime import date, time
 import yaml
 
 from ideas.ideas import early_exit, monitor, picks
-from ideas.ideas.params import load_params
+from shared.contracts.ideas_params import load_params
 
 CAS_DAY, PRE_CAS_DAY = date(2026, 10, 16), date(2026, 7, 1)
 

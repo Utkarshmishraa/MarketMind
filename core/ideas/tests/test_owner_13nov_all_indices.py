@@ -17,7 +17,7 @@ from ideas.ideas import my_strategies
 from ideas.ideas.index_targets import index_targets
 from ideas.ideas.option_lane import check, contract, fire, watch
 from shared.contracts.option_contract import Contract
-from ideas.ideas.params import load_params
+from shared.contracts.ideas_params import load_params
 from shared.contracts.bar import Bar
 from ideas.tests.test_t3266_desk_view import idea, monitor_result
 

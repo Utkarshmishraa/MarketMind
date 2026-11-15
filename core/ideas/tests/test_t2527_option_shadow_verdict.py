@@ -11,7 +11,7 @@ import yaml
 
 from backtest.tools import option_bar_shadow
 from ideas import bar_source
-from ideas.ideas.params import DEFAULT_PATH
+from shared.contracts.ideas_params import DEFAULT_PATH
 from ideas.tests.test_t2430_option_stream_bars import minutes
 
 UTC = timezone.utc

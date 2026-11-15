@@ -89,7 +89,7 @@ def test_every_configured_scenario_resolves_to_a_record_with_the_lanes_own_hash(
     recorded = {r["config_hash"] for r in registry.read("strategies", tmp_path)}
     # the hash an alert's audit carries (Scenario.facts()["config_hash"]) is the scenario registry's own
     from ideas.ideas.option_lane.scenarios import registry as lane_registry
-    from ideas.ideas.params import load_params
+    from shared.contracts.ideas_params import load_params
     book = lane_registry.load(load_params())
     expected = {s.config_hash for s in book.scenarios.values() if s.available}
     assert expected and expected <= recorded

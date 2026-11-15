@@ -12,7 +12,7 @@ from fastapi import FastAPI
 
 from ideas.ideas import risk_gate
 from shared.contracts.option_contract import Contract
-from ideas.ideas.params import load_params
+from shared.contracts.ideas_params import load_params
 from shared.session import IST
 from ideas.ideas.store import IdeaStore
 from ideas.signal_router import FAMILY, UNPROVEN_LINE, build_router, engine_settings, root_for

@@ -10,7 +10,7 @@ from datetime import date, datetime, time, timedelta
 from ideas import alert_budget as ab
 from ideas.ideas import monitor
 from ideas.ideas.lifecycle import open_idea
-from ideas.ideas.params import load_params
+from shared.contracts.ideas_params import load_params
 from ideas.ideas.policy import apply_notification_budget
 from shared.session import IST
 

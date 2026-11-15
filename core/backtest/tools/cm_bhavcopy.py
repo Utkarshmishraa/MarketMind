@@ -89,7 +89,7 @@ def settings(config: dict) -> dict:
 
 
 def main(argv: list[str] | None = None) -> int:
-    from ideas.ideas.params import load_params
+    from shared.contracts.ideas_params import load_params
     from backtest.core import data_root, load_config
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--dir", default=None, help="bhavcopy folder (default <data root>/<bhavcopy_dir>)")

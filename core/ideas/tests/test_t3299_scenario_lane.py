@@ -26,7 +26,7 @@ from ideas.ideas.option_lane import qualify, record, runner
 from ideas.ideas.option_lane.scenarios import regime_state, rules
 from ideas.ideas.option_lane.types import LaneDeps
 from shared.contracts.option_contract import Contract
-from ideas.ideas.params import load_params
+from shared.contracts.ideas_params import load_params
 from shared.contracts.bar import Bar
 from ideas.ideas.store import IdeaStore
 
