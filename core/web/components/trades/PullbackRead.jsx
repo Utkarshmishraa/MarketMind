@@ -97,7 +97,7 @@ export function PullbackView({body}) {
     </p>
     <dl className={cs.keys}>
       <div data-testid="pullback-wrong"><dt>Proves it wrong</dt><dd>{facts.proves_it_wrong?.words}</dd></div>
-      {read.add ? <div data-testid="pullback-add"><dt>Add</dt><dd>{read.add.words} Cap {read.add.cap_lots} lot{read.add.cap_lots === 1 ? '' : 's'}, {read.add.cap_label}.</dd></div> : null}
+      {read.add ? <div data-testid="pullback-add"><dt>Add</dt><dd>{read.add.words}{read.add.cap_lots > 0 ? ` Cap ${read.add.cap_lots} lot${read.add.cap_lots === 1 ? '' : 's'}, ${read.add.cap_label}.` : ''}</dd></div> : null}
       <div data-testid="pullback-record"><dt>Record</dt><dd>{read.record_line}</dd></div>
     </dl>
     <h4>Timeline</h4>

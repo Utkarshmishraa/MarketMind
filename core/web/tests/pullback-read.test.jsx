@@ -72,6 +72,13 @@ describe('Pullback read panel', () => {
     expect(out).toContain('Cap 1 lot, UNCALIBRATED');
   });
 
+  it('a position at a loss gets the averaging line and no lot cap (old code: "Cap 0 lots")', () => {
+    const out = html({state: 'READY', read: 'HOLDING', confidence: 'low', why: [],
+      add: {words: 'This lowers the average of a position at a loss.', cap_lots: 0, cap_label: 'UNCALIBRATED'}});
+    expect(out).toContain('This lowers the average of a position at a loss.');
+    expect(out).not.toContain('Cap 0');
+  });
+
   it('a fact not held says why, never a softer read', () => {
     const rows = Object.fromEntries(factRows(FACTS));
     expect(rows['Futures open interest']).toBe('not available: not held');
