@@ -84,4 +84,4 @@ core/ideas/tests/test_t3385_one_tariff_formula.py   # T-3385: no futures / equit
 core/backtest/tests/test_t1358_fingerprint.py
 core/backtest/tests/test_t3481_family_fingerprint.py
 # 16 Nov 2026: every ai data file is declared as package data (the installed image missed exposure_relations.json)
-ai/tests/test_package_data_files.py
+tests/ops/test_ai_package_data_files.py

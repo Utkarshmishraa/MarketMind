@@ -7843,7 +7843,7 @@ settings:
   default:
     enabled: true
     agree_margin_pct: 5
-    explainer: owner
+    explainer: "off"
   label: 'Second opinion on alerts: numbers + market data'
   meaning: 'Owner 15 Nov 2026. A badge on each sent idea alert on Ideas: "Numbers + market data agree", "disagree" or "measuring", from a small model over the option chain, news and past alerts known before the alert, and a small Act now sort tilt by it (agree first, disagree last among otherwise equal rows). agree_margin_pct: how far the model''s chance must sit from the base rate to say agree or disagree. Never blocks, delays or silences an alert. explainer (T-3656, owner 16 Nov 2026): who sees the Round 3 explainer''s words on the numeric verdict in the Ideas AI note: owner (the default until the 50-case human review passes), off or all.'
   unit: block
