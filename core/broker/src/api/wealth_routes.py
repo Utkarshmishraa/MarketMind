@@ -20,7 +20,6 @@ from src.dto.wealth_dto import (
     RecommendationRequest,
     RegimeDTO,
     SentimentSummaryDTO,
-    StrategyPerfDTO,
     MacroEventDTO,
 )
 
@@ -117,11 +116,3 @@ def fact_check(req: FactCheckRequest):
     return FactCheckDTO(**verify(req.symbol, req.ai_text))
 
 
-# ─── Phase 7 – Strategy performance ──────────────────────────────────────────────────────
-
-@router.get("/signals/performance",
-            summary="Strategy win-rate and performance table")
-def strategy_performance():
-    from src.services.recommendation_service import get_strategy_performance
-    rows = get_strategy_performance()
-    return {"items": [StrategyPerfDTO(**r) for r in rows]}
