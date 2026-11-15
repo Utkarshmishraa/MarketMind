@@ -125,7 +125,7 @@ def score_parts(rows: list[dict[str, Any]], ps: dict[str, float]) -> dict[str, A
 
 def stalled(checkpoints: list[dict[str, Any]], patience: int) -> bool:
     """True after ``patience`` evaluations in a row with no gain on the best so far (outcome metrics, never the loss)."""
-    keys = [round3_metrics.rank_key(c["panel"]["overall"]["model"]) for c in checkpoints if c["step"] and "panel" in c]
+    keys = [round3_metrics.rank_key(c["panel"]) for c in checkpoints if c["step"] and "panel" in c]
     if not patience or len(keys) <= patience:
         return False
     best_before = min(keys[:-patience])
@@ -263,7 +263,7 @@ def run(a: argparse.Namespace) -> dict[str, Any]:
     results["train_seconds"] = round(time.monotonic() - started)
     results["vram_peak_gib"] = round(torch.cuda.max_memory_allocated() / 2**30, 2)
     if a.track == "B":
-        best = min((c for c in results["checkpoints"] if c["step"]), key=lambda c: round3_metrics.rank_key(c["panel"]["overall"]["model"]))
+        best = min((c for c in results["checkpoints"] if c["step"]), key=lambda c: round3_metrics.rank_key(c["panel"]))
         results["best_step"] = best["step"]
         o = best["panel"]["overall"]["model"]
         say.line(f"finished: best practice check at step {best['step']}, Brier {o['brier']:.3f}, balanced "

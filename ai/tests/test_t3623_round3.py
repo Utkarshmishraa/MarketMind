@@ -97,9 +97,14 @@ def test_metrics_balanced_accuracy_wilson_ece_and_the_pick():
     assert m["accuracy"] == round(4 / 6, 4) and m["hold_recall"] == 0.5 and m["fail_recall"] == 0.75
     assert m["balanced_accuracy"] == 0.625 and m["accuracy_95"][0] < m["accuracy"] < m["accuracy_95"][1]
     assert round3_metrics.ece([1.0, 0.0], [True, False]) == 0.0
-    majority = {"brier": 0.24, "balanced_accuracy": 0.5}
-    sharper = {"brier": 0.25, "balanced_accuracy": 0.6}
-    assert round3_metrics.rank_key(sharper) < round3_metrics.rank_key(majority)   # balanced accuracy counts, not Brier alone
+    t = lambda b, bal, h=0.5, f=0.5, setup_b=0.2: {"overall": {"model": {"brier": b, "balanced_accuracy": bal, "hold_recall": h,  # noqa: E731
+                                                                          "fail_recall": f}},
+                                                    "s1": {"model": {"brier": setup_b}, "numeric reader": {"brier": 0.21}}}
+    k = round3_metrics.rank_key
+    assert k(t(0.240, 0.5)) < k(t(0.250, 0.9))   # Brier first
+    assert k(t(0.2401, 0.6)) < k(t(0.2404, 0.5))   # equal to 0.001: balanced accuracy next
+    assert k(t(0.24, 0.6, 0.4, 0.8)) < k(t(0.24, 0.6, 0.3, 0.9))   # then the worse of hold and fail recall
+    assert k(t(0.24, 0.6, setup_b=0.2)) < k(t(0.24, 0.6, setup_b=0.3))   # then per-setup consistency against the numbers
     numeric = {"brier": 0.23, "balanced_accuracy": 0.55}
     assert round3_metrics.audit_pass({"brier": 0.235, "balanced_accuracy": 0.56}, numeric)[0]
     assert not round3_metrics.audit_pass({"brier": 0.25, "balanced_accuracy": 0.7}, numeric)[0]
@@ -144,6 +149,7 @@ def test_paired_bootstrap_against_the_numeric_reader():
 def test_a_run_stops_after_two_checks_without_a_gain():
     from aiad.intelligence import round3_train
     ck = lambda step, brier: {"step": step, "panel": {"overall": {"model": {"brier": brier, "balanced_accuracy": 0.6}}}}  # noqa: E731
+    assert round3_train.stalled([ck(50, 0.25), ck(100, 0.25), ck(200, 0.25)], 2)   # a tie is no gain
     assert not round3_train.stalled([ck(50, 0.3), ck(100, 0.25)], 2)
     assert not round3_train.stalled([ck(50, 0.3), ck(100, 0.31), ck(200, 0.29)], 2)
     assert round3_train.stalled([ck(50, 0.25), ck(100, 0.26), ck(200, 0.27)], 2)

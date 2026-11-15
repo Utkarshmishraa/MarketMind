@@ -133,8 +133,13 @@ def audit_pass(model: dict[str, Any], numeric: dict[str, Any]) -> tuple[bool, st
     return True, "Brier within the margin of the numeric reader's and balanced accuracy at least its"
 
 
-def rank_key(c: dict[str, Any]) -> float:
-    """The pick (owner plan: Brier plus balanced accuracy, never validation loss), fixed before any score was read: lowest
-    Brier - 0.5 x (balanced accuracy - 0.5). A balanced-accuracy point is worth half a Brier point; a reader that only says
-    the majority (balanced 0.5) gets no credit."""
-    return round(c["brier"] - 0.5 * ((c.get("balanced_accuracy") or 0.5) - 0.5), 5)
+def rank_key(table: dict[str, Any], reader: str = "model") -> tuple[float, float, float, int]:
+    """The selection rule (owner, frozen 15 Nov 2026 night, before any Track B score): lowest Brier (to 0.001), then highest
+    balanced accuracy (to 0.001), then the higher of the worse of hold and fail recall, then per-setup consistency (the
+    number of setups whose Brier is no worse than the numeric reader's). Training loss is diagnostic only. ``table``: a
+    ``table()`` result (overall and per setup). Lower sorts first."""
+    o = table["overall"][reader]
+    recall = min(o.get("hold_recall") or 0.0, o.get("fail_recall") or 0.0)
+    steady = sum(1 for g, cards in table.items() if g != "overall" and reader in cards and "numeric reader" in cards
+                 and cards[reader]["brier"] <= cards["numeric reader"]["brier"])
+    return (round(o["brier"], 3), -round(o.get("balanced_accuracy") or 0.0, 3), -round(recall, 3), -steady)

@@ -47,6 +47,16 @@ def test_trend_is_oldest_first_and_rounds_newest_first(tmp_path):
     assert [r["id"] for r in view["rounds"]] == ["round-2", "round-1"]
 
 
+def test_an_experiment_folder_final_report_carries_its_rounds(tmp_path):
+    exp = tmp_path / "overnight_2026_11_15"
+    exp.mkdir()
+    (exp / "final_report.json").write_text(json.dumps({"schema": model_rounds.EXPERIMENT, "rounds": [
+        {**model_rounds.from_r2(CARD), "id": "round-3-b", "order": 3}]}), encoding="utf-8")
+    (exp / "manifest.json").write_text("{}", encoding="utf-8")   # the folder's other files are not rounds
+    view = model_rounds.view(_folder(tmp_path, model_rounds.from_r2(CARD)))
+    assert [t["id"] for t in view["trend"]] == ["round-2", "round-3-b"] and view["skipped"] == []
+
+
 def test_bad_files_are_skipped_and_named(tmp_path):
     (tmp_path / "broken.json").write_text("{", encoding="utf-8")
     (tmp_path / "half.json").write_text(json.dumps({"schema": model_rounds.SCHEMA, "id": "x"}), encoding="utf-8")

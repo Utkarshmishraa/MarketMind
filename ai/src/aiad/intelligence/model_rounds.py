@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any
 
 SCHEMA = "mm.ai_round.v1"
+EXPERIMENT = "mm.ai_experiment.v1"   # an overnight experiment folder's final_report.json: {"schema", "rounds": [round, ...]}
 ENV_DIR = "AIAD_MODEL_EVAL_DIR"
 READERS = ("tuned model", "base model", "numeric reader", "fails every time")
 SETUP_WORDS = {"overall": "All setups", "banknifty_st30": "BANKNIFTY 30-minute supertrend", "ema44_pullback_calls": "44 EMA pullback, calls",
@@ -52,7 +53,9 @@ def load(folder: Path | None) -> tuple[list[dict[str, Any]], list[str]]:
     if folder is None or not folder.is_dir():
         return [], []
     rounds, skipped = [], []
-    for f in sorted(folder.glob("*.json"))[:MAX_FILES]:
+    # a round file at the top, or an experiment folder's final_report.json (``mm.ai_experiment.v1``) carrying its rounds
+    files = sorted(folder.glob("*.json"))[:MAX_FILES] + sorted(folder.glob("*/final_report.json"))[:MAX_FILES]
+    for f in files:
         try:
             if f.stat().st_size > MAX_BYTES:
                 raise ValueError("too large")
@@ -60,10 +63,12 @@ def load(folder: Path | None) -> tuple[list[dict[str, Any]], list[str]]:
         except (OSError, ValueError) as exc:
             skipped.append(f"{f.name}: {exc}"[:120])
             continue
-        if valid(doc):
-            rounds.append(doc)
-        elif isinstance(doc, dict) and doc.get("schema") == SCHEMA:
-            skipped.append(f"{f.name}: not a complete round")
+        docs = doc.get("rounds") if isinstance(doc, dict) and doc.get("schema") == EXPERIMENT else [doc]
+        for d in docs if isinstance(docs, list) else []:
+            if valid(d):
+                rounds.append(d)
+            elif isinstance(d, dict) and d.get("schema") == SCHEMA:
+                skipped.append(f"{f.name}: not a complete round")
     rounds.sort(key=lambda d: (d.get("order", 0), d.get("finished_at") or "", d["id"]))
     return rounds, skipped
 
