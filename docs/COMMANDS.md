@@ -139,6 +139,16 @@ docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m backtest.core.c
 # Tests: core/backtest/tests/test_t3225_minute_span_fetch.py, core/backtest/tests/test_t2797_t2798_night_fetch.py
 ```
 
+## Correct stored 1-minute bars after a stream drop (T-3001, T-3190)
+
+`collector.repair_bars`: a past day only, off-market, inside the collector container (its data volume); dry run unless `--apply` (each bars file backed up to `*.bak-t3001` first; corrected minutes are labelled HIST / HIST_BACKFILL). `--source archive` reads Kite's candles already in the minute archive (no Kite call). `--from-capture`: the minutes the capture check found lost. `--partial`: a drop shorter than a minute (no minute lost): only bars inside Kite's candle are replaced, a fuller stored bar is kept and reported.
+
+```powershell
+docker exec marketmind-prod-collector sh -c "cd /opt/mia && python -m collector.repair_bars --day 2026-11-02 --from-capture --source archive"
+docker exec marketmind-prod-collector sh -c "cd /opt/mia && python -m collector.repair_bars --day 2026-11-02 --partial --source archive"
+# add --apply after reading the dry run. Tests (WSL, from core): pytest collector/tests/test_t3001_repair_bars.py collector/tests/test_t3190_repair_from_archive.py collector/tests/test_t3190_repair_sub_minute_gap.py
+```
+
 ## Real NSE F&O daily prices 2016 onward (T-3449)
 
 NSE's public daily F&O bhavcopy (no Kite, no login) into the inbox `local-data/bhavcopy-inbox/fo`, then into the store
