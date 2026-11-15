@@ -6,7 +6,7 @@ measured move on past same-type events from stored day bars, with its sample siz
 the ATM IV since an event already out). Never a block, never says a strategy benefits.
 
 Fails on the old code: shared.contracts.event_risk and ideas.ideas.event_risk_read did not exist, the Desk strategy
-card ignored an event risk and the Desk ideas had no ``risk_of``. Every value is SIMULATED (fixture calendar, event
+card ignored an event risk and the trade ideas had no ``risk_of``. Every value is SIMULATED (fixture calendar, event
 store, day bars, news and IV); fixed clock, no network, no Kite."""
 from __future__ import annotations
 

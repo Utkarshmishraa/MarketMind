@@ -1,6 +1,6 @@
 """T-3293 (owner 10 Nov 2026, reported twice) and the owner's 11 Nov audit ("the Desk used to show more information").
 
-Old behaviour: GET /api/ideas/desk/view ignored ``testRun`` and ``review``, so Backtest > Test a day's "Show on the Desk"
+Old behaviour: GET /api/ideas/desk/view ignored ``testRun`` and ``review``, so Backtest > Test a day's "Show in Ideas"
 and the Dashboard's "Last session's ideas" showed the next session's list; and each idea row had only its levels and
 one word, where the old Desk card showed its asset, expiry, My strategy, the risk for 1 lot and since when it is Ready,
 the backtest advice, the paper result, the alert price against now, the age of its levels and the idea's own lines.
@@ -60,7 +60,7 @@ STORY = {"session": "2026-11-10", "ideas": [
 def test_replay_body_is_the_runs_day_labelled_simulated():
     body = desk_view_day.replay_body("RUN1", REPORT, REPORT["option_lane"]["rows"])
     assert body["mode"] == "replay" and body["simulated"] is True
-    assert body["label"] == "Replay of 2026-11-06 · SIMULATED" and body["live_href"] == "/orchestrator"
+    assert body["label"] == "Replay of 2026-11-06 · SIMULATED" and body["live_href"] == "/ideas"
     by = {r["key"]: r for r in body["rows"]}
     assert by["lane:0"]["status"] == "Alerted" and by["lane:0"]["band"] == "act"
     assert {"name": "Delay", "value": "3.2 s"} in by["lane:0"]["numbers"]
@@ -194,7 +194,7 @@ def test_live_idea_rows_carry_the_old_cards_facts():
     assert {"name": "R:R", "value": "1.01"} in r["numbers"]   # (140 - 120.50) / (120.50 - 101.25)
     assert "Alert 120.50, now 121.00 (+0.4%)" in r["lines"]   # the price you would pay now (the ask)
     assert "Paper: +0.4 R so far" in by["idea:W9"]["lines"]
-    assert "day" not in body   # owner 12 Nov 2026: no day lines (alert load, setups today) above the live Desk
+    assert "day" not in body   # owner 12 Nov 2026: no day lines (alert load, setups today) above live Ideas
     assert not [s for s in strings(body["rows"]) if CODE.search(s)]
     json.dumps(body)
 

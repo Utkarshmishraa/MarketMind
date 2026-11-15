@@ -1,4 +1,4 @@
-"""T-1677 (24 Oct 2026, dev perf capture: the Dashboard's premarket-plan read 0.8-1.7 s; 0.08-0.18 s on the Desk a moment later).
+"""T-1677 (24 Oct 2026, dev perf capture: the Dashboard's premarket-plan read 0.8-1.7 s; 0.08-0.18 s in Ideas a moment later).
 
 Root cause: the router served a rebuilt-in-the-background plan only while it was younger than 120 s; the first read
 after a quieter spell (the half-hourly probe, the owner opening the Dashboard) waited for a full build of 14 sources and

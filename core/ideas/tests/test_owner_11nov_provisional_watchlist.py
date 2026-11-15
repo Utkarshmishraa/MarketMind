@@ -1,6 +1,6 @@
 """Owner 11 Nov 2026 ("get a new list by 3:15, so he can buy a few in the market's end hours"): a PROVISIONAL next-session
 watchlist built in session, about 15:10, with the same ranking on the day's bars to the last closed 5-minute candle; shown
-on the Desk's Watch band and the Dashboard as "Provisional · for tomorrow · built 15:10"; replaced by the after-close list,
+in Ideas' Watch band and the Dashboard as "Provisional · for tomorrow · built 15:10"; replaced by the after-close list,
 which then says what was added and dropped. Old code: no provisional list, no loop slot, no changes (imports fail).
 
 Fixed SIMULATED bars, fixed clocks, the real session schedule (Thu 12 Nov 2026 -> Fri 13 Nov 2026). No Kite, no network."""

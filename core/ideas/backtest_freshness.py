@@ -38,7 +38,7 @@ RUN_JOB = "backtest_run"
 NIGHT_JOBS = ("backtest_fetch", "backtest_run", "backtest_certify")
 _CACHE_SECONDS = 60
 # T-2079 (27 Oct: a run whose every layer holds the newest session, with 7 stock series 1-3 bars short of 75, read
-# "not current" on the Desk): up to this many short series in the newest session the results are current with a note
+# "not current" in Ideas): up to this many short series in the newest session the results are current with a note
 # (state PARTIAL, stale False); more, or a layer that stops before the newest session, is PARTIAL and not current.
 # UNCALIBRATED (settings_registry code_constants).
 PARTIAL_CURRENT_MAX_SHORT_SERIES = 10

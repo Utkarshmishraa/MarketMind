@@ -1,4 +1,4 @@
-"""T-2940 / T-2925 (5 Nov: the Desk list p95 745 ms; its build's `rows` step 300 ms alone off-market, 600 ms with
+"""T-2940 / T-2925 (5 Nov: the Ideas list p95 745 ms; its build's `rows` step 300 ms alone off-market, 600 ms with
 events=full; the monitor reads today's ideas the same way).
 
 Root cause: every compact read (store.ideas events="compact") decoded every stored event of every idea (~5 MB of detail

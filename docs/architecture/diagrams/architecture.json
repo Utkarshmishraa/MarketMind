@@ -505,7 +505,7 @@
     {
      "id": "quote-tapes",
      "name": "Quote tapes (live sessions)",
-     "holds": "the option quotes the Desk and the liquidity check saw, per session, for replays",
+     "holds": "the option quotes Ideas and the liquidity check saw, per session, for replays",
      "keep": "kept forever",
      "shared": false
     },
@@ -533,7 +533,7 @@
     {
      "id": "capture-coverage",
      "name": "Capture coverage",
-     "holds": "each day's subscribed-vs-intended F&O coverage record and keep ledger (the contracts held for positions, ideas, Desk cards and lane picks: their raw ticks are kept forever, T-3302)",
+     "holds": "each day's subscribed-vs-intended F&O coverage record and keep ledger (the contracts held for positions, ideas, idea cards and lane picks: their raw ticks are kept forever, T-3302)",
      "keep": "kept forever",
      "shared": false
     },

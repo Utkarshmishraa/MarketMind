@@ -26,7 +26,7 @@ def test_the_desk_session_list_lists_silent_ideas_with_the_desk_event_shape(tmp_
     assert resp.status_code == 200, resp.text
     items = resp.json()["items"]
     ids = {i["idea_id"] for i in items}
-    assert len(items) == 400 and set(silent) <= ids, "the ideas kept silent are on the Desk's list"
+    assert len(items) == 400 and set(silent) <= ids, "the ideas kept silent are in Ideas' list"
     quiet = next(i for i in items if i["idea_id"] == silent[0])
     assert quiet["notify"] is False and quiet["stored_status"] == "ACTIVE"   # shown status: its contract's state today
     for idea in items:                                                   # old code: full events with their texts

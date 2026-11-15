@@ -2,7 +2,7 @@
 
 Live Sat 24 Oct 2026 (production 387f5b60): the Kite login had expired, /api/market/indices answered 503, so the
 Dashboard's NIFTY 50 / NIFTY BANK cards said "Not available: Kite session expired" and Options "At the money" said
-"Not available", while /chart showed Friday's session from candles this service already held. Now:
+"Not available", while /charts showed Friday's session from candles this service already held. Now:
 - the last-session move falls back to the daily candles the candle cache holds (no Kite call);
 - out of session, a failed live index read answers with those closes, labelled KITE_LAST_SESSION (never live);
 - out of session, a failed OI read answers with the last recorded chain's ATM, labelled the same.
@@ -135,7 +135,7 @@ def test_off_market_oi_answers_the_last_recorded_atm(tmp_path, monkeypatch):
 # history_days.sqlite3 copied out of marketmind-prod-market-data held 0 rows: its disk store went live at the 06:00
 # deploy, after Kite's token had expired, and the 07:41 restart emptied memory. Nothing had ever asked for Friday's
 # daily candle while Kite still answered (a day candle is storable only after IST midnight), so the fallback had
-# nothing to read. /chart showed Friday from the server's own display files, not from this service.
+# nothing to read. /charts showed Friday from the server's own display files, not from this service.
 SAT_MIDNIGHT = datetime(2026, 10, 24, 0, 5, tzinfo=IST)     # Friday's token still valid (Kite expires it ~06:00-07:30)
 SAT_MORNING = datetime(2026, 10, 24, 7, 45, tzinfo=IST)
 

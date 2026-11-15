@@ -195,7 +195,7 @@ sources:
     # NFO index underlyings only (SENSEX/BANKEX expire on BFO, which this catalogue does not cache).
     underlyings: ["NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY"]
     # T-2684: also one market-wide "stock options expiry" event per distinct expiry of the catalogue's stock options
-    # (rows whose name is not an index), for the Dashboard Events card. Dates still come from Kite only.
+    # (rows whose name is not an index), for the Home Events card. Dates still come from Kite only.
     stock_expiries: true
     source_url: "http://127.0.0.1:8004/api/market/instruments/NFO"
 

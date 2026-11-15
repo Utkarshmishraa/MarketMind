@@ -37,7 +37,7 @@ def _assess(record):
 
 def test_a_few_short_series_in_the_last_session_are_current_with_a_note():
     v = _assess(_record(SHORT))
-    # before T-2079: state PARTIAL, stale True ("not current" on the Desk)
+    # before T-2079: state PARTIAL, stale True ("not current" in Ideas)
     assert v["state"] == "PARTIAL" and v["stale"] is False
     assert v["partial_series"] == {"symbols": sorted(SHORT), "count": 7, "layers": ["stock 5-minute bars"], "minor": True}
     assert v["message"].startswith("Backtest results are current (through Wed 28 Oct 2026); 7 series are a few bars short")

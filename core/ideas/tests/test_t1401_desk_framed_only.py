@@ -24,23 +24,23 @@ def test_top_level_visit_redirects_to_the_web_desk(monkeypatch):
         for path in ("/", "/dashboard"):
             r = client.get(path, headers={"Sec-Fetch-Dest": "document"}, follow_redirects=False)
             assert r.status_code == 302, path
-            assert r.headers["location"] == "http://testserver:4000/orchestrator", path   # T-1603: the live port
+            assert r.headers["location"] == "http://testserver:4000/ideas", path   # T-1603: the live port
         # behind the web app's proxy (/orchestrator-ui): the same origin's Desk page
         r = client.get("/", headers={"Sec-Fetch-Dest": "document", "X-Forwarded-Host": "127.0.0.1:4000"}, follow_redirects=False)
-        assert r.status_code == 302 and r.headers["location"] == "/orchestrator"
+        assert r.status_code == 302 and r.headers["location"] == "/ideas"
         monkeypatch.setenv("MARKETMIND_WEB_PORT", "3000")   # the local copy's stack (compose passes its published port)
         r = client.get("/", headers={"Sec-Fetch-Dest": "document"}, follow_redirects=False)
-        assert r.headers["location"] == "http://testserver:3000/orchestrator"
+        assert r.headers["location"] == "http://testserver:3000/ideas"
         monkeypatch.setenv("MARKETMIND_WEB_URL", "http://127.0.0.1:3000/")
         r = client.get("/", headers={"Sec-Fetch-Dest": "document"}, follow_redirects=False)
-        assert r.headers["location"] == "http://127.0.0.1:3000/orchestrator"
+        assert r.headers["location"] == "http://127.0.0.1:3000/ideas"
 
 
 def test_every_visit_goes_to_the_web_desk_and_the_api_still_answers():
     with tempfile.TemporaryDirectory() as directory, _client(directory) as client:
         for headers in ({"Sec-Fetch-Dest": "iframe"}, {}):   # the old frame, a non-browser read (curl): no old page left
             r = client.get("/", headers=headers, follow_redirects=False)
-            assert r.status_code == 302 and r.headers["location"].endswith("/orchestrator"), headers
+            assert r.status_code == 302 and r.headers["location"].endswith("/ideas"), headers
         for path in ("/desk-v2.js", "/dashboard.css", "/index.html", "/ui-kpi.js", "/chart-library.js", "/coach-content.json"):
             assert client.get(path).status_code == 404, path   # the old Desk's files are not served any more
         assert client.get("/api/ideas/status", headers={"Sec-Fetch-Dest": "document"}).status_code == 200

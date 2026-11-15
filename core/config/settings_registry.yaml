@@ -95,7 +95,7 @@ settings:
     path: cooldown_after_loss_minutes
   default: 30
   label: 'Wait after a loss: owner preference, warning only'
-  meaning: 'Minutes after a losing trade closes today during which a new entry card and the Desk show a plain warning ("Your cool-down preference is 30 min; the last loss closed 12 min ago."). T-2691: the same minutes word the Trades advisory line when you re-enter the same underlying within them after a losing exit ("Advisory: you re-entered NIFTY 4 min after a losing exit ..."). Never blocks.'
+  meaning: 'Minutes after a losing trade closes today during which a new entry card and Ideas show a plain warning ("Your cool-down preference is 30 min; the last loss closed 12 min ago."). T-2691: the same minutes word the Trades advisory line when you re-enter the same underlying within them after a losing exit ("Advisory: you re-entered NIFTY 4 min after a losing exit ..."). Never blocks.'
   unit: minutes
   range: '> 0 or null (no warning)'
   risk_class: DISPLAY
@@ -167,13 +167,13 @@ settings:
     path: day_loss_rupees
   default: null
   label: 'Daily loss limit (your own, warning only)'
-  meaning: 'Your own daily-loss limit in rupees, for the Desk "Room today": today''s loss (realised after charges plus each open trade''s loss at its current stop) against this limit, with your losses in a row. Amber once three quarters of it is used, red at or past it. Null = no limit (the loss is still shown as a fact). Never blocks: no alert, approval, gate or size reads it (D-006).'
+  meaning: 'Your own daily-loss limit in rupees, for Ideas "Room today": today''s loss (realised after charges plus each open trade''s loss at its current stop) against this limit, with your losses in a row. Amber once three quarters of it is used, red at or past it. Null = no limit (the loss is still shown as a fact). Never blocks: no alert, approval, gate or size reads it (D-006).'
   unit: rupees
   range: '> 0 and at most 1,00,00,000, or null (no limit)'
   risk_class: DISPLAY
   status: UNVALIDATED
   enforcement: ADVISORY
-  enforcement_evidence: 'ideas/room_today.py (GET /api/ideas/risk-day room_today): read only to colour the Desk Room today; blocking is always False; no gate, alert or approval module imports it (ideas/tests/test_t2509_room_today.py, D-006).'
+  enforcement_evidence: 'ideas/room_today.py (GET /api/ideas/risk-day room_today): read only to colour Ideas › Room today; blocking is always False; no gate, alert or approval module imports it (ideas/tests/test_t2509_room_today.py, D-006).'
   decided_by: USER
   how_to_change: 'Your saved value (POST /api/ideas/ui-prefs/day-loss, the same store as the alerts-per-day cap) wins over this file default; the System > Every setting control for it is the web follow-up of T-2509.'
   note: 'Owner preference (22 Oct 2026, T-1320 / T-1321, docs/DECISIONS.md), advisory only: not a market rule; no exchange, SEBI or broker rule sets it. Source: owner setting 31 Oct 2026 (T-2509: "ADD a warning-only personal daily-loss limit").'
@@ -185,7 +185,7 @@ settings:
     path: after_exit_card_minutes
   default: 5
   label: 'After-exit card: minutes shown'
-  meaning: 'How long the Desk shows the after-exit card after you close one of your own trades. The card states your own re-entry record (re-entries on the same underlying within these minutes of an exit, how many won, their net). A display window only: never blocks, gates or sizes a trade (D-006).'
+  meaning: 'How long Ideas shows the after-exit card after you close one of your own trades. The card states your own re-entry record (re-entries on the same underlying within these minutes of an exit, how many won, their net). A display window only: never blocks, gates or sizes a trade (D-006).'
   unit: minutes
   range: '> 0'
   risk_class: DISPLAY
@@ -1420,7 +1420,7 @@ settings:
     T-2965: TRIAL_NIFTY_GAPDOWN_GO (core/backtest/studies/t2965_nifty_gap_down_go_forward_trial_preregistration.json)
     T-2782: TRIAL_BANKNIFTY_ST30 (core/backtest/studies/t2782_banknifty_st30_forward_trial_preregistration.json)
   label: Forward paper trials, alerted labelled PAPER TRIAL
-  meaning: 'T-2960 / T-2965 / T-2782 (owner 5 Nov 2026 16:10: no shadow mode). Each pre-registered research rule runs on the live index bars in the staged pass and every trade it would make is stored as its own paper idea (family TRIAL_*), with notify off (reason paper_trial): listed on the Desk under Being tested on paper with its reason, never Ready to take, nothing to approve. T-3110 (owner 6 Nov 2026): it also raises an alert labelled PAPER TRIAL, under the same flow rule as any idea; what is stored and measured for it is unchanged. Every number of a trial (opening range, filters, stop clip, trail, target, delta of the card levels, expiry days) is its pre-registration''s live_params, read only when the file''s sha256 equals the one recorded in TRIALS (a changed file runs nothing: a change is a new pre-registration). Times through shared.session (plan exit, grid open). Out of paper only by the owner''s proof rule (card_readiness type_proof).'
+  meaning: 'T-2960 / T-2965 / T-2782 (owner 5 Nov 2026 16:10: no shadow mode). Each pre-registered research rule runs on the live index bars in the staged pass and every trade it would make is stored as its own paper idea (family TRIAL_*), with notify off (reason paper_trial): listed in Ideas under Being tested on paper with its reason, never Ready to take, nothing to approve. T-3110 (owner 6 Nov 2026): it also raises an alert labelled PAPER TRIAL, under the same flow rule as any idea; what is stored and measured for it is unchanged. Every number of a trial (opening range, filters, stop clip, trail, target, delta of the card levels, expiry days) is its pre-registration''s live_params, read only when the file''s sha256 equals the one recorded in TRIALS (a changed file runs nothing: a change is a new pre-registration). Times through shared.session (plan exit, grid open). Out of paper only by the owner''s proof rule (card_readiness type_proof).'
   unit: list
   range: 'pre-registered trials only'
   risk_class: TRADING_RULE
@@ -1438,7 +1438,7 @@ settings:
     path: enabled
   default: true
   label: Confirmation block on every new entry card (indicator groups, one vote each)
-  meaning: 'T-2642 (owner mandate Part 4.1-4.2: no alert just because one indicator flashes; independent dimensions, no double counting). Every new entry is stamped at signal time with its confirmation block (ideas/ideas/confirmation.py): the entry trigger, each indicator group''s one verdict (confirms / contradicts / mixed / no data / stale), the contradictions and the missing or stale data, shown on the Desk card and read by the outcome records and the performance matrix. Off: nothing is stamped and no card is held by it.'
+  meaning: 'T-2642 (owner mandate Part 4.1-4.2: no alert just because one indicator flashes; independent dimensions, no double counting). Every new entry is stamped at signal time with its confirmation block (ideas/ideas/confirmation.py): the entry trigger, each indicator group''s one verdict (confirms / contradicts / mixed / no data / stale), the contradictions and the missing or stale data, shown in Ideas card and read by the outcome records and the performance matrix. Off: nothing is stamped and no card is held by it.'
   unit: switch
   range: 'true | false'
   risk_class: TRADING_RULE
@@ -6576,7 +6576,7 @@ settings:
         weekly_max_sessions: 2
         weekly_roots: [NIFTY]
   label: Tomorrow's watchlist (size and daily cut-offs)
-  meaning: 'T-2771 (owner 5 Nov 2026): after the close the F&O stocks and indices are ranked on their closing facts with the scanner shortlist scoring plus these daily facts (close near the day high / low within near_atr ATR, the narrowest range of narrow_range_sessions sessions, the equity setup detectors, within high52_within_pct of the 52-week high, next-session results / expiries; points per fact in scores) and the top_n are the next session list shown in the Morning brief, on the Desk before the open and on the Dashboard. RESEARCH, advisory only: it never creates, approves, sizes or orders anything.'
+  meaning: 'T-2771 (owner 5 Nov 2026): after the close the F&O stocks and indices are ranked on their closing facts with the scanner shortlist scoring plus these daily facts (close near the day high / low within near_atr ATR, the narrowest range of narrow_range_sessions sessions, the equity setup detectors, within high52_within_pct of the 52-week high, next-session results / expiries; points per fact in scores) and the top_n are the next session list shown in the Morning brief, in Ideas before the open and on Home. RESEARCH, advisory only: it never creates, approves, sizes or orders anything.'
   unit: block
   range: 'top_n 1-50; near_atr 0-2; narrow_range_sessions 2-20; high52_within_pct 0-20; stretched_flag_from_ema20_pct 1-50; scores >= 0; provisional.bar_minutes 1-15; provisional.min_read_share 0-1; provisional.hold_rule sessions 1-10'
   risk_class: DISPLAY
@@ -7828,7 +7828,7 @@ settings:
       low_cost: 4
       shown_last: -8
   label: How loudly new ideas arrive
-  meaning: 'T-3092 (owner 6 Nov 2026). Every idea always has its row in the alert box and on the Desk. In each window the highest-ranked rings_per_window ideas ring one by one; the rest share one notice that names the count and direction, with one sound. A Ready, verified idea always rings on its own. T-3153: next, an option whose class has a measured half-spread (friction table) at or under low_cost_half_spread_pct, so the order follows the cost of trading it, never a list of names. Nothing is blocked or dropped by count.'
+  meaning: 'T-3092 (owner 6 Nov 2026). Every idea always has its row in the alert box and in Ideas. In each window the highest-ranked rings_per_window ideas ring one by one; the rest share one notice that names the count and direction, with one sound. A Ready, verified idea always rings on its own. T-3153: next, an option whose class has a measured half-spread (friction table) at or under low_cost_half_spread_pct, so the order follows the cost of trading it, never a list of names. Nothing is blocked or dropped by count.'
   unit: block
   range: 'window_seconds > 0; rings_per_window >= 0; shown_last_from HH:MM or a session anchor; low_cost_half_spread_pct > 0; rank_weights numbers'
   risk_class: DISPLAY
@@ -7855,7 +7855,7 @@ settings:
       min_sessions: 20
       min_t: 3.0
   label: Paper priority list (setups that work on paper)
-  meaning: 'Owner 12 Nov 2026. The one rule that puts an idea family or My strategy setup on the priority list, re-scored every night by the lane_scorecard job (backtest/research/priority.py) over its paper trades priced on a recorded quote, each replayed under the stress execution model. Listed (small edge) when ALL hold: at least min_trades trades judged under stress over min_sessions sessions, the stress replay covers min_stress_coverage of its trades, paper net and stress net above zero, both halves of its sessions above zero under stress, and its worst stress day loses at most max_worst_day_share of its stress net; proven also needs the proven block. A listed setup''s alerts rank first on the Desk, carry "Priority: ... on paper" with the evidence, and always ring (idea_flow rank_weights.priority). The list counts for valid_sessions sessions after the night it was built.'
+  meaning: 'Owner 12 Nov 2026. The one rule that puts an idea family or My strategy setup on the priority list, re-scored every night by the lane_scorecard job (backtest/research/priority.py) over its paper trades priced on a recorded quote, each replayed under the stress execution model. Listed (small edge) when ALL hold: at least min_trades trades judged under stress over min_sessions sessions, the stress replay covers min_stress_coverage of its trades, paper net and stress net above zero, both halves of its sessions above zero under stress, and its worst stress day loses at most max_worst_day_share of its stress net; proven also needs the proven block. A listed setup''s alerts rank first in Ideas, carry "Priority: ... on paper" with the evidence, and always ring (idea_flow rank_weights.priority). The list counts for valid_sessions sessions after the night it was built.'
   unit: block
   range: 'counts >= 1; min_stress_coverage 0-1; max_worst_day_share 0-1; proven.min_t > 0'
   risk_class: DISPLAY
@@ -8317,7 +8317,7 @@ settings:
         T1: {name: Transition policy, engine: policy, enabled: false, maturity: experimental, version: 1,
              allow: {bullish_transition: [B3, R3], bearish_transition: [S3, R3]}, uncertain: block}
   label: Options alert lane checks and qualification
-  meaning: 'The options alert lane (owner 8 Nov 2026). It watches the evening list''s picks, NIFTY and BANKNIFTY (both sides at the previous session''s high and low) and the live My strategies. A list or index row fires on its first pick_candle_minutes close beyond its level, anchored on the session''s real open. Four checks and nothing else before an alert: (a) a live bid and ask at most quote_max_age_s old (a failed read is tried again on the next close while the candle is at most max_retry_closes 1-minute closes old, then it ends Not alerted), (b) half the bid-ask spread at most max_half_spread_pct % of the middle, (c) open interest at least min_oi_lots lots and (T-3558) the day''s traded volume at least min_volume_lots lots (a quote without volume is final), then (T-3514) the best bid and the best ask quantity each at least order_lots x the contract''s lot size (no best-level quantity in the quote is a failed read, tried again; too little is final), (d) at least min_minutes_left minutes to the F&O close. A failed check is shown on the Desk as Not alerted, with the quote. The alert is due target_delay_s after the candle close; above hard_delay_s a warning is logged. Qualification (T-3291, owner 10 Nov 2026: Before its quote is read, each options-lane trigger is scored on its underlying''s closed 15-minute candles at the trigger close (no look-ahead): ADX at least adx_min with the DI on its side, a breakout beyond the previous day''s high or low or the opening range, the fast average over the slow on its side, NIFTY moving its way since the open (and, when listed, Supertrend, Fisher, a Proven or Small edge grade). It alerts only when at least min_agree of the listed components agree and every required one does; otherwise it is logged Not alerted with each reason (no Desk row). A close records its best score first. Optional count limits max_alerts_per_close and max_alerts_per_session are absent (owner 10 Nov 2026: the list is short because only the strongest pass, not by a count); min_di_gap (optional) asks the DI lead to exceed it. Alerts on the owner''s own positions are not part of this lane and never limited.) scanner_feed (owner 12 Nov 2026, experimental, false by default): true lets a stock on the scanner''s Next up shortlist reach the lane as a watch-list row when its candle closes beyond its level; false keeps the baseline exactly as before.'
+  meaning: 'The options alert lane (owner 8 Nov 2026). It watches the evening list''s picks, NIFTY and BANKNIFTY (both sides at the previous session''s high and low) and the live My strategies. A list or index row fires on its first pick_candle_minutes close beyond its level, anchored on the session''s real open. Four checks and nothing else before an alert: (a) a live bid and ask at most quote_max_age_s old (a failed read is tried again on the next close while the candle is at most max_retry_closes 1-minute closes old, then it ends Not alerted), (b) half the bid-ask spread at most max_half_spread_pct % of the middle, (c) open interest at least min_oi_lots lots and (T-3558) the day''s traded volume at least min_volume_lots lots (a quote without volume is final), then (T-3514) the best bid and the best ask quantity each at least order_lots x the contract''s lot size (no best-level quantity in the quote is a failed read, tried again; too little is final), (d) at least min_minutes_left minutes to the F&O close. A failed check is shown in Ideas as Not alerted, with the quote. The alert is due target_delay_s after the candle close; above hard_delay_s a warning is logged. Qualification (T-3291, owner 10 Nov 2026: Before its quote is read, each options-lane trigger is scored on its underlying''s closed 15-minute candles at the trigger close (no look-ahead): ADX at least adx_min with the DI on its side, a breakout beyond the previous day''s high or low or the opening range, the fast average over the slow on its side, NIFTY moving its way since the open (and, when listed, Supertrend, Fisher, a Proven or Small edge grade). It alerts only when at least min_agree of the listed components agree and every required one does; otherwise it is logged Not alerted with each reason (no Desk row). A close records its best score first. Optional count limits max_alerts_per_close and max_alerts_per_session are absent (owner 10 Nov 2026: the list is short because only the strongest pass, not by a count); min_di_gap (optional) asks the DI lead to exceed it. Alerts on the owner''s own positions are not part of this lane and never limited.) scanner_feed (owner 12 Nov 2026, experimental, false by default): true lets a stock on the scanner''s Next up shortlist reach the lane as a watch-list row when its candle closes beyond its level; false keeps the baseline exactly as before.'
   unit: block
   range: 'pick_candle_minutes 1-60; max_retry_closes 1-10; quote_max_age_s 1-120; max_half_spread_pct 0.05-10 and 2 x it at most risk.yaml option_quality.max_bid_ask_spread_percent; min_oi_lots 0-100000 and at least risk.yaml option_quality.min_option_oi; min_volume_lots 0-100000 and at least risk.yaml option_quality.min_option_volume; order_lots a whole number 1-100; min_minutes_left 0-120; delays 1-120 s; qualification: components and required from adx supertrend breakout ema fisher edge market; min_agree 0 to the number listed; adx_min 0-100; periods 2-50; max_alerts_per_session 1-1000; max_alerts_per_close 1-1000; regime_bars 50-2000 closed 5-minute bars; scanner_feed true or false'
   risk_class: TRADING_RULE
@@ -8325,7 +8325,7 @@ settings:
   enforcement: ENFORCED
   decided_by: USER
   how_to_change: 'Ask your developer or assistant to make the change.'
-  note: 'House values chosen by the owner on 8 Nov 2026; no primary source and no replay calibration yet. T-3514 (14 Nov 2026, UNCALIBRATED): max_half_spread_pct 1.5 -> 1.0 so the lane''s full spread (2 x half) equals the approval''s max_bid_ask_spread_percent 2.0: the Desk shows a lane row Ready to take only on the approval''s OK quote (desk_action._lane_live), so a lane alert between 2 % and 3 % full spread was sent but could never be taken; order_lots 1 = the size every lane alert is priced at (execution cost per lot, scenarios risk.lots 1), no measured fill sizes yet. T-3558 (14 Nov 2026, UNCALIBRATED): min_oi_lots 100 -> 250 and min_volume_lots 100 (new) = the approval''s risk.yaml option_quality min_option_oi 250 and min_option_volume 100 (both lots; a quote with no volume is never OK there), for the same reason: a lane alert the approval refuses could never be taken. Qualification: Tuned in-sample on two replayed sessions only (23 and 26 Oct 2026, backtest.sandbox.lane_check + lane_outcome, the same inputs before and after): a small sample, not a calibration; the values stay UNCALIBRATED until a wider replay proves them.'
+  note: 'House values chosen by the owner on 8 Nov 2026; no primary source and no replay calibration yet. T-3514 (14 Nov 2026, UNCALIBRATED): max_half_spread_pct 1.5 -> 1.0 so the lane''s full spread (2 x half) equals the approval''s max_bid_ask_spread_percent 2.0: Ideas shows a lane row Ready to take only on the approval''s OK quote (desk_action._lane_live), so a lane alert between 2 % and 3 % full spread was sent but could never be taken; order_lots 1 = the size every lane alert is priced at (execution cost per lot, scenarios risk.lots 1), no measured fill sizes yet. T-3558 (14 Nov 2026, UNCALIBRATED): min_oi_lots 100 -> 250 and min_volume_lots 100 (new) = the approval''s risk.yaml option_quality min_option_oi 250 and min_option_volume 100 (both lots; a quote with no volume is never OK there), for the same reason: a lane alert the approval refuses could never be taken. Qualification: Tuned in-sample on two replayed sessions only (23 and 26 Oct 2026, backtest.sandbox.lane_check + lane_outcome, the same inputs before and after): a small sample, not a calibration; the values stay UNCALIBRATED until a wider replay proves them.'
 - id: rules.option_lane_regime
   group: rules
   source:
@@ -9243,7 +9243,7 @@ settings:
     source: https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm
     retrieved: '2026-11-04'
   label: 'Event calendar (RBI policy, Budget, results)'
-  meaning: Dated events the option guide flags as EVENT_IN_WINDOW and the Dashboard Events card shows. Entries only from an official page with its URL and retrieved date (T-483 RBI MPC 2026-27; T-2684, 4 Nov 2026, MoSPI release calendar and US FOMC calendar). Annotates, never blocks.
+  meaning: Dated events the option guide flags as EVENT_IN_WINDOW and the Home Events card shows. Entries only from an official page with its URL and retrieved date (T-483 RBI MPC 2026-27; T-2684, 4 Nov 2026, MoSPI release calendar and US FOMC calendar). Annotates, never blocks.
   unit: list
   range: date, kind, label, symbols, source, retrieved (verified optional) per entry
   risk_class: DISPLAY
@@ -9572,7 +9572,7 @@ settings:
   default:
     clear_margin: 0.05
   label: 'Approaching alerts: clear buffer'
-  meaning: 'An open Stop or Target approaching alert on the Desk clears only when the price has moved back this share of
+  meaning: 'An open Stop or Target approaching alert in Ideas clears only when the price has moved back this share of
     the distance beyond its line (stop 0.25 clears above 0.30, target 0.15 above 0.20), so a price sitting on the line
     raises it once instead of firing and clearing every minute.'
   unit: fraction of the entry-to-level distance
@@ -10316,7 +10316,7 @@ settings:
     templates: [IRON_CONDOR, LONG_STRADDLE, BULL_CALL_DEBIT, BEAR_PUT_DEBIT, BULL_PUT_CREDIT, BEAR_CALL_CREDIT]
     lots: 1
     max_loss_share_of_room: 1.0
-  label: Strategy ideas on the Desk
+  label: Strategy ideas in Ideas
   meaning: 'T-3612 (owner 14 Nov 2026). Ready multi-leg setups proposed on the live index option chains at the bar closes on the every_minutes grid: which underlyings, which research templates (neutral ones always, directional ones on the NIFTY trend side), the nearest expiry at least min_days_to_expiry days away, lots per leg, and the advisory fits-budget share of today''s Room. Posted as INFO "Strategy idea" alerts labelled NOT CERTIFIED; never takeable, never an order.'
   unit: block
   range: see keys
@@ -10728,7 +10728,7 @@ code_constants:
   - {file: core/ideas/ideas/next_up.py, class: OPERATIONS, names: ["READ_BUDGET_S", "READ_CONCURRENCY", "SEED_CANDLES"],
      reason: "owner 12 Nov 2026: the Next up scanner's read bounds (collector reads in flight, a close's read budget, the earlier candles already held that warm ADX)"}
   - {file: core/ideas/desk_view.py, name: NEXT_UP_SHOWN, class: DISPLAY,
-     reason: "owner 12 Nov 2026: names on the Desk's one Next up line (the rest of the shortlist is in the scanner's view)"}
+     reason: "owner 12 Nov 2026: names in Ideas's one Next up line (the rest of the shortlist is in the scanner's view)"}
   - {file: core/ideas/data_integrity.py, name: OPTION_TICK, class: MARKET_FACT, value: 0.05, status: UNVALIDATED,
      meaning: "NSE index option tick size; a sane two-sided book is at least one tick wide (comment cites Kite quote depth; citation not recorded here)"}
   - {file: core/ideas/family_evidence.py, name: DEFAULT_MIN_N, class: TRADING_VALUE, value: 30, status: UNCALIBRATED,

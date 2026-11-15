@@ -1,7 +1,7 @@
 """T-3310 (owner 12 Nov 2026: "make sure their alerts reach the Desk on priority and with alerts"): the ideas service reads
 the night's paper priority list (ideas/ideas/priority_list.py, written by backtest.research.priority) and
 
-* ranks a listed setup's idea first inside its band on the Desk, with a "Priority: ... on paper" chip whose title and first
+* ranks a listed setup's idea first inside its band in Ideas, with a "Priority: ... on paper" chip whose title and first
   line are the evidence; its band and status are unchanged (priority never makes an idea Ready);
 * stamps the setup's idea alerts with ``priority`` {label, evidence} and the list's rank weight, and the feed keeps it;
 * lists nothing from a missing, foreign or expired list.

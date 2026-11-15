@@ -512,7 +512,7 @@ def dismiss(conn: sqlite3.Connection, keys: Iterable[str], *, by: str = "operato
     keys = [str(k) for k in keys if str(k or "").strip()]
     mapping = resolve_keys(conn, keys)
     out = {"dismissed": [], "acked": [], "skipped": [k for k in keys if k not in mapping]}
-    # the one alert of a stock and side: clearing it clears the signals folded under it; each stays in history and on the Desk
+    # the one alert of a stock and side: clearing it clears the signals folded under it; each stays in history and in Ideas
     for member in signal_groups.members_of(conn, set(mapping.values())):
         keys.append(member)
         mapping[member] = member
@@ -1033,7 +1033,7 @@ def report_monitoring_in(conn: sqlite3.Connection, causes: list[str], now: datet
     if causes:
         bucket = int(now.timestamp() // 60)   # one evidence ref per minute (bounded audit rows)
         fact = Fact(kind=MONITORING_FAILED, subject=MONITOR_SUBJECT, severity="action", producer=MONITOR,
-                    producer_ref=f"monitor:{bucket}", at=now, title="Desk monitoring failed",
+                    producer_ref=f"monitor:{bucket}", at=now, title="Ideas monitoring failed",
                     detail={"causes": sorted(causes), **(detail or {})})
     else:
         fact = Fact(kind=MONITORING_FAILED, subject=MONITOR_SUBJECT, severity="action", producer=MONITOR,
@@ -1432,7 +1432,7 @@ def _hold_for_confirmation(conn: sqlite3.Connection, item: dict, fact: Fact, now
     if track is None:
         track = lifecycle.new_track(lifecycle.Observation(str(fact.idea_id), False, label=str(fact.title or "")),
                                     session, fact.kind)
-        track.update(held_ref=item["event_id"], words="Confirming: waiting for the Desk's re-check")
+        track.update(held_ref=item["event_id"], words="Confirming: waiting for the Ideas re-check")
         _save_track(conn, track, now)
     return {"alert_id": None, "alert_key": None, "decision": lifecycle.CONFIRMING, "reason": "held for confirmation",
             "state": None}

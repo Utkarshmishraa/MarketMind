@@ -9,10 +9,10 @@ from shared.observability.console_text import sentence, text_line
 
 
 def test_known_events_read_as_sentences_and_unknown_ones_as_words():
-    assert sentence('monitor_build_slow total_s=1.296 view=full') == 'Desk refresh took 1.296 s (target under 1 s) (view full)'
+    assert sentence('monitor_build_slow total_s=1.296 view=full') == 'Ideas refresh took 1.296 s (target under 1 s) (view full)'
     # owner 20 Oct: the line names the slowest part of the refresh in words
     assert sentence('monitor_build_slow total_s=1.340 view=full segment=all annotate=0.170 annotate.config=0.158 build=0.951 '
-                    'quote_feed=0.020 render=0.110') == 'Desk refresh took 1.340 s (target under 1 s); slowest part: building the list 0.95 s'
+                    'quote_feed=0.020 render=0.110') == 'Ideas refresh took 1.340 s (target under 1 s); slowest part: building the list 0.95 s'
     assert sentence('kite_session_invalid', 'kite_session_invalid').startswith('Kite session is not valid')
     assert sentence('schema_migrated table=ideas rows=3') == 'Schema migrated: table ideas, rows 3'
     assert sentence('Connection error: 1006 - closed') == 'Connection error: 1006 - closed'   # plain text stays
@@ -24,7 +24,7 @@ def test_known_events_read_as_sentences_and_unknown_ones_as_words():
 def test_text_line_is_the_level_and_one_sentence_docker_shows_time_and_container():
     line = text_line({'ts': '2026-10-20T04:05:02.318+00:00', 'level': 'WARNING', 'service': 'ORCHESTRATOR',
                       'logger': 'ideas.ideas.router', 'message': 'monitor_build_slow total_s=0.5'})
-    assert line == 'WARN  Desk refresh took 0.5 s (target under 1 s)'   # owner 20 Oct: no repeated time/service/logger
+    assert line == 'WARN  Ideas refresh took 0.5 s (target under 1 s)'   # owner 20 Oct: no repeated time/service/logger
 
 
 def _emit(monkeypatch, fmt, message):

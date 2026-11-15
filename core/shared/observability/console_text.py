@@ -1,7 +1,7 @@
 """T-1138 (owner 20 Oct 2026: "instead of json i want human readable text of what is happening with the system ... output
 text and then save json for urself"): one plain-English console line per log record, for `docker logs`.
 
-    WARN  Desk list was slow to build: 1.30 s
+    WARN  Ideas list was slow to build: 1.30 s
 
 Docker already shows the time and the container (owner 20 Oct: "extra time, service name, extra details can be trimmed
 and make it more informative like what the system is doing for the user"), so the line is the level and one sentence.
@@ -16,7 +16,7 @@ LEVEL = {'DEBUG': 'DEBUG', 'INFO': 'INFO', 'WARNING': 'WARN', 'ERROR': 'ERROR', 
 
 # The frequent events (live logs, 20 Oct) in plain words; {name} is filled from the message's key=value pairs.
 PHRASES = {
-    'monitor_build_slow': 'Desk refresh took {total_s} s (target under 1 s)',
+    'monitor_build_slow': 'Ideas refresh took {total_s} s (target under 1 s)',
     'premarket_plan_source_unavailable': 'Pre-market plan: a source is unavailable',
     'side_store_migration': 'Database: side store migrated',
     'schema_bootstrap_started': 'Database: checking tables',
@@ -44,13 +44,13 @@ PHRASES = {
     'backtest_rebuild_started': '{line}', 'backtest_rebuild_heartbeat': '{line}',
     'backtest_rebuild_finished': '{line}', 'backtest_rebuild_stopped': '{line}',
     'backtest_gate_verdict': 'Gate {outcome} for {family} on {symbol}: {reason} (policy {policy_version}, {mode})',
-    'desk_action': 'Desk {action} on {symbol}',
+    'desk_action': 'Ideas {action} on {symbol}',
     'ws_connected': 'Kite live feed connected',
     'backtest_gate_certify_started': 'Research: certification run started',
     'backtest_gate_certify': 'Research: certification run finished',
     'backtest_gate_cache_started': 'Research: gate cache build started',
     'backtest_gate_cache_written': 'Research: gate cache written',
-    # Spec 16 (market data, infrastructure, Desk monitoring): one line per state change, never per tick
+    # Spec 16 (market data, infrastructure, Ideas monitoring): one line per state change, never per tick
     'ws_disconnected': 'Kite live feed {state}',
     'ws_stale': 'Kite live feed silent for {age_s} s (reconnecting)',
     'gap_refilled': 'Market data gap refilled: {refilled} of {symbols} symbols',
@@ -62,9 +62,9 @@ PHRASES = {
     'queue_spilled': 'Market data queue full: {spilled} ticks saved to disk instead (none lost)',
     'worker_failing': 'Service degraded: {worker} is failing',
     'worker_recovered': 'Service recovered: {worker} works again',
-    'desk_monitoring': 'Desk monitoring of {symbol}: {from_state} -> {to_state}',
+    'desk_monitoring': 'Ideas monitoring of {symbol}: {from_state} -> {to_state}',
     'alert_fired': 'Alert {kind} on {subject}',
-    'monitoring_recovered': 'Desk monitoring works again',
+    'monitoring_recovered': 'Ideas monitoring works again',
 }
 STAGE_WORDS = {'build': 'building the list', 'annotate': 'checking each idea', 'quote_feed': 'reading quotes',
                'render': 'preparing the page'}
@@ -106,7 +106,7 @@ def _words(event: str) -> str:
 
 
 def sentence(message: str, event: str | None = None, fields: dict | None = None) -> str:
-    """'monitor_build_slow total_s=1.2 view=full' -> 'Desk list was slow to build: 1.2 s (view full)'.
+    """'monitor_build_slow total_s=1.2 view=full' -> 'Ideas list was slow to build: 1.2 s (view full)'.
     T-1196: ``fields`` (the record's structured fields) fill a phrase's {placeholders} too, so an event whose values
     arrive as fields never prints braces; fields a phrase used are not repeated."""
     return _render(message, event, fields)[0]
@@ -125,7 +125,7 @@ def _render(message: str, event: str | None, fields: dict | None) -> tuple[str, 
                   and re.fullmatch(r'[0-9.]+', v)}
         if stages:
             worst = max(stages, key=stages.get)
-            return (f"Desk refresh took {pairs.get('total_s', '?')} s (target under 1 s); slowest part: "
+            return (f"Ideas refresh took {pairs.get('total_s', '?')} s (target under 1 s); slowest part: "
                     f"{STAGE_WORDS.get(worst, worst.replace('_', ' '))} {stages[worst]:.2f} s"), set()
     if name in PHRASES and PHRASES[name] == '{line}' and fields.get('line'):   # T-3417: a ready plain sentence
         return str(fields['line']), set(fields)

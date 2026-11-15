@@ -20,7 +20,7 @@ from pathlib import Path
 
 from ideas.alerts import lifecycle
 
-LABEL = "RECONSTRUCTED from the recorded Desk verdict log (SIMULATED replay of the alert lifecycle)"
+LABEL = "RECONSTRUCTED from the recorded Ideas verdict log (SIMULATED replay of the alert lifecycle)"
 
 
 def _has(conn: sqlite3.Connection, table: str) -> bool:
@@ -49,7 +49,7 @@ def block(db: Path, session: date, cfg: dict | None = None) -> dict:
                                   " ORDER BY id", (day,)):
                 live.setdefault(str(r["idea_id"]), r["at"])
     if not verdicts:
-        return {"state": "EMPTY", "reason": "no Desk verdicts were recorded that day", "label": LABEL}
+        return {"state": "EMPTY", "reason": "no Ideas verdicts were recorded that day", "label": LABEL}
     got = lifecycle.replay(verdicts, cfg, day, end=_session_end(session))
     ideas = []
     for idea_id, one in sorted(got.items()):

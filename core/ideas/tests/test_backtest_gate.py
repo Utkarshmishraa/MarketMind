@@ -357,7 +357,7 @@ def test_a_night_that_could_not_write_reads_not_available_and_still_saves(tmp_pa
 
 def test_advisory_hold_routes_exactly_as_with_the_gate_off(tmp_path, gate_root, monkeypatch):
     """A HELD idea still reaches PENDING_APPROVAL with the same category, title, message, risk-gate verdict and
-    Desk listing as with the gate off; only the payload gains the stored verdict."""
+    Ideas listing as with the gate off; only the payload gains the stored verdict."""
     # T-229: these fixtures are dated in the past; pin the lapse clock inside their session so the queue rules
     # (which would otherwise lapse them) do not change what this test checks.
     from ideas.ideas import monitor

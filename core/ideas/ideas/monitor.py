@@ -585,7 +585,7 @@ def _auto_link(store, positions: list[dict], now: datetime, cfg: dict) -> dict[s
 
 
 ALERT_LINK_REASON = ("linked automatically: your buy on the exact contract of the idea alerted at {alert} today "
-                     "(bought {entered}); you did not approve it on the Desk")
+                     "(bought {entered}); you did not approve it in Ideas")
 
 
 def alert_matches(store, positions: list[dict], now: datetime, cfg: dict) -> dict[str, dict]:
@@ -643,13 +643,13 @@ def alert_matches(store, positions: list[dict], now: datetime, cfg: dict) -> dic
         taken = [i for i in idea_ids if i in linked_ideas]
         if len(idea_ids) > 1:
             reason = (f"not linked: {len(idea_ids)} alerted ideas on this exact contract today "
-                      f"({', '.join(idea_ids)}); which one you took cannot be told apart, link it on the Desk")
+                      f"({', '.join(idea_ids)}); which one you took cannot be told apart, link it in Ideas")
         elif taken:
             reason = (f"not linked automatically: idea {taken[0]} on this contract already has a "
                       f"{linked_ideas[taken[0]]} link")
         elif len(per_idea[idea_ids[0]]) > 1:
             reason = (f"not linked: {len(per_idea[idea_ids[0]])} open positions on this contract match idea "
-                      f"{idea_ids[0]}; link the one you took on the Desk")
+                      f"{idea_ids[0]}; link the one you took in Ideas")
         elif ideas.get(idea_ids[0]) is None:
             reason = f"not linked: idea {idea_ids[0]} is not in the idea store"
         else:
@@ -2119,7 +2119,7 @@ HELD_QUOTE_BUDGET_S = 0.8  # the held cards' display-quote read never holds a De
 
 async def held_display_quotes(store, cfg: dict, now: datetime) -> dict[str, dict]:
     """T-2112 / T-1314 (redo of T-1972, reverted 29 Oct): {event_id: quote_display} for the held lane's option cards
-    (Watch only on the Desk), from the SAME function the watch / notice cards use (liquidity.attach_display_quotes: one
+    (Watch only in Ideas), from the SAME function the watch / notice cards use (liquidity.attach_display_quotes: one
     no-wait read of the stream and the cache, LIVE / STALE / LAST_TRADE with bid, ask and age, UNAVAILABLE with the
     reason; off-market MARKET_CLOSED with the last premium and its time, nothing fetched). Root cause of "no live quote"
     on every held card: the lane was read in _monitor_finish after the cards were quoted, so no held card ever reached a

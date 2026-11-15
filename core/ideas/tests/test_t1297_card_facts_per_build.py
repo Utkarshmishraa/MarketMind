@@ -1,4 +1,4 @@
-"""T-1297 (live 22 Oct 10:48, ~50 pending option cards): "Desk refresh took 3.4-8.8 s; slowest part: checking each idea".
+"""T-1297 (live 22 Oct 10:48, ~50 pending option cards): "Ideas refresh took 3.4-8.8 s; slowest part: checking each idea".
 The raw monitor_build_slow lines (Operations events, read-only) named the stage: annotate.row.card_facts summed 13-26 s
 per build (annotate.rows 2.3-3.9 s wall at ANNOTATE_CONCURRENCY 8), against backtest 0.1-0.9, option_quote 0.1-2.0 and
 risk_gate 0.2-0.7.

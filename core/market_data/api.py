@@ -222,7 +222,7 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
         try:
             result = await sources.indices()
         except KiteError as exc:
-            # T-1086 (live Sat 24 Oct: Kite login expired; the Dashboard said 'Not available' while /chart showed
+            # T-1086 (live Sat 24 Oct: Kite login expired; the Dashboard said 'Not available' while /charts showed
             # Friday): out of session the last completed session's close answers, labelled KITE_LAST_SESSION
             fallback = await data.last_session_indices(str(exc))
             if fallback is None:

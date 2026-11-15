@@ -1,6 +1,6 @@
 """T-1515 (owner 23 Oct 2026 22:45: "response time of each page is too slow"): every read the Desk makes on load
 answers inside the decisions service's per-endpoint budget (core/config/ui/perf-budget.json apiP95Ms.ideas; the first
-Desk snapshot build inside pages.desk.refreshP95Ms; one config, no literal here) on the 9 Oct-sized SIMULATED desk
+Desk snapshot build inside pages.ideas.refreshP95Ms; one config, no literal here) on the 9 Oct-sized SIMULATED desk
 fixture.
 
 The budget is a p95 over a few reads per endpoint, so one scheduler hiccup on a loaded machine does not fail it; a
@@ -21,10 +21,10 @@ pytestmark = pytest.mark.timing   # T-1709: asserts wall-clock time; the release
 
 BUDGET = json.loads((Path(__file__).resolve().parents[2] / "config" / "ui" / "perf-budget.json").read_text("utf-8"))
 API_P95_MS = BUDGET["apiP95Ms"]["ideas"]
-DESK_REFRESH_MS = BUDGET["pages"]["desk"]["refreshP95Ms"]
+DESK_REFRESH_MS = BUDGET["pages"]["ideas"]["refreshP95Ms"]
 API = "/api/ideas"
 # The Desk page's reads (T-3266: its one prepared view) and the shell's beside it, each read once per poll; the Charts
-# Desk list's monitor view and lists ride along as the other heavy ideas reads of a page load.
+# Ideas list's monitor view and lists ride along as the other heavy ideas reads of a page load.
 DESK_READS = [
     f"{API}/desk/view", f"{API}/monitor?mode=live&view=alerts", f"{API}/monitor?mode=live&view=desk",
     f"{API}/premarket-plan", f"{API}/session/mode", f"{API}/risk-budget", f"{API}/risk-day",
@@ -54,7 +54,7 @@ def test_desk_load_reads_answer_inside_the_endpoint_budget(realistic):
                        f"(HTTP {statuses[u]})" for u, s in timings.items())
     print(f"T-1515 Desk load reads (budget p95 {API_P95_MS} ms):\n{report}")
     assert all(code < 500 for code in statuses.values()), report
-    # the first /monitor read builds the Desk snapshot: that is the Desk refresh (pages.desk.refreshP95Ms); every read
+    # the first /monitor read builds the Desk snapshot: that is the Desk refresh (pages.ideas.refreshP95Ms); every read
     # after it, and every other read, is held to the endpoint budget
     cold = timings[DESK_READS[0]][0]
     assert cold <= DESK_REFRESH_MS, f"first Desk snapshot build {cold:.0f} ms > {DESK_REFRESH_MS} ms:\n{report}"

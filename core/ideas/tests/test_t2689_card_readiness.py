@@ -3,7 +3,7 @@ review local-data/reviews/2026-11-02-alerts-vs-trades.txt). The replayed 2 Nov c
 
 * T-2689: from 12:31 NIFTY broke its 5-minute swing low (23,329.30, the 12:20 bar) and fell to 23,212 by 13:35, yet every
   bullish card read "with the trend" because the check compared NIFTY with its open (+0.4%). A bullish activation then is
-  now "Against the market now": stored as information only and Watch only on the Desk, with the reason.
+  now "Against the market now": stored as information only and Watch only in Ideas, with the reason.
 * T-2690: KEI 3900 CE (ACTIVATED for the 14:46 bar, levels from 12:24) was re-offered as decidable at 15:00, 15 min
   before the 15:15 plan exit; now it is not, and a card whose premium ran +6% is greyed "Premium already ran".
 * T-2692: CGPOWER's entry reached the inbox 34 min after its bar through a history-conflict successor, which the late

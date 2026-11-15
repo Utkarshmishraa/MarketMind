@@ -37,7 +37,7 @@ INSTRUMENTS_PATH = Path(__file__).resolve().parents[1] / "config" / "instruments
 LABEL = "SIZING FACTS - account facts from your Kite margins and the contract; information only, not an approved limit"
 DECIDES = "nothing: personal limits are advisory (D-006); this block is information only"
 # T-2509: Kite's order-margin calculation is read for ONE selected idea (POST /risk-budget/size), never per list card
-MARGIN_NOT_READ = ("the margin one lot needs comes from Kite's margin calculation for the selected idea (the Desk Size "
+MARGIN_NOT_READ = ("the margin one lot needs comes from Kite's margin calculation for the selected idea (the Ideas Size "
                    "card); it is not read for every card")
 
 

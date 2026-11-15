@@ -77,7 +77,7 @@ retired:
 
 idea_flow:
   # T-3092 (owner 6 Nov 2026: "have some mechanism in place to control the flow but dont block them all"). Every idea always
-  # has its row in the alert box and on the Desk; this controls only how loudly it arrives. In each window the highest-ranked
+  # has its row in the alert box and in Ideas; this controls only how loudly it arrives. In each window the highest-ranked
   # rings_per_window ideas ring one by one; the rest share one notice ("+6 more bullish ideas") with one sound. A Ready,
   # verified idea always rings on its own. An idea with no rank falls into the notice, never into silence. An invalid block
   # disables the load control (alerts.yaml rule) and then every idea rings. UNCALIBRATED. Window: evidence review 6 Nov 2026
@@ -95,13 +95,13 @@ idea_flow:
   rank_weights: {priority: 16, verified: 8, low_cost: 4, shown_last: -8}   # priority: a setup on the paper priority list (priority_list) first
 
 priority_list:
-  # Owner 12 Nov 2026 ("check other such eligible candidates and make sure their alerts reach the Desk on priority and with
+  # Owner 12 Nov 2026 ("check other such eligible candidates and make sure their alerts reach Ideas on priority and with
   # alerts"): the ONE rule that puts a setup (an idea family or a My strategy) on the paper priority list. Re-scored every night
   # by the lane_scorecard job (backtest/research/priority.py) over the paper ledger's LIVE closed option rows priced on a
   # recorded quote, each replayed under the stress execution model. Eligible (PAPER LEADER; T-3364: not the research library tier) when ALL hold: min_trades stress-judged
   # trades over min_sessions sessions; the stress replay covers min_stress_coverage of its trades; paper net and stress net above
   # zero; both halves of its sessions above zero under stress; its worst stress day loses at most max_worst_day_share of its stress
-  # net. PAPER STRONG also needs the proven block. A listed setup's alerts rank first on the Desk, carry "Priority: ... on paper" with
+  # net. PAPER STRONG also needs the proven block. A listed setup's alerts rank first in Ideas, carry "Priority: ... on paper" with
   # the evidence and always ring; priority never passes a quality or approval check. The list counts for valid_sessions sessions
   # after the night it was built. UNCALIBRATED: numbers chosen before reading the result (12 Nov 2026), no primary source.
   lookback_sessions: 40

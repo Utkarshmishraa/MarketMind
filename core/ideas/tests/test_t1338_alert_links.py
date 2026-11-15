@@ -3,7 +3,7 @@ contracts of alerted LIVE ideas (750ba83d, 098a1bf6, 81141d5b) minutes after the
 Desk and the review could not compare the fill with MIA's plan and the Tracker planned each fill again.
 
 Root cause: the only automatic link (monitor.auto_link, AUTO_SYMBOL) matches a position to a WAITING_ENTRY link, and a
-WAITING_ENTRY link exists only after the card is approved on the Desk (create_link_on_approval). None of the three
+WAITING_ENTRY link exists only after the card is approved in Ideas (create_link_on_approval). None of the three
 cards was approved, so there was nothing to match; the exact-contract match existed only as a read-only hint
 ("matches MIA idea (not approved)") and as personal_match's derived SESSION_MATCH, never as a link.
 
