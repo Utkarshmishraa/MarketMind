@@ -6,7 +6,7 @@
 # shared code, every changed source file reached by a test). Then, on a git archive of the exact commit and at low CPU
 # and I/O priority (nice 15, ionice idle, HOTFIX_JOBS processes) so the live stack keeps its cores, only the changed
 # area runs: the service's selected pytest files (+ contract tests), desk JS node tests, web: the reached vitest files
-# (all when none reaches a changed file), and the ops guards, all at once in the parallel phase (T-1253, 29 Oct: the ops
+# (all when none reaches a changed file) and the web type check (T-3652), and the ops guards, all at once in the parallel phase (T-1253, 29 Oct: the ops
 # guards ran last on their own, 24 s on every hotfix); then the TIMING files one per process, one after the other.
 # Evidence: local-data/deploy-smoke/hotfix/<UTC stamp>-<sha8>-<service>/ (plan.txt, changed.txt, gate.log) and one row
 # in local-data/deploy-smoke/hotfix/log.tsv. The full release gate still runs on the same SHA after the change freeze.
@@ -70,7 +70,7 @@ get() { awk -F'\t' -v k="$1" '$1 == k {print $2}' "$OUT/plan.txt"; }
 while IFS= read -r w; do [ -n "$w" ] && say "[hotfix-check] WARNING: $w"; done < <(get WARN)
 read -r -a PYT <<<"$(get PYTEST)"; read -r -a PYTT <<<"$(get PYTEST_TIMING)"; RUN_DIR="$(get RUN_DIR)"
 read -r -a NODE <<<"$(get NODE)"; read -r -a JSC <<<"$(get JSCHECK)"; read -r -a VIT <<<"$(get VITEST)"
-read -r -a OPS <<<"$(get OPS)"
+read -r -a OPS <<<"$(get OPS)"; TC="$(get TYPECHECK)"   # T-3652: the client's tsconfig on a web change
 FAILED="$WORK/failed"; : >"$FAILED"   # a file, so checks run in background subshells count too
 fail() { echo "$1" >>"$FAILED"; }
 check() {   # name, dir, command...   at low priority, output to $WORK/<name>.log
@@ -114,10 +114,13 @@ fi
 for f in "${JSC[@]}"; do (node --check "$S/$f") >/dev/null 2>&1 && say "[PASS] node --check $f" || { say "[FAIL] node --check $f"; fail js-syntax; }; done
 [ "${#NODE[@]}" -gt 0 ] && check "desk node tests" "$S/core" node --test "${NODE[@]#core/}" &
 link_modules() { mkdir -p "$2"; for e in "$1"/* "$1"/.bin; do [ -e "$2/$(basename "$e")" ] || ln -sn "$e" "$2/$(basename "$e")"; done; }
-if [ "${#VIT[@]}" -gt 0 ]; then
+if [ "${#VIT[@]}" -gt 0 ] || [ -n "$TC" ]; then
   [ -f "$S/scripts/nm-cache.sh" ] && { . "$S/scripts/nm-cache.sh"; CLIENT_NM="$(nm_for "$S/core/web" "$CLIENT_NM")"; }
   [ -n "$CLIENT_NM" ] && link_modules "$CLIENT_NM" "$S/core/web/node_modules"
 fi
+# T-3652 (follow-up of T-3643): a web hotfix also runs the web type check, TypeScript only (the deploy's image build
+# fails on a TypeScript error the Vitest files never see), whatever deploy/ops.conf PLAYWRIGHT_OFF_UNTIL says
+[ -z "$TC" ] || check "web type check ($TC)" "$S/core/web" timeout 300 node "$S/scripts/web-typecheck.cjs" . &
 # T-2123: no Playwright and no next build in the release path (the deploy builds the image before it replaces anything;
 # the nightly full suite runs the specs); VITEST ALL = no unit test reaches a changed file, so every vitest file runs
 if [ "${VIT[*]:-}" = ALL ]; then check "mia-client vitest (all files)" "$S/core/web" timeout 600 ./node_modules/.bin/vitest run &
