@@ -1,8 +1,8 @@
 .kiteCards { grid-column: 1; grid-row: 3; min-width: 0; min-height: 0; overflow: auto; scrollbar-width: thin; }
 /* T-1394 (t1095 root cause): the 700 px table minimum is deleted; it forced a sideways scroll inside the Kite holdings card */
-.kiteCards th { position: sticky; top: 0; z-index: 1; background: var(--surface-soft); color: var(--muted); font-size: 11px; white-space: nowrap; }
+.kiteCards th { position: sticky; top: 0; z-index: 1; background: var(--surface-soft); color: var(--muted); font-size: var(--f12); white-space: nowrap; }
 .kiteCards td { border-bottom: 1px solid var(--border); white-space: nowrap; }
-.kiteCards table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.kiteCards table { width: 100%; border-collapse: collapse; font-size: var(--f12); }
 .kiteCards :is(th, td) { padding: 9px; text-align: right; }
 .kiteCards :is(th, td):first-child { text-align: left; }
 .pnlTrack { display: block; height: 4px; margin-top: 4px; overflow: hidden; border-radius: 4px; background: var(--border); }
@@ -20,7 +20,7 @@
   .kiteCards tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 8px; padding: 8px; border: 1px solid var(--border); border-radius: 7px; min-width: 0; }
   .kiteCards td { padding: 0; border-bottom: 0; text-align: left; white-space: normal; overflow-wrap: break-word; min-width: 0; }
   .kiteCards td:first-child { grid-column: 1 / -1; font-weight: 600; }
-  .kiteCards td[data-label]::before { content: attr(data-label); display: block; color: var(--muted); font-size: 11px; }
+  .kiteCards td[data-label]::before { content: attr(data-label); display: block; color: var(--muted); font-size: var(--f12); }
 }
 
 /* T-1402 (T-1394 spec 6.3): Trades › Holdings on the one-layout template; the zones size from the layout tokens. */

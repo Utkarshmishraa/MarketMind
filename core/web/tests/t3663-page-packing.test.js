@@ -152,4 +152,15 @@ describe('T-3663 one packing rule for every page (System is the reference)', () 
       if (/max-height/.test(r.body)) expect(r.body, r.sel).toMatch(/overflow:\s*auto/);
     }
   });
+
+  // owner 16 Nov 2026 (some pages polished, others dull): every card face takes its text sizes from the one type scale
+  // System uses (--f12 / --f14 / --f16 / --f20, ui-tokens.css); 138 literal px sizes on 13 stylesheets on the old code
+  it('card-face stylesheets use the shared type scale, never a literal px font size', () => {
+    const OTHERS = /^components\/(shell|alerts-global|chart|market-insight|development|system\/accounts)\/|DevelopmentBoard/;
+    const literal = [];
+    for (const f of walk('components').filter(x => !OTHERS.test(x))) {
+      for (const r of rules(read(f))) if (/font-size:\s*\d+px/.test(r.body)) literal.push(`${f} ${r.sel}`);
+    }
+    expect(literal).toEqual([]);
+  });
 });

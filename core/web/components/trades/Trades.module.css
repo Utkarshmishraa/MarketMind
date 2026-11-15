@@ -1,5 +1,5 @@
 /* Owner 8 Nov 2026 (Trades rebuild): the one Trades page. Colours are the shared tokens only (ui-tokens). */
-.scope { color: var(--text); font-family: var(--font-sans); font-size: 14px; line-height: 1.42; height: 100%; min-height: 0; }
+.scope { color: var(--text); font-family: var(--font-sans); font-size: var(--f14); line-height: 1.42; height: 100%; min-height: 0; }
 .scope *, .scope *::before, .scope *::after { box-sizing: border-box; }
 :where(.scope) button, :where(.scope) select, :where(.scope) input { font: inherit; color: inherit; }
 .scope input, .scope select { background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 1px 6px; min-height: var(--ctl-h); }
@@ -11,14 +11,14 @@
 .scope [data-testid='next-action'] b[data-tone='act'] { color: var(--act); }
 .scope [data-testid='next-action'] b[data-tone='ok'], .scope p[data-tone='ok'] { color: var(--ok, var(--up)); }
 .num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
-.dim { color: var(--faint); font-size: 13px; margin: 0; }
+.dim { color: var(--faint); font-size: var(--f14); margin: 0; }
 .grow { flex: 1 1 auto; }
 .pill { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px;
-  font-size: 13px; color: var(--muted); background: var(--panel2); white-space: nowrap; min-height: var(--ctl-h); cursor: pointer; }
+  font-size: var(--f14); color: var(--muted); background: var(--panel2); white-space: nowrap; min-height: var(--ctl-h); cursor: pointer; }
 .pill:hover { color: var(--text); }
 
 /* the list: a row is its pick button (name, money, facts) and its end (the status word and the ?) */
-.syncLine { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 12px; color: var(--muted); padding: 2px 0 6px; }
+.syncLine { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: var(--f12); color: var(--muted); padding: 2px 0 6px; }
 /* owner 10 Nov 2026: the row is the card; its status word and ? sit inside it, top right (the old list) */
 .row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 4px; align-items: start; margin-bottom: 4px;
   background: var(--panel); border: 1px solid var(--line); border-radius: 6px; min-width: 0; }
@@ -29,29 +29,29 @@
 .pick[data-active] { box-shadow: none; background: transparent; }
 .line { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; min-width: 0; }
 .line > .num { white-space: nowrap; }   /* T-3401: a row's money stays whole; the name beside it wraps */
-.name { font-weight: 700; font-size: 13px; overflow-wrap: break-word; min-width: 0; }
-.facts { display: flex; flex-wrap: wrap; gap: 2px 10px; font-size: 12px; color: var(--muted); }
-.facts small, .line small { color: var(--faint); font-size: 11px; }
+.name { font-weight: 700; font-size: var(--f14); overflow-wrap: break-word; min-width: 0; }
+.facts { display: flex; flex-wrap: wrap; gap: 2px 10px; font-size: var(--f12); color: var(--muted); }
+.facts small, .line small { color: var(--faint); font-size: var(--f12); }
 .end { display: flex; align-items: center; justify-content: flex-end; gap: 4px; padding: 4px 6px 0 0; }
 
 /* the ? and its one line */
 .help { display: inline-flex; align-items: baseline; gap: 4px; flex-wrap: wrap; }
 .helpButton { min-width: var(--ctl-h); min-height: var(--ctl-h); border: 1px solid var(--line); border-radius: 999px; background: var(--panel2);
-  color: var(--muted); font-size: 12px; line-height: 1; cursor: pointer; padding: 0 6px; }
-.helpLine { font-size: 12px; line-height: 1.4; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; }
+  color: var(--muted); font-size: var(--f12); line-height: 1; cursor: pointer; padding: 0 6px; }
+.helpLine { font-size: var(--f12); line-height: 1.4; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; }
 
 /* the cards */
 .fileHead { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 0 0 8px; }
-.subHead { margin: 10px 0 4px; font-size: 12px; letter-spacing: .06em; color: var(--faint); text-transform: uppercase; }
+.subHead { margin: 10px 0 4px; font-size: var(--f12); letter-spacing: .06em; color: var(--faint); text-transform: uppercase; }
 .factRows { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px 12px; margin: 0; }
 .factRows div { min-width: 0; }
-.factRows dt { font-size: 12px; color: var(--muted); }
+.factRows dt { font-size: var(--f12); color: var(--muted); }
 .factRows dd { margin: 0; overflow-wrap: break-word; }
-.list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 13px; }
+.list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: var(--f14); }
 .list li { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-.table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.table { width: 100%; border-collapse: collapse; font-size: var(--f14); }
 .table th, .table td { text-align: left; padding: 2px 6px; border-top: 1px solid var(--line); vertical-align: top; }
-.table small { display: block; color: var(--faint); font-size: 11px; }
+.table small { display: block; color: var(--faint); font-size: var(--f12); }
 /* a wide table scrolls inside its own box on a phone, never the page (T-1481) */
 .scroll { max-width: 100%; overflow-x: auto; }
 .kiteRow { display: grid; gap: 2px; padding: 4px 0; border-top: 1px solid var(--line); justify-items: start; }
@@ -59,8 +59,8 @@
 /* T-3284 Performance figures and the equity and drawdown chart (moved back from personal/TradeParts.module.css) */
 .kpis { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px 12px; margin: 8px 0; }
 .kpi { display: grid; gap: 1px; min-width: 0; }
-.kpi span { font-size: 12px; color: var(--muted); }
-.kpi small { font-size: 11px; color: var(--faint); overflow-wrap: break-word; }
+.kpi span { font-size: var(--f12); color: var(--muted); }
+.kpi small { font-size: var(--f12); color: var(--faint); overflow-wrap: break-word; }
 /* owner 12 Nov 2026: a figure and its small early mark on one line (shared chip, muted) */
 .kpiValue { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space); min-width: 0; }
 .early { color: var(--faint); background: var(--panel2); border-color: var(--line); font-weight: 400; }
@@ -73,17 +73,17 @@
 
 /* evening notes (moved with the card) */
 .panel { min-width: 0; }
-.panel h2 { margin: 0 0 8px; font-size: 13px; color: var(--faint); }
+.panel h2 { margin: 0 0 8px; font-size: var(--f14); color: var(--faint); }
 .noteForm { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 4px 0; }
 .noteList { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 4px; font-size: 13.5px; }
-.noteShots { margin-top: 8px; font-size: 13px; }
+.noteShots { margin-top: 8px; font-size: var(--f14); }
 
 /* T-2604: on a phone (layout.json bp.phone 599 px, or a short landscape screen) the loading line holds the screen until
    the one view lands, so the cards under the list never sit in view and jump */
 @media (max-width: 599px), (max-width: 1023px) and (max-height: 500px) and (orientation: landscape) {
   .listLoading { min-height: 100svh; }
 }
-.listBlock { margin: 8px 0 4px; font-size: 12px; }
+.listBlock { margin: 8px 0 4px; font-size: var(--f12); }
 .listBlock > summary { cursor: pointer; color: var(--muted); }
 
 /* Owner 12 Nov 2026: the open file as figures. The Targets & stop card is the old price ladder (one grid, rows on a
@@ -95,7 +95,7 @@
 .ladder[data-under='true'], .ladder[data-net='true'] { grid-template-columns: minmax(0, 1fr) auto auto auto auto; }
 .ladder[data-under='true'][data-net='true'] { grid-template-columns: minmax(0, 1fr) auto auto auto auto auto; }
 .ladderHead, .ladderRow { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: center; }
-.ladderHead { font-size: 11px; font-weight: 600; color: var(--faint); padding-bottom: 2px; }
+.ladderHead { font-size: var(--f12); font-weight: 600; color: var(--faint); padding-bottom: 2px; }
 .ladderHead span:first-child { padding-left: 16px; }
 .ladderHead span:not(:first-child), .ladderRow .num { text-align: right; white-space: nowrap; }
 .ladderRow { font-size: 12.5px; line-height: 18px; min-height: 22px; border-top: 1px dashed var(--line); }
@@ -110,28 +110,28 @@
 .ladderRow[data-kind='step'] .rung { width: 6px; height: 6px; margin: 0 2px; }
 .ladderRow[data-reached='true'] .rung { background: var(--up); border-color: var(--up); border-style: solid; }
 .ladderRow[data-missing='true'] .rung { border-color: var(--line); }
-.reached { color: var(--up); font-size: 11px; font-weight: 400; white-space: nowrap; }
-.moves { list-style: none; margin: 4px 0 0; padding: 0; font-size: 12px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 2px 12px; }
+.reached { color: var(--up); font-size: var(--f12); font-weight: 400; white-space: nowrap; }
+.moves { list-style: none; margin: 4px 0 0; padding: 0; font-size: var(--f12); color: var(--muted); display: flex; flex-wrap: wrap; gap: 2px 12px; }
 
 .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 6px; margin: 6px 0; }
 .tile { display: grid; align-content: start; gap: 2px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; min-width: 0; }
-.tile[data-big='true'] .tileValue { font-size: 20px; line-height: 24px; }
-.tileLabel { display: flex; align-items: center; justify-content: space-between; gap: 4px; font-size: 11px; font-weight: 600;
+.tile[data-big='true'] .tileValue { font-size: var(--f20); line-height: 24px; }
+.tileLabel { display: flex; align-items: center; justify-content: space-between; gap: 4px; font-size: var(--f12); font-weight: 600;
   letter-spacing: .05em; text-transform: uppercase; color: var(--faint); }
-.tileValue { font-size: 16px; line-height: 20px; white-space: nowrap; }
+.tileValue { font-size: var(--f16); line-height: 20px; white-space: nowrap; }
 .tileValue[data-tone='act'] { color: var(--act); }
-.tileSub { font-size: 12px; color: var(--muted); overflow-wrap: break-word; }
+.tileSub { font-size: var(--f12); color: var(--muted); overflow-wrap: break-word; }
 .gauge { display: grid; gap: 2px; }
 .gaugeBar { position: relative; height: 6px; border-radius: 3px; background: var(--panel2); border: 1px solid var(--line); overflow: hidden; }
 .gaugeFill { position: absolute; left: 0; top: 0; bottom: 0; background: var(--muted); }
 .gaugeFill[data-tone='up'] { background: var(--up); }
 .gaugeFill[data-tone='down'] { background: var(--down); }
 .gaugeZero { position: absolute; top: -1px; bottom: -1px; width: 2px; background: var(--text); }
-.gauge small { font-size: 12px; color: var(--muted); }
+.gauge small { font-size: var(--f12); color: var(--muted); }
 
 .chips { list-style: none; margin: 4px 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 6px; }
 .chips li { display: inline-flex; align-items: center; gap: 2px; }
-.signals { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 4px 12px; margin: 6px 0; font-size: 13px; }
+.signals { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 4px 12px; margin: 6px 0; font-size: var(--f14); }
 .signals div { min-width: 0; }
-.signals dt { font-size: 11px; color: var(--faint); }
+.signals dt { font-size: var(--f12); color: var(--faint); }
 .signals dd { margin: 0; overflow-wrap: break-word; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
