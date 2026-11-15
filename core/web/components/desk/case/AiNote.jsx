@@ -28,6 +28,28 @@ export function noteState(body) {
   return body.ai_off ? 'off' : 'unavailable';
 }
 
+const WITHHELD_WHAT = {'a trade instruction': 'a trade instruction', 'personal advice': 'personal advice',
+  'a price prediction': 'a price prediction'};
+
+/**
+ * T-3327 (owner 12 Nov 2026: 'Answer withheld: the model's answer contained a trade instruction ("buy")' on a Buy CE
+ * idea, with a chat hint "Try asking ..." that has no place on an idea): the withheld note in plain words. The served
+ * reason (ai safety.withheld_reason) names what the output rules stopped; this says it as a fact about the note, says
+ * the idea itself is unchanged, and drops the chat hint. An unrecognised reason is kept as served after the plain line.
+ */
+export function withheldText(reason) {
+  const served = String(reason || '').trim();
+  const m = /contained (a trade instruction|personal advice|a price prediction)(?: \("([^"]+)"\))?/.exec(served);
+  const what = m ? WITHHELD_WHAT[m[1]] : null;
+  const word = m && m[2] ? ` (the word "${m[2]}")` : '';
+  const head = 'The AI note for this idea is not shown';
+  if (what) {
+    return `${head}: its wording read like ${what}${word}, and the AI may only describe what the data shows, never tell `
+      + 'you to trade. The idea itself is unchanged; this is about the note’s wording only.';
+  }
+  return served ? `${head}: ${served.replace(/^Answer withheld:\s*/i, '')}` : `${head}: the AI’s wording did not pass its rules.`;
+}
+
 function AiText({text}) {
   return markdownBlocks(text).map((b, i) => {
     const parts = ps => ps.map((x, j) => (x.bold ? <strong key={j}>{x.text}</strong> : <span key={j}>{x.text}</span>));
@@ -42,7 +64,7 @@ export function AiNoteView({body, error = '', brief = false}) {
     {state === 'pending' ? <p className={styles.state}>The AI is writing this explanation; it appears here when ready.</p>
       : state === 'off' ? <p className={styles.note} data-testid="ai-off">{body.reason}</p>
         : state === 'unavailable' ? <p className={styles.note}>AI assistant unavailable: {error || body?.reason || 'no answer'}</p>
-          : state === 'withheld' ? <p className={styles.note}>{body.reason}</p>
+          : state === 'withheld' ? <p className={styles.note} data-testid="ai-withheld">{withheldText(body.reason)}</p>
             : <div className={styles.ai}><AiLabel provider={String(body.provider || 'local AI')} /> {brief
               ? <p className={styles.notice} data-testid="ai-brief">{briefText(body.text)}</p> : <AiText text={body.text} />}
               {!brief && body.data_quality ? <p className={styles.state}>data quality (computed): {body.data_quality}</p> : null}</div>}
