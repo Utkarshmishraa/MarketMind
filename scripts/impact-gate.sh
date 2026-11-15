@@ -13,6 +13,9 @@
 #      browser set (BROWSER_SET of core/web/playwright.config.ts, every backend mocked) on a next build of its own copy
 #      of the client (scripts/client-e2e.sh); one job beside the others. Owner, 11 Nov 2026: off through deploy/ops.conf
 #      PLAYWRIGHT_OFF_UNTIL (one line says so); from the next day it runs again by itself.
+#   5. T-3643 (15 Nov 2026: a TypeScript error passed while the browser set was off and broke the deploy's next build):
+#      on any client change (the plan's TYPECHECK line) the type check of next build on its own (scripts/web-typecheck.cjs),
+#      one job beside the others, whatever PLAYWRIGHT_OFF_UNTIL says.
 # Not here (the nightly full suite runs it off-market as a report, `scripts/mm.ps1 nightly`): everything else of the
 # full gate; the deploy builds every image before it replaces anything.
 #
@@ -201,6 +204,7 @@ selection_estimate() {   # -> the estimated seconds of every job the plan select
   [ -z "$(get NODE)" ] || total="$(awk -v a="$total" -v b="$(job_est node 10)" 'BEGIN { print a + b }')"
   [ -z "$(get PS)" ] || total="$(awk -v a="$total" -v b="$(job_est winps 30)" 'BEGIN { print a + b }')"
   [ -z "$(get PLAYWRIGHT)" ] || total="$(awk -v a="$total" -v b="$(job_est browser 180)" 'BEGIN { print a + b }')"
+  [ -z "$(get TYPECHECK)" ] || total="$(awk -v a="$total" -v b="$(job_est tsc 15)" 'BEGIN { print a + b }')"
   echo "$total"
 }
 guards_jobs_for() {   # estimate -> the guards' processes: all $JOBS when the rest fits in one shard, else the split
@@ -243,8 +247,8 @@ while IFS=$'\t' read -r key run_dir files; do
   k=$((k + 1)); printf '%s\n' "${F[@]}" >"$W/py$k.txt"
   plan_suite "$k" "$run_dir" "$W/py$k.txt" py "$shards"
 done <"$W/plan.txt"
-vit="$(get VITEST)"; node_t="$(get NODE)"; ps_t="$(get PS)"; pw="$(get PLAYWRIGHT)"
-if [ -n "$vit" ] || [ -n "$pw" ]; then
+vit="$(get VITEST)"; node_t="$(get NODE)"; ps_t="$(get PS)"; pw="$(get PLAYWRIGHT)"; tc="$(get TYPECHECK)"
+if [ -n "$vit" ] || [ -n "$pw" ] || [ -n "$tc" ]; then
   [ -f "$S/scripts/nm-cache.sh" ] && { . "$S/scripts/nm-cache.sh"; CLIENT_NM="$(nm_for "$S/core/web" "$CLIENT_NM")"; }
   mkdir -p "$S/core/web/node_modules"
   [ -n "$CLIENT_NM" ] && for e in "$CLIENT_NM"/* "$CLIENT_NM"/.bin; do [ -e "$S/core/web/node_modules/$(basename "$e")" ] || ln -sn "$e" "$S/core/web/node_modules/$(basename "$e")"; done
@@ -263,6 +267,8 @@ if [ -n "$pw" ]; then
       grep -hE "^\s+[0-9]+\) |✘|Error:" "$1"/client-e2e*.log 2>/dev/null | head -60; exit 1' \
     _ "$W/res/browser" "$([ "$IN_SESSION" = 1 ] && echo 2 || echo 4)" "$S/scripts/client-e2e.sh"
 fi
+# T-3643: the type check of next build (no emit, no .tsbuildinfo: it only reads $S/core/web), never behind the browser set
+[ -z "$tc" ] || spec "$(job_est tsc 15)" tsc "web type check (TypeScript of next build, $tc)" "$S/core/web"   timeout 300 node "$S/scripts/web-typecheck.cjs" .
 if [ -n "$vit" ]; then
   if [ "$vit" = ALL ]; then spec "$(job_est vitest-all 120)" vitest "mia-client vitest (all files)" "$S/core/web" timeout 600 ./node_modules/.bin/vitest run
   else read -r -a V <<<"$vit"; spec "$(job_est vitest 20)" vitest "mia-client vitest (${#V[@]} files)" "$S/core/web" timeout 300 ./node_modules/.bin/vitest run "${V[@]#core/web/}"; fi
@@ -288,7 +294,7 @@ for r in "${REC[@]}"; do
   compgen -G "${xmls}*.xml" >/dev/null || continue
   "$MIA_PY" "$S/scripts/gate_shards.py" durations --cache "$durf" --files-prefix "$prefix" --shards "$n" "${xmls}"*.xml >/dev/null 2>&1 || true
 done
-for id in vitest node winps browser; do
+for id in vitest node winps browser tsc; do
   [ -s "$W/res/$id.secs" ] && [ "$(cat "$W/res/$id.rc" 2>/dev/null)" = 0 ] || continue
   key="$id"; [ "$id" = vitest ] && [ "$vit" = ALL ] && key=vitest-all
   "$MIA_PY" -c 'import json,os,sys,tempfile

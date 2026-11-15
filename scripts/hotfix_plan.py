@@ -493,6 +493,10 @@ def plan(service: str, changed: list[str], read, listdir, diff: str = "", held: 
 ALWAYS_FILE = "tests/impact-always.txt"
 BROWSER_CONFIG = "core/web/playwright.config.ts"
 BROWSER_INPUTS = ("core/web/", "core/config/ui/")
+# T-3643 (15 Nov 2026: a TypeScript error passed the gate while the browser set was off and broke the deploy's next
+# build): any change to the client or the UI tokens it imports also runs the web type check of next build on its own
+# (TYPECHECK line, scripts/web-typecheck.cjs), whatever deploy/ops.conf PLAYWRIGHT_OFF_UNTIL says.
+WEB_TSCONFIG = "core/web/tsconfig.json"
 
 
 def browser_set_needed(changed: list[str]) -> list[str]:
@@ -625,7 +629,8 @@ def impact(changed: list[str], read, listdir, diff: str = "", guards: tuple[str,
     """The change-impact plan of one change set. ``read``/``listdir`` as in plan(); ``guards`` = the guard manifest's
     entries (tests/guards.txt, run by the runner first), left out of the selection. Returns
     {areas, pytest: {run_dir: [test files relative to it]}, timing: {run_dir: [...]}, vitest, vitest_all, node, ps,
-     always: {kind: count}, full: [why a whole suite runs], skipped: [...], playwright: the browser set's config or ''}."""
+     always: {kind: count}, full: [why a whole suite runs], skipped: [...], playwright: the browser set's config or '',
+     typecheck: the client's tsconfig (T-3643: the web type check runs) or ''}."""
     changed = [c for c in changed if c]
     areas = sorted({a for a in (area_of(c) for c in changed) if a})
     py_files = [f for f in listdir("core/", (".py",)) + listdir("ai/", (".py",)) + listdir("tests/", (".py",))
@@ -752,10 +757,11 @@ def impact(changed: list[str], read, listdir, diff: str = "", guards: tuple[str,
         rel = t if d == "." else t[len(d) + 1:]
         (by_dir_t if t in timing else by_dir).setdefault(d, []).append(rel)
     browser = bool(browser_set_needed(changed))
+    typecheck = any(c.startswith(BROWSER_INPUTS) for c in changed)
     skipped = [] if browser else ["the Playwright browser set and its next build (no change to what the browser draws)"]
     return {"areas": areas, "pytest": by_dir, "timing": by_dir_t, "vitest": sorted(vitest), "vitest_all": vitest_all,
             "node": sorted(node), "ps": sorted(ps), "always": counts, "full": full, "skipped": skipped,
-            "playwright": BROWSER_CONFIG if browser else ""}
+            "playwright": BROWSER_CONFIG if browser else "", "typecheck": WEB_TSCONFIG if typecheck else ""}
 
 
 def _fs(root: Path):
@@ -854,7 +860,8 @@ def main_backtest(a) -> int:
 def main_impact(root: Path, a) -> int:
     """Print the impact plan as TAB-separated lines (scripts/impact-gate.sh reads them):
     AREAS / FULL / SKIPPED / ALWAYS lines, PYTEST<TAB><run dir><TAB>files, TIMING<TAB><run dir><TAB>files,
-    VITEST<TAB>files | VITEST<TAB>ALL, NODE<TAB>files, PS<TAB>files, PLAYWRIGHT<TAB>the browser set's config | empty."""
+    VITEST<TAB>files | VITEST<TAB>ALL, NODE<TAB>files, PS<TAB>files, PLAYWRIGHT<TAB>the browser set's config | empty,
+    TYPECHECK<TAB>the client's tsconfig | empty."""
     changed = [ln.strip() for ln in Path(a.changed).read_text(encoding="utf-8").splitlines() if ln.strip()]
     diff = Path(a.diff).read_text(encoding="utf-8", errors="replace") if a.diff else ""
     read, listdir = _fs(root)
@@ -877,6 +884,7 @@ def main_impact(root: Path, a) -> int:
     print(f"NODE\t{' '.join(r['node'])}")
     print(f"PS\t{' '.join(r['ps'])}")
     print(f"PLAYWRIGHT\t{r['playwright']}")
+    print(f"TYPECHECK\t{r['typecheck']}")
     return 0
 
 
