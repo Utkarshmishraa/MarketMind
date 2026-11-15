@@ -30,6 +30,18 @@ if (-not $LastFile) { $LastFile = Join-Path $PSScriptRoot '..\..\local-data\comp
 . (Join-Path $PSScriptRoot 'RunDockerLock.ps1')
 
 function SizeGb([string]$path) { if (Test-Path -LiteralPath $path) { [math]::Round((Get-Item -LiteralPath $path).Length / 1GB, 1) } else { $null } }
+function Test-SparseFile([string]$path) { [bool]((Get-Item -LiteralPath $path -Force).Attributes -band [IO.FileAttributes]::SparseFile) }
+# T-3648 root cause (15 Nov 2026): this script made Ubuntu's ext4.vhdx an NTFS sparse file on its first run (6 Nov,
+# `wsl --manage --set-sparse true` below; fsutil sparse queryflag: set; Docker's disk: not set). The virtual disk service
+# refuses a sparse VHDX, so diskpart's 'attach vdisk' fails with -2147024809 (0x80070057, the parameter is incorrect),
+# every run; a disk in use would be 0x80070020 (sharing violation) instead. Making it non-sparse again would allocate the
+# whole file (56 GB) unattended, so a sparse disk is a recorded skip, never a failure: it gives freed blocks back to D:
+# itself after the fstrim above. The other disks are compacted and the run counts as done.
+function Get-CompactSkip([string]$path) {   # -> '' = compact it; else why this disk is skipped (recorded, not a failure)
+    if (-not (Test-Path -LiteralPath $path)) { return 'not found' }
+    if (Test-SparseFile $path) { return 'sparse file (diskpart cannot attach a sparse VHDX: -2147024809; it gives freed space back by itself after fstrim)' }
+    return ''
+}
 
 # T-3648 (15 Nov 2026: a compact whose diskpart step failed wrote no record, so -IfDue ran it every hour and each run shut
 # WSL down, killing a training run): a failed attempt is recorded beside the record and waits a day before the next try
@@ -71,7 +83,8 @@ $failed = 0
 # quit it first and start it again at the end. That error is harmless, but never answer it with Reset or Purge.
 & docker desktop stop 2>&1 | Out-Host
 foreach ($d in $Disks) {
-    if (-not (Test-Path -LiteralPath $d)) { Write-Host "Skipped, not found: $d"; continue }
+    $skip = Get-CompactSkip $d
+    if ($skip) { Write-Host "Skipped, ${skip}: $d"; continue }
     $script = Join-Path $env:TEMP ("compact-" + [guid]::NewGuid().ToString('N') + '.txt')
     Set-Content -LiteralPath $script -Encoding ascii -Value @("select vdisk file=`"$d`"", 'attach vdisk readonly', 'compact vdisk', 'detach vdisk')
     & diskpart /s $script | Out-Host
@@ -81,8 +94,13 @@ foreach ($d in $Disks) {
 }
 # Owner 6 Nov 2026: from now on Ubuntu's disk gives freed space back by itself (sparseVhd only covers new disks).
 # Docker's own disk has no such switch here, so it is compacted by this script about monthly. A refusal only warns.
-& wsl.exe --manage $Distro --set-sparse true 2>&1 | Out-Host
-if ($LASTEXITCODE -ne 0) { Write-Host "Note: could not make $Distro's disk sparse (exit $LASTEXITCODE); compacting still worked." }
+# T-3648: only when it is not sparse yet (asking again failed with exit -1 on every run since)
+$distroDisk = @($Disks | Where-Object { $_ -like '*\ext4.vhdx' -and (Test-Path -LiteralPath $_) })[0]
+if ($distroDisk -and (Test-SparseFile $distroDisk)) { Write-Host "$Distro's disk is sparse already: nothing to set." }
+else {
+    & wsl.exe --manage $Distro --set-sparse true 2>&1 | Out-Host
+    if ($LASTEXITCODE -ne 0) { Write-Host "Note: could not make $Distro's disk sparse (exit $LASTEXITCODE); compacting still worked." }
+}
 & docker desktop start 2>&1 | Out-Host
 Write-Host "D: free $free GB -> $([math]::Round((Get-PSDrive D).Free / 1GB, 1)) GB. Start again with: scripts\mm.ps1 start"
 if (-not $failed) { Set-Content -LiteralPath $LastFile -Encoding ascii -Value ([datetime]::UtcNow.ToString('o')); Remove-Item -LiteralPath $AttemptFile -ErrorAction SilentlyContinue }
