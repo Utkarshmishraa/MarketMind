@@ -160,24 +160,24 @@ def expiring_idea_contracts(day: str, db: Path | None = None, lookback_days: int
     """T-1743: {tradingsymbol: contract} of the option contracts that EXPIRE on ``day`` and belong to an idea open on
     it (opened on or before ``day``; still open now, or its last event on or after ``day``). Kite keeps no history of
     an expired contract, so for these the archive's own quotes and ticks may be the only record. Read-only (the live
-    idea database through IdeaStore, as the session_options job reads it). A missing database raises
+    idea database's stored rows through shared.contracts.idea_store_read, as the session_options job reads it, T-3022). A missing database raises
     FileNotFoundError: "no idea database" is not "no expiring contract" (expiring_for_day reports it UNAVAILABLE)."""
-    from ideas.ideas.store import IDEA_TERMINAL_STATUS, IdeaStore
+    from shared.contracts.idea_store_read import IDEA_TERMINAL_STATUS, last_event_at, session_ideas
     from backtest.tools.fetch_session_options import LIVE_DB
     path = Path(db or LIVE_DB)
     if not path.exists():
         raise FileNotFoundError(f"idea database not found: {path}")
-    store, end = IdeaStore(path, "LIVE"), date.fromisoformat(day)
+    end = date.fromisoformat(day)
     ist = timezone(timedelta(hours=5, minutes=30))
     found: dict[str, dict] = {}
     for back in range(lookback_days + 1):
         opened = (end - timedelta(days=back)).isoformat()
-        for idea in store.ideas(session=opened, limit=100000, events="compact"):
-            contract = idea.get("contract") or {}
-            if not contract.get("tradingsymbol") or str(contract.get("expiry") or "")[:10] != day:
-                continue
-            events = idea.get("events") or []
-            last = events[-1].get("at") if events else None
+        expiring = [i for i in session_ideas(path, opened) if (i.get("contract") or {}).get("tradingsymbol")
+                    and str((i.get("contract") or {}).get("expiry") or "")[:10] == day]
+        lasts = last_event_at(path, [i["idea_id"] for i in expiring])
+        for idea in expiring:
+            contract = idea["contract"]
+            last = lasts.get(idea["idea_id"])
             try:
                 ended = datetime.fromisoformat(str(last)).astimezone(ist).date().isoformat() if last else None
             except ValueError:
@@ -495,10 +495,13 @@ def reduced_pass(outbox: Path = OUTBOX, market_minds: Path | None = None) -> dic
 
 
 def trading_days(since: date, until: date) -> list[str]:
-    from ideas.ideas.ban_gate import trading_day
+    import shared.session
     out, d = [], since
     while d <= until:
-        answer, _ = trading_day(d)
+        try:   # the one session owner; an unreadable or unverified day counts as trading (fail closed)
+            answer = shared.session.load().is_trading_day(d)
+        except Exception:   # noqa: BLE001 - unreadable calendar: None, as ideas.ideas.ban_gate.trading_day answers
+            answer = None
         if answer is not False:
             out.append(d.isoformat())
         d += timedelta(days=1)
