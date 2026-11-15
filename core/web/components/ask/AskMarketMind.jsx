@@ -10,7 +10,7 @@
 // has checked it. When the AI could not stream, the one-piece answer is shown sentence by sentence as before; an older
 // ideas service without the stream route is asked the one-piece way.
 import {useCallback, useEffect, useReducer, useRef, useState} from 'react';
-import {orchestratorBaseUrl} from '@/lib/backend-transport';
+import {ideasBaseUrl} from '@/lib/backend-transport';
 import {ASK_PATH, ASK_STREAM_PATH, askBody, evidencePath, askReducer, citeMark, factRows, initialAsk, providerLabel, readAskStream,
   sourceLines} from '@/lib/ask-marketmind';
 import {ASK_EVENT, symbolFromSearch} from '@/lib/ask-open';
@@ -105,7 +105,7 @@ export default function AskMarketMind({search = '', openWith = null}) {
     const body = askBody(text, now.symbol, now.conversationId);
     if (body.question.length < 3) return;
     dispatch({type: 'ask', question: body.question, symbol: body.symbol});
-    const base = orchestratorBaseUrl();
+    const base = ideasBaseUrl();
     const facts = fetchJson(`${base}${evidencePath(body)}`)
       .then((f) => dispatch({type: 'facts', facts: f}))
       .catch((e) => dispatch({type: 'factsFailed', reason: e.message}));

@@ -8,7 +8,7 @@
 export const SYSTEM_VIEWS = Object.freeze([
   ['health', 'Health', 'Can you trade, every service, data age, slow pages and tonight’s jobs'],
   ['kite', 'Kite and accounts', 'Kite login for each account, the key and secret, API use, broker accounts'],
-  ['setup', 'Setup', 'The options lane’s strategies, every setting and switch, what each store holds and the backups'],
+  ['setup', 'Settings', 'The options lane’s strategies, every setting and switch, what each store holds and the backups'],
 ]);
 
 /** Old view ids: their new page (null = Health) and the card they land on. */

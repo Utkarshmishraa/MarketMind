@@ -18,7 +18,7 @@ describe('T-2325 live 23 Oct data models', () => {
     const read = readCard(ai);
     expect(read.rows).toEqual([
       {label: 'News', value: '14,343'},
-      {label: 'Desk evidence', value: '4,521'},
+      {label: 'Idea evidence', value: '4,521'},
       {label: 'Market events', value: '37'},
     ]);
   });
@@ -28,7 +28,7 @@ describe('T-2325 live 23 Oct data models', () => {
     expect(sourceTypeLabel('market_news')).toBe('News');
     const ai = {...BOARD_AI_ON.ai, knowledge: {...(BOARD_AI_ON.ai.knowledge || {}), source_types: [
       {sourceType: 'market_news', count: 1200}, {sourceType: 'orchestrator_decision', count: 9}, {sourceType: 'news', count: 300}]}};
-    expect(readCard(ai).rows).toEqual([{label: 'News', value: '1,500'}, {label: 'Desk decisions', value: '9'}]);
+    expect(readCard(ai).rows).toEqual([{label: 'News', value: '1,500'}, {label: 'Idea decisions', value: '9'}]);
   });
 
   it('keeps one monotonic OI point per minute for the selected expiry', () => {

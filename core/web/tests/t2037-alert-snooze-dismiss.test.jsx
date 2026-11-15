@@ -5,7 +5,7 @@ import {afterEach, describe, expect, it, vi} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 
 const NOW = Date.parse('2026-10-26T05:00:00Z');   // Mon 26 Oct 10:30 IST, fixed
-vi.mock('next/navigation', () => ({usePathname: () => '/dashboard', useRouter: () => ({push: () => {}})}));
+vi.mock('next/navigation', () => ({usePathname: () => '/home', useRouter: () => ({push: () => {}})}));
 vi.mock('../components/ui/use-now', () => ({useNow: () => NOW, useMinuteNow: () => NOW}));
 // the server render reads the feed's server snapshot (empty); the box is given the shell's published feed directly
 const feed = vi.hoisted(() => ({current: {data: null, error: '', at: null, acks: null, acksError: ''}}));

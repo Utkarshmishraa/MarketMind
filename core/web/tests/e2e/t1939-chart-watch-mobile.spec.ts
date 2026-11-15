@@ -8,7 +8,7 @@ for (const [width, height] of [[384, 723], [698, 616]] as const) test(`T-1939 th
   await page.setViewportSize({width, height});
   await page.clock.setFixedTime(new Date('2026-10-26T06:30:00Z'));
   await mockBackends(page);
-  await page.goto('/chart');
+  await page.goto('/charts');
   await expect(page.getByTestId('chart')).toBeVisible({timeout: 60_000});
 
   const tools = page.getByTestId('manual-watch-tools');

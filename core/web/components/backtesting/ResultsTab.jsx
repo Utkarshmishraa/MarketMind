@@ -1,6 +1,6 @@
 'use client';
 // T-3404 (owner 12 Nov 2026: "club backtesting multiple pages ... so user dont have to navigate 6 different screens";
-// "consolidate similar details into one"): Backtest › Results, one page in place of Idea types, My strategies and Rules.
+// "consolidate similar details into one"): Research › Results, one page in place of Idea types, My strategies and Rules.
 // One card per kind of detail, act / watch / info first:
 //   Winning now        (act)   the options lane under the stress model, idea types with an edge, the experimental scenarios
 //   Strategies and rules (act/watch) T-3426: every setup and research rule in one stable order, each with its on / off switch
@@ -44,8 +44,8 @@ export default function ResultsTab({openKey = null}) {
   const {rows, cards} = resultsCards({families, mine, research, lane, onSwitched});
   useCardAnchor(!mine.isPending && !research.isPending);
   return <main className={own.screen} data-page="backtest-results" data-testid="backtest-results">
-    <h1 className="ui-sr">Backtest · Results</h1>
-    <PageLayout label="Backtest · Results" top={<><RunHeader view={families.data} error={families.error?.message} /><OpenOnLoad openKey={openKey} rows={rows} view={families.data} /></>}
+    <h1 className="ui-sr">Research · Results</h1>
+    <PageLayout label="Research · Results" top={<><RunHeader view={families.data} error={families.error?.message} /><OpenOnLoad openKey={openKey} rows={rows} view={families.data} /></>}
       cards={cards} fill />
   </main>;
 }

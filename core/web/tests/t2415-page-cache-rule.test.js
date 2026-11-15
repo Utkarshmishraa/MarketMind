@@ -1,6 +1,6 @@
 // T-2415 (owner 30 Oct: "our UI should explicitly use no cache"): one cache rule for every HTML page. Next answers a page
-// it prerenders at build time 's-maxage=31536000, stale-while-revalidate' (live 30 Oct: Desk /orchestrator, Dev board
-// /development, Holdings /portfolio, /kite-callback, /ui-fixture), and a page it renders per request
+// it prerenders at build time 's-maxage=31536000, stale-while-revalidate' (live 30 Oct: Desk /ideas, Dev board
+// /development, Holdings /trades?tab=holdings, /kite-callback, /ui-fixture), and a page it renders per request
 // 'private, no-cache, no-store, max-age=0, must-revalidate'. The rule: the root layout makes every page per-request, and
 // no page or layout opts back into prerendering. The hashed /_next/static files keep Next's own
 // 'public, max-age=31536000, immutable', so next.config.js sets no Cache-Control of its own. API answers are unchanged.
@@ -53,7 +53,7 @@ function layoutsAbove(pageFile) {
 
 describe('T-2415 every HTML page is answered no-cache / no-store', () => {
   it('finds every page, including the three that were answered with a year-long cache', () => {
-    for (const route of ['/orchestrator', '/development', '/portfolio', '/dashboard', '/chart', '/kite-callback']) {
+    for (const route of ['/ideas', '/development', '/trades', '/research', '/option-chain', '/home', '/charts', '/kite-callback']) {
       expect(PAGE_ROUTES).toContain(route);
     }
     // every page a front-door redirect lands on is one of these pages (the redirect table names no other page list)

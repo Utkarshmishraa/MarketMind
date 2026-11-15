@@ -141,6 +141,6 @@ describe('runs and compare', () => {
 
 describe('the tab', () => {
   it('sits on the Backtest header (T-3404: on the Test page, beside Test a day)', () => {
-    expect(PAGE_TABS.backtest.find(t => t.label === 'Test').href).toBe('/backtesting?tab=test');
+    expect(PAGE_TABS.research.find(t => t.label === 'Test').href).toBe('/research?tab=test');
   });
 });

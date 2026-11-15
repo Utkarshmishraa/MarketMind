@@ -89,7 +89,7 @@ describe('T-2592 one /monitor read per tab', () => {
 });
 
 describe('T-2592 one alert view-model', () => {
-  it('the rail, the header chip on the Desk and on the Dashboard show the same needs-you count from one answer', async () => {
+  it('the rail, the header chip in Ideas and on Home show the same needs-you count from one answer', async () => {
     const {alertBox} = await import('../components/alerts-global/alert-box.js');
     const {alertsChipView} = await import('../components/alerts-global/alert-count.js');
     const {railCounts, needsYou} = await import('../lib/alert-view.js');

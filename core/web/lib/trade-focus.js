@@ -3,7 +3,7 @@
 // alert names no position. The ONE rule, read by the shell's alert rail (components/alerts-global/alert-count.js);
 // small so the rail does not pull the Desk's code into every page. Pure.
 (function () {
-  const TRADES_BY_RISK = '/personal-trades?sort=risk';
+  const TRADES_BY_RISK = '/trades?sort=risk';
   const OWN_CATEGORIES = Object.freeze(['PERSONAL_TRADE', 'TRADE']);
 
   /** True when an alert record names a position or is in a personal-trade category. */
@@ -11,9 +11,9 @@
     return Boolean(alert && (alert.position_id || OWN_CATEGORIES.includes(alert.category)));
   }
 
-  /** /personal-trades?trade=<id>, or Trades by risk without an id. */
+  /** /trades?trade=<id>, or Trades by risk without an id. */
   function tradeHref(positionId) {
-    return positionId ? `/personal-trades?trade=${encodeURIComponent(String(positionId))}` : TRADES_BY_RISK;
+    return positionId ? `/trades?trade=${encodeURIComponent(String(positionId))}` : TRADES_BY_RISK;
   }
 
   module.exports = Object.freeze({TRADES_BY_RISK, alertOnOwnTrade, tradeHref});

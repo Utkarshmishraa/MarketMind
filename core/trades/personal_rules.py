@@ -779,7 +779,7 @@ def stop_in_force(pos: dict) -> dict:
 
 def level_sources(pos: dict) -> dict:
     """T-1311 (owner 22 Oct: "system should keep its own sl and mine for reference"; "sl should stay unified across"):
-    the ONE level block of an open leg, read by every view (Desk row, Trades, /chart, alerts). ``mia`` is the SL and
+    the ONE level block of an open leg, read by every view (Desk row, Trades, /charts, alerts). ``mia`` is the SL and
     targets (MIA_RULE: the rule or adopted-plan levels, the trailed stop as current_stop); ``yours`` is the owner's own
     broker GTT triggers and own stop with their source and time. Before, the Desk row mixed them (SL = MIA 4.05, T1 =
     GTT 11.00) and the Orchestrator monitor's current_stop was the risk stop (the farther of MIA / own / GTT stop).

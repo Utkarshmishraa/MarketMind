@@ -40,7 +40,7 @@ test('T-1105 dragging the chart back loads the older candles', async ({page}) =>
   await page.clock.setFixedTime(new Date(NOW));
   const older: string[] = [];
   await mock(page, older);
-  await page.goto('/chart');
+  await page.goto('/charts');
   const frame = page.getByTestId('live-chart-frame');
   await expect(frame).toBeVisible();
   const box = (await frame.boundingBox())!;

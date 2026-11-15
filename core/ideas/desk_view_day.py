@@ -1,15 +1,15 @@
-"""T-3293 (owner 10 Nov 2026, reported twice): the Desk view of ANOTHER day, in the shape of the live Desk view
+"""T-3293 (owner 10 Nov 2026, reported twice): the Desk view of ANOTHER day, in the shape of live Ideas view
 (ideas/desk_view.py: rows with a band, label, numbers, one status word and one short line; parts; a KPI line), so the
 Desk page draws it with the same list:
 
-* ``replay_body``: a finished Backtest > Test a day run (``/orchestrator?testRun=<id>``): its report
+* ``replay_body``: a finished Backtest > Test a day run (``/ideas?testRun=<id>``): its report
   (backtest.sandbox.report: the options alert lane's per-trigger table with the checks and the regime each trigger
   was judged in, the levels never crossed, the replayed ideas and the run's timing). Labelled
   "Replay of <day> · SIMULATED": a replay is never a live recommendation;
-* ``review_body``: one past or current session's ideas and alerts (``/orchestrator?review=<day>|today|alerts``), from
+* ``review_body``: one past or current session's ideas and alerts (``/ideas?review=<day>|today|alerts``), from
   the end-of-day read of that session (ideas/ideas/quiet_log.day_story: what fired, what it did on paper, what held it).
 
-Built on demand by ideas/desk_view_router.py and kept there (a finished run never changes); the live Desk view is not
+Built on demand by ideas/desk_view_router.py and kept there (a finished run never changes); live Ideas view is not
 touched. Pure: no I/O, no clock. Decision support only: nothing here approves, sizes or orders anything.
 """
 from __future__ import annotations
@@ -24,10 +24,10 @@ from ideas.desk_view import ACT, INFO, WATCH, plain, price
 from shared.contracts.numeric import finite_number as _num
 
 SIMULATED = "SIMULATED"
-LIVE_HREF = "/orchestrator"
+LIVE_HREF = "/ideas"
 # the lane table's status -> (status word, band) (backtest.sandbox.lane_check judge_trigger)
 LANE_STATUS = {"REACHED": ("Alerted", ACT), "JUDGED_ON_BARS": ("Judged on bars", INFO), "REFUSED": ("Refused", INFO),
-               "NO_TAPE": ("No quote", INFO), "MISSED": ("Missed", WATCH), "NOT_ON_DESK": ("Not on the Desk", WATCH),
+               "NO_TAPE": ("No quote", INFO), "MISSED": ("Missed", WATCH), "NOT_ON_DESK": ("Not in Ideas", WATCH),
                "SEEN_LATE": ("Seen late", WATCH), "SEEN_LATE_RUN_START": ("Before the run", INFO),
                "NO_CONTRACT": ("No contract", INFO), "NO_LEVELS": ("No levels", INFO), "SAME_SIDE": ("Same side", INFO)}
 
@@ -156,7 +156,7 @@ def replay_body(run_id: str, report: dict | None, lane: list[dict] | None, error
     lane_counts = Counter(r["status"] for r in rows if r["group"] == "lane")
     kpis = [{"key": "alerted", "label": "Lane alerts", "value": str(lane_counts.get("Alerted", 0))},
             {"key": "refused", "label": "Refused", "value": str(lane_counts.get("Refused", 0))},
-            {"key": "missed", "label": "Missed", "value": str(lane_counts.get("Missed", 0) + lane_counts.get("Not on the Desk", 0))},
+            {"key": "missed", "label": "Missed", "value": str(lane_counts.get("Missed", 0) + lane_counts.get("Not in Ideas", 0))},
             {"key": "ideas", "label": "Ideas alerted", "value": str(len(sim.get("alerts") or []))},
             *timings(report)]
     verdict = block.get("result")

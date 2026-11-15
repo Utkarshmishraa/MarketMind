@@ -84,7 +84,7 @@ describe('T-3268 short on-screen text', () => {
     const cards = ['none', 'mine', 'market', 'yours'].map(id => toCard({id, title: 'News', urgency: 'info', rows: [], stories: []}, NOW));
     const holdings = holdingsKpis({});
     const tips = [...news, ...holdings].map(k => `${k.label} ${k.value ?? k.reason ?? ''} ${k.help || ''} ${k.source || ''}`);
-    const about = ['/dashboard', '/news', '/market-insight', '/portfolio', '/paper-ledger', '/system', '/chart'].map(p => render(<PageAbout pathname={p} />));
+    const about = ['/home', '/news', '/option-chain', '/trades?tab=holdings', '/research?tab=paper', '/system', '/charts'].map(p => render(<PageAbout pathname={p} />));
     const times = {preopen: ['09:00', '09:08'], open: '09:15', lastEntry: '15:15', auction: ['15:15', '15:30'], indexCloseKnown: '15:35', foCont: ['09:15', '15:30']};
     const shell = [...['EARLY', 'PREOPEN', 'SESSION', 'AUCTION', 'HOLIDAY', 'CLOSED', 'OTHER'].map(id => phaseWhy({id, times}, {facts: {misFo: '15:20'}})),
       quoteWhy(90), quoteWhy(null), ...Object.values(WHY), ...TOUR.map(([h, t]) => `${h} ${t}`)];

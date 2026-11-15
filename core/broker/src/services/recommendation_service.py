@@ -25,7 +25,7 @@ _log = logging.getLogger(__name__)
 # ATR multiples of the reference stop / target (1:2 reward-to-risk reference levels, not a sizing input).
 _STOP_ATR = 2.0
 _TARGET_ATR = 4.0
-SIZING_SOURCE = "Sizing comes from the Desk (ideas service), the only risk and sizing authority"
+SIZING_SOURCE = "Sizing comes from Ideas (ideas service), the only risk and sizing authority"
 
 
 def _fetch_live_price_atr(symbol: str) -> tuple[float, float]:

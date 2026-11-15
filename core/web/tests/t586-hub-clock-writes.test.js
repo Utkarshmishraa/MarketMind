@@ -37,7 +37,7 @@ describe('the data hub clock', () => {
 describe('a write drops the kept answers', () => {
   it('after a POST the backend accepted, the next poll read is a request, not the answer from before the write', async () => {
     const win = new EventTarget();
-    Object.assign(win, {location: {origin: 'http://app.test', pathname: '/paper-ledger'}, performance: globalThis.performance,
+    Object.assign(win, {location: {origin: 'http://app.test', pathname: '/research?tab=paper'}, performance: globalThis.performance,
       setTimeout, clearTimeout, setInterval, clearInterval});
     vi.stubGlobal('window', win);
     vi.stubGlobal('document', {visibilityState: 'visible', addEventListener() {}, removeEventListener() {}});

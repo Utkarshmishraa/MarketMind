@@ -48,7 +48,7 @@ describe('the case of every Desk row kind (T-3402)', () => {
     for (const s of ['Entry', '1,164.75', 'Stop', '960.90', 'T2', '1,470.55', 'Invalidation (POWERINDIA)', '28,570.19',
       'POWERINDIA above this cancels the setup']) expect(t).toContain(s);
     const href = caseView(MINE).chartHref;
-    expect(href).toMatch(/^\/chart\?symbol=POWERINDIA&/);
+    expect(href).toMatch(/^\/charts\?symbol=POWERINDIA&/);
     expect(href).toContain('contract=POWERINDIA26NOV28000PE');
     expect(href).toContain('stop=960.9');
   });
@@ -65,7 +65,7 @@ describe('the case of every Desk row kind (T-3402)', () => {
     const t = text(render(<DeskCase row={STOCK} now={NOW} />));
     expect(t).toContain('Trigger: entry at 1081.1 on the 13:00 bar (breakout); trigger level 1,079.03');
     expect(t).toContain('Trigger (SBIN)');
-    expect(caseView(STOCK).chartHref).toMatch(/^\/chart\?symbol=SBIN&kind=stock/);
+    expect(caseView(STOCK).chartHref).toMatch(/^\/charts\?symbol=SBIN&kind=stock/);
   });
   it('an index level, a pick and an approved idea say what fires them, their levels and a chart of their symbol', () => {
     for (const [r, says, level] of [[LEVEL, 'closes above 25,384.80', 'PE below'], [PICK, 'closes above 717.00', 'CE above'],
@@ -74,7 +74,7 @@ describe('the case of every Desk row kind (T-3402)', () => {
       expect(t).toContain('What fires it');
       expect(t).toContain(says);
       expect(t).toContain(level);
-      expect(html).toContain(`href="/chart?symbol=${r.case.chart.symbol}"`);
+      expect(html).toContain(`href="/charts?symbol=${r.case.chart.symbol}"`);
       expect(html).not.toContain('data-testid="desk-case-why"');   // the case's lines replace the one short line
     }
   });
@@ -92,7 +92,7 @@ describe('nothing above the Act now band but the read\'s own state (T-3402)', ()
     day: {text: 'No setups today yet.', alert_text: 'Alert load: 0 alerts in the last 10 min (green)',
       my_sides: 'My strategy signals today: 4 long (calls), 2 short (puts)'},
     rows: [MINE, STOCK, LEVEL, PICK]};
-  it('draws no day line, alert load, My strategy counts, links or open-trade line on the live Desk', () => {
+  it('draws no day line, alert load, My strategy counts, links or open-trade line on live Ideas', () => {
     const html = render(<QueryClientProvider client={new QueryClient({defaultOptions: {queries: {retry: false, enabled: false}}})}>
       <DeskScreen now={NOW} body={BODY} /></QueryClientProvider>);
     const t = text(html);

@@ -93,7 +93,7 @@ def test_the_probe_reads_the_web_build_stamp(tmp_path, monkeypatch):
     monkeypatch.setattr(ops_mod.httpx, "AsyncClient", FakeClient)
     host = {"Host": "127.0.0.1:3000"}
     ops = Operations(Repository(tmp_path / "ops.db"),
-                     {"CLIENT": ("http://web:3000/dashboard", host, "http://web:3000/api/shell/machine")})
+                     {"CLIENT": ("http://web:3000/home", host, "http://web:3000/api/shell/machine")})
     (item,) = asyncio.run(ops.probe())["services"]
-    assert seen == [("http://web:3000/dashboard", host), ("http://web:3000/api/shell/machine", host)]
+    assert seen == [("http://web:3000/home", host), ("http://web:3000/api/shell/machine", host)]
     assert item["status"] == "UP" and item["build"] == "bbbb2222"

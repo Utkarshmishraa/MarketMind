@@ -28,7 +28,7 @@ describe('a named setup on My strategies', () => {
   });
   it('opens Test a setup loaded with its settings', () => {
     const html = renderToStaticMarkup(<NamedCard card={CARD} />);
-    expect(html).toContain('href="/backtesting?tab=test&amp;card=stock-breakout-ema-45#setup"');
+    expect(html).toContain('href="/research?tab=test&amp;card=stock-breakout-ema-45#setup"');
     expect(face).toContain('Tune or rerun');
   });
   it('says what tuning tried, what helped, what did not and the tries counted', () => {

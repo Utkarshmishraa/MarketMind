@@ -310,7 +310,7 @@ describe('the Details drawer holds everything else', () => {
 
 describe('the route passes only plain ids; the old tabs land on their new page and card', () => {
   it('an unknown tab is Results; ?family= and ?card= keep only their plain form; ?tab=test is Test', async () => {
-    const {default: BacktestingPage} = await import('../app/backtesting/page.jsx');
+    const {default: BacktestingPage} = await import('../app/research/page.jsx');
     const el = await BacktestingPage({searchParams: Promise.resolve({tab: 'alert-review', family: 'STAGED_BREAKOUT-CE', card: '<x>'})});
     expect(el.props).toEqual({tab: null, family: 'STAGED_BREAKOUT-CE', card: null});
     const ok = await BacktestingPage({searchParams: Promise.resolve({tab: 'test', card: 'late-day-index-calls'})});
@@ -318,13 +318,13 @@ describe('the route passes only plain ids; the old tabs land on their new page a
   });
 
   it('T-3404: each old tab address redirects to its new home (page and card), keeping a plain ?card=', async () => {
-    const {default: BacktestingPage} = await import('../app/backtesting/page.jsx');
+    const {default: BacktestingPage} = await import('../app/research/page.jsx');
     const land = async params => BacktestingPage({searchParams: Promise.resolve(params)}).then(() => null, e => e.message);
-    expect(await land({tab: 'my-strategies'})).toBe('REDIRECT /backtesting#my-strategies');
-    expect(await land({tab: 'research-rules'})).toBe('REDIRECT /backtesting#research-rules');
-    expect(await land({tab: 'test-day'})).toBe('REDIRECT /backtesting?tab=test#test-day');
-    expect(await land({tab: 'setup-test', card: 'stock-breakout-ema-45'})).toBe('REDIRECT /backtesting?tab=test&card=stock-breakout-ema-45#setup');
-    expect(await land({tab: 'setup-test', card: '<x>'})).toBe('REDIRECT /backtesting?tab=test#setup');
+    expect(await land({tab: 'my-strategies'})).toBe('REDIRECT /research#my-strategies');
+    expect(await land({tab: 'research-rules'})).toBe('REDIRECT /research#research-rules');
+    expect(await land({tab: 'test-day'})).toBe('REDIRECT /research?tab=test#test-day');
+    expect(await land({tab: 'setup-test', card: 'stock-breakout-ema-45'})).toBe('REDIRECT /research?tab=test&card=stock-breakout-ema-45#setup');
+    expect(await land({tab: 'setup-test', card: '<x>'})).toBe('REDIRECT /research?tab=test#setup');
   });
 
   it('T-3404: every landing card exists on its new page', async () => {
@@ -336,7 +336,7 @@ describe('the route passes only plain ids; the old tabs land on their new page a
 
   it('the shell header names the two pages and Paper', async () => {
     const {PAGE_TABS} = await import('../components/shell/nav.js');
-    expect(PAGE_TABS.backtest.map(t => t.label)).toEqual(['Results', 'Test', 'Paper']);
-    expect(PAGE_TABS.backtest.map(t => t.href)).toEqual(['/backtesting', '/backtesting?tab=test', '/paper-ledger']);
+    expect(PAGE_TABS.research.map(t => t.label)).toEqual(['Results', 'Test', 'Paper']);
+    expect(PAGE_TABS.research.map(t => t.href)).toEqual(['/research', '/research?tab=test', '/research?tab=paper']);
   });
 });

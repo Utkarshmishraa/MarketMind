@@ -24,7 +24,7 @@ describe('T-1829 Desk section order', () => {
     expect(quiet).toEqual([...ORDER.desk.closed, 'newlane']);
     const last = ORDER.desk.session[ORDER.desk.session.length - 1];
     const act = orderedSections('desk', 'session', given, l => l.id === last).map(l => l.id);
-    expect(act[0]).toBe(last);   // the act lane leads (T-2507 B2: no My trades lane on the Desk to stay above it)
+    expect(act[0]).toBe(last);   // the act lane leads (T-2507 B2: no My trades lane in Ideas to stay above it)
     expect(act).toHaveLength(given.length);
   });
 

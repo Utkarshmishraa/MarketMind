@@ -1,4 +1,4 @@
-// T-3216 (owner 7 Nov 2026): an idea on a name of its session's evening list says "On tonight's list" on the Desk, from the
+// T-3216 (owner 7 Nov 2026): an idea on a name of its session's evening list says "On tonight's list" in Ideas, from the
 // fact the ideas service stamped when it saw the idea; and how the ideas on the lists' names did against every other idea
 // is one line of the watchlist's results. Every word comes from the service. SIMULATED answers.
 import {describe, expect, it} from 'vitest';

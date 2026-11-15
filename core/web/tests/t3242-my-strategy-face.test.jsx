@@ -1,6 +1,6 @@
 // @vitest-environment node
 // T-3242 (owner 8 Nov 2026: "far too much text"; "move the approved and live ones to the top and keep the priority"): the
-// Backtest > My strategies cards come live with an edge first, then by grade and evidence; each face is a headline, badges
+// Research > My strategies cards come live with an edge first, then by grade and evidence; each face is a headline, badges
 // and a few numbers, every sentence (cautions included) behind Details; the day card folds its contract list. Fails on the
 // old code: no order (the server's order), every sentence and each contract on the face. SIMULATED data; behaviour, no pixels.
 // T-3404 (owner 12 Nov 2026: "consolidate similar details into one"): one My strategies card, one table row per setup in that

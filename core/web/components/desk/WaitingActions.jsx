@@ -5,11 +5,11 @@
 // write proxy (lib/service-write-routes: the browser's POST to the ideas prefix carries the service token server-side).
 // Nothing here places, modifies or cancels an order; a tester's or another machine's read-only screen shows no buttons.
 import {useState} from 'react';
-import {orchestratorBaseUrl} from '@/lib/backend-transport';
+import {ideasBaseUrl} from '@/lib/backend-transport';
 import {LINK_PATH} from './desk-view-model';
 
 async function post(path, body) {
-  const r = await fetch(`${orchestratorBaseUrl()}${path}`, {method: 'POST', headers: {'Content-Type': 'application/json'},
+  const r = await fetch(`${ideasBaseUrl()}${path}`, {method: 'POST', headers: {'Content-Type': 'application/json'},
     body: JSON.stringify(body || {})});
   const d = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(typeof d.detail === 'string' ? d.detail : `HTTP ${r.status}`);

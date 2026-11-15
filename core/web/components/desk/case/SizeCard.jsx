@@ -11,7 +11,7 @@ import FactRows from '@/components/ui/FactRows';
 import ReadError from '@/components/ui/ReadError';
 import {lastGoodText} from '@/lib/read-failure';
 import {getJson} from '@/lib/get-json';
-import {orchestratorBaseUrl} from '@/lib/backend-transport';
+import {ideasBaseUrl} from '@/lib/backend-transport';
 import {datasetQuery} from '@/hooks/query-core';
 import {roomToday} from '@/lib/room-today';
 import SIZE from '@/lib/desk-logic/size-view.js';
@@ -20,7 +20,7 @@ import styles from './Case.module.css';
 
 /** POST the size request; throws the server's words when it refuses. */
 export async function readSizeMargin(body, post = fetch) {
-  const response = await post(`${orchestratorBaseUrl()}${SIZE_PATH}`, {method: 'POST', cache: 'no-store',
+  const response = await post(`${ideasBaseUrl()}${SIZE_PATH}`, {method: 'POST', cache: 'no-store',
     headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
   const out = await response.json().catch(() => null);
   if (!response.ok) throw new Error(typeof out?.detail === 'string' ? out.detail : `HTTP ${response.status}`);
@@ -39,7 +39,7 @@ function Drawn({v}) {
  *  summary, so both say the same figures from the same reads (React Query keeps one of each). */
 export function useSizeView(size) {
   const budget = useQuery({queryKey: ['orchestrator', '/api/ideas/risk-budget'], staleTime: 60_000, retry: false,
-    queryFn: () => getJson(`${orchestratorBaseUrl()}/api/ideas/risk-budget`, {maxAgeMs: 48_000})});
+    queryFn: () => getJson(`${ideasBaseUrl()}/api/ideas/risk-budget`, {maxAgeMs: 48_000})});
   const risk = useQuery(datasetQuery('riskDay'));
   const room = roomToday(risk.error ? null : risk.data ?? null);
   const sizing = size?.sizing || null;

@@ -1,7 +1,7 @@
 """T-362 (audit I-001, I-003, I-004, B-004, Q-001..Q-003, Q-011, Q-012, X-R-001, decision D-006): a card is verified
-(shown on the Desk's main list) only when it passes every alert-quality check: it fails CLOSED and never gates on the
+(shown in Ideas' main list) only when it passes every alert-quality check: it fails CLOSED and never gates on the
 user's personal limits. Owner 5 Nov 2026: the approve route is retired; ``verify`` is the one judgement the route made
-(lapse check, the card's own approval facts, the Desk's take-or-watch rule), now what puts a card on the Desk.
+(lapse check, the card's own approval facts, the Desk's take-or-watch rule), now what puts a card in Ideas.
 
 Fixtures are ported from the audit reproductions (I/approve_bypass.py, Q/q1_approval_
 bypass.py, tools/X-risk/x1_gate_crossexam.py). Every expected value below is written from the hazard, not read from the
@@ -110,7 +110,7 @@ class Verdict:
 
 
 def verify(client, eid, body=None):
-    """Would the Desk list this card as verified now? ``body`` (a written reason) is ignored: no reason releases a
+    """Would the Ideas list this card as verified now? ``body`` (a written reason) is ignored: no reason releases a
     card. The lapse check runs first (it stores the lapse), then the card's fresh facts and desk_action's verdict."""
     from ideas.ideas import desk_action
     from ideas.ideas.read_views import FULL_STATUSES

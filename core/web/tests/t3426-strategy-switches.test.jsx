@@ -1,5 +1,5 @@
 // @vitest-environment node
-// T-3426 (owner 13 Nov 2026 00:00): Backtest › Results lists every setup and research rule the server found in its one stable order
+// T-3426 (owner 13 Nov 2026 00:00): Research › Results lists every setup and research rule the server found in its one stable order
 // (priority, grade, name: core/ideas/backtest_view_parts.py switch_list) with an On / Off switch per setup; a research rule has no
 // switch and says why; a flip posts strategy.<FAMILY> on / off and the server's refusal (on inside market hours) is shown on the row;
 // the post body is refused for anything but on / off. Fails on the old code: no card, no strategy switch body. SIMULATED rows.
@@ -42,7 +42,7 @@ describe('T-3426 strategies and rules with their switches', () => {
       .toMatchObject({state: 'na'});
   });
 
-  it('sits right after Winning now on Backtest › Results', () => {
+  it('sits right after Winning now on Research › Results', () => {
     const q = {data: {switch_list: ROWS, my_strategies: {line: 'x', strategies: []}}};
     const {cards} = resultsCards({families: {data: null, isPending: false}, mine: q, research: {data: null}, lane: {body: null}});
     const ids = cards.map(c => c.id);

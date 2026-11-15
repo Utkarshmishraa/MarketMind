@@ -23,7 +23,7 @@
 // Read-only GETs only. Nothing secret is stored: answers live in memory, never in storage.
 import deskPoll from './desk-logic/desk-poll.js';
 import {backendFetch, BACKEND_WRITE_EVENT} from './api-client';
-import {orchestratorBaseUrl} from './backend-transport';
+import {ideasBaseUrl} from './backend-transport';
 import {MIA_REFRESH_EVENT} from './mia-refresh';
 
 export const HUB_CHANNEL = 'mm-data-hub-v1';
@@ -49,7 +49,7 @@ export function canonicalKey(url, origin = '') {
 }
 
 /** T-1651: the browser's ONE Orchestrator event stream URL: the orchestrator proxy + desk-poll.js EVENTS_PATH. */
-export const eventsUrl = () => `${orchestratorBaseUrl()}${deskPoll.EVENTS_PATH}`;
+export const eventsUrl = () => `${ideasBaseUrl()}${deskPoll.EVENTS_PATH}`;
 
 function errorFrom(e) {
   const err = new Error(e && e.message ? e.message : 'unavailable');

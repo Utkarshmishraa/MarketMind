@@ -3,7 +3,7 @@
 // builds each part when its data changes and serves it from memory; the page polls the answer (cheap) and, after the
 // owner's own change (a switch, a limit, a restart request, a Kite login), asks for that part to be built again.
 import {useQuery, useQueryClient} from '@tanstack/react-query';
-import {orchestratorBaseUrl} from '@/lib/backend-transport';
+import {ideasBaseUrl} from '@/lib/backend-transport';
 import {getJson} from '@/lib/get-json';
 import {partOf} from '@/lib/system-view-part';
 import {POLL_DEFAULTS} from './query-core';
@@ -20,7 +20,7 @@ export const systemViewPath = (view: SystemViewName, rebuild: string[] = []) =>
   `/api/ideas/view/system/${view}${rebuild.length ? `?${rebuild.map(r => `rebuild=${encodeURIComponent(r)}`).join('&')}` : ''}`;
 
 export const readSystemView = (view: SystemViewName, rebuild: string[] = []) =>
-  getJson(`${orchestratorBaseUrl()}${systemViewPath(view, rebuild)}`, 10_000) as Promise<SystemView>;
+  getJson(`${ideasBaseUrl()}${systemViewPath(view, rebuild)}`, 10_000) as Promise<SystemView>;
 
 /** The tab's read (polled) and `rebuild(parts)`: the owner's own change, read back at once. */
 export function useSystemView(view: SystemViewName) {

@@ -1,5 +1,5 @@
 'use client';
-// T-1403 P6 / T-2491: Backtest › Paper's paper-score cards on the one layout (the container is ./PaperBoard). ONE row per
+// T-1403 P6 / T-2491: Research › Paper's paper-score cards on the one layout (the container is ./PaperBoard). ONE row per
 // idea family (its scored cells grouped: trades scored, how many can be judged, the judged cells' mean R after costs);
 // the row opens the family's cells in the drawer (sample, hit rate with the server's 95 % range and the break-even
 // mark, R after costs, rule, gate, split). Session rows: pick a session, show its paper rows. Formatting only: every

@@ -60,7 +60,7 @@ test.describe('T-1951 one touch-target floor on a phone (coarse pointer, 384x800
   test('Dashboard: the shell header, page links and every card control are 44 px touch targets', async ({page}) => {
     await page.clock.setFixedTime(new Date(DASH_AT));
     await mockDashboard(page, MONITOR, undefined, DASH_AT);
-    await page.goto('/dashboard');
+    await page.goto('/home');
     await expect(page.locator('.ui-kpis[data-kpi-ready="true"]')).toBeVisible({timeout: 40_000});
     await expect(page.locator('.ui-card').first()).toBeVisible();
     await expectAllTappable(page, '[data-testid="shell-header"]', 8);   // the page links, Refresh and ?
@@ -70,7 +70,7 @@ test.describe('T-1951 one touch-target floor on a phone (coarse pointer, 384x800
   test('Charts: the toolbar switches (VWAP, EMA 20 ...), the pick bar and the toolbar are 44 px touch targets', async ({page}) => {
     await page.clock.setFixedTime(new Date(CHART_AT));
     await mockChart(page);
-    await page.goto('/chart');
+    await page.goto('/charts');
     await expect(page.getByTestId('live-chart-frame').getByRole('heading', {level: 2})).toBeVisible({timeout: 60_000});
     const quick = page.getByTestId('live-chart-toggles');
     // T-2507 D: the switches sit in three menus (Lines, Indicators, Options lines); the menu heads are touch targets too
@@ -85,7 +85,7 @@ test.describe('T-1951 one touch-target floor on a phone (coarse pointer, 384x800
   test("Shell: a page's own tabs and the help menu actions are 44 px touch targets", async ({page}) => {
     await page.clock.setFixedTime(SHELL_NOW);
     await mockShell(page);
-    await page.goto('/backtesting');
+    await page.goto('/research');
     const tabs = page.getByTestId('page-tabs');
     await expect(tabs.getByRole('link', {name: 'Paper', exact: true})).toBeVisible();
     await expectAllTappable(page, '[data-testid="page-tabs"]', 5);

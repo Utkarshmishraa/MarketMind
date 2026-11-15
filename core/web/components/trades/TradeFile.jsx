@@ -30,7 +30,7 @@ function Name({row}) {
 /** The contract's underlying on the Charts page (a link: nothing is read here until you open it). */
 function ChartLink({row}) {
   if (!row.underlying) return null;
-  return <a className={styles.pill} href={`/chart?symbol=${encodeURIComponent(row.underlying)}`} data-chart-link="true"
+  return <a className={styles.pill} href={`/charts?symbol=${encodeURIComponent(row.underlying)}`} data-chart-link="true"
     title={`Opens the ${row.underlying} chart`}>Chart</a>;
 }
 

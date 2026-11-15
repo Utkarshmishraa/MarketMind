@@ -6,7 +6,7 @@ import {backtestView, changelogView, liveView, registerView, stageChip, trendVie
 import {REGISTER} from './e2e/support/strategy-register-fixture';
 
 // Owner 22 Oct 2026: the app lists rules and strategies with their results and rule changes; T-2507 (design 3): their one
-// home is each family's detail on Backtest › Families (T-3273; it was a System › Kite section, then My strategies cards). The view model maps the server's register (fixture,
+// home is each family's detail on Research › Families (T-3273; it was a System › Kite section, then My strategies cards). The view model maps the server's register (fixture,
 // SIMULATED) to words; it computes no statistic.
 const RegisterBody = ({data, owner = false}) => <>{registerView(data).rows.map(r => <section key={r.id}><h3>{r.label}</h3>
   <StatusChip {...r.chip} /><FamilyRules row={r} owner={owner} /></section>)}</>;
@@ -58,7 +58,7 @@ describe('strategy register view model', () => {
   });
 });
 
-describe('Rules and strategies in an idea type detail on Backtest › Idea types', () => {
+describe('Rules and strategies in an idea type detail on Research › Idea types', () => {
   it('renders one block per family with stage words, results and no ticket id in visible text', () => {
     const html = renderToStaticMarkup(<RegisterBody data={REGISTER} />);
     const visible = text(html);
@@ -78,7 +78,7 @@ describe('Rules and strategies in an idea type detail on Backtest › Idea types
   });
 });
 
-// T-3042 (live 6 Nov: 4 SHADOW badges on Backtest > My strategies although the owner ended shadow mode on 5 Nov): the
+// T-3042 (live 6 Nov: 4 SHADOW badges on Research > My strategies although the owner ended shadow mode on 5 Nov): the
 // server's stage code stays data; the chip, its reason and the change notes read the current plain words. Fails on the
 // old code: the chip word and the reason said SHADOW.
 describe('T-3042 no SHADOW word on the screen', () => {

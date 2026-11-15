@@ -59,7 +59,7 @@ SOURCES = {
 ROLES = {
     "web": "every page you open; the only door in, adds the service token to writes",
     "broker": "Kite login and your account reads (positions, orders, margins), news, charts",
-    "ideas": "trade ideas, the risk and alert gates, the approval inbox, the Desk",
+    "ideas": "trade ideas, the risk and alert gates, the approval inbox, Ideas",
     "trades": "your real positions and fills, stop and target checks",
     "market-data": "the one Kite REST owner: quotes, option chains, OI, candle history",
     "collector": "the one Kite WebSocket: ticks, 1-minute bars, observe-only signals",

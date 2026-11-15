@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
 
-let currentPath = '/dashboard';
+let currentPath = '/home';
 let hookState = { items: [], readOnly: false, soundBlocked: false, announce: '', ack: () => {} };
 vi.mock('next/navigation', () => ({ usePathname: () => currentPath, useRouter: () => ({ push: () => {} }) }));
 vi.mock('../components/CardGuide', async (actual) => ({ ...(await actual()), default: () => null }));   // PageAbout stays real
@@ -98,7 +98,7 @@ describe('model: the desk rules decide what is CRITICAL (alerts-fx.js, imported,
 });
 
 describe('T-1399 the one Alert box (T-1360): on every page; CRITICAL pinned; Seen folds; read-only gets no Seen', () => {
-  it.each(['/dashboard', '/personal-trades', '/ai/news', '/system', '/chart', '/market-insight', '/orchestrator'])('the rail holds the Alert box on %s, no banner', (p) => {
+  it.each(['/home', '/trades', '/ai/news', '/system', '/charts', '/option-chain', '/ideas'])('the rail holds the Alert box on %s, no banner', (p) => {
     currentPath = p;
     const html = renderShell();
     expect(html.match(/data-testid="alert-box"/g)).toHaveLength(1);
@@ -167,15 +167,15 @@ describe('T-1399 the one Alert box (T-1360): on every page; CRITICAL pinned; See
   // (tests/e2e/t1576-page-help-rail.spec.ts opens it on every page); the rail foot is the Checked line alone
   // T-2507 (8.4.7): the foot also links the one alert history (Desk › Review › Alert history)
   it('T-1576: the rail foot holds Checked and the alert history link; the page explanation is not in the rail; nothing floats over the page', () => {
-    currentPath = '/portfolio';
+    currentPath = '/trades?tab=holdings';
     const html = renderShell();
     const box = html.slice(html.indexOf('data-testid="alert-box"'));
     const foot = box.slice(box.indexOf('data-testid="alert-checked"'));
-    expect(foot).toMatch(/^[^<]*<\/p><a [^>]*href="\/orchestrator\?review=alerts"[^>]*data-testid="alert-see-all">All alerts today ›<\/a><\/div><\/aside>/);
+    expect(foot).toMatch(/^[^<]*<\/p><a [^>]*href="\/ideas\?review=alerts"[^>]*data-testid="alert-see-all">All alerts today ›<\/a><\/div><\/aside>/);
     expect(box).not.toContain('About this page');
     expect(html).not.toContain('page-learning-help');
     expect(html).not.toContain('Explain this information');
-    currentPath = '/dashboard';
+    currentPath = '/home';
   });
 
   it('read-only (and unknown) sessions get no Seen control; the hook acknowledges with the desk fields', () => {
@@ -199,7 +199,7 @@ describe('sound ownership: exactly one tab plays', () => {
     const storage = origin();
     const now = () => t;
     const list = Array.from({ length: n }, (_, i) => createShellSound({ storage, id: `S${i}`, now, deskInPage: () => deskTabs.includes(i) }));
-    list.forEach((s) => { s.start(); s.setPath('/dashboard'); });
+    list.forEach((s) => { s.start(); s.setPath('/home'); });
     return { list, step: (ms = 1000) => { t += ms; return t; }, elect: () => list.forEach((s) => s.onStorage({ key: fx.OWNER_PREFIX })) };
   }
   const playing = (list) => list.filter((s) => s.shellPlays()).length;
@@ -232,7 +232,7 @@ describe('sound ownership: exactly one tab plays', () => {
     const { list } = shells(1);
     expect(list[0].handleMessage).toBeUndefined();
     expect(list[0].deskConnected).toBeUndefined();
-    list[0].setPath('/orchestrator');
+    list[0].setPath('/ideas');
     expect(list[0].shouldPoll(false)).toBe(true);   // the old shell waited up to 10 s for a frame hello here
   });
 });
@@ -287,13 +287,13 @@ describe('T-909 the one sound on / off button', () => {
     expect(isSoundToggleEvent({ target: { closest: () => null } })).toBe(false);
   });
   it('T-1399: the Alert box header shows exactly one sound button on every page, with every label reserved (no layout shift)', () => {
-    for (const path of ['/dashboard', '/orchestrator', '/personal-trades', '/market-insight', '/session']) {
+    for (const path of ['/home', '/ideas', '/trades', '/option-chain', '/session']) {
       currentPath = path;
       const html = renderShell();
       expect(html.match(/data-sound-toggle/g)).toHaveLength(1);
       expect(html).not.toMatch(/type="range"|Sound test|Alert volume/);
     }
-    currentPath = '/dashboard';
+    currentPath = '/home';
     const btn = renderToStaticMarkup(<SoundButton />);
     expect(btn).toContain('data-control="sound"');
     expect(btn).toMatch(/Sound on[\s\S]*Sound off[\s\S]*Enable sound/);   // the three labels share one grid cell

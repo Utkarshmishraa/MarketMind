@@ -1,5 +1,5 @@
 // T-2170 (owner 29 Oct: one scroll area per page, the shell's main content container; live check 07:15 on 32e4bf73):
-// the Paper ledger body (/paper-ledger) and the Charts stock search list (/chart) scrolled inside themselves.
+// the Paper ledger body (/research?tab=paper) and the Charts stock search list (/charts) scrolled inside themselves.
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';

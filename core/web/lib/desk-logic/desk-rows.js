@@ -1,6 +1,6 @@
 "use strict";
 // T-905 / T-3266: the index names of the shared desk modules (the Charts evening lists read indexRoot). The rest of the
-// old Desk list's row model (buildDesk, its lanes, rows and alerts) is deleted with the old Desk and the old Charts rail.
+// old Ideas list's row model (buildDesk, its lanes, rows and alerts) is deleted with the old Desk and the old Charts rail.
 (function () {
   // T-905 / SSOT-02: a copy of core/market_contracts/kite_names.py INDEX_SPOT_NAMES (the one home; the desk is a static
   // page with no Python import) and the same alias rule as its INDEX_ROOT_ALIASES: root, spot name, spot with '_', and

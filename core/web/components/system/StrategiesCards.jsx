@@ -1,5 +1,5 @@
 'use client';
-// The options lane's strategy cards of System › Setup (owner MVP 028, 11 Nov 2026; T-3409: the Strategies tab joined
+// The options lane's strategy cards of System › Settings (owner MVP 028, 11 Nov 2026; T-3409: the Strategies tab joined
 // Setup), from one prepared read (GET
 // /api/ideas/view/system/strategies, part `strategies`, built every 30 s by the ideas service).
 //   KPI strip   Lane now (no opportunity / data failure / alerting / market closed) · Alerts · Not alerted · Subscribed
@@ -42,7 +42,7 @@ function cardOf(c) {
     </div>};
 }
 
-/** -> {kpis, cards, top}: the strategies' tiles and cards for System › Setup. */
+/** -> {kpis, cards, top}: the strategies' tiles and cards for System › Settings. */
 export function useStrategiesCards() {
   const view = useSystemView('strategies');
   const part = view.part('strategies');

@@ -85,7 +85,7 @@ def kind_of(item: dict) -> str:
 
 # T-2951 (T-2737 owner-vs-system study 5 Nov: 19 index option ideas among 824 stock-option ideas in 1,853 records, and
 # the owner's profit came from NIFTY): every Desk row says its asset lane, so index option ideas get their own group in
-# the Desk list and their own why-none counts and are never buried under stock options.
+# the Ideas list and their own why-none counts and are never buried under stock options.
 INDEX_OPTION, STOCK_OPTION, STOCK, OTHER = "INDEX_OPTION", "STOCK_OPTION", "STOCK", "OTHER"
 ASSET_LANES = (INDEX_OPTION, STOCK_OPTION, STOCK, OTHER)
 ASSET_LANE_WORDS = {INDEX_OPTION: "index options", STOCK_OPTION: "stock options", STOCK: "stocks", OTHER: "other"}
@@ -566,7 +566,7 @@ def _ran_word(item: dict) -> str:
     return "Premium" if kind_of(item) in QUOTED_KINDS else "Price"
 
 
-# T-2690: the card's plain marker when it must look non-actionable on the Desk (greyed, no take wording)
+# T-2690: the card's plain marker when it must look non-actionable in Ideas (greyed, no take wording)
 NOT_ACTIONABLE = {"target_hit": "Target already hit", "against_market": "Against the market now", "missed": "Missed",
                   "near_exit": "Close to the plan exit", "chased": "Premium already ran",
                   "watch_card": "Watch card - no entry yet", "unreadable": "Not takeable",
@@ -767,7 +767,7 @@ READY_WORDS = "Ready, verified"
 NOT_VERIFIED = "Not verified: "
 NO_LONGER_READY = "No longer ready: "
 CHECKS_RUNNING = "live checks have not finished yet"
-NO_CARD = "its card is no longer on the Desk"
+NO_CARD = "its card is no longer in Ideas"
 CHECKS_UNREADABLE = "the live checks could not be read"
 VERIFIED_ALERT_KINDS = ("IDEA", "NEW_IDEA", "ACTIVATED", READY_KIND)
 
@@ -858,7 +858,7 @@ def stamp_unverified(alerts: list[dict]) -> None:
 
 def _alert_card(row: dict) -> dict:
     """T-3114: what the rail needs of an idea's Desk row, whatever its lane (view=alerts lists queue.items only): the card to
-    open on the Desk and its "Entry · Stop · Risk 1 lot" line (lib/position-levels.js levelsOfItem / riskText)."""
+    open in Ideas and its "Entry · Stop · Risk 1 lot" line (lib/position-levels.js levelsOfItem / riskText)."""
     pay = _pay(row)
     detail = pay.get("detail") if isinstance(pay.get("detail"), dict) else {}
     risk = row.get("risk_1_lot")

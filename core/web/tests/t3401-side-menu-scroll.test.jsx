@@ -10,7 +10,7 @@ import {renderWithQuery} from './support/render-query.jsx';
 import PageLayout from '../components/ui/PageLayout.tsx';
 import {SideNav} from '../components/ui/SideNav.tsx';
 
-vi.mock('next/navigation', () => ({usePathname: () => '/personal-trades', useRouter: () => ({push: () => {}}),
+vi.mock('next/navigation', () => ({usePathname: () => '/trades', useRouter: () => ({push: () => {}}),
   useSearchParams: () => new URLSearchParams('')}));
 const {OpenFile} = await import('../components/trades/TradeFile.jsx');
 const lib = await import('../lib/personal-trades.js');

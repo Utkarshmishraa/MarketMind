@@ -3,7 +3,7 @@
 // (b) one symbol per line, (c) comma/space separated symbols.
 import {nearestSession} from './market-calendar.js';
 import {phaseAt} from './session-phase.js';
-import {orchestratorBaseUrl} from './backend-transport.js';
+import {ideasBaseUrl} from './backend-transport.js';
 
 /**
  * T-2507 wave 1 (audit M12): THE state of today's F&O ban list from batch-health's `ban_list` block (the nightly job and
@@ -103,7 +103,7 @@ export async function retryBanFetch(post = fetch) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 30_000);
   try {
-    const response = await post(`${orchestratorBaseUrl()}${BAN_FETCH_PATH}`, {method: 'POST', cache: 'no-store', headers: {'Content-Type': 'application/json'}, body: '{}', signal: controller.signal});
+    const response = await post(`${ideasBaseUrl()}${BAN_FETCH_PATH}`, {method: 'POST', cache: 'no-store', headers: {'Content-Type': 'application/json'}, body: '{}', signal: controller.signal});
     const body = await response.json().catch(() => null);
     if (!response.ok) throw new Error(`NSE fetch not run: ${typeof body?.detail === 'string' ? body.detail : `HTTP ${response.status}`}`);
     return body;

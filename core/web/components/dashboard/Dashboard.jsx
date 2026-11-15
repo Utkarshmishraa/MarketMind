@@ -1,7 +1,7 @@
 'use client';
 // T-395 / T-1402 / T-2507 (design 8.2) Dashboard, "how is the market moving today, and what is the plan?", on the
 // one-layout template: a KPI strip (Opening gap, Market trend, Stocks up / down, Sectors up, Next event, News on your
-// trades), cards in urgency order (act: Ideas on the Desk; watch: NIFTY plan, NIFTY 50 today, Bank NIFTY today, Events;
+// trades), cards in urgency order (act: Trade ideas; watch: NIFTY plan, NIFTY 50 today, Bank NIFTY today, Events;
 // info: Sectors, Biggest moves, the index heatmap and the phase card: Morning brief / Yesterday's result / Evening recap)
 // and the one drawer. Index prices, India VIX, session, Kite, open risk and the day net are NOT here: the header strip
 // and Trades show them once; option positions are the Options page's and the stories the News page's.
@@ -125,7 +125,7 @@ export function buildView({config, now, insight, universe, catalogue, monitor, p
     indexAsOf: indexStamp, indexError: insight?.error || '', indexLoading: !insight?.data && !insight?.error,
     staleSeconds, groups, choices, more, selectable, heatFresh, heatAsOf: heatStamp, heatError: universe?.error || '',
     sectors, breadth, desk: deskWaiting(monitor?.data),
-    // which cards exist depends on the monitor (Ideas on the Desk) and the plan (phase card): place them once both answered
+    // which cards exist depends on the monitor (Trade ideas) and the plan (phase card): place them once both answered
     cardsPending: (!ideasPrivate && isLoading(monitor)) || planLoading || universe?.status === 'LOADING', ideasPrivate,
     news: newsView(news, monitor?.data), gap: gapFor(nifty, phase), closedUntil: closedUntil(config, phase), prevRanges,
     events: eventsView(plan?.data, plan?.error, phase, phase.next || (isAfterClose(phase.id) ? nearestSession(config?.schedule, phase.date, 1) : null)), trend: marketTrend(plan?.data, now),
@@ -193,7 +193,7 @@ function useDrawnGridCols(ref) {
 
 /**
  * The cards of this page in reading order (the template places them, each as tall as its content): design 8.2 urgency,
- * act now (Ideas on the Desk), then watch (NIFTY plan, NIFTY 50 today, Bank NIFTY today, Events), then info (Sectors,
+ * act now (Trade ideas), then watch (NIFTY plan, NIFTY 50 today, Bank NIFTY today, Events), then info (Sectors,
  * Biggest moves, the heatmap, the phase card), each level in order.json's phase order.
  */
 export function dashboardCards({view, ui, set, universe, sparks = {}, cols = null, pagePhase = 'session', now = Date.now(), pending = false}) {
@@ -219,7 +219,7 @@ export function dashboardCards({view, ui, set, universe, sparks = {}, cols = nul
         why="Today's range against yesterday's high and low: a move past either is a level traders watch."
         rows={row ? [{label: 'Source', value: 'Kite index quote (market-data service)'}, {label: 'Day range', value: 'Day high minus day low'}] : []} />};
   };
-  // T-2555 (owner 1 Nov): Ideas on the Desk and the NIFTY plan are always on the page, in their final places
+  // T-2555 (owner 1 Nov): Trade ideas and the NIFTY plan are always on the page, in their final places
   const cards = view.ideasPrivate ? [] : [deskCard(view)];
   cards.push(
     indexCard('n50', view.nifty, 'NIFTY 50 today', 'NIFTY'),
@@ -278,13 +278,13 @@ export function DashboardView({view, ui, set, universe, now, sparks = {}, aiHidd
   const cards = view.cardsPending && !drawPending ? [] : dashboardCards({view, ui, set, universe, sparks, cols, pagePhase, now: now ?? Date.now(), pending: Boolean(view.cardsPending)});
   return (
     <main ref={mainRef} className={`${styles.scope} ${styles.screen}`} data-page="dashboard" data-phase={view.phase.id}>
-      <h1 className="ui-sr">Dashboard</h1>
+      <h1 className="ui-sr">Home</h1>
       {/* phone only (inventory DASH-30): jump to a section of the stacked cards */}
-      <nav className={styles.phoneTabs} aria-label="Dashboard sections">
+      <nav className={styles.phoneTabs} aria-label="Home sections">
         {[['n50', 'Indices'], ['moves', 'Movers'], ['events', 'Events']].map(([id, label]) => (
           <button key={id} type="button" onClick={() => document.querySelector(`[data-card="${id}"]`)?.scrollIntoView({block: 'start'})}>{label}</button>))}
       </nav>
-      <PageLayout label="Dashboard" kpis={kpis} cards={cards} drawers={ui.research ? <ResearchDrawer symbol={ui.research}
+      <PageLayout label="Home" kpis={kpis} cards={cards} drawers={ui.research ? <ResearchDrawer symbol={ui.research}
         item={universe.items.find(i => i.symbol === ui.research)} indexName={universe.name} now={now} onClose={() => set.research('')} aiHidden={aiHidden} /> : null} />
       <p className="ui-sr">{NOT_ADVICE}</p>
     </main>
@@ -300,8 +300,8 @@ export default function Dashboard({config}) {
   if (!mounted) {
     return (
       <main className={`${styles.scope} ${styles.screen}`} data-page="dashboard" data-testid="dash-placeholder" aria-busy="true">
-        <h1 className="ui-sr">Dashboard</h1>
-        <PageLayout label="Dashboard" kpis={PLACEHOLDER_KPIS} cards={[]} />
+        <h1 className="ui-sr">Home</h1>
+        <PageLayout label="Home" kpis={PLACEHOLDER_KPIS} cards={[]} />
       </main>
     );
   }

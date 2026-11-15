@@ -40,7 +40,7 @@ describe('T-1474 one urgency scale', () => {
       .toEqual([ids[2], ids[1], ids[0], ...ids.slice(3)]);
   });
 
-  // T-2507 (design 8.2): Ideas on the Desk, the one phase card, the index cards, Events, Sectors, Moves, heatmap
+  // T-2507 (design 8.2): Trade ideas, the one phase card, the index cards, Events, Sectors, Moves, heatmap
   it('defines every Dashboard card once for each market phase', () => {
     const expected = ['desk', 'phase', 'n50', 'bank', 'events', 'sectors', 'moves', 'heat'];
     for (const phase of ['preopen', 'session', 'closed']) {

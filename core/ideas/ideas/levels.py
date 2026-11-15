@@ -457,7 +457,7 @@ def apply_plan(out: dict, plan: dict, req: dict, *, params: dict | None = None,
         # T-1338: the user bought the exact contract of an alerted idea without approving it; the trade is tracked on
         # that idea's plan, labelled as an automatic link (never "approved")
         out.update(basis="ALERTED_IDEA_PLAN", method=f"plan of idea {plan['idea_id']} (linked automatically: you "
-                   "bought its exact contract after the alert, not approved on the Desk; your own stop on the "
+                   "bought its exact contract after the alert, not approved in Ideas; your own stop on the "
                    "position still wins in the Tracker)")
     else:
         out.update(basis="APPROVED_PLAN", method=f"approved plan of idea {plan['idea_id']} (the levels you approved; "

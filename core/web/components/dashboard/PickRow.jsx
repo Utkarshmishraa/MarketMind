@@ -1,4 +1,4 @@
-// Owner 12 Nov 2026: one pick wherever the Dashboard lists picks (Ideas on the Desk, the watchlist, the provisional
+// Owner 12 Nov 2026: one pick wherever the Dashboard lists picks (Trade ideas, the watchlist, the provisional
 // list, how the last list did). Second pass the same day ("one long column, too much text"): every list is a grid of
 // compact tiles (as many columns as fit, one on a phone): the name (a link to the heatmap focused on it and its sector)
 // and its CE / PE chip on top, the key numbers as small chips (price, change %, distance to the level, or the result's
@@ -11,7 +11,7 @@ export function PickGrid({children, testId = 'pick-grid'}) {
   return <ul className={styles.pickGrid} data-testid={testId}>{children}</ul>;
 }
 
-/** `onOpen(symbol)`: on the Dashboard itself the link focuses the heatmap in place (no page load); elsewhere it is a link. */
+/** `onOpen(symbol)`: on Home itself the link focuses the heatmap in place (no page load); elsewhere it is a link. */
 export default function PickRow({row, extra = '', testId = 'pick-row', onOpen = null}) {
   return <li className={styles.pick} data-testid={testId}>
     <div className={styles.pickHead}>

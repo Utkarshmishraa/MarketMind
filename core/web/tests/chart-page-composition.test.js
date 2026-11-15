@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-const page = readFileSync(join(__dirname, '..', 'app', 'chart', 'page.jsx'), 'utf8');
+const page = readFileSync(join(__dirname, '..', 'app', 'charts', 'page.jsx'), 'utf8');
 
 describe('Charts route composition boundary', () => {
   it('renders the Charts page and owns no page behaviour', () => {

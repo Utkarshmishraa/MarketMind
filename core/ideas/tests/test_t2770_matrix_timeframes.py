@@ -223,7 +223,7 @@ def test_the_candidate_is_a_forward_paper_trial_recorded_once_and_never_ready(tm
     fc = tp.forward_candidate(rows, spec)
     assert fc["ready_to_take"] is False and "never ready to take" in fc["label"]
     assert (fc["sessions"], fc["trades"], fc["net_total"]) == (1, 2, 180.0)
-    # it is no live idea family: nothing on the Desk can make a card of it
+    # it is no live idea family: nothing in Ideas can make a card of it
     strategies = yaml.safe_load((Path(__file__).resolve().parents[2] / "config" / "strategies.yaml").read_text(encoding="utf-8"))
     assert "SUPERTREND" not in json.dumps(strategies).upper()
 

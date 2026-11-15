@@ -39,7 +39,7 @@ describe('T-3459 part 2: a taken idea says so instead of vanishing (owner 13 Nov
   it('an idea with your open position linked reads Taken, now on Trades, opens it on Trades and needs nothing more', () => {
     const box = alertBox({monitor: monitor([idea], [held]), now: NOW});
     expect(box.items).toHaveLength(1);
-    expect(box.items[0]).toMatchObject({word: 'TAKEN', tier: 'ok', desk: false, trade: '/personal-trades?trade=P1', segment: 'options'});
+    expect(box.items[0]).toMatchObject({word: 'TAKEN', tier: 'ok', desk: false, trade: '/trades?trade=P1', segment: 'options'});
     expect(box.items[0].line).toBe('Taken, now on Trades.');
     expect(box.needYou).toBe(0);
   });
@@ -48,7 +48,7 @@ describe('T-3459 part 2: a taken idea says so instead of vanishing (owner 13 Nov
     expect(box.items.map((i) => [i.id, i.word])).toEqual([['taken:i1', 'TAKEN']]);
     expect(alertBox({monitor: monitor([], [held]), now: NOW + 86400000}).items).toEqual([]);   // next day: not repeated
   });
-  it('an idea nobody took still asks you to decide on the Desk', () => {
+  it('an idea nobody took still asks you to decide in Ideas', () => {
     const box = alertBox({monitor: monitor([idea], []), now: NOW});
     expect(box.items[0]).toMatchObject({word: 'NEW IDEA', desk: true});
     expect(box.needYou).toBe(1);

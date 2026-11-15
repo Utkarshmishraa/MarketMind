@@ -105,7 +105,7 @@ def test_layout_module_carries_the_layout_config():
 
 def test_perf_budget_names_every_page_and_the_spec_metrics():
     budget = json.loads((CONFIG / "perf-budget.json").read_text(encoding="utf-8"))
-    assert set(budget["pages"]) == {"dashboard", "desk", "trades", "options", "charts", "news", "backtest", "system"}
+    assert set(budget["pages"]) == {"home", "ideas", "trades", "option-chain", "charts", "news", "research", "system"}   # T-3633
     assert {"kpiReadyMs", "lcpMs", "cls", "transferKB", "interactionMs", "maxReadsPerUrl", "domNodes"} <= set(
         budget["defaults"])
     for name, page in budget["pages"].items():

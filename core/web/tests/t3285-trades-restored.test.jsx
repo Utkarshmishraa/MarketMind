@@ -5,7 +5,7 @@ import {describe, expect, it, vi} from 'vitest';
 import {renderWithQuery} from './support/render-query.jsx';
 import {importTradebook} from '../lib/personal-trades.js';
 
-vi.mock('next/navigation', () => ({usePathname: () => '/personal-trades', useRouter: () => ({push: () => {}}),
+vi.mock('next/navigation', () => ({usePathname: () => '/trades', useRouter: () => ({push: () => {}}),
   useSearchParams: () => new URLSearchParams('')}));
 const {TradesView} = await import('../components/trades/TradesPage.jsx');
 

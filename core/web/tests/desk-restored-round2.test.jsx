@@ -11,7 +11,7 @@ import {LINK_PATH, replaySteps, rowsAt, screenStrings} from '../components/desk/
 
 const NOW = Date.parse('2026-11-06T15:00:00+05:30');
 const row = (key, band, at, extra = {}) => ({key, band, group: 'lane', label: key, status: 'Alerted', numbers: [], why: null, at, kind: 'replay', ...extra});
-const REPLAY = {view: 'desk', mode: 'replay', label: 'Replay of 2026-11-06 · SIMULATED', live_href: '/orchestrator', version: 'r1',
+const REPLAY = {view: 'desk', mode: 'replay', label: 'Replay of 2026-11-06 · SIMULATED', live_href: '/ideas', version: 'r1',
   day: {text: null}, parts: {replay: {state: 'ok'}}, kpis: [],
   rows: [row('lane:0', 'act', '2026-11-06T10:16:00+05:30'), row('lane:1', 'info', '2026-11-06T13:01:20+05:30'),
     row('watch:0', 'watch', null, {status: 'Not crossed'})]};

@@ -133,7 +133,7 @@ def test_watchdog_ports_come_from_one_place():
 
 def test_hotfix_plan_service_facts_are_the_services_json_rows():
     src = (ROOT / "scripts" / "hotfix_plan.py").read_text(encoding="utf-8")
-    assert '"core/ideas/"' not in src and '"/personal-trades"' not in src   # no second per-service table
+    assert '"core/ideas/"' not in src and '"/trades"' not in src   # no second per-service table
     assert hp.OWNED == {s["name"]: tuple(s["owns"]) for s in SERVICES}
     assert hp.OWNED["ideas"] == ("core/ideas/", "core/backtest/", "core/tests/")
     assert not hasattr(hp, "ALSO_IN")   # T-1745: no file is copied into two images any more (the Desk logic is in core/web)

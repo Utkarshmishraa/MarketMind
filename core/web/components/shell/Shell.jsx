@@ -40,7 +40,7 @@ import {EmptySessionContext} from '../ui/EmptyState';
 import {useDismiss} from '../ui/Popover';
 import {tabTitle} from './model';
 import {setBaseTitle} from '@/components/alerts-global/tab-title';
-import {SHORTCUTS, documentTitleFor, isTypingTarget, pageFor, pageTabs, pagesFor, testerPageAllowed} from './nav';
+import {PAGES, SHORTCUTS, documentTitleFor, isTypingTarget, pageFor, pageTabs, pagesFor, testerPageAllowed} from './nav';
 import {readLearn, writeLearn} from './learn';
 
 // T-2524: the tour's steps (the teaching texts) load when the tour opens
@@ -51,8 +51,8 @@ const DENSITY_KEY = 'mia.density';   // UI preference only (comfort | compact); 
 // Pages whose own heading is the content (a stand-alone status page), so their h1 stays visible.
 const KEEP_TITLE = new Set(['/kite-callback']);
 
-const HELP = [['g h', 'Dashboard'], ['g d', 'Desk'], ['g t', 'Trades'], ['g i', 'Options'], ['g c', 'Charts'], ['g n', 'News'],
-  ['g b', 'Backtest'], ['g s', 'System'], ['g a', 'AI'], ['?', 'this help'], ['Esc', 'close']];
+// T-3633: the shortcut list is the pages' own keys and names (components/shell/nav.js PAGES), never a second copy
+const HELP = [...PAGES.map((p) => [`g ${p.key}`, p.label]), ['?', 'this help'], ['Esc', 'close']];
 
 /** The query string after mount (the tabs mark the active view); a Suspense boundary keeps static pages static. */
 function SearchReader({onSearch}) {
@@ -286,7 +286,7 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
 
   return (
     <ContractQuickViewProvider staleSeconds={quoteStaleLimit(status.context)} closed={quoteClosed}>
-    <div ref={frame} className={`app-shell viewport-layout ${styles.root}${pathname === '/orchestrator' ? ' orchestrator-layout' : ''}`} data-shell="app"
+    <div ref={frame} className={`app-shell viewport-layout ${styles.root}${pathname === '/ideas' ? ' ideas-layout' : ''}`} data-shell="app"
       data-local={local === null ? 'unknown' : String(local === true)}>   {/* T-1051 gate 18 Oct: the nav settles once this is known */}
       <Suspense fallback={null}><SearchReader onSearch={setSearch} /></Suspense>
       <a href="#shell-content" className={styles.skip}>Skip to content</a>
@@ -352,7 +352,7 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
         <div ref={helpBox} className={styles.help} role="dialog" aria-label="Keyboard shortcuts">
           <strong>Keyboard</strong>
           <dl>{HELP.map(([k, d]) => <div key={k}><dt><kbd>{k}</kbd></dt><dd>{d}</dd></div>)}</dl>
-          <p className={styles.dim}>Shortcuts are ignored while you type in a field. They do not reach inside the Desk frame.</p>
+          <p className={styles.dim}>Shortcuts are ignored while you type in a field.</p>
           <button type="button" className={styles.btn} onClick={() => setHelp(false)}>Close</button>
         </div>
       ) : null}

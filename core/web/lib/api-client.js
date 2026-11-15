@@ -1,10 +1,10 @@
-import { serverBaseUrl, backendUrl, createReadTransport, orchestratorBaseUrl } from './backend-transport';
+import { serverBaseUrl, backendUrl, createReadTransport, ideasBaseUrl } from './backend-transport';
 import { recordRequest } from './telemetry';
 import { createReadScheduler, laneOf } from './read-order';
 
 export async function getDashboardMarket(path, params = '') {
   const response = await tracedFetch(`/api/broker/kite/dashboard/${path}${params ? `?${params}` : ''}`);
-  if (!response.ok) throw new Error('Dashboard market source unavailable');
+  if (!response.ok) throw new Error('Home market source unavailable');
   return response.json();
 }
 
@@ -135,7 +135,7 @@ export function getNewsExposure(symbol) {
 
 /** T-3611 step 8: the news and macro event studies' last run (RESEARCH, NOT CERTIFIED). */
 export function getEventStudies() {
-  return readJson(`${orchestratorBaseUrl()}/api/ideas/backtest/event-studies`, 'the event studies');
+  return readJson(`${ideasBaseUrl()}/api/ideas/backtest/event-studies`, 'the event studies');
 }
 
 // T-3273: the Backtest page's one prepared read per tab (ideas/backtest_view.py); My strategies is the owner's only.
@@ -147,11 +147,11 @@ const BACKTEST_VIEW = Object.freeze({
 });
 export async function getBacktestView(tab, {signal} = {}) {
   const path = BACKTEST_VIEW[tab];
-  if (!path) throw new Error(`No Backtest tab ${tab}`);
+  if (!path) throw new Error(`No Research tab ${tab}`);
   const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),20000);
   if (signal) signal.addEventListener('abort', () => controller.abort());
   try {
-    const response=await tracedFetch(path(orchestratorBaseUrl()),{signal:controller.signal});
+    const response=await tracedFetch(path(ideasBaseUrl()),{signal:controller.signal});
     if(!response.ok){
       let detail='';try{detail=(await response.json())?.detail||'';}catch{/* no body */}
       throw new Error(typeof detail==='string'&&detail?detail:`the service answered HTTP ${response.status}`);
@@ -163,7 +163,7 @@ export async function getBacktestView(tab, {signal} = {}) {
 // T-216: manual F&O ban-list load through the same-origin Orchestrator proxy (the route's cross-site guard applies).
 // Body: {symbols, as_of, source: 'MANUAL'}; resolves to the server's {set, as_of, source}, rejects with its message.
 export async function loadFnoBanList(payload) {
-  const base=orchestratorBaseUrl();
+  const base=ideasBaseUrl();
   const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),10000);
   try {
     const response=await tracedFetch(`${base}/api/ideas/ban-list`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal:controller.signal});

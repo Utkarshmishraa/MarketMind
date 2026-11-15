@@ -1,5 +1,5 @@
 'use client';
-// Every setting, the ONE settings list (System › Setup and, for the AI's, the AI page). Each registry row carries its enforcement chip (never
+// Every setting, the ONE settings list (System › Settings and, for the AI's, the AI page). Each registry row carries its enforcement chip (never
 // overridable, override with a written reason, advisory, not enforced); the controls (lib/session-controls.js
 // buildControls) are the first group. The owner's writable controls change here: the alerts-per-day display cap (it
 // collapses extra new-idea alerts in the feed; nothing is approved, sent or ordered), the daily-loss limit (it only
@@ -7,7 +7,7 @@
 // within a minute, no deploy). Search finds a row by group, name, value, meaning or chip. Secret values arrive as set /
 // not set and are never shown.
 import {useDeferredValue, useMemo, useState} from 'react';
-import {orchestratorBaseUrl} from '@/lib/backend-transport';
+import {ideasBaseUrl} from '@/lib/backend-transport';
 import {ALERT_CAP_PATH, DAY_LOSS_PATH, SWITCHES_PATH, alertCapBody, buildControls, dayLossBody, switchBody} from '@/lib/session-controls';
 import {SourceLinks} from '@/components/ui/SourceLinks';
 import {Chip} from '@/components/settings/parts';
@@ -18,7 +18,7 @@ import styles from './SystemScreens.module.css';
 
 /** POST the alerts-per-day cap ('' = no cap); throws the server's words when refused. */
 export async function saveAlertCap(selected, post = fetch) {
-  const response = await post(`${orchestratorBaseUrl()}${ALERT_CAP_PATH}`, {method: 'POST', cache: 'no-store',
+  const response = await post(`${ideasBaseUrl()}${ALERT_CAP_PATH}`, {method: 'POST', cache: 'no-store',
     headers: {'Content-Type': 'application/json'}, body: JSON.stringify(alertCapBody(selected))});
   const body = await response.json().catch(() => null);
   if (!response.ok) throw new Error(`Alerts per day not changed: ${typeof body?.detail === 'string' ? body.detail : `HTTP ${response.status}`}`);
@@ -27,7 +27,7 @@ export async function saveAlertCap(selected, post = fetch) {
 
 /** POST your daily-loss limit ('' = no limit); throws the server's words when refused. */
 export async function saveDayLoss(text, post = fetch) {
-  const response = await post(`${orchestratorBaseUrl()}${DAY_LOSS_PATH}`, {method: 'POST', cache: 'no-store',
+  const response = await post(`${ideasBaseUrl()}${DAY_LOSS_PATH}`, {method: 'POST', cache: 'no-store',
     headers: {'Content-Type': 'application/json'}, body: JSON.stringify(dayLossBody(text))});
   const body = await response.json().catch(() => null);
   if (!response.ok) throw new Error(`Daily loss limit not changed: ${typeof body?.detail === 'string' ? body.detail : `HTTP ${response.status}`}`);
@@ -40,7 +40,7 @@ export function DayLossInput({control, label, onSaved}) {
   const [msg, setMsg] = useState('');
   const save = async e => {
     e.preventDefault();
-    try { await saveDayLoss(text); setMsg('Saved. It only warns on the Desk (Room today); nothing is blocked.'); await onSaved(); }
+    try { await saveDayLoss(text); setMsg('Saved. It only warns in Ideas (Room today); nothing is blocked.'); await onSaved(); }
     catch (err) { setMsg(err instanceof Error ? err.message : 'Not saved'); }
   };
   return <form className={styles.capControl} onSubmit={save} data-control="day-loss">
@@ -53,7 +53,7 @@ export function DayLossInput({control, label, onSaved}) {
 
 /** POST one live switch (owner only); throws the server's words when refused (a viewer: "View only from this device"). */
 export async function saveSwitch(name, selected, post = fetch) {
-  const response = await post(`${orchestratorBaseUrl()}${SWITCHES_PATH}/${name}`, {method: 'POST', cache: 'no-store',
+  const response = await post(`${ideasBaseUrl()}${SWITCHES_PATH}/${name}`, {method: 'POST', cache: 'no-store',
     headers: {'Content-Type': 'application/json'}, body: JSON.stringify(switchBody(name, selected))});
   const body = await response.json().catch(() => null);
   if (!response.ok) throw new Error(`Not changed: ${typeof body?.detail === 'string' ? body.detail : `HTTP ${response.status}`}`);

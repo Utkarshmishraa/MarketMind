@@ -13,7 +13,7 @@ def test_a_web_server_error_lands_under_web(tmp_path):
     ops.accept({'event_id': 'w1', 'service': 'WEB_SERVER', 'event': 'application_log',
                 'timestamp': '2026-11-13T01:00:00+00:00',
                 'data': {'level': 'ERROR', 'logger': 'next.server', 'error_type': 'TypeError',
-                         'message': 'cannot read rows of undefined', 'fields': {'path': '/personal-trades'}}})
+                         'message': 'cannot read rows of undefined', 'fields': {'path': '/trades'}}})
     ops.writer.flush()
     model = logs.read(ops.store.connect, tmp_path, since='1h', now=datetime(2026, 11, 13, 1, 5, tzinfo=timezone.utc))
     row = next(r for r in model['items'] if 'rows of undefined' in (r.get('message') or ''))

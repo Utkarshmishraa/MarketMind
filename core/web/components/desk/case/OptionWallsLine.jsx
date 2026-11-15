@@ -1,5 +1,5 @@
 'use client';
-// T-2322 (owner 29 Oct): one plain line on the Desk's selected option card (an idea to approve, an approved idea waiting
+// T-2322 (owner 29 Oct): one plain line in Ideas' selected option card (an idea to approve, an approved idea waiting
 // for your entry, or a contract waiting for its trigger): where the contract's strike, and the idea's underlying stop,
 // sit against the strikes with the most put and call positions in its index's option chain, and (T-2507 B2, design 8.2 /
 // 8.3) what the positions at that strike are doing, in the words of lib/option-context.js ("Calls being written at

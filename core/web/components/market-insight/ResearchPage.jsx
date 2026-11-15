@@ -32,7 +32,7 @@ import s from './ResearchPage.module.css';
 // arrive with the options cards (nothing on screen moves), and while the tool's code loads the placeholder is the same
 // page template, so the shell lays the page out the same way from the first paint.
 const InsightScreen = dynamic(() => import('./InsightScreen'),
-  {ssr: false, loading: () => <PageLayout label="Options"><Loading label="Loading the options detail" /></PageLayout>});
+  {ssr: false, loading: () => <PageLayout label="Option chain"><Loading label="Loading the options detail" /></PageLayout>});
 
 const readOf = q => ({data: q?.data ?? null, loading: Boolean(q?.isPending ?? q?.loading), error: q?.error ? (q.error.message || String(q.error)) : ''});
 
@@ -174,18 +174,18 @@ export default function ResearchPage({initialParams = {}}) {
     body: <div data-testid="research-find"><MeaningLine id="find" /><ContractSearch /><p className={s.dim}>{OPTIONS_INDICES_ONLY}</p></div>};
   return (
     <div className={s.page} data-testid="research-page" data-symbol={subject.symbol} data-kind={subject.kind}>
-      <h1 className="ui-sr">Options · {subject.label}</h1>
+      <h1 className="ui-sr">Option chain · {subject.label}</h1>
       {isIndex ? (
         // T-2428: one drawer scope above the picker and the options tool, so the page holds one closed drawer (the app's
         // one-drawer rule, T-1666); T-2507 L: the research cards are the tool's own grid's cards (one grid per page)
         <DrawerProvider>
           <IndexRow subject={subject} />
-          <section aria-label={`Options · ${subject.label}`} data-testid="research-options-detail">
+          <section aria-label={`Option chain · ${subject.label}`} data-testid="research-options-detail">
             <InsightScreen key={subject.symbol} find={<ContractSearch />} extraCards={cards} initial={{...parseDeepLink(urlParams || initialParams), index: subject.symbol}} />
           </section>
         </DrawerProvider>
       ) : (
-        <PageLayout label={`Options · ${subject.label}`} top={<><IndexRow subject={subject} /><StockDay subject={subject} /></>} cards={[findCard, ...cards]} />
+        <PageLayout label={`Option chain · ${subject.label}`} top={<><IndexRow subject={subject} /><StockDay subject={subject} /></>} cards={[findCard, ...cards]} />
       )}
     </div>
   );

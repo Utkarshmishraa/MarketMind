@@ -17,11 +17,11 @@
     "readMs": 500
   },
   "_aboutRoutes": "T-1661: the one page path -> pages[name] map (the post-deploy smoke, the live probe and the in-app timing read it); a page not listed is held to the defaults.",
-  "routes": {"/dashboard": "dashboard", "/orchestrator": "desk", "/personal-trades": "trades", "/market-insight": "options",
-             "/chart": "charts", "/news": "news", "/backtesting": "backtest", "/system": "system"},
+  "routes": {"/home": "home", "/ideas": "ideas", "/trades": "trades", "/option-chain": "option-chain",
+             "/charts": "charts", "/news": "news", "/research": "research", "/system": "system"},
   "pages": {
-    "dashboard": {},
-    "desk": {
+    "home": {},
+    "ideas": {
       "transferKB": 600,
       "transferKBAfterT1380": 400,
       "jsKB": 400,
@@ -29,10 +29,10 @@
       "refreshP95Ms": 1000
     },
     "trades": {},
-    "options": {},
+    "option-chain": {},
     "charts": {},
     "news": {},
-    "backtest": {},
+    "research": {},
     "system": {}
   },
   "app": {

@@ -9,7 +9,7 @@ import {BASE_URL} from './support/env';
 // bar, so the page gets everything between them; from 780 px the rail sits beside the page. Same checks, new zones.
 // T-2116 (owner 29 Oct): the Market strip is under the header on every width and the alerts rail is closed (no bottom
 // bar), so the page gets everything under the header + strip.
-const PAGES = ['/dashboard', '/orchestrator', '/personal-trades', '/market-insight', '/chart', '/ai', '/news', '/backtesting', '/system', '/development', '/portfolio'];
+const PAGES = ['/home', '/ideas', '/trades', '/option-chain', '/charts', '/ai', '/news', '/research', '/system', '/development', '/trades?tab=holdings'];
 const SIZES = [[360, 640], [412, 780], [740, 360], [915, 412]] as const;
 
 for (const [width, height] of SIZES) {

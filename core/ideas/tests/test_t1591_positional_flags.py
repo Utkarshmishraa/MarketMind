@@ -28,7 +28,7 @@ def test_dated_flags_with_their_source_and_never_a_number():
     assert block["unknown"] == [] and block["not_collected"] == ["PLEDGE", "SURVEILLANCE", "LOSS_MAKING"]
     assert not any(isinstance(v, (int, float)) and not isinstance(v, bool) for v in block.values())   # never a score
     keys = [line["k"] for line in block["lines"]]
-    assert len(keys) == len(set(keys))   # one row per fact on the Desk
+    assert len(keys) == len(set(keys))   # one row per fact in Ideas
 
 
 def test_unknown_is_said_never_no_flag():

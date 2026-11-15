@@ -2,7 +2,7 @@
 // The AI page (/ai; T-3409, owner 12 Nov 2026 21:05: "AI should be a separate page not inside system"; it was System ›
 // AI) answers "is the local AI ready, how fast it answers, what it read and its record" (T-2448: News › Knowledge is gone;
 // its figures live here), and holds the AI settings (the demo switch, the local AI check, the AI's limits:
-// ./ai-settings.js; every other setting is System › Setup's). Container only: the operations board's AI slice
+// ./ai-settings.js; every other setting is System › Settings's). Container only: the operations board's AI slice
 // (useOpsBoard, one React Query key shared with System) -> ./ai-screens (KPIs and cards) -> the template, act now first.
 // When the AI is off the page still works and says so (AiLabel off). Nothing here approves, sizes or places a trade.
 import {PageLayout, AiLabel, type GridCard, type Kpi} from '@/components/ui';

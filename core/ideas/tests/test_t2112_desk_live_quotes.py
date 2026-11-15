@@ -1,7 +1,7 @@
 """T-2112 / T-1314 / T-2190 (live 29 Oct 10:30-10:50): Desk idea contracts had no live price in session.
 
 Root cause, two joins:
-* the held lane (queue.held, "Watch only" on the Desk: 71 of the 75 queue rows at 10:51) was read in _monitor_finish
+* the held lane (queue.held, "Watch only" in Ideas: 71 of the 75 queue rows at 10:51) was read in _monitor_finish
   AFTER the cards were quoted, so no held card ever reached a quote read (T-1437 / T-1972 RECURRING): the Desk card
   of AXISBANK26NOV1230CE (held, ACTIVATED) read "NOW UNKNOWN" while its case file carried a live stream quote;
 * the paper line (desk_action.paper_block) read only the gate quote item["liquidity"], so every watch-only card (held,

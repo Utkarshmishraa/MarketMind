@@ -37,7 +37,7 @@ export function fitCols(cols, gridWidth, minCardW, gap) {
   return Math.max(1, Math.min(cols, Math.floor((gridWidth + gap) / (minCardW + gap))));
 }
 
-// T-2491 (owner 30 Oct: Backtest › Idea families with 2 families left the page half empty; News had its own copy of this
+// T-2491 (owner 30 Oct: Research › Idea families with 2 families left the page half empty; News had its own copy of this
 // rule, T-2490): the columns each card takes when a page asks its grid to fill its rows. The cards are packed into rows
 // of `cols` in reading order, each taking the columns it asks for (`wants`, 1 when not given, never more than `cols`);
 // a row that is not full shares its free columns among its own cards, the first (most urgent) ones first. So one card

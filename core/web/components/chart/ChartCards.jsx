@@ -76,7 +76,7 @@ export function IdeasCard({ideas, loading = false, problem = ''}) {
         {ideas.map(i => <li key={i.idea_id ?? i.id ?? i.symbol}>{i.kind === 'OPTION' ? 'Option' : 'Stock'} · {String(i.status || '').toLowerCase()}
           {i.underlying_invalidation != null ? ` · stop ${fixed(i.underlying_invalidation)}` : ''}{ideaContractWords(i).name ? ` · ${ideaContractWords(i).name}` : ''}</li>)}
       </ul> : loading ? <Loading label="Loading the ideas" lines={1} /> : problem ? null : <EmptyState title="No idea on this chart" today />}
-      <p><a href="/orchestrator">Desk ›</a></p>
+      <p><a href="/ideas">Ideas ›</a></p>
     </section>
   );
 }
@@ -92,7 +92,7 @@ export function TradeCard({trade: t, nowMs, fills = [], journalProblem = '', sam
       {price ? <p data-testid="live-chart-position-price">{fixed(t.price.ltp)} <small title={price.title}>{price.text}</small></p> : null}
       {journalProblem ? <ReadProblem text={journalProblem} testid="live-chart-journal-problem" />
         : <p className={styles.dim} data-testid="live-chart-fills">Fills {fills.length}</p>}
-      <p><a href="/personal-trades">Trades ›</a></p>
+      <p><a href="/trades">Trades ›</a></p>
     </section>
   );
 }

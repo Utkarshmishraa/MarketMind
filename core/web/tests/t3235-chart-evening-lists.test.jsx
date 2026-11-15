@@ -52,7 +52,7 @@ describe('T-3235 Charts rail: the next session\'s lists and the research rules f
     expect(tonight.items.map(r => r.label)).toEqual(['M&M · CE', 'INFY · PE', 'NIFTY · both ways']);
     expect(tonight.items[1].sub).toBe('Information Technology · level 1,450.55 · against the market');
     expect(tonight.items[2].sub).toBe('Sector not known · levels 25,480.00 / 25,210.40');
-    // no reasons, backtest / paper text or stretch line on the rail (they stay on the Dashboard)
+    // no reasons, backtest / paper text or stretch line on the rail (they stay on Home)
     expect(JSON.stringify(tonight)).not.toMatch(/previous day|Backtest|average/);
     expect(tonight.note).toBe('RESEARCH · For Mon 9 Nov, from Fri 6 Nov\'s close: 3 picks');
     expect(fired.title).toBe('Research rules fired today');

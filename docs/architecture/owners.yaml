@@ -200,7 +200,7 @@ domains:
     store: "orchestrator SQLite"
     db_files: [orchestrator.sqlite3, orchestrator-evidence.sqlite3, orchestrator-observability.sqlite3]
     writers: [core/ideas/]
-    readers: "web, Desk, trades"
+    readers: "web, Ideas, trades"
     gap: "-"
     checks:
       - fact: risk_def
@@ -209,7 +209,7 @@ domains:
         exceptions:
           - {path: core/backtest/tools/alert_filter_lab.py, store: orchestrator.sqlite3, reason: *RESEARCH_READER, ticket: T-3103}
           - {path: core/backtest/sandbox/run_day.py, store: orchestrator.sqlite3, reason: "Test a day: copies an after-close backup of the ideas store into the run folder (read-only source) and runs the live store on that copy", ticket: T-1390}
-          - {path: core/backtest/sandbox/day_runs.py, store: orchestrator.sqlite3, reason: "Test a day: reads a finished run's sandbox copy of the ideas store (read-only, in the run folder) for the Desk TEST time slider; never the live store", ticket: T-1392}
+          - {path: core/backtest/sandbox/day_runs.py, store: orchestrator.sqlite3, reason: "Test a day: reads a finished run's sandbox copy of the ideas store (read-only, in the run folder) for Ideas TEST time slider; never the live store", ticket: T-1392}
           - {path: core/backtest/sandbox/sample_run.py, store: orchestrator.sqlite3, reason: "local copy only: writes the SIMULATED sample run's sandbox inbox in its run folder of the dev stack (never the live store)", ticket: T-2585}
           - {path: scripts/runtime_state.py, store: orchestrator.sqlite3, reason: *OPS_READER, ticket: T-2994}
 
@@ -218,10 +218,10 @@ domains:
     owner: {service: ideas, label: "ideas (T-911 alert service)", modules: [core/ideas/alerts/]}
     store: "orchestrator SQLite"
     writers: [core/ideas/]
-    readers: "Desk, web"
+    readers: "Ideas, web"
     gap: "-"
     checks:
-      - fact: notifier   # T-1182 / T-1183: the Desk never forwards outside the app; no forwarder is allowed anywhere
+      - fact: notifier   # T-1182 / T-1183: Ideas never forwards outside the app; no forwarder is allowed anywhere
         allowed: []
 
   - id: personal_trades
@@ -230,7 +230,7 @@ domains:
     store: "tracker SQLite"
     db_files: [tracker.sqlite3]
     writers: [core/trades/]
-    readers: "Desk (read-only evidence), web"
+    readers: "Ideas (read-only evidence), web"
     gap: "GAP: link stored 3 ways (T-1044, blocked); notes in server `trade_journal.py`"
     checks:
       - fact: sqlite_store
@@ -243,7 +243,7 @@ domains:
     owner: {service: trades, label: "target: trades, INFERRED/CONFIRMED", modules: [core/trades/]}
     store: "tracker SQLite"
     writers: [core/trades/]
-    readers: "Desk"
+    readers: "Ideas"
     gap: "written by ideas (idea_position_links) and trades (personal_idea_link_events, idea_match): T-1044 (blocked)"
 
   # T-3525 (owner 14 Nov 2026, multi-leg strategies Phase 0): one store for every strategy (idea, personal, paper), in
@@ -308,7 +308,7 @@ domains:
           - {path: core/trades/personal_config.py, reason: *T904, ticket: T-904}
           - {path: core/web/components/portfolio/PortfolioPage.jsx, reason: *T904, ticket: T-904}
           - {path: core/web/lib/trading-window.js, reason: "browser owner of the session window (T-904)", ticket: T-904}
-          - {path: core/web/lib/market-calendar.js, reason: "the web's one reader of the served session days (T-2507 wave 1 merged the market-insight, Checks and Desk copies into it)", ticket: T-2507}
+          - {path: core/web/lib/market-calendar.js, reason: "the web's one reader of the served session days (T-2507 wave 1 merged the market-insight, Checks and Ideas copies into it)", ticket: T-2507}
 
   - id: schedules
     domain: "Schedules (batch jobs)"
@@ -388,7 +388,7 @@ domains:
     owner: {service: web, label: "web (core/web) only; AIAD is backend only (models, news ingestion, knowledge/RAG, AI APIs)", modules: [core/web/]}
     store: "-"
     readers: "the owner (browser, phone over Tailscale)"
-    gap: "-"   # T-1645: the Desk is the React Desk in core/web; the old framed Desk page served by ideas is deleted
+    gap: "-"   # T-1645: Ideas is the React Ideas page in core/web; the old framed Desk page served by ideas is deleted
     # guard: tests/ops/architecture/test_ui_owner.py (no web app, page or HTML route under ai/; T-1225)
 
   # ---- rules that are not rows of the section 2 table (table: false) ----
@@ -483,7 +483,7 @@ import_boundaries:   # (importing file, imported service package) pairs allowed 
     - {path: core/ideas/research_loop.py, imports: backtest, reason: "the nightly research loop runs the one bounded search (backtest.tools.param_search: split, folds, trial ledger, report) and its multiple-testing helpers (backtest.core.certify, backtest.splits)", ticket: T-2733}
     - {path: core/ideas/performance.py, imports: backtest, reason: "the performance matrix uses the one reporting baseline (backtest.baseline: Wilson, after-costs break-even, session bootstrap, validation.yaml min_n), exactly as paper_scores.py does", ticket: T-2642}
     - {path: core/ideas/setup_test_router.py, imports: backtest, reason: "the API of the Backtest tab Test a setup reads its run folders and queues a run through its owner (backtest.setup_runs); research only, never an alert", ticket: T-3103}
-    - {path: core/ideas/backtest_view.py, imports: backtest, reason: "the Backtest page's prepared read reads the research rule library's one view (backtest.research_rules.view) and the validation config (backtest.splits) for its tabs; display only", ticket: T-3273}
+    - {path: core/ideas/backtest_view.py, imports: backtest, reason: "the Research page's prepared read reads the research rule library's one view (backtest.research_rules.view) and the validation config (backtest.splits) for its tabs; display only", ticket: T-3273}
     - {path: core/ideas/backtest_view_parts.py, imports: backtest, reason: "an idea type's evidence grade uses the research library's one grader constants (backtest.research_rules tiers, MIN_N) and its equity curve the gate's own trade rules (backtest.core.stats judged_rows, certifying_rows); display only", ticket: T-3273}
     - {path: core/ideas/holding_review.py, imports: backtest, reason: "the holding review reads each holding's 10-year day bars with the backtest day store's own reader (backtest.core.data.Cache.daily, data_root, load_config) and grades an After you exit idea with the research library's read (backtest.research_rules.view) for the one grade source; an after-close job in the jobs container, display only", ticket: T-3427}
     - {path: core/ideas/day_runs_router.py, imports: backtest, reason: "the TEST API of the one Test-a-day runner reads its run folders through its owner (backtest.sandbox.day_runs)", ticket: T-1392}
@@ -504,15 +504,15 @@ import_boundaries:   # (importing file, imported service package) pairs allowed 
     - {path: core/backtest/sandbox/day_snapshot.py, imports: ideas, reason: "Test a day: the snapshot finds the live paper-ledger file by the ONE location rule (ideas.paper_ledger.ledger_path; the jobs-owned volume for the live store) instead of a copy of it", ticket: T-1640}
     - {path: core/backtest/setup_view.py, imports: ideas, reason: "Test a setup: the verdict is the one proof verdict (ideas.ideas.card_readiness.type_proof), never a second rule", ticket: T-3103}
     - {path: core/backtest/setup_runs.py, imports: ideas, reason: "Test a setup: reads the proof rule's settings with their owner's reader (card_readiness.settings)", ticket: T-3103}
-    - {path: core/backtest/sandbox/day_runs.py, imports: ideas, reason: "Test a day: the runner's Desk view reads a run's sandbox inbox with the inbox's own row decoder (ideas.inbox.Inbox._row) and the change freeze from shared.session", ticket: T-1392}
-    - {path: core/backtest/sandbox/sample_run.py, imports: ideas, reason: "local copy only: the SIMULATED sample run's sandbox inbox is written with the inbox's own writer (ideas.inbox.Inbox) so the Desk's TEST read decodes it unchanged; IST from ideas.clock like the rest of the sandbox", ticket: T-2585}
+    - {path: core/backtest/sandbox/day_runs.py, imports: ideas, reason: "Test a day: the runner's Ideas view reads a run's sandbox inbox with the inbox's own row decoder (ideas.inbox.Inbox._row) and the change freeze from shared.session", ticket: T-1392}
+    - {path: core/backtest/sandbox/sample_run.py, imports: ideas, reason: "local copy only: the SIMULATED sample run's sandbox inbox is written with the inbox's own writer (ideas.inbox.Inbox) so the Ideas page’s TEST read decodes it unchanged; IST from ideas.clock like the rest of the sandbox", ticket: T-2585}
     - {path: core/backtest/sandbox/ports.py, imports: ideas, reason: "Test a day: the replay bars / quotes ports implement ideas.ideas.ports on the clock seam so the sandbox runs the live engine on a recorded day", ticket: T-1389}
     - {path: core/backtest/sandbox/ports.py, imports: collector, reason: "Stage 3 proof: an option contract's stream bars are rebuilt from its recorded tick tape by the engine's own lease code (collector.leases.ContractRuntime), never a second bar builder", ticket: T-1552}
     - {path: core/backtest/sandbox/run_day.py, imports: ideas, reason: "Test a day: the driver runs the live IdeasService passes, idea store, inbox and alert service on a sandbox copy of the day on the simulated clock", ticket: T-1390}
     - {path: core/backtest/sandbox/report.py, imports: ideas, reason: "Test a day: the report measures the sandbox copy and a read-only copy of the live day with the live outcome, paper-ledger, alert-review and score code (one engine per job)", ticket: T-1391}
     - {path: core/backtest/sandbox/lane_pass.py, imports: ideas, reason: "Test a day: the replay runs the options alert lane's own code (ideas.ideas.option_lane runner and the service's LaneDeps) at every close on the simulated clock; only the quote read is the recorded tape", ticket: T-3266}
     - {path: core/backtest/sandbox/lane_expected.py, imports: ideas, reason: "Test a day: the expected triggers read the evening list's own sides (tomorrow_watchlist_result) and judge My strategies with their research evaluator (my_strategies.scan), never a copy of either", ticket: T-3266}
-    - {path: core/backtest/sandbox/lifecycle_replay.py, imports: ideas, reason: "Test a day: a recorded day's alert lifecycle is replayed with the live rule itself (ideas.alerts.lifecycle.step) over its Desk verdict log, never a copy of the rule", ticket: T-3549}
+    - {path: core/backtest/sandbox/lifecycle_replay.py, imports: ideas, reason: "Test a day: a recorded day's alert lifecycle is replayed with the live rule itself (ideas.alerts.lifecycle.step) over its Ideas verdict log, never a copy of the rule", ticket: T-3549}
     - {path: core/backtest/sandbox/lane_check.py, imports: ideas, reason: "Test a day: the lane check reads the run's evening list copy with its owner's reader (tomorrow_watchlist_read, paper_ledger.ledger_path)", ticket: T-3266}
     - {path: core/backtest/selection/dataset.py, imports: ideas, reason: *JO, ticket: T-2994}
     - {path: core/backtest/tools/fetch_session_options.py, imports: ideas, reason: *JO, ticket: T-2994}
@@ -552,7 +552,7 @@ kite_gateway:
     - {path: core/broker/src/services/candle_sync.py, ticket: T-1554, reason: "Kite MCP get_historical_data day-candle fallback after the market-data history read (kept 25 Oct: use unproven, each use now logs kite_mcp_fallback_used)", replacement: "market-data history only (day pieces); delete the MCP branch when no use is logged for 7 days"}
     - {path: core/broker/src/services/mcp_sse_client.py, ticket: T-1554, reason: "Kite MCP SSE transport (read-only tool allowlist) used by the candle and holdings fallbacks", replacement: "deleted with the MCP fallbacks"}
     - {path: core/broker/src/services/holdings_sync_service.py, ticket: T-1554, reason: "holdings: Kite MCP fallback (kept 25 Oct: its use in the last 7 days is unproven, each use now logs kite_mcp_fallback_used)", replacement: "market-data /api/account/holdings behind MIA_KITE_GATEWAY_READS (default off); delete the MCP branch when no use is logged for 7 days"}
-    - {path: core/broker/src/services/broker_positions.py, ticket: T-1520, reason: "the server's Kite REST reader: positions, orders, order history, GTTs, profile, holdings, margins (other class, shared limiter, single flight)", replacement: "market-data account reads (positions / orders / GTTs / margins) kept fresh by the gateway; tracker and Desk read them. LAST to move: positions and orders drive the stop alerts"}
+    - {path: core/broker/src/services/broker_positions.py, ticket: T-1520, reason: "the server's Kite REST reader: positions, orders, order history, GTTs, profile, holdings, margins (other class, shared limiter, single flight)", replacement: "market-data account reads (positions / orders / GTTs / margins) kept fresh by the gateway; tracker and Ideas read them. LAST to move: positions and orders drive the stop alerts"}
     - {path: core/broker/src/services/trade_journal.py, ticket: T-1520, reason: "fill capture: GET /trades, /orders, /user/profile through the shared limiter", replacement: "market-data account reads (trades / orders), same refresh as positions"}
     - {path: core/broker/src/services/kite_auth_service.py, ticket: T-1520, reason: "Kite login and session token (POST /session/token, profile check at login), both through the shared limiter (T-3488). STAYS with the server (owner 23 Oct): the gateway reads the session file it writes", replacement: "none (stays); the gateway is its only user"}
     - {path: core/collector/collector.py, ticket: T-1520, reason: "the one Kite WebSocket (KiteTicker): live ticks for the engine, option quotes and the server price stream", replacement: "the gateway holds the stream and publishes ticks / bars (the engine leases tokens from it); see the stage-3 design"}

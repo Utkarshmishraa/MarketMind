@@ -1,7 +1,7 @@
 'use client';
 
 import {useQuery} from '@tanstack/react-query';
-import {orchestratorBaseUrl} from '@/lib/backend-transport';
+import {ideasBaseUrl} from '@/lib/backend-transport';
 import {getJson} from '@/lib/get-json';
 import {QUERY_KEYS} from './query-core';
 import {refetchOnReturn} from '@/lib/poll-cadence';
@@ -9,7 +9,7 @@ import {refetchOnReturn} from '@/lib/poll-cadence';
 /** One read model for every page that consumes the Orchestrator's Kite-derived index snapshot. A poll reuses an answer
  * any tab of this browser fetched within 80 % of its period (one request per period for the browser). */
 export async function fetchMarketIndices(pollMs = 0) {
-  const body = await getJson<any>(`${orchestratorBaseUrl()}/api/ideas/market/indices`, {maxAgeMs: Math.floor(pollMs * 0.8)});
+  const body = await getJson<any>(`${ideasBaseUrl()}/api/ideas/market/indices`, {maxAgeMs: Math.floor(pollMs * 0.8)});
   if (body?.status === 'UNAVAILABLE') throw new Error(body.detail || 'Index feed unavailable');
   return body;
 }

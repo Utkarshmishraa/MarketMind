@@ -45,7 +45,7 @@ describe('T-3427 holding review cards', () => {
   it('links the chart on day bars with the average cost, stop and first two targets drawn', () => {
     const href = reviewChartHref(holding('COCHINSHIP', 'HOLD', 'Hold to target'), REVIEW.computed_at);
     const q = new URLSearchParams(href.split('?')[1]);
-    expect(href.startsWith('/chart?')).toBe(true);
+    expect(href.startsWith('/charts?')).toBe(true);
     expect(Object.fromEntries(['symbol', 'tf', 'entry', 'stop', 't1', 't2'].map(k => [k, q.get(k)]))).toEqual(
       {symbol: 'COCHINSHIP', tf: 'day', entry: '1538.94', stop: '1066.76', t1: '1538.94', t2: '1656.7'});
   });

@@ -1,5 +1,5 @@
 # Event calendar (T-320 / T-483 / T-2684): scheduled official dates that can move an option inside the holding window,
-# and that the Dashboard Events card shows. NOTHING IS INVENTED: every entry comes from an official page (RBI, MoSPI,
+# and that the Home Events card shows. NOTHING IS INVENTED: every entry comes from an official page (RBI, MoSPI,
 # US Federal Reserve, Union Budget / PIB notice, the company's own announcement) and records its URL and the date it
 # was read. The option guide only flags EVENT_IN_WINDOW; it never blocks.
 #

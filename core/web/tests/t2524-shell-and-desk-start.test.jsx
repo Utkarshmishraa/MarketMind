@@ -20,7 +20,7 @@ beforeAll(async () => {
   globalThis.dispatchEvent = bus.dispatchEvent.bind(bus);
   installMiniDom();
   globalThis.requestAnimationFrame = (f) => setTimeout(f, 0);
-  globalThis.location = {search: '', pathname: '/orchestrator', origin: 'http://localhost', href: 'http://localhost/orchestrator'};
+  globalThis.location = {search: '', pathname: '/ideas', origin: 'http://localhost', href: 'http://localhost/orchestrator'};
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   ({createRoot} = await import('react-dom/client'));
   await import('../components/ask/AskMarketMind.jsx');   // the lazy panel's code, here before the test asks for it

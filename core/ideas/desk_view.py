@@ -313,7 +313,7 @@ def alert_row(alert: dict, as_of: Any = None) -> dict:
            "band": ACT if urgent and not seen else INFO, "group": "alert",
            "label": plain(f"{kind} · {name}" if name else kind), "status": "Seen" if seen else "New",
            "numbers": [], "why": why, "at": alert.get("fired_at") or alert.get("event_at"),
-           "href": "/personal-trades" if personal else None, "kind": "alert"}
+           "href": "/trades" if personal else None, "kind": "alert"}
     if personal:
         row["source"] = "PERSONAL"   # an alert on the owner's own trade: stripped for anyone else
     return row

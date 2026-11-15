@@ -43,7 +43,7 @@ const jobsHtml = async () => {
   function Jobs() { return <Cards cards={useJobsCards().cards} />; }
   return renderToStaticMarkup(<Jobs />);
 };
-/** The one settings card: 'rest' on System › Setup, 'ai' on the AI page. */
+/** The one settings card: 'rest' on System › Settings, 'ai' on the AI page. */
 const settingsHtml = async only => {
   const {useSettingsCard} = await import('../components/system/SettingsCards.jsx');
   function Settings() { return <Cards cards={[useSettingsCard(only)]} />; }
@@ -75,7 +75,7 @@ describe('T-3274 System › Health: the jobs’ cards (the Jobs tab joined Healt
   });
 });
 
-describe('T-3274 System › Setup: Every setting; the AI page: AI settings (T-3409)', () => {
+describe('T-3274 System › Settings: Every setting; the AI page: AI settings (T-3409)', () => {
   const SETTINGS = {settings: [{id: 'alerts.budget', label: 'Alerts budget', group: 'Alerts', value: {stock_per_session: 5}, enforcement: 'ADVISORY'},
     {id: 'ops.ai_hidden', label: 'Hide AI for a demo (file)', group: 'ops', value: false, enforcement: 'ADVISORY'},
     {id: 'rules.pullback_read_ai_limit_seconds', label: 'Pullback read: the stated time limit for the AI', group: 'rules', value: 30, enforcement: 'ADVISORY'}]};

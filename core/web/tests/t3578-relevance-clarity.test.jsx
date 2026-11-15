@@ -57,11 +57,11 @@ describe('Dashboard: the news count says what it counts; breadth adds up', () =>
     {id: 1, title: 'x', tickers: ['RELIANCE']}, {id: 2, title: 'y', tickers: ['TCS']}, {id: 3, title: 'z', tickers: ['ITC']}]}, error: ''};
   const monitor = {active: [{tradingsymbol: 'RELIANCE26NOVFUT'}], queue: {items: [{symbol: 'TCS'}, {symbol: 'INFY'}]}};
 
-  it('open trades and Desk ideas are counted apart, and holdings are named as not counted', () => {
+  it('open trades and trade ideas are counted apart, and holdings are named as not counted', () => {
     const v = newsView(news, monitor);
     expect(v).toMatchObject({count: 2, onTrades: 1, onIdeas: 1});
     const kpi = dashboardKpis({news: v}).find(k => k.id === 'news');
-    expect(kpi.change).toBe('RELIANCE, TCS · 1 on open trades, 1 on Desk ideas');
+    expect(kpi.change).toBe('RELIANCE, TCS · 1 on open trades, 1 on trade ideas');
     expect(kpi.source).toMatch(/not your holdings/);
     expect(kpi.help).toMatch(/held stocks are counted on Trades › Holdings/);
   });
@@ -121,7 +121,7 @@ describe('Desk: segment counts say what they count; waiting rows grouped by reas
   it('"7 index-option ideas watched"', () => {
     expect(segmentCountWords('index', 'all', 7)).toBe('7 index-option ideas watched');
     expect(segmentCountWords('stock', 'buy', 1)).toBe('1 buy stock idea watched');
-    expect(segmentCountWords('all', 'all', 12)).toBe('12 rows on the Desk');
+    expect(segmentCountWords('all', 'all', 12)).toBe('12 rows in Ideas');
   });
 
   it('rows sharing a reason group under it (two or more); each row stays whole; Act now never groups', () => {

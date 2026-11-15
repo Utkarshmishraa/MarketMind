@@ -22,7 +22,7 @@ test('a chunk that is gone reloads the page once and the page then loads', async
   await mockShell(page);
   const seen = countLoads(page);
   await page.route(NEWS_CHUNK, route => (seen.loads < 2 ? route.abort() : route.fallback()));
-  await page.goto('/dashboard', {waitUntil: 'domcontentloaded'});
+  await page.goto('/home', {waitUntil: 'domcontentloaded'});
   await openNews(page);
   await expect.poll(() => seen.loads).toBe(2);
   await expect(page).toHaveURL(/\/news(?:\?|$)/);
@@ -38,7 +38,7 @@ test('a chunk that fails before webpack starts reaches the card without the 120 
   await mockShell(page);
   const seen = countLoads(page);
   await page.route(NEWS_CHUNK, route => route.abort());
-  await page.goto('/dashboard', {waitUntil: 'domcontentloaded'});
+  await page.goto('/home', {waitUntil: 'domcontentloaded'});
   await expect(page.getByRole('navigation', {name: 'Pages'})).toBeVisible();
   let chunkFailed: () => void = () => {};
   const failed = new Promise<void>(resolve => { chunkFailed = resolve; });
@@ -58,7 +58,7 @@ test('a chunk that stays gone reloads once, not twice, and shows the card under 
   await mockShell(page);
   const seen = countLoads(page);
   await page.route(NEWS_CHUNK, route => route.abort());
-  await page.goto('/dashboard', {waitUntil: 'domcontentloaded'});
+  await page.goto('/home', {waitUntil: 'domcontentloaded'});
   await openNews(page);
   await expect(page.getByTestId('crash-try-again')).toBeVisible({timeout: 30000});
   expect(seen.loads).toBe(2);

@@ -1,4 +1,4 @@
-// T-2874 (live check 6 Nov 2026: Backtest > My strategies 'Stock breakout (cash)' said 'No backtest yet' and showed no
+// T-2874 (live check 6 Nov 2026: Research > My strategies 'Stock breakout (cash)' said 'No backtest yet' and showed no
 // horizon): a family's facts say how long its backtest trades are held, from the server's horizon, also before any
 // backtest result. Fixture rows (SIMULATED).
 import {describe, expect, it} from 'vitest';

@@ -1,4 +1,4 @@
-// Owner 12 Nov 2026 (second pass on the Dashboard pick lists): the "how the last list did" card is back (what worked and
+// Owner 12 Nov 2026 (second pass on Home pick lists): the "how the last list did" card is back (what worked and
 // what did not), every pick list is a grid of compact tiles (name and side chip, numbers as chips, one short line; the
 // long sentences in the card's detail popup), and the list built in session for the next one is always a card of its
 // own, saying why it is empty. SIMULATED /premarket-plan answers; behaviour and structure, never pixels.
@@ -22,7 +22,7 @@ const BLOCK = {state: 'UPCOMING', desk_visible: true, label: 'RESEARCH', heading
 const viewOf = (block, extra = {}) => ({desk: {count: 0}, plan: block ? {tomorrow_watchlist: block} : null, readFailures: {}, ...extra});
 const byId = (cards, id) => cards.find(c => c.id === id);
 
-describe('owner 12 Nov: how the last list did is back on the Dashboard', () => {
+describe('owner 12 Nov: how the last list did is back on Home', () => {
   it('is a card of its own when the plan has results, each share a tile with a toned verdict chip', () => {
     const card = byId(watchlistCards(viewOf(BLOCK)), 'watchlist-results');
     expect(card).toBeTruthy();

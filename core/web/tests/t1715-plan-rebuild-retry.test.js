@@ -1,5 +1,5 @@
 // T-1715: the premarket plan's `rebuilding: true` answer (T-1677: a plan up to 30 min old while one rebuild runs) is asked
-// again ONCE ~5 s later with a fresh read, on the Dashboard (query-core premarketPlan) and the Desk (useDeskReads plan).
+// again ONCE ~5 s later with a fresh read, on Home (query-core premarketPlan) and the Desk (useDeskReads plan).
 // Old code: the Dashboard kept the old plan until its next 5-min poll, the Desk until its next 1-min poll. No loop: a
 // second rebuilding answer for the same stale plan waits for the normal period. SIMULATED plan bodies.
 import {afterEach, describe, expect, it} from 'vitest';

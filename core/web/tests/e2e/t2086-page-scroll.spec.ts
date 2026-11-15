@@ -1,7 +1,7 @@
 import {test, expect} from './support/test';
 import {mockShell} from './support/shell-fixtures';
 import {deskView, openNew, readyNew, startDeskFixture} from './support/react-desk';
-const routes = ['/dashboard', '/orchestrator', '/personal-trades', '/market-insight', '/chart', '/news', '/backtesting', '/system', '/portfolio', '/ai'];
+const routes = ['/home', '/ideas', '/trades', '/option-chain', '/charts', '/news', '/research', '/system', '/trades?tab=holdings', '/ai'];
 for (const [width, height] of [[384, 800], [1197, 900], [1366, 768], [1920, 1080]]) {
   test.describe(`${width}x${height}`, () => {
     test.use({viewport: {width, height}, hasTouch: width === 384, isMobile: width === 384});
@@ -27,7 +27,7 @@ for (const [width, height] of [[384, 800], [1197, 900], [1366, 768], [1920, 1080
     test('T-2086 a detail opened below the fold keeps its close control and bottom reachable', async ({page}) => {
       await mockShell(page);
       await page.clock.setFixedTime(new Date('2026-10-27T11:05:00+05:30'));
-      await page.goto('/dashboard');
+      await page.goto('/home');
       // owner 30 Oct: only a card with more than it shows has a title that opens a drawer (the others are plain headings)
       const title = page.locator('button.ui-card-title').last();
       await expect(title).toBeVisible();
@@ -57,7 +57,7 @@ for (const [width, height] of [[384, 800], [1197, 900], [1366, 768], [1920, 1080
       await expect(drawer).toHaveCount(0);
     });
     for (const route of routes) test(`T-2086 ${route} scrolls its full page to the final detail`, async ({page}) => {
-      const fx = route === '/orchestrator' ? await startDeskFixture() : null;
+      const fx = route === '/ideas' ? await startDeskFixture() : null;
       try {
         if (fx) {
           await openNew(page, fx, {fixedTime: new Date('2026-10-27T11:05:00+05:30')});
@@ -70,7 +70,7 @@ for (const [width, height] of [[384, 800], [1197, 900], [1366, 768], [1920, 1080
         const shell = page.locator('#shell-content');
         await expect(shell).toBeVisible();
         // T-2449 / T-2482: Market insight draws its options tool after mount; the long content goes in once it is there
-        if (route === '/market-insight') await expect(page.getByTestId('market-insight-screen')).toBeVisible({timeout: 30_000});
+        if (route === '/option-chain') await expect(page.getByTestId('market-insight-screen')).toBeVisible({timeout: 30_000});
         // Layout stress fixture: long read-only content in the page, rather than an
         // artificially tall shell. Every route uses the same shell scroll contract.
         await shell.evaluate(root => {

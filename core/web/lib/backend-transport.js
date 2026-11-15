@@ -11,7 +11,7 @@ const isServer = () => typeof window === 'undefined';
 const baseUrl = (name) => (isServer() ? serverBackend(name) : browserBase(name));
 
 export const serverBaseUrl = () => baseUrl('broker');
-export const orchestratorBaseUrl = () => baseUrl('ideas');
+export const ideasBaseUrl = () => baseUrl('ideas');
 export const trackerBaseUrl = () => baseUrl('trades');
 
 export const isLoopbackHostname = (name) => ['localhost', '127.0.0.1', '[::1]', '::1'].includes(String(name || '').toLowerCase());

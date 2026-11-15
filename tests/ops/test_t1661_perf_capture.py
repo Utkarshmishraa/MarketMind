@@ -212,14 +212,14 @@ def test_part_a_route_over_budget_for_15_min_makes_the_same_kind_of_ticket_api_r
         {"kind": "api", "service": "market-data", "route": "/api/market/option-chain/{symbol}", "p95_ms": 1900,
          "budget_ms": 500, "over_since": since},
         {"kind": "read", "name": "inbox", "ms": 900, "budget_ms": 500, "over_since": recent},      # only 5 min
-        {"kind": "page", "name": "/market-insight", "ms": 6000, "budget_ms": 3000, "over_s": 1800},
+        {"kind": "page", "name": "/option-chain", "ms": 6000, "budget_ms": 3000, "over_s": 1800},
     ]}
     w = World(tmp_path, repo, slow=slow)
     note = w.step(T0)
-    assert sorted(note["tickets"]) == ["[perf] /market-insight settled: created T-003",
+    assert sorted(note["tickets"]) == ["[perf] /option-chain settled: created T-003",
                                        "[perf] api market-data /api/market/option-chain/{symbol}: created T-002"]
     titles = sorted(r["title"] for r in perf_rows(repo))
-    assert titles == ["P2 · [perf] /market-insight settled over budget",
+    assert titles == ["P2 · [perf] /option-chain settled over budget",
                       "P2 · [perf] api market-data /api/market/option-chain/{symbol} over budget"]
     api = next(r for r in perf_rows(repo) if "api market-data" in r["title"])
     assert "API read market-data /api/market/option-chain/{symbol} 1900 ms against its budget 500 ms" in api["details"]

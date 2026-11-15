@@ -8,7 +8,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 // the Desk to that card (it flashes); with none the rail says "No active alerts". Fails on the old code: the icon only
 // toggled the rail (no Desk focus), the summary had no focus id and the Desk focus never matched an idea card (q:<id>),
 // so it fell back to another row. SIMULATED data, fixed clock.
-vi.mock('next/navigation', () => ({ usePathname: () => '/dashboard', useRouter: () => ({ push: () => {} }) }));
+vi.mock('next/navigation', () => ({ usePathname: () => '/home', useRouter: () => ({ push: () => {} }) }));
 const { alertsHref, focusFromSearch, deskFocusOf, alertsClick, tradeLinkOf, NO_ACTIVE_ALERTS } = await import('../components/alerts-global/alert-count');
 const { AlertRow } = await import('../components/alerts-global/AlertBox.jsx');
 const { alertBox } = await import('../components/alerts-global/alert-box');
@@ -26,9 +26,9 @@ const IDEA_ALERT = { event_id: 'E-1', alert_key: 'k-1', event_type: 'ACTIVATED',
 const OTHER = { ...IDEA, event_id: 'E-2', event_at: '2026-10-30T04:58:00Z', payload: { ...IDEA.payload, idea_id: 'I-2', contract: { ...IDEA.payload.contract, tradingsymbol: 'SIMCO26NOV125CE' } } };
 
 describe('Alerts button focus link (T-1261)', () => {
-  it('builds /orchestrator?focus=<id>, latest when none, and reads it back', () => {
-    expect(alertsHref('al:p3 STOP')).toBe('/orchestrator?focus=al%3Ap3%20STOP');
-    expect(alertsHref(null)).toBe('/orchestrator?focus=latest');
+  it('builds /ideas?focus=<id>, latest when none, and reads it back', () => {
+    expect(alertsHref('al:p3 STOP')).toBe('/ideas?focus=al%3Ap3%20STOP');
+    expect(alertsHref(null)).toBe('/ideas?focus=latest');
     expect(focusFromSearch('?focus=al%3Ap3%20STOP')).toBe('al:p3 STOP');
     expect(focusFromSearch('')).toBeNull();
   });
@@ -38,7 +38,7 @@ describe('Alerts button focus link (T-1261)', () => {
     const alert = {event_id: 'e-1', alert_key: 'k-1', event_type: 'IDEA', category: 'OPTION_IDEA', tier: 'action', event_at: '2026-10-23T12:02:00+05:30', idea_id: 'I', tradingsymbol: 'X25NOV100CE'};
     const box = alertBox({now, monitor: {alerts: [alert], active: [], alerts_derived: [], queue: {items: [{event_id: 'i-1', tradingsymbol: 'X25NOV100CE', desk_action: 'TAKE', payload: {idea_id: 'I'}}]}}});
     expect(box.items).toHaveLength(1);
-    expect(alertsHref(box.items[0].focus || box.items[0].id)).toBe('/orchestrator?focus=i-1');
+    expect(alertsHref(box.items[0].focus || box.items[0].id)).toBe('/ideas?focus=i-1');
   });
 });
 
@@ -52,20 +52,20 @@ describe('T-1261 owner decision 30 Oct: an action-tier alert drives the header i
   });
 
   it('the icon carries the link to that card; nothing waiting carries none', () => {
-    expect(renderToStaticMarkup(<AlertsButton alerts={summary} open={false} onClick={() => {}} />)).toContain('data-focus="/orchestrator?focus=E-1"');
+    expect(renderToStaticMarkup(<AlertsButton alerts={summary} open={false} onClick={() => {}} />)).toContain('data-focus="/ideas?focus=E-1"');
     expect(renderToStaticMarkup(<AlertsButton alerts={{ open: 0, critical: 0, state: 'ok', focus: null }} open={false} onClick={() => {}} />)).not.toContain('data-focus');
   });
 
-  it('opening the rail elsewhere goes to the Desk card; on the Desk it focuses in place; closing or nothing waiting never moves the page', () => {
+  it('opening the rail elsewhere goes to the Desk card; in Ideas it focuses in place; closing or nothing waiting never moves the page', () => {
     // T-2428: the rail opens and stays open through the page change to the Desk ('go')
-    expect(alertsClick(summary, false, '/dashboard')).toEqual({ rail: 'go', href: '/orchestrator?focus=E-1', event: null });
-    expect(alertsClick(summary, false, '/orchestrator')).toEqual({ rail: 'toggle', href: null, event: 'E-1' });
-    expect(alertsClick(summary, true, '/dashboard')).toEqual({ rail: 'toggle', href: null, event: null });
-    expect(alertsClick({ ...summary, focus: null }, false, '/dashboard')).toEqual({ rail: 'toggle', href: null, event: null });
+    expect(alertsClick(summary, false, '/home')).toEqual({ rail: 'go', href: '/ideas?focus=E-1', event: null });
+    expect(alertsClick(summary, false, '/ideas')).toEqual({ rail: 'toggle', href: null, event: 'E-1' });
+    expect(alertsClick(summary, true, '/home')).toEqual({ rail: 'toggle', href: null, event: null });
+    expect(alertsClick({ ...summary, focus: null }, false, '/home')).toEqual({ rail: 'toggle', href: null, event: null });
     expect(NO_ACTIVE_ALERTS).toBe('No active alerts');
   });
 
-  // T-2507 (B2 / Z; old code: every position alert said "Open on Desk", /orchestrator?focus=<id>, and the Desk, which has
+  // T-2507 (B2 / Z; old code: every position alert said "Open in Ideas", /ideas?focus=<id>, and the Desk, which has
   // no trades lane any more, redirected): your trade's alert opens that trade on Trades, by the Desk's own rule
 
   it('a critical alert waiting is the icon focus before a newer idea (critical first)', () => {

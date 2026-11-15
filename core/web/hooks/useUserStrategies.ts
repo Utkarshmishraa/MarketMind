@@ -4,7 +4,7 @@
 // save as a new version and computes every number of a night run; the page only shows what it is given.
 import {useMutation, useQuery, useQueryClient} from '@tanstack/react-query';
 import {backendFetch} from '@/lib/api-client';
-import {orchestratorBaseUrl} from '@/lib/backend-transport';
+import {ideasBaseUrl} from '@/lib/backend-transport';
 import {getJson} from '@/lib/get-json';
 import {POLL_DEFAULTS} from './query-core';
 
@@ -43,7 +43,7 @@ export interface RunResult {
 export interface StrategyRun { run_id: string; strategy_id: string; version: number; night: string; status: string; split: string; finished_at: string; result: RunResult; label: string }
 export interface RunList { label: string; runs: StrategyRun[]; note: string }
 
-const base = () => `${orchestratorBaseUrl()}${USER_STRATEGIES_PATH}`;
+const base = () => `${ideasBaseUrl()}${USER_STRATEGIES_PATH}`;
 
 /** A refused write carries every problem in plain words (422) or one reason (404 / 409). */
 export class StrategyRefused extends Error {

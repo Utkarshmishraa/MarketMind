@@ -6,7 +6,7 @@ import {describe, expect, it, vi} from 'vitest';
 import {readFileSync} from 'node:fs';
 import {renderToStaticMarkup} from 'react-dom/server';
 
-vi.mock('next/navigation', () => ({usePathname: () => '/dashboard', useRouter: () => ({push: () => {}})}));
+vi.mock('next/navigation', () => ({usePathname: () => '/home', useRouter: () => ({push: () => {}})}));
 
 import MarketPanel from '../components/shell/MarketPanel.jsx';
 import {giftView, indicesView, openWords} from '../components/shell/market-panel.js';

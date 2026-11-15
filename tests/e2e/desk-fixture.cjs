@@ -351,7 +351,7 @@ function handle(req, res) {
         gross_since_entry_reason: noC, charges_since_entry_reason: noC, net_since_entry_reason: noC, gross_pnl: null, net_pnl: null, net_pnl_reason: noC, charges: null, charges_reason: noC})]});
   }
   if (p === '/api/ideas/personal/positions') return json(res, {items: [{id: 'p0', instrument_token: 4000, tradingsymbol: 'NIFTY26O1325000CE', side: 'BUY', quantity: 65, avg_price: 100}]});
-  if (p === '/api/ideas/watch/chart' || p.endsWith('/chart')) return json(res, candles());
+  if (p === '/api/ideas/watch/chart' || p.endsWith('/charts')) return json(res, candles());
   json(res, {detail: 'fixture: not found', items: []}, 404);
 }
 

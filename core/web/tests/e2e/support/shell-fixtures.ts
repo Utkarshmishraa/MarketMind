@@ -96,7 +96,7 @@ export async function mockShell(page: Page, o: ShellMockOptions = {}) {
     if (p === SHELL_HEALTH_PATH) return route.fulfill(json(shellHealth(SHELL_BOARD(kite))));
     if (p.endsWith('/api/ideas/risk-day')) return route.fulfill(json(o.riskDay === undefined ? RISK_DAY : o.riskDay));
     if (p.endsWith('/api/ideas/monitor') && url.searchParams.get('view') === 'alerts') return route.fulfill(json(o.alerts === undefined ? ALERTS_VIEW : o.alerts, {ETag: '"fixture-1"'}));
-    // T-2592: on the Desk the tab's one /monitor read is view=desk (a superset of view=alerts): the same alerts, no ideas
+    // T-2592: in Ideas the tab's one /monitor read is view=desk (a superset of view=alerts): the same alerts, no ideas
     if (p.endsWith('/api/ideas/monitor') && url.searchParams.get('view') === 'desk') {
       const body = (o.alerts === undefined ? ALERTS_VIEW : o.alerts) as {queue?: Record<string, unknown>} | null;
       return route.fulfill(json(body && {...body, view: 'desk', queue: {items: [], blocked: [], held: [], watch: [], notices: [], hard_to_exit: [], ...(body.queue || {})}}, {ETag: '"fixture-desk-1"'}));
@@ -115,12 +115,12 @@ export async function openAlerts(page: Page) {
   // until the page is hydrated the dispatched click does nothing: try again until the rail shows
   await expect(async () => {
     if (await button.getAttribute('aria-expanded') !== 'true') {
-      goes = Boolean(await button.getAttribute('data-focus')) && new URL(page.url()).pathname !== '/orchestrator';
+      goes = Boolean(await button.getAttribute('data-focus')) && new URL(page.url()).pathname !== '/ideas';
       await button.dispatchEvent('click');
     }
     await expect(rail).toBeVisible({timeout: 1000});
   }).toPass({timeout: 30_000});
   // T-1261: with an alert on a Desk card the icon also goes to that card. Wait for that page change: under load it landed
   // after the spec's next step (a later close or reload), and it closed the rail again or aborted the reload (gate 6 Nov).
-  if (goes) await page.waitForURL(u => u.pathname === '/orchestrator', {timeout: 30_000});
+  if (goes) await page.waitForURL(u => u.pathname === '/ideas', {timeout: 30_000});
 }

@@ -1,4 +1,4 @@
-# Strategy ideas on the Desk (T-3612, owner 14 Nov 2026): ready multi-leg setups (iron condor, credit / debit spreads,
+# Strategy ideas in Ideas (T-3612, owner 14 Nov 2026): ready multi-leg setups (iron condor, credit / debit spreads,
 # straddle) proposed on live index option chains at bar closes, posted through the one alert service as a labelled
 # "Strategy idea" (INFO, never takeable: no multi-leg setup is verified yet) with its research grade (NOT CERTIFIED).
 # Code: core/ideas/ideas/strategy_ideas/. MarketMind never places, modifies or cancels an order.

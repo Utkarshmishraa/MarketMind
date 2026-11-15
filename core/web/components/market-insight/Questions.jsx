@@ -442,7 +442,7 @@ export function RefView({ ctx }) {
       </MiCard>
       <MiCard name="more" title="Reference folds" st={decSt} data={d} staleAfter={ctx.staleAfter}
       info={`Comparison only, unused in session. Weights (untested): ${Object.keys(weights).length ? Object.entries(weights).map(([k, v]) => `${k.replace(/_/g, ' ')} ${v}`).join(' · ') : DASH}. Factors: ${d.factors ? Object.entries(d.factors).map(([k, v]) => `${k.replace(/_score$/, '').replace(/_/g, ' ')} ${isNum(v) ? v : 'not scored'}`).join(' · ') : DASH}.`}>
-        <p className={s.caveat}>Paper outcomes by rule and gate: <Link href="/paper-ledger">Open paper ledger</Link></p>
+        <p className={s.caveat}>Paper outcomes by rule and gate: <Link href="/research?tab=paper">Open paper ledger</Link></p>
         <details className={s.details} data-fold title={`from ${OLD_TAB.signals}`}>
           <summary>Radar score breakdown (reference, {UNCALIBRATED})</summary>
           <p className={s.caveat}>No strategy suggestion is shown here. MarketMind&apos;s ideas are long options only.</p>

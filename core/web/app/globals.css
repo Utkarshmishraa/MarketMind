@@ -2256,14 +2256,14 @@ html,body {height:100%;overflow:hidden;}
 .viewport-layout .page-title {font-size:21px;font-weight:650;}
 .viewport-layout .page-head {margin-bottom:10px;gap:10px;}
 .viewport-layout .insight-embed-page {height:100%;min-height:0;gap:8px;overflow:hidden;}
-.viewport-layout .orchestrator-full-bleed {padding:0;gap:0;position:relative;}
+.viewport-layout .ideas-full-bleed {padding:0;gap:0;position:relative;}
 .viewport-layout .insight-embed-header {padding:8px 12px;align-items:center;gap:8px;flex-shrink:0;}
 .viewport-layout .insight-embed-header h1 {font-size:17px;margin:0 0 3px;}
 .viewport-layout .insight-embed-header p {font-size:12px;}
 .viewport-layout .insight-embed-frame {height:100%;min-height:0;border-radius:9px;}
-.viewport-layout .orchestrator-full-bleed > .insight-embed-frame {flex:1 1 0;width:100%;height:100%;min-height:0;border:0;border-radius:0;}
-.viewport-layout .orchestrator-standalone-link {align-self:flex-end;flex:0 0 auto;margin:4px 12px;padding:5px 9px;border:1px solid var(--border-strong);border-radius:6px;background:var(--surface);color:var(--text);font-size:12px;line-height:1.2;text-decoration:none;opacity:.88;}
-.viewport-layout .orchestrator-standalone-link:hover {opacity:1;}
+.viewport-layout .ideas-full-bleed > .insight-embed-frame {flex:1 1 0;width:100%;height:100%;min-height:0;border:0;border-radius:0;}
+.viewport-layout .ideas-standalone-link {align-self:flex-end;flex:0 0 auto;margin:4px 12px;padding:5px 9px;border:1px solid var(--border-strong);border-radius:6px;background:var(--surface);color:var(--text);font-size:12px;line-height:1.2;text-decoration:none;opacity:.88;}
+.viewport-layout .ideas-standalone-link:hover {opacity:1;}
 .viewport-layout .compact-index-card,.viewport-layout .compact-trade-card,.workspace-modal {background:var(--surface);border-color:var(--border-strong);color:var(--text);}
 .viewport-layout .compact-index-card small,.viewport-layout .compact-trade-card small,.research-date,.heatmap-company,.heatmap-sector {color:var(--muted);}
 .compact-view-tabs button,.compact-index-card select,.compact-trade-card>button,.workspace-modal button,.workspace-modal input,.workspace-modal select,.index-favourites button,.heatmap-cell-foot button {background:var(--surface-soft);border-color:var(--border-strong);color:var(--text);}

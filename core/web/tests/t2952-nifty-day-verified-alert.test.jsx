@@ -4,7 +4,7 @@
 // SIMULATED data, fixed clock; behaviour only, no pixels.
 import {describe, expect, it, vi} from 'vitest';
 
-vi.mock('next/navigation', () => ({usePathname: () => '/orchestrator', useRouter: () => ({push: () => {}}), useSearchParams: () => new URLSearchParams('')}));
+vi.mock('next/navigation', () => ({usePathname: () => '/ideas', useRouter: () => ({push: () => {}}), useSearchParams: () => new URLSearchParams('')}));
 const {alertBox} = await import('../components/alerts-global/alert-box');
 
 

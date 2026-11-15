@@ -87,11 +87,11 @@ test('failed requests are counted per error and compared with the last good run'
   assert.deepEqual(failed, {total: 3, byError: {'net::ERR_FAILED': 2, 'net::ERR_ABORTED': 1}});
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'smoke-baseline-'));
   const file = path.join(dir, 'result.json');
-  fs.writeFileSync(file, JSON.stringify({sha: 'aaaa1111', results: [{page: '/dashboard', failedRequests: {total: 1}}, {page: 'write probe'}]}));
+  fs.writeFileSync(file, JSON.stringify({sha: 'aaaa1111', results: [{page: '/home', failedRequests: {total: 1}}, {page: 'write probe'}]}));
   const baseline = smoke.readBaseline(file);
-  assert.deepEqual(baseline, {sha: 'aaaa1111', pages: {'/dashboard': 1}});
-  assert.equal(smoke.compareFailed('/dashboard', failed, baseline), '3 failed request(s), last good run aaaa1111 had 1');
-  assert.equal(smoke.compareFailed('/dashboard', {total: 1}, baseline), null);
+  assert.deepEqual(baseline, {sha: 'aaaa1111', pages: {'/home': 1}});
+  assert.equal(smoke.compareFailed('/home', failed, baseline), '3 failed request(s), last good run aaaa1111 had 1');
+  assert.equal(smoke.compareFailed('/home', {total: 1}, baseline), null);
   assert.equal(smoke.compareFailed('/news', failed, baseline), null);       // no figure for that page last time
   assert.equal(smoke.readBaseline(path.join(dir, 'missing.json')), null);
   fs.rmSync(dir, {recursive: true, force: true});
@@ -105,7 +105,7 @@ fetch('/api/ideas/monitor?view=alerts').then(r => r.text()).then(t => { document
 fetch('/api/broken').catch(() => {});
 </script></body></html>`;
 
-/** A fake app: /dashboard, /api/ideas/monitor?view=alerts answering `monitor` in turn (last one repeats),
+/** A fake app: /home, /api/ideas/monitor?view=alerts answering `monitor` in turn (last one repeats),
  * /api/broken dropping the connection, and the write probe's 422. */
 function fakeApp(monitor) {
   let n = 0;
@@ -113,7 +113,7 @@ function fakeApp(monitor) {
     if (req.method === 'POST' && req.url === '/api/ideas/alerts/ack') {
       res.writeHead(422, {'Content-Type': 'application/json'}); res.end('{"detail":[]}'); return;
     }
-    if (req.url === '/dashboard') { res.writeHead(200, {'Content-Type': 'text/html'}); res.end(PAGE); return; }
+    if (req.url === '/home') { res.writeHead(200, {'Content-Type': 'text/html'}); res.end(PAGE); return; }
     if (req.url === '/system') { res.writeHead(200, {'Content-Type': 'text/html'}); res.end(PAGE.replace('<main>', `<main>${'<span></span>'.repeat(2000)}`)); return; }
     if (req.url === '/api/ideas/monitor?view=alerts') {
       const [status, body] = monitor[Math.min(n, monitor.length - 1)];
@@ -126,7 +126,7 @@ function fakeApp(monitor) {
   return new Promise(resolve => server.listen(0, '127.0.0.1', () => resolve({server, base: `http://127.0.0.1:${server.address().port}`, calls: () => n})));
 }
 
-function runSmoke(base, out, extra = [], pages = '/dashboard') {
+function runSmoke(base, out, extra = [], pages = '/home') {
   const env = {...process.env, NODE_PATH: NODE_MODULES};
   return new Promise(resolve => {
     execFile(process.execPath, [SMOKE, '--base', base, '--pages', pages, '--stamp', 'none', '--out', out, ...extra], {env, timeout: 90000},
@@ -134,7 +134,7 @@ function runSmoke(base, out, extra = [], pages = '/dashboard') {
   });
 }
 
-async function smokeAgainst(monitor, extra, pages = '/dashboard') {
+async function smokeAgainst(monitor, extra, pages = '/home') {
   const app = await fakeApp(monitor);
   const out = fs.mkdtempSync(path.join(os.tmpdir(), 'smoke-run-'));
   try {
@@ -161,7 +161,7 @@ test('smoke: /monitor?view=alerts answering 503 twice (page read + retry) FAILS 
 test('smoke: a single 503 then 200 passes, and the dropped request is counted and compared with the last good run', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'smoke-good-'));
   const good = path.join(dir, 'result.json');
-  fs.writeFileSync(good, JSON.stringify({sha: 'aaaa1111', results: [{page: '/dashboard', failedRequests: {total: 0, byError: {}}}]}));
+  fs.writeFileSync(good, JSON.stringify({sha: 'aaaa1111', results: [{page: '/home', failedRequests: {total: 0, byError: {}}}]}));
   try {
     const run = await smokeAgainst([UNAVAILABLE, OK], ['--baseline', good]);
     assert.equal(run.code, 0, run.stdout);
@@ -195,28 +195,28 @@ test('smoke: the dev stack (no Kite login) passes on the index-catalogue 503; pr
 const BUDGET = JSON.parse(fs.readFileSync(path.join(ROOT, 'core', 'config', 'ui', 'perf-budget.json'), 'utf8'));
 
 test('each page is held to its own budget from the one config (defaults overridden; null = not budgeted)', () => {
-  const desk = smoke.pageBudget('/orchestrator');
-  assert.equal(desk.name, 'desk');
-  assert.equal(desk.transferKB, BUDGET.pages.desk.transferKB);
-  assert.equal(desk.jsKB, BUDGET.pages.desk.jsKB);   // T-2102: the Desk's JS and data are budgeted (were null)
+  const desk = smoke.pageBudget('/ideas');
+  assert.equal(desk.name, 'ideas');
+  assert.equal(desk.transferKB, BUDGET.pages.ideas.transferKB);
+  assert.equal(desk.jsKB, BUDGET.pages.ideas.jsKB);   // T-2102: the Desk's JS and data are budgeted (were null)
   assert.equal(typeof desk.jsKB, 'number');
-  assert.equal(desk.dataKB, BUDGET.pages.desk.dataKB);
+  assert.equal(desk.dataKB, BUDGET.pages.ideas.dataKB);
   assert.equal(desk.cssKB, BUDGET.defaults.cssKB);
   assert.equal(desk.kpiReadyMs, BUDGET.defaults.kpiReadyMs);
-  assert.equal(smoke.pageBudget('/dashboard').name, 'dashboard');
-  assert.deepEqual({...smoke.pageBudget('/portfolio'), name: undefined}, {...BUDGET.defaults, name: undefined});
-  assert.equal(smoke.pageBudget('/portfolio').name, 'defaults');
+  assert.equal(smoke.pageBudget('/home').name, 'home');
+  assert.deepEqual({...smoke.pageBudget('/trades?tab=holdings'), name: undefined}, {...BUDGET.defaults, name: undefined});
+  assert.equal(smoke.pageBudget('/trades?tab=holdings').name, 'defaults');
 });
 
 test('the report names every figure over its budget with both numbers and skips unbudgeted or unmeasured ones', () => {
   const perf = {firstContentMs: 2609, lcpMs: 900, cls: 0.2, transferKB: 700, jsKB: 500, cssKB: null, dataKB: 10, domNodes: 100};
-  const desk = smoke.pageBudget('/orchestrator');
+  const desk = smoke.pageBudget('/ideas');
   const {checks, warnings} = smoke.budgetReport(perf, {...desk, domNodes: null});
   assert.deepEqual(warnings, [
     `first content 2609 ms over budget ${BUDGET.defaults.kpiReadyMs} ms`,
     `CLS 0.2 over budget ${BUDGET.defaults.cls}`,
-    `transfer 700 KB over budget ${BUDGET.pages.desk.transferKB} KB`,
-    `JS 500 KB over budget ${BUDGET.pages.desk.jsKB} KB`,   // T-2102: was skipped (the Desk's JS was null)
+    `transfer 700 KB over budget ${BUDGET.pages.ideas.transferKB} KB`,
+    `JS 500 KB over budget ${BUDGET.pages.ideas.jsKB} KB`,   // T-2102: was skipped (the Desk's JS was null)
   ]);
   assert.equal(checks.find(c => c.metric === 'domNodes'), undefined);   // a figure not budgeted is skipped
   assert.equal(checks.find(c => c.metric === 'cssKB'), undefined);  // not measured

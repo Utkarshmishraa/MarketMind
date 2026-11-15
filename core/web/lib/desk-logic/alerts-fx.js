@@ -546,7 +546,7 @@
     return `${parts.join(', ')} idea${members.length === 1 ? '' : 's'}`;
   }
   // Owner 7 Nov 2026: a signal that joined its stock and side's one alert is not new: no sound, whatever the policy, and it takes no place in
-  // the window. Its row folds under the one that speaks for the group (group.head, the server's); its idea stays on the Desk.
+  // the window. Its row folds under the one that speaks for the group (group.head, the server's); its idea stays in Ideas.
   function foldJoined(effects) {
     for (const e of effects) {
       if (!e.everyEvent || !e.group || !e.group.joined) continue;

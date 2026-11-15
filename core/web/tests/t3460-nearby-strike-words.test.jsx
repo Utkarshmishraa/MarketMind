@@ -6,7 +6,7 @@ import {renderWithQuery} from './support/render-query.jsx';
 import {cardDetail} from '../components/backtesting/day-review';
 import {ideaMatchLine, nearbyText} from '../lib/idea-match-words.js';
 
-vi.mock('next/navigation', () => ({usePathname: () => '/personal-trades', useRouter: () => ({push: () => {}}),
+vi.mock('next/navigation', () => ({usePathname: () => '/trades', useRouter: () => ({push: () => {}}),
   useSearchParams: () => new URLSearchParams('')}));
 const {ClosedFileView} = await import('../components/trades/TradeFile.jsx');
 

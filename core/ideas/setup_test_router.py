@@ -9,7 +9,7 @@
     GET  /api/ideas/setup-test/runs/{id}      a finished run's result page (readable at any time)
     GET  /api/ideas/setup-test/compare?a=&b=  two saved runs side by side
     GET  /api/ideas/setup-test/chart?run=&idea=  one idea's saved chart of a run (T-3129; recorded bars, saved by the run)
-    GET  /api/ideas/setup-test/named          the named setups of Backtest > My strategies (T-3125; saved files only)
+    GET  /api/ideas/setup-test/named          the named setups of Research > My strategies (T-3125; saved files only)
 
 Reads the jobs-owned run folders read-only; the POSTs write only this service's own volume. Research only: nothing here
 changes an alert, approves, sizes or orders anything.

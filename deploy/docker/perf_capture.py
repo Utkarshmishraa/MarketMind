@@ -13,7 +13,7 @@ Each watchdog run (watchdog.run -> perf_step), standard library only:
    budget in 2 probes in a row -> one board ticket.
 3. GET /api/ideas/operations/slow (part A, when it exists: a 404 is "not built yet"): a page, read
    or server-side API row (kind api: service + route) over budget for 15 minutes -> the same ticket.
-4. Tickets: one per stable key ("[perf] /market-insight settled", "[perf] read atm-signals",
+4. Tickets: one per stable key ("[perf] /option-chain settled", "[perf] read atm-signals",
    "[perf] api market-data /api/market/option-chain/{symbol}"), found by title on the
    board (docs/board.json, read only), created with `python -X utf8 scripts/tasks.py add --owner Claude ...`, later
    numbers appended with `tasks.py update --note` (at most every NOTE_EVERY_S per key), and one "recovered" note after

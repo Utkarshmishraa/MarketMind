@@ -1,6 +1,6 @@
 'use client';
 // T-1594 (owner 24 Oct 2026: "keep the previous day contract till next morning so we can analyze all alerts post market
-// hours; user can also provide input on which worked and which failed"). Backtest › Paper › Day review (/paper-ledger?view=day-review): the session's cards in
+// hours; user can also provide input on which worked and which failed"). Research › Paper › Day review (/research?tab=paper&view=day-review): the session's cards in
 // the list column, grouped by what happened, the ones you have not marked first; Worked / Did not work / Right to skip
 // and the reason tags on each card; the details and a note in the drawer. Container only: hooks/useDayReview ->
 // ./day-review (pure) -> PageLayout. Outcomes are PAPER / SIMULATED; a mark never changes a trading rule.
@@ -94,14 +94,14 @@ function ReviewCard({card, body, save, saving, error}) {
 function ReviewList({body, state, groups, save, pending, errors, help}) {
   const line = periodLine(body, state);
   const drawer = useDrawer();
-  const link = s => `/paper-ledger?view=day-review&session=${s}`;
+  const link = s => `/research?tab=paper&view=day-review&session=${s}`;
   return <>
     <div className={own.head} data-testid="day-review-period" data-period={state}>
       <Chip tone={line.tone}>{line.chip}</Chip><span className={own.dim}>{line.text}</span>
       <span className={own.nav}>
         <button type="button" className="ui-btn" data-testid="day-review-help"
           onClick={() => drawer.open({id: 'day-review-help', title: 'How to read this', state: <Chip tone="dec">{PAPER}</Chip>, body: help})}>How to read this</button>
-        <a href="/paper-ledger" data-testid="day-review-scores">Paper scores</a>
+        <a href="/research?tab=paper" data-testid="day-review-scores">Paper scores</a>
         {body.previous_session ? <a href={link(body.previous_session)} data-testid="day-review-earlier">◂ Earlier session</a> : null}
         {body.later_session ? <a href={link(body.later_session)} data-testid="day-review-later">Later session ▸</a> : null}
       </span>
@@ -113,7 +113,7 @@ function ReviewList({body, state, groups, save, pending, errors, help}) {
   </>;
 }
 
-/** Backtest › Day review. `session` = the URL's ?session= (empty: the last completed session). */
+/** Research › Day review. `session` = the URL's ?session= (empty: the last completed session). */
 export default function DayReview({session = null}) {
   const query = useDayReview(session);
   const mutation = useSaveFeedback(session);
@@ -156,14 +156,14 @@ export default function DayReview({session = null}) {
     </table> : <p className={own.line}>No cards on this session.</p>},
   ] : [{id: 'review', title: 'Day review', state: 'na', reason: query.isError ? query.error?.message || 'the day review did not answer' : body?.reason || 'reading the session'}];
   const help = ok ? <div data-testid="day-review-how">
-    <p className={own.line}>Every card the Desk showed on this session, kept from the close until the next session&apos;s 09:00 so you can look back at all of them.</p>
+    <p className={own.line}>Every card Ideas showed on this session, kept from the close until the next session&apos;s 09:00 so you can look back at all of them.</p>
     <p className={own.line}>Outcomes are paper trades: 1 lot at the card&apos;s entry, stop and targets, after costs. Your marks never change a trading rule by themselves.</p>
     <p className={own.line}>{body.ledger_built_at ? `Paper figures from the nightly paper ledger, built ${istDateTime(body.ledger_built_at)}.` : body.outcome_basis}</p>
   </div> : null;
   const list = ok ? <ReviewList body={body} state={state} groups={groups} save={quietSave} pending={mutation.isPending ? mutation.variables?.idea_id : null} errors={errors} help={help} />
     : <p className="ui-state" role="status">{query.isError ? `Not available: ${query.error?.message}` : body?.reason ? `Not available: ${body.reason}` : 'Reading the session…'}</p>;
   return <main className={own.screen} data-page="backtest-day-review" data-testid="day-review">
-    <h1 className="ui-sr">Backtest · Paper · Day review</h1>
-    <PageLayout label="Backtest · Paper · Day review" kpis={kpis} list={list} cards={cards} />
+    <h1 className="ui-sr">Research · Paper · Day review</h1>
+    <PageLayout label="Research · Paper · Day review" kpis={kpis} list={list} cards={cards} />
   </main>;
 }

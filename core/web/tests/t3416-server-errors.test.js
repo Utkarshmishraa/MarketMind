@@ -12,11 +12,11 @@ const boom = () => Object.assign(new Error('cannot read rows of undefined'), {di
 
 describe('T-3416 web server errors to the central log store', () => {
   it('one row: the service, the error, the path without its query, method and route', () => {
-    const row = errorRow(boom(), {path: '/personal-trades?account=second&token=x', method: 'GET'},
-      {routePath: '/personal-trades', routeType: 'render', routerKind: 'App Router'}, NOW, 'id-1');
+    const row = errorRow(boom(), {path: '/trades?account=second&token=x', method: 'GET'},
+      {routePath: '/trades', routeType: 'render', routerKind: 'App Router'}, NOW, 'id-1');
     expect(row).toMatchObject({event_id: 'id-1', timestamp: '2026-11-13T01:00:00.000Z', service: SERVICE, event: EVENT,
       data: {level: 'ERROR', logger: 'next.server', error_type: 'Error', message: 'cannot read rows of undefined',
-        fields: {path: '/personal-trades', method: 'GET', route: '/personal-trades', route_type: 'render', digest: '12345'}}});
+        fields: {path: '/trades', method: 'GET', route: '/trades', route_type: 'render', digest: '12345'}}});
     expect(row.data.traceback).toContain('cannot read rows of undefined');
     expect(JSON.stringify(row)).not.toContain('token=x');
     expect(SERVICE).toBe('WEB_SERVER');

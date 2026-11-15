@@ -17,7 +17,7 @@ const PROVISIONAL = {desk_visible: true, state: 'UPCOMING', provisional: true, l
       hold: 'Your hold rule: NIFTY weekly at most 2 days, monthly option 2-3 days.'},
       live: {grade: 'Not tested', triggers: [{level: 23950, side: 'PE'}]}}]};
 
-describe('the provisional next-session list on the Dashboard', () => {
+describe('the provisional next-session list on Home', () => {
   it('after the close the final list says what changed against the 15:10 list', () => {
     const final = {...PROVISIONAL, provisional: false, overnight: '', heading: "For Fri 13 Nov, from Thu 12 Nov's close: 2 picks",
       changes: {added: ['NEW'], dropped: ['MOVER'], text: 'Since the 15:10 list: added NEW. dropped MOVER.'}};

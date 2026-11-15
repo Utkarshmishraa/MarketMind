@@ -1,5 +1,5 @@
 // Owner 12 Nov 2026 (three requests):
-// 1. every pick row on the Dashboard (Ideas on the Desk, the watchlist card, the provisional list) shows name · sector ·
+// 1. every pick row on Home (Trade ideas, the watchlist card, the provisional list) shows name · sector ·
 //    CE / PE above or below the level · price (off-market the last close and its time) · change against the previous
 //    close (₹ and %) · distance to the level; the name opens the Dashboard heatmap focused on it and its sector.
 // 2. the one detail popup is a centred modal (aria-modal, a dim that closes it on a click, Esc), laid out as KPI tiles,
@@ -30,7 +30,7 @@ describe('a pick row: name, sector, level, price, change, distance', () => {
   it('off-market: the last close with its time, the change against the close before, the distance to the level', () => {
     expect(pickRow(WAITING, null, sectorOf)).toEqual({symbol: 'INFY', sector: 'Information Technology', levels: 'CE above 1,530.00',
       distance: '₹30.00 (2.0 %) to the CE level', price: '₹1,500.00', at: 'Wed 11 Nov close', change: '+₹20.00 (+1.35 %)', tone: 'gain',
-      href: '/dashboard?heatmap=INFY', side: 'CE', changePct: '+1.35 %', near: '2.0 % to CE'});
+      href: '/home?heatmap=INFY', side: 'CE', changePct: '+1.35 %', near: '2.0 % to CE'});
   });
   it('in session: the live price against the previous close, both levels, a passed level said so', () => {
     const row = pickRow(WAITING, LIVE, sectorOf);
@@ -51,8 +51,8 @@ describe('a pick row: name, sector, level, price, change, distance', () => {
     expect(at('pick-price')).toBeLessThan(at('pick-change'));
     expect(at('pick-change')).toBeLessThan(at('pick-distance'));
     expect(at('pick-distance')).toBeLessThan(at('pick-extra'));
-    expect(html).toContain('href="/dashboard?heatmap=INFY"');
-    expect(heatmapHref('M&M')).toBe('/dashboard?heatmap=M%26M');
+    expect(html).toContain('href="/home?heatmap=INFY"');
+    expect(heatmapHref('M&M')).toBe('/home?heatmap=M%26M');
   });
 });
 
@@ -60,7 +60,7 @@ describe('the Dashboard pick cards', () => {
   const block = {desk_visible: true, state: 'UPCOMING', heading: 'For Fri 13 Nov: 2 picks', label: 'RESEARCH', target_session: '2026-11-13',
     picks: [WAITING, {symbol: 'PNB', close: 120, previous_close: 121, plain: {direction: 'PE, bearish'}, live: {state: 'WAITING', at: 'Wed 11 Nov close', triggers: [{level: 118, side: 'PE'}]}}]};
   const view = {desk: {count: 0}, plan: {tomorrow_watchlist: block}, sectorOf, readFailures: {}};
-  it('Ideas on the Desk shows the waiting ideas only; the list is in its own card (owner 12 Nov 23:55)', () => {
+  it('Trade ideas shows the waiting ideas only; the list is in its own card (owner 12 Nov 23:55)', () => {
     const html = renderToStaticMarkup(deskCard(view).body);
     expect(html).not.toContain('desk-next-pick');
     expect(html).toContain('data-testid="desk-waiting"');

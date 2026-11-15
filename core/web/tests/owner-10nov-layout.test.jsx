@@ -2,11 +2,11 @@
 // status chip inside it (Trades and Desk; owner 10 Nov: no ? per row); Trades History shows one view at a time and its list only the closed
 // trades; Today's list ends with the folded check against Kite and the alerts on your trades sit right below the Pullback read (owner 13 Nov); the Kite read and GIFT
 // NIFTY lines are the header's only; the pullback read is a verdict, a timeline and folded reasoning; the Dashboard's
-// "Ideas on the Desk" card shows the next session's setups. Fixed SIMULATED bodies and clock, static render; no pixels.
+// "Trade ideas" card shows the next session's setups. Fixed SIMULATED bodies and clock, static render; no pixels.
 import {describe, expect, it, vi} from 'vitest';
 import {renderWithQuery} from './support/render-query.jsx';
 
-vi.mock('next/navigation', () => ({usePathname: () => '/personal-trades', useRouter: () => ({push() {}}),
+vi.mock('next/navigation', () => ({usePathname: () => '/trades', useRouter: () => ({push() {}}),
   useSearchParams: () => new URLSearchParams('')}));
 const {OpenRow, ClosedRow, default: TradesList} = await import('../components/trades/TradesList.jsx');
 const {DeskRow} = await import('../components/desk/DeskRows.jsx');

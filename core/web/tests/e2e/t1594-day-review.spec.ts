@@ -3,8 +3,8 @@ import {LAYOUT} from '../../lib/ui-layout.js';
 import {mockShell} from './support/shell-fixtures';
 
 // T-1594 (owner 24 Oct 2026: "keep the previous day contract till next morning so we can analyze all alerts post market
-// hours; user can also provide input on which worked and which failed"). Backtest › Day review on SIMULATED data with a
-// fixed clock (Backtest › Paper › Day review, /paper-ledger?view=day-review). Fails on the old page: there was no Day review, a lapsed or held card was gone after the close and
+// hours; user can also provide input on which worked and which failed"). Research › Day review on SIMULATED data with a
+// fixed clock (Research › Paper › Day review, /research?tab=paper&view=day-review). Fails on the old page: there was no Day review, a lapsed or held card was gone after the close and
 // nothing took the owner's verdict. FUNCTIONAL: every card of the session (approved, held, expired, take with care,
 // watch only) with its paper outcome after costs; a mark is sent through the write proxy and stays after a reload; the
 // details and a note are in the drawer. UX: the cards you have not marked come first, the review is open from the close
@@ -34,7 +34,7 @@ const CARDS = [
   card('WATCH', 'TCS26OCT4100CE', 'watch_only', 'Watch only', '14:05', outcome('not_triggered', null, {basis: 'NONE', basis_words: 'never entered: no trade to price'})),
 ];
 
-async function open(page: Page, now: Date, {size = LAYOUT.viewports.laptop, path = '/paper-ledger?view=day-review', holdSave = false} = {}) {
+async function open(page: Page, now: Date, {size = LAYOUT.viewports.laptop, path = '/research?tab=paper&view=day-review', holdSave = false} = {}) {
   const marks = new Map<string, any>();
   const posts: any[] = [];
   let releaseHeldSave: (() => void) | null = null;
@@ -163,17 +163,17 @@ test('T-1594 next morning 08:30 the session is still open for review; at the nex
   await expect(period).toContainText('HISTORY');
   await expect(period).toContainText('marks can still be changed');
   await expect(page.locator('[data-kpi="review"]')).toContainText('in history');
-  await expect(page.getByTestId('day-review-earlier')).toHaveAttribute('href', '/paper-ledger?view=day-review&session=2026-10-22');
+  await expect(page.getByTestId('day-review-earlier')).toHaveAttribute('href', '/research?tab=paper&view=day-review&session=2026-10-22');
   expect((await facts(page)).pageScrolls).toBe(false);
 });
 
-test('T-1594 Backtest › Paper links to the Day review and back', async ({page}) => {
-  await open(page, AFTER_CLOSE, {path: '/paper-ledger'});
+test('T-1594 Research › Paper links to the Day review and back', async ({page}) => {
+  await open(page, AFTER_CLOSE, {path: '/research?tab=paper'});
   await page.getByTestId('day-review-link').click();
   await expect(page).toHaveURL(/\/paper-ledger\?view=day-review$/);
   await expect(page.locator('[data-review-card]')).toHaveCount(CARDS.length, {timeout: 30_000});
   await expect(page.getByTestId('page-tabs').getByRole('link', {name: 'Paper', exact: true})).toHaveAttribute('aria-current', 'page');
-  await expect(page.getByTestId('day-review-scores')).toHaveAttribute('href', '/paper-ledger');
+  await expect(page.getByTestId('day-review-scores')).toHaveAttribute('href', '/research?tab=paper');
 });
 
 // T-1951: on a phone (touch, 360x780) every control of a review card is a 44 px touch target inside the screen width.

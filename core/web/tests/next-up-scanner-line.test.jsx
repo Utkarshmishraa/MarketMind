@@ -1,4 +1,4 @@
-// Owner 12 Nov 2026: the scanner's shortlist is ONE compact line on the Desk ("Next up: X CE 2.1% from level · ..."),
+// Owner 12 Nov 2026: the scanner's shortlist is ONE compact line in Ideas ("Next up: X CE 2.1% from level · ..."),
 // with the scanner's own count of scanned names and the age of the close it scanned. The server builds the text
 // (core/ideas/desk_view.py scanner_line); the page adds the count and the age only. Fixed SIMULATED body, fixed clock.
 import {describe, expect, it} from 'vitest';

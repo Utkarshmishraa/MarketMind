@@ -53,7 +53,7 @@ export function alertChartHref(a) {
   q.set('at', new Date(t).toISOString());
   q.set('replay', word(a?.what) || 'alert');
   for (const k of ['entry', 'stop', 't1', 't2']) if (num(a?.[k]) !== null) q.set(k, String(num(a[k])));
-  return `/chart?${q.toString()}`;
+  return `/charts?${q.toString()}`;
 }
 
 /** The link's fields, or null when it is not an alert link (a bad symbol or time: the chart opens as usual). `at` is in

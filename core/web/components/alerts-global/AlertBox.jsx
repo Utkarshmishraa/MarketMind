@@ -87,7 +87,7 @@ function ItemView({item, now, readOnly, onSeen, onSnooze, onDismiss, choices = [
       {item.snoozedUntil ? <div className={styles.line} data-testid="alert-snoozed-until">Snoozed until {hm(item.snoozedUntil)} IST</div> : null}
       <div className={styles.actions}>
         {item.trade ? <Link href={item.trade} prefetch={false} className={styles.btn} data-testid="alert-open-trade">Open in Trades</Link>
-          : item.desk ? <Link href={alertsHref(item.focus || item.id)} prefetch={false} onClick={focus} className={styles.btn}>Open on Desk</Link> : <span />}
+          : item.desk ? <Link href={alertsHref(item.focus || item.id)} prefetch={false} onClick={focus} className={styles.btn}>Open in Ideas</Link> : <span />}
         {onSeen && canAcknowledge(readOnly) && item.source !== 'data' ? (
           <button type="button" className={`${styles.btn} ui-plain`} data-control="seen" onClick={() => onSeen(item)}
             title="Seen: stops this alert's flash and sound (it stays in Seen today)">Seen</button>
@@ -233,7 +233,7 @@ export default function AlertBox({readOnly, onAck, onSnooze = null, onDismiss = 
             <div className={styles.itemHead}><b>{soundSeverity(sound.severity)}</b><span>{hm(sound.at)} IST</span></div>
             <div className={styles.contract}>{sound.contract}</div>
             <div className={styles.line}>{sound.label}</div>
-            <div className={styles.actions}><SoundLink sound={sound}>Open on Desk</SoundLink></div>
+            <div className={styles.actions}><SoundLink sound={sound}>Open in Ideas</SoundLink></div>
           </li>)}</ol> : <p className={styles.empty}>No sound today.</p>}
         </details>
       </div>

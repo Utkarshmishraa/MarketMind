@@ -1,4 +1,4 @@
-"""Owner 5 Nov 2026 (live 02:38 IST, /personal-trades): every open card's P&L showed "—", the Open P&L KPI "Not
+"""Owner 5 Nov 2026 (live 02:38 IST, /trades): every open card's P&L showed "—", the Open P&L KPI "Not
 available" and the top bar "4 open · risk not known" on legs whose fills were never stored (carried legs recorded before
 T-391.BE1), although the price, average entry and quantity were known and each leg's risk_now had its risk at the stop.
 

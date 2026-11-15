@@ -3,19 +3,19 @@ import {renderWithQuery as renderToStaticMarkup} from './support/render-query';
 
 // T-389.15: the Desk page shows its name ONCE. The shell names it (top-bar link, or the status strip when the bar is
 // collapsed, T-385); the page itself keeps only a screen-reader <h1>. T-1645: the Desk is the React Desk (no frame).
-vi.mock('next/navigation', () => ({ usePathname: () => '/orchestrator' }));
+vi.mock('next/navigation', () => ({ usePathname: () => '/ideas' }));
 
-const { default: OrchestratorPage } = await import('../app/orchestrator/page.jsx');
+const { default: IdeasPage } = await import('../app/ideas/page.jsx');
 
 describe('Desk page: one title (T-389.15), the React Desk and no frame (T-1645)', () => {
-  const html = renderToStaticMarkup(<OrchestratorPage />);
+  const html = renderToStaticMarkup(<IdeasPage />);
   const visibleText = html.replace(/<h1[^>]*>.*?<\/h1>/s, '').replace(/<[^>]+>/g, ' ');
   it('keeps the page name for screen readers only, with no visible heading of its own', () => {
     const headings = [...html.matchAll(/<h([1-6])([^>]*)>(.*?)<\/h\1>/gs)];
     expect(headings).toHaveLength(1);
     expect(headings[0][1]).toBe('1');
     expect(headings[0][2]).toMatch(/srTitle/);
-    expect(headings[0][3]).toBe('Desk');
+    expect(headings[0][3]).toBe('Ideas');
     // T-1401 (owner 23 Oct: "no standalone application opening"): no link opens the Desk outside this shell
     expect(visibleText).not.toMatch(/Orchestrator/);
     expect(html).not.toMatch(/standalone/i);

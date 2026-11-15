@@ -6,7 +6,7 @@ import {describe, expect, it, vi} from 'vitest';
 import {renderWithQuery} from './support/render-query.jsx';
 import {priceLadder, rGauge} from '../components/trades/price-ladder.js';
 
-vi.mock('next/navigation', () => ({usePathname: () => '/personal-trades', useRouter: () => ({push: () => {}}),
+vi.mock('next/navigation', () => ({usePathname: () => '/trades', useRouter: () => ({push: () => {}}),
   useSearchParams: () => new URLSearchParams('')}));
 const {OpenFile} = await import('../components/trades/TradeFile.jsx');
 const {planChips} = await import('../components/trades/OpenFacts.jsx');

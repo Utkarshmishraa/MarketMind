@@ -85,7 +85,7 @@ export function useShellStatus() {
   const [busy, setBusy] = useState(false);
   const client = useQueryClient();
 
-  useEffect(() => { if (session !== undefined) publishShellSession(session); }, [session]);   // T-1510: the Charts Desk list
+  useEffect(() => { if (session !== undefined) publishShellSession(session); }, [session]);   // T-1510: the Charts Ideas list
   // the context is re-read when the tab comes back (it may have missed a deploy)
   useEffect(() => {
     const onVisible = () => { if (!document.hidden) { contextQuery.refetch(); machineQuery.refetch(); } };

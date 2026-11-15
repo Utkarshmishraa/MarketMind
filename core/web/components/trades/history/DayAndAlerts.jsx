@@ -8,7 +8,7 @@ import FactRows from '@/components/ui/FactRows';
 import EmptyState from '@/components/ui/EmptyState';
 import ReadError from '@/components/ui/ReadError';
 import {getJson} from '@/lib/get-json';
-import {orchestratorBaseUrl} from '@/lib/backend-transport';
+import {ideasBaseUrl} from '@/lib/backend-transport';
 import {sessionPeriod} from '@/lib/poll-cadence';
 import {lastGoodText} from '@/lib/read-failure';
 import {plainLabel} from '@/lib/ui-core/plain-words.js';
@@ -39,7 +39,7 @@ export function DayVsIdeasView({body}) {
 export function DayVsIdeas({account = DEFAULT_ACCOUNT}) {
   const day = F.todayIst();
   const q = useQuery({queryKey: ['trades-day-review', day, account], retry: false, refetchIntervalInBackground: false,
-    queryFn: () => getJson(`${orchestratorBaseUrl()}${DAY_REVIEW_PATH(day, account)}`), refetchInterval: () => sessionPeriod(60000)});
+    queryFn: () => getJson(`${ideasBaseUrl()}${DAY_REVIEW_PATH(day, account)}`), refetchInterval: () => sessionPeriod(60000)});
   if (q.error) return <ReadError what="today's review" lastGood={lastGoodText(q.dataUpdatedAt)} onRetry={() => q.refetch()} />;
   if (!q.data) return <p className={styles.dim} role="status">Reading today’s review…</p>;
   // Both: each account's own review, named, one after the other (never one mixed tally)
@@ -61,7 +61,7 @@ export function TradeAlertsView({feed, now}) {
           : <ul className={styles.alertList}>{v.rows.map(r => <li key={r.id} data-testid="pt-alert" data-tone={r.tone}>
             <span className="num">{r.time}</span><strong>{r.name}</strong><span>{r.what}</span></li>)}</ul>}
     {v.more ? <p className={styles.dim}>+{v.more} earlier today</p> : null}
-    <p className={styles.dim}>Acknowledge in the Alert box at the top. Alerts about the ideas stay on the Desk.</p>
+    <p className={styles.dim}>Acknowledge in the Alert box at the top. Alerts about the ideas stay in Ideas.</p>
   </div>;
 }
 

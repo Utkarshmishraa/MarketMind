@@ -6,6 +6,6 @@ import nextConfig from '../next.config.js';
 describe('T-535 Personal trades audit fixes', () => {
   it('redirects the F&O analytics bookmark to the Dashboard', async () => {
     const redirects = await nextConfig.redirects();
-    expect(redirects).toContainEqual({ source: '/fno/:path*', destination: '/dashboard', permanent: false });
+    expect(redirects).toContainEqual({ source: '/fno/:path*', destination: '/home', permanent: false });
   });
 });

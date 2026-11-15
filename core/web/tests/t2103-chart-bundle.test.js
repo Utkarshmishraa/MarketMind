@@ -1,4 +1,4 @@
-// T-2103 (Codex probe 28 Oct: /chart moved 361 KB of JavaScript, budget 230): what the Charts page ships first.
+// T-2103 (Codex probe 28 Oct: /charts moved 361 KB of JavaScript, budget 230): what the Charts page ships first.
 // Old behaviour these tests fail on: LiveChart and CandlesChart loaded the chart library as a namespace
 // (`mod = await import('lightweight-charts')`), which marks every export used, so the build shipped the whole library
 // (yield-curve and options charts, area / bar / baseline series, watermarks) to draw candles, lines and histograms.
@@ -52,7 +52,7 @@ function staticGraph(entry) {
 
 describe('T-2103 the Charts page first bundle', () => {
   it('the chart library and the panels not shown by default stay out of the page first bundle', () => {
-    const graph = staticGraph(join(WEB, 'app', 'chart', 'page.jsx'));
+    const graph = staticGraph(join(WEB, 'app', 'charts', 'page.jsx'));
     expect(graph).toContain('components/chart/ChartsPage.jsx');           // the walker follows the page
     expect(graph).toContain('lib/chart-library.js');
     expect(graph).not.toContain('npm:lightweight-charts');                 // loaded after mount, through the loader
@@ -62,13 +62,13 @@ describe('T-2103 the Charts page first bundle', () => {
 
   // T-2288: the Charts list runs the Desk's row model (desk-rows.js), which required the whole Desk formatting file
   // (desk-format.js: plain-words layer, copy helper, backtest stats, AI chip, served-session walk) for ~25 helpers, so
-  // /chart shipped all 66 exports in one chunk. Old code: the page graph reached desk-format.js.
+  // /charts shipped all 66 exports in one chunk. Old code: the page graph reached desk-format.js.
 
   // T-2103 (next build 31 Oct): the option-chain overlay's read definitions (hooks/useMarketInsight with the Options
   // page's model, labels and relay, ~55 KB of source) shipped with every Charts load though every Option chain switch
   // starts off. Old code: the page graph reached hooks/useMarketInsight.ts and components/market-insight/model.js.
   it('the option-chain read code is not on the page: the OI figures come in the one chart view', () => {
-    const graph = staticGraph(join(WEB, 'app', 'chart', 'page.jsx'));
+    const graph = staticGraph(join(WEB, 'app', 'charts', 'page.jsx'));
     expect(graph).toContain('components/chart/oi-levels.js');             // the switches and their words stay
     expect(graph).not.toContain('hooks/useMarketInsight.ts');
     expect(graph).not.toContain('components/market-insight/model.js');

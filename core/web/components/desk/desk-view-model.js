@@ -53,7 +53,7 @@ export function caseView(row, {take = false} = {}) {
   const levels = (Array.isArray(c.levels) ? c.levels : []).filter(l => l && l.name && l.value && !(take && TAKE_LEVELS.has(l.key)));
   const chart = c.chart && typeof c.chart === 'object' && c.chart.symbol ? c.chart : null;
   // an idea opens at its alert time with its levels; a level or a pick (no time) opens its symbol (parseChartLink)
-  const plainHref = s => `/chart?${new URLSearchParams({symbol: String(s)}).toString()}`;
+  const plainHref = s => `/charts?${new URLSearchParams({symbol: String(s)}).toString()}`;
   const href = take || !chart ? null : (chart.at ? alertChartHref({...chart, what: 'alert'}) : null) || plainHref(chart.symbol);
   // T-3612: a Strategy idea's case is what could go wrong (its shape's risk, an event before expiry, fills)
   const whyTitle = row.kind === 'idea' ? 'Why it fired' : row.kind === 'strategy' ? 'What could go wrong' : 'What fires it';
@@ -108,9 +108,9 @@ export function focusRow(body, focus) {
   return rows.find(r => String(r.key).endsWith(`:${id}`)) || (id === 'latest' ? rows.find(r => r.band === 'act') || null : null);
 }
 
-// ── T-3293 (owner 10 Nov 2026): the Desk of another day. Backtest › Test a day links /orchestrator?testRun=<id>, the
+// ── T-3293 (owner 10 Nov 2026): the Desk of another day. Research › Test a day links /ideas?testRun=<id>, the
 // Dashboard and the alert rail ?review=today|alerts|<YYYY-MM-DD>; the one prepared read answers that day (the server's
-// ideas/desk_view_days.py), labelled, with a link back to the live Desk. ──
+// ideas/desk_view_days.py), labelled, with a link back to live Ideas. ──
 const RUN_ID = /^[A-Za-z0-9_.:-]{1,80}$/;
 const REVIEW = /^(today|alerts|\d{4}-\d{2}-\d{2})$/;
 
@@ -124,18 +124,18 @@ export function deskMode(search) {
   return {kind: 'live'};
 }
 
-/** The read's path and cache key of a mode (the live Desk keeps its own key and the push re-read). */
+/** The read's path and cache key of a mode (live Ideas keeps its own key and the push re-read). */
 export function deskRead(mode) {
   if (mode?.kind === 'replay') return {path: `${DESK_VIEW_PATH}?testRun=${encodeURIComponent(mode.run)}`, key: [...DESK_VIEW_KEY, 'run', mode.run], pollMs: 0};
   if (mode?.kind === 'review') return {path: `${DESK_VIEW_PATH}?review=${encodeURIComponent(mode.day)}`, key: [...DESK_VIEW_KEY, 'review', mode.day], pollMs: 60_000};
   return {path: DESK_VIEW_PATH, key: DESK_VIEW_KEY, pollMs: DESK_VIEW_POLL_MS};
 }
 
-/** The banner of another day's Desk ("Replay of 2026-11-06 · SIMULATED", back to the live Desk); null on the live one. */
+/** The banner of another day's Desk ("Replay of 2026-11-06 · SIMULATED", back to live Ideas); null on the live one. */
 export function dayBanner(body, mode) {
   if (!mode || mode.kind === 'live') return null;
   const fallback = mode.kind === 'replay' ? 'Replay · SIMULATED' : 'Session review';
-  return {text: body?.label || fallback, href: body?.live_href || '/orchestrator', link: 'Back to the live Desk',
+  return {text: body?.label || fallback, href: body?.live_href || '/ideas', link: 'Back to live Ideas',
     simulated: mode.kind === 'replay'};
 }
 
@@ -226,11 +226,11 @@ export function segmentButtonCounts(sections, inst = 'all', side = 'all') {
 }
 
 /** What a segment count counts, in words: "7 index-option ideas watched" (a side chosen: "4 buy index-option ideas
- *  watched"); All counts every row on the Desk. */
+ *  watched"); All counts every row in Ideas. */
 const COUNT_NOUN = {index: ['index-option idea', 'index-option ideas'], stock_option: ['stock-option idea', 'stock-option ideas'], stock: ['stock idea', 'stock ideas']};
 export function segmentCountWords(inst = 'all', side = 'all', n = 0) {
   const pre = side === 'buy' || side === 'sell' ? `${side} ` : '';
-  if (!COUNT_NOUN[inst]) return `${n} ${pre}${n === 1 ? 'row' : 'rows'} on the Desk`;
+  if (!COUNT_NOUN[inst]) return `${n} ${pre}${n === 1 ? 'row' : 'rows'} in Ideas`;
   return `${n} ${pre}${COUNT_NOUN[inst][n === 1 ? 0 : 1]} watched`;
 }
 

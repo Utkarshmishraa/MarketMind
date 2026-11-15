@@ -32,7 +32,7 @@ export const LEVEL_WORDS = Object.freeze({act: 'Act now', watch: 'Watch', info: 
 export const DETAIL_LINKS = Object.freeze({
   kite: ['/system?view=kite', 'Kite and accounts'],
   ban: ['/system#ban', 'F&O ban list'],
-  cal: ['/dashboard', 'Dashboard events'],
+  cal: ['/home', 'Home events'],
   cash: ['/system?view=kite', 'Kite and accounts'],
   jobs: ['/system#jobs-chain', 'Jobs'],
   backups: ['/system?view=setup#storage-act', 'Storage'],
@@ -81,7 +81,7 @@ const FIXES = Object.freeze({
   rec: {todo: 'Start the session recorder by hand (the operations guide says how).', action: null},
 });
 const TAB_NAMES = Object.freeze({'/system?view=kite': 'Kite and accounts', '/system#jobs-chain': 'Jobs', '/system#ban': 'F&O ban list',
-  '/system?view=setup': 'Setup', '/system?view=setup#storage-act': 'Storage', '/system': 'Health'});
+  '/system?view=setup': 'Settings', '/system?view=setup#storage-act': 'Storage', '/system': 'Health'});
 
 /** One served readiness item (lib/readiness.js readinessItems) as a Health item: its level, glance (the row's short
  *  state) and words (the drawer's sentence) as served; a server without a glance gives the level word, never the

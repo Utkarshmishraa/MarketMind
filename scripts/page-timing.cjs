@@ -1,5 +1,5 @@
 // T-1515 (owner 23 Oct 2026 22:45: "response time of each page is too slow"). The post-deploy smoke timed each page
-// with Playwright's 'networkidle' (no request for 500 ms) and a 15 s cap. The Desk (/orchestrator) and Charts (/chart)
+// with Playwright's 'networkidle' (no request for 500 ms) and a 15 s cap. The Desk (/ideas) and Charts (/charts)
 // hold long-lived event streams open by design (GET /api/ideas/events, /api/zerodha/prices/stream), so they never
 // went idle and were reported as "15.1 s / 15.2 s, network still busy" on every deploy, hiding their real load time.
 // Here a page is SETTLED when no request other than a stream has been in flight for QUIET_MS; the streams that stay

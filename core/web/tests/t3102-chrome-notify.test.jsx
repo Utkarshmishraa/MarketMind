@@ -22,7 +22,7 @@ beforeEach(async () => {
   vi.resetModules();
   shown = []; permission = 'granted'; posts = [];
   const win = {localStorage: memory(), matchMedia: () => ({matches: false}), addEventListener() {}, removeEventListener() {}, focus: vi.fn(), dispatchEvent: vi.fn(),
-    location: {pathname: '/dashboard', assign: vi.fn(), origin: 'http://127.0.0.1:4000'}};
+    location: {pathname: '/home', assign: vi.fn(), origin: 'http://127.0.0.1:4000'}};
   vi.stubGlobal('window', win);
   vi.stubGlobal('Notification', FakeNotification);
   vi.stubGlobal('CustomEvent', class { constructor(t, o) { this.type = t; this.detail = o.detail; } });
@@ -135,11 +135,11 @@ describe('the click', () => {
     shown[0].onclick();
     await flush();
     expect(window.focus).toHaveBeenCalled();
-    expect(window.location.assign).toHaveBeenCalledWith('/orchestrator?focus=a1');
+    expect(window.location.assign).toHaveBeenCalledWith('/ideas?focus=a1');
     expect(posts).toContainEqual({key: 'a1', action: 'NOTIFY_CLICKED', reason: ''});
   });
-  it('on the Desk it flashes the card without a reload', () => {
-    window.location.pathname = '/orchestrator';
+  it('in Ideas it flashes the card without a reload', () => {
+    window.location.pathname = '/ideas';
     CN.offerToChrome([eff()], owner);
     shown[0].onclick();
     expect(window.location.assign).not.toHaveBeenCalled();
@@ -150,13 +150,13 @@ describe('the click', () => {
     const idea = eff({id: 'k1', event: 'NEW_IDEA', everyEvent: true, severity: 'warn', sound: 'chime', ideaId: 'I-7'});
     CN.offerToChrome([idea], {...owner, monitor});
     shown[0].onclick();
-    expect(window.location.assign).toHaveBeenCalledWith('/orchestrator?focus=E-7');
+    expect(window.location.assign).toHaveBeenCalledWith('/ideas?focus=E-7');
     expect(CN.deskFocus(eff(), monitor)).toBe('a1');
   });
   it('a service alert opens the services and a group opens the Desk', () => {
     expect(CN.clickTarget(eff({event: 'SERVICE_DOWN'}))).toBe('/system');
-    expect(CN.clickTarget({flow: 'group'})).toBe('/orchestrator');
-    expect(CN.clickTarget(eff({positionId: 'p1', category: 'PERSONAL_TRADE'}))).toMatch(/^\/personal-trades/);
+    expect(CN.clickTarget({flow: 'group'})).toBe('/ideas');
+    expect(CN.clickTarget(eff({positionId: 'p1', category: 'PERSONAL_TRADE'}))).toMatch(/^\/trades/);
   });
 });
 

@@ -37,7 +37,7 @@ for (const [what, reads] of CASES) {
     const late = (ms: number) => async (r: {fallback: () => Promise<void>}) => { await new Promise(res => setTimeout(res, ms)); return r.fallback(); };
     await page.route('**/api/trades/personal/view*', late(1500));
     await page.setViewportSize({width: 384, height: 723});
-    await page.goto('/personal-trades');
+    await page.goto('/trades');
     await expect(page.getByTestId('trades-open')).toBeVisible({timeout: 30_000});
     await expect(page.getByTestId('part-loading')).toHaveCount(0);
     await page.waitForTimeout(500);   // let the cards below the list settle after the last read

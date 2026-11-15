@@ -2,19 +2,19 @@
 import {newSince} from '../../lib/alert-view.js';   // T-2592: the one alert view-model
 import tradeFocus from '../../lib/trade-focus.js';
 // T-1261 (owner 22 Oct: "when i click alerts i goto desk but nothing shows -- card should flash which has alert"): an
-// alert's "Open on Desk" opens the Desk on the alerted card. Pure helpers (tested in tests/alert-focus.test.jsx).
+// alert's "Open in Ideas" opens the Desk on the alerted card. Pure helpers (tested in tests/alert-focus.test.jsx).
 // T-2116: the header's alert icon opens and closes the alerts rail. T-1261 owner decision 30 Oct: action-tier alerts (a
 // new idea, an activated idea) count on that icon too, and its click also takes the Desk to the alerted card and flashes
 // it; with nothing waiting the rail says "No active alerts".
 
-/** /orchestrator?focus=<id>; 'latest' (the Desk's newest unacknowledged alert) when there is none. */
+/** /ideas?focus=<id>; 'latest' (the Desk's newest unacknowledged alert) when there is none. */
 export function alertsHref(id) {
-  return `/orchestrator?focus=${encodeURIComponent(id || 'latest')}`;
+  return `/ideas?focus=${encodeURIComponent(id || 'latest')}`;
 }
 /**
- * T-2507: an alert on the trader's own trade opens that trade on Trades (/personal-trades?trade=<position id>), or Trades
+ * T-2507: an alert on the trader's own trade opens that trade on Trades (/trades?trade=<position id>), or Trades
  * sorted by risk when it names no position; the Desk (B2) has no trades lane. The same rule as the Desk's
- * (lib/trade-focus.js). `alert` = an alert effect ({positionId, category}); null = not your trade (it opens on the Desk).
+ * (lib/trade-focus.js). `alert` = an alert effect ({positionId, category}); null = not your trade (it opens in Ideas).
  */
 export function tradeLinkOf(alert) {
   const own = tradeFocus.alertOnOwnTrade({position_id: alert?.positionId, category: alert?.category});
@@ -25,12 +25,12 @@ export function focusFromSearch(search) {
   try { const v = new URLSearchParams(search || '').get('focus'); return v ? String(v).slice(0, 200) : null; } catch { return null; }
 }
 export const ALERT_FOCUS_EVENT = 'mm-alert-focus';
-export const DESK_PATH = '/orchestrator';
+export const DESK_PATH = '/ideas';
 /** The rail's words when no alert waits (owner 30 Oct). */
 export const NO_ACTIVE_ALERTS = 'No active alerts';
 
 /** T-2507 (design 8.4.7): the rail's "see all" opens the one alert history (Desk › Review › Alert history). */
-export const ALERT_HISTORY_HREF = '/orchestrator?review=alerts';
+export const ALERT_HISTORY_HREF = '/ideas?review=alerts';
 /** T-2507 (design 8.4.6): when this viewer last opened the alerts rail (a per-browser convenience, never shared). */
 export const ALERTS_SEEN_KEY = 'mm.alerts.seenAt';
 
@@ -58,8 +58,8 @@ export function deskFocusOf(items) {
 /**
  * What one click on the header's alert icon does. summary: the Alert box's summary ({focus}); railOpen: the rail now;
  * pathname: this page. {rail: 'toggle', href, event}: the rail toggles as before (T-2116); when it OPENS and an alert
- * with a Desk card waits, the Desk goes to that card: on the Desk the focus event (`event` = its id), elsewhere a
- * navigation to `href` (/orchestrator?focus=<id>). Closing the rail never moves the page.
+ * with a Desk card waits, the Desk goes to that card: in Ideas the focus event (`event` = its id), elsewhere a
+ * navigation to `href` (/ideas?focus=<id>). Closing the rail never moves the page.
  */
 export function alertsClick(summary, railOpen, pathname) {
   const id = !railOpen && summary?.focus ? String(summary.focus) : null;

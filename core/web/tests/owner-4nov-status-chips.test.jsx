@@ -15,7 +15,7 @@ import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
 import {servedData, servedReadiness} from './support/served-readiness.js';
 import {shellHealth} from '../lib/shell-health.js';
 
-vi.mock('next/navigation', () => ({usePathname: () => '/dashboard', useRouter: () => ({push: () => {}}), useSearchParams: () => new URLSearchParams('')}));
+vi.mock('next/navigation', () => ({usePathname: () => '/home', useRouter: () => ({push: () => {}}), useSearchParams: () => new URLSearchParams('')}));
 vi.mock('../components/CardGuide', () => ({default: () => null, PageAbout: () => null}));
 vi.mock('../lib/get-json.js', () => ({getJson: () => new Promise(() => {})}));
 
@@ -35,7 +35,7 @@ describe('the status chips: once, in the header next to the clock', () => {
     vi.doMock('@/lib/use-shell-status', () => ({useShellStatus: () => STATUS}));
     const {default: Shell} = await import('../components/shell/Shell.jsx');
     const client = new QueryClient({defaultOptions: {queries: {retry: false}}});
-    const html = renderToStaticMarkup(<QueryClientProvider client={client}><Shell pathname="/dashboard" local>page</Shell></QueryClientProvider>);
+    const html = renderToStaticMarkup(<QueryClientProvider client={client}><Shell pathname="/home" local>page</Shell></QueryClientProvider>);
     const header = html.slice(html.indexOf('<header'), html.indexOf('</header>'));
     const strip = html.slice(html.indexOf('data-testid="market-panel"'), html.indexOf('id="shell-content"'));
     for (const chip of CHIPS) {

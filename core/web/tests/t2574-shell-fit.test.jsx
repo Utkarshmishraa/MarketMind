@@ -30,11 +30,11 @@ describe('T-2574 the page tabs fit the header; the rest are in a More menu', () 
   it('System keeps the open tab and every tab that still fits, in order; the rest fold into More', () => {
     // T-3409 (owner 12 Nov 2026): three System pages, so the row fits and nothing folds
     const health = foldTabs(pageTabs('/system', '', true));
-    expect(labels(health.shown)).toEqual(['Health', 'Kite and accounts', 'Setup', 'Logs', 'Dev board']);
+    expect(labels(health.shown)).toEqual(['Health', 'Kite and accounts', 'Settings', 'Logs', 'Dev board']);
     expect(health.more).toEqual([]);
     // a row that does not fit keeps the open tab, then each tab that still fits after the More button's own characters
     const long = [...pageTabs('/system', 'view=setup', true), {href: '/x', label: 'An extra tab with a much longer name than fits', active: false}];
-    expect(labels(foldTabs(long).shown)).toContain('Setup');
+    expect(labels(foldTabs(long).shown)).toContain('Settings');
     expect(labels(foldTabs(long).more)).toEqual(['An extra tab with a much longer name than fits']);
     for (const view of SYSTEM_VIEWS) {
       const {shown, more} = foldTabs(pageTabs('/system', view, true));
@@ -46,7 +46,7 @@ describe('T-2574 the page tabs fit the header; the rest are in a More menu', () 
   });
 
   it('a page whose tabs fit keeps them all (Backtest, Trades, News)', () => {
-    for (const [route, search] of [['/backtesting', ''], ['/personal-trades', ''], ['/news', '']]) {
+    for (const [route, search] of [['/research', ''], ['/trades', ''], ['/news', '']]) {
       const tabs = pageTabs(route, search, true);
       expect(foldTabs(tabs)).toEqual({shown: tabs, more: []});
     }
@@ -60,7 +60,7 @@ describe('T-2574 the page tabs fit the header; the rest are in a More menu', () 
     expect(html).toContain('data-testid="page-tabs-more"');
     expect(html).toContain('aria-label="More tabs: An extra tab with a long name"');
     expect(html).not.toMatch(/class="ui-tab"[^>]*>An extra tab with a long name</);
-    const backtest = renderToStaticMarkup(<Strip pages={[]} tabs={pageTabs('/backtesting', '', true)} now={NOW} pollMs={1000} />);
+    const backtest = renderToStaticMarkup(<Strip pages={[]} tabs={pageTabs('/research', '', true)} now={NOW} pollMs={1000} />);
     expect(backtest).not.toContain('page-tabs-more');
   });
 });

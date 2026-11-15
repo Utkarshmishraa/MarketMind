@@ -152,7 +152,7 @@ const byTaskRows = (rows: unknown[], value: (r: Rec) => string, tone?: (r: Rec) 
 const TASK_WORDS: Record<string, string> = {
   'market-explain-decision': 'Explaining an idea', 'knowledge-publish': 'Publishing knowledge', 'text-generation': 'Writing text',
   'news-summary': 'News summaries', 'market-debrief': 'Day debrief',
-  'market/answer_question': 'Desk answers and explanations', 'market/explain_decision': 'Explaining a decision',
+  'market/answer_question': 'Idea answers and explanations', 'market/explain_decision': 'Explaining a decision',
   'text/generate': 'Writing text', 'knowledge/intake': 'Reading ideas evidence into the library',
   'knowledge/publish': 'Publishing knowledge', 'knowledge/search': 'Library searches', 'knowledge/purge': 'Library clean-up',
 };
@@ -273,13 +273,13 @@ export function libraryCard(ai: OpsBoardAi | undefined | null): AiCardSpec {
   ]};
 }
 
-/** T-2143: how often Desk answers used the library (7 days) and the newest answers' sources (title, date). */
+/** T-2143: how often Idea answers used the library (7 days) and the newest answers' sources (title, date). */
 export function sourcesCard(ai: OpsBoardAi | undefined | null): AiCardSpec {
   const r = rec(ai?.retrieval);
   if (!Object.keys(r).length) return {id: 'sources', title: 'Answers and their sources', state: 'na', reason: 'the AI service sent no retrieval summary'};
   const latest = list(r.latest).map(rec);
-  const rows: Row[] = [{label: `Desk answers, ${num(r.window_days) ?? 7} days`, value: `${fmtCount(r.answers) ?? 0} · ${fmtCount(r.with_sources) ?? 0} with sources`,
-    sentence: `Desk answers in ${num(r.window_days) ?? 7} days: ${fmtCount(r.answers) ?? 0}, of which ${fmtCount(r.with_sources) ?? 0} used the library.`}];
+  const rows: Row[] = [{label: `Idea answers, ${num(r.window_days) ?? 7} days`, value: `${fmtCount(r.answers) ?? 0} · ${fmtCount(r.with_sources) ?? 0} with sources`,
+    sentence: `Idea answers in ${num(r.window_days) ?? 7} days: ${fmtCount(r.answers) ?? 0}, of which ${fmtCount(r.with_sources) ?? 0} used the library.`}];
   for (const a of latest) {
     for (const s of list(a.sources).map(rec)) {
       const title = str(s.title) || 'Untitled document';
@@ -339,11 +339,11 @@ export function systemAiCards(ai: OpsBoardAi | undefined | null, model: ModelChe
 /** Plain words for AIAD's knowledge source types. AIAD sends `sourceTypes: [{sourceType, count}]`
  * (ai/knowledge/store.py); the card read `type` / `name`, so live it showed 14,343 and 4,521 with no label (23 Oct). */
 const SOURCE_TYPE_WORDS: Record<string, string> = {
-  news: 'News', market_event: 'Market events', orchestrator_evidence: 'Desk evidence', evidence: 'Desk evidence',
+  news: 'News', market_event: 'Market events', orchestrator_evidence: 'Idea evidence', evidence: 'Idea evidence',
   research: 'Research notes', report: 'Reports', daily_report: 'Daily reports', document: 'Documents', note: 'Notes',
   // T-2143: what the live library holds (29 Oct: market_news, news, orchestrator_decision, orchestrator_review).
   // T-2493: AIAD now writes and reads one 'news' name; documents stored earlier as market_news are the same news: one label
-  market_news: 'News', orchestrator_decision: 'Desk decisions', orchestrator_review: 'Idea reviews',
+  market_news: 'News', orchestrator_decision: 'Idea decisions', orchestrator_review: 'Idea reviews',
   orchestrator_daily_report: 'Session reports',
 };
 export function sourceTypeLabel(value: unknown): string {

@@ -10,7 +10,7 @@
 //   words      kind, symbol and a plain status (notificationText): nothing from the alert's title, no price, no P&L
 //   record     POST /api/ideas/alerts/delivery (owner only): shown, clicked, or why not shown; Seen is the alert's own ack
 // A viewer's or tester's tab never asks (readOnly). Places, modifies or cancels no order.
-import {orchestratorBaseUrl} from '@/lib/backend-transport';
+import {ideasBaseUrl} from '@/lib/backend-transport';
 import {ALERT_FOCUS_EVENT, DESK_PATH, alertsHref, tradeLinkOf} from './alert-count';
 import fx from './fx';
 import {soundsToPlay} from './model';
@@ -38,7 +38,7 @@ export function notificationText(e) {
   if (e.flow === 'summary') return {title: `+${e.members.length} more alert${e.members.length === 1 ? '' : 's'}`, body: 'Each is in the alert list.'};
   const symbol = String(e.symbol || '').trim();
   const words = WORDS[e.event] || 'Alert';
-  const status = e.verified ? 'Every check passed.' : e.everyEvent ? 'Not verified yet. Check it on the Desk.'
+  const status = e.verified ? 'Every check passed.' : e.everyEvent ? 'Not verified yet. Check it in Ideas.'
     : e.severity === 'critical' ? 'Needs you now.' : 'Look at it soon.';
   const body = e.priority?.label ? `${e.priority.label}. ${status}` : status;   // owner 12 Nov 2026: the paper priority list
   return {title: SYMBOL_SHAPE.test(symbol) ? `${words} - ${symbol}` : words, body};
@@ -142,7 +142,7 @@ export async function flushDelivery(post = fetch) {
   if (!pending.length) return;
   const records = pending.splice(0, 50);
   try {
-    const res = await post(`${orchestratorBaseUrl()}${DELIVERY_PATH}`, {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({records})});
+    const res = await post(`${ideasBaseUrl()}${DELIVERY_PATH}`, {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({records})});
     if (res && !res.ok && res.status < 500) return;   // a refusal will not change on a retry
     if (!res || !res.ok) throw new Error(`HTTP ${res?.status}`);
     warned = false;

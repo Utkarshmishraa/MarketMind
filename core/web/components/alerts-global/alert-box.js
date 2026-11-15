@@ -25,7 +25,7 @@ const WORD = {
 const TIER = {critical: 'crit', warn: 'act', good: 'ok', info: 'info'};
 const str = (v) => (v === null || v === undefined ? '' : String(v));
 const TAKEN_LINE = 'Taken, now on Trades.';   // T-3459 part 2
-const DECIDE ='Decide on the Desk; you buy in Kite if you choose.';
+const DECIDE ='Decide in Ideas; you buy in Kite if you choose.';
 
 /** Owner 10 Nov 2026 ("make sure the window is not flooded with alerts"): repeats fold. Alerts of one tier on one
  *  contract are ONE row (the first, newest, on top) with `count` and every `members` item, so Seen, Snooze and Clear act
@@ -137,7 +137,7 @@ export function alertBox({monitor, error = '', feedAt = null, isAcked = () => fa
     for (const e of effects) {
       if ((e.why || []).includes('too old')) continue;   // a transient event past its hold (alerts-fx rule)
       if (e.flow === 'group') { groups.push(e); continue; }   // T-3092: listed after its ideas, for those still waiting
-      if (e.flow === 'joined') continue;   // owner 7 Nov: listed in its stock and side's one alert; its own card stays on the Desk
+      if (e.flow === 'joined') continue;   // owner 7 Nov: listed in its stock and side's one alert; its own card stays in Ideas
       if (e.service) {   // T-2126: a service alert (./service-alerts): what is down, no contract, no Desk link
         put({id: e.id, tier: TIER[e.severity] || 'crit', word: WORD[e.event], event: e.event, severity: e.severity, source: e.source,
           contract: str(e.service.label || e.service.service), line: str(e.parts?.message || e.label) + str(e.parts?.late),
@@ -166,7 +166,7 @@ export function alertBox({monitor, error = '', feedAt = null, isAcked = () => fa
           at: Number.isFinite(e.at) ? e.at : null, desk: true, focus: str(card?.event_id || e.id)});
         continue;
       }
-      const trade = tradeLinkOf(e);   // T-2507: your trade's alert opens it on Trades; any other opens on the Desk
+      const trade = tradeLinkOf(e);   // T-2507: your trade's alert opens it on Trades; any other opens in Ideas
       put({id: e.id, tier: TIER[e.severity] || 'info', word: WORD[e.event] || str(e.label).toUpperCase().slice(0, 14),
         event: e.event, severity: e.severity, source: e.source, symbol: e.symbol, contract: str(e.tradingsymbol || e.symbol), segment: alertSegment({tradingsymbol: e.tradingsymbol, symbol: e.symbol, category: e.category || e.alert?.category}),
         quick: {symbol: str(e.tradingsymbol || e.symbol), positionId: e.positionId ?? null},   // T-1475: the contract's quick view

@@ -102,7 +102,7 @@ describe('proxied paths and writes', () => {
       expect(isProxiedPath(p)).toBe(true);
     }
     // T-1645: the framed Desk's page and root files are not proxied any more; T-1757: nor the bare same-origin API paths
-    for (const p of ['/dashboard', '/api/shell/machine', '/api/data-sources', '/mia-backend-x/server', '/unknown.js', '/_next/x.js',
+    for (const p of ['/home', '/api/shell/machine', '/api/data-sources', '/mia-backend-x/server', '/unknown.js', '/_next/x.js',
       '/orchestrator-ui/', '/desk-v2.js', '/ui-kpi.js', '/dashboard.css', '/api/operations/board',
       '/api/market/indices', '/api/providers/x', '/api/brokerx/news', '/api/ideasx', '/api/kite/login', '/api/market-data/x',
       // T-2508 R2: the old prefixes and the broker's old /api/<domain> shortcut are removed, not aliased

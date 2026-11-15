@@ -57,7 +57,7 @@ const SHA = (arg('sha', '') || '').slice(0, 8);
 const STAMP = (arg('stamp', SHA) || '').slice(0, 8);
 const OUT = arg('out', PROBE ? path.join(__dirname, '..', 'local-data', 'perf-probe')
   : path.join(__dirname, '..', 'local-data', 'deploy-smoke', SHA || 'latest'));
-const ALL_PAGES = ['/dashboard', '/orchestrator', '/personal-trades', '/market-insight', '/chart', '/news', '/backtesting', '/system', '/portfolio'];
+const ALL_PAGES = ['/home', '/ideas', '/trades', '/option-chain', '/charts', '/news', '/research', '/system', '/trades?tab=holdings'];
 // T-1253: a one-service hotfix smokes that service's pages (--pages /a,/b from scripts/hotfix_plan.py); default every page
 const ASKED = String(arg('pages', '') || '').split(',').map(p => p.trim()).filter(p => p.startsWith('/'));
 const PAGES = ASKED.length ? ASKED : ALL_PAGES;
@@ -363,7 +363,7 @@ async function timeApiReads(base, budget = BUDGET, {get = fetch, now = Date.now}
 const apiReport = (rows, factor = SLOW_READ_FACTOR) => overReport(rows, r => `API read ${r.service} ${r.route}`, factor);
 
 /** The probe's over-budget list with the stable keys the watchdog's auto-ticket uses: one row per slow page
- * ("[perf] /market-insight settled") and per slow read name, its slowest answer ("[perf] read atm-signals"). */
+ * ("[perf] /option-chain settled") and per slow read name, its slowest answer ("[perf] read atm-signals"). */
 function probeOver(results, apiRows = []) {
   const over = new Map();
   for (const a of apiRows) {
@@ -454,7 +454,7 @@ async function checkPage(browser, p, baseline) {
     r.warnings.push(...report.warnings);
     const text = await page.locator('body').innerText();
     if (text.trim().length < 200) r.fails.push(`almost empty page (${text.trim().length} chars)`);
-    if (!PROBE && STAMP && STAMP !== 'none' && p === '/dashboard') {
+    if (!PROBE && STAMP && STAMP !== 'none' && p === '/home') {
       const problem = stampProblem(await page.request.get(`${BASE}/api/shell/machine`).then(x => x.json()).catch(() => null), STAMP);
       if (problem) r.fails.push(problem);
     }
@@ -491,7 +491,7 @@ async function main() {
   const waitS = PROBE ? 20 : 90;
   const ready = Date.now() + waitS * 1000;
   for (;;) {
-    try { const r = await fetch(BASE + '/dashboard', {signal: AbortSignal.timeout(5000)}); if (r.status < 500) break; } catch { /* not up yet */ }
+    try { const r = await fetch(BASE + '/home', {signal: AbortSignal.timeout(5000)}); if (r.status < 500) break; } catch { /* not up yet */ }
     if (Date.now() > ready) {
       // T-1661: an app that does not answer is not a slow app: the probe file says so and the watchdog skips it
       if (PROBE) writeProbeFiles(OUT, {schema: 'mm.perf_probe.v1', base: BASE, at: new Date().toISOString(), error: `${BASE} did not answer within ${waitS} s`, results: [], over: []});
