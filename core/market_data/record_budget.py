@@ -65,7 +65,7 @@ class RecordPlan:
         """The indices recorded in ``minute``: every one when the full set fits, else the pinned ones and one group."""
         if self.fits or not self.groups:
             return self.symbols
-        n = (minute.hour * 60 + minute.minute) % len(self.groups)
+        n = int(minute.timestamp() // 60) % len(self.groups)   # the minute's number since the epoch: one group a minute
         return self.pinned + self.groups[n]
 
     def summary(self) -> dict:
