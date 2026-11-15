@@ -75,7 +75,8 @@ def test_a_roll_jump_is_removed_and_the_raw_bars_stay_unchanged(tmp_path):
 
     got = cache.continuous_futures("NIFTY")                      # old code: TypeError / raw jumps; now adjusted by default
     prov = got["provenance"]
-    assert prov["label"] == "KITE_CONTINUOUS adjusted" and prov["method"].startswith("SPOT_REFERENCED_RATIO")
+    assert prov["label"] == "KITE_CONTINUOUS adjusted" and prov["method"].startswith("RATIO_BACK_ADJUSTED")
+    assert prov["roll_reference"].startswith("SPOT_REFERENCED")                   # T-3411: no NSE dated contracts passed
     assert prov["series"] == "KITE_CONTINUOUS" and prov["adjustment"]["roll_steps"] == len(rolls)
     assert prov["adjustment"]["corporate_actions"] == [] and prov["adjustment"]["rolls_unmeasured"] == []
     steps = continuous.basis_steps(got["bars"], cache.daily("NIFTY 50"))

@@ -44,3 +44,9 @@ def check(symbol: str, days: list[date], record: dict | None = None) -> tuple[li
     checks = [{"day": d.isoformat(), "verdict": verdict(symbol, d, record)} for d in days]
     kept = [d for d, c in zip(days, checks) if c["verdict"] != NOT_A_CORPORATE_ACTION]
     return kept, checks
+
+
+def confirmed_days(symbol: str, record: dict | None = None) -> list[date]:
+    """T-3411: every session NSE adjusted ``symbol``'s F&O contracts (the record's days), oldest first."""
+    record = load() if record is None else record
+    return sorted(date.fromisoformat(r["day"]) for r in (record.get("days") or {}).get(symbol, []) if r.get("day"))

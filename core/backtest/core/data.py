@@ -560,7 +560,7 @@ class Cache:
     def daily(self, symbol: str) -> list[Bar]:
         return self.bars("day", symbol)
 
-    def continuous_futures(self, underlying: str, adjusted: bool = True) -> dict:
+    def continuous_futures(self, underlying: str, adjusted: bool = True, dated: dict | None = None) -> dict:
         """T-3393 / T-3423: Kite's continuous futures DAY series of an F&O underlying (``fetch`` kind CONTINUOUS_KIND), kept
         apart from every spot / per-contract series and never merged into them: {"bars", "segments" (split at F&O exit /
         re-entry holes: a rule runs per segment, no bar bridged), "gaps", "provenance" (the store's KITE_CONTINUOUS label
@@ -570,6 +570,8 @@ class Cache:
         ratio back-adjusted against the underlying's cash / index day bars). With no cash day series to measure against it
         fails closed: no bars, the reason in provenance. ``adjusted=False``: the bars as Kite stitched them, labelled
         "raw: carry-cost reads only" (the roll cost a futures holder pays); never a rule's price series.
+        ``dated`` (T-3411): {expiry: {session: bar}} of the underlying's NSE futures contracts (the F&O end-of-day store,
+        ``fo_bhavcopy.Store.future_bars``, passed by the caller): the rolls are then measured on them where they match.
         Empty bars and provenance None when nothing is stored."""
         from backtest.core import continuous
         from shared.contracts.kite_names import index_spot_name
@@ -591,9 +593,11 @@ class Cache:
             return {"bars": [], "segments": [], "gaps": [], "refused": refused,
                     "provenance": {**meta, **label, "adjustment": None,
                                    "unavailable": f"no cash day series {spot} to measure the steps against"}}
-        out = continuous.adjust(underlying, fut, cash, (self.config.get("engine") or {}).get("modelled") or {})
+        reference = ("NSE_DATED_CONTRACTS where they match, else SPOT_REFERENCED" if dated
+                     else "SPOT_REFERENCED (no NSE dated contracts passed)")
+        out = continuous.adjust(underlying, fut, cash, (self.config.get("engine") or {}).get("modelled") or {}, dated=dated)
         return {"bars": out["bars"], "segments": out["segments"], "gaps": out["gaps"], "refused": refused,
-                "provenance": {**meta, **label, "adjustment": out["adjustment"]}}
+                "provenance": {**meta, **label, "adjustment": out["adjustment"], "roll_reference": reference}}
 
     def option_minutes(self, tradingsymbol: str) -> list[Bar]:
         return self.bars("options_minute", tradingsymbol)

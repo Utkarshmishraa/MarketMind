@@ -1,0 +1,713 @@
+{
+ "id": "T-3411-tuning",
+ "ticket": "T-3411",
+ "written": "2026-11-15",
+ "written_before_results": "Fixed on 15 Nov 2026 before any figure of these grids existed. The grids are the 12 Nov proposal's (local-data/reviews/2026-11-12-continuous-futures-before-after.md section 4), written down unchanged in value; the only figures seen are that night's before/after of RSI 30/70, SMA 50/200 and the control, which chose no value here.",
+ "owner": "Owner 12 Nov 2026 21:00: 'all strategies and rules with permutations from 2016 to 2026; regression to find patterns'",
+ "status": "RESEARCH, NOT CERTIFIED, development only. Nothing here makes an idea, an alert or an order; no live rule changes.",
+ "data": {
+  "signals": "the day candles of the cash / index series (research_rules RuleInput.daily), indicators warm before development (T-3456)",
+  "prices": "costs: futures, so the library prices every development trade on the dated front-month NSE futures day bars of the F&O store (T-3454 FUTURES_DAILY_BARS: the signal's entry and exit at the same point of the contract's bar, rolled at expiry, one futures round trip each leg); a trade it cannot price is excluded and counted, never priced on cash",
+  "deviation_from_12_nov_proposal": "the proposal read index signals on the ADJUSTED continuous index futures and kept an adjusted-futures robustness line; the library has no continuous-futures input and T-3454 now prices every trade on the real dated contracts, so signals stay on the index and the robustness line is a follow-up, not run here",
+  "span": "the library's development sessions (index_study_common.research_split, history_from 2018-01-01 on the F&O store's span; 2016-2017 bars are indicator warm-up only)"
+ },
+ "windows": {
+  "selection": "signals up to SELECTION_END 2021-12-31: the library's figure and grade of every TUNE_* row are this span's",
+  "confirmation": "development sessions from OOS_FROM 2022-01-01 to the embargo, read ONCE per row for its picks only, recorded first in core/backtest/holdout_spent.jsonl (window T3411_CONFIRM|<row>); not run by these rows",
+  "symbol_holdout": "30 % of F&O stocks never tuned: a stock is held out when int(sha256('T-3411|' + symbol)[:8], 16) % 10 < 3 (stable whatever the list holds); the indexes are always in",
+  "holdout": "never read"
+ },
+ "pick": {
+  "rule": "per row, the lines whose PRIMARY reading on selection has n >= 30, a net mean > 0 and every neighbour reading's mean > 0, ranked by the library's daily-net t; the top 3 go to the confirmation",
+  "top": 3,
+  "min_n": 30,
+  "confirmed_when": "confirmation n >= 30, net mean > 0 and t >= 2: a label beside the library grade, never a gate"
+ },
+ "trade": "known at the signal candle's close, in at the next candle's open, out at the close of the hold-th candle from the entry candle (oscillator_rules.trades, the one path); overnight held; every signal a trade (overlaps allowed: the day-clustered t carries them)",
+ "holds": {
+  "primary": 10,
+  "hold 3": 3,
+  "hold 5": 5,
+  "hold 20": 20
+ },
+ "market_types": [
+  "TREND_UP",
+  "RANGE",
+  "TREND_DOWN"
+ ],
+ "lines": "<set>|<side>|<market type>; every set x side x market type x hold is one try of the trial ledger (whole-search correction, T-3446)",
+ "control": "no try: comparison lines control|<side>|<market type> (an entry every 3rd candle, both sides, hold 10) in every row, so each cell's drift is shown beside it",
+ "grading": "the library's own: Holm over every try counted (T-3121's 8.2 M parent search included), hierarchical BH q 0.10 for SMALL EDGE, Deflated Sharpe over the family's effective tries for PROVEN, survivors-only caps on FNO_STOCKS while point-in-time membership is off",
+ "sets": {
+  "RSI": {
+   "rsi 7 20/80": {
+    "signal": "level",
+    "series": "rsi:7",
+    "long_up": 20,
+    "short_down": 80
+   },
+   "rsi 7 25/75": {
+    "signal": "level",
+    "series": "rsi:7",
+    "long_up": 25,
+    "short_down": 75
+   },
+   "rsi 7 30/70": {
+    "signal": "level",
+    "series": "rsi:7",
+    "long_up": 30,
+    "short_down": 70
+   },
+   "rsi 7 50/50": {
+    "signal": "level",
+    "series": "rsi:7",
+    "long_up": 50,
+    "short_down": 50
+   },
+   "rsi 9 20/80": {
+    "signal": "level",
+    "series": "rsi:9",
+    "long_up": 20,
+    "short_down": 80
+   },
+   "rsi 9 25/75": {
+    "signal": "level",
+    "series": "rsi:9",
+    "long_up": 25,
+    "short_down": 75
+   },
+   "rsi 9 30/70": {
+    "signal": "level",
+    "series": "rsi:9",
+    "long_up": 30,
+    "short_down": 70
+   },
+   "rsi 9 50/50": {
+    "signal": "level",
+    "series": "rsi:9",
+    "long_up": 50,
+    "short_down": 50
+   },
+   "rsi 14 20/80": {
+    "signal": "level",
+    "series": "rsi:14",
+    "long_up": 20,
+    "short_down": 80
+   },
+   "rsi 14 25/75": {
+    "signal": "level",
+    "series": "rsi:14",
+    "long_up": 25,
+    "short_down": 75
+   },
+   "rsi 14 30/70": {
+    "signal": "level",
+    "series": "rsi:14",
+    "long_up": 30,
+    "short_down": 70
+   },
+   "rsi 14 50/50": {
+    "signal": "level",
+    "series": "rsi:14",
+    "long_up": 50,
+    "short_down": 50
+   },
+   "rsi 21 20/80": {
+    "signal": "level",
+    "series": "rsi:21",
+    "long_up": 20,
+    "short_down": 80
+   },
+   "rsi 21 25/75": {
+    "signal": "level",
+    "series": "rsi:21",
+    "long_up": 25,
+    "short_down": 75
+   },
+   "rsi 21 30/70": {
+    "signal": "level",
+    "series": "rsi:21",
+    "long_up": 30,
+    "short_down": 70
+   },
+   "rsi 21 50/50": {
+    "signal": "level",
+    "series": "rsi:21",
+    "long_up": 50,
+    "short_down": 50
+   }
+  },
+  "XO_EMA": {
+   "ema 5/13": {
+    "signal": "cross",
+    "fast": "ema:5",
+    "slow": "ema:13"
+   },
+   "ema 5/21": {
+    "signal": "cross",
+    "fast": "ema:5",
+    "slow": "ema:21"
+   },
+   "ema 5/50": {
+    "signal": "cross",
+    "fast": "ema:5",
+    "slow": "ema:50"
+   },
+   "ema 5/100": {
+    "signal": "cross",
+    "fast": "ema:5",
+    "slow": "ema:100"
+   },
+   "ema 5/200": {
+    "signal": "cross",
+    "fast": "ema:5",
+    "slow": "ema:200"
+   },
+   "ema 9/13": {
+    "signal": "cross",
+    "fast": "ema:9",
+    "slow": "ema:13"
+   },
+   "ema 9/21": {
+    "signal": "cross",
+    "fast": "ema:9",
+    "slow": "ema:21"
+   },
+   "ema 9/50": {
+    "signal": "cross",
+    "fast": "ema:9",
+    "slow": "ema:50"
+   },
+   "ema 9/100": {
+    "signal": "cross",
+    "fast": "ema:9",
+    "slow": "ema:100"
+   },
+   "ema 9/200": {
+    "signal": "cross",
+    "fast": "ema:9",
+    "slow": "ema:200"
+   },
+   "ema 10/13": {
+    "signal": "cross",
+    "fast": "ema:10",
+    "slow": "ema:13"
+   },
+   "ema 10/21": {
+    "signal": "cross",
+    "fast": "ema:10",
+    "slow": "ema:21"
+   },
+   "ema 10/50": {
+    "signal": "cross",
+    "fast": "ema:10",
+    "slow": "ema:50"
+   },
+   "ema 10/100": {
+    "signal": "cross",
+    "fast": "ema:10",
+    "slow": "ema:100"
+   },
+   "ema 10/200": {
+    "signal": "cross",
+    "fast": "ema:10",
+    "slow": "ema:200"
+   },
+   "ema 20/21": {
+    "signal": "cross",
+    "fast": "ema:20",
+    "slow": "ema:21"
+   },
+   "ema 20/50": {
+    "signal": "cross",
+    "fast": "ema:20",
+    "slow": "ema:50"
+   },
+   "ema 20/100": {
+    "signal": "cross",
+    "fast": "ema:20",
+    "slow": "ema:100"
+   },
+   "ema 20/200": {
+    "signal": "cross",
+    "fast": "ema:20",
+    "slow": "ema:200"
+   }
+  },
+  "XO_SMA": {
+   "sma 5/13": {
+    "signal": "cross",
+    "fast": "sma:5",
+    "slow": "sma:13"
+   },
+   "sma 5/21": {
+    "signal": "cross",
+    "fast": "sma:5",
+    "slow": "sma:21"
+   },
+   "sma 5/50": {
+    "signal": "cross",
+    "fast": "sma:5",
+    "slow": "sma:50"
+   },
+   "sma 5/100": {
+    "signal": "cross",
+    "fast": "sma:5",
+    "slow": "sma:100"
+   },
+   "sma 5/200": {
+    "signal": "cross",
+    "fast": "sma:5",
+    "slow": "sma:200"
+   },
+   "sma 9/13": {
+    "signal": "cross",
+    "fast": "sma:9",
+    "slow": "sma:13"
+   },
+   "sma 9/21": {
+    "signal": "cross",
+    "fast": "sma:9",
+    "slow": "sma:21"
+   },
+   "sma 9/50": {
+    "signal": "cross",
+    "fast": "sma:9",
+    "slow": "sma:50"
+   },
+   "sma 9/100": {
+    "signal": "cross",
+    "fast": "sma:9",
+    "slow": "sma:100"
+   },
+   "sma 9/200": {
+    "signal": "cross",
+    "fast": "sma:9",
+    "slow": "sma:200"
+   },
+   "sma 10/13": {
+    "signal": "cross",
+    "fast": "sma:10",
+    "slow": "sma:13"
+   },
+   "sma 10/21": {
+    "signal": "cross",
+    "fast": "sma:10",
+    "slow": "sma:21"
+   },
+   "sma 10/50": {
+    "signal": "cross",
+    "fast": "sma:10",
+    "slow": "sma:50"
+   },
+   "sma 10/100": {
+    "signal": "cross",
+    "fast": "sma:10",
+    "slow": "sma:100"
+   },
+   "sma 10/200": {
+    "signal": "cross",
+    "fast": "sma:10",
+    "slow": "sma:200"
+   },
+   "sma 20/21": {
+    "signal": "cross",
+    "fast": "sma:20",
+    "slow": "sma:21"
+   },
+   "sma 20/50": {
+    "signal": "cross",
+    "fast": "sma:20",
+    "slow": "sma:50"
+   },
+   "sma 20/100": {
+    "signal": "cross",
+    "fast": "sma:20",
+    "slow": "sma:100"
+   },
+   "sma 20/200": {
+    "signal": "cross",
+    "fast": "sma:20",
+    "slow": "sma:200"
+   }
+  },
+  "XO_DEMA": {
+   "dema 5/13": {
+    "signal": "cross",
+    "fast": "dema:5",
+    "slow": "dema:13"
+   },
+   "dema 5/21": {
+    "signal": "cross",
+    "fast": "dema:5",
+    "slow": "dema:21"
+   },
+   "dema 5/50": {
+    "signal": "cross",
+    "fast": "dema:5",
+    "slow": "dema:50"
+   },
+   "dema 5/100": {
+    "signal": "cross",
+    "fast": "dema:5",
+    "slow": "dema:100"
+   },
+   "dema 5/200": {
+    "signal": "cross",
+    "fast": "dema:5",
+    "slow": "dema:200"
+   },
+   "dema 9/13": {
+    "signal": "cross",
+    "fast": "dema:9",
+    "slow": "dema:13"
+   },
+   "dema 9/21": {
+    "signal": "cross",
+    "fast": "dema:9",
+    "slow": "dema:21"
+   },
+   "dema 9/50": {
+    "signal": "cross",
+    "fast": "dema:9",
+    "slow": "dema:50"
+   },
+   "dema 9/100": {
+    "signal": "cross",
+    "fast": "dema:9",
+    "slow": "dema:100"
+   },
+   "dema 9/200": {
+    "signal": "cross",
+    "fast": "dema:9",
+    "slow": "dema:200"
+   },
+   "dema 10/13": {
+    "signal": "cross",
+    "fast": "dema:10",
+    "slow": "dema:13"
+   },
+   "dema 10/21": {
+    "signal": "cross",
+    "fast": "dema:10",
+    "slow": "dema:21"
+   },
+   "dema 10/50": {
+    "signal": "cross",
+    "fast": "dema:10",
+    "slow": "dema:50"
+   },
+   "dema 10/100": {
+    "signal": "cross",
+    "fast": "dema:10",
+    "slow": "dema:100"
+   },
+   "dema 10/200": {
+    "signal": "cross",
+    "fast": "dema:10",
+    "slow": "dema:200"
+   },
+   "dema 20/21": {
+    "signal": "cross",
+    "fast": "dema:20",
+    "slow": "dema:21"
+   },
+   "dema 20/50": {
+    "signal": "cross",
+    "fast": "dema:20",
+    "slow": "dema:50"
+   },
+   "dema 20/100": {
+    "signal": "cross",
+    "fast": "dema:20",
+    "slow": "dema:100"
+   },
+   "dema 20/200": {
+    "signal": "cross",
+    "fast": "dema:20",
+    "slow": "dema:200"
+   }
+  },
+  "MACD": {
+   "macd 5,13,5 signal": {
+    "signal": "cross",
+    "fast": "macd_line:5,13,5",
+    "slow": "macd_signal:5,13,5"
+   },
+   "macd 5,13,5 zero": {
+    "signal": "level",
+    "series": "macd_line:5,13,5",
+    "long_up": 0,
+    "short_down": 0
+   },
+   "macd 8,17,9 signal": {
+    "signal": "cross",
+    "fast": "macd_line:8,17,9",
+    "slow": "macd_signal:8,17,9"
+   },
+   "macd 8,17,9 zero": {
+    "signal": "level",
+    "series": "macd_line:8,17,9",
+    "long_up": 0,
+    "short_down": 0
+   },
+   "macd 12,26,9 signal": {
+    "signal": "cross",
+    "fast": "macd_line:12,26,9",
+    "slow": "macd_signal:12,26,9"
+   },
+   "macd 12,26,9 zero": {
+    "signal": "level",
+    "series": "macd_line:12,26,9",
+    "long_up": 0,
+    "short_down": 0
+   }
+  },
+  "STOCH": {
+   "stoch 5,3,3 20/80": {
+    "signal": "cross",
+    "fast": "stoch_k:5,3,3",
+    "slow": "stoch_d:5,3,3",
+    "long_below": 20,
+    "short_above": 80
+   },
+   "stoch 5,3,3 30/70": {
+    "signal": "cross",
+    "fast": "stoch_k:5,3,3",
+    "slow": "stoch_d:5,3,3",
+    "long_below": 30,
+    "short_above": 70
+   },
+   "stoch 9,3,3 20/80": {
+    "signal": "cross",
+    "fast": "stoch_k:9,3,3",
+    "slow": "stoch_d:9,3,3",
+    "long_below": 20,
+    "short_above": 80
+   },
+   "stoch 9,3,3 30/70": {
+    "signal": "cross",
+    "fast": "stoch_k:9,3,3",
+    "slow": "stoch_d:9,3,3",
+    "long_below": 30,
+    "short_above": 70
+   },
+   "stoch 14,3,3 20/80": {
+    "signal": "cross",
+    "fast": "stoch_k:14,3,3",
+    "slow": "stoch_d:14,3,3",
+    "long_below": 20,
+    "short_above": 80
+   },
+   "stoch 14,3,3 30/70": {
+    "signal": "cross",
+    "fast": "stoch_k:14,3,3",
+    "slow": "stoch_d:14,3,3",
+    "long_below": 30,
+    "short_above": 70
+   }
+  },
+  "CCI": {
+   "cci 10 100": {
+    "signal": "level",
+    "series": "cci:10",
+    "long_up": -100,
+    "short_down": 100
+   },
+   "cci 10 200": {
+    "signal": "level",
+    "series": "cci:10",
+    "long_up": -200,
+    "short_down": 200
+   },
+   "cci 14 100": {
+    "signal": "level",
+    "series": "cci:14",
+    "long_up": -100,
+    "short_down": 100
+   },
+   "cci 14 200": {
+    "signal": "level",
+    "series": "cci:14",
+    "long_up": -200,
+    "short_down": 200
+   },
+   "cci 20 100": {
+    "signal": "level",
+    "series": "cci:20",
+    "long_up": -100,
+    "short_down": 100
+   },
+   "cci 20 200": {
+    "signal": "level",
+    "series": "cci:20",
+    "long_up": -200,
+    "short_down": 200
+   }
+  },
+  "WILLR": {
+   "williams_r 7 -80/-20": {
+    "signal": "level",
+    "series": "williams_r:7",
+    "long_up": -80,
+    "short_down": -20
+   },
+   "williams_r 7 -90/-10": {
+    "signal": "level",
+    "series": "williams_r:7",
+    "long_up": -90,
+    "short_down": -10
+   },
+   "williams_r 14 -80/-20": {
+    "signal": "level",
+    "series": "williams_r:14",
+    "long_up": -80,
+    "short_down": -20
+   },
+   "williams_r 14 -90/-10": {
+    "signal": "level",
+    "series": "williams_r:14",
+    "long_up": -90,
+    "short_down": -10
+   },
+   "williams_r 21 -80/-20": {
+    "signal": "level",
+    "series": "williams_r:21",
+    "long_up": -80,
+    "short_down": -20
+   },
+   "williams_r 21 -90/-10": {
+    "signal": "level",
+    "series": "williams_r:21",
+    "long_up": -90,
+    "short_down": -10
+   }
+  }
+ },
+ "rules": [
+  {
+   "name": "TUNE_RSI_INDEX",
+   "family": "RSI",
+   "universe": [
+    "NIFTY",
+    "BANKNIFTY"
+   ]
+  },
+  {
+   "name": "TUNE_RSI_STOCK",
+   "family": "RSI",
+   "universe": [
+    "FNO_STOCKS"
+   ]
+  },
+  {
+   "name": "TUNE_XO_EMA_INDEX",
+   "family": "XO_EMA",
+   "universe": [
+    "NIFTY",
+    "BANKNIFTY"
+   ]
+  },
+  {
+   "name": "TUNE_XO_EMA_STOCK",
+   "family": "XO_EMA",
+   "universe": [
+    "FNO_STOCKS"
+   ]
+  },
+  {
+   "name": "TUNE_XO_SMA_INDEX",
+   "family": "XO_SMA",
+   "universe": [
+    "NIFTY",
+    "BANKNIFTY"
+   ]
+  },
+  {
+   "name": "TUNE_XO_SMA_STOCK",
+   "family": "XO_SMA",
+   "universe": [
+    "FNO_STOCKS"
+   ]
+  },
+  {
+   "name": "TUNE_XO_DEMA_INDEX",
+   "family": "XO_DEMA",
+   "universe": [
+    "NIFTY",
+    "BANKNIFTY"
+   ]
+  },
+  {
+   "name": "TUNE_XO_DEMA_STOCK",
+   "family": "XO_DEMA",
+   "universe": [
+    "FNO_STOCKS"
+   ]
+  },
+  {
+   "name": "TUNE_MACD_INDEX",
+   "family": "MACD",
+   "universe": [
+    "NIFTY",
+    "BANKNIFTY"
+   ]
+  },
+  {
+   "name": "TUNE_MACD_STOCK",
+   "family": "MACD",
+   "universe": [
+    "FNO_STOCKS"
+   ]
+  },
+  {
+   "name": "TUNE_STOCH_INDEX",
+   "family": "STOCH",
+   "universe": [
+    "NIFTY",
+    "BANKNIFTY"
+   ]
+  },
+  {
+   "name": "TUNE_STOCH_STOCK",
+   "family": "STOCH",
+   "universe": [
+    "FNO_STOCKS"
+   ]
+  },
+  {
+   "name": "TUNE_CCI_INDEX",
+   "family": "CCI",
+   "universe": [
+    "NIFTY",
+    "BANKNIFTY"
+   ]
+  },
+  {
+   "name": "TUNE_CCI_STOCK",
+   "family": "CCI",
+   "universe": [
+    "FNO_STOCKS"
+   ]
+  },
+  {
+   "name": "TUNE_WILLR_INDEX",
+   "family": "WILLR",
+   "universe": [
+    "NIFTY",
+    "BANKNIFTY"
+   ]
+  },
+  {
+   "name": "TUNE_WILLR_STOCK",
+   "family": "WILLR",
+   "universe": [
+    "FNO_STOCKS"
+   ]
+  }
+ ],
+ "counts": {
+  "parameter_sets": 97,
+  "rows": 16
+ }
+}

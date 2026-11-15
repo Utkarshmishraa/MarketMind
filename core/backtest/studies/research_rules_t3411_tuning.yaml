@@ -1,0 +1,217 @@
+# T-3411 (owner 12 Nov 2026: "all strategies and rules with permutations from 2016 to 2026"): the day-candle tuning grid, one row per
+# indicator family and universe group. Pre-registered 15 Nov 2026 before any figure: backtest/studies/t3411_tuning_preregistration.json
+# (the 12 Nov proposal's grids, local-data/reviews/2026-11-12-continuous-futures-before-after.md section 4). Detector:
+# backtest/tools/t3411_tuning_search.py. Graded nightly by the library on the SELECTION span only (development signals to 2021-12-31),
+# every set x side x market type x hold a try of the trial ledger (whole-search correction); 30 % of F&O stocks held out; the
+# 2022-24 confirmation is read once later for the pre-registered picks; the research holdout is never read.
+# NOT CERTIFIED, development only: nothing here makes an idea, an alert or an order. Same fields and validation as research_rules.yaml.
+schema: research_rules/1
+rules:
+  - name: TUNE_RSI_INDEX
+    title: "Tuning: RSI period x level (16 sets); NIFTY and BANKNIFTY; day candles, hold 10 (3 / 5 / 20), by market type; selection span 2018-2021"
+    ticket: T-3411
+    source: "textbook indicator settings (oscillator_rules); grid of the 12 Nov 2026 tuning proposal, local-data/reviews/2026-11-12-continuous-futures-before-after.md section 4"
+    preregistration: t3411_tuning_preregistration.json
+    detector: backtest.tools.t3411_tuning_search:tune_rsi_index
+    universe: [NIFTY, BANKNIFTY]
+    timeframe: day
+    sides: both
+    costs: futures
+    registered: 2026-11-15
+    warmup_sessions: 250
+    status: NOT CERTIFIED
+  - name: TUNE_RSI_STOCK
+    title: "Tuning: RSI period x level (16 sets); F&O stocks (70 %, a seeded 30 % held out); day candles, hold 10 (3 / 5 / 20), by market type; selection span 2018-2021"
+    ticket: T-3411
+    source: "textbook indicator settings (oscillator_rules); grid of the 12 Nov 2026 tuning proposal, local-data/reviews/2026-11-12-continuous-futures-before-after.md section 4"
+    preregistration: t3411_tuning_preregistration.json
+    detector: backtest.tools.t3411_tuning_search:tune_rsi_stock
+    universe: [FNO_STOCKS]
+    timeframe: day
+    sides: both
+    costs: futures
+    registered: 2026-11-15
+    warmup_sessions: 250
+    status: NOT CERTIFIED
+  - name: TUNE_XO_EMA_INDEX
+    title: "Tuning: EMA fast/slow cross (19 sets); NIFTY and BANKNIFTY; day candles, hold 10 (3 / 5 / 20), by market type; selection span 2018-2021"
+    ticket: T-3411
+    source: "textbook indicator settings (oscillator_rules); grid of the 12 Nov 2026 tuning proposal, local-data/reviews/2026-11-12-continuous-futures-before-after.md section 4"
+    preregistration: t3411_tuning_preregistration.json
+    detector: backtest.tools.t3411_tuning_search:tune_xo_ema_index
+    universe: [NIFTY, BANKNIFTY]
+    timeframe: day
+    sides: both
+    costs: futures
+    registered: 2026-11-15
+    warmup_sessions: 250
+    status: NOT CERTIFIED
+  - name: TUNE_XO_EMA_STOCK
+    title: "Tuning: EMA fast/slow cross (19 sets); F&O stocks (70 %, a seeded 30 % held out); day candles, hold 10 (3 / 5 / 20), by market type; selection span 2018-2021"
+    ticket: T-3411
+    source: "textbook indicator settings (oscillator_rules); grid of the 12 Nov 2026 tuning proposal, local-data/reviews/2026-11-12-continuous-futures-before-after.md section 4"
+    preregistration: t3411_tuning_preregistration.json
+    detector: backtest.tools.t3411_tuning_search:tune_xo_ema_stock
+    universe: [FNO_STOCKS]
+    timeframe: day
+    sides: both
+    costs: futures
+    registered: 2026-11-15
+    warmup_sessions: 250
+    status: NOT CERTIFIED
+  - name: TUNE_XO_SMA_INDEX
+    title: "Tuning: SMA fast/slow cross (19 sets); NIFTY and BANKNIFTY; day candles, hold 10 (3 / 5 / 20), by market type; selection span 2018-2021"
+    ticket: T-3411
+    source: "textbook indicator settings (oscillator_rules); grid of the 12 Nov 2026 tuning proposal, local-data/reviews/2026-11-12-continuous-futures-before-after.md section 4"
+    preregistration: t3411_tuning_preregistration.json
+    detector: backtest.tools.t3411_tuning_search:tune_xo_sma_index
+    universe: [NIFTY, BANKNIFTY]
+    timeframe: day
+    sides: both
+    costs: futures
+    registered: 2026-11-15
+    warmup_sessions: 250
+    status: NOT CERTIFIED
+  - name: TUNE_XO_SMA_STOCK
+    title: "Tuning: SMA fast/slow cross (19 sets); F&O stocks (70 %, a seeded 30 % held out); day candles, hold 10 (3 / 5 / 20), by market type; selection span 2018-2021"
+    ticket: T-3411
+    source: "textbook indicator settings (oscillator_rules); grid of the 12 Nov 2026 tuning proposal, local-data/reviews/2026-11-12-continuous-futures-before-after.md section 4"
+    preregistration: t3411_tuning_preregistration.json
+    detector: backtest.tools.t3411_tuning_search:tune_xo_sma_stock
+    universe: [FNO_STOCKS]
+    timeframe: day
+    sides: both
+    costs: futures
+    registered: 2026-11-15
+    warmup_sessions: 250
+    status: NOT CERTIFIED
+  - name: TUNE_XO_DEMA_INDEX
+    title: "Tuning: DEMA fast/slow cross (19 sets); NIFTY and BANKNIFTY; day candles, hold 10 (3 / 5 / 20), by market type; selection span 2018-2021"
+    ticket: T-3411
+    source: "textbook indicator settings (oscillator_rules); grid of the 12 Nov 2026 tuning proposal, local-data/reviews/2026-11-12-continuous-futures-before-after.md section 4"
+    preregistration: t3411_tuning_preregistration.json
+    detector: backtest.tools.t3411_tuning_search:tune_xo_dema_index
+    universe: [NIFTY, BANKNIFTY]
+    timeframe: day
+    sides: both
+    costs: futures
+    registered: 2026-11-15
+    warmup_sessions: 250
+    status: NOT CERTIFIED
+  - name: TUNE_XO_DEMA_STOCK
+    title: "Tuning: DEMA fast/slow cross (19 sets); F&O stocks (70 %, a seeded 30 % held out); day candles, hold 10 (3 / 5 / 20), by market type; selection span 2018-2021"
+    ticket: T-3411
+    source: "textbook indicator settings (oscillator_rules); grid of the 12 Nov 2026 tuning proposal, local-data/reviews/2026-11-12-continuous-futures-before-after.md section 4"
+    preregistration: t3411_tuning_preregistration.json
+    detector: backtest.tools.t3411_tuning_search:tune_xo_dema_stock
+    universe: [FNO_STOCKS]
+    timeframe: day
+    sides: both
+    costs: futures
+    registered: 2026-11-15
+    warmup_sessions: 250
+    status: NOT CERTIFIED
+  - name: TUNE_MACD_INDEX
+    title: "Tuning: MACD setting x signal-line / zero-line (6 sets); NIFTY and BANKNIFTY; day candles, hold 10 (3 / 5 / 20), by market type; selection span 2018-2021"
+    ticket: T-3411
+    source: "textbook indicator settings (oscillator_rules); grid of the 12 Nov 2026 tuning proposal, local-data/reviews/2026-11-12-continuous-futures-before-after.md section 4"
+    preregistration: t3411_tuning_preregistration.json
+    detector: backtest.tools.t3411_tuning_search:tune_macd_index
+    universe: [NIFTY, BANKNIFTY]
+    timeframe: day
+    sides: both
+    costs: futures
+    registered: 2026-11-15
+    warmup_sessions: 250
+    status: NOT CERTIFIED
+  - name: TUNE_MACD_STOCK
+    title: "Tuning: MACD setting x signal-line / zero-line (6 sets); F&O stocks (70 %, a seeded 30 % held out); day candles, hold 10 (3 / 5 / 20), by market type; selection span 2018-2021"
+    ticket: T-3411
+    source: "textbook indicator settings (oscillator_rules); grid of the 12 Nov 2026 tuning proposal, local-data/reviews/2026-11-12-continuous-futures-before-after.md section 4"
+    preregistration: t3411_tuning_preregistration.json
+    detector: backtest.tools.t3411_tuning_search:tune_macd_stock
+    universe: [FNO_STOCKS]
+    timeframe: day
+    sides: both
+    costs: futures
+    registered: 2026-11-15
+    warmup_sessions: 250
+    status: NOT CERTIFIED
+  - name: TUNE_STOCH_INDEX
+    title: "Tuning: Stochastic setting x level (6 sets); NIFTY and BANKNIFTY; day candles, hold 10 (3 / 5 / 20), by market type; selection span 2018-2021"
+    ticket: T-3411
+    source: "textbook indicator settings (oscillator_rules); grid of the 12 Nov 2026 tuning proposal, local-data/reviews/2026-11-12-continuous-futures-before-after.md section 4"
+    preregistration: t3411_tuning_preregistration.json
+    detector: backtest.tools.t3411_tuning_search:tune_stoch_index
+    universe: [NIFTY, BANKNIFTY]
+    timeframe: day
+    sides: both
+    costs: futures
+    registered: 2026-11-15
+    warmup_sessions: 250
+    status: NOT CERTIFIED
+  - name: TUNE_STOCH_STOCK
+    title: "Tuning: Stochastic setting x level (6 sets); F&O stocks (70 %, a seeded 30 % held out); day candles, hold 10 (3 / 5 / 20), by market type; selection span 2018-2021"
+    ticket: T-3411
+    source: "textbook indicator settings (oscillator_rules); grid of the 12 Nov 2026 tuning proposal, local-data/reviews/2026-11-12-continuous-futures-before-after.md section 4"
+    preregistration: t3411_tuning_preregistration.json
+    detector: backtest.tools.t3411_tuning_search:tune_stoch_stock
+    universe: [FNO_STOCKS]
+    timeframe: day
+    sides: both
+    costs: futures
+    registered: 2026-11-15
+    warmup_sessions: 250
+    status: NOT CERTIFIED
+  - name: TUNE_CCI_INDEX
+    title: "Tuning: CCI period x level (6 sets); NIFTY and BANKNIFTY; day candles, hold 10 (3 / 5 / 20), by market type; selection span 2018-2021"
+    ticket: T-3411
+    source: "textbook indicator settings (oscillator_rules); grid of the 12 Nov 2026 tuning proposal, local-data/reviews/2026-11-12-continuous-futures-before-after.md section 4"
+    preregistration: t3411_tuning_preregistration.json
+    detector: backtest.tools.t3411_tuning_search:tune_cci_index
+    universe: [NIFTY, BANKNIFTY]
+    timeframe: day
+    sides: both
+    costs: futures
+    registered: 2026-11-15
+    warmup_sessions: 250
+    status: NOT CERTIFIED
+  - name: TUNE_CCI_STOCK
+    title: "Tuning: CCI period x level (6 sets); F&O stocks (70 %, a seeded 30 % held out); day candles, hold 10 (3 / 5 / 20), by market type; selection span 2018-2021"
+    ticket: T-3411
+    source: "textbook indicator settings (oscillator_rules); grid of the 12 Nov 2026 tuning proposal, local-data/reviews/2026-11-12-continuous-futures-before-after.md section 4"
+    preregistration: t3411_tuning_preregistration.json
+    detector: backtest.tools.t3411_tuning_search:tune_cci_stock
+    universe: [FNO_STOCKS]
+    timeframe: day
+    sides: both
+    costs: futures
+    registered: 2026-11-15
+    warmup_sessions: 250
+    status: NOT CERTIFIED
+  - name: TUNE_WILLR_INDEX
+    title: "Tuning: Williams %R period x level (6 sets); NIFTY and BANKNIFTY; day candles, hold 10 (3 / 5 / 20), by market type; selection span 2018-2021"
+    ticket: T-3411
+    source: "textbook indicator settings (oscillator_rules); grid of the 12 Nov 2026 tuning proposal, local-data/reviews/2026-11-12-continuous-futures-before-after.md section 4"
+    preregistration: t3411_tuning_preregistration.json
+    detector: backtest.tools.t3411_tuning_search:tune_willr_index
+    universe: [NIFTY, BANKNIFTY]
+    timeframe: day
+    sides: both
+    costs: futures
+    registered: 2026-11-15
+    warmup_sessions: 250
+    status: NOT CERTIFIED
+  - name: TUNE_WILLR_STOCK
+    title: "Tuning: Williams %R period x level (6 sets); F&O stocks (70 %, a seeded 30 % held out); day candles, hold 10 (3 / 5 / 20), by market type; selection span 2018-2021"
+    ticket: T-3411
+    source: "textbook indicator settings (oscillator_rules); grid of the 12 Nov 2026 tuning proposal, local-data/reviews/2026-11-12-continuous-futures-before-after.md section 4"
+    preregistration: t3411_tuning_preregistration.json
+    detector: backtest.tools.t3411_tuning_search:tune_willr_stock
+    universe: [FNO_STOCKS]
+    timeframe: day
+    sides: both
+    costs: futures
+    registered: 2026-11-15
+    warmup_sessions: 250
+    status: NOT CERTIFIED
