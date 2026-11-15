@@ -116,3 +116,20 @@ def test_coverage_names_the_years_with_no_file_and_the_fingerprint_moves_with_in
     a = L.fingerprint("t1", [(D1, "sha-a", "LEGACY")], "c1")
     assert a != L.fingerprint("t1", [(D1, "sha-b", "LEGACY")], "c1") and a != L.fingerprint("t2", [(D1, "sha-a", "LEGACY")], "c1")
     assert L.TERMS["use"].startswith("personal research only")
+
+
+def test_the_close_entry_study_trades_enter_the_layer_and_the_row_gap_is_its_model_minus_real(store):
+    """T-3238 follow-up: the T-3212 study's verdict-entry trades (layer_row) are day-horizon MODELLED rows of the layer, priced on the
+    same contract; row_gap is the study's own net minus the real net, with its interval."""
+    from datetime import date
+    from backtest.tools import close_entry_pullback_study as study
+    days = [date.fromisoformat(d) for d in (D1, D2, D3)]
+    row = {**study.layer_row("NIFTY 50", days, 0, 1, 17490.0, date.fromisoformat(EXPIRY), 50.0, 50, 900.0), "horizon_sessions": 2}
+    assert L.day_horizon(row) and row["family"] == study.FAMILY and row["strike"] == 17500.0 and row["side"] == "CE"
+    out = run(store, [row, {**row, "session": D2, "horizon_end": D3, "net_rupees": -100.0}])
+    hold = [r for r in out["rows"] if r["exit_rule"] == L.HORIZON_CLOSE]
+    assert [(r["entry"], r["exit"]) for r in hold] == [(100.0, 120.0), (120.0, 80.0)]
+    cell = L.compare(out["rows"], pooled_haircut=None)[L.HORIZON_CLOSE][f"{study.FAMILY}|CE"]
+    want = round(((900.0 - hold[0]["net_rupees"]) + (-100.0 - hold[1]["net_rupees"])) / 2, 2)
+    assert cell["row_gap_model_minus_real_rs"] == want and cell["row_gap_ci95_rs"] is not None
+    assert cell["real_eod_net_ci95_rs"] is not None

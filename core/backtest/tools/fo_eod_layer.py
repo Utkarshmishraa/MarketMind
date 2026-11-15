@@ -27,6 +27,10 @@ store are never redistributed or published, and every figure names NSE as its so
 (2,196 files loaded 14 Nov 2026); 2016-2017 has no file in the inbox, so those years have no REAL_OPTION_EOD row (``coverage``).
 
     python -m backtest.tools.fo_eod_layer --trades <trades.jsonl[.gz]> [--db <store>] [--no-model] --out <file.json>
+
+``--trades`` is the backtest's trades.jsonl or the T-3212 close-entry study's ``<work>/development/trades.jsonl``
+(``close_entry_pullback_study.layer_row``: entry 15:15, out at the 3rd session's close, so HORIZON_CLOSE is its like-for-like exit;
+``row_gap`` is the study's own MODELLED net minus the real net of the same contract, session-bootstrap 95 % interval).
 """
 from __future__ import annotations
 
@@ -172,14 +176,19 @@ def compare(layer_rows: list[dict], pooled_haircut: float | None) -> dict:
         groups[(r["exit_rule"], "ALL")].append(r)
     out: dict[str, dict] = defaultdict(dict)
     for (rule, key), rows in sorted(groups.items()):
-        by_session: dict[str, list[float]] = defaultdict(list)
+        by_session, real, row_gap = defaultdict(list), defaultdict(list), defaultdict(list)
         for r in rows:
+            real[r["session"]].append(r["net_rupees"])
+            row_gap[r["session"]].append(r["modelled_row_net_rupees"] - r["net_rupees"])
             if r["gap_rupees"] is not None:
                 by_session[r["session"]].append(r["gap_rupees"])
         mean, ci, _p = _paired_bootstrap(by_session)
+        _real, real_ci, _ = _paired_bootstrap(real)
+        row_mean, row_ci, _ = _paired_bootstrap(row_gap)
         out[rule][key] = {"trades": len(rows), "sessions": len({r["session"] for r in rows}),
-                          "real_eod_net_rs": _mean([r["net_rupees"] for r in rows]),
+                          "real_eod_net_rs": _mean([r["net_rupees"] for r in rows]), "real_eod_net_ci95_rs": real_ci,
                           "modelled_row_net_rs": _mean([r["modelled_row_net_rupees"] for r in rows]),
+                          "row_gap_model_minus_real_rs": row_mean, "row_gap_ci95_rs": row_ci,
                           "model_same_fills_net_rs": _mean([r["model_net_rupees"] for r in rows if r["model_net_rupees"] is not None]),
                           "gap_model_minus_real_rs": mean, "gap_ci95_rs": ci, "gap_trades": sum(len(v) for v in by_session.values()),
                           "pooled_haircut_rs": pooled_haircut,
