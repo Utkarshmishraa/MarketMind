@@ -348,7 +348,7 @@ def _premium_job(job: tuple) -> str:
                 continue
             got = {}
             mc.price_one(lambda sd, a, b, c_, d: got.__setitem__(sd, (float(a), float(b))), pricing, float(spot), float(exit_close), at_in,
-                         o.at_clock(t_day, o.session_minutes(t_day)), expiry, steps[i], ivs[i], ivs[at[t_day]], lot_of(expiry))
+                         o.at_clock(t_day, o.session_minutes(t_day)), expiry, steps[i], ivs[i], ivs[at[t_day]], lot_of(day, expiry))   # T-3607: the lot known at entry
             sd = 0 if cp == "CE" else 1
             if sd in got:
                 out[(key, h)] = got[sd]

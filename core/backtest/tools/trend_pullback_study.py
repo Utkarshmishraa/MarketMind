@@ -409,7 +409,7 @@ def premium_rows(st: Stock, entries: list[tuple], ctx, cache, root: str, calenda
                 continue
             got = {}
             price_one(lambda sd, net, rupees, money, stress: got.setdefault(sd, (net, rupees, money, stress)), pricing, float(st.o[e]), float(st.c[x]),
-                      o.at_clock(st.days[e], 0), o.at_clock(st.days[x], o.session_minutes(st.days[x])), found[0], steps[at[e]], ivs[at[e]], ivs[at[x]], lot_of(found[0]))
+                      o.at_clock(st.days[e], 0), o.at_clock(st.days[x], o.session_minutes(st.days[x])), found[0], steps[at[e]], ivs[at[e]], ivs[at[x]], lot_of(st.days[e], found[0]))   # T-3607: the lot known at entry
             if 0 in got:
                 out.append({"hold": hp, "net_pct": got[0][0], "rupees": got[0][1], "stress_pct": got[0][3], "day_no": st.days[t].toordinal(), "year": st.days[t].year})
     return out

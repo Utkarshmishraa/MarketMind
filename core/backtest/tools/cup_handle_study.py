@@ -501,7 +501,7 @@ def run_price(data: Path, work: Path, shard: str | None) -> None:
                 def keep(sd, net, rupees, money, stress, got=got):
                     got[sd] = (net, rupees, money, stress)
                 mc.price_one(keep, pricing, spot, float(daily[x].close), at_in, o.at_clock(days[x], o.session_minutes(days[x])), expiry, steps[at[i]],
-                             ivs[at[i]], ivs[at[x]], lot_of(expiry))
+                             ivs[at[i]], ivs[at[x]], lot_of(days[i], expiry))   # T-3607: the lot known at entry
                 sd = 0 if side > 0 else 1
                 if sd in got:
                     priced[(t, side, hd)] = got[sd]
