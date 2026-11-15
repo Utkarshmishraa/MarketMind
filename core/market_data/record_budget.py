@@ -89,7 +89,7 @@ def plan(symbols: tuple[str, ...], quote_target_per_second: float, historical_ta
         return RecordPlan(symbols, (), symbols[:PINNED], full, allowed, full, full <= allowed, hist, hist_min)
     pinned, rest = symbols[:PINNED], symbols[PINNED:]
     for k in range(2, len(rest) + 1):
-        size = math.ceil(len(rest) / k)
+        size = -(-len(rest) // k)          # indices per group (whole groups, the last may be smaller)
         if calls(len(pinned) + size) <= allowed:
             break
     else:
