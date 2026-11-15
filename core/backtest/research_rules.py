@@ -1311,15 +1311,20 @@ def costs_digest(row: dict, data: Data, costs: dict) -> str:
     """sha256 (16 hex) of the cost the row's development run charges (``cost_pct``): only its own instrument's figures; once per instrument
     and night (T-3634)."""
     memo = data.__dict__.setdefault("_costs_digests", {})   # cleared at the start of every night (one costs table a night)
-    if row["costs"] not in memo:
-        memo[row["costs"]] = _costs_digest(row, data, costs)
-    return memo[row["costs"]]
+    friction = None
+    if row["costs"] == "option":   # the option charge reads the measured spread table per file state: the digest follows it
+        from option_charges import load_friction
+        friction = load_friction()
+    held = memo.get(row["costs"])
+    if held is None or held[0] is not friction:
+        held = memo[row["costs"]] = (friction, _costs_digest(row, data, costs, friction))
+    return held[1]
 
 
-def _costs_digest(row: dict, data: Data, costs: dict) -> str:
+def _costs_digest(row: dict, data: Data, costs: dict, friction: dict | None) -> str:
     if row["costs"] == "option":
-        from option_charges import backtest_costs, load_friction
-        body: Any = [backtest_costs(costs), load_friction()]   # every rate and the measured spread table the option charge reads
+        from option_charges import backtest_costs
+        body: Any = [backtest_costs(costs), friction]   # every rate and the measured spread table the option charge reads
     elif row["costs"] == "futures":
         from backtest.tools.tomorrow_watchlist_stretch_study import fee_pct
         body = [[d, round(fee_pct(costs, date.fromisoformat(d)), 10)] for d in sorted(data.development)]

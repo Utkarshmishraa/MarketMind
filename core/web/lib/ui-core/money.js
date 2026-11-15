@@ -80,9 +80,9 @@ export function moveText(value, digits = 2) {
   if (Number.isNaN(r)) return NO_VALUE;
   return `${r > 0 ? '▲ +' : r < 0 ? `▼ ${MINUS}` : ''}${nf(digits).format(Math.abs(r))}%`;
 }
-/** A share (0.52) as a whole percent "52%" (or with `digits` decimals); "—" when not a number. */
-export function percentOf(share, digits = 0) {
-  return isNum(share) ? `${fixed(share * 100, digits)}%` : NO_VALUE;
+/** A share (0.52) as a whole percent "52%" (or with `digits` decimals); `missing` ("—" by default) when not a number. */
+export function percentOf(share, digits = 0, missing = NO_VALUE) {
+  return isNum(share) ? `${fixed(share * 100, digits)}%` : missing;
 }
 /** Rupees with paise in a sentence: "₹1,234.50", "−₹625.00" (`sign: true` adds "+" to a gain). */
 export function exactMoney(value, {sign = false, digits = 2} = {}) {

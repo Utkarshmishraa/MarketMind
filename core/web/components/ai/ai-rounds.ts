@@ -9,7 +9,7 @@ const rec = (v: unknown): Rec => (v && typeof v === 'object' && !Array.isArray(v
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const str = (v: unknown): string | null => (typeof v === 'string' && v ? v : null);
 const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
-const pct = (v: unknown): string => (num(v) === null ? 'not scored' : percentOf(v as number, 0));
+const NOT_SCORED = 'not scored';
 
 /** A reader's row on one setup: its accuracy bar (0-100 % of the track) and the interval whisker. */
 export interface ReaderBar { reader: string; words: string; value: string; barPct: number | null; lowPct: number | null; highPct: number | null;
@@ -30,7 +30,7 @@ function bar(raw: unknown): ReaderBar {
   const iv = list(r.interval);
   const reader = str(r.reader) || 'reader';
   const value = num(r.accuracy) === null ? 'not scored'
-    : `${pct(r.accuracy)} right${iv.length === 2 ? ` (range ${pct(iv[0])} to ${pct(iv[1])})` : ''}${num(r.n) !== null ? ` of ${r.n}` : ''}`;
+    : `${percentOf(r.accuracy, 0, NOT_SCORED)} right${iv.length === 2 ? ` (range ${percentOf(iv[0], 0, NOT_SCORED)} to ${percentOf(iv[1], 0, NOT_SCORED)})` : ''}${num(r.n) !== null ? ` of ${r.n}` : ''}`;
   return {reader, words: READER_WORDS[reader] || reader, value, barPct: share(r.accuracy), lowPct: iv.length === 2 ? share(iv[0]) : null,
     highPct: iv.length === 2 ? share(iv[1]) : null, brier: num(r.brier) === null ? null : (r.brier as number).toFixed(3), tuned: reader === 'tuned model'};
 }
@@ -56,7 +56,7 @@ function roundCard(raw: unknown): RoundCard {
   const h = hallucinationWords(r.hallucinations);
   rows.push({label: 'Invented figures', value: h ?? 'not checked in this round'});
   const gate = rec(r.gate);
-  if (str(gate.words)) rows.push({label: 'Gate', value: str(gate.words) as string});
+  if (str(gate.words)) rows.push({label: 'Automatic check', value: str(gate.words) as string});
   return {id: str(r.id) || 'round', title: str(r.title) || str(r.id) || 'Round', label: str(r.label) || 'AI', rows,
     setups: list(r.setups).map((s) => {
       const b = rec(s);
@@ -68,8 +68,8 @@ function roundCard(raw: unknown): RoundCard {
 
 function trendPoint(raw: unknown): TrendPoint {
   const t = rec(raw);
-  return {id: str(t.id) || '', title: str(t.title) || str(t.id) || '', tuned: pct(t.accuracy), numeric: pct(t.numeric_accuracy),
-    fails: pct(t.fails_accuracy), tunedPct: share(t.accuracy), numericPct: share(t.numeric_accuracy), failsPct: share(t.fails_accuracy),
+  return {id: str(t.id) || '', title: str(t.title) || str(t.id) || '', tuned: percentOf(t.accuracy, 0, NOT_SCORED), numeric: percentOf(t.numeric_accuracy, 0, NOT_SCORED),
+    fails: percentOf(t.fails_accuracy, 0, NOT_SCORED), tunedPct: share(t.accuracy), numericPct: share(t.numeric_accuracy), failsPct: share(t.fails_accuracy),
     words: str(t.words) || '', beats: typeof t.beats_numeric_and_fails === 'boolean' ? t.beats_numeric_and_fails : null};
 }
 
