@@ -17,7 +17,7 @@ import {applyOrder, foldSummary, moveBy, moveTo} from '@/lib/ui-core/viewer-pref
 import {useDrawer} from './Drawer';
 import {useAgeNow} from './use-now';
 import {UnavailableState} from './StateLine';
-import {useFoldMap, useSavedOrder} from './use-viewer-prefs';
+import {useSavedOrder} from './use-viewer-prefs';
 import {URGENCY_WORDS} from '@/lib/ui-core/urgency-words.js';   // T-2875: the one urgency word set
 import {usePageHelpLines} from './use-page-help';
 
@@ -243,11 +243,13 @@ export default function CardGrid({cards, hasList = false, label = 'Cards'}: {car
   useEffect(() => { store.current?.set(cards); }, [cards]);
   const gridRef = useRef<HTMLDivElement>(null);
   const cols = useFittedCols(gridRef, screenCols);
-  const ids = cards.map((c) => c.id);
   // owner 10 Nov 2026: each card's help line goes to the page's one help (About this page), not a "?" on the card
   const helpKey = `grid:${label}:${useId()}`;
   usePageHelpLines(helpKey, cards.map((c) => ({title: typeof c.title === 'string' ? c.title : '', help: c.help || ''})));
-  const [folds, setFold] = useFoldMap(`grid:${label}`, ids, () => true);
+  // owner 16 Nov 2026: every card opens with its face shown on every load (layout.json grid.openOnLoad); a fold is for
+  // this visit only, never remembered, so no saved state hides a card's face on the next load
+  const [folds, setFolds] = useState<Record<string, boolean>>({});
+  const setFold = (id: string, open: boolean) => setFolds((f) => ({...f, [id]: open}));
   const [saved, saveOrder, resetOrder] = useSavedOrder(`grid:${label}`);
   const [drag, setDrag] = useState<Drag | null>(null);
   const [said, setSaid] = useState('');
@@ -313,7 +315,7 @@ export default function CardGrid({cards, hasList = false, label = 'Cards'}: {car
         style={cols ? {'--cols': String(cols)} as React.CSSProperties : hasList ? {'--cols': 'var(--cols-list)'} as React.CSSProperties : undefined}>
         {ordered.map((c) => (
           <CardView key={c.id} c={c} cols={cols} now={now} store={store.current as CardStore} drop={drag?.over === c.id}
-            open={folds[c.id] !== false} onFold={() => setFold(c.id, folds[c.id] === false)}
+            open={folds[c.id] ?? LAYOUT.grid.openOnLoad} onFold={() => setFold(c.id, !(folds[c.id] ?? LAYOUT.grid.openOnLoad))}
             grown={Boolean(grown[c.id])} onMore={() => setGrown((g) => ({...g, [c.id]: !g[c.id]}))}
             grip={showGrip ? <button type="button" className="ui-card-grip" data-card-grip="" aria-label={`Move ${c.title} (drag, or arrow keys)`}
               title="Drag to move this card (or focus it and use the arrow keys)" onPointerDown={pointerMove(c.id)} onKeyDown={keyMove(c.id)} /> : null} />))}

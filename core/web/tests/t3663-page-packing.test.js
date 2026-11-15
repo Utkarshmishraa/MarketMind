@@ -163,4 +163,15 @@ describe('T-3663 one packing rule for every page (System is the reference)', () 
     }
     expect(literal).toEqual([]);
   });
+
+  // owner 16 Nov 2026: every card opens with its details shown on every load; a fold is for the visit only, so no saved
+  // "collapsed" state hides a card face on the next load (old code: useFoldMap read the viewer's saved folds)
+  it('cards render expanded by default and no saved fold is read on load', () => {
+    expect(RULES.openOnLoad).toBe(true);
+    const grid = read('components/ui/CardGrid.tsx');
+    expect(grid).not.toMatch(/useFoldMap|readFold|useFold\(/);
+    expect(grid).toMatch(/useState<Record<string, boolean>>\(\{\}\)/);
+    expect(grid).toMatch(/open=\{folds\[c\.id\] \?\? LAYOUT\.grid\.openOnLoad\}/);
+    expect(read('components/ui/use-viewer-prefs.ts')).not.toMatch(/export function useFoldMap/);
+  });
 });

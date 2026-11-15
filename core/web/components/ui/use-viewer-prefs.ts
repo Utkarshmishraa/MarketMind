@@ -27,17 +27,6 @@ export function useFold(scope: string, id: string, defaultOpen = true): [boolean
   return [open, toggle, set];
 }
 
-/** The {id: open} map of many folds of one scope (the Desk's lanes), plus a setter. */
-export function useFoldMap(scope: string, ids: string[], defaults: (id: string) => boolean): [Record<string, boolean>, (id: string, open: boolean) => void] {
-  const key = ids.join('|');
-  const snap = useSyncExternalStore(subscribe, () => ids.map((id) => (readFold(storage(), scope, id, defaults(id)) ? '1' : '0')).join(''),
-    () => ids.map((id) => (defaults(id) ? '1' : '0')).join(''));
-  const map: Record<string, boolean> = {};
-  key.split('|').forEach((id, i) => { if (id) map[id] = snap[i] === '1'; });
-  const set = useCallback((id: string, open: boolean) => { writeFold(storage(), scope, id, open); changed(); }, [scope]);
-  return [map, set];
-}
-
 /** [saved order or null, save(ids), reset()] for one grid. */
 export function useSavedOrder(scope: string): [string[] | null, (ids: string[]) => void, () => void] {
   const raw = useSyncExternalStore(subscribe, () => JSON.stringify(readOrder(storage(), scope)), () => 'null');

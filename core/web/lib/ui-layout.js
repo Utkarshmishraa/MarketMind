@@ -39,6 +39,8 @@ export const LAYOUT = deepFreeze({
       "4": 2
     },
     "holeMax": 48,
+    "_openOnLoad": "Owner 16 Nov 2026: every card opens with its details shown on every load; the fold button folds it for this visit only and nothing is remembered, so no saved state hides a card face on load (components/ui/CardGrid; the old per-viewer card fold memory, T-2114 useFoldMap, is retired). Fold-outs inside a card may start closed.",
+    "openOnLoad": true,
     "bodyMaxVh": 70
   },
   "alerts": {

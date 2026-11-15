@@ -1,8 +1,8 @@
 'use client';
 // T-2114 (owner 28 Oct, docs/reviews/2026-10-28-ui-rethink.md B5): the ONE fold header of the app. Every lane, list
 // section and card group folds and opens with it; a folded one still says how many items it holds and the time of the
-// newest (IST), so folding never hides that something new arrived. State lives in the caller (useFold / useFoldMap:
-// remembered per viewer). Styles: lib/ui-core/ui.css .ui-fold-*.
+// newest (IST), so folding never hides that something new arrived. State lives in the caller (useFold: a fold-out,
+// remembered per viewer; a card's own fold is CardGrid's, for the visit only). Styles: lib/ui-core/ui.css .ui-fold-*.
 import type {ReactNode} from 'react';
 import {foldSummary} from '@/lib/ui-core/viewer-prefs.js';
 
