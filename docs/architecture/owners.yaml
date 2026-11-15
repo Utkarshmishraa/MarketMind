@@ -591,6 +591,7 @@ store_mounts:
     board-docs: broker             # T-2358: the checkout's docs folder, read-only: the live board for the Development page
     deploy-log: broker             # T-2589: the host's local-data/deploy-smoke, read-only: releases on the Development page
     research-registry: jobs        # MVP 028: the host's local-data/research/registry (research writes it), read-only in ideas
+    model-eval: ops                # T-3650: the host's local-data/models/eval (the fine-tune runs write it), read-only in ai
     server-candles/config: broker
     server-candles/tickers: broker
     orchestrator-state/morning-check: ops   # written by the host morning check

@@ -1,0 +1,15 @@
+/* T-3650: the training-round cards' bars on the layout tokens. A bar is a reader's share right (0-100 %), its whisker the
+   server's range; the tuned model's bar is the accent. */
+.label { margin: 0 0 4px; font-size: 12px; color: var(--muted); }
+.verdict { margin: 0 0 8px; font-size: var(--f14, 14px); color: var(--text); }
+.verdict[data-beats="false"] { color: var(--act); }
+.setup { margin: 10px 0 0; }
+.head { margin: 0 0 4px; font-size: 13px; font-weight: 600; color: var(--text); }
+.row { display: grid; grid-template-columns: minmax(84px, 9em) minmax(60px, 1fr); gap: 2px 8px; align-items: center; margin: 2px 0; }
+.name { font-size: 12px; color: var(--muted); }
+.track { position: relative; height: 10px; border-radius: 5px; background: var(--line); overflow: hidden; }
+.fill, .fillTuned { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 5px; background: var(--faint); }
+.fillTuned { background: var(--info); }
+.range { position: absolute; top: 4px; height: 2px; background: var(--text); opacity: 0.6; }
+.value { grid-column: 1 / -1; font-size: 12px; color: var(--text); font-variant-numeric: tabular-nums; }
+.note { margin: 2px 0 0; font-size: 12px; color: var(--muted); }

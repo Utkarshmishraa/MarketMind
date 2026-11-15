@@ -25,6 +25,8 @@ BOARD_BIND = "${MARKETMIND_BOARD_DIR:?Run Run-Docker.ps1 first}"
 DEPLOY_LOG_BIND = "${MARKETMIND_DEPLOY_LOG_DIR:?Run Run-Docker.ps1 first}"
 # MVP 028: the third, the host's research registry (local-data/research/registry), read-only, for System > Strategies
 RESEARCH_REGISTRY_BIND = "${MARKETMIND_RESEARCH_REGISTRY_DIR:?Run Run-Docker.ps1 first}"
+# T-3650: the fourth, the host's fine-tune round results (local-data/models/eval), read-only, for the AI page
+MODEL_EVAL_BIND = "${MARKETMIND_MODEL_EVAL_DIR:?Run Run-Docker.ps1 first}"
 
 
 def store_key(mount: dict) -> str:
@@ -41,6 +43,9 @@ def store_key(mount: dict) -> str:
     if source == RESEARCH_REGISTRY_BIND:
         assert mount.get("read_only") is True, "the research registry bind is read-only"
         return "research-registry"
+    if source == MODEL_EVAL_BIND:
+        assert mount.get("read_only") is True, "the model eval bind is read-only"
+        return "model-eval"
     found = BIND_ROOT.match(source)
     assert found, f"bind source outside the data root: {source}"
     return found["key"].rstrip("/")

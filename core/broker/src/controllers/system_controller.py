@@ -99,6 +99,13 @@ def ai_model():
     return _ai_model_call("GET", "/v1/model")
 
 
+@router.get("/ai/model/rounds")
+def ai_model_rounds():
+    """T-3650: the AI page's training rounds (each round's data, settings, scorecard per setup, hallucinations, trend),
+    read by AIAD from the host's round results folder; this server only relays them."""
+    return _ai_model_call("GET", "/v1/model/rounds")
+
+
 def _session_today(now=None) -> dict:
     """T-1271: MIA owns the market calendar (core/shared/session.py via market_state_service), so the Start AI relay
     tells AIAD whether today is a session; only then does the session end bound AIAD's keep-alive (T-2206: the idle
