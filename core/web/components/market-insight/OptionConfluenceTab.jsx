@@ -2,11 +2,11 @@
 import { useState } from 'react';
 import s from './MarketInsight.module.css';
 import { INSIGHT_QUERIES, useInsight } from '@/hooks/useMarketInsight';
-import { BtnGroup, BuildupPill, DataStateBar, Panel, Pill } from './ui';
+import { BtnGroup, DataStateBar, Panel, Pill } from './ui';
 import EmptyState from '@/components/ui/EmptyState';
 import { DASH, enumLabel, isNum, price, strike as fmtStrike } from './lib/format';
 import { fixed } from '@/lib/ui-core/money.js';
-import { SCORE_NOTE, SYMBOLS, modelIvNote } from './lib/labels';
+import { SCORE_NOTE, SYMBOLS, buildupLabel, modelIvNote } from './lib/labels';
 import { plainCode } from '@/lib/plain-words';
 
 // Original option_confluence.js (OPTION CONFLUENCE ANALYSIS ATM ± 2): index, corridor (± 2 / 3 / 5), signal filter
@@ -42,14 +42,30 @@ export function ConfluenceSummary({ data }) {
         <span className={s.statSub}>CE: {sm.ce_positioning || DASH}</span>
         <span className={s.statSub}>PE: {sm.pe_positioning || DASH}</span></div>
       <div className={s.stat}><span className={s.statLabel}>Price behaviour indicators</span>
-        <span className={s.statSub}>{i1.name || 'AlphaTrend'}: {enumLabel(i1.state)}{i1.position ? ` (${i1.position}${isNum(i1.value) ? ` ${fixed(i1.value, 1)}` : ''})` : ''}</span>
+        <span className={s.statSub}>Trend line: {enumLabel(i1.state)}{i1.position ? ` (${i1.position}${isNum(i1.value) ? ` ${fixed(i1.value, 1)}` : ''})` : ''}</span>
         <span className={s.statSub}>{i2.name || 'TrendDir'}: {isNum(i2.strength) ? `${i2.strength > 0 ? '+' : ''}${i2.strength.toFixed(2)}` : enumLabel(i2.state)}</span>
         <span className={s.statSub}>Shonya / {i3.name || 'MaxPainGravity'}: <strong>{enumLabel(i3.state)}</strong> | Proximity / {i4.name || 'CorridorPosition'}: <strong>{isNum(i4.per) ? `${i4.per.toFixed(0)}%` : DASH}</strong></span></div>
     </div>
   );
 }
 
+/**
+ * T-3669: one strike leg's flow and view, short for the cell and in full for its tooltip and the row detail. The flow
+ * is the backend build-up class as a chip ("Short buildup"); the view is the option's own trend reading in two words
+ * ("Bullish above": the option price above its trailing trend line). The full sentence (the service's interpretation
+ * plus the trend reading) never sits in the cell, so each strike row stays one line high.
+ */
+export function legFlowView(leg, side) {
+  const b = buildupLabel(leg?.buildup, side);
+  const state = leg?.trend?.alphatrend, pos = leg?.trend?.position ? String(leg.trend.position).toLowerCase() : '';
+  const view = state ? [enumLabel(state), pos].filter(Boolean).join(' ') : '';
+  const trend = state ? `Option trend ${enumLabel(state)}${pos ? `, price ${pos} its trend line` : ''}` : '';
+  const sentence = [leg?.interpretation, trend].filter(Boolean).join('. ') || 'No class: zero change or below the materiality threshold';
+  return { chip: b.name, tone: b.tone, view, sentence };
+}
+
 function LegCells({ leg, side }) {
+  const fv = legFlowView(leg, side);
   return (
     <>
       <td>{leg?.oi_formatted || DASH}</td>
@@ -57,8 +73,7 @@ function LegCells({ leg, side }) {
       <td>₹{fixed(leg?.ltp, 1)} <span className={isNum(leg?.pchange) && leg.pchange < 0 ? s.bear : s.bull}>({isNum(leg?.pchange) ? `${leg.pchange >= 0 ? '+' : ''}${leg.pchange.toFixed(1)}%` : DASH})</span></td>
       <td>{leg?.volume_formatted || DASH}</td>
       <td>{fixed(leg?.iv, 1)}</td>
-      <td className="wrap"><BuildupPill value={leg?.buildup} side={side} /> <span className={s.tiny}>{leg?.interpretation || DASH}</span>
-        {leg?.trend?.alphatrend ? <div className={`${s.tiny} ${s.muted}`}>Option AlphaTrend {enumLabel(leg.trend.alphatrend)} {leg.trend.position || ''}</div> : null}</td>
+      <td className="left" data-flow-view={side}><Pill tone={fv.tone} title={fv.sentence}>{fv.chip}</Pill>{fv.view ? <span className={s.tiny}> {fv.view}</span> : null}</td>
     </>
   );
 }
@@ -111,7 +126,7 @@ export function ConfluenceTable({ data, filter, onOpenChart, compact = false }) 
             <th title="Call open interest">OI</th><th title="Change in call OI over the window">ΔOI</th><th>LTP</th><th>Vol</th><th title={modelIvNote()}>Model IV</th><th className="left">Flow / view</th>
             <th title="PE OI - CE OI">ΔDiff</th><th title="Strike PCR (PE OI / CE OI)">PCR</th>
             <th>OI</th><th>ΔOI</th><th>LTP</th><th>Vol</th><th title={modelIvNote()}>Model IV</th><th className="left">Flow / view</th>
-            <th title="AlphaTrend of the underlying">AlphaTrend</th><th title="tanh((close - EMA) / ATR) of the underlying">TrendDir</th>
+            <th title="Trailing trend line of the underlying (ATR based)">Trend line</th><th title="tanh((close - EMA) / ATR) of the underlying">TrendDir</th>
             <th title="Strike vs max pain (MaxPainGravity)">Shonya</th><th title="Strike position between the OI walls (CorridorPosition)">Proximity</th>
             <th title={SCORE_NOTE}>Score</th><th>Bias</th><th className="left">Signal &amp; interpretation</th><th>5m chart</th></tr>
         </thead>
@@ -119,7 +134,8 @@ export function ConfluenceTable({ data, filter, onOpenChart, compact = false }) 
           {rows.length ? rows.map(r => {
             const ind = r.indicators || {};
             return (
-              <tr key={r.strike} className={r.step_tag === 'ATM' ? s.atmRow : undefined}>
+              <tr key={r.strike} className={r.step_tag === 'ATM' ? s.atmRow : undefined}
+                title={`${fmtStrike(r.strike)} · CE: ${legFlowView(r.ce, 'CE').sentence} · PE: ${legFlowView(r.pe, 'PE').sentence}`}>
                 <td className={s.sticky}><strong>{fmtStrike(r.strike)}</strong> <Pill>{r.step_tag}</Pill>
                   <div className={s.tiny}>{isNum(r.distance_pts) ? `${r.distance_pts > 0 ? '+' : ''}${r.distance_pts}` : DASH} pts | CE:{r.moneyness_ce} PE:{r.moneyness_pe}</div></td>
                 <LegCells leg={r.ce} side="CE" />
@@ -150,7 +166,7 @@ export function ConfluenceView({ symbol, setSymbol, range, setRange, filter, set
   return (
     <div className={s.column}>
       <Panel title="Option confluence analysis (ATM ± 2)" actions={<Pill tone={data?.source === 'KITE_LIVE' ? 'live' : 'neutral'}>{data?.source ? plainCode(data.source) : 'no data'}</Pill>}>
-        <p className={`${s.small} ${s.muted}`}>Chain + build-up + AlphaTrend &amp; trend direction + confluence score (untested weights).</p>
+        <p className={`${s.small} ${s.muted}`}>Chain + build-up + trend line &amp; trend direction + confluence score (untested weights).</p>
         <div className={s.headerGroup}>
           <span className={s.tiny}>INDEX:</span>
           <BtnGroup label="Confluence index" value={symbol} onChange={setSymbol} options={SYMBOLS.map(x => [x, x])} />
