@@ -28,6 +28,12 @@
 #   "Own call". ARCHITECT choice, UNCALIBRATED: no measured delay from an idea shown to the owner's fill yet (T-2030 saw
 #   fills seconds to minutes after the alert); one hour keeps a late take inside the idea's own session. It labels a
 #   trade for the History results only; it never approves, sizes or blocks anything.
+# nearby_strike_max_steps / nearby_strike_fallback_step_pct (T-3460, 13 Nov 2026: RADICO 4750 CE bought for the RADICO
+#   4650 CE idea; registry alerts.personal_nearby_strike_*): an option trade with no idea on its own contract is credited
+#   to an idea of the same underlying, option type and expiry whose strike is at most this many strike steps away (same
+#   side and time rules), labelled "from the <idea> idea, other strike", never as the exact idea. The step is the
+#   underlying's strike_step in config/instruments.yaml, else this percent of the idea's strike (a stock's NSE strike
+#   interval is in no read here). ARCHITECT choices, UNCALIBRATED: no measured spread of the owner's strike choices yet.
 # gtt_plan (T-3420, owner 12 Nov 2026 23:00; registry trades.gtt_plan_*): the SHADOW GTT plan of each open leg on the
 #   primary account (Account A). It computes the Kite GTTs the system WOULD place right after entry (one two-leg OCO per
 #   lot: the rule stop and one target), moves the plan's stop as the price runs (never looser) and records what would
@@ -42,6 +48,8 @@ schema_version: 1
 tracker:
   personal_quote_max_age_seconds: 30
   idea_match_window_minutes: 60
+  nearby_strike_max_steps: 2
+  nearby_strike_fallback_step_pct: 1.0
   account_reads: poll
   events:
     positions_reconcile_seconds: 20

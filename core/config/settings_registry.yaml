@@ -3099,6 +3099,42 @@ settings:
   decided_by: ARCHITECT
   note: 'T-2512. No primary source and no measured delay from an idea shown to the fill yet (T-2030 saw fills seconds to minutes after the alert); one hour keeps a late take inside the idea''s session. Calibrate from the recorded matches.'
   how_to_change: 'In config/tracker.yaml; ask your developer or assistant: needs a Tracker restart. Legs already matched keep their match.'
+- id: alerts.personal_nearby_strike_max_steps
+  group: alerts
+  source:
+    kind: yaml
+    file: core/config/tracker.yaml
+    path: tracker.nearby_strike_max_steps
+  default: 2
+  label: Nearby strike of an idea, in strike steps
+  meaning: 'An option trade of yours with no idea on its own contract counts as taken from an idea of the same underlying, option type and expiry when its strike is at most this many strike steps from the idea''s (same side, same time rules). It is labelled "from the <idea> idea, other strike" and never priced against the idea''s entry. 0 turns the nearby match off.'
+  unit: strike steps
+  range: 0-10
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'core/shared/contracts/nearby_strike.py load_rule / nearby, called by trades/idea_match.py match_leg (the Trades file) and ideas/ideas/personal_match.py match (taken status, paper vs real); read only to label a trade.'
+  decided_by: ARCHITECT
+  note: 'T-3460 (13 Nov 2026: RADICO 4750 CE bought for the RADICO 4650 CE idea, 2 steps). No primary source and no measured spread of the owner''s strike choices yet; calibrate from the recorded NEARBY_STRIKE matches.'
+  how_to_change: 'In config/tracker.yaml; ask your developer or assistant: needs a trades and ideas restart. Legs already matched keep their match.'
+- id: alerts.personal_nearby_strike_fallback_step_pct
+  group: alerts
+  source:
+    kind: yaml
+    file: core/config/tracker.yaml
+    path: tracker.nearby_strike_fallback_step_pct
+  default: 1.0
+  label: Strike step of a stock option, percent of the strike
+  meaning: 'The strike step used to count nearby strikes when the underlying has no strike_step in config/instruments.yaml (stock options): this percent of the idea''s strike.'
+  unit: percent
+  range: 0.1-10
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'core/shared/contracts/nearby_strike.py nearby; read only to label a trade.'
+  decided_by: ARCHITECT
+  note: 'T-3460. The NSE strike interval of each stock is in no read the matcher has; 1 percent is the backtest''s own fallback grid (backtest.yaml fallback_strike_step_pct). Replace with the instrument list''s interval when it is carried.'
+  how_to_change: 'In config/tracker.yaml; ask your developer or assistant: needs a trades and ideas restart.'
 - id: trades.gtt_plan_enabled
   group: rules
   source:
