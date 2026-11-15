@@ -7,7 +7,7 @@ import json
 from datetime import date, datetime, time, timedelta
 
 from shared.contracts.option_contract import Contract
-from ideas.ideas.params import load_params
+from shared.contracts.ideas_params import load_params
 from shared.session import IST
 from shared.contracts.bar import Bar
 from option_charges import load_costs

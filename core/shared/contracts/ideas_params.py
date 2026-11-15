@@ -1,3 +1,6 @@
+"""The ideas settings file reader (config/ideas.yaml, early_exit.yaml): load_params, the config version and the quote age
+limits. Pure (YAML only), so the ideas service, the backtest and the jobs read one reader (T-3022: moved from
+ideas/ideas/params.py)."""
 from __future__ import annotations
 
 from hashlib import sha256

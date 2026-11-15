@@ -109,7 +109,7 @@ def horizon_reader() -> Callable[[str, str], dict]:
     try:
         from backtest.core.engine import family_horizon
         from backtest.splits import load_validation
-        from ideas.ideas.params import load_params
+        from shared.contracts.ideas_params import load_params
         labelling, params = load_validation().get("labelling") or {}, load_params()
     except Exception as exc:  # noqa: BLE001 - the horizon is display only; the rest of the row stands
         reason = f"horizon config unreadable ({type(exc).__name__})"

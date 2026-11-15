@@ -169,7 +169,7 @@ def router(params: dict | None = None) -> Switch:
     each regime's rule, ``off`` = nothing, an unknown regime = nothing (fail closed)."""
     from ideas.ideas.option_lane import qualify
     if params is None:
-        from ideas.ideas.params import load_params
+        from shared.contracts.ideas_params import load_params
         params = load_params()
     cfg = qualify.settings(params)
     table = (cfg or {}).get("by_regime")
@@ -491,7 +491,7 @@ def evening_part(args, days: list[str], at) -> list[dict]:
     import shared.session
     from backtest.sandbox import lane_evening
     from ideas import tomorrow_watchlist as tw
-    from ideas.ideas.params import load_params
+    from shared.contracts.ideas_params import load_params
     from ideas.ideas.store import IdeaStore
     store, params, cfg = IdeaStore(args.evening_store, "LIVE"), load_params(), tw.load_settings()
     out = []

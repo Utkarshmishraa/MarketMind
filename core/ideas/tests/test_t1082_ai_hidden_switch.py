@@ -12,7 +12,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from ideas import runtime_switches
-from ideas.ideas.params import load_params
+from shared.contracts.ideas_params import load_params
 from shared.observability.service_token import HEADER, LOOPBACK_WRITE_HEADER
 
 

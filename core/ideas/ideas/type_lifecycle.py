@@ -236,7 +236,7 @@ def rule() -> dict | None:
     import logging
 
     from ideas.ideas import card_readiness
-    from ideas.ideas.params import load_params
+    from shared.contracts.ideas_params import load_params
     try:
         return card_readiness.settings(load_params())
     except Exception:  # noqa: BLE001 - unreadable rule: stated in every row

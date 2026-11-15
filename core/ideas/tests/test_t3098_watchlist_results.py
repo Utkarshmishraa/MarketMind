@@ -292,7 +292,7 @@ def test_the_builders_reason_words_are_all_translated():
     """The ranking's own words, so a reworded reason there cannot slip past the plain words unnoticed."""
     bars = _history(closes=100.0, n=30)
     mover = bars[:-1] + [Bar(bars[-1].ts, 103.0, 104.0, 102.5, 104.0, 3_000_000.0)]
-    from ideas.ideas.params import load_params
+    from shared.contracts.ideas_params import load_params
     pick = tw.score_close("MOVER", mover, nifty_change=0.0, events=[], params=load_params(), cfg=tw.Settings())
     assert pick["reasons"] and all(twr.plain_reason(r) != r[:1].upper() + r[1:] for r in pick["reasons"])
 

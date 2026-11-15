@@ -81,7 +81,7 @@ def main(argv=None) -> int:
     parser.add_argument("--db", default=None, help="trading database (default: ORCHESTRATOR_DB_PATH)")
     args = parser.parse_args(argv)
     from ideas.config import trading_db_path
-    from ideas.ideas.params import load_params
+    from shared.contracts.ideas_params import load_params
     from ideas.ideas.store import IdeaStore
     from ideas.paper_ledger import report_job
     from ideas.tomorrow_watchlist import fno_names

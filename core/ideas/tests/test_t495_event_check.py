@@ -168,7 +168,7 @@ def test_t1597_default_horizon_sessions_come_from_the_live_time_limit(tmp_path):
     max_sessions through lifecycle.time_limit_sessions. The old top-level params.get("flash") read gave 0, so a Flash
     card's window shrank to today and a results day two sessions out was missed."""
     from ideas.ideas.lifecycle import time_limit_sessions
-    from ideas.ideas.params import load_params
+    from shared.contracts.ideas_params import load_params
     params = load_params()
     got = event_check.shared_inputs(events_dir=tmp_path, calendar_path=tmp_path / "none.yaml",
                                     catalogue_path=tmp_path / "none.json", holidays=set())

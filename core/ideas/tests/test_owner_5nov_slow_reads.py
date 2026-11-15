@@ -119,7 +119,7 @@ def test_the_type_proof_is_judged_once_per_type_per_pass_with_the_same_verdict(m
     """901d5d6a7 (T-2878, the one proof verdict): old code judged it again for every entry card of a pass (each a scan
     of the backtest family rows); now once per idea type per pass, the same verdict on every card."""
     from ideas.ideas import card_readiness
-    from ideas.ideas.params import load_params
+    from shared.contracts.ideas_params import load_params
     from ideas.tests.test_t2111_desk_action import take_card
     from ideas.tests.test_t2688_idea_type_proof import NOW, STAGED, SUPPORTED, rec
     cfg = card_readiness.settings(load_params())

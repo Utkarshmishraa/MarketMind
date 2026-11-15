@@ -10,7 +10,7 @@ import shared.session
 from backtest import research_rules as rr
 from backtest.tools import dow_turn_rule
 from ideas import tomorrow_watchlist as tw
-from ideas.ideas.params import load_params
+from shared.contracts.ideas_params import load_params
 from shared.contracts.bar import Bar
 
 SESSION = date(2026, 11, 4)

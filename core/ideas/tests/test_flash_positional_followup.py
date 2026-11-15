@@ -11,7 +11,7 @@ from ideas.ideas.equity import DailyContext
 from ideas.ideas.lifecycle import (FOLLOWUP_FAMILY, close_session_equity, open_idea, positional_followup,
                                           positional_followup_at_time_limit, step_equity)
 from ideas.ideas.messages import render
-from ideas.ideas.params import load_params
+from shared.contracts.ideas_params import load_params
 from ideas.ideas.policy import apply_notification_budget
 from shared.session import IST
 from shared.contracts.bar import Bar

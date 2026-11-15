@@ -33,7 +33,7 @@ def settings(params: dict | None = None) -> dict:
     """``intraday_regime`` from config/ideas.yaml; unreadable -> defaults (labels on)."""
     try:
         if params is None:
-            from ideas.ideas.params import load_params
+            from shared.contracts.ideas_params import load_params
             params = load_params()
         block = params.get("intraday_regime") or {}
         return {"max_age_minutes": float(block.get("max_age_minutes", DEFAULTS["max_age_minutes"]))}

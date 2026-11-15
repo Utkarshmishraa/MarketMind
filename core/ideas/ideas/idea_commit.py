@@ -20,7 +20,7 @@ from ideas.ideas.evidence import compute_outcome, entry_event
 from ideas.ideas.idea_rows import bar_minutes, idea_from_stored
 from ideas.ideas.index_targets import NIFTY as NIFTY_TARGET, index_spots
 from ideas.ideas.lifecycle import STAGED_FAMILIES, Idea, IdeaEvent
-from ideas.ideas.params import QuoteAgeNotConfigured, quote_max_age_seconds
+from shared.contracts.ideas_params import QuoteAgeNotConfigured, quote_max_age_seconds
 from ideas.ideas.policy import apply_notification_budget
 from shared.session import IST
 from ideas.ideas.store import WITHDRAWN

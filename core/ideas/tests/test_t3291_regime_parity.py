@@ -27,7 +27,7 @@ from ideas.ideas import regime_window as rw
 from backtest.core.data import resample
 from ideas.ideas.bar_reads import five_minute_start
 from ideas.ideas.option_lane import config_hash, qualify, qualify_read
-from ideas.ideas.params import load_params
+from shared.contracts.ideas_params import load_params
 from shared.session import IST
 from shared.contracts.bar import Bar
 

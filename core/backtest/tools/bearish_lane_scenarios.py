@@ -55,7 +55,7 @@ class Candle:
 def live_scenarios() -> dict:
     """{S1, S3: the live registry's Scenario} (config/ideas.yaml option_lane.scenarios); ValueError when one is missing or invalid."""
     from ideas.ideas.option_lane.scenarios import registry
-    from ideas.ideas.params import load_params
+    from shared.contracts.ideas_params import load_params
     book = registry.load(load_params())
     if book is None:
         raise ValueError("option_lane.scenarios is absent from config/ideas.yaml")

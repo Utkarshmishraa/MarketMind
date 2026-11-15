@@ -20,7 +20,7 @@ from backtest.core import engine, load_config
 from backtest.outcomes import MARKET, STOP, STOP_NEXT_OPEN, entry_fill, label_option_trade
 from backtest.splits import load_validation
 from shared.contracts.option_contract import Contract
-from ideas.ideas.params import load_params, plan_exit_spec
+from shared.contracts.ideas_params import load_params, plan_exit_spec
 from shared.session import IST
 from shared.contracts.bar import Bar
 from ideas.ideas.option_levels import level_inputs, levels_from_inputs

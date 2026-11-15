@@ -194,7 +194,7 @@ def test_the_after_close_check_replays_each_scenario_trigger_and_warns_on_a_stat
     rows = rlc.judged_scenarios(live, DAY.isoformat())
     assert rows and "bullish_transition" in {r["state"] for r in rows}
     params = _params(SCENARIOS)
-    monkeypatch.setattr("ideas.ideas.params.load_params", lambda *a, **k: params)
+    monkeypatch.setattr("shared.contracts.ideas_params.load_params", lambda *a, **k: params)
     monkeypatch.setattr(rlc, "stored_five_minute", lambda data_dir=None: resample(minute, 5))
     with caplog.at_level(logging.WARNING, logger=rlc.__name__):
         assert rlc.run(["--session", DAY.isoformat(), "--ideas-db", str(db)]) == 0

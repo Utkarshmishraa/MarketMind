@@ -27,7 +27,7 @@ from ideas.candles import UTC, Candle
 from ideas.ideas.equity import daily_contexts
 from ideas.ideas.options import premium_levels
 from shared.contracts.option_contract import Contract
-from ideas.ideas.params import load_params
+from shared.contracts.ideas_params import load_params
 from ideas.ideas.series import atr, session_vwap
 from shared.session import IST
 from shared.contracts.bar import Bar

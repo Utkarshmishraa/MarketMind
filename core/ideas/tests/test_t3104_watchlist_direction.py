@@ -4,7 +4,7 @@ now follows the level actually broken and the day's move; a mixed day names both
 from __future__ import annotations
 
 from ideas import tomorrow_watchlist as tw, tomorrow_watchlist_read as twr
-from ideas.ideas.params import load_params
+from shared.contracts.ideas_params import load_params
 from ideas.tests.test_t2771_tomorrow_watchlist import _bars
 
 PARAMS = load_params()

@@ -39,7 +39,7 @@ from ideas.ideas.next_up import NextUpScanner
 from ideas.ideas.option_lane.live import LiveLane
 from shared.contracts.option_contract import Contract
 from ideas.ideas.paper_trial_pass import PaperTrialPass
-from ideas.ideas.params import load_params
+from shared.contracts.ideas_params import load_params
 from ideas.ideas.picks import OPEN_STATUSES
 from ideas.ideas.stream_leases import StreamLeases
 from ideas.ideas.scan import rank_universe

@@ -35,7 +35,7 @@ from shared.observability.ops_minutes import counts_as_server_error, minute_stat
 from shared.observability.percentile import nearest_rank
 from shared.observability.redact import redact_text
 
-from ideas.ideas import params
+from shared.contracts import ideas_params as params
 
 _log = logging.getLogger("ideas.ops_board")
 

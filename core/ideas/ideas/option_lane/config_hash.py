@@ -48,7 +48,7 @@ def scenario_facts(params: dict) -> dict:
 def main(argv=None) -> int:
     from ideas.ideas.option_lane.qualify import QualifyConfigError
     from ideas.ideas.option_lane.scenarios.registry import ScenarioConfigError
-    from ideas.ideas.params import load_params
+    from shared.contracts.ideas_params import load_params
     args = list(sys.argv[1:] if argv is None else argv)
     if "--scenarios" in args:
         try:

@@ -13,7 +13,7 @@ from datetime import datetime
 from pathlib import Path
 
 from ideas.ideas import backtest_gate, risk_gate
-from ideas.ideas.params import load_params
+from shared.contracts.ideas_params import load_params
 from ideas.ideas.policy import apply_notification_budget
 from shared.session import IST
 from ideas.tests.test_backtest_gate import (BT, GATE, LAYER, PROMOTING_RISK, RISK,  # noqa: F401

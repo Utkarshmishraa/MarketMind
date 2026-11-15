@@ -16,7 +16,7 @@ from fastapi.testclient import TestClient
 
 from ideas import bar_source, runtime_switches
 from shared.observability.service_token import HEADER, LOOPBACK_WRITE_HEADER
-from ideas.ideas.params import load_params
+from shared.contracts.ideas_params import load_params
 from ideas.ideas.pacing import PassTuning
 from ideas.ideas.stream_leases import pick_lease_max
 from ideas.storage import Repository

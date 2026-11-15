@@ -10,7 +10,7 @@ import sqlite3
 import pytest
 
 from ideas import aiad_validation, rule_version
-from ideas.ideas import params as ideas_params
+from shared.contracts import ideas_params
 from ideas.ideas.store import IdeaStore
 from shared.observability import provenance
 from ideas.tests.test_monitor_links import at, make_idea

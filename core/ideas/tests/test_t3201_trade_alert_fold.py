@@ -12,7 +12,7 @@ from ideas.alerts.facts import LIQUIDITY_WORSENED
 from ideas.ideas.messages import exit_plan_line
 from ideas.ideas.options import premium_levels
 from shared.contracts.option_contract import Contract
-from ideas.ideas.params import load_params
+from shared.contracts.ideas_params import load_params
 from shared.session import IST
 from ideas.ideas.store import IdeaStore
 

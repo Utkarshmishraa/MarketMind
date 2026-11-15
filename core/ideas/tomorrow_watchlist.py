@@ -691,7 +691,7 @@ def track(store, ledger, session: date, now: datetime) -> dict | None:
 
 # ── CLI ───────────────────────────────────────────────────────────────────────────────────────────────────────────────
 def _inputs(trading_db, now: datetime) -> dict:
-    from ideas.ideas.params import load_params
+    from shared.contracts.ideas_params import load_params
     return {"now": now, "cfg": load_settings(), "params": load_params(), "fno": fno_names(),
             "evidence_inputs": type_evidence_inputs(trading_db)}
 

@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 from ideas.ideas import levels as lv
 from ideas.ideas.equity import DailyContext, flash_levels
 from shared.contracts.option_contract import Contract
-from ideas.ideas.params import load_params
+from shared.contracts.ideas_params import load_params
 from ideas.ideas.router import build_router
 from shared.session import IST
 from ideas.ideas.option_levels import atr_levels

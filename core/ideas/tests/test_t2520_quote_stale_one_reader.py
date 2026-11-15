@@ -1,5 +1,5 @@
 """T-2520: ONE reader of the quote stale limit (ideas.yaml monitoring.quote_stale_seconds; settings registry
-alerts.quote_stale): ideas.ideas.params.quote_stale_seconds. The board's data chip (ops_board), the config facts the pages read
+alerts.quote_stale): shared.contracts.ideas_params.quote_stale_seconds. The board's data chip (ops_board), the config facts the pages read
 (config_context) and the monitor all use it, and a missing or invalid value fails closed with its reason. SIMULATED configs; fixed clock."""
 from __future__ import annotations
 
@@ -14,8 +14,8 @@ import yaml
 
 from ideas import config_context as cc, ops_board
 from ideas.ideas import monitor
-from ideas.ideas import params as idea_params
-from ideas.ideas.params import quote_stale_seconds
+from shared.contracts import ideas_params as idea_params
+from shared.contracts.ideas_params import quote_stale_seconds
 from ideas.operations import Operations
 from ideas.storage import Repository
 from ideas.tests.test_t1216_ops_board import STATUS, ai_down, summary_with

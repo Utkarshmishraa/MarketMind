@@ -940,7 +940,7 @@ class IdeaStore:
             ready_cfg = None
         else:   # T-1353 / T-1354: files only, before the transaction; unreadable -> rules off, labels on
             try:
-                from ideas.ideas.params import load_params
+                from shared.contracts.ideas_params import load_params
                 params = load_params()
             except Exception as exc:  # noqa: BLE001 - T-3111: never silent: logged, and a monitoring alert (monitor.monitoring_causes)
                 params = {}

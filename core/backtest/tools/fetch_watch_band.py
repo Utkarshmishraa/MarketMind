@@ -251,7 +251,7 @@ def plan(sessions: list[date], db: Path, out: Path, today: date, *, state: Path 
 
 
 def _params() -> dict:
-    from ideas.ideas.params import load_params
+    from shared.contracts.ideas_params import load_params
     return load_params()
 
 

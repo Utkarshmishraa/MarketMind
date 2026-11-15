@@ -21,7 +21,7 @@ import yaml
 
 import shared.session
 from ideas import loop_watchdog, loopback_url
-from ideas.ideas import params as params_module
+from shared.contracts import ideas_params as params_module
 from ideas.ideas import service as service_module
 from ideas.ideas.service import IdeasService
 

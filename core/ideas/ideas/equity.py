@@ -106,7 +106,7 @@ _CONFIG_CACHE: dict = {}
 
 def _configured_lookback() -> int:
     """equity.breakout.lookback_sessions from config/ideas.yaml, re-read when the file changes (mtime)."""
-    from ideas.ideas.params import DEFAULT_PATH, load_params
+    from shared.contracts.ideas_params import DEFAULT_PATH, load_params
     stamp = DEFAULT_PATH.stat().st_mtime_ns
     if _CONFIG_CACHE.get("stamp") != stamp:
         _CONFIG_CACHE.update(stamp=stamp, lookback=int(load_params()["equity"]["breakout"]["lookback_sessions"]))

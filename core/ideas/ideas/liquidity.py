@@ -39,7 +39,7 @@ from urllib.parse import quote as _url_quote
 from datetime import date, datetime
 
 from ideas.ideas import ports
-from ideas.ideas.params import QuoteAgeNotConfigured, quote_max_age_seconds
+from shared.contracts.ideas_params import QuoteAgeNotConfigured, quote_max_age_seconds
 from shared.contracts.numeric import finite_number as _num
 from quote_tape import DESK_TAPE_FILE, TAPE_FILES, QuoteTape, TapeReplay
 from single_flight import Flight, SingleFlight

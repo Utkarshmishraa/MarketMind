@@ -55,7 +55,7 @@ def settings(params: dict | None = None) -> dict:
     """``direction_arbiter`` from config/ideas.yaml. Unreadable or unknown: the rule is off (labels still on)."""
     try:
         if params is None:
-            from ideas.ideas.params import load_params
+            from shared.contracts.ideas_params import load_params
             params = load_params()
         block = params.get("direction_arbiter") or {}
         rule = str(block.get("rule", "off"))

@@ -65,7 +65,7 @@ IMPLEMENTATION_FILES = (
     "shared/contracts/broker_mis.py",   # T-2235: cash_short reads the MIS square-off times through it (T-1642)
     "shared/session.py", "option_charges.py", "quote_tape.py", "ideas/ideas/cash_short.py", "ideas/ideas/equity.py",
     "ideas/ideas/evidence.py", "ideas/ideas/lifecycle.py",
-    "ideas/ideas/options.py", "ideas/ideas/params.py",
+    "ideas/ideas/options.py", "shared/contracts/ideas_params.py",
     "ideas/ideas/series.py", "ideas/ideas/simulate.py",
     "shared/contracts/bar.py", "shared/contracts/option_contract.py",   # T-3022: the Bar and Contract types (moved from ideas)
     "shared/contracts/numeric.py", "ideas/reward_risk.py",   # T-1522: the backtest now calls the one parser / R:R helper
@@ -395,7 +395,7 @@ def _config_source(name: str, path: Path) -> bytes:
         return b"<missing>"
     data = parse_yaml(path.read_bytes(), str(path))
     if name == "ideas.yaml" and isinstance(data, dict):
-        from ideas.ideas.params import ROUTING_ONLY_BLOCKS, UNVERSIONED_BLOCKS
+        from shared.contracts.ideas_params import ROUTING_ONLY_BLOCKS, UNVERSIONED_BLOCKS
         data = {k: v for k, v in data.items()
                 if k not in UNVERSIONED_BLOCKS + ROUTING_ONLY_BLOCKS + GATE_UNREAD_IDEAS_BLOCKS}
     return _canonical_json(data)

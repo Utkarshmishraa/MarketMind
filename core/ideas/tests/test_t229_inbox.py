@@ -257,7 +257,7 @@ def test_migrations_on_a_copy_of_an_old_database(tmp_path, pinned):
 
 def test_monitoring_timings_do_not_change_the_idea_or_gate_config_version(tmp_path):
     """Tuning monitoring: changes no idea, cell or verdict, so neither version hash (nor the T-225 cache) moves."""
-    from ideas.ideas.params import DEFAULT_PATH, load_params, versioned_bytes
+    from shared.contracts.ideas_params import DEFAULT_PATH, load_params, versioned_bytes
     raw = DEFAULT_PATH.read_bytes()
     tuned = tmp_path / "ideas.yaml"
     tuned.write_bytes(raw.replace(b"after_activation_minutes: 30", b"after_activation_minutes: 45"))

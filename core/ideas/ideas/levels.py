@@ -21,7 +21,7 @@ from ideas.ideas.equity import DailyContext, daily_contexts, flash_levels
 from ideas.ideas.lifecycle import Idea, manage_exits
 from ideas.ideas.options import premium_floor_levels, sessions_to_expiry
 from shared.contracts.option_contract import Contract
-from ideas.ideas.params import load_params
+from shared.contracts.ideas_params import load_params
 from shared.session import IST
 from shared.contracts.bar import Bar
 from ideas.ideas.simulate import session_close_at

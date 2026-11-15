@@ -68,7 +68,7 @@ def test_the_lines_judge_with_the_live_registry_entries():
 
 
 def test_the_live_veto_is_unchanged():
-    from ideas.ideas.params import load_params
+    from shared.contracts.ideas_params import load_params
     params = load_params()["option_lane"]
     assert params["qualification"]["by_regime"]["downtrend"] in ("off", False)
     assert params["scenarios"]["baseline"]["mapping"]["downtrend"] == "veto"

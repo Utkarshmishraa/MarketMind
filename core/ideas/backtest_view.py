@@ -126,7 +126,7 @@ def retry_settings(params: dict | None = None) -> tuple[float, float]:
     ops.backtest_view_retry); DEFAULT_RETRY, said in the log, when the block is missing or out of range."""
     try:
         if params is None:
-            from ideas.ideas.params import load_params
+            from shared.contracts.ideas_params import load_params
             params = load_params()
         block = params[RETRY_KEY]
         first, most = float(block["first_seconds"]), float(block["max_seconds"])

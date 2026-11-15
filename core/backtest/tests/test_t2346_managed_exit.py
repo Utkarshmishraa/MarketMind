@@ -6,7 +6,7 @@ from datetime import date, datetime, time, timedelta
 
 import shared.session
 from shared.contracts.option_contract import Contract
-from ideas.ideas.params import plan_exit_spec
+from shared.contracts.ideas_params import plan_exit_spec
 from shared.session import IST
 from shared.contracts.bar import Bar
 from backtest.core import engine, load_config, stats

@@ -63,7 +63,7 @@ def lane_regime_bars(params: dict | None = None) -> int:
     """T-3294: THE regime window of the options lane, its replay and its matrix: ``regime_bars`` of
     option_lane.qualification (ideas.ideas.option_lane.qualify.settings on config/ideas.yaml, or on ``params``)."""
     from ideas.ideas.option_lane import qualify
-    from ideas.ideas.params import load_params
+    from shared.contracts.ideas_params import load_params
     cfg = qualify.settings(params if params is not None else load_params())
     if cfg is None:
         raise ValueError("option_lane.qualification is off: the lane has no regime window")

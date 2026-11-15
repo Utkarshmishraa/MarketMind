@@ -18,7 +18,7 @@ from ideas.ideas import own_levels
 from ideas.ideas.equity import daily_contexts
 from ideas.ideas.index_targets import NIFTY as NIFTY_TARGET
 from ideas.ideas.lifecycle import open_idea
-from ideas.ideas.params import load_params
+from shared.contracts.ideas_params import load_params
 from shared.contracts.bar import Bar
 from ideas.ideas.idea_rows import idea_from_stored
 from ideas.ideas.store import OWN_LEVELS_KEY, IdeaStore

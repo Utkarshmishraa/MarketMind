@@ -76,7 +76,7 @@ def wants_symbol(row: dict, symbol: str) -> bool:
 def _route_params() -> dict:
     """The route's plan exit (ideas params, early_exit.yaml time_stop): read once per process."""
     if "p" not in _PARAMS:
-        from ideas.ideas.params import load_params
+        from shared.contracts.ideas_params import load_params
         _PARAMS["p"] = load_params()
     return _PARAMS["p"]
 

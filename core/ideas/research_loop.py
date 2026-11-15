@@ -682,7 +682,7 @@ def proof_rule(ledger: PaperLedger, families: list[dict] | None):
     ``families`` (the backtest family rows; None = unreadable: nothing is proven). None when the rule is unreadable."""
     try:
         from ideas.ideas import card_readiness
-        from ideas.ideas.params import load_params
+        from shared.contracts.ideas_params import load_params
         from ideas.paper_scores import type_records_of
         cfg, records = card_readiness.settings(load_params()), type_records_of(ledger)
     except Exception as exc:  # noqa: BLE001 - the report says the rule is unreadable, never "proven"

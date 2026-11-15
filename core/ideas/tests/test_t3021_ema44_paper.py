@@ -16,7 +16,7 @@ from ideas import paper_ledger as pl
 from ideas import paper_scores, signal_router
 from ideas.ideas import liquidity, own_levels, paper_trials, policy
 from shared.contracts.option_contract import Contract
-from ideas.ideas.params import load_params
+from shared.contracts.ideas_params import load_params
 from shared.session import IST
 from shared.contracts.bar import Bar
 from ideas.ideas.idea_rows import idea_from_stored

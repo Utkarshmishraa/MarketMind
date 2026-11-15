@@ -343,7 +343,7 @@ def record_tries(config: dict, grid: list[dict] | None, name: str | None, evalua
 def proof_settings() -> dict | None:
     """The proof rule's settings; None (the verdict fails closed) when they cannot be read."""
     from ideas.ideas.card_readiness import settings
-    from ideas.ideas.params import load_params
+    from shared.contracts.ideas_params import load_params
     try:
         return settings(load_params())
     except (KeyError, TypeError, ValueError, OSError):
