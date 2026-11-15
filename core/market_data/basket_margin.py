@@ -79,10 +79,12 @@ def normalise(data, consider_positions: bool) -> dict:
 
 
 _cache: dict[tuple, dict] = {}
+_logged: dict = {"code": None}   # T-3641: the last outcome logged at warning level
 
 
 def clear_cache() -> None:
     _cache.clear()
+    _logged["code"] = None
 
 
 async def basket_margin(kite, legs: list[dict], consider_positions: bool = True, now=time.monotonic) -> dict:
@@ -102,11 +104,19 @@ async def basket_margin(kite, legs: list[dict], consider_positions: bool = True,
         value = normalise(data, consider_positions)
     except BasketMarginError as error:
         _cache[key] = {"at": now(), "error": error.code}
-        log.warning("kite_basket_margin status=%s", error.code)
+        # T-3641 (live 15 Nov: this warning every 30-90 s off-market while Kite was logged out): a "Kite login needed"
+        # answer is ONE state, logged when it starts; every repeat until an answer comes back is debug only. A rejected
+        # token reaches Kite at most once per REJECTED_TOKEN_RECHECK_S (market_data/kite.py), so a repeat is no Kite call.
+        if error.code == SESSION_INVALID and _logged["code"] == SESSION_INVALID:
+            log.debug("kite_basket_margin status=%s", error.code)
+        else:
+            log.warning("kite_basket_margin status=%s", error.code)
+        _logged["code"] = error.code
         raise
     if len(_cache) >= CACHE_MAX:   # bounded: a handful of hedges are asked at a time
         _cache.clear()
     _cache[key] = {"at": now(), "value": value}
+    _logged["code"] = OK
     log.info("kite_basket_margin status=%s", OK)
     return dict(value)
 
