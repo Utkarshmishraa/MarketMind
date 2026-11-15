@@ -140,7 +140,18 @@ STALE_SECONDS = 120.0
 
 _lock = threading.Lock()
 _cache: dict = {}   # {"at": monotonic seconds, "value": dict} or {"at": ..., "error": code}
+_last_good: dict = {}   # T-3641: {"session": fingerprint, "value": dict}, the last good answer (kept across a failure)
 _refreshing = False
+
+# T-3641 (live Sunday 15 Nov 10:30-10:48 IST: 'kite_margins_read status=SESSION_INVALID' and 'GET /kite/margins answered
+# 503' every 30-90 s): the decisions service's risk reads (risk_budget_router.kept_margins, behind every risk-day /
+# risk-budget read of the open pages) reach this route, and each read past CACHE_SECONDS sent the rejected token to Kite
+# again. A rejected Kite token never becomes valid (TokenException, https://kite.trade/docs/connect/v3/exceptions/,
+# retrieved 2026-10-23); only a login (a new token, so a new _session fingerprint) changes it. Off-market
+# (market_state_service.watched, shared.session) a held SESSION_INVALID is ONE "Kite login needed" state: no Kite call,
+# the last good answer of the same session served labelled (its own fetched_at + kite_login_needed) until a login. In
+# the watched hours the T-3277 retry stays (freshness rules apply there).
+LOGIN_NEEDED = "kite_login_needed"
 
 
 def _start_thread(fn) -> None:
@@ -156,10 +167,18 @@ def _stale_seconds() -> float:
     return mss.stale_limit(STALE_SECONDS)()
 
 
+def _off_market() -> bool:
+    """Outside the watched hours of shared.session's day (weekend, holiday, before / after the session)."""
+    from src.services import market_state_service as mss
+
+    return not mss.watched(mss.ist_now())
+
+
 def clear_cache() -> None:
     global _refreshing
     with _lock:
         _cache.clear()
+        _last_good.clear()
         _refreshing = False
 
 
@@ -179,6 +198,17 @@ def _keep(value: dict | None, code: str | None, at: float, session: str | None) 
     _cache.clear()
     _cache.update({"at": at, "value": value} if code is None else {"at": at, "error": code})
     _cache["session"] = session
+    if code is None:
+        _last_good.clear()
+        _last_good.update({"session": session, "value": dict(value)})
+
+
+def _login_needed(session: str | None) -> dict:
+    """Caller holds ``_lock``; a SESSION_INVALID is held off-market: no Kite call. The last good answer of this session,
+    labelled, else the fixed code."""
+    if _last_good.get("session") == session and _last_good.get("value"):
+        return {**_last_good["value"], LOGIN_NEEDED: True}
+    raise MarginsError(SESSION_INVALID)
 
 
 def _refresh(client: httpx.Client | None, now, session: str | None) -> None:
@@ -218,6 +248,8 @@ def margins(client: httpx.Client | None = None, now=time.monotonic) -> dict:
     with _lock:
         if _cache and _cache.get("session") != session:
             _cache.clear()   # a new login (or a changed configuration): nothing held from before it is served
+        if _cache.get("error") == SESSION_INVALID and _off_market():
+            return _login_needed(session)   # T-3641: one "Kite login needed" state, no Kite call until a login
         age = now() - _cache["at"] if _cache else None
         if age is not None and age < CACHE_SECONDS:
             if "error" in _cache:

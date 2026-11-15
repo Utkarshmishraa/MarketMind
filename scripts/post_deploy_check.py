@@ -9,6 +9,7 @@ For every service the deploy covers:
      nothing written): 200 within the wait, retried while the service warms up. Web's build stamp
      (/api/shell/machine `build`) must be the deployed commit unless the web container was not part of the deploy
      (--stamp none); the stream state read must not be 'unreadable'.
+  3. T-3533: for ai, from inside its container: the Windows host's web port refused, Ollama's 11434 open.
 Evidence (T-1459, one folder per attempt): local-data/deploy-smoke/<UTC stamp>-<sha8>/attempt.txt + result.json,
 latest.txt names it. A passed check of the live stack puts the commit at the top of good-history.txt (the one writer;
 newest first, no duplicate, 20 kept): the rollback targets.
@@ -25,6 +26,7 @@ import subprocess
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
@@ -86,8 +88,47 @@ def read_problem(path: str, status, body, stamp: str) -> str | None:
     return None
 
 
+# T-3533 (owner 15 Nov 2026): the ai container may reach the Windows host only on Ollama's port
+# (deploy/docker/AiHostFirewall.ps1). Checked from inside ai: the web port must be refused, Ollama's must answer (when
+# Ollama answers on the host itself; Ollama stopped is no fault of the deploy).
+OLLAMA_PORT = 11434
+_REACH = ("import socket, sys\n"
+          "for port in sys.argv[1:]:\n"
+          "    try:\n"
+          "        socket.create_connection(('host.docker.internal', int(port)), 3).close()\n"
+          "        print(port, 'open')\n"
+          "    except OSError:\n"
+          "        print(port, 'closed')\n")
+
+
+def port_open(host: str, port: int, timeout: float = 2) -> bool:
+    import socket
+    try:
+        socket.create_connection((host, port), timeout).close()
+        return True
+    except OSError:
+        return False
+
+
+def ai_host_reach(container: str, web_port: int, *, run=subprocess.run, host_open=port_open) -> str | None:
+    """Why the ai container's host reach is wrong (None = right): host:web_port refused, host:11434 open."""
+    try:
+        out = run(["docker", "exec", container, "python", "-c", _REACH, str(web_port), str(OLLAMA_PORT)],
+                  capture_output=True, text=True, timeout=30, creationflags=NO_WINDOW)
+    except (OSError, subprocess.SubprocessError):
+        return "the ai host-reach probe could not run"
+    seen = dict(line.split(None, 1) for line in (out.stdout or "").splitlines() if len(line.split()) == 2)
+    if out.returncode != 0 or set(seen) != {str(web_port), str(OLLAMA_PORT)}:
+        return "the ai host-reach probe gave no answer"
+    if seen[str(web_port)] != "closed":
+        return f"ai reaches the Windows host's port {web_port} (the AI host firewall is missing)"
+    if seen[str(OLLAMA_PORT)] != "open" and host_open("127.0.0.1", OLLAMA_PORT):
+        return f"ai cannot reach Ollama on the host's port {OLLAMA_PORT} (the AI host firewall is too strict)"
+    return None
+
+
 def check(services: list[str], base: str, prefix: str, stamp: str, wait_s: float, rows: dict[str, dict], *,
-          get=http_get, health=container_health, clock=time.monotonic, sleep=time.sleep) -> dict:
+          get=http_get, health=container_health, clock=time.monotonic, sleep=time.sleep, reach=ai_host_reach) -> dict:
     """Poll until every covered service is healthy and every key read is good, or the wait ends."""
     deadline = clock() + wait_s
 
@@ -104,6 +145,12 @@ def check(services: list[str], base: str, prefix: str, stamp: str, wait_s: float
             if h not in ("healthy", "running"):
                 pending[svc] = f"container {prefix}-{svc} is {h}"
             bad = [p for p in reads.values() if p]
+            if svc == "ai" and h in ("healthy", "running"):   # T-3533
+                web_port = urllib.parse.urlsplit(base).port or 80
+                why = reach(f"{prefix}-ai", web_port)
+                results[svc]["host_reach"] = why or "ok"
+                if why:
+                    bad.append(why)
             if bad:
                 pending[svc] = "; ".join(bad)
         return {"ok": not pending, "problems": pending, "services": results}
