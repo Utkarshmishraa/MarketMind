@@ -318,6 +318,76 @@ def collector_down_with_docker(inspect: list[dict] | None) -> float | None:
     return feed_finished
 
 
+AI_FIREWALL_STAMP = "ai-firewall.json"   # T-3642: written by AiHostFirewall.ps1 each time the rule is applied
+
+
+def ai_firewall_due(inspect: list[dict] | None, applied_at: float | None) -> str:
+    """T-3642 (pure): why the ai host firewall (T-3533) must be applied again now, '' when it need not. The rule lives
+    in the Docker Desktop VM and is lost when Docker Desktop or the WSL VM restarts by itself; Docker then starts ai
+    again (restart unless-stopped) with no rule. So a RUNNING ai container that STARTED AFTER the rule was last applied
+    (``applied_at``: the stamp's epoch, None when there is no stamp) may reach every host port. A start by a deploy or
+    `mm ai on` is followed by the apply (the stamp moves past it); a plain crash restart keeps the rule, and applying it
+    again is harmless (the script is idempotent)."""
+    for c in inspect or []:
+        labels = (c.get("Config") or {}).get("Labels") or {}
+        state = c.get("State") or {}
+        if (labels.get("com.docker.compose.service") != "ai" or str(c.get("Name", "")).lstrip("/") != f"{PROJECT}-ai"
+                or state.get("Status") != "running"):
+            continue
+        started = _docker_epoch(state.get("StartedAt", ""))
+        if started is None:
+            return "the ai container runs and its start time is unreadable"
+        if applied_at is None:
+            return "the ai container runs and the host firewall was never recorded as applied"
+        if started > applied_at:
+            return (f"the ai container started at {datetime.fromtimestamp(started, timezone.utc).isoformat()}, after the "
+                    "host firewall was last applied (Docker Desktop / the VM restarted under it)")
+    return ""
+
+
+def read_ai_firewall_stamp(state_dir: Path) -> float | None:
+    try:   # PowerShell 5.1 writes a BOM
+        return float(json.loads((state_dir / AI_FIREWALL_STAMP).read_text(encoding="utf-8-sig"))["applied_at_epoch"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def ai_firewall_command(root: Path = ROOT) -> list[str]:
+    """Known problem 3 (a child powershell.exe): the T-3533 function itself; it stops ai when the rule cannot apply."""
+    module = root / "deploy" / "docker" / "AiHostFirewall.ps1"
+    return ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
+            f". '{module}'; if (Set-MmAiHostFirewall -Project '{PROJECT}' -RepoRoot '{root}' -AiContainer "
+            f"'{PROJECT}-ai') {{ exit 0 }} else {{ exit 1 }}"]
+
+
+def ai_firewall_step(inspect: list[dict] | None, state_dir: Path, *, resting: bool, maintenance: bool, deploying: str,
+                     dry_run: bool, run=None, stop=None) -> dict:
+    """T-3642: on a Docker Desktop / VM restart (``ai_firewall_due``) apply the T-3533 rule again, at once, inside this
+    run; when that fails or cannot finish, stop ai (fail closed: news pauses, trading untouched). Never while the stack
+    rests (ai is down) or inside a deploy (its own up applies the rule). ``run(argv) -> exit code`` and ``stop(name)``:
+    the real calls are passed by ``run``; tests pass fakes. {"action": "apply"|"none", "reason", "result"}."""
+    why = "" if resting else ai_firewall_due(inspect, read_ai_firewall_stamp(state_dir))
+    if not why:
+        return {"action": "none", "reason": "the ai host firewall is applied after ai's last start (or ai is not running)"}
+    if maintenance or deploying:
+        return {"action": "none", "reason": f"{why}; a deploy is running and its up applies the rule"}
+    decision = {"action": "apply", "reason": why}
+    if dry_run or run is None:
+        decision["skipped"] = "dry run"
+        return decision
+    try:
+        code = run(ai_firewall_command())
+    except Exception as exc:   # noqa: BLE001 - a launcher failure or timeout must still close it
+        code = f"{type(exc).__name__}: {exc}"[:200]
+    if code == 0:
+        decision["result"] = "rule applied again"
+        return decision
+    if stop is not None:
+        stop(f"{PROJECT}-ai")
+    decision["result"] = f"rule NOT applied ({code}): the ai container was stopped (fail closed); scripts\\mm.ps1 ai on"
+    return decision
+
+
 def decide(rows: list[dict], state: dict, now: float, *, fail_limit: int = 3, budget: int = 3,
            on_demand: set[str] | None = None) -> tuple[list[dict], dict]:
     """Actions for this run and the new state. ``state``: {"fails": {svc: n}, "restarts": {svc: [epoch, ...]}}.
@@ -2419,6 +2489,16 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
             launch=REST.launch_hidden, state_dir=state_dir, smoke_dir=data_root.parent / "deploy-smoke")
     except Exception as exc:   # noqa: BLE001 - never breaks a watchdog run
         start_note["vm_restart_collector"] = {"action": "none", "error": f"{type(exc).__name__}: {exc}"[:200]}
+    # T-3642: a Docker Desktop / VM restart drops the ai host firewall (T-3533) while Docker starts ai again: apply it
+    # again now, or stop ai (fail closed); tests (another data root) only decide
+    try:
+        live = not dry_run and data_root == DATA_ROOT
+        ai_firewall = ai_firewall_step(
+            raw, state_dir, resting=bool(resting), maintenance=bool(paused), deploying=deploying, dry_run=not live,
+            run=lambda argv: hidden_run(argv, capture_output=True, timeout=180, check=False).returncode,
+            stop=lambda name: _docker("stop", name, timeout=60))
+    except Exception as exc:   # noqa: BLE001 - never breaks a watchdog run
+        ai_firewall = {"action": "none", "error": f"{type(exc).__name__}: {exc}"[:200]}
     paged, handles, _ = windows_kernel()
     kernel = kernel_state(paged, handles)
     if kernel["level"] == "warn":   # only then look for the holder (it opens every process)
@@ -2558,7 +2638,7 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
     if nightly_note.get("incident"):   # T-3486: a nightly launch that failed is its own incident row
         rest_incidents.append(nightly_note["incident"])
     report = {"at": stamp, "dry_run": dry_run, "perf": perf_note, "live_checks": live_checks_note, "jobs_cpu": jobs_cpu_note, "maintenance": paused, "containers": len(rows), "ai": ai_state(rows),
-              "resting": bool(resting), "rest": rest_note, "nightly": nightly_note, "start": start_note,
+              "resting": bool(resting), "rest": rest_note, "nightly": nightly_note, "start": start_note, "ai_firewall": ai_firewall,
               "deploying": deploying,
               "ai_mode": ai_host["mode"], "ai_mode_error": ai_host["error"],
               "ai_warm": model_load, "actions": actions,
@@ -2660,6 +2740,9 @@ def main(argv: list[str] | None = None) -> int:
         jc = report.get("jobs_cpu") or {}   # T-3134
         print(f"  jobs CPU: {jc.get('action')} - {jc.get('reason', jc.get('error', ''))}"
               f"{' -> ' + str(jc.get('result', jc.get('skipped', ''))) if jc.get('action') == 'update' else ''}")
+        fw = report.get("ai_firewall") or {}   # T-3642
+        if fw.get("action") == "apply" or fw.get("error"):
+            print(f"  ai host firewall: {fw.get('reason', fw.get('error', ''))} -> {fw.get('result', fw.get('skipped', ''))}")
         for a in report["actions"]:
             print(f"  {a['service']}:{a['action']} -{a['reason']}{' -> ' + a.get('result', a.get('skipped', '')) if a['action'] == 'restart' else ''}")
     return exit_code(report)

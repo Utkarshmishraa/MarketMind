@@ -7065,7 +7065,7 @@ settings:
     fo_membership = only sessions on which the underlying was derivatives-eligible (index launch dates from the NSE
     launch circulars, T-2758, the NIFTY 2001 date UNVALIDATED; NFO catalogue snapshots for stocks; sessions without a
     point-in-time list are not evaluated). T-2756: a list from NSE F&O bhavcopy files, labelled FO_LIST_MONTHLY; T-3524:
-    from every daily file since 1 Jan 2018, so a join or an exit is dated to the file day. T-3448: the same file holds the
+    from every daily file since 1 Jun 2016 (T-3562), so a join or an exit is dated to the file day. T-3448: the same file holds the
     point-in-time membership history (member vs tradable, uncertain spans bracketed); research_rules true = the research
     rules pick F&O stocks from it per signal day instead of today''s list. T-3127: lots = the dated lot NSE printed for
     each stock contract (UDiFF bhavcopies from 8 Jul 2024), so a stock that has left today''s catalogue is replayed;

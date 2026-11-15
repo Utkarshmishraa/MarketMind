@@ -172,9 +172,10 @@ engine:
     # each signal day from it (python -m backtest.research_rules night --fo-membership on|off overrides for one night).
     # T-3524 (14 Nov 2026): rebuilt from every daily NSE F&O bhavcopy file 1 Jan 2018 - 6 Nov 2026 (legacy fo*bhav.csv.zip
     # to 5 Jul 2024, UDiFF after), so the lists are dated to the file day; history.months runs from June 2016 (the research
-    # development start) and a month with no file is UNKNOWN (no answer, never bridged): June 2016 - Dec 2017 are UNKNOWN
-    # (no files in the inbox). T-3368 (board review 12 Nov 2026, quant-backtest F8: survivorship in every research stock
-    # figure): research_rules true. A signal day in an UNKNOWN month (June 2016 - Dec 2017) or an uncertain span is
+    # development start) and a month with no file is UNKNOWN (no answer, never bridged). T-3562 (15 Nov 2026): the June
+    # 2016 - Dec 2017 files fetched from the same NSE archive, so the history starts 1 Jun 2016, and the 14 renames
+    # confirmed from NSE's circulars (RENAMES) join each renamed stock's history under today's name. T-3368 (board review 12 Nov 2026, quant-backtest F8: survivorship in every research stock
+    # figure): research_rules true. A signal day in an UNKNOWN month or an uncertain span is
     # dropped and counted in the night's fo_stock_universe (never today's list in its place); with the switch off a
     # FNO_STOCKS line is graded NO EDGE at most ("survivors only").
     fo_membership:
