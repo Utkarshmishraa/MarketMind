@@ -46,6 +46,7 @@ ROUTES = {
     "/v1/second_opinion/score": "market/second_opinion", "/v1/second_opinion/train": "market/second_opinion",
     "/v1/second_opinion/model": "market/second_opinion",
     "/v1/knowledge/metrics": None, "/v1/operations/jobs": None, "/v1/operations/summary": None, "/v1/model": None,
+    "/v1/model/rounds": None,   # T-3650: the AI page's training rounds (read-only, client guard only, like /v1/model)
     "/v1/health": None, "/v1/intelligence/status": None, "/v1/intelligence/jobs/{job_id}": None,
     "/v1/intelligence/analyze": "BODY",   # the capability is the body's domain/task (INTELLIGENCE below)
 }

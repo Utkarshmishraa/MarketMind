@@ -91,8 +91,9 @@ def test_data_folders_keep_their_names_so_no_data_moves():
                 continue
             assert mount["type"] == "bind"
             if mount["source"] in ("${MARKETMIND_BOARD_DIR:?Run Run-Docker.ps1 first}", "${MARKETMIND_DEPLOY_LOG_DIR:?Run Run-Docker.ps1 first}",
-                                   "${MARKETMIND_RESEARCH_REGISTRY_DIR:?Run Run-Docker.ps1 first}"):
-                continue   # T-2358 / T-2589 / MVP 028: the docs, deploy log and research registry folders (read-only), not data folders
+                                   "${MARKETMIND_RESEARCH_REGISTRY_DIR:?Run Run-Docker.ps1 first}",
+                                   "${MARKETMIND_MODEL_EVAL_DIR:?Run Run-Docker.ps1 first}"):
+                continue   # T-2358 / T-2589 / MVP 028 / T-3650: the docs, deploy log, research registry and model eval folders (read-only), not data folders
             parts = posixpath.normpath(mount["source"].split("}/", 1)[1]).split("/")
             # the top host folder (T-1200: server-candles/<sub>); a folder BESIDE the data root keeps its "../" so it is
             # never mistaken for (or hidden as) a data-root folder

@@ -147,6 +147,12 @@ def test_services_use_private_network_health_checks_and_bounded_logs():
                 assert mount["bind"]["create_host_path"] is False
                 assert service["environment"]["MM_RESEARCH_REGISTRY"] == "/opt/mia/research-registry"
                 continue
+            if mount["source"] == "${MARKETMIND_MODEL_EVAL_DIR:?Run Run-Docker.ps1 first}":
+                # T-3650: the host's fine-tune round results, read-only, for the AI page's round cards
+                assert mount["target"] == "/var/lib/aiad-eval" and mount["read_only"] is True
+                assert mount["bind"]["create_host_path"] is False
+                assert service["environment"]["AIAD_MODEL_EVAL_DIR"] == "/var/lib/aiad-eval"
+                continue
             assert mount["source"].startswith("${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/")
             assert not mount["source"].startswith(("/etc/mia", ".env", "../"))
             assert mount["bind"]["create_host_path"] is True

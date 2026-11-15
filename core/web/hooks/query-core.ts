@@ -35,6 +35,7 @@ export const QUERY_KEYS = {
   paperToday: ['orchestrator', '/api/ideas/paper-today'] as const,   // T-3068: Backtest > Paper's live card
   paperScorecard: ['orchestrator', '/api/ideas/paper-scorecard'] as const,   // owner 12 Nov 2026: the lane's session scorecard
   aiModel: ['ai-model'] as const,   // T-1221: GET /ai/model on the server (hooks/useAiModel.ts)
+  aiRounds: ['ai-model-rounds'] as const,   // T-3650: GET /ai/model/rounds on the server (hooks/useAiRounds.ts)
   news: (params: Record<string, string | number | boolean>) => ['news', params] as const,
   // Trades (owner 8 Nov 2026: its one view is hooks/useTradesView.ts) and Market insight (hooks/useMarketInsight.ts); the
   // positions are a dataset (DATASET keys below)

@@ -951,6 +951,7 @@ services:
       AIAD_OLLAMA_DOCKER_HOST: "1"
       AIAD_OLLAMA_HOST: windows_host
       AIAD_ANALYSIS_PROVIDERS: local
+      AIAD_MODEL_EVAL_DIR: /var/lib/aiad-eval   # T-3650: the round results the AI page shows (read-only bind below)
       AIAD_NEWS_EMBED_BESIDE_MODEL: "1"   # T-3122 (owner 6 Nov): Ollama holds two models on the GPU (OLLAMA_MAX_LOADED_MODELS=2 on the host)
     volumes:
       - type: volume
@@ -965,6 +966,14 @@ services:
         read_only: true
         bind:
           create_host_path: true
+      # T-3650: the host's fine-tune round results (local-data/models/eval, written by the training runs), read-only, for
+      # the AI page's training-round cards. Scores and settings only (no secret, no model weights; checked 15 Nov 2026).
+      - type: bind
+        source: ${MARKETMIND_MODEL_EVAL_DIR:?Run Run-Docker.ps1 first}
+        target: /var/lib/aiad-eval
+        read_only: true
+        bind:
+          create_host_path: false
     healthcheck:
       test: [CMD, python, -c, "import socket; socket.create_connection(('127.0.0.1', 8766), 3).close()"]
       interval: 30s
