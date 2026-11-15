@@ -77,7 +77,9 @@ describe('Research › Test: Test a day and Test a setup on one page', () => {
     F.data = {'test-day-runs': RUNS, 'setup-test-named': NAMED};
     const html = await renderTest();
     const ids = cardIds(html);
-    for (const id of ['test-day', 'test-day-runs', 'option-lane', 'setup', 'setup-run', 'setup-runs', 'setup-compare', 'named']) expect(ids).toContain(id);
+    for (const id of ['test-day', 'test-day-runs', 'option-lane', 'setup', 'setup-run', 'named']) expect(ids).toContain(id);
+    // T-3636: Past runs and Compare appear only once there is a run (no empty boxes)
+    for (const id of ['setup-runs', 'setup-compare']) expect(ids).not.toContain(id);
     expect(ids.filter(id => id.startsWith('named'))).toEqual(['named']);
     for (const old of Object.values(OLD_TABS).filter(o => o.tab === 'test')) expect(ids).toContain(old.at);
     expect(new Set(ids).size).toBe(ids.length);   // no two cards share an id on the merged page
@@ -103,8 +105,7 @@ describe('Research › Test: Test a day and Test a setup on one page', () => {
       'setup-test-form': {groups: [], defaults: {}, does_not_change_alerts: 'This does not change your alerts.', starting_values: 'Starting values.'}};
     const visible = text(await renderTest());
     expect(visible).toMatch(/No finished run yet: the first replayed day after the close shows its options lane check here/);
-    expect(visible).toMatch(/No run yet: a setup you run here is listed with its result, newest first/);
-    expect(visible).toMatch(/Needs two finished runs: after your second run, pick any two here/);
+    expect(visible).not.toMatch(/Past runs|Compare two runs/);   // T-3636: hidden until there is a run
     expect(visible).toMatch(/No named setup yet: a setup added to your list shows here/);
   });
 });

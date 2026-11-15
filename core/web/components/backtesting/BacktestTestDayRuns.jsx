@@ -45,19 +45,28 @@ export function evidenceCoverage(summary) {
       + `${tick} tick sizes missing${lostWords}.`};
 }
 
-const dayRows = (row, summary) => {
+const COVERAGE_TONE = {complete: 'ok', partial: 'act', unknown: 'mute'};
+export const DAY_COLUMNS = Object.freeze(['Day', 'Run', 'Coverage', '']);
+
+/** T-3636 (owner 15 Nov 2026: 'Evidence coverage / Early · no stream · no tick' under every day): one table row per day,
+ *  one coverage chip on a finished day (its counts in the chip's tooltip, the coverage words said once in the card's help). */
+function DayRow({row, summary}) {
   const word = row.state === 'DONE' ? 'finished' : String(row.state || 'unknown').replace('_', ' ').toLowerCase();
-  const out = [{key: row.id, label: istDateWeekday(row.session) || row.session, value: word.charAt(0).toUpperCase() + word.slice(1), level: STATE_LEVEL[row.state], sentence: plainText(row.text),
-    action: row.canShow ? <a className="ui-btn" href={`/ideas?testRun=${encodeURIComponent(row.id)}`}>Show in Ideas</a> : null}];
-  if (row.state !== 'DONE') return out;
-  const c = evidenceCoverage(summary);
-  out.push({key: `${row.id}:coverage`, testId: 'test-day-coverage', label: 'Evidence coverage', value: c.word, level: c.state === 'complete' ? 'info' : 'watch', sentence: c.sentence});
-  if (c.state !== 'unknown') {
-    out.push({key: `${row.id}:gaps`, testId: 'test-day-gaps', label: 'Early · no stream · no tick', value: `${c.early} · ${c.stream} · ${c.tick}`,
-      level: c.lost ? 'watch' : undefined, sentence: c.sentence});
-  }
-  return out;
-};
+  const c = row.state === 'DONE' ? evidenceCoverage(summary) : null;
+  return <tr data-testid="test-day-row" data-state={row.state} data-level={STATE_LEVEL[row.state]}>
+    <th scope="row" data-label={DAY_COLUMNS[0]}>{istDateWeekday(row.session) || row.session}</th>
+    <td data-label={DAY_COLUMNS[1]} title={plainText(row.text)}>{word.charAt(0).toUpperCase() + word.slice(1)}</td>
+    <td data-label={DAY_COLUMNS[2]}>{c ? <span className="ui-chip" data-tone={COVERAGE_TONE[c.state]} data-testid="test-day-coverage" data-coverage={c.state} title={c.sentence}>{c.word}</span> : '—'}</td>
+    <td data-label={DAY_COLUMNS[3]}>{row.canShow ? <a className="ui-btn" href={`/ideas?testRun=${encodeURIComponent(row.id)}`}>Show in Ideas</a> : null}</td>
+  </tr>;
+}
+
+function DayTable({rows, summaries, testId}) {
+  return <div className={own.tableWrap}><table className={`${own.table} ${own.stackTable}`} data-testid={testId}>
+    <thead><tr>{DAY_COLUMNS.map(c => <th key={c || 'open'} scope="col">{c}</th>)}</tr></thead>
+    <tbody>{rows.map(r => <DayRow key={r.id} row={r} summary={summaries[r.id]} />)}</tbody>
+  </table></div>;
+}
 
 /** run id -> its summary, from GET /test-day/runs (its `runs` and `daily` rows). */
 export function summariesOf(body) {
@@ -68,15 +77,15 @@ export function summariesOf(body) {
   return out;
 }
 
-/** The Recorded days card: glance rows per day (a finished day also its evidence coverage and gap counts), the first days
- *  on its face, the others under "more". `summaries`: run id -> its summary (summariesOf). */
+/** The Recorded days card: a compact table, one row per day with one coverage chip, the first days on its face, the others
+ *  under "more". `summaries`: run id -> its summary (summariesOf). */
 export function recordedDaysCard(shown, provenance, summaries = {}) {
-  const rows = shown.map(row => dayRows(row, summaries[row.id]));
-  const list = (part, testId) => <GlanceRows scope="test-day-runs" label="Recorded days" testId={testId} rows={part} />;
   return {id: 'test-day-runs', title: 'Recorded days', urgency: 'info', count: shown.length, provenance,
-    help: 'One row per recorded trading day: whether its replay ran and what it found; a finished day opens in Ideas.',
-    body: rows.length ? list(rows.slice(0, DAYS_IN_CARD).flat(), 'test-day-runs') : <p className={own.line} title={REVIEW.TEST_DAY_TEXT.none}>No day tested yet: each trading day is replayed by itself after the close and shows here.</p>,
-    full: rows.length > DAYS_IN_CARD ? list(rows.slice(DAYS_IN_CARD).flat(), 'test-day-runs-more') : undefined};
+    help: 'One row per recorded trading day: whether its replay ran and how complete its evidence was (Complete, Partial, Not stated; '
+      + 'a chip\'s tooltip counts what was asked too early, never on the stream or missing a tick size); a finished day opens in Ideas.',
+    body: shown.length ? <DayTable rows={shown.slice(0, DAYS_IN_CARD)} summaries={summaries} testId="test-day-runs" />
+      : <p className={own.line} title={REVIEW.TEST_DAY_TEXT.none}>No day tested yet: each trading day is replayed by itself after the close and shows here.</p>,
+    full: shown.length > DAYS_IN_CARD ? <DayTable rows={shown.slice(DAYS_IN_CARD)} summaries={summaries} testId="test-day-runs-more" /> : undefined};
 }
 
 const ABOUT = 'Each trading day runs by itself after the close, and the button runs any recorded day: the real idea lanes in the jobs container (temporary stores, no Kite, no orders).';
