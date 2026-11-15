@@ -553,6 +553,12 @@ def label_horizon(family: str, labelling: dict) -> str:
     return f"{int((labelling or {}).get('horizon_sessions', 2))}_SESSIONS"
 
 
+def equity_horizon_sessions(params: dict) -> dict[str, int]:
+    """T-1581 / T-3023: the sessions the stock layer labels each idea horizon over (the live time limit,
+    ideas.ideas.lifecycle.time_limit_sessions), for the run's metadata; the CLI reads them here, not from ideas."""
+    return {h: time_limit_sessions(h, params) for h in ("FLASH", "SHORT_TERM", "INTRADAY")}
+
+
 def family_horizon(family: str, side: str | None, labelling: dict, params: dict) -> dict:
     """T-2874: the horizon one family's (and side's) trades are labelled over, from config, for the report rows. A stock
     family (EQUITY layer) uses the idea's own holding period (T-1581: a BUY is a Flash idea, ideas.yaml

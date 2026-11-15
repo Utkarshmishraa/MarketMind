@@ -52,7 +52,7 @@ def anchor(row: dict, value: str) -> time:
 # ── H4: the live cost-share formula ──────────────────────────────────────────────────────────────────────────────
 
 def cost_share_pct(row: dict, costs: dict) -> float | None:
-    from ideas.ideas import trade_costs
+    from shared.contracts import trade_costs
     qty = int(row.get("lot_size") or 0)
     reward = (float(row["t1"]) - float(row["entry"])) * qty
     if qty <= 0 or reward <= 0:

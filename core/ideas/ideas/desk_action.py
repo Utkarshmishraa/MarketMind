@@ -414,7 +414,7 @@ def plan_cost(item: dict, costs: dict | None = None) -> list[int] | None:
     the T1 gain, and the sessions behind the cell read. Numbers only (T-3115: a day holds 180 alert rows; the words are
     lib/position-levels.js ideaCostText). ``costs``: costs.yaml, read once by a list. None: not an option, no T1 yet, or no
     measurement of its own class."""
-    from ideas.ideas import trade_costs
+    from shared.contracts import trade_costs
     from ideas.risk_budget import load_costs
     if kind_of(item) != "OPTION":
         return None
