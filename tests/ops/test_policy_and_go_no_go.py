@@ -71,7 +71,7 @@ class FakeEnv(go_no_go.Env):
     def __init__(self, routes=None, deployed=SHA, origin=SHA, disk=500.0, hostname="LAPTOP-33V4IGM1", clock_offset=0.0,
                  rows=None, ai=None, ai_host=None):
         self.routes = {
-            "/dashboard": (200, None),
+            "/home": (200, None),
             "/api/ideas/health": (200, {**GOOD_HEALTH, "version": {"commit": deployed[:8]}}),
             "/api/ideas/view/system/readiness": (200, readiness_view()),
             "/api/ideas/contract-facts": (200, {"symbols": {"NIFTY": {"state": "FRESH"}}}),
@@ -192,7 +192,7 @@ def test_web_origin_unreachable_is_no_go_fail_closed(capsys):
     env.routes = {}
     code, out = verdict(env, capsys)
     assert code == 1
-    for needle in ("/dashboard HTTP no answer", "version unreadable", "readiness view could not be read",
+    for needle in ("/home HTTP no answer", "version unreadable", "readiness view could not be read",
                    "batch-health HTTP no answer"):
         assert needle in out, needle
 

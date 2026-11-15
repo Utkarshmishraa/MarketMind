@@ -96,11 +96,11 @@ test('first content is a fresh card with data, a Desk row or the chart; a loadin
   assert.equal(hasDataShown(doc({cards: [['ok', 'Market']]})), false);   // the title alone
   assert.equal(hasDataShown(doc({cards: [['ok', words]]})), true);
   assert.equal(hasDataShown(doc({oldRows: true})), false);   // T-1758: the framed old Desk's rows no longer count
-  assert.equal(hasDataShown(doc({reactRows: true})), true);   // T-1645: the React Desk (the default /orchestrator) has no frame
+  assert.equal(hasDataShown(doc({reactRows: true})), true);   // T-1645: the React Desk (the default /ideas) has no frame
   assert.equal(hasDataShown(doc({chart: true})), true);
 });
 
-// T-2008 (perf probe 29 Oct: /personal-trades settled 10.5-13.7 s, 12-15 reads of /personal/prices, slowest read
+// T-2008 (perf probe 29 Oct: /trades settled 10.5-13.7 s, 12-15 reads of /personal/prices, slowest read
 // < 0.6 s; 1.2 s once no position was open): the open positions' live prices are read every 1 s, so each repeat started
 // inside the quiet gap and the page "loaded" until a timer slipped. The beacon's rule (core/web/lib/poll-repeat.cjs).
 test('a path polling every 1 s after its first answer does not keep the page loading (old: the last poll)', async () => {

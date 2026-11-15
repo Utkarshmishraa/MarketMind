@@ -56,7 +56,7 @@ test('the live smoke compares with the last PASSED full run of the live stack, n
     assert.equal(dev.baseline, null);                                      // the dev stack is not compared with live
     assert.equal(dev.lastGood, first.out);
 
-    const hotfix = smoke(repo, 'abab4444cdcd', 0, {pages: '/orchestrator'});
+    const hotfix = smoke(repo, 'abab4444cdcd', 0, {pages: '/ideas'});
     assert.equal(hotfix.baseline, path.join(first.out, 'result.json'));
     assert.equal(hotfix.lastGood, first.out);                              // a few pages are not a full baseline
 

@@ -42,9 +42,9 @@ export PW_WORKERS="$(heavy_pw_workers "${PW_WORKERS:-4}")"
 PORT="$(node -e "const s=require('net').createServer();s.listen(0,'127.0.0.1',()=>{console.log(s.address().port);s.close()})")" || skip "no free port"
 export PLAYWRIGHT_BASE_URL="http://127.0.0.1:$PORT"
 SERVER_LOG="$LOGDIR/next-start.log"
-# T-1208: server-rendered pages read MIA's config from the Orchestrator; the stub answers that one read with the fixture
-source "$(dirname "$0")/e2e-orchestrator-stub.sh"
-start_orchestrator_stub "$C" "$LOGDIR" || { echo "[FAIL] client e2e — no Orchestrator stub"; exit 1; }
+# T-1208: server-rendered pages read MIA's config from the ideas service; the stub answers that one read with the fixture
+source "$(dirname "$0")/e2e-ideas-stub.sh"
+start_ideas_stub "$C" "$LOGDIR" || { echo "[FAIL] client e2e — no ideas stub"; exit 1; }
 # T-788: the machine role is a fixture ("Live machine"); without it the server read the host's /etc/mia/mia.conf, and
 # the reformatted dev PC (no MIA_ROLE) rendered "Machine role not set".
 # T-1810: the build stamp is the server's run-time environment (a fixture here, as the container's in Docker)
@@ -54,13 +54,13 @@ SERVER_PID=$!
 stop_server() {
   kill -TERM -- "-$SERVER_PID" 2>/dev/null || kill -TERM "$SERVER_PID" 2>/dev/null
   wait "$SERVER_PID" 2>/dev/null
-  stop_orchestrator_stub
+  stop_ideas_stub
 }
 trap stop_server EXIT
 
 ready=0
 for _ in $(seq 1 120); do
-  if node -e "fetch(process.env.PLAYWRIGHT_BASE_URL+'/dashboard').then(r=>process.exit(r.status<500?0:1),()=>process.exit(1))" 2>/dev/null; then ready=1; break; fi
+  if node -e "fetch(process.env.PLAYWRIGHT_BASE_URL+'/home').then(r=>process.exit(r.status<500?0:1),()=>process.exit(1))" 2>/dev/null; then ready=1; break; fi
   kill -0 "$SERVER_PID" 2>/dev/null || break
   sleep 0.5
 done

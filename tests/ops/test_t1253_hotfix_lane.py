@@ -199,7 +199,7 @@ def test_the_plan_reads_the_timing_marker_of_the_real_files():
 # ---------------------------------------------------------------- web selection
 WEB = {
     "app/layout.jsx": "import Shell from '@/components/Shell';\n",
-    "app/personal-trades/page.jsx": "import TradesTable from '../../components/trades/TradesTable';\n",
+    "app/trades/page.jsx": "import TradesTable from '../../components/trades/TradesTable';\n",
     "app/news/page.jsx": "import NewsList from '@/components/NewsList';\n",
     "components/trades/TradesTable.jsx": "import {fmt} from '@/lib/format';\n",
     "components/NewsList.jsx": "export default function NewsList() {}\n",

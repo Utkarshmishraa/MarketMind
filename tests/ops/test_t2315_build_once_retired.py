@@ -19,12 +19,12 @@ DELETED_FILES = (
 GONE_NAMES = (
     "GateImages.ps1", "GateBuildOnce", "Test-MmGateBuildOnce", "Invoke-MmGateBuildOnce", "Test-MmGateImageRecord",
     "GATE_BUILD_ONCE", "GATE_IMAGE_WEB_MB", "GATE_IMAGE_TAG", "CLIENT_E2E_IMAGE", "client-e2e-image.sh",
-    "gate-image-code.sh", "ORCHESTRATOR_STUB_PORT", "-ImageTag",
+    "gate-image-code.sh", "IDEAS_STUB_PORT", "-ImageTag",
 )
 CHECKED = (
     "scripts/mm.ps1", "deploy/docker/Run-Docker.ps1", "scripts/run-gate.sh", "scripts/release-gate.sh",
     "scripts/client-e2e.sh", "deploy/ops.conf", "core/config/settings_registry.yaml", "docs/COMMANDS.md",
-    "core/web/tests/e2e/support/orchestrator-stub.cjs",
+    "core/web/tests/e2e/support/ideas-stub.cjs",
 )
 
 

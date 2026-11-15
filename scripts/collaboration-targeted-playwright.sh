@@ -14,7 +14,7 @@ for spec in "$@"; do
 done
 
 source "$(dirname "$0")/nm-cache.sh"
-source "$(dirname "$0")/e2e-orchestrator-stub.sh"
+source "$(dirname "$0")/e2e-ideas-stub.sh"
 CLIENT_NM="$(nm_for "$C" "${CLIENT_NM:-}")"
 
 link_modules() {
@@ -52,7 +52,7 @@ stop_servers() {
     kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || true
     wait "$pid" 2>/dev/null || true
   done
-  stop_orchestrator_stub
+  stop_ideas_stub
   rm -rf "$LOGDIR"
 }
 trap stop_servers EXIT
@@ -60,7 +60,7 @@ trap stop_servers EXIT
 (cd "$C" && NEXT_TELEMETRY_DISABLED=1 AI_PORT=9 ORCHESTRATOR_PORT=9 TRACKER_PORT=9 ./node_modules/.bin/next build) >"$LOGDIR/client-build.log" 2>&1 || { tail -30 "$LOGDIR/client-build.log"; exit 1; }
 
 # T-1208: server-rendered pages read MIA's config from the Orchestrator; the stub answers that one read with the fixture
-start_orchestrator_stub "$C" "$LOGDIR"
+start_ideas_stub "$C" "$LOGDIR"
 (cd "$C" && exec setsid env NEXT_TELEMETRY_DISABLED=1 AI_PORT=9 ORCHESTRATOR_PORT=9 TRACKER_PORT=9 MARKETMIND_BUILD_SHA="${MARKETMIND_BUILD_SHA:-e2e0b1d5}" node server.mjs -p "$CLIENT_PORT" -H 127.0.0.1) >"$LOGDIR/client-start.log" 2>&1 & CLIENT_PID=$!
 export PLAYWRIGHT_BASE_URL="http://127.0.0.1:$CLIENT_PORT"
 wait_ready() {

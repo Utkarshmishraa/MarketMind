@@ -98,11 +98,11 @@ test('3x budget fails, over budget warns; honest closed-market 503s and failed r
   assert.deepEqual(rep.warnings, ['data read indices 700 ms over budget 500 ms']);
   assert.equal(rep.rows.length, 4);
   const over = smoke.probeOver([
-    {page: '/market-insight', settledMs: 6000, settledBudgetMs: 3000, reads: rep.rows},
-    {page: '/dashboard', settledMs: 900, settledBudgetMs: 3000, reads: [{...reads[0], ms: 2000, budgetMs: 500}]},
+    {page: '/option-chain', settledMs: 6000, settledBudgetMs: 3000, reads: rep.rows},
+    {page: '/home', settledMs: 900, settledBudgetMs: 3000, reads: [{...reads[0], ms: 2000, budgetMs: 500}]},
   ]);
   assert.deepEqual(over.map(o => [o.key, o.ms]), [
-    ['[perf] /market-insight settled', 6000], ['[perf] read atm-signals', 2000], ['[perf] read indices', 700]]);
+    ['[perf] /option-chain settled', 6000], ['[perf] read atm-signals', 2000], ['[perf] read indices', 700]]);
 });
 
 test('the probe folder keeps the newest --keep probe files plus latest.json (owner: no piling up)', () => {
@@ -134,7 +134,7 @@ function fakeApp() {
       calls.posts += 1;
       res.writeHead(422, {'Content-Type': 'application/json'}); res.end('{"detail":[]}'); return;
     }
-    if (u.pathname === '/dashboard') { res.writeHead(200, {'Content-Type': 'text/html'}); res.end(page(['/api/slow?ms=450', '/api/fast'])); return; }
+    if (u.pathname === '/home') { res.writeHead(200, {'Content-Type': 'text/html'}); res.end(page(['/api/slow?ms=450', '/api/fast'])); return; }
     if (u.pathname === '/system') { res.writeHead(200, {'Content-Type': 'text/html'}); res.end(page(['/api/candles?ms=450', '/api/fast'])); return; }
     if (u.pathname === '/static/app.js') {
       res.writeHead(200, {'Content-Type': 'application/javascript'});
@@ -180,7 +180,7 @@ async function withApp(fn, extra = {}) {
 test('probe: every page settled time and every read recorded in <stamp>.json + latest.json; read-only, exit 0', async () => {
   await withApp(async (app, dir, budgetFile) => {
     const out = path.join(dir, 'perf-probe');
-    const r = await run(['--probe', '--base', app.base, '--pages', '/dashboard', '--out', out, '--budget', budgetFile]);
+    const r = await run(['--probe', '--base', app.base, '--pages', '/home', '--out', out, '--budget', budgetFile]);
     assert.equal(r.code, 0, r.stdout);
     const files = fs.readdirSync(out).sort();
     assert.equal(files.length, 2, files.join(' '));
@@ -197,7 +197,7 @@ test('probe: every page settled time and every read recorded in <stamp>.json + l
     assert.equal(slow.status, 200);
     assert.ok(slow.bytes > 2000, JSON.stringify(slow));
     assert.equal(slow.budgetMs, 100);
-    assert.deepEqual(body.over.map(o => o.key).sort(), ['[perf] /dashboard settled', '[perf] read slow']);
+    assert.deepEqual(body.over.map(o => o.key).sort(), ['[perf] /home settled', '[perf] read slow']);
     // T-2102 (old behaviour: the probe measured the page weights and dropped them, so every page read null in the file):
     // the weights against the page's budget, the largest files and the layout shifts with the element that moved
     const perf = dash.perf;
@@ -218,16 +218,16 @@ test('probe: every page settled time and every read recorded in <stamp>.json + l
 test('smoke: a read slower than 3x its budget warns and never fails the deploy (T-1692); slowness prints first', async () => {
   await withApp(async (app, dir, budgetFile) => {
     const out = path.join(dir, 'smoke');
-    const r = await run(['--base', app.base, '--pages', '/dashboard', '--stamp', 'none', '--out', out, '--budget', budgetFile]);
+    const r = await run(['--base', app.base, '--pages', '/home', '--stamp', 'none', '--out', out, '--budget', budgetFile]);
     assert.equal(r.code, 0, r.stdout);
-    const result = JSON.parse(fs.readFileSync(path.join(out, 'result.json'), 'utf8')).results.find(x => x.page === '/dashboard');
+    const result = JSON.parse(fs.readFileSync(path.join(out, 'result.json'), 'utf8')).results.find(x => x.page === '/home');
     assert.deepEqual(result.fails, []);
     assert.ok(result.warnings.some(f => /^data read slow took \d+ ms, over 3x its budget 100 ms \(\/api\/slow\?ms=450\)$/.test(f)), result.warnings.join('\n'));
     assert.match(result.warnings[0], /^settled \d+ ms over budget 300 ms$/);   // a warning, listed first
     assert.deepEqual(fs.readdirSync(out).filter(f => f.endsWith('.png')), []);   // no screenshots (owner 24 Oct)
     const lines = r.stdout.split('\n');
-    const firstSlow = lines.findIndex(l => l.startsWith('slow /dashboard'));
-    const pageLine = lines.findIndex(l => l.startsWith('ok   /dashboard'));
+    const firstSlow = lines.findIndex(l => l.startsWith('slow /home'));
+    const pageLine = lines.findIndex(l => l.startsWith('ok   /home'));
     assert.ok(firstSlow >= 0 && firstSlow < pageLine, r.stdout);
     assert.match(lines[firstSlow], /settled \d+ ms over budget 300 ms/);
   });
@@ -266,7 +266,7 @@ test('API reads: budget = budgetMs, else apiP95Ms[service], else the read budget
 test('probe: the key API reads are timed directly (no browser needed) and named "[perf] api <service> <route>"', async () => {
   await withApp(async (app, dir, budgetFile) => {
     const out = path.join(dir, 'perf-probe');
-    const r = await run(['--probe', '--base', app.base, '--pages', '/dashboard', '--out', out, '--budget', budgetFile]);
+    const r = await run(['--probe', '--base', app.base, '--pages', '/home', '--out', out, '--budget', budgetFile]);
     assert.equal(r.code, 0, r.stdout);
     const body = JSON.parse(fs.readFileSync(path.join(out, 'latest.json'), 'utf8'));
     assert.deepEqual(body.apiReads.map(a => [a.key, a.status]), [

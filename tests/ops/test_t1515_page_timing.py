@@ -1,5 +1,5 @@
 """T-1515: the post-deploy smoke's page timing (scripts/page-timing.cjs) runs its node tests (fake page and clock, no
-live stack). Root cause of the "15.1 s /orchestrator, 15.2 s /chart" smoke figures: Playwright's networkidle never
+live stack). Root cause of the "15.1 s /ideas, 15.2 s /charts" smoke figures: Playwright's networkidle never
 fires while a page holds its event stream open, so the smoke always waited out its 15 s cap there."""
 import subprocess
 from pathlib import Path
