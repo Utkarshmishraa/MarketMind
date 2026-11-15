@@ -338,3 +338,12 @@
 .meterMark[data-tone='bear'] { background: var(--sell-text); }
 .meterAgree { grid-column: 1 / -1; font-size: 12px; color: var(--mu); overflow-wrap: break-word; }
 .meterEnds { display: flex; justify-content: space-between; margin: 4px 0 0; font-size: 11px; color: var(--mu); }
+/* Owner 16 Nov 2026: the full option chain's own section below every card. LAYOUT EXCEPTION, asked for by the owner
+   themself: it spans the full page width, an explicit exception to the vertical-card rule. Its table scrolls inside a
+   bounded box so the header row (MarketInsight.module.css .table th, sticky) stays in view; on a phone the box scrolls
+   sideways inside the section, never the page. */
+.chainSection { grid-column: 1 / -1; width: 100%; min-width: 0; margin-top: 16px; padding: 12px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--s1); }
+.chainHead { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
+.chainHead h2 { margin: 0; flex: 1 1 auto; font-size: var(--fs-title); }
+.chainBody { min-width: 0; max-width: 100%; }
+.chainBody [data-chain-scroll] { max-height: 70vh; overflow: auto; }

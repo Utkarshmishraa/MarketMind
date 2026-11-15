@@ -170,7 +170,7 @@ export const LOCATIONS = {
   lab: { q: 'q2', drawer: 'lab', where: 'Q2 Who is building positions? · Strike build-up lab drawer' },
   pvo: { q: 'q3', drawer: 'pvo', where: 'Q3 What does it cost, and how volatile is it? · Price vs OI drawer' },
   smartOi: { q: 'q2', drawer: 'smartOi', where: 'Q2 Who is building positions? · Smart OI trends drawer' },
-  chain: { q: 'q3', drawer: 'chain', where: 'Q3 What does it cost, and how volatile is it? · Full option chain drawer (T-608)' },
+  chain: { q: 'q3', where: 'Full option chain section below the cards (owner 16 Nov 2026; was a drawer, T-608)' },
   smartMoney: { q: 'ref', drawer: 'rules', where: 'Rules and reference drawer · OI-change premium flow fold (T-895: UNSOURCED flow index, out of the main tabs)' },
 };
 
@@ -198,7 +198,7 @@ describe('field checklist, v2 layout: every field is reachable at its new locati
   for (const [screen, rows] of Object.entries(CHECKLIST)) {
     const loc = LOCATIONS[screen];
     it(`${screen} -> ${loc.where}: ${rows.length} fields`, () => {
-    // T-640 keeps the complete matrix on the standalone chain screen; its v2 drawer uses the selectable compact view.
+    // T-640 keeps the complete matrix on the standalone chain screen; its section below the cards uses the selectable compact view.
     const t = screen === 'chain' || screen === 'header' ? SCREENS[screen]() : loc.q === 'all' ? ALL_Q.map(renderQuestion).join(' ') : renderScreen(loc);
       const native = screen === 'shell' ? rows.map(([orig, label]) => [orig, `from ${label}`]) : rows;
       const missing = native.filter(([, label]) => !t.includes(label)).map(([orig, label]) => `${orig} -> "${label}"`);

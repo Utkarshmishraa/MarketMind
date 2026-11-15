@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import s from './InsightScreen.module.css';
-import { DrawerLauncher, Facts, Fresh, Info, Pill, Seg, Tag, Term } from './parts';
+import { ChainLauncher, DrawerLauncher, Facts, Fresh, Info, Pill, Seg, Tag, Term } from './parts';
 import { TEACH } from './teach';
 import { ladderRows } from './OiLadder';
 import {
@@ -317,7 +317,7 @@ export function MirrorBars({ rows, empty = 'no strikes near the price yet' }) {
 // Part 9 (owner 4 Nov 2026): the separate "Easy to trade?" liquidity comparison (the contract picker, the spread / volume /
 // OI meters against the limits, the ATM ±2 quotes table) is removed; every liquidity check that decides an idea's entry
 // quality stays where it decides (the ideas service gate and the Desk's entry checks). What is left here is the contract's
-// premium and the model IV by strike, with the chain / Price vs OI / option chart drawers.
+// premium and the model IV by strike, with the Full option chain button (its section below the cards) and the Price vs OI / option chart drawers.
 export function Q3View({ ctx }) {
   const { data, frozen } = ctx;
   const chain = data.chain?.data || null;
@@ -330,7 +330,7 @@ export function Q3View({ ctx }) {
     { label: 'Premium', value: isNum(leg?.lastPrice) ? price(leg.lastPrice) : DASH, sub: 'last traded' },
   ];
   return (
-    <View answer={<AnswerCard id="q3" ctx={ctx} facts={facts} drawers={['chain', 'pvo', 'optionChart']} query={data.chain} />}>
+    <View answer={<AnswerCard id="q3" ctx={ctx} facts={facts} drawers={['pvo', 'optionChart']} extra={<ChainLauncher onOpen={ctx.actions.openChain} />} query={data.chain} />}>
       <MiCard name="iv" className={s.grow1} title={<span title={modelIvNote(chain?.iv_basis)}>{MODEL_IV_LABEL} ⓘ</span>} infoLabel="Model IV" tag={<Tag kind="MODEL" title={modelIvNote(chain?.iv_basis)} />}
         info={`${modelIvNote(chain?.iv_basis)} Per strike, calls and puts, from the loaded chain.`}>
         <IvSmile chain={chain} frozen={frozen.frozen} contract={contract} />

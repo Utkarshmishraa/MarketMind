@@ -112,7 +112,7 @@ export function ChainView({ symbols, active, setActive, chain, atm, session, now
       <DataStateBar data={chain.data} error={chain.error} loading={chain.loading} session={session} now={now}
         extra={c.oi_change_status && c.oi_change_status !== 'READY' ? <span className={s.watch}>OI change: {c.oi_change_status}</span> : null} />
       {!rows.length ? <EmptyState state="waiting" what={`the option chain for ${active}`} /> : view === 'TABLE' ? (
-        <div className={s.tableWrap}>
+        <div className={s.tableWrap} data-chain-scroll="">
           <table className={s.table}>
             <thead>
               <tr><th colSpan={5} className="center">Call</th><th className="center">Strike</th><th className="center" title="Service ATM ± 2 rule matches">Signal (ATM±2)</th><th className="center" title={modelIvNote(c.iv_basis)}>Model IV</th><th colSpan={5} className="center">Put</th></tr>
@@ -153,7 +153,7 @@ export function ChainView({ symbols, active, setActive, chain, atm, session, now
             <BtnGroup label="Side focus" value={side} onChange={setSide} options={[['BOTH', 'Both (dual)'], ['PUTS', 'Puts focus'], ['CALLS', 'Calls focus']]} />
             {side === 'BOTH' && <BtnGroup label="Metric" value={metric} onChange={setMetric} options={METRICS} />}
           </div>
-          <div className={s.tableWrap}>
+          <div className={s.tableWrap} data-chain-scroll="">
             <table className={s.table}>
               <thead><tr>
                 {side === 'PUTS' ? <><th className="center">Strike</th><th className="left">Put signals</th><th>Put OI (chg%)</th><th>LTP / chg%</th></>

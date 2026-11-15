@@ -10,13 +10,13 @@ import { beforeOpenLine } from '@/lib/ui-core/empty-words.js';
 import { DASH, isNum, lakhs, strike as fmtStrike } from './lib/format';
 import { fixed, signedNumber } from '@/lib/ui-core/money.js';
 import OiLadder from './OiLadder';
-import { ChartDrawer, DrawerLauncher, GlossaryCard, MeaningLine, Term, TermNotes } from './parts';
+import { ChainLauncher, ChartDrawer, DrawerLauncher, GlossaryCard, MeaningLine, Term, TermNotes } from './parts';
 import { checkNow } from './check-now';
 import { firstClause, leadBullets } from '@/lib/lead-bullets';
 import { CARD_MEANINGS, firstUses } from './page-words';
 import { ivCardFact } from './lib/charts';
 import { PICKER_LABELS } from './research-model';
-import { DRAWERS, TOOLS, countsWords, lotsText, pcrWindows, requestPlan, shortDate } from './model';
+import { CHAIN_SECTION, DRAWERS, TOOLS, countsWords, lotsText, pcrWindows, requestPlan, shortDate } from './model';
 import { insightScreenModel } from './screen-model';
 import { OiSymbolBlock } from './OiAnalyticsTab';
 import { useDirectionReads, useMarketInsight } from '@/hooks/useMarketInsight';
@@ -34,6 +34,7 @@ import {istDateTimeLong} from '@/lib/ist-format';
 import {layoutPhase} from '@/lib/poll-cadence';
 import {byUrgency, orderedSections} from '@/lib/urgency';
 import {useShellSession} from '@/lib/shell-session';
+import { coverageLine, recordedSymbols } from './lib/index-list';
 
 // T-1655: a drawer's own panel is downloaded when that drawer first opens, not with the page (the cards above need none).
 const panelLoading = () => <Loading label="Loading this view" />;
@@ -78,7 +79,7 @@ const MAXPAIN_WHY = 'Max pain (◇): least total option value at expiry, ATM ±2
 const LEARN_KEY = 'marketmind.mi.v2.learn';
 const {readLearn, writeLearn} = createLearnPreference(LEARN_KEY, {enabledValue: '1', disabledValue: '0'});
 
-export default function InsightScreen({ initial = {}, renderers = DEFAULT_RENDERERS, layoutToggle = null, find = null, extraCards = null }) {
+export default function InsightScreen({ initial = {}, renderers = DEFAULT_RENDERERS, layoutToggle = null, find = null, extraCards = null, indices = null }) {
   const [symbol, setSymbol] = useState(initial.index || 'NIFTY');
   const [q, setQ] = useState(initial.q || (initial.strike ? 'q3' : 'q1'));
   const [strike, setStrike] = useState(initial.strike || null);
@@ -86,6 +87,9 @@ export default function InsightScreen({ initial = {}, renderers = DEFAULT_RENDER
   // stack decides: one opened from the page replaces the others (they are closed through onClose).
   const [drawers, setDrawers] = useState(initial.pvo ? ['pvo'] : []);   // T-1062: an alert link opens Price vs OI
   const [chartRequest, setChartRequest] = useState(null);
+  // owner 16 Nov 2026: the full option chain's section below the cards (0 = closed; each open is a new stamp, so a second
+  // press scrolls to it again)
+  const [chainAt, setChainAt] = useState(0);
   const [ui, setUi] = useState({ bandWhy: '', aWhy: false, term: '', learn: false });
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => { const id = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(id); }, []);
@@ -115,8 +119,10 @@ export default function InsightScreen({ initial = {}, renderers = DEFAULT_RENDER
   const smartMoney = waiting(reads.smartMoney), chain = waiting(reads.chain), decision = waiting(reads.decision);
   useEffect(() => { if (!later && (oi.data || oi.error)) setLater(true); }, [later, oi.data, oi.error]);
   // T-996: the Direction by index card reads the four indices' rule decisions once the OI read has answered (T-1439)
-  const directionReads = useDirectionReads(SYMBOLS, later);
-  const direction = Object.fromEntries(SYMBOLS.map(x => [x, waiting(directionReads[x])]));
+  // owner 16 Nov 2026: every recorded index of the shared list (the four NSE ones while it is unread)
+  const meterSymbols = indices ? recordedSymbols(indices) : SYMBOLS;
+  const directionReads = useDirectionReads(meterSymbols, later);
+  const direction = Object.fromEntries(meterSymbols.map(x => [x, waiting(directionReads[x])]));
   // the header tabs (NIFTY · BANKNIFTY) and the other-index buttons both set ?index=; the page follows the URL
   const urlIndex = useSearchParams()?.get('index')?.toUpperCase() || null;
   const firstUrl = useRef(true);
@@ -133,6 +139,8 @@ export default function InsightScreen({ initial = {}, renderers = DEFAULT_RENDER
     setStrike: v => { setStrike(v); setChartRequest(null); },
     openDrawer: id => setDrawers(cur => [...cur.filter(x => x !== id), id]),
     closeDrawer: id => setDrawers(cur => (id ? cur.filter(x => x !== id) : [])),
+    openChain: () => setChainAt(Date.now()),
+    closeChain: () => setChainAt(0),
     openChart: (sym, k, type) => { setSymbol(sym); setStrike({ strike: k, type }); setQ('q3'); setChartRequest({ symbol: sym, strike: k, optionType: type, at: Date.now() }); setDrawers(cur => [...cur.filter(x => x !== 'optionChart'), 'optionChart']); },
     openTerm: id => setUi(u => ({ ...u, term: id })),
     closeTerm: () => setUi(u => ({ ...u, term: '' })),
@@ -164,7 +172,7 @@ export default function InsightScreen({ initial = {}, renderers = DEFAULT_RENDER
   [chartRequest, symbol, strikeKey]);
   return (
     <StaleAfterContext.Provider value={staleAfter}>
-      <InsightScreenView {...{ symbol, symbols, pair, q, strike, drawers, chartRequest: optionRequest, ui, now, actions, renderers, staleAfter, layoutToggle, find, extraCards }} placed={placed.current} drawPending={drawPending} pvoLink={initial.pvo ? { ...initial.pvo, symbol: initial.index } : null}
+      <InsightScreenView {...{ symbol, symbols, pair, q, strike, drawers, chainAt, indices, chartRequest: optionRequest, ui, now, actions, renderers, staleAfter, layoutToggle, find, extraCards }} placed={placed.current} drawPending={drawPending} pvoLink={initial.pvo ? { ...initial.pvo, symbol: initial.index } : null}
         data={{ config, catalogue, session, oi, atm, smartMoney, chain, decision, direction }} testStatus={testStatus} />
     </StaleAfterContext.Provider>
   );
@@ -198,7 +206,7 @@ export function OptionReadError({read, what}) {
 /** A read that has not answered yet (T-2561: the reads that wait for the OI answer, while it is pending). */
 const PENDING_READ = Object.freeze({ data: null, error: '', loading: true });
 
-export function optionsScreen({ symbol, symbols, pair, q, strike, ui, now, actions, renderers = DEFAULT_RENDERERS, data, staleAfter = null, testStatus = null, pvoLink = null, placed = false, find = null, drawPending = true, shellSession = null }) {
+export function optionsScreen({ symbol, symbols, pair, q, strike, ui, now, actions, renderers = DEFAULT_RENDERERS, data, staleAfter = null, testStatus = null, pvoLink = null, placed = false, find = null, drawPending = true, shellSession = null, indices = null }) {
   // T-2561: until the OI read has answered the grid shows every card with its title and its loading state (the ladder's
   // own, the ATM ±2 cards' reserved skeletons, the shared Loading); the ATM ±2 and quotes reads have not answered either,
   // so their cards say loading, never "no rows"
@@ -238,7 +246,7 @@ export function optionsScreen({ symbol, symbols, pair, q, strike, ui, now, actio
   // T-3218 (owner 7 Nov 2026): each reading card's face is ONE plain line for a call or put buyer (options-model.js); the
   // reasoning and the raw numbers are the card's drawer (its title)
   const chainData = data.chain?.data || null;
-  const meters = data.direction ? directionMeters(data.direction) : null;
+  const meters = data.direction ? directionMeters(data.direction, indices) : null;
   const leads = {
     signals: nearPriceLead(near, { closed }),
     change: changeLead(entry, { since: windowText, closed }),
@@ -342,14 +350,15 @@ export function optionsScreen({ symbol, symbols, pair, q, strike, ui, now, actio
     // (the index is picked once, above the page: NIFTY · BANK NIFTY · FIN NIFTY · MIDCAP)
     { id: 'find', title: 'Find a contract', urgency: findAct ? 'act' : 'info',
       chip: findAct ? <Chip tone="act">Settings</Chip> : null,
-      face: `${TOOLS.main.map(id => DRAWERS[id].short || DRAWERS[id].title).join(' · ')} · More tools · Kite-derived · ${DECISION_SUPPORT}`,
+      face: `${[CHAIN_SECTION.short, ...TOOLS.main.map(id => DRAWERS[id].short || DRAWERS[id].title)].join(' · ')} · More tools · Kite-derived · ${DECISION_SUPPORT}`,
       body: <div className={s.cardTools} data-testid="mi-tools">
         {find}
-        <span className={s.cardLaunchers}>{TOOLS.main.map(id => <DrawerLauncher key={id} id={id} onOpen={actions.openDrawer} />)}</span>
+        <span className={s.cardLaunchers}><ChainLauncher onOpen={actions.openChain} />{TOOLS.main.map(id => <DrawerLauncher key={id} id={id} onOpen={actions.openDrawer} />)}</span>
         <details className={s.moreTools} data-tools-more="">
           <summary>More tools</summary>
           <span className={s.cardLaunchers}>{TOOLS.more.map(id => <DrawerLauncher key={id} id={id} onOpen={actions.openDrawer} />)}</span>
         </details>
+        <p className={s.cardNote} data-index-coverage="">{coverageLine(indices)}</p>
         <p className={s.cardNote}><Term id="kite" onOpen={actions.openTerm}>Kite-derived</Term> · {DECISION_SUPPORT}</p>
       </div>,
       detail: <>{notices}<p>{PROVIDER_NOTE}</p><p>OI in units and lots · every PCR names its strike window · same stale limit as Ideas</p><p>Context only: no gate or approval counts it.</p><p>{DECISION_SUPPORT}</p></> },
@@ -411,7 +420,7 @@ export function keepCardOrder(placedIds, cards) {
 
 /** Pure render of the page from the polled queries. */
 export function InsightScreenView(props) {
-  const { symbol, drawer = null, drawers = null, chartRequest = null, ui, actions, layoutToggle = null, extraCards = null } = props;
+  const { symbol, drawer = null, drawers = null, chainAt = 0, chartRequest = null, ui, actions, layoutToggle = null, extraCards = null } = props;
   const openDrawers = drawers || (drawer ? [drawer] : []);
   const shellSession = useShellSession();
   const { ctx, kpis, cards, demoView } = optionsScreen({ ...props, shellSession });
@@ -430,8 +439,35 @@ export function InsightScreenView(props) {
           {() => drawerBody(id, ctx, chartRequest)}
         </ChartDrawer>
       ))} />
+      {chainAt ? <ChainSection ctx={ctx} openedAt={chainAt} onClose={actions.closeChain} /> : null}
       {ui.term ? <GlossaryCard id={ui.term} onClose={actions.closeTerm} /> : null}
     </main>
+  );
+}
+
+/**
+ * Owner 16 Nov 2026: the full option chain (every column it had in its popup: calls left, the strike in the middle, puts
+ * right, the ATM row marked) in its own section below every card, opened from the Full option chain button, with a Close
+ * button, scrolled into view on every open. Its table keeps its header row in view while it scrolls (a bounded scroll
+ * box); on a phone it scrolls sideways inside the section, never the page.
+ * LAYOUT EXCEPTION (owner 16 Nov 2026, asked for by the owner themself): this section spans the full page width, an
+ * explicit exception to the vertical-card rule (cards in vertical columns, no full-width rows). Do not fold it into the grid.
+ */
+export function ChainSection({ ctx, openedAt, onClose }) {
+  const { symbol, symbols, session, now, data, renderers, actions } = ctx;
+  const ref = useRef(null);
+  useEffect(() => { ref.current?.scrollIntoView?.({ block: 'start', behavior: 'smooth' }); }, [openedAt]);
+  return (
+    <section ref={ref} id="option-chain-section" className={s.chainSection} data-testid="option-chain-section" aria-label={`${CHAIN_SECTION.title} · ${symbol}`}>
+      <header className={s.chainHead}>
+        <h2>{CHAIN_SECTION.title} · {symbol}</h2>
+        <span className="ui-state">from {CHAIN_SECTION.from} · Reference only. Kite-derived.</span>
+        <button type="button" className="ui-btn" data-chain-close="" onClick={onClose}>Close</button>
+      </header>
+      <div className={s.chainBody}>
+        {renderers.chain({ symbol, symbols, setSymbol: actions.setSymbol, chain: data.chain, atm: data.atm, session, now })}
+      </div>
+    </section>
   );
 }
 
@@ -447,7 +483,6 @@ export function drawerBody(id, ctx, chartRequest) {
   if (id === 'optionChart') {
     return renderers.optionChart({ request, atm: data.atm, session, now, onOpenChart: actions.openChart });
   }
-  if (id === 'chain') return renderers.chain({ symbol, symbols, setSymbol: actions.setSymbol, chain: data.chain, atm: data.atm, session, now });
   if (id === 'confluence') return renderers.confluence({ symbol, session, now, onOpenChart: actions.openChart, compact: true });
   if (id === 'rules') { const V = QUESTION_VIEWS.ref; return <div className={s.cardQ} data-question="ref"><V ctx={ctx} /></div>; }
   return null;
