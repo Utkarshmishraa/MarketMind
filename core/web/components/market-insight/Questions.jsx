@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import s from './InsightScreen.module.css';
-import { ChainLauncher, DrawerLauncher, Facts, Fresh, Info, Pill, Seg, Tag, Term } from './parts';
+import { DrawerLauncher, Facts, Fresh, Info, Pill, Seg, Tag, Term } from './parts';
 import { TEACH } from './teach';
 import { ladderRows } from './OiLadder';
 import {
@@ -330,7 +330,7 @@ export function Q3View({ ctx }) {
     { label: 'Premium', value: isNum(leg?.lastPrice) ? price(leg.lastPrice) : DASH, sub: 'last traded' },
   ];
   return (
-    <View answer={<AnswerCard id="q3" ctx={ctx} facts={facts} drawers={['pvo', 'optionChart']} extra={<ChainLauncher onOpen={ctx.actions.openChain} />} query={data.chain} />}>
+    <View answer={<AnswerCard id="q3" ctx={ctx} facts={facts} drawers={['pvo', 'optionChart']} query={data.chain} />}>
       <MiCard name="iv" className={s.grow1} title={<span title={modelIvNote(chain?.iv_basis)}>{MODEL_IV_LABEL} ⓘ</span>} infoLabel="Model IV" tag={<Tag kind="MODEL" title={modelIvNote(chain?.iv_basis)} />}
         info={`${modelIvNote(chain?.iv_basis)} Per strike, calls and puts, from the loaded chain.`}>
         <IvSmile chain={chain} frozen={frozen.frozen} contract={contract} />
@@ -404,7 +404,7 @@ export function RefView({ ctx }) {
   );
   const weights = d.factor_notes?.weights_pct || {};
   return (
-    <View answer={<AnswerCard id="ref" ctx={ctx} facts={facts} chips={leanChip} noDelta drawers={['matrix', 'confluence']} query={data.atm} />} side={
+    <View answer={<AnswerCard id="ref" ctx={ctx} facts={facts} chips={leanChip} noDelta query={data.atm} />} side={
       <MiCard name="cutoffs" testid="mi-rule-cutoffs" className={s.grow1} title="Cut-offs" st={cardState(data.atm, ctx)} data={entry || data.atm?.data} staleAfter={ctx.staleAfter}
         info={<>Cut-offs {UNCALIBRATED}: rule score ≥ {cut.rule_score_min ?? 65} (≤ {100 - (cut.rule_score_min ?? 65)}), or ≥ {cut.short_buildup_score_min ?? 55} for a short build-up pattern; band HIGH ≥ {cut.band_high_at_least ?? 85}, MEDIUM ≥ {cut.band_medium_at_least ?? 70}; direction ≥ {dcut.direction_bullish_at_least ?? 60} / ≤ {dcut.direction_bearish_at_most ?? 40}; PCR votes ≥ {fixed(dcut.pcr_bullish_above ?? PCR_BAND.bullishAbove, 2)} / ≤ {fixed(dcut.pcr_bearish_below ?? PCR_BAND.bearishBelow, 2)}. No primary source; nothing fitted to outcomes.</>}>
         <div className={s.cutList} data-viz="cutoffs">

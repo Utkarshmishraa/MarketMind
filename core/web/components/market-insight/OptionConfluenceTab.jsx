@@ -101,7 +101,7 @@ export function ConfluenceTable({ data, filter, onOpenChart, compact = false }) 
   const rows = filterConfluence(data?.strikes, filter);
   if (compact) return <CompactConfluenceTable rows={rows} data={data} onOpenChart={onOpenChart} />;
   return (
-    <div className={s.tableWrap}>
+    <div data-table-scroll="" className={s.tableWrap}>
       <table className={s.table}>
         <thead>
           <tr><th className={s.sticky}>Strike (anchor)</th><th colSpan={6} className="center">Call (CE) contract &amp; positioning</th><th colSpan={2} className="center">Corridor flow</th>

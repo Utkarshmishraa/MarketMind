@@ -77,7 +77,8 @@ describe('T-898 M20: one meaning per build-up colour', () => {
     const atm = { ...F.ATM, data: [{ ...F.ATM.data[0], strikes_matrix: [{ ...F.ATM.data[0].strikes_matrix[1], put: { ...F.ATM.data[0].strikes_matrix[1].put, buildup: 'SHORT_BUILDUP' } }] }] };
     const html = renderToStaticMarkup(<OptionsPrint symbol="NIFTY" symbols={['NIFTY']} pair="NIFTY_BANKNIFTY" q="q2" strike={null} drawer={null} now={F.NOW}
       actions={actions} renderers={FIXTURE_RENDERERS} staleAfter={180} ui={UI} data={{ ...SCREEN_DATA, atm: F.q(atm) }} />);
-    const pills = [...html.matchAll(/data-tone="(\w+)"[^>]*title="Short buildup \(backend class\)"/g)].map(m => m[1]);
+    const cards = html.slice(0, html.indexOf('data-testid="option-tables-section"'));   // the Q2 card, not the big tables after it
+    const pills = [...cards.matchAll(/data-tone="(\w+)"[^>]*title="Short buildup \(backend class\)"/g)].map(m => m[1]);
     expect(pills.sort()).toEqual(['bear', 'bull']);                       // CE short build-up bearish, PE short build-up bullish
   });
 });

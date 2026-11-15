@@ -373,7 +373,7 @@ describe('context band and questions', () => {
   it('Part 9: Q3 keeps the premium and the model IV by strike; the separate liquidity comparison is gone', () => {
     const t = T({ q: 'q3' });
     for (const part of ['What does it cost, and how volatile is it?', 'model IV (spot, no dividend) ⓘ', '◆ MODEL', 'Contract 25000 CE', 'Premium 120.5',
-      '11.8% at ATM 25000', 'Full option chain', 'Price vs positions', 'Option chart']) expect(t).toContain(part);
+      '11.8% at ATM 25000', 'Price vs positions', 'Option chart']) expect(t).toContain(part);
     // old code: the "Easy to trade?" card's picker, spread / volume / OI meters against the limits and the ATM ±2 quotes table
     for (const gone of ['Liquidity and cost', 'Quotes · ATM ±2', 'bid 120.4', 'limit ≤ 2%', 'Cost of 1 lot', 'Spread 0.17%', 'On this snapshot']) expect(t).not.toContain(gone);
     expect(view({})).not.toMatch(/data-card="liquidity"|data-viz="liquidity"|data-viz="quotes"|data-viz="picker"/);
@@ -548,14 +548,10 @@ describe('T-608 question tabs and compact tables', () => {
     expect(q2).toMatch(/title="25050 PE: OI 79.00 L \(1,05,333 lots\), ΔOI \+1.50 L, LTP ₹120.5/);
   });
 
-  it('the wide confluence table opens as a drawer; the full chain is a button for its own section, never a drawer', () => {
-    expect(DRAWERS.chain).toBeUndefined();   // owner 16 Nov 2026: the chain's section below the cards replaced its drawer
-    expect(DRAWERS.confluence.q).toBe('ref');
-    expect(view({ q: 'q3' })).toContain('data-chain-launcher=""');
-    expect(view({ q: 'q3' })).not.toContain('data-drawer-launcher="chain"');
-    expect(view({ q: 'ref' })).toContain('data-drawer-launcher="confluence"');
-    expect(requestPlan({ q: 'ref' }).has('confluence')).toBe(false);
-    expect(requestPlan({ q: 'ref', drawer: 'confluence' }).has('confluence')).toBe(true);
+  it('the big tables are neither drawers nor card buttons (owner 16 Nov 2026: one fixed section after the cards)', () => {
+    for (const id of ['chain', 'matrix', 'confluence']) expect(DRAWERS[id]).toBeUndefined();
+    expect(view({ q: 'q3' })).not.toContain('data-chain-launcher');
+    expect(view({ q: 'ref' })).not.toMatch(/data-drawer-launcher="(confluence|matrix)"/);
     expect(requestPlan({ q: 'q4' })).toEqual(requestPlan({ q: 'ref' }));
   });
 });
@@ -594,9 +590,9 @@ describe('T-2507 L Options declutter', () => {
     const find = face(screen().cards.find(c => c.id === 'find'));
     const outside = find.replace(/<details[\s\S]*?<\/details>/, '');
     const shown = [...outside.matchAll(/data-drawer-launcher="(\w+)"/g)].map(m => m[1]);
-    expect(outside).toContain('data-chain-launcher=""');   // owner 16 Nov 2026: the full chain opens its section, first
+    expect(outside).not.toContain('data-chain-launcher');   // owner 16 Nov 2026: the big tables are the page's own section
     expect(shown).toEqual(['oi', 'optionChart']);
-    expect(text(outside)).toMatch(/Full option chain[\s\S]*Positions over time[\s\S]*Option chart/);
+    expect(text(outside)).toMatch(/Positions over time[\s\S]*Option chart/);
     expect(find).toMatch(/<details[^>]*data-tools-more=""[^>]*><summary>More tools<\/summary>/);
     expect(find).not.toMatch(/aria-label="Index pair"|aria-label="Context index"/);
     expect(Object.keys(DRAWERS)).not.toContain('oiTable');   // one strike table: the Positions by strike drawer
