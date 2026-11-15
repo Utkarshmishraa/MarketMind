@@ -72,6 +72,7 @@ JOB_WORDS = {
     "replay_catalogue": "index members + the NFO option list",
     "market_events": "results, expiries, F&O ban list",
     "pullback_outcomes": "what happened after each AI pullback read",
+    "pullback_prompt_eval": "score the AI pullback read's prompt versions on the fixed test set",
     "minute_history": "the day's 1-minute candles (F&O universe)",
     "live_reconcile": "live bars compared with Kite's candles; the day's capture check",
     "bar_parity": "per live stock family: fired on live tick bars vs fires on Kite's candles",

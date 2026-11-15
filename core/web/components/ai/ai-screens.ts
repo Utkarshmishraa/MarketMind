@@ -237,6 +237,16 @@ export function pullbackCard(ai: OpsBoardAi | undefined | null): AiCardSpec {
     {label: 'Verdict', value: str(p.verdict_record_line) || 'No record yet'},
     {label: 'Hallucinations', value: num(g.answers) ? `${fmtCount(g.hallucinations) ?? 0} of ${fmtCount(g.answers)}${rate === null ? '' : ` · ${(rate * 100).toFixed(1)} %`}` : 'No AI answer yet',
       tone: rate !== null && rate > 0 ? 'act' : undefined, sentence: str(p.hallucination_line) || undefined},
+    ...(Array.isArray(p.prompts) ? p.prompts : []).map(rec).map((v): Row => {
+      const n = num(v.called) ?? 0, h = num(v.hallucination_rate), b = num(v.brier), bb = num(v.brier_base_rate);
+      return {label: `Prompt ${str(v.version)}${v.in_use ? ' (in use)' : ''}`,
+        value: n ? `test set: right ${num(v.right) ?? 0} of ${n} · "fails" every time ${num(v.fails_right) ?? 0} of ${n}` : 'test set: no call made',
+        tone: v.no_worse_than_base_rate === false ? 'act' : undefined,
+        sentence: [b === null ? null : `Brier ${b.toFixed(3)}${bb === null ? '' : ` against ${bb.toFixed(3)} for the base rate`}`,
+          h === null ? null : `hallucinations ${(h * 100).toFixed(1)} %`,
+          num(v.p50_seconds) === null ? null : `p50 ${num(v.p50_seconds)} s, p90 ${num(v.p90_seconds)} s`,
+          str(v.why) || null].filter(Boolean).join(' · ') || undefined};
+    }),
   ];
   return {id: 'pullback', title: 'Pullback read record', rows, footer: 'Same day, read by read · the verdict is by numbers, the AI explains'};
 }

@@ -175,6 +175,21 @@ MIGRATIONS: list[tuple[int, str]] = [
         )""",
     ),
     (37, "CREATE INDEX pullback_reads_position ON pullback_reads(position_id, trigger_at)"),
+    # T-3623: each prompt version's scores on the fixed test set, and whether it replaced the version in use
+    (
+        38,
+        """CREATE TABLE pullback_prompt_runs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            version TEXT NOT NULL,
+            prompt_sha TEXT NOT NULL,
+            testset_sha TEXT,
+            model TEXT,
+            scored_at TEXT NOT NULL,
+            scores_json TEXT NOT NULL,
+            decision TEXT NOT NULL,
+            why TEXT
+        )""",
+    ),
 ]
 
 

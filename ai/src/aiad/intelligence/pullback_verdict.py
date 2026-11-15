@@ -48,6 +48,8 @@ def measure(facts: dict[str, Any]) -> dict[str, Any]:
     distance = None
     if isinstance(now, (int, float)) and isinstance(fail, (int, float)) and isinstance(atr, (int, float)) and atr > 0:
         distance = round(side * (now - fail) / atr, 2)
+    elif isinstance(wrong.get("distance_atr"), (int, float)):   # T-3623 test set: the distance in ATR, no prices kept
+        distance = round(float(wrong["distance_atr"]), 2)
     return {"minutes_left": (facts.get("time_left") or {}).get("session_minutes_left"), "atr_to_failure_level": distance}
 
 

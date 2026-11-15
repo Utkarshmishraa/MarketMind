@@ -151,6 +151,7 @@ Configured jobs (the close is `market_close_ist` in batches.yaml settings; gener
 | `decay_monitor` | `backtest.research.decay` | close + 30 min | trading days | latest | 5 min | - |
 | `alert_confidence` | `ideas.alert_confidence_job` | close + 30 min | trading days | latest | 5 min | - |
 | `pullback_outcomes` | `jobs.pullback_outcomes` | close + 30 min | trading days | latest | 15 min | market-data |
+| `pullback_prompt_eval` | `jobs.pullback_prompt_eval` | close + 30 min | trading days | latest | 55 min | - |
 | `research_loop` | `ideas.research_loop` | close + 30 min | trading days | latest | 165 min | - |
 | `fo_bhavcopy_fetch` | `backtest.tools.fo_bhavcopy` | close + 30 min | trading days | latest | 10 min | - |
 | `chain_summary` | `jobs.chain` | close + 30 min | trading days | latest | 2 min | - |

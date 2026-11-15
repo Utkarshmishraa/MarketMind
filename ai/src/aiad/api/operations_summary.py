@@ -17,7 +17,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime, timedelta, timezone
 from typing import Any
 
-from aiad.intelligence import pullback_store
+from aiad.intelligence import pullback_prompts, pullback_store
 from aiad.providers.ollama_discovery import RUNTIME_DOWN   # T-2883: the one name of "Ollama did not answer"
 
 SCHEMA ="aiad.operations_summary.v1"
@@ -355,7 +355,16 @@ def pullback_view(conn: sqlite3.Connection) -> dict[str, Any]:
     rec = pullback_store.record(conn)
     return {"record_line": pullback_store.record_line(rec), "verdict_record_line": pullback_store.verdict_record_line(rec),
             "hallucination_line": pullback_store.hallucination_line(rec), "versus_fails": rec["versus_fails"],
-            "verdict": rec["verdict"], "grounding": rec["grounding"], "model_record_line": pullback_store.model_record_line(rec)}
+            "verdict": rec["verdict"], "grounding": rec["grounding"], "model_record_line": pullback_store.model_record_line(rec),
+            "prompts": prompt_rows(conn), "registry": pullback_prompts.registry(conn)}
+
+
+def prompt_rows(conn: sqlite3.Connection) -> list[dict[str, Any]]:
+    """T-3623: each prompt version's latest test-set scores, the one in use first (aiad.intelligence.pullback_prompts)."""
+    keep = ("runs", "called", "right", "fails_right", "edge", "brier", "brier_base_rate", "hallucination_rate", "p50_seconds",
+            "p90_seconds", "no_worse_than_base_rate")
+    return [{"version": r["version"], "in_use": r["in_use"], "decision": r["decision"], "scored_at": r["scored_at"],
+             "why": r["why"], **{k: r["scores"].get(k) for k in keep}} for r in pullback_prompts.latest(conn)]
 
 
 def build(conn: sqlite3.Connection, *, queue: dict[str, Any], runtime: dict[str, Any], knowledge: dict[str, Any],
