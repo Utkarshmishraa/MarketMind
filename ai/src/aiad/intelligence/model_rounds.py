@@ -175,7 +175,7 @@ def from_track_a(rows: list[dict[str, Any]], answers: dict[str, str], gate: dict
             "test_set_words": f"{t['outputs']} explanations: the dev panel and the audit",
             "hallucinations": {"tuned model": invented(gate), **({"base model": invented(base_gate)} if base_gate else {})},
             "gate": {"passed": gate["automated_pass"],
-                     "words": (f"{'passes' if gate['automated_pass'] else 'fails'} the automated gate: verdict kept "
+                     "words": (f"{'passes' if gate['automated_pass'] else 'fails'} the automatic check: verdict kept "
                                f"{round(100 * (t['verdict_kept'] or 0), 1)} %, schema {round(100 * (t['schema'] or 0), 1)} %, "
                                f"{t['unsupported_numbers']} unsupported numbers, {t['unsupported_entities']} unsupported names, "
                                f"{t['invalid_ids']} invalid fact ids; the 50-case human read is the owner's")},
