@@ -151,9 +151,13 @@ def build(exp: Path, runs: Path, models: Path, winner: dict[str, Any] | None) ->
                     models / "panel-r3" / "audit_ids.txt", models / "setup-lessons-r2" / "lessons.jsonl", models / "panel-r3-work" / "pool.jsonl"])
     _write(exp / "dataset_hashes.json", {str(f.relative_to(models)).replace("\\", "/"): _sha(f) for f in files if f.exists()})
     a_all = _rows(data_a / "panel.jsonl") + _rows(data_a / "audit.jsonl")
+    # the exact 620 manifest: the audit's 529 + the panel's 91 items drawn from it (the panel's 109 pool items are not in it)
+    in_620 = {r["id"] for r in _rows(models / "panel-r3" / "panel.jsonl") if r["source"] == "audit"}
+    in_620 |= set((models / "panel-r3" / "audit_ids.txt").read_text(encoding="utf-8").split())
+    a_620 = [r for r in a_all if r["id"] in in_620]
     b_panel, b_audit, c_practice = _rows(data_b / "panel.jsonl"), _rows(data_b / "audit.jsonl"), _rows(data_c / "panel.jsonl")
     _write(exp / "baselines.json", {
-        "label": "AI baselines (fixed readers, no model)", "manifest_620": baselines_620(a_all),
+        "label": "AI baselines (fixed readers, no model)", "manifest_620": baselines_620(a_620), "manifest_620_n": len(a_620),
         "panel_147_all": fixed(b_panel), "panel_natural_mix": fixed([r for r in b_panel if r.get("group") == "representative"]).get("overall"),
         "panel_hard": fixed([r for r in b_panel if r.get("group") != "representative"]).get("overall"), "audit_422": fixed(b_audit),
         "track_c_practice_564": fixed(c_practice),
