@@ -10,13 +10,14 @@
 // that comes back empty keeps the last good value of the SAME key (structuralSharing gets only this key's previous data,
 // so a value is never carried across symbols); T-1145: a symbol picked (again) starts empty (its own key, gcTime 0), never
 // with another symbol's rows or its own old answer.
-import {useQuery} from '@tanstack/react-query';
+import {useQueries, useQuery} from '@tanstack/react-query';
 import {liveQueryOptions, liveResult} from '@/lib/use-live-query';
 import {insightApi as relayApi} from '@/components/market-insight/lib/api';
 import {keepLastList} from '@/components/market-insight/model';
 import {ideasBaseUrl} from '@/lib/backend-transport';
 import {fetchConfigContext} from '@/lib/config-context';
 import {QUERY_KEYS} from './query-core';
+import {indexList} from '@/components/market-insight/lib/index-list';
 
 type Params = Record<string, string | number | boolean | null>;
 type Keep = (previous: unknown, next: unknown) => unknown;
@@ -118,10 +119,21 @@ export function useMarketInsight({symbol, chainOn, decisionOn, smartMoneyOn = tr
  * key as the page's own decision read, so the picked index is one request). */
 export const DIRECTION_POLL_MS = 60_000;
 export function useDirectionReads(symbols: readonly string[], enabled: boolean) {
+  // owner 16 Nov 2026: the symbols come from the shared index list (its recorded indices), so their count can change
+  // once the list is read: one useQueries call, never a hook per symbol
+  const results = useQueries({queries: symbols.map(s => insightQuery('signals/decision', {symbol: sym(s)}, () => insightApi.decision(s), {enabled, intervalMs: DIRECTION_POLL_MS}) as any)});
   const reads: Record<string, ReturnType<typeof useInsight>> = {};
-  for (const s of symbols) {
-    // eslint-disable-next-line react-hooks/rules-of-hooks -- `symbols` is a fixed constant list: the same hooks every render
-    reads[s] = useInsight(insightQuery('signals/decision', {symbol: sym(s)}, () => insightApi.decision(s), {enabled, intervalMs: DIRECTION_POLL_MS}));
-  }
+  symbols.forEach((s, i) => {
+    const read = liveResult(results[i]);
+    const state = {data: read.data, error: read.error, loading: !read.data && !read.error, at: read.updatedAt, reload: read.refetch};
+    reads[s] = enabled ? state : {...state, data: null, error: '', loading: false};
+  });
   return reads;
+}
+
+/** Owner 16 Nov 2026: the shared index list (every index the app follows, with its recorded state) from the shell's one
+ *  config/context read (the same key, so no second request); null while it is unread. */
+export function useIndexList() {
+  const q = useQuery({queryKey: QUERY_KEYS.configContext, queryFn: () => fetchConfigContext(), staleTime: 15_000, refetchOnWindowFocus: false, retry: false});
+  return indexList(q.data);
 }

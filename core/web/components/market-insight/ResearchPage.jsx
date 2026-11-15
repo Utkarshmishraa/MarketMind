@@ -22,8 +22,10 @@ import {openAsk} from '@/lib/ask-open';
 import {parseDeepLink} from './model';
 import {MeaningLine} from './parts';
 import {CARD_MEANINGS} from './page-words';
-import {OPTIONS_INDICES_ONLY, chartHref, stockQuoteUrl, contractChartHref, contractSearchUrl, looksLikeContract, newsHref, researchFromParams, researchHref, researchPageModel, researchSymbol, symbolPicks} from './research-model';
+import {chartHref, stockQuoteUrl, contractChartHref, contractSearchUrl, looksLikeContract, newsHref, researchFromParams, researchHref, researchPageModel, researchSymbol, symbolPicks} from './research-model';
 import s from './ResearchPage.module.css';
+import {useIndexList} from '@/hooks/useMarketInsight';
+import {NOT_RECORDED, coverageLine, notRecordedLine} from './lib/index-list';
 
 // owner 30 Oct 23:40: "i want the old tool as before ... why we need charts on this page again": the Options tool is
 // the page's main screen for an index (always shown, first); no chart here, a button opens Charts.
@@ -53,14 +55,16 @@ function StockDay({subject}) {
   );
 }
 
-/** The option indices as buttons, with the links to this symbol's chart and news (one home each: Charts, News). */
-export function IndexRow({subject}) {
-  const picks = symbolPicks({});
+/** Every index of the shared list as a button (owner 16 Nov 2026: one without a recorded option chain says so), with the
+ *  links to this symbol's chart and news (one home each: Charts, News). */
+export function IndexRow({subject, indices = null}) {
+  const picks = symbolPicks({indices});
   return (
     <div className={s.picker} data-testid="research-picker">
       <div role="group" aria-label="Indices" className={s.indexRow}>
         {picks.indices.map(i => (
-          <Link key={i.symbol} href={researchHref(i.symbol)} scroll={false} className="ui-btn" aria-current={subject.symbol === i.symbol ? 'page' : undefined} data-pressed={subject.symbol === i.symbol ? 'yes' : undefined}>{i.label}</Link>
+          <Link key={i.symbol} href={researchHref(i.symbol, indices)} scroll={false} className="ui-btn" aria-current={subject.symbol === i.symbol ? 'page' : undefined} data-pressed={subject.symbol === i.symbol ? 'yes' : undefined}
+            data-index={i.symbol} data-recorded={i.recorded ? 'yes' : 'no'}>{i.label}{i.recorded ? null : <span className={s.dim}> · {NOT_RECORDED.toLowerCase()}</span>}</Link>
         ))}
       </div>
       <div className={s.indexRow}>
@@ -156,7 +160,8 @@ function ideasDetail(section) {
 export default function ResearchPage({initialParams = {}}) {
   const urlParams = useSearchParams();
   const fromUrl = researchFromParams(urlParams && urlParams.toString() ? urlParams : initialParams);
-  const subject = researchSymbol(fromUrl.symbol);
+  const indices = useIndexList();   // owner 16 Nov 2026: every index the app follows (null while unread)
+  const subject = researchSymbol(fromUrl.symbol, indices);
   const isIndex = subject.kind === 'index';
   const phase = layoutPhase(useShellSession());
 
@@ -171,21 +176,25 @@ export default function ResearchPage({initialParams = {}}) {
   }));
   // a stock: the search is its own card (option positions are recorded for the indices only)
   const findCard = {id: 'find', title: 'Find a contract', urgency: 'info', help: CARD_MEANINGS.find.help,
-    body: <div data-testid="research-find"><MeaningLine id="find" /><ContractSearch /><p className={s.dim}>{OPTIONS_INDICES_ONLY}</p></div>};
+    body: <div data-testid="research-find"><MeaningLine id="find" /><ContractSearch /><p className={s.dim} data-index-coverage="">{coverageLine(indices)}</p></div>};
+  // owner 16 Nov 2026: an index of the list without a recorded option chain gets its page, saying so in plain words
+  const notRecordedCard = {id: 'nolive', title: `${subject.label}: not recorded`, urgency: 'info',
+    body: <p data-testid="research-not-recorded">{notRecordedLine(subject)}</p>};
   return (
     <div className={s.page} data-testid="research-page" data-symbol={subject.symbol} data-kind={subject.kind}>
       <h1 className="ui-sr">Option chain · {subject.label}</h1>
-      {isIndex ? (
+      {isIndex && subject.recorded ? (
         // T-2428: one drawer scope above the picker and the options tool, so the page holds one closed drawer (the app's
         // one-drawer rule, T-1666); T-2507 L: the research cards are the tool's own grid's cards (one grid per page)
         <DrawerProvider>
-          <IndexRow subject={subject} />
+          <IndexRow subject={subject} indices={indices} />
           <section aria-label={`Option chain · ${subject.label}`} data-testid="research-options-detail">
-            <InsightScreen key={subject.symbol} find={<ContractSearch />} extraCards={cards} initial={{...parseDeepLink(urlParams || initialParams), index: subject.symbol}} />
+            <InsightScreen key={subject.symbol} find={<ContractSearch />} extraCards={cards} indices={indices} initial={{...parseDeepLink(urlParams || initialParams), index: subject.symbol}} />
           </section>
         </DrawerProvider>
       ) : (
-        <PageLayout label={`Option chain · ${subject.label}`} top={<><IndexRow subject={subject} /><StockDay subject={subject} /></>} cards={[findCard, ...cards]} />
+        <PageLayout label={`Option chain · ${subject.label}`} top={<><IndexRow subject={subject} indices={indices} />{isIndex ? null : <StockDay subject={subject} />}</>}
+          cards={isIndex ? [notRecordedCard, findCard, ...cards] : [findCard, ...cards]} />
       )}
     </div>
   );
