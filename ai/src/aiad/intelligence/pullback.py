@@ -2,16 +2,20 @@
 
 A held position's underlying came near its 20 EMA in a trend the same way. The trades service assembled the facts by
 rules and sends them here; the model answers HOLDING, FAILING or UNCLEAR, with a plain confidence word and one or two
-lines of why, each citing facts it was given. It may name a number of lots to add, up to the hard cap the host sent.
+lines of why, each citing facts it was given. It may name a number of lots to add, up to the hard cap the host sent, and
+only for a position in profit (owner's review 7 Nov 2026, final report 15 Nov section 5: never suggest averaging a loss).
 
 Checked in code, on top of the one wording guard and the figure check of `text.validate`:
   * a line that cites nothing, cites a fact that was not given, or cites a fact marked not available is rejected;
   * a figure in a line must be in the facts THAT LINE cites, so a true number from elsewhere cannot pass as support;
-  * lots above the cap, or lots on a read other than HOLDING, are rejected.
+  * lots above the cap (the host's, never above ADD_CAP_MAX), lots on a read other than HOLDING, or lots on a position at
+    a loss (its cap is 0) are rejected.
 A rejected answer is never shown: the read says it was rejected and why, and the rule facts stand.
 
 The add arithmetic (new average, breakeven, rupees at the failure level, book before and after, winner or loser) is
 computed here from the host's figures, never by the model, and the wording is ours, so "you could add" is not model text.
+A position in profit reads "This adds to a position in profit" with the new breakeven and the rupees to the failure line; a
+position at a loss reads "This lowers the average of a position at a loss" and is never told it could add.
 
 Advisory only. Nothing here reaches an order, a gate or an idea's approval; the owner decides.
 """
@@ -34,6 +38,7 @@ LINES_MIN, LINES_MAX = 1, 2
 LINE_CHARS = 220
 AI_NOT_AVAILABLE = "AI read not available"
 CAP_LABEL = "UNCALIBRATED"
+ADD_CAP_MAX = 1   # hard cap on an add, whatever the host sends (owner 7 Nov 2026: at most 1 lot)
 
 INSTRUCTIONS = (
     "A held position's underlying has come near its 20 EMA in a trend the same way. Read this one dip from the FACTS "
@@ -46,7 +51,8 @@ INSTRUCTIONS = (
     "why: one or two lines. Each line cites by name the facts it rests on, from the top-level names in FACTS. Use only "
     "figures that are in the facts that line cites. Do not cite a fact whose available is false. Do not use field "
     "names inside the sentence. tested_record says this setup has no tested edge: weigh it.\n"
-    "add_lots: a whole number from 0 to the add_cap_lots fact, and more than 0 only with HOLDING. 0 is a normal answer. "
+    "add_lots: a whole number from 0 to the add_cap_lots fact, and more than 0 only with HOLDING. add_cap_lots is 0 for "
+    "a position at a loss: never suggest adding to a loss. 0 is a normal answer. "
     "Do not write any other advice, instruction or price prediction; describe what the facts show."
 )
 
@@ -84,9 +90,22 @@ class PullbackContext(BaseModel):
     add_inputs: AddInputs | None = None
 
 
+def in_profit(inputs: AddInputs | None) -> bool:
+    """The leg is in profit at its last price, by its own side (a sold option gains when its price falls). Even = not."""
+    if inputs is None:
+        return False
+    sign = 1.0 if inputs.gains_when_price == "rises" else -1.0
+    return (inputs.last_price - inputs.avg_price) * sign > 0
+
+
+def add_cap(ctx: PullbackContext) -> int:
+    """The lots an add may name: the host's cap, at most ADD_CAP_MAX, and 0 unless the position is in profit."""
+    return min(ctx.add_cap_lots, ADD_CAP_MAX) if in_profit(ctx.add_inputs) else 0
+
+
 def evidence(ctx: PullbackContext) -> dict[str, Any]:
     """What the model sees and what its figures are checked against: the facts, its cap and the tested record."""
-    return {**ctx.facts, "add_cap_lots": ctx.add_cap_lots, "tested_record": ctx.tested_record}
+    return {**ctx.facts, "add_cap_lots": add_cap(ctx), "tested_record": ctx.tested_record}
 
 
 def text_context(ctx: PullbackContext) -> text.TextContext:
@@ -138,8 +157,9 @@ def check_answer(value: Any, ctx: PullbackContext) -> list[str]:
     lots = value.get("add_lots", 0)
     if isinstance(lots, bool) or not isinstance(lots, int) or lots < 0:
         errors.append("add_lots must be a whole number, 0 or more")
-    elif lots > ctx.add_cap_lots:
-        errors.append(f"add_lots {lots} is above the hard cap of {ctx.add_cap_lots}")
+    elif lots > add_cap(ctx):
+        errors.append(f"add_lots {lots} is above the hard cap of {add_cap(ctx)}"
+                      + ("" if not lots or in_profit(ctx.add_inputs) else ": an add is suggested only for a position in profit"))
     elif lots and read != "HOLDING":
         errors.append("add_lots must be 0 unless the read is HOLDING")
     return errors
@@ -153,38 +173,44 @@ def answer_checks(answer: str, ctx: PullbackContext) -> tuple[list[ValidationChe
 
 
 def add_block(ctx: PullbackContext, lots: int) -> dict[str, Any] | None:
-    """The add suggestion: arithmetic on the host's figures, in our own words. None when ``lots`` is 0 or a figure is
-    missing (fails closed: no suggestion rather than a partial one)."""
+    """The add line: arithmetic on the host's figures, in our own words, for one more lot (never above ``add_cap``).
+    In profit, with ``lots`` > 0: "You could add 1 lot. This adds to a position in profit", the new breakeven and the
+    rupees to the failure line. At a loss, whatever ``lots`` says: "This lowers the average of a position at a loss", the
+    same arithmetic, and no suggestion. None when a figure is missing (fails closed) or a profit read named no lots."""
     inputs = ctx.add_inputs
-    if lots <= 0 or inputs is None or inputs.price_at_failure is None or inputs.book_open_rupees is None:
+    if inputs is None or inputs.price_at_failure is None or inputs.book_open_rupees is None:
+        return None
+    winning = in_profit(inputs)
+    lots = min(lots, add_cap(ctx)) if winning else 1   # a loss: what one more lot would do, said, never suggested
+    if lots <= 0:
         return None
     sign = 1.0 if inputs.gains_when_price == "rises" else -1.0
     added = lots * inputs.lot_size
     quantity = inputs.quantity + added
     average = (inputs.avg_price * inputs.quantity + inputs.last_price * added) / quantity
     loss_at_failure = (inputs.price_at_failure - average) * quantity * sign
+    to_failure = (inputs.price_at_failure - inputs.last_price) * quantity * sign
     if inputs.option_type in ("CE", "PE") and inputs.strike is not None:
         breakeven = inputs.strike + average if inputs.option_type == "CE" else inputs.strike - average
     else:
         breakeven = average
-    winning = (inputs.last_price - inputs.avg_price) * sign >= 0
-    is_option = inputs.option_type in ("CE", "PE")
-    kind = ("adds to a winner" if winning else
-            "averages a losing option" if is_option else "averages a loser")
+    kind = "adds to a position in profit" if winning else "lowers the average of a position at a loss"
     book_after = inputs.book_open_rupees + inputs.last_price * added
     delta_before = inputs.book_delta_rupees
     delta_after = (delta_before + lots * inputs.delta_rupees_per_lot
                    if delta_before is not None and inputs.delta_rupees_per_lot is not None else None)
-    words = (f"You could add {lots} lot{'' if lots == 1 else 's'}. This {kind}: price {inputs.last_price:,.2f} against "
-             f"your average {inputs.avg_price:,.2f}. New average {average:,.2f}, breakeven {breakeven:,.2f} before "
-             f"charges, Rs {abs(loss_at_failure):,.0f} {'gain' if loss_at_failure > 0 else 'loss'} at the failure "
-             f"level. Book Rs {inputs.book_open_rupees:,.0f} before, Rs {book_after:,.0f} after.")
-    return {"lots": lots, "kind": kind, "averaging_a_loser": not winning, "new_average": round(average, 2),
-            "breakeven": round(breakeven, 2), "rupees_at_failure": round(loss_at_failure, 2),
+    plural = "" if lots == 1 else "s"
+    figures = (f"price {inputs.last_price:,.2f} against your average {inputs.avg_price:,.2f}. With {lots} more lot{plural}: "
+               f"new average {average:,.2f}, new breakeven {breakeven:,.2f} before charges, Rs {abs(to_failure):,.0f} "
+               f"{'gain' if to_failure > 0 else 'loss'} on the whole position from here to the failure line.")
+    words = (f"You could add {lots} lot{plural}. This {kind}: {figures}" if winning else
+             f"This {kind}: {figures} No add is suggested on a position at a loss.")
+    return {"lots": lots if winning else 0, "suggested": winning, "kind": kind, "averaging_a_loser": not winning,
+            "new_average": round(average, 2), "breakeven": round(breakeven, 2),
+            "rupees_at_failure": round(loss_at_failure, 2), "rupees_to_failure": round(to_failure, 2),
             "book_before": round(inputs.book_open_rupees, 2), "book_after": round(book_after, 2),
             "book_delta_before": delta_before, "book_delta_after": None if delta_after is None else round(delta_after, 2),
-            "cap_lots": ctx.add_cap_lots, "cap_label": CAP_LABEL, "words": words,
-            "tested_record": ctx.tested_record}
+            "cap_lots": add_cap(ctx), "cap_label": CAP_LABEL, "words": words, "tested_record": ctx.tested_record}
 
 
 def rejected_reason(result: IntelligenceResult) -> str | None:

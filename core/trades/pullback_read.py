@@ -10,7 +10,10 @@ Flow, on its own background task so a pass, an alert or a read never waits for i
   * the read goes to ai/ as one job with a stated time limit and is polled in later passes; a failure leaves the facts
     standing with "AI read not available";
   * one alert at the first read of a position in a session and one at each change of read; the first answer itself makes
-    no sound, it updates the panel in place.
+    no sound, it updates the panel in place;
+  * one alert per dip (owner's review 7 Nov 2026): a stop alert inside the line's band carries the read
+    (``stop_read_words``) and the read's own first alert then stays in History (trades/position_state.decide); a stop
+    alert ends an open read alert (config/alerts.yaml supersedes).
 
 No order path, no gate, no approval: nothing outside this module and the panel reads a read.
 """
@@ -38,9 +41,9 @@ from shared.contracts.engine_bars import SESSION_GRID, bucket_open, parse_bars_b
 from shared.contracts.kite_names import is_index, option_is_index
 from shared.contracts.market_data_client import recorded_url
 from shared.contracts.session_date import IST
+from trades.position_state import PULLBACK_READ   # the one name: position_state folds it inside a dip at the line
 
 CONFIG_PATH = Path(__file__).resolve().parents[1] / "config" / "pullback_read.yaml"
-PULLBACK_READ = "PULLBACK_READ"
 READ_KINDS = {"HOLDING": "PULLBACK_HOLDING", "FAILING": "PULLBACK_FAILING", "UNCLEAR": "PULLBACK_UNCLEAR"}
 AI_NOT_AVAILABLE = "AI read not available"
 RECORD_NOT_AVAILABLE = "AI record: not available"
@@ -434,6 +437,27 @@ def model_facts(pos: dict[str, Any], timeframe: str, hit: dict[str, Any], frames
                            minutes_left=float(minutes_left), bars=bars, frame=pf.frame_context(bars), k=len(candles) - 1, table=table, market=market,
                            market_bar_open=_minute_of(now) - 5, session_ord=today.toordinal(), session_open=float(todays[0].open) if todays else float("nan"))
     return {"lane": "stock", "features": list(pf.FEATURES), "values": [None if v != v else round(float(v), 6) for v in values]}
+
+
+def stop_read_words(conn, pos: dict[str, Any], now: datetime) -> tuple[str, dict[str, Any]]:
+    """What a stop alert inside the line's band says of the pullback read: today's latest read of the leg (its time, the AI
+    read, what proves it wrong, its record), or that one follows. (words, payload extra), labelled AI. Stored rows only:
+    never waits on ai/."""
+    session = now.astimezone(IST).date().isoformat()
+    row = conn.execute("SELECT read_id, at, facts, state, read, ai, record_line FROM personal_pullback_reads "
+                       "WHERE position_id=? AND session=? ORDER BY at DESC LIMIT 1", (pos["id"], session)).fetchone()
+    if row is None:
+        return " Pullback read (AI): it follows in this position's panel.", {"pullback": {"read_id": None, "label": "AI"}}
+    at = datetime.fromisoformat(row["at"]).astimezone(IST).strftime("%H:%M")
+    if row["read"]:
+        confidence = (json.loads(row["ai"]) if row["ai"] else {}).get("confidence")
+        said = f"{row['read']} ({confidence})" if confidence else row["read"]
+    else:
+        said = "coming" if row["state"] == PENDING else "not available"
+    wrong = (json.loads(row["facts"]).get("proves_it_wrong") or {}).get("words")
+    words = f" Pullback read (AI) {at}: {said}." + (f" Proved wrong by {wrong[0].lower()}{wrong[1:]}." if wrong else "")
+    words += f" {row['record_line'] or RECORD_NOT_AVAILABLE}."
+    return words, {"pullback": {"read_id": row["read_id"], "read": row["read"], "label": "AI"}}
 
 
 def first_alert_text(pos: dict[str, Any], timeframe: str, hit: dict[str, Any], limit: float, record_line: str) -> str:

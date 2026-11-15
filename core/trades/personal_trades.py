@@ -197,6 +197,7 @@ class PersonalTracker(SyncMixin, LegsMixin, LevelsMixin, ViewsMixin, ClosedMixin
         sounds, why, memory = position_state.decide(pos.get("alert_memory"), type_, level, position_state.day_of(now),
                                                     quiet=bool((extra or {}).get("quiet")),
                                                     deeper=bool((extra or {}).get("deeper")),
+                                                    at_line=((extra or {}).get("at_the_line") or {}).get("timeframe"),
                                                     cfg=position_state.load_config())
         line = position_state.state_line(pos)
         payload.update(alert={"sounds": sounds, "why": why}, state_line=line)
