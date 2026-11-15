@@ -35,7 +35,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import threading
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
@@ -45,12 +45,12 @@ from fastapi import APIRouter
 
 from config_cache import load_yaml
 from shared.contracts import correlation
-from shared.contracts import market_data_client
 from shared.contracts import strategy_math as sm
 from shared.contracts.kite_names import is_index
 from shared.session import IST, SYSTEM_CLOCK
 from trades import hedges, portfolio_stress
 from trades.at_open import leg_beta, underlying_name
+from trades.day_range import recorded_day_rows
 from trades.kite_calcs import BasketMargins
 from trades.personal_config import contract_expired, tracked_tag
 from trades.personal_rules import _fmt_rupees, _num
@@ -496,16 +496,9 @@ class PortfolioRisk:
         out = {}
         wanted = [r for r in roots if (r, today) not in self._closes]
         if wanted:
-            start = (today - timedelta(days=CLOSES_CALENDAR_DAYS)).strftime("%Y-%m-%d 00:00:00")
-            end = today.strftime("%Y-%m-%d 00:00:00")
             with self._client() as client:
                 for root in wanted:
-                    try:
-                        got = client.get(market_data_client.recorded_url(), params={"symbol": root, "from": start,
-                                                                                    "to": end})
-                        rows = (got.json().get("bars") or {}).get("day") if got.status_code == 200 else None
-                    except (httpx.HTTPError, ValueError, AttributeError):
-                        rows = None
+                    rows = recorded_day_rows(client, root, today, CLOSES_CALENDAR_DAYS)
                     if rows:
                         with self._lock:
                             self._closes = {k: v for k, v in self._closes.items() if k[1] == today}

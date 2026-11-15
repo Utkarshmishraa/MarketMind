@@ -10155,6 +10155,26 @@ settings:
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'A house gap size; no exchange source sets a scenario size. Replaced by the measured median once enough past events are measured.'
+- id: rules.strategy_recovery_range
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/strategy_math.yaml
+    path: recovery
+  default:
+    range_sessions: 14
+    range_calendar_days: 40
+  label: Recovery card day range window
+  meaning: 'Owner 15 Nov 2026. The "Chance to recover by expiry" card (shared.contracts.strategy_math.recovery) shows the P&L at expiry if the underlying moves one average day range (high - low of the last range_sessions completed sessions of market-data recorded day bars, read over range_calendar_days) the position''s way and against it. Information only: never a gate.'
+  unit: block
+  range: see keys
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'Read by core/trades/day_range.py through strategy_math.load_config; lines shown on the Trades cards, nothing is gated.'
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'A house window; no exchange source sets it.'
 - id: rules.multileg_research_unit
   group: rules
   source:
